@@ -1,0 +1,40 @@
+services:
+  daemon:
+    build:
+      context: .
+      dockerfile: daemon/Dockerfile
+    privileged: true
+    volumes:
+      - /dev:/dev
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /proc:/proc:ro
+    environment:
+      INGEST_URL: http://web:3000
+      INGEST_SECRET: ${INGEST_SECRET:-changeme}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    ports:
+      - "${SPINWATCH_PORT:-7070}:3000"
+    volumes:
+      - spinwatch-db:/data
+    environment:
+      DB_PATH: /data/spinwatch.db
+      INGEST_SECRET: ${INGEST_SECRET:-changeme}
+      PORT: 3000
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  spinwatch-db:

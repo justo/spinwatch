@@ -1,0 +1,119 @@
+import { describe, test, expect } from 'bun:test'
+import { Hono } from 'hono'
+import { openMemoryDb, upsertDisk, insertState, insertWake } from '../db/index'
+import { EventStream } from '../stream'
+import { apiRoutes } from './api'
+
+function makeApp() {
+  const db = openMemoryDb()
+  const stream = new EventStream()
+  const app = new Hono()
+  app.route('/api', apiRoutes(db, stream))
+  return { app, db, stream }
+}
+
+function seed(db: ReturnType<typeof openMemoryDb>) {
+  const now = Math.floor(Date.now() / 1000)
+  upsertDisk(db, { device: '/dev/sdb', label: 'pool1-1', pool: 'pool1', spec_id: 'seagate-exos' })
+  upsertDisk(db, { device: '/dev/sdc', label: 'pool1-2', pool: 'pool1', spec_id: 'seagate-exos' })
+  insertState(db, '/dev/sdb', 'STANDBY_Z', 'sleep',   now - 60)
+  insertState(db, '/dev/sdc', 'IDLE_B',    'spinning', now - 30)
+  insertWake(db, {
+    device: '/dev/sdb', woken_at: now - 60,
+    waker_process: 'plex', attribution_confidence: 'high', container_name: 'plex',
+  })
+}
+
+async function get(app: Hono, path: string) {
+  return app.fetch(new Request(`http://localhost${path}`))
+}
+
+describe('GET /api/disks', () => {
+  test('returns all watched disks', async () => {
+    const { app, db } = makeApp()
+    seed(db)
+    const disks = await (await get(app, '/api/disks')).json() as unknown[]
+    expect(disks).toHaveLength(2)
+  })
+
+  test('includes current_raw_state and current_tier', async () => {
+    const { app, db } = makeApp()
+    seed(db)
+    const disks = await (await get(app, '/api/disks')).json() as Array<{
+      device: string; current_raw_state: string; current_tier: string
+    }>
+    const sdb = disks.find(d => d.device === '/dev/sdb')
+    expect(sdb?.current_raw_state).toBe('STANDBY_Z')
+    expect(sdb?.current_tier).toBe('sleep')
+  })
+})
+
+describe('GET /api/disks/:id/states', () => {
+  test('returns paginated state history with raw_state and tier', async () => {
+    const { app, db } = makeApp()
+    seed(db)
+    insertState(db, '/dev/sdb', 'IDLE_C', 'low_power', Math.floor(Date.now() / 1000) - 10)
+    const disk = db.prepare('SELECT id FROM disks WHERE device=?').get('/dev/sdb') as { id: number }
+    const rows = await (await get(app, `/api/disks/${disk.id}/states?limit=1`)).json() as Array<{
+      raw_state: string; tier: string
+    }>
+    expect(rows).toHaveLength(1)
+    expect(rows[0].raw_state).toBe('IDLE_C')
+    expect(rows[0].tier).toBe('low_power')
+  })
+})
+
+describe('GET /api/events', () => {
+  test('returns wake events', async () => {
+    const { app, db } = makeApp()
+    seed(db)
+    const events = await (await get(app, '/api/events')).json() as unknown[]
+    expect(events).toHaveLength(1)
+  })
+})
+
+describe('GET /api/stats', () => {
+  test('returns tier-based drive counts', async () => {
+    const { app, db } = makeApp()
+    seed(db)
+    const stats = await (await get(app, '/api/stats')).json() as Record<string, number>
+    expect(stats.drives_sleeping).toBe(1)
+    expect(stats.drives_spinning).toBe(1)
+    expect(stats.drives_low_power).toBe(0)
+  })
+
+  test('includes top_waker_7d', async () => {
+    const { app, db } = makeApp()
+    seed(db)
+    const stats = await (await get(app, '/api/stats')).json() as { top_waker_7d: unknown }
+    expect(stats.top_waker_7d).not.toBeNull()
+  })
+})
+
+describe('PATCH /api/config', () => {
+  test('writes and reads back config values', async () => {
+    const { app } = makeApp()
+    await app.fetch(new Request('http://localhost/api/config', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ poll_interval_seconds: '60' }),
+    }))
+    const config = await (await get(app, '/api/config')).json() as Record<string, string>
+    expect(config.poll_interval_seconds).toBe('60')
+  })
+})
+
+describe('PATCH /api/config/devices/:id', () => {
+  test('toggles watched flag', async () => {
+    const { app, db } = makeApp()
+    seed(db)
+    const disk = db.prepare('SELECT id FROM disks WHERE device=?').get('/dev/sdb') as { id: number }
+    await app.fetch(new Request(`http://localhost/api/config/devices/${disk.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ watched: false }),
+    }))
+    const row = db.prepare('SELECT watched FROM disks WHERE id=?').get(disk.id) as { watched: number }
+    expect(row.watched).toBe(0)
+  })
+})
