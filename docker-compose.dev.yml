@@ -1,0 +1,40 @@
+services:
+  daemon:
+    build:
+      context: .
+      dockerfile: daemon/Dockerfile
+    cap_add:
+      - SYS_RAWIO
+    volumes:
+      - /dev:/dev
+      - /proc:/proc:ro
+      - ./daemon:/src
+    environment:
+      INGEST_URL: http://localhost:3000
+      LOG_LEVEL: debug
+
+  web:
+    image: oven/bun:1-alpine
+    working_dir: /app
+    command: bun run --watch src/index.ts
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./web:/app
+      - ./schema:/schema:ro
+      - spinwatch-db:/data
+    environment:
+      DB_PATH: /data/spinwatch.db
+      PORT: 3000
+
+  frontend:
+    image: oven/bun:1-alpine
+    working_dir: /app
+    command: bun run dev --host
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+
+volumes:
+  spinwatch-db:

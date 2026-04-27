@@ -1,0 +1,72 @@
+import { Hono } from 'hono'
+import type { Database } from 'bun:sqlite'
+import type { EventStream } from '../stream'
+import { upsertDisk, insertState, insertWake, insertLoadCycle, getConfig, getWatchedDevices } from '../db/index'
+import { matchSpec, resolveTier } from '../specs'
+
+export function ingestRoutes(db: Database, stream: EventStream, secret?: string) {
+  const app = new Hono()
+
+  app.use('*', async (c, next) => {
+    if (secret) {
+      if (c.req.header('Authorization') !== `Bearer ${secret}`) {
+        return c.json({ error: 'unauthorized' }, 401)
+      }
+    }
+    await next()
+  })
+
+  app.post('/disks', async c => {
+    const { disks } = await c.req.json<{
+      disks: Array<{ device: string; label?: string; pool?: string; model?: string; serial?: string }>
+    }>()
+    for (const d of disks) {
+      const spec = matchSpec(d.model)
+      upsertDisk(db, { ...d, spec_id: spec.id })
+    }
+    return c.body(null, 204)
+  })
+
+  app.post('/state', async c => {
+    const body = await c.req.json<{ device: string; raw_state: string; ts: number }>()
+    const diskRow = db.prepare('SELECT model FROM disks WHERE device = ?').get(body.device) as { model: string | null } | null
+    const spec = matchSpec(diskRow?.model)
+    const tier = resolveTier(body.raw_state, spec)
+    const diskId = insertState(db, body.device, body.raw_state, tier, body.ts)
+    stream.emit('state', {
+      disk_id: diskId,
+      device: body.device,
+      raw_state: body.raw_state,
+      tier,
+      recorded_at: body.ts,
+    })
+    return c.body(null, 204)
+  })
+
+  app.post('/wake', async c => {
+    const body = await c.req.json()
+    insertWake(db, body)
+    stream.emit('wake', body)
+    return c.body(null, 204)
+  })
+
+  app.post('/load-cycle', async c => {
+    const body = await c.req.json<{ device: string; count: number; ts: number }>()
+    insertLoadCycle(db, body.device, body.count, body.ts)
+    return c.body(null, 204)
+  })
+
+  app.get('/config', c => {
+    const config = getConfig(db)
+    const watched_devices = getWatchedDevices(db)
+    return c.json({
+      poll_interval_seconds: parseInt(config.poll_interval_seconds ?? '30'),
+      fatrace_enabled: config.fatrace_enabled === 'true',
+      retention_days: parseInt(config.retention_days ?? '90'),
+      attribution_window_seconds: parseInt(config.attribution_window_seconds ?? '5'),
+      watched_devices,
+    })
+  })
+
+  return app
+}
