@@ -121,26 +121,34 @@ func New(device string, interval time.Duration, smartctl SmartctlFn, log *slog.L
 
 func (p *Poller) Run(ctx context.Context) {
 	var last string
+
+	poll := func(t time.Time) {
+		raw, err := p.smartctl(p.device)
+		if err != nil {
+			if p.log != nil {
+				p.log.Warn("smartctl error", "device", p.device, "err", err)
+			}
+			return
+		}
+		state := normalizePowerMode(raw)
+		if state != last {
+			p.out <- Transition{Device: p.device, From: last, To: state, At: t}
+		}
+		last = state
+	}
+
+	// Poll immediately on start so the initial state is recorded without
+	// waiting for the first tick interval.
+	poll(time.Now())
+
 	ticker := time.NewTicker(p.interval)
 	defer ticker.Stop()
-
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case t := <-ticker.C:
-			raw, err := p.smartctl(p.device)
-			if err != nil {
-				if p.log != nil {
-					p.log.Warn("smartctl error", "device", p.device, "err", err)
-				}
-				continue
-			}
-			state := normalizePowerMode(raw)
-			if last != "" && state != last {
-				p.out <- Transition{Device: p.device, From: last, To: state, At: t}
-			}
-			last = state
+			poll(t)
 		}
 	}
 }

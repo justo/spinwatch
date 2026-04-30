@@ -39,15 +39,30 @@ type StatePayload struct {
 	TS       int64  `json:"ts"`
 }
 
+// WakeAttribution describes a single process observed writing to the pool
+// in the attribution window around a drive wake.
+type WakeAttribution struct {
+	ProcessName   string `json:"process_name"`
+	PID           int    `json:"pid,omitempty"`
+	ContainerID   string `json:"container_id,omitempty"`
+	ContainerName string `json:"container_name,omitempty"`
+	Pool          string `json:"pool,omitempty"`
+	WriteCount    int    `json:"write_count"`
+	FirstWriteAt  int64  `json:"first_write_at"`
+	LastWriteAt   int64  `json:"last_write_at"`
+	Confidence    string `json:"confidence"` // "high" | "medium" | "low" | "unknown"
+}
+
+// WakePayload reports a sleep→spinning transition with optional attributions
+// (one per process observed writing in the ±window around the wake).
 type WakePayload struct {
-	Device                string `json:"device"`
-	WokenAt               int64  `json:"woken_at"`
-	WakerPID              int    `json:"waker_pid,omitempty"`
-	WakerProcess          string `json:"waker_process,omitempty"`
-	WakerPath             string `json:"waker_path,omitempty"`
-	ContainerID           string `json:"container_id,omitempty"`
-	ContainerName         string `json:"container_name,omitempty"`
-	AttributionConfidence string `json:"attribution_confidence"`
+	Device       string            `json:"device"`
+	WokenAt      int64             `json:"woken_at"`
+	Attributions []WakeAttribution `json:"attributions,omitempty"`
+}
+
+type PingPayload struct {
+	TS int64 `json:"ts"`
 }
 
 type LoadCyclePayload struct {
@@ -58,6 +73,7 @@ type LoadCyclePayload struct {
 
 type ConfigResponse struct {
 	PollIntervalSeconds      int      `json:"poll_interval_seconds"`
+	PingIntervalSeconds      int      `json:"ping_interval_seconds"`
 	FatraceEnabled           bool     `json:"fatrace_enabled"`
 	RetentionDays            int      `json:"retention_days"`
 	AttributionWindowSeconds int      `json:"attribution_window_seconds"`
@@ -74,6 +90,10 @@ func (c *Client) PostState(p StatePayload) error {
 
 func (c *Client) PostWake(p WakePayload) error {
 	return c.post("/ingest/wake", p)
+}
+
+func (c *Client) Ping() error {
+	return c.post("/ingest/ping", PingPayload{TS: time.Now().Unix()})
 }
 
 func (c *Client) PostLoadCycle(p LoadCyclePayload) error {

@@ -1,6 +1,12 @@
 import { render, screen } from '@testing-library/react'
+import { vi, beforeEach } from 'vitest'
 import { DriveCard } from './DriveCard'
 import type { Disk } from '../api'
+
+// DriveCard fetches state history on mount; return empty list in tests
+beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [] }))
+})
 
 const base: Disk = {
   id: 1, device: '/dev/sdb', label: 'pool1-1', pool: 'pool1',

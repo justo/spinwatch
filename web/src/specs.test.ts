@@ -1,0 +1,82 @@
+import { describe, test, expect } from 'bun:test'
+import { matchSpec, resolveTier } from './specs'
+
+describe('matchSpec', () => {
+  test('matches Seagate Exos by model string', () => {
+    expect(matchSpec('ST16000NM000J').id).toBe('seagate-exos')
+    expect(matchSpec('ST12000NM001G').id).toBe('seagate-exos')
+  })
+
+  test('matches Seagate IronWolf by model string', () => {
+    expect(matchSpec('ST4000VN008').id).toBe('seagate-ironwolf')
+    expect(matchSpec('ST8000VN004').id).toBe('seagate-ironwolf')
+  })
+
+  test('matches HGST Deskstar NAS by model string', () => {
+    expect(matchSpec('HGST HDN726060ALE614').id).toBe('hgst-deskstar-nas')
+    expect(matchSpec('HGST HDN724040ALE614').id).toBe('hgst-deskstar-nas')
+  })
+
+  test('matches WD Red Pro by model string', () => {
+    expect(matchSpec('WD4003FFBX').id).toBe('wd-red-pro')
+    expect(matchSpec('WD101EFBX').id).toBe('wd-red-pro')
+  })
+
+  test('returns generic for unrecognised model', () => {
+    expect(matchSpec('UNKNOWN-XYZ-9000').id).toBe('generic')
+  })
+
+  test('returns generic for null or undefined', () => {
+    expect(matchSpec(null).id).toBe('generic')
+    expect(matchSpec(undefined).id).toBe('generic')
+  })
+})
+
+describe('resolveTier — Seagate Exos (EPC)', () => {
+  const spec = matchSpec('ST16000NM000J')
+
+  test('ACTIVE and ACTIVE or IDLE → spinning', () => {
+    expect(resolveTier('ACTIVE', spec)).toBe('spinning')
+    expect(resolveTier('ACTIVE or IDLE', spec)).toBe('spinning')
+  })
+
+  test('IDLE_A and IDLE_B → spinning', () => {
+    expect(resolveTier('IDLE_A', spec)).toBe('spinning')
+    expect(resolveTier('IDLE_B', spec)).toBe('spinning')
+  })
+
+  test('IDLE_C → low_power', () => {
+    expect(resolveTier('IDLE_C', spec)).toBe('low_power')
+  })
+
+  test('STANDBY_Y, STANDBY, STANDBY_Z, SLEEP → sleep', () => {
+    expect(resolveTier('STANDBY_Y', spec)).toBe('sleep')
+    expect(resolveTier('STANDBY', spec)).toBe('sleep')
+    expect(resolveTier('STANDBY_Z', spec)).toBe('sleep')
+    expect(resolveTier('SLEEP', spec)).toBe('sleep')
+  })
+})
+
+describe('resolveTier — HGST Deskstar NAS (APM)', () => {
+  const spec = matchSpec('HGST HDN726060ALE614')
+
+  test('ACTIVE and ACTIVE or IDLE → spinning', () => {
+    expect(resolveTier('ACTIVE', spec)).toBe('spinning')
+    expect(resolveTier('ACTIVE or IDLE', spec)).toBe('spinning')
+  })
+
+  test('IDLE → spinning (APM drives have no low_power tier)', () => {
+    expect(resolveTier('IDLE', spec)).toBe('spinning')
+  })
+
+  test('STANDBY → sleep', () => {
+    expect(resolveTier('STANDBY', spec)).toBe('sleep')
+  })
+})
+
+describe('resolveTier — fallback', () => {
+  test('unrecognised state string → sleep', () => {
+    const spec = matchSpec('ST16000NM000J')
+    expect(resolveTier('UNKNOWN_STATE', spec)).toBe('sleep')
+  })
+})

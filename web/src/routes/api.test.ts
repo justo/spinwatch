@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'bun:test'
 import { Hono } from 'hono'
-import { openMemoryDb, upsertDisk, insertState, insertWake } from '../db/index'
+import { openMemoryDb, registerDisk, insertState, insertWake } from '../db/index'
 import { EventStream } from '../stream'
 import { apiRoutes } from './api'
 
@@ -14,13 +14,18 @@ function makeApp() {
 
 function seed(db: ReturnType<typeof openMemoryDb>) {
   const now = Math.floor(Date.now() / 1000)
-  upsertDisk(db, { device: '/dev/sdb', label: 'pool1-1', pool: 'pool1', spec_id: 'seagate-exos' })
-  upsertDisk(db, { device: '/dev/sdc', label: 'pool1-2', pool: 'pool1', spec_id: 'seagate-exos' })
+  registerDisk(db, { device: '/dev/sdb', label: 'tank-1', pool: 'tank', spec_id: 'seagate-exos' })
+  registerDisk(db, { device: '/dev/sdc', label: 'tank-2', pool: 'tank', spec_id: 'seagate-exos' })
   insertState(db, '/dev/sdb', 'STANDBY_Z', 'sleep',   now - 60)
   insertState(db, '/dev/sdc', 'IDLE_B',    'spinning', now - 30)
+  // Nextcloud file upload (php-fpm process inside the nextcloud container) woke /dev/sdb
   insertWake(db, {
     device: '/dev/sdb', woken_at: now - 60,
-    waker_process: 'plex', attribution_confidence: 'high', container_name: 'plex',
+    attributions: [{
+      process_name: 'php-fpm', container_name: 'nextcloud',
+      write_count: 2, first_write_at: now - 62, last_write_at: now - 61,
+      confidence: 'high', pool: 'tank',
+    }],
   })
 }
 
@@ -29,7 +34,7 @@ async function get(app: Hono, path: string) {
 }
 
 describe('GET /api/disks', () => {
-  test('returns all watched disks', async () => {
+  test('returns all active disks (those with open memberships)', async () => {
     const { app, db } = makeApp()
     seed(db)
     const disks = await (await get(app, '/api/disks')).json() as unknown[]
@@ -46,6 +51,17 @@ describe('GET /api/disks', () => {
     expect(sdb?.current_raw_state).toBe('STANDBY_Z')
     expect(sdb?.current_tier).toBe('sleep')
   })
+
+  test('includes device and pool from pool_memberships', async () => {
+    const { app, db } = makeApp()
+    seed(db)
+    const disks = await (await get(app, '/api/disks')).json() as Array<{
+      device: string; pool: string; label: string
+    }>
+    const sdb = disks.find(d => d.device === '/dev/sdb')
+    expect(sdb?.pool).toBe('tank')
+    expect(sdb?.label).toBe('tank-1')
+  })
 })
 
 describe('GET /api/disks/:id/states', () => {
@@ -53,8 +69,8 @@ describe('GET /api/disks/:id/states', () => {
     const { app, db } = makeApp()
     seed(db)
     insertState(db, '/dev/sdb', 'IDLE_C', 'low_power', Math.floor(Date.now() / 1000) - 10)
-    const disk = db.prepare('SELECT id FROM disks WHERE device=?').get('/dev/sdb') as { id: number }
-    const rows = await (await get(app, `/api/disks/${disk.id}/states?limit=1`)).json() as Array<{
+    const diskId = (db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdb') as { disk_id: number }).disk_id
+    const rows = await (await get(app, `/api/disks/${diskId}/states?limit=1`)).json() as Array<{
       raw_state: string; tier: string
     }>
     expect(rows).toHaveLength(1)
@@ -64,11 +80,16 @@ describe('GET /api/disks/:id/states', () => {
 })
 
 describe('GET /api/events', () => {
-  test('returns wake events', async () => {
+  test('returns wake events with primary attribution', async () => {
     const { app, db } = makeApp()
     seed(db)
-    const events = await (await get(app, '/api/events')).json() as unknown[]
+    const events = await (await get(app, '/api/events')).json() as Array<{
+      waker_process: string; attribution_confidence: string
+    }>
     expect(events).toHaveLength(1)
+    expect(events[0].waker_process).toBe('php-fpm')
+    expect(events[0].container_name).toBe('nextcloud')
+    expect(events[0].attribution_confidence).toBe('high')
   })
 })
 
@@ -82,11 +103,39 @@ describe('GET /api/stats', () => {
     expect(stats.drives_low_power).toBe(0)
   })
 
-  test('includes top_waker_7d', async () => {
+  test('includes top_waker_7d from wake_attributions', async () => {
     const { app, db } = makeApp()
     seed(db)
     const stats = await (await get(app, '/api/stats')).json() as { top_waker_7d: unknown }
     expect(stats.top_waker_7d).not.toBeNull()
+  })
+})
+
+describe('GET /api/daemon', () => {
+  test('returns online when daemon recently pinged daemon_status', async () => {
+    const { app, db } = makeApp()
+    const now = Math.floor(Date.now() / 1000)
+    db.prepare('INSERT INTO daemon_status (id, last_ping) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET last_ping=excluded.last_ping')
+      .run(now - 10)
+    const status = await (await get(app, '/api/daemon')).json() as { online: boolean; seconds_ago: number }
+    expect(status.online).toBe(true)
+    expect(status.seconds_ago).toBeLessThan(30)
+  })
+
+  test('returns offline when daemon has never pinged', async () => {
+    const { app } = makeApp()
+    const status = await (await get(app, '/api/daemon')).json() as { online: boolean; last_seen_at: null }
+    expect(status.online).toBe(false)
+    expect(status.last_seen_at).toBeNull()
+  })
+
+  test('returns offline when last ping is stale (> 3x ping_interval)', async () => {
+    const { app, db } = makeApp()
+    const stale = Math.floor(Date.now() / 1000) - 200
+    db.prepare('INSERT INTO daemon_status (id, last_ping) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET last_ping=excluded.last_ping')
+      .run(stale)
+    const status = await (await get(app, '/api/daemon')).json() as { online: boolean }
+    expect(status.online).toBe(false)
   })
 })
 
@@ -104,16 +153,16 @@ describe('PATCH /api/config', () => {
 })
 
 describe('PATCH /api/config/devices/:id', () => {
-  test('toggles watched flag', async () => {
+  test('updates disk label', async () => {
     const { app, db } = makeApp()
     seed(db)
-    const disk = db.prepare('SELECT id FROM disks WHERE device=?').get('/dev/sdb') as { id: number }
-    await app.fetch(new Request(`http://localhost/api/config/devices/${disk.id}`, {
+    const diskId = (db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdb') as { disk_id: number }).disk_id
+    await app.fetch(new Request(`http://localhost/api/config/devices/${diskId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ watched: false }),
+      body: JSON.stringify({ label: 'renamed-drive' }),
     }))
-    const row = db.prepare('SELECT watched FROM disks WHERE id=?').get(disk.id) as { watched: number }
-    expect(row.watched).toBe(0)
+    const row = db.prepare('SELECT label FROM disks WHERE id=?').get(diskId) as { label: string }
+    expect(row.label).toBe('renamed-drive')
   })
 })

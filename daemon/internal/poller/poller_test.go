@@ -28,12 +28,17 @@ func TestTransitionStandbyToActive(t *testing.T) {
 	go p.Run(ctx)
 	<-ctx.Done()
 
-	if len(out) == 0 {
-		t.Fatal("expected at least one transition")
+	// Expect two transitions: ""→STANDBY_Z (startup) and STANDBY_Z→ACTIVE
+	if len(out) < 2 {
+		t.Fatalf("expected 2 transitions, got %d", len(out))
 	}
-	tr := <-out
-	if tr.From != "STANDBY_Z" || tr.To != "ACTIVE" {
-		t.Errorf("expected STANDBY_Z→ACTIVE, got %s→%s", tr.From, tr.To)
+	first := <-out
+	if first.From != "" || first.To != "STANDBY_Z" {
+		t.Errorf("expected startup transition ''→STANDBY_Z, got %q→%q", first.From, first.To)
+	}
+	second := <-out
+	if second.From != "STANDBY_Z" || second.To != "ACTIVE" {
+		t.Errorf("expected STANDBY_Z→ACTIVE, got %q→%q", second.From, second.To)
 	}
 }
 
@@ -47,12 +52,14 @@ func TestTransitionThroughIdleStates(t *testing.T) {
 	go p.Run(ctx)
 	<-ctx.Done()
 
-	if len(out) < 2 {
-		t.Fatalf("expected at least 2 transitions, got %d", len(out))
+	// Expect 3 transitions: ""→IDLE_B, IDLE_B→IDLE_C, IDLE_C→STANDBY_Z
+	if len(out) < 3 {
+		t.Fatalf("expected at least 3 transitions, got %d", len(out))
 	}
-	first := <-out
-	if first.From != "IDLE_B" || first.To != "IDLE_C" {
-		t.Errorf("expected IDLE_B→IDLE_C, got %s→%s", first.From, first.To)
+	<-out // discard startup transition ""→IDLE_B
+	second := <-out
+	if second.From != "IDLE_B" || second.To != "IDLE_C" {
+		t.Errorf("expected IDLE_B→IDLE_C, got %q→%q", second.From, second.To)
 	}
 }
 
@@ -65,8 +72,13 @@ func TestNoTransitionWhenStateUnchanged(t *testing.T) {
 	go p.Run(ctx)
 	<-ctx.Done()
 
-	if len(out) != 0 {
-		t.Errorf("expected no transitions, got %d", len(out))
+	// Only the startup ""→IDLE_B transition should fire; subsequent identical polls are silent.
+	if len(out) != 1 {
+		t.Errorf("expected exactly 1 transition (startup), got %d", len(out))
+	}
+	tr := <-out
+	if tr.From != "" || tr.To != "IDLE_B" {
+		t.Errorf("expected startup ''→IDLE_B, got %q→%q", tr.From, tr.To)
 	}
 }
 
@@ -106,10 +118,10 @@ func TestMultiplePollersShareChannel(t *testing.T) {
 			t.Errorf("transition from unknown device %q", tr.Device)
 		}
 	}
-	// Each device should have emitted exactly one transition (state change)
+	// Each device should have emitted 2 transitions: startup ""→first, then first→second
 	for _, dev := range devices {
-		if seen[dev] != 1 {
-			t.Errorf("device %s: expected 1 transition, got %d", dev, seen[dev])
+		if seen[dev] != 2 {
+			t.Errorf("device %s: expected 2 transitions, got %d", dev, seen[dev])
 		}
 	}
 }
@@ -128,23 +140,32 @@ func TestNormalizePowerMode(t *testing.T) {
 		{"STANDBY_Y", "STANDBY_Y"},
 		{"SLEEP", "SLEEP"},
 	}
-	// Test via the SmartctlFn stub injecting known states through the poller
-	// rather than calling the unexported normalize directly.
+	// Test via the SmartctlFn stub: first poll is "STANDBY" (baseline), second is tc.input.
+	// We skip the startup ""→STANDBY transition and look for the STANDBY→normalized transition.
 	for _, tc := range cases {
 		out := make(chan poller.Transition, 4)
-		// Two polls: first establishes baseline, second triggers transition if different
 		p := poller.New("/dev/sdb", 5*time.Millisecond,
 			stubSmartctl([]string{"STANDBY", tc.input}), nil, out)
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
 		go p.Run(ctx)
 		<-ctx.Done()
 		cancel()
-		if len(out) == 0 {
-			continue // no transition means input == "STANDBY" after normalization
+
+		// Drain; find the non-startup transition (From != "")
+		var normalized string
+		found := false
+		for len(out) > 0 {
+			tr := <-out
+			if tr.From != "" {
+				normalized = tr.To
+				found = true
+			}
 		}
-		tr := <-out
-		if tr.To != tc.want {
-			t.Errorf("input %q: want normalized %q, got %q", tc.input, tc.want, tr.To)
+		if !found {
+			normalized = "STANDBY" // no state change means tc.input normalized to "STANDBY"
+		}
+		if normalized != tc.want {
+			t.Errorf("input %q: want normalized %q, got %q", tc.input, tc.want, normalized)
 		}
 	}
 }

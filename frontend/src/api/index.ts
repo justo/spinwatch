@@ -24,6 +24,7 @@ export type DiskState = {
   recorded_at: number
 }
 
+// Wake event with the primary attribution inlined (highest-confidence waker).
 export type WakeEvent = {
   id: number
   disk_id: number
@@ -33,10 +34,15 @@ export type WakeEvent = {
   woken_at: number
   waker_pid: number | null
   waker_process: string | null
-  waker_path: string | null
   container_id: string | null
   container_name: string | null
   attribution_confidence: 'high' | 'medium' | 'low' | 'unknown' | null
+}
+
+export type DaemonStatus = {
+  online: boolean
+  last_seen_at: number | null
+  seconds_ago: number | null
 }
 
 export type Stats = {
@@ -67,6 +73,7 @@ export const api = {
     return request<WakeEvent[]>(`/api/events${q ? '?' + q : ''}`)
   },
   getStats: () => request<Stats>('/api/stats'),
+  getDaemonStatus: () => request<DaemonStatus>('/api/daemon'),
   getConfig: () => request<Record<string, string>>('/api/config'),
   patchConfig: (patch: Record<string, string>) =>
     request<{ ok: boolean }>('/api/config', {
@@ -74,7 +81,7 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
     }),
-  patchDevice: (id: number, patch: { watched?: boolean; label?: string }) =>
+  patchDevice: (id: number, patch: { label?: string }) =>
     request<{ ok: boolean }>(`/api/config/devices/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
