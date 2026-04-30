@@ -1,13 +1,20 @@
 services:
   daemon:
+    image: spinwatch-daemon:latest
+    pull_policy: never
     build:
       context: .
       dockerfile: daemon/Dockerfile
-    privileged: true
+    cap_add:
+      - SYS_RAWIO
+      - SYS_ADMIN
+      - DAC_READ_SEARCH
+    device_cgroup_rules:
+      - 'b *:* rwm'
+      - 'c *:* rwm'
     volumes:
       - /dev:/dev
       - /var/run/docker.sock:/var/run/docker.sock
-      - /proc:/proc:ro
     environment:
       INGEST_URL: http://web:3000
       INGEST_SECRET: ${INGEST_SECRET:-changeme}
@@ -18,6 +25,8 @@ services:
     restart: unless-stopped
 
   web:
+    image: spinwatch-web:latest
+    pull_policy: never
     build:
       context: .
       dockerfile: web/Dockerfile
@@ -30,7 +39,7 @@ services:
       INGEST_SECRET: ${INGEST_SECRET:-changeme}
       PORT: 3000
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3000/healthz"]
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
       interval: 10s
       timeout: 5s
       retries: 5

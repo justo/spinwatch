@@ -49,13 +49,27 @@ schema/   → schema.sql (applied by web server on startup)
 
 **Data flow:**
 1. `daemon` polls `smartctl -n standby` per drive; runs `fatrace -f W` for write events
-2. On state change, daemon POSTs to `web:3000/ingest/state` (and `/ingest/wake` with attribution)
+2. On state change, daemon POSTs to `web:3000/ingest/state` (and `/ingest/wake` with attributions array)
 3. `web` writes to SQLite, immediately fans out to all SSE subscribers
 4. Browser receives the SSE event and updates the relevant drive card — no polling
 
 **Key design rule:** The daemon is a pure sensor. It has zero SQLite knowledge. Its only external dependency is `INGEST_URL`. The web server owns the schema, all SQL, and all browser-facing APIs.
 
-**Testability:** All three components are fully injectable for testing. Go: `SmartctlFn` interface + `httptest.Server`. Web: `openMemoryDb()` creates an in-memory SQLite per test, routes receive `db` and `stream` as parameters. Frontend: MSW for API mocking, class-based `EventSource` mock for SSE.
+**Current build status:** Phases 0, 1, 3, 4 are complete. Phase 2 (fatrace wake attribution) is partially done — the `fatrace` and `docker` packages are built and tested, but the wiring into `main.go` is not yet done. `main.go` calls `PostState` on every transition but never calls `PostWake`. That's the next major task.
+
+**Testability:** All three components are fully injectable for testing. Go: `SmartctlFn` interface + `httptest.Server`. Web: `openMemoryDb()` creates an in-memory SQLite per test, routes receive `db` and `stream` as parameters. Frontend: class-based `EventSource` mock for SSE.
+
+## Schema highlights
+
+The schema (`schema/schema.sql`) was redesigned — physical disk identity is separated from pool membership. Key tables:
+
+- `disks` — one row per physical drive; keyed by serial number. No `device` or `pool` columns.
+- `pool_memberships` — time-bounded records of which pool + device path each disk has. `left_at IS NULL` = currently active. All lookups by device path go through this table.
+- `disk_states` / `wake_events` / `load_cycles` — keyed by `disk_id`, survive pool changes.
+- `wake_attributions` — N rows per wake event (one per waking process). `container_name` is null for bare system processes (`smbd`, `rsync`, `kworker`).
+- `daemon_status` — single-row heartbeat table (`CHECK(id=1)`). `/ingest/ping` writes here; `/api/daemon` reads here.
+
+`registerDisk()` in `web/src/db/index.ts` is the key DB function — handles serial lookup, device-path fallback, and pool membership lifecycle in one transaction.
 
 ## Key files
 

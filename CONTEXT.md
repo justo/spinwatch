@@ -52,8 +52,8 @@ Baseline: ~95W average (measured over 5 days = 11.36 kWh). Target: ~75W.
 App data (~36 GiB active) replicated from `tank/apps` to `orpheus/apps` via `zfs send/recv`. Apps reconfigured to use orpheus paths. Scheduled replication `orpheus/apps` → `artemis/apps-backup` set up (daily, 3:15am). orpheus is a single disk with no redundancy — the backup replication is mandatory.
 
 Key dataset notes:
-- `tank/apps/plex`, `tank/apps/syncthing`, `tank/apps/transmission` — migrated
-- `tank/trans2` — was an outside-apps host-path mount into the transmission container — also migrated
+- `tank/apps/nextcloud`, `tank/apps/syncthing`, `tank/apps/home-assistant` — migrated
+- `tank/sync2` — was an outside-apps host-path mount into the syncthing container — also migrated
 - Legacy dead datasets (`tank/ix-applications`, `tank/ix-applications-cobia-clone`, etc.) confirmed unused remnants of pre-24.10 k3s, safe to destroy
 
 ### Phase 2 — Move system dataset to `freenas-boot` ✅ COMPLETE
@@ -64,7 +64,7 @@ System dataset moved from tank to `freenas-boot` (NVMe) via System → Advanced 
 
 Idle I/O monitoring confirmed:
 - Both `tank` and `artemis` pool diskstats were completely flat at idle
-- Plex streaming caused expected reads — not a spurious wake
+- Nextcloud sync caused expected reads — not a spurious wake
 - **Two auto-migrated SMART cron jobs found and disabled** — these were migrated by TrueNAS from the old SMART scheduling UI into System → Advanced Settings → Cron Jobs when upgrading to 25.10. They used `midclt call disk.smart_test` and ran unconditionally (did not check if drives were in standby). One SHORT weekly, one LONG bimonthly. Both disabled.
 - `drivetemp` kernel module is loaded — not confirmed as a wake source, inconclusive
 
@@ -87,7 +87,7 @@ TrueNAS 25.10 note: the SMART scheduling UI was removed; tasks were auto-migrate
 
 ### Phase 5 — Re-enable SMART without waking drives 🔲 NOT STARTED
 
-Use `smartctl -n standby -t short /dev/sdX` in cron — skips the test if drive is already in standby. Schedule during known-active windows (e.g. 8pm daily when Plex is likely in use).
+Use `smartctl -n standby -t short /dev/sdX` in cron — skips the test if drive is already in standby. Schedule during known-active windows (e.g. during a nightly backup job when drives are already spinning).
 
 ### Phase 6 — Verification 🔲 NOT STARTED
 
@@ -282,31 +282,40 @@ Two containers, no shared database:
 
 **Web server (Bun + Hono):** Owns SQLite. Two API surfaces: `/ingest/*` for daemon writes, `/api/*` for browser reads. SSE stream pushes real-time state changes to browser the moment an ingest POST arrives — no polling anywhere in the chain.
 
+### Stack
+
+- **Daemon:** Go 1.23, standard library + `log/slog`. No SQLite, no ORM.
+- **Web server:** Bun runtime, Hono framework, `Bun.sqlite` (built-in, no extra deps), TypeScript
+- **DB:** SQLite with WAL mode, named Docker volume `spinwatch-db` (web server has write access, daemon has none)
+- **Frontend:** Vite + React (chosen). Built into web container at Docker build time — no separate frontend container in production.
+
 ### Ingest endpoints (daemon → web server)
 
 | Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/ingest/disks` | Upsert disk inventory on startup |
-| `POST` | `/ingest/state` | Report power state change (active/standby) |
-| `POST` | `/ingest/wake` | Report wake attribution event |
+| `POST` | `/ingest/disks` | Register/update disk inventory on startup |
+| `POST` | `/ingest/state` | Report power state change; tier resolved server-side |
+| `POST` | `/ingest/wake` | Report wake with attributions array (one per waking process) |
 | `POST` | `/ingest/load-cycle` | Report SMART load cycle count snapshot |
-| `GET` | `/ingest/config` | Daemon polls for current config (watched devices, intervals) |
+| `POST` | `/ingest/ping` | Daemon heartbeat → writes to `daemon_status` table |
+| `GET` | `/ingest/config` | Daemon polls for current config (poll_interval_seconds, ping_interval_seconds, etc.) |
 
 ### Browser API (web server → browser)
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/disks` | All disks with current state + summary stats |
+| `GET` | `/api/disks` | Active disks (open pool membership) with state + stats |
 | `GET` | `/api/disks/:id` | Single disk detail |
 | `GET` | `/api/disks/:id/states` | Paginated state history |
-| `GET` | `/api/events` | Wake events (filterable by disk, time range) |
-| `GET` | `/api/events/:id` | Single wake event with full attribution |
-| `GET` | `/api/stats` | Aggregate stats (parked count, wakes today/7d/30d, top waker) |
-| `GET` | `/api/config` | Current config |
-| `PATCH` | `/api/config` | Update config (daemon picks up on next ingest/config poll) |
-| `GET` | `/api/config/devices` | Watched device list |
-| `PATCH` | `/api/config/devices/:id` | Toggle watched, update label |
-| `GET` | `/api/stream` | SSE stream — `state`, `wake`, and `ping` events |
+| `GET` | `/api/events` | Wake events with primary attribution inlined; filterable |
+| `GET` | `/api/events/:id` | Single wake event |
+| `GET` | `/api/stats` | Tier counts, wake counts, top_waker_7d (from wake_attributions) |
+| `GET` | `/api/daemon` | Liveness: reads daemon_status, compares against ping_interval_seconds × 3 |
+| `GET` | `/api/config` | Current config key-value pairs |
+| `PATCH` | `/api/config` | Update config values |
+| `GET` | `/api/config/devices` | All known disks with current device path and pool |
+| `PATCH` | `/api/config/devices/:id` | Update disk label (no `watched` flag — all disks with open memberships are active) |
+| `GET` | `/api/stream` | SSE stream — `state`, `wake`, `ping` events |
 
 Full API spec: `~/repositories/spinwatch/API.md`
 
@@ -314,22 +323,33 @@ Full API spec: `~/repositories/spinwatch/API.md`
 
 | Phase | Focus | Status |
 |---|---|---|
-| 0 | Scaffold (repo, schema, Compose) | ✅ Done |
-| 1 | Daemon MVP — state polling → ingest/state | 🔲 |
-| 2 | Daemon — fatrace + wake attribution → ingest/wake | 🔲 |
-| 3 | Web server — ingest endpoints + browser API | 🔲 |
-| 4 | Frontend dashboard | 🔲 |
-| 5 | Docker packaging (Dockerfiles, Compose, TrueNAS deploy) | 🔲 |
-| 6 | Polish (notifications, SMART overlay, export) | 🔲 |
+| 0 | Scaffold (repo, schema, Compose) | ✅ Complete |
+| 1 | Daemon MVP — state polling → ingest/state | ✅ Complete |
+| 2 | Daemon — fatrace + wake attribution → ingest/wake | ⏳ Partial (infra built, wiring TODO) |
+| 3 | Web server — ingest endpoints + browser API | ✅ Complete |
+| 4 | Frontend dashboard | ✅ Complete |
+| 5 | Docker packaging (Dockerfiles, Compose, TrueNAS deploy) | ⏳ Partial (files exist, /health missing) |
+| 6 | Polish (notifications, SMART overlay, export) | 🔲 Not started |
 
 Full build plan: `~/repositories/spinwatch/PLAN.md`
 
-### Stack
+### Schema design (redesigned — do not rely on older summaries)
 
-- **Daemon:** Go 1.23, `modernc.org/sqlite` (no — scratch that, daemon has no SQLite), `log/slog`, standard library only beyond that
-- **Web server:** Bun runtime, Hono framework, `Bun.sqlite` (built-in, no extra deps), TypeScript
-- **DB:** SQLite with WAL mode, one named Docker volume shared between both containers (web server has write access, daemon has none)
-- **Frontend:** TBD (Hono JSX + HTMX for simplicity, or React + Vite — defer until Phase 3 is done)
+The schema was significantly redesigned. Key changes from the original naive design:
+
+**Physical disk identity is separate from pool membership.** `disks` is keyed by serial number. `pool_memberships` tracks which pool each disk belongs to and which `/dev/sdX` path it currently has. All time-series data (`disk_states`, `wake_events`, `load_cycles`) is keyed by `disk_id` — it survives pool changes and device-path reassignments.
+
+**Wake attribution is a separate table.** A single wake can have multiple attributors (several processes writing near the wake time). `wake_events` has one row per wake; `wake_attributions` has one row per process per wake. The API returns the primary attribution (highest confidence, most writes) inlined on each event.
+
+**Daemon liveness is not in `config`.** `daemon_status` is a single-row table (`CHECK(id = 1)`) updated by `/ingest/ping`. The dashboard uses `ping_interval_seconds × 3` as the online threshold.
+
+**`ping_interval_seconds` and `poll_interval_seconds` are separate.** Default 5s ping vs 30s poll. The daemon sends frequent heartbeats without wasting SMART polls.
+
+**`registerDisk()` handles the full lifecycle in one transaction:** serial-based lookup → device-path fallback → INSERT if new → manage membership (no-op, UPDATE device, or close+reopen for pool change).
+
+### Process + container attribution model
+
+fatrace sees process names (the binary name). Container names are resolved separately via `/proc/{pid}/cgroup`. These often differ — e.g. `php-fpm` runs inside the `nextcloud` container. The daemon records both; the API exposes both; the UI prefers `container_name` when non-null. `container_name = NULL` means a bare system or kernel process (`smbd`, `rsync`, `kworker`, etc.).
 
 ---
 
@@ -342,4 +362,5 @@ These are the source conversations. You cannot import them into Claude Code dire
 | NAS power measurement + SpinWatch concept | https://claude.ai/chat/1a890965-e27b-48ea-a1d2-9d5833ab1f82 |
 | Phase 1–2: Moving app data to orpheus SSD | https://claude.ai/chat/65612da7-fed4-4207-b684-06168ff6bb8c |
 | Phase 3–4: Wake source investigation + spin-down attempt | https://claude.ai/chat/505305f9-cf1b-4524-a6ec-d04dea8533a2 |
-| SpinWatch design + stack selection (this conversation) | (current) |
+| SpinWatch design + stack selection + Phase 0 scaffold | (claude.ai session, not importable) |
+| Schema redesign, web server, frontend — Phases 1/3/4 complete | (Claude Code session, see PLAN.md) |

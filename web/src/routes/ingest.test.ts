@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach } from 'bun:test'
+import { describe, test, expect } from 'bun:test'
 import { Hono } from 'hono'
 import { openMemoryDb } from '../db/index'
 import { EventStream } from '../stream'
@@ -21,13 +21,17 @@ async function req(app: Hono, method: string, path: string, body?: unknown) {
 }
 
 describe('POST /ingest/disks', () => {
-  test('upserts disks and returns 204', async () => {
+  test('registers disk and returns 204', async () => {
     const { app, db } = makeApp()
     const res = await req(app, 'POST', '/ingest/disks', {
       disks: [{ device: '/dev/sdb', label: 'artemis-1', pool: 'artemis', model: 'ST4000VN008' }],
     })
     expect(res.status).toBe(204)
-    const row = db.prepare('SELECT device, spec_id FROM disks WHERE device=?').get('/dev/sdb') as { device: string; spec_id: string } | null
+    const row = db.prepare(`
+      SELECT d.spec_id, pm.device FROM disks d
+      JOIN pool_memberships pm ON pm.disk_id=d.id AND pm.left_at IS NULL
+      WHERE pm.device=?
+    `).get('/dev/sdb') as { spec_id: string; device: string } | null
     expect(row).toBeTruthy()
     expect(row?.spec_id).toBe('seagate-ironwolf')
   })
@@ -37,7 +41,11 @@ describe('POST /ingest/disks', () => {
     await req(app, 'POST', '/ingest/disks', {
       disks: [{ device: '/dev/sdb', model: 'UNKNOWN-XYZ' }],
     })
-    const row = db.prepare('SELECT spec_id FROM disks WHERE device=?').get('/dev/sdb') as { spec_id: string } | null
+    const row = db.prepare(`
+      SELECT d.spec_id FROM disks d
+      JOIN pool_memberships pm ON pm.disk_id=d.id AND pm.left_at IS NULL
+      WHERE pm.device=?
+    `).get('/dev/sdb') as { spec_id: string } | null
     expect(row?.spec_id).toBe('generic')
   })
 
@@ -49,6 +57,26 @@ describe('POST /ingest/disks', () => {
     const count = (db.prepare('SELECT COUNT(*) as n FROM disks').get() as { n: number }).n
     expect(count).toBe(1)
   })
+
+  test('updates device path when disk moves to a new path (same pool, reboot reassignment)', async () => {
+    const { app, db } = makeApp()
+    await req(app, 'POST', '/ingest/disks', { disks: [{ device: '/dev/sdb', pool: 'tank', serial: 'ABC123' }] })
+    await req(app, 'POST', '/ingest/disks', { disks: [{ device: '/dev/sdc', pool: 'tank', serial: 'ABC123' }] })
+    const count = (db.prepare('SELECT COUNT(*) as n FROM disks').get() as { n: number }).n
+    expect(count).toBe(1)
+    const pm = db.prepare("SELECT device FROM pool_memberships WHERE left_at IS NULL").get() as { device: string }
+    expect(pm.device).toBe('/dev/sdc')
+  })
+
+  test('opens a new membership when disk moves to a different pool', async () => {
+    const { app, db } = makeApp()
+    await req(app, 'POST', '/ingest/disks', { disks: [{ device: '/dev/sdb', pool: 'tank', serial: 'ABC123' }] })
+    await req(app, 'POST', '/ingest/disks', { disks: [{ device: '/dev/sdb', pool: 'backup', serial: 'ABC123' }] })
+    const total = (db.prepare('SELECT COUNT(*) as n FROM pool_memberships').get() as { n: number }).n
+    expect(total).toBe(2)
+    const active = db.prepare("SELECT pool FROM pool_memberships WHERE left_at IS NULL").get() as { pool: string }
+    expect(active.pool).toBe('backup')
+  })
 })
 
 describe('POST /ingest/state', () => {
@@ -59,7 +87,7 @@ describe('POST /ingest/state', () => {
     expect(res.status).toBe(204)
     const row = db.prepare('SELECT raw_state, tier FROM disk_states WHERE recorded_at=1714000000').get() as { raw_state: string; tier: string } | null
     expect(row?.raw_state).toBe('IDLE_B')
-    expect(row?.tier).toBe('spinning')   // Exos: IDLE_B → spinning
+    expect(row?.tier).toBe('spinning')
   })
 
   test('resolves IDLE_C to low_power for Exos drives', async () => {
@@ -92,25 +120,96 @@ describe('POST /ingest/state', () => {
 })
 
 describe('POST /ingest/wake', () => {
-  test('writes wake_events row', async () => {
+  test('writes wake_events and wake_attributions rows', async () => {
+    const { app, db } = makeApp()
+    await req(app, 'POST', '/ingest/disks', { disks: [{ device: '/dev/sdb', pool: 'artemis' }] })
+    await req(app, 'POST', '/ingest/wake', {
+      device: '/dev/sdb',
+      woken_at: 1714000000,
+      // php-fpm is the process inside the Nextcloud container
+      attributions: [{
+        process_name: 'php-fpm', confidence: 'high',
+        write_count: 3, first_write_at: 1713999998, last_write_at: 1713999999,
+        pool: 'tank', container_name: 'nextcloud',
+      }],
+    })
+    const we = db.prepare('SELECT id FROM wake_events WHERE woken_at=1714000000').get() as { id: number } | null
+    expect(we).toBeTruthy()
+    const wa = db.prepare('SELECT process_name, container_name, confidence FROM wake_attributions WHERE wake_event_id=?').get(we!.id) as { process_name: string; container_name: string; confidence: string } | null
+    expect(wa?.process_name).toBe('php-fpm')
+    expect(wa?.container_name).toBe('nextcloud')
+    expect(wa?.confidence).toBe('high')
+  })
+
+  test('wake without attributions inserts event only', async () => {
     const { app, db } = makeApp()
     await req(app, 'POST', '/ingest/disks', { disks: [{ device: '/dev/sdb' }] })
+    await req(app, 'POST', '/ingest/wake', { device: '/dev/sdb', woken_at: 1714000000 })
+    const weCount = (db.prepare('SELECT COUNT(*) as n FROM wake_events').get() as { n: number }).n
+    const waCount = (db.prepare('SELECT COUNT(*) as n FROM wake_attributions').get() as { n: number }).n
+    expect(weCount).toBe(1)
+    expect(waCount).toBe(0)
+  })
+
+  test('emits SSE wake event with disk_id and primary (highest-confidence) attribution', async () => {
+    const { app, stream } = makeApp()
+    await req(app, 'POST', '/ingest/disks', { disks: [{ device: '/dev/sdb', pool: 'artemis' }] })
+    const events: Array<{ event: string; data: Record<string, unknown> }> = []
+    stream.subscribe((event, data) => events.push({ event, data: data as Record<string, unknown> }))
     await req(app, 'POST', '/ingest/wake', {
-      device: '/dev/sdb', woken_at: 1714000000,
-      waker_process: 'plex', attribution_confidence: 'high',
+      device: '/dev/sdb',
+      woken_at: 1714000000,
+      attributions: [
+        { process_name: 'rsync', confidence: 'low',  write_count: 10, first_write_at: 1713999990, last_write_at: 1713999995, pool: 'artemis' },
+        { process_name: 'php-fpm', confidence: 'high', write_count: 3, first_write_at: 1713999998, last_write_at: 1713999999, pool: 'artemis', container_name: 'nextcloud' },
+      ],
     })
-    const row = db.prepare('SELECT waker_process FROM wake_events').get() as { waker_process: string } | null
-    expect(row?.waker_process).toBe('plex')
+    expect(events).toHaveLength(1)
+    expect(events[0].event).toBe('wake')
+    expect(typeof events[0].data.disk_id).toBe('number')
+    expect(events[0].data.woken_at).toBe(1714000000)
+    expect(events[0].data.waker_process).toBe('php-fpm')
+    expect(events[0].data.container_name).toBe('nextcloud')
+    expect(events[0].data.attribution_confidence).toBe('high')
+  })
+
+  test('emits SSE wake event with null attribution fields when no attributions', async () => {
+    const { app, stream } = makeApp()
+    await req(app, 'POST', '/ingest/disks', { disks: [{ device: '/dev/sdb' }] })
+    const events: Array<{ event: string; data: Record<string, unknown> }> = []
+    stream.subscribe((event, data) => events.push({ event, data: data as Record<string, unknown> }))
+    await req(app, 'POST', '/ingest/wake', { device: '/dev/sdb', woken_at: 1714000000 })
+    expect(events[0].data.waker_process).toBeNull()
+    expect(events[0].data.attribution_confidence).toBeNull()
+  })
+})
+
+describe('POST /ingest/ping', () => {
+  test('records last_ping in daemon_status table', async () => {
+    const { app, db } = makeApp()
+    const res = await req(app, 'POST', '/ingest/ping', { ts: 1714000000 })
+    expect(res.status).toBe(204)
+    const row = db.prepare('SELECT last_ping FROM daemon_status WHERE id=1').get() as { last_ping: number } | null
+    expect(row?.last_ping).toBe(1714000000)
+  })
+
+  test('is idempotent — overwrites prior ping', async () => {
+    const { app, db } = makeApp()
+    await req(app, 'POST', '/ingest/ping', { ts: 1714000000 })
+    await req(app, 'POST', '/ingest/ping', { ts: 1714000060 })
+    const row = db.prepare('SELECT last_ping FROM daemon_status WHERE id=1').get() as { last_ping: number } | null
+    expect(row?.last_ping).toBe(1714000060)
   })
 })
 
 describe('GET /ingest/config', () => {
-  test('returns config with correct shape', async () => {
+  test('returns config with correct shape including ping_interval_seconds', async () => {
     const { app } = makeApp()
     const res = await req(app, 'GET', '/ingest/config')
     expect(res.status).toBe(200)
     const body = await res.json() as Record<string, unknown>
     expect(typeof body.poll_interval_seconds).toBe('number')
+    expect(typeof body.ping_interval_seconds).toBe('number')
     expect(typeof body.fatrace_enabled).toBe('boolean')
     expect(Array.isArray(body.watched_devices)).toBe(true)
   })
