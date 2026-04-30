@@ -1,42 +1,33 @@
-import { useEffect, useState } from 'react'
-import { api } from './api'
-import type { Disk, WakeEvent, Tier } from './api'
-import { DriveCard } from './components/DriveCard'
-import { EventLog } from './components/EventLog'
-import { useEventStream } from './hooks/useEventStream'
+import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import { Tooltip } from 'react-tooltip'
+import 'react-tooltip/dist/react-tooltip.css'
+import { Sidebar } from './components/Sidebar'
+import Dashboard from './pages/Dashboard'
+import Events    from './pages/Events'
+import Drives    from './pages/Drives'
+import Timeline  from './pages/Timeline'
+import Settings  from './pages/Settings'
 
 export default function App() {
-  const [disks, setDisks] = useState<Disk[]>([])
-  const [events, setEvents] = useState<WakeEvent[]>([])
-
-  useEffect(() => {
-    api.getDisks().then(setDisks)
-    api.getEvents({ limit: 50 }).then(setEvents)
-  }, [])
-
-  useEventStream({
-    state: (data) => {
-      const d = data as { disk_id: number; raw_state: string; tier: Tier; recorded_at: number }
-      setDisks(prev => prev.map(disk =>
-        disk.id === d.disk_id
-          ? { ...disk, current_raw_state: d.raw_state, current_tier: d.tier, last_state_change: d.recorded_at }
-          : disk
-      ))
-    },
-    wake: (data) => {
-      setEvents(prev => [data as WakeEvent, ...prev.slice(0, 49)])
-    },
-  })
-
   return (
-    <main>
-      <h1>SpinWatch</h1>
-      <section>
-        {disks.map(disk => <DriveCard key={disk.id} disk={disk} />)}
-      </section>
-      <section>
-        <EventLog events={events} />
-      </section>
-    </main>
+    <BrowserRouter>
+      <div className="app-shell">
+        <Sidebar />
+        <div className="main-content">
+          <Routes>
+            <Route path="/"         element={<Dashboard />} />
+            <Route path="/events"   element={<Events />}    />
+            <Route path="/drives"   element={<Drives />}    />
+            <Route path="/timeline" element={<Timeline />}  />
+            <Route path="/settings" element={<Settings />}  />
+          </Routes>
+        </div>
+      </div>
+      <Tooltip
+        id="sw-timeline-tip"
+        float
+        style={{ fontSize: '12px', padding: '4px 8px', zIndex: 9999 }}
+      />
+    </BrowserRouter>
   )
 }

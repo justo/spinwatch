@@ -1,7 +1,15 @@
 import { Hono } from 'hono'
 import type { Database } from 'bun:sqlite'
 import type { EventStream } from '../stream'
-import { upsertDisk, insertState, insertWake, insertLoadCycle, getConfig, getWatchedDevices } from '../db/index'
+import {
+  registerDisk,
+  insertState,
+  insertWake,
+  insertLoadCycle,
+  getConfig,
+  getWatchedDevices,
+  type WakeAttribution
+} from '../db'
 import { matchSpec, resolveTier } from '../specs'
 
 export function ingestRoutes(db: Database, stream: EventStream, secret?: string) {
@@ -22,14 +30,18 @@ export function ingestRoutes(db: Database, stream: EventStream, secret?: string)
     }>()
     for (const d of disks) {
       const spec = matchSpec(d.model)
-      upsertDisk(db, { ...d, spec_id: spec.id })
+      registerDisk(db, { ...d, spec_id: spec.id })
     }
     return c.body(null, 204)
   })
 
   app.post('/state', async c => {
     const body = await c.req.json<{ device: string; raw_state: string; ts: number }>()
-    const diskRow = db.prepare('SELECT model FROM disks WHERE device = ?').get(body.device) as { model: string | null } | null
+    const diskRow = db.prepare(`
+      SELECT d.model FROM disks d
+      JOIN pool_memberships pm ON pm.disk_id=d.id AND pm.left_at IS NULL
+      WHERE pm.device = ?
+    `).get(body.device) as { model: string | null } | null
     const spec = matchSpec(diskRow?.model)
     const tier = resolveTier(body.raw_state, spec)
     const diskId = insertState(db, body.device, body.raw_state, tier, body.ts)
@@ -44,9 +56,30 @@ export function ingestRoutes(db: Database, stream: EventStream, secret?: string)
   })
 
   app.post('/wake', async c => {
-    const body = await c.req.json()
-    insertWake(db, body)
-    stream.emit('wake', body)
+    const body = await c.req.json<{
+      device: string
+      woken_at?: number
+      attributions?: WakeAttribution[]
+    }>()
+    const { diskId, wokenAt } = insertWake(db, body)
+
+    // Pick primary attribution (highest confidence, then most writes) to inline on the SSE event.
+    const confOrder: Record<string, number> = { high: 0, medium: 1, low: 2, unknown: 3 }
+    const primary = body.attributions
+      ?.slice()
+      .sort((a, b) => (confOrder[a.confidence] ?? 3) - (confOrder[b.confidence] ?? 3) || b.write_count - a.write_count)[0]
+      ?? null
+
+    stream.emit('wake', {
+      disk_id:                diskId,
+      device:                 body.device,
+      woken_at:               wokenAt,
+      waker_process:          primary?.process_name   ?? null,
+      waker_pid:              primary?.pid            ?? null,
+      container_id:           primary?.container_id   ?? null,
+      container_name:         primary?.container_name ?? null,
+      attribution_confidence: primary?.confidence     ?? null,
+    })
     return c.body(null, 204)
   })
 
@@ -56,13 +89,24 @@ export function ingestRoutes(db: Database, stream: EventStream, secret?: string)
     return c.body(null, 204)
   })
 
+  // Records a daemon heartbeat in the dedicated daemon_status table (not config).
+  app.post('/ping', async c => {
+    const body = await c.req.json<{ ts?: number }>()
+    const ts = body.ts ?? Math.floor(Date.now() / 1000)
+    db.prepare(
+      'INSERT INTO daemon_status (id, last_ping) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET last_ping=excluded.last_ping'
+    ).run(ts)
+    return c.body(null, 204)
+  })
+
   app.get('/config', c => {
     const config = getConfig(db)
     const watched_devices = getWatchedDevices(db)
     return c.json({
-      poll_interval_seconds: parseInt(config.poll_interval_seconds ?? '30'),
-      fatrace_enabled: config.fatrace_enabled === 'true',
-      retention_days: parseInt(config.retention_days ?? '90'),
+      poll_interval_seconds:      parseInt(config.poll_interval_seconds      ?? '30'),
+      ping_interval_seconds:      parseInt(config.ping_interval_seconds      ?? '5'),
+      fatrace_enabled:            config.fatrace_enabled === 'true',
+      retention_days:             parseInt(config.retention_days             ?? '90'),
       attribution_window_seconds: parseInt(config.attribution_window_seconds ?? '5'),
       watched_devices,
     })

@@ -1,6 +1,7 @@
-import type { Disk, Tier } from '../api'
-
-type Props = { disk: Disk }
+import { useEffect, useRef, useState } from 'react'
+import { api } from '../api'
+import type { Disk, DiskState, Tier } from '../api'
+import { StateTimeline } from './StateTimeline'
 
 const TIER_LABEL: Record<Tier, string> = {
   spinning:  'Spinning',
@@ -9,42 +10,87 @@ const TIER_LABEL: Record<Tier, string> = {
 }
 
 function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`
+  if (seconds <= 0) return 'just now'
+  if (seconds < 60)   return `${seconds}s`
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m`
   return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`
 }
 
-export function DriveCard({ disk }: Props) {
+export type PendingState = {
+  disk_id:     number
+  raw_state:   string
+  tier:        Tier
+  recorded_at: number
+}
+
+type Props = {
+  disk:          Disk
+  pendingState?: PendingState
+}
+
+export function DriveCard({ disk, pendingState }: Props) {
+  const [states, setStates] = useState<DiskState[]>([])
+  const fetchedRef  = useRef(false)
+  const lastSeenTs  = useRef(0)
+
+  useEffect(() => {
+    if (fetchedRef.current) return
+    fetchedRef.current = true
+    // Fetch 25h so we always have context for the first point in the 24h window
+    const from = Math.floor(Date.now() / 1000) - 25 * 3600
+    api.getDiskStates(disk.id, { from, limit: 2000 }).then(setStates)
+  }, [disk.id])
+
+  useEffect(() => {
+    if (!pendingState) return
+    if (pendingState.disk_id !== disk.id) return
+    if (pendingState.recorded_at <= lastSeenTs.current) return
+    lastSeenTs.current = pendingState.recorded_at
+    setStates(prev => [...prev, {
+      id:          -pendingState.recorded_at,
+      disk_id:     disk.id,
+      raw_state:   pendingState.raw_state,
+      tier:        pendingState.tier,
+      recorded_at: pendingState.recorded_at,
+    }])
+  }, [pendingState, disk.id])
+
   const tier = disk.current_tier ?? 'sleep'
   const sinceSeconds = disk.last_state_change
     ? Math.floor(Date.now() / 1000) - disk.last_state_change
     : null
 
+  const subLabel = disk.spec_id ?? disk.model ?? disk.device
+
   return (
-    <div data-testid="drive-card">
-      <div>
-        <span>{disk.label ?? disk.device}</span>
-        <span
-          data-testid="tier-badge"
-          data-tier={tier}
-        >
+    <div className="drive-card" data-testid="drive-card">
+      <div className="drive-card-header">
+        <div>
+          <div className="drive-name">{disk.label ?? disk.device}</div>
+          <div className="drive-sub">{subLabel}</div>
+        </div>
+        <span className={`tier-badge ${tier}`} data-testid="tier-badge" data-tier={tier}>
           {TIER_LABEL[tier]}
         </span>
       </div>
-      <div>
-        {disk.pool && <span>{disk.pool}</span>}
-        {disk.current_raw_state && (
-          <span data-testid="raw-state" title="Raw power state reported by drive">
-            {disk.current_raw_state}
+
+      <div className="drive-meta">
+        <span data-testid="raw-state">
+          <strong>{disk.current_raw_state ?? '—'}</strong>
+        </span>
+        {sinceSeconds !== null && (
+          <span data-testid="time-in-state">
+            <strong>{formatDuration(sinceSeconds)}</strong> in state
           </span>
         )}
-        {sinceSeconds !== null && (
-          <span data-testid="time-in-state">{formatDuration(sinceSeconds)}</span>
-        )}
+        <span data-testid="wake-count">
+          <strong>{disk.wake_count_today}</strong> wakes today
+        </span>
       </div>
-      <div>
-        <span data-testid="wake-count">{disk.wake_count_today} wakes today</span>
-      </div>
+
+      <StateTimeline states={states} windowMinutes={15} />
+      <StateTimeline states={states} windowMinutes={120} />
+      <StateTimeline states={states} windowMinutes={1440} />
     </div>
   )
 }

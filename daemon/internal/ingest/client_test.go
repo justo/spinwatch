@@ -50,15 +50,30 @@ func TestPostWake(t *testing.T) {
 	})
 	_ = srv
 
+	// php-fpm is the process inside a Nextcloud container; container_name is resolved
+	// from /proc/{pid}/cgroup by the docker attribution package.
 	err := client.PostWake(ingest.WakePayload{
-		Device: "/dev/sdb", WokenAt: 1714000000,
-		WakerProcess: "plex", AttributionConfidence: "high",
+		Device:  "/dev/sdb",
+		WokenAt: 1714000000,
+		Attributions: []ingest.WakeAttribution{
+			{
+				ProcessName:   "php-fpm",
+				ContainerName: "nextcloud",
+				WriteCount:    3,
+				FirstWriteAt:  1713999998,
+				LastWriteAt:   1713999999,
+				Confidence:    "high",
+			},
+		},
 	})
 	if err != nil {
 		t.Fatalf("PostWake error: %v", err)
 	}
-	if got.WakerProcess != "plex" || got.AttributionConfidence != "high" {
-		t.Errorf("unexpected payload: %+v", got)
+	if len(got.Attributions) != 1 {
+		t.Fatalf("expected 1 attribution, got %d", len(got.Attributions))
+	}
+	if got.Attributions[0].ProcessName != "php-fpm" || got.Attributions[0].ContainerName != "nextcloud" || got.Attributions[0].Confidence != "high" {
+		t.Errorf("unexpected attribution: %+v", got.Attributions[0])
 	}
 }
 
@@ -74,6 +89,27 @@ func TestPostReturnsErrorOnNon2xx(t *testing.T) {
 	}
 }
 
+func TestPing(t *testing.T) {
+	var got ingest.PingPayload
+	srv, client := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/ingest/ping" {
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+		body, _ := io.ReadAll(r.Body)
+		json.Unmarshal(body, &got)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	_ = srv
+
+	err := client.Ping()
+	if err != nil {
+		t.Fatalf("Ping error: %v", err)
+	}
+	if got.TS == 0 {
+		t.Error("expected non-zero TS in ping payload")
+	}
+}
+
 func TestGetConfig(t *testing.T) {
 	srv, client := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/ingest/config" {
@@ -81,6 +117,7 @@ func TestGetConfig(t *testing.T) {
 		}
 		json.NewEncoder(w).Encode(ingest.ConfigResponse{
 			PollIntervalSeconds: 30,
+			PingIntervalSeconds: 5,
 			FatraceEnabled:      true,
 			WatchedDevices:      []string{"/dev/sdb", "/dev/sdc"},
 		})
@@ -91,7 +128,7 @@ func TestGetConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetConfig error: %v", err)
 	}
-	if cfg.PollIntervalSeconds != 30 || len(cfg.WatchedDevices) != 2 {
+	if cfg.PollIntervalSeconds != 30 || cfg.PingIntervalSeconds != 5 || len(cfg.WatchedDevices) != 2 {
 		t.Errorf("unexpected config: %+v", cfg)
 	}
 }

@@ -138,7 +138,7 @@ bash capture.sh --devices /dev/sdb,/dev/sdc,/dev/sdd,/dev/sde,/dev/sdf \
 | WS-13 | `GET /api/config/devices` + `PATCH /api/config/devices/:id` | no | ✅ Done | Coded + tested |
 | WS-14 | `GET /api/stream` — SSE fan-out to browser clients | no | ✅ Done | Coded; live updates are post-MVP |
 | WS-15 | Serve built Vite frontend as static files from `public/` | **YES** | 🔲 | Skeleton returns 404; needs static file middleware |
-| WS-16 | `GET /healthz` | **YES** | ✅ Done | |
+| WS-16 | `GET /health` | **YES** | ✅ Done | |
 | WS-17 | Auth middleware for ingest endpoints (`INGEST_SECRET`) | no | ✅ Done | Coded; not needed for local dev |
 
 ---

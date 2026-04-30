@@ -35,8 +35,8 @@ export const specs: DriveSpec[] = [
   {
     id: 'seagate-exos',
     name: 'Seagate Exos',
-    // ST16000NM000J, ST12000NM001G, ST16000NM001G, etc.
-    modelPattern: /^ST\d+N[TE]/i,
+    // ST16000NM000J, ST12000NM001G, ST16000NM001G, ST10000NM0016, etc.
+    modelPattern: /^ST\d+N[MTE]/i,
     powerManagement: 'epc',
     stateMap: {
       // smctl >= 7.5: full EPC sub-state granularity (ACS-4, opcode 0xE5 extended bytes)

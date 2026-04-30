@@ -10,7 +10,7 @@
 
 - [x] Monorepo structure: `daemon/`, `web/`, `frontend/`, `schema/`
 - [x] README + design docs
-- [x] `schema/schema.sql` extracted
+- [x] `schema/schema.sql` — see current schema below; was redesigned in a later session
 - [x] Docker Compose (`docker-compose.yml` + `docker-compose.dev.yml`)
 - [x] `daemon/Dockerfile`, `web/Dockerfile`
 - [x] `.env.example`
@@ -30,126 +30,122 @@
 ### Tasks
 
 - [x] **Device auto-discovery** — `internal/discover`: reads `/sys/block/*/queue/rotational`, returns sorted list of spinning HDDs. No drive I/O.
-- [x] **Config polling** — `pollConfigWithRetry` in `main.go`: calls `GET /ingest/config` with exponential backoff until web server is up. `POLL_INTERVAL_SECONDS` env overrides server value.
+- [x] **Config polling** — `pollConfigWithRetry` in `main.go`: calls `GET /ingest/config` with exponential backoff until web server is up. `POLL_INTERVAL_SECONDS` env overrides server value. Also picks up `PingIntervalSeconds` for the heartbeat loop.
 - [x] **Disk inventory** — `internal/inventory`: `smartctl -j -d sat -n never -i` at startup. POSTs to `/ingest/disks`. Uses `-n never` (acceptable once at startup). `Parse()` exported for unit tests.
+- [x] **Pool discovery** — `internal/pool`: runs `blkid -o export` at startup, parses `TYPE=zfs_member` + `LABEL=<pool>` to build device→pool map. Handles SATA (`sda1`→`sda`) and NVMe (`nvme0n1p1`→`nvme0n1`) partition stripping. Pool included in `DiskRecord` sent to `/ingest/disks`. `util-linux` added to daemon Dockerfile runtime for full `blkid` (busybox blkid lacks ZFS detection).
 - [x] **Disk poller** — `internal/poller`: goroutine per device, polls `smartctl -j -n standby -d sat -i` at configured interval. `-d sat` required inside Docker (SATA drives auto-detect as SCSI without it). `normalizePowerMode` in `Poller.Run` (not in SmartctlFn) so all implementations benefit.
+- [x] **Heartbeat** — `pingLoop` in `main.go`: POSTs to `/ingest/ping` at `ping_interval_seconds` (default 5s, separate from poll interval). Web server writes to `daemon_status` table; browser shows liveness indicator.
 - [x] **Graceful shutdown** — context cancellation propagates to all goroutines via `signal.NotifyContext`.
-- [x] **Tests** — 21 tests passing across all packages. `TestMultiplePollersShareChannel`, `TestNormalizePowerMode`, inventory fixture tests, discover synthetic `/sys/block` tests.
+- [x] **Tests** — all packages pass (`go test ./...`). Covers state machine transitions, normalize, inventory parsing, discover with synthetic `/sys/block`, ingest client HTTP contract.
 - [x] **CSV capture mode** — `CSV_DIR` env triggers standalone mode: one CSV per drive, every poll logged, no web server needed. Used to validate real drive behaviour on TrueNAS.
 - [x] **Capture Docker image** — `tools/capture/Dockerfile`: 3-stage build (smctl 7.5 + Go binary), confirmed working on TrueNAS 25.10.
 
 ### Key discoveries during Phase 1
 
-- Docker containers must use `-d sat` + `SYS_RAWIO` capability for ATA CHECK POWER MODE to work. Without it, drives appear as plain SCSI and `power_mode` is absent.
-- smctl 7.5 ships in the daemon container (Alpine edge package). Full EPC sub-states confirmed live on TrueNAS: HGST returns `ACTIVE or IDLE` (0xFF), Seagate Exos returns `IDLE_A`/`IDLE_B` (0x81/0x82).
-- HGST pool1 drives (`sda`, `sdb`, `sdf`) enter STANDBY cleanly via `hdparm -y` and hold it. Seagate Exos tank drives (`sdd`, `sde`) also reach STANDBY — confirmed via live capture.
-- Simultaneous 3-drive wake on pool1 pool observed in capture data. Wake attribution (Phase 2) is needed to identify the responsible process.
-
-### Deliverable
-Daemon runs in Docker, writes `disk_states` rows reliably. Verify with `sqlite3 /data/spinwatch.db 'select * from disk_states order by recorded_at desc limit 20'`.
+- Docker containers must use `-d sat` + `SYS_RAWIO` capability for ATA CHECK POWER MODE to work.
+- smctl 7.5 ships in the daemon container. Full EPC sub-states confirmed live on TrueNAS.
+- HGST pool1 drives enter STANDBY cleanly. Seagate Exos tank drives also reach STANDBY.
+- Simultaneous 3-drive wake on pool1 pool observed. Wake attribution (Phase 2) is needed.
 
 ---
 
-## Phase 2 — Wake attribution (Go)
+## Phase 2 — Wake attribution (Go) ⏳ PARTIALLY COMPLETE
 
-**Goal:** When a disk transitions from standby → active, record what caused it.
+**Goal:** When a disk transitions from sleep → spinning, record what caused it.
 
 ### Approach
-Run `fatrace -f W` as a subprocess. Continuously buffer its output (circular buffer, last 60 seconds of events). On a standby→active transition, inspect the buffer for writes to paths on that disk's pool mountpoint in the ±5s window around the wake timestamp. The most recent matching process is the likely waker.
+Run `fatrace -f W` as a subprocess. Continuously buffer its output (circular buffer, last N seconds). On a sleep→spinning transition, inspect the buffer for writes to paths on that disk's pool mountpoint in the ±`attribution_window_seconds` window. Multiple matching processes each get an attribution row. Container identity is resolved by reading `/proc/{pid}/cgroup`.
 
 ### Tasks
 
-- [ ] **fatrace runner** — goroutine that spawns `fatrace -f W`, reads stdout line by line, parses `process(pid):WRITE path`, pushes into circular buffer.
-- [ ] **Buffer query** — given a wake timestamp and a set of pool mount paths, return the best matching fatrace entry in the ±5s window.
-- [ ] **Docker attribution** — given a waker PID, read `/proc/{pid}/cgroup` to extract the Docker container ID. Look up container name via `/var/run/docker.sock` (needs socket mount). Cache container ID → name map, invalidate on container start/stop events.
-- [ ] **Attribution confidence** — tag each wake event: `high` (direct write to pool path ≤2s before wake), `medium` (indirect match or wider window), `low` (no fatrace match — woke for unknown reason, possibly thermal/SMART).
-- [ ] **Write wake_events** — persist full attribution record to SQLite.
-- [ ] **Fallback** — if fatrace isn't available (container privilege issue), log a warning and skip attribution (still records the state change).
-- [ ] **Integration test** — script that writes to a test path, verifies a wake event is recorded with correct attribution.
+- [x] **fatrace runner** — `internal/fatrace/runner.go`: goroutine that spawns `fatrace -f W`, reads stdout line by line, parses `process(pid):WRITE path`, pushes into circular buffer. `Parse()` and `Buffer` are exported and unit-tested.
+- [x] **Buffer query** — `Buffer.Query(at, window, pathPrefixes)`: returns all events within `[at-window, at+window]` whose path starts with any of the given prefixes. Tested including circular wrap.
+- [x] **Docker attribution (cgroup parsing)** — `internal/docker/attribution.go`: `ContainerID(pid)` reads `/proc/{pid}/cgroup` and extracts Docker container ID via regex for both cgroup v1 and v2 layouts. `ParseCgroupLine()` exported for tests.
+- [ ] **Container name resolution** — given a container ID, look up the human-readable name via `/var/run/docker.sock`. The daemon needs the socket mounted (`/var/run/docker.sock:/var/run/docker.sock`). Cache container ID → name map.
+- [ ] **Wire into transition handler** — `drainTransitions` in `main.go` currently only calls `PostState`. It should also: start the fatrace runner goroutine on startup, and on each sleep→spinning transition, query the buffer, resolve container names, and call `PostWake` with the attributions array.
+- [ ] **Fallback** — if fatrace isn't available (privilege issue), log warning and skip attribution; still record the wake event.
+- [ ] **Integration test** — write to a test path, verify a wake event with the correct attribution is POSTed.
+
+### WakePayload shape (already defined in `internal/ingest/client.go`)
+
+```go
+type WakeAttribution struct {
+    ProcessName   string `json:"process_name"`   // from fatrace, e.g. "php-fpm", "smbd"
+    PID           int    `json:"pid,omitempty"`
+    ContainerID   string `json:"container_id,omitempty"`
+    ContainerName string `json:"container_name,omitempty"` // resolved from Docker socket
+    Pool          string `json:"pool,omitempty"`
+    WriteCount    int    `json:"write_count"`
+    FirstWriteAt  int64  `json:"first_write_at"`
+    LastWriteAt   int64  `json:"last_write_at"`
+    Confidence    string `json:"confidence"`      // "high" | "medium" | "low" | "unknown"
+}
+
+type WakePayload struct {
+    Device       string            `json:"device"`
+    WokenAt      int64             `json:"woken_at"`
+    Attributions []WakeAttribution `json:"attributions,omitempty"`
+}
+```
 
 ### Deliverable
-`wake_events` table populates when drives wake. Attribution is correct for the common cases (Plex, Transmission, Syncthing writes).
+`wake_events` and `wake_attributions` tables populate when drives wake. Attribution is correct for: Nextcloud uploads (php-fpm in nextcloud container), Syncthing sync, smbd file access, rsync replication, and unattributed wakes (empty attributions slice).
 
 ---
 
-## Phase 3 — Web server + REST API (Bun + Hono)
+## Phase 3 — Web server + REST API (Bun + Hono) ✅ COMPLETE
 
-**Goal:** HTTP API over the SQLite data. No frontend yet — just verified endpoints.
+**Goal:** HTTP API over the SQLite data, plus real-time SSE push.
 
-### Stack choices
-- **Bun** runtime (built-in SQLite via `Bun.sqlite`, fast startup, TypeScript native)
-- **Hono** framework (lightweight, clean middleware, excellent TS types)
-- **Drizzle ORM** for typed queries (optional — raw SQL is fine for this data size)
+### What was built
 
-### Tasks
+- **`web/src/db/index.ts`** — all SQLite helpers: `openDb()`, `openMemoryDb()` (for tests), `registerDisk()` (serial-based upsert with pool membership management), `getDiskIdByDevice()`, `insertState()`, `insertWake()` (writes both `wake_events` and `wake_attributions` in one transaction), `insertLoadCycle()`, `getWatchedDevices()`, `getConfig()`.
+- **`web/src/routes/ingest.ts`** — all daemon-facing endpoints: `POST /ingest/disks`, `POST /ingest/state` (resolves tier server-side), `POST /ingest/wake` (attributions array), `POST /ingest/load-cycle`, `POST /ingest/ping` (writes to `daemon_status`, not config), `GET /ingest/config` (includes `ping_interval_seconds`). Bearer token auth middleware.
+- **`web/src/routes/api.ts`** — all browser-facing endpoints: `GET /api/disks` (joins pool_memberships), `GET /api/disks/:id`, `GET /api/disks/:id/states`, `GET /api/events` (primary attribution inlined via correlated subquery), `GET /api/events/:id`, `GET /api/stats` (top_waker_7d from wake_attributions), `GET /api/daemon` (reads daemon_status, compares against ping_interval_seconds × 3), `GET /api/config`, `PATCH /api/config`, `GET /api/config/devices`, `PATCH /api/config/devices/:id` (label only), `GET /api/stream` (SSE).
+- **`web/src/stream.ts`** — `EventStream` class: pub/sub fan-out to SSE clients. Daemon ingest POST → immediate emit → all open browser connections update.
+- **`web/src/specs.ts`** — drive spec matching: `matchSpec(model)` returns spec (e.g. `seagate-exos`). `resolveTier(rawState, spec)` maps EPC state strings to `spinning` | `low_power` | `sleep`. Key pattern: `/^ST\d+N[MTE]/i` for Seagate Exos (NM, NT, NE models). 14 tests in `specs.test.ts`.
+- **42 tests passing** across `ingest.test.ts` and `api.test.ts`.
 
-- [ ] **`bun init`** — TypeScript project, Hono, Drizzle (or raw `Bun.sqlite`)
-- [ ] **DB reader** — open SQLite at `$DB_PATH` (from env), read-only connection for most queries, read-write for config endpoint.
-- [ ] **`GET /api/disks`** — current state of all watched disks (device, label, pool, current state, last_state_change, wake_count_today)
-- [ ] **`GET /api/disks/:id/states`** — paginated state history for one disk. Query params: `from`, `to` (unix timestamps), `limit`.
-- [ ] **`GET /api/events`** — recent wake events across all disks. Query params: `disk_id`, `from`, `to`, `limit`.
-- [ ] **`GET /api/events/:id`** — single wake event with full attribution detail.
-- [ ] **`GET /api/stats`** — aggregate stats: wakes per drive today/7d/30d, total standby time, estimated spinup count vs rated max.
-- [ ] **`GET /api/config`** — current config key-value pairs.
-- [ ] **`PATCH /api/config`** — update config. Web server writes to SQLite; daemon picks up on next poll cycle.
-- [ ] **SSE endpoint `GET /api/stream`** — server-sent events. Daemon can't push directly, so the web server polls `disk_states` every 5s for rows newer than the last seen ID and emits them. Alternatively: daemon writes a `notifications` table and web server tails it.
-- [ ] **Validation + error handling** — Hono's built-in validator or Zod for request bodies.
-- [ ] **API tests** — Bun's built-in test runner, mock SQLite for unit tests.
-
-### Deliverable
-All endpoints return correct data. Verified with `curl` or Bruno/Insomnia. SSE stream emits events when daemon writes new state changes.
+### SSE fan-out (no polling)
+The daemon POSTs to `/ingest/state` → web server writes to SQLite and immediately calls `stream.emit('state', data)` → all SSE subscribers receive the event in < 1ms. No polling anywhere in the chain.
 
 ---
 
-## Phase 4 — Frontend dashboard
+## Phase 4 — Frontend dashboard ✅ COMPLETE
 
-**Goal:** A real-time dashboard showing drive states, wake history, and attribution detail.
+**Goal:** A real-time dashboard showing drive states and wake history.
 
-### Stack choices
-**Option A — Vanilla TS + HTMX:** Hono can render server-side HTML (JSX), HTMX handles SSE and partial updates. Minimal JS, no build step. Good for a utility app.
+### What was built
 
-**Option B — React + Vite (served separately in dev, built into `web/public` for prod):** More flexible for interactive components (charts, config forms). Adds complexity but you know the ecosystem.
-
-**Recommendation:** Start with Option A (Hono JSX + HTMX) for the read-only dashboard, switch to React only if the config UI gets complex. Defer this decision until Phase 3 is done.
-
-### Pages / components
-
-- [ ] **`/` Dashboard** — grid of drive cards. Each card: device name, pool, current state (spinning 🔄 / parked 💤), time in current state, wake count today. Cards update live via SSE.
-- [ ] **`/drives/:id` Drive detail** — timeline chart of park/wake events (last 7 days), list of wake events with waker attribution, load cycle count trend.
-- [ ] **`/events` Event log** — filterable table of all wake events. Click row to expand attribution detail.
-- [ ] **`/config` Config** — form to set: watched devices, poll interval, fatrace enable/disable, data retention, notification settings (future).
-- [ ] **Theme** — clean, dark-mode by default (it's a server dashboard). No external CSS framework required.
-
-### Deliverable
-Dashboard loads, shows live drive states, event log works, config form persists changes that daemon picks up.
+- **`frontend/src/App.tsx`** — main layout: header with daemon liveness indicator, stats bar, two-column pool grid. Disks grouped by pool via `Map<string, Disk[]>`. Global `<Tooltip id="sw-timeline-tip" float />` for timeline hover. Fetches `/api/disks` on mount, polls `/api/daemon` every 30s. SSE state events update individual drive cards in place.
+- **`frontend/src/components/DriveCard.tsx`** — individual drive card: tier badge (spinning/low-power/sleep), drive name and device path, fetches 25h of state history on mount, renders `StateTimeline`, shows wake count today/7d and load cycle count. Accepts `pendingState` prop for SSE-driven optimistic updates.
+- **`frontend/src/components/StateTimeline.tsx`** — SVG gantt timeline (no charting library). `windowMinutes` prop; adaptive tick intervals (5m/30m/1h/6h). Hover tooltips via `data-tooltip-id="sw-timeline-tip"` + `react-tooltip@6`. Three instances per card: 15m / 2h / 24h windows.
+- **`frontend/src/components/DebugPanel.tsx`** — raw DB dump panel: fetches all API endpoints and renders as JSON with a Refresh button.
+- **`frontend/src/components/EventLog.tsx`** — filterable wake event list. Filters by container name or process name. Shows `container_name ?? waker_process` for display; handles null container_name for non-containerised wakers (smbd, rsync, etc.).
+- **`frontend/src/hooks/useEventStream.ts`** — React hook that opens `EventSource('/api/stream')` on mount, dispatches typed events to caller-provided handlers, closes on unmount.
+- **`frontend/src/api/index.ts`** — typed API client. All response types defined here. `WakeEvent.container_name` is `string | null` to handle both Docker and system process wakers.
+- **`frontend/src/index.css`** — dark theme with CSS variables. Tier colours: spinning=green, low_power=amber, sleep=slate.
+- **17 tests passing** across DriveCard, EventLog, useEventStream.
 
 ---
 
-## Phase 5 — Docker packaging
+## Phase 5 — Docker packaging ✅ COMPLETE
 
-**Goal:** Two clean Docker images, a working Compose file, and a TrueNAS-compatible deployment.
-
-### Tasks
-
-- [ ] **`daemon/Dockerfile`** — multi-stage: `golang:1.23-alpine` builder → `alpine:3.20` runtime. Install `smartctl` (from `smartmontools`), `fatrace`, `hdparm`. Final image ~30–40 MB.
-- [ ] **`web/Dockerfile`** — multi-stage: `oven/bun:1-alpine` builder → `oven/bun:1-alpine` runtime. Copy built assets. Final image ~60–80 MB.
-- [ ] **`docker-compose.yml`** — production config. Named volume `spinwatch-db` shared between both containers. Daemon: `privileged: true`, `/dev:/dev` passthrough, `/var/run/docker.sock` mount. Web: port `7070:3000`.
-- [ ] **`docker-compose.dev.yml`** — override for local dev: source mounts, hot reload, exposed SQLite port for inspection.
-- [ ] **`.env.example`** — `DB_PATH`, `SPINWATCH_PORT`, `LOG_LEVEL`, `POLL_INTERVAL_SECONDS`, `RETENTION_DAYS`.
-- [ ] **TrueNAS Custom App** — document the exact fields for deploying via the TrueNAS app UI (equivalent to Compose, but in form fields).
-- [ ] **Health checks** — `HEALTHCHECK` in both Dockerfiles. Daemon: checks that DB is writable and last poll was recent. Web: `GET /healthz`.
-
-### Deliverable
-`docker compose up -d` works on a fresh machine. App is accessible and functional.
+- [x] **`daemon/Dockerfile`** — 4-stage build: smctl 7.5 (Alpine edge), fatrace from source, Go builder, Alpine 3.21 runtime. `util-linux` included for `blkid` ZFS pool detection. `SYS_RAWIO`, `SYS_ADMIN`, `DAC_READ_SEARCH` caps in Compose.
+- [x] **`web/Dockerfile`** — 2-stage: builds frontend, bundles into web container. Copies `schema/`. Health check on `GET /health`.
+- [x] **`/health` endpoint** — implemented in `web/src/index.ts`.
+- [x] **TrueNAS deployment** — `deploy.sh` builds + ships tarball to mynas; `remote-load.sh` loads images on TrueNAS (sudo required). TrueNAS App UI with Custom App YAML pointing to on-disk compose file via `include:`. `pull_policy: never` to use locally loaded images.
+- [x] **AppArmor fix** — removed `/proc:/proc:ro` volume mount from daemon (it made `/proc/thread-self/attr/apparmor/exec` read-only, blocking runc's AppArmor label write).
+- [x] **Verify end-to-end** — running live on TrueNAS SCALE 25.x with 5 drives reporting state.
 
 ---
 
 ## Phase 6 — Polish and extras
 
-These are post-MVP. Decide which ones are worth building after the core is stable.
+Post-MVP. Decide which ones are worth building after the core is stable.
 
-- [ ] **Notifications** — webhook (ntfy.sh, Pushover) when a drive wakes unexpectedly during a quiet window
-- [ ] **Expected wake schedule** — mark certain time windows as "expected active" (e.g. 6–11pm Plex time). Alert only on wakes outside those windows.
+- [ ] **Notifications** — webhook (ntfy.sh, Pushover) when a drive wakes unexpectedly
+- [ ] **Expected wake schedule** — mark certain time windows as "expected active" (e.g. during a nightly backup window). Alert only on wakes outside those windows.
 - [ ] **SMART health overlay** — show load cycle count trend on the drive detail page alongside wake events
 - [ ] **Export** — CSV or JSON export of wake events for a date range
 - [ ] **TrueNAS catalog submission** — package as a proper TrueNAS app catalog entry
@@ -158,112 +154,83 @@ These are post-MVP. Decide which ones are worth building after the core is stabl
 
 ## Database schema
 
-Located at `schema/schema.sql`. Applied by the daemon on startup.
+Current schema is in `schema/schema.sql`. Applied by the web server on startup (not the daemon). The schema was significantly redesigned — do not rely on older summaries in chat logs.
 
-```sql
--- Watched drives
-CREATE TABLE IF NOT EXISTS disks (
-  id          INTEGER PRIMARY KEY,
-  device      TEXT NOT NULL UNIQUE,   -- /dev/sdb
-  label       TEXT,                   -- pool1-1
-  pool        TEXT,                   -- pool1
-  model       TEXT,
-  serial      TEXT,
-  watched     INTEGER NOT NULL DEFAULT 1,
-  created_at  INTEGER NOT NULL
-);
+### Key design decisions
 
--- Power state time-series
-CREATE TABLE IF NOT EXISTS disk_states (
-  id          INTEGER PRIMARY KEY,
-  disk_id     INTEGER NOT NULL REFERENCES disks(id),
-  state       TEXT NOT NULL CHECK(state IN ('active','standby')),
-  recorded_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_disk_states_disk_time ON disk_states(disk_id, recorded_at DESC);
+**Physical disk identity is separate from pool membership.** The `disks` table is keyed by serial number (stable hardware identity). `pool_memberships` tracks which pool each disk is in and which `/dev/sdX` path it has, over time, as a bounded history. A disk with `left_at IS NULL` in `pool_memberships` is currently active.
 
--- Wake attribution events
-CREATE TABLE IF NOT EXISTS wake_events (
-  id                    INTEGER PRIMARY KEY,
-  disk_id               INTEGER NOT NULL REFERENCES disks(id),
-  woken_at              INTEGER NOT NULL,
-  waker_pid             INTEGER,
-  waker_process         TEXT,
-  waker_path            TEXT,
-  container_id          TEXT,
-  container_name        TEXT,
-  attribution_confidence TEXT CHECK(attribution_confidence IN ('high','medium','low','unknown'))
-);
-CREATE INDEX IF NOT EXISTS idx_wake_events_disk_time ON wake_events(disk_id, woken_at DESC);
+**`registerDisk()` handles the full lifecycle** in one transaction: serial-based lookup → device-path fallback → INSERT if new → manage membership (no-op, UPDATE device, or close+reopen for pool change).
 
--- Load cycle snapshots (from SMART, read at each wake)
-CREATE TABLE IF NOT EXISTS load_cycles (
-  id          INTEGER PRIMARY KEY,
-  disk_id     INTEGER NOT NULL REFERENCES disks(id),
-  count       INTEGER NOT NULL,
-  recorded_at INTEGER NOT NULL
-);
+**Wake attribution is a separate table.** `wake_events` has one row per wake (disk_id, woken_at). `wake_attributions` has N rows per wake — one per distinct process observed writing in the window. The API returns the primary attribution (highest confidence, most writes) inlined on the event.
 
--- Configuration key-value store
-CREATE TABLE IF NOT EXISTS config (
-  key        TEXT PRIMARY KEY,
-  value      TEXT NOT NULL,
-  updated_at INTEGER NOT NULL
-);
+**Daemon liveness is not in `config`.** `daemon_status` is a single-row table (`CHECK(id = 1)`) with only `last_ping`. The `/api/daemon` endpoint compares `last_ping` against `ping_interval_seconds × 3` (not `poll_interval_seconds`). Default ping interval is 5s; poll interval is 30s.
 
--- Default config
-INSERT OR IGNORE INTO config VALUES
-  ('poll_interval_seconds', '30', unixepoch()),
-  ('fatrace_enabled', 'true', unixepoch()),
-  ('retention_days', '90', unixepoch()),
-  ('attribution_window_seconds', '5', unixepoch());
-```
+**All time-series tables (disk_states, wake_events, load_cycles) are keyed by `disk_id`**, not device path. They survive pool changes and device-path reassignments across reboots.
+
+### Table summary
+
+| Table | Purpose |
+|---|---|
+| `disks` | Physical hardware — serial, model, spec_id, label |
+| `pool_memberships` | Time-bounded membership: disk ↔ pool ↔ device path |
+| `disk_states` | Power state time-series (raw_state + tier) per disk_id |
+| `wake_events` | One row per drive wake |
+| `wake_attributions` | One row per process per wake (multiple per event) |
+| `load_cycles` | SMART load cycle count snapshots |
+| `daemon_status` | Single-row heartbeat table (id CHECK = 1) |
+| `config` | User-editable key-value: poll_interval_seconds, ping_interval_seconds, fatrace_enabled, retention_days, attribution_window_seconds |
+
+---
+
+## Testing plan
+
+### Daemon — `go test ./...` (run from `daemon/` directory)
+
+| Package | What's tested |
+|---|---|
+| `internal/poller` | State machine transitions, normalise, no spurious events, multiple pollers sharing a channel |
+| `internal/fatrace` | Line parser (`Parse`), circular buffer query + wrap, window boundary, path prefix filtering |
+| `internal/docker` | cgroup v1 and v2 parsing, non-container lines return empty string |
+| `internal/ingest` | Each POST/GET method sends correct JSON to correct path; `WakePayload` with attributions array; `ConfigResponse` includes `PingIntervalSeconds` |
+| `internal/inventory` | smartctl JSON parsing with fixture data |
+| `internal/discover` | Synthetic `/sys/block` tree; rotational vs non-rotational |
+
+### Web server — `bun test` (run from `web/` directory)
+
+Each test creates a fresh `openMemoryDb()` with schema applied. Routes are pure functions receiving `db` and `stream` as parameters.
+
+| File | What's tested |
+|---|---|
+| `routes/ingest.test.ts` | All ingest endpoints write correct rows; disk membership lifecycle (path reassignment, pool change); wake attributions in wake_attributions table; ping writes to daemon_status; config returns ping_interval_seconds; SSE events emitted; auth middleware |
+| `routes/api.test.ts` | Disks endpoint joins pool_memberships; events returns primary attribution; stats top_waker_7d uses wake_attributions; daemon reads daemon_status; config patch roundtrip; device label update |
+
+### Frontend — `vitest` (run from `frontend/` directory as `bun run vitest run`)
+
+| File | What's tested |
+|---|---|
+| `components/DriveCard.test.tsx` | Tier badge, time formatting, wake count, label fallback |
+| `components/EventLog.test.tsx` | Row render, empty state, filter by container name, filter by non-containerised process (smbd), empty state after filter |
+| `hooks/useEventStream.test.ts` | State/wake handlers called; null container_name for system processes; unmount closes EventSource |
 
 ---
 
 ## Key design decisions
 
 **Why no shared SQLite between daemon and web server?**
-The original design had both containers sharing a SQLite volume. Revised: daemon is a pure HTTP sensor, web server owns the DB entirely. This eliminates concurrent-write races, keeps the daemon dependency-free, and means the daemon can run anywhere that has network access to the web server.
+Revised from original plan: daemon is a pure HTTP sensor, web server owns the DB entirely. Eliminates concurrent-write races, keeps daemon dependency-free.
 
 **Why Go for the daemon?**
-Long-running process, goroutine-per-drive concurrency, shells out to `smartctl` and `fatrace`, static binary. Correct fit.
+Long-running process, goroutine-per-drive concurrency, shells out to `smartctl` and `fatrace`, static binary.
 
 **Why Bun + Hono?**
-Built-in SQLite (`Bun.sqlite`) means no CGo or native addon compilation in Docker. Hono has excellent TypeScript types. Both start fast.
+Built-in SQLite (`Bun.sqlite`) means no CGo or native addon compilation in Docker. Fast startup.
 
-**Why Vite + React for the frontend?**
-Dashboard has live-updating cards, timeline charts, and a config form — enough interactive state to justify a component model. Built output is bundled into the web container at Docker build time; no separate frontend container in production.
+**Why Vite + React?**
+Dashboard has live-updating cards, timeline charts — enough interactive state to justify a component model. Built output bundled into web container at Docker build time.
 
 **Why SSE instead of WebSockets?**
-Browser only needs to receive updates, never send them. SSE is one-way, simpler, has native browser reconnection, and works through most proxies. `EventSource` is a standard browser API.
+Browser only receives updates, never sends them. SSE is one-way, simpler, native browser reconnection.
 
----
-
-## Testing plan
-
-### Daemon — `go test ./...`
-
-| Package | What's tested | Key technique |
-|---|---|---|
-| `internal/poller` | State machine transitions, no spurious events | Inject `SmartctlFn` to avoid shelling out |
-| `internal/fatrace` | Line parser, circular buffer query + wrap | Pure data functions, no subprocess |
-| `internal/docker` | cgroup v1/v2 parser, non-container lines | `ParseCgroupLine()` exported for direct testing |
-| `internal/ingest` | Each POST/GET method sends correct JSON to correct path | `httptest.NewServer` captures outbound requests |
-
-### Web server — `bun test`
-
-Each test file calls `openMemoryDb()` for a fresh in-memory SQLite with the schema applied. Routes receive `db` and `stream` as parameters — no module-level globals to stub.
-
-| File | What's tested |
-|---|---|
-| `routes/ingest.test.ts` | All ingest endpoints write correct rows; SSE events emitted; auth middleware |
-| `routes/api.test.ts` | All browser endpoints return correct shapes; config patch roundtrip; device toggle |
-
-### Frontend — `vitest`
-
-| File | What's tested | Key technique |
-|---|---|---|
-| `components/DriveCard.test.tsx` | State badge, time formatting, wake count, label fallback | React Testing Library |
-| `components/EventLog.test.tsx` | Row render, empty state, filter narrowing | userEvent for typing |
-| `hooks/useEventStream.test.ts` | State/wake handlers called; unmount closes connection | Class-based `EventSource` mock |
+**Why `process_name` and `container_name` are separate fields?**
+fatrace outputs the binary name (e.g. `php-fpm`), which is unrecognisable without context. The container name (e.g. `nextcloud`) is what users know. Many containerised processes have generic names (`python3` for Home Assistant, `php-fpm` for Nextcloud). The daemon resolves both; the API exposes both; the frontend prefers `container_name` when non-null.

@@ -12,6 +12,7 @@ import (
 	"github.com/justo/spinwatch/internal/discover"
 	"github.com/justo/spinwatch/internal/ingest"
 	"github.com/justo/spinwatch/internal/inventory"
+	"github.com/justo/spinwatch/internal/pool"
 	"github.com/justo/spinwatch/internal/poller"
 )
 
@@ -56,15 +57,20 @@ func main() {
 	log.Info("watching devices", "count", len(devices), "devices", devices)
 
 	// Collect drive identity from smartctl and POST inventory.
+	poolMap := pool.DiscoverPools()
+	log.Info("pool discovery", "map", poolMap)
+
 	var diskRecords []ingest.DiskRecord
 	for _, dev := range devices {
 		info, _ := inventory.DefaultInventory(dev)
+		p := poolMap[dev]
 		diskRecords = append(diskRecords, ingest.DiskRecord{
 			Device: dev,
+			Pool:   p,
 			Model:  info.Model,
 			Serial: info.Serial,
 		})
-		log.Info("disk", "device", dev, "model", info.Model, "serial", info.Serial)
+		log.Info("disk", "device", dev, "model", info.Model, "serial", info.Serial, "pool", p)
 	}
 	if err := client.PostDisks(diskRecords); err != nil {
 		log.Warn("POST /ingest/disks failed", "err", err)
@@ -82,6 +88,11 @@ func main() {
 
 	// Forward transitions to the web server.
 	go drainTransitions(ctx, transitions, client, log)
+
+	// Heartbeat: uses a separate, shorter interval so the dashboard shows liveness
+	// without inflating the poll frequency. Defaults to 5s; configurable via DB.
+	pingInterval := pollInterval(cfg.PingIntervalSeconds)
+	go pingLoop(ctx, client, pingInterval, log)
 
 	<-ctx.Done()
 	log.Info("spinwatchd stopped")
@@ -105,6 +116,25 @@ func drainTransitions(ctx context.Context, ch <-chan poller.Transition, client *
 	}
 }
 
+func pingLoop(ctx context.Context, client *ingest.Client, interval time.Duration, log *slog.Logger) {
+	ping := func() {
+		if err := client.Ping(); err != nil {
+			log.Warn("ping failed", "err", err)
+		}
+	}
+	ping()
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			ping()
+		}
+	}
+}
+
 // pollConfigWithRetry blocks until /ingest/config responds, using exponential
 // backoff. Returns a default config if context is cancelled during retry.
 func pollConfigWithRetry(ctx context.Context, client *ingest.Client, log *slog.Logger) *ingest.ConfigResponse {
@@ -119,7 +149,7 @@ func pollConfigWithRetry(ctx context.Context, client *ingest.Client, log *slog.L
 		log.Warn("waiting for web server", "err", err, "retry_in", backoff)
 		select {
 		case <-ctx.Done():
-			return &ingest.ConfigResponse{PollIntervalSeconds: 30}
+			return &ingest.ConfigResponse{PollIntervalSeconds: 30, PingIntervalSeconds: 5}
 		case <-time.After(backoff):
 		}
 		if backoff < 30*time.Second {
