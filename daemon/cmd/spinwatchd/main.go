@@ -3,10 +3,8 @@ package main
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -14,12 +12,9 @@ import (
 	"time"
 
 	"github.com/justo/spinwatch/internal/discover"
-	"github.com/justo/spinwatch/internal/docker"
-	"github.com/justo/spinwatch/internal/fatrace"
 	"github.com/justo/spinwatch/internal/ingest"
-	"github.com/justo/spinwatch/internal/inventory"
-	"github.com/justo/spinwatch/internal/pool"
 	"github.com/justo/spinwatch/internal/poller"
+	"github.com/justo/spinwatch/internal/sidecar"
 )
 
 func main() {
@@ -43,6 +38,26 @@ func main() {
 	}
 	client := ingest.New(ingestURL, os.Getenv("INGEST_SECRET"))
 
+	// Resolve sidecar socket paths.
+	smartctlSocket := os.Getenv("SMARTCTL_SOCKET")
+	if smartctlSocket == "" {
+		smartctlSocket = "/run/spinwatch/smartctl.sock"
+	}
+	fatraceSocket := os.Getenv("FATRACE_SOCKET")
+	if fatraceSocket == "" {
+		fatraceSocket = "/run/spinwatch/fatrace.sock"
+	}
+
+	smartctlClient := sidecar.NewSmartctlClient(smartctlSocket)
+	fatraceClient := sidecar.NewFatraceClient(fatraceSocket)
+
+	// Wait for smartctl-sidecar to be ready, then fetch config from web server.
+	pollSmartctlSidecarReady(ctx, smartctlClient, log)
+	if ctx.Err() != nil {
+		log.Info("shutdown during startup")
+		return
+	}
+
 	// Wait for web server to be ready, then fetch config.
 	cfg := pollConfigWithRetry(ctx, client, log)
 	if ctx.Err() != nil {
@@ -62,13 +77,18 @@ func main() {
 	}
 	log.Info("watching devices", "count", len(devices), "devices", devices)
 
-	// Collect drive identity from smartctl and POST inventory.
-	poolMap := pool.DiscoverPools()
+	// Collect pool map from smartctl-sidecar.
+	poolMap, err := smartctlClient.Pools(ctx)
+	if err != nil {
+		log.Warn("pool discovery failed", "err", err)
+		poolMap = map[string]string{}
+	}
 	log.Info("pool discovery", "map", poolMap)
 
+	// Collect drive identity from smartctl-sidecar and POST inventory.
 	var diskRecords []ingest.DiskRecord
 	for _, dev := range devices {
-		info, _ := inventory.DefaultInventory(dev)
+		info, _ := smartctlClient.Inventory(ctx, dev)
 		p := poolMap[dev]
 		diskRecords = append(diskRecords, ingest.DiskRecord{
 			Device: dev,
@@ -93,26 +113,9 @@ func main() {
 		log.Info("zfs mount points (auto-detected)", "paths", mountPaths)
 	}
 
-	// Start fatrace if enabled; buffer is nil when disabled (attribution is skipped).
 	attrWindow := time.Duration(cfg.AttributionWindowSeconds) * time.Second
-	var fatraceBuffer *fatrace.Buffer
-	if cfg.FatraceEnabled {
-		fatraceBuffer = fatrace.NewBuffer(4096)
-		runner := fatrace.NewRunner(fatraceBuffer, mountPaths, log)
-		go func() {
-			if err := runner.Run(ctx); err != nil && ctx.Err() == nil {
-				log.Warn("fatrace exited", "err", err)
-			}
-		}()
-		log.Info("fatrace started", "window", attrWindow)
-	} else {
-		log.Info("fatrace disabled")
-	}
-
-	// Debug HTTP server: exposes buffer contents so operators can verify fatrace is working.
-	// Enabled when DAEMON_DEBUG_PORT is set (e.g. "7072").
-	if port := os.Getenv("DAEMON_DEBUG_PORT"); port != "" {
-		go startDebugServer(port, fatraceBuffer, mountPaths, cfg.FatraceEnabled, log)
+	if attrWindow == 0 {
+		attrWindow = 30 * time.Second
 	}
 
 	// One goroutine per device. All send to a single shared channel.
@@ -120,13 +123,13 @@ func main() {
 	interval := pollInterval(envInt("POLL_INTERVAL_SECONDS", cfg.PollIntervalSeconds))
 	transitions := make(chan poller.Transition, len(devices)*4)
 	for _, dev := range devices {
-		p := poller.New(dev, interval, poller.DefaultSmartctl, log, transitions)
+		p := poller.New(dev, interval, smartctlClient.SmartctlFn(), log, transitions)
 		go p.Run(ctx)
 	}
 	log.Info("pollers running", "interval", interval)
 
 	// Forward transitions to the web server.
-	go drainTransitions(ctx, transitions, client, fatraceBuffer, poolMap, mountPaths, attrWindow, log)
+	go drainTransitions(ctx, transitions, client, fatraceClient, poolMap, mountPaths, attrWindow, cfg.FatraceEnabled, log)
 
 	// Heartbeat: uses a separate, shorter interval so the dashboard shows liveness
 	// without inflating the poll frequency. Defaults to 5s; configurable via DB.
@@ -143,8 +146,17 @@ func main() {
 	log.Info("spinwatchd stopped")
 }
 
-func drainTransitions(ctx context.Context, ch <-chan poller.Transition, client *ingest.Client,
-	buf *fatrace.Buffer, poolMap map[string]string, mountPaths []string, attrWindow time.Duration, log *slog.Logger) {
+func drainTransitions(
+	ctx context.Context,
+	ch <-chan poller.Transition,
+	client *ingest.Client,
+	fatraceClient *sidecar.FatraceClient,
+	poolMap map[string]string,
+	mountPaths []string,
+	attrWindow time.Duration,
+	fatraceEnabled bool,
+	log *slog.Logger,
+) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -161,15 +173,13 @@ func drainTransitions(ctx context.Context, ch <-chan poller.Transition, client *
 
 			// Post a wake event whenever a drive transitions out of sleep/standby.
 			if isSleep(tr.From) {
-				bufCount := 0
-				if buf != nil {
-					bufCount = buf.Count()
+				var attrs []ingest.WakeAttribution
+				if fatraceEnabled {
+					attrs = buildAttributions(ctx, fatraceClient, tr.At, attrWindow, mountPaths, poolMap[tr.Device], log)
 				}
-				attrs := buildAttributions(buf, tr.At, attrWindow, mountPaths, poolMap[tr.Device])
 				log.Info("drive woke",
 					"device", tr.Device,
 					"attributions", len(attrs),
-					"fatrace_events_in_buffer", bufCount,
 				)
 				if err := client.PostWake(ingest.WakePayload{
 					Device:       tr.Device,
@@ -261,30 +271,41 @@ func zfsMountPoints(pools []string) []string {
 	return mounts
 }
 
-// buildAttributions queries the fatrace buffer around the wake time, groups write
+// buildAttributions queries the fatrace-sidecar around the wake time, groups write
 // events by (process, container), and returns one WakeAttribution per group.
-// Returns nil when fatrace is disabled (buf == nil) or no events match.
-func buildAttributions(buf *fatrace.Buffer, wakeAt time.Time, window time.Duration, mountPaths []string, pool string) []ingest.WakeAttribution {
-	if buf == nil {
-		return nil
-	}
+// Returns nil when fatrace sidecar is unavailable or no events match.
+func buildAttributions(
+	ctx context.Context,
+	fatraceClient *sidecar.FatraceClient,
+	wakeAt time.Time,
+	window time.Duration,
+	mountPaths []string,
+	pool string,
+	log *slog.Logger,
+) []ingest.WakeAttribution {
 	if len(mountPaths) == 0 {
 		return nil
 	}
-	events := buf.Query(wakeAt, window, mountPaths)
-	if len(events) == 0 {
-		return nil
+
+	windowSeconds := int(window.Seconds())
+	if windowSeconds <= 0 {
+		windowSeconds = 30
 	}
 
-	// Cache ContainerID lookups per PID to avoid repeated /proc reads.
-	cidByPID := make(map[int]string)
-	lookupCID := func(pid int) string {
-		if id, ok := cidByPID[pid]; ok {
-			return id
-		}
-		id := docker.ContainerID(pid)
-		cidByPID[pid] = id
-		return id
+	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	events, err := fatraceClient.Query(queryCtx, wakeAt, windowSeconds, mountPaths)
+	if err != nil {
+		log.Warn("fatrace-sidecar query failed", "err", err)
+		return nil
+	}
+	if events == nil {
+		log.Warn("fatrace-sidecar unavailable — attribution skipped")
+		return nil
+	}
+	if len(events) == 0 {
+		return nil
 	}
 
 	type key struct{ process, containerID string }
@@ -297,8 +318,7 @@ func buildAttributions(buf *fatrace.Buffer, wakeAt time.Time, window time.Durati
 	agg := make(map[key]*entry)
 
 	for _, e := range events {
-		cid := lookupCID(e.PID)
-		k := key{e.Process, cid}
+		k := key{e.Process, e.ContainerID}
 		if agg[k] == nil {
 			agg[k] = &entry{pid: e.PID, first: e.At, last: e.At}
 		}
@@ -334,13 +354,36 @@ func attributionConfidence(lastWrite, wakeAt time.Time, window time.Duration) st
 	delta := wakeAt.Sub(lastWrite) // positive = write was before wake
 	switch {
 	case delta >= 0 && delta <= 2*time.Second:
-		return "high"   // last write ≤2s before wake — very likely cause
+		return "high" // last write ≤2s before wake — very likely cause
 	case delta > 2*time.Second && delta <= window:
 		return "medium" // write within window but earlier
 	case delta < 0:
-		return "low"    // write was after wake — likely a response to spinup
+		return "low" // write was after wake — likely a response to spinup
 	default:
 		return "unknown"
+	}
+}
+
+// pollSmartctlSidecarReady blocks until the smartctl-sidecar's /pools endpoint
+// responds successfully, using exponential backoff. Returns immediately if ctx
+// is cancelled.
+func pollSmartctlSidecarReady(ctx context.Context, client *sidecar.SmartctlClient, log *slog.Logger) {
+	backoff := time.Second
+	for {
+		_, err := client.Pools(ctx)
+		if err == nil {
+			log.Info("smartctl-sidecar is ready")
+			return
+		}
+		log.Warn("waiting for smartctl-sidecar", "err", err, "retry_in", backoff)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(backoff):
+		}
+		if backoff < 30*time.Second {
+			backoff *= 2
+		}
 	}
 }
 
@@ -386,33 +429,6 @@ func envInt(key string, fallback int) int {
 		return fallback
 	}
 	return n
-}
-
-// startDebugServer exposes a read-only HTTP endpoint so operators can verify
-// that fatrace is capturing events. Bind to ":<port>" — no auth needed since
-// this only reads in-memory state and contains no secrets.
-func startDebugServer(port string, buf *fatrace.Buffer, mountPaths []string, fatraceEnabled bool, log *slog.Logger) {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/debug", func(w http.ResponseWriter, r *http.Request) {
-		bufCount := 0
-		var recent []fatrace.Event
-		if buf != nil {
-			bufCount = buf.Count()
-			recent = buf.Recent(100)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
-			"fatrace_enabled": fatraceEnabled,
-			"buffer_count":    bufCount,
-			"mount_paths":     mountPaths,
-			"recent_events":   recent,
-		})
-	})
-	srv := &http.Server{Addr: ":" + port, Handler: mux}
-	log.Info("debug server listening", "port", port)
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		log.Warn("debug server error", "err", err)
-	}
 }
 
 func newLogger() *slog.Logger {

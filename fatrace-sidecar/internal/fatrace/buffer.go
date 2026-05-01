@@ -1,8 +1,6 @@
-// Package fatrace maintains a circular buffer of filesystem write events.
 package fatrace
 
 import (
-	"log/slog"
 	"regexp"
 	"strconv"
 	"strings"
@@ -12,14 +10,17 @@ import (
 
 var lineRE = regexp.MustCompile(`^(\S+)\((\d+)\):[A-Z]+\s+(.+)$`)
 
+// Event represents a single fanotify write event.
 type Event struct {
-	Process string
-	PID     int
-	Path    string
-	At      time.Time
+	Process     string    `json:"process"`
+	PID         int       `json:"pid"`
+	ContainerID string    `json:"container_id,omitempty"`
+	Path        string    `json:"path"`
+	At          time.Time `json:"at"`
 }
 
-// Parse parses a single fatrace output line. Returns false if unparseable.
+// Parse parses a single line of fatrace output.
+// Returns the event and true on success, or a zero value and false on parse failure.
 func Parse(line string) (Event, bool) {
 	m := lineRE.FindStringSubmatch(strings.TrimSpace(line))
 	if m == nil {
@@ -29,7 +30,8 @@ func Parse(line string) (Event, bool) {
 	return Event{Process: m[1], PID: pid, Path: m[3], At: time.Now()}, true
 }
 
-// Buffer is a thread-safe circular buffer of fatrace events.
+// Buffer is a fixed-capacity circular ring buffer for fanotify events.
+// All methods are safe for concurrent use.
 type Buffer struct {
 	mu     sync.RWMutex
 	events []Event
@@ -38,10 +40,12 @@ type Buffer struct {
 	count  int
 }
 
+// NewBuffer creates a new Buffer with the given capacity.
 func NewBuffer(capacity int) *Buffer {
 	return &Buffer{events: make([]Event, capacity), cap: capacity}
 }
 
+// Add inserts an event into the buffer, overwriting the oldest event when full.
 func (b *Buffer) Add(e Event) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -59,8 +63,7 @@ func (b *Buffer) Count() int {
 	return b.count
 }
 
-// Recent returns the last n events from the buffer (newest first), unfiltered.
-// Used by the debug HTTP server to verify events are being captured at all.
+// Recent returns up to n of the most recently added events, newest first.
 func (b *Buffer) Recent(n int) []Event {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
@@ -74,12 +77,11 @@ func (b *Buffer) Recent(n int) []Event {
 	return out
 }
 
-// Query returns events whose path starts with any of the given prefixes
-// and whose timestamp falls within [at-window, at+window].
+// Query returns events that fall within [at-window, at+window] and whose paths
+// start with at least one of the given prefixes.
 func (b *Buffer) Query(at time.Time, window time.Duration, pathPrefixes []string) []Event {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-
 	lo, hi := at.Add(-window), at.Add(window)
 	var out []Event
 	for i := 0; i < b.count; i++ {
@@ -95,19 +97,4 @@ func (b *Buffer) Query(at time.Time, window time.Duration, pathPrefixes []string
 		}
 	}
 	return out
-}
-
-// Runner watches a set of filesystem paths and feeds write events into a Buffer.
-// On Linux it uses native fanotify with FAN_MARK_FILESYSTEM so events from
-// host-side processes (samba, NFS, etc.) are captured even when the path is a
-// bind mount inside the container. On other platforms it falls back to the
-// fatrace subprocess.
-type Runner struct {
-	buf        *Buffer
-	watchPaths []string
-	log        *slog.Logger
-}
-
-func NewRunner(buf *Buffer, watchPaths []string, log *slog.Logger) *Runner {
-	return &Runner{buf: buf, watchPaths: watchPaths, log: log}
 }
