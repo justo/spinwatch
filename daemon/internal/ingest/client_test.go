@@ -101,12 +101,15 @@ func TestPing(t *testing.T) {
 	})
 	_ = srv
 
-	err := client.Ping()
+	err := client.Ping([]string{"/tank", "/artemis"})
 	if err != nil {
 		t.Fatalf("Ping error: %v", err)
 	}
 	if got.TS == 0 {
 		t.Error("expected non-zero TS in ping payload")
+	}
+	if len(got.FatracePaths) != 2 {
+		t.Errorf("expected 2 fatrace paths, got %v", got.FatracePaths)
 	}
 }
 

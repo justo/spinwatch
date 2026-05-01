@@ -7,6 +7,7 @@ RUN bun run build
 
 FROM --platform=linux/amd64 oven/bun:1-alpine AS server
 WORKDIR /app
+RUN apk add --no-cache hdparm
 COPY web/package.json web/bun.lock* ./
 RUN bun install --frozen-lockfile --production
 COPY web/src ./src

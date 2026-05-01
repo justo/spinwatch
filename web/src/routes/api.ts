@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { spawnSync } from 'child_process'
 import type { Database } from 'bun:sqlite'
 import type { EventStream } from '../stream'
 
@@ -99,6 +100,18 @@ export function apiRoutes(db: Database, stream: EventStream) {
     return c.json(event)
   })
 
+  app.get('/events/:id/attributions', c => {
+    const rows = db.prepare(`
+      SELECT id, process_name, pid, container_id, container_name, pool,
+             write_count, first_write_at, last_write_at, confidence
+      FROM wake_attributions
+      WHERE wake_event_id = ?
+      ORDER BY CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
+               write_count DESC
+    `).all(c.req.param('id'))
+    return c.json(rows)
+  })
+
   app.get('/stats', c => {
     const stats = db.prepare(`
       SELECT
@@ -128,12 +141,16 @@ export function apiRoutes(db: Database, stream: EventStream) {
   app.get('/daemon', c => {
     const pingRow = db.prepare('SELECT last_ping FROM daemon_status WHERE id=1').get() as { last_ping: number } | null
     const pingIntervalRow = db.prepare("SELECT value FROM config WHERE key='ping_interval_seconds'").get() as { value: string } | null
+    const fatraceRow = db.prepare("SELECT value FROM config WHERE key='daemon_fatrace_paths'").get() as { value: string } | null
     const lastSeenAt = pingRow?.last_ping ?? null
     const pingInterval = parseInt(pingIntervalRow?.value ?? '5')
     const now = Math.floor(Date.now() / 1000)
     const secondsAgo = lastSeenAt !== null ? now - lastSeenAt : null
     const online = secondsAgo !== null && secondsAgo < pingInterval * 3
-    return c.json({ online, last_seen_at: lastSeenAt, seconds_ago: secondsAgo })
+    // fatrace_paths: undefined = daemon hasn't reported yet; null = disabled; string[] = enabled
+    const fatrace_paths: string[] | null | undefined =
+      fatraceRow ? JSON.parse(fatraceRow.value) : undefined
+    return c.json({ online, last_seen_at: lastSeenAt, seconds_ago: secondsAgo, fatrace_paths })
   })
 
   app.get('/config', c => {
@@ -165,6 +182,34 @@ export function apiRoutes(db: Database, stream: EventStream) {
     const body = await c.req.json<{ label?: string }>()
     if (body.label !== undefined)
       db.prepare('UPDATE disks SET label=? WHERE id=?').run(body.label, c.req.param('id'))
+    return c.json({ ok: true })
+  })
+
+  app.get('/debug', c => {
+    return c.json({
+      disks:             db.prepare('SELECT * FROM disks ORDER BY id DESC LIMIT 200').all(),
+      pool_memberships:  db.prepare('SELECT * FROM pool_memberships ORDER BY id DESC LIMIT 200').all(),
+      disk_states:       db.prepare('SELECT * FROM disk_states ORDER BY recorded_at DESC LIMIT 200').all(),
+      wake_events:       db.prepare('SELECT * FROM wake_events ORDER BY woken_at DESC LIMIT 100').all(),
+      wake_attributions: db.prepare('SELECT * FROM wake_attributions ORDER BY id DESC LIMIT 200').all(),
+      load_cycles:       db.prepare('SELECT * FROM load_cycles ORDER BY recorded_at DESC LIMIT 100').all(),
+      daemon_status:     db.prepare('SELECT * FROM daemon_status').all(),
+      config:            db.prepare('SELECT * FROM config ORDER BY key').all(),
+    })
+  })
+
+  // Puts a drive into standby (spun down) via hdparm -y. Debug / test tool.
+  // Device path is looked up from the DB — no user input reaches the shell.
+  app.post('/control/sleep/:diskId', c => {
+    const pm = db.prepare(
+      'SELECT device FROM pool_memberships WHERE disk_id=? AND left_at IS NULL'
+    ).get(c.req.param('diskId')) as { device: string } | null
+    if (!pm) return c.json({ error: 'disk not found or not active' }, 404)
+
+    const result = spawnSync('hdparm', ['-y', pm.device], { encoding: 'utf8' })
+    if (result.error || result.status !== 0)
+      return c.json({ error: result.stderr?.trim() || 'hdparm failed' }, 500)
+
     return c.json({ ok: true })
   })
 
