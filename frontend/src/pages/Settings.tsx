@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import { useTimeFormat } from '../hooks/useTimeFormat'
 
 type Draft = {
   poll_interval_seconds:      number
@@ -71,6 +72,7 @@ export default function Settings() {
     setStatus('idle')
   }
 
+  const { hour12, setHour12 } = useTimeFormat()
   const dirty = draft && saved && JSON.stringify(draft) !== JSON.stringify(saved)
 
   if (!draft) return <div className="loading">Loading settings…</div>
@@ -82,6 +84,29 @@ export default function Settings() {
       </div>
 
       <div className="settings-page">
+
+        <section className="settings-section">
+          <div className="settings-section-title">Display</div>
+
+          <div className="form-row">
+            <div>
+              <div className="form-label">Time Format</div>
+              <div className="form-label-sub">Applies to graphs, event timestamps, and debug tables</div>
+            </div>
+            <div className="form-control" style={{ gap: '0.5rem' }}>
+              <button
+                className={hour12 ? 'btn-primary' : 'btn-secondary'}
+                style={{ padding: '4px 14px', fontSize: '0.8rem' }}
+                onClick={() => setHour12(true)}
+              >12h</button>
+              <button
+                className={!hour12 ? 'btn-primary' : 'btn-secondary'}
+                style={{ padding: '4px 14px', fontSize: '0.8rem' }}
+                onClick={() => setHour12(false)}
+              >24h</button>
+            </div>
+          </div>
+        </section>
 
         <section className="settings-section">
           <div className="settings-section-title">Polling</div>

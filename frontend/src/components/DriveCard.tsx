@@ -3,6 +3,42 @@ import { api } from '../api'
 import type { Disk, DiskState, Tier } from '../api'
 import { StateTimeline } from './StateTimeline'
 
+function ForceSleepButton({ diskId }: { diskId: number }) {
+  const [state, setState] = useState<'idle' | 'pending' | 'error'>('idle')
+
+  async function handleClick(e: React.MouseEvent) {
+    e.stopPropagation()
+    setState('pending')
+    try {
+      await api.sleepDrive(diskId)
+      setState('idle')
+    } catch {
+      setState('error')
+      setTimeout(() => setState('idle'), 3000)
+    }
+  }
+
+  return (
+    <button
+      onClick={handleClick}
+      disabled={state === 'pending'}
+      title="Force drive into standby (hdparm -y) — for testing wake attribution"
+      style={{
+        fontSize: 11,
+        padding: '2px 8px',
+        cursor: state === 'pending' ? 'wait' : 'pointer',
+        opacity: state === 'pending' ? 0.5 : 1,
+        color: state === 'error' ? 'var(--color-spinning)' : 'var(--color-muted)',
+        background: 'transparent',
+        border: '1px solid currentColor',
+        borderRadius: 4,
+      }}
+    >
+      {state === 'pending' ? 'sleeping…' : state === 'error' ? 'failed' : 'force sleep'}
+    </button>
+  )
+}
+
 const TIER_LABEL: Record<Tier, string> = {
   spinning:  'Spinning',
   low_power: 'Low Power',
@@ -29,16 +65,22 @@ type Props = {
 }
 
 export function DriveCard({ disk, pendingState }: Props) {
-  const [states, setStates] = useState<DiskState[]>([])
+  const [states, setStates]           = useState<DiskState[]>([])
+  const [wakeTimestamps, setWakeTimes] = useState<number[]>([])
   const fetchedRef  = useRef(false)
   const lastSeenTs  = useRef(0)
 
   useEffect(() => {
     if (fetchedRef.current) return
     fetchedRef.current = true
-    // Fetch 25h so we always have context for the first point in the 24h window
     const from = Math.floor(Date.now() / 1000) - 25 * 3600
-    api.getDiskStates(disk.id, { from, limit: 2000 }).then(setStates)
+    Promise.all([
+      api.getDiskStates(disk.id, { from, limit: 2000 }),
+      api.getEvents({ disk_id: disk.id, limit: 500 }),
+    ]).then(([s, evs]) => {
+      setStates(s)
+      setWakeTimes(evs.map(ev => ev.woken_at))
+    })
   }, [disk.id])
 
   useEffect(() => {
@@ -88,9 +130,13 @@ export function DriveCard({ disk, pendingState }: Props) {
         </span>
       </div>
 
-      <StateTimeline states={states} windowMinutes={15} />
-      <StateTimeline states={states} windowMinutes={120} />
-      <StateTimeline states={states} windowMinutes={1440} />
+      <StateTimeline states={states} wakes={wakeTimestamps} windowMinutes={15} />
+      <StateTimeline states={states} wakes={wakeTimestamps} windowMinutes={120} />
+      <StateTimeline states={states} wakes={wakeTimestamps} windowMinutes={1440} />
+
+      <div style={{ marginTop: 8, display: 'flex', justifyContent: 'flex-end' }}>
+        <ForceSleepButton diskId={disk.id} />
+      </div>
     </div>
   )
 }

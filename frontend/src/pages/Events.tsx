@@ -1,29 +1,56 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import type { WakeEvent } from '../api'
-
-function fmtTime(ts: number) {
-  return new Date(ts * 1000).toLocaleString([], {
-    month: 'short', day: 'numeric',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-    hour12: false,
-  })
-}
+import type { WakeEvent, WakeAttribution } from '../api'
+import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat'
 
 const CONF_COLOR: Record<string, string> = {
   high:    'var(--color-spinning)',
   medium:  'var(--color-low-power)',
   low:     'var(--color-muted)',
-  unknown: 'var(--color-sleep)',
+  unknown: 'var(--color-muted)',
+}
+
+function AttrRow({ a }: { a: WakeAttribution }) {
+  const conf = a.confidence ?? 'unknown'
+  return (
+    <tr style={{ background: 'var(--color-bg-elevated, #1a1a2e)' }}>
+      <td style={{ paddingLeft: 32, fontFamily: 'monospace', fontSize: 12 }} colSpan={2}>
+        {a.process_name}
+        {a.pid ? <span style={{ color: 'var(--color-muted)', marginLeft: 4 }}>pid={a.pid}</span> : null}
+      </td>
+      <td style={{ fontSize: 12 }}>{a.container_name ?? <span style={{ color: 'var(--color-muted)' }}>—</span>}</td>
+      <td style={{ fontFamily: 'monospace', fontSize: 12, color: 'var(--color-muted)' }}>
+        {a.container_id ? a.container_id.slice(0, 12) : '—'}
+      </td>
+      <td style={{ fontSize: 12 }}>{a.pool ?? '—'}</td>
+      <td style={{ fontSize: 12 }}>{a.write_count}</td>
+      <td style={{ fontSize: 12 }}>
+        <span style={{ color: CONF_COLOR[conf] }}>{conf}</span>
+      </td>
+    </tr>
+  )
 }
 
 export default function Events() {
-  const [events, setEvents] = useState<WakeEvent[]>([])
-  const [loading, setLoading] = useState(true)
+  const { hour12 }              = useTimeFormat()
+  const [events, setEvents]     = useState<WakeEvent[]>([])
+  const [loading, setLoading]   = useState(true)
+  const [expanded, setExpanded] = useState<number | null>(null)
+  const [attrCache, setAttrCache] = useState<Record<number, WakeAttribution[]>>({})
 
   useEffect(() => {
     api.getEvents({ limit: 200 }).then(e => { setEvents(e); setLoading(false) })
   }, [])
+
+  function toggle(id: number) {
+    if (expanded === id) { setExpanded(null); return }
+    setExpanded(id)
+    if (!attrCache[id]) {
+      api.getEventAttributions(id).then(rows =>
+        setAttrCache(prev => ({ ...prev, [id]: rows }))
+      )
+    }
+  }
 
   return (
     <div>
@@ -38,7 +65,6 @@ export default function Events() {
         ) : events.length === 0 ? (
           <div className="events-empty">
             <p>No wake events recorded yet.</p>
-            <p style={{ marginTop: 8 }}>Events will appear here once Phase 2 (fatrace attribution) is wired in.</p>
           </div>
         ) : (
           <table className="data-table">
@@ -46,29 +72,63 @@ export default function Events() {
               <tr>
                 <th>Time</th>
                 <th>Drive</th>
+                <th>Waker / Container</th>
+                <th>Container ID</th>
                 <th>Pool</th>
-                <th>Waker</th>
-                <th>Container</th>
+                <th>Writes</th>
                 <th>Confidence</th>
               </tr>
             </thead>
             <tbody>
-              {events.map(e => (
-                <tr key={e.id}>
-                  <td className="table-mono">{fmtTime(e.woken_at)}</td>
-                  <td>{e.label ?? e.device}</td>
-                  <td><span className="pool-tag">{e.pool ?? '—'}</span></td>
-                  <td className="table-mono">{e.waker_process ?? '—'}</td>
-                  <td>{e.container_name ?? <span style={{ color: 'var(--color-muted)' }}>—</span>}</td>
-                  <td>
-                    {e.attribution_confidence ? (
-                      <span style={{ color: CONF_COLOR[e.attribution_confidence] ?? 'inherit', fontSize: 12 }}>
-                        {e.attribution_confidence}
-                      </span>
-                    ) : '—'}
-                  </td>
-                </tr>
-              ))}
+              {events.map(e => {
+                const isOpen = expanded === e.id
+                const attrs  = attrCache[e.id]
+                const conf   = e.attribution_confidence ?? 'unknown'
+                return (
+                  <>
+                    <tr
+                      key={e.id}
+                      onClick={() => toggle(e.id)}
+                      style={{ cursor: 'pointer', userSelect: 'none' }}
+                      title="Click to expand all attributions"
+                    >
+                      <td className="table-mono" style={{ fontSize: 12 }}>{fmtDatetime(e.woken_at, hour12)}</td>
+                      <td>{e.label ?? e.device}</td>
+                      <td className="table-mono" style={{ fontSize: 12 }}>
+                        {e.container_name
+                          ? <><span style={{ color: 'var(--color-muted)' }}>{e.waker_process}</span> · {e.container_name}</>
+                          : (e.waker_process ?? <span style={{ color: 'var(--color-muted)' }}>—</span>)
+                        }
+                      </td>
+                      <td className="table-mono" style={{ fontSize: 12, color: 'var(--color-muted)' }}>
+                        {e.container_id ? e.container_id.slice(0, 12) : '—'}
+                      </td>
+                      <td><span className="pool-tag">{e.pool || '—'}</span></td>
+                      <td>—</td>
+                      <td>
+                        <span style={{ color: CONF_COLOR[conf] }}>
+                          {e.attribution_confidence ?? '—'}
+                        </span>
+                        {' '}
+                        <span style={{ color: 'var(--color-muted)', fontSize: 11 }}>{isOpen ? '▲' : '▼'}</span>
+                      </td>
+                    </tr>
+                    {isOpen && (
+                      attrs === undefined ? (
+                        <tr key={`${e.id}-loading`}>
+                          <td colSpan={7} style={{ fontSize: 12, color: 'var(--color-muted)', paddingLeft: 32 }}>Loading…</td>
+                        </tr>
+                      ) : attrs.length === 0 ? (
+                        <tr key={`${e.id}-empty`}>
+                          <td colSpan={7} style={{ fontSize: 12, color: 'var(--color-muted)', paddingLeft: 32 }}>No attributions recorded for this wake.</td>
+                        </tr>
+                      ) : (
+                        attrs.map(a => <AttrRow key={a.id} a={a} />)
+                      )
+                    )}
+                  </>
+                )
+              })}
             </tbody>
           </table>
         )}

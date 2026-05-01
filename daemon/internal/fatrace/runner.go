@@ -1,12 +1,8 @@
-// Package fatrace runs fatrace and maintains a circular buffer of write events.
+// Package fatrace maintains a circular buffer of filesystem write events.
 package fatrace
 
 import (
-	"bufio"
-	"context"
-	"fmt"
 	"log/slog"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -56,6 +52,28 @@ func (b *Buffer) Add(e Event) {
 	}
 }
 
+// Count returns the number of events currently in the buffer.
+func (b *Buffer) Count() int {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.count
+}
+
+// Recent returns the last n events from the buffer (newest first), unfiltered.
+// Used by the debug HTTP server to verify events are being captured at all.
+func (b *Buffer) Recent(n int) []Event {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	if n > b.count {
+		n = b.count
+	}
+	out := make([]Event, n)
+	for i := 0; i < n; i++ {
+		out[i] = b.events[(b.head-1-i+b.cap)%b.cap]
+	}
+	return out
+}
+
 // Query returns events whose path starts with any of the given prefixes
 // and whose timestamp falls within [at-window, at+window].
 func (b *Buffer) Query(at time.Time, window time.Duration, pathPrefixes []string) []Event {
@@ -79,30 +97,17 @@ func (b *Buffer) Query(at time.Time, window time.Duration, pathPrefixes []string
 	return out
 }
 
-// Runner spawns fatrace and feeds its output into a Buffer.
+// Runner watches a set of filesystem paths and feeds write events into a Buffer.
+// On Linux it uses native fanotify with FAN_MARK_FILESYSTEM so events from
+// host-side processes (samba, NFS, etc.) are captured even when the path is a
+// bind mount inside the container. On other platforms it falls back to the
+// fatrace subprocess.
 type Runner struct {
-	buf *Buffer
-	log *slog.Logger
+	buf        *Buffer
+	watchPaths []string
+	log        *slog.Logger
 }
 
-func NewRunner(buf *Buffer, log *slog.Logger) *Runner {
-	return &Runner{buf: buf, log: log}
-}
-
-func (r *Runner) Run(ctx context.Context) error {
-	cmd := exec.CommandContext(ctx, "fatrace", "-f", "W")
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return fmt.Errorf("fatrace pipe: %w", err)
-	}
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("fatrace start: %w", err)
-	}
-	scanner := bufio.NewScanner(stdout)
-	for scanner.Scan() {
-		if e, ok := Parse(scanner.Text()); ok {
-			r.buf.Add(e)
-		}
-	}
-	return cmd.Wait()
+func NewRunner(buf *Buffer, watchPaths []string, log *slog.Logger) *Runner {
+	return &Runner{buf: buf, watchPaths: watchPaths, log: log}
 }

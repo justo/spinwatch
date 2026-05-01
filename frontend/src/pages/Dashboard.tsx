@@ -1,18 +1,53 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import type { Disk, Tier } from '../api'
+import type { Disk, Tier, DaemonStatus } from '../api'
 import { DriveCard } from '../components/DriveCard'
 import type { PendingState } from '../components/DriveCard'
-import { DebugPanel } from '../components/DebugPanel'
 import { useEventStream } from '../hooks/useEventStream'
+
+function poolMounted(pool: string, status: DaemonStatus | null): boolean | null {
+  // null  → unknown (daemon hasn't reported fatrace status yet)
+  // false → pool not visible inside container
+  // true  → pool is accessible and fatrace can watch it
+  if (!status || status.fatrace_paths === undefined) return null
+  if (status.fatrace_paths === null) return null  // fatrace disabled — no alert, different issue
+  return status.fatrace_paths.some(p => p.split('/').includes(pool))
+}
+
+function PoolAlert({ pool }: { pool: string }) {
+  return (
+    <div style={{
+      display: 'flex',
+      alignItems: 'flex-start',
+      gap: '0.5rem',
+      margin: '0 0 0.75rem',
+      padding: '0.5rem 0.65rem',
+      borderRadius: 5,
+      background: 'rgba(251,191,36,0.08)',
+      border: '1px solid rgba(251,191,36,0.25)',
+      fontSize: 12,
+      lineHeight: 1.4,
+      color: 'rgb(251,191,36)',
+    }}>
+      <span style={{ fontSize: 14, flexShrink: 0 }}>⚠</span>
+      <span>
+        <strong>/mnt/{pool}</strong> is not visible to the daemon container.
+        Wake attribution is unavailable for this pool.
+        Add <code style={{ fontSize: 11 }}>- /mnt/{pool}:/mnt/{pool}:ro</code> to the daemon volumes in docker-compose.yml and rebuild.
+      </span>
+    </div>
+  )
+}
 
 export default function Dashboard() {
   const [disks, setDisks]               = useState<Disk[]>([])
   const [pendingStates, setPendingStates] = useState<Record<number, PendingState>>({})
   const [lastUpdated, setLastUpdated]   = useState<Date | null>(null)
+  const [daemon, setDaemon]             = useState<DaemonStatus | null>(null)
 
   useEffect(() => {
     api.getDisks().then(d => { setDisks(d); setLastUpdated(new Date()) })
+    api.getDaemonStatus().then(setDaemon).catch(() => {})
   }, [])
 
   useEventStream({
@@ -79,6 +114,7 @@ export default function Dashboard() {
           {pools.map(([pool, poolDisks]) => (
             <div key={pool} className="pool-column">
               <div className="pool-heading">{pool}</div>
+              {poolMounted(pool, daemon) === false && <PoolAlert pool={pool} />}
               <div className="drive-list">
                 {poolDisks.map(disk => (
                   <DriveCard
@@ -92,8 +128,6 @@ export default function Dashboard() {
           ))}
         </div>
       )}
-
-      <DebugPanel />
     </div>
   )
 }

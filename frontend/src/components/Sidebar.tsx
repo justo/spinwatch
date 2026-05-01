@@ -9,6 +9,7 @@ const NAV = [
   { to: '/drives',   label: 'Drives',    icon: 'drives'    },
   { to: '/timeline', label: 'Timeline',  icon: 'timeline'  },
   { to: '/settings', label: 'Settings',  icon: 'settings'  },
+  { to: '/debug',    label: 'Debug',     icon: 'debug'     },
 ]
 
 function NavIcon({ name }: { name: string }) {
@@ -34,6 +35,10 @@ function NavIcon({ name }: { name: string }) {
         <line x1="3" y1="6" x2="21" y2="6"/>
         <line x1="3" y1="12" x2="16" y2="12"/>
         <line x1="3" y1="18" x2="12" y2="18"/>
+      </>}
+      {name === 'debug' && <>
+        <polyline points="4 17 10 11 4 5"/>
+        <line x1="12" y1="19" x2="20" y2="19"/>
       </>}
       {name === 'settings' && <>
         <circle cx="12" cy="12" r="3"/>
