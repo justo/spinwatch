@@ -1,4 +1,4 @@
-package inventory
+package smartctl
 
 import "testing"
 

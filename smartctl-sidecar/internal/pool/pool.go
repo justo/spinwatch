@@ -1,4 +1,4 @@
-// Package pool discovers ZFS pool membership for block devices via blkid.
+// Package pool discovers ZFS pool membership via blkid.
 package pool
 
 import (
@@ -8,9 +8,8 @@ import (
 	"strings"
 )
 
-// DiscoverPools runs blkid and returns a map of whole-device path → ZFS pool name.
-// e.g. {"/dev/sda": "data", "/dev/sdd": "archive"}
-// Returns nil if blkid is unavailable or produces no output.
+// DiscoverPools runs blkid and returns a map of device path → pool name
+// for all ZFS member devices found on the system.
 func DiscoverPools() map[string]string {
 	out, err := exec.Command("blkid", "-o", "export").Output()
 	if err != nil || len(out) == 0 {
@@ -19,12 +18,8 @@ func DiscoverPools() map[string]string {
 	return parseBlkidOutput(out)
 }
 
-// parseBlkidOutput parses the KEY=VALUE output of `blkid -o export` and
-// returns a map of whole-device path → pool name for ZFS member partitions.
 func parseBlkidOutput(out []byte) map[string]string {
 	result := make(map[string]string)
-
-	// Each device is a blank-line-separated stanza of KEY=VALUE pairs.
 	stanzas := bytes.Split(out, []byte("\n\n"))
 	for _, stanza := range stanzas {
 		var devname, label, fstype string
@@ -50,19 +45,16 @@ func parseBlkidOutput(out []byte) map[string]string {
 	return result
 }
 
-// parentDevice strips a trailing partition suffix from a device path.
-//   /dev/sda1      → /dev/sda     (sata/scsi: digits only)
-//   /dev/nvme0n1p1 → /dev/nvme0n1 (nvme/mmc: p + digits)
-//   /dev/sda       → /dev/sda     (whole device, unchanged)
+// parentDevice strips partition suffix from a device path.
+// Examples: /dev/sda1 → /dev/sda, /dev/nvme0n1p1 → /dev/nvme0n1
 func parentDevice(dev string) string {
 	i := len(dev) - 1
 	for i >= 0 && dev[i] >= '0' && dev[i] <= '9' {
 		i--
 	}
 	if i >= len(dev)-1 {
-		return dev // no trailing digits
+		return dev
 	}
-	// For nvme/mmcblk style: strip the 'p' separator too when preceded by a digit
 	if dev[i] == 'p' && i > 0 && dev[i-1] >= '0' && dev[i-1] <= '9' {
 		return dev[:i]
 	}

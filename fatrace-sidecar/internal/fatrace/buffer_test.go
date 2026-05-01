@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/justo/spinwatch/internal/fatrace"
+	"github.com/justo/spinwatch/fatrace-sidecar/internal/fatrace"
 )
 
 func TestParse(t *testing.T) {

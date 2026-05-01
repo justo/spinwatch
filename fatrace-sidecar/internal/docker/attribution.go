@@ -1,4 +1,3 @@
-// Package docker attributes wake events to Docker containers via /proc cgroup files.
 package docker
 
 import (
@@ -14,9 +13,8 @@ var (
 	cgroupV2RE = regexp.MustCompile(`0::/system\.slice/docker-([a-f0-9]{12,64})\.scope`)
 )
 
-// ContainerID returns the Docker container ID for the given PID by reading
-// /proc/{pid}/cgroup. Returns empty string if the process is not in a container
-// or if the cgroup file is unreadable (e.g. process already exited).
+// ContainerID reads /proc/{pid}/cgroup and returns the Docker container ID
+// if the process belongs to a container, or "" for bare system processes.
 func ContainerID(pid int) string {
 	path := fmt.Sprintf("/proc/%d/cgroup", pid)
 	f, err := os.Open(path)
@@ -38,7 +36,8 @@ func ContainerID(pid int) string {
 	return ""
 }
 
-// ParseCgroupLine is exported for testing without touching /proc.
+// ParseCgroupLine extracts a Docker container ID from a single cgroup line.
+// Returns "" if the line does not match a Docker cgroup pattern.
 func ParseCgroupLine(line string) string {
 	if m := cgroupV1RE.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
 		return m[1]
