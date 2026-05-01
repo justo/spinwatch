@@ -90,12 +90,18 @@ export function ingestRoutes(db: Database, stream: EventStream, secret?: string)
   })
 
   // Records a daemon heartbeat in the dedicated daemon_status table (not config).
+  // fatrace_paths is piggybacked here: null=disabled, []=enabled/no pools, ["/x"]=ready.
   app.post('/ping', async c => {
-    const body = await c.req.json<{ ts?: number }>()
+    const body = await c.req.json<{ ts?: number; fatrace_paths?: string[] | null }>()
     const ts = body.ts ?? Math.floor(Date.now() / 1000)
     db.prepare(
       'INSERT INTO daemon_status (id, last_ping) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET last_ping=excluded.last_ping'
     ).run(ts)
+    if ('fatrace_paths' in body) {
+      db.prepare(
+        "INSERT INTO config (key,value,updated_at) VALUES ('daemon_fatrace_paths',?,unixepoch()) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at"
+      ).run(JSON.stringify(body.fatrace_paths ?? null))
+    }
     return c.body(null, 204)
   })
 

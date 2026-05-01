@@ -6,7 +6,8 @@
   --color-muted:        #94a3b8;
   --color-spinning:     #22c55e;
   --color-low-power:    #eab308;
-  --color-sleep:        #475569;
+  --color-sleep:        #5EE6A8;
+  --color-wake:         #FF7B7B;
   --color-timeline-bg:  #0f172a;
 }
 
@@ -134,7 +135,7 @@ body {
 }
 .tier-badge.spinning  { background: #14532d; color: var(--color-spinning); }
 .tier-badge.low_power { background: #713f12; color: var(--color-low-power); }
-.tier-badge.sleep     { background: var(--color-bg); color: var(--color-muted); border: 1px solid var(--color-border); }
+.tier-badge.sleep     { background: #0B3D2E; color: var(--color-sleep); }
 
 .drive-meta {
   display: flex; gap: 20px;

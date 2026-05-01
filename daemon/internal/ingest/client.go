@@ -62,7 +62,8 @@ type WakePayload struct {
 }
 
 type PingPayload struct {
-	TS int64 `json:"ts"`
+	TS           int64    `json:"ts"`
+	FatracePaths []string `json:"fatrace_paths"` // nil = fatrace disabled; [] = enabled but no pools found
 }
 
 type LoadCyclePayload struct {
@@ -92,8 +93,8 @@ func (c *Client) PostWake(p WakePayload) error {
 	return c.post("/ingest/wake", p)
 }
 
-func (c *Client) Ping() error {
-	return c.post("/ingest/ping", PingPayload{TS: time.Now().Unix()})
+func (c *Client) Ping(fatracePaths []string) error {
+	return c.post("/ingest/ping", PingPayload{TS: time.Now().Unix(), FatracePaths: fatracePaths})
 }
 
 func (c *Client) PostLoadCycle(p LoadCyclePayload) error {

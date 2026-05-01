@@ -39,10 +39,25 @@ export type WakeEvent = {
   attribution_confidence: 'high' | 'medium' | 'low' | 'unknown' | null
 }
 
+export type WakeAttribution = {
+  id: number
+  process_name: string
+  pid: number | null
+  container_id: string | null
+  container_name: string | null
+  pool: string | null
+  write_count: number
+  first_write_at: number
+  last_write_at: number
+  confidence: 'high' | 'medium' | 'low' | 'unknown'
+}
+
 export type DaemonStatus = {
   online: boolean
   last_seen_at: number | null
   seconds_ago: number | null
+  // undefined = daemon hasn't pinged yet; null = fatrace disabled; string[] = enabled
+  fatrace_paths: string[] | null | undefined
 }
 
 export type Stats = {
@@ -72,6 +87,7 @@ export const api = {
     const q = new URLSearchParams(params as Record<string, string>).toString()
     return request<WakeEvent[]>(`/api/events${q ? '?' + q : ''}`)
   },
+  getEventAttributions: (id: number) => request<WakeAttribution[]>(`/api/events/${id}/attributions`),
   getStats: () => request<Stats>('/api/stats'),
   getDaemonStatus: () => request<DaemonStatus>('/api/daemon'),
   getConfig: () => request<Record<string, string>>('/api/config'),
@@ -87,4 +103,6 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
     }),
+  sleepDrive: (diskId: number) =>
+    request<{ ok: boolean }>(`/api/control/sleep/${diskId}`, { method: 'POST' }),
 }

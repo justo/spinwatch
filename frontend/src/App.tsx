@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { Tooltip } from 'react-tooltip'
+import { TimeFormatProvider } from './hooks/useTimeFormat'
 import 'react-tooltip/dist/react-tooltip.css'
 import { Sidebar } from './components/Sidebar'
 import Dashboard from './pages/Dashboard'
@@ -7,9 +8,11 @@ import Events    from './pages/Events'
 import Drives    from './pages/Drives'
 import Timeline  from './pages/Timeline'
 import Settings  from './pages/Settings'
+import Debug     from './pages/Debug'
 
 export default function App() {
   return (
+    <TimeFormatProvider>
     <BrowserRouter>
       <div className="app-shell">
         <Sidebar />
@@ -20,6 +23,7 @@ export default function App() {
             <Route path="/drives"   element={<Drives />}    />
             <Route path="/timeline" element={<Timeline />}  />
             <Route path="/settings" element={<Settings />}  />
+            <Route path="/debug"    element={<Debug />}     />
           </Routes>
         </div>
       </div>
@@ -29,5 +33,6 @@ export default function App() {
         style={{ fontSize: '12px', padding: '4px 8px', zIndex: 9999 }}
       />
     </BrowserRouter>
+    </TimeFormatProvider>
   )
 }
