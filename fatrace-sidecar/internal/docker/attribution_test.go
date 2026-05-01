@@ -3,7 +3,7 @@ package docker_test
 import (
 	"testing"
 
-	"github.com/justo/spinwatch/internal/docker"
+	"github.com/justo/spinwatch/fatrace-sidecar/internal/docker"
 )
 
 func TestParseCgroupV1(t *testing.T) {

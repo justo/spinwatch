@@ -1,29 +1,56 @@
 services:
+  fatrace-sidecar:
+    image: spinwatch-fatrace-sidecar:latest
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: fatrace-sidecar/Dockerfile
+    cap_add:
+      - SYS_ADMIN
+    pid: host
+    volumes:
+      - /mnt/tank:/mnt/tank:ro
+      - /mnt/pool1:/mnt/pool1:ro
+      - spinwatch-sockets:/run/spinwatch
+    ports:
+      - "127.0.0.1:7072:7072"
+    environment:
+      WATCH_PATHS: "/mnt/tank:/mnt/pool1"
+      DEBUG_PORT: "7072"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    restart: unless-stopped
+
+  smartctl-sidecar:
+    image: spinwatch-smartctl-sidecar:latest
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: smartctl-sidecar/Dockerfile
+    cap_add:
+      - SYS_RAWIO
+    device_cgroup_rules:
+      - 'b *:* rwm'
+    volumes:
+      - /dev:/dev
+      - spinwatch-sockets:/run/spinwatch
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    restart: unless-stopped
+
   daemon:
     image: spinwatch-daemon:latest
     pull_policy: never
     build:
       context: .
       dockerfile: daemon/Dockerfile
-    cap_add:
-      - SYS_RAWIO
-      - SYS_ADMIN
-      - DAC_READ_SEARCH
-    device_cgroup_rules:
-      - 'b *:* rwm'
-      - 'c *:* rwm'
     volumes:
-      - /dev:/dev
-      - /var/run/docker.sock:/var/run/docker.sock
-      - /mnt/pool1:/mnt/pool1:ro
-      - /mnt/tank:/mnt/tank:ro
-    ports:
-      - "127.0.0.1:7072:7072"
+      - spinwatch-sockets:/run/spinwatch
     environment:
       INGEST_URL: http://web:3000
       INGEST_SECRET: ${INGEST_SECRET:-changeme}
+      FATRACE_SOCKET: /run/spinwatch/fatrace.sock
+      SMARTCTL_SOCKET: /run/spinwatch/smartctl.sock
       LOG_LEVEL: ${LOG_LEVEL:-info}
-      DAEMON_DEBUG_PORT: "7072"
     depends_on:
       web:
         condition: service_healthy
@@ -35,15 +62,10 @@ services:
     build:
       context: .
       dockerfile: web/Dockerfile
-    cap_add:
-      - SYS_RAWIO
-    device_cgroup_rules:
-      - 'b *:* rwm'
     ports:
       - "${SPINWATCH_PORT:-7070}:3000"
     volumes:
       - spinwatch-db:/data
-      - /dev:/dev
     environment:
       DB_PATH: /data/spinwatch.db
       INGEST_SECRET: ${INGEST_SECRET:-changeme}
@@ -57,3 +79,9 @@ services:
 
 volumes:
   spinwatch-db:
+  spinwatch-sockets:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=1m,mode=0700"

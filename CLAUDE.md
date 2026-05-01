@@ -13,6 +13,20 @@ go build ./cmd/spinwatchd      # compile
 go run ./cmd/spinwatchd        # run locally
 ```
 
+### fatrace-sidecar (Go)
+```bash
+cd fatrace-sidecar
+go test ./...          # run all tests
+go build ./cmd         # compile
+```
+
+### smartctl-sidecar (Go)
+```bash
+cd smartctl-sidecar
+go test ./...          # run all tests
+go build ./cmd         # compile
+```
+
 ### Web server (Bun + Hono)
 ```bash
 cd web
@@ -38,26 +52,33 @@ docker compose -f docker-compose.dev.yml up  # local dev
 
 ## Architecture
 
-Three components in one repo:
+Four components in one repo:
 
 ```
-daemon/   → Go binary (sensor only — no DB)
-web/      → Bun + Hono server (owns SQLite, serves frontend build)
-frontend/ → Vite + React SPA (built into web/public at Docker build time)
-schema/   → schema.sql (applied by web server on startup)
+fatrace-sidecar/  → Go binary (CAP_SYS_ADMIN + pid:host) — fanotify listener, serves events over Unix socket
+smartctl-sidecar/ → Go binary (CAP_SYS_RAWIO + device access) — wraps smartctl+blkid, serves over Unix socket
+daemon/           → Go binary (unprivileged) — queries sidecars via Unix socket, posts to web server
+web/              → Bun + Hono server (owns SQLite, serves frontend build)
+frontend/         → Vite + React SPA (built into web/public at Docker build time)
+schema/           → schema.sql (applied by web server on startup)
 ```
 
 **Data flow:**
-1. `daemon` polls `smartctl -n standby` per drive; runs `fatrace -f W` for write events
-2. On state change, daemon POSTs to `web:3000/ingest/state` (and `/ingest/wake` with attributions array)
-3. `web` writes to SQLite, immediately fans out to all SSE subscribers
-4. Browser receives the SSE event and updates the relevant drive card — no polling
+1. `fatrace-sidecar` runs fanotify and buffers write events; `smartctl-sidecar` wraps smartctl+blkid
+2. `daemon` polls `smartctl-sidecar /state` per drive; on wake queries `fatrace-sidecar /query` for attributions
+3. On state change, daemon POSTs to `web:3000/ingest/state` (and `/ingest/wake` with attributions array)
+4. `web` writes to SQLite, immediately fans out to all SSE subscribers
+5. Browser receives the SSE event and updates the relevant drive card — no polling
 
-**Key design rule:** The daemon is a pure sensor. It has zero SQLite knowledge. Its only external dependency is `INGEST_URL`. The web server owns the schema, all SQL, and all browser-facing APIs.
+**Key design rules:**
+- The daemon is fully unprivileged. Its only external dependencies are `INGEST_URL`, `SMARTCTL_SOCKET`, and `FATRACE_SOCKET`.
+- Sidecars communicate with the daemon via HTTP over tmpfs Unix sockets (no TCP, no network traffic).
+- The web server owns the schema, all SQL, and all browser-facing APIs.
+- Attribution is best-effort: if the fatrace-sidecar is unreachable, the wake event is still posted without attributions.
 
-**Current build status:** Phases 0, 1, 3, 4 are complete. Phase 2 (fatrace wake attribution) is partially done — the `fatrace` and `docker` packages are built and tested, but the wiring into `main.go` is not yet done. `main.go` calls `PostState` on every transition but never calls `PostWake`. That's the next major task.
+**Current build status:** Phases 0, 1, 3, 4 are complete. The sidecar split is complete — fatrace-sidecar and smartctl-sidecar are fully implemented and tested. The daemon now uses sidecar clients for all hardware access.
 
-**Testability:** All three components are fully injectable for testing. Go: `SmartctlFn` interface + `httptest.Server`. Web: `openMemoryDb()` creates an in-memory SQLite per test, routes receive `db` and `stream` as parameters. Frontend: class-based `EventSource` mock for SSE.
+**Testability:** All four components are fully injectable for testing. Go: `SmartctlFn`/`StateFn`/`InventoryFn` interfaces + `httptest.Server`. Sidecars: `Handler()` method returns mux for in-process test without real Unix sockets. Web: `openMemoryDb()` creates an in-memory SQLite per test, routes receive `db` and `stream` as parameters. Frontend: class-based `EventSource` mock for SSE.
 
 ## Schema highlights
 
@@ -75,9 +96,15 @@ The schema (`schema/schema.sql`) was redesigned — physical disk identity is se
 
 | File | Purpose |
 |---|---|
+| `fatrace-sidecar/internal/fatrace/buffer.go` | Circular ring buffer + fanotify event parser |
+| `fatrace-sidecar/internal/fatrace/fanotify_linux.go` | Linux fanotify listener (CAP_SYS_ADMIN required) |
+| `fatrace-sidecar/internal/docker/attribution.go` | `/proc/{pid}/cgroup` parser for container attribution |
+| `fatrace-sidecar/internal/server/server.go` | HTTP-over-Unix-socket server for fatrace queries |
+| `smartctl-sidecar/internal/smartctl/smartctl.go` | smartctl wrapper — state + inventory queries |
+| `smartctl-sidecar/internal/pool/pool.go` | blkid parser — ZFS pool discovery |
+| `smartctl-sidecar/internal/server/server.go` | HTTP-over-Unix-socket server for smartctl queries |
+| `daemon/internal/sidecar/sidecar.go` | HTTP clients for both sidecars (Unix socket transport) |
 | `daemon/internal/poller/poller.go` | State machine — detects active/standby transitions |
-| `daemon/internal/fatrace/runner.go` | fatrace subprocess + circular buffer |
-| `daemon/internal/docker/attribution.go` | `/proc/{pid}/cgroup` parser for container attribution |
 | `daemon/internal/ingest/client.go` | HTTP client for all `/ingest/*` endpoints |
 | `web/src/db/index.ts` | SQLite helpers — `openMemoryDb()` for tests, `openDb()` for prod |
 | `web/src/routes/ingest.ts` | Daemon-facing endpoints — writes DB + emits SSE |
@@ -92,7 +119,13 @@ The schema (`schema/schema.sql`) was redesigned — physical disk identity is se
 |---|---|---|
 | `INGEST_URL` | — | daemon — base URL for web server |
 | `INGEST_SECRET` | — | daemon + web — shared bearer token |
+| `SMARTCTL_SOCKET` | `/run/spinwatch/smartctl.sock` | daemon — path to smartctl-sidecar Unix socket |
+| `FATRACE_SOCKET` | `/run/spinwatch/fatrace.sock` | daemon — path to fatrace-sidecar Unix socket |
+| `SOCKET_PATH` | `/run/spinwatch/smartctl.sock` or `fatrace.sock` | sidecars — socket to listen on |
+| `WATCH_PATHS` | — | fatrace-sidecar — colon-separated paths to watch (required) |
+| `DEVICES` | — | smartctl-sidecar — optional comma-separated device allowlist |
+| `DEBUG_PORT` | — | fatrace-sidecar — if set, also serve /health on TCP |
 | `DB_PATH` | `/data/spinwatch.db` | web |
 | `PORT` | `3000` | web |
 | `SPINWATCH_PORT` | `7070` | compose — host-facing port |
-| `LOG_LEVEL` | `info` | daemon |
+| `LOG_LEVEL` | `info` | all Go components |

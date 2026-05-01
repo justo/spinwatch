@@ -10,19 +10,18 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/justo/spinwatch/fatrace-sidecar/internal/docker"
 	"golang.org/x/sys/unix"
 )
 
-// Run starts the fanotify listener. Uses FAN_MARK_FILESYSTEM so that writes
-// from host processes (samba, NFS, rsync) are visible even though the ZFS paths
-// are bind-mounted read-only into the container.
+// Run starts the fanotify listener loop. Blocks until ctx is cancelled.
+// Requires CAP_SYS_ADMIN.
 func (r *Runner) Run(ctx context.Context) error {
 	if len(r.watchPaths) == 0 {
 		r.log.Warn("fanotify: no watch paths configured — attribution disabled")
 		<-ctx.Done()
 		return nil
 	}
-
 	fd, err := unix.FanotifyInit(
 		unix.FAN_CLOEXEC|unix.FAN_CLASS_NOTIF|unix.FAN_NONBLOCK,
 		unix.O_RDONLY|unix.O_LARGEFILE,
@@ -57,21 +56,19 @@ func (r *Runner) Run(ctx context.Context) error {
 	defer unix.Close(epfd)
 
 	if err := unix.EpollCtl(epfd, unix.EPOLL_CTL_ADD, fd, &unix.EpollEvent{
-		Events: unix.EPOLLIN,
-		Fd:     int32(fd),
+		Events: unix.EPOLLIN, Fd: int32(fd),
 	}); err != nil {
 		return fmt.Errorf("epoll_ctl: %w", err)
 	}
 
-	buf := make([]byte, 4096*16) // 64 KB — holds ~2700 events
+	buf := make([]byte, 4096*16)
 	epevents := make([]unix.EpollEvent, 8)
 
 	for {
 		if ctx.Err() != nil {
 			return nil
 		}
-
-		n, err := unix.EpollWait(epfd, epevents, 250) // 250 ms timeout to check ctx
+		n, err := unix.EpollWait(epfd, epevents, 250)
 		if err != nil {
 			if err == unix.EINTR {
 				continue
@@ -81,7 +78,6 @@ func (r *Runner) Run(ctx context.Context) error {
 		if n == 0 {
 			continue
 		}
-
 		nr, err := unix.Read(fd, buf)
 		if err != nil {
 			if err == unix.EAGAIN {
@@ -89,7 +85,6 @@ func (r *Runner) Run(ctx context.Context) error {
 			}
 			return fmt.Errorf("fanotify read: %w", err)
 		}
-
 		r.processEvents(buf[:nr])
 	}
 }
@@ -104,18 +99,17 @@ func (r *Runner) processEvents(data []byte) {
 		}
 		eventLen := int(meta.Event_len)
 		if eventLen < metaSize {
-			return // malformed
+			return
 		}
 		offset += eventLen
 
 		evFd := int(meta.Fd)
 		if evFd < 0 {
-			continue // FAN_NOFD — no path info
+			continue
 		}
 
-		// Resolve path via /proc/self/fd before closing the event fd.
 		path, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", evFd))
-		unix.Close(evFd) // must close promptly to avoid fd exhaustion
+		unix.Close(evFd)
 		if err != nil || strings.HasPrefix(path, "/proc/") {
 			continue
 		}
@@ -125,13 +119,15 @@ func (r *Runner) processEvents(data []byte) {
 			process = strings.TrimSpace(string(comm))
 		}
 
+		cid := docker.ContainerID(int(meta.Pid))
 		e := Event{
-			Process: process,
-			PID:     int(meta.Pid),
-			Path:    path,
-			At:      time.Now(),
+			Process:     process,
+			PID:         int(meta.Pid),
+			ContainerID: cid,
+			Path:        path,
+			At:          time.Now(),
 		}
 		r.buf.Add(e)
-		r.log.Debug("fanotify event", "process", e.Process, "pid", e.PID, "path", e.Path)
+		r.log.Debug("fanotify event", "process", e.Process, "pid", e.PID, "path", e.Path, "container_id", e.ContainerID)
 	}
 }
