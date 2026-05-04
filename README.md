@@ -14,23 +14,33 @@ It does not spin drives down itself. That's the OS's job. SpinWatch just watches
 
 ## Architecture
 
-```
-[Drives + kernel] → [Daemon (Go)] ──writes──► [SQLite] ◄──reads── [Web server (Bun/Hono)] → [Browser]
-                                                  ▲
-                                            ◄──config──┘
-```
+Two containers, one shared Unix socket volume:
 
-Two containers, one shared SQLite volume:
+```
+┌─────────────────────────────────────────────────┐
+│  sidecar  (privileged)                          │
+│  CAP_SYS_ADMIN + CAP_SYS_RAWIO + /dev access   │
+│                                                 │
+│  • fanotify listener → sliding event window     │
+│  • smartctl / blkid / zfs list wrappers         │
+│  • HTTP over Unix socket                        │
+│    /run/spinwatch/sidecar.sock                  │
+└────────────────────────┬────────────────────────┘
+                         │ Unix socket
+┌────────────────────────▼────────────────────────┐
+│  app  (unprivileged)                            │
+│                                                 │
+│  • Bun / Hono — serves frontend + REST + SSE    │
+│  • Poll loop — detects transitions, queries     │
+│    sidecar, writes SQLite, fans out SSE         │
+│  • SQLite — owns all persistence                │
+└─────────────────────────────────────────────────┘
+```
 
 | Container | Language | Role |
 |---|---|---|
-| `spinwatchd` | Go | Polls disk states, captures fatrace output, attributes wakes, writes events |
-| `spinwatch-web` | Bun + Hono | REST API + SSE stream + serves frontend dashboard |
-
-The daemon requires `--privileged` (fatrace needs kernel-level filesystem event access).
-The web server is unprivileged and can run on any port.
-
-Config lives in SQLite — the web UI writes it, the daemon polls it on each cycle. No direct container-to-container communication.
+| `sidecar` | Go | Privileged sensor — fanotify events, smartctl drive states, blkid pool discovery |
+| `app` | Bun + Hono | Unprivileged — poll loop, SQLite, REST/SSE, frontend dashboard |
 
 ---
 
@@ -53,31 +63,33 @@ On TrueNAS Scale: deploy via **Apps → Custom App**, pointing at this compose f
 See [PLAN.md](./PLAN.md) for the full phased build plan and current status.
 
 ```bash
-# Daemon
-cd daemon && go run ./cmd/spinwatchd
+# Sidecar (Go)
+cd sidecar && go build ./cmd
 
-# Web
-cd web && bun dev
+# App (Bun)
+cd web && bun run src/index.ts
 ```
 
 ---
 
-## Disk layout (example — update in config UI)
+## Disk layout (example — auto-discovered from blkid + zfs list)
 
-| Device | Pool | Label |
+| Device | Pool | Model family |
 |---|---|---|
-| /dev/sdb | artemis | artemis-1 |
-| /dev/sdc | artemis | artemis-2 |
-| /dev/sde | artemis | artemis-3 |
-| /dev/sdd | tank | tank-1 |
-| /dev/sdf | tank | tank-2 |
+| /dev/sda | artemis | HGST Deskstar NAS |
+| /dev/sdb | artemis | HGST Deskstar NAS |
+| /dev/sdf | artemis | HGST Deskstar NAS |
+| /dev/sdd | tank | Seagate Exos ST18000NT001 |
+| /dev/sde | tank | Seagate Exos ST18000NT001 |
+
+Drive discovery is automatic — the sidecar runs `blkid` + `zfs list` at startup to find all ZFS pool member devices and their mount points.
 
 ---
 
 ## Data collected
 
 - **Disk state transitions** — every standby ↔ active change, timestamped
-- **Wake events** — waker PID, process name, file path, Docker container (if applicable), attribution confidence
+- **Wake events** — waker PID, process name, file path, Docker container (if applicable)
 - **Load cycle counts** — polled from SMART on each wake (non-waking read)
 - **Config** — watched devices, poll interval, retention period
 
