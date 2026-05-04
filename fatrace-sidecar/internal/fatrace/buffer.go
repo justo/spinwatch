@@ -12,11 +12,12 @@ var lineRE = regexp.MustCompile(`^(\S+)\((\d+)\):[A-Z]+\s+(.+)$`)
 
 // Event represents a single fanotify write event.
 type Event struct {
-	Process     string    `json:"process"`
-	PID         int       `json:"pid"`
-	ContainerID string    `json:"container_id,omitempty"`
-	Path        string    `json:"path"`
-	At          time.Time `json:"at"`
+	Process       string    `json:"process"`
+	PID           int       `json:"pid"`
+	ContainerID   string    `json:"container_id,omitempty"`
+	ContainerName string    `json:"container_name,omitempty"`
+	Path          string    `json:"path"`
+	At            time.Time `json:"at"`
 }
 
 // Parse parses a single line of fatrace output.

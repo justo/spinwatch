@@ -21,6 +21,9 @@ type StateFn func(device string) (string, error)
 // InventoryFn is a function that queries a device's identity.
 type InventoryFn func(device string) (DiskInfo, error)
 
+// StandbyFn is a function that forces a device into standby immediately.
+type StandbyFn func(device string) error
+
 // smartctlPowerMode is the power_mode JSON structure added in smartmontools 7.5.
 type smartctlPowerMode struct {
 	AtaValue int    `json:"ata_value"`
@@ -91,6 +94,16 @@ func Inventory(device string) (DiskInfo, error) {
 	cmd := exec.Command("smartctl", "-j", "-d", "sat", "-n", "never", "-i", device)
 	out, _ := cmd.Output()
 	return Parse(device, out), nil
+}
+
+// Standby sends STANDBY IMMEDIATE to the drive via hdparm -y.
+// Requires CAP_SYS_RAWIO. Intended for debug/test use only.
+func Standby(device string) error {
+	cmd := exec.Command("hdparm", "-y", device)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("hdparm -y %s: %w: %s", device, err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // normalizePowerMode canonicalises power_mode.name strings from smartmontools.
