@@ -6,15 +6,10 @@
 #   docker compose -f docker-compose.yml -f docker-compose.build.yml up --build
 
 services:
-  fatrace-sidecar:
+  sidecar:
     build:
       context: .
-      dockerfile: fatrace-sidecar/Dockerfile
-
-  smartctl-sidecar:
-    build:
-      context: .
-      dockerfile: smartctl-sidecar/Dockerfile
+      dockerfile: sidecar/Dockerfile
 
   daemon:
     build:

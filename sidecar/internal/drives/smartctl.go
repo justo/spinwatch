@@ -1,5 +1,4 @@
-// Package smartctl wraps the smartctl binary for drive state and identity queries.
-package smartctl
+package drives
 
 import (
 	"encoding/json"
@@ -24,7 +23,6 @@ type InventoryFn func(device string) (DiskInfo, error)
 // StandbyFn is a function that forces a device into standby immediately.
 type StandbyFn func(device string) error
 
-// smartctlPowerMode is the power_mode JSON structure added in smartmontools 7.5.
 type smartctlPowerMode struct {
 	AtaValue int    `json:"ata_value"`
 	Name     string `json:"name"`
@@ -45,9 +43,6 @@ type smartctlIdentity struct {
 //  1. power_mode.name from JSON — available on smartmontools >= 7.5.
 //  2. Exit code bit 1 (FAILPOWER) — reliable on all smctl versions. Returns "STANDBY".
 //  3. Exit code 0 with no power_mode field — drive is active. Returns "ACTIVE".
-//
-// Safe: -n standby causes smctl to exit before issuing any command that would wake
-// a sleeping drive. No spinup occurs.
 func State(device string) (string, error) {
 	cmd := exec.Command("smartctl", "-j", "-n", "standby", "-d", "sat", "-i", device)
 	out, err := cmd.Output()
@@ -56,7 +51,6 @@ func State(device string) (string, error) {
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			exitCode = exitErr.ExitCode()
-			// Bit 1 (0x02) = FAILPOWER = drive in low-power mode — expected, not an error.
 			if exitCode & ^2 != 0 {
 				return "", fmt.Errorf("smartctl exit %d: %w", exitCode, err)
 			}
@@ -77,7 +71,6 @@ func State(device string) (string, error) {
 }
 
 // Parse extracts DiskInfo from the JSON output of `smartctl -j -i`.
-// Takes device + raw JSON bytes. Exported for tests.
 func Parse(device string, out []byte) DiskInfo {
 	var result smartctlIdentity
 	json.Unmarshal(out, &result) //nolint:errcheck
@@ -106,7 +99,6 @@ func Standby(device string) error {
 	return nil
 }
 
-// normalizePowerMode canonicalises power_mode.name strings from smartmontools.
 func normalizePowerMode(raw string) string {
 	up := strings.ToUpper(strings.TrimSpace(raw))
 	if up == "ACTIVE OR IDLE" {
@@ -115,6 +107,4 @@ func normalizePowerMode(raw string) string {
 	return strings.TrimSpace(raw)
 }
 
-// ensure normalizePowerMode is used — it is intentionally kept for parity with
-// the daemon's poller logic and may be used by future state normalisation code.
 var _ = normalizePowerMode

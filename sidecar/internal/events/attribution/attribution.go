@@ -1,4 +1,4 @@
-package docker
+package attribution
 
 import (
 	"bufio"
