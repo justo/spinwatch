@@ -1,35 +1,23 @@
 services:
-  fatrace-sidecar:
-    image: spinwatch-fatrace-sidecar:latest
+  sidecar:
+    image: spinwatch-sidecar:latest
     pull_policy: never
     cap_add:
       - SYS_ADMIN
+      - SYS_RAWIO
     pid: host
     privileged: true
+    device_cgroup_rules:
+      - 'b *:* rwm'
     volumes:
-      - /mnt/tank:/mnt/tank:ro
-      - /mnt/artemis:/mnt/artemis:ro
+      - /mnt:/mnt:ro
+      - /dev:/dev
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - spinwatch-sockets:/run/spinwatch
     ports:
       - "127.0.0.1:7072:7072"
     environment:
-      WATCH_PATHS: "/mnt/tank:/mnt/artemis"
       DEBUG_PORT: "7072"
-      LOG_LEVEL: ${LOG_LEVEL:-info}
-    restart: unless-stopped
-
-  smartctl-sidecar:
-    image: spinwatch-smartctl-sidecar:latest
-    pull_policy: never
-    cap_add:
-      - SYS_RAWIO
-    device_cgroup_rules:
-      - 'b *:* rwm'
-    volumes:
-      - /dev:/dev
-      - spinwatch-sockets:/run/spinwatch
-    environment:
       LOG_LEVEL: ${LOG_LEVEL:-info}
     restart: unless-stopped
 
@@ -41,8 +29,7 @@ services:
     environment:
       INGEST_URL: http://web:3000
       INGEST_SECRET: ${INGEST_SECRET:-changeme}
-      FATRACE_SOCKET: /run/spinwatch/fatrace.sock
-      SMARTCTL_SOCKET: /run/spinwatch/smartctl.sock
+      SIDECAR_SOCKET: /run/spinwatch/sidecar.sock
       LOG_LEVEL: ${LOG_LEVEL:-info}
     depends_on:
       web:
@@ -61,7 +48,6 @@ services:
       DB_PATH: /data/spinwatch.db
       INGEST_SECRET: ${INGEST_SECRET:-changeme}
       PORT: 3000
-      SMARTCTL_SOCKET: /run/spinwatch/smartctl.sock
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
       interval: 10s

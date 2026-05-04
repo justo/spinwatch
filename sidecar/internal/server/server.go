@@ -1,0 +1,257 @@
+// Package server serves the combined sidecar API over a Unix socket.
+//
+// Routes:
+//
+//	GET  /drives         — all drives with current power state and identity
+//	POST /events/query   — query the sliding event window around a wake time
+//	GET  /health         — liveness + buffer stats + watch paths
+//
+// Socket is created with 0600 permissions. An optional TCP debug port
+// serves /health only, controlled by the debugPort constructor argument.
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/justo/spinwatch/sidecar/internal/drives"
+	"github.com/justo/spinwatch/sidecar/internal/events"
+)
+
+const maxWindowSeconds = 300
+
+// Drive is the response element for GET /drives.
+type Drive struct {
+	Device string `json:"device"`
+	Pool   string `json:"pool,omitempty"`
+	Model  string `json:"model"`
+	Serial string `json:"serial"`
+	State  string `json:"state"`
+}
+
+// queryRequest is the JSON body for POST /events/query.
+type queryRequest struct {
+	WokenAt       int64    `json:"woken_at"`
+	WindowSeconds int      `json:"window_seconds"`
+	Paths         []string `json:"paths"`
+}
+
+// Server serves the sidecar HTTP API over a Unix socket.
+type Server struct {
+	buf          *events.Buffer
+	watchPathsFn func() []string
+	allowlist    map[string]bool
+	stateFn      drives.StateFn
+	inventFn     drives.InventoryFn
+	poolsFn      func() map[string]string
+	debugPort    string
+	log          *slog.Logger
+}
+
+// New creates a Server. Pass an empty debugPort to disable the TCP health endpoint.
+// Pass nil or empty allowlist to accept any device discovered by poolsFn.
+func New(
+	buf *events.Buffer,
+	watchPathsFn func() []string,
+	allowlist []string,
+	stateFn drives.StateFn,
+	inventFn drives.InventoryFn,
+	poolsFn func() map[string]string,
+	debugPort string,
+	log *slog.Logger,
+) *Server {
+	al := make(map[string]bool, len(allowlist))
+	for _, d := range allowlist {
+		al[d] = true
+	}
+	return &Server{
+		buf:          buf,
+		watchPathsFn: watchPathsFn,
+		allowlist:    al,
+		stateFn:      stateFn,
+		inventFn:     inventFn,
+		poolsFn:      poolsFn,
+		debugPort:    debugPort,
+		log:          log,
+	}
+}
+
+// Handler returns the HTTP mux (useful for testing without a real socket).
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /drives", s.handleDrives)
+	mux.HandleFunc("POST /events/query", s.handleEventsQuery)
+	mux.HandleFunc("GET /health", s.handleHealth)
+	return mux
+}
+
+// ListenAndServe listens on socketPath and serves until ctx is cancelled.
+func (s *Server) ListenAndServe(ctx context.Context, socketPath string) error {
+	_ = os.Remove(socketPath)
+
+	ln, err := net.Listen("unix", socketPath)
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(socketPath, 0o600); err != nil {
+		ln.Close()
+		return err
+	}
+
+	srv := &http.Server{Handler: s.Handler()}
+
+	if s.debugPort != "" {
+		debugMux := http.NewServeMux()
+		debugMux.HandleFunc("GET /health", s.handleHealth)
+		debugSrv := &http.Server{Addr: "0.0.0.0:" + s.debugPort, Handler: debugMux}
+		go func() {
+			s.log.Info("debug server listening", "port", s.debugPort)
+			if err := debugSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				s.log.Warn("debug server error", "err", err)
+			}
+		}()
+		go func() {
+			<-ctx.Done()
+			shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			debugSrv.Shutdown(shutCtx) //nolint:errcheck
+		}()
+	}
+
+	go func() {
+		<-ctx.Done()
+		shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		srv.Shutdown(shutCtx) //nolint:errcheck
+	}()
+
+	s.log.Info("sidecar listening", "socket", socketPath)
+	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
+		return err
+	}
+	_ = os.Remove(socketPath)
+	return nil
+}
+
+func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
+	pools := s.poolsFn()
+
+	var devices []string
+	if len(s.allowlist) > 0 {
+		for d := range s.allowlist {
+			devices = append(devices, d)
+		}
+	} else {
+		for d := range pools {
+			devices = append(devices, d)
+		}
+	}
+
+	type result struct {
+		drive Drive
+		ok    bool
+	}
+	results := make([]result, len(devices))
+
+	var wg sync.WaitGroup
+	for i, dev := range devices {
+		wg.Add(1)
+		go func(idx int, device string) {
+			defer wg.Done()
+			state, err := s.stateFn(device)
+			if err != nil {
+				s.log.Warn("state query failed", "device", device, "err", err)
+				return
+			}
+			info, err := s.inventFn(device)
+			if err != nil {
+				s.log.Warn("inventory query failed", "device", device, "err", err)
+				return
+			}
+			results[idx] = result{
+				drive: Drive{
+					Device: device,
+					Pool:   pools[device],
+					Model:  info.Model,
+					Serial: info.Serial,
+					State:  state,
+				},
+				ok: true,
+			}
+		}(i, dev)
+	}
+	wg.Wait()
+
+	driveList := make([]Drive, 0, len(devices))
+	for _, res := range results {
+		if res.ok {
+			driveList = append(driveList, res.drive)
+		}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(driveList) //nolint:errcheck
+}
+
+func (s *Server) handleEventsQuery(w http.ResponseWriter, r *http.Request) {
+	var req queryRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	watchPaths := s.watchPathsFn()
+	if len(watchPaths) > 0 {
+		for _, p := range req.Paths {
+			if !isAllowedPath(p, watchPaths) {
+				http.Error(w, "path not in watch list", http.StatusForbidden)
+				return
+			}
+		}
+	}
+
+	if req.WindowSeconds <= 0 {
+		req.WindowSeconds = 30
+	}
+	if req.WindowSeconds > maxWindowSeconds {
+		req.WindowSeconds = maxWindowSeconds
+	}
+
+	wokenAt := time.Unix(req.WokenAt, 0)
+	window := time.Duration(req.WindowSeconds) * time.Second
+	evts := s.buf.Query(wokenAt, window, req.Paths)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(evts) //nolint:errcheck
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	devices := make([]string, 0, len(s.allowlist))
+	for d := range s.allowlist {
+		devices = append(devices, d)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{ //nolint:errcheck
+		"ok":                    true,
+		"watch_paths":           s.watchPathsFn(),
+		"event_buffer_size":     s.buf.Count(),
+		"event_buffer_capacity": s.buf.Capacity(),
+		"monitored_devices":     devices,
+	})
+}
+
+func isAllowedPath(path string, watchPaths []string) bool {
+	for _, wp := range watchPaths {
+		if path == wp || strings.HasPrefix(path, wp+"/") {
+			return true
+		}
+	}
+	return false
+}
