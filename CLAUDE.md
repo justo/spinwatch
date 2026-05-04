@@ -129,3 +129,7 @@ The schema (`schema/schema.sql`) was redesigned — physical disk identity is se
 | `PORT` | `3000` | web |
 | `SPINWATCH_PORT` | `7070` | compose — host-facing port |
 | `LOG_LEVEL` | `info` | all Go components |
+
+## Guidelines
+* Provide the users with regular, brief, status updates when working on a long task or thinking for longer than 30 seconds. Do not leave the user without any updates for that long.
+* NEVER commit automatically. NEVER push automatically. Only do so if I request you to, and only that one time (ask permission for every commit or push).

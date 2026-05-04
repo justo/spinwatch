@@ -29,11 +29,12 @@ var devRE = regexp.MustCompile(`^/dev/[a-z][a-z0-9]*$`)
 
 // Server serves smartctl queries over a Unix socket.
 type Server struct {
-	allowlist map[string]bool
-	stateFn   smartctl.StateFn
-	inventFn  smartctl.InventoryFn
-	poolsFn   func() map[string]string
-	log       *slog.Logger
+	allowlist  map[string]bool
+	stateFn    smartctl.StateFn
+	inventFn   smartctl.InventoryFn
+	poolsFn    func() map[string]string
+	standbyFn  smartctl.StandbyFn
+	log        *slog.Logger
 }
 
 // New creates a Server. devices is an optional allowlist of permitted device paths;
@@ -43,6 +44,7 @@ func New(
 	stateFn smartctl.StateFn,
 	inventFn smartctl.InventoryFn,
 	poolsFn func() map[string]string,
+	standbyFn smartctl.StandbyFn,
 	log *slog.Logger,
 ) *Server {
 	allowlist := make(map[string]bool, len(devices))
@@ -54,6 +56,7 @@ func New(
 		stateFn:   stateFn,
 		inventFn:  inventFn,
 		poolsFn:   poolsFn,
+		standbyFn: standbyFn,
 		log:       log,
 	}
 }
@@ -65,6 +68,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /inventory", s.handleInventory)
 	mux.HandleFunc("GET /pools", s.handlePools)
 	mux.HandleFunc("GET /health", s.handleHealth)
+	mux.HandleFunc("POST /sleep", s.handleSleep)
 	return mux
 }
 
@@ -161,6 +165,32 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"ok":              true,
 		"allowed_devices": allowed,
 	})
+}
+
+func (s *Server) handleSleep(w http.ResponseWriter, r *http.Request) {
+	device := r.URL.Query().Get("device")
+	if !validDevice(device, s.allowlist) {
+		if !devRE.MatchString(device) {
+			http.Error(w, "invalid device path", http.StatusBadRequest)
+			return
+		}
+		http.Error(w, "device not in allowlist", http.StatusForbidden)
+		return
+	}
+
+	if s.standbyFn == nil {
+		http.Error(w, "standby not supported", http.StatusNotImplemented)
+		return
+	}
+
+	if err := s.standbyFn(device); err != nil {
+		s.log.Warn("standby failed", "device", device, "err", err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Write([]byte(`{"ok":true}`)) //nolint:errcheck
 }
 
 // validDevice checks that (1) the path matches the /dev/sdX regex (prevents

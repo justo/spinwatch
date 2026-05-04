@@ -36,7 +36,7 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
 
-	srv := server.New(devices, smartctl.State, smartctl.Inventory, pool.DiscoverPools, log)
+	srv := server.New(devices, smartctl.State, smartctl.Inventory, pool.DiscoverPools, smartctl.Standby, log)
 
 	if err := srv.ListenAndServe(ctx, socketPath); err != nil {
 		log.Error("server error", "err", err)

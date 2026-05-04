@@ -1,0 +1,15 @@
+FROM --platform=linux/amd64 golang:alpine AS builder
+WORKDIR /build
+RUN go install github.com/go-delve/delve/cmd/dlv@latest
+COPY fatrace-sidecar/go.mod fatrace-sidecar/go.sum ./
+RUN go mod download
+COPY fatrace-sidecar/ .
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+    go build -gcflags="all=-N -l" -o /fatrace-sidecar ./cmd
+
+FROM --platform=linux/amd64 alpine:3.21
+COPY --from=builder /go/bin/dlv /usr/local/bin/dlv
+COPY --from=builder /fatrace-sidecar /usr/local/bin/fatrace-sidecar
+EXPOSE 2345
+ENTRYPOINT ["/usr/local/bin/dlv", "exec", "--headless", "--listen=:2345", \
+            "--api-version=2", "--accept-multiclient", "/usr/local/bin/fatrace-sidecar"]
