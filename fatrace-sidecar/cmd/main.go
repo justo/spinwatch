@@ -8,6 +8,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/justo/spinwatch/fatrace-sidecar/internal/docker"
 	"github.com/justo/spinwatch/fatrace-sidecar/internal/fatrace"
 	"github.com/justo/spinwatch/fatrace-sidecar/internal/server"
 )
@@ -33,8 +34,20 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
 
+	dockerSocket := os.Getenv("DOCKER_SOCKET")
+	if dockerSocket == "" {
+		dockerSocket = "/var/run/docker.sock"
+	}
+	var resolver fatrace.NameResolver
+	if _, err := os.Stat(dockerSocket); err == nil {
+		resolver = docker.NewResolver(dockerSocket)
+		log.Info("container name resolution enabled", "socket", dockerSocket)
+	} else {
+		log.Info("container name resolution disabled — docker socket not found", "socket", dockerSocket)
+	}
+
 	buf := fatrace.NewBuffer(8192)
-	runner := fatrace.NewRunner(buf, watchPaths, log)
+	runner := fatrace.NewRunner(buf, watchPaths, resolver, log)
 
 	go func() {
 		if err := runner.Run(ctx); err != nil && ctx.Err() == nil {

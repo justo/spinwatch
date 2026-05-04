@@ -36,11 +36,12 @@ func unixClient(socketPath string, timeout time.Duration) *http.Client {
 
 // Event mirrors the fatrace-sidecar's Event type.
 type Event struct {
-	Process     string    `json:"process"`
-	PID         int       `json:"pid"`
-	ContainerID string    `json:"container_id,omitempty"`
-	Path        string    `json:"path"`
-	At          time.Time `json:"at"`
+	Process       string    `json:"process"`
+	PID           int       `json:"pid"`
+	ContainerID   string    `json:"container_id,omitempty"`
+	ContainerName string    `json:"container_name,omitempty"`
+	Path          string    `json:"path"`
+	At            time.Time `json:"at"`
 }
 
 // queryRequest mirrors the fatrace-sidecar's QueryRequest.
@@ -62,6 +63,35 @@ func NewFatraceClient(socketPath string) *FatraceClient {
 		socketPath: socketPath,
 		http:       unixClient(socketPath, 5*time.Second),
 	}
+}
+
+// FatraceHealth mirrors the fatrace-sidecar's /health response.
+type FatraceHealth struct {
+	OK         bool     `json:"ok"`
+	BufferSize int      `json:"buffer_size"`
+	WatchPaths []string `json:"watch_paths"`
+}
+
+// Health calls GET /health on the fatrace-sidecar and returns its watch paths.
+// Returns (nil, nil) if the socket is unavailable.
+func (c *FatraceClient) Health(ctx context.Context) (*FatraceHealth, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://unix/health", nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("fatrace-sidecar health: status %d", resp.StatusCode)
+	}
+	var h FatraceHealth
+	if err := json.NewDecoder(resp.Body).Decode(&h); err != nil {
+		return nil, fmt.Errorf("fatrace-sidecar health: decode: %w", err)
+	}
+	return &h, nil
 }
 
 // Query returns events around the given wake time.

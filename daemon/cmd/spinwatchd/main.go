@@ -102,15 +102,23 @@ func main() {
 		log.Warn("POST /ingest/disks failed", "err", err)
 	}
 
-	// Discover ZFS mount points for fatrace path filtering.
-	// FATRACE_PATHS can override auto-detection (colon-separated, e.g. "/artemis:/tank").
+	// Discover paths to pass to the fatrace sidecar for wake attribution queries.
+	// Priority: FATRACE_PATHS env override → sidecar /health watch_paths → /proc/mounts ZFS scan.
+	// The sidecar /health route is preferred because the daemon container has no ZFS paths
+	// in its own mount namespace — /proc/mounts only reflects what is mounted in the container.
 	var mountPaths []string
 	if override := os.Getenv("FATRACE_PATHS"); override != "" {
 		mountPaths = strings.Split(override, ":")
-		log.Info("zfs mount points (from FATRACE_PATHS)", "paths", mountPaths)
+		log.Info("fatrace paths (FATRACE_PATHS override)", "paths", mountPaths)
+	} else if h, err := fatraceClient.Health(ctx); err == nil && h != nil && len(h.WatchPaths) > 0 {
+		mountPaths = h.WatchPaths
+		log.Info("fatrace paths (from sidecar /health)", "paths", mountPaths)
 	} else {
 		mountPaths = zfsMountPoints(uniquePools(poolMap))
-		log.Info("zfs mount points (auto-detected)", "paths", mountPaths)
+		log.Info("fatrace paths (auto-detected from /proc/mounts)", "paths", mountPaths)
+	}
+	if len(mountPaths) == 0 {
+		log.Warn("no fatrace paths found — wake attribution disabled; set FATRACE_PATHS env to override")
 	}
 
 	attrWindow := time.Duration(cfg.AttributionWindowSeconds) * time.Second
@@ -308,7 +316,7 @@ func buildAttributions(
 		return nil
 	}
 
-	type key struct{ process, containerID string }
+	type key struct{ process, containerID, containerName string }
 	type entry struct {
 		pid        int
 		writeCount int
@@ -318,7 +326,7 @@ func buildAttributions(
 	agg := make(map[key]*entry)
 
 	for _, e := range events {
-		k := key{e.Process, e.ContainerID}
+		k := key{e.Process, e.ContainerID, e.ContainerName}
 		if agg[k] == nil {
 			agg[k] = &entry{pid: e.PID, first: e.At, last: e.At}
 		}
@@ -335,14 +343,15 @@ func buildAttributions(
 	attrs := make([]ingest.WakeAttribution, 0, len(agg))
 	for k, a := range agg {
 		attrs = append(attrs, ingest.WakeAttribution{
-			ProcessName:  k.process,
-			ContainerID:  k.containerID,
-			PID:          a.pid,
-			Pool:         pool,
-			WriteCount:   a.writeCount,
-			FirstWriteAt: a.first.Unix(),
-			LastWriteAt:  a.last.Unix(),
-			Confidence:   attributionConfidence(a.last, wakeAt, window),
+			ProcessName:   k.process,
+			ContainerID:   k.containerID,
+			ContainerName: k.containerName,
+			PID:           a.pid,
+			Pool:          pool,
+			WriteCount:    a.writeCount,
+			FirstWriteAt:  a.first.Unix(),
+			LastWriteAt:   a.last.Unix(),
+			Confidence:    attributionConfidence(a.last, wakeAt, window),
 		})
 	}
 	return attrs

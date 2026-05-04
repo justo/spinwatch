@@ -2,15 +2,14 @@ services:
   fatrace-sidecar:
     image: spinwatch-fatrace-sidecar:latest
     pull_policy: never
-    build:
-      context: .
-      dockerfile: fatrace-sidecar/Dockerfile
     cap_add:
       - SYS_ADMIN
     pid: host
+    privileged: true
     volumes:
       - /mnt/tank:/mnt/tank:ro
       - /mnt/artemis:/mnt/artemis:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
       - spinwatch-sockets:/run/spinwatch
     ports:
       - "127.0.0.1:7072:7072"
@@ -23,9 +22,6 @@ services:
   smartctl-sidecar:
     image: spinwatch-smartctl-sidecar:latest
     pull_policy: never
-    build:
-      context: .
-      dockerfile: smartctl-sidecar/Dockerfile
     cap_add:
       - SYS_RAWIO
     device_cgroup_rules:
@@ -40,9 +36,6 @@ services:
   daemon:
     image: spinwatch-daemon:latest
     pull_policy: never
-    build:
-      context: .
-      dockerfile: daemon/Dockerfile
     volumes:
       - spinwatch-sockets:/run/spinwatch
     environment:
@@ -59,17 +52,16 @@ services:
   web:
     image: spinwatch-web:latest
     pull_policy: never
-    build:
-      context: .
-      dockerfile: web/Dockerfile
     ports:
       - "${SPINWATCH_PORT:-7070}:3000"
     volumes:
       - spinwatch-db:/data
+      - spinwatch-sockets:/run/spinwatch
     environment:
       DB_PATH: /data/spinwatch.db
       INGEST_SECRET: ${INGEST_SECRET:-changeme}
       PORT: 3000
+      SMARTCTL_SOCKET: /run/spinwatch/smartctl.sock
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
       interval: 10s
@@ -84,4 +76,4 @@ volumes:
     driver_opts:
       type: tmpfs
       device: tmpfs
-      o: "size=1m,mode=0700"
+      o: "size=1m"

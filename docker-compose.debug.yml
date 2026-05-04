@@ -1,0 +1,53 @@
+# Debug overlay — swaps production images for Delve-instrumented debug builds.
+# Images are built locally by deploy.sh --debug and shipped in the tar.
+# No source code or Dockerfiles needed on the NAS.
+#
+# Usage (NAS, after loading images via remote-load.sh):
+#   docker compose -f docker-compose.yml -f docker-compose.debug.yml up
+#
+# GoLand "Go Remote" ports:
+#   daemon           → NAS_IP:2345
+#   smartctl-sidecar → NAS_IP:2346
+#   fatrace-sidecar  → NAS_IP:2347
+#
+# Source path mapping in GoLand (Run > Edit Configurations > Go Remote > Path mappings):
+#   /build  →  <local repo>/daemon           (daemon config)
+#   /build  →  <local repo>/smartctl-sidecar (smartctl-sidecar config)
+#   /build  →  <local repo>/fatrace-sidecar  (fatrace-sidecar config)
+
+services:
+  daemon:
+    image: spinwatch-daemon:debug
+    pull_policy: never
+    ports:
+      - "2345:2345"
+    cap_add:
+      - SYS_PTRACE
+    security_opt:
+      - "seccomp:unconfined"
+    environment:
+      LOG_LEVEL: debug
+
+  smartctl-sidecar:
+    image: spinwatch-smartctl-sidecar:debug
+    pull_policy: never
+    ports:
+      - "2346:2345"
+    cap_add:
+      - SYS_PTRACE
+    security_opt:
+      - "seccomp:unconfined"
+    environment:
+      LOG_LEVEL: debug
+
+  fatrace-sidecar:
+    image: spinwatch-fatrace-sidecar:debug
+    pull_policy: never
+    ports:
+      - "2347:2345"
+    cap_add:
+      - SYS_PTRACE
+    security_opt:
+      - "seccomp:unconfined"
+    environment:
+      LOG_LEVEL: debug

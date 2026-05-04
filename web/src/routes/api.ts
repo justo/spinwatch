@@ -1,9 +1,8 @@
 import { Hono } from 'hono'
-import { spawnSync } from 'child_process'
 import type { Database } from 'bun:sqlite'
 import type { EventStream } from '../stream'
 
-export function apiRoutes(db: Database, stream: EventStream) {
+export function apiRoutes(db: Database, stream: EventStream, smartctlSocket?: string) {
   const app = new Hono()
 
   // Active disks: those with an open pool membership (left_at IS NULL).
@@ -198,19 +197,30 @@ export function apiRoutes(db: Database, stream: EventStream) {
     })
   })
 
-  // Puts a drive into standby (spun down) via hdparm -y. Debug / test tool.
+  // Puts a drive into standby (spun down) via the smartctl-sidecar. Debug / test tool.
   // Device path is looked up from the DB — no user input reaches the shell.
-  app.post('/control/sleep/:diskId', c => {
+  app.post('/control/sleep/:diskId', async c => {
     const pm = db.prepare(
       'SELECT device FROM pool_memberships WHERE disk_id=? AND left_at IS NULL'
     ).get(c.req.param('diskId')) as { device: string } | null
     if (!pm) return c.json({ error: 'disk not found or not active' }, 404)
 
-    const result = spawnSync('hdparm', ['-y', pm.device], { encoding: 'utf8' })
-    if (result.error || result.status !== 0)
-      return c.json({ error: result.stderr?.trim() || 'hdparm failed' }, 500)
+    if (!smartctlSocket) return c.json({ error: 'smartctl sidecar not configured' }, 503)
 
-    return c.json({ ok: true })
+    try {
+      const resp = await fetch(
+        `http://unix/sleep?device=${encodeURIComponent(pm.device)}`,
+        // @ts-ignore — Bun-specific unix socket option
+        { method: 'POST', unix: smartctlSocket }
+      )
+      if (!resp.ok) {
+        const text = await resp.text()
+        return c.json({ error: text.trim() || 'sidecar sleep failed' }, 500)
+      }
+      return c.json({ ok: true })
+    } catch (e: any) {
+      return c.json({ error: e?.message ?? 'sidecar unreachable' }, 502)
+    }
   })
 
   app.get('/stream', c => {

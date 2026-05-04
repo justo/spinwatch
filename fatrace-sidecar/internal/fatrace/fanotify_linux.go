@@ -114,20 +114,32 @@ func (r *Runner) processEvents(data []byte) {
 			continue
 		}
 
+		pid := int(meta.Pid)
+		// PID is 0 when the writing process is in a different PID namespace
+		// (e.g. host Samba/NFS processes seen from inside the container without
+		// pid:host). Process name and container attribution are unavailable in
+		// that case; we still record the path for timing-based attribution.
 		process := "unknown"
-		if comm, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", meta.Pid)); err == nil {
-			process = strings.TrimSpace(string(comm))
+		var cid, containerName string
+		if pid > 0 {
+			if comm, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid)); err == nil {
+				process = strings.TrimSpace(string(comm))
+			}
+			cid = docker.ContainerID(pid)
+			if cid != "" {
+				containerName = r.resolver.Resolve(cid)
+			}
 		}
 
-		cid := docker.ContainerID(int(meta.Pid))
 		e := Event{
-			Process:     process,
-			PID:         int(meta.Pid),
-			ContainerID: cid,
-			Path:        path,
-			At:          time.Now(),
+			Process:       process,
+			PID:           pid,
+			ContainerID:   cid,
+			ContainerName: containerName,
+			Path:          path,
+			At:            time.Now(),
 		}
 		r.buf.Add(e)
-		r.log.Debug("fanotify event", "process", e.Process, "pid", e.PID, "path", e.Path, "container_id", e.ContainerID)
+		r.log.Debug("fanotify event", "process", e.Process, "pid", e.PID, "path", e.Path, "container_id", e.ContainerID, "container_name", e.ContainerName)
 	}
 }

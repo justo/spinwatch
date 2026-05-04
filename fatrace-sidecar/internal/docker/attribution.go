@@ -11,6 +11,10 @@ import (
 var (
 	cgroupV1RE = regexp.MustCompile(`\d+:[^:]*:/docker/([a-f0-9]{12,64})`)
 	cgroupV2RE = regexp.MustCompile(`0::/system\.slice/docker-([a-f0-9]{12,64})\.scope`)
+	// cgroupV2RelRE handles the private-cgroupns case: when the sidecar has its own
+	// cgroup namespace (Docker default), the kernel renders sibling container cgroups
+	// as relative paths — "0::/../<id>" — instead of the absolute "0::/docker/<id>".
+	cgroupV2RelRE = regexp.MustCompile(`0::(?:/\.\.)+/([a-f0-9]{12,64})$`)
 )
 
 // ContainerID reads /proc/{pid}/cgroup and returns the Docker container ID
@@ -32,6 +36,9 @@ func ContainerID(pid int) string {
 		if m := cgroupV2RE.FindStringSubmatch(line); m != nil {
 			return m[1]
 		}
+		if m := cgroupV2RelRE.FindStringSubmatch(line); m != nil {
+			return m[1]
+		}
 	}
 	return ""
 }
@@ -39,10 +46,14 @@ func ContainerID(pid int) string {
 // ParseCgroupLine extracts a Docker container ID from a single cgroup line.
 // Returns "" if the line does not match a Docker cgroup pattern.
 func ParseCgroupLine(line string) string {
-	if m := cgroupV1RE.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
+	line = strings.TrimSpace(line)
+	if m := cgroupV1RE.FindStringSubmatch(line); m != nil {
 		return m[1]
 	}
-	if m := cgroupV2RE.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
+	if m := cgroupV2RE.FindStringSubmatch(line); m != nil {
+		return m[1]
+	}
+	if m := cgroupV2RelRE.FindStringSubmatch(line); m != nil {
 		return m[1]
 	}
 	return ""
