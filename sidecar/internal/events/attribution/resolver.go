@@ -1,4 +1,4 @@
-package docker
+package attribution
 
 import (
 	"context"
@@ -11,8 +11,8 @@ import (
 )
 
 // Resolver resolves Docker container IDs to human-readable names via the Docker
-// Unix socket API. Names are cached for the lifetime of the resolver; container
-// IDs are unique and names don't change while a container is running.
+// Unix socket API. Names are cached; container IDs are unique and names don't
+// change while a container is running.
 type Resolver struct {
 	client *http.Client
 	cache  sync.Map // string(id) → string(name)
@@ -33,7 +33,7 @@ func NewResolver(socketPath string) *Resolver {
 }
 
 // Resolve returns the container name for id, or "" on failure or empty id.
-// Docker returns names with a leading "/" (e.g. "/myapp") which is stripped.
+// Docker returns names with a leading "/" which is stripped.
 func (r *Resolver) Resolve(id string) string {
 	if id == "" {
 		return ""

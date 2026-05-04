@@ -1,4 +1,4 @@
-package fatrace
+package events
 
 import (
 	"regexp"
@@ -20,8 +20,7 @@ type Event struct {
 	At            time.Time `json:"at"`
 }
 
-// Parse parses a single line of fatrace output.
-// Returns the event and true on success, or a zero value and false on parse failure.
+// Parse parses a single line of fatrace output into an Event.
 func Parse(line string) (Event, bool) {
 	m := lineRE.FindStringSubmatch(strings.TrimSpace(line))
 	if m == nil {
@@ -31,7 +30,7 @@ func Parse(line string) (Event, bool) {
 	return Event{Process: m[1], PID: pid, Path: m[3], At: time.Now()}, true
 }
 
-// Buffer is a fixed-capacity circular ring buffer for fanotify events.
+// Buffer is a fixed-capacity circular sliding event window.
 // All methods are safe for concurrent use.
 type Buffer struct {
 	mu     sync.RWMutex
@@ -46,7 +45,7 @@ func NewBuffer(capacity int) *Buffer {
 	return &Buffer{events: make([]Event, capacity), cap: capacity}
 }
 
-// Add inserts an event into the buffer, overwriting the oldest event when full.
+// Add inserts an event, overwriting the oldest when full.
 func (b *Buffer) Add(e Event) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -57,29 +56,20 @@ func (b *Buffer) Add(e Event) {
 	}
 }
 
-// Count returns the number of events currently in the buffer.
+// Count returns the number of events currently held.
 func (b *Buffer) Count() int {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	return b.count
 }
 
-// Recent returns up to n of the most recently added events, newest first.
-func (b *Buffer) Recent(n int) []Event {
-	b.mu.RLock()
-	defer b.mu.RUnlock()
-	if n > b.count {
-		n = b.count
-	}
-	out := make([]Event, n)
-	for i := 0; i < n; i++ {
-		out[i] = b.events[(b.head-1-i+b.cap)%b.cap]
-	}
-	return out
+// Capacity returns the maximum number of events the buffer can hold.
+func (b *Buffer) Capacity() int {
+	return b.cap
 }
 
-// Query returns events that fall within [at-window, at+window] and whose paths
-// start with at least one of the given prefixes.
+// Query returns events within [at-window, at+window] whose paths start with
+// at least one of the given prefixes.
 func (b *Buffer) Query(at time.Time, window time.Duration, pathPrefixes []string) []Event {
 	b.mu.RLock()
 	defer b.mu.RUnlock()

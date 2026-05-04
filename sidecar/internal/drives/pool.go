@@ -1,5 +1,4 @@
-// Package pool discovers ZFS pool membership via blkid.
-package pool
+package drives
 
 import (
 	"bufio"
@@ -16,6 +15,31 @@ func DiscoverPools() map[string]string {
 		return nil
 	}
 	return parseBlkidOutput(out)
+}
+
+// DiscoverWatchPaths returns all ZFS dataset mount points for all discovered
+// pools, derived from blkid + zfs list. Used to configure the fanotify watch
+// set and to validate event query path prefixes.
+func DiscoverWatchPaths() []string {
+	pools := DiscoverPools()
+	poolSet := make(map[string]bool)
+	for _, pool := range pools {
+		poolSet[pool] = true
+	}
+	var paths []string
+	for pool := range poolSet {
+		out, err := exec.Command("zfs", "list", "-H", "-r", "-o", "mountpoint", pool).Output()
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			mp := strings.TrimSpace(line)
+			if mp != "" && mp != "none" && mp != "-" {
+				paths = append(paths, mp)
+			}
+		}
+	}
+	return paths
 }
 
 func parseBlkidOutput(out []byte) map[string]string {
@@ -45,8 +69,6 @@ func parseBlkidOutput(out []byte) map[string]string {
 	return result
 }
 
-// parentDevice strips partition suffix from a device path.
-// Examples: /dev/sda1 → /dev/sda, /dev/nvme0n1p1 → /dev/nvme0n1
 func parentDevice(dev string) string {
 	i := len(dev) - 1
 	for i >= 0 && dev[i] >= '0' && dev[i] <= '9' {

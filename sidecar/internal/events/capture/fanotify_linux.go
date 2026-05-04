@@ -1,6 +1,6 @@
 //go:build linux
 
-package fatrace
+package capture
 
 import (
 	"context"
@@ -10,7 +10,8 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/justo/spinwatch/fatrace-sidecar/internal/docker"
+	"github.com/justo/spinwatch/sidecar/internal/events"
+	"github.com/justo/spinwatch/sidecar/internal/events/attribution"
 	"golang.org/x/sys/unix"
 )
 
@@ -125,13 +126,13 @@ func (r *Runner) processEvents(data []byte) {
 			if comm, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid)); err == nil {
 				process = strings.TrimSpace(string(comm))
 			}
-			cid = docker.ContainerID(pid)
+			cid = attribution.ContainerID(pid)
 			if cid != "" {
 				containerName = r.resolver.Resolve(cid)
 			}
 		}
 
-		e := Event{
+		e := events.Event{
 			Process:       process,
 			PID:           pid,
 			ContainerID:   cid,
