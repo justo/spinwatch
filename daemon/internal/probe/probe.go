@@ -1,6 +1,6 @@
-// Package sidecar provides HTTP clients for the fatrace-sidecar and smartctl-sidecar.
+// Package probe provides HTTP clients for the spinwatch-probe.
 // All communication uses HTTP over Unix domain sockets — no TCP, no network traffic.
-package sidecar
+package probe
 
 import (
 	"context"

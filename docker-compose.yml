@@ -1,6 +1,6 @@
 services:
-  sidecar:
-    image: spinwatch-sidecar:latest
+  probe:
+    image: spinwatch-probe:latest
     pull_policy: never
     cap_add:
       - SYS_ADMIN
@@ -17,6 +17,7 @@ services:
     ports:
       - "127.0.0.1:7072:7072"
     environment:
+      SOCKET_PATH: /run/spinwatch/probe.sock
       DEBUG_PORT: "7072"
       LOG_LEVEL: ${LOG_LEVEL:-info}
     restart: unless-stopped
@@ -29,7 +30,6 @@ services:
     environment:
       INGEST_URL: http://web:3000
       INGEST_SECRET: ${INGEST_SECRET:-changeme}
-      SIDECAR_SOCKET: /run/spinwatch/sidecar.sock
       LOG_LEVEL: ${LOG_LEVEL:-info}
     depends_on:
       web:

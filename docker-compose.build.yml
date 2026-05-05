@@ -6,10 +6,10 @@
 #   docker compose -f docker-compose.yml -f docker-compose.build.yml up --build
 
 services:
-  sidecar:
+  probe:
     build:
       context: .
-      dockerfile: sidecar/Dockerfile
+      dockerfile: probe/Dockerfile
 
   daemon:
     build:

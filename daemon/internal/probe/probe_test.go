@@ -1,4 +1,4 @@
-package sidecar_test
+package probe_test
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/justo/spinwatch/internal/sidecar"
+	"github.com/justo/spinwatch/internal/probe"
 )
 
 // startUnixServer starts an httptest server on a temp Unix socket and returns
@@ -41,23 +41,16 @@ func startUnixServer(t *testing.T, handler http.Handler) string {
 func TestFatraceClientQuery(t *testing.T) {
 	now := time.Now().Truncate(time.Second)
 
-	// Fake fatrace-sidecar that echoes back a canned event list.
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/query" || r.Method != http.MethodPost {
+		if r.URL.Path != "/events/query" || r.Method != http.MethodGet {
 			http.Error(w, "unexpected", http.StatusBadRequest)
 			return
 		}
-		var req struct {
-			WokenAt       int64    `json:"woken_at"`
-			WindowSeconds int      `json:"window_seconds"`
-			Paths         []string `json:"paths"`
-		}
-		json.NewDecoder(r.Body).Decode(&req)
-		if req.WindowSeconds != 30 {
+		if r.URL.Query().Get("window_seconds") != "30" {
 			http.Error(w, "wrong window", http.StatusBadRequest)
 			return
 		}
-		events := []sidecar.Event{
+		events := []probe.Event{
 			{Process: "rsync", PID: 42, Path: "/mnt/tank/backup.tar", At: now},
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -65,7 +58,7 @@ func TestFatraceClientQuery(t *testing.T) {
 	})
 
 	sockPath := startUnixServer(t, handler)
-	client := sidecar.NewFatraceClient(sockPath)
+	client := probe.NewFatraceClient(sockPath)
 
 	events, err := client.Query(context.Background(), now, 30, []string{"/mnt/tank"})
 	if err != nil {
@@ -94,7 +87,7 @@ func TestSmartctlClientState(t *testing.T) {
 	})
 
 	sockPath := startUnixServer(t, handler)
-	client := sidecar.NewSmartctlClient(sockPath)
+	client := probe.NewSmartctlClient(sockPath)
 
 	state, err := client.State(context.Background(), "/dev/sda")
 	if err != nil {
@@ -119,7 +112,7 @@ func TestSmartctlClientPools(t *testing.T) {
 	})
 
 	sockPath := startUnixServer(t, handler)
-	client := sidecar.NewSmartctlClient(sockPath)
+	client := probe.NewSmartctlClient(sockPath)
 
 	pools, err := client.Pools(context.Background())
 	if err != nil {
@@ -136,7 +129,7 @@ func TestSmartctlClientReturnsErrorOn4xx(t *testing.T) {
 	})
 
 	sockPath := startUnixServer(t, handler)
-	client := sidecar.NewSmartctlClient(sockPath)
+	client := probe.NewSmartctlClient(sockPath)
 
 	_, err := client.State(context.Background(), "/dev/sdb")
 	if err == nil {

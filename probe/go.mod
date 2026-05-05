@@ -1,4 +1,4 @@
-module github.com/justo/spinwatch/sidecar
+module github.com/justo/spinwatch/probe
 
 go 1.26.1
 

@@ -1,4 +1,4 @@
-// Package server serves the combined sidecar API over a Unix socket.
+// Package server serves the probe API over a Unix socket.
 //
 // Routes:
 //
@@ -22,8 +22,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/justo/spinwatch/sidecar/internal/drives"
-	"github.com/justo/spinwatch/sidecar/internal/events"
+	"github.com/justo/spinwatch/probe/internal/drives"
+	"github.com/justo/spinwatch/probe/internal/events"
 )
 
 const maxWindowSeconds = 300
@@ -37,7 +37,7 @@ type Drive struct {
 	State  string `json:"state"`
 }
 
-// Server serves the sidecar HTTP API over a Unix socket.
+// Server serves the probe HTTP API over a Unix socket.
 type Server struct {
 	buf          *events.Buffer
 	watchPathsFn func() []string
@@ -124,7 +124,7 @@ func (s *Server) ListenAndServe(ctx context.Context, socketPath string) error {
 		srv.Shutdown(shutCtx) //nolint:errcheck
 	}()
 
-	s.log.Info("sidecar listening", "socket", socketPath)
+	s.log.Info("probe listening", "socket", socketPath)
 	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 		return err
 	}

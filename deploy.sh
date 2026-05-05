@@ -25,8 +25,7 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml build
 IMAGES=(
   spinwatch-daemon:latest
   spinwatch-web:latest
-  spinwatch-fatrace-sidecar:latest
-  spinwatch-smartctl-sidecar:latest
+  spinwatch-probe:latest
 )
 
 REMOTE_FILES=(
@@ -38,12 +37,11 @@ REMOTE_FILES=(
 if $DEBUG; then
   echo "==> Building debug images..."
   docker compose -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.debug.yml build \
-    daemon smartctl-sidecar fatrace-sidecar
+    daemon probe
 
   IMAGES+=(
     spinwatch-daemon:debug
-    spinwatch-smartctl-sidecar:debug
-    spinwatch-fatrace-sidecar:debug
+    spinwatch-probe:debug
   )
   REMOTE_FILES+=(docker-compose.debug.yml)
 fi
@@ -65,7 +63,7 @@ if $DEBUG; then
   echo "    2. To run with debugger attached:"
   echo "       docker compose -f ${REMOTE_DIR}/docker-compose.yml \\"
   echo "                      -f ${REMOTE_DIR}/docker-compose.debug.yml up"
-  echo "       Then connect GoLand to ${HOST}:2345 (daemon), :2346 (smartctl), :2347 (fatrace)"
+  echo "       Then connect GoLand to ${HOST}:2345 (daemon), :2346 (probe)"
 else
   echo "    2. In TrueNAS App UI, restart the spinwatch app (or create it on first deploy)."
 fi
