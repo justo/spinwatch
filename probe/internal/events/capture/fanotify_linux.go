@@ -10,7 +10,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/justo/spinwatch/sidecar/internal/events"
+	"github.com/justo/spinwatch/probe/internal/events"
 	"golang.org/x/sys/unix"
 )
 

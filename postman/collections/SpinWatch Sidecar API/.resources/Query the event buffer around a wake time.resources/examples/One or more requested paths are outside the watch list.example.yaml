@@ -1,0 +1,38 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/events/query?woken_at=1714900000&window_seconds=60&paths=/mnt/tank/data"
+  method: GET
+  headers:
+    Accept: text/plain
+  queryParams:
+    - key: woken_at
+      value: "1714900000"
+      description: Unix timestamp (seconds) of the wake event to query around.
+    - key: window_seconds
+      value: "60"
+      description: |
+        Half-width of the query window in seconds. Defaults to 30,
+        maximum 300. Events within ±window_seconds of `woken_at` are
+        returned.
+    - key: paths
+      value: /mnt/tank/data
+      description: |
+        Path prefixes to filter by. Repeat the parameter for multiple
+        prefixes. Events whose path equals a prefix or starts with
+        `{prefix}/` are included. Omit to return all events in the window.
+  body:
+    type: text
+    content: ""
+response:
+  statusCode: 403
+  statusText: Forbidden
+  headers:
+    Content-Type: text/plain
+  body:
+    type: text
+    content: path not in watch list
+    $type: |-
+      {
+        "type": "string"
+      }
+order: 3000

@@ -205,7 +205,7 @@ export function apiRoutes(db: Database, stream: EventStream, smartctlSocket?: st
     ).get(c.req.param('diskId')) as { device: string } | null
     if (!pm) return c.json({ error: 'disk not found or not active' }, 404)
 
-    if (!smartctlSocket) return c.json({ error: 'smartctl sidecar not configured' }, 503)
+    if (!smartctlSocket) return c.json({ error: 'probe not configured' }, 503)
 
     try {
       const resp = await fetch(
@@ -215,11 +215,11 @@ export function apiRoutes(db: Database, stream: EventStream, smartctlSocket?: st
       )
       if (!resp.ok) {
         const text = await resp.text()
-        return c.json({ error: text.trim() || 'sidecar sleep failed' }, 500)
+        return c.json({ error: text.trim() || 'probe sleep failed' }, 500)
       }
       return c.json({ ok: true })
     } catch (e: any) {
-      return c.json({ error: e?.message ?? 'sidecar unreachable' }, 502)
+      return c.json({ error: e?.message ?? 'probe unreachable' }, 502)
     }
   })
 

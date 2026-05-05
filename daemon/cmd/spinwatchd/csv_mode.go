@@ -14,7 +14,7 @@ import (
 
 	"github.com/justo/spinwatch/internal/discover"
 	"github.com/justo/spinwatch/internal/poller"
-	"github.com/justo/spinwatch/internal/sidecar"
+	"github.com/justo/spinwatch/internal/probe"
 )
 
 // runCSVMode polls all spinning drives and writes every poll result to one CSV
@@ -40,13 +40,13 @@ func runCSVMode(ctx context.Context, dir string, interval time.Duration, log *sl
 		"interval", interval,
 	)
 
-	// Use smartctl-sidecar if SMARTCTL_SOCKET is set; otherwise fall back to
+	// Use probe if SMARTCTL_SOCKET is set; otherwise fall back to
 	// invoking smartctl directly (useful for standalone / development use).
 	var smartctlFnBase poller.SmartctlFn
 	if sock := os.Getenv("SMARTCTL_SOCKET"); sock != "" {
-		sc := sidecar.NewSmartctlClient(sock)
+		sc := probe.NewSmartctlClient(sock)
 		smartctlFnBase = sc.SmartctlFn()
-		log.Info("csv mode using smartctl-sidecar", "socket", sock)
+		log.Info("csv mode using probe", "socket", sock)
 	} else {
 		smartctlFnBase = defaultSmartctl
 		log.Info("csv mode using local smartctl")
@@ -128,8 +128,8 @@ func csvLoggingSmartctl(inner poller.SmartctlFn, w *csv.Writer, log *slog.Logger
 	}
 }
 
-// defaultSmartctl is a local fallback for CSV mode when no smartctl-sidecar is
-// configured. Uses the same logic as the old poller.DefaultSmartctl.
+// defaultSmartctl is a local fallback for CSV mode when no probe is configured.
+// Uses the same logic as the old poller.DefaultSmartctl.
 func defaultSmartctl(device string) (string, error) {
 	cmd := exec.Command("smartctl", "-j", "-n", "standby", "-d", "sat", "-i", device)
 	out, err := cmd.Output()

@@ -3,8 +3,8 @@ package capture
 import (
 	"log/slog"
 
-	"github.com/justo/spinwatch/sidecar/internal/events"
-	"github.com/justo/spinwatch/sidecar/internal/events/attribution"
+	"github.com/justo/spinwatch/probe/internal/events"
+	"github.com/justo/spinwatch/probe/internal/events/attribution"
 )
 
 // Runner manages a fanotify listener and populates a Buffer with events.
