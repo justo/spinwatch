@@ -1,0 +1,766 @@
+package server
+
+import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"sort"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/justo/spinwatch/probe/internal/drives"
+	"github.com/justo/spinwatch/probe/internal/events"
+)
+
+// --- test helpers ---
+
+var discardLog = slog.New(slog.NewTextHandler(io.Discard, nil))
+
+type serverOpts struct {
+	buf          *events.Buffer
+	watchPathsFn func() []string
+	allowlist    []string
+	stateFn      drives.StateFn
+	inventoryFn  drives.InventoryFn
+	poolsFn      func() map[string]string
+}
+
+func defaultOpts() serverOpts {
+	return serverOpts{
+		buf:          events.NewBuffer(100),
+		watchPathsFn: func() []string { return nil },
+		allowlist:    nil,
+		stateFn:      func(string) (string, error) { return "ACTIVE", nil },
+		inventoryFn: func(device string) (drives.DiskInfo, error) {
+			return drives.DiskInfo{Device: device, Model: "TestModel", Serial: "SN001"}, nil
+		},
+		poolsFn: func() map[string]string { return nil },
+	}
+}
+
+func buildServer(opts serverOpts) *Server {
+	return New(
+		opts.buf,
+		opts.watchPathsFn,
+		opts.allowlist,
+		opts.stateFn,
+		opts.inventoryFn,
+		opts.poolsFn,
+		"",
+		discardLog,
+	)
+}
+
+func doGet(t *testing.T, h http.Handler, rawURL string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, rawURL, nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	return w
+}
+
+func mustDecodeJSON(t *testing.T, w *httptest.ResponseRecorder, v any) {
+	t.Helper()
+	if err := json.NewDecoder(w.Body).Decode(v); err != nil {
+		t.Fatalf("JSON decode failed: %v (body: %s)", err, w.Body.String())
+	}
+}
+
+// eventsQueryURL builds a /events/query URL from parts.
+func eventsQueryURL(wokenAt int64, windowSeconds int, paths ...string) string {
+	q := url.Values{}
+	q.Set("woken_at", strconv.FormatInt(wokenAt, 10))
+	if windowSeconds >= 0 {
+		q.Set("window_seconds", strconv.Itoa(windowSeconds))
+	}
+	for _, p := range paths {
+		q.Add("paths", p)
+	}
+	return "/events/query?" + q.Encode()
+}
+
+// --- isAllowedPath ---
+
+func TestIsAllowedPath(t *testing.T) {
+	watchPaths := []string{"/mnt/data", "/tank/media"}
+
+	tests := []struct {
+		path string
+		want bool
+	}{
+		// Exact matches.
+		{"/mnt/data", true},
+		{"/tank/media", true},
+		// Sub-paths (prefix + "/").
+		{"/mnt/data/file.txt", true},
+		{"/mnt/data/sub/dir/file", true},
+		{"/tank/media/movies", true},
+		// No match.
+		{"/other/path", false},
+		{"/mnt", false},
+		// Prefix without slash — should NOT match "/mnt/data" as "/mntdata/...".
+		{"/mntdata/file", false},
+		// Sibling path.
+		{"/mnt/data2/file", false},
+		// Empty path.
+		{"", false},
+		// Path that is a parent of a watch path.
+		{"/tank", false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.path, func(t *testing.T) {
+			got := isAllowedPath(tc.path, watchPaths)
+			if got != tc.want {
+				t.Errorf("isAllowedPath(%q, ...) = %v, want %v", tc.path, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestIsAllowedPath_EmptyWatchPaths(t *testing.T) {
+	if isAllowedPath("/anything", []string{}) {
+		t.Error("empty watchPaths: expected false")
+	}
+}
+
+// --- GET /drives ---
+
+func TestHandleDrives_NoDevices_ReturnsEmptyArray(t *testing.T) {
+	opts := defaultOpts()
+	// Empty allowlist + empty pools → no devices.
+	opts.poolsFn = func() map[string]string { return map[string]string{} }
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/drives")
+
+	if w.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200", w.Code)
+	}
+	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
+		t.Errorf("Content-Type = %q, want application/json", ct)
+	}
+	var drives []Drive
+	mustDecodeJSON(t, w, &drives)
+	if len(drives) != 0 {
+		t.Errorf("expected empty array, got %v", drives)
+	}
+}
+
+func TestHandleDrives_AllowlistDevices_Returned(t *testing.T) {
+	opts := defaultOpts()
+	opts.allowlist = []string{"/dev/sda"}
+	opts.poolsFn = func() map[string]string { return map[string]string{"/dev/sda": "tank"} }
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/drives")
+
+	var driveList []Drive
+	mustDecodeJSON(t, w, &driveList)
+	if len(driveList) != 1 {
+		t.Fatalf("expected 1 drive, got %d: %v", len(driveList), driveList)
+	}
+	d := driveList[0]
+	if d.Device != "/dev/sda" {
+		t.Errorf("Device: got %q, want /dev/sda", d.Device)
+	}
+	if d.Pool != "tank" {
+		t.Errorf("Pool: got %q, want tank", d.Pool)
+	}
+	if d.State != "ACTIVE" {
+		t.Errorf("State: got %q, want ACTIVE", d.State)
+	}
+}
+
+func TestHandleDrives_AllowlistIgnoresPools(t *testing.T) {
+	// Allowlist non-empty: only allowlist devices are queried, not pool devices.
+	opts := defaultOpts()
+	opts.allowlist = []string{"/dev/sda"}
+	opts.poolsFn = func() map[string]string {
+		return map[string]string{"/dev/sdb": "otherpool"}
+	}
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/drives")
+	var driveList []Drive
+	mustDecodeJSON(t, w, &driveList)
+
+	if len(driveList) != 1 {
+		t.Fatalf("allowlist=sda: expected 1 drive, got %d: %v", len(driveList), driveList)
+	}
+	if driveList[0].Device != "/dev/sda" {
+		t.Errorf("wrong device returned: %q", driveList[0].Device)
+	}
+}
+
+func TestHandleDrives_NoPools_NoAllowlist_ReturnsEmpty(t *testing.T) {
+	opts := defaultOpts()
+	opts.poolsFn = func() map[string]string { return nil }
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/drives")
+	var driveList []Drive
+	mustDecodeJSON(t, w, &driveList)
+	if len(driveList) != 0 {
+		t.Errorf("no pools, no allowlist: expected empty, got %v", driveList)
+	}
+}
+
+func TestHandleDrives_StateFnError_DeviceSkipped(t *testing.T) {
+	opts := defaultOpts()
+	opts.allowlist = []string{"/dev/sda"}
+	opts.stateFn = func(string) (string, error) {
+		return "", io.ErrUnexpectedEOF
+	}
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/drives")
+	var driveList []Drive
+	mustDecodeJSON(t, w, &driveList)
+	if len(driveList) != 0 {
+		t.Errorf("stateFn error: device should be skipped, got %v", driveList)
+	}
+}
+
+func TestHandleDrives_InventoryFnError_DeviceSkipped(t *testing.T) {
+	opts := defaultOpts()
+	opts.allowlist = []string{"/dev/sda"}
+	opts.inventoryFn = func(string) (drives.DiskInfo, error) {
+		return drives.DiskInfo{}, io.ErrUnexpectedEOF
+	}
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/drives")
+	var driveList []Drive
+	mustDecodeJSON(t, w, &driveList)
+	if len(driveList) != 0 {
+		t.Errorf("inventoryFn error: device should be skipped, got %v", driveList)
+	}
+}
+
+func TestHandleDrives_PartialFailure_OtherDevicesIncluded(t *testing.T) {
+	// Two devices: one stateFn fails, one succeeds.
+	opts := defaultOpts()
+	opts.allowlist = []string{"/dev/sda", "/dev/sdb"}
+	opts.stateFn = func(device string) (string, error) {
+		if device == "/dev/sda" {
+			return "", io.ErrUnexpectedEOF
+		}
+		return "ACTIVE", nil
+	}
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/drives")
+	var driveList []Drive
+	mustDecodeJSON(t, w, &driveList)
+	if len(driveList) != 1 {
+		t.Fatalf("partial failure: expected 1 drive (sdb), got %d: %v", len(driveList), driveList)
+	}
+	if driveList[0].Device != "/dev/sdb" {
+		t.Errorf("wrong device: got %q, want /dev/sdb", driveList[0].Device)
+	}
+}
+
+func TestHandleDrives_MultipleDevices_AllReturned(t *testing.T) {
+	opts := defaultOpts()
+	opts.allowlist = []string{"/dev/sda", "/dev/sdb", "/dev/sdc"}
+	opts.poolsFn = func() map[string]string {
+		return map[string]string{
+			"/dev/sda": "tank",
+			"/dev/sdb": "tank",
+			"/dev/sdc": "backup",
+		}
+	}
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/drives")
+	var driveList []Drive
+	mustDecodeJSON(t, w, &driveList)
+	if len(driveList) != 3 {
+		t.Errorf("expected 3 drives, got %d: %v", len(driveList), driveList)
+	}
+}
+
+func TestHandleDrives_DriveFieldsPopulated(t *testing.T) {
+	opts := defaultOpts()
+	opts.allowlist = []string{"/dev/sda"}
+	opts.poolsFn = func() map[string]string { return map[string]string{"/dev/sda": "mypool"} }
+	opts.stateFn = func(string) (string, error) { return "STANDBY", nil }
+	opts.inventoryFn = func(device string) (drives.DiskInfo, error) {
+		return drives.DiskInfo{Device: device, Model: "My Model", Serial: "SERIAL123"}, nil
+	}
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/drives")
+	var driveList []Drive
+	mustDecodeJSON(t, w, &driveList)
+
+	if len(driveList) != 1 {
+		t.Fatalf("expected 1 drive, got %d", len(driveList))
+	}
+	d := driveList[0]
+	if d.Model != "My Model" {
+		t.Errorf("Model: got %q", d.Model)
+	}
+	if d.Serial != "SERIAL123" {
+		t.Errorf("Serial: got %q", d.Serial)
+	}
+	if d.Pool != "mypool" {
+		t.Errorf("Pool: got %q", d.Pool)
+	}
+	if d.State != "STANDBY" {
+		t.Errorf("State: got %q", d.State)
+	}
+}
+
+func TestHandleDrives_DeviceNotInPools_PoolFieldEmpty(t *testing.T) {
+	// Device in allowlist but not in pools map — Pool should be "".
+	opts := defaultOpts()
+	opts.allowlist = []string{"/dev/sda"}
+	opts.poolsFn = func() map[string]string { return map[string]string{} }
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/drives")
+	var driveList []Drive
+	mustDecodeJSON(t, w, &driveList)
+
+	if len(driveList) != 1 {
+		t.Fatalf("expected 1 drive, got %d", len(driveList))
+	}
+	if driveList[0].Pool != "" {
+		t.Errorf("Pool should be empty for device not in pools, got %q", driveList[0].Pool)
+	}
+}
+
+// --- GET /events/query ---
+
+func TestHandleEventsQuery_MissingWokenAt_Returns400(t *testing.T) {
+	h := buildServer(defaultOpts()).Handler()
+	w := doGet(t, h, "/events/query")
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("missing woken_at: status = %d, want 400", w.Code)
+	}
+}
+
+func TestHandleEventsQuery_InvalidWokenAt_Returns400(t *testing.T) {
+	h := buildServer(defaultOpts()).Handler()
+	w := doGet(t, h, "/events/query?woken_at=notanumber")
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("invalid woken_at: status = %d, want 400", w.Code)
+	}
+}
+
+func TestHandleEventsQuery_InvalidWindowSeconds_Returns400(t *testing.T) {
+	h := buildServer(defaultOpts()).Handler()
+	w := doGet(t, h, "/events/query?woken_at=1000000&window_seconds=abc")
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("invalid window_seconds: status = %d, want 400", w.Code)
+	}
+}
+
+func TestHandleEventsQuery_ValidRequest_ReturnsOK(t *testing.T) {
+	h := buildServer(defaultOpts()).Handler()
+	w := doGet(t, h, eventsQueryURL(1000000, 30, "/data"))
+	if w.Code != http.StatusOK {
+		t.Errorf("valid request: status = %d, want 200", w.Code)
+	}
+}
+
+func TestHandleEventsQuery_NoMatchingEvents_ReturnsEmptyArray(t *testing.T) {
+	// Empty buffer → query must return [] not null (nil slice was the bug).
+	opts := defaultOpts()
+	h := buildServer(opts).Handler()
+	w := doGet(t, h, eventsQueryURL(1000000, 60, "/data"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	var raw json.RawMessage
+	mustDecodeJSON(t, w, &raw)
+	if string(raw) != "[]" {
+		t.Errorf("empty events: got %s, want [] (not null — clients rely on array type)", raw)
+	}
+}
+
+func TestHandleEventsQuery_MatchingEvents_Returned(t *testing.T) {
+	buf := events.NewBuffer(100)
+	at := time.Unix(1000000, 0)
+	buf.Add(events.Event{
+		Process: "testproc",
+		PID:     42,
+		Path:    "/data/file.txt",
+		At:      at,
+	})
+
+	opts := defaultOpts()
+	opts.buf = buf
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, eventsQueryURL(at.Unix(), 60, "/data/"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	var evts []events.Event
+	mustDecodeJSON(t, w, &evts)
+	if len(evts) != 1 {
+		t.Fatalf("expected 1 event, got %d: %v", len(evts), evts)
+	}
+	if evts[0].Process != "testproc" || evts[0].PID != 42 {
+		t.Errorf("wrong event: %+v", evts[0])
+	}
+}
+
+func TestHandleEventsQuery_WokenAtEpoch_IsValid(t *testing.T) {
+	// woken_at=0 is a valid Unix timestamp (epoch).
+	h := buildServer(defaultOpts()).Handler()
+	w := doGet(t, h, eventsQueryURL(0, 30, "/data"))
+	if w.Code != http.StatusOK {
+		t.Errorf("woken_at=0: status = %d, want 200", w.Code)
+	}
+}
+
+func TestHandleEventsQuery_WindowSecondsDefault_IsThirty(t *testing.T) {
+	// Window of 30s means events at ±30s from woken_at are included.
+	// We verify this by placing an event 29s before and another 31s before.
+	buf := events.NewBuffer(100)
+	at := time.Unix(1000000, 0)
+	buf.Add(events.Event{Path: "/data/in", At: at.Add(-29 * time.Second)})
+	buf.Add(events.Event{Path: "/data/out", At: at.Add(-31 * time.Second)})
+
+	opts := defaultOpts()
+	opts.buf = buf
+	h := buildServer(opts).Handler()
+
+	// Omit window_seconds → defaults to 30.
+	q := url.Values{}
+	q.Set("woken_at", strconv.FormatInt(at.Unix(), 10))
+	q.Add("paths", "/data/")
+	w := doGet(t, h, "/events/query?"+q.Encode())
+
+	var evts []events.Event
+	mustDecodeJSON(t, w, &evts)
+	if len(evts) != 1 {
+		t.Errorf("default window=30s: expected 1 event (in-window), got %d: %v", len(evts), evts)
+	}
+	if len(evts) > 0 && evts[0].Path != "/data/in" {
+		t.Errorf("wrong event: %s", evts[0].Path)
+	}
+}
+
+func TestHandleEventsQuery_WindowSecondsZero_DefaultsToThirty(t *testing.T) {
+	buf := events.NewBuffer(100)
+	at := time.Unix(1000000, 0)
+	// Event at 29s before — inside 30s window, outside 0s window.
+	buf.Add(events.Event{Path: "/data/f", At: at.Add(-29 * time.Second)})
+
+	opts := defaultOpts()
+	opts.buf = buf
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, eventsQueryURL(at.Unix(), 0, "/data/"))
+	var evts []events.Event
+	mustDecodeJSON(t, w, &evts)
+	// window_seconds=0 is reset to 30 → event at -29s is included.
+	if len(evts) != 1 {
+		t.Errorf("window_seconds=0 → 30: expected 1 event, got %d: %v", len(evts), evts)
+	}
+}
+
+func TestHandleEventsQuery_NegativeWindowSeconds_DefaultsToThirty(t *testing.T) {
+	buf := events.NewBuffer(100)
+	at := time.Unix(1000000, 0)
+	buf.Add(events.Event{Path: "/data/f", At: at.Add(-29 * time.Second)})
+
+	opts := defaultOpts()
+	opts.buf = buf
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, eventsQueryURL(at.Unix(), -10, "/data/"))
+	var evts []events.Event
+	mustDecodeJSON(t, w, &evts)
+	if len(evts) != 1 {
+		t.Errorf("window_seconds=-10 → 30: expected 1 event, got %d", len(evts))
+	}
+}
+
+func TestHandleEventsQuery_WindowSecondsClamped_To300(t *testing.T) {
+	buf := events.NewBuffer(100)
+	at := time.Unix(1000000, 0)
+	// Event 295s before: inside 300s window, outside 30s window.
+	buf.Add(events.Event{Path: "/data/f", At: at.Add(-295 * time.Second)})
+
+	opts := defaultOpts()
+	opts.buf = buf
+	h := buildServer(opts).Handler()
+
+	// window_seconds=9999 must be clamped to 300, which includes the -295s event.
+	w := doGet(t, h, eventsQueryURL(at.Unix(), 9999, "/data/"))
+	var evts []events.Event
+	mustDecodeJSON(t, w, &evts)
+	if len(evts) != 1 {
+		t.Errorf("window_seconds clamped to 300: expected 1 event at -295s, got %d", len(evts))
+	}
+}
+
+func TestHandleEventsQuery_WindowSeconds300_NotClamped(t *testing.T) {
+	buf := events.NewBuffer(100)
+	at := time.Unix(1000000, 0)
+	buf.Add(events.Event{Path: "/data/f", At: at.Add(-295 * time.Second)})
+
+	opts := defaultOpts()
+	opts.buf = buf
+	h := buildServer(opts).Handler()
+
+	// window_seconds=300 is exactly the max; not clamped.
+	w := doGet(t, h, eventsQueryURL(at.Unix(), 300, "/data/"))
+	var evts []events.Event
+	mustDecodeJSON(t, w, &evts)
+	if len(evts) != 1 {
+		t.Errorf("window_seconds=300 (max): expected 1 event at -295s, got %d", len(evts))
+	}
+}
+
+func TestHandleEventsQuery_PathNotInWatchList_Returns403(t *testing.T) {
+	opts := defaultOpts()
+	opts.watchPathsFn = func() []string { return []string{"/data"} }
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, eventsQueryURL(1000000, 30, "/other/path"))
+	if w.Code != http.StatusForbidden {
+		t.Errorf("path not in watch list: status = %d, want 403", w.Code)
+	}
+}
+
+func TestHandleEventsQuery_PathExactlyInWatchList_Returns200(t *testing.T) {
+	opts := defaultOpts()
+	opts.watchPathsFn = func() []string { return []string{"/data"} }
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, eventsQueryURL(1000000, 30, "/data"))
+	if w.Code != http.StatusOK {
+		t.Errorf("exact watch path: status = %d, want 200", w.Code)
+	}
+}
+
+func TestHandleEventsQuery_PathUnderWatchList_Returns200(t *testing.T) {
+	opts := defaultOpts()
+	opts.watchPathsFn = func() []string { return []string{"/data"} }
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, eventsQueryURL(1000000, 30, "/data/subdir"))
+	if w.Code != http.StatusOK {
+		t.Errorf("sub-path of watch path: status = %d, want 200", w.Code)
+	}
+}
+
+func TestHandleEventsQuery_EmptyWatchPaths_AllPathsAllowed(t *testing.T) {
+	opts := defaultOpts()
+	opts.watchPathsFn = func() []string { return nil }
+	h := buildServer(opts).Handler()
+
+	// Any path is allowed when watchPaths is empty.
+	w := doGet(t, h, eventsQueryURL(1000000, 30, "/arbitrary/path"))
+	if w.Code != http.StatusOK {
+		t.Errorf("empty watchPaths: status = %d, want 200", w.Code)
+	}
+}
+
+func TestHandleEventsQuery_MultiplePathsAllValid_Returns200(t *testing.T) {
+	opts := defaultOpts()
+	opts.watchPathsFn = func() []string { return []string{"/data", "/tank"} }
+	h := buildServer(opts).Handler()
+
+	q := url.Values{}
+	q.Set("woken_at", "1000000")
+	q.Add("paths", "/data/files")
+	q.Add("paths", "/tank/media")
+	w := doGet(t, h, "/events/query?"+q.Encode())
+	if w.Code != http.StatusOK {
+		t.Errorf("multiple valid paths: status = %d, want 200", w.Code)
+	}
+}
+
+func TestHandleEventsQuery_OneInvalidPath_Returns403(t *testing.T) {
+	opts := defaultOpts()
+	opts.watchPathsFn = func() []string { return []string{"/data"} }
+	h := buildServer(opts).Handler()
+
+	q := url.Values{}
+	q.Set("woken_at", "1000000")
+	q.Add("paths", "/data/files")  // valid
+	q.Add("paths", "/other/stuff") // invalid
+	w := doGet(t, h, "/events/query?"+q.Encode())
+	if w.Code != http.StatusForbidden {
+		t.Errorf("one invalid path: status = %d, want 403", w.Code)
+	}
+}
+
+func TestHandleEventsQuery_ContentType(t *testing.T) {
+	h := buildServer(defaultOpts()).Handler()
+	w := doGet(t, h, eventsQueryURL(1000000, 30, "/data"))
+	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
+		t.Errorf("Content-Type = %q, want application/json", ct)
+	}
+}
+
+// --- GET /health ---
+
+func TestHandleHealth_ReturnsOK(t *testing.T) {
+	h := buildServer(defaultOpts()).Handler()
+	w := doGet(t, h, "/health")
+
+	if w.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200", w.Code)
+	}
+
+	var body map[string]any
+	mustDecodeJSON(t, w, &body)
+	if ok, _ := body["ok"].(bool); !ok {
+		t.Errorf("health: ok field not true, got %v", body["ok"])
+	}
+}
+
+func TestHandleHealth_ContentType(t *testing.T) {
+	h := buildServer(defaultOpts()).Handler()
+	w := doGet(t, h, "/health")
+	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
+		t.Errorf("Content-Type = %q, want application/json", ct)
+	}
+}
+
+func TestHandleHealth_BufferStats(t *testing.T) {
+	buf := events.NewBuffer(500)
+	buf.Add(events.Event{Path: "/x", At: time.Now()})
+	buf.Add(events.Event{Path: "/y", At: time.Now()})
+
+	opts := defaultOpts()
+	opts.buf = buf
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/health")
+	var body map[string]any
+	mustDecodeJSON(t, w, &body)
+
+	size, _ := body["event_buffer_size"].(float64)
+	cap_, _ := body["event_buffer_capacity"].(float64)
+
+	if int(size) != 2 {
+		t.Errorf("event_buffer_size = %v, want 2", size)
+	}
+	if int(cap_) != 500 {
+		t.Errorf("event_buffer_capacity = %v, want 500", cap_)
+	}
+}
+
+func TestHandleHealth_WatchPaths(t *testing.T) {
+	opts := defaultOpts()
+	opts.watchPathsFn = func() []string { return []string{"/data", "/tank/media"} }
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/health")
+	var body map[string]any
+	mustDecodeJSON(t, w, &body)
+
+	rawPaths, _ := body["watch_paths"].([]any)
+	var paths []string
+	for _, p := range rawPaths {
+		paths = append(paths, p.(string))
+	}
+	sort.Strings(paths)
+	if len(paths) != 2 || paths[0] != "/data" || paths[1] != "/tank/media" {
+		t.Errorf("watch_paths = %v, want [/data /tank/media]", paths)
+	}
+}
+
+func TestHandleHealth_MonitoredDevices_FromAllowlist(t *testing.T) {
+	opts := defaultOpts()
+	opts.allowlist = []string{"/dev/sda", "/dev/sdb"}
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/health")
+	var body map[string]any
+	mustDecodeJSON(t, w, &body)
+
+	rawDevices, _ := body["monitored_devices"].([]any)
+	var devices []string
+	for _, d := range rawDevices {
+		devices = append(devices, d.(string))
+	}
+	sort.Strings(devices)
+	if len(devices) != 2 || devices[0] != "/dev/sda" || devices[1] != "/dev/sdb" {
+		t.Errorf("monitored_devices = %v, want [/dev/sda /dev/sdb]", devices)
+	}
+}
+
+func TestHandleHealth_MonitoredDevices_EmptyAllowlist(t *testing.T) {
+	opts := defaultOpts()
+	opts.allowlist = nil
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/health")
+	var body map[string]any
+	mustDecodeJSON(t, w, &body)
+
+	rawDevices, _ := body["monitored_devices"].([]any)
+	if len(rawDevices) != 0 {
+		t.Errorf("no allowlist: expected empty monitored_devices, got %v", rawDevices)
+	}
+}
+
+func TestHandleHealth_NilWatchPaths_ReturnsEmptyArray(t *testing.T) {
+	// watch_paths must be [] not null when watchPathsFn returns nil.
+	opts := defaultOpts()
+	opts.watchPathsFn = func() []string { return nil }
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/health")
+	if w.Code != http.StatusOK {
+		t.Fatalf("nil watchPaths: status = %d, want 200", w.Code)
+	}
+	var body map[string]json.RawMessage
+	mustDecodeJSON(t, w, &body)
+	if string(body["watch_paths"]) != "[]" {
+		t.Errorf("watch_paths with nil fn: got %s, want [] (not null)", body["watch_paths"])
+	}
+}
+
+// --- New / Handler construction ---
+
+func TestNew_EmptyAllowlist_StoresNoDevices(t *testing.T) {
+	s := buildServer(defaultOpts())
+	if len(s.allowlist) != 0 {
+		t.Errorf("empty allowlist: expected 0, got %d", len(s.allowlist))
+	}
+}
+
+func TestNew_DuplicateAllowlist_DeduplicatedByMap(t *testing.T) {
+	opts := defaultOpts()
+	opts.allowlist = []string{"/dev/sda", "/dev/sda", "/dev/sdb"}
+	s := buildServer(opts)
+	if len(s.allowlist) != 2 {
+		t.Errorf("duplicate allowlist: expected 2 unique entries, got %d", len(s.allowlist))
+	}
+}
+
+func TestHandler_RoutesRegistered(t *testing.T) {
+	h := buildServer(defaultOpts()).Handler()
+
+	routes := []string{"/drives", "/events/query?woken_at=0&paths=/x", "/health"}
+	for _, path := range routes {
+		w := doGet(t, h, path)
+		if w.Code == http.StatusNotFound {
+			t.Errorf("route %q not registered (got 404)", path)
+		}
+	}
+}
+
+func TestHandler_UnknownRoute_Returns404(t *testing.T) {
+	h := buildServer(defaultOpts()).Handler()
+	w := doGet(t, h, "/nonexistent")
+	if w.Code != http.StatusNotFound {
+		t.Errorf("/nonexistent: status = %d, want 404", w.Code)
+	}
+}
