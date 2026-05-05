@@ -3,13 +3,13 @@
 package sidecar
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 )
 
@@ -42,13 +42,6 @@ type Event struct {
 	ContainerName string    `json:"container_name,omitempty"`
 	Path          string    `json:"path"`
 	At            time.Time `json:"at"`
-}
-
-// queryRequest mirrors the fatrace-sidecar's QueryRequest.
-type queryRequest struct {
-	WokenAt       int64    `json:"woken_at"`
-	WindowSeconds int      `json:"window_seconds"`
-	Paths         []string `json:"paths"`
 }
 
 // FatraceClient queries the fatrace-sidecar via Unix socket.
@@ -97,20 +90,18 @@ func (c *FatraceClient) Health(ctx context.Context) (*FatraceHealth, error) {
 // Query returns events around the given wake time.
 // Returns (nil, nil) if the socket is unavailable — attribution is best-effort.
 func (c *FatraceClient) Query(ctx context.Context, wokenAt time.Time, windowSeconds int, paths []string) ([]Event, error) {
-	body, err := json.Marshal(queryRequest{
-		WokenAt:       wokenAt.Unix(),
-		WindowSeconds: windowSeconds,
-		Paths:         paths,
-	})
-	if err != nil {
-		return nil, err
+	params := url.Values{}
+	params.Set("woken_at", strconv.FormatInt(wokenAt.Unix(), 10))
+	params.Set("window_seconds", strconv.Itoa(windowSeconds))
+	for _, p := range paths {
+		params.Add("paths", p)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://unix/query", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		"http://unix/events/query?"+params.Encode(), nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.http.Do(req)
 	if err != nil {
