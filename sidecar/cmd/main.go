@@ -50,7 +50,7 @@ func main() {
 	defer cancel()
 
 	dockerSocket := envOr("DOCKER_SOCKET", "/var/run/docker.sock")
-	var resolver capture.NameResolver
+	var resolver attribution.NameResolver
 	if _, err := os.Stat(dockerSocket); err == nil {
 		resolver = attribution.NewResolver(dockerSocket)
 		log.Info("container name resolution enabled", "socket", dockerSocket)
@@ -59,7 +59,8 @@ func main() {
 	}
 
 	buf := events.NewBuffer(bufCap)
-	runner := capture.NewRunner(buf, watchPaths, resolver, log)
+	attributor := attribution.NewAttributor(resolver)
+	runner := capture.NewRunner(buf, watchPaths, attributor, log)
 
 	go func() {
 		if err := runner.Run(ctx); err != nil && ctx.Err() == nil {
