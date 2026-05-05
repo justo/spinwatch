@@ -1,0 +1,64 @@
+$kind: http-request
+description: |
+  Returns filesystem write events captured by fanotify within a sliding
+  window centred on `woken_at`. Only events whose paths fall under one of
+  the provided `paths` prefixes are returned. If no `paths` are supplied
+  the watch-path guard is skipped and all buffered events in the window
+  are returned.
+url: "{{baseUrl}}/events/query?woken_at=1714900000&window_seconds=60&paths=/mnt/tank/media&paths=/mnt/tank/data"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  - key: woken_at
+    value: "1714900000"
+    description: Unix timestamp (seconds) of the wake event to query around.
+    $type: |-
+      {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "value"
+        ]
+      }
+  - key: window_seconds
+    value: "60"
+    description: |
+      Half-width of the query window in seconds. Defaults to 30,
+      maximum 300. Events within ±window_seconds of `woken_at` are
+      returned.
+    $type: |-
+      {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "integer",
+            "default": 30,
+            "minimum": 1,
+            "maximum": 300
+          }
+        }
+      }
+  - key: paths
+    value: /mnt/tank/media
+    description: |
+      Path prefixes to filter by. Repeat the parameter for multiple
+      prefixes. Events whose path equals a prefix or starts with
+      `{prefix}/` are included. Omit to return all events in the window.
+    $type: array
+  - key: paths
+    value: /mnt/tank/data
+    description: |
+      Path prefixes to filter by. Repeat the parameter for multiple
+      prefixes. Events whose path equals a prefix or starts with
+      `{prefix}/` are included. Omit to return all events in the window.
+body:
+  type: text
+  content: ""
+examples: ./.resources/Query the event buffer around a wake time.resources/examples
+order: 2000

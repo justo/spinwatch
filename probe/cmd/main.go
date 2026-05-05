@@ -9,18 +9,18 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/justo/spinwatch/sidecar/internal/drives"
-	"github.com/justo/spinwatch/sidecar/internal/events"
-	"github.com/justo/spinwatch/sidecar/internal/events/attribution"
-	"github.com/justo/spinwatch/sidecar/internal/events/capture"
-	"github.com/justo/spinwatch/sidecar/internal/server"
+	"github.com/justo/spinwatch/probe/internal/drives"
+	"github.com/justo/spinwatch/probe/internal/events"
+	"github.com/justo/spinwatch/probe/internal/events/attribution"
+	"github.com/justo/spinwatch/probe/internal/events/capture"
+	"github.com/justo/spinwatch/probe/internal/server"
 )
 
 func main() {
 	log := newLogger()
-	log.Info("sidecar starting")
+	log.Info("probe starting")
 
-	socketPath := envOr("SOCKET_PATH", "/run/spinwatch/sidecar.sock")
+	socketPath := envOr("SOCKET_PATH", "/run/spinwatch/probe.sock")
 	debugPort := os.Getenv("DEBUG_PORT")
 
 	bufCap := 10000
@@ -84,7 +84,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	log.Info("sidecar stopped")
+	log.Info("probe stopped")
 }
 
 func envOr(key, fallback string) string {

@@ -1,0 +1,78 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/health"
+  method: GET
+  headers:
+    Accept: application/json
+  body:
+    type: text
+    content: ""
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "ok": true,
+        "watch_paths": [
+          "/mnt/tank",
+          "/mnt/data"
+        ],
+        "event_buffer_size": 42,
+        "event_buffer_capacity": 10000,
+        "monitored_devices": [
+          "/dev/sda",
+          "/dev/sdb"
+        ]
+      }
+    $type: |-
+      {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "example": true
+          },
+          "watch_paths": {
+            "type": "array",
+            "example": [
+              "/mnt/tank"
+            ],
+            "description": "Filesystem paths currently watched by fanotify.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "event_buffer_size": {
+            "type": "integer",
+            "example": 42,
+            "description": "Number of events currently in the circular buffer."
+          },
+          "event_buffer_capacity": {
+            "type": "integer",
+            "example": 10000,
+            "description": "Maximum capacity of the circular buffer."
+          },
+          "monitored_devices": {
+            "type": "array",
+            "example": [
+              "/dev/sda"
+            ],
+            "description": "Block devices in the allowlist (empty means all discovered devices).",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "watch_paths",
+          "event_buffer_size",
+          "event_buffer_capacity",
+          "monitored_devices"
+        ]
+      }
+order: 1000

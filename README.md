@@ -18,13 +18,13 @@ Two containers, one shared Unix socket volume:
 
 ```
 ┌─────────────────────────────────────────────────┐
-│  sidecar  (privileged)                          │
+│  probe  (privileged)                            │
 │  CAP_SYS_ADMIN + CAP_SYS_RAWIO + /dev access   │
 │                                                 │
 │  • fanotify listener → sliding event window     │
 │  • smartctl / blkid / zfs list wrappers         │
 │  • HTTP over Unix socket                        │
-│    /run/spinwatch/sidecar.sock                  │
+│    /run/spinwatch/probe.sock                    │
 └────────────────────────┬────────────────────────┘
                          │ Unix socket
 ┌────────────────────────▼────────────────────────┐
@@ -32,14 +32,14 @@ Two containers, one shared Unix socket volume:
 │                                                 │
 │  • Bun / Hono — serves frontend + REST + SSE    │
 │  • Poll loop — detects transitions, queries     │
-│    sidecar, writes SQLite, fans out SSE         │
+│    probe, writes SQLite, fans out SSE           │
 │  • SQLite — owns all persistence                │
 └─────────────────────────────────────────────────┘
 ```
 
 | Container | Language | Role |
 |---|---|---|
-| `sidecar` | Go | Privileged sensor — fanotify events, smartctl drive states, blkid pool discovery |
+| `probe` | Go | Privileged sensor — fanotify events, smartctl drive states, blkid pool discovery |
 | `app` | Bun + Hono | Unprivileged — poll loop, SQLite, REST/SSE, frontend dashboard |
 
 ---
@@ -63,8 +63,8 @@ On TrueNAS Scale: deploy via **Apps → Custom App**, pointing at this compose f
 See [PLAN.md](./PLAN.md) for the full phased build plan and current status.
 
 ```bash
-# Sidecar (Go)
-cd sidecar && go build ./cmd
+# Probe (Go)
+cd probe && go build ./cmd
 
 # App (Bun)
 cd web && bun run src/index.ts
@@ -82,7 +82,7 @@ cd web && bun run src/index.ts
 | /dev/sdd | tank | Seagate Exos ST16000NM000J |
 | /dev/sde | tank | Seagate Exos ST16000NM000J |
 
-Drive discovery is automatic — the sidecar runs `blkid` + `zfs list` at startup to find all ZFS pool member devices and their mount points.
+Drive discovery is automatic — the probe runs `blkid` + `zfs list` at startup to find all ZFS pool member devices and their mount points.
 
 ---
 

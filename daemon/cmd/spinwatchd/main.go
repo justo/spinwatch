@@ -14,7 +14,7 @@ import (
 	"github.com/justo/spinwatch/internal/discover"
 	"github.com/justo/spinwatch/internal/ingest"
 	"github.com/justo/spinwatch/internal/poller"
-	"github.com/justo/spinwatch/internal/sidecar"
+	"github.com/justo/spinwatch/internal/probe"
 )
 
 func main() {
@@ -38,7 +38,7 @@ func main() {
 	}
 	client := ingest.New(ingestURL, os.Getenv("INGEST_SECRET"))
 
-	// Resolve sidecar socket paths.
+	// Resolve probe socket paths.
 	smartctlSocket := os.Getenv("SMARTCTL_SOCKET")
 	if smartctlSocket == "" {
 		smartctlSocket = "/run/spinwatch/smartctl.sock"
@@ -48,11 +48,11 @@ func main() {
 		fatraceSocket = "/run/spinwatch/fatrace.sock"
 	}
 
-	smartctlClient := sidecar.NewSmartctlClient(smartctlSocket)
-	fatraceClient := sidecar.NewFatraceClient(fatraceSocket)
+	smartctlClient := probe.NewSmartctlClient(smartctlSocket)
+	fatraceClient := probe.NewFatraceClient(fatraceSocket)
 
-	// Wait for smartctl-sidecar to be ready, then fetch config from web server.
-	pollSmartctlSidecarReady(ctx, smartctlClient, log)
+	// Wait for probe to be ready, then fetch config from web server.
+	pollProbeReady(ctx, smartctlClient, log)
 	if ctx.Err() != nil {
 		log.Info("shutdown during startup")
 		return
@@ -77,7 +77,7 @@ func main() {
 	}
 	log.Info("watching devices", "count", len(devices), "devices", devices)
 
-	// Collect pool map from smartctl-sidecar.
+	// Collect pool map from probe.
 	poolMap, err := smartctlClient.Pools(ctx)
 	if err != nil {
 		log.Warn("pool discovery failed", "err", err)
@@ -85,7 +85,7 @@ func main() {
 	}
 	log.Info("pool discovery", "map", poolMap)
 
-	// Collect drive identity from smartctl-sidecar and POST inventory.
+	// Collect drive identity from probe and POST inventory.
 	var diskRecords []ingest.DiskRecord
 	for _, dev := range devices {
 		info, _ := smartctlClient.Inventory(ctx, dev)
@@ -102,9 +102,9 @@ func main() {
 		log.Warn("POST /ingest/disks failed", "err", err)
 	}
 
-	// Discover paths to pass to the fatrace sidecar for wake attribution queries.
-	// Priority: FATRACE_PATHS env override → sidecar /health watch_paths → /proc/mounts ZFS scan.
-	// The sidecar /health route is preferred because the daemon container has no ZFS paths
+	// Discover paths to pass to the probe for wake attribution queries.
+	// Priority: FATRACE_PATHS env override → probe /health watch_paths → /proc/mounts ZFS scan.
+	// The probe /health route is preferred because the daemon container has no ZFS paths
 	// in its own mount namespace — /proc/mounts only reflects what is mounted in the container.
 	var mountPaths []string
 	if override := os.Getenv("FATRACE_PATHS"); override != "" {
@@ -112,7 +112,7 @@ func main() {
 		log.Info("fatrace paths (FATRACE_PATHS override)", "paths", mountPaths)
 	} else if h, err := fatraceClient.Health(ctx); err == nil && h != nil && len(h.WatchPaths) > 0 {
 		mountPaths = h.WatchPaths
-		log.Info("fatrace paths (from sidecar /health)", "paths", mountPaths)
+		log.Info("fatrace paths (from probe /health)", "paths", mountPaths)
 	} else {
 		mountPaths = zfsMountPoints(uniquePools(poolMap))
 		log.Info("fatrace paths (auto-detected from /proc/mounts)", "paths", mountPaths)
@@ -158,7 +158,7 @@ func drainTransitions(
 	ctx context.Context,
 	ch <-chan poller.Transition,
 	client *ingest.Client,
-	fatraceClient *sidecar.FatraceClient,
+	fatraceClient *probe.FatraceClient,
 	poolMap map[string]string,
 	mountPaths []string,
 	attrWindow time.Duration,
@@ -279,12 +279,12 @@ func zfsMountPoints(pools []string) []string {
 	return mounts
 }
 
-// buildAttributions queries the fatrace-sidecar around the wake time, groups write
+// buildAttributions queries the probe around the wake time, groups write
 // events by (process, container), and returns one WakeAttribution per group.
-// Returns nil when fatrace sidecar is unavailable or no events match.
+// Returns nil when the probe is unavailable or no events match.
 func buildAttributions(
 	ctx context.Context,
-	fatraceClient *sidecar.FatraceClient,
+	fatraceClient *probe.FatraceClient,
 	wakeAt time.Time,
 	window time.Duration,
 	mountPaths []string,
@@ -305,11 +305,11 @@ func buildAttributions(
 
 	events, err := fatraceClient.Query(queryCtx, wakeAt, windowSeconds, mountPaths)
 	if err != nil {
-		log.Warn("fatrace-sidecar query failed", "err", err)
+		log.Warn("probe query failed", "err", err)
 		return nil
 	}
 	if events == nil {
-		log.Warn("fatrace-sidecar unavailable — attribution skipped")
+		log.Warn("probe unavailable — attribution skipped")
 		return nil
 	}
 	if len(events) == 0 {
@@ -373,18 +373,17 @@ func attributionConfidence(lastWrite, wakeAt time.Time, window time.Duration) st
 	}
 }
 
-// pollSmartctlSidecarReady blocks until the smartctl-sidecar's /pools endpoint
-// responds successfully, using exponential backoff. Returns immediately if ctx
-// is cancelled.
-func pollSmartctlSidecarReady(ctx context.Context, client *sidecar.SmartctlClient, log *slog.Logger) {
+// pollProbeReady blocks until the probe's /pools endpoint responds successfully,
+// using exponential backoff. Returns immediately if ctx is cancelled.
+func pollProbeReady(ctx context.Context, client *probe.SmartctlClient, log *slog.Logger) {
 	backoff := time.Second
 	for {
 		_, err := client.Pools(ctx)
 		if err == nil {
-			log.Info("smartctl-sidecar is ready")
+			log.Info("probe is ready")
 			return
 		}
-		log.Warn("waiting for smartctl-sidecar", "err", err, "retry_in", backoff)
+		log.Warn("waiting for probe", "err", err, "retry_in", backoff)
 		select {
 		case <-ctx.Done():
 			return

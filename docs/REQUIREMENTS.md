@@ -11,7 +11,7 @@
 
 ### Sliding event window
 
-The privileged sidecar continuously captures all file write events on all watched paths and holds
+The privileged probe continuously captures all file write events on all watched paths and holds
 them in a fixed-capacity **sliding event window** — a circular structure that evicts the oldest
 event whenever the buffer is full, keeping only the most recent N events in memory.
 
@@ -31,11 +31,11 @@ Key properties:
 
 ### Watch path auto-discovery
 
-Watch paths are **not user-configurable**. The sidecar derives them automatically:
+Watch paths are **not user-configurable**. The probe derives them automatically:
 
 1. `blkid` maps each block device to its ZFS pool name.
 2. `zfs list -H -r -o mountpoint <pool>` returns every dataset mount point in that pool.
-3. The sidecar watches all discovered mount points with fanotify.
+3. The probe watches all discovered mount points with fanotify.
 
 This guarantees complete coverage — every path through which data on the monitored disks can be
 accessed is watched. The discovery runs on startup and refreshes each poll cycle to pick up newly
@@ -53,7 +53,7 @@ On wake detection at time T:
 1. Query the event window for events in `[T − window, T + window]`, filtered to mount points of
    the woken drive's pool.
 2. Store results as `wake_attributions` rows (one per unique process/container).
-3. Attribution is best-effort: if the sidecar is unreachable the wake event is recorded without
+3. Attribution is best-effort: if the probe is unreachable the wake event is recorded without
    attributions rather than dropped.
 
 ### Drive discovery
@@ -70,13 +70,13 @@ Two containers only.
 
 ```
 ┌─────────────────────────────────────────────────┐
-│  sidecar  (privileged)                          │
+│  probe  (privileged)                            │
 │  CAP_SYS_ADMIN + CAP_SYS_RAWIO + /dev access   │
 │                                                 │
 │  • fanotify listener → sliding event window     │
 │  • smartctl / blkid / zfs list wrappers         │
 │  • HTTP over Unix socket                        │
-│    /run/spinwatch/sidecar.sock                  │
+│    /run/spinwatch/probe.sock                    │
 └────────────────────────┬────────────────────────┘
                          │ Unix socket
 ┌────────────────────────▼────────────────────────┐
@@ -84,20 +84,20 @@ Two containers only.
 │                                                 │
 │  • Bun / Hono — serves frontend + REST + SSE    │
 │  • Poll loop — detects transitions, queries     │
-│    sidecar, writes SQLite, fans out SSE         │
+│    probe, writes SQLite, fans out SSE           │
 │  • SQLite — owns all persistence                │
 └─────────────────────────────────────────────────┘
 ```
 
 ---
 
-## Sidecar API
+## Probe API
 
 Single Unix socket. All responses `application/json`.
 
 ### `GET /drives`
 
-Returns all discovered drives with current power state and identity. The sidecar runs
+Returns all discovered drives with current power state and identity. The probe runs
 `blkid` + `smartctl` internally; the app makes one call per poll tick instead of N.
 
 Response:
@@ -165,10 +165,10 @@ Response:
 
 | Variable | Default | Used by |
 |---|---|---|
-| `SOCKET_PATH` | `/run/spinwatch/sidecar.sock` | sidecar |
-| `DEVICES` | — | sidecar — optional comma-separated device allowlist |
-| `EVENT_BUFFER_CAPACITY` | `10000` | sidecar — sliding window size |
-| `DEBUG_PORT` | — | sidecar — if set, also serve `/health` on TCP |
+| `SOCKET_PATH` | `/run/spinwatch/probe.sock` | probe |
+| `DEVICES` | — | probe — optional comma-separated device allowlist |
+| `EVENT_BUFFER_CAPACITY` | `10000` | probe — sliding window size |
+| `DEBUG_PORT` | — | probe — if set, also serve `/health` on TCP |
 | `POLL_INTERVAL` | `30s` | app — drive state poll cadence |
 | `ATTRIBUTION_WINDOW` | `60s` | app — event query window (must be ≥ 2× POLL_INTERVAL) |
 | `DB_PATH` | `/data/spinwatch.db` | app |

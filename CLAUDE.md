@@ -2,9 +2,9 @@
 
 ## Commands
 
-### Sidecar (Go)
+### Probe (Go)
 ```bash
-cd sidecar
+cd probe
 go test ./...
 go build ./cmd
 ```
@@ -43,12 +43,12 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml build
 Two containers:
 
 ```
-sidecar  (privileged)   CAP_SYS_ADMIN + CAP_SYS_RAWIO + pid:host + /dev + /mnt
-app      (unprivileged)  daemon poll loop + SQLite + REST/SSE + frontend
+probe  (privileged)     CAP_SYS_ADMIN + CAP_SYS_RAWIO + pid:host + /dev + /mnt
+app    (unprivileged)   daemon poll loop + SQLite + REST/SSE + frontend
 ```
 
-- `sidecar` exposes `GET /drives`, `POST /events/query`, `GET /health` over `/run/spinwatch/sidecar.sock`
-- `daemon` polls sidecar, detects state transitions, POSTs to `web`
+- `probe` exposes `GET /drives`, `GET /events/query`, `GET /health` over `/run/spinwatch/probe.sock`
+- `daemon` polls probe, detects state transitions, POSTs to `web`
 - `web` owns SQLite, serves browser API + SSE + frontend static files
 
 See `docs/REQUIREMENTS.md` for the full API spec.
@@ -57,13 +57,13 @@ See `docs/REQUIREMENTS.md` for the full API spec.
 
 | File | Purpose |
 |---|---|
-| `sidecar/internal/drives/smartctl.go` | smartctl wrapper — State(), Inventory() |
-| `sidecar/internal/drives/pool.go` | blkid + zfs list — DiscoverPools(), DiscoverWatchPaths() |
-| `sidecar/internal/events/buffer.go` | Sliding event window (fixed-capacity circular buffer) |
-| `sidecar/internal/events/capture/fanotify_linux.go` | fanotify listener (CAP_SYS_ADMIN) |
-| `sidecar/internal/events/attribution/attribution.go` | ContainerID() via /proc/{pid}/cgroup |
-| `sidecar/internal/server/server.go` | HTTP API over Unix socket |
-| `daemon/internal/sidecar/sidecar.go` | Sidecar HTTP client (needs refactor — still uses old two-socket model) |
+| `probe/internal/drives/smartctl.go` | smartctl wrapper — State(), Inventory() |
+| `probe/internal/drives/pool.go` | blkid + zfs list — DiscoverPools(), DiscoverWatchPaths() |
+| `probe/internal/events/buffer.go` | Sliding event window (fixed-capacity circular buffer) |
+| `probe/internal/events/capture/fanotify_linux.go` | fanotify listener (CAP_SYS_ADMIN) |
+| `probe/internal/events/attribution/attribution.go` | ContainerID() via /proc/{pid}/cgroup |
+| `probe/internal/server/server.go` | HTTP API over Unix socket |
+| `daemon/internal/probe/probe.go` | Probe HTTP client (needs refactor — still uses old two-socket model) |
 | `daemon/internal/poller/poller.go` | State machine — standby/active transitions |
 | `daemon/internal/ingest/client.go` | HTTP client for /ingest/* endpoints |
 | `web/src/db/index.ts` | SQLite helpers — openMemoryDb() for tests, openDb() for prod |
@@ -75,11 +75,12 @@ See `docs/REQUIREMENTS.md` for the full API spec.
 
 | Variable | Default | Used by |
 |---|---|---|
-| `SOCKET_PATH` | `/run/spinwatch/sidecar.sock` | sidecar |
-| `EVENT_BUFFER_CAPACITY` | `10000` | sidecar |
-| `DEVICES` | — | sidecar — optional comma-separated allowlist |
-| `DEBUG_PORT` | — | sidecar — also serve /health on TCP if set |
-| `SIDECAR_SOCKET` | `/run/spinwatch/sidecar.sock` | daemon |
+| `SOCKET_PATH` | `/run/spinwatch/probe.sock` | probe |
+| `EVENT_BUFFER_CAPACITY` | `10000` | probe |
+| `DEVICES` | — | probe — optional comma-separated allowlist |
+| `DEBUG_PORT` | — | probe — also serve /health on TCP if set |
+| `SMARTCTL_SOCKET` | `/run/spinwatch/smartctl.sock` | daemon |
+| `FATRACE_SOCKET` | `/run/spinwatch/fatrace.sock` | daemon |
 | `INGEST_URL` | — | daemon |
 | `INGEST_SECRET` | — | daemon + web |
 | `DB_PATH` | `/data/spinwatch.db` | web |

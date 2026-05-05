@@ -65,7 +65,7 @@ func (a *Attributor) Attribute(pid int) ProcessAttribution {
 var (
 	cgroupV1RE = regexp.MustCompile(`\d+:[^:]*:/docker/([a-f0-9]{12,64})`)
 	cgroupV2RE = regexp.MustCompile(`0::/system\.slice/docker-([a-f0-9]{12,64})\.scope`)
-	// cgroupV2RelRE handles the private-cgroupns case: when the sidecar has its own
+	// cgroupV2RelRE handles the private-cgroupns case: when the probe has its own
 	// cgroup namespace (Docker default), the kernel renders sibling container cgroups
 	// as relative paths — "0::/../<id>" — instead of the absolute "0::/docker/<id>".
 	cgroupV2RelRE = regexp.MustCompile(`0::(?:/\.\.)+/([a-f0-9]{12,64})$`)
