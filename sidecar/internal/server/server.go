@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -34,13 +35,6 @@ type Drive struct {
 	Model  string `json:"model"`
 	Serial string `json:"serial"`
 	State  string `json:"state"`
-}
-
-// queryRequest is the JSON body for POST /events/query.
-type queryRequest struct {
-	WokenAt       int64    `json:"woken_at"`
-	WindowSeconds int      `json:"window_seconds"`
-	Paths         []string `json:"paths"`
 }
 
 // Server serves the sidecar HTTP API over a Unix socket.
@@ -87,7 +81,7 @@ func New(
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /drives", s.handleDrives)
-	mux.HandleFunc("POST /events/query", s.handleEventsQuery)
+	mux.HandleFunc("GET /events/query", s.handleEventsQuery)
 	mux.HandleFunc("GET /health", s.handleHealth)
 	return mux
 }
@@ -108,9 +102,7 @@ func (s *Server) ListenAndServe(ctx context.Context, socketPath string) error {
 	srv := &http.Server{Handler: s.Handler()}
 
 	if s.debugPort != "" {
-		debugMux := http.NewServeMux()
-		debugMux.HandleFunc("GET /health", s.handleHealth)
-		debugSrv := &http.Server{Addr: "0.0.0.0:" + s.debugPort, Handler: debugMux}
+		debugSrv := &http.Server{Addr: "0.0.0.0:" + s.debugPort, Handler: s.Handler()}
 		go func() {
 			s.log.Info("debug server listening", "port", s.debugPort)
 			if err := debugSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -201,15 +193,35 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleEventsQuery(w http.ResponseWriter, r *http.Request) {
-	var req queryRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid JSON", http.StatusBadRequest)
+	q := r.URL.Query()
+
+	wokenAtUnix, err := strconv.ParseInt(q.Get("woken_at"), 10, 64)
+	if err != nil {
+		http.Error(w, "invalid woken_at", http.StatusBadRequest)
 		return
 	}
 
+	windowSeconds := 30
+	if ws := q.Get("window_seconds"); ws != "" {
+		n, err := strconv.Atoi(ws)
+		if err != nil {
+			http.Error(w, "invalid window_seconds", http.StatusBadRequest)
+			return
+		}
+		windowSeconds = n
+	}
+	if windowSeconds <= 0 {
+		windowSeconds = 30
+	}
+	if windowSeconds > maxWindowSeconds {
+		windowSeconds = maxWindowSeconds
+	}
+
+	paths := q["paths"]
+
 	watchPaths := s.watchPathsFn()
 	if len(watchPaths) > 0 {
-		for _, p := range req.Paths {
+		for _, p := range paths {
 			if !isAllowedPath(p, watchPaths) {
 				http.Error(w, "path not in watch list", http.StatusForbidden)
 				return
@@ -217,16 +229,9 @@ func (s *Server) handleEventsQuery(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if req.WindowSeconds <= 0 {
-		req.WindowSeconds = 30
-	}
-	if req.WindowSeconds > maxWindowSeconds {
-		req.WindowSeconds = maxWindowSeconds
-	}
-
-	wokenAt := time.Unix(req.WokenAt, 0)
-	window := time.Duration(req.WindowSeconds) * time.Second
-	evts := s.buf.Query(wokenAt, window, req.Paths)
+	wokenAt := time.Unix(wokenAtUnix, 0)
+	window := time.Duration(windowSeconds) * time.Second
+	evts := s.buf.Query(wokenAt, window, paths)
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(evts) //nolint:errcheck
