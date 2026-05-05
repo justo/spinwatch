@@ -49,7 +49,7 @@ type Server struct {
 	watchPathsFn func() []string
 	allowlist    map[string]bool
 	stateFn      drives.StateFn
-	inventFn     drives.InventoryFn
+	inventoryFn     drives.InventoryFn
 	poolsFn      func() map[string]string
 	debugPort    string
 	log          *slog.Logger
@@ -62,7 +62,7 @@ func New(
 	watchPathsFn func() []string,
 	allowlist []string,
 	stateFn drives.StateFn,
-	inventFn drives.InventoryFn,
+	inventoryFn drives.InventoryFn,
 	poolsFn func() map[string]string,
 	debugPort string,
 	log *slog.Logger,
@@ -76,7 +76,7 @@ func New(
 		watchPathsFn: watchPathsFn,
 		allowlist:    al,
 		stateFn:      stateFn,
-		inventFn:     inventFn,
+		inventoryFn:     inventoryFn,
 		poolsFn:      poolsFn,
 		debugPort:    debugPort,
 		log:          log,
@@ -170,7 +170,7 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 				s.log.Warn("state query failed", "device", device, "err", err)
 				return
 			}
-			info, err := s.inventFn(device)
+			info, err := s.inventoryFn(device)
 			if err != nil {
 				s.log.Warn("inventory query failed", "device", device, "err", err)
 				return

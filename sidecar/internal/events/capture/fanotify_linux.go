@@ -11,7 +11,6 @@ import (
 	"unsafe"
 
 	"github.com/justo/spinwatch/sidecar/internal/events"
-	"github.com/justo/spinwatch/sidecar/internal/events/attribution"
 	"golang.org/x/sys/unix"
 )
 
@@ -118,25 +117,19 @@ func (r *Runner) processEvents(data []byte) {
 		pid := int(meta.Pid)
 		// PID is 0 when the writing process is in a different PID namespace
 		// (e.g. host Samba/NFS processes seen from inside the container without
-		// pid:host). Process name and container attribution are unavailable in
-		// that case; we still record the path for timing-based attribution.
-		process := "unknown"
-		var cid, containerName string
-		if pid > 0 {
-			if comm, err := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid)); err == nil {
-				process = strings.TrimSpace(string(comm))
-			}
-			cid = attribution.ContainerID(pid)
-			if cid != "" {
-				containerName = r.resolver.Resolve(cid)
-			}
+		// pid:host). Attribution returns zero values in that case; we still
+		// record the path for timing-based attribution.
+		attr := r.attributor.Attribute(pid)
+		process := attr.Name
+		if process == "" {
+			process = "unknown"
 		}
 
 		e := events.Event{
 			Process:       process,
 			PID:           pid,
-			ContainerID:   cid,
-			ContainerName: containerName,
+			ContainerID:   attr.ContainerID,
+			ContainerName: attr.ContainerName,
 			Path:          path,
 			At:            time.Now(),
 		}

@@ -1,14 +1,10 @@
 package events
 
 import (
-	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
-
-var lineRE = regexp.MustCompile(`^(\S+)\((\d+)\):[A-Z]+\s+(.+)$`)
 
 // Event represents a single fanotify write event.
 type Event struct {
@@ -18,16 +14,6 @@ type Event struct {
 	ContainerName string    `json:"container_name,omitempty"`
 	Path          string    `json:"path"`
 	At            time.Time `json:"at"`
-}
-
-// Parse parses a single line of fatrace output into an Event.
-func Parse(line string) (Event, bool) {
-	m := lineRE.FindStringSubmatch(strings.TrimSpace(line))
-	if m == nil {
-		return Event{}, false
-	}
-	pid, _ := strconv.Atoi(m[2])
-	return Event{Process: m[1], PID: pid, Path: m[3], At: time.Now()}, true
 }
 
 // Buffer is a fixed-capacity circular sliding event window.

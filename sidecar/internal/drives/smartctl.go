@@ -70,8 +70,7 @@ func State(device string) (string, error) {
 	return "ACTIVE", nil
 }
 
-// Parse extracts DiskInfo from the JSON output of `smartctl -j -i`.
-func Parse(device string, out []byte) DiskInfo {
+func parseDiskInfo(device string, out []byte) DiskInfo {
 	var result smartctlIdentity
 	json.Unmarshal(out, &result) //nolint:errcheck
 	return DiskInfo{
@@ -86,7 +85,7 @@ func Parse(device string, out []byte) DiskInfo {
 func Inventory(device string) (DiskInfo, error) {
 	cmd := exec.Command("smartctl", "-j", "-d", "sat", "-n", "never", "-i", device)
 	out, _ := cmd.Output()
-	return Parse(device, out), nil
+	return parseDiskInfo(device, out), nil
 }
 
 // Standby sends STANDBY IMMEDIATE to the drive via hdparm -y.
@@ -99,12 +98,3 @@ func Standby(device string) error {
 	return nil
 }
 
-func normalizePowerMode(raw string) string {
-	up := strings.ToUpper(strings.TrimSpace(raw))
-	if up == "ACTIVE OR IDLE" {
-		return "ACTIVE"
-	}
-	return strings.TrimSpace(raw)
-}
-
-var _ = normalizePowerMode

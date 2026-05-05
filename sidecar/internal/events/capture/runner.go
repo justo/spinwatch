@@ -2,32 +2,43 @@ package capture
 
 import (
 	"log/slog"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/justo/spinwatch/sidecar/internal/events"
+	"github.com/justo/spinwatch/sidecar/internal/events/attribution"
 )
 
-// NameResolver resolves a container ID to its human-readable name.
-// Implementations must be safe for concurrent use.
-type NameResolver interface {
-	Resolve(id string) string
+// fatraceLineRE matches lines emitted by the fatrace binary:
+//
+//	process(pid):TYPE path
+var fatraceLineRE = regexp.MustCompile(`^(\S+)\((\d+)\):[A-Z]+\s+(.+)$`)
+
+// parseFatraceLine parses a single line of fatrace text output into an Event.
+// Returns false if the line does not match the expected format.
+func parseFatraceLine(line string) (events.Event, bool) {
+	m := fatraceLineRE.FindStringSubmatch(strings.TrimSpace(line))
+	if m == nil {
+		return events.Event{}, false
+	}
+	pid, _ := strconv.Atoi(m[2])
+	return events.Event{Process: m[1], PID: pid, Path: m[3], At: time.Now()}, true
 }
-
-type noopResolver struct{}
-
-func (noopResolver) Resolve(string) string { return "" }
 
 // Runner manages a fanotify listener and populates a Buffer with events.
 type Runner struct {
 	buf        *events.Buffer
 	watchPaths []string
-	resolver   NameResolver
+	attributor *attribution.Attributor
 	log        *slog.Logger
 }
 
-// NewRunner creates a Runner. Pass nil resolver to disable container name resolution.
-func NewRunner(buf *events.Buffer, watchPaths []string, resolver NameResolver, log *slog.Logger) *Runner {
-	if resolver == nil {
-		resolver = noopResolver{}
+// NewRunner creates a Runner. Pass nil attributor to disable process attribution.
+func NewRunner(buf *events.Buffer, watchPaths []string, attributor *attribution.Attributor, log *slog.Logger) *Runner {
+	if attributor == nil {
+		attributor = attribution.NewAttributor(nil)
 	}
-	return &Runner{buf: buf, watchPaths: watchPaths, resolver: resolver, log: log}
+	return &Runner{buf: buf, watchPaths: watchPaths, attributor: attributor, log: log}
 }
