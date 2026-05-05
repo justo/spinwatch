@@ -242,10 +242,14 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	for d := range s.allowlist {
 		devices = append(devices, d)
 	}
+	watchPaths := s.watchPathsFn()
+	if watchPaths == nil {
+		watchPaths = []string{}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{ //nolint:errcheck
 		"ok":                    true,
-		"watch_paths":           s.watchPathsFn(),
+		"watch_paths":           watchPaths,
 		"event_buffer_size":     s.buf.Count(),
 		"event_buffer_capacity": s.buf.Capacity(),
 		"monitored_devices":     devices,
