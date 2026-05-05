@@ -55,12 +55,12 @@ func (b *Buffer) Capacity() int {
 }
 
 // Query returns events within [at-window, at+window] whose paths start with
-// at least one of the given prefixes.
+// at least one of the given prefixes. Always returns a non-nil slice.
 func (b *Buffer) Query(at time.Time, window time.Duration, pathPrefixes []string) []Event {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	lo, hi := at.Add(-window), at.Add(window)
-	var out []Event
+	out := make([]Event, 0)
 	for i := 0; i < b.count; i++ {
 		e := b.events[(b.head-1-i+b.cap)%b.cap]
 		if e.At.Before(lo) || e.At.After(hi) {
