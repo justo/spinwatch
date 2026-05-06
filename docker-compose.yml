@@ -19,6 +19,7 @@ services:
     environment:
       SOCKET_PATH: /run/spinwatch/probe.sock
       DEBUG_PORT: "7072"
+      API_KEY: ${API_KEY:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     restart: unless-stopped
 

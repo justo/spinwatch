@@ -27,6 +27,7 @@ type serverOpts struct {
 	stateFn      drives.StateFn
 	inventoryFn  drives.InventoryFn
 	poolsFn      func() map[string]string
+	apiKey       string
 }
 
 func defaultOpts() serverOpts {
@@ -50,6 +51,7 @@ func buildServer(opts serverOpts) *Server {
 		opts.stateFn,
 		opts.inventoryFn,
 		opts.poolsFn,
+		opts.apiKey,
 		"",
 		discardLog,
 	)
@@ -762,5 +764,98 @@ func TestHandler_UnknownRoute_Returns404(t *testing.T) {
 	w := doGet(t, h, "/nonexistent")
 	if w.Code != http.StatusNotFound {
 		t.Errorf("/nonexistent: status = %d, want 404", w.Code)
+	}
+}
+
+// --- authMiddleware ---
+
+func authGet(t *testing.T, h http.Handler, rawURL, authHeader, apiKeyHeader string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, rawURL, nil)
+	if authHeader != "" {
+		req.Header.Set("Authorization", authHeader)
+	}
+	if apiKeyHeader != "" {
+		req.Header.Set("X-API-Key", apiKeyHeader)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	return w
+}
+
+func TestAuthMiddleware_NoAPIKey_AllowsAll(t *testing.T) {
+	// apiKey="" → no auth enforced on any endpoint.
+	s := buildServer(defaultOpts())
+	h := s.authMiddleware(s.Handler())
+	w := authGet(t, h, "/drives", "", "")
+	if w.Code != http.StatusOK {
+		t.Errorf("no key configured: expected 200, got %d", w.Code)
+	}
+}
+
+func TestAuthMiddleware_ValidBearerToken_Allowed(t *testing.T) {
+	opts := defaultOpts()
+	opts.apiKey = "secret123"
+	s := buildServer(opts)
+	h := s.authMiddleware(s.Handler())
+	w := authGet(t, h, "/drives", "Bearer secret123", "")
+	if w.Code != http.StatusOK {
+		t.Errorf("valid bearer: expected 200, got %d", w.Code)
+	}
+}
+
+func TestAuthMiddleware_ValidXAPIKey_Allowed(t *testing.T) {
+	opts := defaultOpts()
+	opts.apiKey = "secret123"
+	s := buildServer(opts)
+	h := s.authMiddleware(s.Handler())
+	w := authGet(t, h, "/drives", "", "secret123")
+	if w.Code != http.StatusOK {
+		t.Errorf("valid X-API-Key: expected 200, got %d", w.Code)
+	}
+}
+
+func TestAuthMiddleware_WrongBearerToken_Returns401(t *testing.T) {
+	opts := defaultOpts()
+	opts.apiKey = "secret123"
+	s := buildServer(opts)
+	h := s.authMiddleware(s.Handler())
+	w := authGet(t, h, "/drives", "Bearer wrongkey", "")
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("wrong bearer: expected 401, got %d", w.Code)
+	}
+}
+
+func TestAuthMiddleware_NoToken_Returns401(t *testing.T) {
+	opts := defaultOpts()
+	opts.apiKey = "secret123"
+	s := buildServer(opts)
+	h := s.authMiddleware(s.Handler())
+	w := authGet(t, h, "/drives", "", "")
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("no token: expected 401, got %d", w.Code)
+	}
+}
+
+func TestAuthMiddleware_HealthExempt_NoToken(t *testing.T) {
+	// /health must return 200 even without credentials.
+	opts := defaultOpts()
+	opts.apiKey = "secret123"
+	s := buildServer(opts)
+	h := s.authMiddleware(s.Handler())
+	w := authGet(t, h, "/health", "", "")
+	if w.Code != http.StatusOK {
+		t.Errorf("health exempt: expected 200, got %d", w.Code)
+	}
+}
+
+func TestAuthMiddleware_EventsQuery_RequiresToken(t *testing.T) {
+	opts := defaultOpts()
+	opts.apiKey = "secret123"
+	s := buildServer(opts)
+	h := s.authMiddleware(s.Handler())
+	w := authGet(t, h, eventsQueryURL(1000000, 30, "/data"), "", "")
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("/events/query without token: expected 401, got %d", w.Code)
 	}
 }

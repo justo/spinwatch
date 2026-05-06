@@ -7,7 +7,10 @@
 //	GET  /health         — liveness + buffer stats + watch paths
 //
 // Socket is created with 0600 permissions. An optional TCP debug port
-// serves /health only, controlled by the debugPort constructor argument.
+// serves the full API, controlled by the debugPort constructor argument.
+// When apiKey is set, the TCP port requires Authorization: Bearer <key>
+// or X-API-Key: <key>; /health is exempt. The Unix socket is unprotected
+// (filesystem permissions are sufficient there).
 package server
 
 import (
@@ -43,13 +46,15 @@ type Server struct {
 	watchPathsFn func() []string
 	allowlist    map[string]bool
 	stateFn      drives.StateFn
-	inventoryFn     drives.InventoryFn
+	inventoryFn  drives.InventoryFn
 	poolsFn      func() map[string]string
+	apiKey       string
 	debugPort    string
 	log          *slog.Logger
 }
 
-// New creates a Server. Pass an empty debugPort to disable the TCP health endpoint.
+// New creates a Server. Pass an empty debugPort to disable the TCP API endpoint.
+// Pass an empty apiKey to disable authentication on the TCP port.
 // Pass nil or empty allowlist to accept any device discovered by poolsFn.
 func New(
 	buf *events.Buffer,
@@ -58,6 +63,7 @@ func New(
 	stateFn drives.StateFn,
 	inventoryFn drives.InventoryFn,
 	poolsFn func() map[string]string,
+	apiKey string,
 	debugPort string,
 	log *slog.Logger,
 ) *Server {
@@ -70,11 +76,34 @@ func New(
 		watchPathsFn: watchPathsFn,
 		allowlist:    al,
 		stateFn:      stateFn,
-		inventoryFn:     inventoryFn,
+		inventoryFn:  inventoryFn,
 		poolsFn:      poolsFn,
+		apiKey:       apiKey,
 		debugPort:    debugPort,
 		log:          log,
 	}
+}
+
+// authMiddleware enforces API key authentication when s.apiKey is set.
+// Accepts Authorization: Bearer <key> or X-API-Key: <key>.
+// /health is always exempt so liveness probes work without credentials.
+func (s *Server) authMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.apiKey == "" || r.URL.Path == "/health" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		auth := r.Header.Get("Authorization")
+		if strings.HasPrefix(auth, "Bearer ") && auth[len("Bearer "):] == s.apiKey {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if r.Header.Get("X-API-Key") == s.apiKey {
+			next.ServeHTTP(w, r)
+			return
+		}
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	})
 }
 
 // Handler returns the HTTP mux (useful for testing without a real socket).
@@ -102,7 +131,7 @@ func (s *Server) ListenAndServe(ctx context.Context, socketPath string) error {
 	srv := &http.Server{Handler: s.Handler()}
 
 	if s.debugPort != "" {
-		debugSrv := &http.Server{Addr: "0.0.0.0:" + s.debugPort, Handler: s.Handler()}
+		debugSrv := &http.Server{Addr: "0.0.0.0:" + s.debugPort, Handler: s.authMiddleware(s.Handler())}
 		go func() {
 			s.log.Info("debug server listening", "port", s.debugPort)
 			if err := debugSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
