@@ -31,6 +31,7 @@ IMAGES=(
 REMOTE_FILES=(
   spinwatch-images.tar.gz
   docker-compose.yml
+  docker-compose.probe.yml
   remote-load.sh
 )
 

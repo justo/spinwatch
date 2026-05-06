@@ -1,0 +1,44 @@
+# Standalone probe — runs the probe container in isolation for NAS testing.
+#
+# Usage:
+#   API_KEY=mypassword docker compose -f docker-compose.probe.yml up
+#
+# Build (run once before deploying):
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml build probe
+#
+# Then reach the API from any LAN host:
+#   curl -H "X-API-Key: mypassword" http://<nas-ip>:7072/drives
+#   curl http://<nas-ip>:7072/health        # health is always open
+
+services:
+  probe:
+    image: spinwatch-probe:latest
+    pull_policy: never
+    cap_add:
+      - SYS_ADMIN
+      - SYS_RAWIO
+    pid: host
+    privileged: true
+    device_cgroup_rules:
+      - 'b *:* rwm'
+    volumes:
+      - /mnt:/mnt:ro
+      - /dev:/dev
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - probe-sockets:/run/spinwatch
+    ports:
+      - "${PROBE_PORT:-7072}:7072"
+    environment:
+      SOCKET_PATH: /run/spinwatch/probe.sock
+      DEBUG_PORT: "7072"
+      API_KEY: ${API_KEY:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    restart: unless-stopped
+
+volumes:
+  probe-sockets:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=1m"
