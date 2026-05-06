@@ -22,6 +22,7 @@ func main() {
 
 	socketPath := envOr("SOCKET_PATH", "/run/spinwatch/probe.sock")
 	debugPort := os.Getenv("DEBUG_PORT")
+	apiKey := os.Getenv("API_KEY")
 
 	bufCap := 10000
 	if s := os.Getenv("EVENT_BUFFER_CAPACITY"); s != "" {
@@ -75,6 +76,7 @@ func main() {
 		drives.State,
 		drives.Inventory,
 		drives.DiscoverPools,
+		apiKey,
 		debugPort,
 		log,
 	)

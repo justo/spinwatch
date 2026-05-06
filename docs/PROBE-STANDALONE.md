@@ -1,0 +1,87 @@
+# Running the Probe Standalone
+
+The probe container can run in isolation — no daemon, web server, or database required. This is useful for testing drive detection and event capture directly on the NAS before deploying the full stack.
+
+## What you get
+
+- `GET /drives` — all discovered drives with model, serial, pool membership, and power state (via smartctl)
+- `GET /events/query` — file activity events from the sliding buffer (fanotify)
+- `GET /health` — liveness check, buffer stats, watch paths (no auth required)
+
+The API is served over a TCP port exposed on all interfaces, protected by an API key.
+
+## Prerequisites
+
+The probe image must already be loaded into Docker on the NAS. Use `deploy.sh` from your dev machine — it builds the image and ships it along with both compose files:
+
+```bash
+./deploy.sh [truenas-host]   # default host: mynas
+```
+
+Then on the NAS:
+
+```bash
+sudo /mnt/pool2/spinwatch/remote-load.sh
+```
+
+## Running
+
+SSH into the NAS and run from the spinwatch directory:
+
+```bash
+cd /mnt/pool2/spinwatch
+
+API_KEY=mypassword docker compose -f docker-compose.probe.yml up -d
+```
+
+To stop:
+
+```bash
+docker compose -f docker-compose.probe.yml down
+```
+
+View logs:
+
+```bash
+docker compose -f docker-compose.probe.yml logs -f
+```
+
+## Environment variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `API_KEY` | *(none)* | Required. Requests without this key get 401. |
+| `PROBE_PORT` | `7072` | Host port to expose the API on. |
+| `DEVICES` | *(auto)* | Comma-separated device allowlist, e.g. `/dev/sda,/dev/sdb`. If unset, uses all ZFS pool members. |
+| `LOG_LEVEL` | `info` | Set to `debug` for verbose output. |
+
+Set variables in the shell or in a `.env` file in the same directory.
+
+## Making requests
+
+Replace `<nas-ip>` with your NAS IP or hostname. Use either header form:
+
+```bash
+# List all drives and their power state
+curl -H "X-API-Key: mypassword" http://<nas-ip>:7072/drives
+
+# Query file activity in the 60s window around a wake event
+curl -H "X-API-Key: mypassword" \
+  "http://<nas-ip>:7072/events/query?woken_at=$(date +%s)&window_seconds=60&paths=/mnt/tank"
+
+# Liveness check (no auth needed)
+curl http://<nas-ip>:7072/health
+```
+
+Bearer token form also works:
+
+```bash
+curl -H "Authorization: Bearer mypassword" http://<nas-ip>:7072/drives
+```
+
+## Notes
+
+- The probe needs `CAP_SYS_ADMIN` + `CAP_SYS_RAWIO`, `pid: host`, and access to `/dev` and `/mnt`. The compose file sets all of these.
+- If `DEVICES` is not set, the probe calls `blkid` and `zfs list` to discover pool members. This requires the drives to already be imported into a pool.
+- The `/health` endpoint is always unauthenticated — useful for a quick liveness check without credentials.
+- If the Docker socket (`/var/run/docker.sock`) is present, the probe resolves container names in event attribution. It is mounted read-only.

@@ -78,7 +78,8 @@ See `docs/REQUIREMENTS.md` for the full API spec.
 | `SOCKET_PATH` | `/run/spinwatch/probe.sock` | probe |
 | `EVENT_BUFFER_CAPACITY` | `10000` | probe |
 | `DEVICES` | — | probe — optional comma-separated allowlist |
-| `DEBUG_PORT` | — | probe — also serve /health on TCP if set |
+| `DEBUG_PORT` | — | probe — also serve full API on TCP if set |
+| `API_KEY` | — | probe — require this key on the TCP port (Bearer / X-API-Key); /health exempt |
 | `SMARTCTL_SOCKET` | `/run/spinwatch/smartctl.sock` | daemon |
 | `FATRACE_SOCKET` | `/run/spinwatch/fatrace.sock` | daemon |
 | `INGEST_URL` | — | daemon |
