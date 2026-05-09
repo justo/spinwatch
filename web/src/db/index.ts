@@ -156,12 +156,6 @@ export function insertWake(db: Database, payload: {
   })()
 }
 
-export function insertLoadCycle(db: Database, device: string, count: number, ts: number): void {
-  const diskId = getDiskIdByDevice(db, device)
-  if (diskId === null) throw new Error(`unknown device: ${device}`)
-  db.prepare('INSERT INTO load_cycles (disk_id, count, recorded_at) VALUES (?, ?, ?)').run(diskId, count, ts)
-}
-
 export function getConfig(db: Database): Record<string, string> {
   const rows = db.prepare('SELECT key, value FROM config').all() as { key: string; value: string }[]
   return Object.fromEntries(rows.map(r => [r.key, r.value]))

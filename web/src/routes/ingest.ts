@@ -5,7 +5,6 @@ import {
   registerDisk,
   insertState,
   insertWake,
-  insertLoadCycle,
   getConfig,
   getWatchedDevices,
   type WakeAttribution
@@ -80,12 +79,6 @@ export function ingestRoutes(db: Database, stream: EventStream, secret?: string)
       container_name:         primary?.container_name ?? null,
       attribution_confidence: primary?.confidence     ?? null,
     })
-    return c.body(null, 204)
-  })
-
-  app.post('/load-cycle', async c => {
-    const body = await c.req.json<{ device: string; count: number; ts: number }>()
-    insertLoadCycle(db, body.device, body.count, body.ts)
     return c.body(null, 204)
   })
 

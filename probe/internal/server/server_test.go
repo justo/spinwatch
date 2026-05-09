@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"testing"
@@ -27,6 +29,7 @@ type serverOpts struct {
 	stateFn      drives.StateFn
 	inventoryFn  drives.InventoryFn
 	poolsFn      func() map[string]string
+	rotationalFn func(string) bool
 	apiKey       string
 }
 
@@ -44,7 +47,7 @@ func defaultOpts() serverOpts {
 }
 
 func buildServer(opts serverOpts) *Server {
-	return New(
+	s := New(
 		opts.buf,
 		opts.watchPathsFn,
 		opts.allowlist,
@@ -55,6 +58,10 @@ func buildServer(opts serverOpts) *Server {
 		"",
 		discardLog,
 	)
+	if opts.rotationalFn != nil {
+		s.rotationalFn = opts.rotationalFn
+	}
+	return s
 }
 
 func doGet(t *testing.T, h http.Handler, rawURL string) *httptest.ResponseRecorder {
@@ -857,5 +864,162 @@ func TestAuthMiddleware_EventsQuery_RequiresToken(t *testing.T) {
 	w := authGet(t, h, eventsQueryURL(1000000, 30, "/data"), "", "")
 	if w.Code != http.StatusUnauthorized {
 		t.Errorf("/events/query without token: expected 401, got %d", w.Code)
+	}
+}
+
+// --- isRotationalSys ---
+
+// makeFakeSysBlock creates a fake /sys/block tree under a temp dir.
+// drives maps device name (e.g. "sda") to rotational value ("0" or "1").
+func makeFakeSysBlock(t *testing.T, drives map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	for name, rota := range drives {
+		dir := filepath.Join(root, name, "queue")
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "rotational"), []byte(rota+"\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+func TestIsRotationalSys_HDD_ReturnsTrue(t *testing.T) {
+	root := makeFakeSysBlock(t, map[string]string{"sda": "1"})
+	if !isRotationalSys("/dev/sda", root) {
+		t.Error("sda rotational=1: expected true")
+	}
+}
+
+func TestIsRotationalSys_SSD_ReturnsFalse(t *testing.T) {
+	root := makeFakeSysBlock(t, map[string]string{"sdb": "0"})
+	if isRotationalSys("/dev/sdb", root) {
+		t.Error("sdb rotational=0: expected false")
+	}
+}
+
+func TestIsRotationalSys_FileNotFound_ReturnsTrueFailOpen(t *testing.T) {
+	// No entry at all — unreadable device → assume HDD.
+	root := t.TempDir()
+	if !isRotationalSys("/dev/sdc", root) {
+		t.Error("missing rotational file: expected true (fail-open)")
+	}
+}
+
+func TestIsRotationalSys_SysBlockMissing_ReturnsTrueFailOpen(t *testing.T) {
+	if !isRotationalSys("/dev/sda", "/nonexistent/sys/block") {
+		t.Error("missing sysBlock dir: expected true (fail-open)")
+	}
+}
+
+func TestIsRotationalSys_TrailingNewline_Handled(t *testing.T) {
+	// Kernel always writes "1\n" or "0\n"; TrimSpace must handle it.
+	root := makeFakeSysBlock(t, map[string]string{"sda": "1"})
+	if !isRotationalSys("/dev/sda", root) {
+		t.Error("rotational=1\\n: expected true")
+	}
+	root2 := makeFakeSysBlock(t, map[string]string{"sdb": "0"})
+	if isRotationalSys("/dev/sdb", root2) {
+		t.Error("rotational=0\\n: expected false")
+	}
+}
+
+func TestIsRotationalSys_UsesBasenameOnly(t *testing.T) {
+	// Full device path /dev/sda → basename sda used for lookup.
+	root := makeFakeSysBlock(t, map[string]string{"sda": "1"})
+	if !isRotationalSys("/dev/sda", root) {
+		t.Error("full path /dev/sda: expected true")
+	}
+}
+
+// --- handleDrives rotational filtering ---
+
+func TestHandleDrives_RotationalFiltering_ExcludesSSD(t *testing.T) {
+	// Without allowlist, pool devices are filtered through rotationalFn.
+	opts := defaultOpts()
+	opts.poolsFn = func() map[string]string {
+		return map[string]string{
+			"/dev/sda": "tank", // HDD
+			"/dev/sdb": "tank", // SSD
+		}
+	}
+	opts.rotationalFn = func(dev string) bool {
+		return dev == "/dev/sda" // only sda is rotational
+	}
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/drives")
+	var driveList []Drive
+	mustDecodeJSON(t, w, &driveList)
+
+	if len(driveList) != 1 {
+		t.Fatalf("expected 1 HDD drive, got %d: %v", len(driveList), driveList)
+	}
+	if driveList[0].Device != "/dev/sda" {
+		t.Errorf("wrong device returned: %q, want /dev/sda", driveList[0].Device)
+	}
+}
+
+func TestHandleDrives_RotationalFiltering_AllSSD_ReturnsEmpty(t *testing.T) {
+	opts := defaultOpts()
+	opts.poolsFn = func() map[string]string {
+		return map[string]string{"/dev/sda": "flashpool"}
+	}
+	opts.rotationalFn = func(string) bool { return false }
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/drives")
+	var driveList []Drive
+	mustDecodeJSON(t, w, &driveList)
+
+	if len(driveList) != 0 {
+		t.Errorf("all-SSD pool: expected empty, got %v", driveList)
+	}
+}
+
+func TestHandleDrives_RotationalFiltering_AllHDD_AllReturned(t *testing.T) {
+	opts := defaultOpts()
+	opts.poolsFn = func() map[string]string {
+		return map[string]string{
+			"/dev/sda": "tank",
+			"/dev/sdb": "tank",
+			"/dev/sdc": "backup",
+		}
+	}
+	opts.rotationalFn = func(string) bool { return true }
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/drives")
+	var driveList []Drive
+	mustDecodeJSON(t, w, &driveList)
+
+	if len(driveList) != 3 {
+		t.Errorf("all-HDD pool: expected 3, got %d: %v", len(driveList), driveList)
+	}
+}
+
+func TestHandleDrives_AllowlistBypassesRotationalCheck(t *testing.T) {
+	// Allowlist takes precedence: rotationalFn is never called for allowlist devices.
+	called := false
+	opts := defaultOpts()
+	opts.allowlist = []string{"/dev/sda"}
+	opts.poolsFn = func() map[string]string { return map[string]string{"/dev/sda": "tank"} }
+	opts.rotationalFn = func(string) bool {
+		called = true
+		return false // would exclude if called
+	}
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/drives")
+	var driveList []Drive
+	mustDecodeJSON(t, w, &driveList)
+
+	if called {
+		t.Error("rotationalFn should not be called when allowlist is set")
+	}
+	if len(driveList) != 1 {
+		t.Errorf("allowlist bypass: expected 1 drive, got %d", len(driveList))
 	}
 }

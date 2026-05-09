@@ -13,8 +13,7 @@ export function apiRoutes(db: Database, stream: EventStream, smartctlSocket?: st
         (SELECT tier        FROM disk_states WHERE disk_id=d.id ORDER BY recorded_at DESC LIMIT 1) AS current_tier,
         (SELECT recorded_at FROM disk_states WHERE disk_id=d.id ORDER BY recorded_at DESC LIMIT 1) AS last_state_change,
         (SELECT COUNT(*) FROM wake_events WHERE disk_id=d.id AND woken_at>=unixepoch('now','start of day')) AS wake_count_today,
-        (SELECT COUNT(*) FROM wake_events WHERE disk_id=d.id AND woken_at>=unixepoch('now','-7 days'))     AS wake_count_7d,
-        (SELECT count    FROM load_cycles WHERE disk_id=d.id ORDER BY recorded_at DESC LIMIT 1)             AS load_cycle_count
+        (SELECT COUNT(*) FROM wake_events WHERE disk_id=d.id AND woken_at>=unixepoch('now','-7 days'))     AS wake_count_7d
       FROM disks d
       JOIN pool_memberships pm ON pm.disk_id=d.id AND pm.left_at IS NULL
     `).all()
@@ -191,7 +190,6 @@ export function apiRoutes(db: Database, stream: EventStream, smartctlSocket?: st
       disk_states:       db.prepare('SELECT * FROM disk_states ORDER BY recorded_at DESC LIMIT 200').all(),
       wake_events:       db.prepare('SELECT * FROM wake_events ORDER BY woken_at DESC LIMIT 100').all(),
       wake_attributions: db.prepare('SELECT * FROM wake_attributions ORDER BY id DESC LIMIT 200').all(),
-      load_cycles:       db.prepare('SELECT * FROM load_cycles ORDER BY recorded_at DESC LIMIT 100').all(),
       daemon_status:     db.prepare('SELECT * FROM daemon_status').all(),
       config:            db.prepare('SELECT * FROM config ORDER BY key').all(),
     })

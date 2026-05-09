@@ -11,7 +11,7 @@
 --   • A "pool membership" is a period during which a disk was active in a
 --     pool, with a specific /dev/sdX path. When a disk moves pools, we
 --     close the old membership and open a new one. The disk row is unchanged.
---   • All time-series data (states, wakes, load cycles) is keyed by disk_id
+--   • All time-series data (states, wakes) is keyed by disk_id
 --     so it survives pool changes and persists for the life of the disk.
 --   • Wake attribution is split: one wake_events row per drive wake, plus
 --     N wake_attributions rows for the processes observed writing at the time.
@@ -121,19 +121,6 @@ CREATE TABLE IF NOT EXISTS wake_attributions (
 );
 CREATE INDEX IF NOT EXISTS idx_wake_attributions_event
   ON wake_attributions(wake_event_id);
-
-
--- ── SMART load cycle snapshots ───────────────────────────────────────────────
--- Sampled at each drive wake. Used to track head park/unpark cycle count
--- trends against the drive spec's rated maximum.
-CREATE TABLE IF NOT EXISTS load_cycles (
-  id          INTEGER PRIMARY KEY,
-  disk_id     INTEGER NOT NULL REFERENCES disks(id) ON DELETE CASCADE,
-  count       INTEGER NOT NULL,
-  recorded_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_load_cycles_lookup
-  ON load_cycles(disk_id, recorded_at DESC);
 
 
 -- ── Daemon liveness ──────────────────────────────────────────────────────────
