@@ -66,12 +66,6 @@ type PingPayload struct {
 	FatracePaths []string `json:"fatrace_paths"` // nil = fatrace disabled; [] = enabled but no pools found
 }
 
-type LoadCyclePayload struct {
-	Device string `json:"device"`
-	Count  int    `json:"count"`
-	TS     int64  `json:"ts"`
-}
-
 type ConfigResponse struct {
 	PollIntervalSeconds      int      `json:"poll_interval_seconds"`
 	PingIntervalSeconds      int      `json:"ping_interval_seconds"`
@@ -95,10 +89,6 @@ func (c *Client) PostWake(p WakePayload) error {
 
 func (c *Client) Ping(fatracePaths []string) error {
 	return c.post("/ingest/ping", PingPayload{TS: time.Now().Unix(), FatracePaths: fatracePaths})
-}
-
-func (c *Client) PostLoadCycle(p LoadCyclePayload) error {
-	return c.post("/ingest/load-cycle", p)
 }
 
 func (c *Client) GetConfig() (*ConfigResponse, error) {

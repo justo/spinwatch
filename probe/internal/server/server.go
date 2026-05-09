@@ -20,6 +20,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,6 +49,7 @@ type Server struct {
 	stateFn      drives.StateFn
 	inventoryFn  drives.InventoryFn
 	poolsFn      func() map[string]string
+	rotationalFn func(string) bool // injectable; defaults to isRotational
 	apiKey       string
 	debugPort    string
 	log          *slog.Logger
@@ -78,6 +80,7 @@ func New(
 		stateFn:      stateFn,
 		inventoryFn:  inventoryFn,
 		poolsFn:      poolsFn,
+		rotationalFn: isRotational,
 		apiKey:       apiKey,
 		debugPort:    debugPort,
 		log:          log,
@@ -166,12 +169,15 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 
 	var devices []string
 	if len(s.allowlist) > 0 {
+		// Explicit allowlist: skip rotational check — the operator knows what they listed.
 		for d := range s.allowlist {
 			devices = append(devices, d)
 		}
 	} else {
 		for d := range pools {
-			devices = append(devices, d)
+			if s.rotationalFn(d) {
+				devices = append(devices, d)
+			}
 		}
 	}
 
@@ -283,6 +289,22 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"event_buffer_capacity": s.buf.Capacity(),
 		"monitored_devices":     devices,
 	})
+}
+
+// isRotational reports whether devPath (/dev/sdX) is a spinning HDD by
+// reading /sys/block/<name>/queue/rotational. Returns true on read errors
+// (fail-open: unreadable means assume HDD rather than silently drop it).
+func isRotational(devPath string) bool {
+	return isRotationalSys(devPath, "/sys/block")
+}
+
+func isRotationalSys(devPath, sysBlock string) bool {
+	name := filepath.Base(devPath)
+	data, err := os.ReadFile(filepath.Join(sysBlock, name, "queue/rotational"))
+	if err != nil {
+		return true
+	}
+	return strings.TrimSpace(string(data)) == "1"
 }
 
 func isAllowedPath(path string, watchPaths []string) bool {

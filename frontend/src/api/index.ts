@@ -13,7 +13,6 @@ export type Disk = {
   last_state_change: number | null
   wake_count_today: number
   wake_count_7d: number
-  load_cycle_count: number | null
 }
 
 export type DiskState = {
