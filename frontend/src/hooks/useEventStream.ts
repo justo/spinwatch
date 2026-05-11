@@ -1,27 +1,21 @@
 import { useEffect, useRef } from 'react'
 
-type StreamEvent = 'state' | 'wake' | 'ping'
 type Handler = (data: unknown) => void
 
-export function useEventStream(handlers: Partial<Record<StreamEvent, Handler>>) {
+// Subscribes to the web server's SSE feed (/api/stream).
+// Only the `state` channel is consumed today. The server also emits `wake`
+// and `ping` events; both are harmlessly ignored by EventSource if no
+// listener is attached.
+export function useEventStream(handlers: { state?: Handler }) {
   const handlersRef = useRef(handlers)
   handlersRef.current = handlers
 
   useEffect(() => {
     const es = new EventSource('/api/stream')
-
     const onState = (e: MessageEvent) => handlersRef.current.state?.(JSON.parse(e.data))
-    const onWake  = (e: MessageEvent) => handlersRef.current.wake?.(JSON.parse(e.data))
-    const onPing  = (e: MessageEvent) => handlersRef.current.ping?.(JSON.parse(e.data))
-
     es.addEventListener('state', onState)
-    es.addEventListener('wake',  onWake)
-    es.addEventListener('ping',  onPing)
-
     return () => {
       es.removeEventListener('state', onState)
-      es.removeEventListener('wake',  onWake)
-      es.removeEventListener('ping',  onPing)
       es.close()
     }
   }, [])
