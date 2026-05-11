@@ -1,18 +1,9 @@
-services:
-  daemon:
-    build:
-      context: .
-      dockerfile: daemon/Dockerfile
-    cap_add:
-      - SYS_RAWIO
-    volumes:
-      - /dev:/dev
-      - /proc:/proc:ro
-      - ./daemon:/src
-    environment:
-      INGEST_URL: http://localhost:3000
-      LOG_LEVEL: debug
+# Dev overlay — runs the web server and frontend with hot reload.
+# The probe is not included; tests against /api work without live drive data.
+# To run end-to-end against a real probe, layer in docker-compose.probe.yml
+# and set PROBE_TCP_URL on the web service.
 
+services:
   web:
     image: oven/bun:1-alpine
     working_dir: /app

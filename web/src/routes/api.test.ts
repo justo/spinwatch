@@ -1,14 +1,14 @@
-import { describe, test, expect } from 'bun:test'
+import { describe, test, expect, afterEach } from 'bun:test'
 import { Hono } from 'hono'
 import { openMemoryDb, registerDisk, insertState, insertWake } from '../db/index'
 import { EventStream } from '../stream'
 import { apiRoutes } from './api'
 
-function makeApp() {
+function makeApp(probeSocket?: string) {
   const db = openMemoryDb()
   const stream = new EventStream()
   const app = new Hono()
-  app.route('/api', apiRoutes(db, stream))
+  app.route('/api', apiRoutes(db, stream, probeSocket))
   return { app, db, stream }
 }
 
@@ -74,8 +74,10 @@ describe('GET /api/disks/:id/states', () => {
       raw_state: string; tier: string
     }>
     expect(rows).toHaveLength(1)
-    expect(rows[0].raw_state).toBe('IDLE_C')
-    expect(rows[0].tier).toBe('low_power')
+    const [row] = rows
+    expect(row).toBeDefined()
+    expect(row!.raw_state).toBe('IDLE_C')
+    expect(row!.tier).toBe('low_power')
   })
 })
 
@@ -84,12 +86,14 @@ describe('GET /api/events', () => {
     const { app, db } = makeApp()
     seed(db)
     const events = await (await get(app, '/api/events')).json() as Array<{
-      waker_process: string; attribution_confidence: string
+      waker_process: string; container_name: string; attribution_confidence: string
     }>
     expect(events).toHaveLength(1)
-    expect(events[0].waker_process).toBe('php-fpm')
-    expect(events[0].container_name).toBe('nextcloud')
-    expect(events[0].attribution_confidence).toBe('high')
+    const [event] = events
+    expect(event).toBeDefined()
+    expect(event!.waker_process).toBe('php-fpm')
+    expect(event!.container_name).toBe('nextcloud')
+    expect(event!.attribution_confidence).toBe('high')
   })
 })
 
@@ -164,5 +168,105 @@ describe('PATCH /api/config/devices/:id', () => {
     }))
     const row = db.prepare('SELECT label FROM disks WHERE id=?').get(diskId) as { label: string }
     expect(row.label).toBe('renamed-drive')
+  })
+})
+
+describe('POST /api/control/sleep/:diskId', () => {
+  // Each test swaps globalThis.fetch with a fake. Restore between tests so
+  // an assertion failure in one doesn't leak the stub into the next.
+  const originalFetch = globalThis.fetch
+  afterEach(() => { globalThis.fetch = originalFetch })
+
+  test('returns 404 when disk does not exist', async () => {
+    const { app } = makeApp('/tmp/probe.sock')
+    const resp = await app.fetch(new Request('http://localhost/api/control/sleep/999', { method: 'POST' }))
+    expect(resp.status).toBe(404)
+    const body = await resp.json() as { error: string }
+    expect(body.error).toMatch(/not found/i)
+  })
+
+  test('returns 404 when disk has no active pool membership', async () => {
+    const { app, db } = makeApp('/tmp/probe.sock')
+    seed(db)
+    const diskId = (db.prepare(
+      'SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL'
+    ).get('/dev/sdb') as { disk_id: number }).disk_id
+    // Close the membership so the lookup returns null.
+    db.prepare('UPDATE pool_memberships SET left_at = unixepoch() WHERE disk_id=?').run(diskId)
+
+    const resp = await app.fetch(new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }))
+    expect(resp.status).toBe(404)
+  })
+
+  test('returns 503 when probe socket is not configured', async () => {
+    const { app, db } = makeApp() // no probeSocket
+    seed(db)
+    const diskId = (db.prepare(
+      'SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL'
+    ).get('/dev/sdb') as { disk_id: number }).disk_id
+
+    const resp = await app.fetch(new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }))
+    expect(resp.status).toBe(503)
+    const body = await resp.json() as { error: string }
+    expect(body.error).toMatch(/probe not configured/i)
+  })
+
+  test('proxies to probe and returns ok on success', async () => {
+    const { app, db } = makeApp('/tmp/probe.sock')
+    seed(db)
+    const diskId = (db.prepare(
+      'SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL'
+    ).get('/dev/sdb') as { disk_id: number }).disk_id
+
+    let capturedUrl: string | undefined
+    let capturedInit: { method?: string; unix?: string } | undefined
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      capturedUrl = typeof input === 'string' ? input : input.toString()
+      capturedInit = init as typeof capturedInit
+      return new Response(null, { status: 204 })
+    }) as unknown as typeof fetch
+
+    const resp = await app.fetch(new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }))
+    expect(resp.status).toBe(200)
+    const body = await resp.json() as { ok: boolean }
+    expect(body.ok).toBe(true)
+
+    // Confirms the route used the configured probe socket and encoded the device path.
+    expect(capturedUrl).toBe('http://unix/sleep?device=%2Fdev%2Fsdb')
+    expect(capturedInit?.method).toBe('POST')
+    expect(capturedInit?.unix).toBe('/tmp/probe.sock')
+  })
+
+  test('returns 500 with probe error body when probe returns non-2xx', async () => {
+    const { app, db } = makeApp('/tmp/probe.sock')
+    seed(db)
+    const diskId = (db.prepare(
+      'SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL'
+    ).get('/dev/sdb') as { disk_id: number }).disk_id
+
+    globalThis.fetch = (async () =>
+      new Response('hdparm: failed to flush cache\n', { status: 500 })) as unknown as typeof fetch
+
+    const resp = await app.fetch(new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }))
+    expect(resp.status).toBe(500)
+    const body = await resp.json() as { error: string }
+    expect(body.error).toBe('hdparm: failed to flush cache')
+  })
+
+  test('returns 502 when probe is unreachable', async () => {
+    const { app, db } = makeApp('/tmp/probe.sock')
+    seed(db)
+    const diskId = (db.prepare(
+      'SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL'
+    ).get('/dev/sdb') as { disk_id: number }).disk_id
+
+    globalThis.fetch = (async () => {
+      throw new Error('ECONNREFUSED: probe socket missing')
+    }) as unknown as typeof fetch
+
+    const resp = await app.fetch(new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }))
+    expect(resp.status).toBe(502)
+    const body = await resp.json() as { error: string }
+    expect(body.error).toMatch(/probe socket missing/)
   })
 })

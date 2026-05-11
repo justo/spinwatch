@@ -1,20 +1,41 @@
 import { Hono } from 'hono'
 import { serveStatic } from 'hono/bun'
 import { openDb } from './db'
-import { ingestRoutes } from './routes/ingest'
 import { apiRoutes } from './routes/api'
 import { EventStream } from './stream'
+import { probeClientFromEnv } from './poller/probe-client'
+import { startPoller } from './poller/loop'
 
 const db = openDb(process.env.DB_PATH ?? '/data/spinwatch.db')
 const stream = new EventStream()
 
+const probe = probeClientFromEnv()
+if (probe) {
+  const overrideRaw = process.env.POLL_INTERVAL_SECONDS
+  const override = overrideRaw ? parseInt(overrideRaw, 10) : 0
+  const handle = startPoller({
+    db,
+    stream,
+    probe,
+    intervalOverrideSeconds: Number.isFinite(override) && override > 0 ? override : undefined,
+  })
+  const shutdown = async () => {
+    await handle.stop()
+    process.exit(0)
+  }
+  process.on('SIGTERM', shutdown)
+  process.on('SIGINT',  shutdown)
+  console.log(`spinwatch-web poller wired to probe: ${probe.describe()}`)
+} else {
+  console.warn('PROBE_SOCKET / PROBE_TCP_URL not set — poll loop disabled (read-only mode)')
+}
+
 const app = new Hono()
 app.get('/health', c => c.text('ok'))
-app.route('/ingest', ingestRoutes(db, stream, process.env.INGEST_SECRET))
-app.route('/api', apiRoutes(db, stream, process.env.SMARTCTL_SOCKET))
+app.route('/api', apiRoutes(db, stream, process.env.PROBE_SOCKET))
 app.use('*', serveStatic({ root: './public' }))
 // SPA fallback: serve index.html for any unmatched GET (browser navigation)
-app.get('*', c => new Response(Bun.file('./public/index.html')))
+app.get('*', () => new Response(Bun.file('./public/index.html')))
 
 const port = parseInt(process.env.PORT ?? '3000')
 console.log(`spinwatch-web listening on :${port}`)

@@ -3,7 +3,8 @@
 // Routes:
 //
 //	GET  /drives         — all drives with current power state and identity
-//	POST /events/query   — query the sliding event window around a wake time
+//	GET  /events/query   — query the sliding event window around a wake time
+//	POST /sleep          — force a drive into standby (hdparm -y)
 //	GET  /health         — liveness + buffer stats + watch paths
 //
 // Socket is created with 0600 permissions. An optional TCP debug port
@@ -21,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,6 +50,7 @@ type Server struct {
 	allowlist    map[string]bool
 	stateFn      drives.StateFn
 	inventoryFn  drives.InventoryFn
+	standbyFn    drives.StandbyFn
 	poolsFn      func() map[string]string
 	rotationalFn func(string) bool // injectable; defaults to isRotational
 	apiKey       string
@@ -64,6 +67,7 @@ func New(
 	allowlist []string,
 	stateFn drives.StateFn,
 	inventoryFn drives.InventoryFn,
+	standbyFn drives.StandbyFn,
 	poolsFn func() map[string]string,
 	apiKey string,
 	debugPort string,
@@ -79,6 +83,7 @@ func New(
 		allowlist:    al,
 		stateFn:      stateFn,
 		inventoryFn:  inventoryFn,
+		standbyFn:    standbyFn,
 		poolsFn:      poolsFn,
 		rotationalFn: isRotational,
 		apiKey:       apiKey,
@@ -114,6 +119,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /drives", s.handleDrives)
 	mux.HandleFunc("GET /events/query", s.handleEventsQuery)
+	mux.HandleFunc("POST /sleep", s.handleSleep)
 	mux.HandleFunc("GET /health", s.handleHealth)
 	return mux
 }
@@ -164,22 +170,34 @@ func (s *Server) ListenAndServe(ctx context.Context, socketPath string) error {
 	return nil
 }
 
-func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
-	pools := s.poolsFn()
-
-	var devices []string
+// resolveDevices returns the set of devices this probe manages, applying the
+// same allowlist + rotational filter that gates every device-targeted route.
+// Returns (devices, pools) so callers that need pool info don't have to look
+// it up again.
+//
+// Rules:
+//   - allowlist non-empty → return exactly the allowlist (operator-curated).
+//   - allowlist empty     → return rotational devices found in poolsFn.
+func (s *Server) resolveDevices() (devices []string, pools map[string]string) {
+	pools = s.poolsFn()
 	if len(s.allowlist) > 0 {
-		// Explicit allowlist: skip rotational check — the operator knows what they listed.
+		devices = make([]string, 0, len(s.allowlist))
 		for d := range s.allowlist {
 			devices = append(devices, d)
 		}
-	} else {
-		for d := range pools {
-			if s.rotationalFn(d) {
-				devices = append(devices, d)
-			}
+		return devices, pools
+	}
+	devices = make([]string, 0, len(pools))
+	for d := range pools {
+		if s.rotationalFn(d) {
+			devices = append(devices, d)
 		}
 	}
+	return devices, pools
+}
+
+func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
+	devices, pools := s.resolveDevices()
 
 	type result struct {
 		drive Drive
@@ -270,6 +288,34 @@ func (s *Server) handleEventsQuery(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(evts) //nolint:errcheck
+}
+
+// handleSleep forces a drive into standby via hdparm -y. The device query
+// parameter must match a device this probe manages — i.e. one that would
+// appear in GET /drives. Returns 204 on success, 400 if the parameter is
+// missing, 404 if the device is not managed, or 500 if hdparm exits non-zero.
+func (s *Server) handleSleep(w http.ResponseWriter, r *http.Request) {
+	device := r.URL.Query().Get("device")
+	if device == "" {
+		http.Error(w, "missing device parameter", http.StatusBadRequest)
+		return
+	}
+
+	managed, _ := s.resolveDevices()
+	if !slices.Contains(managed, device) {
+		// Not in our managed set: either not in the allowlist (when one is
+		// set) or not a rotational pool device. Either way: 404, no leak.
+		http.Error(w, "device not managed by this probe", http.StatusNotFound)
+		return
+	}
+
+	s.log.Info("standby requested", "device", device)
+	if err := s.standbyFn(device); err != nil {
+		s.log.Warn("standby failed", "device", device, "err", err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

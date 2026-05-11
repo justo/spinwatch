@@ -23,20 +23,6 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
     restart: unless-stopped
 
-  daemon:
-    image: spinwatch-daemon:latest
-    pull_policy: never
-    volumes:
-      - spinwatch-sockets:/run/spinwatch
-    environment:
-      INGEST_URL: http://web:3000
-      INGEST_SECRET: ${INGEST_SECRET:-changeme}
-      LOG_LEVEL: ${LOG_LEVEL:-info}
-    depends_on:
-      web:
-        condition: service_healthy
-    restart: unless-stopped
-
   web:
     image: spinwatch-web:latest
     pull_policy: never
@@ -47,8 +33,11 @@ services:
       - spinwatch-sockets:/run/spinwatch
     environment:
       DB_PATH: /data/spinwatch.db
-      INGEST_SECRET: ${INGEST_SECRET:-changeme}
+      PROBE_SOCKET: /run/spinwatch/probe.sock
       PORT: 3000
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      - probe
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
       interval: 10s
