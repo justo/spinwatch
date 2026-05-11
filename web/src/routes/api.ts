@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import type { Database } from 'bun:sqlite'
 import type { EventStream } from '../stream'
 
-export function apiRoutes(db: Database, stream: EventStream, smartctlSocket?: string) {
+export function apiRoutes(db: Database, stream: EventStream, probeSocket?: string) {
   const app = new Hono()
 
   // Active disks: those with an open pool membership (left_at IS NULL).
@@ -34,7 +34,7 @@ export function apiRoutes(db: Database, stream: EventStream, smartctlSocket?: st
   app.get('/disks/:id/states', c => {
     const { from, to, limit = '200' } = c.req.query()
     let q = 'SELECT * FROM disk_states WHERE disk_id=?'
-    const params: unknown[] = [c.req.param('id')]
+    const params: string[] = [c.req.param('id')]
     if (from) { q += ' AND recorded_at>=?'; params.push(from) }
     if (to)   { q += ' AND recorded_at<=?'; params.push(to) }
     q += ` ORDER BY recorded_at DESC LIMIT ${Math.min(parseInt(limit), 1000)}`
@@ -64,7 +64,7 @@ export function apiRoutes(db: Database, stream: EventStream, smartctlSocket?: st
         LIMIT 1
       )
       WHERE 1=1`
-    const params: unknown[] = []
+    const params: string[] = []
     if (disk_id) { q += ' AND we.disk_id=?';  params.push(disk_id) }
     if (from)    { q += ' AND we.woken_at>=?'; params.push(from) }
     if (to)      { q += ' AND we.woken_at<=?'; params.push(to) }
@@ -122,7 +122,7 @@ export function apiRoutes(db: Database, stream: EventStream, smartctlSocket?: st
         (SELECT COUNT(*) FROM wake_events WHERE woken_at>=unixepoch('now','start of day'))  AS wakes_today,
         (SELECT COUNT(*) FROM wake_events WHERE woken_at>=unixepoch('now','-7 days'))       AS wakes_7d,
         (SELECT COUNT(*) FROM wake_events WHERE woken_at>=unixepoch('now','-30 days'))      AS wakes_30d
-    `).get()
+    `).get() as Record<string, number>
 
     // Count distinct wake events per container, not attribution rows.
     const topWaker = db.prepare(`
@@ -131,11 +131,12 @@ export function apiRoutes(db: Database, stream: EventStream, smartctlSocket?: st
       JOIN wake_events we ON we.id=wa.wake_event_id
       WHERE we.woken_at>=unixepoch('now','-7 days') AND wa.container_name IS NOT NULL
       GROUP BY wa.container_name ORDER BY wake_count DESC LIMIT 1
-    `).get()
-    return c.json({ ...stats, top_waker_7d: topWaker ?? null })
+    `).get() as { container_name: string; wake_count: number } | null
+    return c.json({ ...stats, top_waker_7d: topWaker })
   })
 
-  // Daemon liveness: reads from daemon_status (not config).
+  // Poll-loop liveness: reads from daemon_status (table name kept for migration
+  // compatibility; the row is now stamped by web's in-process heartbeat ticker).
   app.get('/daemon', c => {
     const pingRow = db.prepare('SELECT last_ping FROM daemon_status WHERE id=1').get() as { last_ping: number } | null
     const pingIntervalRow = db.prepare("SELECT value FROM config WHERE key='ping_interval_seconds'").get() as { value: string } | null
@@ -175,7 +176,7 @@ export function apiRoutes(db: Database, stream: EventStream, smartctlSocket?: st
   })
 
   // Supports label updates. Pool/device changes require a new pool membership
-  // (done server-side on the next daemon /ingest/disks report).
+  // (done server-side on the next poll-loop registerDisk call).
   app.patch('/config/devices/:id', async c => {
     const body = await c.req.json<{ label?: string }>()
     if (body.label !== undefined)
@@ -195,7 +196,7 @@ export function apiRoutes(db: Database, stream: EventStream, smartctlSocket?: st
     })
   })
 
-  // Puts a drive into standby (spun down) via the smartctl-sidecar. Debug / test tool.
+  // Puts a drive into standby (spun down) via the probe. Debug / test tool.
   // Device path is looked up from the DB — no user input reaches the shell.
   app.post('/control/sleep/:diskId', async c => {
     const pm = db.prepare(
@@ -203,13 +204,13 @@ export function apiRoutes(db: Database, stream: EventStream, smartctlSocket?: st
     ).get(c.req.param('diskId')) as { device: string } | null
     if (!pm) return c.json({ error: 'disk not found or not active' }, 404)
 
-    if (!smartctlSocket) return c.json({ error: 'probe not configured' }, 503)
+    if (!probeSocket) return c.json({ error: 'probe not configured' }, 503)
 
     try {
       const resp = await fetch(
         `http://unix/sleep?device=${encodeURIComponent(pm.device)}`,
         // @ts-ignore — Bun-specific unix socket option
-        { method: 'POST', unix: smartctlSocket }
+        { method: 'POST', unix: probeSocket }
       )
       if (!resp.ok) {
         const text = await resp.text()

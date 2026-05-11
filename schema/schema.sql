@@ -123,8 +123,10 @@ CREATE INDEX IF NOT EXISTS idx_wake_attributions_event
   ON wake_attributions(wake_event_id);
 
 
--- ── Daemon liveness ──────────────────────────────────────────────────────────
--- Single-row table (CHECK enforces id=1). Updated on every daemon heartbeat.
+-- ── Poll-loop liveness ───────────────────────────────────────────────────────
+-- Single-row table (CHECK enforces id=1). Stamped on every heartbeat tick of
+-- the web server's in-process poll loop. The table name is historical — it
+-- predates the daemon→web merge and is kept to avoid a schema migration.
 -- Kept separate from `config` because heartbeat is operational state, not
 -- a user-editable setting — putting it in config would pollute /api/config.
 CREATE TABLE IF NOT EXISTS daemon_status (
@@ -135,8 +137,7 @@ CREATE TABLE IF NOT EXISTS daemon_status (
 
 -- ── Application configuration ────────────────────────────────────────────────
 -- Key/value store for user-editable settings.
--- The daemon reads poll_interval_seconds and ping_interval_seconds at
--- startup via GET /ingest/config.
+-- The poll loop reads these directly each tick — no /ingest/config round-trip.
 CREATE TABLE IF NOT EXISTS config (
   key        TEXT PRIMARY KEY,
   value      TEXT NOT NULL,
@@ -145,7 +146,7 @@ CREATE TABLE IF NOT EXISTS config (
 
 INSERT OR IGNORE INTO config (key, value) VALUES
   ('poll_interval_seconds',      '30'),    -- how often each drive's state is polled
-  ('ping_interval_seconds',      '5'),     -- how often the daemon sends a heartbeat
+  ('ping_interval_seconds',      '5'),     -- how often the poll loop stamps daemon_status.last_ping
   ('fatrace_enabled',            'true'),  -- whether wake attribution is attempted
   ('retention_days',             '90'),    -- how long disk_states/wake_events are kept
   ('attribution_window_seconds', '5');     -- fatrace lookback window for wake attribution

@@ -139,29 +139,34 @@ export const specs: DriveSpec[] = [
       'SLEEP':      'sleep',
     },
   },
-  {
-    id: 'generic',
-    name: 'Generic / Unknown Drive',
-    modelPattern: /.*/,
-    powerManagement: 'unknown',
-    stateMap: {
-      'ACTIVE':     'spinning',
-      'ACTIVE or IDLE': 'spinning',
-      'IDLE':       'spinning',
-      'IDLE_A':     'spinning',
-      'IDLE_B':     'spinning',
-      'IDLE_C':     'low_power',
-      'STANDBY_Y':  'sleep',
-      'STANDBY':    'sleep',
-      'STANDBY_Z':  'sleep',
-      'SLEEP':      'sleep',
-    },
-  },
+  // genericSpec is appended below; defined separately so matchSpec can
+  // reference it directly without a `specs[last]` lookup that TypeScript's
+  // noUncheckedIndexedAccess would type as `DriveSpec | undefined`.
 ]
 
+const genericSpec: DriveSpec = {
+  id: 'generic',
+  name: 'Generic / Unknown Drive',
+  modelPattern: /.*/,
+  powerManagement: 'unknown',
+  stateMap: {
+    'ACTIVE':     'spinning',
+    'ACTIVE or IDLE': 'spinning',
+    'IDLE':       'spinning',
+    'IDLE_A':     'spinning',
+    'IDLE_B':     'spinning',
+    'IDLE_C':     'low_power',
+    'STANDBY_Y':  'sleep',
+    'STANDBY':    'sleep',
+    'STANDBY_Z':  'sleep',
+    'SLEEP':      'sleep',
+  },
+}
+specs.push(genericSpec)
+
 export function matchSpec(model: string | null | undefined): DriveSpec {
-  if (!model) return specs[specs.length - 1]
-  return specs.find(s => s.modelPattern.test(model)) ?? specs[specs.length - 1]
+  if (!model) return genericSpec
+  return specs.find(s => s.modelPattern.test(model)) ?? genericSpec
 }
 
 export function resolveTier(rawState: string, spec: DriveSpec): Tier {

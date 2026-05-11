@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,6 +29,7 @@ type serverOpts struct {
 	allowlist    []string
 	stateFn      drives.StateFn
 	inventoryFn  drives.InventoryFn
+	standbyFn    drives.StandbyFn
 	poolsFn      func() map[string]string
 	rotationalFn func(string) bool
 	apiKey       string
@@ -42,7 +44,8 @@ func defaultOpts() serverOpts {
 		inventoryFn: func(device string) (drives.DiskInfo, error) {
 			return drives.DiskInfo{Device: device, Model: "TestModel", Serial: "SN001"}, nil
 		},
-		poolsFn: func() map[string]string { return nil },
+		standbyFn: func(string) error { return nil },
+		poolsFn:   func() map[string]string { return nil },
 	}
 }
 
@@ -53,6 +56,7 @@ func buildServer(opts serverOpts) *Server {
 		opts.allowlist,
 		opts.stateFn,
 		opts.inventoryFn,
+		opts.standbyFn,
 		opts.poolsFn,
 		opts.apiKey,
 		"",
@@ -612,6 +616,182 @@ func TestHandleEventsQuery_ContentType(t *testing.T) {
 	w := doGet(t, h, eventsQueryURL(1000000, 30, "/data"))
 	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
 		t.Errorf("Content-Type = %q, want application/json", ct)
+	}
+}
+
+// --- POST /sleep ---
+
+func doPost(t *testing.T, h http.Handler, rawURL string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, rawURL, nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	return w
+}
+
+func TestHandleSleep_MissingDevice_Returns400(t *testing.T) {
+	h := buildServer(defaultOpts()).Handler()
+	w := doPost(t, h, "/sleep")
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("missing device: status = %d, want 400", w.Code)
+	}
+}
+
+func TestHandleSleep_EmptyDevice_Returns400(t *testing.T) {
+	h := buildServer(defaultOpts()).Handler()
+	w := doPost(t, h, "/sleep?device=")
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("empty device: status = %d, want 400", w.Code)
+	}
+}
+
+func TestHandleSleep_UnknownDevice_Returns404(t *testing.T) {
+	// Allowlist set to /dev/sda; client asks for /dev/sdb.
+	opts := defaultOpts()
+	opts.allowlist = []string{"/dev/sda"}
+	called := false
+	opts.standbyFn = func(string) error { called = true; return nil }
+	h := buildServer(opts).Handler()
+
+	w := doPost(t, h, "/sleep?device=/dev/sdb")
+	if w.Code != http.StatusNotFound {
+		t.Errorf("unknown device: status = %d, want 404", w.Code)
+	}
+	if called {
+		t.Error("standbyFn must not be called for an unmanaged device")
+	}
+}
+
+func TestHandleSleep_NonRotationalDevice_Returns404(t *testing.T) {
+	// No allowlist; pool device exists but rotationalFn says SSD → must be 404.
+	opts := defaultOpts()
+	opts.poolsFn = func() map[string]string { return map[string]string{"/dev/sda": "flash"} }
+	opts.rotationalFn = func(string) bool { return false }
+	called := false
+	opts.standbyFn = func(string) error { called = true; return nil }
+	h := buildServer(opts).Handler()
+
+	w := doPost(t, h, "/sleep?device=/dev/sda")
+	if w.Code != http.StatusNotFound {
+		t.Errorf("SSD device: status = %d, want 404", w.Code)
+	}
+	if called {
+		t.Error("standbyFn must not be called for a non-rotational device")
+	}
+}
+
+func TestHandleSleep_AllowlistedDevice_Returns204(t *testing.T) {
+	opts := defaultOpts()
+	opts.allowlist = []string{"/dev/sda"}
+	opts.poolsFn = func() map[string]string { return map[string]string{"/dev/sda": "tank"} }
+	var gotDevice string
+	opts.standbyFn = func(d string) error { gotDevice = d; return nil }
+	h := buildServer(opts).Handler()
+
+	w := doPost(t, h, "/sleep?device=/dev/sda")
+	if w.Code != http.StatusNoContent {
+		t.Errorf("allowlisted device: status = %d, want 204 (body: %s)", w.Code, w.Body.String())
+	}
+	if gotDevice != "/dev/sda" {
+		t.Errorf("standbyFn called with %q, want /dev/sda", gotDevice)
+	}
+}
+
+func TestHandleSleep_RotationalDevice_Returns204(t *testing.T) {
+	// No allowlist; rotational pool device should be accepted.
+	opts := defaultOpts()
+	opts.poolsFn = func() map[string]string { return map[string]string{"/dev/sda": "tank"} }
+	opts.rotationalFn = func(string) bool { return true }
+	called := false
+	opts.standbyFn = func(string) error { called = true; return nil }
+	h := buildServer(opts).Handler()
+
+	w := doPost(t, h, "/sleep?device=/dev/sda")
+	if w.Code != http.StatusNoContent {
+		t.Errorf("rotational pool device: status = %d, want 204", w.Code)
+	}
+	if !called {
+		t.Error("standbyFn must be called for a managed rotational device")
+	}
+}
+
+func TestHandleSleep_StandbyFnError_Returns500WithBody(t *testing.T) {
+	opts := defaultOpts()
+	opts.allowlist = []string{"/dev/sda"}
+	opts.standbyFn = func(string) error { return io.ErrUnexpectedEOF }
+	h := buildServer(opts).Handler()
+
+	w := doPost(t, h, "/sleep?device=/dev/sda")
+	if w.Code != http.StatusInternalServerError {
+		t.Errorf("standby failure: status = %d, want 500", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "unexpected EOF") {
+		t.Errorf("error body should include hdparm error, got: %q", w.Body.String())
+	}
+}
+
+func TestHandleSleep_DeviceWithSpecialCharsInPath_StillValidated(t *testing.T) {
+	// A URL-encoded device path is decoded by the mux; validation uses the
+	// decoded string against resolveDevices(). Confirms an arbitrary string
+	// can't bypass the membership check.
+	opts := defaultOpts()
+	opts.allowlist = []string{"/dev/disk/by-id/wwn-0x5000c500abc"}
+	var gotDevice string
+	opts.standbyFn = func(d string) error { gotDevice = d; return nil }
+	h := buildServer(opts).Handler()
+
+	w := doPost(t, h, "/sleep?device=%2Fdev%2Fdisk%2Fby-id%2Fwwn-0x5000c500abc")
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("encoded path: status = %d, want 204 (body: %s)", w.Code, w.Body.String())
+	}
+	if gotDevice != "/dev/disk/by-id/wwn-0x5000c500abc" {
+		t.Errorf("URL decoding broken: got %q", gotDevice)
+	}
+}
+
+func TestHandleSleep_GetMethod_Returns405(t *testing.T) {
+	// /sleep only accepts POST. A GET should not be routed to the handler;
+	// http.ServeMux returns 405 for a route registered POST-only.
+	h := buildServer(defaultOpts()).Handler()
+	w := doGet(t, h, "/sleep?device=/dev/sda")
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("GET /sleep: status = %d, want 405", w.Code)
+	}
+}
+
+func TestAuthMiddleware_Sleep_RequiresToken(t *testing.T) {
+	opts := defaultOpts()
+	opts.apiKey = "secret123"
+	opts.allowlist = []string{"/dev/sda"}
+	s := buildServer(opts)
+	h := s.authMiddleware(s.Handler())
+
+	req := httptest.NewRequest(http.MethodPost, "/sleep?device=/dev/sda", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("POST /sleep without token: status = %d, want 401", w.Code)
+	}
+}
+
+func TestAuthMiddleware_Sleep_ValidTokenAllowed(t *testing.T) {
+	opts := defaultOpts()
+	opts.apiKey = "secret123"
+	opts.allowlist = []string{"/dev/sda"}
+	called := false
+	opts.standbyFn = func(string) error { called = true; return nil }
+	s := buildServer(opts)
+	h := s.authMiddleware(s.Handler())
+
+	req := httptest.NewRequest(http.MethodPost, "/sleep?device=/dev/sda", nil)
+	req.Header.Set("X-API-Key", "secret123")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusNoContent {
+		t.Errorf("POST /sleep with valid key: status = %d, want 204", w.Code)
+	}
+	if !called {
+		t.Error("standbyFn not called despite successful auth")
 	}
 }
 

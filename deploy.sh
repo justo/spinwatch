@@ -1,8 +1,8 @@
 #!/bin/bash
 # Usage: ./deploy.sh [--debug] [truenas-host]
 #
-#   --debug   also build and ship Delve debug images (spinwatch-*:debug tags)
-#             Adds ~3 debug ports to docker-compose.debug.yml on the NAS.
+#   --debug   also build and ship a Delve debug image (spinwatch-probe:debug tag)
+#             Adds a debug port to docker-compose.debug.yml on the NAS.
 #
 # Builds images locally, ships them to TrueNAS, and loads them into Docker.
 # Container management is via TrueNAS App UI — no docker compose up.
@@ -23,7 +23,6 @@ echo "==> Building production images..."
 docker compose -f docker-compose.yml -f docker-compose.build.yml build
 
 IMAGES=(
-  spinwatch-daemon:latest
   spinwatch-web:latest
   spinwatch-probe:latest
 )
@@ -36,14 +35,10 @@ REMOTE_FILES=(
 )
 
 if $DEBUG; then
-  echo "==> Building debug images..."
-  docker compose -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.debug.yml build \
-    daemon probe
+  echo "==> Building debug image..."
+  docker compose -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.debug.yml build probe
 
-  IMAGES+=(
-    spinwatch-daemon:debug
-    spinwatch-probe:debug
-  )
+  IMAGES+=(spinwatch-probe:debug)
   REMOTE_FILES+=(docker-compose.debug.yml)
 fi
 
@@ -64,7 +59,7 @@ if $DEBUG; then
   echo "    2. To run with debugger attached:"
   echo "       docker compose -f ${REMOTE_DIR}/docker-compose.yml \\"
   echo "                      -f ${REMOTE_DIR}/docker-compose.debug.yml up"
-  echo "       Then connect GoLand to ${HOST}:2345 (daemon), :2346 (probe)"
+  echo "       Then connect GoLand to ${HOST}:2346 (probe)"
 else
   echo "    2. In TrueNAS App UI, restart the spinwatch app (or create it on first deploy)."
 fi

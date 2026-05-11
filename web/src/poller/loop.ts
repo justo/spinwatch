@@ -1,0 +1,352 @@
+// Poll loop: replaces the Go daemon. Runs in-process inside the Bun/Hono web
+// server, talks to the spinwatch-probe over its Unix socket (or TCP), and
+// writes disk state + wake events + attributions straight to SQLite.
+//
+// Lifecycle:
+//   1. wait for probe to be reachable (exponential backoff)
+//   2. fetch watch_paths from /health (used for fanotify attribution queries)
+//   3. tick loop: GET /drives → registerDisk → detect transitions → write to DB
+//   4. heartbeat loop: stamp daemon_status.last_ping at ping_interval_seconds
+//   5. on stop(): clear all timers; in-flight requests are aborted
+
+import type { Database } from 'bun:sqlite'
+import type { EventStream } from '../stream'
+import type { ProbeClient, Drive } from './probe-client'
+import { StateTracker, isSleep, type Transition } from './state-machine'
+import { buildAttributions } from './attribution'
+import { matchSpec, resolveTier } from '../specs'
+import {
+  registerDisk,
+  insertState,
+  insertWake,
+  getConfig,
+  type WakeAttribution,
+} from '../db'
+
+const DEFAULTS = {
+  pollIntervalSeconds:      30,
+  pingIntervalSeconds:      5,
+  attributionWindowSeconds: 30,
+  fatraceEnabled:           true,
+} as const
+
+const PROBE_READY_MIN_BACKOFF_MS = 1_000
+const PROBE_READY_MAX_BACKOFF_MS = 30_000
+
+type Config = {
+  pollIntervalSeconds:      number
+  pingIntervalSeconds:      number
+  attributionWindowSeconds: number
+  fatraceEnabled:           boolean
+}
+
+type Logger = {
+  info:  (msg: string, fields?: Record<string, unknown>) => void
+  warn:  (msg: string, fields?: Record<string, unknown>) => void
+  error: (msg: string, fields?: Record<string, unknown>) => void
+}
+
+const defaultLogger: Logger = {
+  info:  (m, f) => console.log(JSON.stringify({ level: 'info',  msg: m, ...f })),
+  warn:  (m, f) => console.log(JSON.stringify({ level: 'warn',  msg: m, ...f })),
+  error: (m, f) => console.log(JSON.stringify({ level: 'error', msg: m, ...f })),
+}
+
+export type PollerOptions = {
+  db:          Database
+  stream:      EventStream
+  probe:       ProbeClient
+  // POLL_INTERVAL_SECONDS env override; 0/undef = use DB config.
+  intervalOverrideSeconds?: number
+  log?:        Logger
+}
+
+export type PollerHandle = {
+  stop:    () => Promise<void>
+  started: Promise<void>  // resolves once the probe is ready and the first tick completes
+}
+
+export function startPoller(opts: PollerOptions): PollerHandle {
+  const log = opts.log ?? defaultLogger
+
+  const ac = new AbortController()
+  const tracker = new StateTracker()
+
+  let pollTimer: ReturnType<typeof setTimeout> | null = null
+  let pingTimer: ReturnType<typeof setInterval> | null = null
+  let stopped = false
+  let watchPaths: string[] = []
+
+  let startedResolve!: () => void
+  let startedReject!: (e: unknown) => void
+  const started = new Promise<void>((res, rej) => { startedResolve = res; startedReject = rej })
+
+  const start = async () => {
+    try {
+      await waitForProbe(opts.probe, ac.signal, log)
+      if (ac.signal.aborted) return
+
+      // Fetch watch_paths up front. These constrain /events/query to ZFS mount
+      // points so attribution doesn't leak unrelated filesystem activity.
+      try {
+        const health = await opts.probe.health(ac.signal)
+        watchPaths = health.watch_paths ?? []
+        log.info('probe watch paths', { paths: watchPaths })
+      } catch (e) {
+        log.warn('probe /health failed at startup; attribution may be limited',
+          { err: errString(e) })
+      }
+
+      // First tick runs immediately so initial state is recorded without
+      // waiting a full interval.
+      await tick()
+      startedResolve()
+
+      schedulePoll()
+      schedulePing()
+    } catch (e) {
+      startedReject(e)
+    }
+  }
+
+  const schedulePoll = () => {
+    if (stopped) return
+    const cfg = readConfig(opts.db)
+    const intervalSec = opts.intervalOverrideSeconds && opts.intervalOverrideSeconds > 0
+      ? opts.intervalOverrideSeconds
+      : cfg.pollIntervalSeconds
+    pollTimer = setTimeout(async () => {
+      await tick()
+      schedulePoll()
+    }, intervalSec * 1_000)
+  }
+
+  const schedulePing = () => {
+    const cfg = readConfig(opts.db)
+    const stamp = () => {
+      try {
+        opts.db.prepare(`
+          INSERT INTO daemon_status (id, last_ping) VALUES (1, unixepoch())
+          ON CONFLICT(id) DO UPDATE SET last_ping = excluded.last_ping
+        `).run()
+        // Surface effective fatrace state so the Dashboard's pool-mount alert
+        // matches the daemon's old behaviour (null = disabled, [] = enabled but
+        // no pools, [...] = enabled with paths).
+        const cur = readConfig(opts.db)
+        const effectivePaths: string[] | null = cur.fatraceEnabled ? watchPaths : null
+        opts.db.prepare(`
+          INSERT INTO config (key, value, updated_at)
+          VALUES ('daemon_fatrace_paths', ?, unixepoch())
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+        `).run(JSON.stringify(effectivePaths))
+      } catch (e) {
+        log.warn('heartbeat write failed', { err: errString(e) })
+      }
+    }
+    stamp()  // immediate stamp on start
+    pingTimer = setInterval(stamp, cfg.pingIntervalSeconds * 1_000)
+  }
+
+  const tick = async () => {
+    if (stopped) return
+    const cfg = readConfig(opts.db)
+
+    let drives: Drive[]
+    try {
+      drives = await opts.probe.drives(ac.signal)
+    } catch (e) {
+      if (!ac.signal.aborted) {
+        log.warn('probe /drives failed; skipping tick', { err: errString(e) })
+      }
+      return
+    }
+
+    // Forget devices that vanished between ticks so a re-appearance produces
+    // a fresh first-observation Transition rather than firing on stale state.
+    const currentDevices = new Set(drives.map(d => d.device))
+    for (const dev of tracker.knownDevices()) {
+      if (!currentDevices.has(dev)) tracker.forget(dev)
+    }
+
+    const now = new Date()
+
+    for (const d of drives) {
+      try {
+        registerDisk(opts.db, {
+          device: d.device,
+          pool:   d.pool ?? null,
+          model:  d.model || null,
+          serial: d.serial || null,
+          spec_id: matchSpec(d.model).id,
+        })
+      } catch (e) {
+        log.warn('registerDisk failed', { device: d.device, err: errString(e) })
+        continue
+      }
+
+      const tr = tracker.observe(d.device, d.state, now)
+      if (!tr) continue
+
+      await handleTransition(tr, d, cfg)
+    }
+  }
+
+  const handleTransition = async (tr: Transition, drive: Drive, cfg: Config) => {
+    const spec = matchSpec(drive.model)
+    const tier = resolveTier(tr.to, spec)
+    const ts   = Math.floor(tr.at.getTime() / 1000)
+
+    let diskId: number
+    try {
+      diskId = insertState(opts.db, tr.device, tr.to, tier, ts)
+    } catch (e) {
+      log.warn('insertState failed', { device: tr.device, err: errString(e) })
+      return
+    }
+
+    log.info('state change', { device: tr.device, from: tr.from, to: tr.to, tier })
+    opts.stream.emit('state', {
+      disk_id:     diskId,
+      device:      tr.device,
+      raw_state:   tr.to,
+      tier,
+      recorded_at: ts,
+    })
+
+    // Wake event only when the previous state was a sleep state. The very
+    // first observation (from === '') is never a wake.
+    if (!isSleep(tr.from)) return
+
+    const attrs = cfg.fatraceEnabled
+      ? await fetchAttributions(opts.probe, tr.at, cfg.attributionWindowSeconds,
+                                watchPaths, drive.pool ?? null, ac.signal, log)
+      : []
+
+    let wokenAt: number
+    try {
+      const result = insertWake(opts.db, {
+        device:       tr.device,
+        woken_at:     ts,
+        attributions: attrs,
+      })
+      wokenAt = result.wokenAt
+    } catch (e) {
+      log.warn('insertWake failed', { device: tr.device, err: errString(e) })
+      return
+    }
+
+    log.info('drive woke', { device: tr.device, attributions: attrs.length })
+    opts.stream.emit('wake', wakeStreamPayload(diskId, tr.device, wokenAt, attrs))
+  }
+
+  start()
+
+  const stop = async () => {
+    if (stopped) return
+    stopped = true
+    ac.abort()
+    if (pollTimer) clearTimeout(pollTimer)
+    if (pingTimer) clearInterval(pingTimer)
+    pollTimer = null
+    pingTimer = null
+  }
+
+  return { stop, started }
+}
+
+// waitForProbe polls /drives until it succeeds, using exponential backoff
+// capped at 30s. Returns when the probe is reachable or when ctx is aborted.
+async function waitForProbe(probe: ProbeClient, signal: AbortSignal, log: Logger): Promise<void> {
+  let backoff = PROBE_READY_MIN_BACKOFF_MS
+  while (!signal.aborted) {
+    try {
+      await probe.drives(signal)
+      log.info('probe ready', { transport: probe.describe() })
+      return
+    } catch (e) {
+      if (signal.aborted) return
+      log.warn('waiting for probe', { err: errString(e), retry_in_ms: backoff })
+      await sleep(backoff, signal)
+      backoff = Math.min(backoff * 2, PROBE_READY_MAX_BACKOFF_MS)
+    }
+  }
+}
+
+async function fetchAttributions(
+  probe: ProbeClient,
+  wakeAt: Date,
+  windowSeconds: number,
+  watchPaths: string[],
+  pool: string | null,
+  signal: AbortSignal,
+  log: Logger,
+): Promise<WakeAttribution[]> {
+  if (watchPaths.length === 0) return []
+
+  const wokenAtUnix = Math.floor(wakeAt.getTime() / 1000)
+  let events
+  try {
+    events = await probe.eventsQuery(wokenAtUnix, windowSeconds, watchPaths, signal)
+  } catch (e) {
+    if (!signal.aborted) {
+      log.warn('probe /events/query failed; attribution skipped',
+        { err: errString(e) })
+    }
+    return []
+  }
+  return buildAttributions(events, wakeAt, windowSeconds, pool)
+}
+
+// wakeStreamPayload mirrors the SSE shape that the deleted /ingest/wake route
+// used to emit, so the frontend doesn't need to change.
+function wakeStreamPayload(
+  diskId: number,
+  device: string,
+  wokenAt: number,
+  attrs: WakeAttribution[],
+) {
+  const confOrder: Record<WakeAttribution['confidence'], number> = {
+    high: 0, medium: 1, low: 2, unknown: 3,
+  }
+  const primary = attrs.slice().sort(
+    (a, b) => (confOrder[a.confidence] - confOrder[b.confidence]) || (b.write_count - a.write_count)
+  )[0] ?? null
+  return {
+    disk_id:                diskId,
+    device,
+    woken_at:               wokenAt,
+    waker_process:          primary?.process_name   ?? null,
+    waker_pid:              primary?.pid            ?? null,
+    container_id:           primary?.container_id   ?? null,
+    container_name:         primary?.container_name ?? null,
+    attribution_confidence: primary?.confidence     ?? null,
+  }
+}
+
+function readConfig(db: Database): Config {
+  const raw = getConfig(db)
+  return {
+    pollIntervalSeconds:      parseIntOr(raw.poll_interval_seconds,      DEFAULTS.pollIntervalSeconds),
+    pingIntervalSeconds:      parseIntOr(raw.ping_interval_seconds,      DEFAULTS.pingIntervalSeconds),
+    attributionWindowSeconds: parseIntOr(raw.attribution_window_seconds, DEFAULTS.attributionWindowSeconds),
+    fatraceEnabled:           raw.fatrace_enabled !== 'false',
+  }
+}
+
+function parseIntOr(v: string | undefined, fallback: number): number {
+  if (!v) return fallback
+  const n = parseInt(v, 10)
+  return Number.isFinite(n) && n > 0 ? n : fallback
+}
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise(resolve => {
+    const t = setTimeout(resolve, ms)
+    signal.addEventListener('abort', () => { clearTimeout(t); resolve() }, { once: true })
+  })
+}
+
+function errString(e: unknown): string {
+  if (e instanceof Error) return e.message
+  return String(e)
+}
