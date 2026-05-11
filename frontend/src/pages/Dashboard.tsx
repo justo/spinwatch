@@ -6,8 +6,8 @@ import type { PendingState } from '../components/DriveCard'
 import { useEventStream } from '../hooks/useEventStream'
 
 function poolMounted(pool: string, status: DaemonStatus | null): boolean | null {
-  // null  → unknown (daemon hasn't reported fatrace status yet)
-  // false → pool not visible inside container
+  // null  → unknown (poll loop hasn't reported fatrace status yet)
+  // false → pool not visible to the probe container
   // true  → pool is accessible and fatrace can watch it
   if (!status || status.fatrace_paths === undefined) return null
   if (status.fatrace_paths === null) return null  // fatrace disabled — no alert, different issue
@@ -31,9 +31,9 @@ function PoolAlert({ pool }: { pool: string }) {
     }}>
       <span style={{ fontSize: 14, flexShrink: 0 }}>⚠</span>
       <span>
-        <strong>/mnt/{pool}</strong> is not visible to the daemon container.
+        <strong>/mnt/{pool}</strong> is not visible to the probe container.
         Wake attribution is unavailable for this pool.
-        Add <code style={{ fontSize: 11 }}>- /mnt/{pool}:/mnt/{pool}:ro</code> to the daemon volumes in docker-compose.yml and rebuild.
+        Add <code style={{ fontSize: 11 }}>- /mnt/{pool}:/mnt/{pool}:ro</code> to the probe volumes in docker-compose.yml and rebuild.
       </span>
     </div>
   )

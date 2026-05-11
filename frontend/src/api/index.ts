@@ -51,11 +51,13 @@ export type WakeAttribution = {
   confidence: 'high' | 'medium' | 'low' | 'unknown'
 }
 
+// Liveness state for the in-process poll loop (web → probe pipeline).
+// The shape predates the daemon→web merge and is still served at /api/daemon.
 export type DaemonStatus = {
   online: boolean
   last_seen_at: number | null
   seconds_ago: number | null
-  // undefined = daemon hasn't pinged yet; null = fatrace disabled; string[] = enabled
+  // undefined = poll loop hasn't reported yet; null = fatrace disabled; string[] = enabled
   fatrace_paths: string[] | null | undefined
 }
 

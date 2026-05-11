@@ -130,7 +130,7 @@ export default function Settings() {
           <div className="form-row">
             <div>
               <div className="form-label">Heartbeat Interval</div>
-              <div className="form-label-sub">How often the daemon pings the server for liveness</div>
+              <div className="form-label-sub">How often the poll loop stamps a liveness heartbeat for the sidebar indicator</div>
             </div>
             <div className="form-control">
               <input

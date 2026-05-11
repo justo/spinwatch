@@ -56,7 +56,7 @@ function DbTable({ name, rows }: { name: string; rows: Row[] }) {
   )
 }
 
-const TABLE_ORDER = ['disks', 'pool_memberships', 'disk_states', 'wake_events', 'wake_attributions', 'load_cycles', 'daemon_status', 'config']
+const TABLE_ORDER = ['disks', 'pool_memberships', 'disk_states', 'wake_events', 'wake_attributions', 'daemon_status', 'config']
 
 export default function Debug() {
   const [data, setData]       = useState<DebugData | null>(null)

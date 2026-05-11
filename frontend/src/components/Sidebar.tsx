@@ -55,18 +55,18 @@ function fmtAgo(s: number) {
 }
 
 export function Sidebar() {
-  const [daemon, setDaemon] = useState<DaemonStatus | null>(null)
+  const [status, setStatus] = useState<DaemonStatus | null>(null)
 
   useEffect(() => {
-    const check = () => api.getDaemonStatus().then(setDaemon).catch(() => setDaemon(null))
+    const check = () => api.getDaemonStatus().then(setStatus).catch(() => setStatus(null))
     check()
     const id = setInterval(check, 30_000)
     return () => clearInterval(id)
   }, [])
 
-  const isOnline = daemon?.online === true
-  const detail   = daemon && !daemon.online
-    ? (daemon.last_seen_at ? fmtAgo(daemon.seconds_ago!) : 'not connected')
+  const isOnline = status?.online === true
+  const detail   = status && !status.online
+    ? (status.last_seen_at ? fmtAgo(status.seconds_ago!) : 'not connected')
     : null
 
   return (
@@ -84,7 +84,7 @@ export function Sidebar() {
 
       <div className="sidebar-footer">
         <span className={`daemon-dot ${isOnline ? 'online' : 'offline'}`} />
-        {isOnline ? 'daemon online' : `daemon · ${detail ?? 'connecting…'}`}
+        {isOnline ? 'monitor online' : `monitor · ${detail ?? 'connecting…'}`}
       </div>
     </nav>
   )
