@@ -1,0 +1,114 @@
+// HTTP client for the spinwatch-probe.
+//
+// Two transports are supported:
+//   - Unix socket (preferred for in-container deployment) via PROBE_SOCKET
+//   - TCP        (debug / cross-host) via PROBE_TCP_URL + optional PROBE_API_KEY
+//
+// All endpoints are best-effort: callers should tolerate transient failures
+// and not crash the loop on a single error.
+
+export type Drive = {
+  device: string
+  pool?: string
+  model: string
+  serial: string
+  state: string
+}
+
+export type ProbeEvent = {
+  process: string
+  pid: number
+  container_id?: string
+  container_name?: string
+  path: string
+  at: string  // RFC3339 timestamp from Go time.Time
+}
+
+export type ProbeHealth = {
+  ok: boolean
+  watch_paths: string[]
+  event_buffer_size: number
+  event_buffer_capacity: number
+  monitored_devices: string[]
+}
+
+export type ProbeClientOptions =
+  | { socket: string;  tcpUrl?: never;  apiKey?: never;  timeoutMs?: number }
+  | { socket?: never;  tcpUrl: string;  apiKey?: string; timeoutMs?: number }
+
+export class ProbeClient {
+  private readonly socket?: string
+  private readonly tcpUrl?: string
+  private readonly apiKey?: string
+  private readonly timeoutMs: number
+
+  constructor(opts: ProbeClientOptions) {
+    this.socket    = opts.socket
+    this.tcpUrl    = opts.tcpUrl
+    this.apiKey    = opts.apiKey
+    this.timeoutMs = opts.timeoutMs ?? 5_000
+  }
+
+  describe(): string {
+    return this.socket ? `unix:${this.socket}` : `tcp:${this.tcpUrl}`
+  }
+
+  async drives(signal?: AbortSignal): Promise<Drive[]> {
+    return this.get<Drive[]>('/drives', undefined, signal)
+  }
+
+  async health(signal?: AbortSignal): Promise<ProbeHealth> {
+    return this.get<ProbeHealth>('/health', undefined, signal)
+  }
+
+  async eventsQuery(
+    wokenAtUnix: number,
+    windowSeconds: number,
+    paths: string[],
+    signal?: AbortSignal,
+  ): Promise<ProbeEvent[]> {
+    const params = new URLSearchParams()
+    params.set('woken_at', String(wokenAtUnix))
+    params.set('window_seconds', String(windowSeconds))
+    for (const p of paths) params.append('paths', p)
+    return this.get<ProbeEvent[]>('/events/query', params, signal)
+  }
+
+  private async get<T>(path: string, query?: URLSearchParams, signal?: AbortSignal): Promise<T> {
+    const q   = query && query.toString() ? `?${query.toString()}` : ''
+    const url = this.socket ? `http://unix${path}${q}` : `${this.tcpUrl}${path}${q}`
+
+    const ac = new AbortController()
+    const timer = setTimeout(() => ac.abort(), this.timeoutMs)
+    signal?.addEventListener('abort', () => ac.abort(), { once: true })
+
+    try {
+      const init: RequestInit & { unix?: string } = { signal: ac.signal }
+      if (this.socket) init.unix = this.socket
+      if (this.tcpUrl && this.apiKey) {
+        init.headers = { 'X-API-Key': this.apiKey }
+      }
+      // @ts-ignore — Bun-specific unix socket option on fetch init
+      const resp = await fetch(url, init)
+      if (!resp.ok) {
+        const body = await resp.text().catch(() => '')
+        throw new Error(`probe ${path}: status ${resp.status}${body ? ` — ${body.trim()}` : ''}`)
+      }
+      return (await resp.json()) as T
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+}
+
+// fromEnv constructs a ProbeClient from PROBE_SOCKET or PROBE_TCP_URL+PROBE_API_KEY.
+// Returns null if neither is configured (caller decides whether to error or skip).
+export function probeClientFromEnv(env: NodeJS.ProcessEnv = process.env): ProbeClient | null {
+  if (env.PROBE_SOCKET) {
+    return new ProbeClient({ socket: env.PROBE_SOCKET })
+  }
+  if (env.PROBE_TCP_URL) {
+    return new ProbeClient({ tcpUrl: env.PROBE_TCP_URL, apiKey: env.PROBE_API_KEY })
+  }
+  return null
+}

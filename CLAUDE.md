@@ -9,19 +9,11 @@ go test ./...
 go build ./cmd
 ```
 
-### Daemon (Go)
-```bash
-cd daemon
-go test ./...
-go test ./internal/poller/...
-go build ./cmd/spinwatchd
-```
-
-### Web (Bun + Hono)
+### Web (Bun + Hono — includes the in-process poll loop)
 ```bash
 cd web
 bun test
-bun run src/index.ts   # needs DB_PATH env
+bun run src/index.ts   # needs DB_PATH; set PROBE_SOCKET to enable the poll loop
 ```
 
 ### Frontend (Vite + React)
@@ -44,12 +36,12 @@ Two containers:
 
 ```
 probe  (privileged)     CAP_SYS_ADMIN + CAP_SYS_RAWIO + pid:host + /dev + /mnt
-app    (unprivileged)   daemon poll loop + SQLite + REST/SSE + frontend
+web    (unprivileged)   poll loop + SQLite + REST/SSE + frontend static files
 ```
 
 - `probe` exposes `GET /drives`, `GET /events/query`, `GET /health` over `/run/spinwatch/probe.sock`
-- `daemon` polls probe, detects state transitions, POSTs to `web`
-- `web` owns SQLite, serves browser API + SSE + frontend static files
+- `web` runs an in-process poll loop that calls the probe, detects state transitions, writes wake events + attributions to SQLite directly, and emits SSE
+- `web` also owns the browser API + frontend static file serving
 
 See `docs/REQUIREMENTS.md` for the full API spec.
 
@@ -63,11 +55,11 @@ See `docs/REQUIREMENTS.md` for the full API spec.
 | `probe/internal/events/capture/fanotify_linux.go` | fanotify listener (CAP_SYS_ADMIN) |
 | `probe/internal/events/attribution/attribution.go` | ContainerID() via /proc/{pid}/cgroup |
 | `probe/internal/server/server.go` | HTTP API over Unix socket |
-| `daemon/internal/probe/probe.go` | Probe HTTP client (needs refactor — still uses old two-socket model) |
-| `daemon/internal/poller/poller.go` | State machine — standby/active transitions |
-| `daemon/internal/ingest/client.go` | HTTP client for /ingest/* endpoints |
+| `web/src/poller/probe-client.ts` | HTTP client for the probe (Unix socket or TCP) |
+| `web/src/poller/state-machine.ts` | normalizePowerMode, isSleep, per-device last-state tracker |
+| `web/src/poller/attribution.ts` | Group probe events → WakeAttribution[] with confidence rating |
+| `web/src/poller/loop.ts` | Poll loop — fetch /drives, registerDisk, detect transitions, insertWake, SSE |
 | `web/src/db/index.ts` | SQLite helpers — openMemoryDb() for tests, openDb() for prod |
-| `web/src/routes/ingest.ts` | Daemon-facing ingest endpoints |
 | `web/src/routes/api.ts` | Browser-facing REST + SSE |
 | `schema/schema.sql` | DB schema — disks keyed by serial, pool_memberships time-bounded |
 
@@ -80,14 +72,14 @@ See `docs/REQUIREMENTS.md` for the full API spec.
 | `DEVICES` | — | probe — optional comma-separated allowlist |
 | `DEBUG_PORT` | — | probe — also serve full API on TCP if set |
 | `API_KEY` | — | probe — require this key on the TCP port (Bearer / X-API-Key); /health exempt |
-| `SMARTCTL_SOCKET` | `/run/spinwatch/smartctl.sock` | daemon |
-| `FATRACE_SOCKET` | `/run/spinwatch/fatrace.sock` | daemon |
-| `INGEST_URL` | — | daemon |
-| `INGEST_SECRET` | — | daemon + web |
+| `PROBE_SOCKET` | `/run/spinwatch/probe.sock` | web — Unix socket path to the probe; if unset, the poll loop is disabled |
+| `PROBE_TCP_URL` | — | web — alternative to `PROBE_SOCKET` (e.g. `http://probe:7072`) |
+| `PROBE_API_KEY` | — | web — `X-API-Key` value sent with `PROBE_TCP_URL` requests |
+| `POLL_INTERVAL_SECONDS` | — | web — overrides DB `poll_interval_seconds` if set |
 | `DB_PATH` | `/data/spinwatch.db` | web |
 | `PORT` | `3000` | web |
 | `SPINWATCH_PORT` | `7070` | compose — host-facing port |
-| `LOG_LEVEL` | `info` | all Go components |
+| `LOG_LEVEL` | `info` | probe |
 
 ## Guidelines
 
