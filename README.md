@@ -40,7 +40,7 @@ Two containers, one shared Unix socket volume:
 | Container | Language | Role |
 |---|---|---|
 | `probe` | Go | Privileged sensor — fanotify events, smartctl drive states, blkid pool discovery |
-| `app` | Bun + Hono | Unprivileged — poll loop, SQLite, REST/SSE, frontend dashboard |
+| `web` | Bun + Hono | Unprivileged — poll loop, SQLite, REST/SSE, frontend dashboard |
 
 ---
 
@@ -90,7 +90,6 @@ Drive discovery is automatic — the probe runs `blkid` + `zfs list` at startup 
 
 - **Disk state transitions** — every standby ↔ active change, timestamped
 - **Wake events** — waker PID, process name, file path, Docker container (if applicable)
-- **Load cycle counts** — polled from SMART on each wake (non-waking read)
 - **Config** — watched devices, poll interval, retention period
 
 No data leaves the container. SQLite file lives on a named volume you control.
