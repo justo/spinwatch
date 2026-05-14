@@ -17,12 +17,13 @@ Running live on TrueNAS Scale 25.x with 5 drives.
 ## Remaining
 
 ### Phase 5 — HDD power mode support DB
-Create HDD power mode support DB from smartctl. Details TBD.
+Replace hand-maintained `web/src/specs.ts` with a checked-in `web/src/drivedb.yaml` seeded from smartctl's `drivedb.h`. Includes a one-time seed script and a periodic sync/diff script to surface upstream changes for review. See `docs/SPECS-BUILDTIME-DB.md` for the full spec.
 
 ### Phase 6 — Polish
 - [ ] Notifications — webhook (ntfy.sh, Pushover) on unexpected wakes
 - [ ] SMART health overlay — load cycle count trend on drive detail page
 - [ ] Export — CSV/JSON of wake events for a date range
+- [ ] Settings UI — page to edit config values (`poll_interval_seconds`, `fatrace_enabled`, `retention_days`, `attribution_window_seconds`) backed by the existing `GET/PUT /api/config` endpoint
 
 ### Phase 8 — Release prep
 - [ ] Expected wake schedule — mark known-active windows; suppress alerts during backups etc.
