@@ -1,72 +1,8 @@
 # SpinWatch Requirements
 
-## Functional requirements
-
-### Drive power state monitoring
-
-- The app polls all known drives on a configurable interval (`POLL_INTERVAL`, default 30s).
-- A STANDBY → ACTIVE transition is a **wake event**.
-- On wake detection, the app retrospectively queries the event log to attribute what caused the spinup.
-- Poll interval and attribution window must stay in sync: `ATTRIBUTION_WINDOW >= 2 × POLL_INTERVAL`.
-
-### Sliding event window
-
-The privileged probe continuously captures all file write events on all watched paths and holds
-them in a fixed-capacity **sliding event window** — a circular structure that evicts the oldest
-event whenever the buffer is full, keeping only the most recent N events in memory.
-
-Key properties:
-
-- **Always recording.** Events are captured in real time, not on demand. No events are missed
-  between polls.
-- **Retrospective lookup.** The write that caused a spinup always predates the detected wake
-  (the drive must spin up before smartctl can report ACTIVE). By the time the poller sees the
-  transition, the causative event is already in the window.
-- **Eviction by count, bounded by time.** Capacity is set so the window retains at least
-  `2 × POLL_INTERVAL` seconds of history, ensuring causative events are not evicted before
-  wake detection. Example: 30s poll interval → window must retain ≥ 60s of events at typical
-  write rates.
-- **Filtered on read.** `POST /events/query` filters by path prefix and time range at query
-  time; the buffer itself stores events for all paths.
-
-### Watch path auto-discovery
-
-Watch paths are **not user-configurable**. The probe derives them automatically:
-
-1. `blkid` maps each block device to its ZFS pool name.
-2. `zfs list -H -r -o mountpoint <pool>` returns every dataset mount point in that pool.
-3. The probe watches all discovered mount points with fanotify.
-
-This guarantees complete coverage — every path through which data on the monitored disks can be
-accessed is watched. The discovery runs on startup and refreshes each poll cycle to pick up newly
-created or mounted datasets.
-
-ZFS only exposes pool data through dataset mount points (or zvols, which are out of scope). Since
-ZFS manages its own block allocation, it does not matter whether a whole disk or a partition was
-added to the pool — the watch paths are always determined by `zfs list` output, never by the block
-device path directly.
-
-### Wake attribution
-
-On wake detection at time T:
-
-1. Query the event window for events in `[T − window, T + window]`, filtered to mount points of
-   the woken drive's pool.
-2. Store results as `wake_attributions` rows (one per unique process/container).
-3. Attribution is best-effort: if the probe is unreachable the wake event is recorded without
-   attributions rather than dropped.
-
-### Drive discovery
-
-- Drives are discovered via `blkid` (ZFS pool membership) and optionally a static `DEVICES`
-  allowlist.
-- Discovery runs at startup and on each poll cycle to handle pool imports/exports.
-
----
-
 ## Architecture
 
-Two containers only.
+Two containers, one shared Unix socket volume:
 
 ```
 ┌─────────────────────────────────────────────────┐
@@ -80,98 +16,145 @@ Two containers only.
 └────────────────────────┬────────────────────────┘
                          │ Unix socket
 ┌────────────────────────▼────────────────────────┐
-│  app  (unprivileged)                            │
+│  web  (unprivileged)                            │
 │                                                 │
-│  • Bun / Hono — serves frontend + REST + SSE    │
-│  • Poll loop — detects transitions, queries     │
-│    probe, writes SQLite, fans out SSE           │
+│  • Bun / Hono — frontend + REST + SSE           │
+│  • In-process poll loop — detects transitions,  │
+│    queries probe, writes SQLite, fans out SSE   │
 │  • SQLite — owns all persistence                │
 └─────────────────────────────────────────────────┘
 ```
 
 ---
 
+## Functional Requirements
+
+### Drive power state monitoring
+
+- The poll loop queries all known drives on a configurable interval (default 30s).
+- A STANDBY → ACTIVE transition is a **wake event**.
+- On wake detection, the loop retrospectively queries the probe's event window to attribute the cause.
+- Attribution window must cover at least `2 × poll_interval` seconds of history.
+
+### Sliding event window
+
+The probe continuously captures all file write events on watched paths in a fixed-capacity circular buffer:
+
+- **Always recording** — not on demand; no events are missed between polls.
+- **Retrospective lookup** — the write that caused a spinup predates the detected wake; it's already in the buffer by the time the poller sees the transition.
+- **Eviction by count** — oldest event evicted when full. Capacity must retain ≥ `2 × poll_interval` seconds of history at typical write rates.
+
+### Watch path auto-discovery
+
+Watch paths are derived automatically — not user-configurable:
+1. `blkid` maps each block device to its ZFS pool name.
+2. `zfs list -H -r -o mountpoint <pool>` returns every dataset mount point.
+3. The probe watches all discovered mount points with fanotify.
+
+Discovery runs on startup and refreshes each poll cycle to pick up new datasets.
+
+### Wake attribution
+
+On wake detection at time T:
+1. Query the probe's event window for events in `[T − window, T + window]`, filtered to the woken drive's pool mount points.
+2. Store results as `wake_attributions` rows — one per unique process/container.
+3. Best-effort: if the probe is unreachable, the wake is recorded without attributions rather than dropped.
+
+### Drive discovery
+
+- Drives are discovered via `blkid` (ZFS pool membership) and optionally a static `DEVICES` allowlist.
+- Non-rotational devices are excluded automatically.
+- Discovery runs at startup and on each poll cycle.
+
+---
+
 ## Probe API
 
-Single Unix socket. All responses `application/json`.
+Served over Unix socket at `/run/spinwatch/probe.sock`. All responses `application/json`.
+
+If `DEBUG_PORT` is set, the full API is also served over TCP on that port — authenticated with an API key (`Authorization: Bearer <key>` or `X-API-Key: <key>`). `/health` is always exempt from auth.
 
 ### `GET /drives`
 
-Returns all discovered drives with current power state and identity. The probe runs
-`blkid` + `smartctl` internally; the app makes one call per poll tick instead of N.
+All discovered drives with current power state and identity.
 
-Response:
 ```json
 [
-  {
-    "device": "/dev/sda",
-    "pool": "tank",
-    "model": "HGST HUS726060ALE614",
-    "serial": "K1JABCDE",
-    "state": "STANDBY"
-  }
+  { "device": "/dev/sda", "pool": "tank", "model": "HGST HUS726060ALE614", "serial": "K1JABCDE", "state": "STANDBY" }
 ]
 ```
 
 `state` values: `ACTIVE`, `IDLE`, `IDLE_A`, `IDLE_B`, `IDLE_C`, `STANDBY`, `STANDBY_Y`, `SLEEP`.
-Drives with no pool membership are included if they appear in the `DEVICES` allowlist.
 
-### `POST /events/query`
+### `GET /events/query`
 
-Query the sliding event window around a wake time. Path prefixes must be mount points of known
-pools (returns 403 otherwise).
+Query the sliding event window around a wake time.
 
-Request:
-```json
-{
-  "woken_at": 1746000000,
-  "window_seconds": 60,
-  "paths": ["/mnt/tank"]
-}
-```
+**Query params:** `woken_at` (unix timestamp, required) · `window_seconds` (default 30, capped at 300) · `paths` (comma-separated mount point prefixes)
 
-`window_seconds` defaults to `2 × POLL_INTERVAL`; capped at 300.
-
-Response:
 ```json
 [
-  {
-    "process": "smbd",
-    "pid": 1234,
-    "container_id": "abc123",
-    "path": "/mnt/tank/media/foo.mkv",
-    "at": "2026-05-03T12:00:00Z"
-  }
+  { "process": "smbd", "pid": 1234, "container_id": "abc123", "path": "/mnt/tank/media/foo.mkv", "at": "2026-05-03T12:00:00Z" }
 ]
 ```
 
 `container_id` is omitted for non-container processes.
 
+### `POST /sleep`
+
+Force a drive into standby (`hdparm -y`). Device must be managed by this probe.
+
+**Query params:** `device` (e.g. `/dev/sda`, required)
+
+Returns `204` on success, `404` if device not managed, `500` if hdparm fails.
+
 ### `GET /health`
 
+Always unauthenticated — safe for liveness probes.
+
 ```json
-{
-  "ok": true,
-  "watch_paths": ["/mnt/tank", "/mnt/tank/media"],
-  "event_buffer_size": 1523,
-  "event_buffer_capacity": 10000,
-  "monitored_devices": ["/dev/sda", "/dev/sdb"]
-}
+{ "ok": true, "watch_paths": ["/mnt/tank"], "event_buffer_size": 1523, "event_buffer_capacity": 10000, "monitored_devices": ["/dev/sda"] }
 ```
 
 ---
 
-## Environment variables
+## Browser API
+
+Base path `/api/`. Exposed on host port (default 7070).
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/disks` | Active disks with current state + stats |
+| GET | `/api/disks/:id` | Single disk |
+| GET | `/api/disks/:id/states` | Power state history |
+| GET | `/api/events` | Wake events, most recent first, primary attribution inlined |
+| GET | `/api/events/:id` | Single wake event |
+| GET | `/api/events/:id/attributions` | All attributions for a wake |
+| GET | `/api/stats` | Tier counts, wake counts, top waker (7d) |
+| GET | `/api/daemon` | Poll-loop liveness (reads `daemon_status`) |
+| GET | `/api/config` | Config key-value |
+| PATCH | `/api/config` | Update config values |
+| GET | `/api/config/devices` | Known disks with device path + pool |
+| PATCH | `/api/config/devices/:id` | Update disk label |
+| POST | `/api/control/sleep/:diskId` | Force a disk into standby via probe |
+| GET | `/api/stream` | SSE — `state` and `wake` events |
+
+---
+
+## Environment Variables
 
 | Variable | Default | Used by |
 |---|---|---|
 | `SOCKET_PATH` | `/run/spinwatch/probe.sock` | probe |
+| `EVENT_BUFFER_CAPACITY` | `10000` | probe |
 | `DEVICES` | — | probe — optional comma-separated device allowlist |
-| `EVENT_BUFFER_CAPACITY` | `10000` | probe — sliding window size |
-| `DEBUG_PORT` | — | probe — if set, also serve `/health` on TCP |
-| `POLL_INTERVAL` | `30s` | app — drive state poll cadence |
-| `ATTRIBUTION_WINDOW` | `60s` | app — event query window (must be ≥ 2× POLL_INTERVAL) |
-| `DB_PATH` | `/data/spinwatch.db` | app |
-| `PORT` | `3000` | app |
+| `DEBUG_PORT` | — | probe — serve full API on this TCP port |
+| `API_KEY` | — | probe — require this key on TCP port; `/health` exempt |
+| `PROBE_SOCKET` | `/run/spinwatch/probe.sock` | web — Unix socket path; if unset, poll loop is disabled |
+| `PROBE_TCP_URL` | — | web — alternative to `PROBE_SOCKET` (e.g. `http://probe:7072`) |
+| `PROBE_API_KEY` | — | web — `X-API-Key` value for `PROBE_TCP_URL` requests |
+| `POLL_INTERVAL_SECONDS` | — | web — overrides DB `poll_interval_seconds` if set |
+| `DB_PATH` | `/data/spinwatch.db` | web |
+| `PORT` | `3000` | web |
 | `SPINWATCH_PORT` | `7070` | compose — host-facing port |
-| `LOG_LEVEL` | `info` | all components |
+| `LOG_LEVEL` | `info` | probe |
