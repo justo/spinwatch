@@ -1,0 +1,32 @@
+version: '3'
+
+tasks:
+  up:
+    desc: Start the full production stack (images must already be built)
+    cmds:
+      - docker compose -f infra/docker-compose.yml up -d
+
+  down:
+    desc: Stop the stack
+    cmds:
+      - docker compose -f infra/docker-compose.yml down
+
+  dev:
+    desc: Start web + frontend with hot reload (no probe)
+    cmds:
+      - docker compose -f infra/docker-compose.dev.yml up
+
+  build:
+    desc: Build all Docker images
+    cmds:
+      - docker compose -f infra/docker-compose.yml -f infra/docker-compose.build.yml build
+
+  deploy:
+    desc: Build images, ship to TrueNAS, and prompt for restart
+    cmds:
+      - bash infra/deploy.sh {{.CLI_ARGS}}
+
+  deploy-debug:
+    desc: Build + ship with Delve debug image
+    cmds:
+      - bash infra/deploy.sh --debug {{.CLI_ARGS}}

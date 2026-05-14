@@ -1,0 +1,20 @@
+version: '3'
+
+tasks:
+  build:
+    desc: Build the frontend for production
+    dir: ts/frontend
+    cmds:
+      - bun run build
+
+  test:
+    desc: Run frontend tests
+    dir: ts/frontend
+    cmds:
+      - bun run vitest run
+
+  dev:
+    desc: Start Vite dev server (proxies /api to localhost:3000)
+    dir: ts/frontend
+    cmds:
+      - bun run dev

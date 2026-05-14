@@ -11,8 +11,7 @@ services:
     ports:
       - "3000:3000"
     volumes:
-      - ./web:/app
-      - ./schema:/schema:ro
+      - ../ts/web:/app
       - spinwatch-db:/data
     environment:
       DB_PATH: /data/spinwatch.db
@@ -25,7 +24,7 @@ services:
     ports:
       - "5173:5173"
     volumes:
-      - ./frontend:/app
+      - ../ts/frontend:/app
 
 volumes:
   spinwatch-db:

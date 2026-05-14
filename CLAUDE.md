@@ -2,6 +2,14 @@
 
 ## Commands
 
+### Task runner (from repo root)
+```bash
+task build          # build all services
+task test           # test all services
+task dev            # start web + frontend with hot reload
+task infra:deploy   # build images and ship to TrueNAS
+```
+
 ### Probe (Go)
 ```bash
 cd probe
@@ -11,14 +19,14 @@ go build ./cmd
 
 ### Web (Bun + Hono — includes the in-process poll loop)
 ```bash
-cd web
+cd ts/web
 bun test
 bun run src/index.ts   # needs DB_PATH; set PROBE_SOCKET to enable the poll loop
 ```
 
 ### Frontend (Vite + React)
 ```bash
-cd frontend
+cd ts/frontend
 bun run vitest run
 bun run dev            # proxies /api to localhost:3000
 bun run build          # → dist/
@@ -26,8 +34,14 @@ bun run build          # → dist/
 
 ### Docker
 ```bash
-docker compose up -d
-docker compose -f docker-compose.yml -f docker-compose.build.yml build
+docker compose -f infra/docker-compose.yml up -d
+docker compose -f infra/docker-compose.yml -f infra/docker-compose.build.yml build
+```
+
+### Bun workspace (install all JS deps at once)
+```bash
+cd ts
+bun install
 ```
 
 ## Architecture
@@ -55,13 +69,14 @@ See `docs/REQUIREMENTS.md` for the full API spec.
 | `probe/internal/events/capture/fanotify_linux.go` | fanotify listener (CAP_SYS_ADMIN) |
 | `probe/internal/events/attribution/attribution.go` | ContainerID() via /proc/{pid}/cgroup |
 | `probe/internal/server/server.go` | HTTP API over Unix socket |
-| `web/src/poller/probe-client.ts` | HTTP client for the probe (Unix socket or TCP) |
-| `web/src/poller/state-machine.ts` | normalizePowerMode, isSleep, per-device last-state tracker |
-| `web/src/poller/attribution.ts` | Group probe events → WakeAttribution[] with confidence rating |
-| `web/src/poller/loop.ts` | Poll loop — fetch /drives, registerDisk, detect transitions, insertWake, SSE |
-| `web/src/db/index.ts` | SQLite helpers — openMemoryDb() for tests, openDb() for prod |
-| `web/src/routes/api.ts` | Browser-facing REST + SSE |
-| `schema/schema.sql` | DB schema — disks keyed by serial, pool_memberships time-bounded |
+| `ts/web/src/poller/probe-client.ts` | HTTP client for the probe (Unix socket or TCP) |
+| `ts/web/src/poller/state-machine.ts` | normalizePowerMode, isSleep, per-device last-state tracker |
+| `ts/web/src/poller/attribution.ts` | Group probe events → WakeAttribution[] with confidence rating |
+| `ts/web/src/poller/loop.ts` | Poll loop — fetch /drives, registerDisk, detect transitions, insertWake, SSE |
+| `ts/web/src/db/index.ts` | SQLite helpers — openMemoryDb() for tests, openDb() for prod |
+| `ts/web/src/db/schema.sql` | DB schema — disks keyed by serial, pool_memberships time-bounded |
+| `ts/web/src/routes/api.ts` | Browser-facing REST + SSE |
+| `ts/shared/src/index.ts` | Shared TypeScript types (web + frontend) |
 
 ## Environment variables
 
