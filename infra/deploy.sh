@@ -20,7 +20,7 @@ HOST="${POSITIONAL[0]:-mynas}"
 REMOTE_DIR="/mnt/pool2/spinwatch"
 
 echo "==> Building production images..."
-docker compose -f docker-compose.yml -f docker-compose.build.yml build
+docker compose -f infra/docker-compose.yml -f infra/docker-compose.build.yml build
 
 IMAGES=(
   spinwatch-web:latest
@@ -29,17 +29,17 @@ IMAGES=(
 
 REMOTE_FILES=(
   spinwatch-images.tar.gz
-  docker-compose.yml
-  docker-compose.probe.yml
-  remote-load.sh
+  infra/docker-compose.yml
+  infra/docker-compose.probe.yml
+  infra/remote-load.sh
 )
 
 if $DEBUG; then
   echo "==> Building debug image..."
-  docker compose -f docker-compose.yml -f docker-compose.build.yml -f docker-compose.debug.yml build probe
+  docker compose -f infra/docker-compose.yml -f infra/docker-compose.build.yml -f infra/docker-compose.debug.yml build probe
 
   IMAGES+=(spinwatch-probe:debug)
-  REMOTE_FILES+=(docker-compose.debug.yml)
+  REMOTE_FILES+=(infra/docker-compose.debug.yml)
 fi
 
 echo "==> Saving images to spinwatch-images.tar.gz..."

@@ -1,0 +1,5 @@
+{
+  "name": "spinwatch-workspace",
+  "private": true,
+  "workspaces": ["web", "frontend", "shared"]
+}

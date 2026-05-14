@@ -1,0 +1,21 @@
+version: '3'
+
+includes:
+  probe: ./probe/Taskfile.yml
+  web:   ./ts/web/Taskfile.yml
+  front: ./ts/frontend/Taskfile.yml
+  infra: ./infra/Taskfile.yml
+
+tasks:
+  build:
+    desc: Build all services
+    deps: [probe:build, web:build, front:build]
+
+  test:
+    desc: Test all services
+    deps: [probe:test, web:test, front:test]
+
+  dev:
+    desc: Start full local stack (web + frontend hot-reload, no probe)
+    cmds:
+      - task: infra:dev
