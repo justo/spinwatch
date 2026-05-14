@@ -20,7 +20,7 @@ export function openDb(path: string): Database {
   const db = new Database(path, { create: true })
   db.exec('PRAGMA journal_mode = WAL')
   db.exec('PRAGMA foreign_keys = ON')
-  const schema = readFileSync(resolve(import.meta.dir, '../../../schema/schema.sql'), 'utf8')
+  const schema = readFileSync(resolve(import.meta.dir, 'schema.sql'), 'utf8')
   db.exec(schema)
   return db
 }
@@ -28,7 +28,7 @@ export function openDb(path: string): Database {
 export function openMemoryDb(): Database {
   const db = new Database(':memory:')
   db.exec('PRAGMA foreign_keys = ON')
-  const schema = readFileSync(resolve(import.meta.dir, '../../../schema/schema.sql'), 'utf8')
+  const schema = readFileSync(resolve(import.meta.dir, 'schema.sql'), 'utf8')
   db.exec(schema)
   return db
 }

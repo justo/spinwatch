@@ -1,0 +1,20 @@
+version: '3'
+
+tasks:
+  build:
+    desc: Type-check the web server
+    dir: ts/web
+    cmds:
+      - bunx tsc --noEmit
+
+  test:
+    desc: Run web server tests
+    dir: ts/web
+    cmds:
+      - bun test
+
+  dev:
+    desc: Start web server with hot reload (needs DB_PATH)
+    dir: ts/web
+    cmds:
+      - bun run --watch src/index.ts

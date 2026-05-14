@@ -1,5 +1,5 @@
 {
-  "name": "web",
+  "name": "@spinwatch/web",
   "module": "index.ts",
   "type": "module",
   "private": true,
@@ -11,6 +11,7 @@
     "typescript": "^5"
   },
   "dependencies": {
+    "@spinwatch/shared": "workspace:*",
     "hono": "^4.12.15"
   }
 }
