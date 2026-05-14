@@ -16,24 +16,27 @@ Running live on TrueNAS Scale 25.x with 5 drives.
 
 ## Remaining
 
-### Phase 5 — HDD power mode support DB
-Replace hand-maintained `web/src/specs.ts` with a checked-in `web/src/drivedb.yaml` seeded from smartctl's `drivedb.h`. Includes a one-time seed script and a periodic sync/diff script to surface upstream changes for review. See `docs/SPECS-BUILDTIME-DB.md` for the full spec.
+### Phase 5 - Data capture validation
+- [ ] Run the application for a while to flesh out the DB, then review it for details.
 
-### Phase 6 — Polish
-- [ ] Notifications — webhook (ntfy.sh, Pushover) on unexpected wakes
-- [ ] SMART health overlay — load cycle count trend on drive detail page
-- [ ] Export — CSV/JSON of wake events for a date range
-- [ ] Settings UI — page to edit config values (`poll_interval_seconds`, `fatrace_enabled`, `retention_days`, `attribution_window_seconds`) backed by the existing `GET/PUT /api/config` endpoint
-
-### Phase 8 — Release prep
-- [ ] Expected wake schedule — mark known-active windows; suppress alerts during backups etc.
-- [ ] TrueNAS catalog submission
-
-### Phase 7 — Frontend overhaul
+### Phase 6 — Frontend overhaul
 - [ ] Define app's pages and navigation structure
 - [ ] Redesign homepage
 - [ ] Implement Claude Design designs
 - [ ] Create robust interactive timeline component
+- [ ] Settings UI — page to edit config values (`poll_interval_seconds`, `fatrace_enabled`, `retention_days`, `attribution_window_seconds`) backed by the existing `GET/PUT /api/config` endpoint
+
+### Phase 7 — HDD power mode support DB
+Replace hand-maintained `web/src/specs.ts` with a checked-in `web/src/drivedb.yaml` seeded from smartctl's `drivedb.h`. Includes a one-time seed script and a periodic sync/diff script to surface upstream changes for review. See `docs/SPECS-BUILDTIME-DB.md` for the full spec.
+
+### Phase 8 — Polish
+- [ ] Notifications — webhook (ntfy.sh, Pushover) on unexpected wakes
+- [ ] SMART health overlay — load cycle count trend on drive detail page
+- [ ] Export — CSV/JSON of wake events for a date range
+- [ ] Expected wake schedule — mark known-active windows; suppress alerts during backups etc.
+
+### Phase 1000 — Release prep
+- [ ] TrueNAS catalog submission
 
 ---
 
