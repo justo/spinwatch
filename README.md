@@ -19,7 +19,7 @@ Two containers, one shared Unix socket volume:
 ```
 ┌─────────────────────────────────────────────────┐
 │  probe  (privileged)                            │
-│  CAP_SYS_ADMIN + CAP_SYS_RAWIO + /dev access   │
+│  CAP_SYS_ADMIN + CAP_SYS_RAWIO + /dev access    │
 │                                                 │
 │  • fanotify listener → sliding event window     │
 │  • smartctl / blkid / zfs list wrappers         │
@@ -58,16 +58,49 @@ On TrueNAS Scale: deploy via **Apps → Custom App**, pointing at this compose f
 
 ---
 
-## Development
+## Dev requirements
 
-See [PLAN.md](./PLAN.md) for the full phased build plan and current status.
+| Tool | Version | Purpose |
+|---|---|---|
+| [Go](https://go.dev/dl/) | 1.26+ | Build and test the probe |
+| [Bun](https://bun.sh) | latest | JS runtime, package manager, test runner for `ts/web` and `ts/frontend` |
+| [Docker](https://docs.docker.com/get-docker/) + Compose | v2+ | Build images; run the local dev stack |
+| [Task](https://taskfile.dev/installation/) | v3+ | Optional — convenience wrapper around the commands below |
+| [direnv](https://direnv.net/docs/installation.html) | latest | Optional — auto-loads `.env.local` secrets when you enter the repo |
+
+> The probe uses Linux-only syscalls (`fanotify`, `CAP_SYS_ADMIN`). It can only run inside a container or on a Linux host. On macOS you can build and test all three packages locally, but the probe will only execute inside Docker.
+
+Install JS dependencies once from the workspace root:
+
+```bash
+cd ts && bun install
+```
+
+## Development
 
 ```bash
 # Probe (Go)
-cd probe && go build ./cmd
+cd probe
+go build ./cmd
+go test ./...
 
-# App (Bun)
-cd web && bun run src/index.ts
+# Web server (Bun + Hono)
+cd ts/web
+bun test
+bun run src/index.ts        # needs DB_PATH env var; set PROBE_SOCKET to enable the poll loop
+
+# Frontend (Vite + React)
+cd ts/frontend
+bun run vitest run
+bun run dev                 # Vite dev server, proxies /api → localhost:3000
+```
+
+With Task installed, the above are wrapped as:
+
+```bash
+task build   # build all three
+task test    # test all three
+task dev     # start web + frontend with hot reload
 ```
 
 ---
