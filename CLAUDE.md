@@ -96,8 +96,21 @@ See `docs/REQUIREMENTS.md` for the full API spec.
 | `SPINWATCH_PORT` | `7070` | compose — host-facing port |
 | `LOG_LEVEL` | `info` | probe |
 
+## Issue tracking
+
+Project todos, bugs, and features are tracked as GitHub issues at **https://github.com/justo/spinwatch/issues**.
+
+Use the GitHub MCP tools to manage issues during sessions:
+- Look up existing issues before starting work on a known bug or feature
+- Reference issue numbers in commit messages (e.g. `fixes #2`, `closes #4`)
+- Open new issues for bugs or scope discovered mid-session rather than adding to local markdown files
+- Close issues via MCP when work is complete, or note partial progress in a comment
+
+Do not maintain separate task lists in memory files or markdown — GitHub issues are the source of truth.
+
 ## Guidelines
 
 - Give brief status updates when working on a long task; don't go silent for more than ~30 seconds.
 - NEVER commit or push automatically. Only when explicitly asked, and only once per request.
+- Commit messages must be concise — a short subject line plus at most one paragraph of body.
 - NEVER reference real pool names, device paths, hostnames, application names, or any other identifiers discovered through local testing (e.g. from inspecting the live DB or NAS output). Use fictional placeholders instead — `tank` is acceptable as a ZFS convention, but anything else (pool names, app container names, NAS hostnames, serial numbers, etc.) must use generic examples like `pool2`, `mypool`, `foobar`, or similar.
