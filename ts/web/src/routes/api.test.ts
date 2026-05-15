@@ -2,13 +2,15 @@ import { describe, test, expect, afterEach } from 'bun:test'
 import { Hono } from 'hono'
 import { openMemoryDb, registerDisk, insertState, insertWake } from '../db/index'
 import { EventStream } from '../stream'
+import { ProbeClient } from '../poller/probe-client'
 import { apiRoutes } from './api'
 
 function makeApp(probeSocket?: string) {
   const db = openMemoryDb()
   const stream = new EventStream()
+  const probe = probeSocket ? new ProbeClient({ socket: probeSocket }) : undefined
   const app = new Hono()
-  app.route('/api', apiRoutes(db, stream, probeSocket))
+  app.route('/api', apiRoutes(db, stream, probe))
   return { app, db, stream }
 }
 

@@ -74,6 +74,10 @@ export class ProbeClient {
     return this.get<ProbeEvent[]>('/events/query', params, signal)
   }
 
+  async sleep(device: string, signal?: AbortSignal): Promise<void> {
+    await this.post('/sleep', new URLSearchParams({ device }), signal)
+  }
+
   private async get<T>(path: string, query?: URLSearchParams, signal?: AbortSignal): Promise<T> {
     const q   = query && query.toString() ? `?${query.toString()}` : ''
     const url = this.socket ? `http://unix${path}${q}` : `${this.tcpUrl}${path}${q}`
@@ -95,6 +99,29 @@ export class ProbeClient {
         throw new Error(`probe ${path}: status ${resp.status}${body ? ` — ${body.trim()}` : ''}`)
       }
       return (await resp.json()) as T
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  private async post(path: string, query?: URLSearchParams, signal?: AbortSignal): Promise<void> {
+    const q   = query?.toString() ? `?${query.toString()}` : ''
+    const url = this.socket ? `http://unix${path}${q}` : `${this.tcpUrl}${path}${q}`
+
+    const ac = new AbortController()
+    const timer = setTimeout(() => ac.abort(), this.timeoutMs)
+    signal?.addEventListener('abort', () => ac.abort(), { once: true })
+
+    try {
+      const init: RequestInit & { unix?: string } = { method: 'POST', signal: ac.signal }
+      if (this.socket) init.unix = this.socket
+      if (this.tcpUrl && this.apiKey) init.headers = { 'X-API-Key': this.apiKey }
+      // @ts-ignore — Bun-specific unix socket option on fetch init
+      const resp = await fetch(url, init)
+      if (!resp.ok) {
+        const body = await resp.text().catch(() => '')
+        throw new Error(`probe ${path}: status ${resp.status}${body ? ` — ${body.trim()}` : ''}`)
+      }
     } finally {
       clearTimeout(timer)
     }
