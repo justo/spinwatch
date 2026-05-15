@@ -1,8 +1,9 @@
 import { Hono } from 'hono'
 import type { Database } from 'bun:sqlite'
 import type { EventStream } from '../stream'
+import type { ProbeClient } from '../poller/probe-client'
 
-export function apiRoutes(db: Database, stream: EventStream, probeSocket?: string) {
+export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient | null) {
   const app = new Hono()
 
   // Active disks: those with an open pool membership (left_at IS NULL).
@@ -204,21 +205,17 @@ export function apiRoutes(db: Database, stream: EventStream, probeSocket?: strin
     ).get(c.req.param('diskId')) as { device: string } | null
     if (!pm) return c.json({ error: 'disk not found or not active' }, 404)
 
-    if (!probeSocket) return c.json({ error: 'probe not configured' }, 503)
+    if (!probe) return c.json({ error: 'probe not configured' }, 503)
 
     try {
-      const resp = await fetch(
-        `http://unix/sleep?device=${encodeURIComponent(pm.device)}`,
-        // @ts-ignore — Bun-specific unix socket option
-        { method: 'POST', unix: probeSocket }
-      )
-      if (!resp.ok) {
-        const text = await resp.text()
-        return c.json({ error: text.trim() || 'probe sleep failed' }, 500)
-      }
+      await probe.sleep(pm.device)
       return c.json({ ok: true })
     } catch (e: any) {
-      return c.json({ error: e?.message ?? 'probe unreachable' }, 502)
+      const msg: string = e?.message ?? 'probe unreachable'
+      // ProbeClient throws "probe /sleep: status NNN — <body>" for non-OK probe responses.
+      const statusMatch = msg.match(/status \d{3}(?: — (.+))?$/)
+      if (statusMatch) return c.json({ error: statusMatch[1] || 'probe sleep failed' }, 500)
+      return c.json({ error: msg }, 502)
     }
   })
 

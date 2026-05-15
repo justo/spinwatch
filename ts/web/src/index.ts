@@ -32,7 +32,7 @@ if (probe) {
 
 const app = new Hono()
 app.get('/health', c => c.text('ok'))
-app.route('/api', apiRoutes(db, stream, process.env.PROBE_SOCKET))
+app.route('/api', apiRoutes(db, stream, probe))
 app.use('*', serveStatic({ root: './public' }))
 // SPA fallback: serve index.html for any unmatched GET (browser navigation)
 app.get('*', () => new Response(Bun.file('./public/index.html')))
