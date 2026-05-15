@@ -9,7 +9,7 @@ beforeEach(() => {
 })
 
 const base: Disk = {
-  id: 1, device: '/dev/sdb', label: 'artemis-1', pool: 'artemis',
+  id: 1, device: '/dev/sdb', label: 'drive-1', pool: 'tank',
   model: 'ST18000NT001', serial: 'WFN0XXXX', spec_id: 'seagate-exos',
   current_raw_state: 'STANDBY_Z', current_tier: 'sleep',
   last_state_change: Math.floor(Date.now() / 1000) - 120,

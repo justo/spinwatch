@@ -15,13 +15,13 @@ The API is served over a TCP port exposed on all interfaces, protected by an API
 The probe image must already be loaded into Docker on the NAS. Use `deploy.sh` from your dev machine — it builds the image and ships it along with both compose files:
 
 ```bash
-./deploy.sh [truenas-host]   # default host: freenas
+./deploy.sh [truenas-host]   # e.g. ./deploy.sh nas.local
 ```
 
 Then on the NAS:
 
 ```bash
-sudo /mnt/orpheus/spinwatch/remote-load.sh
+sudo /mnt/pool2/spinwatch/remote-load.sh
 ```
 
 ## Running
@@ -29,7 +29,7 @@ sudo /mnt/orpheus/spinwatch/remote-load.sh
 SSH into the NAS and run from the spinwatch directory:
 
 ```bash
-cd /mnt/orpheus/spinwatch
+cd /mnt/pool2/spinwatch
 
 API_KEY=mypassword docker compose -f docker-compose.probe.yml up -d
 ```

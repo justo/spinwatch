@@ -100,3 +100,4 @@ See `docs/REQUIREMENTS.md` for the full API spec.
 
 - Give brief status updates when working on a long task; don't go silent for more than ~30 seconds.
 - NEVER commit or push automatically. Only when explicitly asked, and only once per request.
+- NEVER reference real pool names, device paths, hostnames, application names, or any other identifiers discovered through local testing (e.g. from inspecting the live DB or NAS output). Use fictional placeholders instead — `tank` is acceptable as a ZFS convention, but anything else (pool names, app container names, NAS hostnames, serial numbers, etc.) must use generic examples like `pool2`, `mypool`, `foobar`, or similar.
