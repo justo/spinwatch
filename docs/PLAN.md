@@ -34,8 +34,10 @@ Replace hand-maintained `web/src/specs.ts` with a checked-in `web/src/drivedb.ya
 - [ ] SMART health overlay — load cycle count trend on drive detail page
 - [ ] Export — CSV/JSON of wake events for a date range
 - [ ] Expected wake schedule — mark known-active windows; suppress alerts during backups etc.
+- [ ] **Platform compatibility check** — probe validates all required commands and versions at startup (smartctl, blkid, zfs ≥ 2.3.2, zpool, fanotify kernel support). Results surface via `/health`. Web shows a prominent warning UI if probe is unreachable or reports compat failures — the UI still loads to display these diagnostics even with no probe running. Document minimum supported versions in REQUIREMENTS.md (TrueNAS Scale ≥ 25.04 / OpenZFS ≥ 2.3.2; 24.10 shipped a pre-stable 2.3 snapshot so JSON flags may be absent).
 
 ### Phase 1000 — Release prep
+- [ ] Scrub sensitive data from repo history — pool names, hostnames, serials, and app names from the developer's NAS appear in historical commits. Requires rewriting history (e.g. `git filter-repo`). Coordinate with any forks/clones before force-pushing.
 - [ ] TrueNAS catalog submission
 
 ---

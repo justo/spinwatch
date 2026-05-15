@@ -76,9 +76,9 @@ cd web && bun run src/index.ts
 
 | Device | Pool | Model family |
 |---|---|---|
-| /dev/sda | pool1 | HGST Deskstar NAS |
-| /dev/sdb | pool1 | HGST Deskstar NAS |
-| /dev/sdf | pool1 | HGST Deskstar NAS |
+| /dev/sda | pool2 | HGST Deskstar NAS |
+| /dev/sdb | pool2 | HGST Deskstar NAS |
+| /dev/sdf | pool2 | HGST Deskstar NAS |
 | /dev/sdd | tank | Seagate Exos ST16000NM000J |
 | /dev/sde | tank | Seagate Exos ST16000NM000J |
 

@@ -3,9 +3,27 @@ package drives
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"os/exec"
 	"strings"
 )
+
+// zfsMountOutput is the top-level structure returned by `zfs mount -j`.
+type zfsMountOutput struct {
+	OutputVersion zfsMountVersion       `json:"output_version"`
+	Datasets      map[string]zfsDataset `json:"datasets"`
+}
+
+type zfsMountVersion struct {
+	Command      string `json:"command"`
+	VersionMajor int    `json:"vers_major"`
+	VersionMinor int    `json:"vers_minor"`
+}
+
+type zfsDataset struct {
+	Mountpoint string `json:"mountpoint"`
+	Filesystem string `json:"filesystem"`
+}
 
 // DiscoverPools runs blkid and returns a map of device path → pool name
 // for all ZFS member devices found on the system.
@@ -17,26 +35,39 @@ func DiscoverPools() map[string]string {
 	return parseBlkidOutput(out)
 }
 
-// DiscoverWatchPaths returns all ZFS dataset mount points for all discovered
-// pools, derived from blkid + zfs list. Used to configure the fanotify watch
-// set and to validate event query path prefixes.
+// DiscoverWatchPaths returns the actually-mounted ZFS dataset paths for all
+// discovered pools, using `zfs mount -j`. Unlike `zfs list`, this reflects
+// live mount state — datasets configured with a mountpoint but not currently
+// mounted (e.g. after pool migration where two datasets share a mountpoint)
+// are correctly excluded.
 func DiscoverWatchPaths() []string {
 	pools := DiscoverPools()
 	poolSet := make(map[string]bool)
 	for _, pool := range pools {
 		poolSet[pool] = true
 	}
+
+	out, err := exec.Command("zfs", "mount", "-j").Output()
+	if err != nil || len(out) == 0 {
+		return nil
+	}
+
+	var result zfsMountOutput
+	if err := json.Unmarshal(out, &result); err != nil {
+		return nil
+	}
+
+	return watchPathsFromMount(result, poolSet)
+}
+
+// watchPathsFromMount filters a zfsMountOutput to mountpoints belonging to
+// the given pool set. Extracted for testing without exec.
+func watchPathsFromMount(result zfsMountOutput, pools map[string]bool) []string {
 	var paths []string
-	for pool := range poolSet {
-		out, err := exec.Command("zfs", "list", "-H", "-r", "-o", "mountpoint", pool).Output()
-		if err != nil {
-			continue
-		}
-		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-			mp := strings.TrimSpace(line)
-			if mp != "" && mp != "none" && mp != "-" {
-				paths = append(paths, mp)
-			}
+	for dataset, info := range result.Datasets {
+		pool, _, _ := strings.Cut(dataset, "/")
+		if pools[pool] && info.Mountpoint != "" {
+			paths = append(paths, info.Mountpoint)
 		}
 	}
 	return paths
