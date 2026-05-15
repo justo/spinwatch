@@ -108,7 +108,7 @@ CREATE INDEX IF NOT EXISTS idx_wake_events_lookup
 CREATE TABLE IF NOT EXISTS wake_attributions (
   id             INTEGER PRIMARY KEY,
   wake_event_id  INTEGER NOT NULL REFERENCES wake_events(id) ON DELETE CASCADE,
-  process_name   TEXT NOT NULL,                -- e.g. 'smbd', 'rsync', 'php-fpm' (Nextcloud container), 'syncthing'
+  process_name   TEXT NOT NULL,                -- e.g. 'smbd', 'rsync', 'php-fpm', 'myapp'
   pid            INTEGER,                      -- PID at time of write (may have exited)
   container_id   TEXT,                         -- Docker container id, if the PID was in one
   container_name TEXT,                         -- resolved Docker container name

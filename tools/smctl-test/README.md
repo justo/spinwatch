@@ -21,7 +21,7 @@ Linux 6.12 (TrueNAS 25.10.x). SpinWatch's daemon container ships smctl 7.5.
 ## Step 1 — Build the image on your Mac
 
 ```bash
-cd /Users/user/repositories/spinwatch
+cd /path/to/spinwatch
 docker build -t spinwatch-smctl:7.5 tools/smctl-test/
 ```
 
@@ -45,7 +45,7 @@ Docker Hub is the easiest path if you have an account. Otherwise, save/load:
 ```bash
 # On your Mac:
 docker save spinwatch-smctl:7.5 | gzip > /tmp/smctl75.tar.gz
-scp /tmp/smctl75.tar.gz <user>@nas.example.lan:~/smctl75.tar.gz
+scp /tmp/smctl75.tar.gz <user>@<nas-host>:~/smctl75.tar.gz
 
 # On TrueNAS (SSH):
 docker load < ~/smctl75.tar.gz
@@ -65,7 +65,7 @@ docker tag <your-dockerhub-user>/spinwatch-smctl:7.5 spinwatch-smctl:7.5
 ## Step 3 — Copy the validation script to TrueNAS
 
 ```bash
-scp tools/smctl-test/validate.sh <user>@nas.example.lan:~/validate-smctl.sh
+scp tools/smctl-test/validate.sh <user>@<nas-host>:~/validate-smctl.sh
 ```
 
 ## Step 4 — Run validation on TrueNAS
