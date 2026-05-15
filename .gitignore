@@ -30,6 +30,9 @@ captures/
 *.db-wal
 *.db-shm
 
+# Local secrets — never commit
+.env.local
+
 # Claude Code — local settings and temp worktrees (project settings go in .claude/settings.json)
 .claude/settings.local.json
 .claude/worktrees/
