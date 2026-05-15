@@ -305,12 +305,13 @@ function wakeStreamPayload(
   wokenAt: number,
   attrs: WakeAttribution[],
 ) {
-  const confOrder: Record<WakeAttribution['confidence'], number> = {
-    high: 0, medium: 1, low: 2, unknown: 3,
-  }
-  const primary = attrs.slice().sort(
-    (a, b) => (confOrder[a.confidence] - confOrder[b.confidence]) || (b.write_count - a.write_count)
-  )[0] ?? null
+  // The drive was sleeping; the process with the earliest first_write_at is the
+  // most likely waker (it touched the drive first). Post-wake responders (low
+  // confidence) are excluded — they reacted to the spinup, not caused it.
+  const primary = attrs
+    .filter(a => a.confidence !== 'low')
+    .sort((a, b) => a.first_write_at - b.first_write_at)
+    [0] ?? null
   return {
     disk_id:                diskId,
     device,
