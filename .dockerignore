@@ -1,0 +1,8 @@
+**/node_modules
+**/.git
+**/dist
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.tar.gz
+.env*
