@@ -22,6 +22,10 @@ export function openDb(path: string): Database {
   db.exec('PRAGMA foreign_keys = ON')
   const schema = readFileSync(resolve(import.meta.dir, 'schema.sql'), 'utf8')
   db.exec(schema)
+  // Migrate stale default: attribution_window_seconds was shipped as 5s, which
+  // is too narrow for a 30s poll interval and causes ~83% unattributed wakes.
+  // Only update the old default — user-set values are preserved.
+  db.exec(`UPDATE config SET value = '90' WHERE key = 'attribution_window_seconds' AND value = '5'`)
   return db
 }
 
