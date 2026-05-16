@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { Disk, Tier, DaemonStatus } from '../api'
 import { DriveCard } from '../components/DriveCard'
+import { PoolTimeline } from '../components/StateTimeline'
 import type { PendingState } from '../components/DriveCard'
 import { useEventStream } from '../hooks/useEventStream'
 
@@ -114,6 +115,7 @@ export default function Dashboard() {
           {pools.map(([pool, poolDisks]) => (
             <div key={pool} className="pool-column">
               <div className="pool-heading">{pool}</div>
+              <PoolTimeline diskIds={poolDisks.map(d => d.id)} />
               {poolMounted(pool, daemon) === false && <PoolAlert pool={pool} />}
               <div className="drive-list">
                 {poolDisks.map(disk => (

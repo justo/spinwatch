@@ -131,7 +131,6 @@ export function DriveCard({ disk, pendingState }: Props) {
       </div>
 
       <StateTimeline states={states} wakes={wakeTimestamps} windowMinutes={15} />
-      <StateTimeline states={states} wakes={wakeTimestamps} windowMinutes={120} />
       <StateTimeline states={states} wakes={wakeTimestamps} windowMinutes={1440} />
 
       <div style={{ marginTop: 8, display: 'flex', justifyContent: 'flex-end' }}>
