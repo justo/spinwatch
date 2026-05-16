@@ -106,6 +106,8 @@ Use the GitHub MCP tools to manage issues during sessions:
 - Open new issues for bugs or scope discovered mid-session rather than adding to local markdown files
 - Close issues via MCP when work is complete, or note partial progress in a comment
 
+If the GitHub MCP tool fails (auth error, timeout, etc.), **stop and ask the user what to do**. Do NOT fall back to the `gh` CLI or any other tool as a substitute.
+
 Do not maintain separate task lists in memory files or markdown — GitHub issues are the source of truth.
 
 ## Guidelines
