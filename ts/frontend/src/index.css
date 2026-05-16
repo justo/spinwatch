@@ -99,8 +99,10 @@ body {
   letter-spacing: 0.12em;
   color: var(--color-muted);
   padding-bottom: 10px;
-  margin-bottom: 16px;
   border-bottom: 1px solid var(--color-border);
+}
+.pool-timeline {
+  margin: 10px 0 16px;
 }
 .drive-list {
   display: flex;

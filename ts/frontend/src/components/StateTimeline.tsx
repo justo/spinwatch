@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import type { DiskState, Tier } from '../api'
+import { api } from '../api'
 import { useTimeFormat, fmtTimestamp } from '../hooks/useTimeFormat'
 
-const TIER_COLOR: Record<Tier, string> = {
+const TIER_COLOR: Record<Tier | 'mixed', string> = {
   spinning:  'var(--color-spinning)',
   low_power: 'var(--color-low-power)',
   sleep:     'var(--color-sleep)',
+  mixed:     '#f97316',
 }
 
 type Segment = { start: number; end: number; tier: Tier; raw_state: string }
@@ -124,6 +126,99 @@ export function StateTimeline({ states, wakes = [], windowMinutes = 1440 }: Prop
         {ticks.map(t => (
           <span key={t.pct} style={{ left: `${t.pct}%` }}>{t.label}</span>
         ))}
+      </div>
+    </div>
+  )
+}
+
+// ── Pool-level timeline ───────────────────────────────────────────────────────
+
+export type PoolSegment = { start: number; end: number; poolTier: Tier | 'mixed' }
+
+export function getTierAt(sorted: DiskState[], ts: number): Tier | null {
+  let lo = 0, hi = sorted.length - 1, idx = -1
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1
+    if (sorted[mid].recorded_at <= ts) { idx = mid; lo = mid + 1 }
+    else hi = mid - 1
+  }
+  return idx === -1 ? null : sorted[idx].tier
+}
+
+export function buildPoolSegments(diskStates: DiskState[][], windowStart: number, now: number): PoolSegment[] {
+  if (diskStates.length === 0) return []
+  const sorted = diskStates.map(s => [...s].sort((a, b) => a.recorded_at - b.recorded_at))
+
+  const points = new Set<number>([windowStart, now])
+  for (const states of sorted) {
+    for (const s of states) {
+      if (s.recorded_at > windowStart && s.recorded_at < now) points.add(s.recorded_at)
+    }
+  }
+
+  const ts = [...points].sort((a, b) => a - b)
+  const segs: PoolSegment[] = []
+  for (let i = 0; i < ts.length - 1; i++) {
+    const tiers = sorted.map(s => getTierAt(s, ts[i])).filter((t): t is Tier => t !== null)
+    if (tiers.length < sorted.length) continue
+    const allSame = tiers.every(t => t === tiers[0])
+    segs.push({ start: ts[i], end: ts[i + 1], poolTier: allSame ? tiers[0] : 'mixed' })
+  }
+  return segs
+}
+
+export function PoolTimeline({ diskIds, windowMinutes = 1440 }: { diskIds: number[]; windowMinutes?: number }) {
+  const { hour12 } = useTimeFormat()
+  const [diskStates, setDiskStates] = useState<DiskState[][]>([])
+  const svgRef = useRef<SVGSVGElement>(null)
+  const [minW, setMinW] = useState(0.5)
+
+  useEffect(() => {
+    if (diskIds.length === 0) return
+    const from = Math.floor(Date.now() / 1000) - windowMinutes * 60 - 3600
+    Promise.all(diskIds.map(id => api.getDiskStates(id, { from, limit: 2000 }))).then(setDiskStates)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [diskIds.join(','), windowMinutes])
+
+  useEffect(() => {
+    const el = svgRef.current
+    if (!el) return
+    const measure = () => { const w = el.getBoundingClientRect().width; if (w > 0) setMinW(100 / w) }
+    measure()
+    const obs = new ResizeObserver(measure)
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [])
+
+  const now         = Math.floor(Date.now() / 1000)
+  const windowSpan  = windowMinutes * 60
+  const windowStart = now - windowSpan
+  const segments    = buildPoolSegments(diskStates, windowStart, now)
+  const ticks       = getTicks(windowMinutes, windowStart, hour12)
+
+  return (
+    <div className="timeline pool-timeline">
+      <svg ref={svgRef} viewBox="0 0 100 10" preserveAspectRatio="none" height={10}>
+        <rect x="0" y="0" width="100" height="10" fill="var(--color-timeline-bg)" />
+        {segments.map((seg, i) => {
+          const x = ((seg.start - windowStart) / windowSpan) * 100
+          const w = ((seg.end - seg.start) / windowSpan) * 100
+          return (
+            <rect
+              key={i} x={x} y="0" width={Math.max(w, minW)} height="10"
+              fill={TIER_COLOR[seg.poolTier]}
+              data-tooltip-id="sw-timeline-tip"
+              data-tooltip-content={`${seg.poolTier} · ${fmtTimestamp(seg.start, hour12)} – ${fmtTimestamp(seg.end, hour12)}`}
+            />
+          )
+        })}
+        {ticks.slice(1, -1).map(t => (
+          <line key={t.pct} x1={t.pct} y1="0" x2={t.pct} y2="10"
+            stroke="var(--color-bg)" strokeWidth="1" vectorEffect="non-scaling-stroke" opacity="0.7" />
+        ))}
+      </svg>
+      <div className="timeline-axis">
+        {ticks.map(t => <span key={t.pct} style={{ left: `${t.pct}%` }}>{t.label}</span>)}
       </div>
     </div>
   )
