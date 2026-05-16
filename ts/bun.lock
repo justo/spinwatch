@@ -9,7 +9,6 @@
       "name": "@spinwatch/frontend",
       "version": "0.0.0",
       "dependencies": {
-        "@spinwatch/shared": "workspace:*",
         "react": "^19.2.5",
         "react-dom": "^19.2.5",
         "react-router-dom": "^7.14.2",
