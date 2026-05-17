@@ -4,6 +4,7 @@ import type { Disk, DaemonStatus } from '../api'
 import { DriveCard } from '../components/DriveCard'
 import { PoolTimeline } from '../components/StateTimeline'
 import { useStore, selectDrives, selectLastUpdated } from '../store'
+import { useShallow } from 'zustand/shallow'
 
 function poolMounted(pool: string, status: DaemonStatus | null): boolean | null {
   // null  → unknown (poll loop hasn't reported fatrace status yet)
@@ -40,7 +41,7 @@ function PoolAlert({ pool }: { pool: string }) {
 }
 
 export default function Dashboard() {
-  const drives      = useStore(selectDrives)
+  const drives      = useStore(useShallow(selectDrives))
   const lastUpdated = useStore(selectLastUpdated)
   const poolMap = useMemo(() => {
     const map = new Map<string, Disk[]>()
