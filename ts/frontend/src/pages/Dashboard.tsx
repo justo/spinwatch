@@ -1,10 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
-import type { Disk, Tier, DaemonStatus } from '../api'
+import type { Disk, DaemonStatus } from '../api'
 import { DriveCard } from '../components/DriveCard'
 import { PoolTimeline } from '../components/StateTimeline'
-import type { PendingState } from '../components/DriveCard'
-import { useEventStream } from '../hooks/useEventStream'
+import { useStore, selectDrives, selectLastUpdated } from '../store'
 
 function poolMounted(pool: string, status: DaemonStatus | null): boolean | null {
   // null  → unknown (poll loop hasn't reported fatrace status yet)
@@ -41,39 +40,28 @@ function PoolAlert({ pool }: { pool: string }) {
 }
 
 export default function Dashboard() {
-  const [disks, setDisks]               = useState<Disk[]>([])
-  const [pendingStates, setPendingStates] = useState<Record<number, PendingState>>({})
-  const [lastUpdated, setLastUpdated]   = useState<Date | null>(null)
-  const [daemon, setDaemon]             = useState<DaemonStatus | null>(null)
+  const drives      = useStore(selectDrives)
+  const lastUpdated = useStore(selectLastUpdated)
+  const poolMap = useMemo(() => {
+    const map = new Map<string, Disk[]>()
+    for (const disk of drives) {
+      const key = disk.pool ?? 'Unknown'
+      const bucket = map.get(key)
+      if (bucket) bucket.push(disk)
+      else map.set(key, [disk])
+    }
+    return map
+  }, [drives])
+  const [daemon, setDaemon] = useState<DaemonStatus | null>(null)
 
   useEffect(() => {
-    api.getDisks().then(d => { setDisks(d); setLastUpdated(new Date()) })
     api.getDaemonStatus().then(setDaemon).catch(() => {})
   }, [])
 
-  useEventStream({
-    state: (data) => {
-      const d = data as { disk_id: number; raw_state: string; tier: Tier; recorded_at: number }
-      setDisks(prev => prev.map(disk =>
-        disk.id === d.disk_id
-          ? { ...disk, current_raw_state: d.raw_state, current_tier: d.tier, last_state_change: d.recorded_at }
-          : disk
-      ))
-      setPendingStates(prev => ({ ...prev, [d.disk_id]: d }))
-      setLastUpdated(new Date())
-    },
-  })
+  const spinning = drives.filter(d => d.current_tier === 'spinning').length
+  const lowPower = drives.filter(d => d.current_tier === 'low_power').length
+  const sleeping = drives.filter(d => d.current_tier === 'sleep').length
 
-  const spinning = disks.filter(d => d.current_tier === 'spinning').length
-  const lowPower = disks.filter(d => d.current_tier === 'low_power').length
-  const sleeping = disks.filter(d => d.current_tier === 'sleep').length
-
-  const poolMap = new Map<string, Disk[]>()
-  for (const disk of disks) {
-    const pool = disk.pool ?? 'Unknown'
-    if (!poolMap.has(pool)) poolMap.set(pool, [])
-    poolMap.get(pool)!.push(disk)
-  }
   const pools = [...poolMap.entries()]
 
   return (
@@ -103,12 +91,12 @@ export default function Dashboard() {
         </div>
         <div className="stats-divider" />
         <div className="stat">
-          <span className="stat-value">{disks.length}</span>
+          <span className="stat-value">{drives.length}</span>
           <span className="stat-label">watched</span>
         </div>
       </div>
 
-      {disks.length === 0 ? (
+      {drives.length === 0 ? (
         <div className="loading">Waiting for drives…</div>
       ) : (
         <div className="pools-grid">
@@ -122,7 +110,6 @@ export default function Dashboard() {
                   <DriveCard
                     key={disk.id}
                     disk={disk}
-                    pendingState={pendingStates[disk.id]}
                   />
                 ))}
               </div>
