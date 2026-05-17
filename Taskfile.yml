@@ -15,7 +15,3 @@ tasks:
     desc: Test all services
     deps: [probe:test, web:test, front:test]
 
-  dev:
-    desc: Start full local stack (web + frontend hot-reload, no probe)
-    cmds:
-      - task: infra:dev
