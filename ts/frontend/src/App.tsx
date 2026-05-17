@@ -1,6 +1,9 @@
+import { useEffect } from 'react'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { Tooltip } from 'react-tooltip'
 import { TimeFormatProvider } from './hooks/useTimeFormat'
+import { useSseConnection } from './hooks/useSseConnection'
+import { useStore } from './store'
 import 'react-tooltip/dist/react-tooltip.css'
 import { Sidebar } from './components/Sidebar'
 import Dashboard from './pages/Dashboard'
@@ -11,6 +14,13 @@ import Settings  from './pages/Settings'
 import Debug     from './pages/Debug'
 
 export default function App() {
+  useSseConnection()
+  useEffect(() => {
+    useStore.getState().loadDrives().catch(() => {
+      useStore.getState().setConnectionError('Failed to load drives')
+    })
+  }, [])
+
   return (
     <TimeFormatProvider>
     <BrowserRouter>
