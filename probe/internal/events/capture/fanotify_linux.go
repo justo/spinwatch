@@ -14,14 +14,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const rediscoverInterval = 5 * time.Minute
+
 // Run starts the fanotify listener loop. Blocks until ctx is cancelled.
 // Requires CAP_SYS_ADMIN.
 func (r *Runner) Run(ctx context.Context) error {
-	if len(r.watchPaths) == 0 {
-		r.log.Warn("fanotify: no watch paths configured — attribution disabled")
-		<-ctx.Done()
-		return nil
-	}
 	fd, err := unix.FanotifyInit(
 		unix.FAN_CLOEXEC|unix.FAN_CLASS_NOTIF|unix.FAN_NONBLOCK,
 		unix.O_RDONLY|unix.O_LARGEFILE,
@@ -31,23 +28,9 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	defer unix.Close(fd)
 
-	marked := 0
-	for _, path := range r.watchPaths {
-		err := unix.FanotifyMark(fd,
-			unix.FAN_MARK_ADD|unix.FAN_MARK_FILESYSTEM,
-			unix.FAN_MODIFY|unix.FAN_CLOSE_WRITE,
-			unix.AT_FDCWD, path,
-		)
-		if err != nil {
-			r.log.Warn("fanotify_mark failed", "path", path, "err", err)
-		} else {
-			r.log.Info("fanotify watching", "path", path, "mode", "filesystem")
-			marked++
-		}
-	}
-	if marked == 0 {
-		return fmt.Errorf("fanotify: all mark attempts failed — bind mounts present?")
-	}
+	paths := r.discoverFn()
+	r.setPaths(paths)
+	r.applyPaths(fd, paths)
 
 	epfd, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)
 	if err != nil {
@@ -63,11 +46,22 @@ func (r *Runner) Run(ctx context.Context) error {
 
 	buf := make([]byte, 4096*16)
 	epevents := make([]unix.EpollEvent, 8)
+	rediscover := time.NewTicker(rediscoverInterval)
+	defer rediscover.Stop()
 
 	for {
 		if ctx.Err() != nil {
 			return nil
 		}
+
+		select {
+		case <-rediscover.C:
+			newPaths := r.discoverFn()
+			r.setPaths(newPaths)
+			r.applyPaths(fd, newPaths)
+		default:
+		}
+
 		n, err := unix.EpollWait(epfd, epevents, 250)
 		if err != nil {
 			if err == unix.EINTR {
@@ -86,6 +80,31 @@ func (r *Runner) Run(ctx context.Context) error {
 			return fmt.Errorf("fanotify read: %w", err)
 		}
 		r.processEvents(buf[:nr])
+	}
+}
+
+// applyPaths marks each path on the fanotify fd. FAN_MARK_FILESYSTEM is idempotent
+// for already-watched filesystems, so this is safe to call on each rediscovery.
+func (r *Runner) applyPaths(fd int, paths []string) {
+	if len(paths) == 0 {
+		r.log.Warn("fanotify: no watch paths — attribution will be empty until paths are available")
+		return
+	}
+	marked := 0
+	for _, path := range paths {
+		err := unix.FanotifyMark(fd,
+			unix.FAN_MARK_ADD|unix.FAN_MARK_FILESYSTEM,
+			unix.FAN_MODIFY|unix.FAN_CLOSE_WRITE,
+			unix.AT_FDCWD, path,
+		)
+		if err != nil {
+			r.log.Warn("fanotify_mark failed", "path", path, "err", err)
+		} else {
+			marked++
+		}
+	}
+	if marked > 0 {
+		r.log.Info("fanotify watching", "paths", paths, "marked", marked)
 	}
 }
 
