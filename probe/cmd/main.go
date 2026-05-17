@@ -40,13 +40,6 @@ func main() {
 		}
 	}
 
-	watchPaths := drives.DiscoverWatchPaths()
-	if len(watchPaths) == 0 {
-		log.Warn("no ZFS watch paths discovered — event attribution will be empty")
-	} else {
-		log.Info("discovered watch paths", "count", len(watchPaths), "paths", watchPaths)
-	}
-
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
 
@@ -61,7 +54,7 @@ func main() {
 
 	buf := events.NewBuffer(bufCap)
 	attributor := attribution.NewAttributor(resolver)
-	runner := capture.NewRunner(buf, watchPaths, attributor, log)
+	runner := capture.NewRunner(buf, drives.DiscoverWatchPaths, attributor, log)
 
 	go func() {
 		if err := runner.Run(ctx); err != nil && ctx.Err() == nil {
@@ -71,7 +64,7 @@ func main() {
 
 	srv := server.New(
 		buf,
-		func() []string { return watchPaths },
+		runner.WatchPaths,
 		allowlist,
 		drives.State,
 		drives.Inventory,
