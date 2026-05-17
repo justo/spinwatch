@@ -52,19 +52,11 @@ function formatDuration(seconds: number): string {
   return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`
 }
 
-export type PendingState = {
-  disk_id:     number
-  raw_state:   string
-  tier:        Tier
-  recorded_at: number
-}
-
 type Props = {
-  disk:          Disk
-  pendingState?: PendingState
+  disk: Disk
 }
 
-export function DriveCard({ disk, pendingState }: Props) {
+export function DriveCard({ disk }: Props) {
   const [states, setStates]           = useState<DiskState[]>([])
   const [wakeTimestamps, setWakeTimes] = useState<number[]>([])
   const fetchedRef  = useRef(false)
@@ -80,22 +72,24 @@ export function DriveCard({ disk, pendingState }: Props) {
     ]).then(([s, evs]) => {
       setStates(s)
       setWakeTimes(evs.map(ev => ev.woken_at))
+      if (s.length > 0) {
+        lastSeenTs.current = Math.max(...s.map(st => st.recorded_at))
+      }
     })
   }, [disk.id])
 
   useEffect(() => {
-    if (!pendingState) return
-    if (pendingState.disk_id !== disk.id) return
-    if (pendingState.recorded_at <= lastSeenTs.current) return
-    lastSeenTs.current = pendingState.recorded_at
+    if (!disk.last_state_change || !disk.current_raw_state || !disk.current_tier) return
+    if (disk.last_state_change <= lastSeenTs.current) return
+    lastSeenTs.current = disk.last_state_change
     setStates(prev => [...prev, {
-      id:          -pendingState.recorded_at,
+      id:          -disk.last_state_change!,
       disk_id:     disk.id,
-      raw_state:   pendingState.raw_state,
-      tier:        pendingState.tier,
-      recorded_at: pendingState.recorded_at,
+      raw_state:   disk.current_raw_state!,
+      tier:        disk.current_tier!,
+      recorded_at: disk.last_state_change!,
     }])
-  }, [pendingState, disk.id])
+  }, [disk.last_state_change, disk.current_raw_state, disk.current_tier, disk.id])
 
   const tier = disk.current_tier ?? 'sleep'
   const sinceSeconds = disk.last_state_change
