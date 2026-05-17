@@ -1,6 +1,7 @@
 #!/bin/bash
-# Usage: ./deploy.sh [--debug] [truenas-host]
+# Usage: ./deploy.sh [--prod] [--debug] [truenas-host]
 #
+#   --prod    build production images (minified frontend); default is dev (unminified + source maps)
 #   --debug   also build and ship a Delve debug image (spinwatch-probe:debug tag)
 #             Adds a debug port to docker-compose.debug.yml on the NAS.
 #
@@ -8,10 +9,12 @@
 # Container management is via TrueNAS App UI — no docker compose up.
 set -euo pipefail
 
+PROD=false
 DEBUG=false
 POSITIONAL=()
 for arg in "$@"; do
   case "$arg" in
+    --prod)  PROD=true ;;
     --debug) DEBUG=true ;;
     *)       POSITIONAL+=("$arg") ;;
   esac
@@ -19,8 +22,15 @@ done
 HOST="${POSITIONAL[0]:-freenas}"
 REMOTE_DIR="/mnt/orpheus/spinwatch"
 
-echo "==> Building production images..."
-docker compose -f infra/docker-compose.yml -f infra/docker-compose.build.yml build
+if $PROD; then
+  echo "==> Building production images..."
+  docker compose -f infra/docker-compose.yml -f infra/docker-compose.build.yml build
+else
+  echo "==> Building dev images (unminified frontend, source maps)..."
+  docker compose -f infra/docker-compose.yml \
+    -f infra/docker-compose.build.yml \
+    -f infra/docker-compose.build.dev.yml build
+fi
 
 IMAGES=(
   spinwatch-web:latest

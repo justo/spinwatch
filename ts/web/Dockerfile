@@ -1,18 +1,25 @@
 FROM --platform=linux/amd64 oven/bun:1-alpine AS frontend-builder
-WORKDIR /frontend
-COPY ts/frontend/package.json ts/frontend/bun.lock* ./
+ARG FRONTEND_BUILD_SCRIPT=build
+WORKDIR /workspace
+COPY ts/package.json ts/bun.lock ./
+COPY ts/frontend/package.json frontend/
+COPY ts/shared/package.json shared/
+COPY ts/web/package.json web/
 RUN bun install --frozen-lockfile
-COPY ts/frontend/ .
-RUN bun run build
+COPY ts/frontend/ frontend/
+RUN cd frontend && bun run ${FRONTEND_BUILD_SCRIPT}
 
 FROM --platform=linux/amd64 oven/bun:1-alpine AS server
-WORKDIR /app
-COPY ts/web/package.json ts/web/bun.lock* ./
+WORKDIR /workspace
+COPY ts/package.json ts/bun.lock ./
+COPY ts/web/package.json web/
+COPY ts/shared/package.json shared/
+COPY ts/frontend/package.json frontend/
 RUN bun install --frozen-lockfile --production
-COPY ts/web/src ./src
-COPY --from=frontend-builder /frontend/dist ./public
+COPY ts/web/src ./web/src
+COPY --from=frontend-builder /workspace/frontend/dist ./public
 
 ENV PORT=3000
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s CMD wget -qO- http://localhost:3000/health || exit 1
-ENTRYPOINT ["bun", "run", "src/index.ts"]
+ENTRYPOINT ["bun", "run", "web/src/index.ts"]
