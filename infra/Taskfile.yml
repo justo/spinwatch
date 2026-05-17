@@ -16,7 +16,7 @@ tasks:
     cmds:
       - bash infra/deploy.sh --prod {{.CLI_ARGS}}
 
-  deploy-debug:
-    desc: Build dev images + ship with Delve debug probe image
+  deploy-probe-debug:
+    desc: Build dev images + ship with Delve debug probe image for remote Go debugging
     cmds:
       - bash infra/deploy.sh --debug {{.CLI_ARGS}}
