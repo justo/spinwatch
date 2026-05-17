@@ -1,0 +1,13 @@
+# Dev build overlay — unminified frontend with source maps.
+# Layered on top of docker-compose.build.yml; never shipped to the NAS.
+#
+# Usage:
+#   docker compose -f infra/docker-compose.yml \
+#                  -f infra/docker-compose.build.yml \
+#                  -f infra/docker-compose.build.dev.yml build
+
+services:
+  web:
+    build:
+      args:
+        FRONTEND_BUILD_SCRIPT: build:dev
