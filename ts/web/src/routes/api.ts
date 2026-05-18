@@ -1,4 +1,6 @@
 import { Hono } from 'hono'
+import path from 'path'
+import { existsSync } from 'fs'
 import type { Database } from 'bun:sqlite'
 import type { EventStream } from '../stream'
 import type { ProbeClient } from '../poller/probe-client'
@@ -217,6 +219,62 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
       if (statusMatch) return c.json({ error: statusMatch[1] || 'probe sleep failed' }, 500)
       return c.json({ error: msg }, 502)
     }
+  })
+
+  // Probe log files — read newest-first with cursor-based pagination.
+  // Response: { entries: LogEntry[], has_more: boolean }
+  // Query params: limit (default 100, max 500), before (Unix ms, exclusive), level (filter)
+  app.get('/probe/logs', async c => {
+    const logDir = process.env.LOG_DIR ?? ''
+    if (!logDir) return c.json({ entries: [], has_more: false })
+
+    const limit = Math.min(parseInt(c.req.query('limit') ?? '100', 10) || 100, 500)
+    const beforeRaw = c.req.query('before')
+    const before = beforeRaw ? parseInt(beforeRaw, 10) : null
+    const levelFilter = c.req.query('level')?.toLowerCase() || null
+
+    const base  = path.join(logDir, 'probe.log')
+    const candidates = [base, base + '.1', base + '.2', base + '.3']
+    const files = candidates.filter(f => existsSync(f))
+
+    const BASE_KEYS = new Set(['time', 'level', 'msg'])
+    type LogEntry = { time: number; level: string; msg: string; attrs?: Record<string, unknown> }
+
+    function parseLine(line: string): LogEntry | null {
+      try {
+        const e = JSON.parse(line) as Record<string, unknown>
+        const timeMs = new Date(e.time as string).getTime()
+        if (!isFinite(timeMs)) return null
+        const attrs = Object.fromEntries(Object.entries(e).filter(([k]) => !BASE_KEYS.has(k)))
+        return {
+          time:  timeMs,
+          level: ((e.level as string) ?? 'INFO').toUpperCase(),
+          msg:   (e.msg as string) ?? '',
+          ...(Object.keys(attrs).length > 0 ? { attrs } : {}),
+        }
+      } catch { return null }
+    }
+
+    const results: LogEntry[] = []
+    let done = false
+
+    for (const file of files) {
+      if (done) break
+      const text = await Bun.file(file).text().catch(() => '')
+      const lines = text.split('\n')
+      for (let i = lines.length - 1; i >= 0; i--) {
+        const line = lines[i]?.trim()
+        if (!line) continue
+        const entry = parseLine(line)
+        if (!entry) continue
+        if (before !== null && entry.time >= before) continue
+        if (levelFilter && entry.level.toLowerCase() !== levelFilter) continue
+        results.push(entry)
+        if (results.length > limit) { done = true; break }
+      }
+    }
+
+    return c.json({ entries: results.slice(0, limit), has_more: results.length > limit })
   })
 
   app.get('/stream', c => {
