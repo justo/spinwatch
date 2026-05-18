@@ -1,20 +1,33 @@
 version: '3'
 
 tasks:
+  drivedb:build:
+    desc: Generate src/drivedb.generated.ts from src/drivedb.yaml
+    dir: ts/web
+    sources:
+      - src/drivedb.yaml
+    generates:
+      - src/drivedb.generated.ts
+    cmds:
+      - bun scripts/build-drivedb.ts
+
   build:
     desc: Type-check the web server
     dir: ts/web
+    deps: [drivedb:build]
     cmds:
       - bunx tsc --noEmit
 
   test:
     desc: Run web server tests
     dir: ts/web
+    deps: [drivedb:build]
     cmds:
       - bun test
 
   dev:
     desc: Start web server with hot reload (needs DB_PATH)
     dir: ts/web
+    deps: [drivedb:build]
     cmds:
       - bun run --watch src/index.ts
