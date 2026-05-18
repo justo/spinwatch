@@ -6,6 +6,9 @@ out
 dist
 *.tgz
 
+# generated files (rebuild with `bun scripts/build-drivedb.ts`)
+src/drivedb.generated.ts
+
 # code coverage
 coverage
 *.lcov
