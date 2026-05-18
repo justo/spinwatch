@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test'
-import { matchSpec, resolveTier } from './specs'
+import { matchSpec, resolveTier, resolveVariant } from './specs'
 
 describe('matchSpec', () => {
   test('matches Seagate Exos by model string', () => {
@@ -78,5 +78,76 @@ describe('resolveTier — fallback', () => {
   test('unrecognised state string → sleep', () => {
     const spec = matchSpec('ST18000NT001')
     expect(resolveTier('UNKNOWN_STATE', spec)).toBe('sleep')
+  })
+})
+
+describe('resolveVariant', () => {
+  test('returns null for a spec with no variants', () => {
+    const spec = matchSpec('ST18000NT001')  // seagate-exos — no variants in YAML
+    expect(resolveVariant('ST18000NT001', spec)).toBeNull()
+  })
+
+  test('returns null for null or undefined model', () => {
+    const spec = matchSpec('HGST HDN724040ALE614')
+    expect(resolveVariant(null, spec)).toBeNull()
+    expect(resolveVariant(undefined, spec)).toBeNull()
+  })
+
+  test('returns matching variant for HGST HDN724040ALE614', () => {
+    const spec = matchSpec('HGST HDN724040ALE614')
+    const variant = resolveVariant('HGST HDN724040ALE614', spec)
+    expect(variant).not.toBeNull()
+    expect(variant?.rpm).toBe(7200)
+    expect(variant?.source).toBe('datasheet')
+    expect(variant?.wattage?.['ACTIVE']).toBe(5.4)
+    expect(variant?.wattage?.['IDLE']).toBe(4.1)
+    expect(variant?.wattage?.['STANDBY']).toBe(0.7)
+  })
+
+  test('returns different variant for HGST HDN726060ALE614', () => {
+    const spec = matchSpec('HGST HDN726060ALE614')
+    const variant = resolveVariant('HGST HDN726060ALE614', spec)
+    expect(variant).not.toBeNull()
+    expect(variant?.wattage?.['ACTIVE']).toBe(6.2)
+  })
+
+  test('returns null when model matches spec but no variant regex matches', () => {
+    const spec = matchSpec('HGST HDN999999ALE614')
+    const variant = resolveVariant('HGST HDN999999ALE614', spec)
+    expect(variant).toBeNull()
+  })
+})
+
+describe('state notes', () => {
+  test('IDLE_A on seagate-exos has a note', () => {
+    const spec = matchSpec('ST18000NT001')
+    expect(spec.states['IDLE_A']?.note).toContain('Load_Cycle_Count')
+  })
+
+  test('ACTIVE on seagate-exos has no note', () => {
+    const spec = matchSpec('ST18000NT001')
+    expect(spec.states['ACTIVE']?.note).toBeUndefined()
+  })
+
+  test('IDLE on hgst-deskstar-nas has a note about APM', () => {
+    const spec = matchSpec('HGST HDN726040ALE614')
+    expect(spec.states['IDLE']?.note).toContain('APM')
+  })
+})
+
+describe('drive-level notes', () => {
+  test('seagate-exos has drive-level notes mentioning EPC', () => {
+    const spec = matchSpec('ST18000NT001')
+    expect(spec.notes).toContain('EPC')
+  })
+
+  test('wd-red-pro has no drive-level notes', () => {
+    const spec = matchSpec('WD4003FFBX')
+    expect(spec.notes).toBeUndefined()
+  })
+
+  test('generic has drive-level notes', () => {
+    const spec = matchSpec('TOTALLY-UNKNOWN-DRIVE')
+    expect(spec.notes).toContain('Fallback')
   })
 })
