@@ -26,13 +26,13 @@ web    (unprivileged)   poll loop + SQLite + REST/SSE + frontend static files
 
 Project todos, bugs, and features are tracked as GitHub issues at **https://github.com/justo/spinwatch/issues**.
 
-Use the GitHub MCP tools to manage issues during sessions:
+Use the `gh` CLI to manage issues during sessions:
 - Look up existing issues before starting work on a known bug or feature
 - Reference issue numbers in commit messages (e.g. `fixes #2`, `closes #4`)
 - Open new issues for bugs or scope discovered mid-session rather than adding to local markdown files
-- Close issues via MCP when work is complete, or note partial progress in a comment
+- Close issues via `gh` when work is complete, or note partial progress in a comment
 
-If the GitHub MCP tool fails (auth error, timeout, etc.), **stop and ask the user what to do**. Do NOT fall back to the `gh` CLI or any other tool as a substitute.
+If the `gh` CLI fails (auth error, timeout, etc.), **stop and ask the user what to do**. Do not fall back to any other tool.
 
 Do not maintain separate task lists in memory files or markdown — GitHub issues are the source of truth.
 
