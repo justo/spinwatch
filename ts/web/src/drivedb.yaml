@@ -1,0 +1,106 @@
+# ts/web/src/drivedb.yaml
+# Human-editable drive database. Run `bun scripts/build-drivedb.ts` after editing.
+# See docs/superpowers/specs/2026-05-17-hdddb-power-state-design.md for schema details.
+# Entries are matched in order — first match wins. generic must be last.
+
+- id: seagate-exos
+  name: "Seagate Exos"
+  match: "^ST\\d+N[MTE]"
+  power_mgmt: epc
+  states:
+    ACTIVE:    { tier: spinning }
+    IDLE_A:    { tier: spinning, note: "Full RPM, electronics dimmed (EPC 0x81). Transitions to/from IDLE_B accumulate Load_Cycle_Count — monitor with smartctl -A." }
+    IDLE_B:    { tier: spinning, note: "Full RPM, heads on ramp (EPC 0x82)." }
+    IDLE_C:    { tier: low_power }
+    STANDBY_Y: { tier: sleep }
+    STANDBY:   { tier: sleep }
+    STANDBY_Z: { tier: sleep }
+    SLEEP:     { tier: sleep }
+  notes: >
+    EPC only — APM not supported. hdparm -C returns 'unknown'; use
+    smartctl -n standby for state checks. STANDBY_Y/Z distinction requires
+    smartmontools >= 7.5.
+
+- id: seagate-ironwolf
+  name: "Seagate IronWolf / IronWolf Pro"
+  match: "^ST\\d+VN"
+  power_mgmt: epc
+  states:
+    ACTIVE:    { tier: spinning }
+    IDLE_A:    { tier: spinning }
+    IDLE_B:    { tier: spinning }
+    IDLE_C:    { tier: low_power }
+    STANDBY_Y: { tier: sleep }
+    STANDBY:   { tier: sleep }
+    STANDBY_Z: { tier: sleep }
+    SLEEP:     { tier: sleep }
+  notes: "EPC only (PowerChoice feature). STANDBY_Y/Z distinction requires smartmontools >= 7.5."
+
+- id: hgst-deskstar-nas
+  name: "HGST Deskstar NAS"
+  match: "HGST\\s+HDN"
+  power_mgmt: apm
+  states:
+    ACTIVE:  { tier: spinning }
+    IDLE:
+      tier: spinning
+      note: "APM idle — heads may be parked by APM but spindle runs at full RPM. No low_power tier is reachable on this model."
+    STANDBY: { tier: sleep }
+    SLEEP:   { tier: sleep }
+  notes: >
+    APM-only drive (ACS-2). EPC sub-states do not apply.
+    APM level set via hdparm -B or TrueNAS Storage → Disks APM setting.
+  variants:
+    - match: "HGST HDN724040ALE6[0-9]{2}"
+      rpm: 7200
+      source: datasheet
+      wattage: { ACTIVE: 5.4, IDLE: 4.1, STANDBY: 0.7 }
+    - match: "HGST HDN726060ALE6[0-9]{2}"
+      rpm: 7200
+      source: datasheet
+      wattage: { ACTIVE: 6.2, IDLE: 4.8, STANDBY: 0.8 }
+
+- id: wd-red-pro
+  name: "WD Red Pro"
+  match: "^WD\\d+(EFBX|FFBX)"
+  power_mgmt: epc
+  states:
+    ACTIVE:    { tier: spinning }
+    IDLE_A:    { tier: spinning }
+    IDLE_B:    { tier: spinning }
+    IDLE_C:    { tier: low_power }
+    STANDBY_Y: { tier: sleep }
+    STANDBY:   { tier: sleep }
+    STANDBY_Z: { tier: sleep }
+    SLEEP:     { tier: sleep }
+
+- id: wd-gold
+  name: "WD Gold / Ultrastar DC HC"
+  match: "^(WD\\d+F[YB]YZ|WDC?\\s*HC)"
+  power_mgmt: both
+  states:
+    ACTIVE:    { tier: spinning }
+    IDLE:      { tier: spinning }
+    IDLE_A:    { tier: spinning }
+    IDLE_B:    { tier: spinning }
+    IDLE_C:    { tier: low_power }
+    STANDBY_Y: { tier: sleep }
+    STANDBY:   { tier: sleep }
+    STANDBY_Z: { tier: sleep }
+    SLEEP:     { tier: sleep }
+
+- id: generic
+  name: "Generic / Unknown Drive"
+  match: ".*"
+  power_mgmt: unknown
+  states:
+    ACTIVE:    { tier: spinning }
+    IDLE:      { tier: spinning }
+    IDLE_A:    { tier: spinning }
+    IDLE_B:    { tier: spinning }
+    IDLE_C:    { tier: low_power }
+    STANDBY_Y: { tier: sleep }
+    STANDBY:   { tier: sleep }
+    STANDBY_Z: { tier: sleep }
+    SLEEP:     { tier: sleep }
+  notes: "Fallback entry — no model-specific data. Tier mapping follows ATA spec defaults."
