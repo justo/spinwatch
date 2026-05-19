@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { api } from '../api'
 import type { WakeEvent, WakeAttribution } from '../api'
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat'
+import { useStore } from '../store'
 
 const CONF_COLOR: Record<string, string> = {
   high:    'var(--color-spinning)',
@@ -33,6 +34,7 @@ function AttrRow({ a }: { a: WakeAttribution }) {
 
 export default function Events() {
   const { hour12 }              = useTimeFormat()
+  const latestWake              = useStore(s => s.latestWakeEvent)
   const [events, setEvents]     = useState<WakeEvent[]>([])
   const [loading, setLoading]   = useState(true)
   const [expanded, setExpanded] = useState<number | null>(null)
@@ -41,6 +43,11 @@ export default function Events() {
   useEffect(() => {
     api.getEvents({ limit: 200 }).then(e => { setEvents(e); setLoading(false) })
   }, [])
+
+  useEffect(() => {
+    if (latestWake === null) return
+    setEvents(prev => prev.length > 0 && prev[0].id === latestWake.id ? prev : [latestWake, ...prev])
+  }, [latestWake])
 
   function toggle(id: number) {
     if (expanded === id) { setExpanded(null); return }
@@ -85,9 +92,8 @@ export default function Events() {
                 const attrs  = attrCache[e.id]
                 const conf   = e.attribution_confidence ?? 'unknown'
                 return (
-                  <>
+                  <Fragment key={e.id}>
                     <tr
-                      key={e.id}
                       onClick={() => toggle(e.id)}
                       style={{ cursor: 'pointer', userSelect: 'none' }}
                       title="Click to expand all attributions"
@@ -126,7 +132,7 @@ export default function Events() {
                         attrs.map(a => <AttrRow key={a.id} a={a} />)
                       )
                     )}
-                  </>
+                  </Fragment>
                 )
               })}
             </tbody>
