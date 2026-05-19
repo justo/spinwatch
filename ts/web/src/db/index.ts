@@ -132,7 +132,7 @@ export function insertWake(db: Database, payload: {
   device: string
   woken_at?: number
   attributions?: WakeAttribution[]
-}): { diskId: number; wokenAt: number } {
+}): { diskId: number; wokenAt: number; wakeEventId: number } {
   const diskId = getDiskIdByDevice(db, payload.device)
   if (diskId === null) throw new Error(`unknown device: ${payload.device}`)
 
@@ -156,7 +156,7 @@ export function insertWake(db: Database, payload: {
         )
       }
     }
-    return { diskId, wokenAt }
+    return { diskId, wokenAt, wakeEventId }
   })()
 }
 
