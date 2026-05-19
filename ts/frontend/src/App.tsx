@@ -12,6 +12,7 @@ import Drives    from './pages/Drives'
 import Timeline  from './pages/Timeline'
 import Settings  from './pages/Settings'
 import Debug     from './pages/Debug'
+import Logs      from './pages/Logs'
 
 export default function App() {
   useSseConnection()
@@ -33,6 +34,7 @@ export default function App() {
             <Route path="/drives"   element={<Drives />}    />
             <Route path="/timeline" element={<Timeline />}  />
             <Route path="/settings" element={<Settings />}  />
+            <Route path="/logs"     element={<Logs />}      />
             <Route path="/debug"    element={<Debug />}     />
           </Routes>
         </div>
