@@ -71,6 +71,18 @@ export type Stats = {
   top_waker_7d: { container_name: string; wake_count: number } | null
 }
 
+export type ProbeLog = {
+  time: number
+  level: string  // "DEBUG" | "INFO" | "WARN" | "ERROR"
+  msg: string
+  attrs?: Record<string, unknown>
+}
+
+export type LogsPage = {
+  entries: ProbeLog[]
+  has_more: boolean
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init)
   if (!res.ok) throw new Error(`${init?.method ?? 'GET'} ${path}: ${res.status}`)
@@ -106,4 +118,12 @@ export const api = {
     }),
   sleepDrive: (diskId: number) =>
     request<{ ok: boolean }>(`/api/control/sleep/${diskId}`, { method: 'POST' }),
+  getLogs: (params?: { limit?: number; before?: number; level?: string }) => {
+    const q = new URLSearchParams()
+    if (params?.limit !== undefined) q.set('limit', String(params.limit))
+    if (params?.before !== undefined) q.set('before', String(params.before))
+    if (params?.level) q.set('level', params.level)
+    const qs = q.toString()
+    return request<LogsPage>(`/api/probe/logs${qs ? '?' + qs : ''}`)
+  },
 }

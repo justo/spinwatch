@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -13,11 +15,14 @@ import (
 	"github.com/justo/spinwatch/probe/internal/events"
 	"github.com/justo/spinwatch/probe/internal/events/attribution"
 	"github.com/justo/spinwatch/probe/internal/events/capture"
+	"github.com/justo/spinwatch/probe/internal/logfile"
 	"github.com/justo/spinwatch/probe/internal/server"
 )
 
 func main() {
-	log := newLogger()
+	logDir := envOr("LOG_DIR", "")
+	log, logCloser := newLogger(logDir)
+	defer logCloser.Close()
 	log.Info("probe starting")
 
 	socketPath := envOr("SOCKET_PATH", "/run/spinwatch/probe.sock")
@@ -90,10 +95,25 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
-func newLogger() *slog.Logger {
+func newLogger(logDir string) (*slog.Logger, io.Closer) {
 	level := slog.LevelInfo
 	if os.Getenv("LOG_LEVEL") == "debug" {
 		level = slog.LevelDebug
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
+	opts := &slog.HandlerOptions{Level: level}
+
+	if logDir == "" {
+		return slog.New(slog.NewJSONHandler(os.Stdout, opts)), io.NopCloser(nil)
+	}
+
+	logPath := filepath.Join(logDir, "probe.log")
+	rw, err := logfile.Open(logPath, 5<<20, 3) // 5 MB per file, 3 backups
+	if err != nil {
+		l := slog.New(slog.NewJSONHandler(os.Stdout, opts))
+		l.Warn("probe log file unavailable, logging to stdout only", "path", logPath, "err", err)
+		return l, io.NopCloser(nil)
+	}
+
+	w := io.MultiWriter(os.Stdout, rw)
+	return slog.New(slog.NewJSONHandler(w, opts)), rw
 }
