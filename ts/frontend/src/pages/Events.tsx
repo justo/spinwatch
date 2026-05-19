@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { api } from '../api'
 import type { WakeEvent, WakeAttribution } from '../api'
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat'
-import { useStore, selectWakeSignal } from '../store'
+import { useStore } from '../store'
 
 const CONF_COLOR: Record<string, string> = {
   high:    'var(--color-spinning)',
@@ -34,16 +34,20 @@ function AttrRow({ a }: { a: WakeAttribution }) {
 
 export default function Events() {
   const { hour12 }              = useTimeFormat()
-  const wakeSignal              = useStore(selectWakeSignal)
+  const latestWake              = useStore(s => s.latestWakeEvent)
   const [events, setEvents]     = useState<WakeEvent[]>([])
   const [loading, setLoading]   = useState(true)
   const [expanded, setExpanded] = useState<number | null>(null)
   const [attrCache, setAttrCache] = useState<Record<number, WakeAttribution[]>>({})
 
   useEffect(() => {
-    setLoading(true)
     api.getEvents({ limit: 200 }).then(e => { setEvents(e); setLoading(false) })
-  }, [wakeSignal])
+  }, [])
+
+  useEffect(() => {
+    if (latestWake === null) return
+    setEvents(prev => prev.length > 0 && prev[0].id === latestWake.id ? prev : [latestWake, ...prev])
+  }, [latestWake])
 
   function toggle(id: number) {
     if (expanded === id) { setExpanded(null); return }
