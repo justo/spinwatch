@@ -223,20 +223,25 @@ export function startPoller(opts: PollerOptions): PollerHandle {
       : []
 
     let wokenAt: number
+    let wakeEventId: number
     try {
       const result = insertWake(opts.db, {
         device:       tr.device,
         woken_at:     ts,
         attributions: attrs,
       })
-      wokenAt = result.wokenAt
+      wokenAt     = result.wokenAt
+      wakeEventId = result.wakeEventId
     } catch (e) {
       log.warn('insertWake failed', { device: tr.device, err: errString(e) })
       return
     }
 
+    const diskRow = opts.db.prepare('SELECT label FROM disks WHERE id = ?').get(diskId) as { label: string | null } | null
+    const label   = diskRow?.label ?? null
+
     log.info('drive woke', { device: tr.device, attributions: attrs.length })
-    opts.stream.emit('wake', wakeStreamPayload(diskId, tr.device, wokenAt, attrs))
+    opts.stream.emit('wake', wakeStreamPayload(wakeEventId, diskId, tr.device, label, drive.pool ?? null, wokenAt, attrs))
   }
 
   start()
@@ -297,11 +302,12 @@ async function fetchAttributions(
   return buildAttributions(events, wakeAt, windowSeconds, pool)
 }
 
-// wakeStreamPayload mirrors the SSE shape that the deleted /ingest/wake route
-// used to emit, so the frontend doesn't need to change.
 function wakeStreamPayload(
+  id: number,
   diskId: number,
   device: string,
+  label: string | null,
+  pool: string | null,
   wokenAt: number,
   attrs: WakeAttribution[],
 ) {
@@ -313,8 +319,11 @@ function wakeStreamPayload(
     .sort((a, b) => a.first_write_at - b.first_write_at)
     [0] ?? null
   return {
+    id,
     disk_id:                diskId,
     device,
+    label,
+    pool,
     woken_at:               wokenAt,
     waker_process:          primary?.process_name   ?? null,
     waker_pid:              primary?.pid            ?? null,

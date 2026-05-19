@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useStore } from '../store'
-import type { Tier } from '../api'
+import type { Tier, WakeEvent } from '../api'
 
 export function useSseConnection(): void {
   useEffect(() => {
@@ -27,6 +27,18 @@ export function useSseConnection(): void {
       })
     }
 
+    const onWake = (e: MessageEvent) => {
+      const event = JSON.parse(e.data) as WakeEvent
+      const drive = useStore.getState().drives[event.disk_id]
+      if (drive) {
+        useStore.getState().updateDrive({
+          id:               event.disk_id,
+          wake_count_today: drive.wake_count_today + 1,
+        })
+      }
+      useStore.getState().setLatestWakeEvent(event)
+    }
+
     const onError = () => {
       if (es.readyState === EventSource.CLOSED) {
         useStore.getState().setConnectionStatus('disconnected')
@@ -36,11 +48,13 @@ export function useSseConnection(): void {
 
     es.addEventListener('open', onOpen)
     es.addEventListener('state', onState)
+    es.addEventListener('wake', onWake)
     es.addEventListener('error', onError)
 
     return () => {
       es.removeEventListener('open', onOpen)
       es.removeEventListener('state', onState)
+      es.removeEventListener('wake', onWake)
       es.removeEventListener('error', onError)
       es.close()
     }
