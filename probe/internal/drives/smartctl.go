@@ -3,6 +3,7 @@ package drives
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os/exec"
 	"strings"
 )
@@ -84,7 +85,17 @@ func parseDiskInfo(device string, out []byte) DiskInfo {
 // not wake the drive and will always return data.
 func Inventory(device string) (DiskInfo, error) {
 	cmd := exec.Command("smartctl", "-j", "-d", "sat", "-n", "never", "-i", device)
-	out, _ := cmd.Output()
+	out, err := cmd.Output()
+	if err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			slog.Debug("smartctl inventory non-zero exit", "device", device, "exit_code", exitErr.ExitCode())
+		} else {
+			slog.Warn("smartctl inventory failed", "device", device, "err", err)
+		}
+	}
+	// Always returns nil error — callers get partial data (zero Model/Serial) on
+	// smartctl failure rather than an error, matching the best-effort contract of
+	// the inventory endpoint.
 	return parseDiskInfo(device, out), nil
 }
 

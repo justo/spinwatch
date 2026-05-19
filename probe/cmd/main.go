@@ -23,6 +23,7 @@ func main() {
 	logDir := envOr("LOG_DIR", "")
 	log, logCloser := newLogger(logDir)
 	defer logCloser.Close()
+	slog.SetDefault(log)
 	log.Info("probe starting")
 
 	socketPath := envOr("SOCKET_PATH", "/run/spinwatch/probe.sock")
@@ -51,7 +52,7 @@ func main() {
 	dockerSocket := envOr("DOCKER_SOCKET", "/var/run/docker.sock")
 	var resolver attribution.NameResolver
 	if _, err := os.Stat(dockerSocket); err == nil {
-		resolver = attribution.NewResolver(dockerSocket)
+		resolver = attribution.NewResolver(dockerSocket, log)
 		log.Info("container name resolution enabled", "socket", dockerSocket)
 	} else {
 		log.Info("container name resolution disabled — docker socket not found", "socket", dockerSocket)
@@ -96,9 +97,11 @@ func envOr(key, fallback string) string {
 }
 
 func newLogger(logDir string) (*slog.Logger, io.Closer) {
-	level := slog.LevelInfo
-	if os.Getenv("LOG_LEVEL") == "debug" {
-		level = slog.LevelDebug
+	level := slog.LevelDebug
+	if os.Getenv("LOG_LEVEL") == "info" {
+		level = slog.LevelInfo
+	} else if os.Getenv("LOG_LEVEL") == "warn" {
+		level = slog.LevelWarn
 	}
 	opts := &slog.HandlerOptions{Level: level}
 

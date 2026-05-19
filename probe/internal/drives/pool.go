@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"log/slog"
 	"os/exec"
 	"strings"
 )
@@ -29,10 +30,16 @@ type zfsDataset struct {
 // for all ZFS member devices found on the system.
 func DiscoverPools() map[string]string {
 	out, err := exec.Command("blkid", "-o", "export").Output()
-	if err != nil || len(out) == 0 {
+	if err != nil {
+		slog.Warn("blkid failed — pool discovery unavailable", "err", err)
 		return nil
 	}
-	return parseBlkidOutput(out)
+	if len(out) == 0 {
+		return nil
+	}
+	result := parseBlkidOutput(out)
+	slog.Debug("discovered ZFS pools", "count", len(result))
+	return result
 }
 
 // DiscoverWatchPaths returns the actually-mounted ZFS dataset paths for all
@@ -42,22 +49,33 @@ func DiscoverPools() map[string]string {
 // are correctly excluded.
 func DiscoverWatchPaths() []string {
 	pools := DiscoverPools()
+	if len(pools) == 0 {
+		slog.Warn("no ZFS member devices found — watch paths will be empty")
+		return nil
+	}
 	poolSet := make(map[string]bool)
 	for _, pool := range pools {
 		poolSet[pool] = true
 	}
 
 	out, err := exec.Command("zfs", "mount", "-j").Output()
-	if err != nil || len(out) == 0 {
+	if err != nil {
+		slog.Warn("zfs mount failed — watch path discovery unavailable", "err", err)
+		return nil
+	}
+	if len(out) == 0 {
 		return nil
 	}
 
 	var result zfsMountOutput
 	if err := json.Unmarshal(out, &result); err != nil {
+		slog.Warn("zfs mount output unparseable", "err", err)
 		return nil
 	}
 
-	return watchPathsFromMount(result, poolSet)
+	paths := watchPathsFromMount(result, poolSet)
+	slog.Debug("discovered watch paths", "count", len(paths))
+	return paths
 }
 
 // watchPathsFromMount filters a zfsMountOutput to mountpoints belonging to

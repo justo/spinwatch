@@ -286,6 +286,11 @@ func (s *Server) handleEventsQuery(w http.ResponseWriter, r *http.Request) {
 	window := time.Duration(windowSeconds) * time.Second
 	evts := s.buf.Query(wokenAt, window, paths)
 
+	s.log.Info("wake attribution query", "woken_at", wokenAt, "window_seconds", windowSeconds, "paths", paths, "events_found", len(evts))
+	for _, e := range evts {
+		s.log.Info("attributed event", "process", e.Process, "pid", e.PID, "container_id", e.ContainerID, "container_name", e.ContainerName, "path", e.Path, "at", e.At)
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(evts) //nolint:errcheck
 }
