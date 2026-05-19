@@ -111,11 +111,13 @@ export default function Logs() {
             <option value="error">Error</option>
           </select>
 
-          <label className="toggle" title="Auto-refresh every 10s" style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-            <input type="checkbox" checked={autoRefresh} onChange={e => setAutoRefresh(e.target.checked)} />
-            <span className="toggle-track" />
-            <span className="toggle-thumb" />
-            <span style={{ fontSize: 12, color: 'var(--color-muted)' }}>Auto</span>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }} title="Auto-refresh every 10s">
+            <div className="toggle">
+              <input type="checkbox" checked={autoRefresh} onChange={e => setAutoRefresh(e.target.checked)} />
+              <span className="toggle-track" />
+              <span className="toggle-thumb" />
+            </div>
+            <span style={{ fontSize: 12, color: 'var(--color-muted)' }}>Auto-refresh</span>
           </label>
 
           <button onClick={load} disabled={loading} style={{ fontSize: '0.8rem', padding: '3px 10px' }}>
