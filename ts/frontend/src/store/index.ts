@@ -22,6 +22,8 @@ export const selectDriveById = (id: number) => (s: RootState): Disk | undefined 
 
 export const selectLastUpdated = (s: RootState): Date | null => s.lastUpdated
 
+export const selectWakeSignal = (s: RootState): number => s.wakeSignal
+
 export const selectDrivesByPool = (s: RootState): Map<string, Disk[]> => {
   const map = new Map<string, Disk[]>()
   for (const disk of Object.values(s.drives)) {
