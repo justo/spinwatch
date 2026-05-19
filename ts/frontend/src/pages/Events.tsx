@@ -37,7 +37,7 @@ export default function Events() {
   const latestWake              = useStore(s => s.latestWakeEvent)
   const [events, setEvents]     = useState<WakeEvent[]>([])
   const [loading, setLoading]   = useState(true)
-  const [expanded, setExpanded] = useState<number | null>(null)
+  const [expanded, setExpanded] = useState<Set<number>>(new Set())
   const [attrCache, setAttrCache] = useState<Record<number, WakeAttribution[]>>({})
 
   useEffect(() => {
@@ -50,8 +50,11 @@ export default function Events() {
   }, [latestWake])
 
   function toggle(id: number) {
-    if (expanded === id) { setExpanded(null); return }
-    setExpanded(id)
+    setExpanded(prev => {
+      const next = new Set(prev)
+      if (next.has(id)) { next.delete(id) } else { next.add(id) }
+      return next
+    })
     if (!attrCache[id]) {
       api.getEventAttributions(id).then(rows =>
         setAttrCache(prev => ({ ...prev, [id]: rows }))
@@ -88,7 +91,7 @@ export default function Events() {
             </thead>
             <tbody>
               {events.map(e => {
-                const isOpen = expanded === e.id
+                const isOpen = expanded.has(e.id)
                 const attrs  = attrCache[e.id]
                 const conf   = e.attribution_confidence ?? 'unknown'
                 return (

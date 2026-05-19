@@ -16,40 +16,55 @@ function fmtCell(col: string, val: unknown, hour12: boolean): { text: string; mu
 
 function DbTable({ name, rows }: { name: string; rows: Row[] }) {
   const { hour12 } = useTimeFormat()
+  const [open, setOpen] = useState(false)
   const cols = rows.length > 0 ? Object.keys(rows[0]) : []
 
   return (
-    <div style={{ marginBottom: '2rem' }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.75rem', marginBottom: '0.5rem' }}>
-        <h3 style={{ margin: 0, fontSize: '0.95rem', fontFamily: 'monospace' }}>{name}</h3>
+    <div style={{ marginBottom: '1rem' }}>
+      <button
+        onClick={() => setOpen(o => !o)}
+        style={{
+          display: 'flex', alignItems: 'baseline', gap: '0.75rem',
+          background: 'none', border: 'none', padding: '0.25rem 0',
+          cursor: 'pointer', width: '100%', textAlign: 'left',
+        }}
+      >
+        <span style={{ fontSize: '0.65rem', color: 'var(--color-muted)', userSelect: 'none', lineHeight: 1, alignSelf: 'center' }}>
+          {open ? '▼' : '▶'}
+        </span>
+        <h3 style={{ margin: 0, fontSize: '0.95rem', fontFamily: 'monospace', color: 'var(--color-text)' }}>{name}</h3>
         <span style={{ fontSize: '0.75rem', color: 'var(--color-muted)' }}>{rows.length} rows</span>
-      </div>
+      </button>
 
-      {rows.length === 0 ? (
-        <p style={{ fontSize: '0.8rem', color: 'var(--color-muted)', margin: 0 }}>empty</p>
-      ) : (
-        <div style={{ overflowX: 'auto' }}>
-          <table className="data-table" style={{ fontSize: '0.78rem', tableLayout: 'auto', width: '100%' }}>
-            <thead>
-              <tr>
-                {cols.map(c => <th key={c} style={{ fontFamily: 'monospace', whiteSpace: 'nowrap' }}>{c}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, i) => (
-                <tr key={i}>
-                  {cols.map(c => {
-                    const { text, muted } = fmtCell(c, row[c], hour12)
-                    return (
-                      <td key={c} style={{ fontFamily: 'monospace', whiteSpace: 'nowrap', color: muted ? 'var(--color-muted)' : undefined }}>
-                        {text}
-                      </td>
-                    )
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {open && (
+        <div style={{ marginTop: '0.5rem', marginBottom: '1rem' }}>
+          {rows.length === 0 ? (
+            <p style={{ fontSize: '0.8rem', color: 'var(--color-muted)', margin: 0 }}>empty</p>
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <table className="data-table" style={{ fontSize: '0.78rem', tableLayout: 'auto', width: '100%' }}>
+                <thead>
+                  <tr>
+                    {cols.map(c => <th key={c} style={{ fontFamily: 'monospace', whiteSpace: 'nowrap' }}>{c}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row, i) => (
+                    <tr key={i}>
+                      {cols.map(c => {
+                        const { text, muted } = fmtCell(c, row[c], hour12)
+                        return (
+                          <td key={c} style={{ fontFamily: 'monospace', whiteSpace: 'nowrap', color: muted ? 'var(--color-muted)' : undefined }}>
+                            {text}
+                          </td>
+                        )
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
     </div>
