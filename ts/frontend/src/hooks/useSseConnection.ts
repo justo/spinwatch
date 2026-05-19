@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useStore } from '../store'
-import type { Tier } from '../api'
+import type { Tier, WakeEvent } from '../api'
 
 export function useSseConnection(): void {
   useEffect(() => {
@@ -28,15 +28,15 @@ export function useSseConnection(): void {
     }
 
     const onWake = (e: MessageEvent) => {
-      const d = JSON.parse(e.data) as { disk_id: number }
-      const drive = useStore.getState().drives[d.disk_id]
+      const event = JSON.parse(e.data) as WakeEvent
+      const drive = useStore.getState().drives[event.disk_id]
       if (drive) {
         useStore.getState().updateDrive({
-          id:               d.disk_id,
+          id:               event.disk_id,
           wake_count_today: drive.wake_count_today + 1,
         })
       }
-      useStore.getState().bumpWakeSignal()
+      useStore.getState().setLatestWakeEvent(event)
     }
 
     const onError = () => {
