@@ -25,4 +25,4 @@ go build ./cmd
 | `DEVICES` | — | Optional comma-separated allowlist |
 | `DEBUG_PORT` | — | Also serve full API on TCP if set |
 | `API_KEY` | — | Required on TCP port (Bearer / X-API-Key); /health exempt |
-| `LOG_LEVEL` | `info` | |
+| `LOG_LEVEL` | `debug` | |
