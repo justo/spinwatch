@@ -1,20 +1,20 @@
 import type { StateCreator } from 'zustand'
-import { type Disk, api } from '../api'
+import { type Disk, type WakeEvent, api } from '../api'
 
 export type DrivesSlice = {
   drives: Record<number, Disk>
   lastUpdated: Date | null
-  wakeSignal: number
+  latestWakeEvent: WakeEvent | null
   setDrives: (disks: Disk[]) => void
   updateDrive: (patch: Partial<Disk> & { id: number }) => void
   loadDrives: () => Promise<void>
-  bumpWakeSignal: () => void
+  setLatestWakeEvent: (e: WakeEvent) => void
 }
 
 export const createDrivesSlice: StateCreator<DrivesSlice, [], [], DrivesSlice> = (set, get) => ({
   drives: {},
   lastUpdated: null,
-  wakeSignal: 0,
+  latestWakeEvent: null,
 
   setDrives: (disks) => {
     const map: Record<number, Disk> = {}
@@ -40,5 +40,5 @@ export const createDrivesSlice: StateCreator<DrivesSlice, [], [], DrivesSlice> =
     get().setDrives(disks)
   },
 
-  bumpWakeSignal: () => set(s => ({ wakeSignal: s.wakeSignal + 1 })),
+  setLatestWakeEvent: (e) => set({ latestWakeEvent: e }),
 })
