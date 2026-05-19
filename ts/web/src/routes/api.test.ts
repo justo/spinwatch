@@ -1,4 +1,7 @@
-import { describe, test, expect, afterEach } from 'bun:test'
+import { describe, test, expect, afterEach, beforeEach } from 'bun:test'
+import { mkdirSync, writeFileSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import { Hono } from 'hono'
 import { openMemoryDb, registerDisk, insertState, insertWake } from '../db/index'
 import { EventStream } from '../stream'
@@ -270,5 +273,133 @@ describe('POST /api/control/sleep/:diskId', () => {
     expect(resp.status).toBe(502)
     const body = await resp.json() as { error: string }
     expect(body.error).toMatch(/probe socket missing/)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// GET /api/probe/logs
+// ---------------------------------------------------------------------------
+
+describe('GET /api/probe/logs', () => {
+  let logDir: string
+  const origLogDir = process.env.LOG_DIR
+
+  function makeLine(time: string, level: string, msg: string, extra?: Record<string, unknown>) {
+    return JSON.stringify({ time, level, msg, ...extra })
+  }
+
+  beforeEach(() => {
+    logDir = join(tmpdir(), `spinwatch-test-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    mkdirSync(logDir, { recursive: true })
+    process.env.LOG_DIR = logDir
+  })
+
+  afterEach(() => {
+    rmSync(logDir, { recursive: true, force: true })
+    if (origLogDir === undefined) delete process.env.LOG_DIR
+    else process.env.LOG_DIR = origLogDir
+  })
+
+  test('returns empty when LOG_DIR is not set', async () => {
+    delete process.env.LOG_DIR
+    const { app } = makeApp()
+    const resp = await get(app, '/api/probe/logs')
+    expect(resp.status).toBe(200)
+    const body = await resp.json() as { entries: unknown[]; has_more: boolean }
+    expect(body.entries).toHaveLength(0)
+    expect(body.has_more).toBe(false)
+  })
+
+  test('returns empty when log file does not exist', async () => {
+    const { app } = makeApp()
+    const resp = await get(app, '/api/probe/logs')
+    expect(resp.status).toBe(200)
+    const body = await resp.json() as { entries: unknown[]; has_more: boolean }
+    expect(body.entries).toHaveLength(0)
+  })
+
+  test('returns parsed entries newest-first', async () => {
+    const lines = [
+      makeLine('2025-01-01T00:00:01Z', 'INFO',  'first'),
+      makeLine('2025-01-01T00:00:02Z', 'INFO',  'second'),
+      makeLine('2025-01-01T00:00:03Z', 'WARN',  'third'),
+    ]
+    writeFileSync(join(logDir, 'probe.log'), lines.join('\n') + '\n')
+
+    const { app } = makeApp()
+    const resp = await get(app, '/api/probe/logs')
+    const body = await resp.json() as { entries: Array<{ msg: string; level: string }>; has_more: boolean }
+
+    expect(body.entries).toHaveLength(3)
+    expect(body.entries[0].msg).toBe('third')   // newest first
+    expect(body.entries[2].msg).toBe('first')
+    expect(body.has_more).toBe(false)
+  })
+
+  test('respects limit and sets has_more', async () => {
+    const lines = Array.from({ length: 5 }, (_, i) =>
+      makeLine(`2025-01-01T00:00:0${i + 1}Z`, 'INFO', `msg${i + 1}`)
+    )
+    writeFileSync(join(logDir, 'probe.log'), lines.join('\n') + '\n')
+
+    const { app } = makeApp()
+    const resp = await get(app, '/api/probe/logs?limit=3')
+    const body = await resp.json() as { entries: unknown[]; has_more: boolean }
+    expect(body.entries).toHaveLength(3)
+    expect(body.has_more).toBe(true)
+  })
+
+  test('before cursor excludes entries at or after that timestamp', async () => {
+    const t1 = new Date('2025-01-01T00:00:01Z').getTime()
+    const t2 = new Date('2025-01-01T00:00:02Z').getTime()
+    const t3 = new Date('2025-01-01T00:00:03Z').getTime()
+    const lines = [
+      makeLine('2025-01-01T00:00:01Z', 'INFO', 'first'),
+      makeLine('2025-01-01T00:00:02Z', 'INFO', 'second'),
+      makeLine('2025-01-01T00:00:03Z', 'INFO', 'third'),
+    ]
+    writeFileSync(join(logDir, 'probe.log'), lines.join('\n') + '\n')
+
+    const { app } = makeApp()
+    const resp = await get(app, `/api/probe/logs?before=${t3}`)
+    const body = await resp.json() as { entries: Array<{ msg: string }> }
+    expect(body.entries.map(e => e.msg)).toEqual(['second', 'first'])
+    void t1; void t2
+  })
+
+  test('level filter returns only matching entries', async () => {
+    const lines = [
+      makeLine('2025-01-01T00:00:01Z', 'INFO',  'info-msg'),
+      makeLine('2025-01-01T00:00:02Z', 'WARN',  'warn-msg'),
+      makeLine('2025-01-01T00:00:03Z', 'ERROR', 'error-msg'),
+    ]
+    writeFileSync(join(logDir, 'probe.log'), lines.join('\n') + '\n')
+
+    const { app } = makeApp()
+    const resp = await get(app, '/api/probe/logs?level=warn')
+    const body = await resp.json() as { entries: Array<{ msg: string }> }
+    expect(body.entries).toHaveLength(1)
+    expect(body.entries[0].msg).toBe('warn-msg')
+  })
+
+  test('reads across rotation files newest-first', async () => {
+    writeFileSync(join(logDir, 'probe.log.1'), makeLine('2025-01-01T00:00:01Z', 'INFO', 'old') + '\n')
+    writeFileSync(join(logDir, 'probe.log'),   makeLine('2025-01-01T00:00:02Z', 'INFO', 'new') + '\n')
+
+    const { app } = makeApp()
+    const resp = await get(app, '/api/probe/logs?limit=100')
+    const body = await resp.json() as { entries: Array<{ msg: string }> }
+    expect(body.entries[0].msg).toBe('new')
+    expect(body.entries[1].msg).toBe('old')
+  })
+
+  test('structured attrs are extracted from log line', async () => {
+    const line = makeLine('2025-01-01T00:00:01Z', 'INFO', 'with-attrs', { path: '/dev/sda', pid: 42 })
+    writeFileSync(join(logDir, 'probe.log'), line + '\n')
+
+    const { app } = makeApp()
+    const resp = await get(app, '/api/probe/logs')
+    const body = await resp.json() as { entries: Array<{ attrs?: Record<string, unknown> }> }
+    expect(body.entries[0].attrs).toMatchObject({ path: '/dev/sda', pid: 42 })
   })
 })

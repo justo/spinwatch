@@ -14,6 +14,7 @@ services:
       - /dev:/dev
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - spinwatch-sockets:/run/spinwatch
+      - spinwatch-logs:/var/log/spinwatch
     ports:
       - "127.0.0.1:7072:7072"
     environment:
@@ -21,6 +22,7 @@ services:
       DEBUG_PORT: "7072"
       API_KEY: ${API_KEY:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_DIR: /var/log/spinwatch
     restart: unless-stopped
 
   web:
@@ -31,11 +33,13 @@ services:
     volumes:
       - spinwatch-db:/data
       - spinwatch-sockets:/run/spinwatch
+      - spinwatch-logs:/var/log/spinwatch
     environment:
       DB_PATH: /data/spinwatch.db
       PROBE_SOCKET: /run/spinwatch/probe.sock
       PORT: 3000
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_DIR: /var/log/spinwatch
     depends_on:
       - probe
     healthcheck:
@@ -53,3 +57,4 @@ volumes:
       type: tmpfs
       device: tmpfs
       o: "size=1m"
+  spinwatch-logs:
