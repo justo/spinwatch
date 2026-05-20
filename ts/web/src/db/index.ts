@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
-import type { Tier } from '../specs'
+import type { Tier } from '@spinwatch/hdddb'
 
 // Attribution data for a single process observed writing around a wake event.
 export type WakeAttribution = {

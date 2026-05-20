@@ -12,6 +12,7 @@ yarn-error.log*
 .DS_Store
 .idea/
 research/
+design/
 
 # Compiled binaries (not the cmd/ source directory)
 /spinwatchd

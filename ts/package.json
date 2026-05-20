@@ -1,5 +1,5 @@
 {
   "name": "spinwatch-workspace",
   "private": true,
-  "workspaces": ["web", "frontend", "shared"]
+  "workspaces": ["web", "frontend", "shared", "hdddb"]
 }

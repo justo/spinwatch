@@ -14,7 +14,7 @@ import type { EventStream } from '../stream'
 import type { ProbeClient, Drive } from './probe-client'
 import { StateTracker, isSleep, type Transition } from './state-machine'
 import { buildAttributions } from './attribution'
-import { matchSpec, resolveTier } from '../specs'
+import { matchSpec, resolveTier } from '@spinwatch/hdddb'
 import {
   registerDisk,
   insertState,
@@ -177,7 +177,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
           pool:   d.pool ?? null,
           model:  d.model || null,
           serial: d.serial || null,
-          spec_id: matchSpec(d.model).id,
+          spec_id: matchSpec(d.model).match,
         })
       } catch (e) {
         log.warn('registerDisk failed', { device: d.device, err: errString(e) })

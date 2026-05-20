@@ -1,0 +1,31 @@
+version: '3'
+
+tasks:
+  build:
+    desc: Generate data/generated/hdddb.ts from data/hdddb.yaml
+    dir: ts/hdddb
+    sources:
+      - data/hdddb.yaml
+    generates:
+      - data/generated/hdddb.ts
+    cmds:
+      - bun scripts/build.ts
+
+  test:
+    desc: Run hdddb tests
+    dir: ts/hdddb
+    deps: [build]
+    cmds:
+      - bun test
+
+  analyze:
+    desc: Analyze upstream drivedb.h — validate assumptions, split HDD/non-HDD
+    dir: ts/hdddb
+    cmds:
+      - bun scripts/analyze-upstream.ts
+
+  sync:
+    desc: Sync new HDD entries from upstream drivedb.h into data/hdddb.yaml
+    dir: ts/hdddb
+    cmds:
+      - bun scripts/sync-upstream.ts

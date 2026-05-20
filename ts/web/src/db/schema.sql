@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS disks (
   id         INTEGER PRIMARY KEY,
   serial     TEXT UNIQUE,                     -- smartctl serial_number; NULL if not reported
   model      TEXT,                            -- smartctl model_name
-  spec_id    TEXT NOT NULL DEFAULT 'generic', -- matched drive spec from web/src/specs.ts
+  spec_id    TEXT NOT NULL DEFAULT 'generic', -- DriveSpec.match regex for matched spec (@spinwatch/hdddb)
   label      TEXT,                            -- user-assigned display name
   created_at INTEGER NOT NULL DEFAULT (unixepoch())
 );

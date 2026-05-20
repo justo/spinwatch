@@ -39,13 +39,14 @@ export type DriveVariant = {
   wattage?: Partial<Record<RawPowerState, number>> // watts per state; null if unknown
 }
 
-// One entry in the HDDDB. Generic must be last in the array.
+// One entry in the HDDDB. Generic (match: '.*') must be last in the array.
+// Stub entries (seeded from upstream) have only name + match; all other fields
+// are added as drives are researched.
 export type DriveSpec = {
-  id: string            // stable kebab-case key (e.g. 'seagate-exos')
   name: string          // display name
   match: string         // regex string; compiled case-insensitively at runtime
-  power_mgmt: PowerMgmt
-  states: Partial<Record<RawPowerState, StateEntry>>
+  power_mgmt?: PowerMgmt
+  states?: Partial<Record<RawPowerState, StateEntry>>
   notes?: string        // drive-level caveats (firmware bugs, APM interactions, etc.)
   variants?: DriveVariant[]
 }
