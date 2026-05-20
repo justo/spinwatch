@@ -1,8 +1,8 @@
 // Drive spec system — maps drive model strings to power management type and
 // translates raw smartctl power state strings to normalized display tiers.
 //
-// Data source: src/drivedb.yaml (compiled to src/drivedb.generated.ts by
-// scripts/build-drivedb.ts — run `bun scripts/build-drivedb.ts` after edits).
+// Data source: ../data/hdddb.yaml (compiled to ../data/generated/hdddb.ts by
+// scripts/build.ts — run `bun scripts/build.ts` after edits).
 //
 // Public API (signatures unchanged from old inline version):
 //   matchSpec(model)            → DriveSpec
@@ -10,12 +10,12 @@
 //   resolveVariant(model, spec) → DriveVariant | null  (new)
 
 import type { DriveSpec, Tier, RawPowerState, DriveVariant } from '@spinwatch/shared'
-import { DRIVE_DB } from './drivedb.generated'
+import { HDDDB } from '../data/generated/hdddb'
 
 export type { DriveSpec, Tier, DriveVariant }
 
-// Compile regexes once at module load. DRIVE_DB must have 'generic' last.
-const compiled = DRIVE_DB.map(spec => ({
+// Compile regexes once at module load. HDDDB must have 'generic' last.
+const compiled = HDDDB.map(spec => ({
   spec,
   re: new RegExp(spec.match, 'i'),
   variants: spec.variants?.map(v => ({ variant: v, re: new RegExp(v.match, 'i') })),
@@ -32,14 +32,14 @@ export function matchSpec(model: string | null | undefined): DriveSpec {
 // safe to call with either pre- or post-normalised state strings.
 export function resolveTier(rawState: string, spec: DriveSpec): Tier {
   const key = normalizeStateKey(rawState)
-  return spec.states[key as RawPowerState]?.tier ?? 'sleep'
+  return spec.states?.[key as RawPowerState]?.tier ?? 'sleep'
 }
 
 // resolveVariant returns the first DriveVariant whose match regex matches model,
 // or null if the spec has no variants or none match.
 export function resolveVariant(model: string | null | undefined, spec: DriveSpec): DriveVariant | null {
   if (!model || !spec.variants?.length) return null
-  const entry = compiled.find(e => e.spec.id === spec.id)
+  const entry = compiled.find(e => e.spec.match === spec.match)
   if (!entry?.variants) return null
   return entry.variants.find(v => v.re.test(model))?.variant ?? null
 }
