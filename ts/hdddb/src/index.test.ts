@@ -1,34 +1,34 @@
 import { describe, test, expect } from 'bun:test'
-import { matchSpec, resolveTier, resolveVariant } from './specs'
+import { matchSpec, resolveTier, resolveVariant } from './index'
 
 describe('matchSpec', () => {
   test('matches Seagate Exos by model string', () => {
-    expect(matchSpec('ST18000NT001-3NF101').id).toBe('seagate-exos')
-    expect(matchSpec('ST12000NM001G').id).toBe('seagate-exos')
+    expect(matchSpec('ST18000NT001-3NF101').name).toBe('Seagate Exos')
+    expect(matchSpec('ST12000NM001G').name).toBe('Seagate Exos')
   })
 
   test('matches Seagate IronWolf by model string', () => {
-    expect(matchSpec('ST4000VN008').id).toBe('seagate-ironwolf')
-    expect(matchSpec('ST8000VN004').id).toBe('seagate-ironwolf')
+    expect(matchSpec('ST4000VN008').name).toBe('Seagate IronWolf / IronWolf Pro')
+    expect(matchSpec('ST8000VN004').name).toBe('Seagate IronWolf / IronWolf Pro')
   })
 
   test('matches HGST Deskstar NAS by model string', () => {
-    expect(matchSpec('HGST HDN726040ALE614').id).toBe('hgst-deskstar-nas')
-    expect(matchSpec('HGST HDN724040ALE640').id).toBe('hgst-deskstar-nas')
+    expect(matchSpec('HGST HDN726040ALE614').name).toBe('HGST Deskstar NAS')
+    expect(matchSpec('HGST HDN724040ALE640').name).toBe('HGST Deskstar NAS')
   })
 
   test('matches WD Red Pro by model string', () => {
-    expect(matchSpec('WD4003FFBX').id).toBe('wd-red-pro')
-    expect(matchSpec('WD101EFBX').id).toBe('wd-red-pro')
+    expect(matchSpec('WD4003FFBX').name).toBe('WD Red Pro')
+    expect(matchSpec('WD101EFBX').name).toBe('WD Red Pro')
   })
 
   test('returns generic for unrecognised model', () => {
-    expect(matchSpec('UNKNOWN-XYZ-9000').id).toBe('generic')
+    expect(matchSpec('UNKNOWN-XYZ-9000').match).toBe('.*')
   })
 
   test('returns generic for null or undefined', () => {
-    expect(matchSpec(null).id).toBe('generic')
-    expect(matchSpec(undefined).id).toBe('generic')
+    expect(matchSpec(null).match).toBe('.*')
+    expect(matchSpec(undefined).match).toBe('.*')
   })
 })
 
@@ -121,17 +121,17 @@ describe('resolveVariant', () => {
 describe('state notes', () => {
   test('IDLE_A on seagate-exos has a note', () => {
     const spec = matchSpec('ST18000NT001')
-    expect(spec.states['IDLE_A']?.note).toContain('Load_Cycle_Count')
+    expect(spec.states?.['IDLE_A']?.note).toContain('Load_Cycle_Count')
   })
 
   test('ACTIVE on seagate-exos has no note', () => {
     const spec = matchSpec('ST18000NT001')
-    expect(spec.states['ACTIVE']?.note).toBeUndefined()
+    expect(spec.states?.['ACTIVE']?.note).toBeUndefined()
   })
 
   test('IDLE on hgst-deskstar-nas has a note about APM', () => {
     const spec = matchSpec('HGST HDN726040ALE614')
-    expect(spec.states['IDLE']?.note).toContain('APM')
+    expect(spec.states?.['IDLE']?.note).toContain('APM')
   })
 })
 

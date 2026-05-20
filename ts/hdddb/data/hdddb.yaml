@@ -1,10 +1,8 @@
-# ts/web/src/drivedb.yaml
-# Human-editable drive database. Run `bun scripts/build-drivedb.ts` after editing.
-# See docs/superpowers/specs/2026-05-17-hdddb-power-state-design.md for schema details.
-# Entries are matched in order — first match wins. generic must be last.
+# ts/hdddb/data/hdddb.yaml
+# Human-editable drive database. Run `bun scripts/build.ts` after editing.
+# Entries are matched in order — first match wins. Generic (match: '.*') must be last.
 
-- id: seagate-exos
-  name: "Seagate Exos"
+- name: "Seagate Exos"
   match: "^ST\\d+N[MTE]"
   power_mgmt: epc
   states:
@@ -21,8 +19,7 @@
     smartctl -n standby for state checks. STANDBY_Y/Z distinction requires
     smartmontools >= 7.5.
 
-- id: seagate-ironwolf
-  name: "Seagate IronWolf / IronWolf Pro"
+- name: "Seagate IronWolf / IronWolf Pro"
   match: "^ST\\d+VN"
   power_mgmt: epc
   states:
@@ -36,8 +33,7 @@
     SLEEP:     { tier: sleep }
   notes: "EPC only (PowerChoice feature). STANDBY_Y/Z distinction requires smartmontools >= 7.5."
 
-- id: hgst-deskstar-nas
-  name: "HGST Deskstar NAS"
+- name: "HGST Deskstar NAS"
   match: "HGST\\s+HDN"
   power_mgmt: apm
   states:
@@ -60,8 +56,7 @@
       source: datasheet
       wattage: { ACTIVE: 6.2, IDLE: 4.8, STANDBY: 0.8 }
 
-- id: wd-red-pro
-  name: "WD Red Pro"
+- name: "WD Red Pro"
   match: "^WD\\d+(EFBX|FFBX)"
   power_mgmt: epc
   states:
@@ -74,8 +69,7 @@
     STANDBY_Z: { tier: sleep }
     SLEEP:     { tier: sleep }
 
-- id: wd-gold
-  name: "WD Gold / Ultrastar DC HC"
+- name: "WD Gold / Ultrastar DC HC"
   match: "^(WD\\d+F[YB]YZ|WDC?\\s*HC)"
   power_mgmt: both
   states:
@@ -89,8 +83,7 @@
     STANDBY_Z: { tier: sleep }
     SLEEP:     { tier: sleep }
 
-- id: generic
-  name: "Generic / Unknown Drive"
+- name: "Generic / Unknown Drive"
   match: ".*"
   power_mgmt: unknown
   states:
