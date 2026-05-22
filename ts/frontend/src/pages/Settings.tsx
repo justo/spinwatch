@@ -79,10 +79,6 @@ export default function Settings() {
 
   return (
     <div>
-      <div className="page-header">
-        <span className="page-title">Settings</span>
-      </div>
-
       <div className="settings-page">
 
         <section className="settings-section">

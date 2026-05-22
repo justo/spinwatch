@@ -3,7 +3,7 @@ import { api } from '../api'
 import type { Disk, DaemonStatus } from '../api'
 import { DriveCard } from '../components/DriveCard'
 import { PoolTimeline } from '../components/StateTimeline'
-import { useStore, selectDrives, selectLastUpdated } from '../store'
+import { useStore, selectDrives } from '../store'
 import { useShallow } from 'zustand/shallow'
 
 function poolMounted(pool: string, status: DaemonStatus | null): boolean | null {
@@ -42,7 +42,6 @@ function PoolAlert({ pool }: { pool: string }) {
 
 export default function Dashboard() {
   const drives      = useStore(useShallow(selectDrives))
-  const lastUpdated = useStore(selectLastUpdated)
   const poolMap = useMemo(() => {
     const map = new Map<string, Disk[]>()
     for (const disk of drives) {
@@ -67,13 +66,6 @@ export default function Dashboard() {
 
   return (
     <div>
-      <div className="page-header">
-        <span className="page-title">Dashboard</span>
-        {lastUpdated && (
-          <span className="header-meta">updated {lastUpdated.toLocaleTimeString()}</span>
-        )}
-      </div>
-
       <div className="stats-bar">
         <div className="stat">
           <span className="stat-dot spinning" />
