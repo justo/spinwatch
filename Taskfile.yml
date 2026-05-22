@@ -4,14 +4,15 @@ includes:
   probe: ./probe/Taskfile.yml
   web:   ./ts/web/Taskfile.yml
   front: ./ts/frontend/Taskfile.yml
+  hdddb: ./ts/hdddb/Taskfile.yml
   infra: ./infra/Taskfile.yml
 
 tasks:
   build:
     desc: Build all services
-    deps: [probe:build, web:build, front:build]
+    deps: [probe:build, hdddb:build, web:build, front:build]
 
   test:
     desc: Test all services
-    deps: [probe:test, web:test, front:test]
+    deps: [probe:test, hdddb:test, web:test, front:test]
 
