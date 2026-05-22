@@ -29,11 +29,6 @@ export default function Timeline() {
 
   return (
     <div>
-      <div className="page-header">
-        <span className="page-title">Timeline</span>
-        <span className="header-meta">24h view · all drives</span>
-      </div>
-
       <div className="page-content">
         {loading ? (
           <div className="loading">Loading…</div>

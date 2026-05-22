@@ -26,11 +26,6 @@ export default function Drives() {
 
   return (
     <div>
-      <div className="page-header">
-        <span className="page-title">Drives</span>
-        <span className="header-meta">{disks.length} drives</span>
-      </div>
-
       <div className="page-content">
         {loading ? (
           <div className="loading">Loading…</div>
