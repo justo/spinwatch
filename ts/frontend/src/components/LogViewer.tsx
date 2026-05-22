@@ -1,0 +1,101 @@
+import { useEffect, useRef, useState } from 'react'
+import type { ProbeLog } from '../api'
+
+const LEVEL_CHIPS = ['ALL', 'ERROR', 'WARN', 'INFO', 'DEBUG'] as const
+type Chip = typeof LEVEL_CHIPS[number]
+
+function fmtLogTime(t: number): string {
+  const d = new Date(t)
+  const p = (n: number, len = 2) => String(n).padStart(len, '0')
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`
+}
+
+function LogEntry({ item }: { item: ProbeLog }) {
+  const lvl = item.level.toLowerCase()
+  return (
+    <div className={`prb-log-entry prb-log-entry--${lvl}`}>
+      <span className="prb-log-ts">{fmtLogTime(item.time)}</span>
+      <span className={`prb-log-lvl prb-lvl-${lvl}`}>{item.level.toUpperCase()}</span>
+      <span className={`prb-log-msg prb-log-msg--${lvl}`}>{item.msg}</span>
+    </div>
+  )
+}
+
+interface LogViewerProps {
+  entries: ProbeLog[]
+  paused: boolean
+  onTogglePause: () => void
+  onClear: () => void
+}
+
+export function LogViewer({ entries, paused, onTogglePause, onClear }: LogViewerProps) {
+  const [filter, setFilter] = useState<Chip>('ALL')
+  const [search, setSearch] = useState('')
+  const [autoScroll, setAutoScroll] = useState(true)
+  const bodyRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (autoScroll && bodyRef.current) {
+      bodyRef.current.scrollTop = bodyRef.current.scrollHeight
+    }
+  }, [entries, autoScroll])
+
+  const errorCt = entries.filter(l => l.level.toUpperCase() === 'ERROR').length
+  const warnCt = entries.filter(l => l.level.toUpperCase() === 'WARN').length
+
+  const needle = search.toLowerCase()
+  const visible = entries.filter(l => {
+    if (filter !== 'ALL' && l.level.toUpperCase() !== filter) return false
+    if (needle && !l.msg.toLowerCase().includes(needle)) return false
+    return true
+  })
+
+  return (
+    <section className="prb-log-card">
+      <header className="prb-log-ctrl">
+        <div className="prb-chips">
+          {LEVEL_CHIPS.map(lv => (
+            <button
+              key={lv}
+              className={`prb-chip prb-chip--${lv.toLowerCase()}${filter === lv ? ' is-on' : ''}`}
+              onClick={() => setFilter(lv)}
+            >
+              {lv}
+            </button>
+          ))}
+        </div>
+        <input
+          className="prb-search"
+          type="text"
+          placeholder="filter messages…"
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+        />
+        <div className="prb-log-ctrl-right">
+          {errorCt > 0 && <span className="prb-count prb-count--error">{errorCt} error{errorCt !== 1 ? 's' : ''}</span>}
+          {warnCt > 0 && <span className="prb-count prb-count--warn">{warnCt} warn{warnCt !== 1 ? 's' : ''}</span>}
+          <span className="prb-divider" />
+          <button className="sw-btn sw-btn--ghost prb-ctrl-btn" onClick={() => setAutoScroll(a => !a)}>
+            ↓ {autoScroll ? 'tailing' : 'paused'}
+          </button>
+          <button className="sw-btn sw-btn--ghost prb-ctrl-btn" onClick={onTogglePause}>
+            {paused ? '▶ resume' : '⏸ pause'}
+          </button>
+          <button className="sw-btn sw-btn--ghost prb-ctrl-btn" onClick={onClear}>clear</button>
+        </div>
+      </header>
+
+      <div ref={bodyRef} className="prb-log-body">
+        {visible.map((item, i) => <LogEntry key={`${item.time}-${i}`} item={item} />)}
+        <div className="prb-cursor-row">{!paused && <span className="prb-cursor" />}</div>
+      </div>
+
+      <footer className="prb-log-foot">
+        <span className="eyebrow">{entries.length} lines</span>
+        {filter !== 'ALL' && <span className="eyebrow prb-foot-dim">level: {filter}</span>}
+        {search && <span className="eyebrow prb-foot-dim">"{search}"</span>}
+        <span className="prb-foot-shown">{visible.length} shown</span>
+      </footer>
+    </section>
+  )
+}
