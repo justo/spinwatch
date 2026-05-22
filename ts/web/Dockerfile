@@ -11,7 +11,7 @@ COPY ts/hdddb/scripts hdddb/scripts
 RUN bun hdddb/scripts/build.ts
 
 FROM --platform=linux/amd64 oven/bun:1-alpine AS frontend-builder
-ARG FRONTEND_BUILD_SCRIPT=build
+ARG FRONTEND_BUILD_SCRIPT=build:dev
 WORKDIR /workspace
 COPY ts/package.json ts/bun.lock ./
 COPY ts/frontend/package.json frontend/
