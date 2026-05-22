@@ -331,8 +331,8 @@ describe('GET /api/probe/logs', () => {
     const body = await resp.json() as { entries: Array<{ msg: string; level: string }>; has_more: boolean }
 
     expect(body.entries).toHaveLength(3)
-    expect(body.entries[0].msg).toBe('third')   // newest first
-    expect(body.entries[2].msg).toBe('first')
+    expect(body.entries[0]!.msg).toBe('third')   // newest first
+    expect(body.entries[2]!.msg).toBe('first')
     expect(body.has_more).toBe(false)
   })
 
@@ -379,7 +379,7 @@ describe('GET /api/probe/logs', () => {
     const resp = await get(app, '/api/probe/logs?level=warn')
     const body = await resp.json() as { entries: Array<{ msg: string }> }
     expect(body.entries).toHaveLength(1)
-    expect(body.entries[0].msg).toBe('warn-msg')
+    expect(body.entries[0]!.msg).toBe('warn-msg')
   })
 
   test('reads across rotation files newest-first', async () => {
@@ -389,8 +389,8 @@ describe('GET /api/probe/logs', () => {
     const { app } = makeApp()
     const resp = await get(app, '/api/probe/logs?limit=100')
     const body = await resp.json() as { entries: Array<{ msg: string }> }
-    expect(body.entries[0].msg).toBe('new')
-    expect(body.entries[1].msg).toBe('old')
+    expect(body.entries[0]!.msg).toBe('new')
+    expect(body.entries[1]!.msg).toBe('old')
   })
 
   test('structured attrs are extracted from log line', async () => {
@@ -400,6 +400,6 @@ describe('GET /api/probe/logs', () => {
     const { app } = makeApp()
     const resp = await get(app, '/api/probe/logs')
     const body = await resp.json() as { entries: Array<{ attrs?: Record<string, unknown> }> }
-    expect(body.entries[0].attrs).toMatchObject({ path: '/dev/sda', pid: 42 })
+    expect(body.entries[0]!.attrs).toMatchObject({ path: '/dev/sda', pid: 42 })
   })
 })

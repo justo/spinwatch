@@ -3,21 +3,15 @@ version: '3'
 tasks:
   build:
     desc: Type-check the web server
-    dir: ts/web
-    deps: [{task: build, dir: ../hdddb}]
     cmds:
       - bunx tsc --noEmit
 
   test:
     desc: Run web server tests
-    dir: ts/web
-    deps: [{task: build, dir: ../hdddb}]
     cmds:
       - bun test
 
   dev:
     desc: Start web server with hot reload (needs DB_PATH)
-    dir: ts/web
-    deps: [{task: build, dir: ../hdddb}]
     cmds:
       - bun run --watch src/index.ts
