@@ -6,6 +6,7 @@ import { useSseConnection } from './hooks/useSseConnection'
 import { useStore } from './store'
 import 'react-tooltip/dist/react-tooltip.css'
 import { Sidebar } from './components/Sidebar'
+import { TopBar } from './components/ui/TopBar'
 import Dashboard from './pages/Dashboard'
 import Events    from './pages/Events'
 import Drives    from './pages/Drives'
@@ -25,18 +26,22 @@ export default function App() {
   return (
     <TimeFormatProvider>
     <BrowserRouter>
-      <div className="app-shell">
+      <div className="sw-app">
         <Sidebar />
-        <div className="main-content">
-          <Routes>
-            <Route path="/"         element={<Dashboard />} />
-            <Route path="/events"   element={<Events />}    />
-            <Route path="/drives"   element={<Drives />}    />
-            <Route path="/timeline" element={<Timeline />}  />
-            <Route path="/settings" element={<Settings />}  />
-            <Route path="/logs"     element={<Logs />}      />
-            <Route path="/debug"    element={<Debug />}     />
-          </Routes>
+        <div className="sw-main">
+          <TopBar />
+          <div className="sw-content">
+            <Routes>
+              <Route path="/"           element={<Dashboard />} />
+              <Route path="/drives"     element={<Drives />}    />
+              <Route path="/timeline"   element={<Timeline />}  />
+              <Route path="/settings"   element={<Settings />}  />
+              <Route path="/probe/logs" element={<Logs />}      />
+              {/* Unlisted routes — reachable by URL, not in nav */}
+              <Route path="/events"     element={<Events />}    />
+              <Route path="/debug"      element={<Debug />}     />
+            </Routes>
+          </div>
         </div>
       </div>
       <Tooltip
