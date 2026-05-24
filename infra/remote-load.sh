@@ -1,13 +1,33 @@
 #!/bin/bash
-# Run with sudo after deploy.sh has uploaded files.
-# Loads images into Docker's local store. Container management is via TrueNAS App UI.
+# Run with sudo on the NAS — called automatically by deploy.sh.
+# Loads new images into Docker and redeploys the spinwatch app via midclt.
+#
+# Pass --skip-redeploy to only load images (e.g. on first install before the
+# app exists in TrueNAS, or when using the debug compose workflow manually).
 set -euo pipefail
 
+SKIP_REDEPLOY=false
+for arg in "$@"; do
+  case "$arg" in
+    --skip-redeploy) SKIP_REDEPLOY=true ;;
+  esac
+done
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 echo "==> Loading images..."
-gunzip -c "spinwatch-images.tar.gz" | docker load
+gunzip -c "${SCRIPT_DIR}/spinwatch-images.tar.gz" | docker load
 
 echo "==> Pruning dangling images..."
 docker image prune -f
 
-echo "==> Done. Images are loaded."
-echo "    Go to TrueNAS App UI and restart the spinwatch app to pick up new images."
+if $SKIP_REDEPLOY; then
+  echo "==> Done. Images loaded (skipped redeploy)."
+  echo "    Start the app manually in the TrueNAS App UI."
+  exit 0
+fi
+
+echo "==> Redeploying spinwatch app..."
+midclt call --job app.redeploy spinwatch
+
+echo "==> Done."
