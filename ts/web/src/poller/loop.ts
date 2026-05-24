@@ -28,6 +28,7 @@ const DEFAULTS = {
   pingIntervalSeconds:      5,
   attributionWindowSeconds: 30,
   fatraceEnabled:           true,
+  smartAttrsOnWake:         false,
 } as const
 
 const PROBE_READY_MIN_BACKOFF_MS = 1_000
@@ -38,6 +39,7 @@ type Config = {
   pingIntervalSeconds:      number
   attributionWindowSeconds: number
   fatraceEnabled:           boolean
+  smartAttrsOnWake:         boolean
 }
 
 type Logger = {
@@ -222,6 +224,18 @@ export function startPoller(opts: PollerOptions): PollerHandle {
                                 watchPaths, drive.pool ?? null, ac.signal, log)
       : []
 
+    let power_on_hours: number | null = null
+    let load_cycle_count: number | null = null
+    if (cfg.smartAttrsOnWake) {
+      try {
+        const smartAttrs = await opts.probe.attrs(tr.device, ac.signal)
+        power_on_hours   = smartAttrs.power_on_hours   ?? null
+        load_cycle_count = smartAttrs.load_cycle_count ?? null
+      } catch (e) {
+        log.warn('probe /attrs failed; skipping SMART snapshot', { device: tr.device, err: errString(e) })
+      }
+    }
+
     let wokenAt: number
     let wakeEventId: number
     try {
@@ -229,8 +243,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
         device:           tr.device,
         woken_at:         ts,
         attributions:     attrs,
-        power_on_hours:   drive.power_on_hours   ?? null,
-        load_cycle_count: drive.load_cycle_count ?? null,
+        power_on_hours,
+        load_cycle_count,
       })
       wokenAt     = result.wokenAt
       wakeEventId = result.wakeEventId
@@ -342,6 +356,7 @@ function readConfig(db: Database): Config {
     pingIntervalSeconds:      parseIntOr(raw.ping_interval_seconds,      DEFAULTS.pingIntervalSeconds),
     attributionWindowSeconds: parseIntOr(raw.attribution_window_seconds, DEFAULTS.attributionWindowSeconds),
     fatraceEnabled:           raw.fatrace_enabled !== 'false',
+    smartAttrsOnWake:         raw.smart_attrs_on_wake === 'true',
   }
 }
 

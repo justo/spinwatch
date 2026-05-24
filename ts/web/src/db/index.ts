@@ -29,6 +29,7 @@ export function openDb(path: string): Database {
   // issue #7: SMART snapshot at wake time (existing DBs; schema.sql covers fresh installs)
   try { db.exec(`ALTER TABLE wake_events ADD COLUMN power_on_hours INTEGER`) } catch {}
   try { db.exec(`ALTER TABLE wake_events ADD COLUMN load_cycle_count INTEGER`) } catch {}
+  db.exec("INSERT OR IGNORE INTO config (key,value,updated_at) VALUES ('smart_attrs_on_wake','false',unixepoch())")
   return db
 }
 

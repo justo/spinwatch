@@ -13,8 +13,6 @@ export type Drive = {
   model: string
   serial: string
   state: string
-  power_on_hours?: number
-  load_cycle_count?: number
 }
 
 export type ProbeEvent = {
@@ -74,6 +72,10 @@ export class ProbeClient {
     params.set('window_seconds', String(windowSeconds))
     for (const p of paths) params.append('paths', p)
     return this.get<ProbeEvent[]>('/events/query', params, signal)
+  }
+
+  async attrs(device: string, signal?: AbortSignal): Promise<{ power_on_hours?: number; load_cycle_count?: number }> {
+    return this.get<{ power_on_hours?: number; load_cycle_count?: number }>('/attrs', new URLSearchParams({ device }), signal)
   }
 
   async sleep(device: string, signal?: AbortSignal): Promise<void> {

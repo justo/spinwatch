@@ -261,9 +261,43 @@ func TestInventory_ParsesJSON(t *testing.T) {
 }
 
 func TestInventory_ActiveDrive_ParsesSmartAttrs(t *testing.T) {
+	// Inventory uses --info and does not return SMART attrs.
+	makeFakeBinary(t, "smartctl",
+		`printf '{"model_name":"Drive X","serial_number":"SN999"}\n'; exit 0`)
+	info, err := Inventory("/dev/sda")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if info.PowerOnHours != nil {
+		t.Errorf("PowerOnHours: expected nil, got %v", *info.PowerOnHours)
+	}
+	if info.LoadCycleCount != nil {
+		t.Errorf("LoadCycleCount: expected nil, got %v", *info.LoadCycleCount)
+	}
+}
+
+func TestInventory_StandbyExit_ReturnsNilAttrs(t *testing.T) {
+	// Exit code 2 (bit 1 set) = drive in SLEEP or STANDBY; --nocheck=standby
+	// exits before issuing any ATA commands, so no attr table is returned.
+	makeFakeBinary(t, "smartctl", `exit 2`)
+	info, err := Inventory("/dev/fakedev")
+	if err != nil {
+		t.Errorf("Inventory must not return error on standby exit, got: %v", err)
+	}
+	if info.PowerOnHours != nil {
+		t.Errorf("PowerOnHours: expected nil for standby exit, got %v", *info.PowerOnHours)
+	}
+	if info.LoadCycleCount != nil {
+		t.Errorf("LoadCycleCount: expected nil for standby exit, got %v", *info.LoadCycleCount)
+	}
+}
+
+// --- ReadAttrs ---
+
+func TestReadAttrs_ActiveDrive_ParsesSmartAttrs(t *testing.T) {
 	makeFakeBinary(t, "smartctl",
 		`printf '{"model_name":"Drive X","serial_number":"SN999","ata_smart_attributes":{"table":[{"id":9,"raw":{"value":5000}},{"id":193,"raw":{"value":250}}]}}\n'; exit 0`)
-	info, err := Inventory("/dev/sda")
+	info, err := ReadAttrs("/dev/sda")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -275,13 +309,13 @@ func TestInventory_ActiveDrive_ParsesSmartAttrs(t *testing.T) {
 	}
 }
 
-func TestInventory_StandbyExit_ReturnsNilAttrs(t *testing.T) {
+func TestReadAttrs_StandbyExit_ReturnsNilAttrs(t *testing.T) {
 	// Exit code 2 (bit 1 set) = drive in SLEEP or STANDBY; --nocheck=standby
 	// exits before issuing any ATA commands, so no attr table is returned.
 	makeFakeBinary(t, "smartctl", `exit 2`)
-	info, err := Inventory("/dev/fakedev")
+	info, err := ReadAttrs("/dev/fakedev")
 	if err != nil {
-		t.Errorf("Inventory must not return error on standby exit, got: %v", err)
+		t.Errorf("ReadAttrs must not return error on standby exit, got: %v", err)
 	}
 	if info.PowerOnHours != nil {
 		t.Errorf("PowerOnHours: expected nil for standby exit, got %v", *info.PowerOnHours)

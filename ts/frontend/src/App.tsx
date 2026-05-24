@@ -11,9 +11,10 @@ import Dashboard from './pages/Dashboard'
 import Events    from './pages/Events'
 import Drives    from './pages/Drives'
 import Timeline  from './pages/Timeline'
-import Settings  from './pages/Settings'
-import Debug     from './pages/Debug'
-import Logs      from './pages/Logs'
+import Settings      from './pages/Settings'
+import ProbeSettings from './pages/ProbeSettings'
+import Debug         from './pages/Debug'
+import Logs          from './pages/Logs'
 
 export default function App() {
   useSseConnection()
@@ -36,7 +37,8 @@ export default function App() {
               <Route path="/drives"     element={<Drives />}    />
               <Route path="/timeline"   element={<Timeline />}  />
               <Route path="/settings"   element={<Settings />}  />
-              <Route path="/probe/logs" element={<Logs />}      />
+              <Route path="/probe/logs"      element={<Logs />}          />
+              <Route path="/probe/settings" element={<ProbeSettings />} />
               {/* Unlisted routes — reachable by URL, not in nav */}
               <Route path="/events"     element={<Events />}    />
               <Route path="/debug"      element={<Debug />}     />
