@@ -3,6 +3,7 @@
 // Routes:
 //
 //	GET  /drives         — all drives with current power state and identity
+//	GET  /attrs          — on-demand SMART attrs for a single drive
 //	GET  /events/query   — query the sliding event window around a wake time
 //	POST /sleep          — force a drive into standby (hdparm -y)
 //	GET  /health         — liveness + buffer stats + watch paths
@@ -36,11 +37,15 @@ const maxWindowSeconds = 300
 
 // Drive is the response element for GET /drives.
 type Drive struct {
-	Device         string `json:"device"`
-	Pool           string `json:"pool,omitempty"`
-	Model          string `json:"model"`
-	Serial         string `json:"serial"`
-	State          string `json:"state"`
+	Device string `json:"device"`
+	Pool   string `json:"pool,omitempty"`
+	Model  string `json:"model"`
+	Serial string `json:"serial"`
+	State  string `json:"state"`
+}
+
+// DriveAttrs is the response element for GET /attrs.
+type DriveAttrs struct {
 	PowerOnHours   *int64 `json:"power_on_hours,omitempty"`
 	LoadCycleCount *int64 `json:"load_cycle_count,omitempty"`
 }
@@ -53,6 +58,7 @@ type Server struct {
 	stateFn      drives.StateFn
 	inventoryFn  drives.InventoryFn
 	standbyFn    drives.StandbyFn
+	readAttrsFn  drives.InventoryFn
 	poolsFn      func() map[string]string
 	rotationalFn func(string) bool // injectable; defaults to isRotational
 	apiKey       string
@@ -70,6 +76,7 @@ func New(
 	stateFn drives.StateFn,
 	inventoryFn drives.InventoryFn,
 	standbyFn drives.StandbyFn,
+	readAttrsFn drives.InventoryFn,
 	poolsFn func() map[string]string,
 	apiKey string,
 	debugPort string,
@@ -86,6 +93,7 @@ func New(
 		stateFn:      stateFn,
 		inventoryFn:  inventoryFn,
 		standbyFn:    standbyFn,
+		readAttrsFn:  readAttrsFn,
 		poolsFn:      poolsFn,
 		rotationalFn: isRotational,
 		apiKey:       apiKey,
@@ -120,6 +128,7 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /drives", s.handleDrives)
+	mux.HandleFunc("GET /attrs", s.handleAttrs)
 	mux.HandleFunc("GET /events/query", s.handleEventsQuery)
 	mux.HandleFunc("POST /sleep", s.handleSleep)
 	mux.HandleFunc("GET /health", s.handleHealth)
@@ -224,13 +233,11 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 			}
 			results[idx] = result{
 				drive: Drive{
-					Device:         device,
-					Pool:           pools[device],
-					Model:          info.Model,
-					Serial:         info.Serial,
-					State:          state,
-					PowerOnHours:   info.PowerOnHours,
-					LoadCycleCount: info.LoadCycleCount,
+					Device: device,
+					Pool:   pools[device],
+					Model:  info.Model,
+					Serial: info.Serial,
+					State:  state,
 				},
 				ok: true,
 			}
@@ -247,6 +254,29 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(driveList) //nolint:errcheck
+}
+
+func (s *Server) handleAttrs(w http.ResponseWriter, r *http.Request) {
+	device := r.URL.Query().Get("device")
+	if device == "" {
+		http.Error(w, "missing device parameter", http.StatusBadRequest)
+		return
+	}
+	if len(s.allowlist) > 0 && !s.allowlist[device] {
+		http.Error(w, "device not managed by this probe", http.StatusNotFound)
+		return
+	}
+	info, err := s.readAttrsFn(device)
+	if err != nil {
+		s.log.Warn("readattrs failed", "device", device, "err", err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(DriveAttrs{ //nolint:errcheck
+		PowerOnHours:   info.PowerOnHours,
+		LoadCycleCount: info.LoadCycleCount,
+	})
 }
 
 func (s *Server) handleEventsQuery(w http.ResponseWriter, r *http.Request) {
