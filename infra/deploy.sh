@@ -1,22 +1,24 @@
 #!/bin/bash
-# Usage: ./deploy.sh [--prod] [--debug] [truenas-host]
+# Usage: ./deploy.sh [--prod] [--debug] [--skip-redeploy] [truenas-host]
 #
-#   --prod    build production images (minified frontend); default is dev (unminified + source maps)
-#   --debug   also build and ship a Delve debug image (spinwatch-probe:debug tag)
-#             Adds a debug port to docker-compose.debug.yml on the NAS.
+#   --prod           build production images (minified frontend); default is dev
+#   --debug          also build and ship a Delve debug image (spinwatch-probe:debug tag)
+#   --skip-redeploy  load images only, skip the midclt redeploy step (use on first install)
 #
-# Builds images locally, ships them to TrueNAS, and loads them into Docker.
-# Container management is via TrueNAS App UI — no docker compose up.
+# Builds images, ships them to TrueNAS, and runs remote-load.sh via SSH to
+# load images and redeploy the app via midclt.
 set -euo pipefail
 
 PROD=false
 DEBUG=false
+SKIP_REDEPLOY=false
 POSITIONAL=()
 for arg in "$@"; do
   case "$arg" in
-    --prod)  PROD=true ;;
-    --debug) DEBUG=true ;;
-    *)       POSITIONAL+=("$arg") ;;
+    --prod)          PROD=true ;;
+    --debug)         DEBUG=true ;;
+    --skip-redeploy) SKIP_REDEPLOY=true ;;
+    *)               POSITIONAL+=("$arg") ;;
   esac
 done
 HOST="${POSITIONAL[0]:-mynas}"
@@ -62,14 +64,19 @@ ssh "${HOST}" "chmod +x ${REMOTE_DIR}/remote-load.sh"
 
 rm spinwatch-images.tar.gz
 
-echo ""
-echo "==> Done. To finish:"
-echo "    1. ssh ${HOST} and run: sudo ${REMOTE_DIR}/remote-load.sh"
+REMOTE_LOAD_ARGS=""
+if $DEBUG || $SKIP_REDEPLOY; then
+  REMOTE_LOAD_ARGS="--skip-redeploy"
+fi
+
+echo "==> Running remote-load.sh on ${HOST}..."
+# shellcheck disable=SC2029
+ssh "${HOST}" "sudo ${REMOTE_DIR}/remote-load.sh ${REMOTE_LOAD_ARGS}"
+
 if $DEBUG; then
-  echo "    2. To run with debugger attached:"
-  echo "       docker compose -f ${REMOTE_DIR}/docker-compose.yml \\"
-  echo "                      -f ${REMOTE_DIR}/docker-compose.debug.yml up"
-  echo "       Then connect GoLand to ${HOST}:2346 (probe)"
-else
-  echo "    2. In TrueNAS App UI, restart the spinwatch app (or create it on first deploy)."
+  echo ""
+  echo "==> To run with debugger attached:"
+  echo "    docker compose -f ${REMOTE_DIR}/docker-compose.yml \\"
+  echo "                   -f ${REMOTE_DIR}/docker-compose.debug.yml up"
+  echo "    Then connect GoLand to ${HOST}:2346 (probe)"
 fi
