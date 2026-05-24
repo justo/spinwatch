@@ -83,6 +83,59 @@ func TestParseDiskInfo_DeviceAlwaysSet(t *testing.T) {
 	}
 }
 
+func TestParseDiskInfo_WithSmartAttrs(t *testing.T) {
+	json := []byte(`{"model_name":"Test Drive","serial_number":"SN123","ata_smart_attributes":{"table":[{"id":9,"raw":{"value":12345}},{"id":193,"raw":{"value":678}}]}}`)
+	got := parseDiskInfo("/dev/sda", json)
+	if got.PowerOnHours == nil || *got.PowerOnHours != 12345 {
+		t.Errorf("PowerOnHours: got %v, want 12345", got.PowerOnHours)
+	}
+	if got.LoadCycleCount == nil || *got.LoadCycleCount != 678 {
+		t.Errorf("LoadCycleCount: got %v, want 678", got.LoadCycleCount)
+	}
+}
+
+func TestParseDiskInfo_NoAttrTable_NilAttrs(t *testing.T) {
+	json := []byte(`{"model_name":"Test Drive","serial_number":"SN123"}`)
+	got := parseDiskInfo("/dev/sda", json)
+	if got.PowerOnHours != nil {
+		t.Errorf("PowerOnHours: expected nil, got %v", *got.PowerOnHours)
+	}
+	if got.LoadCycleCount != nil {
+		t.Errorf("LoadCycleCount: expected nil, got %v", *got.LoadCycleCount)
+	}
+}
+
+func TestParseDiskInfo_OnlyAttr9_LoadCycleCountNil(t *testing.T) {
+	json := []byte(`{"ata_smart_attributes":{"table":[{"id":9,"raw":{"value":99}}]}}`)
+	got := parseDiskInfo("/dev/sda", json)
+	if got.PowerOnHours == nil || *got.PowerOnHours != 99 {
+		t.Errorf("PowerOnHours: got %v, want 99", got.PowerOnHours)
+	}
+	if got.LoadCycleCount != nil {
+		t.Errorf("LoadCycleCount: expected nil when attr 193 absent, got %v", *got.LoadCycleCount)
+	}
+}
+
+func TestParseDiskInfo_OnlyAttr193_PowerOnHoursNil(t *testing.T) {
+	json := []byte(`{"ata_smart_attributes":{"table":[{"id":193,"raw":{"value":42}}]}}`)
+	got := parseDiskInfo("/dev/sda", json)
+	if got.LoadCycleCount == nil || *got.LoadCycleCount != 42 {
+		t.Errorf("LoadCycleCount: got %v, want 42", got.LoadCycleCount)
+	}
+	if got.PowerOnHours != nil {
+		t.Errorf("PowerOnHours: expected nil when attr 9 absent, got %v", *got.PowerOnHours)
+	}
+}
+
+func TestParseDiskInfo_IrrelevantAttrs_NilAttrs(t *testing.T) {
+	// Attr table present but doesn't contain IDs 9 or 193.
+	json := []byte(`{"ata_smart_attributes":{"table":[{"id":5,"raw":{"value":0}},{"id":197,"raw":{"value":0}}]}}`)
+	got := parseDiskInfo("/dev/sda", json)
+	if got.PowerOnHours != nil || got.LoadCycleCount != nil {
+		t.Errorf("unexpected non-nil attrs: poh=%v lcc=%v", got.PowerOnHours, got.LoadCycleCount)
+	}
+}
+
 // --- State (requires fake smartctl binary) ---
 
 // makeFakeBinary writes a shell script that acts as a smartctl stub and prepends
@@ -204,5 +257,36 @@ func TestInventory_ParsesJSON(t *testing.T) {
 	}
 	if info.Serial != "TEST001" {
 		t.Errorf("Serial: got %q, want TEST001", info.Serial)
+	}
+}
+
+func TestInventory_ActiveDrive_ParsesSmartAttrs(t *testing.T) {
+	makeFakeBinary(t, "smartctl",
+		`printf '{"model_name":"Drive X","serial_number":"SN999","ata_smart_attributes":{"table":[{"id":9,"raw":{"value":5000}},{"id":193,"raw":{"value":250}}]}}\n'; exit 0`)
+	info, err := Inventory("/dev/sda")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if info.PowerOnHours == nil || *info.PowerOnHours != 5000 {
+		t.Errorf("PowerOnHours: got %v, want 5000", info.PowerOnHours)
+	}
+	if info.LoadCycleCount == nil || *info.LoadCycleCount != 250 {
+		t.Errorf("LoadCycleCount: got %v, want 250", info.LoadCycleCount)
+	}
+}
+
+func TestInventory_StandbyExit_ReturnsNilAttrs(t *testing.T) {
+	// Exit code 2 (bit 1 set) = drive in SLEEP or STANDBY; --nocheck=standby
+	// exits before issuing any ATA commands, so no attr table is returned.
+	makeFakeBinary(t, "smartctl", `exit 2`)
+	info, err := Inventory("/dev/fakedev")
+	if err != nil {
+		t.Errorf("Inventory must not return error on standby exit, got: %v", err)
+	}
+	if info.PowerOnHours != nil {
+		t.Errorf("PowerOnHours: expected nil for standby exit, got %v", *info.PowerOnHours)
+	}
+	if info.LoadCycleCount != nil {
+		t.Errorf("LoadCycleCount: expected nil for standby exit, got %v", *info.LoadCycleCount)
 	}
 }

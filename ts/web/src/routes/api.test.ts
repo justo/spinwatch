@@ -38,6 +38,28 @@ async function get(app: Hono, path: string) {
   return app.fetch(new Request(`http://localhost${path}`))
 }
 
+describe('insertWake SMART columns', () => {
+  test('stores power_on_hours and load_cycle_count when provided', () => {
+    const db = openMemoryDb()
+    registerDisk(db, { device: '/dev/sda', pool: 'tank' })
+    insertWake(db, { device: '/dev/sda', woken_at: 1_000_000, power_on_hours: 12345, load_cycle_count: 678 })
+    const row = db.prepare('SELECT power_on_hours, load_cycle_count FROM wake_events WHERE woken_at = 1000000').get() as
+      { power_on_hours: number; load_cycle_count: number }
+    expect(row.power_on_hours).toBe(12345)
+    expect(row.load_cycle_count).toBe(678)
+  })
+
+  test('stores NULL for both columns when not provided', () => {
+    const db = openMemoryDb()
+    registerDisk(db, { device: '/dev/sda', pool: 'tank' })
+    insertWake(db, { device: '/dev/sda', woken_at: 1_000_000 })
+    const row = db.prepare('SELECT power_on_hours, load_cycle_count FROM wake_events WHERE woken_at = 1000000').get() as
+      { power_on_hours: number | null; load_cycle_count: number | null }
+    expect(row.power_on_hours).toBeNull()
+    expect(row.load_cycle_count).toBeNull()
+  })
+})
+
 describe('GET /api/disks', () => {
   test('returns all active disks (those with open memberships)', async () => {
     const { app, db } = makeApp()
