@@ -105,30 +105,17 @@ func parseDiskInfo(device string, out []byte) DiskInfo {
 	return info
 }
 
-// Inventory queries drive identity (model + serial) and, when the drive is
-// active, SMART attrs 9 (Power_On_Hours) and 193 (Load_Cycle_Count).
+// Inventory queries drive identity (model + serial) without reading SMART
+// attrs. Called on every GET /drives poll (~30 s) per drive.
 //
-// Called by handleDrives on every GET /drives poll (~30 s) for every managed
-// drive, concurrently with stateFn, so the drive can be in any power state.
-//
-// --all replaces the previous --info (identity only) to capture the attribute
-// table alongside model/serial in one invocation. This makes --nocheck=standby
-// load-bearing: the original --nocheck=never --info was safe because IDENTIFY
-// DEVICE (ATA opcode 0xEC) is answered from the drive's cached registers
-// without spinning up the platters. SMART attribute reads (--all) are not —
-// they require the drive to be spinning. Per the smartctl man page,
-// --nocheck=standby "checks the device unless it is in SLEEP or STANDBY
-// mode... if you want to prevent a disk from spinning up, this is probably
-// what you want": smartctl issues ATA CHECK POWER MODE (opcode 0xE5) first;
-// if the drive is asleep it exits immediately without issuing any further
-// commands.
-//
-// PowerOnHours and LoadCycleCount are nil when the drive is asleep (early
-// exit, no attribute table returned).
+// --nocheck=standby is explicit: IDENTIFY DEVICE (ATA opcode 0xEC) is
+// answered from the drive's cached registers without spinning up the platters,
+// but we still want the early-exit guarantee so we never accidentally wake a
+// sleeping drive if smartctl's behaviour changes.
 //
 // Always returns nil error — callers get partial data on failure.
 func Inventory(device string) (DiskInfo, error) {
-	cmd := exec.Command("smartctl", "--json", "--device=sat", "--nocheck=standby", "--all", device)
+	cmd := exec.Command("smartctl", "--json", "--device=sat", "--nocheck=standby", "--info", device)
 	out, err := cmd.Output()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
@@ -138,6 +125,33 @@ func Inventory(device string) (DiskInfo, error) {
 			// bit 1 = drive in standby; expected, no log needed
 		} else {
 			slog.Warn("smartctl inventory failed", "device", device, "err", err)
+		}
+	}
+	return parseDiskInfo(device, out), nil
+}
+
+// ReadAttrs reads the full SMART attribute table for a drive. Called
+// on-demand after wake detection; PowerOnHours/LoadCycleCount are nil if the
+// drive is asleep (--nocheck=standby exits before issuing any ATA commands, so
+// no attribute table is returned — bit 1 exit, no error).
+//
+// --nocheck=standby is explicit: SMART attribute reads require the drive to be
+// spinning. Per the smartctl man page, --nocheck=standby issues ATA CHECK
+// POWER MODE (opcode 0xE5) first; if the drive is asleep it exits immediately
+// without issuing further commands.
+//
+// Always returns nil error — callers get partial data on failure.
+func ReadAttrs(device string) (DiskInfo, error) {
+	cmd := exec.Command("smartctl", "--json", "--device=sat", "--nocheck=standby", "--all", device)
+	out, err := cmd.Output()
+	if err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			if exitErr.ExitCode() & ^2 != 0 {
+				slog.Debug("smartctl readattrs non-zero exit", "device", device, "exit_code", exitErr.ExitCode())
+			}
+			// bit 1 = drive in standby; expected, no log needed
+		} else {
+			slog.Warn("smartctl readattrs failed", "device", device, "err", err)
 		}
 	}
 	return parseDiskInfo(device, out), nil
