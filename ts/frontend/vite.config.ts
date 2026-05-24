@@ -1,8 +1,11 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
+  define: mode === 'development'
+    ? { 'process.env.NODE_ENV': JSON.stringify('development') }
+    : {},
   server: {
     proxy: {
       '/api':    'http://localhost:3000',
@@ -14,4 +17,4 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
   },
-})
+}))

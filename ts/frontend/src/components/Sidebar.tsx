@@ -1,7 +1,7 @@
 import { NavLink } from 'react-router-dom'
 import { useDaemonStatus } from '../hooks/useDaemonStatus'
 
-type IconName = 'dashboard' | 'drives' | 'timeline' | 'settings' | 'logs'
+type IconName = 'dashboard' | 'drives' | 'timeline' | 'settings' | 'logs' | 'debug'
 
 interface NavEntry {
   to: string
@@ -19,6 +19,10 @@ const MAIN_NAV: NavEntry[] = [
 
 const PROBE_NAV: NavEntry[] = [
   { to: '/probe/logs', label: 'Logs', icon: 'logs' },
+]
+
+const DEBUG_NAV: NavEntry[] = [
+  { to: '/debug', label: 'Debug', icon: 'debug' },
 ]
 
 function NavIcon({ name }: { name: IconName }) {
@@ -44,6 +48,12 @@ function NavIcon({ name }: { name: IconName }) {
         <line x1="16" y1="13" x2="8" y2="13" />
         <line x1="16" y1="17" x2="8" y2="17" />
         <polyline points="10 9 9 9 8 9" />
+      </>}
+      {name === 'debug' && <>
+        <ellipse cx="12" cy="5" rx="9" ry="3" />
+        <path d="M3 5v4c0 1.66 4.03 3 9 3s9-1.34 9-3V5" />
+        <path d="M3 9v4c0 1.66 4.03 3 9 3s9-1.34 9-3V9" />
+        <path d="M3 13v4c0 1.66 4.03 3 9 3s9-1.34 9-3v-4" />
       </>}
     </svg>
   )
@@ -83,6 +93,9 @@ export function Sidebar() {
           Probe
         </div>
         {PROBE_NAV.map(item => <NavItem key={item.to} {...item} />)}
+
+        <div className="sw-probe-label">Dev</div>
+        {DEBUG_NAV.map(item => <NavItem key={item.to} {...item} />)}
       </nav>
 
       <div className="sw-sidebar-foot">

@@ -63,7 +63,7 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
         SELECT id FROM wake_attributions
         WHERE wake_event_id=we.id
         ORDER BY CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
-                 write_count DESC
+                 first_write_at ASC
         LIMIT 1
       )
       WHERE 1=1`
@@ -92,7 +92,7 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
         SELECT id FROM wake_attributions
         WHERE wake_event_id=we.id
         ORDER BY CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
-                 write_count DESC
+                 first_write_at ASC
         LIMIT 1
       )
       WHERE we.id=?
