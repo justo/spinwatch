@@ -330,6 +330,48 @@ func TestHandleDrives_DriveFieldsPopulated(t *testing.T) {
 	}
 }
 
+func TestHandleDrives_SmartAttrsIncludedWhenActive(t *testing.T) {
+	hours := int64(12345)
+	lcc := int64(678)
+	opts := defaultOpts()
+	opts.allowlist = []string{"/dev/sda"}
+	opts.inventoryFn = func(device string) (drives.DiskInfo, error) {
+		return drives.DiskInfo{Device: device, Model: "TestModel", Serial: "SN001",
+			PowerOnHours: &hours, LoadCycleCount: &lcc}, nil
+	}
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/drives")
+	var driveList []Drive
+	mustDecodeJSON(t, w, &driveList)
+
+	if len(driveList) != 1 {
+		t.Fatalf("expected 1 drive, got %d", len(driveList))
+	}
+	d := driveList[0]
+	if d.PowerOnHours == nil || *d.PowerOnHours != 12345 {
+		t.Errorf("PowerOnHours: got %v, want 12345", d.PowerOnHours)
+	}
+	if d.LoadCycleCount == nil || *d.LoadCycleCount != 678 {
+		t.Errorf("LoadCycleCount: got %v, want 678", d.LoadCycleCount)
+	}
+}
+
+func TestHandleDrives_SmartAttrsOmittedWhenNil(t *testing.T) {
+	opts := defaultOpts()
+	opts.allowlist = []string{"/dev/sda"}
+	opts.stateFn = func(string) (string, error) { return "STANDBY", nil }
+	// inventoryFn returns no attrs (nil) — as Inventory() does for a sleeping drive
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/drives")
+	// Check raw JSON: omitempty means nil pointers must not appear in output.
+	body := w.Body.String()
+	if strings.Contains(body, "power_on_hours") || strings.Contains(body, "load_cycle_count") {
+		t.Errorf("nil attrs should be omitted from JSON, got: %s", body)
+	}
+}
+
 func TestHandleDrives_DeviceNotInPools_PoolFieldEmpty(t *testing.T) {
 	// Device in allowlist but not in pools map — Pool should be "".
 	opts := defaultOpts()

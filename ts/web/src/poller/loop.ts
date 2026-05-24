@@ -226,9 +226,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
     let wakeEventId: number
     try {
       const result = insertWake(opts.db, {
-        device:       tr.device,
-        woken_at:     ts,
-        attributions: attrs,
+        device:           tr.device,
+        woken_at:         ts,
+        attributions:     attrs,
+        power_on_hours:   drive.power_on_hours   ?? null,
+        load_cycle_count: drive.load_cycle_count ?? null,
       })
       wokenAt     = result.wokenAt
       wakeEventId = result.wakeEventId

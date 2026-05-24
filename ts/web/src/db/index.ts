@@ -26,6 +26,9 @@ export function openDb(path: string): Database {
   // is too narrow for a 30s poll interval and causes ~83% unattributed wakes.
   // Only update the old default — user-set values are preserved.
   db.exec(`UPDATE config SET value = '90' WHERE key = 'attribution_window_seconds' AND value = '5'`)
+  // issue #7: SMART snapshot at wake time (existing DBs; schema.sql covers fresh installs)
+  try { db.exec(`ALTER TABLE wake_events ADD COLUMN power_on_hours INTEGER`) } catch {}
+  try { db.exec(`ALTER TABLE wake_events ADD COLUMN load_cycle_count INTEGER`) } catch {}
   return db
 }
 
@@ -132,13 +135,17 @@ export function insertWake(db: Database, payload: {
   device: string
   woken_at?: number
   attributions?: WakeAttribution[]
+  power_on_hours?: number | null
+  load_cycle_count?: number | null
 }): { diskId: number; wokenAt: number; wakeEventId: number } {
   const diskId = getDiskIdByDevice(db, payload.device)
   if (diskId === null) throw new Error(`unknown device: ${payload.device}`)
 
   return db.transaction(() => {
     const wokenAt = payload.woken_at ?? Math.floor(Date.now() / 1000)
-    const result = db.prepare('INSERT INTO wake_events (disk_id, woken_at) VALUES (?, ?)').run(diskId, wokenAt)
+    const result = db.prepare(
+      'INSERT INTO wake_events (disk_id, woken_at, power_on_hours, load_cycle_count) VALUES (?, ?, ?, ?)'
+    ).run(diskId, wokenAt, payload.power_on_hours ?? null, payload.load_cycle_count ?? null)
     const wakeEventId = Number(result.lastInsertRowid)
 
     if (payload.attributions && payload.attributions.length > 0) {

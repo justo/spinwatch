@@ -36,11 +36,13 @@ const maxWindowSeconds = 300
 
 // Drive is the response element for GET /drives.
 type Drive struct {
-	Device string `json:"device"`
-	Pool   string `json:"pool,omitempty"`
-	Model  string `json:"model"`
-	Serial string `json:"serial"`
-	State  string `json:"state"`
+	Device         string `json:"device"`
+	Pool           string `json:"pool,omitempty"`
+	Model          string `json:"model"`
+	Serial         string `json:"serial"`
+	State          string `json:"state"`
+	PowerOnHours   *int64 `json:"power_on_hours,omitempty"`
+	LoadCycleCount *int64 `json:"load_cycle_count,omitempty"`
 }
 
 // Server serves the probe HTTP API over a Unix socket.
@@ -222,11 +224,13 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 			}
 			results[idx] = result{
 				drive: Drive{
-					Device: device,
-					Pool:   pools[device],
-					Model:  info.Model,
-					Serial: info.Serial,
-					State:  state,
+					Device:         device,
+					Pool:           pools[device],
+					Model:          info.Model,
+					Serial:         info.Serial,
+					State:          state,
+					PowerOnHours:   info.PowerOnHours,
+					LoadCycleCount: info.LoadCycleCount,
 				},
 				ok: true,
 			}

@@ -13,6 +13,8 @@ export type Drive = {
   model: string
   serial: string
   state: string
+  power_on_hours?: number
+  load_cycle_count?: number
 }
 
 export type ProbeEvent = {
