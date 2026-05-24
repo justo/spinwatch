@@ -51,5 +51,6 @@ Identify which tasks are independent and can run in parallel. Propose the dispat
 - Give brief status updates when working on a long task; don't go silent for more than ~30 seconds.
 - NEVER commit or push automatically. Only when explicitly asked, and only once per request.
 - NEVER force push (`--force`, `--force-with-lease`). Not ever, not for any reason, without explicit approval from the user first.
+- NEVER create a separate branch for review or improvement work on an open PR. Push all changes directly to the PR's own branch — one branch per piece of work, always.
 - Commit messages must be concise — a short subject line plus at most one paragraph of body. For small or obvious changes (renames, single-line tweaks, cleanup), a one-line subject with no body is preferred.
 - NEVER reference real pool names, device paths, hostnames, application names, or any other identifiers discovered through local testing (e.g. from inspecting the live DB or NAS output). Use fictional placeholders instead — `tank` is acceptable as a ZFS convention, but anything else (pool names, app container names, NAS hostnames, serial numbers, etc.) must use generic examples like `pool2`, `mypool`, `foobar`, or similar.
