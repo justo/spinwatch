@@ -11,7 +11,6 @@ type Draft = {
   fatrace_enabled:            boolean
   retention_days:             number
   attribution_window_seconds: number
-  smart_attrs_on_wake:        boolean
 }
 
 function parseDraft(cfg: Record<string, string>): Draft {
@@ -21,7 +20,6 @@ function parseDraft(cfg: Record<string, string>): Draft {
     fatrace_enabled:            cfg.fatrace_enabled !== 'false',
     retention_days:             parseInt(cfg.retention_days             ?? '90'),
     attribution_window_seconds: parseInt(cfg.attribution_window_seconds ?? '5'),
-    smart_attrs_on_wake:        cfg.smart_attrs_on_wake === 'true',
   }
 }
 
@@ -53,7 +51,6 @@ export default function Settings() {
         fatrace_enabled:            String(draft.fatrace_enabled),
         retention_days:             String(draft.retention_days),
         attribution_window_seconds: String(draft.attribution_window_seconds),
-        smart_attrs_on_wake:        String(draft.smart_attrs_on_wake),
       })
       setSaved(draft)
       setStatus('saved')
@@ -118,18 +115,6 @@ export default function Settings() {
               onChange={e => set('ping_interval_seconds', parseInt(e.target.value) || 5)}
             />
             <span className="sw-unit">seconds</span>
-          </div>
-        </div>
-      </Card>
-
-      <Card title="Probe">
-        <div className="sw-set-row">
-          <div>
-            <div className="sw-set-label">SMART Attributes on Wake</div>
-            <div className="sw-set-help">Read power-on hours and load cycle count from the drive after each wake event (one extra smartctl call per wake)</div>
-          </div>
-          <div className="sw-set-control">
-            <Toggle checked={draft.smart_attrs_on_wake} onChange={v => set('smart_attrs_on_wake', v)} />
           </div>
         </div>
       </Card>

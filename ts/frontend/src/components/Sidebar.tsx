@@ -18,7 +18,8 @@ const MAIN_NAV: NavEntry[] = [
 ]
 
 const PROBE_NAV: NavEntry[] = [
-  { to: '/probe/logs', label: 'Logs', icon: 'logs' },
+  { to: '/probe/logs',      label: 'Logs',     icon: 'logs'     },
+  { to: '/probe/settings',  label: 'Settings', icon: 'settings' },
 ]
 
 function NavIcon({ name }: { name: IconName }) {
