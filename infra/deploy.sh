@@ -71,7 +71,7 @@ fi
 
 echo "==> Running remote-load.sh on ${HOST}..."
 # shellcheck disable=SC2029
-ssh "${HOST}" "sudo ${REMOTE_DIR}/remote-load.sh ${REMOTE_LOAD_ARGS}"
+ssh -t "${HOST}" "sudo ${REMOTE_DIR}/remote-load.sh ${REMOTE_LOAD_ARGS}"
 
 if $DEBUG; then
   echo ""
