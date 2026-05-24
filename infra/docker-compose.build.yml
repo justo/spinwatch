@@ -17,3 +17,5 @@ services:
       dockerfile: ts/web/Dockerfile
       args:
         FRONTEND_BUILD_SCRIPT: build
+        SPINWATCH_VERSION: ${SPINWATCH_VERSION:-0.0.1}
+        SPINWATCH_COMMIT: ${SPINWATCH_COMMIT:-dev}

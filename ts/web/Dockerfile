@@ -35,7 +35,11 @@ COPY --from=hdddb-builder /workspace/hdddb/data/generated ./hdddb/data/generated
 COPY ts/web/src ./web/src
 COPY --from=frontend-builder /workspace/frontend/dist ./public
 
+ARG SPINWATCH_VERSION=0.0.1
+ARG SPINWATCH_COMMIT=dev
 ENV PORT=3000
+ENV SPINWATCH_VERSION=$SPINWATCH_VERSION
+ENV SPINWATCH_COMMIT=$SPINWATCH_COMMIT
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s CMD wget -qO- http://localhost:3000/health || exit 1
 ENTRYPOINT ["bun", "run", "web/src/index.ts"]

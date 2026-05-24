@@ -1,12 +1,36 @@
 import { Hono } from 'hono'
 import path from 'path'
-import { existsSync } from 'fs'
+import { existsSync, readFileSync } from 'fs'
+import os from 'os'
 import type { Database } from 'bun:sqlite'
 import type { EventStream } from '../stream'
 import type { ProbeClient } from '../poller/probe-client'
 
 export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient | null) {
   const app = new Hono()
+
+  app.get('/system', c => {
+    let hostname: string | null = null
+    try { hostname = readFileSync('/host/etc/hostname', 'utf-8').trim() } catch { /* fallback */ }
+    if (!hostname) hostname = os.hostname()
+
+    let os_version: string | null = null
+    try {
+      const fields: Record<string, string> = {}
+      for (const line of readFileSync('/host/etc/os-release', 'utf-8').split('\n')) {
+        const m = line.match(/^([A-Z_]+)="?([^"\n]*)"?$/)
+        if (m) fields[m[1]] = m[2]
+      }
+      os_version = fields.PRETTY_NAME ?? null
+    } catch { /* not available */ }
+
+    return c.json({
+      hostname,
+      os_version,
+      app_version: process.env.SPINWATCH_VERSION ?? '0.0.1',
+      app_commit:  process.env.SPINWATCH_COMMIT  ?? 'dev',
+    })
+  })
 
   // Active disks: those with an open pool membership (left_at IS NULL).
   app.get('/disks', c => {
