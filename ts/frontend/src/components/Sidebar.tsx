@@ -1,5 +1,6 @@
 import { NavLink } from 'react-router-dom'
 import { useDaemonStatus } from '../hooks/useDaemonStatus'
+import { useSystemInfo } from '../hooks/useSystemInfo'
 
 type IconName = 'dashboard' | 'drives' | 'timeline' | 'settings' | 'logs' | 'debug'
 
@@ -75,6 +76,7 @@ function NavItem({ to, label, icon, end }: NavEntry) {
 export function Sidebar() {
   const status = useDaemonStatus()
   const online = status?.online === true
+  const sysInfo = useSystemInfo()
 
   return (
     <aside className="sw-sidebar">
@@ -99,8 +101,13 @@ export function Sidebar() {
       </nav>
 
       <div className="sw-sidebar-foot">
-        <div className="sw-host-line">tower.lan</div>
-        <div className="sw-host-line sw-host-line--dim">truenas-scale 24.10</div>
+        {sysInfo?.hostname && <div className="sw-host-line">{sysInfo.hostname}</div>}
+        {sysInfo?.os_version && <div className="sw-host-line sw-host-line--dim">{sysInfo.os_version}</div>}
+        {sysInfo && (
+          <div className="sw-host-line sw-host-line--dim">
+            spinwatch {sysInfo.app_version} ({sysInfo.app_commit})
+          </div>
+        )}
         <NavLink to="/probe/logs" className="sw-probe-link">
           <span className={'sw-live-dot' + (online ? '' : ' is-offline')} />
           probe

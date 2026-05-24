@@ -34,6 +34,8 @@ services:
       - spinwatch-db:/data
       - spinwatch-sockets:/run/spinwatch
       - spinwatch-logs:/var/log/spinwatch
+      - /etc/hostname:/host/etc/hostname:ro
+      - /etc/os-release:/host/etc/os-release:ro
     environment:
       DB_PATH: /data/spinwatch.db
       PROBE_SOCKET: /run/spinwatch/probe.sock

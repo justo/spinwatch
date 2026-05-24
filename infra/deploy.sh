@@ -24,6 +24,9 @@ done
 HOST="${POSITIONAL[0]:-mynas}"
 REMOTE_DIR="/mnt/pool2/spinwatch"
 
+export SPINWATCH_VERSION="${SPINWATCH_VERSION:-0.0.1}"
+export SPINWATCH_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo dev)"
+
 if $PROD; then
   echo "==> Building production images..."
   docker compose -f infra/docker-compose.yml -f infra/docker-compose.build.yml build

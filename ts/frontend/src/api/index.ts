@@ -83,6 +83,13 @@ export type LogsPage = {
   has_more: boolean
 }
 
+export type SystemInfo = {
+  hostname: string
+  os_version: string | null
+  app_version: string
+  app_commit: string
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init)
   if (!res.ok) throw new Error(`${init?.method ?? 'GET'} ${path}: ${res.status}`)
@@ -118,6 +125,7 @@ export const api = {
     }),
   sleepDrive: (diskId: number) =>
     request<{ ok: boolean }>(`/api/control/sleep/${diskId}`, { method: 'POST' }),
+  getSystemInfo: () => request<SystemInfo>('/api/system'),
   getLogs: (params?: { limit?: number; before?: number; level?: string }) => {
     const q = new URLSearchParams()
     if (params?.limit !== undefined) q.set('limit', String(params.limit))
