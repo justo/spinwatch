@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useShallow } from 'zustand/shallow'
 import { api } from '../api'
 import { useStore, selectDrives } from '../store'
 import { bucketizeStates, aggregatePool, timeToSegment } from '../lib/bucketize'
@@ -14,7 +15,7 @@ interface Result {
 }
 
 export function useDriveSeries(): Result {
-  const drives = useStore(selectDrives)
+  const drives = useStore(useShallow(selectDrives))
   const [pools, setPools] = useState<PoolGroup[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
