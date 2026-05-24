@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { Disk, Tier } from '../api'
+import { Card } from '../components/ui/Card'
+import { PALETTES, DEFAULT_PALETTE_KEY, tierToPowerState } from '../lib/powerStates'
 
 const TIER_LABEL: Record<Tier, string> = {
   spinning:  'Spinning',
@@ -8,12 +10,10 @@ const TIER_LABEL: Record<Tier, string> = {
   sleep:     'Asleep',
 }
 
-function sinceLabel(ts: number | null) {
-  if (!ts) return '—'
-  const s = Math.floor(Date.now() / 1000) - ts
-  if (s < 60)   return `${s}s`
-  if (s < 3600) return `${Math.floor(s / 60)}m`
-  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`
+const palette = PALETTES[DEFAULT_PALETTE_KEY]
+
+function stateColor(tier: Tier): string {
+  return palette[tierToPowerState(tier)].color
 }
 
 export default function Drives() {
@@ -24,52 +24,39 @@ export default function Drives() {
     api.getDisks().then(d => { setDisks(d); setLoading(false) })
   }, [])
 
+  if (loading) return <div className="loading">Loading…</div>
+
   return (
-    <div>
-      <div className="page-content">
-        {loading ? (
-          <div className="loading">Loading…</div>
-        ) : (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Drive</th>
-                <th>Pool</th>
-                <th>Model</th>
-                <th>Serial</th>
-                <th>Spec</th>
-                <th>State</th>
-                <th>In State</th>
-                <th>Wakes Today</th>
-              </tr>
-            </thead>
-            <tbody>
-              {disks.map(disk => {
-                const tier = disk.current_tier ?? 'sleep'
-                return (
-                  <tr key={disk.id}>
-                    <td>
-                      <div style={{ fontWeight: 600 }}>{disk.label ?? disk.device}</div>
-                      {disk.label && <div style={{ fontSize: 11, color: 'var(--color-muted)' }}>{disk.device}</div>}
-                    </td>
-                    <td><span className="pool-tag">{disk.pool ?? '—'}</span></td>
-                    <td style={{ color: 'var(--color-muted)', fontSize: 12 }}>{disk.model ?? '—'}</td>
-                    <td className="table-mono" style={{ fontSize: 12 }}>{disk.serial ?? '—'}</td>
-                    <td style={{ color: 'var(--color-muted)', fontSize: 12 }}>{disk.spec_id ?? '—'}</td>
-                    <td>
-                      <span className={`tier-badge ${tier}`} style={{ fontSize: 11 }}>
-                        {TIER_LABEL[tier]}
-                      </span>
-                    </td>
-                    <td className="table-mono">{sinceLabel(disk.last_state_change)}</td>
-                    <td style={{ textAlign: 'right' }}>{disk.wake_count_today}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        )}
+    <Card title="Drives" meta={`${disks.length} drives`}>
+      <div className="sw-table-wrap">
+        <table className="sw-table">
+          <thead>
+            <tr>
+              <th>State</th>
+              <th>Dev</th>
+              <th>Pool</th>
+              <th>Model</th>
+              <th style={{ textAlign: 'right' }}>Wakes / 24h</th>
+            </tr>
+          </thead>
+          <tbody>
+            {disks.map(disk => {
+              const tier = disk.current_tier ?? 'sleep'
+              return (
+                <tr key={disk.id}>
+                  <td><span className="sw-dot" style={{ background: stateColor(tier) }} />{TIER_LABEL[tier]}</td>
+                  <td className="sw-mono">{disk.label ?? disk.device}</td>
+                  <td className="sw-fg-3">{disk.pool ?? '—'}</td>
+                  <td className="sw-fg-3">{disk.model ?? '—'}</td>
+                  <td className="sw-tnum" style={{ textAlign: 'right', color: disk.wake_count_today > 100 ? 'var(--warn)' : undefined }}>
+                    {disk.wake_count_today}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
       </div>
-    </div>
+    </Card>
   )
 }
