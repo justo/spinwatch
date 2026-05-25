@@ -75,6 +75,7 @@ func main() {
 		drives.State,
 		drives.Inventory,
 		drives.Standby,
+		drives.ReadAttrs,
 		drives.DiscoverPools,
 		apiKey,
 		debugPort,
