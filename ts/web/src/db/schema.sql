@@ -85,10 +85,14 @@ CREATE INDEX IF NOT EXISTS idx_disk_states_lookup
 -- ── Wake events ──────────────────────────────────────────────────────────────
 -- One row per drive wake (sleep → spinning transition).
 -- This is the observable event. Attribution detail lives in wake_attributions.
+-- power_on_hours and load_cycle_count are SMART attrs 9 and 193 captured at
+-- wake time to validate our own recording accuracy over time.
 CREATE TABLE IF NOT EXISTS wake_events (
-  id       INTEGER PRIMARY KEY,
-  disk_id  INTEGER NOT NULL REFERENCES disks(id) ON DELETE CASCADE,
-  woken_at INTEGER NOT NULL
+  id               INTEGER PRIMARY KEY,
+  disk_id          INTEGER NOT NULL REFERENCES disks(id) ON DELETE CASCADE,
+  woken_at         INTEGER NOT NULL,
+  power_on_hours   INTEGER,              -- SMART attr 9; NULL if drive was asleep at read time
+  load_cycle_count INTEGER               -- SMART attr 193; NULL if drive was asleep at read time
 );
 CREATE INDEX IF NOT EXISTS idx_wake_events_lookup
   ON wake_events(disk_id, woken_at DESC);
@@ -149,4 +153,5 @@ INSERT OR IGNORE INTO config (key, value) VALUES
   ('ping_interval_seconds',      '5'),     -- how often the poll loop stamps daemon_status.last_ping
   ('fatrace_enabled',            'true'),  -- whether wake attribution is attempted
   ('retention_days',             '90'),    -- how long disk_states/wake_events are kept
-  ('attribution_window_seconds', '90');    -- fatrace lookback window for wake attribution
+  ('attribution_window_seconds', '90'),    -- fatrace lookback window for wake attribution
+  ('smart_attrs_on_wake',        'false'); -- capture SMART attrs 9/193 on wake
