@@ -14,31 +14,52 @@ Running live on TrueNAS Scale 25.x with 5 drives.
 
 ---
 
-## Remaining
+## Road to v1.0
 
-### Phase 5 - Data capture validation
-- [ ] Run the application for a while to flesh out the DB, then review it for details.
+Remaining work lives as GitHub issues grouped into seven milestones. The milestone
+pages are the live status — this section is the map.
+Browse all: <https://github.com/justo/spinwatch/milestones>
 
-### Phase 6 — Frontend overhaul
-- [ ] Define app's pages and navigation structure
-- [ ] Redesign homepage
-- [ ] Implement Claude Design designs
-- [ ] Create robust interactive timeline component
-- [ ] Settings UI — page to edit config values (`poll_interval_seconds`, `fatrace_enabled`, `retention_days`, `attribution_window_seconds`) backed by the existing `GET/PUT /api/config` endpoint
+### 1. [Foundations & CI](https://github.com/justo/spinwatch/milestone/1)
+The engineering floor everything else stands on: a CI pipeline (#28) building, testing,
+and linting all three packages, plus a DB schema migration framework (#29) so live
+databases can evolve safely. Also folds in poller tests (#4), live NAS integration
+tests (#5), the host-command boundary (#15), and oapi-codegen drift gating (#26).
+**P0:** #28, #29.
 
-### Phase 7 — HDD power mode support DB
-Replace hand-maintained `web/src/specs.ts` with a checked-in `web/src/drivedb.yaml` seeded from smartctl's `drivedb.h`. Includes a one-time seed script and a periodic sync/diff script to surface upstream changes for review. See `docs/SPECS-BUILDTIME-DB.md` for the full spec.
+### 2. [Data Correctness](https://github.com/justo/spinwatch/milestone/2)
+Make the captured data trustworthy: a live DB capture review (#30), per-vdev wake
+events instead of per-drive (#23, depends on the #29 migration framework), and
+event-driven mount detection replacing the 5-minute rediscovery timer (#24).
 
-### Phase 8 — Polish
-- [ ] Notifications — webhook (ntfy.sh, Pushover) on unexpected wakes
-- [ ] SMART health overlay — load cycle count trend on drive detail page
-- [ ] Export — CSV/JSON of wake events for a date range
-- [ ] Expected wake schedule — mark known-active windows; suppress alerts during backups etc.
-- [ ] **Platform compatibility check** — probe validates all required commands and versions at startup (smartctl, blkid, zfs ≥ 2.3.2, zpool, fanotify kernel support). Results surface via `/health`. Web shows a prominent warning UI if probe is unreachable or reports compat failures — the UI still loads to display these diagnostics even with no probe running. Document minimum supported versions in REQUIREMENTS.md (TrueNAS Scale ≥ 25.04 / OpenZFS ≥ 2.3.2; 24.10 shipped a pre-stable 2.3 snapshot so JSON flags may be absent).
+### 3. [Production Hardening](https://github.com/justo/spinwatch/milestone/3)
+What it takes to expose the app safely: web/API authentication (#31 — port 7070
+currently has none yet can edit config and spin drives down), enforced data retention
+(#32 — `retention_days` exists but nothing prunes), a startup platform-compatibility
+check surfaced via `/health` (#33), web observability + SQLite backup guidance (#34),
+and runtime probe log-level changes (#25).
+**P0:** #31, #32.
 
-### Phase 1000 — Release prep
-- [ ] Scrub sensitive data from repo history — pool names, hostnames, serials, and app names from the developer's NAS appear in historical commits. Requires rewriting history (e.g. `git filter-repo`). Coordinate with any forks/clones before force-pushing.
-- [ ] TrueNAS catalog submission
+### 4. [Frontend Overhaul](https://github.com/justo/spinwatch/milestone/4)
+Define the page/navigation structure and implement the agreed designs (#35), build the
+interactive timeline (#13), add a Settings UI backed by the config API (#36), and a
+SMART load-cycle health overlay on the drive detail page (#37).
+
+### 5. [Features & Polish](https://github.com/justo/spinwatch/milestone/5)
+Notifications on unexpected wakes (#38), wake-event export (#39), an expected-wake
+schedule to suppress alerts during known-active windows (#40), and per-drive EPC timer
+display/config (#20).
+
+### 6. [Drive Intelligence (HDDDB)](https://github.com/justo/spinwatch/milestone/6)
+Replace hand-maintained specs with a seeded drive database: a seed script importing
+model patterns from smartmontools' `drivedb.h` (#19), runtime drive discovery probing
+EPC/APM support (#17), and community submission of discovered profiles (#18). See
+`docs/SPECS-BUILDTIME-DB.md` for the spec.
+
+### 7. [v1.0 — Public Release](https://github.com/justo/spinwatch/milestone/7)
+The release gate: scrub real identifiers from working-tree docs (#41), scrub sensitive
+data from git history (#42), adopt versioning/changelog/tagging (#43), and submit to the
+TrueNAS app catalog (#44).
 
 ---
 
