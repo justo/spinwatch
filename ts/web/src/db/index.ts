@@ -1,7 +1,6 @@
 import { Database } from 'bun:sqlite'
-import { readFileSync } from 'fs'
-import { resolve } from 'path'
 import type { Tier } from '@spinwatch/hdddb'
+import { runMigrations } from './migrations'
 
 // Attribution data for a single process observed writing around a wake event.
 export type WakeAttribution = {
@@ -20,24 +19,14 @@ export function openDb(path: string): Database {
   const db = new Database(path, { create: true })
   db.exec('PRAGMA journal_mode = WAL')
   db.exec('PRAGMA foreign_keys = ON')
-  const schema = readFileSync(resolve(import.meta.dir, 'schema.sql'), 'utf8')
-  db.exec(schema)
-  // Migrate stale default: attribution_window_seconds was shipped as 5s, which
-  // is too narrow for a 30s poll interval and causes ~83% unattributed wakes.
-  // Only update the old default — user-set values are preserved.
-  db.exec(`UPDATE config SET value = '90' WHERE key = 'attribution_window_seconds' AND value = '5'`)
-  // issue #7: SMART snapshot at wake time (existing DBs; schema.sql covers fresh installs)
-  try { db.exec(`ALTER TABLE wake_events ADD COLUMN power_on_hours INTEGER`) } catch {}
-  try { db.exec(`ALTER TABLE wake_events ADD COLUMN load_cycle_count INTEGER`) } catch {}
-  db.exec("INSERT OR IGNORE INTO config (key,value,updated_at) VALUES ('smart_attrs_on_wake','false',unixepoch())")
+  runMigrations(db)
   return db
 }
 
 export function openMemoryDb(): Database {
   const db = new Database(':memory:')
   db.exec('PRAGMA foreign_keys = ON')
-  const schema = readFileSync(resolve(import.meta.dir, 'schema.sql'), 'utf8')
-  db.exec(schema)
+  runMigrations(db)
   return db
 }
 

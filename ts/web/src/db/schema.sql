@@ -1,9 +1,11 @@
 -- ─────────────────────────────────────────────────────────────────────────────
 -- SpinWatch schema
 --
--- Applied by the web server on startup. Foreign keys are ON via
--- `PRAGMA foreign_keys = ON` in db/index.ts (SQLite doesn't enforce them
--- by default).
+-- This file is migration 001 — the frozen v1 baseline. It is applied as-is by
+-- the migration framework (db/migrations.ts) on boot. Do NOT edit it for new
+-- schema changes; add a new migration in db/migrations.ts instead. Foreign keys
+-- are ON via `PRAGMA foreign_keys = ON` in db/index.ts (SQLite doesn't enforce
+-- them by default).
 --
 -- Design principles:
 --   • A "disk" is the physical hardware, identified by serial number. It
