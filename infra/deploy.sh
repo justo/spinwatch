@@ -21,8 +21,8 @@ for arg in "$@"; do
     *)               POSITIONAL+=("$arg") ;;
   esac
 done
-HOST="${POSITIONAL[0]:-mynas}"
-REMOTE_DIR="/mnt/pool2/spinwatch"
+HOST="${POSITIONAL[0]:-${SPINWATCH_HOST:?'set SPINWATCH_HOST in .env.local'}}"
+REMOTE_DIR="${SPINWATCH_REMOTE_DIR:?'set SPINWATCH_REMOTE_DIR in .env.local'}"
 
 export SPINWATCH_VERSION="${SPINWATCH_VERSION:-0.0.1}"
 export SPINWATCH_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo dev)"
