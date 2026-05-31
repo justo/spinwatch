@@ -1,0 +1,88 @@
+import { Database } from 'bun:sqlite'
+import { readFileSync } from 'fs'
+import { resolve } from 'path'
+
+// ── Schema migration framework ────────────────────────────────────────────────
+// Ordered, idempotent migrations applied on boot. Each migration's id is
+// recorded in `schema_migrations` once it runs, so it never runs twice.
+//
+// Rules for adding a migration:
+//   • Append a new entry with the next id — never edit, reorder, or remove a
+//     migration that has already shipped.
+//   • Make `up` idempotent. The framework guarantees a migration runs at most
+//     once per DB, but live DBs that predate this framework start with an empty
+//     schema_migrations table, so every migration also runs against DBs that
+//     may already reflect part of its changes. Guard ALTERs with hasColumn(),
+//     use CREATE … IF NOT EXISTS / INSERT OR IGNORE, and scope UPDATEs.
+
+export type Migration = {
+  id: number
+  name: string
+  up: (db: Database) => void
+}
+
+// hasColumn reports whether `table` has a column named `column`.
+function hasColumn(db: Database, table: string, column: string): boolean {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
+  return cols.some(c => c.name === column)
+}
+
+export const migrations: Migration[] = [
+  {
+    id: 1,
+    name: 'initial schema',
+    // The frozen v1 baseline. schema.sql is applied as-is; do not edit it for
+    // new schema changes — add a new migration below instead.
+    up(db) {
+      const schema = readFileSync(resolve(import.meta.dir, 'schema.sql'), 'utf8')
+      db.exec(schema)
+    },
+  },
+  {
+    id: 2,
+    name: 'smart attrs on wake (issue #7)',
+    // Fresh installs already have these from the baseline schema (no-op via the
+    // guards); this migration exists to upgrade live DBs created before #7.
+    up(db) {
+      if (!hasColumn(db, 'wake_events', 'power_on_hours')) {
+        db.exec('ALTER TABLE wake_events ADD COLUMN power_on_hours INTEGER')
+      }
+      if (!hasColumn(db, 'wake_events', 'load_cycle_count')) {
+        db.exec('ALTER TABLE wake_events ADD COLUMN load_cycle_count INTEGER')
+      }
+      db.exec("INSERT OR IGNORE INTO config (key, value, updated_at) VALUES ('smart_attrs_on_wake', 'false', unixepoch())")
+    },
+  },
+  {
+    id: 3,
+    name: 'widen stale attribution_window_seconds default',
+    up(db) {
+      // Shipped as 5s, too narrow for a 30s poll interval (~83% unattributed
+      // wakes). Only the old default is touched; user-set values are preserved.
+      db.exec("UPDATE config SET value = '90' WHERE key = 'attribution_window_seconds' AND value = '5'")
+    },
+  },
+]
+
+// runMigrations applies every migration not yet recorded in schema_migrations,
+// in ascending id order, each in its own transaction so a failure leaves the DB
+// at the last successfully-applied migration.
+export function runMigrations(db: Database, defs: Migration[] = migrations): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      id         INTEGER PRIMARY KEY,
+      name       TEXT NOT NULL,
+      applied_at INTEGER NOT NULL DEFAULT (unixepoch())
+    )
+  `)
+  const applied = new Set(
+    (db.prepare('SELECT id FROM schema_migrations').all() as { id: number }[]).map(r => r.id),
+  )
+  const pending = defs.filter(m => !applied.has(m.id)).sort((a, b) => a.id - b.id)
+  for (const m of pending) {
+    db.transaction(() => {
+      m.up(db)
+      db.prepare('INSERT INTO schema_migrations (id, name) VALUES (?, ?)').run(m.id, m.name)
+    })()
+  }
+}
