@@ -853,8 +853,10 @@ a:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; border-
 .prb-search::placeholder { color: var(--fg-3); }
 
 .prb-log-body { height: 460px; overflow-y: auto; font-family: var(--font-mono); font-size: 11px; line-height: 1.65; background: var(--ink-0); }
-.prb-log-entry { display: grid; grid-template-columns: 104px 46px 1fr; gap: 0 10px; padding: 1px 12px; }
+.prb-log-entry { display: grid; grid-template-columns: 104px 46px 1fr; gap: 0 10px; padding: 1px 12px; cursor: pointer; }
 .prb-log-entry:hover { background: var(--ink-2); }
+.prb-log-entry.is-expanded { background: var(--ink-2); padding: 4px 12px 8px; box-shadow: inset 2px 0 0 var(--accent); }
+.prb-log-entry.is-expanded .prb-log-msg { white-space: normal; overflow: visible; text-overflow: clip; word-break: break-word; }
 .prb-log-entry--error { background: color-mix(in oklab, var(--alert) 6%, transparent); }
 .prb-log-entry--error:hover { background: color-mix(in oklab, var(--alert) 11%, transparent); }
 .prb-log-entry--warn { background: color-mix(in oklab, var(--warn) 4%, transparent); }
@@ -871,6 +873,10 @@ a:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; border-
 .prb-log-attrs { margin-left: 0.75em; }
 .prb-log-attr { margin-left: 0.5em; }
 .prb-log-attr-key { color: var(--fg-3); }
+.prb-log-detail { grid-column: 3 / -1; margin: 6px 0 0; display: flex; flex-direction: column; gap: 3px; }
+.prb-log-detail-row { display: grid; grid-template-columns: 132px 1fr; gap: 10px; align-items: baseline; }
+.prb-log-detail-key { color: var(--fg-3); text-align: right; letter-spacing: 0.01em; }
+.prb-log-detail-val { color: var(--fg-2); white-space: pre-wrap; word-break: break-word; margin: 0; }
 .prb-cursor-row { padding: 3px 12px; height: 22px; }
 .prb-cursor { display: inline-block; width: 7px; height: 12px; background: var(--accent); opacity: 0.7; vertical-align: middle; animation: blink 1.2s step-end infinite; }
 
