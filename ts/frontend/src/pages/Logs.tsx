@@ -39,7 +39,7 @@ export default function Logs() {
   const errorCount = entries.filter(l => l.level.toUpperCase() === 'ERROR').length
 
   return (
-    <div>
+    <div className="prb-logs-page">
       {error && <div className="prb-error">Failed to load logs: {error}</div>}
 
       <div className="sw-stat-row">
