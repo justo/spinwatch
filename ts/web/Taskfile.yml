@@ -8,6 +8,7 @@ tasks:
 
   test:
     desc: Run web server tests
+    dir: '{{.TASKFILE_DIR}}'
     cmds:
       - bun test
 
