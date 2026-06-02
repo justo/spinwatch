@@ -157,6 +157,88 @@ export function insertWake(db: Database, payload: {
   })()
 }
 
+// ── Daemon coverage sessions ─────────────────────────────────────────────────
+// One row per poll-loop lifetime. Lets the timeline tell apart "drive held a
+// single state for hours" from "the daemon was down" (a real gap). See #61.
+
+export type DiskStateRow = {
+  id: number
+  disk_id: number
+  raw_state: string
+  tier: Tier
+  recorded_at: number
+}
+
+export type SessionRow = {
+  id: number
+  started_at: number
+  last_seen_at: number
+  ended_at: number | null
+  effective_end: number   // ended_at ?? last_seen_at — when coverage actually ends
+}
+
+// startSession opens a coverage session and returns its id.
+export function startSession(db: Database): number {
+  const r = db.prepare(
+    'INSERT INTO daemon_sessions (started_at, last_seen_at) VALUES (unixepoch(), unixepoch())'
+  ).run()
+  return Number(r.lastInsertRowid)
+}
+
+// touchSession bumps last_seen_at; the heartbeat calls this so coverage tracks
+// liveness even when no shutdown is ever observed (hard kill / OOM / power loss).
+export function touchSession(db: Database, id: number): void {
+  db.prepare('UPDATE daemon_sessions SET last_seen_at = unixepoch() WHERE id = ?').run(id)
+}
+
+// endSession stamps a precise ended_at on graceful shutdown.
+export function endSession(db: Database, id: number): void {
+  db.prepare('UPDATE daemon_sessions SET ended_at = unixepoch(), last_seen_at = unixepoch() WHERE id = ?').run(id)
+}
+
+// getSessions returns sessions whose coverage interval overlaps [from, to],
+// each annotated with effective_end (ended_at ?? last_seen_at).
+export function getSessions(db: Database, from: number, to: number): SessionRow[] {
+  const rows = db.prepare(`
+    SELECT id, started_at, last_seen_at, ended_at,
+           COALESCE(ended_at, last_seen_at) AS effective_end
+    FROM daemon_sessions
+    WHERE started_at <= ? AND COALESCE(ended_at, last_seen_at) >= ?
+    ORDER BY started_at ASC
+  `).all(to, from) as SessionRow[]
+  return rows
+}
+
+// queryDiskStates returns a disk's state rows newest-first. When `from` is set,
+// it also returns the single most recent transition *before* the window as a
+// carry-in anchor, so a window containing no transitions (an always-spinning
+// drive) still knows what state to paint. The anchor is the oldest row returned.
+export function queryDiskStates(
+  db: Database,
+  diskId: number,
+  opts: { from?: number; to?: number; limit?: number },
+): DiskStateRow[] {
+  const limit = Math.min(opts.limit ?? 200, 1000)
+
+  let q = 'SELECT id, disk_id, raw_state, tier, recorded_at FROM disk_states WHERE disk_id = ?'
+  const params: number[] = [diskId]
+  if (opts.from !== undefined) { q += ' AND recorded_at >= ?'; params.push(opts.from) }
+  if (opts.to   !== undefined) { q += ' AND recorded_at <= ?'; params.push(opts.to) }
+  q += ` ORDER BY recorded_at DESC LIMIT ${limit}`
+  const rows = db.prepare(q).all(...params) as DiskStateRow[]
+
+  if (opts.from !== undefined) {
+    const anchor = db.prepare(`
+      SELECT id, disk_id, raw_state, tier, recorded_at FROM disk_states
+      WHERE disk_id = ? AND recorded_at < ?
+      ORDER BY recorded_at DESC LIMIT 1
+    `).get(diskId, opts.from) as DiskStateRow | null
+    if (anchor) rows.push(anchor)
+  }
+
+  return rows
+}
+
 export function getConfig(db: Database): Record<string, string> {
   const rows = db.prepare('SELECT key, value FROM config').all() as { key: string; value: string }[]
   return Object.fromEntries(rows.map(r => [r.key, r.value]))

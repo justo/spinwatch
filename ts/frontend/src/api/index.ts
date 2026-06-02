@@ -61,6 +61,29 @@ export type DaemonStatus = {
   fatrace_paths: string[] | null | undefined
 }
 
+// A daemon coverage session — one poll-loop lifetime. The timeline uses these to
+// render real downtime as gaps instead of extending the last state across it.
+// effective_end = ended_at ?? last_seen_at (graceful stop vs. hard kill).
+export type Coverage = {
+  id: number
+  started_at: number
+  last_seen_at: number
+  ended_at: number | null
+  effective_end: number
+}
+
+// A pool membership interval. The timeline attributes each disk's state segments
+// to the pool it was actually in at that time, so history doesn't retroactively
+// move when a disk changes pools. left_at === null means currently active.
+export type Membership = {
+  id: number
+  disk_id: number
+  pool: string
+  device: string
+  joined_at: number
+  left_at: number | null
+}
+
 export type Stats = {
   drives_spinning: number
   drives_low_power: number
@@ -102,6 +125,14 @@ export const api = {
   getDiskStates: (id: number, params?: { from?: number; to?: number; limit?: number }) => {
     const q = new URLSearchParams(params as Record<string, string>).toString()
     return request<DiskState[]>(`/api/disks/${id}/states${q ? '?' + q : ''}`)
+  },
+  getCoverage: (params?: { from?: number; to?: number }) => {
+    const q = new URLSearchParams(params as Record<string, string>).toString()
+    return request<Coverage[]>(`/api/coverage${q ? '?' + q : ''}`)
+  },
+  getMemberships: (params?: { from?: number; to?: number }) => {
+    const q = new URLSearchParams(params as Record<string, string>).toString()
+    return request<Membership[]>(`/api/memberships${q ? '?' + q : ''}`)
   },
   getEvents: (params?: { disk_id?: number; limit?: number }) => {
     const q = new URLSearchParams(params as Record<string, string>).toString()

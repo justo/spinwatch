@@ -106,6 +106,51 @@ describe('GET /api/disks/:id/states', () => {
     expect(row!.raw_state).toBe('IDLE_C')
     expect(row!.tier).toBe('low_power')
   })
+
+  test('includes a carry-in anchor for a window with no transitions', async () => {
+    const { app, db } = makeApp()
+    registerDisk(db, { device: '/dev/sda', pool: 'tank' })
+    const diskId = (db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sda') as { disk_id: number }).disk_id
+    insertState(db, '/dev/sda', 'ACTIVE', 'spinning', 1000) // single transition, long before window
+    const rows = await (await get(app, `/api/disks/${diskId}/states?from=5000&to=6000`)).json() as Array<{
+      raw_state: string; recorded_at: number
+    }>
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.raw_state).toBe('ACTIVE')
+    expect(rows[0]!.recorded_at).toBe(1000)
+  })
+})
+
+describe('GET /api/coverage', () => {
+  test('returns sessions overlapping the window with effective_end', async () => {
+    const { app, db } = makeApp()
+    db.prepare('INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (1,100,200,200)').run()
+    db.prepare('INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (2,400,450,NULL)').run()
+    const rows = await (await get(app, '/api/coverage?from=300&to=500')).json() as Array<{
+      id: number; effective_end: number
+    }>
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.id).toBe(2)
+    expect(rows[0]!.effective_end).toBe(450)
+  })
+})
+
+describe('GET /api/memberships', () => {
+  test('returns membership intervals overlapping the window for pool-time attribution', async () => {
+    const { app, db } = makeApp()
+    // Disk moves tank → pool2: first membership is closed, a new one opened.
+    registerDisk(db, { device: '/dev/sda', serial: 'S1', pool: 'tank' })
+    const diskId = (db.prepare('SELECT id FROM disks WHERE serial=?').get('S1') as { id: number }).id
+    db.prepare('UPDATE pool_memberships SET joined_at=1000, left_at=2000 WHERE disk_id=?').run(diskId)
+    db.prepare('INSERT INTO pool_memberships (disk_id, pool, device, joined_at, left_at) VALUES (?,?,?,?,?)')
+      .run(diskId, 'pool2', '/dev/sda', 2000, null)
+
+    const rows = await (await get(app, '/api/memberships?from=1500&to=3000')).json() as Array<{
+      disk_id: number; pool: string; joined_at: number; left_at: number | null
+    }>
+    const pools = rows.filter(r => r.disk_id === diskId).map(r => r.pool).sort()
+    expect(pools).toEqual(['pool2', 'tank']) // both intervals overlap [1500,3000]
+  })
 })
 
 describe('GET /api/events', () => {
