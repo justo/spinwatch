@@ -96,6 +96,14 @@ export function LogViewer({ entries, paused, onTogglePause, onClear }: LogViewer
     }
   }, [entries, autoScroll])
 
+  // Tailing follows the scroll position: off when scrolled up, on again at the bottom.
+  const onScroll = () => {
+    const el = bodyRef.current
+    if (!el) return
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 4
+    setAutoScroll(atBottom)
+  }
+
   const errorCt = entries.filter(l => l.level.toUpperCase() === 'ERROR').length
   const warnCt = entries.filter(l => l.level.toUpperCase() === 'WARN').length
 
@@ -144,7 +152,7 @@ export function LogViewer({ entries, paused, onTogglePause, onClear }: LogViewer
         </div>
       </header>
 
-      <div ref={bodyRef} className="prb-log-body">
+      <div ref={bodyRef} className="prb-log-body" onScroll={onScroll}>
         {visible.map((item, i) => <LogEntry key={`${item.time}-${i}`} item={item} />)}
         <div className="prb-cursor-row">{!paused && <span className="prb-cursor" />}</div>
       </div>
