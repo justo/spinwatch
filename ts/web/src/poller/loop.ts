@@ -20,6 +20,9 @@ import {
   insertState,
   insertWake,
   getConfig,
+  startSession,
+  touchSession,
+  endSession,
   type WakeAttribution,
 } from '../db'
 
@@ -78,6 +81,10 @@ export function startPoller(opts: PollerOptions): PollerHandle {
   let pingTimer: ReturnType<typeof setInterval> | null = null
   let stopped = false
   let watchPaths: string[] = []
+  // Coverage session for this poll-loop lifetime. Opened once the probe is
+  // reachable and we begin observing; the heartbeat keeps last_seen_at fresh so
+  // a hard kill still bounds coverage to within one ping interval. See #61.
+  let sessionId: number | null = null
 
   let startedResolve!: () => void
   let startedReject!: (e: unknown) => void
@@ -102,6 +109,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
       // First tick runs immediately so initial state is recorded without
       // waiting a full interval.
       await tick()
+
+      // Open the coverage session now that we're observing. The first-tick
+      // state rows above sit inside this session's window.
+      sessionId = startSession(opts.db)
+
       startedResolve()
 
       schedulePoll()
@@ -141,6 +153,9 @@ export function startPoller(opts: PollerOptions): PollerHandle {
           VALUES ('daemon_fatrace_paths', ?, unixepoch())
           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
         `).run(JSON.stringify(effectivePaths))
+        // Keep the coverage session's last_seen_at fresh; this is what bounds a
+        // gap after a hard kill (no graceful endSession runs).
+        if (sessionId !== null) touchSession(opts.db, sessionId)
       } catch (e) {
         log.warn('heartbeat write failed', { err: errString(e) })
       }
@@ -270,6 +285,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
     if (pingTimer) clearInterval(pingTimer)
     pollTimer = null
     pingTimer = null
+    // Graceful shutdown: stamp a precise ended_at so coverage ends exactly here
+    // rather than at the last heartbeat.
+    if (sessionId !== null) {
+      try { endSession(opts.db, sessionId) } catch { /* DB may be closing */ }
+    }
   }
 
   return { stop, started }

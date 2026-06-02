@@ -10,9 +10,11 @@ const TIER_COLOR: Record<Tier | 'mixed', string> = {
   mixed:     '#f97316',
 }
 
-type Segment = { start: number; end: number; tier: Tier; raw_state: string }
+export type Segment = { start: number; end: number; tier: Tier; raw_state: string }
 
-function buildSegments(states: DiskState[], windowStart: number, now: number): Segment[] {
+export type CoverageSpan = { started_at: number; effective_end: number }
+
+export function buildSegments(states: DiskState[], windowStart: number, now: number): Segment[] {
   if (states.length === 0) return []
   const sorted = [...states].sort((a, b) => a.recorded_at - b.recorded_at)
   const segments: Segment[] = []
@@ -28,6 +30,29 @@ function buildSegments(states: DiskState[], windowStart: number, now: number): S
     })
   }
   return segments
+}
+
+// Clip each segment to the daemon's coverage sessions. Any sub-interval not
+// covered by a session is real downtime and is dropped, leaving a visible gap
+// (the timeline background shows through). Empty/undefined coverage is a no-op
+// for backward compatibility.
+export function subtractGaps(
+  segments: Segment[],
+  coverage: CoverageSpan[],
+  _windowStart: number,
+  _now: number,
+): Segment[] {
+  if (!coverage || coverage.length === 0) return segments
+  const spans = [...coverage].sort((a, b) => a.started_at - b.started_at)
+  const out: Segment[] = []
+  for (const seg of segments) {
+    for (const span of spans) {
+      const start = Math.max(seg.start, span.started_at)
+      const end   = Math.min(seg.end, span.effective_end)
+      if (end > start) out.push({ ...seg, start, end })
+    }
+  }
+  return out
 }
 
 function windowLabel(minutes: number): string {
@@ -52,10 +77,11 @@ function getTicks(windowMinutes: number, windowStart: number, hour12: boolean): 
 type Props = {
   states:         DiskState[]
   wakes?:         number[]   // unix timestamps of wake events to overlay as red markers
+  coverage?:      CoverageSpan[]  // daemon sessions; uncovered intervals render as gaps
   windowMinutes?: number
 }
 
-export function StateTimeline({ states, wakes = [], windowMinutes = 1440 }: Props) {
+export function StateTimeline({ states, wakes = [], coverage, windowMinutes = 1440 }: Props) {
   const { hour12 }  = useTimeFormat()
   const now         = Math.floor(Date.now() / 1000)
   const windowSpan  = windowMinutes * 60
@@ -78,7 +104,7 @@ export function StateTimeline({ states, wakes = [], windowMinutes = 1440 }: Prop
     return () => obs.disconnect()
   }, [])
 
-  const segments = buildSegments(states, windowStart, now)
+  const segments = subtractGaps(buildSegments(states, windowStart, now), coverage ?? [], windowStart, now)
   const ticks    = getTicks(windowMinutes, windowStart, hour12)
 
   const visibleWakes = wakes
@@ -167,7 +193,25 @@ export function buildPoolSegments(diskStates: DiskState[][], windowStart: number
   return segs
 }
 
-export function PoolTimeline({ diskIds, windowMinutes = 1440 }: { diskIds: number[]; windowMinutes?: number }) {
+// Pool-level analogue of subtractGaps — same coverage clipping, PoolSegment shape.
+export function subtractPoolGaps(
+  segments: PoolSegment[],
+  coverage: CoverageSpan[],
+): PoolSegment[] {
+  if (!coverage || coverage.length === 0) return segments
+  const spans = [...coverage].sort((a, b) => a.started_at - b.started_at)
+  const out: PoolSegment[] = []
+  for (const seg of segments) {
+    for (const span of spans) {
+      const start = Math.max(seg.start, span.started_at)
+      const end   = Math.min(seg.end, span.effective_end)
+      if (end > start) out.push({ ...seg, start, end })
+    }
+  }
+  return out
+}
+
+export function PoolTimeline({ diskIds, coverage, windowMinutes = 1440 }: { diskIds: number[]; coverage?: CoverageSpan[]; windowMinutes?: number }) {
   const { hour12 } = useTimeFormat()
   const [diskStates, setDiskStates] = useState<DiskState[][]>([])
   const svgRef = useRef<SVGSVGElement>(null)
@@ -193,7 +237,7 @@ export function PoolTimeline({ diskIds, windowMinutes = 1440 }: { diskIds: numbe
   const now         = Math.floor(Date.now() / 1000)
   const windowSpan  = windowMinutes * 60
   const windowStart = now - windowSpan
-  const segments    = buildPoolSegments(diskStates, windowStart, now)
+  const segments    = subtractPoolGaps(buildPoolSegments(diskStates, windowStart, now), coverage ?? [])
   const ticks       = getTicks(windowMinutes, windowStart, hour12)
 
   return (

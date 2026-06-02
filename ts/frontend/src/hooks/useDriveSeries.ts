@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useShallow } from 'zustand/shallow'
 import { api } from '../api'
 import { useStore, selectDrives } from '../store'
-import { bucketizeStates, aggregatePool, timeToSegment } from '../lib/bucketize'
+import { bucketizeStates, aggregatePool, timeToSegment, applyCoverage, clampToInterval } from '../lib/bucketize'
 import { type PowerState, WINDOW_SECONDS } from '../lib/powerStates'
 import type { PoolGroup, DriveSeries, WakeDot } from '../components/drivestate/types'
 
@@ -34,18 +34,28 @@ export function useDriveSeries(): Result {
     Promise.all([
       Promise.all(drives.map(d => api.getDiskStates(d.id, { from, limit: 2000 }).catch(() => []))),
       api.getEvents({ limit: 1000 }).catch(() => []),
-    ]).then(([statesPerDrive, events]) => {
+      api.getCoverage({ from: windowStart, to: now }).catch(() => []),
+      api.getMemberships({ from: windowStart, to: now }).catch(() => []),
+    ]).then(([statesPerDrive, events, coverage, memberships]) => {
       if (!active) return
 
+      // Bucketize each drive, then carve out daemon downtime as 'nodata' gaps.
       const seriesByDrive = new Map<number, PowerState[]>()
       drives.forEach((d, i) => {
-        seriesByDrive.set(d.id, bucketizeStates(statesPerDrive[i], windowStart, now))
+        const raw = bucketizeStates(statesPerDrive[i], windowStart, now)
+        seriesByDrive.set(d.id, applyCoverage(raw, coverage, windowStart, now))
       })
 
+      // Attribute each drive's segments to the pool it was actually in at that time.
+      const membersByDisk = new Map<number, typeof memberships>()
+      for (const m of memberships) {
+        const list = membersByDisk.get(m.disk_id) ?? []
+        list.push(m)
+        membersByDisk.set(m.disk_id, list)
+      }
+
       const groups = new Map<string, DriveSeries[]>()
-      for (const d of drives) {
-        const name = d.pool ?? UNPOOLED
-        const series = seriesByDrive.get(d.id)!
+      const pushDrive = (name: string, d: typeof drives[number], series: PowerState[]) => {
         const list = groups.get(name) ?? []
         list.push({
           id: d.id,
@@ -56,6 +66,21 @@ export function useDriveSeries(): Result {
           current: series[series.length - 1] ?? 'nodata',
         })
         groups.set(name, list)
+      }
+
+      for (const d of drives) {
+        const full = seriesByDrive.get(d.id)!
+        const mems = membersByDisk.get(d.id) ?? []
+        if (mems.length === 0) {
+          // Edge case: no membership rows — fall back to the drive's current pool.
+          pushDrive(d.pool ?? UNPOOLED, d, full)
+          continue
+        }
+        for (const m of mems) {
+          const left = m.left_at ?? now
+          const clamped = clampToInterval(full, m.joined_at, left, windowStart, now)
+          pushDrive(m.pool ?? UNPOOLED, d, clamped)
+        }
       }
 
       const dotsByPool = new Map<string, WakeDot[]>()
@@ -72,7 +97,7 @@ export function useDriveSeries(): Result {
         .map(([name, ds]) => ({
           name,
           drives: ds,
-          aggSeries: aggregatePool(ds.map(d => d.series)),
+          aggSeries: applyCoverage(aggregatePool(ds.map(d => d.series)), coverage, windowStart, now),
           wakeDots: dotsByPool.get(name) ?? [],
         }))
         .sort((a, b) => a.name.localeCompare(b.name))
