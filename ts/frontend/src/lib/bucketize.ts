@@ -30,6 +30,54 @@ export function bucketizeStates(
   return out
 }
 
+/**
+ * Force any segment whose midpoint falls outside every coverage session to 'nodata',
+ * so daemon downtime renders as a real gap instead of an extended last state.
+ * A session covers [started_at, effective_end] inclusive.
+ *
+ * With no sessions at all we have no coverage information (e.g. a transient
+ * /coverage failure), so the series is left untouched rather than blanking the
+ * whole timeline. Returns a copy.
+ */
+export function applyCoverage(
+  series: PowerState[],
+  sessions: { started_at: number; effective_end: number }[],
+  windowStart: number,
+  now: number,
+  segments = SEGMENTS,
+): PowerState[] {
+  const out = series.slice()
+  if (sessions.length === 0) return out
+  const segDur = (now - windowStart) / segments
+  for (let i = 0; i < segments; i++) {
+    const t = windowStart + (i + 0.5) * segDur
+    const covered = sessions.some(s => t >= s.started_at && t <= s.effective_end)
+    if (!covered) out[i] = 'nodata'
+  }
+  return out
+}
+
+/**
+ * Blank (set to 'nodata') any segment whose midpoint falls outside [start, end],
+ * keeping only the portion of the series that belongs to that interval. Returns a copy.
+ */
+export function clampToInterval(
+  series: PowerState[],
+  start: number,
+  end: number,
+  windowStart: number,
+  now: number,
+  segments = SEGMENTS,
+): PowerState[] {
+  const out = series.slice()
+  const segDur = (now - windowStart) / segments
+  for (let i = 0; i < segments; i++) {
+    const t = windowStart + (i + 0.5) * segDur
+    if (t < start || t > end) out[i] = 'nodata'
+  }
+  return out
+}
+
 /** Combine per-drive series into a pool series: highest activity wins per segment. */
 export function aggregatePool(seriesList: PowerState[][], segments = SEGMENTS): PowerState[] {
   const out: PowerState[] = new Array(segments).fill('nodata')

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { bucketizeStates, aggregatePool, calcStats, timeToSegment } from './bucketize'
+import { bucketizeStates, aggregatePool, calcStats, timeToSegment, applyCoverage, clampToInterval } from './bucketize'
 import type { PowerState } from './powerStates'
 import type { DiskState } from '../api'
 
@@ -73,5 +73,72 @@ describe('timeToSegment', () => {
   it('returns null outside the window', () => {
     expect(timeToSegment(-1, 0, 100, 10)).toBeNull()
     expect(timeToSegment(101, 0, 100, 10)).toBeNull()
+  })
+})
+
+describe('applyCoverage', () => {
+  // window [0,100], 10 segments, midpoints 5,15,...,95
+  const full: PowerState[] = Array(10).fill('awake')
+
+  it('returns a copy without mutating the input', () => {
+    const out = applyCoverage(full, [{ started_at: 0, effective_end: 100 }], 0, 100, 10)
+    expect(out).not.toBe(full)
+    expect(out).toEqual(full)
+  })
+
+  it('forces uncovered segments to nodata and keeps covered ones', () => {
+    // session covers [0,55]: midpoints 5..55 covered (idx 0..5), 65..95 not (idx 6..9)
+    const out = applyCoverage(full, [{ started_at: 0, effective_end: 55 }], 0, 100, 10)
+    expect(out).toEqual([
+      'awake', 'awake', 'awake', 'awake', 'awake', 'awake',
+      'nodata', 'nodata', 'nodata', 'nodata',
+    ] satisfies PowerState[])
+  })
+
+  it('treats a gap between two sessions as nodata', () => {
+    // sessions [0,15] and [75,100]: covered idx 0,1 (mids 5,15) and 7,8,9 (mids 75,85,95)
+    const out = applyCoverage(
+      full,
+      [{ started_at: 0, effective_end: 15 }, { started_at: 75, effective_end: 100 }],
+      0, 100, 10,
+    )
+    expect(out).toEqual([
+      'awake', 'awake',
+      'nodata', 'nodata', 'nodata', 'nodata', 'nodata',
+      'awake', 'awake', 'awake',
+    ] satisfies PowerState[])
+  })
+
+  it('leaves the series unchanged when there are no sessions (coverage unknown)', () => {
+    // No session records yet (e.g. right after the feature first ships) means we
+    // have no evidence of downtime — fall back to the state data, never blank it.
+    const out = applyCoverage(full, [], 0, 100, 10)
+    expect(out).not.toBe(full)
+    expect(out).toEqual(full)
+  })
+})
+
+describe('clampToInterval', () => {
+  // window [0,100], 10 segments, midpoints 5,15,...,95
+  const full: PowerState[] = Array(10).fill('awake')
+
+  it('returns a copy without mutating the input', () => {
+    const out = clampToInterval(full, 0, 100, 0, 100, 10)
+    expect(out).not.toBe(full)
+    expect(out).toEqual(full)
+  })
+
+  it('blanks segments whose midpoint is outside [start,end]', () => {
+    // interval [25,75]: midpoints 25..75 inside (idx 2..7), rest nodata
+    const out = clampToInterval(full, 25, 75, 0, 100, 10)
+    expect(out).toEqual([
+      'nodata', 'nodata',
+      'awake', 'awake', 'awake', 'awake', 'awake', 'awake',
+      'nodata', 'nodata',
+    ] satisfies PowerState[])
+  })
+
+  it('keeps the whole series for a covering interval', () => {
+    expect(clampToInterval(full, 0, 100, 0, 100, 10)).toEqual(full)
   })
 })

@@ -23,6 +23,24 @@ describe('runMigrations', () => {
     expect(cfg?.value).toBe('false')
   })
 
+  test('creates the daemon_sessions coverage table', () => {
+    const db = openMemoryDb()
+    for (const col of ['id', 'started_at', 'last_seen_at', 'ended_at']) {
+      expect(hasColumn(db, 'daemon_sessions', col)).toBe(true)
+    }
+  })
+
+  test('upgrades a legacy DB to add daemon_sessions', () => {
+    // A pre-#61 DB has no daemon_sessions table and no schema_migrations.
+    const db = new Database(':memory:')
+    db.exec('PRAGMA foreign_keys = ON')
+    db.exec('CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL DEFAULT (unixepoch()))')
+
+    runMigrations(db)
+
+    expect(hasColumn(db, 'daemon_sessions', 'last_seen_at')).toBe(true)
+  })
+
   test('is idempotent — a second run applies nothing and adds no duplicate rows', () => {
     const db = openMemoryDb()
     const before = db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get() as { n: number }

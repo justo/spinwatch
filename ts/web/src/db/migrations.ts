@@ -62,6 +62,25 @@ export const migrations: Migration[] = [
       db.exec("UPDATE config SET value = '90' WHERE key = 'attribution_window_seconds' AND value = '5'")
     },
   },
+  {
+    id: 4,
+    name: 'daemon_sessions coverage table (issue #61)',
+    // Records each poll-loop lifetime so the timeline can distinguish "drive
+    // held one state" from "daemon was down" (a real gap). started_at on boot,
+    // last_seen_at bumped by the heartbeat, ended_at stamped on graceful stop.
+    // A hard kill leaves ended_at NULL; coverage then ends at last_seen_at.
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS daemon_sessions (
+          id           INTEGER PRIMARY KEY,
+          started_at   INTEGER NOT NULL DEFAULT (unixepoch()),
+          last_seen_at INTEGER NOT NULL DEFAULT (unixepoch()),
+          ended_at     INTEGER
+        )
+      `)
+      db.exec('CREATE INDEX IF NOT EXISTS idx_daemon_sessions_time ON daemon_sessions(started_at)')
+    },
+  },
 ]
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

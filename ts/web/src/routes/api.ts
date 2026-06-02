@@ -5,6 +5,7 @@ import os from 'os'
 import type { Database } from 'bun:sqlite'
 import type { EventStream } from '../stream'
 import type { ProbeClient } from '../poller/probe-client'
+import { queryDiskStates, getSessions } from '../db'
 
 export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient | null) {
   const app = new Hono()
@@ -58,14 +59,44 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
     return c.json(disk)
   })
 
+  // State history, newest-first. When `from` is given, the response also carries
+  // the most recent transition *before* the window as an anchor, so a window
+  // with no transitions (an always-spinning drive) still renders. See #61.
   app.get('/disks/:id/states', c => {
-    const { from, to, limit = '200' } = c.req.query()
-    let q = 'SELECT * FROM disk_states WHERE disk_id=?'
-    const params: string[] = [c.req.param('id')]
-    if (from) { q += ' AND recorded_at>=?'; params.push(from) }
-    if (to)   { q += ' AND recorded_at<=?'; params.push(to) }
-    q += ` ORDER BY recorded_at DESC LIMIT ${Math.min(parseInt(limit), 1000)}`
-    return c.json(db.prepare(q).all(...params))
+    const { from, to, limit } = c.req.query()
+    const num = (v: string | undefined) => (v === undefined ? undefined : parseInt(v, 10))
+    const rows = queryDiskStates(db, parseInt(c.req.param('id'), 10), {
+      from:  num(from),
+      to:    num(to),
+      limit: num(limit) ?? 200,
+    })
+    return c.json(rows)
+  })
+
+  // Daemon coverage: sessions overlapping [from, to]. Anything outside a session
+  // is real downtime and the timeline renders it as a gap rather than extending
+  // the last known state across it. Defaults to the last 24h.
+  app.get('/coverage', c => {
+    const now = Math.floor(Date.now() / 1000)
+    const from = parseInt(c.req.query('from') ?? String(now - 24 * 3600), 10)
+    const to   = parseInt(c.req.query('to')   ?? String(now), 10)
+    return c.json(getSessions(db, from, to))
+  })
+
+  // Pool membership intervals overlapping [from, to]. The timeline uses these to
+  // attribute each disk's state segments to the pool it was actually in at that
+  // time, so history doesn't retroactively move when a disk changes pools. #61
+  app.get('/memberships', c => {
+    const now = Math.floor(Date.now() / 1000)
+    const from = parseInt(c.req.query('from') ?? String(now - 24 * 3600), 10)
+    const to   = parseInt(c.req.query('to')   ?? String(now), 10)
+    const rows = db.prepare(`
+      SELECT id, disk_id, pool, device, joined_at, left_at
+      FROM pool_memberships
+      WHERE joined_at <= ? AND (left_at IS NULL OR left_at >= ?)
+      ORDER BY disk_id ASC, joined_at ASC
+    `).all(to, from)
+    return c.json(rows)
   })
 
   // Wake events with primary attribution (highest-confidence, most-writes per event).
