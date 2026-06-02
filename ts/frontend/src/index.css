@@ -868,6 +868,9 @@ a:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; border-
 .prb-log-msg--debug { color: var(--fg-3); }
 .prb-log-msg--warn  { color: var(--warn); }
 .prb-log-msg--error { color: var(--alert); }
+.prb-log-attrs { margin-left: 0.75em; }
+.prb-log-attr { margin-left: 0.5em; }
+.prb-log-attr-key { color: var(--fg-3); }
 .prb-cursor-row { padding: 3px 12px; height: 22px; }
 .prb-cursor { display: inline-block; width: 7px; height: 12px; background: var(--accent); opacity: 0.7; vertical-align: middle; animation: blink 1.2s step-end infinite; }
 

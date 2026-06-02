@@ -10,13 +10,31 @@ function fmtLogTime(t: number): string {
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`
 }
 
+function fmtAttrVal(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(String).join(',')}]`
+  if (v !== null && typeof v === 'object') return JSON.stringify(v)
+  return String(v)
+}
+
 function LogEntry({ item }: { item: ProbeLog }) {
   const lvl = item.level.toLowerCase()
+  const attrs = item.attrs ? Object.entries(item.attrs) : []
   return (
     <div className={`prb-log-entry prb-log-entry--${lvl}`}>
       <span className="prb-log-ts">{fmtLogTime(item.time)}</span>
       <span className={`prb-log-lvl prb-lvl-${lvl}`}>{item.level.toUpperCase()}</span>
-      <span className={`prb-log-msg prb-log-msg--${lvl}`}>{item.msg}</span>
+      <span className={`prb-log-msg prb-log-msg--${lvl}`}>
+        {item.msg}
+        {attrs.length > 0 && (
+          <span className="prb-log-attrs">
+            {attrs.map(([k, v]) => (
+              <span key={k} className="prb-log-attr">
+                <span className="prb-log-attr-key">{k}</span>={fmtAttrVal(v)}
+              </span>
+            ))}
+          </span>
+        )}
+      </span>
     </div>
   )
 }
@@ -46,7 +64,10 @@ export function LogViewer({ entries, paused, onTogglePause, onClear }: LogViewer
   const needle = search.toLowerCase()
   const visible = entries.filter(l => {
     if (filter !== 'ALL' && l.level.toUpperCase() !== filter) return false
-    if (needle && !l.msg.toLowerCase().includes(needle)) return false
+    if (needle) {
+      const attrsText = l.attrs ? Object.values(l.attrs).map(String).join(' ') : ''
+      if (!l.msg.toLowerCase().includes(needle) && !attrsText.toLowerCase().includes(needle)) return false
+    }
     return true
   })
 
