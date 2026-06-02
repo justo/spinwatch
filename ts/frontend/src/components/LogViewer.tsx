@@ -16,16 +16,32 @@ function fmtAttrVal(v: unknown): string {
   return String(v)
 }
 
+// Expanded view gets the full, pretty-printed value (multi-line for objects/arrays).
+function fmtAttrValFull(v: unknown): string {
+  if (v !== null && typeof v === 'object') return JSON.stringify(v, null, 2)
+  return String(v)
+}
+
 function LogEntry({ item }: { item: ProbeLog }) {
+  const [expanded, setExpanded] = useState(false)
   const lvl = item.level.toLowerCase()
   const attrs = item.attrs ? Object.entries(item.attrs) : []
   return (
-    <div className={`prb-log-entry prb-log-entry--${lvl}`}>
+    <div
+      className={`prb-log-entry prb-log-entry--${lvl}${expanded ? ' is-expanded' : ''}`}
+      onClick={() => setExpanded(e => !e)}
+      role="button"
+      tabIndex={0}
+      onKeyDown={e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded(x => !x) }
+      }}
+      aria-expanded={expanded}
+    >
       <span className="prb-log-ts">{fmtLogTime(item.time)}</span>
       <span className={`prb-log-lvl prb-lvl-${lvl}`}>{item.level.toUpperCase()}</span>
       <span className={`prb-log-msg prb-log-msg--${lvl}`}>
         {item.msg}
-        {attrs.length > 0 && (
+        {!expanded && attrs.length > 0 && (
           <span className="prb-log-attrs">
             {attrs.map(([k, v]) => (
               <span key={k} className="prb-log-attr">
@@ -35,6 +51,28 @@ function LogEntry({ item }: { item: ProbeLog }) {
           </span>
         )}
       </span>
+      {expanded && (
+        <dl className="prb-log-detail">
+          <div className="prb-log-detail-row">
+            <dt className="prb-log-detail-key">time</dt>
+            <dd className="prb-log-detail-val">{new Date(item.time).toISOString()}</dd>
+          </div>
+          <div className="prb-log-detail-row">
+            <dt className="prb-log-detail-key">level</dt>
+            <dd className="prb-log-detail-val">{item.level.toUpperCase()}</dd>
+          </div>
+          <div className="prb-log-detail-row">
+            <dt className="prb-log-detail-key">msg</dt>
+            <dd className="prb-log-detail-val">{item.msg}</dd>
+          </div>
+          {attrs.map(([k, v]) => (
+            <div key={k} className="prb-log-detail-row">
+              <dt className="prb-log-detail-key">{k}</dt>
+              <dd className="prb-log-detail-val">{fmtAttrValFull(v)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </div>
   )
 }
