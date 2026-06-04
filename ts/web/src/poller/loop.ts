@@ -23,6 +23,7 @@ import {
   startSession,
   touchSession,
   endSession,
+  pruneRetention,
   type WakeAttribution,
 } from '../db'
 
@@ -30,6 +31,7 @@ const DEFAULTS = {
   pollIntervalSeconds:      30,
   pingIntervalSeconds:      5,
   attributionWindowSeconds: 30,
+  retentionDays:            90,
   fatraceEnabled:           true,
   smartAttrsOnWake:         false,
 } as const
@@ -37,10 +39,15 @@ const DEFAULTS = {
 const PROBE_READY_MIN_BACKOFF_MS = 1_000
 const PROBE_READY_MAX_BACKOFF_MS = 30_000
 
+// How often the retention prune runs. Daily is ample — retention is measured in
+// days, so a finer cadence would only add churn.
+const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1_000
+
 type Config = {
   pollIntervalSeconds:      number
   pingIntervalSeconds:      number
   attributionWindowSeconds: number
+  retentionDays:            number
   fatraceEnabled:           boolean
   smartAttrsOnWake:         boolean
 }
@@ -79,6 +86,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
   let pollTimer: ReturnType<typeof setTimeout> | null = null
   let pingTimer: ReturnType<typeof setInterval> | null = null
+  let pruneTimer: ReturnType<typeof setInterval> | null = null
   let stopped = false
   let watchPaths: string[] = []
   // Coverage session for this poll-loop lifetime. Opened once the probe is
@@ -118,6 +126,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
       schedulePoll()
       schedulePing()
+      schedulePrune()
     } catch (e) {
       startedReject(e)
     }
@@ -162,6 +171,26 @@ export function startPoller(opts: PollerOptions): PollerHandle {
     }
     stamp()  // immediate stamp on start
     pingTimer = setInterval(stamp, cfg.pingIntervalSeconds * 1_000)
+  }
+
+  // Enforce data retention: drop disk_states/wake_events older than
+  // retention_days. Runs once on start (to catch a backlog after downtime) then
+  // daily. Pruning is best-effort — a failure is logged and retried next tick.
+  const schedulePrune = () => {
+    const prune = () => {
+      const { retentionDays } = readConfig(opts.db)
+      try {
+        const { states, wakes } = pruneRetention(opts.db, retentionDays)
+        if (states > 0 || wakes > 0) {
+          log.info('pruned expired records',
+            { retention_days: retentionDays, disk_states: states, wake_events: wakes })
+        }
+      } catch (e) {
+        log.warn('retention prune failed', { err: errString(e) })
+      }
+    }
+    prune()  // immediate prune on start
+    pruneTimer = setInterval(prune, PRUNE_INTERVAL_MS)
   }
 
   const tick = async () => {
@@ -283,8 +312,10 @@ export function startPoller(opts: PollerOptions): PollerHandle {
     ac.abort()
     if (pollTimer) clearTimeout(pollTimer)
     if (pingTimer) clearInterval(pingTimer)
+    if (pruneTimer) clearInterval(pruneTimer)
     pollTimer = null
     pingTimer = null
+    pruneTimer = null
     // Graceful shutdown: stamp a precise ended_at so coverage ends exactly here
     // rather than at the last heartbeat.
     if (sessionId !== null) {
@@ -375,6 +406,7 @@ function readConfig(db: Database): Config {
     pollIntervalSeconds:      parseIntOr(raw.poll_interval_seconds,      DEFAULTS.pollIntervalSeconds),
     pingIntervalSeconds:      parseIntOr(raw.ping_interval_seconds,      DEFAULTS.pingIntervalSeconds),
     attributionWindowSeconds: parseIntOr(raw.attribution_window_seconds, DEFAULTS.attributionWindowSeconds),
+    retentionDays:            parseIntOr(raw.retention_days,             DEFAULTS.retentionDays),
     fatraceEnabled:           raw.fatrace_enabled !== 'false',
     smartAttrsOnWake:         raw.smart_attrs_on_wake === 'true',
   }
