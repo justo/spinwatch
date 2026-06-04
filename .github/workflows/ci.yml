@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: probe (Go)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: arduino/setup-task@v2
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: probe/go.mod
+          cache-dependency-path: probe/go.sum
+
+      - name: gofmt
+        working-directory: probe
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "These files are not gofmt-clean:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet
+        run: task probe:lint
+
+      - name: Build
+        run: task probe:build
+
+      - name: Test
+        run: task probe:test
+
+  ts:
+    name: ts (web / frontend / hdddb)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: arduino/setup-task@v2
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.11
+
+      - name: Install dependencies
+        working-directory: ts
+        run: bun install --frozen-lockfile
+
+      # hdddb: generate, then build + test
+      - name: hdddb build
+        run: task hdddb:build
+
+      - name: hdddb test
+        run: task hdddb:test
+
+      # web: type-check + test
+      - name: web build
+        run: task web:build
+
+      - name: web test
+        run: task web:test
+
+      # frontend: lint + build + test
+      - name: frontend lint
+        run: task front:lint
+
+      - name: frontend build
+        run: task front:build
+
+      - name: frontend test
+        run: task front:test
