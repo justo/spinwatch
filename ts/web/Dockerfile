@@ -1,3 +1,7 @@
+# check=skip=FromPlatformFlagConstDisallowed
+# The --platform pins below are intentional: TrueNAS (CORE and SCALE) is
+# amd64-only, so images must be amd64 even when built on an arm64 host.
+
 FROM --platform=linux/amd64 oven/bun:1-alpine AS hdddb-builder
 WORKDIR /workspace
 COPY ts/package.json ts/bun.lock ./
