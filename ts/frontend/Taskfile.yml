@@ -1,6 +1,12 @@
 version: '3'
 
 tasks:
+  lint:
+    desc: Lint the frontend with eslint
+    dir: ts/frontend
+    cmds:
+      - bun run lint
+
   build:
     desc: Build the frontend for production
     dir: ts/frontend

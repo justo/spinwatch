@@ -100,11 +100,11 @@ func TestBuffer_QueryWindowFiltering(t *testing.T) {
 	at := time.Unix(1000, 0)
 	window := 30 * time.Second
 
-	b.Add(makeEvent("/data/before", at.Add(-window-time.Second)))   // strictly before lo
-	b.Add(makeEvent("/data/at-lo", at.Add(-window)))                // exactly at lo (inclusive)
-	b.Add(makeEvent("/data/inside", at))                            // inside window
-	b.Add(makeEvent("/data/at-hi", at.Add(window)))                 // exactly at hi (inclusive)
-	b.Add(makeEvent("/data/after", at.Add(window+time.Second)))     // strictly after hi
+	b.Add(makeEvent("/data/before", at.Add(-window-time.Second))) // strictly before lo
+	b.Add(makeEvent("/data/at-lo", at.Add(-window)))              // exactly at lo (inclusive)
+	b.Add(makeEvent("/data/inside", at))                          // inside window
+	b.Add(makeEvent("/data/at-hi", at.Add(window)))               // exactly at hi (inclusive)
+	b.Add(makeEvent("/data/after", at.Add(window+time.Second)))   // strictly after hi
 
 	evts := b.Query(at, window, []string{"/data/"})
 	if len(evts) != 3 {

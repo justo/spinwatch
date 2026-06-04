@@ -3,6 +3,7 @@ version: '3'
 tasks:
   build:
     desc: Type-check the web server
+    dir: '{{.TASKFILE_DIR}}'
     cmds:
       - bunx tsc --noEmit
 

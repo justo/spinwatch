@@ -44,8 +44,8 @@ type smartctlAttr struct {
 }
 
 type smartctlInventoryJSON struct {
-	ModelName    string `json:"model_name"`
-	SerialNumber string `json:"serial_number"`
+	ModelName          string `json:"model_name"`
+	SerialNumber       string `json:"serial_number"`
 	AtaSmartAttributes struct {
 		Table []smartctlAttr `json:"table"`
 	} `json:"ata_smart_attributes"`
