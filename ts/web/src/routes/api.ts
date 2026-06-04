@@ -19,8 +19,8 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
     try {
       const fields: Record<string, string> = {}
       for (const line of readFileSync('/host/etc/os-release', 'utf-8').split('\n')) {
-        const [, key, value] = line.match(/^([A-Z_]+)="?([^"\n]*)"?$/) ?? []
-        if (key) fields[key] = value ?? ''
+        const m = line.match(/^([A-Z_]+)="?([^"\n]*)"?$/)
+        if (m && m[1]) fields[m[1]] = m[2] ?? ''
       }
       os_version = fields.PRETTY_NAME ?? null
     } catch { /* not available */ }
