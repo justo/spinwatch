@@ -2,6 +2,7 @@ import { describe, test, expect } from 'bun:test'
 import { openMemoryDb, registerDisk, insertState } from './index'
 import {
   startSession, touchSession, endSession, getSessions, queryDiskStates,
+  pruneRetention,
 } from './index'
 
 function diskIdFor(db: ReturnType<typeof openMemoryDb>, device: string): number {
@@ -51,6 +52,66 @@ describe('daemon_sessions helpers', () => {
     // effective end = ended_at ?? last_seen_at
     expect(rows.find(r => r.id === 2)!.effective_end).toBe(350)
     expect(rows.find(r => r.id === 3)!.effective_end).toBe(450)
+  })
+})
+
+describe('pruneRetention', () => {
+  const DAY = 86_400
+  const NOW = 1_000_000_000
+
+  function countOf(db: ReturnType<typeof openMemoryDb>, table: string): number {
+    return (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n
+  }
+
+  function seed(db: ReturnType<typeof openMemoryDb>): number {
+    registerDisk(db, { device: '/dev/sda', pool: 'tank' })
+    const id = diskIdFor(db, '/dev/sda')
+    insertState(db, '/dev/sda', 'ACTIVE', 'spinning', NOW - 100 * DAY)  // old
+    insertState(db, '/dev/sda', 'IDLE_A', 'spinning', NOW - 10 * DAY)   // recent
+    db.prepare('INSERT INTO wake_events (disk_id, woken_at) VALUES (?, ?)').run(id, NOW - 100 * DAY)
+    db.prepare('INSERT INTO wake_events (disk_id, woken_at) VALUES (?, ?)').run(id, NOW - 10 * DAY)
+    return id
+  }
+
+  test('deletes rows older than the cutoff and keeps recent ones', () => {
+    const db = openMemoryDb()
+    seed(db)
+    const res = pruneRetention(db, 90, NOW)
+    expect(res).toEqual({ states: 1, wakes: 1 })
+    expect(countOf(db, 'disk_states')).toBe(1)
+    expect(countOf(db, 'wake_events')).toBe(1)
+  })
+
+  test('cascades deletes to wake_attributions', () => {
+    const db = openMemoryDb()
+    registerDisk(db, { device: '/dev/sda', pool: 'tank' })
+    const id = diskIdFor(db, '/dev/sda')
+    const r = db.prepare('INSERT INTO wake_events (disk_id, woken_at) VALUES (?, ?)').run(id, NOW - 100 * DAY)
+    const weId = Number(r.lastInsertRowid)
+    db.prepare(`
+      INSERT INTO wake_attributions
+        (wake_event_id, process_name, pool, write_count, first_write_at, last_write_at, confidence)
+      VALUES (?, 'smbd', 'tank', 1, ?, ?, 'high')
+    `).run(weId, NOW - 100 * DAY, NOW - 100 * DAY)
+
+    pruneRetention(db, 90, NOW)
+    expect(countOf(db, 'wake_attributions')).toBe(0)
+  })
+
+  test('retentionDays <= 0 keeps everything', () => {
+    const db = openMemoryDb()
+    seed(db)
+    expect(pruneRetention(db, 0, NOW)).toEqual({ states: 0, wakes: 0 })
+    expect(countOf(db, 'disk_states')).toBe(2)
+    expect(countOf(db, 'wake_events')).toBe(2)
+  })
+
+  test('never touches disks or pool_memberships', () => {
+    const db = openMemoryDb()
+    seed(db)
+    pruneRetention(db, 90, NOW)
+    expect(countOf(db, 'disks')).toBe(1)
+    expect(countOf(db, 'pool_memberships')).toBe(1)
   })
 })
 

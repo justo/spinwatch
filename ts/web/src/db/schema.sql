@@ -154,6 +154,6 @@ INSERT OR IGNORE INTO config (key, value) VALUES
   ('poll_interval_seconds',      '30'),    -- how often each drive's state is polled
   ('ping_interval_seconds',      '5'),     -- how often the poll loop stamps daemon_status.last_ping
   ('fatrace_enabled',            'true'),  -- whether wake attribution is attempted
-  ('retention_days',             '90'),    -- how long disk_states/wake_events are kept
+  ('retention_days',             '0'),     -- how long disk_states/wake_events are kept; 0 = keep forever
   ('attribution_window_seconds', '90'),    -- fatrace lookback window for wake attribution
   ('smart_attrs_on_wake',        'false'); -- capture SMART attrs 9/193 on wake

@@ -18,7 +18,7 @@ function parseDraft(cfg: Record<string, string>): Draft {
     poll_interval_seconds:      parseInt(cfg.poll_interval_seconds      ?? '30'),
     ping_interval_seconds:      parseInt(cfg.ping_interval_seconds      ?? '5'),
     fatrace_enabled:            cfg.fatrace_enabled !== 'false',
-    retention_days:             parseInt(cfg.retention_days             ?? '90'),
+    retention_days:             parseInt(cfg.retention_days             ?? '0'),
     attribution_window_seconds: parseInt(cfg.attribution_window_seconds ?? '5'),
   }
 }
@@ -152,14 +152,14 @@ export default function Settings() {
         <div className="sw-set-row">
           <div>
             <div className="sw-set-label">Retention Period</div>
-            <div className="sw-set-help">How long to keep state history and wake events</div>
+            <div className="sw-set-help">How long to keep state history and wake events (0 = keep forever)</div>
           </div>
           <div className="sw-set-control">
             <input
-              type="number" min={7} max={3650} step={1}
+              type="number" min={0} max={3650} step={1}
               className="sw-input"
               value={draft.retention_days}
-              onChange={e => set('retention_days', parseInt(e.target.value) || 90)}
+              onChange={e => { const n = parseInt(e.target.value); set('retention_days', Number.isNaN(n) ? 0 : n) }}
             />
             <span className="sw-unit">days</span>
           </div>
