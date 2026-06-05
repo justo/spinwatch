@@ -31,7 +31,7 @@ const DEFAULTS = {
   pollIntervalSeconds:      30,
   pingIntervalSeconds:      5,
   attributionWindowSeconds: 30,
-  retentionDays:            90,
+  retentionDays:            0,     // 0 = keep forever (no pruning)
   fatraceEnabled:           true,
   smartAttrsOnWake:         false,
 } as const
