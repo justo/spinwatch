@@ -239,6 +239,29 @@ export function queryDiskStates(
   return rows
 }
 
+// pruneRetention deletes time-series rows older than `retentionDays`, the
+// data-retention enforcement the schema's `retention_days` setting always
+// implied but nothing acted on (issue #32). disk_states are pruned by
+// recorded_at and wake_events by woken_at; wake_attributions follow their
+// wake_event via ON DELETE CASCADE. Physical disks, pool memberships, and
+// daemon sessions are never touched. retentionDays <= 0 means "keep forever"
+// and prunes nothing. Returns the row counts deleted.
+export function pruneRetention(
+  db: Database,
+  retentionDays: number,
+  now: number = Math.floor(Date.now() / 1000),
+): { states: number; wakes: number } {
+  if (!Number.isFinite(retentionDays) || retentionDays <= 0) {
+    return { states: 0, wakes: 0 }
+  }
+  const cutoff = now - retentionDays * 86_400
+  return db.transaction(() => {
+    const states = db.prepare('DELETE FROM disk_states WHERE recorded_at < ?').run(cutoff).changes
+    const wakes  = db.prepare('DELETE FROM wake_events  WHERE woken_at    < ?').run(cutoff).changes
+    return { states: Number(states), wakes: Number(wakes) }
+  })()
+}
+
 export function getConfig(db: Database): Record<string, string> {
   const rows = db.prepare('SELECT key, value FROM config').all() as { key: string; value: string }[]
   return Object.fromEntries(rows.map(r => [r.key, r.value]))
