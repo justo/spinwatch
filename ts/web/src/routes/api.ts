@@ -332,6 +332,43 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
     return c.json({ entries: results.slice(0, limit), has_more: results.length > limit })
   })
 
+  // Raw log download — concatenates every probe log file (rotated backups oldest
+  // first, then the current file) and streams them verbatim as a text attachment.
+  app.get('/probe/logs/download', c => {
+    const logDir = process.env.LOG_DIR ?? ''
+    if (!logDir) return c.text('no log directory configured\n', 404)
+
+    const base = path.join(logDir, 'probe.log')
+    const ordered = [base + '.3', base + '.2', base + '.1', base].filter(f => existsSync(f))
+    if (ordered.length === 0) return c.text('no log files found\n', 404)
+
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
+    const body = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        try {
+          for (const f of ordered) {
+            const reader = Bun.file(f).stream().getReader()
+            for (;;) {
+              const { done, value } = await reader.read()
+              if (done) break
+              controller.enqueue(value)
+            }
+          }
+          controller.close()
+        } catch (e) {
+          controller.error(e)
+        }
+      },
+    })
+
+    return new Response(body, {
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Disposition': `attachment; filename="probe-${stamp}.log"`,
+      },
+    })
+  })
+
   app.get('/stream', c => {
     const { readable, writable } = new TransformStream()
     const writer = writable.getWriter()
