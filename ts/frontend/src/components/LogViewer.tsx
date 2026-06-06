@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { api } from '../api'
 import type { ProbeLog } from '../api'
 
 const LEVEL_CHIPS = ['ALL', 'ERROR', 'WARN', 'INFO', 'DEBUG'] as const
@@ -149,6 +150,9 @@ export function LogViewer({ entries, paused, onTogglePause, onClear }: LogViewer
             {paused ? '▶ resume' : '⏸ pause'}
           </button>
           <button className="sw-btn sw-btn--ghost prb-ctrl-btn" onClick={onClear}>clear</button>
+          <a className="sw-btn sw-btn--ghost prb-ctrl-btn" href={api.logsDownloadUrl} download>
+            ↓ download
+          </a>
         </div>
       </header>
 

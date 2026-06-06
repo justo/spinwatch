@@ -165,4 +165,5 @@ export const api = {
     const qs = q.toString()
     return request<LogsPage>(`/api/probe/logs${qs ? '?' + qs : ''}`)
   },
+  logsDownloadUrl: '/api/probe/logs/download',
 }
