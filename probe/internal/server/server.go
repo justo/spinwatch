@@ -18,6 +18,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -321,8 +322,41 @@ func (s *Server) handleEventsQuery(w http.ResponseWriter, r *http.Request) {
 	evts := s.buf.Query(wokenAt, window, paths)
 
 	s.log.Info("wake attribution query", "woken_at", wokenAt, "window_seconds", windowSeconds, "paths", paths, "events_found", len(evts))
-	for _, e := range evts {
-		s.log.Info("attributed event", "process", e.Process, "pid", e.PID, "container_id", e.ContainerID, "container_name", e.ContainerName, "path", e.Path, "at", e.At)
+
+	// Roll matched events up by attribution identity rather than logging one
+	// line each: a single query can match thousands of buffered events that
+	// collapse to a handful of distinct (process, pid, container) tuples. Full
+	// per-event detail stays available at DEBUG.
+	if len(evts) > 0 {
+		type ident struct {
+			process       string
+			pid           int
+			containerName string
+		}
+		counts := make(map[ident]int)
+		for _, e := range evts {
+			counts[ident{e.Process, e.PID, e.ContainerName}]++
+		}
+		rows := make([]ident, 0, len(counts))
+		for id := range counts {
+			rows = append(rows, id)
+		}
+		slices.SortFunc(rows, func(a, b ident) int { return counts[b] - counts[a] })
+
+		const topN = 5
+		top := make([]string, 0, min(topN, len(rows)))
+		for _, id := range rows[:min(topN, len(rows))] {
+			name := id.containerName
+			if name == "" {
+				name = "-"
+			}
+			top = append(top, fmt.Sprintf("%s/%d/%s=%d", id.process, id.pid, name, counts[id]))
+		}
+		s.log.Info("attribution summary", "events", len(evts), "distinct", len(rows), "top", top)
+
+		for _, e := range evts {
+			s.log.Debug("attributed event", "process", e.Process, "pid", e.PID, "container_id", e.ContainerID, "container_name", e.ContainerName, "path", e.Path, "at", e.At)
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
