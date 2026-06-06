@@ -38,9 +38,9 @@ Do not maintain separate task lists in memory files or markdown — GitHub issue
 
 ## Agent-driven development process
 
-Every coding task must follow this process — no exceptions.
+Agent dispatch is for **sizable changes** — new features, multi-file work, non-trivial logic, or anything where specialized expertise meaningfully helps. Smaller, well-scoped changes (single-file edits, simple endpoints, button/UI tweaks, renames, cleanup) should be handled inline by the main agent without dispatching agents.
 
-Before writing any code, scan `.claude/agents/` and select every agent whose description matches the work. Agent descriptions are self-documenting — notable ones: `Explore` for broad codebase search; `golang-pro` for non-trivial probe work; `react-specialist` + `typescript-pro` for frontend; `devops-engineer` / `docker-expert` for infra; `feature-dev:code-architect` before designing anything new.
+For sizable changes, before writing any code, scan `.claude/agents/` and select every agent whose description matches the work. Agent descriptions are self-documenting — notable ones: `Explore` for broad codebase search; `golang-pro` for non-trivial probe work; `react-specialist` + `typescript-pro` for frontend; `devops-engineer` / `docker-expert` for infra; `feature-dev:code-architect` before designing anything new.
 
 Identify which tasks are independent and can run in parallel. Propose the dispatch plan to the user and get confirmation before dispatching agents.
 
