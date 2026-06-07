@@ -77,6 +77,7 @@ export default function Events() {
             <p>No wake events recorded yet.</p>
           </div>
         ) : (
+          <div className="sw-table-wrap">
           <table className="data-table">
             <thead>
               <tr>
@@ -140,6 +141,7 @@ export default function Events() {
               })}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </div>

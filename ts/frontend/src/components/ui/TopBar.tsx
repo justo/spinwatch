@@ -34,16 +34,33 @@ function useUtcClock(): string {
   return formatClock(now)
 }
 
-export function TopBar({ actions }: { actions?: ReactNode }) {
+export function TopBar({ actions, onMenuToggle }: { actions?: ReactNode; onMenuToggle?: () => void }) {
   const { pathname } = useLocation()
   const screen = SCREENS[pathname] ?? FALLBACK
   const clock = useUtcClock()
 
   return (
     <header className="sw-topbar">
-      <div>
-        <div className="eyebrow">SPINWATCH / {screen.title.toUpperCase()}</div>
-        <h1 className="sw-topbar-title">{screen.subtitle}</h1>
+      <div className="sw-topbar-lead">
+        {onMenuToggle && (
+          <button
+            type="button"
+            className="sw-menu-btn"
+            onClick={onMenuToggle}
+            aria-label="Toggle navigation"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+              <line x1="3" y1="6" x2="21" y2="6" />
+              <line x1="3" y1="12" x2="21" y2="12" />
+              <line x1="3" y1="18" x2="21" y2="18" />
+            </svg>
+          </button>
+        )}
+        <div>
+          <div className="eyebrow">SPINWATCH / {screen.title.toUpperCase()}</div>
+          <h1 className="sw-topbar-title">{screen.subtitle}</h1>
+        </div>
       </div>
       <div className="sw-topbar-actions">
         {actions}
