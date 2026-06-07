@@ -11,6 +11,13 @@ interface NavEntry {
   end?: boolean
 }
 
+interface SidebarProps {
+  /** Whether the off-canvas drawer is open (mobile only; ignored at desktop widths). */
+  open?: boolean
+  /** Called when a nav link is followed, so the parent can close the mobile drawer. */
+  onNavigate?: () => void
+}
+
 const MAIN_NAV: NavEntry[] = [
   { to: '/',         label: 'Dashboard', icon: 'dashboard', end: true },
   { to: '/drives',   label: 'Drives',    icon: 'drives'   },
@@ -61,11 +68,12 @@ function NavIcon({ name }: { name: IconName }) {
   )
 }
 
-function NavItem({ to, label, icon, end }: NavEntry) {
+function NavItem({ to, label, icon, end, onNavigate }: NavEntry & { onNavigate?: () => void }) {
   return (
     <NavLink
       to={to}
       end={end}
+      onClick={onNavigate}
       className={({ isActive }) => 'sw-nav-item' + (isActive ? ' is-active' : '')}
     >
       <NavIcon name={icon} />
@@ -74,13 +82,13 @@ function NavItem({ to, label, icon, end }: NavEntry) {
   )
 }
 
-export function Sidebar() {
+export function Sidebar({ open = false, onNavigate }: SidebarProps) {
   const status = useDaemonStatus()
   const online = status?.online === true
   const sysInfo = useSystemInfo()
 
   return (
-    <aside className="sw-sidebar">
+    <aside className={'sw-sidebar' + (open ? ' is-open' : '')}>
       <div className="sw-brand">
         <div className="sw-wordmark">
           <span>spin</span><span className="sw-wordmark-accent">watch</span>
@@ -89,16 +97,16 @@ export function Sidebar() {
       </div>
 
       <nav className="sw-nav">
-        {MAIN_NAV.map(item => <NavItem key={item.to} {...item} />)}
+        {MAIN_NAV.map(item => <NavItem key={item.to} {...item} onNavigate={onNavigate} />)}
 
         <div className="sw-probe-label">
           <span className={'sw-live-dot' + (online ? '' : ' is-offline')} />
           Probe
         </div>
-        {PROBE_NAV.map(item => <NavItem key={item.to} {...item} />)}
+        {PROBE_NAV.map(item => <NavItem key={item.to} {...item} onNavigate={onNavigate} />)}
 
         <div className="sw-probe-label">Dev</div>
-        {DEBUG_NAV.map(item => <NavItem key={item.to} {...item} />)}
+        {DEBUG_NAV.map(item => <NavItem key={item.to} {...item} onNavigate={onNavigate} />)}
       </nav>
 
       <div className="sw-sidebar-foot">
@@ -109,7 +117,7 @@ export function Sidebar() {
             spinwatch {sysInfo.app_version} ({sysInfo.app_commit})
           </div>
         )}
-        <NavLink to="/probe/logs" className="sw-probe-link">
+        <NavLink to="/probe/logs" className="sw-probe-link" onClick={onNavigate}>
           <span className={'sw-live-dot' + (online ? '' : ' is-offline')} />
           probe
         </NavLink>
