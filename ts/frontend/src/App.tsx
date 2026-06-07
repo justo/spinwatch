@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { Tooltip } from 'react-tooltip'
 import { TimeFormatProvider } from './hooks/useTimeFormat'
@@ -18,6 +18,7 @@ import Logs          from './pages/Logs'
 
 export default function App() {
   useSseConnection()
+  const [navOpen, setNavOpen] = useState(false)
   useEffect(() => {
     useStore.getState().loadDrives().catch(() => {
       useStore.getState().setConnectionError('Failed to load drives')
@@ -28,9 +29,10 @@ export default function App() {
     <TimeFormatProvider>
     <BrowserRouter>
       <div className="sw-app">
-        <Sidebar />
+        <Sidebar open={navOpen} onNavigate={() => setNavOpen(false)} />
+        <div className="sw-scrim" onClick={() => setNavOpen(false)} hidden={!navOpen} />
         <div className="sw-main">
-          <TopBar />
+          <TopBar onMenuToggle={() => setNavOpen(v => !v)} />
           <div className="sw-content">
             <Routes>
               <Route path="/"           element={<Dashboard />} />
