@@ -99,7 +99,7 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
     return c.json(rows)
   })
 
-  // Wake events with primary attribution (highest-confidence, most-writes per event).
+  // Wake events with primary attribution (highest-confidence, earliest-event per wake).
   app.get('/events', c => {
     const { disk_id, from, to, limit = '50' } = c.req.query()
     let q = `
@@ -118,7 +118,7 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
         SELECT id FROM wake_attributions
         WHERE wake_event_id=we.id
         ORDER BY CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
-                 first_write_at ASC
+                 first_event_at ASC
         LIMIT 1
       )
       WHERE 1=1`
@@ -147,7 +147,7 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
         SELECT id FROM wake_attributions
         WHERE wake_event_id=we.id
         ORDER BY CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
-                 first_write_at ASC
+                 first_event_at ASC
         LIMIT 1
       )
       WHERE we.id=?
@@ -159,11 +159,11 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
   app.get('/events/:id/attributions', c => {
     const rows = db.prepare(`
       SELECT id, process_name, pid, container_id, container_name, pool,
-             write_count, first_write_at, last_write_at, confidence
+             read_count, write_count, first_event_at, last_event_at, confidence
       FROM wake_attributions
       WHERE wake_event_id = ?
       ORDER BY CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
-               write_count DESC
+               read_count + write_count DESC
     `).all(c.req.param('id'))
     return c.json(rows)
   })

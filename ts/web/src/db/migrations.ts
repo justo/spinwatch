@@ -81,6 +81,25 @@ export const migrations: Migration[] = [
       db.exec('CREATE INDEX IF NOT EXISTS idx_daemon_sessions_time ON daemon_sessions(started_at)')
     },
   },
+  {
+    id: 5,
+    name: 'attribution read events (issue #71)',
+    // The probe now captures fanotify read (FAN_ACCESS) events as well as
+    // writes. Add a read_count column and rename the write-centric timestamp
+    // columns to op-neutral names. Historical rows keep read_count = 0, which
+    // is accurate — only writes were observed before this migration.
+    up(db) {
+      if (!hasColumn(db, 'wake_attributions', 'read_count')) {
+        db.exec('ALTER TABLE wake_attributions ADD COLUMN read_count INTEGER NOT NULL DEFAULT 0')
+      }
+      if (hasColumn(db, 'wake_attributions', 'first_write_at')) {
+        db.exec('ALTER TABLE wake_attributions RENAME COLUMN first_write_at TO first_event_at')
+      }
+      if (hasColumn(db, 'wake_attributions', 'last_write_at')) {
+        db.exec('ALTER TABLE wake_attributions RENAME COLUMN last_write_at TO last_event_at')
+      }
+    },
+  },
 ]
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

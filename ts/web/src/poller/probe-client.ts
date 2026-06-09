@@ -21,6 +21,7 @@ export type ProbeEvent = {
   container_id?: string
   container_name?: string
   path: string
+  op?: 'read' | 'write'  // absent on probes that predate op tagging
   at: string  // RFC3339 timestamp from Go time.Time
 }
 

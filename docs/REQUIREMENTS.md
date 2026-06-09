@@ -38,11 +38,11 @@ Two containers, one shared Unix socket volume:
 
 ### Sliding event window
 
-The probe continuously captures all file write events on watched paths in a fixed-capacity circular buffer:
+The probe continuously captures all file read and write events on watched paths in a fixed-capacity circular buffer:
 
 - **Always recording** — not on demand; no events are missed between polls.
-- **Retrospective lookup** — the write that caused a spinup predates the detected wake; it's already in the buffer by the time the poller sees the transition.
-- **Eviction by count** — oldest event evicted when full. Capacity must retain ≥ `2 × poll_interval` seconds of history at typical write rates.
+- **Retrospective lookup** — the access that caused a spinup predates the detected wake; it's already in the buffer by the time the poller sees the transition.
+- **Eviction by count** — oldest event evicted when full. Capacity must retain ≥ `2 × poll_interval` seconds of history at typical access rates. Consecutive duplicate events (same process, path, and op within 1s) are coalesced at capture time so sequential streaming reads don't flood the buffer.
 
 ### Watch path auto-discovery
 
@@ -94,7 +94,7 @@ Query the sliding event window around a wake time.
 
 ```json
 [
-  { "process": "smbd", "pid": 1234, "container_id": "abc123", "path": "/mnt/tank/media/foo.mkv", "at": "2026-05-03T12:00:00Z" }
+  { "process": "smbd", "pid": 1234, "container_id": "abc123", "path": "/mnt/tank/media/foo.mkv", "op": "read", "at": "2026-05-03T12:00:00Z" }
 ]
 ```
 

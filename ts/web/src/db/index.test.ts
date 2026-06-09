@@ -90,7 +90,7 @@ describe('pruneRetention', () => {
     const weId = Number(r.lastInsertRowid)
     db.prepare(`
       INSERT INTO wake_attributions
-        (wake_event_id, process_name, pool, write_count, first_write_at, last_write_at, confidence)
+        (wake_event_id, process_name, pool, write_count, first_event_at, last_event_at, confidence)
       VALUES (?, 'smbd', 'tank', 1, ?, ?, 'high')
     `).run(weId, NOW - 100 * DAY, NOW - 100 * DAY)
 
