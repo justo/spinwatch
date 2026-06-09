@@ -48,8 +48,8 @@ paths:
       operationId: queryEvents
       summary: Query the event buffer around a wake time
       description: |
-        Returns filesystem write events captured by fanotify within a sliding
-        window centred on `woken_at`. Only events whose paths fall under one of
+        Returns filesystem read and write events captured by fanotify within a
+        sliding window centred on `woken_at`. Only events whose paths fall under one of
         the provided `paths` prefixes are returned. If no `paths` are supplied
         the watch-path guard is skipped and all buffered events in the window
         are returned.
@@ -106,6 +106,7 @@ paths:
                   container_id: a3f2b1c
                   container_name: jellyfin
                   path: /mnt/tank/media/movies/film.mkv
+                  op: read
                   at: "2024-05-05T03:14:02.123Z"
         "400":
           description: Missing or invalid query parameters
@@ -185,11 +186,12 @@ components:
         - process
         - pid
         - path
+        - op
         - at
       properties:
         process:
           type: string
-          description: Name of the process that triggered the write.
+          description: Name of the process that triggered the event.
           example: jellyfin
         pid:
           type: integer
@@ -205,8 +207,13 @@ components:
           example: jellyfin
         path:
           type: string
-          description: Absolute path of the file that was written.
+          description: Absolute path of the file that was accessed.
           example: /mnt/tank/media/movies/film.mkv
+        op:
+          type: string
+          enum: [read, write]
+          description: Whether the file was read or written.
+          example: read
         at:
           type: string
           format: date-time

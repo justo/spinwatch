@@ -28,7 +28,7 @@ function seed(db: ReturnType<typeof openMemoryDb>) {
     device: '/dev/sdb', woken_at: now - 60,
     attributions: [{
       process_name: 'php-fpm', container_name: 'nextcloud',
-      write_count: 2, first_write_at: now - 62, last_write_at: now - 61,
+      read_count: 0, write_count: 2, first_event_at: now - 62, last_event_at: now - 61,
       confidence: 'high', pool: 'tank',
     }],
   })

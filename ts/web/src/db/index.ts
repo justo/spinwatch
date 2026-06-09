@@ -2,16 +2,18 @@ import { Database } from 'bun:sqlite'
 import type { Tier } from '@spinwatch/hdddb'
 import { runMigrations } from './migrations'
 
-// Attribution data for a single process observed writing around a wake event.
+// Attribution data for a single process observed touching the pool around a
+// wake event.
 export type WakeAttribution = {
   process_name: string
   pid?: number | null
   container_id?: string | null
   container_name?: string | null
   pool?: string | null
+  read_count: number
   write_count: number
-  first_write_at: number
-  last_write_at: number
+  first_event_at: number
+  last_event_at: number
   confidence: 'high' | 'medium' | 'low' | 'unknown'
 }
 
@@ -142,14 +144,14 @@ export function insertWake(db: Database, payload: {
       const stmt = db.prepare(`
         INSERT INTO wake_attributions
           (wake_event_id, process_name, pid, container_id, container_name, pool,
-           write_count, first_write_at, last_write_at, confidence)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           read_count, write_count, first_event_at, last_event_at, confidence)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       for (const a of payload.attributions) {
         stmt.run(
           wakeEventId, a.process_name, a.pid ?? null, a.container_id ?? null,
-          a.container_name ?? null, a.pool ?? null, a.write_count,
-          a.first_write_at, a.last_write_at, a.confidence,
+          a.container_name ?? null, a.pool ?? null, a.read_count, a.write_count,
+          a.first_event_at, a.last_event_at, a.confidence,
         )
       }
     }
