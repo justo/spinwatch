@@ -24,7 +24,12 @@ function AttrRow({ a }: { a: WakeAttribution }) {
         {a.container_id ? a.container_id.slice(0, 12) : '—'}
       </td>
       <td style={{ fontSize: 12 }}>{a.pool ?? '—'}</td>
-      <td style={{ fontSize: 12 }}>{a.write_count}</td>
+      <td style={{ fontSize: 12 }}>
+        {a.read_count > 0 && <span>{a.read_count}r</span>}
+        {a.read_count > 0 && a.write_count > 0 && ' · '}
+        {a.write_count > 0 && <span>{a.write_count}w</span>}
+        {a.read_count === 0 && a.write_count === 0 && '—'}
+      </td>
       <td style={{ fontSize: 12 }}>
         <span style={{ color: CONF_COLOR[conf] }}>{conf}</span>
       </td>
@@ -86,7 +91,7 @@ export default function Events() {
                 <th>Waker / Container</th>
                 <th>Container ID</th>
                 <th>Pool</th>
-                <th>Writes</th>
+                <th>I/O</th>
                 <th>Confidence</th>
               </tr>
             </thead>

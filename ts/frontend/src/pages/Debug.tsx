@@ -4,7 +4,7 @@ import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat'
 type Row = Record<string, unknown>
 type DebugData = Record<string, Row[]>
 
-const TS_COLS = new Set(['recorded_at', 'woken_at', 'joined_at', 'left_at', 'created_at', 'updated_at', 'last_ping', 'first_write_at', 'last_write_at'])
+const TS_COLS = new Set(['recorded_at', 'woken_at', 'joined_at', 'left_at', 'created_at', 'updated_at', 'last_ping', 'first_event_at', 'last_event_at'])
 
 function fmtCell(col: string, val: unknown, hour12: boolean): { text: string; muted: boolean } {
   if (val === null || val === undefined) return { text: '—', muted: true }

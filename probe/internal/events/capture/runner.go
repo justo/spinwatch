@@ -3,6 +3,7 @@ package capture
 import (
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/justo/spinwatch/probe/internal/events"
 	"github.com/justo/spinwatch/probe/internal/events/attribution"
@@ -17,6 +18,13 @@ type Runner struct {
 
 	mu           sync.RWMutex
 	currentPaths []string
+
+	// Coalescing state — only touched by processEvents on the Run goroutine,
+	// so no locking is needed.
+	lastPID  int
+	lastPath string
+	lastOp   string
+	lastAt   time.Time
 }
 
 // NewRunner creates a Runner. discoverFn is called periodically to refresh watch paths.

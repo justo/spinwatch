@@ -45,9 +45,10 @@ export type WakeAttribution = {
   container_id: string | null
   container_name: string | null
   pool: string | null
+  read_count: number
   write_count: number
-  first_write_at: number
-  last_write_at: number
+  first_event_at: number
+  last_event_at: number
   confidence: 'high' | 'medium' | 'low' | 'unknown'
 }
 

@@ -6,13 +6,14 @@ import (
 	"time"
 )
 
-// Event represents a single fanotify write event.
+// Event represents a single fanotify file event.
 type Event struct {
 	Process       string    `json:"process"`
 	PID           int       `json:"pid"`
 	ContainerID   string    `json:"container_id,omitempty"`
 	ContainerName string    `json:"container_name,omitempty"`
 	Path          string    `json:"path"`
+	Op            string    `json:"op"` // "read" or "write"
 	At            time.Time `json:"at"`
 }
 

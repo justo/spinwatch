@@ -2,26 +2,28 @@
 //
 // Given the events that the probe captured within a ±window of a wake time,
 // group them by (process_name, container_id, container_name) and emit one
-// WakeAttribution per group with write_count + earliest/latest timestamps +
-// a confidence rating based on how close the last write was to the wake.
+// WakeAttribution per group with read/write counts + earliest/latest event
+// timestamps + a confidence rating based on how close the last event was to
+// the wake.
 
 import type { ProbeEvent } from './probe-client'
 import type { WakeAttribution } from '../db'
 
 // attributionConfidence rates how likely a process caused a wake based on
-// when its last write occurred relative to the wake time. Mirrors the Go
-// daemon's attributionConfidence so historical data stays comparable.
+// when its last event occurred relative to the wake time. Thresholds are
+// unchanged from the original write-only model so historical data stays
+// comparable.
 //
-//   high    — last write was ≤ 2s before the wake
-//   medium  — last write was within (2s, window] before the wake
-//   low     — last write was AFTER the wake (likely a response to spinup)
-//   unknown — anything else (write older than window)
+//   high    — last event was ≤ 2s before the wake
+//   medium  — last event was within (2s, window] before the wake
+//   low     — last event was AFTER the wake (likely a response to spinup)
+//   unknown — anything else (event older than window)
 export function attributionConfidence(
-  lastWriteUnix: number,
+  lastEventUnix: number,
   wakeAtUnix: number,
   windowSeconds: number,
 ): WakeAttribution['confidence'] {
-  const delta = wakeAtUnix - lastWriteUnix  // positive = write before wake
+  const delta = wakeAtUnix - lastEventUnix  // positive = event before wake
   if (delta < 0)                     return 'low'
   if (delta <= 2)                    return 'high'
   if (delta <= windowSeconds)        return 'medium'
@@ -46,6 +48,7 @@ export function buildAttributions(
     container_id: string
     container_name: string
     pid: number
+    readCount: number
     writeCount: number
     firstUnix: number
     lastUnix: number
@@ -57,10 +60,14 @@ export function buildAttributions(
     const cname = e.container_name ?? ''
     const key   = `${e.process}\x1f${cid}\x1f${cname}`
     const tsUnix = Math.floor(new Date(e.at).getTime() / 1000)
+    // Events from probes that predate op tagging count as writes — the only
+    // op they could observe.
+    const isRead = e.op === 'read'
 
     const existing = groups.get(key)
     if (existing) {
-      existing.writeCount++
+      if (isRead) existing.readCount++
+      else        existing.writeCount++
       if (tsUnix < existing.firstUnix) existing.firstUnix = tsUnix
       if (tsUnix > existing.lastUnix)  existing.lastUnix  = tsUnix
     } else {
@@ -69,7 +76,8 @@ export function buildAttributions(
         container_id: cid,
         container_name: cname,
         pid: e.pid,
-        writeCount: 1,
+        readCount:  isRead ? 1 : 0,
+        writeCount: isRead ? 0 : 1,
         firstUnix: tsUnix,
         lastUnix:  tsUnix,
       })
@@ -85,9 +93,10 @@ export function buildAttributions(
       container_id:   g.container_id   || null,
       container_name: g.container_name || null,
       pool:           pool,
+      read_count:     g.readCount,
       write_count:    g.writeCount,
-      first_write_at: g.firstUnix,
-      last_write_at:  g.lastUnix,
+      first_event_at: g.firstUnix,
+      last_event_at:  g.lastUnix,
       confidence:     attributionConfidence(g.lastUnix, wakeUnix, windowSeconds),
     })
   }

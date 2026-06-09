@@ -378,12 +378,12 @@ function wakeStreamPayload(
   wokenAt: number,
   attrs: WakeAttribution[],
 ) {
-  // The drive was sleeping; the process with the earliest first_write_at is the
+  // The drive was sleeping; the process with the earliest first_event_at is the
   // most likely waker (it touched the drive first). Post-wake responders (low
   // confidence) are excluded — they reacted to the spinup, not caused it.
   const primary = attrs
     .filter(a => a.confidence !== 'low')
-    .sort((a, b) => a.first_write_at - b.first_write_at)
+    .sort((a, b) => a.first_event_at - b.first_event_at)
     [0] ?? null
   return {
     id,

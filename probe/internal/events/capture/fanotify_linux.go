@@ -158,7 +158,7 @@ func (r *Runner) applyPaths(fd int, paths []string) {
 	for _, path := range paths {
 		err := unix.FanotifyMark(fd,
 			unix.FAN_MARK_ADD|unix.FAN_MARK_FILESYSTEM,
-			unix.FAN_MODIFY|unix.FAN_CLOSE_WRITE,
+			unix.FAN_ACCESS|unix.FAN_MODIFY|unix.FAN_CLOSE_WRITE,
 			unix.AT_FDCWD, path,
 		)
 		if err != nil {
@@ -197,7 +197,25 @@ func (r *Runner) processEvents(data []byte) {
 			continue
 		}
 
+		// A merged kernel event can carry both read and write bits; writes win
+		// because they are the stronger attribution signal.
+		op := "read"
+		if meta.Mask&(unix.FAN_MODIFY|unix.FAN_CLOSE_WRITE) != 0 {
+			op = "write"
+		}
+
 		pid := int(meta.Pid)
+		now := time.Now()
+
+		// Coalesce consecutive duplicates before attribution: sequential reads
+		// of one file emit a FAN_ACCESS event per read() syscall, which would
+		// flood the buffer (and hammer /proc) during streaming. One event per
+		// (pid, path, op) per second retains attribution value at a fraction
+		// of the volume.
+		if pid == r.lastPID && path == r.lastPath && op == r.lastOp && now.Sub(r.lastAt) < time.Second {
+			continue
+		}
+		r.lastPID, r.lastPath, r.lastOp, r.lastAt = pid, path, op, now
 		// PID is 0 when the writing process is in a different PID namespace
 		// (e.g. host Samba/NFS processes seen from inside the container without
 		// pid:host). Attribution returns zero values in that case; we still
@@ -214,7 +232,8 @@ func (r *Runner) processEvents(data []byte) {
 			ContainerID:   attr.ContainerID,
 			ContainerName: attr.ContainerName,
 			Path:          path,
-			At:            time.Now(),
+			Op:            op,
+			At:            now,
 		}
 		r.buf.Add(e)
 	}
