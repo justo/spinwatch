@@ -37,6 +37,7 @@ type serverOpts struct {
 	poolsFn       func() map[string]string
 	rotationalFn  func(string) bool
 	apiKey        string
+	logLevel      *slog.LevelVar
 }
 
 func defaultOpts() serverOpts {
@@ -71,6 +72,7 @@ func buildServer(opts serverOpts) *Server {
 		opts.poolsFn,
 		opts.apiKey,
 		"",
+		opts.logLevel,
 		discardLog,
 	)
 	if opts.rotationalFn != nil {
@@ -866,6 +868,82 @@ func TestAuthMiddleware_Sleep_ValidTokenAllowed(t *testing.T) {
 	}
 	if !called {
 		t.Error("standbyFn not called despite successful auth")
+	}
+}
+
+// --- POST /loglevel ---
+
+func TestHandleLogLevel_ValidLevel_SetsAndReturns204(t *testing.T) {
+	lv := new(slog.LevelVar)
+	lv.Set(slog.LevelInfo)
+	opts := defaultOpts()
+	opts.logLevel = lv
+	h := buildServer(opts).Handler()
+
+	w := doPost(t, h, "/loglevel?level=debug")
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", w.Code)
+	}
+	if lv.Level() != slog.LevelDebug {
+		t.Errorf("level = %v, want debug", lv.Level())
+	}
+}
+
+func TestHandleLogLevel_MissingLevel_Returns400(t *testing.T) {
+	opts := defaultOpts()
+	opts.logLevel = new(slog.LevelVar)
+	h := buildServer(opts).Handler()
+
+	w := doPost(t, h, "/loglevel")
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400", w.Code)
+	}
+}
+
+func TestHandleLogLevel_InvalidLevel_Returns400(t *testing.T) {
+	lv := new(slog.LevelVar)
+	lv.Set(slog.LevelInfo)
+	opts := defaultOpts()
+	opts.logLevel = lv
+	h := buildServer(opts).Handler()
+
+	w := doPost(t, h, "/loglevel?level=bogus")
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400", w.Code)
+	}
+	if lv.Level() != slog.LevelInfo {
+		t.Errorf("level changed to %v on invalid input, want unchanged info", lv.Level())
+	}
+}
+
+func TestHandleLogLevel_NilLevelVar_Returns503(t *testing.T) {
+	// logLevel left nil → endpoint reports it is not configurable.
+	h := buildServer(defaultOpts()).Handler()
+
+	w := doPost(t, h, "/loglevel?level=debug")
+	if w.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want 503", w.Code)
+	}
+}
+
+func TestParseLevel(t *testing.T) {
+	cases := map[string]struct {
+		want slog.Level
+		ok   bool
+	}{
+		"debug":   {slog.LevelDebug, true},
+		"INFO":    {slog.LevelInfo, true},
+		" warn ":  {slog.LevelWarn, true},
+		"warning": {slog.LevelWarn, true},
+		"error":   {slog.LevelError, true},
+		"bogus":   {0, false},
+		"":        {0, false},
+	}
+	for in, want := range cases {
+		got, ok := ParseLevel(in)
+		if ok != want.ok || (ok && got != want.want) {
+			t.Errorf("ParseLevel(%q) = (%v, %v), want (%v, %v)", in, got, ok, want.want, want.ok)
+		}
 	}
 }
 

@@ -3,9 +3,11 @@ info:
   title: SpinWatch Probe API
   version: 1.0.0
   description: |
-    Read-only API served by spinwatch-probe over a Unix socket
-    (`/run/spinwatch/probe.sock`). When `DEBUG_PORT` is set, all routes are
-    also available over TCP on that port for local development and testing.
+    API served by spinwatch-probe over a Unix socket
+    (`/run/spinwatch/probe.sock`). Mostly read-only, plus a few control
+    endpoints (`POST /sleep`, `POST /loglevel`). When `DEBUG_PORT` is set, all
+    routes are also available over TCP on that port for local development and
+    testing.
 
 servers:
   - url: http://localhost:{port}
@@ -203,6 +205,41 @@ paths:
                 monitored_devices:
                   - /dev/sda
                   - /dev/sdb
+
+  /loglevel:
+    post:
+      operationId: setLogLevel
+      summary: Change the probe's log level at runtime
+      description: |
+        Atomically adjusts the active slog level via a shared LevelVar, so no
+        restart is needed. On the TCP debug port this is subject to the same
+        API key auth as the other routes.
+      parameters:
+        - name: level
+          in: query
+          required: true
+          description: New log level.
+          schema:
+            type: string
+            enum: [debug, info, warn, error]
+          example: debug
+      responses:
+        "204":
+          description: Level changed.
+        "400":
+          description: Missing or unrecognized level.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: "invalid level: must be debug, info, warn, or error"
+        "503":
+          description: Server was built without a runtime-adjustable level.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: "runtime log level not configurable"
 
 components:
   schemas:
