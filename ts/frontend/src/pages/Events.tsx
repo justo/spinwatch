@@ -11,13 +11,40 @@ const CONF_COLOR: Record<string, string> = {
   unknown: 'var(--color-muted)',
 }
 
+function SourceBadge({ source }: { source: 'file' | 'zfs' }) {
+  if (source !== 'zfs') return null
+  return (
+    <span
+      title="Detected from ZFS pool activity, not a file access"
+      style={{
+        marginLeft: 6, padding: '0 6px', borderRadius: 4, fontSize: 10,
+        background: 'var(--color-low-power)', color: '#000', verticalAlign: 'middle',
+      }}
+    >
+      ZFS
+    </span>
+  )
+}
+
 function AttrRow({ a }: { a: WakeAttribution }) {
   const conf = a.confidence ?? 'unknown'
   return (
     <tr style={{ background: 'var(--color-bg-elevated, #1a1a2e)' }}>
       <td style={{ paddingLeft: 32, fontFamily: 'monospace', fontSize: 12 }} colSpan={2}>
         {a.process_name}
+        <SourceBadge source={a.source} />
         {a.pid ? <span style={{ color: 'var(--color-muted)', marginLeft: 4 }}>pid={a.pid}</span> : null}
+        {a.enrichment_source && a.raw_process_name && a.raw_process_name !== a.process_name && (
+          <span
+            title={`Enriched from ${a.enrichment_source}`}
+            style={{ color: 'var(--color-muted)', marginLeft: 6, fontSize: 11 }}
+          >
+            ← {a.raw_process_name}
+          </span>
+        )}
+        {a.dataset && (
+          <div style={{ color: 'var(--color-muted)', fontSize: 11 }}>{a.dataset}</div>
+        )}
       </td>
       <td style={{ fontSize: 12 }}>{a.container_name ?? <span style={{ color: 'var(--color-muted)' }}>—</span>}</td>
       <td style={{ fontFamily: 'monospace', fontSize: 12, color: 'var(--color-muted)' }}>
@@ -114,6 +141,7 @@ export default function Events() {
                           ? <><span style={{ color: 'var(--color-muted)' }}>{e.waker_process}</span> · {e.container_name}</>
                           : (e.waker_process ?? <span style={{ color: 'var(--color-muted)' }}>—</span>)
                         }
+                        {e.attribution_source === 'zfs' && <SourceBadge source="zfs" />}
                       </td>
                       <td className="table-mono" style={{ fontSize: 12, color: 'var(--color-muted)' }}>
                         {e.container_id ? e.container_id.slice(0, 12) : '—'}

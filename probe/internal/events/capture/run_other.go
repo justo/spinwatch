@@ -8,7 +8,7 @@ import "context"
 // The probe is designed to run on Linux only; this stub keeps compilation green on macOS.
 func (r *Runner) Run(ctx context.Context) error {
 	r.log.Warn("fanotify not available on this platform")
-	r.setPaths(r.discoverFn())
+	r.setMountTable(r.discoverFn())
 	<-ctx.Done()
 	return nil
 }

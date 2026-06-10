@@ -42,12 +42,16 @@ func DiscoverPools() map[string]string {
 	return result
 }
 
-// DiscoverWatchPaths returns the actually-mounted ZFS dataset paths for all
-// discovered pools, using `zfs mount -j`. Unlike `zfs list`, this reflects
-// live mount state — datasets configured with a mountpoint but not currently
-// mounted (e.g. after pool migration where two datasets share a mountpoint)
-// are correctly excluded.
-func DiscoverWatchPaths() []string {
+// DiscoverDatasets returns the live `mountpoint → dataset` table for all
+// discovered pools, using `zfs mount -j`. Unlike `zfs list`, this reflects live
+// mount state — datasets configured with a mountpoint but not currently mounted
+// (e.g. after pool migration where two datasets share a mountpoint) are
+// correctly excluded.
+//
+// This is the single discovery source for event capture: the watch paths are
+// its keys, and the table itself is exposed on GET /health so the web service
+// can map an event path back to its ZFS dataset (longest-prefix match).
+func DiscoverDatasets() map[string]string {
 	pools := DiscoverPools()
 	if len(pools) == 0 {
 		slog.Warn("no ZFS member devices found — watch paths will be empty")
@@ -73,8 +77,36 @@ func DiscoverWatchPaths() []string {
 		return nil
 	}
 
-	paths := watchPathsFromMount(result, poolSet)
-	slog.Debug("discovered watch paths", "count", len(paths))
+	table := datasetsFromMount(result, poolSet)
+	slog.Debug("discovered datasets", "count", len(table))
+	return table
+}
+
+// DiscoverPoolNames returns the distinct ZFS pool names present on the system.
+func DiscoverPoolNames() []string {
+	pools := DiscoverPools()
+	seen := make(map[string]bool, len(pools))
+	names := make([]string, 0, len(pools))
+	for _, pool := range pools {
+		if !seen[pool] {
+			seen[pool] = true
+			names = append(names, pool)
+		}
+	}
+	return names
+}
+
+// DiscoverWatchPaths returns just the mountpoints from DiscoverDatasets — the
+// set of paths fanotify watches.
+func DiscoverWatchPaths() []string {
+	table := DiscoverDatasets()
+	if len(table) == 0 {
+		return nil
+	}
+	paths := make([]string, 0, len(table))
+	for mountpoint := range table {
+		paths = append(paths, mountpoint)
+	}
 	return paths
 }
 
@@ -89,6 +121,19 @@ func watchPathsFromMount(result zfsMountOutput, pools map[string]bool) []string 
 		}
 	}
 	return paths
+}
+
+// datasetsFromMount filters a zfsMountOutput to mountpoint→dataset entries
+// belonging to the given pool set. Extracted for testing without exec.
+func datasetsFromMount(result zfsMountOutput, pools map[string]bool) map[string]string {
+	table := make(map[string]string)
+	for dataset, info := range result.Datasets {
+		pool, _, _ := strings.Cut(dataset, "/")
+		if pools[pool] && info.Mountpoint != "" {
+			table[info.Mountpoint] = dataset
+		}
+	}
+	return table
 }
 
 func parseBlkidOutput(out []byte) map[string]string {

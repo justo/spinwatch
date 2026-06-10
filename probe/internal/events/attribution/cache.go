@@ -1,0 +1,59 @@
+package attribution
+
+import (
+	"sync"
+	"time"
+)
+
+// pidCache memoises per-PID attribution for a short window so a burst of events
+// from one process doesn't re-read /proc on every event. Entries expire quickly
+// because PIDs are reused; a stale hit only ever affects best-effort enrichment
+// hints, never correctness of the wake itself.
+const (
+	pidCacheTTL     = 10 * time.Second
+	pidCacheMaxSize = 1024
+)
+
+type cacheEntry struct {
+	attr ProcessAttribution
+	at   time.Time
+}
+
+type pidCache struct {
+	mu      sync.Mutex
+	entries map[int]cacheEntry
+	now     func() time.Time
+}
+
+func newPidCache() *pidCache {
+	return &pidCache{entries: make(map[int]cacheEntry), now: time.Now}
+}
+
+func (c *pidCache) get(pid int) (ProcessAttribution, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.entries[pid]
+	if !ok || c.now().Sub(e.at) > pidCacheTTL {
+		return ProcessAttribution{}, false
+	}
+	return e.attr, true
+}
+
+func (c *pidCache) put(pid int, attr ProcessAttribution) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.entries) >= pidCacheMaxSize {
+		// Drop expired entries first; if still full, reset rather than grow
+		// unbounded. Capture is continuous, so a rare full reset is cheaper than
+		// maintaining an LRU.
+		for k, v := range c.entries {
+			if c.now().Sub(v.at) > pidCacheTTL {
+				delete(c.entries, k)
+			}
+		}
+		if len(c.entries) >= pidCacheMaxSize {
+			c.entries = make(map[int]cacheEntry)
+		}
+	}
+	c.entries[pid] = cacheEntry{attr: attr, at: c.now()}
+}

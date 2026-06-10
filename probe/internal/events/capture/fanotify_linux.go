@@ -27,9 +27,8 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	defer unix.Close(fd)
 
-	paths := r.discoverFn()
-	r.setPaths(paths)
-	r.applyPaths(fd, paths)
+	r.setMountTable(r.discoverFn())
+	r.applyPaths(fd, r.WatchPaths())
 
 	epfd, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)
 	if err != nil {
@@ -67,11 +66,11 @@ func (r *Runner) Run(ctx context.Context) error {
 
 		select {
 		case <-rediscoverCh:
-			newPaths := r.discoverFn()
-			if !pathsEqual(r.WatchPaths(), newPaths) {
+			newTable := r.discoverFn()
+			if !pathsEqual(r.WatchPaths(), mountpointKeys(newTable)) {
 				r.log.Info("mount table changed, resubscribing fanotify watches")
-				r.setPaths(newPaths)
-				r.applyPaths(fd, newPaths)
+				r.setMountTable(newTable)
+				r.applyPaths(fd, r.WatchPaths())
 			}
 		default:
 		}
@@ -234,6 +233,12 @@ func (r *Runner) processEvents(data []byte) {
 			Path:          path,
 			Op:            op,
 			At:            now,
+			CommandLine:   attr.CommandLine,
+			ParentPID:     attr.ParentPID,
+			ParentProcess: attr.ParentProcess,
+			UserID:        attr.UserID,
+			CgroupPath:    attr.CgroupPath,
+			Runtime:       attr.Runtime,
 		}
 		r.buf.Add(e)
 	}

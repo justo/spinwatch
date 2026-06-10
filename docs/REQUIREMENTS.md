@@ -98,7 +98,21 @@ Query the sliding event window around a wake time.
 ]
 ```
 
-`container_id` is omitted for non-container processes.
+`container_id` is omitted for non-container processes. Each event also carries best-effort enrichment fields captured at event time: `command_line`, `parent_pid`, `parent_process`, `user_id`, `cgroup_path`, `runtime`.
+
+### `GET /zfs/activity`
+
+Query ZFS maintenance activity (scrub / resilver / trim) around a wake. These tasks spin drives up with no userspace file event, so they explain wakes `/events/query` cannot.
+
+**Query params:** `woken_at` (unix timestamp, required) · `window_seconds` (default 30, capped at 300) · `pool` (optional; omit for all pools)
+
+```json
+[
+  { "pool": "tank", "kind": "scrub", "at": "2026-05-03T12:00:00Z" }
+]
+```
+
+`kind` values: `scrub`, `resilver`, `trim`.
 
 ### `POST /sleep`
 
@@ -113,7 +127,7 @@ Returns `204` on success, `404` if device not managed, `500` if hdparm fails.
 Always unauthenticated — safe for liveness probes.
 
 ```json
-{ "ok": true, "watch_paths": ["/mnt/tank"], "event_buffer_size": 1523, "event_buffer_capacity": 10000, "monitored_devices": ["/dev/sda"] }
+{ "ok": true, "watch_paths": ["/mnt/tank"], "mount_table": {"/mnt/tank": "tank"}, "event_buffer_size": 1523, "event_buffer_capacity": 10000, "monitored_devices": ["/dev/sda"] }
 ```
 
 ---

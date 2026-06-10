@@ -17,7 +17,16 @@ import (
 	"github.com/justo/spinwatch/probe/internal/events/capture"
 	"github.com/justo/spinwatch/probe/internal/logfile"
 	"github.com/justo/spinwatch/probe/internal/server"
+	"github.com/justo/spinwatch/probe/internal/zfs"
 )
+
+// sensor is anything that captures signals in the background until ctx is
+// cancelled. Both the fanotify runner and the ZFS sensor satisfy it; adding a
+// new detector is a new type plus one line in the sensors slice below.
+type sensor interface {
+	Name() string
+	Run(ctx context.Context) error
+}
 
 func main() {
 	logDir := envOr("LOG_DIR", "")
@@ -60,17 +69,25 @@ func main() {
 
 	buf := events.NewBuffer(bufCap)
 	attributor := attribution.NewAttributor(resolver)
-	runner := capture.NewRunner(buf, drives.DiscoverWatchPaths, attributor, log)
+	runner := capture.NewRunner(buf, drives.DiscoverDatasets, attributor, log)
 
-	go func() {
-		if err := runner.Run(ctx); err != nil && ctx.Err() == nil {
-			log.Warn("event capture exited unexpectedly", "err", err)
-		}
-	}()
+	zfsStore := zfs.NewActivityStore(0)
+	zfsSensor := zfs.NewSensor(zfsStore, drives.DiscoverPoolNames, log)
+
+	for _, s := range []sensor{runner, zfsSensor} {
+		s := s
+		go func() {
+			if err := s.Run(ctx); err != nil && ctx.Err() == nil {
+				log.Warn("sensor exited unexpectedly", "sensor", s.Name(), "err", err)
+			}
+		}()
+	}
 
 	srv := server.New(
 		buf,
 		runner.WatchPaths,
+		runner.MountTable,
+		zfsStore.Query,
 		allowlist,
 		drives.State,
 		drives.Inventory,

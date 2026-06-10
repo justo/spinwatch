@@ -23,14 +23,29 @@ export type ProbeEvent = {
   path: string
   op?: 'read' | 'write'  // absent on probes that predate op tagging
   at: string  // RFC3339 timestamp from Go time.Time
+  // Enrichment signals (#53) — all optional/best-effort, absent on older probes.
+  command_line?: string
+  parent_pid?: number
+  parent_process?: string
+  user_id?: number
+  cgroup_path?: string
+  runtime?: string
 }
 
 export type ProbeHealth = {
   ok: boolean
   watch_paths: string[]
+  mount_table?: Record<string, string>  // mountpoint → ZFS dataset
   event_buffer_size: number
   event_buffer_capacity: number
   monitored_devices: string[]
+}
+
+// ZfsActivity is one observation of a ZFS maintenance task running on a pool.
+export type ZfsActivity = {
+  pool: string
+  kind: 'scrub' | 'resilver' | 'trim'
+  at: string  // RFC3339
 }
 
 export type ProbeClientOptions =
@@ -73,6 +88,19 @@ export class ProbeClient {
     params.set('window_seconds', String(windowSeconds))
     for (const p of paths) params.append('paths', p)
     return this.get<ProbeEvent[]>('/events/query', params, signal)
+  }
+
+  async zfsActivity(
+    wokenAtUnix: number,
+    windowSeconds: number,
+    pool: string | null,
+    signal?: AbortSignal,
+  ): Promise<ZfsActivity[]> {
+    const params = new URLSearchParams()
+    params.set('woken_at', String(wokenAtUnix))
+    params.set('window_seconds', String(windowSeconds))
+    if (pool) params.set('pool', pool)
+    return this.get<ZfsActivity[]>('/zfs/activity', params, signal)
   }
 
   async attrs(device: string, signal?: AbortSignal): Promise<{ power_on_hours?: number; load_cycle_count?: number }> {

@@ -10,10 +10,12 @@ go build ./cmd
 | File | Purpose |
 |---|---|
 | `internal/drives/smartctl.go` | smartctl wrapper — State(), Inventory() |
-| `internal/drives/pool.go` | blkid + zfs list — DiscoverPools(), DiscoverWatchPaths() |
-| `internal/events/buffer.go` | Sliding event window (fixed-capacity circular buffer) |
-| `internal/events/capture/fanotify_linux.go` | fanotify listener (CAP_SYS_ADMIN) |
-| `internal/events/attribution/attribution.go` | ContainerID() via /proc/{pid}/cgroup |
+| `internal/drives/pool.go` | blkid + zfs mount — DiscoverPools(), DiscoverDatasets() (mountpoint→dataset), DiscoverWatchPaths() |
+| `internal/events/buffer.go` | Sliding event window (fixed-capacity circular buffer) + Event shape |
+| `internal/events/capture/fanotify_linux.go` | fanotify listener (CAP_SYS_ADMIN); runner.go holds the mount table |
+| `internal/events/attribution/attribution.go` | Attribute(pid) → full process identity |
+| `internal/events/attribution/proc.go` | best-effort /proc readers (cmdline, ppid, uid, cgroup, runtime) |
+| `internal/events/attribution/cache.go` | short-TTL per-PID attribution cache |
 | `internal/server/server.go` | HTTP API over Unix socket |
 
 ## Environment variables

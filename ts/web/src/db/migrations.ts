@@ -100,6 +100,38 @@ export const migrations: Migration[] = [
       }
     },
   },
+  {
+    id: 6,
+    name: 'attribution source column (issue #71 zfs causes)',
+    // Distinguishes which sensor produced an attribution: 'file' (fanotify) or
+    // 'zfs' (scrub/resilver/trim). Old rows are all fanotify-derived → 'file'.
+    up(db) {
+      if (!hasColumn(db, 'wake_attributions', 'source')) {
+        db.exec("ALTER TABLE wake_attributions ADD COLUMN source TEXT NOT NULL DEFAULT 'file'")
+      }
+    },
+  },
+  {
+    id: 7,
+    name: 'attribution provenance columns (issue #56)',
+    // Persist *why* an attribution exists. All nullable so historical rows and
+    // pre-enrichment call sites are unaffected — old wakes keep NULL provenance.
+    up(db) {
+      const cols: [string, string][] = [
+        ['raw_process_name', 'TEXT'],
+        ['enrichment_source', 'TEXT'],
+        ['dataset', 'TEXT'],
+        ['score', 'REAL'],
+        ['is_primary', 'INTEGER NOT NULL DEFAULT 0'],
+      ]
+      for (const [name, type] of cols) {
+        if (!hasColumn(db, 'wake_attributions', name)) {
+          db.exec(`ALTER TABLE wake_attributions ADD COLUMN ${name} ${type}`)
+        }
+      }
+      db.exec("INSERT OR IGNORE INTO config (key, value, updated_at) VALUES ('attribution_high_threshold_seconds', '2', unixepoch())")
+    },
+  },
 ]
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

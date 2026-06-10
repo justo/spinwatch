@@ -10,11 +10,18 @@ export type WakeAttribution = {
   container_id?: string | null
   container_name?: string | null
   pool?: string | null
+  source?: 'file' | 'zfs'   // which sensor produced it; defaults to 'file'
   read_count: number
   write_count: number
   first_event_at: number
   last_event_at: number
   confidence: 'high' | 'medium' | 'low' | 'unknown'
+  // Provenance (#56) — why this attribution exists. All optional/nullable.
+  raw_process_name?: string | null   // comm as captured, before enrichment
+  enrichment_source?: string | null  // which enricher produced the identity
+  dataset?: string | null            // resolved ZFS dataset
+  score?: number | null              // raw composite score behind the label
+  is_primary?: boolean               // chosen as the wake's primary cause
 }
 
 export function openDb(path: string): Database {
@@ -143,15 +150,19 @@ export function insertWake(db: Database, payload: {
     if (payload.attributions && payload.attributions.length > 0) {
       const stmt = db.prepare(`
         INSERT INTO wake_attributions
-          (wake_event_id, process_name, pid, container_id, container_name, pool,
-           read_count, write_count, first_event_at, last_event_at, confidence)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (wake_event_id, process_name, pid, container_id, container_name, pool, source,
+           read_count, write_count, first_event_at, last_event_at, confidence,
+           raw_process_name, enrichment_source, dataset, score, is_primary)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       for (const a of payload.attributions) {
         stmt.run(
           wakeEventId, a.process_name, a.pid ?? null, a.container_id ?? null,
-          a.container_name ?? null, a.pool ?? null, a.read_count, a.write_count,
+          a.container_name ?? null, a.pool ?? null, a.source ?? 'file',
+          a.read_count, a.write_count,
           a.first_event_at, a.last_event_at, a.confidence,
+          a.raw_process_name ?? null, a.enrichment_source ?? null, a.dataset ?? null,
+          a.score ?? null, a.is_primary ? 1 : 0,
         )
       }
     }
