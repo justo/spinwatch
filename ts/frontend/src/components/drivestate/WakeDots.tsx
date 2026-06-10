@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../../api'
 import type { WakeAttribution } from '../../api'
@@ -17,6 +17,17 @@ interface TipState {
 export function WakeDots({ dots, segments = SEGMENTS }: { dots: WakeDot[]; segments?: number }) {
   const [tip, setTip] = useState<TipState | null>(null)
   const cache = useRef<Map<number, WakeAttribution[]>>(new Map())
+  const tipRef = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    const el = tipRef.current
+    if (!el || !tip) return
+    const { width } = el.getBoundingClientRect()
+    const MARGIN = 8
+    const vw = window.innerWidth
+    const clamped = Math.max(MARGIN, Math.min(tip.x - width / 2, vw - MARGIN - width))
+    el.style.left = `${clamped}px`
+  }, [tip])
 
   const show = (e: React.MouseEvent, dot: WakeDot) => {
     const r = e.currentTarget.getBoundingClientRect()
@@ -34,7 +45,7 @@ export function WakeDots({ dots, segments = SEGMENTS }: { dots: WakeDot[]; segme
   const hide = () => setTip(null)
 
   const tooltip = tip && createPortal(
-    <div className="ds-wake-tip" style={{ left: tip.x, top: tip.y - 6 }}>
+    <div ref={tipRef} className="ds-wake-tip" style={{ left: tip.x, top: tip.y - 6 }}>
       <div className="ds-wake-tip-head">wake</div>
       {tip.attrs === 'loading' && <div className="ds-wake-tip-row ds-wake-tip-dim">loading…</div>}
       {tip.attrs === 'error' && <div className="ds-wake-tip-row ds-wake-tip-dim">failed to load</div>}
