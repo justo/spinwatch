@@ -19,7 +19,7 @@ import (
 func newTestRunner() *Runner {
 	buf := events.NewBuffer(100)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return NewRunner(buf, func() []string { return nil }, nil, log)
+	return NewRunner(buf, func() map[string]string { return nil }, nil, log)
 }
 
 // --- pathsEqual ---

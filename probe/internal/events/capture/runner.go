@@ -2,6 +2,7 @@ package capture
 
 import (
 	"log/slog"
+	"sort"
 	"sync"
 	"time"
 
@@ -12,11 +13,12 @@ import (
 // Runner manages a fanotify listener and populates a Buffer with events.
 type Runner struct {
 	buf        *events.Buffer
-	discoverFn func() []string
+	discoverFn func() map[string]string // mountpoint → ZFS dataset
 	attributor *attribution.Attributor
 	log        *slog.Logger
 
 	mu           sync.RWMutex
+	mountTable   map[string]string
 	currentPaths []string
 
 	// Coalescing state — only touched by processEvents on the Run goroutine,
@@ -27,16 +29,20 @@ type Runner struct {
 	lastAt   time.Time
 }
 
-// NewRunner creates a Runner. discoverFn is called periodically to refresh watch paths.
+// NewRunner creates a Runner. discoverFn is called periodically to refresh the
+// mountpoint→dataset table; its keys are the fanotify watch paths.
 // Pass nil attributor to disable process attribution.
-func NewRunner(buf *events.Buffer, discoverFn func() []string, attributor *attribution.Attributor, log *slog.Logger) *Runner {
+func NewRunner(buf *events.Buffer, discoverFn func() map[string]string, attributor *attribution.Attributor, log *slog.Logger) *Runner {
 	if attributor == nil {
 		attributor = attribution.NewAttributor(nil)
 	}
 	return &Runner{buf: buf, discoverFn: discoverFn, attributor: attributor, log: log}
 }
 
-// WatchPaths returns the most recently discovered set of watch paths.
+// Name identifies the sensor in logs (satisfies the probe's sensor contract).
+func (r *Runner) Name() string { return "fanotify" }
+
+// WatchPaths returns the most recently discovered set of watch paths (sorted).
 func (r *Runner) WatchPaths() []string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -45,8 +51,32 @@ func (r *Runner) WatchPaths() []string {
 	return out
 }
 
-func (r *Runner) setPaths(paths []string) {
+// MountTable returns a copy of the current mountpoint→dataset table, exposed on
+// GET /health so the web service can map event paths back to ZFS datasets.
+func (r *Runner) MountTable() map[string]string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make(map[string]string, len(r.mountTable))
+	for k, v := range r.mountTable {
+		out[k] = v
+	}
+	return out
+}
+
+// setMountTable stores a new table and recomputes the sorted watch-path list.
+func (r *Runner) setMountTable(table map[string]string) {
 	r.mu.Lock()
-	r.currentPaths = paths
+	r.mountTable = table
+	r.currentPaths = mountpointKeys(table)
 	r.mu.Unlock()
+}
+
+// mountpointKeys returns the sorted mountpoints of a mount table.
+func mountpointKeys(table map[string]string) []string {
+	keys := make([]string, 0, len(table))
+	for mountpoint := range table {
+		keys = append(keys, mountpoint)
+	}
+	sort.Strings(keys)
+	return keys
 }

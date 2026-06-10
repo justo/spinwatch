@@ -35,6 +35,7 @@ export type WakeEvent = {
   waker_process: string | null
   container_id: string | null
   container_name: string | null
+  attribution_source: 'file' | 'zfs' | null
   attribution_confidence: 'high' | 'medium' | 'low' | 'unknown' | null
 }
 
@@ -45,11 +46,18 @@ export type WakeAttribution = {
   container_id: string | null
   container_name: string | null
   pool: string | null
+  source: 'file' | 'zfs'
   read_count: number
   write_count: number
   first_event_at: number
   last_event_at: number
   confidence: 'high' | 'medium' | 'low' | 'unknown'
+  // Provenance (#56) — present on wakes recorded after the upgrade.
+  raw_process_name: string | null
+  enrichment_source: string | null
+  dataset: string | null
+  score: number | null
+  is_primary?: boolean
 }
 
 // Liveness state for the in-process poll loop (web → probe pipeline).
@@ -93,6 +101,14 @@ export type Stats = {
   wakes_7d: number
   wakes_30d: number
   top_waker_7d: { container_name: string; wake_count: number } | null
+}
+
+// One aggregated wake cause for the dashboard's Wake Causes card.
+export type WakeCause = {
+  process: string
+  source: 'file' | 'zfs'
+  wakes: number
+  peak: number
 }
 
 export type ProbeLog = {
@@ -141,6 +157,7 @@ export const api = {
   },
   getEventAttributions: (id: number) => request<WakeAttribution[]>(`/api/events/${id}/attributions`),
   getStats: () => request<Stats>('/api/stats'),
+  getWakeCauses: (range: string) => request<WakeCause[]>(`/api/stats/causes?range=${range}`),
   getDaemonStatus: () => request<DaemonStatus>('/api/daemon'),
   getConfig: () => request<Record<string, string>>('/api/config'),
   patchConfig: (patch: Record<string, string>) =>

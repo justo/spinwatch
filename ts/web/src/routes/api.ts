@@ -110,6 +110,7 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
         wa.process_name AS waker_process,
         wa.pid          AS waker_pid,
         wa.container_id, wa.container_name,
+        wa.source       AS attribution_source,
         wa.confidence   AS attribution_confidence
       FROM wake_events we
       JOIN disks d ON d.id=we.disk_id
@@ -117,7 +118,8 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
       LEFT JOIN wake_attributions wa ON wa.id = (
         SELECT id FROM wake_attributions
         WHERE wake_event_id=we.id
-        ORDER BY CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
+        ORDER BY is_primary DESC,
+                 CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
                  first_event_at ASC
         LIMIT 1
       )
@@ -139,6 +141,7 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
         wa.process_name AS waker_process,
         wa.pid          AS waker_pid,
         wa.container_id, wa.container_name,
+        wa.source       AS attribution_source,
         wa.confidence   AS attribution_confidence
       FROM wake_events we
       JOIN disks d ON d.id=we.disk_id
@@ -146,7 +149,8 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
       LEFT JOIN wake_attributions wa ON wa.id = (
         SELECT id FROM wake_attributions
         WHERE wake_event_id=we.id
-        ORDER BY CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
+        ORDER BY is_primary DESC,
+                 CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
                  first_event_at ASC
         LIMIT 1
       )
@@ -158,11 +162,13 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
 
   app.get('/events/:id/attributions', c => {
     const rows = db.prepare(`
-      SELECT id, process_name, pid, container_id, container_name, pool,
-             read_count, write_count, first_event_at, last_event_at, confidence
+      SELECT id, process_name, pid, container_id, container_name, pool, source,
+             read_count, write_count, first_event_at, last_event_at, confidence,
+             raw_process_name, enrichment_source, dataset, score, is_primary
       FROM wake_attributions
       WHERE wake_event_id = ?
-      ORDER BY CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
+      ORDER BY is_primary DESC,
+               CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
                read_count + write_count DESC
     `).all(c.req.param('id'))
     return c.json(rows)
@@ -191,6 +197,37 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
       GROUP BY wa.container_name ORDER BY wake_count DESC LIMIT 1
     `).get() as { container_name: string; wake_count: number } | null
     return c.json({ ...stats, top_waker_7d: topWaker })
+  })
+
+  // Top wake causes over a range: the primary attribution per wake, grouped by
+  // (process, source). `wakes` counts wakes caused; `peak` is the busiest single
+  // hour for that cause. Drives the dashboard's Wake Causes card.
+  const CAUSE_RANGES: Record<string, number> = {
+    '24h': 86400, '1w': 604800, '1mo': 2592000, '3mo': 7776000,
+  }
+  app.get('/stats/causes', c => {
+    const range = c.req.query('range') ?? '24h'
+    const seconds = CAUSE_RANGES[range] ?? CAUSE_RANGES['24h']!
+    const since = Math.floor(Date.now() / 1000) - seconds
+    const rows = db.prepare(`
+      WITH primary_wakes AS (
+        SELECT wa.process_name AS process, wa.source AS source, we.woken_at AS woken_at
+        FROM wake_attributions wa
+        JOIN wake_events we ON we.id = wa.wake_event_id
+        WHERE wa.is_primary = 1 AND we.woken_at >= ?
+      ),
+      hourly AS (
+        SELECT process, source, woken_at / 3600 AS hr, COUNT(*) AS cnt
+        FROM primary_wakes GROUP BY process, source, hr
+      )
+      SELECT p.process, p.source, COUNT(*) AS wakes,
+             (SELECT MAX(cnt) FROM hourly h WHERE h.process = p.process AND h.source = p.source) AS peak
+      FROM primary_wakes p
+      GROUP BY p.process, p.source
+      ORDER BY wakes DESC
+      LIMIT 12
+    `).all(since)
+    return c.json(rows)
   })
 
   // Poll-loop liveness: reads from daemon_status (table name kept for migration

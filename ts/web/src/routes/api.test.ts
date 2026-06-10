@@ -60,6 +60,45 @@ describe('insertWake SMART columns', () => {
   })
 })
 
+describe('GET /api/stats/causes', () => {
+  test('aggregates primary attributions by process and source', async () => {
+    const { app, db } = makeApp()
+    registerDisk(db, { device: '/dev/sda', pool: 'tank' })
+    const now = Math.floor(Date.now() / 1000)
+
+    // Two wakes caused by smbd (file), one by a scrub (zfs). is_primary marks
+    // the cause counted per wake.
+    insertWake(db, { device: '/dev/sda', woken_at: now - 100, attributions: [
+      { process_name: 'smbd', read_count: 0, write_count: 1, first_event_at: now - 101, last_event_at: now - 101, confidence: 'high', is_primary: true, pool: 'tank' },
+    ] })
+    insertWake(db, { device: '/dev/sda', woken_at: now - 200, attributions: [
+      { process_name: 'smbd', read_count: 1, write_count: 0, first_event_at: now - 201, last_event_at: now - 201, confidence: 'high', is_primary: true, pool: 'tank' },
+    ] })
+    insertWake(db, { device: '/dev/sda', woken_at: now - 300, attributions: [
+      { process_name: 'ZFS scrub', source: 'zfs', read_count: 0, write_count: 0, first_event_at: now - 301, last_event_at: now - 301, confidence: 'high', is_primary: true, pool: 'tank' },
+    ] })
+
+    const causes = await (await get(app, '/api/stats/causes?range=24h')).json() as
+      Array<{ process: string; source: string; wakes: number; peak: number }>
+
+    expect(causes[0]).toMatchObject({ process: 'smbd', source: 'file', wakes: 2 })
+    const scrub = causes.find(c => c.process === 'ZFS scrub')
+    expect(scrub).toMatchObject({ source: 'zfs', wakes: 1 })
+    expect(causes[0]!.peak).toBeGreaterThanOrEqual(1)
+  })
+
+  test('excludes wakes outside the range', async () => {
+    const { app, db } = makeApp()
+    registerDisk(db, { device: '/dev/sda', pool: 'tank' })
+    const old = Math.floor(Date.now() / 1000) - 8 * 86400  // 8 days ago
+    insertWake(db, { device: '/dev/sda', woken_at: old, attributions: [
+      { process_name: 'smbd', read_count: 0, write_count: 1, first_event_at: old, last_event_at: old, confidence: 'high', is_primary: true, pool: 'tank' },
+    ] })
+    const causes = await (await get(app, '/api/stats/causes?range=1w')).json() as unknown[]
+    expect(causes).toHaveLength(0)
+  })
+})
+
 describe('GET /api/disks', () => {
   test('returns all active disks (those with open memberships)', async () => {
     const { app, db } = makeApp()
