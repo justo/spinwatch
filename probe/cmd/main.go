@@ -60,7 +60,7 @@ func main() {
 
 	buf := events.NewBuffer(bufCap)
 	attributor := attribution.NewAttributor(resolver)
-	runner := capture.NewRunner(buf, drives.DiscoverWatchPaths, attributor, log)
+	runner := capture.NewRunner(buf, drives.DiscoverDatasets, attributor, log)
 
 	go func() {
 		if err := runner.Run(ctx); err != nil && ctx.Err() == nil {
@@ -71,6 +71,7 @@ func main() {
 	srv := server.New(
 		buf,
 		runner.WatchPaths,
+		runner.MountTable,
 		allowlist,
 		drives.State,
 		drives.Inventory,

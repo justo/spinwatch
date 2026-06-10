@@ -26,6 +26,7 @@ var discardLog = slog.New(slog.NewTextHandler(io.Discard, nil))
 type serverOpts struct {
 	buf          *events.Buffer
 	watchPathsFn func() []string
+	mountTableFn func() map[string]string
 	allowlist    []string
 	stateFn      drives.StateFn
 	inventoryFn  drives.InventoryFn
@@ -40,6 +41,7 @@ func defaultOpts() serverOpts {
 	return serverOpts{
 		buf:          events.NewBuffer(100),
 		watchPathsFn: func() []string { return nil },
+		mountTableFn: func() map[string]string { return nil },
 		allowlist:    nil,
 		stateFn:      func(string) (string, error) { return "ACTIVE", nil },
 		inventoryFn: func(device string) (drives.DiskInfo, error) {
@@ -57,6 +59,7 @@ func buildServer(opts serverOpts) *Server {
 	s := New(
 		opts.buf,
 		opts.watchPathsFn,
+		opts.mountTableFn,
 		opts.allowlist,
 		opts.stateFn,
 		opts.inventoryFn,
@@ -929,6 +932,37 @@ func TestHandleHealth_WatchPaths(t *testing.T) {
 	sort.Strings(paths)
 	if len(paths) != 2 || paths[0] != "/data" || paths[1] != "/tank/media" {
 		t.Errorf("watch_paths = %v, want [/data /tank/media]", paths)
+	}
+}
+
+func TestHandleHealth_MountTable(t *testing.T) {
+	opts := defaultOpts()
+	opts.mountTableFn = func() map[string]string {
+		return map[string]string{"/mnt/tank": "tank", "/mnt/tank/media": "tank/media"}
+	}
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/health")
+	var body map[string]any
+	mustDecodeJSON(t, w, &body)
+
+	table, _ := body["mount_table"].(map[string]any)
+	if len(table) != 2 || table["/mnt/tank"] != "tank" || table["/mnt/tank/media"] != "tank/media" {
+		t.Errorf("mount_table = %v, want {/mnt/tank: tank, /mnt/tank/media: tank/media}", table)
+	}
+}
+
+func TestHandleHealth_NilMountTable_ReturnsEmptyObject(t *testing.T) {
+	// mount_table must be {} not null when the table is nil.
+	opts := defaultOpts()
+	opts.mountTableFn = func() map[string]string { return nil }
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/health")
+	var body map[string]json.RawMessage
+	mustDecodeJSON(t, w, &body)
+	if string(body["mount_table"]) != "{}" {
+		t.Errorf("mount_table with nil fn: got %s, want {} (not null)", body["mount_table"])
 	}
 }
 

@@ -55,6 +55,7 @@ type DriveAttrs struct {
 type Server struct {
 	buf          *events.Buffer
 	watchPathsFn func() []string
+	mountTableFn func() map[string]string
 	allowlist    map[string]bool
 	stateFn      drives.StateFn
 	inventoryFn  drives.InventoryFn
@@ -73,6 +74,7 @@ type Server struct {
 func New(
 	buf *events.Buffer,
 	watchPathsFn func() []string,
+	mountTableFn func() map[string]string,
 	allowlist []string,
 	stateFn drives.StateFn,
 	inventoryFn drives.InventoryFn,
@@ -90,6 +92,7 @@ func New(
 	return &Server{
 		buf:          buf,
 		watchPathsFn: watchPathsFn,
+		mountTableFn: mountTableFn,
 		allowlist:    al,
 		stateFn:      stateFn,
 		inventoryFn:  inventoryFn,
@@ -400,10 +403,17 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	if watchPaths == nil {
 		watchPaths = []string{}
 	}
+	mountTable := map[string]string{}
+	if s.mountTableFn != nil {
+		if mt := s.mountTableFn(); mt != nil {
+			mountTable = mt
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{ //nolint:errcheck
 		"ok":                    true,
 		"watch_paths":           watchPaths,
+		"mount_table":           mountTable,
 		"event_buffer_size":     s.buf.Count(),
 		"event_buffer_capacity": s.buf.Capacity(),
 		"monitored_devices":     devices,

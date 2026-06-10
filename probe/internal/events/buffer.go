@@ -6,7 +6,8 @@ import (
 	"time"
 )
 
-// Event represents a single fanotify file event.
+// Event represents a single fanotify file event together with the best-effort
+// identity of the process that caused it, captured at event time.
 type Event struct {
 	Process       string    `json:"process"`
 	PID           int       `json:"pid"`
@@ -15,6 +16,14 @@ type Event struct {
 	Path          string    `json:"path"`
 	Op            string    `json:"op"` // "read" or "write"
 	At            time.Time `json:"at"`
+
+	// Enrichment signals (#53) — all optional, populated when readable.
+	CommandLine   string `json:"command_line,omitempty"`
+	ParentPID     int    `json:"parent_pid,omitempty"`
+	ParentProcess string `json:"parent_process,omitempty"`
+	UserID        *int   `json:"user_id,omitempty"`
+	CgroupPath    string `json:"cgroup_path,omitempty"`
+	Runtime       string `json:"runtime,omitempty"`
 }
 
 // Buffer is a fixed-capacity circular sliding event window.

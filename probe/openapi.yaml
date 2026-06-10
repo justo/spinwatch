@@ -219,6 +219,30 @@ components:
           format: date-time
           description: RFC 3339 timestamp of the event.
           example: "2024-05-05T03:14:02.123Z"
+        command_line:
+          type: string
+          description: Full argv of the process, space-joined (best-effort).
+          example: python /app/worker.py --once
+        parent_pid:
+          type: integer
+          description: Parent PID (best-effort).
+          example: 1000
+        parent_process:
+          type: string
+          description: Parent process name (best-effort).
+          example: sonarr
+        user_id:
+          type: integer
+          description: Real UID of the process (best-effort; omitted if unreadable).
+          example: 3000
+        cgroup_path:
+          type: string
+          description: Raw cgroup path of the process (best-effort).
+          example: /system.slice/docker-abc123.scope
+        runtime:
+          type: string
+          description: Detected container runtime (docker, podman, containerd, kubernetes, lxc, systemd).
+          example: docker
 
     Health:
       type: object
@@ -239,6 +263,14 @@ components:
           description: Filesystem paths currently watched by fanotify.
           example:
             - /mnt/tank
+        mount_table:
+          type: object
+          additionalProperties:
+            type: string
+          description: Live mountpoint → ZFS dataset table; web maps event paths to datasets.
+          example:
+            /mnt/tank: tank
+            /mnt/tank/media: tank/media
         event_buffer_size:
           type: integer
           description: Number of events currently in the circular buffer.

@@ -23,11 +23,19 @@ export type ProbeEvent = {
   path: string
   op?: 'read' | 'write'  // absent on probes that predate op tagging
   at: string  // RFC3339 timestamp from Go time.Time
+  // Enrichment signals (#53) — all optional/best-effort, absent on older probes.
+  command_line?: string
+  parent_pid?: number
+  parent_process?: string
+  user_id?: number
+  cgroup_path?: string
+  runtime?: string
 }
 
 export type ProbeHealth = {
   ok: boolean
   watch_paths: string[]
+  mount_table?: Record<string, string>  // mountpoint → ZFS dataset
   event_buffer_size: number
   event_buffer_capacity: number
   monitored_devices: string[]
