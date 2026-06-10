@@ -82,6 +82,20 @@ func DiscoverDatasets() map[string]string {
 	return table
 }
 
+// DiscoverPoolNames returns the distinct ZFS pool names present on the system.
+func DiscoverPoolNames() []string {
+	pools := DiscoverPools()
+	seen := make(map[string]bool, len(pools))
+	names := make([]string, 0, len(pools))
+	for _, pool := range pools {
+		if !seen[pool] {
+			seen[pool] = true
+			names = append(names, pool)
+		}
+	}
+	return names
+}
+
 // DiscoverWatchPaths returns just the mountpoints from DiscoverDatasets — the
 // set of paths fanotify watches.
 func DiscoverWatchPaths() []string {

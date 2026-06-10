@@ -110,6 +110,7 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
         wa.process_name AS waker_process,
         wa.pid          AS waker_pid,
         wa.container_id, wa.container_name,
+        wa.source       AS attribution_source,
         wa.confidence   AS attribution_confidence
       FROM wake_events we
       JOIN disks d ON d.id=we.disk_id
@@ -139,6 +140,7 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
         wa.process_name AS waker_process,
         wa.pid          AS waker_pid,
         wa.container_id, wa.container_name,
+        wa.source       AS attribution_source,
         wa.confidence   AS attribution_confidence
       FROM wake_events we
       JOIN disks d ON d.id=we.disk_id
@@ -158,7 +160,7 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
 
   app.get('/events/:id/attributions', c => {
     const rows = db.prepare(`
-      SELECT id, process_name, pid, container_id, container_name, pool,
+      SELECT id, process_name, pid, container_id, container_name, pool, source,
              read_count, write_count, first_event_at, last_event_at, confidence
       FROM wake_attributions
       WHERE wake_event_id = ?

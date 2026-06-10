@@ -5,8 +5,9 @@
 //	GET  /drives         — all drives with current power state and identity
 //	GET  /attrs          — on-demand SMART attrs for a single drive
 //	GET  /events/query   — query the sliding event window around a wake time
+//	GET  /zfs/activity   — ZFS maintenance activity (scrub/resilver/trim) in a window
 //	POST /sleep          — force a drive into standby (hdparm -y)
-//	GET  /health         — liveness + buffer stats + watch paths
+//	GET  /health         — liveness + buffer stats + watch paths + mount table
 //
 // Socket is created with 0600 permissions. An optional TCP debug port
 // serves the full API, controlled by the debugPort constructor argument.
@@ -22,6 +23,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,6 +34,7 @@ import (
 
 	"github.com/justo/spinwatch/probe/internal/drives"
 	"github.com/justo/spinwatch/probe/internal/events"
+	"github.com/justo/spinwatch/probe/internal/zfs"
 )
 
 const maxWindowSeconds = 300
@@ -53,19 +56,20 @@ type DriveAttrs struct {
 
 // Server serves the probe HTTP API over a Unix socket.
 type Server struct {
-	buf          *events.Buffer
-	watchPathsFn func() []string
-	mountTableFn func() map[string]string
-	allowlist    map[string]bool
-	stateFn      drives.StateFn
-	inventoryFn  drives.InventoryFn
-	standbyFn    drives.StandbyFn
-	readAttrsFn  drives.InventoryFn
-	poolsFn      func() map[string]string
-	rotationalFn func(string) bool // injectable; defaults to isRotational
-	apiKey       string
-	debugPort    string
-	log          *slog.Logger
+	buf           *events.Buffer
+	watchPathsFn  func() []string
+	mountTableFn  func() map[string]string
+	zfsActivityFn func(pool string, lo, hi time.Time) []zfs.Activity
+	allowlist     map[string]bool
+	stateFn       drives.StateFn
+	inventoryFn   drives.InventoryFn
+	standbyFn     drives.StandbyFn
+	readAttrsFn   drives.InventoryFn
+	poolsFn       func() map[string]string
+	rotationalFn  func(string) bool // injectable; defaults to isRotational
+	apiKey        string
+	debugPort     string
+	log           *slog.Logger
 }
 
 // New creates a Server. Pass an empty debugPort to disable the TCP API endpoint.
@@ -75,6 +79,7 @@ func New(
 	buf *events.Buffer,
 	watchPathsFn func() []string,
 	mountTableFn func() map[string]string,
+	zfsActivityFn func(pool string, lo, hi time.Time) []zfs.Activity,
 	allowlist []string,
 	stateFn drives.StateFn,
 	inventoryFn drives.InventoryFn,
@@ -90,19 +95,20 @@ func New(
 		al[d] = true
 	}
 	return &Server{
-		buf:          buf,
-		watchPathsFn: watchPathsFn,
-		mountTableFn: mountTableFn,
-		allowlist:    al,
-		stateFn:      stateFn,
-		inventoryFn:  inventoryFn,
-		standbyFn:    standbyFn,
-		readAttrsFn:  readAttrsFn,
-		poolsFn:      poolsFn,
-		rotationalFn: isRotational,
-		apiKey:       apiKey,
-		debugPort:    debugPort,
-		log:          log,
+		buf:           buf,
+		watchPathsFn:  watchPathsFn,
+		mountTableFn:  mountTableFn,
+		zfsActivityFn: zfsActivityFn,
+		allowlist:     al,
+		stateFn:       stateFn,
+		inventoryFn:   inventoryFn,
+		standbyFn:     standbyFn,
+		readAttrsFn:   readAttrsFn,
+		poolsFn:       poolsFn,
+		rotationalFn:  isRotational,
+		apiKey:        apiKey,
+		debugPort:     debugPort,
+		log:           log,
 	}
 }
 
@@ -134,6 +140,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /drives", s.handleDrives)
 	mux.HandleFunc("GET /attrs", s.handleAttrs)
 	mux.HandleFunc("GET /events/query", s.handleEventsQuery)
+	mux.HandleFunc("GET /zfs/activity", s.handleZFSActivity)
 	mux.HandleFunc("POST /sleep", s.handleSleep)
 	mux.HandleFunc("GET /health", s.handleHealth)
 	return mux
@@ -283,21 +290,21 @@ func (s *Server) handleAttrs(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleEventsQuery(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-
+// parseWindow reads the woken_at (required) and window_seconds (optional,
+// default 30, capped at maxWindowSeconds) query params shared by the wake-window
+// endpoints. On error it writes a 400 and returns ok=false.
+func parseWindow(w http.ResponseWriter, q url.Values) (wokenAtUnix int64, windowSeconds int, ok bool) {
 	wokenAtUnix, err := strconv.ParseInt(q.Get("woken_at"), 10, 64)
 	if err != nil {
 		http.Error(w, "invalid woken_at", http.StatusBadRequest)
-		return
+		return 0, 0, false
 	}
-
-	windowSeconds := 30
+	windowSeconds = 30
 	if ws := q.Get("window_seconds"); ws != "" {
 		n, err := strconv.Atoi(ws)
 		if err != nil {
 			http.Error(w, "invalid window_seconds", http.StatusBadRequest)
-			return
+			return 0, 0, false
 		}
 		windowSeconds = n
 	}
@@ -306,6 +313,16 @@ func (s *Server) handleEventsQuery(w http.ResponseWriter, r *http.Request) {
 	}
 	if windowSeconds > maxWindowSeconds {
 		windowSeconds = maxWindowSeconds
+	}
+	return wokenAtUnix, windowSeconds, true
+}
+
+func (s *Server) handleEventsQuery(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+
+	wokenAtUnix, windowSeconds, ok := parseWindow(w, q)
+	if !ok {
+		return
 	}
 
 	paths := q["paths"]
@@ -364,6 +381,28 @@ func (s *Server) handleEventsQuery(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(evts) //nolint:errcheck
+}
+
+// handleZFSActivity returns ZFS maintenance activity (scrub/resilver/trim)
+// overlapping the wake window for a pool. Used by web to attribute wakes that
+// have no userspace file event behind them.
+func (s *Server) handleZFSActivity(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	wokenAtUnix, windowSeconds, ok := parseWindow(w, q)
+	if !ok {
+		return
+	}
+
+	out := []zfs.Activity{}
+	if s.zfsActivityFn != nil {
+		window := time.Duration(windowSeconds) * time.Second
+		wokenAt := time.Unix(wokenAtUnix, 0)
+		out = s.zfsActivityFn(q.Get("pool"), wokenAt.Add(-window), wokenAt.Add(window))
+	}
+
+	s.log.Info("zfs activity query", "pool", q.Get("pool"), "window_seconds", windowSeconds, "found", len(out))
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(out) //nolint:errcheck
 }
 
 // handleSleep forces a drive into standby via hdparm -y. The device query

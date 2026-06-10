@@ -41,6 +41,13 @@ export type ProbeHealth = {
   monitored_devices: string[]
 }
 
+// ZfsActivity is one observation of a ZFS maintenance task running on a pool.
+export type ZfsActivity = {
+  pool: string
+  kind: 'scrub' | 'resilver' | 'trim'
+  at: string  // RFC3339
+}
+
 export type ProbeClientOptions =
   | { socket: string;  tcpUrl?: never;  apiKey?: never;  timeoutMs?: number }
   | { socket?: never;  tcpUrl: string;  apiKey?: string; timeoutMs?: number }
@@ -81,6 +88,19 @@ export class ProbeClient {
     params.set('window_seconds', String(windowSeconds))
     for (const p of paths) params.append('paths', p)
     return this.get<ProbeEvent[]>('/events/query', params, signal)
+  }
+
+  async zfsActivity(
+    wokenAtUnix: number,
+    windowSeconds: number,
+    pool: string | null,
+    signal?: AbortSignal,
+  ): Promise<ZfsActivity[]> {
+    const params = new URLSearchParams()
+    params.set('woken_at', String(wokenAtUnix))
+    params.set('window_seconds', String(windowSeconds))
+    if (pool) params.set('pool', pool)
+    return this.get<ZfsActivity[]>('/zfs/activity', params, signal)
   }
 
   async attrs(device: string, signal?: AbortSignal): Promise<{ power_on_hours?: number; load_cycle_count?: number }> {

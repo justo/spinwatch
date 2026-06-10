@@ -14,6 +14,7 @@ import type { EventStream } from '../stream'
 import type { ProbeClient, Drive } from './probe-client'
 import { StateTracker, isSleep, type Transition } from './state-machine'
 import { buildAttributions } from './attribution'
+import { buildZfsAttributions } from './attribution/causes/zfs'
 import { matchSpec, resolveTier } from '@spinwatch/hdddb'
 import {
   registerDisk,
@@ -263,10 +264,17 @@ export function startPoller(opts: PollerOptions): PollerHandle {
     // first observation (from === '') is never a wake.
     if (!isSleep(tr.from)) return
 
-    const attrs = cfg.fatraceEnabled
-      ? await fetchAttributions(opts.probe, tr.at, cfg.attributionWindowSeconds,
-                                watchPaths, drive.pool ?? null, ac.signal, log)
-      : []
+    // Two independent sources of cause: file events (fanotify) and ZFS
+    // maintenance tasks. They run concurrently and their attributions merge.
+    const [fileAttrs, zfsAttrs] = await Promise.all([
+      cfg.fatraceEnabled
+        ? fetchAttributions(opts.probe, tr.at, cfg.attributionWindowSeconds,
+                            watchPaths, drive.pool ?? null, ac.signal, log)
+        : Promise.resolve([] as WakeAttribution[]),
+      fetchZfsAttributions(opts.probe, tr.at, cfg.attributionWindowSeconds,
+                           drive.pool ?? null, ac.signal, log),
+    ])
+    const attrs = [...fileAttrs, ...zfsAttrs]
 
     let power_on_hours: number | null = null
     let load_cycle_count: number | null = null
@@ -369,6 +377,31 @@ async function fetchAttributions(
   return buildAttributions(events, wakeAt, windowSeconds, pool)
 }
 
+// fetchZfsAttributions asks the probe for ZFS maintenance activity around the
+// wake and classifies it. Best-effort: pool-less drives and probe errors yield
+// no zfs attributions rather than failing the wake.
+async function fetchZfsAttributions(
+  probe: ProbeClient,
+  wakeAt: Date,
+  windowSeconds: number,
+  pool: string | null,
+  signal: AbortSignal,
+  log: Logger,
+): Promise<WakeAttribution[]> {
+  if (!pool) return []
+  const wokenAtUnix = Math.floor(wakeAt.getTime() / 1000)
+  let activities
+  try {
+    activities = await probe.zfsActivity(wokenAtUnix, windowSeconds, pool, signal)
+  } catch (e) {
+    if (!signal.aborted) {
+      log.warn('probe /zfs/activity failed; zfs attribution skipped', { err: errString(e) })
+    }
+    return []
+  }
+  return buildZfsAttributions(activities, wakeAt, pool)
+}
+
 function wakeStreamPayload(
   id: number,
   diskId: number,
@@ -396,6 +429,7 @@ function wakeStreamPayload(
     waker_pid:              primary?.pid            ?? null,
     container_id:           primary?.container_id   ?? null,
     container_name:         primary?.container_name ?? null,
+    attribution_source:     primary?.source         ?? null,
     attribution_confidence: primary?.confidence     ?? null,
   }
 }

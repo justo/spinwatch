@@ -36,6 +36,7 @@ export function score(groups: AttributionGroup[], ctx: PipelineContext): WakeAtt
     container_id:   g.container_id   || null,
     container_name: g.container_name || null,
     pool:           ctx.pool,
+    source:         'file' as const,
     read_count:     g.readCount,
     write_count:    g.writeCount,
     first_event_at: g.firstUnix,

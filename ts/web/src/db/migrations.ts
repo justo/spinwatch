@@ -100,6 +100,17 @@ export const migrations: Migration[] = [
       }
     },
   },
+  {
+    id: 6,
+    name: 'attribution source column (issue #71 zfs causes)',
+    // Distinguishes which sensor produced an attribution: 'file' (fanotify) or
+    // 'zfs' (scrub/resilver/trim). Old rows are all fanotify-derived → 'file'.
+    up(db) {
+      if (!hasColumn(db, 'wake_attributions', 'source')) {
+        db.exec("ALTER TABLE wake_attributions ADD COLUMN source TEXT NOT NULL DEFAULT 'file'")
+      }
+    },
+  },
 ]
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

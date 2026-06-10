@@ -17,6 +17,7 @@ import (
 
 	"github.com/justo/spinwatch/probe/internal/drives"
 	"github.com/justo/spinwatch/probe/internal/events"
+	"github.com/justo/spinwatch/probe/internal/zfs"
 )
 
 // --- test helpers ---
@@ -24,17 +25,18 @@ import (
 var discardLog = slog.New(slog.NewTextHandler(io.Discard, nil))
 
 type serverOpts struct {
-	buf          *events.Buffer
-	watchPathsFn func() []string
-	mountTableFn func() map[string]string
-	allowlist    []string
-	stateFn      drives.StateFn
-	inventoryFn  drives.InventoryFn
-	standbyFn    drives.StandbyFn
-	readAttrsFn  drives.InventoryFn
-	poolsFn      func() map[string]string
-	rotationalFn func(string) bool
-	apiKey       string
+	buf           *events.Buffer
+	watchPathsFn  func() []string
+	mountTableFn  func() map[string]string
+	zfsActivityFn func(pool string, lo, hi time.Time) []zfs.Activity
+	allowlist     []string
+	stateFn       drives.StateFn
+	inventoryFn   drives.InventoryFn
+	standbyFn     drives.StandbyFn
+	readAttrsFn   drives.InventoryFn
+	poolsFn       func() map[string]string
+	rotationalFn  func(string) bool
+	apiKey        string
 }
 
 func defaultOpts() serverOpts {
@@ -60,6 +62,7 @@ func buildServer(opts serverOpts) *Server {
 		opts.buf,
 		opts.watchPathsFn,
 		opts.mountTableFn,
+		opts.zfsActivityFn,
 		opts.allowlist,
 		opts.stateFn,
 		opts.inventoryFn,
@@ -963,6 +966,49 @@ func TestHandleHealth_NilMountTable_ReturnsEmptyObject(t *testing.T) {
 	mustDecodeJSON(t, w, &body)
 	if string(body["mount_table"]) != "{}" {
 		t.Errorf("mount_table with nil fn: got %s, want {} (not null)", body["mount_table"])
+	}
+}
+
+// --- GET /zfs/activity ---
+
+func TestHandleZFSActivity(t *testing.T) {
+	now := time.Now().Unix()
+	opts := defaultOpts()
+	opts.zfsActivityFn = func(pool string, lo, hi time.Time) []zfs.Activity {
+		if pool != "tank" {
+			return nil
+		}
+		return []zfs.Activity{{Pool: "tank", Kind: zfs.Scrub, At: time.Unix(now, 0)}}
+	}
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/zfs/activity?pool=tank&woken_at="+strconv.FormatInt(now, 10)+"&window_seconds=30")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	var acts []map[string]any
+	mustDecodeJSON(t, w, &acts)
+	if len(acts) != 1 || acts[0]["kind"] != "scrub" || acts[0]["pool"] != "tank" {
+		t.Errorf("got %v, want one tank scrub", acts)
+	}
+}
+
+func TestHandleZFSActivity_InvalidWokenAt(t *testing.T) {
+	h := buildServer(defaultOpts()).Handler()
+	w := doGet(t, h, "/zfs/activity?pool=tank")
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("missing woken_at: status = %d, want 400", w.Code)
+	}
+}
+
+func TestHandleZFSActivity_NilFn_ReturnsEmptyArray(t *testing.T) {
+	now := time.Now().Unix()
+	h := buildServer(defaultOpts()).Handler() // zfsActivityFn is nil
+	w := doGet(t, h, "/zfs/activity?woken_at="+strconv.FormatInt(now, 10))
+	var body json.RawMessage
+	mustDecodeJSON(t, w, &body)
+	if string(body) != "[]" {
+		t.Errorf("nil zfsActivityFn: got %s, want [] (not null)", body)
 	}
 }
 

@@ -35,6 +35,7 @@ export type WakeEvent = {
   waker_process: string | null
   container_id: string | null
   container_name: string | null
+  attribution_source: 'file' | 'zfs' | null
   attribution_confidence: 'high' | 'medium' | 'low' | 'unknown' | null
 }
 
@@ -45,6 +46,7 @@ export type WakeAttribution = {
   container_id: string | null
   container_name: string | null
   pool: string | null
+  source: 'file' | 'zfs'
   read_count: number
   write_count: number
   first_event_at: number

@@ -10,6 +10,7 @@ export type WakeAttribution = {
   container_id?: string | null
   container_name?: string | null
   pool?: string | null
+  source?: 'file' | 'zfs'   // which sensor produced it; defaults to 'file'
   read_count: number
   write_count: number
   first_event_at: number
@@ -143,14 +144,15 @@ export function insertWake(db: Database, payload: {
     if (payload.attributions && payload.attributions.length > 0) {
       const stmt = db.prepare(`
         INSERT INTO wake_attributions
-          (wake_event_id, process_name, pid, container_id, container_name, pool,
+          (wake_event_id, process_name, pid, container_id, container_name, pool, source,
            read_count, write_count, first_event_at, last_event_at, confidence)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       for (const a of payload.attributions) {
         stmt.run(
           wakeEventId, a.process_name, a.pid ?? null, a.container_id ?? null,
-          a.container_name ?? null, a.pool ?? null, a.read_count, a.write_count,
+          a.container_name ?? null, a.pool ?? null, a.source ?? 'file',
+          a.read_count, a.write_count,
           a.first_event_at, a.last_event_at, a.confidence,
         )
       }

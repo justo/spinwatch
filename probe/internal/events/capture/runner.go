@@ -39,6 +39,9 @@ func NewRunner(buf *events.Buffer, discoverFn func() map[string]string, attribut
 	return &Runner{buf: buf, discoverFn: discoverFn, attributor: attributor, log: log}
 }
 
+// Name identifies the sensor in logs (satisfies the probe's sensor contract).
+func (r *Runner) Name() string { return "fanotify" }
+
 // WatchPaths returns the most recently discovered set of watch paths (sorted).
 func (r *Runner) WatchPaths() []string {
 	r.mu.RLock()
