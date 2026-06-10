@@ -30,7 +30,7 @@ type sensor interface {
 
 func main() {
 	logDir := envOr("LOG_DIR", "")
-	log, logCloser := newLogger(logDir)
+	log, logCloser, logLevel := newLogger(logDir)
 	defer logCloser.Close()
 	slog.SetDefault(log)
 	log.Info("probe starting")
@@ -96,6 +96,7 @@ func main() {
 		drives.DiscoverPools,
 		apiKey,
 		debugPort,
+		logLevel,
 		log,
 	)
 
@@ -114,17 +115,19 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
-func newLogger(logDir string) (*slog.Logger, io.Closer) {
-	level := slog.LevelDebug
-	if os.Getenv("LOG_LEVEL") == "info" {
-		level = slog.LevelInfo
-	} else if os.Getenv("LOG_LEVEL") == "warn" {
-		level = slog.LevelWarn
+// newLogger builds the probe logger. The returned *slog.LevelVar backs the
+// handler's level so it can be changed at runtime (see POST /loglevel) without
+// a restart; LOG_LEVEL only sets the initial value.
+func newLogger(logDir string) (*slog.Logger, io.Closer, *slog.LevelVar) {
+	level := new(slog.LevelVar) // defaults to LevelInfo
+	level.Set(slog.LevelDebug)
+	if lvl, ok := server.ParseLevel(os.Getenv("LOG_LEVEL")); ok {
+		level.Set(lvl)
 	}
 	opts := &slog.HandlerOptions{Level: level}
 
 	if logDir == "" {
-		return slog.New(slog.NewJSONHandler(os.Stdout, opts)), io.NopCloser(nil)
+		return slog.New(slog.NewJSONHandler(os.Stdout, opts)), io.NopCloser(nil), level
 	}
 
 	logPath := filepath.Join(logDir, "probe.log")
@@ -132,9 +135,9 @@ func newLogger(logDir string) (*slog.Logger, io.Closer) {
 	if err != nil {
 		l := slog.New(slog.NewJSONHandler(os.Stdout, opts))
 		l.Warn("probe log file unavailable, logging to stdout only", "path", logPath, "err", err)
-		return l, io.NopCloser(nil)
+		return l, io.NopCloser(nil), level
 	}
 
 	w := io.MultiWriter(os.Stdout, rw)
-	return slog.New(slog.NewJSONHandler(w, opts)), rw
+	return slog.New(slog.NewJSONHandler(w, opts)), rw, level
 }

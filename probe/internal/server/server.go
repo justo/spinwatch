@@ -7,6 +7,7 @@
 //	GET  /events/query   — query the sliding event window around a wake time
 //	GET  /zfs/activity   — ZFS maintenance activity (scrub/resilver/trim) in a window
 //	POST /sleep          — force a drive into standby (hdparm -y)
+//	POST /loglevel       — change the slog level at runtime (?level=debug|info|warn|error)
 //	GET  /health         — liveness + buffer stats + watch paths + mount table
 //
 // Socket is created with 0600 permissions. An optional TCP debug port
@@ -69,6 +70,7 @@ type Server struct {
 	rotationalFn  func(string) bool // injectable; defaults to isRotational
 	apiKey        string
 	debugPort     string
+	logLevel      *slog.LevelVar // atomically adjustable handler level; nil disables /loglevel
 	log           *slog.Logger
 }
 
@@ -88,6 +90,7 @@ func New(
 	poolsFn func() map[string]string,
 	apiKey string,
 	debugPort string,
+	logLevel *slog.LevelVar,
 	log *slog.Logger,
 ) *Server {
 	al := make(map[string]bool, len(allowlist))
@@ -108,6 +111,7 @@ func New(
 		rotationalFn:  isRotational,
 		apiKey:        apiKey,
 		debugPort:     debugPort,
+		logLevel:      logLevel,
 		log:           log,
 	}
 }
@@ -142,6 +146,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /events/query", s.handleEventsQuery)
 	mux.HandleFunc("GET /zfs/activity", s.handleZFSActivity)
 	mux.HandleFunc("POST /sleep", s.handleSleep)
+	mux.HandleFunc("POST /loglevel", s.handleLogLevel)
 	mux.HandleFunc("GET /health", s.handleHealth)
 	return mux
 }
@@ -431,6 +436,47 @@ func (s *Server) handleSleep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleLogLevel adjusts the active slog level at runtime via the LevelVar
+// shared with the logger's handler, so no restart is needed. Returns 204 on
+// success, 400 for a missing or unrecognized level, and 503 if the server was
+// built without an adjustable level.
+func (s *Server) handleLogLevel(w http.ResponseWriter, r *http.Request) {
+	if s.logLevel == nil {
+		http.Error(w, "runtime log level not configurable", http.StatusServiceUnavailable)
+		return
+	}
+	raw := r.URL.Query().Get("level")
+	if raw == "" {
+		http.Error(w, "missing level parameter", http.StatusBadRequest)
+		return
+	}
+	level, ok := ParseLevel(raw)
+	if !ok {
+		http.Error(w, "invalid level: must be debug, info, warn, or error", http.StatusBadRequest)
+		return
+	}
+	s.logLevel.Set(level)
+	s.log.Info("log level changed", "level", level)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ParseLevel maps a level name (debug/info/warn/error, case-insensitive) to a
+// slog.Level. ok is false for unrecognized names.
+func ParseLevel(name string) (level slog.Level, ok bool) {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "debug":
+		return slog.LevelDebug, true
+	case "info":
+		return slog.LevelInfo, true
+	case "warn", "warning":
+		return slog.LevelWarn, true
+	case "error":
+		return slog.LevelError, true
+	default:
+		return 0, false
+	}
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
