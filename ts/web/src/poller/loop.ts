@@ -13,7 +13,7 @@ import type { Database } from 'bun:sqlite'
 import type { EventStream } from '../stream'
 import type { ProbeClient, Drive } from './probe-client'
 import { StateTracker, isSleep, type Transition } from './state-machine'
-import { buildAttributions } from './attribution'
+import { buildAttributions, selectPrimary } from './attribution'
 import { buildZfsAttributions } from './attribution/causes/zfs'
 import { matchSpec, resolveTier } from '@spinwatch/hdddb'
 import {
@@ -29,12 +29,13 @@ import {
 } from '../db'
 
 const DEFAULTS = {
-  pollIntervalSeconds:      30,
-  pingIntervalSeconds:      5,
-  attributionWindowSeconds: 30,
-  retentionDays:            0,     // 0 = keep forever (no pruning)
-  fatraceEnabled:           true,
-  smartAttrsOnWake:         false,
+  pollIntervalSeconds:         30,
+  pingIntervalSeconds:         5,
+  attributionWindowSeconds:    30,
+  attributionHighThresholdSeconds: 2,
+  retentionDays:               0,     // 0 = keep forever (no pruning)
+  fatraceEnabled:              true,
+  smartAttrsOnWake:            false,
 } as const
 
 const PROBE_READY_MIN_BACKOFF_MS = 1_000
@@ -45,12 +46,13 @@ const PROBE_READY_MAX_BACKOFF_MS = 30_000
 const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1_000
 
 type Config = {
-  pollIntervalSeconds:      number
-  pingIntervalSeconds:      number
-  attributionWindowSeconds: number
-  retentionDays:            number
-  fatraceEnabled:           boolean
-  smartAttrsOnWake:         boolean
+  pollIntervalSeconds:         number
+  pingIntervalSeconds:         number
+  attributionWindowSeconds:    number
+  attributionHighThresholdSeconds: number
+  retentionDays:               number
+  fatraceEnabled:              boolean
+  smartAttrsOnWake:            boolean
 }
 
 type Logger = {
@@ -90,6 +92,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
   let pruneTimer: ReturnType<typeof setInterval> | null = null
   let stopped = false
   let watchPaths: string[] = []
+  let mountTable: Record<string, string> = {}
   // Coverage session for this poll-loop lifetime. Opened once the probe is
   // reachable and we begin observing; the heartbeat keeps last_seen_at fresh so
   // a hard kill still bounds coverage to within one ping interval. See #61.
@@ -109,7 +112,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
       try {
         const health = await opts.probe.health(ac.signal)
         watchPaths = health.watch_paths ?? []
-        log.info('probe watch paths', { paths: watchPaths })
+        mountTable = health.mount_table ?? {}
+        log.info('probe watch paths', { paths: watchPaths, datasets: Object.keys(mountTable).length })
       } catch (e) {
         log.warn('probe /health failed at startup; attribution may be limited',
           { err: errString(e) })
@@ -269,12 +273,15 @@ export function startPoller(opts: PollerOptions): PollerHandle {
     const [fileAttrs, zfsAttrs] = await Promise.all([
       cfg.fatraceEnabled
         ? fetchAttributions(opts.probe, tr.at, cfg.attributionWindowSeconds,
-                            watchPaths, drive.pool ?? null, ac.signal, log)
+                            watchPaths, drive.pool ?? null,
+                            { highThresholdSeconds: cfg.attributionHighThresholdSeconds, mountTable },
+                            ac.signal, log)
         : Promise.resolve([] as WakeAttribution[]),
       fetchZfsAttributions(opts.probe, tr.at, cfg.attributionWindowSeconds,
                            drive.pool ?? null, ac.signal, log),
     ])
-    const attrs = [...fileAttrs, ...zfsAttrs]
+    // Choose the single primary cause across both sources, then persist.
+    const attrs = selectPrimary([...fileAttrs, ...zfsAttrs])
 
     let power_on_hours: number | null = null
     let load_cycle_count: number | null = null
@@ -358,6 +365,7 @@ async function fetchAttributions(
   windowSeconds: number,
   watchPaths: string[],
   pool: string | null,
+  opts: { highThresholdSeconds: number; mountTable: Record<string, string> },
   signal: AbortSignal,
   log: Logger,
 ): Promise<WakeAttribution[]> {
@@ -374,7 +382,7 @@ async function fetchAttributions(
     }
     return []
   }
-  return buildAttributions(events, wakeAt, windowSeconds, pool)
+  return buildAttributions(events, wakeAt, windowSeconds, pool, opts)
 }
 
 // fetchZfsAttributions asks the probe for ZFS maintenance activity around the
@@ -411,13 +419,9 @@ function wakeStreamPayload(
   wokenAt: number,
   attrs: WakeAttribution[],
 ) {
-  // The drive was sleeping; the process with the earliest first_event_at is the
-  // most likely waker (it touched the drive first). Post-wake responders (low
-  // confidence) are excluded — they reacted to the spinup, not caused it.
-  const primary = attrs
-    .filter(a => a.confidence !== 'low')
-    .sort((a, b) => a.first_event_at - b.first_event_at)
-    [0] ?? null
+  // The primary cause was already chosen across all sources by selectPrimary
+  // (is_primary), so the SSE payload just surfaces it.
+  const primary = attrs.find(a => a.is_primary) ?? null
   return {
     id,
     disk_id:                diskId,
@@ -437,12 +441,13 @@ function wakeStreamPayload(
 function readConfig(db: Database): Config {
   const raw = getConfig(db)
   return {
-    pollIntervalSeconds:      parseIntOr(raw.poll_interval_seconds,      DEFAULTS.pollIntervalSeconds),
-    pingIntervalSeconds:      parseIntOr(raw.ping_interval_seconds,      DEFAULTS.pingIntervalSeconds),
-    attributionWindowSeconds: parseIntOr(raw.attribution_window_seconds, DEFAULTS.attributionWindowSeconds),
-    retentionDays:            parseIntOr(raw.retention_days,             DEFAULTS.retentionDays),
-    fatraceEnabled:           raw.fatrace_enabled !== 'false',
-    smartAttrsOnWake:         raw.smart_attrs_on_wake === 'true',
+    pollIntervalSeconds:         parseIntOr(raw.poll_interval_seconds,      DEFAULTS.pollIntervalSeconds),
+    pingIntervalSeconds:         parseIntOr(raw.ping_interval_seconds,      DEFAULTS.pingIntervalSeconds),
+    attributionWindowSeconds:    parseIntOr(raw.attribution_window_seconds, DEFAULTS.attributionWindowSeconds),
+    attributionHighThresholdSeconds: parseIntOr(raw.attribution_high_threshold_seconds, DEFAULTS.attributionHighThresholdSeconds),
+    retentionDays:               parseIntOr(raw.retention_days,             DEFAULTS.retentionDays),
+    fatraceEnabled:              raw.fatrace_enabled !== 'false',
+    smartAttrsOnWake:            raw.smart_attrs_on_wake === 'true',
   }
 }
 

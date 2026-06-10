@@ -52,6 +52,12 @@ export type WakeAttribution = {
   first_event_at: number
   last_event_at: number
   confidence: 'high' | 'medium' | 'low' | 'unknown'
+  // Provenance (#56) — present on wakes recorded after the upgrade.
+  raw_process_name: string | null
+  enrichment_source: string | null
+  dataset: string | null
+  score: number | null
+  is_primary?: boolean
 }
 
 // Liveness state for the in-process poll loop (web → probe pipeline).

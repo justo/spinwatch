@@ -35,7 +35,11 @@ describe('buildAttributions (golden)', () => {
            op: 'read', at: new Date((WAKE_UNIX - 20) * 1000).toISOString() }),
     ]
 
-    expect(buildAttributions(events, WAKE, 30, 'tank')).toEqual([
+    const attrs = buildAttributions(events, WAKE, 30, 'tank')
+    // score is a float; assert the stable fields exactly and score separately.
+    const stable = attrs.map(({ score, ...rest }) => rest)
+
+    expect(stable).toEqual([
       {
         process_name: 'smbd',
         pid: 100,
@@ -48,6 +52,10 @@ describe('buildAttributions (golden)', () => {
         first_event_at: WAKE_UNIX - 5,
         last_event_at: WAKE_UNIX - 1,
         confidence: 'high',   // last event 1s before wake
+        raw_process_name: 'smbd',
+        enrichment_source: null,
+        dataset: null,
+        is_primary: false,     // jellyfin touched the drive earlier
       },
       {
         process_name: 'jellyfin',
@@ -61,8 +69,13 @@ describe('buildAttributions (golden)', () => {
         first_event_at: WAKE_UNIX - 20,
         last_event_at: WAKE_UNIX - 20,
         confidence: 'medium', // last event 20s before wake, within 30s window
+        raw_process_name: 'jellyfin',
+        enrichment_source: null,
+        dataset: null,
+        is_primary: true,      // earliest first_event_at among non-low
       },
     ])
+    expect(attrs[0]!.score!).toBeGreaterThan(attrs[1]!.score!) // smbd nearer the wake + wrote
   })
 
   test('post-wake event caps at low confidence', () => {

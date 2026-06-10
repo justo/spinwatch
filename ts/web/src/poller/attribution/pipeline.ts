@@ -26,19 +26,33 @@ export type PipelineContext = {
   wakeAt: Date
   windowSeconds: number
   pool: string | null
+  // Confidence: events within this many seconds before the wake score 'high'.
+  // Defaults to 2 (the legacy hardcoded value) when omitted.
+  highThresholdSeconds?: number
+  // mountpoint → dataset table from the probe, for path→dataset resolution.
+  mountTable?: Record<string, string>
 }
 
 // NormalizedEvent is a probe event with its fields cleaned and typed: container
-// ids defaulted to '', op resolved, timestamp reduced to unix seconds. This is
-// the lingua franca the rest of the pipeline speaks.
+// ids defaulted to '', op resolved, timestamp reduced to unix seconds, path
+// mapped to its ZFS dataset. This is the lingua franca the rest of the pipeline
+// speaks. rawProcess preserves the captured comm before any enrichment.
 export type NormalizedEvent = {
   process: string
+  rawProcess: string
   pid: number
   containerId: string
   containerName: string
   path: string
   op: 'read' | 'write'
   atUnix: number
+  dataset: string | null
+  // Enrichment signals from the probe (#53); '' / null when unavailable.
+  commandLine: string
+  parentPid: number
+  parentProcess: string
+  userId: number | null
+  runtime: string
 }
 
 // Identity is the "who" an event is attributed to. Enrichers may replace it with
@@ -58,12 +72,15 @@ export type EnrichedEvent = NormalizedEvent & {
 }
 
 // AttributionGroup aggregates every event sharing one identity within the wake
-// window: read/write tallies and the first/last time that identity was seen.
+// window: read/write tallies and the first/last time that identity was seen,
+// plus the provenance carried from enrichment (#56).
 export type AttributionGroup = {
   process_name: string
+  rawProcess: string
   container_id: string
   container_name: string
   pid: number
+  dataset: string | null
   readCount: number
   writeCount: number
   firstUnix: number

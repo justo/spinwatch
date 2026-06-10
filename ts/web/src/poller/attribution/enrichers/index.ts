@@ -10,10 +10,18 @@
 // precedence order. Empty for now; populated in #68.
 
 import type { EnrichedEvent, Identity, PipelineContext } from '../pipeline'
+import { genericNameEnricher } from './genericName'
+import { containerFallbackEnricher } from './containerFallback'
 
 export type Enricher = {
   name: string
   apply: (event: EnrichedEvent, ctx: PipelineContext) => Identity | null
 }
 
-export const enrichers: Enricher[] = []
+// Registered in precedence order — the enrich stage stops at the first hit.
+// A more specific identity (a script name from the command line) is preferred
+// over the broader container fallback.
+export const enrichers: Enricher[] = [
+  genericNameEnricher,
+  containerFallbackEnricher,
+]

@@ -118,7 +118,8 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
       LEFT JOIN wake_attributions wa ON wa.id = (
         SELECT id FROM wake_attributions
         WHERE wake_event_id=we.id
-        ORDER BY CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
+        ORDER BY is_primary DESC,
+                 CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
                  first_event_at ASC
         LIMIT 1
       )
@@ -148,7 +149,8 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
       LEFT JOIN wake_attributions wa ON wa.id = (
         SELECT id FROM wake_attributions
         WHERE wake_event_id=we.id
-        ORDER BY CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
+        ORDER BY is_primary DESC,
+                 CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
                  first_event_at ASC
         LIMIT 1
       )
@@ -161,10 +163,12 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
   app.get('/events/:id/attributions', c => {
     const rows = db.prepare(`
       SELECT id, process_name, pid, container_id, container_name, pool, source,
-             read_count, write_count, first_event_at, last_event_at, confidence
+             read_count, write_count, first_event_at, last_event_at, confidence,
+             raw_process_name, enrichment_source, dataset, score, is_primary
       FROM wake_attributions
       WHERE wake_event_id = ?
-      ORDER BY CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
+      ORDER BY is_primary DESC,
+               CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
                read_count + write_count DESC
     `).all(c.req.param('id'))
     return c.json(rows)

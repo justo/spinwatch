@@ -19,12 +19,15 @@ export function group(events: EnrichedEvent[], _ctx: PipelineContext): Attributi
       else                 existing.writeCount++
       if (e.atUnix < existing.firstUnix) existing.firstUnix = e.atUnix
       if (e.atUnix > existing.lastUnix)  existing.lastUnix  = e.atUnix
+      if (existing.dataset === null)     existing.dataset   = e.dataset
     } else {
       groups.set(key, {
         process_name:     process,
+        rawProcess:       e.rawProcess,
         container_id:     containerId,
         container_name:   containerName,
         pid:              e.pid,
+        dataset:          e.dataset,
         readCount:        e.op === 'read' ? 1 : 0,
         writeCount:       e.op === 'read' ? 0 : 1,
         firstUnix:        e.atUnix,

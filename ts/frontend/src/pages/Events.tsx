@@ -34,6 +34,17 @@ function AttrRow({ a }: { a: WakeAttribution }) {
         {a.process_name}
         <SourceBadge source={a.source} />
         {a.pid ? <span style={{ color: 'var(--color-muted)', marginLeft: 4 }}>pid={a.pid}</span> : null}
+        {a.enrichment_source && a.raw_process_name && a.raw_process_name !== a.process_name && (
+          <span
+            title={`Enriched from ${a.enrichment_source}`}
+            style={{ color: 'var(--color-muted)', marginLeft: 6, fontSize: 11 }}
+          >
+            ← {a.raw_process_name}
+          </span>
+        )}
+        {a.dataset && (
+          <div style={{ color: 'var(--color-muted)', fontSize: 11 }}>{a.dataset}</div>
+        )}
       </td>
       <td style={{ fontSize: 12 }}>{a.container_name ?? <span style={{ color: 'var(--color-muted)' }}>—</span>}</td>
       <td style={{ fontFamily: 'monospace', fontSize: 12, color: 'var(--color-muted)' }}>
