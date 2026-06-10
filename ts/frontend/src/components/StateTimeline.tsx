@@ -4,10 +4,10 @@ import { api } from '../api'
 import { useTimeFormat, fmtTimestamp } from '../hooks/useTimeFormat'
 
 const TIER_COLOR: Record<Tier | 'mixed', string> = {
-  spinning:  'var(--color-spinning)',
-  low_power: 'var(--color-low-power)',
-  sleep:     'var(--color-sleep)',
-  mixed:     '#f97316',
+  spinning:  'var(--tier-awake)',
+  low_power: 'var(--tier-low-power)',
+  sleep:     'var(--tier-asleep)',
+  mixed:     'var(--color-mixed)',
 }
 
 export type Segment = { start: number; end: number; tier: Tier; raw_state: string }

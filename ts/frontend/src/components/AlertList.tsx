@@ -23,7 +23,7 @@ function AlertIcon({ tone }: { tone: AlertTone }) {
   }
   if (tone === 'alert') {
     return (
-      <svg className="sw-alert-ic" {...common}>
+      <svg className="sw-alert__ic" {...common}>
         <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
         <line x1="12" y1="9" x2="12" y2="13" />
         <line x1="12" y1="17" x2="12.01" y2="17" />
@@ -32,7 +32,7 @@ function AlertIcon({ tone }: { tone: AlertTone }) {
   }
   if (tone === 'warn') {
     return (
-      <svg className="sw-alert-ic" {...common}>
+      <svg className="sw-alert__ic" {...common}>
         <circle cx="12" cy="12" r="10" />
         <line x1="12" y1="8" x2="12" y2="12" />
         <line x1="12" y1="16" x2="12.01" y2="16" />
@@ -40,7 +40,7 @@ function AlertIcon({ tone }: { tone: AlertTone }) {
     )
   }
   return (
-    <svg className="sw-alert-ic" {...common}>
+    <svg className="sw-alert__ic" {...common}>
       <circle cx="12" cy="12" r="10" />
       <path d="M12 16v-4M12 8h.01" />
     </svg>
@@ -53,11 +53,11 @@ export function AlertList() {
       {ALERTS.map((a, i) => (
         <div key={i} className={'sw-alert sw-alert--' + a.tone}>
           <AlertIcon tone={a.tone} />
-          <div className="sw-alert-body">
-            <div className="sw-alert-title">{a.title}</div>
-            <div className="sw-alert-det">{a.detail}</div>
+          <div className="sw-alert__body">
+            <div className="sw-alert__title">{a.title}</div>
+            <div className="sw-alert__det">{a.detail}</div>
           </div>
-          <div className="sw-alert-ts">{a.ts}</div>
+          <div className="sw-alert__ts">{a.ts}</div>
         </div>
       ))}
     </div>
