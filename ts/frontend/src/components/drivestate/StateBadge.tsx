@@ -21,7 +21,7 @@ export function StateBadge({ state }: { state: PowerState }) {
   return (
     <div className="ds-badge" style={{ background: bg, border, color: txt }}>
       <span
-        className={`ds-badge-dot${isAwake ? ' is-awake' : ''}`}
+        className={`ds-badge__dot${isAwake ? ' is-awake' : ''}`}
         style={{ background: dotBg, boxShadow: isAwake ? `0 0 5px ${c}` : 'none' }}
       />
       {entry.label}

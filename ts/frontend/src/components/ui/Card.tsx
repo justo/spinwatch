@@ -10,11 +10,11 @@ interface CardProps {
 export function Card({ title, meta, accent, children }: CardProps) {
   return (
     <section className={'sw-card' + (accent ? ' sw-card--accent' : '')}>
-      <header className="sw-card-head">
+      <header className="sw-card__head">
         <span className="eyebrow">{title}</span>
-        {meta != null && <span className="sw-card-meta">{meta}</span>}
+        {meta != null && <span className="sw-card__meta">{meta}</span>}
       </header>
-      <div className="sw-card-body">{children}</div>
+      <div className="sw-card__body">{children}</div>
     </section>
   )
 }

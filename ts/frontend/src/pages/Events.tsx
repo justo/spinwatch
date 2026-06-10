@@ -5,10 +5,10 @@ import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat'
 import { useStore } from '../store'
 
 const CONF_COLOR: Record<string, string> = {
-  high:    'var(--color-spinning)',
-  medium:  'var(--color-low-power)',
-  low:     'var(--color-muted)',
-  unknown: 'var(--color-muted)',
+  high:    'var(--tier-awake)',
+  medium:  'var(--tier-low-power)',
+  low:     'var(--fg-3)',
+  unknown: 'var(--fg-3)',
 }
 
 function SourceBadge({ source }: { source: 'file' | 'zfs' }) {
@@ -18,7 +18,10 @@ function SourceBadge({ source }: { source: 'file' | 'zfs' }) {
       title="Detected from ZFS pool activity, not a file access"
       style={{
         marginLeft: 6, padding: '0 6px', borderRadius: 4, fontSize: 10,
-        background: 'var(--color-low-power)', color: '#000', verticalAlign: 'middle',
+        background: 'color-mix(in oklab, var(--tier-low-power) 22%, var(--ink-2))',
+        border: '1px solid color-mix(in oklab, var(--tier-low-power) 45%, transparent)',
+        color: 'var(--tier-asleep-ink)',
+        verticalAlign: 'middle',
       }}
     >
       ZFS
@@ -29,8 +32,8 @@ function SourceBadge({ source }: { source: 'file' | 'zfs' }) {
 function AttrRow({ a }: { a: WakeAttribution }) {
   const conf = a.confidence ?? 'unknown'
   return (
-    <tr style={{ background: 'var(--color-bg-elevated, #1a1a2e)' }}>
-      <td style={{ paddingLeft: 32, fontFamily: 'monospace', fontSize: 12 }} colSpan={2}>
+    <tr style={{ background: 'var(--ink-2)' }}>
+      <td style={{ paddingLeft: 32, fontSize: 12 }} colSpan={2}>
         {a.process_name}
         <SourceBadge source={a.source} />
         {a.pid ? <span style={{ color: 'var(--color-muted)', marginLeft: 4 }}>pid={a.pid}</span> : null}
@@ -47,7 +50,7 @@ function AttrRow({ a }: { a: WakeAttribution }) {
         )}
       </td>
       <td style={{ fontSize: 12 }}>{a.container_name ?? <span style={{ color: 'var(--color-muted)' }}>—</span>}</td>
-      <td style={{ fontFamily: 'monospace', fontSize: 12, color: 'var(--color-muted)' }}>
+      <td style={{ fontSize: 12, color: 'var(--color-muted)' }}>
         {a.container_id ? a.container_id.slice(0, 12) : '—'}
       </td>
       <td style={{ fontSize: 12 }}>{a.pool ?? '—'}</td>
@@ -110,7 +113,7 @@ export default function Events() {
           </div>
         ) : (
           <div className="sw-table-wrap">
-          <table className="data-table">
+          <table className="sw-table">
             <thead>
               <tr>
                 <th>Time</th>
@@ -134,19 +137,19 @@ export default function Events() {
                       style={{ cursor: 'pointer', userSelect: 'none' }}
                       title="Click to expand all attributions"
                     >
-                      <td className="table-mono" style={{ fontSize: 12 }}>{fmtDatetime(e.woken_at, hour12)}</td>
+                      <td className="sw-mono" style={{ fontSize: 12 }}>{fmtDatetime(e.woken_at, hour12)}</td>
                       <td>{e.label ?? e.device}</td>
-                      <td className="table-mono" style={{ fontSize: 12 }}>
+                      <td className="sw-mono" style={{ fontSize: 12 }}>
                         {e.container_name
                           ? <><span style={{ color: 'var(--color-muted)' }}>{e.waker_process}</span> · {e.container_name}</>
                           : (e.waker_process ?? <span style={{ color: 'var(--color-muted)' }}>—</span>)
                         }
                         {e.attribution_source === 'zfs' && <SourceBadge source="zfs" />}
                       </td>
-                      <td className="table-mono" style={{ fontSize: 12, color: 'var(--color-muted)' }}>
+                      <td className="sw-mono" style={{ fontSize: 12, color: 'var(--color-muted)' }}>
                         {e.container_id ? e.container_id.slice(0, 12) : '—'}
                       </td>
-                      <td><span className="pool-tag">{e.pool || '—'}</span></td>
+                      <td><span className="sw-pool-tag">{e.pool || '—'}</span></td>
                       <td>—</td>
                       <td>
                         <span style={{ color: CONF_COLOR[conf] }}>
