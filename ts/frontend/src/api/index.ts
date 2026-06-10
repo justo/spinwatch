@@ -103,6 +103,14 @@ export type Stats = {
   top_waker_7d: { container_name: string; wake_count: number } | null
 }
 
+// One aggregated wake cause for the dashboard's Wake Causes card.
+export type WakeCause = {
+  process: string
+  source: 'file' | 'zfs'
+  wakes: number
+  peak: number
+}
+
 export type ProbeLog = {
   time: number
   level: string  // "DEBUG" | "INFO" | "WARN" | "ERROR"
@@ -149,6 +157,7 @@ export const api = {
   },
   getEventAttributions: (id: number) => request<WakeAttribution[]>(`/api/events/${id}/attributions`),
   getStats: () => request<Stats>('/api/stats'),
+  getWakeCauses: (range: string) => request<WakeCause[]>(`/api/stats/causes?range=${range}`),
   getDaemonStatus: () => request<DaemonStatus>('/api/daemon'),
   getConfig: () => request<Record<string, string>>('/api/config'),
   patchConfig: (patch: Record<string, string>) =>

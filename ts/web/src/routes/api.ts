@@ -199,6 +199,37 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
     return c.json({ ...stats, top_waker_7d: topWaker })
   })
 
+  // Top wake causes over a range: the primary attribution per wake, grouped by
+  // (process, source). `wakes` counts wakes caused; `peak` is the busiest single
+  // hour for that cause. Drives the dashboard's Wake Causes card.
+  const CAUSE_RANGES: Record<string, number> = {
+    '24h': 86400, '1w': 604800, '1mo': 2592000, '3mo': 7776000,
+  }
+  app.get('/stats/causes', c => {
+    const range = c.req.query('range') ?? '24h'
+    const seconds = CAUSE_RANGES[range] ?? CAUSE_RANGES['24h']!
+    const since = Math.floor(Date.now() / 1000) - seconds
+    const rows = db.prepare(`
+      WITH primary_wakes AS (
+        SELECT wa.process_name AS process, wa.source AS source, we.woken_at AS woken_at
+        FROM wake_attributions wa
+        JOIN wake_events we ON we.id = wa.wake_event_id
+        WHERE wa.is_primary = 1 AND we.woken_at >= ?
+      ),
+      hourly AS (
+        SELECT process, source, woken_at / 3600 AS hr, COUNT(*) AS cnt
+        FROM primary_wakes GROUP BY process, source, hr
+      )
+      SELECT p.process, p.source, COUNT(*) AS wakes,
+             (SELECT MAX(cnt) FROM hourly h WHERE h.process = p.process AND h.source = p.source) AS peak
+      FROM primary_wakes p
+      GROUP BY p.process, p.source
+      ORDER BY wakes DESC
+      LIMIT 12
+    `).all(since)
+    return c.json(rows)
+  })
+
   // Poll-loop liveness: reads from daemon_status (table name kept for migration
   // compatibility; the row is now stamped by web's in-process heartbeat ticker).
   app.get('/daemon', c => {
