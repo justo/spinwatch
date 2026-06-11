@@ -1,0 +1,50 @@
+version: '3'
+
+# Design → code sync workflow. See docs/DESIGN_WORKFLOW.md.
+# Invoked from the repo root as `task design:<name>` (included as `design:`).
+
+vars:
+  FE: '{{.ROOT_DIR}}/ts/frontend'
+  INCOMING: '{{.ROOT_DIR}}/design/incoming'
+
+tasks:
+  pull:
+    desc: 'Pull a Claude Design share link into design/incoming (URL=...). Links are short-lived — pull promptly.'
+    requires:
+      vars: [URL]
+    cmds:
+      - mkdir -p '{{.INCOMING}}'
+      # Extract only the bundle's project/ subtree, stripping the slug/project prefix.
+      - curl -fsSL '{{.URL}}' | tar xz -C '{{.INCOMING}}' --strip-components=2 --wildcards '*/project/*'
+      - printf '%s' '{{.URL}}' > '{{.INCOMING}}/.source-url'
+      - 'echo "pulled → {{.INCOMING}} (run: task design:candidates)"'
+
+  candidates:
+    desc: List design cards safe to implement (archived ones excluded)
+    dir: '{{.FE}}'
+    cmds:
+      - bun run scripts/design/candidates.ts
+
+  link:
+    desc: 'Print the Claude Design share link for a file/card to echo for approval (task design:link -- <path|key>)'
+    dir: '{{.FE}}'
+    cmds:
+      - bun run scripts/design/link.ts {{.CLI_ARGS}}
+
+  shot:
+    desc: 'Screenshot design vs app for a card (task design:shot -- <card> [--mode component|fixtures|live] | --all)'
+    dir: '{{.FE}}'
+    cmds:
+      - bun run scripts/design/shot.ts {{.CLI_ARGS}}
+
+  tokens:
+    desc: Check design tokens in the manifest against src/index.css
+    dir: '{{.FE}}'
+    cmds:
+      - bun run scripts/design/tokens.ts
+
+  browser:
+    desc: Install the Playwright Chromium build used by design:shot
+    dir: '{{.FE}}'
+    cmds:
+      - bunx playwright install chromium

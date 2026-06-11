@@ -29,4 +29,15 @@ if [ ! -f "$ts/hdddb/data/generated/hdddb.ts" ]; then
   (cd "$ts/hdddb" && bun run scripts/build.ts)
 fi
 
+# Report Chromium readiness for the design → code screenshot loop (task
+# design:shot). We do NOT run `playwright install` — its CDN is blocked by the
+# cloud network policy, and the cloud image bakes a browser at
+# PLAYWRIGHT_BROWSERS_PATH. This is informational only; never fail the session.
+pw_root="${PLAYWRIGHT_BROWSERS_PATH:-/opt/pw-browsers}"
+if [ -e "$pw_root/chromium" ] || ls -d "$pw_root"/chromium-* >/dev/null 2>&1; then
+  echo "session-start: chromium present at $pw_root (design:shot ready)"
+else
+  echo "session-start: no chromium under $pw_root — design:shot needs a browser baked into the env image"
+fi
+
 exit 0

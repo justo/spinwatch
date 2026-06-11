@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { Tooltip } from 'react-tooltip'
 import { TimeFormatProvider } from './hooks/useTimeFormat'
@@ -15,6 +15,10 @@ import Settings      from './pages/Settings'
 import ProbeSettings from './pages/ProbeSettings'
 import Debug         from './pages/Debug'
 import Logs          from './pages/Logs'
+
+// Dev-only component gallery for the design → code screenshot loop. Lazy +
+// DEV-guarded so it is excluded from production builds.
+const Preview = import.meta.env.DEV ? lazy(() => import('./pages/Preview')) : null
 
 export default function App() {
   useSseConnection()
@@ -44,6 +48,9 @@ export default function App() {
               {/* Unlisted routes — reachable by URL, not in nav */}
               <Route path="/events"     element={<Events />}    />
               <Route path="/debug"      element={<Debug />}     />
+              {Preview && (
+                <Route path="/preview" element={<Suspense fallback={null}><Preview /></Suspense>} />
+              )}
             </Routes>
           </div>
         </div>

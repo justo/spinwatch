@@ -7,7 +7,12 @@ task build          # build all services
 task test           # test all services
 task dev            # start web + frontend with hot reload
 task infra:deploy   # build images and ship to TrueNAS
+task design:shot -- <card>   # design-vs-app screenshot loop (see docs/DESIGN_WORKFLOW.md)
 ```
+
+Bringing Claude Design output into the app is a repeatable, component-by-component
+loop — pull the share link, screenshot design vs app at matching viewports, edit,
+re-shoot. See **`docs/DESIGN_WORKFLOW.md`**.
 
 Per-service commands, key files, and env vars are in subdirectory CLAUDE.md files (`probe/`, `ts/web/`, `ts/frontend/`).
 
