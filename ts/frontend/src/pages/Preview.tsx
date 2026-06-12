@@ -1,5 +1,5 @@
 // Dev-only component gallery for the design → code screenshot loop. Renders each
-// registry entry tagged with `data-shot` so scripts/design/shot.ts can capture
+// registry entry tagged with `data-shot` so scripts/design/screenshots.ts can capture
 // it in isolation. Registered as a lazy, DEV-guarded route in App.tsx, so it is
 // excluded from production builds. Not linked in the nav — reach it at /preview.
 import { registry } from '../preview/registry'

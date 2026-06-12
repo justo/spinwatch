@@ -10,8 +10,8 @@ import { resolve } from 'node:path'
 export const DESIGN_DIR =
   process.env.SW_DESIGN_DIR ?? resolve(process.cwd(), '../../design/incoming')
 
-export const SHOTS_DIR =
-  process.env.SW_SHOTS_DIR ?? resolve(process.cwd(), '../../design/shots')
+export const SCREENSHOTS_DIR =
+  process.env.SW_SCREENSHOTS_DIR ?? resolve(process.cwd(), '../../design/screenshots')
 
 export interface Card {
   /** stable lookup key, e.g. "badges", "card", "colors-state" */

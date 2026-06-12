@@ -1,24 +1,24 @@
 // Screenshot harness for the design → code loop. For a given component card it
 // captures the DESIGN side (the bundle's own preview/*.html, rendered from
 // file://) and the APP side (our React component, rendered in isolation at
-// /preview), both at the card's manifest viewport, into design/shots/<key>/.
+// /preview), both at the card's manifest viewport, into design/screenshots/<key>/.
 // The agent then reads design.png next to app.png and edits until they match.
 //
-//   bun run scripts/design/shot.ts <card> [--mode component|fixtures|live]
-//   bun run scripts/design/shot.ts --all
+//   bun run scripts/design/screenshots.ts <card> [--mode component|fixtures|live]
+//   bun run scripts/design/screenshots.ts --all
 //
 // Modes:
 //   component (default) — app component rendered standalone at /preview, no backend
 //   fixtures            — full screen at its route with /api stubbed from fixtures/
 //   live                — full screen at its route against a real dev server
 //
-// Env: SW_APP_URL (default http://localhost:5173), SW_DESIGN_DIR, SW_SHOTS_DIR.
+// Env: SW_APP_URL (default http://localhost:5173), SW_DESIGN_DIR, SW_SCREENSHOTS_DIR.
 import { chromium, type Browser, type Page } from 'playwright'
 import { mkdirSync, readdirSync } from 'node:fs'
 import { existsSync, readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { resolve, join } from 'node:path'
-import { DESIGN_DIR, SHOTS_DIR, activeCards, findCard, type Card } from './manifest.ts'
+import { DESIGN_DIR, SCREENSHOTS_DIR, activeCards, findCard, type Card } from './manifest.ts'
 
 const APP_URL = (process.env.SW_APP_URL ?? 'http://localhost:5173').replace(/\/$/, '')
 const DEFAULT_VP = { width: 1200, height: 800 }
@@ -110,13 +110,13 @@ async function shotApp(page: Page, card: Card, outDir: string, mode: Mode) {
 }
 
 async function captureCard(browser: Browser, card: Card, mode: Mode) {
-  const outDir = join(SHOTS_DIR, card.key)
+  const outDir = join(SCREENSHOTS_DIR, card.key)
   mkdirSync(outDir, { recursive: true })
   const page = await browser.newPage()
   try {
     await shotDesign(page, card, outDir)
     await shotApp(page, card, outDir, mode)
-    console.log(`  ✓ ${card.key.padEnd(18)} → design/shots/${card.key}/`)
+    console.log(`  ✓ ${card.key.padEnd(18)} → design/screenshots/${card.key}/`)
   } finally {
     await page.close()
   }
@@ -132,12 +132,12 @@ async function main() {
     if (!c) { console.error(`no card "${key}". Try: bun run scripts/design/candidates.ts`); process.exit(1) }
     cards = [c]
   } else {
-    console.error('usage: shot.ts <card> [--mode component|fixtures|live] | --all')
+    console.error('usage: screenshots.ts <card> [--mode component|fixtures|live] | --all')
     process.exit(1)
   }
 
   const executablePath = resolveBrowser()
-  console.log(`design:shot — mode=${mode}, app=${APP_URL}, ${cards.length} card(s)`)
+  console.log(`design:screenshots — mode=${mode}, app=${APP_URL}, ${cards.length} card(s)`)
   console.log(`  browser: ${executablePath ?? '(playwright default)'}`)
   const browser = await chromium.launch({ executablePath })
   try {
@@ -145,7 +145,7 @@ async function main() {
   } finally {
     await browser.close()
   }
-  console.log(`done → ${SHOTS_DIR}`)
+  console.log(`done → ${SCREENSHOTS_DIR}`)
 }
 
 main().catch(e => { console.error(e); process.exit(1) })

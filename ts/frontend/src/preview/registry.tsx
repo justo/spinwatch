@@ -1,7 +1,7 @@
 // Component preview registry for the design → code loop. Each entry renders one
 // app component in isolation, keyed to match a design card in the bundle's
-// manifest (preview/<key>.html). `task design:shot -- <key>` screenshots the
-// element tagged `data-shot="<key>"` here next to the design original, so drift
+// manifest (preview/<key>.html). `scripts/design/screenshots.ts <key>` captures
+// the element tagged `data-shot="<key>"` here next to the design original, so drift
 // is visible side-by-side. Add an entry per component as you bring it onto the
 // design system — this is preview scaffolding, not production wiring.
 import type { ReactNode } from 'react'

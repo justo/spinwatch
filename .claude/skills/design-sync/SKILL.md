@@ -58,9 +58,9 @@ bun run scripts/design/candidates.ts
 4. Start the app and shoot the pair:
    ```bash
    task front:dev &                            # serves :5173 (component mode needs no backend)
-   bun run scripts/design/shot.ts <card>       # → design/shots/<card>/{design,app}.png
+   bun run scripts/design/screenshots.ts <card>   # → design/screenshots/<card>/{design,app}.png
    ```
-5. **Read both PNGs** (`design/shots/<card>/design.png` and `app.png`), describe
+5. **Read both PNGs** (`design/screenshots/<card>/design.png` and `app.png`), describe
    the drift, then edit the component and/or `ts/frontend/src/index.css` to close
    it. Re-run the shot and repeat until they match.
 6. Keep tokens honest: `bun run scripts/design/tokens.ts` should report zero drift.
@@ -84,10 +84,10 @@ bun run scripts/design/candidates.ts
 
 ## Environment
 
-`shot.ts` needs Chromium and renders the design previews from `file://`.
+`screenshots.ts` needs Chromium and renders the design previews from `file://`.
 
 - **Cloud (Claude Code on the web):** the image bakes a browser at
-  `PLAYWRIGHT_BROWSERS_PATH` (`/opt/pw-browsers`); `shot.ts` auto-detects it. Never
+  `PLAYWRIGHT_BROWSERS_PATH` (`/opt/pw-browsers`); `screenshots.ts` auto-detects it. Never
   run `playwright install` — its CDN is blocked by the network policy.
 - **Local — WSL (Ubuntu under Windows) or macOS:** there's no baked browser, so
   install one **once**:
@@ -96,7 +96,7 @@ bun run scripts/design/candidates.ts
   bunx playwright install chromium          # macOS
   bunx playwright install --with-deps chromium   # WSL/Linux (pulls system libs via apt; needs sudo)
   ```
-  `shot.ts` falls back to Playwright's installed Chromium automatically. Override
+  `screenshots.ts` falls back to Playwright's installed Chromium automatically. Override
   the binary anytime with `SW_CHROMIUM=/path/to/chrome`.
 - Run Claude Code (and these scripts) **inside** WSL, not native Windows — the
   scripts assume a Unix shell with `tar`. The dev server and the screenshot

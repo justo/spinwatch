@@ -20,11 +20,11 @@ bun run scripts/design/pull.ts '<share-link>'    # fetch + extract the bundle
 bun run scripts/design/candidates.ts             # list cards safe to implement
 bun run scripts/design/link.ts <card|path>       # print link to echo for sign-off
 task front:dev &                                 # serve the app (:5173)
-bun run scripts/design/shot.ts <card>            # design.png + app.png for one card
+bun run scripts/design/screenshots.ts <card>            # design.png + app.png for one card
 bun run scripts/design/tokens.ts                 # token table vs src/index.css
 ```
 
-Output lands in `design/shots/<card>/{design,app}.png` (gitignored). Open the two
+Output lands in `design/screenshots/<card>/{design,app}.png` (gitignored). Open the two
 PNGs side-by-side, edit the component / `src/index.css`, re-run the shot, repeat
 until they match.
 
@@ -52,7 +52,7 @@ whole design system, which `pull.ts` fetches (bun `fetch`) and extracts (system
 
 ## The two sides of a shot
 
-`shot.ts <card>` writes `design/shots/<card>/`:
+`screenshots.ts <card>` writes `design/screenshots/<card>/`:
 
 - `design.png` — the bundle's `preview/<card>.html` rendered from `file://` at the
   manifest viewport.
@@ -73,7 +73,7 @@ entry whose `key` matches the design card (e.g. `badges` ↔ `preview/badges.htm
 { key: 'table', label: 'Drive table', node: <DriveTable rows={SAMPLE} /> }
 ```
 
-Then `bun run scripts/design/shot.ts table` captures both sides. The route is lazy
+Then `bun run scripts/design/screenshots.ts table` captures both sides. The route is lazy
 + `import.meta.env.DEV`-guarded, so it never ships in production builds.
 
 ## Approval gate
@@ -88,7 +88,7 @@ the exact file with whoever owns the design.
 The loop needs Chromium and renders the design previews from `file://`.
 
 - **Cloud (Claude Code on the web):** the image bakes a browser at
-  `PLAYWRIGHT_BROWSERS_PATH` (`/opt/pw-browsers`). `shot.ts` auto-detects it (newest
+  `PLAYWRIGHT_BROWSERS_PATH` (`/opt/pw-browsers`). `screenshots.ts` auto-detects it (newest
   build first) and is version-agnostic — whatever Chromium the env ships is used
   via `executablePath`, so the `playwright` npm version need not match the browser
   build. We **never** run `playwright install` here — its CDN
@@ -100,7 +100,7 @@ The loop needs Chromium and renders the design previews from `file://`.
   bunx playwright install chromium                # macOS
   bunx playwright install --with-deps chromium    # WSL/Linux (system libs via apt; sudo)
   ```
-  `shot.ts` then falls back to Playwright's installed Chromium automatically.
+  `screenshots.ts` then falls back to Playwright's installed Chromium automatically.
   Override the binary with `SW_CHROMIUM=/path/to/chrome`.
 - Run Claude Code and these scripts **inside WSL**, not native Windows — they
   assume a Unix shell with `tar`. Dev server + screenshot browser both live in WSL
@@ -112,7 +112,7 @@ The loop needs Chromium and renders the design previews from `file://`.
 
 ## Files
 
-- `ts/frontend/scripts/design/{manifest,pull,shot,tokens,candidates,link}.ts`
+- `ts/frontend/scripts/design/{manifest,pull,screenshots,tokens,candidates,link}.ts`
 - `.claude/skills/design-sync/SKILL.md` (the `/design-sync` entry point)
 - `ts/frontend/src/preview/registry.tsx`, `src/pages/Preview.tsx` (`/preview` route)
-- `design/incoming/` (pulled bundle) and `design/shots/` (output) — both gitignored
+- `design/incoming/` (pulled bundle) and `design/screenshots/` (output) — both gitignored
