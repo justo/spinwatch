@@ -9,6 +9,12 @@ task dev            # start web + frontend with hot reload
 task infra:deploy   # build images and ship to TrueNAS
 ```
 
+Bringing Claude Design output into the app is a repeatable, component-by-component
+loop — pull the share link, screenshot design vs app at matching viewports, edit,
+re-shoot. Invoke the **`design-sync` skill**: `/design-sync <share-link>
+[component|page]`. Mechanics and the underlying `scripts/design/*` are documented
+in **`docs/DESIGN_WORKFLOW.md`**.
+
 Per-service commands, key files, and env vars are in subdirectory CLAUDE.md files (`probe/`, `ts/web/`, `ts/frontend/`).
 
 ## Architecture
