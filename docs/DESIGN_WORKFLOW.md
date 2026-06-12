@@ -7,6 +7,11 @@ same viewport so drift is visible side-by-side. Works in Claude Code on the web
 
 ## TL;DR
 
+Fastest path: invoke **`/design-sync <share-link> [component|page]`** (the
+`design-sync` skill) — it runs the pull, lists candidates, and either implements
+the component/page you name or proposes a prioritized task list. The raw commands
+behind it:
+
 ```bash
 task design:pull URL='<claude-design-share-link>'   # fetch the bundle
 task design:candidates                              # list cards safe to implement

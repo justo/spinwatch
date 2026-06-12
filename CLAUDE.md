@@ -12,7 +12,8 @@ task design:shot -- <card>   # design-vs-app screenshot loop (see docs/DESIGN_WO
 
 Bringing Claude Design output into the app is a repeatable, component-by-component
 loop — pull the share link, screenshot design vs app at matching viewports, edit,
-re-shoot. See **`docs/DESIGN_WORKFLOW.md`**.
+re-shoot. Invoke **`/design-sync <share-link> [component|page]`** to start, or see
+**`docs/DESIGN_WORKFLOW.md`** for the underlying `task design:*` commands.
 
 Per-service commands, key files, and env vars are in subdirectory CLAUDE.md files (`probe/`, `ts/web/`, `ts/frontend/`).
 
