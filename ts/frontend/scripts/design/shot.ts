@@ -73,7 +73,7 @@ function parseArgs() {
 async function shotDesign(page: Page, card: Card, outDir: string) {
   const file = resolve(DESIGN_DIR, card.path)
   if (!existsSync(file)) {
-    console.warn(`  · design page missing: ${card.path} (run task design:pull?)`)
+    console.warn(`  · design page missing: ${card.path} (run scripts/design/pull.ts?)`)
     return
   }
   await page.setViewportSize(card.viewport ?? DEFAULT_VP)
@@ -129,7 +129,7 @@ async function main() {
     cards = activeCards().filter(c => c.group === 'Components')
   } else if (key) {
     const c = findCard(key)
-    if (!c) { console.error(`no card "${key}". Try: task design:candidates`); process.exit(1) }
+    if (!c) { console.error(`no card "${key}". Try: bun run scripts/design/candidates.ts`); process.exit(1) }
     cards = [c]
   } else {
     console.error('usage: shot.ts <card> [--mode component|fixtures|live] | --all')

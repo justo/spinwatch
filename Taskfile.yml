@@ -4,7 +4,6 @@ includes:
   probe: ./probe/Taskfile.yml
   web:   ./ts/web/Taskfile.yml
   front: ./ts/frontend/Taskfile.yml
-  design: ./ts/frontend/Taskfile.design.yml
   hdddb: ./ts/hdddb/Taskfile.yml
   infra: ./infra/Taskfile.yml
 

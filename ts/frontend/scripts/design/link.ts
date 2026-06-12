@@ -1,13 +1,13 @@
 // Prints the Claude Design share link focused on a specific bundle file, so it
 // can be echoed to the user for sign-off BEFORE any code is written against that
-// design. `task design:pull` records the original share URL in
-// design/incoming/.source-url; this swaps its ?open_file= for the given path.
+// design. pull.ts records the original share URL in design/incoming/.source-url;
+// this swaps its ?open_file= for the given path.
 //
 //   bun run scripts/design/link.ts ui_kits/spinwatch/index.html
 //   bun run scripts/design/link.ts badges          # resolves a card key → path
 //
 // NOTE: Claude Design share links are short-lived. If the printed link 404s,
-// regenerate a fresh share link and re-run `task design:pull`.
+// regenerate a fresh share link and re-run scripts/design/pull.ts.
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { DESIGN_DIR, findCard } from './manifest.ts'
@@ -28,7 +28,7 @@ function main() {
   if (!src) {
     console.log(`(no share URL recorded — design/incoming/.source-url missing)`)
     console.log(`focus file: ${path}`)
-    console.log(`run: task design:pull URL='<share-link>' to record it`)
+    console.log(`run: bun run scripts/design/pull.ts '<share-link>' to record it`)
     return
   }
   const u = new URL(src)

@@ -1,5 +1,5 @@
 // Shared helpers for the design-sync scripts. Reads the design bundle that
-// `task design:pull` extracts into design/incoming/, including the canvas's own
+// pull.ts extracts into design/incoming/, including the canvas's own
 // machine-readable manifest (_ds_manifest.json) which carries every preview
 // card's path + viewport, and the full design-token table.
 import { readFileSync } from 'node:fs'
