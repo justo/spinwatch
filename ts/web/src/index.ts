@@ -2,6 +2,8 @@ import { Hono } from 'hono'
 import { serveStatic } from 'hono/bun'
 import { openDb } from './db'
 import { apiRoutes } from './routes/api'
+import { authRoutes } from './routes/auth'
+import { initAuth, authMiddleware } from './auth'
 import { EventStream } from './stream'
 import { probeClientFromEnv } from './poller/probe-client'
 import { startPoller } from './poller/loop'
@@ -30,9 +32,17 @@ if (probe) {
   console.warn('PROBE_SOCKET / PROBE_TCP_URL not set — poll loop disabled (read-only mode)')
 }
 
+const auth = await initAuth()
+
 const app = new Hono()
 app.get('/health', c => c.text('ok'))
+// Auth endpoints are public; everything else under /api requires a session
+// or API token (no-op when auth is disabled).
+app.route('/api/auth', authRoutes(auth))
+app.use('/api/*', authMiddleware(auth))
 app.route('/api', apiRoutes(db, stream, probe))
+// Static SPA assets stay public so the login page itself can load; the app
+// gates its own data behind /api/auth/status.
 app.use('*', serveStatic({ root: './public' }))
 // SPA fallback: serve index.html for any unmatched GET (browser navigation)
 app.get('*', () => new Response(Bun.file('./public/index.html')))

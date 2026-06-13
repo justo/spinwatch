@@ -1,6 +1,7 @@
 import { NavLink } from 'react-router-dom'
 import { useDaemonStatus } from '../hooks/useDaemonStatus'
 import { useSystemInfo } from '../hooks/useSystemInfo'
+import { useAuth } from '../hooks/useAuth'
 
 type IconName = 'dashboard' | 'drives' | 'timeline' | 'settings' | 'logs' | 'debug'
 
@@ -86,6 +87,8 @@ export function Sidebar({ open = false, onNavigate }: SidebarProps) {
   const status = useDaemonStatus()
   const online = status?.online === true
   const sysInfo = useSystemInfo()
+  const { status: authStatus, logout } = useAuth()
+  const showSignOut = authStatus?.enabled && authStatus.authenticated
 
   return (
     <aside className={'sw-sidebar' + (open ? ' is-open' : '')}>
@@ -110,6 +113,15 @@ export function Sidebar({ open = false, onNavigate }: SidebarProps) {
       </nav>
 
       <div className="sw-sidebar-foot">
+        {showSignOut && (
+          <button
+            type="button"
+            className="sw-btn sw-btn--ghost sw-signout"
+            onClick={() => { logout(); onNavigate?.() }}
+          >
+            Sign out{authStatus?.user ? ` · ${authStatus.user}` : ''}
+          </button>
+        )}
         {sysInfo?.hostname && <div className="sw-host-line">{sysInfo.hostname}</div>}
         {sysInfo?.os_version && <div className="sw-host-line sw-host-line--dim">{sysInfo.os_version}</div>}
         {sysInfo && (
