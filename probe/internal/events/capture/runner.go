@@ -13,7 +13,6 @@ import (
 // Runner manages a fanotify listener and populates a Buffer with events.
 type Runner struct {
 	buf        *events.Buffer
-	discoverFn func() map[string]string // mountpoint → ZFS dataset
 	attributor *attribution.Attributor
 	log        *slog.Logger
 
@@ -29,14 +28,17 @@ type Runner struct {
 	lastAt   time.Time
 }
 
-// NewRunner creates a Runner. discoverFn is called periodically to refresh the
-// mountpoint→dataset table; its keys are the fanotify watch paths.
-// Pass nil attributor to disable process attribution.
-func NewRunner(buf *events.Buffer, discoverFn func() map[string]string, attributor *attribution.Attributor, log *slog.Logger) *Runner {
+// NewRunner creates a Runner. mountTable is the startup-discovered
+// mountpoint→dataset table; its keys are the fanotify watch paths. The table
+// is fixed for the Runner's lifetime — pool or mount changes require an app
+// restart. Pass nil attributor to disable process attribution.
+func NewRunner(buf *events.Buffer, mountTable map[string]string, attributor *attribution.Attributor, log *slog.Logger) *Runner {
 	if attributor == nil {
 		attributor = attribution.NewAttributor(nil)
 	}
-	return &Runner{buf: buf, discoverFn: discoverFn, attributor: attributor, log: log}
+	r := &Runner{buf: buf, attributor: attributor, log: log}
+	r.setMountTable(mountTable)
+	return r
 }
 
 // Name identifies the sensor in logs (satisfies the probe's sensor contract).

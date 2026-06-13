@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"sort"
 	"strings"
 	"time"
 	"unsafe"
@@ -27,7 +26,6 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	defer unix.Close(fd)
 
-	r.setMountTable(r.discoverFn())
 	r.applyPaths(fd, r.WatchPaths())
 
 	epfd, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)
@@ -44,35 +42,10 @@ func (r *Runner) Run(ctx context.Context) error {
 
 	buf := make([]byte, 4096*16)
 	epevents := make([]unix.EpollEvent, 8)
-	rediscoverCh := make(chan struct{}, 1)
-	go func() {
-		for ctx.Err() == nil {
-			r.watchMountInfo(ctx, rediscoverCh, "/proc/self/mountinfo")
-			if ctx.Err() != nil {
-				return
-			}
-			r.log.Warn("mountinfo watcher exited unexpectedly, restarting in 30s")
-			select {
-			case <-time.After(30 * time.Second):
-			case <-ctx.Done():
-			}
-		}
-	}()
 
 	for {
 		if ctx.Err() != nil {
 			return nil
-		}
-
-		select {
-		case <-rediscoverCh:
-			newTable := r.discoverFn()
-			if !pathsEqual(r.WatchPaths(), mountpointKeys(newTable)) {
-				r.log.Info("mount table changed, resubscribing fanotify watches")
-				r.setMountTable(newTable)
-				r.applyPaths(fd, r.WatchPaths())
-			}
-		default:
 		}
 
 		n, err := unix.EpollWait(epfd, epevents, 250)
@@ -96,58 +69,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 }
 
-// watchMountInfo polls the file at path (normally /proc/self/mountinfo) and sends
-// on ch whenever the mount table changes. Returns on ctx cancellation or poll error.
-func (r *Runner) watchMountInfo(ctx context.Context, ch chan<- struct{}, path string) {
-	f, err := os.Open(path)
-	if err != nil {
-		r.log.Warn("mountinfo watcher: cannot open — mount changes will not trigger rediscovery", "err", err)
-		return
-	}
-	defer f.Close()
-
-	pfd := []unix.PollFd{{Fd: int32(f.Fd()), Events: unix.POLLPRI}}
-	for {
-		if ctx.Err() != nil {
-			return
-		}
-		n, err := unix.Poll(pfd, 250)
-		if err != nil {
-			if err == unix.EINTR {
-				continue
-			}
-			r.log.Warn("mountinfo watcher: poll error", "err", err)
-			return
-		}
-		if n == 0 {
-			continue
-		}
-		select {
-		case ch <- struct{}{}:
-		default:
-		}
-	}
-}
-
-// pathsEqual reports whether a and b contain the same strings (order-independent).
-func pathsEqual(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	as := append([]string(nil), a...)
-	bs := append([]string(nil), b...)
-	sort.Strings(as)
-	sort.Strings(bs)
-	for i := range as {
-		if as[i] != bs[i] {
-			return false
-		}
-	}
-	return true
-}
-
-// applyPaths marks each path on the fanotify fd. FAN_MARK_FILESYSTEM is idempotent
-// for already-watched filesystems, so this is safe to call on each rediscovery.
+// applyPaths marks each path on the fanotify fd, once at Run start.
 func (r *Runner) applyPaths(fd int, paths []string) {
 	if len(paths) == 0 {
 		r.log.Warn("fanotify: no watch paths — attribution will be empty until paths are available")
