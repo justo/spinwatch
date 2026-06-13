@@ -3,6 +3,7 @@ import { PALETTES, DEFAULT_PALETTE_KEY, POWER_STATE_KEYS } from '../../lib/power
 import { calcStats } from '../../lib/bucketize'
 import { PaletteContext, HoverContext } from './context'
 import { TimelineBar } from './TimelineBar'
+import { TimeAxis } from './TimeAxis'
 import { StateBadge } from './StateBadge'
 import { WakeDots } from './WakeDots'
 import type { PoolGroup } from './types'
@@ -25,14 +26,6 @@ function Legend() {
           <span>{PALETTES[DEFAULT_PALETTE_KEY][key].label}</span>
         </div>
       ))}
-    </div>
-  )
-}
-
-function TimeAxis({ inset = 0 }: { inset?: number }) {
-  return (
-    <div className="ds-axis" style={{ paddingLeft: inset }}>
-      <span>−24h</span><span>−18h</span><span>−12h</span><span>−6h</span><span>NOW</span>
     </div>
   )
 }

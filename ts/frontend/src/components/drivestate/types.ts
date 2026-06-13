@@ -1,4 +1,5 @@
 import type { PowerState } from '../../lib/powerStates'
+import type { WakeEvent } from '../../api'
 
 export interface DriveSeries {
   id: number
@@ -7,6 +8,10 @@ export interface DriveSeries {
   model: string | null
   series: PowerState[]
   current: PowerState
+  // Wake events for this drive within the window, for the Timeline event log's
+  // process attribution. The Dashboard ignores this; the per-drive history page
+  // matches each event against the drive's awake runs.
+  wakeEvents: WakeEvent[]
 }
 
 export interface WakeDot {

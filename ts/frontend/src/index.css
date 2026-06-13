@@ -1234,6 +1234,60 @@ a:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; border-
 .tlx-timeline { padding: var(--sp-3) var(--sp-3) var(--sp-2); }
 .is-nodata { background: var(--tier-nodata-hatch); }
 
+/* Toolbar above the per-drive stack: title, summary, expand/collapse-all. */
+.tlx-toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.tlx-toolbar-meta { font-family: var(--font-mono); font-size: 10px; color: var(--fg-3); }
+.tlx-toolbar-btn {
+  margin-left: auto;
+  font-family: var(--font-mono); font-size: 10px;
+  letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--fg-2); background: var(--ink-2);
+  border: 1px solid var(--ink-4); border-radius: var(--r-sm);
+  padding: 4px 10px; cursor: pointer;
+  transition: background var(--dur-fast), color var(--dur-fast);
+}
+.tlx-toolbar-btn:hover { background: var(--ink-3); color: var(--fg-1); }
+
+/* Per-pool grouping inside the stack. */
+.tlx-pool { display: flex; flex-direction: column; gap: var(--sp-3); }
+.tlx-pool-label { display: flex; align-items: center; gap: 10px; }
+.tlx-pool-name { color: var(--accent); }
+.tlx-pool-meta { font-family: var(--font-mono); font-size: 10px; color: var(--fg-3); letter-spacing: 0.04em; text-transform: uppercase; }
+.tlx-pool-rule { flex: 1; height: 1px; background: var(--ink-3); }
+
+.tlx-caret { flex-shrink: 0; color: var(--fg-3); transition: transform 150ms var(--ease-out); }
+
+/* Collapsible event log. The body scrolls once the run count gets long. */
+.tlx-events { border-top: 1px dashed var(--ink-3); }
+.tlx-events-head { display: flex; align-items: center; justify-content: space-between; padding: 7px var(--sp-3); }
+.tlx-events-meta { font-family: var(--font-mono); font-size: 10px; color: var(--fg-3); }
+.tlx-events-body { max-height: 248px; overflow-y: auto; border-top: var(--border-1); background: var(--ink-0); }
+
+.tlx-ev {
+  display: grid;
+  grid-template-columns: 116px 10px 92px 60px 1fr;
+  align-items: center; gap: 0 10px;
+  padding: 4px var(--sp-3);
+  font-family: var(--font-mono); font-size: 11px;
+}
+.tlx-ev:hover { background: var(--ink-2); }
+.tlx-ev + .tlx-ev { border-top: 1px solid color-mix(in oklab, var(--ink-3) 55%, transparent); }
+.tlx-ev--empty { display: block; padding: 10px var(--sp-3); color: var(--fg-3); }
+.tlx-ev-time { display: flex; align-items: center; gap: 6px; color: var(--fg-3); white-space: nowrap; letter-spacing: 0.01em; }
+.tlx-ev-clock { color: var(--fg-2); }
+.tlx-ev-now {
+  font-size: 8px; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--ink-0); background: var(--accent);
+  border-radius: 2px; padding: 0 4px; line-height: 13px;
+}
+.tlx-ev-swatch { width: 10px; height: 10px; border-radius: 2px; }
+.tlx-ev-label { letter-spacing: 0.06em; font-weight: 500; white-space: nowrap; }
+.tlx-ev-dur { color: var(--fg-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tlx-ev-attr { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; color: var(--fg-2); }
+.tlx-ev-proc { color: var(--fg-1); font-weight: 500; flex-shrink: 0; }
+.tlx-ev-cmd { color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; }
+.tlx-ev-unknown { color: var(--fg-3); border: 1px dashed var(--ink-4); border-radius: var(--r-sm); padding: 0 6px; letter-spacing: 0.02em; }
+
 /* ── Responsive ──────────────────────────────────────────
  * The shell is a fixed 220px sidebar + fluid main at desktop
  * widths. Below 768px the sidebar becomes an off-canvas drawer
