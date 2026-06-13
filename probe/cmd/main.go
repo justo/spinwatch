@@ -67,12 +67,27 @@ func main() {
 		log.Info("container name resolution disabled — docker socket not found", "socket", dockerSocket)
 	}
 
+	// Pool topology is discovered exactly once, here. blkid raw-probes every
+	// block device (~MBs of block reads per run), so it must never sit on a
+	// poll path. Pool changes while the probe runs are unsupported: stale
+	// state fails naturally (smartctl errors, dead watch paths) — restart the
+	// app after changing pools.
+	pools := drives.DiscoverPools()
+	if len(pools) == 0 && len(allowlist) == 0 {
+		log.Error("no ZFS member devices found at startup and no DEVICES allowlist set — restart the probe once pools are imported")
+		logCloser.Close()
+		os.Exit(1)
+	}
+	datasets := drives.DiscoverDatasets(pools)
+	poolNames := drives.PoolNames(pools)
+	log.Info("pool discovery complete (startup only)", "pools", poolNames, "member_devices", len(pools), "datasets", len(datasets))
+
 	buf := events.NewBuffer(bufCap)
 	attributor := attribution.NewAttributor(resolver)
-	runner := capture.NewRunner(buf, drives.DiscoverDatasets, attributor, log)
+	runner := capture.NewRunner(buf, datasets, attributor, log)
 
 	zfsStore := zfs.NewActivityStore(0)
-	zfsSensor := zfs.NewSensor(zfsStore, drives.DiscoverPoolNames, log)
+	zfsSensor := zfs.NewSensor(zfsStore, func() []string { return poolNames }, log)
 
 	for _, s := range []sensor{runner, zfsSensor} {
 		s := s
@@ -93,7 +108,7 @@ func main() {
 		drives.Inventory,
 		drives.Standby,
 		drives.ReadAttrs,
-		drives.DiscoverPools,
+		func() map[string]string { return pools },
 		apiKey,
 		debugPort,
 		logLevel,

@@ -10,7 +10,7 @@ go build ./cmd
 | File | Purpose |
 |---|---|
 | `internal/drives/smartctl.go` | smartctl wrapper — State(), Inventory() |
-| `internal/drives/pool.go` | blkid + zfs mount — DiscoverPools(), DiscoverDatasets() (mountpoint→dataset), DiscoverWatchPaths() |
+| `internal/drives/pool.go` | blkid + zfs mount — DiscoverPools(), DiscoverDatasets() (mountpoint→dataset), PoolNames(). Run once at startup only (blkid raw-probes every block device); pool changes require an app restart |
 | `internal/events/buffer.go` | Sliding event window (fixed-capacity circular buffer) + Event shape |
 | `internal/events/capture/fanotify_linux.go` | fanotify listener (CAP_SYS_ADMIN); runner.go holds the mount table |
 | `internal/events/attribution/attribution.go` | Attribute(pid) → full process identity |

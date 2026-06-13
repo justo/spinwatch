@@ -51,7 +51,7 @@ Watch paths are derived automatically — not user-configurable:
 2. `zfs list -H -r -o mountpoint <pool>` returns every dataset mount point.
 3. The probe watches all discovered mount points with fanotify.
 
-Discovery runs on startup and refreshes each poll cycle to pick up new datasets.
+Discovery runs once at probe startup. Pool or dataset changes while the app is running are unsupported — restart the app to pick them up. (`blkid` raw-probes every block device on the system, so it must never run on a poll path: it inflates container block-I/O accounting and can wake or hold awake standby drives.)
 
 ### Wake attribution
 
@@ -64,7 +64,7 @@ On wake detection at time T:
 
 - Drives are discovered via `blkid` (ZFS pool membership) and optionally a static `DEVICES` allowlist.
 - Non-rotational devices are excluded automatically.
-- Discovery runs at startup and on each poll cycle.
+- Discovery runs once at startup; the probe exits with an error if it finds no pools and no allowlist is set. Changing pools requires an app restart.
 
 ---
 

@@ -93,6 +93,12 @@ export function startPoller(opts: PollerOptions): PollerHandle {
   let stopped = false
   let watchPaths: string[] = []
   let mountTable: Record<string, string> = {}
+  // Pools abandoned after a topology change was detected mid-session (a drive
+  // swapped under a live device path). Once a pool is here we stop writing any
+  // of its devices' state until the app is restarted — the supported recovery
+  // for pool changes (see #80/#81). Keyed by pool name, or `dev:<path>` for
+  // pool-less (allowlist) devices.
+  const abandonedPools = new Set<string>()
   // Coverage session for this poll-loop lifetime. Opened once the probe is
   // reachable and we begin observing; the heartbeat keeps last_seen_at fresh so
   // a hard kill still bounds coverage to within one ping interval. See #61.
@@ -222,6 +228,27 @@ export function startPoller(opts: PollerOptions): PollerHandle {
     const now = new Date()
 
     for (const d of drives) {
+      const pk = poolKeyOf(d.pool, d.device)
+
+      // Topology safety. Pool discovery is frozen at probe startup (#80/#81), so
+      // a drive hot-swapped into a live /dev/sdX path keeps the old path's pool
+      // and is reported with the *new* drive's serial. Writing it would open a
+      // second membership for the path and mix two drives' history under one
+      // disk_id — silent DB corruption. When the serial behind a path changes
+      // mid-session, abandon the whole pool: log it and stop monitoring until an
+      // operator restarts the app.
+      if (abandonedPools.has(pk)) continue
+      if (tracker.swappedSerial(d.device, d.serial || '')) {
+        abandonedPools.add(pk)
+        tracker.forget(d.device)
+        log.error('drive identity changed under a live device path — pool monitoring stopped until restart', {
+          device: d.device, pool: d.pool ?? null, serial: d.serial || null,
+        })
+        // TODO(alerts): surface as a user-facing alert once the alerts endpoint
+        // exists (frontend AlertList is still static placeholder data).
+        continue
+      }
+
       try {
         registerDisk(opts.db, {
           device: d.device,
@@ -436,6 +463,13 @@ function wakeStreamPayload(
     attribution_source:     primary?.source         ?? null,
     attribution_confidence: primary?.confidence     ?? null,
   }
+}
+
+// poolKeyOf keys the abandoned-pool set. Real pools key by name so every device
+// in the pool is halted together; pool-less (allowlist) devices key by their own
+// path so abandoning one doesn't take the others down with it.
+function poolKeyOf(pool: string | null | undefined, device: string): string {
+  return pool && pool.length > 0 ? pool : `dev:${device}`
 }
 
 function readConfig(db: Database): Config {
