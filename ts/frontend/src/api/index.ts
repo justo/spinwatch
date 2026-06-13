@@ -130,10 +130,35 @@ export type SystemInfo = {
   app_commit: string
 }
 
+// Fired whenever any API call comes back 401, so the auth gate can drop the
+// user back to the login screen even mid-session (e.g. after a cookie expires).
+export const AUTH_EXPIRED_EVENT = 'sw:auth-expired'
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init)
+  if (res.status === 401) {
+    window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT))
+    throw new Error(`${init?.method ?? 'GET'} ${path}: 401`)
+  }
   if (!res.ok) throw new Error(`${init?.method ?? 'GET'} ${path}: ${res.status}`)
   return res.json()
+}
+
+export type AuthStatus = {
+  enabled: boolean
+  authenticated: boolean
+  user: string | null
+}
+
+export const auth = {
+  status: () => request<AuthStatus>('/api/auth/status'),
+  login: (username: string, password: string) =>
+    request<{ ok: boolean; user: string | null }>('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    }),
+  logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
 }
 
 export const api = {

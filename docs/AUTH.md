@@ -1,0 +1,83 @@
+# Authentication
+
+SpinWatch's `web` service is the only browser-facing surface: it serves the SPA,
+the REST API, and the SSE stream on one port (`7070` on the host). That port
+exposes config edits and `POST /api/control/sleep/:id` (spins a drive down), so
+it must not be reached by anyone untrusted. This is issue
+[#31](https://github.com/justo/spinwatch/issues/31).
+
+## Model
+
+Two independent ways to authenticate:
+
+1. **Browser session** — the login page (`POST /api/auth/login`) checks the
+   username/password and sets an `sw_session` cookie. The cookie is a *stateless*
+   HMAC-signed token (`base64url(payload).base64url(signature)`), so there is no
+   server-side session store. `EventSource` (the SSE stream) can't send custom
+   headers, so cookie auth is what makes the live stream work.
+2. **API token** — a static token in `API_TOKEN`, sent as
+   `Authorization: Bearer <token>` or `X-API-Key: <token>`. Meant for scripts and
+   programmatic clients; it skips the login flow entirely. The token wins over a
+   cookie when both are present.
+
+Passwords are hashed with argon2 (`Bun.password`). A plaintext `AUTH_PASSWORD` is
+hashed once at startup; `AUTH_PASSWORD_HASH` lets you supply a pre-computed hash.
+
+### Enforced only when configured
+
+Auth is **enabled only when credentials are set** (`AUTH_USERNAME` plus
+`AUTH_PASSWORD`/`AUTH_PASSWORD_HASH`, or an `API_TOKEN`). With nothing configured
+the server runs **open** and logs a loud warning on boot. This keeps local dev and
+the design-sync screenshot loop friction-free; production deploys set the env vars.
+
+`/health` and the static SPA bundle are always public (the SPA has to load in
+order to render its own login page). Everything under `/api/*` except
+`/api/auth/*` requires authentication.
+
+## Configuration (TrueNAS / Docker)
+
+Set these as environment variables on the `web` container — the same place
+TrueNAS app installs expose env config:
+
+| Variable | Purpose |
+|---|---|
+| `AUTH_USERNAME` | Login username (required to enable auth) |
+| `AUTH_PASSWORD` | Plaintext password, hashed at startup |
+| `AUTH_PASSWORD_HASH` | Pre-hashed argon2 password (alternative to the above) |
+| `AUTH_SECRET` | Stable cookie-signing secret. If unset, a random one is generated each boot, so a restart invalidates existing sessions. Set it to keep people logged in across restarts. |
+| `API_TOKEN` | Static bearer token for scripts/automation |
+| `AUTH_COOKIE_SECURE` | `true` to mark the cookie `Secure` (serve over HTTPS) |
+
+Locally, copy `.env.example` → `.env.local` and fill these in. A good
+`AUTH_SECRET` / `API_TOKEN`:
+
+```bash
+openssl rand -hex 32
+```
+
+## Programmatic / agent access
+
+For scripts (or an AI agent driving the dev instance) against a secured server,
+use the bearer token rather than the login form:
+
+```bash
+curl -H "Authorization: Bearer $SPINWATCH_API_TOKEN" \
+     http://localhost:7070/api/disks
+```
+
+The helper `scripts/dev/api.sh` wraps this — it reads `SPINWATCH_BASE_URL`
+(default `http://localhost:7070`) and `SPINWATCH_API_TOKEN` from the environment
+or `.env.local`, and curls a path:
+
+```bash
+scripts/dev/api.sh /api/disks
+scripts/dev/api.sh -X POST /api/control/sleep/3
+```
+
+Notes:
+
+- The token authorizes **API** calls. Rendering authenticated *pages* in a
+  headless browser needs a session cookie — log in via `POST /api/auth/login`
+  and reuse the `set-cookie`, or just run the dev server open (no credentials).
+- In day-to-day dev the server is typically open, so no token is needed; the
+  token matters when testing the secured configuration.

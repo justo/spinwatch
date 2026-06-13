@@ -42,6 +42,15 @@ services:
       PORT: 3000
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_DIR: /var/log/spinwatch
+      # Access control (#31). With AUTH_USERNAME + AUTH_PASSWORD unset, the UI
+      # and API are OPEN. Set them to require login before exposing this port.
+      AUTH_USERNAME: ${AUTH_USERNAME:-}
+      AUTH_PASSWORD: ${AUTH_PASSWORD:-}
+      # Optional: stable cookie-signing secret (keeps sessions across restarts),
+      # a static bearer token for scripts/API clients, and HTTPS cookie flag.
+      AUTH_SECRET: ${AUTH_SECRET:-}
+      API_TOKEN: ${API_TOKEN:-}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
     depends_on:
       - probe
     healthcheck:
