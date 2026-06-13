@@ -47,6 +47,9 @@ export function isSleep(state: string): boolean {
 // itself — callers feed it observations from /drives and consume Transitions.
 export class StateTracker {
   private readonly last = new Map<string, RawPowerState>()
+  // First non-empty serial seen for each device this session — the fingerprint
+  // of the physical drive behind a /dev/sdX path. See swappedSerial.
+  private readonly serial = new Map<string, string>()
 
   // observe records a new sample for the given device. Returns a Transition
   // when the canonicalised state differs from the previous one, otherwise null.
@@ -59,10 +62,32 @@ export class StateTracker {
     return { device, from: prev ?? '', to: state, at }
   }
 
+  // swappedSerial reports whether the physical drive behind a device path
+  // changed *during this session*. It remembers the first non-empty serial seen
+  // for the path and returns true once a different non-empty serial appears —
+  // i.e. a drive was hot-swapped into a live /dev/sdX path. Returning true does
+  // not update the baseline, so the condition latches until the device is
+  // forgotten.
+  //
+  // Empty serials never establish or trip the baseline: a sleeping drive
+  // answers smartctl with no identity (empty serial), and a path-reassignment
+  // across a restart is captured fresh as the new baseline rather than flagged
+  // (this tracker is per poll-loop lifetime).
+  swappedSerial(device: string, serial: string): boolean {
+    if (!serial) return false
+    const prev = this.serial.get(device)
+    if (prev === undefined) {
+      this.serial.set(device, serial)
+      return false
+    }
+    return prev !== serial
+  }
+
   // forget drops a device from the tracker. Used when a device disappears
   // from /drives so we don't leak entries across pool reshuffles.
   forget(device: string): void {
     this.last.delete(device)
+    this.serial.delete(device)
   }
 
   // knownDevices returns the set of devices currently tracked. Used by the

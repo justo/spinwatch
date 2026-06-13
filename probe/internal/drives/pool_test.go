@@ -255,3 +255,30 @@ func TestParentDevice(t *testing.T) {
 		})
 	}
 }
+
+// --- PoolNames ---
+
+func TestPoolNames(t *testing.T) {
+	tests := []struct {
+		name  string
+		pools map[string]string
+		want  []string
+	}{
+		{"nil map", nil, []string{}},
+		{"single pool, multiple devices", map[string]string{"/dev/sda": "tank", "/dev/sdb": "tank"}, []string{"tank"}},
+		{"multiple pools sorted", map[string]string{"/dev/sdc": "pool2", "/dev/sda": "tank", "/dev/sdb": "tank"}, []string{"pool2", "tank"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := PoolNames(tc.pools)
+			if len(got) != len(tc.want) {
+				t.Fatalf("PoolNames(%v) = %v, want %v", tc.pools, got, tc.want)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Errorf("PoolNames(%v)[%d] = %q, want %q", tc.pools, i, got[i], tc.want[i])
+				}
+			}
+		})
+	}
+}
