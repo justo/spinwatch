@@ -1352,3 +1352,38 @@ a:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; border-
   .sw-stat-row { grid-template-columns: 1fr; }
   .sw-clock { display: none; }
 }
+
+/* ── Login ───────────────────────────────────────────── */
+.sw-login {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: var(--sp-4);
+  background: var(--ink-0);
+}
+.sw-login-card {
+  width: 100%;
+  max-width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: 28px 24px;
+  background: var(--ink-1);
+  border: var(--border-1);
+  border-radius: var(--r-md);
+}
+.sw-login-brand { text-align: center; margin-bottom: var(--sp-2); }
+.sw-login-field { display: flex; flex-direction: column; gap: var(--sp-1); }
+.sw-login-field .eyebrow { color: var(--fg-3); }
+.sw-login-error {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--alert);
+  background: color-mix(in oklab, var(--alert) 12%, transparent);
+  border: 1px solid color-mix(in oklab, var(--alert) 35%, transparent);
+  border-radius: var(--r-sm);
+  padding: 6px 10px;
+}
+.sw-login-card .sw-btn--primary { padding: 9px 12px; }
+
+.sw-signout { width: 100%; margin-bottom: var(--sp-2); text-align: left; }

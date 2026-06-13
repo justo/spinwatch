@@ -28,3 +28,13 @@ bun run src/index.ts   # needs DB_PATH; PROBE_SOCKET must be set or poll loop is
 | `POLL_INTERVAL_SECONDS` | — | Overrides DB `poll_interval_seconds` if set |
 | `DB_PATH` | `/data/spinwatch.db` | |
 | `PORT` | `3000` | |
+| `AUTH_USERNAME` | — | Login user. Auth is enforced only when this + a password/token are set |
+| `AUTH_PASSWORD` | — | Plaintext password, argon2-hashed at startup |
+| `AUTH_PASSWORD_HASH` | — | Pre-hashed argon2 password (alternative to `AUTH_PASSWORD`) |
+| `AUTH_SECRET` | random | HMAC secret for session cookies; random-per-boot if unset (restart logs out) |
+| `API_TOKEN` | — | Static bearer token (`Authorization: Bearer` / `X-API-Key`) for scripts |
+| `AUTH_COOKIE_SECURE` | `false` | Set `true` to mark the session cookie Secure (HTTPS) |
+
+Auth lives in `src/auth/index.ts` (config, hashing, HMAC session tokens, middleware)
+and `src/routes/auth.ts` (`/api/auth/status`·`/login`·`/logout`). The middleware
+guards `/api/*`; auth routes and static SPA assets stay public. See `docs/AUTH.md`.

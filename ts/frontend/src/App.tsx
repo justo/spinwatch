@@ -2,11 +2,13 @@ import { useEffect, useState, lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { Tooltip } from 'react-tooltip'
 import { TimeFormatProvider } from './hooks/useTimeFormat'
+import { AuthProvider, useAuth } from './hooks/useAuth'
 import { useSseConnection } from './hooks/useSseConnection'
 import { useStore } from './store'
 import 'react-tooltip/dist/react-tooltip.css'
 import { Sidebar } from './components/Sidebar'
 import { TopBar } from './components/ui/TopBar'
+import Login      from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import Events    from './pages/Events'
 import Drives    from './pages/Drives'
@@ -20,7 +22,9 @@ import Logs          from './pages/Logs'
 // DEV-guarded so it is excluded from production builds.
 const Preview = import.meta.env.DEV ? lazy(() => import('./pages/Preview')) : null
 
-export default function App() {
+// The signed-in application: live data wiring + router shell. Mounted only once
+// auth has cleared, so the SSE stream and initial loads carry the session.
+function AuthenticatedApp() {
   useSseConnection()
   const [navOpen, setNavOpen] = useState(false)
   useEffect(() => {
@@ -30,7 +34,6 @@ export default function App() {
   }, [])
 
   return (
-    <TimeFormatProvider>
     <BrowserRouter>
       <div className="sw-app">
         <Sidebar open={navOpen} onNavigate={() => setNavOpen(false)} />
@@ -61,6 +64,24 @@ export default function App() {
         style={{ fontSize: '12px', padding: '4px 8px', zIndex: 9999 }}
       />
     </BrowserRouter>
-    </TimeFormatProvider>
+  )
+}
+
+// Decides between the login screen and the app. Renders nothing until the
+// initial auth-status check resolves, to avoid a flash of either view.
+function AuthGate() {
+  const { status } = useAuth()
+  if (status === null) return null
+  if (status.enabled && !status.authenticated) return <Login />
+  return <AuthenticatedApp />
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <TimeFormatProvider>
+        <AuthGate />
+      </TimeFormatProvider>
+    </AuthProvider>
   )
 }
