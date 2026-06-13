@@ -25,8 +25,10 @@ hashed once at startup; `AUTH_PASSWORD_HASH` lets you supply a pre-computed hash
 
 ### Enforced only when configured
 
-Auth is **enabled only when credentials are set** (`AUTH_USERNAME` plus
-`AUTH_PASSWORD`/`AUTH_PASSWORD_HASH`, or an `API_TOKEN`). With nothing configured
+Auth is **enabled only when credentials are set** — either a login pair
+(`AUTH_USERNAME` plus `AUTH_PASSWORD`/`AUTH_PASSWORD_HASH`) or an `API_TOKEN` on
+its own (token-only locks the port for scripted access; the browser login page
+then has no usable credentials). With nothing configured
 the server runs **open** and logs a loud warning on boot. This keeps local dev and
 the design-sync screenshot loop friction-free; production deploys set the env vars.
 

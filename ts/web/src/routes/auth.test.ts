@@ -78,6 +78,16 @@ describe('auth enabled', () => {
     expect(res.status).toBe(401)
   })
 
+  test('repeated bad logins are rate limited', async () => {
+    const app = await makeApp(CREDS)
+    const bad = () => app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'nope' }))
+    // Default ceiling is 5 attempts per window; the 6th is throttled.
+    for (let i = 0; i < 5; i++) expect((await bad()).status).toBe(401)
+    const limited = await bad()
+    expect(limited.status).toBe(429)
+    expect(limited.headers.get('retry-after')).toBeTruthy()
+  })
+
   test('logout clears the cookie', async () => {
     const app = await makeApp(CREDS)
     const res = await app.fetch(req('/api/auth/logout', { method: 'POST' }))
@@ -105,5 +115,14 @@ describe('API token', () => {
     const app = await makeApp(env)
     const res = await app.fetch(req('/api/secret', { headers: { authorization: 'Bearer wrong' } }))
     expect(res.status).toBe(401)
+  })
+
+  test('an API token alone (no username/password) enables auth', async () => {
+    const app = await makeApp({ API_TOKEN: 'dev-token-xyz', AUTH_SECRET: 'test-secret' })
+    expect((await app.fetch(req('/api/secret'))).status).toBe(401)
+    const ok = await app.fetch(req('/api/secret', { headers: { authorization: 'Bearer dev-token-xyz' } }))
+    expect(ok.status).toBe(200)
+    const status = await (await app.fetch(req('/api/auth/status'))).json()
+    expect(status).toEqual({ enabled: true, authenticated: false, user: null })
   })
 })
