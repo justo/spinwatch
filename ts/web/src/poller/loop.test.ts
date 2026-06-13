@@ -39,6 +39,55 @@ describe('poller coverage sessions', () => {
   })
 })
 
+describe('poller topology safety', () => {
+  // A probe whose single device reports whatever serial the test currently has
+  // set — letting the test flip it after startup to simulate a drive hot-swapped
+  // into the same /dev/sda path while the loop runs.
+  function swappingProbe(serial: { current: string }): ProbeClient {
+    return {
+      describe: () => 'fake',
+      drives: async () => [{
+        device: '/dev/sda', pool: 'tank', model: 'WD', state: 'ACTIVE',
+        serial: serial.current,
+      }],
+      health: async () => ({
+        ok: true, watch_paths: [], event_buffer_size: 0,
+        event_buffer_capacity: 0, monitored_devices: [],
+      }),
+      eventsQuery: async () => [],
+      attrs: async () => ({}),
+      sleep: async () => {},
+    } as unknown as ProbeClient
+  }
+
+  test('abandons the pool and stops writing when a drive identity changes mid-session', async () => {
+    const db = openMemoryDb()
+    const errors: { msg: string; fields?: Record<string, unknown> }[] = []
+    const log = { info() {}, warn() {}, error: (msg: string, fields?: Record<string, unknown>) => { errors.push({ msg, fields }) } }
+
+    const serial = { current: 'SERIAL_A' }
+    // 1s poll so the second (swapped) tick lands within the test window.
+    const handle = startPoller({ db, stream: new EventStream(), probe: swappingProbe(serial), log, intervalOverrideSeconds: 1 })
+    await handle.started  // first tick: SERIAL_A registered normally
+
+    // After the baseline tick: one disk, one open membership.
+    expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1)
+    expect((db.prepare('SELECT serial FROM disks').get() as { serial: string }).serial).toBe('SERIAL_A')
+
+    serial.current = 'SERIAL_B'                    // drive swapped under /dev/sda
+    await new Promise(r => setTimeout(r, 1_300))  // let the swapped tick fire
+    await handle.stop()
+
+    // The swapped drive must NOT have been registered: still exactly one disk,
+    // one open membership for the path, and no states attributed to a phantom.
+    expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1)
+    expect((db.prepare('SELECT COUNT(*) AS n FROM pool_memberships WHERE device = ? AND left_at IS NULL').get('/dev/sda') as { n: number }).n).toBe(1)
+
+    // The condition was logged at error level for the affected pool.
+    expect(errors.some(e => e.fields?.pool === 'tank')).toBe(true)
+  })
+})
+
 describe('poller retention prune', () => {
   function setRetention(db: ReturnType<typeof openMemoryDb>, days: number): void {
     db.prepare('UPDATE config SET value = ? WHERE key = ?').run(String(days), 'retention_days')
