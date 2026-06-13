@@ -12,6 +12,10 @@ interface Result {
   pools: PoolGroup[]
   loading: boolean
   error: string | null
+  // The [windowStart, now] span (unix seconds) the series were bucketized over.
+  // The Timeline event log uses these to stamp each segment with a wall-clock time.
+  windowStart: number
+  now: number
 }
 
 export function useDriveSeries(): Result {
@@ -19,6 +23,10 @@ export function useDriveSeries(): Result {
   const [pools, setPools] = useState<PoolGroup[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [bounds, setBounds] = useState(() => {
+    const now = Math.floor(Date.now() / 1000)
+    return { windowStart: now - WINDOW_SECONDS, now }
+  })
 
   const driveKey = drives.map(d => d.id).join(',')
 
@@ -30,6 +38,7 @@ export function useDriveSeries(): Result {
     const now = Math.floor(Date.now() / 1000)
     const windowStart = now - WINDOW_SECONDS
     const from = windowStart - 3600
+    setBounds({ windowStart, now })
 
     Promise.all([
       Promise.all(drives.map(d => api.getDiskStates(d.id, { from, limit: 2000 }).catch(() => []))),
@@ -54,6 +63,15 @@ export function useDriveSeries(): Result {
         membersByDisk.set(m.disk_id, list)
       }
 
+      // Bucket wake events by disk so each drive's history carries its own
+      // attribution for the Timeline event log.
+      const eventsByDisk = new Map<number, typeof events>()
+      for (const ev of events) {
+        const list = eventsByDisk.get(ev.disk_id) ?? []
+        list.push(ev)
+        eventsByDisk.set(ev.disk_id, list)
+      }
+
       const groups = new Map<string, DriveSeries[]>()
       const pushDrive = (name: string, d: typeof drives[number], series: PowerState[]) => {
         const list = groups.get(name) ?? []
@@ -64,6 +82,7 @@ export function useDriveSeries(): Result {
           model: d.model,
           series,
           current: series[series.length - 1] ?? 'nodata',
+          wakeEvents: eventsByDisk.get(d.id) ?? [],
         })
         groups.set(name, list)
       }
@@ -113,5 +132,5 @@ export function useDriveSeries(): Result {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [driveKey])
 
-  return { pools, loading, error }
+  return { pools, loading, error, windowStart: bounds.windowStart, now: bounds.now }
 }
