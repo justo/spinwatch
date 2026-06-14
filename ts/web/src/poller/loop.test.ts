@@ -16,7 +16,6 @@ function fakeProbe(): ProbeClient {
       event_buffer_capacity: 0, monitored_devices: [],
     }),
     eventsQuery: async () => [],
-    attrs: async () => ({}),
     sleep: async () => {},
   } as unknown as ProbeClient
 }
@@ -55,7 +54,6 @@ describe('poller topology safety', () => {
         event_buffer_capacity: 0, monitored_devices: [],
       }),
       eventsQuery: async () => [],
-      attrs: async () => ({}),
       sleep: async () => {},
     } as unknown as ProbeClient
   }
@@ -103,7 +101,6 @@ describe('poller per-vdev wake grouping (#23)', () => {
         event_buffer_capacity: 0, monitored_devices: [],
       }),
       eventsQuery: async () => [],
-      attrs: async () => ({}),
       sleep: async () => {},
     } as unknown as ProbeClient
   }

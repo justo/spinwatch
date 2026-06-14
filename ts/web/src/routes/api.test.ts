@@ -38,33 +38,6 @@ async function get(app: Hono, path: string) {
   return app.fetch(new Request(`http://localhost${path}`))
 }
 
-describe('insertWake SMART columns', () => {
-  // SMART attrs are per-disk, so they live on the wake_event_disks join row (#23).
-  const smartRow = (db: ReturnType<typeof openMemoryDb>) => db.prepare(`
-    SELECT wed.power_on_hours, wed.load_cycle_count
-    FROM wake_event_disks wed JOIN wake_events we ON we.id = wed.wake_event_id
-    WHERE we.woken_at = 1000000
-  `).get() as { power_on_hours: number | null; load_cycle_count: number | null }
-
-  test('stores power_on_hours and load_cycle_count when provided', () => {
-    const db = openMemoryDb()
-    registerDisk(db, { device: '/dev/sda', pool: 'tank' })
-    insertWake(db, { device: '/dev/sda', woken_at: 1_000_000, power_on_hours: 12345, load_cycle_count: 678 })
-    const row = smartRow(db)
-    expect(row.power_on_hours).toBe(12345)
-    expect(row.load_cycle_count).toBe(678)
-  })
-
-  test('stores NULL for both columns when not provided', () => {
-    const db = openMemoryDb()
-    registerDisk(db, { device: '/dev/sda', pool: 'tank' })
-    insertWake(db, { device: '/dev/sda', woken_at: 1_000_000 })
-    const row = smartRow(db)
-    expect(row.power_on_hours).toBeNull()
-    expect(row.load_cycle_count).toBeNull()
-  })
-})
-
 describe('GET /api/stats/causes', () => {
   test('aggregates primary attributions by process and source', async () => {
     const { app, db } = makeApp()

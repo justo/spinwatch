@@ -128,13 +128,9 @@ export function insertState(db: Database, device: string, rawState: string, tier
   return diskId
 }
 
-// A member drive of a wake event, with the SMART snapshot captured for it at
-// wake time. SMART attrs are per-disk, so they live on the join row, not the
-// shared wake_events row.
+// A member drive of a wake event.
 export type WakeMember = {
   device: string
-  power_on_hours?: number | null
-  load_cycle_count?: number | null
 }
 
 // insertWake records one wake event (a vdev wake) and its member disks +
@@ -149,13 +145,11 @@ export function insertWake(db: Database, payload: {
   woken_at?: number
   disks?: WakeMember[]
   attributions?: WakeAttribution[]
-  // Single-drive convenience form (equivalent to disks: [{ device, ... }]).
+  // Single-drive convenience form (equivalent to disks: [{ device }]).
   device?: string
-  power_on_hours?: number | null
-  load_cycle_count?: number | null
 }): { diskIds: number[]; wokenAt: number; wakeEventId: number } {
   const members: WakeMember[] = payload.disks ?? (payload.device
-    ? [{ device: payload.device, power_on_hours: payload.power_on_hours, load_cycle_count: payload.load_cycle_count }]
+    ? [{ device: payload.device }]
     : [])
   if (members.length === 0) throw new Error('insertWake: no member disks')
 
@@ -173,10 +167,10 @@ export function insertWake(db: Database, payload: {
     const wakeEventId = Number(result.lastInsertRowid)
 
     const memberStmt = db.prepare(
-      'INSERT INTO wake_event_disks (wake_event_id, disk_id, power_on_hours, load_cycle_count) VALUES (?, ?, ?, ?)'
+      'INSERT INTO wake_event_disks (wake_event_id, disk_id) VALUES (?, ?)'
     )
     for (const m of resolved) {
-      memberStmt.run(wakeEventId, m.diskId, m.power_on_hours ?? null, m.load_cycle_count ?? null)
+      memberStmt.run(wakeEventId, m.diskId)
     }
 
     if (payload.attributions && payload.attributions.length > 0) {

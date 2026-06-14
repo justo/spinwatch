@@ -87,7 +87,6 @@ describe('pruneRetention', () => {
     registerDisk(db, { device: '/dev/sda', pool: 'tank' })
     insertWake(db, {
       device: '/dev/sda', pool: 'tank', woken_at: NOW - 100 * DAY,
-      power_on_hours: 10, load_cycle_count: 20,
       attributions: [{
         process_name: 'smbd', pool: 'tank', read_count: 0, write_count: 1,
         first_event_at: NOW - 100 * DAY, last_event_at: NOW - 100 * DAY, confidence: 'high',

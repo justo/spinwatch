@@ -143,25 +143,29 @@ export const migrations: Migration[] = [
   },
   {
     id: 8,
-    name: 'per-vdev wake events (issue #23)',
-    // Collapse the per-drive wake model into one event per vdev wake. When a ZFS
-    // vdev spins up, every member drive transitions in the same poll tick — that
-    // co-wake is the topology-agnostic signal that they belong together. A new
-    // wake_event_disks join table holds the member set (and the per-disk SMART
-    // snapshot, which no longer fits on the now-shared wake_events row); the poll
-    // loop groups same-tick, same-pool transitions into one wake going forward.
+    name: 'per-vdev wake events + drop SMART recording (issue #23)',
+    // Two changes that both reshape wake_events:
     //
-    // Historical rows are migrated 1:1 (each old per-drive wake becomes a
-    // single-member event) — we don't retroactively infer vdev grouping for the
-    // past, only collapse new wakes. Idempotent: the destructive reshape is
-    // guarded on wake_events.disk_id still existing.
+    // 1. Per-vdev wakes. When a ZFS vdev spins up, every member drive transitions
+    //    in the same poll tick — that co-wake is the topology-agnostic signal that
+    //    they belong together. A new wake_event_disks join table holds the member
+    //    set; the poll loop groups same-tick, same-pool transitions into one wake
+    //    going forward. Historical rows migrate 1:1 (each old per-drive wake
+    //    becomes a single-member event) — we don't retroactively infer vdev
+    //    grouping for the past.
+    //
+    // 2. SMART health recording is removed entirely (power_on_hours,
+    //    load_cycle_count, smart_attrs_on_wake) — SpinWatch monitors sleep/wake,
+    //    not drive health, and other SMART tools cover that. The columns are
+    //    dropped from wake_events and the config key removed.
+    //
+    // Idempotent: the destructive reshape is guarded on wake_events.disk_id still
+    // existing.
     up(db) {
       db.exec(`
         CREATE TABLE IF NOT EXISTS wake_event_disks (
-          wake_event_id    INTEGER NOT NULL REFERENCES wake_events(id) ON DELETE CASCADE,
-          disk_id          INTEGER NOT NULL REFERENCES disks(id) ON DELETE CASCADE,
-          power_on_hours   INTEGER,              -- SMART attr 9 for this disk at wake time
-          load_cycle_count INTEGER,              -- SMART attr 193 for this disk at wake time
+          wake_event_id INTEGER NOT NULL REFERENCES wake_events(id) ON DELETE CASCADE,
+          disk_id       INTEGER NOT NULL REFERENCES disks(id) ON DELETE CASCADE,
           PRIMARY KEY (wake_event_id, disk_id)
         )
       `)
@@ -176,8 +180,8 @@ export const migrations: Migration[] = [
       if (hasColumn(db, 'wake_events', 'disk_id')) {
         // Move each existing wake into the join table as a single-member event.
         db.exec(`
-          INSERT OR IGNORE INTO wake_event_disks (wake_event_id, disk_id, power_on_hours, load_cycle_count)
-          SELECT id, disk_id, power_on_hours, load_cycle_count FROM wake_events
+          INSERT OR IGNORE INTO wake_event_disks (wake_event_id, disk_id)
+          SELECT id, disk_id FROM wake_events
         `)
         // Backfill the pool the old query would have displayed: the disk's
         // current active membership. Skipped if pool_memberships is absent (a
@@ -191,8 +195,8 @@ export const migrations: Migration[] = [
           `)
         }
         // Drop the now-redundant per-disk columns. disk_id is referenced by the
-        // lookup index, so that index goes first; the per-disk SMART columns
-        // moved to the join table above.
+        // lookup index, so that index goes first; the SMART columns are dropped
+        // outright (the feature is gone, not relocated).
         db.exec('DROP INDEX IF EXISTS idx_wake_events_lookup')
         db.exec('ALTER TABLE wake_events DROP COLUMN disk_id')
         if (hasColumn(db, 'wake_events', 'power_on_hours')) {
@@ -203,6 +207,9 @@ export const migrations: Migration[] = [
         }
       }
       db.exec('CREATE INDEX IF NOT EXISTS idx_wake_events_woken ON wake_events(woken_at DESC)')
+
+      // Retire the SMART-on-wake setting.
+      db.exec("DELETE FROM config WHERE key = 'smart_attrs_on_wake'")
     },
   },
 ]

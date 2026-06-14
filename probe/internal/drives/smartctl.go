@@ -8,14 +8,11 @@ import (
 	"strings"
 )
 
-// DiskInfo contains drive identity and, when the drive was active at query
-// time, SMART attrs 9 (Power_On_Hours) and 193 (Load_Cycle_Count).
+// DiskInfo contains drive identity (model + serial) read from smartctl.
 type DiskInfo struct {
-	Device         string `json:"device,omitempty"`
-	Model          string `json:"model"`
-	Serial         string `json:"serial"`
-	PowerOnHours   *int64 `json:"-"`
-	LoadCycleCount *int64 `json:"-"`
+	Device string `json:"device,omitempty"`
+	Model  string `json:"model"`
+	Serial string `json:"serial"`
 }
 
 // StateFn is a function that queries a device's current power state.
@@ -36,19 +33,9 @@ type smartctlStateJSON struct {
 	PowerMode *smartctlPowerMode `json:"power_mode"`
 }
 
-type smartctlAttr struct {
-	ID  int `json:"id"`
-	Raw struct {
-		Value int64 `json:"value"`
-	} `json:"raw"`
-}
-
 type smartctlInventoryJSON struct {
-	ModelName          string `json:"model_name"`
-	SerialNumber       string `json:"serial_number"`
-	AtaSmartAttributes struct {
-		Table []smartctlAttr `json:"table"`
-	} `json:"ata_smart_attributes"`
+	ModelName    string `json:"model_name"`
+	SerialNumber string `json:"serial_number"`
 }
 
 // State queries the drive's current power state without waking it.
@@ -88,21 +75,11 @@ func parseDiskInfo(device string, out []byte) DiskInfo {
 	var result smartctlInventoryJSON
 	json.Unmarshal(out, &result) //nolint:errcheck
 
-	info := DiskInfo{
+	return DiskInfo{
 		Device: device,
 		Model:  result.ModelName,
 		Serial: result.SerialNumber,
 	}
-	for _, attr := range result.AtaSmartAttributes.Table {
-		v := attr.Raw.Value
-		switch attr.ID {
-		case 9:
-			info.PowerOnHours = &v
-		case 193:
-			info.LoadCycleCount = &v
-		}
-	}
-	return info
 }
 
 // Inventory queries drive identity (model + serial) without reading SMART
@@ -125,33 +102,6 @@ func Inventory(device string) (DiskInfo, error) {
 			// bit 1 = drive in standby; expected, no log needed
 		} else {
 			slog.Warn("smartctl inventory failed", "device", device, "err", err)
-		}
-	}
-	return parseDiskInfo(device, out), nil
-}
-
-// ReadAttrs reads the full SMART attribute table for a drive. Called
-// on-demand after wake detection; PowerOnHours/LoadCycleCount are nil if the
-// drive is asleep (--nocheck=standby exits before issuing any ATA commands, so
-// no attribute table is returned — bit 1 exit, no error).
-//
-// --nocheck=standby is explicit: SMART attribute reads require the drive to be
-// spinning. Per the smartctl man page, --nocheck=standby issues ATA CHECK
-// POWER MODE (opcode 0xE5) first; if the drive is asleep it exits immediately
-// without issuing further commands.
-//
-// Always returns nil error — callers get partial data on failure.
-func ReadAttrs(device string) (DiskInfo, error) {
-	cmd := exec.Command("smartctl", "--json", "--device=sat", "--nocheck=standby", "--all", device)
-	out, err := cmd.Output()
-	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			if exitErr.ExitCode() & ^2 != 0 {
-				slog.Debug("smartctl readattrs non-zero exit", "device", device, "exit_code", exitErr.ExitCode())
-			}
-			// bit 1 = drive in standby; expected, no log needed
-		} else {
-			slog.Warn("smartctl readattrs failed", "device", device, "err", err)
 		}
 	}
 	return parseDiskInfo(device, out), nil

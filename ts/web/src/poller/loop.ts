@@ -35,7 +35,6 @@ const DEFAULTS = {
   attributionHighThresholdSeconds: 2,
   retentionDays:               0,     // 0 = keep forever (no pruning)
   fatraceEnabled:              true,
-  smartAttrsOnWake:            false,
 } as const
 
 const PROBE_READY_MIN_BACKOFF_MS = 1_000
@@ -52,14 +51,11 @@ type Config = {
   attributionHighThresholdSeconds: number
   retentionDays:               number
   fatraceEnabled:              boolean
-  smartAttrsOnWake:            boolean
 }
 
 // A wake transition collected during a tick, before grouping. `pool` is carried
 // so the group can attribute once and key its members to the right vdev.
 type WakeMember = { device: string; pool: string | null; diskId: number }
-// A resolved member ready to persist, with its per-disk SMART snapshot.
-type WakeDiskInsert = { device: string; diskId: number; power_on_hours: number | null; load_cycle_count: number | null }
 
 type Logger = {
   info:  (msg: string, fields?: Record<string, unknown>) => void
@@ -347,29 +343,13 @@ export function startPoller(opts: PollerOptions): PollerHandle {
       ])
       const attrs = selectPrimary([...fileAttrs, ...zfsAttrs])
 
-      // SMART snapshot is per-disk, so it's captured per member.
-      const disks: WakeDiskInsert[] = await Promise.all(group.map(async m => {
-        let power_on_hours: number | null = null
-        let load_cycle_count: number | null = null
-        if (cfg.smartAttrsOnWake) {
-          try {
-            const smartAttrs = await opts.probe.attrs(m.device, ac.signal)
-            power_on_hours   = smartAttrs.power_on_hours   ?? null
-            load_cycle_count = smartAttrs.load_cycle_count ?? null
-          } catch (e) {
-            log.warn('probe /attrs failed; skipping SMART snapshot', { device: m.device, err: errString(e) })
-          }
-        }
-        return { device: m.device, diskId: m.diskId, power_on_hours, load_cycle_count }
-      }))
-
       let wokenAt: number
       let wakeEventId: number
       try {
         const result = insertWake(opts.db, {
           pool,
           woken_at:     ts,
-          disks,
+          disks:        group.map(m => ({ device: m.device })),
           attributions: attrs,
         })
         wokenAt     = result.wokenAt
@@ -379,9 +359,9 @@ export function startPoller(opts: PollerOptions): PollerHandle {
         continue
       }
 
-      const memberPayload = disks.map(d => {
-        const row = opts.db.prepare('SELECT label FROM disks WHERE id = ?').get(d.diskId) as { label: string | null } | null
-        return { disk_id: d.diskId, device: d.device, label: row?.label ?? null }
+      const memberPayload = group.map(m => {
+        const row = opts.db.prepare('SELECT label FROM disks WHERE id = ?').get(m.diskId) as { label: string | null } | null
+        return { disk_id: m.diskId, device: m.device, label: row?.label ?? null }
       })
 
       log.info('drive woke', { devices: group.map(m => m.device), attributions: attrs.length })
@@ -521,7 +501,6 @@ function readConfig(db: Database): Config {
     attributionHighThresholdSeconds: parseIntOr(raw.attribution_high_threshold_seconds, DEFAULTS.attributionHighThresholdSeconds),
     retentionDays:               parseIntOr(raw.retention_days,             DEFAULTS.retentionDays),
     fatraceEnabled:              raw.fatrace_enabled !== 'false',
-    smartAttrsOnWake:            raw.smart_attrs_on_wake === 'true',
   }
 }
 
