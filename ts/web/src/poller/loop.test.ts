@@ -88,6 +88,46 @@ describe('poller topology safety', () => {
   })
 })
 
+describe('poller per-vdev wake grouping (#23)', () => {
+  // Two drives in one pool that report the same power state, flipped together to
+  // simulate a vdev spinning up in a single poll tick.
+  function vdevProbe(state: { current: string }): ProbeClient {
+    return {
+      describe: () => 'fake',
+      drives: async () => [
+        { device: '/dev/sda', pool: 'tank', model: 'WD', state: state.current, serial: 'S-A' },
+        { device: '/dev/sdb', pool: 'tank', model: 'WD', state: state.current, serial: 'S-B' },
+      ],
+      health: async () => ({
+        ok: true, watch_paths: [], event_buffer_size: 0,
+        event_buffer_capacity: 0, monitored_devices: [],
+      }),
+      eventsQuery: async () => [],
+      attrs: async () => ({}),
+      sleep: async () => {},
+    } as unknown as ProbeClient
+  }
+
+  test('two drives waking together in one tick form a single event with both members', async () => {
+    const db = openMemoryDb()
+    const state = { current: 'STANDBY_Z' }  // both asleep at first observation (no wake)
+    const handle = startPoller({
+      db, stream: new EventStream(), probe: vdevProbe(state), log: silent, intervalOverrideSeconds: 1,
+    })
+    await handle.started
+
+    state.current = 'ACTIVE'                 // both spin up in the same tick → one vdev wake
+    await new Promise(r => setTimeout(r, 1_300))
+    await handle.stop()
+
+    const wakes = db.prepare('SELECT id, pool FROM wake_events').all() as { id: number; pool: string }[]
+    expect(wakes).toHaveLength(1)
+    expect(wakes[0]!.pool).toBe('tank')
+    const members = db.prepare('SELECT disk_id FROM wake_event_disks WHERE wake_event_id=?').all(wakes[0]!.id)
+    expect(members).toHaveLength(2)
+  })
+})
+
 describe('poller retention prune', () => {
   function setRetention(db: ReturnType<typeof openMemoryDb>, days: number): void {
     db.prepare('UPDATE config SET value = ? WHERE key = ?').run(String(days), 'retention_days')

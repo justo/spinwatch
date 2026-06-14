@@ -25,7 +25,7 @@ function seed(db: ReturnType<typeof openMemoryDb>) {
   insertState(db, '/dev/sdc', 'IDLE_B',    'spinning', now - 30)
   // Nextcloud file upload (php-fpm process inside the nextcloud container) woke /dev/sdb
   insertWake(db, {
-    device: '/dev/sdb', woken_at: now - 60,
+    device: '/dev/sdb', pool: 'tank', woken_at: now - 60,
     attributions: [{
       process_name: 'php-fpm', container_name: 'nextcloud',
       read_count: 0, write_count: 2, first_event_at: now - 62, last_event_at: now - 61,
@@ -39,12 +39,18 @@ async function get(app: Hono, path: string) {
 }
 
 describe('insertWake SMART columns', () => {
+  // SMART attrs are per-disk, so they live on the wake_event_disks join row (#23).
+  const smartRow = (db: ReturnType<typeof openMemoryDb>) => db.prepare(`
+    SELECT wed.power_on_hours, wed.load_cycle_count
+    FROM wake_event_disks wed JOIN wake_events we ON we.id = wed.wake_event_id
+    WHERE we.woken_at = 1000000
+  `).get() as { power_on_hours: number | null; load_cycle_count: number | null }
+
   test('stores power_on_hours and load_cycle_count when provided', () => {
     const db = openMemoryDb()
     registerDisk(db, { device: '/dev/sda', pool: 'tank' })
     insertWake(db, { device: '/dev/sda', woken_at: 1_000_000, power_on_hours: 12345, load_cycle_count: 678 })
-    const row = db.prepare('SELECT power_on_hours, load_cycle_count FROM wake_events WHERE woken_at = 1000000').get() as
-      { power_on_hours: number; load_cycle_count: number }
+    const row = smartRow(db)
     expect(row.power_on_hours).toBe(12345)
     expect(row.load_cycle_count).toBe(678)
   })
@@ -53,8 +59,7 @@ describe('insertWake SMART columns', () => {
     const db = openMemoryDb()
     registerDisk(db, { device: '/dev/sda', pool: 'tank' })
     insertWake(db, { device: '/dev/sda', woken_at: 1_000_000 })
-    const row = db.prepare('SELECT power_on_hours, load_cycle_count FROM wake_events WHERE woken_at = 1000000').get() as
-      { power_on_hours: number | null; load_cycle_count: number | null }
+    const row = smartRow(db)
     expect(row.power_on_hours).toBeNull()
     expect(row.load_cycle_count).toBeNull()
   })
@@ -197,7 +202,8 @@ describe('GET /api/events', () => {
     const { app, db } = makeApp()
     seed(db)
     const events = await (await get(app, '/api/events')).json() as Array<{
-      waker_process: string; container_name: string; attribution_confidence: string
+      waker_process: string; container_name: string; attribution_confidence: string; pool: string
+      disks: Array<{ disk_id: number; device: string; label: string | null }>
     }>
     expect(events).toHaveLength(1)
     const [event] = events
@@ -205,6 +211,20 @@ describe('GET /api/events', () => {
     expect(event!.waker_process).toBe('php-fpm')
     expect(event!.container_name).toBe('nextcloud')
     expect(event!.attribution_confidence).toBe('high')
+    // The member drive is carried in disks[] (#23).
+    expect(event!.pool).toBe('tank')
+    expect(event!.disks).toHaveLength(1)
+    expect(event!.disks[0]).toMatchObject({ device: '/dev/sdb', label: 'tank-1' })
+  })
+
+  test('filters by disk_id via the member join table', async () => {
+    const { app, db } = makeApp()
+    seed(db)
+    // /dev/sdb has a wake; /dev/sdc does not.
+    const sdbId = (db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdb') as { disk_id: number }).disk_id
+    const sdcId = (db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdc') as { disk_id: number }).disk_id
+    expect((await (await get(app, `/api/events?disk_id=${sdbId}`)).json() as unknown[])).toHaveLength(1)
+    expect((await (await get(app, `/api/events?disk_id=${sdcId}`)).json() as unknown[])).toHaveLength(0)
   })
 })
 

@@ -40,8 +40,10 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
         (SELECT raw_state   FROM disk_states WHERE disk_id=d.id ORDER BY recorded_at DESC LIMIT 1) AS current_raw_state,
         (SELECT tier        FROM disk_states WHERE disk_id=d.id ORDER BY recorded_at DESC LIMIT 1) AS current_tier,
         (SELECT recorded_at FROM disk_states WHERE disk_id=d.id ORDER BY recorded_at DESC LIMIT 1) AS last_state_change,
-        (SELECT COUNT(*) FROM wake_events WHERE disk_id=d.id AND woken_at>=unixepoch('now','start of day')) AS wake_count_today,
-        (SELECT COUNT(*) FROM wake_events WHERE disk_id=d.id AND woken_at>=unixepoch('now','-7 days'))     AS wake_count_7d
+        (SELECT COUNT(*) FROM wake_event_disks wed JOIN wake_events we ON we.id=wed.wake_event_id
+          WHERE wed.disk_id=d.id AND we.woken_at>=unixepoch('now','start of day')) AS wake_count_today,
+        (SELECT COUNT(*) FROM wake_event_disks wed JOIN wake_events we ON we.id=wed.wake_event_id
+          WHERE wed.disk_id=d.id AND we.woken_at>=unixepoch('now','-7 days'))     AS wake_count_7d
       FROM disks d
       JOIN pool_memberships pm ON pm.disk_id=d.id AND pm.left_at IS NULL
     `).all()
@@ -99,65 +101,56 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
     return c.json(rows)
   })
 
-  // Wake events with primary attribution (highest-confidence, earliest-event per wake).
+  // Wake events with primary attribution (highest-confidence, earliest-event per
+  // wake) and the set of member drives that woke together as this vdev wake (#23).
+  // The members are aggregated into a JSON array so each wake is one row.
+  const WAKE_SELECT = `
+    SELECT we.id, we.woken_at, we.pool,
+      (SELECT json_group_array(json_object(
+          'disk_id', wed.disk_id,
+          'device',  COALESCE(pm.device, ''),
+          'label',   d.label))
+       FROM wake_event_disks wed
+       JOIN disks d ON d.id = wed.disk_id
+       LEFT JOIN pool_memberships pm ON pm.disk_id = wed.disk_id AND pm.left_at IS NULL
+       WHERE wed.wake_event_id = we.id) AS disks_json,
+      wa.process_name AS waker_process,
+      wa.pid          AS waker_pid,
+      wa.container_id, wa.container_name,
+      wa.source       AS attribution_source,
+      wa.confidence   AS attribution_confidence
+    FROM wake_events we
+    LEFT JOIN wake_attributions wa ON wa.id = (
+      SELECT id FROM wake_attributions
+      WHERE wake_event_id=we.id
+      ORDER BY is_primary DESC,
+               CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
+               first_event_at ASC
+      LIMIT 1
+    )`
+
+  // Parse the aggregated member array into a real `disks` field on the response.
+  const mapEvent = (r: Record<string, unknown>) => {
+    const { disks_json, ...rest } = r
+    return { ...rest, disks: disks_json ? JSON.parse(disks_json as string) : [] }
+  }
+
   app.get('/events', c => {
     const { disk_id, from, to, limit = '50' } = c.req.query()
-    let q = `
-      SELECT we.id, we.disk_id, we.woken_at,
-        COALESCE(pm.device, '') AS device,
-        d.label,
-        COALESCE(pm.pool, '') AS pool,
-        wa.process_name AS waker_process,
-        wa.pid          AS waker_pid,
-        wa.container_id, wa.container_name,
-        wa.source       AS attribution_source,
-        wa.confidence   AS attribution_confidence
-      FROM wake_events we
-      JOIN disks d ON d.id=we.disk_id
-      LEFT JOIN pool_memberships pm ON pm.disk_id=we.disk_id AND pm.left_at IS NULL
-      LEFT JOIN wake_attributions wa ON wa.id = (
-        SELECT id FROM wake_attributions
-        WHERE wake_event_id=we.id
-        ORDER BY is_primary DESC,
-                 CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
-                 first_event_at ASC
-        LIMIT 1
-      )
-      WHERE 1=1`
+    let q = WAKE_SELECT + ' WHERE 1=1'
     const params: string[] = []
-    if (disk_id) { q += ' AND we.disk_id=?';  params.push(disk_id) }
+    // Filter to wakes this disk was a member of (it may be one of several).
+    if (disk_id) { q += ' AND we.id IN (SELECT wake_event_id FROM wake_event_disks WHERE disk_id=?)'; params.push(disk_id) }
     if (from)    { q += ' AND we.woken_at>=?'; params.push(from) }
     if (to)      { q += ' AND we.woken_at<=?'; params.push(to) }
     q += ` ORDER BY we.woken_at DESC LIMIT ${Math.min(parseInt(limit), 500)}`
-    return c.json(db.prepare(q).all(...params))
+    return c.json((db.prepare(q).all(...params) as Record<string, unknown>[]).map(mapEvent))
   })
 
   app.get('/events/:id', c => {
-    const event = db.prepare(`
-      SELECT we.id, we.disk_id, we.woken_at,
-        COALESCE(pm.device, '') AS device,
-        d.label,
-        COALESCE(pm.pool, '') AS pool,
-        wa.process_name AS waker_process,
-        wa.pid          AS waker_pid,
-        wa.container_id, wa.container_name,
-        wa.source       AS attribution_source,
-        wa.confidence   AS attribution_confidence
-      FROM wake_events we
-      JOIN disks d ON d.id=we.disk_id
-      LEFT JOIN pool_memberships pm ON pm.disk_id=we.disk_id AND pm.left_at IS NULL
-      LEFT JOIN wake_attributions wa ON wa.id = (
-        SELECT id FROM wake_attributions
-        WHERE wake_event_id=we.id
-        ORDER BY is_primary DESC,
-                 CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
-                 first_event_at ASC
-        LIMIT 1
-      )
-      WHERE we.id=?
-    `).get(c.req.param('id'))
+    const event = db.prepare(WAKE_SELECT + ' WHERE we.id=?').get(c.req.param('id')) as Record<string, unknown> | null
     if (!event) return c.json({ error: 'not found' }, 404)
-    return c.json(event)
+    return c.json(mapEvent(event))
   })
 
   app.get('/events/:id/attributions', c => {
@@ -285,6 +278,7 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
       pool_memberships:  db.prepare('SELECT * FROM pool_memberships ORDER BY id DESC LIMIT 200').all(),
       disk_states:       db.prepare('SELECT * FROM disk_states ORDER BY recorded_at DESC LIMIT 200').all(),
       wake_events:       db.prepare('SELECT * FROM wake_events ORDER BY woken_at DESC LIMIT 100').all(),
+      wake_event_disks:  db.prepare('SELECT * FROM wake_event_disks ORDER BY wake_event_id DESC LIMIT 200').all(),
       wake_attributions: db.prepare('SELECT * FROM wake_attributions ORDER BY id DESC LIMIT 200').all(),
       daemon_status:     db.prepare('SELECT * FROM daemon_status').all(),
       config:            db.prepare('SELECT * FROM config ORDER BY key').all(),

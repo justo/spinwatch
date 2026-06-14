@@ -64,12 +64,15 @@ export function useDriveSeries(): Result {
       }
 
       // Bucket wake events by disk so each drive's history carries its own
-      // attribution for the Timeline event log.
+      // attribution for the Timeline event log. A vdev wake is shared across all
+      // its member drives (#23).
       const eventsByDisk = new Map<number, typeof events>()
       for (const ev of events) {
-        const list = eventsByDisk.get(ev.disk_id) ?? []
-        list.push(ev)
-        eventsByDisk.set(ev.disk_id, list)
+        for (const d of ev.disks) {
+          const list = eventsByDisk.get(d.disk_id) ?? []
+          list.push(ev)
+          eventsByDisk.set(d.disk_id, list)
+        }
       }
 
       const groups = new Map<string, DriveSeries[]>()

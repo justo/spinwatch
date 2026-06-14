@@ -128,24 +128,56 @@ export function insertState(db: Database, device: string, rawState: string, tier
   return diskId
 }
 
-// insertWake records a wake event and its attributions in a single transaction.
-// Returns the disk_id and resolved woken_at so the caller can build an SSE event.
-export function insertWake(db: Database, payload: {
+// A member drive of a wake event, with the SMART snapshot captured for it at
+// wake time. SMART attrs are per-disk, so they live on the join row, not the
+// shared wake_events row.
+export type WakeMember = {
   device: string
-  woken_at?: number
-  attributions?: WakeAttribution[]
   power_on_hours?: number | null
   load_cycle_count?: number | null
-}): { diskId: number; wokenAt: number; wakeEventId: number } {
-  const diskId = getDiskIdByDevice(db, payload.device)
-  if (diskId === null) throw new Error(`unknown device: ${payload.device}`)
+}
+
+// insertWake records one wake event (a vdev wake) and its member disks +
+// attributions in a single transaction. Drives that woke together in the same
+// poll tick share one event; each contributes a wake_event_disks row. Returns
+// the resolved woken_at and the member disk_ids so the caller can build an SSE
+// event.
+//
+// `device` (single-drive form) is accepted as sugar for `disks: [{ device }]`.
+export function insertWake(db: Database, payload: {
+  pool?: string | null
+  woken_at?: number
+  disks?: WakeMember[]
+  attributions?: WakeAttribution[]
+  // Single-drive convenience form (equivalent to disks: [{ device, ... }]).
+  device?: string
+  power_on_hours?: number | null
+  load_cycle_count?: number | null
+}): { diskIds: number[]; wokenAt: number; wakeEventId: number } {
+  const members: WakeMember[] = payload.disks ?? (payload.device
+    ? [{ device: payload.device, power_on_hours: payload.power_on_hours, load_cycle_count: payload.load_cycle_count }]
+    : [])
+  if (members.length === 0) throw new Error('insertWake: no member disks')
+
+  const resolved = members.map(m => {
+    const diskId = getDiskIdByDevice(db, m.device)
+    if (diskId === null) throw new Error(`unknown device: ${m.device}`)
+    return { ...m, diskId }
+  })
 
   return db.transaction(() => {
     const wokenAt = payload.woken_at ?? Math.floor(Date.now() / 1000)
     const result = db.prepare(
-      'INSERT INTO wake_events (disk_id, woken_at, power_on_hours, load_cycle_count) VALUES (?, ?, ?, ?)'
-    ).run(diskId, wokenAt, payload.power_on_hours ?? null, payload.load_cycle_count ?? null)
+      'INSERT INTO wake_events (woken_at, pool) VALUES (?, ?)'
+    ).run(wokenAt, payload.pool ?? '')
     const wakeEventId = Number(result.lastInsertRowid)
+
+    const memberStmt = db.prepare(
+      'INSERT INTO wake_event_disks (wake_event_id, disk_id, power_on_hours, load_cycle_count) VALUES (?, ?, ?, ?)'
+    )
+    for (const m of resolved) {
+      memberStmt.run(wakeEventId, m.diskId, m.power_on_hours ?? null, m.load_cycle_count ?? null)
+    }
 
     if (payload.attributions && payload.attributions.length > 0) {
       const stmt = db.prepare(`
@@ -166,7 +198,7 @@ export function insertWake(db: Database, payload: {
         )
       }
     }
-    return { diskId, wokenAt, wakeEventId }
+    return { diskIds: resolved.map(m => m.diskId), wokenAt, wakeEventId }
   })()
 }
 
@@ -270,7 +302,12 @@ export function pruneRetention(
   const cutoff = now - retentionDays * 86_400
   return db.transaction(() => {
     const states = db.prepare('DELETE FROM disk_states WHERE recorded_at < ?').run(cutoff).changes
-    const wakes  = db.prepare('DELETE FROM wake_events  WHERE woken_at    < ?').run(cutoff).changes
+    // Count wake_events explicitly rather than via `.changes`: a wake's member
+    // rows (wake_event_disks) and attributions cascade-delete, and bun's
+    // `.changes` includes those cascaded rows — which would overcount wakes.
+    const wakes = (db.prepare('SELECT COUNT(*) AS n FROM wake_events WHERE woken_at < ?')
+      .get(cutoff) as { n: number }).n
+    db.prepare('DELETE FROM wake_events WHERE woken_at < ?').run(cutoff)
     return { states: Number(states), wakes: Number(wakes) }
   })()
 }

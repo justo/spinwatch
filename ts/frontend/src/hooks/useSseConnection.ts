@@ -29,12 +29,15 @@ export function useSseConnection(): void {
 
     const onWake = (e: MessageEvent) => {
       const event = JSON.parse(e.data) as WakeEvent
-      const drive = useStore.getState().drives[event.disk_id]
-      if (drive) {
-        useStore.getState().updateDrive({
-          id:               event.disk_id,
-          wake_count_today: drive.wake_count_today + 1,
-        })
+      // A vdev wake bumps the count of every member drive that spun up (#23).
+      for (const d of event.disks) {
+        const drive = useStore.getState().drives[d.disk_id]
+        if (drive) {
+          useStore.getState().updateDrive({
+            id:               d.disk_id,
+            wake_count_today: drive.wake_count_today + 1,
+          })
+        }
       }
       useStore.getState().setLatestWakeEvent(event)
     }
