@@ -3,6 +3,8 @@ import { openMemoryDb, registerDisk, insertState, insertWake } from './index'
 import {
   startSession, touchSession, endSession, getSessions, queryDiskStates,
   pruneRetention,
+  flushIoSessions, reconcileOpenIoSessions, queryIoSessions, pruneIoSessions,
+  type IoSession,
 } from './index'
 
 function diskIdFor(db: ReturnType<typeof openMemoryDb>, device: string): number {
@@ -162,5 +164,100 @@ describe('queryDiskStates carry-in anchor', () => {
     insertState(db, '/dev/sda', 'IDLE_A', 'spinning', 2000)
     const rows = queryDiskStates(db, id, { limit: 100 })
     expect(rows.map(r => r.recorded_at)).toEqual([2000, 1000])
+  })
+})
+
+describe('io_sessions helpers (#84)', () => {
+  function session(p: Partial<IoSession> & { started_at: number; ended_at: number }): IoSession {
+    return {
+      id: null,
+      process_name:   'jellyfin',
+      container_id:   '',
+      container_name: '',
+      pool:           'tank',
+      dataset:        'tank/media',
+      read_count:     1,
+      write_count:    0,
+      sample_count:   1,
+      active_seconds: 1,
+      open:           true,
+      ...p,
+    }
+  }
+
+  test('flushIoSessions inserts new sessions and stamps their id', () => {
+    const db = openMemoryDb()
+    const s = session({ started_at: 1000, ended_at: 1000 })
+    const written = flushIoSessions(db, [s])
+    expect(written).toBe(1)
+    expect(s.id).not.toBeNull()
+    const row = db.prepare('SELECT * FROM io_sessions WHERE id=?').get(s.id) as { open: number; started_at: number }
+    expect(row.open).toBe(1)
+    expect(row.started_at).toBe(1000)
+  })
+
+  test('flushIoSessions updates an existing session in place (no duplicate row)', () => {
+    const db = openMemoryDb()
+    const s = session({ started_at: 1000, ended_at: 1000 })
+    flushIoSessions(db, [s])
+    s.ended_at = 1060
+    s.read_count = 5
+    s.open = false
+    flushIoSessions(db, [s])
+    const count = (db.prepare('SELECT COUNT(*) AS n FROM io_sessions').get() as { n: number }).n
+    expect(count).toBe(1)
+    const row = db.prepare('SELECT * FROM io_sessions WHERE id=?').get(s.id) as { ended_at: number; read_count: number; open: number }
+    expect(row.ended_at).toBe(1060)
+    expect(row.read_count).toBe(5)
+    expect(row.open).toBe(0)
+  })
+
+  test('empty flush does no DB work', () => {
+    const db = openMemoryDb()
+    expect(flushIoSessions(db, [])).toBe(0)
+  })
+
+  test('reconcileOpenIoSessions finalizes dangling open rows', () => {
+    const db = openMemoryDb()
+    flushIoSessions(db, [
+      session({ started_at: 1000, ended_at: 1000, open: true }),
+      session({ started_at: 2000, ended_at: 2000, open: true }),
+    ])
+    const finalized = reconcileOpenIoSessions(db)
+    expect(finalized).toBe(2)
+    const open = (db.prepare('SELECT COUNT(*) AS n FROM io_sessions WHERE open=1').get() as { n: number }).n
+    expect(open).toBe(0)
+  })
+
+  test('queryIoSessions returns sessions overlapping the window, pool-scoped', () => {
+    const db = openMemoryDb()
+    flushIoSessions(db, [
+      session({ pool: 'tank',  started_at: 1000, ended_at: 1500 }),
+      session({ pool: 'pool2', started_at: 1000, ended_at: 1500 }),
+      session({ pool: 'tank',  started_at: 5000, ended_at: 5500 }),  // outside window
+    ])
+    const all = queryIoSessions(db, { from: 900, to: 2000 })
+    expect(all.length).toBe(2)
+    const tankOnly = queryIoSessions(db, { pool: 'tank', from: 900, to: 2000 })
+    expect(tankOnly.length).toBe(1)
+    expect(tankOnly[0]!.pool).toBe('tank')
+  })
+
+  test('pruneIoSessions drops sessions ended before the cutoff', () => {
+    const db = openMemoryDb()
+    const now = 1_000_000
+    flushIoSessions(db, [
+      session({ started_at: now - 10 * 86400, ended_at: now - 10 * 86400 }), // old
+      session({ started_at: now - 1 * 86400,  ended_at: now - 1 * 86400 }),  // recent
+    ])
+    const deleted = pruneIoSessions(db, 7, now)
+    expect(deleted).toBe(1)
+    expect((db.prepare('SELECT COUNT(*) AS n FROM io_sessions').get() as { n: number }).n).toBe(1)
+  })
+
+  test('pruneIoSessions with retentionDays <= 0 keeps everything', () => {
+    const db = openMemoryDb()
+    flushIoSessions(db, [session({ started_at: 1, ended_at: 1 })])
+    expect(pruneIoSessions(db, 0)).toBe(0)
   })
 })

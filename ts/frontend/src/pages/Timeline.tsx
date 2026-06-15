@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import type { Stats } from '../api'
 import { useShallow } from 'zustand/shallow'
-import { useStore, selectDrives } from '../store'
+import { useStore, selectDrives, selectTracks } from '../store'
 import { useDriveSeries } from '../hooks/useDriveSeries'
 import { PaletteContext, HoverContext } from '../components/drivestate/context'
 import { DriveTimelineCard } from '../components/drivestate/DriveTimelineCard'
+import { ProcessActivityTrack } from '../components/drivestate/ProcessActivityTrack'
 import { StatPill } from '../components/ui/StatPill'
 import { PALETTES, DEFAULT_PALETTE_KEY } from '../lib/powerStates'
 import type { PoolGroup } from '../components/drivestate/types'
@@ -32,6 +33,7 @@ function asleep24hPct(pools: PoolGroup[]): number | null {
 
 export default function Timeline() {
   const drives = useStore(useShallow(selectDrives))
+  const showActivity = useStore(s => selectTracks(s).showProcessEvents)
   const { pools, loading, windowStart, now } = useDriveSeries()
   const [stats, setStats] = useState<Stats | null>(null)
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
@@ -112,6 +114,15 @@ export default function Timeline() {
                     </span>
                     <div className="tlx-pool-rule" />
                   </div>
+                  {/* Continuous IO attribution is pool-level: one activity track
+                      per pool, recording read/write activity by process across
+                      the whole pool (#84). */}
+                  {showActivity && pool.activity.length > 0 && (
+                    <div className="tlx-pool-activity">
+                      <span className="eyebrow tlx-pool-activity-label">pool activity</span>
+                      <ProcessActivityTrack sessions={pool.activity} windowStart={windowStart} now={now} />
+                    </div>
+                  )}
                   {pool.drives.map(d => {
                     const key = driveKey(pool.name, d.id)
                     return (

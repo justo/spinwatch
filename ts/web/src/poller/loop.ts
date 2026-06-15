@@ -15,6 +15,7 @@ import type { ProbeClient, Drive } from './probe-client'
 import { StateTracker, isSleep, type Transition } from './state-machine'
 import { buildAttributions, selectPrimary } from './attribution'
 import { buildZfsAttributions } from './attribution/causes/zfs'
+import { startSampler, readContinuousConfig, type SamplerHandle } from './sampler'
 import { matchSpec, resolveTier } from '@spinwatch/hdddb'
 import {
   registerDisk,
@@ -25,6 +26,8 @@ import {
   touchSession,
   endSession,
   pruneRetention,
+  pruneIoSessions,
+  reconcileOpenIoSessions,
   type WakeAttribution,
 } from '../db'
 
@@ -96,6 +99,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
   let stopped = false
   let watchPaths: string[] = []
   let mountTable: Record<string, string> = {}
+  let sampler: SamplerHandle | null = null
   // Pools abandoned after a topology change was detected mid-session (a drive
   // swapped under a live device path). Once a pool is here we stop writing any
   // of its devices' state until the app is restarted — the supported recovery
@@ -137,6 +141,26 @@ export function startPoller(opts: PollerOptions): PollerHandle {
       sessionId = startSession(opts.db)
 
       startedResolve()
+
+      // Finalize any io_sessions left open by an unclean shutdown before the
+      // sampler opens new ones (issue #84 crash safety).
+      try {
+        const finalized = reconcileOpenIoSessions(opts.db)
+        if (finalized > 0) log.info('finalized dangling io_sessions on restart', { count: finalized })
+      } catch (e) {
+        log.warn('io_sessions reconcile failed', { err: errString(e) })
+      }
+
+      // Continuous IO attribution runs on its own cadence beside the poll loop,
+      // gated on continuous_attribution_enabled (default off).
+      sampler = startSampler({
+        db:         opts.db,
+        probe:      opts.probe,
+        signal:     ac.signal,
+        watchPaths: () => watchPaths,
+        mountTable: () => mountTable,
+        log,
+      })
 
       schedulePoll()
       schedulePing()
@@ -201,6 +225,16 @@ export function startPoller(opts: PollerOptions): PollerHandle {
         }
       } catch (e) {
         log.warn('retention prune failed', { err: errString(e) })
+      }
+      // io_sessions carry their own (shorter) retention — dense, diagnostic data.
+      try {
+        const { retentionDays: contDays } = readContinuousConfig(opts.db)
+        const sessions = pruneIoSessions(opts.db, contDays)
+        if (sessions > 0) {
+          log.info('pruned expired io_sessions', { retention_days: contDays, io_sessions: sessions })
+        }
+      } catch (e) {
+        log.warn('io_sessions prune failed', { err: errString(e) })
       }
     }
     prune()  // immediate prune on start
@@ -387,6 +421,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
     if (stopped) return
     stopped = true
     ac.abort()
+    // Finalize live io_sessions before the DB closes (issue #84).
+    if (sampler) { try { sampler.stop() } catch { /* DB may be closing */ } }
     if (pollTimer) clearTimeout(pollTimer)
     if (pingTimer) clearInterval(pingTimer)
     if (pruneTimer) clearInterval(pruneTimer)
