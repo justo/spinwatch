@@ -317,6 +317,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
   // pool become one pool wake event, carrying whichever drives actually woke as
   // its members (#23). Pool-less drives key by their own device so each stays an
   // independent single-drive wake.
+  //
+  // Edge case: if a poll tick boundary falls in the middle of a multi-drive
+  // spin-up (drives issue ATA commands ms apart), the wakes land in adjacent
+  // ticks and produce two events instead of one. Vanishingly rare at a 30s poll
+  // interval; both events get the same pool-scoped attribution regardless.
   const handleWakes = async (members: WakeMember[], now: Date, cfg: Config) => {
     const ts = Math.floor(now.getTime() / 1000)
 
@@ -362,10 +367,14 @@ export function startPoller(opts: PollerOptions): PollerHandle {
         continue
       }
 
-      const memberPayload = group.map(m => {
-        const row = opts.db.prepare('SELECT label FROM disks WHERE id = ?').get(m.diskId) as { label: string | null } | null
-        return { disk_id: m.diskId, device: m.device, label: row?.label ?? null }
-      })
+      const placeholders = group.map(() => '?').join(',')
+      const labelRows = opts.db.prepare(
+        `SELECT id, label FROM disks WHERE id IN (${placeholders})`
+      ).all(...group.map(m => m.diskId)) as { id: number; label: string | null }[]
+      const labelMap = new Map(labelRows.map(r => [r.id, r.label]))
+      const memberPayload = group.map(m => ({
+        disk_id: m.diskId, device: m.device, label: labelMap.get(m.diskId) ?? null,
+      }))
 
       log.info('drive woke', { devices: group.map(m => m.device), attributions: attrs.length })
       opts.stream.emit('wake', wakeStreamPayload(wakeEventId, pool, wokenAt, memberPayload, attrs))
