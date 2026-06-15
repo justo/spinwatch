@@ -58,8 +58,9 @@ export function readContinuousConfig(db: Database): ContinuousConfig {
 // buildPoolGroups turns a drain batch into per-(identity, pool) activity groups,
 // reusing the attribution pipeline's wake-agnostic core. Events whose path
 // doesn't resolve to a pool (outside any ZFS mount) are dropped — they can't be
-// attributed to a drive set. The pool is the first segment of the dataset:
-// ZFS spreads IO across the whole vdev, so pool is the right physical grain.
+// attributed to a pool. The pool is the first segment of the dataset: ZFS
+// spreads IO across the whole vdev, so the pool is the right physical grain
+// (this records activity at the pool level, never per individual drive).
 export function buildPoolGroups(events: ProbeEvent[], mountTable: Record<string, string>): PoolGroup[] {
   if (events.length === 0) return []
   const ctx: PipelineContext = { wakeAt: EPOCH, windowSeconds: 0, pool: null, mountTable }

@@ -163,8 +163,8 @@ export default function Settings() {
       <Card title="Continuous IO Attribution">
         <div className="sw-set-row">
           <div>
-            <div className="sw-set-label">Track continuous activity</div>
-            <div className="sw-set-help">Record what keeps awake drives busy as activity sessions — answers "why won't this pool sleep?" Off by default; adds no probe overhead until enabled.</div>
+            <div className="sw-set-label">Track pool activity</div>
+            <div className="sw-set-help">Record read/write activity at the pool level as activity sessions — answers "what's keeping this pool busy / why won't it sleep?" Off by default; adds no probe overhead until enabled.</div>
           </div>
           <div className="sw-set-control">
             <Toggle

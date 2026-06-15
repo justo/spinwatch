@@ -2,13 +2,14 @@ import { useMemo, useState } from 'react'
 import type { ActivitySession } from '../../api'
 
 // ProcessActivityTrack renders continuous IO attribution sessions (#84) as
-// ranged bars beneath the power-state band: each bar is one identity's run of
-// activity over the pool, answering "who's keeping this drive busy?" — the
-// descriptive, over-an-interval counterpart to the wake dots' causal instants.
+// ranged bars: each bar is one identity's run of read/write activity on the
+// pool, answering "who's keeping this pool busy?" — the descriptive,
+// over-an-interval counterpart to the wake dots' causal instants.
 //
-// Sessions are pool-grained (ZFS spreads IO across the vdev), so every drive in
-// a pool shows the same track. Overlapping identities are packed into lanes so
-// concurrent talkers stay legible.
+// Attribution is pool-level (ZFS spreads IO across the vdev, so it's the pool,
+// not any one drive, that activity keeps spinning), so this track is rendered
+// once per pool. Overlapping identities are packed into lanes so concurrent
+// talkers stay legible.
 
 interface ProcessActivityTrackProps {
   sessions: ActivitySession[]
