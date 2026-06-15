@@ -103,10 +103,6 @@ export class ProbeClient {
     return this.get<ZfsActivity[]>('/zfs/activity', params, signal)
   }
 
-  async attrs(device: string, signal?: AbortSignal): Promise<{ power_on_hours?: number; load_cycle_count?: number }> {
-    return this.get<{ power_on_hours?: number; load_cycle_count?: number }>('/attrs', new URLSearchParams({ device }), signal)
-  }
-
   async sleep(device: string, signal?: AbortSignal): Promise<void> {
     await this.post('/sleep', new URLSearchParams({ device }), signal)
   }

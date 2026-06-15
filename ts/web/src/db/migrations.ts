@@ -27,6 +27,15 @@ function hasColumn(db: Database, table: string, column: string): boolean {
   return cols.some(c => c.name === column)
 }
 
+// tableExists reports whether a table named `table` exists. Used to guard
+// backfills that touch tables a contrived/partial legacy DB might not have.
+function tableExists(db: Database, table: string): boolean {
+  const row = db.prepare(
+    "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?"
+  ).get(table)
+  return row !== null
+}
+
 export const migrations: Migration[] = [
   {
     id: 1,
@@ -130,6 +139,79 @@ export const migrations: Migration[] = [
         }
       }
       db.exec("INSERT OR IGNORE INTO config (key, value, updated_at) VALUES ('attribution_high_threshold_seconds', '2', unixepoch())")
+    },
+  },
+  {
+    id: 8,
+    name: 'per-pool wake events + drop SMART recording (issue #23)',
+    // Two changes that both reshape wake_events:
+    //
+    // 1. Per-pool wakes. SpinWatch attributes cause at pool granularity — a file
+    //    event maps path → dataset → pool, never to a specific vdev or drive,
+    //    because ZFS doesn't tell us which drive an I/O lands on. So a wake event
+    //    now belongs to a pool and lists the drives that actually woke for it:
+    //    every drive that transitioned out of sleep in the same poll tick on the
+    //    same pool shares one event (its member set may be one drive or many).
+    //    A new wake_event_disks join table holds that member set. Historical rows
+    //    migrate 1:1 (each old per-drive wake becomes a single-member event) — we
+    //    don't retroactively regroup the past.
+    //
+    // 2. SMART health recording is removed entirely (power_on_hours,
+    //    load_cycle_count, smart_attrs_on_wake) — SpinWatch monitors sleep/wake,
+    //    not drive health, and other SMART tools cover that. The columns are
+    //    dropped from wake_events and the config key removed.
+    //
+    // Idempotent: the destructive reshape is guarded on wake_events.disk_id still
+    // existing.
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS wake_event_disks (
+          wake_event_id INTEGER NOT NULL REFERENCES wake_events(id) ON DELETE CASCADE,
+          disk_id       INTEGER NOT NULL REFERENCES disks(id) ON DELETE CASCADE,
+          PRIMARY KEY (wake_event_id, disk_id)
+        )
+      `)
+      db.exec('CREATE INDEX IF NOT EXISTS idx_wake_event_disks_disk ON wake_event_disks(disk_id)')
+
+      // The grouping key, previously derived by joining the single disk's active
+      // membership. Storing it on the event lets a wake stand on its own pool.
+      if (!hasColumn(db, 'wake_events', 'pool')) {
+        db.exec("ALTER TABLE wake_events ADD COLUMN pool TEXT NOT NULL DEFAULT ''")
+      }
+
+      if (hasColumn(db, 'wake_events', 'disk_id')) {
+        // Move each existing wake into the join table as a single-member event.
+        db.exec(`
+          INSERT OR IGNORE INTO wake_event_disks (wake_event_id, disk_id)
+          SELECT id, disk_id FROM wake_events
+        `)
+        // Backfill the pool the old query would have displayed: the disk's
+        // current active membership. Skipped if pool_memberships is absent (a
+        // partial legacy DB) — those rows keep pool=''.
+        if (tableExists(db, 'pool_memberships')) {
+          db.exec(`
+            UPDATE wake_events SET pool = COALESCE(
+              (SELECT pool FROM pool_memberships
+               WHERE disk_id = wake_events.disk_id AND left_at IS NULL), '')
+            WHERE pool = ''
+          `)
+        }
+        // Drop the now-redundant per-disk columns. disk_id is referenced by the
+        // lookup index, so that index goes first; the SMART columns are dropped
+        // outright (the feature is gone, not relocated).
+        db.exec('DROP INDEX IF EXISTS idx_wake_events_lookup')
+        db.exec('ALTER TABLE wake_events DROP COLUMN disk_id')
+        if (hasColumn(db, 'wake_events', 'power_on_hours')) {
+          db.exec('ALTER TABLE wake_events DROP COLUMN power_on_hours')
+        }
+        if (hasColumn(db, 'wake_events', 'load_cycle_count')) {
+          db.exec('ALTER TABLE wake_events DROP COLUMN load_cycle_count')
+        }
+      }
+      db.exec('CREATE INDEX IF NOT EXISTS idx_wake_events_woken ON wake_events(woken_at DESC)')
+
+      // Retire the SMART-on-wake setting.
+      db.exec("DELETE FROM config WHERE key = 'smart_attrs_on_wake'")
     },
   },
 ]

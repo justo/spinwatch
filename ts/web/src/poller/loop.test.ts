@@ -16,7 +16,6 @@ function fakeProbe(): ProbeClient {
       event_buffer_capacity: 0, monitored_devices: [],
     }),
     eventsQuery: async () => [],
-    attrs: async () => ({}),
     sleep: async () => {},
   } as unknown as ProbeClient
 }
@@ -55,7 +54,6 @@ describe('poller topology safety', () => {
         event_buffer_capacity: 0, monitored_devices: [],
       }),
       eventsQuery: async () => [],
-      attrs: async () => ({}),
       sleep: async () => {},
     } as unknown as ProbeClient
   }
@@ -85,6 +83,45 @@ describe('poller topology safety', () => {
 
     // The condition was logged at error level for the affected pool.
     expect(errors.some(e => e.fields?.pool === 'tank')).toBe(true)
+  })
+})
+
+describe('poller per-pool wake grouping (#23)', () => {
+  // Two drives in one pool that report the same power state, flipped together to
+  // simulate both members of a pool spinning up in a single poll tick.
+  function poolProbe(state: { current: string }): ProbeClient {
+    return {
+      describe: () => 'fake',
+      drives: async () => [
+        { device: '/dev/sda', pool: 'tank', model: 'WD', state: state.current, serial: 'S-A' },
+        { device: '/dev/sdb', pool: 'tank', model: 'WD', state: state.current, serial: 'S-B' },
+      ],
+      health: async () => ({
+        ok: true, watch_paths: [], event_buffer_size: 0,
+        event_buffer_capacity: 0, monitored_devices: [],
+      }),
+      eventsQuery: async () => [],
+      sleep: async () => {},
+    } as unknown as ProbeClient
+  }
+
+  test('two drives waking together in one tick form a single event with both members', async () => {
+    const db = openMemoryDb()
+    const state = { current: 'STANDBY_Z' }  // both asleep at first observation (no wake)
+    const handle = startPoller({
+      db, stream: new EventStream(), probe: poolProbe(state), log: silent, intervalOverrideSeconds: 1,
+    })
+    await handle.started
+
+    state.current = 'ACTIVE'                 // both spin up in the same tick → one pool wake
+    await new Promise(r => setTimeout(r, 1_300))
+    await handle.stop()
+
+    const wakes = db.prepare('SELECT id, pool FROM wake_events').all() as { id: number; pool: string }[]
+    expect(wakes).toHaveLength(1)
+    expect(wakes[0]!.pool).toBe('tank')
+    const members = db.prepare('SELECT disk_id FROM wake_event_disks WHERE wake_event_id=?').all(wakes[0]!.id)
+    expect(members).toHaveLength(2)
   })
 })
 

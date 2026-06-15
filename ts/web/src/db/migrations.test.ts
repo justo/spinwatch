@@ -17,10 +17,16 @@ describe('runMigrations', () => {
 
   test('produces the full current schema on a fresh DB', () => {
     const db = openMemoryDb()
-    expect(hasColumn(db, 'wake_events', 'power_on_hours')).toBe(true)
-    expect(hasColumn(db, 'wake_events', 'load_cycle_count')).toBe(true)
+    // Per-pool reshape (#23): members live in wake_event_disks; the wake_events
+    // row carries the pool and no longer a single disk_id. SMART recording is
+    // gone — no SMART columns anywhere and no smart_attrs_on_wake config.
+    expect(hasColumn(db, 'wake_event_disks', 'disk_id')).toBe(true)
+    expect(hasColumn(db, 'wake_event_disks', 'power_on_hours')).toBe(false)
+    expect(hasColumn(db, 'wake_events', 'pool')).toBe(true)
+    expect(hasColumn(db, 'wake_events', 'disk_id')).toBe(false)
+    expect(hasColumn(db, 'wake_events', 'power_on_hours')).toBe(false)
     const cfg = db.prepare("SELECT value FROM config WHERE key = 'smart_attrs_on_wake'").get() as { value: string } | null
-    expect(cfg?.value).toBe('false')
+    expect(cfg).toBeNull()
   })
 
   test('creates the daemon_sessions coverage table', () => {
@@ -61,12 +67,38 @@ describe('runMigrations', () => {
 
     runMigrations(db)
 
-    expect(hasColumn(db, 'wake_events', 'power_on_hours')).toBe(true)
-    expect(hasColumn(db, 'wake_events', 'load_cycle_count')).toBe(true)
+    // Migration 8 (#23) reshapes wake_events to be per-pool and drops the SMART
+    // columns entirely (the feature is removed, not relocated).
+    expect(hasColumn(db, 'wake_event_disks', 'disk_id')).toBe(true)
+    expect(hasColumn(db, 'wake_events', 'pool')).toBe(true)
+    expect(hasColumn(db, 'wake_events', 'disk_id')).toBe(false)
+    expect(hasColumn(db, 'wake_events', 'power_on_hours')).toBe(false)
     const win = db.prepare("SELECT value FROM config WHERE key = 'attribution_window_seconds'").get() as { value: string }
     expect(win.value).toBe('90')
     const ids = (db.prepare('SELECT id FROM schema_migrations ORDER BY id').all() as { id: number }[]).map(r => r.id)
     expect(ids).toEqual(migrations.map(m => m.id))
+  })
+
+  test('migration 8 moves per-disk wakes into the member join table (#23)', () => {
+    const db = new Database(':memory:')
+    db.exec('PRAGMA foreign_keys = ON')
+    // Bring the DB up to just before the per-pool reshape.
+    runMigrations(db, migrations.filter(m => m.id <= 7))
+    // A disk in a pool with an old-style per-drive wake.
+    db.prepare('INSERT INTO disks (id, serial) VALUES (1, ?)').run('SER1')
+    db.prepare("INSERT INTO pool_memberships (disk_id, pool, device) VALUES (1, 'tank', '/dev/sda')").run()
+    db.prepare('INSERT INTO wake_events (disk_id, woken_at) VALUES (1, 1000)').run()
+
+    runMigrations(db)  // applies migration 8
+
+    expect(hasColumn(db, 'wake_events', 'disk_id')).toBe(false)
+    const ev = db.prepare('SELECT id, woken_at, pool FROM wake_events').get() as
+      { id: number; woken_at: number; pool: string }
+    expect(ev.pool).toBe('tank')   // backfilled from the disk's active membership
+    const member = db.prepare(
+      'SELECT disk_id FROM wake_event_disks WHERE wake_event_id=?'
+    ).get(ev.id)
+    expect(member).toEqual({ disk_id: 1 })
   })
 
   test('preserves a user-set attribution_window_seconds', () => {

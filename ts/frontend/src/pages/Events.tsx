@@ -138,7 +138,13 @@ export default function Events() {
                       title="Click to expand all attributions"
                     >
                       <td className="sw-mono" style={{ fontSize: 12 }}>{fmtDatetime(e.woken_at, hour12)}</td>
-                      <td>{e.label ?? e.device}</td>
+                      <td title={e.disks.map(d => d.label ?? d.device).join(', ')}>
+                        {e.disks.length === 0
+                          ? <span style={{ color: 'var(--color-muted)' }}>—</span>
+                          : e.disks.length === 1
+                            ? (e.disks[0]!.label ?? e.disks[0]!.device)
+                            : `${e.disks.length} drives`}
+                      </td>
                       <td className="sw-mono" style={{ fontSize: 12 }}>
                         {e.container_name
                           ? <><span style={{ color: 'var(--color-muted)' }}>{e.waker_process}</span> · {e.container_name}</>

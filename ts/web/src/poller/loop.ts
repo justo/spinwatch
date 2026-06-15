@@ -35,7 +35,6 @@ const DEFAULTS = {
   attributionHighThresholdSeconds: 2,
   retentionDays:               0,     // 0 = keep forever (no pruning)
   fatraceEnabled:              true,
-  smartAttrsOnWake:            false,
 } as const
 
 const PROBE_READY_MIN_BACKOFF_MS = 1_000
@@ -52,8 +51,12 @@ type Config = {
   attributionHighThresholdSeconds: number
   retentionDays:               number
   fatraceEnabled:              boolean
-  smartAttrsOnWake:            boolean
 }
+
+// A wake transition collected during a tick, before grouping. `pool` is carried
+// so the group can attribute once (attribution is pool-scoped) and record the
+// drive as a member of that pool's wake.
+type WakeMember = { device: string; pool: string | null; diskId: number }
 
 type Logger = {
   info:  (msg: string, fields?: Record<string, unknown>) => void
@@ -226,6 +229,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
     }
 
     const now = new Date()
+    // Wake transitions seen this tick, grouped after the loop. Attribution is
+    // pool-scoped, so drives on the same pool that woke this same tick collapse
+    // into one pool wake event (its members are the drives that actually woke,
+    // be that one or all of them) — see #23.
+    const wakeMembers: WakeMember[] = []
 
     for (const d of drives) {
       const pk = poolKeyOf(d.pool, d.device)
@@ -265,11 +273,22 @@ export function startPoller(opts: PollerOptions): PollerHandle {
       const tr = tracker.observe(d.device, d.state, now)
       if (!tr) continue
 
-      await handleTransition(tr, d, cfg)
+      const diskId = recordTransition(tr, d)
+      if (diskId === null) continue
+
+      // Wake only when the previous state was a sleep state. The very first
+      // observation (from === '') is never a wake. Collect now; group below.
+      if (isSleep(tr.from)) {
+        wakeMembers.push({ device: tr.device, pool: d.pool ?? null, diskId })
+      }
     }
+
+    if (wakeMembers.length > 0) await handleWakes(wakeMembers, now, cfg)
   }
 
-  const handleTransition = async (tr: Transition, drive: Drive, cfg: Config) => {
+  // recordTransition persists a state change and emits it over SSE. Returns the
+  // disk_id, or null if the write failed (the tick skips this drive's wake).
+  const recordTransition = (tr: Transition, drive: Drive): number | null => {
     const spec = matchSpec(drive.model)
     const tier = resolveTier(tr.to, spec)
     const ts   = Math.floor(tr.at.getTime() / 1000)
@@ -279,7 +298,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
       diskId = insertState(opts.db, tr.device, tr.to, tier, ts)
     } catch (e) {
       log.warn('insertState failed', { device: tr.device, err: errString(e) })
-      return
+      return null
     }
 
     log.info('state change', { device: tr.device, from: tr.from, to: tr.to, tier })
@@ -290,60 +309,76 @@ export function startPoller(opts: PollerOptions): PollerHandle {
       tier,
       recorded_at: ts,
     })
+    return diskId
+  }
 
-    // Wake event only when the previous state was a sleep state. The very
-    // first observation (from === '') is never a wake.
-    if (!isSleep(tr.from)) return
+  // handleWakes groups the tick's wake transitions into one event per pool. The
+  // grouping key is (pool, tick): drives that woke in this same tick and share a
+  // pool become one pool wake event, carrying whichever drives actually woke as
+  // its members (#23). Pool-less drives key by their own device so each stays an
+  // independent single-drive wake.
+  //
+  // Edge case: if a poll tick boundary falls in the middle of a multi-drive
+  // spin-up (drives issue ATA commands ms apart), the wakes land in adjacent
+  // ticks and produce two events instead of one. Vanishingly rare at a 30s poll
+  // interval; both events get the same pool-scoped attribution regardless.
+  const handleWakes = async (members: WakeMember[], now: Date, cfg: Config) => {
+    const ts = Math.floor(now.getTime() / 1000)
 
-    // Two independent sources of cause: file events (fanotify) and ZFS
-    // maintenance tasks. They run concurrently and their attributions merge.
-    const [fileAttrs, zfsAttrs] = await Promise.all([
-      cfg.fatraceEnabled
-        ? fetchAttributions(opts.probe, tr.at, cfg.attributionWindowSeconds,
-                            watchPaths, drive.pool ?? null,
-                            { highThresholdSeconds: cfg.attributionHighThresholdSeconds, mountTable },
-                            ac.signal, log)
-        : Promise.resolve([] as WakeAttribution[]),
-      fetchZfsAttributions(opts.probe, tr.at, cfg.attributionWindowSeconds,
-                           drive.pool ?? null, ac.signal, log),
-    ])
-    // Choose the single primary cause across both sources, then persist.
-    const attrs = selectPrimary([...fileAttrs, ...zfsAttrs])
+    const groups = new Map<string, WakeMember[]>()
+    for (const m of members) {
+      const key = poolKeyOf(m.pool, m.device)
+      const list = groups.get(key)
+      if (list) list.push(m)
+      else groups.set(key, [m])
+    }
 
-    let power_on_hours: number | null = null
-    let load_cycle_count: number | null = null
-    if (cfg.smartAttrsOnWake) {
+    for (const group of groups.values()) {
+      const pool = group[0]!.pool   // shared across the group by construction
+
+      // Two independent sources of cause: file events (fanotify) and ZFS
+      // maintenance tasks. Both are pool-scoped, so we attribute once per group
+      // rather than redundantly per member drive.
+      const [fileAttrs, zfsAttrs] = await Promise.all([
+        cfg.fatraceEnabled
+          ? fetchAttributions(opts.probe, now, cfg.attributionWindowSeconds,
+                              watchPaths, pool,
+                              { highThresholdSeconds: cfg.attributionHighThresholdSeconds, mountTable },
+                              ac.signal, log)
+          : Promise.resolve([] as WakeAttribution[]),
+        fetchZfsAttributions(opts.probe, now, cfg.attributionWindowSeconds,
+                             pool, ac.signal, log),
+      ])
+      const attrs = selectPrimary([...fileAttrs, ...zfsAttrs])
+
+      let wokenAt: number
+      let wakeEventId: number
       try {
-        const smartAttrs = await opts.probe.attrs(tr.device, ac.signal)
-        power_on_hours   = smartAttrs.power_on_hours   ?? null
-        load_cycle_count = smartAttrs.load_cycle_count ?? null
+        const result = insertWake(opts.db, {
+          pool,
+          woken_at:     ts,
+          disks:        group.map(m => ({ device: m.device })),
+          attributions: attrs,
+        })
+        wokenAt     = result.wokenAt
+        wakeEventId = result.wakeEventId
       } catch (e) {
-        log.warn('probe /attrs failed; skipping SMART snapshot', { device: tr.device, err: errString(e) })
+        log.warn('insertWake failed', { devices: group.map(m => m.device), err: errString(e) })
+        continue
       }
+
+      const placeholders = group.map(() => '?').join(',')
+      const labelRows = opts.db.prepare(
+        `SELECT id, label FROM disks WHERE id IN (${placeholders})`
+      ).all(...group.map(m => m.diskId)) as { id: number; label: string | null }[]
+      const labelMap = new Map(labelRows.map(r => [r.id, r.label]))
+      const memberPayload = group.map(m => ({
+        disk_id: m.diskId, device: m.device, label: labelMap.get(m.diskId) ?? null,
+      }))
+
+      log.info('drive woke', { devices: group.map(m => m.device), attributions: attrs.length })
+      opts.stream.emit('wake', wakeStreamPayload(wakeEventId, pool, wokenAt, memberPayload, attrs))
     }
-
-    let wokenAt: number
-    let wakeEventId: number
-    try {
-      const result = insertWake(opts.db, {
-        device:           tr.device,
-        woken_at:         ts,
-        attributions:     attrs,
-        power_on_hours,
-        load_cycle_count,
-      })
-      wokenAt     = result.wokenAt
-      wakeEventId = result.wakeEventId
-    } catch (e) {
-      log.warn('insertWake failed', { device: tr.device, err: errString(e) })
-      return
-    }
-
-    const diskRow = opts.db.prepare('SELECT label FROM disks WHERE id = ?').get(diskId) as { label: string | null } | null
-    const label   = diskRow?.label ?? null
-
-    log.info('drive woke', { device: tr.device, attributions: attrs.length })
-    opts.stream.emit('wake', wakeStreamPayload(wakeEventId, diskId, tr.device, label, drive.pool ?? null, wokenAt, attrs))
   }
 
   start()
@@ -439,23 +474,20 @@ async function fetchZfsAttributions(
 
 function wakeStreamPayload(
   id: number,
-  diskId: number,
-  device: string,
-  label: string | null,
   pool: string | null,
   wokenAt: number,
+  disks: Array<{ disk_id: number; device: string; label: string | null }>,
   attrs: WakeAttribution[],
 ) {
   // The primary cause was already chosen across all sources by selectPrimary
-  // (is_primary), so the SSE payload just surfaces it.
+  // (is_primary), so the SSE payload just surfaces it. `disks` carries every
+  // drive that woke for this pool wake (#23).
   const primary = attrs.find(a => a.is_primary) ?? null
   return {
     id,
-    disk_id:                diskId,
-    device,
-    label,
     pool,
     woken_at:               wokenAt,
+    disks,
     waker_process:          primary?.process_name   ?? null,
     waker_pid:              primary?.pid            ?? null,
     container_id:           primary?.container_id   ?? null,
@@ -481,7 +513,6 @@ function readConfig(db: Database): Config {
     attributionHighThresholdSeconds: parseIntOr(raw.attribution_high_threshold_seconds, DEFAULTS.attributionHighThresholdSeconds),
     retentionDays:               parseIntOr(raw.retention_days,             DEFAULTS.retentionDays),
     fatraceEnabled:              raw.fatrace_enabled !== 'false',
-    smartAttrsOnWake:            raw.smart_attrs_on_wake === 'true',
   }
 }
 

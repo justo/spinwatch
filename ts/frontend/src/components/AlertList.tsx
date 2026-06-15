@@ -9,10 +9,8 @@ interface Alert {
 
 // Static placeholder data — there is no alerts endpoint yet.
 const ALERTS: Alert[] = [
-  { tone: 'alert', title: 'SMART read-error on ada3', detail: 'delta +47 since last poll · /dev/ada3', ts: '2m ago' },
   { tone: 'warn',  title: 'High wake frequency on ada1', detail: '312 wakes in 24h · threshold 100/24h', ts: '14m ago' },
   { tone: 'info',  title: 'Pool tank scrub started', detail: 'eta 4h 12m · 0.3% complete', ts: '1h ago' },
-  { tone: 'warn',  title: 'Drive ada3 temp peak 52°C', detail: 'sustained > 50°C for 8m', ts: '3h ago' },
 ]
 
 function AlertIcon({ tone }: { tone: AlertTone }) {
