@@ -38,7 +38,16 @@ export type ProbeHealth = {
   mount_table?: Record<string, string>  // mountpoint → ZFS dataset
   event_buffer_size: number
   event_buffer_capacity: number
+  dropped_events?: number  // lifetime buffer-overflow count; absent on older probes
   monitored_devices: string[]
+}
+
+// DrainResult is the envelope returned by /events/drain: the events newer than
+// the requested cursor, the next cursor to pass, and the lifetime drop count.
+export type DrainResult = {
+  events: ProbeEvent[]
+  next_seq: number
+  dropped: number
 }
 
 // ZfsActivity is one observation of a ZFS maintenance task running on a pool.
@@ -88,6 +97,21 @@ export class ProbeClient {
     params.set('window_seconds', String(windowSeconds))
     for (const p of paths) params.append('paths', p)
     return this.get<ProbeEvent[]>('/events/query', params, signal)
+  }
+
+  // eventsDrain reads buffered events with seq greater than sinceSeq, for
+  // wake-independent continuous attribution. The caller persists next_seq and
+  // passes it on the following call so events are read exactly once. `paths`
+  // constrains results to the watch list (same guard as /events/query).
+  async eventsDrain(
+    sinceSeq: number,
+    paths: string[],
+    signal?: AbortSignal,
+  ): Promise<DrainResult> {
+    const params = new URLSearchParams()
+    params.set('since_seq', String(sinceSeq))
+    for (const p of paths) params.append('paths', p)
+    return this.get<DrainResult>('/events/drain', params, signal)
   }
 
   async zfsActivity(

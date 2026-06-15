@@ -5,7 +5,7 @@ import os from 'os'
 import type { Database } from 'bun:sqlite'
 import type { EventStream } from '../stream'
 import type { ProbeClient } from '../poller/probe-client'
-import { queryDiskStates, getSessions } from '../db'
+import { queryDiskStates, getSessions, queryIoSessions } from '../db'
 
 export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient | null) {
   const app = new Hono()
@@ -99,6 +99,18 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
       ORDER BY disk_id ASC, joined_at ASC
     `).all(to, from)
     return c.json(rows)
+  })
+
+  // Continuous IO attribution sessions (#84): ranged intervals of activity by
+  // one identity (process + container + pool), overlapping [from, to], optionally
+  // scoped to one pool. These render as bars on the timeline's process-activity
+  // track. Defaults to the last 24h. Empty unless the feature is enabled.
+  app.get('/activity', c => {
+    const now = Math.floor(Date.now() / 1000)
+    const from = parseInt(c.req.query('from') ?? String(now - 24 * 3600), 10)
+    const to   = parseInt(c.req.query('to')   ?? String(now), 10)
+    const pool = c.req.query('pool') ?? null
+    return c.json(queryIoSessions(db, { pool, from, to }))
   })
 
   // Wake events with primary attribution (highest-confidence, earliest-event per
