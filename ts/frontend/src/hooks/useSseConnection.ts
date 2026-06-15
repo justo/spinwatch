@@ -29,7 +29,7 @@ export function useSseConnection(): void {
 
     const onWake = (e: MessageEvent) => {
       const event = JSON.parse(e.data) as WakeEvent
-      // A vdev wake bumps the count of every member drive that spun up (#23).
+      // A pool wake bumps the count of every member drive that spun up (#23).
       for (const d of event.disks) {
         const drive = useStore.getState().drives[d.disk_id]
         if (drive) {

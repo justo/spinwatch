@@ -86,10 +86,10 @@ describe('poller topology safety', () => {
   })
 })
 
-describe('poller per-vdev wake grouping (#23)', () => {
+describe('poller per-pool wake grouping (#23)', () => {
   // Two drives in one pool that report the same power state, flipped together to
-  // simulate a vdev spinning up in a single poll tick.
-  function vdevProbe(state: { current: string }): ProbeClient {
+  // simulate both members of a pool spinning up in a single poll tick.
+  function poolProbe(state: { current: string }): ProbeClient {
     return {
       describe: () => 'fake',
       drives: async () => [
@@ -109,11 +109,11 @@ describe('poller per-vdev wake grouping (#23)', () => {
     const db = openMemoryDb()
     const state = { current: 'STANDBY_Z' }  // both asleep at first observation (no wake)
     const handle = startPoller({
-      db, stream: new EventStream(), probe: vdevProbe(state), log: silent, intervalOverrideSeconds: 1,
+      db, stream: new EventStream(), probe: poolProbe(state), log: silent, intervalOverrideSeconds: 1,
     })
     await handle.started
 
-    state.current = 'ACTIVE'                 // both spin up in the same tick → one vdev wake
+    state.current = 'ACTIVE'                 // both spin up in the same tick → one pool wake
     await new Promise(r => setTimeout(r, 1_300))
     await handle.stop()
 

@@ -102,8 +102,8 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
   })
 
   // Wake events with primary attribution (highest-confidence, earliest-event per
-  // wake) and the set of member drives that woke together as this vdev wake (#23).
-  // The members are aggregated into a JSON array so each wake is one row.
+  // wake) and the set of member drives that woke together for this pool wake
+  // (#23). The members are aggregated into a JSON array so each wake is one row.
   const WAKE_SELECT = `
     SELECT we.id, we.woken_at, we.pool,
       (SELECT json_group_array(json_object(

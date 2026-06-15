@@ -133,8 +133,8 @@ export type WakeMember = {
   device: string
 }
 
-// insertWake records one wake event (a vdev wake) and its member disks +
-// attributions in a single transaction. Drives that woke together in the same
+// insertWake records one pool wake event and its member disks + attributions in
+// a single transaction. Drives on the same pool that woke together in the same
 // poll tick share one event; each contributes a wake_event_disks row. Returns
 // the resolved woken_at and the member disk_ids so the caller can build an SSE
 // event.

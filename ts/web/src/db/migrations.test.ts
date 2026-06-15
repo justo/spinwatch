@@ -17,7 +17,7 @@ describe('runMigrations', () => {
 
   test('produces the full current schema on a fresh DB', () => {
     const db = openMemoryDb()
-    // Per-vdev reshape (#23): members live in wake_event_disks; the wake_events
+    // Per-pool reshape (#23): members live in wake_event_disks; the wake_events
     // row carries the pool and no longer a single disk_id. SMART recording is
     // gone — no SMART columns anywhere and no smart_attrs_on_wake config.
     expect(hasColumn(db, 'wake_event_disks', 'disk_id')).toBe(true)
@@ -67,7 +67,7 @@ describe('runMigrations', () => {
 
     runMigrations(db)
 
-    // Migration 8 (#23) reshapes wake_events to be per-vdev and drops the SMART
+    // Migration 8 (#23) reshapes wake_events to be per-pool and drops the SMART
     // columns entirely (the feature is removed, not relocated).
     expect(hasColumn(db, 'wake_event_disks', 'disk_id')).toBe(true)
     expect(hasColumn(db, 'wake_events', 'pool')).toBe(true)
@@ -82,7 +82,7 @@ describe('runMigrations', () => {
   test('migration 8 moves per-disk wakes into the member join table (#23)', () => {
     const db = new Database(':memory:')
     db.exec('PRAGMA foreign_keys = ON')
-    // Bring the DB up to just before the per-vdev reshape.
+    // Bring the DB up to just before the per-pool reshape.
     runMigrations(db, migrations.filter(m => m.id <= 7))
     // A disk in a pool with an old-style per-drive wake.
     db.prepare('INSERT INTO disks (id, serial) VALUES (1, ?)').run('SER1')

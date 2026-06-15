@@ -143,16 +143,18 @@ export const migrations: Migration[] = [
   },
   {
     id: 8,
-    name: 'per-vdev wake events + drop SMART recording (issue #23)',
+    name: 'per-pool wake events + drop SMART recording (issue #23)',
     // Two changes that both reshape wake_events:
     //
-    // 1. Per-vdev wakes. When a ZFS vdev spins up, every member drive transitions
-    //    in the same poll tick — that co-wake is the topology-agnostic signal that
-    //    they belong together. A new wake_event_disks join table holds the member
-    //    set; the poll loop groups same-tick, same-pool transitions into one wake
-    //    going forward. Historical rows migrate 1:1 (each old per-drive wake
-    //    becomes a single-member event) — we don't retroactively infer vdev
-    //    grouping for the past.
+    // 1. Per-pool wakes. SpinWatch attributes cause at pool granularity — a file
+    //    event maps path → dataset → pool, never to a specific vdev or drive,
+    //    because ZFS doesn't tell us which drive an I/O lands on. So a wake event
+    //    now belongs to a pool and lists the drives that actually woke for it:
+    //    every drive that transitioned out of sleep in the same poll tick on the
+    //    same pool shares one event (its member set may be one drive or many).
+    //    A new wake_event_disks join table holds that member set. Historical rows
+    //    migrate 1:1 (each old per-drive wake becomes a single-member event) — we
+    //    don't retroactively regroup the past.
     //
     // 2. SMART health recording is removed entirely (power_on_hours,
     //    load_cycle_count, smart_attrs_on_wake) — SpinWatch monitors sleep/wake,

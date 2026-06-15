@@ -54,7 +54,8 @@ type Config = {
 }
 
 // A wake transition collected during a tick, before grouping. `pool` is carried
-// so the group can attribute once and key its members to the right vdev.
+// so the group can attribute once (attribution is pool-scoped) and record the
+// drive as a member of that pool's wake.
 type WakeMember = { device: string; pool: string | null; diskId: number }
 
 type Logger = {
@@ -228,9 +229,10 @@ export function startPoller(opts: PollerOptions): PollerHandle {
     }
 
     const now = new Date()
-    // Wake transitions seen this tick, grouped after the loop. Drives that wake
-    // together in the same tick belong to the same vdev (or are at least causally
-    // related), so they collapse into one wake event per pool — see #23.
+    // Wake transitions seen this tick, grouped after the loop. Attribution is
+    // pool-scoped, so drives on the same pool that woke this same tick collapse
+    // into one pool wake event (its members are the drives that actually woke,
+    // be that one or all of them) — see #23.
     const wakeMembers: WakeMember[] = []
 
     for (const d of drives) {
@@ -310,10 +312,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
     return diskId
   }
 
-  // handleWakes groups the tick's wake transitions into one event per vdev. The
-  // observable grouping key is (pool, tick): drives that woke in this same tick
-  // and share a pool are treated as one vdev wake (#23). Pool-less drives key by
-  // their own device so each stays an independent single-drive wake.
+  // handleWakes groups the tick's wake transitions into one event per pool. The
+  // grouping key is (pool, tick): drives that woke in this same tick and share a
+  // pool become one pool wake event, carrying whichever drives actually woke as
+  // its members (#23). Pool-less drives key by their own device so each stays an
+  // independent single-drive wake.
   const handleWakes = async (members: WakeMember[], now: Date, cfg: Config) => {
     const ts = Math.floor(now.getTime() / 1000)
 
@@ -469,7 +472,7 @@ function wakeStreamPayload(
 ) {
   // The primary cause was already chosen across all sources by selectPrimary
   // (is_primary), so the SSE payload just surfaces it. `disks` carries every
-  // member drive of this vdev wake (#23).
+  // drive that woke for this pool wake (#23).
   const primary = attrs.find(a => a.is_primary) ?? null
   return {
     id,

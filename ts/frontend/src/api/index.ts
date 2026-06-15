@@ -31,8 +31,8 @@ export type WakeDisk = {
 }
 
 // Wake event with the primary attribution inlined (highest-confidence waker).
-// One event represents a vdev wake: every drive that spun up in the same poll
-// tick on the same pool is a member of `disks` (#23).
+// One event represents a pool wake: the drives that spun up in the same poll
+// tick on that pool are its members in `disks` (one drive or many) (#23).
 export type WakeEvent = {
   id: number
   pool: string | null

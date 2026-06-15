@@ -64,8 +64,8 @@ export function useDriveSeries(): Result {
       }
 
       // Bucket wake events by disk so each drive's history carries its own
-      // attribution for the Timeline event log. A vdev wake is shared across all
-      // its member drives (#23).
+      // attribution for the Timeline event log. A pool wake is shared across all
+      // the member drives that woke for it (#23).
       const eventsByDisk = new Map<number, typeof events>()
       for (const ev of events) {
         for (const d of ev.disks) {
