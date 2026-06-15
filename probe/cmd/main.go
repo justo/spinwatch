@@ -107,7 +107,6 @@ func main() {
 		drives.State,
 		drives.Inventory,
 		drives.Standby,
-		drives.ReadAttrs,
 		func() map[string]string { return pools },
 		apiKey,
 		debugPort,

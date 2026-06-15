@@ -32,7 +32,7 @@ Two containers, one shared Unix socket volume:
 ### Drive power state monitoring
 
 - The poll loop queries all known drives on a configurable interval (default 30s).
-- A STANDBY → ACTIVE transition is a **wake event**.
+- A STANDBY → ACTIVE transition is a **wake event**. Attribution is pool-scoped (a file event maps path → dataset → pool, never to a specific drive), so wakes are grouped per pool: drives on the same pool that wake in the same poll tick share one **pool wake event**, whose members — the drives that actually woke, one or many — are recorded in `wake_event_disks`, rather than emitting one near-identical event per drive.
 - On wake detection, the loop retrospectively queries the probe's event window to attribute the cause.
 - Attribution window must cover at least `2 × poll_interval` seconds of history.
 

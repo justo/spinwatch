@@ -28,7 +28,7 @@ tests (#5), the host-command boundary (#15), and oapi-codegen drift gating (#26)
 **P0:** #28, #29.
 
 ### 2. [Data Correctness](https://github.com/justo/spinwatch/milestone/2)
-Make the captured data trustworthy: a live DB capture review (#30), per-vdev wake
+Make the captured data trustworthy: a live DB capture review (#30), per-pool wake
 events instead of per-drive (#23, depends on the #29 migration framework), and
 event-driven mount detection replacing the 5-minute rediscovery timer (#24).
 

@@ -23,14 +23,21 @@ export type DiskState = {
   recorded_at: number
 }
 
-// Wake event with the primary attribution inlined (highest-confidence waker).
-export type WakeEvent = {
-  id: number
+// A member drive of a wake event.
+export type WakeDisk = {
   disk_id: number
   device: string
   label: string | null
+}
+
+// Wake event with the primary attribution inlined (highest-confidence waker).
+// One event represents a pool wake: the drives that spun up in the same poll
+// tick on that pool are its members in `disks` (one drive or many) (#23).
+export type WakeEvent = {
+  id: number
   pool: string | null
   woken_at: number
+  disks: WakeDisk[]
   waker_pid: number | null
   waker_process: string | null
   container_id: string | null
