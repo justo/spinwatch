@@ -129,6 +129,66 @@ paths:
                 type: string
               example: "path not in watch list"
 
+  /events/drain:
+    get:
+      operationId: drainEvents
+      summary: Drain new events since a sequence cursor
+      description: |
+        Returns filesystem events with `seq` greater than `since_seq`, ordered
+        oldest-first, for wake-independent continuous attribution. Unlike
+        `/events/query` this is decoupled from any wake time: the caller advances
+        the returned `next_seq` cursor on each call so every event is read exactly
+        once with no window-boundary gaps or double-counts. The same `paths`
+        watch-list guard applies. `dropped` is the lifetime buffer-overflow count;
+        a rising value means draining is not keeping up with capture.
+      parameters:
+        - name: since_seq
+          in: query
+          required: false
+          description: |
+            Return events with seq strictly greater than this. Omit or pass 0 on
+            the first call; thereafter pass the previous response's `next_seq`.
+          schema:
+            type: integer
+            format: int64
+            default: 0
+          example: 10423
+        - name: paths
+          in: query
+          required: false
+          description: |
+            Path prefixes to filter by. Repeat the parameter for multiple
+            prefixes. Omit to return all events.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+          example:
+            - /mnt/tank/media
+      responses:
+        "200":
+          description: Events since the cursor plus the next cursor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DrainResponse"
+        "400":
+          description: Invalid since_seq
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: "invalid since_seq"
+        "403":
+          description: One or more requested paths are outside the watch list
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: "path not in watch list"
+
   /zfs/activity:
     get:
       operationId: queryZFSActivity
@@ -281,6 +341,13 @@ components:
         - op
         - at
       properties:
+        seq:
+          type: integer
+          format: int64
+          description: |
+            Monotonic per-event sequence number assigned by the buffer. Used as
+            the drain cursor; 0 if the event was never buffered.
+          example: 10424
         process:
           type: string
           description: Name of the process that triggered the event.
@@ -336,6 +403,29 @@ components:
           description: Detected container runtime (docker, podman, containerd, kubernetes, lxc, systemd).
           example: docker
 
+    DrainResponse:
+      type: object
+      required:
+        - events
+        - next_seq
+        - dropped
+      properties:
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/Event"
+          description: Events with seq greater than the requested since_seq, oldest-first.
+        next_seq:
+          type: integer
+          format: int64
+          description: Cursor to pass as since_seq on the next call.
+          example: 10560
+        dropped:
+          type: integer
+          format: int64
+          description: Lifetime count of events evicted by buffer overflow.
+          example: 0
+
     ZFSActivity:
       type: object
       required:
@@ -365,6 +455,7 @@ components:
         - watch_paths
         - event_buffer_size
         - event_buffer_capacity
+        - dropped_events
         - monitored_devices
       properties:
         ok:
@@ -393,6 +484,13 @@ components:
           type: integer
           description: Maximum capacity of the circular buffer.
           example: 10000
+        dropped_events:
+          type: integer
+          format: int64
+          description: |
+            Lifetime count of events evicted by buffer overflow. Rises only when
+            capture outpaces draining; a correctness signal under continuous draining.
+          example: 0
         monitored_devices:
           type: array
           items:
