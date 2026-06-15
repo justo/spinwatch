@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import type { Stats } from '../api'
 import { useShallow } from 'zustand/shallow'
-import { useStore, selectDrives } from '../store'
+import { useStore, selectDrives, selectTracks } from '../store'
 import { useDriveSeries } from '../hooks/useDriveSeries'
 import { PaletteContext, HoverContext } from '../components/drivestate/context'
 import { DriveTimelineCard } from '../components/drivestate/DriveTimelineCard'
@@ -32,6 +32,7 @@ function asleep24hPct(pools: PoolGroup[]): number | null {
 
 export default function Timeline() {
   const drives = useStore(useShallow(selectDrives))
+  const showActivity = useStore(s => selectTracks(s).showProcessEvents)
   const { pools, loading, windowStart, now } = useDriveSeries()
   const [stats, setStats] = useState<Stats | null>(null)
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
@@ -123,6 +124,8 @@ export default function Timeline() {
                         now={now}
                         open={openSet.has(key)}
                         onToggle={() => toggle(key)}
+                        activity={pool.activity}
+                        showActivity={showActivity}
                       />
                     )
                   })}

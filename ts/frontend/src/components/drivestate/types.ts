@@ -1,5 +1,5 @@
 import type { PowerState } from '../../lib/powerStates'
-import type { WakeEvent } from '../../api'
+import type { WakeEvent, ActivitySession } from '../../api'
 
 export interface DriveSeries {
   id: number
@@ -25,4 +25,7 @@ export interface PoolGroup {
   drives: DriveSeries[]
   aggSeries: PowerState[]
   wakeDots: WakeDot[]
+  // Continuous IO attribution sessions for this pool within the window (#84).
+  // Empty unless the feature is enabled. Pool-grained, so shared by all drives.
+  activity: ActivitySession[]
 }

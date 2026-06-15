@@ -11,6 +11,10 @@ type Draft = {
   fatrace_enabled:            boolean
   retention_days:             number
   attribution_window_seconds: number
+  continuous_attribution_enabled:      boolean
+  continuous_sample_interval_seconds:  number
+  session_gap_seconds:                 number
+  continuous_retention_days:           number
 }
 
 function parseDraft(cfg: Record<string, string>): Draft {
@@ -20,6 +24,10 @@ function parseDraft(cfg: Record<string, string>): Draft {
     fatrace_enabled:            cfg.fatrace_enabled !== 'false',
     retention_days:             parseInt(cfg.retention_days             ?? '0'),
     attribution_window_seconds: parseInt(cfg.attribution_window_seconds ?? '5'),
+    continuous_attribution_enabled:     cfg.continuous_attribution_enabled === 'true',
+    continuous_sample_interval_seconds: parseInt(cfg.continuous_sample_interval_seconds ?? '10'),
+    session_gap_seconds:                parseInt(cfg.session_gap_seconds                ?? '120'),
+    continuous_retention_days:          parseInt(cfg.continuous_retention_days          ?? '7'),
   }
 }
 
@@ -51,6 +59,10 @@ export default function Settings() {
         fatrace_enabled:            String(draft.fatrace_enabled),
         retention_days:             String(draft.retention_days),
         attribution_window_seconds: String(draft.attribution_window_seconds),
+        continuous_attribution_enabled:     String(draft.continuous_attribution_enabled),
+        continuous_sample_interval_seconds: String(draft.continuous_sample_interval_seconds),
+        session_gap_seconds:                String(draft.session_gap_seconds),
+        continuous_retention_days:          String(draft.continuous_retention_days),
       })
       setSaved(draft)
       setStatus('saved')
@@ -144,6 +156,72 @@ export default function Settings() {
               disabled={!draft.fatrace_enabled}
             />
             <span className="sw-unit">seconds</span>
+          </div>
+        </div>
+      </Card>
+
+      <Card title="Continuous IO Attribution">
+        <div className="sw-set-row">
+          <div>
+            <div className="sw-set-label">Track continuous activity</div>
+            <div className="sw-set-help">Record what keeps awake drives busy as activity sessions — answers "why won't this pool sleep?" Off by default; adds no probe overhead until enabled.</div>
+          </div>
+          <div className="sw-set-control">
+            <Toggle
+              checked={draft.continuous_attribution_enabled}
+              onChange={v => set('continuous_attribution_enabled', v)}
+            />
+          </div>
+        </div>
+
+        <div className="sw-set-row">
+          <div>
+            <div className="sw-set-label">Sample Interval</div>
+            <div className="sw-set-help">How often to drain new IO events into activity sessions</div>
+          </div>
+          <div className="sw-set-control">
+            <input
+              type="number" min={1} max={60} step={1}
+              className="sw-input"
+              value={draft.continuous_sample_interval_seconds}
+              onChange={e => set('continuous_sample_interval_seconds', parseInt(e.target.value) || 10)}
+              disabled={!draft.continuous_attribution_enabled}
+            />
+            <span className="sw-unit">seconds</span>
+          </div>
+        </div>
+
+        <div className="sw-set-row">
+          <div>
+            <div className="sw-set-label">Session Gap</div>
+            <div className="sw-set-help">Idle gap that ends a session; activity within the gap extends one session, a longer pause starts a new one</div>
+          </div>
+          <div className="sw-set-control">
+            <input
+              type="number" min={10} max={3600} step={10}
+              className="sw-input"
+              value={draft.session_gap_seconds}
+              onChange={e => set('session_gap_seconds', parseInt(e.target.value) || 120)}
+              disabled={!draft.continuous_attribution_enabled}
+            />
+            <span className="sw-unit">seconds</span>
+          </div>
+        </div>
+
+        <div className="sw-set-row">
+          <div>
+            <div className="sw-set-label">Session Retention</div>
+            <div className="sw-set-help">How long to keep activity sessions — kept short, this data is dense (0 = keep forever)</div>
+          </div>
+          <div className="sw-set-control">
+            <input
+              type="number" min={0} max={365} step={1}
+              className="sw-input"
+              value={draft.continuous_retention_days}
+              onChange={e => { const n = parseInt(e.target.value); set('continuous_retention_days', Number.isNaN(n) ? 0 : n) }}
+              disabled={!draft.continuous_attribution_enabled}
+            />
+            <span className="sw-unit">days</span>
           </div>
         </div>
       </Card>

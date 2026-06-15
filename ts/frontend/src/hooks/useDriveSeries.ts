@@ -45,8 +45,18 @@ export function useDriveSeries(): Result {
       api.getEvents({ limit: 1000 }).catch(() => []),
       api.getCoverage({ from: windowStart, to: now }).catch(() => []),
       api.getMemberships({ from: windowStart, to: now }).catch(() => []),
-    ]).then(([statesPerDrive, events, coverage, memberships]) => {
+      api.getActivity({ from: windowStart, to: now }).catch(() => []),
+    ]).then(([statesPerDrive, events, coverage, memberships, activity]) => {
       if (!active) return
+
+      // Continuous IO attribution sessions, grouped by pool (#84). Empty unless
+      // the feature is enabled; pool-grained so every drive in a pool shares it.
+      const activityByPool = new Map<string, typeof activity>()
+      for (const s of activity) {
+        const list = activityByPool.get(s.pool) ?? []
+        list.push(s)
+        activityByPool.set(s.pool, list)
+      }
 
       // Bucketize each drive, then carve out daemon downtime as 'nodata' gaps.
       const seriesByDrive = new Map<number, PowerState[]>()
@@ -121,6 +131,7 @@ export function useDriveSeries(): Result {
           drives: ds,
           aggSeries: applyCoverage(aggregatePool(ds.map(d => d.series)), coverage, windowStart, now),
           wakeDots: dotsByPool.get(name) ?? [],
+          activity: activityByPool.get(name) ?? [],
         }))
         .sort((a, b) => a.name.localeCompare(b.name))
 

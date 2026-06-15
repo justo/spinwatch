@@ -4,10 +4,12 @@ import type { PowerState } from '../../lib/powerStates'
 import { calcStats } from '../../lib/bucketize'
 import { buildEvents } from '../../lib/timelineEvents'
 import type { DriveSeries } from './types'
+import type { ActivitySession } from '../../api'
 import { TimelineBar } from './TimelineBar'
 import { TimeAxis } from './TimeAxis'
 import { StateBadge } from './StateBadge'
 import { EventLog } from './EventLog'
+import { ProcessActivityTrack } from './ProcessActivityTrack'
 
 // Dot colour for the current state — asleep/nodata read better in a muted ink
 // than their raw timeline fill, matching the badges elsewhere in the UI.
@@ -32,11 +34,15 @@ interface DriveTimelineCardProps {
   now: number
   open: boolean
   onToggle: () => void
+  // Continuous IO attribution sessions for this drive's pool (#84), rendered as
+  // a process-activity track under the power-state band when the track is on.
+  activity?: ActivitySession[]
+  showActivity?: boolean
 }
 
 // One drive's 24h history: an always-visible state timeline plus a collapsible
 // chronological event log. Header toggles the log; the timeline stays put.
-export function DriveTimelineCard({ drive, palette, windowStart, now, open, onToggle }: DriveTimelineCardProps) {
+export function DriveTimelineCard({ drive, palette, windowStart, now, open, onToggle, activity, showActivity }: DriveTimelineCardProps) {
   const events = useMemo(() => buildEvents(drive.series), [drive.series])
   const stats = useMemo(() => calcStats(drive.series), [drive.series])
   const cur = drive.current
@@ -60,6 +66,9 @@ export function DriveTimelineCard({ drive, palette, windowStart, now, open, onTo
 
       <div className="tlx-timeline">
         <TimelineBar series={drive.series} height={18} />
+        {showActivity && activity && activity.length > 0 && (
+          <ProcessActivityTrack sessions={activity} windowStart={windowStart} now={now} />
+        )}
         <TimeAxis />
       </div>
 
