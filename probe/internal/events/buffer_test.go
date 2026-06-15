@@ -310,6 +310,147 @@ func TestBuffer_EventFieldsPreserved(t *testing.T) {
 	}
 }
 
+// --- Drain: sequence cursor ---
+
+func TestBuffer_DrainAssignsMonotonicSeq(t *testing.T) {
+	b := events.NewBuffer(10)
+	now := time.Now()
+	for range 3 {
+		b.Add(makeEvent("/data/file", now))
+	}
+	evts, next := b.Drain(0, nil)
+	if len(evts) != 3 {
+		t.Fatalf("expected 3 events, got %d", len(evts))
+	}
+	for i, e := range evts {
+		if e.Seq != uint64(i+1) {
+			t.Errorf("event %d: Seq = %d, want %d", i, e.Seq, i+1)
+		}
+	}
+	if next != 3 {
+		t.Errorf("next_seq = %d, want 3", next)
+	}
+}
+
+func TestBuffer_DrainSinceCursorReturnsOnlyNewer(t *testing.T) {
+	b := events.NewBuffer(10)
+	now := time.Now()
+	for range 5 {
+		b.Add(makeEvent("/data/file", now))
+	}
+	// Drain from cursor 2: expect seq 3,4,5.
+	evts, next := b.Drain(2, nil)
+	if len(evts) != 3 {
+		t.Fatalf("expected 3 events after cursor 2, got %d", len(evts))
+	}
+	if evts[0].Seq != 3 || evts[2].Seq != 5 {
+		t.Errorf("expected seq 3..5, got %d..%d", evts[0].Seq, evts[2].Seq)
+	}
+	if next != 5 {
+		t.Errorf("next_seq = %d, want 5", next)
+	}
+}
+
+func TestBuffer_DrainOrderedOldestFirst(t *testing.T) {
+	b := events.NewBuffer(10)
+	base := time.Unix(1000, 0)
+	for i := range 4 {
+		b.Add(makeEvent(fmt.Sprintf("/data/f%d", i), base.Add(time.Duration(i)*time.Second)))
+	}
+	evts, _ := b.Drain(0, nil)
+	for i := 1; i < len(evts); i++ {
+		if evts[i].Seq <= evts[i-1].Seq {
+			t.Errorf("not oldest-first: seq[%d]=%d <= seq[%d]=%d", i, evts[i].Seq, i-1, evts[i-1].Seq)
+		}
+	}
+}
+
+func TestBuffer_DrainCursorAdvancesPastFilteredEvents(t *testing.T) {
+	// next_seq must advance past events the path filter excluded, so the caller
+	// never re-scans them on the next drain.
+	b := events.NewBuffer(10)
+	now := time.Now()
+	b.Add(makeEvent("/pool/keep", now))  // seq 1, matches
+	b.Add(makeEvent("/other/skip", now)) // seq 2, filtered out
+	b.Add(makeEvent("/pool/keep2", now)) // seq 3, matches
+
+	evts, next := b.Drain(0, []string{"/pool/"})
+	if len(evts) != 2 {
+		t.Fatalf("expected 2 matched events, got %d", len(evts))
+	}
+	if next != 3 {
+		t.Errorf("next_seq should advance past filtered event to 3, got %d", next)
+	}
+}
+
+func TestBuffer_DrainEmptyReturnsCursorUnchanged(t *testing.T) {
+	b := events.NewBuffer(10)
+	now := time.Now()
+	b.Add(makeEvent("/data/a", now))
+	_, next := b.Drain(0, nil)
+	evts, next2 := b.Drain(next, nil)
+	if len(evts) != 0 {
+		t.Errorf("expected no new events, got %d", len(evts))
+	}
+	if next2 != next {
+		t.Errorf("cursor should be unchanged when nothing new: got %d, want %d", next2, next)
+	}
+}
+
+func TestBuffer_DrainReturnsNonNilSlice(t *testing.T) {
+	b := events.NewBuffer(10)
+	evts, _ := b.Drain(0, nil)
+	if evts == nil {
+		t.Error("Drain returned nil; callers get JSON null instead of []")
+	}
+}
+
+func TestBuffer_DrainSurvivesWrapAround(t *testing.T) {
+	// Seq keeps climbing even as slots are overwritten; draining from a low
+	// cursor returns only the events still resident, oldest-first.
+	b := events.NewBuffer(3)
+	now := time.Now()
+	for range 5 {
+		b.Add(makeEvent("/data/file", now))
+	}
+	evts, next := b.Drain(0, nil)
+	if len(evts) != 3 {
+		t.Fatalf("expected 3 resident events, got %d", len(evts))
+	}
+	if evts[0].Seq != 3 || evts[2].Seq != 5 {
+		t.Errorf("expected resident seq 3..5, got %d..%d", evts[0].Seq, evts[2].Seq)
+	}
+	if next != 5 {
+		t.Errorf("next_seq = %d, want 5", next)
+	}
+}
+
+// --- Dropped counter ---
+
+func TestBuffer_DroppedStartsZero(t *testing.T) {
+	b := events.NewBuffer(3)
+	if b.Dropped() != 0 {
+		t.Errorf("Dropped() = %d, want 0", b.Dropped())
+	}
+}
+
+func TestBuffer_DroppedCountsOverflowEvictions(t *testing.T) {
+	b := events.NewBuffer(3)
+	now := time.Now()
+	for range 3 {
+		b.Add(makeEvent("/data/file", now)) // fills, no eviction yet
+	}
+	if b.Dropped() != 0 {
+		t.Errorf("Dropped() = %d before overflow, want 0", b.Dropped())
+	}
+	for range 4 {
+		b.Add(makeEvent("/data/file", now)) // each evicts one
+	}
+	if b.Dropped() != 4 {
+		t.Errorf("Dropped() = %d, want 4", b.Dropped())
+	}
+}
+
 // --- Concurrency ---
 
 func TestBuffer_ConcurrentAddAndQuery(t *testing.T) {

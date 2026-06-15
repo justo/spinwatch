@@ -4,6 +4,7 @@
 //
 //	GET  /drives         — all drives with current power state and identity
 //	GET  /events/query   — query the sliding event window around a wake time
+//	GET  /events/drain   — drain new events since a seq cursor (continuous attribution)
 //	GET  /zfs/activity   — ZFS maintenance activity (scrub/resilver/trim) in a window
 //	POST /sleep          — force a drive into standby (hdparm -y)
 //	POST /loglevel       — change the slog level at runtime (?level=debug|info|warn|error)
@@ -133,6 +134,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /drives", s.handleDrives)
 	mux.HandleFunc("GET /events/query", s.handleEventsQuery)
+	mux.HandleFunc("GET /events/drain", s.handleEventsDrain)
 	mux.HandleFunc("GET /zfs/activity", s.handleZFSActivity)
 	mux.HandleFunc("POST /sleep", s.handleSleep)
 	mux.HandleFunc("POST /loglevel", s.handleLogLevel)
@@ -354,6 +356,46 @@ func (s *Server) handleEventsQuery(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(evts) //nolint:errcheck
 }
 
+// handleEventsDrain returns buffered events with seq greater than since_seq,
+// ordered oldest-first, for wake-independent continuous attribution. Unlike
+// /events/query it is decoupled from any wake time: the caller advances the
+// returned next_seq cursor each tick so events are read exactly once with no
+// window boundary gaps or double-counts. The same path-allowlist check applies.
+func (s *Server) handleEventsDrain(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+
+	var sinceSeq uint64
+	if ss := q.Get("since_seq"); ss != "" {
+		n, err := strconv.ParseUint(ss, 10, 64)
+		if err != nil {
+			http.Error(w, "invalid since_seq", http.StatusBadRequest)
+			return
+		}
+		sinceSeq = n
+	}
+
+	paths := q["paths"]
+	watchPaths := s.watchPathsFn()
+	if len(watchPaths) > 0 {
+		for _, p := range paths {
+			if !isAllowedPath(p, watchPaths) {
+				http.Error(w, "path not in watch list", http.StatusForbidden)
+				return
+			}
+		}
+	}
+
+	evts, nextSeq := s.buf.Drain(sinceSeq, paths)
+	s.log.Debug("events drain", "since_seq", sinceSeq, "next_seq", nextSeq, "events", len(evts), "dropped", s.buf.Dropped())
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{ //nolint:errcheck
+		"events":   evts,
+		"next_seq": nextSeq,
+		"dropped":  s.buf.Dropped(),
+	})
+}
+
 // handleZFSActivity returns ZFS maintenance activity (scrub/resilver/trim)
 // overlapping the wake window for a pool. Used by web to attribute wakes that
 // have no userspace file event behind them.
@@ -467,6 +509,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"mount_table":           mountTable,
 		"event_buffer_size":     s.buf.Count(),
 		"event_buffer_capacity": s.buf.Capacity(),
+		"dropped_events":        s.buf.Dropped(),
 		"monitored_devices":     devices,
 	})
 }

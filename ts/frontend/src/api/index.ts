@@ -67,6 +67,26 @@ export type WakeAttribution = {
   is_primary?: boolean
 }
 
+// A continuous IO attribution session (#84): a ranged interval of activity by
+// one identity (process + container + pool), coalesced across short idle gaps.
+// Where a wake is a single labelled instant, this is a time series — what kept a
+// pool busy over an interval. Renders as a bar on the timeline's activity track.
+export type ActivitySession = {
+  id: number
+  process_name: string
+  container_id: string
+  container_name: string
+  pool: string
+  dataset: string | null
+  started_at: number
+  ended_at: number
+  read_count: number
+  write_count: number
+  sample_count: number
+  active_seconds: number
+  open: number   // 1 while live, 0 once finalized
+}
+
 // Liveness state for the in-process poll loop (web → probe pipeline).
 // The shape predates the daemon→web merge and is still served at /api/daemon.
 export type DaemonStatus = {
@@ -188,6 +208,10 @@ export const api = {
     return request<WakeEvent[]>(`/api/events${q ? '?' + q : ''}`)
   },
   getEventAttributions: (id: number) => request<WakeAttribution[]>(`/api/events/${id}/attributions`),
+  getActivity: (params?: { pool?: string; from?: number; to?: number }) => {
+    const q = new URLSearchParams(params as Record<string, string>).toString()
+    return request<ActivitySession[]>(`/api/activity${q ? '?' + q : ''}`)
+  },
   getStats: () => request<Stats>('/api/stats'),
   getWakeCauses: (range: string) => request<WakeCause[]>(`/api/stats/causes?range=${range}`),
   getDaemonStatus: () => request<DaemonStatus>('/api/daemon'),

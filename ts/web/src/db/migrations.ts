@@ -214,6 +214,56 @@ export const migrations: Migration[] = [
       db.exec("DELETE FROM config WHERE key = 'smart_attrs_on_wake'")
     },
   },
+  {
+    id: 9,
+    name: 'continuous IO attribution sessions (issue #84)',
+    // Wake-independent attribution. Where a wake_event is a single labelled
+    // instant (activity crossed a power-state threshold), an io_session is a
+    // ranged interval: a contiguous run of IO from one identity
+    // (process_name + container + pool), coalesced across short idle gaps. One
+    // row per activity session, not per event or per fixed time-bucket, so DB
+    // size scales with active-identity cardinality (tens), not IO throughput.
+    //
+    // `open` is 1 while the session is live (upserted in place each flush that
+    // sees new activity) and 0 once an idle gap finalizes it. Its own, shorter
+    // retention than wakes — this is dense, diagnostic data.
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS io_sessions (
+          id             INTEGER PRIMARY KEY,
+          process_name   TEXT NOT NULL,
+          container_id   TEXT NOT NULL DEFAULT '',
+          container_name TEXT NOT NULL DEFAULT '',
+          pool           TEXT NOT NULL DEFAULT '',
+          dataset        TEXT,
+          started_at     INTEGER NOT NULL,
+          ended_at       INTEGER NOT NULL,
+          read_count     INTEGER NOT NULL DEFAULT 0,
+          write_count    INTEGER NOT NULL DEFAULT 0,
+          sample_count   INTEGER NOT NULL DEFAULT 0,
+          active_seconds INTEGER NOT NULL DEFAULT 0,
+          open           INTEGER NOT NULL DEFAULT 1
+        )
+      `)
+      db.exec('CREATE INDEX IF NOT EXISTS idx_io_sessions_pool_started ON io_sessions(pool, started_at)')
+      db.exec('CREATE INDEX IF NOT EXISTS idx_io_sessions_ended ON io_sessions(ended_at)')
+      // Find the live session for an identity on each flush without a table scan.
+      db.exec('CREATE INDEX IF NOT EXISTS idx_io_sessions_open ON io_sessions(open) WHERE open = 1')
+
+      // Defaults off: feature adds no overhead until explicitly enabled.
+      const cfg: [string, string][] = [
+        ['continuous_attribution_enabled', 'false'],
+        ['continuous_sample_interval_seconds', '10'],
+        ['session_gap_seconds', '120'],
+        ['continuous_retention_days', '7'],
+      ]
+      for (const [k, v] of cfg) {
+        db.prepare(
+          "INSERT OR IGNORE INTO config (key, value, updated_at) VALUES (?, ?, unixepoch())"
+        ).run(k, v)
+      }
+    },
+  },
 ]
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

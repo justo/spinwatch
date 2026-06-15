@@ -306,6 +306,105 @@ export function pruneRetention(
   })()
 }
 
+// ── Continuous IO attribution sessions (issue #84) ───────────────────────────
+// An io_session is a ranged interval of IO from one identity
+// (process_name + container + pool), coalesced across short idle gaps — the
+// wake-independent counterpart to a point-in-time wake event. The sampler loop
+// maintains the live sessions in memory and persists them through these helpers.
+
+// IoSession is the live, in-memory + persisted shape of one activity session.
+// `id` is null until the session's first flush, then the assigned rowid so
+// subsequent flushes update it in place. `open` is true while live.
+export type IoSession = {
+  id: number | null
+  process_name: string
+  container_id: string
+  container_name: string
+  pool: string
+  dataset: string | null
+  started_at: number
+  ended_at: number
+  read_count: number
+  write_count: number
+  sample_count: number
+  active_seconds: number
+  open: boolean
+}
+
+export type IoSessionRow = Omit<IoSession, 'id' | 'open'> & { id: number; open: number }
+
+// flushIoSessions persists the given sessions in a single transaction: new
+// sessions (id === null) are INSERTed and their assigned id written back onto
+// the passed object; existing sessions are UPDATEd in place. Callers pass only
+// the sessions that changed this tick — an empty list does zero DB work, which
+// is the common idle case. Returns the number of rows written.
+export function flushIoSessions(db: Database, sessions: IoSession[]): number {
+  if (sessions.length === 0) return 0
+  return db.transaction(() => {
+    const insert = db.prepare(`
+      INSERT INTO io_sessions
+        (process_name, container_id, container_name, pool, dataset,
+         started_at, ended_at, read_count, write_count, sample_count, active_seconds, open)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `)
+    const update = db.prepare(`
+      UPDATE io_sessions SET
+        ended_at = ?, read_count = ?, write_count = ?,
+        sample_count = ?, active_seconds = ?, open = ?
+      WHERE id = ?
+    `)
+    for (const s of sessions) {
+      if (s.id === null) {
+        const r = insert.run(
+          s.process_name, s.container_id, s.container_name, s.pool, s.dataset,
+          s.started_at, s.ended_at, s.read_count, s.write_count, s.sample_count,
+          s.active_seconds, s.open ? 1 : 0,
+        )
+        s.id = Number(r.lastInsertRowid)
+      } else {
+        update.run(
+          s.ended_at, s.read_count, s.write_count,
+          s.sample_count, s.active_seconds, s.open ? 1 : 0, s.id,
+        )
+      }
+    }
+    return sessions.length
+  })()
+}
+
+// reconcileOpenIoSessions finalizes any session left open=1 by an unclean
+// shutdown. Each such row is already persisted up to its last flush, so we just
+// stamp it closed at its last-known ended_at. Returns the count finalized.
+export function reconcileOpenIoSessions(db: Database): number {
+  return Number(db.prepare('UPDATE io_sessions SET open = 0 WHERE open = 1').run().changes)
+}
+
+// queryIoSessions returns sessions whose [started_at, ended_at] interval
+// overlaps [from, to], optionally restricted to one pool, oldest-first.
+export function queryIoSessions(
+  db: Database,
+  opts: { pool?: string | null; from: number; to: number },
+): IoSessionRow[] {
+  let q = 'SELECT * FROM io_sessions WHERE started_at <= ? AND ended_at >= ?'
+  const params: (number | string)[] = [opts.to, opts.from]
+  if (opts.pool) { q += ' AND pool = ?'; params.push(opts.pool) }
+  q += ' ORDER BY started_at ASC'
+  return db.prepare(q).all(...params) as IoSessionRow[]
+}
+
+// pruneIoSessions drops sessions whose activity ended before the continuous
+// retention cutoff. Independent of wake retention — this data is dense and
+// short-lived. retentionDays <= 0 means keep forever. Returns rows deleted.
+export function pruneIoSessions(
+  db: Database,
+  retentionDays: number,
+  now: number = Math.floor(Date.now() / 1000),
+): number {
+  if (!Number.isFinite(retentionDays) || retentionDays <= 0) return 0
+  const cutoff = now - retentionDays * 86_400
+  return Number(db.prepare('DELETE FROM io_sessions WHERE ended_at < ?').run(cutoff).changes)
+}
+
 export function getConfig(db: Database): Record<string, string> {
   const rows = db.prepare('SELECT key, value FROM config').all() as { key: string; value: string }[]
   return Object.fromEntries(rows.map(r => [r.key, r.value]))

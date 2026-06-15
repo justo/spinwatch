@@ -104,6 +104,72 @@ func eventsQueryURL(wokenAt int64, windowSeconds int, paths ...string) string {
 	return "/events/query?" + q.Encode()
 }
 
+// --- /events/drain ---
+
+func TestEventsDrain_ReturnsEventsAndCursor(t *testing.T) {
+	opts := defaultOpts()
+	now := time.Now()
+	for range 3 {
+		opts.buf.Add(events.Event{Process: "p", Path: "/data/file", Op: "read", At: now})
+	}
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/events/drain")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	var resp struct {
+		Events  []events.Event `json:"events"`
+		NextSeq uint64         `json:"next_seq"`
+		Dropped uint64         `json:"dropped"`
+	}
+	mustDecodeJSON(t, w, &resp)
+	if len(resp.Events) != 3 {
+		t.Errorf("events len = %d, want 3", len(resp.Events))
+	}
+	if resp.NextSeq != 3 {
+		t.Errorf("next_seq = %d, want 3", resp.NextSeq)
+	}
+}
+
+func TestEventsDrain_SinceSeqAdvances(t *testing.T) {
+	opts := defaultOpts()
+	now := time.Now()
+	for range 5 {
+		opts.buf.Add(events.Event{Process: "p", Path: "/data/file", Op: "read", At: now})
+	}
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/events/drain?since_seq=2")
+	var resp struct {
+		Events  []events.Event `json:"events"`
+		NextSeq uint64         `json:"next_seq"`
+	}
+	mustDecodeJSON(t, w, &resp)
+	if len(resp.Events) != 3 || resp.NextSeq != 5 {
+		t.Errorf("since_seq=2: got %d events, next_seq=%d; want 3 events, next_seq=5", len(resp.Events), resp.NextSeq)
+	}
+}
+
+func TestEventsDrain_InvalidSinceSeq(t *testing.T) {
+	h := buildServer(defaultOpts()).Handler()
+	w := doGet(t, h, "/events/drain?since_seq=notanumber")
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400", w.Code)
+	}
+}
+
+func TestEventsDrain_PathAllowlistEnforced(t *testing.T) {
+	opts := defaultOpts()
+	opts.watchPathsFn = func() []string { return []string{"/data"} }
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/events/drain?paths=/etc")
+	if w.Code != http.StatusForbidden {
+		t.Errorf("status = %d, want 403", w.Code)
+	}
+}
+
 // --- isAllowedPath ---
 
 func TestIsAllowedPath(t *testing.T) {
