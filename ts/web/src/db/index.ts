@@ -235,49 +235,6 @@ export function endSession(db: Database, id: number): void {
   db.prepare('UPDATE daemon_sessions SET ended_at = unixepoch(), last_seen_at = unixepoch() WHERE id = ?').run(id)
 }
 
-// getSessions returns sessions whose coverage interval overlaps [from, to],
-// each annotated with effective_end (ended_at ?? last_seen_at).
-export function getSessions(db: Database, from: number, to: number): SessionRow[] {
-  const rows = db.prepare(`
-    SELECT id, started_at, last_seen_at, ended_at,
-           COALESCE(ended_at, last_seen_at) AS effective_end
-    FROM daemon_sessions
-    WHERE started_at <= ? AND COALESCE(ended_at, last_seen_at) >= ?
-    ORDER BY started_at ASC
-  `).all(to, from) as SessionRow[]
-  return rows
-}
-
-// queryDiskStates returns a disk's state rows newest-first. When `from` is set,
-// it also returns the single most recent transition *before* the window as a
-// carry-in anchor, so a window containing no transitions (an always-spinning
-// drive) still knows what state to paint. The anchor is the oldest row returned.
-export function queryDiskStates(
-  db: Database,
-  diskId: number,
-  opts: { from?: number; to?: number; limit?: number },
-): DiskStateRow[] {
-  const limit = Math.min(opts.limit ?? 200, 1000)
-
-  let q = 'SELECT id, disk_id, raw_state, tier, recorded_at FROM disk_states WHERE disk_id = ?'
-  const params: number[] = [diskId]
-  if (opts.from !== undefined) { q += ' AND recorded_at >= ?'; params.push(opts.from) }
-  if (opts.to   !== undefined) { q += ' AND recorded_at <= ?'; params.push(opts.to) }
-  q += ` ORDER BY recorded_at DESC LIMIT ${limit}`
-  const rows = db.prepare(q).all(...params) as DiskStateRow[]
-
-  if (opts.from !== undefined) {
-    const anchor = db.prepare(`
-      SELECT id, disk_id, raw_state, tier, recorded_at FROM disk_states
-      WHERE disk_id = ? AND recorded_at < ?
-      ORDER BY recorded_at DESC LIMIT 1
-    `).get(diskId, opts.from) as DiskStateRow | null
-    if (anchor) rows.push(anchor)
-  }
-
-  return rows
-}
-
 // pruneRetention deletes time-series rows older than `retentionDays`, the
 // data-retention enforcement the schema's `retention_days` setting always
 // implied but nothing acted on (issue #32). disk_states are pruned by
@@ -377,19 +334,6 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
 // stamp it closed at its last-known ended_at. Returns the count finalized.
 export function reconcileOpenIoSessions(db: Database): number {
   return Number(db.prepare('UPDATE io_sessions SET open = 0 WHERE open = 1').run().changes)
-}
-
-// queryIoSessions returns sessions whose [started_at, ended_at] interval
-// overlaps [from, to], optionally restricted to one pool, oldest-first.
-export function queryIoSessions(
-  db: Database,
-  opts: { pool?: string | null; from: number; to: number },
-): IoSessionRow[] {
-  let q = 'SELECT * FROM io_sessions WHERE started_at <= ? AND ended_at >= ?'
-  const params: (number | string)[] = [opts.to, opts.from]
-  if (opts.pool) { q += ' AND pool = ?'; params.push(opts.pool) }
-  q += ' ORDER BY started_at ASC'
-  return db.prepare(q).all(...params) as IoSessionRow[]
 }
 
 // pruneIoSessions drops sessions whose activity ended before the continuous
