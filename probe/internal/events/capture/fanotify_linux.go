@@ -15,7 +15,12 @@ import (
 )
 
 // Run starts the fanotify listener loop. Blocks until ctx is cancelled.
-// Requires CAP_SYS_ADMIN.
+//
+// This is the one host-privilege boundary that lives outside internal/hostcmd:
+// fanotify is driven by raw CAP_SYS_ADMIN syscalls (fanotify_init,
+// fanotify_mark) on a long-lived fd, not a one-shot command, so it cannot be
+// wrapped as a hostcmd function. Every privileged syscall the probe makes is
+// confined to this file; hostcmd covers everything else.
 func (r *Runner) Run(ctx context.Context) error {
 	fd, err := unix.FanotifyInit(
 		unix.FAN_CLOEXEC|unix.FAN_CLASS_NOTIF|unix.FAN_NONBLOCK,
