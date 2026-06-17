@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from 'react'
 import { api } from '../api'
-import type { WakeEvent, WakeAttribution } from '../api'
+import type { WakeEvent, WakeAttribution, AttributionSource } from '../api'
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat'
 import { useStore } from '../store'
 
@@ -11,11 +11,20 @@ const CONF_COLOR: Record<string, string> = {
   unknown: 'var(--fg-3)',
 }
 
-function SourceBadge({ source }: { source: 'file' | 'zfs' }) {
-  if (source !== 'zfs') return null
+// Non-file wake sources get a badge so a cause that wasn't a userspace file
+// access is visually distinct. 'file' is the default and shows nothing.
+const SOURCE_BADGE: Record<Exclude<AttributionSource, 'file'>, { label: string; title: string }> = {
+  zfs:     { label: 'ZFS',     title: 'Detected from ZFS pool maintenance (scrub/resilver/trim), not a file access' },
+  txg:     { label: 'TXG',     title: 'Detected from a ZFS transaction-group flush of pending writes, not a file access' },
+  journal: { label: 'JOURNAL', title: 'Detected from host-daemon activity in the system journal, not a file access' },
+}
+
+function SourceBadge({ source }: { source: AttributionSource }) {
+  if (source === 'file') return null
+  const badge = SOURCE_BADGE[source]
   return (
     <span
-      title="Detected from ZFS pool activity, not a file access"
+      title={badge.title}
       style={{
         marginLeft: 6, padding: '0 6px', borderRadius: 4, fontSize: 10,
         background: 'color-mix(in oklab, var(--tier-low-power) 22%, var(--ink-2))',
@@ -24,7 +33,7 @@ function SourceBadge({ source }: { source: 'file' | 'zfs' }) {
         verticalAlign: 'middle',
       }}
     >
-      ZFS
+      {badge.label}
     </span>
   )
 }
@@ -150,7 +159,7 @@ export default function Events() {
                           ? <><span style={{ color: 'var(--color-muted)' }}>{e.waker_process}</span> · {e.container_name}</>
                           : (e.waker_process ?? <span style={{ color: 'var(--color-muted)' }}>—</span>)
                         }
-                        {e.attribution_source === 'zfs' && <SourceBadge source="zfs" />}
+                        {e.attribution_source && <SourceBadge source={e.attribution_source} />}
                       </td>
                       <td className="sw-mono" style={{ fontSize: 12, color: 'var(--color-muted)' }}>
                         {e.container_id ? e.container_id.slice(0, 12) : '—'}

@@ -9,7 +9,7 @@ go build ./cmd
 
 | File | Purpose |
 |---|---|
-| `internal/hostcmd/hostcmd.go` | **Only** package allowed to run host binaries (smartctl, hdparm, blkid, zfs, zpool). `os/exec` is banned everywhere else — `internal/hostcmd/boundary_test.go` fails CI if any other package imports it. fanotify syscalls are the one documented exception, in `events/capture/fanotify_linux.go` |
+| `internal/hostcmd/hostcmd.go` | **Only** package allowed to run host binaries (smartctl, hdparm, blkid, zfs, zpool, journalctl). `os/exec` is banned everywhere else — `internal/hostcmd/boundary_test.go` fails CI if any other package imports it. fanotify syscalls are the one documented exception, in `events/capture/fanotify_linux.go`. journalctl is run via `nsenter` into PID 1 (Alpine has no systemd) |
 | `internal/drives/smartctl.go` | smartctl wrapper — State(), Inventory() |
 | `internal/drives/pool.go` | blkid + zfs mount — DiscoverPools(), DiscoverDatasets() (mountpoint→dataset), PoolNames(). Run once at startup only (blkid raw-probes every block device); pool changes require an app restart |
 | `internal/events/buffer.go` | Sliding event window (fixed-capacity circular buffer) + Event shape |
@@ -17,6 +17,9 @@ go build ./cmd
 | `internal/events/attribution/attribution.go` | Attribute(pid) → full process identity |
 | `internal/events/attribution/proc.go` | best-effort /proc readers (cmdline, ppid, uid, cgroup, runtime) |
 | `internal/events/attribution/cache.go` | short-TTL per-PID attribution cache |
+| `internal/zfs/` | ZFS maintenance sensor — samples `zpool status` for scrub/resilver/trim |
+| `internal/txg/` | ZFS txg sync sensor — samples `/proc/spl/kstat/zfs/<pool>/txgs` for dirty-data flushes |
+| `internal/journal/` | On-demand journald correlation — host-daemon wake sources (smartd, middlewared, zed, …) |
 | `internal/server/server.go` | HTTP API over Unix socket |
 
 ## Environment variables

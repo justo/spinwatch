@@ -9,11 +9,12 @@
 //
 // Every binary the probe can run on the host:
 //
-//	smartctl  query drive power state + identity (never wakes a drive)  SmartctlInfo
-//	hdparm    force a drive into standby (needs CAP_SYS_RAWIO)          HdparmStandby
-//	blkid     enumerate block-device labels/types                       Blkid
-//	zfs       list mounted datasets                                     ZfsMount
-//	zpool     read pool maintenance state (scrub/resilver/trim)         ZpoolStatus
+//	smartctl    query drive power state + identity (never wakes a drive)  SmartctlInfo
+//	hdparm      force a drive into standby (needs CAP_SYS_RAWIO)          HdparmStandby
+//	blkid       enumerate block-device labels/types                       Blkid
+//	zfs         list mounted datasets                                     ZfsMount
+//	zpool       read pool maintenance state (scrub/resilver/trim)         ZpoolStatus
+//	journalctl  read host journal entries in a time window                Journalctl
 //
 // One privileged operation necessarily lives outside this package: the fanotify
 // listener in internal/events/capture uses raw CAP_SYS_ADMIN syscalls
@@ -25,6 +26,7 @@ package hostcmd
 import (
 	"errors"
 	"os/exec"
+	"time"
 )
 
 // SmartctlInfo runs:
@@ -73,4 +75,31 @@ func ZfsMount() ([]byte, error) {
 // state can appear on stderr depending on the zfs build.
 func ZpoolStatus(pool string) ([]byte, error) {
 	return exec.Command("zpool", "status", "-t", pool).CombinedOutput()
+}
+
+// Journalctl runs, in the host's mount namespace:
+//
+//	nsenter --target 1 --mount -- journalctl \
+//	  --since <since> --until <until> --output json --no-pager
+//
+// returning newline-delimited JSON journal records in the window — one object
+// per line. Used to correlate drive wakes with host-daemon activity (smartd,
+// middlewared, zed, smbd, …) that touches a disk without any userspace file op.
+// Reading the journal never wakes a drive.
+//
+// The probe image is Alpine (no systemd, so no in-container journalctl), but the
+// container is privileged with pid:host, so nsenter into PID 1's mount namespace
+// runs the host's own journalctl against the host journal — the standard way a
+// privileged sidecar reads journald. nsenter ships with util-linux, already in
+// the image. Bounds use journalctl's expected local layout ("2006-01-02 15:04:05").
+func Journalctl(since, until time.Time) ([]byte, error) {
+	const layout = "2006-01-02 15:04:05"
+	return exec.Command(
+		"nsenter", "--target", "1", "--mount", "--",
+		"journalctl",
+		"--since", since.Format(layout),
+		"--until", until.Format(layout),
+		"--output", "json",
+		"--no-pager",
+	).Output()
 }

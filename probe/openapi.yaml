@@ -244,6 +244,115 @@ paths:
                 type: string
               example: "invalid woken_at"
 
+  /zfs/txgs:
+    get:
+      operationId: queryZFSTxgs
+      summary: Query ZFS txg sync activity around a wake time
+      description: |
+        Returns committed ZFS transaction groups that flushed dirty (pending-write)
+        data within ±window_seconds of woken_at. A txg sync spins drives up to
+        commit writes; a sample here distinguishes "a pending write flush woke it"
+        from "an external poll woke it" (which /journal/query explains instead).
+        Only committed txgs with ndirty > 0 are recorded.
+      parameters:
+        - name: woken_at
+          in: query
+          required: true
+          description: Unix timestamp (seconds) of the wake to query around.
+          schema:
+            type: integer
+            format: int64
+          example: 1714900000
+        - name: window_seconds
+          in: query
+          required: false
+          description: Half-width of the query window in seconds (default 30, max 300).
+          schema:
+            type: integer
+            default: 30
+            minimum: 1
+            maximum: 300
+        - name: pool
+          in: query
+          required: false
+          description: Restrict to one pool. Omit to return samples for all pools.
+          schema:
+            type: string
+          example: tank
+      responses:
+        "200":
+          description: Array of txg samples (may be empty)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TxgSample"
+              example:
+                - pool: tank
+                  txg: 3680301
+                  ndirty: 131072
+                  nwritten: 262144
+                  at: "2024-05-05T03:14:02.123Z"
+        "400":
+          description: Missing or invalid query parameters
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: "invalid woken_at"
+
+  /journal/query:
+    get:
+      operationId: queryJournal
+      summary: Query host-daemon journal entries around a wake time
+      description: |
+        Returns systemd-journal entries from host daemons whose activity can wake a
+        parked drive (smartd, middlewared, zettarepl, zed, smbd, zfs/zpool) within
+        ±window_seconds of woken_at, with the probe's own PID excluded. Queried
+        on demand rather than buffered; an unavailable journal degrades to an empty
+        result rather than an error.
+      parameters:
+        - name: woken_at
+          in: query
+          required: true
+          description: Unix timestamp (seconds) of the wake to query around.
+          schema:
+            type: integer
+            format: int64
+          example: 1714900000
+        - name: window_seconds
+          in: query
+          required: false
+          description: Half-width of the query window in seconds (default 30, max 300).
+          schema:
+            type: integer
+            default: 30
+            minimum: 1
+            maximum: 300
+      responses:
+        "200":
+          description: Array of journal entries (may be empty)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/JournalEntry"
+              example:
+                - at: "2024-05-05T03:14:02.123Z"
+                  unit: smartd.service
+                  comm: smartd
+                  pid: 811
+                  message: "Device: /dev/sda, opened"
+        "400":
+          description: Missing or invalid query parameters
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: "invalid woken_at"
+
   /health:
     get:
       operationId: getHealth
@@ -447,6 +556,71 @@ components:
           format: date-time
           description: RFC 3339 timestamp the sample was taken.
           example: "2024-05-05T03:14:02.123Z"
+
+    TxgSample:
+      type: object
+      required:
+        - pool
+        - txg
+        - ndirty
+        - nwritten
+        - at
+      properties:
+        pool:
+          type: string
+          description: ZFS pool the txg committed on.
+          example: tank
+        txg:
+          type: integer
+          format: int64
+          description: Transaction group number.
+          example: 3680301
+        ndirty:
+          type: integer
+          format: int64
+          description: Bytes of dirty data the txg flushed.
+          example: 131072
+        nwritten:
+          type: integer
+          format: int64
+          description: Bytes written committing the txg.
+          example: 262144
+        at:
+          type: string
+          format: date-time
+          description: RFC 3339 wall-clock time the sample was taken (not the txg's monotonic birth).
+          example: "2024-05-05T03:14:02.123Z"
+
+    JournalEntry:
+      type: object
+      required:
+        - at
+        - unit
+        - comm
+        - pid
+        - message
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: RFC 3339 timestamp of the journal record.
+          example: "2024-05-05T03:14:02.123Z"
+        unit:
+          type: string
+          description: systemd unit, e.g. "smartd.service" (may be empty).
+          example: smartd.service
+        comm:
+          type: string
+          description: Process name; falls back to the syslog identifier.
+          example: smartd
+        pid:
+          type: integer
+          description: Process ID of the record's originator (0 if unknown).
+          example: 811
+        message:
+          type: string
+          description: Log message (empty when journald stored it as binary).
+          example: "Device: /dev/sda, opened"
 
     Health:
       type: object
