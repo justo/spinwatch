@@ -1,7 +1,6 @@
 import { Hono } from 'hono'
 import type { Database } from 'bun:sqlite'
-import { queryDiskStates } from '../../db'
-import { listActiveDisks, getDiskById } from '../../db/queries/disks'
+import { listActiveDisks, getDiskById, queryDiskStates } from '../../db/queries/disks'
 
 export function disksRoutes(db: Database) {
   const app = new Hono()

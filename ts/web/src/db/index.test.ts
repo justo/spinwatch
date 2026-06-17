@@ -1,11 +1,13 @@
 import { describe, test, expect } from 'bun:test'
 import { openMemoryDb, registerDisk, insertState, insertWake } from './index'
 import {
-  startSession, touchSession, endSession, getSessions, queryDiskStates,
+  startSession, touchSession, endSession,
   pruneRetention,
-  flushIoSessions, reconcileOpenIoSessions, queryIoSessions, pruneIoSessions,
+  flushIoSessions, reconcileOpenIoSessions, pruneIoSessions,
   type IoSession,
 } from './index'
+import { queryDiskStates } from './queries/disks'
+import { getSessions, queryIoSessions } from './queries/timeline'
 
 function diskIdFor(db: ReturnType<typeof openMemoryDb>, device: string): number {
   return (db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')

@@ -1,7 +1,6 @@
 import { Hono } from 'hono'
 import type { Database } from 'bun:sqlite'
-import { getSessions, queryIoSessions } from '../../db'
-import { queryMemberships } from '../../db/queries/timeline'
+import { queryMemberships, getSessions, queryIoSessions } from '../../db/queries/timeline'
 import { withRange, type RangeVars } from '../middleware/range'
 
 // Timeline tracks: daemon coverage, pool memberships, and IO activity. All three
