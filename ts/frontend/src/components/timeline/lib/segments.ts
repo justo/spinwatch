@@ -1,0 +1,52 @@
+import type { DiskState, Coverage } from '../../../api'
+import { UNKNOWN_STATE } from '@spinwatch/shared'
+import type { TimelineSegment, TimelinePowerState } from '@spinwatch/shared'
+
+// Values MUST be POWER_STATES keys. Extend this map (and the registry) as the
+// probe resolves finer levels — no other code changes.
+const RAW_MAP: Record<string, TimelinePowerState> = {
+  ACTIVE: 'active',
+  IDLE: 'idle', IDLE_A: 'idle', IDLE_B: 'idle',
+  IDLE_C: 'standby', STANDBY: 'standby', STANDBY_Y: 'standby',
+  STANDBY_Z: 'sleep', SLEEP: 'sleep',
+}
+
+export function rawToTimelineState(raw: string): TimelinePowerState {
+  return RAW_MAP[raw] ?? UNKNOWN_STATE
+}
+
+// Build contiguous ms segments from second-resolution disk states, then carve
+// out daemon-coverage gaps as `unknown` (we have no evidence during downtime).
+// `now` is epoch ms. States/coverage timestamps are epoch seconds.
+export function buildSegments(states: DiskState[], coverage: Coverage[], now: number): TimelineSegment[] {
+  if (states.length === 0) return []
+  const ordered = [...states].sort((a, b) => a.recorded_at - b.recorded_at)
+  const raw: TimelineSegment[] = ordered.map((s, i) => ({
+    startedAt: s.recorded_at * 1000,
+    endedAt: i + 1 < ordered.length ? ordered[i + 1].recorded_at * 1000 : null,
+    state: rawToTimelineState(s.raw_state),
+  }))
+
+  if (coverage.length === 0) return raw
+
+  // Covered intervals in ms; anything in [first.start, now] not covered → unknown.
+  const covered = [...coverage]
+    .map((c) => ({ s: c.started_at * 1000, e: c.effective_end * 1000 }))
+    .sort((a, b) => a.s - b.s)
+
+  const out: TimelineSegment[] = []
+  const clip = (seg: TimelineSegment) => {
+    const segEnd = seg.endedAt ?? now
+    let cursor = seg.startedAt
+    for (const c of covered) {
+      if (c.e <= cursor || c.s >= segEnd) continue
+      if (c.s > cursor) out.push({ startedAt: cursor, endedAt: c.s, state: UNKNOWN_STATE })
+      const a = Math.max(cursor, c.s), b = Math.min(segEnd, c.e)
+      out.push({ startedAt: a, endedAt: seg.endedAt === null && b === segEnd ? null : b, state: seg.state })
+      cursor = b
+    }
+    if (cursor < segEnd) out.push({ startedAt: cursor, endedAt: seg.endedAt, state: UNKNOWN_STATE })
+  }
+  raw.forEach(clip)
+  return out
+}
