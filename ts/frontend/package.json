@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@spinwatch/hdddb": "workspace:*",
+    "@spinwatch/shared": "workspace:*",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "react-router-dom": "^7.14.2",
