@@ -15,6 +15,8 @@ import type { ProbeClient, Drive } from './probe-client'
 import { StateTracker, isSleep, type Transition } from './state-machine'
 import { buildAttributions, selectPrimary } from './attribution'
 import { buildZfsAttributions } from './attribution/causes/zfs'
+import { buildTxgAttributions } from './attribution/causes/txg'
+import { buildJournalAttributions } from './attribution/causes/journal'
 import { startSampler, readContinuousConfig, type SamplerHandle } from './sampler'
 import { matchSpec, resolveTier } from '@spinwatch/hdddb'
 import {
@@ -370,10 +372,12 @@ export function startPoller(opts: PollerOptions): PollerHandle {
     for (const group of groups.values()) {
       const pool = group[0]!.pool   // shared across the group by construction
 
-      // Two independent sources of cause: file events (fanotify) and ZFS
-      // maintenance tasks. Both are pool-scoped, so we attribute once per group
-      // rather than redundantly per member drive.
-      const [fileAttrs, zfsAttrs] = await Promise.all([
+      // Independent cause sources, all pool-scoped so we attribute once per
+      // group rather than per member drive: file events (fanotify), ZFS
+      // maintenance tasks (scrub/resilver/trim), ZFS txg flushes (pending
+      // writes), and host-daemon activity from the journal (smartd, middlewared,
+      // zed, …). selectPrimary picks the single primary cause across all of them.
+      const [fileAttrs, zfsAttrs, txgAttrs, journalAttrs] = await Promise.all([
         cfg.fatraceEnabled
           ? fetchAttributions(opts.probe, now, cfg.attributionWindowSeconds,
                               watchPaths, pool,
@@ -382,8 +386,12 @@ export function startPoller(opts: PollerOptions): PollerHandle {
           : Promise.resolve([] as WakeAttribution[]),
         fetchZfsAttributions(opts.probe, now, cfg.attributionWindowSeconds,
                              pool, ac.signal, log),
+        fetchTxgAttributions(opts.probe, now, cfg.attributionWindowSeconds,
+                             pool, ac.signal, log),
+        fetchJournalAttributions(opts.probe, now, cfg.attributionWindowSeconds,
+                             pool, ac.signal, log),
       ])
-      const attrs = selectPrimary([...fileAttrs, ...zfsAttrs])
+      const attrs = selectPrimary([...fileAttrs, ...zfsAttrs, ...txgAttrs, ...journalAttrs])
 
       let wokenAt: number
       let wakeEventId: number
@@ -506,6 +514,56 @@ async function fetchZfsAttributions(
     return []
   }
   return buildZfsAttributions(activities, wakeAt, pool)
+}
+
+// fetchTxgAttributions asks the probe for committed-dirty txg syncs around the
+// wake and classifies them. Pool-scoped like ZFS maintenance: pool-less drives
+// and probe errors yield no txg attributions rather than failing the wake.
+async function fetchTxgAttributions(
+  probe: ProbeClient,
+  wakeAt: Date,
+  windowSeconds: number,
+  pool: string | null,
+  signal: AbortSignal,
+  log: Logger,
+): Promise<WakeAttribution[]> {
+  if (!pool) return []
+  const wokenAtUnix = Math.floor(wakeAt.getTime() / 1000)
+  let samples
+  try {
+    samples = await probe.zfsTxgs(wokenAtUnix, windowSeconds, pool, signal)
+  } catch (e) {
+    if (!signal.aborted) {
+      log.warn('probe /zfs/txgs failed; txg attribution skipped', { err: errString(e) })
+    }
+    return []
+  }
+  return buildTxgAttributions(samples, wakeAt, pool)
+}
+
+// fetchJournalAttributions asks the probe for host-daemon journal activity
+// around the wake and classifies it. Host-wide rather than pool-scoped (journald
+// has no notion of a pool), but tagged with the wake's pool for grouping. The
+// journal may be unavailable in the probe container, so errors yield nothing.
+async function fetchJournalAttributions(
+  probe: ProbeClient,
+  wakeAt: Date,
+  windowSeconds: number,
+  pool: string | null,
+  signal: AbortSignal,
+  log: Logger,
+): Promise<WakeAttribution[]> {
+  const wokenAtUnix = Math.floor(wakeAt.getTime() / 1000)
+  let entries
+  try {
+    entries = await probe.journalEntries(wokenAtUnix, windowSeconds, signal)
+  } catch (e) {
+    if (!signal.aborted) {
+      log.warn('probe /journal/query failed; journal attribution skipped', { err: errString(e) })
+    }
+    return []
+  }
+  return buildJournalAttributions(entries, wakeAt, pool)
 }
 
 function wakeStreamPayload(

@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import type { WakeCause } from '../api'
+import type { WakeCause, AttributionSource } from '../api'
+
+// Tooltip text for the badge shown beside non-file wake causes.
+const SOURCE_TITLE: Record<AttributionSource, string> = {
+  file:    'Userspace file access',
+  zfs:     'Detected from ZFS pool maintenance (scrub/resilver/trim)',
+  txg:     'Detected from a ZFS transaction-group flush of pending writes',
+  journal: 'Detected from host-daemon activity in the system journal',
+}
 
 type RangeKey = '24h' | '1w' | '1mo' | '3mo'
 
@@ -65,13 +73,13 @@ export function WakeCausesCard() {
                 <tr key={`${row.process}${row.source}`}>
                   <td style={{ paddingLeft: 14 }}>
                     <span className="sw-mono" style={{ fontSize: 11, color: 'var(--fg-1)' }}>{row.process}</span>
-                    {row.source === 'zfs' && (
+                    {row.source !== 'file' && (
                       <span
-                        title="Detected from ZFS pool activity"
+                        title={SOURCE_TITLE[row.source]}
                         style={{ marginLeft: 6, padding: '0 5px', borderRadius: 4, fontSize: 9,
                                  background: 'var(--color-low-power, #b98)', color: '#000' }}
                       >
-                        ZFS
+                        {row.source.toUpperCase()}
                       </span>
                     )}
                   </td>

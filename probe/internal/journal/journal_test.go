@@ -1,0 +1,79 @@
+package journal
+
+import (
+	"testing"
+	"time"
+)
+
+// A small captured-style batch of journalctl --output json lines. Real journald
+// records carry many more fields; parse only reads the ones we model.
+const sample = `{"__REALTIME_TIMESTAMP":"1718500000000000","_PID":"811","_COMM":"smartd","_SYSTEMD_UNIT":"smartd.service","MESSAGE":"Device: /dev/sda, opened"}
+{"__REALTIME_TIMESTAMP":"1718500001000000","_PID":"902","_COMM":"middlewared","_SYSTEMD_UNIT":"middlewared.service","MESSAGE":"disk.query"}
+{"__REALTIME_TIMESTAMP":"1718500002000000","_PID":"55","_COMM":"zed","SYSLOG_IDENTIFIER":"zed","MESSAGE":"eid=42 class=scrub_start pool=tank"}
+{"__REALTIME_TIMESTAMP":"1718500003000000","_PID":"123","_COMM":"sshd","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Accepted publickey for root"}
+{"__REALTIME_TIMESTAMP":"1718500004000000","_PID":"4242","_COMM":"zpool","MESSAGE":"status -t tank"}
+not json — should be skipped`
+
+func TestParse_FiltersToDaemonsAndExcludesSelf(t *testing.T) {
+	// selfPID 4242 is our own `zpool status` invocation; it must be dropped even
+	// though zpool matches the daemon regex.
+	got := parse([]byte(sample), 4242)
+
+	if len(got) != 3 {
+		t.Fatalf("got %d entries, want 3 (smartd, middlewared, zed): %+v", len(got), got)
+	}
+
+	wantComm := map[string]bool{"smartd": true, "middlewared": true, "zed": true}
+	for _, e := range got {
+		if !wantComm[e.Comm] {
+			t.Errorf("unexpected entry comm %q", e.Comm)
+		}
+	}
+}
+
+func TestParse_TimestampAndFields(t *testing.T) {
+	got := parse([]byte(sample), 0)
+
+	var smart *Entry
+	for i := range got {
+		if got[i].Comm == "smartd" {
+			smart = &got[i]
+		}
+	}
+	if smart == nil {
+		t.Fatal("smartd entry not found")
+	}
+	if want := time.UnixMicro(1718500000000000); !smart.At.Equal(want) {
+		t.Errorf("At = %v, want %v", smart.At, want)
+	}
+	if smart.Unit != "smartd.service" || smart.PID != 811 {
+		t.Errorf("unexpected smartd fields: %+v", smart)
+	}
+}
+
+func TestParse_SelfExclusionByPID(t *testing.T) {
+	// With no self PID, the probe's own zpool line is kept.
+	if got := parse([]byte(sample), 0); len(got) != 4 {
+		t.Fatalf("got %d, want 4 when nothing is self-excluded", len(got))
+	}
+}
+
+func TestParse_CommFallsBackToSyslogIdentifier(t *testing.T) {
+	line := `{"__REALTIME_TIMESTAMP":"1718500002000000","_PID":"55","SYSLOG_IDENTIFIER":"zed","MESSAGE":"scrub_start"}`
+	got := parse([]byte(line), 0)
+	if len(got) != 1 || got[0].Comm != "zed" {
+		t.Fatalf("expected comm to fall back to syslog identifier, got %+v", got)
+	}
+}
+
+func TestParse_BinaryMessageDecodesEmpty(t *testing.T) {
+	// journald stores non-UTF8 MESSAGE as an array of byte values.
+	line := `{"__REALTIME_TIMESTAMP":"1718500002000000","_COMM":"smartd","MESSAGE":[104,105]}`
+	got := parse([]byte(line), 0)
+	if len(got) != 1 {
+		t.Fatalf("got %d, want 1", len(got))
+	}
+	if got[0].Message != "hi" {
+		t.Errorf("byte-array message decoded to %q, want \"hi\"", got[0].Message)
+	}
+}

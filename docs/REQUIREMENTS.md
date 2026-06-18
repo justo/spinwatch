@@ -114,6 +114,30 @@ Query ZFS maintenance activity (scrub / resilver / trim) around a wake. These ta
 
 `kind` values: `scrub`, `resilver`, `trim`.
 
+### `GET /zfs/txgs`
+
+Query committed ZFS transaction groups that flushed dirty (pending-write) data around a wake. Distinguishes a write-flush wake from an external-poll wake (the latter explained by `/journal/query`). Only committed txgs with `ndirty > 0` are recorded; samples are stamped with wall-clock time, not the txg's monotonic birth.
+
+**Query params:** `woken_at` (unix timestamp, required) · `window_seconds` (default 30, capped at 300) · `pool` (optional; omit for all pools)
+
+```json
+[
+  { "pool": "tank", "txg": 3680301, "ndirty": 131072, "nwritten": 262144, "at": "2026-05-03T12:00:00Z" }
+]
+```
+
+### `GET /journal/query`
+
+Query host-daemon activity from the systemd journal around a wake — `smartd`, `middlewared`, `zettarepl`, `zed`, `smbd`, `zfs`/`zpool` — a wake source with no userspace file op. The probe's own PID is excluded. Queried on demand (not buffered); an unavailable journal degrades to an empty result. The probe reads the host journal by running the host's `journalctl` via `nsenter` into PID 1's mount namespace (the image itself has no systemd).
+
+**Query params:** `woken_at` (unix timestamp, required) · `window_seconds` (default 30, capped at 300)
+
+```json
+[
+  { "at": "2026-05-03T12:00:00Z", "unit": "smartd.service", "comm": "smartd", "pid": 811, "message": "Device: /dev/sda, opened" }
+]
+```
+
 ### `POST /sleep`
 
 Force a drive into standby (`hdparm -y`). Device must be managed by this probe.

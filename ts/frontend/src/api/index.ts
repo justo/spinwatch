@@ -1,5 +1,10 @@
 export type Tier = 'spinning' | 'low_power' | 'sleep'
 
+// Which sensor produced a wake attribution. 'file' is a userspace file op
+// (fanotify); the rest are non-file causes — ZFS maintenance, a ZFS txg flush,
+// or host-daemon activity from the journal.
+export type AttributionSource = 'file' | 'zfs' | 'txg' | 'journal'
+
 export type Disk = {
   id: number
   device: string
@@ -42,7 +47,7 @@ export type WakeEvent = {
   waker_process: string | null
   container_id: string | null
   container_name: string | null
-  attribution_source: 'file' | 'zfs' | null
+  attribution_source: AttributionSource | null
   attribution_confidence: 'high' | 'medium' | 'low' | 'unknown' | null
 }
 
@@ -53,7 +58,7 @@ export type WakeAttribution = {
   container_id: string | null
   container_name: string | null
   pool: string | null
-  source: 'file' | 'zfs'
+  source: AttributionSource
   read_count: number
   write_count: number
   first_event_at: number
@@ -133,7 +138,7 @@ export type Stats = {
 // One aggregated wake cause for the dashboard's Wake Causes card.
 export type WakeCause = {
   process: string
-  source: 'file' | 'zfs'
+  source: AttributionSource
   wakes: number
   peak: number
 }

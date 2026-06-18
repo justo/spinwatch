@@ -1,0 +1,81 @@
+package txg
+
+import (
+	"io"
+	"log/slog"
+	"testing"
+	"time"
+)
+
+// Captured-style txgs kstat: a metadata line, the column header, then rows in
+// several states. Only committed (C) rows with ndirty > 0 are causes.
+const sampleKstat = `39 0 0x01 -1 0 0 0
+txg      birth                state ndirty       nread        nwritten     reads    writes
+3680300  6638833765080345     C     0            0            0            0        0
+3680301  6638838765002601     C     131072       0            262144       0        12
+3680302  6638843765001234     C     65536        0            131072       0        6
+3680303  6638848765009999     S     40960        0            0            0        0`
+
+func TestParseTxgs(t *testing.T) {
+	rows := parseTxgs(sampleKstat)
+	if len(rows) != 4 {
+		t.Fatalf("got %d rows, want 4 (metadata + header skipped): %+v", len(rows), rows)
+	}
+	// Spot-check the first dirty committed row.
+	if rows[1].Txg != 3680301 || rows[1].State != "C" || rows[1].Ndirty != 131072 || rows[1].Nwritten != 262144 {
+		t.Errorf("unexpected row[1]: %+v", rows[1])
+	}
+	// The syncing row is parsed but its state is not committed.
+	if rows[3].State != "S" {
+		t.Errorf("row[3] state = %q, want S", rows[3].State)
+	}
+}
+
+func TestParseTxgs_SkipsMetadataAndHeader(t *testing.T) {
+	// Neither the kstat id line nor the "txg birth state…" header should parse
+	// as a data row.
+	for _, r := range parseTxgs(sampleKstat) {
+		if r.Txg < 3680300 {
+			t.Errorf("metadata/header leaked through as row: %+v", r)
+		}
+	}
+}
+
+func TestStore_QueryWindowAndPool(t *testing.T) {
+	s := NewStore(10)
+	base := time.Unix(1000, 0)
+	s.Add(Sample{Pool: "tank", Txg: 1, Ndirty: 4096, At: base})
+	s.Add(Sample{Pool: "tank", Txg: 2, Ndirty: 4096, At: base.Add(5 * time.Second)})
+	s.Add(Sample{Pool: "pool2", Txg: 9, Ndirty: 4096, At: base.Add(5 * time.Second)})
+
+	if got := s.Query("tank", base.Add(-time.Second), base.Add(10*time.Second)); len(got) != 2 {
+		t.Fatalf("tank in window: got %d, want 2", len(got))
+	}
+	if all := s.Query("", base, base.Add(10*time.Second)); len(all) != 3 {
+		t.Errorf("all pools: got %d, want 3", len(all))
+	}
+	if none := s.Query("tank", base.Add(time.Hour), base.Add(2*time.Hour)); len(none) != 0 {
+		t.Errorf("out of window: got %d, want 0", len(none))
+	}
+}
+
+func TestSensor_RecordsOnlyDirtyCommittedTxgsOnce(t *testing.T) {
+	store := NewStore(10)
+	s := NewSensor(store, func() []string { return []string{"tank"} },
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s.readFn = func(pool string) (string, error) { return sampleKstat, nil }
+
+	// First sample records the two dirty committed txgs (3680301, 3680302).
+	s.sample()
+	got := store.Query("tank", time.Now().Add(-time.Minute), time.Now().Add(time.Minute))
+	if len(got) != 2 {
+		t.Fatalf("first sample: got %d, want 2 dirty committed txgs", len(got))
+	}
+
+	// Re-sampling the same ring records nothing new (deduped by txg number).
+	s.sample()
+	got = store.Query("tank", time.Now().Add(-time.Minute), time.Now().Add(time.Minute))
+	if len(got) != 2 {
+		t.Errorf("second sample: got %d, want still 2 (no duplicates)", len(got))
+	}
+}

@@ -10,7 +10,7 @@ export type WakeAttribution = {
   container_id?: string | null
   container_name?: string | null
   pool?: string | null
-  source?: 'file' | 'zfs'   // which sensor produced it; defaults to 'file'
+  source?: 'file' | 'zfs' | 'txg' | 'journal'   // which sensor produced it; defaults to 'file'
   read_count: number
   write_count: number
   first_event_at: number

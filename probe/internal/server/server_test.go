@@ -17,6 +17,8 @@ import (
 
 	"github.com/justo/spinwatch/probe/internal/drives"
 	"github.com/justo/spinwatch/probe/internal/events"
+	"github.com/justo/spinwatch/probe/internal/journal"
+	"github.com/justo/spinwatch/probe/internal/txg"
 	"github.com/justo/spinwatch/probe/internal/zfs"
 )
 
@@ -29,6 +31,8 @@ type serverOpts struct {
 	watchPathsFn  func() []string
 	mountTableFn  func() map[string]string
 	zfsActivityFn func(pool string, lo, hi time.Time) []zfs.Activity
+	txgActivityFn func(pool string, lo, hi time.Time) []txg.Sample
+	journalFn     func(lo, hi time.Time) ([]journal.Entry, error)
 	allowlist     []string
 	stateFn       drives.StateFn
 	inventoryFn   drives.InventoryFn
@@ -60,6 +64,8 @@ func buildServer(opts serverOpts) *Server {
 		opts.watchPathsFn,
 		opts.mountTableFn,
 		opts.zfsActivityFn,
+		opts.txgActivityFn,
+		opts.journalFn,
 		opts.allowlist,
 		opts.stateFn,
 		opts.inventoryFn,
@@ -1085,6 +1091,91 @@ func TestHandleZFSActivity_NilFn_ReturnsEmptyArray(t *testing.T) {
 	mustDecodeJSON(t, w, &body)
 	if string(body) != "[]" {
 		t.Errorf("nil zfsActivityFn: got %s, want [] (not null)", body)
+	}
+}
+
+// --- GET /zfs/txgs ---
+
+func TestHandleZFSTxgs(t *testing.T) {
+	now := time.Now().Unix()
+	opts := defaultOpts()
+	opts.txgActivityFn = func(pool string, lo, hi time.Time) []txg.Sample {
+		if pool != "tank" {
+			return nil
+		}
+		return []txg.Sample{{Pool: "tank", Txg: 42, Ndirty: 131072, Nwritten: 262144, At: time.Unix(now, 0)}}
+	}
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/zfs/txgs?pool=tank&woken_at="+strconv.FormatInt(now, 10)+"&window_seconds=30")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	var samples []map[string]any
+	mustDecodeJSON(t, w, &samples)
+	if len(samples) != 1 || samples[0]["pool"] != "tank" || samples[0]["ndirty"].(float64) != 131072 {
+		t.Errorf("got %v, want one tank txg with ndirty 131072", samples)
+	}
+}
+
+func TestHandleZFSTxgs_NilFn_ReturnsEmptyArray(t *testing.T) {
+	now := time.Now().Unix()
+	h := buildServer(defaultOpts()).Handler() // txgActivityFn is nil
+	w := doGet(t, h, "/zfs/txgs?woken_at="+strconv.FormatInt(now, 10))
+	var body json.RawMessage
+	mustDecodeJSON(t, w, &body)
+	if string(body) != "[]" {
+		t.Errorf("nil txgActivityFn: got %s, want [] (not null)", body)
+	}
+}
+
+// --- GET /journal/query ---
+
+func TestHandleJournal(t *testing.T) {
+	now := time.Now().Unix()
+	opts := defaultOpts()
+	opts.journalFn = func(lo, hi time.Time) ([]journal.Entry, error) {
+		return []journal.Entry{{At: time.Unix(now, 0), Unit: "smartd.service", Comm: "smartd", PID: 811}}, nil
+	}
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/journal/query?woken_at="+strconv.FormatInt(now, 10)+"&window_seconds=30")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	var entries []map[string]any
+	mustDecodeJSON(t, w, &entries)
+	if len(entries) != 1 || entries[0]["comm"] != "smartd" {
+		t.Errorf("got %v, want one smartd entry", entries)
+	}
+}
+
+func TestHandleJournal_FnError_ReturnsEmptyArray(t *testing.T) {
+	now := time.Now().Unix()
+	opts := defaultOpts()
+	opts.journalFn = func(lo, hi time.Time) ([]journal.Entry, error) {
+		return nil, io.ErrUnexpectedEOF // e.g. journald not mounted into the probe
+	}
+	h := buildServer(opts).Handler()
+	w := doGet(t, h, "/journal/query?woken_at="+strconv.FormatInt(now, 10))
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (errors degrade to empty)", w.Code)
+	}
+	var body json.RawMessage
+	mustDecodeJSON(t, w, &body)
+	if string(body) != "[]" {
+		t.Errorf("journal fn error: got %s, want [] (not null)", body)
+	}
+}
+
+func TestHandleJournal_NilFn_ReturnsEmptyArray(t *testing.T) {
+	now := time.Now().Unix()
+	h := buildServer(defaultOpts()).Handler() // journalFn is nil
+	w := doGet(t, h, "/journal/query?woken_at="+strconv.FormatInt(now, 10))
+	var body json.RawMessage
+	mustDecodeJSON(t, w, &body)
+	if string(body) != "[]" {
+		t.Errorf("nil journalFn: got %s, want [] (not null)", body)
 	}
 }
 

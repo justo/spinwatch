@@ -57,6 +57,26 @@ export type ZfsActivity = {
   at: string  // RFC3339
 }
 
+// TxgSample is one committed ZFS transaction group that flushed dirty (pending-
+// write) data — evidence that a write flush, not an external poll, woke a drive.
+export type TxgSample = {
+  pool: string
+  txg: number
+  ndirty: number    // bytes of dirty data the txg flushed
+  nwritten: number  // bytes written committing it
+  at: string        // RFC3339 (wall-clock sample time, not the txg's monotonic birth)
+}
+
+// JournalEntry is one host-daemon journal record correlated to a wake window
+// (smartd, middlewared, zed, smbd, …) — a wake source with no userspace file op.
+export type JournalEntry = {
+  at: string       // RFC3339
+  unit: string     // systemd unit, e.g. "smartd.service"
+  comm: string     // process name (falls back to syslog identifier)
+  pid: number
+  message: string
+}
+
 export type ProbeClientOptions =
   | { socket: string;  tcpUrl?: never;  apiKey?: never;  timeoutMs?: number }
   | { socket?: never;  tcpUrl: string;  apiKey?: string; timeoutMs?: number }
@@ -125,6 +145,34 @@ export class ProbeClient {
     params.set('window_seconds', String(windowSeconds))
     if (pool) params.set('pool', pool)
     return this.get<ZfsActivity[]>('/zfs/activity', params, signal)
+  }
+
+  // zfsTxgs asks the probe for committed ZFS txg syncs that flushed dirty data
+  // in the wake window for a pool. Pool-scoped, like zfsActivity.
+  async zfsTxgs(
+    wokenAtUnix: number,
+    windowSeconds: number,
+    pool: string | null,
+    signal?: AbortSignal,
+  ): Promise<TxgSample[]> {
+    const params = new URLSearchParams()
+    params.set('woken_at', String(wokenAtUnix))
+    params.set('window_seconds', String(windowSeconds))
+    if (pool) params.set('pool', pool)
+    return this.get<TxgSample[]>('/zfs/txgs', params, signal)
+  }
+
+  // journalEntries asks the probe for host-daemon journal lines in the wake
+  // window. Host-wide (not pool-scoped): journald has no notion of a ZFS pool.
+  async journalEntries(
+    wokenAtUnix: number,
+    windowSeconds: number,
+    signal?: AbortSignal,
+  ): Promise<JournalEntry[]> {
+    const params = new URLSearchParams()
+    params.set('woken_at', String(wokenAtUnix))
+    params.set('window_seconds', String(windowSeconds))
+    return this.get<JournalEntry[]>('/journal/query', params, signal)
   }
 
   async sleep(device: string, signal?: AbortSignal): Promise<void> {
