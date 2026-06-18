@@ -30,8 +30,9 @@ import (
 // parked drive. Matched case-insensitively against a line's unit, comm, syslog
 // identifier, and message. Kept deliberately broad — the web side's scoring and
 // the #51 provenance stages rank this evidence against fanotify and txg signals
-// rather than trusting it blindly.
-var daemonRe = regexp.MustCompile(`(?i)middlewared|zettarepl|smartd|smbd|zed|zfs|zpool|scrub|resilver|trim|replication`)
+// rather than trusting it blindly. (trim is intentionally absent: ZFS TRIM is an
+// SSD operation and is never issued against the rotational drives we watch.)
+var daemonRe = regexp.MustCompile(`(?i)middlewared|zettarepl|smartd|smbd|zed|zfs|zpool|scrub|resilver|replication`)
 
 // Entry is one journal record selected by the daemon filter.
 type Entry struct {
