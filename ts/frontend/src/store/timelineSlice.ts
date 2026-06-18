@@ -1,6 +1,9 @@
 import type { StateCreator } from 'zustand'
 import { api, type ActivitySession } from '../api'
 import { WINDOW_SECONDS } from '../lib/powerStates'
+import type { TimelineSegment, TimelineWakeEvent, TimelineProcessEvent } from '@spinwatch/shared'
+import { buildSegments } from '../components/timeline/lib/segments'
+import type { TimeWindow } from '../components/timeline/lib/timeWindow'
 
 export type SparklinePoint = never
 
@@ -48,12 +51,48 @@ function loadTracksFromStorage(): TrackConfig {
   return defaultTrackConfig
 }
 
+// Per-group shared view state (#12/#13): zoom/scroll window + crosshair, mirrored
+// across every DriveTimelinePanel sharing the group. hoverOrigin records where the
+// cursor physically is, so secondary tracks can tell themselves apart from the one
+// the user is actually pointing at.
+export interface ViewState {
+  start: number
+  end: number
+  preset: string | null
+  hoverTime: number | null
+  hoverOrigin: { panel: string; track: string } | null
+}
+
+const EMPTY_VIEW = { preset: null, hoverTime: null, hoverOrigin: null } as const
+
+// Continuous IO session (#84) → timeline-facing process bar (epoch ms).
+function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
+  return {
+    id:            s.id,
+    pool:          s.pool,
+    process:       s.process_name,
+    containerName: s.container_name,
+    startedAt:     s.started_at * 1000,
+    endedAt:       s.open === 1 ? null : s.ended_at * 1000,
+    activeSeconds: s.active_seconds,
+    readCount:     s.read_count,
+    writeCount:    s.write_count,
+    open:          s.open === 1,
+  }
+}
+
 export type TimelineSlice = {
   tracks: TrackConfig
   sparklinePoints: SparklinePoint[]
   processEvents: ProcessEvent[]
   setTrackConfig: (config: Partial<TrackConfig>) => void
   loadHistory: () => Promise<void>
+  // #13 — group view state + per-drive history
+  views: Record<string, ViewState>
+  setView: (group: string, patch: Partial<ViewState>) => void
+  history: Record<string, { segments: TimelineSegment[]; wakeEvents: TimelineWakeEvent[] }>
+  activityByPool: Record<string, TimelineProcessEvent[]>
+  loadDriveHistory: (diskId: number, serial: string, pool: string, window: TimeWindow) => Promise<void>
 }
 
 export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSlice> = (set) => ({
@@ -74,6 +113,35 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
       set({ processEvents: sessions.map(toProcessEvent) })
     } catch {
       // Feature off, or API unreachable — leave the track empty rather than error.
+    }
+  },
+
+  views: {},
+  history: {},
+  activityByPool: {},
+
+  setView: (group, patch) =>
+    set((state) => {
+      const prev = state.views[group] ?? { start: 0, end: 0, ...EMPTY_VIEW }
+      return { views: { ...state.views, [group]: { ...prev, ...patch } } }
+    }),
+
+  loadDriveHistory: async (diskId, serial, pool, window) => {
+    const from = Math.floor(window.start / 1000)
+    const to = Math.ceil(window.end / 1000)
+    try {
+      const [states, coverage, sessions] = await Promise.all([
+        api.getDiskStates(diskId, { from, to }),
+        api.getCoverage({ from, to }),
+        api.getActivity({ pool, from, to }),
+      ])
+      const segments = buildSegments(states, coverage, window.end)
+      set((state) => ({
+        history: { ...state.history, [serial]: { segments, wakeEvents: [] } },
+        activityByPool: { ...state.activityByPool, [pool]: sessions.map(toTimelineProcessEvent) },
+      }))
+    } catch {
+      // feature off / unreachable — leave history empty rather than throw
     }
   },
 })
