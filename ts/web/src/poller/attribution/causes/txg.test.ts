@@ -36,11 +36,17 @@ describe('buildTxgAttributions', () => {
       first_event_at: WAKE_UNIX - 20,
       last_event_at: WAKE_UNIX - 2,
       confidence: 'high',  // a dirty flush observed before the wake
+      detail: 'txg 102 · 768 KiB flushed (3 syncs)',
     }])
   })
 
   test('txg seen only after the wake is low confidence', () => {
     const attrs = buildTxgAttributions([sample(200, 5), sample(201, 20)], WAKE, 'tank')
     expect(attrs[0]?.confidence).toBe('low')
+  })
+
+  test('detail omits the sync count for a single txg', () => {
+    const attrs = buildTxgAttributions([sample(300, -5, 1024)], WAKE, 'tank')
+    expect(attrs[0]?.detail).toBe('txg 300 · 2.0 KiB flushed')
   })
 })

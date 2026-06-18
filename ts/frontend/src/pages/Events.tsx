@@ -57,6 +57,11 @@ function AttrRow({ a }: { a: WakeAttribution }) {
         {a.dataset && (
           <div style={{ color: 'var(--color-muted)', fontSize: 11 }}>{a.dataset}</div>
         )}
+        {a.detail && (
+          <div className="sw-mono" style={{ color: 'var(--color-muted)', fontSize: 11, marginTop: 2 }}>
+            {a.detail}
+          </div>
+        )}
       </td>
       <td style={{ fontSize: 12 }}>{a.container_name ?? <span style={{ color: 'var(--color-muted)' }}>—</span>}</td>
       <td style={{ fontSize: 12, color: 'var(--color-muted)' }}>
