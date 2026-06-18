@@ -68,6 +68,7 @@ export type WakeAttribution = {
   raw_process_name: string | null
   enrichment_source: string | null
   dataset: string | null
+  detail: string | null   // source-specific summary (txg bytes flushed, journal line)
   score: number | null
   is_primary?: boolean
 }

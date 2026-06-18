@@ -121,7 +121,7 @@ export function useDriveSeries(): Result {
         if (seg === null) continue
         const name = ev.pool ?? UNPOOLED
         const list = dotsByPool.get(name) ?? []
-        list.push({ eventId: ev.id, segment: seg, process: ev.waker_process })
+        list.push({ eventId: ev.id, segment: seg, process: ev.waker_process, source: ev.attribution_source })
         dotsByPool.set(name, list)
       }
 

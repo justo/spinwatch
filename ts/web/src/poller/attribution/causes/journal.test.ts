@@ -36,6 +36,7 @@ describe('buildJournalAttributions', () => {
       first_event_at: WAKE_UNIX - 20,
       last_event_at: WAKE_UNIX - 3,
       confidence: 'medium',  // circumstantial, never 'high'
+      detail: 'smartd.service',  // representative line nearest the wake
     }])
   })
 
@@ -49,6 +50,13 @@ describe('buildJournalAttributions', () => {
   test('daemon seen only after the wake is low confidence', () => {
     const attrs = buildJournalAttributions([entry('zed', 4), entry('zed', 12)], WAKE, 'tank')
     expect(attrs[0]?.confidence).toBe('low')
+  })
+
+  test('detail carries the representative log line nearest the wake', () => {
+    const attrs = buildJournalAttributions(
+      [entry('smartd', -30, { message: 'far' }), entry('smartd', -2, { message: 'Device: /dev/sda, opened' })],
+      WAKE, 'tank')
+    expect(attrs[0]?.detail).toBe('smartd.service · Device: /dev/sda, opened')
   })
 
   test('falls back to unit (without .service) when comm is empty', () => {
