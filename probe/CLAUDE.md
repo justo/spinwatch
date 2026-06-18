@@ -9,6 +9,7 @@ go build ./cmd
 
 | File | Purpose |
 |---|---|
+| `internal/hostcmd/hostcmd.go` | **Only** package allowed to run host binaries (smartctl, hdparm, blkid, zfs, zpool). `os/exec` is banned everywhere else — `internal/hostcmd/boundary_test.go` fails CI if any other package imports it. fanotify syscalls are the one documented exception, in `events/capture/fanotify_linux.go` |
 | `internal/drives/smartctl.go` | smartctl wrapper — State(), Inventory() |
 | `internal/drives/pool.go` | blkid + zfs mount — DiscoverPools(), DiscoverDatasets() (mountpoint→dataset), PoolNames(). Run once at startup only (blkid raw-probes every block device); pool changes require an app restart |
 | `internal/events/buffer.go` | Sliding event window (fixed-capacity circular buffer) + Event shape |

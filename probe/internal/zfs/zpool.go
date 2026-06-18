@@ -1,8 +1,9 @@
 package zfs
 
 import (
-	"os/exec"
 	"strings"
+
+	"github.com/justo/spinwatch/probe/internal/hostcmd"
 )
 
 // statusFn runs `zpool status -t <pool>` and returns its text output. Injectable
@@ -10,7 +11,7 @@ import (
 type statusFn func(pool string) (string, error)
 
 func zpoolStatus(pool string) (string, error) {
-	out, err := exec.Command("zpool", "status", "-t", pool).CombinedOutput()
+	out, err := hostcmd.ZpoolStatus(pool)
 	return string(out), err
 }
 

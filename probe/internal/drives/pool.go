@@ -5,9 +5,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"log/slog"
-	"os/exec"
 	"sort"
 	"strings"
+
+	"github.com/justo/spinwatch/probe/internal/hostcmd"
 )
 
 // zfsMountOutput is the top-level structure returned by `zfs mount -j`.
@@ -35,7 +36,7 @@ type zfsDataset struct {
 // topology changes while the probe is running are unsupported — restart the
 // app after importing, exporting, or reshaping pools.
 func DiscoverPools() map[string]string {
-	out, err := exec.Command("blkid", "-o", "export").Output()
+	out, err := hostcmd.Blkid()
 	if err != nil {
 		slog.Warn("blkid failed — pool discovery unavailable", "err", err)
 		return nil
@@ -68,7 +69,7 @@ func DiscoverDatasets(pools map[string]string) map[string]string {
 		poolSet[pool] = true
 	}
 
-	out, err := exec.Command("zfs", "mount", "-j").Output()
+	out, err := hostcmd.ZfsMount()
 	if err != nil {
 		slog.Warn("zfs mount failed — watch path discovery unavailable", "err", err)
 		return nil

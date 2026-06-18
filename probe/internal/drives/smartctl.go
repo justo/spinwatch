@@ -4,8 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"os/exec"
 	"strings"
+
+	"github.com/justo/spinwatch/probe/internal/hostcmd"
 )
 
 // DiskInfo contains drive identity (model + serial) read from smartctl.
@@ -45,19 +46,12 @@ type smartctlInventoryJSON struct {
 //  2. Exit code bit 1 (FAILPOWER) — reliable on all smctl versions. Returns "STANDBY".
 //  3. Exit code 0 with no power_mode field — drive is active. Returns "ACTIVE".
 func State(device string) (string, error) {
-	cmd := exec.Command("smartctl", "--json", "--nocheck=standby", "--device=sat", "--info", device)
-	out, err := cmd.Output()
-
-	exitCode := 0
+	out, exitCode, err := hostcmd.SmartctlInfo(device)
 	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			exitCode = exitErr.ExitCode()
-			if exitCode & ^2 != 0 {
-				return "", fmt.Errorf("smartctl exit %d: %w", exitCode, err)
-			}
-		} else {
-			return "", err
-		}
+		return "", err
+	}
+	if exitCode & ^2 != 0 {
+		return "", fmt.Errorf("smartctl exit %d", exitCode)
 	}
 
 	var result smartctlStateJSON
@@ -92,26 +86,20 @@ func parseDiskInfo(device string, out []byte) DiskInfo {
 //
 // Always returns nil error — callers get partial data on failure.
 func Inventory(device string) (DiskInfo, error) {
-	cmd := exec.Command("smartctl", "--json", "--device=sat", "--nocheck=standby", "--info", device)
-	out, err := cmd.Output()
+	out, exitCode, err := hostcmd.SmartctlInfo(device)
 	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			if exitErr.ExitCode() & ^2 != 0 {
-				slog.Debug("smartctl inventory non-zero exit", "device", device, "exit_code", exitErr.ExitCode())
-			}
-			// bit 1 = drive in standby; expected, no log needed
-		} else {
-			slog.Warn("smartctl inventory failed", "device", device, "err", err)
-		}
+		slog.Warn("smartctl inventory failed", "device", device, "err", err)
+	} else if exitCode & ^2 != 0 {
+		slog.Debug("smartctl inventory non-zero exit", "device", device, "exit_code", exitCode)
 	}
+	// exitCode == 2 means the drive is in standby; expected, no log needed.
 	return parseDiskInfo(device, out), nil
 }
 
 // Standby sends STANDBY IMMEDIATE to the drive via hdparm -y.
 // Requires CAP_SYS_RAWIO. Intended for debug/test use only.
 func Standby(device string) error {
-	cmd := exec.Command("hdparm", "-y", device)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := hostcmd.HdparmStandby(device); err != nil {
 		return fmt.Errorf("hdparm -y %s: %w: %s", device, err, strings.TrimSpace(string(out)))
 	}
 	return nil
