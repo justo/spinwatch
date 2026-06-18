@@ -264,6 +264,19 @@ export const migrations: Migration[] = [
       }
     },
   },
+  {
+    id: 10,
+    name: 'attribution detail column (issue #71 source detail)',
+    // Free-text, source-specific summary for a non-file attribution: the txg
+    // number + bytes flushed for a txg cause, the unit + sample log line for a
+    // journal cause. Nullable — file/zfs attributions and historical rows keep
+    // NULL. Purely for display; nothing keys off it.
+    up(db) {
+      if (!hasColumn(db, 'wake_attributions', 'detail')) {
+        db.exec('ALTER TABLE wake_attributions ADD COLUMN detail TEXT')
+      }
+    },
+  },
 ]
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

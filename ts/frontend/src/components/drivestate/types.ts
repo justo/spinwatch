@@ -1,5 +1,5 @@
 import type { PowerState } from '../../lib/powerStates'
-import type { WakeEvent, ActivitySession } from '../../api'
+import type { WakeEvent, ActivitySession, AttributionSource } from '../../api'
 
 export interface DriveSeries {
   id: number
@@ -18,6 +18,9 @@ export interface WakeDot {
   eventId: number
   segment: number
   process: string | null
+  // Primary attribution source for the wake — drives the source-pill row on the
+  // timeline. null/'file' wakes get no pill (file access is the default cause).
+  source: AttributionSource | null
 }
 
 export interface PoolGroup {

@@ -30,20 +30,30 @@ export function buildJournalAttributions(
   if (entries.length === 0) return []
   const wakeUnix = Math.floor(wakeAt.getTime() / 1000)
 
-  type Agg = { firstUnix: number; lastUnix: number; pid: number | null; seenBeforeWake: boolean }
+  // reprDist/unit/message track the log line nearest the wake — the most likely
+  // explanation — so the UI can show a real journal line, not just the daemon.
+  type Agg = {
+    firstUnix: number; lastUnix: number; pid: number | null; seenBeforeWake: boolean
+    reprDist: number; unit: string; message: string
+  }
   const byDaemon = new Map<string, Agg>()
 
   for (const e of entries) {
     const name = daemonName(e)
     const ts = Math.floor(new Date(e.at).getTime() / 1000)
+    const dist = Math.abs(ts - wakeUnix)
     const g = byDaemon.get(name)
     if (g) {
       if (ts < g.firstUnix) g.firstUnix = ts
       if (ts > g.lastUnix)  g.lastUnix  = ts
       if (ts <= wakeUnix)   g.seenBeforeWake = true
       if (g.pid === null && e.pid) g.pid = e.pid
+      if (dist < g.reprDist) { g.reprDist = dist; g.unit = e.unit; g.message = e.message }
     } else {
-      byDaemon.set(name, { firstUnix: ts, lastUnix: ts, pid: e.pid || null, seenBeforeWake: ts <= wakeUnix })
+      byDaemon.set(name, {
+        firstUnix: ts, lastUnix: ts, pid: e.pid || null, seenBeforeWake: ts <= wakeUnix,
+        reprDist: dist, unit: e.unit, message: e.message,
+      })
     }
   }
 
@@ -61,9 +71,18 @@ export function buildJournalAttributions(
       first_event_at: g.firstUnix,
       last_event_at:  g.lastUnix,
       confidence:     g.seenBeforeWake ? 'medium' : 'low',
+      detail:         journalDetail(g.unit, g.message),
     })
   }
   return attrs
+}
+
+// journalDetail renders the representative line: "<unit> · <message>", dropping
+// either part when absent and truncating long messages for the UI.
+function journalDetail(unit: string, message: string): string | null {
+  const msg = message.length > 120 ? message.slice(0, 117) + '…' : message
+  if (unit && msg) return `${unit} · ${msg}`
+  return unit || msg || null
 }
 
 // daemonName labels the attribution by the most human-meaningful identifier the
