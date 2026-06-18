@@ -61,7 +61,7 @@ export function listAttributions(db: Database, eventId: string | number): unknow
   return db.prepare(`
     SELECT id, process_name, pid, container_id, container_name, pool, source,
            read_count, write_count, first_event_at, last_event_at, confidence,
-           raw_process_name, enrichment_source, dataset, score, is_primary
+           raw_process_name, enrichment_source, dataset, detail, score, is_primary
     FROM wake_attributions
     WHERE wake_event_id = ?
     ORDER BY is_primary DESC,

@@ -58,6 +58,7 @@ export function WakeDots({ dots, segments = SEGMENTS }: { dots: WakeDot[]; segme
               {a.pid != null && <span className="ds-wake-tip-dim">#{a.pid}</span>}
               {a.container_name && <span className="ds-wake-tip-dim">{a.container_name}</span>}
               <span className={`ds-wake-tip-conf ds-wake-tip-conf--${a.confidence}`}>{a.confidence}</span>
+              {a.detail && <span className="ds-wake-tip-dim" style={{ flexBasis: '100%' }}>{a.detail}</span>}
             </div>
           ))
       )}

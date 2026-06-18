@@ -6,6 +6,7 @@ import { TimelineBar } from './TimelineBar'
 import { TimeAxis } from './TimeAxis'
 import { StateBadge } from './StateBadge'
 import { WakeDots } from './WakeDots'
+import { SourcePills } from './SourcePills'
 import type { PoolGroup } from './types'
 import { api } from '../../api'
 
@@ -128,6 +129,7 @@ function PoolSection({ pool, showAttrib }: { pool: PoolGroup; showAttrib: boolea
         </div>
         <div className="ds-pool-bars">
           {showAttrib && <WakeDots dots={pool.wakeDots} />}
+          {showAttrib && <SourcePills dots={pool.wakeDots} />}
           <TimelineBar series={pool.aggSeries} height={21} />
         </div>
       </div>
