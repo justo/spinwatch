@@ -62,3 +62,60 @@ export type DiscoveredProfile = {
   smartctl_version: string
   submitted_at?: string          // ISO 8601; stamped when packaged for submission
 }
+
+// ── DriveTimelinePanel (#13) — timeline-facing types, epoch ms ──
+
+// Power states are registry-driven so the set can grow as the probe distinguishes
+// finer levels — code treats a state as an opaque key, never a closed union.
+export type TimelinePowerState = string   // a POWER_STATES key
+
+export interface PowerStateDef {
+  key: string            // stable identifier, e.g. 'active'
+  label: string          // legend/UI text, e.g. 'ACTIVE'
+  brief?: string         // tooltip detail, e.g. 'spun up · active I/O'
+  order: number          // activity rank (higher = more active); drives pool aggregation + legend order
+  asleep?: boolean       // counts toward the "asleep %" stat
+}
+
+// Seed set — what we can distinguish today. Add an entry (plus a palette colour
+// in the frontend) to surface a new level; bands/lanes/tracks/stats need no change.
+export const POWER_STATES: PowerStateDef[] = [
+  { key: 'active',  label: 'ACTIVE',  brief: 'spun up · active I/O',         order: 4 },
+  { key: 'idle',    label: 'IDLE',    brief: 'spinning · no I/O',            order: 3 },
+  { key: 'standby', label: 'STANDBY', brief: 'heads parked · reduced power', order: 2, asleep: true },
+  { key: 'sleep',   label: 'SLEEP',   brief: 'spun down',                    order: 1, asleep: true },
+  { key: 'unknown', label: 'NO DATA', brief: 'monitoring agent offline',     order: 0 },
+]
+
+export const POWER_STATE_BY_KEY: Record<string, PowerStateDef> =
+  Object.fromEntries(POWER_STATES.map((s) => [s.key, s]))
+
+export const UNKNOWN_STATE = 'unknown'   // the uncovered / no-data fallback key
+
+// One contiguous power-state run for a drive. endedAt null = ongoing (→ now).
+export interface TimelineSegment {
+  startedAt: number          // epoch ms
+  endedAt: number | null     // epoch ms; null = still in this state
+  state: TimelinePowerState
+}
+
+// A wake marker overlaid on the power track at a transition instant.
+export interface TimelineWakeEvent {
+  at: number                 // epoch ms
+  waker: string
+  confidence: 'high' | 'medium' | 'low'
+}
+
+// A continuous IO-attribution session (#84) as a process-track bar. Pool-grained.
+export interface TimelineProcessEvent {
+  id: number
+  pool: string
+  process: string
+  containerName: string | null
+  startedAt: number          // epoch ms
+  endedAt: number | null     // epoch ms; null = live (open)
+  activeSeconds: number
+  readCount: number
+  writeCount: number
+  open: boolean
+}
