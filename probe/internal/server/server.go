@@ -6,6 +6,8 @@
 //	GET  /events/query   — query the sliding event window around a wake time
 //	GET  /events/drain   — drain new events since a seq cursor (continuous attribution)
 //	GET  /zfs/activity   — ZFS maintenance activity (scrub/resilver/trim) in a window
+//	GET  /zfs/txgs       — ZFS txg sync activity (dirty-data flushes) in a window
+//	GET  /journal/query  — host-daemon journal entries correlated to a wake window
 //	POST /sleep          — force a drive into standby (hdparm -y)
 //	POST /loglevel       — change the slog level at runtime (?level=debug|info|warn|error)
 //	GET  /health         — liveness + buffer stats + watch paths + mount table
@@ -35,6 +37,8 @@ import (
 
 	"github.com/justo/spinwatch/probe/internal/drives"
 	"github.com/justo/spinwatch/probe/internal/events"
+	"github.com/justo/spinwatch/probe/internal/journal"
+	"github.com/justo/spinwatch/probe/internal/txg"
 	"github.com/justo/spinwatch/probe/internal/zfs"
 )
 
@@ -55,6 +59,8 @@ type Server struct {
 	watchPathsFn  func() []string
 	mountTableFn  func() map[string]string
 	zfsActivityFn func(pool string, lo, hi time.Time) []zfs.Activity
+	txgActivityFn func(pool string, lo, hi time.Time) []txg.Sample
+	journalFn     func(lo, hi time.Time) ([]journal.Entry, error)
 	allowlist     map[string]bool
 	stateFn       drives.StateFn
 	inventoryFn   drives.InventoryFn
@@ -75,6 +81,8 @@ func New(
 	watchPathsFn func() []string,
 	mountTableFn func() map[string]string,
 	zfsActivityFn func(pool string, lo, hi time.Time) []zfs.Activity,
+	txgActivityFn func(pool string, lo, hi time.Time) []txg.Sample,
+	journalFn func(lo, hi time.Time) ([]journal.Entry, error),
 	allowlist []string,
 	stateFn drives.StateFn,
 	inventoryFn drives.InventoryFn,
@@ -94,6 +102,8 @@ func New(
 		watchPathsFn:  watchPathsFn,
 		mountTableFn:  mountTableFn,
 		zfsActivityFn: zfsActivityFn,
+		txgActivityFn: txgActivityFn,
+		journalFn:     journalFn,
 		allowlist:     al,
 		stateFn:       stateFn,
 		inventoryFn:   inventoryFn,
@@ -136,6 +146,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /events/query", s.handleEventsQuery)
 	mux.HandleFunc("GET /events/drain", s.handleEventsDrain)
 	mux.HandleFunc("GET /zfs/activity", s.handleZFSActivity)
+	mux.HandleFunc("GET /zfs/txgs", s.handleZFSTxgs)
+	mux.HandleFunc("GET /journal/query", s.handleJournal)
 	mux.HandleFunc("POST /sleep", s.handleSleep)
 	mux.HandleFunc("POST /loglevel", s.handleLogLevel)
 	mux.HandleFunc("GET /health", s.handleHealth)
@@ -414,6 +426,55 @@ func (s *Server) handleZFSActivity(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.log.Info("zfs activity query", "pool", q.Get("pool"), "window_seconds", windowSeconds, "found", len(out))
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(out) //nolint:errcheck
+}
+
+// handleZFSTxgs returns ZFS transaction-group sync samples (dirty-data flushes)
+// overlapping the wake window for a pool. Used by web to tell a write-flush wake
+// apart from an external-poll wake.
+func (s *Server) handleZFSTxgs(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	wokenAtUnix, windowSeconds, ok := parseWindow(w, q)
+	if !ok {
+		return
+	}
+
+	out := []txg.Sample{}
+	if s.txgActivityFn != nil {
+		window := time.Duration(windowSeconds) * time.Second
+		wokenAt := time.Unix(wokenAtUnix, 0)
+		out = s.txgActivityFn(q.Get("pool"), wokenAt.Add(-window), wokenAt.Add(window))
+	}
+
+	s.log.Info("zfs txgs query", "pool", q.Get("pool"), "window_seconds", windowSeconds, "found", len(out))
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(out) //nolint:errcheck
+}
+
+// handleJournal returns host-daemon journal entries in the wake window. Unlike
+// the buffered sensors this queries journald on demand, so a slow or absent
+// journal degrades to an empty result (logged) rather than failing the wake.
+func (s *Server) handleJournal(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	wokenAtUnix, windowSeconds, ok := parseWindow(w, q)
+	if !ok {
+		return
+	}
+
+	out := []journal.Entry{}
+	if s.journalFn != nil {
+		window := time.Duration(windowSeconds) * time.Second
+		wokenAt := time.Unix(wokenAtUnix, 0)
+		entries, err := s.journalFn(wokenAt.Add(-window), wokenAt.Add(window))
+		if err != nil {
+			s.log.Warn("journal query failed", "window_seconds", windowSeconds, "err", err)
+		} else {
+			out = entries
+		}
+	}
+
+	s.log.Info("journal query", "window_seconds", windowSeconds, "found", len(out))
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(out) //nolint:errcheck
 }

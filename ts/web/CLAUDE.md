@@ -11,7 +11,7 @@ bun run src/index.ts   # needs DB_PATH; PROBE_SOCKET must be set or poll loop is
 |---|---|
 | `src/poller/probe-client.ts` | HTTP client for the probe (Unix socket or TCP) |
 | `src/poller/state-machine.ts` | normalizePowerMode, isSleep, per-device last-state tracker |
-| `src/poller/attribution/` | Staged pipeline: `pipeline.ts` (driver) → `stages/` (normalize·enrich·group·score·selectPrimary) · `enrichers/` (registry + one file per enricher) · `causes/` (non-file causes, e.g. `zfs.ts`) · `dataset.ts` (path→dataset) |
+| `src/poller/attribution/` | Staged pipeline: `pipeline.ts` (driver) → `stages/` (normalize·enrich·group·score·selectPrimary) · `enrichers/` (registry + one file per enricher) · `causes/` (non-file causes: `zfs.ts`·`txg.ts`·`journal.ts`) · `dataset.ts` (path→dataset) |
 | `src/poller/loop.ts` | Poll loop — fetch /drives, registerDisk, detect transitions, insertWake, SSE |
 | `src/db/index.ts` | SQLite helpers — openMemoryDb() for tests, openDb() for prod (both run migrations) |
 | `src/db/schema.sql` | Frozen v1 baseline (migration 001) — disks keyed by serial, pool_memberships time-bounded |

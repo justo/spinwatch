@@ -10,13 +10,16 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/justo/spinwatch/probe/internal/drives"
 	"github.com/justo/spinwatch/probe/internal/events"
 	"github.com/justo/spinwatch/probe/internal/events/attribution"
 	"github.com/justo/spinwatch/probe/internal/events/capture"
+	"github.com/justo/spinwatch/probe/internal/journal"
 	"github.com/justo/spinwatch/probe/internal/logfile"
 	"github.com/justo/spinwatch/probe/internal/server"
+	"github.com/justo/spinwatch/probe/internal/txg"
 	"github.com/justo/spinwatch/probe/internal/zfs"
 )
 
@@ -89,7 +92,17 @@ func main() {
 	zfsStore := zfs.NewActivityStore(0)
 	zfsSensor := zfs.NewSensor(zfsStore, func() []string { return poolNames }, log)
 
-	for _, s := range []sensor{runner, zfsSensor} {
+	txgStore := txg.NewStore(0)
+	txgSensor := txg.NewSensor(txgStore, func() []string { return poolNames }, log)
+
+	// Journal correlation is queried on demand (no background sensor): the probe
+	// reads its own PID once so its reads never attribute a wake to itself.
+	selfPID := os.Getpid()
+	journalQuery := func(lo, hi time.Time) ([]journal.Entry, error) {
+		return journal.Query(selfPID, lo, hi)
+	}
+
+	for _, s := range []sensor{runner, zfsSensor, txgSensor} {
 		s := s
 		go func() {
 			if err := s.Run(ctx); err != nil && ctx.Err() == nil {
@@ -103,6 +116,8 @@ func main() {
 		runner.WatchPaths,
 		runner.MountTable,
 		zfsStore.Query,
+		txgStore.Query,
+		journalQuery,
 		allowlist,
 		drives.State,
 		drives.Inventory,
