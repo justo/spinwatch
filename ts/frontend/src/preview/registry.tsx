@@ -4,12 +4,60 @@
 // the element tagged `data-shot="<key>"` here next to the design original, so drift
 // is visible side-by-side. Add an entry per component as you bring it onto the
 // design system — this is preview scaffolding, not production wiring.
-import type { ReactNode } from 'react'
+import { useLayoutEffect, type ReactNode } from 'react'
+import type { TimelineSegment } from '@spinwatch/shared'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { StatPill } from '../components/ui/StatPill'
 import { AlertList } from '../components/AlertList'
+import { DriveTimelinePanel } from '../components/timeline/DriveTimelinePanel'
+import { HOUR } from '../components/timeline/lib/timeWindow'
+import { useStore } from '../store'
+
+// Deterministic 24h history exercising every power state, for the panel preview.
+const DTP_NOW = Date.UTC(2026, 4, 31, 14, 32) // fixed wall clock → stable screenshots
+const DTP_WINDOW = { start: DTP_NOW - 24 * HOUR, end: DTP_NOW }
+const DTP_SERIAL = 'PREVIEW-SDA'
+const seg = (fromH: number, toH: number | null, state: string): TimelineSegment => ({
+  startedAt: DTP_NOW - fromH * HOUR,
+  endedAt: toH === null ? null : DTP_NOW - toH * HOUR,
+  state,
+})
+const DTP_SEGMENTS: TimelineSegment[] = [
+  seg(24, 20, 'sleep'),
+  seg(20, 19.5, 'active'),
+  seg(19.5, 19, 'idle'),
+  seg(19, 12, 'sleep'),
+  seg(12, 11, 'unknown'),
+  seg(11, 6, 'sleep'),
+  seg(6, 5.5, 'standby'),
+  seg(5.5, 1, 'sleep'),
+  seg(1, null, 'active'),
+]
+
+function DriveTimelinePanelPreview() {
+  // Seed the fixture before first paint so the panel renders bands, not EmptyState.
+  useLayoutEffect(() => {
+    useStore.setState((s) => ({
+      history: { ...s.history, [DTP_SERIAL]: { segments: DTP_SEGMENTS, wakeEvents: [] } },
+    }))
+  }, [])
+  return (
+    <div style={{ width: 880 }}>
+      <DriveTimelinePanel
+        serial={DTP_SERIAL}
+        dev="/dev/sda"
+        pool="tank"
+        model="WDC WD4003FFBX"
+        size="3.6T"
+        window={DTP_WINDOW}
+        now={DTP_NOW}
+        activePreset="24h"
+      />
+    </div>
+  )
+}
 
 export interface PreviewEntry {
   key: string
@@ -61,5 +109,10 @@ export const registry: PreviewEntry[] = [
     key: 'alerts',
     label: 'Alerts',
     node: <AlertList />,
+  },
+  {
+    key: 'drive-timeline-panel',
+    label: 'Drive timeline panel',
+    node: <DriveTimelinePanelPreview />,
   },
 ]
