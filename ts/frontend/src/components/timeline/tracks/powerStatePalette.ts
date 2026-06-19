@@ -39,9 +39,9 @@ export const SKELETON_HATCH =
 
 // ── Window stats — derived from the registry, never from named states ──
 
-const isAsleep = (s: TimelinePowerState): boolean => POWER_STATE_BY_KEY[s]?.asleep === true
+export const isAsleep = (s: TimelinePowerState): boolean => POWER_STATE_BY_KEY[s]?.asleep === true
 // "Awake" = a known, non-asleep state that isn't the no-data fallback.
-const isAwake = (s: TimelinePowerState): boolean =>
+export const isAwake = (s: TimelinePowerState): boolean =>
   s !== UNKNOWN_STATE && POWER_STATE_BY_KEY[s] !== undefined && !isAsleep(s)
 
 export interface WindowStats {

@@ -1,21 +1,10 @@
 import { useMemo } from 'react'
 import { axisTicks, chooseStep, DAY } from '../lib/timeWindow'
+import { fmtClock, fmtDay } from '../lib/format'
 import { useTimeFormat } from '../../../hooks/useTimeFormat'
 import type { TrackRenderProps } from './TrackDefinition'
 
 export const TIME_AXIS_HEIGHT = 22
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-const p2 = (n: number) => String(n).padStart(2, '0')
-
-// All timeline times are epoch ms; the API's seconds were converted at the store
-// boundary. Labels render in the viewer's local zone, honouring the 12/24h pref.
-const fmtDay = (t: number) => {
-  const d = new Date(t)
-  return `${MONTHS[d.getMonth()]} ${p2(d.getDate())}`
-}
-const fmtClock = (t: number, hour12: boolean) =>
-  new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12 })
 
 // Always-visible scale track. Ticks come from the shared axisTicks (the source of
 // truth for positions + major flags); the component only formats the labels: a
