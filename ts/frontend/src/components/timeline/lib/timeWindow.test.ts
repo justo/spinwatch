@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { MIN, HOUR, DAY, makeScale, presetWindow, chooseStep, axisTicks } from './timeWindow'
+import {
+  MIN, HOUR, DAY, MIN_SPAN, MAX_SPAN,
+  makeScale, presetWindow, chooseStep, axisTicks, zoomWindow, panWindow, overscanWindow,
+} from './timeWindow'
 
 describe('makeScale', () => {
   const scale = makeScale({ start: 0, end: 100 }, 200)
@@ -45,5 +48,90 @@ describe('axisTicks', () => {
     expect(ticks.length).toBeGreaterThan(0)
     for (const t of ticks) expect(t.t % step).toBe(0)
     expect(ticks.every(t => t.t >= 0 && t.t <= 24 * HOUR)).toBe(true)
+  })
+})
+
+describe('span limits', () => {
+  it('orders MIN_SPAN below MAX_SPAN, both within sane bounds', () => {
+    expect(MIN_SPAN).toBeGreaterThan(0)
+    expect(MIN_SPAN).toBeLessThan(MAX_SPAN)
+    expect(MIN_SPAN).toBeLessThanOrEqual(HOUR)
+    expect(MAX_SPAN).toBeGreaterThanOrEqual(30 * DAY)
+  })
+})
+
+describe('zoomWindow', () => {
+  const limits = { min: MIN_SPAN, max: MAX_SPAN }
+  const w = { start: 0, end: 24 * HOUR } // span = 24h
+
+  it('shrinks span by the factor when zooming in', () => {
+    const z = zoomWindow(w, 12 * HOUR, 0.5, limits) // cursor at centre
+    expect(z.end - z.start).toBe(12 * HOUR)
+  })
+
+  it('grows span by the factor when zooming out', () => {
+    const z = zoomWindow(w, 12 * HOUR, 2, limits)
+    expect(z.end - z.start).toBe(48 * HOUR)
+  })
+
+  it('keeps the cursor time anchored at its relative position', () => {
+    const cursor = 6 * HOUR // 25% from start
+    const z = zoomWindow(w, cursor, 0.5, limits)
+    const f = (cursor - z.start) / (z.end - z.start)
+    expect(f).toBeCloseTo(0.25, 6)
+  })
+
+  it('pins the start when the cursor is at the start edge', () => {
+    const z = zoomWindow(w, 0, 0.5, limits)
+    expect(z.start).toBe(0)
+  })
+
+  it('clamps to MIN_SPAN when zooming in past the floor', () => {
+    const z = zoomWindow(w, 12 * HOUR, 0.0001, limits)
+    expect(z.end - z.start).toBe(MIN_SPAN)
+  })
+
+  it('clamps to MAX_SPAN when zooming out past the ceiling', () => {
+    const z = zoomWindow(w, 12 * HOUR, 10_000, limits)
+    expect(z.end - z.start).toBe(MAX_SPAN)
+  })
+})
+
+describe('overscanWindow', () => {
+  const w = { start: 0, end: 100 }
+  it('expands the window by the factor on each side', () => {
+    expect(overscanWindow(w, 0.5)).toEqual({ start: -50, end: 150 })
+  })
+  it('returns the window unchanged for factor 0', () => {
+    expect(overscanWindow(w, 0)).toEqual(w)
+  })
+  it('keeps the centre fixed', () => {
+    const o = overscanWindow(w, 0.25)
+    expect((o.start + o.end) / 2).toBe(50)
+  })
+})
+
+describe('panWindow', () => {
+  const w = { start: 0, end: 24 * HOUR } // 24h over 240px → 100px/hr-ish
+
+  it('returns the window unchanged for zero delta', () => {
+    expect(panWindow(w, 0, 240)).toEqual(w)
+  })
+
+  it('preserves span', () => {
+    const p = panWindow(w, 60, 240)
+    expect(p.end - p.start).toBe(24 * HOUR)
+  })
+
+  it('dragging content right (positive dx) moves the window earlier', () => {
+    const p = panWindow(w, 120, 240) // half the width → half the span
+    expect(p.start).toBe(-12 * HOUR)
+    expect(p.end).toBe(12 * HOUR)
+  })
+
+  it('dragging content left (negative dx) moves the window later', () => {
+    const p = panWindow(w, -120, 240)
+    expect(p.start).toBe(12 * HOUR)
+    expect(p.end).toBe(36 * HOUR)
   })
 })

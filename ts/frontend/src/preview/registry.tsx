@@ -36,11 +36,14 @@ const DTP_SEGMENTS: TimelineSegment[] = [
   seg(1, null, 'active'),
 ]
 
+const DTP_GROUP = 'preview'
+
 function DriveTimelinePanelPreview() {
-  // Seed the fixture before first paint so the panel renders bands, not EmptyState.
+  // Seed the fixture + group view before first paint so the panel renders bands.
   useLayoutEffect(() => {
     useStore.setState((s) => ({
       history: { ...s.history, [DTP_SERIAL]: { segments: DTP_SEGMENTS, wakeEvents: [] } },
+      views: { ...s.views, [DTP_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null } },
     }))
   }, [])
   return (
@@ -51,7 +54,7 @@ function DriveTimelinePanelPreview() {
         pool="tank"
         model="WDC WD4003FFBX"
         size="3.6T"
-        window={DTP_WINDOW}
+        group={DTP_GROUP}
         now={DTP_NOW}
         activePreset="24h"
       />

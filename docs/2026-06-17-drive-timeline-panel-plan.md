@@ -781,6 +781,13 @@ Render a single drive at a fixed preset window. No interaction yet.
 - **Task 2.5** wire toolbar presets + range-strip "now ⇥" to `setView`/`presetWindow`.
 
 **Checkpoint:** smooth zoom/pan/hover on one panel; profile a busy fixture.
+**Status (2026-06-20): done.** All 5 tasks implemented + unit-tested; zoom/pan/hover
+verified interactively in `/preview`. Two deviations carried forward — see
+`docs/2026-06-20-drive-timeline-panel-phase2-handoff.md`:
+- overscan rendering deferred (needs a track-contract split of render-extent vs
+  semantic window — pairs with the live-edge-at-`now` change); `useTimeScale`/
+  `overscanWindow` are delivered + tested but not yet wired into the panel.
+- pan is not clamped at `now`, so dragging into the future shows honest no-data hatch.
 
 ## Phase 3 — Remaining tracks + hover model
 
