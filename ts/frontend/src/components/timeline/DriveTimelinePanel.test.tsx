@@ -15,7 +15,7 @@ function seed(serial: string, segments: TimelineSegment[]) {
 }
 
 describe('DriveTimelinePanel', () => {
-  beforeEach(() => useStore.setState({ history: {}, views: {} }))
+  beforeEach(() => useStore.setState({ history: {}, views: {}, activityByPool: {} }))
 
   const props = { dev: '/dev/sda', pool: 'tank', model: 'WDC WD4003FFBX', size: '3.6T', now: NOW, activePreset: '24h' }
 
@@ -26,6 +26,23 @@ describe('DriveTimelinePanel', () => {
     expect(screen.getByText('/dev/sda')).toBeInTheDocument()
     expect(container.querySelectorAll('[data-testid="power-band"]').length).toBeGreaterThan(0)
     expect(container.querySelectorAll('[data-testid="axis-tick"]').length).toBeGreaterThan(0)
+  })
+
+  it('renders the activity + process tracks from pool activity', () => {
+    seed('SDA-1', [seg(NOW - 24 * HOUR, null, 'active')])
+    useStore.setState((s) => ({
+      activityByPool: {
+        ...s.activityByPool,
+        tank: [{
+          id: 1, pool: 'tank', process: 'rsync', containerName: null,
+          startedAt: NOW - 6 * HOUR, endedAt: NOW - 4 * HOUR,
+          activeSeconds: 600, readCount: 9, writeCount: 2, open: false,
+        }],
+      },
+    }))
+    const { container } = render(<DriveTimelinePanel serial="SDA-1" group="g" {...props} />)
+    expect(container.querySelectorAll('[data-testid="process-bar"]')).toHaveLength(1)
+    expect(container.querySelectorAll('[data-testid="spark-bar"]').length).toBeGreaterThan(0)
   })
 
   it('renders the EmptyState when the drive has no history', () => {

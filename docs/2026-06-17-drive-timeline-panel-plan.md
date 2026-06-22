@@ -799,6 +799,15 @@ verified interactively in `/preview`. Two deviations carried forward — see
 - **Task 3.6** wake-event mapping in the store (`wakeEvents` from `api.getEvents`) + wake markers on `PowerStateTrack`.
 
 **Checkpoint:** all tracks render + interact on one panel; hover primary/secondary correct.
+**Status (2026-06-21): done.** All 6 tasks implemented + unit-tested (172 tests
+green, `tsc` clean, prod build clean). The panel was restructured into a label
+gutter + a content-column gesture surface so track-element hover/click bubble and
+coexist with pan/zoom (design §2.3); `useDragPan` now captures the pointer lazily
+(only past the drag threshold) so element clicks survive. See
+`docs/2026-06-21-drive-timeline-panel-phase3-handoff.md` for the full account,
+including a registry-shadowing bug fixed this session (`registry.ts` shadowed an
+untracked `registry.tsx`) and one carried-forward deviation (hoverOrigin still
+hardcodes `track: 'power'` — cursor-Y→track mapping deferred to Phase 4).
 
 ## Phase 4 — Group sync + virtualization
 

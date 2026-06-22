@@ -24,27 +24,34 @@ export function useDragPan(
 ): void {
   const live = useRef({ window, width, onDragMove, onPan, onClick, threshold })
   live.current = { window, width, onDragMove, onPan, onClick, threshold }
-  const drag = useRef<{ startX: number; dx: number } | null>(null)
+  const drag = useRef<{ startX: number; dx: number; captured: boolean } | null>(null)
 
   useEffect(() => {
     if (!el) return
 
     const onDown = (e: PointerEvent) => {
       if (e.button !== 0) return
-      drag.current = { startX: e.clientX, dx: 0 }
-      el.setPointerCapture?.(e.pointerId)
+      // Don't capture yet: a press that never crosses the threshold is a click,
+      // and capturing here would swallow the `click` event a track element needs
+      // (gestures live on the container, so element clicks coexist — design §2.3).
+      drag.current = { startX: e.clientX, dx: 0, captured: false }
     }
     const onMove = (e: PointerEvent) => {
       const d = drag.current
       if (!d) return
       d.dx = e.clientX - d.startX
+      // Once it's unambiguously a drag, capture so it survives leaving the element.
+      if (!d.captured && Math.abs(d.dx) > live.current.threshold) {
+        d.captured = true
+        el.setPointerCapture?.(e.pointerId)
+      }
       live.current.onDragMove(d.dx)
     }
     const onUp = (e: PointerEvent) => {
       const d = drag.current
       if (!d) return
       drag.current = null
-      el.releasePointerCapture?.(e.pointerId)
+      if (d.captured) el.releasePointerCapture?.(e.pointerId)
       const { window: w, width: px, threshold: t } = live.current
       if (Math.abs(d.dx) > t) {
         live.current.onPan(panWindow(w, d.dx, px))

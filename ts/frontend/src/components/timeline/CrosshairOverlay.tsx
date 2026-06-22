@@ -29,7 +29,7 @@ export function CrosshairOverlay({ group, window, width }: CrosshairOverlayProps
         width: 1,
         background: 'var(--accent-dim)',
         pointerEvents: 'none',
-        zIndex: 5,
+        zIndex: 4,
       }}
     >
       <span

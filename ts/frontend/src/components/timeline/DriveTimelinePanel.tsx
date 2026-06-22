@@ -11,7 +11,8 @@ import { TimelineToolbar } from './TimelineToolbar'
 import { TimelineRangeStrip } from './TimelineRangeStrip'
 import { EmptyState } from './EmptyState'
 import { CrosshairOverlay } from './CrosshairOverlay'
-import { Labeled, LABEL_W } from './Labeled'
+import { LABEL_W } from './Labeled'
+import { ProcessHoverProvider } from './ProcessHoverContext'
 import { useResizeWidth } from './hooks/useResizeWidth'
 import { useWheelZoom } from './hooks/useWheelZoom'
 import { useDragPan } from './hooks/useDragPan'
@@ -30,11 +31,42 @@ export interface DriveTimelinePanelProps {
   activePreset?: string | null
 }
 
-// One track row: subscribes narrowly to its own slice via the definition's select,
-// then paints at the shared scale inside a clipped scroll layer. The layer reads
-// the panel's `--dtp-pan` variable so a drag slides every track together with a
+function useTrackData(def: TrackDefinition, ctx: TrackSelectCtx) {
+  const select = useCallback((s: RootState) => def.select(s, ctx), [def, ctx])
+  return useStore(select)
+}
+
+const trackHeight = (def: TrackDefinition, data: unknown): number =>
+  typeof def.height === 'function' ? def.height(data) : def.height
+
+// The gesture surface wraps the content column (not the labels), so it can sit at
+// the track's left edge for correct cursor math while still being an ancestor of
+// every track element — track-element hover/click bubble up to it and coexist with
+// pan/zoom (design §2.3). Labels live in a parallel gutter column that mirrors each
+// track's height so the two columns stay row-aligned.
+function TrackLabel({ def, ctx }: { def: TrackDefinition; ctx: TrackSelectCtx }) {
+  const data = useTrackData(def, ctx)
+  return (
+    <div
+      style={{
+        height: trackHeight(def, data),
+        paddingTop: 2,
+        fontFamily: 'var(--font-mono)',
+        fontSize: 8,
+        letterSpacing: '0.1em',
+        color: 'var(--fg-3)',
+        textTransform: 'uppercase',
+      }}
+    >
+      {def.label}
+    </div>
+  )
+}
+
+// One content cell: subscribes narrowly to its slice, paints at the shared scale
+// inside a clipped layer that reads `--dtp-pan` so a drag slides every track with a
 // single compositor transform (no re-render) until the window commits on release.
-function TrackRow({
+function TrackContentRow({
   def,
   ctx,
   scale,
@@ -47,18 +79,15 @@ function TrackRow({
   window: TimeWindow
   now: number
 }) {
-  const select = useCallback((s: RootState) => def.select(s, ctx), [def, ctx])
-  const data = useStore(select)
-  const height = typeof def.height === 'function' ? def.height(data) : def.height
+  const data = useTrackData(def, ctx)
+  const height = trackHeight(def, data)
   const Component = def.Component
   return (
-    <Labeled label={def.label}>
-      <div style={{ height, overflow: 'hidden', position: 'relative' }}>
-        <div style={{ height, transform: 'translateX(var(--dtp-pan, 0px))', willChange: 'transform' }}>
-          <Component data={data} scale={scale} window={window} now={now} panelId={ctx.serial} trackId={def.id} />
-        </div>
+    <div style={{ height, overflow: 'hidden', position: 'relative' }}>
+      <div style={{ height, transform: 'translateX(var(--dtp-pan, 0px))', willChange: 'transform' }}>
+        <Component data={data} scale={scale} window={window} now={now} panelId={ctx.serial} trackId={def.id} />
       </div>
-    </Labeled>
+    </div>
   )
 }
 
@@ -205,27 +234,34 @@ export function DriveTimelinePanel({
       />
       <TimelineRangeStrip start={window.start} end={window.end} now={now} onJumpNow={onJumpNow} />
 
-      <div ref={stackRef} style={{ padding: '12px 14px 10px', position: 'relative' }}>
-        {isEmpty ? (
-          <EmptyState window={window} width={trackWidth} now={now} />
-        ) : (
-          <div ref={layerRef} style={{ position: 'relative' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {visibleTracks.map((def) => (
-                <TrackRow key={def.id} def={def} ctx={ctx} scale={scale} window={window} now={now} />
-              ))}
+      <ProcessHoverProvider>
+        <div ref={stackRef} style={{ padding: '12px 14px 10px', position: 'relative' }}>
+          {isEmpty ? (
+            <EmptyState window={window} width={trackWidth} now={now} />
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'flex-start' }}>
+              <div style={{ width: LABEL_W, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {visibleTracks.map((def) => (
+                  <TrackLabel key={def.id} def={def} ctx={ctx} />
+                ))}
+              </div>
+              <div
+                ref={setSurface}
+                onMouseMove={onMove}
+                onMouseLeave={onLeave}
+                style={{ flex: 1, minWidth: 0, position: 'relative', cursor: 'grab', touchAction: 'none' }}
+              >
+                <div ref={layerRef} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {visibleTracks.map((def) => (
+                    <TrackContentRow key={def.id} def={def} ctx={ctx} scale={scale} window={window} now={now} />
+                  ))}
+                </div>
+                <CrosshairOverlay group={group} window={window} width={trackWidth} />
+              </div>
             </div>
-            <div
-              ref={setSurface}
-              onMouseMove={onMove}
-              onMouseLeave={onLeave}
-              style={{ position: 'absolute', left: LABEL_W, top: 0, right: 0, bottom: 0, cursor: 'grab', touchAction: 'none' }}
-            >
-              <CrosshairOverlay group={group} window={window} width={trackWidth} />
-            </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      </ProcessHoverProvider>
     </div>
   )
 }

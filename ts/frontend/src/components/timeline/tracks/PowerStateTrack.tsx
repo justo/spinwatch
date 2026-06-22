@@ -3,7 +3,9 @@ import { UNKNOWN_STATE } from '@spinwatch/shared'
 import type { TimelineSegment, TimelineWakeEvent } from '@spinwatch/shared'
 import { quantizeBands } from '../lib/bands'
 import { paletteFor, NODATA_HATCH } from './powerStatePalette'
+import { useProcessHover } from '../ProcessHoverContext'
 import type { TrackRenderProps } from './TrackDefinition'
+import type { TimeScale, TimeWindow } from './TrackDefinition'
 
 export interface PowerTrackData {
   segments: TimelineSegment[]
@@ -11,6 +13,8 @@ export interface PowerTrackData {
 }
 
 export const POWER_TRACK_HEIGHT = 26
+
+const WAKE_OPACITY: Record<TimelineWakeEvent['confidence'], number> = { high: 1, medium: 0.7, low: 0.45 }
 
 // Base geometry layer: pixel-quantized power bands. Memoized on [data, window,
 // width] so it never re-renders on hover (design §1.1). The band count is bounded
@@ -20,6 +24,10 @@ function PowerStateTrackImpl({ data, scale, window, now }: TrackRenderProps<Powe
   const bands = useMemo(
     () => quantizeBands(data.segments, window, scale.width, now),
     [data.segments, window, scale.width, now],
+  )
+  const wakes = useMemo(
+    () => data.wakeEvents.filter((w) => w.at >= window.start && w.at <= window.end),
+    [data.wakeEvents, window],
   )
   const liveEdge = now >= window.end - 1000
 
@@ -50,6 +58,30 @@ function PowerStateTrackImpl({ data, scale, window, now }: TrackRenderProps<Powe
           }}
         />
       ))}
+
+      {/* Wake markers: a thin spike at each transition instant, brighter the more
+          confident the attribution. Part of base geometry (changes only with data). */}
+      {wakes.map((wk, i) => (
+        <div
+          key={`wk-${i}`}
+          data-testid="wake-marker"
+          title={`wake · ${wk.waker} (${wk.confidence})`}
+          style={{
+            position: 'absolute',
+            left: scale.xOf(wk.at) - 1,
+            top: 0,
+            bottom: 0,
+            width: 2,
+            background: 'var(--warn, #E6B450)',
+            opacity: WAKE_OPACITY[wk.confidence],
+            pointerEvents: 'none',
+          }}
+        />
+      ))}
+
+      {/* Discrete dim-on-process-hover spotlight (leaf layer; keeps bands static). */}
+      <PowerDimOverlay scale={scale} window={window} now={now} />
+
       {liveEdge && (
         <div
           style={{
@@ -65,6 +97,35 @@ function PowerStateTrackImpl({ data, scale, window, now }: TrackRenderProps<Powe
         />
       )}
     </div>
+  )
+}
+
+// Thin leaf sublayer: when a process bar is hovered, scrim the window OUTSIDE that
+// session's time span so the power states it spun are spotlit. Consumes the
+// process-hover context alone, so a hover re-renders only this overlay — never the
+// memoized bands (design §2.2 perf contract).
+function PowerDimOverlay({ scale, window, now }: { scale: TimeScale; window: TimeWindow; now: number }) {
+  const { hovered } = useProcessHover()
+  if (!hovered) return null
+  const end = hovered.endedAt ?? now
+  if (end <= window.start || hovered.startedAt >= window.end) return null
+
+  const leftW = scale.xOf(hovered.startedAt)
+  const rightX = scale.xOf(end)
+  const scrim = (key: string, left: number, width: number) =>
+    width > 0.5 ? (
+      <div
+        key={key}
+        data-testid="power-dim"
+        style={{ position: 'absolute', left, width, top: 0, bottom: 0, background: 'var(--ink-0)', opacity: 0.62, pointerEvents: 'none' }}
+      />
+    ) : null
+
+  return (
+    <>
+      {scrim('dim-l', 0, leftW)}
+      {scrim('dim-r', rightX, scale.width - rightX)}
+    </>
   )
 }
 

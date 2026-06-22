@@ -1,5 +1,5 @@
 import type { StateCreator } from 'zustand'
-import { api, type ActivitySession } from '../api'
+import { api, type ActivitySession, type WakeEvent } from '../api'
 import { WINDOW_SECONDS } from '../lib/powerStates'
 import type { TimelineSegment, TimelineWakeEvent, TimelineProcessEvent } from '@spinwatch/shared'
 import { buildSegments } from '../components/timeline/lib/segments'
@@ -64,6 +64,17 @@ export interface ViewState {
 }
 
 const EMPTY_VIEW = { preset: null, hoverTime: null, hoverOrigin: null } as const
+
+// Pool wake (#23) → timeline wake marker (epoch ms). `attribution_confidence` may
+// be 'unknown'/null when nothing is attributed; treat that as low-confidence.
+function toWakeEvent(e: WakeEvent): TimelineWakeEvent {
+  const c = e.attribution_confidence
+  return {
+    at:         e.woken_at * 1000,
+    waker:      e.waker_process ?? e.container_name ?? 'unknown',
+    confidence: c === 'high' || c === 'medium' ? c : 'low',
+  }
+}
 
 // Continuous IO session (#84) → timeline-facing process bar (epoch ms).
 function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
@@ -130,14 +141,16 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
     const from = Math.floor(window.start / 1000)
     const to = Math.ceil(window.end / 1000)
     try {
-      const [states, coverage, sessions] = await Promise.all([
+      const [states, coverage, sessions, events] = await Promise.all([
         api.getDiskStates(diskId, { from, to }),
         api.getCoverage({ from, to }),
         api.getActivity({ pool, from, to }),
+        api.getEvents({ disk_id: diskId }),
       ])
       const segments = buildSegments(states, coverage, window.end)
+      const wakeEvents = events.map(toWakeEvent)
       set((state) => ({
-        history: { ...state.history, [serial]: { segments, wakeEvents: [] } },
+        history: { ...state.history, [serial]: { segments, wakeEvents } },
         activityByPool: { ...state.activityByPool, [pool]: sessions.map(toTimelineProcessEvent) },
       }))
     } catch {
