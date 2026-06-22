@@ -23,7 +23,9 @@ export function useDragPan(
   { window, width, onDragMove, onPan, onClick, threshold = 3 }: DragPanOpts,
 ): void {
   const live = useRef({ window, width, onDragMove, onPan, onClick, threshold })
-  live.current = { window, width, onDragMove, onPan, onClick, threshold }
+  useEffect(() => {
+    live.current = { window, width, onDragMove, onPan, onClick, threshold }
+  })
   const drag = useRef<{ startX: number; dx: number; captured: boolean } | null>(null)
 
   useEffect(() => {

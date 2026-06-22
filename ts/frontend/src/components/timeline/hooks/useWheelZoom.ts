@@ -21,7 +21,9 @@ export function useWheelZoom(
 ): void {
   // Keep the latest inputs in refs so the listener (attached once) stays current.
   const live = useRef({ window, width, onZoom, sensitivity })
-  live.current = { window, width, onZoom, sensitivity }
+  useEffect(() => {
+    live.current = { window, width, onZoom, sensitivity }
+  })
   const pending = useRef<TimeWindow | null>(null)
   const frame = useRef(0)
 
