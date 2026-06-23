@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { UNKNOWN_STATE } from '@spinwatch/shared'
 import type { TimelinePowerState } from '@spinwatch/shared'
 import { useStore, selectHistory, selectTracks, selectView, type RootState } from '../../store'
@@ -13,7 +13,10 @@ import { EmptyState } from './EmptyState'
 import { CrosshairOverlay } from './CrosshairOverlay'
 import { LABEL_W } from './Labeled'
 import { ProcessHoverProvider } from './ProcessHoverContext'
+import { createGroupController, useGroupController } from './TimelineGroupProvider'
+import { pickTrackByOffset, type TrackBox } from './lib/trackHit'
 import { useResizeWidth } from './hooks/useResizeWidth'
+import { usePanelVisible } from './hooks/usePanelVisible'
 import { useWheelZoom } from './hooks/useWheelZoom'
 import { useDragPan } from './hooks/useDragPan'
 import './timeline.css'
@@ -72,20 +75,32 @@ function TrackContentRow({
   scale,
   window,
   now,
+  group,
 }: {
   def: TrackDefinition
   ctx: TrackSelectCtx
   scale: TimeScale
   window: TimeWindow
   now: number
+  group: string
 }) {
   const data = useTrackData(def, ctx)
   const height = trackHeight(def, data)
   const Component = def.Component
+  // `data-track-id` lets the panel resolve cursor-Y → track for `hoverOrigin`
+  // (this row's offsetTop/Height is its y-band in the scroll layer).
   return (
-    <div style={{ height, overflow: 'hidden', position: 'relative' }}>
+    <div data-track-id={def.id} style={{ height, overflow: 'hidden', position: 'relative' }}>
       <div style={{ height, transform: 'translateX(var(--dtp-pan, 0px))', willChange: 'transform' }}>
-        <Component data={data} scale={scale} window={window} now={now} panelId={ctx.serial} trackId={def.id} />
+        <Component
+          data={data}
+          scale={scale}
+          window={window}
+          now={now}
+          panelId={ctx.serial}
+          trackId={def.id}
+          group={group}
+        />
       </div>
     </div>
   )
@@ -142,10 +157,31 @@ export function DriveTimelinePanel({
   }, [group, vStart, vEnd, activePreset, now, setView])
 
   const [stackRef, stackWidth] = useResizeWidth<HTMLDivElement>()
-  const layerRef = useRef<HTMLDivElement>(null) // carries --dtp-pan during a drag
+  // Virtualization boundary: an off-screen panel collapses to a fixed-height
+  // placeholder so cost scales with visible panels, not total (design §1.4).
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const visible = usePanelVisible(wrapRef)
+  const placeholderH = useRef(0)
+  useLayoutEffect(() => {
+    if (visible && wrapRef.current) placeholderH.current = wrapRef.current.offsetHeight
+  })
+
+  // The scroll layer that carries --dtp-pan during a drag. State-backed so it
+  // registers/unregisters with the group controller as it mounts (it is absent in
+  // the empty-state branch on first paint).
+  const [layerEl, setLayerEl] = useState<HTMLDivElement | null>(null)
   // State-backed so the native-listener hooks re-attach when the surface mounts
   // (it is absent in the empty-state branch on first paint).
   const [surface, setSurface] = useState<HTMLDivElement | null>(null)
+
+  // Per-group drag controller (or a private fallback when no provider): a drag on
+  // any grouped panel slides every registered layer in lockstep (design §1.6/§1.8).
+  const fallbackController = useMemo(() => createGroupController(), [])
+  const controller = useGroupController(fallbackController)
+  useEffect(() => {
+    if (!layerEl) return
+    return controller.registerLayer(layerEl)
+  }, [controller, layerEl])
 
   const trackWidth = Math.max(1, stackWidth - LABEL_W)
   const scale = useMemo(() => makeScale(window, trackWidth), [window, trackWidth])
@@ -153,9 +189,9 @@ export function DriveTimelinePanel({
   const stats = useMemo(() => windowStats(segments, window, now), [segments, window, now])
   const currentState = useMemo(() => currentStateAt(segments, now), [segments, now])
 
-  const setPan = useCallback((dx: number) => {
-    layerRef.current?.style.setProperty('--dtp-pan', `${dx}px`)
-  }, [])
+  // Drag feedback goes through the controller so every grouped panel slides, not
+  // just this one; the controller fans the offset out to all registered layers.
+  const setPan = useCallback((dx: number) => controller.setDragOffset(dx), [controller])
 
   useWheelZoom(surface, {
     window,
@@ -172,19 +208,25 @@ export function DriveTimelinePanel({
   // rAF-coalesced crosshair: one setView per frame, regardless of mousemove rate.
   const hoverFrame = useRef(0)
   const hoverX = useRef(0)
+  const hoverY = useRef(0)
   const onMove = useCallback((e: React.MouseEvent) => {
     const rect = surface?.getBoundingClientRect()
     if (!rect) return
     hoverX.current = e.clientX - rect.left
+    hoverY.current = e.clientY - rect.top
     if (hoverFrame.current) return
     hoverFrame.current = requestAnimationFrame(() => {
       hoverFrame.current = 0
+      // cursor-Y → which stacked track the cursor is physically over, so secondary
+      // tracks/panels can tell themselves apart from the one being pointed at.
+      const rows = layerEl?.children as ArrayLike<TrackBox> | undefined
+      const track = (rows && pickTrackByOffset(rows, hoverY.current)) ?? 'power'
       setView(group, {
         hoverTime: makeScale(window, trackWidth).timeAt(hoverX.current),
-        hoverOrigin: { panel: serial, track: 'power' },
+        hoverOrigin: { panel: serial, track },
       })
     })
-  }, [group, serial, window, trackWidth, setView, surface])
+  }, [group, serial, window, trackWidth, setView, surface, layerEl])
   const onLeave = useCallback(() => {
     if (hoverFrame.current) cancelAnimationFrame(hoverFrame.current)
     hoverFrame.current = 0
@@ -205,8 +247,15 @@ export function DriveTimelinePanel({
     (def) => def.alwaysVisible || (def.toggleKey ? tracks[def.toggleKey] : true),
   )
 
+  // Off-screen: render a same-height placeholder so the page keeps its scroll
+  // geometry while the panel's tracks (and their subscriptions) stay unmounted.
+  if (!visible) {
+    return <div ref={wrapRef} aria-hidden style={{ height: placeholderH.current || 240 }} />
+  }
+
   return (
     <div
+      ref={wrapRef}
       style={{
         background: 'var(--ink-1)',
         border: 'var(--border-1)',
@@ -251,9 +300,9 @@ export function DriveTimelinePanel({
                 onMouseLeave={onLeave}
                 style={{ flex: 1, minWidth: 0, position: 'relative', cursor: 'grab', touchAction: 'none' }}
               >
-                <div ref={layerRef} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div ref={setLayerEl} data-testid="scroll-layer" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {visibleTracks.map((def) => (
-                    <TrackContentRow key={def.id} def={def} ctx={ctx} scale={scale} window={window} now={now} />
+                    <TrackContentRow key={def.id} def={def} ctx={ctx} scale={scale} window={window} now={now} group={group} />
                   ))}
                 </div>
                 <CrosshairOverlay group={group} window={window} width={trackWidth} />

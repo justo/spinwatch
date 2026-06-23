@@ -818,6 +818,18 @@ hardcodes `track: 'power'` — cursor-Y→track mapping deferred to Phase 4).
 - **Task 4.5** `GroupDemo`-style harness in `pages/Preview.tsx` with 2 panels.
 
 **Checkpoint:** 2+ panels mirror zoom/scroll/hover; profile a 30-panel page against the §1 targets (hover ≈ free, pan compositor-only).
+**Status (2026-06-22): done.** All 5 tasks implemented + unit-tested (187 tests
+green, `tsc` clean, prod build clean — still 80 modules, panel stays dev-only until
+Phase 5). Zoom/scroll/hover already mirrored cross-panel via the shared store view;
+Phase 4 adds the imperative cross-panel **drag** path (`TimelineGroupProvider`),
+removes the `hoverOrigin` `track:'power'` hardcode (cursor-Y→track via the pure
+`pickTrackByOffset`), lands the first real `useTimelineHover` consumer (the
+§2.2-sanctioned crosshair segment-highlight on `PowerStateTrack`), and virtualizes
+the panel list (`usePanelVisible`). A 2-panel synced demo is at `/preview`
+(`drive-timeline-group`). See
+`docs/2026-06-22-drive-timeline-panel-phase4-handoff.md`. The 30-panel profiling
+pass is the one checkpoint item left to do interactively (Phase 5 puts the panel on
+a real multi-drive page, which is the natural place to profile it).
 
 ## Phase 5 — Migrate consumers + trash `drivestate/`
 

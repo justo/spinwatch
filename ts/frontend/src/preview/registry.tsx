@@ -12,6 +12,7 @@ import { Card } from '../components/ui/Card'
 import { StatPill } from '../components/ui/StatPill'
 import { AlertList } from '../components/AlertList'
 import { DriveTimelinePanel } from '../components/timeline/DriveTimelinePanel'
+import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider'
 import { HOUR } from '../components/timeline/lib/timeWindow'
 import { useStore } from '../store'
 
@@ -87,6 +88,106 @@ function DriveTimelinePanelPreview() {
   )
 }
 
+// Two panels in one group, to verify cross-panel sync: zoom/pan/hover (via the
+// shared store view) and drag (via the imperative TimelineGroupProvider) mirror
+// across both. The second drive lives on its own pool with its own activity so
+// each panel paints distinct tracks while sharing one time window.
+const DTP_SERIAL_B = 'PREVIEW-SDB'
+const DTP_SEGMENTS_B: TimelineSegment[] = [
+  seg(24, 16, 'sleep'),
+  seg(16, 15.5, 'active'),
+  seg(15.5, 8, 'idle'),
+  seg(8, 7.5, 'active'),
+  seg(7.5, 2, 'sleep'),
+  seg(2, null, 'idle'),
+]
+const DTP_WAKES_B: TimelineWakeEvent[] = [
+  { at: DTP_NOW - 16 * HOUR, waker: 'pool2-app', confidence: 'high' },
+  { at: DTP_NOW - 7.5 * HOUR, waker: 'cron', confidence: 'low' },
+]
+const procB = (id: number, fromH: number, toH: number | null, process: string, container: string | null): TimelineProcessEvent => ({
+  id, pool: 'pool2', process, containerName: container,
+  startedAt: DTP_NOW - fromH * HOUR,
+  endedAt: toH === null ? null : DTP_NOW - toH * HOUR,
+  activeSeconds: Math.round((fromH - (toH ?? 0)) * 3600 * 0.4),
+  readCount: id * 53, writeCount: id * 11, open: toH === null,
+})
+const DTP_ACTIVITY_B: TimelineProcessEvent[] = [
+  procB(11, 16, 15.4, 'restic', 'backup'),
+  procB(12, 8, 7.3, 'postgres', 'db'),
+  procB(13, 2, null, 'nextcloud', 'cloud'),
+]
+
+const DTP_COMPARE_GROUP = 'preview-compare'
+const DTP_COMPARE_WINDOW = { start: DTP_NOW - 24 * HOUR, end: DTP_NOW }
+
+function DriveTimelineGroupPreview() {
+  useLayoutEffect(() => {
+    useStore.setState((s) => ({
+      history: {
+        ...s.history,
+        [DTP_SERIAL]: { segments: DTP_SEGMENTS, wakeEvents: DTP_WAKES },
+        [DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B, wakeEvents: DTP_WAKES_B },
+      },
+      activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY, pool2: DTP_ACTIVITY_B },
+      views: { ...s.views, [DTP_COMPARE_GROUP]: { ...DTP_COMPARE_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null } },
+    }))
+  }, [])
+  return (
+    <div style={{ width: 880, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <TimelineGroupProvider>
+        <DriveTimelinePanel
+          serial={DTP_SERIAL} dev="/dev/sda" pool="tank" model="WDC WD4003FFBX" size="3.6T"
+          group={DTP_COMPARE_GROUP} now={DTP_NOW} activePreset="24h"
+        />
+        <DriveTimelinePanel
+          serial={DTP_SERIAL_B} dev="/dev/sdb" pool="pool2" model="ST4000VN008" size="3.6T"
+          group={DTP_COMPARE_GROUP} now={DTP_NOW} activePreset="24h"
+        />
+      </TimelineGroupProvider>
+    </div>
+  )
+}
+
+// 30 panels in one group — the §1 worst case. Used to eyeball the Phase 4
+// checkpoint: scroll and watch off-screen panels collapse to placeholders
+// (virtualization, §1.4), and confirm hover/drag stay cheap with the whole stack
+// synced. Alternates the two fixtures so each panel paints real bands.
+const DTP_STRESS_GROUP = 'preview-stress'
+const STRESS_N = 30
+const stressDrives = Array.from({ length: STRESS_N }, (_, i) => ({
+  serial: `PREVIEW-S${String(i).padStart(2, '0')}`,
+  dev: `/dev/sd${String.fromCharCode(97 + (i % 26))}`,
+  pool: i % 2 ? 'pool2' : 'tank',
+  segments: i % 2 ? DTP_SEGMENTS_B : DTP_SEGMENTS,
+  wakeEvents: i % 2 ? DTP_WAKES_B : DTP_WAKES,
+}))
+
+function DriveTimelineStressPreview() {
+  useLayoutEffect(() => {
+    useStore.setState((s) => ({
+      history: {
+        ...s.history,
+        ...Object.fromEntries(stressDrives.map((d) => [d.serial, { segments: d.segments, wakeEvents: d.wakeEvents }])),
+      },
+      activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY, pool2: DTP_ACTIVITY_B },
+      views: { ...s.views, [DTP_STRESS_GROUP]: { ...DTP_COMPARE_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null } },
+    }))
+  }, [])
+  return (
+    <div style={{ width: 880, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <TimelineGroupProvider>
+        {stressDrives.map((d) => (
+          <DriveTimelinePanel
+            key={d.serial} serial={d.serial} dev={d.dev} pool={d.pool} size="3.6T"
+            group={DTP_STRESS_GROUP} now={DTP_NOW} activePreset="24h"
+          />
+        ))}
+      </TimelineGroupProvider>
+    </div>
+  )
+}
+
 export interface PreviewEntry {
   key: string
   label: string
@@ -142,5 +243,15 @@ export const registry: PreviewEntry[] = [
     key: 'drive-timeline-panel',
     label: 'Drive timeline panel',
     node: <DriveTimelinePanelPreview />,
+  },
+  {
+    key: 'drive-timeline-group',
+    label: 'Drive timeline group (2 panels · synced)',
+    node: <DriveTimelineGroupPreview />,
+  },
+  {
+    key: 'drive-timeline-stress',
+    label: 'Drive timeline group (30 panels · virtualization stress)',
+    node: <DriveTimelineStressPreview />,
   },
 ]

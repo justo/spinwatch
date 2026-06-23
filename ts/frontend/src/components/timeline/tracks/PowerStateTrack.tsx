@@ -4,6 +4,7 @@ import type { TimelineSegment, TimelineWakeEvent } from '@spinwatch/shared'
 import { quantizeBands } from '../lib/bands'
 import { paletteFor, NODATA_HATCH } from './powerStatePalette'
 import { useProcessHover } from '../ProcessHoverContext'
+import { useTimelineHover } from '../hooks/useTimelineHover'
 import type { TrackRenderProps } from './TrackDefinition'
 import type { TimeScale, TimeWindow } from './TrackDefinition'
 
@@ -20,7 +21,7 @@ const WAKE_OPACITY: Record<TimelineWakeEvent['confidence'], number> = { high: 1,
 // width] so it never re-renders on hover (design §1.1). The band count is bounded
 // by paint width, not data density. `unknown` is the only state painted specially
 // — as the no-data hatch — every other key resolves through the palette registry.
-function PowerStateTrackImpl({ data, scale, window, now }: TrackRenderProps<PowerTrackData>) {
+function PowerStateTrackImpl({ data, scale, window, now, panelId, trackId, group }: TrackRenderProps<PowerTrackData>) {
   const bands = useMemo(
     () => quantizeBands(data.segments, window, scale.width, now),
     [data.segments, window, scale.width, now],
@@ -82,6 +83,21 @@ function PowerStateTrackImpl({ data, scale, window, now }: TrackRenderProps<Powe
       {/* Discrete dim-on-process-hover spotlight (leaf layer; keeps bands static). */}
       <PowerDimOverlay scale={scale} window={window} now={now} />
 
+      {/* Per-frame crosshair highlight: brightens the single segment under the
+          synced cursor (design §2.2 — the sanctioned cheap continuous effect).
+          A separate leaf so the memoized bands never re-render on hover. */}
+      {group && (
+        <PowerCrosshairHighlight
+          segments={data.segments}
+          scale={scale}
+          window={window}
+          now={now}
+          group={group}
+          panelId={panelId}
+          trackId={trackId}
+        />
+      )}
+
       {liveEdge && (
         <div
           style={{
@@ -126,6 +142,61 @@ function PowerDimOverlay({ scale, window, now }: { scale: TimeScale; window: Tim
       {scrim('dim-l', 0, leftW)}
       {scrim('dim-r', rightX, scale.width - rightX)}
     </>
+  )
+}
+
+// Thin leaf sublayer: highlights the power segment under the group-synced
+// crosshair. Subscribes to hoverTime/hoverOrigin alone (via useTimelineHover), so
+// the per-frame work is one segment lookup + one overlay rect — the memoized bands
+// stay off this path (design §1.1/§2.2). The highlight shows on every grouped
+// panel so the spotlight stays coherent across the group, but is brighter on the
+// panel the cursor is physically in (`isCursorInPanel`) and brightest on this very
+// track (`isCursorHere`), so secondary panels read as secondary.
+function PowerCrosshairHighlight({
+  segments,
+  scale,
+  window,
+  now,
+  group,
+  panelId,
+  trackId,
+}: {
+  segments: TimelineSegment[]
+  scale: TimeScale
+  window: TimeWindow
+  now: number
+  group: string
+  panelId: string
+  trackId: string
+}) {
+  const { time, isCursorHere, isCursorInPanel } = useTimelineHover(group, panelId, trackId)
+  if (time === null || time < window.start || time > window.end) return null
+
+  const seg = segments.find((s) => time >= s.startedAt && time < (s.endedAt ?? now + 1))
+  if (!seg) return null
+
+  const left = scale.xOf(seg.startedAt)
+  const right = scale.xOf(seg.endedAt ?? now)
+  const w = right - left
+  if (w <= 0.5) return null
+
+  const opacity = isCursorHere ? 0.16 : isCursorInPanel ? 0.1 : 0.06
+
+  return (
+    <div
+      data-testid="power-highlight"
+      style={{
+        position: 'absolute',
+        left,
+        width: w,
+        top: 0,
+        bottom: 0,
+        background: 'var(--fg-0, #fff)',
+        opacity,
+        mixBlendMode: 'overlay',
+        pointerEvents: 'none',
+      }}
+    />
   )
 }
 

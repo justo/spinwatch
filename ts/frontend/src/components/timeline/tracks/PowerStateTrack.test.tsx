@@ -1,9 +1,10 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { render, fireEvent } from '@testing-library/react'
 import type { TimelineSegment, TimelineWakeEvent, TimelineProcessEvent } from '@spinwatch/shared'
 import { makeScale } from '../lib/timeWindow'
 import { PowerStateTrack, type PowerTrackData } from './PowerStateTrack'
 import { ProcessHoverProvider, useProcessHover } from '../ProcessHoverContext'
+import { useStore } from '../../../store'
 
 const seg = (startedAt: number, endedAt: number | null, state: string): TimelineSegment =>
   ({ startedAt, endedAt, state })
@@ -62,5 +63,46 @@ describe('PowerStateTrack', () => {
     fireEvent.click(getByText('hover'))
     // left scrim [0,40] + right scrim [60,100]
     expect(container.querySelectorAll('[data-testid="power-dim"]')).toHaveLength(2)
+  })
+
+  describe('crosshair highlight (useTimelineHover consumer)', () => {
+    const data: PowerTrackData = { segments: [seg(0, 50, 'active'), seg(50, 100, 'sleep')], wakeEvents: [] }
+    const setView = (patch: Record<string, unknown>) =>
+      useStore.setState((s) => ({ views: { ...s.views, g: { start: 0, end: 100, preset: null, hoverTime: null, hoverOrigin: null, ...patch } } }))
+
+    beforeEach(() => useStore.setState({ views: {} }))
+
+    it('does not highlight without a group (standalone track)', () => {
+      const { container } = render(
+        <PowerStateTrack data={data} scale={scale} window={win} now={100} panelId="sda" trackId="power" />,
+      )
+      expect(container.querySelectorAll('[data-testid="power-highlight"]')).toHaveLength(0)
+    })
+
+    it('highlights the one segment under the synced crosshair', () => {
+      setView({ hoverTime: 70, hoverOrigin: { panel: 'sda', track: 'power' } })
+      const { container } = render(
+        <PowerStateTrack data={data} scale={scale} window={win} now={100} panelId="sda" trackId="power" group="g" />,
+      )
+      expect(container.querySelectorAll('[data-testid="power-highlight"]')).toHaveLength(1)
+    })
+
+    it('renders nothing when nobody hovers the group', () => {
+      setView({ hoverTime: null })
+      const { container } = render(
+        <PowerStateTrack data={data} scale={scale} window={win} now={100} panelId="sda" trackId="power" group="g" />,
+      )
+      expect(container.querySelectorAll('[data-testid="power-highlight"]')).toHaveLength(0)
+    })
+
+    it('dims the highlight on a secondary panel (cursor elsewhere)', () => {
+      setView({ hoverTime: 70, hoverOrigin: { panel: 'OTHER', track: 'power' } })
+      const { container } = render(
+        <PowerStateTrack data={data} scale={scale} window={win} now={100} panelId="sda" trackId="power" group="g" />,
+      )
+      const el = container.querySelector('[data-testid="power-highlight"]') as HTMLElement
+      expect(el).toBeTruthy()
+      expect(Number(el.style.opacity)).toBeLessThan(0.1) // secondary < in-panel/here
+    })
   })
 })

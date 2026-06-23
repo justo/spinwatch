@@ -25,6 +25,10 @@ export interface TrackRenderProps<TData = unknown> {
   now: number        // epoch ms
   panelId: string    // = drive serial; identifies this panel instance
   trackId: string
+  // Group key for hover/sync awareness. Optional so a track renders standalone
+  // (tests); the panel always supplies it. A hover-reactive leaf needs it to call
+  // useTimelineHover(group, panelId, trackId) — never the memoized base layer.
+  group?: string
 }
 
 export interface TrackDefinition<TData = unknown> {
