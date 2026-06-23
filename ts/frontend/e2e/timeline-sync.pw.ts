@@ -1,0 +1,54 @@
+import { test, expect, gotoPreview } from './fixtures'
+
+// The DriveTimelinePanel Phase 4 behaviors (#13) — exactly the things happy-dom
+// can't exercise: real layout/scroll, IntersectionObserver virtualization, pointer
+// drag with capture, and compositor CSS-var transforms.
+const G = '[data-shot="drive-timeline-group"]'
+const S = '[data-shot="drive-timeline-stress"]'
+const layers = (sel: string) => `${sel} [data-testid="scroll-layer"]`
+const pans = (page: import('@playwright/test').Page, sel: string) =>
+  page.$$eval(layers(sel), (els) => els.map((e) => (e as HTMLElement).style.getPropertyValue('--dtp-pan')))
+
+test('group card virtualizes until scrolled into view', async ({ page }) => {
+  await gotoPreview(page)
+  // below the fold on load → placeholder, no scroll layers mounted
+  await expect(page.locator(layers(G))).toHaveCount(0)
+  await page.locator(G).scrollIntoViewIfNeeded()
+  await expect(page.locator(layers(G))).toHaveCount(2)
+})
+
+test('hover on one panel syncs crosshair + highlight across the group', async ({ page }) => {
+  await gotoPreview(page)
+  await page.locator(G).scrollIntoViewIfNeeded()
+  await expect(page.locator(layers(G))).toHaveCount(2)
+  const box = (await page.locator(layers(G)).first().boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  // crosshair + segment highlight appear on BOTH grouped panels (shared store view)
+  await expect(page.locator(`${G} [data-testid="crosshair"]`)).toHaveCount(2)
+  await expect(page.locator(`${G} [data-testid="power-highlight"]`)).toHaveCount(2)
+})
+
+test('drag on one panel slides all grouped layers, resets on release', async ({ page }) => {
+  await gotoPreview(page)
+  await page.locator(G).scrollIntoViewIfNeeded()
+  await expect(page.locator(layers(G))).toHaveCount(2)
+  const box = (await page.locator(layers(G)).first().boundingBox())!
+  const cy = box.y + box.height / 2
+  await page.mouse.move(box.x + 220, cy)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 160, cy) // -60px, past the 3px drag threshold
+  await expect.poll(() => pans(page, G)).toEqual(['-60px', '-60px'])
+  await page.mouse.up()
+  await expect.poll(() => pans(page, G)).toEqual(['0px', '0px'])
+})
+
+test('30-panel group mounts only the visible panels', async ({ page }) => {
+  await gotoPreview(page)
+  await page.locator(S).scrollIntoViewIfNeeded()
+  await page.waitForTimeout(600)
+  const mounted = await page.locator(layers(S)).count()
+  const placeholders = await page.locator(`${S} div[aria-hidden="true"]`).count()
+  expect(mounted).toBeGreaterThan(0)
+  expect(mounted).toBeLessThan(30) // virtualized: cost scales with visible, not total
+  expect(mounted + placeholders).toBe(30)
+})

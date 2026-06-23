@@ -12,6 +12,11 @@ dist
 dist-ssr
 *.local
 
+# Playwright (browser-driven e2e); committed baselines live in e2e/__screenshots__
+/test-results/
+/playwright-report/
+/blob-report/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
