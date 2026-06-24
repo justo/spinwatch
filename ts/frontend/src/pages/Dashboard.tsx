@@ -1,61 +1,46 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
-import type { Stats } from '../api'
+import type { Stats, Disk } from '../api'
 import { StatPill } from '../components/ui/StatPill'
 import { Card } from '../components/ui/Card'
-import { Toggle } from '../components/ui/Toggle'
 import { useStore, selectDrives } from '../store'
 import { useShallow } from 'zustand/shallow'
-import { useDriveSeries } from '../hooks/useDriveSeries'
 import { useDaemonStatus } from '../hooks/useDaemonStatus'
-import { DriveStatePanel } from '../components/drivestate/DriveStatePanel'
+import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel'
+import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider'
+import { useDriveHistories } from '../components/timeline/hooks/useDriveHistories'
+import { fleetAsleepPct } from '../components/timeline/tracks/powerStatePalette'
+import { HOUR } from '../components/timeline/lib/timeWindow'
 import { WakeCausesCard } from '../components/WakeCausesCard'
 import { AlertList } from '../components/AlertList'
-import { PALETTES, DEFAULT_PALETTE_KEY } from '../lib/powerStates'
-import type { PoolGroup } from '../components/drivestate/types'
 
-// Aggregate state colour + label for a pool's status chip in the hero header.
-function poolChip(pool: PoolGroup): { color: string; label: string } {
-  const states = pool.drives.map(d => d.current)
-  if (states.some(s => s === 'awake')) return { color: 'var(--ok)', label: 'active' }
-  if (states.some(s => s === 'lowpower')) return { color: 'var(--warn)', label: 'idle' }
-  return { color: '#2E3D5C', label: 'asleep' }
-}
+const DASHBOARD_GROUP = 'dashboard'
+const UNPOOLED = 'Unpooled'
 
-// % of the last-24h drive×segment grid spent asleep.
-function asleep24hPct(pools: PoolGroup[]): number | null {
-  let asleep = 0
-  let total = 0
-  for (const pool of pools) {
-    for (const d of pool.drives) {
-      for (const s of d.series) {
-        if (s === 'nodata') continue
-        total++
-        if (s === 'asleep') asleep++
-      }
-    }
+// Group the drive list into sorted [pool, drives] sections for the panel stack.
+function poolsOf(drives: Disk[]): [string, Disk[]][] {
+  const m = new Map<string, Disk[]>()
+  for (const d of drives) {
+    const key = d.pool ?? UNPOOLED
+    const bucket = m.get(key)
+    if (bucket) bucket.push(d)
+    else m.set(key, [d])
   }
-  if (total === 0) return null
-  return Math.round((asleep / total) * 100)
+  return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]))
 }
-
-const GearIcon = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-    <circle cx="12" cy="12" r="3" />
-    <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-  </svg>
-)
 
 export default function Dashboard() {
   const drives = useStore(useShallow(selectDrives))
-  const { pools, loading } = useDriveSeries()
+  const historyMap = useStore((s) => s.history)
   const daemon = useDaemonStatus()
   const [stats, setStats] = useState<Stats | null>(null)
-
-  const [showAttrib, setShowAttrib] = useState(true)
-  const [paletteKey, setPaletteKey] = useState(DEFAULT_PALETTE_KEY)
-  const [configOpen, setConfigOpen] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+
+  const now = useMemo(() => Date.now(), [])
+  const pools = useMemo(() => poolsOf(drives), [drives])
+
+  // Page-level history loading for every drive, against the shared dashboard window.
+  useDriveHistories(drives, DASHBOARD_GROUP, now)
 
   useEffect(() => {
     api.getStats().then(setStats).catch(() => {})
@@ -69,9 +54,13 @@ export default function Dashboard() {
     ]).finally(() => setRefreshing(false))
   }
 
-  const sleeping = drives.filter(d => d.current_tier === 'sleep').length
+  const sleeping = drives.filter((d) => d.current_tier === 'sleep').length
   const total = drives.length
-  const asleep24h = asleep24hPct(pools)
+  const win24 = useMemo(() => ({ start: now - 24 * HOUR, end: now }), [now])
+  const asleep24h = useMemo(
+    () => fleetAsleepPct(drives.map((d) => historyMap[d.serial ?? d.device]?.segments ?? []), win24, now),
+    [drives, historyMap, win24, now],
+  )
   const online = daemon?.online ?? false
 
   return (
@@ -83,87 +72,36 @@ export default function Dashboard() {
         <StatPill label="WAKE EVENTS · 7D" value={String(stats?.wakes_7d ?? 0)} />
       </div>
 
-      {/* ── Hero: Drive State Panel ── */}
-      <div className="sw-hero-card">
-        <header className="sw-hero-head">
-          <div className="sw-hero-head-left">
-            <span className="eyebrow" style={{ color: 'var(--accent)', letterSpacing: '0.12em' }}>DRIVE STATE</span>
-            <span className="sw-hero-divider" />
-            <div className="sw-pool-chips">
-              {pools.map(pool => {
-                const chip = poolChip(pool)
-                return (
-                  <span key={pool.name} className="sw-pool-chip">
-                    <span className="sw-pool-chip-dot" style={{ background: chip.color }} />
-                    {pool.name} · {chip.label}
-                  </span>
-                )
-              })}
-            </div>
-          </div>
-          <div className="sw-hero-head-right">
-            <span className="sw-hero-poll">
-              <span className="sw-live-dot" style={online ? undefined : { background: 'var(--fg-3)', animation: 'none' }} />
-              {online ? 'polling' : 'offline'}
-            </span>
-            <button className="sw-btn sw-btn--ghost" onClick={pollNow} disabled={refreshing}>
-              ↻ poll now
-            </button>
-            <button
-              className="sw-btn sw-btn--ghost sw-hero-gear"
-              onClick={() => setConfigOpen(v => !v)}
-              style={configOpen ? { color: 'var(--accent)' } : undefined}
-              title="Display options"
-              aria-label="Display options"
-            >
-              <GearIcon />
-            </button>
-          </div>
-        </header>
-        <div className="sw-hero-body">
-          {loading && pools.length === 0
-            ? <div className="loading">Loading drive history…</div>
-            : pools.length === 0
-              ? <div className="loading">Waiting for drives…</div>
-              : <DriveStatePanel pools={pools} showAttrib={showAttrib} paletteKey={paletteKey} />}
+      {/* ── Drive state · one timeline panel per pool, synced as a group ── */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '0 2px 10px' }}>
+        <span className="eyebrow" style={{ color: 'var(--accent)', letterSpacing: '0.12em' }}>DRIVE STATE</span>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          <span className="sw-hero-poll">
+            <span className="sw-live-dot" style={online ? undefined : { background: 'var(--fg-3)', animation: 'none' }} />
+            {online ? 'polling' : 'offline'}
+          </span>
+          <button className="sw-btn sw-btn--ghost" onClick={pollNow} disabled={refreshing}>↻ poll now</button>
         </div>
       </div>
 
+      {drives.length === 0 ? (
+        <div className="loading">Waiting for drives…</div>
+      ) : (
+        <TimelineGroupProvider>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {pools.map(([name, ds]) => (
+              <PoolTimelinePanel key={name} pool={name} drives={ds} group={DASHBOARD_GROUP} now={now} activePreset="24h" />
+            ))}
+          </div>
+        </TimelineGroupProvider>
+      )}
+
       {/* ── Secondary row: Wake causes + Alerts ── */}
-      <div className="sw-grid-2">
+      <div className="sw-grid-2" style={{ marginTop: 12 }}>
         <WakeCausesCard />
         <Card title="ALERTS" meta="2 unacked · 4 total">
           <AlertList />
         </Card>
-      </div>
-
-      {/* ── Display options slide panel ── */}
-      {configOpen && <div className="sw-config-overlay" onClick={() => setConfigOpen(false)} />}
-      <div className={'sw-config-panel' + (configOpen ? ' is-open' : '')}>
-        <div className="sw-config-head">
-          <span className="eyebrow">DISPLAY OPTIONS</span>
-          <button className="sw-btn sw-btn--ghost" onClick={() => setConfigOpen(false)} style={{ padding: '3px 7px', fontSize: 12 }} aria-label="Close">✕</button>
-        </div>
-        <div className="sw-settings" style={{ padding: '8px 16px', overflowY: 'auto' }}>
-          <div className="sw-set-row">
-            <div>
-              <div className="sw-set-label">Process attribution</div>
-              <div className="sw-set-help">Process pills on wake events</div>
-            </div>
-            <Toggle checked={showAttrib} onChange={setShowAttrib} />
-          </div>
-          <div className="sw-set-row" style={{ borderBottom: 0 }}>
-            <div>
-              <div className="sw-set-label">Color palette</div>
-              <div className="sw-set-help">Timeline state colors</div>
-            </div>
-            <select className="sw-card-select" value={paletteKey} onChange={e => setPaletteKey(e.target.value)}>
-              {Object.entries(PALETTES).map(([k, p]) => (
-                <option key={k} value={k}>{p.label}</option>
-              ))}
-            </select>
-          </div>
-        </div>
       </div>
     </div>
   )

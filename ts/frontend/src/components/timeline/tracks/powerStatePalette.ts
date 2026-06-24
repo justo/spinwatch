@@ -76,3 +76,25 @@ export function windowStats(
   const wakes = states.filter((st, i) => isAwake(st) && (i === 0 || !isAwake(states[i - 1]))).length
   return { asleepPct: Math.round((asleepMs / denom) * 100), wakes }
 }
+
+// Fleet-wide asleep % across many drives' segment lists, weighted by evidenced
+// time (UNKNOWN excluded from the denominator, as in windowStats). Returns null
+// when there's no evidence in the window. Powers the dashboard/timeline stat-pill
+// that used to read the old bucketized pool grid.
+export function fleetAsleepPct(lists: TimelineSegment[][], window: TimeWindow, now: number): number | null {
+  const { start, end } = window
+  let asleepMs = 0
+  let evidencedMs = 0
+  for (const segments of lists) {
+    for (const s of segments) {
+      if (s.state === UNKNOWN_STATE) continue
+      const e = s.endedAt ?? now
+      const a = Math.max(s.startedAt, start)
+      const b = Math.min(e, end)
+      if (b <= a) continue
+      evidencedMs += b - a
+      if (isAsleep(s.state)) asleepMs += b - a
+    }
+  }
+  return evidencedMs === 0 ? null : Math.round((asleepMs / evidencedMs) * 100)
+}

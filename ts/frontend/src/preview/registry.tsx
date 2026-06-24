@@ -12,9 +12,11 @@ import { Card } from '../components/ui/Card'
 import { StatPill } from '../components/ui/StatPill'
 import { AlertList } from '../components/AlertList'
 import { DriveTimelinePanel } from '../components/timeline/DriveTimelinePanel'
+import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel'
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider'
 import { HOUR } from '../components/timeline/lib/timeWindow'
 import { useStore } from '../store'
+import type { Disk } from '../api'
 
 // Deterministic 24h history exercising every power state, for the panel preview.
 const DTP_NOW = Date.UTC(2026, 4, 31, 14, 32) // fixed wall clock → stable screenshots
@@ -188,6 +190,34 @@ function DriveTimelineStressPreview() {
   )
 }
 
+// ── Pool → disk drill-down (PoolTimelinePanel) ──
+// A pool rendered in the refined multi-track style: aggregated PROCESSES · ACTIVITY
+// · POWER over the whole pool, header click expands into a thin POWER bar per disk.
+const POOL_GROUP = 'preview-pool'
+const POOL_DRIVES: Disk[] = [
+  { id: 1, device: '/dev/sda', label: null, pool: 'tank', model: 'WDC WD4003FFBX', serial: DTP_SERIAL, spec_id: null, current_raw_state: 'ACTIVE', current_tier: 'spinning', last_state_change: null, wake_count_today: 0, wake_count_7d: 0 },
+  { id: 2, device: '/dev/sdb', label: null, pool: 'tank', model: 'ST4000VN008', serial: DTP_SERIAL_B, spec_id: null, current_raw_state: 'STANDBY', current_tier: 'sleep', last_state_change: null, wake_count_today: 0, wake_count_7d: 0 },
+]
+
+function PoolTimelinePanelPreview({ open }: { open: boolean }) {
+  useLayoutEffect(() => {
+    useStore.setState((s) => ({
+      history: {
+        ...s.history,
+        [DTP_SERIAL]: { segments: DTP_SEGMENTS, wakeEvents: DTP_WAKES },
+        [DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B, wakeEvents: DTP_WAKES_B },
+      },
+      activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
+      views: { ...s.views, [POOL_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null } },
+    }))
+  }, [])
+  return (
+    <div style={{ width: 880 }}>
+      <PoolTimelinePanel pool="tank" type="raidz2" drives={POOL_DRIVES} group={POOL_GROUP} now={DTP_NOW} activePreset="24h" defaultOpen={open} />
+    </div>
+  )
+}
+
 export interface PreviewEntry {
   key: string
   label: string
@@ -253,5 +283,15 @@ export const registry: PreviewEntry[] = [
     key: 'drive-timeline-stress',
     label: 'Drive timeline group (30 panels · virtualization stress)',
     node: <DriveTimelineStressPreview />,
+  },
+  {
+    key: 'pool-collapsed',
+    label: 'Pool timeline · collapsed (aggregate)',
+    node: <PoolTimelinePanelPreview open={false} />,
+  },
+  {
+    key: 'pool-expanded',
+    label: 'Pool timeline · expanded (per-disk drill-down)',
+    node: <PoolTimelinePanelPreview open={true} />,
   },
 ]
