@@ -29,13 +29,29 @@ export function paletteFor(state: TimelinePowerState): StateStyle {
   return STATE_STYLES[state] ?? FALLBACK_STYLE
 }
 
-// 45° cyan hairline hatch over deep navy — the "no monitoring data" fill.
-export const NODATA_HATCH =
-  'repeating-linear-gradient(45deg, rgba(124,231,255,0.16) 0, rgba(124,231,255,0.16) 1px, transparent 1px, transparent 4px), #0C1426'
+// Crisp 45° diagonal hatch as an inline-SVG `background-image` (data URI). A 45°
+// `repeating-linear-gradient` gets anti-aliased into a blurry smear by the
+// rasterizer; an SVG tile is rasterized at device resolution and tiles cleanly, so
+// the hairlines stay sharp (including on HiDPI). The 3-segment path keeps the
+// diagonals continuous across tile edges; an optional `bg` is baked into the tile
+// so each hatch is usable as a single `background` value.
+function diagonalHatch(opts: { line: string; opacity: number; bg?: string; tile?: number; strokeWidth?: number }): string {
+  const { line, opacity, bg, tile = 6, strokeWidth = 1 } = opts
+  const t = tile
+  const svg =
+    `<svg xmlns='http://www.w3.org/2000/svg' width='${t}' height='${t}' shape-rendering='crispEdges'>` +
+    (bg ? `<rect width='${t}' height='${t}' fill='${bg}'/>` : '') +
+    `<path d='M0 ${t} L${t} 0 M${-1} ${1} L${1} ${-1} M${t - 1} ${t + 1} L${t + 1} ${t - 1}' ` +
+    `stroke='${line}' stroke-width='${strokeWidth}' stroke-opacity='${opacity}' fill='none'/>` +
+    `</svg>`
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`
+}
+
+// Cyan hairline hatch over deep navy — the "no monitoring data" fill.
+export const NODATA_HATCH = `${diagonalHatch({ line: '#7CE7FF', opacity: 0.5, bg: '#0C1426' })}`
 
 // Muted diagonal weave for the not-yet-loaded region left of loadedStart.
-export const SKELETON_HATCH =
-  'repeating-linear-gradient(45deg, rgba(110,132,176,0.10) 0, rgba(110,132,176,0.10) 6px, rgba(110,132,176,0.04) 6px, rgba(110,132,176,0.04) 12px)'
+export const SKELETON_HATCH = diagonalHatch({ line: '#6E84B0', opacity: 0.3, tile: 10, strokeWidth: 1 })
 
 // ── Window stats — derived from the registry, never from named states ──
 

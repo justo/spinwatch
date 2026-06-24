@@ -18,7 +18,12 @@ export function useDriveHistories(drives: Disk[], group: string, now: number, ac
 
   const fallback = presetWindow(activePreset, now)
   const start = vStart ?? fallback.start
-  const end = vEnd ?? fallback.end
+  // Always fetch through `now` (not the view's end), so the loaded segments stay
+  // fresh up to live time as `now` ticks. This keeps new data flowing in WITHOUT
+  // moving the view window — the panel paints whatever falls inside [vStart, vEnd],
+  // so off-screen new segments simply don't show. Bucketing `now` to the minute
+  // keeps the refetch cadence sane instead of firing on every tick.
+  const end = Math.max(vEnd ?? fallback.end, Math.ceil(now / 60_000) * 60_000)
   // Identity of "what to load": the drive set + the window edges. Joining to a
   // string keeps the effect from refiring on array identity churn alone.
   const fingerprint = drives.map((d) => `${d.id}:${d.serial ?? d.device}:${d.pool ?? 'Unknown'}`).join(',')

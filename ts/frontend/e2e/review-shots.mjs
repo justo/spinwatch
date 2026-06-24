@@ -56,6 +56,20 @@ for (const card of CARDS) {
   await el.scrollIntoViewIfNeeded()
   await el.screenshot({ path: join(outDir, `${card}.png`) })
   console.log(`wrote review/${card}.png`)
+
+  // Also capture a hovered frame (crosshair + bottom time label) over the track
+  // surface, ~25% in from the left so the label lands on an earlier day.
+  const surface = el.locator('[data-testid="scroll-layer"]').first()
+  if (await surface.count()) {
+    const box = (await surface.boundingBox())
+    if (box) {
+      await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.7)
+      await page.waitForTimeout(120)
+      await el.screenshot({ path: join(outDir, `${card}-hover.png`) })
+      console.log(`wrote review/${card}-hover.png`)
+      await page.mouse.move(box.x - 40, box.y) // un-hover for the next card
+    }
+  }
 }
 
 await browser.close()

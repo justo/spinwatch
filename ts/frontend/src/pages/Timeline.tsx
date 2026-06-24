@@ -6,6 +6,7 @@ import { useStore, selectDrives } from '../store'
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel'
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider'
 import { useDriveHistories } from '../components/timeline/hooks/useDriveHistories'
+import { useNow } from '../hooks/useNow'
 import { fleetAsleepPct } from '../components/timeline/tracks/powerStatePalette'
 import { HOUR } from '../components/timeline/lib/timeWindow'
 import { StatPill } from '../components/ui/StatPill'
@@ -29,7 +30,7 @@ export default function Timeline() {
   const historyMap = useStore((s) => s.history)
   const [stats, setStats] = useState<Stats | null>(null)
 
-  const now = useMemo(() => Date.now(), [])
+  const now = useNow()
   const pools = useMemo(() => poolsOf(drives), [drives])
 
   // Per-drive history is the whole point of this page — expand every pool by default.

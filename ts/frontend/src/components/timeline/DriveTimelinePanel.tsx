@@ -305,7 +305,7 @@ export function DriveTimelinePanel({
                     <TrackContentRow key={def.id} def={def} ctx={ctx} scale={scale} window={window} now={now} group={group} />
                   ))}
                 </div>
-                <CrosshairOverlay group={group} window={window} width={trackWidth} />
+                <CrosshairOverlay group={group} window={window} width={trackWidth} now={now} />
               </div>
             </div>
           )}

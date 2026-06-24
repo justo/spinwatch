@@ -13,8 +13,10 @@ import { ActivitySparklineTrack, SPARKLINE_HEIGHT } from './tracks/ActivitySpark
 import { ProcessActivityTrack, processTrackHeight } from './tracks/ProcessActivityTrack'
 import { TimeAxisTrack, TIME_AXIS_HEIGHT } from './tracks/TimeAxisTrack'
 import { CrosshairOverlay } from './CrosshairOverlay'
+import { NowMarker } from './NowMarker'
 import { ProcessHoverProvider } from './ProcessHoverContext'
 import { ZoomDropdown } from './ZoomDropdown'
+import { TrackTogglesMenu } from './TrackTogglesMenu'
 import { createGroupController, useGroupController } from './TimelineGroupProvider'
 import { pickTrackByOffset, type TrackBox } from './lib/trackHit'
 import { useResizeWidth } from './hooks/useResizeWidth'
@@ -101,6 +103,7 @@ export function PoolTimelinePanel({
   // re-renders only the crosshair, not the stack.
   const historyMap = useStore((s) => s.history)
   const activity = useStore((s) => s.activityByPool[pool]) ?? EMPTY_ACTIVITY
+  const tracks = useStore((s) => s.tracks)
   const setView = useStore((s) => s.setView)
   const vStart = useStore((s) => selectView(group)(s)?.start)
   const vEnd = useStore((s) => selectView(group)(s)?.end)
@@ -130,6 +133,12 @@ export function PoolTimelinePanel({
       setView(group, { ...presetWindow(activePreset ?? '24h', now), preset: activePreset ?? '24h' })
     }
   }, [group, vStart, vEnd, activePreset, now, setView])
+
+  // NB: the view window is *only* moved by explicit user actions (preset, zoom,
+  // pan, jump-to-now). It is never auto-advanced on a `now` tick or a data refresh
+  // — doing so yanked the user's zoom/scroll out from under them. The now-marker
+  // still tracks live time, and the "live" control re-anchors on demand; data stays
+  // fresh via useDriveHistories without touching the window.
 
   // Loading is the page's job (via useDriveHistories), not the panel's: the panel
   // stays a pure read of the store so previews/tests can seed fixtures without a
@@ -192,6 +201,8 @@ export function PoolTimelinePanel({
   }, [group, setView])
 
   const onPreset = useCallback((key: string) => setView(group, { ...presetWindow(key, now), preset: key }), [group, now, setView])
+  // Snap the window so `now` sits on the right edge, preserving the current span.
+  const onJumpNow = useCallback(() => setView(group, { start: now - (window.end - window.start), end: now }), [group, now, window.start, window.end, setView])
 
   // Off-screen: same-height placeholder so the page keeps its scroll geometry.
   if (!visible) {
@@ -238,9 +249,6 @@ export function PoolTimelinePanel({
             <StatusStat state={curState} />
           </div>
         </div>
-        <div style={{ marginTop: 6, fontSize: 9, color: 'var(--fg-3)', letterSpacing: '0.04em', paddingLeft: 21 }}>
-          {open ? 'aggregate across pool — member disks below' : `click to expand · ${drives.length} member disk${drives.length !== 1 ? 's' : ''}`}
-        </div>
       </div>
 
       {/* ── range strip (carries the zoom dropdown — no toolbar) ── */}
@@ -251,14 +259,25 @@ export function PoolTimelinePanel({
         <span style={{ color: 'var(--ink-4)' }}>·</span>
         <span>{fmtDur(window.end - window.start)} window</span>
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
-          {isLive ? (
-            <span style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--ok)' }}>
-              <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--ok)', animation: 'dtp-pulse 2s ease-in-out infinite' }} /> live
-            </span>
-          ) : (
-            <span style={{ fontSize: 8.5, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--warn)', border: '1px solid color-mix(in oklab, var(--warn) 35%, var(--ink-3))', borderRadius: 2, padding: '1px 5px' }}>history</span>
-          )}
+          {/* "live" jumps the window so now is on the right edge. The dot becomes a
+              directional arrow when the live edge has scrolled out of view. */}
+          <button
+            type="button"
+            onClick={onJumpNow}
+            title="Jump to now"
+            style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--ok)', background: 'none', border: 'none', cursor: 'pointer', font: 'inherit', fontSize: 9.5, padding: 0 }}
+          >
+            {now > window.end ? (
+              <span style={{ fontSize: 11, lineHeight: 1 }}>→</span>
+            ) : now < window.start ? (
+              <span style={{ fontSize: 11, lineHeight: 1 }}>←</span>
+            ) : (
+              <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--ok)', animation: 'dtp-pulse 2s ease-in-out infinite' }} />
+            )}
+            live
+          </button>
           <ZoomDropdown value={preset} onChange={onPreset} />
+          <TrackTogglesMenu />
         </div>
       </div>
 
@@ -272,13 +291,17 @@ export function PoolTimelinePanel({
               onMouseLeave={onLeave}
               style={{ position: 'relative', cursor: 'grab', touchAction: 'none' }}
             >
-              <div ref={setLayerEl} data-testid="scroll-layer" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <TrackRow id="process" height={procH}>
-                  <ProcessActivityTrack data={activity} scale={scale} window={window} now={now} panelId={pool} trackId="process" group={group} />
-                </TrackRow>
-                <TrackRow id="sparkline" height={SPARKLINE_HEIGHT}>
-                  <ActivitySparklineTrack data={activity} scale={scale} window={window} now={now} panelId={pool} trackId="sparkline" group={group} />
-                </TrackRow>
+              <div ref={setLayerEl} data-testid="scroll-layer" style={{ display: 'flex', flexDirection: 'column', gap: 6, position: 'relative' }}>
+                {tracks.showProcessEvents && (
+                  <TrackRow id="process" height={procH}>
+                    <ProcessActivityTrack data={activity} scale={scale} window={window} now={now} panelId={pool} trackId="process" group={group} />
+                  </TrackRow>
+                )}
+                {tracks.showSparkline && (
+                  <TrackRow id="sparkline" height={SPARKLINE_HEIGHT}>
+                    <ActivitySparklineTrack data={activity} scale={scale} window={window} now={now} panelId={pool} trackId="sparkline" group={group} />
+                  </TrackRow>
+                )}
                 <TrackRow id="power" height={POWER_TRACK_HEIGHT}>
                   <PowerStateTrack data={aggData} scale={scale} window={window} now={now} panelId={pool} trackId="power" group={group} />
                 </TrackRow>
@@ -314,8 +337,14 @@ export function PoolTimelinePanel({
                 <TrackRow id="axis" height={TIME_AXIS_HEIGHT}>
                   <TimeAxisTrack data={null} scale={scale} window={window} now={now} panelId={pool} trackId="axis" group={group} />
                 </TrackRow>
+
+                {/* now-marker lives INSIDE the pan layer (reads --dtp-pan) so it
+                    slides with the bands during a drag, then re-renders on commit. */}
+                <div style={{ position: 'absolute', inset: 0, transform: 'translateX(var(--dtp-pan, 0px))', pointerEvents: 'none' }}>
+                  <NowMarker window={window} width={trackWidth} now={now} />
+                </div>
               </div>
-              <CrosshairOverlay group={group} window={window} width={trackWidth} />
+              <CrosshairOverlay group={group} window={window} width={trackWidth} now={now} />
             </div>
           </div>
         </div>
