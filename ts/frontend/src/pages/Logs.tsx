@@ -2,22 +2,45 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { ProbeLog } from '../api'
 import { StatPill } from '../components/ui/StatPill'
-import { LogViewer } from '../components/LogViewer'
+import { LogViewer, type LevelChip } from '../components/LogViewer'
 
 const POLL_MS = 10_000
 const POLL_SECONDS = POLL_MS / 1000
+const WINDOW = 2000
+const SEARCH_DEBOUNCE_MS = 250
 
 export default function Logs() {
   const [entries, setEntries] = useState<ProbeLog[]>([])
+  const [filter, setFilter] = useState<LevelChip>('ALL')
+  const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [paused, setPaused] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [nextIn, setNextIn] = useState(POLL_SECONDS)
 
-  // Fetch latest logs (oldest → newest so the freshest line sits at the bottom).
+  // Debounce the search box so typing fires one server query per pause, not one
+  // per keystroke.
+  useEffect(() => {
+    const id = setTimeout(() => setDebouncedSearch(search), SEARCH_DEBOUNCE_MS)
+    return () => clearTimeout(id)
+  }, [search])
+
+  // Fetch logs (oldest → newest so the freshest line sits at the bottom).
+  //  • ALL + empty search = live tail: newest N lines, no filter.
+  //  • A level chip or search term drives a server-side query across the full
+  //    rotated history, so rare WARN/ERROR lines and old matches are reachable
+  //    instead of being filtered out of the loaded window. The server result is
+  //    authoritative — no client-side refinement on top, so search never reports
+  //    a false "no matches" for entries that exist deeper in history.
   useEffect(() => {
     let active = true
+    const needle = debouncedSearch.trim()
     const load = () =>
-      api.getLogs({ limit: 500 })
+      api.getLogs({
+        limit: WINDOW,
+        ...(filter !== 'ALL' ? { level: filter } : {}),
+        ...(needle ? { search: needle } : {}),
+      })
         .then(page => { if (active) { setEntries(page.entries.slice().reverse()); setError(null) } })
         .catch(e => { if (active) setError(String(e)) })
 
@@ -26,7 +49,7 @@ export default function Logs() {
 
     const id = setInterval(() => { load(); setNextIn(POLL_SECONDS) }, POLL_MS)
     return () => { active = false; clearInterval(id) }
-  }, [paused])
+  }, [filter, debouncedSearch, paused])
 
   // Countdown to the next poll.
   useEffect(() => {
@@ -51,6 +74,10 @@ export default function Logs() {
 
       <LogViewer
         entries={entries}
+        filter={filter}
+        search={search}
+        onFilterChange={setFilter}
+        onSearchChange={setSearch}
         paused={paused}
         onTogglePause={() => setPaused(p => !p)}
         onClear={() => setEntries([])}
