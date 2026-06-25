@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import type { ProbeLog } from '../api'
 
-const LEVEL_CHIPS = ['ALL', 'ERROR', 'WARN', 'INFO', 'DEBUG'] as const
-type Chip = typeof LEVEL_CHIPS[number]
+export const LEVEL_CHIPS = ['ALL', 'ERROR', 'WARN', 'INFO', 'DEBUG'] as const
+export type LevelChip = typeof LEVEL_CHIPS[number]
 
 function fmtLogTime(t: number): string {
   const d = new Date(t)
@@ -80,14 +80,21 @@ function LogEntry({ item }: { item: ProbeLog }) {
 
 interface LogViewerProps {
   entries: ProbeLog[]
+  // Level chip and search are owned by the page: they drive the server-side
+  // fetch (full rotated history), so the entries handed in are already the
+  // authoritative filtered set — this component just renders them.
+  filter: LevelChip
+  search: string
+  onFilterChange: (chip: LevelChip) => void
+  onSearchChange: (search: string) => void
   paused: boolean
   onTogglePause: () => void
   onClear: () => void
 }
 
-export function LogViewer({ entries, paused, onTogglePause, onClear }: LogViewerProps) {
-  const [filter, setFilter] = useState<Chip>('ALL')
-  const [search, setSearch] = useState('')
+export function LogViewer({
+  entries, filter, search, onFilterChange, onSearchChange, paused, onTogglePause, onClear,
+}: LogViewerProps) {
   const [autoScroll, setAutoScroll] = useState(true)
   const bodyRef = useRef<HTMLDivElement>(null)
 
@@ -108,16 +115,6 @@ export function LogViewer({ entries, paused, onTogglePause, onClear }: LogViewer
   const errorCt = entries.filter(l => l.level.toUpperCase() === 'ERROR').length
   const warnCt = entries.filter(l => l.level.toUpperCase() === 'WARN').length
 
-  const needle = search.toLowerCase()
-  const visible = entries.filter(l => {
-    if (filter !== 'ALL' && l.level.toUpperCase() !== filter) return false
-    if (needle) {
-      const attrsText = l.attrs ? Object.values(l.attrs).map(String).join(' ') : ''
-      if (!l.msg.toLowerCase().includes(needle) && !attrsText.toLowerCase().includes(needle)) return false
-    }
-    return true
-  })
-
   return (
     <section className="prb-log-card">
       <header className="prb-log-ctrl">
@@ -126,7 +123,7 @@ export function LogViewer({ entries, paused, onTogglePause, onClear }: LogViewer
             <button
               key={lv}
               className={`prb-chip prb-chip--${lv.toLowerCase()}${filter === lv ? ' is-on' : ''}`}
-              onClick={() => setFilter(lv)}
+              onClick={() => onFilterChange(lv)}
             >
               {lv}
             </button>
@@ -137,7 +134,7 @@ export function LogViewer({ entries, paused, onTogglePause, onClear }: LogViewer
           type="text"
           placeholder="filter messages…"
           value={search}
-          onChange={e => setSearch(e.target.value)}
+          onChange={e => onSearchChange(e.target.value)}
         />
         <div className="prb-log-ctrl-right">
           {errorCt > 0 && <span className="prb-count prb-count--error">{errorCt} error{errorCt !== 1 ? 's' : ''}</span>}
@@ -157,7 +154,7 @@ export function LogViewer({ entries, paused, onTogglePause, onClear }: LogViewer
       </header>
 
       <div ref={bodyRef} className="prb-log-body" onScroll={onScroll}>
-        {visible.map((item, i) => <LogEntry key={`${item.time}-${i}`} item={item} />)}
+        {entries.map((item, i) => <LogEntry key={`${item.time}-${i}`} item={item} />)}
         <div className="prb-cursor-row">{!paused && <span className="prb-cursor" />}</div>
       </div>
 
@@ -165,7 +162,6 @@ export function LogViewer({ entries, paused, onTogglePause, onClear }: LogViewer
         <span className="eyebrow">{entries.length} lines</span>
         {filter !== 'ALL' && <span className="eyebrow prb-foot-dim">level: {filter}</span>}
         {search && <span className="eyebrow prb-foot-dim">"{search}"</span>}
-        <span className="prb-foot-shown">{visible.length} shown</span>
       </footer>
     </section>
   )
