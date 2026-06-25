@@ -237,11 +237,12 @@ export const api = {
   sleepDrive: (diskId: number) =>
     request<{ ok: boolean }>(`/api/control/sleep/${diskId}`, { method: 'POST' }),
   getSystemInfo: () => request<SystemInfo>('/api/system'),
-  getLogs: (params?: { limit?: number; before?: number; level?: string }) => {
+  getLogs: (params?: { limit?: number; before?: number; level?: string; search?: string }) => {
     const q = new URLSearchParams()
     if (params?.limit !== undefined) q.set('limit', String(params.limit))
     if (params?.before !== undefined) q.set('before', String(params.before))
     if (params?.level) q.set('level', params.level)
+    if (params?.search) q.set('search', params.search)
     const qs = q.toString()
     return request<LogsPage>(`/api/probe/logs${qs ? '?' + qs : ''}`)
   },
