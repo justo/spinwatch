@@ -161,10 +161,13 @@ export function DriveTimelinePanel({
   // placeholder so cost scales with visible panels, not total (design §1.4).
   const wrapRef = useRef<HTMLDivElement>(null)
   const visible = usePanelVisible(wrapRef)
-  const placeholderH = useRef(0)
+  // State-backed (not a ref) so the placeholder height is read at render time
+  // without tripping react-hooks/refs. setState bails out when the measured
+  // height is unchanged, so the per-render layout effect can't loop.
+  const [placeholderH, setPlaceholderH] = useState(0)
   useLayoutEffect(() => {
-    if (visible && wrapRef.current) placeholderH.current = wrapRef.current.offsetHeight
-  })
+    if (visible && wrapRef.current) setPlaceholderH(wrapRef.current.offsetHeight)
+  }, [visible])
 
   // The scroll layer that carries --dtp-pan during a drag. State-backed so it
   // registers/unregisters with the group controller as it mounts (it is absent in
@@ -250,7 +253,7 @@ export function DriveTimelinePanel({
   // Off-screen: render a same-height placeholder so the page keeps its scroll
   // geometry while the panel's tracks (and their subscriptions) stay unmounted.
   if (!visible) {
-    return <div ref={wrapRef} aria-hidden style={{ height: placeholderH.current || 240 }} />
+    return <div ref={wrapRef} aria-hidden style={{ height: placeholderH || 240 }} />
   }
 
   return (

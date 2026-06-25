@@ -43,4 +43,13 @@ export default defineConfig([
       'no-empty': ['error', { allowEmptyCatch: true }],
     },
   },
+  {
+    // Playwright e2e files aren't React. The fixture callback's `use` parameter
+    // (e.g. `async ({ page }, use) => { await use(value) }`) trips
+    // react-hooks/rules-of-hooks as though it were React's `use` hook.
+    files: ['e2e/**/*.{ts,tsx}'],
+    rules: {
+      'react-hooks/rules-of-hooks': 'off',
+    },
+  },
 ])

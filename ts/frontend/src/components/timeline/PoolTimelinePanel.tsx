@@ -156,10 +156,13 @@ export function PoolTimelinePanel({
   // with visible pools, not total (design §1.4).
   const wrapRef = useRef<HTMLDivElement>(null)
   const visible = usePanelVisible(wrapRef)
-  const placeholderH = useRef(0)
+  // State-backed (not a ref) so the placeholder height is read at render time
+  // without tripping react-hooks/refs. setState bails out when the measured
+  // height is unchanged, so the per-render layout effect can't loop.
+  const [placeholderH, setPlaceholderH] = useState(0)
   useLayoutEffect(() => {
-    if (visible && wrapRef.current) placeholderH.current = wrapRef.current.offsetHeight
-  })
+    if (visible && wrapRef.current) setPlaceholderH(wrapRef.current.offsetHeight)
+  }, [visible])
 
   // State-backed refs so the gesture/listener hooks re-attach when the surface +
   // pan layer mount (absent while collapsed off-screen on first paint).
@@ -206,7 +209,7 @@ export function PoolTimelinePanel({
 
   // Off-screen: same-height placeholder so the page keeps its scroll geometry.
   if (!visible) {
-    return <div ref={wrapRef} aria-hidden style={{ height: placeholderH.current || 200 }} />
+    return <div ref={wrapRef} aria-hidden style={{ height: placeholderH || 200 }} />
   }
 
   const procH = processTrackHeight(activity)
