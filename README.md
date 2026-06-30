@@ -126,3 +126,14 @@ Drive discovery is automatic — the probe runs `blkid` + `zfs list` at startup 
 - **Config** — watched devices, poll interval, retention period
 
 No data leaves the container. SQLite file lives on a named volume you control.
+
+---
+
+## License
+
+SpinWatch is licensed under the **GNU General Public License, version 2 or later
+(GPL-2.0-or-later)** — see [`LICENSE`](LICENSE).
+
+The HDD database is seeded from smartmontools' `drivedb.h`, which is itself
+GPL-2.0-or-later, so the combined work is distributed under the same terms. See
+[`NOTICE`](NOTICE) for third-party attributions.

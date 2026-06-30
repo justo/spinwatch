@@ -1,5 +1,6 @@
 {
   "name": "@spinwatch/web",
+  "license": "GPL-2.0-or-later",
   "module": "index.ts",
   "type": "module",
   "private": true,
