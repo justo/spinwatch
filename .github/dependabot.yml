@@ -1,0 +1,29 @@
+version: 2
+
+updates:
+  # Go modules for the probe service
+  - package-ecosystem: gomod
+    directory: /probe
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps(probe)"
+
+  # TypeScript workspace (Bun). The npm ecosystem reads the workspace
+  # package.json files and ts/bun.lock.
+  - package-ecosystem: npm
+    directory: /ts
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps(ts)"
+
+  # GitHub Actions used by the workflows in .github/workflows
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "deps(actions)"
