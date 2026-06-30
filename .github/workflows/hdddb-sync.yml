@@ -51,7 +51,7 @@ jobs:
           task hdddb:test
 
       - name: Open PR on changes
-        uses: peter-evans/create-pull-request@v7
+        uses: peter-evans/create-pull-request@v8
         with:
           add-paths: ts/hdddb/data/hdddb.yaml
           branch: hdddb/upstream-sync
