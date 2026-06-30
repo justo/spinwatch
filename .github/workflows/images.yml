@@ -62,7 +62,7 @@ jobs:
       # workflow_dispatch: build only (push: false) to validate the Dockerfile.
       # release: build and push the tagged + latest images to GHCR.
       - name: Build ${{ matrix.name }} image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ${{ matrix.dockerfile }}
