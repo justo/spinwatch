@@ -3,10 +3,10 @@ Copyright (C) 2026 The SpinWatch authors
 
 This program is free software: you can redistribute it and/or modify it under
 the terms of the GNU General Public License as published by the Free Software
-Foundation, either version 2 of the License, or (at your option) any later
+Foundation, either version 3 of the License, or (at your option) any later
 version. See the LICENSE file for the full text.
 
-SPDX-License-Identifier: GPL-2.0-or-later
+SPDX-License-Identifier: GPL-3.0-or-later
 
 ================================================================================
 Third-party data and attributions
@@ -23,5 +23,6 @@ smartmontools drive database, `drivedb.h`.
     (GPL-2.0-or-later).
 
 Because SpinWatch incorporates data derived from this GPL-2.0-or-later source,
-the combined work is distributed under GPL-2.0-or-later. This is the reason for
-SpinWatch's own license choice (see the LICENSE file).
+the combined work must be distributed under a GPL-compatible license. The
+"or later" grant in smartmontools' license permits distributing the combined
+work under GPL-3.0, which SpinWatch adopts (see the LICENSE file).
