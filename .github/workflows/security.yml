@@ -47,4 +47,4 @@ jobs:
 
       - name: Audit dependencies
         working-directory: ts
-        run: bun pm audit
+        run: bun audit
