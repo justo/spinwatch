@@ -131,8 +131,8 @@ No data leaves the container. SQLite file lives on a named volume you control.
 
 ## License
 
-SpinWatch is licensed under the **GNU General Public License, version 3
-(GPL-3.0-only)** — see [`LICENSE`](LICENSE).
+SpinWatch is licensed under the **GNU General Public License, version 3 or later
+(GPL-3.0-or-later)** — see [`LICENSE`](LICENSE).
 
 The HDD database is seeded from smartmontools' `drivedb.h`, which is
 GPL-2.0-or-later; its "or later" grant lets the combined work ship under

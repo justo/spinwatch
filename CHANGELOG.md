@@ -10,7 +10,7 @@ See [`docs/RELEASING.md`](docs/RELEASING.md) for how releases are cut.
 ## [Unreleased]
 
 ### Added
-- `LICENSE` (GPL-3.0-only) and `NOTICE` with smartmontools `drivedb.h`
+- `LICENSE` (GPL-3.0-or-later) and `NOTICE` with smartmontools `drivedb.h`
   attribution.
 - Dependency vulnerability scanning in CI (`govulncheck` for the probe,
   `bun pm audit` for the TypeScript workspace) and a Dependabot config.
