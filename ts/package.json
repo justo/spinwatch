@@ -1,6 +1,6 @@
 {
   "name": "spinwatch-workspace",
-  "license": "GPL-3.0-or-later",
+  "license": "GPL-3.0-only",
   "private": true,
   "workspaces": ["web", "frontend", "shared", "hdddb"]
 }

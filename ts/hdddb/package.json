@@ -1,6 +1,6 @@
 {
   "name": "@spinwatch/hdddb",
-  "license": "GPL-3.0-or-later",
+  "license": "GPL-3.0-only",
   "version": "0.0.0",
   "private": true,
   "type": "module",
