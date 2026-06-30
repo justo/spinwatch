@@ -25,7 +25,7 @@ tasks:
       - bun scripts/analyze-upstream.ts
 
   sync:
-    desc: Sync new HDD entries from upstream drivedb.h into data/hdddb.yaml
+    desc: Sync new HDD entries from upstream drivedb.h into data/hdddb.yaml (pass --drivedb-path <file>)
     dir: ts/hdddb
     cmds:
-      - bun scripts/sync-upstream.ts
+      - bun scripts/sync-upstream.ts {{.CLI_ARGS}}
