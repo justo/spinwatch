@@ -32,10 +32,18 @@ jobs:
         working-directory: ts
         run: bun install --frozen-lockfile
 
+      # sync-upstream.ts reads a local drivedb.h rather than fetching one, so
+      # pull the latest from upstream first. HEAD resolves to smartmontools'
+      # default branch, so this always tracks the newest published database.
+      - name: Fetch upstream drivedb.h
+        env:
+          DRIVEDB_URL: https://raw.githubusercontent.com/smartmontools/smartmontools/HEAD/smartmontools/drivedb.h
+        run: curl -fSL "$DRIVEDB_URL" -o "$RUNNER_TEMP/drivedb.h"
+
       # Pull upstream entries into data/hdddb.yaml, then regenerate + test so a
       # broken sync fails here rather than landing in a PR.
       - name: Sync upstream entries
-        run: task hdddb:sync
+        run: task hdddb:sync -- --drivedb-path "$RUNNER_TEMP/drivedb.h"
 
       - name: Build + test
         run: |
