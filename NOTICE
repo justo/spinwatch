@@ -11,18 +11,11 @@ SPDX-License-Identifier: GPL-3.0-only
 Third-party data and attributions
 ================================================================================
 
-smartmontools drive database (drivedb.h)
-----------------------------------------
-SpinWatch's HDD database (`ts/hdddb`) is seeded from model patterns in the
-smartmontools drive database, `drivedb.h`.
+smartmontools
+-------------
+SpinWatch uses the smartmontools drive database (`drivedb.h`).
 
     smartmontools — https://www.smartmontools.org/
     Copyright (C) 2002-2024 the smartmontools authors
     Licensed under the GNU General Public License, version 2 or later
     (GPL-2.0-or-later).
-
-Because SpinWatch incorporates data derived from this GPL-2.0-or-later source,
-the combined work must be distributed under a GPL-compatible license. The
-"or later" grant in smartmontools' license permits distributing the combined
-work under GPL-3.0, which SpinWatch adopts as GPL-3.0-only (see the LICENSE
-file).
