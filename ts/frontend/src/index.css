@@ -2036,6 +2036,30 @@ a:focus-visible {
 	color: var(--fg-3);
 	flex-shrink: 0;
 }
+.sw-alert.is-acked {
+	opacity: 0.55;
+}
+.sw-alert__ack {
+	flex-shrink: 0;
+	align-self: flex-start;
+	padding: 1px 6px;
+	font-size: 10px;
+	color: var(--fg-3);
+	background: transparent;
+	border: var(--border-1);
+	border-radius: var(--r-sm);
+	cursor: pointer;
+}
+.sw-alert__ack:hover {
+	color: var(--fg-1);
+	border-color: var(--fg-3);
+}
+.sw-alerts--empty {
+	padding: 16px 12px;
+	font-size: 11px;
+	color: var(--fg-3);
+	text-align: center;
+}
 
 /* ── Display options slide panel ─────────────────────── */
 .sw-config-overlay {

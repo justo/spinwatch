@@ -144,6 +144,30 @@ export type WakeCause = {
 	peak: number;
 };
 
+// Alerts (#116). Mirrors @spinwatch/shared's Alert; severity maps to the panel's
+// tone. An alert is active while cleared_at is null, acknowledged once acked_at
+// is set.
+export type AlertSeverity = 'alert' | 'warn' | 'info';
+
+export type Alert = {
+	id: number;
+	key: string;
+	rule: string;
+	severity: AlertSeverity;
+	title: string;
+	detail: string | null;
+	context: Record<string, unknown> | null;
+	raised_at: number;
+	updated_at: number;
+	acked_at: number | null;
+	cleared_at: number | null;
+};
+
+export type AlertsResponse = {
+	alerts: Alert[];
+	counts: { total: number; unacked: number };
+};
+
 export type ProbeLog = {
 	time: number;
 	level: string; // "DEBUG" | "INFO" | "WARN" | "ERROR"
@@ -235,6 +259,11 @@ export const api = {
 			body: JSON.stringify(patch),
 		}),
 	sleepDrive: (diskId: number) => request<{ ok: boolean }>(`/api/control/sleep/${diskId}`, { method: 'POST' }),
+	getAlerts: (params?: { include?: 'cleared' }) => {
+		const q = params?.include ? `?include=${params.include}` : '';
+		return request<AlertsResponse>(`/api/alerts${q}`);
+	},
+	ackAlert: (id: number) => request<{ ok: boolean }>(`/api/alerts/${id}/ack`, { method: 'POST' }),
 	getSystemInfo: () => request<SystemInfo>('/api/system'),
 	getLogs: (params?: { limit?: number; before?: number; level?: string; search?: string }) => {
 		const q = new URLSearchParams();

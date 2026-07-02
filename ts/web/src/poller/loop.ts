@@ -18,12 +18,14 @@ import { buildZfsAttributions } from './attribution/causes/zfs';
 import { buildTxgAttributions } from './attribution/causes/txg';
 import { buildJournalAttributions } from './attribution/causes/journal';
 import { startSampler, readContinuousConfig, type SamplerHandle } from './sampler';
+import { runAlertRules } from './alerts/engine';
 import { matchSpec, resolveTier } from '@spinwatch/hdddb';
 import {
 	registerDisk,
 	insertState,
 	insertWake,
 	getConfig,
+	raiseAlert,
 	startSession,
 	touchSession,
 	endSession,
@@ -32,6 +34,7 @@ import {
 	reconcileOpenIoSessions,
 	type WakeAttribution,
 } from '../db';
+import { getAlert } from '../db/queries/alerts';
 
 const DEFAULTS = {
 	pollIntervalSeconds: 30,
@@ -308,8 +311,24 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 					pool: d.pool ?? null,
 					serial: d.serial || null,
 				});
-				// TODO(alerts): surface as a user-facing alert once the alerts endpoint
-				// exists (frontend AlertList is still static placeholder data).
+				// Surface as a user-facing alert. Imperative (not rule-derived): the
+				// engine never clears it, so it persists until the operator restarts.
+				try {
+					const res = raiseAlert(opts.db, {
+						key: `topology_change:${pk}`,
+						rule: 'topology_change',
+						severity: 'alert',
+						title: `Pool monitoring stopped: ${d.pool ?? d.device}`,
+						detail: 'A drive changed identity under a live device path. Restart SpinWatch after resolving the hardware change.',
+						context: { pool: d.pool ?? null, device: d.device, serial: d.serial || null },
+					});
+					if ((res.created || res.changed) && res.id) {
+						const alert = getAlert(opts.db, res.id);
+						if (alert) opts.stream.emit('alert', alert);
+					}
+				} catch (e) {
+					log.warn('failed to raise topology-change alert', { err: errString(e) });
+				}
 				continue;
 			}
 
@@ -340,6 +359,14 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 
 		if (wakeMembers.length > 0) await handleWakes(wakeMembers, now, cfg);
+
+		// Re-evaluate alert rules against the freshly-updated state. Cheap SQL over
+		// the poll interval; only raises/clears (and their SSE events) on change.
+		try {
+			runAlertRules(opts.db, { stream: opts.stream, log });
+		} catch (e) {
+			log.warn('alert rule pass failed', { err: errString(e) });
+		}
 	};
 
 	// recordTransition persists a state change and emits it over SSE. Returns the

@@ -277,6 +277,47 @@ export const migrations: Migration[] = [
 			}
 		},
 	},
+	{
+		id: 11,
+		name: 'alerts system (issue #116)',
+		// User-facing alerts surfaced on the dashboard's Alerts panel. Two sources
+		// write here: the alerts engine (rule-derived, auto-raised/cleared) and code
+		// raising imperatively (e.g. a drive identity change under a live path). A
+		// stable `key` dedups a recurring condition to one row — re-firing bumps
+		// updated_at instead of inserting a duplicate. cleared_at IS NULL = active;
+		// acked_at IS NULL = unacknowledged.
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS alerts (
+          id         INTEGER PRIMARY KEY,
+          key        TEXT NOT NULL UNIQUE,
+          rule       TEXT NOT NULL,
+          severity   TEXT NOT NULL,
+          title      TEXT NOT NULL,
+          detail     TEXT,
+          context    TEXT,
+          raised_at  INTEGER NOT NULL DEFAULT (unixepoch()),
+          updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+          acked_at   INTEGER,
+          cleared_at INTEGER
+        )
+      `);
+			// The panel reads active alerts first; a partial index keeps that lookup
+			// off a full scan as cleared rows accumulate.
+			db.exec('CREATE INDEX IF NOT EXISTS idx_alerts_active ON alerts(raised_at DESC) WHERE cleared_at IS NULL');
+
+			// Tunables for the first rule (high wake frequency). Config-driven so a
+			// future Settings UI can expose them without touching rule code.
+			const cfg: [string, string][] = [
+				['alert_wake_freq_enabled', 'true'],
+				['alert_wake_freq_threshold', '100'],
+				['alert_wake_freq_window_seconds', '86400'],
+			];
+			for (const [k, v] of cfg) {
+				db.prepare('INSERT OR IGNORE INTO config (key, value, updated_at) VALUES (?, ?, unixepoch())').run(k, v);
+			}
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,
