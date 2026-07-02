@@ -31,4 +31,5 @@ go build ./cmd
 | `DEVICES` | — | Optional comma-separated allowlist |
 | `DEBUG_PORT` | — | Also serve full API on TCP if set |
 | `API_KEY` | — | Required on TCP port (Bearer / X-API-Key); /health exempt |
-| `LOG_LEVEL` | `debug` | Initial level only; change at runtime via `POST /loglevel?level=…` |
+| `LOG_LEVEL` | `info` | Initial level only; change at runtime via `POST /loglevel?level=…`. Set `debug` for per-event detail |
+| `LOG_THROTTLE_WINDOW` | `5s` | Window for collapsing bursts of identical log lines into one + `(suppressed N)`. `0`/invalid disables |
