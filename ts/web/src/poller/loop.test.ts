@@ -1,164 +1,210 @@
-import { describe, test, expect } from 'bun:test'
-import { openMemoryDb, registerDisk, insertState } from '../db'
-import { EventStream } from '../stream'
-import { startPoller } from './loop'
-import type { ProbeClient } from './probe-client'
+import { describe, test, expect } from 'bun:test';
+import { openMemoryDb, registerDisk, insertState } from '../db';
+import { EventStream } from '../stream';
+import { startPoller } from './loop';
+import type { ProbeClient } from './probe-client';
 
-const silent = { info() {}, warn() {}, error() {} }
+const silent = { info() {}, warn() {}, error() {} };
 
 // Minimal structural ProbeClient: enough for the loop to reach `started`.
 function fakeProbe(): ProbeClient {
-  return {
-    describe: () => 'fake',
-    drives: async () => [],
-    health: async () => ({
-      ok: true, watch_paths: [], event_buffer_size: 0,
-      event_buffer_capacity: 0, monitored_devices: [],
-    }),
-    eventsQuery: async () => [],
-    sleep: async () => {},
-  } as unknown as ProbeClient
+	return {
+		describe: () => 'fake',
+		drives: async () => [],
+		health: async () => ({
+			ok: true,
+			watch_paths: [],
+			event_buffer_size: 0,
+			event_buffer_capacity: 0,
+			monitored_devices: [],
+		}),
+		eventsQuery: async () => [],
+		sleep: async () => {},
+	} as unknown as ProbeClient;
 }
 
 describe('poller coverage sessions', () => {
-  test('opens a coverage session on start and ends it on stop', async () => {
-    const db = openMemoryDb()
-    const handle = startPoller({ db, stream: new EventStream(), probe: fakeProbe(), log: silent })
-    await handle.started
+	test('opens a coverage session on start and ends it on stop', async () => {
+		const db = openMemoryDb();
+		const handle = startPoller({ db, stream: new EventStream(), probe: fakeProbe(), log: silent });
+		await handle.started;
 
-    const open = db.prepare('SELECT id, ended_at FROM daemon_sessions').all() as
-      { id: number; ended_at: number | null }[]
-    expect(open).toHaveLength(1)
-    expect(open[0]!.ended_at).toBeNull()
+		const open = db.prepare('SELECT id, ended_at FROM daemon_sessions').all() as {
+			id: number;
+			ended_at: number | null;
+		}[];
+		expect(open).toHaveLength(1);
+		expect(open[0]!.ended_at).toBeNull();
 
-    await handle.stop()
-    const ended = db.prepare('SELECT ended_at FROM daemon_sessions WHERE id=?').get(open[0]!.id) as
-      { ended_at: number | null }
-    expect(ended.ended_at).not.toBeNull()
-  })
-})
+		await handle.stop();
+		const ended = db.prepare('SELECT ended_at FROM daemon_sessions WHERE id=?').get(open[0]!.id) as {
+			ended_at: number | null;
+		};
+		expect(ended.ended_at).not.toBeNull();
+	});
+});
 
 describe('poller topology safety', () => {
-  // A probe whose single device reports whatever serial the test currently has
-  // set — letting the test flip it after startup to simulate a drive hot-swapped
-  // into the same /dev/sda path while the loop runs.
-  function swappingProbe(serial: { current: string }): ProbeClient {
-    return {
-      describe: () => 'fake',
-      drives: async () => [{
-        device: '/dev/sda', pool: 'tank', model: 'WD', state: 'ACTIVE',
-        serial: serial.current,
-      }],
-      health: async () => ({
-        ok: true, watch_paths: [], event_buffer_size: 0,
-        event_buffer_capacity: 0, monitored_devices: [],
-      }),
-      eventsQuery: async () => [],
-      sleep: async () => {},
-    } as unknown as ProbeClient
-  }
+	// A probe whose single device reports whatever serial the test currently has
+	// set — letting the test flip it after startup to simulate a drive hot-swapped
+	// into the same /dev/sda path while the loop runs.
+	function swappingProbe(serial: { current: string }): ProbeClient {
+		return {
+			describe: () => 'fake',
+			drives: async () => [
+				{
+					device: '/dev/sda',
+					pool: 'tank',
+					model: 'WD',
+					state: 'ACTIVE',
+					serial: serial.current,
+				},
+			],
+			health: async () => ({
+				ok: true,
+				watch_paths: [],
+				event_buffer_size: 0,
+				event_buffer_capacity: 0,
+				monitored_devices: [],
+			}),
+			eventsQuery: async () => [],
+			sleep: async () => {},
+		} as unknown as ProbeClient;
+	}
 
-  test('abandons the pool and stops writing when a drive identity changes mid-session', async () => {
-    const db = openMemoryDb()
-    const errors: { msg: string; fields?: Record<string, unknown> }[] = []
-    const log = { info() {}, warn() {}, error: (msg: string, fields?: Record<string, unknown>) => { errors.push({ msg, fields }) } }
+	test('abandons the pool and stops writing when a drive identity changes mid-session', async () => {
+		const db = openMemoryDb();
+		const errors: { msg: string; fields?: Record<string, unknown> }[] = [];
+		const log = {
+			info() {},
+			warn() {},
+			error: (msg: string, fields?: Record<string, unknown>) => {
+				errors.push({ msg, fields });
+			},
+		};
 
-    const serial = { current: 'SERIAL_A' }
-    // 1s poll so the second (swapped) tick lands within the test window.
-    const handle = startPoller({ db, stream: new EventStream(), probe: swappingProbe(serial), log, intervalOverrideSeconds: 1 })
-    await handle.started  // first tick: SERIAL_A registered normally
+		const serial = { current: 'SERIAL_A' };
+		// 1s poll so the second (swapped) tick lands within the test window.
+		const handle = startPoller({
+			db,
+			stream: new EventStream(),
+			probe: swappingProbe(serial),
+			log,
+			intervalOverrideSeconds: 1,
+		});
+		await handle.started; // first tick: SERIAL_A registered normally
 
-    // After the baseline tick: one disk, one open membership.
-    expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1)
-    expect((db.prepare('SELECT serial FROM disks').get() as { serial: string }).serial).toBe('SERIAL_A')
+		// After the baseline tick: one disk, one open membership.
+		expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
+		expect((db.prepare('SELECT serial FROM disks').get() as { serial: string }).serial).toBe('SERIAL_A');
 
-    serial.current = 'SERIAL_B'                    // drive swapped under /dev/sda
-    await new Promise(r => setTimeout(r, 1_300))  // let the swapped tick fire
-    await handle.stop()
+		serial.current = 'SERIAL_B'; // drive swapped under /dev/sda
+		await new Promise(r => setTimeout(r, 1_300)); // let the swapped tick fire
+		await handle.stop();
 
-    // The swapped drive must NOT have been registered: still exactly one disk,
-    // one open membership for the path, and no states attributed to a phantom.
-    expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1)
-    expect((db.prepare('SELECT COUNT(*) AS n FROM pool_memberships WHERE device = ? AND left_at IS NULL').get('/dev/sda') as { n: number }).n).toBe(1)
+		// The swapped drive must NOT have been registered: still exactly one disk,
+		// one open membership for the path, and no states attributed to a phantom.
+		expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
+		expect(
+			(
+				db
+					.prepare('SELECT COUNT(*) AS n FROM pool_memberships WHERE device = ? AND left_at IS NULL')
+					.get('/dev/sda') as { n: number }
+			).n,
+		).toBe(1);
 
-    // The condition was logged at error level for the affected pool.
-    expect(errors.some(e => e.fields?.pool === 'tank')).toBe(true)
-  })
-})
+		// The condition was logged at error level for the affected pool.
+		expect(errors.some(e => e.fields?.pool === 'tank')).toBe(true);
+	});
+});
 
 describe('poller per-pool wake grouping (#23)', () => {
-  // Two drives in one pool that report the same power state, flipped together to
-  // simulate both members of a pool spinning up in a single poll tick.
-  function poolProbe(state: { current: string }): ProbeClient {
-    return {
-      describe: () => 'fake',
-      drives: async () => [
-        { device: '/dev/sda', pool: 'tank', model: 'WD', state: state.current, serial: 'S-A' },
-        { device: '/dev/sdb', pool: 'tank', model: 'WD', state: state.current, serial: 'S-B' },
-      ],
-      health: async () => ({
-        ok: true, watch_paths: [], event_buffer_size: 0,
-        event_buffer_capacity: 0, monitored_devices: [],
-      }),
-      eventsQuery: async () => [],
-      sleep: async () => {},
-    } as unknown as ProbeClient
-  }
+	// Two drives in one pool that report the same power state, flipped together to
+	// simulate both members of a pool spinning up in a single poll tick.
+	function poolProbe(state: { current: string }): ProbeClient {
+		return {
+			describe: () => 'fake',
+			drives: async () => [
+				{ device: '/dev/sda', pool: 'tank', model: 'WD', state: state.current, serial: 'S-A' },
+				{ device: '/dev/sdb', pool: 'tank', model: 'WD', state: state.current, serial: 'S-B' },
+			],
+			health: async () => ({
+				ok: true,
+				watch_paths: [],
+				event_buffer_size: 0,
+				event_buffer_capacity: 0,
+				monitored_devices: [],
+			}),
+			eventsQuery: async () => [],
+			sleep: async () => {},
+		} as unknown as ProbeClient;
+	}
 
-  test('two drives waking together in one tick form a single event with both members', async () => {
-    const db = openMemoryDb()
-    const state = { current: 'STANDBY_Z' }  // both asleep at first observation (no wake)
-    const handle = startPoller({
-      db, stream: new EventStream(), probe: poolProbe(state), log: silent, intervalOverrideSeconds: 1,
-    })
-    await handle.started
+	test('two drives waking together in one tick form a single event with both members', async () => {
+		const db = openMemoryDb();
+		const state = { current: 'STANDBY_Z' }; // both asleep at first observation (no wake)
+		const handle = startPoller({
+			db,
+			stream: new EventStream(),
+			probe: poolProbe(state),
+			log: silent,
+			intervalOverrideSeconds: 1,
+		});
+		await handle.started;
 
-    state.current = 'ACTIVE'                 // both spin up in the same tick → one pool wake
-    await new Promise(r => setTimeout(r, 1_300))
-    await handle.stop()
+		state.current = 'ACTIVE'; // both spin up in the same tick → one pool wake
+		await new Promise(r => setTimeout(r, 1_300));
+		await handle.stop();
 
-    const wakes = db.prepare('SELECT id, pool FROM wake_events').all() as { id: number; pool: string }[]
-    expect(wakes).toHaveLength(1)
-    expect(wakes[0]!.pool).toBe('tank')
-    const members = db.prepare('SELECT disk_id FROM wake_event_disks WHERE wake_event_id=?').all(wakes[0]!.id)
-    expect(members).toHaveLength(2)
-  })
-})
+		const wakes = db.prepare('SELECT id, pool FROM wake_events').all() as {
+			id: number;
+			pool: string;
+		}[];
+		expect(wakes).toHaveLength(1);
+		expect(wakes[0]!.pool).toBe('tank');
+		const members = db.prepare('SELECT disk_id FROM wake_event_disks WHERE wake_event_id=?').all(wakes[0]!.id);
+		expect(members).toHaveLength(2);
+	});
+});
 
 describe('poller retention prune', () => {
-  function setRetention(db: ReturnType<typeof openMemoryDb>, days: number): void {
-    db.prepare('UPDATE config SET value = ? WHERE key = ?').run(String(days), 'retention_days')
-  }
+	function setRetention(db: ReturnType<typeof openMemoryDb>, days: number): void {
+		db.prepare('UPDATE config SET value = ? WHERE key = ?').run(String(days), 'retention_days');
+	}
 
-  test('prunes records older than retention_days on start', async () => {
-    const db = openMemoryDb()
-    setRetention(db, 90)
-    registerDisk(db, { device: '/dev/sda', pool: 'tank' })
-    const now = Math.floor(Date.now() / 1000)
-    insertState(db, '/dev/sda', 'ACTIVE', 'spinning', now - 200 * 86_400) // older than 90d
-    insertState(db, '/dev/sda', 'IDLE_A', 'spinning', now - 1 * 86_400)   // recent
+	test('prunes records older than retention_days on start', async () => {
+		const db = openMemoryDb();
+		setRetention(db, 90);
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		const now = Math.floor(Date.now() / 1000);
+		insertState(db, '/dev/sda', 'ACTIVE', 'spinning', now - 200 * 86_400); // older than 90d
+		insertState(db, '/dev/sda', 'IDLE_A', 'spinning', now - 1 * 86_400); // recent
 
-    const handle = startPoller({ db, stream: new EventStream(), probe: fakeProbe(), log: silent })
-    await handle.started
-    await handle.stop()
+		const handle = startPoller({ db, stream: new EventStream(), probe: fakeProbe(), log: silent });
+		await handle.started;
+		await handle.stop();
 
-    const rows = db.prepare('SELECT recorded_at FROM disk_states').all() as { recorded_at: number }[]
-    expect(rows).toHaveLength(1)
-    expect(rows[0]!.recorded_at).toBe(now - 1 * 86_400)
-  })
+		const rows = db.prepare('SELECT recorded_at FROM disk_states').all() as {
+			recorded_at: number;
+		}[];
+		expect(rows).toHaveLength(1);
+		expect(rows[0]!.recorded_at).toBe(now - 1 * 86_400);
+	});
 
-  test('keeps everything when retention_days is 0 (the default)', async () => {
-    const db = openMemoryDb()
-    registerDisk(db, { device: '/dev/sda', pool: 'tank' })
-    const now = Math.floor(Date.now() / 1000)
-    insertState(db, '/dev/sda', 'ACTIVE', 'spinning', now - 200 * 86_400) // ancient, but kept forever
-    insertState(db, '/dev/sda', 'IDLE_A', 'spinning', now - 1 * 86_400)
+	test('keeps everything when retention_days is 0 (the default)', async () => {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		const now = Math.floor(Date.now() / 1000);
+		insertState(db, '/dev/sda', 'ACTIVE', 'spinning', now - 200 * 86_400); // ancient, but kept forever
+		insertState(db, '/dev/sda', 'IDLE_A', 'spinning', now - 1 * 86_400);
 
-    const handle = startPoller({ db, stream: new EventStream(), probe: fakeProbe(), log: silent })
-    await handle.started
-    await handle.stop()
+		const handle = startPoller({ db, stream: new EventStream(), probe: fakeProbe(), log: silent });
+		await handle.started;
+		await handle.stop();
 
-    const rows = db.prepare('SELECT recorded_at FROM disk_states').all() as { recorded_at: number }[]
-    expect(rows).toHaveLength(2)
-  })
-})
+		const rows = db.prepare('SELECT recorded_at FROM disk_states').all() as {
+			recorded_at: number;
+		}[];
+		expect(rows).toHaveLength(2);
+	});
+});

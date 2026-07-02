@@ -1,11 +1,11 @@
-import { Hono } from 'hono'
-import type { Database } from 'bun:sqlite'
-import { dumpTables } from '../../db/queries/debug'
+import { Hono } from 'hono';
+import type { Database } from 'bun:sqlite';
+import { dumpTables } from '../../db/queries/debug';
 
 export function debugRoutes(db: Database) {
-  const app = new Hono()
+	const app = new Hono();
 
-  app.get('/debug', c => c.json(dumpTables(db)))
+	app.get('/debug', c => c.json(dumpTables(db)));
 
-  return app
+	return app;
 }

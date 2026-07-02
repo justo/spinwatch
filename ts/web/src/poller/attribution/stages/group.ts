@@ -4,38 +4,38 @@
 // reads and writes and tracking the first/last time that identity was seen in
 // the window. Insertion order is preserved so the output is deterministic.
 
-import type { EnrichedEvent, AttributionGroup, PipelineContext } from '../pipeline'
+import type { EnrichedEvent, AttributionGroup, PipelineContext } from '../pipeline';
 
 export function group(events: EnrichedEvent[], _ctx: PipelineContext): AttributionGroup[] {
-  const groups = new Map<string, AttributionGroup>()
+	const groups = new Map<string, AttributionGroup>();
 
-  for (const e of events) {
-    const { process, containerId, containerName } = e.identity
-    const key = `${process}\x1f${containerId}\x1f${containerName}`
+	for (const e of events) {
+		const { process, containerId, containerName } = e.identity;
+		const key = `${process}\x1f${containerId}\x1f${containerName}`;
 
-    const existing = groups.get(key)
-    if (existing) {
-      if (e.op === 'read') existing.readCount++
-      else                 existing.writeCount++
-      if (e.atUnix < existing.firstUnix) existing.firstUnix = e.atUnix
-      if (e.atUnix > existing.lastUnix)  existing.lastUnix  = e.atUnix
-      if (existing.dataset === null)     existing.dataset   = e.dataset
-    } else {
-      groups.set(key, {
-        process_name:     process,
-        rawProcess:       e.rawProcess,
-        container_id:     containerId,
-        container_name:   containerName,
-        pid:              e.pid,
-        dataset:          e.dataset,
-        readCount:        e.op === 'read' ? 1 : 0,
-        writeCount:       e.op === 'read' ? 0 : 1,
-        firstUnix:        e.atUnix,
-        lastUnix:         e.atUnix,
-        enrichmentSource: e.enrichmentSource,
-      })
-    }
-  }
+		const existing = groups.get(key);
+		if (existing) {
+			if (e.op === 'read') existing.readCount++;
+			else existing.writeCount++;
+			if (e.atUnix < existing.firstUnix) existing.firstUnix = e.atUnix;
+			if (e.atUnix > existing.lastUnix) existing.lastUnix = e.atUnix;
+			if (existing.dataset === null) existing.dataset = e.dataset;
+		} else {
+			groups.set(key, {
+				process_name: process,
+				rawProcess: e.rawProcess,
+				container_id: containerId,
+				container_name: containerName,
+				pid: e.pid,
+				dataset: e.dataset,
+				readCount: e.op === 'read' ? 1 : 0,
+				writeCount: e.op === 'read' ? 0 : 1,
+				firstUnix: e.atUnix,
+				lastUnix: e.atUnix,
+				enrichmentSource: e.enrichmentSource,
+			});
+		}
+	}
 
-  return [...groups.values()]
+	return [...groups.values()];
 }
