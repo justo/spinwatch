@@ -41,6 +41,10 @@ const disks: { device: string; label: string; pool: string; model: string }[] = 
 ];
 for (const d of disks) registerDisk(db, { ...d, serial: d.label });
 
+// registerDisk stamps joined_at = now; backdate memberships to before the window
+// so the 24h state history isn't clamped out as pre-membership 'nodata'.
+db.prepare('UPDATE pool_memberships SET joined_at = ? WHERE left_at IS NULL').run(now - 25 * H);
+
 const st = (device: string, tier: 'spinning' | 'low_power' | 'sleep', raw: string, hoursAgo: number) =>
 	insertState(db, device, raw, tier, now - Math.round(hoursAgo * H));
 
@@ -51,8 +55,10 @@ st('/dev/sda', 'spinning', 'IDLE_B', 6); st('/dev/sda', 'sleep', 'STANDBY_Z', 5)
 // tank-2: healthy sleeper.
 st('/dev/sdb', 'spinning', 'IDLE_B', 24); st('/dev/sdb', 'sleep', 'STANDBY_Z', 23);
 st('/dev/sdb', 'spinning', 'IDLE_B', 11); st('/dev/sdb', 'sleep', 'STANDBY_Z', 10.5);
-// tank-3: busy — stays spinning.
-st('/dev/sdc', 'spinning', 'IDLE_B', 24);
+// tank-3: mostly spinning, sleeps twice — gives the collapsed pool bar some
+// windows where every drive is asleep.
+st('/dev/sdc', 'spinning', 'IDLE_B', 24); st('/dev/sdc', 'sleep', 'STANDBY_Z', 18);
+st('/dev/sdc', 'spinning', 'IDLE_B', 12); st('/dev/sdc', 'sleep', 'STANDBY_Z', 8); st('/dev/sdc', 'spinning', 'IDLE_B', 1);
 // backup-1: sleeps most of the day.
 st('/dev/sdd', 'spinning', 'IDLE_B', 24); st('/dev/sdd', 'sleep', 'STANDBY_Z', 20);
 st('/dev/sdd', 'spinning', 'IDLE_B', 3); st('/dev/sdd', 'sleep', 'STANDBY_Z', 2);
