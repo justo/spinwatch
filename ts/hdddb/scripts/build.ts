@@ -1,102 +1,103 @@
 // Reads data/hdddb.yaml and emits data/generated/hdddb.ts.
 // Run: bun scripts/build.ts  (from ts/hdddb/)
 
-import { readFileSync, writeFileSync, mkdirSync } from 'fs'
-import { resolve } from 'path'
-import { parse } from 'yaml'
+import { readFileSync, writeFileSync, mkdirSync } from 'fs';
+import { resolve } from 'path';
+import { parse } from 'yaml';
 
-const ROOT = resolve(import.meta.dir, '..')
-const YAML_PATH = resolve(ROOT, 'data/hdddb.yaml')
-const OUT_DIR = resolve(ROOT, 'data/generated')
-const OUT_PATH = resolve(OUT_DIR, 'hdddb.ts')
+const ROOT = resolve(import.meta.dir, '..');
+const YAML_PATH = resolve(ROOT, 'data/hdddb.yaml');
+const OUT_DIR = resolve(ROOT, 'data/generated');
+const OUT_PATH = resolve(OUT_DIR, 'hdddb.ts');
 
-const VALID_TIERS = new Set(['spinning', 'low_power', 'sleep'])
-const VALID_PMGMT = new Set(['apm', 'epc', 'both', 'unknown'])
-const VALID_SOURCES = new Set(['datasheet', 'measured', 'review', 'community'])
+const VALID_TIERS = new Set(['spinning', 'low_power', 'sleep']);
+const VALID_PMGMT = new Set(['apm', 'epc', 'both', 'unknown']);
+const VALID_SOURCES = new Set(['datasheet', 'measured', 'review', 'community']);
 const VALID_STATES = new Set([
-  'ACTIVE',
-  'IDLE',
-  'IDLE_A',
-  'IDLE_B',
-  'IDLE_C',
-  'STANDBY',
-  'STANDBY_Y',
-  'STANDBY_Z',
-  'SLEEP',
-  'UNKNOWN',
-])
+	'ACTIVE',
+	'IDLE',
+	'IDLE_A',
+	'IDLE_B',
+	'IDLE_C',
+	'STANDBY',
+	'STANDBY_Y',
+	'STANDBY_Z',
+	'SLEEP',
+	'UNKNOWN',
+]);
 
-type Raw = Record<string, unknown>
+type Raw = Record<string, unknown>;
 
 function assert(cond: boolean, msg: string): asserts cond {
-  if (!cond) throw new Error(msg)
+	if (!cond) throw new Error(msg);
 }
 
 function validateEntry(e: Raw, i: number): void {
-  const ctx = `entry[${i}] match=${JSON.stringify(e.match)}`
-  assert(typeof e.name === 'string', `${ctx}: missing name`)
-  assert(typeof e.match === 'string', `${ctx}: missing match`)
+	const ctx = `entry[${i}] match=${JSON.stringify(e.match)}`;
+	assert(typeof e.name === 'string', `${ctx}: missing name`);
+	assert(typeof e.match === 'string', `${ctx}: missing match`);
 
-  try {
-    new RegExp(e.match as string, 'i')
-  } catch {
-    throw new Error(`${ctx}: match regex is invalid: ${e.match}`)
-  }
+	try {
+		new RegExp(e.match as string, 'i');
+	} catch {
+		throw new Error(`${ctx}: match regex is invalid: ${e.match}`);
+	}
 
-  if (e.power_mgmt !== undefined)
-    assert(VALID_PMGMT.has(e.power_mgmt as string), `${ctx}: invalid power_mgmt '${e.power_mgmt}'`)
+	if (e.power_mgmt !== undefined)
+		assert(VALID_PMGMT.has(e.power_mgmt as string), `${ctx}: invalid power_mgmt '${e.power_mgmt}'`);
 
-  const states = e.states as Raw | undefined
-  if (states === undefined) return
-  assert(typeof states === 'object', `${ctx}: states must be an object`)
-  for (const [key, val] of Object.entries(states)) {
-    assert(VALID_STATES.has(key), `${ctx}: unknown state key '${key}'`)
-    const se = val as Raw
-    assert(VALID_TIERS.has(se.tier as string), `${ctx}.states.${key}: invalid tier '${se.tier}'`)
-    if (se.note !== undefined) assert(typeof se.note === 'string', `${ctx}.states.${key}: note must be string`)
-  }
+	const states = e.states as Raw | undefined;
+	if (states === undefined) return;
+	assert(typeof states === 'object', `${ctx}: states must be an object`);
+	for (const [key, val] of Object.entries(states)) {
+		assert(VALID_STATES.has(key), `${ctx}: unknown state key '${key}'`);
+		const se = val as Raw;
+		assert(VALID_TIERS.has(se.tier as string), `${ctx}.states.${key}: invalid tier '${se.tier}'`);
+		if (se.note !== undefined) assert(typeof se.note === 'string', `${ctx}.states.${key}: note must be string`);
+	}
 
-  if (e.notes !== undefined) assert(typeof e.notes === 'string', `${ctx}: notes must be string`)
+	if (e.notes !== undefined) assert(typeof e.notes === 'string', `${ctx}: notes must be string`);
 
-  if (e.variants !== undefined) {
-    assert(Array.isArray(e.variants), `${ctx}: variants must be array`)
-    for (const [vi, v] of (e.variants as Raw[]).entries()) {
-      const vctx = `${ctx}.variants[${vi}]`
-      assert(typeof v.match === 'string', `${vctx}: missing match`)
-      try {
-        new RegExp(v.match as string, 'i')
-      } catch {
-        throw new Error(`${vctx}: match regex is invalid: ${v.match}`)
-      }
-      if (v.rpm !== undefined) assert(typeof v.rpm === 'number', `${vctx}: rpm must be number`)
-      if (v.source !== undefined) assert(VALID_SOURCES.has(v.source as string), `${vctx}: invalid source '${v.source}'`)
-      if (v.wattage !== undefined) {
-        assert(typeof v.wattage === 'object', `${vctx}: wattage must be object`)
-        for (const [k, w] of Object.entries(v.wattage as Raw)) {
-          assert(VALID_STATES.has(k), `${vctx}.wattage: unknown state '${k}'`)
-          assert(typeof w === 'number', `${vctx}.wattage.${k}: must be number`)
-        }
-      }
-    }
-  }
+	if (e.variants !== undefined) {
+		assert(Array.isArray(e.variants), `${ctx}: variants must be array`);
+		for (const [vi, v] of (e.variants as Raw[]).entries()) {
+			const vctx = `${ctx}.variants[${vi}]`;
+			assert(typeof v.match === 'string', `${vctx}: missing match`);
+			try {
+				new RegExp(v.match as string, 'i');
+			} catch {
+				throw new Error(`${vctx}: match regex is invalid: ${v.match}`);
+			}
+			if (v.rpm !== undefined) assert(typeof v.rpm === 'number', `${vctx}: rpm must be number`);
+			if (v.source !== undefined)
+				assert(VALID_SOURCES.has(v.source as string), `${vctx}: invalid source '${v.source}'`);
+			if (v.wattage !== undefined) {
+				assert(typeof v.wattage === 'object', `${vctx}: wattage must be object`);
+				for (const [k, w] of Object.entries(v.wattage as Raw)) {
+					assert(VALID_STATES.has(k), `${vctx}.wattage: unknown state '${k}'`);
+					assert(typeof w === 'number', `${vctx}.wattage.${k}: must be number`);
+				}
+			}
+		}
+	}
 }
 
-const raw = readFileSync(YAML_PATH, 'utf8')
-const entries = parse(raw) as Raw[]
+const raw = readFileSync(YAML_PATH, 'utf8');
+const entries = parse(raw) as Raw[];
 
-assert(Array.isArray(entries) && entries.length > 0, 'hdddb.yaml must be a non-empty array')
-assert((entries.at(-1) as Raw)?.match === '.*', 'last entry must be the generic fallback with match: ".*"')
+assert(Array.isArray(entries) && entries.length > 0, 'hdddb.yaml must be a non-empty array');
+assert((entries.at(-1) as Raw)?.match === '.*', 'last entry must be the generic fallback with match: ".*"');
 
-for (const [i, entry] of entries.entries()) validateEntry(entry as Raw, i)
+for (const [i, entry] of entries.entries()) validateEntry(entry as Raw, i);
 
-mkdirSync(OUT_DIR, { recursive: true })
+mkdirSync(OUT_DIR, { recursive: true });
 
 const banner = [
-  '// DO NOT EDIT — generated by scripts/build.ts from data/hdddb.yaml.',
-  '// Run `bun scripts/build.ts` from ts/hdddb/ to regenerate.',
-  "import type { DriveSpec } from '@spinwatch/shared'",
-  '',
-].join('\n')
+	'// DO NOT EDIT — generated by scripts/build.ts from data/hdddb.yaml.',
+	'// Run `bun scripts/build.ts` from ts/hdddb/ to regenerate.',
+	"import type { DriveSpec } from '@spinwatch/shared'",
+	'',
+].join('\n');
 
-writeFileSync(OUT_PATH, `${banner}export const HDDDB: DriveSpec[] = ${JSON.stringify(entries, null, 2)}\n`)
-console.log(`hdddb: wrote ${entries.length} entries → data/generated/hdddb.ts`)
+writeFileSync(OUT_PATH, `${banner}export const HDDDB: DriveSpec[] = ${JSON.stringify(entries, null, 2)}\n`);
+console.log(`hdddb: wrote ${entries.length} entries → data/generated/hdddb.ts`);

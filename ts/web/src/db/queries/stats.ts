@@ -1,10 +1,10 @@
-import type { Database } from 'bun:sqlite'
+import type { Database } from 'bun:sqlite';
 
 // Dashboard summary: drive state counts and wake totals over rolling windows,
 // plus the single busiest waker (by distinct wake events) over the last 7 days.
 export function getStats(db: Database): Record<string, unknown> {
-  const stats = db
-    .prepare(`
+	const stats = db
+		.prepare(`
     SELECT
       (SELECT COUNT(*) FROM disks d JOIN pool_memberships pm ON pm.disk_id=d.id AND pm.left_at IS NULL
         WHERE (SELECT tier FROM disk_states WHERE disk_id=d.id ORDER BY recorded_at DESC LIMIT 1)='spinning')   AS drives_spinning,
@@ -16,37 +16,37 @@ export function getStats(db: Database): Record<string, unknown> {
       (SELECT COUNT(*) FROM wake_events WHERE woken_at>=unixepoch('now','-7 days'))       AS wakes_7d,
       (SELECT COUNT(*) FROM wake_events WHERE woken_at>=unixepoch('now','-30 days'))      AS wakes_30d
   `)
-    .get() as Record<string, number>
+		.get() as Record<string, number>;
 
-  // Count distinct wake events per container, not attribution rows.
-  const topWaker = db
-    .prepare(`
+	// Count distinct wake events per container, not attribution rows.
+	const topWaker = db
+		.prepare(`
     SELECT wa.container_name, COUNT(DISTINCT wa.wake_event_id) AS wake_count
     FROM wake_attributions wa
     JOIN wake_events we ON we.id=wa.wake_event_id
     WHERE we.woken_at>=unixepoch('now','-7 days') AND wa.container_name IS NOT NULL
     GROUP BY wa.container_name ORDER BY wake_count DESC LIMIT 1
   `)
-    .get() as { container_name: string; wake_count: number } | null
-  return { ...stats, top_waker_7d: topWaker }
+		.get() as { container_name: string; wake_count: number } | null;
+	return { ...stats, top_waker_7d: topWaker };
 }
 
 // Named ranges for the wake-causes card, in seconds.
 const CAUSE_RANGES: Record<string, number> = {
-  '24h': 86400,
-  '1w': 604800,
-  '1mo': 2592000,
-  '3mo': 7776000,
-}
+	'24h': 86400,
+	'1w': 604800,
+	'1mo': 2592000,
+	'3mo': 7776000,
+};
 
 // Top wake causes over a range: the primary attribution per wake, grouped by
 // (process, source). `wakes` counts wakes caused; `peak` is the busiest single
 // hour for that cause.
 export function getCauses(db: Database, range: string): unknown[] {
-  const seconds = CAUSE_RANGES[range] ?? CAUSE_RANGES['24h']!
-  const since = Math.floor(Date.now() / 1000) - seconds
-  return db
-    .prepare(`
+	const seconds = CAUSE_RANGES[range] ?? CAUSE_RANGES['24h']!;
+	const since = Math.floor(Date.now() / 1000) - seconds;
+	return db
+		.prepare(`
     WITH primary_wakes AS (
       SELECT wa.process_name AS process, wa.source AS source, we.woken_at AS woken_at
       FROM wake_attributions wa
@@ -64,5 +64,5 @@ export function getCauses(db: Database, range: string): unknown[] {
     ORDER BY wakes DESC
     LIMIT 12
   `)
-    .all(since)
+		.all(since);
 }

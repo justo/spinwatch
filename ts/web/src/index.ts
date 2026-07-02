@@ -1,53 +1,53 @@
-import { Hono } from 'hono'
-import { serveStatic } from 'hono/bun'
-import { openDb } from './db'
-import { apiRoutes } from './routes/api'
-import { authRoutes } from './routes/auth'
-import { initAuth, authMiddleware } from './auth'
-import { EventStream } from './stream'
-import { probeClientFromEnv } from './poller/probe-client'
-import { startPoller } from './poller/loop'
+import { Hono } from 'hono';
+import { serveStatic } from 'hono/bun';
+import { openDb } from './db';
+import { apiRoutes } from './routes/api';
+import { authRoutes } from './routes/auth';
+import { initAuth, authMiddleware } from './auth';
+import { EventStream } from './stream';
+import { probeClientFromEnv } from './poller/probe-client';
+import { startPoller } from './poller/loop';
 
-const db = openDb(process.env.DB_PATH ?? '/data/spinwatch.db')
-const stream = new EventStream()
+const db = openDb(process.env.DB_PATH ?? '/data/spinwatch.db');
+const stream = new EventStream();
 
-const probe = probeClientFromEnv()
+const probe = probeClientFromEnv();
 if (probe) {
-  const overrideRaw = process.env.POLL_INTERVAL_SECONDS
-  const override = overrideRaw ? parseInt(overrideRaw, 10) : 0
-  const handle = startPoller({
-    db,
-    stream,
-    probe,
-    intervalOverrideSeconds: Number.isFinite(override) && override > 0 ? override : undefined,
-  })
-  const shutdown = async () => {
-    await handle.stop()
-    process.exit(0)
-  }
-  process.on('SIGTERM', shutdown)
-  process.on('SIGINT', shutdown)
-  console.log(`spinwatch-web poller wired to probe: ${probe.describe()}`)
+	const overrideRaw = process.env.POLL_INTERVAL_SECONDS;
+	const override = overrideRaw ? parseInt(overrideRaw, 10) : 0;
+	const handle = startPoller({
+		db,
+		stream,
+		probe,
+		intervalOverrideSeconds: Number.isFinite(override) && override > 0 ? override : undefined,
+	});
+	const shutdown = async () => {
+		await handle.stop();
+		process.exit(0);
+	};
+	process.on('SIGTERM', shutdown);
+	process.on('SIGINT', shutdown);
+	console.log(`spinwatch-web poller wired to probe: ${probe.describe()}`);
 } else {
-  console.warn('PROBE_SOCKET / PROBE_TCP_URL not set — poll loop disabled (read-only mode)')
+	console.warn('PROBE_SOCKET / PROBE_TCP_URL not set — poll loop disabled (read-only mode)');
 }
 
-const auth = await initAuth()
+const auth = await initAuth();
 
-const app = new Hono()
-app.get('/health', c => c.text('ok'))
+const app = new Hono();
+app.get('/health', c => c.text('ok'));
 // Auth endpoints are public; everything else under /api requires a session
 // or API token (no-op when auth is disabled).
-app.route('/api/auth', authRoutes(auth))
-app.use('/api/*', authMiddleware(auth))
-app.route('/api', apiRoutes(db, stream, probe))
+app.route('/api/auth', authRoutes(auth));
+app.use('/api/*', authMiddleware(auth));
+app.route('/api', apiRoutes(db, stream, probe));
 // Static SPA assets stay public so the login page itself can load; the app
 // gates its own data behind /api/auth/status.
-app.use('*', serveStatic({ root: './public' }))
+app.use('*', serveStatic({ root: './public' }));
 // SPA fallback: serve index.html for any unmatched GET (browser navigation)
-app.get('*', () => new Response(Bun.file('./public/index.html')))
+app.get('*', () => new Response(Bun.file('./public/index.html')));
 
-const port = parseInt(process.env.PORT ?? '3000')
-console.log(`spinwatch-web listening on :${port}`)
+const port = parseInt(process.env.PORT ?? '3000');
+console.log(`spinwatch-web listening on :${port}`);
 
-export default { port, fetch: app.fetch }
+export default { port, fetch: app.fetch };

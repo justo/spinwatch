@@ -1,4 +1,4 @@
-import type { Database } from 'bun:sqlite'
+import type { Database } from 'bun:sqlite';
 
 // Wake events with primary attribution (highest-confidence, earliest-event per
 // wake) and the set of member drives that woke together for this pool wake
@@ -26,49 +26,49 @@ const WAKE_SELECT = `
              CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
              first_event_at ASC
     LIMIT 1
-  )`
+  )`;
 
 // Parse the aggregated member array into a real `disks` field on the response.
 function mapEvent(r: Record<string, unknown>) {
-  const { disks_json, ...rest } = r
-  return { ...rest, disks: disks_json ? JSON.parse(disks_json as string) : [] }
+	const { disks_json, ...rest } = r;
+	return { ...rest, disks: disks_json ? JSON.parse(disks_json as string) : [] };
 }
 
 // Wake events, newest-first, optionally filtered to a disk and/or time window.
 // `limit` is clamped to 500.
 export function listWakeEvents(
-  db: Database,
-  opts: { disk_id?: string; from?: string; to?: string; limit?: string },
+	db: Database,
+	opts: { disk_id?: string; from?: string; to?: string; limit?: string },
 ): unknown[] {
-  let q = WAKE_SELECT + ' WHERE 1=1'
-  const params: string[] = []
-  // Filter to wakes this disk was a member of (it may be one of several).
-  if (opts.disk_id) {
-    q += ' AND we.id IN (SELECT wake_event_id FROM wake_event_disks WHERE disk_id=?)'
-    params.push(opts.disk_id)
-  }
-  if (opts.from) {
-    q += ' AND we.woken_at>=?'
-    params.push(opts.from)
-  }
-  if (opts.to) {
-    q += ' AND we.woken_at<=?'
-    params.push(opts.to)
-  }
-  q += ` ORDER BY we.woken_at DESC LIMIT ${Math.min(parseInt(opts.limit ?? '50'), 500)}`
-  return (db.prepare(q).all(...params) as Record<string, unknown>[]).map(mapEvent)
+	let q = WAKE_SELECT + ' WHERE 1=1';
+	const params: string[] = [];
+	// Filter to wakes this disk was a member of (it may be one of several).
+	if (opts.disk_id) {
+		q += ' AND we.id IN (SELECT wake_event_id FROM wake_event_disks WHERE disk_id=?)';
+		params.push(opts.disk_id);
+	}
+	if (opts.from) {
+		q += ' AND we.woken_at>=?';
+		params.push(opts.from);
+	}
+	if (opts.to) {
+		q += ' AND we.woken_at<=?';
+		params.push(opts.to);
+	}
+	q += ` ORDER BY we.woken_at DESC LIMIT ${Math.min(parseInt(opts.limit ?? '50'), 500)}`;
+	return (db.prepare(q).all(...params) as Record<string, unknown>[]).map(mapEvent);
 }
 
 // A single wake event by id, or null.
 export function getWakeEvent(db: Database, id: string | number): unknown | null {
-  const event = db.prepare(WAKE_SELECT + ' WHERE we.id=?').get(id) as Record<string, unknown> | null
-  return event ? mapEvent(event) : null
+	const event = db.prepare(WAKE_SELECT + ' WHERE we.id=?').get(id) as Record<string, unknown> | null;
+	return event ? mapEvent(event) : null;
 }
 
 // All attribution rows for a wake, primary first then by confidence and activity.
 export function listAttributions(db: Database, eventId: string | number): unknown[] {
-  return db
-    .prepare(`
+	return db
+		.prepare(`
     SELECT id, process_name, pid, container_id, container_name, pool, source,
            read_count, write_count, first_event_at, last_event_at, confidence,
            raw_process_name, enrichment_source, dataset, detail, score, is_primary
@@ -78,5 +78,5 @@ export function listAttributions(db: Database, eventId: string | number): unknow
              CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
              read_count + write_count DESC
   `)
-    .all(eventId)
+		.all(eventId);
 }

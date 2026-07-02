@@ -11,48 +11,48 @@
 // false), so when the feature is off it does nothing but a cheap periodic
 // config check — behaviour and overhead are unchanged from before.
 
-import type { Database } from 'bun:sqlite'
-import type { ProbeClient, ProbeEvent } from './probe-client'
-import type { PipelineContext, EnrichedEvent } from './attribution/pipeline'
-import { normalize } from './attribution/stages/normalize'
-import { enrich } from './attribution/stages/enrich'
-import { group } from './attribution/stages/group'
-import { SessionTable, type PoolGroup } from './sessions'
-import { flushIoSessions, getConfig } from '../db'
+import type { Database } from 'bun:sqlite';
+import type { ProbeClient, ProbeEvent } from './probe-client';
+import type { PipelineContext, EnrichedEvent } from './attribution/pipeline';
+import { normalize } from './attribution/stages/normalize';
+import { enrich } from './attribution/stages/enrich';
+import { group } from './attribution/stages/group';
+import { SessionTable, type PoolGroup } from './sessions';
+import { flushIoSessions, getConfig } from '../db';
 
 type Logger = {
-  info: (msg: string, fields?: Record<string, unknown>) => void
-  warn: (msg: string, fields?: Record<string, unknown>) => void
-  error: (msg: string, fields?: Record<string, unknown>) => void
-}
+	info: (msg: string, fields?: Record<string, unknown>) => void;
+	warn: (msg: string, fields?: Record<string, unknown>) => void;
+	error: (msg: string, fields?: Record<string, unknown>) => void;
+};
 
 export type ContinuousConfig = {
-  enabled: boolean
-  sampleIntervalSeconds: number
-  sessionGapSeconds: number
-  retentionDays: number
-}
+	enabled: boolean;
+	sampleIntervalSeconds: number;
+	sessionGapSeconds: number;
+	retentionDays: number;
+};
 
 const DEFAULTS = {
-  sampleIntervalSeconds: 10,
-  sessionGapSeconds: 120,
-  retentionDays: 7,
-} as const
+	sampleIntervalSeconds: 10,
+	sessionGapSeconds: 120,
+	retentionDays: 7,
+} as const;
 
 // How often to re-check config while the feature is disabled. Coarse so an
 // off feature costs next to nothing; toggling on takes effect within this.
-const DISABLED_POLL_MS = 30_000
+const DISABLED_POLL_MS = 30_000;
 
-const EPOCH = new Date(0)
+const EPOCH = new Date(0);
 
 export function readContinuousConfig(db: Database): ContinuousConfig {
-  const raw = getConfig(db)
-  return {
-    enabled: raw.continuous_attribution_enabled === 'true',
-    sampleIntervalSeconds: parseIntOr(raw.continuous_sample_interval_seconds, DEFAULTS.sampleIntervalSeconds),
-    sessionGapSeconds: parseIntOr(raw.session_gap_seconds, DEFAULTS.sessionGapSeconds),
-    retentionDays: parseIntOr(raw.continuous_retention_days, DEFAULTS.retentionDays),
-  }
+	const raw = getConfig(db);
+	return {
+		enabled: raw.continuous_attribution_enabled === 'true',
+		sampleIntervalSeconds: parseIntOr(raw.continuous_sample_interval_seconds, DEFAULTS.sampleIntervalSeconds),
+		sessionGapSeconds: parseIntOr(raw.session_gap_seconds, DEFAULTS.sessionGapSeconds),
+		retentionDays: parseIntOr(raw.continuous_retention_days, DEFAULTS.retentionDays),
+	};
 }
 
 // buildPoolGroups turns a drain batch into per-(identity, pool) activity groups,
@@ -62,158 +62,158 @@ export function readContinuousConfig(db: Database): ContinuousConfig {
 // spreads IO across the whole vdev, so the pool is the right physical grain
 // (this records activity at the pool level, never per individual drive).
 export function buildPoolGroups(events: ProbeEvent[], mountTable: Record<string, string>): PoolGroup[] {
-  if (events.length === 0) return []
-  const ctx: PipelineContext = { wakeAt: EPOCH, windowSeconds: 0, pool: null, mountTable }
-  const enriched = enrich(normalize(events, ctx), ctx)
+	if (events.length === 0) return [];
+	const ctx: PipelineContext = { wakeAt: EPOCH, windowSeconds: 0, pool: null, mountTable };
+	const enriched = enrich(normalize(events, ctx), ctx);
 
-  const byPool = new Map<string, EnrichedEvent[]>()
-  for (const e of enriched) {
-    const pool = e.dataset ? e.dataset.split('/')[0]! : null
-    if (!pool) continue
-    const list = byPool.get(pool)
-    if (list) list.push(e)
-    else byPool.set(pool, [e])
-  }
+	const byPool = new Map<string, EnrichedEvent[]>();
+	for (const e of enriched) {
+		const pool = e.dataset ? e.dataset.split('/')[0]! : null;
+		if (!pool) continue;
+		const list = byPool.get(pool);
+		if (list) list.push(e);
+		else byPool.set(pool, [e]);
+	}
 
-  const out: PoolGroup[] = []
-  for (const [pool, evs] of byPool) {
-    for (const g of group(evs, ctx)) out.push({ ...g, pool })
-  }
-  return out
+	const out: PoolGroup[] = [];
+	for (const [pool, evs] of byPool) {
+		for (const g of group(evs, ctx)) out.push({ ...g, pool });
+	}
+	return out;
 }
 
 export type SamplerOptions = {
-  db: Database
-  probe: ProbeClient
-  signal: AbortSignal
-  watchPaths: () => string[]
-  mountTable: () => Record<string, string>
-  log: Logger
-}
+	db: Database;
+	probe: ProbeClient;
+	signal: AbortSignal;
+	watchPaths: () => string[];
+	mountTable: () => Record<string, string>;
+	log: Logger;
+};
 
-export type SamplerHandle = { stop: () => void }
+export type SamplerHandle = { stop: () => void };
 
 export function startSampler(opts: SamplerOptions): SamplerHandle {
-  const { db, probe, signal, log } = opts
+	const { db, probe, signal, log } = opts;
 
-  let timer: ReturnType<typeof setTimeout> | null = null
-  let stopped = false
-  let table: SessionTable | null = null
-  let cursor = 0
-  let dropped = 0
+	let timer: ReturnType<typeof setTimeout> | null = null;
+	let stopped = false;
+	let table: SessionTable | null = null;
+	let cursor = 0;
+	let dropped = 0;
 
-  // finalizeLive closes any live sessions and flushes them, then tears down the
-  // table. Used when the feature is toggled off and on graceful stop, so no
-  // session is left dangling open in memory.
-  const finalizeLive = () => {
-    if (!table) return
-    const closed = table.finalizeAll()
-    try {
-      flushIoSessions(db, closed)
-    } catch (e) {
-      log.warn('io_sessions final flush failed', { err: errString(e) })
-    }
-    table = null
-    cursor = 0
-  }
+	// finalizeLive closes any live sessions and flushes them, then tears down the
+	// table. Used when the feature is toggled off and on graceful stop, so no
+	// session is left dangling open in memory.
+	const finalizeLive = () => {
+		if (!table) return;
+		const closed = table.finalizeAll();
+		try {
+			flushIoSessions(db, closed);
+		} catch (e) {
+			log.warn('io_sessions final flush failed', { err: errString(e) });
+		}
+		table = null;
+		cursor = 0;
+	};
 
-  const schedule = (ms: number) => {
-    if (stopped) return
-    timer = setTimeout(() => {
-      void tick()
-    }, ms)
-  }
+	const schedule = (ms: number) => {
+		if (stopped) return;
+		timer = setTimeout(() => {
+			void tick();
+		}, ms);
+	};
 
-  const tick = async () => {
-    if (stopped) return
-    const cfg = readContinuousConfig(db)
+	const tick = async () => {
+		if (stopped) return;
+		const cfg = readContinuousConfig(db);
 
-    if (!cfg.enabled) {
-      if (table) {
-        log.info('continuous attribution disabled; finalizing sessions', {
-          open: table.openCount(),
-        })
-        finalizeLive()
-      }
-      schedule(DISABLED_POLL_MS)
-      return
-    }
+		if (!cfg.enabled) {
+			if (table) {
+				log.info('continuous attribution disabled; finalizing sessions', {
+					open: table.openCount(),
+				});
+				finalizeLive();
+			}
+			schedule(DISABLED_POLL_MS);
+			return;
+		}
 
-    // First enabled tick (cold start or just toggled on): prime the cursor to
-    // the current buffer head and discard the backlog, so we attribute activity
-    // from "on" forward rather than replaying the whole ring buffer at once.
-    if (!table) {
-      try {
-        const primed = await probe.eventsDrain(0, opts.watchPaths(), signal)
-        cursor = primed.next_seq
-        dropped = primed.dropped
-      } catch (e) {
-        if (!signal.aborted) log.warn('continuous priming drain failed; will retry', { err: errString(e) })
-        schedule(cfg.sampleIntervalSeconds * 1_000)
-        return
-      }
-      table = new SessionTable(cfg.sessionGapSeconds, cfg.sampleIntervalSeconds)
-      log.info('continuous attribution enabled', {
-        cursor,
-        gap_seconds: cfg.sessionGapSeconds,
-        interval_seconds: cfg.sampleIntervalSeconds,
-      })
-      schedule(cfg.sampleIntervalSeconds * 1_000)
-      return
-    }
+		// First enabled tick (cold start or just toggled on): prime the cursor to
+		// the current buffer head and discard the backlog, so we attribute activity
+		// from "on" forward rather than replaying the whole ring buffer at once.
+		if (!table) {
+			try {
+				const primed = await probe.eventsDrain(0, opts.watchPaths(), signal);
+				cursor = primed.next_seq;
+				dropped = primed.dropped;
+			} catch (e) {
+				if (!signal.aborted) log.warn('continuous priming drain failed; will retry', { err: errString(e) });
+				schedule(cfg.sampleIntervalSeconds * 1_000);
+				return;
+			}
+			table = new SessionTable(cfg.sessionGapSeconds, cfg.sampleIntervalSeconds);
+			log.info('continuous attribution enabled', {
+				cursor,
+				gap_seconds: cfg.sessionGapSeconds,
+				interval_seconds: cfg.sampleIntervalSeconds,
+			});
+			schedule(cfg.sampleIntervalSeconds * 1_000);
+			return;
+		}
 
-    // Steady state: drain new events, sessionize, flush only what changed.
-    let result
-    try {
-      result = await probe.eventsDrain(cursor, opts.watchPaths(), signal)
-    } catch (e) {
-      if (!signal.aborted) log.warn('continuous drain failed; skipping tick', { err: errString(e) })
-      schedule(cfg.sampleIntervalSeconds * 1_000)
-      return
-    }
-    cursor = result.next_seq
-    if (result.dropped > dropped) {
-      log.warn('probe event buffer overflowed; some continuous activity was lost', {
-        dropped: result.dropped,
-        since_last: result.dropped - dropped,
-      })
-      dropped = result.dropped
-    }
+		// Steady state: drain new events, sessionize, flush only what changed.
+		let result;
+		try {
+			result = await probe.eventsDrain(cursor, opts.watchPaths(), signal);
+		} catch (e) {
+			if (!signal.aborted) log.warn('continuous drain failed; skipping tick', { err: errString(e) });
+			schedule(cfg.sampleIntervalSeconds * 1_000);
+			return;
+		}
+		cursor = result.next_seq;
+		if (result.dropped > dropped) {
+			log.warn('probe event buffer overflowed; some continuous activity was lost', {
+				dropped: result.dropped,
+				since_last: result.dropped - dropped,
+			});
+			dropped = result.dropped;
+		}
 
-    const nowUnix = Math.floor(Date.now() / 1_000)
-    const groups = buildPoolGroups(result.events, opts.mountTable())
-    const dirty = table.ingest(groups, nowUnix)
-    if (dirty.length > 0) {
-      try {
-        flushIoSessions(db, dirty)
-      } catch (e) {
-        log.warn('io_sessions flush failed', { err: errString(e) })
-      }
-    }
+		const nowUnix = Math.floor(Date.now() / 1_000);
+		const groups = buildPoolGroups(result.events, opts.mountTable());
+		const dirty = table.ingest(groups, nowUnix);
+		if (dirty.length > 0) {
+			try {
+				flushIoSessions(db, dirty);
+			} catch (e) {
+				log.warn('io_sessions flush failed', { err: errString(e) });
+			}
+		}
 
-    schedule(cfg.sampleIntervalSeconds * 1_000)
-  }
+		schedule(cfg.sampleIntervalSeconds * 1_000);
+	};
 
-  void tick()
+	void tick();
 
-  return {
-    stop: () => {
-      if (stopped) return
-      stopped = true
-      if (timer) clearTimeout(timer)
-      timer = null
-      finalizeLive()
-    },
-  }
+	return {
+		stop: () => {
+			if (stopped) return;
+			stopped = true;
+			if (timer) clearTimeout(timer);
+			timer = null;
+			finalizeLive();
+		},
+	};
 }
 
 function parseIntOr(v: string | undefined, fallback: number): number {
-  if (!v) return fallback
-  const n = parseInt(v, 10)
-  return Number.isFinite(n) && n > 0 ? n : fallback
+	if (!v) return fallback;
+	const n = parseInt(v, 10);
+	return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
 function errString(e: unknown): string {
-  if (e instanceof Error) return e.message
-  return String(e)
+	if (e instanceof Error) return e.message;
+	return String(e);
 }

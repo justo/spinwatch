@@ -9,570 +9,570 @@
 //   4. heartbeat loop: stamp daemon_status.last_ping at ping_interval_seconds
 //   5. on stop(): clear all timers; in-flight requests are aborted
 
-import type { Database } from 'bun:sqlite'
-import type { EventStream } from '../stream'
-import type { ProbeClient, Drive } from './probe-client'
-import { StateTracker, isSleep, type Transition } from './state-machine'
-import { buildAttributions, selectPrimary } from './attribution'
-import { buildZfsAttributions } from './attribution/causes/zfs'
-import { buildTxgAttributions } from './attribution/causes/txg'
-import { buildJournalAttributions } from './attribution/causes/journal'
-import { startSampler, readContinuousConfig, type SamplerHandle } from './sampler'
-import { matchSpec, resolveTier } from '@spinwatch/hdddb'
+import type { Database } from 'bun:sqlite';
+import type { EventStream } from '../stream';
+import type { ProbeClient, Drive } from './probe-client';
+import { StateTracker, isSleep, type Transition } from './state-machine';
+import { buildAttributions, selectPrimary } from './attribution';
+import { buildZfsAttributions } from './attribution/causes/zfs';
+import { buildTxgAttributions } from './attribution/causes/txg';
+import { buildJournalAttributions } from './attribution/causes/journal';
+import { startSampler, readContinuousConfig, type SamplerHandle } from './sampler';
+import { matchSpec, resolveTier } from '@spinwatch/hdddb';
 import {
-  registerDisk,
-  insertState,
-  insertWake,
-  getConfig,
-  startSession,
-  touchSession,
-  endSession,
-  pruneRetention,
-  pruneIoSessions,
-  reconcileOpenIoSessions,
-  type WakeAttribution,
-} from '../db'
+	registerDisk,
+	insertState,
+	insertWake,
+	getConfig,
+	startSession,
+	touchSession,
+	endSession,
+	pruneRetention,
+	pruneIoSessions,
+	reconcileOpenIoSessions,
+	type WakeAttribution,
+} from '../db';
 
 const DEFAULTS = {
-  pollIntervalSeconds: 30,
-  pingIntervalSeconds: 5,
-  attributionWindowSeconds: 30,
-  attributionHighThresholdSeconds: 2,
-  retentionDays: 0, // 0 = keep forever (no pruning)
-  fatraceEnabled: true,
-} as const
+	pollIntervalSeconds: 30,
+	pingIntervalSeconds: 5,
+	attributionWindowSeconds: 30,
+	attributionHighThresholdSeconds: 2,
+	retentionDays: 0, // 0 = keep forever (no pruning)
+	fatraceEnabled: true,
+} as const;
 
-const PROBE_READY_MIN_BACKOFF_MS = 1_000
-const PROBE_READY_MAX_BACKOFF_MS = 30_000
+const PROBE_READY_MIN_BACKOFF_MS = 1_000;
+const PROBE_READY_MAX_BACKOFF_MS = 30_000;
 
 // How often the retention prune runs. Daily is ample — retention is measured in
 // days, so a finer cadence would only add churn.
-const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1_000
+const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1_000;
 
 type Config = {
-  pollIntervalSeconds: number
-  pingIntervalSeconds: number
-  attributionWindowSeconds: number
-  attributionHighThresholdSeconds: number
-  retentionDays: number
-  fatraceEnabled: boolean
-}
+	pollIntervalSeconds: number;
+	pingIntervalSeconds: number;
+	attributionWindowSeconds: number;
+	attributionHighThresholdSeconds: number;
+	retentionDays: number;
+	fatraceEnabled: boolean;
+};
 
 // A wake transition collected during a tick, before grouping. `pool` is carried
 // so the group can attribute once (attribution is pool-scoped) and record the
 // drive as a member of that pool's wake.
-type WakeMember = { device: string; pool: string | null; diskId: number }
+type WakeMember = { device: string; pool: string | null; diskId: number };
 
 type Logger = {
-  info: (msg: string, fields?: Record<string, unknown>) => void
-  warn: (msg: string, fields?: Record<string, unknown>) => void
-  error: (msg: string, fields?: Record<string, unknown>) => void
-}
+	info: (msg: string, fields?: Record<string, unknown>) => void;
+	warn: (msg: string, fields?: Record<string, unknown>) => void;
+	error: (msg: string, fields?: Record<string, unknown>) => void;
+};
 
 const defaultLogger: Logger = {
-  info: (m, f) => console.log(JSON.stringify({ level: 'info', msg: m, ...f })),
-  warn: (m, f) => console.log(JSON.stringify({ level: 'warn', msg: m, ...f })),
-  error: (m, f) => console.log(JSON.stringify({ level: 'error', msg: m, ...f })),
-}
+	info: (m, f) => console.log(JSON.stringify({ level: 'info', msg: m, ...f })),
+	warn: (m, f) => console.log(JSON.stringify({ level: 'warn', msg: m, ...f })),
+	error: (m, f) => console.log(JSON.stringify({ level: 'error', msg: m, ...f })),
+};
 
 export type PollerOptions = {
-  db: Database
-  stream: EventStream
-  probe: ProbeClient
-  // POLL_INTERVAL_SECONDS env override; 0/undef = use DB config.
-  intervalOverrideSeconds?: number
-  log?: Logger
-}
+	db: Database;
+	stream: EventStream;
+	probe: ProbeClient;
+	// POLL_INTERVAL_SECONDS env override; 0/undef = use DB config.
+	intervalOverrideSeconds?: number;
+	log?: Logger;
+};
 
 export type PollerHandle = {
-  stop: () => Promise<void>
-  started: Promise<void> // resolves once the probe is ready and the first tick completes
-}
+	stop: () => Promise<void>;
+	started: Promise<void>; // resolves once the probe is ready and the first tick completes
+};
 
 export function startPoller(opts: PollerOptions): PollerHandle {
-  const log = opts.log ?? defaultLogger
+	const log = opts.log ?? defaultLogger;
 
-  const ac = new AbortController()
-  const tracker = new StateTracker()
+	const ac = new AbortController();
+	const tracker = new StateTracker();
 
-  let pollTimer: ReturnType<typeof setTimeout> | null = null
-  let pingTimer: ReturnType<typeof setInterval> | null = null
-  let pruneTimer: ReturnType<typeof setInterval> | null = null
-  let stopped = false
-  let watchPaths: string[] = []
-  let mountTable: Record<string, string> = {}
-  let sampler: SamplerHandle | null = null
-  // Pools abandoned after a topology change was detected mid-session (a drive
-  // swapped under a live device path). Once a pool is here we stop writing any
-  // of its devices' state until the app is restarted — the supported recovery
-  // for pool changes (see #80/#81). Keyed by pool name, or `dev:<path>` for
-  // pool-less (allowlist) devices.
-  const abandonedPools = new Set<string>()
-  // Coverage session for this poll-loop lifetime. Opened once the probe is
-  // reachable and we begin observing; the heartbeat keeps last_seen_at fresh so
-  // a hard kill still bounds coverage to within one ping interval. See #61.
-  let sessionId: number | null = null
+	let pollTimer: ReturnType<typeof setTimeout> | null = null;
+	let pingTimer: ReturnType<typeof setInterval> | null = null;
+	let pruneTimer: ReturnType<typeof setInterval> | null = null;
+	let stopped = false;
+	let watchPaths: string[] = [];
+	let mountTable: Record<string, string> = {};
+	let sampler: SamplerHandle | null = null;
+	// Pools abandoned after a topology change was detected mid-session (a drive
+	// swapped under a live device path). Once a pool is here we stop writing any
+	// of its devices' state until the app is restarted — the supported recovery
+	// for pool changes (see #80/#81). Keyed by pool name, or `dev:<path>` for
+	// pool-less (allowlist) devices.
+	const abandonedPools = new Set<string>();
+	// Coverage session for this poll-loop lifetime. Opened once the probe is
+	// reachable and we begin observing; the heartbeat keeps last_seen_at fresh so
+	// a hard kill still bounds coverage to within one ping interval. See #61.
+	let sessionId: number | null = null;
 
-  let startedResolve!: () => void
-  let startedReject!: (e: unknown) => void
-  const started = new Promise<void>((res, rej) => {
-    startedResolve = res
-    startedReject = rej
-  })
+	let startedResolve!: () => void;
+	let startedReject!: (e: unknown) => void;
+	const started = new Promise<void>((res, rej) => {
+		startedResolve = res;
+		startedReject = rej;
+	});
 
-  const start = async () => {
-    try {
-      await waitForProbe(opts.probe, ac.signal, log)
-      if (ac.signal.aborted) return
+	const start = async () => {
+		try {
+			await waitForProbe(opts.probe, ac.signal, log);
+			if (ac.signal.aborted) return;
 
-      // Fetch watch_paths up front. These constrain /events/query to ZFS mount
-      // points so attribution doesn't leak unrelated filesystem activity.
-      try {
-        const health = await opts.probe.health(ac.signal)
-        watchPaths = health.watch_paths ?? []
-        mountTable = health.mount_table ?? {}
-        log.info('probe watch paths', {
-          paths: watchPaths,
-          datasets: Object.keys(mountTable).length,
-        })
-      } catch (e) {
-        log.warn('probe /health failed at startup; attribution may be limited', {
-          err: errString(e),
-        })
-      }
+			// Fetch watch_paths up front. These constrain /events/query to ZFS mount
+			// points so attribution doesn't leak unrelated filesystem activity.
+			try {
+				const health = await opts.probe.health(ac.signal);
+				watchPaths = health.watch_paths ?? [];
+				mountTable = health.mount_table ?? {};
+				log.info('probe watch paths', {
+					paths: watchPaths,
+					datasets: Object.keys(mountTable).length,
+				});
+			} catch (e) {
+				log.warn('probe /health failed at startup; attribution may be limited', {
+					err: errString(e),
+				});
+			}
 
-      // First tick runs immediately so initial state is recorded without
-      // waiting a full interval.
-      await tick()
+			// First tick runs immediately so initial state is recorded without
+			// waiting a full interval.
+			await tick();
 
-      // Open the coverage session now that we're observing. The first-tick
-      // state rows above sit inside this session's window.
-      sessionId = startSession(opts.db)
+			// Open the coverage session now that we're observing. The first-tick
+			// state rows above sit inside this session's window.
+			sessionId = startSession(opts.db);
 
-      startedResolve()
+			startedResolve();
 
-      // Finalize any io_sessions left open by an unclean shutdown before the
-      // sampler opens new ones (issue #84 crash safety).
-      try {
-        const finalized = reconcileOpenIoSessions(opts.db)
-        if (finalized > 0) log.info('finalized dangling io_sessions on restart', { count: finalized })
-      } catch (e) {
-        log.warn('io_sessions reconcile failed', { err: errString(e) })
-      }
+			// Finalize any io_sessions left open by an unclean shutdown before the
+			// sampler opens new ones (issue #84 crash safety).
+			try {
+				const finalized = reconcileOpenIoSessions(opts.db);
+				if (finalized > 0) log.info('finalized dangling io_sessions on restart', { count: finalized });
+			} catch (e) {
+				log.warn('io_sessions reconcile failed', { err: errString(e) });
+			}
 
-      // Continuous IO attribution runs on its own cadence beside the poll loop,
-      // gated on continuous_attribution_enabled (default off).
-      sampler = startSampler({
-        db: opts.db,
-        probe: opts.probe,
-        signal: ac.signal,
-        watchPaths: () => watchPaths,
-        mountTable: () => mountTable,
-        log,
-      })
+			// Continuous IO attribution runs on its own cadence beside the poll loop,
+			// gated on continuous_attribution_enabled (default off).
+			sampler = startSampler({
+				db: opts.db,
+				probe: opts.probe,
+				signal: ac.signal,
+				watchPaths: () => watchPaths,
+				mountTable: () => mountTable,
+				log,
+			});
 
-      schedulePoll()
-      schedulePing()
-      schedulePrune()
-    } catch (e) {
-      startedReject(e)
-    }
-  }
+			schedulePoll();
+			schedulePing();
+			schedulePrune();
+		} catch (e) {
+			startedReject(e);
+		}
+	};
 
-  const schedulePoll = () => {
-    if (stopped) return
-    const cfg = readConfig(opts.db)
-    const intervalSec =
-      opts.intervalOverrideSeconds && opts.intervalOverrideSeconds > 0
-        ? opts.intervalOverrideSeconds
-        : cfg.pollIntervalSeconds
-    pollTimer = setTimeout(async () => {
-      await tick()
-      schedulePoll()
-    }, intervalSec * 1_000)
-  }
+	const schedulePoll = () => {
+		if (stopped) return;
+		const cfg = readConfig(opts.db);
+		const intervalSec =
+			opts.intervalOverrideSeconds && opts.intervalOverrideSeconds > 0
+				? opts.intervalOverrideSeconds
+				: cfg.pollIntervalSeconds;
+		pollTimer = setTimeout(async () => {
+			await tick();
+			schedulePoll();
+		}, intervalSec * 1_000);
+	};
 
-  const schedulePing = () => {
-    const cfg = readConfig(opts.db)
-    const stamp = () => {
-      try {
-        opts.db
-          .prepare(`
+	const schedulePing = () => {
+		const cfg = readConfig(opts.db);
+		const stamp = () => {
+			try {
+				opts.db
+					.prepare(`
           INSERT INTO daemon_status (id, last_ping) VALUES (1, unixepoch())
           ON CONFLICT(id) DO UPDATE SET last_ping = excluded.last_ping
         `)
-          .run()
-        // Surface effective fatrace state so the Dashboard's pool-mount alert
-        // matches the daemon's old behaviour (null = disabled, [] = enabled but
-        // no pools, [...] = enabled with paths).
-        const cur = readConfig(opts.db)
-        const effectivePaths: string[] | null = cur.fatraceEnabled ? watchPaths : null
-        opts.db
-          .prepare(`
+					.run();
+				// Surface effective fatrace state so the Dashboard's pool-mount alert
+				// matches the daemon's old behaviour (null = disabled, [] = enabled but
+				// no pools, [...] = enabled with paths).
+				const cur = readConfig(opts.db);
+				const effectivePaths: string[] | null = cur.fatraceEnabled ? watchPaths : null;
+				opts.db
+					.prepare(`
           INSERT INTO config (key, value, updated_at)
           VALUES ('daemon_fatrace_paths', ?, unixepoch())
           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
         `)
-          .run(JSON.stringify(effectivePaths))
-        // Keep the coverage session's last_seen_at fresh; this is what bounds a
-        // gap after a hard kill (no graceful endSession runs).
-        if (sessionId !== null) touchSession(opts.db, sessionId)
-      } catch (e) {
-        log.warn('heartbeat write failed', { err: errString(e) })
-      }
-    }
-    stamp() // immediate stamp on start
-    pingTimer = setInterval(stamp, cfg.pingIntervalSeconds * 1_000)
-  }
+					.run(JSON.stringify(effectivePaths));
+				// Keep the coverage session's last_seen_at fresh; this is what bounds a
+				// gap after a hard kill (no graceful endSession runs).
+				if (sessionId !== null) touchSession(opts.db, sessionId);
+			} catch (e) {
+				log.warn('heartbeat write failed', { err: errString(e) });
+			}
+		};
+		stamp(); // immediate stamp on start
+		pingTimer = setInterval(stamp, cfg.pingIntervalSeconds * 1_000);
+	};
 
-  // Enforce data retention: drop disk_states/wake_events older than
-  // retention_days. Runs once on start (to catch a backlog after downtime) then
-  // daily. Pruning is best-effort — a failure is logged and retried next tick.
-  const schedulePrune = () => {
-    const prune = () => {
-      const { retentionDays } = readConfig(opts.db)
-      try {
-        const { states, wakes } = pruneRetention(opts.db, retentionDays)
-        if (states > 0 || wakes > 0) {
-          log.info('pruned expired records', {
-            retention_days: retentionDays,
-            disk_states: states,
-            wake_events: wakes,
-          })
-        }
-      } catch (e) {
-        log.warn('retention prune failed', { err: errString(e) })
-      }
-      // io_sessions carry their own (shorter) retention — dense, diagnostic data.
-      try {
-        const { retentionDays: contDays } = readContinuousConfig(opts.db)
-        const sessions = pruneIoSessions(opts.db, contDays)
-        if (sessions > 0) {
-          log.info('pruned expired io_sessions', {
-            retention_days: contDays,
-            io_sessions: sessions,
-          })
-        }
-      } catch (e) {
-        log.warn('io_sessions prune failed', { err: errString(e) })
-      }
-    }
-    prune() // immediate prune on start
-    pruneTimer = setInterval(prune, PRUNE_INTERVAL_MS)
-  }
+	// Enforce data retention: drop disk_states/wake_events older than
+	// retention_days. Runs once on start (to catch a backlog after downtime) then
+	// daily. Pruning is best-effort — a failure is logged and retried next tick.
+	const schedulePrune = () => {
+		const prune = () => {
+			const { retentionDays } = readConfig(opts.db);
+			try {
+				const { states, wakes } = pruneRetention(opts.db, retentionDays);
+				if (states > 0 || wakes > 0) {
+					log.info('pruned expired records', {
+						retention_days: retentionDays,
+						disk_states: states,
+						wake_events: wakes,
+					});
+				}
+			} catch (e) {
+				log.warn('retention prune failed', { err: errString(e) });
+			}
+			// io_sessions carry their own (shorter) retention — dense, diagnostic data.
+			try {
+				const { retentionDays: contDays } = readContinuousConfig(opts.db);
+				const sessions = pruneIoSessions(opts.db, contDays);
+				if (sessions > 0) {
+					log.info('pruned expired io_sessions', {
+						retention_days: contDays,
+						io_sessions: sessions,
+					});
+				}
+			} catch (e) {
+				log.warn('io_sessions prune failed', { err: errString(e) });
+			}
+		};
+		prune(); // immediate prune on start
+		pruneTimer = setInterval(prune, PRUNE_INTERVAL_MS);
+	};
 
-  const tick = async () => {
-    if (stopped) return
-    const cfg = readConfig(opts.db)
+	const tick = async () => {
+		if (stopped) return;
+		const cfg = readConfig(opts.db);
 
-    let drives: Drive[]
-    try {
-      drives = await opts.probe.drives(ac.signal)
-    } catch (e) {
-      if (!ac.signal.aborted) {
-        log.warn('probe /drives failed; skipping tick', { err: errString(e) })
-      }
-      return
-    }
+		let drives: Drive[];
+		try {
+			drives = await opts.probe.drives(ac.signal);
+		} catch (e) {
+			if (!ac.signal.aborted) {
+				log.warn('probe /drives failed; skipping tick', { err: errString(e) });
+			}
+			return;
+		}
 
-    // Forget devices that vanished between ticks so a re-appearance produces
-    // a fresh first-observation Transition rather than firing on stale state.
-    const currentDevices = new Set(drives.map(d => d.device))
-    for (const dev of tracker.knownDevices()) {
-      if (!currentDevices.has(dev)) tracker.forget(dev)
-    }
+		// Forget devices that vanished between ticks so a re-appearance produces
+		// a fresh first-observation Transition rather than firing on stale state.
+		const currentDevices = new Set(drives.map(d => d.device));
+		for (const dev of tracker.knownDevices()) {
+			if (!currentDevices.has(dev)) tracker.forget(dev);
+		}
 
-    const now = new Date()
-    // Wake transitions seen this tick, grouped after the loop. Attribution is
-    // pool-scoped, so drives on the same pool that woke this same tick collapse
-    // into one pool wake event (its members are the drives that actually woke,
-    // be that one or all of them) — see #23.
-    const wakeMembers: WakeMember[] = []
+		const now = new Date();
+		// Wake transitions seen this tick, grouped after the loop. Attribution is
+		// pool-scoped, so drives on the same pool that woke this same tick collapse
+		// into one pool wake event (its members are the drives that actually woke,
+		// be that one or all of them) — see #23.
+		const wakeMembers: WakeMember[] = [];
 
-    for (const d of drives) {
-      const pk = poolKeyOf(d.pool, d.device)
+		for (const d of drives) {
+			const pk = poolKeyOf(d.pool, d.device);
 
-      // Topology safety. Pool discovery is frozen at probe startup (#80/#81), so
-      // a drive hot-swapped into a live /dev/sdX path keeps the old path's pool
-      // and is reported with the *new* drive's serial. Writing it would open a
-      // second membership for the path and mix two drives' history under one
-      // disk_id — silent DB corruption. When the serial behind a path changes
-      // mid-session, abandon the whole pool: log it and stop monitoring until an
-      // operator restarts the app.
-      if (abandonedPools.has(pk)) continue
-      if (tracker.swappedSerial(d.device, d.serial || '')) {
-        abandonedPools.add(pk)
-        tracker.forget(d.device)
-        log.error('drive identity changed under a live device path — pool monitoring stopped until restart', {
-          device: d.device,
-          pool: d.pool ?? null,
-          serial: d.serial || null,
-        })
-        // TODO(alerts): surface as a user-facing alert once the alerts endpoint
-        // exists (frontend AlertList is still static placeholder data).
-        continue
-      }
+			// Topology safety. Pool discovery is frozen at probe startup (#80/#81), so
+			// a drive hot-swapped into a live /dev/sdX path keeps the old path's pool
+			// and is reported with the *new* drive's serial. Writing it would open a
+			// second membership for the path and mix two drives' history under one
+			// disk_id — silent DB corruption. When the serial behind a path changes
+			// mid-session, abandon the whole pool: log it and stop monitoring until an
+			// operator restarts the app.
+			if (abandonedPools.has(pk)) continue;
+			if (tracker.swappedSerial(d.device, d.serial || '')) {
+				abandonedPools.add(pk);
+				tracker.forget(d.device);
+				log.error('drive identity changed under a live device path — pool monitoring stopped until restart', {
+					device: d.device,
+					pool: d.pool ?? null,
+					serial: d.serial || null,
+				});
+				// TODO(alerts): surface as a user-facing alert once the alerts endpoint
+				// exists (frontend AlertList is still static placeholder data).
+				continue;
+			}
 
-      try {
-        registerDisk(opts.db, {
-          device: d.device,
-          pool: d.pool ?? null,
-          model: d.model || null,
-          serial: d.serial || null,
-          spec_id: matchSpec(d.model).match,
-        })
-      } catch (e) {
-        log.warn('registerDisk failed', { device: d.device, err: errString(e) })
-        continue
-      }
+			try {
+				registerDisk(opts.db, {
+					device: d.device,
+					pool: d.pool ?? null,
+					model: d.model || null,
+					serial: d.serial || null,
+					spec_id: matchSpec(d.model).match,
+				});
+			} catch (e) {
+				log.warn('registerDisk failed', { device: d.device, err: errString(e) });
+				continue;
+			}
 
-      const tr = tracker.observe(d.device, d.state, now)
-      if (!tr) continue
+			const tr = tracker.observe(d.device, d.state, now);
+			if (!tr) continue;
 
-      const diskId = recordTransition(tr, d)
-      if (diskId === null) continue
+			const diskId = recordTransition(tr, d);
+			if (diskId === null) continue;
 
-      // Wake only when the previous state was a sleep state. The very first
-      // observation (from === '') is never a wake. Collect now; group below.
-      if (isSleep(tr.from)) {
-        wakeMembers.push({ device: tr.device, pool: d.pool ?? null, diskId })
-      }
-    }
+			// Wake only when the previous state was a sleep state. The very first
+			// observation (from === '') is never a wake. Collect now; group below.
+			if (isSleep(tr.from)) {
+				wakeMembers.push({ device: tr.device, pool: d.pool ?? null, diskId });
+			}
+		}
 
-    if (wakeMembers.length > 0) await handleWakes(wakeMembers, now, cfg)
-  }
+		if (wakeMembers.length > 0) await handleWakes(wakeMembers, now, cfg);
+	};
 
-  // recordTransition persists a state change and emits it over SSE. Returns the
-  // disk_id, or null if the write failed (the tick skips this drive's wake).
-  const recordTransition = (tr: Transition, drive: Drive): number | null => {
-    const spec = matchSpec(drive.model)
-    const tier = resolveTier(tr.to, spec)
-    const ts = Math.floor(tr.at.getTime() / 1000)
+	// recordTransition persists a state change and emits it over SSE. Returns the
+	// disk_id, or null if the write failed (the tick skips this drive's wake).
+	const recordTransition = (tr: Transition, drive: Drive): number | null => {
+		const spec = matchSpec(drive.model);
+		const tier = resolveTier(tr.to, spec);
+		const ts = Math.floor(tr.at.getTime() / 1000);
 
-    let diskId: number
-    try {
-      diskId = insertState(opts.db, tr.device, tr.to, tier, ts)
-    } catch (e) {
-      log.warn('insertState failed', { device: tr.device, err: errString(e) })
-      return null
-    }
+		let diskId: number;
+		try {
+			diskId = insertState(opts.db, tr.device, tr.to, tier, ts);
+		} catch (e) {
+			log.warn('insertState failed', { device: tr.device, err: errString(e) });
+			return null;
+		}
 
-    log.info('state change', { device: tr.device, from: tr.from, to: tr.to, tier })
-    opts.stream.emit('state', {
-      disk_id: diskId,
-      device: tr.device,
-      raw_state: tr.to,
-      tier,
-      recorded_at: ts,
-    })
-    return diskId
-  }
+		log.info('state change', { device: tr.device, from: tr.from, to: tr.to, tier });
+		opts.stream.emit('state', {
+			disk_id: diskId,
+			device: tr.device,
+			raw_state: tr.to,
+			tier,
+			recorded_at: ts,
+		});
+		return diskId;
+	};
 
-  // handleWakes groups the tick's wake transitions into one event per pool. The
-  // grouping key is (pool, tick): drives that woke in this same tick and share a
-  // pool become one pool wake event, carrying whichever drives actually woke as
-  // its members (#23). Pool-less drives key by their own device so each stays an
-  // independent single-drive wake.
-  //
-  // Edge case: if a poll tick boundary falls in the middle of a multi-drive
-  // spin-up (drives issue ATA commands ms apart), the wakes land in adjacent
-  // ticks and produce two events instead of one. Vanishingly rare at a 30s poll
-  // interval; both events get the same pool-scoped attribution regardless.
-  const handleWakes = async (members: WakeMember[], now: Date, cfg: Config) => {
-    const ts = Math.floor(now.getTime() / 1000)
+	// handleWakes groups the tick's wake transitions into one event per pool. The
+	// grouping key is (pool, tick): drives that woke in this same tick and share a
+	// pool become one pool wake event, carrying whichever drives actually woke as
+	// its members (#23). Pool-less drives key by their own device so each stays an
+	// independent single-drive wake.
+	//
+	// Edge case: if a poll tick boundary falls in the middle of a multi-drive
+	// spin-up (drives issue ATA commands ms apart), the wakes land in adjacent
+	// ticks and produce two events instead of one. Vanishingly rare at a 30s poll
+	// interval; both events get the same pool-scoped attribution regardless.
+	const handleWakes = async (members: WakeMember[], now: Date, cfg: Config) => {
+		const ts = Math.floor(now.getTime() / 1000);
 
-    const groups = new Map<string, WakeMember[]>()
-    for (const m of members) {
-      const key = poolKeyOf(m.pool, m.device)
-      const list = groups.get(key)
-      if (list) list.push(m)
-      else groups.set(key, [m])
-    }
+		const groups = new Map<string, WakeMember[]>();
+		for (const m of members) {
+			const key = poolKeyOf(m.pool, m.device);
+			const list = groups.get(key);
+			if (list) list.push(m);
+			else groups.set(key, [m]);
+		}
 
-    for (const group of groups.values()) {
-      const pool = group[0]!.pool // shared across the group by construction
+		for (const group of groups.values()) {
+			const pool = group[0]!.pool; // shared across the group by construction
 
-      // Independent cause sources, all pool-scoped so we attribute once per
-      // group rather than per member drive: file events (fanotify), ZFS
-      // maintenance tasks (scrub/resilver/trim), ZFS txg flushes (pending
-      // writes), and host-daemon activity from the journal (smartd, middlewared,
-      // zed, …). selectPrimary picks the single primary cause across all of them.
-      const [fileAttrs, zfsAttrs, txgAttrs, journalAttrs] = await Promise.all([
-        cfg.fatraceEnabled
-          ? fetchAttributions(
-              opts.probe,
-              now,
-              cfg.attributionWindowSeconds,
-              watchPaths,
-              pool,
-              { highThresholdSeconds: cfg.attributionHighThresholdSeconds, mountTable },
-              ac.signal,
-              log,
-            )
-          : Promise.resolve([] as WakeAttribution[]),
-        fetchZfsAttributions(opts.probe, now, cfg.attributionWindowSeconds, pool, ac.signal, log),
-        fetchTxgAttributions(opts.probe, now, cfg.attributionWindowSeconds, pool, ac.signal, log),
-        fetchJournalAttributions(opts.probe, now, cfg.attributionWindowSeconds, pool, ac.signal, log),
-      ])
-      const attrs = selectPrimary([...fileAttrs, ...zfsAttrs, ...txgAttrs, ...journalAttrs])
+			// Independent cause sources, all pool-scoped so we attribute once per
+			// group rather than per member drive: file events (fanotify), ZFS
+			// maintenance tasks (scrub/resilver/trim), ZFS txg flushes (pending
+			// writes), and host-daemon activity from the journal (smartd, middlewared,
+			// zed, …). selectPrimary picks the single primary cause across all of them.
+			const [fileAttrs, zfsAttrs, txgAttrs, journalAttrs] = await Promise.all([
+				cfg.fatraceEnabled
+					? fetchAttributions(
+							opts.probe,
+							now,
+							cfg.attributionWindowSeconds,
+							watchPaths,
+							pool,
+							{ highThresholdSeconds: cfg.attributionHighThresholdSeconds, mountTable },
+							ac.signal,
+							log,
+						)
+					: Promise.resolve([] as WakeAttribution[]),
+				fetchZfsAttributions(opts.probe, now, cfg.attributionWindowSeconds, pool, ac.signal, log),
+				fetchTxgAttributions(opts.probe, now, cfg.attributionWindowSeconds, pool, ac.signal, log),
+				fetchJournalAttributions(opts.probe, now, cfg.attributionWindowSeconds, pool, ac.signal, log),
+			]);
+			const attrs = selectPrimary([...fileAttrs, ...zfsAttrs, ...txgAttrs, ...journalAttrs]);
 
-      let wokenAt: number
-      let wakeEventId: number
-      try {
-        const result = insertWake(opts.db, {
-          pool,
-          woken_at: ts,
-          disks: group.map(m => ({ device: m.device })),
-          attributions: attrs,
-        })
-        wokenAt = result.wokenAt
-        wakeEventId = result.wakeEventId
-      } catch (e) {
-        log.warn('insertWake failed', { devices: group.map(m => m.device), err: errString(e) })
-        continue
-      }
+			let wokenAt: number;
+			let wakeEventId: number;
+			try {
+				const result = insertWake(opts.db, {
+					pool,
+					woken_at: ts,
+					disks: group.map(m => ({ device: m.device })),
+					attributions: attrs,
+				});
+				wokenAt = result.wokenAt;
+				wakeEventId = result.wakeEventId;
+			} catch (e) {
+				log.warn('insertWake failed', { devices: group.map(m => m.device), err: errString(e) });
+				continue;
+			}
 
-      const placeholders = group.map(() => '?').join(',')
-      const labelRows = opts.db
-        .prepare(`SELECT id, label FROM disks WHERE id IN (${placeholders})`)
-        .all(...group.map(m => m.diskId)) as { id: number; label: string | null }[]
-      const labelMap = new Map(labelRows.map(r => [r.id, r.label]))
-      const memberPayload = group.map(m => ({
-        disk_id: m.diskId,
-        device: m.device,
-        label: labelMap.get(m.diskId) ?? null,
-      }))
+			const placeholders = group.map(() => '?').join(',');
+			const labelRows = opts.db
+				.prepare(`SELECT id, label FROM disks WHERE id IN (${placeholders})`)
+				.all(...group.map(m => m.diskId)) as { id: number; label: string | null }[];
+			const labelMap = new Map(labelRows.map(r => [r.id, r.label]));
+			const memberPayload = group.map(m => ({
+				disk_id: m.diskId,
+				device: m.device,
+				label: labelMap.get(m.diskId) ?? null,
+			}));
 
-      log.info('drive woke', { devices: group.map(m => m.device), attributions: attrs.length })
-      opts.stream.emit('wake', wakeStreamPayload(wakeEventId, pool, wokenAt, memberPayload, attrs))
-    }
-  }
+			log.info('drive woke', { devices: group.map(m => m.device), attributions: attrs.length });
+			opts.stream.emit('wake', wakeStreamPayload(wakeEventId, pool, wokenAt, memberPayload, attrs));
+		}
+	};
 
-  start()
+	start();
 
-  const stop = async () => {
-    if (stopped) return
-    stopped = true
-    ac.abort()
-    // Finalize live io_sessions before the DB closes (issue #84).
-    if (sampler) {
-      try {
-        sampler.stop()
-      } catch {
-        /* DB may be closing */
-      }
-    }
-    if (pollTimer) clearTimeout(pollTimer)
-    if (pingTimer) clearInterval(pingTimer)
-    if (pruneTimer) clearInterval(pruneTimer)
-    pollTimer = null
-    pingTimer = null
-    pruneTimer = null
-    // Graceful shutdown: stamp a precise ended_at so coverage ends exactly here
-    // rather than at the last heartbeat.
-    if (sessionId !== null) {
-      try {
-        endSession(opts.db, sessionId)
-      } catch {
-        /* DB may be closing */
-      }
-    }
-  }
+	const stop = async () => {
+		if (stopped) return;
+		stopped = true;
+		ac.abort();
+		// Finalize live io_sessions before the DB closes (issue #84).
+		if (sampler) {
+			try {
+				sampler.stop();
+			} catch {
+				/* DB may be closing */
+			}
+		}
+		if (pollTimer) clearTimeout(pollTimer);
+		if (pingTimer) clearInterval(pingTimer);
+		if (pruneTimer) clearInterval(pruneTimer);
+		pollTimer = null;
+		pingTimer = null;
+		pruneTimer = null;
+		// Graceful shutdown: stamp a precise ended_at so coverage ends exactly here
+		// rather than at the last heartbeat.
+		if (sessionId !== null) {
+			try {
+				endSession(opts.db, sessionId);
+			} catch {
+				/* DB may be closing */
+			}
+		}
+	};
 
-  return { stop, started }
+	return { stop, started };
 }
 
 // waitForProbe polls /drives until it succeeds, using exponential backoff
 // capped at 30s. Returns when the probe is reachable or when ctx is aborted.
 async function waitForProbe(probe: ProbeClient, signal: AbortSignal, log: Logger): Promise<void> {
-  let backoff = PROBE_READY_MIN_BACKOFF_MS
-  while (!signal.aborted) {
-    try {
-      await probe.drives(signal)
-      log.info('probe ready', { transport: probe.describe() })
-      return
-    } catch (e) {
-      if (signal.aborted) return
-      log.warn('waiting for probe', { err: errString(e), retry_in_ms: backoff })
-      await sleep(backoff, signal)
-      backoff = Math.min(backoff * 2, PROBE_READY_MAX_BACKOFF_MS)
-    }
-  }
+	let backoff = PROBE_READY_MIN_BACKOFF_MS;
+	while (!signal.aborted) {
+		try {
+			await probe.drives(signal);
+			log.info('probe ready', { transport: probe.describe() });
+			return;
+		} catch (e) {
+			if (signal.aborted) return;
+			log.warn('waiting for probe', { err: errString(e), retry_in_ms: backoff });
+			await sleep(backoff, signal);
+			backoff = Math.min(backoff * 2, PROBE_READY_MAX_BACKOFF_MS);
+		}
+	}
 }
 
 async function fetchAttributions(
-  probe: ProbeClient,
-  wakeAt: Date,
-  windowSeconds: number,
-  watchPaths: string[],
-  pool: string | null,
-  opts: { highThresholdSeconds: number; mountTable: Record<string, string> },
-  signal: AbortSignal,
-  log: Logger,
+	probe: ProbeClient,
+	wakeAt: Date,
+	windowSeconds: number,
+	watchPaths: string[],
+	pool: string | null,
+	opts: { highThresholdSeconds: number; mountTable: Record<string, string> },
+	signal: AbortSignal,
+	log: Logger,
 ): Promise<WakeAttribution[]> {
-  if (watchPaths.length === 0) return []
+	if (watchPaths.length === 0) return [];
 
-  const wokenAtUnix = Math.floor(wakeAt.getTime() / 1000)
-  let events
-  try {
-    events = await probe.eventsQuery(wokenAtUnix, windowSeconds, watchPaths, signal)
-  } catch (e) {
-    if (!signal.aborted) {
-      log.warn('probe /events/query failed; attribution skipped', { err: errString(e) })
-    }
-    return []
-  }
-  return buildAttributions(events, wakeAt, windowSeconds, pool, opts)
+	const wokenAtUnix = Math.floor(wakeAt.getTime() / 1000);
+	let events;
+	try {
+		events = await probe.eventsQuery(wokenAtUnix, windowSeconds, watchPaths, signal);
+	} catch (e) {
+		if (!signal.aborted) {
+			log.warn('probe /events/query failed; attribution skipped', { err: errString(e) });
+		}
+		return [];
+	}
+	return buildAttributions(events, wakeAt, windowSeconds, pool, opts);
 }
 
 // fetchZfsAttributions asks the probe for ZFS maintenance activity around the
 // wake and classifies it. Best-effort: pool-less drives and probe errors yield
 // no zfs attributions rather than failing the wake.
 async function fetchZfsAttributions(
-  probe: ProbeClient,
-  wakeAt: Date,
-  windowSeconds: number,
-  pool: string | null,
-  signal: AbortSignal,
-  log: Logger,
+	probe: ProbeClient,
+	wakeAt: Date,
+	windowSeconds: number,
+	pool: string | null,
+	signal: AbortSignal,
+	log: Logger,
 ): Promise<WakeAttribution[]> {
-  if (!pool) return []
-  const wokenAtUnix = Math.floor(wakeAt.getTime() / 1000)
-  let activities
-  try {
-    activities = await probe.zfsActivity(wokenAtUnix, windowSeconds, pool, signal)
-  } catch (e) {
-    if (!signal.aborted) {
-      log.warn('probe /zfs/activity failed; zfs attribution skipped', { err: errString(e) })
-    }
-    return []
-  }
-  return buildZfsAttributions(activities, wakeAt, pool)
+	if (!pool) return [];
+	const wokenAtUnix = Math.floor(wakeAt.getTime() / 1000);
+	let activities;
+	try {
+		activities = await probe.zfsActivity(wokenAtUnix, windowSeconds, pool, signal);
+	} catch (e) {
+		if (!signal.aborted) {
+			log.warn('probe /zfs/activity failed; zfs attribution skipped', { err: errString(e) });
+		}
+		return [];
+	}
+	return buildZfsAttributions(activities, wakeAt, pool);
 }
 
 // fetchTxgAttributions asks the probe for committed-dirty txg syncs around the
 // wake and classifies them. Pool-scoped like ZFS maintenance: pool-less drives
 // and probe errors yield no txg attributions rather than failing the wake.
 async function fetchTxgAttributions(
-  probe: ProbeClient,
-  wakeAt: Date,
-  windowSeconds: number,
-  pool: string | null,
-  signal: AbortSignal,
-  log: Logger,
+	probe: ProbeClient,
+	wakeAt: Date,
+	windowSeconds: number,
+	pool: string | null,
+	signal: AbortSignal,
+	log: Logger,
 ): Promise<WakeAttribution[]> {
-  if (!pool) return []
-  const wokenAtUnix = Math.floor(wakeAt.getTime() / 1000)
-  let samples
-  try {
-    samples = await probe.zfsTxgs(wokenAtUnix, windowSeconds, pool, signal)
-  } catch (e) {
-    if (!signal.aborted) {
-      log.warn('probe /zfs/txgs failed; txg attribution skipped', { err: errString(e) })
-    }
-    return []
-  }
-  return buildTxgAttributions(samples, wakeAt, pool)
+	if (!pool) return [];
+	const wokenAtUnix = Math.floor(wakeAt.getTime() / 1000);
+	let samples;
+	try {
+		samples = await probe.zfsTxgs(wokenAtUnix, windowSeconds, pool, signal);
+	} catch (e) {
+		if (!signal.aborted) {
+			log.warn('probe /zfs/txgs failed; txg attribution skipped', { err: errString(e) });
+		}
+		return [];
+	}
+	return buildTxgAttributions(samples, wakeAt, pool);
 }
 
 // fetchJournalAttributions asks the probe for host-daemon journal activity
@@ -580,94 +580,94 @@ async function fetchTxgAttributions(
 // has no notion of a pool), but tagged with the wake's pool for grouping. The
 // journal may be unavailable in the probe container, so errors yield nothing.
 async function fetchJournalAttributions(
-  probe: ProbeClient,
-  wakeAt: Date,
-  windowSeconds: number,
-  pool: string | null,
-  signal: AbortSignal,
-  log: Logger,
+	probe: ProbeClient,
+	wakeAt: Date,
+	windowSeconds: number,
+	pool: string | null,
+	signal: AbortSignal,
+	log: Logger,
 ): Promise<WakeAttribution[]> {
-  const wokenAtUnix = Math.floor(wakeAt.getTime() / 1000)
-  let entries
-  try {
-    entries = await probe.journalEntries(wokenAtUnix, windowSeconds, signal)
-  } catch (e) {
-    if (!signal.aborted) {
-      log.warn('probe /journal/query failed; journal attribution skipped', { err: errString(e) })
-    }
-    return []
-  }
-  return buildJournalAttributions(entries, wakeAt, pool)
+	const wokenAtUnix = Math.floor(wakeAt.getTime() / 1000);
+	let entries;
+	try {
+		entries = await probe.journalEntries(wokenAtUnix, windowSeconds, signal);
+	} catch (e) {
+		if (!signal.aborted) {
+			log.warn('probe /journal/query failed; journal attribution skipped', { err: errString(e) });
+		}
+		return [];
+	}
+	return buildJournalAttributions(entries, wakeAt, pool);
 }
 
 function wakeStreamPayload(
-  id: number,
-  pool: string | null,
-  wokenAt: number,
-  disks: Array<{ disk_id: number; device: string; label: string | null }>,
-  attrs: WakeAttribution[],
+	id: number,
+	pool: string | null,
+	wokenAt: number,
+	disks: Array<{ disk_id: number; device: string; label: string | null }>,
+	attrs: WakeAttribution[],
 ) {
-  // The primary cause was already chosen across all sources by selectPrimary
-  // (is_primary), so the SSE payload just surfaces it. `disks` carries every
-  // drive that woke for this pool wake (#23).
-  const primary = attrs.find(a => a.is_primary) ?? null
-  return {
-    id,
-    pool,
-    woken_at: wokenAt,
-    disks,
-    waker_process: primary?.process_name ?? null,
-    waker_pid: primary?.pid ?? null,
-    container_id: primary?.container_id ?? null,
-    container_name: primary?.container_name ?? null,
-    attribution_source: primary?.source ?? null,
-    attribution_confidence: primary?.confidence ?? null,
-  }
+	// The primary cause was already chosen across all sources by selectPrimary
+	// (is_primary), so the SSE payload just surfaces it. `disks` carries every
+	// drive that woke for this pool wake (#23).
+	const primary = attrs.find(a => a.is_primary) ?? null;
+	return {
+		id,
+		pool,
+		woken_at: wokenAt,
+		disks,
+		waker_process: primary?.process_name ?? null,
+		waker_pid: primary?.pid ?? null,
+		container_id: primary?.container_id ?? null,
+		container_name: primary?.container_name ?? null,
+		attribution_source: primary?.source ?? null,
+		attribution_confidence: primary?.confidence ?? null,
+	};
 }
 
 // poolKeyOf keys the abandoned-pool set. Real pools key by name so every device
 // in the pool is halted together; pool-less (allowlist) devices key by their own
 // path so abandoning one doesn't take the others down with it.
 function poolKeyOf(pool: string | null | undefined, device: string): string {
-  return pool && pool.length > 0 ? pool : `dev:${device}`
+	return pool && pool.length > 0 ? pool : `dev:${device}`;
 }
 
 function readConfig(db: Database): Config {
-  const raw = getConfig(db)
-  return {
-    pollIntervalSeconds: parseIntOr(raw.poll_interval_seconds, DEFAULTS.pollIntervalSeconds),
-    pingIntervalSeconds: parseIntOr(raw.ping_interval_seconds, DEFAULTS.pingIntervalSeconds),
-    attributionWindowSeconds: parseIntOr(raw.attribution_window_seconds, DEFAULTS.attributionWindowSeconds),
-    attributionHighThresholdSeconds: parseIntOr(
-      raw.attribution_high_threshold_seconds,
-      DEFAULTS.attributionHighThresholdSeconds,
-    ),
-    retentionDays: parseIntOr(raw.retention_days, DEFAULTS.retentionDays),
-    fatraceEnabled: raw.fatrace_enabled !== 'false',
-  }
+	const raw = getConfig(db);
+	return {
+		pollIntervalSeconds: parseIntOr(raw.poll_interval_seconds, DEFAULTS.pollIntervalSeconds),
+		pingIntervalSeconds: parseIntOr(raw.ping_interval_seconds, DEFAULTS.pingIntervalSeconds),
+		attributionWindowSeconds: parseIntOr(raw.attribution_window_seconds, DEFAULTS.attributionWindowSeconds),
+		attributionHighThresholdSeconds: parseIntOr(
+			raw.attribution_high_threshold_seconds,
+			DEFAULTS.attributionHighThresholdSeconds,
+		),
+		retentionDays: parseIntOr(raw.retention_days, DEFAULTS.retentionDays),
+		fatraceEnabled: raw.fatrace_enabled !== 'false',
+	};
 }
 
 function parseIntOr(v: string | undefined, fallback: number): number {
-  if (!v) return fallback
-  const n = parseInt(v, 10)
-  return Number.isFinite(n) && n > 0 ? n : fallback
+	if (!v) return fallback;
+	const n = parseInt(v, 10);
+	return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise(resolve => {
-    const t = setTimeout(resolve, ms)
-    signal.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(t)
-        resolve()
-      },
-      { once: true },
-    )
-  })
+	return new Promise(resolve => {
+		const t = setTimeout(resolve, ms);
+		signal.addEventListener(
+			'abort',
+			() => {
+				clearTimeout(t);
+				resolve();
+			},
+			{ once: true },
+		);
+	});
 }
 
 function errString(e: unknown): string {
-  if (e instanceof Error) return e.message
-  return String(e)
+	if (e instanceof Error) return e.message;
+	return String(e);
 }

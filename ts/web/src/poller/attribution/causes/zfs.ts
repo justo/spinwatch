@@ -8,52 +8,52 @@
 // non-file cause (e.g. SMART polling) is a sibling file here plus a call in the
 // poll loop, with no change to the file-event pipeline.
 
-import type { ZfsActivity } from '../../probe-client'
-import type { WakeAttribution } from '../../../db'
+import type { ZfsActivity } from '../../probe-client';
+import type { WakeAttribution } from '../../../db';
 
 const KIND_LABEL: Record<ZfsActivity['kind'], string> = {
-  scrub: 'ZFS scrub',
-  resilver: 'ZFS resilver',
-  trim: 'ZFS trim',
-}
+	scrub: 'ZFS scrub',
+	resilver: 'ZFS resilver',
+	trim: 'ZFS trim',
+};
 
 // buildZfsAttributions collapses activity samples by kind into one attribution
 // each. A task observed before the wake is a strong cause (high); one seen only
 // after the wake likely started in response to the spin-up (low).
 export function buildZfsAttributions(activities: ZfsActivity[], wakeAt: Date, pool: string | null): WakeAttribution[] {
-  if (activities.length === 0) return []
-  const wakeUnix = Math.floor(wakeAt.getTime() / 1000)
+	if (activities.length === 0) return [];
+	const wakeUnix = Math.floor(wakeAt.getTime() / 1000);
 
-  type Agg = { firstUnix: number; lastUnix: number; seenBeforeWake: boolean }
-  const byKind = new Map<ZfsActivity['kind'], Agg>()
+	type Agg = { firstUnix: number; lastUnix: number; seenBeforeWake: boolean };
+	const byKind = new Map<ZfsActivity['kind'], Agg>();
 
-  for (const a of activities) {
-    const ts = Math.floor(new Date(a.at).getTime() / 1000)
-    const g = byKind.get(a.kind)
-    if (g) {
-      if (ts < g.firstUnix) g.firstUnix = ts
-      if (ts > g.lastUnix) g.lastUnix = ts
-      if (ts <= wakeUnix) g.seenBeforeWake = true
-    } else {
-      byKind.set(a.kind, { firstUnix: ts, lastUnix: ts, seenBeforeWake: ts <= wakeUnix })
-    }
-  }
+	for (const a of activities) {
+		const ts = Math.floor(new Date(a.at).getTime() / 1000);
+		const g = byKind.get(a.kind);
+		if (g) {
+			if (ts < g.firstUnix) g.firstUnix = ts;
+			if (ts > g.lastUnix) g.lastUnix = ts;
+			if (ts <= wakeUnix) g.seenBeforeWake = true;
+		} else {
+			byKind.set(a.kind, { firstUnix: ts, lastUnix: ts, seenBeforeWake: ts <= wakeUnix });
+		}
+	}
 
-  const attrs: WakeAttribution[] = []
-  for (const [kind, g] of byKind) {
-    attrs.push({
-      process_name: KIND_LABEL[kind],
-      pid: null,
-      container_id: null,
-      container_name: null,
-      pool,
-      source: 'zfs',
-      read_count: 0,
-      write_count: 0,
-      first_event_at: g.firstUnix,
-      last_event_at: g.lastUnix,
-      confidence: g.seenBeforeWake ? 'high' : 'low',
-    })
-  }
-  return attrs
+	const attrs: WakeAttribution[] = [];
+	for (const [kind, g] of byKind) {
+		attrs.push({
+			process_name: KIND_LABEL[kind],
+			pid: null,
+			container_id: null,
+			container_name: null,
+			pool,
+			source: 'zfs',
+			read_count: 0,
+			write_count: 0,
+			first_event_at: g.firstUnix,
+			last_event_at: g.lastUnix,
+			confidence: g.seenBeforeWake ? 'high' : 'low',
+		});
+	}
+	return attrs;
 }
