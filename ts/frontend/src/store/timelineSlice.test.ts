@@ -40,10 +40,7 @@ describe('timelineSlice', () => {
   })
 
   test('store initialises from existing localStorage value', () => {
-    localStorage.setItem(
-      'spinwatch:tracks',
-      JSON.stringify({ showSparkline: false, showProcessEvents: true }),
-    )
+    localStorage.setItem('spinwatch:tracks', JSON.stringify({ showSparkline: false, showProcessEvents: true }))
 
     const store = makeStore()
     const { tracks } = store.getState()

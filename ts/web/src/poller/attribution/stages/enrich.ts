@@ -13,7 +13,7 @@ import type { NormalizedEvent, EnrichedEvent, PipelineContext } from '../pipelin
 import { enrichers } from '../enrichers'
 
 export function enrich(events: NormalizedEvent[], ctx: PipelineContext): EnrichedEvent[] {
-  return events.map((e) => {
+  return events.map(e => {
     const base: EnrichedEvent = {
       ...e,
       identity: {

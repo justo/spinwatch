@@ -42,13 +42,13 @@ export default function Logs() {
           ...(filter !== 'ALL' ? { level: filter } : {}),
           ...(needle ? { search: needle } : {}),
         })
-        .then((page) => {
+        .then(page => {
           if (active) {
             setEntries(page.entries.slice().reverse())
             setError(null)
           }
         })
-        .catch((e) => {
+        .catch(e => {
           if (active) setError(String(e))
         })
 
@@ -72,11 +72,11 @@ export default function Logs() {
   useEffect(() => {
     if (paused) return
     setNextIn(POLL_SECONDS)
-    const id = setInterval(() => setNextIn((n) => (n > 0 ? n - 1 : 0)), 1000)
+    const id = setInterval(() => setNextIn(n => (n > 0 ? n - 1 : 0)), 1000)
     return () => clearInterval(id)
   }, [paused])
 
-  const errorCount = entries.filter((l) => l.level.toUpperCase() === 'ERROR').length
+  const errorCount = entries.filter(l => l.level.toUpperCase() === 'ERROR').length
 
   return (
     <div className="prb-logs-page">
@@ -84,16 +84,8 @@ export default function Logs() {
 
       <div className="sw-stat-row">
         <StatPill label="POLL COUNT" value="?" />
-        <StatPill
-          label="ERRORS · SESSION"
-          value={String(errorCount)}
-          tone={errorCount > 0 ? 'alert' : undefined}
-        />
-        <StatPill
-          label="NEXT POLL"
-          value={paused ? '—' : String(nextIn)}
-          unit={paused ? undefined : 's'}
-        />
+        <StatPill label="ERRORS · SESSION" value={String(errorCount)} tone={errorCount > 0 ? 'alert' : undefined} />
+        <StatPill label="NEXT POLL" value={paused ? '—' : String(nextIn)} unit={paused ? undefined : 's'} />
         <StatPill label="STATUS" value={paused ? 'PAUSED' : 'LIVE'} tone={paused ? 'warn' : 'ok'} />
       </div>
 
@@ -104,7 +96,7 @@ export default function Logs() {
         onFilterChange={setFilter}
         onSearchChange={setSearch}
         paused={paused}
-        onTogglePause={() => setPaused((p) => !p)}
+        onTogglePause={() => setPaused(p => !p)}
         onClear={() => setEntries([])}
       />
     </div>

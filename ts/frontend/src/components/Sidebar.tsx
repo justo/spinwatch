@@ -112,7 +112,7 @@ export function Sidebar({ open = false, onNavigate }: SidebarProps) {
       </div>
 
       <nav className="sw-nav">
-        {MAIN_NAV.map((item) => (
+        {MAIN_NAV.map(item => (
           <NavItem key={item.to} {...item} onNavigate={onNavigate} />
         ))}
 
@@ -120,12 +120,12 @@ export function Sidebar({ open = false, onNavigate }: SidebarProps) {
           <span className={'sw-live-dot' + (online ? '' : ' is-offline')} />
           Probe
         </div>
-        {PROBE_NAV.map((item) => (
+        {PROBE_NAV.map(item => (
           <NavItem key={item.to} {...item} onNavigate={onNavigate} />
         ))}
 
         <div className="sw-probe-label">Dev</div>
-        {DEBUG_NAV.map((item) => (
+        {DEBUG_NAV.map(item => (
           <NavItem key={item.to} {...item} onNavigate={onNavigate} />
         ))}
       </nav>
@@ -144,9 +144,7 @@ export function Sidebar({ open = false, onNavigate }: SidebarProps) {
           </button>
         )}
         {sysInfo?.hostname && <div className="sw-host-line">{sysInfo.hostname}</div>}
-        {sysInfo?.os_version && (
-          <div className="sw-host-line sw-host-line--dim">{sysInfo.os_version}</div>
-        )}
+        {sysInfo?.os_version && <div className="sw-host-line sw-host-line--dim">{sysInfo.os_version}</div>}
         {sysInfo && (
           <div className="sw-host-line sw-host-line--dim">
             spinwatch {sysInfo.app_version} ({sysInfo.app_commit})

@@ -38,9 +38,9 @@ function systemInfo() {
 export function systemRoutes(db: Database) {
   const app = new Hono()
 
-  app.get('/system', (c) => c.json(systemInfo()))
+  app.get('/system', c => c.json(systemInfo()))
 
-  app.get('/daemon', (c) => c.json(getDaemonStatus(db)))
+  app.get('/daemon', c => c.json(getDaemonStatus(db)))
 
   return app
 }

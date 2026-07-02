@@ -16,9 +16,9 @@ import type { PoolGroup } from '../components/drivestate/types'
 
 // Aggregate state colour + label for a pool's status chip in the hero header.
 function poolChip(pool: PoolGroup): { color: string; label: string } {
-  const states = pool.drives.map((d) => d.current)
-  if (states.some((s) => s === 'awake')) return { color: 'var(--ok)', label: 'active' }
-  if (states.some((s) => s === 'lowpower')) return { color: 'var(--warn)', label: 'idle' }
+  const states = pool.drives.map(d => d.current)
+  if (states.some(s => s === 'awake')) return { color: 'var(--ok)', label: 'active' }
+  if (states.some(s => s === 'lowpower')) return { color: 'var(--warn)', label: 'idle' }
   return { color: '#2E3D5C', label: 'asleep' }
 }
 
@@ -87,7 +87,7 @@ export default function Dashboard() {
     ]).finally(() => setRefreshing(false))
   }
 
-  const sleeping = drives.filter((d) => d.current_tier === 'sleep').length
+  const sleeping = drives.filter(d => d.current_tier === 'sleep').length
   const total = drives.length
   const asleep24h = asleep24hPct(pools)
   const online = daemon?.online ?? false
@@ -118,7 +118,7 @@ export default function Dashboard() {
             </span>
             <span className="sw-hero-divider" />
             <div className="sw-pool-chips">
-              {pools.map((pool) => {
+              {pools.map(pool => {
                 const chip = poolChip(pool)
                 return (
                   <span key={pool.name} className="sw-pool-chip">
@@ -142,7 +142,7 @@ export default function Dashboard() {
             </button>
             <button
               className="sw-btn sw-btn--ghost sw-hero-gear"
-              onClick={() => setConfigOpen((v) => !v)}
+              onClick={() => setConfigOpen(v => !v)}
               style={configOpen ? { color: 'var(--accent)' } : undefined}
               title="Display options"
               aria-label="Display options"
@@ -197,11 +197,7 @@ export default function Dashboard() {
               <div className="sw-set-label">Color palette</div>
               <div className="sw-set-help">Timeline state colors</div>
             </div>
-            <select
-              className="sw-card-select"
-              value={paletteKey}
-              onChange={(e) => setPaletteKey(e.target.value)}
-            >
+            <select className="sw-card-select" value={paletteKey} onChange={e => setPaletteKey(e.target.value)}>
               {Object.entries(PALETTES).map(([k, p]) => (
                 <option key={k} value={k}>
                   {p.label}

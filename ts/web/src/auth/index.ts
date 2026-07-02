@@ -51,10 +51,7 @@ function timingSafeEqual(a: string, b: string): boolean {
 }
 
 async function importHmacKey(raw: string): Promise<CryptoKey> {
-  return crypto.subtle.importKey('raw', enc.encode(raw), { name: 'HMAC', hash: 'SHA-256' }, false, [
-    'sign',
-    'verify',
-  ])
+  return crypto.subtle.importKey('raw', enc.encode(raw), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify'])
 }
 
 // Builds the auth config from the environment, hashing a plaintext password
@@ -98,11 +95,7 @@ export async function initAuth(env: NodeJS.ProcessEnv = process.env): Promise<Au
 // Verifies a login attempt. The argon2 verify always runs when a password is
 // configured — regardless of whether the username matched — so response timing
 // doesn't reveal whether the username exists.
-export async function verifyCredentials(
-  cfg: AuthConfig,
-  username: string,
-  password: string,
-): Promise<boolean> {
+export async function verifyCredentials(cfg: AuthConfig, username: string, password: string): Promise<boolean> {
   const userOk = timingSafeEqual(username, cfg.username)
   if (!cfg.passwordHash) return false
   const passOk = await Bun.password.verify(password, cfg.passwordHash)

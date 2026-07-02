@@ -35,19 +35,16 @@ describe('buildPoolGroups', () => {
     )
 
     expect(groups.length).toBe(2)
-    const jelly = groups.find((g) => g.process_name === 'jellyfin')!
+    const jelly = groups.find(g => g.process_name === 'jellyfin')!
     expect(jelly.pool).toBe('tank')
     expect(jelly.readCount).toBe(2) // both media reads collapse
-    const rsync = groups.find((g) => g.process_name === 'rsync')!
+    const rsync = groups.find(g => g.process_name === 'rsync')!
     expect(rsync.pool).toBe('pool2')
   })
 
   test('a process touching N datasets in one pool is one group (dataset is metadata)', () => {
     const groups = buildPoolGroups(
-      [
-        ev({ path: '/mnt/tank/media/a.mkv', process: 'smbd' }),
-        ev({ path: '/mnt/tank/file', process: 'smbd' }),
-      ],
+      [ev({ path: '/mnt/tank/media/a.mkv', process: 'smbd' }), ev({ path: '/mnt/tank/file', process: 'smbd' })],
       MOUNT_TABLE,
     )
     expect(groups.length).toBe(1)
@@ -56,10 +53,7 @@ describe('buildPoolGroups', () => {
   })
 
   test('events outside any ZFS mount are dropped (no pool)', () => {
-    const groups = buildPoolGroups(
-      [ev({ path: '/var/log/syslog', process: 'rsyslogd' })],
-      MOUNT_TABLE,
-    )
+    const groups = buildPoolGroups([ev({ path: '/var/log/syslog', process: 'rsyslogd' })], MOUNT_TABLE)
     expect(groups).toEqual([])
   })
 })

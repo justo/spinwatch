@@ -9,11 +9,7 @@ export function StateBadge({ state }: { state: PowerState }) {
   const isNoData = state === 'nodata'
   const c = entry.color
 
-  const bg = isNoData
-    ? 'transparent'
-    : isAsleep
-      ? 'var(--ink-2)'
-      : `color-mix(in oklab, ${c} 22%, var(--ink-1))`
+  const bg = isNoData ? 'transparent' : isAsleep ? 'var(--ink-2)' : `color-mix(in oklab, ${c} 22%, var(--ink-1))`
   const border = isNoData
     ? '1px dashed var(--ink-4)'
     : isAsleep

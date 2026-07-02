@@ -39,13 +39,13 @@ test('drops sessions entirely outside the window', () => {
 test('non-overlapping sessions share a single lane', () => {
   const { placed, lanes } = placeSessions([session(1000, 1200), session(1300, 1500)], W, N)
   expect(lanes).toBe(1)
-  expect(placed.every((p) => p.lane === 0)).toBe(true)
+  expect(placed.every(p => p.lane === 0)).toBe(true)
 })
 
 test('overlapping sessions are packed into separate lanes', () => {
   const { placed, lanes } = placeSessions([session(1000, 1500), session(1100, 1600)], W, N)
   expect(lanes).toBe(2)
-  expect(placed.map((p) => p.lane).sort()).toEqual([0, 1])
+  expect(placed.map(p => p.lane).sort()).toEqual([0, 1])
 })
 
 test('an instant (zero-width) session still gets a visible minimum width', () => {

@@ -15,9 +15,9 @@ import { getSessions, queryIoSessions } from './queries/timeline'
 
 function diskIdFor(db: ReturnType<typeof openMemoryDb>, device: string): number {
   return (
-    db
-      .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
-      .get(device) as { disk_id: number }
+    db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get(device) as {
+      disk_id: number
+    }
   ).disk_id
 }
 
@@ -39,9 +39,11 @@ describe('daemon_sessions helpers', () => {
     const id = startSession(db)
     db.prepare('UPDATE daemon_sessions SET last_seen_at=started_at-100 WHERE id=?').run(id)
     touchSession(db, id)
-    const row = db
-      .prepare('SELECT last_seen_at, started_at, ended_at FROM daemon_sessions WHERE id=?')
-      .get(id) as { last_seen_at: number; started_at: number; ended_at: number | null }
+    const row = db.prepare('SELECT last_seen_at, started_at, ended_at FROM daemon_sessions WHERE id=?').get(id) as {
+      last_seen_at: number
+      started_at: number
+      ended_at: number | null
+    }
     expect(row.last_seen_at).toBeGreaterThanOrEqual(row.started_at)
     expect(row.ended_at).toBeNull()
   })
@@ -59,22 +61,16 @@ describe('daemon_sessions helpers', () => {
   test('getSessions returns only sessions overlapping the window, with effective end', () => {
     const db = openMemoryDb()
     // A: [100,200] fully before window. B: [250,350] inside. C: open, last_seen 450.
-    db.prepare(
-      'INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (1,100,200,200)',
-    ).run()
-    db.prepare(
-      'INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (2,250,350,350)',
-    ).run()
-    db.prepare(
-      'INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (3,400,450,NULL)',
-    ).run()
+    db.prepare('INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (1,100,200,200)').run()
+    db.prepare('INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (2,250,350,350)').run()
+    db.prepare('INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (3,400,450,NULL)').run()
 
     const rows = getSessions(db, 300, 500)
-    const ids = rows.map((r) => r.id).sort()
+    const ids = rows.map(r => r.id).sort()
     expect(ids).toEqual([2, 3])
     // effective end = ended_at ?? last_seen_at
-    expect(rows.find((r) => r.id === 2)!.effective_end).toBe(350)
-    expect(rows.find((r) => r.id === 3)!.effective_end).toBe(450)
+    expect(rows.find(r => r.id === 2)!.effective_end).toBe(350)
+    expect(rows.find(r => r.id === 3)!.effective_end).toBe(450)
   })
 })
 
@@ -171,7 +167,7 @@ describe('queryDiskStates carry-in anchor', () => {
     insertState(db, '/dev/sda', 'STANDBY_Z', 'sleep', 5800) // in window
 
     const rows = queryDiskStates(db, id, { from: 5000, to: 6000, limit: 100 })
-    expect(rows.map((r) => r.recorded_at)).toEqual([5800, 5200, 1000])
+    expect(rows.map(r => r.recorded_at)).toEqual([5800, 5200, 1000])
     expect(rows[rows.length - 1]!.recorded_at).toBe(1000) // anchor is oldest
   })
 
@@ -193,7 +189,7 @@ describe('queryDiskStates carry-in anchor', () => {
     insertState(db, '/dev/sda', 'ACTIVE', 'spinning', 1000)
     insertState(db, '/dev/sda', 'IDLE_A', 'spinning', 2000)
     const rows = queryDiskStates(db, id, { limit: 100 })
-    expect(rows.map((r) => r.recorded_at)).toEqual([2000, 1000])
+    expect(rows.map(r => r.recorded_at)).toEqual([2000, 1000])
   })
 })
 
@@ -262,9 +258,7 @@ describe('io_sessions helpers (#84)', () => {
     ])
     const finalized = reconcileOpenIoSessions(db)
     expect(finalized).toBe(2)
-    const open = (
-      db.prepare('SELECT COUNT(*) AS n FROM io_sessions WHERE open=1').get() as { n: number }
-    ).n
+    const open = (db.prepare('SELECT COUNT(*) AS n FROM io_sessions WHERE open=1').get() as { n: number }).n
     expect(open).toBe(0)
   })
 

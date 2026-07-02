@@ -24,7 +24,7 @@ export type Migration = {
 // hasColumn reports whether `table` has a column named `column`.
 function hasColumn(db: Database, table: string, column: string): boolean {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
-  return cols.some((c) => c.name === column)
+  return cols.some(c => c.name === column)
 }
 
 // tableExists reports whether a table named `table` exists. Used to guard
@@ -68,9 +68,7 @@ export const migrations: Migration[] = [
     up(db) {
       // Shipped as 5s, too narrow for a 30s poll interval (~83% unattributed
       // wakes). Only the old default is touched; user-set values are preserved.
-      db.exec(
-        "UPDATE config SET value = '90' WHERE key = 'attribution_window_seconds' AND value = '5'",
-      )
+      db.exec("UPDATE config SET value = '90' WHERE key = 'attribution_window_seconds' AND value = '5'")
     },
   },
   {
@@ -249,9 +247,7 @@ export const migrations: Migration[] = [
           open           INTEGER NOT NULL DEFAULT 1
         )
       `)
-      db.exec(
-        'CREATE INDEX IF NOT EXISTS idx_io_sessions_pool_started ON io_sessions(pool, started_at)',
-      )
+      db.exec('CREATE INDEX IF NOT EXISTS idx_io_sessions_pool_started ON io_sessions(pool, started_at)')
       db.exec('CREATE INDEX IF NOT EXISTS idx_io_sessions_ended ON io_sessions(ended_at)')
       // Find the live session for an identity on each flush without a table scan.
       db.exec('CREATE INDEX IF NOT EXISTS idx_io_sessions_open ON io_sessions(open) WHERE open = 1')
@@ -264,9 +260,7 @@ export const migrations: Migration[] = [
         ['continuous_retention_days', '7'],
       ]
       for (const [k, v] of cfg) {
-        db.prepare(
-          'INSERT OR IGNORE INTO config (key, value, updated_at) VALUES (?, ?, unixepoch())',
-        ).run(k, v)
+        db.prepare('INSERT OR IGNORE INTO config (key, value, updated_at) VALUES (?, ?, unixepoch())').run(k, v)
       }
     },
   },
@@ -296,10 +290,8 @@ export function runMigrations(db: Database, defs: Migration[] = migrations): voi
       applied_at INTEGER NOT NULL DEFAULT (unixepoch())
     )
   `)
-  const applied = new Set(
-    (db.prepare('SELECT id FROM schema_migrations').all() as { id: number }[]).map((r) => r.id),
-  )
-  const pending = defs.filter((m) => !applied.has(m.id)).sort((a, b) => a.id - b.id)
+  const applied = new Set((db.prepare('SELECT id FROM schema_migrations').all() as { id: number }[]).map(r => r.id))
+  const pending = defs.filter(m => !applied.has(m.id)).sort((a, b) => a.id - b.id)
   for (const m of pending) {
     db.transaction(() => {
       m.up(db)

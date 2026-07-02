@@ -28,7 +28,7 @@ export function WakeCausesCard() {
     setData(null)
     api
       .getWakeCauses(range)
-      .then((rows) => {
+      .then(rows => {
         if (live) setData(rows)
       })
       .catch(() => {
@@ -46,12 +46,8 @@ export function WakeCausesCard() {
     <section className="sw-card">
       <header className="sw-card-head">
         <span className="eyebrow">WAKE CAUSES</span>
-        <select
-          className="sw-card-select"
-          value={range}
-          onChange={(e) => setRange(e.target.value as RangeKey)}
-        >
-          {(Object.keys(RANGE_LABELS) as RangeKey[]).map((k) => (
+        <select className="sw-card-select" value={range} onChange={e => setRange(e.target.value as RangeKey)}>
+          {(Object.keys(RANGE_LABELS) as RangeKey[]).map(k => (
             <option key={k} value={k}>
               {RANGE_LABELS[k]}
             </option>
@@ -78,7 +74,7 @@ export function WakeCausesCard() {
             </tr>
           </thead>
           <tbody>
-            {data.map((row) => {
+            {data.map(row => {
               const pct = total > 0 ? Math.round((row.wakes / total) * 100) : 0
               const barW = maxWakes > 0 ? Math.round((row.wakes / maxWakes) * 100) : 0
               const hiWake = row.wakes > 200

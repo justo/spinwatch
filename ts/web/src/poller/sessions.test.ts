@@ -51,8 +51,8 @@ describe('SessionTable', () => {
     // 200s later (> 120s gap): old session finalized, new one opened.
     const dirty = t.ingest([pg({ firstUnix: 1200, lastUnix: 1200 })], 1200)
     expect(dirty.length).toBe(2)
-    const closed = dirty.find((s) => s === first)!
-    const opened = dirty.find((s) => s !== first)!
+    const closed = dirty.find(s => s === first)!
+    const opened = dirty.find(s => s !== first)!
     expect(closed.open).toBe(false)
     expect(closed.ended_at).toBe(1000)
     expect(opened.open).toBe(true)
@@ -132,7 +132,7 @@ describe('SessionTable', () => {
     )
     const closed = t.finalizeAll()
     expect(closed.length).toBe(2)
-    expect(closed.every((s) => !s.open)).toBe(true)
+    expect(closed.every(s => !s.open)).toBe(true)
     expect(t.openCount()).toBe(0)
   })
 })

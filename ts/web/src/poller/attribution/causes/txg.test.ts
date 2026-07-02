@@ -21,11 +21,7 @@ describe('buildTxgAttributions', () => {
   })
 
   test('collapses window txgs into one attribution, tagged source=txg', () => {
-    const attrs = buildTxgAttributions(
-      [sample(100, -20), sample(101, -10), sample(102, -2)],
-      WAKE,
-      'tank',
-    )
+    const attrs = buildTxgAttributions([sample(100, -20), sample(101, -10), sample(102, -2)], WAKE, 'tank')
 
     expect(attrs).toEqual([
       {

@@ -5,12 +5,7 @@ import { join } from 'path'
 import { readLogEntries } from './probe-logs'
 
 // One slog-style JSON line.
-function line(
-  time: string,
-  level: string,
-  msg: string,
-  attrs: Record<string, unknown> = {},
-): string {
+function line(time: string, level: string, msg: string, attrs: Record<string, unknown> = {}): string {
   return JSON.stringify({ time, level, msg, ...attrs })
 }
 
@@ -31,13 +26,10 @@ describe('readLogEntries level filter', () => {
     )
     // Current file is all INFO; the lone WARN sits in the rotated backup.
     writeFileSync(join(dir, 'probe.log'), infoLines.join('\n') + '\n')
-    writeFileSync(
-      join(dir, 'probe.log.1'),
-      line('2026-06-25T03:00:00.000Z', 'WARN', 'disk getting warm') + '\n',
-    )
+    writeFileSync(join(dir, 'probe.log.1'), line('2026-06-25T03:00:00.000Z', 'WARN', 'disk getting warm') + '\n')
 
     const all = await readLogEntries(dir, { limit: 500, before: null, level: null })
-    expect(all.entries.some((e) => e.level === 'WARN')).toBe(false) // outside the window
+    expect(all.entries.some(e => e.level === 'WARN')).toBe(false) // outside the window
 
     const warns = await readLogEntries(dir, { limit: 500, before: null, level: 'warn' })
     expect(warns.entries).toHaveLength(1)
@@ -79,7 +71,7 @@ describe('readLogEntries search filter', () => {
       search: '/dev/sdb',
     })
     // Appears as the msg of one entry and the `device` attr of another (older file).
-    expect(res.entries.map((e) => e.msg).sort()).toEqual(['smartctl failed', 'spun up /dev/sdb'])
+    expect(res.entries.map(e => e.msg).sort()).toEqual(['smartctl failed', 'spun up /dev/sdb'])
   })
 
   test('is case-insensitive', async () => {

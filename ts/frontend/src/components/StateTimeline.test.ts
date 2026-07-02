@@ -180,7 +180,7 @@ test('buildPoolSegments: disk with no state before window start skips those inte
   const d2 = [state(2, 500, 'spinning')]
   const segs = buildPoolSegments([d1, d2], W, N)
   // 0–500: only d1 has data → skipped; 500–1000: both spinning
-  expect(segs.every((s) => s.start >= 500)).toBe(true)
+  expect(segs.every(s => s.start >= 500)).toBe(true)
   const last = segs[segs.length - 1]
   expect(last).toMatchObject({ start: 500, end: N, poolTier: 'spinning' })
 })

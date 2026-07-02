@@ -17,11 +17,7 @@ import type { WakeAttribution } from '../../../db'
 // attribution: they are the same cause (a write flush), differing only in how
 // much each wrote. A sync seen before the wake is a strong cause (high); one
 // seen only after likely committed writes issued after the spin-up (low).
-export function buildTxgAttributions(
-  samples: TxgSample[],
-  wakeAt: Date,
-  pool: string | null,
-): WakeAttribution[] {
+export function buildTxgAttributions(samples: TxgSample[], wakeAt: Date, pool: string | null): WakeAttribution[] {
   if (samples.length === 0) return []
   const wakeUnix = Math.floor(wakeAt.getTime() / 1000)
 

@@ -56,12 +56,12 @@ export type TimelineSlice = {
   loadHistory: () => Promise<void>
 }
 
-export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSlice> = (set) => ({
+export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSlice> = set => ({
   tracks: loadTracksFromStorage(),
   sparklinePoints: [],
   processEvents: [],
-  setTrackConfig: (config) => {
-    set((state) => {
+  setTrackConfig: config => {
+    set(state => {
       const merged: TrackConfig = { ...state.tracks, ...config }
       localStorage.setItem('spinwatch:tracks', JSON.stringify(merged))
       return { tracks: merged }

@@ -32,23 +32,13 @@ export function buildEvents(series: PowerState[]): TimelineEvent[] {
  * Wall-clock time (unix seconds) of the left edge of segment `seg` within the
  * [windowStart, now] span. Used to stamp each event row with when it began.
  */
-export function segmentToTime(
-  seg: number,
-  windowStart: number,
-  now: number,
-  segments = SEGMENTS,
-): number {
+export function segmentToTime(seg: number, windowStart: number, now: number, segments = SEGMENTS): number {
   const segDur = (now - windowStart) / segments
   return windowStart + seg * segDur
 }
 
 /** Format a run length (in segments) as a compact duration: "42m", "3h", "3h05m". */
-export function fmtSegDuration(
-  segs: number,
-  windowStart: number,
-  now: number,
-  segments = SEGMENTS,
-): string {
+export function fmtSegDuration(segs: number, windowStart: number, now: number, segments = SEGMENTS): string {
   const segDur = (now - windowStart) / segments
   const mins = Math.round((segs * segDur) / 60)
   if (mins < 60) return `${mins}m`

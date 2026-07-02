@@ -49,10 +49,7 @@ export function readContinuousConfig(db: Database): ContinuousConfig {
   const raw = getConfig(db)
   return {
     enabled: raw.continuous_attribution_enabled === 'true',
-    sampleIntervalSeconds: parseIntOr(
-      raw.continuous_sample_interval_seconds,
-      DEFAULTS.sampleIntervalSeconds,
-    ),
+    sampleIntervalSeconds: parseIntOr(raw.continuous_sample_interval_seconds, DEFAULTS.sampleIntervalSeconds),
     sessionGapSeconds: parseIntOr(raw.session_gap_seconds, DEFAULTS.sessionGapSeconds),
     retentionDays: parseIntOr(raw.continuous_retention_days, DEFAULTS.retentionDays),
   }
@@ -64,10 +61,7 @@ export function readContinuousConfig(db: Database): ContinuousConfig {
 // attributed to a pool. The pool is the first segment of the dataset: ZFS
 // spreads IO across the whole vdev, so the pool is the right physical grain
 // (this records activity at the pool level, never per individual drive).
-export function buildPoolGroups(
-  events: ProbeEvent[],
-  mountTable: Record<string, string>,
-): PoolGroup[] {
+export function buildPoolGroups(events: ProbeEvent[], mountTable: Record<string, string>): PoolGroup[] {
   if (events.length === 0) return []
   const ctx: PipelineContext = { wakeAt: EPOCH, windowSeconds: 0, pool: null, mountTable }
   const enriched = enrich(normalize(events, ctx), ctx)
@@ -154,8 +148,7 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
         cursor = primed.next_seq
         dropped = primed.dropped
       } catch (e) {
-        if (!signal.aborted)
-          log.warn('continuous priming drain failed; will retry', { err: errString(e) })
+        if (!signal.aborted) log.warn('continuous priming drain failed; will retry', { err: errString(e) })
         schedule(cfg.sampleIntervalSeconds * 1_000)
         return
       }

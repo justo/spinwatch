@@ -26,15 +26,7 @@ export function DiskIcon({ state, size = 16 }: DiskIconProps) {
           <circle cx="12" cy="12" r="10.2" />
         </clipPath>
       </defs>
-      <circle
-        cx="12"
-        cy="12"
-        r="10.5"
-        fill="none"
-        stroke={color}
-        strokeWidth="1.3"
-        opacity="0.45"
-      />
+      <circle cx="12" cy="12" r="10.5" fill="none" stroke={color} strokeWidth="1.3" opacity="0.45" />
       <circle cx="12" cy="12" r="10.2" fill={`url(#pg-${uid})`} />
       <circle cx="12" cy="12" r="8.5" fill="none" stroke={color} strokeWidth="0.3" opacity="0.15" />
       <circle cx="12" cy="12" r="6.5" fill="none" stroke={color} strokeWidth="0.3" opacity="0.12" />
@@ -50,12 +42,7 @@ export function DiskIcon({ state, size = 16 }: DiskIconProps) {
         >
           {animate && (
             <>
-              <animate
-                attributeName="opacity"
-                values="0.55;0.15;0.55"
-                dur={shimDur}
-                repeatCount="indefinite"
-              />
+              <animate attributeName="opacity" values="0.55;0.15;0.55" dur={shimDur} repeatCount="indefinite" />
               <animate
                 attributeName="d"
                 values="M2 8 Q12 6 22 14;M2 12 Q12 8 22 10;M2 8 Q12 6 22 14"
@@ -93,15 +80,7 @@ export function DiskIcon({ state, size = 16 }: DiskIconProps) {
           )}
         </path>
       </g>
-      <circle
-        cx="12"
-        cy="12"
-        r="2.8"
-        fill="none"
-        stroke={color}
-        strokeWidth="0.8"
-        opacity={animate ? 0.5 : 0.25}
-      />
+      <circle cx="12" cy="12" r="2.8" fill="none" stroke={color} strokeWidth="0.8" opacity={animate ? 0.5 : 0.25} />
       <circle cx="12" cy="12" r="1.6" fill={color} opacity={animate ? 0.8 : 0.3} />
       <circle cx="12" cy="12" r="0.6" fill={color} opacity={animate ? 1 : 0.5} />
     </svg>

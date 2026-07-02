@@ -15,11 +15,7 @@ describe('buildZfsAttributions', () => {
   })
 
   test('collapses samples by kind, tagged source=zfs', () => {
-    const attrs = buildZfsAttributions(
-      [act('scrub', -30), act('scrub', -15), act('scrub', -1)],
-      WAKE,
-      'tank',
-    )
+    const attrs = buildZfsAttributions([act('scrub', -30), act('scrub', -15), act('scrub', -1)], WAKE, 'tank')
 
     expect(attrs).toEqual([
       {
@@ -46,7 +42,7 @@ describe('buildZfsAttributions', () => {
 
   test('multiple kinds produce one attribution each', () => {
     const attrs = buildZfsAttributions([act('scrub', -10), act('resilver', -10)], WAKE, 'tank')
-    expect(attrs.map((a) => a.process_name).sort()).toEqual(['ZFS resilver', 'ZFS scrub'])
-    expect(attrs.every((a) => a.source === 'zfs')).toBe(true)
+    expect(attrs.map(a => a.process_name).sort()).toEqual(['ZFS resilver', 'ZFS scrub'])
+    expect(attrs.every(a => a.source === 'zfs')).toBe(true)
   })
 })

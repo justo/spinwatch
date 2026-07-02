@@ -160,11 +160,7 @@ export class ProbeClient {
 
   // journalEntries asks the probe for host-daemon journal lines in the wake
   // window. Host-wide (not pool-scoped): journald has no notion of a ZFS pool.
-  async journalEntries(
-    wokenAtUnix: number,
-    windowSeconds: number,
-    signal?: AbortSignal,
-  ): Promise<JournalEntry[]> {
+  async journalEntries(wokenAtUnix: number, windowSeconds: number, signal?: AbortSignal): Promise<JournalEntry[]> {
     const params = new URLSearchParams()
     params.set('woken_at', String(wokenAtUnix))
     params.set('window_seconds', String(windowSeconds))

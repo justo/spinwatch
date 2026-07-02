@@ -10,7 +10,7 @@ export function useDaemonStatus(pollMs = 30_000): DaemonStatus | null {
     const check = () =>
       api
         .getDaemonStatus()
-        .then((s) => {
+        .then(s => {
           if (active) setStatus(s)
         })
         .catch(() => {

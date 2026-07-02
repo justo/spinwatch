@@ -21,7 +21,7 @@ export default function Drives() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    api.getDisks().then((d) => {
+    api.getDisks().then(d => {
       setDisks(d)
       setLoading(false)
     })
@@ -43,7 +43,7 @@ export default function Drives() {
             </tr>
           </thead>
           <tbody>
-            {disks.map((disk) => {
+            {disks.map(disk => {
               const tier = disk.current_tier ?? 'sleep'
               return (
                 <tr key={disk.id}>

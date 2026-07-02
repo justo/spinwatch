@@ -113,7 +113,7 @@ describe('GET /api/stats/causes', () => {
     }>
 
     expect(causes[0]).toMatchObject({ process: 'smbd', source: 'file', wakes: 2 })
-    const scrub = causes.find((c) => c.process === 'ZFS scrub')
+    const scrub = causes.find(c => c.process === 'ZFS scrub')
     expect(scrub).toMatchObject({ source: 'zfs', wakes: 1 })
     expect(causes[0]!.peak).toBeGreaterThanOrEqual(1)
   })
@@ -159,7 +159,7 @@ describe('GET /api/disks', () => {
       current_raw_state: string
       current_tier: string
     }>
-    const sdb = disks.find((d) => d.device === '/dev/sdb')
+    const sdb = disks.find(d => d.device === '/dev/sdb')
     expect(sdb?.current_raw_state).toBe('STANDBY_Z')
     expect(sdb?.current_tier).toBe('sleep')
   })
@@ -172,7 +172,7 @@ describe('GET /api/disks', () => {
       pool: string
       label: string
     }>
-    const sdb = disks.find((d) => d.device === '/dev/sdb')
+    const sdb = disks.find(d => d.device === '/dev/sdb')
     expect(sdb?.pool).toBe('tank')
     expect(sdb?.label).toBe('tank-1')
   })
@@ -184,9 +184,9 @@ describe('GET /api/disks/:id/states', () => {
     seed(db)
     insertState(db, '/dev/sdb', 'IDLE_C', 'low_power', Math.floor(Date.now() / 1000) - 10)
     const diskId = (
-      db
-        .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
-        .get('/dev/sdb') as { disk_id: number }
+      db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdb') as {
+        disk_id: number
+      }
     ).disk_id
     const rows = (await (await get(app, `/api/disks/${diskId}/states?limit=1`)).json()) as Array<{
       raw_state: string
@@ -203,14 +203,12 @@ describe('GET /api/disks/:id/states', () => {
     const { app, db } = makeApp()
     registerDisk(db, { device: '/dev/sda', pool: 'tank' })
     const diskId = (
-      db
-        .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
-        .get('/dev/sda') as { disk_id: number }
+      db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sda') as {
+        disk_id: number
+      }
     ).disk_id
     insertState(db, '/dev/sda', 'ACTIVE', 'spinning', 1000) // single transition, long before window
-    const rows = (await (
-      await get(app, `/api/disks/${diskId}/states?from=5000&to=6000`)
-    ).json()) as Array<{
+    const rows = (await (await get(app, `/api/disks/${diskId}/states?from=5000&to=6000`)).json()) as Array<{
       raw_state: string
       recorded_at: number
     }>
@@ -223,12 +221,8 @@ describe('GET /api/disks/:id/states', () => {
 describe('GET /api/coverage', () => {
   test('returns sessions overlapping the window with effective_end', async () => {
     const { app, db } = makeApp()
-    db.prepare(
-      'INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (1,100,200,200)',
-    ).run()
-    db.prepare(
-      'INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (2,400,450,NULL)',
-    ).run()
+    db.prepare('INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (1,100,200,200)').run()
+    db.prepare('INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (2,400,450,NULL)').run()
     const rows = (await (await get(app, '/api/coverage?from=300&to=500')).json()) as Array<{
       id: number
       effective_end: number
@@ -244,14 +238,15 @@ describe('GET /api/memberships', () => {
     const { app, db } = makeApp()
     // Disk moves tank → pool2: first membership is closed, a new one opened.
     registerDisk(db, { device: '/dev/sda', serial: 'S1', pool: 'tank' })
-    const diskId = (db.prepare('SELECT id FROM disks WHERE serial=?').get('S1') as { id: number })
-      .id
-    db.prepare('UPDATE pool_memberships SET joined_at=1000, left_at=2000 WHERE disk_id=?').run(
+    const diskId = (db.prepare('SELECT id FROM disks WHERE serial=?').get('S1') as { id: number }).id
+    db.prepare('UPDATE pool_memberships SET joined_at=1000, left_at=2000 WHERE disk_id=?').run(diskId)
+    db.prepare('INSERT INTO pool_memberships (disk_id, pool, device, joined_at, left_at) VALUES (?,?,?,?,?)').run(
       diskId,
+      'pool2',
+      '/dev/sda',
+      2000,
+      null,
     )
-    db.prepare(
-      'INSERT INTO pool_memberships (disk_id, pool, device, joined_at, left_at) VALUES (?,?,?,?,?)',
-    ).run(diskId, 'pool2', '/dev/sda', 2000, null)
 
     const rows = (await (await get(app, '/api/memberships?from=1500&to=3000')).json()) as Array<{
       disk_id: number
@@ -260,8 +255,8 @@ describe('GET /api/memberships', () => {
       left_at: number | null
     }>
     const pools = rows
-      .filter((r) => r.disk_id === diskId)
-      .map((r) => r.pool)
+      .filter(r => r.disk_id === diskId)
+      .map(r => r.pool)
       .sort()
     expect(pools).toEqual(['pool2', 'tank']) // both intervals overlap [1500,3000]
   })
@@ -295,21 +290,17 @@ describe('GET /api/events', () => {
     seed(db)
     // /dev/sdb has a wake; /dev/sdc does not.
     const sdbId = (
-      db
-        .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
-        .get('/dev/sdb') as { disk_id: number }
+      db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdb') as {
+        disk_id: number
+      }
     ).disk_id
     const sdcId = (
-      db
-        .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
-        .get('/dev/sdc') as { disk_id: number }
+      db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdc') as {
+        disk_id: number
+      }
     ).disk_id
-    expect(
-      (await (await get(app, `/api/events?disk_id=${sdbId}`)).json()) as unknown[],
-    ).toHaveLength(1)
-    expect(
-      (await (await get(app, `/api/events?disk_id=${sdcId}`)).json()) as unknown[],
-    ).toHaveLength(0)
+    expect((await (await get(app, `/api/events?disk_id=${sdbId}`)).json()) as unknown[]).toHaveLength(1)
+    expect((await (await get(app, `/api/events?disk_id=${sdcId}`)).json()) as unknown[]).toHaveLength(0)
   })
 })
 
@@ -387,9 +378,9 @@ describe('PATCH /api/config/devices/:id', () => {
     const { app, db } = makeApp()
     seed(db)
     const diskId = (
-      db
-        .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
-        .get('/dev/sdb') as { disk_id: number }
+      db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdb') as {
+        disk_id: number
+      }
     ).disk_id
     await app.fetch(
       new Request(`http://localhost/api/config/devices/${diskId}`, {
@@ -413,9 +404,7 @@ describe('POST /api/control/sleep/:diskId', () => {
 
   test('returns 404 when disk does not exist', async () => {
     const { app } = makeApp('/tmp/probe.sock')
-    const resp = await app.fetch(
-      new Request('http://localhost/api/control/sleep/999', { method: 'POST' }),
-    )
+    const resp = await app.fetch(new Request('http://localhost/api/control/sleep/999', { method: 'POST' }))
     expect(resp.status).toBe(404)
     const body = (await resp.json()) as { error: string }
     expect(body.error).toMatch(/not found/i)
@@ -425,16 +414,14 @@ describe('POST /api/control/sleep/:diskId', () => {
     const { app, db } = makeApp('/tmp/probe.sock')
     seed(db)
     const diskId = (
-      db
-        .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
-        .get('/dev/sdb') as { disk_id: number }
+      db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdb') as {
+        disk_id: number
+      }
     ).disk_id
     // Close the membership so the lookup returns null.
     db.prepare('UPDATE pool_memberships SET left_at = unixepoch() WHERE disk_id=?').run(diskId)
 
-    const resp = await app.fetch(
-      new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }),
-    )
+    const resp = await app.fetch(new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }))
     expect(resp.status).toBe(404)
   })
 
@@ -442,14 +429,12 @@ describe('POST /api/control/sleep/:diskId', () => {
     const { app, db } = makeApp() // no probeSocket
     seed(db)
     const diskId = (
-      db
-        .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
-        .get('/dev/sdb') as { disk_id: number }
+      db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdb') as {
+        disk_id: number
+      }
     ).disk_id
 
-    const resp = await app.fetch(
-      new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }),
-    )
+    const resp = await app.fetch(new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }))
     expect(resp.status).toBe(503)
     const body = (await resp.json()) as { error: string }
     expect(body.error).toMatch(/probe not configured/i)
@@ -459,9 +444,9 @@ describe('POST /api/control/sleep/:diskId', () => {
     const { app, db } = makeApp('/tmp/probe.sock')
     seed(db)
     const diskId = (
-      db
-        .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
-        .get('/dev/sdb') as { disk_id: number }
+      db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdb') as {
+        disk_id: number
+      }
     ).disk_id
 
     let capturedUrl: string | undefined
@@ -472,9 +457,7 @@ describe('POST /api/control/sleep/:diskId', () => {
       return new Response(null, { status: 204 })
     }) as unknown as typeof fetch
 
-    const resp = await app.fetch(
-      new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }),
-    )
+    const resp = await app.fetch(new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }))
     expect(resp.status).toBe(200)
     const body = (await resp.json()) as { ok: boolean }
     expect(body.ok).toBe(true)
@@ -489,17 +472,15 @@ describe('POST /api/control/sleep/:diskId', () => {
     const { app, db } = makeApp('/tmp/probe.sock')
     seed(db)
     const diskId = (
-      db
-        .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
-        .get('/dev/sdb') as { disk_id: number }
+      db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdb') as {
+        disk_id: number
+      }
     ).disk_id
 
     globalThis.fetch = (async () =>
       new Response('hdparm: failed to flush cache\n', { status: 500 })) as unknown as typeof fetch
 
-    const resp = await app.fetch(
-      new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }),
-    )
+    const resp = await app.fetch(new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }))
     expect(resp.status).toBe(500)
     const body = (await resp.json()) as { error: string }
     expect(body.error).toBe('hdparm: failed to flush cache')
@@ -509,18 +490,16 @@ describe('POST /api/control/sleep/:diskId', () => {
     const { app, db } = makeApp('/tmp/probe.sock')
     seed(db)
     const diskId = (
-      db
-        .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
-        .get('/dev/sdb') as { disk_id: number }
+      db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdb') as {
+        disk_id: number
+      }
     ).disk_id
 
     globalThis.fetch = (async () => {
       throw new Error('ECONNREFUSED: probe socket missing')
     }) as unknown as typeof fetch
 
-    const resp = await app.fetch(
-      new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }),
-    )
+    const resp = await app.fetch(new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }))
     expect(resp.status).toBe(502)
     const body = (await resp.json()) as { error: string }
     expect(body.error).toMatch(/probe socket missing/)
@@ -591,9 +570,7 @@ describe('GET /api/probe/logs', () => {
   })
 
   test('respects limit and sets has_more', async () => {
-    const lines = Array.from({ length: 5 }, (_, i) =>
-      makeLine(`2025-01-01T00:00:0${i + 1}Z`, 'INFO', `msg${i + 1}`),
-    )
+    const lines = Array.from({ length: 5 }, (_, i) => makeLine(`2025-01-01T00:00:0${i + 1}Z`, 'INFO', `msg${i + 1}`))
     writeFileSync(join(logDir, 'probe.log'), lines.join('\n') + '\n')
 
     const { app } = makeApp()
@@ -617,7 +594,7 @@ describe('GET /api/probe/logs', () => {
     const { app } = makeApp()
     const resp = await get(app, `/api/probe/logs?before=${t3}`)
     const body = (await resp.json()) as { entries: Array<{ msg: string }> }
-    expect(body.entries.map((e) => e.msg)).toEqual(['second', 'first'])
+    expect(body.entries.map(e => e.msg)).toEqual(['second', 'first'])
     void t1
     void t2
   })
@@ -638,10 +615,7 @@ describe('GET /api/probe/logs', () => {
   })
 
   test('reads across rotation files newest-first', async () => {
-    writeFileSync(
-      join(logDir, 'probe.log.1'),
-      makeLine('2025-01-01T00:00:01Z', 'INFO', 'old') + '\n',
-    )
+    writeFileSync(join(logDir, 'probe.log.1'), makeLine('2025-01-01T00:00:01Z', 'INFO', 'old') + '\n')
     writeFileSync(join(logDir, 'probe.log'), makeLine('2025-01-01T00:00:02Z', 'INFO', 'new') + '\n')
 
     const { app } = makeApp()

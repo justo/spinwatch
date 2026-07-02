@@ -5,16 +5,14 @@ import { openMemoryDb } from './index'
 
 function hasColumn(db: Database, table: string, column: string): boolean {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
-  return cols.some((c) => c.name === column)
+  return cols.some(c => c.name === column)
 }
 
 describe('runMigrations', () => {
   test('records every migration on a fresh DB', () => {
     const db = openMemoryDb()
-    const ids = (
-      db.prepare('SELECT id FROM schema_migrations ORDER BY id').all() as { id: number }[]
-    ).map((r) => r.id)
-    expect(ids).toEqual(migrations.map((m) => m.id))
+    const ids = (db.prepare('SELECT id FROM schema_migrations ORDER BY id').all() as { id: number }[]).map(r => r.id)
+    expect(ids).toEqual(migrations.map(m => m.id))
   })
 
   test('produces the full current schema on a fresh DB', () => {
@@ -81,14 +79,12 @@ describe('runMigrations', () => {
     expect(hasColumn(db, 'wake_events', 'pool')).toBe(true)
     expect(hasColumn(db, 'wake_events', 'disk_id')).toBe(false)
     expect(hasColumn(db, 'wake_events', 'power_on_hours')).toBe(false)
-    const win = db
-      .prepare("SELECT value FROM config WHERE key = 'attribution_window_seconds'")
-      .get() as { value: string }
+    const win = db.prepare("SELECT value FROM config WHERE key = 'attribution_window_seconds'").get() as {
+      value: string
+    }
     expect(win.value).toBe('90')
-    const ids = (
-      db.prepare('SELECT id FROM schema_migrations ORDER BY id').all() as { id: number }[]
-    ).map((r) => r.id)
-    expect(ids).toEqual(migrations.map((m) => m.id))
+    const ids = (db.prepare('SELECT id FROM schema_migrations ORDER BY id').all() as { id: number }[]).map(r => r.id)
+    expect(ids).toEqual(migrations.map(m => m.id))
   })
 
   test('migration 8 moves per-disk wakes into the member join table (#23)', () => {
@@ -97,13 +93,11 @@ describe('runMigrations', () => {
     // Bring the DB up to just before the per-pool reshape.
     runMigrations(
       db,
-      migrations.filter((m) => m.id <= 7),
+      migrations.filter(m => m.id <= 7),
     )
     // A disk in a pool with an old-style per-drive wake.
     db.prepare('INSERT INTO disks (id, serial) VALUES (1, ?)').run('SER1')
-    db.prepare(
-      "INSERT INTO pool_memberships (disk_id, pool, device) VALUES (1, 'tank', '/dev/sda')",
-    ).run()
+    db.prepare("INSERT INTO pool_memberships (disk_id, pool, device) VALUES (1, 'tank', '/dev/sda')").run()
     db.prepare('INSERT INTO wake_events (disk_id, woken_at) VALUES (1, 1000)').run()
 
     runMigrations(db) // applies migration 8
@@ -115,9 +109,7 @@ describe('runMigrations', () => {
       pool: string
     }
     expect(ev.pool).toBe('tank') // backfilled from the disk's active membership
-    const member = db
-      .prepare('SELECT disk_id FROM wake_event_disks WHERE wake_event_id=?')
-      .get(ev.id)
+    const member = db.prepare('SELECT disk_id FROM wake_event_disks WHERE wake_event_id=?').get(ev.id)
     expect(member).toEqual({ disk_id: 1 })
   })
 
@@ -131,9 +123,9 @@ describe('runMigrations', () => {
 
     runMigrations(db)
 
-    const win = db
-      .prepare("SELECT value FROM config WHERE key = 'attribution_window_seconds'")
-      .get() as { value: string }
+    const win = db.prepare("SELECT value FROM config WHERE key = 'attribution_window_seconds'").get() as {
+      value: string
+    }
     expect(win.value).toBe('42')
   })
 

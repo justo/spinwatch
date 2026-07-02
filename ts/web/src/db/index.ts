@@ -102,25 +102,15 @@ export function registerDisk(
     // 4. Manage pool membership
     const pool = d.pool ?? ''
     const existing = db
-      .prepare(
-        'SELECT id, device, pool FROM pool_memberships WHERE disk_id = ? AND left_at IS NULL',
-      )
+      .prepare('SELECT id, device, pool FROM pool_memberships WHERE disk_id = ? AND left_at IS NULL')
       .get(diskId) as { id: number; device: string; pool: string } | null
 
     if (!existing) {
-      db.prepare('INSERT INTO pool_memberships (disk_id, pool, device) VALUES (?, ?, ?)').run(
-        diskId,
-        pool,
-        d.device,
-      )
+      db.prepare('INSERT INTO pool_memberships (disk_id, pool, device) VALUES (?, ?, ?)').run(diskId, pool, d.device)
     } else if (existing.pool !== pool) {
       const now = Math.floor(Date.now() / 1000)
       db.prepare('UPDATE pool_memberships SET left_at = ? WHERE id = ?').run(now, existing.id)
-      db.prepare('INSERT INTO pool_memberships (disk_id, pool, device) VALUES (?, ?, ?)').run(
-        diskId,
-        pool,
-        d.device,
-      )
+      db.prepare('INSERT INTO pool_memberships (disk_id, pool, device) VALUES (?, ?, ?)').run(diskId, pool, d.device)
     } else if (existing.device !== d.device) {
       db.prepare('UPDATE pool_memberships SET device = ? WHERE id = ?').run(d.device, existing.id)
     }
@@ -131,24 +121,21 @@ export function registerDisk(
 
 // getDiskIdByDevice returns the disk_id for the disk currently at the given device path.
 export function getDiskIdByDevice(db: Database, device: string): number | null {
-  const row = db
-    .prepare('SELECT disk_id FROM pool_memberships WHERE device = ? AND left_at IS NULL')
-    .get(device) as { disk_id: number } | null
+  const row = db.prepare('SELECT disk_id FROM pool_memberships WHERE device = ? AND left_at IS NULL').get(device) as {
+    disk_id: number
+  } | null
   return row ? row.disk_id : null
 }
 
-export function insertState(
-  db: Database,
-  device: string,
-  rawState: string,
-  tier: Tier,
-  ts: number,
-): number {
+export function insertState(db: Database, device: string, rawState: string, tier: Tier, ts: number): number {
   const diskId = getDiskIdByDevice(db, device)
   if (diskId === null) throw new Error(`unknown device: ${device}`)
-  db.prepare(
-    'INSERT INTO disk_states (disk_id, raw_state, tier, recorded_at) VALUES (?, ?, ?, ?)',
-  ).run(diskId, rawState, tier, ts)
+  db.prepare('INSERT INTO disk_states (disk_id, raw_state, tier, recorded_at) VALUES (?, ?, ?, ?)').run(
+    diskId,
+    rawState,
+    tier,
+    ts,
+  )
   return diskId
 }
 
@@ -175,11 +162,10 @@ export function insertWake(
     device?: string
   },
 ): { diskIds: number[]; wokenAt: number; wakeEventId: number } {
-  const members: WakeMember[] =
-    payload.disks ?? (payload.device ? [{ device: payload.device }] : [])
+  const members: WakeMember[] = payload.disks ?? (payload.device ? [{ device: payload.device }] : [])
   if (members.length === 0) throw new Error('insertWake: no member disks')
 
-  const resolved = members.map((m) => {
+  const resolved = members.map(m => {
     const diskId = getDiskIdByDevice(db, m.device)
     if (diskId === null) throw new Error(`unknown device: ${m.device}`)
     return { ...m, diskId }
@@ -187,14 +173,10 @@ export function insertWake(
 
   return db.transaction(() => {
     const wokenAt = payload.woken_at ?? Math.floor(Date.now() / 1000)
-    const result = db
-      .prepare('INSERT INTO wake_events (woken_at, pool) VALUES (?, ?)')
-      .run(wokenAt, payload.pool ?? '')
+    const result = db.prepare('INSERT INTO wake_events (woken_at, pool) VALUES (?, ?)').run(wokenAt, payload.pool ?? '')
     const wakeEventId = Number(result.lastInsertRowid)
 
-    const memberStmt = db.prepare(
-      'INSERT INTO wake_event_disks (wake_event_id, disk_id) VALUES (?, ?)',
-    )
+    const memberStmt = db.prepare('INSERT INTO wake_event_disks (wake_event_id, disk_id) VALUES (?, ?)')
     for (const m of resolved) {
       memberStmt.run(wakeEventId, m.diskId)
     }
@@ -230,7 +212,7 @@ export function insertWake(
         )
       }
     }
-    return { diskIds: resolved.map((m) => m.diskId), wokenAt, wakeEventId }
+    return { diskIds: resolved.map(m => m.diskId), wokenAt, wakeEventId }
   })()
 }
 
@@ -256,11 +238,7 @@ export type SessionRow = {
 
 // startSession opens a coverage session and returns its id.
 export function startSession(db: Database): number {
-  const r = db
-    .prepare(
-      'INSERT INTO daemon_sessions (started_at, last_seen_at) VALUES (unixepoch(), unixepoch())',
-    )
-    .run()
+  const r = db.prepare('INSERT INTO daemon_sessions (started_at, last_seen_at) VALUES (unixepoch(), unixepoch())').run()
   return Number(r.lastInsertRowid)
 }
 
@@ -272,9 +250,7 @@ export function touchSession(db: Database, id: number): void {
 
 // endSession stamps a precise ended_at on graceful shutdown.
 export function endSession(db: Database, id: number): void {
-  db.prepare(
-    'UPDATE daemon_sessions SET ended_at = unixepoch(), last_seen_at = unixepoch() WHERE id = ?',
-  ).run(id)
+  db.prepare('UPDATE daemon_sessions SET ended_at = unixepoch(), last_seen_at = unixepoch() WHERE id = ?').run(id)
 }
 
 // pruneRetention deletes time-series rows older than `retentionDays`, the
@@ -373,15 +349,7 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
         )
         s.id = Number(r.lastInsertRowid)
       } else {
-        update.run(
-          s.ended_at,
-          s.read_count,
-          s.write_count,
-          s.sample_count,
-          s.active_seconds,
-          s.open ? 1 : 0,
-          s.id,
-        )
+        update.run(s.ended_at, s.read_count, s.write_count, s.sample_count, s.active_seconds, s.open ? 1 : 0, s.id)
       }
     }
     return sessions.length
@@ -410,7 +378,7 @@ export function pruneIoSessions(
 
 export function getConfig(db: Database): Record<string, string> {
   const rows = db.prepare('SELECT key, value FROM config').all() as { key: string; value: string }[]
-  return Object.fromEntries(rows.map((r) => [r.key, r.value]))
+  return Object.fromEntries(rows.map(r => [r.key, r.value]))
 }
 
 // getWatchedDevices returns device paths of all disks with an active pool membership.
@@ -419,5 +387,5 @@ export function getWatchedDevices(db: Database): string[] {
     db.prepare('SELECT device FROM pool_memberships WHERE left_at IS NULL').all() as {
       device: string
     }[]
-  ).map((r) => r.device)
+  ).map(r => r.device)
 }

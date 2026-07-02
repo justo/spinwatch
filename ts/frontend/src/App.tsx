@@ -41,7 +41,7 @@ function AuthenticatedApp() {
         <Sidebar open={navOpen} onNavigate={() => setNavOpen(false)} />
         <div className="sw-scrim" onClick={() => setNavOpen(false)} hidden={!navOpen} />
         <div className="sw-main">
-          <TopBar onMenuToggle={() => setNavOpen((v) => !v)} />
+          <TopBar onMenuToggle={() => setNavOpen(v => !v)} />
           <div className="sw-content">
             <Routes>
               <Route path="/" element={<Dashboard />} />
@@ -66,11 +66,7 @@ function AuthenticatedApp() {
           </div>
         </div>
       </div>
-      <Tooltip
-        id="sw-timeline-tip"
-        float
-        style={{ fontSize: '12px', padding: '4px 8px', zIndex: 9999 }}
-      />
+      <Tooltip id="sw-timeline-tip" float style={{ fontSize: '12px', padding: '4px 8px', zIndex: 9999 }} />
     </BrowserRouter>
   )
 }

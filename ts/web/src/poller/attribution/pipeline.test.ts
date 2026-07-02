@@ -95,12 +95,7 @@ describe('buildAttributions (golden)', () => {
   })
 
   test('post-wake event caps at low confidence', () => {
-    const attrs = buildAttributions(
-      [ev({ at: new Date((WAKE_UNIX + 3) * 1000).toISOString() })],
-      WAKE,
-      30,
-      'tank',
-    )
+    const attrs = buildAttributions([ev({ at: new Date((WAKE_UNIX + 3) * 1000).toISOString() })], WAKE, 30, 'tank')
     expect(attrs[0]?.confidence).toBe('low')
   })
 

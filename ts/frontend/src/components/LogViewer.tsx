@@ -30,13 +30,13 @@ function LogEntry({ item }: { item: ProbeLog }) {
   return (
     <div
       className={`prb-log-entry prb-log-entry--${lvl}${expanded ? ' is-expanded' : ''}`}
-      onClick={() => setExpanded((e) => !e)}
+      onClick={() => setExpanded(e => !e)}
       role="button"
       tabIndex={0}
-      onKeyDown={(e) => {
+      onKeyDown={e => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault()
-          setExpanded((x) => !x)
+          setExpanded(x => !x)
         }
       }}
       aria-expanded={expanded}
@@ -122,14 +122,14 @@ export function LogViewer({
     setAutoScroll(atBottom)
   }
 
-  const errorCt = entries.filter((l) => l.level.toUpperCase() === 'ERROR').length
-  const warnCt = entries.filter((l) => l.level.toUpperCase() === 'WARN').length
+  const errorCt = entries.filter(l => l.level.toUpperCase() === 'ERROR').length
+  const warnCt = entries.filter(l => l.level.toUpperCase() === 'WARN').length
 
   return (
     <section className="prb-log-card">
       <header className="prb-log-ctrl">
         <div className="prb-chips">
-          {LEVEL_CHIPS.map((lv) => (
+          {LEVEL_CHIPS.map(lv => (
             <button
               key={lv}
               className={`prb-chip prb-chip--${lv.toLowerCase()}${filter === lv ? ' is-on' : ''}`}
@@ -144,7 +144,7 @@ export function LogViewer({
           type="text"
           placeholder="filter messages…"
           value={search}
-          onChange={(e) => onSearchChange(e.target.value)}
+          onChange={e => onSearchChange(e.target.value)}
         />
         <div className="prb-log-ctrl-right">
           {errorCt > 0 && (
@@ -158,10 +158,7 @@ export function LogViewer({
             </span>
           )}
           <span className="prb-divider" />
-          <button
-            className="sw-btn sw-btn--ghost prb-ctrl-btn"
-            onClick={() => setAutoScroll((a) => !a)}
-          >
+          <button className="sw-btn sw-btn--ghost prb-ctrl-btn" onClick={() => setAutoScroll(a => !a)}>
             ↓ {autoScroll ? 'tailing' : 'paused'}
           </button>
           <button className="sw-btn sw-btn--ghost prb-ctrl-btn" onClick={onTogglePause}>

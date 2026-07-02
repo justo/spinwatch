@@ -7,8 +7,8 @@ import { readManifest } from './manifest.ts'
 
 function main() {
   const { cards } = readManifest()
-  const active = cards.filter((c) => !c.archived)
-  const archived = cards.filter((c) => c.archived)
+  const active = cards.filter(c => !c.archived)
+  const archived = cards.filter(c => c.archived)
 
   const byGroup = new Map<string, typeof active>()
   for (const c of active) {
@@ -17,9 +17,7 @@ function main() {
     byGroup.set(c.group, g)
   }
 
-  console.log(
-    `design:candidates — ${active.length} active card(s) (${archived.length} archived, excluded)\n`,
-  )
+  console.log(`design:candidates — ${active.length} active card(s) (${archived.length} archived, excluded)\n`)
   for (const [group, list] of byGroup) {
     console.log(`  ${group}`)
     for (const c of list) {

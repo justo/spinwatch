@@ -29,13 +29,13 @@ export function authRoutes(cfg: AuthConfig) {
 
   // Whether auth is on and whether this request is already authenticated.
   // The frontend calls this on load to decide between the login page and app.
-  app.get('/status', async (c) => {
+  app.get('/status', async c => {
     if (!cfg.enabled) return c.json({ enabled: false, authenticated: true, user: null })
     const user = await authenticate(c, cfg)
     return c.json({ enabled: true, authenticated: Boolean(user), user })
   })
 
-  app.post('/login', async (c) => {
+  app.post('/login', async c => {
     if (!cfg.enabled) return c.json({ ok: true, user: null })
 
     const key = clientKey(c)
@@ -65,7 +65,7 @@ export function authRoutes(cfg: AuthConfig) {
     return c.json({ ok: true, user: username })
   })
 
-  app.post('/logout', (c) => {
+  app.post('/logout', c => {
     clearSessionCookie(c)
     return c.json({ ok: true })
   })

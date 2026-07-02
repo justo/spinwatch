@@ -51,7 +51,7 @@ export function compositeScore(g: AttributionGroup, ctx: PipelineContext): numbe
 export function score(groups: AttributionGroup[], ctx: PipelineContext): WakeAttribution[] {
   const wakeUnix = Math.floor(ctx.wakeAt.getTime() / 1000)
   const high = ctx.highThresholdSeconds ?? DEFAULT_HIGH_THRESHOLD
-  return groups.map((g) => ({
+  return groups.map(g => ({
     process_name: g.process_name,
     pid: g.pid || null,
     container_id: g.container_id || null,

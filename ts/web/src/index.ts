@@ -35,7 +35,7 @@ if (probe) {
 const auth = await initAuth()
 
 const app = new Hono()
-app.get('/health', (c) => c.text('ok'))
+app.get('/health', c => c.text('ok'))
 // Auth endpoints are public; everything else under /api requires a session
 // or API token (no-op when auth is disabled).
 app.route('/api/auth', authRoutes(auth))

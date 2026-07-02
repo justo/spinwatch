@@ -7,11 +7,9 @@ import { resolve } from 'node:path'
 
 // Scripts run with cwd = ts/frontend (Taskfile `dir:`). The extracted bundle
 // lives at <repo>/design/incoming. Override with SW_DESIGN_DIR if needed.
-export const DESIGN_DIR =
-  process.env.SW_DESIGN_DIR ?? resolve(process.cwd(), '../../design/incoming')
+export const DESIGN_DIR = process.env.SW_DESIGN_DIR ?? resolve(process.cwd(), '../../design/incoming')
 
-export const SCREENSHOTS_DIR =
-  process.env.SW_SCREENSHOTS_DIR ?? resolve(process.cwd(), '../../design/screenshots')
+export const SCREENSHOTS_DIR = process.env.SW_SCREENSHOTS_DIR ?? resolve(process.cwd(), '../../design/screenshots')
 
 export interface Card {
   /** stable lookup key, e.g. "badges", "card", "colors-state" */
@@ -63,7 +61,7 @@ function isArchived(subtitle: string): boolean {
 
 export function readManifest(): { namespace: string; cards: Card[]; tokens: Token[] } {
   const raw = JSON.parse(readFileSync(resolve(DESIGN_DIR, '_ds_manifest.json'), 'utf8'))
-  const cards: Card[] = (raw.cards as RawCard[]).map((c) => ({
+  const cards: Card[] = (raw.cards as RawCard[]).map(c => ({
     key: cardKey(c.path),
     path: c.path,
     name: c.name,
@@ -77,10 +75,10 @@ export function readManifest(): { namespace: string; cards: Card[]; tokens: Toke
 
 /** Active (non-archived) cards only. */
 export function activeCards(): Card[] {
-  return readManifest().cards.filter((c) => !c.archived)
+  return readManifest().cards.filter(c => !c.archived)
 }
 
 export function findCard(key: string): Card | undefined {
   const cards = readManifest().cards
-  return cards.find((c) => c.key === key) ?? cards.find((c) => c.key === cardKey(key))
+  return cards.find(c => c.key === key) ?? cards.find(c => c.key === cardKey(key))
 }

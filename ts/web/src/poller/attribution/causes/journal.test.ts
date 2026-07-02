@@ -21,11 +21,7 @@ describe('buildJournalAttributions', () => {
   })
 
   test('collapses entries by daemon, tagged source=journal at medium confidence', () => {
-    const attrs = buildJournalAttributions(
-      [entry('smartd', -20, { pid: 811 }), entry('smartd', -3)],
-      WAKE,
-      'tank',
-    )
+    const attrs = buildJournalAttributions([entry('smartd', -20, { pid: 811 }), entry('smartd', -3)], WAKE, 'tank')
 
     expect(attrs).toEqual([
       {
@@ -51,8 +47,8 @@ describe('buildJournalAttributions', () => {
       WAKE,
       'tank',
     )
-    expect(attrs.map((a) => a.process_name).sort()).toEqual(['middlewared', 'smartd'])
-    expect(attrs.every((a) => a.source === 'journal')).toBe(true)
+    expect(attrs.map(a => a.process_name).sort()).toEqual(['middlewared', 'smartd'])
+    expect(attrs.every(a => a.source === 'journal')).toBe(true)
   })
 
   test('daemon seen only after the wake is low confidence', () => {
@@ -62,10 +58,7 @@ describe('buildJournalAttributions', () => {
 
   test('detail carries the representative log line nearest the wake', () => {
     const attrs = buildJournalAttributions(
-      [
-        entry('smartd', -30, { message: 'far' }),
-        entry('smartd', -2, { message: 'Device: /dev/sda, opened' }),
-      ],
+      [entry('smartd', -30, { message: 'far' }), entry('smartd', -2, { message: 'Device: /dev/sda, opened' })],
       WAKE,
       'tank',
     )

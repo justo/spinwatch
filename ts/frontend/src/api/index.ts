@@ -213,8 +213,7 @@ export const api = {
     const q = new URLSearchParams(params as Record<string, string>).toString()
     return request<WakeEvent[]>(`/api/events${q ? '?' + q : ''}`)
   },
-  getEventAttributions: (id: number) =>
-    request<WakeAttribution[]>(`/api/events/${id}/attributions`),
+  getEventAttributions: (id: number) => request<WakeAttribution[]>(`/api/events/${id}/attributions`),
   getActivity: (params?: { pool?: string; from?: number; to?: number }) => {
     const q = new URLSearchParams(params as Record<string, string>).toString()
     return request<ActivitySession[]>(`/api/activity${q ? '?' + q : ''}`)
@@ -235,8 +234,7 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
     }),
-  sleepDrive: (diskId: number) =>
-    request<{ ok: boolean }>(`/api/control/sleep/${diskId}`, { method: 'POST' }),
+  sleepDrive: (diskId: number) => request<{ ok: boolean }>(`/api/control/sleep/${diskId}`, { method: 'POST' }),
   getSystemInfo: () => request<SystemInfo>('/api/system'),
   getLogs: (params?: { limit?: number; before?: number; level?: string; search?: string }) => {
     const q = new URLSearchParams()

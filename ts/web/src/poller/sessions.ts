@@ -20,12 +20,7 @@ import type { IoSession } from '../db'
 // normalize→enrich→group core produces, plus the pool the dataset resolved to.
 export type PoolGroup = AttributionGroup & { pool: string }
 
-function identityKey(g: {
-  process_name: string
-  container_id: string
-  container_name: string
-  pool: string
-}): string {
+function identityKey(g: { process_name: string; container_id: string; container_name: string; pool: string }): string {
   return `${g.process_name}\x1f${g.container_id}\x1f${g.container_name}\x1f${g.pool}`
 }
 

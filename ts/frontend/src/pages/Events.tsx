@@ -57,9 +57,7 @@ function AttrRow({ a }: { a: WakeAttribution }) {
       <td style={{ paddingLeft: 32, fontSize: 12 }} colSpan={2}>
         {a.process_name}
         <SourceBadge source={a.source} />
-        {a.pid ? (
-          <span style={{ color: 'var(--color-muted)', marginLeft: 4 }}>pid={a.pid}</span>
-        ) : null}
+        {a.pid ? <span style={{ color: 'var(--color-muted)', marginLeft: 4 }}>pid={a.pid}</span> : null}
         {a.enrichment_source && a.raw_process_name && a.raw_process_name !== a.process_name && (
           <span
             title={`Enriched from ${a.enrichment_source}`}
@@ -70,17 +68,12 @@ function AttrRow({ a }: { a: WakeAttribution }) {
         )}
         {a.dataset && <div style={{ color: 'var(--color-muted)', fontSize: 11 }}>{a.dataset}</div>}
         {a.detail && (
-          <div
-            className="sw-mono"
-            style={{ color: 'var(--color-muted)', fontSize: 11, marginTop: 2 }}
-          >
+          <div className="sw-mono" style={{ color: 'var(--color-muted)', fontSize: 11, marginTop: 2 }}>
             {a.detail}
           </div>
         )}
       </td>
-      <td style={{ fontSize: 12 }}>
-        {a.container_name ?? <span style={{ color: 'var(--color-muted)' }}>—</span>}
-      </td>
+      <td style={{ fontSize: 12 }}>{a.container_name ?? <span style={{ color: 'var(--color-muted)' }}>—</span>}</td>
       <td style={{ fontSize: 12, color: 'var(--color-muted)' }}>
         {a.container_id ? a.container_id.slice(0, 12) : '—'}
       </td>
@@ -100,14 +93,14 @@ function AttrRow({ a }: { a: WakeAttribution }) {
 
 export default function Events() {
   const { hour12 } = useTimeFormat()
-  const latestWake = useStore((s) => s.latestWakeEvent)
+  const latestWake = useStore(s => s.latestWakeEvent)
   const [events, setEvents] = useState<WakeEvent[]>([])
   const [loading, setLoading] = useState(true)
   const [expanded, setExpanded] = useState<Set<number>>(new Set())
   const [attrCache, setAttrCache] = useState<Record<number, WakeAttribution[]>>({})
 
   useEffect(() => {
-    api.getEvents({ limit: 200 }).then((e) => {
+    api.getEvents({ limit: 200 }).then(e => {
       setEvents(e)
       setLoading(false)
     })
@@ -115,13 +108,11 @@ export default function Events() {
 
   useEffect(() => {
     if (latestWake === null) return
-    setEvents((prev) =>
-      prev.length > 0 && prev[0].id === latestWake.id ? prev : [latestWake, ...prev],
-    )
+    setEvents(prev => (prev.length > 0 && prev[0].id === latestWake.id ? prev : [latestWake, ...prev]))
   }, [latestWake])
 
   function toggle(id: number) {
-    setExpanded((prev) => {
+    setExpanded(prev => {
       const next = new Set(prev)
       if (next.has(id)) {
         next.delete(id)
@@ -131,7 +122,7 @@ export default function Events() {
       return next
     })
     if (!attrCache[id]) {
-      api.getEventAttributions(id).then((rows) => setAttrCache((prev) => ({ ...prev, [id]: rows })))
+      api.getEventAttributions(id).then(rows => setAttrCache(prev => ({ ...prev, [id]: rows })))
     }
   }
 
@@ -164,7 +155,7 @@ export default function Events() {
                 </tr>
               </thead>
               <tbody>
-                {events.map((e) => {
+                {events.map(e => {
                   const isOpen = expanded.has(e.id)
                   const attrs = attrCache[e.id]
                   const conf = e.attribution_confidence ?? 'unknown'
@@ -178,7 +169,7 @@ export default function Events() {
                         <td className="sw-mono" style={{ fontSize: 12 }}>
                           {fmtDatetime(e.woken_at, hour12)}
                         </td>
-                        <td title={e.disks.map((d) => d.label ?? d.device).join(', ')}>
+                        <td title={e.disks.map(d => d.label ?? d.device).join(', ')}>
                           {e.disks.length === 0 ? (
                             <span style={{ color: 'var(--color-muted)' }}>—</span>
                           ) : e.disks.length === 1 ? (
@@ -190,20 +181,15 @@ export default function Events() {
                         <td className="sw-mono" style={{ fontSize: 12 }}>
                           {e.container_name ? (
                             <>
-                              <span style={{ color: 'var(--color-muted)' }}>{e.waker_process}</span>{' '}
-                              · {e.container_name}
+                              <span style={{ color: 'var(--color-muted)' }}>{e.waker_process}</span> ·{' '}
+                              {e.container_name}
                             </>
                           ) : (
-                            (e.waker_process ?? (
-                              <span style={{ color: 'var(--color-muted)' }}>—</span>
-                            ))
+                            (e.waker_process ?? <span style={{ color: 'var(--color-muted)' }}>—</span>)
                           )}
                           {e.attribution_source && <SourceBadge source={e.attribution_source} />}
                         </td>
-                        <td
-                          className="sw-mono"
-                          style={{ fontSize: 12, color: 'var(--color-muted)' }}
-                        >
+                        <td className="sw-mono" style={{ fontSize: 12, color: 'var(--color-muted)' }}>
                           {e.container_id ? e.container_id.slice(0, 12) : '—'}
                         </td>
                         <td>
@@ -211,35 +197,25 @@ export default function Events() {
                         </td>
                         <td>—</td>
                         <td>
-                          <span style={{ color: CONF_COLOR[conf] }}>
-                            {e.attribution_confidence ?? '—'}
-                          </span>{' '}
-                          <span style={{ color: 'var(--color-muted)', fontSize: 11 }}>
-                            {isOpen ? '▲' : '▼'}
-                          </span>
+                          <span style={{ color: CONF_COLOR[conf] }}>{e.attribution_confidence ?? '—'}</span>{' '}
+                          <span style={{ color: 'var(--color-muted)', fontSize: 11 }}>{isOpen ? '▲' : '▼'}</span>
                         </td>
                       </tr>
                       {isOpen &&
                         (attrs === undefined ? (
                           <tr key={`${e.id}-loading`}>
-                            <td
-                              colSpan={7}
-                              style={{ fontSize: 12, color: 'var(--color-muted)', paddingLeft: 32 }}
-                            >
+                            <td colSpan={7} style={{ fontSize: 12, color: 'var(--color-muted)', paddingLeft: 32 }}>
                               Loading…
                             </td>
                           </tr>
                         ) : attrs.length === 0 ? (
                           <tr key={`${e.id}-empty`}>
-                            <td
-                              colSpan={7}
-                              style={{ fontSize: 12, color: 'var(--color-muted)', paddingLeft: 32 }}
-                            >
+                            <td colSpan={7} style={{ fontSize: 12, color: 'var(--color-muted)', paddingLeft: 32 }}>
                               No attributions recorded for this wake.
                             </td>
                           </tr>
                         ) : (
-                          attrs.map((a) => <AttrRow key={a.id} a={a} />)
+                          attrs.map(a => <AttrRow key={a.id} a={a} />)
                         ))}
                     </Fragment>
                   )

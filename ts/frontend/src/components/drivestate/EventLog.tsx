@@ -30,13 +30,7 @@ interface EventLogProps {
 
 // The scrollable per-drive event log: every state transition (newest first) with
 // a wall-clock timestamp, duration, and — for wakes — the attributed process.
-export function EventLog({
-  events,
-  wakeEvents,
-  windowStart,
-  now,
-  segments = SEGMENTS,
-}: EventLogProps) {
+export function EventLog({ events, wakeEvents, windowStart, now, segments = SEGMENTS }: EventLogProps) {
   const palette = usePalette()
   const { hour12 } = useTimeFormat()
 
@@ -62,7 +56,7 @@ export function EventLog({
     return null
   }
 
-  const wakeCount = events.filter((e) => e.state === 'awake').length
+  const wakeCount = events.filter(e => e.state === 'awake').length
   const ordered = [...events].reverse() // newest first
 
   return (
@@ -74,9 +68,7 @@ export function EventLog({
         </span>
       </div>
       <div className="tlx-events-body">
-        {ordered.length === 0 && (
-          <div className="tlx-ev tlx-ev--empty">no recorded state changes in this window</div>
-        )}
+        {ordered.length === 0 && <div className="tlx-ev tlx-ev--empty">no recorded state changes in this window</div>}
         {ordered.map((ev, i) => {
           const meta = EVENT_META[ev.state]
           const ts = segmentToTime(ev.start, windowStart, now, segments)
@@ -107,20 +99,14 @@ export function EventLog({
               <span className="tlx-ev-label" style={{ color: labelColor }}>
                 {meta.label}
               </span>
-              <span className="tlx-ev-dur">
-                {fmtSegDuration(ev.len, windowStart, now, segments)}
-              </span>
+              <span className="tlx-ev-dur">{fmtSegDuration(ev.len, windowStart, now, segments)}</span>
               <span className="tlx-ev-attr">
                 {ev.state === 'awake' ? (
                   wake && wake.waker_process ? (
                     <>
                       <span className="tlx-ev-proc">{wake.waker_process}</span>
-                      {wake.container_name && (
-                        <span className="tlx-ev-cmd">{wake.container_name}</span>
-                      )}
-                      {wake.waker_pid != null && (
-                        <span className="tlx-ev-cmd">#{wake.waker_pid}</span>
-                      )}
+                      {wake.container_name && <span className="tlx-ev-cmd">{wake.container_name}</span>}
+                      {wake.waker_pid != null && <span className="tlx-ev-cmd">#{wake.waker_pid}</span>}
                     </>
                   ) : (
                     <span className="tlx-ev-unknown">? unknown wake · process not identified</span>

@@ -37,9 +37,9 @@ describe('poller coverage sessions', () => {
     expect(open[0]!.ended_at).toBeNull()
 
     await handle.stop()
-    const ended = db
-      .prepare('SELECT ended_at FROM daemon_sessions WHERE id=?')
-      .get(open[0]!.id) as { ended_at: number | null }
+    const ended = db.prepare('SELECT ended_at FROM daemon_sessions WHERE id=?').get(open[0]!.id) as {
+      ended_at: number | null
+    }
     expect(ended.ended_at).not.toBeNull()
   })
 })
@@ -96,12 +96,10 @@ describe('poller topology safety', () => {
 
     // After the baseline tick: one disk, one open membership.
     expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1)
-    expect((db.prepare('SELECT serial FROM disks').get() as { serial: string }).serial).toBe(
-      'SERIAL_A',
-    )
+    expect((db.prepare('SELECT serial FROM disks').get() as { serial: string }).serial).toBe('SERIAL_A')
 
     serial.current = 'SERIAL_B' // drive swapped under /dev/sda
-    await new Promise((r) => setTimeout(r, 1_300)) // let the swapped tick fire
+    await new Promise(r => setTimeout(r, 1_300)) // let the swapped tick fire
     await handle.stop()
 
     // The swapped drive must NOT have been registered: still exactly one disk,
@@ -110,15 +108,13 @@ describe('poller topology safety', () => {
     expect(
       (
         db
-          .prepare(
-            'SELECT COUNT(*) AS n FROM pool_memberships WHERE device = ? AND left_at IS NULL',
-          )
+          .prepare('SELECT COUNT(*) AS n FROM pool_memberships WHERE device = ? AND left_at IS NULL')
           .get('/dev/sda') as { n: number }
       ).n,
     ).toBe(1)
 
     // The condition was logged at error level for the affected pool.
-    expect(errors.some((e) => e.fields?.pool === 'tank')).toBe(true)
+    expect(errors.some(e => e.fields?.pool === 'tank')).toBe(true)
   })
 })
 
@@ -157,7 +153,7 @@ describe('poller per-pool wake grouping (#23)', () => {
     await handle.started
 
     state.current = 'ACTIVE' // both spin up in the same tick → one pool wake
-    await new Promise((r) => setTimeout(r, 1_300))
+    await new Promise(r => setTimeout(r, 1_300))
     await handle.stop()
 
     const wakes = db.prepare('SELECT id, pool FROM wake_events').all() as {
@@ -166,9 +162,7 @@ describe('poller per-pool wake grouping (#23)', () => {
     }[]
     expect(wakes).toHaveLength(1)
     expect(wakes[0]!.pool).toBe('tank')
-    const members = db
-      .prepare('SELECT disk_id FROM wake_event_disks WHERE wake_event_id=?')
-      .all(wakes[0]!.id)
+    const members = db.prepare('SELECT disk_id FROM wake_event_disks WHERE wake_event_id=?').all(wakes[0]!.id)
     expect(members).toHaveLength(2)
   })
 })

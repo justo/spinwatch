@@ -25,33 +25,18 @@ describe('generic-name enricher', () => {
   })
 
   test('python -m module → module name', () => {
-    const [a] = buildAttributions(
-      [ev({ process: 'python', command_line: 'python -m http.server' })],
-      WAKE,
-      30,
-      'tank',
-    )
+    const [a] = buildAttributions([ev({ process: 'python', command_line: 'python -m http.server' })], WAKE, 30, 'tank')
     expect(a!.process_name).toBe('http.server')
   })
 
   test('generic name with no command line falls back to parent', () => {
-    const [a] = buildAttributions(
-      [ev({ process: 'sh', command_line: '', parent_process: 'sonarr' })],
-      WAKE,
-      30,
-      'tank',
-    )
+    const [a] = buildAttributions([ev({ process: 'sh', command_line: '', parent_process: 'sonarr' })], WAKE, 30, 'tank')
     expect(a!.process_name).toBe('sonarr')
     expect(a!.enrichment_source).toBe('generic_name')
   })
 
   test('specific names pass through untouched', () => {
-    const [a] = buildAttributions(
-      [ev({ process: 'smbd', command_line: 'smbd -D' })],
-      WAKE,
-      30,
-      'tank',
-    )
+    const [a] = buildAttributions([ev({ process: 'smbd', command_line: 'smbd -D' })], WAKE, 30, 'tank')
     expect(a!.process_name).toBe('smbd')
     expect(a!.enrichment_source).toBeNull()
   })
@@ -70,12 +55,7 @@ describe('container-fallback enricher', () => {
   })
 
   test('usable process keeps its name even inside a container', () => {
-    const [a] = buildAttributions(
-      [ev({ process: 'php-fpm', container_name: 'nextcloud' })],
-      WAKE,
-      30,
-      'tank',
-    )
+    const [a] = buildAttributions([ev({ process: 'php-fpm', container_name: 'nextcloud' })], WAKE, 30, 'tank')
     expect(a!.process_name).toBe('php-fpm')
     expect(a!.enrichment_source).toBeNull()
   })
@@ -83,13 +63,9 @@ describe('container-fallback enricher', () => {
 
 describe('dataset resolution', () => {
   test('path maps to the longest-prefix dataset', () => {
-    const [a] = buildAttributions(
-      [ev({ process: 'smbd', path: '/mnt/tank/media/film.mkv' })],
-      WAKE,
-      30,
-      'tank',
-      { mountTable: { '/mnt/tank': 'tank', '/mnt/tank/media': 'tank/media' } },
-    )
+    const [a] = buildAttributions([ev({ process: 'smbd', path: '/mnt/tank/media/film.mkv' })], WAKE, 30, 'tank', {
+      mountTable: { '/mnt/tank': 'tank', '/mnt/tank/media': 'tank/media' },
+    })
     expect(a!.dataset).toBe('tank/media')
   })
 })

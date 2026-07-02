@@ -6,7 +6,7 @@ import type { EventStream } from '../../stream'
 export function streamRoutes(stream: EventStream) {
   const app = new Hono()
 
-  app.get('/stream', (c) => {
+  app.get('/stream', c => {
     const { readable, writable } = new TransformStream()
     const writer = writable.getWriter()
     const enc = new TextEncoder()

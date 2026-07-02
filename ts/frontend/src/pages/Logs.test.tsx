@@ -46,8 +46,6 @@ describe('Logs fetch wiring', () => {
     fireEvent.change(screen.getByPlaceholderText('filter messages…'), {
       target: { value: '/dev/sdb' },
     })
-    await waitFor(() =>
-      expect(getLogs).toHaveBeenCalledWith({ limit: 2000, level: 'ERROR', search: '/dev/sdb' }),
-    )
+    await waitFor(() => expect(getLogs).toHaveBeenCalledWith({ limit: 2000, level: 'ERROR', search: '/dev/sdb' }))
   })
 })

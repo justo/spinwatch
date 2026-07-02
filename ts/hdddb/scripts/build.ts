@@ -53,8 +53,7 @@ function validateEntry(e: Raw, i: number): void {
     assert(VALID_STATES.has(key), `${ctx}: unknown state key '${key}'`)
     const se = val as Raw
     assert(VALID_TIERS.has(se.tier as string), `${ctx}.states.${key}: invalid tier '${se.tier}'`)
-    if (se.note !== undefined)
-      assert(typeof se.note === 'string', `${ctx}.states.${key}: note must be string`)
+    if (se.note !== undefined) assert(typeof se.note === 'string', `${ctx}.states.${key}: note must be string`)
   }
 
   if (e.notes !== undefined) assert(typeof e.notes === 'string', `${ctx}: notes must be string`)
@@ -70,8 +69,7 @@ function validateEntry(e: Raw, i: number): void {
         throw new Error(`${vctx}: match regex is invalid: ${v.match}`)
       }
       if (v.rpm !== undefined) assert(typeof v.rpm === 'number', `${vctx}: rpm must be number`)
-      if (v.source !== undefined)
-        assert(VALID_SOURCES.has(v.source as string), `${vctx}: invalid source '${v.source}'`)
+      if (v.source !== undefined) assert(VALID_SOURCES.has(v.source as string), `${vctx}: invalid source '${v.source}'`)
       if (v.wattage !== undefined) {
         assert(typeof v.wattage === 'object', `${vctx}: wattage must be object`)
         for (const [k, w] of Object.entries(v.wattage as Raw)) {
@@ -87,10 +85,7 @@ const raw = readFileSync(YAML_PATH, 'utf8')
 const entries = parse(raw) as Raw[]
 
 assert(Array.isArray(entries) && entries.length > 0, 'hdddb.yaml must be a non-empty array')
-assert(
-  (entries.at(-1) as Raw)?.match === '.*',
-  'last entry must be the generic fallback with match: ".*"',
-)
+assert((entries.at(-1) as Raw)?.match === '.*', 'last entry must be the generic fallback with match: ".*"')
 
 for (const [i, entry] of entries.entries()) validateEntry(entry as Raw, i)
 
@@ -103,8 +98,5 @@ const banner = [
   '',
 ].join('\n')
 
-writeFileSync(
-  OUT_PATH,
-  `${banner}export const HDDDB: DriveSpec[] = ${JSON.stringify(entries, null, 2)}\n`,
-)
+writeFileSync(OUT_PATH, `${banner}export const HDDDB: DriveSpec[] = ${JSON.stringify(entries, null, 2)}\n`)
 console.log(`hdddb: wrote ${entries.length} entries → data/generated/hdddb.ts`)

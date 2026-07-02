@@ -74,9 +74,9 @@ export function getDiskById(db: Database, id: string | number): unknown | null {
 
 // The device path for a disk's active pool membership, or null if it has none.
 export function getActiveDevice(db: Database, diskId: string | number): string | null {
-  const pm = db
-    .prepare('SELECT device FROM pool_memberships WHERE disk_id=? AND left_at IS NULL')
-    .get(diskId) as { device: string } | null
+  const pm = db.prepare('SELECT device FROM pool_memberships WHERE disk_id=? AND left_at IS NULL').get(diskId) as {
+    device: string
+  } | null
   return pm ? pm.device : null
 }
 

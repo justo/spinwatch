@@ -29,14 +29,14 @@ export function parseLine(line: string): LogEntry | null {
 // order for cursor pagination.
 export function logFilesNewestFirst(logDir: string): string[] {
   const base = path.join(logDir, 'probe.log')
-  return [base, base + '.1', base + '.2', base + '.3'].filter((f) => existsSync(f))
+  return [base, base + '.1', base + '.2', base + '.3'].filter(f => existsSync(f))
 }
 
 // Existing log files oldest-first (rotated backups then current) — the order a
 // full download concatenates them in.
 export function logFilesOldestFirst(logDir: string): string[] {
   const base = path.join(logDir, 'probe.log')
-  return [base + '.3', base + '.2', base + '.1', base].filter((f) => existsSync(f))
+  return [base + '.3', base + '.2', base + '.1', base].filter(f => existsSync(f))
 }
 
 // Does an entry's message or any attribute value contain `needle` (lowercased)?

@@ -2,13 +2,7 @@ import { useEffect, useState } from 'react'
 import { useShallow } from 'zustand/shallow'
 import { api } from '../api'
 import { useStore, selectDrives } from '../store'
-import {
-  bucketizeStates,
-  aggregatePool,
-  timeToSegment,
-  applyCoverage,
-  clampToInterval,
-} from '../lib/bucketize'
+import { bucketizeStates, aggregatePool, timeToSegment, applyCoverage, clampToInterval } from '../lib/bucketize'
 import { type PowerState, WINDOW_SECONDS } from '../lib/powerStates'
 import type { PoolGroup, DriveSeries, WakeDot } from '../components/drivestate/types'
 
@@ -34,7 +28,7 @@ export function useDriveSeries(): Result {
     return { windowStart: now - WINDOW_SECONDS, now }
   })
 
-  const driveKey = drives.map((d) => d.id).join(',')
+  const driveKey = drives.map(d => d.id).join(',')
 
   useEffect(() => {
     if (drives.length === 0) {
@@ -51,9 +45,7 @@ export function useDriveSeries(): Result {
     setBounds({ windowStart, now })
 
     Promise.all([
-      Promise.all(
-        drives.map((d) => api.getDiskStates(d.id, { from, limit: 2000 }).catch(() => [])),
-      ),
+      Promise.all(drives.map(d => api.getDiskStates(d.id, { from, limit: 2000 }).catch(() => []))),
       api.getEvents({ limit: 1000 }).catch(() => []),
       api.getCoverage({ from: windowStart, to: now }).catch(() => []),
       api.getMemberships({ from: windowStart, to: now }).catch(() => []),
@@ -147,12 +139,7 @@ export function useDriveSeries(): Result {
           .map(([name, ds]) => ({
             name,
             drives: ds,
-            aggSeries: applyCoverage(
-              aggregatePool(ds.map((d) => d.series)),
-              coverage,
-              windowStart,
-              now,
-            ),
+            aggSeries: applyCoverage(aggregatePool(ds.map(d => d.series)), coverage, windowStart, now),
             wakeDots: dotsByPool.get(name) ?? [],
             activity: activityByPool.get(name) ?? [],
           }))
@@ -162,7 +149,7 @@ export function useDriveSeries(): Result {
         setError(null)
         setLoading(false)
       })
-      .catch((e) => {
+      .catch(e => {
         if (active) {
           setError(String(e))
           setLoading(false)

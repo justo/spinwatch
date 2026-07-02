@@ -60,11 +60,7 @@ function windowLabel(minutes: number): string {
   return `Last ${minutes / 60}h`
 }
 
-function getTicks(
-  windowMinutes: number,
-  windowStart: number,
-  hour12: boolean,
-): { pct: number; label: string }[] {
+function getTicks(windowMinutes: number, windowStart: number, hour12: boolean): { pct: number; label: string }[] {
   let intervalMins: number
   if (windowMinutes <= 30) intervalMins = 5
   else if (windowMinutes <= 120) intervalMins = 30
@@ -108,17 +104,12 @@ export function StateTimeline({ states, wakes = [], coverage, windowMinutes = 14
     return () => obs.disconnect()
   }, [])
 
-  const segments = subtractGaps(
-    buildSegments(states, windowStart, now),
-    coverage ?? [],
-    windowStart,
-    now,
-  )
+  const segments = subtractGaps(buildSegments(states, windowStart, now), coverage ?? [], windowStart, now)
   const ticks = getTicks(windowMinutes, windowStart, hour12)
 
   const visibleWakes = wakes
-    .filter((ts) => ts > windowStart && ts <= now)
-    .map((ts) => ({ ts, x: ((ts - windowStart) / windowSpan) * 100 }))
+    .filter(ts => ts > windowStart && ts <= now)
+    .map(ts => ({ ts, x: ((ts - windowStart) / windowSpan) * 100 }))
 
   return (
     <div className="timeline">
@@ -158,7 +149,7 @@ export function StateTimeline({ states, wakes = [], coverage, windowMinutes = 14
           />
         ))}
         {/* Tick dividers — 1 CSS-px wide */}
-        {ticks.slice(1, -1).map((t) => (
+        {ticks.slice(1, -1).map(t => (
           <line
             key={t.pct}
             x1={t.pct}
@@ -173,7 +164,7 @@ export function StateTimeline({ states, wakes = [], coverage, windowMinutes = 14
         ))}
       </svg>
       <div className="timeline-axis">
-        {ticks.map((t) => (
+        {ticks.map(t => (
           <span key={t.pct} style={{ left: `${t.pct}%` }}>
             {t.label}
           </span>
@@ -201,13 +192,9 @@ export function getTierAt(sorted: DiskState[], ts: number): Tier | null {
   return idx === -1 ? null : sorted[idx].tier
 }
 
-export function buildPoolSegments(
-  diskStates: DiskState[][],
-  windowStart: number,
-  now: number,
-): PoolSegment[] {
+export function buildPoolSegments(diskStates: DiskState[][], windowStart: number, now: number): PoolSegment[] {
   if (diskStates.length === 0) return []
-  const sorted = diskStates.map((s) => [...s].sort((a, b) => a.recorded_at - b.recorded_at))
+  const sorted = diskStates.map(s => [...s].sort((a, b) => a.recorded_at - b.recorded_at))
 
   const points = new Set<number>([windowStart, now])
   for (const states of sorted) {
@@ -219,9 +206,9 @@ export function buildPoolSegments(
   const ts = [...points].sort((a, b) => a - b)
   const segs: PoolSegment[] = []
   for (let i = 0; i < ts.length - 1; i++) {
-    const tiers = sorted.map((s) => getTierAt(s, ts[i])).filter((t): t is Tier => t !== null)
+    const tiers = sorted.map(s => getTierAt(s, ts[i])).filter((t): t is Tier => t !== null)
     if (tiers.length < sorted.length) continue
-    const allSame = tiers.every((t) => t === tiers[0])
+    const allSame = tiers.every(t => t === tiers[0])
     segs.push({ start: ts[i], end: ts[i + 1], poolTier: allSame ? tiers[0] : 'mixed' })
   }
   return segs
@@ -259,9 +246,7 @@ export function PoolTimeline({
   useEffect(() => {
     if (diskIds.length === 0) return
     const from = Math.floor(Date.now() / 1000) - windowMinutes * 60 - 3600
-    Promise.all(diskIds.map((id) => api.getDiskStates(id, { from, limit: 2000 }))).then(
-      setDiskStates,
-    )
+    Promise.all(diskIds.map(id => api.getDiskStates(id, { from, limit: 2000 }))).then(setDiskStates)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [diskIds.join(','), windowMinutes])
 
@@ -304,7 +289,7 @@ export function PoolTimeline({
             />
           )
         })}
-        {ticks.slice(1, -1).map((t) => (
+        {ticks.slice(1, -1).map(t => (
           <line
             key={t.pct}
             x1={t.pct}
@@ -319,7 +304,7 @@ export function PoolTimeline({
         ))}
       </svg>
       <div className="timeline-axis">
-        {ticks.map((t) => (
+        {ticks.map(t => (
           <span key={t.pct} style={{ left: `${t.pct}%` }}>
             {t.label}
           </span>

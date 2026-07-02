@@ -71,9 +71,9 @@ export function DriveCard({ disk }: Props) {
       api.getEvents({ disk_id: disk.id, limit: 500 }),
     ]).then(([s, evs]) => {
       setStates(s)
-      setWakeTimes(evs.map((ev) => ev.woken_at))
+      setWakeTimes(evs.map(ev => ev.woken_at))
       if (s.length > 0) {
-        lastSeenTs.current = Math.max(...s.map((st) => st.recorded_at))
+        lastSeenTs.current = Math.max(...s.map(st => st.recorded_at))
       }
     })
   }, [disk.id])
@@ -82,7 +82,7 @@ export function DriveCard({ disk }: Props) {
     if (!disk.last_state_change || !disk.current_raw_state || !disk.current_tier) return
     if (disk.last_state_change <= lastSeenTs.current) return
     lastSeenTs.current = disk.last_state_change
-    setStates((prev) => [
+    setStates(prev => [
       ...prev,
       {
         id: -disk.last_state_change!,
@@ -95,9 +95,7 @@ export function DriveCard({ disk }: Props) {
   }, [disk.last_state_change, disk.current_raw_state, disk.current_tier, disk.id])
 
   const tier = disk.current_tier ?? 'sleep'
-  const sinceSeconds = disk.last_state_change
-    ? Math.floor(Date.now() / 1000) - disk.last_state_change
-    : null
+  const sinceSeconds = disk.last_state_change ? Math.floor(Date.now() / 1000) - disk.last_state_change : null
 
   const subLabel = disk.spec_id ?? disk.model ?? disk.device
 

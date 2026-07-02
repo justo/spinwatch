@@ -10,7 +10,7 @@ import type { NormalizedEvent, PipelineContext } from '../pipeline'
 import { resolveDataset } from '../dataset'
 
 export function normalize(events: ProbeEvent[], ctx: PipelineContext): NormalizedEvent[] {
-  return events.map((e) => ({
+  return events.map(e => ({
     process: e.process,
     rawProcess: e.process,
     pid: e.pid,

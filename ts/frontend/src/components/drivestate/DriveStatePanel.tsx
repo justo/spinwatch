@@ -18,13 +18,12 @@ const NODATA_HATCH = [
 function Legend() {
   return (
     <div className="ds-legend">
-      {POWER_STATE_KEYS.map((key) => (
+      {POWER_STATE_KEYS.map(key => (
         <div key={key} className="ds-legend-item">
           <span
             className="ds-legend-swatch"
             style={{
-              background:
-                key === 'nodata' ? NODATA_HATCH : PALETTES[DEFAULT_PALETTE_KEY][key].color,
+              background: key === 'nodata' ? NODATA_HATCH : PALETTES[DEFAULT_PALETTE_KEY][key].color,
             }}
           />
           <span>{PALETTES[DEFAULT_PALETTE_KEY][key].label}</span>
@@ -66,7 +65,7 @@ function SleepButton({ diskIds }: { diskIds: number[] }) {
     setCooldown(true)
     setFailed(false)
     try {
-      await Promise.all(diskIds.map((id) => api.sleepDrive(id)))
+      await Promise.all(diskIds.map(id => api.sleepDrive(id)))
     } catch {
       setFailed(true)
     }
@@ -153,7 +152,7 @@ function PoolSection({ pool, showAttrib }: { pool: PoolGroup; showAttrib: boolea
 
   return (
     <div className="ds-pool">
-      <div className="ds-pool-head" onClick={() => setOpen((o) => !o)}>
+      <div className="ds-pool-head" onClick={() => setOpen(o => !o)}>
         <div className="ds-pool-title-row">
           <Caret open={open} />
           <span className="ds-pool-name">{pool.name}</span>
@@ -167,16 +166,13 @@ function PoolSection({ pool, showAttrib }: { pool: PoolGroup; showAttrib: boolea
               </span>
               <span>
                 wakes{' '}
-                <span
-                  className="ds-pool-stat-val"
-                  style={stats.wakes > 10 ? { color: 'var(--warn)' } : undefined}
-                >
+                <span className="ds-pool-stat-val" style={stats.wakes > 10 ? { color: 'var(--warn)' } : undefined}>
                   {stats.wakes}
                 </span>
               </span>
             </div>
             <StateBadge state={poolState} />
-            <SleepButton diskIds={pool.drives.map((d) => d.id)} />
+            <SleepButton diskIds={pool.drives.map(d => d.id)} />
           </div>
         </div>
         <div className="ds-pool-bars">
@@ -217,11 +213,7 @@ interface DriveStatePanelProps {
   paletteKey?: string
 }
 
-export function DriveStatePanel({
-  pools,
-  showAttrib = true,
-  paletteKey = DEFAULT_PALETTE_KEY,
-}: DriveStatePanelProps) {
+export function DriveStatePanel({ pools, showAttrib = true, paletteKey = DEFAULT_PALETTE_KEY }: DriveStatePanelProps) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
   const palette = PALETTES[paletteKey] ?? PALETTES[DEFAULT_PALETTE_KEY]
 
@@ -230,7 +222,7 @@ export function DriveStatePanel({
       <PaletteContext.Provider value={palette}>
         <div className="ds-panel">
           <Legend />
-          {pools.map((p) => (
+          {pools.map(p => (
             <PoolSection key={p.name} pool={p} showAttrib={showAttrib} />
           ))}
         </div>

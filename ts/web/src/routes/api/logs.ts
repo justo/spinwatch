@@ -10,7 +10,7 @@ export function logsRoutes() {
   // level (filter), search (substring over msg + attr values). level/search are
   // applied across the full rotated history, so rare levels and old matches are
   // reachable without the client loading everything.
-  app.get('/probe/logs', async (c) => {
+  app.get('/probe/logs', async c => {
     const logDir = process.env.LOG_DIR ?? ''
     if (!logDir) return c.json({ entries: [], has_more: false })
 
@@ -25,7 +25,7 @@ export function logsRoutes() {
 
   // Raw log download — concatenates every probe log file (rotated backups oldest
   // first, then the current file) and streams them verbatim as a text attachment.
-  app.get('/probe/logs/download', (c) => {
+  app.get('/probe/logs/download', c => {
     const logDir = process.env.LOG_DIR ?? ''
     if (!logDir) return c.text('no log directory configured\n', 404)
 

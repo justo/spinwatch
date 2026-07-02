@@ -30,7 +30,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // A 401 from any API call means the session lapsed — drop to login.
   useEffect(() => {
-    const onExpired = () => setStatus((s) => (s ? { ...s, authenticated: false } : s))
+    const onExpired = () => setStatus(s => (s ? { ...s, authenticated: false } : s))
     window.addEventListener(AUTH_EXPIRED_EVENT, onExpired)
     return () => window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired)
   }, [])
@@ -47,15 +47,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await authApi.logout()
     } finally {
-      setStatus((s) => (s ? { ...s, authenticated: false, user: null } : s))
+      setStatus(s => (s ? { ...s, authenticated: false, user: null } : s))
     }
   }, [])
 
-  return (
-    <AuthContext.Provider value={{ status, login, logout, refresh }}>
-      {children}
-    </AuthContext.Provider>
-  )
+  return <AuthContext.Provider value={{ status, login, logout, refresh }}>{children}</AuthContext.Provider>
 }
 
 export function useAuth(): AuthState {

@@ -6,10 +6,7 @@ import type { WakeDot } from './types'
 // non-file wakes (ZFS maintenance, txg flushes, host-daemon journal activity) are
 // visible at a glance alongside the state bar. 'file' wakes get no pill — a
 // userspace file access is the default, unremarkable cause.
-const SOURCE_PILL: Record<
-  Exclude<AttributionSource, 'file'>,
-  { label: string; title: string; color: string }
-> = {
+const SOURCE_PILL: Record<Exclude<AttributionSource, 'file'>, { label: string; title: string; color: string }> = {
   zfs: {
     label: 'ZFS',
     title: 'ZFS pool maintenance (scrub/resilver/trim)',
@@ -32,7 +29,7 @@ function isPillSource(s: AttributionSource | null): s is Exclude<AttributionSour
 }
 
 export function SourcePills({ dots, segments = SEGMENTS }: { dots: WakeDot[]; segments?: number }) {
-  const pills = dots.filter((d) => isPillSource(d.source))
+  const pills = dots.filter(d => isPillSource(d.source))
   if (pills.length === 0) return null
 
   return (

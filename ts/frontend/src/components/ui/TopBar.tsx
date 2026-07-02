@@ -34,13 +34,7 @@ function useUtcClock(): string {
   return formatClock(now)
 }
 
-export function TopBar({
-  actions,
-  onMenuToggle,
-}: {
-  actions?: ReactNode
-  onMenuToggle?: () => void
-}) {
+export function TopBar({ actions, onMenuToggle }: { actions?: ReactNode; onMenuToggle?: () => void }) {
   const { pathname } = useLocation()
   const screen = SCREENS[pathname] ?? FALLBACK
   const clock = useUtcClock()
@@ -49,12 +43,7 @@ export function TopBar({
     <header className="sw-topbar">
       <div className="sw-topbar-lead">
         {onMenuToggle && (
-          <button
-            type="button"
-            className="sw-menu-btn"
-            onClick={onMenuToggle}
-            aria-label="Toggle navigation"
-          >
+          <button type="button" className="sw-menu-btn" onClick={onMenuToggle} aria-label="Toggle navigation">
             <svg
               width="18"
               height="18"

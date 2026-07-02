@@ -1,12 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import {
-  bucketizeStates,
-  aggregatePool,
-  calcStats,
-  timeToSegment,
-  applyCoverage,
-  clampToInterval,
-} from './bucketize'
+import { bucketizeStates, aggregatePool, calcStats, timeToSegment, applyCoverage, clampToInterval } from './bucketize'
 import type { PowerState } from './powerStates'
 import type { DiskState } from '../api'
 
@@ -33,12 +26,7 @@ describe('bucketizeStates', () => {
   })
 
   it('maps tiers to power states and follows transitions', () => {
-    const out = bucketizeStates(
-      [mkState(0, 'sleep'), mkState(50, 'spinning'), mkState(80, 'low_power')],
-      0,
-      100,
-      10,
-    )
+    const out = bucketizeStates([mkState(0, 'sleep'), mkState(50, 'spinning'), mkState(80, 'low_power')], 0, 100, 10)
     // midpoints: 5..45 asleep, 55..75 awake, 85..95 lowpower
     expect(out).toEqual([
       'asleep',

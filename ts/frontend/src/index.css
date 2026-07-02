@@ -42,8 +42,7 @@
   --tier-asleep-ink: #9aadd0; /* readable text/dot over asleep rows */
   --tier-nodata: #151e30;
   --tier-wake: var(--accent-dim);
-  --tier-nodata-hatch:
-    repeating-linear-gradient(45deg, rgb(42 58 96 / 0.55) 0 1px, transparent 1px 3px), var(--ink-1);
+  --tier-nodata-hatch: repeating-linear-gradient(45deg, rgb(42 58 96 / 0.55) 0 1px, transparent 1px 3px), var(--ink-1);
 
   /* slashed-zero + tabular figures */
   --num-feat: "zero" 1, "tnum" 1;

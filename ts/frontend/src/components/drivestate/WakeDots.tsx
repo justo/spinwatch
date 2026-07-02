@@ -40,13 +40,11 @@ export function WakeDots({ dots, segments = SEGMENTS }: { dots: WakeDot[]; segme
     setTip({ ...base, attrs: 'loading' })
     api
       .getEventAttributions(dot.eventId)
-      .then((a) => {
+      .then(a => {
         cache.current.set(dot.eventId, a)
-        setTip((t) => (t && t.dot.eventId === dot.eventId ? { ...t, attrs: a } : t))
+        setTip(t => (t && t.dot.eventId === dot.eventId ? { ...t, attrs: a } : t))
       })
-      .catch(() =>
-        setTip((t) => (t && t.dot.eventId === dot.eventId ? { ...t, attrs: 'error' } : t)),
-      )
+      .catch(() => setTip(t => (t && t.dot.eventId === dot.eventId ? { ...t, attrs: 'error' } : t)))
   }
   const hide = () => setTip(null)
 
@@ -56,21 +54,17 @@ export function WakeDots({ dots, segments = SEGMENTS }: { dots: WakeDot[]; segme
       <div ref={tipRef} className="ds-wake-tip" style={{ left: tip.x, top: tip.y - 6 }}>
         <div className="ds-wake-tip-head">wake</div>
         {tip.attrs === 'loading' && <div className="ds-wake-tip-row ds-wake-tip-dim">loading…</div>}
-        {tip.attrs === 'error' && (
-          <div className="ds-wake-tip-row ds-wake-tip-dim">failed to load</div>
-        )}
+        {tip.attrs === 'error' && <div className="ds-wake-tip-row ds-wake-tip-dim">failed to load</div>}
         {Array.isArray(tip.attrs) &&
           (tip.attrs.length === 0 ? (
             <div className="ds-wake-tip-row ds-wake-tip-dim">process not identified</div>
           ) : (
-            tip.attrs.map((a) => (
+            tip.attrs.map(a => (
               <div key={a.id} className="ds-wake-tip-row">
                 <span className="ds-wake-tip-proc">{a.process_name}</span>
                 {a.pid != null && <span className="ds-wake-tip-dim">#{a.pid}</span>}
                 {a.container_name && <span className="ds-wake-tip-dim">{a.container_name}</span>}
-                <span className={`ds-wake-tip-conf ds-wake-tip-conf--${a.confidence}`}>
-                  {a.confidence}
-                </span>
+                <span className={`ds-wake-tip-conf ds-wake-tip-conf--${a.confidence}`}>{a.confidence}</span>
                 {a.detail && (
                   <span className="ds-wake-tip-dim" style={{ flexBasis: '100%' }}>
                     {a.detail}
@@ -91,7 +85,7 @@ export function WakeDots({ dots, segments = SEGMENTS }: { dots: WakeDot[]; segme
           key={`${dot.eventId}-${i}`}
           className="ds-wake-dot"
           style={{ left: `${(dot.segment / segments) * 100}%` }}
-          onMouseEnter={(e) => show(e, dot)}
+          onMouseEnter={e => show(e, dot)}
           onMouseLeave={hide}
         />
       ))}

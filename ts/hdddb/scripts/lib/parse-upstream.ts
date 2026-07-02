@@ -9,13 +9,7 @@ export interface UpstreamEntry {
   presets: string
 }
 
-export type EntryClass =
-  | 'hdd'
-  | 'usb'
-  | 'ssd-flash-nvme'
-  | 'empty-family'
-  | 'special'
-  | 'other-excluded'
+export type EntryClass = 'hdd' | 'usb' | 'ssd-flash-nvme' | 'empty-family' | 'special' | 'other-excluded'
 
 export interface ClassifiedEntry {
   entry: UpstreamEntry
@@ -223,13 +217,13 @@ function parseEntryBlock(block: string): UpstreamEntry | null {
   if (fields.length !== 5) return null
 
   // Each field is one or more adjacent C string literals; parse them.
-  const parsed = fields.map((f) => {
+  const parsed = fields.map(f => {
     // Must contain at least one quoted string
     if (!f.includes('"')) return null
     return parseCString(f)
   })
 
-  if (parsed.some((p) => p === null)) return null
+  if (parsed.some(p => p === null)) return null
 
   return {
     modelfamily: parsed[0]!,

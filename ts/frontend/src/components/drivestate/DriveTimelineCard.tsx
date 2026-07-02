@@ -49,14 +49,7 @@ interface DriveTimelineCardProps {
 
 // One drive's 24h history: an always-visible state timeline plus a collapsible
 // chronological event log. Header toggles the log; the timeline stays put.
-export function DriveTimelineCard({
-  drive,
-  palette,
-  windowStart,
-  now,
-  open,
-  onToggle,
-}: DriveTimelineCardProps) {
+export function DriveTimelineCard({ drive, palette, windowStart, now, open, onToggle }: DriveTimelineCardProps) {
   const events = useMemo(() => buildEvents(drive.series), [drive.series])
   const stats = useMemo(() => calcStats(drive.series), [drive.series])
   const cur = drive.current
@@ -76,8 +69,7 @@ export function DriveTimelineCard({
             asleep <b>{stats.asleepPct}%</b>
           </span>
           <span>
-            wakes{' '}
-            <b style={stats.wakes > 10 ? { color: 'var(--warn)' } : undefined}>{stats.wakes}</b>
+            wakes <b style={stats.wakes > 10 ? { color: 'var(--warn)' } : undefined}>{stats.wakes}</b>
           </span>
           <StateBadge state={cur} />
         </div>
@@ -88,14 +80,7 @@ export function DriveTimelineCard({
         <TimeAxis />
       </div>
 
-      {open && (
-        <EventLog
-          events={events}
-          wakeEvents={drive.wakeEvents}
-          windowStart={windowStart}
-          now={now}
-        />
-      )}
+      {open && <EventLog events={events} wakeEvents={drive.wakeEvents} windowStart={windowStart} now={now} />}
     </div>
   )
 }

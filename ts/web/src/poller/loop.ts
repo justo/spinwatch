@@ -155,8 +155,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
       // sampler opens new ones (issue #84 crash safety).
       try {
         const finalized = reconcileOpenIoSessions(opts.db)
-        if (finalized > 0)
-          log.info('finalized dangling io_sessions on restart', { count: finalized })
+        if (finalized > 0) log.info('finalized dangling io_sessions on restart', { count: finalized })
       } catch (e) {
         log.warn('io_sessions reconcile failed', { err: errString(e) })
       }
@@ -278,7 +277,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
     // Forget devices that vanished between ticks so a re-appearance produces
     // a fresh first-observation Transition rather than firing on stale state.
-    const currentDevices = new Set(drives.map((d) => d.device))
+    const currentDevices = new Set(drives.map(d => d.device))
     for (const dev of tracker.knownDevices()) {
       if (!currentDevices.has(dev)) tracker.forget(dev)
     }
@@ -304,14 +303,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
       if (tracker.swappedSerial(d.device, d.serial || '')) {
         abandonedPools.add(pk)
         tracker.forget(d.device)
-        log.error(
-          'drive identity changed under a live device path — pool monitoring stopped until restart',
-          {
-            device: d.device,
-            pool: d.pool ?? null,
-            serial: d.serial || null,
-          },
-        )
+        log.error('drive identity changed under a live device path — pool monitoring stopped until restart', {
+          device: d.device,
+          pool: d.pool ?? null,
+          serial: d.serial || null,
+        })
         // TODO(alerts): surface as a user-facing alert once the alerts endpoint
         // exists (frontend AlertList is still static placeholder data).
         continue
@@ -416,14 +412,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
           : Promise.resolve([] as WakeAttribution[]),
         fetchZfsAttributions(opts.probe, now, cfg.attributionWindowSeconds, pool, ac.signal, log),
         fetchTxgAttributions(opts.probe, now, cfg.attributionWindowSeconds, pool, ac.signal, log),
-        fetchJournalAttributions(
-          opts.probe,
-          now,
-          cfg.attributionWindowSeconds,
-          pool,
-          ac.signal,
-          log,
-        ),
+        fetchJournalAttributions(opts.probe, now, cfg.attributionWindowSeconds, pool, ac.signal, log),
       ])
       const attrs = selectPrimary([...fileAttrs, ...zfsAttrs, ...txgAttrs, ...journalAttrs])
 
@@ -433,28 +422,28 @@ export function startPoller(opts: PollerOptions): PollerHandle {
         const result = insertWake(opts.db, {
           pool,
           woken_at: ts,
-          disks: group.map((m) => ({ device: m.device })),
+          disks: group.map(m => ({ device: m.device })),
           attributions: attrs,
         })
         wokenAt = result.wokenAt
         wakeEventId = result.wakeEventId
       } catch (e) {
-        log.warn('insertWake failed', { devices: group.map((m) => m.device), err: errString(e) })
+        log.warn('insertWake failed', { devices: group.map(m => m.device), err: errString(e) })
         continue
       }
 
       const placeholders = group.map(() => '?').join(',')
       const labelRows = opts.db
         .prepare(`SELECT id, label FROM disks WHERE id IN (${placeholders})`)
-        .all(...group.map((m) => m.diskId)) as { id: number; label: string | null }[]
-      const labelMap = new Map(labelRows.map((r) => [r.id, r.label]))
-      const memberPayload = group.map((m) => ({
+        .all(...group.map(m => m.diskId)) as { id: number; label: string | null }[]
+      const labelMap = new Map(labelRows.map(r => [r.id, r.label]))
+      const memberPayload = group.map(m => ({
         disk_id: m.diskId,
         device: m.device,
         label: labelMap.get(m.diskId) ?? null,
       }))
 
-      log.info('drive woke', { devices: group.map((m) => m.device), attributions: attrs.length })
+      log.info('drive woke', { devices: group.map(m => m.device), attributions: attrs.length })
       opts.stream.emit('wake', wakeStreamPayload(wakeEventId, pool, wokenAt, memberPayload, attrs))
     }
   }
@@ -621,7 +610,7 @@ function wakeStreamPayload(
   // The primary cause was already chosen across all sources by selectPrimary
   // (is_primary), so the SSE payload just surfaces it. `disks` carries every
   // drive that woke for this pool wake (#23).
-  const primary = attrs.find((a) => a.is_primary) ?? null
+  const primary = attrs.find(a => a.is_primary) ?? null
   return {
     id,
     pool,
@@ -648,10 +637,7 @@ function readConfig(db: Database): Config {
   return {
     pollIntervalSeconds: parseIntOr(raw.poll_interval_seconds, DEFAULTS.pollIntervalSeconds),
     pingIntervalSeconds: parseIntOr(raw.ping_interval_seconds, DEFAULTS.pingIntervalSeconds),
-    attributionWindowSeconds: parseIntOr(
-      raw.attribution_window_seconds,
-      DEFAULTS.attributionWindowSeconds,
-    ),
+    attributionWindowSeconds: parseIntOr(raw.attribution_window_seconds, DEFAULTS.attributionWindowSeconds),
     attributionHighThresholdSeconds: parseIntOr(
       raw.attribution_high_threshold_seconds,
       DEFAULTS.attributionHighThresholdSeconds,
@@ -668,7 +654,7 @@ function parseIntOr(v: string | undefined, fallback: number): number {
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
+  return new Promise(resolve => {
     const t = setTimeout(resolve, ms)
     signal.addEventListener(
       'abort',

@@ -37,7 +37,7 @@ export default function Settings() {
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
 
   useEffect(() => {
-    api.getConfig().then((cfg) => {
+    api.getConfig().then(cfg => {
       const d = parseDraft(cfg)
       setSaved(d)
       setDraft(d)
@@ -45,7 +45,7 @@ export default function Settings() {
   }, [])
 
   function set<K extends keyof Draft>(key: K, val: Draft[K]) {
-    setDraft((prev) => (prev ? { ...prev, [key]: val } : prev))
+    setDraft(prev => (prev ? { ...prev, [key]: val } : prev))
     setStatus('idle')
   }
 
@@ -115,7 +115,7 @@ export default function Settings() {
               step={5}
               className="sw-input"
               value={draft.poll_interval_seconds}
-              onChange={(e) => set('poll_interval_seconds', parseInt(e.target.value) || 30)}
+              onChange={e => set('poll_interval_seconds', parseInt(e.target.value) || 30)}
             />
             <span className="sw-unit">seconds</span>
           </div>
@@ -136,7 +136,7 @@ export default function Settings() {
               step={1}
               className="sw-input"
               value={draft.ping_interval_seconds}
-              onChange={(e) => set('ping_interval_seconds', parseInt(e.target.value) || 5)}
+              onChange={e => set('ping_interval_seconds', parseInt(e.target.value) || 5)}
             />
             <span className="sw-unit">seconds</span>
           </div>
@@ -150,7 +150,7 @@ export default function Settings() {
             <div className="sw-set-help">Track which processes wake sleeping drives</div>
           </div>
           <div className="sw-set-control">
-            <Toggle checked={draft.fatrace_enabled} onChange={(v) => set('fatrace_enabled', v)} />
+            <Toggle checked={draft.fatrace_enabled} onChange={v => set('fatrace_enabled', v)} />
           </div>
         </div>
 
@@ -167,7 +167,7 @@ export default function Settings() {
               step={1}
               className="sw-input"
               value={draft.attribution_window_seconds}
-              onChange={(e) => set('attribution_window_seconds', parseInt(e.target.value) || 5)}
+              onChange={e => set('attribution_window_seconds', parseInt(e.target.value) || 5)}
               disabled={!draft.fatrace_enabled}
             />
             <span className="sw-unit">seconds</span>
@@ -180,15 +180,14 @@ export default function Settings() {
           <div>
             <div className="sw-set-label">Track pool activity</div>
             <div className="sw-set-help">
-              Record read/write activity at the pool level as activity sessions — answers "what's
-              keeping this pool busy / why won't it sleep?" Off by default; adds no probe overhead
-              until enabled.
+              Record read/write activity at the pool level as activity sessions — answers "what's keeping this pool busy
+              / why won't it sleep?" Off by default; adds no probe overhead until enabled.
             </div>
           </div>
           <div className="sw-set-control">
             <Toggle
               checked={draft.continuous_attribution_enabled}
-              onChange={(v) => set('continuous_attribution_enabled', v)}
+              onChange={v => set('continuous_attribution_enabled', v)}
             />
           </div>
         </div>
@@ -196,9 +195,7 @@ export default function Settings() {
         <div className="sw-set-row">
           <div>
             <div className="sw-set-label">Sample Interval</div>
-            <div className="sw-set-help">
-              How often to drain new IO events into activity sessions
-            </div>
+            <div className="sw-set-help">How often to drain new IO events into activity sessions</div>
           </div>
           <div className="sw-set-control">
             <input
@@ -208,9 +205,7 @@ export default function Settings() {
               step={1}
               className="sw-input"
               value={draft.continuous_sample_interval_seconds}
-              onChange={(e) =>
-                set('continuous_sample_interval_seconds', parseInt(e.target.value) || 10)
-              }
+              onChange={e => set('continuous_sample_interval_seconds', parseInt(e.target.value) || 10)}
               disabled={!draft.continuous_attribution_enabled}
             />
             <span className="sw-unit">seconds</span>
@@ -221,8 +216,7 @@ export default function Settings() {
           <div>
             <div className="sw-set-label">Session Gap</div>
             <div className="sw-set-help">
-              Idle gap that ends a session; activity within the gap extends one session, a longer
-              pause starts a new one
+              Idle gap that ends a session; activity within the gap extends one session, a longer pause starts a new one
             </div>
           </div>
           <div className="sw-set-control">
@@ -233,7 +227,7 @@ export default function Settings() {
               step={10}
               className="sw-input"
               value={draft.session_gap_seconds}
-              onChange={(e) => set('session_gap_seconds', parseInt(e.target.value) || 120)}
+              onChange={e => set('session_gap_seconds', parseInt(e.target.value) || 120)}
               disabled={!draft.continuous_attribution_enabled}
             />
             <span className="sw-unit">seconds</span>
@@ -255,7 +249,7 @@ export default function Settings() {
               step={1}
               className="sw-input"
               value={draft.continuous_retention_days}
-              onChange={(e) => {
+              onChange={e => {
                 const n = parseInt(e.target.value)
                 set('continuous_retention_days', Number.isNaN(n) ? 0 : n)
               }}
@@ -270,9 +264,7 @@ export default function Settings() {
         <div className="sw-set-row">
           <div>
             <div className="sw-set-label">Retention Period</div>
-            <div className="sw-set-help">
-              How long to keep state history and wake events (0 = keep forever)
-            </div>
+            <div className="sw-set-help">How long to keep state history and wake events (0 = keep forever)</div>
           </div>
           <div className="sw-set-control">
             <input
@@ -282,7 +274,7 @@ export default function Settings() {
               step={1}
               className="sw-input"
               value={draft.retention_days}
-              onChange={(e) => {
+              onChange={e => {
                 const n = parseInt(e.target.value)
                 set('retention_days', Number.isNaN(n) ? 0 : n)
               }}
@@ -300,9 +292,7 @@ export default function Settings() {
           Cancel
         </Button>
         {status === 'saved' && <span className="sw-set-status sw-set-status--ok">Saved</span>}
-        {status === 'error' && (
-          <span className="sw-set-status sw-set-status--alert">Save failed</span>
-        )}
+        {status === 'error' && <span className="sw-set-status sw-set-status--alert">Save failed</span>}
       </div>
     </div>
   )

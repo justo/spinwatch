@@ -16,7 +16,7 @@ export const createDrivesSlice: StateCreator<DrivesSlice, [], [], DrivesSlice> =
   lastUpdated: null,
   latestWakeEvent: null,
 
-  setDrives: (disks) => {
+  setDrives: disks => {
     const map: Record<number, Disk> = {}
     for (const disk of disks) {
       map[disk.id] = disk
@@ -24,8 +24,8 @@ export const createDrivesSlice: StateCreator<DrivesSlice, [], [], DrivesSlice> =
     set({ drives: map, lastUpdated: new Date() })
   },
 
-  updateDrive: (patch) => {
-    set((state) => {
+  updateDrive: patch => {
+    set(state => {
       const existing = state.drives[patch.id]
       if (existing === undefined) return state
       return {
@@ -40,5 +40,5 @@ export const createDrivesSlice: StateCreator<DrivesSlice, [], [], DrivesSlice> =
     get().setDrives(disks)
   },
 
-  setLatestWakeEvent: (e) => set({ latestWakeEvent: e }),
+  setLatestWakeEvent: e => set({ latestWakeEvent: e }),
 })

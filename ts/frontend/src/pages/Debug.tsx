@@ -18,8 +18,7 @@ const TS_COLS = new Set([
 
 function fmtCell(col: string, val: unknown, hour12: boolean): { text: string; muted: boolean } {
   if (val === null || val === undefined) return { text: '—', muted: true }
-  if (typeof val === 'number' && TS_COLS.has(col))
-    return { text: fmtDatetime(val, hour12), muted: false }
+  if (typeof val === 'number' && TS_COLS.has(col)) return { text: fmtDatetime(val, hour12), muted: false }
   const s = String(val)
   return { text: s.length > 48 ? s.slice(0, 46) + '…' : s, muted: false }
 }
@@ -32,7 +31,7 @@ function DbTable({ name, rows }: { name: string; rows: Row[] }) {
   return (
     <div style={{ marginBottom: '1rem' }}>
       <button
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setOpen(o => !o)}
         style={{
           display: 'flex',
           alignItems: 'baseline',
@@ -75,13 +74,10 @@ function DbTable({ name, rows }: { name: string; rows: Row[] }) {
             <p style={{ fontSize: '0.8rem', color: 'var(--color-muted)', margin: 0 }}>empty</p>
           ) : (
             <div style={{ overflowX: 'auto' }}>
-              <table
-                className="data-table"
-                style={{ fontSize: '0.78rem', tableLayout: 'auto', width: '100%' }}
-              >
+              <table className="data-table" style={{ fontSize: '0.78rem', tableLayout: 'auto', width: '100%' }}>
                 <thead>
                   <tr>
-                    {cols.map((c) => (
+                    {cols.map(c => (
                       <th key={c} style={{ fontFamily: 'monospace', whiteSpace: 'nowrap' }}>
                         {c}
                       </th>
@@ -91,7 +87,7 @@ function DbTable({ name, rows }: { name: string; rows: Row[] }) {
                 <tbody>
                   {rows.map((row, i) => (
                     <tr key={i}>
-                      {cols.map((c) => {
+                      {cols.map(c => {
                         const { text, muted } = fmtCell(c, row[c], hour12)
                         return (
                           <td
@@ -136,7 +132,7 @@ export default function Debug() {
   const refresh = () => {
     setLoading(true)
     fetch('/api/debug')
-      .then((r) => r.json())
+      .then(r => r.json())
       .then((d: DebugData) => {
         setData(d)
         setTs(new Date().toLocaleTimeString())
@@ -153,11 +149,7 @@ export default function Debug() {
         <span className="page-title">Debug</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
           {ts && <span className="header-meta">as of {ts}</span>}
-          <button
-            onClick={refresh}
-            disabled={loading}
-            style={{ fontSize: '0.8rem', padding: '3px 10px' }}
-          >
+          <button onClick={refresh} disabled={loading} style={{ fontSize: '0.8rem', padding: '3px 10px' }}>
             {loading ? 'Loading…' : 'Refresh'}
           </button>
         </div>
@@ -167,7 +159,7 @@ export default function Debug() {
         {!data ? (
           <div className="loading">Loading…</div>
         ) : (
-          TABLE_ORDER.map((name) => <DbTable key={name} name={name} rows={data[name] ?? []} />)
+          TABLE_ORDER.map(name => <DbTable key={name} name={name} rows={data[name] ?? []} />)
         )}
       </div>
     </div>

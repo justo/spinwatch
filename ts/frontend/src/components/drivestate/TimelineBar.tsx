@@ -38,12 +38,7 @@ interface TimelineBarProps {
   bordered?: boolean
 }
 
-export function TimelineBar({
-  series,
-  height = 14,
-  showHover = true,
-  bordered = true,
-}: TimelineBarProps) {
+export function TimelineBar({ series, height = 14, showHover = true, bordered = true }: TimelineBarProps) {
   const palette = usePalette()
   const { hoverIdx, setHoverIdx } = useHover()
   const [localHover, setLocalHover] = useState(false)
@@ -89,14 +84,9 @@ export function TimelineBar({
           }}
         />
       ))}
-      {hover !== null && (
-        <div className="ds-bar__crosshair" style={{ left: `${(hover / series.length) * 100}%` }} />
-      )}
+      {hover !== null && <div className="ds-bar__crosshair" style={{ left: `${(hover / series.length) * 100}%` }} />}
       {hover !== null && localHover && (
-        <div
-          className="ds-bar__tip"
-          style={{ left: `${(hover / series.length) * 100}%`, bottom: height + 4 }}
-        >
+        <div className="ds-bar__tip" style={{ left: `${(hover / series.length) * 100}%`, bottom: height + 4 }}>
           {palette[series[hover]].label} · {hoverTime}
         </div>
       )}
