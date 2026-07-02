@@ -1,58 +1,55 @@
-import { describe, test, expect, beforeEach } from 'vitest'
-import { create } from 'zustand'
-import { createDrivesSlice, type DrivesSlice } from './drivesSlice'
-import { createConnectionSlice, type ConnectionSlice } from './connectionSlice'
-import { createTimelineSlice, type TimelineSlice } from './timelineSlice'
+import { describe, test, expect, beforeEach } from 'vitest';
+import { create } from 'zustand';
+import { createDrivesSlice, type DrivesSlice } from './drivesSlice';
+import { createConnectionSlice, type ConnectionSlice } from './connectionSlice';
+import { createTimelineSlice, type TimelineSlice } from './timelineSlice';
 
-type TestState = DrivesSlice & ConnectionSlice & TimelineSlice
+type TestState = DrivesSlice & ConnectionSlice & TimelineSlice;
 
 function makeStore() {
-  return create<TestState>()((...a) => ({
-    ...createDrivesSlice(...a),
-    ...createConnectionSlice(...a),
-    ...createTimelineSlice(...a),
-  }))
+	return create<TestState>()((...a) => ({
+		...createDrivesSlice(...a),
+		...createConnectionSlice(...a),
+		...createTimelineSlice(...a),
+	}));
 }
 
 describe('timelineSlice', () => {
-  beforeEach(() => {
-    localStorage.clear()
-  })
+	beforeEach(() => {
+		localStorage.clear();
+	});
 
-  test('setTrackConfig({ showSparkline: false }) — showProcessEvents stays true', () => {
-    const store = makeStore()
-    store.getState().setTrackConfig({ showSparkline: false })
+	test('setTrackConfig({ showSparkline: false }) — showProcessEvents stays true', () => {
+		const store = makeStore();
+		store.getState().setTrackConfig({ showSparkline: false });
 
-    const { tracks } = store.getState()
-    expect(tracks.showSparkline).toBe(false)
-    expect(tracks.showProcessEvents).toBe(true)
-  })
+		const { tracks } = store.getState();
+		expect(tracks.showSparkline).toBe(false);
+		expect(tracks.showProcessEvents).toBe(true);
+	});
 
-  test('setTrackConfig writes merged config to localStorage', () => {
-    const store = makeStore()
-    store.getState().setTrackConfig({ showSparkline: false })
+	test('setTrackConfig writes merged config to localStorage', () => {
+		const store = makeStore();
+		store.getState().setTrackConfig({ showSparkline: false });
 
-    const raw = localStorage.getItem('spinwatch:tracks')
-    expect(raw).not.toBeNull()
-    const parsed = JSON.parse(raw!)
-    expect(parsed.showSparkline).toBe(false)
-    expect(parsed.showProcessEvents).toBe(true)
-  })
+		const raw = localStorage.getItem('spinwatch:tracks');
+		expect(raw).not.toBeNull();
+		const parsed = JSON.parse(raw!);
+		expect(parsed.showSparkline).toBe(false);
+		expect(parsed.showProcessEvents).toBe(true);
+	});
 
-  test('store initialises from existing localStorage value', () => {
-    localStorage.setItem(
-      'spinwatch:tracks',
-      JSON.stringify({ showSparkline: false, showProcessEvents: true }),
-    )
+	test('store initialises from existing localStorage value', () => {
+		localStorage.setItem('spinwatch:tracks', JSON.stringify({ showSparkline: false, showProcessEvents: true }));
 
-    const store = makeStore()
-    const { tracks } = store.getState()
-    expect(tracks.showSparkline).toBe(false)
-    expect(tracks.showProcessEvents).toBe(true)
-  })
+		const store = makeStore();
+		const { tracks } = store.getState();
+		expect(tracks.showSparkline).toBe(false);
+		expect(tracks.showProcessEvents).toBe(true);
+	});
 
-  test('loadHistory() resolves without throwing', async () => {
-    const store = makeStore()
-    await expect(store.getState().loadHistory()).resolves.toBeUndefined()
-  })
-})
+	test('loadHistory() resolves without throwing', async () => {
+		const store = makeStore();
+		await expect(store.getState().loadHistory()).resolves.toBeUndefined();
+	});
+});

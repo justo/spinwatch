@@ -6,39 +6,39 @@
 // staged pipeline (see ./pipeline). Internals are re-exported for tests and the
 // issues building on this foundation.
 
-import type { ProbeEvent } from '../probe-client'
-import type { WakeAttribution } from '../../db'
-import { runPipeline } from './pipeline'
+import type { ProbeEvent } from '../probe-client';
+import type { WakeAttribution } from '../../db';
+import { runPipeline } from './pipeline';
 
 export type AttributionOptions = {
-  highThresholdSeconds?: number
-  mountTable?: Record<string, string>
-}
+	highThresholdSeconds?: number;
+	mountTable?: Record<string, string>;
+};
 
 export function buildAttributions(
-  events: ProbeEvent[],
-  wakeAt: Date,
-  windowSeconds: number,
-  pool: string | null,
-  opts: AttributionOptions = {},
+	events: ProbeEvent[],
+	wakeAt: Date,
+	windowSeconds: number,
+	pool: string | null,
+	opts: AttributionOptions = {},
 ): WakeAttribution[] {
-  if (events.length === 0) return []
-  return runPipeline(events, {
-    wakeAt,
-    windowSeconds,
-    pool,
-    highThresholdSeconds: opts.highThresholdSeconds,
-    mountTable: opts.mountTable,
-  })
+	if (events.length === 0) return [];
+	return runPipeline(events, {
+		wakeAt,
+		windowSeconds,
+		pool,
+		highThresholdSeconds: opts.highThresholdSeconds,
+		mountTable: opts.mountTable,
+	});
 }
 
-export { attributionConfidence } from './stages/score'
-export { selectPrimary } from './stages/selectPrimary'
+export { attributionConfidence } from './stages/score';
+export { selectPrimary } from './stages/selectPrimary';
 export type {
-  PipelineContext,
-  NormalizedEvent,
-  EnrichedEvent,
-  Identity,
-  AttributionGroup,
-} from './pipeline'
-export { runPipeline } from './pipeline'
+	PipelineContext,
+	NormalizedEvent,
+	EnrichedEvent,
+	Identity,
+	AttributionGroup,
+} from './pipeline';
+export { runPipeline } from './pipeline';

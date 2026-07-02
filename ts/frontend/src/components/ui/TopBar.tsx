@@ -1,71 +1,73 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useEffect, useState, type ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 
 interface ScreenMeta {
-  title: string
-  subtitle: string
+	title: string;
+	subtitle: string;
 }
 
 const SCREENS: Record<string, ScreenMeta> = {
-  '/':            { title: 'Dashboard',    subtitle: 'Drive power overview' },
-  '/drives':      { title: 'Drives',       subtitle: 'Per-disk detail' },
-  '/timeline':    { title: 'Timeline',     subtitle: '24-hour power history' },
-  '/settings':    { title: 'Settings',     subtitle: 'Power & polling' },
-  '/probe/logs':  { title: 'Probe · Logs', subtitle: 'Live probe log' },
-  '/events':      { title: 'Events',       subtitle: 'Wake events' },
-  '/debug':       { title: 'Debug',        subtitle: 'Raw inspector' },
-}
+	'/': { title: 'Dashboard', subtitle: 'Drive power overview' },
+	'/drives': { title: 'Drives', subtitle: 'Per-disk detail' },
+	'/timeline': { title: 'Timeline', subtitle: '24-hour power history' },
+	'/settings': { title: 'Settings', subtitle: 'Power & polling' },
+	'/probe/logs': { title: 'Probe · Logs', subtitle: 'Live probe log' },
+	'/events': { title: 'Events', subtitle: 'Wake events' },
+	'/debug': { title: 'Debug', subtitle: 'Raw inspector' },
+};
 
-const FALLBACK: ScreenMeta = { title: 'SpinWatch', subtitle: 'Disk sleep monitor' }
+const FALLBACK: ScreenMeta = { title: 'SpinWatch', subtitle: 'Disk sleep monitor' };
 
 function formatClock(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, '0')
-  const time = `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}Z`
-  const date = `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`
-  return `${time} · ${date}`
+	const p = (n: number) => String(n).padStart(2, '0');
+	const time = `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}Z`;
+	const date = `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`;
+	return `${time} · ${date}`;
 }
 
 function useUtcClock(): string {
-  const [now, setNow] = useState(() => new Date())
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000)
-    return () => clearInterval(id)
-  }, [])
-  return formatClock(now)
+	const [now, setNow] = useState(() => new Date());
+	useEffect(() => {
+		const id = setInterval(() => setNow(new Date()), 1000);
+		return () => clearInterval(id);
+	}, []);
+	return formatClock(now);
 }
 
 export function TopBar({ actions, onMenuToggle }: { actions?: ReactNode; onMenuToggle?: () => void }) {
-  const { pathname } = useLocation()
-  const screen = SCREENS[pathname] ?? FALLBACK
-  const clock = useUtcClock()
+	const { pathname } = useLocation();
+	const screen = SCREENS[pathname] ?? FALLBACK;
+	const clock = useUtcClock();
 
-  return (
-    <header className="sw-topbar">
-      <div className="sw-topbar-lead">
-        {onMenuToggle && (
-          <button
-            type="button"
-            className="sw-menu-btn"
-            onClick={onMenuToggle}
-            aria-label="Toggle navigation"
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
-              stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
-              <line x1="3" y1="6" x2="21" y2="6" />
-              <line x1="3" y1="12" x2="21" y2="12" />
-              <line x1="3" y1="18" x2="21" y2="18" />
-            </svg>
-          </button>
-        )}
-        <div>
-          <div className="eyebrow">SPINWATCH / {screen.title.toUpperCase()}</div>
-          <h1 className="sw-topbar-title">{screen.subtitle}</h1>
-        </div>
-      </div>
-      <div className="sw-topbar-actions">
-        {actions}
-        <span className="sw-clock numeric">{clock}</span>
-      </div>
-    </header>
-  )
+	return (
+		<header className="sw-topbar">
+			<div className="sw-topbar-lead">
+				{onMenuToggle && (
+					<button type="button" className="sw-menu-btn" onClick={onMenuToggle} aria-label="Toggle navigation">
+						<svg
+							width="18"
+							height="18"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="1.75"
+							strokeLinecap="round"
+						>
+							<line x1="3" y1="6" x2="21" y2="6" />
+							<line x1="3" y1="12" x2="21" y2="12" />
+							<line x1="3" y1="18" x2="21" y2="18" />
+						</svg>
+					</button>
+				)}
+				<div>
+					<div className="eyebrow">SPINWATCH / {screen.title.toUpperCase()}</div>
+					<h1 className="sw-topbar-title">{screen.subtitle}</h1>
+				</div>
+			</div>
+			<div className="sw-topbar-actions">
+				{actions}
+				<span className="sw-clock numeric">{clock}</span>
+			</div>
+		</header>
+	);
 }

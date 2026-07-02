@@ -1,51 +1,54 @@
-import { create } from 'zustand'
-import { createDrivesSlice, type DrivesSlice } from './drivesSlice'
-import { createConnectionSlice, type ConnectionSlice } from './connectionSlice'
-import { createTimelineSlice, type TimelineSlice } from './timelineSlice'
-import type { Disk } from '../api'
+import { create } from 'zustand';
+import { createDrivesSlice, type DrivesSlice } from './drivesSlice';
+import { createConnectionSlice, type ConnectionSlice } from './connectionSlice';
+import { createTimelineSlice, type TimelineSlice } from './timelineSlice';
+import type { Disk } from '../api';
 
-export type RootState = DrivesSlice & ConnectionSlice & TimelineSlice
+export type RootState = DrivesSlice & ConnectionSlice & TimelineSlice;
 
 export const useStore = create<RootState>()((...a) => ({
-  ...createDrivesSlice(...a),
-  ...createConnectionSlice(...a),
-  ...createTimelineSlice(...a),
-}))
+	...createDrivesSlice(...a),
+	...createConnectionSlice(...a),
+	...createTimelineSlice(...a),
+}));
 
 // ---------------------------------------------------------------------------
 // Drives selectors
 // ---------------------------------------------------------------------------
 
-export const selectDrives = (s: RootState): Disk[] => Object.values(s.drives)
+export const selectDrives = (s: RootState): Disk[] => Object.values(s.drives);
 
-export const selectDriveById = (id: number) => (s: RootState): Disk | undefined => s.drives[id]
+export const selectDriveById =
+	(id: number) =>
+	(s: RootState): Disk | undefined =>
+		s.drives[id];
 
-export const selectLastUpdated = (s: RootState): Date | null => s.lastUpdated
+export const selectLastUpdated = (s: RootState): Date | null => s.lastUpdated;
 
 export const selectDrivesByPool = (s: RootState): Map<string, Disk[]> => {
-  const map = new Map<string, Disk[]>()
-  for (const disk of Object.values(s.drives)) {
-    const key = disk.pool ?? 'Unknown'
-    const bucket = map.get(key)
-    if (bucket !== undefined) {
-      bucket.push(disk)
-    } else {
-      map.set(key, [disk])
-    }
-  }
-  return map
-}
+	const map = new Map<string, Disk[]>();
+	for (const disk of Object.values(s.drives)) {
+		const key = disk.pool ?? 'Unknown';
+		const bucket = map.get(key);
+		if (bucket !== undefined) {
+			bucket.push(disk);
+		} else {
+			map.set(key, [disk]);
+		}
+	}
+	return map;
+};
 
 // ---------------------------------------------------------------------------
 // Connection selectors
 // ---------------------------------------------------------------------------
 
-export const selectConnectionStatus = (s: RootState) => s.connectionStatus
+export const selectConnectionStatus = (s: RootState) => s.connectionStatus;
 
-export const selectConnectionError = (s: RootState) => s.connectionError
+export const selectConnectionError = (s: RootState) => s.connectionError;
 
 // ---------------------------------------------------------------------------
 // Timeline selectors
 // ---------------------------------------------------------------------------
 
-export const selectTracks = (s: RootState) => s.tracks
+export const selectTracks = (s: RootState) => s.tracks;

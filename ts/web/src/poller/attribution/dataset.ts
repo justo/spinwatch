@@ -6,15 +6,15 @@
 // tank/media} resolves to tank/media. Kept web-side per the minimal-probe design.
 
 export function resolveDataset(path: string, mountTable?: Record<string, string>): string | null {
-  if (!mountTable) return null
-  let best: string | null = null
-  let bestLen = -1
-  for (const [mountpoint, dataset] of Object.entries(mountTable)) {
-    const prefix = mountpoint.endsWith('/') ? mountpoint : mountpoint + '/'
-    if ((path === mountpoint || path.startsWith(prefix)) && mountpoint.length > bestLen) {
-      best = dataset
-      bestLen = mountpoint.length
-    }
-  }
-  return best
+	if (!mountTable) return null;
+	let best: string | null = null;
+	let bestLen = -1;
+	for (const [mountpoint, dataset] of Object.entries(mountTable)) {
+		const prefix = mountpoint.endsWith('/') ? mountpoint : mountpoint + '/';
+		if ((path === mountpoint || path.startsWith(prefix)) && mountpoint.length > bestLen) {
+			best = dataset;
+			bestLen = mountpoint.length;
+		}
+	}
+	return best;
 }

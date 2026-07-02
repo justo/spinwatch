@@ -62,6 +62,9 @@ jobs:
         working-directory: ts
         run: bun install --frozen-lockfile
 
+      - name: Format check
+        run: task fmt:check
+
       # hdddb: generate, then build + test
       - name: hdddb build
         run: task hdddb:build
