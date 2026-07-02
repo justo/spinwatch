@@ -754,6 +754,9 @@ a:focus-visible {
 .sw-card__body {
 	padding: 14px;
 }
+.sw-card__body--flush {
+	padding: 0;
+}
 
 /* ── Buttons ─────────────────────────────────────────── */
 .sw-btn {
