@@ -21,6 +21,40 @@ Seed a demo database (fictional data, no probe needed) for local dev/QA with
 
 Per-service commands, key files, and env vars are in subdirectory CLAUDE.md files (`probe/`, `ts/web/`, `ts/frontend/`).
 
+## Linting & formatting
+
+Run the relevant checks below **before every commit** — CI gates on them
+(`.github/workflows/ci.yml`), so an unformatted or unlinted file fails the build.
+All `task` commands are run from the repo root; `task` sets the working directory.
+
+**TypeScript / JS / JSON / CSS — anything under `ts/`** (web, frontend, hdddb, shared): Biome.
+
+```bash
+task fmt          # format-write the whole ts/ workspace (Biome)
+task fmt:check    # check only — the CI gate
+```
+
+- Biome is **pinned** in `ts/package.json` (currently 2.5.2). `bunx biome` will
+  silently fetch a *newer* Biome that formats differently — it passes locally then
+  fails CI. Install the pinned version first (`cd ts && bun install --frozen-lockfile`)
+  so `task fmt` uses it, or call the local binary directly:
+  `ts/node_modules/.bin/biome format --write .`.
+
+**Frontend only — changes under `ts/frontend/`** also need eslint:
+
+```bash
+task front:lint   # eslint (CI gate)
+```
+
+**Go — anything under `probe/`:**
+
+```bash
+gofmt -w probe/   # format (CI fails on any `gofmt -l .` output)
+task probe:lint   # go vet
+```
+
+Shortcuts: `task lint` runs probe vet + frontend eslint; `task test` runs all suites.
+
 ## Architecture
 
 Two containers:
@@ -61,6 +95,7 @@ Identify which tasks are independent and can run in parallel. Propose the dispat
 ## Guidelines
 
 - Give brief status updates when working on a long task; don't go silent for more than ~30 seconds.
+- Always run the formatter and linters for the files you changed **before committing** — see [Linting & formatting](#linting--formatting). CI fails on unformatted/unlinted code. Use the repo's pinned Biome (not a `bunx`-fetched newer one).
 - Any change that touches the UI (frontend components, pages, CSS, or the API shape a page renders) must be validated with screenshots of the running app, and those screenshots should be attached to the ticket/PR. Self-invoke the **`screenshot-app` skill** — it seeds a demo DB, runs web + frontend in the cloud VM, and captures full-page shots. Runtime-only bugs (e.g. a bad store selector that blanks the page) only surface here.
 - NEVER commit or push automatically. Only when explicitly asked, and only once per request.
 - NEVER force push (`--force`, `--force-with-lease`). Not ever, not for any reason, without explicit approval from the user first.
