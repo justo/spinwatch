@@ -1,0 +1,100 @@
+// Seed a demo SpinWatch database for local dev, screenshots, and manual QA —
+// no probe/NAS required. Populates two pools of drives with 24h of state
+// history + coverage, a spread of wake events (some attributed), and a couple of
+// alerts (one raised by the real rule engine, one imperative). Everything here
+// is fictional example data.
+//
+//   DB_PATH=./demo.db bun run scripts/seed-demo.ts    # (from ts/web)
+//   task web:seed                                      # writes ./demo.db
+//
+// Re-running recreates the target file from scratch. Refuses to touch the
+// production default path.
+import { existsSync, rmSync } from 'node:fs';
+import { openDb, registerDisk, insertState, insertWake, raiseAlert } from '../src/db/index';
+import { upsertConfig } from '../src/db/queries/config';
+import { runAlertRules } from '../src/poller/alerts/engine';
+
+const PROD_PATH = '/data/spinwatch.db';
+const path = process.env.DB_PATH ?? './demo.db';
+
+if (path === PROD_PATH) {
+	console.error(`refusing to seed the production path ${PROD_PATH}; set DB_PATH to a demo file`);
+	process.exit(1);
+}
+
+// Fresh file each run so the demo is deterministic.
+for (const f of [path, `${path}-wal`, `${path}-shm`]) if (existsSync(f)) rmSync(f);
+
+const db = openDb(path);
+const now = Math.floor(Date.now() / 1000);
+const H = 3600;
+
+// Full daemon coverage across the window so state bars aren't 'nodata'.
+db.prepare('INSERT INTO daemon_sessions (started_at, last_seen_at) VALUES (?, ?)').run(now - 25 * H, now);
+
+// Drives across two pools.
+const disks: { device: string; label: string; pool: string; model: string }[] = [
+	{ device: '/dev/sda', label: 'tank-1', pool: 'tank', model: 'ST16000NM001G' },
+	{ device: '/dev/sdb', label: 'tank-2', pool: 'tank', model: 'ST16000NM001G' },
+	{ device: '/dev/sdc', label: 'tank-3', pool: 'tank', model: 'ST16000NM001G' },
+	{ device: '/dev/sdd', label: 'backup-1', pool: 'backup', model: 'WDC WD80EFAX' },
+];
+for (const d of disks) registerDisk(db, { ...d, serial: d.label });
+
+const st = (device: string, tier: 'spinning' | 'low_power' | 'sleep', raw: string, hoursAgo: number) =>
+	insertState(db, device, raw, tier, now - Math.round(hoursAgo * H));
+
+// tank-1: noisy — wakes often.
+st('/dev/sda', 'spinning', 'IDLE_B', 24); st('/dev/sda', 'sleep', 'STANDBY_Z', 22.5);
+st('/dev/sda', 'spinning', 'IDLE_B', 14); st('/dev/sda', 'sleep', 'STANDBY_Z', 13);
+st('/dev/sda', 'spinning', 'IDLE_B', 6); st('/dev/sda', 'sleep', 'STANDBY_Z', 5); st('/dev/sda', 'spinning', 'IDLE_B', 0.3);
+// tank-2: healthy sleeper.
+st('/dev/sdb', 'spinning', 'IDLE_B', 24); st('/dev/sdb', 'sleep', 'STANDBY_Z', 23);
+st('/dev/sdb', 'spinning', 'IDLE_B', 11); st('/dev/sdb', 'sleep', 'STANDBY_Z', 10.5);
+// tank-3: busy — stays spinning.
+st('/dev/sdc', 'spinning', 'IDLE_B', 24);
+// backup-1: sleeps most of the day.
+st('/dev/sdd', 'spinning', 'IDLE_B', 24); st('/dev/sdd', 'sleep', 'STANDBY_Z', 20);
+st('/dev/sdd', 'spinning', 'IDLE_B', 3); st('/dev/sdd', 'sleep', 'STANDBY_Z', 2);
+
+// Many wakes on tank-1 to trip the high-frequency rule; some attributed to a
+// container so the Wake Causes card populates too.
+for (let i = 0; i < 26; i++) {
+	const attributions =
+		i % 3 === 0
+			? [{
+				process_name: 'php-fpm', container_name: 'nextcloud', pool: 'tank',
+				read_count: 0, write_count: 3, first_event_at: now - i * 1800 - 3,
+				last_event_at: now - i * 1800 - 1, confidence: 'high' as const, is_primary: true,
+			}]
+			: [];
+	insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: now - i * 1800, attributions });
+}
+for (let i = 0; i < 5; i++) {
+	insertWake(db, {
+		device: '/dev/sdb', pool: 'tank', woken_at: now - i * 4000 - 100,
+		attributions: [{
+			process_name: 'smbd', pool: 'tank', read_count: 2, write_count: 0,
+			first_event_at: now - i * 4000 - 103, last_event_at: now - i * 4000 - 101,
+			confidence: 'medium' as const, is_primary: true,
+		}],
+	});
+}
+
+// Lower the threshold so the demo volume trips the rule, then run the engine so
+// the alert is raised the same way production would raise it.
+upsertConfig(db, { alert_wake_freq_threshold: '20' });
+const res = runAlertRules(db);
+
+// One imperative alert (the topology-change path in the poll loop).
+raiseAlert(db, {
+	key: 'topology_change:backup',
+	rule: 'topology_change',
+	severity: 'alert',
+	title: 'Pool monitoring stopped: backup',
+	detail: 'A drive changed identity under a live device path. Restart SpinWatch after resolving the hardware change.',
+	context: { pool: 'backup', device: '/dev/sdd' },
+});
+
+const active = db.prepare('SELECT COUNT(*) AS n FROM alerts WHERE cleared_at IS NULL').get() as { n: number };
+console.log(`seeded ${path}: ${disks.length} drives, alerts active=${active.n} (rule pass raised=${res.raised})`);

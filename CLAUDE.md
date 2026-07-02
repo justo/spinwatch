@@ -15,6 +15,10 @@ re-shoot. Invoke the **`design-sync` skill**: `/design-sync <share-link>
 [component|page]`. Mechanics and the underlying `scripts/design/*` are documented
 in **`docs/DESIGN_WORKFLOW.md`**.
 
+Seed a demo database (fictional data, no probe needed) for local dev/QA with
+`task web:seed` (writes `ts/web/demo.db`); the seeding logic is
+`ts/web/scripts/seed-demo.ts`.
+
 Per-service commands, key files, and env vars are in subdirectory CLAUDE.md files (`probe/`, `ts/web/`, `ts/frontend/`).
 
 ## Architecture
@@ -57,6 +61,7 @@ Identify which tasks are independent and can run in parallel. Propose the dispat
 ## Guidelines
 
 - Give brief status updates when working on a long task; don't go silent for more than ~30 seconds.
+- Any change that touches the UI (frontend components, pages, CSS, or the API shape a page renders) must be validated with screenshots of the running app, and those screenshots should be attached to the ticket/PR. Self-invoke the **`screenshot-app` skill** — it seeds a demo DB, runs web + frontend in the cloud VM, and captures full-page shots. Runtime-only bugs (e.g. a bad store selector that blanks the page) only surface here.
 - NEVER commit or push automatically. Only when explicitly asked, and only once per request.
 - NEVER force push (`--force`, `--force-with-lease`). Not ever, not for any reason, without explicit approval from the user first.
 - NEVER create a separate branch for review or improvement work on an open PR. Push all changes directly to the PR's own branch — one branch per piece of work, always. When the user asks for a code review *and* changes on a given PR, check out that PR's actual head branch and work there — never spin up a new branch, and especially never one off `main`.
