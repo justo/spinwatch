@@ -49,41 +49,69 @@ const st = (device: string, tier: 'spinning' | 'low_power' | 'sleep', raw: strin
 	insertState(db, device, raw, tier, now - Math.round(hoursAgo * H));
 
 // tank-1: noisy — wakes often.
-st('/dev/sda', 'spinning', 'IDLE_B', 24); st('/dev/sda', 'sleep', 'STANDBY_Z', 22.5);
-st('/dev/sda', 'spinning', 'IDLE_B', 14); st('/dev/sda', 'sleep', 'STANDBY_Z', 13);
-st('/dev/sda', 'spinning', 'IDLE_B', 6); st('/dev/sda', 'sleep', 'STANDBY_Z', 5); st('/dev/sda', 'spinning', 'IDLE_B', 0.3);
+st('/dev/sda', 'spinning', 'IDLE_B', 24);
+st('/dev/sda', 'sleep', 'STANDBY_Z', 22.5);
+st('/dev/sda', 'spinning', 'IDLE_B', 14);
+st('/dev/sda', 'sleep', 'STANDBY_Z', 13);
+st('/dev/sda', 'spinning', 'IDLE_B', 6);
+st('/dev/sda', 'sleep', 'STANDBY_Z', 5);
+st('/dev/sda', 'spinning', 'IDLE_B', 0.3);
 // tank-2: healthy sleeper.
-st('/dev/sdb', 'spinning', 'IDLE_B', 24); st('/dev/sdb', 'sleep', 'STANDBY_Z', 23);
-st('/dev/sdb', 'spinning', 'IDLE_B', 11); st('/dev/sdb', 'sleep', 'STANDBY_Z', 10.5);
+st('/dev/sdb', 'spinning', 'IDLE_B', 24);
+st('/dev/sdb', 'sleep', 'STANDBY_Z', 23);
+st('/dev/sdb', 'spinning', 'IDLE_B', 11);
+st('/dev/sdb', 'sleep', 'STANDBY_Z', 10.5);
 // tank-3: mostly spinning, sleeps twice — gives the collapsed pool bar some
 // windows where every drive is asleep.
-st('/dev/sdc', 'spinning', 'IDLE_B', 24); st('/dev/sdc', 'sleep', 'STANDBY_Z', 18);
-st('/dev/sdc', 'spinning', 'IDLE_B', 12); st('/dev/sdc', 'sleep', 'STANDBY_Z', 8); st('/dev/sdc', 'spinning', 'IDLE_B', 1);
+st('/dev/sdc', 'spinning', 'IDLE_B', 24);
+st('/dev/sdc', 'sleep', 'STANDBY_Z', 18);
+st('/dev/sdc', 'spinning', 'IDLE_B', 12);
+st('/dev/sdc', 'sleep', 'STANDBY_Z', 8);
+st('/dev/sdc', 'spinning', 'IDLE_B', 1);
 // backup-1: sleeps most of the day.
-st('/dev/sdd', 'spinning', 'IDLE_B', 24); st('/dev/sdd', 'sleep', 'STANDBY_Z', 20);
-st('/dev/sdd', 'spinning', 'IDLE_B', 3); st('/dev/sdd', 'sleep', 'STANDBY_Z', 2);
+st('/dev/sdd', 'spinning', 'IDLE_B', 24);
+st('/dev/sdd', 'sleep', 'STANDBY_Z', 20);
+st('/dev/sdd', 'spinning', 'IDLE_B', 3);
+st('/dev/sdd', 'sleep', 'STANDBY_Z', 2);
 
 // Many wakes on tank-1 to trip the high-frequency rule; some attributed to a
 // container so the Wake Causes card populates too.
 for (let i = 0; i < 26; i++) {
 	const attributions =
 		i % 3 === 0
-			? [{
-				process_name: 'php-fpm', container_name: 'nextcloud', pool: 'tank',
-				read_count: 0, write_count: 3, first_event_at: now - i * 1800 - 3,
-				last_event_at: now - i * 1800 - 1, confidence: 'high' as const, is_primary: true,
-			}]
+			? [
+					{
+						process_name: 'php-fpm',
+						container_name: 'nextcloud',
+						pool: 'tank',
+						read_count: 0,
+						write_count: 3,
+						first_event_at: now - i * 1800 - 3,
+						last_event_at: now - i * 1800 - 1,
+						confidence: 'high' as const,
+						is_primary: true,
+					},
+				]
 			: [];
 	insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: now - i * 1800, attributions });
 }
 for (let i = 0; i < 5; i++) {
 	insertWake(db, {
-		device: '/dev/sdb', pool: 'tank', woken_at: now - i * 4000 - 100,
-		attributions: [{
-			process_name: 'smbd', pool: 'tank', read_count: 2, write_count: 0,
-			first_event_at: now - i * 4000 - 103, last_event_at: now - i * 4000 - 101,
-			confidence: 'medium' as const, is_primary: true,
-		}],
+		device: '/dev/sdb',
+		pool: 'tank',
+		woken_at: now - i * 4000 - 100,
+		attributions: [
+			{
+				process_name: 'smbd',
+				pool: 'tank',
+				read_count: 2,
+				write_count: 0,
+				first_event_at: now - i * 4000 - 103,
+				last_event_at: now - i * 4000 - 101,
+				confidence: 'medium' as const,
+				is_primary: true,
+			},
+		],
 	});
 }
 

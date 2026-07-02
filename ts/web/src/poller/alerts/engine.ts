@@ -36,7 +36,10 @@ export function runAlertRules(db: Database, opts: RunAlertsOptions = {}): { rais
 			drafts = rule.evaluate(ctx);
 		} catch (e) {
 			// A broken rule must not take down the pass (or the poll loop).
-			opts.log?.warn('alert rule evaluation failed', { rule: rule.id, err: e instanceof Error ? e.message : String(e) });
+			opts.log?.warn('alert rule evaluation failed', {
+				rule: rule.id,
+				err: e instanceof Error ? e.message : String(e),
+			});
 			continue;
 		}
 

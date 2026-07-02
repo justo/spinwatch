@@ -412,9 +412,14 @@ export function raiseAlert(db: Database, draft: AlertDraft): { id: number; creat
 		const now = Math.floor(Date.now() / 1000);
 		const existing = db
 			.prepare('SELECT id, severity, title, detail, context, cleared_at FROM alerts WHERE key = ?')
-			.get(draft.key) as
-			| { id: number; severity: string; title: string; detail: string | null; context: string | null; cleared_at: number | null }
-			| null;
+			.get(draft.key) as {
+			id: number;
+			severity: string;
+			title: string;
+			detail: string | null;
+			context: string | null;
+			cleared_at: number | null;
+		} | null;
 
 		if (!existing) {
 			const r = db
@@ -466,11 +471,9 @@ export function clearAlert(db: Database, key: string): boolean {
 // ackAlert marks an alert acknowledged. Returns true if it flipped unacked → acked.
 export function ackAlert(db: Database, id: number): boolean {
 	const now = Math.floor(Date.now() / 1000);
-	const changes = db.prepare('UPDATE alerts SET acked_at=?, updated_at=? WHERE id=? AND acked_at IS NULL').run(
-		now,
-		now,
-		id,
-	).changes;
+	const changes = db
+		.prepare('UPDATE alerts SET acked_at=?, updated_at=? WHERE id=? AND acked_at IS NULL')
+		.run(now, now, id).changes;
 	return Number(changes) > 0;
 }
 

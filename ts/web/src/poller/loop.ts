@@ -319,7 +319,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 						rule: 'topology_change',
 						severity: 'alert',
 						title: `Pool monitoring stopped: ${d.pool ?? d.device}`,
-						detail: 'A drive changed identity under a live device path. Restart SpinWatch after resolving the hardware change.',
+						detail:
+							'A drive changed identity under a live device path. Restart SpinWatch after resolving the hardware change.',
 						context: { pool: d.pool ?? null, device: d.device, serial: d.serial || null },
 					});
 					if ((res.created || res.changed) && res.id) {
