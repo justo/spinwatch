@@ -9,15 +9,30 @@ interface Alert {
 
 // Static placeholder data — there is no alerts endpoint yet.
 const ALERTS: Alert[] = [
-  { tone: 'warn',  title: 'High wake frequency on ada1', detail: '312 wakes in 24h · threshold 100/24h', ts: '14m ago' },
-  { tone: 'info',  title: 'Pool tank scrub started', detail: 'eta 4h 12m · 0.3% complete', ts: '1h ago' },
+  {
+    tone: 'warn',
+    title: 'High wake frequency on ada1',
+    detail: '312 wakes in 24h · threshold 100/24h',
+    ts: '14m ago',
+  },
+  {
+    tone: 'info',
+    title: 'Pool tank scrub started',
+    detail: 'eta 4h 12m · 0.3% complete',
+    ts: '1h ago',
+  },
 ]
 
 function AlertIcon({ tone }: { tone: AlertTone }) {
   const common = {
-    width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none',
-    stroke: 'currentColor', strokeWidth: 2,
-    strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const,
+    width: 14,
+    height: 14,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 2,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
   }
   if (tone === 'alert') {
     return (

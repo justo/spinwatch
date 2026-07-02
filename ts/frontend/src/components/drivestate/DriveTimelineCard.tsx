@@ -19,8 +19,21 @@ function dotColor(state: PowerState, palette: Palette): string {
 
 function Caret({ open }: { open: boolean }) {
   return (
-    <svg width="11" height="11" viewBox="0 0 12 12" className="tlx-caret" style={{ transform: open ? 'rotate(90deg)' : 'none' }}>
-      <path d="M4 2.5L8 6L4 9.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    <svg
+      width="11"
+      height="11"
+      viewBox="0 0 12 12"
+      className="tlx-caret"
+      style={{ transform: open ? 'rotate(90deg)' : 'none' }}
+    >
+      <path
+        d="M4 2.5L8 6L4 9.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   )
 }
@@ -36,7 +49,14 @@ interface DriveTimelineCardProps {
 
 // One drive's 24h history: an always-visible state timeline plus a collapsible
 // chronological event log. Header toggles the log; the timeline stays put.
-export function DriveTimelineCard({ drive, palette, windowStart, now, open, onToggle }: DriveTimelineCardProps) {
+export function DriveTimelineCard({
+  drive,
+  palette,
+  windowStart,
+  now,
+  open,
+  onToggle,
+}: DriveTimelineCardProps) {
   const events = useMemo(() => buildEvents(drive.series), [drive.series])
   const stats = useMemo(() => calcStats(drive.series), [drive.series])
   const cur = drive.current
@@ -52,8 +72,13 @@ export function DriveTimelineCard({ drive, palette, windowStart, now, open, onTo
         <span className="tlx-dev">{drive.label ?? drive.device}</span>
         {drive.model && <span className="tlx-model">{drive.model}</span>}
         <div className="tlx-head-right">
-          <span>asleep <b>{stats.asleepPct}%</b></span>
-          <span>wakes <b style={stats.wakes > 10 ? { color: 'var(--warn)' } : undefined}>{stats.wakes}</b></span>
+          <span>
+            asleep <b>{stats.asleepPct}%</b>
+          </span>
+          <span>
+            wakes{' '}
+            <b style={stats.wakes > 10 ? { color: 'var(--warn)' } : undefined}>{stats.wakes}</b>
+          </span>
           <StateBadge state={cur} />
         </div>
       </header>

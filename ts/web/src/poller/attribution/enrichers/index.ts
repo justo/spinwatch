@@ -21,7 +21,4 @@ export type Enricher = {
 // Registered in precedence order — the enrich stage stops at the first hit.
 // A more specific identity (a script name from the command line) is preferred
 // over the broader container fallback.
-export const enrichers: Enricher[] = [
-  genericNameEnricher,
-  containerFallbackEnricher,
-]
+export const enrichers: Enricher[] = [genericNameEnricher, containerFallbackEnricher]

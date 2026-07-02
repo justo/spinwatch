@@ -8,14 +8,14 @@ import { useStore } from './store'
 import 'react-tooltip/dist/react-tooltip.css'
 import { Sidebar } from './components/Sidebar'
 import { TopBar } from './components/ui/TopBar'
-import Login      from './pages/Login'
+import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
-import Events    from './pages/Events'
-import Drives    from './pages/Drives'
-import Timeline  from './pages/Timeline'
-import Settings      from './pages/Settings'
-import Debug         from './pages/Debug'
-import Logs          from './pages/Logs'
+import Events from './pages/Events'
+import Drives from './pages/Drives'
+import Timeline from './pages/Timeline'
+import Settings from './pages/Settings'
+import Debug from './pages/Debug'
+import Logs from './pages/Logs'
 
 // Dev-only component gallery for the design → code screenshot loop. Lazy +
 // DEV-guarded so it is excluded from production builds.
@@ -27,9 +27,12 @@ function AuthenticatedApp() {
   useSseConnection()
   const [navOpen, setNavOpen] = useState(false)
   useEffect(() => {
-    useStore.getState().loadDrives().catch(() => {
-      useStore.getState().setConnectionError('Failed to load drives')
-    })
+    useStore
+      .getState()
+      .loadDrives()
+      .catch(() => {
+        useStore.getState().setConnectionError('Failed to load drives')
+      })
   }, [])
 
   return (
@@ -38,19 +41,26 @@ function AuthenticatedApp() {
         <Sidebar open={navOpen} onNavigate={() => setNavOpen(false)} />
         <div className="sw-scrim" onClick={() => setNavOpen(false)} hidden={!navOpen} />
         <div className="sw-main">
-          <TopBar onMenuToggle={() => setNavOpen(v => !v)} />
+          <TopBar onMenuToggle={() => setNavOpen((v) => !v)} />
           <div className="sw-content">
             <Routes>
-              <Route path="/"           element={<Dashboard />} />
-              <Route path="/drives"     element={<Drives />}    />
-              <Route path="/timeline"   element={<Timeline />}  />
-              <Route path="/settings"   element={<Settings />}  />
-              <Route path="/probe/logs"      element={<Logs />}          />
+              <Route path="/" element={<Dashboard />} />
+              <Route path="/drives" element={<Drives />} />
+              <Route path="/timeline" element={<Timeline />} />
+              <Route path="/settings" element={<Settings />} />
+              <Route path="/probe/logs" element={<Logs />} />
               {/* Unlisted routes — reachable by URL, not in nav */}
-              <Route path="/events"     element={<Events />}    />
-              <Route path="/debug"      element={<Debug />}     />
+              <Route path="/events" element={<Events />} />
+              <Route path="/debug" element={<Debug />} />
               {Preview && (
-                <Route path="/preview" element={<Suspense fallback={null}><Preview /></Suspense>} />
+                <Route
+                  path="/preview"
+                  element={
+                    <Suspense fallback={null}>
+                      <Preview />
+                    </Suspense>
+                  }
+                />
               )}
             </Routes>
           </div>

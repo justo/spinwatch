@@ -19,14 +19,14 @@ export type ProcessEvent = {
 
 function toProcessEvent(s: ActivitySession): ProcessEvent {
   return {
-    id:            s.id,
-    pool:          s.pool,
-    process:       s.process_name,
+    id: s.id,
+    pool: s.pool,
+    process: s.process_name,
     containerName: s.container_name,
-    startedAt:     s.started_at,
-    endedAt:       s.ended_at,
+    startedAt: s.started_at,
+    endedAt: s.ended_at,
     activeSeconds: s.active_seconds,
-    open:          s.open === 1,
+    open: s.open === 1,
   }
 }
 

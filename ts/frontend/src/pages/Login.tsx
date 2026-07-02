@@ -27,7 +27,8 @@ export default function Login() {
       <form className="sw-login-card" onSubmit={onSubmit}>
         <div className="sw-login-brand">
           <div className="sw-wordmark">
-            <span>spin</span><span className="sw-wordmark-accent">watch</span>
+            <span>spin</span>
+            <span className="sw-wordmark-accent">watch</span>
           </div>
           <div className="sw-tagline">disk sleep monitor</div>
         </div>
@@ -39,7 +40,7 @@ export default function Login() {
             type="text"
             autoComplete="username"
             value={username}
-            onChange={e => setUsername(e.target.value)}
+            onChange={(e) => setUsername(e.target.value)}
             autoFocus
             required
           />
@@ -52,12 +53,16 @@ export default function Login() {
             type="password"
             autoComplete="current-password"
             value={password}
-            onChange={e => setPassword(e.target.value)}
+            onChange={(e) => setPassword(e.target.value)}
             required
           />
         </label>
 
-        {error && <div className="sw-login-error" role="alert">{error}</div>}
+        {error && (
+          <div className="sw-login-error" role="alert">
+            {error}
+          </div>
+        )}
 
         <button className="sw-btn sw-btn--primary" type="submit" disabled={busy}>
           {busy ? 'Signing in…' : 'Sign in'}

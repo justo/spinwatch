@@ -8,7 +8,7 @@ export function controlRoutes(db: Database, probe?: ProbeClient | null) {
 
   // Puts a drive into standby (spun down) via the probe. Debug / test tool.
   // Device path is looked up from the DB — no user input reaches the shell.
-  app.post('/control/sleep/:diskId', async c => {
+  app.post('/control/sleep/:diskId', async (c) => {
     const device = getActiveDevice(db, c.req.param('diskId'))
     if (!device) return c.json({ error: 'disk not found or not active' }, 404)
 

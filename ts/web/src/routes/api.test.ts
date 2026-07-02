@@ -21,16 +21,25 @@ function seed(db: ReturnType<typeof openMemoryDb>) {
   const now = Math.floor(Date.now() / 1000)
   registerDisk(db, { device: '/dev/sdb', label: 'tank-1', pool: 'tank', spec_id: 'seagate-exos' })
   registerDisk(db, { device: '/dev/sdc', label: 'tank-2', pool: 'tank', spec_id: 'seagate-exos' })
-  insertState(db, '/dev/sdb', 'STANDBY_Z', 'sleep',   now - 60)
-  insertState(db, '/dev/sdc', 'IDLE_B',    'spinning', now - 30)
+  insertState(db, '/dev/sdb', 'STANDBY_Z', 'sleep', now - 60)
+  insertState(db, '/dev/sdc', 'IDLE_B', 'spinning', now - 30)
   // Nextcloud file upload (php-fpm process inside the nextcloud container) woke /dev/sdb
   insertWake(db, {
-    device: '/dev/sdb', pool: 'tank', woken_at: now - 60,
-    attributions: [{
-      process_name: 'php-fpm', container_name: 'nextcloud',
-      read_count: 0, write_count: 2, first_event_at: now - 62, last_event_at: now - 61,
-      confidence: 'high', pool: 'tank',
-    }],
+    device: '/dev/sdb',
+    pool: 'tank',
+    woken_at: now - 60,
+    attributions: [
+      {
+        process_name: 'php-fpm',
+        container_name: 'nextcloud',
+        read_count: 0,
+        write_count: 2,
+        first_event_at: now - 62,
+        last_event_at: now - 61,
+        confidence: 'high',
+        pool: 'tank',
+      },
+    ],
   })
 }
 
@@ -46,21 +55,65 @@ describe('GET /api/stats/causes', () => {
 
     // Two wakes caused by smbd (file), one by a scrub (zfs). is_primary marks
     // the cause counted per wake.
-    insertWake(db, { device: '/dev/sda', woken_at: now - 100, attributions: [
-      { process_name: 'smbd', read_count: 0, write_count: 1, first_event_at: now - 101, last_event_at: now - 101, confidence: 'high', is_primary: true, pool: 'tank' },
-    ] })
-    insertWake(db, { device: '/dev/sda', woken_at: now - 200, attributions: [
-      { process_name: 'smbd', read_count: 1, write_count: 0, first_event_at: now - 201, last_event_at: now - 201, confidence: 'high', is_primary: true, pool: 'tank' },
-    ] })
-    insertWake(db, { device: '/dev/sda', woken_at: now - 300, attributions: [
-      { process_name: 'ZFS scrub', source: 'zfs', read_count: 0, write_count: 0, first_event_at: now - 301, last_event_at: now - 301, confidence: 'high', is_primary: true, pool: 'tank' },
-    ] })
+    insertWake(db, {
+      device: '/dev/sda',
+      woken_at: now - 100,
+      attributions: [
+        {
+          process_name: 'smbd',
+          read_count: 0,
+          write_count: 1,
+          first_event_at: now - 101,
+          last_event_at: now - 101,
+          confidence: 'high',
+          is_primary: true,
+          pool: 'tank',
+        },
+      ],
+    })
+    insertWake(db, {
+      device: '/dev/sda',
+      woken_at: now - 200,
+      attributions: [
+        {
+          process_name: 'smbd',
+          read_count: 1,
+          write_count: 0,
+          first_event_at: now - 201,
+          last_event_at: now - 201,
+          confidence: 'high',
+          is_primary: true,
+          pool: 'tank',
+        },
+      ],
+    })
+    insertWake(db, {
+      device: '/dev/sda',
+      woken_at: now - 300,
+      attributions: [
+        {
+          process_name: 'ZFS scrub',
+          source: 'zfs',
+          read_count: 0,
+          write_count: 0,
+          first_event_at: now - 301,
+          last_event_at: now - 301,
+          confidence: 'high',
+          is_primary: true,
+          pool: 'tank',
+        },
+      ],
+    })
 
-    const causes = await (await get(app, '/api/stats/causes?range=24h')).json() as
-      Array<{ process: string; source: string; wakes: number; peak: number }>
+    const causes = (await (await get(app, '/api/stats/causes?range=24h')).json()) as Array<{
+      process: string
+      source: string
+      wakes: number
+      peak: number
+    }>
 
     expect(causes[0]).toMatchObject({ process: 'smbd', source: 'file', wakes: 2 })
-    const scrub = causes.find(c => c.process === 'ZFS scrub')
+    const scrub = causes.find((c) => c.process === 'ZFS scrub')
     expect(scrub).toMatchObject({ source: 'zfs', wakes: 1 })
     expect(causes[0]!.peak).toBeGreaterThanOrEqual(1)
   })
@@ -68,11 +121,24 @@ describe('GET /api/stats/causes', () => {
   test('excludes wakes outside the range', async () => {
     const { app, db } = makeApp()
     registerDisk(db, { device: '/dev/sda', pool: 'tank' })
-    const old = Math.floor(Date.now() / 1000) - 8 * 86400  // 8 days ago
-    insertWake(db, { device: '/dev/sda', woken_at: old, attributions: [
-      { process_name: 'smbd', read_count: 0, write_count: 1, first_event_at: old, last_event_at: old, confidence: 'high', is_primary: true, pool: 'tank' },
-    ] })
-    const causes = await (await get(app, '/api/stats/causes?range=1w')).json() as unknown[]
+    const old = Math.floor(Date.now() / 1000) - 8 * 86400 // 8 days ago
+    insertWake(db, {
+      device: '/dev/sda',
+      woken_at: old,
+      attributions: [
+        {
+          process_name: 'smbd',
+          read_count: 0,
+          write_count: 1,
+          first_event_at: old,
+          last_event_at: old,
+          confidence: 'high',
+          is_primary: true,
+          pool: 'tank',
+        },
+      ],
+    })
+    const causes = (await (await get(app, '/api/stats/causes?range=1w')).json()) as unknown[]
     expect(causes).toHaveLength(0)
   })
 })
@@ -81,17 +147,19 @@ describe('GET /api/disks', () => {
   test('returns all active disks (those with open memberships)', async () => {
     const { app, db } = makeApp()
     seed(db)
-    const disks = await (await get(app, '/api/disks')).json() as unknown[]
+    const disks = (await (await get(app, '/api/disks')).json()) as unknown[]
     expect(disks).toHaveLength(2)
   })
 
   test('includes current_raw_state and current_tier', async () => {
     const { app, db } = makeApp()
     seed(db)
-    const disks = await (await get(app, '/api/disks')).json() as Array<{
-      device: string; current_raw_state: string; current_tier: string
+    const disks = (await (await get(app, '/api/disks')).json()) as Array<{
+      device: string
+      current_raw_state: string
+      current_tier: string
     }>
-    const sdb = disks.find(d => d.device === '/dev/sdb')
+    const sdb = disks.find((d) => d.device === '/dev/sdb')
     expect(sdb?.current_raw_state).toBe('STANDBY_Z')
     expect(sdb?.current_tier).toBe('sleep')
   })
@@ -99,10 +167,12 @@ describe('GET /api/disks', () => {
   test('includes device and pool from pool_memberships', async () => {
     const { app, db } = makeApp()
     seed(db)
-    const disks = await (await get(app, '/api/disks')).json() as Array<{
-      device: string; pool: string; label: string
+    const disks = (await (await get(app, '/api/disks')).json()) as Array<{
+      device: string
+      pool: string
+      label: string
     }>
-    const sdb = disks.find(d => d.device === '/dev/sdb')
+    const sdb = disks.find((d) => d.device === '/dev/sdb')
     expect(sdb?.pool).toBe('tank')
     expect(sdb?.label).toBe('tank-1')
   })
@@ -113,9 +183,14 @@ describe('GET /api/disks/:id/states', () => {
     const { app, db } = makeApp()
     seed(db)
     insertState(db, '/dev/sdb', 'IDLE_C', 'low_power', Math.floor(Date.now() / 1000) - 10)
-    const diskId = (db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdb') as { disk_id: number }).disk_id
-    const rows = await (await get(app, `/api/disks/${diskId}/states?limit=1`)).json() as Array<{
-      raw_state: string; tier: string
+    const diskId = (
+      db
+        .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
+        .get('/dev/sdb') as { disk_id: number }
+    ).disk_id
+    const rows = (await (await get(app, `/api/disks/${diskId}/states?limit=1`)).json()) as Array<{
+      raw_state: string
+      tier: string
     }>
     expect(rows).toHaveLength(1)
     const [row] = rows
@@ -127,10 +202,17 @@ describe('GET /api/disks/:id/states', () => {
   test('includes a carry-in anchor for a window with no transitions', async () => {
     const { app, db } = makeApp()
     registerDisk(db, { device: '/dev/sda', pool: 'tank' })
-    const diskId = (db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sda') as { disk_id: number }).disk_id
+    const diskId = (
+      db
+        .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
+        .get('/dev/sda') as { disk_id: number }
+    ).disk_id
     insertState(db, '/dev/sda', 'ACTIVE', 'spinning', 1000) // single transition, long before window
-    const rows = await (await get(app, `/api/disks/${diskId}/states?from=5000&to=6000`)).json() as Array<{
-      raw_state: string; recorded_at: number
+    const rows = (await (
+      await get(app, `/api/disks/${diskId}/states?from=5000&to=6000`)
+    ).json()) as Array<{
+      raw_state: string
+      recorded_at: number
     }>
     expect(rows).toHaveLength(1)
     expect(rows[0]!.raw_state).toBe('ACTIVE')
@@ -141,10 +223,15 @@ describe('GET /api/disks/:id/states', () => {
 describe('GET /api/coverage', () => {
   test('returns sessions overlapping the window with effective_end', async () => {
     const { app, db } = makeApp()
-    db.prepare('INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (1,100,200,200)').run()
-    db.prepare('INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (2,400,450,NULL)').run()
-    const rows = await (await get(app, '/api/coverage?from=300&to=500')).json() as Array<{
-      id: number; effective_end: number
+    db.prepare(
+      'INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (1,100,200,200)',
+    ).run()
+    db.prepare(
+      'INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (2,400,450,NULL)',
+    ).run()
+    const rows = (await (await get(app, '/api/coverage?from=300&to=500')).json()) as Array<{
+      id: number
+      effective_end: number
     }>
     expect(rows).toHaveLength(1)
     expect(rows[0]!.id).toBe(2)
@@ -157,15 +244,25 @@ describe('GET /api/memberships', () => {
     const { app, db } = makeApp()
     // Disk moves tank → pool2: first membership is closed, a new one opened.
     registerDisk(db, { device: '/dev/sda', serial: 'S1', pool: 'tank' })
-    const diskId = (db.prepare('SELECT id FROM disks WHERE serial=?').get('S1') as { id: number }).id
-    db.prepare('UPDATE pool_memberships SET joined_at=1000, left_at=2000 WHERE disk_id=?').run(diskId)
-    db.prepare('INSERT INTO pool_memberships (disk_id, pool, device, joined_at, left_at) VALUES (?,?,?,?,?)')
-      .run(diskId, 'pool2', '/dev/sda', 2000, null)
+    const diskId = (db.prepare('SELECT id FROM disks WHERE serial=?').get('S1') as { id: number })
+      .id
+    db.prepare('UPDATE pool_memberships SET joined_at=1000, left_at=2000 WHERE disk_id=?').run(
+      diskId,
+    )
+    db.prepare(
+      'INSERT INTO pool_memberships (disk_id, pool, device, joined_at, left_at) VALUES (?,?,?,?,?)',
+    ).run(diskId, 'pool2', '/dev/sda', 2000, null)
 
-    const rows = await (await get(app, '/api/memberships?from=1500&to=3000')).json() as Array<{
-      disk_id: number; pool: string; joined_at: number; left_at: number | null
+    const rows = (await (await get(app, '/api/memberships?from=1500&to=3000')).json()) as Array<{
+      disk_id: number
+      pool: string
+      joined_at: number
+      left_at: number | null
     }>
-    const pools = rows.filter(r => r.disk_id === diskId).map(r => r.pool).sort()
+    const pools = rows
+      .filter((r) => r.disk_id === diskId)
+      .map((r) => r.pool)
+      .sort()
     expect(pools).toEqual(['pool2', 'tank']) // both intervals overlap [1500,3000]
   })
 })
@@ -174,8 +271,11 @@ describe('GET /api/events', () => {
   test('returns wake events with primary attribution', async () => {
     const { app, db } = makeApp()
     seed(db)
-    const events = await (await get(app, '/api/events')).json() as Array<{
-      waker_process: string; container_name: string; attribution_confidence: string; pool: string
+    const events = (await (await get(app, '/api/events')).json()) as Array<{
+      waker_process: string
+      container_name: string
+      attribution_confidence: string
+      pool: string
       disks: Array<{ disk_id: number; device: string; label: string | null }>
     }>
     expect(events).toHaveLength(1)
@@ -194,10 +294,22 @@ describe('GET /api/events', () => {
     const { app, db } = makeApp()
     seed(db)
     // /dev/sdb has a wake; /dev/sdc does not.
-    const sdbId = (db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdb') as { disk_id: number }).disk_id
-    const sdcId = (db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdc') as { disk_id: number }).disk_id
-    expect((await (await get(app, `/api/events?disk_id=${sdbId}`)).json() as unknown[])).toHaveLength(1)
-    expect((await (await get(app, `/api/events?disk_id=${sdcId}`)).json() as unknown[])).toHaveLength(0)
+    const sdbId = (
+      db
+        .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
+        .get('/dev/sdb') as { disk_id: number }
+    ).disk_id
+    const sdcId = (
+      db
+        .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
+        .get('/dev/sdc') as { disk_id: number }
+    ).disk_id
+    expect(
+      (await (await get(app, `/api/events?disk_id=${sdbId}`)).json()) as unknown[],
+    ).toHaveLength(1)
+    expect(
+      (await (await get(app, `/api/events?disk_id=${sdcId}`)).json()) as unknown[],
+    ).toHaveLength(0)
   })
 })
 
@@ -205,7 +317,7 @@ describe('GET /api/stats', () => {
   test('returns tier-based drive counts', async () => {
     const { app, db } = makeApp()
     seed(db)
-    const stats = await (await get(app, '/api/stats')).json() as Record<string, number>
+    const stats = (await (await get(app, '/api/stats')).json()) as Record<string, number>
     expect(stats.drives_sleeping).toBe(1)
     expect(stats.drives_spinning).toBe(1)
     expect(stats.drives_low_power).toBe(0)
@@ -214,7 +326,7 @@ describe('GET /api/stats', () => {
   test('includes top_waker_7d from wake_attributions', async () => {
     const { app, db } = makeApp()
     seed(db)
-    const stats = await (await get(app, '/api/stats')).json() as { top_waker_7d: unknown }
+    const stats = (await (await get(app, '/api/stats')).json()) as { top_waker_7d: unknown }
     expect(stats.top_waker_7d).not.toBeNull()
   })
 })
@@ -223,16 +335,23 @@ describe('GET /api/daemon', () => {
   test('returns online when daemon recently pinged daemon_status', async () => {
     const { app, db } = makeApp()
     const now = Math.floor(Date.now() / 1000)
-    db.prepare('INSERT INTO daemon_status (id, last_ping) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET last_ping=excluded.last_ping')
-      .run(now - 10)
-    const status = await (await get(app, '/api/daemon')).json() as { online: boolean; seconds_ago: number }
+    db.prepare(
+      'INSERT INTO daemon_status (id, last_ping) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET last_ping=excluded.last_ping',
+    ).run(now - 10)
+    const status = (await (await get(app, '/api/daemon')).json()) as {
+      online: boolean
+      seconds_ago: number
+    }
     expect(status.online).toBe(true)
     expect(status.seconds_ago).toBeLessThan(30)
   })
 
   test('returns offline when daemon has never pinged', async () => {
     const { app } = makeApp()
-    const status = await (await get(app, '/api/daemon')).json() as { online: boolean; last_seen_at: null }
+    const status = (await (await get(app, '/api/daemon')).json()) as {
+      online: boolean
+      last_seen_at: null
+    }
     expect(status.online).toBe(false)
     expect(status.last_seen_at).toBeNull()
   })
@@ -240,9 +359,10 @@ describe('GET /api/daemon', () => {
   test('returns offline when last ping is stale (> 3x ping_interval)', async () => {
     const { app, db } = makeApp()
     const stale = Math.floor(Date.now() / 1000) - 200
-    db.prepare('INSERT INTO daemon_status (id, last_ping) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET last_ping=excluded.last_ping')
-      .run(stale)
-    const status = await (await get(app, '/api/daemon')).json() as { online: boolean }
+    db.prepare(
+      'INSERT INTO daemon_status (id, last_ping) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET last_ping=excluded.last_ping',
+    ).run(stale)
+    const status = (await (await get(app, '/api/daemon')).json()) as { online: boolean }
     expect(status.online).toBe(false)
   })
 })
@@ -250,12 +370,14 @@ describe('GET /api/daemon', () => {
 describe('PATCH /api/config', () => {
   test('writes and reads back config values', async () => {
     const { app } = makeApp()
-    await app.fetch(new Request('http://localhost/api/config', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ poll_interval_seconds: '60' }),
-    }))
-    const config = await (await get(app, '/api/config')).json() as Record<string, string>
+    await app.fetch(
+      new Request('http://localhost/api/config', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ poll_interval_seconds: '60' }),
+      }),
+    )
+    const config = (await (await get(app, '/api/config')).json()) as Record<string, string>
     expect(config.poll_interval_seconds).toBe('60')
   })
 })
@@ -264,12 +386,18 @@ describe('PATCH /api/config/devices/:id', () => {
   test('updates disk label', async () => {
     const { app, db } = makeApp()
     seed(db)
-    const diskId = (db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdb') as { disk_id: number }).disk_id
-    await app.fetch(new Request(`http://localhost/api/config/devices/${diskId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ label: 'renamed-drive' }),
-    }))
+    const diskId = (
+      db
+        .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
+        .get('/dev/sdb') as { disk_id: number }
+    ).disk_id
+    await app.fetch(
+      new Request(`http://localhost/api/config/devices/${diskId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ label: 'renamed-drive' }),
+      }),
+    )
     const row = db.prepare('SELECT label FROM disks WHERE id=?').get(diskId) as { label: string }
     expect(row.label).toBe('renamed-drive')
   })
@@ -279,48 +407,62 @@ describe('POST /api/control/sleep/:diskId', () => {
   // Each test swaps globalThis.fetch with a fake. Restore between tests so
   // an assertion failure in one doesn't leak the stub into the next.
   const originalFetch = globalThis.fetch
-  afterEach(() => { globalThis.fetch = originalFetch })
+  afterEach(() => {
+    globalThis.fetch = originalFetch
+  })
 
   test('returns 404 when disk does not exist', async () => {
     const { app } = makeApp('/tmp/probe.sock')
-    const resp = await app.fetch(new Request('http://localhost/api/control/sleep/999', { method: 'POST' }))
+    const resp = await app.fetch(
+      new Request('http://localhost/api/control/sleep/999', { method: 'POST' }),
+    )
     expect(resp.status).toBe(404)
-    const body = await resp.json() as { error: string }
+    const body = (await resp.json()) as { error: string }
     expect(body.error).toMatch(/not found/i)
   })
 
   test('returns 404 when disk has no active pool membership', async () => {
     const { app, db } = makeApp('/tmp/probe.sock')
     seed(db)
-    const diskId = (db.prepare(
-      'SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL'
-    ).get('/dev/sdb') as { disk_id: number }).disk_id
+    const diskId = (
+      db
+        .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
+        .get('/dev/sdb') as { disk_id: number }
+    ).disk_id
     // Close the membership so the lookup returns null.
     db.prepare('UPDATE pool_memberships SET left_at = unixepoch() WHERE disk_id=?').run(diskId)
 
-    const resp = await app.fetch(new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }))
+    const resp = await app.fetch(
+      new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }),
+    )
     expect(resp.status).toBe(404)
   })
 
   test('returns 503 when probe socket is not configured', async () => {
     const { app, db } = makeApp() // no probeSocket
     seed(db)
-    const diskId = (db.prepare(
-      'SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL'
-    ).get('/dev/sdb') as { disk_id: number }).disk_id
+    const diskId = (
+      db
+        .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
+        .get('/dev/sdb') as { disk_id: number }
+    ).disk_id
 
-    const resp = await app.fetch(new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }))
+    const resp = await app.fetch(
+      new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }),
+    )
     expect(resp.status).toBe(503)
-    const body = await resp.json() as { error: string }
+    const body = (await resp.json()) as { error: string }
     expect(body.error).toMatch(/probe not configured/i)
   })
 
   test('proxies to probe and returns ok on success', async () => {
     const { app, db } = makeApp('/tmp/probe.sock')
     seed(db)
-    const diskId = (db.prepare(
-      'SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL'
-    ).get('/dev/sdb') as { disk_id: number }).disk_id
+    const diskId = (
+      db
+        .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
+        .get('/dev/sdb') as { disk_id: number }
+    ).disk_id
 
     let capturedUrl: string | undefined
     let capturedInit: { method?: string; unix?: string } | undefined
@@ -330,9 +472,11 @@ describe('POST /api/control/sleep/:diskId', () => {
       return new Response(null, { status: 204 })
     }) as unknown as typeof fetch
 
-    const resp = await app.fetch(new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }))
+    const resp = await app.fetch(
+      new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }),
+    )
     expect(resp.status).toBe(200)
-    const body = await resp.json() as { ok: boolean }
+    const body = (await resp.json()) as { ok: boolean }
     expect(body.ok).toBe(true)
 
     // Confirms the route used the configured probe socket and encoded the device path.
@@ -344,33 +488,41 @@ describe('POST /api/control/sleep/:diskId', () => {
   test('returns 500 with probe error body when probe returns non-2xx', async () => {
     const { app, db } = makeApp('/tmp/probe.sock')
     seed(db)
-    const diskId = (db.prepare(
-      'SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL'
-    ).get('/dev/sdb') as { disk_id: number }).disk_id
+    const diskId = (
+      db
+        .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
+        .get('/dev/sdb') as { disk_id: number }
+    ).disk_id
 
     globalThis.fetch = (async () =>
       new Response('hdparm: failed to flush cache\n', { status: 500 })) as unknown as typeof fetch
 
-    const resp = await app.fetch(new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }))
+    const resp = await app.fetch(
+      new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }),
+    )
     expect(resp.status).toBe(500)
-    const body = await resp.json() as { error: string }
+    const body = (await resp.json()) as { error: string }
     expect(body.error).toBe('hdparm: failed to flush cache')
   })
 
   test('returns 502 when probe is unreachable', async () => {
     const { app, db } = makeApp('/tmp/probe.sock')
     seed(db)
-    const diskId = (db.prepare(
-      'SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL'
-    ).get('/dev/sdb') as { disk_id: number }).disk_id
+    const diskId = (
+      db
+        .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
+        .get('/dev/sdb') as { disk_id: number }
+    ).disk_id
 
     globalThis.fetch = (async () => {
       throw new Error('ECONNREFUSED: probe socket missing')
     }) as unknown as typeof fetch
 
-    const resp = await app.fetch(new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }))
+    const resp = await app.fetch(
+      new Request(`http://localhost/api/control/sleep/${diskId}`, { method: 'POST' }),
+    )
     expect(resp.status).toBe(502)
-    const body = await resp.json() as { error: string }
+    const body = (await resp.json()) as { error: string }
     expect(body.error).toMatch(/probe socket missing/)
   })
 })
@@ -404,7 +556,7 @@ describe('GET /api/probe/logs', () => {
     const { app } = makeApp()
     const resp = await get(app, '/api/probe/logs')
     expect(resp.status).toBe(200)
-    const body = await resp.json() as { entries: unknown[]; has_more: boolean }
+    const body = (await resp.json()) as { entries: unknown[]; has_more: boolean }
     expect(body.entries).toHaveLength(0)
     expect(body.has_more).toBe(false)
   })
@@ -413,37 +565,40 @@ describe('GET /api/probe/logs', () => {
     const { app } = makeApp()
     const resp = await get(app, '/api/probe/logs')
     expect(resp.status).toBe(200)
-    const body = await resp.json() as { entries: unknown[]; has_more: boolean }
+    const body = (await resp.json()) as { entries: unknown[]; has_more: boolean }
     expect(body.entries).toHaveLength(0)
   })
 
   test('returns parsed entries newest-first', async () => {
     const lines = [
-      makeLine('2025-01-01T00:00:01Z', 'INFO',  'first'),
-      makeLine('2025-01-01T00:00:02Z', 'INFO',  'second'),
-      makeLine('2025-01-01T00:00:03Z', 'WARN',  'third'),
+      makeLine('2025-01-01T00:00:01Z', 'INFO', 'first'),
+      makeLine('2025-01-01T00:00:02Z', 'INFO', 'second'),
+      makeLine('2025-01-01T00:00:03Z', 'WARN', 'third'),
     ]
     writeFileSync(join(logDir, 'probe.log'), lines.join('\n') + '\n')
 
     const { app } = makeApp()
     const resp = await get(app, '/api/probe/logs')
-    const body = await resp.json() as { entries: Array<{ msg: string; level: string }>; has_more: boolean }
+    const body = (await resp.json()) as {
+      entries: Array<{ msg: string; level: string }>
+      has_more: boolean
+    }
 
     expect(body.entries).toHaveLength(3)
-    expect(body.entries[0]!.msg).toBe('third')   // newest first
+    expect(body.entries[0]!.msg).toBe('third') // newest first
     expect(body.entries[2]!.msg).toBe('first')
     expect(body.has_more).toBe(false)
   })
 
   test('respects limit and sets has_more', async () => {
     const lines = Array.from({ length: 5 }, (_, i) =>
-      makeLine(`2025-01-01T00:00:0${i + 1}Z`, 'INFO', `msg${i + 1}`)
+      makeLine(`2025-01-01T00:00:0${i + 1}Z`, 'INFO', `msg${i + 1}`),
     )
     writeFileSync(join(logDir, 'probe.log'), lines.join('\n') + '\n')
 
     const { app } = makeApp()
     const resp = await get(app, '/api/probe/logs?limit=3')
-    const body = await resp.json() as { entries: unknown[]; has_more: boolean }
+    const body = (await resp.json()) as { entries: unknown[]; has_more: boolean }
     expect(body.entries).toHaveLength(3)
     expect(body.has_more).toBe(true)
   })
@@ -461,44 +616,51 @@ describe('GET /api/probe/logs', () => {
 
     const { app } = makeApp()
     const resp = await get(app, `/api/probe/logs?before=${t3}`)
-    const body = await resp.json() as { entries: Array<{ msg: string }> }
-    expect(body.entries.map(e => e.msg)).toEqual(['second', 'first'])
-    void t1; void t2
+    const body = (await resp.json()) as { entries: Array<{ msg: string }> }
+    expect(body.entries.map((e) => e.msg)).toEqual(['second', 'first'])
+    void t1
+    void t2
   })
 
   test('level filter returns only matching entries', async () => {
     const lines = [
-      makeLine('2025-01-01T00:00:01Z', 'INFO',  'info-msg'),
-      makeLine('2025-01-01T00:00:02Z', 'WARN',  'warn-msg'),
+      makeLine('2025-01-01T00:00:01Z', 'INFO', 'info-msg'),
+      makeLine('2025-01-01T00:00:02Z', 'WARN', 'warn-msg'),
       makeLine('2025-01-01T00:00:03Z', 'ERROR', 'error-msg'),
     ]
     writeFileSync(join(logDir, 'probe.log'), lines.join('\n') + '\n')
 
     const { app } = makeApp()
     const resp = await get(app, '/api/probe/logs?level=warn')
-    const body = await resp.json() as { entries: Array<{ msg: string }> }
+    const body = (await resp.json()) as { entries: Array<{ msg: string }> }
     expect(body.entries).toHaveLength(1)
     expect(body.entries[0]!.msg).toBe('warn-msg')
   })
 
   test('reads across rotation files newest-first', async () => {
-    writeFileSync(join(logDir, 'probe.log.1'), makeLine('2025-01-01T00:00:01Z', 'INFO', 'old') + '\n')
-    writeFileSync(join(logDir, 'probe.log'),   makeLine('2025-01-01T00:00:02Z', 'INFO', 'new') + '\n')
+    writeFileSync(
+      join(logDir, 'probe.log.1'),
+      makeLine('2025-01-01T00:00:01Z', 'INFO', 'old') + '\n',
+    )
+    writeFileSync(join(logDir, 'probe.log'), makeLine('2025-01-01T00:00:02Z', 'INFO', 'new') + '\n')
 
     const { app } = makeApp()
     const resp = await get(app, '/api/probe/logs?limit=100')
-    const body = await resp.json() as { entries: Array<{ msg: string }> }
+    const body = (await resp.json()) as { entries: Array<{ msg: string }> }
     expect(body.entries[0]!.msg).toBe('new')
     expect(body.entries[1]!.msg).toBe('old')
   })
 
   test('structured attrs are extracted from log line', async () => {
-    const line = makeLine('2025-01-01T00:00:01Z', 'INFO', 'with-attrs', { path: '/dev/sda', pid: 42 })
+    const line = makeLine('2025-01-01T00:00:01Z', 'INFO', 'with-attrs', {
+      path: '/dev/sda',
+      pid: 42,
+    })
     writeFileSync(join(logDir, 'probe.log'), line + '\n')
 
     const { app } = makeApp()
     const resp = await get(app, '/api/probe/logs')
-    const body = await resp.json() as { entries: Array<{ attrs?: Record<string, unknown> }> }
+    const body = (await resp.json()) as { entries: Array<{ attrs?: Record<string, unknown> }> }
     expect(body.entries[0]!.attrs).toMatchObject({ path: '/dev/sda', pid: 42 })
   })
 })

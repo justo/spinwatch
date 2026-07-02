@@ -23,17 +23,17 @@ export interface Palette {
 export const PALETTES: Record<string, Palette> = {
   cyan: {
     label: 'Cyan + Desaturated',
-    awake:    { color: '#7CE7FF', label: 'Awake',     order: 3 },
+    awake: { color: '#7CE7FF', label: 'Awake', order: 3 },
     lowpower: { color: '#5C7A9A', label: 'Low Power', order: 2 },
-    asleep:   { color: '#2E3D5C', label: 'Asleep',    order: 1 },
-    nodata:   { color: '#151E30', label: 'No Data',   order: 0 },
+    asleep: { color: '#2E3D5C', label: 'Asleep', order: 1 },
+    nodata: { color: '#151E30', label: 'No Data', order: 0 },
   },
   teal: {
     label: 'Teal Spectrum',
-    awake:    { color: '#5EEAC8', label: 'Awake',     order: 3 },
+    awake: { color: '#5EEAC8', label: 'Awake', order: 3 },
     lowpower: { color: '#3A8E7A', label: 'Low Power', order: 2 },
-    asleep:   { color: '#1E3D38', label: 'Asleep',    order: 1 },
-    nodata:   { color: '#111E1C', label: 'No Data',   order: 0 },
+    asleep: { color: '#1E3D38', label: 'Asleep', order: 1 },
+    nodata: { color: '#111E1C', label: 'No Data', order: 0 },
   },
 }
 
@@ -44,9 +44,13 @@ export const POWER_STATE_KEYS: PowerState[] = ['awake', 'lowpower', 'asleep', 'n
 
 export function tierToPowerState(tier: Tier | null | undefined): PowerState {
   switch (tier) {
-    case 'spinning':  return 'awake'
-    case 'low_power': return 'lowpower'
-    case 'sleep':     return 'asleep'
-    default:          return 'nodata'
+    case 'spinning':
+      return 'awake'
+    case 'low_power':
+      return 'lowpower'
+    case 'sleep':
+      return 'asleep'
+    default:
+      return 'nodata'
   }
 }

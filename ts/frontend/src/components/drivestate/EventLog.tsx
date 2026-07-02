@@ -14,10 +14,10 @@ const NODATA_HATCH = [
 
 // Label + descriptive note for each state, shown in the event row.
 const EVENT_META: Record<PowerState, { label: string; note: string }> = {
-  awake:    { label: 'WAKE',      note: 'spun up — active I/O' },
+  awake: { label: 'WAKE', note: 'spun up — active I/O' },
   lowpower: { label: 'LOW POWER', note: 'idle · low-power standby' },
-  asleep:   { label: 'SPIN DOWN', note: 'spun down · standby' },
-  nodata:   { label: 'NO DATA',   note: 'monitoring agent offline' },
+  asleep: { label: 'SPIN DOWN', note: 'spun down · standby' },
+  nodata: { label: 'NO DATA', note: 'monitoring agent offline' },
 }
 
 interface EventLogProps {
@@ -30,7 +30,13 @@ interface EventLogProps {
 
 // The scrollable per-drive event log: every state transition (newest first) with
 // a wall-clock timestamp, duration, and — for wakes — the attributed process.
-export function EventLog({ events, wakeEvents, windowStart, now, segments = SEGMENTS }: EventLogProps) {
+export function EventLog({
+  events,
+  wakeEvents,
+  windowStart,
+  now,
+  segments = SEGMENTS,
+}: EventLogProps) {
   const palette = usePalette()
   const { hour12 } = useTimeFormat()
 
@@ -56,14 +62,16 @@ export function EventLog({ events, wakeEvents, windowStart, now, segments = SEGM
     return null
   }
 
-  const wakeCount = events.filter(e => e.state === 'awake').length
+  const wakeCount = events.filter((e) => e.state === 'awake').length
   const ordered = [...events].reverse() // newest first
 
   return (
     <div className="tlx-events">
       <div className="tlx-events-head">
         <span className="eyebrow">EVENT LOG</span>
-        <span className="tlx-events-meta">{events.length} events · {wakeCount} wakes · last 24h</span>
+        <span className="tlx-events-meta">
+          {events.length} events · {wakeCount} wakes · last 24h
+        </span>
       </div>
       <div className="tlx-events-body">
         {ordered.length === 0 && (
@@ -76,13 +84,17 @@ export function EventLog({ events, wakeEvents, windowStart, now, segments = SEGM
           const day = d.toLocaleDateString([], { month: 'short', day: '2-digit' })
           const clock = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12 })
           const labelColor =
-            ev.state === 'nodata' ? 'var(--fg-3)' :
-            ev.state === 'asleep' ? 'var(--tier-asleep-ink)' :
-            palette[ev.state].color
+            ev.state === 'nodata'
+              ? 'var(--fg-3)'
+              : ev.state === 'asleep'
+                ? 'var(--tier-asleep-ink)'
+                : palette[ev.state].color
           const swatchBg =
-            ev.state === 'nodata' ? NODATA_HATCH :
-            ev.state === 'asleep' ? 'var(--tier-asleep)' :
-            palette[ev.state].color
+            ev.state === 'nodata'
+              ? NODATA_HATCH
+              : ev.state === 'asleep'
+                ? 'var(--tier-asleep)'
+                : palette[ev.state].color
           const wake = ev.state === 'awake' ? wakeAt(ev.start, ev.len) : null
 
           return (
@@ -92,18 +104,30 @@ export function EventLog({ events, wakeEvents, windowStart, now, segments = SEGM
                 {i === 0 && <span className="tlx-ev-now">now</span>}
               </span>
               <span className="tlx-ev-swatch" style={{ background: swatchBg }} />
-              <span className="tlx-ev-label" style={{ color: labelColor }}>{meta.label}</span>
-              <span className="tlx-ev-dur">{fmtSegDuration(ev.len, windowStart, now, segments)}</span>
+              <span className="tlx-ev-label" style={{ color: labelColor }}>
+                {meta.label}
+              </span>
+              <span className="tlx-ev-dur">
+                {fmtSegDuration(ev.len, windowStart, now, segments)}
+              </span>
               <span className="tlx-ev-attr">
-                {ev.state === 'awake'
-                  ? (wake && wake.waker_process
-                      ? <>
-                          <span className="tlx-ev-proc">{wake.waker_process}</span>
-                          {wake.container_name && <span className="tlx-ev-cmd">{wake.container_name}</span>}
-                          {wake.waker_pid != null && <span className="tlx-ev-cmd">#{wake.waker_pid}</span>}
-                        </>
-                      : <span className="tlx-ev-unknown">? unknown wake · process not identified</span>)
-                  : <span className="tlx-ev-cmd">{meta.note}</span>}
+                {ev.state === 'awake' ? (
+                  wake && wake.waker_process ? (
+                    <>
+                      <span className="tlx-ev-proc">{wake.waker_process}</span>
+                      {wake.container_name && (
+                        <span className="tlx-ev-cmd">{wake.container_name}</span>
+                      )}
+                      {wake.waker_pid != null && (
+                        <span className="tlx-ev-cmd">#{wake.waker_pid}</span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="tlx-ev-unknown">? unknown wake · process not identified</span>
+                  )
+                ) : (
+                  <span className="tlx-ev-cmd">{meta.note}</span>
+                )}
               </span>
             </div>
           )

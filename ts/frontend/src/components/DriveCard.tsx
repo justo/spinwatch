@@ -40,14 +40,14 @@ function ForceSleepButton({ diskId }: { diskId: number }) {
 }
 
 const TIER_LABEL: Record<Tier, string> = {
-  spinning:  'Spinning',
+  spinning: 'Spinning',
   low_power: 'Low Power',
-  sleep:     'Asleep',
+  sleep: 'Asleep',
 }
 
 function formatDuration(seconds: number): string {
   if (seconds <= 0) return 'just now'
-  if (seconds < 60)   return `${seconds}s`
+  if (seconds < 60) return `${seconds}s`
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m`
   return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`
 }
@@ -57,10 +57,10 @@ type Props = {
 }
 
 export function DriveCard({ disk }: Props) {
-  const [states, setStates]           = useState<DiskState[]>([])
+  const [states, setStates] = useState<DiskState[]>([])
   const [wakeTimestamps, setWakeTimes] = useState<number[]>([])
-  const fetchedRef  = useRef(false)
-  const lastSeenTs  = useRef(0)
+  const fetchedRef = useRef(false)
+  const lastSeenTs = useRef(0)
 
   useEffect(() => {
     if (fetchedRef.current) return
@@ -71,9 +71,9 @@ export function DriveCard({ disk }: Props) {
       api.getEvents({ disk_id: disk.id, limit: 500 }),
     ]).then(([s, evs]) => {
       setStates(s)
-      setWakeTimes(evs.map(ev => ev.woken_at))
+      setWakeTimes(evs.map((ev) => ev.woken_at))
       if (s.length > 0) {
-        lastSeenTs.current = Math.max(...s.map(st => st.recorded_at))
+        lastSeenTs.current = Math.max(...s.map((st) => st.recorded_at))
       }
     })
   }, [disk.id])
@@ -82,13 +82,16 @@ export function DriveCard({ disk }: Props) {
     if (!disk.last_state_change || !disk.current_raw_state || !disk.current_tier) return
     if (disk.last_state_change <= lastSeenTs.current) return
     lastSeenTs.current = disk.last_state_change
-    setStates(prev => [...prev, {
-      id:          -disk.last_state_change!,
-      disk_id:     disk.id,
-      raw_state:   disk.current_raw_state!,
-      tier:        disk.current_tier!,
-      recorded_at: disk.last_state_change!,
-    }])
+    setStates((prev) => [
+      ...prev,
+      {
+        id: -disk.last_state_change!,
+        disk_id: disk.id,
+        raw_state: disk.current_raw_state!,
+        tier: disk.current_tier!,
+        recorded_at: disk.last_state_change!,
+      },
+    ])
   }, [disk.last_state_change, disk.current_raw_state, disk.current_tier, disk.id])
 
   const tier = disk.current_tier ?? 'sleep'

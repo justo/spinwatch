@@ -10,7 +10,7 @@ async function makeApp(env: Record<string, string | undefined>) {
   const app = new Hono()
   app.route('/api/auth', authRoutes(cfg))
   app.use('/api/*', authMiddleware(cfg))
-  app.get('/api/secret', c => c.json({ ok: true }))
+  app.get('/api/secret', (c) => c.json({ ok: true }))
   return app
 }
 
@@ -52,13 +52,17 @@ describe('auth enabled', () => {
 
   test('bad credentials are rejected', async () => {
     const app = await makeApp(CREDS)
-    const res = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'nope' }))
+    const res = await app.fetch(
+      jsonPost('/api/auth/login', { username: 'admin', password: 'nope' }),
+    )
     expect(res.status).toBe(401)
   })
 
   test('login sets a cookie that unlocks protected routes', async () => {
     const app = await makeApp(CREDS)
-    const login = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'hunter2' }))
+    const login = await app.fetch(
+      jsonPost('/api/auth/login', { username: 'admin', password: 'hunter2' }),
+    )
     expect(login.status).toBe(200)
     const cookie = login.headers.get('set-cookie')
     expect(cookie).toContain('sw_session=')
@@ -68,19 +72,24 @@ describe('auth enabled', () => {
     const res = await app.fetch(req('/api/secret', { headers: { cookie: sessionCookie } }))
     expect(res.status).toBe(200)
 
-    const status = await (await app.fetch(req('/api/auth/status', { headers: { cookie: sessionCookie } }))).json()
+    const status = await (
+      await app.fetch(req('/api/auth/status', { headers: { cookie: sessionCookie } }))
+    ).json()
     expect(status).toEqual({ enabled: true, authenticated: true, user: 'admin' })
   })
 
   test('a tampered cookie is rejected', async () => {
     const app = await makeApp(CREDS)
-    const res = await app.fetch(req('/api/secret', { headers: { cookie: 'sw_session=forged.signature' } }))
+    const res = await app.fetch(
+      req('/api/secret', { headers: { cookie: 'sw_session=forged.signature' } }),
+    )
     expect(res.status).toBe(401)
   })
 
   test('repeated bad logins are rate limited', async () => {
     const app = await makeApp(CREDS)
-    const bad = () => app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'nope' }))
+    const bad = () =>
+      app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'nope' }))
     // Default ceiling is 5 attempts per window; the 6th is throttled.
     for (let i = 0; i < 5; i++) expect((await bad()).status).toBe(401)
     const limited = await bad()
@@ -101,7 +110,9 @@ describe('API token', () => {
 
   test('valid bearer token unlocks protected routes', async () => {
     const app = await makeApp(env)
-    const res = await app.fetch(req('/api/secret', { headers: { authorization: 'Bearer dev-token-xyz' } }))
+    const res = await app.fetch(
+      req('/api/secret', { headers: { authorization: 'Bearer dev-token-xyz' } }),
+    )
     expect(res.status).toBe(200)
   })
 
@@ -120,7 +131,9 @@ describe('API token', () => {
   test('an API token alone (no username/password) enables auth', async () => {
     const app = await makeApp({ API_TOKEN: 'dev-token-xyz', AUTH_SECRET: 'test-secret' })
     expect((await app.fetch(req('/api/secret'))).status).toBe(401)
-    const ok = await app.fetch(req('/api/secret', { headers: { authorization: 'Bearer dev-token-xyz' } }))
+    const ok = await app.fetch(
+      req('/api/secret', { headers: { authorization: 'Bearer dev-token-xyz' } }),
+    )
     expect(ok.status).toBe(200)
     const status = await (await app.fetch(req('/api/auth/status'))).json()
     expect(status).toEqual({ enabled: true, authenticated: false, user: null })

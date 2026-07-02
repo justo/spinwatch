@@ -8,7 +8,11 @@ import { getDaemonStatus } from '../../db/queries/daemon'
 // back to the container's own view.
 function systemInfo() {
   let hostname: string | null = null
-  try { hostname = readFileSync('/host/etc/hostname', 'utf-8').trim() } catch { /* fallback */ }
+  try {
+    hostname = readFileSync('/host/etc/hostname', 'utf-8').trim()
+  } catch {
+    /* fallback */
+  }
   if (!hostname) hostname = os.hostname()
 
   let os_version: string | null = null
@@ -19,22 +23,24 @@ function systemInfo() {
       if (m && m[1]) fields[m[1]] = m[2] ?? ''
     }
     os_version = fields.PRETTY_NAME ?? null
-  } catch { /* not available */ }
+  } catch {
+    /* not available */
+  }
 
   return {
     hostname,
     os_version,
     app_version: process.env.SPINWATCH_VERSION ?? '0.0.1',
-    app_commit:  process.env.SPINWATCH_COMMIT  ?? 'dev',
+    app_commit: process.env.SPINWATCH_COMMIT ?? 'dev',
   }
 }
 
 export function systemRoutes(db: Database) {
   const app = new Hono()
 
-  app.get('/system', c => c.json(systemInfo()))
+  app.get('/system', (c) => c.json(systemInfo()))
 
-  app.get('/daemon', c => c.json(getDaemonStatus(db)))
+  app.get('/daemon', (c) => c.json(getDaemonStatus(db)))
 
   return app
 }

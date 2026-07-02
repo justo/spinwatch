@@ -21,8 +21,8 @@ export type ProbeEvent = {
   container_id?: string
   container_name?: string
   path: string
-  op?: 'read' | 'write'  // absent on probes that predate op tagging
-  at: string  // RFC3339 timestamp from Go time.Time
+  op?: 'read' | 'write' // absent on probes that predate op tagging
+  at: string // RFC3339 timestamp from Go time.Time
   // Enrichment signals (#53) — all optional/best-effort, absent on older probes.
   command_line?: string
   parent_pid?: number
@@ -35,10 +35,10 @@ export type ProbeEvent = {
 export type ProbeHealth = {
   ok: boolean
   watch_paths: string[]
-  mount_table?: Record<string, string>  // mountpoint → ZFS dataset
+  mount_table?: Record<string, string> // mountpoint → ZFS dataset
   event_buffer_size: number
   event_buffer_capacity: number
-  dropped_events?: number  // lifetime buffer-overflow count; absent on older probes
+  dropped_events?: number // lifetime buffer-overflow count; absent on older probes
   monitored_devices: string[]
 }
 
@@ -54,7 +54,7 @@ export type DrainResult = {
 export type ZfsActivity = {
   pool: string
   kind: 'scrub' | 'resilver' | 'trim'
-  at: string  // RFC3339
+  at: string // RFC3339
 }
 
 // TxgSample is one committed ZFS transaction group that flushed dirty (pending-
@@ -62,24 +62,24 @@ export type ZfsActivity = {
 export type TxgSample = {
   pool: string
   txg: number
-  ndirty: number    // bytes of dirty data the txg flushed
-  nwritten: number  // bytes written committing it
-  at: string        // RFC3339 (wall-clock sample time, not the txg's monotonic birth)
+  ndirty: number // bytes of dirty data the txg flushed
+  nwritten: number // bytes written committing it
+  at: string // RFC3339 (wall-clock sample time, not the txg's monotonic birth)
 }
 
 // JournalEntry is one host-daemon journal record correlated to a wake window
 // (smartd, middlewared, zed, smbd, …) — a wake source with no userspace file op.
 export type JournalEntry = {
-  at: string       // RFC3339
-  unit: string     // systemd unit, e.g. "smartd.service"
-  comm: string     // process name (falls back to syslog identifier)
+  at: string // RFC3339
+  unit: string // systemd unit, e.g. "smartd.service"
+  comm: string // process name (falls back to syslog identifier)
   pid: number
   message: string
 }
 
 export type ProbeClientOptions =
-  | { socket: string;  tcpUrl?: never;  apiKey?: never;  timeoutMs?: number }
-  | { socket?: never;  tcpUrl: string;  apiKey?: string; timeoutMs?: number }
+  | { socket: string; tcpUrl?: never; apiKey?: never; timeoutMs?: number }
+  | { socket?: never; tcpUrl: string; apiKey?: string; timeoutMs?: number }
 
 export class ProbeClient {
   private readonly socket?: string
@@ -88,9 +88,9 @@ export class ProbeClient {
   private readonly timeoutMs: number
 
   constructor(opts: ProbeClientOptions) {
-    this.socket    = opts.socket
-    this.tcpUrl    = opts.tcpUrl
-    this.apiKey    = opts.apiKey
+    this.socket = opts.socket
+    this.tcpUrl = opts.tcpUrl
+    this.apiKey = opts.apiKey
     this.timeoutMs = opts.timeoutMs ?? 5_000
   }
 
@@ -123,11 +123,7 @@ export class ProbeClient {
   // wake-independent continuous attribution. The caller persists next_seq and
   // passes it on the following call so events are read exactly once. `paths`
   // constrains results to the watch list (same guard as /events/query).
-  async eventsDrain(
-    sinceSeq: number,
-    paths: string[],
-    signal?: AbortSignal,
-  ): Promise<DrainResult> {
+  async eventsDrain(sinceSeq: number, paths: string[], signal?: AbortSignal): Promise<DrainResult> {
     const params = new URLSearchParams()
     params.set('since_seq', String(sinceSeq))
     for (const p of paths) params.append('paths', p)
@@ -180,7 +176,7 @@ export class ProbeClient {
   }
 
   private async get<T>(path: string, query?: URLSearchParams, signal?: AbortSignal): Promise<T> {
-    const q   = query && query.toString() ? `?${query.toString()}` : ''
+    const q = query && query.toString() ? `?${query.toString()}` : ''
     const url = this.socket ? `http://unix${path}${q}` : `${this.tcpUrl}${path}${q}`
 
     const ac = new AbortController()
@@ -206,7 +202,7 @@ export class ProbeClient {
   }
 
   private async post(path: string, query?: URLSearchParams, signal?: AbortSignal): Promise<void> {
-    const q   = query?.toString() ? `?${query.toString()}` : ''
+    const q = query?.toString() ? `?${query.toString()}` : ''
     const url = this.socket ? `http://unix${path}${q}` : `${this.tcpUrl}${path}${q}`
 
     const ac = new AbortController()

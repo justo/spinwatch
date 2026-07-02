@@ -8,7 +8,11 @@ const NODATA_HATCH = [
   '#0C1426',
 ].join(', ')
 
-interface Run { state: PowerState; start: number; len: number }
+interface Run {
+  state: PowerState
+  start: number
+  len: number
+}
 
 function encode(series: PowerState[]): Run[] {
   const runs: Run[] = []
@@ -18,7 +22,10 @@ function encode(series: PowerState[]): Run[] {
   for (let i = 1; i <= series.length; i++) {
     if (i === series.length || series[i] !== cur) {
       runs.push({ state: cur, start, len: i - start })
-      if (i < series.length) { cur = series[i]; start = i }
+      if (i < series.length) {
+        cur = series[i]
+        start = i
+      }
     }
   }
   return runs
@@ -31,7 +38,12 @@ interface TimelineBarProps {
   bordered?: boolean
 }
 
-export function TimelineBar({ series, height = 14, showHover = true, bordered = true }: TimelineBarProps) {
+export function TimelineBar({
+  series,
+  height = 14,
+  showHover = true,
+  bordered = true,
+}: TimelineBarProps) {
   const palette = usePalette()
   const { hoverIdx, setHoverIdx } = useHover()
   const [localHover, setLocalHover] = useState(false)
@@ -49,11 +61,12 @@ export function TimelineBar({ series, height = 14, showHover = true, bordered = 
 
   const hover = hoverIdx
   const hoursAgo = hover !== null ? ((series.length - hover) / series.length) * 24 : 0
-  const hoverTime = hover === null
-    ? null
-    : hover === series.length - 1
-      ? 'now'
-      : `−${Math.floor(hoursAgo)}h ${Math.round((hoursAgo % 1) * 60)}m`
+  const hoverTime =
+    hover === null
+      ? null
+      : hover === series.length - 1
+        ? 'now'
+        : `−${Math.floor(hoursAgo)}h ${Math.round((hoursAgo % 1) * 60)}m`
 
   return (
     <div
@@ -61,7 +74,10 @@ export function TimelineBar({ series, height = 14, showHover = true, bordered = 
       className="ds-bar"
       style={{ height, gap: bordered ? 1 : 0, cursor: showHover ? 'crosshair' : 'default' }}
       onMouseMove={handleMove}
-      onMouseLeave={() => { setHoverIdx(null); setLocalHover(false) }}
+      onMouseLeave={() => {
+        setHoverIdx(null)
+        setLocalHover(false)
+      }}
     >
       {runs.map((r, i) => (
         <div
@@ -77,7 +93,10 @@ export function TimelineBar({ series, height = 14, showHover = true, bordered = 
         <div className="ds-bar__crosshair" style={{ left: `${(hover / series.length) * 100}%` }} />
       )}
       {hover !== null && localHover && (
-        <div className="ds-bar__tip" style={{ left: `${(hover / series.length) * 100}%`, bottom: height + 4 }}>
+        <div
+          className="ds-bar__tip"
+          style={{ left: `${(hover / series.length) * 100}%`, bottom: height + 4 }}
+        >
           {palette[series[hover]].label} · {hoverTime}
         </div>
       )}

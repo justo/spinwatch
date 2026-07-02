@@ -15,14 +15,22 @@ import type { RawPowerState } from '@spinwatch/shared'
 
 export type Transition = {
   device: string
-  from: RawPowerState | ''  // '' on the very first observation
+  from: RawPowerState | '' // '' on the very first observation
   to: RawPowerState
   at: Date
 }
 
 const KNOWN_STATES = new Set<string>([
-  'ACTIVE', 'IDLE', 'IDLE_A', 'IDLE_B', 'IDLE_C',
-  'STANDBY', 'STANDBY_Y', 'STANDBY_Z', 'SLEEP', 'UNKNOWN',
+  'ACTIVE',
+  'IDLE',
+  'IDLE_A',
+  'IDLE_B',
+  'IDLE_C',
+  'STANDBY',
+  'STANDBY_Y',
+  'STANDBY_Z',
+  'SLEEP',
+  'UNKNOWN',
 ])
 
 // normalizePowerMode maps a raw smartctl power_mode.name string to a
@@ -56,7 +64,7 @@ export class StateTracker {
   // The first observation for a device is a transition from '' to the state.
   observe(device: string, rawState: string, at: Date): Transition | null {
     const state = normalizePowerMode(rawState)
-    const prev  = this.last.get(device)
+    const prev = this.last.get(device)
     if (state === prev) return null
     this.last.set(device, state)
     return { device, from: prev ?? '', to: state, at }

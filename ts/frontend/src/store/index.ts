@@ -18,7 +18,10 @@ export const useStore = create<RootState>()((...a) => ({
 
 export const selectDrives = (s: RootState): Disk[] => Object.values(s.drives)
 
-export const selectDriveById = (id: number) => (s: RootState): Disk | undefined => s.drives[id]
+export const selectDriveById =
+  (id: number) =>
+  (s: RootState): Disk | undefined =>
+    s.drives[id]
 
 export const selectLastUpdated = (s: RootState): Date | null => s.lastUpdated
 

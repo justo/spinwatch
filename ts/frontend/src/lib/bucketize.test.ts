@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { bucketizeStates, aggregatePool, calcStats, timeToSegment, applyCoverage, clampToInterval } from './bucketize'
+import {
+  bucketizeStates,
+  aggregatePool,
+  calcStats,
+  timeToSegment,
+  applyCoverage,
+  clampToInterval,
+} from './bucketize'
 import type { PowerState } from './powerStates'
 import type { DiskState } from '../api'
 
@@ -28,13 +35,22 @@ describe('bucketizeStates', () => {
   it('maps tiers to power states and follows transitions', () => {
     const out = bucketizeStates(
       [mkState(0, 'sleep'), mkState(50, 'spinning'), mkState(80, 'low_power')],
-      0, 100, 10,
+      0,
+      100,
+      10,
     )
     // midpoints: 5..45 asleep, 55..75 awake, 85..95 lowpower
     expect(out).toEqual([
-      'asleep', 'asleep', 'asleep', 'asleep', 'asleep',
-      'awake', 'awake', 'awake',
-      'lowpower', 'lowpower',
+      'asleep',
+      'asleep',
+      'asleep',
+      'asleep',
+      'asleep',
+      'awake',
+      'awake',
+      'awake',
+      'lowpower',
+      'lowpower',
     ] satisfies PowerState[])
   })
 })
@@ -56,7 +72,7 @@ describe('calcStats', () => {
     const series: PowerState[] = ['asleep', 'awake', 'awake', 'asleep', 'awake']
     const { asleepPct, wakes } = calcStats(series)
     expect(asleepPct).toBe(40) // 2 of 5
-    expect(wakes).toBe(2)      // two transitions into awake
+    expect(wakes).toBe(2) // two transitions into awake
   })
 
   it('counts a leading awake as a wake', () => {
@@ -90,8 +106,16 @@ describe('applyCoverage', () => {
     // session covers [0,55]: midpoints 5..55 covered (idx 0..5), 65..95 not (idx 6..9)
     const out = applyCoverage(full, [{ started_at: 0, effective_end: 55 }], 0, 100, 10)
     expect(out).toEqual([
-      'awake', 'awake', 'awake', 'awake', 'awake', 'awake',
-      'nodata', 'nodata', 'nodata', 'nodata',
+      'awake',
+      'awake',
+      'awake',
+      'awake',
+      'awake',
+      'awake',
+      'nodata',
+      'nodata',
+      'nodata',
+      'nodata',
     ] satisfies PowerState[])
   })
 
@@ -99,13 +123,25 @@ describe('applyCoverage', () => {
     // sessions [0,15] and [75,100]: covered idx 0,1 (mids 5,15) and 7,8,9 (mids 75,85,95)
     const out = applyCoverage(
       full,
-      [{ started_at: 0, effective_end: 15 }, { started_at: 75, effective_end: 100 }],
-      0, 100, 10,
+      [
+        { started_at: 0, effective_end: 15 },
+        { started_at: 75, effective_end: 100 },
+      ],
+      0,
+      100,
+      10,
     )
     expect(out).toEqual([
-      'awake', 'awake',
-      'nodata', 'nodata', 'nodata', 'nodata', 'nodata',
-      'awake', 'awake', 'awake',
+      'awake',
+      'awake',
+      'nodata',
+      'nodata',
+      'nodata',
+      'nodata',
+      'nodata',
+      'awake',
+      'awake',
+      'awake',
     ] satisfies PowerState[])
   })
 
@@ -132,9 +168,16 @@ describe('clampToInterval', () => {
     // interval [25,75]: midpoints 25..75 inside (idx 2..7), rest nodata
     const out = clampToInterval(full, 25, 75, 0, 100, 10)
     expect(out).toEqual([
-      'nodata', 'nodata',
-      'awake', 'awake', 'awake', 'awake', 'awake', 'awake',
-      'nodata', 'nodata',
+      'nodata',
+      'nodata',
+      'awake',
+      'awake',
+      'awake',
+      'awake',
+      'awake',
+      'awake',
+      'nodata',
+      'nodata',
     ] satisfies PowerState[])
   })
 

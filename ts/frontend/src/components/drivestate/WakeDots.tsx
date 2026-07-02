@@ -33,38 +33,55 @@ export function WakeDots({ dots, segments = SEGMENTS }: { dots: WakeDot[]; segme
     const r = e.currentTarget.getBoundingClientRect()
     const base = { x: r.left + r.width / 2, y: r.top, dot }
     const cached = cache.current.get(dot.eventId)
-    if (cached) { setTip({ ...base, attrs: cached }); return }
+    if (cached) {
+      setTip({ ...base, attrs: cached })
+      return
+    }
     setTip({ ...base, attrs: 'loading' })
-    api.getEventAttributions(dot.eventId)
-      .then(a => {
+    api
+      .getEventAttributions(dot.eventId)
+      .then((a) => {
         cache.current.set(dot.eventId, a)
-        setTip(t => (t && t.dot.eventId === dot.eventId ? { ...t, attrs: a } : t))
+        setTip((t) => (t && t.dot.eventId === dot.eventId ? { ...t, attrs: a } : t))
       })
-      .catch(() => setTip(t => (t && t.dot.eventId === dot.eventId ? { ...t, attrs: 'error' } : t)))
+      .catch(() =>
+        setTip((t) => (t && t.dot.eventId === dot.eventId ? { ...t, attrs: 'error' } : t)),
+      )
   }
   const hide = () => setTip(null)
 
-  const tooltip = tip && createPortal(
-    <div ref={tipRef} className="ds-wake-tip" style={{ left: tip.x, top: tip.y - 6 }}>
-      <div className="ds-wake-tip-head">wake</div>
-      {tip.attrs === 'loading' && <div className="ds-wake-tip-row ds-wake-tip-dim">loading…</div>}
-      {tip.attrs === 'error' && <div className="ds-wake-tip-row ds-wake-tip-dim">failed to load</div>}
-      {Array.isArray(tip.attrs) && (
-        tip.attrs.length === 0
-          ? <div className="ds-wake-tip-row ds-wake-tip-dim">process not identified</div>
-          : tip.attrs.map(a => (
-            <div key={a.id} className="ds-wake-tip-row">
-              <span className="ds-wake-tip-proc">{a.process_name}</span>
-              {a.pid != null && <span className="ds-wake-tip-dim">#{a.pid}</span>}
-              {a.container_name && <span className="ds-wake-tip-dim">{a.container_name}</span>}
-              <span className={`ds-wake-tip-conf ds-wake-tip-conf--${a.confidence}`}>{a.confidence}</span>
-              {a.detail && <span className="ds-wake-tip-dim" style={{ flexBasis: '100%' }}>{a.detail}</span>}
-            </div>
-          ))
-      )}
-    </div>,
-    document.body,
-  )
+  const tooltip =
+    tip &&
+    createPortal(
+      <div ref={tipRef} className="ds-wake-tip" style={{ left: tip.x, top: tip.y - 6 }}>
+        <div className="ds-wake-tip-head">wake</div>
+        {tip.attrs === 'loading' && <div className="ds-wake-tip-row ds-wake-tip-dim">loading…</div>}
+        {tip.attrs === 'error' && (
+          <div className="ds-wake-tip-row ds-wake-tip-dim">failed to load</div>
+        )}
+        {Array.isArray(tip.attrs) &&
+          (tip.attrs.length === 0 ? (
+            <div className="ds-wake-tip-row ds-wake-tip-dim">process not identified</div>
+          ) : (
+            tip.attrs.map((a) => (
+              <div key={a.id} className="ds-wake-tip-row">
+                <span className="ds-wake-tip-proc">{a.process_name}</span>
+                {a.pid != null && <span className="ds-wake-tip-dim">#{a.pid}</span>}
+                {a.container_name && <span className="ds-wake-tip-dim">{a.container_name}</span>}
+                <span className={`ds-wake-tip-conf ds-wake-tip-conf--${a.confidence}`}>
+                  {a.confidence}
+                </span>
+                {a.detail && (
+                  <span className="ds-wake-tip-dim" style={{ flexBasis: '100%' }}>
+                    {a.detail}
+                  </span>
+                )}
+              </div>
+            ))
+          ))}
+      </div>,
+      document.body,
+    )
 
   return (
     <div className="ds-wake-layer">
@@ -74,7 +91,7 @@ export function WakeDots({ dots, segments = SEGMENTS }: { dots: WakeDot[]; segme
           key={`${dot.eventId}-${i}`}
           className="ds-wake-dot"
           style={{ left: `${(dot.segment / segments) * 100}%` }}
-          onMouseEnter={e => show(e, dot)}
+          onMouseEnter={(e) => show(e, dot)}
           onMouseLeave={hide}
         />
       ))}

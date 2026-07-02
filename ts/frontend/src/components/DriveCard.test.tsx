@@ -9,11 +9,18 @@ beforeEach(() => {
 })
 
 const base: Disk = {
-  id: 1, device: '/dev/sdb', label: 'drive-1', pool: 'tank',
-  model: 'ST16000NM000J', serial: 'WFN0XXXX', spec_id: 'seagate-exos',
-  current_raw_state: 'STANDBY_Z', current_tier: 'sleep',
+  id: 1,
+  device: '/dev/sdb',
+  label: 'drive-1',
+  pool: 'tank',
+  model: 'ST16000NM000J',
+  serial: 'WFN0XXXX',
+  spec_id: 'seagate-exos',
+  current_raw_state: 'STANDBY_Z',
+  current_tier: 'sleep',
   last_state_change: Math.floor(Date.now() / 1000) - 120,
-  wake_count_today: 3, wake_count_7d: 14,
+  wake_count_today: 3,
+  wake_count_7d: 14,
 }
 
 test('shows "Asleep" badge for sleep tier', () => {

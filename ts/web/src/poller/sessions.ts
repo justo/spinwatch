@@ -20,7 +20,12 @@ import type { IoSession } from '../db'
 // normalize→enrich→group core produces, plus the pool the dataset resolved to.
 export type PoolGroup = AttributionGroup & { pool: string }
 
-function identityKey(g: { process_name: string; container_id: string; container_name: string; pool: string }): string {
+function identityKey(g: {
+  process_name: string
+  container_id: string
+  container_name: string
+  pool: string
+}): string {
   return `${g.process_name}\x1f${g.container_id}\x1f${g.container_name}\x1f${g.pool}`
 }
 
@@ -111,18 +116,18 @@ export class SessionTable {
   private open(g: PoolGroup): IoSession {
     return {
       id: null,
-      process_name:   g.process_name,
-      container_id:   g.container_id,
+      process_name: g.process_name,
+      container_id: g.container_id,
       container_name: g.container_name,
-      pool:           g.pool,
-      dataset:        g.dataset,
-      started_at:     g.firstUnix,
-      ended_at:       g.lastUnix,
-      read_count:     g.readCount,
-      write_count:    g.writeCount,
-      sample_count:   1,
+      pool: g.pool,
+      dataset: g.dataset,
+      started_at: g.firstUnix,
+      ended_at: g.lastUnix,
+      read_count: g.readCount,
+      write_count: g.writeCount,
+      sample_count: 1,
       active_seconds: this.activeContribution(g),
-      open:           true,
+      open: true,
     }
   }
 

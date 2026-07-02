@@ -8,12 +8,20 @@ export function useDaemonStatus(pollMs = 30_000): DaemonStatus | null {
   useEffect(() => {
     let active = true
     const check = () =>
-      api.getDaemonStatus()
-        .then(s => { if (active) setStatus(s) })
-        .catch(() => { if (active) setStatus(null) })
+      api
+        .getDaemonStatus()
+        .then((s) => {
+          if (active) setStatus(s)
+        })
+        .catch(() => {
+          if (active) setStatus(null)
+        })
     check()
     const id = setInterval(check, pollMs)
-    return () => { active = false; clearInterval(id) }
+    return () => {
+      active = false
+      clearInterval(id)
+    }
   }, [pollMs])
 
   return status

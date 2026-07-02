@@ -33,7 +33,7 @@ function asleep24hPct(pools: PoolGroup[]): number | null {
 
 export default function Timeline() {
   const drives = useStore(useShallow(selectDrives))
-  const showActivity = useStore(s => selectTracks(s).showProcessEvents)
+  const showActivity = useStore((s) => selectTracks(s).showProcessEvents)
   const { pools, loading, windowStart, now } = useDriveSeries()
   const [stats, setStats] = useState<Stats | null>(null)
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
@@ -41,11 +41,14 @@ export default function Timeline() {
   const palette = PALETTES[DEFAULT_PALETTE_KEY]
 
   useEffect(() => {
-    api.getStats().then(setStats).catch(() => {})
+    api
+      .getStats()
+      .then(setStats)
+      .catch(() => {})
   }, [])
 
   const allKeys = useMemo(
-    () => pools.flatMap(p => p.drives.map(d => driveKey(p.name, d.id))),
+    () => pools.flatMap((p) => p.drives.map((d) => driveKey(p.name, d.id))),
     [pools],
   )
   const [openSet, setOpenSet] = useState<Set<string>>(new Set())
@@ -57,9 +60,10 @@ export default function Timeline() {
   }, [allKeys.join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggle = (key: string) =>
-    setOpenSet(s => {
+    setOpenSet((s) => {
       const n = new Set(s)
-      if (n.has(key)) n.delete(key); else n.add(key)
+      if (n.has(key)) n.delete(key)
+      else n.add(key)
       return n
     })
 
@@ -105,7 +109,7 @@ export default function Timeline() {
             <div className="loading">Waiting for drives…</div>
           ) : (
             <div className="tlx-stack">
-              {pools.map(pool => (
+              {pools.map((pool) => (
                 <div key={pool.name} className="tlx-pool">
                   <div className="tlx-pool-label">
                     <span className="eyebrow tlx-pool-name">{pool.name}</span>
@@ -120,10 +124,14 @@ export default function Timeline() {
                   {showActivity && pool.activity.length > 0 && (
                     <div className="tlx-pool-activity">
                       <span className="eyebrow tlx-pool-activity-label">pool activity</span>
-                      <ProcessActivityTrack sessions={pool.activity} windowStart={windowStart} now={now} />
+                      <ProcessActivityTrack
+                        sessions={pool.activity}
+                        windowStart={windowStart}
+                        now={now}
+                      />
                     </div>
                   )}
-                  {pool.drives.map(d => {
+                  {pool.drives.map((d) => {
                     const key = driveKey(pool.name, d.id)
                     return (
                       <DriveTimelineCard

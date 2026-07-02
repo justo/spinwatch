@@ -21,8 +21,8 @@ import { SessionTable, type PoolGroup } from './sessions'
 import { flushIoSessions, getConfig } from '../db'
 
 type Logger = {
-  info:  (msg: string, fields?: Record<string, unknown>) => void
-  warn:  (msg: string, fields?: Record<string, unknown>) => void
+  info: (msg: string, fields?: Record<string, unknown>) => void
+  warn: (msg: string, fields?: Record<string, unknown>) => void
   error: (msg: string, fields?: Record<string, unknown>) => void
 }
 
@@ -35,8 +35,8 @@ export type ContinuousConfig = {
 
 const DEFAULTS = {
   sampleIntervalSeconds: 10,
-  sessionGapSeconds:     120,
-  retentionDays:         7,
+  sessionGapSeconds: 120,
+  retentionDays: 7,
 } as const
 
 // How often to re-check config while the feature is disabled. Coarse so an
@@ -48,10 +48,13 @@ const EPOCH = new Date(0)
 export function readContinuousConfig(db: Database): ContinuousConfig {
   const raw = getConfig(db)
   return {
-    enabled:               raw.continuous_attribution_enabled === 'true',
-    sampleIntervalSeconds: parseIntOr(raw.continuous_sample_interval_seconds, DEFAULTS.sampleIntervalSeconds),
-    sessionGapSeconds:     parseIntOr(raw.session_gap_seconds,                DEFAULTS.sessionGapSeconds),
-    retentionDays:         parseIntOr(raw.continuous_retention_days,          DEFAULTS.retentionDays),
+    enabled: raw.continuous_attribution_enabled === 'true',
+    sampleIntervalSeconds: parseIntOr(
+      raw.continuous_sample_interval_seconds,
+      DEFAULTS.sampleIntervalSeconds,
+    ),
+    sessionGapSeconds: parseIntOr(raw.session_gap_seconds, DEFAULTS.sessionGapSeconds),
+    retentionDays: parseIntOr(raw.continuous_retention_days, DEFAULTS.retentionDays),
   }
 }
 
@@ -61,7 +64,10 @@ export function readContinuousConfig(db: Database): ContinuousConfig {
 // attributed to a pool. The pool is the first segment of the dataset: ZFS
 // spreads IO across the whole vdev, so the pool is the right physical grain
 // (this records activity at the pool level, never per individual drive).
-export function buildPoolGroups(events: ProbeEvent[], mountTable: Record<string, string>): PoolGroup[] {
+export function buildPoolGroups(
+  events: ProbeEvent[],
+  mountTable: Record<string, string>,
+): PoolGroup[] {
   if (events.length === 0) return []
   const ctx: PipelineContext = { wakeAt: EPOCH, windowSeconds: 0, pool: null, mountTable }
   const enriched = enrich(normalize(events, ctx), ctx)
@@ -83,12 +89,12 @@ export function buildPoolGroups(events: ProbeEvent[], mountTable: Record<string,
 }
 
 export type SamplerOptions = {
-  db:         Database
-  probe:      ProbeClient
-  signal:     AbortSignal
+  db: Database
+  probe: ProbeClient
+  signal: AbortSignal
   watchPaths: () => string[]
   mountTable: () => Record<string, string>
-  log:        Logger
+  log: Logger
 }
 
 export type SamplerHandle = { stop: () => void }
@@ -119,7 +125,9 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 
   const schedule = (ms: number) => {
     if (stopped) return
-    timer = setTimeout(() => { void tick() }, ms)
+    timer = setTimeout(() => {
+      void tick()
+    }, ms)
   }
 
   const tick = async () => {
@@ -128,7 +136,9 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 
     if (!cfg.enabled) {
       if (table) {
-        log.info('continuous attribution disabled; finalizing sessions', { open: table.openCount() })
+        log.info('continuous attribution disabled; finalizing sessions', {
+          open: table.openCount(),
+        })
         finalizeLive()
       }
       schedule(DISABLED_POLL_MS)
@@ -144,13 +154,16 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
         cursor = primed.next_seq
         dropped = primed.dropped
       } catch (e) {
-        if (!signal.aborted) log.warn('continuous priming drain failed; will retry', { err: errString(e) })
+        if (!signal.aborted)
+          log.warn('continuous priming drain failed; will retry', { err: errString(e) })
         schedule(cfg.sampleIntervalSeconds * 1_000)
         return
       }
       table = new SessionTable(cfg.sessionGapSeconds, cfg.sampleIntervalSeconds)
       log.info('continuous attribution enabled', {
-        cursor, gap_seconds: cfg.sessionGapSeconds, interval_seconds: cfg.sampleIntervalSeconds,
+        cursor,
+        gap_seconds: cfg.sessionGapSeconds,
+        interval_seconds: cfg.sampleIntervalSeconds,
       })
       schedule(cfg.sampleIntervalSeconds * 1_000)
       return
@@ -168,7 +181,8 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
     cursor = result.next_seq
     if (result.dropped > dropped) {
       log.warn('probe event buffer overflowed; some continuous activity was lost', {
-        dropped: result.dropped, since_last: result.dropped - dropped,
+        dropped: result.dropped,
+        since_last: result.dropped - dropped,
       })
       dropped = result.dropped
     }

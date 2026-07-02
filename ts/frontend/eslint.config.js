@@ -33,11 +33,14 @@ export default defineConfig([
       'react-hooks/set-state-in-effect': 'off',
 
       // Honor the underscore-prefix convention for intentionally-unused bindings.
-      '@typescript-eslint/no-unused-vars': ['error', {
-        argsIgnorePattern: '^_',
-        varsIgnorePattern: '^_',
-        caughtErrorsIgnorePattern: '^_',
-      }],
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        {
+          argsIgnorePattern: '^_',
+          varsIgnorePattern: '^_',
+          caughtErrorsIgnorePattern: '^_',
+        },
+      ],
 
       // Best-effort localStorage reads use empty catch blocks on purpose.
       'no-empty': ['error', { allowEmptyCatch: true }],

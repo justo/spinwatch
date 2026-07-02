@@ -15,26 +15,28 @@ export function parseLine(line: string): LogEntry | null {
     if (!isFinite(timeMs)) return null
     const attrs = Object.fromEntries(Object.entries(e).filter(([k]) => !BASE_KEYS.has(k)))
     return {
-      time:  timeMs,
+      time: timeMs,
       level: ((e.level as string) ?? 'INFO').toUpperCase(),
-      msg:   (e.msg as string) ?? '',
+      msg: (e.msg as string) ?? '',
       ...(Object.keys(attrs).length > 0 ? { attrs } : {}),
     }
-  } catch { return null }
+  } catch {
+    return null
+  }
 }
 
 // Existing log files newest-first (current then rotated backups) — the read
 // order for cursor pagination.
 export function logFilesNewestFirst(logDir: string): string[] {
   const base = path.join(logDir, 'probe.log')
-  return [base, base + '.1', base + '.2', base + '.3'].filter(f => existsSync(f))
+  return [base, base + '.1', base + '.2', base + '.3'].filter((f) => existsSync(f))
 }
 
 // Existing log files oldest-first (rotated backups then current) — the order a
 // full download concatenates them in.
 export function logFilesOldestFirst(logDir: string): string[] {
   const base = path.join(logDir, 'probe.log')
-  return [base + '.3', base + '.2', base + '.1', base].filter(f => existsSync(f))
+  return [base + '.3', base + '.2', base + '.1', base].filter((f) => existsSync(f))
 }
 
 // Does an entry's message or any attribute value contain `needle` (lowercased)?
@@ -64,7 +66,9 @@ export async function readLogEntries(
 
   for (const file of logFilesNewestFirst(logDir)) {
     if (done) break
-    const text = await Bun.file(file).text().catch(() => '')
+    const text = await Bun.file(file)
+      .text()
+      .catch(() => '')
     const lines = text.split('\n')
     for (let i = lines.length - 1; i >= 0; i--) {
       const line = lines[i]?.trim()
@@ -75,7 +79,10 @@ export async function readLogEntries(
       if (level && entry.level.toLowerCase() !== level) continue
       if (needle && !matchesSearch(entry, needle)) continue
       results.push(entry)
-      if (results.length > limit) { done = true; break }
+      if (results.length > limit) {
+        done = true
+        break
+      }
     }
   }
 

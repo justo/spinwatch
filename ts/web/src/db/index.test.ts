@@ -1,25 +1,35 @@
 import { describe, test, expect } from 'bun:test'
 import { openMemoryDb, registerDisk, insertState, insertWake } from './index'
 import {
-  startSession, touchSession, endSession,
+  startSession,
+  touchSession,
+  endSession,
   pruneRetention,
-  flushIoSessions, reconcileOpenIoSessions, pruneIoSessions,
+  flushIoSessions,
+  reconcileOpenIoSessions,
+  pruneIoSessions,
   type IoSession,
 } from './index'
 import { queryDiskStates } from './queries/disks'
 import { getSessions, queryIoSessions } from './queries/timeline'
 
 function diskIdFor(db: ReturnType<typeof openMemoryDb>, device: string): number {
-  return (db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
-    .get(device) as { disk_id: number }).disk_id
+  return (
+    db
+      .prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL')
+      .get(device) as { disk_id: number }
+  ).disk_id
 }
 
 describe('daemon_sessions helpers', () => {
   test('startSession inserts an open session and returns its id', () => {
     const db = openMemoryDb()
     const id = startSession(db)
-    const row = db.prepare('SELECT * FROM daemon_sessions WHERE id=?').get(id) as
-      { started_at: number; last_seen_at: number; ended_at: number | null }
+    const row = db.prepare('SELECT * FROM daemon_sessions WHERE id=?').get(id) as {
+      started_at: number
+      last_seen_at: number
+      ended_at: number | null
+    }
     expect(row.ended_at).toBeNull()
     expect(row.last_seen_at).toBe(row.started_at)
   })
@@ -29,8 +39,9 @@ describe('daemon_sessions helpers', () => {
     const id = startSession(db)
     db.prepare('UPDATE daemon_sessions SET last_seen_at=started_at-100 WHERE id=?').run(id)
     touchSession(db, id)
-    const row = db.prepare('SELECT last_seen_at, started_at, ended_at FROM daemon_sessions WHERE id=?').get(id) as
-      { last_seen_at: number; started_at: number; ended_at: number | null }
+    const row = db
+      .prepare('SELECT last_seen_at, started_at, ended_at FROM daemon_sessions WHERE id=?')
+      .get(id) as { last_seen_at: number; started_at: number; ended_at: number | null }
     expect(row.last_seen_at).toBeGreaterThanOrEqual(row.started_at)
     expect(row.ended_at).toBeNull()
   })
@@ -39,23 +50,31 @@ describe('daemon_sessions helpers', () => {
     const db = openMemoryDb()
     const id = startSession(db)
     endSession(db, id)
-    const row = db.prepare('SELECT ended_at FROM daemon_sessions WHERE id=?').get(id) as { ended_at: number | null }
+    const row = db.prepare('SELECT ended_at FROM daemon_sessions WHERE id=?').get(id) as {
+      ended_at: number | null
+    }
     expect(row.ended_at).not.toBeNull()
   })
 
   test('getSessions returns only sessions overlapping the window, with effective end', () => {
     const db = openMemoryDb()
     // A: [100,200] fully before window. B: [250,350] inside. C: open, last_seen 450.
-    db.prepare('INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (1,100,200,200)').run()
-    db.prepare('INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (2,250,350,350)').run()
-    db.prepare('INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (3,400,450,NULL)').run()
+    db.prepare(
+      'INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (1,100,200,200)',
+    ).run()
+    db.prepare(
+      'INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (2,250,350,350)',
+    ).run()
+    db.prepare(
+      'INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (3,400,450,NULL)',
+    ).run()
 
     const rows = getSessions(db, 300, 500)
-    const ids = rows.map(r => r.id).sort()
+    const ids = rows.map((r) => r.id).sort()
     expect(ids).toEqual([2, 3])
     // effective end = ended_at ?? last_seen_at
-    expect(rows.find(r => r.id === 2)!.effective_end).toBe(350)
-    expect(rows.find(r => r.id === 3)!.effective_end).toBe(450)
+    expect(rows.find((r) => r.id === 2)!.effective_end).toBe(350)
+    expect(rows.find((r) => r.id === 3)!.effective_end).toBe(450)
   })
 })
 
@@ -70,8 +89,8 @@ describe('pruneRetention', () => {
   function seed(db: ReturnType<typeof openMemoryDb>): number {
     registerDisk(db, { device: '/dev/sda', pool: 'tank' })
     const id = diskIdFor(db, '/dev/sda')
-    insertState(db, '/dev/sda', 'ACTIVE', 'spinning', NOW - 100 * DAY)  // old
-    insertState(db, '/dev/sda', 'IDLE_A', 'spinning', NOW - 10 * DAY)   // recent
+    insertState(db, '/dev/sda', 'ACTIVE', 'spinning', NOW - 100 * DAY) // old
+    insertState(db, '/dev/sda', 'IDLE_A', 'spinning', NOW - 10 * DAY) // recent
     insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: NOW - 100 * DAY })
     insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: NOW - 10 * DAY })
     return id
@@ -90,11 +109,20 @@ describe('pruneRetention', () => {
     const db = openMemoryDb()
     registerDisk(db, { device: '/dev/sda', pool: 'tank' })
     insertWake(db, {
-      device: '/dev/sda', pool: 'tank', woken_at: NOW - 100 * DAY,
-      attributions: [{
-        process_name: 'smbd', pool: 'tank', read_count: 0, write_count: 1,
-        first_event_at: NOW - 100 * DAY, last_event_at: NOW - 100 * DAY, confidence: 'high',
-      }],
+      device: '/dev/sda',
+      pool: 'tank',
+      woken_at: NOW - 100 * DAY,
+      attributions: [
+        {
+          process_name: 'smbd',
+          pool: 'tank',
+          read_count: 0,
+          write_count: 1,
+          first_event_at: NOW - 100 * DAY,
+          last_event_at: NOW - 100 * DAY,
+          confidence: 'high',
+        },
+      ],
     })
     expect(countOf(db, 'wake_event_disks')).toBe(1)
 
@@ -138,12 +166,12 @@ describe('queryDiskStates carry-in anchor', () => {
     const db = openMemoryDb()
     registerDisk(db, { device: '/dev/sda', pool: 'tank' })
     const id = diskIdFor(db, '/dev/sda')
-    insertState(db, '/dev/sda', 'ACTIVE',    'spinning', 1000)   // anchor (before from)
-    insertState(db, '/dev/sda', 'IDLE_A',    'spinning', 5200)   // in window
-    insertState(db, '/dev/sda', 'STANDBY_Z', 'sleep',    5800)   // in window
+    insertState(db, '/dev/sda', 'ACTIVE', 'spinning', 1000) // anchor (before from)
+    insertState(db, '/dev/sda', 'IDLE_A', 'spinning', 5200) // in window
+    insertState(db, '/dev/sda', 'STANDBY_Z', 'sleep', 5800) // in window
 
     const rows = queryDiskStates(db, id, { from: 5000, to: 6000, limit: 100 })
-    expect(rows.map(r => r.recorded_at)).toEqual([5800, 5200, 1000])
+    expect(rows.map((r) => r.recorded_at)).toEqual([5800, 5200, 1000])
     expect(rows[rows.length - 1]!.recorded_at).toBe(1000) // anchor is oldest
   })
 
@@ -165,7 +193,7 @@ describe('queryDiskStates carry-in anchor', () => {
     insertState(db, '/dev/sda', 'ACTIVE', 'spinning', 1000)
     insertState(db, '/dev/sda', 'IDLE_A', 'spinning', 2000)
     const rows = queryDiskStates(db, id, { limit: 100 })
-    expect(rows.map(r => r.recorded_at)).toEqual([2000, 1000])
+    expect(rows.map((r) => r.recorded_at)).toEqual([2000, 1000])
   })
 })
 
@@ -173,16 +201,16 @@ describe('io_sessions helpers (#84)', () => {
   function session(p: Partial<IoSession> & { started_at: number; ended_at: number }): IoSession {
     return {
       id: null,
-      process_name:   'jellyfin',
-      container_id:   '',
+      process_name: 'jellyfin',
+      container_id: '',
       container_name: '',
-      pool:           'tank',
-      dataset:        'tank/media',
-      read_count:     1,
-      write_count:    0,
-      sample_count:   1,
+      pool: 'tank',
+      dataset: 'tank/media',
+      read_count: 1,
+      write_count: 0,
+      sample_count: 1,
       active_seconds: 1,
-      open:           true,
+      open: true,
       ...p,
     }
   }
@@ -193,7 +221,10 @@ describe('io_sessions helpers (#84)', () => {
     const written = flushIoSessions(db, [s])
     expect(written).toBe(1)
     expect(s.id).not.toBeNull()
-    const row = db.prepare('SELECT * FROM io_sessions WHERE id=?').get(s.id) as { open: number; started_at: number }
+    const row = db.prepare('SELECT * FROM io_sessions WHERE id=?').get(s.id) as {
+      open: number
+      started_at: number
+    }
     expect(row.open).toBe(1)
     expect(row.started_at).toBe(1000)
   })
@@ -208,7 +239,11 @@ describe('io_sessions helpers (#84)', () => {
     flushIoSessions(db, [s])
     const count = (db.prepare('SELECT COUNT(*) AS n FROM io_sessions').get() as { n: number }).n
     expect(count).toBe(1)
-    const row = db.prepare('SELECT * FROM io_sessions WHERE id=?').get(s.id) as { ended_at: number; read_count: number; open: number }
+    const row = db.prepare('SELECT * FROM io_sessions WHERE id=?').get(s.id) as {
+      ended_at: number
+      read_count: number
+      open: number
+    }
     expect(row.ended_at).toBe(1060)
     expect(row.read_count).toBe(5)
     expect(row.open).toBe(0)
@@ -227,16 +262,18 @@ describe('io_sessions helpers (#84)', () => {
     ])
     const finalized = reconcileOpenIoSessions(db)
     expect(finalized).toBe(2)
-    const open = (db.prepare('SELECT COUNT(*) AS n FROM io_sessions WHERE open=1').get() as { n: number }).n
+    const open = (
+      db.prepare('SELECT COUNT(*) AS n FROM io_sessions WHERE open=1').get() as { n: number }
+    ).n
     expect(open).toBe(0)
   })
 
   test('queryIoSessions returns sessions overlapping the window, pool-scoped', () => {
     const db = openMemoryDb()
     flushIoSessions(db, [
-      session({ pool: 'tank',  started_at: 1000, ended_at: 1500 }),
+      session({ pool: 'tank', started_at: 1000, ended_at: 1500 }),
       session({ pool: 'pool2', started_at: 1000, ended_at: 1500 }),
-      session({ pool: 'tank',  started_at: 5000, ended_at: 5500 }),  // outside window
+      session({ pool: 'tank', started_at: 5000, ended_at: 5500 }), // outside window
     ])
     const all = queryIoSessions(db, { from: 900, to: 2000 })
     expect(all.length).toBe(2)
@@ -250,7 +287,7 @@ describe('io_sessions helpers (#84)', () => {
     const now = 1_000_000
     flushIoSessions(db, [
       session({ started_at: now - 10 * 86400, ended_at: now - 10 * 86400 }), // old
-      session({ started_at: now - 1 * 86400,  ended_at: now - 1 * 86400 }),  // recent
+      session({ started_at: now - 1 * 86400, ended_at: now - 1 * 86400 }), // recent
     ])
     const deleted = pruneIoSessions(db, 7, now)
     expect(deleted).toBe(1)

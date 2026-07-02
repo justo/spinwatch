@@ -4,9 +4,9 @@ import { openMemoryDb } from '../db'
 import type { ProbeEvent } from './probe-client'
 
 const MOUNT_TABLE = {
-  '/mnt/tank':        'tank',
-  '/mnt/tank/media':  'tank/media',
-  '/mnt/pool2':       'pool2',
+  '/mnt/tank': 'tank',
+  '/mnt/tank/media': 'tank/media',
+  '/mnt/pool2': 'pool2',
 }
 
 function ev(p: Partial<ProbeEvent> & { path: string }): ProbeEvent {
@@ -25,34 +25,41 @@ describe('buildPoolGroups', () => {
   })
 
   test('derives pool from dataset and groups by identity+pool', () => {
-    const groups = buildPoolGroups([
-      ev({ path: '/mnt/tank/media/a.mkv', process: 'jellyfin' }),
-      ev({ path: '/mnt/tank/media/b.mkv', process: 'jellyfin' }),
-      ev({ path: '/mnt/pool2/backup',     process: 'rsync' }),
-    ], MOUNT_TABLE)
+    const groups = buildPoolGroups(
+      [
+        ev({ path: '/mnt/tank/media/a.mkv', process: 'jellyfin' }),
+        ev({ path: '/mnt/tank/media/b.mkv', process: 'jellyfin' }),
+        ev({ path: '/mnt/pool2/backup', process: 'rsync' }),
+      ],
+      MOUNT_TABLE,
+    )
 
     expect(groups.length).toBe(2)
-    const jelly = groups.find(g => g.process_name === 'jellyfin')!
+    const jelly = groups.find((g) => g.process_name === 'jellyfin')!
     expect(jelly.pool).toBe('tank')
-    expect(jelly.readCount).toBe(2)        // both media reads collapse
-    const rsync = groups.find(g => g.process_name === 'rsync')!
+    expect(jelly.readCount).toBe(2) // both media reads collapse
+    const rsync = groups.find((g) => g.process_name === 'rsync')!
     expect(rsync.pool).toBe('pool2')
   })
 
   test('a process touching N datasets in one pool is one group (dataset is metadata)', () => {
-    const groups = buildPoolGroups([
-      ev({ path: '/mnt/tank/media/a.mkv', process: 'smbd' }),
-      ev({ path: '/mnt/tank/file',        process: 'smbd' }),
-    ], MOUNT_TABLE)
+    const groups = buildPoolGroups(
+      [
+        ev({ path: '/mnt/tank/media/a.mkv', process: 'smbd' }),
+        ev({ path: '/mnt/tank/file', process: 'smbd' }),
+      ],
+      MOUNT_TABLE,
+    )
     expect(groups.length).toBe(1)
     expect(groups[0]!.pool).toBe('tank')
     expect(groups[0]!.readCount).toBe(2)
   })
 
   test('events outside any ZFS mount are dropped (no pool)', () => {
-    const groups = buildPoolGroups([
-      ev({ path: '/var/log/syslog', process: 'rsyslogd' }),
-    ], MOUNT_TABLE)
+    const groups = buildPoolGroups(
+      [ev({ path: '/var/log/syslog', process: 'rsyslogd' })],
+      MOUNT_TABLE,
+    )
     expect(groups).toEqual([])
   })
 })

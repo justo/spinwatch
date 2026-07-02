@@ -19,7 +19,10 @@ export function buildEvents(series: PowerState[]): TimelineEvent[] {
   for (let i = 1; i <= series.length; i++) {
     if (i === series.length || series[i] !== cur) {
       events.push({ start, len: i - start, state: cur })
-      if (i < series.length) { cur = series[i]; start = i }
+      if (i < series.length) {
+        cur = series[i]
+        start = i
+      }
     }
   }
   return events

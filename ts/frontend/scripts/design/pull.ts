@@ -8,12 +8,24 @@
 //
 // Share links are short-lived; a 404 means the link expired — regenerate it.
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, mkdirSync, cpSync, existsSync, readdirSync, writeFileSync, readFileSync } from 'node:fs'
+import {
+  mkdtempSync,
+  rmSync,
+  mkdirSync,
+  cpSync,
+  existsSync,
+  readdirSync,
+  writeFileSync,
+  readFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname, isAbsolute, resolve } from 'node:path'
 import { DESIGN_DIR } from './manifest.ts'
 
-function fail(msg: string): never { console.error(`design:pull — ${msg}`); process.exit(1) }
+function fail(msg: string): never {
+  console.error(`design:pull — ${msg}`)
+  process.exit(1)
+}
 
 async function obtainTarball(src: string, tmp: string): Promise<string> {
   // Local file?
@@ -25,8 +37,11 @@ async function obtainTarball(src: string, tmp: string): Promise<string> {
   if (!/^https?:\/\//.test(src)) fail(`not a URL or existing file: ${src}`)
 
   console.log(`downloading: ${src}`)
-  const res = await fetch(src).catch(e => fail(`fetch failed: ${e}`))
-  if (res.status === 404) fail('HTTP 404 — the share link has expired. Regenerate it in Claude Design and pass the new link.')
+  const res = await fetch(src).catch((e) => fail(`fetch failed: ${e}`))
+  if (res.status === 404)
+    fail(
+      'HTTP 404 — the share link has expired. Regenerate it in Claude Design and pass the new link.',
+    )
   if (!res.ok) fail(`HTTP ${res.status} fetching the share link`)
   const buf = Buffer.from(await res.arrayBuffer())
   const out = join(tmp, 'bundle.tar.gz')
@@ -38,8 +53,11 @@ async function obtainTarball(src: string, tmp: string): Promise<string> {
 /** Find the bundle's project root inside the extracted tree (slug/project, or a
  *  dir directly containing _ds_manifest.json). */
 function findProjectRoot(root: string): string | undefined {
-  const dirs = readdirSync(root, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name)
-  for (const d of dirs) if (existsSync(join(root, d, 'project', '_ds_manifest.json'))) return join(root, d, 'project')
+  const dirs = readdirSync(root, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+  for (const d of dirs)
+    if (existsSync(join(root, d, 'project', '_ds_manifest.json'))) return join(root, d, 'project')
   for (const d of dirs) if (existsSync(join(root, d, '_ds_manifest.json'))) return join(root, d)
   if (existsSync(join(root, '_ds_manifest.json'))) return root
   return undefined
@@ -49,7 +67,8 @@ async function main() {
   const src = process.argv[2] ?? process.env.URL
   if (!src) fail("usage: pull.ts '<share-link|local.tar.gz>'")
 
-  if (spawnSync('tar', ['--version']).error) fail('`tar` not found on PATH (needed to extract the bundle)')
+  if (spawnSync('tar', ['--version']).error)
+    fail('`tar` not found on PATH (needed to extract the bundle)')
 
   const tmp = mkdtempSync(join(tmpdir(), 'sw-design-'))
   try {
@@ -67,7 +86,8 @@ async function main() {
     cpSync(project, DESIGN_DIR, { recursive: true })
     if (/^https?:\/\//.test(src)) writeFileSync(join(DESIGN_DIR, '.source-url'), src)
 
-    const n = JSON.parse(readFileSync(join(DESIGN_DIR, '_ds_manifest.json'), 'utf8')).cards?.length ?? 0
+    const n =
+      JSON.parse(readFileSync(join(DESIGN_DIR, '_ds_manifest.json'), 'utf8')).cards?.length ?? 0
     console.log(`pulled → ${DESIGN_DIR} (${n} cards). Next: bun run scripts/design/candidates.ts`)
   } finally {
     rmSync(tmp, { recursive: true, force: true })

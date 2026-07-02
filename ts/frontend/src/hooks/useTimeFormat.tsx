@@ -12,7 +12,11 @@ export function TimeFormatProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('timeFormat', v ? '12h' : '24h')
   }
 
-  return <TimeFormatContext.Provider value={{ hour12, setHour12 }}>{children}</TimeFormatContext.Provider>
+  return (
+    <TimeFormatContext.Provider value={{ hour12, setHour12 }}>
+      {children}
+    </TimeFormatContext.Provider>
+  )
 }
 
 export function useTimeFormat() {
@@ -25,8 +29,11 @@ export function fmtTimestamp(ts: number, hour12: boolean): string {
 
 export function fmtDatetime(ts: number, hour12: boolean): string {
   return new Date(ts * 1000).toLocaleString([], {
-    month: 'short', day: 'numeric',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
     hour12,
   })
 }

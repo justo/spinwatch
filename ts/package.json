@@ -2,5 +2,13 @@
   "name": "spinwatch-workspace",
   "license": "GPL-3.0-or-later",
   "private": true,
-  "workspaces": ["web", "frontend", "shared", "hdddb"]
+  "workspaces": [
+    "web",
+    "frontend",
+    "shared",
+    "hdddb"
+  ],
+  "devDependencies": {
+    "@biomejs/biome": "2.5.2"
+  }
 }

@@ -7,12 +7,9 @@ export type ConnectionSlice = {
   setConnectionError: (error: string | null) => void
 }
 
-export const createConnectionSlice: StateCreator<
-  ConnectionSlice,
-  [],
-  [],
-  ConnectionSlice
-> = (set) => ({
+export const createConnectionSlice: StateCreator<ConnectionSlice, [], [], ConnectionSlice> = (
+  set,
+) => ({
   connectionStatus: 'disconnected',
   connectionError: null,
 

@@ -83,7 +83,7 @@ describe('resolveTier — fallback', () => {
 
 describe('resolveVariant', () => {
   test('returns null for a spec with no variants', () => {
-    const spec = matchSpec('ST16000NM000J')  // seagate-exos — no variants in YAML
+    const spec = matchSpec('ST16000NM000J') // seagate-exos — no variants in YAML
     expect(resolveVariant('ST16000NM000J', spec)).toBeNull()
   })
 

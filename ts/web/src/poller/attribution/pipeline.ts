@@ -93,8 +93,8 @@ export type AttributionGroup = {
 // doc-comment above.
 export function runPipeline(events: ProbeEvent[], ctx: PipelineContext): WakeAttribution[] {
   const normalized = normalize(events, ctx)
-  const enriched   = enrich(normalized, ctx)
-  const grouped    = group(enriched, ctx)
-  const scored     = score(grouped, ctx)
+  const enriched = enrich(normalized, ctx)
+  const grouped = group(enriched, ctx)
+  const scored = score(grouped, ctx)
   return selectPrimary(scored, ctx)
 }

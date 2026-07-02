@@ -15,17 +15,17 @@ import { HDDDB } from '../data/generated/hdddb'
 export type { DriveSpec, Tier, DriveVariant }
 
 // Compile regexes once at module load. HDDDB must have 'generic' last.
-const compiled = HDDDB.map(spec => ({
+const compiled = HDDDB.map((spec) => ({
   spec,
   re: new RegExp(spec.match, 'i'),
-  variants: spec.variants?.map(v => ({ variant: v, re: new RegExp(v.match, 'i') })),
+  variants: spec.variants?.map((v) => ({ variant: v, re: new RegExp(v.match, 'i') })),
 }))
 
 const GENERIC_ENTRY = compiled.at(-1)!
 
 export function matchSpec(model: string | null | undefined): DriveSpec {
   if (!model) return GENERIC_ENTRY.spec
-  return compiled.find(e => e.re.test(model))?.spec ?? GENERIC_ENTRY.spec
+  return compiled.find((e) => e.re.test(model))?.spec ?? GENERIC_ENTRY.spec
 }
 
 // resolveTier normalises 'ACTIVE or IDLE' → 'ACTIVE' before lookup so it is
@@ -37,11 +37,14 @@ export function resolveTier(rawState: string, spec: DriveSpec): Tier {
 
 // resolveVariant returns the first DriveVariant whose match regex matches model,
 // or null if the spec has no variants or none match.
-export function resolveVariant(model: string | null | undefined, spec: DriveSpec): DriveVariant | null {
+export function resolveVariant(
+  model: string | null | undefined,
+  spec: DriveSpec,
+): DriveVariant | null {
   if (!model || !spec.variants?.length) return null
-  const entry = compiled.find(e => e.spec.match === spec.match)
+  const entry = compiled.find((e) => e.spec.match === spec.match)
   if (!entry?.variants) return null
-  return entry.variants.find(v => v.re.test(model))?.variant ?? null
+  return entry.variants.find((v) => v.re.test(model))?.variant ?? null
 }
 
 function normalizeStateKey(raw: string): string {

@@ -13,7 +13,7 @@ export type RangeVars = { range: Range }
 export const withRange = createMiddleware<{ Variables: RangeVars }>(async (c, next) => {
   const now = Math.floor(Date.now() / 1000)
   const from = parseInt(c.req.query('from') ?? String(now - 24 * 3600), 10)
-  const to   = parseInt(c.req.query('to')   ?? String(now), 10)
+  const to = parseInt(c.req.query('to') ?? String(now), 10)
   c.set('range', { from, to })
   await next()
 })

@@ -5,9 +5,9 @@ import { Card } from '../components/ui/Card'
 import { PALETTES, DEFAULT_PALETTE_KEY, tierToPowerState } from '../lib/powerStates'
 
 const TIER_LABEL: Record<Tier, string> = {
-  spinning:  'Spinning',
+  spinning: 'Spinning',
   low_power: 'Low Power',
-  sleep:     'Asleep',
+  sleep: 'Asleep',
 }
 
 const palette = PALETTES[DEFAULT_PALETTE_KEY]
@@ -21,7 +21,10 @@ export default function Drives() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    api.getDisks().then(d => { setDisks(d); setLoading(false) })
+    api.getDisks().then((d) => {
+      setDisks(d)
+      setLoading(false)
+    })
   }, [])
 
   if (loading) return <div className="loading">Loading…</div>
@@ -40,15 +43,24 @@ export default function Drives() {
             </tr>
           </thead>
           <tbody>
-            {disks.map(disk => {
+            {disks.map((disk) => {
               const tier = disk.current_tier ?? 'sleep'
               return (
                 <tr key={disk.id}>
-                  <td><span className="sw-dot" style={{ background: stateColor(tier) }} />{TIER_LABEL[tier]}</td>
+                  <td>
+                    <span className="sw-dot" style={{ background: stateColor(tier) }} />
+                    {TIER_LABEL[tier]}
+                  </td>
                   <td className="sw-mono">{disk.label ?? disk.device}</td>
                   <td className="sw-fg-3">{disk.pool ?? '—'}</td>
                   <td className="sw-fg-3">{disk.model ?? '—'}</td>
-                  <td className="sw-tnum" style={{ textAlign: 'right', color: disk.wake_count_today > 100 ? 'var(--warn)' : undefined }}>
+                  <td
+                    className="sw-tnum"
+                    style={{
+                      textAlign: 'right',
+                      color: disk.wake_count_today > 100 ? 'var(--warn)' : undefined,
+                    }}
+                  >
                     {disk.wake_count_today}
                   </td>
                 </tr>

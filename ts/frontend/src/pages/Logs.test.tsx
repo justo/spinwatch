@@ -25,9 +25,7 @@ describe('Logs fetch wiring', () => {
     await waitFor(() => expect(getLogs).toHaveBeenCalled())
 
     fireEvent.click(screen.getByText('WARN'))
-    await waitFor(() =>
-      expect(getLogs).toHaveBeenCalledWith({ limit: 2000, level: 'WARN' }),
-    )
+    await waitFor(() => expect(getLogs).toHaveBeenCalledWith({ limit: 2000, level: 'WARN' }))
   })
 
   test('typing in search drives a debounced server-side search query', async () => {
@@ -37,9 +35,7 @@ describe('Logs fetch wiring', () => {
     fireEvent.change(screen.getByPlaceholderText('filter messages…'), {
       target: { value: 'smartctl' },
     })
-    await waitFor(() =>
-      expect(getLogs).toHaveBeenCalledWith({ limit: 2000, search: 'smartctl' }),
-    )
+    await waitFor(() => expect(getLogs).toHaveBeenCalledWith({ limit: 2000, search: 'smartctl' }))
   })
 
   test('level and search combine into one query', async () => {

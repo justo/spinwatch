@@ -51,13 +51,10 @@ function timingSafeEqual(a: string, b: string): boolean {
 }
 
 async function importHmacKey(raw: string): Promise<CryptoKey> {
-  return crypto.subtle.importKey(
-    'raw',
-    enc.encode(raw),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign', 'verify'],
-  )
+  return crypto.subtle.importKey('raw', enc.encode(raw), { name: 'HMAC', hash: 'SHA-256' }, false, [
+    'sign',
+    'verify',
+  ])
 }
 
 // Builds the auth config from the environment, hashing a plaintext password
@@ -86,7 +83,7 @@ export async function initAuth(env: NodeJS.ProcessEnv = process.env): Promise<Au
   if (!enabled) {
     console.warn(
       '⚠  AUTH DISABLED — no AUTH_USERNAME/AUTH_PASSWORD set. The web UI and API ' +
-      'are open to anyone who can reach this port. Set credentials before exposing it. (see #31)',
+        'are open to anyone who can reach this port. Set credentials before exposing it. (see #31)',
     )
   } else {
     const parts: string[] = []
@@ -201,9 +198,13 @@ export type LoginRateLimiter = {
   reset(key: string): void
 }
 
-export function createLoginRateLimiter(
-  { maxAttempts = 5, windowMs = 15 * 60 * 1000 }: { maxAttempts?: number; windowMs?: number } = {},
-): LoginRateLimiter {
+export function createLoginRateLimiter({
+  maxAttempts = 5,
+  windowMs = 15 * 60 * 1000,
+}: {
+  maxAttempts?: number
+  windowMs?: number
+} = {}): LoginRateLimiter {
   const buckets = new Map<string, { count: number; resetAt: number }>()
   return {
     check(key) {

@@ -51,7 +51,7 @@ export function applyCoverage(
   const segDur = (now - windowStart) / segments
   for (let i = 0; i < segments; i++) {
     const t = windowStart + (i + 0.5) * segDur
-    const covered = sessions.some(s => t >= s.started_at && t <= s.effective_end)
+    const covered = sessions.some((s) => t >= s.started_at && t <= s.effective_end)
     if (!covered) out[i] = 'nodata'
   }
   return out
@@ -100,7 +100,7 @@ export interface SeriesStats {
 /** Asleep percentage and wake count (transitions into 'awake') for a series. */
 export function calcStats(series: PowerState[]): SeriesStats {
   if (series.length === 0) return { asleepPct: 0, wakes: 0 }
-  const asleep = series.filter(s => s === 'asleep').length
+  const asleep = series.filter((s) => s === 'asleep').length
   let wakes = series[0] === 'awake' ? 1 : 0
   for (let i = 1; i < series.length; i++) {
     if (series[i] === 'awake' && series[i - 1] !== 'awake') wakes++
@@ -109,7 +109,12 @@ export function calcStats(series: PowerState[]): SeriesStats {
 }
 
 /** Map a unix timestamp (seconds) to a segment index within [windowStart, now], or null if outside. */
-export function timeToSegment(ts: number, windowStart: number, now: number, segments = SEGMENTS): number | null {
+export function timeToSegment(
+  ts: number,
+  windowStart: number,
+  now: number,
+  segments = SEGMENTS,
+): number | null {
   if (ts < windowStart || ts > now) return null
   const idx = Math.floor(((ts - windowStart) / (now - windowStart)) * segments)
   return Math.max(0, Math.min(idx, segments - 1))

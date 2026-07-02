@@ -33,8 +33,13 @@ export function buildJournalAttributions(
   // reprDist/unit/message track the log line nearest the wake — the most likely
   // explanation — so the UI can show a real journal line, not just the daemon.
   type Agg = {
-    firstUnix: number; lastUnix: number; pid: number | null; seenBeforeWake: boolean
-    reprDist: number; unit: string; message: string
+    firstUnix: number
+    lastUnix: number
+    pid: number | null
+    seenBeforeWake: boolean
+    reprDist: number
+    unit: string
+    message: string
   }
   const byDaemon = new Map<string, Agg>()
 
@@ -45,14 +50,23 @@ export function buildJournalAttributions(
     const g = byDaemon.get(name)
     if (g) {
       if (ts < g.firstUnix) g.firstUnix = ts
-      if (ts > g.lastUnix)  g.lastUnix  = ts
-      if (ts <= wakeUnix)   g.seenBeforeWake = true
+      if (ts > g.lastUnix) g.lastUnix = ts
+      if (ts <= wakeUnix) g.seenBeforeWake = true
       if (g.pid === null && e.pid) g.pid = e.pid
-      if (dist < g.reprDist) { g.reprDist = dist; g.unit = e.unit; g.message = e.message }
+      if (dist < g.reprDist) {
+        g.reprDist = dist
+        g.unit = e.unit
+        g.message = e.message
+      }
     } else {
       byDaemon.set(name, {
-        firstUnix: ts, lastUnix: ts, pid: e.pid || null, seenBeforeWake: ts <= wakeUnix,
-        reprDist: dist, unit: e.unit, message: e.message,
+        firstUnix: ts,
+        lastUnix: ts,
+        pid: e.pid || null,
+        seenBeforeWake: ts <= wakeUnix,
+        reprDist: dist,
+        unit: e.unit,
+        message: e.message,
       })
     }
   }
@@ -60,18 +74,18 @@ export function buildJournalAttributions(
   const attrs: WakeAttribution[] = []
   for (const [name, g] of byDaemon) {
     attrs.push({
-      process_name:   name,
-      pid:            g.pid,
-      container_id:   null,
+      process_name: name,
+      pid: g.pid,
+      container_id: null,
       container_name: null,
       pool,
-      source:         'journal',
-      read_count:     0,
-      write_count:    0,
+      source: 'journal',
+      read_count: 0,
+      write_count: 0,
       first_event_at: g.firstUnix,
-      last_event_at:  g.lastUnix,
-      confidence:     g.seenBeforeWake ? 'medium' : 'low',
-      detail:         journalDetail(g.unit, g.message),
+      last_event_at: g.lastUnix,
+      confidence: g.seenBeforeWake ? 'medium' : 'low',
+      detail: journalDetail(g.unit, g.message),
     })
   }
   return attrs

@@ -22,7 +22,11 @@ function readCssTokens(): Map<string, string> {
 }
 
 function norm(v: string): string {
-  return v.replace(/\s+/g, ' ').replace(/\s*,\s*/g, ',').trim().toLowerCase()
+  return v
+    .replace(/\s+/g, ' ')
+    .replace(/\s*,\s*/g, ',')
+    .trim()
+    .toLowerCase()
 }
 
 function main() {
@@ -34,7 +38,10 @@ function main() {
 
   for (const t of tokens) {
     const have = css.get(t.name)
-    if (have === undefined) { missing.push(t.name); continue }
+    if (have === undefined) {
+      missing.push(t.name)
+      continue
+    }
     if (have !== norm(t.value)) mismatch.push({ name: t.name, design: norm(t.value), css: have })
   }
 

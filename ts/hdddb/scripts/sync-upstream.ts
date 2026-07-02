@@ -39,7 +39,7 @@ const yamlContent = readFileSync(HDDDB_PATH, 'utf8')
 const existingEntries = parse(yamlContent) as HdddbEntry[]
 
 // Build set of existing match regexes — match is the unique key
-const existingMatches = new Set(existingEntries.map(e => e.match as string))
+const existingMatches = new Set(existingEntries.map((e) => e.match as string))
 
 // ─── Find new entries ─────────────────────────────────────────────────────────
 
@@ -53,7 +53,7 @@ for (const upstream of upstreamEntries) {
   }
 
   newStubs.push({
-    name:  upstream.modelfamily,
+    name: upstream.modelfamily,
     match: upstream.modelregexp,
   })
 }
@@ -62,7 +62,7 @@ for (const upstream of upstreamEntries) {
 
 // Maintain invariant: generic must be last.
 // Find the generic entry and all others.
-const genericIdx = existingEntries.findIndex(e => e.id === 'generic')
+const genericIdx = existingEntries.findIndex((e) => e.id === 'generic')
 let updatedEntries: HdddbEntry[]
 
 if (genericIdx !== -1) {

@@ -9,7 +9,13 @@ export interface UpstreamEntry {
   presets: string
 }
 
-export type EntryClass = 'hdd' | 'usb' | 'ssd-flash-nvme' | 'empty-family' | 'special' | 'other-excluded'
+export type EntryClass =
+  | 'hdd'
+  | 'usb'
+  | 'ssd-flash-nvme'
+  | 'empty-family'
+  | 'special'
+  | 'other-excluded'
 
 export interface ClassifiedEntry {
   entry: UpstreamEntry
@@ -19,9 +25,27 @@ export interface ClassifiedEntry {
 
 // Keywords that indicate an entry is not an HDD (case-insensitive match on modelfamily).
 const NON_HDD_KEYWORDS = [
-  'SSD', 'Flash', 'NVMe', 'nvme', 'Solid State', 'CompactFlash', 'eMMC',
-  'NAND', 'SD Card', 'SD/MMC', 'Optane', 'Memory', 'ROM', 'DRAM',
-  'optical', 'DVD', 'CD-ROM', 'Blu-ray', 'Controller', 'Enclosure', 'Bridge',
+  'SSD',
+  'Flash',
+  'NVMe',
+  'nvme',
+  'Solid State',
+  'CompactFlash',
+  'eMMC',
+  'NAND',
+  'SD Card',
+  'SD/MMC',
+  'Optane',
+  'Memory',
+  'ROM',
+  'DRAM',
+  'optical',
+  'DVD',
+  'CD-ROM',
+  'Blu-ray',
+  'Controller',
+  'Enclosure',
+  'Bridge',
 ]
 
 export function classifyEntry(entry: UpstreamEntry): ClassifiedEntry {
@@ -32,7 +56,11 @@ export function classifyEntry(entry: UpstreamEntry): ClassifiedEntry {
   }
 
   if (fam.startsWith('$')) {
-    return { entry, class: 'special', excludeReason: `dollar-prefixed (ignored by smartmontools): ${fam}` }
+    return {
+      entry,
+      class: 'special',
+      excludeReason: `dollar-prefixed (ignored by smartmontools): ${fam}`,
+    }
   }
 
   if (fam.startsWith('USB:')) {
@@ -61,9 +89,7 @@ export function isHdd(entry: UpstreamEntry): boolean {
 function stripComments(src: string): string {
   // Block comments first (non-greedy, don't span too aggressively).
   // Then line comments.
-  return src
-    .replace(/\/\*[\s\S]*?\*\//g, ' ')
-    .replace(/\/\/[^\n]*/g, '')
+  return src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, '')
 }
 
 // Parse a sequence of adjacent C string literals into a single string.
@@ -197,19 +223,19 @@ function parseEntryBlock(block: string): UpstreamEntry | null {
   if (fields.length !== 5) return null
 
   // Each field is one or more adjacent C string literals; parse them.
-  const parsed = fields.map(f => {
+  const parsed = fields.map((f) => {
     // Must contain at least one quoted string
     if (!f.includes('"')) return null
     return parseCString(f)
   })
 
-  if (parsed.some(p => p === null)) return null
+  if (parsed.some((p) => p === null)) return null
 
   return {
-    modelfamily:   parsed[0]!,
-    modelregexp:   parsed[1]!,
+    modelfamily: parsed[0]!,
+    modelregexp: parsed[1]!,
     firmwareregexp: parsed[2]!,
-    warningmsg:    parsed[3]!,
-    presets:       parsed[4]!,
+    warningmsg: parsed[3]!,
+    presets: parsed[4]!,
   }
 }

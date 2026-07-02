@@ -23,10 +23,10 @@ const dbPath = process.argv[2] ?? DEFAULT_DRIVEDB_PATH
 
 const content = readFileSync(dbPath, 'utf8')
 const entries = parseUpstreamDb(content)
-const classified: ClassifiedEntry[] = entries.map(e => classifyEntry(e))
+const classified: ClassifiedEntry[] = entries.map((e) => classifyEntry(e))
 
-const hdds   = classified.filter(c => c.class === 'hdd').map(c => c.entry)
-const nonHdd = classified.filter(c => c.class !== 'hdd')
+const hdds = classified.filter((c) => c.class === 'hdd').map((c) => c.entry)
+const nonHdd = classified.filter((c) => c.class !== 'hdd')
 
 // ─── Section 1: Summary counts ───────────────────────────────────────────────
 
@@ -42,11 +42,11 @@ console.log(`Non-HDD entries: ${nonHdd.length}`)
 console.log()
 console.log('Non-HDD breakdown:')
 const classLabels: Record<EntryClass, string> = {
-  'hdd':            'HDD (included)',
-  'usb':            'USB bridges',
+  hdd: 'HDD (included)',
+  usb: 'USB bridges',
   'ssd-flash-nvme': 'SSD / Flash / NVMe',
-  'empty-family':   'Empty modelfamily',
-  'special':        'Special (VERSION/DEFAULT/$)',
+  'empty-family': 'Empty modelfamily',
+  special: 'Special (VERSION/DEFAULT/$)',
   'other-excluded': 'Other excluded',
 }
 for (const [cls, label] of Object.entries(classLabels)) {
@@ -83,7 +83,7 @@ if (duplicates.length === 0) {
   }
 }
 
-const firmwareNarrowed = entries.filter(e => e.firmwareregexp !== '')
+const firmwareNarrowed = entries.filter((e) => e.firmwareregexp !== '')
 console.log()
 console.log(`Entries with non-empty firmwareregexp: ${firmwareNarrowed.length}`)
 console.log('  (These share a modelregexp with at least one other entry; firmware')
@@ -102,7 +102,7 @@ for (const e of sortedHdds) {
   console.log(`[${slug}] ${e.modelfamily}`)
   console.log(`  match: ${e.modelregexp}`)
   if (e.firmwareregexp) console.log(`  firmware: ${e.firmwareregexp}`)
-  if (e.warningmsg)     console.log(`  warning: ${e.warningmsg}`)
+  if (e.warningmsg) console.log(`  warning: ${e.warningmsg}`)
 }
 console.log()
 
@@ -119,7 +119,13 @@ for (const c of nonHdd) {
   nonHddByClass.set(c.class, arr)
 }
 
-const nonHddClassOrder: EntryClass[] = ['special', 'usb', 'ssd-flash-nvme', 'empty-family', 'other-excluded']
+const nonHddClassOrder: EntryClass[] = [
+  'special',
+  'usb',
+  'ssd-flash-nvme',
+  'empty-family',
+  'other-excluded',
+]
 for (const cls of nonHddClassOrder) {
   const items = nonHddByClass.get(cls)
   if (!items?.length) continue
@@ -169,10 +175,10 @@ for (const e of hdds) {
   let m: RegExpExecArray | null
   while ((m = vFlag.exec(e.presets)) !== null) {
     attrOverrides.push({
-      num:    parseInt(m[1] ?? '0', 10),
+      num: parseInt(m[1] ?? '0', 10),
       format: m[2] ?? '',
-      name:   m[3] ?? '',
-      rest:   m[4] ?? '',
+      name: m[3] ?? '',
+      rest: m[4] ?? '',
       family: e.modelfamily,
     })
   }
@@ -184,17 +190,17 @@ for (const e of hdds) {
 }
 
 function reportAttr(num: number, label: string, defaultFormat?: string) {
-  const overrides = attrOverrides.filter(a => a.num === num)
+  const overrides = attrOverrides.filter((a) => a.num === num)
   if (overrides.length === 0) {
     console.log(`Attr ${num} (${label}): no HDD entries override this attribute`)
     return
   }
-  const nonDefault = defaultFormat
-    ? overrides.filter(o => o.format !== defaultFormat)
-    : overrides
-  console.log(`Attr ${num} (${label}): ${overrides.length} override(s)${defaultFormat ? `, ${nonDefault.length} non-default format` : ''}`)
+  const nonDefault = defaultFormat ? overrides.filter((o) => o.format !== defaultFormat) : overrides
+  console.log(
+    `Attr ${num} (${label}): ${overrides.length} override(s)${defaultFormat ? `, ${nonDefault.length} non-default format` : ''}`,
+  )
   for (const o of overrides) {
-    const tag = (defaultFormat && o.format !== defaultFormat) ? ' [NON-DEFAULT]' : ''
+    const tag = defaultFormat && o.format !== defaultFormat ? ' [NON-DEFAULT]' : ''
     console.log(`  ${o.family}${tag}`)
     console.log(`    format=${o.format} name=${o.name}${o.rest ? ' rest=' + o.rest : ''}`)
   }
@@ -225,8 +231,10 @@ console.log()
 
 // Power-state-adjacent attributes (non-standard formats)
 const powerAdjacentNums = new Set([1, 4, 9, 12, 192, 193])
-const nonStandardPower = attrOverrides.filter(a => powerAdjacentNums.has(a.num))
-console.log(`Non-standard format for power-state-adjacent attributes (1,4,9,12,192,193): ${nonStandardPower.length}`)
+const nonStandardPower = attrOverrides.filter((a) => powerAdjacentNums.has(a.num))
+console.log(
+  `Non-standard format for power-state-adjacent attributes (1,4,9,12,192,193): ${nonStandardPower.length}`,
+)
 for (const o of nonStandardPower) {
   console.log(`  attr ${o.num} ${o.name} — ${o.family} — format=${o.format}`)
 }
@@ -238,7 +246,7 @@ console.log('═'.repeat(72))
 console.log('SECTION 6 — Firmware regexp impact (HDD entries only)')
 console.log('═'.repeat(72))
 
-const hddWithFirmware = hdds.filter(e => e.firmwareregexp !== '')
+const hddWithFirmware = hdds.filter((e) => e.firmwareregexp !== '')
 console.log(`HDD entries with non-empty firmwareregexp: ${hddWithFirmware.length}`)
 if (hddWithFirmware.length === 0) {
   console.log('None — all HDD match fields are unambiguous without firmware narrowing.')

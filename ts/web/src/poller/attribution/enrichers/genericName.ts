@@ -9,9 +9,7 @@ import type { Enricher } from './index'
 import type { Identity, EnrichedEvent } from '../pipeline'
 
 // Process names that are too generic to attribute a wake to on their own.
-const GENERIC = new Set([
-  'python', 'python3', 'sh', 'bash', 'node', 'perl', 'ruby', 'sudo', 'env',
-])
+const GENERIC = new Set(['python', 'python3', 'sh', 'bash', 'node', 'perl', 'ruby', 'sudo', 'env'])
 
 // comm is truncated by the kernel to 15 chars (TASK_COMM_LEN-1); a name at that
 // exact length probably lost information.

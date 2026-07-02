@@ -63,7 +63,7 @@ function isArchived(subtitle: string): boolean {
 
 export function readManifest(): { namespace: string; cards: Card[]; tokens: Token[] } {
   const raw = JSON.parse(readFileSync(resolve(DESIGN_DIR, '_ds_manifest.json'), 'utf8'))
-  const cards: Card[] = (raw.cards as RawCard[]).map(c => ({
+  const cards: Card[] = (raw.cards as RawCard[]).map((c) => ({
     key: cardKey(c.path),
     path: c.path,
     name: c.name,
@@ -77,10 +77,10 @@ export function readManifest(): { namespace: string; cards: Card[]; tokens: Toke
 
 /** Active (non-archived) cards only. */
 export function activeCards(): Card[] {
-  return readManifest().cards.filter(c => !c.archived)
+  return readManifest().cards.filter((c) => !c.archived)
 }
 
 export function findCard(key: string): Card | undefined {
   const cards = readManifest().cards
-  return cards.find(c => c.key === key) ?? cards.find(c => c.key === cardKey(key))
+  return cards.find((c) => c.key === key) ?? cards.find((c) => c.key === cardKey(key))
 }

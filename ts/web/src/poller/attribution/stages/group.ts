@@ -16,22 +16,22 @@ export function group(events: EnrichedEvent[], _ctx: PipelineContext): Attributi
     const existing = groups.get(key)
     if (existing) {
       if (e.op === 'read') existing.readCount++
-      else                 existing.writeCount++
+      else existing.writeCount++
       if (e.atUnix < existing.firstUnix) existing.firstUnix = e.atUnix
-      if (e.atUnix > existing.lastUnix)  existing.lastUnix  = e.atUnix
-      if (existing.dataset === null)     existing.dataset   = e.dataset
+      if (e.atUnix > existing.lastUnix) existing.lastUnix = e.atUnix
+      if (existing.dataset === null) existing.dataset = e.dataset
     } else {
       groups.set(key, {
-        process_name:     process,
-        rawProcess:       e.rawProcess,
-        container_id:     containerId,
-        container_name:   containerName,
-        pid:              e.pid,
-        dataset:          e.dataset,
-        readCount:        e.op === 'read' ? 1 : 0,
-        writeCount:       e.op === 'read' ? 0 : 1,
-        firstUnix:        e.atUnix,
-        lastUnix:         e.atUnix,
+        process_name: process,
+        rawProcess: e.rawProcess,
+        container_id: containerId,
+        container_name: containerName,
+        pid: e.pid,
+        dataset: e.dataset,
+        readCount: e.op === 'read' ? 1 : 0,
+        writeCount: e.op === 'read' ? 0 : 1,
+        firstUnix: e.atUnix,
+        lastUnix: e.atUnix,
         enrichmentSource: e.enrichmentSource,
       })
     }

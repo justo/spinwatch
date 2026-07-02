@@ -19,7 +19,10 @@ function sourceUrl(): string | null {
 
 function main() {
   const arg = process.argv[2]
-  if (!arg) { console.error('usage: link.ts <bundle-path|card-key>'); process.exit(1) }
+  if (!arg) {
+    console.error('usage: link.ts <bundle-path|card-key>')
+    process.exit(1)
+  }
 
   // Accept either a raw bundle path or a card key.
   const path = arg.includes('/') || arg.endsWith('.html') ? arg : (findCard(arg)?.path ?? arg)

@@ -36,30 +36,47 @@ export default function Logs() {
     let active = true
     const needle = debouncedSearch.trim()
     const load = () =>
-      api.getLogs({
-        limit: WINDOW,
-        ...(filter !== 'ALL' ? { level: filter } : {}),
-        ...(needle ? { search: needle } : {}),
-      })
-        .then(page => { if (active) { setEntries(page.entries.slice().reverse()); setError(null) } })
-        .catch(e => { if (active) setError(String(e)) })
+      api
+        .getLogs({
+          limit: WINDOW,
+          ...(filter !== 'ALL' ? { level: filter } : {}),
+          ...(needle ? { search: needle } : {}),
+        })
+        .then((page) => {
+          if (active) {
+            setEntries(page.entries.slice().reverse())
+            setError(null)
+          }
+        })
+        .catch((e) => {
+          if (active) setError(String(e))
+        })
 
     load()
-    if (paused) return () => { active = false }
+    if (paused)
+      return () => {
+        active = false
+      }
 
-    const id = setInterval(() => { load(); setNextIn(POLL_SECONDS) }, POLL_MS)
-    return () => { active = false; clearInterval(id) }
+    const id = setInterval(() => {
+      load()
+      setNextIn(POLL_SECONDS)
+    }, POLL_MS)
+    return () => {
+      active = false
+      clearInterval(id)
+    }
   }, [filter, debouncedSearch, paused])
 
   // Countdown to the next poll.
   useEffect(() => {
     if (paused) return
     setNextIn(POLL_SECONDS)
-    const id = setInterval(() => setNextIn(n => (n > 0 ? n - 1 : 0)), 1000)
+    const id = setInterval(() => setNextIn((n) => (n > 0 ? n - 1 : 0)), 1000)
     return () => clearInterval(id)
   }, [paused])
 
-  const errorCount = entries.filter(l => l.level.toUpperCase() === 'ERROR').length
+  const errorCount = entries.filter((l) => l.level.toUpperCase() === 'ERROR').length
 
   return (
     <div className="prb-logs-page">
@@ -67,8 +84,16 @@ export default function Logs() {
 
       <div className="sw-stat-row">
         <StatPill label="POLL COUNT" value="?" />
-        <StatPill label="ERRORS · SESSION" value={String(errorCount)} tone={errorCount > 0 ? 'alert' : undefined} />
-        <StatPill label="NEXT POLL" value={paused ? '—' : String(nextIn)} unit={paused ? undefined : 's'} />
+        <StatPill
+          label="ERRORS · SESSION"
+          value={String(errorCount)}
+          tone={errorCount > 0 ? 'alert' : undefined}
+        />
+        <StatPill
+          label="NEXT POLL"
+          value={paused ? '—' : String(nextIn)}
+          unit={paused ? undefined : 's'}
+        />
         <StatPill label="STATUS" value={paused ? 'PAUSED' : 'LIVE'} tone={paused ? 'warn' : 'ok'} />
       </div>
 
@@ -79,7 +104,7 @@ export default function Logs() {
         onFilterChange={setFilter}
         onSearchChange={setSearch}
         paused={paused}
-        onTogglePause={() => setPaused(p => !p)}
+        onTogglePause={() => setPaused((p) => !p)}
         onClear={() => setEntries([])}
       />
     </div>

@@ -33,26 +33,28 @@ export function buildTxgAttributions(
   for (const s of samples) {
     const ts = Math.floor(new Date(s.at).getTime() / 1000)
     if (ts < firstUnix) firstUnix = ts
-    if (ts > lastUnix)  lastUnix  = ts
+    if (ts > lastUnix) lastUnix = ts
     if (ts <= wakeUnix) seenBeforeWake = true
     totalWritten += s.nwritten
     if (s.txg > latestTxg) latestTxg = s.txg
   }
 
-  return [{
-    process_name:   'ZFS txg sync',
-    pid:            null,
-    container_id:   null,
-    container_name: null,
-    pool,
-    source:         'txg',
-    read_count:     0,
-    write_count:    0,
-    first_event_at: firstUnix,
-    last_event_at:  lastUnix,
-    confidence:     seenBeforeWake ? 'high' : 'low',
-    detail:         txgDetail(latestTxg, totalWritten, samples.length),
-  }]
+  return [
+    {
+      process_name: 'ZFS txg sync',
+      pid: null,
+      container_id: null,
+      container_name: null,
+      pool,
+      source: 'txg',
+      read_count: 0,
+      write_count: 0,
+      first_event_at: firstUnix,
+      last_event_at: lastUnix,
+      confidence: seenBeforeWake ? 'high' : 'low',
+      detail: txgDetail(latestTxg, totalWritten, samples.length),
+    },
+  ]
 }
 
 // txgDetail summarizes the flush for display: the latest txg number, total bytes
@@ -67,6 +69,9 @@ function humanBytes(n: number): string {
   const units = ['KiB', 'MiB', 'GiB', 'TiB']
   let v = n / 1024
   let i = 0
-  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++ }
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024
+    i++
+  }
   return `${v.toFixed(v >= 10 ? 0 : 1)} ${units[i]}`
 }

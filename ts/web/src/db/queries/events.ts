@@ -43,9 +43,18 @@ export function listWakeEvents(
   let q = WAKE_SELECT + ' WHERE 1=1'
   const params: string[] = []
   // Filter to wakes this disk was a member of (it may be one of several).
-  if (opts.disk_id) { q += ' AND we.id IN (SELECT wake_event_id FROM wake_event_disks WHERE disk_id=?)'; params.push(opts.disk_id) }
-  if (opts.from)    { q += ' AND we.woken_at>=?'; params.push(opts.from) }
-  if (opts.to)      { q += ' AND we.woken_at<=?'; params.push(opts.to) }
+  if (opts.disk_id) {
+    q += ' AND we.id IN (SELECT wake_event_id FROM wake_event_disks WHERE disk_id=?)'
+    params.push(opts.disk_id)
+  }
+  if (opts.from) {
+    q += ' AND we.woken_at>=?'
+    params.push(opts.from)
+  }
+  if (opts.to) {
+    q += ' AND we.woken_at<=?'
+    params.push(opts.to)
+  }
   q += ` ORDER BY we.woken_at DESC LIMIT ${Math.min(parseInt(opts.limit ?? '50'), 500)}`
   return (db.prepare(q).all(...params) as Record<string, unknown>[]).map(mapEvent)
 }
@@ -58,7 +67,8 @@ export function getWakeEvent(db: Database, id: string | number): unknown | null 
 
 // All attribution rows for a wake, primary first then by confidence and activity.
 export function listAttributions(db: Database, eventId: string | number): unknown[] {
-  return db.prepare(`
+  return db
+    .prepare(`
     SELECT id, process_name, pid, container_id, container_name, pool, source,
            read_count, write_count, first_event_at, last_event_at, confidence,
            raw_process_name, enrichment_source, dataset, detail, score, is_primary
@@ -67,5 +77,6 @@ export function listAttributions(db: Database, eventId: string | number): unknow
     ORDER BY is_primary DESC,
              CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
              read_count + write_count DESC
-  `).all(eventId)
+  `)
+    .all(eventId)
 }

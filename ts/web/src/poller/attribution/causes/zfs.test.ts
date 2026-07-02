@@ -16,21 +16,26 @@ describe('buildZfsAttributions', () => {
 
   test('collapses samples by kind, tagged source=zfs', () => {
     const attrs = buildZfsAttributions(
-      [act('scrub', -30), act('scrub', -15), act('scrub', -1)], WAKE, 'tank')
+      [act('scrub', -30), act('scrub', -15), act('scrub', -1)],
+      WAKE,
+      'tank',
+    )
 
-    expect(attrs).toEqual([{
-      process_name: 'ZFS scrub',
-      pid: null,
-      container_id: null,
-      container_name: null,
-      pool: 'tank',
-      source: 'zfs',
-      read_count: 0,
-      write_count: 0,
-      first_event_at: WAKE_UNIX - 30,
-      last_event_at: WAKE_UNIX - 1,
-      confidence: 'high',  // observed before the wake
-    }])
+    expect(attrs).toEqual([
+      {
+        process_name: 'ZFS scrub',
+        pid: null,
+        container_id: null,
+        container_name: null,
+        pool: 'tank',
+        source: 'zfs',
+        read_count: 0,
+        write_count: 0,
+        first_event_at: WAKE_UNIX - 30,
+        last_event_at: WAKE_UNIX - 1,
+        confidence: 'high', // observed before the wake
+      },
+    ])
   })
 
   test('task seen only after the wake is low confidence (reacted to spinup)', () => {
@@ -41,7 +46,7 @@ describe('buildZfsAttributions', () => {
 
   test('multiple kinds produce one attribution each', () => {
     const attrs = buildZfsAttributions([act('scrub', -10), act('resilver', -10)], WAKE, 'tank')
-    expect(attrs.map(a => a.process_name).sort()).toEqual(['ZFS resilver', 'ZFS scrub'])
-    expect(attrs.every(a => a.source === 'zfs')).toBe(true)
+    expect(attrs.map((a) => a.process_name).sort()).toEqual(['ZFS resilver', 'ZFS scrub'])
+    expect(attrs.every((a) => a.source === 'zfs')).toBe(true)
   })
 })

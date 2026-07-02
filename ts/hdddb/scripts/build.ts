@@ -5,17 +5,25 @@ import { readFileSync, writeFileSync, mkdirSync } from 'fs'
 import { resolve } from 'path'
 import { parse } from 'yaml'
 
-const ROOT      = resolve(import.meta.dir, '..')
+const ROOT = resolve(import.meta.dir, '..')
 const YAML_PATH = resolve(ROOT, 'data/hdddb.yaml')
-const OUT_DIR   = resolve(ROOT, 'data/generated')
-const OUT_PATH  = resolve(OUT_DIR, 'hdddb.ts')
+const OUT_DIR = resolve(ROOT, 'data/generated')
+const OUT_PATH = resolve(OUT_DIR, 'hdddb.ts')
 
-const VALID_TIERS   = new Set(['spinning', 'low_power', 'sleep'])
-const VALID_PMGMT   = new Set(['apm', 'epc', 'both', 'unknown'])
+const VALID_TIERS = new Set(['spinning', 'low_power', 'sleep'])
+const VALID_PMGMT = new Set(['apm', 'epc', 'both', 'unknown'])
 const VALID_SOURCES = new Set(['datasheet', 'measured', 'review', 'community'])
-const VALID_STATES  = new Set([
-  'ACTIVE', 'IDLE', 'IDLE_A', 'IDLE_B', 'IDLE_C',
-  'STANDBY', 'STANDBY_Y', 'STANDBY_Z', 'SLEEP', 'UNKNOWN',
+const VALID_STATES = new Set([
+  'ACTIVE',
+  'IDLE',
+  'IDLE_A',
+  'IDLE_B',
+  'IDLE_C',
+  'STANDBY',
+  'STANDBY_Y',
+  'STANDBY_Z',
+  'SLEEP',
+  'UNKNOWN',
 ])
 
 type Raw = Record<string, unknown>
@@ -29,8 +37,11 @@ function validateEntry(e: Raw, i: number): void {
   assert(typeof e.name === 'string', `${ctx}: missing name`)
   assert(typeof e.match === 'string', `${ctx}: missing match`)
 
-  try { new RegExp(e.match as string, 'i') }
-  catch { throw new Error(`${ctx}: match regex is invalid: ${e.match}`) }
+  try {
+    new RegExp(e.match as string, 'i')
+  } catch {
+    throw new Error(`${ctx}: match regex is invalid: ${e.match}`)
+  }
 
   if (e.power_mgmt !== undefined)
     assert(VALID_PMGMT.has(e.power_mgmt as string), `${ctx}: invalid power_mgmt '${e.power_mgmt}'`)
@@ -42,7 +53,8 @@ function validateEntry(e: Raw, i: number): void {
     assert(VALID_STATES.has(key), `${ctx}: unknown state key '${key}'`)
     const se = val as Raw
     assert(VALID_TIERS.has(se.tier as string), `${ctx}.states.${key}: invalid tier '${se.tier}'`)
-    if (se.note !== undefined) assert(typeof se.note === 'string', `${ctx}.states.${key}: note must be string`)
+    if (se.note !== undefined)
+      assert(typeof se.note === 'string', `${ctx}.states.${key}: note must be string`)
   }
 
   if (e.notes !== undefined) assert(typeof e.notes === 'string', `${ctx}: notes must be string`)
@@ -52,10 +64,14 @@ function validateEntry(e: Raw, i: number): void {
     for (const [vi, v] of (e.variants as Raw[]).entries()) {
       const vctx = `${ctx}.variants[${vi}]`
       assert(typeof v.match === 'string', `${vctx}: missing match`)
-      try { new RegExp(v.match as string, 'i') }
-      catch { throw new Error(`${vctx}: match regex is invalid: ${v.match}`) }
+      try {
+        new RegExp(v.match as string, 'i')
+      } catch {
+        throw new Error(`${vctx}: match regex is invalid: ${v.match}`)
+      }
       if (v.rpm !== undefined) assert(typeof v.rpm === 'number', `${vctx}: rpm must be number`)
-      if (v.source !== undefined) assert(VALID_SOURCES.has(v.source as string), `${vctx}: invalid source '${v.source}'`)
+      if (v.source !== undefined)
+        assert(VALID_SOURCES.has(v.source as string), `${vctx}: invalid source '${v.source}'`)
       if (v.wattage !== undefined) {
         assert(typeof v.wattage === 'object', `${vctx}: wattage must be object`)
         for (const [k, w] of Object.entries(v.wattage as Raw)) {
@@ -71,7 +87,10 @@ const raw = readFileSync(YAML_PATH, 'utf8')
 const entries = parse(raw) as Raw[]
 
 assert(Array.isArray(entries) && entries.length > 0, 'hdddb.yaml must be a non-empty array')
-assert((entries.at(-1) as Raw)?.match === '.*', 'last entry must be the generic fallback with match: ".*"')
+assert(
+  (entries.at(-1) as Raw)?.match === '.*',
+  'last entry must be the generic fallback with match: ".*"',
+)
 
 for (const [i, entry] of entries.entries()) validateEntry(entry as Raw, i)
 
@@ -84,5 +103,8 @@ const banner = [
   '',
 ].join('\n')
 
-writeFileSync(OUT_PATH, `${banner}export const HDDDB: DriveSpec[] = ${JSON.stringify(entries, null, 2)}\n`)
+writeFileSync(
+  OUT_PATH,
+  `${banner}export const HDDDB: DriveSpec[] = ${JSON.stringify(entries, null, 2)}\n`,
+)
 console.log(`hdddb: wrote ${entries.length} entries → data/generated/hdddb.ts`)

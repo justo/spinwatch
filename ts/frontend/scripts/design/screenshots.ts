@@ -33,7 +33,7 @@ function resolveBrowser(): string | undefined {
   if (existsSync(join(root, 'chromium'))) return join(root, 'chromium') // platform symlink
   if (existsSync(root)) {
     const builds = readdirSync(root)
-      .filter(d => /^chromium(_headless_shell)?-\d+$/.test(d))
+      .filter((d) => /^chromium(_headless_shell)?-\d+$/.test(d))
       .sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]))
     for (const d of builds) {
       for (const bin of [`${d}/chrome-linux/chrome`, `${d}/chrome-linux/headless_shell`]) {
@@ -49,8 +49,12 @@ function resolveBrowser(): string | undefined {
 
 // Component cards map to a screen route for fixtures/live page mode.
 const SCREEN_ROUTE: Record<string, string> = {
-  card: '/', graph: '/', alerts: '/', badges: '/',
-  table: '/drives', timeline: '/timeline',
+  card: '/',
+  graph: '/',
+  alerts: '/',
+  badges: '/',
+  table: '/drives',
+  timeline: '/timeline',
 }
 
 type Mode = 'component' | 'fixtures' | 'live'
@@ -78,7 +82,9 @@ async function shotDesign(page: Page, card: Card, outDir: string) {
   }
   await page.setViewportSize(card.viewport ?? DEFAULT_VP)
   await page.goto(pathToFileURL(file).href, { waitUntil: 'networkidle' })
-  await page.evaluate(() => (document as Document & { fonts: { ready: Promise<unknown> } }).fonts.ready)
+  await page.evaluate(
+    () => (document as Document & { fonts: { ready: Promise<unknown> } }).fonts.ready,
+  )
   await page.screenshot({ path: join(outDir, 'design.png') })
 }
 
@@ -87,7 +93,7 @@ async function shotApp(page: Page, card: Card, outDir: string, mode: Mode) {
     await page.setViewportSize({ width: 1400, height: 1000 })
     await page.goto(`${APP_URL}/preview`, { waitUntil: 'networkidle' })
     const el = page.locator(`[data-shot="${card.key}"]`)
-    if (await el.count() === 0) {
+    if ((await el.count()) === 0) {
       console.warn(`  · no [data-shot="${card.key}"] in /preview registry — skipping app side`)
       return
     }
@@ -101,7 +107,7 @@ async function shotApp(page: Page, card: Card, outDir: string, mode: Mode) {
     const fx = resolve(process.cwd(), 'scripts/design/fixtures', `${card.key}.json`)
     if (existsSync(fx)) {
       const body = readFileSync(fx, 'utf8')
-      await page.route('**/api/**', r => r.fulfill({ contentType: 'application/json', body }))
+      await page.route('**/api/**', (r) => r.fulfill({ contentType: 'application/json', body }))
     }
   }
   await page.setViewportSize(card.viewport ?? DEFAULT_VP)
@@ -126,10 +132,13 @@ async function main() {
   const { mode, all, key } = parseArgs()
   let cards: Card[]
   if (all) {
-    cards = activeCards().filter(c => c.group === 'Components')
+    cards = activeCards().filter((c) => c.group === 'Components')
   } else if (key) {
     const c = findCard(key)
-    if (!c) { console.error(`no card "${key}". Try: bun run scripts/design/candidates.ts`); process.exit(1) }
+    if (!c) {
+      console.error(`no card "${key}". Try: bun run scripts/design/candidates.ts`)
+      process.exit(1)
+    }
     cards = [c]
   } else {
     console.error('usage: screenshots.ts <card> [--mode component|fixtures|live] | --all')
@@ -148,4 +157,7 @@ async function main() {
   console.log(`done → ${SCREENSHOTS_DIR}`)
 }
 
-main().catch(e => { console.error(e); process.exit(1) })
+main().catch((e) => {
+  console.error(e)
+  process.exit(1)
+})

@@ -13,8 +13,8 @@ export type Disk = {
   model: string | null
   serial: string | null
   spec_id: string | null
-  current_raw_state: string | null   // e.g. "IDLE_B", "STANDBY_Z"
-  current_tier: Tier | null          // "spinning" | "low_power" | "sleep"
+  current_raw_state: string | null // e.g. "IDLE_B", "STANDBY_Z"
+  current_tier: Tier | null // "spinning" | "low_power" | "sleep"
   last_state_change: number | null
   wake_count_today: number
   wake_count_7d: number
@@ -68,7 +68,7 @@ export type WakeAttribution = {
   raw_process_name: string | null
   enrichment_source: string | null
   dataset: string | null
-  detail: string | null   // source-specific summary (txg bytes flushed, journal line)
+  detail: string | null // source-specific summary (txg bytes flushed, journal line)
   score: number | null
   is_primary?: boolean
 }
@@ -90,7 +90,7 @@ export type ActivitySession = {
   write_count: number
   sample_count: number
   active_seconds: number
-  open: number   // 1 while live, 0 once finalized
+  open: number // 1 while live, 0 once finalized
 }
 
 // Liveness state for the in-process poll loop (web → probe pipeline).
@@ -146,7 +146,7 @@ export type WakeCause = {
 
 export type ProbeLog = {
   time: number
-  level: string  // "DEBUG" | "INFO" | "WARN" | "ERROR"
+  level: string // "DEBUG" | "INFO" | "WARN" | "ERROR"
   msg: string
   attrs?: Record<string, unknown>
 }
@@ -213,7 +213,8 @@ export const api = {
     const q = new URLSearchParams(params as Record<string, string>).toString()
     return request<WakeEvent[]>(`/api/events${q ? '?' + q : ''}`)
   },
-  getEventAttributions: (id: number) => request<WakeAttribution[]>(`/api/events/${id}/attributions`),
+  getEventAttributions: (id: number) =>
+    request<WakeAttribution[]>(`/api/events/${id}/attributions`),
   getActivity: (params?: { pool?: string; from?: number; to?: number }) => {
     const q = new URLSearchParams(params as Record<string, string>).toString()
     return request<ActivitySession[]>(`/api/activity${q ? '?' + q : ''}`)

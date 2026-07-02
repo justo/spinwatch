@@ -12,9 +12,9 @@ import type { ZfsActivity } from '../../probe-client'
 import type { WakeAttribution } from '../../../db'
 
 const KIND_LABEL: Record<ZfsActivity['kind'], string> = {
-  scrub:    'ZFS scrub',
+  scrub: 'ZFS scrub',
   resilver: 'ZFS resilver',
-  trim:     'ZFS trim',
+  trim: 'ZFS trim',
 }
 
 // buildZfsAttributions collapses activity samples by kind into one attribution
@@ -36,8 +36,8 @@ export function buildZfsAttributions(
     const g = byKind.get(a.kind)
     if (g) {
       if (ts < g.firstUnix) g.firstUnix = ts
-      if (ts > g.lastUnix)  g.lastUnix  = ts
-      if (ts <= wakeUnix)   g.seenBeforeWake = true
+      if (ts > g.lastUnix) g.lastUnix = ts
+      if (ts <= wakeUnix) g.seenBeforeWake = true
     } else {
       byKind.set(a.kind, { firstUnix: ts, lastUnix: ts, seenBeforeWake: ts <= wakeUnix })
     }
@@ -46,17 +46,17 @@ export function buildZfsAttributions(
   const attrs: WakeAttribution[] = []
   for (const [kind, g] of byKind) {
     attrs.push({
-      process_name:   KIND_LABEL[kind],
-      pid:            null,
-      container_id:   null,
+      process_name: KIND_LABEL[kind],
+      pid: null,
+      container_id: null,
       container_name: null,
       pool,
-      source:         'zfs',
-      read_count:     0,
-      write_count:    0,
+      source: 'zfs',
+      read_count: 0,
+      write_count: 0,
       first_event_at: g.firstUnix,
-      last_event_at:  g.lastUnix,
-      confidence:     g.seenBeforeWake ? 'high' : 'low',
+      last_event_at: g.lastUnix,
+      confidence: g.seenBeforeWake ? 'high' : 'low',
     })
   }
   return attrs

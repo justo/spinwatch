@@ -10,7 +10,7 @@ export default function Preview() {
       <div className="eyebrow" style={{ marginBottom: 16 }}>
         component preview · {registry.length} cards
       </div>
-      {registry.map(e => (
+      {registry.map((e) => (
         <section key={e.key} style={{ marginBottom: 32 }}>
           <div className="eyebrow" style={{ marginBottom: 8, color: 'var(--fg-3)' }}>
             {e.label} · {e.key}

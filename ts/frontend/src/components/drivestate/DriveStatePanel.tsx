@@ -18,11 +18,14 @@ const NODATA_HATCH = [
 function Legend() {
   return (
     <div className="ds-legend">
-      {POWER_STATE_KEYS.map(key => (
+      {POWER_STATE_KEYS.map((key) => (
         <div key={key} className="ds-legend-item">
           <span
             className="ds-legend-swatch"
-            style={{ background: key === 'nodata' ? NODATA_HATCH : PALETTES[DEFAULT_PALETTE_KEY][key].color }}
+            style={{
+              background:
+                key === 'nodata' ? NODATA_HATCH : PALETTES[DEFAULT_PALETTE_KEY][key].color,
+            }}
           />
           <span>{PALETTES[DEFAULT_PALETTE_KEY][key].label}</span>
         </div>
@@ -33,12 +36,24 @@ function Legend() {
 
 function Caret({ open }: { open: boolean }) {
   return (
-    <svg width="12" height="12" viewBox="0 0 12 12" className="ds-caret" style={{ transform: open ? 'rotate(90deg)' : 'none' }}>
-      <path d="M4 2.5L8 6L4 9.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 12 12"
+      className="ds-caret"
+      style={{ transform: open ? 'rotate(90deg)' : 'none' }}
+    >
+      <path
+        d="M4 2.5L8 6L4 9.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   )
 }
-
 
 function SleepButton({ diskIds }: { diskIds: number[] }) {
   const [cooldown, setCooldown] = useState(false)
@@ -51,7 +66,7 @@ function SleepButton({ diskIds }: { diskIds: number[] }) {
     setCooldown(true)
     setFailed(false)
     try {
-      await Promise.all(diskIds.map(id => api.sleepDrive(id)))
+      await Promise.all(diskIds.map((id) => api.sleepDrive(id)))
     } catch {
       setFailed(true)
     }
@@ -72,8 +87,11 @@ function SleepButton({ diskIds }: { diskIds: number[] }) {
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
         style={{
-          width: 22, height: 22,
-          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+          width: 22,
+          height: 22,
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
           background: hovered ? 'var(--ink-3)' : 'var(--ink-2)',
           border: '1px solid ' + (hovered ? 'var(--ink-4)' : 'var(--ink-3)'),
           borderRadius: 'var(--r-sm)',
@@ -85,22 +103,44 @@ function SleepButton({ diskIds }: { diskIds: number[] }) {
           transition: 'background 80ms, color 80ms, border-color 80ms',
         }}
       >
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="12" cy="12" r="10"/>
-          <path d="M12 7v4"/>
-          <path d="M7.998 9.003a5 5 0 1 0 8-.005"/>
+        <svg
+          width="13"
+          height="13"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <circle cx="12" cy="12" r="10" />
+          <path d="M12 7v4" />
+          <path d="M7.998 9.003a5 5 0 1 0 8-.005" />
         </svg>
       </button>
       {hovered && (
-        <div role="tooltip" style={{
-          position: 'absolute', bottom: 'calc(100% + 6px)', right: 0,
-          background: 'var(--ink-3)', border: '1px solid var(--ink-4)',
-          borderRadius: 'var(--r-sm)', padding: '3px 7px',
-          fontFamily: 'var(--font-mono)', fontSize: 10,
-          color: 'var(--fg-1)', letterSpacing: '0.04em',
-          whiteSpace: 'nowrap', pointerEvents: 'none',
-          boxShadow: '0 2px 6px rgba(0,0,0,0.35)', zIndex: 5,
-        }}>{label}</div>
+        <div
+          role="tooltip"
+          style={{
+            position: 'absolute',
+            bottom: 'calc(100% + 6px)',
+            right: 0,
+            background: 'var(--ink-3)',
+            border: '1px solid var(--ink-4)',
+            borderRadius: 'var(--r-sm)',
+            padding: '3px 7px',
+            fontFamily: 'var(--font-mono)',
+            fontSize: 10,
+            color: 'var(--fg-1)',
+            letterSpacing: '0.04em',
+            whiteSpace: 'nowrap',
+            pointerEvents: 'none',
+            boxShadow: '0 2px 6px rgba(0,0,0,0.35)',
+            zIndex: 5,
+          }}
+        >
+          {label}
+        </div>
       )}
     </div>
   )
@@ -113,18 +153,30 @@ function PoolSection({ pool, showAttrib }: { pool: PoolGroup; showAttrib: boolea
 
   return (
     <div className="ds-pool">
-      <div className="ds-pool-head" onClick={() => setOpen(o => !o)}>
+      <div className="ds-pool-head" onClick={() => setOpen((o) => !o)}>
         <div className="ds-pool-title-row">
           <Caret open={open} />
           <span className="ds-pool-name">{pool.name}</span>
           <div className="ds-pool-meta">
-            <span className="ds-pool-type">{pool.drives.length} disk{pool.drives.length !== 1 ? 's' : ''}</span>
+            <span className="ds-pool-type">
+              {pool.drives.length} disk{pool.drives.length !== 1 ? 's' : ''}
+            </span>
             <div className="ds-pool-stats">
-              <span>asleep <span className="ds-pool-stat-val">{stats.asleepPct}%</span></span>
-              <span>wakes <span className="ds-pool-stat-val" style={stats.wakes > 10 ? { color: 'var(--warn)' } : undefined}>{stats.wakes}</span></span>
+              <span>
+                asleep <span className="ds-pool-stat-val">{stats.asleepPct}%</span>
+              </span>
+              <span>
+                wakes{' '}
+                <span
+                  className="ds-pool-stat-val"
+                  style={stats.wakes > 10 ? { color: 'var(--warn)' } : undefined}
+                >
+                  {stats.wakes}
+                </span>
+              </span>
             </div>
             <StateBadge state={poolState} />
-            <SleepButton diskIds={pool.drives.map(d => d.id)} />
+            <SleepButton diskIds={pool.drives.map((d) => d.id)} />
           </div>
         </div>
         <div className="ds-pool-bars">
@@ -165,7 +217,11 @@ interface DriveStatePanelProps {
   paletteKey?: string
 }
 
-export function DriveStatePanel({ pools, showAttrib = true, paletteKey = DEFAULT_PALETTE_KEY }: DriveStatePanelProps) {
+export function DriveStatePanel({
+  pools,
+  showAttrib = true,
+  paletteKey = DEFAULT_PALETTE_KEY,
+}: DriveStatePanelProps) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
   const palette = PALETTES[paletteKey] ?? PALETTES[DEFAULT_PALETTE_KEY]
 
@@ -174,7 +230,9 @@ export function DriveStatePanel({ pools, showAttrib = true, paletteKey = DEFAULT
       <PaletteContext.Provider value={palette}>
         <div className="ds-panel">
           <Legend />
-          {pools.map(p => <PoolSection key={p.name} pool={p} showAttrib={showAttrib} />)}
+          {pools.map((p) => (
+            <PoolSection key={p.name} pool={p} showAttrib={showAttrib} />
+          ))}
         </div>
       </PaletteContext.Provider>
     </HoverContext.Provider>

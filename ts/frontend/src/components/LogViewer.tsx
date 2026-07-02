@@ -3,7 +3,7 @@ import { api } from '../api'
 import type { ProbeLog } from '../api'
 
 export const LEVEL_CHIPS = ['ALL', 'ERROR', 'WARN', 'INFO', 'DEBUG'] as const
-export type LevelChip = typeof LEVEL_CHIPS[number]
+export type LevelChip = (typeof LEVEL_CHIPS)[number]
 
 function fmtLogTime(t: number): string {
   const d = new Date(t)
@@ -30,11 +30,14 @@ function LogEntry({ item }: { item: ProbeLog }) {
   return (
     <div
       className={`prb-log-entry prb-log-entry--${lvl}${expanded ? ' is-expanded' : ''}`}
-      onClick={() => setExpanded(e => !e)}
+      onClick={() => setExpanded((e) => !e)}
       role="button"
       tabIndex={0}
-      onKeyDown={e => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded(x => !x) }
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          setExpanded((x) => !x)
+        }
       }}
       aria-expanded={expanded}
     >
@@ -93,7 +96,14 @@ interface LogViewerProps {
 }
 
 export function LogViewer({
-  entries, filter, search, onFilterChange, onSearchChange, paused, onTogglePause, onClear,
+  entries,
+  filter,
+  search,
+  onFilterChange,
+  onSearchChange,
+  paused,
+  onTogglePause,
+  onClear,
 }: LogViewerProps) {
   const [autoScroll, setAutoScroll] = useState(true)
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -112,14 +122,14 @@ export function LogViewer({
     setAutoScroll(atBottom)
   }
 
-  const errorCt = entries.filter(l => l.level.toUpperCase() === 'ERROR').length
-  const warnCt = entries.filter(l => l.level.toUpperCase() === 'WARN').length
+  const errorCt = entries.filter((l) => l.level.toUpperCase() === 'ERROR').length
+  const warnCt = entries.filter((l) => l.level.toUpperCase() === 'WARN').length
 
   return (
     <section className="prb-log-card">
       <header className="prb-log-ctrl">
         <div className="prb-chips">
-          {LEVEL_CHIPS.map(lv => (
+          {LEVEL_CHIPS.map((lv) => (
             <button
               key={lv}
               className={`prb-chip prb-chip--${lv.toLowerCase()}${filter === lv ? ' is-on' : ''}`}
@@ -134,19 +144,32 @@ export function LogViewer({
           type="text"
           placeholder="filter messages…"
           value={search}
-          onChange={e => onSearchChange(e.target.value)}
+          onChange={(e) => onSearchChange(e.target.value)}
         />
         <div className="prb-log-ctrl-right">
-          {errorCt > 0 && <span className="prb-count prb-count--error">{errorCt} error{errorCt !== 1 ? 's' : ''}</span>}
-          {warnCt > 0 && <span className="prb-count prb-count--warn">{warnCt} warn{warnCt !== 1 ? 's' : ''}</span>}
+          {errorCt > 0 && (
+            <span className="prb-count prb-count--error">
+              {errorCt} error{errorCt !== 1 ? 's' : ''}
+            </span>
+          )}
+          {warnCt > 0 && (
+            <span className="prb-count prb-count--warn">
+              {warnCt} warn{warnCt !== 1 ? 's' : ''}
+            </span>
+          )}
           <span className="prb-divider" />
-          <button className="sw-btn sw-btn--ghost prb-ctrl-btn" onClick={() => setAutoScroll(a => !a)}>
+          <button
+            className="sw-btn sw-btn--ghost prb-ctrl-btn"
+            onClick={() => setAutoScroll((a) => !a)}
+          >
             ↓ {autoScroll ? 'tailing' : 'paused'}
           </button>
           <button className="sw-btn sw-btn--ghost prb-ctrl-btn" onClick={onTogglePause}>
             {paused ? '▶ resume' : '⏸ pause'}
           </button>
-          <button className="sw-btn sw-btn--ghost prb-ctrl-btn" onClick={onClear}>clear</button>
+          <button className="sw-btn sw-btn--ghost prb-ctrl-btn" onClick={onClear}>
+            clear
+          </button>
           <a className="sw-btn sw-btn--ghost prb-ctrl-btn" href={api.logsDownloadUrl} download>
             ↓ download
           </a>
@@ -154,7 +177,9 @@ export function LogViewer({
       </header>
 
       <div ref={bodyRef} className="prb-log-body" onScroll={onScroll}>
-        {entries.map((item, i) => <LogEntry key={`${item.time}-${i}`} item={item} />)}
+        {entries.map((item, i) => (
+          <LogEntry key={`${item.time}-${i}`} item={item} />
+        ))}
         <div className="prb-cursor-row">{!paused && <span className="prb-cursor" />}</div>
       </div>
 

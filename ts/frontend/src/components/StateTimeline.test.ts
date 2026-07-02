@@ -28,59 +28,59 @@ test('subtractGaps: empty coverage leaves segments untouched', () => {
 
 test('subtractGaps: fully covered span is kept intact', () => {
   const segs = [seg(100, 900, 'spinning')]
-  const cov  = [{ started_at: 0, effective_end: 1000 }]
+  const cov = [{ started_at: 0, effective_end: 1000 }]
   expect(subtractGaps(segs, cov, 0, 1000)).toEqual(segs)
 })
 
 test('subtractGaps: fully uncovered span is removed', () => {
   const segs = [seg(100, 900, 'spinning')]
-  const cov  = [{ started_at: 0, effective_end: 50 }]
+  const cov = [{ started_at: 0, effective_end: 50 }]
   expect(subtractGaps(segs, cov, 0, 1000)).toEqual([])
 })
 
 test('subtractGaps: segment spanning a gap is split into two', () => {
   // covered 0–300 and 700–1000; gap 300–700 in the middle
   const segs = [seg(0, 1000, 'spinning')]
-  const cov  = [
-    { started_at: 0,   effective_end: 300 },
+  const cov = [
+    { started_at: 0, effective_end: 300 },
     { started_at: 700, effective_end: 1000 },
   ]
   const out = subtractGaps(segs, cov, 0, 1000)
   expect(out).toHaveLength(2)
-  expect(out[0]).toMatchObject({ start: 0,   end: 300,  tier: 'spinning' })
+  expect(out[0]).toMatchObject({ start: 0, end: 300, tier: 'spinning' })
   expect(out[1]).toMatchObject({ start: 700, end: 1000, tier: 'spinning' })
 })
 
 test('subtractGaps: clips a partially-covered segment at the coverage edge', () => {
   const segs = [seg(200, 800, 'sleep')]
-  const cov  = [{ started_at: 0, effective_end: 500 }]
-  const out  = subtractGaps(segs, cov, 0, 1000)
+  const cov = [{ started_at: 0, effective_end: 500 }]
+  const out = subtractGaps(segs, cov, 0, 1000)
   expect(out).toHaveLength(1)
   expect(out[0]).toMatchObject({ start: 200, end: 500, tier: 'sleep' })
 })
 
 test('subtractGaps: preserves raw_state and tier on clipped pieces', () => {
   const segs = [{ start: 0, end: 1000, tier: 'low_power' as const, raw_state: 'IDLE_B' }]
-  const cov  = [
-    { started_at: 0,   effective_end: 200 },
+  const cov = [
+    { started_at: 0, effective_end: 200 },
     { started_at: 800, effective_end: 1000 },
   ]
   const out = subtractGaps(segs, cov, 0, 1000)
   expect(out).toHaveLength(2)
-  expect(out[0]).toEqual({ start: 0,   end: 200,  tier: 'low_power', raw_state: 'IDLE_B' })
+  expect(out[0]).toEqual({ start: 0, end: 200, tier: 'low_power', raw_state: 'IDLE_B' })
   expect(out[1]).toEqual({ start: 800, end: 1000, tier: 'low_power', raw_state: 'IDLE_B' })
 })
 
 test('subtractGaps: a 5-minute outage produces a real gap between segments', () => {
   // window 0–1000; daemon down 500–800 (300s ≈ 5min). Two coverage sessions.
   const segs = buildSegments([state(1, 0, 'spinning')], 0, 1000)
-  const cov  = [
-    { started_at: 0,   effective_end: 500 },
+  const cov = [
+    { started_at: 0, effective_end: 500 },
     { started_at: 800, effective_end: 1000 },
   ]
   const out = subtractGaps(segs, cov, 0, 1000)
   expect(out).toHaveLength(2)
-  expect(out[0]).toMatchObject({ start: 0,   end: 500 })
+  expect(out[0]).toMatchObject({ start: 0, end: 500 })
   expect(out[1]).toMatchObject({ start: 800, end: 1000 })
 })
 
@@ -123,8 +123,8 @@ test('getTierAt: works with a single low_power state', () => {
 
 // ── buildPoolSegments ─────────────────────────────────────────────────────────
 
-const W = 0     // windowStart
-const N = 1000  // now
+const W = 0 // windowStart
+const N = 1000 // now
 
 test('buildPoolSegments: no disks returns empty', () => {
   expect(buildPoolSegments([], W, N)).toEqual([])
@@ -169,9 +169,9 @@ test('buildPoolSegments: disks reconverge after split', () => {
   // 0–400: both spinning; 400–600: d1 spinning / d2 sleep (mixed); 600–1000: both sleep
   const segs = buildPoolSegments([d1, d2], W, N)
   expect(segs).toHaveLength(3)
-  expect(segs[0]).toMatchObject({ start: W,   end: 400, poolTier: 'spinning' })
+  expect(segs[0]).toMatchObject({ start: W, end: 400, poolTier: 'spinning' })
   expect(segs[1]).toMatchObject({ start: 400, end: 600, poolTier: 'mixed' })
-  expect(segs[2]).toMatchObject({ start: 600, end: N,   poolTier: 'sleep' })
+  expect(segs[2]).toMatchObject({ start: 600, end: N, poolTier: 'sleep' })
 })
 
 test('buildPoolSegments: disk with no state before window start skips those intervals', () => {
@@ -180,7 +180,7 @@ test('buildPoolSegments: disk with no state before window start skips those inte
   const d2 = [state(2, 500, 'spinning')]
   const segs = buildPoolSegments([d1, d2], W, N)
   // 0–500: only d1 has data → skipped; 500–1000: both spinning
-  expect(segs.every(s => s.start >= 500)).toBe(true)
+  expect(segs.every((s) => s.start >= 500)).toBe(true)
   const last = segs[segs.length - 1]
   expect(last).toMatchObject({ start: 500, end: N, poolTier: 'spinning' })
 })

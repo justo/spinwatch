@@ -14,15 +14,15 @@ export function useSseConnection(): void {
 
     const onState = (e: MessageEvent) => {
       const d = JSON.parse(e.data) as {
-        disk_id:     number
-        raw_state:   string
-        tier:        Tier
+        disk_id: number
+        raw_state: string
+        tier: Tier
         recorded_at: number
       }
       useStore.getState().updateDrive({
-        id:                d.disk_id,
+        id: d.disk_id,
         current_raw_state: d.raw_state,
-        current_tier:      d.tier,
+        current_tier: d.tier,
         last_state_change: d.recorded_at,
       })
     }
@@ -34,7 +34,7 @@ export function useSseConnection(): void {
         const drive = useStore.getState().drives[d.disk_id]
         if (drive) {
           useStore.getState().updateDrive({
-            id:               d.disk_id,
+            id: d.disk_id,
             wake_count_today: drive.wake_count_today + 1,
           })
         }

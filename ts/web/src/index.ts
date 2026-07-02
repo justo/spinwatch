@@ -26,7 +26,7 @@ if (probe) {
     process.exit(0)
   }
   process.on('SIGTERM', shutdown)
-  process.on('SIGINT',  shutdown)
+  process.on('SIGINT', shutdown)
   console.log(`spinwatch-web poller wired to probe: ${probe.describe()}`)
 } else {
   console.warn('PROBE_SOCKET / PROBE_TCP_URL not set — poll loop disabled (read-only mode)')
@@ -35,7 +35,7 @@ if (probe) {
 const auth = await initAuth()
 
 const app = new Hono()
-app.get('/health', c => c.text('ok'))
+app.get('/health', (c) => c.text('ok'))
 // Auth endpoints are public; everything else under /api requires a session
 // or API token (no-op when auth is disabled).
 app.route('/api/auth', authRoutes(auth))

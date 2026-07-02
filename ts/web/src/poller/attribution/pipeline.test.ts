@@ -29,10 +29,26 @@ describe('buildAttributions (golden)', () => {
 
   test('groups by identity, tallies reads/writes, stamps pool + confidence', () => {
     const events: ProbeEvent[] = [
-      ev({ process: 'smbd', pid: 100, op: 'write', at: new Date((WAKE_UNIX - 1) * 1000).toISOString() }),
-      ev({ process: 'smbd', pid: 100, op: 'read',  at: new Date((WAKE_UNIX - 5) * 1000).toISOString() }),
-      ev({ process: 'jellyfin', pid: 200, container_id: 'abc123', container_name: 'jellyfin',
-           op: 'read', at: new Date((WAKE_UNIX - 20) * 1000).toISOString() }),
+      ev({
+        process: 'smbd',
+        pid: 100,
+        op: 'write',
+        at: new Date((WAKE_UNIX - 1) * 1000).toISOString(),
+      }),
+      ev({
+        process: 'smbd',
+        pid: 100,
+        op: 'read',
+        at: new Date((WAKE_UNIX - 5) * 1000).toISOString(),
+      }),
+      ev({
+        process: 'jellyfin',
+        pid: 200,
+        container_id: 'abc123',
+        container_name: 'jellyfin',
+        op: 'read',
+        at: new Date((WAKE_UNIX - 20) * 1000).toISOString(),
+      }),
     ]
 
     const attrs = buildAttributions(events, WAKE, 30, 'tank')
@@ -51,11 +67,11 @@ describe('buildAttributions (golden)', () => {
         write_count: 1,
         first_event_at: WAKE_UNIX - 5,
         last_event_at: WAKE_UNIX - 1,
-        confidence: 'high',   // last event 1s before wake
+        confidence: 'high', // last event 1s before wake
         raw_process_name: 'smbd',
         enrichment_source: null,
         dataset: null,
-        is_primary: false,     // jellyfin touched the drive earlier
+        is_primary: false, // jellyfin touched the drive earlier
       },
       {
         process_name: 'jellyfin',
@@ -72,7 +88,7 @@ describe('buildAttributions (golden)', () => {
         raw_process_name: 'jellyfin',
         enrichment_source: null,
         dataset: null,
-        is_primary: true,      // earliest first_event_at among non-low
+        is_primary: true, // earliest first_event_at among non-low
       },
     ])
     expect(attrs[0]!.score!).toBeGreaterThan(attrs[1]!.score!) // smbd nearer the wake + wrote
@@ -80,13 +96,21 @@ describe('buildAttributions (golden)', () => {
 
   test('post-wake event caps at low confidence', () => {
     const attrs = buildAttributions(
-      [ev({ at: new Date((WAKE_UNIX + 3) * 1000).toISOString() })], WAKE, 30, 'tank')
+      [ev({ at: new Date((WAKE_UNIX + 3) * 1000).toISOString() })],
+      WAKE,
+      30,
+      'tank',
+    )
     expect(attrs[0]?.confidence).toBe('low')
   })
 
   test('events with no op tag count as writes (back-compat)', () => {
     const attrs = buildAttributions(
-      [{ process: 'rsync', pid: 9, path: '/mnt/tank/x', at: WAKE.toISOString() }], WAKE, 30, null)
+      [{ process: 'rsync', pid: 9, path: '/mnt/tank/x', at: WAKE.toISOString() }],
+      WAKE,
+      30,
+      null,
+    )
     expect(attrs[0]?.read_count).toBe(0)
     expect(attrs[0]?.write_count).toBe(1)
     expect(attrs[0]?.pool).toBeNull()
@@ -95,12 +119,12 @@ describe('buildAttributions (golden)', () => {
 
 describe('attributionConfidence', () => {
   const cases: [number, WakeAttribution_conf][] = [
-    [WAKE_UNIX - 1,  'high'],
-    [WAKE_UNIX - 2,  'high'],
-    [WAKE_UNIX - 3,  'medium'],
+    [WAKE_UNIX - 1, 'high'],
+    [WAKE_UNIX - 2, 'high'],
+    [WAKE_UNIX - 3, 'medium'],
     [WAKE_UNIX - 30, 'medium'],
     [WAKE_UNIX - 31, 'unknown'],
-    [WAKE_UNIX + 1,  'low'],
+    [WAKE_UNIX + 1, 'low'],
   ]
   type WakeAttribution_conf = 'high' | 'medium' | 'low' | 'unknown'
   for (const [lastEvent, want] of cases) {

@@ -14,10 +14,15 @@ export function selectPrimary(attrs: WakeAttribution[], _ctx?: PipelineContext):
   for (let i = 0; i < attrs.length; i++) {
     const a = attrs[i]!
     if (a.confidence === 'low') continue
-    if (primaryIdx === -1) { primaryIdx = i; continue }
+    if (primaryIdx === -1) {
+      primaryIdx = i
+      continue
+    }
     const best = attrs[primaryIdx]!
-    if (a.first_event_at < best.first_event_at ||
-        (a.first_event_at === best.first_event_at && (a.score ?? 0) > (best.score ?? 0))) {
+    if (
+      a.first_event_at < best.first_event_at ||
+      (a.first_event_at === best.first_event_at && (a.score ?? 0) > (best.score ?? 0))
+    ) {
       primaryIdx = i
     }
   }

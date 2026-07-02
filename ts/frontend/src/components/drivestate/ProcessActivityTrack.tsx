@@ -20,8 +20,8 @@ interface ProcessActivityTrackProps {
 
 export interface Placed {
   s: ActivitySession
-  left: number   // 0..1 of the window
-  width: number  // 0..1 of the window
+  left: number // 0..1 of the window
+  width: number // 0..1 of the window
   lane: number
 }
 
@@ -36,20 +36,22 @@ export function placeSessions(
 ): { placed: Placed[]; lanes: number } {
   const span = Math.max(1, now - windowStart)
   const ordered = [...sessions].sort((a, b) => a.started_at - b.started_at)
-  const laneEnds: number[] = []  // last ended_at placed in each lane
+  const laneEnds: number[] = [] // last ended_at placed in each lane
   const placed: Placed[] = []
 
   for (const s of ordered) {
     const start = Math.max(s.started_at, windowStart)
     const end = Math.min(s.ended_at, now)
     if (end < start) continue
-    let lane = laneEnds.findIndex(e => e <= start)
-    if (lane === -1) { lane = laneEnds.length; laneEnds.push(end) }
-    else laneEnds[lane] = end
+    let lane = laneEnds.findIndex((e) => e <= start)
+    if (lane === -1) {
+      lane = laneEnds.length
+      laneEnds.push(end)
+    } else laneEnds[lane] = end
     placed.push({
       s,
       left: (start - windowStart) / span,
-      width: Math.max((end - start) / span, 0.004),  // keep instants visible
+      width: Math.max((end - start) / span, 0.004), // keep instants visible
       lane,
     })
   }
@@ -75,7 +77,12 @@ function fmtDuration(seconds: number): string {
   return m ? `${h}h ${m}m` : `${h}h`
 }
 
-export function ProcessActivityTrack({ sessions, windowStart, now, laneHeight = 9 }: ProcessActivityTrackProps) {
+export function ProcessActivityTrack({
+  sessions,
+  windowStart,
+  now,
+  laneHeight = 9,
+}: ProcessActivityTrackProps) {
   const [hover, setHover] = useState<number | null>(null)
 
   const { placed, lanes } = useMemo(
@@ -86,14 +93,17 @@ export function ProcessActivityTrack({ sessions, windowStart, now, laneHeight = 
   if (placed.length === 0) return null
 
   return (
-    <div className="pat" style={{ position: 'relative', height: lanes * (laneHeight + 1), marginTop: 3 }}>
+    <div
+      className="pat"
+      style={{ position: 'relative', height: lanes * (laneHeight + 1), marginTop: 3 }}
+    >
       {placed.map((p, i) => {
         const hue = hueFor(`${p.s.process_name}\x1f${p.s.container_name}`)
         return (
           <div
             key={p.s.id}
             onMouseEnter={() => setHover(i)}
-            onMouseLeave={() => setHover(h => (h === i ? null : h))}
+            onMouseLeave={() => setHover((h) => (h === i ? null : h))}
             title={identityLabel(p.s)}
             style={{
               position: 'absolute',
@@ -119,8 +129,10 @@ export function ProcessActivityTrack({ sessions, windowStart, now, laneHeight = 
           }}
         >
           <b>{identityLabel(placed[hover]!.s)}</b>
-          {' · '}{fmtDuration(placed[hover]!.s.ended_at - placed[hover]!.s.started_at)} active
-          {' · '}{placed[hover]!.s.read_count}r/{placed[hover]!.s.write_count}w
+          {' · '}
+          {fmtDuration(placed[hover]!.s.ended_at - placed[hover]!.s.started_at)} active
+          {' · '}
+          {placed[hover]!.s.read_count}r/{placed[hover]!.s.write_count}w
           {placed[hover]!.s.open ? ' · live' : ''}
         </div>
       )}

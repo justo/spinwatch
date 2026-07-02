@@ -10,19 +10,19 @@ export type WakeAttribution = {
   container_id?: string | null
   container_name?: string | null
   pool?: string | null
-  source?: 'file' | 'zfs' | 'txg' | 'journal'   // which sensor produced it; defaults to 'file'
+  source?: 'file' | 'zfs' | 'txg' | 'journal' // which sensor produced it; defaults to 'file'
   read_count: number
   write_count: number
   first_event_at: number
   last_event_at: number
   confidence: 'high' | 'medium' | 'low' | 'unknown'
   // Provenance (#56) — why this attribution exists. All optional/nullable.
-  raw_process_name?: string | null   // comm as captured, before enrichment
-  enrichment_source?: string | null  // which enricher produced the identity
-  dataset?: string | null            // resolved ZFS dataset
-  detail?: string | null             // source-specific summary (txg bytes, journal line)
-  score?: number | null              // raw composite score behind the label
-  is_primary?: boolean               // chosen as the wake's primary cause
+  raw_process_name?: string | null // comm as captured, before enrichment
+  enrichment_source?: string | null // which enricher produced the identity
+  dataset?: string | null // resolved ZFS dataset
+  detail?: string | null // source-specific summary (txg bytes, journal line)
+  score?: number | null // raw composite score behind the label
+  is_primary?: boolean // chosen as the wake's primary cause
 }
 
 export function openDb(path: string): Database {
@@ -52,36 +52,41 @@ export function openMemoryDb(): Database {
 //   - Same pool, different device path → UPDATE device (path reassigned on reboot)
 //   - Different pool → close old membership, INSERT new one
 //   - Same pool and device → no-op
-export function registerDisk(db: Database, d: {
-  device: string
-  pool?: string | null
-  model?: string | null
-  serial?: string | null
-  label?: string | null
-  spec_id?: string | null
-}): number {
-  return (db.transaction(() => {
+export function registerDisk(
+  db: Database,
+  d: {
+    device: string
+    pool?: string | null
+    model?: string | null
+    serial?: string | null
+    label?: string | null
+    spec_id?: string | null
+  },
+): number {
+  return db.transaction(() => {
     let diskId: number | null = null
 
     // 1. Lookup by serial (stable across device-path changes)
     if (d.serial) {
-      const row = db.prepare('SELECT id FROM disks WHERE serial = ?').get(d.serial) as { id: number } | null
+      const row = db.prepare('SELECT id FROM disks WHERE serial = ?').get(d.serial) as {
+        id: number
+      } | null
       if (row) diskId = row.id
     }
 
     // 2. Fallback: lookup by current device path via active membership
     if (diskId === null) {
-      const row = db.prepare(
-        'SELECT disk_id FROM pool_memberships WHERE device = ? AND left_at IS NULL'
-      ).get(d.device) as { disk_id: number } | null
+      const row = db
+        .prepare('SELECT disk_id FROM pool_memberships WHERE device = ? AND left_at IS NULL')
+        .get(d.device) as { disk_id: number } | null
       if (row) diskId = row.disk_id
     }
 
     // 3. New disk — insert it
     if (diskId === null) {
-      const result = db.prepare(
-        'INSERT INTO disks (model, serial, spec_id, label) VALUES (?, ?, ?, ?)'
-      ).run(d.model ?? null, d.serial ?? null, d.spec_id ?? 'generic', d.label ?? null)
+      const result = db
+        .prepare('INSERT INTO disks (model, serial, spec_id, label) VALUES (?, ?, ?, ?)')
+        .run(d.model ?? null, d.serial ?? null, d.spec_id ?? 'generic', d.label ?? null)
       diskId = Number(result.lastInsertRowid)
     } else {
       // Update mutable metadata only when caller provides a value (COALESCE keeps existing on null)
@@ -96,36 +101,54 @@ export function registerDisk(db: Database, d: {
 
     // 4. Manage pool membership
     const pool = d.pool ?? ''
-    const existing = db.prepare(
-      'SELECT id, device, pool FROM pool_memberships WHERE disk_id = ? AND left_at IS NULL'
-    ).get(diskId) as { id: number; device: string; pool: string } | null
+    const existing = db
+      .prepare(
+        'SELECT id, device, pool FROM pool_memberships WHERE disk_id = ? AND left_at IS NULL',
+      )
+      .get(diskId) as { id: number; device: string; pool: string } | null
 
     if (!existing) {
-      db.prepare('INSERT INTO pool_memberships (disk_id, pool, device) VALUES (?, ?, ?)').run(diskId, pool, d.device)
+      db.prepare('INSERT INTO pool_memberships (disk_id, pool, device) VALUES (?, ?, ?)').run(
+        diskId,
+        pool,
+        d.device,
+      )
     } else if (existing.pool !== pool) {
       const now = Math.floor(Date.now() / 1000)
       db.prepare('UPDATE pool_memberships SET left_at = ? WHERE id = ?').run(now, existing.id)
-      db.prepare('INSERT INTO pool_memberships (disk_id, pool, device) VALUES (?, ?, ?)').run(diskId, pool, d.device)
+      db.prepare('INSERT INTO pool_memberships (disk_id, pool, device) VALUES (?, ?, ?)').run(
+        diskId,
+        pool,
+        d.device,
+      )
     } else if (existing.device !== d.device) {
       db.prepare('UPDATE pool_memberships SET device = ? WHERE id = ?').run(d.device, existing.id)
     }
 
     return diskId
-  }))()
+  })()
 }
 
 // getDiskIdByDevice returns the disk_id for the disk currently at the given device path.
 export function getDiskIdByDevice(db: Database, device: string): number | null {
-  const row = db.prepare(
-    'SELECT disk_id FROM pool_memberships WHERE device = ? AND left_at IS NULL'
-  ).get(device) as { disk_id: number } | null
+  const row = db
+    .prepare('SELECT disk_id FROM pool_memberships WHERE device = ? AND left_at IS NULL')
+    .get(device) as { disk_id: number } | null
   return row ? row.disk_id : null
 }
 
-export function insertState(db: Database, device: string, rawState: string, tier: Tier, ts: number): number {
+export function insertState(
+  db: Database,
+  device: string,
+  rawState: string,
+  tier: Tier,
+  ts: number,
+): number {
   const diskId = getDiskIdByDevice(db, device)
   if (diskId === null) throw new Error(`unknown device: ${device}`)
-  db.prepare('INSERT INTO disk_states (disk_id, raw_state, tier, recorded_at) VALUES (?, ?, ?, ?)').run(diskId, rawState, tier, ts)
+  db.prepare(
+    'INSERT INTO disk_states (disk_id, raw_state, tier, recorded_at) VALUES (?, ?, ?, ?)',
+  ).run(diskId, rawState, tier, ts)
   return diskId
 }
 
@@ -141,20 +164,22 @@ export type WakeMember = {
 // event.
 //
 // `device` (single-drive form) is accepted as sugar for `disks: [{ device }]`.
-export function insertWake(db: Database, payload: {
-  pool?: string | null
-  woken_at?: number
-  disks?: WakeMember[]
-  attributions?: WakeAttribution[]
-  // Single-drive convenience form (equivalent to disks: [{ device }]).
-  device?: string
-}): { diskIds: number[]; wokenAt: number; wakeEventId: number } {
-  const members: WakeMember[] = payload.disks ?? (payload.device
-    ? [{ device: payload.device }]
-    : [])
+export function insertWake(
+  db: Database,
+  payload: {
+    pool?: string | null
+    woken_at?: number
+    disks?: WakeMember[]
+    attributions?: WakeAttribution[]
+    // Single-drive convenience form (equivalent to disks: [{ device }]).
+    device?: string
+  },
+): { diskIds: number[]; wokenAt: number; wakeEventId: number } {
+  const members: WakeMember[] =
+    payload.disks ?? (payload.device ? [{ device: payload.device }] : [])
   if (members.length === 0) throw new Error('insertWake: no member disks')
 
-  const resolved = members.map(m => {
+  const resolved = members.map((m) => {
     const diskId = getDiskIdByDevice(db, m.device)
     if (diskId === null) throw new Error(`unknown device: ${m.device}`)
     return { ...m, diskId }
@@ -162,13 +187,13 @@ export function insertWake(db: Database, payload: {
 
   return db.transaction(() => {
     const wokenAt = payload.woken_at ?? Math.floor(Date.now() / 1000)
-    const result = db.prepare(
-      'INSERT INTO wake_events (woken_at, pool) VALUES (?, ?)'
-    ).run(wokenAt, payload.pool ?? '')
+    const result = db
+      .prepare('INSERT INTO wake_events (woken_at, pool) VALUES (?, ?)')
+      .run(wokenAt, payload.pool ?? '')
     const wakeEventId = Number(result.lastInsertRowid)
 
     const memberStmt = db.prepare(
-      'INSERT INTO wake_event_disks (wake_event_id, disk_id) VALUES (?, ?)'
+      'INSERT INTO wake_event_disks (wake_event_id, disk_id) VALUES (?, ?)',
     )
     for (const m of resolved) {
       memberStmt.run(wakeEventId, m.diskId)
@@ -184,16 +209,28 @@ export function insertWake(db: Database, payload: {
       `)
       for (const a of payload.attributions) {
         stmt.run(
-          wakeEventId, a.process_name, a.pid ?? null, a.container_id ?? null,
-          a.container_name ?? null, a.pool ?? null, a.source ?? 'file',
-          a.read_count, a.write_count,
-          a.first_event_at, a.last_event_at, a.confidence,
-          a.raw_process_name ?? null, a.enrichment_source ?? null, a.dataset ?? null,
-          a.detail ?? null, a.score ?? null, a.is_primary ? 1 : 0,
+          wakeEventId,
+          a.process_name,
+          a.pid ?? null,
+          a.container_id ?? null,
+          a.container_name ?? null,
+          a.pool ?? null,
+          a.source ?? 'file',
+          a.read_count,
+          a.write_count,
+          a.first_event_at,
+          a.last_event_at,
+          a.confidence,
+          a.raw_process_name ?? null,
+          a.enrichment_source ?? null,
+          a.dataset ?? null,
+          a.detail ?? null,
+          a.score ?? null,
+          a.is_primary ? 1 : 0,
         )
       }
     }
-    return { diskIds: resolved.map(m => m.diskId), wokenAt, wakeEventId }
+    return { diskIds: resolved.map((m) => m.diskId), wokenAt, wakeEventId }
   })()
 }
 
@@ -214,14 +251,16 @@ export type SessionRow = {
   started_at: number
   last_seen_at: number
   ended_at: number | null
-  effective_end: number   // ended_at ?? last_seen_at — when coverage actually ends
+  effective_end: number // ended_at ?? last_seen_at — when coverage actually ends
 }
 
 // startSession opens a coverage session and returns its id.
 export function startSession(db: Database): number {
-  const r = db.prepare(
-    'INSERT INTO daemon_sessions (started_at, last_seen_at) VALUES (unixepoch(), unixepoch())'
-  ).run()
+  const r = db
+    .prepare(
+      'INSERT INTO daemon_sessions (started_at, last_seen_at) VALUES (unixepoch(), unixepoch())',
+    )
+    .run()
   return Number(r.lastInsertRowid)
 }
 
@@ -233,7 +272,9 @@ export function touchSession(db: Database, id: number): void {
 
 // endSession stamps a precise ended_at on graceful shutdown.
 export function endSession(db: Database, id: number): void {
-  db.prepare('UPDATE daemon_sessions SET ended_at = unixepoch(), last_seen_at = unixepoch() WHERE id = ?').run(id)
+  db.prepare(
+    'UPDATE daemon_sessions SET ended_at = unixepoch(), last_seen_at = unixepoch() WHERE id = ?',
+  ).run(id)
 }
 
 // pruneRetention deletes time-series rows older than `retentionDays`, the
@@ -257,8 +298,11 @@ export function pruneRetention(
     // Count wake_events explicitly rather than via `.changes`: a wake's member
     // rows (wake_event_disks) and attributions cascade-delete, and bun's
     // `.changes` includes those cascaded rows — which would overcount wakes.
-    const wakes = (db.prepare('SELECT COUNT(*) AS n FROM wake_events WHERE woken_at < ?')
-      .get(cutoff) as { n: number }).n
+    const wakes = (
+      db.prepare('SELECT COUNT(*) AS n FROM wake_events WHERE woken_at < ?').get(cutoff) as {
+        n: number
+      }
+    ).n
     db.prepare('DELETE FROM wake_events WHERE woken_at < ?').run(cutoff)
     return { states: Number(states), wakes: Number(wakes) }
   })()
@@ -314,15 +358,29 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
     for (const s of sessions) {
       if (s.id === null) {
         const r = insert.run(
-          s.process_name, s.container_id, s.container_name, s.pool, s.dataset,
-          s.started_at, s.ended_at, s.read_count, s.write_count, s.sample_count,
-          s.active_seconds, s.open ? 1 : 0,
+          s.process_name,
+          s.container_id,
+          s.container_name,
+          s.pool,
+          s.dataset,
+          s.started_at,
+          s.ended_at,
+          s.read_count,
+          s.write_count,
+          s.sample_count,
+          s.active_seconds,
+          s.open ? 1 : 0,
         )
         s.id = Number(r.lastInsertRowid)
       } else {
         update.run(
-          s.ended_at, s.read_count, s.write_count,
-          s.sample_count, s.active_seconds, s.open ? 1 : 0, s.id,
+          s.ended_at,
+          s.read_count,
+          s.write_count,
+          s.sample_count,
+          s.active_seconds,
+          s.open ? 1 : 0,
+          s.id,
         )
       }
     }
@@ -352,10 +410,14 @@ export function pruneIoSessions(
 
 export function getConfig(db: Database): Record<string, string> {
   const rows = db.prepare('SELECT key, value FROM config').all() as { key: string; value: string }[]
-  return Object.fromEntries(rows.map(r => [r.key, r.value]))
+  return Object.fromEntries(rows.map((r) => [r.key, r.value]))
 }
 
 // getWatchedDevices returns device paths of all disks with an active pool membership.
 export function getWatchedDevices(db: Database): string[] {
-  return (db.prepare('SELECT device FROM pool_memberships WHERE left_at IS NULL').all() as { device: string }[]).map(r => r.device)
+  return (
+    db.prepare('SELECT device FROM pool_memberships WHERE left_at IS NULL').all() as {
+      device: string
+    }[]
+  ).map((r) => r.device)
 }

@@ -10,22 +10,22 @@ import type { NormalizedEvent, PipelineContext } from '../pipeline'
 import { resolveDataset } from '../dataset'
 
 export function normalize(events: ProbeEvent[], ctx: PipelineContext): NormalizedEvent[] {
-  return events.map(e => ({
-    process:       e.process,
-    rawProcess:    e.process,
-    pid:           e.pid,
-    containerId:   e.container_id   ?? '',
+  return events.map((e) => ({
+    process: e.process,
+    rawProcess: e.process,
+    pid: e.pid,
+    containerId: e.container_id ?? '',
     containerName: e.container_name ?? '',
-    path:          e.path,
+    path: e.path,
     // Events from probes that predate op tagging count as writes — the only op
     // they could observe.
-    op:            e.op === 'read' ? 'read' : 'write',
-    atUnix:        Math.floor(new Date(e.at).getTime() / 1000),
-    dataset:       resolveDataset(e.path, ctx.mountTable),
-    commandLine:   e.command_line   ?? '',
-    parentPid:     e.parent_pid     ?? 0,
+    op: e.op === 'read' ? 'read' : 'write',
+    atUnix: Math.floor(new Date(e.at).getTime() / 1000),
+    dataset: resolveDataset(e.path, ctx.mountTable),
+    commandLine: e.command_line ?? '',
+    parentPid: e.parent_pid ?? 0,
     parentProcess: e.parent_process ?? '',
-    userId:        e.user_id ?? null,
-    runtime:       e.runtime ?? '',
+    userId: e.user_id ?? null,
+    runtime: e.runtime ?? '',
   }))
 }
