@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useShallow } from 'zustand/shallow';
 import { useStore, selectAlerts } from '../store';
 import { api, type AlertSeverity } from '../api';
 
@@ -51,7 +52,7 @@ function ago(unixSeconds: number): string {
 }
 
 export function AlertList() {
-	const alerts = useStore(selectAlerts);
+	const alerts = useStore(useShallow(selectAlerts));
 
 	useEffect(() => {
 		useStore
