@@ -96,7 +96,7 @@ func (r *Runner) applyPaths(fd int, paths []string) {
 	if marked > 0 {
 		// Keep INFO to a one-line summary; the full watch-path list (can be
 		// ~150 multi-KB entries) only goes to DEBUG.
-		r.log.Info("fanotify watching", "marked", marked, "paths", len(paths))
+		r.log.Info("fanotify watching", "marked", marked, "path_count", len(paths))
 		r.log.Debug("fanotify watch paths", "paths", paths)
 	}
 }
