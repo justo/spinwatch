@@ -1,5 +1,6 @@
 {
   "name": "@spinwatch/web",
+  "license": "GPL-3.0-or-later",
   "module": "index.ts",
   "type": "module",
   "private": true,
@@ -13,6 +14,6 @@
   "dependencies": {
     "@spinwatch/hdddb": "workspace:*",
     "@spinwatch/shared": "workspace:*",
-    "hono": "^4.12.15"
+    "hono": "^4.12.27"
   }
 }

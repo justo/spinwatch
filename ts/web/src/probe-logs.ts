@@ -37,14 +37,28 @@ export function logFilesOldestFirst(logDir: string): string[] {
   return [base + '.3', base + '.2', base + '.1', base].filter(f => existsSync(f))
 }
 
+// Does an entry's message or any attribute value contain `needle` (lowercased)?
+// Mirrors the substring search the log page previously did client-side, now run
+// server-side so it spans the full rotated history rather than a loaded window.
+function matchesSearch(entry: LogEntry, needle: string): boolean {
+  if (entry.msg.toLowerCase().includes(needle)) return true
+  if (entry.attrs) {
+    for (const v of Object.values(entry.attrs)) {
+      if (String(v).toLowerCase().includes(needle)) return true
+    }
+  }
+  return false
+}
+
 // Read up to `limit` entries newest-first across the rotated files, applying the
-// cursor (`before`, exclusive Unix ms) and optional level filter. `has_more`
-// signals another page is available.
+// cursor (`before`, exclusive Unix ms) and optional level/search filters.
+// `has_more` signals another page is available.
 export async function readLogEntries(
   logDir: string,
-  opts: { limit: number; before: number | null; level: string | null },
+  opts: { limit: number; before: number | null; level: string | null; search?: string | null },
 ): Promise<{ entries: LogEntry[]; has_more: boolean }> {
   const { limit, before, level } = opts
+  const needle = opts.search ? opts.search.toLowerCase() : null
   const results: LogEntry[] = []
   let done = false
 
@@ -59,6 +73,7 @@ export async function readLogEntries(
       if (!entry) continue
       if (before !== null && entry.time >= before) continue
       if (level && entry.level.toLowerCase() !== level) continue
+      if (needle && !matchesSearch(entry, needle)) continue
       results.push(entry)
       if (results.length > limit) { done = true; break }
     }

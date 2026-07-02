@@ -6,17 +6,21 @@ export function logsRoutes() {
 
   // Probe log files — read newest-first with cursor-based pagination.
   // Response: { entries: LogEntry[], has_more: boolean }
-  // Query params: limit (default 100, max 500), before (Unix ms, exclusive), level (filter)
+  // Query params: limit (default 100, max 5000), before (Unix ms, exclusive),
+  // level (filter), search (substring over msg + attr values). level/search are
+  // applied across the full rotated history, so rare levels and old matches are
+  // reachable without the client loading everything.
   app.get('/probe/logs', async c => {
     const logDir = process.env.LOG_DIR ?? ''
     if (!logDir) return c.json({ entries: [], has_more: false })
 
-    const limit = Math.min(parseInt(c.req.query('limit') ?? '100', 10) || 100, 500)
+    const limit = Math.min(parseInt(c.req.query('limit') ?? '100', 10) || 100, 5000)
     const beforeRaw = c.req.query('before')
     const before = beforeRaw ? parseInt(beforeRaw, 10) : null
     const level = c.req.query('level')?.toLowerCase() || null
+    const search = c.req.query('search') || null
 
-    return c.json(await readLogEntries(logDir, { limit, before, level }))
+    return c.json(await readLogEntries(logDir, { limit, before, level, search }))
   })
 
   // Raw log download — concatenates every probe log file (rotated backups oldest
