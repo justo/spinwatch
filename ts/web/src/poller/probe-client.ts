@@ -8,235 +8,227 @@
 // and not crash the loop on a single error.
 
 export type Drive = {
-  device: string
-  pool?: string
-  model: string
-  serial: string
-  state: string
-}
+	device: string;
+	pool?: string;
+	model: string;
+	serial: string;
+	state: string;
+};
 
 export type ProbeEvent = {
-  process: string
-  pid: number
-  container_id?: string
-  container_name?: string
-  path: string
-  op?: 'read' | 'write'  // absent on probes that predate op tagging
-  at: string  // RFC3339 timestamp from Go time.Time
-  // Enrichment signals (#53) — all optional/best-effort, absent on older probes.
-  command_line?: string
-  parent_pid?: number
-  parent_process?: string
-  user_id?: number
-  cgroup_path?: string
-  runtime?: string
-}
+	process: string;
+	pid: number;
+	container_id?: string;
+	container_name?: string;
+	path: string;
+	op?: 'read' | 'write'; // absent on probes that predate op tagging
+	at: string; // RFC3339 timestamp from Go time.Time
+	// Enrichment signals (#53) — all optional/best-effort, absent on older probes.
+	command_line?: string;
+	parent_pid?: number;
+	parent_process?: string;
+	user_id?: number;
+	cgroup_path?: string;
+	runtime?: string;
+};
 
 export type ProbeHealth = {
-  ok: boolean
-  watch_paths: string[]
-  mount_table?: Record<string, string>  // mountpoint → ZFS dataset
-  event_buffer_size: number
-  event_buffer_capacity: number
-  dropped_events?: number  // lifetime buffer-overflow count; absent on older probes
-  monitored_devices: string[]
-}
+	ok: boolean;
+	watch_paths: string[];
+	mount_table?: Record<string, string>; // mountpoint → ZFS dataset
+	event_buffer_size: number;
+	event_buffer_capacity: number;
+	dropped_events?: number; // lifetime buffer-overflow count; absent on older probes
+	monitored_devices: string[];
+};
 
 // DrainResult is the envelope returned by /events/drain: the events newer than
 // the requested cursor, the next cursor to pass, and the lifetime drop count.
 export type DrainResult = {
-  events: ProbeEvent[]
-  next_seq: number
-  dropped: number
-}
+	events: ProbeEvent[];
+	next_seq: number;
+	dropped: number;
+};
 
 // ZfsActivity is one observation of a ZFS maintenance task running on a pool.
 export type ZfsActivity = {
-  pool: string
-  kind: 'scrub' | 'resilver' | 'trim'
-  at: string  // RFC3339
-}
+	pool: string;
+	kind: 'scrub' | 'resilver' | 'trim';
+	at: string; // RFC3339
+};
 
 // TxgSample is one committed ZFS transaction group that flushed dirty (pending-
 // write) data — evidence that a write flush, not an external poll, woke a drive.
 export type TxgSample = {
-  pool: string
-  txg: number
-  ndirty: number    // bytes of dirty data the txg flushed
-  nwritten: number  // bytes written committing it
-  at: string        // RFC3339 (wall-clock sample time, not the txg's monotonic birth)
-}
+	pool: string;
+	txg: number;
+	ndirty: number; // bytes of dirty data the txg flushed
+	nwritten: number; // bytes written committing it
+	at: string; // RFC3339 (wall-clock sample time, not the txg's monotonic birth)
+};
 
 // JournalEntry is one host-daemon journal record correlated to a wake window
 // (smartd, middlewared, zed, smbd, …) — a wake source with no userspace file op.
 export type JournalEntry = {
-  at: string       // RFC3339
-  unit: string     // systemd unit, e.g. "smartd.service"
-  comm: string     // process name (falls back to syslog identifier)
-  pid: number
-  message: string
-}
+	at: string; // RFC3339
+	unit: string; // systemd unit, e.g. "smartd.service"
+	comm: string; // process name (falls back to syslog identifier)
+	pid: number;
+	message: string;
+};
 
 export type ProbeClientOptions =
-  | { socket: string;  tcpUrl?: never;  apiKey?: never;  timeoutMs?: number }
-  | { socket?: never;  tcpUrl: string;  apiKey?: string; timeoutMs?: number }
+	| { socket: string; tcpUrl?: never; apiKey?: never; timeoutMs?: number }
+	| { socket?: never; tcpUrl: string; apiKey?: string; timeoutMs?: number };
 
 export class ProbeClient {
-  private readonly socket?: string
-  private readonly tcpUrl?: string
-  private readonly apiKey?: string
-  private readonly timeoutMs: number
+	private readonly socket?: string;
+	private readonly tcpUrl?: string;
+	private readonly apiKey?: string;
+	private readonly timeoutMs: number;
 
-  constructor(opts: ProbeClientOptions) {
-    this.socket    = opts.socket
-    this.tcpUrl    = opts.tcpUrl
-    this.apiKey    = opts.apiKey
-    this.timeoutMs = opts.timeoutMs ?? 5_000
-  }
+	constructor(opts: ProbeClientOptions) {
+		this.socket = opts.socket;
+		this.tcpUrl = opts.tcpUrl;
+		this.apiKey = opts.apiKey;
+		this.timeoutMs = opts.timeoutMs ?? 5_000;
+	}
 
-  describe(): string {
-    return this.socket ? `unix:${this.socket}` : `tcp:${this.tcpUrl}`
-  }
+	describe(): string {
+		return this.socket ? `unix:${this.socket}` : `tcp:${this.tcpUrl}`;
+	}
 
-  async drives(signal?: AbortSignal): Promise<Drive[]> {
-    return this.get<Drive[]>('/drives', undefined, signal)
-  }
+	async drives(signal?: AbortSignal): Promise<Drive[]> {
+		return this.get<Drive[]>('/drives', undefined, signal);
+	}
 
-  async health(signal?: AbortSignal): Promise<ProbeHealth> {
-    return this.get<ProbeHealth>('/health', undefined, signal)
-  }
+	async health(signal?: AbortSignal): Promise<ProbeHealth> {
+		return this.get<ProbeHealth>('/health', undefined, signal);
+	}
 
-  async eventsQuery(
-    wokenAtUnix: number,
-    windowSeconds: number,
-    paths: string[],
-    signal?: AbortSignal,
-  ): Promise<ProbeEvent[]> {
-    const params = new URLSearchParams()
-    params.set('woken_at', String(wokenAtUnix))
-    params.set('window_seconds', String(windowSeconds))
-    for (const p of paths) params.append('paths', p)
-    return this.get<ProbeEvent[]>('/events/query', params, signal)
-  }
+	async eventsQuery(
+		wokenAtUnix: number,
+		windowSeconds: number,
+		paths: string[],
+		signal?: AbortSignal,
+	): Promise<ProbeEvent[]> {
+		const params = new URLSearchParams();
+		params.set('woken_at', String(wokenAtUnix));
+		params.set('window_seconds', String(windowSeconds));
+		for (const p of paths) params.append('paths', p);
+		return this.get<ProbeEvent[]>('/events/query', params, signal);
+	}
 
-  // eventsDrain reads buffered events with seq greater than sinceSeq, for
-  // wake-independent continuous attribution. The caller persists next_seq and
-  // passes it on the following call so events are read exactly once. `paths`
-  // constrains results to the watch list (same guard as /events/query).
-  async eventsDrain(
-    sinceSeq: number,
-    paths: string[],
-    signal?: AbortSignal,
-  ): Promise<DrainResult> {
-    const params = new URLSearchParams()
-    params.set('since_seq', String(sinceSeq))
-    for (const p of paths) params.append('paths', p)
-    return this.get<DrainResult>('/events/drain', params, signal)
-  }
+	// eventsDrain reads buffered events with seq greater than sinceSeq, for
+	// wake-independent continuous attribution. The caller persists next_seq and
+	// passes it on the following call so events are read exactly once. `paths`
+	// constrains results to the watch list (same guard as /events/query).
+	async eventsDrain(sinceSeq: number, paths: string[], signal?: AbortSignal): Promise<DrainResult> {
+		const params = new URLSearchParams();
+		params.set('since_seq', String(sinceSeq));
+		for (const p of paths) params.append('paths', p);
+		return this.get<DrainResult>('/events/drain', params, signal);
+	}
 
-  async zfsActivity(
-    wokenAtUnix: number,
-    windowSeconds: number,
-    pool: string | null,
-    signal?: AbortSignal,
-  ): Promise<ZfsActivity[]> {
-    const params = new URLSearchParams()
-    params.set('woken_at', String(wokenAtUnix))
-    params.set('window_seconds', String(windowSeconds))
-    if (pool) params.set('pool', pool)
-    return this.get<ZfsActivity[]>('/zfs/activity', params, signal)
-  }
+	async zfsActivity(
+		wokenAtUnix: number,
+		windowSeconds: number,
+		pool: string | null,
+		signal?: AbortSignal,
+	): Promise<ZfsActivity[]> {
+		const params = new URLSearchParams();
+		params.set('woken_at', String(wokenAtUnix));
+		params.set('window_seconds', String(windowSeconds));
+		if (pool) params.set('pool', pool);
+		return this.get<ZfsActivity[]>('/zfs/activity', params, signal);
+	}
 
-  // zfsTxgs asks the probe for committed ZFS txg syncs that flushed dirty data
-  // in the wake window for a pool. Pool-scoped, like zfsActivity.
-  async zfsTxgs(
-    wokenAtUnix: number,
-    windowSeconds: number,
-    pool: string | null,
-    signal?: AbortSignal,
-  ): Promise<TxgSample[]> {
-    const params = new URLSearchParams()
-    params.set('woken_at', String(wokenAtUnix))
-    params.set('window_seconds', String(windowSeconds))
-    if (pool) params.set('pool', pool)
-    return this.get<TxgSample[]>('/zfs/txgs', params, signal)
-  }
+	// zfsTxgs asks the probe for committed ZFS txg syncs that flushed dirty data
+	// in the wake window for a pool. Pool-scoped, like zfsActivity.
+	async zfsTxgs(
+		wokenAtUnix: number,
+		windowSeconds: number,
+		pool: string | null,
+		signal?: AbortSignal,
+	): Promise<TxgSample[]> {
+		const params = new URLSearchParams();
+		params.set('woken_at', String(wokenAtUnix));
+		params.set('window_seconds', String(windowSeconds));
+		if (pool) params.set('pool', pool);
+		return this.get<TxgSample[]>('/zfs/txgs', params, signal);
+	}
 
-  // journalEntries asks the probe for host-daemon journal lines in the wake
-  // window. Host-wide (not pool-scoped): journald has no notion of a ZFS pool.
-  async journalEntries(
-    wokenAtUnix: number,
-    windowSeconds: number,
-    signal?: AbortSignal,
-  ): Promise<JournalEntry[]> {
-    const params = new URLSearchParams()
-    params.set('woken_at', String(wokenAtUnix))
-    params.set('window_seconds', String(windowSeconds))
-    return this.get<JournalEntry[]>('/journal/query', params, signal)
-  }
+	// journalEntries asks the probe for host-daemon journal lines in the wake
+	// window. Host-wide (not pool-scoped): journald has no notion of a ZFS pool.
+	async journalEntries(wokenAtUnix: number, windowSeconds: number, signal?: AbortSignal): Promise<JournalEntry[]> {
+		const params = new URLSearchParams();
+		params.set('woken_at', String(wokenAtUnix));
+		params.set('window_seconds', String(windowSeconds));
+		return this.get<JournalEntry[]>('/journal/query', params, signal);
+	}
 
-  async sleep(device: string, signal?: AbortSignal): Promise<void> {
-    await this.post('/sleep', new URLSearchParams({ device }), signal)
-  }
+	async sleep(device: string, signal?: AbortSignal): Promise<void> {
+		await this.post('/sleep', new URLSearchParams({ device }), signal);
+	}
 
-  private async get<T>(path: string, query?: URLSearchParams, signal?: AbortSignal): Promise<T> {
-    const q   = query && query.toString() ? `?${query.toString()}` : ''
-    const url = this.socket ? `http://unix${path}${q}` : `${this.tcpUrl}${path}${q}`
+	private async get<T>(path: string, query?: URLSearchParams, signal?: AbortSignal): Promise<T> {
+		const q = query && query.toString() ? `?${query.toString()}` : '';
+		const url = this.socket ? `http://unix${path}${q}` : `${this.tcpUrl}${path}${q}`;
 
-    const ac = new AbortController()
-    const timer = setTimeout(() => ac.abort(), this.timeoutMs)
-    signal?.addEventListener('abort', () => ac.abort(), { once: true })
+		const ac = new AbortController();
+		const timer = setTimeout(() => ac.abort(), this.timeoutMs);
+		signal?.addEventListener('abort', () => ac.abort(), { once: true });
 
-    try {
-      const init: RequestInit & { unix?: string } = { signal: ac.signal }
-      if (this.socket) init.unix = this.socket
-      if (this.tcpUrl && this.apiKey) {
-        init.headers = { 'X-API-Key': this.apiKey }
-      }
-      // @ts-ignore — Bun-specific unix socket option on fetch init
-      const resp = await fetch(url, init)
-      if (!resp.ok) {
-        const body = await resp.text().catch(() => '')
-        throw new Error(`probe ${path}: status ${resp.status}${body ? ` — ${body.trim()}` : ''}`)
-      }
-      return (await resp.json()) as T
-    } finally {
-      clearTimeout(timer)
-    }
-  }
+		try {
+			const init: RequestInit & { unix?: string } = { signal: ac.signal };
+			if (this.socket) init.unix = this.socket;
+			if (this.tcpUrl && this.apiKey) {
+				init.headers = { 'X-API-Key': this.apiKey };
+			}
+			// @ts-ignore — Bun-specific unix socket option on fetch init
+			const resp = await fetch(url, init);
+			if (!resp.ok) {
+				const body = await resp.text().catch(() => '');
+				throw new Error(`probe ${path}: status ${resp.status}${body ? ` — ${body.trim()}` : ''}`);
+			}
+			return (await resp.json()) as T;
+		} finally {
+			clearTimeout(timer);
+		}
+	}
 
-  private async post(path: string, query?: URLSearchParams, signal?: AbortSignal): Promise<void> {
-    const q   = query?.toString() ? `?${query.toString()}` : ''
-    const url = this.socket ? `http://unix${path}${q}` : `${this.tcpUrl}${path}${q}`
+	private async post(path: string, query?: URLSearchParams, signal?: AbortSignal): Promise<void> {
+		const q = query?.toString() ? `?${query.toString()}` : '';
+		const url = this.socket ? `http://unix${path}${q}` : `${this.tcpUrl}${path}${q}`;
 
-    const ac = new AbortController()
-    const timer = setTimeout(() => ac.abort(), this.timeoutMs)
-    signal?.addEventListener('abort', () => ac.abort(), { once: true })
+		const ac = new AbortController();
+		const timer = setTimeout(() => ac.abort(), this.timeoutMs);
+		signal?.addEventListener('abort', () => ac.abort(), { once: true });
 
-    try {
-      const init: RequestInit & { unix?: string } = { method: 'POST', signal: ac.signal }
-      if (this.socket) init.unix = this.socket
-      if (this.tcpUrl && this.apiKey) init.headers = { 'X-API-Key': this.apiKey }
-      // @ts-ignore — Bun-specific unix socket option on fetch init
-      const resp = await fetch(url, init)
-      if (!resp.ok) {
-        const body = await resp.text().catch(() => '')
-        throw new Error(`probe ${path}: status ${resp.status}${body ? ` — ${body.trim()}` : ''}`)
-      }
-    } finally {
-      clearTimeout(timer)
-    }
-  }
+		try {
+			const init: RequestInit & { unix?: string } = { method: 'POST', signal: ac.signal };
+			if (this.socket) init.unix = this.socket;
+			if (this.tcpUrl && this.apiKey) init.headers = { 'X-API-Key': this.apiKey };
+			// @ts-ignore — Bun-specific unix socket option on fetch init
+			const resp = await fetch(url, init);
+			if (!resp.ok) {
+				const body = await resp.text().catch(() => '');
+				throw new Error(`probe ${path}: status ${resp.status}${body ? ` — ${body.trim()}` : ''}`);
+			}
+		} finally {
+			clearTimeout(timer);
+		}
+	}
 }
 
 // fromEnv constructs a ProbeClient from PROBE_SOCKET or PROBE_TCP_URL+PROBE_API_KEY.
 // Returns null if neither is configured (caller decides whether to error or skip).
 export function probeClientFromEnv(env: NodeJS.ProcessEnv = process.env): ProbeClient | null {
-  if (env.PROBE_SOCKET) {
-    return new ProbeClient({ socket: env.PROBE_SOCKET })
-  }
-  if (env.PROBE_TCP_URL) {
-    return new ProbeClient({ tcpUrl: env.PROBE_TCP_URL, apiKey: env.PROBE_API_KEY })
-  }
-  return null
+	if (env.PROBE_SOCKET) {
+		return new ProbeClient({ socket: env.PROBE_SOCKET });
+	}
+	if (env.PROBE_TCP_URL) {
+		return new ProbeClient({ tcpUrl: env.PROBE_TCP_URL, apiKey: env.PROBE_API_KEY });
+	}
+	return null;
 }

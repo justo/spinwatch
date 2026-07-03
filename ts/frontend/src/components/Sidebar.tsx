@@ -1,138 +1,160 @@
-import { NavLink } from 'react-router-dom'
-import { useDaemonStatus } from '../hooks/useDaemonStatus'
-import { useSystemInfo } from '../hooks/useSystemInfo'
-import { useAuth } from '../hooks/useAuth'
+import { NavLink } from 'react-router-dom';
+import { useDaemonStatus } from '../hooks/useDaemonStatus';
+import { useSystemInfo } from '../hooks/useSystemInfo';
+import { useAuth } from '../hooks/useAuth';
 
-type IconName = 'dashboard' | 'drives' | 'timeline' | 'settings' | 'logs' | 'debug'
+type IconName = 'dashboard' | 'drives' | 'timeline' | 'settings' | 'logs' | 'debug';
 
 interface NavEntry {
-  to: string
-  label: string
-  icon: IconName
-  end?: boolean
+	to: string;
+	label: string;
+	icon: IconName;
+	end?: boolean;
 }
 
 interface SidebarProps {
-  /** Whether the off-canvas drawer is open (mobile only; ignored at desktop widths). */
-  open?: boolean
-  /** Called when a nav link is followed, so the parent can close the mobile drawer. */
-  onNavigate?: () => void
+	/** Whether the off-canvas drawer is open (mobile only; ignored at desktop widths). */
+	open?: boolean;
+	/** Called when a nav link is followed, so the parent can close the mobile drawer. */
+	onNavigate?: () => void;
 }
 
 const MAIN_NAV: NavEntry[] = [
-  { to: '/',         label: 'Dashboard', icon: 'dashboard', end: true },
-  { to: '/drives',   label: 'Drives',    icon: 'drives'   },
-  { to: '/timeline', label: 'Timeline',  icon: 'timeline' },
-  { to: '/settings', label: 'Settings',  icon: 'settings' },
-]
+	{ to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
+	{ to: '/drives', label: 'Drives', icon: 'drives' },
+	{ to: '/timeline', label: 'Timeline', icon: 'timeline' },
+	{ to: '/settings', label: 'Settings', icon: 'settings' },
+];
 
-const PROBE_NAV: NavEntry[] = [
-  { to: '/probe/logs',      label: 'Logs',     icon: 'logs'     },
-]
+const PROBE_NAV: NavEntry[] = [{ to: '/probe/logs', label: 'Logs', icon: 'logs' }];
 
-const DEBUG_NAV: NavEntry[] = [
-  { to: '/debug', label: 'Debug', icon: 'debug' },
-]
+const DEBUG_NAV: NavEntry[] = [{ to: '/debug', label: 'Debug', icon: 'debug' }];
 
 function NavIcon({ name }: { name: IconName }) {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
-      stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
-      style={{ flexShrink: 0 }}>
-      {name === 'dashboard' && <path d="M3 12 7 8l4 4 4-6 7 7M3 21h18" />}
-      {name === 'drives' && <>
-        <rect x="3" y="5" width="18" height="14" rx="1" />
-        <line x1="3" y1="9" x2="21" y2="9" />
-        <line x1="3" y1="13" x2="21" y2="13" />
-        <line x1="3" y1="17" x2="21" y2="17" />
-      </>}
-      {name === 'timeline' && <path d="M3 12 L7 12 L9 7 L12 17 L15 9 L17 12 L21 12" />}
-      {name === 'settings' && <>
-        <circle cx="12" cy="12" r="3" />
-        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-      </>}
-      {name === 'logs' && <>
-        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-        <polyline points="14 2 14 8 20 8" />
-        <line x1="16" y1="13" x2="8" y2="13" />
-        <line x1="16" y1="17" x2="8" y2="17" />
-        <polyline points="10 9 9 9 8 9" />
-      </>}
-      {name === 'debug' && <>
-        <ellipse cx="12" cy="5" rx="9" ry="3" />
-        <path d="M3 5v4c0 1.66 4.03 3 9 3s9-1.34 9-3V5" />
-        <path d="M3 9v4c0 1.66 4.03 3 9 3s9-1.34 9-3V9" />
-        <path d="M3 13v4c0 1.66 4.03 3 9 3s9-1.34 9-3v-4" />
-      </>}
-    </svg>
-  )
+	return (
+		<svg
+			width="14"
+			height="14"
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth="1.5"
+			strokeLinecap="round"
+			strokeLinejoin="round"
+			style={{ flexShrink: 0 }}
+		>
+			{name === 'dashboard' && <path d="M3 12 7 8l4 4 4-6 7 7M3 21h18" />}
+			{name === 'drives' && (
+				<>
+					<rect x="3" y="5" width="18" height="14" rx="1" />
+					<line x1="3" y1="9" x2="21" y2="9" />
+					<line x1="3" y1="13" x2="21" y2="13" />
+					<line x1="3" y1="17" x2="21" y2="17" />
+				</>
+			)}
+			{name === 'timeline' && <path d="M3 12 L7 12 L9 7 L12 17 L15 9 L17 12 L21 12" />}
+			{name === 'settings' && (
+				<>
+					<circle cx="12" cy="12" r="3" />
+					<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+				</>
+			)}
+			{name === 'logs' && (
+				<>
+					<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+					<polyline points="14 2 14 8 20 8" />
+					<line x1="16" y1="13" x2="8" y2="13" />
+					<line x1="16" y1="17" x2="8" y2="17" />
+					<polyline points="10 9 9 9 8 9" />
+				</>
+			)}
+			{name === 'debug' && (
+				<>
+					<ellipse cx="12" cy="5" rx="9" ry="3" />
+					<path d="M3 5v4c0 1.66 4.03 3 9 3s9-1.34 9-3V5" />
+					<path d="M3 9v4c0 1.66 4.03 3 9 3s9-1.34 9-3V9" />
+					<path d="M3 13v4c0 1.66 4.03 3 9 3s9-1.34 9-3v-4" />
+				</>
+			)}
+		</svg>
+	);
 }
 
 function NavItem({ to, label, icon, end, onNavigate }: NavEntry & { onNavigate?: () => void }) {
-  return (
-    <NavLink
-      to={to}
-      end={end}
-      onClick={onNavigate}
-      className={({ isActive }) => 'sw-nav-item' + (isActive ? ' is-active' : '')}
-    >
-      <NavIcon name={icon} />
-      {label}
-    </NavLink>
-  )
+	return (
+		<NavLink
+			to={to}
+			end={end}
+			onClick={onNavigate}
+			className={({ isActive }) => 'sw-nav-item' + (isActive ? ' is-active' : '')}
+		>
+			<NavIcon name={icon} />
+			{label}
+		</NavLink>
+	);
 }
 
 export function Sidebar({ open = false, onNavigate }: SidebarProps) {
-  const status = useDaemonStatus()
-  const online = status?.online === true
-  const sysInfo = useSystemInfo()
-  const { status: authStatus, logout } = useAuth()
-  const showSignOut = authStatus?.enabled && authStatus.authenticated
+	const status = useDaemonStatus();
+	const online = status?.online === true;
+	const sysInfo = useSystemInfo();
+	const { status: authStatus, logout } = useAuth();
+	const showSignOut = authStatus?.enabled && authStatus.authenticated;
 
-  return (
-    <aside className={'sw-sidebar' + (open ? ' is-open' : '')}>
-      <div className="sw-brand">
-        <div className="sw-wordmark">
-          <span>spin</span><span className="sw-wordmark-accent">watch</span>
-        </div>
-        <div className="sw-tagline">disk sleep monitor</div>
-      </div>
+	return (
+		<aside className={'sw-sidebar' + (open ? ' is-open' : '')}>
+			<div className="sw-brand">
+				<div className="sw-wordmark">
+					<span>spin</span>
+					<span className="sw-wordmark-accent">watch</span>
+				</div>
+				<div className="sw-tagline">disk sleep monitor</div>
+			</div>
 
-      <nav className="sw-nav">
-        {MAIN_NAV.map(item => <NavItem key={item.to} {...item} onNavigate={onNavigate} />)}
+			<nav className="sw-nav">
+				{MAIN_NAV.map(item => (
+					<NavItem key={item.to} {...item} onNavigate={onNavigate} />
+				))}
 
-        <div className="sw-probe-label">
-          <span className={'sw-live-dot' + (online ? '' : ' is-offline')} />
-          Probe
-        </div>
-        {PROBE_NAV.map(item => <NavItem key={item.to} {...item} onNavigate={onNavigate} />)}
+				<div className="sw-probe-label">
+					<span className={'sw-live-dot' + (online ? '' : ' is-offline')} />
+					Probe
+				</div>
+				{PROBE_NAV.map(item => (
+					<NavItem key={item.to} {...item} onNavigate={onNavigate} />
+				))}
 
-        <div className="sw-probe-label">Dev</div>
-        {DEBUG_NAV.map(item => <NavItem key={item.to} {...item} onNavigate={onNavigate} />)}
-      </nav>
+				<div className="sw-probe-label">Dev</div>
+				{DEBUG_NAV.map(item => (
+					<NavItem key={item.to} {...item} onNavigate={onNavigate} />
+				))}
+			</nav>
 
-      <div className="sw-sidebar-foot">
-        {showSignOut && (
-          <button
-            type="button"
-            className="sw-btn sw-btn--ghost sw-signout"
-            onClick={() => { logout(); onNavigate?.() }}
-          >
-            Sign out{authStatus?.user ? ` · ${authStatus.user}` : ''}
-          </button>
-        )}
-        {sysInfo?.hostname && <div className="sw-host-line">{sysInfo.hostname}</div>}
-        {sysInfo?.os_version && <div className="sw-host-line sw-host-line--dim">{sysInfo.os_version}</div>}
-        {sysInfo && (
-          <div className="sw-host-line sw-host-line--dim">
-            spinwatch {sysInfo.app_version} ({sysInfo.app_commit})
-          </div>
-        )}
-        <NavLink to="/probe/logs" className="sw-probe-link" onClick={onNavigate}>
-          <span className={'sw-live-dot' + (online ? '' : ' is-offline')} />
-          probe
-        </NavLink>
-      </div>
-    </aside>
-  )
+			<div className="sw-sidebar-foot">
+				{showSignOut && (
+					<button
+						type="button"
+						className="sw-btn sw-btn--ghost sw-signout"
+						onClick={() => {
+							logout();
+							onNavigate?.();
+						}}
+					>
+						Sign out{authStatus?.user ? ` · ${authStatus.user}` : ''}
+					</button>
+				)}
+				{sysInfo?.hostname && <div className="sw-host-line">{sysInfo.hostname}</div>}
+				{sysInfo?.os_version && <div className="sw-host-line sw-host-line--dim">{sysInfo.os_version}</div>}
+				{sysInfo && (
+					<div className="sw-host-line sw-host-line--dim">
+						spinwatch {sysInfo.app_version} ({sysInfo.app_commit})
+					</div>
+				)}
+				<NavLink to="/probe/logs" className="sw-probe-link" onClick={onNavigate}>
+					<span className={'sw-live-dot' + (online ? '' : ' is-offline')} />
+					probe
+				</NavLink>
+			</div>
+		</aside>
+	);
 }

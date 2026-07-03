@@ -18,6 +18,7 @@ import (
 	"github.com/justo/spinwatch/probe/internal/events/capture"
 	"github.com/justo/spinwatch/probe/internal/journal"
 	"github.com/justo/spinwatch/probe/internal/logfile"
+	"github.com/justo/spinwatch/probe/internal/logthrottle"
 	"github.com/justo/spinwatch/probe/internal/server"
 	"github.com/justo/spinwatch/probe/internal/txg"
 	"github.com/justo/spinwatch/probe/internal/zfs"
@@ -146,27 +147,74 @@ func envOr(key, fallback string) string {
 
 // newLogger builds the probe logger. The returned *slog.LevelVar backs the
 // handler's level so it can be changed at runtime (see POST /loglevel) without
-// a restart; LOG_LEVEL only sets the initial value.
+// a restart; LOG_LEVEL only sets the initial value (default info — flip to
+// debug for per-event detail).
+//
+// The JSON handler is wrapped in a throttling handler (LOG_THROTTLE_WINDOW,
+// default 5s) that collapses bursts of identical records into one line plus a
+// "(suppressed N)" rollup — a safety net so any hot loop can't flood the log.
 func newLogger(logDir string) (*slog.Logger, io.Closer, *slog.LevelVar) {
 	level := new(slog.LevelVar) // defaults to LevelInfo
-	level.Set(slog.LevelDebug)
 	if lvl, ok := server.ParseLevel(os.Getenv("LOG_LEVEL")); ok {
 		level.Set(lvl)
 	}
 	opts := &slog.HandlerOptions{Level: level}
+	window := throttleWindow()
+
+	build := func(w io.Writer) (*slog.Logger, io.Closer) {
+		h := logthrottle.New(slog.NewJSONHandler(w, opts), window)
+		return slog.New(h), handlerCloser(h)
+	}
 
 	if logDir == "" {
-		return slog.New(slog.NewJSONHandler(os.Stdout, opts)), io.NopCloser(nil), level
+		l, c := build(os.Stdout)
+		return l, c, level
 	}
 
 	logPath := filepath.Join(logDir, "probe.log")
 	rw, err := logfile.Open(logPath, 5<<20, 3) // 5 MB per file, 3 backups
 	if err != nil {
-		l := slog.New(slog.NewJSONHandler(os.Stdout, opts))
+		l, hc := build(os.Stdout)
 		l.Warn("probe log file unavailable, logging to stdout only", "path", logPath, "err", err)
-		return l, io.NopCloser(nil), level
+		return l, hc, level
 	}
 
-	w := io.MultiWriter(os.Stdout, rw)
-	return slog.New(slog.NewJSONHandler(w, opts)), rw, level
+	l, hc := build(io.MultiWriter(os.Stdout, rw))
+	return l, multiCloser{hc, rw}, level
+}
+
+// throttleWindow reads LOG_THROTTLE_WINDOW as a Go duration (e.g. 5s). Empty
+// uses the 5s default; a non-positive or unparseable value disables throttling.
+func throttleWindow() time.Duration {
+	s := os.Getenv("LOG_THROTTLE_WINDOW")
+	if s == "" {
+		return 5 * time.Second
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return 0
+	}
+	return d
+}
+
+// handlerCloser closes h if it exposes a Close method (the throttle handler
+// does, to stop its sweeper); otherwise it is a no-op.
+func handlerCloser(h slog.Handler) io.Closer {
+	if c, ok := h.(io.Closer); ok {
+		return c
+	}
+	return io.NopCloser(nil)
+}
+
+// multiCloser closes several closers, returning the first error.
+type multiCloser []io.Closer
+
+func (m multiCloser) Close() error {
+	var first error
+	for _, c := range m {
+		if err := c.Close(); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
 }

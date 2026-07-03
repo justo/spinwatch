@@ -1,6 +1,6 @@
-import { Database } from 'bun:sqlite'
-import { readFileSync } from 'fs'
-import { resolve } from 'path'
+import { Database } from 'bun:sqlite';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
 
 // ── Schema migration framework ────────────────────────────────────────────────
 // Ordered, idempotent migrations applied on boot. Each migration's id is
@@ -16,219 +16,221 @@ import { resolve } from 'path'
 //     use CREATE … IF NOT EXISTS / INSERT OR IGNORE, and scope UPDATEs.
 
 export type Migration = {
-  id: number
-  name: string
-  up: (db: Database) => void
-}
+	id: number;
+	name: string;
+	up: (db: Database) => void;
+};
 
 // hasColumn reports whether `table` has a column named `column`.
 function hasColumn(db: Database, table: string, column: string): boolean {
-  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
-  return cols.some(c => c.name === column)
+	const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+	return cols.some(c => c.name === column);
 }
 
 // tableExists reports whether a table named `table` exists. Used to guard
 // backfills that touch tables a contrived/partial legacy DB might not have.
 function tableExists(db: Database, table: string): boolean {
-  const row = db.prepare(
-    "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?"
-  ).get(table)
-  return row !== null
+	const row = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table);
+	return row !== null;
 }
 
 export const migrations: Migration[] = [
-  {
-    id: 1,
-    name: 'initial schema',
-    // The frozen v1 baseline. schema.sql is applied as-is; do not edit it for
-    // new schema changes — add a new migration below instead.
-    up(db) {
-      const schema = readFileSync(resolve(import.meta.dir, 'schema.sql'), 'utf8')
-      db.exec(schema)
-    },
-  },
-  {
-    id: 2,
-    name: 'smart attrs on wake (issue #7)',
-    // Fresh installs already have these from the baseline schema (no-op via the
-    // guards); this migration exists to upgrade live DBs created before #7.
-    up(db) {
-      if (!hasColumn(db, 'wake_events', 'power_on_hours')) {
-        db.exec('ALTER TABLE wake_events ADD COLUMN power_on_hours INTEGER')
-      }
-      if (!hasColumn(db, 'wake_events', 'load_cycle_count')) {
-        db.exec('ALTER TABLE wake_events ADD COLUMN load_cycle_count INTEGER')
-      }
-      db.exec("INSERT OR IGNORE INTO config (key, value, updated_at) VALUES ('smart_attrs_on_wake', 'false', unixepoch())")
-    },
-  },
-  {
-    id: 3,
-    name: 'widen stale attribution_window_seconds default',
-    up(db) {
-      // Shipped as 5s, too narrow for a 30s poll interval (~83% unattributed
-      // wakes). Only the old default is touched; user-set values are preserved.
-      db.exec("UPDATE config SET value = '90' WHERE key = 'attribution_window_seconds' AND value = '5'")
-    },
-  },
-  {
-    id: 4,
-    name: 'daemon_sessions coverage table (issue #61)',
-    // Records each poll-loop lifetime so the timeline can distinguish "drive
-    // held one state" from "daemon was down" (a real gap). started_at on boot,
-    // last_seen_at bumped by the heartbeat, ended_at stamped on graceful stop.
-    // A hard kill leaves ended_at NULL; coverage then ends at last_seen_at.
-    up(db) {
-      db.exec(`
+	{
+		id: 1,
+		name: 'initial schema',
+		// The frozen v1 baseline. schema.sql is applied as-is; do not edit it for
+		// new schema changes — add a new migration below instead.
+		up(db) {
+			const schema = readFileSync(resolve(import.meta.dir, 'schema.sql'), 'utf8');
+			db.exec(schema);
+		},
+	},
+	{
+		id: 2,
+		name: 'smart attrs on wake (issue #7)',
+		// Fresh installs already have these from the baseline schema (no-op via the
+		// guards); this migration exists to upgrade live DBs created before #7.
+		up(db) {
+			if (!hasColumn(db, 'wake_events', 'power_on_hours')) {
+				db.exec('ALTER TABLE wake_events ADD COLUMN power_on_hours INTEGER');
+			}
+			if (!hasColumn(db, 'wake_events', 'load_cycle_count')) {
+				db.exec('ALTER TABLE wake_events ADD COLUMN load_cycle_count INTEGER');
+			}
+			db.exec(
+				"INSERT OR IGNORE INTO config (key, value, updated_at) VALUES ('smart_attrs_on_wake', 'false', unixepoch())",
+			);
+		},
+	},
+	{
+		id: 3,
+		name: 'widen stale attribution_window_seconds default',
+		up(db) {
+			// Shipped as 5s, too narrow for a 30s poll interval (~83% unattributed
+			// wakes). Only the old default is touched; user-set values are preserved.
+			db.exec("UPDATE config SET value = '90' WHERE key = 'attribution_window_seconds' AND value = '5'");
+		},
+	},
+	{
+		id: 4,
+		name: 'daemon_sessions coverage table (issue #61)',
+		// Records each poll-loop lifetime so the timeline can distinguish "drive
+		// held one state" from "daemon was down" (a real gap). started_at on boot,
+		// last_seen_at bumped by the heartbeat, ended_at stamped on graceful stop.
+		// A hard kill leaves ended_at NULL; coverage then ends at last_seen_at.
+		up(db) {
+			db.exec(`
         CREATE TABLE IF NOT EXISTS daemon_sessions (
           id           INTEGER PRIMARY KEY,
           started_at   INTEGER NOT NULL DEFAULT (unixepoch()),
           last_seen_at INTEGER NOT NULL DEFAULT (unixepoch()),
           ended_at     INTEGER
         )
-      `)
-      db.exec('CREATE INDEX IF NOT EXISTS idx_daemon_sessions_time ON daemon_sessions(started_at)')
-    },
-  },
-  {
-    id: 5,
-    name: 'attribution read events (issue #71)',
-    // The probe now captures fanotify read (FAN_ACCESS) events as well as
-    // writes. Add a read_count column and rename the write-centric timestamp
-    // columns to op-neutral names. Historical rows keep read_count = 0, which
-    // is accurate — only writes were observed before this migration.
-    up(db) {
-      if (!hasColumn(db, 'wake_attributions', 'read_count')) {
-        db.exec('ALTER TABLE wake_attributions ADD COLUMN read_count INTEGER NOT NULL DEFAULT 0')
-      }
-      if (hasColumn(db, 'wake_attributions', 'first_write_at')) {
-        db.exec('ALTER TABLE wake_attributions RENAME COLUMN first_write_at TO first_event_at')
-      }
-      if (hasColumn(db, 'wake_attributions', 'last_write_at')) {
-        db.exec('ALTER TABLE wake_attributions RENAME COLUMN last_write_at TO last_event_at')
-      }
-    },
-  },
-  {
-    id: 6,
-    name: 'attribution source column (issue #71 zfs causes)',
-    // Distinguishes which sensor produced an attribution: 'file' (fanotify) or
-    // 'zfs' (scrub/resilver/trim). Old rows are all fanotify-derived → 'file'.
-    up(db) {
-      if (!hasColumn(db, 'wake_attributions', 'source')) {
-        db.exec("ALTER TABLE wake_attributions ADD COLUMN source TEXT NOT NULL DEFAULT 'file'")
-      }
-    },
-  },
-  {
-    id: 7,
-    name: 'attribution provenance columns (issue #56)',
-    // Persist *why* an attribution exists. All nullable so historical rows and
-    // pre-enrichment call sites are unaffected — old wakes keep NULL provenance.
-    up(db) {
-      const cols: [string, string][] = [
-        ['raw_process_name', 'TEXT'],
-        ['enrichment_source', 'TEXT'],
-        ['dataset', 'TEXT'],
-        ['score', 'REAL'],
-        ['is_primary', 'INTEGER NOT NULL DEFAULT 0'],
-      ]
-      for (const [name, type] of cols) {
-        if (!hasColumn(db, 'wake_attributions', name)) {
-          db.exec(`ALTER TABLE wake_attributions ADD COLUMN ${name} ${type}`)
-        }
-      }
-      db.exec("INSERT OR IGNORE INTO config (key, value, updated_at) VALUES ('attribution_high_threshold_seconds', '2', unixepoch())")
-    },
-  },
-  {
-    id: 8,
-    name: 'per-pool wake events + drop SMART recording (issue #23)',
-    // Two changes that both reshape wake_events:
-    //
-    // 1. Per-pool wakes. SpinWatch attributes cause at pool granularity — a file
-    //    event maps path → dataset → pool, never to a specific vdev or drive,
-    //    because ZFS doesn't tell us which drive an I/O lands on. So a wake event
-    //    now belongs to a pool and lists the drives that actually woke for it:
-    //    every drive that transitioned out of sleep in the same poll tick on the
-    //    same pool shares one event (its member set may be one drive or many).
-    //    A new wake_event_disks join table holds that member set. Historical rows
-    //    migrate 1:1 (each old per-drive wake becomes a single-member event) — we
-    //    don't retroactively regroup the past.
-    //
-    // 2. SMART health recording is removed entirely (power_on_hours,
-    //    load_cycle_count, smart_attrs_on_wake) — SpinWatch monitors sleep/wake,
-    //    not drive health, and other SMART tools cover that. The columns are
-    //    dropped from wake_events and the config key removed.
-    //
-    // Idempotent: the destructive reshape is guarded on wake_events.disk_id still
-    // existing.
-    up(db) {
-      db.exec(`
+      `);
+			db.exec('CREATE INDEX IF NOT EXISTS idx_daemon_sessions_time ON daemon_sessions(started_at)');
+		},
+	},
+	{
+		id: 5,
+		name: 'attribution read events (issue #71)',
+		// The probe now captures fanotify read (FAN_ACCESS) events as well as
+		// writes. Add a read_count column and rename the write-centric timestamp
+		// columns to op-neutral names. Historical rows keep read_count = 0, which
+		// is accurate — only writes were observed before this migration.
+		up(db) {
+			if (!hasColumn(db, 'wake_attributions', 'read_count')) {
+				db.exec('ALTER TABLE wake_attributions ADD COLUMN read_count INTEGER NOT NULL DEFAULT 0');
+			}
+			if (hasColumn(db, 'wake_attributions', 'first_write_at')) {
+				db.exec('ALTER TABLE wake_attributions RENAME COLUMN first_write_at TO first_event_at');
+			}
+			if (hasColumn(db, 'wake_attributions', 'last_write_at')) {
+				db.exec('ALTER TABLE wake_attributions RENAME COLUMN last_write_at TO last_event_at');
+			}
+		},
+	},
+	{
+		id: 6,
+		name: 'attribution source column (issue #71 zfs causes)',
+		// Distinguishes which sensor produced an attribution: 'file' (fanotify) or
+		// 'zfs' (scrub/resilver/trim). Old rows are all fanotify-derived → 'file'.
+		up(db) {
+			if (!hasColumn(db, 'wake_attributions', 'source')) {
+				db.exec("ALTER TABLE wake_attributions ADD COLUMN source TEXT NOT NULL DEFAULT 'file'");
+			}
+		},
+	},
+	{
+		id: 7,
+		name: 'attribution provenance columns (issue #56)',
+		// Persist *why* an attribution exists. All nullable so historical rows and
+		// pre-enrichment call sites are unaffected — old wakes keep NULL provenance.
+		up(db) {
+			const cols: [string, string][] = [
+				['raw_process_name', 'TEXT'],
+				['enrichment_source', 'TEXT'],
+				['dataset', 'TEXT'],
+				['score', 'REAL'],
+				['is_primary', 'INTEGER NOT NULL DEFAULT 0'],
+			];
+			for (const [name, type] of cols) {
+				if (!hasColumn(db, 'wake_attributions', name)) {
+					db.exec(`ALTER TABLE wake_attributions ADD COLUMN ${name} ${type}`);
+				}
+			}
+			db.exec(
+				"INSERT OR IGNORE INTO config (key, value, updated_at) VALUES ('attribution_high_threshold_seconds', '2', unixepoch())",
+			);
+		},
+	},
+	{
+		id: 8,
+		name: 'per-pool wake events + drop SMART recording (issue #23)',
+		// Two changes that both reshape wake_events:
+		//
+		// 1. Per-pool wakes. SpinWatch attributes cause at pool granularity — a file
+		//    event maps path → dataset → pool, never to a specific vdev or drive,
+		//    because ZFS doesn't tell us which drive an I/O lands on. So a wake event
+		//    now belongs to a pool and lists the drives that actually woke for it:
+		//    every drive that transitioned out of sleep in the same poll tick on the
+		//    same pool shares one event (its member set may be one drive or many).
+		//    A new wake_event_disks join table holds that member set. Historical rows
+		//    migrate 1:1 (each old per-drive wake becomes a single-member event) — we
+		//    don't retroactively regroup the past.
+		//
+		// 2. SMART health recording is removed entirely (power_on_hours,
+		//    load_cycle_count, smart_attrs_on_wake) — SpinWatch monitors sleep/wake,
+		//    not drive health, and other SMART tools cover that. The columns are
+		//    dropped from wake_events and the config key removed.
+		//
+		// Idempotent: the destructive reshape is guarded on wake_events.disk_id still
+		// existing.
+		up(db) {
+			db.exec(`
         CREATE TABLE IF NOT EXISTS wake_event_disks (
           wake_event_id INTEGER NOT NULL REFERENCES wake_events(id) ON DELETE CASCADE,
           disk_id       INTEGER NOT NULL REFERENCES disks(id) ON DELETE CASCADE,
           PRIMARY KEY (wake_event_id, disk_id)
         )
-      `)
-      db.exec('CREATE INDEX IF NOT EXISTS idx_wake_event_disks_disk ON wake_event_disks(disk_id)')
+      `);
+			db.exec('CREATE INDEX IF NOT EXISTS idx_wake_event_disks_disk ON wake_event_disks(disk_id)');
 
-      // The grouping key, previously derived by joining the single disk's active
-      // membership. Storing it on the event lets a wake stand on its own pool.
-      if (!hasColumn(db, 'wake_events', 'pool')) {
-        db.exec("ALTER TABLE wake_events ADD COLUMN pool TEXT NOT NULL DEFAULT ''")
-      }
+			// The grouping key, previously derived by joining the single disk's active
+			// membership. Storing it on the event lets a wake stand on its own pool.
+			if (!hasColumn(db, 'wake_events', 'pool')) {
+				db.exec("ALTER TABLE wake_events ADD COLUMN pool TEXT NOT NULL DEFAULT ''");
+			}
 
-      if (hasColumn(db, 'wake_events', 'disk_id')) {
-        // Move each existing wake into the join table as a single-member event.
-        db.exec(`
+			if (hasColumn(db, 'wake_events', 'disk_id')) {
+				// Move each existing wake into the join table as a single-member event.
+				db.exec(`
           INSERT OR IGNORE INTO wake_event_disks (wake_event_id, disk_id)
           SELECT id, disk_id FROM wake_events
-        `)
-        // Backfill the pool the old query would have displayed: the disk's
-        // current active membership. Skipped if pool_memberships is absent (a
-        // partial legacy DB) — those rows keep pool=''.
-        if (tableExists(db, 'pool_memberships')) {
-          db.exec(`
+        `);
+				// Backfill the pool the old query would have displayed: the disk's
+				// current active membership. Skipped if pool_memberships is absent (a
+				// partial legacy DB) — those rows keep pool=''.
+				if (tableExists(db, 'pool_memberships')) {
+					db.exec(`
             UPDATE wake_events SET pool = COALESCE(
               (SELECT pool FROM pool_memberships
                WHERE disk_id = wake_events.disk_id AND left_at IS NULL), '')
             WHERE pool = ''
-          `)
-        }
-        // Drop the now-redundant per-disk columns. disk_id is referenced by the
-        // lookup index, so that index goes first; the SMART columns are dropped
-        // outright (the feature is gone, not relocated).
-        db.exec('DROP INDEX IF EXISTS idx_wake_events_lookup')
-        db.exec('ALTER TABLE wake_events DROP COLUMN disk_id')
-        if (hasColumn(db, 'wake_events', 'power_on_hours')) {
-          db.exec('ALTER TABLE wake_events DROP COLUMN power_on_hours')
-        }
-        if (hasColumn(db, 'wake_events', 'load_cycle_count')) {
-          db.exec('ALTER TABLE wake_events DROP COLUMN load_cycle_count')
-        }
-      }
-      db.exec('CREATE INDEX IF NOT EXISTS idx_wake_events_woken ON wake_events(woken_at DESC)')
+          `);
+				}
+				// Drop the now-redundant per-disk columns. disk_id is referenced by the
+				// lookup index, so that index goes first; the SMART columns are dropped
+				// outright (the feature is gone, not relocated).
+				db.exec('DROP INDEX IF EXISTS idx_wake_events_lookup');
+				db.exec('ALTER TABLE wake_events DROP COLUMN disk_id');
+				if (hasColumn(db, 'wake_events', 'power_on_hours')) {
+					db.exec('ALTER TABLE wake_events DROP COLUMN power_on_hours');
+				}
+				if (hasColumn(db, 'wake_events', 'load_cycle_count')) {
+					db.exec('ALTER TABLE wake_events DROP COLUMN load_cycle_count');
+				}
+			}
+			db.exec('CREATE INDEX IF NOT EXISTS idx_wake_events_woken ON wake_events(woken_at DESC)');
 
-      // Retire the SMART-on-wake setting.
-      db.exec("DELETE FROM config WHERE key = 'smart_attrs_on_wake'")
-    },
-  },
-  {
-    id: 9,
-    name: 'continuous IO attribution sessions (issue #84)',
-    // Wake-independent attribution. Where a wake_event is a single labelled
-    // instant (activity crossed a power-state threshold), an io_session is a
-    // ranged interval: a contiguous run of IO from one identity
-    // (process_name + container + pool), coalesced across short idle gaps. One
-    // row per activity session, not per event or per fixed time-bucket, so DB
-    // size scales with active-identity cardinality (tens), not IO throughput.
-    //
-    // `open` is 1 while the session is live (upserted in place each flush that
-    // sees new activity) and 0 once an idle gap finalizes it. Its own, shorter
-    // retention than wakes — this is dense, diagnostic data.
-    up(db) {
-      db.exec(`
+			// Retire the SMART-on-wake setting.
+			db.exec("DELETE FROM config WHERE key = 'smart_attrs_on_wake'");
+		},
+	},
+	{
+		id: 9,
+		name: 'continuous IO attribution sessions (issue #84)',
+		// Wake-independent attribution. Where a wake_event is a single labelled
+		// instant (activity crossed a power-state threshold), an io_session is a
+		// ranged interval: a contiguous run of IO from one identity
+		// (process_name + container + pool), coalesced across short idle gaps. One
+		// row per activity session, not per event or per fixed time-bucket, so DB
+		// size scales with active-identity cardinality (tens), not IO throughput.
+		//
+		// `open` is 1 while the session is live (upserted in place each flush that
+		// sees new activity) and 0 once an idle gap finalizes it. Its own, shorter
+		// retention than wakes — this is dense, diagnostic data.
+		up(db) {
+			db.exec(`
         CREATE TABLE IF NOT EXISTS io_sessions (
           id             INTEGER PRIMARY KEY,
           process_name   TEXT NOT NULL,
@@ -244,60 +246,56 @@ export const migrations: Migration[] = [
           active_seconds INTEGER NOT NULL DEFAULT 0,
           open           INTEGER NOT NULL DEFAULT 1
         )
-      `)
-      db.exec('CREATE INDEX IF NOT EXISTS idx_io_sessions_pool_started ON io_sessions(pool, started_at)')
-      db.exec('CREATE INDEX IF NOT EXISTS idx_io_sessions_ended ON io_sessions(ended_at)')
-      // Find the live session for an identity on each flush without a table scan.
-      db.exec('CREATE INDEX IF NOT EXISTS idx_io_sessions_open ON io_sessions(open) WHERE open = 1')
+      `);
+			db.exec('CREATE INDEX IF NOT EXISTS idx_io_sessions_pool_started ON io_sessions(pool, started_at)');
+			db.exec('CREATE INDEX IF NOT EXISTS idx_io_sessions_ended ON io_sessions(ended_at)');
+			// Find the live session for an identity on each flush without a table scan.
+			db.exec('CREATE INDEX IF NOT EXISTS idx_io_sessions_open ON io_sessions(open) WHERE open = 1');
 
-      // Defaults off: feature adds no overhead until explicitly enabled.
-      const cfg: [string, string][] = [
-        ['continuous_attribution_enabled', 'false'],
-        ['continuous_sample_interval_seconds', '10'],
-        ['session_gap_seconds', '120'],
-        ['continuous_retention_days', '7'],
-      ]
-      for (const [k, v] of cfg) {
-        db.prepare(
-          "INSERT OR IGNORE INTO config (key, value, updated_at) VALUES (?, ?, unixepoch())"
-        ).run(k, v)
-      }
-    },
-  },
-  {
-    id: 10,
-    name: 'attribution detail column (issue #71 source detail)',
-    // Free-text, source-specific summary for a non-file attribution: the txg
-    // number + bytes flushed for a txg cause, the unit + sample log line for a
-    // journal cause. Nullable — file/zfs attributions and historical rows keep
-    // NULL. Purely for display; nothing keys off it.
-    up(db) {
-      if (!hasColumn(db, 'wake_attributions', 'detail')) {
-        db.exec('ALTER TABLE wake_attributions ADD COLUMN detail TEXT')
-      }
-    },
-  },
-]
+			// Defaults off: feature adds no overhead until explicitly enabled.
+			const cfg: [string, string][] = [
+				['continuous_attribution_enabled', 'false'],
+				['continuous_sample_interval_seconds', '10'],
+				['session_gap_seconds', '120'],
+				['continuous_retention_days', '7'],
+			];
+			for (const [k, v] of cfg) {
+				db.prepare('INSERT OR IGNORE INTO config (key, value, updated_at) VALUES (?, ?, unixepoch())').run(k, v);
+			}
+		},
+	},
+	{
+		id: 10,
+		name: 'attribution detail column (issue #71 source detail)',
+		// Free-text, source-specific summary for a non-file attribution: the txg
+		// number + bytes flushed for a txg cause, the unit + sample log line for a
+		// journal cause. Nullable — file/zfs attributions and historical rows keep
+		// NULL. Purely for display; nothing keys off it.
+		up(db) {
+			if (!hasColumn(db, 'wake_attributions', 'detail')) {
+				db.exec('ALTER TABLE wake_attributions ADD COLUMN detail TEXT');
+			}
+		},
+	},
+];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,
 // in ascending id order, each in its own transaction so a failure leaves the DB
 // at the last successfully-applied migration.
 export function runMigrations(db: Database, defs: Migration[] = migrations): void {
-  db.exec(`
+	db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       id         INTEGER PRIMARY KEY,
       name       TEXT NOT NULL,
       applied_at INTEGER NOT NULL DEFAULT (unixepoch())
     )
-  `)
-  const applied = new Set(
-    (db.prepare('SELECT id FROM schema_migrations').all() as { id: number }[]).map(r => r.id),
-  )
-  const pending = defs.filter(m => !applied.has(m.id)).sort((a, b) => a.id - b.id)
-  for (const m of pending) {
-    db.transaction(() => {
-      m.up(db)
-      db.prepare('INSERT INTO schema_migrations (id, name) VALUES (?, ?)').run(m.id, m.name)
-    })()
-  }
+  `);
+	const applied = new Set((db.prepare('SELECT id FROM schema_migrations').all() as { id: number }[]).map(r => r.id));
+	const pending = defs.filter(m => !applied.has(m.id)).sort((a, b) => a.id - b.id);
+	for (const m of pending) {
+		db.transaction(() => {
+			m.up(db);
+			db.prepare('INSERT INTO schema_migrations (id, name) VALUES (?, ?)').run(m.id, m.name);
+		})();
+	}
 }

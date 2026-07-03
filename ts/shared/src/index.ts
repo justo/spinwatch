@@ -3,119 +3,118 @@
 // Raw power state strings as reported by smartctl (ATA CHECK POWER MODE, opcode 0xE5).
 // 'ACTIVE OR IDLE' is normalised to 'ACTIVE' before any lookup — it does not appear here.
 export type RawPowerState =
-  | 'ACTIVE'
-  | 'IDLE'
-  | 'IDLE_A'
-  | 'IDLE_B'
-  | 'IDLE_C'
-  | 'STANDBY'
-  | 'STANDBY_Y'
-  | 'STANDBY_Z'
-  | 'SLEEP'
-  | 'UNKNOWN'
+	| 'ACTIVE'
+	| 'IDLE'
+	| 'IDLE_A'
+	| 'IDLE_B'
+	| 'IDLE_C'
+	| 'STANDBY'
+	| 'STANDBY_Y'
+	| 'STANDBY_Z'
+	| 'SLEEP'
+	| 'UNKNOWN';
 
 // User-facing 3-tier power abstraction. Maps to physical reality:
 //   spinning   = full RPM (ACTIVE / IDLE_A / IDLE_B)
 //   low_power  = reduced RPM (IDLE_C — EPC drives only)
 //   sleep      = spun down (any STANDBY / SLEEP variant)
-export type Tier = 'spinning' | 'low_power' | 'sleep'
+export type Tier = 'spinning' | 'low_power' | 'sleep';
 
-export type PowerMgmt = 'apm' | 'epc' | 'both' | 'unknown'
+export type PowerMgmt = 'apm' | 'epc' | 'both' | 'unknown';
 
 // Where wattage data for a DriveVariant came from.
-export type WattageSource = 'datasheet' | 'measured' | 'review' | 'community'
+export type WattageSource = 'datasheet' | 'measured' | 'review' | 'community';
 
 // Per-state entry in a DriveSpec.states map.
 export type StateEntry = {
-  tier: Tier
-  note?: string  // known quirks or caveats for this state on this drive
-}
+	tier: Tier;
+	note?: string; // known quirks or caveats for this state on this drive
+};
 
 // Capacity/RPM variant of a drive family — carries optional wattage data.
 export type DriveVariant = {
-  match: string                                   // regex string; compiled case-insensitively
-  rpm?: number
-  source?: WattageSource
-  wattage?: Partial<Record<RawPowerState, number>> // watts per state; null if unknown
-}
+	match: string; // regex string; compiled case-insensitively
+	rpm?: number;
+	source?: WattageSource;
+	wattage?: Partial<Record<RawPowerState, number>>; // watts per state; null if unknown
+};
 
 // One entry in the HDDDB. Generic (match: '.*') must be last in the array.
 // Stub entries (seeded from upstream) have only name + match; all other fields
 // are added as drives are researched.
 export type DriveSpec = {
-  name: string          // display name
-  match: string         // regex string; compiled case-insensitively at runtime
-  power_mgmt?: PowerMgmt
-  states?: Partial<Record<RawPowerState, StateEntry>>
-  notes?: string        // drive-level caveats (firmware bugs, APM interactions, etc.)
-  variants?: DriveVariant[]
-}
+	name: string; // display name
+	match: string; // regex string; compiled case-insensitively at runtime
+	power_mgmt?: PowerMgmt;
+	states?: Partial<Record<RawPowerState, StateEntry>>;
+	notes?: string; // drive-level caveats (firmware bugs, APM interactions, etc.)
+	variants?: DriveVariant[];
+};
 
 // Shape produced by runtime drive discovery (future probe feature).
 // This is the community submission payload — not stored in the running HDDDB.
 export type DiscoveredProfile = {
-  model: string
-  serial_prefix: string          // first 4 chars only (privacy)
-  firmware: string
-  power_mgmt_detected: PowerMgmt
-  observed_states: RawPowerState[]
-  smartctl_version: string
-  submitted_at?: string          // ISO 8601; stamped when packaged for submission
-}
+	model: string;
+	serial_prefix: string; // first 4 chars only (privacy)
+	firmware: string;
+	power_mgmt_detected: PowerMgmt;
+	observed_states: RawPowerState[];
+	smartctl_version: string;
+	submitted_at?: string; // ISO 8601; stamped when packaged for submission
+};
 
 // ── DriveTimelinePanel (#13) — timeline-facing types, epoch ms ──
 
 // Power states are registry-driven so the set can grow as the probe distinguishes
 // finer levels — code treats a state as an opaque key, never a closed union.
-export type TimelinePowerState = string   // a POWER_STATES key
+export type TimelinePowerState = string; // a POWER_STATES key
 
 export interface PowerStateDef {
-  key: string            // stable identifier, e.g. 'active'
-  label: string          // legend/UI text, e.g. 'ACTIVE'
-  brief?: string         // tooltip detail, e.g. 'spun up · active I/O'
-  order: number          // activity rank (higher = more active); drives pool aggregation + legend order
-  asleep?: boolean       // counts toward the "asleep %" stat
+	key: string; // stable identifier, e.g. 'active'
+	label: string; // legend/UI text, e.g. 'ACTIVE'
+	brief?: string; // tooltip detail, e.g. 'spun up · active I/O'
+	order: number; // activity rank (higher = more active); drives pool aggregation + legend order
+	asleep?: boolean; // counts toward the "asleep %" stat
 }
 
 // Seed set — what we can distinguish today. Add an entry (plus a palette colour
 // in the frontend) to surface a new level; bands/lanes/tracks/stats need no change.
 export const POWER_STATES: PowerStateDef[] = [
-  { key: 'active',  label: 'ACTIVE',  brief: 'spun up · active I/O',         order: 4 },
-  { key: 'idle',    label: 'IDLE',    brief: 'spinning · no I/O',            order: 3 },
-  { key: 'standby', label: 'STANDBY', brief: 'heads parked · reduced power', order: 2, asleep: true },
-  { key: 'sleep',   label: 'SLEEP',   brief: 'spun down',                    order: 1, asleep: true },
-  { key: 'unknown', label: 'NO DATA', brief: 'monitoring agent offline',     order: 0 },
-]
+	{ key: 'active', label: 'ACTIVE', brief: 'spun up · active I/O', order: 4 },
+	{ key: 'idle', label: 'IDLE', brief: 'spinning · no I/O', order: 3 },
+	{ key: 'standby', label: 'STANDBY', brief: 'heads parked · reduced power', order: 2, asleep: true },
+	{ key: 'sleep', label: 'SLEEP', brief: 'spun down', order: 1, asleep: true },
+	{ key: 'unknown', label: 'NO DATA', brief: 'monitoring agent offline', order: 0 },
+];
 
-export const POWER_STATE_BY_KEY: Record<string, PowerStateDef> =
-  Object.fromEntries(POWER_STATES.map((s) => [s.key, s]))
+export const POWER_STATE_BY_KEY: Record<string, PowerStateDef> = Object.fromEntries(POWER_STATES.map(s => [s.key, s]));
 
-export const UNKNOWN_STATE = 'unknown'   // the uncovered / no-data fallback key
+export const UNKNOWN_STATE = 'unknown'; // the uncovered / no-data fallback key
 
 // One contiguous power-state run for a drive. endedAt null = ongoing (→ now).
 export interface TimelineSegment {
-  startedAt: number          // epoch ms
-  endedAt: number | null     // epoch ms; null = still in this state
-  state: TimelinePowerState
+	startedAt: number; // epoch ms
+	endedAt: number | null; // epoch ms; null = still in this state
+	state: TimelinePowerState;
 }
 
 // A wake marker overlaid on the power track at a transition instant.
 export interface TimelineWakeEvent {
-  at: number                 // epoch ms
-  waker: string
-  confidence: 'high' | 'medium' | 'low'
+	at: number; // epoch ms
+	waker: string;
+	confidence: 'high' | 'medium' | 'low';
 }
 
 // A continuous IO-attribution session (#84) as a process-track bar. Pool-grained.
 export interface TimelineProcessEvent {
-  id: number
-  pool: string
-  process: string
-  containerName: string | null
-  startedAt: number          // epoch ms
-  endedAt: number | null     // epoch ms; null = live (open)
-  activeSeconds: number
-  readCount: number
-  writeCount: number
-  open: boolean
+	id: number;
+	pool: string;
+	process: string;
+	containerName: string | null;
+	startedAt: number; // epoch ms
+	endedAt: number | null; // epoch ms; null = live (open)
+	activeSeconds: number;
+	readCount: number;
+	writeCount: number;
+	open: boolean;
 }

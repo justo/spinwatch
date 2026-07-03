@@ -1,249 +1,249 @@
-export type Tier = 'spinning' | 'low_power' | 'sleep'
+export type Tier = 'spinning' | 'low_power' | 'sleep';
 
 // Which sensor produced a wake attribution. 'file' is a userspace file op
 // (fanotify); the rest are non-file causes — ZFS maintenance, a ZFS txg flush,
 // or host-daemon activity from the journal.
-export type AttributionSource = 'file' | 'zfs' | 'txg' | 'journal'
+export type AttributionSource = 'file' | 'zfs' | 'txg' | 'journal';
 
 export type Disk = {
-  id: number
-  device: string
-  label: string | null
-  pool: string | null
-  model: string | null
-  serial: string | null
-  spec_id: string | null
-  current_raw_state: string | null   // e.g. "IDLE_B", "STANDBY_Z"
-  current_tier: Tier | null          // "spinning" | "low_power" | "sleep"
-  last_state_change: number | null
-  wake_count_today: number
-  wake_count_7d: number
-}
+	id: number;
+	device: string;
+	label: string | null;
+	pool: string | null;
+	model: string | null;
+	serial: string | null;
+	spec_id: string | null;
+	current_raw_state: string | null; // e.g. "IDLE_B", "STANDBY_Z"
+	current_tier: Tier | null; // "spinning" | "low_power" | "sleep"
+	last_state_change: number | null;
+	wake_count_today: number;
+	wake_count_7d: number;
+};
 
 export type DiskState = {
-  id: number
-  disk_id: number
-  raw_state: string
-  tier: Tier
-  recorded_at: number
-}
+	id: number;
+	disk_id: number;
+	raw_state: string;
+	tier: Tier;
+	recorded_at: number;
+};
 
 // A member drive of a wake event.
 export type WakeDisk = {
-  disk_id: number
-  device: string
-  label: string | null
-}
+	disk_id: number;
+	device: string;
+	label: string | null;
+};
 
 // Wake event with the primary attribution inlined (highest-confidence waker).
 // One event represents a pool wake: the drives that spun up in the same poll
 // tick on that pool are its members in `disks` (one drive or many) (#23).
 export type WakeEvent = {
-  id: number
-  pool: string | null
-  woken_at: number
-  disks: WakeDisk[]
-  waker_pid: number | null
-  waker_process: string | null
-  container_id: string | null
-  container_name: string | null
-  attribution_source: AttributionSource | null
-  attribution_confidence: 'high' | 'medium' | 'low' | 'unknown' | null
-}
+	id: number;
+	pool: string | null;
+	woken_at: number;
+	disks: WakeDisk[];
+	waker_pid: number | null;
+	waker_process: string | null;
+	container_id: string | null;
+	container_name: string | null;
+	attribution_source: AttributionSource | null;
+	attribution_confidence: 'high' | 'medium' | 'low' | 'unknown' | null;
+};
 
 export type WakeAttribution = {
-  id: number
-  process_name: string
-  pid: number | null
-  container_id: string | null
-  container_name: string | null
-  pool: string | null
-  source: AttributionSource
-  read_count: number
-  write_count: number
-  first_event_at: number
-  last_event_at: number
-  confidence: 'high' | 'medium' | 'low' | 'unknown'
-  // Provenance (#56) — present on wakes recorded after the upgrade.
-  raw_process_name: string | null
-  enrichment_source: string | null
-  dataset: string | null
-  detail: string | null   // source-specific summary (txg bytes flushed, journal line)
-  score: number | null
-  is_primary?: boolean
-}
+	id: number;
+	process_name: string;
+	pid: number | null;
+	container_id: string | null;
+	container_name: string | null;
+	pool: string | null;
+	source: AttributionSource;
+	read_count: number;
+	write_count: number;
+	first_event_at: number;
+	last_event_at: number;
+	confidence: 'high' | 'medium' | 'low' | 'unknown';
+	// Provenance (#56) — present on wakes recorded after the upgrade.
+	raw_process_name: string | null;
+	enrichment_source: string | null;
+	dataset: string | null;
+	detail: string | null; // source-specific summary (txg bytes flushed, journal line)
+	score: number | null;
+	is_primary?: boolean;
+};
 
 // A continuous IO attribution session (#84): a ranged interval of activity by
 // one identity (process + container + pool), coalesced across short idle gaps.
 // Where a wake is a single labelled instant, this is a time series — what kept a
 // pool busy over an interval. Renders as a bar on the timeline's activity track.
 export type ActivitySession = {
-  id: number
-  process_name: string
-  container_id: string
-  container_name: string
-  pool: string
-  dataset: string | null
-  started_at: number
-  ended_at: number
-  read_count: number
-  write_count: number
-  sample_count: number
-  active_seconds: number
-  open: number   // 1 while live, 0 once finalized
-}
+	id: number;
+	process_name: string;
+	container_id: string;
+	container_name: string;
+	pool: string;
+	dataset: string | null;
+	started_at: number;
+	ended_at: number;
+	read_count: number;
+	write_count: number;
+	sample_count: number;
+	active_seconds: number;
+	open: number; // 1 while live, 0 once finalized
+};
 
 // Liveness state for the in-process poll loop (web → probe pipeline).
 // The shape predates the daemon→web merge and is still served at /api/daemon.
 export type DaemonStatus = {
-  online: boolean
-  last_seen_at: number | null
-  seconds_ago: number | null
-  // undefined = poll loop hasn't reported yet; null = fatrace disabled; string[] = enabled
-  fatrace_paths: string[] | null | undefined
-}
+	online: boolean;
+	last_seen_at: number | null;
+	seconds_ago: number | null;
+	// undefined = poll loop hasn't reported yet; null = fatrace disabled; string[] = enabled
+	fatrace_paths: string[] | null | undefined;
+};
 
 // A daemon coverage session — one poll-loop lifetime. The timeline uses these to
 // render real downtime as gaps instead of extending the last state across it.
 // effective_end = ended_at ?? last_seen_at (graceful stop vs. hard kill).
 export type Coverage = {
-  id: number
-  started_at: number
-  last_seen_at: number
-  ended_at: number | null
-  effective_end: number
-}
+	id: number;
+	started_at: number;
+	last_seen_at: number;
+	ended_at: number | null;
+	effective_end: number;
+};
 
 // A pool membership interval. The timeline attributes each disk's state segments
 // to the pool it was actually in at that time, so history doesn't retroactively
 // move when a disk changes pools. left_at === null means currently active.
 export type Membership = {
-  id: number
-  disk_id: number
-  pool: string
-  device: string
-  joined_at: number
-  left_at: number | null
-}
+	id: number;
+	disk_id: number;
+	pool: string;
+	device: string;
+	joined_at: number;
+	left_at: number | null;
+};
 
 export type Stats = {
-  drives_spinning: number
-  drives_low_power: number
-  drives_sleeping: number
-  wakes_today: number
-  wakes_7d: number
-  wakes_30d: number
-  top_waker_7d: { container_name: string; wake_count: number } | null
-}
+	drives_spinning: number;
+	drives_low_power: number;
+	drives_sleeping: number;
+	wakes_today: number;
+	wakes_7d: number;
+	wakes_30d: number;
+	top_waker_7d: { container_name: string; wake_count: number } | null;
+};
 
 // One aggregated wake cause for the dashboard's Wake Causes card.
 export type WakeCause = {
-  process: string
-  source: AttributionSource
-  wakes: number
-  peak: number
-}
+	process: string;
+	source: AttributionSource;
+	wakes: number;
+	peak: number;
+};
 
 export type ProbeLog = {
-  time: number
-  level: string  // "DEBUG" | "INFO" | "WARN" | "ERROR"
-  msg: string
-  attrs?: Record<string, unknown>
-}
+	time: number;
+	level: string; // "DEBUG" | "INFO" | "WARN" | "ERROR"
+	msg: string;
+	attrs?: Record<string, unknown>;
+};
 
 export type LogsPage = {
-  entries: ProbeLog[]
-  has_more: boolean
-}
+	entries: ProbeLog[];
+	has_more: boolean;
+};
 
 export type SystemInfo = {
-  hostname: string
-  os_version: string | null
-  app_version: string
-  app_commit: string
-}
+	hostname: string;
+	os_version: string | null;
+	app_version: string;
+	app_commit: string;
+};
 
 // Fired whenever any API call comes back 401, so the auth gate can drop the
 // user back to the login screen even mid-session (e.g. after a cookie expires).
-export const AUTH_EXPIRED_EVENT = 'sw:auth-expired'
+export const AUTH_EXPIRED_EVENT = 'sw:auth-expired';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init)
-  if (res.status === 401) {
-    window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT))
-    throw new Error(`${init?.method ?? 'GET'} ${path}: 401`)
-  }
-  if (!res.ok) throw new Error(`${init?.method ?? 'GET'} ${path}: ${res.status}`)
-  return res.json()
+	const res = await fetch(path, init);
+	if (res.status === 401) {
+		window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+		throw new Error(`${init?.method ?? 'GET'} ${path}: 401`);
+	}
+	if (!res.ok) throw new Error(`${init?.method ?? 'GET'} ${path}: ${res.status}`);
+	return res.json();
 }
 
 export type AuthStatus = {
-  enabled: boolean
-  authenticated: boolean
-  user: string | null
-}
+	enabled: boolean;
+	authenticated: boolean;
+	user: string | null;
+};
 
 export const auth = {
-  status: () => request<AuthStatus>('/api/auth/status'),
-  login: (username: string, password: string) =>
-    request<{ ok: boolean; user: string | null }>('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
-    }),
-  logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
-}
+	status: () => request<AuthStatus>('/api/auth/status'),
+	login: (username: string, password: string) =>
+		request<{ ok: boolean; user: string | null }>('/api/auth/login', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ username, password }),
+		}),
+	logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+};
 
 export const api = {
-  getDisks: () => request<Disk[]>('/api/disks'),
-  getDisk: (id: number) => request<Disk>(`/api/disks/${id}`),
-  getDiskStates: (id: number, params?: { from?: number; to?: number; limit?: number }) => {
-    const q = new URLSearchParams(params as Record<string, string>).toString()
-    return request<DiskState[]>(`/api/disks/${id}/states${q ? '?' + q : ''}`)
-  },
-  getCoverage: (params?: { from?: number; to?: number }) => {
-    const q = new URLSearchParams(params as Record<string, string>).toString()
-    return request<Coverage[]>(`/api/coverage${q ? '?' + q : ''}`)
-  },
-  getMemberships: (params?: { from?: number; to?: number }) => {
-    const q = new URLSearchParams(params as Record<string, string>).toString()
-    return request<Membership[]>(`/api/memberships${q ? '?' + q : ''}`)
-  },
-  getEvents: (params?: { disk_id?: number; limit?: number }) => {
-    const q = new URLSearchParams(params as Record<string, string>).toString()
-    return request<WakeEvent[]>(`/api/events${q ? '?' + q : ''}`)
-  },
-  getEventAttributions: (id: number) => request<WakeAttribution[]>(`/api/events/${id}/attributions`),
-  getActivity: (params?: { pool?: string; from?: number; to?: number }) => {
-    const q = new URLSearchParams(params as Record<string, string>).toString()
-    return request<ActivitySession[]>(`/api/activity${q ? '?' + q : ''}`)
-  },
-  getStats: () => request<Stats>('/api/stats'),
-  getWakeCauses: (range: string) => request<WakeCause[]>(`/api/stats/causes?range=${range}`),
-  getDaemonStatus: () => request<DaemonStatus>('/api/daemon'),
-  getConfig: () => request<Record<string, string>>('/api/config'),
-  patchConfig: (patch: Record<string, string>) =>
-    request<{ ok: boolean }>('/api/config', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    }),
-  patchDevice: (id: number, patch: { label?: string }) =>
-    request<{ ok: boolean }>(`/api/config/devices/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    }),
-  sleepDrive: (diskId: number) =>
-    request<{ ok: boolean }>(`/api/control/sleep/${diskId}`, { method: 'POST' }),
-  getSystemInfo: () => request<SystemInfo>('/api/system'),
-  getLogs: (params?: { limit?: number; before?: number; level?: string }) => {
-    const q = new URLSearchParams()
-    if (params?.limit !== undefined) q.set('limit', String(params.limit))
-    if (params?.before !== undefined) q.set('before', String(params.before))
-    if (params?.level) q.set('level', params.level)
-    const qs = q.toString()
-    return request<LogsPage>(`/api/probe/logs${qs ? '?' + qs : ''}`)
-  },
-  logsDownloadUrl: '/api/probe/logs/download',
-}
+	getDisks: () => request<Disk[]>('/api/disks'),
+	getDisk: (id: number) => request<Disk>(`/api/disks/${id}`),
+	getDiskStates: (id: number, params?: { from?: number; to?: number; limit?: number }) => {
+		const q = new URLSearchParams(params as Record<string, string>).toString();
+		return request<DiskState[]>(`/api/disks/${id}/states${q ? '?' + q : ''}`);
+	},
+	getCoverage: (params?: { from?: number; to?: number }) => {
+		const q = new URLSearchParams(params as Record<string, string>).toString();
+		return request<Coverage[]>(`/api/coverage${q ? '?' + q : ''}`);
+	},
+	getMemberships: (params?: { from?: number; to?: number }) => {
+		const q = new URLSearchParams(params as Record<string, string>).toString();
+		return request<Membership[]>(`/api/memberships${q ? '?' + q : ''}`);
+	},
+	getEvents: (params?: { disk_id?: number; limit?: number }) => {
+		const q = new URLSearchParams(params as Record<string, string>).toString();
+		return request<WakeEvent[]>(`/api/events${q ? '?' + q : ''}`);
+	},
+	getEventAttributions: (id: number) => request<WakeAttribution[]>(`/api/events/${id}/attributions`),
+	getActivity: (params?: { pool?: string; from?: number; to?: number }) => {
+		const q = new URLSearchParams(params as Record<string, string>).toString();
+		return request<ActivitySession[]>(`/api/activity${q ? '?' + q : ''}`);
+	},
+	getStats: () => request<Stats>('/api/stats'),
+	getWakeCauses: (range: string) => request<WakeCause[]>(`/api/stats/causes?range=${range}`),
+	getDaemonStatus: () => request<DaemonStatus>('/api/daemon'),
+	getConfig: () => request<Record<string, string>>('/api/config'),
+	patchConfig: (patch: Record<string, string>) =>
+		request<{ ok: boolean }>('/api/config', {
+			method: 'PATCH',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(patch),
+		}),
+	patchDevice: (id: number, patch: { label?: string }) =>
+		request<{ ok: boolean }>(`/api/config/devices/${id}`, {
+			method: 'PATCH',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(patch),
+		}),
+	sleepDrive: (diskId: number) => request<{ ok: boolean }>(`/api/control/sleep/${diskId}`, { method: 'POST' }),
+	getSystemInfo: () => request<SystemInfo>('/api/system'),
+	getLogs: (params?: { limit?: number; before?: number; level?: string; search?: string }) => {
+		const q = new URLSearchParams();
+		if (params?.limit !== undefined) q.set('limit', String(params.limit));
+		if (params?.before !== undefined) q.set('before', String(params.before));
+		if (params?.level) q.set('level', params.level);
+		if (params?.search) q.set('search', params.search);
+		const qs = q.toString();
+		return request<LogsPage>(`/api/probe/logs${qs ? '?' + qs : ''}`);
+	},
+	logsDownloadUrl: '/api/probe/logs/download',
+};

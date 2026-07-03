@@ -1,172 +1,190 @@
-import { useEffect, useRef, useState } from 'react'
-import { api } from '../api'
-import type { ProbeLog } from '../api'
+import { useEffect, useRef, useState } from 'react';
+import { api } from '../api';
+import type { ProbeLog } from '../api';
 
-const LEVEL_CHIPS = ['ALL', 'ERROR', 'WARN', 'INFO', 'DEBUG'] as const
-type Chip = typeof LEVEL_CHIPS[number]
+export const LEVEL_CHIPS = ['ALL', 'ERROR', 'WARN', 'INFO', 'DEBUG'] as const;
+export type LevelChip = (typeof LEVEL_CHIPS)[number];
 
 function fmtLogTime(t: number): string {
-  const d = new Date(t)
-  const p = (n: number, len = 2) => String(n).padStart(len, '0')
-  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`
+	const d = new Date(t);
+	const p = (n: number, len = 2) => String(n).padStart(len, '0');
+	return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
 }
 
 function fmtAttrVal(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(String).join(',')}]`
-  if (v !== null && typeof v === 'object') return JSON.stringify(v)
-  return String(v)
+	if (Array.isArray(v)) return `[${v.map(String).join(',')}]`;
+	if (v !== null && typeof v === 'object') return JSON.stringify(v);
+	return String(v);
 }
 
 // Expanded view gets the full, pretty-printed value (multi-line for objects/arrays).
 function fmtAttrValFull(v: unknown): string {
-  if (v !== null && typeof v === 'object') return JSON.stringify(v, null, 2)
-  return String(v)
+	if (v !== null && typeof v === 'object') return JSON.stringify(v, null, 2);
+	return String(v);
 }
 
 function LogEntry({ item }: { item: ProbeLog }) {
-  const [expanded, setExpanded] = useState(false)
-  const lvl = item.level.toLowerCase()
-  const attrs = item.attrs ? Object.entries(item.attrs) : []
-  return (
-    <div
-      className={`prb-log-entry prb-log-entry--${lvl}${expanded ? ' is-expanded' : ''}`}
-      onClick={() => setExpanded(e => !e)}
-      role="button"
-      tabIndex={0}
-      onKeyDown={e => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded(x => !x) }
-      }}
-      aria-expanded={expanded}
-    >
-      <span className="prb-log-ts">{fmtLogTime(item.time)}</span>
-      <span className={`prb-log-lvl prb-lvl-${lvl}`}>{item.level.toUpperCase()}</span>
-      <span className={`prb-log-msg prb-log-msg--${lvl}`}>
-        {item.msg}
-        {!expanded && attrs.length > 0 && (
-          <span className="prb-log-attrs">
-            {attrs.map(([k, v]) => (
-              <span key={k} className="prb-log-attr">
-                <span className="prb-log-attr-key">{k}</span>={fmtAttrVal(v)}
-              </span>
-            ))}
-          </span>
-        )}
-      </span>
-      {expanded && (
-        <dl className="prb-log-detail">
-          <div className="prb-log-detail-row">
-            <dt className="prb-log-detail-key">time</dt>
-            <dd className="prb-log-detail-val">{new Date(item.time).toISOString()}</dd>
-          </div>
-          <div className="prb-log-detail-row">
-            <dt className="prb-log-detail-key">level</dt>
-            <dd className="prb-log-detail-val">{item.level.toUpperCase()}</dd>
-          </div>
-          <div className="prb-log-detail-row">
-            <dt className="prb-log-detail-key">msg</dt>
-            <dd className="prb-log-detail-val">{item.msg}</dd>
-          </div>
-          {attrs.map(([k, v]) => (
-            <div key={k} className="prb-log-detail-row">
-              <dt className="prb-log-detail-key">{k}</dt>
-              <dd className="prb-log-detail-val">{fmtAttrValFull(v)}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </div>
-  )
+	const [expanded, setExpanded] = useState(false);
+	const lvl = item.level.toLowerCase();
+	const attrs = item.attrs ? Object.entries(item.attrs) : [];
+	return (
+		<div
+			className={`prb-log-entry prb-log-entry--${lvl}${expanded ? ' is-expanded' : ''}`}
+			onClick={() => setExpanded(e => !e)}
+			role="button"
+			tabIndex={0}
+			onKeyDown={e => {
+				if (e.key === 'Enter' || e.key === ' ') {
+					e.preventDefault();
+					setExpanded(x => !x);
+				}
+			}}
+			aria-expanded={expanded}
+		>
+			<span className="prb-log-ts">{fmtLogTime(item.time)}</span>
+			<span className={`prb-log-lvl prb-lvl-${lvl}`}>{item.level.toUpperCase()}</span>
+			<span className={`prb-log-msg prb-log-msg--${lvl}`}>
+				{item.msg}
+				{!expanded && attrs.length > 0 && (
+					<span className="prb-log-attrs">
+						{attrs.map(([k, v]) => (
+							<span key={k} className="prb-log-attr">
+								<span className="prb-log-attr-key">{k}</span>={fmtAttrVal(v)}
+							</span>
+						))}
+					</span>
+				)}
+			</span>
+			{expanded && (
+				<dl className="prb-log-detail">
+					<div className="prb-log-detail-row">
+						<dt className="prb-log-detail-key">time</dt>
+						<dd className="prb-log-detail-val">{new Date(item.time).toISOString()}</dd>
+					</div>
+					<div className="prb-log-detail-row">
+						<dt className="prb-log-detail-key">level</dt>
+						<dd className="prb-log-detail-val">{item.level.toUpperCase()}</dd>
+					</div>
+					<div className="prb-log-detail-row">
+						<dt className="prb-log-detail-key">msg</dt>
+						<dd className="prb-log-detail-val">{item.msg}</dd>
+					</div>
+					{attrs.map(([k, v]) => (
+						<div key={k} className="prb-log-detail-row">
+							<dt className="prb-log-detail-key">{k}</dt>
+							<dd className="prb-log-detail-val">{fmtAttrValFull(v)}</dd>
+						</div>
+					))}
+				</dl>
+			)}
+		</div>
+	);
 }
 
 interface LogViewerProps {
-  entries: ProbeLog[]
-  paused: boolean
-  onTogglePause: () => void
-  onClear: () => void
+	entries: ProbeLog[];
+	// Level chip and search are owned by the page: they drive the server-side
+	// fetch (full rotated history), so the entries handed in are already the
+	// authoritative filtered set — this component just renders them.
+	filter: LevelChip;
+	search: string;
+	onFilterChange: (chip: LevelChip) => void;
+	onSearchChange: (search: string) => void;
+	paused: boolean;
+	onTogglePause: () => void;
+	onClear: () => void;
 }
 
-export function LogViewer({ entries, paused, onTogglePause, onClear }: LogViewerProps) {
-  const [filter, setFilter] = useState<Chip>('ALL')
-  const [search, setSearch] = useState('')
-  const [autoScroll, setAutoScroll] = useState(true)
-  const bodyRef = useRef<HTMLDivElement>(null)
+export function LogViewer({
+	entries,
+	filter,
+	search,
+	onFilterChange,
+	onSearchChange,
+	paused,
+	onTogglePause,
+	onClear,
+}: LogViewerProps) {
+	const [autoScroll, setAutoScroll] = useState(true);
+	const bodyRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (autoScroll && bodyRef.current) {
-      bodyRef.current.scrollTop = bodyRef.current.scrollHeight
-    }
-  }, [entries, autoScroll])
+	useEffect(() => {
+		if (autoScroll && bodyRef.current) {
+			bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
+		}
+	}, [entries, autoScroll]);
 
-  // Tailing follows the scroll position: off when scrolled up, on again at the bottom.
-  const onScroll = () => {
-    const el = bodyRef.current
-    if (!el) return
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 4
-    setAutoScroll(atBottom)
-  }
+	// Tailing follows the scroll position: off when scrolled up, on again at the bottom.
+	const onScroll = () => {
+		const el = bodyRef.current;
+		if (!el) return;
+		const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 4;
+		setAutoScroll(atBottom);
+	};
 
-  const errorCt = entries.filter(l => l.level.toUpperCase() === 'ERROR').length
-  const warnCt = entries.filter(l => l.level.toUpperCase() === 'WARN').length
+	const errorCt = entries.filter(l => l.level.toUpperCase() === 'ERROR').length;
+	const warnCt = entries.filter(l => l.level.toUpperCase() === 'WARN').length;
 
-  const needle = search.toLowerCase()
-  const visible = entries.filter(l => {
-    if (filter !== 'ALL' && l.level.toUpperCase() !== filter) return false
-    if (needle) {
-      const attrsText = l.attrs ? Object.values(l.attrs).map(String).join(' ') : ''
-      if (!l.msg.toLowerCase().includes(needle) && !attrsText.toLowerCase().includes(needle)) return false
-    }
-    return true
-  })
+	return (
+		<section className="prb-log-card">
+			<header className="prb-log-ctrl">
+				<div className="prb-chips">
+					{LEVEL_CHIPS.map(lv => (
+						<button
+							key={lv}
+							className={`prb-chip prb-chip--${lv.toLowerCase()}${filter === lv ? ' is-on' : ''}`}
+							onClick={() => onFilterChange(lv)}
+						>
+							{lv}
+						</button>
+					))}
+				</div>
+				<input
+					className="prb-search"
+					type="text"
+					placeholder="filter messages…"
+					value={search}
+					onChange={e => onSearchChange(e.target.value)}
+				/>
+				<div className="prb-log-ctrl-right">
+					{errorCt > 0 && (
+						<span className="prb-count prb-count--error">
+							{errorCt} error{errorCt !== 1 ? 's' : ''}
+						</span>
+					)}
+					{warnCt > 0 && (
+						<span className="prb-count prb-count--warn">
+							{warnCt} warn{warnCt !== 1 ? 's' : ''}
+						</span>
+					)}
+					<span className="prb-divider" />
+					<button className="sw-btn sw-btn--ghost prb-ctrl-btn" onClick={() => setAutoScroll(a => !a)}>
+						↓ {autoScroll ? 'tailing' : 'paused'}
+					</button>
+					<button className="sw-btn sw-btn--ghost prb-ctrl-btn" onClick={onTogglePause}>
+						{paused ? '▶ resume' : '⏸ pause'}
+					</button>
+					<button className="sw-btn sw-btn--ghost prb-ctrl-btn" onClick={onClear}>
+						clear
+					</button>
+					<a className="sw-btn sw-btn--ghost prb-ctrl-btn" href={api.logsDownloadUrl} download>
+						↓ download
+					</a>
+				</div>
+			</header>
 
-  return (
-    <section className="prb-log-card">
-      <header className="prb-log-ctrl">
-        <div className="prb-chips">
-          {LEVEL_CHIPS.map(lv => (
-            <button
-              key={lv}
-              className={`prb-chip prb-chip--${lv.toLowerCase()}${filter === lv ? ' is-on' : ''}`}
-              onClick={() => setFilter(lv)}
-            >
-              {lv}
-            </button>
-          ))}
-        </div>
-        <input
-          className="prb-search"
-          type="text"
-          placeholder="filter messages…"
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-        />
-        <div className="prb-log-ctrl-right">
-          {errorCt > 0 && <span className="prb-count prb-count--error">{errorCt} error{errorCt !== 1 ? 's' : ''}</span>}
-          {warnCt > 0 && <span className="prb-count prb-count--warn">{warnCt} warn{warnCt !== 1 ? 's' : ''}</span>}
-          <span className="prb-divider" />
-          <button className="sw-btn sw-btn--ghost prb-ctrl-btn" onClick={() => setAutoScroll(a => !a)}>
-            ↓ {autoScroll ? 'tailing' : 'paused'}
-          </button>
-          <button className="sw-btn sw-btn--ghost prb-ctrl-btn" onClick={onTogglePause}>
-            {paused ? '▶ resume' : '⏸ pause'}
-          </button>
-          <button className="sw-btn sw-btn--ghost prb-ctrl-btn" onClick={onClear}>clear</button>
-          <a className="sw-btn sw-btn--ghost prb-ctrl-btn" href={api.logsDownloadUrl} download>
-            ↓ download
-          </a>
-        </div>
-      </header>
+			<div ref={bodyRef} className="prb-log-body" onScroll={onScroll}>
+				{entries.map((item, i) => (
+					<LogEntry key={`${item.time}-${i}`} item={item} />
+				))}
+				<div className="prb-cursor-row">{!paused && <span className="prb-cursor" />}</div>
+			</div>
 
-      <div ref={bodyRef} className="prb-log-body" onScroll={onScroll}>
-        {visible.map((item, i) => <LogEntry key={`${item.time}-${i}`} item={item} />)}
-        <div className="prb-cursor-row">{!paused && <span className="prb-cursor" />}</div>
-      </div>
-
-      <footer className="prb-log-foot">
-        <span className="eyebrow">{entries.length} lines</span>
-        {filter !== 'ALL' && <span className="eyebrow prb-foot-dim">level: {filter}</span>}
-        {search && <span className="eyebrow prb-foot-dim">"{search}"</span>}
-        <span className="prb-foot-shown">{visible.length} shown</span>
-      </footer>
-    </section>
-  )
+			<footer className="prb-log-foot">
+				<span className="eyebrow">{entries.length} lines</span>
+				{filter !== 'ALL' && <span className="eyebrow prb-foot-dim">level: {filter}</span>}
+				{search && <span className="eyebrow prb-foot-dim">"{search}"</span>}
+			</footer>
+		</section>
+	);
 }
