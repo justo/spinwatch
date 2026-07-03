@@ -138,7 +138,9 @@ export function DriveTimelinePanel({
   const vEnd = useStore((s) => selectView(group)(s)?.end)
   const preset = useStore((s) => selectView(group)(s)?.preset ?? activePreset)
 
-  const segments = history?.segments ?? []
+  // Memoized so an undefined history doesn't hand a fresh [] to the stats
+  // useMemos every render (which would defeat their memoization).
+  const segments = useMemo(() => history?.segments ?? [], [history])
   const isEmpty = segments.length === 0
 
   // Window comes from the shared view; before it is seeded, fall back to the

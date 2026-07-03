@@ -18,12 +18,15 @@ export interface OverscanScale {
 
 // Build the rendering scale for a visible window measured at `width` px.
 export function useTimeScale(window: TimeWindow, width: number): OverscanScale {
+  // Key on the window's primitive bounds, not its object identity, so an
+  // equal-valued window from a new render doesn't rebuild the scale.
+  const { start, end } = window
   return useMemo(() => {
     const layerWidth = width * (1 + 2 * OVERSCAN)
     return {
-      scale: makeScale(overscanWindow(window, OVERSCAN), layerWidth),
+      scale: makeScale(overscanWindow({ start, end }, OVERSCAN), layerWidth),
       layerWidth,
       offsetPx: width * OVERSCAN,
     }
-  }, [window.start, window.end, width])
+  }, [start, end, width])
 }
