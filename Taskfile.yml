@@ -20,3 +20,15 @@ tasks:
     desc: Lint all services
     deps: [probe:lint, front:lint]
 
+  fmt:
+    desc: Format the ts/ workspace with Biome
+    dir: ts
+    cmds:
+      - bunx biome format --write .
+
+  fmt:check:
+    desc: Check ts/ formatting with Biome (CI gate)
+    dir: ts
+    cmds:
+      - bunx biome format .
+

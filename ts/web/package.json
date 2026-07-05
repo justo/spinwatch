@@ -1,18 +1,19 @@
 {
-  "name": "@spinwatch/web",
-  "module": "index.ts",
-  "type": "module",
-  "private": true,
-  "devDependencies": {
-    "@types/bun": "^1.3.13",
-    "vitest": "^4.1.5"
-  },
-  "peerDependencies": {
-    "typescript": "^5"
-  },
-  "dependencies": {
-    "@spinwatch/hdddb": "workspace:*",
-    "@spinwatch/shared": "workspace:*",
-    "hono": "^4.12.15"
-  }
+	"name": "@spinwatch/web",
+	"license": "GPL-3.0-or-later",
+	"module": "index.ts",
+	"type": "module",
+	"private": true,
+	"devDependencies": {
+		"@types/bun": "^1.3.13",
+		"vitest": "^4.1.5"
+	},
+	"peerDependencies": {
+		"typescript": "^5"
+	},
+	"dependencies": {
+		"@spinwatch/hdddb": "workspace:*",
+		"@spinwatch/shared": "workspace:*",
+		"hono": "^4.12.27"
+	}
 }
