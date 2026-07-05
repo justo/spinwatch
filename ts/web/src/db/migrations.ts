@@ -277,6 +277,27 @@ export const migrations: Migration[] = [
 			}
 		},
 	},
+	{
+		id: 11,
+		name: 'api_keys table (DB-backed API tokens)',
+		// User-managed API tokens created from the Settings page. Only a SHA-256
+		// hash of each token is stored — the plaintext is shown once at creation
+		// and never persisted. `prefix` is the leading, non-secret slice of the
+		// token kept purely so the UI can identify a key in the list.
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS api_keys (
+          id           INTEGER PRIMARY KEY,
+          name         TEXT NOT NULL,
+          prefix       TEXT NOT NULL,
+          key_hash     TEXT NOT NULL,
+          created_at   INTEGER NOT NULL DEFAULT (unixepoch()),
+          last_used_at INTEGER
+        )
+      `);
+			db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash)');
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

@@ -16,8 +16,8 @@ bun run src/index.ts   # needs DB_PATH; PROBE_SOCKET must be set or poll loop is
 | `src/db/index.ts` | SQLite helpers — openMemoryDb() for tests, openDb() for prod (both run migrations) |
 | `src/db/schema.sql` | Frozen v1 baseline (migration 001) — disks keyed by serial, pool_memberships time-bounded |
 | `src/db/migrations.ts` | Ordered, idempotent boot migrations. Add schema changes here as new entries — never edit schema.sql |
-| `src/db/queries/` | Read-model query layer for the browser API (`disks·events·stats·timeline·config·daemon·debug`). Routes call these — no SQL inline in route files |
-| `src/routes/api/` | Browser-facing REST + SSE, split per domain. `index.ts` composes the modules and preserves `apiRoutes(db, stream, probe)`; one file per domain (`disks·timeline·events·stats·config·system·control·logs·debug·stream`) |
+| `src/db/queries/` | Read-model query layer for the browser API (`disks·events·stats·timeline·config·daemon·debug·apiKeys`). Routes call these — no SQL inline in route files. `apiKeys.ts` also mints/hashes/verifies DB-backed API tokens |
+| `src/routes/api/` | Browser-facing REST + SSE, split per domain. `index.ts` composes the modules and preserves `apiRoutes(db, stream, probe)`; one file per domain (`disks·timeline·events·stats·config·keys·system·control·logs·debug·stream`) |
 | `src/routes/middleware/` | Cross-cutting Hono middleware: `range.ts` (from/to window, default 24h) and `errors.ts` (JSON error handler) |
 | `src/probe-logs.ts` | Probe log-file parsing/pagination shared by `/probe/logs` and its download |
 
@@ -40,4 +40,7 @@ bun run src/index.ts   # needs DB_PATH; PROBE_SOCKET must be set or poll loop is
 
 Auth lives in `src/auth/index.ts` (config, hashing, HMAC session tokens, middleware)
 and `src/routes/auth.ts` (`/api/auth/status`·`/login`·`/logout`). The middleware
-guards `/api/*`; auth routes and static SPA assets stay public. See `docs/AUTH.md`.
+guards `/api/*`; auth routes and static SPA assets stay public. Besides the static
+`API_TOKEN`, DB-backed keys minted from the Settings page also authenticate:
+`index.ts` wires `auth.verifyApiKey` to `db/queries/apiKeys`, and `routes/api/keys.ts`
+(behind the guard) manages them. See `docs/AUTH.md`.
