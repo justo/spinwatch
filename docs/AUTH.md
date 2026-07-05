@@ -15,13 +15,21 @@ Two independent ways to authenticate:
    HMAC-signed token (`base64url(payload).base64url(signature)`), so there is no
    server-side session store. `EventSource` (the SSE stream) can't send custom
    headers, so cookie auth is what makes the live stream work.
-2. **API token** — a static token in `API_TOKEN`, sent as
-   `Authorization: Bearer <token>` or `X-API-Key: <token>`. Meant for scripts and
-   programmatic clients; it skips the login flow entirely. The token wins over a
-   cookie when both are present.
+2. **API token** — sent as `Authorization: Bearer <token>` or
+   `X-API-Key: <token>`. Meant for scripts and programmatic clients; it skips the
+   login flow entirely, and wins over a cookie when both are present. Two flavours
+   are accepted:
+   - the static `API_TOKEN` env var, and
+   - **DB-backed keys** created from the **Settings → API Access** page. Each is a
+     random `sw_…` token stored only as a SHA-256 hash — the plaintext is shown
+     once at creation and never again. Keys are listed (name, prefix, created /
+     last-used) and can be revoked from the same page; revocation is immediate.
+     Managing keys requires an authenticated session, and the keys are only
+     consulted while auth is enabled (see below).
 
 Passwords are hashed with argon2 (`Bun.password`). A plaintext `AUTH_PASSWORD` is
 hashed once at startup; `AUTH_PASSWORD_HASH` lets you supply a pre-computed hash.
+API tokens are compared by hash/constant-time equality, never logged.
 
 ### Enforced only when configured
 
