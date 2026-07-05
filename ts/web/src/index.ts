@@ -4,6 +4,7 @@ import { openDb } from './db';
 import { apiRoutes } from './routes/api';
 import { authRoutes } from './routes/auth';
 import { initAuth, authMiddleware } from './auth';
+import { verifyApiKey } from './db/queries/apiKeys';
 import { EventStream } from './stream';
 import { probeClientFromEnv } from './poller/probe-client';
 import { startPoller } from './poller/loop';
@@ -33,6 +34,9 @@ if (probe) {
 }
 
 const auth = await initAuth();
+// Accept DB-backed API keys (minted from Settings) in addition to the static
+// API_TOKEN. Only consulted when auth is enabled — the middleware no-ops otherwise.
+auth.verifyApiKey = token => verifyApiKey(db, token);
 
 const app = new Hono();
 app.get('/health', c => c.text('ok'));
