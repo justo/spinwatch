@@ -19,7 +19,8 @@ export function ApiKeysCard() {
 	const [confirmId, setConfirmId] = useState<number | null>(null);
 
 	function load() {
-		api.getApiKeys()
+		api
+			.getApiKeys()
 			.then(setKeys)
 			.catch(() => setError('Failed to load API keys'));
 	}
@@ -67,8 +68,8 @@ export function ApiKeysCard() {
 	return (
 		<Card title="API Access">
 			<p className="sw-key-intro">
-				Tokens for scripts and programmatic access. Send as{' '}
-				<code>Authorization: Bearer &lt;token&gt;</code> or <code>X-API-Key: &lt;token&gt;</code>.
+				Tokens for scripts and programmatic access. Send as <code>Authorization: Bearer &lt;token&gt;</code> or{' '}
+				<code>X-API-Key: &lt;token&gt;</code>.
 			</p>
 
 			{fresh && (
