@@ -53,3 +53,28 @@ describe('timelineSlice', () => {
 		await expect(store.getState().loadHistory()).resolves.toBeUndefined();
 	});
 });
+
+describe('timeline view state', () => {
+	test('creates and patches a group view', () => {
+		const store = makeStore();
+		store.getState().setView('dashboard', { start: 0, end: 100, preset: '24h' });
+		expect(store.getState().views.dashboard).toMatchObject({ start: 0, end: 100, preset: '24h', hoverTime: null });
+	});
+
+	test('merges patches without dropping prior fields', () => {
+		const store = makeStore();
+		store.getState().setView('dashboard', { start: 0, end: 100, preset: '24h' });
+		store.getState().setView('dashboard', { hoverTime: 42, hoverOrigin: { panel: 'sda', track: 'power' } });
+		const v = store.getState().views.dashboard;
+		expect(v).toMatchObject({ start: 0, end: 100, preset: '24h', hoverTime: 42 });
+		expect(v.hoverOrigin).toEqual({ panel: 'sda', track: 'power' });
+	});
+
+	test('keeps groups independent', () => {
+		const store = makeStore();
+		store.getState().setView('dashboard', { start: 0, end: 100, preset: '24h' });
+		store.getState().setView('compare', { start: 0, end: 200, preset: '7d' });
+		expect(store.getState().views.dashboard.end).toBe(100);
+		expect(store.getState().views.compare.end).toBe(200);
+	});
+});
