@@ -109,7 +109,7 @@ function sleepShare(db: Database, diskId: number, from: number, to: number, cove
 // coveredSeconds sums daemon_sessions overlap with [from, to) — the time
 // SpinWatch was actually observing. effective session end = ended_at (graceful
 // stop) or last_seen_at (hard kill).
-function coveredSeconds(db: Database, from: number, to: number): number {
+export function coveredSeconds(db: Database, from: number, to: number): number {
 	const rows = db
 		.prepare(
 			'SELECT started_at, COALESCE(ended_at, last_seen_at) AS eff_end FROM daemon_sessions WHERE COALESCE(ended_at, last_seen_at) > ? AND started_at < ?',
