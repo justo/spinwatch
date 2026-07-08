@@ -5,9 +5,11 @@
 //     signed, HttpOnly cookie. The cookie is a stateless HMAC token, so there
 //     is no session store to keep (a restart with a fresh secret logs everyone
 //     out, which is fine for a single-user homelab app).
-//   • Bearer / API token — a static token (API_TOKEN) passed as
-//     `Authorization: Bearer <token>` or `X-API-Key: <token>`. Meant for
-//     scripts and programmatic access; bypasses the login flow entirely.
+//   • Bearer / API token — passed as `Authorization: Bearer <token>` or
+//     `X-API-Key: <token>`. Meant for scripts and programmatic access; bypasses
+//     the login flow entirely. Two flavours are accepted: the static API_TOKEN
+//     env var, and DB-backed keys minted from the Settings page (looked up via
+//     the optional `verifyApiKey` hook wired in by index.ts).
 //
 // Auth is only ENFORCED when credentials are configured (AUTH_USERNAME +
 // AUTH_PASSWORD/AUTH_PASSWORD_HASH). With nothing set the server runs open and
@@ -27,6 +29,10 @@ export type AuthConfig = {
 	apiToken: string | null;
 	secret: CryptoKey;
 	cookieSecure: boolean;
+	// Optional DB-backed API-key verifier. Returns a principal string on a match,
+	// null otherwise. Wired in by index.ts (which owns the DB); left unset in unit
+	// tests and when there is no DB, in which case only API_TOKEN/cookies apply.
+	verifyApiKey?: (token: string) => string | null;
 };
 
 const enc = new TextEncoder();
@@ -173,10 +179,15 @@ function bearerToken(c: Context): string | null {
 }
 
 // Resolves the current principal for a request, or null if unauthenticated.
-// API token wins over session cookie.
+// A bearer/API-key token wins over the session cookie: the static API_TOKEN
+// first, then any DB-backed key.
 export async function authenticate(c: Context, cfg: AuthConfig): Promise<string | null> {
 	const token = bearerToken(c);
 	if (token && cfg.apiToken && timingSafeEqual(token, cfg.apiToken)) return 'api-token';
+	if (token && cfg.verifyApiKey) {
+		const principal = cfg.verifyApiKey(token);
+		if (principal) return principal;
+	}
 	const cookie = getCookie(c, SESSION_COOKIE);
 	if (cookie) return await verifySession(cfg, cookie);
 	return null;

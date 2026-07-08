@@ -8,6 +8,7 @@ import { timelineRoutes } from './timeline';
 import { eventsRoutes } from './events';
 import { statsRoutes } from './stats';
 import { configRoutes } from './config';
+import { keysRoutes } from './keys';
 import { systemRoutes } from './system';
 import { controlRoutes } from './control';
 import { logsRoutes } from './logs';
@@ -28,6 +29,7 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
 	app.route('/', eventsRoutes(db));
 	app.route('/', statsRoutes(db));
 	app.route('/', configRoutes(db));
+	app.route('/', keysRoutes(db));
 	app.route('/', systemRoutes(db));
 	app.route('/', controlRoutes(db, probe));
 	app.route('/', logsRoutes());

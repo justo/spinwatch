@@ -187,6 +187,20 @@ export type SystemInfo = {
 	app_commit: string;
 };
 
+// A DB-backed API token, as listed on the Settings page. The secret itself is
+// never returned here — only its non-secret display `prefix`.
+export type ApiKey = {
+	id: number;
+	name: string;
+	prefix: string;
+	created_at: number;
+	last_used_at: number | null;
+};
+
+// Creating a key returns the full plaintext token exactly once; it is shown to
+// the user then and never retrievable again.
+export type CreatedApiKey = ApiKey & { token: string };
+
 // Fired whenever any API call comes back 401, so the auth gate can drop the
 // user back to the login screen even mid-session (e.g. after a cookie expires).
 export const AUTH_EXPIRED_EVENT = 'sw:auth-expired';
@@ -264,6 +278,14 @@ export const api = {
 		return request<AlertsResponse>(`/api/alerts${q}`);
 	},
 	ackAlert: (id: number) => request<{ ok: boolean }>(`/api/alerts/${id}/ack`, { method: 'POST' }),
+	getApiKeys: () => request<ApiKey[]>('/api/keys'),
+	createApiKey: (name: string) =>
+		request<CreatedApiKey>('/api/keys', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ name }),
+		}),
+	deleteApiKey: (id: number) => request<{ ok: boolean }>(`/api/keys/${id}`, { method: 'DELETE' }),
 	getSystemInfo: () => request<SystemInfo>('/api/system'),
 	getLogs: (params?: { limit?: number; before?: number; level?: string; search?: string }) => {
 		const q = new URLSearchParams();
