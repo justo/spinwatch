@@ -6,15 +6,17 @@
 //
 // Adding a rule: a file in this directory + one entry below + a unit test — no
 // engine, route, or schema edits. Order is not significant (each rule owns its
-// own key namespace). Future rules land here: attribution health (#124), drive
-// vanished / pool health (#126), never-sleeps (#127), new waker (#128), update
-// available (#129), pool stopped sleeping (#131).
+// own key namespace). Future rules land here: drive vanished / pool health
+// (#126), never-sleeps (#127), new waker (#128), update available (#129), pool
+// stopped sleeping (#131).
 //
 // The bar for a rule (#115): it must tell the user something they couldn't see
 // by glancing at the dashboard. Restating a visible chart doesn't qualify —
 // that's why there is no wake-count rule here (#131).
 
 import type { AlertRule } from '../types';
+import { attributionFailingRule } from './attributionFailing';
+import { attributionNoPathsRule } from './attributionNoPaths';
 import { probeUnreachableRule } from './probeUnreachable';
 
-export const rules: AlertRule[] = [probeUnreachableRule];
+export const rules: AlertRule[] = [probeUnreachableRule, attributionNoPathsRule, attributionFailingRule];
