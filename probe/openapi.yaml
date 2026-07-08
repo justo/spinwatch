@@ -45,6 +45,30 @@ paths:
                   serial: ZA1XXXXX
                   state: STANDBY
 
+  /pools:
+    get:
+      operationId: getPools
+      summary: List all discovered pools with current health
+      description: |
+        Returns every ZFS pool discovered at startup with its current health
+        state, read on demand from `zpool status`. Any pool whose status cannot
+        be read or parsed is silently omitted. The web service polls this each
+        tick to alert on non-ONLINE pools.
+      responses:
+        "200":
+          description: Array of pools (may be empty)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Pool"
+              example:
+                - name: tank
+                  health: ONLINE
+                - name: pool2
+                  health: DEGRADED
+
   /events/query:
     get:
       operationId: queryEvents
@@ -440,6 +464,22 @@ components:
           type: string
           description: Current power state reported by smartctl.
           example: ACTIVE
+
+    Pool:
+      type: object
+      required:
+        - name
+        - health
+      properties:
+        name:
+          type: string
+          description: ZFS pool name.
+          example: tank
+        health:
+          type: string
+          enum: [ONLINE, DEGRADED, FAULTED, OFFLINE, UNAVAIL, REMOVED]
+          description: Pool health state as reported by `zpool status`.
+          example: ONLINE
 
     Event:
       type: object
