@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { createDrivesSlice, type DrivesSlice } from './drivesSlice';
 import { createConnectionSlice, type ConnectionSlice } from './connectionSlice';
-import { createTimelineSlice, type TimelineSlice } from './timelineSlice';
+import { createTimelineSlice, type TimelineSlice, type ViewState } from './timelineSlice';
 import { createAlertsSlice, type AlertsSlice } from './alertsSlice';
 import type { Disk, Alert } from '../api';
 
@@ -54,6 +54,15 @@ export const selectConnectionError = (s: RootState) => s.connectionError;
 // ---------------------------------------------------------------------------
 
 export const selectTracks = (s: RootState) => s.tracks;
+
+export const selectView =
+	(group: string) =>
+	(s: RootState): ViewState | undefined =>
+		s.views[group];
+
+export const selectHistory = (serial: string) => (s: RootState) => s.history[serial];
+
+export const selectActivity = (pool: string) => (s: RootState) => s.activityByPool[pool] ?? [];
 
 // ---------------------------------------------------------------------------
 // Alerts selectors

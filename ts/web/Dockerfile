@@ -24,6 +24,9 @@ COPY ts/web/package.json web/
 COPY ts/hdddb/package.json hdddb/
 RUN bun install --frozen-lockfile
 COPY ts/frontend/ frontend/
+# @spinwatch/shared is a source-only workspace package (main → ./src/index.ts), so
+# the frontend's `tsc -b` needs its source present, not just its package.json.
+COPY ts/shared/src shared/src
 RUN cd frontend && bun run ${FRONTEND_BUILD_SCRIPT}
 
 FROM --platform=linux/amd64 oven/bun:1-alpine AS server

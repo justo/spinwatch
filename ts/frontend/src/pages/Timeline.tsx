@@ -1,44 +1,40 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
-import type { Stats } from '../api';
+import type { Stats, Disk } from '../api';
 import { useShallow } from 'zustand/shallow';
-import { useStore, selectDrives, selectTracks } from '../store';
-import { useDriveSeries } from '../hooks/useDriveSeries';
-import { PaletteContext, HoverContext } from '../components/drivestate/context';
-import { DriveTimelineCard } from '../components/drivestate/DriveTimelineCard';
-import { ProcessActivityTrack } from '../components/drivestate/ProcessActivityTrack';
+import { useStore, selectDrives } from '../store';
+import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
+import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
+import { useDriveHistories } from '../components/timeline/hooks/useDriveHistories';
+import { useNow } from '../hooks/useNow';
+import { fleetAsleepPct } from '../components/timeline/tracks/powerStatePalette';
+import { HOUR } from '../components/timeline/lib/timeWindow';
 import { StatPill } from '../components/ui/StatPill';
-import { PALETTES, DEFAULT_PALETTE_KEY } from '../lib/powerStates';
-import type { PoolGroup } from '../components/drivestate/types';
 
-// Composite key so a drive that moved between pools stays distinct per section.
-const driveKey = (pool: string, id: number) => `${pool}:${id}`;
+const TIMELINE_GROUP = 'timeline';
+const UNPOOLED = 'Unpooled';
 
-// % of the last-24h drive×segment grid spent asleep (ignoring nodata gaps).
-function asleep24hPct(pools: PoolGroup[]): number | null {
-	let asleep = 0;
-	let total = 0;
-	for (const pool of pools) {
-		for (const d of pool.drives) {
-			for (const s of d.series) {
-				if (s === 'nodata') continue;
-				total++;
-				if (s === 'asleep') asleep++;
-			}
-		}
+function poolsOf(drives: Disk[]): [string, Disk[]][] {
+	const m = new Map<string, Disk[]>();
+	for (const d of drives) {
+		const key = d.pool ?? UNPOOLED;
+		const bucket = m.get(key);
+		if (bucket) bucket.push(d);
+		else m.set(key, [d]);
 	}
-	if (total === 0) return null;
-	return Math.round((asleep / total) * 100);
+	return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
 }
 
 export default function Timeline() {
 	const drives = useStore(useShallow(selectDrives));
-	const showActivity = useStore(s => selectTracks(s).showProcessEvents);
-	const { pools, loading, windowStart, now } = useDriveSeries();
+	const historyMap = useStore(s => s.history);
 	const [stats, setStats] = useState<Stats | null>(null);
-	const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-	const palette = PALETTES[DEFAULT_PALETTE_KEY];
+	const now = useNow();
+	const pools = useMemo(() => poolsOf(drives), [drives]);
+
+	// Per-drive history is the whole point of this page — expand every pool by default.
+	useDriveHistories(drives, TIMELINE_GROUP, now);
 
 	useEffect(() => {
 		api
@@ -47,27 +43,16 @@ export default function Timeline() {
 			.catch(() => {});
 	}, []);
 
-	const allKeys = useMemo(() => pools.flatMap(p => p.drives.map(d => driveKey(p.name, d.id))), [pools]);
-	const [openSet, setOpenSet] = useState<Set<string>>(new Set());
-
-	// Default every drive's log to open once the data lands; re-sync if the set
-	// of drives changes. (Empty user-collapsed state is fine — this only seeds it.)
-	useEffect(() => {
-		setOpenSet(new Set(allKeys));
-	}, [allKeys.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
-
-	const toggle = (key: string) =>
-		setOpenSet(s => {
-			const n = new Set(s);
-			if (n.has(key)) n.delete(key);
-			else n.add(key);
-			return n;
-		});
-
-	const allOpen = allKeys.length > 0 && openSet.size === allKeys.length;
-	const setAll = (open: boolean) => setOpenSet(open ? new Set(allKeys) : new Set());
-
-	const asleep24h = asleep24hPct(pools);
+	const win24 = useMemo(() => ({ start: now - 24 * HOUR, end: now }), [now]);
+	const asleep24h = useMemo(
+		() =>
+			fleetAsleepPct(
+				drives.map(d => historyMap[d.serial ?? d.device]?.segments ?? []),
+				win24,
+				now,
+			),
+		[drives, historyMap, win24, now],
+	);
 	const driveCount = drives.length;
 
 	return (
@@ -86,64 +71,33 @@ export default function Timeline() {
 				<StatPill label="DRIVES MONITORED" value={String(driveCount).padStart(2, '0')} />
 			</div>
 
-			<HoverContext.Provider value={{ hoverIdx, setHoverIdx }}>
-				<PaletteContext.Provider value={palette}>
-					<div className="tlx-toolbar">
-						<span className="eyebrow">PER-DRIVE HISTORY</span>
-						<span className="tlx-toolbar-meta">
-							{allKeys.length} drive{allKeys.length !== 1 ? 's' : ''} · expand for full event log
-						</span>
-						{allKeys.length > 0 && (
-							<button className="tlx-toolbar-btn" onClick={() => setAll(!allOpen)}>
-								{allOpen ? 'collapse all' : 'expand all'}
-							</button>
-						)}
-					</div>
+			<div className="tlx-toolbar">
+				<span className="eyebrow">PER-DRIVE HISTORY</span>
+				<span className="tlx-toolbar-meta">
+					{driveCount} drive{driveCount !== 1 ? 's' : ''} across {pools.length} pool{pools.length !== 1 ? 's' : ''} ·
+					expand a pool for member disks
+				</span>
+			</div>
 
-					{loading && pools.length === 0 ? (
-						<div className="loading">Loading drive history…</div>
-					) : pools.length === 0 ? (
-						<div className="loading">Waiting for drives…</div>
-					) : (
-						<div className="tlx-stack">
-							{pools.map(pool => (
-								<div key={pool.name} className="tlx-pool">
-									<div className="tlx-pool-label">
-										<span className="eyebrow tlx-pool-name">{pool.name}</span>
-										<span className="tlx-pool-meta">
-											{pool.drives.length} disk{pool.drives.length !== 1 ? 's' : ''}
-										</span>
-										<div className="tlx-pool-rule" />
-									</div>
-									{/* Continuous IO attribution is pool-level: one activity track
-                      per pool, recording read/write activity by process across
-                      the whole pool (#84). */}
-									{showActivity && pool.activity.length > 0 && (
-										<div className="tlx-pool-activity">
-											<span className="eyebrow tlx-pool-activity-label">pool activity</span>
-											<ProcessActivityTrack sessions={pool.activity} windowStart={windowStart} now={now} />
-										</div>
-									)}
-									{pool.drives.map(d => {
-										const key = driveKey(pool.name, d.id);
-										return (
-											<DriveTimelineCard
-												key={key}
-												drive={d}
-												palette={palette}
-												windowStart={windowStart}
-												now={now}
-												open={openSet.has(key)}
-												onToggle={() => toggle(key)}
-											/>
-										);
-									})}
-								</div>
-							))}
-						</div>
-					)}
-				</PaletteContext.Provider>
-			</HoverContext.Provider>
+			{drives.length === 0 ? (
+				<div className="loading">Waiting for drives…</div>
+			) : (
+				<TimelineGroupProvider>
+					<div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+						{pools.map(([name, ds]) => (
+							<PoolTimelinePanel
+								key={name}
+								pool={name}
+								drives={ds}
+								group={TIMELINE_GROUP}
+								now={now}
+								activePreset="24h"
+								defaultOpen
+							/>
+						))}
+					</div>
+				</TimelineGroupProvider>
+			)}
 		</div>
 	);
 }
