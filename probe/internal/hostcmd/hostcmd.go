@@ -13,7 +13,7 @@
 //	hdparm      force a drive into standby (needs CAP_SYS_RAWIO)          HdparmStandby
 //	blkid       enumerate block-device labels/types                       Blkid
 //	zfs         list mounted datasets                                     ZfsMount
-//	zpool       read pool maintenance state (scrub/resilver/trim)         ZpoolStatus
+//	zpool       read pool maintenance + health state                      ZpoolStatus
 //	journalctl  read host journal entries in a time window                Journalctl
 //
 // One privileged operation necessarily lives outside this package: the fanotify

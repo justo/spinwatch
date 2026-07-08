@@ -124,6 +124,8 @@ func main() {
 		drives.Inventory,
 		drives.Standby,
 		func() map[string]string { return pools },
+		func() []string { return poolNames },
+		zfs.PoolHealth,
 		apiKey,
 		debugPort,
 		logLevel,

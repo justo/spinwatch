@@ -38,6 +38,8 @@ type serverOpts struct {
 	inventoryFn   drives.InventoryFn
 	standbyFn     drives.StandbyFn
 	poolsFn       func() map[string]string
+	poolNamesFn   func() []string
+	poolHealthFn  func(pool string) (string, error)
 	rotationalFn  func(string) bool
 	apiKey        string
 	logLevel      *slog.LevelVar
@@ -71,6 +73,8 @@ func buildServer(opts serverOpts) *Server {
 		opts.inventoryFn,
 		opts.standbyFn,
 		opts.poolsFn,
+		opts.poolNamesFn,
+		opts.poolHealthFn,
 		opts.apiKey,
 		"",
 		opts.logLevel,
@@ -426,6 +430,85 @@ func TestHandleDrives_DeviceNotInPools_PoolFieldEmpty(t *testing.T) {
 	}
 	if driveList[0].Pool != "" {
 		t.Errorf("Pool should be empty for device not in pools, got %q", driveList[0].Pool)
+	}
+}
+
+// --- GET /pools ---
+
+func TestHandlePools_ReturnsHealthPerPool(t *testing.T) {
+	opts := defaultOpts()
+	opts.poolNamesFn = func() []string { return []string{"tank", "pool2"} }
+	opts.poolHealthFn = func(pool string) (string, error) {
+		if pool == "pool2" {
+			return "DEGRADED", nil
+		}
+		return "ONLINE", nil
+	}
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/pools")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
+		t.Errorf("Content-Type = %q, want application/json", ct)
+	}
+	var pools []Pool
+	mustDecodeJSON(t, w, &pools)
+	if len(pools) != 2 {
+		t.Fatalf("expected 2 pools, got %d: %v", len(pools), pools)
+	}
+	if pools[0].Name != "tank" || pools[0].Health != "ONLINE" {
+		t.Errorf("pools[0] = %+v, want {tank ONLINE}", pools[0])
+	}
+	if pools[1].Name != "pool2" || pools[1].Health != "DEGRADED" {
+		t.Errorf("pools[1] = %+v, want {pool2 DEGRADED}", pools[1])
+	}
+}
+
+func TestHandlePools_HealthFnError_PoolOmitted(t *testing.T) {
+	opts := defaultOpts()
+	opts.poolNamesFn = func() []string { return []string{"tank", "pool2"} }
+	opts.poolHealthFn = func(pool string) (string, error) {
+		if pool == "tank" {
+			return "", io.ErrUnexpectedEOF
+		}
+		return "ONLINE", nil
+	}
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/pools")
+	var pools []Pool
+	mustDecodeJSON(t, w, &pools)
+	if len(pools) != 1 || pools[0].Name != "pool2" {
+		t.Errorf("failing pool should be omitted: got %v, want [{pool2 ONLINE}]", pools)
+	}
+}
+
+func TestHandlePools_NoPools_ReturnsEmptyArray(t *testing.T) {
+	opts := defaultOpts()
+	opts.poolNamesFn = func() []string { return nil }
+	opts.poolHealthFn = func(string) (string, error) { return "ONLINE", nil }
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/pools")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	var body json.RawMessage
+	mustDecodeJSON(t, w, &body)
+	if string(body) != "[]" {
+		t.Errorf("no pools: got %s, want [] (not null — clients rely on array type)", body)
+	}
+}
+
+func TestHandlePools_NilFns_ReturnsEmptyArray(t *testing.T) {
+	h := buildServer(defaultOpts()).Handler() // poolNamesFn/poolHealthFn are nil
+	w := doGet(t, h, "/pools")
+	var body json.RawMessage
+	mustDecodeJSON(t, w, &body)
+	if string(body) != "[]" {
+		t.Errorf("nil pool fns: got %s, want [] (not null)", body)
 	}
 }
 

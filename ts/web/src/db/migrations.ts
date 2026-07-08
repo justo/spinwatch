@@ -328,6 +328,21 @@ export const migrations: Migration[] = [
 			db.exec('CREATE INDEX IF NOT EXISTS idx_alerts_active ON alerts(raised_at DESC) WHERE cleared_at IS NULL');
 		},
 	},
+	{
+		id: 13,
+		name: 'disks.last_seen_at (drive-vanished detection, issue #126)',
+		// When the probe last reported this disk — stamped by registerDisk every
+		// poll tick. The drive_vanished alert rule fires when a disk with an open
+		// pool membership goes stale. Backfilled to migration time (not NULL) on
+		// purpose: a drive that is already gone then goes stale and alerts, instead
+		// of sitting invisible forever under a never-stamped NULL.
+		up(db) {
+			if (!hasColumn(db, 'disks', 'last_seen_at')) {
+				db.exec('ALTER TABLE disks ADD COLUMN last_seen_at INTEGER');
+				db.exec('UPDATE disks SET last_seen_at = unixepoch() WHERE last_seen_at IS NULL');
+			}
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,
