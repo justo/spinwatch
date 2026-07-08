@@ -147,7 +147,7 @@ export type WakeCause = {
 // Alerts (#116). Mirrors @spinwatch/shared's Alert; severity maps to the panel's
 // tone. An alert is active while cleared_at is null, acknowledged once acked_at
 // is set.
-export type AlertSeverity = 'alert' | 'warn' | 'info';
+export type AlertSeverity = 'critical' | 'warn' | 'info';
 
 export type Alert = {
 	id: number;

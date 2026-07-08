@@ -26,6 +26,7 @@ import {
 	insertWake,
 	getConfig,
 	raiseAlert,
+	clearAlertsForRule,
 	startSession,
 	touchSession,
 	endSession,
@@ -125,6 +126,17 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 	const start = async () => {
 		try {
+			// A restart is the documented resolution for topology-change alerts:
+			// monitoring resumes fresh (abandonedPools starts empty), so clear any
+			// left active by a previous run. Imperative alerts are never touched by
+			// the engine's reconcile, so this is their designated clear path (#125).
+			try {
+				const cleared = clearAlertsForRule(opts.db, 'topology_change');
+				if (cleared > 0) log.info('cleared topology-change alerts on startup', { count: cleared });
+			} catch (e) {
+				log.warn('failed to clear topology-change alerts on startup', { err: errString(e) });
+			}
+
 			await waitForProbe(opts.probe, ac.signal, log);
 			if (ac.signal.aborted) return;
 
@@ -264,8 +276,25 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		pruneTimer = setInterval(prune, PRUNE_INTERVAL_MS);
 	};
 
+	// tick polls the probe, then always runs the alert engine — including when
+	// the probe fetch failed. Rules like probe_unreachable exist to fire *during*
+	// probe outages, and active alerts must keep reconciling (clearing) whatever
+	// the probe's health (#124).
 	const tick = async () => {
 		if (stopped) return;
+		await pollProbe();
+		if (stopped || ac.signal.aborted) return;
+		try {
+			runAlertRules(opts.db, { stream: opts.stream, log });
+		} catch (e) {
+			log.warn('alert rule pass failed', { err: errString(e) });
+		}
+	};
+
+	// pollProbe is the probe-dependent half of a tick: fetch /drives, track
+	// transitions, record state + wakes. Returns early when the probe is
+	// unreachable — the alert pass in tick() still runs after.
+	const pollProbe = async () => {
 		const cfg = readConfig(opts.db);
 
 		let drives: Drive[];
@@ -273,9 +302,23 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			drives = await opts.probe.drives(ac.signal);
 		} catch (e) {
 			if (!ac.signal.aborted) {
-				log.warn('probe /drives failed; skipping tick', { err: errString(e) });
+				log.warn('probe /drives failed; skipping poll', { err: errString(e) });
 			}
 			return;
+		}
+
+		// Stamp successful contact where rules can read it (config snapshot) — the
+		// probe_unreachable rule alerts on this going stale.
+		try {
+			opts.db
+				.prepare(`
+          INSERT INTO config (key, value, updated_at)
+          VALUES ('probe_last_contact', ?, unixepoch())
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+        `)
+				.run(String(Math.floor(Date.now() / 1000)));
+		} catch (e) {
+			log.warn('failed to stamp probe contact', { err: errString(e) });
 		}
 
 		// Forget devices that vanished between ticks so a re-appearance produces
@@ -317,7 +360,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 					const res = raiseAlert(opts.db, {
 						key: `topology_change:${pk}`,
 						rule: 'topology_change',
-						severity: 'alert',
+						severity: 'critical',
 						title: `Pool monitoring stopped: ${d.pool ?? d.device}`,
 						detail:
 							'A drive changed identity under a live device path. Restart SpinWatch after resolving the hardware change.',
@@ -360,14 +403,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 
 		if (wakeMembers.length > 0) await handleWakes(wakeMembers, now, cfg);
-
-		// Re-evaluate alert rules against the freshly-updated state. Cheap SQL over
-		// the poll interval; only raises/clears (and their SSE events) on change.
-		try {
-			runAlertRules(opts.db, { stream: opts.stream, log });
-		} catch (e) {
-			log.warn('alert rule pass failed', { err: errString(e) });
-		}
 	};
 
 	// recordTransition persists a state change and emits it over SSE. Returns the

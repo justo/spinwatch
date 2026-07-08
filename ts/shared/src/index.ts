@@ -52,14 +52,14 @@ export type DriveSpec = {
 };
 
 // ── Alerts system (#115 / #116) ──────────────────────────────────────────────
-// Severity mirrors the dashboard's alert tones (AlertList). An alert is either
-// rule-derived (raised/cleared automatically by the alerts engine) or raised
-// imperatively from code; both share this one shape and the same storage.
-export type AlertSeverity = 'alert' | 'warn' | 'info';
+// An alert is either rule-derived (raised/cleared automatically by the alerts
+// engine) or raised imperatively from code; both share this one shape and the
+// same storage.
+export type AlertSeverity = 'critical' | 'warn' | 'info';
 
 export type Alert = {
 	id: number;
-	key: string; // stable dedup key, e.g. 'high_wake_frequency:tank'
+	key: string; // stable dedup key, e.g. 'topology_change:tank'
 	rule: string; // rule id, or an imperative source id for code-raised alerts
 	severity: AlertSeverity;
 	title: string;

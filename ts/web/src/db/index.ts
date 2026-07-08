@@ -399,10 +399,17 @@ export type AlertDraft = {
 	context?: Record<string, unknown> | null;
 };
 
+// Severity rank for escalation checks (higher = more urgent).
+const SEVERITY_RANK: Record<AlertSeverity, number> = { info: 0, warn: 1, critical: 2 };
+
 // raiseAlert upserts an alert by key. Behaviour by prior state:
 //   • no row              → INSERT (created)
 //   • row, but cleared    → re-activate as a fresh occurrence, ack reset (created)
-//   • row, active, differs → UPDATE content + bump updated_at (changed)
+//   • row, active, differs → UPDATE content + bump updated_at (changed);
+//                            a severity *escalation* also resets the ack —
+//                            a warn the user acked must re-demand attention
+//                            when it becomes critical. Content-only updates
+//                            (and de-escalations) keep the ack.
 //   • row, active, same   → no-op (idempotent — re-running an unchanged rule is free)
 // `created` marks a transition into the active set; `changed` marks any write.
 export function raiseAlert(db: Database, draft: AlertDraft): { id: number; created: boolean; changed: boolean } {
@@ -444,15 +451,10 @@ export function raiseAlert(db: Database, draft: AlertDraft): { id: number; creat
 			existing.detail !== detail ||
 			existing.context !== ctx;
 		if (changed) {
-			db.prepare('UPDATE alerts SET rule=?, severity=?, title=?, detail=?, context=?, updated_at=? WHERE id=?').run(
-				draft.rule,
-				draft.severity,
-				draft.title,
-				detail,
-				ctx,
-				now,
-				existing.id,
-			);
+			const escalated = (SEVERITY_RANK[draft.severity] ?? 0) > (SEVERITY_RANK[existing.severity as AlertSeverity] ?? 0);
+			db.prepare(
+				`UPDATE alerts SET rule=?, severity=?, title=?, detail=?, context=?, updated_at=?, acked_at=${escalated ? 'NULL' : 'acked_at'} WHERE id=?`,
+			).run(draft.rule, draft.severity, draft.title, detail, ctx, now, existing.id);
 		}
 		return { id: existing.id, created: false, changed };
 	})();
@@ -466,6 +468,18 @@ export function clearAlert(db: Database, key: string): boolean {
 		.prepare('UPDATE alerts SET cleared_at=?, updated_at=? WHERE key=? AND cleared_at IS NULL')
 		.run(now, now, key).changes;
 	return Number(changes) > 0;
+}
+
+// clearAlertsForRule clears every active alert owned by a rule/source id and
+// returns how many were cleared. This is the clear path for imperative sources
+// the engine never reconciles — e.g. the poller clears `topology_change` at
+// startup, since a restart is that alert's documented resolution (#125).
+export function clearAlertsForRule(db: Database, rule: string): number {
+	const now = Math.floor(Date.now() / 1000);
+	const changes = db
+		.prepare('UPDATE alerts SET cleared_at=?, updated_at=? WHERE rule=? AND cleared_at IS NULL')
+		.run(now, now, rule).changes;
+	return Number(changes);
 }
 
 // ackAlert marks an alert acknowledged. Returns true if it flipped unacked → acked.

@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { openMemoryDb, raiseAlert } from '../../db';
+import { openMemoryDb, raiseAlert, ackAlert, clearAlertsForRule } from '../../db';
 import { listAlerts, alertCounts } from '../../db/queries/alerts';
 import { EventStream } from '../../stream';
 import { runAlertRules } from './engine';
@@ -85,7 +85,7 @@ describe('runAlertRules', () => {
 
 	test('never touches imperatively-raised alerts (rule id not in the registry)', () => {
 		const db = openMemoryDb();
-		raiseAlert(db, { key: 'topology_change:tank', rule: 'topology_change', severity: 'alert', title: 'stopped' });
+		raiseAlert(db, { key: 'topology_change:tank', rule: 'topology_change', severity: 'critical', title: 'stopped' });
 		// Engine runs a real rule; the imperative alert must survive.
 		runAlertRules(db, { rules: [fixedRule('r1', [draft('a')])] });
 		runAlertRules(db, { rules: [fixedRule('r1', [])] });
@@ -124,5 +124,41 @@ describe('runAlertRules', () => {
 		const db = openMemoryDb();
 		runAlertRules(db, { rules: [fixedRule('r1', [draft('a'), draft('b')])] });
 		expect(alertCounts(db)).toEqual({ total: 2, unacked: 2 });
+	});
+});
+
+describe('raiseAlert ack semantics (#125)', () => {
+	const base = { key: 'r:x', rule: 'r', title: 't' } as const;
+
+	test('severity escalation resets the ack', () => {
+		const db = openMemoryDb();
+		const { id } = raiseAlert(db, { ...base, severity: 'warn' });
+		ackAlert(db, id);
+		raiseAlert(db, { ...base, severity: 'critical' });
+		expect(listAlerts(db)[0]!.acked_at).toBeNull();
+	});
+
+	test('content-only updates and de-escalations keep the ack', () => {
+		const db = openMemoryDb();
+		const { id } = raiseAlert(db, { ...base, severity: 'critical' });
+		ackAlert(db, id);
+		raiseAlert(db, { ...base, severity: 'critical', detail: 'more detail' });
+		expect(listAlerts(db)[0]!.acked_at).not.toBeNull();
+		raiseAlert(db, { ...base, severity: 'warn' });
+		expect(listAlerts(db)[0]!.acked_at).not.toBeNull();
+	});
+});
+
+describe('clearAlertsForRule', () => {
+	test('clears every active alert for an imperative source, leaving others alone', () => {
+		const db = openMemoryDb();
+		raiseAlert(db, { key: 'topology_change:tank', rule: 'topology_change', severity: 'critical', title: 'a' });
+		raiseAlert(db, { key: 'topology_change:pool2', rule: 'topology_change', severity: 'critical', title: 'b' });
+		raiseAlert(db, { key: 'other:x', rule: 'other', severity: 'warn', title: 'c' });
+
+		expect(clearAlertsForRule(db, 'topology_change')).toBe(2);
+		expect(listAlerts(db).map(a => a.key)).toEqual(['other:x']);
+		// Idempotent: nothing left to clear.
+		expect(clearAlertsForRule(db, 'topology_change')).toBe(0);
 	});
 });

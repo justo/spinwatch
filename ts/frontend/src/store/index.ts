@@ -60,8 +60,8 @@ export const selectTracks = (s: RootState) => s.tracks;
 // ---------------------------------------------------------------------------
 
 // Active alerts, ordered for display: unacked first, then by severity
-// (alert → warn → info), newest first — mirrors the server's list ordering.
-const SEVERITY_RANK: Record<Alert['severity'], number> = { alert: 0, warn: 1, info: 2 };
+// (critical → warn → info), newest first — mirrors the server's list ordering.
+const SEVERITY_RANK: Record<Alert['severity'], number> = { critical: 0, warn: 1, info: 2 };
 
 export const selectAlerts = (s: RootState): Alert[] =>
 	Object.values(s.alerts).sort(

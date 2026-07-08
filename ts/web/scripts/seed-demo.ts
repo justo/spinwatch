@@ -74,8 +74,8 @@ st('/dev/sdd', 'sleep', 'STANDBY_Z', 20);
 st('/dev/sdd', 'spinning', 'IDLE_B', 3);
 st('/dev/sdd', 'sleep', 'STANDBY_Z', 2);
 
-// Many wakes on tank-1 to trip the high-frequency rule; some attributed to a
-// container so the Wake Causes card populates too.
+// A day of wakes on tank-1 so the events/timeline views have volume; some
+// attributed to a container so the Wake Causes card populates too.
 for (let i = 0; i < 26; i++) {
 	const attributions =
 		i % 3 === 0
@@ -115,16 +115,17 @@ for (let i = 0; i < 5; i++) {
 	});
 }
 
-// Lower the threshold so the demo volume trips the rule, then run the engine so
-// the alert is raised the same way production would raise it.
-upsertConfig(db, { alert_wake_freq_threshold: '20' });
+// Backdate probe contact so the probe_unreachable rule trips, then run the
+// engine so the alert is raised the same way production would raise it (the
+// demo DB genuinely has no probe, so the alert is even honest).
+upsertConfig(db, { probe_last_contact: String(now - 45 * 60) });
 const res = runAlertRules(db);
 
 // One imperative alert (the topology-change path in the poll loop).
 raiseAlert(db, {
 	key: 'topology_change:backup',
 	rule: 'topology_change',
-	severity: 'alert',
+	severity: 'critical',
 	title: 'Pool monitoring stopped: backup',
 	detail: 'A drive changed identity under a live device path. Restart SpinWatch after resolving the hardware change.',
 	context: { pool: 'backup', device: '/dev/sdd' },

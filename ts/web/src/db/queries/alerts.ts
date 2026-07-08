@@ -9,12 +9,12 @@ function parse(row: AlertRow): Alert {
 }
 
 // Ordering for the panel: active before cleared, unacked before acked, then by
-// severity (alert → warn → info), newest first.
+// severity (critical → warn → info), newest first.
 const ORDER = `
   ORDER BY
     (cleared_at IS NULL) DESC,
     (acked_at IS NULL) DESC,
-    CASE severity WHEN 'alert' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END,
+    CASE severity WHEN 'critical' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END,
     raised_at DESC
 `;
 

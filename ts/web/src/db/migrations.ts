@@ -326,17 +326,6 @@ export const migrations: Migration[] = [
 			// The panel reads active alerts first; a partial index keeps that lookup
 			// off a full scan as cleared rows accumulate.
 			db.exec('CREATE INDEX IF NOT EXISTS idx_alerts_active ON alerts(raised_at DESC) WHERE cleared_at IS NULL');
-
-			// Tunables for the first rule (high wake frequency). Config-driven so a
-			// future Settings UI can expose them without touching rule code.
-			const cfg: [string, string][] = [
-				['alert_wake_freq_enabled', 'true'],
-				['alert_wake_freq_threshold', '100'],
-				['alert_wake_freq_window_seconds', '86400'],
-			];
-			for (const [k, v] of cfg) {
-				db.prepare('INSERT OR IGNORE INTO config (key, value, updated_at) VALUES (?, ?, unixepoch())').run(k, v);
-			}
 		},
 	},
 ];

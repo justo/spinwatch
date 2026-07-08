@@ -647,7 +647,7 @@ describe('alerts API', () => {
 	test('GET /api/alerts returns active alerts and counts', async () => {
 		const { app, db } = makeApp();
 		raiseAlert(db, { key: 'a:1', rule: 'a', severity: 'warn', title: 'one' });
-		raiseAlert(db, { key: 'a:2', rule: 'a', severity: 'alert', title: 'two' });
+		raiseAlert(db, { key: 'a:2', rule: 'a', severity: 'critical', title: 'two' });
 
 		const resp = await get(app, '/api/alerts');
 		const body = (await resp.json()) as {
@@ -655,7 +655,7 @@ describe('alerts API', () => {
 			counts: { total: number; unacked: number };
 		};
 		expect(body.counts).toEqual({ total: 2, unacked: 2 });
-		// Higher severity ('alert') sorts before 'warn'.
+		// Higher severity ('critical') sorts before 'warn'.
 		expect(body.alerts.map(a => a.key)).toEqual(['a:2', 'a:1']);
 		// context is parsed back to null (not the string "null").
 		expect(body.alerts[0]!.context).toBeNull();

@@ -6,10 +6,15 @@
 //
 // Adding a rule: a file in this directory + one entry below + a unit test — no
 // engine, route, or schema edits. Order is not significant (each rule owns its
-// own key namespace). Future rules land here: spin-down readiness (#75),
-// container-keeps-pool-awake (#77/#78), unexplained-wake spikes (#76).
+// own key namespace). Future rules land here: attribution health (#124), drive
+// vanished / pool health (#126), never-sleeps (#127), new waker (#128), update
+// available (#129), pool stopped sleeping (#131).
+//
+// The bar for a rule (#115): it must tell the user something they couldn't see
+// by glancing at the dashboard. Restating a visible chart doesn't qualify —
+// that's why there is no wake-count rule here (#131).
 
 import type { AlertRule } from '../types';
-import { highWakeFrequencyRule } from './highWakeFrequency';
+import { probeUnreachableRule } from './probeUnreachable';
 
-export const rules: AlertRule[] = [highWakeFrequencyRule];
+export const rules: AlertRule[] = [probeUnreachableRule];
