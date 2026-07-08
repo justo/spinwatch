@@ -3,11 +3,12 @@
 // writes disk state + wake events + attributions straight to SQLite.
 //
 // Lifecycle:
-//   1. wait for probe to be reachable (exponential backoff)
-//   2. fetch watch_paths from /health (used for fanotify attribution queries)
-//   3. tick loop: GET /drives → registerDisk → detect transitions → write to DB
-//   4. heartbeat loop: stamp daemon_status.last_ping at ping_interval_seconds
-//   5. on stop(): clear all timers; in-flight requests are aborted
+//   1. start the alert-engine schedule (independent of probe readiness — #124)
+//   2. wait for probe to be reachable (exponential backoff)
+//   3. fetch watch_paths from /health (used for fanotify attribution queries)
+//   4. tick loop: GET /drives → registerDisk → detect transitions → write to DB
+//   5. heartbeat loop: stamp daemon_status.last_ping at ping_interval_seconds
+//   6. on stop(): clear all timers; in-flight requests are aborted
 
 import type { Database } from 'bun:sqlite';
 import type { EventStream } from '../stream';
@@ -19,6 +20,7 @@ import { buildTxgAttributions } from './attribution/causes/txg';
 import { buildJournalAttributions } from './attribution/causes/journal';
 import { startSampler, readContinuousConfig, type SamplerHandle } from './sampler';
 import { runAlertRules } from './alerts/engine';
+import { createAttributionHealth, type AttributionHealth } from './attribution-health';
 import { matchSpec, resolveTier } from '@spinwatch/hdddb';
 import {
 	registerDisk,
@@ -102,6 +104,10 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	let pollTimer: ReturnType<typeof setTimeout> | null = null;
 	let pingTimer: ReturnType<typeof setInterval> | null = null;
 	let pruneTimer: ReturnType<typeof setInterval> | null = null;
+	let alertsTimer: ReturnType<typeof setTimeout> | null = null;
+	// Consecutive-failure counters for the probe's attribution endpoints, stamped
+	// to config for the attribution_failing rule (#124).
+	const attributionHealth = createAttributionHealth(opts.db);
 	let stopped = false;
 	let watchPaths: string[] = [];
 	let mountTable: Record<string, string> = {};
@@ -136,6 +142,15 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			} catch (e) {
 				log.warn('failed to clear topology-change alerts on startup', { err: errString(e) });
 			}
+
+			// Alerts evaluate on their own schedule from this point on — never gated
+			// on probe readiness. A probe that never comes up after boot must still
+			// raise probe_unreachable, and active alerts must keep reconciling
+			// through outages (#124). The first pass runs after one interval, not
+			// immediately: probe_last_contact persists across restarts, so an
+			// immediate pass on a normal reboot would flag staleness the first
+			// successful tick is about to erase.
+			scheduleAlerts();
 
 			await waitForProbe(opts.probe, ac.signal, log);
 			if (ac.signal.aborted) return;
@@ -196,16 +211,31 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 	const schedulePoll = () => {
 		if (stopped) return;
-		const cfg = readConfig(opts.db);
-		const intervalSec =
-			opts.intervalOverrideSeconds && opts.intervalOverrideSeconds > 0
-				? opts.intervalOverrideSeconds
-				: cfg.pollIntervalSeconds;
 		pollTimer = setTimeout(async () => {
 			await tick();
 			schedulePoll();
-		}, intervalSec * 1_000);
+		}, pollIntervalSec() * 1_000);
 	};
+
+	// The alert engine's own cadence, matching the poll interval but independent
+	// of the poll lifecycle — it runs during the startup probe wait and through
+	// probe outages alike (#124).
+	const scheduleAlerts = () => {
+		if (stopped) return;
+		alertsTimer = setTimeout(() => {
+			try {
+				runAlertRules(opts.db, { stream: opts.stream, log });
+			} catch (e) {
+				log.warn('alert rule pass failed', { err: errString(e) });
+			}
+			scheduleAlerts();
+		}, pollIntervalSec() * 1_000);
+	};
+
+	const pollIntervalSec = (): number =>
+		opts.intervalOverrideSeconds && opts.intervalOverrideSeconds > 0
+			? opts.intervalOverrideSeconds
+			: readConfig(opts.db).pollIntervalSeconds;
 
 	const schedulePing = () => {
 		const cfg = readConfig(opts.db);
@@ -217,9 +247,9 @@ export function startPoller(opts: PollerOptions): PollerHandle {
           ON CONFLICT(id) DO UPDATE SET last_ping = excluded.last_ping
         `)
 					.run();
-				// Surface effective fatrace state so the Dashboard's pool-mount alert
-				// matches the daemon's old behaviour (null = disabled, [] = enabled but
-				// no pools, [...] = enabled with paths).
+				// Surface effective fatrace state (null = disabled, [] = enabled but no
+				// pools, [...] = enabled with paths). Read by /api/daemon and by the
+				// attribution_no_paths alert rule (#124).
 				const cur = readConfig(opts.db);
 				const effectivePaths: string[] | null = cur.fatraceEnabled ? watchPaths : null;
 				opts.db
@@ -276,25 +306,12 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		pruneTimer = setInterval(prune, PRUNE_INTERVAL_MS);
 	};
 
-	// tick polls the probe, then always runs the alert engine — including when
-	// the probe fetch failed. Rules like probe_unreachable exist to fire *during*
-	// probe outages, and active alerts must keep reconciling (clearing) whatever
-	// the probe's health (#124).
+	// tick: fetch /drives, track transitions, record state + wakes. Returns early
+	// when the probe is unreachable — alert evaluation is not part of the tick;
+	// it runs on its own schedule (scheduleAlerts) precisely so probe outages
+	// can't starve it (#124).
 	const tick = async () => {
 		if (stopped) return;
-		await pollProbe();
-		if (stopped || ac.signal.aborted) return;
-		try {
-			runAlertRules(opts.db, { stream: opts.stream, log });
-		} catch (e) {
-			log.warn('alert rule pass failed', { err: errString(e) });
-		}
-	};
-
-	// pollProbe is the probe-dependent half of a tick: fetch /drives, track
-	// transitions, record state + wakes. Returns early when the probe is
-	// unreachable — the alert pass in tick() still runs after.
-	const pollProbe = async () => {
 		const cfg = readConfig(opts.db);
 
 		let drives: Drive[];
@@ -471,11 +488,20 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 							{ highThresholdSeconds: cfg.attributionHighThresholdSeconds, mountTable },
 							ac.signal,
 							log,
+							attributionHealth,
 						)
 					: Promise.resolve([] as WakeAttribution[]),
-				fetchZfsAttributions(opts.probe, now, cfg.attributionWindowSeconds, pool, ac.signal, log),
-				fetchTxgAttributions(opts.probe, now, cfg.attributionWindowSeconds, pool, ac.signal, log),
-				fetchJournalAttributions(opts.probe, now, cfg.attributionWindowSeconds, pool, ac.signal, log),
+				fetchZfsAttributions(opts.probe, now, cfg.attributionWindowSeconds, pool, ac.signal, log, attributionHealth),
+				fetchTxgAttributions(opts.probe, now, cfg.attributionWindowSeconds, pool, ac.signal, log, attributionHealth),
+				fetchJournalAttributions(
+					opts.probe,
+					now,
+					cfg.attributionWindowSeconds,
+					pool,
+					ac.signal,
+					log,
+					attributionHealth,
+				),
 			]);
 			const attrs = selectPrimary([...fileAttrs, ...zfsAttrs, ...txgAttrs, ...journalAttrs]);
 
@@ -528,9 +554,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		if (pollTimer) clearTimeout(pollTimer);
 		if (pingTimer) clearInterval(pingTimer);
 		if (pruneTimer) clearInterval(pruneTimer);
+		if (alertsTimer) clearTimeout(alertsTimer);
 		pollTimer = null;
 		pingTimer = null;
 		pruneTimer = null;
+		alertsTimer = null;
 		// Graceful shutdown: stamp a precise ended_at so coverage ends exactly here
 		// rather than at the last heartbeat.
 		if (sessionId !== null) {
@@ -572,6 +600,7 @@ async function fetchAttributions(
 	opts: { highThresholdSeconds: number; mountTable: Record<string, string> },
 	signal: AbortSignal,
 	log: Logger,
+	health: AttributionHealth,
 ): Promise<WakeAttribution[]> {
 	if (watchPaths.length === 0) return [];
 
@@ -582,9 +611,11 @@ async function fetchAttributions(
 	} catch (e) {
 		if (!signal.aborted) {
 			log.warn('probe /events/query failed; attribution skipped', { err: errString(e) });
+			health.record('file', false);
 		}
 		return [];
 	}
+	health.record('file', true);
 	return buildAttributions(events, wakeAt, windowSeconds, pool, opts);
 }
 
@@ -598,6 +629,7 @@ async function fetchZfsAttributions(
 	pool: string | null,
 	signal: AbortSignal,
 	log: Logger,
+	health: AttributionHealth,
 ): Promise<WakeAttribution[]> {
 	if (!pool) return [];
 	const wokenAtUnix = Math.floor(wakeAt.getTime() / 1000);
@@ -607,9 +639,11 @@ async function fetchZfsAttributions(
 	} catch (e) {
 		if (!signal.aborted) {
 			log.warn('probe /zfs/activity failed; zfs attribution skipped', { err: errString(e) });
+			health.record('zfs', false);
 		}
 		return [];
 	}
+	health.record('zfs', true);
 	return buildZfsAttributions(activities, wakeAt, pool);
 }
 
@@ -623,6 +657,7 @@ async function fetchTxgAttributions(
 	pool: string | null,
 	signal: AbortSignal,
 	log: Logger,
+	health: AttributionHealth,
 ): Promise<WakeAttribution[]> {
 	if (!pool) return [];
 	const wokenAtUnix = Math.floor(wakeAt.getTime() / 1000);
@@ -632,9 +667,11 @@ async function fetchTxgAttributions(
 	} catch (e) {
 		if (!signal.aborted) {
 			log.warn('probe /zfs/txgs failed; txg attribution skipped', { err: errString(e) });
+			health.record('txg', false);
 		}
 		return [];
 	}
+	health.record('txg', true);
 	return buildTxgAttributions(samples, wakeAt, pool);
 }
 
@@ -649,6 +686,7 @@ async function fetchJournalAttributions(
 	pool: string | null,
 	signal: AbortSignal,
 	log: Logger,
+	health: AttributionHealth,
 ): Promise<WakeAttribution[]> {
 	const wokenAtUnix = Math.floor(wakeAt.getTime() / 1000);
 	let entries;
@@ -657,9 +695,11 @@ async function fetchJournalAttributions(
 	} catch (e) {
 		if (!signal.aborted) {
 			log.warn('probe /journal/query failed; journal attribution skipped', { err: errString(e) });
+			health.record('journal', false);
 		}
 		return [];
 	}
+	health.record('journal', true);
 	return buildJournalAttributions(entries, wakeAt, pool);
 }
 

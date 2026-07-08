@@ -167,6 +167,44 @@ describe('poller per-pool wake grouping (#23)', () => {
 	});
 });
 
+describe('alert engine decoupled from probe readiness (#124)', () => {
+	// A probe that never answers: the loop stays in its startup wait forever,
+	// but the alerts schedule must still evaluate rules.
+	function deadProbe(): ProbeClient {
+		return {
+			describe: () => 'dead',
+			drives: async () => {
+				throw new Error('connection refused');
+			},
+		} as unknown as ProbeClient;
+	}
+
+	test('probe_unreachable fires while the probe never comes up', async () => {
+		const db = openMemoryDb();
+		// A stale contact stamp from a "previous run", well past the 90s grace floor.
+		db.prepare("INSERT INTO config (key, value, updated_at) VALUES ('probe_last_contact', ?, unixepoch())").run(
+			String(Math.floor(Date.now() / 1000) - 3600),
+		);
+
+		const handle = startPoller({
+			db,
+			stream: new EventStream(),
+			probe: deadProbe(),
+			log: silent,
+			intervalOverrideSeconds: 1,
+		});
+		handle.started.catch(() => {}); // never resolves — the probe never comes up
+
+		await new Promise(r => setTimeout(r, 1_500)); // first alerts pass lands at ~1s
+		const keys = (db.prepare('SELECT key FROM alerts WHERE cleared_at IS NULL').all() as { key: string }[]).map(
+			r => r.key,
+		);
+		expect(keys).toContain('probe_unreachable:probe');
+
+		await handle.stop();
+	});
+});
+
 describe('poller retention prune', () => {
 	function setRetention(db: ReturnType<typeof openMemoryDb>, days: number): void {
 		db.prepare('UPDATE config SET value = ? WHERE key = ?').run(String(days), 'retention_days');
