@@ -1,15 +1,27 @@
-import type { AlertRule, RuleDraft } from '../types';
+import type { AlertContext, AlertRule, RuleDraft } from '../types';
 
 // Grace before declaring the probe unreachable: several poll intervals, floored
 // so a short interval doesn't make a single hiccup page-worthy.
 const MISSED_INTERVALS = 3;
 const MIN_GRACE_SECONDS = 90;
 
+// probeContactIsFresh reports whether the probe answered a /drives poll within
+// the grace window. Rules that diagnose probe-derived facts (watch paths,
+// attribution endpoint health) use this to stay silent while the probe itself
+// is the problem — probe_unreachable already covers that condition, and piling
+// secondary diagnoses on top of an outage is noise.
+export function probeContactIsFresh(ctx: AlertContext): boolean {
+	const last = intOrNull(ctx.config.probe_last_contact);
+	if (last === null) return false;
+	const interval = intOr(ctx.config.poll_interval_seconds, 30);
+	return ctx.now - last < Math.max(MISSED_INTERVALS * interval, MIN_GRACE_SECONDS);
+}
+
 // Raises when the poll loop has gone several intervals without a successful
 // probe response. The loop stamps `probe_last_contact` on every successful
-// /drives fetch and runs the engine on every tick, probe up or down — that
-// decoupling is what makes this rule possible (a rule can't fire about the
-// probe being down if the engine only runs after successful polls).
+// /drives fetch and the engine runs on its own schedule from process start,
+// probe up or down — that decoupling is what makes this rule possible (a rule
+// can't fire about the probe being down if evaluation waits on the probe).
 //
 // Detail is deliberately static (no elapsed time baked in) so an ongoing outage
 // is an idempotent no-op each pass rather than an update per tick; the panel
@@ -17,14 +29,10 @@ const MIN_GRACE_SECONDS = 90;
 export const probeUnreachableRule: AlertRule = {
 	id: 'probe_unreachable',
 	evaluate(ctx): RuleDraft[] {
-		const last = intOrNull(ctx.config.probe_last_contact);
-		// Never contacted: the loop is still in its startup wait — it hasn't begun
-		// ticking (and running this engine) until the probe answered once.
-		if (last === null) return [];
-
-		const interval = intOr(ctx.config.poll_interval_seconds, 30);
-		const grace = Math.max(MISSED_INTERVALS * interval, MIN_GRACE_SECONDS);
-		if (ctx.now - last < grace) return [];
+		// Never contacted (fresh DB): the loop is still in its first startup wait —
+		// there is no baseline to be stale against, so stay silent.
+		if (intOrNull(ctx.config.probe_last_contact) === null) return [];
+		if (probeContactIsFresh(ctx)) return [];
 
 		return [
 			{
@@ -32,7 +40,7 @@ export const probeUnreachableRule: AlertRule = {
 				severity: 'critical',
 				title: 'Probe unreachable',
 				detail: 'The poll loop is getting no response from the probe. Drive states and wakes are not being recorded.',
-				context: { last_contact: last },
+				context: { last_contact: intOrNull(ctx.config.probe_last_contact) },
 			},
 		];
 	},
