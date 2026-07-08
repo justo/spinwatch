@@ -343,6 +343,20 @@ export const migrations: Migration[] = [
 			}
 		},
 	},
+	{
+		id: 14,
+		name: 'alerts.last_declared_at (clear hysteresis, issue #125)',
+		// When a rule last declared this alert wanted-active. raiseAlert stamps it
+		// on every declaration (including idempotent no-ops); the engine clears an
+		// undeclared alert only once this has gone stale for a dwell window, so a
+		// condition hovering at a threshold can't flap raise/clear/ack.
+		up(db) {
+			if (!hasColumn(db, 'alerts', 'last_declared_at')) {
+				db.exec('ALTER TABLE alerts ADD COLUMN last_declared_at INTEGER');
+				db.exec('UPDATE alerts SET last_declared_at = updated_at WHERE last_declared_at IS NULL');
+			}
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import type { EventStream } from '../../stream';
 import { getConfig, raiseAlert, clearAlert } from '../../db';
-import { getAlert, getAlertByKey, activeAlertKeysForRule } from '../../db/queries/alerts';
+import { getAlert, getAlertByKey, activeAlertsForRule } from '../../db/queries/alerts';
 import { rules as defaultRules } from './rules';
 import type { AlertRule, AlertContext } from './types';
 
@@ -12,7 +12,16 @@ export type RunAlertsOptions = {
 	rules?: AlertRule[]; // override for tests; defaults to the registry
 	now?: number; // unix seconds; defaults to wall clock
 	log?: Logger;
+	clearDwellSeconds?: number; // override for tests; defaults to max(3 × poll interval, 90)
 };
+
+// Clear hysteresis (#125): an active alert whose rule stops declaring it is
+// cleared only after the declaration has been stale this long — several poll
+// intervals, floored. A condition hovering at a threshold (or a rule briefly
+// suppressed by a probe blip) therefore holds one alert steady instead of
+// churning raise/clear/ack.
+const CLEAR_DWELL_INTERVALS = 3;
+const MIN_CLEAR_DWELL_SECONDS = 90;
 
 // runAlertRules evaluates every rule once and reconciles the DB to match:
 //   • raise/update each rule's drafts (keyed `${rule.id}:${localKey}`)
@@ -47,14 +56,18 @@ export function runAlertRules(db: Database, opts: RunAlertsOptions = {}): { rais
 		for (const d of drafts) {
 			const key = `${rule.id}:${d.key}`;
 			desired.add(key);
-			const res = raiseAlert(db, {
-				key,
-				rule: rule.id,
-				severity: d.severity,
-				title: d.title,
-				detail: d.detail ?? null,
-				context: d.context ?? null,
-			});
+			const res = raiseAlert(
+				db,
+				{
+					key,
+					rule: rule.id,
+					severity: d.severity,
+					title: d.title,
+					detail: d.detail ?? null,
+					context: d.context ?? null,
+				},
+				ctx.now,
+			);
 			if (res.created || res.changed) {
 				raised++;
 				if (opts.stream) {
@@ -64,9 +77,13 @@ export function runAlertRules(db: Database, opts: RunAlertsOptions = {}): { rais
 			}
 		}
 
-		// Clear this rule's active alerts that it no longer declares.
-		for (const key of activeAlertKeysForRule(db, rule.id)) {
+		// Clear this rule's active alerts that it no longer declares — but only
+		// once undeclared past the dwell window (#125).
+		const dwell =
+			opts.clearDwellSeconds ?? Math.max(CLEAR_DWELL_INTERVALS * pollInterval(ctx.config), MIN_CLEAR_DWELL_SECONDS);
+		for (const { key, last_declared_at } of activeAlertsForRule(db, rule.id)) {
 			if (desired.has(key)) continue;
+			if (ctx.now - last_declared_at < dwell) continue;
 			if (clearAlert(db, key)) {
 				cleared++;
 				if (opts.stream) {
@@ -78,4 +95,9 @@ export function runAlertRules(db: Database, opts: RunAlertsOptions = {}): { rais
 	}
 
 	return { raised, cleared };
+}
+
+function pollInterval(config: Record<string, string>): number {
+	const n = parseInt(config.poll_interval_seconds ?? '', 10);
+	return Number.isFinite(n) && n > 0 ? n : 30;
 }

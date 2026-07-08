@@ -46,10 +46,14 @@ export function getAlertByKey(db: Database, key: string): Alert | null {
 	return row ? parse(row) : null;
 }
 
-// activeAlertKeysForRule returns the keys of a rule's currently-active alerts —
-// the engine diffs these against a rule's fresh drafts to clear stale ones.
-export function activeAlertKeysForRule(db: Database, rule: string): string[] {
-	return (
-		db.prepare('SELECT key FROM alerts WHERE rule = ? AND cleared_at IS NULL').all(rule) as { key: string }[]
-	).map(r => r.key);
+// activeAlertsForRule returns a rule's currently-active alerts (key + when the
+// rule last declared each). The engine diffs these against fresh drafts and
+// clears an undeclared alert only once its declaration has gone stale past the
+// clear-dwell window (#125).
+export function activeAlertsForRule(db: Database, rule: string): { key: string; last_declared_at: number }[] {
+	return db
+		.prepare(
+			'SELECT key, COALESCE(last_declared_at, updated_at) AS last_declared_at FROM alerts WHERE rule = ? AND cleared_at IS NULL',
+		)
+		.all(rule) as { key: string; last_declared_at: number }[];
 }

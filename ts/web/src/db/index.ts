@@ -407,9 +407,18 @@ export type AlertDraft = {
 // Severity rank for escalation checks (higher = more urgent).
 const SEVERITY_RANK: Record<AlertSeverity, number> = { info: 0, warn: 1, critical: 2 };
 
+// A re-raise this soon after a clear is the same occurrence continuing (a
+// condition flapping at a threshold, or a rule un-suppressing after a probe
+// blip), not a fresh incident: the ack and original raised_at are preserved so
+// the user isn't re-nagged (#125).
+const ACK_CONTINUITY_SECONDS = 900;
+
 // raiseAlert upserts an alert by key. Behaviour by prior state:
 //   • no row              → INSERT (created)
-//   • row, but cleared    → re-activate as a fresh occurrence, ack reset (created)
+//   • row, but cleared    → re-activate (created). Cleared less than
+//                            ACK_CONTINUITY_SECONDS ago → same occurrence
+//                            continuing: ack and raised_at are preserved.
+//                            Older → fresh occurrence, ack reset.
 //   • row, active, differs → UPDATE content + bump updated_at (changed);
 //                            a severity *escalation* also resets the ack —
 //                            a warn the user acked must re-demand attention
@@ -417,11 +426,15 @@ const SEVERITY_RANK: Record<AlertSeverity, number> = { info: 0, warn: 1, critica
 //                            (and de-escalations) keep the ack.
 //   • row, active, same   → no-op (idempotent — re-running an unchanged rule is free)
 // `created` marks a transition into the active set; `changed` marks any write.
-export function raiseAlert(db: Database, draft: AlertDraft): { id: number; created: boolean; changed: boolean } {
+export function raiseAlert(
+	db: Database,
+	draft: AlertDraft,
+	nowOverride?: number, // unix seconds; the engine passes its pass time so tests can use synthetic clocks
+): { id: number; created: boolean; changed: boolean } {
 	const ctx = draft.context != null ? JSON.stringify(draft.context) : null;
 	const detail = draft.detail ?? null;
 	return db.transaction(() => {
-		const now = Math.floor(Date.now() / 1000);
+		const now = nowOverride ?? Math.floor(Date.now() / 1000);
 		const existing = db
 			.prepare('SELECT id, severity, title, detail, context, cleared_at FROM alerts WHERE key = ?')
 			.get(draft.key) as {
@@ -436,17 +449,26 @@ export function raiseAlert(db: Database, draft: AlertDraft): { id: number; creat
 		if (!existing) {
 			const r = db
 				.prepare(
-					'INSERT INTO alerts (key, rule, severity, title, detail, context, raised_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+					'INSERT INTO alerts (key, rule, severity, title, detail, context, raised_at, updated_at, last_declared_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
 				)
-				.run(draft.key, draft.rule, draft.severity, draft.title, detail, ctx, now, now);
+				.run(draft.key, draft.rule, draft.severity, draft.title, detail, ctx, now, now, now);
 			return { id: Number(r.lastInsertRowid), created: true, changed: true };
 		}
 
 		if (existing.cleared_at !== null) {
-			// Re-raise a previously-cleared condition as a new occurrence.
-			db.prepare(
-				'UPDATE alerts SET rule=?, severity=?, title=?, detail=?, context=?, raised_at=?, updated_at=?, acked_at=NULL, cleared_at=NULL WHERE id=?',
-			).run(draft.rule, draft.severity, draft.title, detail, ctx, now, now, existing.id);
+			// Re-raise a previously-cleared condition. Within the continuity window
+			// this is the same occurrence resuming — keep ack + raised_at; after it,
+			// a fresh occurrence — reset both.
+			const continuation = now - existing.cleared_at < ACK_CONTINUITY_SECONDS;
+			if (continuation) {
+				db.prepare(
+					'UPDATE alerts SET rule=?, severity=?, title=?, detail=?, context=?, updated_at=?, last_declared_at=?, cleared_at=NULL WHERE id=?',
+				).run(draft.rule, draft.severity, draft.title, detail, ctx, now, now, existing.id);
+			} else {
+				db.prepare(
+					'UPDATE alerts SET rule=?, severity=?, title=?, detail=?, context=?, raised_at=?, updated_at=?, last_declared_at=?, acked_at=NULL, cleared_at=NULL WHERE id=?',
+				).run(draft.rule, draft.severity, draft.title, detail, ctx, now, now, now, existing.id);
+			}
 			return { id: existing.id, created: true, changed: true };
 		}
 
@@ -458,8 +480,12 @@ export function raiseAlert(db: Database, draft: AlertDraft): { id: number; creat
 		if (changed) {
 			const escalated = (SEVERITY_RANK[draft.severity] ?? 0) > (SEVERITY_RANK[existing.severity as AlertSeverity] ?? 0);
 			db.prepare(
-				`UPDATE alerts SET rule=?, severity=?, title=?, detail=?, context=?, updated_at=?, acked_at=${escalated ? 'NULL' : 'acked_at'} WHERE id=?`,
-			).run(draft.rule, draft.severity, draft.title, detail, ctx, now, existing.id);
+				`UPDATE alerts SET rule=?, severity=?, title=?, detail=?, context=?, updated_at=?, last_declared_at=?, acked_at=${escalated ? 'NULL' : 'acked_at'} WHERE id=?`,
+			).run(draft.rule, draft.severity, draft.title, detail, ctx, now, now, existing.id);
+		} else {
+			// Idempotent content-wise, but the declaration itself is recorded — the
+			// engine's clear-dwell (#125) keys off this staying fresh.
+			db.prepare('UPDATE alerts SET last_declared_at=? WHERE id=?').run(now, existing.id);
 		}
 		return { id: existing.id, created: false, changed };
 	})();
