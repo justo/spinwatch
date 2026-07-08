@@ -144,6 +144,30 @@ export type WakeCause = {
 	peak: number;
 };
 
+// Alerts (#116). Mirrors @spinwatch/shared's Alert; severity maps to the panel's
+// tone. An alert is active while cleared_at is null, acknowledged once acked_at
+// is set.
+export type AlertSeverity = 'critical' | 'warn' | 'info';
+
+export type Alert = {
+	id: number;
+	key: string;
+	rule: string;
+	severity: AlertSeverity;
+	title: string;
+	detail: string | null;
+	context: Record<string, unknown> | null;
+	raised_at: number;
+	updated_at: number;
+	acked_at: number | null;
+	cleared_at: number | null;
+};
+
+export type AlertsResponse = {
+	alerts: Alert[];
+	counts: { total: number; unacked: number };
+};
+
 export type ProbeLog = {
 	time: number;
 	level: string; // "DEBUG" | "INFO" | "WARN" | "ERROR"
@@ -162,6 +186,20 @@ export type SystemInfo = {
 	app_version: string;
 	app_commit: string;
 };
+
+// A DB-backed API token, as listed on the Settings page. The secret itself is
+// never returned here — only its non-secret display `prefix`.
+export type ApiKey = {
+	id: number;
+	name: string;
+	prefix: string;
+	created_at: number;
+	last_used_at: number | null;
+};
+
+// Creating a key returns the full plaintext token exactly once; it is shown to
+// the user then and never retrievable again.
+export type CreatedApiKey = ApiKey & { token: string };
 
 // Fired whenever any API call comes back 401, so the auth gate can drop the
 // user back to the login screen even mid-session (e.g. after a cookie expires).
@@ -235,6 +273,19 @@ export const api = {
 			body: JSON.stringify(patch),
 		}),
 	sleepDrive: (diskId: number) => request<{ ok: boolean }>(`/api/control/sleep/${diskId}`, { method: 'POST' }),
+	getAlerts: (params?: { include?: 'cleared' }) => {
+		const q = params?.include ? `?include=${params.include}` : '';
+		return request<AlertsResponse>(`/api/alerts${q}`);
+	},
+	ackAlert: (id: number) => request<{ ok: boolean }>(`/api/alerts/${id}/ack`, { method: 'POST' }),
+	getApiKeys: () => request<ApiKey[]>('/api/keys'),
+	createApiKey: (name: string) =>
+		request<CreatedApiKey>('/api/keys', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ name }),
+		}),
+	deleteApiKey: (id: number) => request<{ ok: boolean }>(`/api/keys/${id}`, { method: 'DELETE' }),
 	getSystemInfo: () => request<SystemInfo>('/api/system'),
 	getLogs: (params?: { limit?: number; before?: number; level?: string; search?: string }) => {
 		const q = new URLSearchParams();

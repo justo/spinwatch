@@ -1,5 +1,6 @@
 import { Database } from 'bun:sqlite';
 import type { Tier } from '@spinwatch/hdddb';
+import type { AlertSeverity } from '@spinwatch/shared';
 import { runMigrations } from './migrations';
 
 // Attribution data for a single process observed touching the pool around a
@@ -85,16 +86,21 @@ export function registerDisk(
 		// 3. New disk — insert it
 		if (diskId === null) {
 			const result = db
-				.prepare('INSERT INTO disks (model, serial, spec_id, label) VALUES (?, ?, ?, ?)')
+				.prepare('INSERT INTO disks (model, serial, spec_id, label, last_seen_at) VALUES (?, ?, ?, ?, unixepoch())')
 				.run(d.model ?? null, d.serial ?? null, d.spec_id ?? 'generic', d.label ?? null);
 			diskId = Number(result.lastInsertRowid);
 		} else {
-			// Update mutable metadata only when caller provides a value (COALESCE keeps existing on null)
+			// Update mutable metadata only when caller provides a value (COALESCE
+			// keeps existing on null). last_seen_at is stamped unconditionally —
+			// registerDisk runs once per reported drive per poll tick, so this is
+			// the "the probe can still see this disk" heartbeat that the
+			// drive_vanished rule (#126) checks for staleness.
 			db.prepare(`
         UPDATE disks SET
-          model   = COALESCE(?, model),
-          spec_id = COALESCE(?, spec_id),
-          label   = COALESCE(?, label)
+          model        = COALESCE(?, model),
+          spec_id      = COALESCE(?, spec_id),
+          label        = COALESCE(?, label),
+          last_seen_at = unixepoch()
         WHERE id = ?
       `).run(d.model ?? null, d.spec_id ?? null, d.label ?? null, diskId);
 		}
@@ -378,6 +384,116 @@ export function pruneIoSessions(
 	if (!Number.isFinite(retentionDays) || retentionDays <= 0) return 0;
 	const cutoff = now - retentionDays * 86_400;
 	return Number(db.prepare('DELETE FROM io_sessions WHERE ended_at < ?').run(cutoff).changes);
+}
+
+// ── Alerts (issue #116) ──────────────────────────────────────────────────────
+// User-facing alerts backing the dashboard's Alerts panel. Two writers use these
+// helpers: the alerts engine (rule-derived, raised/cleared automatically) and
+// code raising imperatively. A stable `key` dedups a recurring condition to one
+// row. See src/poller/alerts/ for the engine and rules.
+
+// The write shape for an alert. `key` must be globally unique — the alerts
+// engine namespaces rule keys as `${rule.id}:${localKey}`; imperative callers
+// pick their own stable key.
+export type AlertDraft = {
+	key: string;
+	rule: string;
+	severity: AlertSeverity;
+	title: string;
+	detail?: string | null;
+	context?: Record<string, unknown> | null;
+};
+
+// Severity rank for escalation checks (higher = more urgent).
+const SEVERITY_RANK: Record<AlertSeverity, number> = { info: 0, warn: 1, critical: 2 };
+
+// raiseAlert upserts an alert by key. Behaviour by prior state:
+//   • no row              → INSERT (created)
+//   • row, but cleared    → re-activate as a fresh occurrence, ack reset (created)
+//   • row, active, differs → UPDATE content + bump updated_at (changed);
+//                            a severity *escalation* also resets the ack —
+//                            a warn the user acked must re-demand attention
+//                            when it becomes critical. Content-only updates
+//                            (and de-escalations) keep the ack.
+//   • row, active, same   → no-op (idempotent — re-running an unchanged rule is free)
+// `created` marks a transition into the active set; `changed` marks any write.
+export function raiseAlert(db: Database, draft: AlertDraft): { id: number; created: boolean; changed: boolean } {
+	const ctx = draft.context != null ? JSON.stringify(draft.context) : null;
+	const detail = draft.detail ?? null;
+	return db.transaction(() => {
+		const now = Math.floor(Date.now() / 1000);
+		const existing = db
+			.prepare('SELECT id, severity, title, detail, context, cleared_at FROM alerts WHERE key = ?')
+			.get(draft.key) as {
+			id: number;
+			severity: string;
+			title: string;
+			detail: string | null;
+			context: string | null;
+			cleared_at: number | null;
+		} | null;
+
+		if (!existing) {
+			const r = db
+				.prepare(
+					'INSERT INTO alerts (key, rule, severity, title, detail, context, raised_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+				)
+				.run(draft.key, draft.rule, draft.severity, draft.title, detail, ctx, now, now);
+			return { id: Number(r.lastInsertRowid), created: true, changed: true };
+		}
+
+		if (existing.cleared_at !== null) {
+			// Re-raise a previously-cleared condition as a new occurrence.
+			db.prepare(
+				'UPDATE alerts SET rule=?, severity=?, title=?, detail=?, context=?, raised_at=?, updated_at=?, acked_at=NULL, cleared_at=NULL WHERE id=?',
+			).run(draft.rule, draft.severity, draft.title, detail, ctx, now, now, existing.id);
+			return { id: existing.id, created: true, changed: true };
+		}
+
+		const changed =
+			existing.severity !== draft.severity ||
+			existing.title !== draft.title ||
+			existing.detail !== detail ||
+			existing.context !== ctx;
+		if (changed) {
+			const escalated = (SEVERITY_RANK[draft.severity] ?? 0) > (SEVERITY_RANK[existing.severity as AlertSeverity] ?? 0);
+			db.prepare(
+				`UPDATE alerts SET rule=?, severity=?, title=?, detail=?, context=?, updated_at=?, acked_at=${escalated ? 'NULL' : 'acked_at'} WHERE id=?`,
+			).run(draft.rule, draft.severity, draft.title, detail, ctx, now, existing.id);
+		}
+		return { id: existing.id, created: false, changed };
+	})();
+}
+
+// clearAlert marks the active alert with this key cleared. Returns true if a row
+// transitioned from active → cleared (nothing to do if already cleared/absent).
+export function clearAlert(db: Database, key: string): boolean {
+	const now = Math.floor(Date.now() / 1000);
+	const changes = db
+		.prepare('UPDATE alerts SET cleared_at=?, updated_at=? WHERE key=? AND cleared_at IS NULL')
+		.run(now, now, key).changes;
+	return Number(changes) > 0;
+}
+
+// clearAlertsForRule clears every active alert owned by a rule/source id and
+// returns how many were cleared. This is the clear path for imperative sources
+// the engine never reconciles — e.g. the poller clears `topology_change` at
+// startup, since a restart is that alert's documented resolution (#125).
+export function clearAlertsForRule(db: Database, rule: string): number {
+	const now = Math.floor(Date.now() / 1000);
+	const changes = db
+		.prepare('UPDATE alerts SET cleared_at=?, updated_at=? WHERE rule=? AND cleared_at IS NULL')
+		.run(now, now, rule).changes;
+	return Number(changes);
+}
+
+// ackAlert marks an alert acknowledged. Returns true if it flipped unacked → acked.
+export function ackAlert(db: Database, id: number): boolean {
+	const now = Math.floor(Date.now() / 1000);
+	const changes = db
+		.prepare('UPDATE alerts SET acked_at=?, updated_at=? WHERE id=? AND acked_at IS NULL')
+		.run(now, now, id).changes;
+	return Number(changes) > 0;
 }
 
 export function getConfig(db: Database): Record<string, string> {

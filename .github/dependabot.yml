@@ -1,12 +1,17 @@
 version: 2
 
+# Security-only posture: version updates are disabled via
+# open-pull-requests-limit: 0 on every ecosystem. Dependabot still opens
+# PRs for security advisories (those ignore the limit), but no longer
+# raises routine "a newer version exists" bumps. Security updates must be
+# enabled under Settings → Code security for the advisory PRs to appear.
 updates:
   # Go modules for the probe service
   - package-ecosystem: gomod
     directory: /probe
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     commit-message:
       prefix: "deps(probe)"
 
@@ -16,7 +21,7 @@ updates:
     directory: /ts
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     commit-message:
       prefix: "deps(ts)"
 
@@ -25,5 +30,6 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0
     commit-message:
       prefix: "deps(actions)"

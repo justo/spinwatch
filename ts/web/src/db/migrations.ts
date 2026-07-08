@@ -277,6 +277,72 @@ export const migrations: Migration[] = [
 			}
 		},
 	},
+	{
+		id: 11,
+		name: 'api_keys table (DB-backed API tokens)',
+		// User-managed API tokens created from the Settings page. Only a SHA-256
+		// hash of each token is stored — the plaintext is shown once at creation
+		// and never persisted. `prefix` is the leading, non-secret slice of the
+		// token kept purely so the UI can identify a key in the list.
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS api_keys (
+          id           INTEGER PRIMARY KEY,
+          name         TEXT NOT NULL,
+          prefix       TEXT NOT NULL,
+          key_hash     TEXT NOT NULL,
+          created_at   INTEGER NOT NULL DEFAULT (unixepoch()),
+          last_used_at INTEGER
+        )
+      `);
+			db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash)');
+		},
+	},
+	{
+		id: 12,
+		name: 'alerts system (issue #116)',
+		// User-facing alerts surfaced on the dashboard's Alerts panel. Two sources
+		// write here: the alerts engine (rule-derived, auto-raised/cleared) and code
+		// raising imperatively (e.g. a drive identity change under a live path). A
+		// stable `key` dedups a recurring condition to one row — re-firing bumps
+		// updated_at instead of inserting a duplicate. cleared_at IS NULL = active;
+		// acked_at IS NULL = unacknowledged.
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS alerts (
+          id         INTEGER PRIMARY KEY,
+          key        TEXT NOT NULL UNIQUE,
+          rule       TEXT NOT NULL,
+          severity   TEXT NOT NULL,
+          title      TEXT NOT NULL,
+          detail     TEXT,
+          context    TEXT,
+          raised_at  INTEGER NOT NULL DEFAULT (unixepoch()),
+          updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+          acked_at   INTEGER,
+          cleared_at INTEGER
+        )
+      `);
+			// The panel reads active alerts first; a partial index keeps that lookup
+			// off a full scan as cleared rows accumulate.
+			db.exec('CREATE INDEX IF NOT EXISTS idx_alerts_active ON alerts(raised_at DESC) WHERE cleared_at IS NULL');
+		},
+	},
+	{
+		id: 13,
+		name: 'disks.last_seen_at (drive-vanished detection, issue #126)',
+		// When the probe last reported this disk — stamped by registerDisk every
+		// poll tick. The drive_vanished alert rule fires when a disk with an open
+		// pool membership goes stale. Backfilled to migration time (not NULL) on
+		// purpose: a drive that is already gone then goes stale and alerts, instead
+		// of sitting invisible forever under a never-stamped NULL.
+		up(db) {
+			if (!hasColumn(db, 'disks', 'last_seen_at')) {
+				db.exec('ALTER TABLE disks ADD COLUMN last_seen_at INTEGER');
+				db.exec('UPDATE disks SET last_seen_at = unixepoch() WHERE last_seen_at IS NULL');
+			}
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

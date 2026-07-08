@@ -2,14 +2,16 @@ import { create } from 'zustand';
 import { createDrivesSlice, type DrivesSlice } from './drivesSlice';
 import { createConnectionSlice, type ConnectionSlice } from './connectionSlice';
 import { createTimelineSlice, type TimelineSlice, type ViewState } from './timelineSlice';
-import type { Disk } from '../api';
+import { createAlertsSlice, type AlertsSlice } from './alertsSlice';
+import type { Disk, Alert } from '../api';
 
-export type RootState = DrivesSlice & ConnectionSlice & TimelineSlice;
+export type RootState = DrivesSlice & ConnectionSlice & TimelineSlice & AlertsSlice;
 
 export const useStore = create<RootState>()((...a) => ({
 	...createDrivesSlice(...a),
 	...createConnectionSlice(...a),
 	...createTimelineSlice(...a),
+	...createAlertsSlice(...a),
 }));
 
 // ---------------------------------------------------------------------------
@@ -61,3 +63,24 @@ export const selectView =
 export const selectHistory = (serial: string) => (s: RootState) => s.history[serial];
 
 export const selectActivity = (pool: string) => (s: RootState) => s.activityByPool[pool] ?? [];
+
+// ---------------------------------------------------------------------------
+// Alerts selectors
+// ---------------------------------------------------------------------------
+
+// Active alerts, ordered for display: unacked first, then by severity
+// (critical → warn → info), newest first — mirrors the server's list ordering.
+const SEVERITY_RANK: Record<Alert['severity'], number> = { critical: 0, warn: 1, info: 2 };
+
+export const selectAlerts = (s: RootState): Alert[] =>
+	Object.values(s.alerts).sort(
+		(a, b) =>
+			Number(a.acked_at !== null) - Number(b.acked_at !== null) ||
+			SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
+			b.raised_at - a.raised_at,
+	);
+
+export const selectAlertCounts = (s: RootState): { total: number; unacked: number } => {
+	const list = Object.values(s.alerts);
+	return { total: list.length, unacked: list.filter(a => a.acked_at === null).length };
+};

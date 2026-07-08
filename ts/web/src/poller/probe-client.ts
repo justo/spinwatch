@@ -32,6 +32,13 @@ export type ProbeEvent = {
 	runtime?: string;
 };
 
+// One pool's zpool state, from GET /pools (#126). `health` is the state string
+// as zpool reports it: ONLINE, DEGRADED, FAULTED, OFFLINE, UNAVAIL, REMOVED.
+export type PoolHealth = {
+	name: string;
+	health: string;
+};
+
 export type ProbeHealth = {
 	ok: boolean;
 	watch_paths: string[];
@@ -100,6 +107,12 @@ export class ProbeClient {
 
 	async drives(signal?: AbortSignal): Promise<Drive[]> {
 		return this.get<Drive[]>('/drives', undefined, signal);
+	}
+
+	// Pool health as zpool reports it (ONLINE, DEGRADED, …). Pools whose status
+	// the probe couldn't read are omitted (#126).
+	async pools(signal?: AbortSignal): Promise<PoolHealth[]> {
+		return this.get<PoolHealth[]>('/pools', undefined, signal);
 	}
 
 	async health(signal?: AbortSignal): Promise<ProbeHealth> {

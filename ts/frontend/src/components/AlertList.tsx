@@ -1,29 +1,9 @@
-type AlertTone = 'alert' | 'warn' | 'info';
+import { useEffect } from 'react';
+import { useShallow } from 'zustand/shallow';
+import { useStore, selectAlerts } from '../store';
+import { api, type AlertSeverity } from '../api';
 
-interface Alert {
-	tone: AlertTone;
-	title: string;
-	detail: string;
-	ts: string;
-}
-
-// Static placeholder data — there is no alerts endpoint yet.
-const ALERTS: Alert[] = [
-	{
-		tone: 'warn',
-		title: 'High wake frequency on ada1',
-		detail: '312 wakes in 24h · threshold 100/24h',
-		ts: '14m ago',
-	},
-	{
-		tone: 'info',
-		title: 'Pool tank scrub started',
-		detail: 'eta 4h 12m · 0.3% complete',
-		ts: '1h ago',
-	},
-];
-
-function AlertIcon({ tone }: { tone: AlertTone }) {
+function AlertIcon({ tone }: { tone: AlertSeverity }) {
 	const common = {
 		width: 14,
 		height: 14,
@@ -34,7 +14,7 @@ function AlertIcon({ tone }: { tone: AlertTone }) {
 		strokeLinecap: 'round' as const,
 		strokeLinejoin: 'round' as const,
 	};
-	if (tone === 'alert') {
+	if (tone === 'critical') {
 		return (
 			<svg className="sw-alert__ic" {...common}>
 				<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
@@ -60,17 +40,52 @@ function AlertIcon({ tone }: { tone: AlertTone }) {
 	);
 }
 
+// Compact relative time, e.g. "14m ago", from a unix-seconds timestamp.
+function ago(unixSeconds: number): string {
+	const s = Math.max(0, Math.floor(Date.now() / 1000) - unixSeconds);
+	if (s < 60) return `${s}s ago`;
+	const m = Math.floor(s / 60);
+	if (m < 60) return `${m}m ago`;
+	const h = Math.floor(m / 60);
+	if (h < 24) return `${h}h ago`;
+	return `${Math.floor(h / 24)}d ago`;
+}
+
 export function AlertList() {
+	const alerts = useStore(useShallow(selectAlerts));
+
+	useEffect(() => {
+		useStore
+			.getState()
+			.loadAlerts()
+			.catch(() => {});
+	}, []);
+
+	if (alerts.length === 0) {
+		return <div className="sw-alerts sw-alerts--empty">No active alerts</div>;
+	}
+
 	return (
 		<div className="sw-alerts">
-			{ALERTS.map((a, i) => (
-				<div key={i} className={'sw-alert sw-alert--' + a.tone}>
-					<AlertIcon tone={a.tone} />
+			{alerts.map(a => (
+				<div key={a.id} className={'sw-alert sw-alert--' + a.severity + (a.acked_at !== null ? ' is-acked' : '')}>
+					<AlertIcon tone={a.severity} />
 					<div className="sw-alert__body">
 						<div className="sw-alert__title">{a.title}</div>
-						<div className="sw-alert__det">{a.detail}</div>
+						{a.detail != null && <div className="sw-alert__det">{a.detail}</div>}
 					</div>
-					<div className="sw-alert__ts">{a.ts}</div>
+					{a.acked_at === null && (
+						<button
+							className="sw-alert__ack"
+							title="Acknowledge"
+							onClick={() => {
+								api.ackAlert(a.id).catch(() => {});
+							}}
+						>
+							ack
+						</button>
+					)}
+					<div className="sw-alert__ts">{ago(a.raised_at)}</div>
 				</div>
 			))}
 		</div>

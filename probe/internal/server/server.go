@@ -3,6 +3,7 @@
 // Routes:
 //
 //	GET  /drives         — all drives with current power state and identity
+//	GET  /pools          — all discovered pools with current zpool health state
 //	GET  /events/query   — query the sliding event window around a wake time
 //	GET  /events/drain   — drain new events since a seq cursor (continuous attribution)
 //	GET  /zfs/activity   — ZFS maintenance activity (scrub/resilver/trim) in a window
@@ -53,6 +54,12 @@ type Drive struct {
 	State  string `json:"state"`
 }
 
+// Pool is the response element for GET /pools.
+type Pool struct {
+	Name   string `json:"name"`
+	Health string `json:"health"`
+}
+
 // Server serves the probe HTTP API over a Unix socket.
 type Server struct {
 	buf           *events.Buffer
@@ -66,6 +73,8 @@ type Server struct {
 	inventoryFn   drives.InventoryFn
 	standbyFn     drives.StandbyFn
 	poolsFn       func() map[string]string
+	poolNamesFn   func() []string
+	poolHealthFn  func(pool string) (string, error)
 	rotationalFn  func(string) bool // injectable; defaults to isRotational
 	apiKey        string
 	debugPort     string
@@ -88,6 +97,8 @@ func New(
 	inventoryFn drives.InventoryFn,
 	standbyFn drives.StandbyFn,
 	poolsFn func() map[string]string,
+	poolNamesFn func() []string,
+	poolHealthFn func(pool string) (string, error),
 	apiKey string,
 	debugPort string,
 	logLevel *slog.LevelVar,
@@ -109,6 +120,8 @@ func New(
 		inventoryFn:   inventoryFn,
 		standbyFn:     standbyFn,
 		poolsFn:       poolsFn,
+		poolNamesFn:   poolNamesFn,
+		poolHealthFn:  poolHealthFn,
 		rotationalFn:  isRotational,
 		apiKey:        apiKey,
 		debugPort:     debugPort,
@@ -143,6 +156,7 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /drives", s.handleDrives)
+	mux.HandleFunc("GET /pools", s.handlePools)
 	mux.HandleFunc("GET /events/query", s.handleEventsQuery)
 	mux.HandleFunc("GET /events/drain", s.handleEventsDrain)
 	mux.HandleFunc("GET /zfs/activity", s.handleZFSActivity)
@@ -273,6 +287,29 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(driveList) //nolint:errcheck
+}
+
+// handlePools returns the current zpool health for every discovered pool.
+// Health is read on demand — one `zpool status` per pool per request — since
+// the web service polls this each tick to alert on non-ONLINE pools. A pool
+// whose status cannot be read or parsed is omitted rather than failing the
+// response, mirroring how /drives skips unreadable devices.
+func (s *Server) handlePools(w http.ResponseWriter, r *http.Request) {
+	poolList := []Pool{}
+	if s.poolNamesFn != nil && s.poolHealthFn != nil {
+		for _, name := range s.poolNamesFn() {
+			health, err := s.poolHealthFn(name)
+			if err != nil {
+				s.log.Debug("pool health read failed", "pool", name, "err", err)
+				continue
+			}
+			poolList = append(poolList, Pool{Name: name, Health: health})
+		}
+	}
+
+	s.log.Debug("pools query", "found", len(poolList))
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(poolList) //nolint:errcheck
 }
 
 // parseWindow reads the woken_at (required) and window_seconds (optional,

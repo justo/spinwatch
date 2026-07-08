@@ -754,6 +754,9 @@ a:focus-visible {
 .sw-card__body {
 	padding: 14px;
 }
+.sw-card__body--flush {
+	padding: 0;
+}
 
 /* ── Buttons ─────────────────────────────────────────── */
 .sw-btn {
@@ -1166,6 +1169,85 @@ a:focus-visible {
 }
 .sw-set-status--alert {
 	color: var(--alert);
+}
+
+/* ── Settings · API Access ───────────────────────────── */
+.sw-key-intro {
+	font-size: 11px;
+	color: var(--fg-3);
+	margin: 0 0 10px;
+	line-height: 1.5;
+}
+.sw-key-intro code {
+	font-family: var(--font-mono);
+	font-size: 10px;
+	color: var(--fg-1);
+	background: var(--ink-1);
+	padding: 1px 5px;
+	border-radius: var(--r-sm);
+}
+.sw-keys {
+	display: flex;
+	flex-direction: column;
+}
+.sw-key-row {
+	display: grid;
+	grid-template-columns: 1fr auto;
+	align-items: center;
+	gap: 16px;
+	padding: 10px 0;
+	border-bottom: 1px dashed var(--ink-3);
+}
+.sw-key-name {
+	font-size: 12px;
+	color: var(--fg-1);
+}
+.sw-key-sub {
+	font-size: 10px;
+	color: var(--fg-3);
+	margin-top: 3px;
+	font-family: var(--font-mono);
+}
+.sw-key-sub code {
+	color: var(--fg-1);
+}
+.sw-key-empty {
+	font-size: 11px;
+	color: var(--fg-3);
+	font-family: var(--font-mono);
+	padding: 10px 0;
+}
+.sw-key-form {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding-top: 14px;
+}
+.sw-key-name-input {
+	width: 240px;
+	text-align: left;
+}
+.sw-key-reveal {
+	border: 1px solid var(--accent);
+	border-radius: var(--r-sm);
+	background: color-mix(in oklab, var(--accent) 8%, transparent);
+	padding: 10px 12px;
+	margin-bottom: 12px;
+}
+.sw-key-reveal__label {
+	font-size: 11px;
+	color: var(--fg-1);
+	margin-bottom: 8px;
+}
+.sw-key-reveal__row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.sw-key-token {
+	flex: 1;
+	text-align: left;
+	width: auto;
 }
 
 .sw-toggle {
@@ -1994,7 +2076,7 @@ a:focus-visible {
 	background: var(--ink-0);
 	border-radius: 0 var(--r-sm) var(--r-sm) 0;
 }
-.sw-alert--alert {
+.sw-alert--critical {
 	border-color: var(--alert);
 }
 .sw-alert--warn {
@@ -2007,7 +2089,7 @@ a:focus-visible {
 	flex-shrink: 0;
 	padding-top: 2px;
 }
-.sw-alert--alert .sw-alert__ic {
+.sw-alert--critical .sw-alert__ic {
 	color: var(--alert);
 }
 .sw-alert--warn .sw-alert__ic {
@@ -2035,6 +2117,30 @@ a:focus-visible {
 	font-size: 10px;
 	color: var(--fg-3);
 	flex-shrink: 0;
+}
+.sw-alert.is-acked {
+	opacity: 0.55;
+}
+.sw-alert__ack {
+	flex-shrink: 0;
+	align-self: flex-start;
+	padding: 1px 6px;
+	font-size: 10px;
+	color: var(--fg-3);
+	background: transparent;
+	border: var(--border-1);
+	border-radius: var(--r-sm);
+	cursor: pointer;
+}
+.sw-alert__ack:hover {
+	color: var(--fg-1);
+	border-color: var(--fg-3);
+}
+.sw-alerts--empty {
+	padding: 16px 12px;
+	font-size: 11px;
+	color: var(--fg-3);
+	text-align: center;
 }
 
 /* ── Display options slide panel ─────────────────────── */

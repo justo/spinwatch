@@ -64,6 +64,70 @@ func TestParseScanState(t *testing.T) {
 	}
 }
 
+// --- parsePoolHealth ---
+
+func TestParsePoolHealth(t *testing.T) {
+	tests := []struct {
+		name   string
+		status string
+		want   string
+		ok     bool
+	}{
+		{
+			name: "healthy pool",
+			status: `  pool: tank
+ state: ONLINE
+  scan: scrub repaired 0B in 02:13:45 with 0 errors on Mon Jun  9 04:13:45 2026
+config:
+
+	NAME        STATE     READ WRITE CKSUM
+	tank        ONLINE       0     0     0
+	  sda       ONLINE       0     0     0
+
+errors: No known data errors`,
+			want: "ONLINE",
+			ok:   true,
+		},
+		{
+			name: "degraded pool with failed vdev",
+			status: `  pool: pool2
+ state: DEGRADED
+status: One or more devices could not be opened.  Sufficient replicas exist for
+	the pool to continue functioning in a degraded state.
+action: Attach the missing device and online it using 'zpool online'.
+config:
+
+	NAME        STATE     READ WRITE CKSUM
+	pool2       DEGRADED     0     0     0
+	  mirror-0  DEGRADED     0     0     0
+	    sdb     ONLINE       0     0     0
+	    sdc     UNAVAIL      0     0     0  cannot open
+
+errors: No known data errors`,
+			want: "DEGRADED",
+			ok:   true,
+		},
+		{
+			name:   "empty output",
+			status: "",
+			ok:     false,
+		},
+		{
+			name:   "error output has no state line",
+			status: "cannot open 'pool2': no such pool",
+			ok:     false,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := parsePoolHealth(tc.status)
+			if ok != tc.ok || got != tc.want {
+				t.Errorf("parsePoolHealth = (%q, %v), want (%q, %v)", got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}
+
 // --- ActivityStore ---
 
 func TestActivityStore_QueryWindowAndPool(t *testing.T) {

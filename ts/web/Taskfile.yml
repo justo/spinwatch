@@ -17,3 +17,9 @@ tasks:
     desc: Start web server with hot reload (needs DB_PATH)
     cmds:
       - bun run --watch src/index.ts
+
+  seed:
+    desc: Seed a demo database (fictional data, no probe needed) at DB_PATH (default ./demo.db)
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - DB_PATH='{{.DB_PATH | default "./demo.db"}}' bun run scripts/seed-demo.ts

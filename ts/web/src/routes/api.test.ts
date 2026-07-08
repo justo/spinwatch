@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { Hono } from 'hono';
-import { openMemoryDb, registerDisk, insertState, insertWake } from '../db/index';
+import { openMemoryDb, registerDisk, insertState, insertWake, raiseAlert } from '../db/index';
 import { EventStream } from '../stream';
 import { ProbeClient } from '../poller/probe-client';
 import { apiRoutes } from './api';
@@ -636,5 +636,56 @@ describe('GET /api/probe/logs', () => {
 		const resp = await get(app, '/api/probe/logs');
 		const body = (await resp.json()) as { entries: Array<{ attrs?: Record<string, unknown> }> };
 		expect(body.entries[0]!.attrs).toMatchObject({ path: '/dev/sda', pid: 42 });
+	});
+});
+
+describe('alerts API', () => {
+	async function post(app: Hono, path: string) {
+		return app.fetch(new Request(`http://localhost${path}`, { method: 'POST' }));
+	}
+
+	test('GET /api/alerts returns active alerts and counts', async () => {
+		const { app, db } = makeApp();
+		raiseAlert(db, { key: 'a:1', rule: 'a', severity: 'warn', title: 'one' });
+		raiseAlert(db, { key: 'a:2', rule: 'a', severity: 'critical', title: 'two' });
+
+		const resp = await get(app, '/api/alerts');
+		const body = (await resp.json()) as {
+			alerts: Array<{ key: string; context: unknown }>;
+			counts: { total: number; unacked: number };
+		};
+		expect(body.counts).toEqual({ total: 2, unacked: 2 });
+		// Higher severity ('critical') sorts before 'warn'.
+		expect(body.alerts.map(a => a.key)).toEqual(['a:2', 'a:1']);
+		// context is parsed back to null (not the string "null").
+		expect(body.alerts[0]!.context).toBeNull();
+	});
+
+	test('GET /api/alerts hides cleared unless include=cleared', async () => {
+		const { app, db } = makeApp();
+		const { id } = raiseAlert(db, { key: 'a:1', rule: 'a', severity: 'info', title: 'x' });
+		db.prepare('UPDATE alerts SET cleared_at = unixepoch() WHERE id = ?').run(id);
+
+		const active = (await (await get(app, '/api/alerts')).json()) as { alerts: unknown[] };
+		expect(active.alerts).toHaveLength(0);
+		const all = (await (await get(app, '/api/alerts?include=cleared')).json()) as { alerts: unknown[] };
+		expect(all.alerts).toHaveLength(1);
+	});
+
+	test('POST /api/alerts/:id/ack acknowledges an alert', async () => {
+		const { app, db } = makeApp();
+		const { id } = raiseAlert(db, { key: 'a:1', rule: 'a', severity: 'warn', title: 'x' });
+
+		const resp = await post(app, `/api/alerts/${id}/ack`);
+		expect((await resp.json()) as { ok: boolean }).toEqual({ ok: true });
+
+		const counts = (await (await get(app, '/api/alerts')).json()) as { counts: { unacked: number } };
+		expect(counts.counts.unacked).toBe(0);
+	});
+
+	test('POST /api/alerts/:id/ack rejects a non-numeric id', async () => {
+		const { app } = makeApp();
+		const resp = await post(app, '/api/alerts/nope/ack');
+		expect(resp.status).toBe(400);
 	});
 });

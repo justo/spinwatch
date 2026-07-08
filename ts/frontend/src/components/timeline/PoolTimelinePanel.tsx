@@ -176,7 +176,7 @@ export function PoolTimelinePanel({
 	const scale = useMemo(() => makeScale(window, trackWidth), [window, trackWidth]);
 
 	const stats = useMemo(() => windowStats(aggSegments, window, now), [aggSegments, window, now]);
-	const curState = useMemo(() => stateAt(aggSegments, now, now) ?? 'sleep', [aggSegments, now]);
+	const curState = useMemo(() => stateAt(aggSegments, now, now) ?? UNKNOWN_STATE, [aggSegments, now]);
 	const isLive = now >= window.end - 60_000;
 
 	// Virtualization: an off-screen panel collapses to a placeholder so cost scales
@@ -442,7 +442,7 @@ export function PoolTimelinePanel({
 										{members.map((m, i) => {
 											const segs = m.hist?.segments ?? [];
 											const dStat = windowStats(segs, window, now);
-											const dState = stateAt(segs, now, now) ?? 'sleep';
+											const dState = stateAt(segs, now, now) ?? UNKNOWN_STATE;
 											return (
 												<div
 													key={m.key}

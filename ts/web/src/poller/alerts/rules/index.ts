@@ -1,0 +1,29 @@
+// Alert rule registry.
+//
+// A rule declares the alerts that should currently be active (see ../types.ts).
+// The engine evaluates each rule every pass, raises/updates its drafts, and
+// clears any of the rule's previously-active alerts that are no longer declared.
+//
+// Adding a rule: a file in this directory + one entry below + a unit test — no
+// engine, route, or schema edits. Order is not significant (each rule owns its
+// own key namespace). Future rules land here: never-sleeps (#127), new waker
+// (#128), update available (#129), pool stopped sleeping (#131).
+//
+// The bar for a rule (#115): it must tell the user something they couldn't see
+// by glancing at the dashboard. Restating a visible chart doesn't qualify —
+// that's why there is no wake-count rule here (#131).
+
+import type { AlertRule } from '../types';
+import { attributionFailingRule } from './attributionFailing';
+import { attributionNoPathsRule } from './attributionNoPaths';
+import { driveVanishedRule } from './driveVanished';
+import { poolHealthRule } from './poolHealth';
+import { probeUnreachableRule } from './probeUnreachable';
+
+export const rules: AlertRule[] = [
+	probeUnreachableRule,
+	attributionNoPathsRule,
+	attributionFailingRule,
+	driveVanishedRule,
+	poolHealthRule,
+];

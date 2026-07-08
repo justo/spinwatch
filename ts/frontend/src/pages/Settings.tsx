@@ -4,6 +4,7 @@ import { useTimeFormat } from '../hooks/useTimeFormat';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Toggle } from '../components/ui/Toggle';
+import { ApiKeysCard } from '../components/ApiKeysCard';
 
 type Draft = {
 	poll_interval_seconds: number;
@@ -294,6 +295,8 @@ export default function Settings() {
 				{status === 'saved' && <span className="sw-set-status sw-set-status--ok">Saved</span>}
 				{status === 'error' && <span className="sw-set-status sw-set-status--alert">Save failed</span>}
 			</div>
+
+			<ApiKeysCard />
 		</div>
 	);
 }

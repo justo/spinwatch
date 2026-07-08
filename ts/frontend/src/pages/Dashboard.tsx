@@ -3,7 +3,7 @@ import { api } from '../api';
 import type { Stats, Disk } from '../api';
 import { StatPill } from '../components/ui/StatPill';
 import { Card } from '../components/ui/Card';
-import { useStore, selectDrives } from '../store';
+import { useStore, selectDrives, selectAlertCounts } from '../store';
 import { useShallow } from 'zustand/shallow';
 import { useDaemonStatus } from '../hooks/useDaemonStatus';
 import { useNow } from '../hooks/useNow';
@@ -33,6 +33,7 @@ function poolsOf(drives: Disk[]): [string, Disk[]][] {
 export default function Dashboard() {
 	const drives = useStore(useShallow(selectDrives));
 	const historyMap = useStore(s => s.history);
+	const alertCounts = useStore(useShallow(selectAlertCounts));
 	const daemon = useDaemonStatus();
 	const [stats, setStats] = useState<Stats | null>(null);
 	const [refreshing, setRefreshing] = useState(false);
@@ -136,7 +137,7 @@ export default function Dashboard() {
 			{/* ── Secondary row: Wake causes + Alerts ── */}
 			<div className="sw-grid-2" style={{ marginTop: 12 }}>
 				<WakeCausesCard />
-				<Card title="ALERTS" meta="2 unacked · 4 total">
+				<Card title="ALERTS" meta={`${alertCounts.unacked} unacked · ${alertCounts.total} total`}>
 					<AlertList />
 				</Card>
 			</div>
