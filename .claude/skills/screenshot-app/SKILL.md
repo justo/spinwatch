@@ -1,0 +1,95 @@
+---
+name: screenshot-app
+description: Run SpinWatch (web + frontend) against a seeded demo database in the cloud VM and capture full-page screenshots of the live app for UI validation. Use whenever a change touches the UI (frontend components, pages, CSS, or the API shape a page renders) — self-invoke it to verify the change actually renders and to attach before/after screenshots to the ticket/PR. Not for design-vs-code comparison of a single component (use design-sync for that).
+user-invocable: true
+---
+
+# screenshot-app
+
+Boots the real app against a **seeded demo DB** (no probe/NAS needed) and shoots
+full-page screenshots of whatever routes you name. Use it to *see* a UI change
+render and to produce screenshots for a ticket/PR.
+
+**Policy:** any ticket that changes the UI should include screenshots captured
+this way for validation — run this before opening/finishing the PR.
+
+Two moving scripts, both committed:
+- `ts/web/scripts/seed-demo.ts` — fictional data (drives, 24h history, wakes, alerts).
+- `ts/frontend/scripts/design/app-screenshot.ts` — shoots routes on a running server.
+
+## Steps
+
+Run from the repo root. Background the servers and poll readiness — never
+`sleep`-and-hope.
+
+### 1. Seed a throwaway DB
+
+```bash
+DB="$(mktemp -d)/demo.db"
+( cd ts/web && DB_PATH="$DB" bun run scripts/seed-demo.ts )
+```
+
+### 2. Start the backend (poll loop disabled — no probe, so it won't overwrite the seed)
+
+```bash
+( cd ts/web && DB_PATH="$DB" PORT=3000 bun run src/index.ts ) >/tmp/sw-web.log 2>&1 &
+```
+
+Wait for it: `curl -sf http://localhost:3000/api/alerts` returns JSON.
+
+### 3. Start the frontend (Vite proxies /api → :3000)
+
+```bash
+( cd ts/frontend && bun run dev ) >/tmp/sw-vite.log 2>&1 &
+```
+
+Wait for it: `curl -sf http://localhost:5173/` returns 200.
+
+### 4. Shoot the routes you changed
+
+```bash
+( cd ts/frontend && SW_SHOT_DIR=/tmp/sw-shots \
+    bun run scripts/design/app-screenshot.ts / /drives /timeline )
+```
+
+Routes map to `/` (dashboard), `/drives`, `/timeline`, `/settings`, `/probe/logs`.
+Output PNGs land in `SW_SHOT_DIR` (one per route, named by slug).
+
+### 5. Look at the results
+
+**Read each PNG** (the Read tool renders images). This is the point — confirm the
+change rendered and nothing regressed. Runtime-only bugs (e.g. a bad zustand
+selector that infinite-loops to a blank page) surface here and nowhere else, so
+don't skip the visual check. If the page is blank/wrong, check `/tmp/sw-web.log`
+and `/tmp/sw-vite.log` and the browser console, fix, re-shoot.
+
+### 6. Tear down
+
+```bash
+fuser -k 3000/tcp 5173/tcp 2>/dev/null
+```
+
+## Attaching screenshots to a ticket/PR
+
+The repo is **private**, so `raw.githubusercontent.com` URLs won't render for
+viewers. Commit the PNG(s) under `docs/screenshots/` and embed with the blob
+`?raw=true` form:
+
+```markdown
+![alerts panel](https://github.com/justo/spinwatch/blob/<branch>/docs/screenshots/<name>.png?raw=true)
+```
+
+Also send them to the user with the SendUserFile tool so they're visible in chat
+regardless. For a before/after, shoot on `main` first, then on the branch.
+
+## Notes
+
+- Chromium is baked at `PLAYWRIGHT_BROWSERS_PATH` (`/opt/pw-browsers`); the script
+  auto-detects it. Never run `playwright install` (CDN blocked in cloud).
+- The demo's drive-state bars can read `NO DATA` if the seed's coverage window
+  drifts from wall-clock — that's a seeding artifact, not a UI bug; call it out so
+  reviewers don't misread it.
+- Working directory persists between Bash calls in this harness — prefer
+  subshells `( cd … && … )` so a stray `cd` doesn't strand later commands.
+- Customize the demo by editing `seed-demo.ts`; keep all data fictional per
+  `CLAUDE.md` (placeholder pools/devices/app names only).
