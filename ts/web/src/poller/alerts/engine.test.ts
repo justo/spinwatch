@@ -43,7 +43,7 @@ describe('runAlertRules', () => {
 	test('clears an alert once the rule stops declaring it', () => {
 		const db = openMemoryDb();
 		runAlertRules(db, { rules: [fixedRule('r1', [draft('a')])] });
-		const res = runAlertRules(db, { rules: [fixedRule('r1', [])] });
+		const res = runAlertRules(db, { rules: [fixedRule('r1', [])], clearDwellSeconds: 0 });
 
 		expect(res).toEqual({ raised: 0, cleared: 1 });
 		expect(listAlerts(db)).toHaveLength(0);
@@ -53,7 +53,7 @@ describe('runAlertRules', () => {
 	test('re-raises a previously-cleared condition as a fresh occurrence', () => {
 		const db = openMemoryDb();
 		runAlertRules(db, { rules: [fixedRule('r1', [draft('a')])] });
-		runAlertRules(db, { rules: [fixedRule('r1', [])] }); // cleared
+		runAlertRules(db, { rules: [fixedRule('r1', [])], clearDwellSeconds: 0 }); // cleared
 		const res = runAlertRules(db, { rules: [fixedRule('r1', [draft('a')])] });
 
 		expect(res).toEqual({ raised: 1, cleared: 0 });
@@ -76,7 +76,7 @@ describe('runAlertRules', () => {
 		const db = openMemoryDb();
 		runAlertRules(db, { rules: [fixedRule('r1', [draft('a')]), fixedRule('r2', [draft('b')])] });
 		// r1 clears its alert; r2 still declares its own.
-		runAlertRules(db, { rules: [fixedRule('r1', []), fixedRule('r2', [draft('b')])] });
+		runAlertRules(db, { rules: [fixedRule('r1', []), fixedRule('r2', [draft('b')])], clearDwellSeconds: 0 });
 
 		const active = listAlerts(db);
 		expect(active).toHaveLength(1);
@@ -88,7 +88,7 @@ describe('runAlertRules', () => {
 		raiseAlert(db, { key: 'topology_change:tank', rule: 'topology_change', severity: 'critical', title: 'stopped' });
 		// Engine runs a real rule; the imperative alert must survive.
 		runAlertRules(db, { rules: [fixedRule('r1', [draft('a')])] });
-		runAlertRules(db, { rules: [fixedRule('r1', [])] });
+		runAlertRules(db, { rules: [fixedRule('r1', [])], clearDwellSeconds: 0 });
 
 		const keys = listAlerts(db).map(a => a.key);
 		expect(keys).toContain('topology_change:tank');
@@ -115,7 +115,7 @@ describe('runAlertRules', () => {
 		stream.subscribe((_e, data) => events.push((data as { key: string }).key));
 
 		runAlertRules(db, { rules: [fixedRule('r1', [draft('a')])], stream });
-		runAlertRules(db, { rules: [fixedRule('r1', [])], stream });
+		runAlertRules(db, { rules: [fixedRule('r1', [])], clearDwellSeconds: 0, stream });
 
 		expect(events).toEqual(['r1:a', 'r1:a']);
 	});
@@ -127,7 +127,50 @@ describe('runAlertRules', () => {
 	});
 });
 
+describe('clear dwell hysteresis (#125)', () => {
+	test('an undeclared alert survives until the dwell elapses, then clears', () => {
+		const db = openMemoryDb();
+		const t0 = Math.floor(Date.now() / 1000);
+		runAlertRules(db, { rules: [fixedRule('r1', [draft('a')])], now: t0 });
+
+		// Condition gone, but within the default dwell (90s at the 30s interval).
+		const early = runAlertRules(db, { rules: [fixedRule('r1', [])], now: t0 + 30 });
+		expect(early).toEqual({ raised: 0, cleared: 0 });
+		expect(listAlerts(db)).toHaveLength(1);
+
+		// Past the dwell → cleared.
+		const late = runAlertRules(db, { rules: [fixedRule('r1', [])], now: t0 + 120 });
+		expect(late).toEqual({ raised: 0, cleared: 1 });
+		expect(listAlerts(db)).toHaveLength(0);
+	});
+
+	test('a re-declaration inside the dwell refreshes it — no clear, no churn', () => {
+		const db = openMemoryDb();
+		const t0 = Math.floor(Date.now() / 1000);
+		runAlertRules(db, { rules: [fixedRule('r1', [draft('a')])], now: t0 });
+		runAlertRules(db, { rules: [fixedRule('r1', [])], now: t0 + 60 }); // blip: absent one pass
+		const res = runAlertRules(db, { rules: [fixedRule('r1', [draft('a')])], now: t0 + 90 });
+
+		// Same active row throughout: nothing cleared, nothing re-raised.
+		expect(res).toEqual({ raised: 0, cleared: 0 });
+		const after = runAlertRules(db, { rules: [fixedRule('r1', [])], now: t0 + 150 });
+		expect(after.cleared).toBe(0); // declaration at t0+90 keeps it inside dwell
+	});
+});
+
 describe('raiseAlert ack semantics (#125)', () => {
+	test('a quick clear/re-raise cycle preserves the ack and raised_at (continuation)', () => {
+		const db = openMemoryDb();
+		const { id } = raiseAlert(db, { key: 'r:x', rule: 'r', severity: 'warn', title: 't' });
+		ackAlert(db, id);
+		const raisedAt = listAlerts(db)[0]!.raised_at;
+		clearAlertsForRule(db, 'r');
+		raiseAlert(db, { key: 'r:x', rule: 'r', severity: 'warn', title: 't' }); // re-raise seconds later
+		const a = listAlerts(db)[0]!;
+		expect(a.acked_at).not.toBeNull();
+		expect(a.raised_at).toBe(raisedAt);
+	});
+
 	const base = { key: 'r:x', rule: 'r', title: 't' } as const;
 
 	test('severity escalation resets the ack', () => {
