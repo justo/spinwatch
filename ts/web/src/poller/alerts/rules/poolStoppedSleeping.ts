@@ -1,0 +1,123 @@
+import type { Database } from 'bun:sqlite';
+import type { AlertContext, AlertRule, RuleDraft } from '../types';
+import { probeContactIsFresh } from './probeUnreachable';
+
+// The outcome-based replacement for the retired wake-count rule (#131): alert
+// when a pool that used to sleep has stopped, measured against its own trailing
+// baseline instead of a magic threshold.
+//
+// Windows: current = last 24h, baseline = the 6 days before that. A pool raises
+// when its baseline sleep share was ≥ MIN_BASELINE_SHARE and its current share
+// collapsed to ≤ MAX_CURRENT_SHARE. Pools that never slept well stay silent —
+// chronic insomnia is #127's advisory, this rule is about *change*.
+//
+// A ZFS pool sleeps only while every member drive does, so the pool's sleep
+// share is approximated as the minimum member share — an upper bound on true
+// all-asleep time, computed without interval intersection across drives. Good
+// enough for "41% → 0%" detection, and it errs toward staying quiet.
+//
+// Observed time comes from daemon_sessions coverage; windows with < 50%
+// coverage are skipped rather than guessed at (unobserved time is not awake
+// time). Suppressed while probe contact is stale.
+const CURRENT_WINDOW_SECONDS = 86_400;
+const BASELINE_WINDOW_SECONDS = 6 * 86_400;
+const MIN_BASELINE_SHARE = 0.15;
+const MAX_CURRENT_SHARE = 0.02;
+const MIN_COVERAGE_SHARE = 0.5;
+
+export const poolStoppedSleepingRule: AlertRule = {
+	id: 'pool_stopped_sleeping',
+	evaluate(ctx: AlertContext): RuleDraft[] {
+		if (!probeContactIsFresh(ctx)) return [];
+
+		const currentFrom = ctx.now - CURRENT_WINDOW_SECONDS;
+		const baselineFrom = currentFrom - BASELINE_WINDOW_SECONDS;
+
+		const currentCovered = coveredSeconds(ctx.db, currentFrom, ctx.now);
+		const baselineCovered = coveredSeconds(ctx.db, baselineFrom, currentFrom);
+		if (currentCovered < MIN_COVERAGE_SHARE * CURRENT_WINDOW_SECONDS) return [];
+		if (baselineCovered < MIN_COVERAGE_SHARE * BASELINE_WINDOW_SECONDS) return [];
+
+		const pools = ctx.db
+			.prepare(
+				"SELECT pool, GROUP_CONCAT(disk_id) AS disk_ids FROM pool_memberships WHERE left_at IS NULL AND pool != '' GROUP BY pool",
+			)
+			.all() as { pool: string; disk_ids: string }[];
+
+		const drafts: RuleDraft[] = [];
+		for (const p of pools) {
+			const diskIds = p.disk_ids.split(',').map(Number);
+
+			let poolBaseline = Number.POSITIVE_INFINITY;
+			let poolCurrent = Number.POSITIVE_INFINITY;
+			let insufficient = false;
+			for (const id of diskIds) {
+				const baseline = sleepShare(ctx.db, id, baselineFrom, currentFrom, baselineCovered);
+				const current = sleepShare(ctx.db, id, currentFrom, ctx.now, currentCovered);
+				if (baseline === null || current === null) {
+					insufficient = true; // a member predating observation would skew the min
+					break;
+				}
+				poolBaseline = Math.min(poolBaseline, baseline);
+				poolCurrent = Math.min(poolCurrent, current);
+			}
+			if (insufficient || diskIds.length === 0) continue;
+			if (poolBaseline < MIN_BASELINE_SHARE || poolCurrent > MAX_CURRENT_SHARE) continue;
+
+			drafts.push({
+				key: p.pool,
+				severity: 'warn',
+				title: `${p.pool} has stopped sleeping`,
+				detail: `${p.pool} slept ~${Math.round(poolBaseline * 100)}% of observed time over the prior six days, ~${Math.round(
+					poolCurrent * 100,
+				)}% in the last 24h. Something new is keeping it awake — check recent wake causes and continuous IO.`,
+				context: { pool: p.pool, baseline_share: poolBaseline, current_share: poolCurrent },
+			});
+		}
+		return drafts;
+	},
+};
+
+// sleepShare returns the fraction of `covered` seconds the disk spent in the
+// sleep tier over [from, to), reconstructed from the state-transition log with
+// carry-in from the last state before the window. Returns null when the disk
+// has no observation at or before `from` (not enough history to judge).
+function sleepShare(db: Database, diskId: number, from: number, to: number, covered: number): number | null {
+	const carry = db
+		.prepare('SELECT tier FROM disk_states WHERE disk_id = ? AND recorded_at <= ? ORDER BY recorded_at DESC LIMIT 1')
+		.get(diskId, from) as { tier: string } | null;
+	if (!carry) return null;
+
+	const rows = db
+		.prepare(
+			'SELECT tier, recorded_at FROM disk_states WHERE disk_id = ? AND recorded_at > ? AND recorded_at <= ? ORDER BY recorded_at',
+		)
+		.all(diskId, from, to) as { tier: string; recorded_at: number }[];
+
+	let sleep = 0;
+	let cursor = from;
+	let tier = carry.tier;
+	for (const r of rows) {
+		if (tier === 'sleep') sleep += r.recorded_at - cursor;
+		cursor = r.recorded_at;
+		tier = r.tier;
+	}
+	if (tier === 'sleep') sleep += to - cursor;
+	return covered > 0 ? Math.min(1, sleep / covered) : null;
+}
+
+// coveredSeconds sums daemon_sessions overlap with [from, to) — the time
+// SpinWatch was actually observing. effective session end = ended_at (graceful
+// stop) or last_seen_at (hard kill).
+function coveredSeconds(db: Database, from: number, to: number): number {
+	const rows = db
+		.prepare(
+			'SELECT started_at, COALESCE(ended_at, last_seen_at) AS eff_end FROM daemon_sessions WHERE COALESCE(ended_at, last_seen_at) > ? AND started_at < ?',
+		)
+		.all(from, to) as { started_at: number; eff_end: number }[];
+	let sum = 0;
+	for (const r of rows) {
+		sum += Math.max(0, Math.min(r.eff_end, to) - Math.max(r.started_at, from));
+	}
+	return sum;
+}

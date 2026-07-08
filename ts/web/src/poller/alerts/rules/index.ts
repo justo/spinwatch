@@ -7,7 +7,7 @@
 // Adding a rule: a file in this directory + one entry below + a unit test — no
 // engine, route, or schema edits. Order is not significant (each rule owns its
 // own key namespace). Future rules land here: never-sleeps (#127), new waker
-// (#128), update available (#129), pool stopped sleeping (#131).
+// (#128), update available (#129).
 //
 // The bar for a rule (#115): it must tell the user something they couldn't see
 // by glancing at the dashboard. Restating a visible chart doesn't qualify —
@@ -18,6 +18,7 @@ import { attributionFailingRule } from './attributionFailing';
 import { attributionNoPathsRule } from './attributionNoPaths';
 import { driveVanishedRule } from './driveVanished';
 import { poolHealthRule } from './poolHealth';
+import { poolStoppedSleepingRule } from './poolStoppedSleeping';
 import { probeUnreachableRule } from './probeUnreachable';
 
 export const rules: AlertRule[] = [
@@ -26,4 +27,5 @@ export const rules: AlertRule[] = [
 	attributionFailingRule,
 	driveVanishedRule,
 	poolHealthRule,
+	poolStoppedSleepingRule,
 ];
