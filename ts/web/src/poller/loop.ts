@@ -108,6 +108,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	// Consecutive-failure counters for the probe's attribution endpoints, stamped
 	// to config for the attribution_failing rule (#124).
 	const attributionHealth = createAttributionHealth(opts.db);
+	// One-shot guard so an older probe without GET /pools doesn't warn every tick.
+	let poolsFetchWarned = false;
 	let stopped = false;
 	let watchPaths: string[] = [];
 	let mountTable: Record<string, string> = {};
@@ -336,6 +338,24 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				.run(String(Math.floor(Date.now() / 1000)));
 		} catch (e) {
 			log.warn('failed to stamp probe contact', { err: errString(e) });
+		}
+
+		// Pool health for the pool_health rule (#126). Best-effort: a probe
+		// predating GET /pools 404s here every tick, so warn only once.
+		try {
+			const pools = await opts.probe.pools(ac.signal);
+			opts.db
+				.prepare(`
+          INSERT INTO config (key, value, updated_at)
+          VALUES ('pool_health', ?, unixepoch())
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+        `)
+				.run(JSON.stringify(Object.fromEntries(pools.map(p => [p.name, p.health]))));
+		} catch (e) {
+			if (!ac.signal.aborted && !poolsFetchWarned) {
+				poolsFetchWarned = true;
+				log.warn('probe /pools failed; pool-health alerts inactive', { err: errString(e) });
+			}
 		}
 
 		// Forget devices that vanished between ticks so a re-appearance produces

@@ -1,6 +1,7 @@
 package zfs
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/justo/spinwatch/probe/internal/hostcmd"
@@ -13,6 +14,35 @@ type statusFn func(pool string) (string, error)
 func zpoolStatus(pool string) (string, error) {
 	out, err := hostcmd.ZpoolStatus(pool)
 	return string(out), err
+}
+
+// PoolHealth runs `zpool status -t <pool>` and returns the pool's health state
+// as zpool reports it (ONLINE, DEGRADED, FAULTED, OFFLINE, UNAVAIL, REMOVED).
+// An error means the command failed or its output had no state line.
+func PoolHealth(pool string) (string, error) {
+	out, err := zpoolStatus(pool)
+	if err != nil {
+		return "", err
+	}
+	health, ok := parsePoolHealth(out)
+	if !ok {
+		return "", fmt.Errorf("no state line in zpool status output for pool %q", pool)
+	}
+	return health, nil
+}
+
+// parsePoolHealth extracts the pool health from the `state:` line of
+// `zpool status` text. Pure (no exec), so it is unit-tested against captured
+// output. ok is false when no state line is present (empty or error output).
+func parsePoolHealth(status string) (health string, ok bool) {
+	for _, line := range strings.Split(status, "\n") {
+		if rest, found := strings.CutPrefix(strings.TrimSpace(line), "state:"); found {
+			if h := strings.ToUpper(strings.TrimSpace(rest)); h != "" {
+				return h, true
+			}
+		}
+	}
+	return "", false
 }
 
 // parseScanState inspects `zpool status -t` text and returns the maintenance

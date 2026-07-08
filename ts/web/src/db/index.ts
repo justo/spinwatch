@@ -86,16 +86,21 @@ export function registerDisk(
 		// 3. New disk — insert it
 		if (diskId === null) {
 			const result = db
-				.prepare('INSERT INTO disks (model, serial, spec_id, label) VALUES (?, ?, ?, ?)')
+				.prepare('INSERT INTO disks (model, serial, spec_id, label, last_seen_at) VALUES (?, ?, ?, ?, unixepoch())')
 				.run(d.model ?? null, d.serial ?? null, d.spec_id ?? 'generic', d.label ?? null);
 			diskId = Number(result.lastInsertRowid);
 		} else {
-			// Update mutable metadata only when caller provides a value (COALESCE keeps existing on null)
+			// Update mutable metadata only when caller provides a value (COALESCE
+			// keeps existing on null). last_seen_at is stamped unconditionally —
+			// registerDisk runs once per reported drive per poll tick, so this is
+			// the "the probe can still see this disk" heartbeat that the
+			// drive_vanished rule (#126) checks for staleness.
 			db.prepare(`
         UPDATE disks SET
-          model   = COALESCE(?, model),
-          spec_id = COALESCE(?, spec_id),
-          label   = COALESCE(?, label)
+          model        = COALESCE(?, model),
+          spec_id      = COALESCE(?, spec_id),
+          label        = COALESCE(?, label),
+          last_seen_at = unixepoch()
         WHERE id = ?
       `).run(d.model ?? null, d.spec_id ?? null, d.label ?? null, diskId);
 		}
