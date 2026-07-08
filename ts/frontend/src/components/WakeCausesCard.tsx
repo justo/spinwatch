@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import type { WakeCause, AttributionSource } from '../api';
+import { Card } from './ui/Card';
 
 // Tooltip text for the badge shown beside non-file wake causes.
 const SOURCE_TITLE: Record<AttributionSource, string> = {
@@ -42,19 +43,18 @@ export function WakeCausesCard() {
 	const total = (data ?? []).reduce((s, r) => s + r.wakes, 0);
 	const maxWakes = data && data.length > 0 ? data[0].wakes : 0;
 
-	return (
-		<section className="sw-card">
-			<header className="sw-card-head">
-				<span className="eyebrow">WAKE CAUSES</span>
-				<select className="sw-card-select" value={range} onChange={e => setRange(e.target.value as RangeKey)}>
-					{(Object.keys(RANGE_LABELS) as RangeKey[]).map(k => (
-						<option key={k} value={k}>
-							{RANGE_LABELS[k]}
-						</option>
-					))}
-				</select>
-			</header>
+	const rangeSelect = (
+		<select className="sw-card-select" value={range} onChange={e => setRange(e.target.value as RangeKey)}>
+			{(Object.keys(RANGE_LABELS) as RangeKey[]).map(k => (
+				<option key={k} value={k}>
+					{RANGE_LABELS[k]}
+				</option>
+			))}
+		</select>
+	);
 
+	return (
+		<Card title="WAKE CAUSES" meta={rangeSelect} flush>
 			{data === null ? (
 				<div className="loading" style={{ padding: 24 }}>
 					Loading…
@@ -134,6 +134,6 @@ export function WakeCausesCard() {
 				<span>{data?.length ?? 0} causes</span>
 				<span>{total.toLocaleString()} total wakes</span>
 			</div>
-		</section>
+		</Card>
 	);
 }

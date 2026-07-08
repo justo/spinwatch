@@ -298,6 +298,36 @@ export const migrations: Migration[] = [
 			db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash)');
 		},
 	},
+	{
+		id: 12,
+		name: 'alerts system (issue #116)',
+		// User-facing alerts surfaced on the dashboard's Alerts panel. Two sources
+		// write here: the alerts engine (rule-derived, auto-raised/cleared) and code
+		// raising imperatively (e.g. a drive identity change under a live path). A
+		// stable `key` dedups a recurring condition to one row — re-firing bumps
+		// updated_at instead of inserting a duplicate. cleared_at IS NULL = active;
+		// acked_at IS NULL = unacknowledged.
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS alerts (
+          id         INTEGER PRIMARY KEY,
+          key        TEXT NOT NULL UNIQUE,
+          rule       TEXT NOT NULL,
+          severity   TEXT NOT NULL,
+          title      TEXT NOT NULL,
+          detail     TEXT,
+          context    TEXT,
+          raised_at  INTEGER NOT NULL DEFAULT (unixepoch()),
+          updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+          acked_at   INTEGER,
+          cleared_at INTEGER
+        )
+      `);
+			// The panel reads active alerts first; a partial index keeps that lookup
+			// off a full scan as cleared rows accumulate.
+			db.exec('CREATE INDEX IF NOT EXISTS idx_alerts_active ON alerts(raised_at DESC) WHERE cleared_at IS NULL');
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

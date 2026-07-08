@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useStore } from '../store';
-import type { Tier, WakeEvent } from '../api';
+import type { Tier, WakeEvent, Alert } from '../api';
 
 export function useSseConnection(): void {
 	useEffect(() => {
@@ -42,6 +42,13 @@ export function useSseConnection(): void {
 			useStore.getState().setLatestWakeEvent(event);
 		};
 
+		const onAlert = (e: MessageEvent) => {
+			const alert = JSON.parse(e.data) as Alert;
+			// The engine emits the full row on raise/change/clear; the store drops it
+			// when it arrives cleared.
+			useStore.getState().upsertAlert(alert);
+		};
+
 		const onError = () => {
 			if (es.readyState === EventSource.CLOSED) {
 				useStore.getState().setConnectionStatus('disconnected');
@@ -52,12 +59,14 @@ export function useSseConnection(): void {
 		es.addEventListener('open', onOpen);
 		es.addEventListener('state', onState);
 		es.addEventListener('wake', onWake);
+		es.addEventListener('alert', onAlert);
 		es.addEventListener('error', onError);
 
 		return () => {
 			es.removeEventListener('open', onOpen);
 			es.removeEventListener('state', onState);
 			es.removeEventListener('wake', onWake);
+			es.removeEventListener('alert', onAlert);
 			es.removeEventListener('error', onError);
 			es.close();
 		};

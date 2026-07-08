@@ -4,7 +4,7 @@ import type { Stats } from '../api';
 import { StatPill } from '../components/ui/StatPill';
 import { Card } from '../components/ui/Card';
 import { Toggle } from '../components/ui/Toggle';
-import { useStore, selectDrives } from '../store';
+import { useStore, selectDrives, selectAlertCounts } from '../store';
 import { useShallow } from 'zustand/shallow';
 import { useDriveSeries } from '../hooks/useDriveSeries';
 import { useDaemonStatus } from '../hooks/useDaemonStatus';
@@ -57,6 +57,7 @@ const GearIcon = () => (
 
 export default function Dashboard() {
 	const drives = useStore(useShallow(selectDrives));
+	const alertCounts = useStore(useShallow(selectAlertCounts));
 	const { pools, loading } = useDriveSeries();
 	const daemon = useDaemonStatus();
 	const [stats, setStats] = useState<Stats | null>(null);
@@ -165,7 +166,7 @@ export default function Dashboard() {
 			{/* ── Secondary row: Wake causes + Alerts ── */}
 			<div className="sw-grid-2">
 				<WakeCausesCard />
-				<Card title="ALERTS" meta="2 unacked · 4 total">
+				<Card title="ALERTS" meta={`${alertCounts.unacked} unacked · ${alertCounts.total} total`}>
 					<AlertList />
 				</Card>
 			</div>

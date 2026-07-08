@@ -14,6 +14,7 @@ import { controlRoutes } from './control';
 import { logsRoutes } from './logs';
 import { debugRoutes } from './debug';
 import { streamRoutes } from './stream';
+import { alertsRoutes } from './alerts';
 
 // Browser-facing REST + SSE. Composes the per-domain route modules onto one
 // router; mounted at /api by index.ts. Each module owns its endpoints and pulls
@@ -34,6 +35,7 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
 	app.route('/', logsRoutes());
 	app.route('/', debugRoutes(db));
 	app.route('/', streamRoutes(stream));
+	app.route('/', alertsRoutes(db, stream));
 
 	return app;
 }
