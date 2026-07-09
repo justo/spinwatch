@@ -1,3 +1,4 @@
+import { monitoredPools } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
 import { probeContactIsFresh } from './probeUnreachable';
 
@@ -61,12 +62,15 @@ export const newWakerRule: AlertRule = {
 			wakes: number;
 		}[];
 
-		return rows.map(r => ({
-			key: `${r.pool}:${r.identity}`,
-			severity: 'warn' as const,
-			title: `New waker on ${r.pool}: ${r.identity}`,
-			detail: `${r.identity}${r.container_name ? ' (container)' : ''} woke ${r.pool} ${r.wakes} times in the last 24h with no prior history over the previous two weeks. If this is expected, acknowledge; otherwise check what changed.`,
-			context: { pool: r.pool, identity: r.identity, wakes: r.wakes },
-		}));
+		const monitored = monitoredPools(ctx.db);
+		return rows
+			.filter(r => monitored.has(r.pool))
+			.map(r => ({
+				key: `${r.pool}:${r.identity}`,
+				severity: 'warn' as const,
+				title: `New waker on ${r.pool}: ${r.identity}`,
+				detail: `${r.identity}${r.container_name ? ' (container)' : ''} woke ${r.pool} ${r.wakes} times in the last 24h with no prior history over the previous two weeks. If this is expected, acknowledge; otherwise check what changed.`,
+				context: { pool: r.pool, identity: r.identity, wakes: r.wakes },
+			}));
 	},
 };

@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { monitoredPools } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
 import { probeContactIsFresh } from './probeUnreachable';
 
@@ -38,6 +39,7 @@ export const poolStoppedSleepingRule: AlertRule = {
 		if (currentCovered < MIN_COVERAGE_SHARE * CURRENT_WINDOW_SECONDS) return [];
 		if (baselineCovered < MIN_COVERAGE_SHARE * BASELINE_WINDOW_SECONDS) return [];
 
+		const monitored = monitoredPools(ctx.db);
 		const pools = ctx.db
 			.prepare(
 				"SELECT pool, GROUP_CONCAT(disk_id) AS disk_ids FROM pool_memberships WHERE left_at IS NULL AND pool != '' GROUP BY pool",
@@ -46,6 +48,7 @@ export const poolStoppedSleepingRule: AlertRule = {
 
 		const drafts: RuleDraft[] = [];
 		for (const p of pools) {
+			if (!monitored.has(p.pool)) continue;
 			const diskIds = p.disk_ids.split(',').map(Number);
 
 			let poolBaseline = Number.POSITIVE_INFINITY;
