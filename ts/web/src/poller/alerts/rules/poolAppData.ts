@@ -1,3 +1,4 @@
+import { monitoredPools } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
 import { probeContactIsFresh } from './probeUnreachable';
 
@@ -20,6 +21,9 @@ export const poolAppDataRule: AlertRule = {
 	id: 'pool_appdata',
 	evaluate(ctx: AlertContext): RuleDraft[] {
 		if (!probeContactIsFresh(ctx)) return [];
+		// io_sessions covers every pool the sampler watches, including SSD app
+		// pools; scope to monitored (rotational) pools only.
+		const monitored = monitoredPools(ctx.db);
 		const from = ctx.now - WINDOW_SECONDS;
 
 		const rows = ctx.db
@@ -70,6 +74,7 @@ export const poolAppDataRule: AlertRule = {
 
 		const drafts: RuleDraft[] = [];
 		for (const b of busy.values()) {
+			if (!monitored.has(b.pool)) continue;
 			const share = b.seconds / WINDOW_SECONDS;
 			if (share < MIN_BUSY_SHARE) continue;
 			const hours = Math.round(WINDOW_SECONDS / 3600);

@@ -1,29 +1,39 @@
 import type { Database } from 'bun:sqlite';
+import { monitoredPools } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
 import { coveredSeconds } from './poolStoppedSleeping';
 import { probeContactIsFresh } from './probeUnreachable';
 
 // The observational half of #75, shipped as an advisory rule (#127): a drive
 // that never parks gets no wake events to explain, so without this the user
-// just sees a perpetually-spinning disk and no answer. Two conditions, most
-// specific first, one draft per disk:
+// just sees a perpetually-spinning disk and no answer. Two per-disk verdicts,
+// most specific first:
 //
-//   1. "stopped sleeping after restart" — the drive slept repeatedly in the two
-//      weeks before the current daemon session began, and not once since. This
-//      targets the classic TrueNAS gotcha: HDD standby is applied via
-//      `hdparm -S`, which does not persist across reboots.
-//   2. "has not slept in N days" — no sleep at all in the trailing window (and
-//      not currently asleep), whatever the cause: no standby timer, APM
-//      128–254, or constant IO.
+//   restart — the drive slept repeatedly in the two weeks before the current
+//     daemon session began, and not once since. Targets the TrueNAS gotcha:
+//     HDD standby is applied via `hdparm -S`, which does not persist across
+//     reboots.
+//   never   — no sleep at all in the trailing window (and not currently
+//     asleep), whatever the cause: no standby timer, APM 128–254, constant IO.
 //
-// Advisory tone: warn, never critical. #75's probe-side config reads will
-// later upgrade the detail from outcome ("won't sleep") to cause ("APM 254").
-// Skipped without ≥50% observation coverage; suppressed on stale probe contact.
+// Reporting granularity: a ZFS pool only spins down when *every* member does,
+// so when all of a pool's active members share a verdict the alert is raised
+// once for the pool ("bulkpool has not slept in 3 days") instead of once per
+// disk. A partial subset falls back to per-disk drafts; pool-less allowlist
+// devices are always per-disk.
+//
+// Advisory tone: warn, never critical. #75's probe-side config reads will later
+// upgrade the detail from outcome ("won't sleep") to cause ("APM 254"). Scoped
+// to monitored (rotational) pools; skipped without ≥50% observation coverage;
+// suppressed on stale probe contact.
 const NEVER_WINDOW_SECONDS = 3 * 86_400;
 const LOOKBACK_BEFORE_BOOT_SECONDS = 14 * 86_400;
 const MIN_SLEEPS_BEFORE_BOOT = 3;
 const MIN_SESSION_AGE_SECONDS = 86_400;
 const MIN_COVERAGE_SHARE = 0.5;
+
+type Verdict = 'none' | 'restart' | 'never';
+type Member = { diskId: number; name: string; pool: string; verdict: Verdict };
 
 export const driveNeverSleepsRule: AlertRule = {
 	id: 'drive_never_sleeps',
@@ -37,59 +47,116 @@ export const driveNeverSleepsRule: AlertRule = {
 			started_at: number;
 		} | null;
 
+		const monitored = monitoredPools(ctx.db);
 		const disks = ctx.db
 			.prepare(`
-        SELECT d.id AS disk_id, COALESCE(d.label, pm.device, 'disk ' || d.id) AS name
+        SELECT d.id AS disk_id, COALESCE(d.label, pm.device, 'disk ' || d.id) AS name, pm.pool AS pool
         FROM disks d
         JOIN pool_memberships pm ON pm.disk_id = d.id AND pm.left_at IS NULL
       `)
-			.all() as { disk_id: number; name: string }[];
+			.all() as { disk_id: number; name: string; pool: string }[];
+
+		// Group members by pool ('' = pool-less allowlist devices, kept per-disk).
+		const byPool = new Map<string, Member[]>();
+		for (const d of disks) {
+			if (d.pool !== '' && !monitored.has(d.pool)) continue;
+			const verdict = diskVerdict(ctx.db, d.disk_id, ctx.now, windowFrom, session);
+			const list = byPool.get(d.pool);
+			const m: Member = { diskId: d.disk_id, name: d.name, pool: d.pool, verdict };
+			if (list) list.push(m);
+			else byPool.set(d.pool, [m]);
+		}
 
 		const drafts: RuleDraft[] = [];
-		for (const d of disks) {
-			// Currently asleep, or asleep with no recent transitions → not a case.
-			const latest = ctx.db
-				.prepare('SELECT tier FROM disk_states WHERE disk_id = ? ORDER BY recorded_at DESC LIMIT 1')
-				.get(d.disk_id) as { tier: string } | null;
-			if (!latest || latest.tier === 'sleep') continue;
+		for (const [pool, members] of byPool) {
+			const affected = members.filter(m => m.verdict !== 'none');
+			if (affected.length === 0) continue;
 
-			// Condition 2 needs a mature session and zero sleeps since it began.
-			if (
-				session &&
-				ctx.now - session.started_at >= MIN_SESSION_AGE_SECONDS &&
-				sleepCount(ctx.db, d.disk_id, session.started_at, ctx.now) === 0 &&
-				sleepCount(ctx.db, d.disk_id, session.started_at - LOOKBACK_BEFORE_BOOT_SECONDS, session.started_at) >=
-					MIN_SLEEPS_BEFORE_BOOT
-			) {
-				drafts.push({
-					key: String(d.disk_id),
-					severity: 'warn',
-					title: `${d.name} stopped sleeping after restart`,
-					detail: `${d.name} slept regularly before the last SpinWatch restart and has not slept since. On TrueNAS, HDD standby (hdparm -S) does not persist across reboots — re-check the HDD Standby setting.`,
-					context: { disk_id: d.disk_id, session_started_at: session.started_at },
-				});
+			// Whole monitored pool affected → one pool-level draft.
+			if (pool !== '' && affected.length === members.length) {
+				const allRestart = affected.every(m => m.verdict === 'restart');
+				drafts.push(poolDraft(pool, allRestart ? 'restart' : 'never'));
 				continue;
 			}
 
-			// Condition 1: enough history, and no sleep at all in the window.
-			const earliest = ctx.db
-				.prepare('SELECT MIN(recorded_at) AS t FROM disk_states WHERE disk_id = ?')
-				.get(d.disk_id) as { t: number | null };
-			if (earliest.t === null || earliest.t > windowFrom) continue;
-			if (sleepCount(ctx.db, d.disk_id, windowFrom, ctx.now) > 0) continue;
-
-			const days = Math.round(NEVER_WINDOW_SECONDS / 86_400);
-			drafts.push({
-				key: String(d.disk_id),
-				severity: 'warn',
-				title: `${d.name} has not slept in ${days} days`,
-				detail: `No sleep transitions observed on ${d.name} for ${days}+ days. Check its standby/APM configuration, or use continuous IO attribution to see what keeps it busy.`,
-				context: { disk_id: d.disk_id, window_seconds: NEVER_WINDOW_SECONDS },
-			});
+			// Partial subset, or pool-less devices → per-disk drafts.
+			for (const m of affected) drafts.push(diskDraft(m));
 		}
 		return drafts;
 	},
 };
+
+function poolDraft(pool: string, verdict: 'restart' | 'never'): RuleDraft {
+	if (verdict === 'restart') {
+		return {
+			key: `pool:${pool}`,
+			severity: 'warn',
+			title: `${pool} stopped sleeping after restart`,
+			detail: `Every drive in ${pool} slept regularly before the last SpinWatch restart and none has slept since. On TrueNAS, HDD standby (hdparm -S) does not persist across reboots — re-check the HDD Standby setting.`,
+			context: { pool, scope: 'pool', verdict },
+		};
+	}
+	const days = Math.round(NEVER_WINDOW_SECONDS / 86_400);
+	return {
+		key: `pool:${pool}`,
+		severity: 'warn',
+		title: `${pool} has not slept in ${days} days`,
+		detail: `No drive in ${pool} has recorded a sleep transition for ${days}+ days. Check the pool's standby/APM configuration, or use continuous IO attribution to see what keeps it busy.`,
+		context: { pool, scope: 'pool', verdict },
+	};
+}
+
+function diskDraft(m: Member): RuleDraft {
+	if (m.verdict === 'restart') {
+		return {
+			key: `disk:${m.diskId}`,
+			severity: 'warn',
+			title: `${m.name} stopped sleeping after restart`,
+			detail: `${m.name} slept regularly before the last SpinWatch restart and has not slept since. On TrueNAS, HDD standby (hdparm -S) does not persist across reboots — re-check the HDD Standby setting.`,
+			context: { disk_id: m.diskId, scope: 'disk', verdict: m.verdict },
+		};
+	}
+	const days = Math.round(NEVER_WINDOW_SECONDS / 86_400);
+	return {
+		key: `disk:${m.diskId}`,
+		severity: 'warn',
+		title: `${m.name} has not slept in ${days} days`,
+		detail: `No sleep transitions observed on ${m.name} for ${days}+ days. Check its standby/APM configuration, or use continuous IO attribution to see what keeps it busy.`,
+		context: { disk_id: m.diskId, scope: 'disk', verdict: m.verdict },
+	};
+}
+
+// diskVerdict classifies one disk. 'none' means not a case: currently asleep,
+// no history, or it slept within the window.
+function diskVerdict(
+	db: Database,
+	diskId: number,
+	now: number,
+	windowFrom: number,
+	session: { started_at: number } | null,
+): Verdict {
+	const latest = db
+		.prepare('SELECT tier FROM disk_states WHERE disk_id = ? ORDER BY recorded_at DESC LIMIT 1')
+		.get(diskId) as { tier: string } | null;
+	if (!latest || latest.tier === 'sleep') return 'none';
+
+	if (
+		session &&
+		now - session.started_at >= MIN_SESSION_AGE_SECONDS &&
+		sleepCount(db, diskId, session.started_at, now) === 0 &&
+		sleepCount(db, diskId, session.started_at - LOOKBACK_BEFORE_BOOT_SECONDS, session.started_at) >=
+			MIN_SLEEPS_BEFORE_BOOT
+	) {
+		return 'restart';
+	}
+
+	const earliest = db.prepare('SELECT MIN(recorded_at) AS t FROM disk_states WHERE disk_id = ?').get(diskId) as {
+		t: number | null;
+	};
+	if (earliest.t === null || earliest.t > windowFrom) return 'none';
+	if (sleepCount(db, diskId, windowFrom, now) > 0) return 'none';
+	return 'never';
+}
 
 // sleepCount counts transitions *into* the sleep tier in [from, to).
 function sleepCount(db: Database, diskId: number, from: number, to: number): number {
