@@ -1,3 +1,4 @@
+import { monitoredPools } from '../monitoredPools';
 import type { AlertRule, RuleDraft } from '../types';
 import { probeContactIsFresh } from './probeUnreachable';
 
@@ -32,8 +33,14 @@ export const poolHealthRule: AlertRule = {
 			return [];
 		}
 
+		// The probe's /pools snapshot covers every pool on the host; only alert on
+		// the ones SpinWatch monitors (rotational). An SSD pool going DEGRADED is
+		// not our concern.
+		const monitored = monitoredPools(ctx.db);
+
 		const drafts: RuleDraft[] = [];
 		for (const [pool, state] of Object.entries(health)) {
+			if (!monitored.has(pool)) continue;
 			if (typeof state !== 'string' || state === '' || state === 'ONLINE') continue;
 			drafts.push({
 				key: pool,

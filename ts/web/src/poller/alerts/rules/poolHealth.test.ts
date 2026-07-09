@@ -1,12 +1,20 @@
 import { describe, test, expect } from 'bun:test';
-import { openMemoryDb } from '../../../db';
+import { openMemoryDb, registerDisk } from '../../../db';
 import type { AlertContext } from '../types';
 import { poolHealthRule } from './poolHealth';
 
 const NOW = 1_700_000_000;
 
-function ctx(config: Record<string, string>): AlertContext {
-	return { db: openMemoryDb(), config: { probe_last_contact: String(NOW - 10), ...config }, now: NOW };
+// A db with `tank` and `pool2` as monitored (rotational) pools.
+function monitoredDb(): ReturnType<typeof openMemoryDb> {
+	const db = openMemoryDb();
+	registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'S-A' });
+	registerDisk(db, { device: '/dev/sdb', pool: 'pool2', serial: 'S-B' });
+	return db;
+}
+
+function ctx(config: Record<string, string>, db = monitoredDb()): AlertContext {
+	return { db, config: { probe_last_contact: String(NOW - 10), ...config }, now: NOW };
 }
 
 describe('poolHealthRule', () => {
@@ -33,9 +41,15 @@ describe('poolHealthRule', () => {
 		expect(drafts[0]!.detail).toContain('SPLIT');
 	});
 
+	test('ignores non-monitored (SSD) pools even when they report DEGRADED', () => {
+		// `orpheus` is in the probe's health snapshot but has no rotational member.
+		const drafts = poolHealthRule.evaluate(ctx({ pool_health: '{"tank":"ONLINE","orpheus":"DEGRADED"}' }));
+		expect(drafts).toEqual([]);
+	});
+
 	test('suppressed while probe contact is stale', () => {
 		const stale = {
-			db: openMemoryDb(),
+			db: monitoredDb(),
 			config: { pool_health: '{"tank":"FAULTED"}', probe_last_contact: String(NOW - 3600) },
 			now: NOW,
 		};
