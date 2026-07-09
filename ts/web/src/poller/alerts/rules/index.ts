@@ -6,8 +6,7 @@
 //
 // Adding a rule: a file in this directory + one entry below + a unit test — no
 // engine, route, or schema edits. Order is not significant (each rule owns its
-// own key namespace). Future rules land here: update available (#129),
-// container-keeps-pool-awake (#130).
+// own key namespace). The remaining planned rule is update-available (#129).
 //
 // The bar for a rule (#115): it must tell the user something they couldn't see
 // by glancing at the dashboard. Restating a visible chart doesn't qualify —
@@ -19,6 +18,7 @@ import { attributionNoPathsRule } from './attributionNoPaths';
 import { driveNeverSleepsRule } from './driveNeverSleeps';
 import { driveVanishedRule } from './driveVanished';
 import { newWakerRule } from './newWaker';
+import { poolAppDataRule } from './poolAppData';
 import { poolHealthRule } from './poolHealth';
 import { poolStoppedSleepingRule } from './poolStoppedSleeping';
 import { probeUnreachableRule } from './probeUnreachable';
@@ -32,4 +32,5 @@ export const rules: AlertRule[] = [
 	poolStoppedSleepingRule,
 	driveNeverSleepsRule,
 	newWakerRule,
+	poolAppDataRule,
 ];
