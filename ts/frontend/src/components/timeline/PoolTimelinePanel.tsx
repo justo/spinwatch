@@ -529,7 +529,7 @@ export function PoolTimelinePanel({
 									<NowMarker window={window} width={trackWidth} now={now} />
 								</div>
 							</div>
-							<CrosshairOverlay group={group} window={window} width={trackWidth} now={now} />
+							<CrosshairOverlay group={group} window={window} width={trackWidth} segments={aggSegments} now={now} />
 						</div>
 					</div>
 				</div>

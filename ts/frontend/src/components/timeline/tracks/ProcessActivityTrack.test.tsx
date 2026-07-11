@@ -18,6 +18,7 @@ const ev = (
 	pool: 'tank',
 	process: 'foobar',
 	containerName: null,
+	dataset: null,
 	startedAt,
 	endedAt,
 	activeSeconds: 0,
