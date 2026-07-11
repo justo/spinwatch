@@ -83,6 +83,7 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 		pool: s.pool,
 		process: s.process_name,
 		containerName: s.container_name,
+		dataset: s.dataset,
 		startedAt: s.started_at * 1000,
 		endedAt: s.open === 1 ? null : s.ended_at * 1000,
 		activeSeconds: s.active_seconds,

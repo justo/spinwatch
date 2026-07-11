@@ -1,10 +1,12 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render } from '@testing-library/react';
+import type { TimelineSegment } from '@spinwatch/shared';
 import { useStore } from '../../store';
 import { HOUR } from './lib/timeWindow';
 import { CrosshairOverlay } from './CrosshairOverlay';
 
 const win = { start: 0, end: 24 * HOUR };
+const NO_SEGMENTS: TimelineSegment[] = [];
 
 function setHover(group: string, hoverTime: number | null) {
 	useStore.setState(s => ({
@@ -17,7 +19,9 @@ describe('CrosshairOverlay', () => {
 
 	it('renders the crosshair at the hover x within the window', () => {
 		setHover('g', 12 * HOUR); // centre → x = 120 of 240
-		const { container } = render(<CrosshairOverlay group="g" window={win} width={240} />);
+		const { container } = render(
+			<CrosshairOverlay group="g" window={win} width={240} segments={NO_SEGMENTS} now={win.end} />,
+		);
 		const line = container.querySelector('[data-testid="crosshair"]') as HTMLElement;
 		expect(line).toBeInTheDocument();
 		expect(line.style.left).toBe('120px');
@@ -25,13 +29,35 @@ describe('CrosshairOverlay', () => {
 
 	it('renders nothing when there is no hover time', () => {
 		setHover('g', null);
-		const { container } = render(<CrosshairOverlay group="g" window={win} width={240} />);
+		const { container } = render(
+			<CrosshairOverlay group="g" window={win} width={240} segments={NO_SEGMENTS} now={win.end} />,
+		);
 		expect(container.querySelector('[data-testid="crosshair"]')).toBeNull();
 	});
 
 	it('renders nothing when the hover time is outside the window', () => {
 		setHover('g', 48 * HOUR);
-		const { container } = render(<CrosshairOverlay group="g" window={win} width={240} />);
+		const { container } = render(
+			<CrosshairOverlay group="g" window={win} width={240} segments={NO_SEGMENTS} now={win.end} />,
+		);
 		expect(container.querySelector('[data-testid="crosshair"]')).toBeNull();
+	});
+
+	it('reports the power state under the cursor', () => {
+		setHover('g', 12 * HOUR);
+		const segments: TimelineSegment[] = [{ startedAt: 10 * HOUR, endedAt: 14 * HOUR, state: 'active' }];
+		const { getByTestId } = render(
+			<CrosshairOverlay group="g" window={win} width={240} segments={segments} now={win.end} />,
+		);
+		expect(getByTestId('crosshair')).toHaveTextContent('ACTIVE');
+	});
+
+	it('falls back to NO DATA where no segment covers the cursor', () => {
+		setHover('g', 12 * HOUR);
+		const segments: TimelineSegment[] = [{ startedAt: 0, endedAt: 2 * HOUR, state: 'sleep' }];
+		const { getByTestId } = render(
+			<CrosshairOverlay group="g" window={win} width={240} segments={segments} now={win.end} />,
+		);
+		expect(getByTestId('crosshair')).toHaveTextContent('NO DATA');
 	});
 });
