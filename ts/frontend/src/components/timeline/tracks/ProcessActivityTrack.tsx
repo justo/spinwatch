@@ -2,13 +2,35 @@ import { useMemo, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { TimelineProcessEvent } from '@spinwatch/shared';
 import { packLanes } from '../lib/lanes';
-import { fmtDur } from '../lib/format';
+import { fmtClock, fmtDur } from '../lib/format';
 import { useTimelineInteractions } from '../hooks/useTimelineInteractions';
 import { useProcessHover } from '../ProcessHoverContext';
+import { useTimeFormat } from '../../../hooks/useTimeFormat';
 import type { TrackRenderProps } from './TrackDefinition';
 
 export const PROCESS_LANE_H = 13;
 export const PROCESS_LANE_GAP = 2;
+
+// A small CSS-drawn corrugated-box glyph standing in for a container runtime,
+// ported from the design's ProcTooltip (avoids a trademarked runtime logo).
+function ContainerIcon() {
+	return (
+		<span
+			aria-hidden
+			style={{
+				display: 'inline-block',
+				width: 11,
+				height: 8,
+				flexShrink: 0,
+				border: '1px solid var(--accent)',
+				borderRadius: 1.5,
+				background:
+					'repeating-linear-gradient(90deg, transparent 0, transparent 2px, var(--accent) 2px, var(--accent) 2.6px)',
+				opacity: 0.85,
+			}}
+		/>
+	);
+}
 
 // Height grows with lane count so overlapping sessions never collide. The registry
 // calls this without `now`, so open sessions are measured to wall-clock now — lane
@@ -34,6 +56,7 @@ export function ProcessActivityTrack({ data, scale, now, panelId, trackId }: Tra
 	const { placed } = useMemo(() => packLanes(data, now), [data, now]);
 	const { emit } = useTimelineInteractions();
 	const { setHovered } = useProcessHover();
+	const { hour12 } = useTimeFormat();
 	const [tip, setTip] = useState<Tip | null>(null);
 
 	const onEnter = (ev: TimelineProcessEvent) => (e: MouseEvent) => {
@@ -84,24 +107,48 @@ export function ProcessActivityTrack({ data, scale, now, panelId, trackId }: Tra
 							left: tip.left,
 							top: tip.top,
 							zIndex: 50,
-							maxWidth: 240,
+							minWidth: 168,
+							maxWidth: 300,
 							pointerEvents: 'none',
 							background: 'var(--ink-1)',
-							border: 'var(--border-1)',
+							border: '1px solid var(--accent)',
 							borderRadius: 'var(--r-sm, 3px)',
-							padding: '4px 6px',
+							padding: '7px 9px',
 							fontFamily: 'var(--font-mono)',
 							fontSize: 10,
 							color: 'var(--fg-1)',
+							boxShadow: '0 6px 20px rgba(0,0,0,0.55)',
+							display: 'flex',
+							flexDirection: 'column',
+							gap: 5,
 							whiteSpace: 'nowrap',
 						}}
 					>
-						<div>
-							{tip.ev.containerName ? `${tip.ev.containerName} · ` : ''}
-							{tip.ev.process}
+						<div style={{ color: 'var(--accent)', fontWeight: 600 }}>{tip.ev.process}</div>
+
+						{tip.ev.containerName && (
+							<div style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--fg-2)' }}>
+								<ContainerIcon />
+								<span>{tip.ev.containerName}</span>
+							</div>
+						)}
+
+						{tip.ev.dataset && (
+							<div style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--fg-3)' }}>
+								dataset
+								<span style={{ color: 'var(--fg-1)' }}>{tip.ev.dataset}</span>
+							</div>
+						)}
+
+						<div style={{ display: 'flex', gap: 8, color: 'var(--fg-2)' }}>
+							<span>{fmtClock(tip.ev.startedAt, hour12)}</span>
+							<span style={{ color: 'var(--ink-4)' }}>→</span>
+							<span>{tip.ev.open ? 'now' : fmtClock(tip.ev.endedAt ?? now, hour12)}</span>
+							<span style={{ color: 'var(--fg-3)' }}>· {fmtDur((tip.ev.endedAt ?? now) - tip.ev.startedAt)}</span>
 						</div>
+
 						<div style={{ color: 'var(--fg-3)' }}>
-							{fmtDur((tip.ev.endedAt ?? now) - tip.ev.startedAt)} · r{tip.ev.readCount} w{tip.ev.writeCount}
+							r{tip.ev.readCount} · w{tip.ev.writeCount}
 							{tip.ev.open ? ' · live' : ''}
 						</div>
 					</div>,

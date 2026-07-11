@@ -131,6 +131,7 @@ export interface TimelineProcessEvent {
 	pool: string;
 	process: string;
 	containerName: string | null;
+	dataset: string | null; // resolved ZFS dataset the session touched
 	startedAt: number; // epoch ms
 	endedAt: number | null; // epoch ms; null = live (open)
 	activeSeconds: number;
