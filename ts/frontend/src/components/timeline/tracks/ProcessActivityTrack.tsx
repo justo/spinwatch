@@ -74,7 +74,12 @@ export function ProcessActivityTrack({ data, scale, now, panelId, trackId }: Tra
 			{placed.map(({ item, lane }) => {
 				const x = scale.xOf(item.startedAt);
 				const end = item.endedAt ?? now;
-				const w = Math.max(2, scale.xOf(end) - x);
+				const rawW = scale.xOf(end) - x;
+				// Sessions too short to draw as a bar render as a round dot of
+				// diameter PROCESS_LANE_H, centered on the timestamp so it stays
+				// hoverable. Real bars keep their extent with fully-rounded ends.
+				const w = Math.max(PROCESS_LANE_H, rawW);
+				const left = rawW < PROCESS_LANE_H ? x - (PROCESS_LANE_H - rawW) / 2 : x;
 				return (
 					<div
 						key={item.id}
@@ -85,12 +90,12 @@ export function ProcessActivityTrack({ data, scale, now, panelId, trackId }: Tra
 						onClick={() => emit({ trackId, panelId, datum: item, kind: 'click' })}
 						style={{
 							position: 'absolute',
-							left: x,
+							left,
 							width: w,
 							top: lane * (PROCESS_LANE_H + PROCESS_LANE_GAP),
 							height: PROCESS_LANE_H,
 							background: item.open ? 'var(--accent)' : 'var(--accent-dim)',
-							borderRadius: 2,
+							borderRadius: PROCESS_LANE_H / 2,
 							cursor: 'pointer',
 						}}
 					/>
