@@ -9,7 +9,7 @@ go build ./cmd
 
 | File | Purpose |
 |---|---|
-| `internal/hostcmd/hostcmd.go` | **Only** package allowed to run host binaries (smartctl, hdparm, blkid, zfs, zpool, journalctl). `os/exec` is banned everywhere else — `internal/hostcmd/boundary_test.go` fails CI if any other package imports it. fanotify syscalls are the one documented exception, in `events/capture/fanotify_linux.go`. journalctl is run via `nsenter` into PID 1 (Alpine has no systemd) |
+| `internal/hostcmd/hostcmd.go` | **Only** package allowed to run external binaries (smartctl, hdparm, blkid, zfs, zpool, journalctl). `os/exec` is banned everywhere else — `internal/hostcmd/boundary_test.go` fails CI if any other package imports it. fanotify syscalls are the one documented exception, in `events/capture/fanotify_linux.go`. All binaries except smartctl are the **host's**, run via `nsenter` into PID 1's mount namespace — zfs/zpool must match the host's zfs.ko, so the image doesn't bundle them (#147). smartctl is bundled (needs ≥ 7.5 for `power_mode.name`, newer than TrueNAS ships) |
 | `internal/drives/smartctl.go` | smartctl wrapper — State(), Inventory() |
 | `internal/drives/pool.go` | blkid + zfs mount — DiscoverPools(), DiscoverDatasets() (mountpoint→dataset), PoolNames(). Run once at startup only (blkid raw-probes every block device); pool changes require an app restart |
 | `internal/events/buffer.go` | Sliding event window (fixed-capacity circular buffer) + Event shape |

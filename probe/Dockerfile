@@ -14,7 +14,15 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     go build -trimpath -ldflags="-s -w" -o /probe ./cmd
 
 FROM --platform=linux/amd64 alpine:edge
-RUN apk add --no-cache libgcc libstdc++ util-linux hdparm zfs
+# util-linux provides nsenter — the bridge to host binaries. zfs/zpool/blkid/
+# hdparm/journalctl are NOT bundled: they run as the HOST's binaries via
+# `nsenter --target 1 --mount` (see internal/hostcmd). zfs/zpool in particular
+# must match the host's zfs.ko — a bundled copy from a rolling Alpine base
+# against a TrueNAS-pinned module is guaranteed version skew (#147). smartctl
+# is the deliberate exception: uncoupled from host state, and we need >= 7.5
+# (power_mode.name) which is newer than TrueNAS ships. libgcc/libstdc++ are
+# smartctl's runtime deps.
+RUN apk add --no-cache libgcc libstdc++ util-linux
 COPY --from=smctl-builder /usr/sbin/smartctl /usr/local/bin/smartctl
 COPY --from=builder /probe /usr/local/bin/probe
 ENTRYPOINT ["/usr/local/bin/probe"]

@@ -82,6 +82,7 @@ curl -H "Authorization: Bearer mypassword" http://<nas-ip>:7072/drives
 ## Notes
 
 - The probe needs `CAP_SYS_ADMIN` + `CAP_SYS_RAWIO`, `pid: host`, and access to `/dev` and `/mnt`. The compose file sets all of these.
+- The **host** must provide `zfs`, `zpool`, `blkid`, `hdparm`, and `journalctl` — the probe runs them via `nsenter` into PID 1's mount namespace rather than bundling its own copies, so the ZFS userland always matches the host's kernel module. Any TrueNAS SCALE install has all of these. Only `smartctl` is bundled in the image (a newer version than TrueNAS ships, for granular power-state detection).
 - If `DEVICES` is not set, the probe calls `blkid` and `zfs list` to discover pool members. This requires the drives to already be imported into a pool.
 - The `/health` endpoint is always unauthenticated — useful for a quick liveness check without credentials.
 - If the Docker socket (`/var/run/docker.sock`) is present, the probe resolves container names in event attribution. It is mounted read-only.
