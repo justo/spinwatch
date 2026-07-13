@@ -29,6 +29,14 @@
 // smartmontools >= 7.5 (power_mode.name) — newer than TrueNAS ships. So a
 // pinned smartctl is bundled in the image and run directly.
 //
+// Safety contract: every command here is read-only except HdparmStandby (the
+// deliberate force-standby write path, gated by CAP_SYS_RAWIO). Each wrapper
+// executes a fixed argv template — TestArgvContract pins the exact command
+// lines, so any change to what the probe can run must show up in that test's
+// diff. The only caller-supplied values (device path, pool name) are validated
+// here at the exec boundary so they can never be parsed as flags by a host
+// binary running as host root.
+//
 // One privileged operation necessarily lives outside this package: the fanotify
 // listener in internal/events/capture uses raw CAP_SYS_ADMIN syscalls
 // (fanotify_init / fanotify_mark) that cannot be reduced to a one-shot command.
@@ -38,9 +46,35 @@ package hostcmd
 
 import (
 	"errors"
+	"fmt"
 	"os/exec"
+	"regexp"
 	"time"
 )
+
+// devicePattern matches the block-device paths the probe manages (/dev/sda,
+// /dev/nvme0n1). Anything else — path traversal, option-like strings, nested
+// paths — is rejected before it can reach a host binary's argv.
+var devicePattern = regexp.MustCompile(`^/dev/[a-z0-9]+$`)
+
+// poolPattern matches valid ZFS pool names: ZFS requires them to begin with a
+// letter and allows alphanumerics plus `_ - . :`. The leading-letter anchor
+// also guarantees a pool name can never be parsed as a flag.
+var poolPattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_.:-]*$`)
+
+func validDevice(device string) error {
+	if !devicePattern.MatchString(device) {
+		return fmt.Errorf("invalid device path %q", device)
+	}
+	return nil
+}
+
+func validPool(pool string) error {
+	if !poolPattern.MatchString(pool) {
+		return fmt.Errorf("invalid pool name %q", pool)
+	}
+	return nil
+}
 
 // hostCommand builds an exec.Cmd that runs name in the host's mount namespace:
 //
@@ -57,6 +91,44 @@ func hostCommand(name string, args ...string) *exec.Cmd {
 	return exec.Command("nsenter", nsenterArgs...)
 }
 
+// Command builders. Each returns the fixed argv for one host operation;
+// TestArgvContract pins their exact output. Wrappers below add validation and
+// execution — new commands must be added as builders so the contract test
+// sees them.
+
+func smartctlInfoCmd(device string) *exec.Cmd {
+	return exec.Command("smartctl", "--json", "--nocheck=standby", "--device=sat", "--info", device)
+}
+
+func hdparmStandbyCmd(device string) *exec.Cmd {
+	return hostCommand("hdparm", "-y", device)
+}
+
+func blkidCmd() *exec.Cmd {
+	return hostCommand("blkid", "-o", "export")
+}
+
+func zfsMountCmd() *exec.Cmd {
+	// List mode: `zfs mount` mutates (mounts a dataset) the moment a dataset
+	// argument is added. -j with no dataset only prints the mount table.
+	return hostCommand("zfs", "mount", "-j")
+}
+
+func zpoolStatusCmd(pool string) *exec.Cmd {
+	return hostCommand("zpool", "status", "-t", pool)
+}
+
+func journalctlCmd(since, until time.Time) *exec.Cmd {
+	const layout = "2006-01-02 15:04:05"
+	return hostCommand(
+		"journalctl",
+		"--since", since.Format(layout),
+		"--until", until.Format(layout),
+		"--output", "json",
+		"--no-pager",
+	)
+}
+
 // SmartctlInfo runs (bundled binary, not the host's — see package doc):
 //
 //	smartctl --json --nocheck=standby --device=sat --info <device>
@@ -70,7 +142,10 @@ func hostCommand(name string, args ...string) *exec.Cmd {
 // themselves (see drives.State / drives.Inventory). A non-nil err means the
 // binary could not be run at all; in that case exitCode is 0.
 func SmartctlInfo(device string) (out []byte, exitCode int, err error) {
-	out, err = exec.Command("smartctl", "--json", "--nocheck=standby", "--device=sat", "--info", device).Output()
+	if err := validDevice(device); err != nil {
+		return nil, 0, err
+	}
+	out, err = smartctlInfoCmd(device).Output()
 	if err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
@@ -84,21 +159,28 @@ func SmartctlInfo(device string) (out []byte, exitCode int, err error) {
 // HdparmStandby runs the host's `hdparm -y <device>`, sending STANDBY IMMEDIATE
 // to the drive. Requires CAP_SYS_RAWIO. Output is captured (combined) so
 // callers can surface hdparm's message on failure.
+//
+// This is the ONLY mutating command in the package — everything else is
+// read-only. Deploying without CAP_SYS_RAWIO makes the probe provably unable
+// to change drive state (the kernel refuses this call).
 func HdparmStandby(device string) ([]byte, error) {
-	return hostCommand("hdparm", "-y", device).CombinedOutput()
+	if err := validDevice(device); err != nil {
+		return nil, err
+	}
+	return hdparmStandbyCmd(device).CombinedOutput()
 }
 
 // Blkid runs the host's `blkid -o export`, raw-probing every block device to
 // enumerate labels and filesystem types.
 func Blkid() ([]byte, error) {
-	return hostCommand("blkid", "-o", "export").Output()
+	return blkidCmd().Output()
 }
 
 // ZfsMount runs the host's `zfs mount -j`, returning the live mountpoint table
 // as JSON. Must be the host's binary: the zfs userland has to match the loaded
 // zfs.ko (see package doc).
 func ZfsMount() ([]byte, error) {
-	return hostCommand("zfs", "mount", "-j").Output()
+	return zfsMountCmd().Output()
 }
 
 // ZpoolStatus runs the host's `zpool status -t <pool>`. Output is combined
@@ -106,7 +188,10 @@ func ZfsMount() ([]byte, error) {
 // the host's binary: the zpool userland has to match the loaded zfs.ko (see
 // package doc).
 func ZpoolStatus(pool string) ([]byte, error) {
-	return hostCommand("zpool", "status", "-t", pool).CombinedOutput()
+	if err := validPool(pool); err != nil {
+		return nil, err
+	}
+	return zpoolStatusCmd(pool).CombinedOutput()
 }
 
 // Journalctl runs the host's journalctl in the host's mount namespace:
@@ -122,12 +207,5 @@ func ZpoolStatus(pool string) ([]byte, error) {
 // host's binary is the only one that can read the host journal. Bounds use
 // journalctl's expected local layout ("2006-01-02 15:04:05").
 func Journalctl(since, until time.Time) ([]byte, error) {
-	const layout = "2006-01-02 15:04:05"
-	return hostCommand(
-		"journalctl",
-		"--since", since.Format(layout),
-		"--until", until.Format(layout),
-		"--output", "json",
-		"--no-pager",
-	).Output()
+	return journalctlCmd(since, until).Output()
 }
