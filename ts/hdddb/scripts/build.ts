@@ -45,6 +45,16 @@ function assert(cond: boolean, msg: string): asserts cond {
 // overlaid — those always come from upstream.
 const OVERLAY_FIELDS = ['power_mgmt', 'states', 'notes', 'variants'] as const;
 
+function validateStatesMap(states: Raw, ctx: string): void {
+	assert(typeof states === 'object', `${ctx}: states must be an object`);
+	for (const [key, val] of Object.entries(states)) {
+		assert(VALID_STATES.has(key), `${ctx}: unknown state key '${key}'`);
+		const se = val as Raw;
+		assert(VALID_TIERS.has(se.tier as string), `${ctx}.${key}: invalid tier '${se.tier}'`);
+		if (se.note !== undefined) assert(typeof se.note === 'string', `${ctx}.${key}: note must be string`);
+	}
+}
+
 function validateEntry(e: Raw, i: number): void {
 	const ctx = `entry[${i}] match=${JSON.stringify(e.match)}`;
 	assert(typeof e.name === 'string', `${ctx}: missing name`);
@@ -59,16 +69,7 @@ function validateEntry(e: Raw, i: number): void {
 	if (e.power_mgmt !== undefined)
 		assert(VALID_PMGMT.has(e.power_mgmt as string), `${ctx}: invalid power_mgmt '${e.power_mgmt}'`);
 
-	const states = e.states as Raw | undefined;
-	if (states !== undefined) {
-		assert(typeof states === 'object', `${ctx}: states must be an object`);
-		for (const [key, val] of Object.entries(states)) {
-			assert(VALID_STATES.has(key), `${ctx}: unknown state key '${key}'`);
-			const se = val as Raw;
-			assert(VALID_TIERS.has(se.tier as string), `${ctx}.states.${key}: invalid tier '${se.tier}'`);
-			if (se.note !== undefined) assert(typeof se.note === 'string', `${ctx}.states.${key}: note must be string`);
-		}
-	}
+	if (e.states !== undefined) validateStatesMap(e.states as Raw, `${ctx}.states`);
 
 	if (e.notes !== undefined) assert(typeof e.notes === 'string', `${ctx}: notes must be string`);
 
@@ -103,10 +104,16 @@ assert(Array.isArray(upstream) && upstream.length > 0, 'hdddb.upstream.yaml must
 
 // ─── Load curated overlays + generic fallback ─────────────────────────────────
 
-const curated = parse(readFileSync(CURATED_PATH, 'utf8')) as { overlays?: Raw[]; generic?: Raw };
+const curated = parse(readFileSync(CURATED_PATH, 'utf8')) as { base?: Raw; overlays?: Raw[]; generic?: Raw };
 const overlays = curated.overlays ?? [];
 assert(Array.isArray(overlays), 'hdddb.curated.yaml: overlays must be an array');
+assert(typeof curated.base === 'object' && curated.base !== null, 'hdddb.curated.yaml: missing base state map');
 assert(typeof curated.generic === 'object' && curated.generic !== null, 'hdddb.curated.yaml: missing generic entry');
+
+// base is the default state→tier map inherited by every drive without its own
+// researched `states` (all bare upstream stubs, plus generic).
+const base = curated.base as Raw;
+validateStatesMap(base, 'base');
 
 const compiledOverlays = overlays.map((o, i) => {
 	const nm = o.name_match;
@@ -130,8 +137,10 @@ const merged: Raw[] = upstream.map(entry => {
 	return out;
 });
 
-// Generic fallback, always last, always match '.*'.
+// Generic catch-all, always last, always match '.*'. A named stub with no
+// `states` of its own — it inherits base at lookup time like any stub.
 const generic: Raw = { ...curated.generic, match: '.*' };
+assert(generic.states === undefined, 'generic must not define its own states — it inherits base');
 merged.push(generic);
 
 // ─── Validate ─────────────────────────────────────────────────────────────────
@@ -157,6 +166,10 @@ const banner = [
 	'',
 ].join('\n');
 
-writeFileSync(OUT_PATH, `${banner}export const HDDDB: DriveSpec[] = ${JSON.stringify(merged, null, 2)}\n`);
+// BASE_STATES is the default state→tier map inherited by any DriveSpec without
+// its own `states` (every bare upstream stub, plus the generic catch-all).
+const baseExport = `export const BASE_STATES: NonNullable<DriveSpec['states']> = ${JSON.stringify(base, null, 2)}\n\n`;
+
+writeFileSync(OUT_PATH, `${banner}${baseExport}export const HDDDB: DriveSpec[] = ${JSON.stringify(merged, null, 2)}\n`);
 const overlaid = merged.filter(e => e.states !== undefined).length;
 console.log(`hdddb: wrote ${merged.length} entries (${overlaid} with power data) → data/generated/hdddb.ts`);

@@ -105,16 +105,16 @@ describe('resolveTier — fallback', () => {
 	});
 });
 
-describe('resolveTier — stub entry (no states)', () => {
+describe('resolveTier — stub entry (no states) inherits base', () => {
 	// An un-researched stub carries only name + match. It must not report every
-	// state as 'sleep'; it should behave like the generic fallback map.
+	// state as 'sleep'; it inherits the base default map.
 	const stub = { name: 'Some Upstream Family', match: '^STUB' };
 
-	test('ACTIVE → spinning via generic map, not sleep', () => {
+	test('ACTIVE → spinning via base map, not sleep', () => {
 		expect(resolveTier('ACTIVE', stub)).toBe('spinning');
 	});
 
-	test('IDLE_C → low_power via generic map', () => {
+	test('IDLE_C → low_power via base map', () => {
 		expect(resolveTier('IDLE_C', stub)).toBe('low_power');
 	});
 
@@ -124,6 +124,25 @@ describe('resolveTier — stub entry (no states)', () => {
 
 	test('genuinely unknown state still → sleep', () => {
 		expect(resolveTier('NONSENSE', stub)).toBe('sleep');
+	});
+});
+
+describe('generic catch-all is a stateless stub that inherits base', () => {
+	const spec = matchSpec('TOTALLY-UNKNOWN-DRIVE');
+
+	test('matches the generic .* entry', () => {
+		expect(spec.match).toBe('.*');
+		expect(spec.name).toBe('Generic / Unknown Drive');
+	});
+
+	test('defines no states of its own', () => {
+		expect(spec.states).toBeUndefined();
+	});
+
+	test('still resolves tiers through base', () => {
+		expect(resolveTier('ACTIVE', spec)).toBe('spinning');
+		expect(resolveTier('IDLE_C', spec)).toBe('low_power');
+		expect(resolveTier('STANDBY', spec)).toBe('sleep');
 	});
 });
 

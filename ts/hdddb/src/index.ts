@@ -11,7 +11,7 @@
 //   resolveVariant(model, spec) → DriveVariant | null  (new)
 
 import type { DriveSpec, DriveVariant, RawPowerState, Tier } from '@spinwatch/shared';
-import { HDDDB } from '../data/generated/hdddb';
+import { BASE_STATES, HDDDB } from '../data/generated/hdddb';
 
 export type { DriveSpec, DriveVariant, Tier };
 
@@ -22,6 +22,8 @@ const compiled = HDDDB.map(spec => ({
 	variants: spec.variants?.map(v => ({ variant: v, re: new RegExp(v.match, 'i') })),
 }));
 
+// The generic catch-all — last entry, matches '.*'. matchSpec returns it when
+// no model-specific entry matches.
 const GENERIC_ENTRY = compiled.at(-1)!;
 
 export function matchSpec(model: string | null | undefined): DriveSpec {
@@ -39,10 +41,10 @@ export function matchSpec(model: string | null | undefined): DriveSpec {
 // generic fallback until it is researched.
 export function resolveTier(rawState: string, spec: DriveSpec): Tier {
 	const key = normalizeStateKey(rawState) as RawPowerState;
-	// A stub with no states map at all falls through to the generic map; a
-	// researched entry uses only its own map (a missing key means 'sleep', so we
-	// don't invent tiers the drive doesn't support).
-	const states = spec.states ?? GENERIC_ENTRY.spec.states;
+	// A stub with no states map inherits the base defaults; a researched entry
+	// uses only its own map (a missing key means 'sleep', so we don't invent
+	// tiers the drive doesn't support).
+	const states = spec.states ?? BASE_STATES;
 	return states?.[key]?.tier ?? 'sleep';
 }
 

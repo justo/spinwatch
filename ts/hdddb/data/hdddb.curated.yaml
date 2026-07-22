@@ -1,14 +1,35 @@
-# Human-owned power-state overlays for SpinWatch's drive database.
+# Human-owned power-state data for SpinWatch's drive database.
 #
-# The sync (scripts/sync-upstream.ts) never touches this file. Each overlay is
-# keyed by `name_match` — a case-insensitive regex tested against the upstream
-# family `name` in hdddb.upstream.yaml — so one overlay can blanket a whole
-# family (e.g. every "Seagate Exos ..." model). At build time (scripts/build.ts)
-# the first overlay whose `name_match` matches an upstream entry contributes its
-# power_mgmt / states / notes / variants; `match` (the drive regex) always comes
-# from upstream. Add research here; regexes are not maintained by hand.
+# The sync (scripts/sync-upstream.ts) never touches this file. It has three parts:
 #
-# `generic` is the always-last fallback for drives that match no upstream entry.
+#   base      — the default state→tier map (ATA-spec defaults). Every drive
+#               WITHOUT its own researched `states` inherits this at lookup time:
+#               every un-overlaid upstream stub, plus the `generic` catch-all.
+#               This is the one place the base values are defined.
+#   overlays  — researched, family-specific power data. Keyed by `name_match`, a
+#               case-insensitive regex tested against the upstream family `name`
+#               so one overlay can blanket a whole family (e.g. every
+#               "Seagate Exos ..." model). At build time the first overlay whose
+#               `name_match` matches an upstream entry contributes its
+#               power_mgmt / states / notes / variants; `match` (the drive regex)
+#               always comes from upstream. Regexes are not maintained by hand.
+#               Overlays deliberately do NOT inherit `base` — a researched entry
+#               fully specifies its own map, so we never invent a tier the drive
+#               doesn't support (e.g. an APM drive must not gain low_power).
+#   generic   — the always-last catch-all (`.*`) for models that match no
+#               upstream family. It is just a named stub: it inherits `base`.
+
+# Default state→tier map. Inherited by any drive without its own `states`.
+base:
+  ACTIVE: { tier: spinning }
+  IDLE: { tier: spinning }
+  IDLE_A: { tier: spinning }
+  IDLE_B: { tier: spinning }
+  IDLE_C: { tier: low_power }
+  STANDBY_Y: { tier: sleep }
+  STANDBY: { tier: sleep }
+  STANDBY_Z: { tier: sleep }
+  SLEEP: { tier: sleep }
 
 overlays:
   - name_match: '^Seagate Exos'
@@ -94,17 +115,9 @@ overlays:
       STANDBY_Z: { tier: sleep }
       SLEEP: { tier: sleep }
 
+# Catch-all for models matching no upstream family. A named stub — no `states`
+# of its own, so it inherits `base` like any un-researched drive.
 generic:
   name: Generic / Unknown Drive
   power_mgmt: unknown
-  states:
-    ACTIVE: { tier: spinning }
-    IDLE: { tier: spinning }
-    IDLE_A: { tier: spinning }
-    IDLE_B: { tier: spinning }
-    IDLE_C: { tier: low_power }
-    STANDBY_Y: { tier: sleep }
-    STANDBY: { tier: sleep }
-    STANDBY_Z: { tier: sleep }
-    SLEEP: { tier: sleep }
-  notes: "Fallback entry — no model-specific data. Tier mapping follows ATA spec defaults."
+  notes: "Fallback entry — no model-specific data. Tier mapping follows the base ATA-spec defaults."
