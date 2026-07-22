@@ -1,0 +1,27 @@
+# SEED BASELINE — a small, hand-picked subset of smartmontools drivedb.h,
+# intentionally NOT the full import. It exists so the build/tests have the
+# families our curated overlays cover, and so the first run of the HDDDB upstream
+# sync action (after this merges) demonstrably ADDS the ~340 missing families and
+# REMOVES the canary entry below (which does not exist upstream). Once that sync
+# PR lands, this file becomes the full machine-generated import.
+#
+# smartmontools drivedb.h is GPL-2.0-or-later; SpinWatch is GPL-3.0-or-later.
+# Regenerate (full) with `task hdddb:sync`.
+
+- name: HGST Deskstar NAS
+  match: HGST HDN72(40[34]|60[456]|808)0ALE6(04|1[04]|40)
+- name: Toshiba MG09ACA... Enterprise Capacity HDD
+  match: (TOSHIBA )?MG09ACA1[02468]T[AE]Y?( .*LEN)?
+- name: Seagate Exos X16
+  match: ST1[0246]000NM00[13]G-.*
+- name: Seagate IronWolf
+  match: ST([123468]|1[0246])000VN00(0?[0234678]|1|22|33|41)-.*|Synology HAT3300-(2|4|6|12)T
+- name: Seagate IronWolf Pro
+  match: ST([24]000NE00([01]|25)|6000NE00(0|23)|8000NE00([01]|0[48]|21))-.*|ST(1[02468]|2[02])000NE(000[478]?)-.*|ST([2468]|1[02468]|2[024])000NT00[12]-.*
+- name: Western Digital Red Pro
+  match: WDC WD([2-68]00[1235]FF[BSW]|1[02][12]KFB|(1[468]|2[02])[12]KFG)X-.*
+- name: Western Digital Gold
+  match: WDC WD([12]005[FV]B|4002FY|4003FR|600[23]FR|800[2-5]FR|([12][02468]1|102)KR)YZ-.*
+# Canary: not present in upstream drivedb.h. The next sync must REMOVE this line.
+- name: SpinWatch Sync Canary (not in upstream — sync should remove this)
+  match: ^SPINWATCH-SYNC-CANARY-DO-NOT-MATCH$

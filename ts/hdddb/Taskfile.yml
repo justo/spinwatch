@@ -2,10 +2,11 @@ version: '3'
 
 tasks:
   build:
-    desc: Generate data/generated/hdddb.ts from data/hdddb.yaml
+    desc: Generate data/generated/hdddb.ts from the upstream + curated data
     dir: ts/hdddb
     sources:
-      - data/hdddb.yaml
+      - data/hdddb.upstream.yaml
+      - data/hdddb.curated.yaml
     generates:
       - data/generated/hdddb.ts
     cmds:
@@ -25,7 +26,7 @@ tasks:
       - bun scripts/analyze-upstream.ts
 
   sync:
-    desc: Sync new HDD entries from upstream drivedb.h into data/hdddb.yaml (pass --drivedb-path <file>)
+    desc: Regenerate data/hdddb.upstream.yaml + data/drivedb.lock from upstream drivedb.h (pass --drivedb-path <file>)
     dir: ts/hdddb
     cmds:
       - bun scripts/sync-upstream.ts {{.CLI_ARGS}}
