@@ -10,7 +10,7 @@ COPY ts/shared/package.json shared/
 COPY ts/web/package.json web/
 COPY ts/frontend/package.json frontend/
 RUN bun install --frozen-lockfile
-COPY ts/hdddb/data/hdddb.yaml hdddb/data/hdddb.yaml
+COPY ts/hdddb/data hdddb/data
 COPY ts/hdddb/scripts hdddb/scripts
 RUN bun hdddb/scripts/build.ts
 

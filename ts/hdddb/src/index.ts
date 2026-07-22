@@ -1,18 +1,19 @@
 // Drive spec system — maps drive model strings to power management type and
 // translates raw smartctl power state strings to normalized display tiers.
 //
-// Data source: ../data/hdddb.yaml (compiled to ../data/generated/hdddb.ts by
-// scripts/build.ts — run `bun scripts/build.ts` after edits).
+// Data source: ../data/hdddb.upstream.yaml + ../data/hdddb.curated.yaml
+// (compiled to ../data/generated/hdddb.ts by scripts/build.ts — run
+// `bun scripts/build.ts` after edits).
 //
 // Public API (signatures unchanged from old inline version):
 //   matchSpec(model)            → DriveSpec
 //   resolveTier(state, spec)    → Tier
 //   resolveVariant(model, spec) → DriveVariant | null  (new)
 
-import type { DriveSpec, Tier, RawPowerState, DriveVariant } from '@spinwatch/shared';
+import type { DriveSpec, DriveVariant, RawPowerState, Tier } from '@spinwatch/shared';
 import { HDDDB } from '../data/generated/hdddb';
 
-export type { DriveSpec, Tier, DriveVariant };
+export type { DriveSpec, DriveVariant, Tier };
 
 // Compile regexes once at module load. HDDDB must have 'generic' last.
 const compiled = HDDDB.map(spec => ({
@@ -30,9 +31,19 @@ export function matchSpec(model: string | null | undefined): DriveSpec {
 
 // resolveTier normalises 'ACTIVE or IDLE' → 'ACTIVE' before lookup so it is
 // safe to call with either pre- or post-normalised state strings.
+//
+// Stub entries (seeded from upstream) carry only name + match and have no
+// states map, so a lookup on them would otherwise resolve every state to
+// 'sleep' — reporting a spinning drive as spun-down. Fall through to the
+// generic entry's full state map before defaulting, so a stub behaves like the
+// generic fallback until it is researched.
 export function resolveTier(rawState: string, spec: DriveSpec): Tier {
-	const key = normalizeStateKey(rawState);
-	return spec.states?.[key as RawPowerState]?.tier ?? 'sleep';
+	const key = normalizeStateKey(rawState) as RawPowerState;
+	// A stub with no states map at all falls through to the generic map; a
+	// researched entry uses only its own map (a missing key means 'sleep', so we
+	// don't invent tiers the drive doesn't support).
+	const states = spec.states ?? GENERIC_ENTRY.spec.states;
+	return states?.[key]?.tier ?? 'sleep';
 }
 
 // resolveVariant returns the first DriveVariant whose match regex matches model,

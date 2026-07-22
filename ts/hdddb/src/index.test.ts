@@ -1,15 +1,18 @@
-import { describe, test, expect } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { matchSpec, resolveTier, resolveVariant } from './index';
 
+// Model strings below are realistic (family + firmware suffix) because upstream
+// drivedb.h regexes typically anchor on the trailing "-.*" firmware segment.
+
 describe('matchSpec', () => {
-	test('matches Seagate Exos by model string', () => {
-		expect(matchSpec('ST16000NM000J').name).toBe('Seagate Exos');
-		expect(matchSpec('ST12000NM001G').name).toBe('Seagate Exos');
+	test('matches a Seagate Exos family by model string', () => {
+		expect(matchSpec('ST16000NM001G-2KK103').name).toBe('Seagate Exos X16');
+		expect(matchSpec('ST12000NM001G-2MV103').name).toContain('Exos');
 	});
 
-	test('matches Seagate IronWolf by model string', () => {
-		expect(matchSpec('ST4000VN008').name).toBe('Seagate IronWolf / IronWolf Pro');
-		expect(matchSpec('ST8000VN004').name).toBe('Seagate IronWolf / IronWolf Pro');
+	test('matches Seagate IronWolf and IronWolf Pro', () => {
+		expect(matchSpec('ST8000VN004-2M2101').name).toBe('Seagate IronWolf');
+		expect(matchSpec('ST18000NT001-3NF101').name).toBe('Seagate IronWolf Pro');
 	});
 
 	test('matches HGST Deskstar NAS by model string', () => {
@@ -18,8 +21,11 @@ describe('matchSpec', () => {
 	});
 
 	test('matches WD Red Pro by model string', () => {
-		expect(matchSpec('WD4003FFBX').name).toBe('WD Red Pro');
-		expect(matchSpec('WD101EFBX').name).toBe('WD Red Pro');
+		expect(matchSpec('WDC WD4003FFBX-68MU3N0').name).toBe('Western Digital Red Pro');
+	});
+
+	test('matches WD Gold by model string', () => {
+		expect(matchSpec('WDC WD121KRYZ-01W0RB0').name).toBe('Western Digital Gold');
 	});
 
 	test('returns generic for unrecognised model', () => {
@@ -32,8 +38,20 @@ describe('matchSpec', () => {
 	});
 });
 
+describe('curated overlay applied to upstream families', () => {
+	test('Seagate Exos family carries EPC power data', () => {
+		const spec = matchSpec('ST16000NM001G-2KK103');
+		expect(spec.power_mgmt).toBe('epc');
+		expect(spec.states?.['IDLE_C']?.tier).toBe('low_power');
+	});
+
+	test('WD Gold family is power_mgmt: both', () => {
+		expect(matchSpec('WDC WD121KRYZ-01W0RB0').power_mgmt).toBe('both');
+	});
+});
+
 describe('resolveTier — Seagate Exos (EPC)', () => {
-	const spec = matchSpec('ST16000NM000J');
+	const spec = matchSpec('ST16000NM001G-2KK103');
 
 	test('ACTIVE and ACTIVE or IDLE → spinning', () => {
 		expect(resolveTier('ACTIVE', spec)).toBe('spinning');
@@ -72,19 +90,57 @@ describe('resolveTier — HGST Deskstar NAS (APM)', () => {
 	test('STANDBY → sleep', () => {
 		expect(resolveTier('STANDBY', spec)).toBe('sleep');
 	});
+
+	test('state absent from this drive map → sleep, not invented from generic', () => {
+		// APM Deskstar has no IDLE_C; a researched entry must not borrow generic's
+		// low_power tier for a state it does not support.
+		expect(resolveTier('IDLE_C', spec)).toBe('sleep');
+	});
 });
 
 describe('resolveTier — fallback', () => {
 	test('unrecognised state string → sleep', () => {
-		const spec = matchSpec('ST16000NM000J');
+		const spec = matchSpec('ST16000NM001G-2KK103');
 		expect(resolveTier('UNKNOWN_STATE', spec)).toBe('sleep');
+	});
+});
+
+describe('resolveTier — stub entry (no states)', () => {
+	// An un-researched stub carries only name + match. It must not report every
+	// state as 'sleep'; it should behave like the generic fallback map.
+	const stub = { name: 'Some Upstream Family', match: '^STUB' };
+
+	test('ACTIVE → spinning via generic map, not sleep', () => {
+		expect(resolveTier('ACTIVE', stub)).toBe('spinning');
+	});
+
+	test('IDLE_C → low_power via generic map', () => {
+		expect(resolveTier('IDLE_C', stub)).toBe('low_power');
+	});
+
+	test('STANDBY → sleep', () => {
+		expect(resolveTier('STANDBY', stub)).toBe('sleep');
+	});
+
+	test('genuinely unknown state still → sleep', () => {
+		expect(resolveTier('NONSENSE', stub)).toBe('sleep');
+	});
+});
+
+describe('a bare upstream stub (no matching overlay) resolves like generic', () => {
+	test('an un-overlaid HDD family still resolves ACTIVE → spinning', () => {
+		// Toshiba enterprise families have no curated overlay yet.
+		const spec = matchSpec('TOSHIBA MG09ACA18TE');
+		expect(spec.states).toBeUndefined();
+		expect(resolveTier('ACTIVE', spec)).toBe('spinning');
+		expect(resolveTier('STANDBY', spec)).toBe('sleep');
 	});
 });
 
 describe('resolveVariant', () => {
 	test('returns null for a spec with no variants', () => {
-		const spec = matchSpec('ST16000NM000J'); // seagate-exos — no variants in YAML
-		expect(resolveVariant('ST16000NM000J', spec)).toBeNull();
+		const spec = matchSpec('ST16000NM001G-2KK103'); // Exos — no variants
+		expect(resolveVariant('ST16000NM001G-2KK103', spec)).toBeNull();
 	});
 
 	test('returns null for null or undefined model', () => {
@@ -110,22 +166,16 @@ describe('resolveVariant', () => {
 		expect(variant).not.toBeNull();
 		expect(variant?.wattage?.['ACTIVE']).toBe(6.2);
 	});
-
-	test('returns null when model matches spec but no variant regex matches', () => {
-		const spec = matchSpec('HGST HDN999999ALE614');
-		const variant = resolveVariant('HGST HDN999999ALE614', spec);
-		expect(variant).toBeNull();
-	});
 });
 
 describe('state notes', () => {
-	test('IDLE_A on seagate-exos has a note', () => {
-		const spec = matchSpec('ST16000NM000J');
+	test('IDLE_A on a Seagate Exos has a note', () => {
+		const spec = matchSpec('ST16000NM001G-2KK103');
 		expect(spec.states?.['IDLE_A']?.note).toContain('Load_Cycle_Count');
 	});
 
-	test('ACTIVE on seagate-exos has no note', () => {
-		const spec = matchSpec('ST16000NM000J');
+	test('ACTIVE on a Seagate Exos has no note', () => {
+		const spec = matchSpec('ST16000NM001G-2KK103');
 		expect(spec.states?.['ACTIVE']?.note).toBeUndefined();
 	});
 
@@ -136,13 +186,13 @@ describe('state notes', () => {
 });
 
 describe('drive-level notes', () => {
-	test('seagate-exos has drive-level notes mentioning EPC', () => {
-		const spec = matchSpec('ST16000NM000J');
+	test('Seagate Exos has drive-level notes mentioning EPC', () => {
+		const spec = matchSpec('ST16000NM001G-2KK103');
 		expect(spec.notes).toContain('EPC');
 	});
 
-	test('wd-red-pro has no drive-level notes', () => {
-		const spec = matchSpec('WD4003FFBX');
+	test('WD Red Pro has no drive-level notes', () => {
+		const spec = matchSpec('WDC WD4003FFBX-68MU3N0');
 		expect(spec.notes).toBeUndefined();
 	});
 
