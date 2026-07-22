@@ -1,99 +1,842 @@
-# ts/hdddb/data/hdddb.yaml
-# Human-editable drive database. Run `bun scripts/build.ts` after editing.
-# Entries are matched in order — first match wins. Generic (match: '.*') must be last.
-
-- name: "Seagate Exos"
-  match: "^ST\\d+N[MTE]"
+- name: Seagate Exos
+  match: ^ST\d+N[MTE]
   power_mgmt: epc
   states:
-    ACTIVE:    { tier: spinning }
-    IDLE_A:    { tier: spinning, note: "Full RPM, electronics dimmed (EPC 0x81). Transitions to/from IDLE_B accumulate Load_Cycle_Count — monitor with smartctl -A." }
-    IDLE_B:    { tier: spinning, note: "Full RPM, heads on ramp (EPC 0x82)." }
-    IDLE_C:    { tier: low_power }
-    STANDBY_Y: { tier: sleep }
-    STANDBY:   { tier: sleep }
-    STANDBY_Z: { tier: sleep }
-    SLEEP:     { tier: sleep }
-  notes: >
-    EPC only — APM not supported. hdparm -C returns 'unknown'; use
-    smartctl -n standby for state checks. STANDBY_Y/Z distinction requires
-    smartmontools >= 7.5.
-
-- name: "Seagate IronWolf / IronWolf Pro"
-  match: "^ST\\d+VN"
+    ACTIVE:
+      tier: spinning
+    IDLE_A:
+      tier: spinning
+      note: Full RPM, electronics dimmed (EPC 0x81). Transitions to/from IDLE_B accumulate Load_Cycle_Count — monitor with smartctl -A.
+    IDLE_B:
+      tier: spinning
+      note: Full RPM, heads on ramp (EPC 0x82).
+    IDLE_C:
+      tier: low_power
+    STANDBY_Y:
+      tier: sleep
+    STANDBY:
+      tier: sleep
+    STANDBY_Z:
+      tier: sleep
+    SLEEP:
+      tier: sleep
+  notes: |
+    EPC only — APM not supported. hdparm -C returns 'unknown'; use smartctl -n standby for state checks. STANDBY_Y/Z distinction requires smartmontools >= 7.5.
+- name: Seagate IronWolf / IronWolf Pro
+  match: ^ST\d+VN
   power_mgmt: epc
   states:
-    ACTIVE:    { tier: spinning }
-    IDLE_A:    { tier: spinning }
-    IDLE_B:    { tier: spinning }
-    IDLE_C:    { tier: low_power }
-    STANDBY_Y: { tier: sleep }
-    STANDBY:   { tier: sleep }
-    STANDBY_Z: { tier: sleep }
-    SLEEP:     { tier: sleep }
-  notes: "EPC only (PowerChoice feature). STANDBY_Y/Z distinction requires smartmontools >= 7.5."
-
-- name: "HGST Deskstar NAS"
-  match: "HGST\\s+HDN"
+    ACTIVE:
+      tier: spinning
+    IDLE_A:
+      tier: spinning
+    IDLE_B:
+      tier: spinning
+    IDLE_C:
+      tier: low_power
+    STANDBY_Y:
+      tier: sleep
+    STANDBY:
+      tier: sleep
+    STANDBY_Z:
+      tier: sleep
+    SLEEP:
+      tier: sleep
+  notes: EPC only (PowerChoice feature). STANDBY_Y/Z distinction requires smartmontools >= 7.5.
+- name: HGST Deskstar NAS
+  match: HGST\s+HDN
   power_mgmt: apm
   states:
-    ACTIVE:  { tier: spinning }
+    ACTIVE:
+      tier: spinning
     IDLE:
       tier: spinning
-      note: "APM idle — heads may be parked by APM but spindle runs at full RPM. No low_power tier is reachable on this model."
-    STANDBY: { tier: sleep }
-    SLEEP:   { tier: sleep }
-  notes: >
-    APM-only drive (ACS-2). EPC sub-states do not apply.
-    APM level set via hdparm -B or TrueNAS Storage → Disks APM setting.
+      note: APM idle — heads may be parked by APM but spindle runs at full RPM. No low_power tier is reachable on this model.
+    STANDBY:
+      tier: sleep
+    SLEEP:
+      tier: sleep
+  notes: |
+    APM-only drive (ACS-2). EPC sub-states do not apply. APM level set via hdparm -B or TrueNAS Storage → Disks APM setting.
   variants:
-    - match: "HGST HDN724040ALE6[0-9]{2}"
+    - match: HGST HDN724040ALE6[0-9]{2}
       rpm: 7200
       source: datasheet
-      wattage: { ACTIVE: 5.4, IDLE: 4.1, STANDBY: 0.7 }
-    - match: "HGST HDN726060ALE6[0-9]{2}"
+      wattage:
+        ACTIVE: 5.4
+        IDLE: 4.1
+        STANDBY: 0.7
+    - match: HGST HDN726060ALE6[0-9]{2}
       rpm: 7200
       source: datasheet
-      wattage: { ACTIVE: 6.2, IDLE: 4.8, STANDBY: 0.8 }
-
-- name: "WD Red Pro"
-  match: "^WD\\d+(EFBX|FFBX)"
+      wattage:
+        ACTIVE: 6.2
+        IDLE: 4.8
+        STANDBY: 0.8
+- name: WD Red Pro
+  match: ^WD\d+(EFBX|FFBX)
   power_mgmt: epc
   states:
-    ACTIVE:    { tier: spinning }
-    IDLE_A:    { tier: spinning }
-    IDLE_B:    { tier: spinning }
-    IDLE_C:    { tier: low_power }
-    STANDBY_Y: { tier: sleep }
-    STANDBY:   { tier: sleep }
-    STANDBY_Z: { tier: sleep }
-    SLEEP:     { tier: sleep }
-
-- name: "WD Gold / Ultrastar DC HC"
-  match: "^(WD\\d+F[YB]YZ|WDC?\\s*HC)"
+    ACTIVE:
+      tier: spinning
+    IDLE_A:
+      tier: spinning
+    IDLE_B:
+      tier: spinning
+    IDLE_C:
+      tier: low_power
+    STANDBY_Y:
+      tier: sleep
+    STANDBY:
+      tier: sleep
+    STANDBY_Z:
+      tier: sleep
+    SLEEP:
+      tier: sleep
+- name: WD Gold / Ultrastar DC HC
+  match: ^(WD\d+F[YB]YZ|WDC?\s*HC)
   power_mgmt: both
   states:
-    ACTIVE:    { tier: spinning }
-    IDLE:      { tier: spinning }
-    IDLE_A:    { tier: spinning }
-    IDLE_B:    { tier: spinning }
-    IDLE_C:    { tier: low_power }
-    STANDBY_Y: { tier: sleep }
-    STANDBY:   { tier: sleep }
-    STANDBY_Z: { tier: sleep }
-    SLEEP:     { tier: sleep }
-
-- name: "Generic / Unknown Drive"
-  match: ".*"
+    ACTIVE:
+      tier: spinning
+    IDLE:
+      tier: spinning
+    IDLE_A:
+      tier: spinning
+    IDLE_B:
+      tier: spinning
+    IDLE_C:
+      tier: low_power
+    STANDBY_Y:
+      tier: sleep
+    STANDBY:
+      tier: sleep
+    STANDBY_Z:
+      tier: sleep
+    SLEEP:
+      tier: sleep
+- name: InnoDisk iCF 9000 / 1SE2 Cards
+  match: InnoDisk Corp\. - (iCF9000|EDC 1SE2 H) (1|2|4|8|16|32|64)GB
+- name: Supermicro SATA DOM (SuperDOM)
+  match: SuperMicro SSD
+- name: HP 1TB SATA disk GB1000EAFJL
+  match: GB1000EAFJL
+- name: HP 500GB SATA disk MM0500EANCR
+  match: MM0500EANCR
+- name: HP 250GB SATA disk VB0250EAVER
+  match: VB0250EAVER
+- name: IBM Deskstar 60GXP
+  match: (IBM-|Hitachi )?IC35L0[12346]0AVER07.*
+- name: Fujitsu MHG
+  match: FUJITSU MHG2...ATU?.*
+- name: Fujitsu MHH
+  match: FUJITSU MHH2...ATU?.*
+- name: Fujitsu MHJ
+  match: FUJITSU MHJ2...ATU?.*
+- name: Fujitsu MHK
+  match: FUJITSU MHK2...ATU?.*
+- name: Fujitsu MHN
+  match: FUJITSU MHN2...AT
+- name: Fujitsu MHS AT
+  match: FUJITSU MHS20[6432]0AT(  .)?
+- name: Fujitsu MHT
+  match: FUJITSU MHT2...(AC|AH|AS|AT|BH)U?.*
+- name: Fujitsu MHU
+  match: FUJITSU MHU2...ATU?.*
+- name: Fujitsu MHV
+  match: FUJITSU MHV2...(AH|AS|AT|BH|BS|BT).*
+- name: Fujitsu MPA..MPG
+  match: FUJITSU MP[A-G]3...A[HTEV]U?.*
+- name: Fujitsu MHY BH
+  match: FUJITSU MHY2(04|06|08|10|12|16|20|25)0BH.*
+- name: Fujitsu MHW AC
+  match: FUJITSU MHW20(40|60)AC
+- name: Fujitsu MHW2 BH
+  match: FUJITSU MHW2(02|04|06|08|10|12|16)0BH.*
+- name: Fujitsu MHW BJ
+  match: FUJITSU MHW2(08|12|16)0BJ.*
+- name: Fujitsu MHZ BH
+  match: FUJITSU MHZ2(04|08|12|16|20|25|32)0BH.*
+- name: Fujitsu MHZ2 BJ G1
+  match: FUJITSU MHZ2(08|12|16|20|25|32)0BJ G1
+- name: Fujitsu MHZ2 BJ G2
+  match: FUJITSU MHZ2(08|12|16|20|25|32)0BJ G2
+- name: Fujitsu MHZ2 BJ FFS G2
+  match: FUJITSU MHZ2(08|12|16|20|25|32)0BJ FFS G2
+- name: Fujitsu MHZ BS
+  match: FUJITSU MHZ2(12|25)0BS.*
+- name: Fujitsu MHZ BK
+  match: FUJITSU MHZ2(08|12|16|25)0BK.*
+- name: Fujitsu MJA2 BH
+  match: FUJITSU MJA2(08|12|16|25|32|40|50)0BH.*
+- name: SAMSUNG SpinPoint V80
+  match: SAMSUNG SV(0211|0401|0612|0802|1203|1604)N
+- name: SAMSUNG SpinPoint F1 DT
+  match: SAMSUNG HD(083G|16[12]G|25[12]H|32[12]H|50[12]I|642J|75[23]L|10[23]U)J
+- name: SAMSUNG SpinPoint F1 EG
+  match: SAMSUNG HD(252H|322H|502I|642J|753L|103U)I
+- name: SAMSUNG SpinPoint F1 RE
+  match: SAMSUNG HE(252H|322H|502I|642J|753L|103U)J
+- name: SAMSUNG SpinPoint F2 EG
+  match: SAMSUNG HD(502H|10[23]S|15[34]U)I
+- name: SAMSUNG SpinPoint F3
+  match: SAMSUNG HD(502H|754J|103S)J
+- name: Seagate Barracuda SpinPoint F3
+  match: ST[0-9DM]* HD(502H|754J|103S)J
+- name: SAMSUNG SpinPoint F3 EG
+  match: SAMSUNG HD(253G|(324|503)H|754J|105S|(153|203)W)I
+- name: SAMSUNG SpinPoint F3 RE
+  match: SAMSUNG HE(502H|754J|103S)J
+- name: Seagate Samsung Spinpoint F4
+  match: ST(250|320)DM001 HD(256G|322G|323H)J
+- name: SAMSUNG SpinPoint F4 EG (AF)
+  match: SAMSUNG HD(155|204)UI
+- name: Seagate Maxtor DiamondMax 23
+  match: STM3((160|250)31|(320|500)41|(750|1000)52)8AS?
+- name: Maxtor MaXLine Plus II
+  match: Maxtor 7Y250[PM]0
+- name: Maxtor MaXLine II
+  match: Maxtor [45]A(25|30|32)0[JN]0
+- name: Maxtor MaXLine III (ATA/133 and SATA/150)
+  match: Maxtor 7L(25|30)0[SR]0
+- name: Maxtor MaXLine III (SATA/300)
+  match: Maxtor 7V(25|30)0F0
+- name: Maxtor MaXLine Pro 500
+  match: Maxtor 7H500F0
+- name: HITACHI Travelstar DK23XX/DK23XXB
+  match: HITACHI_DK23..-..B?
+- name: Hitachi Endurastar J4K20/N4K20 (formerly DK23FA-20J)
+  match: (HITACHI_DK23FA-20J|HTA422020F9AT[JN]0)
+- name: Hitachi Endurastar J4K30/N4K30
+  match: HE[JN]4230[23]0F9AT00
+- name: Hitachi Travelstar C4K60
+  match: HTC4260[23]0G5CE00|HTC4260[56]0G8CE00
+- name: IBM Travelstar 4GT
+  match: IBM-DTCA-2(324|409)0
+- name: IBM Travelstar 6GN
+  match: IBM-DBCA-20(324|486|648)0
+- name: IBM Travelstar 25GS, 18GT, and 12GN
+  match: IBM-DARA-2(25|18|15|12|09|06)000
+- name: IBM Travelstar 14GS
+  match: IBM-DCYA-214000
+- name: IBM Travelstar 4LP
+  match: IBM-DTNA-2(180|216)0
+- name: IBM Travelstar 48GH, 30GN, and 15GN
+  match: (IBM-|Hitachi )?IC25(T048ATDA05|N0(30|20|15|12|10|07|06|05)ATDA04)-.
+- name: IBM Travelstar 32GH, 30GT, and 20GN
+  match: IBM-DJSA-2(32|30|20|10|05)
+- name: IBM Travelstar 4GN
+  match: IBM-DKLA-2(216|324|432)0
+- name: IBM/Hitachi Travelstar 60GH and 40GN
+  match: (IBM-|Hitachi )?IC25(T060ATC[SX]05|N0[4321]0ATC[SX]04)-.
+- name: IBM/Hitachi Travelstar 40GNX
+  match: (IBM-|Hitachi )?IC25N0[42]0ATC[SX]05-.
+- name: Hitachi Travelstar 80GN
+  match: (Hitachi )?IC25N0[23468]0ATMR04-.
+- name: Hitachi Travelstar 4K40
+  match: (Hitachi )?HTS4240[234]0M9AT00
+- name: Hitachi Travelstar 4K120
+  match: (Hitachi )?(HTS4212(60|80|10|12)H9AT00|HTS421260G9AT00)
+- name: Hitachi Travelstar 5K80
+  match: (Hitachi )?HTS5480[8642]0M9AT00
+- name: Hitachi Travelstar 5K100
+  match: (Hitachi )?HTS5410[1864]0G9(AT|SA)00
+- name: Hitachi Travelstar E5K100
+  match: (Hitachi )?HTE541040G9(AT|SA)00
+- name: Hitachi Travelstar 5K120
+  match: (Hitachi )?HTS5412(60|80|10|12)H9(AT|SA)00
+- name: Hitachi Travelstar 5K160
+  match: (Hitachi |HITACHI )?HTS5416([468]0|1[26])J9(AT|SA)00
+- name: Hitachi Travelstar E5K160
+  match: (Hitachi )?HTE5416(12|16|60|80)J9(AT|SA)00
+- name: Hitachi Travelstar 5K250
+  match: (Hitachi |HITACHI )?HTS5425(80|12|16|20|25)K9(A3|SA)00
+- name: Hitachi Travelstar 5K320
+  match: (Hitachi |HITACHI )?HT(S|E)5432(80|12|16|25|32)L9(A3(00)?|SA0[012])
+- name: Hitachi/HGST Travelstar Z5K320
+  match: (Hitachi|HGST) HT[ES]5432(16|25|32)A7A38[145]
+- name: Hitachi Travelstar 5K500.B
+  match: (Hitachi )?HT[ES]5450(12|16|25|32|40|50)B9(A30[01]|SA0[02])
+- name: Hitachi/HGST Travelstar Z5K500
+  match: (Hitachi|HGST|APPLE HDD) HT[ES]5450(25|32|50)A7E(362|38[01]|680)
+- name: Hitachi/HGST Travelstar 5K750
+  match: (Hitachi|APPLE HDD) HT[ES]5475(50|64|75)A9E38[14]
+- name: HGST Travelstar 5K1000
+  match: HGST HT[ES]5410(64|75|10)A9E68[01]
+- name: HGST Travelstar Z5K1000
+  match: HGST HTS5410(75|10)[AB]7E6(10|3[015])
+- name: HGST Travelstar 5K1500
+  match: HGST HT[ES]541515A9E63[015]
+- name: Hitachi Travelstar 7K60
+  match: (Hitachi )?HTS726060M9AT00
+- name: Hitachi Travelstar E7K60
+  match: (Hitachi )?HTE7260[46]0M9AT00
+- name: Hitachi Travelstar 7K100
+  match: (Hitachi )?HTS7210[168]0G9(AT|SA)00
+- name: Hitachi Travelstar E7K100
+  match: (Hitachi )?HTE7210[168]0G9(AT|SA)00
+- name: Hitachi Travelstar 7K200
+  match: (Hitachi |HITACHI )?HTS7220(80|10|12|16|20)K9(A3|SA)00
+- name: Hitachi Travelstar 7K320
+  match: (Hitachi |HITACHI )?HT[ES]7232(80|12|16|25|32)L9(A300|A36[02]|SA6[01])
+- name: Hitachi Travelstar Z7K320
+  match: (HITACHI )?HT[ES]7232(16|25|32)A7A36[145]
+- name: Hitachi Travelstar 7K500
+  match: (Hitachi |HITACHI )?HT[ES]7250(12|16|25|32|50)A9A36[02-5]
+- name: Hitachi/HGST Travelstar Z7K500
+  match: (HITACHI|HGST) HT[ES]7250(25|32|50)A7E63[015]
+- name: Hitachi/HGST Travelstar 7K750
+  match: (Hitachi|HGST) HT[ES]7275(50|64|75)A9E36[14]
+- name: HGST Travelstar 7K1000
+  match: HGST HT[ES]7210(10|75)A9E63[01]
+- name: IBM Deskstar 14GXP and 16GP
+  match: IBM-DTTA-3(7101|7129|7144|5032|5043|5064|5084|5101|5129|5168)0
+- name: IBM Deskstar 25GP and 22GXP
+  match: IBM-DJNA-3(5(101|152|203|250)|7(091|135|180|220))0
+- name: IBM Deskstar 37GP and 34GXP
+  match: IBM-DPTA-3(5(375|300|225|150)|7(342|273|205|136))0
+- name: IBM/Hitachi Deskstar 120GXP
+  match: (IBM-)?IC35L((020|040|060|080|120)AVVA|0[24]0AVVN)07-[01]
+- name: IBM/Hitachi Deskstar GXP-180
+  match: (IBM-)?IC35L(030|060|090|120|180)AVV207-[01]
+- name: Hitachi CinemaStar 5K320
+  match: Hitachi HCS5C32(25|32)SLA380
+- name: Hitachi CinemaStar 5K1000
+  match: Hitachi HCS5C10(10|75|50|32|25|16)CLA382
+- name: Hitachi Deskstar 5K3000
+  match: (Hitachi )?HDS5C30(15|20|30)(ALA|BLE)63[02].*
+- name: Hitachi/HGST Deskstar 5K4000
+  match: (Hitachi |HGST )?HDS5C40(30|40)ALE63[01].*
+- name: Hitachi Deskstar 7K80
+  match: (Hitachi )?HDS7280([48]0PLAT20|(40)?PLA320|80PLA380).*
+- name: Hitachi Deskstar 7K160
+  match: (Hitachi )?HDS7216(80|16)PLA[3T]80.*
+- name: Hitachi Deskstar 7K250
+  match: (Hitachi )?HDS7225((40|80|12|16)VLAT20|(12|16|25)VLAT80|(80|12|16|25)VLSA80)
+- name: Hitachi Deskstar 7K250 (SUN branded)
+  match: HITACHI HDS7225SBSUN250G.*
+- name: Hitachi Deskstar T7K250
+  match: (Hitachi )?HDT7225((25|20|16)DLA(T80|380))
+- name: Hitachi Deskstar 7K400
+  match: (Hitachi )?HDS724040KL(AT|SA)80
+- name: Hitachi Deskstar 7K500
+  match: (Hitachi )?HDS725050KLA(360|T80)
+- name: Hitachi Deskstar P7K500
+  match: (Hitachi )?HDP7250(16|25|32|40|50)GLA(36|38|T8)0
+- name: Hitachi Deskstar T7K500
+  match: (Hitachi )?HDT7250(25|32|40|50)VLA(360|380|T80)
+- name: Hitachi Deskstar 7K1000
+  match: (Hitachi )?HDS7210(50|75|10)KLA330
+- name: Hitachi Deskstar 7K1000.B
+  match: (Hitachi )?HDT7210((16|25)SLA380|(32|50|64|75|10)SLA360)
+- name: Hitachi Deskstar 7K1000.C
+  match: (Hitachi )?HDS7210((16|25)CLA[36]82|(32|50)CLA[36]62|(64|75|10)CLA[36]3[02])
+- name: Hitachi Deskstar 7K1000.D
+  match: Hitachi HDS7210(25|32|50|75|10)DLE630
+- name: Hitachi Deskstar E7K1000
+  match: Hitachi HDE7210(50|75|10)SLA330
+- name: Hitachi Deskstar 7K2000
+  match: (Hitachi )?HDS722020ALA330( RSD HUA)?
+- name: Hitachi Deskstar 7K3000
+  match: Hitachi HDS7230((15|20)BLA642|30ALA640|30BLE640)
+- name: Hitachi/HGST Deskstar 7K4000
+  match: (Hitachi|HGST) HDS724040ALE640
+- name: HGST Deskstar NAS
+  match: HGST HDN72(40[34]|60[456]|808)0ALE6(04|1[04]|40)
+- name: Hitachi/HGST Ultrastar 5K3000
+  match: (Hitachi |HGST )?HUA5C30(20|30)ALA64[01]
+- name: Hitachi Ultrastar A7K1000
+  match: (Hitachi |HITACHI )?HUA7210(50|75|10)KLA330.*
+- name: Hitachi Ultrastar A7K2000
+  match: (Hitachi )?HUA7220(50|10|20)[AC]LA33[01].*
+- name: Hitachi Ultrastar 7K3000
+  match: (Hitachi )?HUA7230(20|30)ALA64[01]
+- name: Hitachi/HGST Ultrastar 7K4000
+  match: (Hitachi |HITACHI |HGST )?HUS7240([234]0|45)AL[AE]64[01]
+- name: Hitachi/HGST Ultrastar 7K2
+  match: (Hitachi|HGST) HUS722T[12]TALA604
+- name: HGST Ultrastar 7K6000
+  match: HGST HUS7260[2456]0AL[AEN]61[014]
+- name: HGST Ultrastar HC310/320
+  match: HGST HUS72(6T[46]|8T8)TAL[AE]6L[14]
+- name: Western Digital Ultrastar DC HC330
+  match: (WDC  )?WUS721010ALE6L[14]
+- name: HGST Ultrastar He6
+  match: HGST HUS726060ALA64[01]
+- name: HGST Ultrastar He8
+  match: HGST HUH7280(60|80)AL[EN]60[014]
+- name: HGST Ultrastar He10
+  match: HGST HUH7210(08|10)AL[EN]60[014]
+- name: Western Digital Ultrastar (He10/12)
+  match: WDC WD(8|10|12|14|16)0E([MZ]A|DA|DF|DG)Z-.*
+- name: HGST Ultrastar DC HC520 (He12)
+  match: HGST HUH721212AL[EN]60[014]
+- name: Western Digital Ultrastar DC HC530
+  match: WDC  ?WUH721414ALE6[0L]4
+- name: Western Digital Ultrastar DC HC550
+  match: (WDC  ?)?WUH72181[68]AL[EN]6[0L][0146]
+- name: Western Digital Ultrastar DC HC555
+  match: (WDC  ?)?WUH7220(1[2468]|20)CLE6[0L][04]
+- name: Western Digital Ultrastar DC HC560
+  match: (WDC  ?)?WUH722020[AB]L[EN]6[0L][014]|WDC WD200EDGZ-.*
+- name: Western Digital Ultrastar DC HC570
+  match: (WDC  ?)?WUH722222[AB]L[EN]6[0L]4
+- name: Western Digital Ultrastar DC HC580
+  match: (WDC  ?)?WUH72242[24]ALE6L[14]
+- name: Western Digital Ultrastar DC HC650
+  match: (WDC  ?)?WSH7220(20|VC)AL[EN]6[0L][0146]
+- name: Western Digital Ultrastar DC HC670
+  match: (WDC  ?)?WSH722222[AB]L[EN]6[0L]4
+- name: HGST MegaScale 4000
+  match: HGST HMS5C4040[AB]LE64[01]
+- name: Toshiba 2.5" HDD (10-20 GB)
+  match: TOSHIBA MK(101[67]GAP|15[67]GAP|20(1[678]GAP|(18|23)GAS))
+- name: Toshiba 2.5" HDD (30-60 GB)
+  match: TOSHIBA MK((6034|4032)GSX|(6034|4032)GAX|(6026|4026|4019|3019)GAXB?|(6025|6021|4025|4021|4018|3025|3021|3018)GAS|(4036|3029)GACE?|(4018|3017)GAP)
+- name: Toshiba 2.5" HDD (80 GB and above)
+  match: TOSHIBA MK(80(25GAS|26GAX|32GAX|32GSX)|10(31GAS|32GAX)|12(33GAS|34G[AS]X)|2035GSS)
+- name: Toshiba 2.5" HDD MK..37GSX
+  match: TOSHIBA MK(12|16)37GSX
+- name: Toshiba 2.5" HDD MK..46GSX
+  match: TOSHIBA MK(80|12|16|25)46GSX
+- name: Toshiba 2.5" HDD MK..50GACY
+  match: TOSHIBA MK8050GACY
+- name: Toshiba 2.5" HDD MK..34GSX
+  match: TOSHIBA MK(80|12|10)34GSX
+- name: Toshiba 2.5" HDD MK..32GSX
+  match: TOSHIBA MK(10|80|60|40)32GSX
+- name: Toshiba 2.5" HDD MK..51GSY
+  match: TOSHIBA MK(80|12|16|25)51GSY
+- name: Toshiba 2.5" HDD MK..52GSX
+  match: TOSHIBA MK(80|12|16|25|32)52GSX
+- name: Toshiba 2.5" HDD MK..55GSX
+  match: TOSHIBA MK(12|16|25|32|40|50)55GSXF?
+- name: Toshiba 2.5" HDD MK..56GSY
+  match: TOSHIBA MK(16|25|32|50)56GSYF?
+- name: Toshiba 2.5" HDD MK..59GSXP (AF)
+  match: TOSHIBA MK(32|50|64|75)59GSXP?
+- name: Toshiba 2.5" HDD MK..59GSM (AF)
+  match: TOSHIBA MK(75|10)59GSM
+- name: Toshiba 2.5" HDD MK..61GSY[N]
+  match: TOSHIBA MK(16|25|32|50|64)61GSYN?
+- name: Toshiba 2.5" HDD MK..61GSYB
+  match: TOSHIBA MK(16|25|32|50|64)61GSYB
+- name: Toshiba 2.5" HDD MK..65GSX
+  match: TOSHIBA MK(16|25|32|50|64)65GSX[FN]?( H)?
+- name: Toshiba 2.5" HDD MK..75GSX
+  match: TOSHIBA MK(32|50|64|75)75GSX
+- name: Toshiba 2.5" HDD MK..76GSX/GS001A
+  match: TOSHIBA MK(16|25|32|50|64)76GSX
+- name: Toshiba 2.5" HDD MK..76GSX
+  match: TOSHIBA MK(16|25|32|50|64)76GSX
+- name: Toshiba 2.5" HDD MQ01ABB...
+  match: TOSHIBA MQ01ABB(100|150|200)
+- name: Toshiba 2.5" HDD MQ01ABC...
+  match: TOSHIBA MQ01ABC(100|150|200)
+- name: Toshiba 2.5" HDD MQ01ABD...
+  match: TOSHIBA MQ01ABD(025|032|050|064|075|100)V?
+- name: Toshiba 2.5" HDD MQ01ABF...
+  match: TOSHIBA MQ01ABF(032|050|075|100)
+- name: Toshiba 2.5" HDD MQ01UBB... (USB 3.0)
+  match: TOSHIBA MQ01UBB200
+- name: Toshiba 2.5" HDD MQ01UBD... (USB 3.0)
+  match: TOSHIBA MQ01UBD(050|075|100)
+- name: Toshiba 2.5" HDD MQ04UBF... (USB 3.0)
+  match: TOSHIBA MQ04UBF100
+- name: Toshiba 2.5" HDD MQ04UBD...
+  match: TOSHIBA MQ04UBD200
+- name: Toshiba 2.5" HDD MQ03ABB...
+  match: TOSHIBA MQ03ABB[23]00
+- name: Toshiba 2.5" HDD MQ03UBB...
+  match: TOSHIBA MQ03UBB(300|200|250)
+- name: Toshiba 2.5" HDD MQ04UBB... (USB, SMR)
+  match: TOSHIBA MQ04UBB[24]00
+- name: Toshiba 3.5" HDD MK.002TSKB
+  match: TOSHIBA MK(10|20)02TSKB
+- name: Toshiba 3.5" MG03ACAxxx(Y) Enterprise HDD
+  match: TOSHIBA MG03ACA[1234]00Y?
+- name: Toshiba MD04ACA... Enterprise HDD
+  match: TOSHIBA MD04ACA[2-6]00N?
+- name: Toshiba MG04ACA... Enterprise HDD
+  match: TOSHIBA MG04ACA[1-6]00[AEN]Y?
+- name: Toshiba MG05ACA... Enterprise Capacity HDD
+  match: TOSHIBA MG05ACA800[AE]
+- name: Toshiba MG06ACA... Enterprise Capacity HDD
+  match: TOSHIBA MG06ACA([68]00|10T)[AE]Y?
+- name: Toshiba MG07ACA... Enterprise Capacity HDD
+  match: TOSHIBA MG07ACA1[24]T[AE]Y?
+- name: Toshiba MG08ACA... Enterprise Capacity HDD
+  match: TOSHIBA MG08ACA1[46]T[AE]Y?
+- name: Toshiba MG08ADA... Enterprise Capacity HDD
+  match: TOSHIBA MG08ADA[468]00[AEN]Y?
+- name: Toshiba MG09ACA... Enterprise Capacity HDD
+  match: (TOSHIBA )?MG09ACA1[02468]T[AE]Y?( .*LEN)?
+- name: Toshiba MG10ACA... Enterprise Capacity HDD
+  match: TOSHIBA MG10ACA20T[AE]Y?
+- name: Toshiba MG10ADA... Enterprise Capacity HDD
+  match: TOSHIBA MG10ADA([12468]00|10T)[EN]
+- name: Toshiba MG10AFA... Enterprise Capacity HDD
+  match: TOSHIBA MG10AFA22T[AE]Y?
+- name: Toshiba MG11 Cloud-scale Capacity HDD
+  match: TOSHIBA MG11AC[AP](1[468]|2[024])TEY?
+- name: Toshiba 3.5" DT01ABA... Desktop HDD
+  match: TOSHIBA DT01ABA(100|150|200|300)
+- name: Toshiba 3.5" DT01ACA... Desktop HDD
+  match: TOSHIBA DT01ACA(025|032|050|075|100|150|200|300)
+- name: Toshiba 3.5" DT02 series Desktop HDD
+  match: TOSHIBA DT02A(BA[246]|CA2)00
+- name: Toshiba N300/MN NAS HDD
+  match: TOSHIBA HDW([GNQ]1[468]0|G(4[48]0|7[468]0|11A|21[CE]|31[EG]|51[CEGJ]|62[AC]|71A))([EUX]ZS[TV][AC])?|TOSHIBA MN(04ACA400|06ACA([68]00|10T)|07ACA1[24]T|08ACA1[46]T|10ADA(400E|[68]00|10T)S)
+- name: Toshiba P300 (CMR)
+  match: TOSHIBA HDWD1(05|10|20|30)
+- name: Toshiba P300 (SMR)
+  match: TOSHIBA HDWD2[246]0
+- name: Toshiba S300 (SMR)
+  match: TOSHIBA HDWT(7[24]|8[46])0
+- name: Toshiba V300
+  match: TOSHIBA HDWU1[123]0
+- name: Toshiba X300
+  match: TOSHIBA HDW(E1[456]0|[FR]180|R(4[468]0|11A|21[CE]|31[EG]|51J))
+- name: Toshiba L200 (CMR)
+  match: TOSHIBA HDW[JK]1(05|10)
+- name: Toshiba L200 (SMR)
+  match: TOSHIBA HDWL1[12]0
+- name: Toshiba 1.8" HDD
+  match: TOSHIBA MK[23468]00[4-9]GA[HL]
+- name: Toshiba 1.8" HDD MK..29GSG
+  match: TOSHIBA MK(12|16|25)29GSG
+- name: Toshiba MKx019GAXB (SUN branded)
+  match: TOS MK[34]019GAXB SUN[34]0G
+- name: Seagate Momentus
+  match: ST9(20|28|40|48)11A
+- name: Seagate Momentus 42
+  match: ST9(2014|3015|4019)A
+- name: Seagate Momentus 4200.2
+  match: ST9(100822|808210|60812|50212|402113|30219)A
+- name: Seagate Momentus 5400.2
+  match: ST9(808211|6082[12]|408114|308110|120821|10082[34]|8823|6812|4813|3811)AS?
+- name: Seagate Momentus 5400.3
+  match: ST9(4081[45]|6081[35]|8081[15]|100828|120822|160821)AS?
+- name: Seagate Momentus 5400.3 ED
+  match: ST9(4081[45]|6081[35]|8081[15]|100828|120822|160821)AB
+- name: Seagate Momentus 5400.4
+  match: ST9(120817|(160|200|250)827)AS
+- name: Seagate Momentus 5400.5
+  match: ST9((80|120|160)310|(250|320)320)AS
+- name: Seagate Momentus 5400.6
+  match: ST9(80313|160(301|314)|(12|25)0315|250317|(320|500)325|500327|640320)ASG?
+- name: Seagate Momentus 5400.7
+  match: ST9(160316|(250|320)310|(500|640)320)AS
+- name: Seagate Momentus 5400.7 (AF)
+  match: ST9(320312|400321|640322|750423)AS
+- name: Seagate Momentus 5400 PSD
+  match: ST9(808212|(120|160)8220)AS
+- name: Seagate Momentus 7200.1
+  match: ST9(10021|80825|6023|4015)AS?
+- name: Seagate Momentus 7200.2
+  match: ST9(80813|100821|120823|160823|200420)ASG?
+- name: Seagate Momentus 7200.3
+  match: ST9((80|120|160)411|(250|320)421)ASG?
+- name: Seagate Momentus 7200.4
+  match: ST9(160412|250410|320423|500420)ASG?
+- name: Seagate Momentus 7200 FDE.2
+  match: ST9((160413|25041[12]|320426|50042[12])AS|(16041[489]|2504[16]4|32042[67]|500426)ASG)
+- name: Seagate Momentus 7200.5
+  match: ST9(50042[34]|64042[012]|75042[02])ASG?
+- name: Seagate Momentus XT
+  match: ST9(2505610|3205620|5005620)AS
+- name: Seagate Momentus XT (AF)
+  match: ST750LX003-.*
+- name: Seagate Momentus Thin
+  match: ST(160|250|320)LT0(07|09|11|14)-.*
+- name: Seagate Laptop HDD
+  match: ST((25|32|50)0LT0(12|15|25)|(32|50)0LM0(10|21)|[34]000LM016)-.*
+- name: Seagate Laptop SSHD
+  match: ST(500|1000)LM0(00|14)-.*
+- name: Seagate Medalist 1010, 1720, 1721, 2120, 3230 and 4340
+  match: ST3(1010|1720|1721|2120|3230|4340)A
+- name: Seagate Medalist 2110, 3221, 4321, 6531, and 8641
+  match: ST3(2110|3221|4321|6531|8641)A
+- name: Seagate U4
+  match: ST3(2112|4311|6421|8421)A
+- name: Seagate U5
+  match: ST3(40823|30621|20413|15311|10211)A
+- name: Seagate U6
+  match: ST3(8002|6002|4081|3061|2041)0A
+- name: Seagate U7
+  match: ST3(30012|40012|60012|80022|120020)A
+- name: Seagate U8
+  match: ST3(4313|6811|8410|4313|13021|17221)A
+- name: Seagate U9
+  match: ST3(80012|120025|160022)A(CE)?
+- name: Seagate U10
+  match: ST3(20423|15323|10212)A
+- name: Seagate UX
+  match: ST3(10014A(CE)?|20014A)
+- name: Seagate Barracuda ATA
+  match: ST3(2804|2724|2043|1362|1022|681)0A
+- name: Seagate Barracuda ATA II
+  match: ST3(3063|2042|1532|1021)0A
+- name: Seagate Barracuda ATA III
+  match: ST3(40824|30620|20414|15310|10215)A
+- name: Seagate Barracuda ATA IV
+  match: ST3(20011|30011|40016|60021|80021)A
+- name: Seagate Barracuda ATA V
+  match: ST3(12002(3A|4A|9A|3AS)|800(23A|15A|23AS)|60(015A|210A)|40017A)
+- name: Seagate Barracuda 5400.1
+  match: ST340015A
+- name: Seagate Barracuda 7200.7 and 7200.7 Plus
+  match: ST3(200021A|200822AS?|16002[13]AS?|12002[26]AS?|1[26]082[78]AS|8001[13]AS?|8081[79]AS|60014A|40111AS|40014AS?)( .* IBM)?
+- name: Seagate Barracuda 7200.8
+  match: ST3(400[68]32|300[68]31|250[68]23|200826)AS?
+- name: Seagate Barracuda 7200.9
+  match: ST3(402111?|80[28]110?|120[28]1[0134]|160[28]1[012]|200827|250[68]24|300[68]22|(320|400)[68]33|500[68](32|41))AS?.*
+- name: Seagate Barracuda 7200.10
+  match: ST3((80|160)[28]15|200820|250[34]10|(250|300|320|400)[68]20|360320|500[68]30|750[68]40)AS?|GB0160EAFJE
+- name: Seagate Barracuda 7200.11
+  match: ST3(160813|320[68]13|500[368]20|640[36]23|640[35]30|750[36]30|1000(333|[36]40)|1500341)AS?
+- name: Seagate Barracuda 7200.11
+  match: ST3(500[368]20|750[36]30|1000340)AS?
+- name: Seagate Barracuda 7200.11
+  match: ST3(160813|320[68]13|640[36]23|1000333|1500341)AS?
+- name: Seagate Barracuda 7200.11
+  match: ST3(500[368]20|640[35]30|750[36]30|1000340)AS?
+- name: Seagate Barracuda 7200.12
+  match: ST3(160318|250318|320418|50041[08]|750528|1000528)AS
+- name: Seagate Barracuda 7200.12
+  match: ST3(160318|25031[128]|320418|50041[038]|750(518|52[358])|100052[348]|320413|160316)AS
+- name: Seagate Barracuda XT
+  match: ST(3(2000641|3000651)AS|4000DX000-.*)
+- name: Seagate Barracuda 7200.14 (AF)
+  match: ST(1000|1500|2000|2500|3000)DM00[1-3]-9YN16.
+- name: Seagate Barracuda 7200.14 (AF)
+  match: ST(1000|1500|2000|2500|3000)DM00[0-3]-.*|APPLE HDD ST([13]000DM00[13])
+- name: Seagate Barracuda 7200.14 (AF)
+  match: ST(250|320|500|750)DM00[0-3]-.*
+- name: Seagate BarraCuda 3.5 (CMR)
+  match: ST(500DM009|1000DM010|2000DM00[67]|3000DM00[89]|4000DM005)-.*
+- name: Seagate BarraCuda 3.5 (SMR)
+  match: ST(2000DM00[58]|3000DM007|[48]000DM004|6000DM003)-.*
+- name: Seagate Desktop HDD.15
+  match: ST[4568]000DM00[012]-.*
+- name: Seagate Desktop SSHD
+  match: ST[124]000DX001-.*
+- name: Seagate Barracuda LP
+  match: ST3(500412|1000520|1500541|2000542)AS
+- name: Seagate Barracuda Green (AF)
+  match: ST((10|15|20)00DL00[123])-.*
+- name: Seagate Barracuda ES
+  match: ST3(250[68]2|32062|40062|50063|75064)0NS
+- name: Seagate BarraCuda 2.5
+  match: ST(500LM03[04]|1000LM04[89]|2000LM015|[34]000LM024|5000LM000)-.*
+- name: Seagate Barracuda ES.2
+  match: ST3(25031|50032|75033|100034)0NS
+- name: Seagate Barracuda ES.2
+  match: ST3(25031|50032|75033|100034)0NS
+- name: Seagate BarraCuda Pro
+  match: ST(2000DM009|4000DM006|6000DM004|8000DM00(5|04)|10000DM0004|12000DM0007)-.*
+- name: Seagate BarraCuda 3.5 (CMR+HAMR)
+  match: ST(16|20|22|24|26|28)000DM00[01]-3Y.103
+- name: Seagate Constellation (SATA)
+  match: ST9(160511|500530)NS
+- name: Seagate Constellation ES (SATA)
+  match: ST3(50051|100052|200064)4NS|MB0500EAMZD
+- name: Seagate Constellation ES (SATA 6Gb/s)
+  match: ST(5|10|20)00NM0011|MB1000GCEEK
+- name: Seagate Constellation ES.2 (SATA 6Gb/s)
+  match: ST3(2000645|300065[012])NS( .*IBM)?|MB3000EBKAB
+- name: Seagate Constellation ES.3
+  match: ST[1234]000NM00[35]3-.*|MB[14]000GCW(CV|DC)
+- name: Seagate Constellation CS
+  match: ST[1-4]000NC00[0-3](-.*)?
+- name: Seagate Constellation.2 (SATA)
+  match: ST9(25061|50062|100064)[012]NS|MM1000GBKAL
+- name: Seagate Enterprise Capacity 3.5 HDD
+  match: ST([1234568]|10)000NM0[012][0-68][456]-.*
+- name: Seagate Enterprise Capacity 3.5 HDD
+  match: ST[12]000NM0008-.*
+- name: Seagate Enterprise Capacity 3.5 HDD v7 SED
+  match: ST12000NM01[12]7
+- name: Seagate Exos 5E8
+  match: ST8000AS0003-.*
+- name: Seagate Exos 7E8
+  match: ST[123468]000NM0(0[01234689]|1[0236]|2[1256])A-.*|OOS6000G
+- name: Seagate Exos 7E10
+  match: ST([2468]|10)000NM0(0[0-9]|1[0123789]|2[0-9])B-.*
+- name: Seagate Exos 7E2000
+  match: ST(1000NX0(3[0145]|42)3|2000NX0(2[458]|30|40)3)-.*|ST(1000NX044|2000NX042)3
+- name: Seagate Exos X12
+  match: ST12000NM00[01]7-.*
+- name: Seagate Exos X14
+  match: ST(14000NM04[24]8|14000NM0(01|25)8|12000NM0(00|24|53)8|10000NM0(47|56)8)-.*
+- name: Seagate Exos 2X14
+  match: ST14000NM0121
+- name: Seagate Exos X16
+  match: ST1[0246]000NM00[13]G-.*
+- name: Seagate Exos X18
+  match: ST1(0000NM0(18|20)G|[2468]000NM00[012]J)-.*|OOS14000G
+- name: Seagate Exos X20/X22
+  match: ST(16|18|20)000NM00[0347]D-.*|ST(16|2[02])000NM00[014]E-.*|OOS20000G
+- name: Seagate Exos X24
+  match: ST(12|16|20|24)000NM00[12]H-.*
+- name: Seagate Exos Recertified (HAMR)
+  match: ST(16|20|22|24|26|28)000NM00[02]C-3..103
+- name: Seagate Exos M
+  match: ST(24000NM001|28000NM003|30000NM004|32000NM004)K-3..133
+- name: Seagate NAS HDD
+  match: ST([234]000VN000|[468]000VN00(02|21|12|31|3))-.*
+- name: Seagate Enterprise NAS HDD
+  match: ST(8000NE|[65432]000VN)00[01]1-.*
+- name: Seagate IronWolf
+  match: ST([123468]|1[0246])000VN00(0?[0234678]|1|22|33|41)-.*|Synology HAT3300-(2|4|6|12)T
+- name: Seagate IronWolf Pro
+  match: ST([24]000NE00([01]|25)|6000NE00(0|23)|8000NE00([01]|0[48]|21))-.*|ST(1[02468]|2[02])000NE(000[478]?)-.*|ST([2468]|1[02468]|2[024])000NT00[12]-.*
+- name: Seagate IronWolf Pro (HAMR)
+  match: ST(24000NT031|28000NT000|30000NT011|32000NT000)-...103
+- name: Seagate Archive HDD (SMR)
+  match: ST[568]000AS00[01][12]-.*
+- name: Seagate Pipeline HD 5900.1
+  match: ST3(160310|320[34]10|500(321|422))CS
+- name: Seagate Pipeline HD 5900.2
+  match: ST3(160316|250[34]12|320(311|413)|500(312|414)|1000(322|424))CS
+- name: Seagate Video 3.5 HDD
+  match: ST(10|15|20|30|40)00VM00[023]-.*
+- name: Seagate Medalist 17240, 13030, 10231, 8420, and 4310
+  match: ST3(17240|13030|10231|8420|4310)A
+- name: Seagate Medalist 17242, 13032, 10232, 8422, and 4312
+  match: ST3(1724|1303|1023|842|431)2A
+- name: Seagate NL35
+  match: ST3(250623|250823|400632|400832|250824|250624|400633|400833|500641|500841)NS
+- name: Seagate SV35.2
+  match: ST3(160815|250820|320620|500630|750640)[AS]V
+- name: Seagate SV35.3
+  match: ST3(500320|750330|1000340)SV
+- name: Seagate SV35.5
+  match: ST3(250311|500410|1000525)SV
+- name: Seagate Surveillance
+  match: ST([1-5]000VX00[01234]1?|31000526SV|3500411SV)(-.*)?
+- name: Seagate SkyHawk
+  match: ST(1000VX0(05|13)|2000VX0(08|15|17)|3000VX0(09|10|15)|4000VX0(07|13|15|16)|6000VX00(1|9|23)|8000VX0(04|10|022)|10000VX0004)-.*
+- name: Seagate SkyHawk AI
+  match: ST(8000VE00(1|04)|10000VE000[48]|1[24]000VE0008|16000VE000)-.*
+- name: Seagate DB35
+  match: ST3(200826|250823|300831|400832)[AS]CE
+- name: Seagate DB35.2
+  match: ST3(802110|120213|160212|200827|250824|300822|400833|500841)[AS]CE
+- name: Seagate DB35.3
+  match: ST3(750640SCE|((80|160)215|(250|320|400)820|500830|750840)[AS]CE)
+- name: Seagate EE25.2
+  match: ST9[3468]081[78][AS]M
+- name: Seagate LD25.1
+  match: ST9(20217|402115)AS
+- name: Seagate LD25.2
+  match: ST9(40|80)210AS?
+- name: Seagate Video 2.5
+  match: ST(320|500)VT000-.*
+- name: Seagate Nytro WarpDrive and Nytro XP6000
+  match: 3E128-TS2-550B01
+- name: Western Digital Protege
+  match: WDC WD([2468]00E|1[26]00A)B-.*
+- name: Western Digital Caviar
+  match: WDC WD(2|3|4|6|8|10|12|16|18|20|25)00BB-.*
+- name: Western Digital Caviar WDxxxAB
+  match: WDC WD(3|4|6|8|25)00AB-.*
+- name: Western Digital Caviar WDxxxAA
+  match: WDC WD...?AA(-.*)?
+- name: Western Digital Caviar WDxxxBA
+  match: WDC WD...BA
+- name: Western Digital Caviar AC
+  match: WDC AC((116|121|125|225|132|232)|([1-4][4-9][0-9])|([1-4][0-9][0-9][0-9]))00[A-Z]?.*
+- name: Western Digital Caviar SE
+  match: WDC WD(4|6|8|10|12|16|18|20|25|30|32|40|50)00(JB|PB)-.*
+- name: Western Digital Caviar Blue EIDE
+  match: WDC WD(16|25|32|40|50)00AAJB-.*
+- name: Western Digital Caviar Blue EIDE
+  match: WDC WD(25|32|40|50)00AAKB-.*
+- name: Western Digital RE EIDE
+  match: WDC WD(12|16|25|32)00SB-.*
+- name: Western Digital PiDrive Foundation Edition
+  match: WDC WD(3750|2500)LMCW-.*
+- name: Western Digital Caviar Serial ATA
+  match: WDC WD(4|8|20|32)00BD-.*
+- name: Western Digital Caviar SE Serial ATA
+  match: WDC WD(4|8|12|16|20|25|30|32|40)00(JD|KD|PD)-.*
+- name: Western Digital Caviar SE Serial ATA
+  match: WDC WD(8|12|16|20|25|30|32|40|50)00JS-.*
+- name: Western Digital Caviar SE16 Serial ATA
+  match: WDC WD(16|20|25|32|40|50|75)00KS-.*
+- name: Western Digital Caviar Blue Serial ATA
+  match: WDC WD((8|12|16|25|32)00AABS|(8|12|16|25|32|40|50)00AAJS)-.*
+- name: Western Digital Caviar Blue (SATA)
+  match: WDC WD((16|20|25|32|40|50|64|75)00AAKS|1602ABKS|10EALS)-.*
+- name: Western Digital Blue (CMR)
+  match: (APPLE HDD )?WDC WD((25|32|50)00AAKX|5000AZ(LX|RZ)|7500A(AL|ZE)X|[1-68]0E(ALX|A[ARZ]Z|Z[AE]X|ZRZ))-.*
+- name: Western Digital Blue (SMR)
+  match: WDC WD[2346]0E(DAZ|ZAZ|ZBX)-.*
+- name: Western Digital Red Plus
+  match: WDC WD(10JFCX|[1-6]0EFRX|[2-8]0EFPX|[23468]0E[FZ](ZX|ZZ)|(80|10[01]|1[24]0|1[68]1)(JFC|EF[ABFRG])X)-.*
+- name: Western Digital Red Pro
+  match: WDC WD([2-68]00[1235]FF[BSW]|1[02][12]KFB|(1[468]|2[02])[12]KFG)X-.*
+- name: Western Digital Purple (Pro)
+  match: WDC WD([1-68][0234]|8002|1[02]1)PU[RZ][PXZ]-.*
+- name: Western Digital Gold
+  match: WDC WD([12]005[FV]B|4002FY|4003FR|600[23]FR|800[2-5]FR|([12][02468]1|102)KR)YZ-.*
+- name: Western Digital Blue Mobile
+  match: WDC WD(3200LPCX|5000[BL]P[CV]X|7500BPVX|10JP[CVZ]X|(15|20)NPVZ)-.*
+- name: Western Digital Blue Mobile (SMR)
+  match: WDC WD[12]0SPZX-.*
+- name: Western Digital Green Mobile
+  match: WDC WD(15|20)NPV[TX]-.*
+- name: Western Digital Black Mobile
+  match: WDC WD((16|25|32)00BEK[TX]|(25|32|50|75)00(BPK|LPL)X|10JPLX)-.*
+- name: Western Digital Elements / My Passport (USB)
+  match: WDC WD(25|32|40|50)00BMV[UVW]-.*
+- name: Western Digital Elements / My Passport (USB, AF)
+  match: WDC WD((5000[LK]|7500[BK]|10[JST]|[234]0N)M|50ND|40ND)[VZ][VWM]-.*
+- name: Quantum Bigfoot
+  match: QUANTUM BIGFOOT TS(10\.0|12\.7)A
+- name: Quantum Fireball lct15
+  match: QUANTUM FIREBALLlct15 ([123]0|22)
+- name: Quantum Fireball lct20
+  match: QUANTUM FIREBALLlct20 [1234]0
+- name: Quantum Fireball CX
+  match: QUANTUM FIREBALL CX10.2A
+- name: Quantum Fireball CR
+  match: QUANTUM FIREBALL CR(4.3|6.4|8.4|13.0)A
+- name: Quantum Fireball EX
+  match: QUANTUM FIREBALL EX(3\.2|6\.4|10\.2)A
+- name: Quantum Fireball ST
+  match: QUANTUM FIREBALL ST(3.2|4.3|4300)A
+- name: Quantum Fireball SE
+  match: QUANTUM FIREBALL SE4.3A
+- name: Quantum Fireball Plus LM
+  match: QUANTUM FIREBALLP LM(10.2|15|20.[45]|30)
+- name: Quantum Fireball Plus AS
+  match: QUANTUM FIREBALLP AS(10.2|20.5|30.0|40.0|60.0)
+- name: Quantum Fireball Plus KX
+  match: QUANTUM FIREBALLP KX27.3
+- name: Quantum Fireball Plus KA
+  match: QUANTUM FIREBALLP KA(9|10).1
+- name: Generic / Unknown Drive
+  match: .*
   power_mgmt: unknown
   states:
-    ACTIVE:    { tier: spinning }
-    IDLE:      { tier: spinning }
-    IDLE_A:    { tier: spinning }
-    IDLE_B:    { tier: spinning }
-    IDLE_C:    { tier: low_power }
-    STANDBY_Y: { tier: sleep }
-    STANDBY:   { tier: sleep }
-    STANDBY_Z: { tier: sleep }
-    SLEEP:     { tier: sleep }
-  notes: "Fallback entry — no model-specific data. Tier mapping follows ATA spec defaults."
+    ACTIVE:
+      tier: spinning
+    IDLE:
+      tier: spinning
+    IDLE_A:
+      tier: spinning
+    IDLE_B:
+      tier: spinning
+    IDLE_C:
+      tier: low_power
+    STANDBY_Y:
+      tier: sleep
+    STANDBY:
+      tier: sleep
+    STANDBY_Z:
+      tier: sleep
+    SLEEP:
+      tier: sleep
+  notes: Fallback entry — no model-specific data. Tier mapping follows ATA spec defaults.
