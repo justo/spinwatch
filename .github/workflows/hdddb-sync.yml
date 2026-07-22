@@ -37,7 +37,7 @@ jobs:
       # default branch, so this always tracks the newest published database.
       - name: Fetch upstream drivedb.h
         env:
-          DRIVEDB_URL: https://raw.githubusercontent.com/smartmontools/smartmontools/HEAD/smartmontools/drivedb.h
+          DRIVEDB_URL: https://raw.githubusercontent.com/smartmontools/smartmontools/HEAD/drivedb/drivedb.h
         run: curl -fSL "$DRIVEDB_URL" -o "$RUNNER_TEMP/drivedb.h"
 
       # Pull upstream entries into data/hdddb.yaml, then regenerate + test so a

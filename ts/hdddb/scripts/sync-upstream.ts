@@ -59,7 +59,7 @@ for (const upstream of upstreamEntries) {
 
 // Maintain invariant: generic must be last.
 // Find the generic entry and all others.
-const genericIdx = existingEntries.findIndex(e => e.id === 'generic');
+const genericIdx = existingEntries.findIndex(e => e.match === '.*');
 let updatedEntries: HdddbEntry[];
 
 if (genericIdx !== -1) {
@@ -80,7 +80,7 @@ console.log();
 if (newStubs.length > 0) {
 	console.log('New stubs:');
 	for (const stub of newStubs) {
-		console.log(`  [${stub.id}] ${stub.name}`);
+		console.log(`  ${stub.name}`);
 		console.log(`    match: ${stub.match}`);
 	}
 	console.log();
