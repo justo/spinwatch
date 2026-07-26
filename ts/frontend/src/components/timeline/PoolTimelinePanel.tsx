@@ -24,6 +24,7 @@ import { usePanelVisible } from './hooks/usePanelVisible';
 import { useWheelZoom } from './hooks/useWheelZoom';
 import { useDragPan } from './hooks/useDragPan';
 import './timeline.css';
+import { SleepDriveButton } from './SleepDriveButton';
 
 export interface PoolTimelinePanelProps {
 	/** Pool name — the shared `activityByPool` + per-drive history key space. */
@@ -310,6 +311,7 @@ export function PoolTimelinePanel({
 							<b style={{ color: stats.wakes > 10 ? 'var(--warn)' : 'var(--fg-1)', fontWeight: 600 }}>{stats.wakes}</b>
 						</span>
 						<StatusStat state={curState} />
+						<SleepDriveButton diskIds={drives.map(d => d.id)} />
 					</div>
 				</div>
 			</div>
@@ -485,6 +487,7 @@ export function PoolTimelinePanel({
 																</b>
 															</span>
 															<StatusStat state={dState} />
+															<SleepDriveButton diskIds={[m.drive.id]} size="sm" />
 														</div>
 													</div>
 													<TrackRow id={`disk:${m.key}`} height={14}>
