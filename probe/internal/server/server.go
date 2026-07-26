@@ -459,7 +459,9 @@ func (s *Server) handleZFSActivity(w http.ResponseWriter, r *http.Request) {
 	if s.zfsActivityFn != nil {
 		window := time.Duration(windowSeconds) * time.Second
 		wokenAt := time.Unix(wokenAtUnix, 0)
-		out = s.zfsActivityFn(q.Get("pool"), wokenAt.Add(-window), wokenAt.Add(window))
+		if got := s.zfsActivityFn(q.Get("pool"), wokenAt.Add(-window), wokenAt.Add(window)); got != nil {
+			out = got
+		}
 	}
 
 	s.log.Info("zfs activity query", "pool", q.Get("pool"), "window_seconds", windowSeconds, "found", len(out))
@@ -481,7 +483,9 @@ func (s *Server) handleZFSTxgs(w http.ResponseWriter, r *http.Request) {
 	if s.txgActivityFn != nil {
 		window := time.Duration(windowSeconds) * time.Second
 		wokenAt := time.Unix(wokenAtUnix, 0)
-		out = s.txgActivityFn(q.Get("pool"), wokenAt.Add(-window), wokenAt.Add(window))
+		if got := s.txgActivityFn(q.Get("pool"), wokenAt.Add(-window), wokenAt.Add(window)); got != nil {
+			out = got
+		}
 	}
 
 	s.log.Info("zfs txgs query", "pool", q.Get("pool"), "window_seconds", windowSeconds, "found", len(out))
@@ -506,7 +510,7 @@ func (s *Server) handleJournal(w http.ResponseWriter, r *http.Request) {
 		entries, err := s.journalFn(wokenAt.Add(-window), wokenAt.Add(window))
 		if err != nil {
 			s.log.Warn("journal query failed", "window_seconds", windowSeconds, "err", err)
-		} else {
+		} else if entries != nil {
 			out = entries
 		}
 	}

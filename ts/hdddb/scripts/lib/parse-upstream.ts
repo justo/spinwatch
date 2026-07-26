@@ -40,6 +40,13 @@ const NON_HDD_KEYWORDS = [
 	'Controller',
 	'Enclosure',
 	'Bridge',
+	// Flash form factors that don't carry a family-level SSD/Flash keyword.
+	'Card', // e.g. "InnoDisk iCF 9000 / 1SE2 Cards" (industrial CompactFlash)
+	'SATA DOM', // disk-on-module (flash)
+	'SATADOM',
+	'SuperDOM',
+	'Nytro', // Seagate Nytro — SSD / flash accelerator line
+	'WarpDrive',
 ];
 
 export function classifyEntry(entry: UpstreamEntry): ClassifiedEntry {

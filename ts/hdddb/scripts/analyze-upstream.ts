@@ -5,11 +5,11 @@
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import {
-	parseUpstreamDb,
-	classifyEntry,
-	type UpstreamEntry,
-	type EntryClass,
 	type ClassifiedEntry,
+	classifyEntry,
+	type EntryClass,
+	parseUpstreamDb,
+	type UpstreamEntry,
 } from './lib/parse-upstream';
 
 const DEFAULT_DRIVEDB_PATH = resolve(import.meta.dir, '../../../research/smartmontools-main/drivedb/drivedb.h');
@@ -84,7 +84,7 @@ const firmwareNarrowed = entries.filter(e => e.firmwareregexp !== '');
 console.log();
 console.log(`Entries with non-empty firmwareregexp: ${firmwareNarrowed.length}`);
 console.log('  (These share a modelregexp with at least one other entry; firmware');
-console.log('   narrows the match. Require attention when populating hdddb.yaml.)');
+console.log('   narrows the match. Require attention when populating hdddb.curated.yaml.)');
 console.log();
 
 // ─── Section 3: HDD entries list ─────────────────────────────────────────────
@@ -240,7 +240,7 @@ console.log(`HDD entries with non-empty firmwareregexp: ${hddWithFirmware.length
 if (hddWithFirmware.length === 0) {
 	console.log('None — all HDD match fields are unambiguous without firmware narrowing.');
 } else {
-	console.log('These require attention when populating hdddb.yaml (single modelregexp');
+	console.log('These require attention when populating hdddb.curated.yaml (single modelregexp');
 	console.log('may match multiple firmware variants with different attribute mappings):');
 	for (const e of hddWithFirmware) {
 		console.log(`  ${e.modelfamily}`);

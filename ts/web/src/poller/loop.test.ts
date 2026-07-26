@@ -246,3 +246,108 @@ describe('poller retention prune', () => {
 		expect(rows).toHaveLength(2);
 	});
 });
+
+// Regression: the probe's sensor endpoints marshal an empty Go slice as JSON
+// `null`, not `[]`. The poller dereferenced that null while attributing a wake,
+// which rejected the tick; the unguarded poll callback turned that rejection
+// into a process exit, so every wake killed the service and no wake_event was
+// ever written. Both halves are covered here.
+describe('poller wake attribution robustness', () => {
+	// A probe reporting one pooled drive whose state the test flips, with every
+	// sensor endpoint returning JSON `null` the way the Go probe did.
+	function nullSensorProbe(state: { current: string }): ProbeClient {
+		return {
+			describe: () => 'fake',
+			drives: async () => [{ device: '/dev/sda', pool: 'tank', model: 'WD', state: state.current, serial: 'S1' }],
+			health: async () => ({
+				ok: true,
+				watch_paths: ['/mnt/tank'],
+				event_buffer_size: 0,
+				event_buffer_capacity: 0,
+				monitored_devices: [],
+				mount_table: {},
+			}),
+			pools: async () => [],
+			eventsQuery: async () => null,
+			zfsActivity: async () => null,
+			zfsTxgs: async () => null,
+			journalEntries: async () => null,
+			sleep: async () => {},
+		} as unknown as ProbeClient;
+	}
+
+	test('records the wake when every sensor endpoint returns null', async () => {
+		const db = openMemoryDb();
+		const state = { current: 'STANDBY' };
+		const handle = startPoller({
+			db,
+			stream: new EventStream(),
+			probe: nullSensorProbe(state),
+			log: silent,
+			intervalOverrideSeconds: 0.01,
+		});
+		await handle.started;
+
+		// First tick observed STANDBY; now spin up so the next tick sees a wake.
+		state.current = 'ACTIVE';
+		await Bun.sleep(120);
+		await handle.stop();
+
+		const wakes = db.prepare('SELECT id, pool FROM wake_events').all() as { id: number; pool: string }[];
+		expect(wakes).toHaveLength(1);
+		expect(wakes[0]!.pool).toBe('tank');
+	});
+
+	test('survives a throwing tick and keeps polling', async () => {
+		const db = openMemoryDb();
+		const state = { current: 'ACTIVE' };
+		const errors: string[] = [];
+		let driveCalls = 0;
+		const probe = {
+			describe: () => 'fake',
+			drives: async () => {
+				driveCalls++;
+				return [{ device: '/dev/sda', pool: 'tank', model: 'WD', state: state.current, serial: 'S1' }];
+			},
+			health: async () => ({
+				ok: true,
+				watch_paths: ['/mnt/tank'],
+				event_buffer_size: 0,
+				event_buffer_capacity: 0,
+				monitored_devices: [],
+				mount_table: {},
+			}),
+			pools: async () => [],
+			eventsQuery: async () => [],
+			zfsActivity: async () => [],
+			// Malformed payload: a member is null, so the txg classifier throws while
+			// attributing the wake — a throw the per-source try/catch does not cover.
+			zfsTxgs: async () => [null],
+			journalEntries: async () => [],
+			sleep: async () => {},
+		} as unknown as ProbeClient;
+
+		const handle = startPoller({
+			db,
+			stream: new EventStream(),
+			probe,
+			log: { ...silent, error: (m: string) => errors.push(m) },
+			intervalOverrideSeconds: 0.01,
+		});
+		await handle.started;
+
+		// Park the drive, then spin it up so the next tick attributes a wake and throws.
+		state.current = 'STANDBY';
+		await Bun.sleep(60);
+		state.current = 'ACTIVE';
+		await Bun.sleep(60);
+
+		const afterThrow = driveCalls;
+		await Bun.sleep(120);
+		await handle.stop();
+
+		expect(errors.some(m => m.includes('poll tick failed'))).toBe(true);
+		// Still ticking: the throw was contained instead of killing the loop.
+		expect(driveCalls).toBeGreaterThan(afterThrow);
+	});
+});

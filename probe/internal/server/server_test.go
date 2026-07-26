@@ -1262,6 +1262,51 @@ func TestHandleJournal_NilFn_ReturnsEmptyArray(t *testing.T) {
 	}
 }
 
+// A successful query that matched nothing returns a nil slice (journal.parse
+// declares `var entries []Entry` and never appends). Marshalling that nil over
+// the initialised empty slice emits `null`, which the web poller dereferences
+// and dies on — the sensors must always encode a JSON array.
+func TestHandleJournal_NilSliceNoError_ReturnsEmptyArray(t *testing.T) {
+	now := time.Now().Unix()
+	opts := defaultOpts()
+	opts.journalFn = func(lo, hi time.Time) ([]journal.Entry, error) {
+		return nil, nil // matched nothing, no error
+	}
+	h := buildServer(opts).Handler()
+	w := doGet(t, h, "/journal/query?woken_at="+strconv.FormatInt(now, 10))
+	var body json.RawMessage
+	mustDecodeJSON(t, w, &body)
+	if string(body) != "[]" {
+		t.Errorf("empty journal result: got %s, want [] (not null)", body)
+	}
+}
+
+func TestHandleZFSActivity_NilSlice_ReturnsEmptyArray(t *testing.T) {
+	now := time.Now().Unix()
+	opts := defaultOpts()
+	opts.zfsActivityFn = func(pool string, lo, hi time.Time) []zfs.Activity { return nil }
+	h := buildServer(opts).Handler()
+	w := doGet(t, h, "/zfs/activity?woken_at="+strconv.FormatInt(now, 10)+"&pool=tank")
+	var body json.RawMessage
+	mustDecodeJSON(t, w, &body)
+	if string(body) != "[]" {
+		t.Errorf("empty zfs activity: got %s, want [] (not null)", body)
+	}
+}
+
+func TestHandleZFSTxgs_NilSlice_ReturnsEmptyArray(t *testing.T) {
+	now := time.Now().Unix()
+	opts := defaultOpts()
+	opts.txgActivityFn = func(pool string, lo, hi time.Time) []txg.Sample { return nil }
+	h := buildServer(opts).Handler()
+	w := doGet(t, h, "/zfs/txgs?woken_at="+strconv.FormatInt(now, 10)+"&pool=tank")
+	var body json.RawMessage
+	mustDecodeJSON(t, w, &body)
+	if string(body) != "[]" {
+		t.Errorf("empty txg samples: got %s, want [] (not null)", body)
+	}
+}
+
 func TestHandleHealth_MonitoredDevices_FromAllowlist(t *testing.T) {
 	opts := defaultOpts()
 	opts.allowlist = []string{"/dev/sda", "/dev/sdb"}

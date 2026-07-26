@@ -18,7 +18,8 @@ import type { WakeAttribution } from '../../../db';
 // much each wrote. A sync seen before the wake is a strong cause (high); one
 // seen only after likely committed writes issued after the spin-up (low).
 export function buildTxgAttributions(samples: TxgSample[], wakeAt: Date, pool: string | null): WakeAttribution[] {
-	if (samples.length === 0) return [];
+	// Null-tolerant: a probe that predates the nil-slice fix answers `null` here.
+	if (!samples || samples.length === 0) return [];
 	const wakeUnix = Math.floor(wakeAt.getTime() / 1000);
 
 	let firstUnix = Infinity;
