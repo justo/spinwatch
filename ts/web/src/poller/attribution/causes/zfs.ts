@@ -21,7 +21,8 @@ const KIND_LABEL: Record<ZfsActivity['kind'], string> = {
 // each. A task observed before the wake is a strong cause (high); one seen only
 // after the wake likely started in response to the spin-up (low).
 export function buildZfsAttributions(activities: ZfsActivity[], wakeAt: Date, pool: string | null): WakeAttribution[] {
-	if (activities.length === 0) return [];
+	// Null-tolerant: a probe that predates the nil-slice fix answers `null` here.
+	if (!activities || activities.length === 0) return [];
 	const wakeUnix = Math.floor(wakeAt.getTime() / 1000);
 
 	type Agg = { firstUnix: number; lastUnix: number; seenBeforeWake: boolean };
