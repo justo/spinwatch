@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router-dom';
+import { NavLink } from 'react-router';
 import { useDaemonStatus } from '../hooks/useDaemonStatus';
 import { useSystemInfo } from '../hooks/useSystemInfo';
 import { useAuth } from '../hooks/useAuth';
