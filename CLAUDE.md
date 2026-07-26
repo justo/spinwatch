@@ -101,4 +101,33 @@ Identify which tasks are independent and can run in parallel. Propose the dispat
 - NEVER force push (`--force`, `--force-with-lease`). Not ever, not for any reason, without explicit approval from the user first.
 - NEVER create a separate branch for review or improvement work on an open PR. Push all changes directly to the PR's own branch — one branch per piece of work, always. When the user asks for a code review *and* changes on a given PR, check out that PR's actual head branch and work there — never spin up a new branch, and especially never one off `main`.
 - Commit messages must be concise — a short subject line plus at most one paragraph of body. For small or obvious changes (renames, single-line tweaks, cleanup), a one-line subject with no body is preferred.
-- NEVER reference real pool names, device paths, hostnames, application names, or any other identifiers discovered through local testing (e.g. from inspecting the live DB or NAS output). Use fictional placeholders instead — `tank` is acceptable as a ZFS convention, but anything else (pool names, app container names, NAS hostnames, serial numbers, etc.) must use generic examples like `pool2`, `mypool`, `foobar`, or similar.
+- Private information must never reach the repo — see [No private information](#no-private-information) below. This is a hard rule, not a guideline.
+
+## No private information
+
+**Before writing anything to disk, check it for real identifiers.** Check first —
+catching it after the write is a failure, not a save. Published container images are
+built from this repo, so anything that lands here can leave the machine.
+
+This applies to **every** write, not just source code: docs, comments, test fixtures,
+seed data, config, compose files, commit messages, PR and issue text, and screenshots.
+
+**Never commit a real:**
+
+- Pool, dataset, share, or snapshot name
+- Hostname, SSH host alias, IP or MAC address, or NAS URL
+- Absolute path from the NAS or the local machine (`/mnt/...`, `/Users/...`, `/home/...`)
+- Drive serial number, WWN, or serial↔model pairing taken from real hardware
+- Installed app, container, or service name from the live system
+- Username, email address, API token, or password
+
+Assume anything discovered at runtime is real: the live SQLite DB, probe or `midclt`
+output, `smartctl` dumps, CSV captures under `tools/`, shell history, `.env.local`, and
+your own earlier tool output in this session.
+
+**Use fictional placeholders instead.** `tank` is fine as a ZFS convention; everything
+else uses obvious throwaways — `pool2`, `mypool`, `mynas`, `foobar`, `SERIAL123`.
+
+**If you are unsure whether a string is safe, STOP and ASK the user before writing it.**
+Do not guess, do not partially redact, and do not write it with a note to fix later.
+Asking costs one message; a leak is permanent and may require rewriting git history.
