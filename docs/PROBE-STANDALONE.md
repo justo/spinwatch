@@ -52,7 +52,7 @@ docker compose -f docker-compose.probe.yml logs -f
 |---|---|---|
 | `API_KEY` | *(none)* | Required. Requests without this key get 401. |
 | `PROBE_PORT` | `7072` | Host port to expose the API on. |
-| `DEVICES` | *(auto)* | Comma-separated device allowlist, e.g. `/dev/sda,/dev/sdb`. If unset, uses all ZFS pool members. |
+| `DEVICES` | *(auto)* | Comma-separated device allowlist, e.g. `/dev/sda,/dev/sdb`. Stable names under `/dev/disk/by-id/` are also accepted and preferred — kernel names can shuffle across reboots. If unset, uses all ZFS pool members. |
 | `LOG_LEVEL` | `info` | Set to `debug` for verbose output. |
 
 Set variables in the shell or in a `.env` file in the same directory.

@@ -79,7 +79,16 @@ func TestArgvContract(t *testing.T) {
 // TestDeviceValidation rejects anything that isn't a flat /dev node before it
 // can reach a host binary's argv — option-like strings, traversal, nesting.
 func TestDeviceValidation(t *testing.T) {
-	valid := []string{"/dev/sda", "/dev/nvme0n1", "/dev/sdaa"}
+	valid := []string{
+		"/dev/sda", "/dev/nvme0n1", "/dev/sdaa", "/dev/sda1", "/dev/SDA",
+		// A DEVICES allowlist may legitimately use any of the kernel's stable
+		// names; rejecting these breaks smartctl polling and /sleep for every
+		// drive so configured.
+		"/dev/disk/by-id/ata-ST4000VN008_ABC123",
+		"/dev/disk/by-id/wwn-0x5000c500abc",
+		"/dev/disk/by-path/pci-0000:00:17.0-ata-1",
+		"/dev/mapper/luks-abc",
+	}
 	for _, d := range valid {
 		if err := validDevice(d); err != nil {
 			t.Errorf("validDevice(%q) = %v, want nil", d, err)
@@ -87,8 +96,9 @@ func TestDeviceValidation(t *testing.T) {
 	}
 
 	invalid := []string{
-		"", "sda", "/dev/", "/dev/sda1/../sdb", "/dev/mapper/luks",
-		"-y", "--flag", "/dev/sda -y", "/dev/SDA", "/dev/sda\n",
+		"", "sda", "/dev/", "/dev/sda1/../sdb", "/dev/../etc/passwd",
+		"-y", "--flag", "/dev/sda -y", "/dev/sda\n", "/dev/sda/",
+		"/dev/-y", "/dev/disk/-y", "/dev/sda;rm", "/dev/sda$(rm)", "//dev/sda",
 	}
 	for _, d := range invalid {
 		if err := validDevice(d); err == nil {

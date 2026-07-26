@@ -52,10 +52,21 @@ import (
 	"time"
 )
 
-// devicePattern matches the block-device paths the probe manages (/dev/sda,
-// /dev/nvme0n1). Anything else — path traversal, option-like strings, nested
-// paths — is rejected before it can reach a host binary's argv.
-var devicePattern = regexp.MustCompile(`^/dev/[a-z0-9]+$`)
+// devicePattern matches the block-device paths the probe manages. It must
+// cover every form a DEVICES allowlist entry can legitimately take, not just
+// the flat kernel names:
+//
+//	/dev/sda, /dev/nvme0n1p1                    kernel names
+//	/dev/disk/by-id/ata-ST4000VN008_ABC123      stable by-id (recommended)
+//	/dev/disk/by-path/pci-0000:00:17.0-ata-1    by-path
+//	/dev/mapper/luks-abc                        device-mapper
+//
+// The guarantee is not "flat path" but "cannot be misread by a host binary":
+// every segment must start alphanumeric, which rules out option-like strings
+// (-y, --flag) and `..` traversal, and the charset excludes whitespace and
+// shell metacharacters. Nesting under /dev is allowed because the kernel's own
+// stable-name symlinks live there.
+var devicePattern = regexp.MustCompile(`^/dev/[A-Za-z0-9][A-Za-z0-9_.:+-]*(?:/[A-Za-z0-9][A-Za-z0-9_.:+-]*)*$`)
 
 // poolPattern matches valid ZFS pool names: ZFS requires them to begin with a
 // letter and allows alphanumerics plus `_ - . :`. The leading-letter anchor
