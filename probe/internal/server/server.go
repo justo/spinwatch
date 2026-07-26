@@ -300,7 +300,12 @@ func (s *Server) handlePools(w http.ResponseWriter, r *http.Request) {
 		for _, name := range s.poolNamesFn() {
 			health, err := s.poolHealthFn(name)
 			if err != nil {
-				s.log.Debug("pool health read failed", "pool", name, "err", err)
+				// Warn, not Debug: an omitted pool looks identical to a pool
+				// that no longer exists, which is exactly what the web
+				// service's drive-vanished/pool-health alerts key on. Repeats
+				// collapse via logthrottle.
+				s.log.Warn("pool health read failed — pool omitted from /pools",
+					"pool", name, "err", err)
 				continue
 			}
 			poolList = append(poolList, Pool{Name: name, Health: health})

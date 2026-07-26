@@ -29,6 +29,15 @@
 // smartmontools >= 7.5 (power_mode.name) — newer than TrueNAS ships. So a
 // pinned smartctl is bundled in the image and run directly.
 //
+// Failure contract: because nsenter is always present in the image, a missing
+// host binary no longer surfaces as exec.ErrNotFound — exec succeeds and the
+// failure arrives as an ExitError from nsenter. Host wrappers therefore
+// classify the two deployment faults into sentinel errors callers can match
+// with errors.Is: ErrHostBinaryNotFound (the host lacks the tool) and
+// ErrHostNamespace (no pid:host / CAP_SYS_ADMIN, so every host command is
+// failing). Callers must not discard these silently — a probe that cannot
+// reach the host is not a probe that found nothing.
+//
 // Safety contract: every command here is read-only except HdparmStandby (the
 // deliberate force-standby write path, gated by CAP_SYS_RAWIO). Each wrapper
 // executes a fixed argv template — TestArgvContract pins the exact command
@@ -49,6 +58,7 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -100,6 +110,71 @@ func validPool(pool string) error {
 func hostCommand(name string, args ...string) *exec.Cmd {
 	nsenterArgs := append([]string{"--target", "1", "--mount", "--", name}, args...)
 	return exec.Command("nsenter", nsenterArgs...)
+}
+
+// Sentinel errors for the two ways a host command can fail before the target
+// binary ever runs. Both are deployment faults with different remediations, and
+// routing through nsenter is what makes them indistinguishable by exit status
+// alone: nsenter is always present in our image, so exec always succeeds and
+// every failure arrives as an ExitError. Callers (and the preflight check in
+// #33) can match these with errors.Is instead of parsing stderr themselves.
+var (
+	// ErrHostBinaryNotFound means nsenter entered the host namespace but the
+	// host does not provide the requested binary.
+	ErrHostBinaryNotFound = errors.New("host binary not found")
+	// ErrHostNamespace means nsenter could not enter PID 1's mount namespace
+	// at all — the probe is missing pid:host or CAP_SYS_ADMIN, so *every*
+	// host command is failing, not just this one.
+	ErrHostNamespace = errors.New("cannot enter host mount namespace")
+)
+
+// classifyHostErr turns a failed nsenter invocation into an actionable error.
+//
+// nsenter prefixes its own diagnostics with "nsenter: " and exits 127 when it
+// cannot exec the target; anything without that prefix came from the target
+// binary itself and is returned unchanged. stderr is passed explicitly because
+// CombinedOutput folds stderr into stdout and leaves ExitError.Stderr empty.
+func classifyHostErr(name string, err error, stderr []byte) error {
+	if err == nil {
+		return nil
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		// nsenter itself could not be run — it ships in the image, so this is
+		// a build regression rather than a host problem.
+		return fmt.Errorf("running nsenter for %q: %w", name, err)
+	}
+
+	msg := strings.TrimSpace(string(stderr))
+	if len(exitErr.Stderr) > 0 {
+		msg = strings.TrimSpace(string(exitErr.Stderr))
+	}
+	if _, rest, found := strings.Cut(msg, "nsenter: "); found {
+		detail := strings.TrimSpace(rest)
+		switch {
+		case strings.Contains(detail, "/proc/1/ns"):
+			return fmt.Errorf("%w (probe needs pid:host and CAP_SYS_ADMIN; all host commands will fail): %s",
+				ErrHostNamespace, detail)
+		case strings.Contains(detail, "failed to execute"), exitErr.ExitCode() == 127:
+			return fmt.Errorf("%w: the host must provide %q: %s", ErrHostBinaryNotFound, name, detail)
+		}
+		return fmt.Errorf("nsenter failed running %q: %s", name, detail)
+	}
+	return err
+}
+
+// runHost runs a host command, capturing stdout and classifying nsenter-level
+// failures. Use for commands whose stdout is parsed.
+func runHost(name string, cmd *exec.Cmd) ([]byte, error) {
+	out, err := cmd.Output()
+	return out, classifyHostErr(name, err, nil)
+}
+
+// runHostCombined runs a host command with stdout and stderr merged. Use where
+// the target binary writes meaningful output to stderr.
+func runHostCombined(name string, cmd *exec.Cmd) ([]byte, error) {
+	out, err := cmd.CombinedOutput()
+	return out, classifyHostErr(name, err, out)
 }
 
 // Command builders. Each returns the fixed argv for one host operation;
@@ -178,20 +253,20 @@ func HdparmStandby(device string) ([]byte, error) {
 	if err := validDevice(device); err != nil {
 		return nil, err
 	}
-	return hdparmStandbyCmd(device).CombinedOutput()
+	return runHostCombined("hdparm", hdparmStandbyCmd(device))
 }
 
 // Blkid runs the host's `blkid -o export`, raw-probing every block device to
 // enumerate labels and filesystem types.
 func Blkid() ([]byte, error) {
-	return blkidCmd().Output()
+	return runHost("blkid", blkidCmd())
 }
 
 // ZfsMount runs the host's `zfs mount -j`, returning the live mountpoint table
 // as JSON. Must be the host's binary: the zfs userland has to match the loaded
 // zfs.ko (see package doc).
 func ZfsMount() ([]byte, error) {
-	return zfsMountCmd().Output()
+	return runHost("zfs", zfsMountCmd())
 }
 
 // ZpoolStatus runs the host's `zpool status -t <pool>`. Output is combined
@@ -202,7 +277,7 @@ func ZpoolStatus(pool string) ([]byte, error) {
 	if err := validPool(pool); err != nil {
 		return nil, err
 	}
-	return zpoolStatusCmd(pool).CombinedOutput()
+	return runHostCombined("zpool", zpoolStatusCmd(pool))
 }
 
 // Journalctl runs the host's journalctl in the host's mount namespace:
@@ -218,5 +293,5 @@ func ZpoolStatus(pool string) ([]byte, error) {
 // host's binary is the only one that can read the host journal. Bounds use
 // journalctl's expected local layout ("2006-01-02 15:04:05").
 func Journalctl(since, until time.Time) ([]byte, error) {
-	return journalctlCmd(since, until).Output()
+	return runHost("journalctl", journalctlCmd(since, until))
 }

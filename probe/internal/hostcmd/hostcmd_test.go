@@ -1,12 +1,144 @@
 package hostcmd
 
 import (
+	"errors"
 	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 )
+
+// fakeFailure produces a genuine *exec.ExitError with the given stderr and exit
+// code, so the classifier is tested against the real error shape rather than a
+// hand-built stub. Returns the Output() form (stderr on ExitError.Stderr) and
+// the CombinedOutput() form (stderr folded into stdout, ExitError.Stderr empty)
+// — classifyHostErr has to cope with both.
+func fakeFailure(t *testing.T, stderr string, code int) (outErr error, combined []byte, combinedErr error) {
+	t.Helper()
+	script := "printf '%s\\n' " + shellQuote(stderr) + " >&2; exit " + itoa(code)
+
+	_, outErr = exec.Command("sh", "-c", script).Output()
+	if outErr == nil {
+		t.Fatal("fixture should have failed")
+	}
+	combined, combinedErr = exec.Command("sh", "-c", script).CombinedOutput()
+	if combinedErr == nil {
+		t.Fatal("fixture should have failed")
+	}
+	return outErr, combined, combinedErr
+}
+
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b []byte
+	for ; n > 0; n /= 10 {
+		b = append([]byte{byte('0' + n%10)}, b...)
+	}
+	return string(b)
+}
+
+// TestClassifyHostErr covers the failure contract: routing through nsenter
+// means a missing host binary and an unreachable namespace both arrive as
+// ExitErrors, and they must stay distinguishable — they have different
+// remediations (install the tool vs. fix the deploy profile).
+func TestClassifyHostErr(t *testing.T) {
+	cases := []struct {
+		name    string
+		stderr  string
+		code    int
+		want    error // sentinel expected via errors.Is; nil = passed through
+		wantMsg string
+	}{
+		{
+			name:    "host binary missing",
+			stderr:  "nsenter: failed to execute zfs: No such file or directory",
+			code:    127,
+			want:    ErrHostBinaryNotFound,
+			wantMsg: `the host must provide "zfs"`,
+		},
+		{
+			name:    "namespace unreachable — no pid:host",
+			stderr:  "nsenter: cannot open /proc/1/ns/mnt: Permission denied",
+			code:    1,
+			want:    ErrHostNamespace,
+			wantMsg: "pid:host and CAP_SYS_ADMIN",
+		},
+		{
+			name:    "namespace unreachable — no such process",
+			stderr:  "nsenter: cannot open /proc/1/ns/mnt: No such file or directory",
+			code:    1,
+			want:    ErrHostNamespace,
+			wantMsg: "all host commands will fail",
+		},
+		{
+			// The target binary ran and failed on its own terms. That is a
+			// real result, not a deployment fault — it must not be relabelled.
+			name:   "target binary's own failure passes through",
+			stderr: "cannot open 'nope': no such pool",
+			code:   1,
+			want:   nil,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			outErr, combined, combinedErr := fakeFailure(t, tc.stderr, tc.code)
+
+			for _, variant := range []struct {
+				label  string
+				got    error
+				stderr []byte
+			}{
+				{"Output", classifyHostErr("zfs", outErr, nil), nil},
+				{"CombinedOutput", classifyHostErr("zfs", combinedErr, combined), combined},
+			} {
+				if tc.want == nil {
+					// Passed through unchanged: still an ExitError, and not
+					// tagged with either deployment sentinel.
+					var exitErr *exec.ExitError
+					if !errors.As(variant.got, &exitErr) {
+						t.Errorf("%s: got %v, want the original ExitError", variant.label, variant.got)
+					}
+					if errors.Is(variant.got, ErrHostBinaryNotFound) || errors.Is(variant.got, ErrHostNamespace) {
+						t.Errorf("%s: target failure misclassified as a deployment fault: %v", variant.label, variant.got)
+					}
+					continue
+				}
+				if !errors.Is(variant.got, tc.want) {
+					t.Errorf("%s: got %v, want errors.Is(_, %v)", variant.label, variant.got, tc.want)
+				}
+				if !strings.Contains(variant.got.Error(), tc.wantMsg) {
+					t.Errorf("%s: message %q lacks remediation hint %q", variant.label, variant.got, tc.wantMsg)
+				}
+			}
+		})
+	}
+}
+
+func TestClassifyHostErr_NilAndMissingNsenter(t *testing.T) {
+	if err := classifyHostErr("zfs", nil, nil); err != nil {
+		t.Errorf("nil error must stay nil, got %v", err)
+	}
+
+	// nsenter itself absent — not an ExitError. That is an image-build
+	// regression, and must not be reported as a host problem.
+	_, err := exec.Command("definitely-not-a-real-binary-xyz").Output()
+	if err == nil {
+		t.Skip("fixture binary unexpectedly exists")
+	}
+	got := classifyHostErr("zfs", err, nil)
+	if errors.Is(got, ErrHostBinaryNotFound) || errors.Is(got, ErrHostNamespace) {
+		t.Errorf("missing nsenter must not be classified as a host fault: %v", got)
+	}
+	if !strings.Contains(got.Error(), "running nsenter") {
+		t.Errorf("message %q should point at nsenter", got)
+	}
+}
 
 // TestArgvContract pins the exact command line of every host operation. This
 // is the package's safety contract made executable: the probe runs only these
