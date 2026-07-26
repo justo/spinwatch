@@ -106,13 +106,13 @@ export class ProbeClient {
 	}
 
 	async drives(signal?: AbortSignal): Promise<Drive[]> {
-		return this.get<Drive[]>('/drives', undefined, signal);
+		return this.getList<Drive>('/drives', undefined, signal);
 	}
 
 	// Pool health as zpool reports it (ONLINE, DEGRADED, …). Pools whose status
 	// the probe couldn't read are omitted (#126).
 	async pools(signal?: AbortSignal): Promise<PoolHealth[]> {
-		return this.get<PoolHealth[]>('/pools', undefined, signal);
+		return this.getList<PoolHealth>('/pools', undefined, signal);
 	}
 
 	async health(signal?: AbortSignal): Promise<ProbeHealth> {
@@ -129,7 +129,7 @@ export class ProbeClient {
 		params.set('woken_at', String(wokenAtUnix));
 		params.set('window_seconds', String(windowSeconds));
 		for (const p of paths) params.append('paths', p);
-		return this.get<ProbeEvent[]>('/events/query', params, signal);
+		return this.getList<ProbeEvent>('/events/query', params, signal);
 	}
 
 	// eventsDrain reads buffered events with seq greater than sinceSeq, for
@@ -153,7 +153,7 @@ export class ProbeClient {
 		params.set('woken_at', String(wokenAtUnix));
 		params.set('window_seconds', String(windowSeconds));
 		if (pool) params.set('pool', pool);
-		return this.get<ZfsActivity[]>('/zfs/activity', params, signal);
+		return this.getList<ZfsActivity>('/zfs/activity', params, signal);
 	}
 
 	// zfsTxgs asks the probe for committed ZFS txg syncs that flushed dirty data
@@ -168,7 +168,7 @@ export class ProbeClient {
 		params.set('woken_at', String(wokenAtUnix));
 		params.set('window_seconds', String(windowSeconds));
 		if (pool) params.set('pool', pool);
-		return this.get<TxgSample[]>('/zfs/txgs', params, signal);
+		return this.getList<TxgSample>('/zfs/txgs', params, signal);
 	}
 
 	// journalEntries asks the probe for host-daemon journal lines in the wake
@@ -177,11 +177,20 @@ export class ProbeClient {
 		const params = new URLSearchParams();
 		params.set('woken_at', String(wokenAtUnix));
 		params.set('window_seconds', String(windowSeconds));
-		return this.get<JournalEntry[]>('/journal/query', params, signal);
+		return this.getList<JournalEntry>('/journal/query', params, signal);
 	}
 
 	async sleep(device: string, signal?: AbortSignal): Promise<void> {
 		await this.post('/sleep', new URLSearchParams({ device }), signal);
+	}
+
+	// getList is get() for endpoints that return a JSON array. Go marshals an
+	// empty slice as `null` rather than `[]` whenever the slice is nil, so every
+	// list endpoint can answer `null` on a zero-match query. Normalising here
+	// keeps that off the callers and makes the declared `T[]` return types true —
+	// the alternative is every consumer null-checking a value typed non-nullable.
+	private async getList<T>(path: string, query?: URLSearchParams, signal?: AbortSignal): Promise<T[]> {
+		return (await this.get<T[] | null>(path, query, signal)) ?? [];
 	}
 
 	private async get<T>(path: string, query?: URLSearchParams, signal?: AbortSignal): Promise<T> {

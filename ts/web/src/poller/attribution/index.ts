@@ -22,7 +22,8 @@ export function buildAttributions(
 	pool: string | null,
 	opts: AttributionOptions = {},
 ): WakeAttribution[] {
-	if (events.length === 0) return [];
+	// Null-tolerant: a probe that predates the nil-slice fix answers `null` here.
+	if (!events || events.length === 0) return [];
 	return runPipeline(events, {
 		wakeAt,
 		windowSeconds,

@@ -211,10 +211,19 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 	};
 
+	// A tick that throws must never escape this callback: an unhandled rejection
+	// here takes the whole process down, and on restart every drive's first
+	// observation has `from === ''`, which is not a wake — so a crash mid-wake
+	// loses that wake permanently rather than retrying it. Degrade to a logged
+	// error and keep the schedule alive, matching scheduleAlerts below.
 	const schedulePoll = () => {
 		if (stopped) return;
 		pollTimer = setTimeout(async () => {
-			await tick();
+			try {
+				await tick();
+			} catch (e) {
+				log.error('poll tick failed', { err: errString(e) });
+			}
 			schedulePoll();
 		}, pollIntervalSec() * 1_000);
 	};
