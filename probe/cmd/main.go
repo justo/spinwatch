@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/justo/spinwatch/probe/internal/events"
 	"github.com/justo/spinwatch/probe/internal/events/attribution"
 	"github.com/justo/spinwatch/probe/internal/events/capture"
+	"github.com/justo/spinwatch/probe/internal/hostcmd"
 	"github.com/justo/spinwatch/probe/internal/journal"
 	"github.com/justo/spinwatch/probe/internal/logfile"
 	"github.com/justo/spinwatch/probe/internal/logthrottle"
@@ -50,13 +52,30 @@ func main() {
 		}
 	}
 
+	// A malformed DEVICES entry is rejected here rather than at the exec
+	// boundary: hostcmd would refuse it once per drive per poll tick forever,
+	// and the drive it names would simply never appear in the API. A typo in
+	// this variable is a config error, so fail fast and say which entry.
 	var allowlist []string
+	var badDevices []string
 	if s := os.Getenv("DEVICES"); s != "" {
 		for _, d := range strings.Split(s, ",") {
-			if d = strings.TrimSpace(d); d != "" {
-				allowlist = append(allowlist, d)
+			if d = strings.TrimSpace(d); d == "" {
+				continue
 			}
+			if err := hostcmd.ValidateDevice(d); err != nil {
+				badDevices = append(badDevices, d)
+				continue
+			}
+			allowlist = append(allowlist, d)
 		}
+	}
+	if len(badDevices) > 0 {
+		log.Error("DEVICES contains entries that are not usable device paths — "+
+			"expected absolute paths under /dev (e.g. /dev/sda or /dev/disk/by-id/…)",
+			"entries", badDevices)
+		logCloser.Close()
+		os.Exit(1)
 	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
@@ -76,12 +95,25 @@ func main() {
 	// poll path. Pool changes while the probe runs are unsupported: stale
 	// state fails naturally (smartctl errors, dead watch paths) — restart the
 	// app after changing pools.
-	pools := drives.DiscoverPools()
+	pools, discoveryErr := drives.DiscoverPools()
+	if discoveryErr != nil {
+		// blkid could not be run at all. That is not "no pools found" — and
+		// saying so would send the operator to check their ZFS import when the
+		// real fault is the container profile or the host image.
+		log.Error(hostFaultMessage(discoveryErr), "err", discoveryErr)
+	}
 	if len(pools) == 0 && len(allowlist) == 0 {
-		log.Error("no ZFS member devices found at startup and no DEVICES allowlist set — restart the probe once pools are imported")
+		if discoveryErr != nil {
+			log.Error("pool discovery could not run and no DEVICES allowlist is set — cannot continue")
+		} else {
+			log.Error("no ZFS member devices found at startup and no DEVICES allowlist set — restart the probe once pools are imported")
+		}
 		logCloser.Close()
 		os.Exit(1)
 	}
+	// Map stable device names (/dev/disk/by-id/…) onto the kernel names blkid
+	// reports, so an allowlisted drive still carries its pool in the API.
+	drives.ResolveAllowlistPools(pools, allowlist)
 	datasets := drives.DiscoverDatasets(pools)
 	poolNames := drives.PoolNames(pools)
 	log.Info("pool discovery complete (startup only)", "pools", poolNames, "member_devices", len(pools), "datasets", len(datasets))
@@ -138,6 +170,23 @@ func main() {
 	}
 
 	log.Info("probe stopped")
+}
+
+// hostFaultMessage turns a failed host command into an operator-facing
+// diagnosis. The two deployment faults have opposite remediations, and neither
+// of them is "your pools aren't imported" — which is what an unclassified
+// discovery failure looks like if it is only ever reported as an empty result.
+func hostFaultMessage(err error) string {
+	switch {
+	case errors.Is(err, hostcmd.ErrHostNamespace):
+		return "cannot enter the host mount namespace — the probe needs pid:host and CAP_SYS_ADMIN " +
+			"(see infra/docker-compose.yml); every host command will fail until that is fixed"
+	case errors.Is(err, hostcmd.ErrHostBinaryNotFound):
+		return "a host binary the probe depends on is missing — the host must provide " +
+			"blkid, zfs, zpool, hdparm and journalctl (only smartctl ships in the image)"
+	default:
+		return "pool discovery failed"
+	}
 }
 
 func envOr(key, fallback string) string {

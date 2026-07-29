@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"log/slog"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -35,18 +37,65 @@ type zfsDataset struct {
 // discovery is intentionally run once at probe startup and never again. Pool
 // topology changes while the probe is running are unsupported — restart the
 // app after importing, exporting, or reshaping pools.
-func DiscoverPools() map[string]string {
+//
+// A non-nil error means blkid could not be run at all — distinct from an empty
+// map, which means it ran and found no ZFS members. The caller must keep those
+// apart: they have opposite remediations, and the error may carry
+// hostcmd.ErrHostNamespace / hostcmd.ErrHostBinaryNotFound, in which case every
+// other host command is failing too.
+func DiscoverPools() (map[string]string, error) {
 	out, err := hostcmd.Blkid()
 	if err != nil {
-		slog.Warn("blkid failed — pool discovery unavailable", "err", err)
-		return nil
+		return nil, fmt.Errorf("blkid: %w", err)
 	}
 	if len(out) == 0 {
-		return nil
+		return nil, nil
 	}
 	result := parseBlkidOutput(out)
 	slog.Debug("discovered ZFS pools", "count", len(result))
-	return result
+	return result, nil
+}
+
+// ResolveAllowlistPools extends pools in place so that each allowlist entry is
+// a key mapping to the pool it belongs to.
+//
+// pools is keyed by the kernel names blkid reports (/dev/sda). A DEVICES entry
+// may instead be one of the kernel's stable symlinks — /dev/disk/by-id/… is
+// the form the docs recommend, because kernel names shuffle across reboots —
+// and a symlink never matches a blkid key. Without this, every drive named that
+// way reports an empty pool on GET /drives while looking otherwise healthy.
+//
+// The alias is added under the entry as configured, so the operator's chosen
+// name is what the API keeps reporting. Best effort: an entry that doesn't
+// resolve, or resolves to something blkid never saw, is left as-is.
+func ResolveAllowlistPools(pools map[string]string, allowlist []string) {
+	if len(pools) == 0 {
+		return
+	}
+	for _, entry := range allowlist {
+		if _, ok := pools[entry]; ok {
+			continue
+		}
+		node, err := filepath.EvalSymlinks(entry)
+		if err != nil {
+			slog.Debug("allowlist device did not resolve — pool association unavailable",
+				"device", entry, "err", err)
+			continue
+		}
+		// blkid keys whole disks (parentDevice is applied to its output), but a
+		// by-id symlink may point at either the disk or one of its partitions.
+		pool, ok := pools[node]
+		if !ok {
+			pool, ok = pools[parentDevice(node)]
+		}
+		if !ok {
+			slog.Debug("allowlist device is not a known pool member",
+				"device", entry, "resolved", node)
+			continue
+		}
+		pools[entry] = pool
+		slog.Debug("resolved allowlist device to pool", "device", entry, "resolved", node, "pool", pool)
+	}
 }
 
 // DiscoverDatasets returns the live `mountpoint → dataset` table for the

@@ -53,7 +53,12 @@ func (s *Sensor) sample() {
 	for _, pool := range s.poolsFn() {
 		out, err := s.statusFn(pool)
 		if err != nil {
-			s.log.Debug("zpool status failed", "pool", pool, "err", err)
+			// Warn, not Debug: this sensor going quiet is indistinguishable
+			// from "no scrub running", so a persistently failing zpool must be
+			// visible at the default log level. Identical repeats collapse via
+			// logthrottle rather than flooding the sample loop.
+			s.log.Warn("zpool status failed — scrub/resilver/trim detection unavailable for this pool",
+				"pool", pool, "err", err)
 			continue
 		}
 		for _, kind := range parseScanState(out) {

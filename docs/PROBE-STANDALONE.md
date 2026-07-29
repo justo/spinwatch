@@ -52,7 +52,7 @@ docker compose -f docker-compose.probe.yml logs -f
 |---|---|---|
 | `API_KEY` | *(none)* | Required. Requests without this key get 401. |
 | `PROBE_PORT` | `7072` | Host port to expose the API on. |
-| `DEVICES` | *(auto)* | Comma-separated device allowlist, e.g. `/dev/sda,/dev/sdb`. If unset, uses all ZFS pool members. |
+| `DEVICES` | *(auto)* | Comma-separated device allowlist, e.g. `/dev/sda,/dev/sdb`. Stable names under `/dev/disk/by-id/` are also accepted and preferred — kernel names can shuffle across reboots. Entries are validated at startup; a malformed one stops the probe with the offending value in the log. If unset, uses all ZFS pool members. |
 | `LOG_LEVEL` | `info` | Set to `debug` for verbose output. |
 
 Set variables in the shell or in a `.env` file in the same directory.
@@ -82,6 +82,8 @@ curl -H "Authorization: Bearer mypassword" http://<nas-ip>:7072/drives
 ## Notes
 
 - The probe needs `CAP_SYS_ADMIN` + `CAP_SYS_RAWIO`, `pid: host`, and access to `/dev` and `/mnt`. The compose file sets all of these.
+- The **host** must provide `zfs`, `zpool`, `blkid`, `hdparm`, and `journalctl` — the probe runs them via `nsenter` into PID 1's mount namespace rather than bundling its own copies, so the ZFS userland always matches the host's kernel module. Any TrueNAS SCALE install has all of these. Only `smartctl` is bundled in the image (a newer version than TrueNAS ships, for granular power-state detection).
 - If `DEVICES` is not set, the probe calls `blkid` and `zfs list` to discover pool members. This requires the drives to already be imported into a pool.
+- If the probe logs `cannot enter the host mount namespace`, it is missing `pid: host` or `CAP_SYS_ADMIN` — *every* host command is failing, not just the one in the message. `a host binary the probe depends on is missing` means the opposite: the namespace is reachable but the host doesn't ship the tool. Neither means "your pools aren't imported."
 - The `/health` endpoint is always unauthenticated — useful for a quick liveness check without credentials.
 - If the Docker socket (`/var/run/docker.sock`) is present, the probe resolves container names in event attribution. It is mounted read-only.
