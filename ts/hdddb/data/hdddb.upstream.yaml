@@ -3,7 +3,7 @@
 # smartmontools drivedb.h is GPL-2.0-or-later; SpinWatch is GPL-3.0-or-later (compatible).
 # Imported fields: `name` (modelfamily) + `match` (modelregexp), in upstream order,
 # HDD entries only. Power-state data lives in hdddb.curated.yaml. Regenerate with
-# `task hdddb:sync`. Pinned upstream version is recorded in data/drivedb.lock.
+# `task hdddb:sync`.
 # Upstream drivedb.h version: 7.5
 
 - name: HP 1TB SATA disk GB1000EAFJL
