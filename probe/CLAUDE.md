@@ -20,7 +20,8 @@ go build ./cmd
 | `internal/zfs/` | ZFS maintenance sensor — samples `zpool status` for scrub/resilver/trim |
 | `internal/txg/` | ZFS txg sync sensor — samples `/proc/spl/kstat/zfs/<pool>/txgs` for dirty-data flushes |
 | `internal/journal/` | On-demand journald correlation — host-daemon wake sources (smartd, middlewared, zed, …) |
-| `internal/server/server.go` | HTTP API over Unix socket |
+| `internal/preflight/` | Startup host-compatibility checks (#33) — binaries present, versions at their floors (`zfs` ≥ 2.3.0, `smartctl` ≥ 7.5), fanotify actually permitted, capabilities + mounts granted. Everything is injected via `Deps`, so it unit-tests with no host binaries and no privileges. Any `fail` puts the probe in diagnostic mode; version banners that won't parse are `warn`, never `fail` |
+| `internal/server/server.go` | HTTP API over Unix socket. `SetPreflight` attaches the report: a failing one gates every functional route behind 503 while `/health`, `/diagnostics` and `/loglevel` keep serving. `/health` carries only `compat.{ok,warn}` — it is unauthenticated, so detail lives behind auth on `/diagnostics` |
 
 ## Environment variables
 

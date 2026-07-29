@@ -103,6 +103,26 @@ export type DaemonStatus = {
 	fatrace_paths: string[] | null | undefined;
 };
 
+// One host-dependency check from the probe's startup preflight (#33).
+export type CompatCheck = {
+	name: string; // "zfs", "fanotify", "capabilities", "mount /dev", …
+	required: string; // ">=2.3.0", "present", "CAP_SYS_ADMIN + CAP_SYS_RAWIO"
+	found: string; // "2.2.2", "" (not found), "denied"
+	status: 'ok' | 'warn' | 'fail';
+	detail: string; // operator-facing message, already carries the remediation
+};
+
+// The probe's host-compatibility verdict.
+//
+// `ok: null` means no verdict yet — the poll loop hasn't completed a tick, or
+// the probe predates #33. That must read as "unknown" and change nothing.
+// `ok: false` means the probe is in diagnostic mode: up and answering /health,
+// but recording nothing, so the dashboard has nothing truthful to show.
+export type ProbeCompat = {
+	ok: boolean | null;
+	checks: CompatCheck[];
+};
+
 // A daemon coverage session — one poll-loop lifetime. The timeline uses these to
 // render real downtime as gaps instead of extending the last state across it.
 // effective_end = ended_at ?? last_seen_at (graceful stop vs. hard kill).
@@ -259,6 +279,7 @@ export const api = {
 	getStats: () => request<Stats>('/api/stats'),
 	getWakeCauses: (range: string) => request<WakeCause[]>(`/api/stats/causes?range=${range}`),
 	getDaemonStatus: () => request<DaemonStatus>('/api/daemon'),
+	getProbeCompat: () => request<ProbeCompat>('/api/compat'),
 	getConfig: () => request<Record<string, string>>('/api/config'),
 	patchConfig: (patch: Record<string, string>) =>
 		request<{ ok: boolean }>('/api/config', {

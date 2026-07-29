@@ -6,13 +6,14 @@
 //   1. start the alert-engine schedule (independent of probe readiness — #124)
 //   2. wait for probe to be reachable (exponential backoff)
 //   3. fetch watch_paths from /health (used for fanotify attribution queries)
-//   4. tick loop: GET /drives → registerDisk → detect transitions → write to DB
+//   4. tick loop: GET /health → stamp contact → GET /drives → registerDisk →
+//      detect transitions → write to DB
 //   5. heartbeat loop: stamp daemon_status.last_ping at ping_interval_seconds
 //   6. on stop(): clear all timers; in-flight requests are aborted
 
 import type { Database } from 'bun:sqlite';
 import type { EventStream } from '../stream';
-import type { ProbeClient, Drive } from './probe-client';
+import type { ProbeClient, Drive, ProbeHealth, CompatCheck } from './probe-client';
 import { StateTracker, isSleep, type Transition } from './state-machine';
 import { buildAttributions, selectPrimary } from './attribution';
 import { buildZfsAttributions } from './attribution/causes/zfs';
@@ -110,6 +111,9 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const attributionHealth = createAttributionHealth(opts.db);
 	// One-shot guard so an older probe without GET /pools doesn't warn every tick.
 	let poolsFetchWarned = false;
+	// Latched so a probe stuck in diagnostic mode logs once, not once per tick.
+	// Reset when compat recovers, so a later relapse is logged again.
+	let compatWarned = false;
 	let stopped = false;
 	let watchPaths: string[] = [];
 	let mountTable: Record<string, string> = {};
@@ -321,16 +325,91 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	// when the probe is unreachable — alert evaluation is not part of the tick;
 	// it runs on its own schedule (scheduleAlerts) precisely so probe outages
 	// can't starve it (#124).
+	// recordCompat persists the probe's preflight verdict and returns whether the
+	// tick should continue into the functional endpoints.
+	//
+	// The check list is only fetched when the verdict is bad: /diagnostics is
+	// authenticated and carries the full report, and there is nothing to render
+	// from it while everything passes.
+	const recordCompat = async (health: ProbeHealth): Promise<boolean> => {
+		const setConfig = (key: string, value: string) => {
+			opts.db
+				.prepare(`
+          INSERT INTO config (key, value, updated_at)
+          VALUES (?, ?, unixepoch())
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+        `)
+				.run(key, value);
+		};
+
+		try {
+			// A probe predating #33 sends no compat block. That is "no verdict",
+			// not "failing" — clear the keys so no rule fires and no stale
+			// diagnostics view lingers after a downgrade.
+			if (!health.compat) {
+				opts.db.prepare(`DELETE FROM config WHERE key IN ('probe_compat_ok', 'probe_compat_checks')`).run();
+				compatWarned = false;
+				return true;
+			}
+
+			setConfig('probe_compat_ok', health.compat.ok ? '1' : '0');
+
+			// Clean report: nothing to render, so skip the authenticated fetch.
+			if (health.compat.ok && !health.compat.warn) {
+				setConfig('probe_compat_checks', '[]');
+				compatWarned = false;
+				return true;
+			}
+
+			let checks: CompatCheck[] = [];
+			try {
+				checks = (await opts.probe.diagnostics(ac.signal)).checks ?? [];
+			} catch (e) {
+				// Keep the verdict even without the detail — "something core is
+				// broken" is still the right thing to alert on and render.
+				if (!ac.signal.aborted) {
+					log.warn('probe /diagnostics failed; compat detail unavailable', { err: errString(e) });
+				}
+			}
+			setConfig('probe_compat_checks', JSON.stringify(checks));
+
+			// Degraded but usable: record the detail, then poll as normal.
+			if (health.compat.ok) {
+				compatWarned = false;
+				return true;
+			}
+
+			if (!compatWarned) {
+				compatWarned = true;
+				log.error('probe is in diagnostic mode; drive polling is suspended', {
+					failed: checks.filter(c => c.status === 'fail').map(c => c.name),
+				});
+			}
+			return false;
+		} catch (e) {
+			log.warn('failed to record probe compat state', { err: errString(e) });
+			// Unknown state: don't block the tick on a bookkeeping failure.
+			return true;
+		}
+	};
+
 	const tick = async () => {
 		if (stopped) return;
 		const cfg = readConfig(opts.db);
 
-		let drives: Drive[];
+		// /health first, before /drives. Contact is stamped from *this* call, not
+		// from /drives, and the ordering is load-bearing (#33): a probe in
+		// diagnostic mode answers /health but 503s /drives. Stamping from /drives
+		// would let probe_last_contact go stale on a probe that is demonstrably
+		// up — firing probe_unreachable (wrong diagnosis) while suppressing
+		// probe_incompatible (right diagnosis) via probeContactIsFresh. Exactly
+		// inverted from what the operator needs.
+		let health: ProbeHealth;
 		try {
-			drives = await opts.probe.drives(ac.signal);
+			health = await opts.probe.health(ac.signal);
 		} catch (e) {
 			if (!ac.signal.aborted) {
-				log.warn('probe /drives failed; skipping poll', { err: errString(e) });
+				log.warn('probe /health failed; skipping poll', { err: errString(e) });
 			}
 			return;
 		}
@@ -347,6 +426,23 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				.run(String(Math.floor(Date.now() / 1000)));
 		} catch (e) {
 			log.warn('failed to stamp probe contact', { err: errString(e) });
+		}
+
+		// A probe that failed preflight serves 503 on every functional endpoint.
+		// Polling them anyway would log a failure per endpoint per tick and record
+		// nothing; the compat state persisted here is what probe_incompatible and
+		// the frontend diagnostics view read instead.
+		const compatOk = await recordCompat(health);
+		if (!compatOk) return;
+
+		let drives: Drive[];
+		try {
+			drives = await opts.probe.drives(ac.signal);
+		} catch (e) {
+			if (!ac.signal.aborted) {
+				log.warn('probe /drives failed; skipping poll', { err: errString(e) });
+			}
+			return;
 		}
 
 		// Pool health for the pool_health rule (#126). Best-effort: a probe
@@ -602,13 +698,19 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	return { stop, started };
 }
 
-// waitForProbe polls /drives until it succeeds, using exponential backoff
+// waitForProbe polls /health until it succeeds, using exponential backoff
 // capped at 30s. Returns when the probe is reachable or when ctx is aborted.
+//
+// /health, not /drives: readiness means "the probe is answering", and a probe in
+// diagnostic mode answers /health while 503ing everything else (#33). Waiting on
+// /drives would spin here forever against a probe that is up and has a precise
+// explanation to give — the loop would never start, so the compat state would
+// never be recorded and the UI could never show why.
 async function waitForProbe(probe: ProbeClient, signal: AbortSignal, log: Logger): Promise<void> {
 	let backoff = PROBE_READY_MIN_BACKOFF_MS;
 	while (!signal.aborted) {
 		try {
-			await probe.drives(signal);
+			await probe.health(signal);
 			log.info('probe ready', { transport: probe.describe() });
 			return;
 		} catch (e) {

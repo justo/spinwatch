@@ -682,12 +682,17 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"dropped_events":        s.buf.Dropped(),
 		"monitored_devices":     devices,
 	}
-	// Deliberately just the boolean. /health is exempt from authMiddleware so
+	// Deliberately just two booleans. /health is exempt from authMiddleware so
 	// liveness probes work without credentials, and on DEBUG_PORT that is over
 	// TCP — host binary names, versions and raw stderr belong behind auth on
-	// /diagnostics, not here. Omitted entirely when preflight never ran.
+	// /diagnostics, not here. "warn" is what tells a caller a passing report is
+	// still worth fetching in full; without it a degraded probe is
+	// indistinguishable from a clean one out here. Omitted when preflight never ran.
 	if s.compat != nil {
-		body["compat"] = map[string]any{"ok": s.compat.OK}
+		body["compat"] = map[string]any{
+			"ok":   s.compat.OK,
+			"warn": s.compat.HasWarnings(),
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")

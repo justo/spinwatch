@@ -85,6 +85,21 @@ func (r Report) Failures() []string {
 	return names
 }
 
+// HasWarnings reports whether any check is degraded but non-fatal.
+//
+// Surfaced alongside OK on /health so the web service knows a warn-only report
+// is worth fetching in full. Without it, a report that is OK but degraded looks
+// identical to a clean one on the unauthenticated endpoint, and the operator
+// never learns that (say) journalctl is missing and wake attribution is blind.
+func (r Report) HasWarnings() bool {
+	for _, c := range r.Checks {
+		if c.Status == StatusWarn {
+			return true
+		}
+	}
+	return false
+}
+
 // Deps are the probe's dependencies on the outside world. Every one is a
 // function so tests can supply canned banners and errors; the zero value of a
 // getter is treated as "unavailable" rather than panicking.

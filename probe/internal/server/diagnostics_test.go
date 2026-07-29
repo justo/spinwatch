@@ -145,8 +145,13 @@ func TestHealth_CompatCarriesOnlyTheBoolean(t *testing.T) {
 	if !ok {
 		t.Fatalf("compat = %v, want an object", body["compat"])
 	}
-	if len(compat) != 1 {
-		t.Errorf("compat has %d keys (%v), want exactly one: ok", len(compat), compat)
+	if len(compat) != 2 {
+		t.Errorf("compat has %d keys (%v), want exactly two: ok, warn", len(compat), compat)
+	}
+	for _, key := range []string{"ok", "warn"} {
+		if _, isBool := compat[key].(bool); !isBool {
+			t.Errorf("compat.%s = %v, want a bool", key, compat[key])
+		}
 	}
 	if _, exists := compat["checks"]; exists {
 		t.Error("compat must not carry the check list on the unauthenticated endpoint")
@@ -228,5 +233,39 @@ func TestNoPreflight_BehavesAsBefore(t *testing.T) {
 	mustDecodeJSON(t, doGet(t, s.Handler(), "/health"), &body)
 	if _, exists := body["compat"]; exists {
 		t.Error("compat must be absent when preflight never ran")
+	}
+}
+
+// A report that passes but is degraded must be distinguishable on /health, or
+// the web service never learns to fetch the detail and the operator never hears
+// that (say) journalctl is missing.
+func TestHealth_WarnOnlyReportIsVisible(t *testing.T) {
+	s := buildServer(defaultOpts())
+	s.SetPreflight(preflight.Report{
+		OK: true,
+		Checks: []preflight.Check{
+			{Name: "zfs", Status: preflight.StatusOK},
+			{Name: "journalctl", Status: preflight.StatusWarn, Detail: "the host does not provide journalctl"},
+		},
+	})
+
+	var body struct {
+		Compat struct {
+			OK   bool `json:"ok"`
+			Warn bool `json:"warn"`
+		} `json:"compat"`
+	}
+	mustDecodeJSON(t, doGet(t, s.Handler(), "/health"), &body)
+
+	if !body.Compat.OK {
+		t.Error("a warn-only report is still OK")
+	}
+	if !body.Compat.Warn {
+		t.Error("compat.warn should be true when a check is degraded")
+	}
+
+	// …and it must not gate anything.
+	if w := doGet(t, s.Handler(), "/drives"); w.Code != http.StatusOK {
+		t.Errorf("/drives = %d, want 200 — warnings do not gate", w.Code)
 	}
 }
