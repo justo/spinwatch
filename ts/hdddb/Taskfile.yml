@@ -26,7 +26,7 @@ tasks:
       - bun scripts/analyze-upstream.ts
 
   sync:
-    desc: Regenerate data/hdddb.upstream.yaml + data/drivedb.lock from upstream drivedb.h (pass --drivedb-path <file>)
+    desc: Regenerate data/hdddb.upstream.yaml from upstream drivedb.h (pass --drivedb-path <file>)
     dir: ts/hdddb
     cmds:
       - bun scripts/sync-upstream.ts {{.CLI_ARGS}}
