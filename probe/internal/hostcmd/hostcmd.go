@@ -83,7 +83,11 @@ var devicePattern = regexp.MustCompile(`^/dev/[A-Za-z0-9][A-Za-z0-9_.:+-]*(?:/[A
 // also guarantees a pool name can never be parsed as a flag.
 var poolPattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_.:-]*$`)
 
-func validDevice(device string) error {
+// ValidateDevice reports whether device is a path this package is willing to
+// hand to a host binary running as host root. Exported so a DEVICES allowlist
+// can be rejected once at startup: without that, a malformed entry is caught
+// here on every poll tick instead, and the drive it names just never appears.
+func ValidateDevice(device string) error {
 	if !devicePattern.MatchString(device) {
 		return fmt.Errorf("invalid device path %q", device)
 	}
@@ -128,6 +132,22 @@ var (
 	ErrHostNamespace = errors.New("cannot enter host mount namespace")
 )
 
+// nsenterDiagnostic returns the detail from the first line nsenter itself
+// emitted — one *prefixed* with "nsenter: ".
+//
+// Matching per line and by prefix, rather than searching the whole blob for the
+// substring, is what keeps a target binary that happens to mention nsenter in
+// its own output from being relabelled as a deployment fault. That matters most
+// on the runHostCombined path, where the target's stdout is folded in as well.
+func nsenterDiagnostic(msg string) (string, bool) {
+	for _, line := range strings.Split(msg, "\n") {
+		if rest, found := strings.CutPrefix(strings.TrimSpace(line), "nsenter: "); found {
+			return strings.TrimSpace(rest), true
+		}
+	}
+	return "", false
+}
+
 // classifyHostErr turns a failed nsenter invocation into an actionable error.
 //
 // nsenter prefixes its own diagnostics with "nsenter: " and exits 127 when it
@@ -149,8 +169,7 @@ func classifyHostErr(name string, err error, stderr []byte) error {
 	if len(exitErr.Stderr) > 0 {
 		msg = strings.TrimSpace(string(exitErr.Stderr))
 	}
-	if _, rest, found := strings.Cut(msg, "nsenter: "); found {
-		detail := strings.TrimSpace(rest)
+	if detail, found := nsenterDiagnostic(msg); found {
 		switch {
 		case strings.Contains(detail, "/proc/1/ns"):
 			return fmt.Errorf("%w (probe needs pid:host and CAP_SYS_ADMIN; all host commands will fail): %s",
@@ -228,7 +247,7 @@ func journalctlCmd(since, until time.Time) *exec.Cmd {
 // themselves (see drives.State / drives.Inventory). A non-nil err means the
 // binary could not be run at all; in that case exitCode is 0.
 func SmartctlInfo(device string) (out []byte, exitCode int, err error) {
-	if err := validDevice(device); err != nil {
+	if err := ValidateDevice(device); err != nil {
 		return nil, 0, err
 	}
 	out, err = smartctlInfoCmd(device).Output()
@@ -250,7 +269,7 @@ func SmartctlInfo(device string) (out []byte, exitCode int, err error) {
 // read-only. Deploying without CAP_SYS_RAWIO makes the probe provably unable
 // to change drive state (the kernel refuses this call).
 func HdparmStandby(device string) ([]byte, error) {
-	if err := validDevice(device); err != nil {
+	if err := ValidateDevice(device); err != nil {
 		return nil, err
 	}
 	return runHostCombined("hdparm", hdparmStandbyCmd(device))

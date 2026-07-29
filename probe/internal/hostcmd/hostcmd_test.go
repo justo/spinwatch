@@ -83,6 +83,25 @@ func TestClassifyHostErr(t *testing.T) {
 			code:   1,
 			want:   nil,
 		},
+		{
+			// "nsenter: " appears, but as a substring mid-line rather than the
+			// prefix nsenter actually writes. Searching the whole blob for the
+			// substring would turn this real target failure into a deployment
+			// fault; only a line-leading match counts.
+			name:   "target failure that merely mentions nsenter passes through",
+			stderr: "zpool: cannot open '/dev/zfs': try running under nsenter: not permitted",
+			code:   1,
+			want:   nil,
+		},
+		{
+			// Real nsenter diagnostics are not always the first line — on the
+			// CombinedOutput path the target's own output precedes them.
+			name:    "nsenter diagnostic on a later line is still found",
+			stderr:  "warning from the target binary\nnsenter: failed to execute zfs: No such file or directory",
+			code:    127,
+			want:    ErrHostBinaryNotFound,
+			wantMsg: `the host must provide "zfs"`,
+		},
 	}
 
 	for _, tc := range cases {
@@ -222,8 +241,8 @@ func TestDeviceValidation(t *testing.T) {
 		"/dev/mapper/luks-abc",
 	}
 	for _, d := range valid {
-		if err := validDevice(d); err != nil {
-			t.Errorf("validDevice(%q) = %v, want nil", d, err)
+		if err := ValidateDevice(d); err != nil {
+			t.Errorf("ValidateDevice(%q) = %v, want nil", d, err)
 		}
 	}
 
@@ -233,8 +252,8 @@ func TestDeviceValidation(t *testing.T) {
 		"/dev/-y", "/dev/disk/-y", "/dev/sda;rm", "/dev/sda$(rm)", "//dev/sda",
 	}
 	for _, d := range invalid {
-		if err := validDevice(d); err == nil {
-			t.Errorf("validDevice(%q) = nil, want error", d)
+		if err := ValidateDevice(d); err == nil {
+			t.Errorf("ValidateDevice(%q) = nil, want error", d)
 		}
 	}
 

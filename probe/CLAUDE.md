@@ -11,7 +11,7 @@ go build ./cmd
 |---|---|
 | `internal/hostcmd/hostcmd.go` | **Only** package allowed to run external binaries (smartctl, hdparm, blkid, zfs, zpool, journalctl). `os/exec` is banned everywhere else — `internal/hostcmd/boundary_test.go` fails CI if any other package imports it. fanotify syscalls are the one documented exception, in `events/capture/fanotify_linux.go`. All binaries except smartctl are the **host's**, run via `nsenter` into PID 1's mount namespace — zfs/zpool must match the host's zfs.ko, so the image doesn't bundle them (#147). smartctl is bundled (needs ≥ 7.5 for `power_mode.name`, newer than TrueNAS ships). Since nsenter is always present, a missing host binary arrives as an ExitError, not `exec.ErrNotFound` — wrappers classify it into `ErrHostBinaryNotFound` / `ErrHostNamespace` (match with `errors.Is`); never discard these silently |
 | `internal/drives/smartctl.go` | smartctl wrapper — State(), Inventory() |
-| `internal/drives/pool.go` | blkid + zfs mount — DiscoverPools(), DiscoverDatasets() (mountpoint→dataset), PoolNames(). Run once at startup only (blkid raw-probes every block device); pool changes require an app restart |
+| `internal/drives/pool.go` | blkid + zfs mount — DiscoverPools(), DiscoverDatasets() (mountpoint→dataset), PoolNames(), ResolveAllowlistPools(). Run once at startup only (blkid raw-probes every block device); pool changes require an app restart. DiscoverPools returns an error distinct from an empty map — "blkid could not run" and "no ZFS members exist" have opposite remediations, so main.go must never collapse them. ResolveAllowlistPools aliases stable `/dev/disk/by-id/…` DEVICES entries onto the kernel names blkid keys by, or those drives report an empty pool |
 | `internal/events/buffer.go` | Sliding event window (fixed-capacity circular buffer) + Event shape |
 | `internal/events/capture/fanotify_linux.go` | fanotify listener (CAP_SYS_ADMIN); runner.go holds the mount table |
 | `internal/events/attribution/attribution.go` | Attribute(pid) → full process identity |
@@ -28,7 +28,7 @@ go build ./cmd
 |---|---|---|
 | `SOCKET_PATH` | `/run/spinwatch/probe.sock` | Unix socket path |
 | `EVENT_BUFFER_CAPACITY` | `10000` | Circular buffer size |
-| `DEVICES` | — | Optional comma-separated allowlist |
+| `DEVICES` | — | Optional comma-separated allowlist. Entries are validated at startup (`hostcmd.ValidateDevice`) and a malformed one is fatal — otherwise it fails silently once per drive per poll tick forever. `/dev/disk/by-id/…` is accepted and preferred |
 | `DEBUG_PORT` | — | Also serve full API on TCP if set |
 | `API_KEY` | — | Required on TCP port (Bearer / X-API-Key); /health exempt |
 | `LOG_LEVEL` | `info` | Initial level only; change at runtime via `POST /loglevel?level=…`. Set `debug` for per-event detail |
