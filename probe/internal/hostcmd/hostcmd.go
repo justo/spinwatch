@@ -16,6 +16,11 @@
 //	zpool       read pool maintenance + health state                      ZpoolStatus    host
 //	journalctl  read host journal entries in a time window                Journalctl     host
 //
+// Each also has a version probe (ZfsVersion, BlkidVersion, …) used once at
+// startup by internal/preflight. They print a banner and exit, touching no
+// device — note `blkid -V` rather than plain `blkid`, which raw-probes every
+// block device and must stay off the startup path.
+//
 // Host binaries run via `nsenter --target 1 --mount` — the host's own binary in
 // the host's mount namespace (see hostCommand). This matters most for zfs/zpool:
 // they are userland front-ends to the host's zfs.ko kernel module, and only the
@@ -234,6 +239,20 @@ func journalctlCmd(since, until time.Time) *exec.Cmd {
 	)
 }
 
+// Version-probe builders. Every one of these prints a version string and exits
+// — none of them touch a device. blkid in particular is safe to call this way
+// on a poll-free startup path: `blkid -V` prints its version and exits without
+// the raw block-device probing that makes plain `blkid` a startup-only call.
+
+func zfsVersionCmd() *exec.Cmd    { return hostCommand("zfs", "version") }
+func zpoolVersionCmd() *exec.Cmd  { return hostCommand("zpool", "version") }
+func blkidVersionCmd() *exec.Cmd  { return hostCommand("blkid", "-V") }
+func hdparmVersionCmd() *exec.Cmd { return hostCommand("hdparm", "-V") }
+func journalctlVersionCmd() *exec.Cmd {
+	return hostCommand("journalctl", "--version")
+}
+func smartctlVersionCmd() *exec.Cmd { return exec.Command("smartctl", "--version") }
+
 // SmartctlInfo runs (bundled binary, not the host's — see package doc):
 //
 //	smartctl --json --nocheck=standby --device=sat --info <device>
@@ -314,3 +333,29 @@ func ZpoolStatus(pool string) ([]byte, error) {
 func Journalctl(since, until time.Time) ([]byte, error) {
 	return runHost("journalctl", journalctlCmd(since, until))
 }
+
+// Version probes, used by internal/preflight at startup to check that the host
+// provides each tool and at a version the probe can work with.
+//
+// All are read-only, touch no device, and return the tool's raw version banner
+// for the caller to parse — parsing lives in preflight, where it is table-tested
+// against captured output. Output is combined because these tools disagree about
+// whether a version banner is stdout or stderr. A non-nil error carries the
+// usual classification: ErrHostBinaryNotFound means the host lacks the tool,
+// which for the graded-warn tools is a legitimate (non-fatal) answer.
+
+func ZfsVersion() ([]byte, error) { return runHostCombined("zfs", zfsVersionCmd()) }
+
+func ZpoolVersion() ([]byte, error) { return runHostCombined("zpool", zpoolVersionCmd()) }
+
+func BlkidVersion() ([]byte, error) { return runHostCombined("blkid", blkidVersionCmd()) }
+
+func HdparmVersion() ([]byte, error) { return runHostCombined("hdparm", hdparmVersionCmd()) }
+
+func JournalctlVersion() ([]byte, error) {
+	return runHostCombined("journalctl", journalctlVersionCmd())
+}
+
+// SmartctlVersion probes the bundled smartctl, not the host's — a failure here
+// is an image-build regression, not a host problem.
+func SmartctlVersion() ([]byte, error) { return smartctlVersionCmd().CombinedOutput() }

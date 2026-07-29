@@ -211,6 +211,40 @@ func TestArgvContract(t *testing.T) {
 				"--no-pager",
 			},
 		},
+
+		// Version probes. Each must print a banner and exit — in particular
+		// `blkid -V` must never become plain `blkid`, which raw-probes every
+		// block device and would put megabytes of reads on the startup path.
+		{
+			name: "zfs version (host)",
+			cmd:  zfsVersionCmd(),
+			want: []string{"nsenter", "--target", "1", "--mount", "--", "zfs", "version"},
+		},
+		{
+			name: "zpool version (host)",
+			cmd:  zpoolVersionCmd(),
+			want: []string{"nsenter", "--target", "1", "--mount", "--", "zpool", "version"},
+		},
+		{
+			name: "blkid version (host)",
+			cmd:  blkidVersionCmd(),
+			want: []string{"nsenter", "--target", "1", "--mount", "--", "blkid", "-V"},
+		},
+		{
+			name: "hdparm version (host)",
+			cmd:  hdparmVersionCmd(),
+			want: []string{"nsenter", "--target", "1", "--mount", "--", "hdparm", "-V"},
+		},
+		{
+			name: "journalctl version (host)",
+			cmd:  journalctlVersionCmd(),
+			want: []string{"nsenter", "--target", "1", "--mount", "--", "journalctl", "--version"},
+		},
+		{
+			name: "smartctl version (bundled, direct)",
+			cmd:  smartctlVersionCmd(),
+			want: []string{"smartctl", "--version"},
+		},
 	}
 
 	for _, tc := range cases {
