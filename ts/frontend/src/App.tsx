@@ -55,7 +55,7 @@ function AuthenticatedApp() {
 				<Sidebar open={navOpen} onNavigate={() => setNavOpen(false)} />
 				<div className="sw-scrim" onClick={() => setNavOpen(false)} hidden={!navOpen} />
 				<div className="sw-main">
-					<TopBar onMenuToggle={() => setNavOpen(v => !v)} />
+					<TopBar onMenuToggle={() => setNavOpen(v => !v)} diagnostics={incompatible} />
 					<div className="sw-content">
 						{incompatible && <RouteBanner />}
 						<Routes>
