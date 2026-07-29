@@ -9,7 +9,7 @@
 // Usage: bun scripts/sync-upstream.ts [--drivedb-path <path>] [--dry-run]
 
 import { createHash } from 'crypto';
-import { readFileSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { resolve } from 'path';
 import { stringify } from 'yaml';
 import { isHdd, parseUpstreamDb } from './lib/parse-upstream';
@@ -59,14 +59,39 @@ const header = [
 	'',
 ].join('\n');
 
-const lock = {
+const upstreamText = header + stringify(stubs, { lineWidth: 0 });
+
+const lockFields = {
 	source: 'https://github.com/smartmontools/smartmontools/blob/HEAD/drivedb/drivedb.h',
 	version,
 	sha256,
 	hdd_entries: stubs.length,
 	total_entries: allEntries.length,
-	synced_at: new Date().toISOString().slice(0, 10),
 };
+
+// `synced_at` records when the *data* last changed, not when the sync last ran.
+// Stamping it every run would make the lockfile diff on every sync, so the
+// weekly workflow would open a PR containing nothing but a new date. Carry the
+// previous date forward whenever this run reproduces the committed output
+// byte-for-byte; only real upstream changes move it.
+const previousLock = existsSync(LOCK_PATH) ? readFileSync(LOCK_PATH, 'utf8') : null;
+const previousUpstream = existsSync(UPSTREAM_PATH) ? readFileSync(UPSTREAM_PATH, 'utf8') : null;
+
+let previousSyncedAt: string | undefined;
+if (previousLock !== null && previousUpstream === upstreamText) {
+	try {
+		const parsed = JSON.parse(previousLock) as Record<string, unknown>;
+		const { synced_at, ...previousFields } = parsed;
+		if (typeof synced_at === 'string' && JSON.stringify(previousFields) === JSON.stringify(lockFields)) {
+			previousSyncedAt = synced_at;
+		}
+	} catch {
+		// Unparseable lockfile — fall through and rewrite it with today's date.
+	}
+}
+
+const unchanged = previousSyncedAt !== undefined;
+const lock = { ...lockFields, synced_at: previousSyncedAt ?? new Date().toISOString().slice(0, 10) };
 
 // ─── Report ───────────────────────────────────────────────────────────────────
 
@@ -77,8 +102,10 @@ console.log(`sha256:                     ${sha256}`);
 
 if (dryRun) {
 	console.log('\n--dry-run: no files written.');
+} else if (unchanged) {
+	console.log(`\nNo change from the committed dataset — left ${UPSTREAM_PATH} and ${LOCK_PATH} untouched.`);
 } else {
-	writeFileSync(UPSTREAM_PATH, header + stringify(stubs, { lineWidth: 0 }));
+	writeFileSync(UPSTREAM_PATH, upstreamText);
 	writeFileSync(LOCK_PATH, `${JSON.stringify(lock, null, 2)}\n`);
 	console.log(`\nWrote ${UPSTREAM_PATH}`);
 	console.log(`Wrote ${LOCK_PATH}`);
