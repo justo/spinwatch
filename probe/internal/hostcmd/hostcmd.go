@@ -7,14 +7,44 @@
 // place. Every os/exec call in the module lives here and nowhere else; that
 // boundary is enforced by TestNoExecOutsideHostcmd in boundary_test.go.
 //
-// Every binary the probe can run on the host:
+// Every binary the probe can run, and where it comes from:
 //
-//	smartctl    query drive power state + identity (never wakes a drive)  SmartctlInfo
-//	hdparm      force a drive into standby (needs CAP_SYS_RAWIO)          HdparmStandby
-//	blkid       enumerate block-device labels/types                       Blkid
-//	zfs         list mounted datasets                                     ZfsMount
-//	zpool       read pool maintenance + health state                      ZpoolStatus
-//	journalctl  read host journal entries in a time window                Journalctl
+//	smartctl    query drive power state + identity (never wakes a drive)  SmartctlInfo   bundled
+//	hdparm      force a drive into standby (needs CAP_SYS_RAWIO)          HdparmStandby  host
+//	blkid       enumerate block-device labels/types                       Blkid          host
+//	zfs         list mounted datasets                                     ZfsMount       host
+//	zpool       read pool maintenance + health state                      ZpoolStatus    host
+//	journalctl  read host journal entries in a time window                Journalctl     host
+//
+// Host binaries run via `nsenter --target 1 --mount` — the host's own binary in
+// the host's mount namespace (see hostCommand). This matters most for zfs/zpool:
+// they are userland front-ends to the host's zfs.ko kernel module, and only the
+// host's copies are guaranteed compatible with it. Bundling our own userland
+// (from a rolling Alpine base, against a TrueNAS-pinned module) is a version
+// skew waiting to happen, so the image deliberately does not carry zfs or
+// hdparm (#147).
+//
+// smartctl is the deliberate exception: it speaks ATA/SCSI passthrough straight
+// to /dev, is coupled to no host state, and our power-state detection needs
+// smartmontools >= 7.5 (power_mode.name) — newer than TrueNAS ships. So a
+// pinned smartctl is bundled in the image and run directly.
+//
+// Failure contract: because nsenter is always present in the image, a missing
+// host binary no longer surfaces as exec.ErrNotFound — exec succeeds and the
+// failure arrives as an ExitError from nsenter. Host wrappers therefore
+// classify the two deployment faults into sentinel errors callers can match
+// with errors.Is: ErrHostBinaryNotFound (the host lacks the tool) and
+// ErrHostNamespace (no pid:host / CAP_SYS_ADMIN, so every host command is
+// failing). Callers must not discard these silently — a probe that cannot
+// reach the host is not a probe that found nothing.
+//
+// Safety contract: every command here is read-only except HdparmStandby (the
+// deliberate force-standby write path, gated by CAP_SYS_RAWIO). Each wrapper
+// executes a fixed argv template — TestArgvContract pins the exact command
+// lines, so any change to what the probe can run must show up in that test's
+// diff. The only caller-supplied values (device path, pool name) are validated
+// here at the exec boundary so they can never be parsed as flags by a host
+// binary running as host root.
 //
 // One privileged operation necessarily lives outside this package: the fanotify
 // listener in internal/events/capture uses raw CAP_SYS_ADMIN syscalls
@@ -25,11 +55,186 @@ package hostcmd
 
 import (
 	"errors"
+	"fmt"
 	"os/exec"
+	"regexp"
+	"strings"
 	"time"
 )
 
-// SmartctlInfo runs:
+// devicePattern matches the block-device paths the probe manages. It must
+// cover every form a DEVICES allowlist entry can legitimately take, not just
+// the flat kernel names:
+//
+//	/dev/sda, /dev/nvme0n1p1                    kernel names
+//	/dev/disk/by-id/ata-ST4000VN008_ABC123      stable by-id (recommended)
+//	/dev/disk/by-path/pci-0000:00:17.0-ata-1    by-path
+//	/dev/mapper/luks-abc                        device-mapper
+//
+// The guarantee is not "flat path" but "cannot be misread by a host binary":
+// every segment must start alphanumeric, which rules out option-like strings
+// (-y, --flag) and `..` traversal, and the charset excludes whitespace and
+// shell metacharacters. Nesting under /dev is allowed because the kernel's own
+// stable-name symlinks live there.
+var devicePattern = regexp.MustCompile(`^/dev/[A-Za-z0-9][A-Za-z0-9_.:+-]*(?:/[A-Za-z0-9][A-Za-z0-9_.:+-]*)*$`)
+
+// poolPattern matches valid ZFS pool names: ZFS requires them to begin with a
+// letter and allows alphanumerics plus `_ - . :`. The leading-letter anchor
+// also guarantees a pool name can never be parsed as a flag.
+var poolPattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_.:-]*$`)
+
+// ValidateDevice reports whether device is a path this package is willing to
+// hand to a host binary running as host root. Exported so a DEVICES allowlist
+// can be rejected once at startup: without that, a malformed entry is caught
+// here on every poll tick instead, and the drive it names just never appears.
+func ValidateDevice(device string) error {
+	if !devicePattern.MatchString(device) {
+		return fmt.Errorf("invalid device path %q", device)
+	}
+	return nil
+}
+
+func validPool(pool string) error {
+	if !poolPattern.MatchString(pool) {
+		return fmt.Errorf("invalid pool name %q", pool)
+	}
+	return nil
+}
+
+// hostCommand builds an exec.Cmd that runs name in the host's mount namespace:
+//
+//	nsenter --target 1 --mount -- <name> <args...>
+//
+// The probe container runs with pid:host, so PID 1 is the host's init and
+// nsenter (from util-linux, bundled in the image) can enter its mount
+// namespace. There the host's own binary resolves with the host's libraries —
+// guaranteed compatible with the host's kernel modules and services. Every
+// host-provided binary goes through this; only the bundled smartctl runs
+// directly.
+func hostCommand(name string, args ...string) *exec.Cmd {
+	nsenterArgs := append([]string{"--target", "1", "--mount", "--", name}, args...)
+	return exec.Command("nsenter", nsenterArgs...)
+}
+
+// Sentinel errors for the two ways a host command can fail before the target
+// binary ever runs. Both are deployment faults with different remediations, and
+// routing through nsenter is what makes them indistinguishable by exit status
+// alone: nsenter is always present in our image, so exec always succeeds and
+// every failure arrives as an ExitError. Callers (and the preflight check in
+// #33) can match these with errors.Is instead of parsing stderr themselves.
+var (
+	// ErrHostBinaryNotFound means nsenter entered the host namespace but the
+	// host does not provide the requested binary.
+	ErrHostBinaryNotFound = errors.New("host binary not found")
+	// ErrHostNamespace means nsenter could not enter PID 1's mount namespace
+	// at all — the probe is missing pid:host or CAP_SYS_ADMIN, so *every*
+	// host command is failing, not just this one.
+	ErrHostNamespace = errors.New("cannot enter host mount namespace")
+)
+
+// nsenterDiagnostic returns the detail from the first line nsenter itself
+// emitted — one *prefixed* with "nsenter: ".
+//
+// Matching per line and by prefix, rather than searching the whole blob for the
+// substring, is what keeps a target binary that happens to mention nsenter in
+// its own output from being relabelled as a deployment fault. That matters most
+// on the runHostCombined path, where the target's stdout is folded in as well.
+func nsenterDiagnostic(msg string) (string, bool) {
+	for _, line := range strings.Split(msg, "\n") {
+		if rest, found := strings.CutPrefix(strings.TrimSpace(line), "nsenter: "); found {
+			return strings.TrimSpace(rest), true
+		}
+	}
+	return "", false
+}
+
+// classifyHostErr turns a failed nsenter invocation into an actionable error.
+//
+// nsenter prefixes its own diagnostics with "nsenter: " and exits 127 when it
+// cannot exec the target; anything without that prefix came from the target
+// binary itself and is returned unchanged. stderr is passed explicitly because
+// CombinedOutput folds stderr into stdout and leaves ExitError.Stderr empty.
+func classifyHostErr(name string, err error, stderr []byte) error {
+	if err == nil {
+		return nil
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		// nsenter itself could not be run — it ships in the image, so this is
+		// a build regression rather than a host problem.
+		return fmt.Errorf("running nsenter for %q: %w", name, err)
+	}
+
+	msg := strings.TrimSpace(string(stderr))
+	if len(exitErr.Stderr) > 0 {
+		msg = strings.TrimSpace(string(exitErr.Stderr))
+	}
+	if detail, found := nsenterDiagnostic(msg); found {
+		switch {
+		case strings.Contains(detail, "/proc/1/ns"):
+			return fmt.Errorf("%w (probe needs pid:host and CAP_SYS_ADMIN; all host commands will fail): %s",
+				ErrHostNamespace, detail)
+		case strings.Contains(detail, "failed to execute"), exitErr.ExitCode() == 127:
+			return fmt.Errorf("%w: the host must provide %q: %s", ErrHostBinaryNotFound, name, detail)
+		}
+		return fmt.Errorf("nsenter failed running %q: %s", name, detail)
+	}
+	return err
+}
+
+// runHost runs a host command, capturing stdout and classifying nsenter-level
+// failures. Use for commands whose stdout is parsed.
+func runHost(name string, cmd *exec.Cmd) ([]byte, error) {
+	out, err := cmd.Output()
+	return out, classifyHostErr(name, err, nil)
+}
+
+// runHostCombined runs a host command with stdout and stderr merged. Use where
+// the target binary writes meaningful output to stderr.
+func runHostCombined(name string, cmd *exec.Cmd) ([]byte, error) {
+	out, err := cmd.CombinedOutput()
+	return out, classifyHostErr(name, err, out)
+}
+
+// Command builders. Each returns the fixed argv for one host operation;
+// TestArgvContract pins their exact output. Wrappers below add validation and
+// execution — new commands must be added as builders so the contract test
+// sees them.
+
+func smartctlInfoCmd(device string) *exec.Cmd {
+	return exec.Command("smartctl", "--json", "--nocheck=standby", "--device=sat", "--info", device)
+}
+
+func hdparmStandbyCmd(device string) *exec.Cmd {
+	return hostCommand("hdparm", "-y", device)
+}
+
+func blkidCmd() *exec.Cmd {
+	return hostCommand("blkid", "-o", "export")
+}
+
+func zfsMountCmd() *exec.Cmd {
+	// List mode: `zfs mount` mutates (mounts a dataset) the moment a dataset
+	// argument is added. -j with no dataset only prints the mount table.
+	return hostCommand("zfs", "mount", "-j")
+}
+
+func zpoolStatusCmd(pool string) *exec.Cmd {
+	return hostCommand("zpool", "status", "-t", pool)
+}
+
+func journalctlCmd(since, until time.Time) *exec.Cmd {
+	const layout = "2006-01-02 15:04:05"
+	return hostCommand(
+		"journalctl",
+		"--since", since.Format(layout),
+		"--until", until.Format(layout),
+		"--output", "json",
+		"--no-pager",
+	)
+}
+
+// SmartctlInfo runs (bundled binary, not the host's — see package doc):
 //
 //	smartctl --json --nocheck=standby --device=sat --info <device>
 //
@@ -42,7 +247,10 @@ import (
 // themselves (see drives.State / drives.Inventory). A non-nil err means the
 // binary could not be run at all; in that case exitCode is 0.
 func SmartctlInfo(device string) (out []byte, exitCode int, err error) {
-	out, err = exec.Command("smartctl", "--json", "--nocheck=standby", "--device=sat", "--info", device).Output()
+	if err := ValidateDevice(device); err != nil {
+		return nil, 0, err
+	}
+	out, err = smartctlInfoCmd(device).Output()
 	if err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
@@ -53,53 +261,56 @@ func SmartctlInfo(device string) (out []byte, exitCode int, err error) {
 	return out, 0, nil
 }
 
-// HdparmStandby runs `hdparm -y <device>`, sending STANDBY IMMEDIATE to the
-// drive. Requires CAP_SYS_RAWIO. Output is captured (combined) so callers can
-// surface hdparm's message on failure.
-func HdparmStandby(device string) ([]byte, error) {
-	return exec.Command("hdparm", "-y", device).CombinedOutput()
-}
-
-// Blkid runs `blkid -o export`, raw-probing every block device to enumerate
-// labels and filesystem types.
-func Blkid() ([]byte, error) {
-	return exec.Command("blkid", "-o", "export").Output()
-}
-
-// ZfsMount runs `zfs mount -j`, returning the live mountpoint table as JSON.
-func ZfsMount() ([]byte, error) {
-	return exec.Command("zfs", "mount", "-j").Output()
-}
-
-// ZpoolStatus runs `zpool status -t <pool>`. Output is combined because scan
-// state can appear on stderr depending on the zfs build.
-func ZpoolStatus(pool string) ([]byte, error) {
-	return exec.Command("zpool", "status", "-t", pool).CombinedOutput()
-}
-
-// Journalctl runs, in the host's mount namespace:
+// HdparmStandby runs the host's `hdparm -y <device>`, sending STANDBY IMMEDIATE
+// to the drive. Requires CAP_SYS_RAWIO. Output is captured (combined) so
+// callers can surface hdparm's message on failure.
 //
-//	nsenter --target 1 --mount -- journalctl \
-//	  --since <since> --until <until> --output json --no-pager
+// This is the ONLY mutating command in the package — everything else is
+// read-only. Deploying without CAP_SYS_RAWIO makes the probe provably unable
+// to change drive state (the kernel refuses this call).
+func HdparmStandby(device string) ([]byte, error) {
+	if err := ValidateDevice(device); err != nil {
+		return nil, err
+	}
+	return runHostCombined("hdparm", hdparmStandbyCmd(device))
+}
+
+// Blkid runs the host's `blkid -o export`, raw-probing every block device to
+// enumerate labels and filesystem types.
+func Blkid() ([]byte, error) {
+	return runHost("blkid", blkidCmd())
+}
+
+// ZfsMount runs the host's `zfs mount -j`, returning the live mountpoint table
+// as JSON. Must be the host's binary: the zfs userland has to match the loaded
+// zfs.ko (see package doc).
+func ZfsMount() ([]byte, error) {
+	return runHost("zfs", zfsMountCmd())
+}
+
+// ZpoolStatus runs the host's `zpool status -t <pool>`. Output is combined
+// because scan state can appear on stderr depending on the zfs build. Must be
+// the host's binary: the zpool userland has to match the loaded zfs.ko (see
+// package doc).
+func ZpoolStatus(pool string) ([]byte, error) {
+	if err := validPool(pool); err != nil {
+		return nil, err
+	}
+	return runHostCombined("zpool", zpoolStatusCmd(pool))
+}
+
+// Journalctl runs the host's journalctl in the host's mount namespace:
+//
+//	journalctl --since <since> --until <until> --output json --no-pager
 //
 // returning newline-delimited JSON journal records in the window — one object
 // per line. Used to correlate drive wakes with host-daemon activity (smartd,
 // middlewared, zed, smbd, …) that touches a disk without any userspace file op.
 // Reading the journal never wakes a drive.
 //
-// The probe image is Alpine (no systemd, so no in-container journalctl), but the
-// container is privileged with pid:host, so nsenter into PID 1's mount namespace
-// runs the host's own journalctl against the host journal — the standard way a
-// privileged sidecar reads journald. nsenter ships with util-linux, already in
-// the image. Bounds use journalctl's expected local layout ("2006-01-02 15:04:05").
+// The probe image is Alpine (no systemd, so no in-container journalctl); the
+// host's binary is the only one that can read the host journal. Bounds use
+// journalctl's expected local layout ("2006-01-02 15:04:05").
 func Journalctl(since, until time.Time) ([]byte, error) {
-	const layout = "2006-01-02 15:04:05"
-	return exec.Command(
-		"nsenter", "--target", "1", "--mount", "--",
-		"journalctl",
-		"--since", since.Format(layout),
-		"--until", until.Format(layout),
-		"--output", "json",
-		"--no-pager",
-	).Output()
+	return runHost("journalctl", journalctlCmd(since, until))
 }

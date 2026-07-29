@@ -1,6 +1,8 @@
 package drives
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -280,5 +282,84 @@ func TestPoolNames(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// --- ResolveAllowlistPools ---
+
+// devTree builds a fake /dev: real files for the kernel nodes, plus a by-id
+// directory of symlinks pointing at them. EvalSymlinks needs the targets to
+// exist, so this cannot be done with string fixtures alone.
+func devTree(t *testing.T, nodes []string, links map[string]string) string {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("resolving temp dir: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "by-id"), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	for _, n := range nodes {
+		if err := os.WriteFile(filepath.Join(root, n), nil, 0o644); err != nil {
+			t.Fatalf("writing node %s: %v", n, err)
+		}
+	}
+	for link, target := range links {
+		if err := os.Symlink(filepath.Join(root, target), filepath.Join(root, "by-id", link)); err != nil {
+			t.Fatalf("linking %s: %v", link, err)
+		}
+	}
+	return root
+}
+
+// A stable-name allowlist entry must end up carrying its pool. Without the
+// alias the entry never matches a blkid key and the drive reports an empty
+// pool — while looking otherwise healthy, which is the failure this guards.
+func TestResolveAllowlistPools_StableNames(t *testing.T) {
+	root := devTree(t,
+		[]string{"sda", "sdb1", "sdc"},
+		map[string]string{
+			"ata-DISK_A":       "sda",
+			"ata-DISK_B-part1": "sdb1", // partition symlink → whole-disk key
+			"ata-DISK_C":       "sdc",  // resolves, but blkid never saw sdc
+		},
+	)
+	byID := func(name string) string { return filepath.Join(root, "by-id", name) }
+
+	pools := map[string]string{
+		filepath.Join(root, "sda"): "tank",
+		filepath.Join(root, "sdb"): "pool2",
+	}
+	allowlist := []string{
+		byID("ata-DISK_A"),
+		byID("ata-DISK_B-part1"),
+		byID("ata-DISK_C"),
+		filepath.Join(root, "sda"),  // already a key — must not be disturbed
+		filepath.Join(root, "nope"), // dangling: no such path at all
+	}
+
+	ResolveAllowlistPools(pools, allowlist)
+
+	want := map[string]string{
+		filepath.Join(root, "sda"): "tank",
+		filepath.Join(root, "sdb"): "pool2",
+		byID("ata-DISK_A"):         "tank",
+		byID("ata-DISK_B-part1"):   "pool2",
+	}
+	if !reflect.DeepEqual(pools, want) {
+		t.Errorf("pools = %v, want %v", pools, want)
+	}
+
+	// Aliases are extra keys for the same pools, so the pool list is unchanged.
+	if got := PoolNames(pools); !reflect.DeepEqual(got, []string{"pool2", "tank"}) {
+		t.Errorf("PoolNames = %v, want [pool2 tank]", got)
+	}
+}
+
+func TestResolveAllowlistPools_NoPoolsIsNoop(t *testing.T) {
+	pools := map[string]string{}
+	ResolveAllowlistPools(pools, []string{"/dev/disk/by-id/ata-DISK_A"})
+	if len(pools) != 0 {
+		t.Errorf("pools = %v, want empty", pools)
 	}
 }
