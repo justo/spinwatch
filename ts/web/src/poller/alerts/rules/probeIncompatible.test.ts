@@ -72,7 +72,7 @@ describe('probeIncompatibleRule', () => {
 			}),
 		);
 		expect(drafts).toHaveLength(1);
-		expect(drafts[0]!.severity).toBe('warning');
+		expect(drafts[0]!.severity).toBe('warn');
 		expect(drafts[0]!.detail).toContain('journalctl');
 		expect(drafts[0]!.context).toMatchObject({ warned: ['journalctl'] });
 	});

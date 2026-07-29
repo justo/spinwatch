@@ -61,7 +61,7 @@ export const probeIncompatibleRule: AlertRule = {
 			return [
 				{
 					key: 'probe',
-					severity: 'warning',
+					severity: 'warn',
 					title: 'Probe host is missing optional dependencies',
 					detail: `Monitoring is working, but some features are degraded: ${describe(warned)}.`,
 					context: { warned: warned.map(c => c.name), checks },
