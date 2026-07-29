@@ -21,8 +21,7 @@ import { createGroupController, useGroupController } from './TimelineGroupProvid
 import { pickTrackByOffset, type TrackBox } from './lib/trackHit';
 import { useResizeWidth } from './hooks/useResizeWidth';
 import { usePanelVisible } from './hooks/usePanelVisible';
-import { useWheelZoom } from './hooks/useWheelZoom';
-import { useDragPan } from './hooks/useDragPan';
+import { useTimelineGestures } from './hooks/useTimelineGestures';
 import './timeline.css';
 import { SleepDriveButton } from './SleepDriveButton';
 
@@ -205,20 +204,15 @@ export function PoolTimelinePanel({
 	}, [controller, layerEl]);
 	const setPan = useCallback((dx: number) => controller.setDragOffset(dx), [controller]);
 
-	useWheelZoom(surface, { window, width: trackWidth, onZoom: w => setView(group, { ...w, preset: null }) });
-	useDragPan(surface, {
-		window,
-		width: trackWidth,
-		onDragMove: setPan,
-		onPan: w => setView(group, { ...w, preset: null }),
-	});
-
 	// rAF-coalesced crosshair: one setView per frame regardless of mousemove rate.
 	const hoverFrame = useRef(0);
 	const hoverX = useRef(0);
 	const hoverY = useRef(0);
 	const onMove = useCallback(
-		(e: React.MouseEvent) => {
+		(e: React.PointerEvent) => {
+			// A touch has no hover: driving the crosshair from it leaves a phantom line
+			// parked wherever the finger last was, on every panel in the group.
+			if (e.pointerType === 'touch') return;
 			const rect = surface?.getBoundingClientRect();
 			if (!rect) return;
 			hoverX.current = e.clientX - rect.left;
@@ -251,6 +245,17 @@ export function PoolTimelinePanel({
 		() => setView(group, { start: now - (window.end - window.start), end: now }),
 		[group, now, window.start, window.end, setView],
 	);
+
+	// Every gesture on the surface — drag-pan, pinch-zoom, wheel, dblclick, keys.
+	// Declared after onJumpNow so Home can re-anchor on the live edge.
+	useTimelineGestures(surface, {
+		window,
+		width: trackWidth,
+		onDragMove: setPan,
+		onPan: w => setView(group, { ...w, preset: null }),
+		onZoom: w => setView(group, { ...w, preset: null }),
+		onJumpNow,
+	});
 
 	// Off-screen: same-height placeholder so the page keeps its scroll geometry.
 	if (!visible) {
@@ -382,9 +387,15 @@ export function PoolTimelinePanel({
 					<div ref={stackRef}>
 						<div
 							ref={setSurface}
-							onMouseMove={onMove}
-							onMouseLeave={onLeave}
-							style={{ position: 'relative', cursor: 'grab', touchAction: 'none' }}
+							className="dtp-surface"
+							// Focusable so the timeline is reachable and drivable without a
+							// pointer: ← → pan, + − zoom, Home re-anchors on the live edge.
+							tabIndex={0}
+							role="group"
+							aria-label={`${pool} pool activity timeline — arrow keys pan, plus and minus zoom`}
+							onPointerMove={onMove}
+							onPointerLeave={onLeave}
+							onPointerCancel={onLeave}
 						>
 							<div
 								ref={setLayerEl}

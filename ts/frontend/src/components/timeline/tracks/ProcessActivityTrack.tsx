@@ -1,7 +1,13 @@
-import { useMemo, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { TimelineProcessEvent } from '@spinwatch/shared';
-import { packLanes } from '../lib/lanes';
+import {
+	layoutProcessBars,
+	processLaneCount,
+	summarizeCluster,
+	type ProcessBar,
+	MAX_PROCESS_LANES,
+} from '../lib/processLayout';
 import { fmtClock, fmtDur } from '../lib/format';
 import { useTimelineInteractions } from '../hooks/useTimelineInteractions';
 import { useProcessHover } from '../ProcessHoverContext';
@@ -10,6 +16,18 @@ import type { TrackRenderProps } from './TrackDefinition';
 
 export const PROCESS_LANE_H = 13;
 export const PROCESS_LANE_GAP = 2;
+
+// Tooltip geometry, needed up front to keep it inside the viewport on a phone.
+const TIP_W = 220;
+const TIP_MARGIN = 8;
+// Below this width a cluster has no room for its count, so the striped fill alone
+// carries the "several sessions" reading.
+const COUNT_LABEL_MIN_W = 26;
+// Processes listed by name in a cluster tooltip before it collapses to "+N more".
+const TIP_PROCESS_LIMIT = 4;
+// The darker half of a cluster's hatch — a shade of the bar's own fill, not a new
+// colour, so the texture stays legible without competing with the power bands.
+const CLUSTER_SHADE = 'color-mix(in oklab, var(--accent-dim) 55%, var(--ink-0))';
 
 // A small CSS-drawn corrugated-box glyph standing in for a container runtime,
 // ported from the design's ProcTooltip (avoids a trademarked runtime logo).
@@ -32,133 +50,232 @@ function ContainerIcon() {
 	);
 }
 
-// Height grows with lane count so overlapping sessions never collide. The registry
-// calls this without `now`, so open sessions are measured to wall-clock now — lane
-// count is stable enough between this and the render's `now` that the difference is
-// invisible (and overflow is clipped either way).
+// Height grows with lane count so overlapping sessions never collide, but the lane
+// budget caps it — a pool with 400 concurrent sessions gets the same 5 rows as one
+// with 6, and the surplus folds into clusters instead of pushing the axis off
+// screen. The registry calls this without `now`, so open sessions are measured to
+// wall-clock now; the difference against the render's `now` can't move a capped
+// lane count enough to see.
 export function processTrackHeight(data: TimelineProcessEvent[]): number {
-	const { laneCount } = packLanes(data, Date.now());
-	return laneCount * PROCESS_LANE_H + (laneCount - 1) * PROCESS_LANE_GAP;
+	const lanes = processLaneCount(data, Date.now());
+	return lanes * PROCESS_LANE_H + (lanes - 1) * PROCESS_LANE_GAP;
 }
 
 interface Tip {
-	ev: TimelineProcessEvent;
+	bar: ProcessBar;
 	left: number;
 	top: number;
 }
 
-// Windowed process-activity track: lane-packed IO sessions as bars. Each bar owns
-// its hover (a bar-anchored tooltip + publishes to the panel's process-hover channel
-// so the power track can spotlight it) and click (→ app-level emit). Panel gestures
-// live on the container, so a press on empty track space still pans (design §2.3).
-// The tooltip is portalled to <body> so the track row's pan-clip can't eat it.
-export function ProcessActivityTrack({ data, scale, now, panelId, trackId }: TrackRenderProps<TimelineProcessEvent[]>) {
-	const { placed } = useMemo(() => packLanes(data, now), [data, now]);
+// Windowed process-activity track: IO sessions lane-packed into bars, with runs too
+// close together to tell apart merged into clusters, so the painted bar count is
+// bounded by width rather than by event count. Each bar owns its hover (a
+// bar-anchored tooltip + publishes to the panel's process-hover channel so the
+// power track can spotlight it) and click (→ app-level emit). Panel gestures live
+// on the container, so a press on empty track space still pans (design §2.3). The
+// tooltip is portalled to <body> so the track row's pan-clip can't eat it.
+export function ProcessActivityTrack({
+	data,
+	scale,
+	window,
+	now,
+	panelId,
+	trackId,
+}: TrackRenderProps<TimelineProcessEvent[]>) {
+	const { bars } = useMemo(
+		() => layoutProcessBars(data, window, scale, now, { maxLanes: MAX_PROCESS_LANES }),
+		[data, window, scale, now],
+	);
 	const { emit } = useTimelineInteractions();
 	const { setHovered } = useProcessHover();
 	const { hour12 } = useTimeFormat();
 	const [tip, setTip] = useState<Tip | null>(null);
 
-	const onEnter = (ev: TimelineProcessEvent) => (e: MouseEvent) => {
-		const r = e.currentTarget.getBoundingClientRect();
-		setHovered(ev);
-		setTip({ ev, left: r.left, top: r.bottom + 4 });
-	};
-	const onLeave = () => {
+	const close = useCallback(() => {
 		setHovered(null);
 		setTip(null);
+	}, [setHovered]);
+
+	const show = useCallback(
+		(bar: ProcessBar, target: Element) => {
+			const r = target.getBoundingClientRect();
+			// Spotlighting the power track is a single-session affair; a cluster spans
+			// too much time for the scrim to mean anything.
+			setHovered(bar.items.length === 1 ? bar.items[0] : null);
+			// Keep the tooltip on screen — a bar near the right edge (or any bar on a
+			// phone) would otherwise open past the viewport.
+			const maxLeft = document.documentElement.clientWidth - TIP_W - TIP_MARGIN;
+			setTip({ bar, left: Math.max(TIP_MARGIN, Math.min(r.left, maxLeft)), top: r.bottom + 4 });
+		},
+		[setHovered],
+	);
+
+	// Touch has no "leave": a tap opens the tooltip and the next press anywhere off
+	// a bar dismisses it. Bound only while a tip is open, so idle panels cost nothing.
+	useEffect(() => {
+		if (!tip) return;
+		const dismiss = (e: Event) => {
+			if (!(e.target as Element | null)?.closest?.('[data-testid="process-bar"]')) close();
+		};
+		document.addEventListener('pointerdown', dismiss);
+		return () => document.removeEventListener('pointerdown', dismiss);
+	}, [tip, close]);
+
+	const onEnter = (bar: ProcessBar) => (e: ReactPointerEvent) => {
+		if (e.pointerType !== 'touch') show(bar, e.currentTarget);
+	};
+	const onLeave = (e: ReactPointerEvent) => {
+		if (e.pointerType !== 'touch') close();
+	};
+	// Touch gets its tooltip on press; mouse already has one from pointerenter.
+	const onDown = (bar: ProcessBar) => (e: ReactPointerEvent) => {
+		if (e.pointerType === 'touch') show(bar, e.currentTarget);
 	};
 
 	return (
 		<div style={{ position: 'relative', width: scale.width, height: '100%' }}>
-			{placed.map(({ item, lane }) => {
-				const x = scale.xOf(item.startedAt);
-				const end = item.endedAt ?? now;
-				const rawW = scale.xOf(end) - x;
-				// Sessions too short to draw as a bar render as a round dot of
-				// diameter PROCESS_LANE_H, centered on the timestamp so it stays
-				// hoverable. Real bars keep their extent with fully-rounded ends.
-				const w = Math.max(PROCESS_LANE_H, rawW);
-				const left = rawW < PROCESS_LANE_H ? x - (PROCESS_LANE_H - rawW) / 2 : x;
+			{bars.map(bar => {
+				const cluster = bar.items.length > 1;
 				return (
 					<div
-						key={item.id}
+						key={bar.key}
 						data-testid="process-bar"
-						data-process={item.process}
-						onMouseEnter={onEnter(item)}
-						onMouseLeave={onLeave}
-						onClick={() => emit({ trackId, panelId, datum: item, kind: 'click' })}
+						data-process={cluster ? undefined : bar.items[0].process}
+						data-cluster={cluster ? bar.items.length : undefined}
+						title={cluster ? `${bar.items.length} sessions` : bar.items[0].process}
+						onPointerEnter={onEnter(bar)}
+						onPointerLeave={onLeave}
+						onPointerDown={onDown(bar)}
+						onClick={() => emit({ trackId, panelId, datum: cluster ? bar.items : bar.items[0], kind: 'click' })}
 						style={{
 							position: 'absolute',
-							left,
-							width: w,
-							top: lane * (PROCESS_LANE_H + PROCESS_LANE_GAP),
+							left: bar.x,
+							width: bar.w,
+							top: bar.lane * (PROCESS_LANE_H + PROCESS_LANE_GAP),
 							height: PROCESS_LANE_H,
-							background: item.open ? 'var(--accent)' : 'var(--accent-dim)',
+							// A cluster carries a low-contrast diagonal texture so it reads as
+							// "several sessions" rather than one long run. Deliberately quiet:
+							// at this density the texture is repeated hundreds of times, and a
+							// high-contrast hatch turns the whole track into noise.
+							background: cluster
+								? `repeating-linear-gradient(115deg, var(--accent-dim) 0 5px, ${CLUSTER_SHADE} 5px 9px)`
+								: bar.open
+									? 'var(--accent)'
+									: 'var(--accent-dim)',
 							borderRadius: PROCESS_LANE_H / 2,
 							cursor: 'pointer',
+							overflow: 'hidden',
 						}}
-					/>
+					>
+						{cluster && bar.w >= COUNT_LABEL_MIN_W && (
+							<span
+								style={{
+									position: 'absolute',
+									inset: 0,
+									display: 'flex',
+									alignItems: 'center',
+									justifyContent: 'center',
+									fontFamily: 'var(--font-mono)',
+									fontSize: 8.5,
+									fontWeight: 600,
+									color: 'var(--ink-0)',
+									pointerEvents: 'none',
+								}}
+							>
+								{bar.items.length}
+							</span>
+						)}
+					</div>
 				);
 			})}
 
-			{tip &&
-				createPortal(
-					<div
-						data-testid="process-tooltip"
-						role="tooltip"
-						style={{
-							position: 'fixed',
-							left: tip.left,
-							top: tip.top,
-							zIndex: 50,
-							minWidth: 168,
-							maxWidth: 300,
-							pointerEvents: 'none',
-							background: 'var(--ink-1)',
-							border: '1px solid var(--accent)',
-							borderRadius: 'var(--r-sm, 3px)',
-							padding: '7px 9px',
-							fontFamily: 'var(--font-mono)',
-							fontSize: 10,
-							color: 'var(--fg-1)',
-							boxShadow: '0 6px 20px rgba(0,0,0,0.55)',
-							display: 'flex',
-							flexDirection: 'column',
-							gap: 5,
-							whiteSpace: 'nowrap',
-						}}
-					>
-						<div style={{ color: 'var(--accent)', fontWeight: 600 }}>{tip.ev.process}</div>
+			{tip && createPortal(<ProcessTip tip={tip} now={now} hour12={hour12} />, document.body)}
+		</div>
+	);
+}
 
-						{tip.ev.containerName && (
-							<div style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--fg-2)' }}>
-								<ContainerIcon />
-								<span>{tip.ev.containerName}</span>
+// The bar-anchored readout. A single session shows what it was; a cluster shows how
+// many, which processes dominated it, and the IO totals — the detail a merged bar
+// gives up has to come back somewhere.
+function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boolean }) {
+	const { bar } = tip;
+	const cluster = bar.items.length > 1;
+	const end = bar.endedAt ?? now;
+	const summary = useMemo(() => (cluster ? summarizeCluster(bar.items) : null), [cluster, bar.items]);
+	const single = cluster ? null : bar.items[0];
+
+	return (
+		<div
+			data-testid="process-tooltip"
+			role="tooltip"
+			style={{
+				position: 'fixed',
+				left: tip.left,
+				top: tip.top,
+				zIndex: 50,
+				width: TIP_W,
+				pointerEvents: 'none',
+				background: 'var(--ink-1)',
+				border: '1px solid var(--accent)',
+				borderRadius: 'var(--r-sm, 3px)',
+				padding: '7px 9px',
+				fontFamily: 'var(--font-mono)',
+				fontSize: 10,
+				color: 'var(--fg-1)',
+				boxShadow: '0 6px 20px rgba(0,0,0,0.55)',
+				display: 'flex',
+				flexDirection: 'column',
+				gap: 5,
+			}}
+		>
+			{summary ? (
+				<>
+					<div style={{ color: 'var(--accent)', fontWeight: 600 }}>{summary.count} sessions</div>
+					<div style={{ display: 'flex', flexDirection: 'column', gap: 2, color: 'var(--fg-2)' }}>
+						{summary.processes.slice(0, TIP_PROCESS_LIMIT).map(p => (
+							<div key={p.name} style={{ display: 'flex', gap: 8 }}>
+								<span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</span>
+								<span style={{ color: 'var(--fg-3)' }}>×{p.count}</span>
 							</div>
+						))}
+						{summary.processes.length > TIP_PROCESS_LIMIT && (
+							<div style={{ color: 'var(--fg-3)' }}>+{summary.processes.length - TIP_PROCESS_LIMIT} more</div>
 						)}
-
-						{tip.ev.dataset && (
-							<div style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--fg-3)' }}>
-								dataset
-								<span style={{ color: 'var(--fg-1)' }}>{tip.ev.dataset}</span>
-							</div>
-						)}
-
-						<div style={{ display: 'flex', gap: 8, color: 'var(--fg-2)' }}>
-							<span>{fmtClock(tip.ev.startedAt, hour12)}</span>
-							<span style={{ color: 'var(--ink-4)' }}>→</span>
-							<span>{tip.ev.open ? 'now' : fmtClock(tip.ev.endedAt ?? now, hour12)}</span>
-							<span style={{ color: 'var(--fg-3)' }}>· {fmtDur((tip.ev.endedAt ?? now) - tip.ev.startedAt)}</span>
+					</div>
+				</>
+			) : (
+				<>
+					<div style={{ color: 'var(--accent)', fontWeight: 600 }}>{single?.process}</div>
+					{single?.containerName && (
+						<div style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--fg-2)' }}>
+							<ContainerIcon />
+							<span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+								{single.containerName}
+							</span>
 						</div>
-
-						<div style={{ color: 'var(--fg-3)' }}>
-							r{tip.ev.readCount} · w{tip.ev.writeCount}
-							{tip.ev.open ? ' · live' : ''}
+					)}
+					{single?.dataset && (
+						<div style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--fg-3)' }}>
+							dataset
+							<span style={{ color: 'var(--fg-1)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+								{single.dataset}
+							</span>
 						</div>
-					</div>,
-					document.body,
-				)}
+					)}
+				</>
+			)}
+
+			<div style={{ display: 'flex', gap: 8, color: 'var(--fg-2)', flexWrap: 'wrap' }}>
+				<span>{fmtClock(bar.startedAt, hour12)}</span>
+				<span style={{ color: 'var(--ink-4)' }}>→</span>
+				<span>{bar.endedAt === null ? 'now' : fmtClock(bar.endedAt, hour12)}</span>
+				<span style={{ color: 'var(--fg-3)' }}>· {fmtDur(end - bar.startedAt)}</span>
+			</div>
+
+			<div style={{ color: 'var(--fg-3)' }}>
+				r{summary ? summary.reads : (single?.readCount ?? 0)} · w{summary ? summary.writes : (single?.writeCount ?? 0)}
+				{bar.open ? ' · live' : ''}
+			</div>
 		</div>
 	);
 }

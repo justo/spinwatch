@@ -17,8 +17,7 @@ import { createGroupController, useGroupController } from './TimelineGroupProvid
 import { pickTrackByOffset, type TrackBox } from './lib/trackHit';
 import { useResizeWidth } from './hooks/useResizeWidth';
 import { usePanelVisible } from './hooks/usePanelVisible';
-import { useWheelZoom } from './hooks/useWheelZoom';
-import { useDragPan } from './hooks/useDragPan';
+import { useTimelineGestures } from './hooks/useTimelineGestures';
 import './timeline.css';
 
 export interface DriveTimelinePanelProps {
@@ -201,24 +200,15 @@ export function DriveTimelinePanel({
 	// just this one; the controller fans the offset out to all registered layers.
 	const setPan = useCallback((dx: number) => controller.setDragOffset(dx), [controller]);
 
-	useWheelZoom(surface, {
-		window,
-		width: trackWidth,
-		onZoom: w => setView(group, { ...w, preset: null }),
-	});
-	useDragPan(surface, {
-		window,
-		width: trackWidth,
-		onDragMove: setPan,
-		onPan: w => setView(group, { ...w, preset: null }),
-	});
-
 	// rAF-coalesced crosshair: one setView per frame, regardless of mousemove rate.
 	const hoverFrame = useRef(0);
 	const hoverX = useRef(0);
 	const hoverY = useRef(0);
 	const onMove = useCallback(
-		(e: React.MouseEvent) => {
+		(e: React.PointerEvent) => {
+			// A touch has no hover: driving the crosshair from it leaves a phantom line
+			// parked wherever the finger last was, on every panel in the group.
+			if (e.pointerType === 'touch') return;
 			const rect = surface?.getBoundingClientRect();
 			if (!rect) return;
 			hoverX.current = e.clientX - rect.left;
@@ -263,6 +253,17 @@ export function DriveTimelinePanel({
 	const onJumpNow = useCallback(() => {
 		setView(group, { start: now - (window.end - window.start), end: now });
 	}, [group, now, window.end, window.start, setView]);
+
+	// Every gesture on the surface — drag-pan, pinch-zoom, wheel, dblclick, keys.
+	// Declared after onJumpNow so Home can re-anchor on the live edge.
+	useTimelineGestures(surface, {
+		window,
+		width: trackWidth,
+		onDragMove: setPan,
+		onPan: w => setView(group, { ...w, preset: null }),
+		onZoom: w => setView(group, { ...w, preset: null }),
+		onJumpNow,
+	});
 
 	const visibleTracks = TIMELINE_TRACKS.filter(
 		def => def.alwaysVisible || (def.toggleKey ? tracks[def.toggleKey] : true),
@@ -310,16 +311,26 @@ export function DriveTimelinePanel({
 						<EmptyState window={window} width={trackWidth} now={now} />
 					) : (
 						<div style={{ display: 'flex', alignItems: 'flex-start' }}>
-							<div style={{ width: LABEL_W, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+							<div
+								className="dtp-tracklabels"
+								style={{ width: LABEL_W, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 6 }}
+							>
 								{visibleTracks.map(def => (
 									<TrackLabel key={def.id} def={def} ctx={ctx} />
 								))}
 							</div>
 							<div
 								ref={setSurface}
-								onMouseMove={onMove}
-								onMouseLeave={onLeave}
-								style={{ flex: 1, minWidth: 0, position: 'relative', cursor: 'grab', touchAction: 'none' }}
+								className="dtp-surface"
+								// Focusable so the timeline is reachable and drivable without a
+								// pointer: ← → pan, + − zoom, Home re-anchors on the live edge.
+								tabIndex={0}
+								role="group"
+								aria-label={`${dev} activity timeline — arrow keys pan, plus and minus zoom`}
+								onPointerMove={onMove}
+								onPointerLeave={onLeave}
+								onPointerCancel={onLeave}
+								style={{ flex: 1, minWidth: 0 }}
 							>
 								<div
 									ref={setLayerEl}

@@ -2,6 +2,7 @@ import { memo, useMemo } from 'react';
 import { UNKNOWN_STATE } from '@spinwatch/shared';
 import type { TimelineSegment, TimelineWakeEvent } from '@spinwatch/shared';
 import { quantizeBands } from '../lib/bands';
+import { quantizeMarkers } from '../lib/markers';
 import { paletteFor, NODATA_HATCH } from './powerStatePalette';
 import { useProcessHover } from '../ProcessHoverContext';
 import { useTimelineHover } from '../hooks/useTimelineHover';
@@ -26,9 +27,13 @@ function PowerStateTrackImpl({ data, scale, window, now, panelId, trackId, group
 		() => quantizeBands(data.segments, window, scale.width, now),
 		[data.segments, window, scale.width, now],
 	);
+	// Quantized the same way as the bands: a fleet with hundreds of wakes in the
+	// window would otherwise stack hundreds of 2px spikes into one solid bar that
+	// reads as "always waking" and costs a DOM node each. One spike per column, and
+	// the count carries the density.
 	const wakes = useMemo(
-		() => data.wakeEvents.filter(w => w.at >= window.start && w.at <= window.end),
-		[data.wakeEvents, window],
+		() => quantizeMarkers(data.wakeEvents, window, scale.width),
+		[data.wakeEvents, window, scale.width],
 	);
 	const liveEdge = now >= window.end - 1000;
 
@@ -60,16 +65,23 @@ function PowerStateTrackImpl({ data, scale, window, now, panelId, trackId, group
 				/>
 			))}
 
-			{/* Wake markers: a thin spike at each transition instant, brighter the more
-          confident the attribution. Part of base geometry (changes only with data). */}
-			{wakes.map((wk, i) => (
+			{/* Wake markers: a thin spike per pixel column that holds a transition,
+          brighter the more confident the attribution. Part of base geometry
+          (changes only with data). A column holding several wakes says so in its
+          title rather than painting one spike on top of another. */}
+			{wakes.map(wk => (
 				<div
-					key={`wk-${i}`}
+					key={`wk-${wk.x}`}
 					data-testid="wake-marker"
-					title={`wake · ${wk.waker} (${wk.confidence})`}
+					data-count={wk.count}
+					title={
+						wk.count === 1
+							? `wake · ${wk.wakers[0]} (${wk.confidence})`
+							: `${wk.count} wakes · ${wk.wakers.slice(0, 3).join(', ')}${wk.wakers.length > 3 ? '…' : ''}`
+					}
 					style={{
 						position: 'absolute',
-						left: scale.xOf(wk.at) - 1,
+						left: wk.x - 1,
 						top: 0,
 						bottom: 0,
 						width: 2,
