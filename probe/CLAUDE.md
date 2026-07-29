@@ -21,6 +21,7 @@ go build ./cmd
 | `internal/txg/` | ZFS txg sync sensor — samples `/proc/spl/kstat/zfs/<pool>/txgs` for dirty-data flushes |
 | `internal/journal/` | On-demand journald correlation — host-daemon wake sources (smartd, middlewared, zed, …) |
 | `internal/preflight/` | Startup host-compatibility checks (#33) — binaries present, versions at their floors (`zfs` ≥ 2.3.0, `smartctl` ≥ 7.5), fanotify actually permitted, capabilities + mounts granted. Everything is injected via `Deps`, so it unit-tests with no host binaries and no privileges. Any `fail` puts the probe in diagnostic mode; version banners that won't parse are `warn`, never `fail` |
+| `test/hostsim/` | Integration harness — a fake `nsenter` + host binaries on PATH, so preflight and hostcmd run through **real** `os/exec` and the real server runs over a **real** Unix socket. Everything under `internal/` stops at the exec boundary; this is the only place the halves are proven to fit. Runs in normal CI (no build tag) — unlike `test/live/`, which needs a NAS |
 | `internal/server/server.go` | HTTP API over Unix socket. `SetPreflight` attaches the report: a failing one gates every functional route behind 503 while `/health`, `/diagnostics` and `/loglevel` keep serving. `/health` carries only `compat.{ok,warn}` — it is unauthenticated, so detail lives behind auth on `/diagnostics` |
 
 ## Environment variables

@@ -501,3 +501,76 @@ describe('poller probe compatibility (#33)', () => {
 		expect(drivesCalls).toBeGreaterThan(0);
 	});
 });
+
+describe('poller compat report caching (#33)', () => {
+	// The preflight report is a startup snapshot on the probe — it cannot change
+	// without a restart. Fetching it every tick would be pure waste, and fetching
+	// it only on failure would leave the System page with nothing to show.
+	function countingProbe(counts: { diagnostics: number }, compat: { ok: boolean; warn: boolean }): ProbeClient {
+		return {
+			describe: () => 'fake',
+			drives: async () => [],
+			pools: async () => [],
+			health: async () => ({
+				ok: true,
+				watch_paths: [],
+				event_buffer_size: 0,
+				event_buffer_capacity: 0,
+				monitored_devices: [],
+				compat,
+			}),
+			diagnostics: async () => {
+				counts.diagnostics++;
+				return {
+					ok: compat.ok,
+					checks: [{ name: 'zfs', required: '>=2.3.0', found: '2.3.2', status: 'ok', detail: '' }],
+				};
+			},
+			eventsQuery: async () => [],
+			sleep: async () => {},
+		} as unknown as ProbeClient;
+	}
+
+	test('a clean probe still yields a full check list for the System page', async () => {
+		const db = openMemoryDb();
+		const counts = { diagnostics: 0 };
+		const handle = startPoller({
+			db,
+			stream: new EventStream(),
+			probe: countingProbe(counts, { ok: true, warn: false }),
+			log: silent,
+		});
+		await handle.started;
+		await handle.stop();
+
+		const checks = JSON.parse(
+			(db.prepare('SELECT value FROM config WHERE key=?').get('probe_compat_checks') as { value: string }).value,
+		);
+		expect(checks).toHaveLength(1);
+		expect(checks[0].name).toBe('zfs');
+		// Fetched, but not on a loop.
+		expect(counts.diagnostics).toBe(1);
+	});
+
+	test('repeated ticks with an unchanged verdict do not re-fetch the report', async () => {
+		const db = openMemoryDb();
+		const counts = { diagnostics: 0 };
+		// A 1s poll interval so several ticks land inside the test's lifetime.
+		db.prepare(
+			`INSERT INTO config (key, value, updated_at) VALUES ('poll_interval_seconds','1',unixepoch())
+       ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
+		).run();
+
+		const handle = startPoller({
+			db,
+			stream: new EventStream(),
+			probe: countingProbe(counts, { ok: true, warn: true }),
+			log: silent,
+		});
+		await handle.started;
+		await new Promise(r => setTimeout(r, 2_500));
+		await handle.stop();
+
+		expect(counts.diagnostics).toBe(1);
+	});
+});

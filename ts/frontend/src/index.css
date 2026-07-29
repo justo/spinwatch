@@ -2712,3 +2712,51 @@ a:focus-visible {
 .sw-compat__banner-link:hover {
 	color: var(--fg-1);
 }
+
+/* ── System page ─────────────────────────────────────── */
+.sw-sysgrid {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	max-width: 900px;
+}
+.sw-sysfield {
+	display: flex;
+	align-items: baseline;
+	gap: 12px;
+	padding: 5px 0;
+	border-bottom: 1px dashed var(--ink-3);
+	font-family: var(--font-mono);
+	font-size: var(--t-sm);
+}
+.sw-sysfield:last-child {
+	border-bottom: none;
+}
+.sw-sysfield__label {
+	min-width: 120px;
+	color: var(--fg-3);
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+	font-size: var(--t-xs);
+}
+.sw-sysfield__value {
+	color: var(--fg-1);
+	word-break: break-word;
+}
+.sw-sysempty {
+	font-size: var(--t-sm);
+	color: var(--fg-3);
+	line-height: 1.5;
+	max-width: 64ch;
+}
+.sw-sysnote {
+	font-size: var(--t-sm);
+	color: var(--fg-2);
+	line-height: 1.5;
+	max-width: 64ch;
+	margin: 0 0 12px;
+}
+/* The check list carries its own spacing when embedded in a card. */
+.sw-sysgrid .sw-compat__group + .sw-compat__group {
+	margin-top: 16px;
+}

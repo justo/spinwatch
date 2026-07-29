@@ -56,6 +56,12 @@ const PROBE_READY_MAX_BACKOFF_MS = 30_000;
 // days, so a finer cadence would only add churn.
 const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1_000;
 
+// How long a fetched preflight report is trusted before being re-fetched. The
+// report cannot change without a probe restart, and a restart normally shows up
+// as a changed verdict — this is only the self-heal for a host that changed
+// while the verdict stayed the same.
+const COMPAT_REFRESH_MS = 10 * 60 * 1_000;
+
 type Config = {
 	pollIntervalSeconds: number;
 	pingIntervalSeconds: number;
@@ -114,6 +120,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	// Latched so a probe stuck in diagnostic mode logs once, not once per tick.
 	// Reset when compat recovers, so a later relapse is logged again.
 	let compatWarned = false;
+	// Last compat verdict we fetched the full report for, and when. The report
+	// is immutable for a probe's lifetime, so these keep /diagnostics off the
+	// per-tick path. See recordCompat.
+	let compatSignature: string | null = null;
+	let compatFetchedAt = 0;
 	let stopped = false;
 	let watchPaths: string[] = [];
 	let mountTable: Record<string, string> = {};
@@ -328,9 +339,13 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	// recordCompat persists the probe's preflight verdict and returns whether the
 	// tick should continue into the functional endpoints.
 	//
-	// The check list is only fetched when the verdict is bad: /diagnostics is
-	// authenticated and carries the full report, and there is nothing to render
-	// from it while everything passes.
+	// The check list comes from /diagnostics, which is authenticated and carries
+	// the full report. That report is a *startup snapshot* on the probe — it
+	// cannot change until the probe restarts — so fetching it every tick would
+	// be pure waste. It is fetched when the verdict changes (which is what a
+	// restart against a changed host looks like), when nothing is stored yet, or
+	// after REFRESH_MS as a self-heal for the case a host changed under a probe
+	// whose verdict happened to stay the same.
 	const recordCompat = async (health: ProbeHealth): Promise<boolean> => {
 		const setConfig = (key: string, value: string) => {
 			opts.db
@@ -341,6 +356,12 @@ export function startPoller(opts: PollerOptions): PollerHandle {
         `)
 				.run(key, value);
 		};
+		const storedChecks = (): string | undefined =>
+			(
+				opts.db.prepare(`SELECT value FROM config WHERE key='probe_compat_checks'`).get() as
+					| { value: string }
+					| undefined
+			)?.value;
 
 		try {
 			// A probe predating #33 sends no compat block. That is "no verdict",
@@ -349,41 +370,49 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			if (!health.compat) {
 				opts.db.prepare(`DELETE FROM config WHERE key IN ('probe_compat_ok', 'probe_compat_checks')`).run();
 				compatWarned = false;
+				compatSignature = null;
 				return true;
 			}
 
-			setConfig('probe_compat_ok', health.compat.ok ? '1' : '0');
+			const ok = health.compat.ok;
+			setConfig('probe_compat_ok', ok ? '1' : '0');
 
-			// Clean report: nothing to render, so skip the authenticated fetch.
-			if (health.compat.ok && !health.compat.warn) {
-				setConfig('probe_compat_checks', '[]');
-				compatWarned = false;
-				return true;
-			}
+			const signature = `${ok}:${health.compat.warn ?? false}`;
+			const stale = Date.now() - compatFetchedAt > COMPAT_REFRESH_MS;
+			if (signature !== compatSignature || storedChecks() === undefined || stale) {
+				let checks: CompatCheck[] = [];
+				let fetched = false;
+				try {
+					checks = (await opts.probe.diagnostics(ac.signal)).checks ?? [];
+					fetched = true;
+				} catch (e) {
+					// Keep the verdict even without the detail — "something core is
+					// broken" is still the right thing to alert on and render.
+					if (!ac.signal.aborted) {
+						log.warn('probe /diagnostics failed; compat detail unavailable', { err: errString(e) });
+					}
+				}
+				if (fetched) {
+					setConfig('probe_compat_checks', JSON.stringify(checks));
+					compatSignature = signature;
+					compatFetchedAt = Date.now();
+				} else if (storedChecks() === undefined) {
+					// Nothing stored and nothing fetched: record an empty list so
+					// the read model can tell "no detail" from "never asked".
+					setConfig('probe_compat_checks', '[]');
+				}
 
-			let checks: CompatCheck[] = [];
-			try {
-				checks = (await opts.probe.diagnostics(ac.signal)).checks ?? [];
-			} catch (e) {
-				// Keep the verdict even without the detail — "something core is
-				// broken" is still the right thing to alert on and render.
-				if (!ac.signal.aborted) {
-					log.warn('probe /diagnostics failed; compat detail unavailable', { err: errString(e) });
+				if (!ok && !compatWarned) {
+					compatWarned = true;
+					log.error('probe is in diagnostic mode; drive polling is suspended', {
+						failed: checks.filter(c => c.status === 'fail').map(c => c.name),
+					});
 				}
 			}
-			setConfig('probe_compat_checks', JSON.stringify(checks));
 
-			// Degraded but usable: record the detail, then poll as normal.
-			if (health.compat.ok) {
+			if (ok) {
 				compatWarned = false;
 				return true;
-			}
-
-			if (!compatWarned) {
-				compatWarned = true;
-				log.error('probe is in diagnostic mode; drive polling is suspended', {
-					failed: checks.filter(c => c.status === 'fail').map(c => c.name),
-				});
 			}
 			return false;
 		} catch (e) {

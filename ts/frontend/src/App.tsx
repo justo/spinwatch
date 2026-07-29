@@ -14,14 +14,17 @@ import Events from './pages/Events';
 import Drives from './pages/Drives';
 import Timeline from './pages/Timeline';
 import Settings from './pages/Settings';
+import System from './pages/System';
 import Debug from './pages/Debug';
 import Logs from './pages/Logs';
 import { ProbeDiagnostics, ProbeDiagnosticsBanner, useProbeCompat } from './components/ProbeDiagnostics';
 
-// The banner is redundant on the dashboard, which is already showing the full
-// diagnostics view — so suppress it there and show it everywhere else.
+// The banner is redundant wherever the full report is already on screen — the
+// dashboard (taken over) and System (its permanent home) — so it shows
+// everywhere else and nowhere there.
 function RouteBanner() {
-	return useLocation().pathname === '/' ? null : <ProbeDiagnosticsBanner />;
+	const { pathname } = useLocation();
+	return pathname === '/' || pathname === '/system' ? null : <ProbeDiagnosticsBanner />;
 }
 
 // Dev-only component gallery for the design → code screenshot loop. Lazy +
@@ -63,6 +66,7 @@ function AuthenticatedApp() {
 							<Route path="/drives" element={<Drives />} />
 							<Route path="/timeline" element={<Timeline />} />
 							<Route path="/settings" element={<Settings />} />
+							<Route path="/system" element={<System />} />
 							<Route path="/probe/logs" element={<Logs />} />
 							{/* Unlisted routes — reachable by URL, not in nav */}
 							<Route path="/events" element={<Events />} />

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { api, type CompatCheck, type ProbeCompat } from '../api';
 
 // Poll cadence while the probe is broken. Slow: nothing here changes without an
@@ -58,28 +59,20 @@ function CheckRow({ check }: { check: CompatCheck }) {
 	);
 }
 
-// ProbeDiagnostics replaces the dashboard when the probe cannot run.
+// CompatCheckList renders a preflight report grouped by severity.
 //
-// It exists because the alternative is worse than useless: with the probe in
-// diagnostic mode nothing is being recorded, so every chart would render empty
-// and look exactly like a NAS whose drives are all asleep and behaving. Showing
-// the failed checks instead turns an invisible misconfiguration into a list of
-// things to fix.
-export function ProbeDiagnostics({ compat }: { compat: ProbeCompat }) {
-	const failed = compat.checks.filter(c => c.status === 'fail');
-	const warned = compat.checks.filter(c => c.status === 'warn');
-	const passed = compat.checks.filter(c => c.status === 'ok');
+// `expandPassing` controls what happens to the checks that are fine. In the
+// crisis view they are a one-line reassurance — the operator is here to fix
+// something, and ten healthy rows are in the way. On the System page they are
+// the content: "which zfs am I actually running" is the question that page
+// exists to answer.
+export function CompatCheckList({ checks, expandPassing }: { checks: CompatCheck[]; expandPassing?: boolean }) {
+	const failed = checks.filter(c => c.status === 'fail');
+	const warned = checks.filter(c => c.status === 'warn');
+	const passed = checks.filter(c => c.status === 'ok');
 
 	return (
-		<div className="sw-compat">
-			<header className="sw-compat__head">
-				<h1 className="sw-compat__title">The probe can&rsquo;t run on this host</h1>
-				<p className="sw-compat__lede">
-					The probe is up and answering, but it failed its startup checks, so it is recording nothing — no drive states,
-					no wakes. Monitoring resumes automatically once these are fixed and the probe is restarted.
-				</p>
-			</header>
-
+		<>
 			{failed.length > 0 && (
 				<section className="sw-compat__group">
 					<span className="eyebrow">Must fix ({failed.length})</span>
@@ -101,9 +94,36 @@ export function ProbeDiagnostics({ compat }: { compat: ProbeCompat }) {
 			{passed.length > 0 && (
 				<section className="sw-compat__group">
 					<span className="eyebrow">Passing ({passed.length})</span>
-					<div className="sw-compat__passing">{passed.map(c => c.name).join(' · ')}</div>
+					{expandPassing ? (
+						passed.map(c => <CheckRow key={c.name} check={c} />)
+					) : (
+						<div className="sw-compat__passing">{passed.map(c => c.name).join(' · ')}</div>
+					)}
 				</section>
 			)}
+		</>
+	);
+}
+
+// ProbeDiagnostics replaces the dashboard when the probe cannot run.
+//
+// It exists because the alternative is worse than useless: with the probe in
+// diagnostic mode nothing is being recorded, so every chart would render empty
+// and look exactly like a NAS whose drives are all asleep and behaving. Showing
+// the failed checks instead turns an invisible misconfiguration into a list of
+// things to fix.
+export function ProbeDiagnostics({ compat }: { compat: ProbeCompat }) {
+	return (
+		<div className="sw-compat">
+			<header className="sw-compat__head">
+				<h1 className="sw-compat__title">The probe can&rsquo;t run on this host</h1>
+				<p className="sw-compat__lede">
+					The probe is up and answering, but it failed its startup checks, so it is recording nothing — no drive states,
+					no wakes. Monitoring resumes automatically once these are fixed and the probe is restarted.
+				</p>
+			</header>
+
+			<CompatCheckList checks={compat.checks} />
 
 			{compat.checks.length === 0 && (
 				<div className="sw-compat__bare">The probe reported a failure but no check detail. Its logs will say more.</div>
@@ -112,17 +132,22 @@ export function ProbeDiagnostics({ compat }: { compat: ProbeCompat }) {
 	);
 }
 
-// ProbeDiagnosticsBanner is the compact form for pages other than the dashboard.
-// Those pages stay reachable — the probe log viewer especially, since it is the
-// next place an operator looks — but they must not imply their data is current.
+// ProbeDiagnosticsBanner is the compact form for pages that are neither the
+// dashboard nor System — both of those already show the full report. Those pages
+// stay reachable (the probe log viewer especially, since it is the next place an
+// operator looks) but must not imply their data is current.
+//
+// Details points at /system rather than the dashboard: the dashboard takeover is
+// a crisis interception, System is where this state permanently lives. Link, not
+// <a>, or the SPA reloads from scratch on a click.
 export function ProbeDiagnosticsBanner() {
 	return (
 		<div className="sw-compat__banner">
 			<span className="sw-compat__banner-dot" />
 			<span>The probe failed its host checks and is recording nothing. Anything below is historical.</span>
-			<a className="sw-compat__banner-link" href="/">
+			<Link className="sw-compat__banner-link" to="/system">
 				Details
-			</a>
+			</Link>
 		</div>
 	);
 }

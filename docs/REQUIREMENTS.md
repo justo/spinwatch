@@ -218,7 +218,7 @@ Base path `/api/`. Exposed on host port (default 7070).
 | GET | `/api/events/:id/attributions` | All attributions for a wake |
 | GET | `/api/stats` | Tier counts, wake counts, top waker (7d) |
 | GET | `/api/daemon` | Poll-loop liveness (reads `daemon_status`) |
-| GET | `/api/compat` | Probe host-compatibility verdict + failed checks (`ok: null` = no verdict yet) |
+| GET | `/api/compat` | Probe host-compatibility verdict + full check list (`ok: null` = no verdict yet) |
 | GET | `/api/config` | Config key-value |
 | PATCH | `/api/config` | Update config values |
 | GET | `/api/config/devices` | Known disks with device path + pool |

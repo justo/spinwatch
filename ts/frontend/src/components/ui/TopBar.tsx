@@ -11,6 +11,7 @@ const SCREENS: Record<string, ScreenMeta> = {
 	'/drives': { title: 'Drives', subtitle: 'Per-disk detail' },
 	'/timeline': { title: 'Timeline', subtitle: '24-hour power history' },
 	'/settings': { title: 'Settings', subtitle: 'Power & polling' },
+	'/system': { title: 'System', subtitle: 'Host, poll loop & probe compatibility' },
 	'/probe/logs': { title: 'Probe · Logs', subtitle: 'Live probe log' },
 	'/events': { title: 'Events', subtitle: 'Wake events' },
 	'/debug': { title: 'Debug', subtitle: 'Raw inspector' },
