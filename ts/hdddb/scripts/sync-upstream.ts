@@ -6,9 +6,12 @@
 // clean diffs against upstream. Human-owned power-state data lives separately
 // in data/hdddb.curated.yaml and is never touched here.
 //
+// The output is a pure function of drivedb.h — nothing here records when the
+// sync ran. A run that finds no upstream changes rewrites the same bytes, so
+// git sees nothing and the weekly workflow opens no PR.
+//
 // Usage: bun scripts/sync-upstream.ts [--drivedb-path <path>] [--dry-run]
 
-import { createHash } from 'crypto';
 import { readFileSync, writeFileSync } from 'fs';
 import { resolve } from 'path';
 import { stringify } from 'yaml';
@@ -16,7 +19,6 @@ import { isHdd, parseUpstreamDb } from './lib/parse-upstream';
 
 const DEFAULT_DRIVEDB_PATH = resolve(import.meta.dir, '../../../research/smartmontools-main/drivedb/drivedb.h');
 const UPSTREAM_PATH = resolve(import.meta.dir, '../data/hdddb.upstream.yaml');
-const LOCK_PATH = resolve(import.meta.dir, '../data/drivedb.lock');
 
 // ─── Parse args ──────────────────────────────────────────────────────────────
 
@@ -41,7 +43,6 @@ const hddEntries = allEntries.filter(isHdd);
 // Upstream tags its version via a synthetic "VERSION: x.y" family entry.
 const versionEntry = allEntries.find(e => e.modelfamily.startsWith('VERSION:'));
 const version = versionEntry ? versionEntry.modelfamily.replace(/^VERSION:\s*/, '').trim() : 'unknown';
-const sha256 = createHash('sha256').update(content).digest('hex');
 
 // ─── Emit stubs (name + match only, upstream order) ───────────────────────────
 
@@ -53,33 +54,21 @@ const header = [
 	'# smartmontools drivedb.h is GPL-2.0-or-later; SpinWatch is GPL-3.0-or-later (compatible).',
 	'# Imported fields: `name` (modelfamily) + `match` (modelregexp), in upstream order,',
 	'# HDD entries only. Power-state data lives in hdddb.curated.yaml. Regenerate with',
-	'# `task hdddb:sync`. Pinned upstream version is recorded in data/drivedb.lock.',
+	'# `task hdddb:sync`.',
 	`# Upstream drivedb.h version: ${version}`,
 	'',
 	'',
 ].join('\n');
-
-const lock = {
-	source: 'https://github.com/smartmontools/smartmontools/blob/HEAD/drivedb/drivedb.h',
-	version,
-	sha256,
-	hdd_entries: stubs.length,
-	total_entries: allEntries.length,
-	synced_at: new Date().toISOString().slice(0, 10),
-};
 
 // ─── Report ───────────────────────────────────────────────────────────────────
 
 console.log(`Upstream drivedb.h version: ${version}`);
 console.log(`Total parsed entries:       ${allEntries.length}`);
 console.log(`HDD entries emitted:         ${stubs.length}`);
-console.log(`sha256:                     ${sha256}`);
 
 if (dryRun) {
 	console.log('\n--dry-run: no files written.');
 } else {
 	writeFileSync(UPSTREAM_PATH, header + stringify(stubs, { lineWidth: 0 }));
-	writeFileSync(LOCK_PATH, `${JSON.stringify(lock, null, 2)}\n`);
 	console.log(`\nWrote ${UPSTREAM_PATH}`);
-	console.log(`Wrote ${LOCK_PATH}`);
 }
