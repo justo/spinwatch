@@ -1,5 +1,5 @@
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
-import { probeContactIsFresh } from './probeUnreachable';
+import { probeIsRecording } from './probeUnreachable';
 
 // How stale a disk's last_seen_at may go before it counts as vanished: several
 // poll intervals, floored well above probe_unreachable's grace so a brief probe
@@ -14,16 +14,19 @@ const MIN_GRACE_SECONDS = 150;
 // healthy and the disk is genuinely not there.
 //
 // Two guards keep this from crying wolf:
-//   • Suppressed while probe contact is stale — during an outage *every* stamp
-//     goes stale; that story belongs to probe_unreachable alone. The first
-//     successful tick after recovery re-stamps the drives that are present,
-//     so anything still stale afterwards is truly missing.
+//   • Suppressed unless the probe is actually recording — during an outage
+//     *every* stamp goes stale, and so it does in diagnostic mode, where the
+//     probe answers /health but 503s /drives (#33). Those stories belong to
+//     probe_unreachable and probe_incompatible alone; freshness of contact is
+//     not enough to conclude a disk is gone. The first successful tick after
+//     recovery re-stamps the drives that are present, so anything still stale
+//     afterwards is truly missing.
 //   • Disks in a pool with an active topology_change alert are skipped — that
 //     pool's monitoring is deliberately halted, so its stamps age by design.
 export const driveVanishedRule: AlertRule = {
 	id: 'drive_vanished',
 	evaluate(ctx: AlertContext): RuleDraft[] {
-		if (!probeContactIsFresh(ctx)) return [];
+		if (!probeIsRecording(ctx)) return [];
 
 		const interval = intOr(ctx.config.poll_interval_seconds, 30);
 		const cutoff = ctx.now - Math.max(MISSED_INTERVALS * interval, MIN_GRACE_SECONDS);

@@ -2,6 +2,7 @@ package hostsim_test
 
 import (
 	"errors"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -207,21 +208,29 @@ func TestPreflight_AgainstRealExec_NoNsenterIsNotAHostFault(t *testing.T) {
 func TestHostcmd_AgainstRealExec_TargetFailurePassesThrough(t *testing.T) {
 	hostsim.Install(t, hostsim.Options{Versions: hostsim.Default()})
 
-	// The stub exits 1 with a zfs-style error for any unknown subcommand; the
-	// probe reaches it via ZpoolStatus on a pool the stub doesn't know.
-	out, err := hostcmd.ZfsMount()
-	if err != nil {
-		t.Fatalf("zfs mount should succeed against the stub: %v (%s)", err, out)
+	// Baseline: the known pool answers, so the plumbing works.
+	if _, err := hostcmd.ZpoolStatus(hostsim.KnownPool); err != nil {
+		t.Fatalf("zpool status on the known pool should succeed: %v", err)
 	}
 
-	// Now a genuine target-side failure.
-	_, err = hostcmd.ZpoolStatus("definitelynotapool")
-	if err != nil {
-		// The stub answers `status` successfully, so this should be nil. If a
-		// future stub change makes it fail, it must still not be a sentinel.
-		if errors.Is(err, hostcmd.ErrHostBinaryNotFound) || errors.Is(err, hostcmd.ErrHostNamespace) {
-			t.Errorf("a target-side failure was misclassified as a deployment fault: %v", err)
-		}
+	// A pool the host does not have. zpool exits 1 on its own terms, through a
+	// real nsenter — the case where a substring match on "nsenter: " anywhere
+	// in the output would turn a real answer into a deployment fault.
+	out, err := hostcmd.ZpoolStatus("definitelynotapool")
+	if err == nil {
+		t.Fatalf("expected zpool to fail for an unknown pool; output: %s", out)
+	}
+	if errors.Is(err, hostcmd.ErrHostBinaryNotFound) || errors.Is(err, hostcmd.ErrHostNamespace) {
+		t.Errorf("a target-side failure was misclassified as a deployment fault: %v", err)
+	}
+	// It must surface as the target's own ExitError, unwrapped.
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		t.Errorf("err = %v, want the target's own *exec.ExitError", err)
+	}
+	// …and the target's message must survive for the caller to log.
+	if !strings.Contains(string(out), "no such pool") {
+		t.Errorf("output %q lost the target's own diagnostic", out)
 	}
 }
 

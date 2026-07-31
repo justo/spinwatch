@@ -44,6 +44,16 @@ paths:
                   model: Seagate ST4000VN008
                   serial: ZA1XXXXX
                   state: STANDBY
+        "503":
+          description: |
+            The probe failed its startup host checks and is in diagnostic mode.
+            Deliberately not an empty 200: with discovery and the sensors never
+            started, an empty result is indistinguishable from a NAS whose
+            drives are all asleep and behaving. See GET /diagnostics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnmetDependencies"
 
   /pools:
     get:
@@ -68,6 +78,16 @@ paths:
                   health: ONLINE
                 - name: pool2
                   health: DEGRADED
+        "503":
+          description: |
+            The probe failed its startup host checks and is in diagnostic mode.
+            Deliberately not an empty 200: with discovery and the sensors never
+            started, an empty result is indistinguishable from a NAS whose
+            drives are all asleep and behaving. See GET /diagnostics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnmetDependencies"
 
   /events/query:
     get:
@@ -152,6 +172,16 @@ paths:
               schema:
                 type: string
               example: "path not in watch list"
+        "503":
+          description: |
+            The probe failed its startup host checks and is in diagnostic mode.
+            Deliberately not an empty 200: with discovery and the sensors never
+            started, an empty result is indistinguishable from a NAS whose
+            drives are all asleep and behaving. See GET /diagnostics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnmetDependencies"
 
   /events/drain:
     get:
@@ -212,6 +242,16 @@ paths:
               schema:
                 type: string
               example: "path not in watch list"
+        "503":
+          description: |
+            The probe failed its startup host checks and is in diagnostic mode.
+            Deliberately not an empty 200: with discovery and the sensors never
+            started, an empty result is indistinguishable from a NAS whose
+            drives are all asleep and behaving. See GET /diagnostics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnmetDependencies"
 
   /zfs/activity:
     get:
@@ -267,6 +307,16 @@ paths:
               schema:
                 type: string
               example: "invalid woken_at"
+        "503":
+          description: |
+            The probe failed its startup host checks and is in diagnostic mode.
+            Deliberately not an empty 200: with discovery and the sensors never
+            started, an empty result is indistinguishable from a NAS whose
+            drives are all asleep and behaving. See GET /diagnostics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnmetDependencies"
 
   /zfs/txgs:
     get:
@@ -325,6 +375,16 @@ paths:
               schema:
                 type: string
               example: "invalid woken_at"
+        "503":
+          description: |
+            The probe failed its startup host checks and is in diagnostic mode.
+            Deliberately not an empty 200: with discovery and the sensors never
+            started, an empty result is indistinguishable from a NAS whose
+            drives are all asleep and behaving. See GET /diagnostics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnmetDependencies"
 
   /journal/query:
     get:
@@ -376,6 +436,16 @@ paths:
               schema:
                 type: string
               example: "invalid woken_at"
+        "503":
+          description: |
+            The probe failed its startup host checks and is in diagnostic mode.
+            Deliberately not an empty 200: with discovery and the sensors never
+            started, an empty result is indistinguishable from a NAS whose
+            drives are all asleep and behaving. See GET /diagnostics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnmetDependencies"
 
   /health:
     get:

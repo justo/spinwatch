@@ -2,7 +2,8 @@ import { describe, test, expect } from 'bun:test';
 import { openMemoryDb } from '../../../db';
 import type { AlertContext } from '../types';
 import { probeIncompatibleRule } from './probeIncompatible';
-import { probeUnreachableRule } from './probeUnreachable';
+import { probeContactIsFresh, probeIsRecording, probeUnreachableRule } from './probeUnreachable';
+import { driveVanishedRule } from './driveVanished';
 
 const NOW = 1_700_000_000;
 const FRESH = String(NOW - 10);
@@ -127,5 +128,61 @@ describe('probeIncompatibleRule', () => {
 		);
 		expect(drafts).toHaveLength(1);
 		expect(drafts[0]!.context).toMatchObject({ failed: [] });
+	});
+});
+
+// Diagnostic mode ages every recorded timestamp exactly like an outage does —
+// the probe answers /health but records nothing. Rules that read that data must
+// stay silent, or a host-compat problem is reported as vanished hardware.
+describe('diagnostic mode suppresses data-derived rules', () => {
+	const diagnosticMode = {
+		probe_last_contact: FRESH, // the probe IS answering
+		probe_compat_ok: '0', // …but cannot do its job
+		probe_compat_checks: JSON.stringify([zfsTooOld]),
+	};
+
+	test('probeIsRecording is false while contact is fresh but compat failed', () => {
+		expect(probeContactIsFresh(ctx(diagnosticMode))).toBe(true);
+		expect(probeIsRecording(ctx(diagnosticMode))).toBe(false);
+	});
+
+	test('a healthy probe is both reachable and recording', () => {
+		const healthy = { probe_last_contact: FRESH, probe_compat_ok: '1' };
+		expect(probeContactIsFresh(ctx(healthy))).toBe(true);
+		expect(probeIsRecording(ctx(healthy))).toBe(true);
+	});
+
+	// A probe predating #33 reports no verdict. Absence must not silence
+	// everything — that would disable the alerting system on older probes.
+	test('no verdict still counts as recording', () => {
+		expect(probeIsRecording(ctx({ probe_last_contact: FRESH }))).toBe(true);
+	});
+
+	test('a warn-only verdict still counts as recording', () => {
+		const degraded = { probe_last_contact: FRESH, probe_compat_ok: '1' };
+		expect(probeIsRecording(ctx(degraded))).toBe(true);
+	});
+
+	// The headline case: drive_vanished must not claim the disks are gone.
+	test('drive_vanished stays silent in diagnostic mode', () => {
+		const db = openMemoryDb();
+		const stale = NOW - 100_000;
+		db.prepare(`INSERT INTO disks (id, serial, model, last_seen_at) VALUES (1, 'SN1', 'M', ?)`).run(stale);
+		db.prepare(
+			`INSERT INTO pool_memberships (disk_id, pool, device, joined_at, left_at) VALUES (1, 'tank', '/dev/sda', 0, NULL)`,
+		).run();
+
+		const diagnostic: AlertContext = { db, config: diagnosticMode, now: NOW };
+		expect(driveVanishedRule.evaluate(diagnostic)).toEqual([]);
+
+		// Same stale data, but a probe that is genuinely recording: now the disk
+		// really is missing, and the rule must still fire. Without this the test
+		// would pass even if the rule were broken outright.
+		const recording: AlertContext = {
+			db,
+			config: { probe_last_contact: FRESH, probe_compat_ok: '1' },
+			now: NOW,
+		};
+		expect(driveVanishedRule.evaluate(recording)).toHaveLength(1);
 	});
 });

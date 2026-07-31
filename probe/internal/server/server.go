@@ -707,7 +707,12 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if s.compat == nil {
-		// Preflight never ran. Say so rather than implying everything passed.
+		// Preflight never ran (SetPreflight not called — tests, or an embedder
+		// that opts out). Report an empty passing report rather than an error:
+		// the schema has no "unevaluated" state, and nothing must be gated on a
+		// verdict that was never reached. This is not ambiguous in practice —
+		// /health omits its compat block entirely in exactly this case, and that
+		// is the field callers read to decide whether a verdict exists.
 		json.NewEncoder(w).Encode(map[string]any{ //nolint:errcheck
 			"ok":     true,
 			"checks": []preflight.Check{},

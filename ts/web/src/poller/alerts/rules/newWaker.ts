@@ -1,6 +1,6 @@
 import { monitoredPools } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
-import { probeContactIsFresh } from './probeUnreachable';
+import { probeIsRecording } from './probeUnreachable';
 
 // Change detection over attribution history (#128): the dashboard shows *that*
 // wakes rose; this rule says *who's new*. An identity (container, else
@@ -23,7 +23,7 @@ const MIN_WAKES = 3;
 export const newWakerRule: AlertRule = {
 	id: 'new_waker',
 	evaluate(ctx: AlertContext): RuleDraft[] {
-		if (!probeContactIsFresh(ctx)) return [];
+		if (!probeIsRecording(ctx)) return [];
 
 		const candidateFrom = ctx.now - CANDIDATE_WINDOW_SECONDS;
 		const baselineFrom = candidateFrom - BASELINE_WINDOW_SECONDS;

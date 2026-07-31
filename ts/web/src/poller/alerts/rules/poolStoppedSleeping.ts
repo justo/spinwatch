@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { monitoredPools } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
-import { probeContactIsFresh } from './probeUnreachable';
+import { probeIsRecording } from './probeUnreachable';
 
 // The outcome-based replacement for the retired wake-count rule (#131): alert
 // when a pool that used to sleep has stopped, measured against its own trailing
@@ -29,7 +29,7 @@ const MIN_COVERAGE_SHARE = 0.5;
 export const poolStoppedSleepingRule: AlertRule = {
 	id: 'pool_stopped_sleeping',
 	evaluate(ctx: AlertContext): RuleDraft[] {
-		if (!probeContactIsFresh(ctx)) return [];
+		if (!probeIsRecording(ctx)) return [];
 
 		const currentFrom = ctx.now - CURRENT_WINDOW_SECONDS;
 		const baselineFrom = currentFrom - BASELINE_WINDOW_SECONDS;

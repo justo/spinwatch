@@ -123,7 +123,7 @@ func component(parts []string, i int) int {
 	return n
 }
 
-// atLeast reports whether got is a version >= floor. A empty got (unparseable
+// atLeast reports whether got is a version >= floor. An empty got (unparseable
 // banner) is not a judgement this function can make — callers must handle that
 // case before asking.
 func atLeast(got, floor string) bool {

@@ -125,6 +125,12 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	// per-tick path. See recordCompat.
 	let compatSignature: string | null = null;
 	let compatFetchedAt = 0;
+	// One-shot guard for a /diagnostics fetch that keeps failing (older probe,
+	// bad API key). Cleared on the next success so a later relapse is logged.
+	let diagnosticsFetchWarned = false;
+	// Whether the probe is currently able to record. False only in diagnostic
+	// mode; read by the heartbeat to decide whether to claim coverage.
+	let recording = true;
 	let stopped = false;
 	let watchPaths: string[] = [];
 	let mountTable: Record<string, string> = {};
@@ -287,7 +293,15 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 					.run(JSON.stringify(effectivePaths));
 				// Keep the coverage session's last_seen_at fresh; this is what bounds a
 				// gap after a hard kill (no graceful endSession runs).
-				if (sessionId !== null) touchSession(opts.db, sessionId);
+				//
+				// Not while the probe is in diagnostic mode: the loop is alive but
+				// recording nothing, and coverage is what tells the timeline to draw
+				// a gap instead of extending the last known state across a window we
+				// never observed. Claiming coverage there would paint every drive as
+				// holding its last state for the whole outage. (daemon_status above
+				// still stamps — the poll loop genuinely *is* running, which is a
+				// different question and what the System page reports.)
+				if (sessionId !== null && recording) touchSession(opts.db, sessionId);
 			} catch (e) {
 				log.warn('heartbeat write failed', { err: errString(e) });
 			}
@@ -371,11 +385,13 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				opts.db.prepare(`DELETE FROM config WHERE key IN ('probe_compat_ok', 'probe_compat_checks')`).run();
 				compatWarned = false;
 				compatSignature = null;
+				recording = true;
 				return true;
 			}
 
 			const ok = health.compat.ok;
 			setConfig('probe_compat_ok', ok ? '1' : '0');
+			recording = ok;
 
 			const signature = `${ok}:${health.compat.warn ?? false}`;
 			const stale = Date.now() - compatFetchedAt > COMPAT_REFRESH_MS;
@@ -388,7 +404,13 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				} catch (e) {
 					// Keep the verdict even without the detail — "something core is
 					// broken" is still the right thing to alert on and render.
-					if (!ac.signal.aborted) {
+					//
+					// Latched: a failing fetch deliberately does not advance the
+					// signature, so it is retried every tick — without the latch a
+					// probe that never serves /diagnostics (an older one, or a bad
+					// API key) would warn forever at poll cadence.
+					if (!ac.signal.aborted && !diagnosticsFetchWarned) {
+						diagnosticsFetchWarned = true;
 						log.warn('probe /diagnostics failed; compat detail unavailable', { err: errString(e) });
 					}
 				}
@@ -396,6 +418,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 					setConfig('probe_compat_checks', JSON.stringify(checks));
 					compatSignature = signature;
 					compatFetchedAt = Date.now();
+					diagnosticsFetchWarned = false;
 				} else if (storedChecks() === undefined) {
 					// Nothing stored and nothing fetched: record an empty list so
 					// the read model can tell "no detail" from "never asked".
@@ -417,7 +440,10 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			return false;
 		} catch (e) {
 			log.warn('failed to record probe compat state', { err: errString(e) });
-			// Unknown state: don't block the tick on a bookkeeping failure.
+			// Unknown state: don't block the tick on a bookkeeping failure. Since
+			// we go on to poll and record, claim coverage to match — leaving this
+			// false would gap the timeline over a window we did observe.
+			recording = true;
 			return true;
 		}
 	};

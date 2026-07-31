@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -133,27 +134,12 @@ func (h *Host) Argv(t *testing.T) []string {
 		t.Fatalf("reading argv log: %v", err)
 	}
 	var lines []string
-	for _, line := range splitLines(string(data)) {
+	for _, line := range strings.Split(string(data), "\n") {
 		if line != "" {
 			lines = append(lines, line)
 		}
 	}
 	return lines
-}
-
-func splitLines(s string) []string {
-	var out []string
-	start := 0
-	for i := 0; i < len(s); i++ {
-		if s[i] == '\n' {
-			out = append(out, s[start:i])
-			start = i + 1
-		}
-	}
-	if start < len(s) {
-		out = append(out, s[start:])
-	}
-	return out
 }
 
 // nsenterScript reproduces the parts of nsenter's behaviour the probe depends
@@ -186,9 +172,14 @@ exec "$target" "$@"
 `, deny, hostDir)
 }
 
+// KnownPool is the only pool the stub host recognises. `zpool status` on
+// anything else fails the way the real zpool does — which is a legitimate
+// result, not a deployment fault, and must not be reclassified as one.
+const KnownPool = "tank"
+
 // zfsScript stubs both zfs and zpool: `version` prints the two-line banner,
-// `mount -j` prints an empty dataset table, anything else exits non-zero on its
-// own terms (which must NOT be reclassified as a deployment fault).
+// `mount -j` prints an empty dataset table, `status` answers only for
+// KnownPool, and anything else exits non-zero on the target's own terms.
 func zfsScript(argvLog, version string) string {
 	return fmt.Sprintf(`#!/bin/sh
 echo "$(basename "$0") $*" >> %q
@@ -201,6 +192,11 @@ case "$1" in
     echo '{"output_version":{"command":"zfs mount","vers_major":0,"vers_minor":1},"datasets":{}}'
     ;;
   status)
+    # `+"`zpool status -t <pool>`"+` — the pool name is the third argument.
+    if [ "$3" != "%s" ]; then
+      echo "cannot open '$3': no such pool" >&2
+      exit 1
+    fi
     echo "  pool: $3"
     echo " state: ONLINE"
     ;;
@@ -209,7 +205,7 @@ case "$1" in
     exit 1
     ;;
 esac
-`, argvLog, version, version)
+`, argvLog, version, version, KnownPool)
 }
 
 func blkidScript(argvLog, version string) string {

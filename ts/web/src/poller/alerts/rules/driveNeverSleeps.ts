@@ -2,7 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { monitoredPools } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
 import { coveredSeconds } from './poolStoppedSleeping';
-import { probeContactIsFresh } from './probeUnreachable';
+import { probeIsRecording } from './probeUnreachable';
 
 // The observational half of #75, shipped as an advisory rule (#127): a drive
 // that never parks gets no wake events to explain, so without this the user
@@ -38,7 +38,7 @@ type Member = { diskId: number; name: string; pool: string; verdict: Verdict };
 export const driveNeverSleepsRule: AlertRule = {
 	id: 'drive_never_sleeps',
 	evaluate(ctx: AlertContext): RuleDraft[] {
-		if (!probeContactIsFresh(ctx)) return [];
+		if (!probeIsRecording(ctx)) return [];
 
 		const windowFrom = ctx.now - NEVER_WINDOW_SECONDS;
 		if (coveredSeconds(ctx.db, windowFrom, ctx.now) < MIN_COVERAGE_SHARE * NEVER_WINDOW_SECONDS) return [];
