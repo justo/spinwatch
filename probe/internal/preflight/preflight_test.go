@@ -1,7 +1,6 @@
 package preflight
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"syscall"
@@ -29,9 +28,7 @@ func healthyDeps() Deps {
 		BlkidVersion:      banner("blkid from util-linux 2.41 (libblkid 2.41.0, 01-Jan-2026)\n"),
 		HdparmVersion:     banner("hdparm v9.65\n"),
 		JournalctlVersion: banner("systemd 257 (257.2-1)\n"),
-		SmartctlVersion:   banner("smartctl 7.5 2025-04-30 r5714 [x86_64-linux-6.12.0] (local build)\n"),
 		FanotifySupported: func() error { return nil },
-		ProcStatus:        func() ([]byte, error) { return []byte("CapEff:\t000001ffffffffff\n"), nil },
 		PathExists:        func(string) bool { return true },
 	}
 }
@@ -105,53 +102,12 @@ func TestRun_Grading(t *testing.T) {
 			check:  "hdparm", want: StatusWarn, wantOK: true,
 		},
 		{
-			name:   "old smartctl only warns",
-			break_: func(d *Deps) { d.SmartctlVersion = banner("smartctl 7.4 2023-08-01 r5530\n") },
-			check:  "smartctl", want: StatusWarn, wantOK: true,
-			wantMsg: "coarse STANDBY/ACTIVE",
-		},
-		{
-			// Bundled, so a failure is our image's fault — and must say so
-			// rather than sending the operator to their NAS.
-			name:   "broken bundled smartctl warns and blames the image",
-			break_: func(d *Deps) { d.SmartctlVersion = failing(errors.New("no such file")) },
-			check:  "smartctl", want: StatusWarn, wantOK: true,
-			wantMsg: "probe image",
-		},
-		{
 			// An unparseable banner must not be read as "old". Refusing to boot
 			// because a vendor reworded a version string is the worse failure.
 			name:   "unreadable zfs banner warns rather than failing",
 			break_: func(d *Deps) { d.ZfsVersion = banner("ZFS: the next generation\n") },
 			check:  "zfs", want: StatusWarn, wantOK: true,
 			wantMsg: "could not be read",
-		},
-		{
-			name:   "missing /dev is fatal",
-			break_: func(d *Deps) { d.PathExists = func(p string) bool { return p != "/dev" } },
-			check:  "mount /dev", want: StatusFail, wantOK: false,
-		},
-		{
-			name:   "missing /mnt is fatal",
-			break_: func(d *Deps) { d.PathExists = func(p string) bool { return p != "/mnt" } },
-			check:  "mount /mnt", want: StatusFail, wantOK: false,
-		},
-		{
-			name: "missing CAP_SYS_ADMIN is fatal",
-			break_: func(d *Deps) {
-				d.ProcStatus = func() ([]byte, error) { return []byte("CapEff:\t00000000a80425fb\n"), nil }
-			},
-			check: "capabilities", want: StatusFail, wantOK: false,
-			wantMsg: "SYS_ADMIN",
-		},
-		{
-			// Monitoring is unaffected; only the force-sleep path dies.
-			name: "missing CAP_SYS_RAWIO only warns",
-			break_: func(d *Deps) {
-				d.ProcStatus = func() ([]byte, error) { return []byte("CapEff:\t00000000a82425fb\n"), nil }
-			},
-			check: "capabilities", want: StatusWarn, wantOK: true,
-			wantMsg: "SYS_RAWIO",
 		},
 		{
 			name:   "fanotify denied is fatal",
@@ -262,10 +218,10 @@ func TestRun_ZeroDepsDoesNotPanic(t *testing.T) {
 func TestReport_Failures(t *testing.T) {
 	d := healthyDeps()
 	d.ZfsVersion = failing(hostcmd.ErrHostBinaryNotFound)
-	d.PathExists = func(p string) bool { return p != "/mnt" }
+	d.BlkidVersion = failing(hostcmd.ErrHostBinaryNotFound)
 
 	got := Run(d).Failures()
-	want := map[string]bool{"zfs": true, "mount /mnt": true}
+	want := map[string]bool{"zfs": true, "blkid": true}
 	if len(got) != len(want) {
 		t.Fatalf("Failures() = %v, want exactly %v", got, want)
 	}

@@ -19,13 +19,12 @@ func deps(devices []string) preflight.Deps {
 	return depsWithPaths(devices, func(string) bool { return true })
 }
 
-// depsWithPaths lets a test control which paths exist — the mounts always do,
-// but a DEVICES entry may not, which is the whole point of the devices check.
+// depsWithPaths lets a test control which paths exist, which is what the
+// devices check reads.
 func depsWithPaths(devices []string, exists func(string) bool) preflight.Deps {
 	return preflight.HostDeps(
 		devices,
 		func() error { return nil }, // fanotify: supported
-		func() ([]byte, error) { return []byte("CapEff:\t000001ffffffffff\n"), nil }, // privileged
 		exists,
 	)
 }
@@ -67,10 +66,6 @@ func TestPreflight_AgainstRealExec_HealthyHost(t *testing.T) {
 	if got := check(t, report, "journalctl").Found; got != "257" {
 		t.Errorf("journalctl version = %q, want 257", got)
 	}
-	if got := check(t, report, "smartctl").Found; got != "7.5" {
-		t.Errorf("smartctl version = %q, want 7.5", got)
-	}
-
 	// And the argv that reached the host is the argv the contract test pins —
 	// this is the half TestArgvContract cannot see, since it stops at *building*
 	// the command. In particular blkid must arrive as `-V`, never bare: bare
@@ -78,7 +73,7 @@ func TestPreflight_AgainstRealExec_HealthyHost(t *testing.T) {
 	argv := host.Argv(t)
 	want := map[string]bool{
 		"zfs version": false, "zpool version": false, "blkid -V": false,
-		"hdparm -V": false, "journalctl --version": false, "smartctl --version": false,
+		"hdparm -V": false, "journalctl --version": false,
 	}
 	for _, line := range argv {
 		if _, tracked := want[line]; tracked {
@@ -173,12 +168,6 @@ func TestPreflight_AgainstRealExec_NamespaceDenied(t *testing.T) {
 		}
 	}
 
-	// smartctl is bundled and runs directly, so it is unaffected — which is
-	// exactly the diagnostic value of keeping it off nsenter.
-	if c := check(t, report, "smartctl"); c.Status != preflight.StatusOK {
-		t.Errorf("bundled smartctl = %s, want ok — it does not go through nsenter", c.Status)
-	}
-
 	_, err := hostcmd.ZfsVersion()
 	if !errors.Is(err, hostcmd.ErrHostNamespace) {
 		t.Errorf("err = %v, want ErrHostNamespace", err)
@@ -239,8 +228,8 @@ func TestHostcmd_AgainstRealExec_TargetFailurePassesThrough(t *testing.T) {
 func TestPreflight_AgainstRealExec_BadDevicesWarn(t *testing.T) {
 	hostsim.Install(t, hostsim.Options{Versions: hostsim.Default()})
 
-	// The mounts exist; the allowlisted drive does not.
-	exists := func(p string) bool { return p == "/dev" || p == "/mnt" }
+	// Neither allowlisted path exists on this host.
+	exists := func(string) bool { return false }
 	report := preflight.Run(depsWithPaths([]string{"/dev/disk/by-id/ata-NOPE", "--flag"}, exists))
 
 	c := check(t, report, "devices")

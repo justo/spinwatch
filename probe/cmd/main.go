@@ -88,7 +88,7 @@ func main() {
 	// up so the UI can load and say why. Half-running produces empty results
 	// indistinguishable from a genuinely idle NAS, which is the outcome this
 	// exists to prevent.
-	report := preflight.Run(preflight.HostDeps(configured, capture.Supported, procSelfStatus, pathExists))
+	report := preflight.Run(preflight.HostDeps(configured, capture.Supported, pathExists))
 
 	var (
 		pools     map[string]string
@@ -193,12 +193,6 @@ func main() {
 	}
 
 	log.Info("probe stopped")
-}
-
-// procSelfStatus reads this process's /proc entry, from which preflight takes
-// the effective capability mask.
-func procSelfStatus() ([]byte, error) {
-	return os.ReadFile("/proc/self/status")
 }
 
 // pathExists reports whether a path is present, following symlinks — DEVICES

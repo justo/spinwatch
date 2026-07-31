@@ -240,11 +240,6 @@ func TestArgvContract(t *testing.T) {
 			cmd:  journalctlVersionCmd(),
 			want: []string{"nsenter", "--target", "1", "--mount", "--", "journalctl", "--version"},
 		},
-		{
-			name: "smartctl version (bundled, direct)",
-			cmd:  smartctlVersionCmd(),
-			want: []string{"smartctl", "--version"},
-		},
 	}
 
 	for _, tc := range cases {

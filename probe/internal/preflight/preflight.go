@@ -1,19 +1,25 @@
-// Package preflight verifies, once at probe startup, that the host provides
-// the tools and capabilities the probe depends on — at versions it can work
-// with — and produces a report the UI can render.
+// Package preflight verifies, once at probe startup, that the *host* provides
+// the tools the probe depends on — reachable, and at versions it can work with
+// — and produces a report the UI can render.
 //
-// Why this exists: since #147 the probe deliberately runs the *host's* zfs,
+// Why this exists: since #147 the probe deliberately runs the host's zfs,
 // zpool, blkid, hdparm and journalctl rather than bundling its own, so the
-// host's install is now part of the probe's contract. #149 made the two
+// host's install became part of the probe's contract. #149 made the two
 // deployment faults (namespace unreachable, host binary missing) legible as
-// errors, but two failure modes remain invisible without an explicit check:
+// errors, but one failure mode stays invisible without an explicit check: an
+// old-but-working host. `zfs mount -j` needs OpenZFS >= 2.3.0 (JSON output
+// landed there); below that, discovery does not fail, it comes back empty —
+// indistinguishable from a host with no pools imported.
 //
-//   - an old-but-working host. `zfs mount -j` needs OpenZFS >= 2.3.0 (JSON
-//     output landed there). Below that, discovery does not fail — it comes back
-//     empty, which is indistinguishable from a host with no pools imported.
-//   - a capability or mount denial. The binary exists and the namespace is
-//     reachable, but the kernel refuses the operation (EPERM), which is a
-//     different diagnosis with a different fix than "install the tool".
+// Scope is deliberately limited to what the host supplies and we cannot control.
+// The container's capabilities and bind mounts are ours — infra/docker-compose.yml
+// grants privileged, both caps, and /dev + /mnt — so they are not checked here.
+// Validating our own deploy manifest at runtime tells us nothing we did not
+// already decide, and an operator who edits it has opted out. That is not a
+// blind spot: a missing CAP_SYS_ADMIN stops nsenter entering PID 1, which
+// surfaces as ErrHostNamespace on every host tool below, diagnosed through the
+// thing that actually breaks. The bundled smartctl is ours too, and pinned in
+// the Dockerfile, so it is not checked either.
 //
 // The report grades each check ok/warn/fail. Any fail means the probe cannot do
 // its job and boots into diagnostic mode (see cmd/main.go) rather than serving
@@ -33,17 +39,9 @@ import (
 	"github.com/justo/spinwatch/probe/internal/hostcmd"
 )
 
-// Minimum host versions. Each floor is load-bearing — see the check table in
-// Run for what breaks below it.
-const (
-	// MinZFS is the floor for `zfs mount -j`: JSON output for the mount table
-	// landed in OpenZFS 2.3.0, and dataset discovery is built on it.
-	MinZFS = "2.3.0"
-	// MinSmartctl is the floor for power_mode.name in `smartctl --json`, the
-	// granular power-state source. Below it, detection falls back to the coarse
-	// exit-code path (STANDBY/ACTIVE only).
-	MinSmartctl = "7.5"
-)
+// MinZFS is the floor for `zfs mount -j`: JSON output for the mount table
+// landed in OpenZFS 2.3.0, and dataset discovery is built on it.
+const MinZFS = "2.3.0"
 
 // Status grades a single check.
 const (
@@ -109,36 +107,31 @@ type Deps struct {
 	BlkidVersion      func() ([]byte, error)
 	HdparmVersion     func() ([]byte, error)
 	JournalctlVersion func() ([]byte, error)
-	SmartctlVersion   func() ([]byte, error)
 
 	// FanotifySupported attempts a real fanotify_init and returns the raw
-	// errno. A capability mask cannot answer this — the kernel may refuse
-	// fanotify for reasons unrelated to CAP_SYS_ADMIN.
+	// errno. This is the host's *kernel*, not our container profile — an old
+	// kernel or a seccomp policy can refuse fanotify regardless of what we
+	// grant ourselves, and only an attempt distinguishes the cases.
 	FanotifySupported func() error
 
-	// ProcStatus returns the contents of /proc/self/status, from which the
-	// effective capability mask is read.
-	ProcStatus func() ([]byte, error)
-
-	// PathExists reports whether a required mount is present.
+	// PathExists reports whether a path is present, used to check that the
+	// devices named in DEVICES actually exist on this host.
 	PathExists func(path string) bool
 
-	// Devices is the resolved DEVICES allowlist, empty when unset.
+	// Devices is the DEVICES allowlist as configured, empty when unset.
 	Devices []string
 }
 
-// HostDeps builds the production Deps: real host commands, a real fanotify
-// probe, and the real /proc.
-func HostDeps(devices []string, fanotifySupported func() error, procStatus func() ([]byte, error), pathExists func(string) bool) Deps {
+// HostDeps builds the production Deps: real host commands and a real fanotify
+// probe.
+func HostDeps(devices []string, fanotifySupported func() error, pathExists func(string) bool) Deps {
 	return Deps{
 		ZfsVersion:        hostcmd.ZfsVersion,
 		ZpoolVersion:      hostcmd.ZpoolVersion,
 		BlkidVersion:      hostcmd.BlkidVersion,
 		HdparmVersion:     hostcmd.HdparmVersion,
 		JournalctlVersion: hostcmd.JournalctlVersion,
-		SmartctlVersion:   hostcmd.SmartctlVersion,
 		FanotifySupported: fanotifySupported,
-		ProcStatus:        procStatus,
 		PathExists:        pathExists,
 		Devices:           devices,
 	}
@@ -155,8 +148,6 @@ func HostDeps(devices []string, fanotifySupported func() error, procStatus func(
 //	zfs / zpool   fail  discovery and pool health are built on them
 //	blkid         fail  pool membership comes from nowhere else
 //	fanotify      fail  no fanotify means no wake events at all
-//	capabilities  fail  the operations above are refused without them
-//	smartctl      warn  degrades to coarse STANDBY/ACTIVE power states
 //	journalctl    warn  loses daemon-wake attribution only
 //	hdparm        warn  loses manual force-sleep only
 //	devices       warn  affects only the drives named in DEVICES
@@ -192,10 +183,8 @@ func Run(d Deps) Report {
 			parse: parseHdparmVersion,
 			needs: "manually forcing a drive to standby uses `hdparm -y`",
 		}),
-		smartctlCheck(d),
 		fanotifyCheck(d),
 	}
-	checks = append(checks, capabilityChecks(d)...)
 	if c, ok := devicesCheck(d); ok {
 		checks = append(checks, c)
 	}
@@ -271,37 +260,6 @@ func presenceCheck(s presenceSpec) Check {
 	return c
 }
 
-// smartctlCheck grades the one bundled binary. A failure here cannot be the
-// host's fault, so the remediation points at the image rather than the NAS.
-func smartctlCheck(d Deps) Check {
-	c := Check{Name: "smartctl", Required: ">=" + MinSmartctl}
-	out, err := invoke(d.SmartctlVersion)
-	if err != nil {
-		// Bundled — if this is missing, the image build regressed. Still only a
-		// warn: it is not the operator's to fix, and the probe's other signals
-		// keep working.
-		c.Status = StatusWarn
-		c.Detail = fmt.Sprintf("the bundled smartctl could not be run (%v) — this is a probe image "+
-			"defect, not a host problem. Drive power states are unavailable", err)
-		return c
-	}
-	c.Found = parseSmartctlVersion(out)
-	switch {
-	case c.Found == "":
-		c.Status = StatusWarn
-		c.Detail = fmt.Sprintf("smartctl is present but its version could not be read from %q — "+
-			"assuming it is usable", firstLine(out))
-	case !atLeast(c.Found, MinSmartctl):
-		c.Status = StatusWarn
-		c.Detail = fmt.Sprintf("bundled smartctl is %s but power_mode.name needs >= %s — power-state "+
-			"detection falls back to coarse STANDBY/ACTIVE only. Monitoring still works",
-			c.Found, MinSmartctl)
-	default:
-		c.Status = StatusOK
-	}
-	return c
-}
-
 // fanotifyCheck is a real syscall attempt, not a capability read — the kernel
 // can refuse fanotify for reasons a capability mask does not show.
 func fanotifyCheck(d Deps) Check {
@@ -334,83 +292,6 @@ func fanotifyCheck(d Deps) Check {
 		c.Detail = fmt.Sprintf("fanotify_init failed (%v) — the probe cannot capture drive-wake events", err)
 	}
 	return c
-}
-
-// capabilityChecks reads the effective capability mask and the required mounts.
-// These are the "deployed without the right profile" faults, and they are
-// reported separately from the operations they break so the remediation is
-// unambiguous: fix the compose file, don't install anything.
-func capabilityChecks(d Deps) []Check {
-	caps := Check{Name: "capabilities", Required: "CAP_SYS_ADMIN + CAP_SYS_RAWIO"}
-	switch {
-	case d.ProcStatus == nil:
-		caps.Found = "unknown"
-		caps.Status = StatusWarn
-		caps.Detail = "the process capability mask could not be read"
-	default:
-		status, err := d.ProcStatus()
-		if err != nil {
-			caps.Found = "unknown"
-			caps.Status = StatusWarn
-			caps.Detail = fmt.Sprintf("could not read the process capability mask (%v)", err)
-			break
-		}
-		mask, err := parseCapEff(status)
-		if err != nil {
-			caps.Found = "unknown"
-			caps.Status = StatusWarn
-			caps.Detail = fmt.Sprintf("could not parse the process capability mask (%v)", err)
-			break
-		}
-		admin, rawio := hasCap(mask, capSysAdmin), hasCap(mask, capSysRawio)
-		caps.Found = strings.Join(heldCaps(admin, rawio), " + ")
-		switch {
-		case !admin:
-			// Without CAP_SYS_ADMIN nothing works: no fanotify, and nsenter
-			// cannot enter PID 1's mount namespace, so every host command fails.
-			caps.Status = StatusFail
-			caps.Detail = "the probe is missing CAP_SYS_ADMIN — fanotify and every host command " +
-				"(via nsenter into PID 1) will fail. Add cap_add: [SYS_ADMIN] and pid: host"
-		case !rawio:
-			caps.Status = StatusWarn
-			caps.Detail = "the probe is missing CAP_SYS_RAWIO — monitoring works, but manually " +
-				"forcing a drive to standby will be refused by the kernel. Add cap_add: [SYS_RAWIO]"
-		default:
-			caps.Status = StatusOK
-		}
-	}
-
-	checks := []Check{caps}
-	for _, mount := range []struct{ path, needs string }{
-		{"/dev", "drive access (smartctl, hdparm) reads device nodes from /dev"},
-		{"/mnt", "dataset mountpoints are watched for file activity under /mnt"},
-	} {
-		c := Check{Name: "mount " + mount.path, Required: "mounted"}
-		if d.PathExists != nil && d.PathExists(mount.path) {
-			c.Found = "present"
-			c.Status = StatusOK
-		} else {
-			c.Found = "missing"
-			c.Status = StatusFail
-			c.Detail = fmt.Sprintf("%s is not mounted into the container — %s", mount.path, mount.needs)
-		}
-		checks = append(checks, c)
-	}
-	return checks
-}
-
-func heldCaps(admin, rawio bool) []string {
-	var held []string
-	if admin {
-		held = append(held, "CAP_SYS_ADMIN")
-	}
-	if rawio {
-		held = append(held, "CAP_SYS_RAWIO")
-	}
-	if len(held) == 0 {
-		return []string{"none"}
-	}
-	return held
 }
 
 // devicesCheck reports DEVICES entries the probe cannot use — malformed ones,

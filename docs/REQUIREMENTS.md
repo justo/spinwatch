@@ -185,22 +185,21 @@ When a core dependency fails preflight the probe boots without running discovery
 
 Since the probe runs the **host's** `zfs`, `zpool`, `blkid`, `hdparm` and `journalctl` rather than bundling its own, the host's install is part of the probe's contract. Checked once at startup.
 
-| Tool | Source | Minimum | Unmet | Why |
+| Dependency | Source | Minimum | Unmet | Why |
 |---|---|---|---|---|
 | `zfs` | host | **2.3.0** | fail | Dataset discovery uses `zfs mount -j`; JSON output landed in OpenZFS 2.3.0 |
 | `zpool` | host | **2.3.0** | fail | Pool health and scrub/resilver/trim state come from `zpool status` |
 | `blkid` | host | present | fail | Pool membership is discovered nowhere else |
-| `smartctl` | **bundled** | 7.5 | warn | `power_mode.name` needs ≥ 7.5; below it, power states degrade to coarse STANDBY/ACTIVE |
 | `journalctl` | host | present | warn | Loses host-daemon wake attribution only |
 | `hdparm` | host | present | warn | Loses manual force-sleep only |
-| `fanotify` | kernel | supported | fail | No fanotify means no wake events at all |
-| `CAP_SYS_ADMIN` | deploy | held | fail | fanotify, and `nsenter` into PID 1 — every host command |
-| `CAP_SYS_RAWIO` | deploy | held | warn | Force-sleep only; monitoring is unaffected |
-| `/dev`, `/mnt` | deploy | mounted | fail | Device nodes and watched dataset mountpoints |
+| `fanotify` | host kernel | supported | fail | No fanotify means no wake events at all |
+| DEVICES entries | config | exist | warn | Affects only the drives named in `DEVICES` |
 
 An **old but working** host is the case these floors exist for: below OpenZFS 2.3.0 `zfs mount -j` does not fail, it returns nothing — which without a version check is indistinguishable from a NAS with no pools imported.
 
 A version banner that cannot be parsed is graded `warn`, never `fail`. Refusing to boot because a vendor reworded a version string would be a worse failure than running against an untested version.
+
+**What is deliberately not checked.** Preflight covers what the *host* supplies and we do not control. The container's capabilities (`CAP_SYS_ADMIN`, `CAP_SYS_RAWIO`) and its `/dev` + `/mnt` bind mounts are ours — `infra/docker-compose.yml` sets them — so verifying them at runtime would only re-read our own deploy manifest, and an operator who edits it has opted out. Nor is this a blind spot: without `CAP_SYS_ADMIN`, `nsenter` cannot enter PID 1's mount namespace and every host tool above fails with a message naming `pid: host` — the fault is diagnosed through the thing that actually breaks. The bundled `smartctl` is likewise ours, pinned in the Dockerfile, so it is not version-checked either.
 
 ---
 

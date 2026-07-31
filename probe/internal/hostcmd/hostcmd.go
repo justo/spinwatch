@@ -16,10 +16,12 @@
 //	zpool       read pool maintenance + health state                      ZpoolStatus    host
 //	journalctl  read host journal entries in a time window                Journalctl     host
 //
-// Each also has a version probe (ZfsVersion, BlkidVersion, …) used once at
-// startup by internal/preflight. They print a banner and exit, touching no
-// device — note `blkid -V` rather than plain `blkid`, which raw-probes every
-// block device and must stay off the startup path.
+// Each host binary also has a version probe (ZfsVersion, BlkidVersion, …) used
+// once at startup by internal/preflight. They print a banner and exit, touching
+// no device — note `blkid -V` rather than plain `blkid`, which raw-probes every
+// block device and must stay off the startup path. smartctl has no version
+// probe: it is bundled and pinned by our own Dockerfile, so preflight does not
+// check it (see the internal/preflight package doc).
 //
 // Host binaries run via `nsenter --target 1 --mount` — the host's own binary in
 // the host's mount namespace (see hostCommand). This matters most for zfs/zpool:
@@ -251,7 +253,6 @@ func hdparmVersionCmd() *exec.Cmd { return hostCommand("hdparm", "-V") }
 func journalctlVersionCmd() *exec.Cmd {
 	return hostCommand("journalctl", "--version")
 }
-func smartctlVersionCmd() *exec.Cmd { return exec.Command("smartctl", "--version") }
 
 // SmartctlInfo runs (bundled binary, not the host's — see package doc):
 //
@@ -355,7 +356,3 @@ func HdparmVersion() ([]byte, error) { return runHostCombined("hdparm", hdparmVe
 func JournalctlVersion() ([]byte, error) {
 	return runHostCombined("journalctl", journalctlVersionCmd())
 }
-
-// SmartctlVersion probes the bundled smartctl, not the host's — a failure here
-// is an image-build regression, not a host problem.
-func SmartctlVersion() ([]byte, error) { return smartctlVersionCmd().CombinedOutput() }

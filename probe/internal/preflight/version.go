@@ -44,13 +44,6 @@ func parseZFSVersion(out []byte) string {
 	return ""
 }
 
-// parseSmartctlVersion reads `smartctl --version`:
-//
-//	smartctl 7.5 2025-04-30 r5714 [x86_64-linux-6.12.0] (local build)
-func parseSmartctlVersion(out []byte) string {
-	return firstLineVersionAfter(out, "smartctl")
-}
-
 // parseBlkidVersion reads `blkid -V`:
 //
 //	blkid from util-linux 2.41 (libblkid 2.41.0, 01-Jan-2026)
