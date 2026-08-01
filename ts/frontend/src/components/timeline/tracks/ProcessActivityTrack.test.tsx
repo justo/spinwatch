@@ -2,7 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import type { TimelineProcessEvent } from '@spinwatch/shared';
 import { makeScale } from '../lib/timeWindow';
-import { ProcessActivityTrack, processTrackHeight, PROCESS_LANE_H } from './ProcessActivityTrack';
+import { ProcessActivityTrack, processTrackHeight, PROCESS_LANE_H, PROCESS_LANE_GAP } from './ProcessActivityTrack';
+import { MAX_PROCESS_LANES } from '../lib/processLayout';
 import { TimelineInteractionProvider } from '../hooks/useTimelineInteractions';
 
 const win = { start: 0, end: 100 };
@@ -44,10 +45,34 @@ describe('ProcessActivityTrack', () => {
 	it('opens a bar-anchored tooltip on hover and closes it on leave', () => {
 		const { container } = renderTrack([ev(1, 0, 40, { containerName: 'pool2-app' })]);
 		const bar = container.querySelector('[data-testid="process-bar"]')!;
-		fireEvent.mouseEnter(bar);
+		fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
 		expect(screen.getByTestId('process-tooltip')).toHaveTextContent('pool2-app');
-		fireEvent.mouseLeave(bar);
+		fireEvent.pointerLeave(bar, { pointerType: 'mouse' });
 		expect(screen.queryByTestId('process-tooltip')).toBeNull();
+	});
+
+	// Touch has no enter/leave pair, so the tap itself has to open the readout —
+	// otherwise the process track is unreadable on a phone.
+	it('opens the tooltip on a touch tap', () => {
+		const { container } = renderTrack([ev(1, 0, 40, { containerName: 'pool2-app' })]);
+		fireEvent.pointerDown(container.querySelector('[data-testid="process-bar"]')!, { pointerType: 'touch' });
+		expect(screen.getByTestId('process-tooltip')).toHaveTextContent('pool2-app');
+	});
+
+	it('merges pixel-adjacent sessions into a counted cluster', () => {
+		// Three sub-pixel sessions inside one MIN_BAR_PX dot's worth of track.
+		const { container } = renderTrack([ev(1, 10, 11), ev(2, 12, 13), ev(3, 14, 15)]);
+		const bars = container.querySelectorAll('[data-testid="process-bar"]');
+		expect(bars).toHaveLength(1);
+		expect(bars[0].getAttribute('data-cluster')).toBe('3');
+	});
+
+	it('summarizes the cluster in its tooltip', () => {
+		const { container } = renderTrack([ev(1, 10, 11, { process: 'smbd' }), ev(2, 12, 13, { process: 'smbd' })]);
+		fireEvent.pointerEnter(container.querySelector('[data-testid="process-bar"]')!, { pointerType: 'mouse' });
+		const tip = screen.getByTestId('process-tooltip');
+		expect(tip).toHaveTextContent('2 sessions');
+		expect(tip).toHaveTextContent('smbd');
 	});
 
 	it('emits an app-level event on click', () => {
@@ -65,5 +90,12 @@ describe('ProcessActivityTrack', () => {
 	it('grows height with overlapping lanes', () => {
 		expect(processTrackHeight([ev(1, 0, 40)])).toBe(PROCESS_LANE_H);
 		expect(processTrackHeight([ev(1, 0, 40), ev(2, 10, 50)])).toBeGreaterThan(PROCESS_LANE_H);
+	});
+
+	it('caps its height at the lane budget however deep the concurrency', () => {
+		const now = Date.now();
+		const swarm = Array.from({ length: 60 }, (_, i) => ev(i, now - 1000, now + 1000));
+		const capped = MAX_PROCESS_LANES * PROCESS_LANE_H + (MAX_PROCESS_LANES - 1) * PROCESS_LANE_GAP;
+		expect(processTrackHeight(swarm)).toBe(capped);
 	});
 });

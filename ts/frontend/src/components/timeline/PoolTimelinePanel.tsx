@@ -4,9 +4,9 @@ import type { TimelineProcessEvent, TimelinePowerState } from '@spinwatch/shared
 import type { Disk } from '../../api';
 import { useStore, selectView } from '../../store';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
-import { makeScale, presetWindow, type TimeWindow } from './lib/timeWindow';
+import { makeScale, presetWindow, overscanWindow, type TimeWindow } from './lib/timeWindow';
 import { fmtDateTime, fmtDur } from './lib/format';
-import { aggregatePoolSegments, aggregatePoolWakes, stateAt } from './lib/poolAggregate';
+import { aggregatePoolSegments, stateAt } from './lib/poolAggregate';
 import { windowStats, paletteFor } from './tracks/powerStatePalette';
 import { PowerStateTrack, POWER_TRACK_HEIGHT } from './tracks/PowerStateTrack';
 import { ActivitySparklineTrack, SPARKLINE_HEIGHT } from './tracks/ActivitySparklineTrack';
@@ -19,10 +19,11 @@ import { ZoomDropdown } from './ZoomDropdown';
 import { TrackTogglesMenu } from './TrackTogglesMenu';
 import { createGroupController, useGroupController } from './TimelineGroupProvider';
 import { pickTrackByOffset, type TrackBox } from './lib/trackHit';
+import { useTimeScale } from './hooks/useTimeScale';
+import { useDevicePixelRatio } from './hooks/useDevicePixelRatio';
 import { useResizeWidth } from './hooks/useResizeWidth';
 import { usePanelVisible } from './hooks/usePanelVisible';
-import { useWheelZoom } from './hooks/useWheelZoom';
-import { useDragPan } from './hooks/useDragPan';
+import { useTimelineGestures } from './hooks/useTimelineGestures';
 import './timeline.css';
 import { SleepDriveButton } from './SleepDriveButton';
 
@@ -96,10 +97,30 @@ function PoolCaret({ open }: { open: boolean }) {
 // One track cell: paints at the shared scale inside a fixed-height, clipped band
 // that reads `--dtp-pan` so a drag slides every track with one compositor
 // transform. `data-track-id` lets the panel resolve cursor-Y → track for hover.
-function TrackRow({ id, height, children }: { id: string; height: number; children: React.ReactNode }) {
+function TrackRow({
+	id,
+	height,
+	offsetPx,
+	children,
+}: {
+	id: string;
+	height: number;
+	offsetPx: number;
+	children: React.ReactNode;
+}) {
 	return (
 		<div data-track-id={id} style={{ height, overflow: 'hidden', position: 'relative' }}>
-			<div style={{ height, transform: 'translateX(var(--dtp-pan, 0px))', willChange: 'transform' }}>{children}</div>
+			<div
+				style={{
+					height,
+					// Shifted left by the overscan margin so a drag slides pre-rendered
+					// content in rather than exposing blank track at the trailing edge.
+					transform: `translateX(calc(var(--dtp-pan, 0px) - ${offsetPx}px))`,
+					willChange: 'transform',
+				}}
+			>
+				{children}
+			</div>
 		</div>
 	);
 }
@@ -146,8 +167,7 @@ export function PoolTimelinePanel({
 			),
 		[members, now],
 	);
-	const aggWakes = useMemo(() => aggregatePoolWakes(members.map(m => m.hist?.wakeEvents ?? [])), [members]);
-	const aggData = useMemo(() => ({ segments: aggSegments, wakeEvents: aggWakes }), [aggSegments, aggWakes]);
+	const aggData = useMemo(() => ({ segments: aggSegments }), [aggSegments]);
 
 	// Window from the shared view; before it is seeded, fall back to the preset.
 	const window = useMemo<TimeWindow>(
@@ -174,7 +194,11 @@ export function PoolTimelinePanel({
 
 	const [stackRef, stackWidth] = useResizeWidth<HTMLDivElement>();
 	const trackWidth = Math.max(1, stackWidth);
-	const scale = useMemo(() => makeScale(window, trackWidth), [window, trackWidth]);
+	// Tracks paint across an overscanned window so an in-flight drag never drags
+	// blank track into view (the "holes in the recording" a pan used to open).
+	const dpr = useDevicePixelRatio();
+	const { scale, offsetPx } = useTimeScale(window, trackWidth, dpr);
+	const paintWindow = useMemo(() => overscanWindow(window, offsetPx / trackWidth), [window, offsetPx, trackWidth]);
 
 	const stats = useMemo(() => windowStats(aggSegments, window, now), [aggSegments, window, now]);
 	const curState = useMemo(() => stateAt(aggSegments, now, now) ?? UNKNOWN_STATE, [aggSegments, now]);
@@ -205,20 +229,15 @@ export function PoolTimelinePanel({
 	}, [controller, layerEl]);
 	const setPan = useCallback((dx: number) => controller.setDragOffset(dx), [controller]);
 
-	useWheelZoom(surface, { window, width: trackWidth, onZoom: w => setView(group, { ...w, preset: null }) });
-	useDragPan(surface, {
-		window,
-		width: trackWidth,
-		onDragMove: setPan,
-		onPan: w => setView(group, { ...w, preset: null }),
-	});
-
 	// rAF-coalesced crosshair: one setView per frame regardless of mousemove rate.
 	const hoverFrame = useRef(0);
 	const hoverX = useRef(0);
 	const hoverY = useRef(0);
 	const onMove = useCallback(
-		(e: React.MouseEvent) => {
+		(e: React.PointerEvent) => {
+			// A touch has no hover: driving the crosshair from it leaves a phantom line
+			// parked wherever the finger last was, on every panel in the group.
+			if (e.pointerType === 'touch') return;
 			const rect = surface?.getBoundingClientRect();
 			if (!rect) return;
 			hoverX.current = e.clientX - rect.left;
@@ -251,6 +270,20 @@ export function PoolTimelinePanel({
 		() => setView(group, { start: now - (window.end - window.start), end: now }),
 		[group, now, window.start, window.end, setView],
 	);
+
+	// Every gesture on the surface — drag-pan, pinch-zoom, wheel, dblclick, keys.
+	// Declared after onJumpNow so Home can re-anchor on the live edge.
+	useTimelineGestures(surface, {
+		window,
+		width: trackWidth,
+		onDragMove: setPan,
+		onPan: w => setView(group, { ...w, preset: null }),
+		onZoom: w => setView(group, { ...w, preset: null }),
+		onJumpNow,
+		// Beyond the pre-rendered overscan margin the drag re-anchors instead of
+		// sliding blank track into view.
+		maxPanPx: offsetPx,
+	});
 
 	// Off-screen: same-height placeholder so the page keeps its scroll geometry.
 	if (!visible) {
@@ -382,9 +415,15 @@ export function PoolTimelinePanel({
 					<div ref={stackRef}>
 						<div
 							ref={setSurface}
-							onMouseMove={onMove}
-							onMouseLeave={onLeave}
-							style={{ position: 'relative', cursor: 'grab', touchAction: 'none' }}
+							className="dtp-surface"
+							// Focusable so the timeline is reachable and drivable without a
+							// pointer: ← → pan, + − zoom, Home re-anchors on the live edge.
+							tabIndex={0}
+							role="group"
+							aria-label={`${pool} pool activity timeline — arrow keys pan, plus and minus zoom`}
+							onPointerMove={onMove}
+							onPointerLeave={onLeave}
+							onPointerCancel={onLeave}
 						>
 							<div
 								ref={setLayerEl}
@@ -392,11 +431,11 @@ export function PoolTimelinePanel({
 								style={{ display: 'flex', flexDirection: 'column', gap: 6, position: 'relative' }}
 							>
 								{tracks.showProcessEvents && (
-									<TrackRow id="process" height={procH}>
+									<TrackRow id="process" height={procH} offsetPx={offsetPx}>
 										<ProcessActivityTrack
 											data={activity}
 											scale={scale}
-											window={window}
+											window={paintWindow}
 											now={now}
 											panelId={pool}
 											trackId="process"
@@ -405,11 +444,11 @@ export function PoolTimelinePanel({
 									</TrackRow>
 								)}
 								{tracks.showSparkline && (
-									<TrackRow id="sparkline" height={SPARKLINE_HEIGHT}>
+									<TrackRow id="sparkline" height={SPARKLINE_HEIGHT} offsetPx={offsetPx}>
 										<ActivitySparklineTrack
 											data={activity}
 											scale={scale}
-											window={window}
+											window={paintWindow}
 											now={now}
 											panelId={pool}
 											trackId="sparkline"
@@ -417,11 +456,11 @@ export function PoolTimelinePanel({
 										/>
 									</TrackRow>
 								)}
-								<TrackRow id="power" height={POWER_TRACK_HEIGHT}>
+								<TrackRow id="power" height={POWER_TRACK_HEIGHT} offsetPx={offsetPx}>
 									<PowerStateTrack
 										data={aggData}
 										scale={scale}
-										window={window}
+										window={paintWindow}
 										now={now}
 										panelId={pool}
 										trackId="power"
@@ -490,11 +529,11 @@ export function PoolTimelinePanel({
 															<SleepDriveButton diskIds={[m.drive.id]} size="sm" />
 														</div>
 													</div>
-													<TrackRow id={`disk:${m.key}`} height={14}>
+													<TrackRow id={`disk:${m.key}`} height={14} offsetPx={offsetPx}>
 														<PowerStateTrack
-															data={{ segments: segs, wakeEvents: m.hist?.wakeEvents ?? [] }}
+															data={{ segments: segs }}
 															scale={scale}
-															window={window}
+															window={paintWindow}
 															now={now}
 															panelId={pool}
 															trackId={`disk:${m.key}`}
@@ -507,11 +546,11 @@ export function PoolTimelinePanel({
 									</div>
 								)}
 
-								<TrackRow id="axis" height={TIME_AXIS_HEIGHT}>
+								<TrackRow id="axis" height={TIME_AXIS_HEIGHT} offsetPx={offsetPx}>
 									<TimeAxisTrack
 										data={null}
 										scale={scale}
-										window={window}
+										window={paintWindow}
 										now={now}
 										panelId={pool}
 										trackId="axis"
@@ -525,11 +564,11 @@ export function PoolTimelinePanel({
 									style={{
 										position: 'absolute',
 										inset: 0,
-										transform: 'translateX(var(--dtp-pan, 0px))',
+										transform: `translateX(calc(var(--dtp-pan, 0px) - ${offsetPx}px))`,
 										pointerEvents: 'none',
 									}}
 								>
-									<NowMarker window={window} width={trackWidth} now={now} />
+									<NowMarker window={paintWindow} width={scale.width} now={now} />
 								</div>
 							</div>
 							<CrosshairOverlay group={group} window={window} width={trackWidth} segments={aggSegments} now={now} />

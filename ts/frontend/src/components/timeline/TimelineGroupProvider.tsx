@@ -19,9 +19,20 @@ export function createGroupController(): TimelineGroupController {
 	let offset = 0;
 	let frame = 0;
 
+	// Snap the offset to whole device pixels. Tracks rasterize their geometry on the
+	// device grid so band boundaries stay crisp (see PowerStateTrack); translating
+	// the layer by a fractional device pixel would drag every one of those
+	// boundaries back off the grid mid-drag, re-introducing the antialiased seams
+	// as hairline "holes". The residual is at most half a device pixel, so the pan
+	// still tracks the pointer indistinguishably.
+	const snap = (px: number): number => {
+		const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
+		return Math.round(px * dpr) / dpr;
+	};
+
 	const flush = () => {
 		frame = 0;
-		const v = `${offset}px`;
+		const v = `${snap(offset)}px`;
 		for (const node of layers) node.style.setProperty('--dtp-pan', v);
 	};
 

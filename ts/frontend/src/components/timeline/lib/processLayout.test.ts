@@ -1,0 +1,111 @@
+import { describe, it, expect } from 'vitest';
+import type { TimelineProcessEvent } from '@spinwatch/shared';
+import { makeScale } from './timeWindow';
+import { layoutProcessBars, processLaneCount, summarizeCluster, MAX_PROCESS_LANES, MIN_BAR_PX } from './processLayout';
+
+const win = { start: 0, end: 1000 };
+const scale = makeScale(win, 1000); // 1 time unit = 1px, so pixels read as times
+
+const ev = (id: number, startedAt: number, endedAt: number | null, over: Partial<TimelineProcessEvent> = {}) =>
+	({
+		id,
+		pool: 'tank',
+		process: 'foobar',
+		containerName: null,
+		dataset: null,
+		startedAt,
+		endedAt,
+		activeSeconds: 0,
+		readCount: 10,
+		writeCount: 2,
+		open: endedAt === null,
+		...over,
+	}) satisfies TimelineProcessEvent;
+
+describe('layoutProcessBars', () => {
+	it('leaves well-separated sessions as one bar each', () => {
+		const { bars, groupedCount } = layoutProcessBars([ev(1, 0, 100), ev(2, 400, 500)], win, scale, 1000);
+		expect(bars).toHaveLength(2);
+		expect(groupedCount).toBe(0);
+		expect(bars.every(b => b.items.length === 1)).toBe(true);
+	});
+
+	it('inflates a sub-pixel session to a hittable dot centred on its instant', () => {
+		const [bar] = layoutProcessBars([ev(1, 500, 500)], win, scale, 1000).bars;
+		expect(bar.w).toBe(MIN_BAR_PX);
+		expect(bar.x + bar.w / 2).toBeCloseTo(500, 6);
+	});
+
+	it('merges pixel-adjacent sessions into one cluster', () => {
+		const events = [ev(1, 500, 501), ev(2, 504, 505), ev(3, 508, 509)];
+		const { bars, groupedCount } = layoutProcessBars(events, win, scale, 1000);
+		expect(bars).toHaveLength(1);
+		expect(bars[0].items.map(i => i.id)).toEqual([1, 2, 3]);
+		expect(groupedCount).toBe(3);
+		// The cluster's time extent spans the whole run it stands in for.
+		expect(bars[0].startedAt).toBe(500);
+		expect(bars[0].endedAt).toBe(509);
+	});
+
+	it('keeps a cluster open when any member session is still running', () => {
+		const [bar] = layoutProcessBars([ev(1, 500, 501), ev(2, 504, null)], win, scale, 1000).bars;
+		expect(bar.endedAt).toBeNull();
+		expect(bar.open).toBe(true);
+	});
+
+	it('never exceeds the lane budget, however deep the concurrency', () => {
+		const swarm = Array.from({ length: 80 }, (_, i) => ev(i, i, 900));
+		const { bars, laneCount } = layoutProcessBars(swarm, win, scale, 1000);
+		expect(laneCount).toBe(MAX_PROCESS_LANES);
+		expect(Math.max(...bars.map(b => b.lane))).toBeLessThan(MAX_PROCESS_LANES);
+	});
+
+	it('bounds the painted bar count by width, not by event count', () => {
+		// 900 sessions strewn across a 1000px track: at one bar each this is the
+		// smear the clustering exists to prevent.
+		const many = Array.from({ length: 900 }, (_, i) => ev(i, i, i + 1));
+		const { bars } = layoutProcessBars(many, win, scale, 1000);
+		const perLaneCeiling = Math.ceil(1000 / MIN_BAR_PX) + 1;
+		expect(bars.length).toBeLessThanOrEqual(perLaneCeiling * MAX_PROCESS_LANES);
+		expect(bars.length).toBeLessThan(many.length / 4);
+		// Nothing is dropped — every session is accounted for by some bar.
+		expect(bars.reduce((n, b) => n + b.items.length, 0)).toBe(900);
+	});
+
+	it('drops sessions the window cannot show', () => {
+		// Without the filter these clamp onto x=0 / x=width and paint phantom bars.
+		const { bars } = layoutProcessBars([ev(1, -900, -800), ev(2, 4000, 5000), ev(3, 400, 500)], win, scale, 1000);
+		expect(bars).toHaveLength(1);
+		expect(bars[0].items[0].id).toBe(3);
+	});
+});
+
+describe('processLaneCount', () => {
+	it('reports the packed depth up to the budget', () => {
+		expect(processLaneCount([ev(1, 0, 100), ev(2, 200, 300)], 1000)).toBe(1);
+		expect(processLaneCount([ev(1, 0, 100), ev(2, 50, 150)], 1000)).toBe(2);
+		expect(
+			processLaneCount(
+				Array.from({ length: 40 }, (_, i) => ev(i, 0, 900)),
+				1000,
+			),
+		).toBe(MAX_PROCESS_LANES);
+	});
+});
+
+describe('summarizeCluster', () => {
+	it('ranks processes by frequency and totals the IO', () => {
+		const s = summarizeCluster([
+			ev(1, 0, 1, { process: 'smbd' }),
+			ev(2, 2, 3, { process: 'restic' }),
+			ev(3, 4, 5, { process: 'smbd' }),
+		]);
+		expect(s.count).toBe(3);
+		expect(s.processes).toEqual([
+			{ name: 'smbd', count: 2 },
+			{ name: 'restic', count: 1 },
+		]);
+		expect(s.reads).toBe(30);
+		expect(s.writes).toBe(6);
+	});
+});
