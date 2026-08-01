@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { UNKNOWN_STATE } from '@spinwatch/shared';
 import type { TimelinePowerState } from '@spinwatch/shared';
 import { useStore, selectHistory, selectTracks, selectView, type RootState } from '../../store';
-import { makeScale, presetWindow, type TimeScale, type TimeWindow } from './lib/timeWindow';
+import { makeScale, presetWindow, overscanWindow, type TimeScale, type TimeWindow } from './lib/timeWindow';
 import { windowStats } from './tracks/powerStatePalette';
 import { TIMELINE_TRACKS } from './tracks/registry';
 import type { TrackDefinition, TrackSelectCtx } from './tracks/TrackDefinition';
@@ -15,10 +15,11 @@ import { LABEL_W } from './Labeled';
 import { ProcessHoverProvider } from './ProcessHoverContext';
 import { createGroupController, useGroupController } from './TimelineGroupProvider';
 import { pickTrackByOffset, type TrackBox } from './lib/trackHit';
+import { useTimeScale } from './hooks/useTimeScale';
+import { useDevicePixelRatio } from './hooks/useDevicePixelRatio';
 import { useResizeWidth } from './hooks/useResizeWidth';
 import { usePanelVisible } from './hooks/usePanelVisible';
-import { useWheelZoom } from './hooks/useWheelZoom';
-import { useDragPan } from './hooks/useDragPan';
+import { useTimelineGestures } from './hooks/useTimelineGestures';
 import './timeline.css';
 
 export interface DriveTimelinePanelProps {
@@ -76,6 +77,7 @@ function TrackContentRow({
 	window,
 	now,
 	group,
+	offsetPx,
 }: {
 	def: TrackDefinition;
 	ctx: TrackSelectCtx;
@@ -83,6 +85,7 @@ function TrackContentRow({
 	window: TimeWindow;
 	now: number;
 	group: string;
+	offsetPx: number;
 }) {
 	const data = useTrackData(def, ctx);
 	const height = trackHeight(def, data);
@@ -91,7 +94,16 @@ function TrackContentRow({
 	// (this row's offsetTop/Height is its y-band in the scroll layer).
 	return (
 		<div data-track-id={def.id} style={{ height, overflow: 'hidden', position: 'relative' }}>
-			<div style={{ height, transform: 'translateX(var(--dtp-pan, 0px))', willChange: 'transform' }}>
+			<div
+				style={{
+					height,
+					// The layer is wider than the viewport and sits shifted left by the
+					// overscan margin, so a drag slides pre-rendered content into view
+					// instead of exposing blank track behind it.
+					transform: `translateX(calc(var(--dtp-pan, 0px) - ${offsetPx}px))`,
+					willChange: 'transform',
+				}}
+			>
 				<Component
 					data={data}
 					scale={scale}
@@ -192,7 +204,12 @@ export function DriveTimelinePanel({
 	}, [controller, layerEl]);
 
 	const trackWidth = Math.max(1, stackWidth - LABEL_W);
-	const scale = useMemo(() => makeScale(window, trackWidth), [window, trackWidth]);
+	// Tracks paint across an overscanned window (wider than the viewport) so an
+	// in-flight drag slides real content in rather than dragging blank track into
+	// view — the "holes in the recording" a pan used to open at its trailing edge.
+	const dpr = useDevicePixelRatio();
+	const { scale, offsetPx } = useTimeScale(window, trackWidth, dpr);
+	const paintWindow = useMemo(() => overscanWindow(window, offsetPx / trackWidth), [window, offsetPx, trackWidth]);
 	const ctx = useMemo<TrackSelectCtx>(() => ({ serial, pool }), [serial, pool]);
 	const stats = useMemo(() => windowStats(segments, window, now), [segments, window, now]);
 	const currentState = useMemo(() => currentStateAt(segments, now), [segments, now]);
@@ -201,24 +218,15 @@ export function DriveTimelinePanel({
 	// just this one; the controller fans the offset out to all registered layers.
 	const setPan = useCallback((dx: number) => controller.setDragOffset(dx), [controller]);
 
-	useWheelZoom(surface, {
-		window,
-		width: trackWidth,
-		onZoom: w => setView(group, { ...w, preset: null }),
-	});
-	useDragPan(surface, {
-		window,
-		width: trackWidth,
-		onDragMove: setPan,
-		onPan: w => setView(group, { ...w, preset: null }),
-	});
-
 	// rAF-coalesced crosshair: one setView per frame, regardless of mousemove rate.
 	const hoverFrame = useRef(0);
 	const hoverX = useRef(0);
 	const hoverY = useRef(0);
 	const onMove = useCallback(
-		(e: React.MouseEvent) => {
+		(e: React.PointerEvent) => {
+			// A touch has no hover: driving the crosshair from it leaves a phantom line
+			// parked wherever the finger last was, on every panel in the group.
+			if (e.pointerType === 'touch') return;
 			const rect = surface?.getBoundingClientRect();
 			if (!rect) return;
 			hoverX.current = e.clientX - rect.left;
@@ -263,6 +271,20 @@ export function DriveTimelinePanel({
 	const onJumpNow = useCallback(() => {
 		setView(group, { start: now - (window.end - window.start), end: now });
 	}, [group, now, window.end, window.start, setView]);
+
+	// Every gesture on the surface — drag-pan, pinch-zoom, wheel, dblclick, keys.
+	// Declared after onJumpNow so Home can re-anchor on the live edge.
+	useTimelineGestures(surface, {
+		window,
+		width: trackWidth,
+		onDragMove: setPan,
+		onPan: w => setView(group, { ...w, preset: null }),
+		onZoom: w => setView(group, { ...w, preset: null }),
+		onJumpNow,
+		// Beyond the pre-rendered overscan margin the drag re-anchors instead of
+		// sliding blank track into view.
+		maxPanPx: offsetPx,
+	});
 
 	const visibleTracks = TIMELINE_TRACKS.filter(
 		def => def.alwaysVisible || (def.toggleKey ? tracks[def.toggleKey] : true),
@@ -310,16 +332,26 @@ export function DriveTimelinePanel({
 						<EmptyState window={window} width={trackWidth} now={now} />
 					) : (
 						<div style={{ display: 'flex', alignItems: 'flex-start' }}>
-							<div style={{ width: LABEL_W, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+							<div
+								className="dtp-tracklabels"
+								style={{ width: LABEL_W, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 6 }}
+							>
 								{visibleTracks.map(def => (
 									<TrackLabel key={def.id} def={def} ctx={ctx} />
 								))}
 							</div>
 							<div
 								ref={setSurface}
-								onMouseMove={onMove}
-								onMouseLeave={onLeave}
-								style={{ flex: 1, minWidth: 0, position: 'relative', cursor: 'grab', touchAction: 'none' }}
+								className="dtp-surface"
+								// Focusable so the timeline is reachable and drivable without a
+								// pointer: ← → pan, + − zoom, Home re-anchors on the live edge.
+								tabIndex={0}
+								role="group"
+								aria-label={`${dev} activity timeline — arrow keys pan, plus and minus zoom`}
+								onPointerMove={onMove}
+								onPointerLeave={onLeave}
+								onPointerCancel={onLeave}
+								style={{ flex: 1, minWidth: 0 }}
 							>
 								<div
 									ref={setLayerEl}
@@ -332,9 +364,10 @@ export function DriveTimelinePanel({
 											def={def}
 											ctx={ctx}
 											scale={scale}
-											window={window}
+											window={paintWindow}
 											now={now}
 											group={group}
+											offsetPx={offsetPx}
 										/>
 									))}
 								</div>

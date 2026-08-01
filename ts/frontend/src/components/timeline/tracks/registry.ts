@@ -9,7 +9,7 @@ import { TimeAxisTrack, TIME_AXIS_HEIGHT } from './TimeAxisTrack';
 // (plus a TrackConfig toggleKey for toggleable ones); the panel/store/other tracks
 // don't change. Power + axis are always visible; sparkline + process are toggleable.
 
-const EMPTY_POWER: PowerTrackData = { segments: [], wakeEvents: [] };
+const EMPTY_POWER: PowerTrackData = { segments: [] };
 // Stable empty reference: a selector returning a fresh `[]` each call makes
 // useStore re-render forever (new identity every render). Share one constant.
 const EMPTY_ACTIVITY: TimelineProcessEvent[] = [];

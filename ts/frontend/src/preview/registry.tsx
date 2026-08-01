@@ -238,6 +238,111 @@ function DriveTimelineStressPreview() {
 	);
 }
 
+// ── Dense activity (the crowding case) ──
+// A busy pool: hundreds of short IO sessions, many concurrent, over the same 24h
+// window. This is what a real NAS with chatty containers looks like, and it's the
+// fixture the process track's lane budget + pixel clustering exist for. Rendered
+// one-session-per-bar it degrades into an unreadable smear of overlapping dots.
+const DTP_DENSE_GROUP = 'preview-dense';
+const DENSE_POOL = 'pool3';
+const DENSE_SERIAL = 'PREVIEW-DENSE';
+const DENSE_PROCS = ['smbd', 'nfsd', 'postgres', 'restic', 'syncthing', 'plexmediaserver', 'zfs-recv', 'rsync'];
+const DENSE_CONTAINERS = [null, 'db', 'media', 'backup', 'cloud'];
+
+// Deterministic pseudo-random so the fixture (and its visual baseline) is stable.
+function lcg(seed: number): () => number {
+	let s = seed;
+	return () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+}
+
+const DTP_DENSE_ACTIVITY: TimelineProcessEvent[] = (() => {
+	const rand = lcg(20260729);
+	const out: TimelineProcessEvent[] = [];
+	for (let i = 0; i < 420; i++) {
+		// Cluster starts around a handful of busy periods so the window has both
+		// dead air and pile-ups, rather than a uniform wash.
+		const burst = Math.floor(rand() * 7);
+		const startedAt = DTP_NOW - (23.5 - burst * 3.2 - rand() * 2.6) * HOUR;
+		const durMs = (0.4 + rand() * 6) * 60_000; // 24s … 6.4min
+		const open = i === 0;
+		out.push({
+			id: 1000 + i,
+			pool: DENSE_POOL,
+			process: DENSE_PROCS[Math.floor(rand() * DENSE_PROCS.length)],
+			containerName: DENSE_CONTAINERS[Math.floor(rand() * DENSE_CONTAINERS.length)],
+			dataset: DENSE_POOL,
+			startedAt,
+			endedAt: open ? null : startedAt + durMs,
+			activeSeconds: Math.round(durMs / 1000),
+			readCount: Math.round(rand() * 4000),
+			writeCount: Math.round(rand() * 900),
+			open,
+		});
+	}
+	// One long-running session so clusters and real bars coexist.
+	out.push({
+		id: 999,
+		pool: DENSE_POOL,
+		process: 'scrub',
+		containerName: null,
+		dataset: DENSE_POOL,
+		startedAt: DTP_NOW - 9 * HOUR,
+		endedAt: DTP_NOW - 6.2 * HOUR,
+		activeSeconds: 10080,
+		readCount: 812_000,
+		writeCount: 40,
+		open: false,
+	});
+	return out;
+})();
+
+// A drive that is woken constantly by the chatter above: ~40 short spin-ups over
+// the window. At 24H each is only a few pixels; at 30D each is sub-pixel, which is
+// exactly what quantizeBands' rescue pass exists to keep visible. This is the
+// fixture for "no spin-up may silently vanish", and for eyeballing that no seams
+// open between adjacent bands while zooming.
+const DTP_DENSE_SEGMENTS: TimelineSegment[] = (() => {
+	const rand = lcg(4711);
+	const out: TimelineSegment[] = [];
+	let cursor = DTP_NOW - 24 * HOUR;
+	for (let i = 0; i < 40; i++) {
+		const wakeAt = cursor + (0.15 + rand() * 0.45) * HOUR;
+		// 5min is TrueNAS's shortest configurable HDD Standby, so a woken drive
+		// cannot re-park sooner than that — the realistic floor on a spin-up.
+		const wakeMs = (5 + rand() * 10) * 60_000;
+		if (wakeAt + wakeMs >= DTP_NOW) break;
+		out.push({ startedAt: cursor, endedAt: wakeAt, state: 'sleep' });
+		out.push({ startedAt: wakeAt, endedAt: wakeAt + wakeMs, state: rand() > 0.7 ? 'idle' : 'active' });
+		cursor = wakeAt + wakeMs;
+	}
+	out.push({ startedAt: cursor, endedAt: null, state: 'sleep' });
+	return out;
+})();
+
+function DriveTimelineDensePreview() {
+	useLayoutEffect(() => {
+		useStore.setState(s => ({
+			history: { ...s.history, [DENSE_SERIAL]: { segments: DTP_DENSE_SEGMENTS, wakeEvents: [] } },
+			activityByPool: { ...s.activityByPool, [DENSE_POOL]: DTP_DENSE_ACTIVITY },
+			views: { ...s.views, [DTP_DENSE_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null } },
+		}));
+	}, []);
+	return (
+		<div style={{ width: 880 }}>
+			<DriveTimelinePanel
+				serial={DENSE_SERIAL}
+				dev="/dev/sdc"
+				pool={DENSE_POOL}
+				model="ST4000VN008"
+				size="3.6T"
+				group={DTP_DENSE_GROUP}
+				now={DTP_NOW}
+				activePreset="24h"
+			/>
+		</div>
+	);
+}
+
 // ── Pool → disk drill-down (PoolTimelinePanel) ──
 // A pool rendered in the refined multi-track style: aggregated PROCESSES · ACTIVITY
 // · POWER over the whole pool, header click expands into a thin POWER bar per disk.
@@ -398,6 +503,11 @@ export const registry: PreviewEntry[] = [
 		key: 'drive-timeline-group',
 		label: 'Drive timeline group (2 panels · synced)',
 		node: <DriveTimelineGroupPreview />,
+	},
+	{
+		key: 'drive-timeline-dense',
+		label: 'Drive timeline (dense — 400+ events)',
+		node: <DriveTimelineDensePreview />,
 	},
 	{
 		key: 'drive-timeline-stress',
