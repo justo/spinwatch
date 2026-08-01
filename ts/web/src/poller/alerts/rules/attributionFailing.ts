@@ -1,6 +1,6 @@
 import { readAttributionFailures, type AttributionQuerySource } from '../../attribution-health';
 import type { AlertRule, RuleDraft } from '../types';
-import { probeContactIsFresh } from './probeUnreachable';
+import { probeIsRecording } from './probeUnreachable';
 
 // Consecutive failures of one attribution endpoint before it's alert-worthy.
 // Attribution queries only run when a wake happens, so this is "the last N
@@ -25,7 +25,7 @@ const SOURCE_LABEL: Record<AttributionQuerySource, string> = {
 export const attributionFailingRule: AlertRule = {
 	id: 'attribution_failing',
 	evaluate(ctx): RuleDraft[] {
-		if (!probeContactIsFresh(ctx)) return [];
+		if (!probeIsRecording(ctx)) return [];
 		const counts = readAttributionFailures(ctx.config.attribution_failures);
 
 		const drafts: RuleDraft[] = [];

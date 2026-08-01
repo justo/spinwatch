@@ -1,6 +1,6 @@
 import { monitoredPools } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
-import { probeContactIsFresh } from './probeUnreachable';
+import { probeIsRecording } from './probeUnreachable';
 
 // The behavioural half of #130: a pool hosting active app data (Docker
 // data-root, appdata, a chatty container) can never sleep, and the connection
@@ -20,7 +20,7 @@ const MIN_BUSY_SHARE = 0.8;
 export const poolAppDataRule: AlertRule = {
 	id: 'pool_appdata',
 	evaluate(ctx: AlertContext): RuleDraft[] {
-		if (!probeContactIsFresh(ctx)) return [];
+		if (!probeIsRecording(ctx)) return [];
 		// io_sessions covers every pool the sampler watches, including SSD app
 		// pools; scope to monitored (rotational) pools only.
 		const monitored = monitoredPools(ctx.db);

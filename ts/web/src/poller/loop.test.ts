@@ -351,3 +351,226 @@ describe('poller wake attribution robustness', () => {
 		expect(driveCalls).toBeGreaterThan(afterThrow);
 	});
 });
+
+describe('poller probe compatibility (#33)', () => {
+	// A probe in diagnostic mode: /health answers with compat.ok false,
+	// /diagnostics carries the detail, and every functional endpoint 503s.
+	function diagnosticModeProbe(counts: { drives: number; diagnostics: number }): ProbeClient {
+		return {
+			describe: () => 'fake',
+			drives: async () => {
+				counts.drives++;
+				throw new Error('probe request failed: 503 unmet dependencies');
+			},
+			pools: async () => {
+				throw new Error('probe request failed: 503 unmet dependencies');
+			},
+			health: async () => ({
+				ok: true, // liveness — the probe is up, that's the whole point
+				watch_paths: [],
+				event_buffer_size: 0,
+				event_buffer_capacity: 0,
+				monitored_devices: [],
+				compat: { ok: false, warn: false },
+			}),
+			diagnostics: async () => {
+				counts.diagnostics++;
+				return {
+					ok: false,
+					checks: [
+						{
+							name: 'zfs',
+							required: '>=2.3.0',
+							found: '2.2.2',
+							status: 'fail',
+							detail: 'the host has zfs 2.2.2 but the probe needs >= 2.3.0',
+						},
+					],
+				};
+			},
+			eventsQuery: async () => [],
+			sleep: async () => {},
+		} as unknown as ProbeClient;
+	}
+
+	test('records the compat verdict and stops polling the 503 endpoints', async () => {
+		const db = openMemoryDb();
+		const counts = { drives: 0, diagnostics: 0 };
+		const handle = startPoller({
+			db,
+			stream: new EventStream(),
+			probe: diagnosticModeProbe(counts),
+			log: silent,
+		});
+		await handle.started;
+		await handle.stop();
+
+		const cfg = (key: string) =>
+			(db.prepare('SELECT value FROM config WHERE key=?').get(key) as { value: string } | null)?.value;
+
+		expect(cfg('probe_compat_ok')).toBe('0');
+		expect(JSON.parse(cfg('probe_compat_checks')!)).toHaveLength(1);
+		expect(counts.diagnostics).toBeGreaterThan(0);
+
+		// Contact must be stamped from /health, not /drives. Without this the
+		// probe looks unreachable, probe_unreachable fires (wrong diagnosis) and
+		// probe_incompatible is suppressed (right one) — exactly inverted.
+		const contact = parseInt(cfg('probe_last_contact')!, 10);
+		expect(Number.isFinite(contact)).toBe(true);
+		expect(Math.abs(contact - Math.floor(Date.now() / 1000))).toBeLessThan(30);
+
+		// And the endpoints that would only 503 are left alone.
+		expect(counts.drives).toBe(0);
+	});
+
+	test('a degraded-but-passing probe keeps polling and still records the detail', async () => {
+		const db = openMemoryDb();
+		let drivesCalls = 0;
+		const probe = {
+			describe: () => 'fake',
+			drives: async () => {
+				drivesCalls++;
+				return [];
+			},
+			pools: async () => [],
+			health: async () => ({
+				ok: true,
+				watch_paths: [],
+				event_buffer_size: 0,
+				event_buffer_capacity: 0,
+				monitored_devices: [],
+				compat: { ok: true, warn: true },
+			}),
+			diagnostics: async () => ({
+				ok: true,
+				checks: [
+					{
+						name: 'journalctl',
+						required: 'present',
+						found: '',
+						status: 'warn',
+						detail: 'the host does not provide journalctl',
+					},
+				],
+			}),
+			eventsQuery: async () => [],
+			sleep: async () => {},
+		} as unknown as ProbeClient;
+
+		const handle = startPoller({ db, stream: new EventStream(), probe, log: silent });
+		await handle.started;
+		await handle.stop();
+
+		const cfg = (key: string) =>
+			(db.prepare('SELECT value FROM config WHERE key=?').get(key) as { value: string } | null)?.value;
+
+		expect(cfg('probe_compat_ok')).toBe('1');
+		expect(JSON.parse(cfg('probe_compat_checks')!)[0].name).toBe('journalctl');
+		expect(drivesCalls).toBeGreaterThan(0);
+	});
+
+	// A probe predating #33 sends no compat block. That must read as "no
+	// verdict" — not as a failure that suspends polling.
+	test('a probe with no compat block polls normally and stores no verdict', async () => {
+		const db = openMemoryDb();
+		let drivesCalls = 0;
+		const probe = {
+			describe: () => 'fake',
+			drives: async () => {
+				drivesCalls++;
+				return [];
+			},
+			pools: async () => [],
+			health: async () => ({
+				ok: true,
+				watch_paths: [],
+				event_buffer_size: 0,
+				event_buffer_capacity: 0,
+				monitored_devices: [],
+			}),
+			eventsQuery: async () => [],
+			sleep: async () => {},
+		} as unknown as ProbeClient;
+
+		const handle = startPoller({ db, stream: new EventStream(), probe, log: silent });
+		await handle.started;
+		await handle.stop();
+
+		const row = db.prepare('SELECT value FROM config WHERE key=?').get('probe_compat_ok');
+		expect(row).toBeNull();
+		expect(drivesCalls).toBeGreaterThan(0);
+	});
+});
+
+describe('poller compat report caching (#33)', () => {
+	// The preflight report is a startup snapshot on the probe — it cannot change
+	// without a restart. Fetching it every tick would be pure waste, and fetching
+	// it only on failure would leave the System page with nothing to show.
+	function countingProbe(counts: { diagnostics: number }, compat: { ok: boolean; warn: boolean }): ProbeClient {
+		return {
+			describe: () => 'fake',
+			drives: async () => [],
+			pools: async () => [],
+			health: async () => ({
+				ok: true,
+				watch_paths: [],
+				event_buffer_size: 0,
+				event_buffer_capacity: 0,
+				monitored_devices: [],
+				compat,
+			}),
+			diagnostics: async () => {
+				counts.diagnostics++;
+				return {
+					ok: compat.ok,
+					checks: [{ name: 'zfs', required: '>=2.3.0', found: '2.3.2', status: 'ok', detail: '' }],
+				};
+			},
+			eventsQuery: async () => [],
+			sleep: async () => {},
+		} as unknown as ProbeClient;
+	}
+
+	test('a clean probe still yields a full check list for the System page', async () => {
+		const db = openMemoryDb();
+		const counts = { diagnostics: 0 };
+		const handle = startPoller({
+			db,
+			stream: new EventStream(),
+			probe: countingProbe(counts, { ok: true, warn: false }),
+			log: silent,
+		});
+		await handle.started;
+		await handle.stop();
+
+		const checks = JSON.parse(
+			(db.prepare('SELECT value FROM config WHERE key=?').get('probe_compat_checks') as { value: string }).value,
+		);
+		expect(checks).toHaveLength(1);
+		expect(checks[0].name).toBe('zfs');
+		// Fetched, but not on a loop.
+		expect(counts.diagnostics).toBe(1);
+	});
+
+	test('repeated ticks with an unchanged verdict do not re-fetch the report', async () => {
+		const db = openMemoryDb();
+		const counts = { diagnostics: 0 };
+		// A 1s poll interval so several ticks land inside the test's lifetime.
+		db.prepare(
+			`INSERT INTO config (key, value, updated_at) VALUES ('poll_interval_seconds','1',unixepoch())
+       ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
+		).run();
+
+		const handle = startPoller({
+			db,
+			stream: new EventStream(),
+			probe: countingProbe(counts, { ok: true, warn: true }),
+			log: silent,
+		});
+		await handle.started;
+		await new Promise(r => setTimeout(r, 2_500));
+		await handle.stop();
+
+		expect(counts.diagnostics).toBe(1);
+	});
+});

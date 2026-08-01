@@ -2601,3 +2601,171 @@ a:focus-visible {
 	margin-bottom: var(--sp-2);
 	text-align: left;
 }
+
+/* ── Probe diagnostics (#33) ──────────────────────────
+ * Shown in place of the dashboard when the probe fails its host checks.
+ * Deliberately plain: this is a list of things to fix, not a data view.
+ */
+.sw-compat {
+	display: flex;
+	flex-direction: column;
+	gap: 20px;
+	max-width: 780px;
+}
+.sw-compat__head {
+	border-left: 2px solid var(--alert);
+	padding-left: 12px;
+}
+.sw-compat__title {
+	font-family: var(--font-display);
+	font-size: var(--t-xl);
+	color: var(--fg-1);
+	margin: 0;
+}
+.sw-compat__lede {
+	font-size: var(--t-md);
+	color: var(--fg-3);
+	margin: 6px 0 0;
+	max-width: 60ch;
+	line-height: 1.5;
+}
+.sw-compat__group {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.sw-compat__row {
+	padding: 10px 12px;
+	border-left: 2px solid var(--ink-4);
+	background: var(--ink-1);
+	border-radius: 0 var(--r-sm) var(--r-sm) 0;
+}
+.sw-compat__row--critical {
+	border-color: var(--alert);
+}
+.sw-compat__row--warn {
+	border-color: var(--warn);
+}
+.sw-compat__row--ok {
+	border-color: var(--ok);
+}
+.sw-compat__name {
+	font-family: var(--font-mono);
+	font-size: var(--t-sm);
+	color: var(--fg-1);
+	font-weight: 500;
+}
+.sw-compat__vals {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 6px;
+	margin-top: 3px;
+	font-family: var(--font-mono);
+	font-size: var(--t-xs);
+}
+.sw-compat__label {
+	color: var(--fg-3);
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+}
+.sw-compat__req {
+	color: var(--fg-2);
+}
+.sw-compat__found {
+	color: var(--fg-1);
+}
+.sw-compat__detail {
+	font-size: var(--t-sm);
+	color: var(--fg-3);
+	margin-top: 6px;
+	line-height: 1.5;
+	max-width: 64ch;
+}
+.sw-compat__passing {
+	font-family: var(--font-mono);
+	font-size: var(--t-xs);
+	color: var(--fg-3);
+}
+.sw-compat__bare {
+	font-size: var(--t-sm);
+	color: var(--fg-3);
+}
+
+/* Compact form for pages other than the dashboard. */
+.sw-compat__banner {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px;
+	margin-bottom: 16px;
+	font-size: var(--t-sm);
+	color: var(--fg-2);
+	background: var(--ink-1);
+	border-left: 2px solid var(--alert);
+	border-radius: 0 var(--r-sm) var(--r-sm) 0;
+}
+.sw-compat__banner-dot {
+	flex-shrink: 0;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--alert);
+}
+.sw-compat__banner-link {
+	margin-left: auto;
+	color: var(--fg-3);
+	text-decoration: none;
+	border-bottom: 1px solid var(--ink-4);
+}
+.sw-compat__banner-link:hover {
+	color: var(--fg-1);
+}
+
+/* ── System page ─────────────────────────────────────── */
+.sw-sysgrid {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	max-width: 900px;
+}
+.sw-sysfield {
+	display: flex;
+	align-items: baseline;
+	gap: 12px;
+	padding: 5px 0;
+	border-bottom: 1px dashed var(--ink-3);
+	font-family: var(--font-mono);
+	font-size: var(--t-sm);
+}
+.sw-sysfield:last-child {
+	border-bottom: none;
+}
+.sw-sysfield__label {
+	min-width: 120px;
+	color: var(--fg-3);
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+	font-size: var(--t-xs);
+}
+.sw-sysfield__value {
+	color: var(--fg-1);
+	word-break: break-word;
+}
+.sw-sysempty {
+	font-size: var(--t-sm);
+	color: var(--fg-3);
+	line-height: 1.5;
+	max-width: 64ch;
+}
+.sw-sysnote {
+	font-size: var(--t-sm);
+	color: var(--fg-2);
+	line-height: 1.5;
+	max-width: 64ch;
+	margin: 0 0 12px;
+}
+/* The check list carries its own spacing when embedded in a card. */
+.sw-sysgrid .sw-compat__group + .sw-compat__group {
+	margin-top: 16px;
+}

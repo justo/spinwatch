@@ -1,6 +1,6 @@
 import { monitoredPools } from '../monitoredPools';
 import type { AlertRule, RuleDraft } from '../types';
-import { probeContactIsFresh } from './probeUnreachable';
+import { probeIsRecording } from './probeUnreachable';
 
 // Per-state advice appended to the alert detail. Unknown states fall back to
 // the generic line — zpool's vocabulary is stable but not worth failing over.
@@ -24,7 +24,7 @@ export const poolHealthRule: AlertRule = {
 	evaluate(ctx): RuleDraft[] {
 		const raw = ctx.config.pool_health;
 		if (!raw) return [];
-		if (!probeContactIsFresh(ctx)) return [];
+		if (!probeIsRecording(ctx)) return [];
 
 		let health: Record<string, string>;
 		try {
