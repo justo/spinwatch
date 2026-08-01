@@ -12,8 +12,7 @@ by data volume:
 
 | Track | Bound | Nodes at 900px |
 |---|---|---|
-| `PowerStateTrack` bands | run-length-encoded pixel columns (`quantizeBands`) | ≤ ~40 typical, 900 worst case |
-| Wake markers | one per 3px column (`quantizeMarkers`) | ≤ 300 |
+| `PowerStateTrack` bands | run-length-encoded **device**-pixel columns (`quantizeBands`) | ≤ ~80 typical, `width × dpr` worst case |
 | `ActivitySparklineTrack` | one per 3px bucket (`sparkBars`) | ≤ 300 |
 | `ProcessActivityTrack` | lane budget × width / (min bar + gap) (`layoutProcessBars`) | ≤ ~300 |
 | `TimeAxisTrack` | `width / 110` ticks | ≤ 9 |
@@ -96,9 +95,9 @@ width, now, dpr]` — the same dependency list the components already memoize on
 This is the part that gets *better*. Today `--dtp-pan` slides a DOM layer. With
 canvas, keep exactly the same trick — the canvas element itself is what gets
 `translateX(var(--dtp-pan))`, so `TimelineGroupProvider`'s controller is unchanged
-and a drag still costs zero paints. On commit, redraw instead of reconcile. Draw
-into the overscanned window (`useTimeScale`'s `OVERSCAN`, currently unused by the
-panels) so the slide never exposes blank edges.
+and a drag still costs zero paints. On commit, redraw instead of reconcile. The
+panels already draw into the overscanned window (`useTimeScale`), so the slide
+never exposes blank edges; that carries over unchanged.
 
 ### 5. Hit-testing is the real cost
 
@@ -121,7 +120,7 @@ does not care what is underneath).
 | Lost | Mitigation |
 |---|---|
 | `data-testid="process-bar"` / `power-band` assertions | Test `lib/processLayout` + `lib/bands` directly (already fully unit-tested) and keep Playwright visual baselines for pixels. The vitest suite mostly asserts geometry, not DOM, so most tests survive. |
-| Per-mark `title` tooltips | Already superseded by the custom tooltip for process bars; wake markers would need the hit-test path. |
+| Per-mark `title` tooltips | Already superseded by the custom tooltip for process bars. |
 | Screen-reader access to individual marks | Keep the panel's `role="group"` + `aria-label`, and add an off-screen text summary (e.g. "6 sessions, 91% asleep, 3 wakes") — arguably better than today, where the marks are unlabelled divs. |
 | Browser-native focus/hover states | Explicit draw states; a small amount of code, no behavioural loss. |
 | CSS tokens (`var(--accent-dim)`, `color-mix`) | Resolve once per theme change via `getComputedStyle(el).getPropertyValue('--accent-dim')` into a palette object; `tracks/powerStatePalette.ts` is already the single place colours are chosen, so this is one function. |
@@ -134,7 +133,9 @@ does not care what is underneath).
    that renders any track exposing `draw`, falling back to `Component`.
 3. Extract a `themePalette()` that snapshots the CSS custom properties.
 4. Migrate `PowerStateTrack` first — the most marks, the simplest geometry, and it
-   is already `memo`ized and pure. Compare against its visual baseline.
+   is already `memo`ized, pure, and rasterized on the device grid (canvas wants
+   exactly that grid, so the geometry transfers as-is). Compare against its
+   visual baseline.
 5. Migrate the sparkline (trivial), then the process track (needs `hitTest`).
 6. Leave `TimeAxisTrack` in DOM. It is ≤ 9 ticks of real text; canvas text costs
    more than it saves and loses font tokens and selection.

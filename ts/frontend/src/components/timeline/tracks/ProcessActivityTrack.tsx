@@ -8,6 +8,7 @@ import {
 	type ProcessBar,
 	MAX_PROCESS_LANES,
 } from '../lib/processLayout';
+import { SHADE_HATCH, stripeUrl } from '../lib/hatch';
 import { fmtClock, fmtDur } from '../lib/format';
 import { useTimelineInteractions } from '../hooks/useTimelineInteractions';
 import { useProcessHover } from '../ProcessHoverContext';
@@ -25,9 +26,9 @@ const TIP_MARGIN = 8;
 const COUNT_LABEL_MIN_W = 26;
 // Processes listed by name in a cluster tooltip before it collapses to "+N more".
 const TIP_PROCESS_LIMIT = 4;
-// The darker half of a cluster's hatch — a shade of the bar's own fill, not a new
-// colour, so the texture stays legible without competing with the power bands.
-const CLUSTER_SHADE = 'color-mix(in oklab, var(--accent-dim) 55%, var(--ink-0))';
+// Vertical stripes for the container glyph, as SVG for the same reason as the
+// cluster hatch: at these hairline widths a gradient is engine-dependent mush.
+const CONTAINER_STRIPES = stripeUrl({ line: '#7CE7FF', opacity: 0.85, tile: 3, strokeWidth: 1 });
 
 // A small CSS-drawn corrugated-box glyph standing in for a container runtime,
 // ported from the design's ProcTooltip (avoids a trademarked runtime logo).
@@ -42,8 +43,7 @@ function ContainerIcon() {
 				flexShrink: 0,
 				border: '1px solid var(--accent)',
 				borderRadius: 1.5,
-				background:
-					'repeating-linear-gradient(90deg, transparent 0, transparent 2px, var(--accent) 2px, var(--accent) 2.6px)',
+				backgroundImage: CONTAINER_STRIPES,
 				opacity: 0.85,
 			}}
 		/>
@@ -154,14 +154,11 @@ export function ProcessActivityTrack({
 							top: bar.lane * (PROCESS_LANE_H + PROCESS_LANE_GAP),
 							height: PROCESS_LANE_H,
 							// A cluster carries a low-contrast diagonal texture so it reads as
-							// "several sessions" rather than one long run. Deliberately quiet:
-							// at this density the texture is repeated hundreds of times, and a
-							// high-contrast hatch turns the whole track into noise.
-							background: cluster
-								? `repeating-linear-gradient(115deg, var(--accent-dim) 0 5px, ${CLUSTER_SHADE} 5px 9px)`
-								: bar.open
-									? 'var(--accent)'
-									: 'var(--accent-dim)',
+							// "several sessions" rather than one long run. The colour stays a
+							// theme token on `backgroundColor`; the hatch on top is a neutral
+							// SVG that just darkens it, since a data URI cannot read CSS vars.
+							backgroundColor: bar.open ? 'var(--accent)' : 'var(--accent-dim)',
+							backgroundImage: cluster ? SHADE_HATCH : undefined,
 							borderRadius: PROCESS_LANE_H / 2,
 							cursor: 'pointer',
 							overflow: 'hidden',

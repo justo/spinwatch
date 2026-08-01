@@ -296,20 +296,33 @@ const DTP_DENSE_ACTIVITY: TimelineProcessEvent[] = (() => {
 	return out;
 })();
 
-// Many wake events too — the power track's markers have the same pile-up problem.
-const DTP_DENSE_WAKES: TimelineWakeEvent[] = Array.from({ length: 140 }, (_, i) => {
-	const rand = lcg(7 + i)();
-	return {
-		at: DTP_NOW - (23.5 - Math.floor(rand * 7) * 3.2 - rand * 2.6) * HOUR,
-		waker: DENSE_PROCS[i % DENSE_PROCS.length],
-		confidence: (['high', 'medium', 'low'] as const)[i % 3],
-	};
-});
+// A drive that is woken constantly by the chatter above: ~40 short spin-ups over
+// the window. At 24H each is only a few pixels; at 30D each is sub-pixel, which is
+// exactly what quantizeBands' rescue pass exists to keep visible. This is the
+// fixture for "no spin-up may silently vanish", and for eyeballing that no seams
+// open between adjacent bands while zooming.
+const DTP_DENSE_SEGMENTS: TimelineSegment[] = (() => {
+	const rand = lcg(4711);
+	const out: TimelineSegment[] = [];
+	let cursor = DTP_NOW - 24 * HOUR;
+	for (let i = 0; i < 40; i++) {
+		const wakeAt = cursor + (0.15 + rand() * 0.45) * HOUR;
+		// 5min is TrueNAS's shortest configurable HDD Standby, so a woken drive
+		// cannot re-park sooner than that — the realistic floor on a spin-up.
+		const wakeMs = (5 + rand() * 10) * 60_000;
+		if (wakeAt + wakeMs >= DTP_NOW) break;
+		out.push({ startedAt: cursor, endedAt: wakeAt, state: 'sleep' });
+		out.push({ startedAt: wakeAt, endedAt: wakeAt + wakeMs, state: rand() > 0.7 ? 'idle' : 'active' });
+		cursor = wakeAt + wakeMs;
+	}
+	out.push({ startedAt: cursor, endedAt: null, state: 'sleep' });
+	return out;
+})();
 
 function DriveTimelineDensePreview() {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
-			history: { ...s.history, [DENSE_SERIAL]: { segments: DTP_SEGMENTS_B, wakeEvents: DTP_DENSE_WAKES } },
+			history: { ...s.history, [DENSE_SERIAL]: { segments: DTP_DENSE_SEGMENTS, wakeEvents: [] } },
 			activityByPool: { ...s.activityByPool, [DENSE_POOL]: DTP_DENSE_ACTIVITY },
 			views: { ...s.views, [DTP_DENSE_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null } },
 		}));

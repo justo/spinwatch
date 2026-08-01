@@ -16,6 +16,12 @@ export interface TimelineGestureOpts {
 	onJumpNow?: () => void;
 	/** Movement (px) below which a press is a click, not a drag. */
 	threshold?: number;
+	/**
+	 * How far the layer may slide before the window is committed and the drag
+	 * re-anchored — i.e. how much pre-rendered content sits beyond each edge.
+	 * Dragging past it would pull blank track into view.
+	 */
+	maxPanPx?: number;
 	/** ms of normalized wheel delta → zoom-factor exponent. */
 	wheelSensitivity?: number;
 }
@@ -59,6 +65,7 @@ export function useTimelineGestures(
 		onClick,
 		onJumpNow,
 		threshold = 4,
+		maxPanPx = Number.POSITIVE_INFINITY,
 		wheelSensitivity = 0.0015,
 	}: TimelineGestureOpts,
 ): void {
@@ -73,10 +80,22 @@ export function useTimelineGestures(
 		onClick,
 		onJumpNow,
 		threshold,
+		maxPanPx,
 		wheelSensitivity,
 	});
 	useEffect(() => {
-		live.current = { window: win, width, onDragMove, onPan, onZoom, onClick, onJumpNow, threshold, wheelSensitivity };
+		live.current = {
+			window: win,
+			width,
+			onDragMove,
+			onPan,
+			onZoom,
+			onClick,
+			onJumpNow,
+			threshold,
+			maxPanPx,
+			wheelSensitivity,
+		};
 	});
 
 	useEffect(() => {
@@ -208,6 +227,22 @@ export function useTimelineGestures(
 			}
 			// Claimed: this is our gesture, so no text selection and no page scroll.
 			e.preventDefault();
+
+			// A drag longer than the overscan margin would slide past the end of the
+			// pre-rendered content and pull blank track into view. Commit what we have
+			// and re-anchor here, so the layer refills and the gesture continues from
+			// zero — visually seamless, because the committed window lands exactly
+			// where the transform had it.
+			const limit = live.current.maxPanPx;
+			if (Number.isFinite(limit) && Math.abs(drag.dx) >= limit) {
+				live.current.onPan(panWindow(currentWindow(), drag.dx, live.current.width));
+				live.current.onDragMove(0);
+				drag.startX = e.clientX;
+				drag.startY = e.clientY;
+				drag.dx = 0;
+				suppressClick = true;
+				return;
+			}
 			live.current.onDragMove(drag.dx);
 		};
 

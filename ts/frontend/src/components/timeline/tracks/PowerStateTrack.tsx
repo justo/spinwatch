@@ -1,8 +1,8 @@
 import { memo, useMemo } from 'react';
 import { UNKNOWN_STATE } from '@spinwatch/shared';
-import type { TimelineSegment, TimelineWakeEvent } from '@spinwatch/shared';
+import type { TimelineSegment } from '@spinwatch/shared';
 import { quantizeBands } from '../lib/bands';
-import { quantizeMarkers } from '../lib/markers';
+import { useDevicePixelRatio } from '../hooks/useDevicePixelRatio';
 import { paletteFor, NODATA_HATCH } from './powerStatePalette';
 import { useProcessHover } from '../ProcessHoverContext';
 import { useTimelineHover } from '../hooks/useTimelineHover';
@@ -11,29 +11,28 @@ import type { TimeScale, TimeWindow } from './TrackDefinition';
 
 export interface PowerTrackData {
 	segments: TimelineSegment[];
-	wakeEvents: TimelineWakeEvent[];
 }
 
 export const POWER_TRACK_HEIGHT = 26;
-
-const WAKE_OPACITY: Record<TimelineWakeEvent['confidence'], number> = { high: 1, medium: 0.7, low: 0.45 };
 
 // Base geometry layer: pixel-quantized power bands. Memoized on [data, window,
 // width] so it never re-renders on hover (design §1.1). The band count is bounded
 // by paint width, not data density. `unknown` is the only state painted specially
 // — as the no-data hatch — every other key resolves through the palette registry.
 function PowerStateTrackImpl({ data, scale, window, now, panelId, trackId, group }: TrackRenderProps<PowerTrackData>) {
+	// Rasterize on the DEVICE pixel grid, not the CSS one. Bands are logically
+	// contiguous, so no background can show between them — but a boundary that
+	// lands mid-device-pixel is antialiased into a blend of its two neighbours,
+	// and a blend between a bright `active` band and dark `sleep` reads as a
+	// hairline seam, i.e. a hole in the recording. Quantizing to device columns
+	// puts every boundary on a whole device pixel, so edges stay crisp at any
+	// scale factor. (The drag offset is snapped to the same grid by the group
+	// controller, or panning would shift the whole track back off it.)
+	const dpr = useDevicePixelRatio();
+	const deviceW = Math.max(1, Math.round(scale.width * dpr));
 	const bands = useMemo(
-		() => quantizeBands(data.segments, window, scale.width, now),
-		[data.segments, window, scale.width, now],
-	);
-	// Quantized the same way as the bands: a fleet with hundreds of wakes in the
-	// window would otherwise stack hundreds of 2px spikes into one solid bar that
-	// reads as "always waking" and costs a DOM node each. One spike per column, and
-	// the count carries the density.
-	const wakes = useMemo(
-		() => quantizeMarkers(data.wakeEvents, window, scale.width),
-		[data.wakeEvents, window, scale.width],
+		() => quantizeBands(data.segments, window, deviceW, now),
+		[data.segments, window, deviceW, now],
 	);
 	const liveEdge = now >= window.end - 1000;
 
@@ -56,38 +55,14 @@ function PowerStateTrackImpl({ data, scale, window, now, panelId, trackId, group
 					data-state={b.state}
 					style={{
 						position: 'absolute',
-						left: b.x,
-						width: Math.max(0.6, b.w),
+						left: b.x / dpr,
+						// The last band runs to the container's own (fractional) width:
+						// rounding to device columns can otherwise leave a sliver of
+						// background uncovered at the right edge.
+						width: i === bands.length - 1 ? Math.max(b.w / dpr, scale.width - b.x / dpr) : b.w / dpr,
 						top: 0,
 						bottom: 0,
 						background: b.state === UNKNOWN_STATE ? NODATA_HATCH : paletteFor(b.state).fill,
-					}}
-				/>
-			))}
-
-			{/* Wake markers: a thin spike per pixel column that holds a transition,
-          brighter the more confident the attribution. Part of base geometry
-          (changes only with data). A column holding several wakes says so in its
-          title rather than painting one spike on top of another. */}
-			{wakes.map(wk => (
-				<div
-					key={`wk-${wk.x}`}
-					data-testid="wake-marker"
-					data-count={wk.count}
-					title={
-						wk.count === 1
-							? `wake · ${wk.wakers[0]} (${wk.confidence})`
-							: `${wk.count} wakes · ${wk.wakers.slice(0, 3).join(', ')}${wk.wakers.length > 3 ? '…' : ''}`
-					}
-					style={{
-						position: 'absolute',
-						left: wk.x - 1,
-						top: 0,
-						bottom: 0,
-						width: 2,
-						background: 'var(--warn, #E6B450)',
-						opacity: WAKE_OPACITY[wk.confidence],
-						pointerEvents: 'none',
 					}}
 				/>
 			))}
