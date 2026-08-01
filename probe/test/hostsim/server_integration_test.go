@@ -1,0 +1,299 @@
+package hostsim_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/justo/spinwatch/probe/internal/drives"
+	"github.com/justo/spinwatch/probe/internal/events"
+	"github.com/justo/spinwatch/probe/internal/journal"
+	"github.com/justo/spinwatch/probe/internal/preflight"
+	"github.com/justo/spinwatch/probe/internal/server"
+	"github.com/justo/spinwatch/probe/internal/txg"
+	"github.com/justo/spinwatch/probe/internal/zfs"
+	"github.com/justo/spinwatch/probe/test/hostsim"
+)
+
+// The probe's real server, wired to its real drive/pool functions, served over a
+// real Unix socket and driven by a real HTTP client — the same transport the web
+// service uses. Together with the preflight tests above, this covers the whole
+// probe from exec boundary to socket.
+
+// serveProbe starts the real server on a Unix socket and returns a client bound
+// to it. Everything is torn down when the test ends.
+func serveProbe(t *testing.T, report preflight.Report, allowlist []string) *http.Client {
+	t.Helper()
+
+	// Socket paths are capped near 108 bytes by the kernel; t.TempDir() with a
+	// long test name can exceed that, so use a short dir of our own.
+	dir, err := os.MkdirTemp("", "sw")
+	if err != nil {
+		t.Fatalf("tempdir: %v", err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	socketPath := filepath.Join(dir, "p.sock")
+
+	srv := server.New(
+		events.NewBuffer(10),
+		func() []string { return nil },
+		func() map[string]string { return nil },
+		func(string, time.Time, time.Time) []zfs.Activity { return nil },
+		func(string, time.Time, time.Time) []txg.Sample { return nil },
+		func(lo, hi time.Time) ([]journal.Entry, error) { return journal.Query(os.Getpid(), lo, hi) },
+		allowlist,
+		drives.State,
+		drives.Inventory,
+		drives.Standby,
+		func() map[string]string { return map[string]string{"/dev/sda": "tank"} },
+		func() []string { return []string{"tank"} },
+		zfs.PoolHealth,
+		"", // no API key: auth is covered by unit tests
+		"",
+		nil,
+		slog.New(slog.NewTextHandler(io.Discard, nil)),
+	)
+	srv.SetPreflight(report)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = srv.ListenAndServe(ctx, socketPath)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Error("server did not shut down")
+		}
+	})
+
+	client := &http.Client{
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "unix", socketPath)
+			},
+		},
+		Timeout: 5 * time.Second,
+	}
+
+	// Wait for the socket rather than sleeping.
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if resp, err := client.Get("http://probe/health"); err == nil {
+			resp.Body.Close()
+			return client
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("probe socket never came up")
+	return nil
+}
+
+func getJSON(t *testing.T, c *http.Client, path string, into any) int {
+	t.Helper()
+	resp, err := c.Get("http://probe" + path)
+	if err != nil {
+		t.Fatalf("GET %s: %v", path, err)
+	}
+	defer resp.Body.Close()
+	if into != nil {
+		if err := json.NewDecoder(resp.Body).Decode(into); err != nil {
+			t.Fatalf("decoding %s: %v", path, err)
+		}
+	}
+	return resp.StatusCode
+}
+
+// A probe whose host checks out serves normally, and says so on /health.
+func TestServer_OverSocket_HealthyHostServesNormally(t *testing.T) {
+	hostsim.Install(t, hostsim.Options{Versions: hostsim.Default()})
+	report := preflight.Run(deps(nil))
+	if !report.OK {
+		t.Fatalf("fixture should be healthy: %v", report.Failures())
+	}
+	client := serveProbe(t, report, []string{"/dev/sda"})
+
+	var health struct {
+		OK     bool `json:"ok"`
+		Compat struct {
+			OK   bool `json:"ok"`
+			Warn bool `json:"warn"`
+		} `json:"compat"`
+	}
+	if code := getJSON(t, client, "/health", &health); code != http.StatusOK {
+		t.Fatalf("/health = %d", code)
+	}
+	if !health.OK || !health.Compat.OK || health.Compat.Warn {
+		t.Errorf("health = %+v, want all-clear", health)
+	}
+
+	// /drives goes all the way out to the fake smartctl and back.
+	var drivesResp []struct {
+		Device string `json:"device"`
+		Pool   string `json:"pool"`
+		Model  string `json:"model"`
+		State  string `json:"state"`
+	}
+	if code := getJSON(t, client, "/drives", &drivesResp); code != http.StatusOK {
+		t.Fatalf("/drives = %d", code)
+	}
+	if len(drivesResp) != 1 {
+		t.Fatalf("got %d drives, want 1", len(drivesResp))
+	}
+	if drivesResp[0].State != "ACTIVE" || drivesResp[0].Model != "FAKE-MODEL" {
+		t.Errorf("drive = %+v, want the fake smartctl's answer", drivesResp[0])
+	}
+	if drivesResp[0].Pool != "tank" {
+		t.Errorf("pool = %q, want tank", drivesResp[0].Pool)
+	}
+}
+
+// The whole point of diagnostic mode, end to end: a host too old to run the
+// probe produces 503s that name the fault, not empty 200s.
+func TestServer_OverSocket_OldHostEntersDiagnosticMode(t *testing.T) {
+	v := hostsim.Default()
+	v.ZFS = "2.2.2"
+	hostsim.Install(t, hostsim.Options{Versions: v})
+
+	report := preflight.Run(deps(nil))
+	if report.OK {
+		t.Fatal("fixture should fail preflight")
+	}
+	client := serveProbe(t, report, []string{"/dev/sda"})
+
+	// Liveness stays true; the verdict does not.
+	var health struct {
+		OK     bool `json:"ok"`
+		Compat struct {
+			OK bool `json:"ok"`
+		} `json:"compat"`
+	}
+	getJSON(t, client, "/health", &health)
+	if !health.OK {
+		t.Error("/health ok must stay true — an orchestrator would restart the container")
+	}
+	if health.Compat.OK {
+		t.Error("compat.ok should be false")
+	}
+
+	// Every functional endpoint 503s and names the failure.
+	for _, path := range []string{"/drives", "/pools", "/events/drain"} {
+		var body struct {
+			Error        string   `json:"error"`
+			FailedChecks []string `json:"failed_checks"`
+		}
+		code := getJSON(t, client, path, &body)
+		if code != http.StatusServiceUnavailable {
+			t.Errorf("%s = %d, want 503", path, code)
+			continue
+		}
+		if body.Error != "unmet dependencies" {
+			t.Errorf("%s error = %q", path, body.Error)
+		}
+		if len(body.FailedChecks) == 0 {
+			t.Errorf("%s did not name the failed checks", path)
+		}
+	}
+
+	// …and the full report is there to explain it.
+	var diag preflight.Report
+	if code := getJSON(t, client, "/diagnostics", &diag); code != http.StatusOK {
+		t.Fatalf("/diagnostics = %d", code)
+	}
+	if diag.OK {
+		t.Error("report should be failing")
+	}
+	var sawZFS bool
+	for _, c := range diag.Checks {
+		if c.Name == "zfs" {
+			sawZFS = true
+			if c.Found != "2.2.2" || c.Status != preflight.StatusFail {
+				t.Errorf("zfs check = %+v", c)
+			}
+			if c.Detail == "" {
+				t.Error("detail is what the UI renders; it must survive the wire")
+			}
+		}
+	}
+	if !sawZFS {
+		t.Error("no zfs check in the served report")
+	}
+}
+
+// A deploy without pid:host — the other headline failure. Reported as a deploy
+// problem over the wire, not as an empty NAS.
+func TestServer_OverSocket_NamespaceDeniedEntersDiagnosticMode(t *testing.T) {
+	hostsim.Install(t, hostsim.Options{Versions: hostsim.Default(), NamespaceDenied: true})
+
+	report := preflight.Run(deps(nil))
+	client := serveProbe(t, report, []string{"/dev/sda"})
+
+	if code := getJSON(t, client, "/drives", nil); code != http.StatusServiceUnavailable {
+		t.Errorf("/drives = %d, want 503", code)
+	}
+
+	var diag preflight.Report
+	getJSON(t, client, "/diagnostics", &diag)
+	var pointed bool
+	for _, c := range diag.Checks {
+		if c.Status == preflight.StatusFail && strings.Contains(c.Detail, "pid: host") {
+			pointed = true
+		}
+	}
+	if !pointed {
+		t.Errorf("no failing check pointed at the deploy profile: %+v", diag.Checks)
+	}
+}
+
+// The /diagnostics payload is a cross-language contract: the web service parses
+// it into ProbeDiagnostics and the frontend renders the fields verbatim. Pin the
+// exact JSON shape so a Go-side rename cannot silently break the TypeScript.
+func TestServer_OverSocket_DiagnosticsWireShape(t *testing.T) {
+	v := hostsim.Default()
+	v.ZFS = "2.2.2"
+	v.Journalctl = ""
+	hostsim.Install(t, hostsim.Options{Versions: v})
+
+	client := serveProbe(t, preflight.Run(deps(nil)), nil)
+
+	var raw map[string]any
+	getJSON(t, client, "/diagnostics", &raw)
+
+	if _, ok := raw["ok"].(bool); !ok {
+		t.Errorf("ok = %v, want bool", raw["ok"])
+	}
+	checks, ok := raw["checks"].([]any)
+	if !ok || len(checks) == 0 {
+		t.Fatalf("checks = %v, want a non-empty array", raw["checks"])
+	}
+	for _, c := range checks {
+		obj, ok := c.(map[string]any)
+		if !ok {
+			t.Fatalf("check = %v, want an object", c)
+		}
+		for _, field := range []string{"name", "required", "found", "status", "detail"} {
+			if _, present := obj[field]; !present {
+				t.Errorf("check %v is missing %q — the TypeScript type requires it", obj["name"], field)
+			}
+			if _, isString := obj[field].(string); !isString {
+				t.Errorf("check %v field %q = %v, want a string", obj["name"], field, obj[field])
+			}
+		}
+		switch obj["status"] {
+		case "ok", "warn", "fail":
+		default:
+			t.Errorf("status = %v, outside the union the frontend switches on", obj["status"])
+		}
+	}
+}

@@ -151,8 +151,55 @@ Returns `204` on success, `404` if device not managed, `500` if hdparm fails.
 Always unauthenticated — safe for liveness probes.
 
 ```json
-{ "ok": true, "watch_paths": ["/mnt/tank"], "mount_table": {"/mnt/tank": "tank"}, "event_buffer_size": 1523, "event_buffer_capacity": 10000, "monitored_devices": ["/dev/sda"] }
+{ "ok": true, "watch_paths": ["/mnt/tank"], "mount_table": {"/mnt/tank": "tank"}, "event_buffer_size": 1523, "event_buffer_capacity": 10000, "monitored_devices": ["/dev/sda"], "compat": { "ok": true, "warn": false } }
 ```
+
+`ok` is **liveness only** and stays `true` even when the probe cannot do its job — an orchestrator that restarts on a false here would kill the one process able to explain the fault.
+
+`compat` is the startup preflight verdict, and deliberately carries only booleans: this endpoint is unauthenticated (and reachable over TCP when `DEBUG_PORT` is set), so host binary names, versions and command stderr live behind auth on `/diagnostics`. `warn` marks a report that passes but is degraded, which is what tells a caller a passing verdict is still worth fetching in full. The whole block is absent on probes predating the preflight check — treat that as "no verdict", not as a failure.
+
+### `GET /diagnostics`
+
+Authenticated (unlike `/health`). The full startup preflight report.
+
+```json
+{ "ok": false, "checks": [
+  { "name": "zfs", "required": ">=2.3.0", "found": "2.2.2", "status": "fail", "detail": "the host has zfs 2.2.2 but the probe needs >= 2.3.0 — dataset discovery uses `zfs mount -j`, whose JSON output landed in OpenZFS 2.3.0. Upgrade the host's zfs" },
+  { "name": "journalctl", "required": "present", "found": "", "status": "warn", "detail": "the host does not provide journalctl — host-daemon wake attribution reads the journal. Install it on the host" }
+] }
+```
+
+`status` is `ok`, `warn` or `fail`. `ok: false` means at least one check failed and the probe is in **diagnostic mode**.
+
+### Diagnostic mode
+
+When a core dependency fails preflight the probe boots without running discovery or starting its sensors, and every functional endpoint (`/drives`, `/pools`, `/events/*`, `/zfs/*`, `/journal/query`, `/sleep`) returns `503`:
+
+```json
+{ "error": "unmet dependencies", "detail": "the probe is running in diagnostic mode; see GET /diagnostics", "failed_checks": ["zfs"] }
+```
+
+`/health`, `/diagnostics` and `/loglevel` keep serving — they are exactly what an operator needs when the probe is broken. The alternative to a 503 is worse than useless: with the sensors stopped, every one of those endpoints would return a well-formed *empty* result that no caller can distinguish from a NAS whose drives are all asleep and behaving.
+
+### Minimum supported host versions
+
+Since the probe runs the **host's** `zfs`, `zpool`, `blkid`, `hdparm` and `journalctl` rather than bundling its own, the host's install is part of the probe's contract. Checked once at startup.
+
+| Dependency | Source | Minimum | Unmet | Why |
+|---|---|---|---|---|
+| `zfs` | host | **2.3.0** | fail | Dataset discovery uses `zfs mount -j`; JSON output landed in OpenZFS 2.3.0 |
+| `zpool` | host | **2.3.0** | fail | Pool health and scrub/resilver/trim state come from `zpool status` |
+| `blkid` | host | present | fail | Pool membership is discovered nowhere else |
+| `journalctl` | host | present | warn | Loses host-daemon wake attribution only |
+| `hdparm` | host | present | warn | Loses manual force-sleep only |
+| `fanotify` | host kernel | supported | fail | No fanotify means no wake events at all |
+| DEVICES entries | config | exist | warn | Affects only the drives named in `DEVICES` |
+
+An **old but working** host is the case these floors exist for: below OpenZFS 2.3.0 `zfs mount -j` does not fail, it returns nothing — which without a version check is indistinguishable from a NAS with no pools imported.
+
+A version banner that cannot be parsed is graded `warn`, never `fail`. Refusing to boot because a vendor reworded a version string would be a worse failure than running against an untested version.
+
+**What is deliberately not checked.** Preflight covers what the *host* supplies and we do not control. The container's capabilities (`CAP_SYS_ADMIN`, `CAP_SYS_RAWIO`) and its `/dev` + `/mnt` bind mounts are ours — `infra/docker-compose.yml` sets them — so verifying them at runtime would only re-read our own deploy manifest, and an operator who edits it has opted out. Nor is this a blind spot: without `CAP_SYS_ADMIN`, `nsenter` cannot enter PID 1's mount namespace and every host tool above fails with a message naming `pid: host` — the fault is diagnosed through the thing that actually breaks. The bundled `smartctl` is likewise ours, pinned in the Dockerfile, so it is not version-checked either.
 
 ---
 
@@ -170,6 +217,7 @@ Base path `/api/`. Exposed on host port (default 7070).
 | GET | `/api/events/:id/attributions` | All attributions for a wake |
 | GET | `/api/stats` | Tier counts, wake counts, top waker (7d) |
 | GET | `/api/daemon` | Poll-loop liveness (reads `daemon_status`) |
+| GET | `/api/compat` | Probe host-compatibility verdict + full check list (`ok: null` = no verdict yet) |
 | GET | `/api/config` | Config key-value |
 | PATCH | `/api/config` | Update config values |
 | GET | `/api/config/devices` | Known disks with device path + pool |

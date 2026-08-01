@@ -39,14 +39,37 @@ export type PoolHealth = {
 	health: string;
 };
 
-export type ProbeHealth = {
+// One host-dependency check from the probe's startup preflight (#33).
+export type CompatCheck = {
+	name: string; // "zfs", "fanotify", "capabilities", …
+	required: string; // ">=2.3.0", "present", "CAP_SYS_ADMIN + CAP_SYS_RAWIO"
+	found: string; // "2.2.2", "", "denied"
+	status: 'ok' | 'warn' | 'fail';
+	detail: string; // operator-facing message with a remediation
+};
+
+// The full preflight report from GET /diagnostics. `ok` is false when a core
+// dependency failed, which means the probe is in diagnostic mode: it is up and
+// answering, but its functional endpoints return 503.
+export type ProbeDiagnostics = {
 	ok: boolean;
+	checks: CompatCheck[];
+};
+
+export type ProbeHealth = {
+	ok: boolean; // liveness only — stays true in diagnostic mode
 	watch_paths: string[];
 	mount_table?: Record<string, string>; // mountpoint → ZFS dataset
 	event_buffer_size: number;
 	event_buffer_capacity: number;
 	dropped_events?: number; // lifetime buffer-overflow count; absent on older probes
 	monitored_devices: string[];
+	// Preflight verdict, and deliberately only the verdict — /health is
+	// unauthenticated, so the check detail lives behind auth on /diagnostics.
+	// `warn` marks a report that passes but is degraded, which is what tells the
+	// loop a passing verdict is still worth fetching in full.
+	// Absent on probes predating #33, which must read as "no verdict", not "bad".
+	compat?: { ok: boolean; warn?: boolean };
 };
 
 // DrainResult is the envelope returned by /events/drain: the events newer than
@@ -117,6 +140,13 @@ export class ProbeClient {
 
 	async health(signal?: AbortSignal): Promise<ProbeHealth> {
 		return this.get<ProbeHealth>('/health', undefined, signal);
+	}
+
+	// Full preflight report. Authenticated, unlike /health — it carries host
+	// binary names, versions and command stderr. Only worth fetching when
+	// /health says compat.ok is false.
+	async diagnostics(signal?: AbortSignal): Promise<ProbeDiagnostics> {
+		return this.get<ProbeDiagnostics>('/diagnostics', undefined, signal);
 	}
 
 	async eventsQuery(

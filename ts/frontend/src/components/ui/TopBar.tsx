@@ -11,6 +11,7 @@ const SCREENS: Record<string, ScreenMeta> = {
 	'/drives': { title: 'Drives', subtitle: 'Per-disk detail' },
 	'/timeline': { title: 'Timeline', subtitle: '24-hour power history' },
 	'/settings': { title: 'Settings', subtitle: 'Power & polling' },
+	'/system': { title: 'System', subtitle: 'Host, poll loop & probe compatibility' },
 	'/probe/logs': { title: 'Probe · Logs', subtitle: 'Live probe log' },
 	'/events': { title: 'Events', subtitle: 'Wake events' },
 	'/debug': { title: 'Debug', subtitle: 'Raw inspector' },
@@ -34,9 +35,22 @@ function useUtcClock(): string {
 	return formatClock(now);
 }
 
-export function TopBar({ actions, onMenuToggle }: { actions?: ReactNode; onMenuToggle?: () => void }) {
+// Shown in place of the dashboard's own heading when the probe failed its host
+// checks (#33) — the route is still "/", but "Drive power overview" over a list
+// of broken dependencies is a heading for a page that isn't there.
+const DIAGNOSTICS_SCREEN: ScreenMeta = { title: 'Dashboard', subtitle: 'Probe diagnostics' };
+
+export function TopBar({
+	actions,
+	onMenuToggle,
+	diagnostics,
+}: {
+	actions?: ReactNode;
+	onMenuToggle?: () => void;
+	diagnostics?: boolean;
+}) {
 	const { pathname } = useLocation();
-	const screen = SCREENS[pathname] ?? FALLBACK;
+	const screen = diagnostics && pathname === '/' ? DIAGNOSTICS_SCREEN : (SCREENS[pathname] ?? FALLBACK);
 	const clock = useUtcClock();
 
 	return (

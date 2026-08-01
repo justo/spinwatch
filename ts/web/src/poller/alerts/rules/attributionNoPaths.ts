@@ -1,5 +1,5 @@
 import type { AlertRule, RuleDraft } from '../types';
-import { probeContactIsFresh } from './probeUnreachable';
+import { probeIsRecording } from './probeUnreachable';
 
 // Raises when fatrace is enabled but the probe reports zero watched paths —
 // wakes still get recorded, but with no file attribution behind them the user
@@ -16,7 +16,7 @@ export const attributionNoPathsRule: AlertRule = {
 	evaluate(ctx): RuleDraft[] {
 		const raw = ctx.config.daemon_fatrace_paths;
 		if (raw === undefined) return []; // loop hasn't reported yet
-		if (!probeContactIsFresh(ctx)) return [];
+		if (!probeIsRecording(ctx)) return [];
 
 		let paths: string[] | null;
 		try {

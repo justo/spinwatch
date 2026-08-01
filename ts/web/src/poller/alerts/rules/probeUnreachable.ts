@@ -17,6 +17,27 @@ export function probeContactIsFresh(ctx: AlertContext): boolean {
 	return ctx.now - last < Math.max(MISSED_INTERVALS * interval, MIN_GRACE_SECONDS);
 }
 
+// probeIsRecording reports whether the probe is both reachable *and* able to do
+// its job — the guard every rule that reads recorded data actually needs.
+//
+// Diagnostic mode (#33) is what forces the distinction. A probe that fails its
+// host checks keeps answering /health, so contact stays fresh, but it serves 503
+// on /drives and the poll loop records nothing. Every timestamp then ages
+// exactly as it does during an outage — so a rule guarded only on freshness
+// would conclude the hardware is gone (drive_vanished), or that pools stopped
+// sleeping, when the real story is "the probe cannot run". That story belongs to
+// probe_incompatible alone, the same way an outage belongs to probe_unreachable.
+//
+// Rules that diagnose the probe itself (probe_unreachable, probe_incompatible)
+// must keep using probeContactIsFresh — they exist to fire in exactly these
+// states.
+export function probeIsRecording(ctx: AlertContext): boolean {
+	if (!probeContactIsFresh(ctx)) return false;
+	// Absent means no verdict (a probe predating #33), which is not a reason to
+	// go silent. Only an explicit failing verdict suppresses.
+	return ctx.config.probe_compat_ok !== '0';
+}
+
 // Raises when the poll loop has gone several intervals without a successful
 // probe response. The loop stamps `probe_last_contact` on every successful
 // /drives fetch and the engine runs on its own schedule from process start,
