@@ -14,6 +14,12 @@ import { openDb, registerDisk, insertState, insertWake, raiseAlert } from '../sr
 import { upsertConfig } from '../src/db/queries/config';
 import { runAlertRules } from '../src/poller/alerts/engine';
 import { upsertIdentity } from '../src/db/identities';
+import {
+	signatureFingerprint,
+	contentFingerprint,
+	programs,
+	programContentHash,
+} from '../src/poller/attribution/knowledge/registry';
 
 const PROD_PATH = '/data/spinwatch.db';
 const path = process.env.DB_PATH ?? './demo.db';
@@ -135,7 +141,9 @@ const kbIdentity = (rawProcess: string, commandLine: string, cause: string | nul
 			process: rawProcess,
 			samplePath: '/mnt/tank/demo',
 			knownCause: cause,
-			kbFingerprint: 'demo-fingerprint',
+			// The real fingerprint, so the boot re-match treats these as already
+			// judged and leaves the seeded digest intact.
+			kbFingerprint: signatureFingerprint,
 		},
 		now - 2 * H,
 	);
@@ -146,21 +154,22 @@ const kbRunId = Number(
 			`INSERT INTO kb_backfill_runs
          (started_at, finished_at, trigger, from_fingerprint, to_fingerprint,
           identities_evaluated, identities_changed)
-       VALUES (?, ?, 'boot', 'demo-previous', 'demo-fingerprint', 9, 3)`,
+       VALUES (?, ?, 'boot', 'demo-previous', ?, 9, 3)`,
 		)
-		.run(now - 2 * H, now - 2 * H).lastInsertRowid,
+		.run(now - 2 * H, now - 2 * H, signatureFingerprint).lastInsertRowid,
 );
 
 const kbAudit = db.prepare(
 	`INSERT INTO attribution_audit
      (run_id, identity_id, at, kb_fingerprint, old_cause, new_cause, matched_signature, candidates, rows_affected)
-   VALUES (?, ?, ?, 'demo-fingerprint', ?, ?, ?, ?, ?)`,
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 );
 
 kbAudit.run(
 	kbRunId,
 	kbIdentity('asyncio_loop', '/usr/bin/python3 /usr/local/bin/middlewared', 'truenas-middlewared'),
 	now - 2 * H,
+	signatureFingerprint,
 	null,
 	'truenas-middlewared',
 	0,
@@ -171,31 +180,47 @@ kbAudit.run(
 	kbRunId,
 	kbIdentity('smbd', '/usr/sbin/smbd --foreground', 'samba-smbd'),
 	now - 2 * H,
+	signatureFingerprint,
 	null,
 	'samba-smbd',
 	0,
 	null,
 	413,
 );
+// A broad match giving way to a specific one. `old_cause` is a retired id: the
+// digest only counts old causes, and prose is always rendered from the current
+// registry by the *new* id.
 kbAudit.run(
 	kbRunId,
-	kbIdentity('sh', '/bin/sh /opt/scan.sh', 'samba-smbd'),
+	kbIdentity('python3', '/usr/bin/python3 /usr/local/bin/middlewared --debug', 'truenas-middlewared'),
 	now - 2 * H,
-	'samba-smbd',
+	signatureFingerprint,
+	'generic-file-access',
 	'truenas-middlewared',
-	1,
-	JSON.stringify([
-		{ id: 'truenas-middlewared', specificity: 2 },
-		{ id: 'samba-smbd', specificity: 1 },
-	]),
+	3,
+	JSON.stringify([{ id: 'truenas-middlewared', specificity: 2 }]),
 	62,
 );
 
-// One program reworded without any signature moving — the "updated guidance"
-// half of the digest, which never triggers a re-match.
-db.prepare(
+// Every program is already known to this install; one of them was reworded
+// without any signature moving — the "updated guidance" half of the digest,
+// which never triggers a re-match.
+const kbContent = db.prepare(
 	'INSERT OR REPLACE INTO kb_program_content (program_id, content_hash, created_at, updated_at) VALUES (?, ?, ?, ?)',
-).run('samba-smbd', 'demo-hash', now - 40 * H, now - 2 * H);
+);
+for (const p of programs) {
+	// A stale hash on one program leaves the real boot-time content sync to
+	// detect the rewording itself, rather than faking the result.
+	const reworded = p.id === 'samba-smbd';
+	kbContent.run(p.id, reworded ? 'demo-stale-hash' : programContentHash(p), now - 40 * H, now - 40 * H);
+}
+
+// Present as an install already running this build, so the boot re-match is the
+// no-op it would be in production and the seeded digest survives.
+upsertConfig(db, {
+	kb_signature_fingerprint: signatureFingerprint,
+	kb_content_fingerprint: contentFingerprint,
+});
 
 // Backdate probe contact so the probe_unreachable rule trips, then run the
 // engine so the alert is raised the same way production would raise it (the
