@@ -1207,6 +1207,9 @@ a:focus-visible {
 	padding: 10px 0;
 	border-bottom: 1px dashed var(--ink-3);
 }
+.sw-key-row:last-child {
+	border-bottom: 0;
+}
 .sw-key-name {
 	font-size: 12px;
 	color: var(--fg-1);
@@ -1229,11 +1232,17 @@ a:focus-visible {
 .sw-key-form {
 	display: flex;
 	align-items: center;
+	flex-wrap: wrap;
 	gap: 10px;
 	padding-top: 14px;
 }
-.sw-key-name-input {
+/* .sw-input is the narrow, right-aligned numeric-settings field and is declared
+ * later in this file, so a bare .sw-key-* class loses to it on source order.
+ * These text fields opt out via the extra .sw-input in the selector. */
+.sw-input.sw-key-name-input {
 	width: 240px;
+	max-width: 100%;
+	box-sizing: border-box;
 	text-align: left;
 }
 .sw-key-reveal {
@@ -1253,10 +1262,12 @@ a:focus-visible {
 	align-items: center;
 	gap: 8px;
 }
-.sw-key-token {
+.sw-input.sw-key-token {
 	flex: 1;
-	text-align: left;
+	min-width: 0;
 	width: auto;
+	box-sizing: border-box;
+	text-align: left;
 }
 
 .sw-toggle {
