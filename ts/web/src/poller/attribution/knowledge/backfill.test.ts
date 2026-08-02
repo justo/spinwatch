@@ -233,6 +233,40 @@ describe('fingerprint gating', () => {
 		expect(runs.n).toBe(0);
 	});
 
+	test('first boot creates program content rows without calling them updates', () => {
+		// A brand-new program is news about recognition, not revised guidance.
+		const db = openMemoryDb();
+		runKbBackfillOnBoot(db, NOOP_LOG, 500);
+
+		const rows = db.prepare('SELECT created_at, updated_at FROM kb_program_content').all() as {
+			created_at: number;
+			updated_at: number;
+		}[];
+		expect(rows.length).toBeGreaterThan(0);
+		for (const r of rows) expect(r.created_at).toBe(r.updated_at);
+	});
+
+	test('reworded guidance stamps updated_at without a re-match', () => {
+		const db = openMemoryDb();
+		runKbBackfillOnBoot(db, NOOP_LOG, 500);
+		// Simulate a release that only reworded advice: signatures unchanged, so
+		// no run row should be created by the second boot.
+		db.exec("UPDATE kb_program_content SET content_hash = 'stale' WHERE program_id = 'samba-smbd'");
+		const runsBefore = (db.prepare('SELECT COUNT(*) AS n FROM kb_backfill_runs').get() as { n: number }).n;
+
+		runKbBackfillOnBoot(db, NOOP_LOG, 900);
+
+		const row = db
+			.prepare("SELECT created_at, updated_at FROM kb_program_content WHERE program_id = 'samba-smbd'")
+			.get() as {
+			created_at: number;
+			updated_at: number;
+		};
+		expect(row.updated_at).toBe(900);
+		expect(row.created_at).toBe(500);
+		expect((db.prepare('SELECT COUNT(*) AS n FROM kb_backfill_runs').get() as { n: number }).n).toBe(runsBefore);
+	});
+
 	test('boot runs the re-match and records both fingerprints', () => {
 		const db = openMemoryDb();
 		seedUnjudged(db, fields());

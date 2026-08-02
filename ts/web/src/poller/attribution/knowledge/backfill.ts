@@ -21,7 +21,7 @@ import type { Database } from 'bun:sqlite';
 import type { IdentityRow } from '../../../db/identities';
 import { getConfig } from '../../../db';
 import { upsertConfig } from '../../../db/queries/config';
-import { knowledgeIndex, signatureFingerprint, contentFingerprint } from './registry';
+import { knowledgeIndex, signatureFingerprint, contentFingerprint, programs, programContentHash } from './registry';
 import { Matcher } from './match';
 import type { Match } from './types';
 
@@ -182,17 +182,57 @@ export function contentChanged(db: Database): boolean {
 	return (getConfig(db)[CONTENT_FINGERPRINT_KEY] ?? null) !== contentFingerprint;
 }
 
+// syncProgramContent records each program's prose hash, stamping updated_at only
+// when the text actually moved. A program seen for the first time is created,
+// not "updated" — a brand-new program is news about recognition, not about
+// revised guidance, and the digest counts those separately.
+//
+// Returns the ids whose guidance changed.
+export function syncProgramContent(db: Database, now: number): string[] {
+	const select = db.prepare('SELECT content_hash FROM kb_program_content WHERE program_id = ?');
+	const insert = db.prepare(
+		'INSERT INTO kb_program_content (program_id, content_hash, created_at, updated_at) VALUES (?, ?, ?, ?)',
+	);
+	const update = db.prepare('UPDATE kb_program_content SET content_hash = ?, updated_at = ? WHERE program_id = ?');
+
+	const changed: string[] = [];
+	db.transaction(() => {
+		for (const p of programs) {
+			const hash = programContentHash(p);
+			const existing = select.get(p.id) as { content_hash: string } | undefined;
+			if (!existing) {
+				insert.run(p.id, hash, now, now);
+				continue;
+			}
+			if (existing.content_hash !== hash) {
+				update.run(hash, now, p.id);
+				changed.push(p.id);
+			}
+		}
+	})();
+	return changed;
+}
+
 type Logger = { info: (msg: string, fields?: Record<string, unknown>) => void };
 
 // runKbBackfillOnBoot is the boot entry point: a single config comparison when
 // nothing changed, a re-match when it did.
-export function runKbBackfillOnBoot(db: Database, log: Logger): BackfillResult | null {
-	if (!needsRematch(db)) {
-		// Prose may still have moved on its own.
-		if (contentChanged(db)) upsertConfig(db, { [CONTENT_FINGERPRINT_KEY]: contentFingerprint });
-		return null;
+export function runKbBackfillOnBoot(db: Database, log: Logger, now?: number): BackfillResult | null {
+	const at = now ?? Math.floor(Date.now() / 1000);
+
+	// Prose tracking runs on every boot, independently of matching: guidance can
+	// be reworded in a release that changes no signature at all.
+	const guidanceUpdated = syncProgramContent(db, at);
+	if (guidanceUpdated.length > 0) {
+		log.info('knowledge base guidance updated', { programs: guidanceUpdated.length });
 	}
-	const result = rematchIdentities(db, { trigger: 'boot' });
+	// Settled unconditionally: kb_program_content is the per-program record the
+	// digest reads, so this key is only a marker of which build last booted.
+	upsertConfig(db, { [CONTENT_FINGERPRINT_KEY]: contentFingerprint });
+
+	if (!needsRematch(db)) return null;
+
+	const result = rematchIdentities(db, { trigger: 'boot', now: at });
 	log.info('knowledge base re-match complete', {
 		evaluated: result.evaluated,
 		changed: result.changed,

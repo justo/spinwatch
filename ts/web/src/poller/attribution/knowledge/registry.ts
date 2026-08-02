@@ -64,12 +64,17 @@ function computeSignatureFingerprint(list: Program[]): string {
 	return digest(list.map(p => `${p.id}|${p.priority ?? 0}|${stable(p.signatures)}`));
 }
 
+// programContentHash is the per-program half of the content fingerprint. Stored
+// per program so the post-upgrade digest can say *which* programs got new
+// guidance, not merely that something moved.
+export function programContentHash(p: Program): string {
+	return digest([
+		[p.id, p.label, p.displayName ?? '', p.category, String(p.expected), p.advice, p.docsUrl ?? ''].join('|'),
+	]);
+}
+
 function computeContentFingerprint(list: Program[]): string {
-	return digest(
-		list.map(p =>
-			[p.id, p.label, p.displayName ?? '', p.category, String(p.expected), p.advice, p.docsUrl ?? ''].join('|'),
-		),
-	);
+	return digest(list.map(programContentHash));
 }
 
 export const signatureFingerprint = computeSignatureFingerprint(programs);

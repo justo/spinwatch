@@ -460,6 +460,29 @@ export const migrations: Migration[] = [
 			db.exec('CREATE INDEX IF NOT EXISTS idx_attribution_audit_identity ON attribution_audit(identity_id)');
 		},
 	},
+	{
+		id: 17,
+		name: 'knowledge-base program content tracking (issue #78 digest)',
+		// Per-program hash of the *prose* — label, category, advice. Editing what we
+		// say about a program never changes what it matches, so it deliberately does
+		// not trigger a re-match; tracking it separately is what lets the
+		// post-upgrade digest report "4 programs have updated guidance" alongside
+		// "3 processes newly identified", which are genuinely different events.
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS kb_program_content (
+          program_id   TEXT PRIMARY KEY,
+          content_hash TEXT NOT NULL,
+          created_at   INTEGER NOT NULL,
+          updated_at   INTEGER NOT NULL
+        )
+      `);
+			db.exec('CREATE INDEX IF NOT EXISTS idx_kb_program_content_updated ON kb_program_content(updated_at)');
+			// When the user last dismissed the digest. 0 means never — the digest
+			// itself suppresses the initial import, so this does not spam a new install.
+			db.exec("INSERT OR IGNORE INTO config (key, value, updated_at) VALUES ('kb_digest_seen_at', '0', unixepoch())");
+		},
+	},
 ];
 
 // backfillIdentities maps pre-existing attribution rows onto identity rows.
