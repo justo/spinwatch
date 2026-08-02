@@ -138,4 +138,11 @@ export interface TimelineProcessEvent {
 	readCount: number;
 	writeCount: number;
 	open: boolean;
+	/**
+	 * This session is what spun the pool up: a wake event was attributed to its
+	 * identity at an instant inside its span. Derived (see the frontend's
+	 * `markWakers`), not a field the API returns — absent means "not known to have
+	 * woken anything", which is also the answer before wake events have loaded.
+	 */
+	wokeDisk?: boolean;
 }

@@ -32,6 +32,8 @@ export interface ProcessBar {
 	endedAt: number | null;
 	items: TimelineProcessEvent[];
 	open: boolean;
+	/** At least one session here is what spun the pool up (`wokeDisk`). */
+	woke: boolean;
 }
 
 export interface ProcessLayout {
@@ -95,6 +97,7 @@ export function layoutProcessBars(
 			// A cluster holding any open session has no end.
 			cur.endedAt = cur.endedAt === null || item.endedAt === null ? null : Math.max(cur.endedAt, item.endedAt);
 			cur.open = cur.open || item.open;
+			cur.woke = cur.woke || !!item.wokeDisk;
 			cur.items.push(item);
 		} else {
 			flush(lane);
@@ -122,6 +125,7 @@ function barFor(item: TimelineProcessEvent, lane: number, scale: TimeScale, now:
 		endedAt: item.endedAt,
 		items: [item],
 		open: item.open,
+		woke: !!item.wokeDisk,
 	};
 }
 

@@ -15,6 +15,7 @@ import { DriveTimelinePanel } from '../components/timeline/DriveTimelinePanel';
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
 import { HOUR } from '../components/timeline/lib/timeWindow';
+import { markWakers } from '../components/timeline/lib/wakeAttribution';
 import { useStore } from '../store';
 import type { Disk, Alert } from '../api';
 
@@ -39,11 +40,14 @@ const DTP_SEGMENTS: TimelineSegment[] = [
 	seg(1, null, 'active'),
 ];
 
-// Wake markers at a couple of the spin-ups above, varying confidence.
+// Wakes at a few of the spin-ups above, varying confidence. Each is attributed to
+// an identity that owns an IO session below, so the process track paints those
+// sessions orange — the fixture has to exercise the attribution, not just carry
+// wake rows nothing can match.
 const DTP_WAKES: TimelineWakeEvent[] = [
-	{ at: DTP_NOW - 20 * HOUR, waker: 'foobar', confidence: 'high' },
-	{ at: DTP_NOW - 5.5 * HOUR, waker: 'pool2-app', confidence: 'medium' },
-	{ at: DTP_NOW - 1 * HOUR, waker: 'syncthing', confidence: 'low' },
+	{ at: DTP_NOW - 20 * HOUR, waker: 'rsync', confidence: 'high' },
+	{ at: DTP_NOW - 5.5 * HOUR, waker: 'backup', confidence: 'medium' }, // by container name
+	{ at: DTP_NOW - 1 * HOUR, waker: 'syncthing', confidence: 'low' }, // the live session
 ];
 
 // Pool-grained IO sessions feeding the activity sparkline + process track. A few
@@ -67,13 +71,17 @@ const proc = (
 	writeCount: id * 19,
 	open: toH === null,
 });
-const DTP_ACTIVITY: TimelineProcessEvent[] = [
-	proc(1, 20, 19.4, 'rsync', null),
-	proc(2, 19.6, 19, 'smbd', 'pool2-app'),
-	proc(3, 6, 5.3, 'scrub', null),
-	proc(4, 5.6, 4.8, 'zfs-recv', 'backup'),
-	proc(5, 1, null, 'syncthing', 'syncthing'),
-];
+const DTP_ACTIVITY: TimelineProcessEvent[] = markWakers(
+	[
+		proc(1, 20, 19.4, 'rsync', null),
+		proc(2, 19.6, 19, 'smbd', 'pool2-app'),
+		proc(3, 6, 5.3, 'scrub', null),
+		proc(4, 5.6, 4.8, 'zfs-recv', 'backup'),
+		proc(5, 1, null, 'syncthing', 'syncthing'),
+	],
+	DTP_WAKES,
+	DTP_NOW,
+);
 
 const DTP_GROUP = 'preview';
 
@@ -116,8 +124,8 @@ const DTP_SEGMENTS_B: TimelineSegment[] = [
 	seg(2, null, 'idle'),
 ];
 const DTP_WAKES_B: TimelineWakeEvent[] = [
-	{ at: DTP_NOW - 16 * HOUR, waker: 'pool2-app', confidence: 'high' },
-	{ at: DTP_NOW - 7.5 * HOUR, waker: 'cron', confidence: 'low' },
+	{ at: DTP_NOW - 16 * HOUR, waker: 'restic', confidence: 'high' },
+	{ at: DTP_NOW - 7.5 * HOUR, waker: 'db', confidence: 'low' }, // by container name
 ];
 const procB = (
 	id: number,
@@ -138,11 +146,15 @@ const procB = (
 	writeCount: id * 11,
 	open: toH === null,
 });
-const DTP_ACTIVITY_B: TimelineProcessEvent[] = [
-	procB(11, 16, 15.4, 'restic', 'backup'),
-	procB(12, 8, 7.3, 'postgres', 'db'),
-	procB(13, 2, null, 'nextcloud', 'cloud'),
-];
+const DTP_ACTIVITY_B: TimelineProcessEvent[] = markWakers(
+	[
+		procB(11, 16, 15.4, 'restic', 'backup'),
+		procB(12, 8, 7.3, 'postgres', 'db'),
+		procB(13, 2, null, 'nextcloud', 'cloud'),
+	],
+	DTP_WAKES_B,
+	DTP_NOW,
+);
 
 const DTP_COMPARE_GROUP = 'preview-compare';
 const DTP_COMPARE_WINDOW = { start: DTP_NOW - 24 * HOUR, end: DTP_NOW };

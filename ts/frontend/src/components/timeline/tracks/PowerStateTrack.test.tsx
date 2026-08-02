@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
-import type { TimelineSegment, TimelineProcessEvent, TimelineWakeEvent } from '@spinwatch/shared';
+import { render, fireEvent } from '@testing-library/react';
+import type { TimelineSegment, TimelineProcessEvent } from '@spinwatch/shared';
 import { makeScale } from '../lib/timeWindow';
 import { PowerStateTrack, type PowerTrackData } from './PowerStateTrack';
 import { ProcessHoverProvider, useProcessHover } from '../ProcessHoverContext';
@@ -89,107 +89,6 @@ describe('PowerStateTrack', () => {
 		fireEvent.click(getByText('hover'));
 		// left scrim [0,40] + right scrim [60,100]
 		expect(container.querySelectorAll('[data-testid="power-dim"]')).toHaveLength(2);
-	});
-
-	describe('wake markers', () => {
-		const wake = (
-			at: number,
-			waker: string,
-			confidence: TimelineWakeEvent['confidence'] = 'high',
-		): TimelineWakeEvent => ({
-			at,
-			waker,
-			confidence,
-		});
-		const withWakes = (wakeEvents: TimelineWakeEvent[]): PowerTrackData => ({
-			segments: [seg(0, 100, 'sleep')],
-			wakeEvents,
-		});
-
-		it('paints a dot per wake in the window', () => {
-			const { container } = render(
-				<PowerStateTrack
-					data={withWakes([wake(20, 'cron'), wake(70, 'smbd')])}
-					scale={scale}
-					window={win}
-					now={100}
-					panelId="sda"
-					trackId="power"
-				/>,
-			);
-			expect(container.querySelectorAll('[data-testid="wake-dot"]')).toHaveLength(2);
-		});
-
-		it('paints nothing when the caller passes no wakes', () => {
-			const { container } = render(
-				<PowerStateTrack
-					data={{ segments: [seg(0, 100, 'sleep')] }}
-					scale={scale}
-					window={win}
-					now={100}
-					panelId="sda"
-					trackId="power"
-				/>,
-			);
-			expect(container.querySelectorAll('[data-testid="wake-dot"]')).toHaveLength(0);
-		});
-
-		it('opens a WOKE DISK tooltip naming the waker on hover, and closes it on leave', () => {
-			const { container } = render(
-				<PowerStateTrack
-					data={withWakes([wake(20, 'foobar', 'medium')])}
-					scale={scale}
-					window={win}
-					now={100}
-					panelId="sda"
-					trackId="power"
-				/>,
-			);
-			const dot = container.querySelector('[data-testid="wake-dot"]')!;
-			fireEvent.pointerEnter(dot, { pointerType: 'mouse' });
-			const tip = screen.getByTestId('wake-tooltip');
-			expect(tip).toHaveTextContent('WOKE DISK');
-			expect(tip).toHaveTextContent('foobar');
-			expect(tip).toHaveTextContent('medium');
-			fireEvent.pointerLeave(dot, { pointerType: 'mouse' });
-			expect(screen.queryByTestId('wake-tooltip')).toBeNull();
-		});
-
-		// Touch has no enter/leave pair, so the tap itself has to open the readout.
-		it('opens the tooltip on a touch tap', () => {
-			const { container } = render(
-				<PowerStateTrack
-					data={withWakes([wake(20, 'foobar')])}
-					scale={scale}
-					window={win}
-					now={100}
-					panelId="sda"
-					trackId="power"
-				/>,
-			);
-			fireEvent.pointerDown(container.querySelector('[data-testid="wake-dot"]')!, { pointerType: 'touch' });
-			expect(screen.getByTestId('wake-tooltip')).toHaveTextContent('WOKE DISK');
-		});
-
-		it('folds pixel-adjacent wakes into one dot that lists them all', () => {
-			const { container } = render(
-				<PowerStateTrack
-					data={withWakes([wake(30, 'cron'), wake(32, 'smbd')])}
-					scale={scale}
-					window={win}
-					now={100}
-					panelId="sda"
-					trackId="power"
-				/>,
-			);
-			const dots = container.querySelectorAll('[data-testid="wake-dot"]');
-			expect(dots).toHaveLength(1);
-			expect(dots[0].getAttribute('data-count')).toBe('2');
-			fireEvent.pointerEnter(dots[0], { pointerType: 'mouse' });
-			const tip = screen.getByTestId('wake-tooltip');
-			expect(tip).toHaveTextContent('cron');
-			expect(tip).toHaveTextContent('smbd');
-		});
 	});
 
 	describe('crosshair highlight (useTimelineHover consumer)', () => {

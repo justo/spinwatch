@@ -3,6 +3,8 @@ import { api, type ActivitySession, type WakeEvent } from '../api';
 import { WINDOW_SECONDS } from '../lib/powerStates';
 import type { TimelineSegment, TimelineWakeEvent, TimelineProcessEvent } from '@spinwatch/shared';
 import { buildSegments } from '../components/timeline/lib/segments';
+import { markWakers } from '../components/timeline/lib/wakeAttribution';
+import { aggregatePoolWakes } from '../components/timeline/lib/poolAggregate';
 import type { TimeWindow } from '../components/timeline/lib/timeWindow';
 
 export type SparklinePoint = never;
@@ -104,6 +106,11 @@ export type TimelineSlice = {
 	setView: (group: string, patch: Partial<ViewState>) => void;
 	history: Record<string, { segments: TimelineSegment[]; wakeEvents: TimelineWakeEvent[] }>;
 	activityByPool: Record<string, TimelineProcessEvent[]>;
+	// Pool wakes, unioned across the member disks loaded so far. Wake attribution is
+	// pool-scoped but recorded per drive, and the sessions it marks are pool-grained,
+	// so the union — not one drive's slice — is what decides which session woke the
+	// pool. Kept so a later member's load can re-derive against the full set.
+	wakesByPool: Record<string, TimelineWakeEvent[]>;
 	loadDriveHistory: (diskId: number, serial: string, pool: string, window: TimeWindow) => Promise<void>;
 };
 
@@ -131,6 +138,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 	views: {},
 	history: {},
 	activityByPool: {},
+	wakesByPool: {},
 
 	setView: (group, patch) =>
 		set(state => {
@@ -150,10 +158,19 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 			]);
 			const segments = buildSegments(states, coverage, window.end);
 			const wakeEvents = events.map(toWakeEvent);
-			set(state => ({
-				history: { ...state.history, [serial]: { segments, wakeEvents } },
-				activityByPool: { ...state.activityByPool, [pool]: sessions.map(toTimelineProcessEvent) },
-			}));
+			set(state => {
+				// The same pool wake is recorded against every member that spun up, so
+				// the union is deduped before it attributes anything.
+				const poolWakes = aggregatePoolWakes([state.wakesByPool[pool] ?? [], wakeEvents]);
+				return {
+					history: { ...state.history, [serial]: { segments, wakeEvents } },
+					wakesByPool: { ...state.wakesByPool, [pool]: poolWakes },
+					activityByPool: {
+						...state.activityByPool,
+						[pool]: markWakers(sessions.map(toTimelineProcessEvent), poolWakes, window.end),
+					},
+				};
+			});
 		} catch {
 			// feature off / unreachable — leave history empty rather than throw
 		}
