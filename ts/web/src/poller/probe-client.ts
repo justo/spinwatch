@@ -56,20 +56,27 @@ export type ProbeDiagnostics = {
 	checks: CompatCheck[];
 };
 
-export type ProbeHealth = {
-	ok: boolean; // liveness only — stays true in diagnostic mode
+// The bootstrap/capability handshake from GET /info (#88). Everything here used
+// to ride on /health; it moved so that /health — the one auth-exempt route —
+// discloses nothing but "the process is up".
+export type ProbeInfo = {
 	watch_paths: string[];
 	mount_table?: Record<string, string>; // mountpoint → ZFS dataset
+	monitored_devices: string[];
+	// Preflight verdict, and deliberately only the verdict — the check detail
+	// lives on /diagnostics. `warn` marks a report that passes but is degraded,
+	// which is what tells the loop a passing verdict is still worth fetching in
+	// full. Absent on probes predating #33, which must read as "no verdict", not
+	// "bad".
+	compat?: { ok: boolean; warn?: boolean };
+};
+
+// Event-buffer counters from GET /metrics (#88). Nothing in the poll loop reads
+// these today — they exist for operators and for whatever surfaces them next.
+export type ProbeMetrics = {
 	event_buffer_size: number;
 	event_buffer_capacity: number;
-	dropped_events?: number; // lifetime buffer-overflow count; absent on older probes
-	monitored_devices: string[];
-	// Preflight verdict, and deliberately only the verdict — /health is
-	// unauthenticated, so the check detail lives behind auth on /diagnostics.
-	// `warn` marks a report that passes but is degraded, which is what tells the
-	// loop a passing verdict is still worth fetching in full.
-	// Absent on probes predating #33, which must read as "no verdict", not "bad".
-	compat?: { ok: boolean; warn?: boolean };
+	dropped_events: number; // lifetime buffer-overflow count
 };
 
 // DrainResult is the envelope returned by /events/drain: the events newer than
@@ -138,13 +145,26 @@ export class ProbeClient {
 		return this.getList<PoolHealth>('/pools', undefined, signal);
 	}
 
-	async health(signal?: AbortSignal): Promise<ProbeHealth> {
-		return this.get<ProbeHealth>('/health', undefined, signal);
+	// Liveness only: a bare 200 with no body (#88). Used for readiness waiting,
+	// never for data — everything it used to carry is on info().
+	async health(signal?: AbortSignal): Promise<void> {
+		await this.getVoid('/health', signal);
 	}
 
-	// Full preflight report. Authenticated, unlike /health — it carries host
-	// binary names, versions and command stderr. Only worth fetching when
-	// /health says compat.ok is false.
+	// Bootstrap handshake: watch paths, mount table, monitored devices, and the
+	// preflight verdict. This is what the poll loop stamps contact from — the
+	// probe keeps serving it in diagnostic mode for exactly that reason.
+	async info(signal?: AbortSignal): Promise<ProbeInfo> {
+		return this.get<ProbeInfo>('/info', undefined, signal);
+	}
+
+	async metrics(signal?: AbortSignal): Promise<ProbeMetrics> {
+		return this.get<ProbeMetrics>('/metrics', undefined, signal);
+	}
+
+	// Full preflight report. Carries host binary names, versions and command
+	// stderr, so it stays separate from the verdict on /info. Only worth fetching
+	// when /info says compat.ok is false.
 	async diagnostics(signal?: AbortSignal): Promise<ProbeDiagnostics> {
 		return this.get<ProbeDiagnostics>('/diagnostics', undefined, signal);
 	}
@@ -221,6 +241,31 @@ export class ProbeClient {
 	// the alternative is every consumer null-checking a value typed non-nullable.
 	private async getList<T>(path: string, query?: URLSearchParams, signal?: AbortSignal): Promise<T[]> {
 		return (await this.get<T[] | null>(path, query, signal)) ?? [];
+	}
+
+	// getVoid is get() for endpoints whose body carries nothing — currently just
+	// /health, which is a bare 200 (#88). Parsing it as JSON would throw on the
+	// empty body and turn a healthy probe into an unreachable one.
+	private async getVoid(path: string, signal?: AbortSignal): Promise<void> {
+		const url = this.socket ? `http://unix${path}` : `${this.tcpUrl}${path}`;
+
+		const ac = new AbortController();
+		const timer = setTimeout(() => ac.abort(), this.timeoutMs);
+		signal?.addEventListener('abort', () => ac.abort(), { once: true });
+
+		try {
+			const init: RequestInit & { unix?: string } = { signal: ac.signal };
+			if (this.socket) init.unix = this.socket;
+			if (this.tcpUrl && this.apiKey) init.headers = { 'X-API-Key': this.apiKey };
+			// @ts-ignore — Bun-specific unix socket option on fetch init
+			const resp = await fetch(url, init);
+			if (!resp.ok) {
+				const body = await resp.text().catch(() => '');
+				throw new Error(`probe ${path}: status ${resp.status}${body ? ` — ${body.trim()}` : ''}`);
+			}
+		} finally {
+			clearTimeout(timer);
+		}
 	}
 
 	private async get<T>(path: string, query?: URLSearchParams, signal?: AbortSignal): Promise<T> {

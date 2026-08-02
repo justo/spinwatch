@@ -129,24 +129,51 @@ paths:
   /health:
     get:
       operationId: getHealth
-      summary: Liveness check and buffer stats
+      summary: Liveness check
+      description: |
+        A bare 200 with an empty body. Liveness and nothing else, and the only
+        route exempt from API-key auth. Watch paths, mount table and device
+        names are on GET /info; buffer counters are on GET /metrics.
       responses:
         "200":
-          description: Health status
+          description: The probe is up. Empty body.
+
+  /info:
+    get:
+      operationId: getInfo
+      summary: Bootstrap handshake — watch paths and monitored devices
+      description: |
+        Authenticated, unlike /health — watch paths are host filesystem paths.
+      responses:
+        "200":
+          description: Probe capabilities
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Health"
+                $ref: "#/components/schemas/Info"
               example:
-                ok: true
                 watch_paths:
                   - /mnt/tank
                   - /mnt/data
-                event_buffer_size: 42
-                event_buffer_capacity: 10000
                 monitored_devices:
                   - /dev/sda
                   - /dev/sdb
+
+  /metrics:
+    get:
+      operationId: getMetrics
+      summary: Event-buffer counters
+      responses:
+        "200":
+          description: Buffer counters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Metrics"
+              example:
+                event_buffer_size: 42
+                event_buffer_capacity: 10000
+                dropped_events: 0
 
 components:
   schemas:
@@ -213,18 +240,12 @@ components:
           description: RFC 3339 timestamp of the event.
           example: "2024-05-05T03:14:02.123Z"
 
-    Health:
+    Info:
       type: object
       required:
-        - ok
         - watch_paths
-        - event_buffer_size
-        - event_buffer_capacity
         - monitored_devices
       properties:
-        ok:
-          type: boolean
-          example: true
         watch_paths:
           type: array
           items:
@@ -232,6 +253,28 @@ components:
           description: Filesystem paths currently watched by fanotify.
           example:
             - /mnt/tank
+        mount_table:
+          type: object
+          additionalProperties:
+            type: string
+          description: Live mountpoint → ZFS dataset table.
+          example:
+            /mnt/tank: tank
+        monitored_devices:
+          type: array
+          items:
+            type: string
+          description: Block devices in the allowlist (empty means all discovered devices).
+          example:
+            - /dev/sda
+
+    Metrics:
+      type: object
+      required:
+        - event_buffer_size
+        - event_buffer_capacity
+        - dropped_events
+      properties:
         event_buffer_size:
           type: integer
           description: Number of events currently in the circular buffer.
@@ -240,10 +283,8 @@ components:
           type: integer
           description: Maximum capacity of the circular buffer.
           example: 10000
-        monitored_devices:
-          type: array
-          items:
-            type: string
-          description: Block devices in the allowlist (empty means all discovered devices).
-          example:
-            - /dev/sda
+        dropped_events:
+          type: integer
+          format: int64
+          description: Lifetime count of events evicted by buffer overflow.
+          example: 0

@@ -64,7 +64,7 @@ probe  (privileged)     CAP_SYS_ADMIN + CAP_SYS_RAWIO + pid:host + /dev + /mnt
 web    (unprivileged)   poll loop + SQLite + REST/SSE + frontend static files
 ```
 
-`probe` exposes `GET /drives`, `GET /events/query`, `GET /health` over a Unix socket. `web` owns the poll loop, SQLite, browser API, and frontend static files. See `docs/REQUIREMENTS.md` for the full API spec.
+`probe` exposes `GET /drives`, `GET /events/query`, `GET /info`, `GET /health` over a Unix socket. `web` owns the poll loop, SQLite, browser API, and frontend static files. See `docs/REQUIREMENTS.md` for the full API spec.
 
 ## Issue tracking
 

@@ -1036,59 +1036,51 @@ func TestParseLevel(t *testing.T) {
 
 // --- GET /health ---
 
-func TestHandleHealth_ReturnsOK(t *testing.T) {
+func TestHandleHealth_ReturnsBare200(t *testing.T) {
 	h := buildServer(defaultOpts()).Handler()
 	w := doGet(t, h, "/health")
 
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
 	}
-
-	var body map[string]any
-	mustDecodeJSON(t, w, &body)
-	if ok, _ := body["ok"].(bool); !ok {
-		t.Errorf("health: ok field not true, got %v", body["ok"])
+	if body := w.Body.String(); body != "" {
+		t.Errorf("body = %q, want empty — /health is liveness only (#88)", body)
 	}
 }
 
-func TestHandleHealth_ContentType(t *testing.T) {
+// Everything the combined /health used to disclose without credentials must be
+// gone from it. /health is the one auth-exempt route, so a regression here
+// re-opens unauthenticated disclosure of host paths and dataset names.
+func TestHandleHealth_CarriesNoPayload(t *testing.T) {
+	opts := defaultOpts()
+	opts.watchPathsFn = func() []string { return []string{"/mnt/tank"} }
+	opts.mountTableFn = func() map[string]string { return map[string]string{"/mnt/tank": "tank"} }
+	h := buildServer(opts).Handler()
+
+	raw := doGet(t, h, "/health").Body.String()
+	for _, leak := range []string{"watch_paths", "mount_table", "monitored_devices", "compat", "event_buffer"} {
+		if strings.Contains(raw, leak) {
+			t.Errorf("/health leaks %q: %s", leak, raw)
+		}
+	}
+}
+
+// --- GET /info ---
+
+func TestHandleInfo_ContentType(t *testing.T) {
 	h := buildServer(defaultOpts()).Handler()
-	w := doGet(t, h, "/health")
+	w := doGet(t, h, "/info")
 	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
 		t.Errorf("Content-Type = %q, want application/json", ct)
 	}
 }
 
-func TestHandleHealth_BufferStats(t *testing.T) {
-	buf := events.NewBuffer(500)
-	buf.Add(events.Event{Path: "/x", At: time.Now()})
-	buf.Add(events.Event{Path: "/y", At: time.Now()})
-
-	opts := defaultOpts()
-	opts.buf = buf
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, "/health")
-	var body map[string]any
-	mustDecodeJSON(t, w, &body)
-
-	size, _ := body["event_buffer_size"].(float64)
-	cap_, _ := body["event_buffer_capacity"].(float64)
-
-	if int(size) != 2 {
-		t.Errorf("event_buffer_size = %v, want 2", size)
-	}
-	if int(cap_) != 500 {
-		t.Errorf("event_buffer_capacity = %v, want 500", cap_)
-	}
-}
-
-func TestHandleHealth_WatchPaths(t *testing.T) {
+func TestHandleInfo_WatchPaths(t *testing.T) {
 	opts := defaultOpts()
 	opts.watchPathsFn = func() []string { return []string{"/data", "/tank/media"} }
 	h := buildServer(opts).Handler()
 
-	w := doGet(t, h, "/health")
+	w := doGet(t, h, "/info")
 	var body map[string]any
 	mustDecodeJSON(t, w, &body)
 
@@ -1103,14 +1095,14 @@ func TestHandleHealth_WatchPaths(t *testing.T) {
 	}
 }
 
-func TestHandleHealth_MountTable(t *testing.T) {
+func TestHandleInfo_MountTable(t *testing.T) {
 	opts := defaultOpts()
 	opts.mountTableFn = func() map[string]string {
 		return map[string]string{"/mnt/tank": "tank", "/mnt/tank/media": "tank/media"}
 	}
 	h := buildServer(opts).Handler()
 
-	w := doGet(t, h, "/health")
+	w := doGet(t, h, "/info")
 	var body map[string]any
 	mustDecodeJSON(t, w, &body)
 
@@ -1120,17 +1112,59 @@ func TestHandleHealth_MountTable(t *testing.T) {
 	}
 }
 
-func TestHandleHealth_NilMountTable_ReturnsEmptyObject(t *testing.T) {
+func TestHandleInfo_NilMountTable_ReturnsEmptyObject(t *testing.T) {
 	// mount_table must be {} not null when the table is nil.
 	opts := defaultOpts()
 	opts.mountTableFn = func() map[string]string { return nil }
 	h := buildServer(opts).Handler()
 
-	w := doGet(t, h, "/health")
+	w := doGet(t, h, "/info")
 	var body map[string]json.RawMessage
 	mustDecodeJSON(t, w, &body)
 	if string(body["mount_table"]) != "{}" {
 		t.Errorf("mount_table with nil fn: got %s, want {} (not null)", body["mount_table"])
+	}
+}
+
+// Buffer counters belong to /metrics now, not the bootstrap handshake.
+func TestHandleInfo_OmitsBufferStats(t *testing.T) {
+	h := buildServer(defaultOpts()).Handler()
+	raw := doGet(t, h, "/info").Body.String()
+	if strings.Contains(raw, "event_buffer") || strings.Contains(raw, "dropped_events") {
+		t.Errorf("/info carries buffer counters, want them on /metrics only: %s", raw)
+	}
+}
+
+// --- GET /metrics ---
+
+func TestHandleMetrics_BufferStats(t *testing.T) {
+	buf := events.NewBuffer(500)
+	buf.Add(events.Event{Path: "/x", At: time.Now()})
+	buf.Add(events.Event{Path: "/y", At: time.Now()})
+
+	opts := defaultOpts()
+	opts.buf = buf
+	h := buildServer(opts).Handler()
+
+	w := doGet(t, h, "/metrics")
+	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
+		t.Errorf("Content-Type = %q, want application/json", ct)
+	}
+
+	var body map[string]any
+	mustDecodeJSON(t, w, &body)
+
+	size, _ := body["event_buffer_size"].(float64)
+	cap_, _ := body["event_buffer_capacity"].(float64)
+
+	if int(size) != 2 {
+		t.Errorf("event_buffer_size = %v, want 2", size)
+	}
+	if int(cap_) != 500 {
+		t.Errorf("event_buffer_capacity = %v, want 500", cap_)
+	}
+	if _, ok := body["dropped_events"]; !ok {
+		t.Error("dropped_events missing from /metrics")
 	}
 }
 
@@ -1307,12 +1341,12 @@ func TestHandleZFSTxgs_NilSlice_ReturnsEmptyArray(t *testing.T) {
 	}
 }
 
-func TestHandleHealth_MonitoredDevices_FromAllowlist(t *testing.T) {
+func TestHandleInfo_MonitoredDevices_FromAllowlist(t *testing.T) {
 	opts := defaultOpts()
 	opts.allowlist = []string{"/dev/sda", "/dev/sdb"}
 	h := buildServer(opts).Handler()
 
-	w := doGet(t, h, "/health")
+	w := doGet(t, h, "/info")
 	var body map[string]any
 	mustDecodeJSON(t, w, &body)
 
@@ -1327,12 +1361,12 @@ func TestHandleHealth_MonitoredDevices_FromAllowlist(t *testing.T) {
 	}
 }
 
-func TestHandleHealth_MonitoredDevices_EmptyAllowlist(t *testing.T) {
+func TestHandleInfo_MonitoredDevices_EmptyAllowlist(t *testing.T) {
 	opts := defaultOpts()
 	opts.allowlist = nil
 	h := buildServer(opts).Handler()
 
-	w := doGet(t, h, "/health")
+	w := doGet(t, h, "/info")
 	var body map[string]any
 	mustDecodeJSON(t, w, &body)
 
@@ -1342,13 +1376,13 @@ func TestHandleHealth_MonitoredDevices_EmptyAllowlist(t *testing.T) {
 	}
 }
 
-func TestHandleHealth_NilWatchPaths_ReturnsEmptyArray(t *testing.T) {
+func TestHandleInfo_NilWatchPaths_ReturnsEmptyArray(t *testing.T) {
 	// watch_paths must be [] not null when watchPathsFn returns nil.
 	opts := defaultOpts()
 	opts.watchPathsFn = func() []string { return nil }
 	h := buildServer(opts).Handler()
 
-	w := doGet(t, h, "/health")
+	w := doGet(t, h, "/info")
 	if w.Code != http.StatusOK {
 		t.Fatalf("nil watchPaths: status = %d, want 200", w.Code)
 	}
