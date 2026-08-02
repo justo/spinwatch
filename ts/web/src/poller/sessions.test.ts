@@ -15,6 +15,19 @@ function pg(p: Partial<PoolGroup> & { firstUnix: number; lastUnix: number }): Po
 		writeCount: 0,
 		enrichmentSource: null,
 		knownCause: null,
+		identity: {
+			rawProcess: 'jellyfin',
+			commandLine: '',
+			parentProcess: '',
+			containerId: '',
+			containerName: '',
+			runtime: '',
+			userId: null,
+			process: 'jellyfin',
+			samplePath: '/mnt/tank/media/a.mkv',
+			knownCause: null,
+			kbFingerprint: 'test',
+		},
 		...p,
 	};
 }

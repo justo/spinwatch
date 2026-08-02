@@ -13,6 +13,7 @@
 
 import type { ProbeEvent } from '../probe-client';
 import type { WakeAttribution } from '../../db';
+import type { IdentityFields } from '../../db/identities';
 
 import { normalize } from './stages/normalize';
 import { enrich } from './stages/enrich';
@@ -92,6 +93,11 @@ export type AttributionGroup = {
 	lastUnix: number;
 	enrichmentSource: string | null;
 	knownCause: string | null;
+	// The captured facts behind this group, snapshotted from its first event, so
+	// persistence can resolve it to a row in attribution_identities (#78). Every
+	// event in a group shares an identity by construction; only `samplePath`
+	// varies within one, and it is stored as a representative, not a claim.
+	identity: IdentityFields;
 };
 
 // runPipeline threads events through every stage in order and returns the scored

@@ -1,4 +1,5 @@
 import { Database } from 'bun:sqlite';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
@@ -357,7 +358,153 @@ export const migrations: Migration[] = [
 			}
 		},
 	},
+	{
+		id: 15,
+		name: 'attribution identities (issue #78 knowledge base)',
+		// Normalises "who touched the pool" out of wake_attributions and io_sessions
+		// into one row per distinct identity, referenced by both.
+		//
+		// Two things this buys, neither of them cosmetic:
+		//
+		//   Re-matching after a knowledge-base change touches hundreds of identity
+		//   rows instead of millions of attribution rows, so the backfill stays
+		//   trivial however high retention is set.
+		//
+		//   command_line — the field most KB signatures key on — is stored once per
+		//   identity rather than duplicated onto every row, which is what makes
+		//   storing it affordable at all.
+		//
+		// Existing rows are mapped onto identities built from what they actually
+		// carry. They have no stored command_line (it was previously used in the
+		// pipeline and discarded), so cmdline-anchored signatures cannot recognise
+		// them retroactively — historical rows keep whatever name they were saved
+		// with, and only new activity gets the richer match.
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS attribution_identities (
+          id             INTEGER PRIMARY KEY,
+          identity_hash  TEXT NOT NULL UNIQUE,   -- over the captured fields only
+          raw_process    TEXT NOT NULL DEFAULT '',
+          process        TEXT NOT NULL DEFAULT '',  -- enriched display name (derived)
+          command_line   TEXT NOT NULL DEFAULT '',
+          parent_process TEXT NOT NULL DEFAULT '',
+          container_id   TEXT NOT NULL DEFAULT '',
+          container_name TEXT NOT NULL DEFAULT '',
+          runtime        TEXT NOT NULL DEFAULT '',
+          user_id        INTEGER,
+          sample_path    TEXT NOT NULL DEFAULT '',  -- representative, not exhaustive
+          known_cause    TEXT,                      -- KB program id, NULL = no match
+          kb_fingerprint TEXT,                      -- which KB revision decided that
+          first_seen     INTEGER NOT NULL,
+          last_seen      INTEGER NOT NULL
+        )
+      `);
+			// The backfill selects on fingerprint staleness; the digest counts by cause.
+			db.exec('CREATE INDEX IF NOT EXISTS idx_identities_kb ON attribution_identities(kb_fingerprint)');
+			db.exec('CREATE INDEX IF NOT EXISTS idx_identities_cause ON attribution_identities(known_cause)');
+
+			for (const table of ['wake_attributions', 'io_sessions']) {
+				if (!hasColumn(db, table, 'identity_id')) {
+					db.exec(`ALTER TABLE ${table} ADD COLUMN identity_id INTEGER REFERENCES attribution_identities(id)`);
+				}
+				// Needed both for the read-path join and to measure a re-match's blast
+				// radius in the audit trail.
+				db.exec(`CREATE INDEX IF NOT EXISTS idx_${table}_identity ON ${table}(identity_id)`);
+			}
+
+			backfillIdentities(db);
+		},
+	},
 ];
+
+// backfillIdentities maps pre-existing attribution rows onto identity rows.
+//
+// Identity is keyed on (raw_process, process, container_id, container_name) —
+// everything these tables actually stored. io_sessions never had a raw process
+// name, so its process_name serves as both.
+//
+// The mapping is applied through an indexed temp table so each source table is
+// rewritten in a single pass with an indexed lookup per row, rather than one
+// full scan per identity.
+function backfillIdentities(db: Database): void {
+	const now = Math.floor(Date.now() / 1000);
+
+	db.exec(`
+    CREATE TEMP TABLE _identity_map (
+      raw_process    TEXT NOT NULL,
+      process        TEXT NOT NULL,
+      container_id   TEXT NOT NULL,
+      container_name TEXT NOT NULL,
+      identity_id    INTEGER NOT NULL
+    )
+  `);
+
+	const distinct = db
+		.prepare(`
+      SELECT COALESCE(raw_process_name, process_name) AS raw_process,
+             process_name                             AS process,
+             COALESCE(container_id, '')               AS container_id,
+             COALESCE(container_name, '')             AS container_name
+      FROM wake_attributions
+      UNION
+      SELECT process_name, process_name,
+             COALESCE(container_id, ''), COALESCE(container_name, '')
+      FROM io_sessions
+    `)
+		.all() as { raw_process: string; process: string; container_id: string; container_name: string }[];
+
+	const insertIdentity = db.prepare(
+		`INSERT INTO attribution_identities
+       (identity_hash, raw_process, process, container_id, container_name, first_seen, last_seen)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+	);
+	const insertMap = db.prepare(
+		'INSERT INTO _identity_map (raw_process, process, container_id, container_name, identity_id) VALUES (?, ?, ?, ?, ?)',
+	);
+
+	for (const d of distinct) {
+		// Mirrors identityHash() in ./identities: sha256 over the captured fields
+		// joined by \x1f, truncated to 32 hex chars. The absent fields (command
+		// line, parent, runtime, uid) are empty here, exactly as they will be when
+		// the live path re-derives this same identity.
+		const hash = createHash('sha256')
+			.update([d.raw_process, '', '', d.container_id, d.container_name, '', ''].join('\x1f'), 'utf8')
+			.digest('hex')
+			.slice(0, 32);
+
+		const existing = db.prepare('SELECT id FROM attribution_identities WHERE identity_hash = ?').get(hash) as
+			| { id: number }
+			| undefined;
+		const id =
+			existing?.id ??
+			Number(
+				insertIdentity.run(hash, d.raw_process, d.process, d.container_id, d.container_name, now, now).lastInsertRowid,
+			);
+
+		insertMap.run(d.raw_process, d.process, d.container_id, d.container_name, id);
+	}
+
+	db.exec('CREATE INDEX _identity_map_lookup ON _identity_map (raw_process, container_id, container_name)');
+
+	db.exec(`
+    UPDATE wake_attributions SET identity_id = (
+      SELECT m.identity_id FROM _identity_map m
+      WHERE m.raw_process    = COALESCE(wake_attributions.raw_process_name, wake_attributions.process_name)
+        AND m.container_id   = COALESCE(wake_attributions.container_id, '')
+        AND m.container_name = COALESCE(wake_attributions.container_name, '')
+    )
+  `);
+	db.exec(`
+    UPDATE io_sessions SET identity_id = (
+      SELECT m.identity_id FROM _identity_map m
+      WHERE m.raw_process    = io_sessions.process_name
+        AND m.container_id   = COALESCE(io_sessions.container_id, '')
+        AND m.container_name = COALESCE(io_sessions.container_name, '')
+    )
+  `);
+
+	db.exec('DROP TABLE _identity_map');
+}
 
 // runMigrations applies every migration not yet recorded in schema_migrations,
 // in ascending id order, each in its own transaction so a failure leaves the DB
