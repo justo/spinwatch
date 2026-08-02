@@ -13,6 +13,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { openDb, registerDisk, insertState, insertWake, raiseAlert } from '../src/db/index';
 import { upsertConfig } from '../src/db/queries/config';
 import { runAlertRules } from '../src/poller/alerts/engine';
+import { upsertIdentity } from '../src/db/identities';
 
 const PROD_PATH = '/data/spinwatch.db';
 const path = process.env.DB_PATH ?? './demo.db';
@@ -114,6 +115,87 @@ for (let i = 0; i < 5; i++) {
 		],
 	});
 }
+
+// ── Knowledge-base digest (#78) ──────────────────────────────────────────────
+// A completed re-match run with a few transitions, so the post-upgrade digest
+// card has something to render for screenshots and manual QA. Mirrors what a
+// real upgrade produces: previously-unknown identities recognised, one matched
+// more specifically, and one program whose guidance was reworded.
+const kbIdentity = (rawProcess: string, commandLine: string, cause: string | null) =>
+	upsertIdentity(
+		db,
+		{
+			rawProcess,
+			commandLine,
+			parentProcess: 'init',
+			containerId: '',
+			containerName: '',
+			runtime: '',
+			userId: 0,
+			process: rawProcess,
+			samplePath: '/mnt/tank/demo',
+			knownCause: cause,
+			kbFingerprint: 'demo-fingerprint',
+		},
+		now - 2 * H,
+	);
+
+const kbRunId = Number(
+	db
+		.prepare(
+			`INSERT INTO kb_backfill_runs
+         (started_at, finished_at, trigger, from_fingerprint, to_fingerprint,
+          identities_evaluated, identities_changed)
+       VALUES (?, ?, 'boot', 'demo-previous', 'demo-fingerprint', 9, 3)`,
+		)
+		.run(now - 2 * H, now - 2 * H).lastInsertRowid,
+);
+
+const kbAudit = db.prepare(
+	`INSERT INTO attribution_audit
+     (run_id, identity_id, at, kb_fingerprint, old_cause, new_cause, matched_signature, candidates, rows_affected)
+   VALUES (?, ?, ?, 'demo-fingerprint', ?, ?, ?, ?, ?)`,
+);
+
+kbAudit.run(
+	kbRunId,
+	kbIdentity('asyncio_loop', '/usr/bin/python3 /usr/local/bin/middlewared', 'truenas-middlewared'),
+	now - 2 * H,
+	null,
+	'truenas-middlewared',
+	0,
+	null,
+	834,
+);
+kbAudit.run(
+	kbRunId,
+	kbIdentity('smbd', '/usr/sbin/smbd --foreground', 'samba-smbd'),
+	now - 2 * H,
+	null,
+	'samba-smbd',
+	0,
+	null,
+	413,
+);
+kbAudit.run(
+	kbRunId,
+	kbIdentity('sh', '/bin/sh /opt/scan.sh', 'samba-smbd'),
+	now - 2 * H,
+	'samba-smbd',
+	'truenas-middlewared',
+	1,
+	JSON.stringify([
+		{ id: 'truenas-middlewared', specificity: 2 },
+		{ id: 'samba-smbd', specificity: 1 },
+	]),
+	62,
+);
+
+// One program reworded without any signature moving — the "updated guidance"
+// half of the digest, which never triggers a re-match.
+db.prepare(
+	'INSERT OR REPLACE INTO kb_program_content (program_id, content_hash, created_at, updated_at) VALUES (?, ?, ?, ?)',
+).run('samba-smbd', 'demo-hash', now - 40 * H, now - 2 * H);
 
 // Backdate probe contact so the probe_unreachable rule trips, then run the
 // engine so the alert is raised the same way production would raise it (the

@@ -14,6 +14,7 @@ import { fleetAsleepPct } from '../components/timeline/tracks/powerStatePalette'
 import { HOUR } from '../components/timeline/lib/timeWindow';
 import { WakeCausesCard } from '../components/WakeCausesCard';
 import { AlertList } from '../components/AlertList';
+import { KnowledgeDigestCard } from '../components/KnowledgeDigestCard';
 
 const DASHBOARD_GROUP = 'dashboard';
 const UNPOOLED = 'Unpooled';
@@ -133,6 +134,9 @@ export default function Dashboard() {
 					</div>
 				</TimelineGroupProvider>
 			)}
+
+			{/* Renders only when a knowledge-base change actually identified something. */}
+			<KnowledgeDigestCard />
 
 			{/* ── Secondary row: Wake causes + Alerts ── */}
 			<div className="sw-grid-2" style={{ marginTop: 12 }}>

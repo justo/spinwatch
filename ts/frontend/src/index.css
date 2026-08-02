@@ -2769,3 +2769,47 @@ a:focus-visible {
 .sw-sysgrid .sw-compat__group + .sw-compat__group {
 	margin-top: 16px;
 }
+
+/* ── Knowledge-base digest card (#78) ───────────────────────────────────────
+   Shown after an upgrade that identified something new. Deliberately quiet:
+   it appears rarely, says what changed, and is dismissed for good. */
+.sw-kbdigest__intro {
+	margin: 0 0 10px;
+	color: var(--fg-2);
+	font-size: 13px;
+}
+.sw-kbdigest__lines {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.sw-kbdigest__line {
+	display: flex;
+	align-items: baseline;
+	gap: 9px;
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--fg-1);
+}
+.sw-kbdigest__line strong {
+	color: var(--accent);
+	font-variant-numeric: tabular-nums;
+}
+.sw-kbdigest__dot {
+	flex: none;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--accent);
+	transform: translateY(-2px);
+}
+/* A lost match is a regression, not progress — tone it away from the accent. */
+.sw-kbdigest__line--warn .sw-kbdigest__dot {
+	background: var(--warn, #d9a441);
+}
+.sw-kbdigest__line--warn strong {
+	color: var(--warn, #d9a441);
+}
