@@ -404,6 +404,7 @@ export const migrations: Migration[] = [
 			db.exec('CREATE INDEX IF NOT EXISTS idx_identities_cause ON attribution_identities(known_cause)');
 
 			for (const table of ['wake_attributions', 'io_sessions']) {
+				if (!tableExists(db, table)) continue;
 				if (!hasColumn(db, table, 'identity_id')) {
 					db.exec(`ALTER TABLE ${table} ADD COLUMN identity_id INTEGER REFERENCES attribution_identities(id)`);
 				}
@@ -413,6 +414,50 @@ export const migrations: Migration[] = [
 			}
 
 			backfillIdentities(db);
+		},
+	},
+	{
+		id: 16,
+		name: 'knowledge-base re-attribution audit (issue #78)',
+		// A knowledge-base change silently rewrites the label on every historical
+		// row referencing a re-matched identity. These two tables are the record of
+		// that, and the only way to answer "why is this called X" or "what did the
+		// upgrade actually change".
+		//
+		// Only *transitions* are recorded in attribution_audit — the run row already
+		// proves everything was evaluated, so storing no-change rows would just
+		// accumulate noise with every deploy.
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS kb_backfill_runs (
+          id                   INTEGER PRIMARY KEY,
+          started_at           INTEGER NOT NULL,
+          finished_at          INTEGER,
+          trigger              TEXT NOT NULL,   -- 'boot' | 'manual'
+          from_fingerprint     TEXT,            -- NULL on the very first run
+          to_fingerprint       TEXT NOT NULL,
+          identities_evaluated INTEGER NOT NULL DEFAULT 0,
+          identities_changed   INTEGER NOT NULL DEFAULT 0
+        )
+      `);
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS attribution_audit (
+          id                INTEGER PRIMARY KEY,
+          run_id            INTEGER REFERENCES kb_backfill_runs(id) ON DELETE CASCADE,
+          identity_id       INTEGER NOT NULL REFERENCES attribution_identities(id) ON DELETE CASCADE,
+          at                INTEGER NOT NULL,
+          kb_fingerprint    TEXT NOT NULL,
+          old_cause         TEXT,              -- NULL = was unrecognised
+          new_cause         TEXT,              -- NULL = lost a match; worth noticing
+          matched_signature INTEGER,           -- which signature fired
+          candidates        TEXT,              -- JSON [{id,specificity}] when >1 matched
+          rows_affected     INTEGER NOT NULL DEFAULT 0
+        )
+      `);
+			// run_id drives the post-upgrade digest; identity_id answers "why is this
+			// called X" for one row.
+			db.exec('CREATE INDEX IF NOT EXISTS idx_attribution_audit_run ON attribution_audit(run_id)');
+			db.exec('CREATE INDEX IF NOT EXISTS idx_attribution_audit_identity ON attribution_audit(identity_id)');
 		},
 	},
 ];
