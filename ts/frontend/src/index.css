@@ -41,7 +41,7 @@
 	--tier-asleep: #2e3d5c; /* spun down / standby (deep navy) */
 	--tier-asleep-ink: #9aadd0; /* readable text/dot over asleep rows */
 	--tier-nodata: #151e30;
-	--tier-wake: var(--accent-dim);
+	--tier-wake: #ff9d4d; /* orange — wake markers, deliberately off the cyan power ramp */
 	/* Diagonal no-data hatch. Deliberately an inline-SVG tile, NOT a
 	   repeating-linear-gradient: at hairline widths each engine's gradient
 	   rasterizer disagrees — Chrome smooths it, Firefox and Safari band and blur
@@ -1784,6 +1784,9 @@ a:focus-visible {
 	height: 20px;
 	width: 100%;
 }
+/* A wake marker on the power track. Orange so it never reads as another power
+   band, and ringed in the page ink so it stays legible over a bright ACTIVE
+   band as well as over deep-navy sleep. */
 .ds-wake-dot {
 	position: absolute;
 	top: 50%;
@@ -1792,13 +1795,17 @@ a:focus-visible {
 	margin-left: -3.5px;
 	transform: translateY(-50%);
 	border-radius: 50%;
-	background: var(--accent-dim);
+	background: var(--tier-wake);
+	box-shadow: 0 0 0 1px var(--ink-0);
 	cursor: pointer;
 	transition: opacity var(--dur-fast);
-	opacity: 0.65;
+	opacity: 0.9;
 }
 .ds-wake-dot:hover {
 	opacity: 1;
+	box-shadow:
+		0 0 0 1px var(--ink-0),
+		0 0 6px var(--tier-wake);
 }
 
 .ds-wake-tip {

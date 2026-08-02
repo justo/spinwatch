@@ -1,16 +1,19 @@
 import { memo, useMemo } from 'react';
 import { UNKNOWN_STATE } from '@spinwatch/shared';
-import type { TimelineSegment } from '@spinwatch/shared';
+import type { TimelineSegment, TimelineWakeEvent } from '@spinwatch/shared';
 import { quantizeBands } from '../lib/bands';
 import { useDevicePixelRatio } from '../hooks/useDevicePixelRatio';
 import { paletteFor, NODATA_HATCH } from './powerStatePalette';
 import { useProcessHover } from '../ProcessHoverContext';
 import { useTimelineHover } from '../hooks/useTimelineHover';
+import { WakeMarkerLayer } from './WakeMarkerLayer';
 import type { TrackRenderProps } from './TrackDefinition';
 import type { TimeScale, TimeWindow } from './TrackDefinition';
 
 export interface PowerTrackData {
 	segments: TimelineSegment[];
+	/** Wake markers overlaid on the bands. Omitted = no dots (a caller with no wakes). */
+	wakeEvents?: TimelineWakeEvent[];
 }
 
 export const POWER_TRACK_HEIGHT = 26;
@@ -98,6 +101,11 @@ function PowerStateTrackImpl({ data, scale, window, now, panelId, trackId, group
 						animation: 'dtp-pulse 1.8s ease-in-out infinite',
 					}}
 				/>
+			)}
+
+			{/* Wake markers last, so a dot stays hittable over every band and sublayer. */}
+			{data.wakeEvents && data.wakeEvents.length > 0 && (
+				<WakeMarkerLayer events={data.wakeEvents} scale={scale} window={window} />
 			)}
 		</div>
 	);

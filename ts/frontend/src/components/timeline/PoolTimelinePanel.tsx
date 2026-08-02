@@ -6,7 +6,7 @@ import { useStore, selectView } from '../../store';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { makeScale, presetWindow, overscanWindow, type TimeWindow } from './lib/timeWindow';
 import { fmtDateTime, fmtDur } from './lib/format';
-import { aggregatePoolSegments, stateAt } from './lib/poolAggregate';
+import { aggregatePoolSegments, aggregatePoolWakes, stateAt } from './lib/poolAggregate';
 import { windowStats, paletteFor } from './tracks/powerStatePalette';
 import { PowerStateTrack, POWER_TRACK_HEIGHT } from './tracks/PowerStateTrack';
 import { ActivitySparklineTrack, SPARKLINE_HEIGHT } from './tracks/ActivitySparklineTrack';
@@ -167,7 +167,10 @@ export function PoolTimelinePanel({
 			),
 		[members, now],
 	);
-	const aggData = useMemo(() => ({ segments: aggSegments }), [aggSegments]);
+	// The same pool wake is recorded per member disk, so the union is deduped before
+	// it becomes dots — otherwise one wake paints once per drive in the pool.
+	const aggWakes = useMemo(() => aggregatePoolWakes(members.map(m => m.hist?.wakeEvents ?? [])), [members]);
+	const aggData = useMemo(() => ({ segments: aggSegments, wakeEvents: aggWakes }), [aggSegments, aggWakes]);
 
 	// Window from the shared view; before it is seeded, fall back to the preset.
 	const window = useMemo<TimeWindow>(
@@ -531,7 +534,7 @@ export function PoolTimelinePanel({
 													</div>
 													<TrackRow id={`disk:${m.key}`} height={14} offsetPx={offsetPx}>
 														<PowerStateTrack
-															data={{ segments: segs }}
+															data={{ segments: segs, wakeEvents: m.hist?.wakeEvents ?? [] }}
 															scale={scale}
 															window={paintWindow}
 															now={now}

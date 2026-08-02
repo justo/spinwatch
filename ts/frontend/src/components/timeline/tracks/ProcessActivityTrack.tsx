@@ -159,6 +159,17 @@ export function ProcessActivityTrack({
 							// SVG that just darkens it, since a data URI cannot read CSS vars.
 							backgroundColor: bar.open ? 'var(--accent)' : 'var(--accent-dim)',
 							backgroundImage: cluster ? SHADE_HATCH : undefined,
+							// A rim in the same hue, one step brighter than the fill: it gives
+							// each pill an edge against the panel ink and keeps two bars a
+							// couple of pixels apart in the same lane readable as two. Global
+							// `box-sizing: border-box` means it costs no geometry, so the
+							// layout's pixel extents still hold.
+							// (Longhands, not the `border` shorthand: a shorthand carrying a
+							// CSS var is re-serialized wrong by happy-dom, so tests could not
+							// see the colour.)
+							borderWidth: 1,
+							borderStyle: 'solid',
+							borderColor: bar.open ? 'var(--accent-bright)' : 'var(--accent)',
 							borderRadius: PROCESS_LANE_H / 2,
 							cursor: 'pointer',
 							overflow: 'hidden',

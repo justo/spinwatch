@@ -42,6 +42,15 @@ describe('ProcessActivityTrack', () => {
 		expect(container.querySelectorAll('[data-testid="process-bar"]')).toHaveLength(2);
 	});
 
+	// The rim is what separates two bars a couple of pixels apart in one lane, and
+	// what gives a min-width dot an edge against the panel ink.
+	it('outlines every bar with a rim in the accent hue', () => {
+		const { container } = renderTrack([ev(1, 0, 40), ev(2, 60, null)]);
+		const bars = [...container.querySelectorAll('[data-testid="process-bar"]')] as HTMLElement[];
+		expect(bars.map(b => b.style.borderWidth)).toEqual(['1px', '1px']);
+		expect(bars.map(b => b.style.borderColor)).toEqual(['var(--accent)', 'var(--accent-bright)']);
+	});
+
 	it('opens a bar-anchored tooltip on hover and closes it on leave', () => {
 		const { container } = renderTrack([ev(1, 0, 40, { containerName: 'pool2-app' })]);
 		const bar = container.querySelector('[data-testid="process-bar"]')!;
