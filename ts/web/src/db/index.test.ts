@@ -9,6 +9,7 @@ import {
 	reconcileOpenIoSessions,
 	pruneIoSessions,
 	type IoSession,
+	type WakeAttribution,
 } from './index';
 import { queryDiskStates } from './queries/disks';
 import { getSessions, queryIoSessions } from './queries/timeline';
@@ -274,6 +275,77 @@ describe('io_sessions helpers (#84)', () => {
 		const tankOnly = queryIoSessions(db, { pool: 'tank', from: 900, to: 2000 });
 		expect(tankOnly.length).toBe(1);
 		expect(tankOnly[0]!.pool).toBe('tank');
+	});
+
+	// woke_disk joins a session to the wake it caused. The two writers never touch
+	// each other, so this is where the link is made — and it has to be the primary
+	// attribution, on the same identity, whose events fall inside the session.
+	describe('queryIoSessions woke_disk', () => {
+		function wake(db: ReturnType<typeof openMemoryDb>, at: number, attr: Partial<WakeAttribution> = {}) {
+			registerDisk(db, { device: '/dev/sda', serial: 'W1', pool: 'tank' });
+			insertWake(db, {
+				device: '/dev/sda',
+				pool: 'tank',
+				woken_at: at,
+				attributions: [
+					{
+						process_name: 'jellyfin',
+						pool: 'tank',
+						source: 'file',
+						read_count: 1,
+						write_count: 1,
+						first_event_at: at - 5,
+						last_event_at: at - 1,
+						confidence: 'high',
+						is_primary: true,
+						...attr,
+					} as WakeAttribution,
+				],
+			});
+		}
+
+		test('flags the session whose span contains the attributed IO', () => {
+			const db = openMemoryDb();
+			wake(db, 1200);
+			flushIoSessions(db, [session({ started_at: 1100, ended_at: 1400 })]);
+			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(1);
+		});
+
+		test('leaves a same-identity session at an unrelated time alone', () => {
+			const db = openMemoryDb();
+			wake(db, 1200);
+			flushIoSessions(db, [session({ started_at: 8000, ended_at: 8400 })]);
+			expect(queryIoSessions(db, { from: 7000, to: 9000 })[0]!.woke_disk).toBe(0);
+		});
+
+		test('does not flag a different process running across the same wake', () => {
+			const db = openMemoryDb();
+			wake(db, 1200);
+			flushIoSessions(db, [session({ process_name: 'smbd', started_at: 1100, ended_at: 1400 })]);
+			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(0);
+		});
+
+		test('does not flag a same-name process in a different container', () => {
+			const db = openMemoryDb();
+			wake(db, 1200, { container_id: 'abc123' });
+			flushIoSessions(db, [session({ container_id: 'other', started_at: 1100, ended_at: 1400 })]);
+			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(0);
+		});
+
+		// A wake window catches every process that happened to be writing; only the
+		// one selectPrimary judged the cause turns orange.
+		test('ignores a non-primary attribution', () => {
+			const db = openMemoryDb();
+			wake(db, 1200, { is_primary: false });
+			flushIoSessions(db, [session({ started_at: 1100, ended_at: 1400 })]);
+			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(0);
+		});
+
+		test('is 0 for every session when nothing woke anything', () => {
+			const db = openMemoryDb();
+			flushIoSessions(db, [session({ started_at: 1100, ended_at: 1400 })]);
+			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(0);
+		});
 	});
 
 	test('pruneIoSessions drops sessions ended before the cutoff', () => {

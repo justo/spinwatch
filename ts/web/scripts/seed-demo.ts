@@ -83,6 +83,9 @@ for (let i = 0; i < 26; i++) {
 			? [
 					{
 						process_name: 'php-fpm',
+						// container_id matters: the read model joins a wake to the IO session
+						// it caused on the full identity, not the process name alone.
+						container_id: 'c_nextcloud',
 						container_name: 'nextcloud',
 						pool: 'tank',
 						read_count: 0,

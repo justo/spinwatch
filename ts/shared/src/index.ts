@@ -139,10 +139,11 @@ export interface TimelineProcessEvent {
 	writeCount: number;
 	open: boolean;
 	/**
-	 * This session is what spun the pool up: a wake event was attributed to its
-	 * identity at an instant inside its span. Derived (see the frontend's
-	 * `markWakers`), not a field the API returns — absent means "not known to have
-	 * woken anything", which is also the answer before wake events have loaded.
+	 * This session is what spun the pool up: the wake's primary attribution shares
+	 * its identity and overlaps its span. Served by the API (`woke_disk`), which
+	 * derives it in the read model — the two capture paths write independently, so
+	 * nothing links them at write time. Optional: absent on responses from an older
+	 * web build, and false is the honest answer when continuous attribution is off.
 	 */
 	wokeDisk?: boolean;
 }

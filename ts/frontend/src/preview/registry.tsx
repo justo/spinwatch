@@ -15,7 +15,6 @@ import { DriveTimelinePanel } from '../components/timeline/DriveTimelinePanel';
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
 import { HOUR } from '../components/timeline/lib/timeWindow';
-import { markWakers } from '../components/timeline/lib/wakeAttribution';
 import { useStore } from '../store';
 import type { Disk, Alert } from '../api';
 
@@ -58,6 +57,7 @@ const proc = (
 	toH: number | null,
 	process: string,
 	container: string | null,
+	wokeDisk = false,
 ): TimelineProcessEvent => ({
 	id,
 	pool: 'tank',
@@ -70,18 +70,17 @@ const proc = (
 	readCount: id * 137,
 	writeCount: id * 19,
 	open: toH === null,
+	wokeDisk,
 });
-const DTP_ACTIVITY: TimelineProcessEvent[] = markWakers(
-	[
-		proc(1, 20, 19.4, 'rsync', null),
-		proc(2, 19.6, 19, 'smbd', 'pool2-app'),
-		proc(3, 6, 5.3, 'scrub', null),
-		proc(4, 5.6, 4.8, 'zfs-recv', 'backup'),
-		proc(5, 1, null, 'syncthing', 'syncthing'),
-	],
-	DTP_WAKES,
-	DTP_NOW,
-);
+// `wokeDisk` is served by the API (queryIoSessions joins the session to the wake
+// it caused); the fixture states it directly, matching the wakes above.
+const DTP_ACTIVITY: TimelineProcessEvent[] = [
+	proc(1, 20, 19.4, 'rsync', null, true),
+	proc(2, 19.6, 19, 'smbd', 'pool2-app'),
+	proc(3, 6, 5.3, 'scrub', null),
+	proc(4, 5.6, 4.8, 'zfs-recv', 'backup', true),
+	proc(5, 1, null, 'syncthing', 'syncthing', true),
+];
 
 const DTP_GROUP = 'preview';
 
@@ -133,6 +132,7 @@ const procB = (
 	toH: number | null,
 	process: string,
 	container: string | null,
+	wokeDisk = false,
 ): TimelineProcessEvent => ({
 	id,
 	pool: 'pool2',
@@ -145,16 +145,13 @@ const procB = (
 	readCount: id * 53,
 	writeCount: id * 11,
 	open: toH === null,
+	wokeDisk,
 });
-const DTP_ACTIVITY_B: TimelineProcessEvent[] = markWakers(
-	[
-		procB(11, 16, 15.4, 'restic', 'backup'),
-		procB(12, 8, 7.3, 'postgres', 'db'),
-		procB(13, 2, null, 'nextcloud', 'cloud'),
-	],
-	DTP_WAKES_B,
-	DTP_NOW,
-);
+const DTP_ACTIVITY_B: TimelineProcessEvent[] = [
+	procB(11, 16, 15.4, 'restic', 'backup', true),
+	procB(12, 8, 7.3, 'postgres', 'db', true),
+	procB(13, 2, null, 'nextcloud', 'cloud'),
+];
 
 const DTP_COMPARE_GROUP = 'preview-compare';
 const DTP_COMPARE_WINDOW = { start: DTP_NOW - 24 * HOUR, end: DTP_NOW };
