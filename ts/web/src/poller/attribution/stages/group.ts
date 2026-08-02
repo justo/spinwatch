@@ -33,6 +33,7 @@ export function group(events: EnrichedEvent[], _ctx: PipelineContext): Attributi
 				firstUnix: e.atUnix,
 				lastUnix: e.atUnix,
 				enrichmentSource: e.enrichmentSource,
+				knownCause: e.knownCause,
 			});
 		}
 	}

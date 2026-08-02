@@ -66,9 +66,14 @@ export type Identity = {
 // EnrichedEvent is a normalized event plus its resolved identity and a record of
 // which enricher (if any) produced it. enrichmentSource is null when the raw
 // identity was kept.
+//
+// knownCause is the knowledge-base program id (#78) recognised for this event,
+// null when nothing matched. It is orthogonal to identity: a program may be
+// recognised without renaming anything.
 export type EnrichedEvent = NormalizedEvent & {
 	identity: Identity;
 	enrichmentSource: string | null;
+	knownCause: string | null;
 };
 
 // AttributionGroup aggregates every event sharing one identity within the wake
@@ -86,6 +91,7 @@ export type AttributionGroup = {
 	firstUnix: number;
 	lastUnix: number;
 	enrichmentSource: string | null;
+	knownCause: string | null;
 };
 
 // runPipeline threads events through every stage in order and returns the scored

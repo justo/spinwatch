@@ -14,6 +14,7 @@ function pg(p: Partial<PoolGroup> & { firstUnix: number; lastUnix: number }): Po
 		readCount: 1,
 		writeCount: 0,
 		enrichmentSource: null,
+		knownCause: null,
 		...p,
 	};
 }

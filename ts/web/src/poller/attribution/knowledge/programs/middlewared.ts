@@ -32,6 +32,11 @@ export const middlewared: Program = {
 		{ process: 'asyncio_loop', parentProcess: 'middlewared' },
 		// Presenting under its own name (no prctl rename, or an already-enriched row).
 		{ process: 'middlewared' },
+		// The rename is not guaranteed — without it the comm is just the
+		// interpreter, which the generic-name enricher would turn into
+		// "middlewared" by guesswork. Recognising it here yields a program id
+		// instead of a lucky basename.
+		{ process: ['python', 'python3'], commandLine: /\bmiddlewared\b/ },
 	],
 	fixtures: {
 		match: [
@@ -41,6 +46,7 @@ export const middlewared: Program = {
 			{ process: 'middlewared', commandLine: '/usr/bin/python3 /usr/local/bin/middlewared' },
 			// A backfilled row whose process_name was already rewritten by an enricher.
 			{ process: 'middlewared', rawProcess: 'asyncio_loop', commandLine: '' },
+			{ process: 'python3', commandLine: '/usr/bin/python3 /usr/local/bin/middlewared' },
 		],
 		noMatch: [
 			// Some other asyncio service — the whole reason a bare comm match is unsafe.
@@ -49,6 +55,9 @@ export const middlewared: Program = {
 			// Bare thread name with nothing corroborating it.
 			{ process: 'asyncio_loop' },
 			{ process: 'python3', commandLine: '/usr/bin/python3 /app/worker.py' },
+			// A word-boundary guard: a path that merely contains the name as a
+			// substring is not middlewared.
+			{ process: 'python3', commandLine: '/usr/bin/python3 /app/middlewaredump.py' },
 		],
 	},
 };
