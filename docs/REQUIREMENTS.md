@@ -70,7 +70,7 @@ On wake detection at time T:
 
 ## Probe API
 
-Served over Unix socket at `/run/spinwatch/probe.sock`. All responses `application/json`.
+Served over Unix socket at `/run/spinwatch/probe.sock`. All responses `application/json`, except `GET /health`, which has no body.
 
 If `DEBUG_PORT` is set, the full API is also served over TCP on that port — authenticated with an API key (`Authorization: Bearer <key>` or `X-API-Key: <key>`). `/health` is always exempt from auth.
 
@@ -148,19 +148,37 @@ Returns `204` on success, `404` if device not managed, `500` if hdparm fails.
 
 ### `GET /health`
 
-Always unauthenticated — safe for liveness probes.
+Liveness only: a bare `200` with an **empty body**. Always unauthenticated — safe for liveness probes, and the only route exempt from the API key.
+
+It answers `200` even when the probe cannot do its job. An orchestrator that restarted on a failing liveness check here would kill the one process able to explain the fault.
+
+Because it is the one route reachable without credentials (over TCP when `DEBUG_PORT` is set), what it discloses is exactly "the process is up". Everything the endpoint used to return moved behind auth: watch paths, mount table, monitored devices and the preflight verdict to `/info`, and the buffer counters to `/metrics`.
+
+### `GET /info`
+
+Authenticated. The bootstrap/capability handshake — what the web service needs to start attributing.
 
 ```json
-{ "ok": true, "watch_paths": ["/mnt/tank"], "mount_table": {"/mnt/tank": "tank"}, "event_buffer_size": 1523, "event_buffer_capacity": 10000, "monitored_devices": ["/dev/sda"], "compat": { "ok": true, "warn": false } }
+{ "watch_paths": ["/mnt/tank"], "mount_table": {"/mnt/tank": "tank"}, "monitored_devices": ["/dev/sda"], "compat": { "ok": true, "warn": false } }
 ```
 
-`ok` is **liveness only** and stays `true` even when the probe cannot do its job — an orchestrator that restarts on a false here would kill the one process able to explain the fault.
+`compat` is the startup preflight verdict, and deliberately carries only booleans — host binary names, versions and command stderr live on `/diagnostics`, and the verdict is all a caller needs to decide whether to fetch that detail. `warn` marks a report that passes but is degraded, which is what tells a caller a passing verdict is still worth fetching in full. The whole block is absent on probes predating the preflight check — treat that as "no verdict", not as a failure.
 
-`compat` is the startup preflight verdict, and deliberately carries only booleans: this endpoint is unauthenticated (and reachable over TCP when `DEBUG_PORT` is set), so host binary names, versions and command stderr live behind auth on `/diagnostics`. `warn` marks a report that passes but is degraded, which is what tells a caller a passing verdict is still worth fetching in full. The whole block is absent on probes predating the preflight check — treat that as "no verdict", not as a failure.
+Served in diagnostic mode. The web poll loop stamps `probe_last_contact` from this route, so a `503` here would report the probe as unreachable exactly when it is trying to explain itself.
+
+### `GET /metrics`
+
+Authenticated. Event-buffer counters as JSON.
+
+```json
+{ "event_buffer_size": 1523, "event_buffer_capacity": 10000, "dropped_events": 0 }
+```
+
+`dropped_events` is the lifetime count of events evicted by buffer overflow — it rises only when capture outpaces draining.
 
 ### `GET /diagnostics`
 
-Authenticated (unlike `/health`). The full startup preflight report.
+Authenticated. The full startup preflight report.
 
 ```json
 { "ok": false, "checks": [
@@ -179,7 +197,7 @@ When a core dependency fails preflight the probe boots without running discovery
 { "error": "unmet dependencies", "detail": "the probe is running in diagnostic mode; see GET /diagnostics", "failed_checks": ["zfs"] }
 ```
 
-`/health`, `/diagnostics` and `/loglevel` keep serving — they are exactly what an operator needs when the probe is broken. The alternative to a 503 is worse than useless: with the sensors stopped, every one of those endpoints would return a well-formed *empty* result that no caller can distinguish from a NAS whose drives are all asleep and behaving.
+`/health`, `/info`, `/metrics`, `/diagnostics` and `/loglevel` keep serving — they are exactly what an operator needs when the probe is broken. The alternative to a 503 is worse than useless: with the sensors stopped, every one of those endpoints would return a well-formed *empty* result that no caller can distinguish from a NAS whose drives are all asleep and behaving.
 
 ### Minimum supported host versions
 

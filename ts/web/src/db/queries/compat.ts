@@ -21,7 +21,7 @@ export type ProbeCompat = {
 // getProbeCompat reads the probe's last preflight verdict.
 //
 // ok === false means the probe is in diagnostic mode: it is up and answering
-// /health, but its functional endpoints return 503 and nothing is being
+// /info, but its functional endpoints return 503 and nothing is being
 // recorded. That is the case the dashboard suppresses itself for — rendering an
 // empty chart there is exactly the ambiguity this feature removes.
 export function getProbeCompat(db: Database): ProbeCompat {

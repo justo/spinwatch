@@ -359,6 +359,21 @@ export const migrations: Migration[] = [
 	},
 	{
 		id: 15,
+		name: 'index for the io_session ↔ wake attribution join',
+		// queryIoSessions asks, per session, whether a primary wake attribution
+		// shares its identity and overlaps its span (the `woke_disk` flag). Without
+		// this the EXISTS scans wake_attributions once per session row; the existing
+		// index is on wake_event_id, which that subquery never filters by.
+		up(db) {
+			db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_wake_attributions_identity
+        ON wake_attributions(pool, process_name, last_event_at)
+        WHERE is_primary = 1
+      `);
+		},
+	},
+	{
+		id: 16,
 		name: 'auth_state (session-signing secret that survives redeploys)',
 		// Internal auth material, generated on first boot and reused forever after,
 		// so sessions stay valid across restarts and container replacements without

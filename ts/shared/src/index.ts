@@ -138,4 +138,12 @@ export interface TimelineProcessEvent {
 	readCount: number;
 	writeCount: number;
 	open: boolean;
+	/**
+	 * This session is what spun the pool up: the wake's primary attribution shares
+	 * its identity and overlaps its span. Served by the API (`woke_disk`), which
+	 * derives it in the read model — the two capture paths write independently, so
+	 * nothing links them at write time. Optional: absent on responses from an older
+	 * web build, and false is the honest answer when continuous attribution is off.
+	 */
+	wokeDisk?: boolean;
 }

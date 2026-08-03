@@ -94,6 +94,18 @@ func TestDiagnosticMode_DiagnosticEndpointsStayUp(t *testing.T) {
 		t.Errorf("/health status = %d, want 200", w.Code)
 	}
 
+	// /info especially: the web poll loop stamps probe_last_contact from it, so
+	// a 503 here would read as "unreachable" instead of "incompatible" (#88).
+	w = doGet(t, h, "/info")
+	if w.Code != http.StatusOK {
+		t.Errorf("/info status = %d, want 200", w.Code)
+	}
+
+	w = doGet(t, h, "/metrics")
+	if w.Code != http.StatusOK {
+		t.Errorf("/metrics status = %d, want 200", w.Code)
+	}
+
 	w = doGet(t, h, "/diagnostics")
 	if w.Code != http.StatusOK {
 		t.Errorf("/diagnostics status = %d, want 200", w.Code)
@@ -109,37 +121,45 @@ func TestDiagnosticMode_DiagnosticEndpointsStayUp(t *testing.T) {
 
 // Liveness must not flip. An orchestrator reading /health would restart the
 // container, killing the one process able to explain the fault.
-func TestHealth_OkStaysTrueInDiagnosticMode(t *testing.T) {
+func TestHealth_StaysUpInDiagnosticMode(t *testing.T) {
+	s := buildServer(defaultOpts())
+	s.SetPreflight(failingReport())
+
+	if w := doGet(t, s.Handler(), "/health"); w.Code != http.StatusOK {
+		t.Errorf("/health = %d, want 200 — it is liveness, not correctness", w.Code)
+	}
+}
+
+// The compat verdict lives on /info since #88, and it must still say the probe
+// failed preflight while /info itself keeps answering.
+func TestInfo_CompatFalseInDiagnosticMode(t *testing.T) {
 	s := buildServer(defaultOpts())
 	s.SetPreflight(failingReport())
 
 	var body struct {
-		OK     bool `json:"ok"`
 		Compat *struct {
 			OK bool `json:"ok"`
 		} `json:"compat"`
 	}
-	mustDecodeJSON(t, doGet(t, s.Handler(), "/health"), &body)
+	mustDecodeJSON(t, doGet(t, s.Handler(), "/info"), &body)
 
-	if !body.OK {
-		t.Error("/health ok must stay true — it is liveness, not correctness")
-	}
 	if body.Compat == nil {
-		t.Fatal("/health should carry a compat block once preflight has run")
+		t.Fatal("/info should carry a compat block once preflight has run")
 	}
 	if body.Compat.OK {
 		t.Error("compat.ok should be false when preflight failed")
 	}
 }
 
-// /health is unauthenticated, so it must carry the verdict and nothing else —
-// no binary names, versions, paths or stderr.
-func TestHealth_CompatCarriesOnlyTheBoolean(t *testing.T) {
+// /info carries the verdict and nothing else — no binary names, versions or
+// stderr. Those stay on /diagnostics even though both routes are authenticated:
+// the verdict is all a caller needs to decide whether to fetch the detail.
+func TestInfo_CompatCarriesOnlyTheBoolean(t *testing.T) {
 	s := buildServer(defaultOpts())
 	s.SetPreflight(failingReport())
 
 	var body map[string]any
-	mustDecodeJSON(t, doGet(t, s.Handler(), "/health"), &body)
+	mustDecodeJSON(t, doGet(t, s.Handler(), "/info"), &body)
 
 	compat, ok := body["compat"].(map[string]any)
 	if !ok {
@@ -154,14 +174,14 @@ func TestHealth_CompatCarriesOnlyTheBoolean(t *testing.T) {
 		}
 	}
 	if _, exists := compat["checks"]; exists {
-		t.Error("compat must not carry the check list on the unauthenticated endpoint")
+		t.Error("compat must not carry the check list — that is /diagnostics' job")
 	}
 
 	// Belt and braces: the whole payload must not mention a host binary.
 	raw, _ := json.Marshal(body)
 	for _, leak := range []string{"zfs", "hdparm", "does not provide", "2.3.0"} {
 		if strings.Contains(string(raw), leak) {
-			t.Errorf("/health payload leaks %q: %s", leak, raw)
+			t.Errorf("/info payload leaks %q: %s", leak, raw)
 		}
 	}
 }
@@ -184,8 +204,9 @@ func TestDiagnostics_ServesFullReport(t *testing.T) {
 	}
 }
 
-// /diagnostics carries host detail, so unlike /health it must sit behind the
-// API key when one is configured.
+// /health is the only exempt route. Everything else — including /info and
+// /metrics, which carry host paths, dataset names and device names — must sit
+// behind the API key when one is configured.
 func TestDiagnostics_RequiresAuth(t *testing.T) {
 	opts := defaultOpts()
 	opts.apiKey = "secret"
@@ -195,6 +216,12 @@ func TestDiagnostics_RequiresAuth(t *testing.T) {
 
 	if w := doGet(t, h, "/diagnostics"); w.Code != http.StatusUnauthorized {
 		t.Errorf("unauthenticated /diagnostics = %d, want 401", w.Code)
+	}
+	if w := doGet(t, h, "/info"); w.Code != http.StatusUnauthorized {
+		t.Errorf("unauthenticated /info = %d, want 401", w.Code)
+	}
+	if w := doGet(t, h, "/metrics"); w.Code != http.StatusUnauthorized {
+		t.Errorf("unauthenticated /metrics = %d, want 401", w.Code)
 	}
 	// /health stays exempt so liveness probes keep working without credentials.
 	if w := doGet(t, h, "/health"); w.Code != http.StatusOK {
@@ -230,16 +257,16 @@ func TestNoPreflight_BehavesAsBefore(t *testing.T) {
 	}
 
 	var body map[string]any
-	mustDecodeJSON(t, doGet(t, s.Handler(), "/health"), &body)
+	mustDecodeJSON(t, doGet(t, s.Handler(), "/info"), &body)
 	if _, exists := body["compat"]; exists {
 		t.Error("compat must be absent when preflight never ran")
 	}
 }
 
-// A report that passes but is degraded must be distinguishable on /health, or
+// A report that passes but is degraded must be distinguishable on /info, or
 // the web service never learns to fetch the detail and the operator never hears
 // that (say) journalctl is missing.
-func TestHealth_WarnOnlyReportIsVisible(t *testing.T) {
+func TestInfo_WarnOnlyReportIsVisible(t *testing.T) {
 	s := buildServer(defaultOpts())
 	s.SetPreflight(preflight.Report{
 		OK: true,
@@ -255,7 +282,7 @@ func TestHealth_WarnOnlyReportIsVisible(t *testing.T) {
 			Warn bool `json:"warn"`
 		} `json:"compat"`
 	}
-	mustDecodeJSON(t, doGet(t, s.Handler(), "/health"), &body)
+	mustDecodeJSON(t, doGet(t, s.Handler(), "/info"), &body)
 
 	if !body.Compat.OK {
 		t.Error("a warn-only report is still OK")
