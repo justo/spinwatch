@@ -1,8 +1,0 @@
-$kind: collection
-description: |
-  Read-only API served by spinwatch-probe over a Unix socket
-  (`/run/spinwatch/probe.sock`). When `DEBUG_PORT` is set, all routes are
-  also available over TCP on that port for local development and testing.
-variables:
-  port: "8080"
-  baseUrl: http://localhost:{{port}}
