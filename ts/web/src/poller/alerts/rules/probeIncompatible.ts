@@ -30,7 +30,7 @@ export const probeIncompatibleRule: AlertRule = {
 		// Defer to probe_unreachable. A probe we cannot reach tells us nothing
 		// about the host, and the compat state we hold is a snapshot from
 		// whenever it last answered — stale by definition. Diagnostic mode is
-		// *not* this case: the probe answers /health, so contact stays fresh and
+		// *not* this case: the probe answers /info, so contact stays fresh and
 		// this rule is the one that speaks.
 		if (!probeContactIsFresh(ctx)) return [];
 

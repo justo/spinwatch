@@ -104,7 +104,7 @@ describe('probeIncompatibleRule', () => {
 	});
 
 	// Diagnostic mode is the inverse case and the one that matters most: the
-	// probe answers /health every tick, so contact is fresh and this rule is the
+	// probe answers /info every tick, so contact is fresh and this rule is the
 	// only one that fires.
 	test('diagnostic mode raises this rule and not probe_unreachable', () => {
 		const config = {
@@ -132,7 +132,7 @@ describe('probeIncompatibleRule', () => {
 });
 
 // Diagnostic mode ages every recorded timestamp exactly like an outage does —
-// the probe answers /health but records nothing. Rules that read that data must
+// the probe answers /info but records nothing. Rules that read that data must
 // stay silent, or a host-compat problem is reported as vanished hardware.
 describe('diagnostic mode suppresses data-derived rules', () => {
 	const diagnosticMode = {
