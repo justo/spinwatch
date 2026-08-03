@@ -319,7 +319,11 @@ export type IoSession = {
 	open: boolean;
 };
 
-export type IoSessionRow = Omit<IoSession, 'id' | 'open'> & { id: number; open: number };
+// A persisted session as the read model returns it. `woke_disk` is not stored —
+// queryIoSessions derives it by joining the session to the wake attributions that
+// overlap it, so the timeline is told which session spun the pool up rather than
+// having to work it out from two unrelated lists.
+export type IoSessionRow = Omit<IoSession, 'id' | 'open'> & { id: number; open: number; woke_disk?: number };
 
 // flushIoSessions persists the given sessions in a single transaction: new
 // sessions (id === null) are INSERTed and their assigned id written back onto

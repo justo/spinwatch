@@ -1,8 +1,8 @@
 // Seed a demo SpinWatch database for local dev, screenshots, and manual QA —
 // no probe/NAS required. Populates two pools of drives with 24h of state
-// history + coverage, a spread of wake events (some attributed), and a couple of
-// alerts (one raised by the real rule engine, one imperative). Everything here
-// is fictional example data.
+// history + coverage, a spread of wake events (some attributed), IO sessions for
+// the process track, and a couple of alerts (one raised by the real rule engine,
+// one imperative). Everything here is fictional example data.
 //
 //   DB_PATH=./demo.db bun run scripts/seed-demo.ts    # (from ts/web)
 //   task web:seed                                      # writes ./demo.db
@@ -10,7 +10,8 @@
 // Re-running recreates the target file from scratch. Refuses to touch the
 // production default path.
 import { existsSync, rmSync } from 'node:fs';
-import { openDb, registerDisk, insertState, insertWake, raiseAlert } from '../src/db/index';
+import { openDb, registerDisk, insertState, insertWake, raiseAlert, flushIoSessions } from '../src/db/index';
+import type { IoSession } from '../src/db/index';
 import { upsertConfig } from '../src/db/queries/config';
 import { runAlertRules } from '../src/poller/alerts/engine';
 
@@ -82,6 +83,9 @@ for (let i = 0; i < 26; i++) {
 			? [
 					{
 						process_name: 'php-fpm',
+						// container_id matters: the read model joins a wake to the IO session
+						// it caused on the full identity, not the process name alone.
+						container_id: 'c_nextcloud',
 						container_name: 'nextcloud',
 						pool: 'tank',
 						read_count: 0,
@@ -114,6 +118,51 @@ for (let i = 0; i < 5; i++) {
 		],
 	});
 }
+
+// Continuous IO sessions (#84) for the timeline's PROCESS track. Some are timed
+// to straddle a wake instant above and carry the same identity the wake was
+// attributed to (php-fpm, smbd) — those are the runs that spun the pool up, and
+// the track paints them as such. The rest are ordinary activity on a pool that
+// was already awake, so the track has both to tell apart.
+const ses = (
+	process_name: string,
+	container_name: string,
+	pool: string,
+	dataset: string | null,
+	started_at: number,
+	ended_at: number | null,
+): IoSession => ({
+	id: null,
+	process_name,
+	container_id: container_name ? `c_${container_name}` : '',
+	container_name,
+	pool,
+	dataset,
+	started_at,
+	ended_at: ended_at ?? now,
+	read_count: 12,
+	write_count: 4,
+	sample_count: 6,
+	active_seconds: Math.round(((ended_at ?? now) - started_at) * 0.4),
+	open: ended_at === null,
+});
+
+const wakeSda = (i: number) => now - i * 1800; // matches the /dev/sda wakes above
+const wakeSdb = (i: number) => now - i * 4000 - 100; // matches the /dev/sdb wakes above
+
+flushIoSessions(db, [
+	// Wakers: the attributed identity, running across the instant its wake was
+	// recorded at (the access precedes the detected spin-up).
+	ses('php-fpm', 'nextcloud', 'tank', 'tank/nextcloud', wakeSda(18) - 30, wakeSda(18) + 210),
+	ses('php-fpm', 'nextcloud', 'tank', 'tank/nextcloud', wakeSda(9) - 20, wakeSda(9) + 300),
+	ses('php-fpm', 'nextcloud', 'tank', 'tank/nextcloud', wakeSda(3) - 15, wakeSda(3) + 120),
+	ses('smbd', '', 'tank', 'tank/media', wakeSdb(3) - 40, wakeSdb(3) + 600),
+	// Ordinary activity on an already-awake pool — no wake attributed to these.
+	ses('plexmediaserver', 'media', 'tank', 'tank/media', now - 20 * H, now - 20 * H + 2400),
+	ses('postgres', 'db', 'tank', 'tank/db', now - 11 * H, now - 11 * H + 1800),
+	ses('restic', 'backup', 'backup', 'backup/snapshots', now - 7 * H, now - 7 * H + 5400),
+	ses('syncthing', 'syncthing', 'tank', 'tank/sync', now - 900, null), // live
+]);
 
 // Backdate probe contact so the probe_unreachable rule trips, then run the
 // engine so the alert is raised the same way production would raise it (the

@@ -90,6 +90,7 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 		readCount: s.read_count,
 		writeCount: s.write_count,
 		open: s.open === 1,
+		wokeDisk: s.woke_disk === 1,
 	};
 }
 
