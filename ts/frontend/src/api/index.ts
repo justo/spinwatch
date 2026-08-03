@@ -91,6 +91,10 @@ export type ActivitySession = {
 	sample_count: number;
 	active_seconds: number;
 	open: number; // 1 while live, 0 once finalized
+	// 1 when a wake was attributed to this session — i.e. this run of IO is what
+	// spun the pool up. Derived server-side by joining the session to the wake's
+	// primary attribution; absent on responses from an older web build.
+	woke_disk?: number;
 };
 
 // Liveness state for the in-process poll loop (web → probe pipeline).
