@@ -52,8 +52,12 @@ describe('buildAttributions (golden)', () => {
 		];
 
 		const attrs = buildAttributions(events, WAKE, 30, 'tank');
-		// score is a float; assert the stable fields exactly and score separately.
-		const stable = attrs.map(({ score, ...rest }) => rest);
+		// score is a float and identity is a nested snapshot; assert the stable
+		// fields exactly and those two separately.
+		const stable = attrs.map(({ score, identity, ...rest }) => rest);
+
+		expect(attrs[0]!.identity).toMatchObject({ rawProcess: 'smbd', process: 'smbd', knownCause: 'samba-smbd' });
+		expect(attrs[1]!.identity).toMatchObject({ rawProcess: 'jellyfin', containerName: 'jellyfin', knownCause: null });
 
 		expect(stable).toEqual([
 			{

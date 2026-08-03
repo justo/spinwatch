@@ -1,0 +1,112 @@
+import { describe, test, expect, vi, beforeEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { KnowledgeDigestCard } from './KnowledgeDigestCard';
+import { api } from '../api';
+import type { KbDigest } from '../api';
+
+function digest(p: Partial<KbDigest> = {}): KbDigest {
+	return {
+		since: 0,
+		initialImport: false,
+		runs: 1,
+		lastRunAt: 1000,
+		identified: { identities: 0, events: 0 },
+		reattributed: { identities: 0, events: 0 },
+		lost: { identities: 0, events: 0 },
+		guidanceUpdated: { programs: 0, events: 0 },
+		empty: false,
+		...p,
+	};
+}
+
+beforeEach(() => {
+	vi.restoreAllMocks();
+});
+
+describe('KnowledgeDigestCard', () => {
+	test('renders nothing when nothing changed', async () => {
+		// The common case by far — a card reading "0 new" on every deploy would be
+		// worse than no card.
+		vi.spyOn(api, 'getKbDigest').mockResolvedValue(digest({ empty: true }));
+		const { container } = render(<KnowledgeDigestCard />);
+		await waitFor(() => expect(api.getKbDigest).toHaveBeenCalled());
+		expect(container).toBeEmptyDOMElement();
+	});
+
+	test('renders nothing when the request fails', async () => {
+		vi.spyOn(api, 'getKbDigest').mockRejectedValue(new Error('offline'));
+		const { container } = render(<KnowledgeDigestCard />);
+		await waitFor(() => expect(api.getKbDigest).toHaveBeenCalled());
+		expect(container).toBeEmptyDOMElement();
+	});
+
+	test('reports newly identified processes in events, not identities alone', async () => {
+		vi.spyOn(api, 'getKbDigest').mockResolvedValue(digest({ identified: { identities: 3, events: 1247 } }));
+		render(<KnowledgeDigestCard />);
+
+		expect(await screen.findByText(/previously unknown/)).toBeInTheDocument();
+		expect(screen.getByText('3')).toBeInTheDocument();
+		expect(screen.getByText('1,247')).toBeInTheDocument();
+	});
+
+	test('omits categories that did not change', async () => {
+		vi.spyOn(api, 'getKbDigest').mockResolvedValue(digest({ identified: { identities: 1, events: 5 } }));
+		render(<KnowledgeDigestCard />);
+
+		await screen.findByText(/previously unknown/);
+		expect(screen.queryByText(/more specific program/)).not.toBeInTheDocument();
+		expect(screen.queryByText(/updated guidance/)).not.toBeInTheDocument();
+		expect(screen.queryByText(/no longer/)).not.toBeInTheDocument();
+	});
+
+	test('a lost match is shown as a warning, not progress', async () => {
+		vi.spyOn(api, 'getKbDigest').mockResolvedValue(digest({ lost: { identities: 2, events: 40 } }));
+		const { container } = render(<KnowledgeDigestCard />);
+
+		await screen.findByText(/no longer/);
+		expect(container.querySelector('.sw-kbdigest__line--warn')).not.toBeNull();
+	});
+
+	test('guidance updates render on their own', async () => {
+		vi.spyOn(api, 'getKbDigest').mockResolvedValue(digest({ guidanceUpdated: { programs: 4, events: 88 } }));
+		render(<KnowledgeDigestCard />);
+
+		expect(await screen.findByText(/updated guidance/)).toBeInTheDocument();
+	});
+
+	test('a reworded program labelling nothing stored omits the event clause', async () => {
+		vi.spyOn(api, 'getKbDigest').mockResolvedValue(digest({ guidanceUpdated: { programs: 1, events: 0 } }));
+		render(<KnowledgeDigestCard />);
+
+		expect(await screen.findByText(/updated guidance/)).toBeInTheDocument();
+		expect(screen.queryByText(/affecting/)).not.toBeInTheDocument();
+	});
+
+	test('the initial import gets its own framing', async () => {
+		vi.spyOn(api, 'getKbDigest').mockResolvedValue(
+			digest({ initialImport: true, identified: { identities: 412, events: 90000 } }),
+		);
+		render(<KnowledgeDigestCard />);
+
+		expect(await screen.findByText(/has labelled your history/)).toBeInTheDocument();
+	});
+
+	test('dismissing hides the card and records it', async () => {
+		vi.spyOn(api, 'getKbDigest').mockResolvedValue(digest({ identified: { identities: 1, events: 5 } }));
+		const dismiss = vi.spyOn(api, 'dismissKbDigest').mockResolvedValue({ ok: true });
+		const { container } = render(<KnowledgeDigestCard />);
+
+		await userEvent.click(await screen.findByRole('button', { name: 'Dismiss' }));
+
+		expect(dismiss).toHaveBeenCalled();
+		expect(container).toBeEmptyDOMElement();
+	});
+
+	test('singular wording for a single process', async () => {
+		vi.spyOn(api, 'getKbDigest').mockResolvedValue(digest({ identified: { identities: 1, events: 1 } }));
+		render(<KnowledgeDigestCard />);
+
+		expect(await screen.findByText(/process previously unknown is now identified/)).toBeInTheDocument();
+	});
+});

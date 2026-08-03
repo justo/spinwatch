@@ -50,7 +50,15 @@ export function queryIoSessions(
 	db: Database,
 	opts: { pool?: string | null; from: number; to: number },
 ): IoSessionRow[] {
-	let q = `SELECT s.*, ${WOKE_DISK_SQL} FROM io_sessions s WHERE s.started_at <= ? AND s.ended_at >= ?`;
+	// The identity join carries the captured comm and the recognised program
+	// through to the UI (#78). `process_name` is the enriched display name, so
+	// without `raw_process` a session labelled `middlewared` gives the user no way
+	// back to the `asyncio_loop` they actually saw in `ps`. LEFT so sessions that
+	// predate identities still return, with both columns null.
+	let q = `SELECT s.*, i.raw_process, i.known_cause, ${WOKE_DISK_SQL}
+             FROM io_sessions s
+             LEFT JOIN attribution_identities i ON i.id = s.identity_id
+            WHERE s.started_at <= ? AND s.ended_at >= ?`;
 	const params: (number | string)[] = [opts.to, opts.from];
 	if (opts.pool) {
 		q += ' AND s.pool = ?';

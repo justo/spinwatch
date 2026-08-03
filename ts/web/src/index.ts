@@ -9,9 +9,16 @@ import { getOrCreateSessionSecret } from './db/queries/authState';
 import { EventStream } from './stream';
 import { probeClientFromEnv } from './poller/probe-client';
 import { startPoller } from './poller/loop';
+import { runKbBackfillOnBoot } from './poller/attribution/knowledge/backfill';
 
 const db = openDb(process.env.DB_PATH ?? '/data/spinwatch.db');
 const stream = new EventStream();
+
+// Re-match stored identities when the knowledge base has changed since the last
+// boot (#78). A no-op on almost every start — the KB only moves when a new build
+// is deployed — and bounded by identity count, not history size, so it stays
+// inline rather than needing to be backgrounded.
+runKbBackfillOnBoot(db, { info: (msg, fields) => console.log(msg, fields ?? '') });
 
 const probe = probeClientFromEnv();
 if (probe) {

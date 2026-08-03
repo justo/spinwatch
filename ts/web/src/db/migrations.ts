@@ -1,4 +1,5 @@
 import { Database } from 'bun:sqlite';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
@@ -390,7 +391,252 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 17,
+		name: 'attribution identities (issue #78 knowledge base)',
+		// Normalises "who touched the pool" out of wake_attributions and io_sessions
+		// into one row per distinct identity, referenced by both.
+		//
+		// Two things this buys, neither of them cosmetic:
+		//
+		//   Re-matching after a knowledge-base change touches hundreds of identity
+		//   rows instead of millions of attribution rows, so the backfill stays
+		//   trivial however high retention is set.
+		//
+		//   command_line — the field most KB signatures key on — is stored once per
+		//   identity rather than duplicated onto every row, which is what makes
+		//   storing it affordable at all.
+		//
+		// Existing rows are mapped onto identities built from what they actually
+		// carry. They have no stored command_line (it was previously used in the
+		// pipeline and discarded), so cmdline-anchored signatures cannot recognise
+		// them retroactively — historical rows keep whatever name they were saved
+		// with, and only new activity gets the richer match.
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS attribution_identities (
+          id             INTEGER PRIMARY KEY,
+          identity_hash  TEXT NOT NULL UNIQUE,   -- over the captured fields only
+          raw_process    TEXT NOT NULL DEFAULT '',
+          process        TEXT NOT NULL DEFAULT '',  -- enriched display name (derived)
+          command_line   TEXT NOT NULL DEFAULT '',
+          parent_process TEXT NOT NULL DEFAULT '',
+          container_id   TEXT NOT NULL DEFAULT '',
+          container_name TEXT NOT NULL DEFAULT '',
+          runtime        TEXT NOT NULL DEFAULT '',
+          user_id        INTEGER,
+          sample_path    TEXT NOT NULL DEFAULT '',  -- representative, not exhaustive
+          known_cause    TEXT,                      -- KB program id, NULL = no match
+          kb_fingerprint TEXT,                      -- which KB revision decided that
+          first_seen     INTEGER NOT NULL,
+          last_seen      INTEGER NOT NULL
+        )
+      `);
+			// The backfill selects on fingerprint staleness; the digest counts by cause.
+			db.exec('CREATE INDEX IF NOT EXISTS idx_identities_kb ON attribution_identities(kb_fingerprint)');
+			db.exec('CREATE INDEX IF NOT EXISTS idx_identities_cause ON attribution_identities(known_cause)');
+
+			for (const table of ['wake_attributions', 'io_sessions']) {
+				if (!tableExists(db, table)) continue;
+				if (!hasColumn(db, table, 'identity_id')) {
+					db.exec(`ALTER TABLE ${table} ADD COLUMN identity_id INTEGER REFERENCES attribution_identities(id)`);
+				}
+				// Needed both for the read-path join and to measure a re-match's blast
+				// radius in the audit trail.
+				db.exec(`CREATE INDEX IF NOT EXISTS idx_${table}_identity ON ${table}(identity_id)`);
+			}
+
+			backfillIdentities(db);
+		},
+	},
+	{
+		id: 18,
+		name: 'knowledge-base re-attribution audit (issue #78)',
+		// A knowledge-base change silently rewrites the label on every historical
+		// row referencing a re-matched identity. These two tables are the record of
+		// that, and the only way to answer "why is this called X" or "what did the
+		// upgrade actually change".
+		//
+		// Only *transitions* are recorded in attribution_audit — the run row already
+		// proves everything was evaluated, so storing no-change rows would just
+		// accumulate noise with every deploy.
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS kb_backfill_runs (
+          id                   INTEGER PRIMARY KEY,
+          started_at           INTEGER NOT NULL,
+          finished_at          INTEGER,
+          trigger              TEXT NOT NULL,   -- 'boot' | 'manual'
+          from_fingerprint     TEXT,            -- NULL on the very first run
+          to_fingerprint       TEXT NOT NULL,
+          identities_evaluated INTEGER NOT NULL DEFAULT 0,
+          identities_changed   INTEGER NOT NULL DEFAULT 0
+        )
+      `);
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS attribution_audit (
+          id                INTEGER PRIMARY KEY,
+          run_id            INTEGER REFERENCES kb_backfill_runs(id) ON DELETE CASCADE,
+          identity_id       INTEGER NOT NULL REFERENCES attribution_identities(id) ON DELETE CASCADE,
+          at                INTEGER NOT NULL,
+          kb_fingerprint    TEXT NOT NULL,
+          old_cause         TEXT,              -- NULL = was unrecognised
+          new_cause         TEXT,              -- NULL = lost a match; worth noticing
+          matched_signature INTEGER,           -- which signature fired
+          candidates        TEXT,              -- JSON [{id,specificity}] when >1 matched
+          rows_affected     INTEGER NOT NULL DEFAULT 0
+        )
+      `);
+			// run_id drives the post-upgrade digest; identity_id answers "why is this
+			// called X" for one row.
+			db.exec('CREATE INDEX IF NOT EXISTS idx_attribution_audit_run ON attribution_audit(run_id)');
+			db.exec('CREATE INDEX IF NOT EXISTS idx_attribution_audit_identity ON attribution_audit(identity_id)');
+		},
+	},
+	{
+		id: 19,
+		name: 'knowledge-base program content tracking (issue #78 digest)',
+		// Per-program hash of the *prose* — label, category, advice. Editing what we
+		// say about a program never changes what it matches, so it deliberately does
+		// not trigger a re-match; tracking it separately is what lets the
+		// post-upgrade digest report "4 programs have updated guidance" alongside
+		// "3 processes newly identified", which are genuinely different events.
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS kb_program_content (
+          program_id   TEXT PRIMARY KEY,
+          content_hash TEXT NOT NULL,
+          created_at   INTEGER NOT NULL,
+          updated_at   INTEGER NOT NULL
+        )
+      `);
+			db.exec('CREATE INDEX IF NOT EXISTS idx_kb_program_content_updated ON kb_program_content(updated_at)');
+		},
+	},
+	{
+		id: 20,
+		name: 'kb_state (knowledge-base bookkeeping out of config)',
+		// The KB fingerprints and the digest-dismissal stamp are internal
+		// machinery, not settings. `config` is served wholesale by GET /api/config
+		// and takes arbitrary keys on PATCH, so leaving them there makes them
+		// user-writable — and writing the current signature fingerprint back would
+		// make needsRematch permanently false, silently freezing every label at its
+		// present verdict. Same reasoning as auth_state (#170).
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS kb_state (
+          key        TEXT PRIMARY KEY,
+          value      TEXT NOT NULL,
+          updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+        )
+      `);
+			// Carry across anything an earlier build of this feature wrote into
+			// config, then take the keys out of the user-facing surface.
+			const moves: [string, string][] = [
+				['kb_signature_fingerprint', 'signature_fingerprint'],
+				['kb_content_fingerprint', 'content_fingerprint'],
+				['kb_digest_seen_at', 'digest_seen_at'],
+			];
+			for (const [oldKey, newKey] of moves) {
+				db.prepare(
+					`INSERT INTO kb_state (key, value, updated_at)
+             SELECT ?, value, unixepoch() FROM config WHERE key = ?
+             ON CONFLICT(key) DO NOTHING`,
+				).run(newKey, oldKey);
+				db.prepare('DELETE FROM config WHERE key = ?').run(oldKey);
+			}
+		},
+	},
 ];
+
+// backfillIdentities maps pre-existing attribution rows onto identity rows.
+//
+// Identity is keyed on (raw_process, process, container_id, container_name) —
+// everything these tables actually stored. io_sessions never had a raw process
+// name, so its process_name serves as both.
+//
+// The mapping is applied through an indexed temp table so each source table is
+// rewritten in a single pass with an indexed lookup per row, rather than one
+// full scan per identity.
+function backfillIdentities(db: Database): void {
+	const now = Math.floor(Date.now() / 1000);
+
+	db.exec(`
+    CREATE TEMP TABLE _identity_map (
+      raw_process    TEXT NOT NULL,
+      process        TEXT NOT NULL,
+      container_id   TEXT NOT NULL,
+      container_name TEXT NOT NULL,
+      identity_id    INTEGER NOT NULL
+    )
+  `);
+
+	const distinct = db
+		.prepare(`
+      SELECT COALESCE(raw_process_name, process_name) AS raw_process,
+             process_name                             AS process,
+             COALESCE(container_id, '')               AS container_id,
+             COALESCE(container_name, '')             AS container_name
+      FROM wake_attributions
+      UNION
+      SELECT process_name, process_name,
+             COALESCE(container_id, ''), COALESCE(container_name, '')
+      FROM io_sessions
+    `)
+		.all() as { raw_process: string; process: string; container_id: string; container_name: string }[];
+
+	const insertIdentity = db.prepare(
+		`INSERT INTO attribution_identities
+       (identity_hash, raw_process, process, container_id, container_name, first_seen, last_seen)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+	);
+	const insertMap = db.prepare(
+		'INSERT INTO _identity_map (raw_process, process, container_id, container_name, identity_id) VALUES (?, ?, ?, ?, ?)',
+	);
+
+	for (const d of distinct) {
+		// Mirrors identityHash() in ./identities: sha256 over the captured fields
+		// joined by \x1f, truncated to 32 hex chars. The absent fields (command
+		// line, parent, runtime, uid) are empty here, exactly as they will be when
+		// the live path re-derives this same identity.
+		const hash = createHash('sha256')
+			.update([d.raw_process, '', '', d.container_id, d.container_name, '', ''].join('\x1f'), 'utf8')
+			.digest('hex')
+			.slice(0, 32);
+
+		const existing = db.prepare('SELECT id FROM attribution_identities WHERE identity_hash = ?').get(hash) as
+			| { id: number }
+			| undefined;
+		const id =
+			existing?.id ??
+			Number(
+				insertIdentity.run(hash, d.raw_process, d.process, d.container_id, d.container_name, now, now).lastInsertRowid,
+			);
+
+		insertMap.run(d.raw_process, d.process, d.container_id, d.container_name, id);
+	}
+
+	db.exec('CREATE INDEX _identity_map_lookup ON _identity_map (raw_process, container_id, container_name)');
+
+	db.exec(`
+    UPDATE wake_attributions SET identity_id = (
+      SELECT m.identity_id FROM _identity_map m
+      WHERE m.raw_process    = COALESCE(wake_attributions.raw_process_name, wake_attributions.process_name)
+        AND m.container_id   = COALESCE(wake_attributions.container_id, '')
+        AND m.container_name = COALESCE(wake_attributions.container_name, '')
+    )
+  `);
+	db.exec(`
+    UPDATE io_sessions SET identity_id = (
+      SELECT m.identity_id FROM _identity_map m
+      WHERE m.raw_process    = io_sessions.process_name
+        AND m.container_id   = COALESCE(io_sessions.container_id, '')
+        AND m.container_name = COALESCE(io_sessions.container_name, '')
+    )
+  `);
+
+	db.exec('DROP TABLE _identity_map');
+}
 
 // runMigrations applies every migration not yet recorded in schema_migrations,
 // in ascending id order, each in its own transaction so a failure leaves the DB

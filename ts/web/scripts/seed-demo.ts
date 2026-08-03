@@ -12,8 +12,17 @@
 import { existsSync, rmSync } from 'node:fs';
 import { openDb, registerDisk, insertState, insertWake, raiseAlert, flushIoSessions } from '../src/db/index';
 import type { IoSession } from '../src/db/index';
+import type { IdentityFields } from '../src/db/identities';
 import { upsertConfig } from '../src/db/queries/config';
+import { setKbState, KB_SIGNATURE_FINGERPRINT, KB_CONTENT_FINGERPRINT } from '../src/db/queries/kbState';
 import { runAlertRules } from '../src/poller/alerts/engine';
+import { upsertIdentity } from '../src/db/identities';
+import {
+	signatureFingerprint,
+	contentFingerprint,
+	programs,
+	programContentHash,
+} from '../src/poller/attribution/knowledge/registry';
 
 const PROD_PATH = '/data/spinwatch.db';
 const path = process.env.DB_PATH ?? './demo.db';
@@ -119,11 +128,114 @@ for (let i = 0; i < 5; i++) {
 	});
 }
 
+// ── Knowledge-base digest (#78) ──────────────────────────────────────────────
+// A completed re-match run with a few transitions, so the post-upgrade digest
+// card has something to render for screenshots and manual QA. Mirrors what a
+// real upgrade produces: previously-unknown identities recognised, one matched
+// more specifically, and one program whose guidance was reworded.
+const kbIdentity = (rawProcess: string, commandLine: string, cause: string | null) =>
+	upsertIdentity(
+		db,
+		{
+			rawProcess,
+			commandLine,
+			parentProcess: 'init',
+			containerId: '',
+			containerName: '',
+			runtime: '',
+			userId: 0,
+			process: rawProcess,
+			samplePath: '/mnt/tank/demo',
+			knownCause: cause,
+			// The real fingerprint, so the boot re-match treats these as already
+			// judged and leaves the seeded digest intact.
+			kbFingerprint: signatureFingerprint,
+		},
+		now - 2 * H,
+	);
+
+const kbRunId = Number(
+	db
+		.prepare(
+			`INSERT INTO kb_backfill_runs
+         (started_at, finished_at, trigger, from_fingerprint, to_fingerprint,
+          identities_evaluated, identities_changed)
+       VALUES (?, ?, 'boot', 'demo-previous', ?, 9, 3)`,
+		)
+		.run(now - 2 * H, now - 2 * H, signatureFingerprint).lastInsertRowid,
+);
+
+const kbAudit = db.prepare(
+	`INSERT INTO attribution_audit
+     (run_id, identity_id, at, kb_fingerprint, old_cause, new_cause, matched_signature, candidates, rows_affected)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+);
+
+kbAudit.run(
+	kbRunId,
+	kbIdentity('asyncio_loop', '/usr/bin/python3 /usr/local/bin/middlewared', 'truenas-middlewared'),
+	now - 2 * H,
+	signatureFingerprint,
+	null,
+	'truenas-middlewared',
+	0,
+	null,
+	834,
+);
+kbAudit.run(
+	kbRunId,
+	kbIdentity('smbd', '/usr/sbin/smbd --foreground', 'samba-smbd'),
+	now - 2 * H,
+	signatureFingerprint,
+	null,
+	'samba-smbd',
+	0,
+	null,
+	413,
+);
+// A broad match giving way to a specific one. `old_cause` is a retired id: the
+// digest only counts old causes, and prose is always rendered from the current
+// registry by the *new* id.
+kbAudit.run(
+	kbRunId,
+	kbIdentity('python3', '/usr/bin/python3 /usr/local/bin/middlewared --debug', 'truenas-middlewared'),
+	now - 2 * H,
+	signatureFingerprint,
+	'generic-file-access',
+	'truenas-middlewared',
+	3,
+	JSON.stringify([{ id: 'truenas-middlewared', specificity: 2 }]),
+	62,
+);
+
+// Every program is already known to this install; one of them was reworded
+// without any signature moving — the "updated guidance" half of the digest,
+// which never triggers a re-match.
+const kbContent = db.prepare(
+	'INSERT OR REPLACE INTO kb_program_content (program_id, content_hash, created_at, updated_at) VALUES (?, ?, ?, ?)',
+);
+for (const p of programs) {
+	// A stale hash on one program leaves the real boot-time content sync to
+	// detect the rewording itself, rather than faking the result.
+	const reworded = p.id === 'samba-smbd';
+	kbContent.run(p.id, reworded ? 'demo-stale-hash' : programContentHash(p), now - 40 * H, now - 40 * H);
+}
+
+// Present as an install already running this build, so the boot re-match is the
+// no-op it would be in production and the seeded digest survives.
+setKbState(db, {
+	[KB_SIGNATURE_FINGERPRINT]: signatureFingerprint,
+	[KB_CONTENT_FINGERPRINT]: contentFingerprint,
+});
+
 // Continuous IO sessions (#84) for the timeline's PROCESS track. Some are timed
 // to straddle a wake instant above and carry the same identity the wake was
 // attributed to (php-fpm, smbd) — those are the runs that spun the pool up, and
 // the track paints them as such. The rest are ordinary activity on a pool that
 // was already awake, so the track has both to tell apart.
+// Sessions resolve to an attribution identity (#78) so the process track can
+// show the captured comm alongside the display name. `rawProcess` defaults to
+// the process name — only middlewared actually presents under a different comm.
 const ses = (
 	process_name: string,
 	container_name: string,
@@ -131,6 +243,7 @@ const ses = (
 	dataset: string | null,
 	started_at: number,
 	ended_at: number | null,
+	identity?: Partial<IdentityFields>,
 ): IoSession => ({
 	id: null,
 	process_name,
@@ -145,6 +258,20 @@ const ses = (
 	sample_count: 6,
 	active_seconds: Math.round(((ended_at ?? now) - started_at) * 0.4),
 	open: ended_at === null,
+	identity: {
+		rawProcess: process_name,
+		commandLine: '',
+		parentProcess: 'init',
+		containerId: container_name ? `c_${container_name}` : '',
+		containerName: container_name,
+		runtime: container_name ? 'docker' : '',
+		userId: 0,
+		process: process_name,
+		samplePath: dataset ? `/mnt/${dataset}` : '/mnt/tank',
+		knownCause: null,
+		kbFingerprint: signatureFingerprint,
+		...identity,
+	},
 });
 
 const wakeSda = (i: number) => now - i * 1800; // matches the /dev/sda wakes above
@@ -162,6 +289,24 @@ flushIoSessions(db, [
 	ses('postgres', 'db', 'tank', 'tank/db', now - 11 * H, now - 11 * H + 1800),
 	ses('restic', 'backup', 'backup', 'backup/snapshots', now - 7 * H, now - 7 * H + 5400),
 	ses('syncthing', 'syncthing', 'tank', 'tank/sync', now - 900, null), // live
+	// A run of middlewared polls, seeded under its real comm so the process
+	// tooltip shows "middlewared (asyncio_loop)" (#78). Tightly spaced so they
+	// merge into a cluster bar at 24h zoom — the shape the original report showed.
+	...Array.from({ length: 8 }, (_, i) =>
+		ses(
+			'middlewared',
+			'',
+			'tank',
+			'tank/demo',
+			now - Math.round((6 - i * 0.12) * H),
+			now - Math.round((6 - i * 0.12) * H) + 120,
+			{
+				rawProcess: 'asyncio_loop',
+				commandLine: '/usr/bin/python3 /usr/local/bin/middlewared',
+				knownCause: 'truenas-middlewared',
+			},
+		),
+	),
 ]);
 
 // Backdate probe contact so the probe_unreachable rule trips, then run the

@@ -42,6 +42,36 @@ describe('ProcessActivityTrack', () => {
 		expect(container.querySelectorAll('[data-testid="process-bar"]')).toHaveLength(2);
 	});
 
+	it('shows the display name and the captured comm together', () => {
+		// The user sees `middlewared` on the timeline but `asyncio_loop` in `ps` —
+		// the tooltip has to reconcile the two.
+		const { container } = renderTrack([ev(1, 0, 40, { process: 'middlewared', rawProcess: 'asyncio_loop' })]);
+		const bar = container.querySelector('[data-testid="process-bar"]')!;
+		fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+		expect(screen.getByTestId('process-tooltip')).toHaveTextContent('middlewared (asyncio_loop)');
+	});
+
+	it('omits the comm when the knowledge base did not rename anything', () => {
+		const { container } = renderTrack([ev(1, 0, 40, { process: 'smbd' })]);
+		const bar = container.querySelector('[data-testid="process-bar"]')!;
+		fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+		expect(screen.getByTestId('process-tooltip')).not.toHaveTextContent('(');
+	});
+
+	it('shows both names in a cluster tooltip too', () => {
+		// The dense case from the original report: several sessions merged into one
+		// bar, listed by name with a count.
+		const { container } = renderTrack([
+			ev(1, 0, 4, { process: 'middlewared', rawProcess: 'asyncio_loop' }),
+			ev(2, 5, 9, { process: 'middlewared', rawProcess: 'asyncio_loop' }),
+		]);
+		const bar = container.querySelector('[data-testid="process-bar"]')!;
+		fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+		const tip = screen.getByTestId('process-tooltip');
+		expect(tip).toHaveTextContent('2 sessions');
+		expect(tip).toHaveTextContent('middlewared (asyncio_loop)');
+	});
+
 	// The rim is what separates two bars a couple of pixels apart in one lane, and
 	// what gives a min-width dot an edge against the panel ink. Sub-pixel: it must
 	// stay a hairline, not read as a second colour.

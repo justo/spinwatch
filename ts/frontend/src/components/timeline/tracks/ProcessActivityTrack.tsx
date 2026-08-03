@@ -5,6 +5,7 @@ import {
 	layoutProcessBars,
 	processLaneCount,
 	summarizeCluster,
+	processLabel,
 	type ProcessBar,
 	MAX_PROCESS_LANES,
 } from '../lib/processLayout';
@@ -143,7 +144,10 @@ export function ProcessActivityTrack({
 						data-process={cluster ? undefined : bar.items[0].process}
 						data-cluster={cluster ? bar.items.length : undefined}
 						data-woke={bar.woke ? '' : undefined}
-						title={(cluster ? `${bar.items.length} sessions` : bar.items[0].process) + (bar.woke ? ' · woke disk' : '')}
+						title={
+							(cluster ? `${bar.items.length} sessions` : processLabel(bar.items[0].process, bar.items[0].rawProcess)) +
+							(bar.woke ? ' · woke disk' : '')
+						}
 						onPointerEnter={onEnter(bar)}
 						onPointerLeave={onLeave}
 						onPointerDown={onDown(bar)}
@@ -270,7 +274,10 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 					<div style={{ display: 'flex', flexDirection: 'column', gap: 2, color: 'var(--fg-2)' }}>
 						{summary.processes.slice(0, TIP_PROCESS_LIMIT).map(p => (
 							<div key={p.name} style={{ display: 'flex', gap: 8 }}>
-								<span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</span>
+								<span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+									{p.name}
+									{p.rawName && <span style={{ color: 'var(--fg-3)' }}> ({p.rawName})</span>}
+								</span>
 								<span style={{ color: 'var(--fg-3)' }}>×{p.count}</span>
 							</div>
 						))}
@@ -281,7 +288,12 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 				</>
 			) : (
 				<>
-					<div style={{ color: 'var(--accent)', fontWeight: 600 }}>{single?.process}</div>
+					<div style={{ color: 'var(--accent)', fontWeight: 600 }}>
+						{single?.process}
+						{single?.rawProcess && (
+							<span style={{ color: 'var(--fg-3)', fontWeight: 400 }}> ({single.rawProcess})</span>
+						)}
+					</div>
 					{single?.containerName && (
 						<div style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--fg-2)' }}>
 							<ContainerIcon />
