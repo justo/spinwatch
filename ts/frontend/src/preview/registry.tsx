@@ -54,10 +54,13 @@ const proc = (
 	toH: number | null,
 	process: string,
 	container: string | null,
+	rawProcess: string | null = null,
 ): TimelineProcessEvent => ({
 	id,
 	pool: 'tank',
 	process,
+	rawProcess,
+	knownCause: null,
 	containerName: container,
 	dataset: container ? `tank/${container}` : 'tank',
 	startedAt: DTP_NOW - fromH * HOUR,
@@ -70,7 +73,9 @@ const proc = (
 const DTP_ACTIVITY: TimelineProcessEvent[] = [
 	proc(1, 20, 19.4, 'rsync', null),
 	proc(2, 19.6, 19, 'smbd', 'pool2-app'),
-	proc(3, 6, 5.3, 'scrub', null),
+	// Renamed by the knowledge base — the preview should show both the display
+	// name and the comm the host actually reports (#78).
+	proc(3, 6, 5.3, 'middlewared', null, 'asyncio_loop'),
 	proc(4, 5.6, 4.8, 'zfs-recv', 'backup'),
 	proc(5, 1, null, 'syncthing', 'syncthing'),
 ];
@@ -125,10 +130,13 @@ const procB = (
 	toH: number | null,
 	process: string,
 	container: string | null,
+	rawProcess: string | null = null,
 ): TimelineProcessEvent => ({
 	id,
 	pool: 'pool2',
 	process,
+	rawProcess,
+	knownCause: null,
 	containerName: container,
 	dataset: container ? `pool2/${container}` : 'pool2',
 	startedAt: DTP_NOW - fromH * HOUR,
@@ -269,6 +277,8 @@ const DTP_DENSE_ACTIVITY: TimelineProcessEvent[] = (() => {
 			id: 1000 + i,
 			pool: DENSE_POOL,
 			process: DENSE_PROCS[Math.floor(rand() * DENSE_PROCS.length)],
+			rawProcess: null,
+			knownCause: null,
 			containerName: DENSE_CONTAINERS[Math.floor(rand() * DENSE_CONTAINERS.length)],
 			dataset: DENSE_POOL,
 			startedAt,
@@ -284,6 +294,8 @@ const DTP_DENSE_ACTIVITY: TimelineProcessEvent[] = (() => {
 		id: 999,
 		pool: DENSE_POOL,
 		process: 'scrub',
+		rawProcess: null,
+		knownCause: null,
 		containerName: null,
 		dataset: DENSE_POOL,
 		startedAt: DTP_NOW - 9 * HOUR,

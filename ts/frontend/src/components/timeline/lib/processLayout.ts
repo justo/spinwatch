@@ -128,7 +128,7 @@ function barFor(item: TimelineProcessEvent, lane: number, scale: TimeScale, now:
 export interface ClusterSummary {
 	count: number;
 	/** Distinct process names, busiest first. */
-	processes: { name: string; count: number }[];
+	processes: { name: string; rawName: string | null; count: number }[];
 	reads: number;
 	writes: number;
 }
@@ -136,20 +136,37 @@ export interface ClusterSummary {
 // Roll a cluster up for its tooltip: what ran, how often, and the IO totals. The
 // process list is capped by the caller — this returns all of them, sorted.
 export function summarizeCluster(items: TimelineProcessEvent[]): ClusterSummary {
-	const byName = new Map<string, number>();
+	const byName = new Map<string, { count: number; rawName: string | null }>();
 	let reads = 0;
 	let writes = 0;
 	for (const it of items) {
-		byName.set(it.process, (byName.get(it.process) ?? 0) + 1);
+		const entry = byName.get(it.process);
+		if (entry) {
+			entry.count++;
+			// Two identities can share a display name while differing underneath
+			// (an enriched `middlewared` beside a literal one). Only claim a raw
+			// name when the whole group agrees on it.
+			if (entry.rawName !== it.rawProcess) entry.rawName = null;
+		} else {
+			byName.set(it.process, { count: 1, rawName: it.rawProcess });
+		}
 		reads += it.readCount;
 		writes += it.writeCount;
 	}
 	return {
 		count: items.length,
 		processes: [...byName.entries()]
-			.map(([name, count]) => ({ name, count }))
+			.map(([name, v]) => ({ name, rawName: v.rawName, count: v.count }))
 			.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
 		reads,
 		writes,
 	};
+}
+
+// processLabel renders an identity for display: the name the user should read,
+// with the captured comm in parentheses when the knowledge base renamed it.
+// `asyncio_loop` is what `ps` shows on the host, so hiding it entirely would
+// make the timeline and the shell disagree with no way to reconcile them.
+export function processLabel(name: string, rawName: string | null | undefined): string {
+	return rawName && rawName !== name ? `${name} (${rawName})` : name;
 }

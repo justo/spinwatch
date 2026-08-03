@@ -130,6 +130,12 @@ export interface TimelineProcessEvent {
 	id: number;
 	pool: string;
 	process: string;
+	// The captured comm, when it differs from `process`. A knowledge-base program
+	// may rename an identity for display (asyncio_loop → middlewared), and the UI
+	// shows both so the name here still matches what `ps` reports on the host.
+	rawProcess: string | null;
+	// Recognised knowledge-base program id, or null when nothing matched (#78).
+	knownCause: string | null;
 	containerName: string | null;
 	dataset: string | null; // resolved ZFS dataset the session touched
 	startedAt: number; // epoch ms

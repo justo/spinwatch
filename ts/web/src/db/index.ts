@@ -338,6 +338,10 @@ export type IoSessionRow = Omit<IoSession, 'id' | 'open' | 'identity'> & {
 	id: number;
 	open: number;
 	identity_id: number | null;
+	// Joined from attribution_identities by the timeline read model. Null for
+	// sessions written before identities existed, or when the join misses.
+	raw_process: string | null;
+	known_cause: string | null;
 };
 
 // flushIoSessions persists the given sessions in a single transaction: new

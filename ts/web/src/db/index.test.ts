@@ -276,6 +276,47 @@ describe('io_sessions helpers (#84)', () => {
 		expect(tankOnly[0]!.pool).toBe('tank');
 	});
 
+	test('queryIoSessions joins the identity so the UI can show both names', () => {
+		// process_name is the enriched display name; without the raw comm the user
+		// has no way back to what `ps` reports on the host.
+		const db = openMemoryDb();
+		flushIoSessions(db, [
+			session({
+				pool: 'tank',
+				process_name: 'middlewared',
+				started_at: 1000,
+				ended_at: 1500,
+				identity: {
+					rawProcess: 'asyncio_loop',
+					commandLine: '/usr/bin/python3 /usr/local/bin/middlewared',
+					parentProcess: 'init',
+					containerId: '',
+					containerName: '',
+					runtime: '',
+					userId: 0,
+					process: 'middlewared',
+					samplePath: '/mnt/tank/x',
+					knownCause: 'truenas-middlewared',
+					kbFingerprint: 'fp',
+				},
+			}),
+		]);
+		const [row] = queryIoSessions(db, { from: 900, to: 2000 });
+		expect(row!.process_name).toBe('middlewared');
+		expect(row!.raw_process).toBe('asyncio_loop');
+		expect(row!.known_cause).toBe('truenas-middlewared');
+	});
+
+	test('queryIoSessions leaves identity-less sessions null rather than dropping them', () => {
+		// Sessions written before identities existed must still appear.
+		const db = openMemoryDb();
+		flushIoSessions(db, [session({ pool: 'tank', started_at: 1000, ended_at: 1500 })]);
+		const [row] = queryIoSessions(db, { from: 900, to: 2000 });
+		expect(row).toBeDefined();
+		expect(row!.raw_process).toBeNull();
+		expect(row!.known_cause).toBeNull();
+	});
+
 	test('pruneIoSessions drops sessions ended before the cutoff', () => {
 		const db = openMemoryDb();
 		const now = 1_000_000;

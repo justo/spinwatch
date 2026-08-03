@@ -82,6 +82,9 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 		id: s.id,
 		pool: s.pool,
 		process: s.process_name,
+		// Only carried when it actually differs — "smbd (smbd)" helps nobody.
+		rawProcess: s.raw_process && s.raw_process !== s.process_name ? s.raw_process : null,
+		knownCause: s.known_cause,
 		containerName: s.container_name,
 		dataset: s.dataset,
 		startedAt: s.started_at * 1000,

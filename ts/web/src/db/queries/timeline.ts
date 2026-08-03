@@ -21,13 +21,20 @@ export function queryIoSessions(
 	db: Database,
 	opts: { pool?: string | null; from: number; to: number },
 ): IoSessionRow[] {
-	let q = 'SELECT * FROM io_sessions WHERE started_at <= ? AND ended_at >= ?';
+	// The identity join carries the captured comm and the recognised program
+	// through to the UI (#78). `process_name` is the enriched display name, so
+	// without `raw_process` a session labelled `middlewared` gives the user no way
+	// back to the `asyncio_loop` they actually saw in `ps`.
+	let q = `SELECT s.*, i.raw_process, i.known_cause
+             FROM io_sessions s
+             LEFT JOIN attribution_identities i ON i.id = s.identity_id
+            WHERE s.started_at <= ? AND s.ended_at >= ?`;
 	const params: (number | string)[] = [opts.to, opts.from];
 	if (opts.pool) {
-		q += ' AND pool = ?';
+		q += ' AND s.pool = ?';
 		params.push(opts.pool);
 	}
-	q += ' ORDER BY started_at ASC';
+	q += ' ORDER BY s.started_at ASC';
 	return db.prepare(q).all(...params) as IoSessionRow[];
 }
 

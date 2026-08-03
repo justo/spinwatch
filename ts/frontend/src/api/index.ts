@@ -91,6 +91,10 @@ export type ActivitySession = {
 	sample_count: number;
 	active_seconds: number;
 	open: number; // 1 while live, 0 once finalized
+	// Joined from the session's attribution identity (#78). `process_name` is the
+	// enriched display name; `raw_process` is the comm as captured.
+	raw_process: string | null;
+	known_cause: string | null;
 };
 
 // Liveness state for the in-process poll loop (web → probe pipeline).

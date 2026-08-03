@@ -1,7 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import type { TimelineProcessEvent } from '@spinwatch/shared';
 import { makeScale } from './timeWindow';
-import { layoutProcessBars, processLaneCount, summarizeCluster, MAX_PROCESS_LANES, MIN_BAR_PX } from './processLayout';
+import {
+	layoutProcessBars,
+	processLaneCount,
+	summarizeCluster,
+	processLabel,
+	MAX_PROCESS_LANES,
+	MIN_BAR_PX,
+} from './processLayout';
 
 const win = { start: 0, end: 1000 };
 const scale = makeScale(win, 1000); // 1 time unit = 1px, so pixels read as times
@@ -11,6 +18,8 @@ const ev = (id: number, startedAt: number, endedAt: number | null, over: Partial
 		id,
 		pool: 'tank',
 		process: 'foobar',
+		rawProcess: null,
+		knownCause: null,
 		containerName: null,
 		dataset: null,
 		startedAt,
@@ -102,10 +111,41 @@ describe('summarizeCluster', () => {
 		]);
 		expect(s.count).toBe(3);
 		expect(s.processes).toEqual([
-			{ name: 'smbd', count: 2 },
-			{ name: 'restic', count: 1 },
+			{ name: 'smbd', rawName: null, count: 2 },
+			{ name: 'restic', rawName: null, count: 1 },
 		]);
 		expect(s.reads).toBe(30);
 		expect(s.writes).toBe(6);
+	});
+
+	it('carries the captured comm when the group agrees on it', () => {
+		const s = summarizeCluster([
+			ev(1, 0, 1, { process: 'middlewared', rawProcess: 'asyncio_loop' }),
+			ev(2, 2, 3, { process: 'middlewared', rawProcess: 'asyncio_loop' }),
+		]);
+		expect(s.processes).toEqual([{ name: 'middlewared', rawName: 'asyncio_loop', count: 2 }]);
+	});
+
+	it('drops the comm when identities sharing a display name disagree', () => {
+		// An enriched `middlewared` beside one that reported that comm directly —
+		// claiming either raw name for the group would be a lie.
+		const s = summarizeCluster([
+			ev(1, 0, 1, { process: 'middlewared', rawProcess: 'asyncio_loop' }),
+			ev(2, 2, 3, { process: 'middlewared', rawProcess: null }),
+		]);
+		expect(s.processes).toEqual([{ name: 'middlewared', rawName: null, count: 2 }]);
+	});
+});
+
+describe('processLabel', () => {
+	it('appends the captured comm when it differs', () => {
+		expect(processLabel('middlewared', 'asyncio_loop')).toBe('middlewared (asyncio_loop)');
+	});
+
+	it('stays bare when there is nothing to add', () => {
+		expect(processLabel('smbd', null)).toBe('smbd');
+		expect(processLabel('smbd', undefined)).toBe('smbd');
+		// "smbd (smbd)" helps nobody.
+		expect(processLabel('smbd', 'smbd')).toBe('smbd');
 	});
 });

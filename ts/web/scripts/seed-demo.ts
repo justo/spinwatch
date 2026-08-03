@@ -10,7 +10,9 @@
 // Re-running recreates the target file from scratch. Refuses to touch the
 // production default path.
 import { existsSync, rmSync } from 'node:fs';
-import { openDb, registerDisk, insertState, insertWake, raiseAlert } from '../src/db/index';
+import { openDb, registerDisk, insertState, insertWake, raiseAlert, flushIoSessions } from '../src/db/index';
+import type { IoSession } from '../src/db/index';
+import type { IdentityFields } from '../src/db/identities';
 import { upsertConfig } from '../src/db/queries/config';
 import { runAlertRules } from '../src/poller/alerts/engine';
 import { upsertIdentity } from '../src/db/identities';
@@ -221,6 +223,66 @@ upsertConfig(db, {
 	kb_signature_fingerprint: signatureFingerprint,
 	kb_content_fingerprint: contentFingerprint,
 });
+
+// ── Continuous IO sessions (#84) ─────────────────────────────────────────────
+// Populates the timeline's process-activity track. `middlewared` is seeded under
+// its captured comm so the tooltip can show the renamed form (#78): the user
+// reads `middlewared` here but `asyncio_loop` in `ps`, and the tooltip is where
+// those two get reconciled.
+const identityOf = (
+	rawProcess: string,
+	process: string,
+	commandLine: string,
+	cause: string | null,
+): IdentityFields => ({
+	rawProcess,
+	commandLine,
+	parentProcess: 'init',
+	containerId: '',
+	containerName: '',
+	runtime: '',
+	userId: 0,
+	process,
+	samplePath: '/mnt/tank/demo',
+	knownCause: cause,
+	kbFingerprint: signatureFingerprint,
+});
+
+const MIDDLEWARED = identityOf(
+	'asyncio_loop',
+	'middlewared',
+	'/usr/bin/python3 /usr/local/bin/middlewared',
+	'truenas-middlewared',
+);
+const SMBD = identityOf('smbd', 'smbd', '/usr/sbin/smbd --foreground', 'samba-smbd');
+
+const ioSession = (identity: IdentityFields, startHoursAgo: number, durMin: number, reads: number): IoSession => {
+	const started = now - Math.round(startHoursAgo * H);
+	return {
+		id: null,
+		process_name: identity.process,
+		container_id: '',
+		container_name: '',
+		pool: 'tank',
+		dataset: 'tank/demo',
+		started_at: started,
+		ended_at: started + durMin * 60,
+		read_count: reads,
+		write_count: 0,
+		sample_count: Math.max(1, Math.round(durMin / 2)),
+		active_seconds: durMin * 60,
+		open: false,
+		identity,
+	};
+};
+
+const ioSessions: IoSession[] = [];
+// A tight run of middlewared polls — merges into a cluster bar at 24h zoom, which
+// is the shape the original report showed.
+for (let i = 0; i < 8; i++) ioSessions.push(ioSession(MIDDLEWARED, 6 - i * 0.12, 2, 11));
+// Spaced-out SMB activity, wide enough to stay individual bars.
+for (let i = 0; i < 4; i++) ioSessions.push(ioSession(SMBD, 20 - i * 4, 25, 340 + i * 60));
+flushIoSessions(db, ioSessions);
 
 // Backdate probe contact so the probe_unreachable rule trips, then run the
 // engine so the alert is raised the same way production would raise it (the
