@@ -1,9 +1,0 @@
-$kind: http-request
-url: "{{baseUrl}}/health"
-method: GET
-headers: {}
-body:
-  type: text
-  content: ""
-examples: ./.resources/Liveness check.resources/examples
-order: 3000
