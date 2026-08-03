@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite';
 import type { Tier } from '@spinwatch/hdddb';
 import type { AlertSeverity } from '@spinwatch/shared';
 import { runMigrations } from './migrations';
+import { upsertIdentity, type IdentityFields } from './identities';
 
 // Attribution data for a single process observed touching the pool around a
 // wake event.
@@ -24,6 +25,12 @@ export type WakeAttribution = {
 	detail?: string | null; // source-specific summary (txg bytes, journal line)
 	score?: number | null; // raw composite score behind the label
 	is_primary?: boolean; // chosen as the wake's primary cause
+	// Knowledge base (#78). The captured facts behind this attribution, so
+	// insertWake can resolve it to a row in attribution_identities — which is
+	// where the recognised cause lives, so a re-match updates one row instead of
+	// every attribution referencing it. Non-file causes (zfs, txg, journal) have
+	// no process identity and leave this unset.
+	identity?: IdentityFields;
 };
 
 export function openDb(path: string): Database {
@@ -194,10 +201,14 @@ export function insertWake(
         INSERT INTO wake_attributions
           (wake_event_id, process_name, pid, container_id, container_name, pool, source,
            read_count, write_count, first_event_at, last_event_at, confidence,
-           raw_process_name, enrichment_source, dataset, detail, score, is_primary)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           raw_process_name, enrichment_source, dataset, detail, score, is_primary,
+           identity_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
 			for (const a of payload.attributions) {
+				// File-derived attributions carry captured process facts; zfs/txg/journal
+				// causes do not, and stay identity-less.
+				const identityId = a.identity ? upsertIdentity(db, a.identity, wokenAt) : null;
 				stmt.run(
 					wakeEventId,
 					a.process_name,
@@ -217,6 +228,7 @@ export function insertWake(
 					a.detail ?? null,
 					a.score ?? null,
 					a.is_primary ? 1 : 0,
+					identityId,
 				);
 			}
 		}
@@ -317,13 +329,25 @@ export type IoSession = {
 	sample_count: number;
 	active_seconds: number;
 	open: boolean;
+	// Captured process facts behind this session, resolved to a row in
+	// attribution_identities on flush (#78).
+	identity?: IdentityFields;
 };
 
-// A persisted session as the read model returns it. `woke_disk` is not stored —
-// queryIoSessions derives it by joining the session to the wake attributions that
-// overlap it, so the timeline is told which session spun the pool up rather than
-// having to work it out from two unrelated lists.
-export type IoSessionRow = Omit<IoSession, 'id' | 'open'> & { id: number; open: number; woke_disk?: number };
+// A persisted session as the read model returns it. Neither `woke_disk` nor the
+// identity columns are stored on the row: queryIoSessions derives `woke_disk` by
+// joining the session to the wake attributions that overlap it, and joins
+// attribution_identities for the captured comm and recognised program (#78), so
+// the timeline gets both without working either out from unrelated lists.
+export type IoSessionRow = Omit<IoSession, 'id' | 'open' | 'identity'> & {
+	id: number;
+	open: number;
+	woke_disk?: number;
+	identity_id: number | null;
+	// Null for sessions written before identities existed, or when the join misses.
+	raw_process: string | null;
+	known_cause: string | null;
+};
 
 // flushIoSessions persists the given sessions in a single transaction: new
 // sessions (id === null) are INSERTed and their assigned id written back onto
@@ -336,8 +360,9 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
 		const insert = db.prepare(`
       INSERT INTO io_sessions
         (process_name, container_id, container_name, pool, dataset,
-         started_at, ended_at, read_count, write_count, sample_count, active_seconds, open)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         started_at, ended_at, read_count, write_count, sample_count, active_seconds, open,
+         identity_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 		const update = db.prepare(`
       UPDATE io_sessions SET
@@ -360,6 +385,7 @@ export function flushIoSessions(db: Database, sessions: IoSession[]): number {
 					s.sample_count,
 					s.active_seconds,
 					s.open ? 1 : 0,
+					s.identity ? upsertIdentity(db, s.identity, s.started_at) : null,
 				);
 				s.id = Number(r.lastInsertRowid);
 			} else {

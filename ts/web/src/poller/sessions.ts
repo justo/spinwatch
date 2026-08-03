@@ -123,6 +123,7 @@ export class SessionTable {
 			sample_count: 1,
 			active_seconds: this.activeContribution(g),
 			open: true,
+			identity: g.identity,
 		};
 	}
 

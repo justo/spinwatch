@@ -95,6 +95,10 @@ export type ActivitySession = {
 	// spun the pool up. Derived server-side by joining the session to the wake's
 	// primary attribution; absent on responses from an older web build.
 	woke_disk?: number;
+	// Joined from the session's attribution identity (#78). `process_name` is the
+	// enriched display name; `raw_process` is the comm as captured.
+	raw_process: string | null;
+	known_cause: string | null;
 };
 
 // Liveness state for the in-process poll loop (web → probe pipeline).
@@ -204,6 +208,34 @@ export type LogsPage = {
 	has_more: boolean;
 };
 
+// Post-upgrade knowledge-base digest (#78). `empty` is the render gate: on the
+// overwhelming majority of loads nothing changed and the card stays hidden.
+export type KbDigestBucket = {
+	identities: number;
+	events: number;
+};
+
+export type KbDigest = {
+	since: number;
+	initialImport: boolean;
+	runs: number;
+	lastRunAt: number | null;
+	identified: KbDigestBucket;
+	reattributed: KbDigestBucket;
+	lost: KbDigestBucket;
+	guidanceUpdated: { programs: number; events: number };
+	empty: boolean;
+};
+
+export type KbProgram = {
+	id: string;
+	label: string;
+	category: string;
+	expected: boolean;
+	advice: string;
+	docs_url: string | null;
+};
+
 export type SystemInfo = {
 	hostname: string;
 	os_version: string | null;
@@ -280,6 +312,9 @@ export const api = {
 		const q = new URLSearchParams(params as Record<string, string>).toString();
 		return request<ActivitySession[]>(`/api/activity${q ? '?' + q : ''}`);
 	},
+	getKbDigest: () => request<KbDigest>('/api/knowledge/digest'),
+	dismissKbDigest: () => request<{ ok: boolean }>('/api/knowledge/digest/dismiss', { method: 'POST' }),
+	getKbPrograms: () => request<{ fingerprint: string; programs: KbProgram[] }>('/api/knowledge/programs'),
 	getStats: () => request<Stats>('/api/stats'),
 	getWakeCauses: (range: string) => request<WakeCause[]>(`/api/stats/causes?range=${range}`),
 	getDaemonStatus: () => request<DaemonStatus>('/api/daemon'),

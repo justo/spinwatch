@@ -5,6 +5,7 @@
 // the window. Insertion order is preserved so the output is deterministic.
 
 import type { EnrichedEvent, AttributionGroup, PipelineContext } from '../pipeline';
+import { signatureFingerprint } from '../knowledge/registry';
 
 export function group(events: EnrichedEvent[], _ctx: PipelineContext): AttributionGroup[] {
 	const groups = new Map<string, AttributionGroup>();
@@ -33,6 +34,20 @@ export function group(events: EnrichedEvent[], _ctx: PipelineContext): Attributi
 				firstUnix: e.atUnix,
 				lastUnix: e.atUnix,
 				enrichmentSource: e.enrichmentSource,
+				knownCause: e.knownCause,
+				identity: {
+					rawProcess: e.rawProcess,
+					commandLine: e.commandLine,
+					parentProcess: e.parentProcess,
+					containerId: e.containerId,
+					containerName: e.containerName,
+					runtime: e.runtime,
+					userId: e.userId,
+					process,
+					samplePath: e.path,
+					knownCause: e.knownCause,
+					kbFingerprint: signatureFingerprint,
+				},
 			});
 		}
 	}
