@@ -21,7 +21,7 @@ export function probeContactIsFresh(ctx: AlertContext): boolean {
 // its job — the guard every rule that reads recorded data actually needs.
 //
 // Diagnostic mode (#33) is what forces the distinction. A probe that fails its
-// host checks keeps answering /health, so contact stays fresh, but it serves 503
+// host checks keeps answering /info, so contact stays fresh, but it serves 503
 // on /drives and the poll loop records nothing. Every timestamp then ages
 // exactly as it does during an outage — so a rule guarded only on freshness
 // would conclude the hardware is gone (drive_vanished), or that pools stopped

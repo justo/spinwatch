@@ -72,6 +72,56 @@ describe('ProcessActivityTrack', () => {
 		expect(tip).toHaveTextContent('middlewared (asyncio_loop)');
 	});
 
+	// The rim is what separates two bars a couple of pixels apart in one lane, and
+	// what gives a min-width dot an edge against the panel ink. Sub-pixel: it must
+	// stay a hairline, not read as a second colour.
+	it('outlines every bar with a hairline rim in its own hue', () => {
+		const { container } = renderTrack([ev(1, 0, 40), ev(2, 60, null)]);
+		const bars = [...container.querySelectorAll('[data-testid="process-bar"]')] as HTMLElement[];
+		expect(bars.map(b => b.style.borderWidth)).toEqual(['0.5px', '0.5px']);
+		expect(bars.map(b => b.style.borderColor)).toEqual(['var(--accent)', 'var(--accent-bright)']);
+	});
+
+	describe('the session that woke the pool', () => {
+		it('paints that bar orange and leaves the rest on the accent ramp', () => {
+			const { container } = renderTrack([ev(1, 0, 40, { wokeDisk: true }), ev(2, 60, 90)]);
+			const bars = [...container.querySelectorAll('[data-testid="process-bar"]')] as HTMLElement[];
+			expect(bars.map(b => b.style.backgroundColor)).toEqual(['var(--tier-wake-dim)', 'var(--accent-dim)']);
+			expect(bars.map(b => b.style.borderColor)).toEqual(['var(--tier-wake)', 'var(--accent)']);
+			expect(bars.map(b => b.hasAttribute('data-woke'))).toEqual([true, false]);
+		});
+
+		it('brightens a live waking session, as it does a live ordinary one', () => {
+			const { container } = renderTrack([ev(1, 60, null, { wokeDisk: true })]);
+			const bar = container.querySelector('[data-testid="process-bar"]') as HTMLElement;
+			expect(bar.style.backgroundColor).toBe('var(--tier-wake)');
+			expect(bar.style.borderColor).toBe('var(--tier-wake-bright)');
+		});
+
+		it('heads its tooltip WOKE DISK', () => {
+			const { container } = renderTrack([ev(1, 0, 40, { wokeDisk: true })]);
+			fireEvent.pointerEnter(container.querySelector('[data-testid="process-bar"]')!, { pointerType: 'mouse' });
+			expect(screen.getByTestId('process-tooltip')).toHaveTextContent('WOKE DISK');
+		});
+
+		it('leaves the header off a tooltip for a session that woke nothing', () => {
+			const { container } = renderTrack([ev(1, 0, 40)]);
+			fireEvent.pointerEnter(container.querySelector('[data-testid="process-bar"]')!, { pointerType: 'mouse' });
+			expect(screen.queryByTestId('woke-disk-header')).toBeNull();
+		});
+
+		// A cluster is one painted bar standing in for several sessions: if any of
+		// them did the waking, the bar has to say so — there is no other mark left.
+		it('carries the colour and the header into a cluster containing one', () => {
+			const { container } = renderTrack([ev(1, 10, 11), ev(2, 12, 13, { wokeDisk: true })]);
+			const bar = container.querySelector('[data-testid="process-bar"]') as HTMLElement;
+			expect(bar.getAttribute('data-cluster')).toBe('2');
+			expect(bar.style.backgroundColor).toBe('var(--tier-wake-dim)');
+			fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+			expect(screen.getByTestId('process-tooltip')).toHaveTextContent('WOKE DISK');
+		});
+	});
+
 	it('opens a bar-anchored tooltip on hover and closes it on leave', () => {
 		const { container } = renderTrack([ev(1, 0, 40, { containerName: 'pool2-app' })]);
 		const bar = container.querySelector('[data-testid="process-bar"]')!;

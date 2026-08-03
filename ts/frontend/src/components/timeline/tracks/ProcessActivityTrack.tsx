@@ -143,8 +143,10 @@ export function ProcessActivityTrack({
 						data-testid="process-bar"
 						data-process={cluster ? undefined : bar.items[0].process}
 						data-cluster={cluster ? bar.items.length : undefined}
+						data-woke={bar.woke ? '' : undefined}
 						title={
-							cluster ? `${bar.items.length} sessions` : processLabel(bar.items[0].process, bar.items[0].rawProcess)
+							(cluster ? `${bar.items.length} sessions` : processLabel(bar.items[0].process, bar.items[0].rawProcess)) +
+							(bar.woke ? ' · woke disk' : '')
 						}
 						onPointerEnter={onEnter(bar)}
 						onPointerLeave={onLeave}
@@ -160,8 +162,34 @@ export function ProcessActivityTrack({
 							// "several sessions" rather than one long run. The colour stays a
 							// theme token on `backgroundColor`; the hatch on top is a neutral
 							// SVG that just darkens it, since a data URI cannot read CSS vars.
-							backgroundColor: bar.open ? 'var(--accent)' : 'var(--accent-dim)',
+							//
+							// Orange marks the run that spun the pool up. It is the same bar,
+							// recoloured — the wake belongs to a process's IO, so it is said
+							// once, on that process's pill, not again as a separate mark.
+							backgroundColor: bar.woke
+								? bar.open
+									? 'var(--tier-wake)'
+									: 'var(--tier-wake-dim)'
+								: bar.open
+									? 'var(--accent)'
+									: 'var(--accent-dim)',
 							backgroundImage: cluster ? SHADE_HATCH : undefined,
+							// A hairline rim, one step brighter than the fill: enough to give a
+							// pill an edge against the panel ink and to keep two bars a couple of
+							// pixels apart in one lane readable as two, without reading as a
+							// second colour. Sub-pixel so it stays a hairline on a HiDPI screen.
+							// (Longhands, not the `border` shorthand: a shorthand carrying a CSS
+							// var is re-serialized wrong by happy-dom, so tests could not see the
+							// colour.) Global `box-sizing: border-box` means it costs no geometry.
+							borderWidth: 0.5,
+							borderStyle: 'solid',
+							borderColor: bar.woke
+								? bar.open
+									? 'var(--tier-wake-bright)'
+									: 'var(--tier-wake)'
+								: bar.open
+									? 'var(--accent-bright)'
+									: 'var(--accent)',
 							borderRadius: PROCESS_LANE_H / 2,
 							cursor: 'pointer',
 							overflow: 'hidden',
@@ -216,7 +244,9 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 				width: TIP_W,
 				pointerEvents: 'none',
 				background: 'var(--ink-1)',
-				border: '1px solid var(--accent)',
+				// The frame picks up the bar's own colour, so a tooltip opened over a
+				// crowded track is traceable back to the pill it belongs to.
+				border: `1px solid ${bar.woke ? 'var(--tier-wake)' : 'var(--accent)'}`,
 				borderRadius: 'var(--r-sm, 3px)',
 				padding: '7px 9px',
 				fontFamily: 'var(--font-mono)',
@@ -228,6 +258,16 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 				gap: 5,
 			}}
 		>
+			{/* Why this bar is orange, said in words. A cluster earns the header when
+			    any session folded into it did the waking. */}
+			{bar.woke && (
+				<div
+					data-testid="woke-disk-header"
+					style={{ fontSize: 8.5, fontWeight: 700, letterSpacing: '0.12em', color: 'var(--tier-wake)' }}
+				>
+					WOKE DISK
+				</div>
+			)}
 			{summary ? (
 				<>
 					<div style={{ color: 'var(--accent)', fontWeight: 600 }}>{summary.count} sessions</div>

@@ -360,6 +360,39 @@ export const migrations: Migration[] = [
 	},
 	{
 		id: 15,
+		name: 'index for the io_session ↔ wake attribution join',
+		// queryIoSessions asks, per session, whether a primary wake attribution
+		// shares its identity and overlaps its span (the `woke_disk` flag). Without
+		// this the EXISTS scans wake_attributions once per session row; the existing
+		// index is on wake_event_id, which that subquery never filters by.
+		up(db) {
+			db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_wake_attributions_identity
+        ON wake_attributions(pool, process_name, last_event_at)
+        WHERE is_primary = 1
+      `);
+		},
+	},
+	{
+		id: 16,
+		name: 'auth_state (session-signing secret that survives redeploys)',
+		// Internal auth material, generated on first boot and reused forever after,
+		// so sessions stay valid across restarts and container replacements without
+		// anyone having to set AUTH_SECRET by hand. Deliberately NOT in `config`:
+		// that table is served wholesale by GET /api/config and writable via PATCH,
+		// which would hand the cookie-signing secret to every API-key holder.
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS auth_state (
+          key        TEXT PRIMARY KEY,
+          value      TEXT NOT NULL,
+          updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+        )
+      `);
+		},
+	},
+	{
+		id: 17,
 		name: 'attribution identities (issue #78 knowledge base)',
 		// Normalises "who touched the pool" out of wake_attributions and io_sessions
 		// into one row per distinct identity, referenced by both.
@@ -417,7 +450,7 @@ export const migrations: Migration[] = [
 		},
 	},
 	{
-		id: 16,
+		id: 18,
 		name: 'knowledge-base re-attribution audit (issue #78)',
 		// A knowledge-base change silently rewrites the label on every historical
 		// row referencing a re-matched identity. These two tables are the record of
@@ -461,7 +494,7 @@ export const migrations: Migration[] = [
 		},
 	},
 	{
-		id: 17,
+		id: 19,
 		name: 'knowledge-base program content tracking (issue #78 digest)',
 		// Per-program hash of the *prose* — label, category, advice. Editing what we
 		// say about a program never changes what it matches, so it deliberately does

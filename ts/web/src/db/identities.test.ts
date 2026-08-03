@@ -204,24 +204,27 @@ describe('persistence wiring', () => {
 	});
 });
 
-describe('migration 15 backfill', () => {
-	// Builds a DB at migration 14, seeds legacy rows, then applies 15 — the real
-	// upgrade path for an existing install.
+describe('attribution-identities migration', () => {
+	// Builds a DB at the migration just before this one, seeds legacy rows, then
+	// applies it — the real upgrade path for an existing install.
+	//
+	// Looked up by name rather than by a hardcoded id: migration numbers shift
+	// whenever another branch lands one first, and that should not break a test
+	// about the backfill's behaviour.
+	const IDENTITY_MIGRATION = migrations.find(m => m.name.startsWith('attribution identities'))!;
+
 	function legacyDb(): Database {
 		const db = new Database(':memory:');
 		db.exec('PRAGMA foreign_keys = ON');
 		runMigrations(
 			db,
-			migrations.filter(m => m.id <= 14),
+			migrations.filter(m => m.id < IDENTITY_MIGRATION.id),
 		);
 		return db;
 	}
 
 	function applyFifteen(db: Database) {
-		runMigrations(
-			db,
-			migrations.filter(m => m.id === 15),
-		);
+		runMigrations(db, [IDENTITY_MIGRATION]);
 	}
 
 	test('maps existing rows onto identities and dedupes across tables', () => {

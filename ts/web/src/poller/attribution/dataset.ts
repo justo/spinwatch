@@ -1,6 +1,6 @@
 // Path → ZFS dataset resolution.
 //
-// The probe exposes a mountpoint→dataset table on /health (gathered from
+// The probe exposes a mountpoint→dataset table on /info (gathered from
 // `zfs mount -j`). Mapping an event's file path to its dataset is a longest-
 // prefix match: /mnt/tank/media/a.mkv under {/mnt/tank: tank, /mnt/tank/media:
 // tank/media} resolves to tank/media. Kept web-side per the minimal-probe design.

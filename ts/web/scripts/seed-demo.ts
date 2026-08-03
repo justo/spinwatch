@@ -1,8 +1,8 @@
 // Seed a demo SpinWatch database for local dev, screenshots, and manual QA —
 // no probe/NAS required. Populates two pools of drives with 24h of state
-// history + coverage, a spread of wake events (some attributed), and a couple of
-// alerts (one raised by the real rule engine, one imperative). Everything here
-// is fictional example data.
+// history + coverage, a spread of wake events (some attributed), IO sessions for
+// the process track, and a couple of alerts (one raised by the real rule engine,
+// one imperative). Everything here is fictional example data.
 //
 //   DB_PATH=./demo.db bun run scripts/seed-demo.ts    # (from ts/web)
 //   task web:seed                                      # writes ./demo.db
@@ -91,6 +91,9 @@ for (let i = 0; i < 26; i++) {
 			? [
 					{
 						process_name: 'php-fpm',
+						// container_id matters: the read model joins a wake to the IO session
+						// it caused on the full identity, not the process name alone.
+						container_id: 'c_nextcloud',
 						container_name: 'nextcloud',
 						pool: 'tank',
 						read_count: 0,
@@ -224,65 +227,86 @@ upsertConfig(db, {
 	kb_content_fingerprint: contentFingerprint,
 });
 
-// ── Continuous IO sessions (#84) ─────────────────────────────────────────────
-// Populates the timeline's process-activity track. `middlewared` is seeded under
-// its captured comm so the tooltip can show the renamed form (#78): the user
-// reads `middlewared` here but `asyncio_loop` in `ps`, and the tooltip is where
-// those two get reconciled.
-const identityOf = (
-	rawProcess: string,
-	process: string,
-	commandLine: string,
-	cause: string | null,
-): IdentityFields => ({
-	rawProcess,
-	commandLine,
-	parentProcess: 'init',
-	containerId: '',
-	containerName: '',
-	runtime: '',
-	userId: 0,
-	process,
-	samplePath: '/mnt/tank/demo',
-	knownCause: cause,
-	kbFingerprint: signatureFingerprint,
+// Continuous IO sessions (#84) for the timeline's PROCESS track. Some are timed
+// to straddle a wake instant above and carry the same identity the wake was
+// attributed to (php-fpm, smbd) — those are the runs that spun the pool up, and
+// the track paints them as such. The rest are ordinary activity on a pool that
+// was already awake, so the track has both to tell apart.
+// Sessions resolve to an attribution identity (#78) so the process track can
+// show the captured comm alongside the display name. `rawProcess` defaults to
+// the process name — only middlewared actually presents under a different comm.
+const ses = (
+	process_name: string,
+	container_name: string,
+	pool: string,
+	dataset: string | null,
+	started_at: number,
+	ended_at: number | null,
+	identity?: Partial<IdentityFields>,
+): IoSession => ({
+	id: null,
+	process_name,
+	container_id: container_name ? `c_${container_name}` : '',
+	container_name,
+	pool,
+	dataset,
+	started_at,
+	ended_at: ended_at ?? now,
+	read_count: 12,
+	write_count: 4,
+	sample_count: 6,
+	active_seconds: Math.round(((ended_at ?? now) - started_at) * 0.4),
+	open: ended_at === null,
+	identity: {
+		rawProcess: process_name,
+		commandLine: '',
+		parentProcess: 'init',
+		containerId: container_name ? `c_${container_name}` : '',
+		containerName: container_name,
+		runtime: container_name ? 'docker' : '',
+		userId: 0,
+		process: process_name,
+		samplePath: dataset ? `/mnt/${dataset}` : '/mnt/tank',
+		knownCause: null,
+		kbFingerprint: signatureFingerprint,
+		...identity,
+	},
 });
 
-const MIDDLEWARED = identityOf(
-	'asyncio_loop',
-	'middlewared',
-	'/usr/bin/python3 /usr/local/bin/middlewared',
-	'truenas-middlewared',
-);
-const SMBD = identityOf('smbd', 'smbd', '/usr/sbin/smbd --foreground', 'samba-smbd');
+const wakeSda = (i: number) => now - i * 1800; // matches the /dev/sda wakes above
+const wakeSdb = (i: number) => now - i * 4000 - 100; // matches the /dev/sdb wakes above
 
-const ioSession = (identity: IdentityFields, startHoursAgo: number, durMin: number, reads: number): IoSession => {
-	const started = now - Math.round(startHoursAgo * H);
-	return {
-		id: null,
-		process_name: identity.process,
-		container_id: '',
-		container_name: '',
-		pool: 'tank',
-		dataset: 'tank/demo',
-		started_at: started,
-		ended_at: started + durMin * 60,
-		read_count: reads,
-		write_count: 0,
-		sample_count: Math.max(1, Math.round(durMin / 2)),
-		active_seconds: durMin * 60,
-		open: false,
-		identity,
-	};
-};
-
-const ioSessions: IoSession[] = [];
-// A tight run of middlewared polls — merges into a cluster bar at 24h zoom, which
-// is the shape the original report showed.
-for (let i = 0; i < 8; i++) ioSessions.push(ioSession(MIDDLEWARED, 6 - i * 0.12, 2, 11));
-// Spaced-out SMB activity, wide enough to stay individual bars.
-for (let i = 0; i < 4; i++) ioSessions.push(ioSession(SMBD, 20 - i * 4, 25, 340 + i * 60));
-flushIoSessions(db, ioSessions);
+flushIoSessions(db, [
+	// Wakers: the attributed identity, running across the instant its wake was
+	// recorded at (the access precedes the detected spin-up).
+	ses('php-fpm', 'nextcloud', 'tank', 'tank/nextcloud', wakeSda(18) - 30, wakeSda(18) + 210),
+	ses('php-fpm', 'nextcloud', 'tank', 'tank/nextcloud', wakeSda(9) - 20, wakeSda(9) + 300),
+	ses('php-fpm', 'nextcloud', 'tank', 'tank/nextcloud', wakeSda(3) - 15, wakeSda(3) + 120),
+	ses('smbd', '', 'tank', 'tank/media', wakeSdb(3) - 40, wakeSdb(3) + 600),
+	// Ordinary activity on an already-awake pool — no wake attributed to these.
+	ses('plexmediaserver', 'media', 'tank', 'tank/media', now - 20 * H, now - 20 * H + 2400),
+	ses('postgres', 'db', 'tank', 'tank/db', now - 11 * H, now - 11 * H + 1800),
+	ses('restic', 'backup', 'backup', 'backup/snapshots', now - 7 * H, now - 7 * H + 5400),
+	ses('syncthing', 'syncthing', 'tank', 'tank/sync', now - 900, null), // live
+	// A run of middlewared polls, seeded under its real comm so the process
+	// tooltip shows "middlewared (asyncio_loop)" (#78). Tightly spaced so they
+	// merge into a cluster bar at 24h zoom — the shape the original report showed.
+	...Array.from({ length: 8 }, (_, i) =>
+		ses(
+			'middlewared',
+			'',
+			'tank',
+			'tank/demo',
+			now - Math.round((6 - i * 0.12) * H),
+			now - Math.round((6 - i * 0.12) * H) + 120,
+			{
+				rawProcess: 'asyncio_loop',
+				commandLine: '/usr/bin/python3 /usr/local/bin/middlewared',
+				knownCause: 'truenas-middlewared',
+			},
+		),
+	),
+]);
 
 // Backdate probe contact so the probe_unreachable rule trips, then run the
 // engine so the alert is raised the same way production would raise it (the

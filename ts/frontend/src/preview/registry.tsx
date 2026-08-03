@@ -39,11 +39,14 @@ const DTP_SEGMENTS: TimelineSegment[] = [
 	seg(1, null, 'active'),
 ];
 
-// Wake markers at a couple of the spin-ups above, varying confidence.
+// Wakes at a few of the spin-ups above, varying confidence. Each is attributed to
+// an identity that owns an IO session below, so the process track paints those
+// sessions orange — the fixture has to exercise the attribution, not just carry
+// wake rows nothing can match.
 const DTP_WAKES: TimelineWakeEvent[] = [
-	{ at: DTP_NOW - 20 * HOUR, waker: 'foobar', confidence: 'high' },
-	{ at: DTP_NOW - 5.5 * HOUR, waker: 'pool2-app', confidence: 'medium' },
-	{ at: DTP_NOW - 1 * HOUR, waker: 'syncthing', confidence: 'low' },
+	{ at: DTP_NOW - 20 * HOUR, waker: 'rsync', confidence: 'high' },
+	{ at: DTP_NOW - 5.5 * HOUR, waker: 'backup', confidence: 'medium' }, // by container name
+	{ at: DTP_NOW - 1 * HOUR, waker: 'syncthing', confidence: 'low' }, // the live session
 ];
 
 // Pool-grained IO sessions feeding the activity sparkline + process track. A few
@@ -54,6 +57,7 @@ const proc = (
 	toH: number | null,
 	process: string,
 	container: string | null,
+	wokeDisk = false,
 	rawProcess: string | null = null,
 ): TimelineProcessEvent => ({
 	id,
@@ -69,15 +73,18 @@ const proc = (
 	readCount: id * 137,
 	writeCount: id * 19,
 	open: toH === null,
+	wokeDisk,
 });
+// `wokeDisk` is served by the API (queryIoSessions joins the session to the wake
+// it caused); the fixture states it directly, matching the wakes above.
 const DTP_ACTIVITY: TimelineProcessEvent[] = [
-	proc(1, 20, 19.4, 'rsync', null),
+	proc(1, 20, 19.4, 'rsync', null, true),
 	proc(2, 19.6, 19, 'smbd', 'pool2-app'),
 	// Renamed by the knowledge base — the preview should show both the display
 	// name and the comm the host actually reports (#78).
-	proc(3, 6, 5.3, 'middlewared', null, 'asyncio_loop'),
-	proc(4, 5.6, 4.8, 'zfs-recv', 'backup'),
-	proc(5, 1, null, 'syncthing', 'syncthing'),
+	proc(3, 6, 5.3, 'middlewared', null, false, 'asyncio_loop'),
+	proc(4, 5.6, 4.8, 'zfs-recv', 'backup', true),
+	proc(5, 1, null, 'syncthing', 'syncthing', true),
 ];
 
 const DTP_GROUP = 'preview';
@@ -121,8 +128,8 @@ const DTP_SEGMENTS_B: TimelineSegment[] = [
 	seg(2, null, 'idle'),
 ];
 const DTP_WAKES_B: TimelineWakeEvent[] = [
-	{ at: DTP_NOW - 16 * HOUR, waker: 'pool2-app', confidence: 'high' },
-	{ at: DTP_NOW - 7.5 * HOUR, waker: 'cron', confidence: 'low' },
+	{ at: DTP_NOW - 16 * HOUR, waker: 'restic', confidence: 'high' },
+	{ at: DTP_NOW - 7.5 * HOUR, waker: 'db', confidence: 'low' }, // by container name
 ];
 const procB = (
 	id: number,
@@ -130,6 +137,7 @@ const procB = (
 	toH: number | null,
 	process: string,
 	container: string | null,
+	wokeDisk = false,
 	rawProcess: string | null = null,
 ): TimelineProcessEvent => ({
 	id,
@@ -145,10 +153,11 @@ const procB = (
 	readCount: id * 53,
 	writeCount: id * 11,
 	open: toH === null,
+	wokeDisk,
 });
 const DTP_ACTIVITY_B: TimelineProcessEvent[] = [
-	procB(11, 16, 15.4, 'restic', 'backup'),
-	procB(12, 8, 7.3, 'postgres', 'db'),
+	procB(11, 16, 15.4, 'restic', 'backup', true),
+	procB(12, 8, 7.3, 'postgres', 'db', true),
 	procB(13, 2, null, 'nextcloud', 'cloud'),
 ];
 

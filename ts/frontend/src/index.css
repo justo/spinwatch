@@ -41,7 +41,12 @@
 	--tier-asleep: #2e3d5c; /* spun down / standby (deep navy) */
 	--tier-asleep-ink: #9aadd0; /* readable text/dot over asleep rows */
 	--tier-nodata: #151e30;
-	--tier-wake: var(--accent-dim);
+	/* Wake orange — the IO session a spin-up was attributed to. Deliberately off
+	   the cyan power ramp, so "this is what woke the pool" is a colour you cannot
+	   mistake for another activity level. */
+	--tier-wake: #ff9d4d;
+	--tier-wake-dim: #c9762f; /* a closed session's fill */
+	--tier-wake-bright: #ffc08a; /* rim on a live one */
 	/* Diagonal no-data hatch. Deliberately an inline-SVG tile, NOT a
 	   repeating-linear-gradient: at hairline widths each engine's gradient
 	   rasterizer disagrees — Chrome smooths it, Firefox and Safari band and blur
@@ -1207,6 +1212,9 @@ a:focus-visible {
 	padding: 10px 0;
 	border-bottom: 1px dashed var(--ink-3);
 }
+.sw-key-row:last-child {
+	border-bottom: 0;
+}
 .sw-key-name {
 	font-size: 12px;
 	color: var(--fg-1);
@@ -1229,11 +1237,17 @@ a:focus-visible {
 .sw-key-form {
 	display: flex;
 	align-items: center;
+	flex-wrap: wrap;
 	gap: 10px;
 	padding-top: 14px;
 }
-.sw-key-name-input {
+/* .sw-input is the narrow, right-aligned numeric-settings field and is declared
+ * later in this file, so a bare .sw-key-* class loses to it on source order.
+ * These text fields opt out via the extra .sw-input in the selector. */
+.sw-input.sw-key-name-input {
 	width: 240px;
+	max-width: 100%;
+	box-sizing: border-box;
 	text-align: left;
 }
 .sw-key-reveal {
@@ -1253,10 +1267,12 @@ a:focus-visible {
 	align-items: center;
 	gap: 8px;
 }
-.sw-key-token {
+.sw-input.sw-key-token {
 	flex: 1;
-	text-align: left;
+	min-width: 0;
 	width: auto;
+	box-sizing: border-box;
+	text-align: left;
 }
 
 .sw-toggle {

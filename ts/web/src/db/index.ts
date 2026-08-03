@@ -334,12 +334,17 @@ export type IoSession = {
 	identity?: IdentityFields;
 };
 
+// A persisted session as the read model returns it. Neither `woke_disk` nor the
+// identity columns are stored on the row: queryIoSessions derives `woke_disk` by
+// joining the session to the wake attributions that overlap it, and joins
+// attribution_identities for the captured comm and recognised program (#78), so
+// the timeline gets both without working either out from unrelated lists.
 export type IoSessionRow = Omit<IoSession, 'id' | 'open' | 'identity'> & {
 	id: number;
 	open: number;
+	woke_disk?: number;
 	identity_id: number | null;
-	// Joined from attribution_identities by the timeline read model. Null for
-	// sessions written before identities existed, or when the join misses.
+	// Null for sessions written before identities existed, or when the join misses.
 	raw_process: string | null;
 	known_cause: string | null;
 };

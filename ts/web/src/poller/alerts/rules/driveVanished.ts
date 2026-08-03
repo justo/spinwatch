@@ -16,7 +16,7 @@ const MIN_GRACE_SECONDS = 150;
 // Two guards keep this from crying wolf:
 //   • Suppressed unless the probe is actually recording — during an outage
 //     *every* stamp goes stale, and so it does in diagnostic mode, where the
-//     probe answers /health but 503s /drives (#33). Those stories belong to
+//     probe answers /info but 503s /drives (#33). Those stories belong to
 //     probe_unreachable and probe_incompatible alone; freshness of contact is
 //     not enough to conclude a disk is gone. The first successful tick after
 //     recovery re-stamps the drives that are present, so anything still stale

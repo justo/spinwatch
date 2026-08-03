@@ -12,11 +12,11 @@ bun run src/index.ts   # needs DB_PATH; PROBE_SOCKET must be set or poll loop is
 | `src/poller/probe-client.ts` | HTTP client for the probe (Unix socket or TCP) |
 | `src/poller/state-machine.ts` | normalizePowerMode, isSleep, per-device last-state tracker |
 | `src/poller/attribution/` | Staged pipeline: `pipeline.ts` (driver) → `stages/` (normalize·enrich·group·score·selectPrimary) · `enrichers/` (registry + one file per enricher) · `causes/` (non-file causes: `zfs.ts`·`txg.ts`·`journal.ts`) · `dataset.ts` (path→dataset) |
-| `src/poller/loop.ts` | Poll loop — fetch /health (stamps `probe_last_contact`), then /drives, registerDisk, detect transitions, insertWake, SSE. Contact is stamped from **/health, not /drives**: a probe in diagnostic mode answers /health and 503s /drives, so stamping from /drives would fire `probe_unreachable` (wrong) and suppress `probe_incompatible` (right). `waitForProbe` polls /health for the same reason |
+| `src/poller/loop.ts` | Poll loop — fetch /info (stamps `probe_last_contact`), then /drives, registerDisk, detect transitions, insertWake, SSE. Contact is stamped from **/info, not /drives**: a probe in diagnostic mode answers /info and 503s /drives, so stamping from /drives would fire `probe_unreachable` (wrong) and suppress `probe_incompatible` (right). /info rather than /health since #88 — /health is now a bare 200 with no compat verdict. `waitForProbe` still polls /health: readiness is just "answering", and that route is unauthenticated so it cannot fail on credentials |
 | `src/db/index.ts` | SQLite helpers — openMemoryDb() for tests, openDb() for prod (both run migrations) |
 | `src/db/schema.sql` | Frozen v1 baseline (migration 001) — disks keyed by serial, pool_memberships time-bounded |
 | `src/db/migrations.ts` | Ordered, idempotent boot migrations. Add schema changes here as new entries — never edit schema.sql |
-| `src/db/queries/` | Read-model query layer for the browser API (`disks·events·stats·timeline·config·daemon·debug·apiKeys`). Routes call these — no SQL inline in route files. `apiKeys.ts` also mints/hashes/verifies DB-backed API tokens |
+| `src/db/queries/` | Read-model query layer for the browser API (`disks·events·stats·timeline·config·daemon·debug·apiKeys·authState`). Routes call these — no SQL inline in route files. `apiKeys.ts` also mints/hashes/verifies DB-backed API tokens; `authState.ts` holds the persisted session-signing secret |
 | `src/routes/api/` | Browser-facing REST + SSE, split per domain. `index.ts` composes the modules and preserves `apiRoutes(db, stream, probe)`; one file per domain (`disks·timeline·events·stats·config·keys·system·control·logs·debug·stream`) |
 | `src/routes/middleware/` | Cross-cutting Hono middleware: `range.ts` (from/to window, default 24h) and `errors.ts` (JSON error handler) |
 | `src/probe-logs.ts` | Probe log-file parsing/pagination shared by `/probe/logs` and its download |
@@ -34,7 +34,8 @@ bun run src/index.ts   # needs DB_PATH; PROBE_SOCKET must be set or poll loop is
 | `AUTH_USERNAME` | — | Login user. Auth is enforced only when this + a password/token are set |
 | `AUTH_PASSWORD` | — | Plaintext password, argon2-hashed at startup |
 | `AUTH_PASSWORD_HASH` | — | Pre-hashed argon2 password (alternative to `AUTH_PASSWORD`) |
-| `AUTH_SECRET` | random | HMAC secret for session cookies; random-per-boot if unset (restart logs out) |
+| `AUTH_SECRET` | DB-persisted | HMAC secret for session cookies. Unset → generated once and stored in `auth_state` (survives restarts/redeploys); random-per-boot only when there's no DB |
+| `AUTH_SESSION_TTL_DAYS` | `30` | Session cookie lifetime in days (clamped 1–365) |
 | `API_TOKEN` | — | Static bearer token (`Authorization: Bearer` / `X-API-Key`) for scripts |
 | `AUTH_COOKIE_SECURE` | `false` | Set `true` to mark the session cookie Secure (HTTPS) |
 

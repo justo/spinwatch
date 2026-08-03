@@ -115,7 +115,7 @@ func getJSON(t *testing.T, c *http.Client, path string, into any) int {
 	return resp.StatusCode
 }
 
-// A probe whose host checks out serves normally, and says so on /health.
+// A probe whose host checks out serves normally, and says so on /info.
 func TestServer_OverSocket_HealthyHostServesNormally(t *testing.T) {
 	hostsim.Install(t, hostsim.Options{Versions: hostsim.Default()})
 	report := preflight.Run(deps(nil))
@@ -124,18 +124,22 @@ func TestServer_OverSocket_HealthyHostServesNormally(t *testing.T) {
 	}
 	client := serveProbe(t, report, []string{"/dev/sda"})
 
-	var health struct {
-		OK     bool `json:"ok"`
+	// Liveness is a bare 200 with no body since #88.
+	if code := getJSON(t, client, "/health", nil); code != http.StatusOK {
+		t.Fatalf("/health = %d", code)
+	}
+
+	var info struct {
 		Compat struct {
 			OK   bool `json:"ok"`
 			Warn bool `json:"warn"`
 		} `json:"compat"`
 	}
-	if code := getJSON(t, client, "/health", &health); code != http.StatusOK {
-		t.Fatalf("/health = %d", code)
+	if code := getJSON(t, client, "/info", &info); code != http.StatusOK {
+		t.Fatalf("/info = %d", code)
 	}
-	if !health.OK || !health.Compat.OK || health.Compat.Warn {
-		t.Errorf("health = %+v, want all-clear", health)
+	if !info.Compat.OK || info.Compat.Warn {
+		t.Errorf("info = %+v, want all-clear", info)
 	}
 
 	// /drives goes all the way out to the fake smartctl and back.
@@ -172,18 +176,22 @@ func TestServer_OverSocket_OldHostEntersDiagnosticMode(t *testing.T) {
 	}
 	client := serveProbe(t, report, []string{"/dev/sda"})
 
-	// Liveness stays true; the verdict does not.
-	var health struct {
-		OK     bool `json:"ok"`
+	// Liveness stays up; the verdict does not.
+	if code := getJSON(t, client, "/health", nil); code != http.StatusOK {
+		t.Error("/health must stay 200 — an orchestrator would restart the container")
+	}
+
+	// /info keeps answering in diagnostic mode: the web poll loop stamps contact
+	// from it, so a 503 would read as "unreachable" instead of "incompatible".
+	var info struct {
 		Compat struct {
 			OK bool `json:"ok"`
 		} `json:"compat"`
 	}
-	getJSON(t, client, "/health", &health)
-	if !health.OK {
-		t.Error("/health ok must stay true — an orchestrator would restart the container")
+	if code := getJSON(t, client, "/info", &info); code != http.StatusOK {
+		t.Fatalf("/info = %d, want 200 in diagnostic mode", code)
 	}
-	if health.Compat.OK {
+	if info.Compat.OK {
 		t.Error("compat.ok should be false")
 	}
 

@@ -11,11 +11,10 @@ function fakeProbe(): ProbeClient {
 	return {
 		describe: () => 'fake',
 		drives: async () => [],
-		health: async () => ({
-			ok: true,
+		// /health is a bare 200 with no body (#88).
+		health: async () => {},
+		info: async () => ({
 			watch_paths: [],
-			event_buffer_size: 0,
-			event_buffer_capacity: 0,
 			monitored_devices: [],
 		}),
 		eventsQuery: async () => [],
@@ -60,11 +59,10 @@ describe('poller topology safety', () => {
 					serial: serial.current,
 				},
 			],
-			health: async () => ({
-				ok: true,
+			// /health is a bare 200 with no body (#88).
+			health: async () => {},
+			info: async () => ({
 				watch_paths: [],
-				event_buffer_size: 0,
-				event_buffer_capacity: 0,
 				monitored_devices: [],
 			}),
 			eventsQuery: async () => [],
@@ -128,11 +126,10 @@ describe('poller per-pool wake grouping (#23)', () => {
 				{ device: '/dev/sda', pool: 'tank', model: 'WD', state: state.current, serial: 'S-A' },
 				{ device: '/dev/sdb', pool: 'tank', model: 'WD', state: state.current, serial: 'S-B' },
 			],
-			health: async () => ({
-				ok: true,
+			// /health is a bare 200 with no body (#88).
+			health: async () => {},
+			info: async () => ({
 				watch_paths: [],
-				event_buffer_size: 0,
-				event_buffer_capacity: 0,
 				monitored_devices: [],
 			}),
 			eventsQuery: async () => [],
@@ -259,11 +256,10 @@ describe('poller wake attribution robustness', () => {
 		return {
 			describe: () => 'fake',
 			drives: async () => [{ device: '/dev/sda', pool: 'tank', model: 'WD', state: state.current, serial: 'S1' }],
-			health: async () => ({
-				ok: true,
+			// /health is a bare 200 with no body (#88).
+			health: async () => {},
+			info: async () => ({
 				watch_paths: ['/mnt/tank'],
-				event_buffer_size: 0,
-				event_buffer_capacity: 0,
 				monitored_devices: [],
 				mount_table: {},
 			}),
@@ -309,11 +305,10 @@ describe('poller wake attribution robustness', () => {
 				driveCalls++;
 				return [{ device: '/dev/sda', pool: 'tank', model: 'WD', state: state.current, serial: 'S1' }];
 			},
-			health: async () => ({
-				ok: true,
+			// /health is a bare 200 with no body (#88).
+			health: async () => {},
+			info: async () => ({
 				watch_paths: ['/mnt/tank'],
-				event_buffer_size: 0,
-				event_buffer_capacity: 0,
 				monitored_devices: [],
 				mount_table: {},
 			}),
@@ -353,7 +348,7 @@ describe('poller wake attribution robustness', () => {
 });
 
 describe('poller probe compatibility (#33)', () => {
-	// A probe in diagnostic mode: /health answers with compat.ok false,
+	// A probe in diagnostic mode: /info answers with compat.ok false,
 	// /diagnostics carries the detail, and every functional endpoint 503s.
 	function diagnosticModeProbe(counts: { drives: number; diagnostics: number }): ProbeClient {
 		return {
@@ -365,11 +360,10 @@ describe('poller probe compatibility (#33)', () => {
 			pools: async () => {
 				throw new Error('probe request failed: 503 unmet dependencies');
 			},
-			health: async () => ({
-				ok: true, // liveness — the probe is up, that's the whole point
+			// /health is a bare 200 with no body (#88).
+			health: async () => {},
+			info: async () => ({
 				watch_paths: [],
-				event_buffer_size: 0,
-				event_buffer_capacity: 0,
 				monitored_devices: [],
 				compat: { ok: false, warn: false },
 			}),
@@ -412,7 +406,7 @@ describe('poller probe compatibility (#33)', () => {
 		expect(JSON.parse(cfg('probe_compat_checks')!)).toHaveLength(1);
 		expect(counts.diagnostics).toBeGreaterThan(0);
 
-		// Contact must be stamped from /health, not /drives. Without this the
+		// Contact must be stamped from /info, not /drives. Without this the
 		// probe looks unreachable, probe_unreachable fires (wrong diagnosis) and
 		// probe_incompatible is suppressed (right one) — exactly inverted.
 		const contact = parseInt(cfg('probe_last_contact')!, 10);
@@ -433,11 +427,10 @@ describe('poller probe compatibility (#33)', () => {
 				return [];
 			},
 			pools: async () => [],
-			health: async () => ({
-				ok: true,
+			// /health is a bare 200 with no body (#88).
+			health: async () => {},
+			info: async () => ({
 				watch_paths: [],
-				event_buffer_size: 0,
-				event_buffer_capacity: 0,
 				monitored_devices: [],
 				compat: { ok: true, warn: true },
 			}),
@@ -481,11 +474,10 @@ describe('poller probe compatibility (#33)', () => {
 				return [];
 			},
 			pools: async () => [],
-			health: async () => ({
-				ok: true,
+			// /health is a bare 200 with no body (#88).
+			health: async () => {},
+			info: async () => ({
 				watch_paths: [],
-				event_buffer_size: 0,
-				event_buffer_capacity: 0,
 				monitored_devices: [],
 			}),
 			eventsQuery: async () => [],
@@ -511,11 +503,10 @@ describe('poller compat report caching (#33)', () => {
 			describe: () => 'fake',
 			drives: async () => [],
 			pools: async () => [],
-			health: async () => ({
-				ok: true,
+			// /health is a bare 200 with no body (#88).
+			health: async () => {},
+			info: async () => ({
 				watch_paths: [],
-				event_buffer_size: 0,
-				event_buffer_capacity: 0,
 				monitored_devices: [],
 				compat,
 			}),

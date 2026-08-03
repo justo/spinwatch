@@ -5,6 +5,7 @@ import { apiRoutes } from './routes/api';
 import { authRoutes } from './routes/auth';
 import { initAuth, authMiddleware } from './auth';
 import { verifyApiKey } from './db/queries/apiKeys';
+import { getOrCreateSessionSecret } from './db/queries/authState';
 import { EventStream } from './stream';
 import { probeClientFromEnv } from './poller/probe-client';
 import { startPoller } from './poller/loop';
@@ -40,7 +41,9 @@ if (probe) {
 	console.warn('PROBE_SOCKET / PROBE_TCP_URL not set — poll loop disabled (read-only mode)');
 }
 
-const auth = await initAuth();
+// Fall back to a DB-persisted signing secret when AUTH_SECRET isn't set, so
+// logins survive restarts and redeploys out of the box.
+const auth = await initAuth(process.env, { loadPersistedSecret: () => getOrCreateSessionSecret(db) });
 // Accept DB-backed API keys (minted from Settings) in addition to the static
 // API_TOKEN. Only consulted when auth is enabled — the middleware no-ops otherwise.
 auth.verifyApiKey = token => verifyApiKey(db, token);
