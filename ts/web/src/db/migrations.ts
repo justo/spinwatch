@@ -511,9 +511,40 @@ export const migrations: Migration[] = [
         )
       `);
 			db.exec('CREATE INDEX IF NOT EXISTS idx_kb_program_content_updated ON kb_program_content(updated_at)');
-			// When the user last dismissed the digest. 0 means never — the digest
-			// itself suppresses the initial import, so this does not spam a new install.
-			db.exec("INSERT OR IGNORE INTO config (key, value, updated_at) VALUES ('kb_digest_seen_at', '0', unixepoch())");
+		},
+	},
+	{
+		id: 20,
+		name: 'kb_state (knowledge-base bookkeeping out of config)',
+		// The KB fingerprints and the digest-dismissal stamp are internal
+		// machinery, not settings. `config` is served wholesale by GET /api/config
+		// and takes arbitrary keys on PATCH, so leaving them there makes them
+		// user-writable — and writing the current signature fingerprint back would
+		// make needsRematch permanently false, silently freezing every label at its
+		// present verdict. Same reasoning as auth_state (#170).
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS kb_state (
+          key        TEXT PRIMARY KEY,
+          value      TEXT NOT NULL,
+          updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+        )
+      `);
+			// Carry across anything an earlier build of this feature wrote into
+			// config, then take the keys out of the user-facing surface.
+			const moves: [string, string][] = [
+				['kb_signature_fingerprint', 'signature_fingerprint'],
+				['kb_content_fingerprint', 'content_fingerprint'],
+				['kb_digest_seen_at', 'digest_seen_at'],
+			];
+			for (const [oldKey, newKey] of moves) {
+				db.prepare(
+					`INSERT INTO kb_state (key, value, updated_at)
+             SELECT ?, value, unixepoch() FROM config WHERE key = ?
+             ON CONFLICT(key) DO NOTHING`,
+				).run(newKey, oldKey);
+				db.prepare('DELETE FROM config WHERE key = ?').run(oldKey);
+			}
 		},
 	},
 ];

@@ -19,14 +19,10 @@
 
 import type { Database } from 'bun:sqlite';
 import type { IdentityRow } from '../../../db/identities';
-import { getConfig } from '../../../db';
-import { upsertConfig } from '../../../db/queries/config';
+import { getKbState, setKbState, KB_SIGNATURE_FINGERPRINT, KB_CONTENT_FINGERPRINT } from '../../../db/queries/kbState';
 import { knowledgeIndex, signatureFingerprint, contentFingerprint, programs, programContentHash } from './registry';
 import { Matcher } from './match';
 import type { Match } from './types';
-
-export const SIGNATURE_FINGERPRINT_KEY = 'kb_signature_fingerprint';
-export const CONTENT_FINGERPRINT_KEY = 'kb_content_fingerprint';
 
 // Keyset pagination, not a repeated `WHERE kb_fingerprint IS NOT ?` scan: that
 // predicate cannot use an index, so each chunk would rescan the rows already
@@ -51,7 +47,7 @@ export function rematchIdentities(
 ): BackfillResult {
 	const now = opts.now ?? Math.floor(Date.now() / 1000);
 	const chunk = opts.chunkSize ?? CHUNK;
-	const stored = getConfig(db)[SIGNATURE_FINGERPRINT_KEY] ?? null;
+	const stored = getKbState(db, KB_SIGNATURE_FINGERPRINT);
 
 	const runId = Number(
 		db
@@ -124,9 +120,9 @@ export function rematchIdentities(
 		'UPDATE kb_backfill_runs SET finished_at = ?, identities_evaluated = ?, identities_changed = ? WHERE id = ?',
 	).run(now, evaluated, changed, runId);
 
-	upsertConfig(db, {
-		[SIGNATURE_FINGERPRINT_KEY]: signatureFingerprint,
-		[CONTENT_FINGERPRINT_KEY]: contentFingerprint,
+	setKbState(db, {
+		[KB_SIGNATURE_FINGERPRINT]: signatureFingerprint,
+		[KB_CONTENT_FINGERPRINT]: contentFingerprint,
 	});
 
 	return { runId, evaluated, changed, fromFingerprint: stored, toFingerprint: signatureFingerprint };
@@ -172,14 +168,14 @@ function blastRadius(db: Database, identityId: number): number {
 // running build's. False on the overwhelming majority of boots, where this is
 // the entire cost of the feature.
 export function needsRematch(db: Database): boolean {
-	return (getConfig(db)[SIGNATURE_FINGERPRINT_KEY] ?? null) !== signatureFingerprint;
+	return getKbState(db, KB_SIGNATURE_FINGERPRINT) !== signatureFingerprint;
 }
 
 // contentChanged reports whether the prose (labels, categories, advice) moved
 // without any matching behaviour changing. Drives the "updated guidance" half of
 // the post-upgrade digest, and never triggers a re-match.
 export function contentChanged(db: Database): boolean {
-	return (getConfig(db)[CONTENT_FINGERPRINT_KEY] ?? null) !== contentFingerprint;
+	return getKbState(db, KB_CONTENT_FINGERPRINT) !== contentFingerprint;
 }
 
 // syncProgramContent records each program's prose hash, stamping updated_at only
@@ -228,7 +224,7 @@ export function runKbBackfillOnBoot(db: Database, log: Logger, now?: number): Ba
 	}
 	// Settled unconditionally: kb_program_content is the per-program record the
 	// digest reads, so this key is only a marker of which build last booted.
-	upsertConfig(db, { [CONTENT_FINGERPRINT_KEY]: contentFingerprint });
+	setKbState(db, { [KB_CONTENT_FINGERPRINT]: contentFingerprint });
 
 	if (!needsRematch(db)) return null;
 

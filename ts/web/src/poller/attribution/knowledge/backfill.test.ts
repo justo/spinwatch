@@ -2,15 +2,9 @@ import { describe, test, expect } from 'bun:test';
 import type { Database } from 'bun:sqlite';
 import { openMemoryDb } from '../../../db';
 import { upsertIdentity, getIdentity, type IdentityFields } from '../../../db/identities';
-import { upsertConfig } from '../../../db/queries/config';
-import {
-	rematchIdentities,
-	needsRematch,
-	contentChanged,
-	runKbBackfillOnBoot,
-	SIGNATURE_FINGERPRINT_KEY,
-	CONTENT_FINGERPRINT_KEY,
-} from './backfill';
+import { setKbState, getKbState, KB_SIGNATURE_FINGERPRINT, KB_CONTENT_FINGERPRINT } from '../../../db/queries/kbState';
+import { runMigrations, migrations } from '../../../db/migrations';
+import { rematchIdentities, needsRematch, contentChanged, runKbBackfillOnBoot } from './backfill';
 import { signatureFingerprint, contentFingerprint } from './registry';
 
 const NOOP_LOG = { info: () => {} };
@@ -203,15 +197,15 @@ describe('fingerprint gating', () => {
 
 	test('a matching stored fingerprint does not', () => {
 		const db = openMemoryDb();
-		upsertConfig(db, { [SIGNATURE_FINGERPRINT_KEY]: signatureFingerprint });
+		setKbState(db, { [KB_SIGNATURE_FINGERPRINT]: signatureFingerprint });
 		expect(needsRematch(db)).toBe(false);
 	});
 
 	test('prose changes are tracked independently of matching', () => {
 		const db = openMemoryDb();
-		upsertConfig(db, {
-			[SIGNATURE_FINGERPRINT_KEY]: signatureFingerprint,
-			[CONTENT_FINGERPRINT_KEY]: 'stale-prose',
+		setKbState(db, {
+			[KB_SIGNATURE_FINGERPRINT]: signatureFingerprint,
+			[KB_CONTENT_FINGERPRINT]: 'stale-prose',
 		});
 		// Signatures unchanged, so no re-match — but the guidance did move.
 		expect(needsRematch(db)).toBe(false);
@@ -220,9 +214,9 @@ describe('fingerprint gating', () => {
 
 	test('boot skips the work when nothing moved, and still settles prose', () => {
 		const db = openMemoryDb();
-		upsertConfig(db, {
-			[SIGNATURE_FINGERPRINT_KEY]: signatureFingerprint,
-			[CONTENT_FINGERPRINT_KEY]: 'stale-prose',
+		setKbState(db, {
+			[KB_SIGNATURE_FINGERPRINT]: signatureFingerprint,
+			[KB_CONTENT_FINGERPRINT]: 'stale-prose',
 		});
 		seedUnjudged(db, fields());
 
@@ -276,5 +270,48 @@ describe('fingerprint gating', () => {
 		expect(needsRematch(db)).toBe(false);
 		expect(contentChanged(db)).toBe(false);
 		expect(contentFingerprint).toMatch(/^[a-f0-9]{16}$/);
+	});
+});
+
+describe('kb_state isolation', () => {
+	// GET /api/config returns every config row and PATCH /api/config accepts
+	// arbitrary keys, so anything the KB stores there is user-writable. Writing
+	// the current signature fingerprint back would make needsRematch permanently
+	// false — every label frozen at its present verdict, silently, forever.
+	test('no knowledge-base bookkeeping leaks into config', () => {
+		const db = openMemoryDb();
+		seedUnjudged(db, fields());
+		runKbBackfillOnBoot(db, NOOP_LOG, 500);
+
+		const leaked = db.prepare("SELECT key FROM config WHERE key LIKE 'kb_%'").all() as { key: string }[];
+		expect(leaked).toEqual([]);
+	});
+
+	test('fingerprints round-trip through kb_state', () => {
+		const db = openMemoryDb();
+		runKbBackfillOnBoot(db, NOOP_LOG, 500);
+		expect(needsRematch(db)).toBe(false);
+		expect(contentChanged(db)).toBe(false);
+	});
+
+	test('the migration carries values over from config and clears them', () => {
+		// An install that ran an earlier build of this feature, when the keys still
+		// lived in config.
+		const db = openMemoryDb();
+		db.exec('DELETE FROM kb_state');
+		db.prepare(
+			"INSERT INTO config (key, value, updated_at) VALUES ('kb_signature_fingerprint', 'older', unixepoch())",
+		).run();
+		runMigrations(
+			db,
+			migrations.filter(m => m.name.startsWith('kb_state')),
+		);
+		// Already applied on this DB, so re-run it directly to exercise the move.
+		migrations.find(m => m.name.startsWith('kb_state'))!.up(db);
+
+		expect(getKbState(db, KB_SIGNATURE_FINGERPRINT)).toBe('older');
+		expect(db.prepare("SELECT COUNT(*) AS n FROM config WHERE key = 'kb_signature_fingerprint'").get()).toEqual({
+			n: 0,
+		});
 	});
 });

@@ -14,6 +14,7 @@ import { openDb, registerDisk, insertState, insertWake, raiseAlert, flushIoSessi
 import type { IoSession } from '../src/db/index';
 import type { IdentityFields } from '../src/db/identities';
 import { upsertConfig } from '../src/db/queries/config';
+import { setKbState, KB_SIGNATURE_FINGERPRINT, KB_CONTENT_FINGERPRINT } from '../src/db/queries/kbState';
 import { runAlertRules } from '../src/poller/alerts/engine';
 import { upsertIdentity } from '../src/db/identities';
 import {
@@ -222,9 +223,9 @@ for (const p of programs) {
 
 // Present as an install already running this build, so the boot re-match is the
 // no-op it would be in production and the seeded digest survives.
-upsertConfig(db, {
-	kb_signature_fingerprint: signatureFingerprint,
-	kb_content_fingerprint: contentFingerprint,
+setKbState(db, {
+	[KB_SIGNATURE_FINGERPRINT]: signatureFingerprint,
+	[KB_CONTENT_FINGERPRINT]: contentFingerprint,
 });
 
 // Continuous IO sessions (#84) for the timeline's PROCESS track. Some are timed

@@ -2,6 +2,7 @@ import { describe, test, expect } from 'bun:test';
 import type { Database } from 'bun:sqlite';
 import { openMemoryDb } from '../index';
 import { getKbDigest, dismissKbDigest } from './knowledge';
+import { getKbState, KB_DIGEST_SEEN_AT } from './kbState';
 
 // Audit rows are written by a backfill run; the digest only reads them, so the
 // fixtures here construct runs and transitions directly.
@@ -121,6 +122,17 @@ describe('getKbDigest', () => {
 		expect(digest.runs).toBe(2);
 		expect(digest.identified).toEqual({ identities: 2, events: 10 });
 		expect(digest.lastRunAt).toBe(200);
+	});
+
+	test('dismissal is stored as machinery, not as user-editable config', () => {
+		// config is returned wholesale by GET /api/config and takes arbitrary keys
+		// on PATCH. KB bookkeeping must not be reachable that way — see kb_state.
+		const db = openMemoryDb();
+		dismissKbDigest(db, 200);
+
+		expect(getKbState(db, KB_DIGEST_SEEN_AT)).toBe('200');
+		const leaked = db.prepare("SELECT COUNT(*) AS n FROM config WHERE key LIKE 'kb_%'").get() as { n: number };
+		expect(leaked.n).toBe(0);
 	});
 
 	test('changes before the dismissal point are excluded', () => {

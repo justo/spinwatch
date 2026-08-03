@@ -15,8 +15,7 @@
 //     tracked in kb_program_content. No re-match happens for these at all.
 
 import type { Database } from 'bun:sqlite';
-
-export const DIGEST_SEEN_KEY = 'kb_digest_seen_at';
+import { getDigestSeenAt, setKbState, KB_DIGEST_SEEN_AT } from './kbState';
 
 export type DigestBucket = {
 	identities: number;
@@ -41,14 +40,6 @@ export type KbDigest = {
 	empty: boolean;
 };
 
-function seenAt(db: Database): number {
-	const row = db.prepare('SELECT value FROM config WHERE key = ?').get(DIGEST_SEEN_KEY) as
-		| { value: string }
-		| undefined;
-	const n = row ? parseInt(row.value, 10) : 0;
-	return Number.isFinite(n) ? n : 0;
-}
-
 // bucket aggregates one transition class over the runs in range.
 function bucket(db: Database, since: number, predicate: string): DigestBucket {
 	const row = db
@@ -63,7 +54,7 @@ function bucket(db: Database, since: number, predicate: string): DigestBucket {
 }
 
 export function getKbDigest(db: Database): KbDigest {
-	const since = seenAt(db);
+	const since = getDigestSeenAt(db);
 
 	const runs = db
 		.prepare('SELECT COUNT(*) AS n, MAX(started_at) AS last FROM kb_backfill_runs WHERE started_at > ?')
@@ -124,8 +115,5 @@ export function getKbDigest(db: Database): KbDigest {
 // timestamp rather than by run id so a user who missed several deploys still
 // gets one combined digest instead of only the latest.
 export function dismissKbDigest(db: Database, now: number): void {
-	db.prepare(
-		`INSERT INTO config (key, value, updated_at) VALUES (?, ?, unixepoch())
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-	).run(DIGEST_SEEN_KEY, String(now));
+	setKbState(db, { [KB_DIGEST_SEEN_AT]: String(now) });
 }
