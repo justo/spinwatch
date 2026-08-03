@@ -6,7 +6,8 @@ import {
 	signSession,
 	setSessionCookie,
 	clearSessionCookie,
-	authenticate,
+	authenticateRequest,
+	renewSessionCookie,
 	createLoginRateLimiter,
 } from '../auth';
 
@@ -31,8 +32,11 @@ export function authRoutes(cfg: AuthConfig) {
 	// The frontend calls this on load to decide between the login page and app.
 	app.get('/status', async c => {
 		if (!cfg.enabled) return c.json({ enabled: false, authenticated: true, user: null });
-		const user = await authenticate(c, cfg);
-		return c.json({ enabled: true, authenticated: Boolean(user), user });
+		const auth = await authenticateRequest(c, cfg);
+		// The SPA calls this on every load, so it's the most reliable place to
+		// slide a long-lived session forward before it lapses.
+		await renewSessionCookie(c, cfg, auth);
+		return c.json({ enabled: true, authenticated: Boolean(auth), user: auth?.principal ?? null });
 	});
 
 	app.post('/login', async c => {

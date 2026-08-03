@@ -96,6 +96,59 @@ describe('auth enabled', () => {
 	});
 });
 
+describe('session lifetime', () => {
+	async function loginCookie(env: Record<string, string | undefined>) {
+		const app = await makeApp(env);
+		const res = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'hunter2' }));
+		const setCookie = res.headers.get('set-cookie')!;
+		return { app, setCookie, cookie: setCookie.split(';')[0]! };
+	}
+
+	test('defaults to a 30-day cookie', async () => {
+		const { setCookie } = await loginCookie(CREDS);
+		expect(setCookie).toContain(`Max-Age=${30 * 24 * 60 * 60}`);
+	});
+
+	test('AUTH_SESSION_TTL_DAYS overrides the default', async () => {
+		const { setCookie } = await loginCookie({ ...CREDS, AUTH_SESSION_TTL_DAYS: '90' });
+		expect(setCookie).toContain(`Max-Age=${90 * 24 * 60 * 60}`);
+	});
+
+	test('an unusable AUTH_SESSION_TTL_DAYS falls back to the default', async () => {
+		const { setCookie } = await loginCookie({ ...CREDS, AUTH_SESSION_TTL_DAYS: 'banana' });
+		expect(setCookie).toContain(`Max-Age=${30 * 24 * 60 * 60}`);
+	});
+
+	test('a session past its halfway mark is slid forward on any authenticated request', async () => {
+		// A cookie minted under a 1-day TTL has well under half of a 30-day life
+		// left — the same shape as an old cookie meeting the longer default.
+		const { cookie } = await loginCookie({ ...CREDS, AUTH_SESSION_TTL_DAYS: '1' });
+		const app = await makeApp({ ...CREDS, AUTH_SESSION_TTL_DAYS: '30' });
+
+		const res = await app.fetch(req('/api/secret', { headers: { cookie } }));
+		expect(res.status).toBe(200);
+		expect(res.headers.get('set-cookie')).toContain(`Max-Age=${30 * 24 * 60 * 60}`);
+
+		const status = await app.fetch(req('/api/auth/status', { headers: { cookie } }));
+		expect(status.headers.get('set-cookie')).toContain('sw_session=');
+		expect(await status.json()).toEqual({ enabled: true, authenticated: true, user: 'admin' });
+	});
+
+	test('a fresh session is not re-issued on every request', async () => {
+		const { app, cookie } = await loginCookie(CREDS);
+		const res = await app.fetch(req('/api/secret', { headers: { cookie } }));
+		expect(res.status).toBe(200);
+		expect(res.headers.get('set-cookie')).toBeNull();
+	});
+
+	test('token auth never sets a session cookie', async () => {
+		const app = await makeApp({ ...CREDS, API_TOKEN: 'dev-token-xyz' });
+		const res = await app.fetch(req('/api/secret', { headers: { authorization: 'Bearer dev-token-xyz' } }));
+		expect(res.status).toBe(200);
+		expect(res.headers.get('set-cookie')).toBeNull();
+	});
+});
+
 describe('API token', () => {
 	const env = { ...CREDS, API_TOKEN: 'dev-token-xyz' };
 

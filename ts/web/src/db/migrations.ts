@@ -357,6 +357,24 @@ export const migrations: Migration[] = [
 			}
 		},
 	},
+	{
+		id: 15,
+		name: 'auth_state (session-signing secret that survives redeploys)',
+		// Internal auth material, generated on first boot and reused forever after,
+		// so sessions stay valid across restarts and container replacements without
+		// anyone having to set AUTH_SECRET by hand. Deliberately NOT in `config`:
+		// that table is served wholesale by GET /api/config and writable via PATCH,
+		// which would hand the cookie-signing secret to every API-key holder.
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS auth_state (
+          key        TEXT PRIMARY KEY,
+          value      TEXT NOT NULL,
+          updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+        )
+      `);
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

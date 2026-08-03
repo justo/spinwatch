@@ -14,7 +14,8 @@ Two independent ways to authenticate:
    username/password and sets an `sw_session` cookie. The cookie is a *stateless*
    HMAC-signed token (`base64url(payload).base64url(signature)`), so there is no
    server-side session store. `EventSource` (the SSE stream) can't send custom
-   headers, so cookie auth is what makes the live stream work.
+   headers, so cookie auth is what makes the live stream work. See
+   [Session lifetime](#session-lifetime) for how long a login lasts.
 2. **API token** — sent as `Authorization: Bearer <token>` or
    `X-API-Key: <token>`. Meant for scripts and programmatic clients; it skips the
    login flow entirely, and wins over a cookie when both are present. Two flavours
@@ -44,6 +45,30 @@ the design-sync screenshot loop friction-free; production deploys set the env va
 order to render its own login page). Everything under `/api/*` except
 `/api/auth/*` requires authentication.
 
+## Session lifetime
+
+A login is meant to stick — this is a homelab dashboard, not a bank.
+
+- **30 days by default.** Set `AUTH_SESSION_TTL_DAYS` to change it (accepts
+  fractions, clamped to 1–365 days; an unparseable value logs a warning and
+  falls back to 30).
+- **Sliding expiry.** Once a session is past the halfway mark of its life, the
+  next authenticated request re-issues the cookie with a full TTL. The SPA hits
+  `/api/auth/status` on every load, so a browser that visits at least once a
+  fortnight never sees the login page again. Requests that authenticate with an
+  API token are untouched — tokens don't expire and never set a cookie.
+- **Survives restarts and redeploys.** The cookie is signed with a secret that,
+  when `AUTH_SECRET` is unset, is generated once and stored in the database
+  (`auth_state` table) on the data volume. Replacing the container, rebuilding
+  the image, or `task infra:deploy` all keep existing sessions valid. Setting
+  `AUTH_SECRET` overrides the stored secret and takes precedence; only a
+  deployment with neither (no DB at all) falls back to a random per-boot secret
+  that logs everyone out on restart.
+
+Changing `AUTH_SECRET`, wiping the database, or changing the username
+invalidates outstanding sessions — that (plus the logout button) is the way to
+kick a session out early, since there is no server-side session store to revoke.
+
 ## Configuration (TrueNAS / Docker)
 
 Set these as environment variables on the `web` container — the same place
@@ -54,7 +79,8 @@ TrueNAS app installs expose env config:
 | `AUTH_USERNAME` | Login username (required to enable auth) |
 | `AUTH_PASSWORD` | Plaintext password, hashed at startup |
 | `AUTH_PASSWORD_HASH` | Pre-hashed argon2 password (alternative to the above) |
-| `AUTH_SECRET` | Stable cookie-signing secret. If unset, a random one is generated each boot, so a restart invalidates existing sessions. Set it to keep people logged in across restarts. |
+| `AUTH_SECRET` | Cookie-signing secret. Optional — when unset, one is generated on first boot and persisted in the DB, so sessions already survive restarts and redeploys. Set it to pin the value (e.g. to share it across instances or to force a global logout by changing it). |
+| `AUTH_SESSION_TTL_DAYS` | How long a login lasts, in days (default `30`, max `365`) |
 | `API_TOKEN` | Static bearer token for scripts/automation |
 | `AUTH_COOKIE_SECURE` | `true` to mark the cookie `Secure` (serve over HTTPS) |
 
