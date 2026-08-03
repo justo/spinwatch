@@ -11,8 +11,7 @@ See [`docs/RELEASING.md`](docs/RELEASING.md) for how releases are cut.
 
 ### Changed
 
-- Browser sessions now last 30 days instead of 7, are slid forward on every
-  authenticated request once past their halfway mark, and survive restarts and
+- Browser sessions now last 30 days instead of 7, and survive restarts and
   redeploys without configuring `AUTH_SECRET` — the cookie-signing secret is
   generated once and persisted in the database. New `AUTH_SESSION_TTL_DAYS`
   env var tunes the lifetime.

@@ -52,11 +52,8 @@ A login is meant to stick — this is a homelab dashboard, not a bank.
 - **30 days by default.** Set `AUTH_SESSION_TTL_DAYS` to change it (accepts
   fractions, clamped to 1–365 days; an unparseable value logs a warning and
   falls back to 30).
-- **Sliding expiry.** Once a session is past the halfway mark of its life, the
-  next authenticated request re-issues the cookie with a full TTL. The SPA hits
-  `/api/auth/status` on every load, so a browser that visits at least once a
-  fortnight never sees the login page again. Requests that authenticate with an
-  API token are untouched — tokens don't expire and never set a cookie.
+- **Fixed expiry.** The clock starts at login and isn't extended by activity, so
+  a session ends 30 days after you signed in and you log in again.
 - **Survives restarts and redeploys.** The cookie is signed with a secret that,
   when `AUTH_SECRET` is unset, is generated once and stored in the database
   (`auth_state` table) on the data volume. Replacing the container, rebuilding

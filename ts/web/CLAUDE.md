@@ -35,7 +35,7 @@ bun run src/index.ts   # needs DB_PATH; PROBE_SOCKET must be set or poll loop is
 | `AUTH_PASSWORD` | — | Plaintext password, argon2-hashed at startup |
 | `AUTH_PASSWORD_HASH` | — | Pre-hashed argon2 password (alternative to `AUTH_PASSWORD`) |
 | `AUTH_SECRET` | DB-persisted | HMAC secret for session cookies. Unset → generated once and stored in `auth_state` (survives restarts/redeploys); random-per-boot only when there's no DB |
-| `AUTH_SESSION_TTL_DAYS` | `30` | Session cookie lifetime in days (clamped 1–365). Sessions slide forward past their halfway mark |
+| `AUTH_SESSION_TTL_DAYS` | `30` | Session cookie lifetime in days (clamped 1–365) |
 | `API_TOKEN` | — | Static bearer token (`Authorization: Bearer` / `X-API-Key`) for scripts |
 | `AUTH_COOKIE_SECURE` | `false` | Set `true` to mark the session cookie Secure (HTTPS) |
 

@@ -17,17 +17,15 @@
 // See docs/AUTH.md.
 //
 // Sessions are meant to be long-lived on a homelab box: the cookie lasts 30
-// days by default (AUTH_SESSION_TTL_DAYS), and every authenticated request
-// past the halfway mark slides it forward, so anyone using the app regularly
-// never gets logged out. Surviving a redeploy is a separate problem — that
-// needs a stable signing secret, which initAuth takes from AUTH_SECRET or,
-// failing that, from a secret persisted in the DB (see loadPersistedSecret).
+// days by default (AUTH_SESSION_TTL_DAYS), and it survives a redeploy because
+// the signing secret does — initAuth takes it from AUTH_SECRET or, failing
+// that, from a secret persisted in the DB (see loadPersistedSecret).
 
 import type { Context, Next } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 
 export const SESSION_COOKIE = 'sw_session';
-export const DEFAULT_SESSION_TTL_DAYS = 30;
+const DEFAULT_SESSION_TTL_DAYS = 30;
 const MAX_SESSION_TTL_DAYS = 365;
 
 export type AuthConfig = {
@@ -178,8 +176,8 @@ export async function signSession(cfg: AuthConfig, username: string): Promise<st
 	return `${body}.${sig}`;
 }
 
-// Verifies a session token and returns its payload, or null if invalid/expired.
-export async function verifySessionPayload(cfg: AuthConfig, token: string): Promise<SessionPayload | null> {
+// Verifies a session token and returns the username, or null if invalid/expired.
+export async function verifySession(cfg: AuthConfig, token: string): Promise<string | null> {
 	const dot = token.indexOf('.');
 	if (dot < 0) return null;
 	const body = token.slice(0, dot);
@@ -203,15 +201,10 @@ export async function verifySessionPayload(cfg: AuthConfig, token: string): Prom
 	try {
 		const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf-8')) as SessionPayload;
 		if (typeof payload.exp !== 'number' || payload.exp < Math.floor(Date.now() / 1000)) return null;
-		return typeof payload.sub === 'string' ? payload : null;
+		return typeof payload.sub === 'string' ? payload.sub : null;
 	} catch {
 		return null;
 	}
-}
-
-// Verifies a session token and returns the username, or null if invalid/expired.
-export async function verifySession(cfg: AuthConfig, token: string): Promise<string | null> {
-	return (await verifySessionPayload(cfg, token))?.sub ?? null;
 }
 
 export function setSessionCookie(c: Context, cfg: AuthConfig, token: string): void {
@@ -235,43 +228,19 @@ function bearerToken(c: Context): string | null {
 	return key ? key.trim() : null;
 }
 
-// How the request authenticated. `exp` is set only for cookie sessions, which
-// are the only credential that expires and therefore the only one to renew.
-export type AuthResult = { principal: string; via: 'token' | 'cookie'; exp?: number };
-
 // Resolves the current principal for a request, or null if unauthenticated.
 // A bearer/API-key token wins over the session cookie: the static API_TOKEN
 // first, then any DB-backed key.
-export async function authenticateRequest(c: Context, cfg: AuthConfig): Promise<AuthResult | null> {
+export async function authenticate(c: Context, cfg: AuthConfig): Promise<string | null> {
 	const token = bearerToken(c);
-	if (token && cfg.apiToken && timingSafeEqual(token, cfg.apiToken)) return { principal: 'api-token', via: 'token' };
+	if (token && cfg.apiToken && timingSafeEqual(token, cfg.apiToken)) return 'api-token';
 	if (token && cfg.verifyApiKey) {
 		const principal = cfg.verifyApiKey(token);
-		if (principal) return { principal, via: 'token' };
+		if (principal) return principal;
 	}
 	const cookie = getCookie(c, SESSION_COOKIE);
-	if (cookie) {
-		const payload = await verifySessionPayload(cfg, cookie);
-		if (payload) return { principal: payload.sub, via: 'cookie', exp: payload.exp };
-	}
+	if (cookie) return await verifySession(cfg, cookie);
 	return null;
-}
-
-// Convenience wrapper for callers that only need the principal.
-export async function authenticate(c: Context, cfg: AuthConfig): Promise<string | null> {
-	return (await authenticateRequest(c, cfg))?.principal ?? null;
-}
-
-// Slides a session cookie forward once it is past the halfway point of its
-// life, so a browser that keeps using the app never hits the expiry wall. Only
-// touches cookie sessions — API tokens don't expire. Call this AFTER the
-// handler has run so the Set-Cookie lands on the finalized response (Hono
-// rebuilds the response instance for header writes past that point).
-export async function renewSessionCookie(c: Context, cfg: AuthConfig, auth: AuthResult | null): Promise<void> {
-	if (!auth || auth.via !== 'cookie' || auth.exp === undefined) return;
-	const remaining = auth.exp - Math.floor(Date.now() / 1000);
-	if (remaining > cfg.sessionTtlSeconds / 2) return;
-	setSessionCookie(c, cfg, await signSession(cfg, auth.principal));
 }
 
 // Fixed-window brute-force limiter for the login endpoint, keyed by client.
@@ -320,9 +289,8 @@ export function createLoginRateLimiter({
 export function authMiddleware(cfg: AuthConfig) {
 	return async (c: Context, next: Next) => {
 		if (!cfg.enabled) return next();
-		const auth = await authenticateRequest(c, cfg);
-		if (!auth) return c.json({ error: 'unauthorized' }, 401);
-		await next();
-		await renewSessionCookie(c, cfg, auth);
+		const user = await authenticate(c, cfg);
+		if (!user) return c.json({ error: 'unauthorized' }, 401);
+		return next();
 	};
 }
