@@ -48,14 +48,19 @@ describe('knowledge base in the enrich stage', () => {
 	});
 
 	test('recognition without a displayName annotates but does not rename', () => {
-		const [g] = groupsOf([ev({ process: 'smbd', command_line: '/usr/sbin/smbd --foreground' })]);
-		expect(g!.knownCause).toBe('samba-smbd');
-		expect(g!.process_name).toBe('smbd');
+		// nfsd, not smbd: smbd declares a displayName to collapse its per-client
+		// children, so it no longer demonstrates the no-rename path.
+		const [g] = groupsOf([ev({ process: 'nfsd', command_line: '' })]);
+		expect(g!.knownCause).toBe('nfsd');
+		expect(g!.process_name).toBe('nfsd');
 		expect(g!.enrichmentSource).toBeNull();
 	});
 
 	test('nothing recognised leaves knownCause null', () => {
-		const [g] = groupsOf([ev({ process: 'rsync', command_line: 'rsync -a /mnt/tank/ /backup/' })]);
+		// Deliberately a program the registry does not claim. `rsync` used to
+		// stand in here and stopped being unrecognised the moment it got an
+		// entry, so prefer something with no plausible reason to gain one.
+		const [g] = groupsOf([ev({ process: 'mystery-daemon', command_line: '/opt/vendor/bin/mystery-daemon --serve' })]);
 		expect(g!.knownCause).toBeNull();
 	});
 });
@@ -105,5 +110,42 @@ describe('precedence against the existing enrichers', () => {
 		expect(g!.knownCause).toBeNull();
 		expect(g!.process_name).toBe('nextcloud');
 		expect(g!.enrichmentSource).toBe('container');
+	});
+});
+
+describe('Samba per-client children', () => {
+	// Samba bakes the client address into comm via prctl, so every connecting
+	// client would otherwise become its own identity — and one that exactly
+	// fills the 15-char comm looks kernel-truncated to the generic-name
+	// enricher, which then substitutes a token off the command line.
+	const shapes: [label: string, comm: string, cmdline: string][] = [
+		['short address passes through untruncated', 'smbd[10.0.0.5]', 'client [10.0.0.5]'],
+		['address truncated at the 15-char comm limit', 'smbd[192.168.1.', 'client [192.168.1.50]'],
+		['IPv6 client', 'smbd[fd00::1]', 'client [fd00::1]'],
+		['parent daemon', 'smbd', '/usr/sbin/smbd --foreground --no-process-group'],
+		['cleanup helper', 'smbd-cleanupd', 'cleanupd'],
+		['notify helper', 'smbd-notifyd', 'notifyd'],
+	];
+
+	for (const [label, comm, cmdline] of shapes) {
+		test(`${label} resolves to smbd`, () => {
+			const [g] = groupsOf([ev({ process: comm, command_line: cmdline })]);
+			expect(g!.knownCause).toBe('samba-smbd');
+			expect(g!.process_name).toBe('smbd');
+			// The raw comm survives for the detail panel, so nothing is lost.
+			expect(g!.rawProcess).toBe(comm);
+		});
+	}
+
+	test('clients on different addresses collapse into one identity', () => {
+		// The whole point: without the displayName these are distinct group keys,
+		// and a busy share would mint an identity row per client.
+		const groups = groupsOf([
+			ev({ process: 'smbd[10.0.0.5]', command_line: 'client [10.0.0.5]' }),
+			ev({ process: 'smbd[10.0.0.6]', command_line: 'client [10.0.0.6]' }),
+			ev({ process: 'smbd[192.168.1.', command_line: 'client [192.168.1.50]' }),
+		]);
+		expect(groups.length).toBe(1);
+		expect(groups[0]!.process_name).toBe('smbd');
 	});
 });

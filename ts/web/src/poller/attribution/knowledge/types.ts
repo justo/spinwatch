@@ -14,6 +14,34 @@
 // which is why anchored signatures are strongly preferred — see ./registry.
 export type StringMatch = string | string[] | RegExp;
 
+// Where a fact came from: a plain GitHub permalink. Documentation and
+// maintenance metadata — never match logic, and deliberately excluded from the
+// signature fingerprint (see SIGNATURE_MATCH_KEYS below).
+//
+// A string rather than a {repo, path, ref, line} object on purpose. The parts
+// only ever get reassembled into this URL, so structuring them buys a shape to
+// fill in and nothing that reads it. The one property worth enforcing — that
+// the ref is pinned — is a regex either way, and `sourceCitesPinnedRef` below
+// is what the registry test uses.
+//
+// Pinned means a tag or a commit sha, never a branch. TrueNAS tags every
+// component repo in lockstep with the release (`TS-25.10.5`,
+// `TS-26.0.0-BETA.2`), so one tag checks out the matching source across
+// middleware, samba, smartmontools and zfs alike. A branch permalink rots the
+// moment the branch moves; a tag does not.
+//
+// Programs whose functionality is split across files or repos simply list
+// several — `source` is an array everywhere it appears.
+export type SourceUrl = string;
+
+// Matches a github blob permalink whose ref is a TS- release tag or a commit
+// sha. Anything pointing at a branch fails, which is the whole point.
+const PINNED_BLOB_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/blob\/(TS-[\w.-]+|[0-9a-f]{7,40})\/\S+$/;
+
+export function sourceCitesPinnedRef(url: SourceUrl): boolean {
+	return PINNED_BLOB_URL.test(url);
+}
+
 // One recognition rule. Every field that is present must match (AND); absent
 // fields are not tested. A Program may declare several signatures (OR) for the
 // different shapes one program presents as.
@@ -32,7 +60,42 @@ export type Signature = {
 	// ./match. Use them sparingly.
 	path?: RegExp;
 	op?: 'read' | 'write';
+
+	// ── Metadata below this line. Never tested, never fingerprinted. ──
+
+	// Release tags this shape was actually read at, newest last. A signature
+	// with no entries here was written from inference rather than evidence.
+	//
+	// Matching is deliberately *not* gated on version: the probe does not know
+	// which TrueNAS release it is on, and an unknown version would turn into a
+	// miss — worse than a loose match, since recognition is the whole job. Two
+	// shapes of one program cannot collide anyway, because they differ in comm
+	// by construction. This field exists so that when a release ships we can
+	// find every signature that was only ever checked against an older one.
+	verifiedIn?: string[];
+	source?: SourceUrl[];
 };
+
+// The Signature keys that actually affect matching. The signature fingerprint
+// hashes *only* these, so adding a metadata field (a citation, a version note)
+// cannot trigger a pointless re-match of every stored identity — which is the
+// same reasoning that splits the two fingerprints in ./registry.
+//
+// An allowlist rather than a denylist on purpose: a new *matching* field is
+// inert until it is registered here, and a test in ./knowledge.test.ts proves
+// every key listed genuinely moves the fingerprint. The failure mode of
+// forgetting to add one is a signature change that does not trigger a backfill,
+// so treat this list as part of the definition of Signature.
+export const SIGNATURE_MATCH_KEYS = [
+	'process',
+	'commandLine',
+	'parentProcess',
+	'containerName',
+	'runtime',
+	'userId',
+	'path',
+	'op',
+] as const satisfies readonly (keyof Signature)[];
 
 // Broad grouping for the UI. Drives how an attribution is presented, not how
 // it is matched.
@@ -71,6 +134,10 @@ export type Program = {
 	expected: boolean;
 	advice: string;
 	docsUrl?: string;
+	// General references for the program as a whole — the daemon's entry point,
+	// its systemd unit. Per-signature `source` cites the specific fact a shape
+	// was derived from; this cites the program. Both are metadata only.
+	sources?: SourceUrl[];
 	// Tie-break only, when two programs match with equal specificity. Leave unset
 	// unless there is a genuine conflict; specificity resolves nearly everything.
 	priority?: number;

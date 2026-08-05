@@ -5,9 +5,17 @@
 // being tested either.
 
 import { describe, test, expect } from 'bun:test';
-import { programs, knowledgeIndex, signatureFingerprint, contentFingerprint, _internal } from './registry';
+import {
+	programs,
+	knowledgeIndex,
+	signatureFingerprint,
+	contentFingerprint,
+	programGroups,
+	groupOf,
+	_internal,
+} from './registry';
 import { matchWith } from './match';
-import { toMatchInput, type Program } from './types';
+import { toMatchInput, sourceCitesPinnedRef, SIGNATURE_MATCH_KEYS, type Program, type Signature } from './types';
 
 // The unanchored tier is scanned linearly for every event, so it is the one
 // thing that would turn a 500-program KB into a 500-rule scan. Keep it tiny.
@@ -120,5 +128,107 @@ describe('fingerprints', () => {
 	test('the real registry produces both', () => {
 		expect(signatureFingerprint).toMatch(/^[a-f0-9]{16}$/);
 		expect(contentFingerprint).toMatch(/^[a-f0-9]{16}$/);
+	});
+
+	// The allowlist is only trustworthy if every key on it demonstrably moves
+	// the fingerprint. A key that silently did not would mean a real signature
+	// edit shipping without the backfill that should follow it.
+	describe('SIGNATURE_MATCH_KEYS', () => {
+		const alternatives: { [K in (typeof SIGNATURE_MATCH_KEYS)[number]]: [Signature[K], Signature[K]] } = {
+			process: ['a', 'b'],
+			commandLine: [/alpha/, /beta/],
+			parentProcess: ['pa', 'pb'],
+			containerName: ['ca', 'cb'],
+			runtime: ['docker', 'podman'],
+			userId: [0, 1000],
+			path: [/\/mnt\/one/, /\/mnt\/two/],
+			op: ['read', 'write'],
+		};
+
+		for (const key of SIGNATURE_MATCH_KEYS) {
+			test(`${key} changes the signature fingerprint`, () => {
+				const [one, two] = alternatives[key];
+				const a: Program = { ...base, signatures: [{ [key]: one }] };
+				const b: Program = { ...base, signatures: [{ [key]: two }] };
+				expect(_internal.computeSignatureFingerprint([a])).not.toBe(_internal.computeSignatureFingerprint([b]));
+			});
+		}
+	});
+
+	test('signature metadata does not move the signature fingerprint', () => {
+		// Citations and version notes are documentation. Moving the fingerprint
+		// for them would re-match every stored identity for nothing.
+		const annotated: Program = {
+			...base,
+			signatures: [
+				{
+					process: 'x',
+					verifiedIn: ['TS-25.10.5', 'TS-26.0.0-BETA.2'],
+					source: ['https://github.com/truenas/middleware/blob/TS-25.10.5/src/main.py#L42'],
+				},
+			],
+		};
+		expect(_internal.computeSignatureFingerprint([annotated])).toBe(_internal.computeSignatureFingerprint([base]));
+	});
+
+	test('program-level sources do not move either fingerprint', () => {
+		const cited: Program = {
+			...base,
+			sources: ['https://github.com/truenas/samba/blob/TS-25.10.5/source3/smbd/server.c'],
+		};
+		expect(_internal.computeSignatureFingerprint([cited])).toBe(_internal.computeSignatureFingerprint([base]));
+		expect(_internal.computeContentFingerprint([cited])).toBe(_internal.computeContentFingerprint([base]));
+	});
+});
+
+describe('source citations', () => {
+	test('a release tag, a sha and a line anchor all count as pinned', () => {
+		const base = 'https://github.com/truenas/middleware/blob';
+		expect(sourceCitesPinnedRef(`${base}/TS-25.10.5/src/middlewared/middlewared/main.py#L1381`)).toBe(true);
+		expect(sourceCitesPinnedRef(`${base}/TS-26.0.0-BETA.2/src/middlewared/middlewared/utils/prctl.py`)).toBe(true);
+		expect(sourceCitesPinnedRef(`${base}/9fceb02d0ae598e95dc970b74767f19372d61af8/src/main.py`)).toBe(true);
+	});
+
+	test('a branch permalink is rejected', () => {
+		// The whole point: these rot the moment the branch moves.
+		const base = 'https://github.com/truenas/middleware/blob';
+		expect(sourceCitesPinnedRef(`${base}/master/src/middlewared/middlewared/main.py#L1381`)).toBe(false);
+		expect(sourceCitesPinnedRef(`${base}/NAS-137105-25.10-RC.1/src/main.py`)).toBe(false);
+	});
+
+	test('every citation in the registry pins its ref', () => {
+		const urls = programs.flatMap(p => [...(p.sources ?? []), ...p.signatures.flatMap(s => s.source ?? [])]);
+		// Guard against the assertion passing vacuously if citations get dropped.
+		expect(urls.length).toBeGreaterThan(0);
+		for (const url of urls) {
+			expect(sourceCitesPinnedRef(url)).toBe(true);
+		}
+	});
+
+	test('a signature carrying evidence names the release it was read at', () => {
+		for (const p of programs) {
+			for (const sig of p.signatures) {
+				if (sig.source?.length) expect(sig.verifiedIn?.length ?? 0).toBeGreaterThan(0);
+			}
+		}
+	});
+});
+
+describe('program taxonomy', () => {
+	test('every program belongs to exactly one group', () => {
+		const seen = new Map<string, string>();
+		for (const [group, list] of Object.entries(programGroups)) {
+			for (const p of list) {
+				expect(seen.has(p.id)).toBe(false);
+				seen.set(p.id, group);
+			}
+		}
+		expect(seen.size).toBe(programs.length);
+	});
+
+	test('groupOf resolves every registered program', () => {
+		for (const p of programs) {
+			expect(groupOf.get(p.id)).toBeDefined();
+		}
 	});
 });

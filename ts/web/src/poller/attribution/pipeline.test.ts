@@ -73,7 +73,10 @@ describe('buildAttributions (golden)', () => {
 				last_event_at: WAKE_UNIX - 1,
 				confidence: 'high', // last event 1s before wake
 				raw_process_name: 'smbd',
-				enrichment_source: null,
+				// The KB settles smbd's identity (it declares a displayName to
+				// collapse per-client children), so enrichment is attributed to
+				// recognition rather than left unset.
+				enrichment_source: 'knowledge',
 				dataset: null,
 				is_primary: false, // jellyfin touched the drive earlier
 			},
