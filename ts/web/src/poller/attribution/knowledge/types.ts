@@ -14,26 +14,32 @@
 // which is why anchored signatures are strongly preferred — see ./registry.
 export type StringMatch = string | string[] | RegExp;
 
-// Where a fact came from. Documentation and maintenance metadata — never match
-// logic, and deliberately excluded from the signature fingerprint (see
-// SIGNATURE_MATCH_KEYS below).
+// Where a fact came from: a plain GitHub permalink. Documentation and
+// maintenance metadata — never match logic, and deliberately excluded from the
+// signature fingerprint (see SIGNATURE_MATCH_KEYS below).
 //
-// `ref` must be a pinned tag or commit, never a branch: TrueNAS tags every
-// component repo in lockstep with the release (`TS-25.10.5`, `TS-26.0.0-BETA.2`),
-// so one string checks out the matching source across middleware, samba,
-// smartmontools, zfs and the rest. A branch permalink rots; a tag does not.
-export type SourceRef = {
-	repo: string; // 'truenas/middleware'
-	path: string; // 'src/middlewared/middlewared/main.py'
-	ref: string; // 'TS-25.10.5'
-	line?: number;
-};
+// A string rather than a {repo, path, ref, line} object on purpose. The parts
+// only ever get reassembled into this URL, so structuring them buys a shape to
+// fill in and nothing that reads it. The one property worth enforcing — that
+// the ref is pinned — is a regex either way, and `sourceCitesPinnedRef` below
+// is what the registry test uses.
+//
+// Pinned means a tag or a commit sha, never a branch. TrueNAS tags every
+// component repo in lockstep with the release (`TS-25.10.5`,
+// `TS-26.0.0-BETA.2`), so one tag checks out the matching source across
+// middleware, samba, smartmontools and zfs alike. A branch permalink rots the
+// moment the branch moves; a tag does not.
+//
+// Programs whose functionality is split across files or repos simply list
+// several — `source` is an array everywhere it appears.
+export type SourceUrl = string;
 
-// Renders a SourceRef as a GitHub permalink, for the identity detail panel and
-// for anyone auditing why a signature says what it says.
-export function sourceUrl(s: SourceRef): string {
-	const base = `https://github.com/${s.repo}/blob/${s.ref}/${s.path}`;
-	return s.line ? `${base}#L${s.line}` : base;
+// Matches a github blob permalink whose ref is a TS- release tag or a commit
+// sha. Anything pointing at a branch fails, which is the whole point.
+const PINNED_BLOB_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/blob\/(TS-[\w.-]+|[0-9a-f]{7,40})\/\S+$/;
+
+export function sourceCitesPinnedRef(url: SourceUrl): boolean {
+	return PINNED_BLOB_URL.test(url);
 }
 
 // One recognition rule. Every field that is present must match (AND); absent
@@ -67,7 +73,7 @@ export type Signature = {
 	// by construction. This field exists so that when a release ships we can
 	// find every signature that was only ever checked against an older one.
 	verifiedIn?: string[];
-	source?: SourceRef[];
+	source?: SourceUrl[];
 };
 
 // The Signature keys that actually affect matching. The signature fingerprint
@@ -131,7 +137,7 @@ export type Program = {
 	// General references for the program as a whole — the daemon's entry point,
 	// its systemd unit. Per-signature `source` cites the specific fact a shape
 	// was derived from; this cites the program. Both are metadata only.
-	sources?: SourceRef[];
+	sources?: SourceUrl[];
 	// Tie-break only, when two programs match with equal specificity. Leave unset
 	// unless there is a genuine conflict; specificity resolves nearly everything.
 	priority?: number;

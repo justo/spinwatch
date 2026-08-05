@@ -40,8 +40,10 @@ export const middlewared: Program = {
 		'misbehaving application. If it is keeping drives awake, the reporting and alert ' +
 		'intervals are the settings worth looking at.',
 	sources: [
-		{ repo: 'truenas/middleware', path: 'src/middlewared/middlewared/utils/prctl.py', ref: 'TS-26.0.0-BETA.2' },
-		{ repo: 'truenas/middleware', path: 'src/middlewared/debian/middlewared.service', ref: 'TS-25.10.5' },
+		// set_name / set_cmdline — how the rename and the argv rewrite work.
+		'https://github.com/truenas/middleware/blob/TS-26.0.0-BETA.2/src/middlewared/middlewared/utils/prctl.py',
+		// The shipped systemd unit, which is the cgroup anchor once #176 lands.
+		'https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/debian/middlewared.service',
 	],
 	signatures: [
 		// 25.x — the renamed asyncio thread, confirmed by the command line.
@@ -49,14 +51,7 @@ export const middlewared: Program = {
 			process: 'asyncio_loop',
 			commandLine: /middlewared/,
 			verifiedIn: ['TS-25.10.5'],
-			source: [
-				{
-					repo: 'truenas/middleware',
-					path: 'src/middlewared/middlewared/main.py',
-					ref: 'TS-25.10.5',
-					line: 1381,
-				},
-			],
+			source: ['https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/middlewared/main.py#L1381'],
 		},
 		// 25.x — same, confirmed by lineage instead: middlewared forks worker
 		// processes that inherit the thread name without always carrying a
@@ -70,14 +65,7 @@ export const middlewared: Program = {
 			process: 'middlewared',
 			commandLine: /^middlewared$/,
 			verifiedIn: ['TS-26.0.0-BETA.2'],
-			source: [
-				{
-					repo: 'truenas/middleware',
-					path: 'src/middlewared/middlewared/main.py',
-					ref: 'TS-26.0.0-BETA.2',
-					line: 1964,
-				},
-			],
+			source: ['https://github.com/truenas/middleware/blob/TS-26.0.0-BETA.2/src/middlewared/middlewared/main.py#L1964'],
 		},
 		// Presenting under its own name with no argv corroboration — an
 		// already-enriched row, or a shape neither train produces exactly. This

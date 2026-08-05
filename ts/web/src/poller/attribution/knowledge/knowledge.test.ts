@@ -15,7 +15,7 @@ import {
 	_internal,
 } from './registry';
 import { matchWith } from './match';
-import { toMatchInput, sourceUrl, SIGNATURE_MATCH_KEYS, type Program, type Signature } from './types';
+import { toMatchInput, sourceCitesPinnedRef, SIGNATURE_MATCH_KEYS, type Program, type Signature } from './types';
 
 // The unanchored tier is scanned linearly for every event, so it is the one
 // thing that would turn a 500-program KB into a 500-rule scan. Keep it tiny.
@@ -164,7 +164,7 @@ describe('fingerprints', () => {
 				{
 					process: 'x',
 					verifiedIn: ['TS-25.10.5', 'TS-26.0.0-BETA.2'],
-					source: [{ repo: 'truenas/middleware', path: 'src/main.py', ref: 'TS-25.10.5', line: 42 }],
+					source: ['https://github.com/truenas/middleware/blob/TS-25.10.5/src/main.py#L42'],
 				},
 			],
 		};
@@ -174,38 +174,42 @@ describe('fingerprints', () => {
 	test('program-level sources do not move either fingerprint', () => {
 		const cited: Program = {
 			...base,
-			sources: [{ repo: 'truenas/samba', path: 'source3/smbd/server.c', ref: 'TS-25.10.5' }],
+			sources: ['https://github.com/truenas/samba/blob/TS-25.10.5/source3/smbd/server.c'],
 		};
 		expect(_internal.computeSignatureFingerprint([cited])).toBe(_internal.computeSignatureFingerprint([base]));
 		expect(_internal.computeContentFingerprint([cited])).toBe(_internal.computeContentFingerprint([base]));
 	});
 });
 
-describe('source references', () => {
-	test('render as a pinned GitHub permalink', () => {
-		expect(
-			sourceUrl({
-				repo: 'truenas/middleware',
-				path: 'src/middlewared/middlewared/main.py',
-				ref: 'TS-25.10.5',
-				line: 1381,
-			}),
-		).toBe('https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/middlewared/main.py#L1381');
+describe('source citations', () => {
+	test('a release tag, a sha and a line anchor all count as pinned', () => {
+		const base = 'https://github.com/truenas/middleware/blob';
+		expect(sourceCitesPinnedRef(`${base}/TS-25.10.5/src/middlewared/middlewared/main.py#L1381`)).toBe(true);
+		expect(sourceCitesPinnedRef(`${base}/TS-26.0.0-BETA.2/src/middlewared/middlewared/utils/prctl.py`)).toBe(true);
+		expect(sourceCitesPinnedRef(`${base}/9fceb02d0ae598e95dc970b74767f19372d61af8/src/main.py`)).toBe(true);
 	});
 
-	test('omit the line anchor when there is no line', () => {
-		expect(sourceUrl({ repo: 'truenas/zfs', path: 'README.md', ref: 'TS-26.0.0-BETA.2' })).toBe(
-			'https://github.com/truenas/zfs/blob/TS-26.0.0-BETA.2/README.md',
-		);
+	test('a branch permalink is rejected', () => {
+		// The whole point: these rot the moment the branch moves.
+		const base = 'https://github.com/truenas/middleware/blob';
+		expect(sourceCitesPinnedRef(`${base}/master/src/middlewared/middlewared/main.py#L1381`)).toBe(false);
+		expect(sourceCitesPinnedRef(`${base}/NAS-137105-25.10-RC.1/src/main.py`)).toBe(false);
 	});
 
-	test('every citation pins a tag or sha rather than a branch', () => {
-		// A branch permalink rots the moment the branch moves. TrueNAS tags every
-		// component repo in lockstep, so there is always a pinned ref to use.
-		const refs = programs.flatMap(p => [...(p.sources ?? []), ...p.signatures.flatMap(s => s.source ?? [])]);
-		for (const ref of refs) {
-			expect(ref.ref).toMatch(/^(TS-|[0-9a-f]{7,40}$)/);
-			expect(ref.repo).toMatch(/^[\w.-]+\/[\w.-]+$/);
+	test('every citation in the registry pins its ref', () => {
+		const urls = programs.flatMap(p => [...(p.sources ?? []), ...p.signatures.flatMap(s => s.source ?? [])]);
+		// Guard against the assertion passing vacuously if citations get dropped.
+		expect(urls.length).toBeGreaterThan(0);
+		for (const url of urls) {
+			expect(sourceCitesPinnedRef(url)).toBe(true);
+		}
+	});
+
+	test('a signature carrying evidence names the release it was read at', () => {
+		for (const p of programs) {
+			for (const sig of p.signatures) {
+				if (sig.source?.length) expect(sig.verifiedIn?.length ?? 0).toBeGreaterThan(0);
+			}
 		}
 	});
 });
