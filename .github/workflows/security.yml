@@ -1,14 +1,24 @@
 name: Security
 
-# Dependency vulnerability scanning. Runs on PRs and pushes, plus a weekly
-# schedule so newly-disclosed advisories against unchanged dependencies still
-# surface.
+# Dependency vulnerability scanning.
+#
+# The schedule is the important trigger, not the PR one. Advisories are
+# published against dependencies nobody touched, so this check goes red with no
+# push involved — its result is a function of the date as much as of the code.
+# Daily rather than weekly so that surfaces on its own within a day, instead of
+# ambushing whichever unrelated PR happens to open first (which is exactly how
+# GHSA-rgw5-rvv9-x895 was found: a knowledge-base PR that changed no
+# dependencies at all).
+#
+# `develop` is the default and integration branch; `main` lags well behind it,
+# so scanning only `main` on push meant merges went unscanned until the next
+# scheduled run.
 on:
   push:
-    branches: [main]
+    branches: [develop, main]
   pull_request:
   schedule:
-    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+    - cron: "0 6 * * *" # daily 06:00 UTC
 
 permissions:
   contents: read
