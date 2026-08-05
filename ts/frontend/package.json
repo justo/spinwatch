@@ -10,8 +10,7 @@
 		"build:dev": "tsc -b && vite build --mode development --minify false --sourcemap",
 		"lint": "eslint .",
 		"preview": "vite preview",
-		"test:e2e": "playwright test",
-		"test:e2e:update": "playwright test --update-snapshots"
+		"test:e2e": "playwright test"
 	},
 	"dependencies": {
 		"@spinwatch/hdddb": "workspace:*",
