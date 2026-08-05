@@ -182,7 +182,19 @@ describe('getIdentityActivity', () => {
 });
 
 describe('getIdentityAudit', () => {
-	function audit(db: ReturnType<typeof openMemoryDb>, row: Record<string, unknown>): void {
+	type AuditRow = {
+		identity_id: number;
+		at: number;
+		run_id?: number | null;
+		kb_fingerprint?: string;
+		old_cause?: string | null;
+		new_cause?: string | null;
+		matched_signature?: number | null;
+		candidates?: string | null;
+		rows_affected?: number;
+	};
+
+	function audit(db: ReturnType<typeof openMemoryDb>, row: AuditRow): void {
 		db.prepare(
 			`INSERT INTO attribution_audit
          (run_id, identity_id, at, kb_fingerprint, old_cause, new_cause,
@@ -224,9 +236,9 @@ describe('getIdentityAudit', () => {
 
 		const trail = getIdentityAudit(db, id);
 		expect(trail.map(t => t.new_cause)).toEqual(['b', 'a']);
-		expect(trail[0].matched_signature).toBe(2);
-		expect(trail[0].trigger).toBeNull();
-		expect(trail[1].trigger).toBe('boot');
+		expect(trail[0]!.matched_signature).toBe(2);
+		expect(trail[0]!.trigger).toBeNull();
+		expect(trail[1]!.trigger).toBe('boot');
 	});
 
 	test('parses the candidates JSON', () => {
@@ -242,7 +254,7 @@ describe('getIdentityAudit', () => {
 			]),
 		});
 
-		expect(getIdentityAudit(db, id)[0].candidates).toEqual([
+		expect(getIdentityAudit(db, id)[0]!.candidates).toEqual([
 			{ id: 'a', specificity: 3 },
 			{ id: 'b', specificity: 1 },
 		]);
@@ -254,7 +266,7 @@ describe('getIdentityAudit', () => {
 		const db = openMemoryDb();
 		const id = upsertIdentity(db, fields(), NOW);
 		audit(db, { identity_id: id, at: NOW, new_cause: 'a', candidates: 'not json' });
-		expect(getIdentityAudit(db, id)[0].candidates).toEqual([]);
+		expect(getIdentityAudit(db, id)[0]!.candidates).toEqual([]);
 	});
 
 	test('another identity’s transitions are not returned', () => {
