@@ -41,8 +41,11 @@ describe('generic-name enricher', () => {
 	});
 
 	test('specific names pass through untouched', () => {
-		const [a] = buildAttributions([ev({ process: 'smbd', command_line: 'smbd -D' })], WAKE, 30, 'tank');
-		expect(a!.process_name).toBe('smbd');
+		// Must be a name the knowledge base does not claim: a recognised program
+		// is settled by the KB before the enricher chain runs, so it would report
+		// enrichment_source 'knowledge' rather than passing through.
+		const [a] = buildAttributions([ev({ process: 'postgres', command_line: 'postgres -D /data' })], WAKE, 30, 'tank');
+		expect(a!.process_name).toBe('postgres');
 		expect(a!.enrichment_source).toBeNull();
 	});
 });

@@ -28,6 +28,15 @@ import type { Program } from '../../types';
 export const smbd: Program = {
 	id: 'samba-smbd',
 	label: 'Samba (SMB file sharing)',
+	// Collapses every per-client child onto one name. Without it the client
+	// address leaks into the identity two different ways depending on how long
+	// the address is: a short one passes through as `smbd[10.0.0.5]`, giving a
+	// separate identity per client, while one that fills the 15-char comm is
+	// treated as kernel-truncated by the generic-name enricher, which then
+	// substitutes a token off the command line and yields `[192.168.1.50]`.
+	// Since the KB settles identity before that chain runs, naming it here
+	// fixes both. The address is not lost — it stays in the command line.
+	displayName: 'smbd',
 	category: 'client',
 	expected: true,
 	advice:
