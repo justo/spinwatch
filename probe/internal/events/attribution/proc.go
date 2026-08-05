@@ -38,12 +38,16 @@ func (p procReader) comm(pid int) string {
 	return strings.TrimSpace(string(data))
 }
 
-// commandLine returns the full argv joined by spaces. /proc/<pid>/cmdline is
-// NUL-separated with a trailing NUL; kernel threads have an empty cmdline.
-func (p procReader) commandLine(pid int) string {
+// args returns argv as separate elements. /proc/<pid>/cmdline is NUL-separated
+// with a trailing NUL; kernel threads have an empty cmdline.
+//
+// Kept separate from commandLine because argument boundaries are lost once the
+// slice is joined, and redaction needs them: "--password secret" is two
+// arguments, and only the second may be replaced.
+func (p procReader) args(pid int) []string {
 	data, err := os.ReadFile(p.file(pid, "cmdline"))
 	if err != nil || len(data) == 0 {
-		return ""
+		return nil
 	}
 	parts := bytes.Split(bytes.TrimRight(data, "\x00"), []byte{0})
 	args := make([]string, 0, len(parts))
@@ -52,7 +56,12 @@ func (p procReader) commandLine(pid int) string {
 			args = append(args, string(a))
 		}
 	}
-	return strings.Join(args, " ")
+	return args
+}
+
+// commandLine returns the full argv joined by spaces.
+func (p procReader) commandLine(pid int) string {
+	return strings.Join(p.args(pid), " ")
 }
 
 // parentPID extracts ppid (field 4) from /proc/<pid>/stat, returning 0 when
