@@ -1,9 +1,9 @@
 // Knowledge base — registry (#78).
 //
-// Adding a program is two lines here plus one file in ./programs. Imports are
-// explicit rather than globbed: the registry stays greppable, bundling stays
-// deterministic, and the array below is the single place to see everything the
-// KB knows.
+// Adding a program is one file under ./programs/<group>/ plus one line in that
+// group's barrel. Imports stay explicit rather than globbed: the registry stays
+// greppable and bundling stays deterministic. ./programs composes the groups —
+// see the comment there for why the taxonomy is by origin.
 //
 // Two fingerprints are derived from the registry, and the split matters:
 //
@@ -17,13 +17,13 @@
 //     post-upgrade digest.
 
 import { createHash } from 'node:crypto';
-import type { Program } from './types';
+import { SIGNATURE_MATCH_KEYS, type Program, type Signature } from './types';
 import { buildIndex, Matcher } from './match';
+import { allPrograms } from './programs';
 
-import { middlewared } from './programs/middlewared';
-import { smbd } from './programs/smbd';
+export { programGroups, groupOf, type ProgramGroup } from './programs';
 
-export const programs: Program[] = [middlewared, smbd];
+export const programs: Program[] = allPrograms;
 
 export const knowledgeIndex = buildIndex(programs);
 
@@ -60,8 +60,21 @@ function digest(parts: string[]): string {
 	return h.digest('hex').slice(0, 16);
 }
 
+// matchKeysOnly strips a signature down to the fields that actually decide a
+// match. Without it, hashing the whole object would make a citation edit or a
+// new `verifiedIn` tag look like a signature change and trigger a full
+// re-match of every stored identity — the same mistake the two-fingerprint
+// split above exists to avoid, reintroduced one level down.
+function matchKeysOnly(sig: Signature): Record<string, unknown> {
+	const out: Record<string, unknown> = {};
+	for (const key of SIGNATURE_MATCH_KEYS) {
+		if (sig[key] !== undefined) out[key] = sig[key];
+	}
+	return out;
+}
+
 function computeSignatureFingerprint(list: Program[]): string {
-	return digest(list.map(p => `${p.id}|${p.priority ?? 0}|${stable(p.signatures)}`));
+	return digest(list.map(p => `${p.id}|${p.priority ?? 0}|${stable(p.signatures.map(matchKeysOnly))}`));
 }
 
 // programContentHash is the per-program half of the content fingerprint. Stored

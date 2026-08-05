@@ -5,8 +5,13 @@
 // Deliberately broad and low-specificity, so that narrower programs (a macOS
 // Spotlight indexer writing .DS_Store over the same share, say) win on
 // specificity without either program referencing the other.
+//
+// No `source` or `verifiedIn` yet: this entry was written from inference, not
+// from reading github.com/truenas/samba. That absence is the signal — it is
+// what keeps this at the `documented`/`inferred` end of #175's confidence
+// tiers until the sharing batch cites the shipping source.
 
-import type { Program } from '../types';
+import type { Program } from '../../types';
 
 export const smbd: Program = {
 	id: 'samba-smbd',
