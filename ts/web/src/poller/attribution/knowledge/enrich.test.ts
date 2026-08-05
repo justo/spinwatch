@@ -55,7 +55,10 @@ describe('knowledge base in the enrich stage', () => {
 	});
 
 	test('nothing recognised leaves knownCause null', () => {
-		const [g] = groupsOf([ev({ process: 'rsync', command_line: 'rsync -a /mnt/tank/ /backup/' })]);
+		// Deliberately a program the registry does not claim. `rsync` used to
+		// stand in here and stopped being unrecognised the moment it got an
+		// entry, so prefer something with no plausible reason to gain one.
+		const [g] = groupsOf([ev({ process: 'mystery-daemon', command_line: '/opt/vendor/bin/mystery-daemon --serve' })]);
 		expect(g!.knownCause).toBeNull();
 	});
 });
