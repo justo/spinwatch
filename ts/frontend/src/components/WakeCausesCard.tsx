@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import type { WakeCause, AttributionSource } from '../api';
 import { Card } from './ui/Card';
+import { useStore } from '../store';
 
 // Tooltip text for the badge shown beside non-file wake causes.
 const SOURCE_TITLE: Record<AttributionSource, string> = {
@@ -23,6 +24,7 @@ const RANGE_LABELS: Record<RangeKey, string> = {
 export function WakeCausesCard() {
 	const [range, setRange] = useState<RangeKey>('24h');
 	const [data, setData] = useState<WakeCause[] | null>(null);
+	const openIdentity = useStore(s => s.openIdentity);
 
 	useEffect(() => {
 		let live = true;
@@ -81,9 +83,25 @@ export function WakeCausesCard() {
 							return (
 								<tr key={`${row.process}${row.source}`}>
 									<td style={{ paddingLeft: 14 }}>
-										<span className="sw-mono" style={{ fontSize: 11, color: 'var(--fg-1)' }}>
-											{row.process}
-										</span>
+										{/* A cause is grouped by process name, so it may cover several
+										    identities; the panel is told how many and qualifies itself.
+										    A cause with no identity at all — a ZFS or txg cause, or a
+										    pre-#78 wake — stays plain text rather than a dead control. */}
+										{row.identity_id === null ? (
+											<span className="sw-mono" style={{ fontSize: 11, color: 'var(--fg-1)' }}>
+												{row.process}
+											</span>
+										) : (
+											<button
+												type="button"
+												className="sw-linkish sw-mono"
+												style={{ fontSize: 11, color: 'var(--fg-1)' }}
+												title="Show process detail"
+												onClick={() => openIdentity(row.identity_id!, { siblingCount: row.identity_count })}
+											>
+												{row.process}
+											</button>
+										)}
 										{row.source !== 'file' && (
 											<span
 												title={SOURCE_TITLE[row.source]}

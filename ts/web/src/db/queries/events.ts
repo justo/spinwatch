@@ -17,7 +17,11 @@ const WAKE_SELECT = `
     wa.pid          AS waker_pid,
     wa.container_id, wa.container_name,
     wa.source       AS attribution_source,
-    wa.confidence   AS attribution_confidence
+    wa.confidence   AS attribution_confidence,
+    -- The identity behind the primary attribution, so the row opens the detail
+    -- panel (#171). Null on wakes recorded before identities existed, and on
+    -- non-file causes, which carry no captured /proc facts to normalise.
+    wa.identity_id  AS identity_id
   FROM wake_events we
   LEFT JOIN wake_attributions wa ON wa.id = (
     SELECT id FROM wake_attributions
@@ -71,7 +75,8 @@ export function listAttributions(db: Database, eventId: string | number): unknow
 		.prepare(`
     SELECT id, process_name, pid, container_id, container_name, pool, source,
            read_count, write_count, first_event_at, last_event_at, confidence,
-           raw_process_name, enrichment_source, dataset, detail, score, is_primary
+           raw_process_name, enrichment_source, dataset, detail, score, is_primary,
+           identity_id
     FROM wake_attributions
     WHERE wake_event_id = ?
     ORDER BY is_primary DESC,
