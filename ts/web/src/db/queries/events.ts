@@ -16,6 +16,9 @@ const WAKE_SELECT = `
     wa.process_name AS waker_process,
     wa.pid          AS waker_pid,
     wa.container_id, wa.container_name,
+    -- Container context (#172), joined from the identity: a container name of
+    -- ix-immich-pgvecto-1 says far less than "pgvecto, part of immich".
+    wi.container_image, wi.compose_project, wi.compose_service,
     wa.source       AS attribution_source,
     wa.confidence   AS attribution_confidence,
     -- The identity behind the primary attribution, so the row opens the detail
@@ -30,7 +33,8 @@ const WAKE_SELECT = `
              CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
              first_event_at ASC
     LIMIT 1
-  )`;
+  )
+  LEFT JOIN attribution_identities wi ON wi.id = wa.identity_id`;
 
 // Parse the aggregated member array into a real `disks` field on the response.
 function mapEvent(r: Record<string, unknown>) {
@@ -73,15 +77,18 @@ export function getWakeEvent(db: Database, id: string | number): unknown | null 
 export function listAttributions(db: Database, eventId: string | number): unknown[] {
 	return db
 		.prepare(`
-    SELECT id, process_name, pid, container_id, container_name, pool, source,
-           read_count, write_count, first_event_at, last_event_at, confidence,
-           raw_process_name, enrichment_source, dataset, detail, score, is_primary,
-           identity_id
-    FROM wake_attributions
-    WHERE wake_event_id = ?
-    ORDER BY is_primary DESC,
-             CASE confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
-             read_count + write_count DESC
+    SELECT wa.id, wa.process_name, wa.pid, wa.container_id, wa.container_name,
+           wa.pool, wa.source, wa.read_count, wa.write_count,
+           wa.first_event_at, wa.last_event_at, wa.confidence,
+           wa.raw_process_name, wa.enrichment_source, wa.dataset, wa.detail,
+           wa.score, wa.is_primary, wa.identity_id,
+           i.container_image, i.compose_project, i.compose_service
+    FROM wake_attributions wa
+    LEFT JOIN attribution_identities i ON i.id = wa.identity_id
+    WHERE wa.wake_event_id = ?
+    ORDER BY wa.is_primary DESC,
+             CASE wa.confidence WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
+             wa.read_count + wa.write_count DESC
   `)
 		.all(eventId);
 }

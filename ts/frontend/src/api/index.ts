@@ -47,6 +47,11 @@ export type WakeEvent = {
 	waker_process: string | null;
 	container_id: string | null;
 	container_name: string | null;
+	// Container context (#172), joined from the attribution's identity. Null
+	// outside a container or when the container is not compose-managed.
+	container_image: string | null;
+	compose_project: string | null;
+	compose_service: string | null;
 	attribution_source: AttributionSource | null;
 	attribution_confidence: 'high' | 'medium' | 'low' | 'unknown' | null;
 	// Identity behind the primary attribution (#171). Null on pre-identity wakes
@@ -60,6 +65,9 @@ export type WakeAttribution = {
 	pid: number | null;
 	container_id: string | null;
 	container_name: string | null;
+	container_image: string | null;
+	compose_project: string | null;
+	compose_service: string | null;
 	pool: string | null;
 	source: AttributionSource;
 	read_count: number;
@@ -105,6 +113,11 @@ export type ActivitySession = {
 	known_cause: string | null;
 	// Key for the identity detail panel (#171); null on pre-identity sessions.
 	identity_id: number | null;
+	// Container context (#172). Null on sessions written before identities
+	// existed; '' when the container is not compose-managed.
+	container_image: string | null;
+	compose_project: string | null;
+	compose_service: string | null;
 };
 
 // Liveness state for the in-process poll loop (web → probe pipeline).
@@ -259,6 +272,11 @@ export type Identity = {
 	parent_process: string;
 	container_id: string;
 	container_name: string;
+	// Container context (#172), resolved by the probe from the container's
+	// Docker inspect. '' outside a container, and for one not run by compose.
+	container_image: string;
+	compose_project: string;
+	compose_service: string;
 	runtime: string;
 	user_id: number | null;
 	sample_path: string; // representative, not exhaustive

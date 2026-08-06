@@ -210,9 +210,9 @@ func TestAttributor_Attribute_ContainerNameResolved(t *testing.T) {
 	}
 	// For a non-container process, ContainerID should be empty and resolver not called.
 	called := false
-	r := &mockResolver{onResolve: func(id string) string {
+	r := &mockResolver{onResolve: func(id string) ContainerInfo {
 		called = true
-		return "my-container"
+		return ContainerInfo{Name: "my-container"}
 	}}
 	a := NewAttributor(r)
 	a.Attribute(os.Getpid())
@@ -225,12 +225,12 @@ func TestAttributor_Attribute_ContainerNameResolved(t *testing.T) {
 // --- helpers ---
 
 type mockResolver struct {
-	onResolve func(string) string
+	onResolve func(string) ContainerInfo
 }
 
-func (m *mockResolver) Resolve(id string) string {
+func (m *mockResolver) Resolve(id string) ContainerInfo {
 	if m.onResolve != nil {
 		return m.onResolve(id)
 	}
-	return ""
+	return ContainerInfo{}
 }

@@ -32,6 +32,14 @@ export type IdentityFields = {
 	// Derived — stored on the row and refreshed, but not part of the hash.
 	process: string;
 	samplePath: string;
+	// Container context (#172). Derived rather than captured on purpose: all
+	// three are properties of the container id, which is already in the hash, so
+	// hashing them could only fork identities that are the same thing. Keeping
+	// them out means an upgrade to a probe that reports them fills the columns
+	// in on the existing rows instead of minting duplicates alongside them.
+	containerImage: string;
+	composeProject: string;
+	composeService: string;
 	knownCause: string | null;
 	// Which knowledge-base revision produced knownCause. Travels with the verdict
 	// rather than being imported here, so the db layer never has to reach up into
@@ -90,9 +98,20 @@ export function upsertIdentity(db: Database, f: IdentityFields, nowUnix: number)
 		db.prepare(
 			`UPDATE attribution_identities
          SET process = ?, sample_path = CASE WHEN sample_path = '' THEN ? ELSE sample_path END,
+             container_image = ?, compose_project = ?, compose_service = ?,
              known_cause = ?, kb_fingerprint = ?, last_seen = ?
        WHERE id = ?`,
-		).run(f.process, f.samplePath, f.knownCause, f.kbFingerprint, nowUnix, existing.id);
+		).run(
+			f.process,
+			f.samplePath,
+			f.containerImage,
+			f.composeProject,
+			f.composeService,
+			f.knownCause,
+			f.kbFingerprint,
+			nowUnix,
+			existing.id,
+		);
 		cache.set(hash, existing.id);
 		return existing.id;
 	}
@@ -101,9 +120,10 @@ export function upsertIdentity(db: Database, f: IdentityFields, nowUnix: number)
 		.prepare(
 			`INSERT INTO attribution_identities
          (identity_hash, raw_process, process, command_line, parent_process,
-          container_id, container_name, runtime, user_id, sample_path,
+          container_id, container_name, container_image, compose_project,
+          compose_service, runtime, user_id, sample_path,
           known_cause, kb_fingerprint, first_seen, last_seen)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		)
 		.run(
 			hash,
@@ -113,6 +133,9 @@ export function upsertIdentity(db: Database, f: IdentityFields, nowUnix: number)
 			f.parentProcess,
 			f.containerId,
 			f.containerName,
+			f.containerImage,
+			f.composeProject,
+			f.composeService,
 			f.runtime,
 			f.userId,
 			f.samplePath,
@@ -136,6 +159,9 @@ export type IdentityRow = {
 	parent_process: string;
 	container_id: string;
 	container_name: string;
+	container_image: string;
+	compose_project: string;
+	compose_service: string;
 	runtime: string;
 	user_id: number | null;
 	sample_path: string;

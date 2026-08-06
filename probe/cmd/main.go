@@ -74,12 +74,12 @@ func main() {
 	defer cancel()
 
 	dockerSocket := envOr("DOCKER_SOCKET", "/var/run/docker.sock")
-	var resolver attribution.NameResolver
+	var resolver attribution.ContainerResolver
 	if _, err := os.Stat(dockerSocket); err == nil {
 		resolver = attribution.NewResolver(dockerSocket, log)
-		log.Info("container name resolution enabled", "socket", dockerSocket)
+		log.Info("container resolution enabled", "socket", dockerSocket)
 	} else {
-		log.Info("container name resolution disabled — docker socket not found", "socket", dockerSocket)
+		log.Info("container resolution disabled — docker socket not found", "socket", dockerSocket)
 	}
 
 	// Preflight runs before anything touches a disk. If a core dependency is

@@ -30,6 +30,12 @@ export type ProbeEvent = {
 	user_id?: number;
 	cgroup_path?: string;
 	runtime?: string;
+	// Container context (#172) — image and compose identity, resolved by the
+	// probe from the same Docker inspect call as container_name. Absent on older
+	// probes, and on containers not managed by compose.
+	container_image?: string;
+	compose_project?: string;
+	compose_service?: string;
 };
 
 // One pool's zpool state, from GET /pools (#126). `health` is the state string

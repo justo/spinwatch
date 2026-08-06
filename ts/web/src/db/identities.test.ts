@@ -18,6 +18,9 @@ function fields(p: Partial<IdentityFields> = {}): IdentityFields {
 		parentProcess: 'init',
 		containerId: '',
 		containerName: '',
+		containerImage: '',
+		composeProject: '',
+		composeService: '',
 		runtime: '',
 		userId: 0,
 		process: 'middlewared',
@@ -227,6 +230,17 @@ describe('attribution-identities migration', () => {
 		runMigrations(db, [IDENTITY_MIGRATION]);
 	}
 
+	// The tests that then exercise the *live* write path need the columns every
+	// later migration added to the table, or they assert against a schema no
+	// running install has. Everything from the identity migration onward, so a
+	// future column arrives here without another edit.
+	function applyRest(db: Database) {
+		runMigrations(
+			db,
+			migrations.filter(m => m.id > IDENTITY_MIGRATION.id),
+		);
+	}
+
 	test('maps existing rows onto identities and dedupes across tables', () => {
 		const db = legacyDb();
 		db.exec("INSERT INTO wake_events (woken_at, pool) VALUES (100, 'tank')");
@@ -310,6 +324,7 @@ describe('attribution-identities migration', () => {
       VALUES (1, 'smbd', 'tank', 2, 'high', 0, 100, 100, 'smbd')
     `);
 		applyFifteen(db);
+		applyRest(db);
 		const before = countIdentities(db);
 
 		upsertIdentity(

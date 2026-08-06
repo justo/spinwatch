@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, type IdentityDetail } from '../api';
 import { useStore, selectSelectedIdentity } from '../store';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
+import { containerIdentityLabel } from '@spinwatch/shared';
 
 // Identity detail panel (#171) — the surface for everything SpinWatch captures
 // about one process and everything the knowledge base knows about it.
@@ -258,8 +259,17 @@ function Body({ detail, siblingCount, hour12 }: { detail: IdentityDetail; siblin
 				<Field label="uid" mono>
 					{i.user_id === null ? EMPTY : i.user_id}
 				</Field>
+				{/* The app and the role within it (#172), which is the readable form
+				    of a container name like ix-immich-pgvecto-1. The raw name is
+				    still shown below it — that is what matches `docker ps`. */}
+				<Field label="app" mono>
+					{orDash(containerIdentityLabel({ composeProject: i.compose_project, composeService: i.compose_service }))}
+				</Field>
 				<Field label="container" mono>
 					{orDash(i.container_name)}
+				</Field>
+				<Field label="image" mono>
+					{orDash(i.container_image)}
 				</Field>
 				<Field label="container id" mono>
 					{/* Truncated to the 12 chars every other surface shows, with the

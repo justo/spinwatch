@@ -3,7 +3,7 @@ import { useDaemonStatus } from '../hooks/useDaemonStatus';
 import { useSystemInfo } from '../hooks/useSystemInfo';
 import { useAuth } from '../hooks/useAuth';
 
-type IconName = 'dashboard' | 'drives' | 'timeline' | 'settings' | 'system' | 'logs' | 'debug';
+type IconName = 'dashboard' | 'drives' | 'timeline' | 'events' | 'settings' | 'system' | 'logs' | 'debug';
 
 interface NavEntry {
 	to: string;
@@ -23,6 +23,10 @@ const MAIN_NAV: NavEntry[] = [
 	{ to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
 	{ to: '/drives', label: 'Drives', icon: 'drives' },
 	{ to: '/timeline', label: 'Timeline', icon: 'timeline' },
+	// Next to Timeline: the same history, as a list of individual wakes rather
+	// than a picture. It had no entry at all, so the page was reachable only by
+	// drilling in from a drive or by typing the URL.
+	{ to: '/events', label: 'Events', icon: 'events' },
 	{ to: '/settings', label: 'Settings', icon: 'settings' },
 	{ to: '/system', label: 'System', icon: 'system' },
 ];
@@ -54,6 +58,9 @@ function NavIcon({ name }: { name: IconName }) {
 				</>
 			)}
 			{name === 'timeline' && <path d="M3 12 L7 12 L9 7 L12 17 L15 9 L17 12 L21 12" />}
+			{/* A wake is a spin-up: the bolt reads as "something woke a drive", and
+			    stays distinct from the log page's document. */}
+			{name === 'events' && <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />}
 			{name === 'settings' && (
 				<>
 					<circle cx="12" cy="12" r="3" />
