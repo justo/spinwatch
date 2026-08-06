@@ -28,8 +28,15 @@ import './timeline.css';
 import { SleepDriveButton } from './SleepDriveButton';
 
 export interface PoolTimelinePanelProps {
-	/** Pool name — the shared `activityByPool` + per-drive history key space. */
+	/**
+	 * Section key — the `activityByPool` lookup and this panel's hover id. For a real
+	 * pool that is its name; the Unknown bucket uses a sentinel that cannot be a ZFS
+	 * pool name, so a pool genuinely called "Unknown" can never share its activity or
+	 * its hover identity with the bucket.
+	 */
 	pool: string;
+	/** Heading text. Defaults to `pool`. */
+	label?: string;
 	/** Member disks of this pool (already filtered by the page). */
 	drives: Disk[];
 	/** Optional vdev type label (e.g. "raidz2") shown as a chip; omitted if absent. */
@@ -39,6 +46,17 @@ export interface PoolTimelinePanelProps {
 	now: number; // epoch ms
 	activePreset?: string | null;
 	defaultOpen?: boolean;
+	/**
+	 * False for the "Unknown" bucket — drives we monitor but can't associate with a
+	 * pool. They are not one pool, so there is no pool-level anything to draw:
+	 * folding unrelated disks into a single power band, or reporting one "asleep %"
+	 * across them, would state a relationship that doesn't exist. The card keeps its
+	 * per-disk rows, the shared window and every gesture; only the aggregate
+	 * readings (power band, PROCESSES/ACTIVITY, header stats) drop out. Those tracks
+	 * are pool-keyed at the source anyway — io_sessions are recorded per pool, so
+	 * there is never data behind them here.
+	 */
+	isPool?: boolean;
 }
 
 // Stable empty references so narrow store selectors don't return a fresh array
@@ -133,15 +151,19 @@ function TrackRow({
 // panel in the group.
 export function PoolTimelinePanel({
 	pool,
+	label,
 	drives,
 	type = null,
 	group,
 	now,
 	activePreset = '24h',
 	defaultOpen = false,
+	isPool = true,
 }: PoolTimelinePanelProps) {
 	const { hour12 } = useTimeFormat();
-	const [open, setOpen] = useState(defaultOpen);
+	// Collapsible like any other card, but it starts open: with no aggregate band,
+	// a collapsed Unknown card would have nothing in its body but the time axis.
+	const [open, setOpen] = useState(defaultOpen || !isPool);
 
 	// Narrow store subscriptions. `history`/`activityByPool[pool]` change only when
 	// data loads (stable across hover/zoom); the view edges are primitives so a hover
@@ -159,13 +181,18 @@ export function PoolTimelinePanel({
 		() => drives.map(d => ({ drive: d, key: driveKeyOf(d), hist: historyMap[driveKeyOf(d)] })),
 		[drives, historyMap],
 	);
+	// Empty for a non-pool card: there is no aggregate, and an empty list is what
+	// the crosshair readout and the stats below read as "nothing to say" rather
+	// than inventing a fleet state across unrelated disks.
 	const aggSegments = useMemo(
 		() =>
-			aggregatePoolSegments(
-				members.map(m => ({ segments: m.hist?.segments ?? [] })),
-				now,
-			),
-		[members, now],
+			isPool
+				? aggregatePoolSegments(
+						members.map(m => ({ segments: m.hist?.segments ?? [] })),
+						now,
+					)
+				: [],
+		[isPool, members, now],
 	);
 	const aggData = useMemo(() => ({ segments: aggSegments }), [aggSegments]);
 
@@ -186,11 +213,14 @@ export function PoolTimelinePanel({
 	// pan, jump-to-now). It is never auto-advanced on a `now` tick or a data refresh
 	// — doing so yanked the user's zoom/scroll out from under them. The now-marker
 	// still tracks live time, and the "live" control re-anchors on demand; data stays
-	// fresh via useDriveHistories without touching the window.
+	// fresh via useTimelineData without touching the window.
 
-	// Loading is the page's job (via useDriveHistories), not the panel's: the panel
+	// Loading is the page's job (via useTimelineData), not the panel's: the panel
 	// stays a pure read of the store so previews/tests can seed fixtures without a
 	// refetch clobbering them, mirroring how DriveTimelinePanel works.
+	//
+	// `now` is the page's `dataAsOf` — the instant the loaded data describes, not a
+	// free-running clock — so the marker below and the bands beside it always agree.
 
 	const [stackRef, stackWidth] = useResizeWidth<HTMLDivElement>();
 	const trackWidth = Math.max(1, stackWidth);
@@ -227,7 +257,21 @@ export function PoolTimelinePanel({
 		if (!layerEl) return;
 		return controller.registerLayer(layerEl);
 	}, [controller, layerEl]);
-	const setPan = useCallback((dx: number) => controller.setDragOffset(dx), [controller]);
+	// A claimed drag slides the bands under a stationary cursor via `--dtp-pan`,
+	// but the crosshair reads the *committed* window — so mid-drag its readout is
+	// off by the pan offset and the segment highlight it drives lands on the wrong
+	// band. You are panning, not inspecting: drop the crosshair for the duration and
+	// let the first move after release re-establish it.
+	const dragging = useRef(false);
+	const setPan = useCallback(
+		(dx: number) => {
+			controller.setDragOffset(dx);
+			const was = dragging.current;
+			dragging.current = dx !== 0;
+			if (dragging.current && !was) setView(group, { hoverTime: null, hoverOrigin: null });
+		},
+		[controller, group, setView],
+	);
 
 	// rAF-coalesced crosshair: one setView per frame regardless of mousemove rate.
 	const hoverFrame = useRef(0);
@@ -238,6 +282,7 @@ export function PoolTimelinePanel({
 			// A touch has no hover: driving the crosshair from it leaves a phantom line
 			// parked wherever the finger last was, on every panel in the group.
 			if (e.pointerType === 'touch') return;
+			if (dragging.current) return;
 			const rect = surface?.getBoundingClientRect();
 			if (!rect) return;
 			hoverX.current = e.clientX - rect.left;
@@ -290,7 +335,7 @@ export function PoolTimelinePanel({
 		return <div ref={wrapRef} aria-hidden style={{ height: placeholderH || 200 }} />;
 	}
 
-	const procH = processTrackHeight(activity);
+	const procH = processTrackHeight(activity, now);
 
 	return (
 		<div
@@ -306,6 +351,7 @@ export function PoolTimelinePanel({
 		>
 			{/* ── header (click to expand into per-disk sections) ── */}
 			<div
+				data-testid="panel-header"
 				onClick={() => setOpen(v => !v)}
 				style={{
 					padding: '9px 14px 8px',
@@ -317,35 +363,44 @@ export function PoolTimelinePanel({
 			>
 				<div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
 					<PoolCaret open={open} />
-					<span
-						style={{
-							width: 8,
-							height: 8,
-							borderRadius: '50%',
-							flexShrink: 0,
-							background: paletteFor(curState).text,
-							boxShadow: curState === 'active' ? '0 0 6px var(--accent)' : 'none',
-							animation: curState === 'active' ? 'dtp-pulse 1.6s ease-in-out infinite' : 'none',
-						}}
-					/>
+					{isPool && (
+						<span
+							style={{
+								width: 8,
+								height: 8,
+								borderRadius: '50%',
+								flexShrink: 0,
+								background: paletteFor(curState).text,
+								boxShadow: curState === 'active' ? '0 0 6px var(--accent)' : 'none',
+								animation: curState === 'active' ? 'dtp-pulse 1.6s ease-in-out infinite' : 'none',
+							}}
+						/>
+					)}
 					<span style={{ fontFamily: 'var(--font-display)', fontSize: 15, fontWeight: 600, color: 'var(--fg-0)' }}>
-						{pool}
+						{label ?? pool}
 					</span>
 					{type && <span className="dtp-poolchip">{type}</span>}
 					<span style={{ fontSize: 10, color: 'var(--fg-3)', letterSpacing: '0.02em' }}>
 						{drives.length} disk{drives.length !== 1 ? 's' : ''}
 					</span>
-					<div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
-						<span style={{ fontSize: 10, color: 'var(--fg-3)' }}>
-							asleep <b style={{ color: 'var(--fg-1)', fontWeight: 600 }}>{stats.asleepPct}%</b>
-						</span>
-						<span style={{ fontSize: 10, color: 'var(--fg-3)' }}>
-							wakes{' '}
-							<b style={{ color: stats.wakes > 10 ? 'var(--warn)' : 'var(--fg-1)', fontWeight: 600 }}>{stats.wakes}</b>
-						</span>
-						<StatusStat state={curState} />
-						<SleepDriveButton diskIds={drives.map(d => d.id)} />
-					</div>
+					{/* Pool-level readings only: "asleep 40%" across unrelated disks is a
+                statistic about nothing, and the bulk sleep button calls itself
+                "Sleep pool". Each disk row below carries its own of both. */}
+					{isPool && (
+						<div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
+							<span style={{ fontSize: 10, color: 'var(--fg-3)' }}>
+								asleep <b style={{ color: 'var(--fg-1)', fontWeight: 600 }}>{stats.asleepPct}%</b>
+							</span>
+							<span style={{ fontSize: 10, color: 'var(--fg-3)' }}>
+								wakes{' '}
+								<b style={{ color: stats.wakes > 10 ? 'var(--warn)' : 'var(--fg-1)', fontWeight: 600 }}>
+									{stats.wakes}
+								</b>
+							</span>
+							<StatusStat state={curState} />
+							<SleepDriveButton diskIds={drives.map(d => d.id)} />
+						</div>
+					)}
 				</div>
 			</div>
 
@@ -420,7 +475,7 @@ export function PoolTimelinePanel({
 							// pointer: ← → pan, + − zoom, Home re-anchors on the live edge.
 							tabIndex={0}
 							role="group"
-							aria-label={`${pool} pool activity timeline — arrow keys pan, plus and minus zoom`}
+							aria-label={`${label ?? pool} pool activity timeline — arrow keys pan, plus and minus zoom`}
 							onPointerMove={onMove}
 							onPointerLeave={onLeave}
 							onPointerCancel={onLeave}
@@ -430,7 +485,7 @@ export function PoolTimelinePanel({
 								data-testid="scroll-layer"
 								style={{ display: 'flex', flexDirection: 'column', gap: 6, position: 'relative' }}
 							>
-								{tracks.showProcessEvents && (
+								{isPool && tracks.showProcessEvents && (
 									<TrackRow id="process" height={procH} offsetPx={offsetPx}>
 										<ProcessActivityTrack
 											data={activity}
@@ -443,7 +498,7 @@ export function PoolTimelinePanel({
 										/>
 									</TrackRow>
 								)}
-								{tracks.showSparkline && (
+								{isPool && tracks.showSparkline && (
 									<TrackRow id="sparkline" height={SPARKLINE_HEIGHT} offsetPx={offsetPx}>
 										<ActivitySparklineTrack
 											data={activity}
@@ -456,17 +511,19 @@ export function PoolTimelinePanel({
 										/>
 									</TrackRow>
 								)}
-								<TrackRow id="power" height={POWER_TRACK_HEIGHT} offsetPx={offsetPx}>
-									<PowerStateTrack
-										data={aggData}
-										scale={scale}
-										window={paintWindow}
-										now={now}
-										panelId={pool}
-										trackId="power"
-										group={group}
-									/>
-								</TrackRow>
+								{isPool && (
+									<TrackRow id="power" height={POWER_TRACK_HEIGHT} offsetPx={offsetPx}>
+										<PowerStateTrack
+											data={aggData}
+											scale={scale}
+											window={paintWindow}
+											now={now}
+											panelId={pool}
+											trackId="power"
+											group={group}
+										/>
+									</TrackRow>
+								)}
 
 								{/* ── expanded: a thin POWER section per member disk ── */}
 								{open && (

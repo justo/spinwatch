@@ -29,20 +29,6 @@ export const selectDriveById =
 
 export const selectLastUpdated = (s: RootState): Date | null => s.lastUpdated;
 
-export const selectDrivesByPool = (s: RootState): Map<string, Disk[]> => {
-	const map = new Map<string, Disk[]>();
-	for (const disk of Object.values(s.drives)) {
-		const key = disk.pool ?? 'Unknown';
-		const bucket = map.get(key);
-		if (bucket !== undefined) {
-			bucket.push(disk);
-		} else {
-			map.set(key, [disk]);
-		}
-	}
-	return map;
-};
-
 // ---------------------------------------------------------------------------
 // Connection selectors
 // ---------------------------------------------------------------------------

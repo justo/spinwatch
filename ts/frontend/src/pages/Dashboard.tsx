@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
-import type { Stats, Disk } from '../api';
+import type { Stats } from '../api';
 import { StatPill } from '../components/ui/StatPill';
 import { Card } from '../components/ui/Card';
 import { useStore, selectDrives, selectAlertCounts } from '../store';
 import { useShallow } from 'zustand/shallow';
 import { useDaemonStatus } from '../hooks/useDaemonStatus';
-import { useNow } from '../hooks/useNow';
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
-import { useDriveHistories } from '../components/timeline/hooks/useDriveHistories';
+import { useTimelineData } from '../components/timeline/hooks/useTimelineData';
+import { poolSections } from '../components/timeline/lib/pools';
 import { fleetAsleepPct } from '../components/timeline/tracks/powerStatePalette';
 import { HOUR } from '../components/timeline/lib/timeWindow';
 import { WakeCausesCard } from '../components/WakeCausesCard';
@@ -17,19 +17,6 @@ import { AlertList } from '../components/AlertList';
 import { KnowledgeDigestCard } from '../components/KnowledgeDigestCard';
 
 const DASHBOARD_GROUP = 'dashboard';
-const UNPOOLED = 'Unpooled';
-
-// Group the drive list into sorted [pool, drives] sections for the panel stack.
-function poolsOf(drives: Disk[]): [string, Disk[]][] {
-	const m = new Map<string, Disk[]>();
-	for (const d of drives) {
-		const key = d.pool ?? UNPOOLED;
-		const bucket = m.get(key);
-		if (bucket) bucket.push(d);
-		else m.set(key, [d]);
-	}
-	return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-}
 
 export default function Dashboard() {
 	const drives = useStore(useShallow(selectDrives));
@@ -39,11 +26,12 @@ export default function Dashboard() {
 	const [stats, setStats] = useState<Stats | null>(null);
 	const [refreshing, setRefreshing] = useState(false);
 
-	const now = useNow();
-	const pools = useMemo(() => poolsOf(drives), [drives]);
+	const sections = useMemo(() => poolSections(drives), [drives]);
 
-	// Page-level history loading for every drive, against the shared dashboard window.
-	useDriveHistories(drives, DASHBOARD_GROUP, now);
+	// Page-level history loading for every drive, against the shared dashboard
+	// window. `now` comes back from the loader: it is the instant the data on screen
+	// describes, so the now-marker never runs ahead of the bars.
+	const now = useTimelineData(drives, DASHBOARD_GROUP);
 
 	useEffect(() => {
 		api
@@ -121,11 +109,13 @@ export default function Dashboard() {
 			) : (
 				<TimelineGroupProvider>
 					<div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-						{pools.map(([name, ds]) => (
+						{sections.map(s => (
 							<PoolTimelinePanel
-								key={name}
-								pool={name}
-								drives={ds}
+								key={s.key}
+								pool={s.key}
+								label={s.label}
+								drives={s.drives}
+								isPool={s.isPool}
 								group={DASHBOARD_GROUP}
 								now={now}
 								activePreset="24h"

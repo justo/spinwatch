@@ -216,7 +216,22 @@ export function DriveTimelinePanel({
 
 	// Drag feedback goes through the controller so every grouped panel slides, not
 	// just this one; the controller fans the offset out to all registered layers.
-	const setPan = useCallback((dx: number) => controller.setDragOffset(dx), [controller]);
+	//
+	// A claimed drag slides the bands under a stationary cursor, but the crosshair
+	// reads the *committed* window — so mid-drag its readout is off by the pan
+	// offset and the segment highlight it drives lands on the wrong band. You are
+	// panning, not inspecting: drop the crosshair for the duration and let the first
+	// move after release re-establish it.
+	const dragging = useRef(false);
+	const setPan = useCallback(
+		(dx: number) => {
+			controller.setDragOffset(dx);
+			const was = dragging.current;
+			dragging.current = dx !== 0;
+			if (dragging.current && !was) setView(group, { hoverTime: null, hoverOrigin: null });
+		},
+		[controller, group, setView],
+	);
 
 	// rAF-coalesced crosshair: one setView per frame, regardless of mousemove rate.
 	const hoverFrame = useRef(0);
@@ -227,6 +242,7 @@ export function DriveTimelinePanel({
 			// A touch has no hover: driving the crosshair from it leaves a phantom line
 			// parked wherever the finger last was, on every panel in the group.
 			if (e.pointerType === 'touch') return;
+			if (dragging.current) return;
 			const rect = surface?.getBoundingClientRect();
 			if (!rect) return;
 			hoverX.current = e.clientX - rect.left;

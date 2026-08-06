@@ -375,26 +375,29 @@ export const auth = {
 export const api = {
 	getDisks: () => request<Disk[]>('/api/disks'),
 	getDisk: (id: number) => request<Disk>(`/api/disks/${id}`),
-	getDiskStates: (id: number, params?: { from?: number; to?: number; limit?: number }) => {
+	// The four timeline reads take an optional AbortSignal: the loader fires a fresh
+	// batch on every window commit (each pan/zoom) and every clock tick, and aborts
+	// the superseded one rather than leaving it to land out of order.
+	getDiskStates: (id: number, params?: { from?: number; to?: number; limit?: number }, signal?: AbortSignal) => {
 		const q = new URLSearchParams(params as Record<string, string>).toString();
-		return request<DiskState[]>(`/api/disks/${id}/states${q ? '?' + q : ''}`);
+		return request<DiskState[]>(`/api/disks/${id}/states${q ? '?' + q : ''}`, { signal });
 	},
-	getCoverage: (params?: { from?: number; to?: number }) => {
+	getCoverage: (params?: { from?: number; to?: number }, signal?: AbortSignal) => {
 		const q = new URLSearchParams(params as Record<string, string>).toString();
-		return request<Coverage[]>(`/api/coverage${q ? '?' + q : ''}`);
+		return request<Coverage[]>(`/api/coverage${q ? '?' + q : ''}`, { signal });
 	},
 	getMemberships: (params?: { from?: number; to?: number }) => {
 		const q = new URLSearchParams(params as Record<string, string>).toString();
 		return request<Membership[]>(`/api/memberships${q ? '?' + q : ''}`);
 	},
-	getEvents: (params?: { disk_id?: number; limit?: number }) => {
+	getEvents: (params?: { disk_id?: number; from?: number; to?: number; limit?: number }, signal?: AbortSignal) => {
 		const q = new URLSearchParams(params as Record<string, string>).toString();
-		return request<WakeEvent[]>(`/api/events${q ? '?' + q : ''}`);
+		return request<WakeEvent[]>(`/api/events${q ? '?' + q : ''}`, { signal });
 	},
 	getEventAttributions: (id: number) => request<WakeAttribution[]>(`/api/events/${id}/attributions`),
-	getActivity: (params?: { pool?: string; from?: number; to?: number }) => {
+	getActivity: (params?: { pool?: string; from?: number; to?: number }, signal?: AbortSignal) => {
 		const q = new URLSearchParams(params as Record<string, string>).toString();
-		return request<ActivitySession[]>(`/api/activity${q ? '?' + q : ''}`);
+		return request<ActivitySession[]>(`/api/activity${q ? '?' + q : ''}`, { signal });
 	},
 	getKbDigest: () => request<KbDigest>('/api/knowledge/digest'),
 	dismissKbDigest: () => request<{ ok: boolean }>('/api/knowledge/digest/dismiss', { method: 'POST' }),

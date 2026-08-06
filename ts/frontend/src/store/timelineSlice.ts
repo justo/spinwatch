@@ -1,8 +1,8 @@
 import type { StateCreator } from 'zustand';
-import { api, type ActivitySession, type WakeEvent } from '../api';
+import { api, type ActivitySession, type Coverage, type DiskState, type WakeEvent } from '../api';
 import { WINDOW_SECONDS } from '../lib/powerStates';
 import type { TimelineSegment, TimelineWakeEvent, TimelineProcessEvent } from '@spinwatch/shared';
-import { buildSegments } from '../components/timeline/lib/segments';
+import { appendLiveSegment, buildSegments, rawToTimelineState } from '../components/timeline/lib/segments';
 import type { TimeWindow } from '../components/timeline/lib/timeWindow';
 
 export type SparklinePoint = never;
@@ -103,6 +103,15 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 	};
 }
 
+// The drives one timeline load covers. `key` is the history key — the drive's
+// serial, or its device path for drives the probe couldn't read a serial from.
+// `pool` is null for a drive that is not in a ZFS pool. That is not the same as
+// "unknown": io_sessions are recorded per pool and the sampler drops IO that
+// resolves to no pool, so a pool-less drive has no pool-scoped activity to ask
+// for — the loader skips the request rather than filtering on a placeholder name
+// the server has never heard of.
+export type TimelineDriveRef = { id: number; key: string; pool: string | null };
+
 export type TimelineSlice = {
 	tracks: TrackConfig;
 	sparklinePoints: SparklinePoint[];
@@ -114,58 +123,151 @@ export type TimelineSlice = {
 	setView: (group: string, patch: Partial<ViewState>) => void;
 	history: Record<string, { segments: TimelineSegment[]; wakeEvents: TimelineWakeEvent[] }>;
 	activityByPool: Record<string, TimelineProcessEvent[]>;
-	loadDriveHistory: (diskId: number, serial: string, pool: string, window: TimeWindow) => Promise<void>;
+	/**
+	 * The instant the timeline data currently in the store describes. Panels render
+	 * their now-marker here rather than at a free-running `Date.now()`.
+	 *
+	 * The invariant: **`dataAsOf` moves only in the same store commit that moves the
+	 * data.** A clock that ticked on its own put the marker ahead of the bars (a
+	 * widening no-data hatch that snapped shut on the next fetch) or behind them (new
+	 * bars, stationary marker) — the two were driven by different timers. Everything
+	 * that can advance it — a completed load, a live SSE state change — advances it
+	 * alongside the segments it learned about, so marker and bars always agree.
+	 */
+	dataAsOf: number;
+	/**
+	 * Load every drive's history for `window` and commit it in ONE `set`, so all the
+	 * bars on the page repaint in a single React commit instead of popping in one
+	 * drive at a time. `asOf` is the instant the caller is asking about (its clock
+	 * tick) and becomes `dataAsOf` on commit.
+	 */
+	loadTimelineWindow: (drives: TimelineDriveRef[], window: TimeWindow, asOf: number) => Promise<void>;
+	/** Fold a live SSE state change into a drive's history (see appendLiveSegment). */
+	applyLiveState: (key: string, at: number, rawState: string) => void;
 };
 
-export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSlice> = set => ({
-	tracks: loadTracksFromStorage(),
-	sparklinePoints: [],
-	processEvents: [],
-	setTrackConfig: config => {
-		set(state => {
-			const merged: TrackConfig = { ...state.tracks, ...config };
-			localStorage.setItem('spinwatch:tracks', JSON.stringify(merged));
-			return { tracks: merged };
-		});
-	},
-	loadHistory: async () => {
-		const now = Math.floor(Date.now() / 1000);
-		try {
-			const sessions = await api.getActivity({ from: now - WINDOW_SECONDS, to: now });
-			set({ processEvents: sessions.map(toProcessEvent) });
-		} catch {
-			// Feature off, or API unreachable — leave the track empty rather than error.
-		}
-	},
+export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSlice> = set => {
+	// Request sequencing for the timeline loader. A load fires on every window
+	// commit (each pan, each wheel-zoom step) and on every clock tick, so several
+	// can be in flight at once — and without sequencing a slow early response lands
+	// after a fast later one and repaints the window the user already left. `seq`
+	// stamps a generation: only the newest load may commit. `inflight` aborts the
+	// superseded requests outright, so a drag doesn't leave a queue of dead fetches
+	// competing with the live one for the connection pool.
+	let seq = 0;
+	let inflight: AbortController | null = null;
 
-	views: {},
-	history: {},
-	activityByPool: {},
+	return {
+		tracks: loadTracksFromStorage(),
+		sparklinePoints: [],
+		processEvents: [],
+		setTrackConfig: config => {
+			set(state => {
+				const merged: TrackConfig = { ...state.tracks, ...config };
+				localStorage.setItem('spinwatch:tracks', JSON.stringify(merged));
+				return { tracks: merged };
+			});
+		},
+		loadHistory: async () => {
+			const now = Math.floor(Date.now() / 1000);
+			try {
+				const sessions = await api.getActivity({ from: now - WINDOW_SECONDS, to: now });
+				set({ processEvents: sessions.map(toProcessEvent) });
+			} catch {
+				// Feature off, or API unreachable — leave the track empty rather than error.
+			}
+		},
 
-	setView: (group, patch) =>
-		set(state => {
-			const prev = state.views[group] ?? { start: 0, end: 0, ...EMPTY_VIEW };
-			return { views: { ...state.views, [group]: { ...prev, ...patch } } };
-		}),
+		views: {},
+		history: {},
+		activityByPool: {},
+		dataAsOf: Date.now(),
 
-	loadDriveHistory: async (diskId, serial, pool, window) => {
-		const from = Math.floor(window.start / 1000);
-		const to = Math.ceil(window.end / 1000);
-		try {
-			const [states, coverage, sessions, events] = await Promise.all([
-				api.getDiskStates(diskId, { from, to }),
-				api.getCoverage({ from, to }),
-				api.getActivity({ pool, from, to }),
-				api.getEvents({ disk_id: diskId }),
-			]);
-			const segments = buildSegments(states, coverage, window.end);
-			const wakeEvents = events.map(toWakeEvent);
+		setView: (group, patch) =>
+			set(state => {
+				const prev = state.views[group] ?? { start: 0, end: 0, ...EMPTY_VIEW };
+				return { views: { ...state.views, [group]: { ...prev, ...patch } } };
+			}),
+
+		loadTimelineWindow: async (drives, window, asOf) => {
+			if (drives.length === 0) return;
+			const gen = ++seq;
+			inflight?.abort();
+			const ctrl = new AbortController();
+			inflight = ctrl;
+			const { signal } = ctrl;
+
+			const from = Math.floor(window.start / 1000);
+			const to = Math.ceil(window.end / 1000);
+			// Coverage is global and activity is per pool — fetching either once per
+			// drive (as the per-drive fan-out did) is the same answer N times over.
+			// Pool-less drives contribute no pool here (see TimelineDriveRef).
+			const pools = [...new Set(drives.map(d => d.pool).filter((p): p is string => p !== null))];
+
+			let coverage: Coverage[];
+			let activity: ActivitySession[][];
+			let perDrive: { states: DiskState[]; events: WakeEvent[] }[];
+			try {
+				[coverage, activity, perDrive] = await Promise.all([
+					api.getCoverage({ from, to }, signal),
+					Promise.all(pools.map(p => api.getActivity({ pool: p, from, to }, signal))),
+					Promise.all(
+						drives.map(async d => {
+							const [states, events] = await Promise.all([
+								api.getDiskStates(d.id, { from, to }, signal),
+								api.getEvents({ disk_id: d.id, from, to }, signal),
+							]);
+							return { states, events };
+						}),
+					),
+				]);
+			} catch {
+				// Aborted by a newer load, or the API is unreachable. Nothing to paint —
+				// but if this is still the current load, advance the clock anyway so a
+				// transient failure doesn't freeze the now-marker. The data then reads as
+				// what it is: stale, with the no-data hatch widening behind the marker.
+				if (gen === seq) set(state => ({ dataAsOf: Math.max(state.dataAsOf, asOf) }));
+				return;
+			}
+			if (gen !== seq) return; // a newer load owns the view
+
+			const history: TimelineSlice['history'] = {};
+			drives.forEach((d, i) => {
+				const r = perDrive[i];
+				if (!r) return;
+				history[d.key] = {
+					segments: buildSegments(r.states, coverage, window.end),
+					wakeEvents: r.events.map(toWakeEvent),
+				};
+			});
+			const activityByPool: TimelineSlice['activityByPool'] = {};
+			pools.forEach((p, i) => {
+				activityByPool[p] = (activity[i] ?? []).map(toTimelineProcessEvent);
+			});
+
+			// One commit for the whole page: every panel's bars and the now-marker move
+			// together, which is the whole point of batching the fan-out.
 			set(state => ({
-				history: { ...state.history, [serial]: { segments, wakeEvents } },
-				activityByPool: { ...state.activityByPool, [pool]: sessions.map(toTimelineProcessEvent) },
+				history: { ...state.history, ...history },
+				activityByPool: { ...state.activityByPool, ...activityByPool },
+				dataAsOf: Math.max(state.dataAsOf, asOf),
 			}));
-		} catch {
-			// feature off / unreachable — leave history empty rather than throw
-		}
-	},
-});
+		},
+
+		applyLiveState: (key, at, rawState) =>
+			set(state => {
+				const prev = state.history[key];
+				// Nothing loaded for this drive yet — there is no tail to extend, and the
+				// pending load will bring the real history in a moment.
+				if (!prev) return state;
+				const segments = appendLiveSegment(prev.segments, at, rawToTimelineState(rawState));
+				if (segments === prev.segments) return state;
+				return {
+					history: { ...state.history, [key]: { ...prev, segments } },
+					// We now have evidence up to `at`, so the marker earns its step forward
+					// in the same commit that extends the bar.
+					dataAsOf: Math.max(state.dataAsOf, at),
+				};
+			}),
+	};
+};

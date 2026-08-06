@@ -151,6 +151,17 @@ describe('GET /api/disks', () => {
 		expect(disks).toHaveLength(2);
 	});
 
+	test('reports an unresolved pool as null, not an empty string', async () => {
+		const { app, db } = makeApp();
+		// registerDisk stores `d.pool ?? ''` into a NOT NULL column, so a drive whose
+		// pool blkid could not resolve lands as ''. The API declares `pool: string |
+		// null` and consumers reach for `??`, which an empty string slips straight
+		// through — a blank pool name rather than the "unpooled" fallback.
+		registerDisk(db, { device: '/dev/sdz', pool: null, spec_id: 'generic' });
+		const disks = (await (await get(app, '/api/disks')).json()) as Array<{ device: string; pool: string | null }>;
+		expect(disks.find(d => d.device === '/dev/sdz')?.pool).toBeNull();
+	});
+
 	test('includes current_raw_state and current_tier', async () => {
 		const { app, db } = makeApp();
 		seed(db);

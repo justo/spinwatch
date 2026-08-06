@@ -1,0 +1,102 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import type { TimelineSegment, TimelineProcessEvent } from '@spinwatch/shared';
+import type { Disk } from '../../api';
+import { useStore } from '../../store';
+import { HOUR } from './lib/timeWindow';
+import { POOL_UNKNOWN_KEY, POOL_UNKNOWN_LABEL } from './lib/pools';
+import { PoolTimelinePanel } from './PoolTimelinePanel';
+
+const NOW = 1_000 * HOUR;
+
+const seg = (startedAt: number, endedAt: number | null, state: string): TimelineSegment => ({
+	startedAt,
+	endedAt,
+	state,
+});
+
+const disk = (id: number, device: string, serial: string, pool: string | null): Disk =>
+	({ id, device, serial, pool, label: device, model: 'WDC WD4003FFBX' }) as Disk;
+
+function seed(serial: string, segments: TimelineSegment[]) {
+	useStore.setState(s => ({ history: { ...s.history, [serial]: { segments, wakeEvents: [] } } }));
+}
+
+describe('PoolTimelinePanel', () => {
+	beforeEach(() => useStore.setState({ history: {}, views: {}, activityByPool: {} }));
+
+	const base = { group: 'g', now: NOW, activePreset: '24h' };
+
+	it('renders the pool aggregate band and header stats for a real pool', () => {
+		seed('SER-1', [seg(NOW - 24 * HOUR, null, 'active')]);
+		const { container } = render(
+			<PoolTimelinePanel {...base} pool="tank" drives={[disk(1, '/dev/sda', 'SER-1', 'tank')]} />,
+		);
+
+		expect(screen.getByText('tank')).toBeInTheDocument();
+		expect(container.querySelector('[data-track-id="power"]')).not.toBeNull();
+		expect(within(screen.getByTestId('panel-header')).getByText(/asleep/)).toBeInTheDocument();
+	});
+
+	describe('the Unknown bucket (isPool=false)', () => {
+		const renderBucket = () => {
+			seed('SER-9', [seg(NOW - 24 * HOUR, null, 'sleep')]);
+			return render(
+				<PoolTimelinePanel
+					{...base}
+					pool={POOL_UNKNOWN_KEY}
+					label={POOL_UNKNOWN_LABEL}
+					isPool={false}
+					drives={[disk(9, '/dev/sdz', 'SER-9', null)]}
+				/>,
+			);
+		};
+
+		it('renders under the Unknown heading with its per-disk row', () => {
+			renderBucket();
+			expect(screen.getByText(POOL_UNKNOWN_LABEL)).toBeInTheDocument();
+			// The sentinel key is an internal lookup, never shown.
+			expect(screen.queryByText(POOL_UNKNOWN_KEY)).toBeNull();
+			expect(screen.getByText('/dev/sdz')).toBeInTheDocument();
+		});
+
+		it('draws no pool-level aggregate band', () => {
+			const { container } = renderBucket();
+			// Unrelated disks folded into one bar would state a relationship that does
+			// not exist. The per-disk track is still there.
+			expect(container.querySelector('[data-track-id="power"]')).toBeNull();
+			expect(container.querySelector('[data-track-id="disk:SER-9"]')).not.toBeNull();
+		});
+
+		it('drops the pool-level header stats, keeping the per-disk ones', () => {
+			renderBucket();
+			const header = within(screen.getByTestId('panel-header'));
+			expect(header.queryByText(/asleep/)).toBeNull();
+			expect(header.queryByText(/wakes/)).toBeNull();
+			// "Sleep pool" is the bulk button's wording; each disk row keeps its own.
+			expect(screen.queryByLabelText('Sleep pool')).toBeNull();
+			expect(screen.getByLabelText('Sleep disk')).toBeInTheDocument();
+		});
+
+		it('drops the pool-keyed PROCESSES and ACTIVITY tracks', () => {
+			const { container } = renderBucket();
+			expect(container.querySelector('[data-track-id="process"]')).toBeNull();
+			expect(container.querySelector('[data-track-id="sparkline"]')).toBeNull();
+		});
+
+		it('cannot pick up activity belonging to a pool that shares its heading', () => {
+			// A real pool may legitimately be named "Unknown"; its activity is stored
+			// under that name, and the bucket's sentinel key must not reach it.
+			const activity = [{ id: 1, pool: 'Unknown', process: 'smbd' }] as unknown as TimelineProcessEvent[];
+			useStore.setState({ activityByPool: { Unknown: activity } });
+			const { container } = renderBucket();
+			expect(container.querySelector('[data-track-id="process"]')).toBeNull();
+		});
+
+		it('still keeps the shared window chrome and the time axis', () => {
+			const { container } = renderBucket();
+			expect(container.querySelector('[data-track-id="axis"]')).not.toBeNull();
+			expect(screen.getByTitle('Jump to now')).toBeInTheDocument();
+		});
+	});
+});
