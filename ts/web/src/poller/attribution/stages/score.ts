@@ -68,5 +68,6 @@ export function score(groups: AttributionGroup[], ctx: PipelineContext): WakeAtt
 		dataset: g.dataset,
 		score: compositeScore(g, ctx),
 		is_primary: false,
+		identity: g.identity,
 	}));
 }

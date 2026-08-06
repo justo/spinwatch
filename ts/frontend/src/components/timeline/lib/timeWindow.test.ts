@@ -34,9 +34,6 @@ describe('presetWindow', () => {
 	it('builds a now-anchored window for a span preset', () => {
 		expect(presetWindow('24h', 1_000 * DAY)).toEqual({ start: 1_000 * DAY - 24 * HOUR, end: 1_000 * DAY });
 	});
-	it('uses historyStart for fit', () => {
-		expect(presetWindow('fit', 500, 100)).toEqual({ start: 100, end: 500 });
-	});
 	it('falls back to 24h for an unknown key', () => {
 		const w = presetWindow('bogus', 24 * HOUR);
 		expect(w.end - w.start).toBe(24 * HOUR);

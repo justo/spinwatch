@@ -39,12 +39,21 @@ const DTP_SEGMENTS: TimelineSegment[] = [
 	seg(1, null, 'active'),
 ];
 
-// Wake markers at a couple of the spin-ups above, varying confidence.
+// Wakes at a few of the spin-ups above, varying confidence. Each is attributed to
+// an identity that owns an IO session below, so the process track paints those
+// sessions orange — the fixture has to exercise the attribution, not just carry
+// wake rows nothing can match.
 const DTP_WAKES: TimelineWakeEvent[] = [
-	{ at: DTP_NOW - 20 * HOUR, waker: 'foobar', confidence: 'high' },
-	{ at: DTP_NOW - 5.5 * HOUR, waker: 'pool2-app', confidence: 'medium' },
-	{ at: DTP_NOW - 1 * HOUR, waker: 'syncthing', confidence: 'low' },
+	{ at: DTP_NOW - 20 * HOUR, waker: 'rsync', confidence: 'high' },
+	{ at: DTP_NOW - 5.5 * HOUR, waker: 'backup', confidence: 'medium' }, // by container name
+	{ at: DTP_NOW - 1 * HOUR, waker: 'syncthing', confidence: 'low' }, // the live session
 ];
+
+// One identity per process name, which is how real data behaves — several runs
+// of one program normalise onto a single attribution_identities row (#78) — and
+// what lets the preview exercise the selection highlight, which lights up every
+// run of the identity clicked rather than the one bar (#171).
+const identityFor = (process: string): number => 100 + ([...process].reduce((a, c) => a + c.charCodeAt(0), 0) % 50);
 
 // Pool-grained IO sessions feeding the activity sparkline + process track. A few
 // overlap so lane packing and concurrency intensity are both exercised.
@@ -54,11 +63,23 @@ const proc = (
 	toH: number | null,
 	process: string,
 	container: string | null,
+	wokeDisk = false,
+	rawProcess: string | null = null,
+	// Compose identity (#172) when the container belongs to an app. Left null on
+	// most fixtures on purpose: a container started outside compose is the other
+	// real case, and the track has to render both.
+	compose: { project: string; service: string; image: string } | null = null,
 ): TimelineProcessEvent => ({
 	id,
 	pool: 'tank',
 	process,
+	rawProcess,
+	knownCause: null,
+	identityId: identityFor(process),
 	containerName: container,
+	containerImage: compose?.image ?? null,
+	composeProject: compose?.project ?? null,
+	composeService: compose?.service ?? null,
 	dataset: container ? `tank/${container}` : 'tank',
 	startedAt: DTP_NOW - fromH * HOUR,
 	endedAt: toH === null ? null : DTP_NOW - toH * HOUR,
@@ -66,13 +87,22 @@ const proc = (
 	readCount: id * 137,
 	writeCount: id * 19,
 	open: toH === null,
+	wokeDisk,
 });
+// `wokeDisk` is served by the API (queryIoSessions joins the session to the wake
+// it caused); the fixture states it directly, matching the wakes above.
 const DTP_ACTIVITY: TimelineProcessEvent[] = [
-	proc(1, 20, 19.4, 'rsync', null),
+	proc(1, 20, 19.4, 'rsync', null, true),
 	proc(2, 19.6, 19, 'smbd', 'pool2-app'),
-	proc(3, 6, 5.3, 'scrub', null),
-	proc(4, 5.6, 4.8, 'zfs-recv', 'backup'),
-	proc(5, 1, null, 'syncthing', 'syncthing'),
+	// Renamed by the knowledge base — the preview should show both the display
+	// name and the comm the host actually reports (#78).
+	proc(3, 6, 5.3, 'middlewared', null, false, 'asyncio_loop'),
+	proc(4, 5.6, 4.8, 'zfs-recv', 'backup', true),
+	proc(5, 1, null, 'syncthing', 'syncthing', true, null, {
+		project: 'ix-syncthing',
+		service: 'syncthing',
+		image: 'syncthing/syncthing:2.1.2',
+	}),
 ];
 
 const DTP_GROUP = 'preview';
@@ -116,8 +146,8 @@ const DTP_SEGMENTS_B: TimelineSegment[] = [
 	seg(2, null, 'idle'),
 ];
 const DTP_WAKES_B: TimelineWakeEvent[] = [
-	{ at: DTP_NOW - 16 * HOUR, waker: 'pool2-app', confidence: 'high' },
-	{ at: DTP_NOW - 7.5 * HOUR, waker: 'cron', confidence: 'low' },
+	{ at: DTP_NOW - 16 * HOUR, waker: 'restic', confidence: 'high' },
+	{ at: DTP_NOW - 7.5 * HOUR, waker: 'db', confidence: 'low' }, // by container name
 ];
 const procB = (
 	id: number,
@@ -125,11 +155,23 @@ const procB = (
 	toH: number | null,
 	process: string,
 	container: string | null,
+	wokeDisk = false,
+	rawProcess: string | null = null,
+	// Compose identity (#172) when the container belongs to an app. Left null on
+	// most fixtures on purpose: a container started outside compose is the other
+	// real case, and the track has to render both.
+	compose: { project: string; service: string; image: string } | null = null,
 ): TimelineProcessEvent => ({
 	id,
 	pool: 'pool2',
 	process,
+	rawProcess,
+	knownCause: null,
+	identityId: identityFor(process),
 	containerName: container,
+	containerImage: compose?.image ?? null,
+	composeProject: compose?.project ?? null,
+	composeService: compose?.service ?? null,
 	dataset: container ? `pool2/${container}` : 'pool2',
 	startedAt: DTP_NOW - fromH * HOUR,
 	endedAt: toH === null ? null : DTP_NOW - toH * HOUR,
@@ -137,10 +179,11 @@ const procB = (
 	readCount: id * 53,
 	writeCount: id * 11,
 	open: toH === null,
+	wokeDisk,
 });
 const DTP_ACTIVITY_B: TimelineProcessEvent[] = [
-	procB(11, 16, 15.4, 'restic', 'backup'),
-	procB(12, 8, 7.3, 'postgres', 'db'),
+	procB(11, 16, 15.4, 'restic', 'backup', true),
+	procB(12, 8, 7.3, 'postgres', 'db', true),
 	procB(13, 2, null, 'nextcloud', 'cloud'),
 ];
 
@@ -234,6 +277,123 @@ function DriveTimelineStressPreview() {
 					/>
 				))}
 			</TimelineGroupProvider>
+		</div>
+	);
+}
+
+// ── Dense activity (the crowding case) ──
+// A busy pool: hundreds of short IO sessions, many concurrent, over the same 24h
+// window. This is what a real NAS with chatty containers looks like, and it's the
+// fixture the process track's lane budget + pixel clustering exist for. Rendered
+// one-session-per-bar it degrades into an unreadable smear of overlapping dots.
+const DTP_DENSE_GROUP = 'preview-dense';
+const DENSE_POOL = 'pool3';
+const DENSE_SERIAL = 'PREVIEW-DENSE';
+const DENSE_PROCS = ['smbd', 'nfsd', 'postgres', 'restic', 'syncthing', 'plexmediaserver', 'zfs-recv', 'rsync'];
+const DENSE_CONTAINERS = [null, 'db', 'media', 'backup', 'cloud'];
+
+// Deterministic pseudo-random so the fixture (and its visual baseline) is stable.
+function lcg(seed: number): () => number {
+	let s = seed;
+	return () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+}
+
+const DTP_DENSE_ACTIVITY: TimelineProcessEvent[] = (() => {
+	const rand = lcg(20260729);
+	const out: TimelineProcessEvent[] = [];
+	for (let i = 0; i < 420; i++) {
+		// Cluster starts around a handful of busy periods so the window has both
+		// dead air and pile-ups, rather than a uniform wash.
+		const burst = Math.floor(rand() * 7);
+		const startedAt = DTP_NOW - (23.5 - burst * 3.2 - rand() * 2.6) * HOUR;
+		const durMs = (0.4 + rand() * 6) * 60_000; // 24s … 6.4min
+		const open = i === 0;
+		out.push({
+			id: 1000 + i,
+			pool: DENSE_POOL,
+			process: DENSE_PROCS[Math.floor(rand() * DENSE_PROCS.length)],
+			rawProcess: null,
+			knownCause: null,
+			identityId: null,
+			containerName: DENSE_CONTAINERS[Math.floor(rand() * DENSE_CONTAINERS.length)],
+			containerImage: null,
+			composeProject: null,
+			composeService: null,
+			dataset: DENSE_POOL,
+			startedAt,
+			endedAt: open ? null : startedAt + durMs,
+			activeSeconds: Math.round(durMs / 1000),
+			readCount: Math.round(rand() * 4000),
+			writeCount: Math.round(rand() * 900),
+			open,
+		});
+	}
+	// One long-running session so clusters and real bars coexist.
+	out.push({
+		id: 999,
+		pool: DENSE_POOL,
+		process: 'scrub',
+		rawProcess: null,
+		knownCause: null,
+		identityId: identityFor('scrub'),
+		containerName: null,
+		containerImage: null,
+		composeProject: null,
+		composeService: null,
+		dataset: DENSE_POOL,
+		startedAt: DTP_NOW - 9 * HOUR,
+		endedAt: DTP_NOW - 6.2 * HOUR,
+		activeSeconds: 10080,
+		readCount: 812_000,
+		writeCount: 40,
+		open: false,
+	});
+	return out;
+})();
+
+// A drive that is woken constantly by the chatter above: ~40 short spin-ups over
+// the window. At 24H each is only a few pixels; at 30D each is sub-pixel, which is
+// exactly what quantizeBands' rescue pass exists to keep visible. This is the
+// fixture for "no spin-up may silently vanish", and for eyeballing that no seams
+// open between adjacent bands while zooming.
+const DTP_DENSE_SEGMENTS: TimelineSegment[] = (() => {
+	const rand = lcg(4711);
+	const out: TimelineSegment[] = [];
+	let cursor = DTP_NOW - 24 * HOUR;
+	for (let i = 0; i < 40; i++) {
+		const wakeAt = cursor + (0.15 + rand() * 0.45) * HOUR;
+		// 5min is TrueNAS's shortest configurable HDD Standby, so a woken drive
+		// cannot re-park sooner than that — the realistic floor on a spin-up.
+		const wakeMs = (5 + rand() * 10) * 60_000;
+		if (wakeAt + wakeMs >= DTP_NOW) break;
+		out.push({ startedAt: cursor, endedAt: wakeAt, state: 'sleep' });
+		out.push({ startedAt: wakeAt, endedAt: wakeAt + wakeMs, state: rand() > 0.7 ? 'idle' : 'active' });
+		cursor = wakeAt + wakeMs;
+	}
+	out.push({ startedAt: cursor, endedAt: null, state: 'sleep' });
+	return out;
+})();
+
+function DriveTimelineDensePreview() {
+	useLayoutEffect(() => {
+		useStore.setState(s => ({
+			history: { ...s.history, [DENSE_SERIAL]: { segments: DTP_DENSE_SEGMENTS, wakeEvents: [] } },
+			activityByPool: { ...s.activityByPool, [DENSE_POOL]: DTP_DENSE_ACTIVITY },
+			views: { ...s.views, [DTP_DENSE_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null } },
+		}));
+	}, []);
+	return (
+		<div style={{ width: 880 }}>
+			<DriveTimelinePanel
+				serial={DENSE_SERIAL}
+				dev="/dev/sdc"
+				pool={DENSE_POOL}
+				model="ST4000VN008"
+				size="3.6T"
+				group={DTP_DENSE_GROUP}
+				now={DTP_NOW}
+				activePreset="24h"
+			/>
 		</div>
 	);
 }
@@ -398,6 +558,11 @@ export const registry: PreviewEntry[] = [
 		key: 'drive-timeline-group',
 		label: 'Drive timeline group (2 panels · synced)',
 		node: <DriveTimelineGroupPreview />,
+	},
+	{
+		key: 'drive-timeline-dense',
+		label: 'Drive timeline (dense — 400+ events)',
+		node: <DriveTimelineDensePreview />,
 	},
 	{
 		key: 'drive-timeline-stress',

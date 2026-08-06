@@ -44,6 +44,16 @@ paths:
                   model: Seagate ST4000VN008
                   serial: ZA1XXXXX
                   state: STANDBY
+        "503":
+          description: |
+            The probe failed its startup host checks and is in diagnostic mode.
+            Deliberately not an empty 200: with discovery and the sensors never
+            started, an empty result is indistinguishable from a NAS whose
+            drives are all asleep and behaving. See GET /diagnostics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnmetDependencies"
 
   /pools:
     get:
@@ -68,6 +78,16 @@ paths:
                   health: ONLINE
                 - name: pool2
                   health: DEGRADED
+        "503":
+          description: |
+            The probe failed its startup host checks and is in diagnostic mode.
+            Deliberately not an empty 200: with discovery and the sensors never
+            started, an empty result is indistinguishable from a NAS whose
+            drives are all asleep and behaving. See GET /diagnostics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnmetDependencies"
 
   /events/query:
     get:
@@ -152,6 +172,16 @@ paths:
               schema:
                 type: string
               example: "path not in watch list"
+        "503":
+          description: |
+            The probe failed its startup host checks and is in diagnostic mode.
+            Deliberately not an empty 200: with discovery and the sensors never
+            started, an empty result is indistinguishable from a NAS whose
+            drives are all asleep and behaving. See GET /diagnostics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnmetDependencies"
 
   /events/drain:
     get:
@@ -212,6 +242,16 @@ paths:
               schema:
                 type: string
               example: "path not in watch list"
+        "503":
+          description: |
+            The probe failed its startup host checks and is in diagnostic mode.
+            Deliberately not an empty 200: with discovery and the sensors never
+            started, an empty result is indistinguishable from a NAS whose
+            drives are all asleep and behaving. See GET /diagnostics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnmetDependencies"
 
   /zfs/activity:
     get:
@@ -267,6 +307,16 @@ paths:
               schema:
                 type: string
               example: "invalid woken_at"
+        "503":
+          description: |
+            The probe failed its startup host checks and is in diagnostic mode.
+            Deliberately not an empty 200: with discovery and the sensors never
+            started, an empty result is indistinguishable from a NAS whose
+            drives are all asleep and behaving. See GET /diagnostics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnmetDependencies"
 
   /zfs/txgs:
     get:
@@ -325,6 +375,16 @@ paths:
               schema:
                 type: string
               example: "invalid woken_at"
+        "503":
+          description: |
+            The probe failed its startup host checks and is in diagnostic mode.
+            Deliberately not an empty 200: with discovery and the sensors never
+            started, an empty result is indistinguishable from a NAS whose
+            drives are all asleep and behaving. See GET /diagnostics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnmetDependencies"
 
   /journal/query:
     get:
@@ -376,28 +436,132 @@ paths:
               schema:
                 type: string
               example: "invalid woken_at"
+        "503":
+          description: |
+            The probe failed its startup host checks and is in diagnostic mode.
+            Deliberately not an empty 200: with discovery and the sensors never
+            started, an empty result is indistinguishable from a NAS whose
+            drives are all asleep and behaving. See GET /diagnostics.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnmetDependencies"
 
   /health:
     get:
       operationId: getHealth
-      summary: Liveness check and buffer stats
+      summary: Liveness check
+      description: |
+        A bare 200 with an empty body. Liveness and nothing else — it answers
+        even in diagnostic mode, because the container *is* up and a failing
+        liveness check would make an orchestrator kill the one process able to
+        explain the fault.
+
+        This is the only route exempt from API-key auth, so it is also the only
+        route reachable without credentials over TCP when DEBUG_PORT is set.
+        What it discloses is exactly "the process is up": watch paths, mount
+        table, device names and the preflight verdict are on GET /info, and the
+        buffer counters are on GET /metrics.
       responses:
         "200":
-          description: Health status
+          description: The probe is up. Empty body.
+
+  /info:
+    get:
+      operationId: getInfo
+      summary: Bootstrap handshake — watch paths, mount table, compat verdict
+      description: |
+        What the web service needs to start attributing: the paths fanotify is
+        watching, the mountpoint → dataset table used to map event paths onto
+        ZFS datasets, the monitored block devices, and the startup preflight
+        verdict.
+
+        Authenticated, unlike /health — watch paths and the mount table are host
+        filesystem paths and ZFS dataset names.
+
+        Served even in diagnostic mode. The web poll loop stamps its
+        `probe_last_contact` from this route (it cannot stamp from /drives,
+        which 503s when preflight failed), so a 503 here would report the probe
+        as unreachable exactly when it is trying to explain itself.
+      responses:
+        "200":
+          description: Probe capabilities and preflight verdict
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Health"
+                $ref: "#/components/schemas/Info"
               example:
-                ok: true
                 watch_paths:
                   - /mnt/tank
                   - /mnt/data
-                event_buffer_size: 42
-                event_buffer_capacity: 10000
+                mount_table:
+                  /mnt/tank: tank
                 monitored_devices:
                   - /dev/sda
                   - /dev/sdb
+                compat:
+                  ok: true
+                  warn: false
+
+  /metrics:
+    get:
+      operationId: getMetrics
+      summary: Event-buffer counters
+      description: |
+        Diagnostics counters for the sliding event window, as JSON. Served even
+        in diagnostic mode — a probe that failed preflight has an empty buffer,
+        and saying so is more useful than a 503.
+      responses:
+        "200":
+          description: Buffer counters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Metrics"
+              example:
+                event_buffer_size: 42
+                event_buffer_capacity: 10000
+                dropped_events: 0
+
+  /diagnostics:
+    get:
+      operationId: getDiagnostics
+      summary: Full startup host-compatibility report
+      description: |
+        Every host dependency the probe verified at startup, with what it
+        needs, what it found, and how to fix it.
+
+        Carries host binary names, versions and command stderr — a meaningfully
+        richer disclosure than the verdict on /info, which is why the two stay
+        separate. /info carries only the compat booleans.
+
+        The report is a startup snapshot — it does not change until the probe
+        restarts.
+      responses:
+        "200":
+          description: Preflight report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Diagnostics"
+              example:
+                ok: false
+                checks:
+                  - name: zfs
+                    required: ">=2.3.0"
+                    found: "2.2.2"
+                    status: fail
+                    detail: >-
+                      the host has zfs 2.2.2 but the probe needs >= 2.3.0 —
+                      dataset discovery uses `zfs mount -j`, whose JSON output
+                      landed in OpenZFS 2.3.0. Upgrade the host's zfs
+                  - name: journalctl
+                    required: present
+                    found: ""
+                    status: warn
+                    detail: >-
+                      the host does not provide journalctl — host-daemon wake
+                      attribution reads the journal. Install it on the host
 
   /loglevel:
     post:
@@ -662,19 +826,12 @@ components:
           description: Log message (empty when journald stored it as binary).
           example: "Device: /dev/sda, opened"
 
-    Health:
+    Info:
       type: object
       required:
-        - ok
         - watch_paths
-        - event_buffer_size
-        - event_buffer_capacity
-        - dropped_events
         - monitored_devices
       properties:
-        ok:
-          type: boolean
-          example: true
         watch_paths:
           type: array
           items:
@@ -690,6 +847,46 @@ components:
           example:
             /mnt/tank: tank
             /mnt/tank/media: tank/media
+        monitored_devices:
+          type: array
+          items:
+            type: string
+          description: Block devices in the allowlist (empty means all discovered devices).
+          example:
+            - /dev/sda
+        compat:
+          type: object
+          description: |
+            Startup preflight verdict. Booleans only: host binary names,
+            versions and command stderr live on GET /diagnostics, and the
+            verdict is all a caller needs to decide whether to fetch that
+            detail. Absent on probes predating the preflight check — treat that
+            as "no verdict", not as a failure.
+          required:
+            - ok
+            - warn
+          properties:
+            ok:
+              type: boolean
+              description: |
+                False when a core dependency failed and the probe is in
+                diagnostic mode. Note that GET /health keeps returning 200
+                regardless — that one is liveness, not correctness.
+              example: true
+            warn:
+              type: boolean
+              description: |
+                True when some check is degraded but non-fatal. Signals that a
+                passing verdict is still worth fetching in full.
+              example: false
+
+    Metrics:
+      type: object
+      required:
+        - event_buffer_size
+        - event_buffer_capacity
+        - dropped_events
+      properties:
         event_buffer_size:
           type: integer
           description: Number of events currently in the circular buffer.
@@ -705,10 +902,81 @@ components:
             Lifetime count of events evicted by buffer overflow. Rises only when
             capture outpaces draining; a correctness signal under continuous draining.
           example: 0
-        monitored_devices:
+
+    CompatCheck:
+      type: object
+      description: One verified host dependency from the startup preflight.
+      required:
+        - name
+        - required
+        - found
+        - status
+        - detail
+      properties:
+        name:
+          type: string
+          description: Dependency identifier.
+          example: zfs
+        required:
+          type: string
+          description: What the probe needs.
+          example: ">=2.3.0"
+        found:
+          type: string
+          description: What the host has. Empty means not found.
+          example: "2.2.2"
+        status:
+          type: string
+          enum: [ok, warn, fail]
+          description: |
+            fail — the probe cannot do its core job without this, and is in
+            diagnostic mode. warn — a feature is degraded, monitoring continues.
+          example: fail
+        detail:
+          type: string
+          description: Operator-facing message, including the remediation.
+          example: >-
+            the host has zfs 2.2.2 but the probe needs >= 2.3.0 — dataset
+            discovery uses `zfs mount -j`, whose JSON output landed in OpenZFS
+            2.3.0. Upgrade the host's zfs
+
+    Diagnostics:
+      type: object
+      description: The full startup preflight report.
+      required:
+        - ok
+        - checks
+      properties:
+        ok:
+          type: boolean
+          description: False when any check failed.
+          example: false
+        checks:
+          type: array
+          items:
+            $ref: "#/components/schemas/CompatCheck"
+
+    UnmetDependencies:
+      type: object
+      description: |
+        Returned by every functional endpoint while the probe is in diagnostic
+        mode. A 503 rather than an empty result is deliberate: with discovery
+        and the sensors never started, an empty result is indistinguishable
+        from a NAS whose drives are all asleep and behaving.
+      required:
+        - error
+        - detail
+        - failed_checks
+      properties:
+        error:
+          type: string
+          example: unmet dependencies
+        detail:
+          type: string
+          example: the probe is running in diagnostic mode; see GET /diagnostics
+        failed_checks:
           type: array
           items:
             type: string
-          description: Block devices in the allowlist (empty means all discovered devices).
           example:
-            - /dev/sda
+            - zfs

@@ -2,7 +2,15 @@
 
 package capture
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// Supported always reports failure off Linux — fanotify is a Linux syscall.
+func Supported() error {
+	return errors.New("fanotify is not available on this platform")
+}
 
 // Run on non-Linux platforms just blocks until context cancellation.
 // The probe is designed to run on Linux only; this stub keeps compilation green on macOS.

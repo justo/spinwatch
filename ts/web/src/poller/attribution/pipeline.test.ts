@@ -52,8 +52,12 @@ describe('buildAttributions (golden)', () => {
 		];
 
 		const attrs = buildAttributions(events, WAKE, 30, 'tank');
-		// score is a float; assert the stable fields exactly and score separately.
-		const stable = attrs.map(({ score, ...rest }) => rest);
+		// score is a float and identity is a nested snapshot; assert the stable
+		// fields exactly and those two separately.
+		const stable = attrs.map(({ score, identity, ...rest }) => rest);
+
+		expect(attrs[0]!.identity).toMatchObject({ rawProcess: 'smbd', process: 'smbd', knownCause: 'samba-smbd' });
+		expect(attrs[1]!.identity).toMatchObject({ rawProcess: 'jellyfin', containerName: 'jellyfin', knownCause: null });
 
 		expect(stable).toEqual([
 			{
@@ -69,7 +73,10 @@ describe('buildAttributions (golden)', () => {
 				last_event_at: WAKE_UNIX - 1,
 				confidence: 'high', // last event 1s before wake
 				raw_process_name: 'smbd',
-				enrichment_source: null,
+				// The KB settles smbd's identity (it declares a displayName to
+				// collapse per-client children), so enrichment is attributed to
+				// recognition rather than left unset.
+				enrichment_source: 'knowledge',
 				dataset: null,
 				is_primary: false, // jellyfin touched the drive earlier
 			},

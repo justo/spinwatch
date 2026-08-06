@@ -14,6 +14,27 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// Supported reports whether this kernel and this container profile actually
+// permit fanotify, by opening an fanotify fd and closing it again.
+//
+// This has to be a real syscall, not a capability-mask read: fanotify can be
+// refused by an unsupported kernel (ENOSYS), a seccomp profile, or a missing
+// CAP_SYS_ADMIN (EPERM), and only an attempt distinguishes them. The returned
+// error is the raw errno so callers can tell those cases apart.
+//
+// Cheap and side-effect-free — no marks are added, so nothing is watched and
+// no events are generated. Used by internal/preflight at startup.
+func Supported() error {
+	fd, err := unix.FanotifyInit(
+		unix.FAN_CLOEXEC|unix.FAN_CLASS_NOTIF|unix.FAN_NONBLOCK,
+		unix.O_RDONLY|unix.O_LARGEFILE,
+	)
+	if err != nil {
+		return err
+	}
+	return unix.Close(fd)
+}
+
 // Run starts the fanotify listener loop. Blocks until ctx is cancelled.
 //
 // This is the one host-privilege boundary that lives outside internal/hostcmd:
@@ -169,6 +190,10 @@ func (r *Runner) processEvents(data []byte) {
 			UserID:        attr.UserID,
 			CgroupPath:    attr.CgroupPath,
 			Runtime:       attr.Runtime,
+
+			ContainerImage: attr.ContainerImage,
+			ComposeProject: attr.ComposeProject,
+			ComposeService: attr.ComposeService,
 		}
 		r.buf.Add(e)
 	}

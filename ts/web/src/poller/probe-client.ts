@@ -30,6 +30,12 @@ export type ProbeEvent = {
 	user_id?: number;
 	cgroup_path?: string;
 	runtime?: string;
+	// Container context (#172) — image and compose identity, resolved by the
+	// probe from the same Docker inspect call as container_name. Absent on older
+	// probes, and on containers not managed by compose.
+	container_image?: string;
+	compose_project?: string;
+	compose_service?: string;
 };
 
 // One pool's zpool state, from GET /pools (#126). `health` is the state string
@@ -39,14 +45,44 @@ export type PoolHealth = {
 	health: string;
 };
 
-export type ProbeHealth = {
+// One host-dependency check from the probe's startup preflight (#33).
+export type CompatCheck = {
+	name: string; // "zfs", "fanotify", "capabilities", …
+	required: string; // ">=2.3.0", "present", "CAP_SYS_ADMIN + CAP_SYS_RAWIO"
+	found: string; // "2.2.2", "", "denied"
+	status: 'ok' | 'warn' | 'fail';
+	detail: string; // operator-facing message with a remediation
+};
+
+// The full preflight report from GET /diagnostics. `ok` is false when a core
+// dependency failed, which means the probe is in diagnostic mode: it is up and
+// answering, but its functional endpoints return 503.
+export type ProbeDiagnostics = {
 	ok: boolean;
+	checks: CompatCheck[];
+};
+
+// The bootstrap/capability handshake from GET /info (#88). Everything here used
+// to ride on /health; it moved so that /health — the one auth-exempt route —
+// discloses nothing but "the process is up".
+export type ProbeInfo = {
 	watch_paths: string[];
 	mount_table?: Record<string, string>; // mountpoint → ZFS dataset
+	monitored_devices: string[];
+	// Preflight verdict, and deliberately only the verdict — the check detail
+	// lives on /diagnostics. `warn` marks a report that passes but is degraded,
+	// which is what tells the loop a passing verdict is still worth fetching in
+	// full. Absent on probes predating #33, which must read as "no verdict", not
+	// "bad".
+	compat?: { ok: boolean; warn?: boolean };
+};
+
+// Event-buffer counters from GET /metrics (#88). Nothing in the poll loop reads
+// these today — they exist for operators and for whatever surfaces them next.
+export type ProbeMetrics = {
 	event_buffer_size: number;
 	event_buffer_capacity: number;
-	dropped_events?: number; // lifetime buffer-overflow count; absent on older probes
-	monitored_devices: string[];
+	dropped_events: number; // lifetime buffer-overflow count
 };
 
 // DrainResult is the envelope returned by /events/drain: the events newer than
@@ -106,17 +142,37 @@ export class ProbeClient {
 	}
 
 	async drives(signal?: AbortSignal): Promise<Drive[]> {
-		return this.get<Drive[]>('/drives', undefined, signal);
+		return this.getList<Drive>('/drives', undefined, signal);
 	}
 
 	// Pool health as zpool reports it (ONLINE, DEGRADED, …). Pools whose status
 	// the probe couldn't read are omitted (#126).
 	async pools(signal?: AbortSignal): Promise<PoolHealth[]> {
-		return this.get<PoolHealth[]>('/pools', undefined, signal);
+		return this.getList<PoolHealth>('/pools', undefined, signal);
 	}
 
-	async health(signal?: AbortSignal): Promise<ProbeHealth> {
-		return this.get<ProbeHealth>('/health', undefined, signal);
+	// Liveness only: a bare 200 with no body (#88). Used for readiness waiting,
+	// never for data — everything it used to carry is on info().
+	async health(signal?: AbortSignal): Promise<void> {
+		await this.getVoid('/health', signal);
+	}
+
+	// Bootstrap handshake: watch paths, mount table, monitored devices, and the
+	// preflight verdict. This is what the poll loop stamps contact from — the
+	// probe keeps serving it in diagnostic mode for exactly that reason.
+	async info(signal?: AbortSignal): Promise<ProbeInfo> {
+		return this.get<ProbeInfo>('/info', undefined, signal);
+	}
+
+	async metrics(signal?: AbortSignal): Promise<ProbeMetrics> {
+		return this.get<ProbeMetrics>('/metrics', undefined, signal);
+	}
+
+	// Full preflight report. Carries host binary names, versions and command
+	// stderr, so it stays separate from the verdict on /info. Only worth fetching
+	// when /info says compat.ok is false.
+	async diagnostics(signal?: AbortSignal): Promise<ProbeDiagnostics> {
+		return this.get<ProbeDiagnostics>('/diagnostics', undefined, signal);
 	}
 
 	async eventsQuery(
@@ -129,7 +185,7 @@ export class ProbeClient {
 		params.set('woken_at', String(wokenAtUnix));
 		params.set('window_seconds', String(windowSeconds));
 		for (const p of paths) params.append('paths', p);
-		return this.get<ProbeEvent[]>('/events/query', params, signal);
+		return this.getList<ProbeEvent>('/events/query', params, signal);
 	}
 
 	// eventsDrain reads buffered events with seq greater than sinceSeq, for
@@ -153,7 +209,7 @@ export class ProbeClient {
 		params.set('woken_at', String(wokenAtUnix));
 		params.set('window_seconds', String(windowSeconds));
 		if (pool) params.set('pool', pool);
-		return this.get<ZfsActivity[]>('/zfs/activity', params, signal);
+		return this.getList<ZfsActivity>('/zfs/activity', params, signal);
 	}
 
 	// zfsTxgs asks the probe for committed ZFS txg syncs that flushed dirty data
@@ -168,7 +224,7 @@ export class ProbeClient {
 		params.set('woken_at', String(wokenAtUnix));
 		params.set('window_seconds', String(windowSeconds));
 		if (pool) params.set('pool', pool);
-		return this.get<TxgSample[]>('/zfs/txgs', params, signal);
+		return this.getList<TxgSample>('/zfs/txgs', params, signal);
 	}
 
 	// journalEntries asks the probe for host-daemon journal lines in the wake
@@ -177,11 +233,45 @@ export class ProbeClient {
 		const params = new URLSearchParams();
 		params.set('woken_at', String(wokenAtUnix));
 		params.set('window_seconds', String(windowSeconds));
-		return this.get<JournalEntry[]>('/journal/query', params, signal);
+		return this.getList<JournalEntry>('/journal/query', params, signal);
 	}
 
 	async sleep(device: string, signal?: AbortSignal): Promise<void> {
 		await this.post('/sleep', new URLSearchParams({ device }), signal);
+	}
+
+	// getList is get() for endpoints that return a JSON array. Go marshals an
+	// empty slice as `null` rather than `[]` whenever the slice is nil, so every
+	// list endpoint can answer `null` on a zero-match query. Normalising here
+	// keeps that off the callers and makes the declared `T[]` return types true —
+	// the alternative is every consumer null-checking a value typed non-nullable.
+	private async getList<T>(path: string, query?: URLSearchParams, signal?: AbortSignal): Promise<T[]> {
+		return (await this.get<T[] | null>(path, query, signal)) ?? [];
+	}
+
+	// getVoid is get() for endpoints whose body carries nothing — currently just
+	// /health, which is a bare 200 (#88). Parsing it as JSON would throw on the
+	// empty body and turn a healthy probe into an unreachable one.
+	private async getVoid(path: string, signal?: AbortSignal): Promise<void> {
+		const url = this.socket ? `http://unix${path}` : `${this.tcpUrl}${path}`;
+
+		const ac = new AbortController();
+		const timer = setTimeout(() => ac.abort(), this.timeoutMs);
+		signal?.addEventListener('abort', () => ac.abort(), { once: true });
+
+		try {
+			const init: RequestInit & { unix?: string } = { signal: ac.signal };
+			if (this.socket) init.unix = this.socket;
+			if (this.tcpUrl && this.apiKey) init.headers = { 'X-API-Key': this.apiKey };
+			// @ts-ignore — Bun-specific unix socket option on fetch init
+			const resp = await fetch(url, init);
+			if (!resp.ok) {
+				const body = await resp.text().catch(() => '');
+				throw new Error(`probe ${path}: status ${resp.status}${body ? ` — ${body.trim()}` : ''}`);
+			}
+		} finally {
+			clearTimeout(timer);
+		}
 	}
 
 	private async get<T>(path: string, query?: URLSearchParams, signal?: AbortSignal): Promise<T> {

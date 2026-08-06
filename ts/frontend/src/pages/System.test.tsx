@@ -1,0 +1,97 @@
+import { describe, test, expect, vi, afterEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import System from './System';
+import { api } from '../api';
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
+
+function stubApi(compat: Awaited<ReturnType<typeof api.getProbeCompat>>) {
+	vi.spyOn(api, 'getSystemInfo').mockResolvedValue({
+		hostname: 'nas-01',
+		os_version: 'TrueNAS SCALE 24.10',
+		app_version: '0.0.1',
+		app_commit: 'abc1234',
+	});
+	vi.spyOn(api, 'getDaemonStatus').mockResolvedValue({
+		online: true,
+		last_seen_at: 1_700_000_000,
+		seconds_ago: 4,
+		fatrace_paths: ['/mnt/tank'],
+	});
+	vi.spyOn(api, 'getProbeCompat').mockResolvedValue(compat);
+}
+
+describe('System page', () => {
+	test('shows host identity and poll-loop state', async () => {
+		stubApi({ ok: true, checks: [] });
+		render(<System />);
+
+		await waitFor(() => expect(screen.getByText('nas-01')).toBeTruthy());
+		expect(screen.getByText('TrueNAS SCALE 24.10')).toBeTruthy();
+		expect(screen.getByText('Running')).toBeTruthy();
+		expect(screen.getByText('4s ago')).toBeTruthy();
+	});
+
+	// The System page is where you check what you're actually running, so a
+	// healthy report must still list every check with its version — unlike the
+	// crisis view, which collapses them.
+	test('expands passing checks with their versions', async () => {
+		stubApi({
+			ok: true,
+			checks: [
+				{ name: 'zfs', required: '>=2.3.0', found: '2.3.2', status: 'ok', detail: '' },
+				{ name: 'blkid', required: 'present', found: '2.41', status: 'ok', detail: '' },
+			],
+		});
+		render(<System />);
+
+		await waitFor(() => expect(screen.getByText('Compatible')).toBeTruthy());
+		expect(screen.getByText('2.3.2')).toBeTruthy();
+		expect(screen.getByText('2.41')).toBeTruthy();
+	});
+
+	test('a warn-only report reads as degraded, not broken', async () => {
+		stubApi({
+			ok: true,
+			checks: [
+				{ name: 'zfs', required: '>=2.3.0', found: '2.3.2', status: 'ok', detail: '' },
+				{
+					name: 'journalctl',
+					required: 'present',
+					found: '',
+					status: 'warn',
+					detail: 'the host does not provide journalctl',
+				},
+			],
+		});
+		render(<System />);
+
+		await waitFor(() => expect(screen.getByText('Degraded')).toBeTruthy());
+		expect(screen.getByText(/does not provide journalctl/)).toBeTruthy();
+	});
+
+	test('a failing report is flagged and explained', async () => {
+		stubApi({
+			ok: false,
+			checks: [{ name: 'zfs', required: '>=2.3.0', found: '2.2.2', status: 'fail', detail: 'upgrade the host zfs' }],
+		});
+		render(<System />);
+
+		await waitFor(() => expect(screen.getByText('Incompatible')).toBeTruthy());
+		expect(screen.getByText(/recording nothing until these are fixed/)).toBeTruthy();
+		expect(screen.getByText('Must fix (1)')).toBeTruthy();
+	});
+
+	// No verdict must not look like a failure — it is the normal state for an
+	// older probe, and for the first seconds after boot.
+	test('no verdict is explained rather than shown as broken', async () => {
+		stubApi({ ok: null, checks: [] });
+		render(<System />);
+
+		await waitFor(() => expect(screen.getByText('No report yet')).toBeTruthy());
+		expect(screen.getByText(/predates host-compatibility checks/)).toBeTruthy();
+		expect(screen.queryByText('Incompatible')).toBeNull();
+	});
+});

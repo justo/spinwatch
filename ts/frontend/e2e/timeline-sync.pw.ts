@@ -42,6 +42,30 @@ test('drag on one panel slides all grouped layers, resets on release', async ({ 
 	await expect.poll(() => pans(page, G)).toEqual(['0px', '0px']);
 });
 
+test('a drag drops the crosshair, which returns after release', async ({ page }) => {
+	await gotoPreview(page);
+	await page.locator(G).scrollIntoViewIfNeeded();
+	await expect(page.locator(layers(G))).toHaveCount(2);
+	const box = (await page.locator(layers(G)).first().boundingBox())!;
+	const cy = box.y + box.height / 2;
+	const crosshair = page.locator(`${G} [data-testid="crosshair"]`);
+
+	await page.mouse.move(box.x + 220, cy);
+	await expect(crosshair).toHaveCount(2);
+
+	// Mid-drag the bands slide but the crosshair reads the committed window, so its
+	// readout and the segment highlight it drives would describe the wrong instant.
+	await page.mouse.down();
+	await page.mouse.move(box.x + 160, cy);
+	await expect(crosshair).toHaveCount(0);
+	await expect(page.locator(`${G} [data-testid="power-highlight"]`)).toHaveCount(0);
+
+	// Released: the next move re-establishes it against the newly committed window.
+	await page.mouse.up();
+	await page.mouse.move(box.x + 200, cy);
+	await expect(crosshair).toHaveCount(2);
+});
+
 test('30-panel group mounts only the visible panels', async ({ page }) => {
 	await gotoPreview(page);
 	await page.locator(S).scrollIntoViewIfNeeded();

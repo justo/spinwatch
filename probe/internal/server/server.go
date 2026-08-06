@@ -11,13 +11,32 @@
 //	GET  /journal/query  — host-daemon journal entries correlated to a wake window
 //	POST /sleep          — force a drive into standby (hdparm -y)
 //	POST /loglevel       — change the slog level at runtime (?level=debug|info|warn|error)
-//	GET  /health         — liveness + buffer stats + watch paths + mount table
+//	GET  /health         — liveness only: bare 200, empty body
+//	GET  /info           — watch paths, mount table, monitored devices, compat verdict
+//	GET  /metrics        — event-buffer counters (size, capacity, dropped)
+//	GET  /diagnostics    — full startup preflight report (authenticated)
 //
 // Socket is created with 0600 permissions. An optional TCP debug port
 // serves the full API, controlled by the debugPort constructor argument.
 // When apiKey is set, the TCP port requires Authorization: Bearer <key>
 // or X-API-Key: <key>; /health is exempt. The Unix socket is unprotected
 // (filesystem permissions are sufficient there).
+//
+// Diagnostic mode: when a core dependency fails preflight (see SetPreflight and
+// internal/preflight), every functional route above returns 503 "unmet
+// dependencies" instead of an empty-but-well-formed result the caller cannot
+// distinguish from a genuinely idle NAS. /health, /info, /metrics,
+// /diagnostics and /loglevel keep serving — they are what an operator needs
+// when the probe is broken, and /info in particular is what the web poll loop
+// stamps contact from, so taking it away in diagnostic mode would report the
+// probe as unreachable exactly when it is trying to explain itself (#88).
+//
+// /health is the only route exempt from authentication, and it is exactly a
+// liveness ping: an unauthenticated caller learns that the process is up and
+// nothing else. Everything the old combined /health used to disclose without
+// credentials — host filesystem paths in watch_paths, ZFS dataset names in
+// mount_table, device names — now sits behind auth on /info, and the preflight
+// report's binary names, versions and command stderr stay on /diagnostics.
 package server
 
 import (
@@ -39,6 +58,7 @@ import (
 	"github.com/justo/spinwatch/probe/internal/drives"
 	"github.com/justo/spinwatch/probe/internal/events"
 	"github.com/justo/spinwatch/probe/internal/journal"
+	"github.com/justo/spinwatch/probe/internal/preflight"
 	"github.com/justo/spinwatch/probe/internal/txg"
 	"github.com/justo/spinwatch/probe/internal/zfs"
 )
@@ -80,6 +100,26 @@ type Server struct {
 	debugPort     string
 	logLevel      *slog.LevelVar // atomically adjustable handler level; nil disables /loglevel
 	log           *slog.Logger
+
+	// compat is the startup preflight report, or nil when preflight was never
+	// run (tests, and any caller that skips SetPreflight). nil is deliberately
+	// not the same as a failing report: no report means "not evaluated, serve
+	// normally", so attaching preflight is opt-in and cannot accidentally gate
+	// a server that never asked for it.
+	compat *preflight.Report
+}
+
+// SetPreflight attaches the startup preflight report. A report that is not OK
+// puts the server in diagnostic mode: functional endpoints return 503 rather
+// than misleading empty data, while /health, /info, /metrics and /diagnostics
+// keep serving so the UI can load and explain what is wrong.
+func (s *Server) SetPreflight(r preflight.Report) {
+	s.compat = &r
+}
+
+// diagnosticMode reports whether a core dependency failed preflight.
+func (s *Server) diagnosticMode() bool {
+	return s.compat != nil && !s.compat.OK
 }
 
 // New creates a Server. Pass an empty debugPort to disable the TCP API endpoint.
@@ -152,19 +192,51 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// gated wraps a functional endpoint so it returns 503 in diagnostic mode.
+//
+// The alternative — serving the handler anyway — is what this is here to
+// prevent: with discovery and the sensors never started, every one of these
+// would return a perfectly well-formed empty result, which the web service
+// cannot tell apart from "the NAS genuinely has no drives". A 503 naming the
+// failed checks is the honest answer.
+func (s *Server) gated(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.diagnosticMode() {
+			h(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		json.NewEncoder(w).Encode(map[string]any{ //nolint:errcheck
+			"error":         "unmet dependencies",
+			"detail":        "the probe is running in diagnostic mode; see GET /diagnostics",
+			"failed_checks": s.compat.Failures(),
+		})
+	}
+}
+
 // Handler returns the HTTP mux (useful for testing without a real socket).
+//
+// /health, /info, /metrics, /diagnostics and /loglevel are ungated: they are
+// exactly what an operator needs when the probe cannot do its job, so
+// diagnostic mode must not take them away. /info is ungated for a second
+// reason — the web poll loop stamps contact from it, so a 503 there would read
+// as "probe unreachable" instead of "probe incompatible" (#88).
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /drives", s.handleDrives)
-	mux.HandleFunc("GET /pools", s.handlePools)
-	mux.HandleFunc("GET /events/query", s.handleEventsQuery)
-	mux.HandleFunc("GET /events/drain", s.handleEventsDrain)
-	mux.HandleFunc("GET /zfs/activity", s.handleZFSActivity)
-	mux.HandleFunc("GET /zfs/txgs", s.handleZFSTxgs)
-	mux.HandleFunc("GET /journal/query", s.handleJournal)
-	mux.HandleFunc("POST /sleep", s.handleSleep)
+	mux.HandleFunc("GET /drives", s.gated(s.handleDrives))
+	mux.HandleFunc("GET /pools", s.gated(s.handlePools))
+	mux.HandleFunc("GET /events/query", s.gated(s.handleEventsQuery))
+	mux.HandleFunc("GET /events/drain", s.gated(s.handleEventsDrain))
+	mux.HandleFunc("GET /zfs/activity", s.gated(s.handleZFSActivity))
+	mux.HandleFunc("GET /zfs/txgs", s.gated(s.handleZFSTxgs))
+	mux.HandleFunc("GET /journal/query", s.gated(s.handleJournal))
+	mux.HandleFunc("POST /sleep", s.gated(s.handleSleep))
 	mux.HandleFunc("POST /loglevel", s.handleLogLevel)
 	mux.HandleFunc("GET /health", s.handleHealth)
+	mux.HandleFunc("GET /info", s.handleInfo)
+	mux.HandleFunc("GET /metrics", s.handleMetrics)
+	mux.HandleFunc("GET /diagnostics", s.handleDiagnostics)
 	return mux
 }
 
@@ -300,7 +372,12 @@ func (s *Server) handlePools(w http.ResponseWriter, r *http.Request) {
 		for _, name := range s.poolNamesFn() {
 			health, err := s.poolHealthFn(name)
 			if err != nil {
-				s.log.Debug("pool health read failed", "pool", name, "err", err)
+				// Warn, not Debug: an omitted pool looks identical to a pool
+				// that no longer exists, which is exactly what the web
+				// service's drive-vanished/pool-health alerts key on. Repeats
+				// collapse via logthrottle.
+				s.log.Warn("pool health read failed — pool omitted from /pools",
+					"pool", name, "err", err)
 				continue
 			}
 			poolList = append(poolList, Pool{Name: name, Health: health})
@@ -459,7 +536,9 @@ func (s *Server) handleZFSActivity(w http.ResponseWriter, r *http.Request) {
 	if s.zfsActivityFn != nil {
 		window := time.Duration(windowSeconds) * time.Second
 		wokenAt := time.Unix(wokenAtUnix, 0)
-		out = s.zfsActivityFn(q.Get("pool"), wokenAt.Add(-window), wokenAt.Add(window))
+		if got := s.zfsActivityFn(q.Get("pool"), wokenAt.Add(-window), wokenAt.Add(window)); got != nil {
+			out = got
+		}
 	}
 
 	s.log.Info("zfs activity query", "pool", q.Get("pool"), "window_seconds", windowSeconds, "found", len(out))
@@ -481,7 +560,9 @@ func (s *Server) handleZFSTxgs(w http.ResponseWriter, r *http.Request) {
 	if s.txgActivityFn != nil {
 		window := time.Duration(windowSeconds) * time.Second
 		wokenAt := time.Unix(wokenAtUnix, 0)
-		out = s.txgActivityFn(q.Get("pool"), wokenAt.Add(-window), wokenAt.Add(window))
+		if got := s.txgActivityFn(q.Get("pool"), wokenAt.Add(-window), wokenAt.Add(window)); got != nil {
+			out = got
+		}
 	}
 
 	s.log.Info("zfs txgs query", "pool", q.Get("pool"), "window_seconds", windowSeconds, "found", len(out))
@@ -506,7 +587,7 @@ func (s *Server) handleJournal(w http.ResponseWriter, r *http.Request) {
 		entries, err := s.journalFn(wokenAt.Add(-window), wokenAt.Add(window))
 		if err != nil {
 			s.log.Warn("journal query failed", "window_seconds", windowSeconds, "err", err)
-		} else {
+		} else if entries != nil {
 			out = entries
 		}
 	}
@@ -585,7 +666,27 @@ func ParseLevel(name string) (level slog.Level, ok bool) {
 	}
 }
 
+// handleHealth is a liveness ping and nothing else: bare 200, empty body.
+//
+// It answers in diagnostic mode by design — the container *is* up and
+// answering, and a failing liveness check would make an orchestrator kill the
+// one process that can explain the fault. Everything the response used to
+// carry moved to /info and /metrics in #88; this is the only unauthenticated
+// route, so what it discloses is exactly "the process is up".
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusOK)
+}
+
+// handleInfo serves the bootstrap/capability handshake: what the probe is
+// watching, how to map its paths onto datasets, and whether it passed preflight.
+//
+// Authenticated, unlike /health — watch_paths and mount_table are host
+// filesystem paths and ZFS dataset names, and monitored_devices names the
+// drives. Ungated in diagnostic mode: the web poll loop stamps
+// probe_last_contact from this route (it cannot stamp from /drives, which 503s
+// when preflight failed), so gating it would report the probe as unreachable
+// rather than incompatible.
+func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	devices := make([]string, 0, len(s.allowlist))
 	for d := range s.allowlist {
 		devices = append(devices, d)
@@ -600,16 +701,62 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 			mountTable = mt
 		}
 	}
+	body := map[string]any{
+		"watch_paths":       watchPaths,
+		"mount_table":       mountTable,
+		"monitored_devices": devices,
+	}
+	// The verdict only, not the report: /diagnostics is where the check detail
+	// lives. "warn" is what tells a caller a passing report is still worth
+	// fetching in full; without it a degraded probe is indistinguishable from a
+	// clean one out here. Omitted entirely when preflight never ran — that is
+	// the field callers read to decide whether a verdict exists at all.
+	if s.compat != nil {
+		body["compat"] = map[string]any{
+			"ok":   s.compat.OK,
+			"warn": s.compat.HasWarnings(),
+		}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(body) //nolint:errcheck
+}
+
+// handleMetrics serves the event-buffer counters as JSON.
+//
+// Ungated in diagnostic mode — a probe that failed preflight has an empty
+// buffer, and saying so is more useful than a 503. Authenticated, for
+// consistency with every route but /health.
+func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{ //nolint:errcheck
-		"ok":                    true,
-		"watch_paths":           watchPaths,
-		"mount_table":           mountTable,
 		"event_buffer_size":     s.buf.Count(),
 		"event_buffer_capacity": s.buf.Capacity(),
 		"dropped_events":        s.buf.Dropped(),
-		"monitored_devices":     devices,
 	})
+}
+
+// handleDiagnostics serves the full preflight report.
+//
+// Authenticated (it is not in authMiddleware's exempt list), because the report
+// carries host binary names, versions and command stderr — a meaningfully
+// richer disclosure than the compat verdict on /info.
+func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if s.compat == nil {
+		// Preflight never ran (SetPreflight not called — tests, or an embedder
+		// that opts out). Report an empty passing report rather than an error:
+		// the schema has no "unevaluated" state, and nothing must be gated on a
+		// verdict that was never reached. This is not ambiguous in practice —
+		// /info omits its compat block entirely in exactly this case, and that
+		// is the field callers read to decide whether a verdict exists.
+		json.NewEncoder(w).Encode(map[string]any{ //nolint:errcheck
+			"ok":     true,
+			"checks": []preflight.Check{},
+		})
+		return
+	}
+	json.NewEncoder(w).Encode(s.compat) //nolint:errcheck
 }
 
 // isRotational reports whether devPath (/dev/sdX) is a spinning HDD by

@@ -25,6 +25,43 @@
 	}
 }
 
+/* ── Gesture surface ─────────────────────────────────────────────────────────
+   The panel's pan/zoom container. `touch-action: pan-y` deliberately keeps the
+   VERTICAL axis with the browser — a finger swipe still scrolls a page full of
+   panels, and the browser hands the gesture back (pointercancel) when it takes
+   over — while leaving the horizontal axis to useTimelineGestures for pan and
+   two-finger pinch. Selection is off across the whole surface so a drag drags
+   instead of highlighting the labels, axis ticks and readouts it passes over. */
+.dtp-surface {
+	position: relative;
+	cursor: grab;
+	touch-action: pan-y;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+	outline: none;
+}
+.dtp-surface[data-dragging] {
+	cursor: grabbing;
+}
+.dtp-surface:focus-visible {
+	outline: 1px solid var(--accent);
+	outline-offset: 2px;
+}
+/* The drag captures the pointer, so it keeps travelling over the rest of the page
+   after leaving the panel — suppress selection document-wide for its duration. */
+body.dtp-dragging {
+	user-select: none;
+	-webkit-user-select: none;
+	cursor: grabbing;
+}
+
+/* The label gutter is a sibling of the surface, so it needs its own opt-out. */
+.dtp-tracklabels {
+	user-select: none;
+	-webkit-user-select: none;
+}
+
 .dtp-chip {
 	font-family: var(--font-mono);
 	font-size: 10px;
@@ -78,4 +115,95 @@
 	border-top-color: var(--accent);
 	display: inline-block;
 	animation: dtp-rot 0.8s linear infinite;
+}
+
+/* ── Sleep control ───────────────────────────────────────────────────────────
+   Parks a drive (or every member of a pool) via POST /api/control/sleep/:id.
+   Idle is a quiet icon that only gains chrome on hover/focus, so a row full of
+   them doesn't read as a toolbar; the confirm step carries the weight instead. */
+.sw-sleepbtn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	padding: 0;
+	border: 1px solid transparent;
+	border-radius: 3px;
+	background: transparent;
+	color: var(--fg-3);
+	cursor: pointer;
+	transition:
+		color var(--dur-fast),
+		background var(--dur-fast),
+		border-color var(--dur-fast);
+}
+.sw-sleepbtn:hover {
+	color: var(--fg-0);
+	background: var(--ink-2);
+	border-color: var(--ink-4);
+}
+.sw-sleepbtn:focus-visible {
+	outline: 1px solid var(--accent);
+	outline-offset: 2px;
+}
+
+.sw-sleepbtn__confirm {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	white-space: nowrap;
+	font-family: var(--font-mono);
+	padding: 1px 4px 1px 7px;
+	border: 1px solid var(--ink-4);
+	border-radius: 3px;
+	background: var(--ink-2);
+}
+
+.sw-sleepbtn__yes,
+.sw-sleepbtn__no {
+	font-family: inherit;
+	font-size: inherit;
+	line-height: 1.4;
+	padding: 1px 5px;
+	border-radius: 2px;
+	border: 1px solid transparent;
+	background: transparent;
+	cursor: pointer;
+	transition:
+		color var(--dur-fast),
+		background var(--dur-fast),
+		border-color var(--dur-fast);
+}
+/* The affirmative carries warn, not error: parking a drive is intended and
+   reversible on the next access — it is not destructive. */
+.sw-sleepbtn__yes {
+	color: var(--warn);
+	border-color: var(--ink-4);
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+.sw-sleepbtn__yes:hover {
+	background: var(--warn);
+	border-color: var(--warn);
+	color: var(--ink-0);
+}
+.sw-sleepbtn__no {
+	color: var(--fg-3);
+}
+.sw-sleepbtn__no:hover {
+	color: var(--fg-0);
+	background: var(--ink-3);
+}
+.sw-sleepbtn__yes:focus-visible,
+.sw-sleepbtn__no:focus-visible {
+	outline: 1px solid var(--accent);
+	outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.sw-sleepbtn,
+	.sw-sleepbtn__yes,
+	.sw-sleepbtn__no {
+		transition: none;
+	}
 }

@@ -1,15 +1,37 @@
-import { useMemo, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import type { TimelineProcessEvent } from '@spinwatch/shared';
-import { packLanes } from '../lib/lanes';
+import { containerIdentityLabel, type TimelineProcessEvent } from '@spinwatch/shared';
+import {
+	layoutProcessBars,
+	processLaneCount,
+	summarizeCluster,
+	processLabel,
+	type ProcessBar,
+	MAX_PROCESS_LANES,
+} from '../lib/processLayout';
+import { SHADE_HATCH, stripeUrl } from '../lib/hatch';
 import { fmtClock, fmtDur } from '../lib/format';
 import { useTimelineInteractions } from '../hooks/useTimelineInteractions';
 import { useProcessHover } from '../ProcessHoverContext';
 import { useTimeFormat } from '../../../hooks/useTimeFormat';
+import { useStore, selectSelectedIdentityId } from '../../../store';
+import { identityFromDatum } from '../lib/processSelection';
 import type { TrackRenderProps } from './TrackDefinition';
 
 export const PROCESS_LANE_H = 13;
 export const PROCESS_LANE_GAP = 2;
+
+// Tooltip geometry, needed up front to keep it inside the viewport on a phone.
+const TIP_W = 220;
+const TIP_MARGIN = 8;
+// Below this width a cluster has no room for its count, so the striped fill alone
+// carries the "several sessions" reading.
+const COUNT_LABEL_MIN_W = 26;
+// Processes listed by name in a cluster tooltip before it collapses to "+N more".
+const TIP_PROCESS_LIMIT = 4;
+// Vertical stripes for the container glyph, as SVG for the same reason as the
+// cluster hatch: at these hairline widths a gradient is engine-dependent mush.
+const CONTAINER_STRIPES = stripeUrl({ line: '#7CE7FF', opacity: 0.85, tile: 3, strokeWidth: 1 });
 
 // A small CSS-drawn corrugated-box glyph standing in for a container runtime,
 // ported from the design's ProcTooltip (avoids a trademarked runtime logo).
@@ -24,141 +46,309 @@ function ContainerIcon() {
 				flexShrink: 0,
 				border: '1px solid var(--accent)',
 				borderRadius: 1.5,
-				background:
-					'repeating-linear-gradient(90deg, transparent 0, transparent 2px, var(--accent) 2px, var(--accent) 2.6px)',
+				backgroundImage: CONTAINER_STRIPES,
 				opacity: 0.85,
 			}}
 		/>
 	);
 }
 
-// Height grows with lane count so overlapping sessions never collide. The registry
-// calls this without `now`, so open sessions are measured to wall-clock now — lane
-// count is stable enough between this and the render's `now` that the difference is
-// invisible (and overflow is clipped either way).
-export function processTrackHeight(data: TimelineProcessEvent[]): number {
-	const { laneCount } = packLanes(data, Date.now());
-	return laneCount * PROCESS_LANE_H + (laneCount - 1) * PROCESS_LANE_GAP;
+// Height grows with lane count so overlapping sessions never collide, but the lane
+// budget caps it — a pool with 400 concurrent sessions gets the same 5 rows as one
+// with 6, and the surplus folds into clusters instead of pushing the axis off
+// screen. Callers that have the render's `now` should pass it, so the height and
+// the layout inside the track agree on how far an open session extends; the
+// registry has no clock at sizing time and falls back to wall-clock (the lane cap
+// keeps the difference from moving the answer, and reading it here rather than in
+// a render body keeps the panel's render pure).
+export function processTrackHeight(data: TimelineProcessEvent[], now = Date.now()): number {
+	const lanes = processLaneCount(data, now);
+	return lanes * PROCESS_LANE_H + (lanes - 1) * PROCESS_LANE_GAP;
 }
 
 interface Tip {
-	ev: TimelineProcessEvent;
+	bar: ProcessBar;
 	left: number;
 	top: number;
 }
 
-// Windowed process-activity track: lane-packed IO sessions as bars. Each bar owns
-// its hover (a bar-anchored tooltip + publishes to the panel's process-hover channel
-// so the power track can spotlight it) and click (→ app-level emit). Panel gestures
-// live on the container, so a press on empty track space still pans (design §2.3).
-// The tooltip is portalled to <body> so the track row's pan-clip can't eat it.
-export function ProcessActivityTrack({ data, scale, now, panelId, trackId }: TrackRenderProps<TimelineProcessEvent[]>) {
-	const { placed } = useMemo(() => packLanes(data, now), [data, now]);
+// Windowed process-activity track: IO sessions lane-packed into bars, with runs too
+// close together to tell apart merged into clusters, so the painted bar count is
+// bounded by width rather than by event count. Each bar owns its hover (a
+// bar-anchored tooltip + publishes to the panel's process-hover channel so the
+// power track can spotlight it) and click (→ app-level emit). Panel gestures live
+// on the container, so a press on empty track space still pans (design §2.3). The
+// tooltip is portalled to <body> so the track row's pan-clip can't eat it.
+export function ProcessActivityTrack({
+	data,
+	scale,
+	window,
+	now,
+	panelId,
+	trackId,
+}: TrackRenderProps<TimelineProcessEvent[]>) {
+	const { bars } = useMemo(
+		() => layoutProcessBars(data, window, scale, now, { maxLanes: MAX_PROCESS_LANES }),
+		[data, window, scale, now],
+	);
 	const { emit } = useTimelineInteractions();
 	const { setHovered } = useProcessHover();
 	const { hour12 } = useTimeFormat();
+	const selectedIdentity = useStore(selectSelectedIdentityId);
 	const [tip, setTip] = useState<Tip | null>(null);
 
-	const onEnter = (ev: TimelineProcessEvent) => (e: MouseEvent) => {
-		const r = e.currentTarget.getBoundingClientRect();
-		setHovered(ev);
-		setTip({ ev, left: r.left, top: r.bottom + 4 });
-	};
-	const onLeave = () => {
+	const close = useCallback(() => {
 		setHovered(null);
 		setTip(null);
+	}, [setHovered]);
+
+	const show = useCallback(
+		(bar: ProcessBar, target: Element) => {
+			const r = target.getBoundingClientRect();
+			// Spotlighting the power track is a single-session affair; a cluster spans
+			// too much time for the scrim to mean anything.
+			setHovered(bar.items.length === 1 ? bar.items[0] : null);
+			// Keep the tooltip on screen — a bar near the right edge (or any bar on a
+			// phone) would otherwise open past the viewport.
+			const maxLeft = document.documentElement.clientWidth - TIP_W - TIP_MARGIN;
+			setTip({ bar, left: Math.max(TIP_MARGIN, Math.min(r.left, maxLeft)), top: r.bottom + 4 });
+		},
+		[setHovered],
+	);
+
+	// Touch has no "leave": a tap opens the tooltip and the next press anywhere off
+	// a bar dismisses it. Bound only while a tip is open, so idle panels cost nothing.
+	useEffect(() => {
+		if (!tip) return;
+		const dismiss = (e: Event) => {
+			if (!(e.target as Element | null)?.closest?.('[data-testid="process-bar"]')) close();
+		};
+		document.addEventListener('pointerdown', dismiss);
+		return () => document.removeEventListener('pointerdown', dismiss);
+	}, [tip, close]);
+
+	const onEnter = (bar: ProcessBar) => (e: ReactPointerEvent) => {
+		if (e.pointerType !== 'touch') show(bar, e.currentTarget);
+	};
+	const onLeave = (e: ReactPointerEvent) => {
+		if (e.pointerType !== 'touch') close();
+	};
+	// Touch gets its tooltip on press; mouse already has one from pointerenter.
+	const onDown = (bar: ProcessBar) => (e: ReactPointerEvent) => {
+		if (e.pointerType === 'touch') show(bar, e.currentTarget);
 	};
 
 	return (
 		<div style={{ position: 'relative', width: scale.width, height: '100%' }}>
-			{placed.map(({ item, lane }) => {
-				const x = scale.xOf(item.startedAt);
-				const end = item.endedAt ?? now;
-				const rawW = scale.xOf(end) - x;
-				// Sessions too short to draw as a bar render as a round dot of
-				// diameter PROCESS_LANE_H, centered on the timestamp so it stays
-				// hoverable. Real bars keep their extent with fully-rounded ends.
-				const w = Math.max(PROCESS_LANE_H, rawW);
-				const left = rawW < PROCESS_LANE_H ? x - (PROCESS_LANE_H - rawW) / 2 : x;
+			{bars.map(bar => {
+				const cluster = bar.items.length > 1;
+				// Selection is by *identity*, not by bar, so opening the panel lights up
+				// every run of that process in the window at once. That is the more
+				// useful reading — "here is everywhere this thing touched the pool" —
+				// and it costs nothing over highlighting the single bar clicked.
+				const barIdentity = identityFromDatum(cluster ? bar.items : bar.items[0]);
+				const selected = selectedIdentity !== null && barIdentity === selectedIdentity;
 				return (
 					<div
-						key={item.id}
+						key={bar.key}
 						data-testid="process-bar"
-						data-process={item.process}
-						onMouseEnter={onEnter(item)}
-						onMouseLeave={onLeave}
-						onClick={() => emit({ trackId, panelId, datum: item, kind: 'click' })}
+						data-process={cluster ? undefined : bar.items[0].process}
+						data-cluster={cluster ? bar.items.length : undefined}
+						data-woke={bar.woke ? '' : undefined}
+						data-selected={selected ? '' : undefined}
+						title={
+							(cluster ? `${bar.items.length} sessions` : processLabel(bar.items[0].process, bar.items[0].rawProcess)) +
+							(bar.woke ? ' · woke disk' : '')
+						}
+						onPointerEnter={onEnter(bar)}
+						onPointerLeave={onLeave}
+						onPointerDown={onDown(bar)}
+						onClick={() => emit({ trackId, panelId, datum: cluster ? bar.items : bar.items[0], kind: 'click' })}
 						style={{
 							position: 'absolute',
-							left,
-							width: w,
-							top: lane * (PROCESS_LANE_H + PROCESS_LANE_GAP),
+							left: bar.x,
+							width: bar.w,
+							top: bar.lane * (PROCESS_LANE_H + PROCESS_LANE_GAP),
 							height: PROCESS_LANE_H,
-							background: item.open ? 'var(--accent)' : 'var(--accent-dim)',
+							// A cluster carries a low-contrast diagonal texture so it reads as
+							// "several sessions" rather than one long run. The colour stays a
+							// theme token on `backgroundColor`; the hatch on top is a neutral
+							// SVG that just darkens it, since a data URI cannot read CSS vars.
+							//
+							// Orange marks the run that spun the pool up. It is the same bar,
+							// recoloured — the wake belongs to a process's IO, so it is said
+							// once, on that process's pill, not again as a separate mark.
+							backgroundColor: bar.woke
+								? bar.open
+									? 'var(--tier-wake)'
+									: 'var(--tier-wake-dim)'
+								: bar.open
+									? 'var(--accent)'
+									: 'var(--accent-dim)',
+							backgroundImage: cluster ? SHADE_HATCH : undefined,
+							// A hairline rim, one step brighter than the fill: enough to give a
+							// pill an edge against the panel ink and to keep two bars a couple of
+							// pixels apart in one lane readable as two, without reading as a
+							// second colour. Sub-pixel so it stays a hairline on a HiDPI screen.
+							// (Longhands, not the `border` shorthand: a shorthand carrying a CSS
+							// var is re-serialized wrong by happy-dom, so tests could not see the
+							// colour.) Global `box-sizing: border-box` means it costs no geometry.
+							borderWidth: 0.5,
+							borderStyle: 'solid',
+							// A selected bar takes the brightest foreground on its rim rather
+							// than a new hue: the fill still has to say open/closed and woke/
+							// didn't, and a fourth colour on top of those would be unreadable.
+							borderColor: selected
+								? 'var(--fg-0)'
+								: bar.woke
+									? bar.open
+										? 'var(--tier-wake-bright)'
+										: 'var(--tier-wake)'
+									: bar.open
+										? 'var(--accent-bright)'
+										: 'var(--accent)',
+							// A halo, so a 2px-wide bar is still findable once selected — at
+							// that size a rim colour alone is a single pixel nobody will spot.
+							boxShadow: selected ? '0 0 0 1.5px var(--fg-0)' : undefined,
 							borderRadius: PROCESS_LANE_H / 2,
 							cursor: 'pointer',
+							overflow: 'hidden',
 						}}
-					/>
+					>
+						{cluster && bar.w >= COUNT_LABEL_MIN_W && (
+							<span
+								style={{
+									position: 'absolute',
+									inset: 0,
+									display: 'flex',
+									alignItems: 'center',
+									justifyContent: 'center',
+									fontFamily: 'var(--font-mono)',
+									fontSize: 8.5,
+									fontWeight: 600,
+									color: 'var(--ink-0)',
+									pointerEvents: 'none',
+								}}
+							>
+								{bar.items.length}
+							</span>
+						)}
+					</div>
 				);
 			})}
 
-			{tip &&
-				createPortal(
-					<div
-						data-testid="process-tooltip"
-						role="tooltip"
-						style={{
-							position: 'fixed',
-							left: tip.left,
-							top: tip.top,
-							zIndex: 50,
-							minWidth: 168,
-							maxWidth: 300,
-							pointerEvents: 'none',
-							background: 'var(--ink-1)',
-							border: '1px solid var(--accent)',
-							borderRadius: 'var(--r-sm, 3px)',
-							padding: '7px 9px',
-							fontFamily: 'var(--font-mono)',
-							fontSize: 10,
-							color: 'var(--fg-1)',
-							boxShadow: '0 6px 20px rgba(0,0,0,0.55)',
-							display: 'flex',
-							flexDirection: 'column',
-							gap: 5,
-							whiteSpace: 'nowrap',
-						}}
-					>
-						<div style={{ color: 'var(--accent)', fontWeight: 600 }}>{tip.ev.process}</div>
+			{tip && createPortal(<ProcessTip tip={tip} now={now} hour12={hour12} />, document.body)}
+		</div>
+	);
+}
 
-						{tip.ev.containerName && (
-							<div style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--fg-2)' }}>
-								<ContainerIcon />
-								<span>{tip.ev.containerName}</span>
+// The bar-anchored readout. A single session shows what it was; a cluster shows how
+// many, which processes dominated it, and the IO totals — the detail a merged bar
+// gives up has to come back somewhere.
+function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boolean }) {
+	const { bar } = tip;
+	const cluster = bar.items.length > 1;
+	const end = bar.endedAt ?? now;
+	const summary = useMemo(() => (cluster ? summarizeCluster(bar.items) : null), [cluster, bar.items]);
+	const single = cluster ? null : bar.items[0];
+
+	return (
+		<div
+			data-testid="process-tooltip"
+			role="tooltip"
+			style={{
+				position: 'fixed',
+				left: tip.left,
+				top: tip.top,
+				zIndex: 50,
+				width: TIP_W,
+				pointerEvents: 'none',
+				background: 'var(--ink-1)',
+				// The frame picks up the bar's own colour, so a tooltip opened over a
+				// crowded track is traceable back to the pill it belongs to.
+				border: `1px solid ${bar.woke ? 'var(--tier-wake)' : 'var(--accent)'}`,
+				borderRadius: 'var(--r-sm, 3px)',
+				padding: '7px 9px',
+				fontFamily: 'var(--font-mono)',
+				fontSize: 10,
+				color: 'var(--fg-1)',
+				boxShadow: '0 6px 20px rgba(0,0,0,0.55)',
+				display: 'flex',
+				flexDirection: 'column',
+				gap: 5,
+			}}
+		>
+			{/* Why this bar is orange, said in words. A cluster earns the header when
+			    any session folded into it did the waking. */}
+			{bar.woke && (
+				<div
+					data-testid="woke-disk-header"
+					style={{ fontSize: 8.5, fontWeight: 700, letterSpacing: '0.12em', color: 'var(--tier-wake)' }}
+				>
+					WOKE DISK
+				</div>
+			)}
+			{summary ? (
+				<>
+					<div style={{ color: 'var(--accent)', fontWeight: 600 }}>{summary.count} sessions</div>
+					<div style={{ display: 'flex', flexDirection: 'column', gap: 2, color: 'var(--fg-2)' }}>
+						{summary.processes.slice(0, TIP_PROCESS_LIMIT).map(p => (
+							<div key={p.name} style={{ display: 'flex', gap: 8 }}>
+								<span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+									{p.name}
+									{p.rawName && <span style={{ color: 'var(--fg-3)' }}> ({p.rawName})</span>}
+								</span>
+								<span style={{ color: 'var(--fg-3)' }}>×{p.count}</span>
 							</div>
+						))}
+						{summary.processes.length > TIP_PROCESS_LIMIT && (
+							<div style={{ color: 'var(--fg-3)' }}>+{summary.processes.length - TIP_PROCESS_LIMIT} more</div>
 						)}
-
-						{tip.ev.dataset && (
-							<div style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--fg-3)' }}>
-								dataset
-								<span style={{ color: 'var(--fg-1)' }}>{tip.ev.dataset}</span>
-							</div>
+					</div>
+				</>
+			) : (
+				<>
+					<div style={{ color: 'var(--accent)', fontWeight: 600 }}>
+						{single?.process}
+						{single?.rawProcess && (
+							<span style={{ color: 'var(--fg-3)', fontWeight: 400 }}> ({single.rawProcess})</span>
 						)}
-
-						<div style={{ display: 'flex', gap: 8, color: 'var(--fg-2)' }}>
-							<span>{fmtClock(tip.ev.startedAt, hour12)}</span>
-							<span style={{ color: 'var(--ink-4)' }}>→</span>
-							<span>{tip.ev.open ? 'now' : fmtClock(tip.ev.endedAt ?? now, hour12)}</span>
-							<span style={{ color: 'var(--fg-3)' }}>· {fmtDur((tip.ev.endedAt ?? now) - tip.ev.startedAt)}</span>
+					</div>
+					{single && containerIdentityLabel(single) && (
+						<div style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--fg-2)' }}>
+							<ContainerIcon />
+							{/* The compose identity when there is one, else the raw container
+							    name; the full name stays on hover either way (#172). */}
+							<span
+								title={single.containerName ?? undefined}
+								style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+							>
+								{containerIdentityLabel(single)}
+							</span>
 						</div>
-
-						<div style={{ color: 'var(--fg-3)' }}>
-							r{tip.ev.readCount} · w{tip.ev.writeCount}
-							{tip.ev.open ? ' · live' : ''}
+					)}
+					{single?.dataset && (
+						<div style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--fg-3)' }}>
+							dataset
+							<span style={{ color: 'var(--fg-1)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+								{single.dataset}
+							</span>
 						</div>
-					</div>,
-					document.body,
-				)}
+					)}
+				</>
+			)}
+
+			<div style={{ display: 'flex', gap: 8, color: 'var(--fg-2)', flexWrap: 'wrap' }}>
+				<span>{fmtClock(bar.startedAt, hour12)}</span>
+				<span style={{ color: 'var(--ink-4)' }}>→</span>
+				<span>{bar.endedAt === null ? 'now' : fmtClock(bar.endedAt, hour12)}</span>
+				<span style={{ color: 'var(--fg-3)' }}>· {fmtDur(end - bar.startedAt)}</span>
+			</div>
+
+			<div style={{ color: 'var(--fg-3)' }}>
+				r{summary ? summary.reads : (single?.readCount ?? 0)} · w{summary ? summary.writes : (single?.writeCount ?? 0)}
+				{bar.open ? ' · live' : ''}
+			</div>
 		</div>
 	);
 }

@@ -14,6 +14,15 @@ type ProcessAttribution struct {
 	ContainerID   string // container ID from cgroup, "" for bare processes
 	ContainerName string // human-readable container name, "" if not a container or unresolvable
 
+	// Container context (#172). Resolved from the same Docker inspect call as
+	// ContainerName, so they cost nothing extra. Compose fields are empty for
+	// containers started outside compose; on TrueNAS every app is a compose
+	// project, so ComposeProject is the app instance and ComposeService the
+	// role within it.
+	ContainerImage string // image reference the container was created from
+	ComposeProject string // com.docker.compose.project (TrueNAS: ix-<app_name>)
+	ComposeService string // com.docker.compose.service
+
 	// Richer enrichment signals (#53) — captured here because the process often
 	// exits before the web service polls, so they cannot be read retroactively.
 	CommandLine   string // /proc/<pid>/cmdline (argv, space-joined)
@@ -24,32 +33,32 @@ type ProcessAttribution struct {
 	Runtime       string // docker | podman | containerd | kubernetes | lxc | systemd | ""
 }
 
-// NameResolver resolves a container ID to its human-readable name.
+// ContainerResolver resolves a container ID to what the runtime knows about it.
 // Implementations must be safe for concurrent use.
-type NameResolver interface {
-	Resolve(id string) string
+type ContainerResolver interface {
+	Resolve(id string) ContainerInfo
 }
 
 type noopResolver struct{}
 
-func (noopResolver) Resolve(string) string { return "" }
+func (noopResolver) Resolve(string) ContainerInfo { return ContainerInfo{} }
 
 // Attributor resolves per-PID process identity, including container context and
 // the richer enrichment signals. Safe for concurrent use.
 type Attributor struct {
-	resolver NameResolver
+	resolver ContainerResolver
 	proc     procReader
 	cache    *pidCache
 }
 
 // NewAttributor creates an Attributor reading the real /proc. Pass nil to
-// disable container name resolution.
-func NewAttributor(resolver NameResolver) *Attributor {
+// disable container resolution.
+func NewAttributor(resolver ContainerResolver) *Attributor {
 	return newAttributor(resolver, "")
 }
 
 // newAttributor is the test-friendly constructor: procRoot overrides /proc.
-func newAttributor(resolver NameResolver, procRoot string) *Attributor {
+func newAttributor(resolver ContainerResolver, procRoot string) *Attributor {
 	if resolver == nil {
 		resolver = noopResolver{}
 	}
@@ -91,7 +100,11 @@ func (a *Attributor) read(pid int) ProcessAttribution {
 	attr.Runtime = detectRuntime(attr.CgroupPath)
 	attr.ContainerID = containerIDFromLines(lines)
 	if attr.ContainerID != "" {
-		attr.ContainerName = a.resolver.Resolve(attr.ContainerID)
+		info := a.resolver.Resolve(attr.ContainerID)
+		attr.ContainerName = info.Name
+		attr.ContainerImage = info.Image
+		attr.ComposeProject = info.Project
+		attr.ComposeService = info.Service
 	}
 	return attr
 }

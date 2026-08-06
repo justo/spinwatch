@@ -27,7 +27,8 @@ export function buildJournalAttributions(
 	wakeAt: Date,
 	pool: string | null,
 ): WakeAttribution[] {
-	if (entries.length === 0) return [];
+	// Null-tolerant: a probe that predates the nil-slice fix answers `null` here.
+	if (!entries || entries.length === 0) return [];
 	const wakeUnix = Math.floor(wakeAt.getTime() / 1000);
 
 	// reprDist/unit/message track the log line nearest the wake — the most likely

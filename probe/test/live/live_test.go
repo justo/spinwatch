@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -89,13 +90,17 @@ func decodeJSON(t *testing.T, resp *http.Response, v any) {
 	}
 }
 
-// health response shape.
-type healthBody struct {
-	OK                  bool     `json:"ok"`
-	WatchPaths          []string `json:"watch_paths"`
-	EventBufferSize     int      `json:"event_buffer_size"`
-	EventBufferCapacity int      `json:"event_buffer_capacity"`
-	MonitoredDevices    []string `json:"monitored_devices"`
+// /info response shape.
+type infoBody struct {
+	WatchPaths       []string `json:"watch_paths"`
+	MonitoredDevices []string `json:"monitored_devices"`
+}
+
+// /metrics response shape.
+type metricsBody struct {
+	EventBufferSize     int `json:"event_buffer_size"`
+	EventBufferCapacity int `json:"event_buffer_capacity"`
+	DroppedEvents       int `json:"dropped_events"`
 }
 
 // drive response shape.
@@ -118,22 +123,28 @@ type eventBody struct {
 
 // --- GET /health ---
 
+// Liveness only since #88: a bare 200 with no body at all.
 func TestLive_Health_OK(t *testing.T) {
 	client := unixClient(t)
 	resp := get(t, client, "/health")
+	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}
-	var body healthBody
-	decodeJSON(t, resp, &body)
-	if !body.OK {
-		t.Error("health.ok = false, want true")
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("reading body: %v", err)
+	}
+	if len(body) != 0 {
+		t.Errorf("body = %q, want empty", body)
 	}
 }
 
-func TestLive_Health_ContentType(t *testing.T) {
+// --- GET /info ---
+
+func TestLive_Info_ContentType(t *testing.T) {
 	client := unixClient(t)
-	resp := get(t, client, "/health")
+	resp := get(t, client, "/info")
 	defer resp.Body.Close()
 	ct := resp.Header.Get("Content-Type")
 	if !strings.HasPrefix(ct, "application/json") {
@@ -142,10 +153,10 @@ func TestLive_Health_ContentType(t *testing.T) {
 }
 
 // Fanotify is running iff watch_paths is non-empty.
-func TestLive_Health_WatchPaths_NonEmpty(t *testing.T) {
+func TestLive_Info_WatchPaths_NonEmpty(t *testing.T) {
 	client := unixClient(t)
-	resp := get(t, client, "/health")
-	var body healthBody
+	resp := get(t, client, "/info")
+	var body infoBody
 	decodeJSON(t, resp, &body)
 	if len(body.WatchPaths) == 0 {
 		t.Error("watch_paths is empty — is fanotify running? Check probe logs.")
@@ -153,29 +164,32 @@ func TestLive_Health_WatchPaths_NonEmpty(t *testing.T) {
 	t.Logf("watch_paths: %v", body.WatchPaths)
 }
 
-// The buffer must have a positive capacity (set by EVENT_BUFFER_CAPACITY).
-func TestLive_Health_BufferCapacity_Positive(t *testing.T) {
-	client := unixClient(t)
-	resp := get(t, client, "/health")
-	var body healthBody
-	decodeJSON(t, resp, &body)
-	if body.EventBufferCapacity <= 0 {
-		t.Errorf("event_buffer_capacity = %d, want > 0", body.EventBufferCapacity)
-	}
-	t.Logf("buffer: %d / %d events", body.EventBufferSize, body.EventBufferCapacity)
-}
-
 // watch_paths must be real paths that exist on the filesystem.
-func TestLive_Health_WatchPaths_Exist(t *testing.T) {
+func TestLive_Info_WatchPaths_Exist(t *testing.T) {
 	client := unixClient(t)
-	resp := get(t, client, "/health")
-	var body healthBody
+	resp := get(t, client, "/info")
+	var body infoBody
 	decodeJSON(t, resp, &body)
 	for _, p := range body.WatchPaths {
 		if _, err := os.Stat(p); err != nil {
 			t.Errorf("watch_path %q does not exist on filesystem: %v", p, err)
 		}
 	}
+}
+
+// --- GET /metrics ---
+
+// The buffer must have a positive capacity (set by EVENT_BUFFER_CAPACITY).
+func TestLive_Metrics_BufferCapacity_Positive(t *testing.T) {
+	client := unixClient(t)
+	resp := get(t, client, "/metrics")
+	var body metricsBody
+	decodeJSON(t, resp, &body)
+	if body.EventBufferCapacity <= 0 {
+		t.Errorf("event_buffer_capacity = %d, want > 0", body.EventBufferCapacity)
+	}
+	t.Logf("buffer: %d / %d events, %d dropped",
+		body.EventBufferSize, body.EventBufferCapacity, body.DroppedEvents)
 }
 
 // --- GET /drives ---
@@ -312,15 +326,15 @@ func TestLive_EventsQuery_RecentWindow_Valid(t *testing.T) {
 func TestLive_EventsQuery_TouchFile_GeneratesEvent(t *testing.T) {
 	client := unixClient(t)
 
-	// Get watch paths from health.
-	resp := get(t, client, "/health")
-	var health healthBody
-	decodeJSON(t, resp, &health)
-	if len(health.WatchPaths) == 0 {
+	// Get watch paths from /info.
+	resp := get(t, client, "/info")
+	var info infoBody
+	decodeJSON(t, resp, &info)
+	if len(info.WatchPaths) == 0 {
 		t.Skip("no watch_paths configured — cannot generate a test event")
 	}
 
-	watchPath := health.WatchPaths[0]
+	watchPath := info.WatchPaths[0]
 	testFile := filepath.Join(watchPath, fmt.Sprintf(".spinwatch-live-test-%d", time.Now().UnixNano()))
 
 	wokenAt := time.Now()
@@ -442,6 +456,21 @@ func TestLive_TCP_Health_ExemptFromAuth(t *testing.T) {
 	}
 }
 
+// /info and /metrics carry host paths, dataset names and device names, so
+// unlike /health they must sit behind the key on the TCP port (#88).
+func TestLive_TCP_InfoAndMetrics_NotExemptFromAuth(t *testing.T) {
+	if os.Getenv("PROBE_API_KEY") == "" {
+		t.Skip("PROBE_API_KEY not set — no key configured, nothing to enforce")
+	}
+	for _, path := range []string{"/info", "/metrics"} {
+		resp := tcpGet(t, path, "")
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("TCP %s without auth: status = %d, want 401", path, resp.StatusCode)
+		}
+	}
+}
+
 // Authenticated request to TCP port with correct key must return 200.
 func TestLive_TCP_ValidKey_Allowed(t *testing.T) {
 	key := os.Getenv("PROBE_API_KEY")
@@ -479,14 +508,15 @@ func TestLive_TCP_WrongKey_Returns401(t *testing.T) {
 func TestLive_EventBuffer_AccumulatesActivity(t *testing.T) {
 	client := unixClient(t)
 
-	resp := get(t, client, "/health")
-	var before healthBody
-	decodeJSON(t, resp, &before)
-
-	if len(before.WatchPaths) == 0 {
+	var info infoBody
+	decodeJSON(t, get(t, client, "/info"), &info)
+	if len(info.WatchPaths) == 0 {
 		t.Skip("no watch_paths — cannot generate activity to fill buffer")
 	}
-	watchPath := before.WatchPaths[0]
+	watchPath := info.WatchPaths[0]
+
+	var before metricsBody
+	decodeJSON(t, get(t, client, "/metrics"), &before)
 
 	// Generate several filesystem events.
 	for i := range 5 {
@@ -499,9 +529,8 @@ func TestLive_EventBuffer_AccumulatesActivity(t *testing.T) {
 
 	time.Sleep(500 * time.Millisecond)
 
-	resp2 := get(t, client, "/health")
-	var after healthBody
-	decodeJSON(t, resp2, &after)
+	var after metricsBody
+	decodeJSON(t, get(t, client, "/metrics"), &after)
 
 	t.Logf("buffer before: %d, after: %d", before.EventBufferSize, after.EventBufferSize)
 	if after.EventBufferSize <= before.EventBufferSize {

@@ -1,8 +1,0 @@
-{
-  "source": "https://github.com/smartmontools/smartmontools/blob/HEAD/drivedb/drivedb.h",
-  "version": "7.5",
-  "sha256": "5f39321882b2c9bb8483f4adee41ac2db1fede2f7da0727ddb0037725f6cfe88",
-  "hdd_entries": 348,
-  "total_entries": 706,
-  "synced_at": "2026-07-22"
-}

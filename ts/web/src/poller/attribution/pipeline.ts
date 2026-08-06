@@ -13,6 +13,7 @@
 
 import type { ProbeEvent } from '../probe-client';
 import type { WakeAttribution } from '../../db';
+import type { IdentityFields } from '../../db/identities';
 
 import { normalize } from './stages/normalize';
 import { enrich } from './stages/enrich';
@@ -53,6 +54,11 @@ export type NormalizedEvent = {
 	parentProcess: string;
 	userId: number | null;
 	runtime: string;
+	// Container context (#172); '' when not a container, or when the container
+	// was not started by compose.
+	containerImage: string;
+	composeProject: string;
+	composeService: string;
 };
 
 // Identity is the "who" an event is attributed to. Enrichers may replace it with
@@ -66,9 +72,14 @@ export type Identity = {
 // EnrichedEvent is a normalized event plus its resolved identity and a record of
 // which enricher (if any) produced it. enrichmentSource is null when the raw
 // identity was kept.
+//
+// knownCause is the knowledge-base program id (#78) recognised for this event,
+// null when nothing matched. It is orthogonal to identity: a program may be
+// recognised without renaming anything.
 export type EnrichedEvent = NormalizedEvent & {
 	identity: Identity;
 	enrichmentSource: string | null;
+	knownCause: string | null;
 };
 
 // AttributionGroup aggregates every event sharing one identity within the wake
@@ -86,6 +97,12 @@ export type AttributionGroup = {
 	firstUnix: number;
 	lastUnix: number;
 	enrichmentSource: string | null;
+	knownCause: string | null;
+	// The captured facts behind this group, snapshotted from its first event, so
+	// persistence can resolve it to a row in attribution_identities (#78). Every
+	// event in a group shares an identity by construction; only `samplePath`
+	// varies within one, and it is stored as a representative, not a claim.
+	identity: IdentityFields;
 };
 
 // runPipeline threads events through every stage in order and returns the scored

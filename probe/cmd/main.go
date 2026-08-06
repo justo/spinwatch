@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -16,9 +17,11 @@ import (
 	"github.com/justo/spinwatch/probe/internal/events"
 	"github.com/justo/spinwatch/probe/internal/events/attribution"
 	"github.com/justo/spinwatch/probe/internal/events/capture"
+	"github.com/justo/spinwatch/probe/internal/hostcmd"
 	"github.com/justo/spinwatch/probe/internal/journal"
 	"github.com/justo/spinwatch/probe/internal/logfile"
 	"github.com/justo/spinwatch/probe/internal/logthrottle"
+	"github.com/justo/spinwatch/probe/internal/preflight"
 	"github.com/justo/spinwatch/probe/internal/server"
 	"github.com/justo/spinwatch/probe/internal/txg"
 	"github.com/justo/spinwatch/probe/internal/zfs"
@@ -50,10 +53,18 @@ func main() {
 		}
 	}
 
-	var allowlist []string
+	// configured is every DEVICES entry as written; allowlist is the subset the
+	// probe can actually use. Malformed entries are dropped rather than fatal —
+	// preflight reports them, and a container crash-looping on a typo'd env var
+	// is harder to diagnose than a probe that boots and shows you the typo.
+	var configured, allowlist []string
 	if s := os.Getenv("DEVICES"); s != "" {
 		for _, d := range strings.Split(s, ",") {
-			if d = strings.TrimSpace(d); d != "" {
+			if d = strings.TrimSpace(d); d == "" {
+				continue
+			}
+			configured = append(configured, d)
+			if err := hostcmd.ValidateDevice(d); err == nil {
 				allowlist = append(allowlist, d)
 			}
 		}
@@ -63,28 +74,66 @@ func main() {
 	defer cancel()
 
 	dockerSocket := envOr("DOCKER_SOCKET", "/var/run/docker.sock")
-	var resolver attribution.NameResolver
+	var resolver attribution.ContainerResolver
 	if _, err := os.Stat(dockerSocket); err == nil {
 		resolver = attribution.NewResolver(dockerSocket, log)
-		log.Info("container name resolution enabled", "socket", dockerSocket)
+		log.Info("container resolution enabled", "socket", dockerSocket)
 	} else {
-		log.Info("container name resolution disabled — docker socket not found", "socket", dockerSocket)
+		log.Info("container resolution disabled — docker socket not found", "socket", dockerSocket)
 	}
 
-	// Pool topology is discovered exactly once, here. blkid raw-probes every
-	// block device (~MBs of block reads per run), so it must never sit on a
-	// poll path. Pool changes while the probe runs are unsupported: stale
-	// state fails naturally (smartctl errors, dead watch paths) — restart the
-	// app after changing pools.
-	pools := drives.DiscoverPools()
-	if len(pools) == 0 && len(allowlist) == 0 {
-		log.Error("no ZFS member devices found at startup and no DEVICES allowlist set — restart the probe once pools are imported")
-		logCloser.Close()
-		os.Exit(1)
+	// Preflight runs before anything touches a disk. If a core dependency is
+	// missing the probe boots into diagnostic mode instead: no discovery, no
+	// sensors, functional endpoints return 503, and /health + /diagnostics stay
+	// up so the UI can load and say why. Half-running produces empty results
+	// indistinguishable from a genuinely idle NAS, which is the outcome this
+	// exists to prevent.
+	report := preflight.Run(preflight.HostDeps(configured, capture.Supported, pathExists))
+
+	var (
+		pools     map[string]string
+		datasets  map[string]string
+		poolNames []string
+	)
+	if report.OK {
+		// Pool topology is discovered exactly once, here. blkid raw-probes
+		// every block device (~MBs of block reads per run), so it must never
+		// sit on a poll path. Pool changes while the probe runs are
+		// unsupported: stale state fails naturally (smartctl errors, dead watch
+		// paths) — restart the app after changing pools.
+		var discoveryErr error
+		pools, discoveryErr = drives.DiscoverPools()
+		if discoveryErr != nil {
+			// blkid could not be run at all. That is not "no pools found" — and
+			// saying so would send the operator to check their ZFS import when
+			// the real fault is the container profile or the host image.
+			log.Error(hostFaultMessage(discoveryErr), "err", discoveryErr)
+		}
+		if len(pools) == 0 && len(allowlist) == 0 {
+			report.Add(preflight.NoMonitoredDevicesCheck(discoveryErr != nil))
+		} else {
+			// Map stable device names (/dev/disk/by-id/…) onto the kernel names
+			// blkid reports, so an allowlisted drive still carries its pool.
+			drives.ResolveAllowlistPools(pools, allowlist)
+			datasets = drives.DiscoverDatasets(pools)
+			poolNames = drives.PoolNames(pools)
+			log.Info("pool discovery complete (startup only)",
+				"pools", poolNames, "member_devices", len(pools), "datasets", len(datasets))
+		}
 	}
-	datasets := drives.DiscoverDatasets(pools)
-	poolNames := drives.PoolNames(pools)
-	log.Info("pool discovery complete (startup only)", "pools", poolNames, "member_devices", len(pools), "datasets", len(datasets))
+
+	if report.OK {
+		log.Info("preflight passed", "checks", len(report.Checks))
+	} else {
+		log.Error("preflight failed — starting in diagnostic mode; functional endpoints will "+
+			"return 503 until these are fixed", "failed", report.Failures())
+	}
+	for _, c := range report.Checks {
+		if c.Status != preflight.StatusOK {
+			log.Warn("preflight check "+c.Status, "check", c.Name,
+				"required", c.Required, "found", c.Found, "detail", c.Detail)
+		}
+	}
 
 	buf := events.NewBuffer(bufCap)
 	attributor := attribution.NewAttributor(resolver)
@@ -103,13 +152,18 @@ func main() {
 		return journal.Query(selfPID, lo, hi)
 	}
 
-	for _, s := range []sensor{runner, zfsSensor, txgSensor} {
-		s := s
-		go func() {
-			if err := s.Run(ctx); err != nil && ctx.Err() == nil {
-				log.Warn("sensor exited unexpectedly", "sensor", s.Name(), "err", err)
-			}
-		}()
+	// Sensors stay stopped in diagnostic mode. They would spin uselessly — every
+	// sample calls a host command that preflight just proved is unavailable —
+	// and flood the log with the failure we already reported once, clearly.
+	if report.OK {
+		for _, s := range []sensor{runner, zfsSensor, txgSensor} {
+			s := s
+			go func() {
+				if err := s.Run(ctx); err != nil && ctx.Err() == nil {
+					log.Warn("sensor exited unexpectedly", "sensor", s.Name(), "err", err)
+				}
+			}()
+		}
 	}
 
 	srv := server.New(
@@ -131,6 +185,7 @@ func main() {
 		logLevel,
 		log,
 	)
+	srv.SetPreflight(report)
 
 	if err := srv.ListenAndServe(ctx, socketPath); err != nil {
 		log.Error("server error", "err", err)
@@ -138,6 +193,31 @@ func main() {
 	}
 
 	log.Info("probe stopped")
+}
+
+// pathExists reports whether a path is present, following symlinks — DEVICES
+// entries are typically /dev/disk/by-id/… symlinks, and a dangling one is
+// exactly the misconfiguration the devices check is looking for.
+func pathExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// hostFaultMessage turns a failed host command into an operator-facing
+// diagnosis. The two deployment faults have opposite remediations, and neither
+// of them is "your pools aren't imported" — which is what an unclassified
+// discovery failure looks like if it is only ever reported as an empty result.
+func hostFaultMessage(err error) string {
+	switch {
+	case errors.Is(err, hostcmd.ErrHostNamespace):
+		return "cannot enter the host mount namespace — the probe needs pid:host and CAP_SYS_ADMIN " +
+			"(see infra/docker-compose.yml); every host command will fail until that is fixed"
+	case errors.Is(err, hostcmd.ErrHostBinaryNotFound):
+		return "a host binary the probe depends on is missing — the host must provide " +
+			"blkid, zfs, zpool, hdparm and journalctl (only smartctl ships in the image)"
+	default:
+		return "pool discovery failed"
+	}
 }
 
 func envOr(key, fallback string) string {

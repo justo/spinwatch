@@ -5,12 +5,20 @@ import { apiRoutes } from './routes/api';
 import { authRoutes } from './routes/auth';
 import { initAuth, authMiddleware } from './auth';
 import { verifyApiKey } from './db/queries/apiKeys';
+import { getOrCreateSessionSecret } from './db/queries/authState';
 import { EventStream } from './stream';
 import { probeClientFromEnv } from './poller/probe-client';
 import { startPoller } from './poller/loop';
+import { runKbBackfillOnBoot } from './poller/attribution/knowledge/backfill';
 
 const db = openDb(process.env.DB_PATH ?? '/data/spinwatch.db');
 const stream = new EventStream();
+
+// Re-match stored identities when the knowledge base has changed since the last
+// boot (#78). A no-op on almost every start — the KB only moves when a new build
+// is deployed — and bounded by identity count, not history size, so it stays
+// inline rather than needing to be backgrounded.
+runKbBackfillOnBoot(db, { info: (msg, fields) => console.log(msg, fields ?? '') });
 
 const probe = probeClientFromEnv();
 if (probe) {
@@ -33,7 +41,9 @@ if (probe) {
 	console.warn('PROBE_SOCKET / PROBE_TCP_URL not set — poll loop disabled (read-only mode)');
 }
 
-const auth = await initAuth();
+// Fall back to a DB-persisted signing secret when AUTH_SECRET isn't set, so
+// logins survive restarts and redeploys out of the box.
+const auth = await initAuth(process.env, { loadPersistedSecret: () => getOrCreateSessionSecret(db) });
 // Accept DB-backed API keys (minted from Settings) in addition to the static
 // API_TOKEN. Only consulted when auth is enabled — the middleware no-ops otherwise.
 auth.verifyApiKey = token => verifyApiKey(db, token);

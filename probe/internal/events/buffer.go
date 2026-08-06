@@ -29,6 +29,12 @@ type Event struct {
 	UserID        *int   `json:"user_id,omitempty"`
 	CgroupPath    string `json:"cgroup_path,omitempty"`
 	Runtime       string `json:"runtime,omitempty"`
+
+	// Container context (#172) — image and compose identity, empty for bare
+	// processes and for containers not managed by compose.
+	ContainerImage string `json:"container_image,omitempty"`
+	ComposeProject string `json:"compose_project,omitempty"`
+	ComposeService string `json:"compose_service,omitempty"`
 }
 
 // Buffer is a fixed-capacity circular sliding event window.

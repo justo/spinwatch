@@ -56,3 +56,37 @@ export function buildSegments(states: DiskState[], coverage: Coverage[], now: nu
 	raw.forEach(clip);
 	return out;
 }
+
+// Fold a live SSE state change into an already-built segment list, so a drive that
+// spins up or parks shows on the timeline immediately instead of waiting for the
+// next poll of the history endpoints. Everything from `at` onward is superseded:
+// the tail of a built list is the speculative `unknown` band buildSegments paints
+// from the last coverage heartbeat to the window edge, and a transition observed
+// at `at` is better evidence than that. The next refetch reconciles against the
+// server's own view.
+export function appendLiveSegment(
+	segments: TimelineSegment[],
+	at: number,
+	state: TimelinePowerState,
+): TimelineSegment[] {
+	// An event older than everything we hold says nothing about the tail — splicing
+	// it in would truncate the whole list down to one open segment.
+	if (segments.length > 0 && at <= segments[0].startedAt) return segments;
+
+	const kept: TimelineSegment[] = [];
+	for (const s of segments) {
+		if (s.startedAt >= at) continue;
+		kept.push(s.endedAt === null || s.endedAt > at ? { ...s, endedAt: at } : s);
+	}
+
+	// Same state continuing (a re-report, or a transition we already folded in):
+	// re-open the tail rather than splitting one band into two identical ones.
+	const last = kept[kept.length - 1];
+	if (last && last.state === state) {
+		kept[kept.length - 1] = { ...last, endedAt: null };
+		return kept;
+	}
+
+	kept.push({ startedAt: at, endedAt: null, state });
+	return kept;
+}

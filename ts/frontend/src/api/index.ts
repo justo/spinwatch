@@ -47,8 +47,16 @@ export type WakeEvent = {
 	waker_process: string | null;
 	container_id: string | null;
 	container_name: string | null;
+	// Container context (#172), joined from the attribution's identity. Null
+	// outside a container or when the container is not compose-managed.
+	container_image: string | null;
+	compose_project: string | null;
+	compose_service: string | null;
 	attribution_source: AttributionSource | null;
 	attribution_confidence: 'high' | 'medium' | 'low' | 'unknown' | null;
+	// Identity behind the primary attribution (#171). Null on pre-identity wakes
+	// and on non-file causes, which capture no /proc facts to normalise.
+	identity_id: number | null;
 };
 
 export type WakeAttribution = {
@@ -57,6 +65,9 @@ export type WakeAttribution = {
 	pid: number | null;
 	container_id: string | null;
 	container_name: string | null;
+	container_image: string | null;
+	compose_project: string | null;
+	compose_service: string | null;
 	pool: string | null;
 	source: AttributionSource;
 	read_count: number;
@@ -71,6 +82,7 @@ export type WakeAttribution = {
 	detail: string | null; // source-specific summary (txg bytes flushed, journal line)
 	score: number | null;
 	is_primary?: boolean;
+	identity_id: number | null;
 };
 
 // A continuous IO attribution session (#84): a ranged interval of activity by
@@ -91,6 +103,21 @@ export type ActivitySession = {
 	sample_count: number;
 	active_seconds: number;
 	open: number; // 1 while live, 0 once finalized
+	// 1 when a wake was attributed to this session — i.e. this run of IO is what
+	// spun the pool up. Derived server-side by joining the session to the wake's
+	// primary attribution; absent on responses from an older web build.
+	woke_disk?: number;
+	// Joined from the session's attribution identity (#78). `process_name` is the
+	// enriched display name; `raw_process` is the comm as captured.
+	raw_process: string | null;
+	known_cause: string | null;
+	// Key for the identity detail panel (#171); null on pre-identity sessions.
+	identity_id: number | null;
+	// Container context (#172). Null on sessions written before identities
+	// existed; '' when the container is not compose-managed.
+	container_image: string | null;
+	compose_project: string | null;
+	compose_service: string | null;
 };
 
 // Liveness state for the in-process poll loop (web → probe pipeline).
@@ -101,6 +128,26 @@ export type DaemonStatus = {
 	seconds_ago: number | null;
 	// undefined = poll loop hasn't reported yet; null = fatrace disabled; string[] = enabled
 	fatrace_paths: string[] | null | undefined;
+};
+
+// One host-dependency check from the probe's startup preflight (#33).
+export type CompatCheck = {
+	name: string; // "zfs", "fanotify", "capabilities", "mount /dev", …
+	required: string; // ">=2.3.0", "present", "CAP_SYS_ADMIN + CAP_SYS_RAWIO"
+	found: string; // "2.2.2", "" (not found), "denied"
+	status: 'ok' | 'warn' | 'fail';
+	detail: string; // operator-facing message, already carries the remediation
+};
+
+// The probe's host-compatibility verdict.
+//
+// `ok: null` means no verdict yet — the poll loop hasn't completed a tick, or
+// the probe predates #33. That must read as "unknown" and change nothing.
+// `ok: false` means the probe is in diagnostic mode: up and answering /health,
+// but recording nothing, so the dashboard has nothing truthful to show.
+export type ProbeCompat = {
+	ok: boolean | null;
+	checks: CompatCheck[];
 };
 
 // A daemon coverage session — one poll-loop lifetime. The timeline uses these to
@@ -142,6 +189,11 @@ export type WakeCause = {
 	source: AttributionSource;
 	wakes: number;
 	peak: number;
+	// The identity behind most of this cause's wakes, and how many distinct ones
+	// the row actually covers (#171). A cause is grouped by process *name*, which
+	// several identities can share, so the panel qualifies itself when count > 1.
+	identity_id: number | null;
+	identity_count: number;
 };
 
 // Alerts (#116). Mirrors @spinwatch/shared's Alert; severity maps to the panel's
@@ -178,6 +230,94 @@ export type ProbeLog = {
 export type LogsPage = {
 	entries: ProbeLog[];
 	has_more: boolean;
+};
+
+// Post-upgrade knowledge-base digest (#78). `empty` is the render gate: on the
+// overwhelming majority of loads nothing changed and the card stays hidden.
+export type KbDigestBucket = {
+	identities: number;
+	events: number;
+};
+
+export type KbDigest = {
+	since: number;
+	initialImport: boolean;
+	runs: number;
+	lastRunAt: number | null;
+	identified: KbDigestBucket;
+	reattributed: KbDigestBucket;
+	lost: KbDigestBucket;
+	guidanceUpdated: { programs: number; events: number };
+	empty: boolean;
+};
+
+export type KbProgram = {
+	id: string;
+	label: string;
+	category: string;
+	expected: boolean;
+	advice: string;
+	docs_url: string | null;
+};
+
+// ── Identity detail (#171) ──────────────────────────────────────────────────
+// One row of attribution_identities: the /proc facts SpinWatch captured about a
+// process, stored once and referenced by every session and wake it produced.
+export type Identity = {
+	id: number;
+	identity_hash: string;
+	raw_process: string; // comm as captured
+	process: string; // enriched display name
+	command_line: string;
+	parent_process: string;
+	container_id: string;
+	container_name: string;
+	// Container context (#172), resolved by the probe from the container's
+	// Docker inspect. '' outside a container, and for one not run by compose.
+	container_image: string;
+	compose_project: string;
+	compose_service: string;
+	runtime: string;
+	user_id: number | null;
+	sample_path: string; // representative, not exhaustive
+	known_cause: string | null; // KB program id
+	kb_fingerprint: string | null;
+	first_seen: number;
+	last_seen: number;
+};
+
+// One recorded change of verdict, newest first. Only transitions are stored, so
+// an identity whose label never moved has an empty trail.
+export type IdentityAuditEntry = {
+	at: number;
+	kb_fingerprint: string;
+	old_cause: string | null;
+	new_cause: string | null;
+	matched_signature: number | null;
+	candidates: { id: string; specificity: number }[];
+	rows_affected: number;
+	trigger: string | null; // 'boot' | 'manual'
+};
+
+export type IdentityActivity = {
+	sessions: number;
+	wakes: number;
+	reads: number;
+	writes: number;
+	pools: string[];
+	firstActivityAt: number | null;
+	lastActivityAt: number | null;
+};
+
+export type IdentityDetail = {
+	identity: Identity;
+	// Resolved from the knowledge base at request time, never stored. Null both
+	// when nothing matched and when the stored id has left the registry.
+	program: (KbProgram & { sources: string[] }) | null;
+	// Set only in that second case: a cause we no longer recognise.
+	stale_cause: string | null;
+	audit: IdentityAuditEntry[];
+	activity: IdentityActivity;
 };
 
 export type SystemInfo = {
@@ -235,30 +375,38 @@ export const auth = {
 export const api = {
 	getDisks: () => request<Disk[]>('/api/disks'),
 	getDisk: (id: number) => request<Disk>(`/api/disks/${id}`),
-	getDiskStates: (id: number, params?: { from?: number; to?: number; limit?: number }) => {
+	// The four timeline reads take an optional AbortSignal: the loader fires a fresh
+	// batch on every window commit (each pan/zoom) and every clock tick, and aborts
+	// the superseded one rather than leaving it to land out of order.
+	getDiskStates: (id: number, params?: { from?: number; to?: number; limit?: number }, signal?: AbortSignal) => {
 		const q = new URLSearchParams(params as Record<string, string>).toString();
-		return request<DiskState[]>(`/api/disks/${id}/states${q ? '?' + q : ''}`);
+		return request<DiskState[]>(`/api/disks/${id}/states${q ? '?' + q : ''}`, { signal });
 	},
-	getCoverage: (params?: { from?: number; to?: number }) => {
+	getCoverage: (params?: { from?: number; to?: number }, signal?: AbortSignal) => {
 		const q = new URLSearchParams(params as Record<string, string>).toString();
-		return request<Coverage[]>(`/api/coverage${q ? '?' + q : ''}`);
+		return request<Coverage[]>(`/api/coverage${q ? '?' + q : ''}`, { signal });
 	},
 	getMemberships: (params?: { from?: number; to?: number }) => {
 		const q = new URLSearchParams(params as Record<string, string>).toString();
 		return request<Membership[]>(`/api/memberships${q ? '?' + q : ''}`);
 	},
-	getEvents: (params?: { disk_id?: number; limit?: number }) => {
+	getEvents: (params?: { disk_id?: number; from?: number; to?: number; limit?: number }, signal?: AbortSignal) => {
 		const q = new URLSearchParams(params as Record<string, string>).toString();
-		return request<WakeEvent[]>(`/api/events${q ? '?' + q : ''}`);
+		return request<WakeEvent[]>(`/api/events${q ? '?' + q : ''}`, { signal });
 	},
 	getEventAttributions: (id: number) => request<WakeAttribution[]>(`/api/events/${id}/attributions`),
-	getActivity: (params?: { pool?: string; from?: number; to?: number }) => {
+	getActivity: (params?: { pool?: string; from?: number; to?: number }, signal?: AbortSignal) => {
 		const q = new URLSearchParams(params as Record<string, string>).toString();
-		return request<ActivitySession[]>(`/api/activity${q ? '?' + q : ''}`);
+		return request<ActivitySession[]>(`/api/activity${q ? '?' + q : ''}`, { signal });
 	},
+	getKbDigest: () => request<KbDigest>('/api/knowledge/digest'),
+	dismissKbDigest: () => request<{ ok: boolean }>('/api/knowledge/digest/dismiss', { method: 'POST' }),
+	getKbPrograms: () => request<{ fingerprint: string; programs: KbProgram[] }>('/api/knowledge/programs'),
+	getIdentity: (id: number) => request<IdentityDetail>(`/api/identities/${id}`),
 	getStats: () => request<Stats>('/api/stats'),
 	getWakeCauses: (range: string) => request<WakeCause[]>(`/api/stats/causes?range=${range}`),
 	getDaemonStatus: () => request<DaemonStatus>('/api/daemon'),
+	getProbeCompat: () => request<ProbeCompat>('/api/compat'),
 	getConfig: () => request<Record<string, string>>('/api/config'),
 	patchConfig: (patch: Record<string, string>) =>
 		request<{ ok: boolean }>('/api/config', {

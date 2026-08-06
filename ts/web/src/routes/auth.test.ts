@@ -96,6 +96,26 @@ describe('auth enabled', () => {
 	});
 });
 
+describe('session lifetime', () => {
+	async function loginCookie(env: Record<string, string | undefined>) {
+		const app = await makeApp(env);
+		const res = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'hunter2' }));
+		return res.headers.get('set-cookie')!;
+	}
+
+	test('defaults to a 30-day cookie', async () => {
+		expect(await loginCookie(CREDS)).toContain(`Max-Age=${30 * 24 * 60 * 60}`);
+	});
+
+	test('AUTH_SESSION_TTL_DAYS overrides the default', async () => {
+		expect(await loginCookie({ ...CREDS, AUTH_SESSION_TTL_DAYS: '90' })).toContain(`Max-Age=${90 * 24 * 60 * 60}`);
+	});
+
+	test('an unusable AUTH_SESSION_TTL_DAYS falls back to the default', async () => {
+		expect(await loginCookie({ ...CREDS, AUTH_SESSION_TTL_DAYS: 'banana' })).toContain(`Max-Age=${30 * 24 * 60 * 60}`);
+	});
+});
+
 describe('API token', () => {
 	const env = { ...CREDS, API_TOKEN: 'dev-token-xyz' };
 

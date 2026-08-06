@@ -57,9 +57,12 @@ services:
       # and API are OPEN. Set them to require login before exposing this port.
       AUTH_USERNAME: ${AUTH_USERNAME:-}
       AUTH_PASSWORD: ${AUTH_PASSWORD:-}
-      # Optional: stable cookie-signing secret (keeps sessions across restarts),
-      # a static bearer token for scripts/API clients, and HTTPS cookie flag.
+      # Optional: pin the cookie-signing secret (one is otherwise generated and
+      # persisted in the DB, so logins already survive restarts/redeploys),
+      # session lifetime in days (default 30), a static bearer token for
+      # scripts/API clients, and the HTTPS cookie flag.
       AUTH_SECRET: ${AUTH_SECRET:-}
+      AUTH_SESSION_TTL_DAYS: ${AUTH_SESSION_TTL_DAYS:-}
       API_TOKEN: ${API_TOKEN:-}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
     depends_on:

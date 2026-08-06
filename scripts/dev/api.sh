@@ -8,7 +8,11 @@
 # Reads, in order of precedence: the environment, then .env.local at repo root.
 #   SPINWATCH_BASE_URL   default http://localhost:7070
 #   SPINWATCH_API_TOKEN  sent as `Authorization: Bearer` if set (matches API_TOKEN
-#                        on the server). Falls back to API_TOKEN from .env.local.
+#                        on the server). Read from .env.local under the same name;
+#                        API_TOKEN there is still honoured as a fallback. Prefer
+#                        SPINWATCH_API_TOKEN: .env.local is auto-loaded into the dev
+#                        server too, where a bare API_TOKEN would switch auth on and
+#                        lock the browser out of a local instance.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -23,7 +27,8 @@ from_env_local() {
 base="${SPINWATCH_BASE_URL:-$(from_env_local SPINWATCH_BASE_URL)}"
 base="${base:-http://localhost:7070}"
 
-token="${SPINWATCH_API_TOKEN:-$(from_env_local API_TOKEN)}"
+token="${SPINWATCH_API_TOKEN:-$(from_env_local SPINWATCH_API_TOKEN)}"
+token="${token:-$(from_env_local API_TOKEN)}"
 
 # Split args into curl flags (before the path) and the request path (first arg
 # that starts with '/').

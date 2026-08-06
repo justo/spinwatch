@@ -1,9 +1,15 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import type { TimelineProcessEvent } from '@spinwatch/shared';
 import { makeScale } from '../lib/timeWindow';
-import { ProcessActivityTrack, processTrackHeight, PROCESS_LANE_H } from './ProcessActivityTrack';
+import { ProcessActivityTrack, processTrackHeight, PROCESS_LANE_H, PROCESS_LANE_GAP } from './ProcessActivityTrack';
+import { MAX_PROCESS_LANES } from '../lib/processLayout';
 import { TimelineInteractionProvider } from '../hooks/useTimelineInteractions';
+import { useStore } from '../../../store';
+
+beforeEach(() => {
+	useStore.getState().closeIdentity();
+});
 
 const win = { start: 0, end: 100 };
 const scale = makeScale(win, 100);
@@ -17,6 +23,7 @@ const ev = (
 	id,
 	pool: 'tank',
 	process: 'foobar',
+	identityId: null,
 	containerName: null,
 	dataset: null,
 	startedAt,
@@ -41,13 +48,117 @@ describe('ProcessActivityTrack', () => {
 		expect(container.querySelectorAll('[data-testid="process-bar"]')).toHaveLength(2);
 	});
 
+	it('shows the display name and the captured comm together', () => {
+		// The user sees `middlewared` on the timeline but `asyncio_loop` in `ps` —
+		// the tooltip has to reconcile the two.
+		const { container } = renderTrack([ev(1, 0, 40, { process: 'middlewared', rawProcess: 'asyncio_loop' })]);
+		const bar = container.querySelector('[data-testid="process-bar"]')!;
+		fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+		expect(screen.getByTestId('process-tooltip')).toHaveTextContent('middlewared (asyncio_loop)');
+	});
+
+	it('omits the comm when the knowledge base did not rename anything', () => {
+		const { container } = renderTrack([ev(1, 0, 40, { process: 'smbd' })]);
+		const bar = container.querySelector('[data-testid="process-bar"]')!;
+		fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+		expect(screen.getByTestId('process-tooltip')).not.toHaveTextContent('(');
+	});
+
+	it('shows both names in a cluster tooltip too', () => {
+		// The dense case from the original report: several sessions merged into one
+		// bar, listed by name with a count.
+		const { container } = renderTrack([
+			ev(1, 0, 4, { process: 'middlewared', rawProcess: 'asyncio_loop' }),
+			ev(2, 5, 9, { process: 'middlewared', rawProcess: 'asyncio_loop' }),
+		]);
+		const bar = container.querySelector('[data-testid="process-bar"]')!;
+		fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+		const tip = screen.getByTestId('process-tooltip');
+		expect(tip).toHaveTextContent('2 sessions');
+		expect(tip).toHaveTextContent('middlewared (asyncio_loop)');
+	});
+
+	// The rim is what separates two bars a couple of pixels apart in one lane, and
+	// what gives a min-width dot an edge against the panel ink. Sub-pixel: it must
+	// stay a hairline, not read as a second colour.
+	it('outlines every bar with a hairline rim in its own hue', () => {
+		const { container } = renderTrack([ev(1, 0, 40), ev(2, 60, null)]);
+		const bars = [...container.querySelectorAll('[data-testid="process-bar"]')] as HTMLElement[];
+		expect(bars.map(b => b.style.borderWidth)).toEqual(['0.5px', '0.5px']);
+		expect(bars.map(b => b.style.borderColor)).toEqual(['var(--accent)', 'var(--accent-bright)']);
+	});
+
+	describe('the session that woke the pool', () => {
+		it('paints that bar orange and leaves the rest on the accent ramp', () => {
+			const { container } = renderTrack([ev(1, 0, 40, { wokeDisk: true }), ev(2, 60, 90)]);
+			const bars = [...container.querySelectorAll('[data-testid="process-bar"]')] as HTMLElement[];
+			expect(bars.map(b => b.style.backgroundColor)).toEqual(['var(--tier-wake-dim)', 'var(--accent-dim)']);
+			expect(bars.map(b => b.style.borderColor)).toEqual(['var(--tier-wake)', 'var(--accent)']);
+			expect(bars.map(b => b.hasAttribute('data-woke'))).toEqual([true, false]);
+		});
+
+		it('brightens a live waking session, as it does a live ordinary one', () => {
+			const { container } = renderTrack([ev(1, 60, null, { wokeDisk: true })]);
+			const bar = container.querySelector('[data-testid="process-bar"]') as HTMLElement;
+			expect(bar.style.backgroundColor).toBe('var(--tier-wake)');
+			expect(bar.style.borderColor).toBe('var(--tier-wake-bright)');
+		});
+
+		it('heads its tooltip WOKE DISK', () => {
+			const { container } = renderTrack([ev(1, 0, 40, { wokeDisk: true })]);
+			fireEvent.pointerEnter(container.querySelector('[data-testid="process-bar"]')!, { pointerType: 'mouse' });
+			expect(screen.getByTestId('process-tooltip')).toHaveTextContent('WOKE DISK');
+		});
+
+		it('leaves the header off a tooltip for a session that woke nothing', () => {
+			const { container } = renderTrack([ev(1, 0, 40)]);
+			fireEvent.pointerEnter(container.querySelector('[data-testid="process-bar"]')!, { pointerType: 'mouse' });
+			expect(screen.queryByTestId('woke-disk-header')).toBeNull();
+		});
+
+		// A cluster is one painted bar standing in for several sessions: if any of
+		// them did the waking, the bar has to say so — there is no other mark left.
+		it('carries the colour and the header into a cluster containing one', () => {
+			const { container } = renderTrack([ev(1, 10, 11), ev(2, 12, 13, { wokeDisk: true })]);
+			const bar = container.querySelector('[data-testid="process-bar"]') as HTMLElement;
+			expect(bar.getAttribute('data-cluster')).toBe('2');
+			expect(bar.style.backgroundColor).toBe('var(--tier-wake-dim)');
+			fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+			expect(screen.getByTestId('process-tooltip')).toHaveTextContent('WOKE DISK');
+		});
+	});
+
 	it('opens a bar-anchored tooltip on hover and closes it on leave', () => {
 		const { container } = renderTrack([ev(1, 0, 40, { containerName: 'pool2-app' })]);
 		const bar = container.querySelector('[data-testid="process-bar"]')!;
-		fireEvent.mouseEnter(bar);
+		fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
 		expect(screen.getByTestId('process-tooltip')).toHaveTextContent('pool2-app');
-		fireEvent.mouseLeave(bar);
+		fireEvent.pointerLeave(bar, { pointerType: 'mouse' });
 		expect(screen.queryByTestId('process-tooltip')).toBeNull();
+	});
+
+	// Touch has no enter/leave pair, so the tap itself has to open the readout —
+	// otherwise the process track is unreadable on a phone.
+	it('opens the tooltip on a touch tap', () => {
+		const { container } = renderTrack([ev(1, 0, 40, { containerName: 'pool2-app' })]);
+		fireEvent.pointerDown(container.querySelector('[data-testid="process-bar"]')!, { pointerType: 'touch' });
+		expect(screen.getByTestId('process-tooltip')).toHaveTextContent('pool2-app');
+	});
+
+	it('merges pixel-adjacent sessions into a counted cluster', () => {
+		// Three sub-pixel sessions inside one MIN_BAR_PX dot's worth of track.
+		const { container } = renderTrack([ev(1, 10, 11), ev(2, 12, 13), ev(3, 14, 15)]);
+		const bars = container.querySelectorAll('[data-testid="process-bar"]');
+		expect(bars).toHaveLength(1);
+		expect(bars[0].getAttribute('data-cluster')).toBe('3');
+	});
+
+	it('summarizes the cluster in its tooltip', () => {
+		const { container } = renderTrack([ev(1, 10, 11, { process: 'smbd' }), ev(2, 12, 13, { process: 'smbd' })]);
+		fireEvent.pointerEnter(container.querySelector('[data-testid="process-bar"]')!, { pointerType: 'mouse' });
+		const tip = screen.getByTestId('process-tooltip');
+		expect(tip).toHaveTextContent('2 sessions');
+		expect(tip).toHaveTextContent('smbd');
 	});
 
 	it('emits an app-level event on click', () => {
@@ -62,8 +173,67 @@ describe('ProcessActivityTrack', () => {
 		});
 	});
 
+	// Selection is by identity, not by bar (#171): opening the panel lights up
+	// every run of that process in the window at once, which reads as "here is
+	// everywhere this thing touched the pool".
+	describe('selection', () => {
+		it('rims and haloes every bar sharing the selected identity', () => {
+			useStore.getState().openIdentity(7);
+			const { container } = renderTrack([
+				ev(1, 0, 20, { identityId: 7 }),
+				ev(2, 40, 60, { identityId: 7 }),
+				ev(3, 70, 90, { identityId: 8 }),
+			]);
+
+			const bars = [...container.querySelectorAll('[data-testid="process-bar"]')] as HTMLElement[];
+			expect(bars.map(b => b.hasAttribute('data-selected'))).toEqual([true, true, false]);
+			expect(bars[0].style.borderColor).toBe('var(--fg-0)');
+			// A halo, so a 2px bar is still findable once selected.
+			expect(bars[0].style.boxShadow).toContain('var(--fg-0)');
+			expect(bars[2].style.borderColor).toBe('var(--accent)');
+			expect(bars[2].style.boxShadow).toBe('');
+		});
+
+		it('marks nothing when no identity is selected', () => {
+			const { container } = renderTrack([ev(1, 0, 20, { identityId: 7 })]);
+			const bar = container.querySelector('[data-testid="process-bar"]') as HTMLElement;
+			expect(bar.hasAttribute('data-selected')).toBe(false);
+		});
+
+		it('never marks an identity-less bar, whatever is selected', () => {
+			// A null identityId must not collide with "nothing selected" and light
+			// up every pre-#78 session at once.
+			useStore.getState().openIdentity(7);
+			const { container } = renderTrack([ev(1, 0, 20, { identityId: null })]);
+			const bar = container.querySelector('[data-testid="process-bar"]') as HTMLElement;
+			expect(bar.hasAttribute('data-selected')).toBe(false);
+		});
+
+		it('marks a cluster whose sessions all share the selected identity', () => {
+			useStore.getState().openIdentity(7);
+			const { container } = renderTrack([ev(1, 10, 11, { identityId: 7 }), ev(2, 12, 13, { identityId: 7 })]);
+			const bar = container.querySelector('[data-testid="process-bar"]') as HTMLElement;
+			expect(bar.getAttribute('data-cluster')).toBe('2');
+			expect(bar.hasAttribute('data-selected')).toBe(true);
+		});
+
+		it('leaves a mixed cluster unmarked', () => {
+			useStore.getState().openIdentity(7);
+			const { container } = renderTrack([ev(1, 10, 11, { identityId: 7 }), ev(2, 12, 13, { identityId: 8 })]);
+			const bar = container.querySelector('[data-testid="process-bar"]') as HTMLElement;
+			expect(bar.hasAttribute('data-selected')).toBe(false);
+		});
+	});
+
 	it('grows height with overlapping lanes', () => {
 		expect(processTrackHeight([ev(1, 0, 40)])).toBe(PROCESS_LANE_H);
 		expect(processTrackHeight([ev(1, 0, 40), ev(2, 10, 50)])).toBeGreaterThan(PROCESS_LANE_H);
+	});
+
+	it('caps its height at the lane budget however deep the concurrency', () => {
+		const now = Date.now();
+		const swarm = Array.from({ length: 60 }, (_, i) => ev(i, now - 1000, now + 1000));
+		const capped = MAX_PROCESS_LANES * PROCESS_LANE_H + (MAX_PROCESS_LANES - 1) * PROCESS_LANE_GAP;
+		expect(processTrackHeight(swarm)).toBe(capped);
 	});
 });

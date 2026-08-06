@@ -41,10 +41,16 @@ export function queryDiskStates(
 
 // Active disks: those with an open pool membership (left_at IS NULL), each
 // annotated with its current state and recent wake counts.
+//
+// `pool` is NULLIF'd because the column is `NOT NULL DEFAULT ''` where '' means
+// "pool unknown" (registerDisk writes `d.pool ?? ''`). The browser API declares
+// `pool: string | null`, and every consumer of it reasonably reaches for `??` —
+// which does not catch an empty string. Normalising here is what makes those
+// reads correct rather than silently rendering a blank pool name.
 export function listActiveDisks(db: Database): unknown[] {
 	return db
 		.prepare(`
-    SELECT d.id, pm.device, d.label, pm.pool, d.model, d.serial, d.spec_id,
+    SELECT d.id, pm.device, d.label, NULLIF(pm.pool, '') AS pool, d.model, d.serial, d.spec_id,
       (SELECT raw_state   FROM disk_states WHERE disk_id=d.id ORDER BY recorded_at DESC LIMIT 1) AS current_raw_state,
       (SELECT tier        FROM disk_states WHERE disk_id=d.id ORDER BY recorded_at DESC LIMIT 1) AS current_tier,
       (SELECT recorded_at FROM disk_states WHERE disk_id=d.id ORDER BY recorded_at DESC LIMIT 1) AS last_state_change,
@@ -63,7 +69,7 @@ export function getDiskById(db: Database, id: string | number): unknown | null {
 	return (
 		db
 			.prepare(`
-    SELECT d.id, pm.device, d.label, pm.pool, d.model, d.serial, d.spec_id, d.created_at
+    SELECT d.id, pm.device, d.label, NULLIF(pm.pool, '') AS pool, d.model, d.serial, d.spec_id, d.created_at
     FROM disks d
     LEFT JOIN pool_memberships pm ON pm.disk_id=d.id AND pm.left_at IS NULL
     WHERE d.id=?
@@ -84,7 +90,7 @@ export function getActiveDevice(db: Database, diskId: string | number): string |
 export function listDevices(db: Database): unknown[] {
 	return db
 		.prepare(`
-    SELECT d.id, pm.device, d.label, pm.pool
+    SELECT d.id, pm.device, d.label, NULLIF(pm.pool, '') AS pool
     FROM disks d
     LEFT JOIN pool_memberships pm ON pm.disk_id=d.id AND pm.left_at IS NULL
   `)
