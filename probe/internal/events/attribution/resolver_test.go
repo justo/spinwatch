@@ -41,8 +41,20 @@ func dockerHandler(statusCode int, name string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(statusCode)
 		if name != "" {
-			json.NewEncoder(w).Encode(map[string]string{"Name": name}) //nolint:errcheck
+			json.NewEncoder(w).Encode(map[string]any{"Name": name}) //nolint:errcheck
 		}
+	}
+}
+
+// inspectHandler answers with a full container inspect body: name, image and
+// the labels Compose stamps on everything it creates.
+func inspectHandler(name, image string, labels map[string]string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(map[string]any{ //nolint:errcheck
+			"Name":   name,
+			"Config": map[string]any{"Image": image, "Labels": labels},
+		})
 	}
 }
 
@@ -51,8 +63,8 @@ func dockerHandler(statusCode int, name string) http.HandlerFunc {
 func TestResolver_EmptyID_ReturnsEmpty(t *testing.T) {
 	sock := startFakeDocker(t, http.NotFoundHandler())
 	r := attribution.NewResolver(sock, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if got := r.Resolve(""); got != "" {
-		t.Errorf("empty id: got %q, want empty", got)
+	if got := r.Resolve(""); got != (attribution.ContainerInfo{}) {
+		t.Errorf("empty id: got %+v, want zero", got)
 	}
 }
 
@@ -60,8 +72,8 @@ func TestResolver_DockerSuccess_ReturnsName(t *testing.T) {
 	sock := startFakeDocker(t, dockerHandler(http.StatusOK, "/my-container"))
 	r := attribution.NewResolver(sock, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	got := r.Resolve("abc123def456")
-	if got != "my-container" {
-		t.Errorf("Resolve: got %q, want my-container", got)
+	if got.Name != "my-container" {
+		t.Errorf("Resolve: got %q, want my-container", got.Name)
 	}
 }
 
@@ -70,8 +82,8 @@ func TestResolver_DockerName_LeadingSlashStripped(t *testing.T) {
 	sock := startFakeDocker(t, dockerHandler(http.StatusOK, "/some-container"))
 	r := attribution.NewResolver(sock, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	got := r.Resolve("abc123def456")
-	if got != "some-container" {
-		t.Errorf("leading slash not stripped: got %q", got)
+	if got.Name != "some-container" {
+		t.Errorf("leading slash not stripped: got %q", got.Name)
 	}
 }
 
@@ -80,8 +92,8 @@ func TestResolver_DockerName_NoLeadingSlash(t *testing.T) {
 	sock := startFakeDocker(t, dockerHandler(http.StatusOK, "bare-name"))
 	r := attribution.NewResolver(sock, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	got := r.Resolve("abc123def456")
-	if got != "bare-name" {
-		t.Errorf("name without slash: got %q, want bare-name", got)
+	if got.Name != "bare-name" {
+		t.Errorf("name without slash: got %q, want bare-name", got.Name)
 	}
 }
 
@@ -89,8 +101,8 @@ func TestResolver_DockerNotFound_ReturnsEmpty(t *testing.T) {
 	sock := startFakeDocker(t, dockerHandler(http.StatusNotFound, ""))
 	r := attribution.NewResolver(sock, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	got := r.Resolve("nosuchcontainer123")
-	if got != "" {
-		t.Errorf("404 response: got %q, want empty", got)
+	if got != (attribution.ContainerInfo{}) {
+		t.Errorf("404 response: got %+v, want zero", got)
 	}
 }
 
@@ -98,8 +110,8 @@ func TestResolver_DockerServerError_ReturnsEmpty(t *testing.T) {
 	sock := startFakeDocker(t, dockerHandler(http.StatusInternalServerError, ""))
 	r := attribution.NewResolver(sock, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	got := r.Resolve("abc123def456")
-	if got != "" {
-		t.Errorf("500 response: got %q, want empty", got)
+	if got != (attribution.ContainerInfo{}) {
+		t.Errorf("500 response: got %+v, want zero", got)
 	}
 }
 
@@ -111,8 +123,8 @@ func TestResolver_DockerInvalidJSON_ReturnsEmpty(t *testing.T) {
 	sock := startFakeDocker(t, handler)
 	r := attribution.NewResolver(sock, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	got := r.Resolve("abc123def456")
-	if got != "" {
-		t.Errorf("invalid JSON: got %q, want empty", got)
+	if got != (attribution.ContainerInfo{}) {
+		t.Errorf("invalid JSON: got %+v, want zero", got)
 	}
 }
 
@@ -124,8 +136,8 @@ func TestResolver_DockerEmptyBody_ReturnsEmpty(t *testing.T) {
 	sock := startFakeDocker(t, handler)
 	r := attribution.NewResolver(sock, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	got := r.Resolve("abc123def456")
-	if got != "" {
-		t.Errorf("empty body: got %q, want empty", got)
+	if got != (attribution.ContainerInfo{}) {
+		t.Errorf("empty body: got %+v, want zero", got)
 	}
 }
 
@@ -133,8 +145,8 @@ func TestResolver_SocketUnreachable_ReturnsEmpty(t *testing.T) {
 	// Point resolver at a socket path that doesn't exist.
 	r := attribution.NewResolver("/tmp/does-not-exist-at-all.sock", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	got := r.Resolve("abc123def456")
-	if got != "" {
-		t.Errorf("unreachable socket: got %q, want empty", got)
+	if got != (attribution.ContainerInfo{}) {
+		t.Errorf("unreachable socket: got %+v, want zero", got)
 	}
 }
 
@@ -143,7 +155,7 @@ func TestResolver_Cache_SecondCallNotFetched(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fetchCount++
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]string{"Name": "/cached-name"}) //nolint:errcheck
+		json.NewEncoder(w).Encode(map[string]any{"Name": "/cached-name"}) //nolint:errcheck
 	})
 	sock := startFakeDocker(t, handler)
 	r := attribution.NewResolver(sock, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -154,8 +166,8 @@ func TestResolver_Cache_SecondCallNotFetched(t *testing.T) {
 	if fetchCount != 1 {
 		t.Errorf("expected exactly 1 Docker fetch, got %d", fetchCount)
 	}
-	if first != second || first != "cached-name" {
-		t.Errorf("cache inconsistency: first=%q second=%q", first, second)
+	if first != second || first.Name != "cached-name" {
+		t.Errorf("cache inconsistency: first=%+v second=%+v", first, second)
 	}
 }
 
@@ -168,7 +180,7 @@ func TestResolver_Cache_DifferentIDsIndependent(t *testing.T) {
 			id = parts[1]
 		}
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]string{"Name": "/" + id}) //nolint:errcheck
+		json.NewEncoder(w).Encode(map[string]any{"Name": "/" + id}) //nolint:errcheck
 	})
 	sock := startFakeDocker(t, handler)
 	r := attribution.NewResolver(sock, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -176,11 +188,11 @@ func TestResolver_Cache_DifferentIDsIndependent(t *testing.T) {
 	n1 := r.Resolve("aaaaaaaaaaaa")
 	n2 := r.Resolve("bbbbbbbbbbbb")
 
-	if n1 != "aaaaaaaaaaaa" {
-		t.Errorf("first ID: got %q, want aaaaaaaaaaaa", n1)
+	if n1.Name != "aaaaaaaaaaaa" {
+		t.Errorf("first ID: got %q, want aaaaaaaaaaaa", n1.Name)
 	}
-	if n2 != "bbbbbbbbbbbb" {
-		t.Errorf("second ID: got %q, want bbbbbbbbbbbb", n2)
+	if n2.Name != "bbbbbbbbbbbb" {
+		t.Errorf("second ID: got %q, want bbbbbbbbbbbb", n2.Name)
 	}
 }
 
@@ -199,5 +211,60 @@ func TestResolver_Cache_FailureCached(t *testing.T) {
 
 	if fetchCount != 1 {
 		t.Errorf("failed lookup should be cached: got %d fetches, want 1", fetchCount)
+	}
+}
+
+// --- image and compose identity (#172) ---
+
+func TestResolver_CapturesImageAndComposeIdentity(t *testing.T) {
+	// A TrueNAS app container: middleware runs `docker compose -p ix-<app_name>`,
+	// so the project label carries the app instance and the service label the
+	// role within it.
+	sock := startFakeDocker(t, inspectHandler(
+		"/ix-immich-pgvecto-1",
+		"ghcr.io/immich-app/postgres:18-vectorchord0.5.3",
+		map[string]string{
+			"com.docker.compose.project": "ix-immich",
+			"com.docker.compose.service": "pgvecto",
+			"com.docker.compose.version": "2.39.1",
+		},
+	))
+	r := attribution.NewResolver(sock, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	got := r.Resolve("abc123def456")
+	want := attribution.ContainerInfo{
+		Name:    "ix-immich-pgvecto-1",
+		Image:   "ghcr.io/immich-app/postgres:18-vectorchord0.5.3",
+		Project: "ix-immich",
+		Service: "pgvecto",
+	}
+	if got != want {
+		t.Errorf("Resolve: got %+v, want %+v", got, want)
+	}
+}
+
+func TestResolver_NonComposeContainer_LeavesComposeFieldsEmpty(t *testing.T) {
+	// `docker run` sets no compose labels. Name and image must still resolve —
+	// that is why they are separate fields rather than derived from the project.
+	sock := startFakeDocker(t, inspectHandler("/hand-rolled", "alpine:3.22", nil))
+	r := attribution.NewResolver(sock, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	got := r.Resolve("abc123def456")
+	if got.Name != "hand-rolled" || got.Image != "alpine:3.22" {
+		t.Errorf("name/image: got %+v", got)
+	}
+	if got.Project != "" || got.Service != "" {
+		t.Errorf("compose fields should be empty outside compose: got %+v", got)
+	}
+}
+
+func TestResolver_MissingConfig_ReturnsNameOnly(t *testing.T) {
+	// An inspect body without Config must not fail the whole resolution.
+	sock := startFakeDocker(t, dockerHandler(http.StatusOK, "/legacy"))
+	r := attribution.NewResolver(sock, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	got := r.Resolve("abc123def456")
+	if got.Name != "legacy" || got.Image != "" || got.Project != "" || got.Service != "" {
+		t.Errorf("missing Config: got %+v, want name only", got)
 	}
 }

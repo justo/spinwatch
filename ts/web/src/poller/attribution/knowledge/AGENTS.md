@@ -25,7 +25,7 @@ look tag-shaped but move.
 | `truenas/` | `middleware`, `zettarepl`, `ixdiagnose`, `midcli`, `truenas_verify` |
 | `platform/` | `rclone`, `restic`, `smartmontools`, `zfs` — but *how* they are invoked is in `middleware` |
 | `sharing/` | `samba`, `nfs-utils`, `nfs-ganesha`, `avahi`, `netatalk`, plus `linux` for kernel threads |
-| `apps/` | `charts` — a published catalog of app/container names |
+| `apps/` | none, and no entries — a container reports its own image and compose identity since #172, so the UI names it without the KB. See `programs/apps/index.ts` |
 | `clients/` | none. Client-side software has no TrueNAS repo; evidence is observed paths and smbd lineage |
 
 `scale-build/conf/build.manifest` lists what actually ships. **Check it before
@@ -79,6 +79,12 @@ operations on a watched mountpoint**. Daemons waking drives below the filesystem
 (`smartd` over ioctl, `zed`) arrive via `causes/journal.ts`, which does not consult
 the KB. An entry for one is a signature that can never fire. See **#180**; guidance
 for non-matched causes is **#182**.
+
+**Catalog apps do not belong here either** — not because they cannot match, but
+because they do not need to. Since #172 the probe reports each container's image
+and its compose project/service, so the UI renders `ix-immich-pgvecto-1` as
+"Immich / pgvecto" without an entry. Write one only for an app that genuinely
+misreports itself, and read `programs/apps/index.ts` first.
 
 ## 5. When a release ships
 

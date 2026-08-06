@@ -347,6 +347,11 @@ export type IoSessionRow = Omit<IoSession, 'id' | 'open' | 'identity'> & {
 	// Null for sessions written before identities existed, or when the join misses.
 	raw_process: string | null;
 	known_cause: string | null;
+	// Container context (#172). Null on a missed join; '' when the container was
+	// not started by compose, or when the probe predates reporting them.
+	container_image: string | null;
+	compose_project: string | null;
+	compose_service: string | null;
 };
 
 // flushIoSessions persists the given sessions in a single transaction: new

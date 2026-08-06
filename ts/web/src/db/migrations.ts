@@ -547,6 +547,28 @@ export const migrations: Migration[] = [
 			}
 		},
 	},
+	{
+		id: 21,
+		name: 'container image and compose identity on identities (issue #172)',
+		// `ix-immich-pgvecto-1` is a true container name and a useless label. The
+		// probe now reads the image and the two Compose labels out of the same
+		// Docker inspect call it already made for the name, so an app's containers
+		// can be shown as what they are: a service, and the app it belongs to.
+		//
+		// These are *derived* columns, alongside `process` and `sample_path`, and
+		// deliberately not part of the identity hash: each is a property of the
+		// container id, which the hash already covers. Hashing them could only
+		// fork an identity away from itself — and keeping them out means rows
+		// written by an older probe get the columns filled in on their next
+		// sighting rather than being duplicated by one.
+		up(db) {
+			for (const column of ['container_image', 'compose_project', 'compose_service']) {
+				if (!hasColumn(db, 'attribution_identities', column)) {
+					db.exec(`ALTER TABLE attribution_identities ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
+				}
+			}
+		},
+	},
 ];
 
 // backfillIdentities maps pre-existing attribution rows onto identity rows.

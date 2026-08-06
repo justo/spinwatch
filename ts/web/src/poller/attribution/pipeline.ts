@@ -54,6 +54,11 @@ export type NormalizedEvent = {
 	parentProcess: string;
 	userId: number | null;
 	runtime: string;
+	// Container context (#172); '' when not a container, or when the container
+	// was not started by compose.
+	containerImage: string;
+	composeProject: string;
+	composeService: string;
 };
 
 // Identity is the "who" an event is attributed to. Enrichers may replace it with

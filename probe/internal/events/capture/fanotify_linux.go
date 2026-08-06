@@ -190,6 +190,10 @@ func (r *Runner) processEvents(data []byte) {
 			UserID:        attr.UserID,
 			CgroupPath:    attr.CgroupPath,
 			Runtime:       attr.Runtime,
+
+			ContainerImage: attr.ContainerImage,
+			ComposeProject: attr.ComposeProject,
+			ComposeService: attr.ComposeService,
 		}
 		r.buf.Add(e)
 	}

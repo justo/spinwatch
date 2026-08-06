@@ -65,6 +65,10 @@ const proc = (
 	container: string | null,
 	wokeDisk = false,
 	rawProcess: string | null = null,
+	// Compose identity (#172) when the container belongs to an app. Left null on
+	// most fixtures on purpose: a container started outside compose is the other
+	// real case, and the track has to render both.
+	compose: { project: string; service: string; image: string } | null = null,
 ): TimelineProcessEvent => ({
 	id,
 	pool: 'tank',
@@ -73,6 +77,9 @@ const proc = (
 	knownCause: null,
 	identityId: identityFor(process),
 	containerName: container,
+	containerImage: compose?.image ?? null,
+	composeProject: compose?.project ?? null,
+	composeService: compose?.service ?? null,
 	dataset: container ? `tank/${container}` : 'tank',
 	startedAt: DTP_NOW - fromH * HOUR,
 	endedAt: toH === null ? null : DTP_NOW - toH * HOUR,
@@ -91,7 +98,11 @@ const DTP_ACTIVITY: TimelineProcessEvent[] = [
 	// name and the comm the host actually reports (#78).
 	proc(3, 6, 5.3, 'middlewared', null, false, 'asyncio_loop'),
 	proc(4, 5.6, 4.8, 'zfs-recv', 'backup', true),
-	proc(5, 1, null, 'syncthing', 'syncthing', true),
+	proc(5, 1, null, 'syncthing', 'syncthing', true, null, {
+		project: 'ix-syncthing',
+		service: 'syncthing',
+		image: 'syncthing/syncthing:2.1.2',
+	}),
 ];
 
 const DTP_GROUP = 'preview';
@@ -146,6 +157,10 @@ const procB = (
 	container: string | null,
 	wokeDisk = false,
 	rawProcess: string | null = null,
+	// Compose identity (#172) when the container belongs to an app. Left null on
+	// most fixtures on purpose: a container started outside compose is the other
+	// real case, and the track has to render both.
+	compose: { project: string; service: string; image: string } | null = null,
 ): TimelineProcessEvent => ({
 	id,
 	pool: 'pool2',
@@ -154,6 +169,9 @@ const procB = (
 	knownCause: null,
 	identityId: identityFor(process),
 	containerName: container,
+	containerImage: compose?.image ?? null,
+	composeProject: compose?.project ?? null,
+	composeService: compose?.service ?? null,
 	dataset: container ? `pool2/${container}` : 'pool2',
 	startedAt: DTP_NOW - fromH * HOUR,
 	endedAt: toH === null ? null : DTP_NOW - toH * HOUR,
@@ -298,6 +316,9 @@ const DTP_DENSE_ACTIVITY: TimelineProcessEvent[] = (() => {
 			knownCause: null,
 			identityId: null,
 			containerName: DENSE_CONTAINERS[Math.floor(rand() * DENSE_CONTAINERS.length)],
+			containerImage: null,
+			composeProject: null,
+			composeService: null,
 			dataset: DENSE_POOL,
 			startedAt,
 			endedAt: open ? null : startedAt + durMs,
@@ -316,6 +337,9 @@ const DTP_DENSE_ACTIVITY: TimelineProcessEvent[] = (() => {
 		knownCause: null,
 		identityId: identityFor('scrub'),
 		containerName: null,
+		containerImage: null,
+		composeProject: null,
+		composeService: null,
 		dataset: DENSE_POOL,
 		startedAt: DTP_NOW - 9 * HOUR,
 		endedAt: DTP_NOW - 6.2 * HOUR,
