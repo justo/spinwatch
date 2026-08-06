@@ -136,6 +136,10 @@ export interface TimelineProcessEvent {
 	rawProcess: string | null;
 	// Recognised knowledge-base program id, or null when nothing matched (#78).
 	knownCause: string | null;
+	// The attribution identity behind this session (#78), which is what the detail
+	// panel is keyed on (#171). Null for sessions written before identities
+	// existed — those bars still render, they just have no depth to open.
+	identityId: number | null;
 	containerName: string | null;
 	// Container context (#172). Null outside a container, and for a container
 	// not managed by compose — see containerIdentityLabel below.

@@ -14,6 +14,8 @@ import { fmtClock, fmtDur } from '../lib/format';
 import { useTimelineInteractions } from '../hooks/useTimelineInteractions';
 import { useProcessHover } from '../ProcessHoverContext';
 import { useTimeFormat } from '../../../hooks/useTimeFormat';
+import { useStore, selectSelectedIdentityId } from '../../../store';
+import { identityFromDatum } from '../lib/processSelection';
 import type { TrackRenderProps } from './TrackDefinition';
 
 export const PROCESS_LANE_H = 13;
@@ -90,6 +92,7 @@ export function ProcessActivityTrack({
 	const { emit } = useTimelineInteractions();
 	const { setHovered } = useProcessHover();
 	const { hour12 } = useTimeFormat();
+	const selectedIdentity = useStore(selectSelectedIdentityId);
 	const [tip, setTip] = useState<Tip | null>(null);
 
 	const close = useCallback(() => {
@@ -137,6 +140,12 @@ export function ProcessActivityTrack({
 		<div style={{ position: 'relative', width: scale.width, height: '100%' }}>
 			{bars.map(bar => {
 				const cluster = bar.items.length > 1;
+				// Selection is by *identity*, not by bar, so opening the panel lights up
+				// every run of that process in the window at once. That is the more
+				// useful reading — "here is everywhere this thing touched the pool" —
+				// and it costs nothing over highlighting the single bar clicked.
+				const barIdentity = identityFromDatum(cluster ? bar.items : bar.items[0]);
+				const selected = selectedIdentity !== null && barIdentity === selectedIdentity;
 				return (
 					<div
 						key={bar.key}
@@ -144,6 +153,7 @@ export function ProcessActivityTrack({
 						data-process={cluster ? undefined : bar.items[0].process}
 						data-cluster={cluster ? bar.items.length : undefined}
 						data-woke={bar.woke ? '' : undefined}
+						data-selected={selected ? '' : undefined}
 						title={
 							(cluster ? `${bar.items.length} sessions` : processLabel(bar.items[0].process, bar.items[0].rawProcess)) +
 							(bar.woke ? ' · woke disk' : '')
@@ -183,13 +193,21 @@ export function ProcessActivityTrack({
 							// colour.) Global `box-sizing: border-box` means it costs no geometry.
 							borderWidth: 0.5,
 							borderStyle: 'solid',
-							borderColor: bar.woke
-								? bar.open
-									? 'var(--tier-wake-bright)'
-									: 'var(--tier-wake)'
-								: bar.open
-									? 'var(--accent-bright)'
-									: 'var(--accent)',
+							// A selected bar takes the brightest foreground on its rim rather
+							// than a new hue: the fill still has to say open/closed and woke/
+							// didn't, and a fourth colour on top of those would be unreadable.
+							borderColor: selected
+								? 'var(--fg-0)'
+								: bar.woke
+									? bar.open
+										? 'var(--tier-wake-bright)'
+										: 'var(--tier-wake)'
+									: bar.open
+										? 'var(--accent-bright)'
+										: 'var(--accent)',
+							// A halo, so a 2px-wide bar is still findable once selected — at
+							// that size a rim colour alone is a single pixel nobody will spot.
+							boxShadow: selected ? '0 0 0 1.5px var(--fg-0)' : undefined,
 							borderRadius: PROCESS_LANE_H / 2,
 							cursor: 'pointer',
 							overflow: 'hidden',

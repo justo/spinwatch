@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import type { WakeEvent, WakeAttribution, AttributionSource } from '../api';
 import { containerIdentityLabel } from '@spinwatch/shared';
@@ -66,14 +66,41 @@ function SourceBadge({ source }: { source: AttributionSource }) {
 	);
 }
 
+// A process name that opens the identity detail panel (#171).
+//
+// Identity-less rows — non-file causes, and anything recorded before #78 — fall
+// back to plain text rather than a control that would do nothing. A dead click
+// is worse than an obviously inert label.
+function ProcessLink({ identityId, children }: { identityId: number | null; children: ReactNode }) {
+	const openIdentity = useStore(s => s.openIdentity);
+	if (identityId === null) return <>{children}</>;
+	return (
+		<button
+			type="button"
+			className="sw-linkish"
+			title="Show process detail"
+			onClick={e => {
+				// The parent row toggles its attributions on click; opening the panel
+				// must not also collapse the row the user is reading.
+				e.stopPropagation();
+				openIdentity(identityId);
+			}}
+		>
+			{children}
+		</button>
+	);
+}
+
 function AttrRow({ a }: { a: WakeAttribution }) {
 	const conf = a.confidence ?? 'unknown';
 	return (
 		<tr style={{ background: 'var(--ink-2)' }}>
 			<td style={{ paddingLeft: 32, fontSize: 12 }} colSpan={2}>
-				{a.process_name}
+				<ProcessLink identityId={a.identity_id}>{a.process_name}</ProcessLink>
 				<SourceBadge source={a.source} />
 				{a.pid ? <span style={{ color: 'var(--color-muted)', marginLeft: 4 }}>pid={a.pid}</span> : null}
+				{/* The miniature version of what the panel now does properly: this hint
+				    stays a hint and points into the panel rather than growing (#171). */}
 				{a.enrichment_source && a.raw_process_name && a.raw_process_name !== a.process_name && (
 					<span
 						title={`Enriched from ${a.enrichment_source}`}
@@ -92,7 +119,9 @@ function AttrRow({ a }: { a: WakeAttribution }) {
 			<td style={{ fontSize: 12 }} title={a.container_name ?? undefined}>
 				{containerIdentityLabel(containerFields(a)) ?? <span style={{ color: 'var(--color-muted)' }}>—</span>}
 				{a.container_image && (
-					<div className="sw-mono" style={{ color: 'var(--color-muted)', fontSize: 11 }}>{a.container_image}</div>
+					<div className="sw-mono" style={{ color: 'var(--color-muted)', fontSize: 11 }}>
+						{a.container_image}
+					</div>
 				)}
 			</td>
 			<td style={{ fontSize: 12, color: 'var(--color-muted)' }}>
@@ -202,11 +231,18 @@ export default function Events() {
 												<td className="sw-mono" style={{ fontSize: 12 }}>
 													{containerIdentityLabel(containerFields(e)) ? (
 														<>
-															<span style={{ color: 'var(--color-muted)' }}>{e.waker_process}</span> ·{' '}
-															<span title={e.container_name ?? undefined}>{containerIdentityLabel(containerFields(e))}</span>
+															<ProcessLink identityId={e.identity_id}>
+																<span style={{ color: 'var(--color-muted)' }}>{e.waker_process}</span>
+															</ProcessLink>{' '}
+															·{' '}
+															<span title={e.container_name ?? undefined}>
+																{containerIdentityLabel(containerFields(e))}
+															</span>
 														</>
+													) : e.waker_process ? (
+														<ProcessLink identityId={e.identity_id}>{e.waker_process}</ProcessLink>
 													) : (
-														(e.waker_process ?? <span style={{ color: 'var(--color-muted)' }}>—</span>)
+														<span style={{ color: 'var(--color-muted)' }}>—</span>
 													)}
 													{e.attribution_source && <SourceBadge source={e.attribution_source} />}
 												</td>

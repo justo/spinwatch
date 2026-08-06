@@ -42,13 +42,22 @@ const CAUSE_RANGES: Record<string, number> = {
 // Top wake causes over a range: the primary attribution per wake, grouped by
 // (process, source). `wakes` counts wakes caused; `peak` is the busiest single
 // hour for that cause.
+//
+// Each row also carries an identity, so a cause opens the detail panel (#171).
+// The grouping key is a *name*, though, and a name is not an identity: two
+// containers can both run `rclone` with entirely different command lines and
+// land in one row here. So the row reports both the dominant identity (most
+// wakes in the group) and how many distinct ones there are, and the panel says
+// so when the count is above one rather than presenting one command line as if
+// it were the whole story.
 export function getCauses(db: Database, range: string): unknown[] {
 	const seconds = CAUSE_RANGES[range] ?? CAUSE_RANGES['24h']!;
 	const since = Math.floor(Date.now() / 1000) - seconds;
 	return db
 		.prepare(`
     WITH primary_wakes AS (
-      SELECT wa.process_name AS process, wa.source AS source, we.woken_at AS woken_at
+      SELECT wa.process_name AS process, wa.source AS source, we.woken_at AS woken_at,
+             wa.identity_id AS identity_id
       FROM wake_attributions wa
       JOIN wake_events we ON we.id = wa.wake_event_id
       WHERE wa.is_primary = 1 AND we.woken_at >= ?
@@ -58,7 +67,12 @@ export function getCauses(db: Database, range: string): unknown[] {
       FROM primary_wakes GROUP BY process, source, hr
     )
     SELECT p.process, p.source, COUNT(*) AS wakes,
-           (SELECT MAX(cnt) FROM hourly h WHERE h.process = p.process AND h.source = p.source) AS peak
+           (SELECT MAX(cnt) FROM hourly h WHERE h.process = p.process AND h.source = p.source) AS peak,
+           (SELECT COUNT(DISTINCT q.identity_id) FROM primary_wakes q
+             WHERE q.process = p.process AND q.source = p.source AND q.identity_id IS NOT NULL) AS identity_count,
+           (SELECT q.identity_id FROM primary_wakes q
+             WHERE q.process = p.process AND q.source = p.source AND q.identity_id IS NOT NULL
+             GROUP BY q.identity_id ORDER BY COUNT(*) DESC, q.identity_id ASC LIMIT 1) AS identity_id
     FROM primary_wakes p
     GROUP BY p.process, p.source
     ORDER BY wakes DESC

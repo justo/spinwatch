@@ -17,10 +17,14 @@ const WAKE_SELECT = `
     wa.pid          AS waker_pid,
     wa.container_id, wa.container_name,
     -- Container context (#172), joined from the identity: a container name of
-    -- `ix-immich-pgvecto-1` says far less than "pgvecto, part of immich".
+    -- ix-immich-pgvecto-1 says far less than "pgvecto, part of immich".
     wi.container_image, wi.compose_project, wi.compose_service,
     wa.source       AS attribution_source,
-    wa.confidence   AS attribution_confidence
+    wa.confidence   AS attribution_confidence,
+    -- The identity behind the primary attribution, so the row opens the detail
+    -- panel (#171). Null on wakes recorded before identities existed, and on
+    -- non-file causes, which carry no captured /proc facts to normalise.
+    wa.identity_id  AS identity_id
   FROM wake_events we
   LEFT JOIN wake_attributions wa ON wa.id = (
     SELECT id FROM wake_attributions
@@ -77,7 +81,7 @@ export function listAttributions(db: Database, eventId: string | number): unknow
            wa.pool, wa.source, wa.read_count, wa.write_count,
            wa.first_event_at, wa.last_event_at, wa.confidence,
            wa.raw_process_name, wa.enrichment_source, wa.dataset, wa.detail,
-           wa.score, wa.is_primary,
+           wa.score, wa.is_primary, wa.identity_id,
            i.container_image, i.compose_project, i.compose_service
     FROM wake_attributions wa
     LEFT JOIN attribution_identities i ON i.id = wa.identity_id

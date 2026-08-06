@@ -85,6 +85,7 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 		// Only carried when it actually differs — "smbd (smbd)" helps nobody.
 		rawProcess: s.raw_process && s.raw_process !== s.process_name ? s.raw_process : null,
 		knownCause: s.known_cause,
+		identityId: s.identity_id,
 		containerName: s.container_name,
 		// Empty string and null both mean "nothing to show" downstream; collapse
 		// them here so the rendering side has one case to handle.

@@ -1,4 +1,4 @@
-import { useEffect, useState, lazy, Suspense } from 'react';
+import { useCallback, useEffect, useState, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router';
 import { Tooltip } from 'react-tooltip';
 import { TimeFormatProvider } from './hooks/useTimeFormat';
@@ -18,6 +18,9 @@ import System from './pages/System';
 import Debug from './pages/Debug';
 import Logs from './pages/Logs';
 import { ProbeDiagnostics, ProbeDiagnosticsBanner, useProbeCompat } from './components/ProbeDiagnostics';
+import { IdentityPanel } from './components/IdentityPanel';
+import { TimelineInteractionProvider, type TimelineEvent } from './components/timeline/hooks/useTimelineInteractions';
+import { identityFromDatum } from './components/timeline/lib/processSelection';
 
 // The banner is redundant wherever the full report is already on screen — the
 // dashboard (taken over) and System (its permanent home) — so it shows
@@ -52,39 +55,55 @@ function AuthenticatedApp() {
 	// as current. A null verdict (older probe, or no tick yet) changes nothing.
 	const incompatible = compat?.ok === false;
 
+	// Track element clicks land here rather than on a page, because the panel they
+	// open is app-level: the same identity is reachable from the dashboard's
+	// timeline, the Timeline page, the Events table and the Wake Causes card, and
+	// only one of those is a timeline at all.
+	const onTimelineEvent = useCallback((ev: TimelineEvent) => {
+		if (ev.trackId !== 'process') return;
+		const identityId = identityFromDatum(ev.datum);
+		if (identityId !== null) useStore.getState().openIdentity(identityId);
+	}, []);
+
 	return (
 		<BrowserRouter>
-			<div className="sw-app">
-				<Sidebar open={navOpen} onNavigate={() => setNavOpen(false)} />
-				<div className="sw-scrim" onClick={() => setNavOpen(false)} hidden={!navOpen} />
-				<div className="sw-main">
-					<TopBar onMenuToggle={() => setNavOpen(v => !v)} diagnostics={incompatible} />
-					<div className="sw-content">
-						{incompatible && <RouteBanner />}
-						<Routes>
-							<Route path="/" element={incompatible && compat ? <ProbeDiagnostics compat={compat} /> : <Dashboard />} />
-							<Route path="/drives" element={<Drives />} />
-							<Route path="/timeline" element={<Timeline />} />
-							<Route path="/settings" element={<Settings />} />
-							<Route path="/system" element={<System />} />
-							<Route path="/probe/logs" element={<Logs />} />
-							{/* Unlisted routes — reachable by URL, not in nav */}
-							<Route path="/events" element={<Events />} />
-							<Route path="/debug" element={<Debug />} />
-							{Preview && (
+			<TimelineInteractionProvider onEmit={onTimelineEvent}>
+				<div className="sw-app">
+					<Sidebar open={navOpen} onNavigate={() => setNavOpen(false)} />
+					<div className="sw-scrim" onClick={() => setNavOpen(false)} hidden={!navOpen} />
+					<div className="sw-main">
+						<TopBar onMenuToggle={() => setNavOpen(v => !v)} diagnostics={incompatible} />
+						<div className="sw-content">
+							{incompatible && <RouteBanner />}
+							<Routes>
 								<Route
-									path="/preview"
-									element={
-										<Suspense fallback={null}>
-											<Preview />
-										</Suspense>
-									}
+									path="/"
+									element={incompatible && compat ? <ProbeDiagnostics compat={compat} /> : <Dashboard />}
 								/>
-							)}
-						</Routes>
+								<Route path="/drives" element={<Drives />} />
+								<Route path="/timeline" element={<Timeline />} />
+								<Route path="/settings" element={<Settings />} />
+								<Route path="/system" element={<System />} />
+								<Route path="/probe/logs" element={<Logs />} />
+								{/* Unlisted routes — reachable by URL, not in nav */}
+								<Route path="/events" element={<Events />} />
+								<Route path="/debug" element={<Debug />} />
+								{Preview && (
+									<Route
+										path="/preview"
+										element={
+											<Suspense fallback={null}>
+												<Preview />
+											</Suspense>
+										}
+									/>
+								)}
+							</Routes>
+						</div>
 					</div>
 				</div>
-			</div>
+				<IdentityPanel />
+			</TimelineInteractionProvider>
 			<Tooltip id="sw-timeline-tip" float style={{ fontSize: '12px', padding: '4px 8px', zIndex: 9999 }} />
 		</BrowserRouter>
 	);

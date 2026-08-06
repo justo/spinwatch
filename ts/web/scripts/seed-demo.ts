@@ -84,6 +84,63 @@ st('/dev/sdd', 'sleep', 'STANDBY_Z', 20);
 st('/dev/sdd', 'spinning', 'IDLE_B', 3);
 st('/dev/sdd', 'sleep', 'STANDBY_Z', 2);
 
+// Captured /proc facts for the two wakers below. An attribution that carries
+// these resolves to an attribution_identities row (#78), which is what makes the
+// Events table and the Wake Causes card open the identity detail panel (#171) —
+// without them both surfaces render, but every waker is an inert label.
+const wakerIdentity = (over: Partial<IdentityFields>): IdentityFields => ({
+	rawProcess: '',
+	commandLine: '',
+	parentProcess: 'init',
+	containerId: '',
+	containerName: '',
+	containerImage: '',
+	composeProject: '',
+	composeService: '',
+	runtime: '',
+	userId: 0,
+	process: '',
+	samplePath: '/mnt/tank',
+	knownCause: null,
+	kbFingerprint: signatureFingerprint,
+	...over,
+});
+
+// Unrecognised on purpose: the demo needs one waker the knowledge base cannot
+// name, since "what is this thing" is the case the panel's raw facts exist for.
+//
+// The container name is the one a TrueNAS app really reports: compose names
+// every container `ix-<app_instance>-<service>-<n>`, which is why the UI renders
+// the compose identity instead of that string (#172).
+const NEXTCLOUD_CONTAINER = 'ix-nextcloud-nextcloud-1';
+
+const PHP_FPM_IDENTITY = wakerIdentity({
+	rawProcess: 'php-fpm',
+	process: 'php-fpm',
+	commandLine: 'php-fpm: pool www',
+	parentProcess: 'php-fpm',
+	containerId: 'c_nextcloud',
+	containerName: NEXTCLOUD_CONTAINER,
+	containerImage: 'nextcloud:34.0.2',
+	composeProject: 'ix-nextcloud',
+	composeService: 'nextcloud',
+	runtime: 'docker',
+	userId: 33,
+	samplePath: '/mnt/tank/nextcloud/data/appdata/preview',
+});
+
+// Recognised, so the panel's label/expected/advice block has something to show.
+// The command line matches the one the re-match trail below was seeded against,
+// so this is one identity carrying wakes, sessions *and* a provenance history
+// rather than three lookalikes — which is what a real deployment produces.
+const SMBD_IDENTITY = wakerIdentity({
+	rawProcess: 'smbd',
+	process: 'smbd',
+	commandLine: '/usr/sbin/smbd --foreground',
+	samplePath: '/mnt/tank/media/movies',
+	knownCause: 'samba-smbd',
+});
+
 // A day of wakes on tank-1 so the events/timeline views have volume; some
 // attributed to a container so the Wake Causes card populates too.
 for (let i = 0; i < 26; i++) {
@@ -95,7 +152,7 @@ for (let i = 0; i < 26; i++) {
 						// container_id matters: the read model joins a wake to the IO session
 						// it caused on the full identity, not the process name alone.
 						container_id: 'c_nextcloud',
-						container_name: 'nextcloud',
+						container_name: NEXTCLOUD_CONTAINER,
 						pool: 'tank',
 						read_count: 0,
 						write_count: 3,
@@ -103,6 +160,7 @@ for (let i = 0; i < 26; i++) {
 						last_event_at: now - i * 1800 - 1,
 						confidence: 'high' as const,
 						is_primary: true,
+						identity: PHP_FPM_IDENTITY,
 					},
 				]
 			: [];
@@ -123,6 +181,7 @@ for (let i = 0; i < 5; i++) {
 				last_event_at: now - i * 4000 - 101,
 				confidence: 'medium' as const,
 				is_primary: true,
+				identity: SMBD_IDENTITY,
 			},
 		],
 	});
@@ -133,7 +192,7 @@ for (let i = 0; i < 5; i++) {
 // card has something to render for screenshots and manual QA. Mirrors what a
 // real upgrade produces: previously-unknown identities recognised, one matched
 // more specifically, and one program whose guidance was reworded.
-const kbIdentity = (rawProcess: string, commandLine: string, cause: string | null) =>
+const kbIdentity = (rawProcess: string, commandLine: string, cause: string | null, displayName?: string) =>
 	upsertIdentity(
 		db,
 		{
@@ -147,7 +206,11 @@ const kbIdentity = (rawProcess: string, commandLine: string, cause: string | nul
 			composeService: '',
 			runtime: '',
 			userId: 0,
-			process: rawProcess,
+			// The knowledge base renames some identities for display (asyncio_loop →
+			// middlewared). upsertIdentity memoises by hash, so whichever seeding
+			// step reaches an identity first decides this — state it here rather
+			// than depending on the order these blocks happen to run in.
+			process: displayName ?? rawProcess,
 			samplePath: '/mnt/tank/demo',
 			knownCause: cause,
 			// The real fingerprint, so the boot re-match treats these as already
@@ -176,7 +239,7 @@ const kbAudit = db.prepare(
 
 kbAudit.run(
 	kbRunId,
-	kbIdentity('asyncio_loop', '/usr/bin/python3 /usr/local/bin/middlewared', 'truenas-middlewared'),
+	kbIdentity('asyncio_loop', '/usr/bin/python3 /usr/local/bin/middlewared', 'truenas-middlewared', 'middlewared'),
 	now - 2 * H,
 	signatureFingerprint,
 	null,
@@ -286,23 +349,14 @@ const wakeSdb = (i: number) => now - i * 4000 - 100; // matches the /dev/sdb wak
 flushIoSessions(db, [
 	// Wakers: the attributed identity, running across the instant its wake was
 	// recorded at (the access precedes the detected spin-up).
-	// Container names are what a TrueNAS app actually reports: compose names
-	// every container `ix-<app_instance>-<service>-<n>`, which is why the UI
-	// renders the compose identity (#172) rather than that string.
-	...['nextcloud'].flatMap(() =>
-		[
-			[wakeSda(18) - 30, wakeSda(18) + 210],
-			[wakeSda(9) - 20, wakeSda(9) + 300],
-			[wakeSda(3) - 15, wakeSda(3) + 120],
-		].map(([from, to]) =>
-			ses('php-fpm', 'ix-nextcloud-nextcloud-1', 'tank', 'tank/nextcloud', from!, to!, {
-				containerImage: 'nextcloud:34.0.2',
-				composeProject: 'ix-nextcloud',
-				composeService: 'nextcloud',
-			}),
-		),
-	),
-	ses('smbd', '', 'tank', 'tank/media', wakeSdb(3) - 40, wakeSdb(3) + 600),
+	// The captured facts are repeated from the wake attributions above so both
+	// resolve to one identity row: a process that woke a pool and then kept
+	// working is one thing, and the detail panel's totals only read correctly
+	// (#171) if its sessions and its wakes hang off the same identity.
+	ses('php-fpm', NEXTCLOUD_CONTAINER, 'tank', 'tank/nextcloud', wakeSda(18) - 30, wakeSda(18) + 210, PHP_FPM_IDENTITY),
+	ses('php-fpm', NEXTCLOUD_CONTAINER, 'tank', 'tank/nextcloud', wakeSda(9) - 20, wakeSda(9) + 300, PHP_FPM_IDENTITY),
+	ses('php-fpm', NEXTCLOUD_CONTAINER, 'tank', 'tank/nextcloud', wakeSda(3) - 15, wakeSda(3) + 120, PHP_FPM_IDENTITY),
+	ses('smbd', '', 'tank', 'tank/media', wakeSdb(3) - 40, wakeSdb(3) + 600, SMBD_IDENTITY),
 	// Ordinary activity on an already-awake pool — no wake attributed to these.
 	ses('plexmediaserver', 'ix-plex-plex-1', 'tank', 'tank/media', now - 20 * H, now - 20 * H + 2400, {
 		containerImage: 'plexinc/pms-docker:1.43.3.10828-00f62d37d',

@@ -689,3 +689,213 @@ describe('alerts API', () => {
 		expect(resp.status).toBe(400);
 	});
 });
+
+// ── Identity detail (#171) ───────────────────────────────────────────────────
+
+// A file-derived attribution carries captured /proc facts, which insertWake
+// normalises into an attribution_identities row. Non-file causes do not, and
+// that difference is what several of these tests are about.
+const IDENTITY = {
+	rawProcess: 'asyncio_loop',
+	commandLine: '/usr/bin/python3 /usr/local/bin/middlewared',
+	parentProcess: 'init',
+	containerId: '',
+	containerName: '',
+	containerImage: '',
+	composeProject: '',
+	composeService: '',
+	runtime: '',
+	userId: 0,
+	process: 'middlewared',
+	samplePath: '/mnt/tank/x',
+	knownCause: 'truenas-middlewared',
+	kbFingerprint: 'fp1',
+};
+
+function wakeWithIdentity(
+	db: ReturnType<typeof openMemoryDb>,
+	at: number,
+	overrides: Record<string, unknown> = {},
+): void {
+	insertWake(db, {
+		device: '/dev/sda',
+		pool: 'tank',
+		woken_at: at,
+		attributions: [
+			{
+				process_name: 'middlewared',
+				read_count: 0,
+				write_count: 1,
+				first_event_at: at - 1,
+				last_event_at: at,
+				confidence: 'high',
+				is_primary: true,
+				pool: 'tank',
+				identity: IDENTITY,
+				...overrides,
+			},
+		],
+	});
+}
+
+describe('GET /api/identities/:id', () => {
+	test('404s on an unknown id', async () => {
+		const { app } = makeApp();
+		expect((await get(app, '/api/identities/12345')).status).toBe(404);
+	});
+
+	test('400s on a non-numeric id', async () => {
+		const { app } = makeApp();
+		expect((await get(app, '/api/identities/abc')).status).toBe(400);
+	});
+
+	test('serves the captured facts and the resolved program', async () => {
+		const { app, db } = makeApp();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		wakeWithIdentity(db, Math.floor(Date.now() / 1000) - 60);
+
+		const id = (db.prepare('SELECT id FROM attribution_identities LIMIT 1').get() as { id: number }).id;
+		const body = (await (await get(app, `/api/identities/${id}`)).json()) as Record<string, any>;
+
+		expect(body.identity.command_line).toBe(IDENTITY.commandLine);
+		expect(body.identity.raw_process).toBe('asyncio_loop');
+		// Resolved from the registry at request time, never read back from a row —
+		// that is what lets advice be reworded without a migration.
+		expect(body.program).toMatchObject({ id: 'truenas-middlewared' });
+		expect(typeof body.program.advice).toBe('string');
+		expect(body.stale_cause).toBeNull();
+		expect(body.activity.wakes).toBe(1);
+	});
+
+	test('an unrecognised identity serves facts with a null program', async () => {
+		const { app, db } = makeApp();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		wakeWithIdentity(db, Math.floor(Date.now() / 1000) - 60, {
+			identity: { ...IDENTITY, knownCause: null, rawProcess: 'mystery', process: 'mystery' },
+		});
+
+		const id = (db.prepare('SELECT id FROM attribution_identities LIMIT 1').get() as { id: number }).id;
+		const body = (await (await get(app, `/api/identities/${id}`)).json()) as Record<string, any>;
+
+		expect(body.program).toBeNull();
+		expect(body.stale_cause).toBeNull();
+		expect(body.identity.raw_process).toBe('mystery');
+	});
+
+	test('a cause the registry no longer defines is reported as stale, not as unrecognised', async () => {
+		const { app, db } = makeApp();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		wakeWithIdentity(db, Math.floor(Date.now() / 1000) - 60, {
+			identity: { ...IDENTITY, knownCause: 'removed-program' },
+		});
+
+		const id = (db.prepare('SELECT id FROM attribution_identities LIMIT 1').get() as { id: number }).id;
+		const body = (await (await get(app, `/api/identities/${id}`)).json()) as Record<string, any>;
+
+		expect(body.program).toBeNull();
+		expect(body.stale_cause).toBe('removed-program');
+	});
+});
+
+describe('identity_id on the read models (#171)', () => {
+	test('events and their attributions carry the identity behind the primary cause', async () => {
+		const { app, db } = makeApp();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		wakeWithIdentity(db, Math.floor(Date.now() / 1000) - 60);
+
+		const events = (await (await get(app, '/api/events')).json()) as Array<{ id: number; identity_id: number | null }>;
+		expect(events[0]!.identity_id).toBeGreaterThan(0);
+
+		const attrs = (await (await get(app, `/api/events/${events[0]!.id}/attributions`)).json()) as Array<{
+			identity_id: number | null;
+		}>;
+		expect(attrs[0]!.identity_id).toBe(events[0]!.identity_id);
+	});
+
+	test('a non-file cause stays identity-less rather than borrowing one', async () => {
+		const { app, db } = makeApp();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		const now = Math.floor(Date.now() / 1000);
+		insertWake(db, {
+			device: '/dev/sda',
+			pool: 'tank',
+			woken_at: now - 60,
+			attributions: [
+				{
+					process_name: 'ZFS scrub',
+					source: 'zfs',
+					read_count: 0,
+					write_count: 0,
+					first_event_at: now - 61,
+					last_event_at: now - 60,
+					confidence: 'high',
+					is_primary: true,
+					pool: 'tank',
+				},
+			],
+		});
+
+		const events = (await (await get(app, '/api/events')).json()) as Array<{ identity_id: number | null }>;
+		expect(events[0]!.identity_id).toBeNull();
+	});
+
+	test('a wake cause reports its dominant identity and how many it covers', async () => {
+		const { app, db } = makeApp();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		const now = Math.floor(Date.now() / 1000);
+
+		// Same process *name*, two genuinely different identities — the case a
+		// name-grouped cause row cannot represent on its own. The busier one wins.
+		wakeWithIdentity(db, now - 100);
+		wakeWithIdentity(db, now - 200);
+		wakeWithIdentity(db, now - 300, {
+			identity: { ...IDENTITY, commandLine: '/usr/bin/python3 /usr/local/bin/middlewared --other' },
+		});
+
+		const causes = (await (await get(app, '/api/stats/causes?range=24h')).json()) as Array<{
+			process: string;
+			identity_id: number | null;
+			identity_count: number;
+		}>;
+		const row = causes.find(c => c.process === 'middlewared')!;
+		expect(row.identity_count).toBe(2);
+
+		const dominant = (
+			db.prepare('SELECT id FROM attribution_identities WHERE command_line = ?').get(IDENTITY.commandLine) as {
+				id: number;
+			}
+		).id;
+		expect(row.identity_id).toBe(dominant);
+	});
+
+	test('a cause with no identity at all reports null and a zero count', async () => {
+		const { app, db } = makeApp();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		const now = Math.floor(Date.now() / 1000);
+		insertWake(db, {
+			device: '/dev/sda',
+			pool: 'tank',
+			woken_at: now - 60,
+			attributions: [
+				{
+					process_name: 'ZFS scrub',
+					source: 'zfs',
+					read_count: 0,
+					write_count: 0,
+					first_event_at: now - 61,
+					last_event_at: now - 60,
+					confidence: 'high',
+					is_primary: true,
+					pool: 'tank',
+				},
+			],
+		});
+
+		const causes = (await (await get(app, '/api/stats/causes?range=24h')).json()) as Array<{
+			identity_id: number | null;
+			identity_count: number;
+		}>;
+		expect(causes[0]!.identity_id).toBeNull();
+		expect(causes[0]!.identity_count).toBe(0);
+	});
+});
