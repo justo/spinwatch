@@ -27,5 +27,8 @@ export function normalize(events: ProbeEvent[], ctx: PipelineContext): Normalize
 		parentProcess: e.parent_process ?? '',
 		userId: e.user_id ?? null,
 		runtime: e.runtime ?? '',
+		containerImage: e.container_image ?? '',
+		composeProject: e.compose_project ?? '',
+		composeService: e.compose_service ?? '',
 	}));
 }

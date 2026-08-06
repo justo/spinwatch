@@ -1,8 +1,24 @@
 import { Fragment, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { WakeEvent, WakeAttribution, AttributionSource } from '../api';
+import { containerIdentityLabel } from '@spinwatch/shared';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { useStore } from '../store';
+
+// Both row shapes carry the container fields under the same snake_case names;
+// this is the adapter to the shared label helper (#172). The full container
+// name stays as the cell's title, since that is what matches `docker ps`.
+function containerFields(r: {
+	container_name: string | null;
+	compose_project: string | null;
+	compose_service: string | null;
+}) {
+	return {
+		containerName: r.container_name,
+		composeProject: r.compose_project,
+		composeService: r.compose_service,
+	};
+}
 
 const CONF_COLOR: Record<string, string> = {
 	high: 'var(--tier-awake)',
@@ -73,7 +89,12 @@ function AttrRow({ a }: { a: WakeAttribution }) {
 					</div>
 				)}
 			</td>
-			<td style={{ fontSize: 12 }}>{a.container_name ?? <span style={{ color: 'var(--color-muted)' }}>—</span>}</td>
+			<td style={{ fontSize: 12 }} title={a.container_name ?? undefined}>
+				{containerIdentityLabel(containerFields(a)) ?? <span style={{ color: 'var(--color-muted)' }}>—</span>}
+				{a.container_image && (
+					<div className="sw-mono" style={{ color: 'var(--color-muted)', fontSize: 11 }}>{a.container_image}</div>
+				)}
+			</td>
 			<td style={{ fontSize: 12, color: 'var(--color-muted)' }}>
 				{a.container_id ? a.container_id.slice(0, 12) : '—'}
 			</td>
@@ -179,10 +200,10 @@ export default function Events() {
 													)}
 												</td>
 												<td className="sw-mono" style={{ fontSize: 12 }}>
-													{e.container_name ? (
+													{containerIdentityLabel(containerFields(e)) ? (
 														<>
 															<span style={{ color: 'var(--color-muted)' }}>{e.waker_process}</span> ·{' '}
-															{e.container_name}
+															<span title={e.container_name ?? undefined}>{containerIdentityLabel(containerFields(e))}</span>
 														</>
 													) : (
 														(e.waker_process ?? <span style={{ color: 'var(--color-muted)' }}>—</span>)

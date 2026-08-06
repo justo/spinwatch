@@ -47,6 +47,11 @@ export type WakeEvent = {
 	waker_process: string | null;
 	container_id: string | null;
 	container_name: string | null;
+	// Container context (#172), joined from the attribution's identity. Null
+	// outside a container or when the container is not compose-managed.
+	container_image: string | null;
+	compose_project: string | null;
+	compose_service: string | null;
 	attribution_source: AttributionSource | null;
 	attribution_confidence: 'high' | 'medium' | 'low' | 'unknown' | null;
 };
@@ -57,6 +62,9 @@ export type WakeAttribution = {
 	pid: number | null;
 	container_id: string | null;
 	container_name: string | null;
+	container_image: string | null;
+	compose_project: string | null;
+	compose_service: string | null;
 	pool: string | null;
 	source: AttributionSource;
 	read_count: number;
@@ -99,6 +107,11 @@ export type ActivitySession = {
 	// enriched display name; `raw_process` is the comm as captured.
 	raw_process: string | null;
 	known_cause: string | null;
+	// Container context (#172). Null on sessions written before identities
+	// existed; '' when the container is not compose-managed.
+	container_image: string | null;
+	compose_project: string | null;
+	compose_service: string | null;
 };
 
 // Liveness state for the in-process poll loop (web → probe pipeline).

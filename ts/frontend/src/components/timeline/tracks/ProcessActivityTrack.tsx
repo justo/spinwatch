@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import type { TimelineProcessEvent } from '@spinwatch/shared';
+import { containerIdentityLabel, type TimelineProcessEvent } from '@spinwatch/shared';
 import {
 	layoutProcessBars,
 	processLaneCount,
@@ -294,11 +294,16 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 							<span style={{ color: 'var(--fg-3)', fontWeight: 400 }}> ({single.rawProcess})</span>
 						)}
 					</div>
-					{single?.containerName && (
+					{single && containerIdentityLabel(single) && (
 						<div style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--fg-2)' }}>
 							<ContainerIcon />
-							<span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-								{single.containerName}
+							{/* The compose identity when there is one, else the raw container
+							    name; the full name stays on hover either way (#172). */}
+							<span
+								title={single.containerName ?? undefined}
+								style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+							>
+								{containerIdentityLabel(single)}
 							</span>
 						</div>
 					)}

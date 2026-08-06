@@ -142,6 +142,9 @@ const kbIdentity = (rawProcess: string, commandLine: string, cause: string | nul
 			parentProcess: 'init',
 			containerId: '',
 			containerName: '',
+			containerImage: '',
+			composeProject: '',
+			composeService: '',
 			runtime: '',
 			userId: 0,
 			process: rawProcess,
@@ -264,6 +267,9 @@ const ses = (
 		parentProcess: 'init',
 		containerId: container_name ? `c_${container_name}` : '',
 		containerName: container_name,
+		containerImage: '',
+		composeProject: '',
+		composeService: '',
 		runtime: container_name ? 'docker' : '',
 		userId: 0,
 		process: process_name,
@@ -280,15 +286,42 @@ const wakeSdb = (i: number) => now - i * 4000 - 100; // matches the /dev/sdb wak
 flushIoSessions(db, [
 	// Wakers: the attributed identity, running across the instant its wake was
 	// recorded at (the access precedes the detected spin-up).
-	ses('php-fpm', 'nextcloud', 'tank', 'tank/nextcloud', wakeSda(18) - 30, wakeSda(18) + 210),
-	ses('php-fpm', 'nextcloud', 'tank', 'tank/nextcloud', wakeSda(9) - 20, wakeSda(9) + 300),
-	ses('php-fpm', 'nextcloud', 'tank', 'tank/nextcloud', wakeSda(3) - 15, wakeSda(3) + 120),
+	// Container names are what a TrueNAS app actually reports: compose names
+	// every container `ix-<app_instance>-<service>-<n>`, which is why the UI
+	// renders the compose identity (#172) rather than that string.
+	...['nextcloud'].flatMap(() =>
+		[
+			[wakeSda(18) - 30, wakeSda(18) + 210],
+			[wakeSda(9) - 20, wakeSda(9) + 300],
+			[wakeSda(3) - 15, wakeSda(3) + 120],
+		].map(([from, to]) =>
+			ses('php-fpm', 'ix-nextcloud-nextcloud-1', 'tank', 'tank/nextcloud', from!, to!, {
+				containerImage: 'nextcloud:34.0.2',
+				composeProject: 'ix-nextcloud',
+				composeService: 'nextcloud',
+			}),
+		),
+	),
 	ses('smbd', '', 'tank', 'tank/media', wakeSdb(3) - 40, wakeSdb(3) + 600),
 	// Ordinary activity on an already-awake pool — no wake attributed to these.
-	ses('plexmediaserver', 'media', 'tank', 'tank/media', now - 20 * H, now - 20 * H + 2400),
-	ses('postgres', 'db', 'tank', 'tank/db', now - 11 * H, now - 11 * H + 1800),
+	ses('plexmediaserver', 'ix-plex-plex-1', 'tank', 'tank/media', now - 20 * H, now - 20 * H + 2400, {
+		containerImage: 'plexinc/pms-docker:1.43.3.10828-00f62d37d',
+		composeProject: 'ix-plex',
+		composeService: 'plex',
+	}),
+	// A sidecar: the process name says "postgres" and nothing else, so the app
+	// it belongs to is the only thing that makes the row legible.
+	ses('postgres', 'ix-immich-pgvecto-1', 'tank', 'tank/db', now - 11 * H, now - 11 * H + 1800, {
+		containerImage: 'ghcr.io/immich-app/postgres:18-vectorchord0.5.3',
+		composeProject: 'ix-immich',
+		composeService: 'pgvecto',
+	}),
 	ses('restic', 'backup', 'backup', 'backup/snapshots', now - 7 * H, now - 7 * H + 5400),
-	ses('syncthing', 'syncthing', 'tank', 'tank/sync', now - 900, null), // live
+	// A container started outside compose: name and image resolve, compose
+	// identity does not, and the UI falls back to the container name.
+	ses('syncthing', 'syncthing', 'tank', 'tank/sync', now - 900, null, {
+		containerImage: 'syncthing/syncthing:2.1.2',
+	}), // live
 	// A run of middlewared polls, seeded under its real comm so the process
 	// tooltip shows "middlewared (asyncio_loop)" (#78). Tightly spaced so they
 	// merge into a cluster bar at 24h zoom — the shape the original report showed.

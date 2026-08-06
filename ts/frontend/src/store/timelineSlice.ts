@@ -86,6 +86,11 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 		rawProcess: s.raw_process && s.raw_process !== s.process_name ? s.raw_process : null,
 		knownCause: s.known_cause,
 		containerName: s.container_name,
+		// Empty string and null both mean "nothing to show" downstream; collapse
+		// them here so the rendering side has one case to handle.
+		containerImage: s.container_image || null,
+		composeProject: s.compose_project || null,
+		composeService: s.compose_service || null,
 		dataset: s.dataset,
 		startedAt: s.started_at * 1000,
 		endedAt: s.open === 1 ? null : s.ended_at * 1000,
