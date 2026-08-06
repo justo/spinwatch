@@ -1,23 +1,58 @@
 import type { Disk } from '../../../api';
 
-// Bucket label for drives that aren't in a ZFS pool. It is a *display* label, not
-// a pool name — nothing on the server is called this. One constant because it is
-// simultaneously the panel heading, the `activityByPool` key a panel reads, and
-// the grouping key the pages sort by; when those drifted apart, the unpooled
-// panel read a key nothing ever wrote.
-export const UNPOOLED = 'Unpooled';
+// Heading for drives we monitor but cannot associate with a pool. It is a
+// statement about our knowledge, not about the disk: with DEVICES unset the
+// monitored set *is* the blkid pool-member map, so this bucket is unreachable;
+// with DEVICES set it almost always means an allowlist entry that didn't resolve
+// to a pool member (see #189). The disks are fully monitored either way — only
+// the pool-keyed readings are missing.
+export const POOL_UNKNOWN_LABEL = 'Unknown';
 
-/** The bucket a drive belongs to — its pool, or the unpooled bucket. */
-export const poolKeyOf = (d: Disk): string => d.pool ?? UNPOOLED;
+// Section key for that bucket. ZFS requires a pool name to begin with a letter
+// (`poolPattern` in probe/internal/hostcmd), so a leading colon cannot collide
+// with a real pool — the bucket can never swallow a pool that happens to be
+// named "Unknown".
+export const POOL_UNKNOWN_KEY = ':pool-unknown';
 
-// Group a drive list into sorted [bucket, drives] sections for a panel stack.
-export function poolsOf(drives: Disk[]): [string, Disk[]][] {
-	const m = new Map<string, Disk[]>();
+// One card in a timeline stack.
+export interface PoolSection {
+	/** Stable React key + `activityByPool` key. */
+	key: string;
+	/** Heading text. */
+	label: string;
+	/**
+	 * False when the section's drives are not actually one pool. Callers use it to
+	 * suppress every pool-level reading — there is no aggregate to state.
+	 */
+	isPool: boolean;
+	drives: Disk[];
+}
+
+// Group a drive list into the sections a timeline stack renders: one per pool,
+// sorted by name, with the pool-unknown bucket last (it is an edge case, not a
+// peer of the real pools). Drives whose pool is null land in that bucket — the
+// browser API reports an unresolved pool as null, never '' (see the NULLIF in
+// web's disk queries), so a plain null check is the whole test.
+export function poolSections(drives: Disk[]): PoolSection[] {
+	const byPool = new Map<string, Disk[]>();
+	const unknown: Disk[] = [];
+
 	for (const d of drives) {
-		const key = poolKeyOf(d);
-		const bucket = m.get(key);
+		if (d.pool === null) {
+			unknown.push(d);
+			continue;
+		}
+		const bucket = byPool.get(d.pool);
 		if (bucket) bucket.push(d);
-		else m.set(key, [d]);
+		else byPool.set(d.pool, [d]);
 	}
-	return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+
+	const sections: PoolSection[] = [...byPool.entries()]
+		.sort((a, b) => a[0].localeCompare(b[0]))
+		.map(([pool, ds]) => ({ key: pool, label: pool, isPool: true, drives: ds }));
+
+	if (unknown.length > 0) {
+		sections.push({ key: POOL_UNKNOWN_KEY, label: POOL_UNKNOWN_LABEL, isPool: false, drives: unknown });
+	}
+	return sections;
 }

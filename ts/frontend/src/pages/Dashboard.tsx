@@ -9,7 +9,7 @@ import { useDaemonStatus } from '../hooks/useDaemonStatus';
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
 import { useTimelineData } from '../components/timeline/hooks/useTimelineData';
-import { poolsOf } from '../components/timeline/lib/pools';
+import { poolSections } from '../components/timeline/lib/pools';
 import { fleetAsleepPct } from '../components/timeline/tracks/powerStatePalette';
 import { HOUR } from '../components/timeline/lib/timeWindow';
 import { WakeCausesCard } from '../components/WakeCausesCard';
@@ -26,7 +26,7 @@ export default function Dashboard() {
 	const [stats, setStats] = useState<Stats | null>(null);
 	const [refreshing, setRefreshing] = useState(false);
 
-	const pools = useMemo(() => poolsOf(drives), [drives]);
+	const sections = useMemo(() => poolSections(drives), [drives]);
 
 	// Page-level history loading for every drive, against the shared dashboard
 	// window. `now` comes back from the loader: it is the instant the data on screen
@@ -109,11 +109,13 @@ export default function Dashboard() {
 			) : (
 				<TimelineGroupProvider>
 					<div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-						{pools.map(([name, ds]) => (
+						{sections.map(s => (
 							<PoolTimelinePanel
-								key={name}
-								pool={name}
-								drives={ds}
+								key={s.key}
+								pool={s.key}
+								label={s.label}
+								drives={s.drives}
+								isPool={s.isPool}
 								group={DASHBOARD_GROUP}
 								now={now}
 								activePreset="24h"

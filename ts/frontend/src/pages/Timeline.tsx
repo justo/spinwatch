@@ -6,7 +6,7 @@ import { useStore, selectDrives } from '../store';
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
 import { useTimelineData } from '../components/timeline/hooks/useTimelineData';
-import { poolsOf } from '../components/timeline/lib/pools';
+import { poolSections } from '../components/timeline/lib/pools';
 import { fleetAsleepPct } from '../components/timeline/tracks/powerStatePalette';
 import { HOUR } from '../components/timeline/lib/timeWindow';
 import { StatPill } from '../components/ui/StatPill';
@@ -18,7 +18,10 @@ export default function Timeline() {
 	const historyMap = useStore(s => s.history);
 	const [stats, setStats] = useState<Stats | null>(null);
 
-	const pools = useMemo(() => poolsOf(drives), [drives]);
+	const sections = useMemo(() => poolSections(drives), [drives]);
+	// The Unknown bucket is a card, not a pool — counting it as one would report a
+	// pool the system doesn't have.
+	const poolCount = sections.filter(s => s.isPool).length;
 
 	// Per-drive history is the whole point of this page — expand every pool by
 	// default. `now` comes back from the loader: it is the instant the data on
@@ -63,8 +66,8 @@ export default function Timeline() {
 			<div className="tlx-toolbar">
 				<span className="eyebrow">PER-DRIVE HISTORY</span>
 				<span className="tlx-toolbar-meta">
-					{driveCount} drive{driveCount !== 1 ? 's' : ''} across {pools.length} pool{pools.length !== 1 ? 's' : ''} ·
-					expand a pool for member disks
+					{driveCount} drive{driveCount !== 1 ? 's' : ''} across {poolCount} pool{poolCount !== 1 ? 's' : ''} · expand a
+					pool for member disks
 				</span>
 			</div>
 
@@ -73,11 +76,13 @@ export default function Timeline() {
 			) : (
 				<TimelineGroupProvider>
 					<div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-						{pools.map(([name, ds]) => (
+						{sections.map(s => (
 							<PoolTimelinePanel
-								key={name}
-								pool={name}
-								drives={ds}
+								key={s.key}
+								pool={s.key}
+								label={s.label}
+								drives={s.drives}
+								isPool={s.isPool}
 								group={TIMELINE_GROUP}
 								now={now}
 								activePreset="24h"
