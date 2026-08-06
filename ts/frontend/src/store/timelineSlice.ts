@@ -4,6 +4,7 @@ import { WINDOW_SECONDS } from '../lib/powerStates';
 import type { TimelineSegment, TimelineWakeEvent, TimelineProcessEvent } from '@spinwatch/shared';
 import { appendLiveSegment, buildSegments, rawToTimelineState } from '../components/timeline/lib/segments';
 import type { TimeWindow } from '../components/timeline/lib/timeWindow';
+import type { NowMarkerStyle } from '../components/timeline/NowMarker';
 
 export type SparklinePoint = never;
 
@@ -36,11 +37,14 @@ function toProcessEvent(s: ActivitySession): ProcessEvent {
 export type TrackConfig = {
 	showSparkline: boolean;
 	showProcessEvents: boolean;
+	/** How the live instant is drawn — see NowMarker. */
+	nowMarkerStyle: NowMarkerStyle;
 };
 
 const defaultTrackConfig: TrackConfig = {
 	showSparkline: true,
 	showProcessEvents: true,
+	nowMarkerStyle: 'line',
 };
 
 function loadTracksFromStorage(): TrackConfig {
