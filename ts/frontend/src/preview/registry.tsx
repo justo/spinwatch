@@ -49,6 +49,12 @@ const DTP_WAKES: TimelineWakeEvent[] = [
 	{ at: DTP_NOW - 1 * HOUR, waker: 'syncthing', confidence: 'low' }, // the live session
 ];
 
+// One identity per process name, which is how real data behaves — several runs
+// of one program normalise onto a single attribution_identities row (#78) — and
+// what lets the preview exercise the selection highlight, which lights up every
+// run of the identity clicked rather than the one bar (#171).
+const identityFor = (process: string): number => 100 + ([...process].reduce((a, c) => a + c.charCodeAt(0), 0) % 50);
+
 // Pool-grained IO sessions feeding the activity sparkline + process track. A few
 // overlap so lane packing and concurrency intensity are both exercised.
 const proc = (
@@ -65,6 +71,7 @@ const proc = (
 	process,
 	rawProcess,
 	knownCause: null,
+	identityId: identityFor(process),
 	containerName: container,
 	dataset: container ? `tank/${container}` : 'tank',
 	startedAt: DTP_NOW - fromH * HOUR,
@@ -145,6 +152,7 @@ const procB = (
 	process,
 	rawProcess,
 	knownCause: null,
+	identityId: identityFor(process),
 	containerName: container,
 	dataset: container ? `pool2/${container}` : 'pool2',
 	startedAt: DTP_NOW - fromH * HOUR,
@@ -288,6 +296,7 @@ const DTP_DENSE_ACTIVITY: TimelineProcessEvent[] = (() => {
 			process: DENSE_PROCS[Math.floor(rand() * DENSE_PROCS.length)],
 			rawProcess: null,
 			knownCause: null,
+			identityId: null,
 			containerName: DENSE_CONTAINERS[Math.floor(rand() * DENSE_CONTAINERS.length)],
 			dataset: DENSE_POOL,
 			startedAt,
@@ -305,6 +314,7 @@ const DTP_DENSE_ACTIVITY: TimelineProcessEvent[] = (() => {
 		process: 'scrub',
 		rawProcess: null,
 		knownCause: null,
+		identityId: identityFor('scrub'),
 		containerName: null,
 		dataset: DENSE_POOL,
 		startedAt: DTP_NOW - 9 * HOUR,

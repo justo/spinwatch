@@ -49,6 +49,9 @@ export type WakeEvent = {
 	container_name: string | null;
 	attribution_source: AttributionSource | null;
 	attribution_confidence: 'high' | 'medium' | 'low' | 'unknown' | null;
+	// Identity behind the primary attribution (#171). Null on pre-identity wakes
+	// and on non-file causes, which capture no /proc facts to normalise.
+	identity_id: number | null;
 };
 
 export type WakeAttribution = {
@@ -71,6 +74,7 @@ export type WakeAttribution = {
 	detail: string | null; // source-specific summary (txg bytes flushed, journal line)
 	score: number | null;
 	is_primary?: boolean;
+	identity_id: number | null;
 };
 
 // A continuous IO attribution session (#84): a ranged interval of activity by
@@ -99,6 +103,8 @@ export type ActivitySession = {
 	// enriched display name; `raw_process` is the comm as captured.
 	raw_process: string | null;
 	known_cause: string | null;
+	// Key for the identity detail panel (#171); null on pre-identity sessions.
+	identity_id: number | null;
 };
 
 // Liveness state for the in-process poll loop (web → probe pipeline).
@@ -170,6 +176,11 @@ export type WakeCause = {
 	source: AttributionSource;
 	wakes: number;
 	peak: number;
+	// The identity behind most of this cause's wakes, and how many distinct ones
+	// the row actually covers (#171). A cause is grouped by process *name*, which
+	// several identities can share, so the panel qualifies itself when count > 1.
+	identity_id: number | null;
+	identity_count: number;
 };
 
 // Alerts (#116). Mirrors @spinwatch/shared's Alert; severity maps to the panel's
@@ -234,6 +245,61 @@ export type KbProgram = {
 	expected: boolean;
 	advice: string;
 	docs_url: string | null;
+};
+
+// ── Identity detail (#171) ──────────────────────────────────────────────────
+// One row of attribution_identities: the /proc facts SpinWatch captured about a
+// process, stored once and referenced by every session and wake it produced.
+export type Identity = {
+	id: number;
+	identity_hash: string;
+	raw_process: string; // comm as captured
+	process: string; // enriched display name
+	command_line: string;
+	parent_process: string;
+	container_id: string;
+	container_name: string;
+	runtime: string;
+	user_id: number | null;
+	sample_path: string; // representative, not exhaustive
+	known_cause: string | null; // KB program id
+	kb_fingerprint: string | null;
+	first_seen: number;
+	last_seen: number;
+};
+
+// One recorded change of verdict, newest first. Only transitions are stored, so
+// an identity whose label never moved has an empty trail.
+export type IdentityAuditEntry = {
+	at: number;
+	kb_fingerprint: string;
+	old_cause: string | null;
+	new_cause: string | null;
+	matched_signature: number | null;
+	candidates: { id: string; specificity: number }[];
+	rows_affected: number;
+	trigger: string | null; // 'boot' | 'manual'
+};
+
+export type IdentityActivity = {
+	sessions: number;
+	wakes: number;
+	reads: number;
+	writes: number;
+	pools: string[];
+	firstActivityAt: number | null;
+	lastActivityAt: number | null;
+};
+
+export type IdentityDetail = {
+	identity: Identity;
+	// Resolved from the knowledge base at request time, never stored. Null both
+	// when nothing matched and when the stored id has left the registry.
+	program: (KbProgram & { sources: string[] }) | null;
+	// Set only in that second case: a cause we no longer recognise.
+	stale_cause: string | null;
+	audit: IdentityAuditEntry[];
+	activity: IdentityActivity;
 };
 
 export type SystemInfo = {
@@ -315,6 +381,7 @@ export const api = {
 	getKbDigest: () => request<KbDigest>('/api/knowledge/digest'),
 	dismissKbDigest: () => request<{ ok: boolean }>('/api/knowledge/digest/dismiss', { method: 'POST' }),
 	getKbPrograms: () => request<{ fingerprint: string; programs: KbProgram[] }>('/api/knowledge/programs'),
+	getIdentity: (id: number) => request<IdentityDetail>(`/api/identities/${id}`),
 	getStats: () => request<Stats>('/api/stats'),
 	getWakeCauses: (range: string) => request<WakeCause[]>(`/api/stats/causes?range=${range}`),
 	getDaemonStatus: () => request<DaemonStatus>('/api/daemon'),

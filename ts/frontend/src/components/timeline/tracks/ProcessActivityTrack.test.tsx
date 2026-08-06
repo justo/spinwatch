@@ -1,10 +1,15 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import type { TimelineProcessEvent } from '@spinwatch/shared';
 import { makeScale } from '../lib/timeWindow';
 import { ProcessActivityTrack, processTrackHeight, PROCESS_LANE_H, PROCESS_LANE_GAP } from './ProcessActivityTrack';
 import { MAX_PROCESS_LANES } from '../lib/processLayout';
 import { TimelineInteractionProvider } from '../hooks/useTimelineInteractions';
+import { useStore } from '../../../store';
+
+beforeEach(() => {
+	useStore.getState().closeIdentity();
+});
 
 const win = { start: 0, end: 100 };
 const scale = makeScale(win, 100);
@@ -18,6 +23,7 @@ const ev = (
 	id,
 	pool: 'tank',
 	process: 'foobar',
+	identityId: null,
 	containerName: null,
 	dataset: null,
 	startedAt,
@@ -164,6 +170,58 @@ describe('ProcessActivityTrack', () => {
 			panelId: 'sda',
 			kind: 'click',
 			datum: expect.objectContaining({ id: 7 }),
+		});
+	});
+
+	// Selection is by identity, not by bar (#171): opening the panel lights up
+	// every run of that process in the window at once, which reads as "here is
+	// everywhere this thing touched the pool".
+	describe('selection', () => {
+		it('rims and haloes every bar sharing the selected identity', () => {
+			useStore.getState().openIdentity(7);
+			const { container } = renderTrack([
+				ev(1, 0, 20, { identityId: 7 }),
+				ev(2, 40, 60, { identityId: 7 }),
+				ev(3, 70, 90, { identityId: 8 }),
+			]);
+
+			const bars = [...container.querySelectorAll('[data-testid="process-bar"]')] as HTMLElement[];
+			expect(bars.map(b => b.hasAttribute('data-selected'))).toEqual([true, true, false]);
+			expect(bars[0].style.borderColor).toBe('var(--fg-0)');
+			// A halo, so a 2px bar is still findable once selected.
+			expect(bars[0].style.boxShadow).toContain('var(--fg-0)');
+			expect(bars[2].style.borderColor).toBe('var(--accent)');
+			expect(bars[2].style.boxShadow).toBe('');
+		});
+
+		it('marks nothing when no identity is selected', () => {
+			const { container } = renderTrack([ev(1, 0, 20, { identityId: 7 })]);
+			const bar = container.querySelector('[data-testid="process-bar"]') as HTMLElement;
+			expect(bar.hasAttribute('data-selected')).toBe(false);
+		});
+
+		it('never marks an identity-less bar, whatever is selected', () => {
+			// A null identityId must not collide with "nothing selected" and light
+			// up every pre-#78 session at once.
+			useStore.getState().openIdentity(7);
+			const { container } = renderTrack([ev(1, 0, 20, { identityId: null })]);
+			const bar = container.querySelector('[data-testid="process-bar"]') as HTMLElement;
+			expect(bar.hasAttribute('data-selected')).toBe(false);
+		});
+
+		it('marks a cluster whose sessions all share the selected identity', () => {
+			useStore.getState().openIdentity(7);
+			const { container } = renderTrack([ev(1, 10, 11, { identityId: 7 }), ev(2, 12, 13, { identityId: 7 })]);
+			const bar = container.querySelector('[data-testid="process-bar"]') as HTMLElement;
+			expect(bar.getAttribute('data-cluster')).toBe('2');
+			expect(bar.hasAttribute('data-selected')).toBe(true);
+		});
+
+		it('leaves a mixed cluster unmarked', () => {
+			useStore.getState().openIdentity(7);
+			const { container } = renderTrack([ev(1, 10, 11, { identityId: 7 }), ev(2, 12, 13, { identityId: 8 })]);
+			const bar = container.querySelector('[data-testid="process-bar"]') as HTMLElement;
+			expect(bar.hasAttribute('data-selected')).toBe(false);
 		});
 	});
 

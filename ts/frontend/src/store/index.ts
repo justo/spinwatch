@@ -3,15 +3,17 @@ import { createDrivesSlice, type DrivesSlice } from './drivesSlice';
 import { createConnectionSlice, type ConnectionSlice } from './connectionSlice';
 import { createTimelineSlice, type TimelineSlice, type ViewState } from './timelineSlice';
 import { createAlertsSlice, type AlertsSlice } from './alertsSlice';
+import { createIdentitySlice, type IdentitySlice } from './identitySlice';
 import type { Disk, Alert } from '../api';
 
-export type RootState = DrivesSlice & ConnectionSlice & TimelineSlice & AlertsSlice;
+export type RootState = DrivesSlice & ConnectionSlice & TimelineSlice & AlertsSlice & IdentitySlice;
 
 export const useStore = create<RootState>()((...a) => ({
 	...createDrivesSlice(...a),
 	...createConnectionSlice(...a),
 	...createTimelineSlice(...a),
 	...createAlertsSlice(...a),
+	...createIdentitySlice(...a),
 }));
 
 // ---------------------------------------------------------------------------
@@ -79,6 +81,16 @@ export const selectAlerts = (s: RootState): Alert[] =>
 			SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
 			b.raised_at - a.raised_at,
 	);
+
+// ---------------------------------------------------------------------------
+// Identity detail panel selectors (#171)
+// ---------------------------------------------------------------------------
+
+export const selectSelectedIdentity = (s: RootState) => s.selectedIdentity;
+
+// Just the id — the process track subscribes to this to paint the selected bar,
+// and must not re-render every time the sibling count changes.
+export const selectSelectedIdentityId = (s: RootState): number | null => s.selectedIdentity?.id ?? null;
 
 export const selectAlertCounts = (s: RootState): { total: number; unacked: number } => {
 	const list = Object.values(s.alerts);
