@@ -138,10 +138,10 @@ export type TimelineSlice = {
 	/**
 	 * Load every drive's history for `window` and commit it in ONE `set`, so all the
 	 * bars on the page repaint in a single React commit instead of popping in one
-	 * drive at a time. `asOf` is the instant the caller is asking about (its clock
-	 * tick) and becomes `dataAsOf` on commit.
+	 * drive at a time. `dataAsOf` is stamped from the clock at commit time — see the
+	 * note there for why it deliberately isn't the caller's tick.
 	 */
-	loadTimelineWindow: (drives: TimelineDriveRef[], window: TimeWindow, asOf: number) => Promise<void>;
+	loadTimelineWindow: (drives: TimelineDriveRef[], window: TimeWindow) => Promise<void>;
 	/** Fold a live SSE state change into a drive's history (see appendLiveSegment). */
 	applyLiveState: (key: string, at: number, rawState: string) => void;
 };
@@ -189,7 +189,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 				return { views: { ...state.views, [group]: { ...prev, ...patch } } };
 			}),
 
-		loadTimelineWindow: async (drives, window, asOf) => {
+		loadTimelineWindow: async (drives, window) => {
 			if (drives.length === 0) return;
 			const gen = ++seq;
 			inflight?.abort();
@@ -226,7 +226,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 				// but if this is still the current load, advance the clock anyway so a
 				// transient failure doesn't freeze the now-marker. The data then reads as
 				// what it is: stale, with the no-data hatch widening behind the marker.
-				if (gen === seq) set(state => ({ dataAsOf: Math.max(state.dataAsOf, asOf) }));
+				if (gen === seq) set(state => ({ dataAsOf: Math.max(state.dataAsOf, Date.now()) }));
 				return;
 			}
 			if (gen !== seq) return; // a newer load owns the view
@@ -247,10 +247,18 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 
 			// One commit for the whole page: every panel's bars and the now-marker move
 			// together, which is the whole point of batching the fan-out.
+			//
+			// The clock is read HERE, not taken from the caller. It used to be the render
+			// tick that scheduled the load, which is the same instant only for the
+			// periodic refresh. A pan or zoom refires the load off a window change while
+			// the tick still holds its old value, so `Math.max` saw nothing newer and the
+			// marker froze — while these very bars jumped to live data in the same
+			// commit. Stamping at commit time is what actually means "as of when this
+			// data arrived", for every trigger.
 			set(state => ({
 				history: { ...state.history, ...history },
 				activityByPool: { ...state.activityByPool, ...activityByPool },
-				dataAsOf: Math.max(state.dataAsOf, asOf),
+				dataAsOf: Math.max(state.dataAsOf, Date.now()),
 			}));
 		},
 
