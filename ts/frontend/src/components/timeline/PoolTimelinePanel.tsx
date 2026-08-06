@@ -186,11 +186,14 @@ export function PoolTimelinePanel({
 	// pan, jump-to-now). It is never auto-advanced on a `now` tick or a data refresh
 	// — doing so yanked the user's zoom/scroll out from under them. The now-marker
 	// still tracks live time, and the "live" control re-anchors on demand; data stays
-	// fresh via useDriveHistories without touching the window.
+	// fresh via useTimelineData without touching the window.
 
-	// Loading is the page's job (via useDriveHistories), not the panel's: the panel
+	// Loading is the page's job (via useTimelineData), not the panel's: the panel
 	// stays a pure read of the store so previews/tests can seed fixtures without a
 	// refetch clobbering them, mirroring how DriveTimelinePanel works.
+	//
+	// `now` is the page's `dataAsOf` — the instant the loaded data describes, not a
+	// free-running clock — so the marker below and the bands beside it always agree.
 
 	const [stackRef, stackWidth] = useResizeWidth<HTMLDivElement>();
 	const trackWidth = Math.max(1, stackWidth);

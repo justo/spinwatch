@@ -5,8 +5,7 @@ import { useShallow } from 'zustand/shallow';
 import { useStore, selectDrives } from '../store';
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
-import { useDriveHistories } from '../components/timeline/hooks/useDriveHistories';
-import { useNow } from '../hooks/useNow';
+import { useTimelineData } from '../components/timeline/hooks/useTimelineData';
 import { fleetAsleepPct } from '../components/timeline/tracks/powerStatePalette';
 import { HOUR } from '../components/timeline/lib/timeWindow';
 import { StatPill } from '../components/ui/StatPill';
@@ -30,11 +29,12 @@ export default function Timeline() {
 	const historyMap = useStore(s => s.history);
 	const [stats, setStats] = useState<Stats | null>(null);
 
-	const now = useNow();
 	const pools = useMemo(() => poolsOf(drives), [drives]);
 
-	// Per-drive history is the whole point of this page — expand every pool by default.
-	useDriveHistories(drives, TIMELINE_GROUP, now);
+	// Per-drive history is the whole point of this page — expand every pool by
+	// default. `now` comes back from the loader: it is the instant the data on
+	// screen describes, so the now-marker never runs ahead of the bars.
+	const now = useTimelineData(drives, TIMELINE_GROUP);
 
 	useEffect(() => {
 		api

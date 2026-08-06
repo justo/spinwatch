@@ -6,10 +6,9 @@ import { Card } from '../components/ui/Card';
 import { useStore, selectDrives, selectAlertCounts } from '../store';
 import { useShallow } from 'zustand/shallow';
 import { useDaemonStatus } from '../hooks/useDaemonStatus';
-import { useNow } from '../hooks/useNow';
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
-import { useDriveHistories } from '../components/timeline/hooks/useDriveHistories';
+import { useTimelineData } from '../components/timeline/hooks/useTimelineData';
 import { fleetAsleepPct } from '../components/timeline/tracks/powerStatePalette';
 import { HOUR } from '../components/timeline/lib/timeWindow';
 import { WakeCausesCard } from '../components/WakeCausesCard';
@@ -39,11 +38,12 @@ export default function Dashboard() {
 	const [stats, setStats] = useState<Stats | null>(null);
 	const [refreshing, setRefreshing] = useState(false);
 
-	const now = useNow();
 	const pools = useMemo(() => poolsOf(drives), [drives]);
 
-	// Page-level history loading for every drive, against the shared dashboard window.
-	useDriveHistories(drives, DASHBOARD_GROUP, now);
+	// Page-level history loading for every drive, against the shared dashboard
+	// window. `now` comes back from the loader: it is the instant the data on screen
+	// describes, so the now-marker never runs ahead of the bars.
+	const now = useTimelineData(drives, DASHBOARD_GROUP);
 
 	useEffect(() => {
 		api
