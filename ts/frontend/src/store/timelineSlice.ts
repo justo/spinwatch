@@ -105,7 +105,12 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 
 // The drives one timeline load covers. `key` is the history key — the drive's
 // serial, or its device path for drives the probe couldn't read a serial from.
-export type TimelineDriveRef = { id: number; key: string; pool: string };
+// `pool` is null for a drive that is not in a ZFS pool. That is not the same as
+// "unknown": io_sessions are recorded per pool and the sampler drops IO that
+// resolves to no pool, so a pool-less drive has no pool-scoped activity to ask
+// for — the loader skips the request rather than filtering on a placeholder name
+// the server has never heard of.
+export type TimelineDriveRef = { id: number; key: string; pool: string | null };
 
 export type TimelineSlice = {
 	tracks: TrackConfig;
@@ -196,7 +201,8 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 			const to = Math.ceil(window.end / 1000);
 			// Coverage is global and activity is per pool — fetching either once per
 			// drive (as the per-drive fan-out did) is the same answer N times over.
-			const pools = [...new Set(drives.map(d => d.pool))];
+			// Pool-less drives contribute no pool here (see TimelineDriveRef).
+			const pools = [...new Set(drives.map(d => d.pool).filter((p): p is string => p !== null))];
 
 			let coverage: Coverage[];
 			let activity: ActivitySession[][];

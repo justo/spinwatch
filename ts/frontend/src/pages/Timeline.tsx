@@ -1,28 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
-import type { Stats, Disk } from '../api';
+import type { Stats } from '../api';
 import { useShallow } from 'zustand/shallow';
 import { useStore, selectDrives } from '../store';
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
 import { useTimelineData } from '../components/timeline/hooks/useTimelineData';
+import { poolsOf } from '../components/timeline/lib/pools';
 import { fleetAsleepPct } from '../components/timeline/tracks/powerStatePalette';
 import { HOUR } from '../components/timeline/lib/timeWindow';
 import { StatPill } from '../components/ui/StatPill';
 
 const TIMELINE_GROUP = 'timeline';
-const UNPOOLED = 'Unpooled';
-
-function poolsOf(drives: Disk[]): [string, Disk[]][] {
-	const m = new Map<string, Disk[]>();
-	for (const d of drives) {
-		const key = d.pool ?? UNPOOLED;
-		const bucket = m.get(key);
-		if (bucket) bucket.push(d);
-		else m.set(key, [d]);
-	}
-	return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-}
 
 export default function Timeline() {
 	const drives = useStore(useShallow(selectDrives));

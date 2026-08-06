@@ -117,6 +117,19 @@ describe('loadTimelineWindow', () => {
 		expect(store.getState().history).toEqual({});
 	});
 
+	test('asks for no activity on behalf of a pool-less drive', async () => {
+		const store = makeStore();
+		// io_sessions are recorded per pool and the sampler drops IO that resolves to
+		// no pool, so there is nothing to ask for — and asking under a placeholder
+		// name would filter `s.pool = 'Unknown'` and match nothing anyway.
+		await store.getState().loadTimelineWindow([{ id: 9, key: 'SER-Z', pool: null }], WINDOW, 100_000);
+
+		expect(getActivity).not.toHaveBeenCalled();
+		expect(getDiskStates).toHaveBeenCalledTimes(1); // its power history still loads
+		expect(store.getState().history['SER-Z']).toBeDefined();
+		expect(store.getState().activityByPool).toEqual({});
+	});
+
 	test('no drives — no requests', async () => {
 		const store = makeStore();
 		await store.getState().loadTimelineWindow([], WINDOW, 1_000);

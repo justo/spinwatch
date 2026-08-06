@@ -53,9 +53,9 @@ export function useTimelineData(drives: Disk[], group: string, activePreset = '2
 
 	// Identity of "what to load": the drive set + the window edges. Joining to a
 	// string keeps the effect from refiring on array identity churn alone.
-	const fingerprint = drives.map(d => `${d.id}:${d.serial ?? d.device}:${d.pool ?? 'Unknown'}`).join(',');
+	const fingerprint = drives.map(d => `${d.id}:${d.serial ?? d.device}:${d.pool ?? ''}`).join(',');
 	const refs = useMemo<TimelineDriveRef[]>(
-		() => drives.map(d => ({ id: d.id, key: d.serial ?? d.device, pool: d.pool ?? 'Unknown' })),
+		() => drives.map(d => ({ id: d.id, key: d.serial ?? d.device, pool: d.pool ?? null })),
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 		[fingerprint],
 	);

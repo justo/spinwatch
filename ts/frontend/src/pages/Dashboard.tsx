@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
-import type { Stats, Disk } from '../api';
+import type { Stats } from '../api';
 import { StatPill } from '../components/ui/StatPill';
 import { Card } from '../components/ui/Card';
 import { useStore, selectDrives, selectAlertCounts } from '../store';
@@ -9,6 +9,7 @@ import { useDaemonStatus } from '../hooks/useDaemonStatus';
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
 import { useTimelineData } from '../components/timeline/hooks/useTimelineData';
+import { poolsOf } from '../components/timeline/lib/pools';
 import { fleetAsleepPct } from '../components/timeline/tracks/powerStatePalette';
 import { HOUR } from '../components/timeline/lib/timeWindow';
 import { WakeCausesCard } from '../components/WakeCausesCard';
@@ -16,19 +17,6 @@ import { AlertList } from '../components/AlertList';
 import { KnowledgeDigestCard } from '../components/KnowledgeDigestCard';
 
 const DASHBOARD_GROUP = 'dashboard';
-const UNPOOLED = 'Unpooled';
-
-// Group the drive list into sorted [pool, drives] sections for the panel stack.
-function poolsOf(drives: Disk[]): [string, Disk[]][] {
-	const m = new Map<string, Disk[]>();
-	for (const d of drives) {
-		const key = d.pool ?? UNPOOLED;
-		const bucket = m.get(key);
-		if (bucket) bucket.push(d);
-		else m.set(key, [d]);
-	}
-	return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-}
 
 export default function Dashboard() {
 	const drives = useStore(useShallow(selectDrives));
