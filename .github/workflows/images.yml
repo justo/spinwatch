@@ -39,12 +39,19 @@ jobs:
             dockerfile: ts/web/Dockerfile
             build-args: |
               FRONTEND_BUILD_SCRIPT=build
-              SPINWATCH_COMMIT=${{ github.sha }}
               SPINWATCH_VERSION=${{ github.event.release.tag_name || '0.0.0-main' }}
     steps:
       - uses: actions/checkout@v7
 
       - uses: docker/setup-buildx-action@v4
+
+      # /api/system reports SPINWATCH_COMMIT. Keep it short so it matches the
+      # image's own `sha-<short>` tag — that pairing is how a running container
+      # is traced back to the build that produced it. It is set here rather than
+      # in the matrix because the matrix cannot see step outputs.
+      - name: Short SHA
+        id: sha
+        run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
       # Only authenticate when we actually publish; manual runs build only.
       - name: Log in to GHCR
@@ -64,8 +71,13 @@ jobs:
           # `sha-<short>` is immutable, one per commit, and is the rollback handle.
           # The `type=semver` rules only emit on tag/release events, so they are
           # inert today and already wired if a release flow is added later.
+          #
+          # NB: gate `latest` on the ref, NOT on `{{is_default_branch}}`. This
+          # repo's default branch is `develop`, so that helper is false on a push
+          # to `main` and `latest` would never be published at all — leaving the
+          # NAS pulling a tag that does not exist.
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
             type=sha,format=short,prefix=sha-
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
@@ -81,6 +93,10 @@ jobs:
           push: ${{ github.event_name != 'workflow_dispatch' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: ${{ matrix.build-args }}
+          # Only web declares SPINWATCH_COMMIT; passing it to probe would emit an
+          # unconsumed-build-arg warning on every build.
+          build-args: |
+            ${{ matrix.build-args }}
+            ${{ matrix.name == 'web' && format('SPINWATCH_COMMIT={0}', steps.sha.outputs.short) || '' }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}

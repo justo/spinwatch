@@ -60,8 +60,10 @@ open http://your-nas-ip:7070
 ## Deploying to TrueNAS Scale
 
 Deploy via **Apps → Custom App**, pasting in
-[`infra/docker-compose.yml`](infra/docker-compose.yml). The packages are public,
-so no registry credentials are needed.
+[`infra/docker-compose.yml`](infra/docker-compose.yml). Once the GHCR packages are
+public no registry credentials are needed — see
+[the one-time setup](docs/RELEASING.md#one-time-setup), which has to be done after
+the first publish.
 
 **To update:** open the app in the Apps UI and redeploy. The compose file sets
 `pull_policy: always`, so a redeploy pulls the current `latest` rather than reusing

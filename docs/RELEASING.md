@@ -3,10 +3,27 @@
 Every merge to `main` builds and publishes container images to GHCR. There is no
 separate release step today — `main` is what ships.
 
+**`main` is not the default branch.** Day-to-day work merges into `develop`, and
+nothing is published when it does. Publishing happens only when `develop` is
+merged into `main`, which is a deliberate, separate step — that merge *is* the
+release action. Keep this in mind when reading "on merge to `main`" below.
+
+## One-time setup
+
+The GHCR packages do not exist until the first publish, and because this
+repository is private they are created **private**, inheriting its visibility.
+A private package cannot be pulled by the NAS without registry credentials, and
+the failure presents as a confusing `not found` rather than a permission error.
+
+So, after the first successful `Images` run: open each package under
+**Profile → Packages**, and set **Package settings → Change visibility → Public**.
+Do this for `probe` and `web`. It is a one-time step; later pushes keep the
+visibility already set.
+
 ## Images
 
 [`.github/workflows/images.yml`](../.github/workflows/images.yml) publishes two
-public packages:
+packages:
 
 - `ghcr.io/justo/spinwatch/probe`
 - `ghcr.io/justo/spinwatch/web`
@@ -58,9 +75,8 @@ Release will produce `X.Y.Z`, `X.Y`, and `X` tags with no workflow changes.
 
 Two things would need deciding at that point:
 
-- Whether `latest` should follow releases instead of `main`. Today it is wired to
-  the default branch only (`enable={{is_default_branch}}`), so a release does
-  **not** move it.
+- Whether `latest` should follow releases instead of `main`. Today it is gated on
+  `github.ref == 'refs/heads/main'`, so a release does **not** move it.
 - What `SPINWATCH_VERSION` should be on release builds — the expression already
   prefers `github.event.release.tag_name` when present.
 
