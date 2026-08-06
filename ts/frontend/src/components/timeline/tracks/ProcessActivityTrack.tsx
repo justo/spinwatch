@@ -56,11 +56,13 @@ function ContainerIcon() {
 // Height grows with lane count so overlapping sessions never collide, but the lane
 // budget caps it — a pool with 400 concurrent sessions gets the same 5 rows as one
 // with 6, and the surplus folds into clusters instead of pushing the axis off
-// screen. The registry calls this without `now`, so open sessions are measured to
-// wall-clock now; the difference against the render's `now` can't move a capped
-// lane count enough to see.
-export function processTrackHeight(data: TimelineProcessEvent[]): number {
-	const lanes = processLaneCount(data, Date.now());
+// screen. Callers that have the render's `now` should pass it, so the height and
+// the layout inside the track agree on how far an open session extends; the
+// registry has no clock at sizing time and falls back to wall-clock (the lane cap
+// keeps the difference from moving the answer, and reading it here rather than in
+// a render body keeps the panel's render pure).
+export function processTrackHeight(data: TimelineProcessEvent[], now = Date.now()): number {
+	const lanes = processLaneCount(data, now);
 	return lanes * PROCESS_LANE_H + (lanes - 1) * PROCESS_LANE_GAP;
 }
 

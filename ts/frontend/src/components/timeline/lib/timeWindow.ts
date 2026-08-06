@@ -68,9 +68,8 @@ export interface Preset {
 	key: string;
 	label: string;
 	span: number;
-} // span 0 = fit
+}
 export const PRESETS: Preset[] = [
-	{ key: 'fit', label: 'FIT', span: 0 },
 	{ key: '30d', label: '30D', span: 30 * DAY },
 	{ key: '7d', label: '7D', span: 7 * DAY },
 	{ key: '24h', label: '24H', span: 24 * HOUR },
@@ -78,9 +77,9 @@ export const PRESETS: Preset[] = [
 	{ key: '1h', label: '1H', span: HOUR },
 ];
 
-export function presetWindow(key: string, now: number, historyStart?: number): TimeWindow {
-	if (key === 'fit') return { start: historyStart ?? now - 30 * DAY, end: now };
-	const p = PRESETS.find(x => x.key === key) ?? PRESETS[3];
+// A preset span anchored on `now`. An unknown key falls back to 24H.
+export function presetWindow(key: string, now: number): TimeWindow {
+	const p = PRESETS.find(x => x.key === key) ?? PRESETS[2];
 	return { start: now - p.span, end: now };
 }
 

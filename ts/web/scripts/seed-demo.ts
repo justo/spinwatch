@@ -43,11 +43,16 @@ const H = 3600;
 db.prepare('INSERT INTO daemon_sessions (started_at, last_seen_at) VALUES (?, ?)').run(now - 25 * H, now);
 
 // Drives across two pools.
-const disks: { device: string; label: string; pool: string; model: string }[] = [
+// `pool: null` is the "Unknown" bucket — a monitored drive we could not associate
+// with a pool (in practice, a DEVICES allowlist entry that didn't resolve; see
+// #189). Seeded so that edge case is visible in QA instead of only on a NAS that
+// happens to be misconfigured.
+const disks: { device: string; label: string; pool: string | null; model: string }[] = [
 	{ device: '/dev/sda', label: 'tank-1', pool: 'tank', model: 'ST16000NM001G' },
 	{ device: '/dev/sdb', label: 'tank-2', pool: 'tank', model: 'ST16000NM001G' },
 	{ device: '/dev/sdc', label: 'tank-3', pool: 'tank', model: 'ST16000NM001G' },
 	{ device: '/dev/sdd', label: 'backup-1', pool: 'backup', model: 'WDC WD80EFAX' },
+	{ device: '/dev/sde', label: 'spare-1', pool: null, model: 'WDC WD80EFAX' },
 ];
 for (const d of disks) registerDisk(db, { ...d, serial: d.label });
 
@@ -83,6 +88,13 @@ st('/dev/sdd', 'spinning', 'IDLE_B', 24);
 st('/dev/sdd', 'sleep', 'STANDBY_Z', 20);
 st('/dev/sdd', 'spinning', 'IDLE_B', 3);
 st('/dev/sdd', 'sleep', 'STANDBY_Z', 2);
+// spare-1: no pool, so no activity or wake attribution can exist for it — but its
+// power history is recorded like any other drive, which is the whole reason the
+// Unknown bucket renders instead of dropping the disk.
+st('/dev/sde', 'spinning', 'IDLE_B', 24);
+st('/dev/sde', 'sleep', 'STANDBY_Z', 21);
+st('/dev/sde', 'spinning', 'IDLE_B', 9);
+st('/dev/sde', 'sleep', 'STANDBY_Z', 7.5);
 
 // Captured /proc facts for the two wakers below. An attribution that carries
 // these resolves to an attribution_identities row (#78), which is what makes the

@@ -25,6 +25,14 @@ export function useSseConnection(): void {
 				current_tier: d.tier,
 				last_state_change: d.recorded_at,
 			});
+			// Extend the drive's timeline history too, or the bars sit frozen until the
+			// next periodic reload while the status dot beside them already flipped.
+			// This also steps the shared now-marker to the event, so the marker and the
+			// bar it belongs to move in the same commit.
+			const drive = useStore.getState().drives[d.disk_id];
+			if (drive) {
+				useStore.getState().applyLiveState(drive.serial ?? drive.device, d.recorded_at * 1000, d.raw_state);
+			}
 		};
 
 		const onWake = (e: MessageEvent) => {

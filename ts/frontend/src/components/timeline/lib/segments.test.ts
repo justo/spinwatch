@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { rawToTimelineState, buildSegments } from './segments';
+import { rawToTimelineState, buildSegments, appendLiveSegment } from './segments';
+import type { TimelineSegment } from '@spinwatch/shared';
 import type { DiskState, Coverage } from '../../../api';
 
 const st = (recorded_at: number, raw_state: string): DiskState => ({
@@ -47,5 +48,48 @@ describe('buildSegments', () => {
 			{ startedAt: 0, endedAt: 40_000, state: 'active' },
 			{ startedAt: 40_000, endedAt: null, state: 'unknown' },
 		]);
+	});
+});
+
+describe('appendLiveSegment', () => {
+	const seg = (startedAt: number, endedAt: number | null, state: TimelineSegment['state']): TimelineSegment => ({
+		startedAt,
+		endedAt,
+		state,
+	});
+
+	it('closes the open segment and opens the new state', () => {
+		const out = appendLiveSegment([seg(0, null, 'active')], 50_000, 'sleep');
+		expect(out).toEqual([seg(0, 50_000, 'active'), seg(50_000, null, 'sleep')]);
+	});
+
+	it('replaces the speculative unknown tail rather than stacking on it', () => {
+		// What buildSegments paints between the last coverage heartbeat and the
+		// window edge: an unknown band. A live event at 60s is better evidence.
+		const built = [seg(0, 40_000, 'active'), seg(40_000, null, 'unknown')];
+		expect(appendLiveSegment(built, 60_000, 'sleep')).toEqual([
+			seg(0, 40_000, 'active'),
+			seg(40_000, 60_000, 'unknown'),
+			seg(60_000, null, 'sleep'),
+		]);
+	});
+
+	it('re-opens the tail instead of splitting a band when the state is unchanged', () => {
+		const out = appendLiveSegment([seg(0, 40_000, 'active'), seg(40_000, 50_000, 'active')], 60_000, 'active');
+		expect(out).toEqual([seg(0, 40_000, 'active'), seg(40_000, null, 'active')]);
+	});
+
+	it('drops segments that start after the event', () => {
+		const built = [seg(0, 40_000, 'active'), seg(40_000, null, 'unknown')];
+		expect(appendLiveSegment(built, 40_000, 'sleep')).toEqual([seg(0, 40_000, 'active'), seg(40_000, null, 'sleep')]);
+	});
+
+	it('ignores an event older than everything held, rather than truncating history', () => {
+		const built = [seg(10_000, null, 'active')];
+		expect(appendLiveSegment(built, 5_000, 'sleep')).toBe(built);
+	});
+
+	it('seeds an empty history with the event', () => {
+		expect(appendLiveSegment([], 50_000, 'active')).toEqual([seg(50_000, null, 'active')]);
 	});
 });
