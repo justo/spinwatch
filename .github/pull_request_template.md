@@ -8,9 +8,11 @@
 
 ## Checklist
 
-- [ ] `task fmt` / `gofmt` run — CI gates on formatting
-- [ ] `task lint` passes (probe vet + frontend eslint)
-- [ ] `task test` passes
+- [ ] `gofmt -l probe/` is empty (or run `gofmt -w probe/`)
+- [ ] `task fmt:check` passes (Biome — use the pinned binary, not `bunx biome`; see CLAUDE.md)
+- [ ] `task lint` passes (go vet + frontend eslint)
+- [ ] `task build` passes (probe, hdddb, web, frontend)
+- [ ] `task test` passes (probe, hdddb, web, frontend)
 - [ ] UI changes validated in the running app (not just tests)
 
 ## Anything to watch out for?
