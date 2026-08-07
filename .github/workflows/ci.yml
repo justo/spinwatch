@@ -1,8 +1,13 @@
 name: CI
 
+# Pull requests only. There is deliberately no `push` trigger:
+#
+#   • `main` is moved solely by the Release workflow's fast-forward push, which
+#     uses GITHUB_TOKEN and therefore triggers nothing — a `push: [main]` entry
+#     would read as a live gate while never once running.
+#   • every commit that reaches `develop` arrives through a PR, so it has already
+#     been checked here.
 on:
-  push:
-    branches: [main]
   pull_request:
 
 permissions:
