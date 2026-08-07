@@ -1,7 +1,18 @@
+# NAS-facing compose file. Pulls published images from GHCR — paste this into
+# TrueNAS as a Custom App, then redeploy from the Apps UI to pick up a new build.
+#
+# `pull_policy: always` is what makes a UI redeploy actually fetch new code
+# rather than reuse the cached `latest` layer. Set SPINWATCH_TAG to an immutable
+# `sha-<short>` tag to pin or roll back; it defaults to `latest`, which moves on
+# every release (Actions → Release).
+#
+# For local image builds (task infra:deploy) this is overlaid by
+# docker-compose.build.yml, which points the services back at local tags.
+
 services:
   probe:
-    image: spinwatch-probe:latest
-    pull_policy: never
+    image: ghcr.io/justo/spinwatch/probe:${SPINWATCH_TAG:-latest}
+    pull_policy: always
     cap_add:
       - SYS_ADMIN
       - SYS_RAWIO
@@ -26,8 +37,8 @@ services:
     restart: unless-stopped
 
   web:
-    image: spinwatch-web:latest
-    pull_policy: never
+    image: ghcr.io/justo/spinwatch/web:${SPINWATCH_TAG:-latest}
+    pull_policy: always
     ports:
       - "${SPINWATCH_PORT:-7070}:3000"
     volumes:

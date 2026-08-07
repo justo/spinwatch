@@ -7,6 +7,14 @@
 #
 # Builds images, ships them to TrueNAS, and runs remote-load.sh via SSH to
 # load images and redeploy the app via midclt.
+#
+# NOTE: this is the local dev path — it ships images built on your machine. The
+# TrueNAS app itself pulls published images from GHCR (docker-compose.yml, with
+# pull_policy: always), so `app.redeploy` will pull `latest` over anything loaded
+# here. To run the locally-built images on the NAS, use --skip-redeploy and start
+# them with the docker-compose.local.yml overlay:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d
 set -euo pipefail
 
 PROD=false
@@ -45,6 +53,7 @@ IMAGES=(
 REMOTE_FILES=(
   spinwatch-images.tar.gz
   infra/docker-compose.yml
+  infra/docker-compose.local.yml
   infra/docker-compose.probe.yml
   infra/remote-load.sh
 )

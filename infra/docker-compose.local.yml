@@ -1,0 +1,21 @@
+# NAS-side local-image overlay — used by the `task infra:deploy` dev path.
+#
+# docker-compose.yml pulls published images from GHCR. This overlay points the
+# services back at the local `spinwatch-*:latest` tags that deploy.sh builds,
+# ships, and `docker load`s, so a dev build is not immediately overwritten by a
+# pull of `latest`.
+#
+# Unlike docker-compose.build.yml this adds no `build:` context — the repo is not
+# checked out on the NAS, so a build context there would not resolve.
+#
+# Usage on the NAS (after deploy.sh has loaded the images):
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d
+
+services:
+  probe:
+    image: spinwatch-probe:latest
+    pull_policy: never
+
+  web:
+    image: spinwatch-web:latest
+    pull_policy: never
