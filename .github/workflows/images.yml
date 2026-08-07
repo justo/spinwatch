@@ -107,18 +107,21 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/justo/spinwatch/${{ matrix.name }}
           # `sha-<short>` is immutable, one per commit, and is the rollback
-          # handle. `latest` is what the NAS tracks and moves on every release.
-          # The semver tags appear only on a versioned release.
+          # handle. `X.Y.Z` is immutable too, and appears only on a versioned
+          # release. `latest` is the one moving tag — it is what the NAS tracks,
+          # and moving it is how a redeploy picks up a release.
           #
-          # All of them are driven off explicit values rather than `type=sha` or
+          # No `X.Y` / `X` tags on purpose: those exist so a deployment can track
+          # a version line without naming a version, and nothing here does that —
+          # a catalog install pins an exact version.
+          #
+          # All of these are driven off explicit values rather than `type=sha` or
           # `{{is_default_branch}}`, because those read the triggering ref — which
           # is `develop` here, not what is being built.
           tags: |
             type=raw,value=sha-${{ steps.id.outputs.short }}
             type=raw,value=latest,enable=${{ inputs.latest }}
             type=semver,pattern={{version}},value=${{ inputs.version }},enable=${{ inputs.version != '' }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.version }},enable=${{ inputs.version != '' }}
-            type=semver,pattern={{major}},value=${{ inputs.version }},enable=${{ inputs.version != '' }}
 
       - name: Build ${{ matrix.name }} image
         uses: docker/build-push-action@v7

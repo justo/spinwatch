@@ -80,7 +80,11 @@ Tags per image:
 | `latest` | Yes | Every release | What the NAS tracks by default |
 | `sha-<short>` | No | Every release | Pinning and rollback |
 | `X.Y.Z` | No | Versioned releases | Pinning to a known version |
-| `X.Y`, `X` | Yes | Versioned releases | Tracking a minor/major line |
+
+`latest` is the only tag that moves, and moving it is the entire mechanism by
+which a redeploy picks up a release. There are deliberately no `X.Y` / `X` tags:
+those exist so a deployment can follow a version line without naming a version,
+and nothing here needs that — a catalog install pins an exact version.
 
 [`images.yml`](../.github/workflows/images.yml) does the building, but does not
 decide when to publish — it has no push trigger, and `release.yml` calls it. A
