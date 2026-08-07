@@ -46,15 +46,36 @@ Two containers, one shared Unix socket volume:
 
 ## Quick start (Docker Compose)
 
+Images are published to GHCR, so there is nothing to build — compose pulls them.
+
 ```bash
 git clone https://github.com/yourname/spinwatch
 cd spinwatch
 cp .env.example .env          # edit SPINWATCH_PORT if needed
-docker compose up -d
+docker compose -f infra/docker-compose.yml up -d
 open http://your-nas-ip:7070
 ```
 
-On TrueNAS Scale: deploy via **Apps → Custom App**, pointing at this compose file.
+## Deploying to TrueNAS Scale
+
+Deploy via **Apps → Custom App**, pasting in
+[`infra/docker-compose.yml`](infra/docker-compose.yml). Once the GHCR packages are
+public no registry credentials are needed — see
+[the one-time setup](docs/RELEASING.md#one-time-setup), which has to be done after
+the first publish.
+
+**To update:** open the app in the Apps UI and redeploy. The compose file sets
+`pull_policy: always`, so a redeploy pulls the current `latest` rather than reusing
+the cached layer.
+
+**To pin or roll back:** set `SPINWATCH_TAG` to an immutable `sha-<short>` tag
+(visible on the GHCR package page, one per commit) and redeploy. Unset it to go
+back to tracking `latest`.
+
+> Both images move together — `SPINWATCH_TAG` applies to `probe` and `web`.
+
+See [docs/RELEASING.md](docs/RELEASING.md) for how images are tagged, and
+`task infra:deploy` for the local build-and-ship path used during development.
 
 ---
 

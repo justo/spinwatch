@@ -6,3 +6,12 @@
 **/*.db-shm
 **/*.tar.gz
 .env*
+
+# Never let local/private material into the build context. The Dockerfiles use
+# narrow explicit COPY paths so none of this is reachable today — this is a
+# backstop against a future broad COPY, since published images are public.
+.claude
+research
+**/captures
+**/*-captures
+**/*.csv

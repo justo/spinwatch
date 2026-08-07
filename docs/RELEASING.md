@@ -1,46 +1,157 @@
-# Releasing SpinWatch
+# Publishing SpinWatch
 
-SpinWatch follows [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`.
+Work merges into `develop`, which publishes nothing. A **release** is one manual
+run of the [Release workflow](../.github/workflows/release.yml) that promotes
+whatever is on `develop` to `main` and publishes it.
 
-- **MAJOR** — incompatible changes to the probe ⇄ web API, the SQLite schema, or
-  container/compose contracts.
-- **MINOR** — backwards-compatible features.
-- **PATCH** — backwards-compatible bug fixes.
+There are two kinds, and they are the same workflow:
 
-Pre-1.0, treat MINOR as the "may break things" lever.
-
-## Where the version lives
-
-- Git tags are the source of truth: `vMAJOR.MINOR.PATCH` (e.g. `v0.2.0`).
-- The web service reports its version from `SPINWATCH_VERSION`
-  (`ts/web/src/routes/api/system.ts`), wired through the image build args in
-  `infra/docker-compose.build.yml`. It defaults to `0.0.1` when unset.
-- Container images are tagged from the release tag by
-  `.github/workflows/images.yml`.
+- **Ordinary** — leave `version` blank. Moves `latest`. Do this as often as you
+  like; it only means "`latest` now points here."
+- **Versioned** — set `version` to e.g. `0.2.0`. Everything above, plus a
+  version-bump commit, semver tags, a git tag, and a draft GitHub Release.
 
 ## Cutting a release
 
-1. **Land the work** on `main` and make sure CI is green.
-2. **Update the changelog** — move the items under `## [Unreleased]` in
-   [`CHANGELOG.md`](../CHANGELOG.md) into a new `## [X.Y.Z] - YYYY-MM-DD`
-   section, and add a fresh empty `Unreleased`. Update the link references at
-   the bottom.
-3. **Tag and push:**
-   ```bash
-   git tag -a vX.Y.Z -m "vX.Y.Z"
-   git push origin vX.Y.Z
-   ```
-4. **Publish a GitHub Release** for the tag. Publishing the release triggers the
-   `Images` workflow, which builds and pushes the `probe` and `web` images to
-   GHCR:
-   - `ghcr.io/justo/spinwatch/probe`
-   - `ghcr.io/justo/spinwatch/web`
+**Actions → Release → Run workflow.** `ref` defaults to `develop`; override it to
+release an older commit. Then:
 
-   Each gets semver tags (`X.Y.Z`, `X.Y`, `X`) plus `latest`.
+| Job | What it does | If it fails |
+| --- | --- | --- |
+| `resolve` | Checks the ref fast-forwards `main`, bumps `VERSION` if versioned, pins the SHA | Nothing published; a bump commit may be on `develop` |
+| `build` | Builds both images, **pushing nothing** | `main` untouched, nothing published |
+| `promote` | Fast-forwards `main` to that SHA | `main` untouched |
+| `publish` | Pushes `latest` + `sha-<short>` (+ semver tags) | `main` moved but images did not — re-run |
+| `tag` | Versioned only: pushes `vX.Y.Z` and drafts the release | Images are out; tag by hand or re-run |
+
+The ordering is the point: a broken build stops the run before `main` moves, so
+there is no half-released state to clean up. The commit is pinned once, after any
+bump, so a merge landing on `develop` mid-run cannot change what gets released.
+
+### Versioned releases
+
+Set `version` to bare semver — `0.2.0`, not `v0.2.0`; the workflow rejects the
+`v` prefix so the tag and the file can't drift apart.
+
+What it does differently:
+
+1. Writes the version to [`VERSION`](../VERSION) and commits `release: v0.2.0`
+   **to `develop`**, before building. That way the released commit contains its
+   own version — the git tag, the `VERSION` file, and what `/api/system` reports
+   all name the same thing.
+2. Bakes that exact version into the web image, so the UI shows `0.2.0` rather
+   than a commit SHA.
+3. Adds `0.2.0`, `0.2` and `0` tags to both images, alongside `latest`.
+4. Pushes the `v0.2.0` git tag, then opens a **draft** GitHub Release seeded with
+   `--generate-notes` (the PRs merged since the last tag).
+
+**The release body is the changelog** — this repo keeps no changelog file. Edit
+the draft, then publish it. Nothing downstream depends on you publishing it; the
+images are already out. Publishing is the announcement, not the mechanism.
+
+### If `resolve` fails the fast-forward check
+
+`main` has commits `develop` doesn't. Merge `main` into `develop`, push, re-run.
+This shouldn't happen unless something was committed to `main` directly.
+
+## One-time setup
+
+The GHCR packages do not exist until the first publish, and because this
+repository is private they are created **private**, inheriting its visibility.
+A private package cannot be pulled by the NAS without registry credentials, and
+the failure presents as a confusing `not found` rather than a permission error.
+
+So, after the first successful release: open each package under
+**Profile → Packages**, and set **Package settings → Change visibility → Public**.
+Do this for `probe` and `web`. It is a one-time step; later releases keep the
+visibility already set.
+
+## Images
+
+Two packages:
+
+- `ghcr.io/justo/spinwatch/probe`
+- `ghcr.io/justo/spinwatch/web`
+
+Tags per image:
+
+| Tag | Moves? | When | Use |
+| --- | --- | --- | --- |
+| `latest` | Yes | Every release | What the NAS tracks by default |
+| `sha-<short>` | No | Every release | Pinning and rollback |
+| `X.Y.Z` | No | Versioned releases | Pinning to a known version |
+
+`latest` is the only tag that moves, and moving it is the entire mechanism by
+which a redeploy picks up a release. There are deliberately no `X.Y` / `X` tags:
+those exist so a deployment can follow a version line without naming a version,
+and nothing here needs that — a catalog install pins an exact version.
+
+[`images.yml`](../.github/workflows/images.yml) does the building, but does not
+decide when to publish — it has no push trigger, and `release.yml` calls it. A
+`git push` to `main` therefore publishes nothing; the Release workflow is the
+only path to `latest`. You can also dispatch `images.yml` directly to build a
+branch and check the Dockerfiles still work, which publishes nothing.
+
+Releases run one at a time (a `concurrency` group that queues rather than
+cancels — cancelling mid-release could advance `main` with no images behind it).
+
+## Where the version lives
+
+[`VERSION`](../VERSION) at the repo root is the source of truth. It changes only
+in a `release: vX.Y.Z` commit written by a versioned release — never by hand.
+
+The web service reports it via `/api/system`
+(`ts/web/src/routes/api/system.ts`), baked in at build time:
+
+| Build | Reports | Meaning |
+| --- | --- | --- |
+| Versioned release | `0.2.0` | Exactly this release |
+| Ordinary release | `0.2.0+abc1234` | 0.2.0 plus unreleased commits |
+| `task infra:deploy` | `0.0.1` / `dev` | Local build, from `deploy.sh` |
+
+`SPINWATCH_COMMIT` carries the short SHA alongside, matching the image's
+`sha-<short>` tag — that pairing is the precise handle regardless of version.
+
+## Deploying to the NAS
+
+See [the README](../README.md#deploying-to-truenas-scale). In short: TrueNAS pulls
+from GHCR, and you redeploy from the Apps UI to pick up a new build.
+
+## Rolling back
+
+Set `SPINWATCH_TAG` to the `sha-<short>` (or `X.Y.Z`) tag of a known-good build
+and redeploy. This pins both images; unset it to return to tracking `latest`.
+
+**Caveat: the database only moves forward.** Migrations are forward-only, so an
+older image meets whatever schema the newer one left behind. Additive migrations
+— new columns, tables, indexes — are harmless, since the older code never
+mentions them. A destructive one is not: roll back past a `DROP COLUMN` and the
+older build queries something that no longer exists.
+
+So a rollback is safe within an additive stretch and not across a destructive
+one. Until #192 lands there is nothing that detects this for you — back the
+database up before rolling back across a release that migrated.
 
 ## Verifying
 
-- Confirm the `Images` run succeeded and the expected tags exist under the
-  GHCR packages.
-- The web UI's reported version (from `/api/system`) should match the release
-  once images are redeployed with the new `SPINWATCH_VERSION` build arg.
+- Confirm the `Release` run succeeded — its summary lists the commits released
+  and the tags published.
+- `/api/system` should report the commit SHA matching the image you deployed.
+
+## Choosing a version number
+
+Loosely [semver](https://semver.org/), read as a signal to people rather than a
+compatibility contract for machines — nothing consumes SpinWatch as a dependency,
+and a catalog install pins an exact version rather than a range.
+
+| Bump | For | Frequency |
+| --- | --- | --- |
+| **MAJOR** | Significant changes to the app — a redesign, a reworked core capability | Rare |
+| **MINOR** | Ordinary features | Most releases |
+| **PATCH** | Fixes | Common |
+
+Deliberately *not* tied to the database schema. Migrations run automatically and
+are forward-only, so schema changes are routine rather than headline news; the
+thing worth saying about them belongs in the release body, not in a digit. If a
+release can't be rolled back past — see [Rolling back](#rolling-back) — say so
+there.

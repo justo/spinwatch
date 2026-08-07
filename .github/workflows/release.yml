@@ -1,0 +1,190 @@
+name: Release
+
+# The one path to a published image. Run it from the Actions tab.
+#
+#   resolve → build → promote → publish → tag
+#
+# Leave `version` blank for an ordinary release: whatever is on develop becomes
+# `latest`. Do this as often as you like — every PR, or every third.
+#
+# Set `version` to cut a real release. That additionally writes a version-bump
+# commit to develop, bakes the version into the image, adds semver tags, and
+# leaves a draft GitHub Release for you to write the notes in.
+#
+# Nothing is uploaded until main has already moved, so a failed build cannot
+# leave a half-released state: the run stops at `build` and main is untouched.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit to release. Must be a fast-forward of main.
+        type: string
+        default: develop
+      version:
+        description: "Version for a real release, e.g. 0.2.0. Blank = ordinary `latest` release."
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# Releases queue rather than cancel — a cancelled run could leave main advanced
+# with no images published.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: Resolve commit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.r.outputs.sha }}
+      short: ${{ steps.r.outputs.short }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+
+      - name: Check fast-forward
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -n "$VERSION" ] && ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::version must be bare semver like 0.2.0 — no leading v."
+            exit 1
+          fi
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo "::error::main is not an ancestor of ${{ inputs.ref }}. Merge main into it first, then re-run."
+            exit 1
+          fi
+
+      # The version-bump commit. It lands on develop *before* anything is built,
+      # so the released commit contains its own version — the tag, the VERSION
+      # file and what /api/system reports all name the same thing.
+      - name: Bump version
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$(cat VERSION)" = "$VERSION" ]; then
+            echo "::notice::VERSION already reads $VERSION — nothing to bump."
+            exit 0
+          fi
+          echo "$VERSION" > VERSION
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qam "release: v$VERSION"
+          git push origin "HEAD:${{ inputs.ref }}"
+
+      # Pin the commit *after* any bump, and once only. Every later job builds
+      # and publishes this exact SHA, so a merge landing on develop mid-run
+      # cannot change what is released halfway through.
+      - name: Resolve
+        id: r
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          short=$(git rev-parse --short=7 HEAD)
+          echo "sha=$sha"     >> "$GITHUB_OUTPUT"
+          echo "short=$short" >> "$GITHUB_OUTPUT"
+
+          ahead=$(git rev-list --count FETCH_HEAD..HEAD)
+          {
+            echo "### Releasing \`$short\`${{ inputs.version != '' && format(' as v{0}', inputs.version) || '' }}"
+            echo
+            echo "$ahead commit(s) ahead of main."
+            echo
+            git log --oneline FETCH_HEAD..HEAD | sed 's/^/- /'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Build both images without pushing. This is the gate: if either Dockerfile
+  # fails, the run stops here and main never moves.
+  build:
+    name: Build
+    needs: resolve
+    uses: ./.github/workflows/images.yml
+    with:
+      ref: ${{ needs.resolve.outputs.sha }}
+      push: false
+      version: ${{ inputs.version }}
+
+  promote:
+    name: Fast-forward main
+    needs: [resolve, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # A plain (non-forced) push is itself the fast-forward check — git rejects
+      # anything else. Note this push does NOT trigger any workflow: pushes made
+      # with GITHUB_TOKEN never do. That is what we want, since publish is an
+      # explicit downstream job.
+      - name: Push to main
+        run: git push origin ${{ needs.resolve.outputs.sha }}:refs/heads/main
+
+  # Same commit, same build cache — this resolves the layers built above and
+  # uploads them, rather than compiling anything a second time.
+  publish:
+    name: Publish
+    needs: [resolve, promote]
+    uses: ./.github/workflows/images.yml
+    with:
+      ref: ${{ needs.resolve.outputs.sha }}
+      push: true
+      latest: true
+      version: ${{ inputs.version }}
+    permissions:
+      contents: read
+      packages: write
+
+  # Versioned releases only. Runs last so a failed publish never leaves a tag
+  # with no images behind it.
+  tag:
+    name: Tag and draft release
+    if: inputs.version != ''
+    needs: [resolve, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Tag
+        env:
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          set -euo pipefail
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v$VERSION" -m "v$VERSION" "$SHA"
+          git push origin "v$VERSION"
+
+      # Draft, not published: the body is yours to write, and this repo has no
+      # changelog file — the release body is the changelog. `--generate-notes`
+      # seeds it with the merged PRs since the previous tag.
+      - name: Draft GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          gh release create "v$VERSION" \
+            --draft \
+            --generate-notes \
+            --title "v$VERSION" \
+            --target main
+          echo "Draft release v$VERSION created — edit the notes and publish it." >> "$GITHUB_STEP_SUMMARY"
