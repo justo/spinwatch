@@ -114,6 +114,11 @@ jobs:
       ref: ${{ needs.resolve.outputs.sha }}
       push: false
       version: ${{ inputs.version }}
+    # Explicit, though it matches the workflow default: images.yml has no
+    # permissions of its own, so what a call grants here is what its token gets.
+    # Nothing is pushed in this pass, so it stays read-only.
+    permissions:
+      contents: read
 
   promote:
     name: Fast-forward main

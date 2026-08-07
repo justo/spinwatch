@@ -38,8 +38,19 @@ on:
         type: string
         default: develop
 
-permissions:
-  contents: read
+# No `permissions:` block on purpose. A called workflow's own permissions cap the
+# token *below* what the calling job granted — they are not merged with it. This
+# file previously declared `contents: read`, which silently stripped the
+# `packages: write` that `release.yml`'s publish job grants, and every push to
+# GHCR failed with "installation not allowed to Create organization package".
+#
+# Leaving it unset means the token is exactly what the caller asked for: read-only
+# for the build pass, plus `packages: write` for the publish pass. Declaring
+# `packages: write` here instead would be an *elevation* request on the build call,
+# which grants it nothing and risks the run failing outright.
+#
+# On a manual dispatch there is no caller, so the repository's default token
+# permissions apply. That path builds only — it never logs in and never pushes.
 
 env:
   REGISTRY: ghcr.io
