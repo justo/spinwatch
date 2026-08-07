@@ -46,8 +46,7 @@ Two containers, one shared Unix socket volume:
 
 ## Quick start (Docker Compose)
 
-Images are published to GHCR on every merge to `main`, so there is nothing to
-build — compose pulls them.
+Images are published to GHCR, so there is nothing to build — compose pulls them.
 
 ```bash
 git clone https://github.com/yourname/spinwatch

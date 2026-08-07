@@ -1,25 +1,38 @@
 name: Images
 
-# Every merge to main builds and publishes images to GHCR, tagged `latest` plus
-# an immutable `sha-<short>`. The NAS tracks `latest`; pin `sha-<short>` via
-# SPINWATCH_TAG to roll back. Manual runs build only, to validate the Dockerfiles.
+# Builds the probe and web images. This workflow never decides *when* to publish
+# — it is a building block:
+#
+#   • called by `release.yml` twice, first to build (push: false) and then, once
+#     main has moved, to publish (push: true, latest: true);
+#   • dispatched manually to validate a Dockerfile change without publishing.
+#
+# There is deliberately no push trigger. A `git push` to main does not publish;
+# only the Release workflow does, so there is exactly one path to `latest`.
 on:
-  push:
-    branches: [main]
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit or branch to build.
+        type: string
+        required: true
+      push:
+        description: Push the built images to GHCR.
+        type: boolean
+        default: false
+      latest:
+        description: Also tag the images `latest`. Only a release should do this.
+        type: boolean
+        default: false
   workflow_dispatch:
-  release:
-    types: [published]
+    inputs:
+      ref:
+        description: Branch or commit to build (build only — nothing is published).
+        type: string
+        default: develop
 
 permissions:
   contents: read
-  packages: write
-
-# A newer merge to main supersedes an in-flight build of the same branch — only
-# the latest commit should win the race to move the `latest` tag. Keyed on ref so
-# release builds get their own group and are never cancelled by a main push.
-concurrency:
-  group: images-${{ github.ref }}
-  cancel-in-progress: true
 
 env:
   REGISTRY: ghcr.io
@@ -39,23 +52,27 @@ jobs:
             dockerfile: ts/web/Dockerfile
             build-args: |
               FRONTEND_BUILD_SCRIPT=build
-              SPINWATCH_VERSION=${{ github.event.release.tag_name || '0.0.0-main' }}
+              SPINWATCH_VERSION=0.0.0-main
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: docker/setup-buildx-action@v4
 
-      # /api/system reports SPINWATCH_COMMIT. Keep it short so it matches the
-      # image's own `sha-<short>` tag — that pairing is how a running container
-      # is traced back to the build that produced it. It is set here rather than
-      # in the matrix because the matrix cannot see step outputs.
+      # Read from the checked-out tree, not from `github.sha`: this workflow is
+      # usually called to build a commit other than the one that triggered the
+      # run, and `github.sha` would then tag the wrong commit.
+      #
+      # /api/system reports SPINWATCH_COMMIT. Keeping it short makes it match the
+      # image's own `sha-<short>` tag, which is how a running container is traced
+      # back to the build that produced it.
       - name: Short SHA
         id: sha
-        run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+        run: echo "short=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
 
-      # Only authenticate when we actually publish; manual runs build only.
       - name: Log in to GHCR
-        if: github.event_name != 'workflow_dispatch'
+        if: inputs.push
         uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
@@ -67,30 +84,22 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/justo/spinwatch/${{ matrix.name }}
-          # `latest` moves on every merge to main — that is what the NAS pulls.
-          # `sha-<short>` is immutable, one per commit, and is the rollback handle.
-          # The `type=semver` rules only emit on tag/release events, so they are
-          # inert today and already wired if a release flow is added later.
+          # `sha-<short>` is immutable, one per commit, and is the rollback
+          # handle. `latest` is what the NAS tracks and moves only on a release.
           #
-          # NB: gate `latest` on the ref, NOT on `{{is_default_branch}}`. This
-          # repo's default branch is `develop`, so that helper is false on a push
-          # to `main` and `latest` would never be published at all — leaving the
-          # NAS pulling a tag that does not exist.
+          # Both are `type=raw` off the resolved commit rather than `type=sha` /
+          # `{{is_default_branch}}`, because those read the triggering ref — which
+          # is `develop` here, not what is being built.
           tags: |
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
-            type=sha,format=short,prefix=sha-
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
+            type=raw,value=sha-${{ steps.sha.outputs.short }}
+            type=raw,value=latest,enable=${{ inputs.latest }}
 
-      # workflow_dispatch: build only (push: false) to validate the Dockerfile.
-      # push to main / release: build and push to GHCR.
       - name: Build ${{ matrix.name }} image
         uses: docker/build-push-action@v7
         with:
           context: .
           file: ${{ matrix.dockerfile }}
-          push: ${{ github.event_name != 'workflow_dispatch' }}
+          push: ${{ inputs.push }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           # Only web declares SPINWATCH_COMMIT; passing it to probe would emit an
@@ -100,3 +109,14 @@ jobs:
             ${{ matrix.name == 'web' && format('SPINWATCH_COMMIT={0}', steps.sha.outputs.short) || '' }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+      - name: Summary
+        if: inputs.push
+        run: |
+          {
+            echo "### \`${{ matrix.name }}\` published"
+            echo
+            echo '```'
+            echo "${{ steps.meta.outputs.tags }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
