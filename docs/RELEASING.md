@@ -2,27 +2,52 @@
 
 Work merges into `develop`, which publishes nothing. A **release** is one manual
 run of the [Release workflow](../.github/workflows/release.yml) that promotes
-whatever is on `develop` to `main` and publishes it as `latest`.
+whatever is on `develop` to `main` and publishes it.
+
+There are two kinds, and they are the same workflow:
+
+- **Ordinary** — leave `version` blank. Moves `latest`. Do this as often as you
+  like; it only means "`latest` now points here."
+- **Versioned** — set `version` to e.g. `0.2.0`. Everything above, plus a
+  version-bump commit, semver tags, a git tag, and a draft GitHub Release.
 
 ## Cutting a release
 
-**Actions → Release → Run workflow.** The `ref` input defaults to `develop`;
-override it to release an older commit. Then:
+**Actions → Release → Run workflow.** `ref` defaults to `develop`; override it to
+release an older commit. Then:
 
 | Job | What it does | If it fails |
 | --- | --- | --- |
-| `resolve` | Pins the exact SHA and checks it fast-forwards `main` | Nothing has happened |
-| `build` | Builds both images, **pushing nothing** | `main` is untouched, no images published |
-| `promote` | Fast-forwards `main` to that SHA | `main` is untouched |
-| `publish` | Pushes `latest` + `sha-<short>` | `main` has moved but images did not — re-run |
+| `resolve` | Checks the ref fast-forwards `main`, bumps `VERSION` if versioned, pins the SHA | Nothing published; a bump commit may be on `develop` |
+| `build` | Builds both images, **pushing nothing** | `main` untouched, nothing published |
+| `promote` | Fast-forwards `main` to that SHA | `main` untouched |
+| `publish` | Pushes `latest` + `sha-<short>` (+ semver tags) | `main` moved but images did not — re-run |
+| `tag` | Versioned only: pushes `vX.Y.Z` and drafts the release | Images are out; tag by hand or re-run |
 
-The point of that ordering is that a broken build stops the run before `main`
-moves, so there is no half-released state to clean up. The commit is resolved
-once in `resolve`, so a merge landing on `develop` mid-run cannot change what
-gets released.
+The ordering is the point: a broken build stops the run before `main` moves, so
+there is no half-released state to clean up. The commit is pinned once, after any
+bump, so a merge landing on `develop` mid-run cannot change what gets released.
 
-Releasing is safe to do as often as you like — every PR, or every third. It only
-means "`latest` now points here."
+### Versioned releases
+
+Set `version` to bare semver — `0.2.0`, not `v0.2.0`; the workflow rejects the
+`v` prefix so the tag and the file can't drift apart.
+
+What it does differently:
+
+1. Writes the version to [`VERSION`](../VERSION) and commits `release: v0.2.0`
+   **to `develop`**, before building. That way the released commit contains its
+   own version — the git tag, the `VERSION` file, and what `/api/system` reports
+   all name the same thing.
+2. Bakes that exact version into the web image, so the UI shows `0.2.0` rather
+   than a commit SHA.
+3. Adds `0.2.0`, `0.2` and `0` tags to both images, alongside `latest`.
+4. Pushes the `v0.2.0` git tag, then opens a **draft** GitHub Release seeded with
+   `--generate-notes` (the PRs merged since the last tag).
+
+**The release body is the changelog** — this repo keeps no changelog file. Edit
+the draft, then publish it. Nothing downstream depends on you publishing it; the
+images are already out. Publishing is the announcement, not the mechanism.
 
 ### If `resolve` fails the fast-forward check
 
@@ -48,12 +73,14 @@ Two packages:
 - `ghcr.io/justo/spinwatch/probe`
 - `ghcr.io/justo/spinwatch/web`
 
-Each release produces two tags per image:
+Tags per image:
 
-| Tag | Moves? | Use |
-| --- | --- | --- |
-| `latest` | Yes — on every release | What the NAS tracks by default |
-| `sha-<short>` | No — one per commit | Pinning and rollback |
+| Tag | Moves? | When | Use |
+| --- | --- | --- | --- |
+| `latest` | Yes | Every release | What the NAS tracks by default |
+| `sha-<short>` | No | Every release | Pinning and rollback |
+| `X.Y.Z` | No | Versioned releases | Pinning to a known version |
+| `X.Y`, `X` | Yes | Versioned releases | Tracking a minor/major line |
 
 [`images.yml`](../.github/workflows/images.yml) does the building, but does not
 decide when to publish — it has no push trigger, and `release.yml` calls it. A
@@ -66,13 +93,20 @@ cancels — cancelling mid-release could advance `main` with no images behind it
 
 ## Where the version lives
 
-- The web service reports `SPINWATCH_VERSION` via `/api/system`
-  (`ts/web/src/routes/api/system.ts`).
-- CI builds set it to `0.0.0-main`, with `SPINWATCH_COMMIT` carrying the commit
-  SHA — that SHA is the real traceability handle, and it matches the image's
-  `sha-<short>` tag.
-- Local builds via `task infra:deploy` set both from `deploy.sh` (defaulting to
-  `0.0.1` / `dev`), wired through `infra/docker-compose.build.yml`.
+[`VERSION`](../VERSION) at the repo root is the source of truth. It changes only
+in a `release: vX.Y.Z` commit written by a versioned release — never by hand.
+
+The web service reports it via `/api/system`
+(`ts/web/src/routes/api/system.ts`), baked in at build time:
+
+| Build | Reports | Meaning |
+| --- | --- | --- |
+| Versioned release | `0.2.0` | Exactly this release |
+| Ordinary release | `0.2.0+abc1234` | 0.2.0 plus unreleased commits |
+| `task infra:deploy` | `0.0.1` / `dev` | Local build, from `deploy.sh` |
+
+`SPINWATCH_COMMIT` carries the short SHA alongside, matching the image's
+`sha-<short>` tag — that pairing is the precise handle regardless of version.
 
 ## Deploying to the NAS
 
@@ -90,19 +124,9 @@ This pins both images; unset it to return to tracking `latest`.
   and the tags published.
 - `/api/system` should report the commit SHA matching the image you deployed.
 
-## Adding versioned releases later
+## Choosing a version number
 
-Today every release is `latest` + `sha-<short>`, and `SPINWATCH_VERSION` is a
-flat `0.0.0-main`. Adding semver on top is a small change to `images.yml`: take a
-`version` input, add `type=semver` tag rules, and have `release.yml` pass a tag
-when one is given. The build/promote/publish ordering does not need to change.
-
-Worth deciding at that point: whether `latest` should follow a version tag rather
-than every release, and whether releases should also create a git tag and GitHub
-Release for changelog purposes.
-
-[Semantic Versioning](https://semver.org/) fits the project
-as: **MAJOR** for incompatible changes to the probe ⇄ web API, the SQLite schema,
-or container/compose contracts; **MINOR** for backwards-compatible features;
-**PATCH** for backwards-compatible fixes. Pre-1.0, MINOR is the "may break things"
-lever.
+[Semantic Versioning](https://semver.org/): **MAJOR** for incompatible changes to
+the probe ⇄ web API, the SQLite schema, or container/compose contracts; **MINOR**
+for backwards-compatible features; **PATCH** for backwards-compatible fixes.
+Pre-1.0, MINOR is the "may break things" lever.
