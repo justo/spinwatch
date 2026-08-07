@@ -58,9 +58,18 @@ jobs:
             echo "::error::version must be bare semver like 0.2.0 — no leading v."
             exit 1
           fi
+          # This check is also the only signal that anything has touched main:
+          # branch rulesets need a public repo or an org, so nothing stops a
+          # direct push at the time it happens. Say so, and show the divergence.
           git fetch --no-tags origin main
           if ! git merge-base --is-ancestor FETCH_HEAD HEAD; then
-            echo "::error::main is not an ancestor of ${{ inputs.ref }}. Merge main into it first, then re-run."
+            echo "main has commit(s) that ${{ inputs.ref }} does not:"
+            git log --oneline HEAD..FETCH_HEAD | sed 's/^/    /'
+            echo
+            echo "The Release workflow only ever fast-forwards main, so this almost"
+            echo "always means something was pushed to main directly. Merge main into"
+            echo "${{ inputs.ref }}, push, then re-run this workflow."
+            echo "::error::main is not an ancestor of ${{ inputs.ref }} — see the log above."
             exit 1
           fi
 
