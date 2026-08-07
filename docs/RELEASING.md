@@ -115,8 +115,18 @@ from GHCR, and you redeploy from the Apps UI to pick up a new build.
 
 ## Rolling back
 
-Set `SPINWATCH_TAG` to the `sha-<short>` tag of a known-good commit and redeploy.
-This pins both images; unset it to return to tracking `latest`.
+Set `SPINWATCH_TAG` to the `sha-<short>` (or `X.Y.Z`) tag of a known-good build
+and redeploy. This pins both images; unset it to return to tracking `latest`.
+
+**Caveat: the database only moves forward.** Migrations are forward-only, so an
+older image meets whatever schema the newer one left behind. Additive migrations
+— new columns, tables, indexes — are harmless, since the older code never
+mentions them. A destructive one is not: roll back past a `DROP COLUMN` and the
+older build queries something that no longer exists.
+
+So a rollback is safe within an additive stretch and not across a destructive
+one. Until #192 lands there is nothing that detects this for you — back the
+database up before rolling back across a release that migrated.
 
 ## Verifying
 
@@ -126,7 +136,18 @@ This pins both images; unset it to return to tracking `latest`.
 
 ## Choosing a version number
 
-[Semantic Versioning](https://semver.org/): **MAJOR** for incompatible changes to
-the probe ⇄ web API, the SQLite schema, or container/compose contracts; **MINOR**
-for backwards-compatible features; **PATCH** for backwards-compatible fixes.
-Pre-1.0, MINOR is the "may break things" lever.
+Loosely [semver](https://semver.org/), read as a signal to people rather than a
+compatibility contract for machines — nothing consumes SpinWatch as a dependency,
+and a catalog install pins an exact version rather than a range.
+
+| Bump | For | Frequency |
+| --- | --- | --- |
+| **MAJOR** | Significant changes to the app — a redesign, a reworked core capability | Rare |
+| **MINOR** | Ordinary features | Most releases |
+| **PATCH** | Fixes | Common |
+
+Deliberately *not* tied to the database schema. Migrations run automatically and
+are forward-only, so schema changes are routine rather than headline news; the
+thing worth saying about them belongs in the release body, not in a digit. If a
+release can't be rolled back past — see [Rolling back](#rolling-back) — say so
+there.
