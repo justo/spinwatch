@@ -41,11 +41,17 @@ const DRIVES: TimelineDriveRef[] = [
 ];
 const WINDOW = { start: 0, end: 100_000 };
 
+// A controllable wall clock. The loader stamps `dataAsOf` from it at commit time,
+// so driving it here is how we distinguish "the clock moved" from "a load landed".
+let clock = 0;
+const tickClockTo = (t: number) => {
+	clock = t;
+};
+
 beforeEach(() => {
 	vi.clearAllMocks();
-	// dataAsOf seeds from Date.now() at store creation; pin it to the epoch so the
-	// small, readable timestamps below are genuinely "later" than the seed.
-	vi.spyOn(Date, 'now').mockReturnValue(0);
+	clock = 0;
+	vi.spyOn(Date, 'now').mockImplementation(() => clock);
 	getCoverage.mockResolvedValue([coverage(0, 100)]);
 	getActivity.mockResolvedValue([]);
 	getDiskStates.mockResolvedValue([state(0, 'ACTIVE')]);
@@ -58,7 +64,7 @@ describe('loadTimelineWindow', () => {
 		let commits = 0;
 		store.subscribe(() => commits++);
 
-		await store.getState().loadTimelineWindow(DRIVES, WINDOW, 100_000);
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
 
 		// The whole point of batching: all three drives' bars repaint together
 		// rather than popping in one at a time as separate fetches resolve.
@@ -68,21 +74,44 @@ describe('loadTimelineWindow', () => {
 
 	test('fetches coverage once and activity once per pool, not once per drive', async () => {
 		const store = makeStore();
-		await store.getState().loadTimelineWindow(DRIVES, WINDOW, 100_000);
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
 
 		expect(getCoverage).toHaveBeenCalledTimes(1);
 		expect(getActivity).toHaveBeenCalledTimes(2); // tank, pool2 — not 3 drives
 		expect(getDiskStates).toHaveBeenCalledTimes(3);
 	});
 
-	test('advances dataAsOf to the requested instant, never backwards', async () => {
+	test('stamps dataAsOf from the clock at commit time', async () => {
 		const store = makeStore();
-
-		await store.getState().loadTimelineWindow(DRIVES, WINDOW, 5_000_000);
+		tickClockTo(5_000_000);
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
 		expect(store.getState().dataAsOf).toBe(5_000_000);
+	});
+
+	test('a window-change load advances the marker even with no clock tick behind it', async () => {
+		// The regression: pans and zooms refire the load off a window change, not off
+		// the render tick. When `asOf` was the caller's tick, those loads passed a value
+		// the marker had already consumed, so `Math.max` was a no-op — the bars jumped
+		// to live data and the now-marker sat still until the next 30s tick.
+		const store = makeStore();
+		tickClockTo(1_000_000);
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		expect(store.getState().dataAsOf).toBe(1_000_000);
+
+		// 40s pass, then the user zooms. No tick has fired; only the window changed.
+		tickClockTo(1_040_000);
+		await store.getState().loadTimelineWindow(DRIVES, { start: 50_000, end: 100_000 });
+		expect(store.getState().dataAsOf).toBe(1_040_000);
+	});
+
+	test('never rewinds the marker', async () => {
+		const store = makeStore();
+		tickClockTo(5_000_000);
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
 
 		// A load for an older window (a pan into the past) must not rewind the marker.
-		await store.getState().loadTimelineWindow(DRIVES, { start: 0, end: 1000 }, 1_000_000);
+		tickClockTo(4_000_000);
+		await store.getState().loadTimelineWindow(DRIVES, { start: 0, end: 1000 });
 		expect(store.getState().dataAsOf).toBe(5_000_000);
 	});
 
@@ -96,10 +125,13 @@ describe('loadTimelineWindow', () => {
 		);
 
 		// Slow first load (the window the user already left), fast second load.
-		const slow = store.getState().loadTimelineWindow([DRIVES[0]], WINDOW, 1_000);
-		await store.getState().loadTimelineWindow([DRIVES[0]], WINDOW, 2_000);
+		tickClockTo(1_000);
+		const slow = store.getState().loadTimelineWindow([DRIVES[0]], WINDOW);
+		tickClockTo(2_000);
+		await store.getState().loadTimelineWindow([DRIVES[0]], WINDOW);
 		expect(store.getState().dataAsOf).toBe(2_000);
 
+		tickClockTo(3_000);
 		releaseSlow([state(0, 'STANDBY_Z')]);
 		await slow;
 
@@ -111,7 +143,8 @@ describe('loadTimelineWindow', () => {
 		const store = makeStore();
 		getCoverage.mockRejectedValueOnce(new Error('unreachable'));
 
-		await store.getState().loadTimelineWindow(DRIVES, WINDOW, 9_000);
+		tickClockTo(9_000);
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
 
 		expect(store.getState().dataAsOf).toBe(9_000);
 		expect(store.getState().history).toEqual({});
@@ -122,7 +155,7 @@ describe('loadTimelineWindow', () => {
 		// io_sessions are recorded per pool and the sampler drops IO that resolves to
 		// no pool, so there is nothing to ask for — and asking under a placeholder
 		// name would filter `s.pool = 'Unknown'` and match nothing anyway.
-		await store.getState().loadTimelineWindow([{ id: 9, key: 'SER-Z', pool: null }], WINDOW, 100_000);
+		await store.getState().loadTimelineWindow([{ id: 9, key: 'SER-Z', pool: null }], WINDOW);
 
 		expect(getActivity).not.toHaveBeenCalled();
 		expect(getDiskStates).toHaveBeenCalledTimes(1); // its power history still loads
@@ -132,7 +165,7 @@ describe('loadTimelineWindow', () => {
 
 	test('no drives — no requests', async () => {
 		const store = makeStore();
-		await store.getState().loadTimelineWindow([], WINDOW, 1_000);
+		await store.getState().loadTimelineWindow([], WINDOW);
 		expect(getCoverage).not.toHaveBeenCalled();
 	});
 });
@@ -140,7 +173,7 @@ describe('loadTimelineWindow', () => {
 describe('applyLiveState', () => {
 	test('extends the drive bar and steps the clock in the same commit', async () => {
 		const store = makeStore();
-		await store.getState().loadTimelineWindow([DRIVES[0]], WINDOW, 100_000);
+		await store.getState().loadTimelineWindow([DRIVES[0]], WINDOW);
 
 		let commits = 0;
 		store.subscribe(() => commits++);

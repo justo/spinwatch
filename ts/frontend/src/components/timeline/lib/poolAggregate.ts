@@ -33,14 +33,28 @@ export interface PoolMember {
 // member has evidence). Consecutive same-state runs are merged, and a run that
 // reaches `now` is left ongoing (endedAt null) to match live single-drive series.
 export function aggregatePoolSegments(members: PoolMember[], now: number): TimelineSegment[] {
+	// The fold runs to the members' own horizon, NOT to `now`. The two are not the
+	// same instant: a member segment is clipped at the server's coverage end, while
+	// `now` is the browser clock the marker sits at, and the gap between them is
+	// real (heartbeat lag, clock skew). Truncating the bounds at `now` clipped the
+	// pool band short of the very per-disk rows it summarises — and when every
+	// member's data ran past `now`, dropped the band entirely.
+	let horizon = now;
+	for (const m of members) {
+		for (const s of m.segments) {
+			if (s.endedAt !== null && s.endedAt > horizon) horizon = s.endedAt;
+			if (s.startedAt > horizon) horizon = s.startedAt;
+		}
+	}
+
 	const bounds = new Set<number>();
 	for (const m of members) {
 		for (const s of m.segments) {
 			bounds.add(s.startedAt);
-			bounds.add(s.endedAt ?? now);
+			bounds.add(s.endedAt ?? horizon);
 		}
 	}
-	const sorted = [...bounds].filter(t => t <= now).sort((a, b) => a - b);
+	const sorted = [...bounds].filter(t => t <= horizon).sort((a, b) => a - b);
 
 	const raw: TimelineSegment[] = [];
 	for (let i = 0; i < sorted.length - 1; i++) {
@@ -51,7 +65,7 @@ export function aggregatePoolSegments(members: PoolMember[], now: number): Timel
 		let best: TimelinePowerState = UNKNOWN_STATE;
 		let bestPr = -1;
 		for (const m of members) {
-			const st = stateAt(m.segments, mid, now) ?? UNKNOWN_STATE;
+			const st = stateAt(m.segments, mid, horizon) ?? UNKNOWN_STATE;
 			const pr = order(st);
 			if (pr > bestPr) {
 				bestPr = pr;
@@ -68,7 +82,7 @@ export function aggregatePoolSegments(members: PoolMember[], now: number): Timel
 		else merged.push({ ...seg });
 	}
 	const tail = merged[merged.length - 1];
-	if (tail && (tail.endedAt ?? 0) >= now - 1000) tail.endedAt = null;
+	if (tail && (tail.endedAt ?? 0) >= horizon - 1000) tail.endedAt = null;
 	return merged;
 }
 
