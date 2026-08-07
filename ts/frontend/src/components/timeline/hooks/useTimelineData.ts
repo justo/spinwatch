@@ -33,6 +33,11 @@ const LOAD_DEBOUNCE_MS = 150;
 //     lands. That is what keeps the now-marker and the bars describing the same
 //     moment instead of drifting apart between refreshes.
 //
+//     The tick is deliberately NOT handed to the loader as the "as of" instant.
+//     Loads also fire on window changes (every pan and zoom), and on those the tick
+//     still holds its old value — passing it froze the marker while the same commit
+//     jumped the bars to live data. The loader stamps its own clock at commit time.
+//
 // Loading lives here — not in the panel — so the panels stay pure reads of the
 // store: previews and tests seed history fixtures directly without a refetch
 // overwriting them.
@@ -61,7 +66,7 @@ export function useTimelineData(drives: Disk[], group: string, activePreset = '2
 	);
 
 	useEffect(() => {
-		const id = setTimeout(() => load(refs, { start, end }, tick), LOAD_DEBOUNCE_MS);
+		const id = setTimeout(() => load(refs, { start, end }), LOAD_DEBOUNCE_MS);
 		return () => clearTimeout(id);
 	}, [refs, start, end, tick, load]);
 

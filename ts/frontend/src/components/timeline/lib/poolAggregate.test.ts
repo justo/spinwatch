@@ -81,3 +81,39 @@ describe('aggregatePoolWakes', () => {
 		expect(out).toEqual([wake(10, 'rsync', 'high'), wake(20, 'cron', 'medium')]);
 	});
 });
+
+describe('aggregate horizon vs the marker clock', () => {
+	// Member segments are clipped at the SERVER's coverage end; `now` is the browser
+	// clock the marker sits at. They are not the same instant, and the fold must run
+	// to the data's horizon or the pool band comes up short of the very per-disk rows
+	// it summarises.
+	const NOW = 1_000_000;
+	const AHEAD = NOW + 20_000;
+
+	it('keeps a band whose data runs past now, instead of dropping it', () => {
+		const out = aggregatePoolSegments([{ segments: [{ startedAt: 0, endedAt: AHEAD, state: 'active' }] }], NOW);
+		expect(out).toHaveLength(1);
+		expect(out[0].state).toBe('active');
+		// It reaches the data's end, not the marker's clock.
+		expect(out[0].endedAt).toBe(null); // ongoing: the run reaches the horizon
+	});
+
+	it('folds members whose extents straddle now', () => {
+		const out = aggregatePoolSegments(
+			[
+				{ segments: [{ startedAt: 0, endedAt: AHEAD, state: 'sleep' }] },
+				{ segments: [{ startedAt: 0, endedAt: AHEAD, state: 'active' }] },
+			],
+			NOW,
+		);
+		// Most-awake member wins, and the band still spans the full extent.
+		expect(out.map(s => s.state)).toEqual(['active']);
+		expect(out[0].startedAt).toBe(0);
+	});
+
+	it('still stops at now when the data ends before it', () => {
+		const out = aggregatePoolSegments([{ segments: [{ startedAt: 0, endedAt: NOW - 50_000, state: 'active' }] }], NOW);
+		expect(out).toHaveLength(1);
+		expect(out[0].endedAt).toBe(NOW - 50_000);
+	});
+});

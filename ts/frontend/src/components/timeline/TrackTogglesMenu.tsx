@@ -1,10 +1,18 @@
 import { useState } from 'react';
 import { useStore, selectTracks } from '../../store';
-import type { TrackConfig } from '../../store/timelineSlice';
+import type { NowMarkerStyle } from './NowMarker';
 
-const ITEMS: { key: keyof TrackConfig; label: string }[] = [
+// Boolean track-visibility rows. `nowMarkerStyle` is not one of these — it picks
+// between two presentations rather than turning something off — so it renders as
+// its own segmented row below.
+const ITEMS: { key: 'showSparkline' | 'showProcessEvents'; label: string }[] = [
 	{ key: 'showSparkline', label: 'activity' },
 	{ key: 'showProcessEvents', label: 'process' },
+];
+
+const MARKER_STYLES: { key: NowMarkerStyle; label: string }[] = [
+	{ key: 'line', label: 'line' },
+	{ key: 'caret', label: 'caret' },
 ];
 
 function GearIcon() {
@@ -88,6 +96,37 @@ export function TrackTogglesMenu() {
 								</button>
 							);
 						})}
+
+						{/* Not a visibility toggle — a choice between two ways of drawing the
+                live instant, so it reads as a segmented pick rather than a check. */}
+						<div style={{ borderTop: '1px solid var(--ink-3)', padding: '5px 8px 6px' }}>
+							<div style={{ fontSize: 9, color: 'var(--fg-3)', letterSpacing: '0.08em', marginBottom: 4 }}>
+								NOW MARKER
+							</div>
+							<div style={{ display: 'flex', gap: 4 }}>
+								{MARKER_STYLES.map(m => {
+									const active = tracks.nowMarkerStyle === m.key;
+									return (
+										<button
+											key={m.key}
+											type="button"
+											className="dtp-chip"
+											aria-pressed={active}
+											onClick={() => setTrackConfig({ nowMarkerStyle: m.key })}
+											style={{
+												flex: 1,
+												padding: '2px 0',
+												border: `1px solid ${active ? 'var(--accent)' : 'var(--ink-3)'}`,
+												color: active ? 'var(--accent)' : 'var(--fg-3)',
+												background: 'transparent',
+											}}
+										>
+											{m.label}
+										</button>
+									);
+								})}
+							</div>
+						</div>
 					</div>
 				</>
 			)}
