@@ -1,0 +1,7 @@
+#!/bin/bash
+# Branch policy pre-commit gate. Installed automatically — the Claude SessionStart
+# hook points core.hooksPath at this directory, so every clone on every machine
+# picks it up without per-machine setup.
+#
+# Override for a deliberate commit: SKIP_BRANCH_GUARD=1 git commit ...
+exec "$(git rev-parse --show-toplevel)/.claude/hooks/branch-guard.sh" precommit
