@@ -2,57 +2,49 @@
 
 **HDD spin-down monitoring and wake attribution for TrueNAS Scale.**
 
-Idle drives are supposed to park. On a real NAS they often don't — and the reason is
-almost never obvious. A nightly SMART task that forgot `-n standby`, a system dataset
-sitting on a spinning pool, an app whose `appdata` lives on HDDs, a laptop quietly
-indexing an SMB share: any one of them keeps a pool awake around the clock, and none of
-them announce themselves.
+SpinWatch monitors the power state of every drive on a TrueNAS Scale system, records each
+standby → active transition, and identifies what caused it. Causes are reported as the
+responsible process, its command line and user, the file path accessed, and the container
+it ran in, plus non-file sources such as ZFS maintenance activity and host daemons.
 
-SpinWatch watches every drive's power state, catches the moment one spins up, and names
-what did it — the process, its command line, the file it touched, and the container it
-ran in. It does not spin drives down itself; that's the OS's job. SpinWatch watches,
-records, and explains.
+History is stored locally in SQLite and exposed through a web dashboard and a REST/SSE
+API. SpinWatch does not change drive power settings or spin drives down — that remains the
+operating system's job. It observes, records, and attributes.
 
 ---
 
 ## Features
 
-- **Live power state per drive** — not just active/standby. Full ACS-4 EPC sub-states
-  (`IDLE_A`, `IDLE_B`, `IDLE_C`, `STANDBY_Y`, `STANDBY`) where the drive reports them, so
-  you can see a pool settling through its idle timers instead of guessing.
-- **Wake attribution** — every standby → active transition is captured with the process,
-  PID, command line, user, parent process, file path, and Docker image + compose project
-  responsible. The probe records continuously into a sliding window, so the access that
-  caused the spin-up is already buffered before the wake is even detected.
-- **Causes beyond file I/O** — plenty of wakes have no userspace file event behind them.
-  SpinWatch also correlates ZFS scrub/resilver/trim activity, committed transaction groups
-  that flushed dirty data, and host daemon activity from the systemd journal (`smartd`,
-  `middlewared`, `zettarepl`, `zed`, `smbd`), so a write-flush wake is distinguishable
-  from an external-poll wake.
-- **Knowledge base** — a raw `comm` string like `psutil-1` or a Samba worker renamed at
-  runtime tells you nothing. SpinWatch recognises known TrueNAS wakers and gives them a
-  real name, an explanation of what they do, and advice on whether the wake is avoidable.
-  Entries are derived from pinned TrueNAS release source, with citations.
-- **Pool and drive timelines** — canvas timelines with pan, zoom and pinch, synced across
-  panels, layering power state, wake markers and per-process sessions on one axis.
-- **Alerts** — rules that catch the failure modes worth knowing about: a pool that stopped
-  sleeping, a drive that never sleeps at all, app data keeping a pool awake, a new waker
-  appearing, attribution going blind, a degraded pool, a vanished drive, an unreachable or
-  host-incompatible probe.
-- **Drive spec database** — an owned, checked-in copy of smartmontools' drive database,
-  annotated with per-family power management capability, so SpinWatch knows that an Exos
-  ignores APM and an older Deskstar can't report low-power states at all.
-- **Force sleep** — park a drive on demand from any pool or disk row to test whether it
-  stays parked.
-- **Host preflight and diagnostics** — the probe version-checks the host tooling it drives
-  at startup and, if a core dependency is unmet, boots into diagnostic mode that says so
-  plainly instead of silently reporting an empty, healthy-looking NAS.
-- **REST + SSE API, with auth** — everything the UI shows is available over HTTP, live via
-  SSE. Optional login, long-lived sessions, and API keys minted from the Settings page for
+- **Live power state per drive** — reports the drive's current state, including the ACS-4
+  EPC sub-states (`IDLE_A`, `IDLE_B`, `IDLE_C`, `STANDBY_Y`, `STANDBY`) on drives that
+  expose them, rather than only active/standby.
+- **Wake attribution** — records every standby → active transition with the responsible
+  process, PID, command line, user, parent process, file path, and Docker image and
+  compose project.
+- **Non-file wake causes** — attributes wakes that have no userspace file access behind
+  them: ZFS scrub, resilver and trim activity, transaction group commits that flushed
+  dirty data, and host daemon activity (`smartd`, `middlewared`, `zettarepl`, `zed`,
+  `smbd`).
+- **Waker knowledge base** — resolves known TrueNAS wakers to a readable name, a
+  description of what they do, and whether the wake is avoidable, with citations to
+  TrueNAS release source.
+- **Pool and drive timelines** — interactive timelines with pan and zoom, synced across
+  panels, showing power state, wake markers and per-process sessions on a shared axis.
+- **Alerts** — rules for a pool that stopped sleeping, a drive that never sleeps, app data
+  keeping a pool awake, a newly seen waker, attribution going blind, a degraded pool, a
+  vanished drive, and an unreachable or host-incompatible probe.
+- **Drive spec database** — a checked-in drive database annotated with per-family power
+  management capability, so drives that ignore APM or cannot report low-power states are
+  identified as such.
+- **Force sleep** — park a drive on demand from any pool or disk row.
+- **Host preflight and diagnostics** — checks host tooling versions at startup and reports
+  unmet dependencies explicitly instead of reporting an empty, healthy-looking system.
+- **REST + SSE API with authentication** — every value shown in the UI is available over
+  HTTP and live via SSE, with optional login, long-lived sessions, and API keys for
   scripts.
 
-Everything stays on the box: SQLite on a volume you control, no telemetry, no outbound
-calls.
+All data stays on the machine: SQLite on a volume you control, no telemetry and no
+outbound calls.
 
 ---
 
