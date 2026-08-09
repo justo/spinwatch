@@ -15,18 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/branch-guard.sh init"
-          }
-        ]
-      }
-    ],
-    "PreToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/branch-guard.sh check"
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/branch-notice.sh"
           }
         ]
       }

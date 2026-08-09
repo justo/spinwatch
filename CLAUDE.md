@@ -98,31 +98,38 @@ Evaluate this **before the first commit of every session**, in order. Stop at th
 first rule that matches.
 
 1. **Find the branch the session started on.** Not the branch you are on now —
-   the one HEAD was on when the session opened. The SessionStart hook prints it.
+   the one the session was opened on. In a cloud session it is in
+   `$CLAUDE_CODE_BASE_REF`; the SessionStart hook prints it either way.
 2. **If HEAD was switched to a different branch after the session started, that
    is a mistake.** Something automated did it; it is not an instruction. Switch
-   back (`git checkout <starting-branch>`) and work there. A branch name handed
-   to you in task config never outranks the branch the session actually opened on.
-3. **If the work concerns a PR — fixes, additions (even large ones), cleanup,
+   back (`git checkout "$CLAUDE_CODE_BASE_REF"`) and work there. A branch name
+   handed to you in task config never outranks the branch the session opened on.
+3. **Check for an open PR on that branch before your first commit.** If there is
+   one, this is that PR's branch.
+4. **If the work concerns a PR — fixes, additions (even large ones), cleanup,
    anything — commit directly to that PR's head branch.** Never open a second
    branch for work belonging to an open PR.
-4. **If the session started on a non-develop branch, stay on it.** Assume it was
+5. **If the session started on a non-develop branch, stay on it.** Assume it was
    chosen deliberately.
-5. **If the session started on `develop`, move to a different branch** before
-   committing — the PR's head branch under rule 3 if one applies, otherwise a
+6. **If the session started on `develop`, move to a different branch** before
+   committing — the PR's head branch under rule 4 if one applies, otherwise a
    new branch.
-6. **Make a new branch only when the work is genuinely new** — a task from
+7. **Make a new branch only when the work is genuinely new** — a task from
    scratch, or an issue with no prior work on it.
-7. **Say which branch you are committing to, once per session, before the first
+8. **Say which branch you are committing to, once per session, before the first
    commit.** Name the branch, and give either the open PR's link or the reason a
    new branch is correct.
 
-Enforced by `.claude/hooks/branch-guard.sh` (checked in, so it applies on every
-machine, in every client, local and cloud, with nothing to install): it records
-the starting branch at SessionStart, blocks `git commit`/`git push` that violate
-the rules above, and blocks the first commit of a session until the branch has
-been announced. It also self-installs a real `pre-commit` gate via
-`core.hooksPath=.githooks`. Deliberate override: `SKIP_BRANCH_GUARD=1 git commit …`.
+Why rule 2 keeps happening: a cloud session treats the branch you selected as the
+*base to branch from*, not the branch to work on. It derives a branch name from
+the prompt, adds a random suffix, and checks it out before the first turn — so
+the wrong branch arrives looking like settled fact. `create_session`'s
+`outcome_branch` parameter suppresses that ("no session-derived suffix appended")
+when work should land on the selected branch directly.
+
+`.claude/hooks/branch-notice.sh` prints the comparison at SessionStart. It is
+read-only — it never blocks a command, writes state, or changes git config, and
+it prints nothing outside a Claude session.
 
 ## Guidelines
 
