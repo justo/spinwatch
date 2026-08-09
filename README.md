@@ -38,9 +38,6 @@ operating system's job. It observes, records, and attributes.
   HTTP and live via SSE, with optional login, long-lived sessions, and API keys for
   scripts.
 
-All data stays on the machine: SQLite on a volume you control, no telemetry and no
-outbound calls.
-
 ---
 
 ## Architecture
@@ -48,35 +45,26 @@ outbound calls.
 Two containers, one shared Unix socket volume:
 
 ```
-┌─────────────────────────────────────────────────┐
-│  probe  (privileged)                            │
-│  CAP_SYS_ADMIN + CAP_SYS_RAWIO + pid:host       │
-│  /dev + /mnt                                    │
-│                                                 │
-│  • fanotify listener → sliding event window     │
-│  • smartctl power state (CHECK POWER MODE)      │
-│  • ZFS scrub/resilver/trim + txg sampling       │
-│  • systemd journal lookups (host daemons)       │
-│  • HTTP over Unix socket                        │
-│    /run/spinwatch/probe.sock                    │
-└────────────────────────┬────────────────────────┘
-                         │ Unix socket
-┌────────────────────────▼────────────────────────┐
-│  web  (unprivileged)                            │
-│                                                 │
-│  • Bun / Hono: serves frontend + REST + SSE     │
-│  • Poll loop: detects transitions, queries      │
-│    probe, attributes wakes, fans out SSE        │
-│  • Attribution pipeline + knowledge base        │
-│  • Alert engine                                 │
-│  • SQLite: owns all persistence                 │
-└─────────────────────────────────────────────────┘
+┌────────────────────────────────────┐        ┌────────────────────────────────────┐
+│  probe  (privileged)               │        │  web  (unprivileged)               │
+│  CAP_SYS_ADMIN + CAP_SYS_RAWIO     │        │  no capabilities, no host mounts   │
+│  pid:host  /dev  /mnt (read-only)  │        │                                    │
+│                                    │        │  • Poll loop: detects transitions, │
+│  • fanotify listener               │        │    queries probe, attributes wakes │
+│  • smartctl power state            │◀───────│  • Knowledge base + alert engine   │
+│  • ZFS scrub / resilver / trim     │        │  • SQLite: all persistence         │
+│  • systemd journal lookups         │        │  • REST + SSE + frontend           │
+│  • host binaries via nsenter       │        │                                    │
+└────────────────────────────────────┘        └────────────────────────────────────┘
 ```
 
-| Container | Language | Privilege | Role |
+The web container reaches the probe over a Unix socket at `/run/spinwatch/probe.sock`,
+carried on a volume shared between the two. Nothing else connects them.
+
+| Container | Language | Host access | Role |
 |---|---|---|---|
 | `probe` | Go | Privileged | fanotify events, drive power states, ZFS and journal lookups |
-| `web` | TypeScript | Unprivileged | poll loop, attribution, alerts, SQLite, REST/SSE, dashboard |
+| `web` | TypeScript | None | poll loop, attribution, alerts, SQLite, REST/SSE, dashboard |
 
 Drives and watch paths are discovered automatically at probe startup (`blkid` for pool
 membership, `zfs mount` for dataset mount points), so there is no device list to maintain.
@@ -84,6 +72,47 @@ The probe runs the **host's** `zfs`, `zpool`, `blkid`, `hdparm` and `journalctl`
 `nsenter` rather than bundling its own, so the host needs OpenZFS **2.3.0+** (TrueNAS
 Scale 25.10 or newer). See [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) for the full
 API and host-dependency contract.
+
+---
+
+## Security
+
+Reading drive power states and attributing wakes needs real privilege on the host, so it
+is worth being plain about what runs with what, and about what keeps that privilege
+contained.
+
+**The probe is privileged. The web container is not.** The probe runs with
+`CAP_SYS_ADMIN` for fanotify, `CAP_SYS_RAWIO` for SMART and ATA pass-through, and
+`pid:host` so a PID from a file event resolves to a real process. It mounts `/dev`, plus
+`/mnt` and the Docker socket read-only, the latter only to name the container behind a
+wake. The web container gets none of that: no added capabilities, no host mounts, no
+device access.
+
+**One package is allowed to execute anything.** Every external binary is run from
+`probe/internal/hostcmd`, and `os/exec` is banned everywhere else in the probe.
+`internal/hostcmd/boundary_test.go` parses the module on every test run and fails CI if
+any other package imports it, so the complete list of commands the privileged process can
+run stays readable in one file: a bundled `smartctl`, plus the host's `hdparm`, `blkid`,
+`zfs`, `zpool` and `journalctl` reached through `nsenter`. The single documented exception
+is the fanotify syscall wrapper in `events/capture/fanotify_linux.go`.
+
+**Arguments are fixed, not composed.** Each wrapper builds its argument list literally
+instead of formatting a shell string, and device and pool names are validated before use.
+No shell is involved, so a crafted dataset or device name has nothing to escape into.
+
+**The privileged half is not reachable from the network.** The probe listens on a Unix
+socket in the shared volume. Its optional debug port binds to `127.0.0.1` only and
+requires an API key. The web container is the only one that listens on your LAN, and it
+holds no privileges of its own.
+
+**Nothing leaves the machine.** History lives in SQLite on a volume you control. There is
+no telemetry and no outbound calls.
+
+Worth stating the limit honestly: these measures constrain what SpinWatch's own code can
+do, and they are not a sandbox around the container. If you would rather judge that for
+yourself than take our word for it, the surface is deliberately small, and
+[`probe/internal/hostcmd/hostcmd.go`](probe/internal/hostcmd/hostcmd.go) is the file to
+read first.
 
 ---
 
