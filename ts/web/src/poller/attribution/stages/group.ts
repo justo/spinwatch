@@ -44,6 +44,7 @@ export function group(events: EnrichedEvent[], _ctx: PipelineContext): Attributi
 					containerImage: e.containerImage,
 					composeProject: e.composeProject,
 					composeService: e.composeService,
+					cgroupPath: e.cgroupPath,
 					runtime: e.runtime,
 					userId: e.userId,
 					process,

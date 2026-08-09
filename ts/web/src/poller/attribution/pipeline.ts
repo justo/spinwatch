@@ -54,6 +54,9 @@ export type NormalizedEvent = {
 	parentProcess: string;
 	userId: number | null;
 	runtime: string;
+	// The process's cgroup, canonicalised (#176); '' when the probe could not
+	// read it. For a systemd service this is `/system.slice/<unit>.service`.
+	cgroupPath: string;
 	// Container context (#172); '' when not a container, or when the container
 	// was not started by compose.
 	containerImage: string;

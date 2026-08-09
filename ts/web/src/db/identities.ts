@@ -32,6 +32,23 @@ export type IdentityFields = {
 	// Derived — stored on the row and refreshed, but not part of the hash.
 	process: string;
 	samplePath: string;
+	// The systemd unit / container cgroup this process ran under (#176), already
+	// canonicalised by the pipeline.
+	//
+	// Deliberately **not** hashed, and this one is a judgement call rather than
+	// the tautology that keeps the container columns below out. A cgroup path is
+	// a genuinely captured fact, so hashing it would be defensible: two processes
+	// alike in every other field but running under different units arguably are
+	// different things, and today they collapse into one identity.
+	//
+	// It stays out because the cost is concrete and the benefit is hypothetical.
+	// Hashing it would re-key every identity that already exists — each row would
+	// fork into a new one on the first sighting after the upgrade, splitting
+	// activity totals and the KB audit trail across the seam for no gain anyone
+	// asked for. Keeping it derived means an existing row has the column filled
+	// in on its next sighting instead, which is exactly the behaviour #172 chose
+	// for the container columns and the reason a backfill can use it at all.
+	cgroupPath: string;
 	// Container context (#172). Derived rather than captured on purpose: all
 	// three are properties of the container id, which is already in the hash, so
 	// hashing them could only fork identities that are the same thing. Keeping
@@ -99,6 +116,7 @@ export function upsertIdentity(db: Database, f: IdentityFields, nowUnix: number)
 			`UPDATE attribution_identities
          SET process = ?, sample_path = CASE WHEN sample_path = '' THEN ? ELSE sample_path END,
              container_image = ?, compose_project = ?, compose_service = ?,
+             cgroup_path = ?,
              known_cause = ?, kb_fingerprint = ?, last_seen = ?
        WHERE id = ?`,
 		).run(
@@ -107,6 +125,7 @@ export function upsertIdentity(db: Database, f: IdentityFields, nowUnix: number)
 			f.containerImage,
 			f.composeProject,
 			f.composeService,
+			f.cgroupPath,
 			f.knownCause,
 			f.kbFingerprint,
 			nowUnix,
@@ -121,9 +140,9 @@ export function upsertIdentity(db: Database, f: IdentityFields, nowUnix: number)
 			`INSERT INTO attribution_identities
          (identity_hash, raw_process, process, command_line, parent_process,
           container_id, container_name, container_image, compose_project,
-          compose_service, runtime, user_id, sample_path,
+          compose_service, cgroup_path, runtime, user_id, sample_path,
           known_cause, kb_fingerprint, first_seen, last_seen)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		)
 		.run(
 			hash,
@@ -136,6 +155,7 @@ export function upsertIdentity(db: Database, f: IdentityFields, nowUnix: number)
 			f.containerImage,
 			f.composeProject,
 			f.composeService,
+			f.cgroupPath,
 			f.runtime,
 			f.userId,
 			f.samplePath,
@@ -162,6 +182,7 @@ export type IdentityRow = {
 	container_image: string;
 	compose_project: string;
 	compose_service: string;
+	cgroup_path: string;
 	runtime: string;
 	user_id: number | null;
 	sample_path: string;

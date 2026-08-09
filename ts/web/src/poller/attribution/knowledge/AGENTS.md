@@ -47,8 +47,9 @@ The KB earns its keep where the reported identity differs from the obvious name.
 - **Kernel threads.** Named from a struct field, often several hops away
   (`nfsd_programs[].pg_name` → `sv_name` → `kthread_create_on_node`). Empty cmdline,
   so `comm` is the only signal.
-- **systemd units** in `debian/` and `plugins/service_/services/` — cgroup anchors
-  for #176.
+- **systemd units** in `debian/` and `plugins/service_/services/` — the cgroup anchor
+  for `cgroupPath`. Check for a `Slice=` directive; without one the unit lands in
+  `system.slice`.
 - **Schedules and the setting that controls them** — this is what makes `advice`
   actionable rather than descriptive.
 
@@ -62,8 +63,16 @@ One file per program in the group directory, added to that group's barrel.
   "what needs re-checking after a release" answerable.
 - **Never gate matching on version.** The probe does not know the release. Multiple
   shapes get multiple signatures; see `truenas/middlewared.ts` spanning 25.x/26.x.
-- **Anchor on a literal** (`process`, `containerName`). A `RegExp` lands in the
-  `unanchored` tier, scanned linearly and capped at 10 — spend those deliberately.
+- **Anchor on a literal** (`process`, `containerName`, `cgroupPath`). A `RegExp`
+  lands in the `unanchored` tier, scanned linearly and capped at 10 — spend those
+  deliberately.
+- **Prefer the unit** where the software runs under one. `cgroupPath` is exact-matched
+  against the canonical host path (`stages/normalize` strips the `/..` prefix the
+  kernel adds when the probe reads across a cgroup namespace), so write it as the unit
+  file implies: `/system.slice/<unit>.service`, unless the unit declares a `Slice=`.
+  It beats `comm` on every axis that matters — no 15-char cap, no runtime rename, and
+  it separates two programs sharing a binary name. It also catches forked workers,
+  which inherit the service cgroup but not a useful comm or argv.
 - **Ship fixtures both ways.** `match` and `noMatch` are graded automatically; a
   `noMatch` proves the signature is not over-broad.
 - **`displayName` collapses variants** onto one identity. Required when a name

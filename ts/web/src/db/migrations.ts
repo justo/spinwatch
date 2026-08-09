@@ -569,6 +569,29 @@ export const migrations: Migration[] = [
 			}
 		},
 	},
+	{
+		id: 22,
+		name: 'cgroup_path on identities (issue #176)',
+		// The probe has captured `cgroup_path` since #53, and the web pipeline
+		// discarded it in `normalize()` — so a signature could never anchor on the
+		// systemd unit a process runs under, which is a stronger anchor than comm:
+		// not capped at 15 characters, and unchanged when a daemon renames itself.
+		//
+		// Derived rather than captured, like the container columns above, but for a
+		// different reason — see the note on IdentityFields.cgroupPath. The short
+		// version: hashing it would fork every existing identity on the first
+		// sighting after upgrade, and keeping it out means existing rows get the
+		// column filled in instead.
+		//
+		// Consequence worth knowing: rows written before this migration hold '' until
+		// their identity is seen live again, so the boot re-match cannot recognise a
+		// unit-anchored program on history alone. Live traffic fills them in.
+		up(db) {
+			if (!hasColumn(db, 'attribution_identities', 'cgroup_path')) {
+				db.exec("ALTER TABLE attribution_identities ADD COLUMN cgroup_path TEXT NOT NULL DEFAULT ''");
+			}
+		},
+	},
 ];
 
 // backfillIdentities maps pre-existing attribution rows onto identity rows.

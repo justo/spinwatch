@@ -121,6 +121,44 @@ describe('indexing', () => {
 		const index = buildIndex([program({ id: 'p', signatures: [{ process: 'a', commandLine: /.*/ }] })]);
 		expect(matchWith(index, toMatchInput({ process: 'unrelated', commandLine: 'anything' }))).toBeNull();
 	});
+
+	// #176. A unit-anchored entry normally declares no process and no container
+	// name — that is the point of using the unit — so without its own tier it
+	// would land in the linear-scan bucket the registry test caps.
+	test('a literal cgroup path is anchored rather than left unanchored', () => {
+		const index = buildIndex([program({ id: 'unit', signatures: [{ cgroupPath: '/system.slice/smartd.service' }] })]);
+		expect(index.byCgroup.get('/system.slice/smartd.service')).toHaveLength(1);
+		expect(index.unanchored).toHaveLength(0);
+		expect(matchWith(index, toMatchInput({ cgroupPath: '/system.slice/smartd.service' }))?.programId).toBe('unit');
+	});
+
+	test('the process name still wins the anchor when both are literal', () => {
+		// Order matters only for bucket size, but it is asserted so a future
+		// re-ordering is a deliberate change rather than an accident.
+		const index = buildIndex([
+			program({ id: 'p', signatures: [{ process: 'a', cgroupPath: '/system.slice/a.service' }] }),
+		]);
+		expect(index.byProcess.get('a')).toHaveLength(1);
+		expect(index.byCgroup.size).toBe(0);
+		// Reachable either way: the process lookup finds it, and the full
+		// predicate then checks the cgroup too.
+		expect(matchWith(index, toMatchInput({ process: 'a', cgroupPath: '/system.slice/a.service' }))?.programId).toBe(
+			'p',
+		);
+		expect(matchWith(index, toMatchInput({ process: 'a', cgroupPath: '/system.slice/other.service' }))).toBeNull();
+	});
+
+	test('a cgroup path is matched exactly, not by prefix', () => {
+		const index = buildIndex([program({ id: 'unit', signatures: [{ cgroupPath: '/system.slice/foo.service' }] })]);
+		expect(matchWith(index, toMatchInput({ cgroupPath: '/system.slice/foo.service.d' }))).toBeNull();
+		expect(matchWith(index, toMatchInput({ cgroupPath: '/user.slice/system.slice/foo.service' }))).toBeNull();
+	});
+
+	test('an empty cgroup path never probes the cgroup tier', () => {
+		// '' is the "probe could not read it" value, not a cgroup anyone runs in.
+		const index = buildIndex([program({ id: 'unit', signatures: [{ cgroupPath: '' }] })]);
+		expect(matchWith(index, toMatchInput({ cgroupPath: '' }))).toBeNull();
+	});
 });
 
 describe('memoisation', () => {
@@ -145,6 +183,20 @@ describe('memoisation', () => {
 		const m = new Matcher(index);
 		m.match(toMatchInput({ process: 'a', commandLine: 'one' }));
 		m.match(toMatchInput({ process: 'a', commandLine: 'two' }));
+		expect(m.size()).toBe(2);
+	});
+
+	// #176. The cgroup path is identity-stable, so it belongs in the key. If it
+	// were left out, two processes alike in every cached field but running under
+	// different units would share one verdict — and the second would silently
+	// inherit the first's program.
+	test('the cgroup path enters the cache key', () => {
+		const unitIndex = buildIndex([
+			program({ id: 'unit', signatures: [{ process: 'a', cgroupPath: '/system.slice/one.service' }] }),
+		]);
+		const m = new Matcher(unitIndex);
+		expect(m.match(toMatchInput({ process: 'a', cgroupPath: '/system.slice/one.service' }))?.programId).toBe('unit');
+		expect(m.match(toMatchInput({ process: 'a', cgroupPath: '/system.slice/two.service' }))).toBeNull();
 		expect(m.size()).toBe(2);
 	});
 

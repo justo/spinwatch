@@ -109,6 +109,7 @@ const wakerIdentity = (over: Partial<IdentityFields>): IdentityFields => ({
 	containerImage: '',
 	composeProject: '',
 	composeService: '',
+	cgroupPath: '',
 	runtime: '',
 	userId: 0,
 	process: '',
@@ -204,7 +205,15 @@ for (let i = 0; i < 5; i++) {
 // card has something to render for screenshots and manual QA. Mirrors what a
 // real upgrade produces: previously-unknown identities recognised, one matched
 // more specifically, and one program whose guidance was reworded.
-const kbIdentity = (rawProcess: string, commandLine: string, cause: string | null, displayName?: string) =>
+const kbIdentity = (
+	rawProcess: string,
+	commandLine: string,
+	cause: string | null,
+	displayName?: string,
+	// The systemd unit the process ran under (#176). Seeded on the TrueNAS
+	// daemons so the demo DB exercises the unit anchor, not only the comm one.
+	cgroupPath = '',
+) =>
 	upsertIdentity(
 		db,
 		{
@@ -216,6 +225,7 @@ const kbIdentity = (rawProcess: string, commandLine: string, cause: string | nul
 			containerImage: '',
 			composeProject: '',
 			composeService: '',
+			cgroupPath,
 			runtime: '',
 			userId: 0,
 			// The knowledge base renames some identities for display (asyncio_loop →
@@ -251,7 +261,13 @@ const kbAudit = db.prepare(
 
 kbAudit.run(
 	kbRunId,
-	kbIdentity('asyncio_loop', '/usr/bin/python3 /usr/local/bin/middlewared', 'truenas-middlewared', 'middlewared'),
+	kbIdentity(
+		'asyncio_loop',
+		'/usr/bin/python3 /usr/local/bin/middlewared',
+		'truenas-middlewared',
+		'middlewared',
+		'/system.slice/middlewared.service',
+	),
 	now - 2 * H,
 	signatureFingerprint,
 	null,
@@ -262,7 +278,7 @@ kbAudit.run(
 );
 kbAudit.run(
 	kbRunId,
-	kbIdentity('smbd', '/usr/sbin/smbd --foreground', 'samba-smbd'),
+	kbIdentity('smbd', '/usr/sbin/smbd --foreground', 'samba-smbd', undefined, '/system.slice/smbd.service'),
 	now - 2 * H,
 	signatureFingerprint,
 	null,
@@ -276,7 +292,13 @@ kbAudit.run(
 // registry by the *new* id.
 kbAudit.run(
 	kbRunId,
-	kbIdentity('python3', '/usr/bin/python3 /usr/local/bin/middlewared --debug', 'truenas-middlewared'),
+	kbIdentity(
+		'python3',
+		'/usr/bin/python3 /usr/local/bin/middlewared --debug',
+		'truenas-middlewared',
+		undefined,
+		'/system.slice/middlewared.service',
+	),
 	now - 2 * H,
 	signatureFingerprint,
 	'generic-file-access',
@@ -345,6 +367,7 @@ const ses = (
 		containerImage: '',
 		composeProject: '',
 		composeService: '',
+		cgroupPath: '',
 		runtime: container_name ? 'docker' : '',
 		userId: 0,
 		process: process_name,
@@ -402,6 +425,7 @@ flushIoSessions(db, [
 			{
 				rawProcess: 'asyncio_loop',
 				commandLine: '/usr/bin/python3 /usr/local/bin/middlewared',
+				cgroupPath: '/system.slice/middlewared.service',
 				knownCause: 'truenas-middlewared',
 			},
 		),
