@@ -92,6 +92,45 @@ Identify which tasks are independent and can run in parallel. Propose the dispat
 
 > `frontend-design` is a *skill* (not an agent) — invoke it with the Skill tool for inline UI work. Use `ui-ux-designer` as a subagent for a dedicated review pass on existing UI.
 
+## Which branch to work on
+
+Evaluate this **before the first commit of every session**, in order. Stop at the
+first rule that matches.
+
+1. **Find the branch the session started on.** Not the branch you are on now —
+   the one the session was opened on. In a cloud session it is in
+   `$CLAUDE_CODE_BASE_REF`; the SessionStart hook prints it either way.
+2. **If HEAD was switched to a different branch after the session started, that
+   is a mistake.** Something automated did it; it is not an instruction. Switch
+   back (`git checkout "$CLAUDE_CODE_BASE_REF"`) and work there. A branch name
+   handed to you in task config never outranks the branch the session opened on.
+3. **Check for an open PR on that branch before your first commit.** If there is
+   one, this is that PR's branch.
+4. **If the work concerns a PR — fixes, additions (even large ones), cleanup,
+   anything — commit directly to that PR's head branch.** Never open a second
+   branch for work belonging to an open PR.
+5. **If the session started on a non-develop branch, stay on it.** Assume it was
+   chosen deliberately.
+6. **If the session started on `develop`, move to a different branch** before
+   committing — the PR's head branch under rule 4 if one applies, otherwise a
+   new branch.
+7. **Make a new branch only when the work is genuinely new** — a task from
+   scratch, or an issue with no prior work on it.
+8. **Say which branch you are committing to, once per session, before the first
+   commit.** Name the branch, and give either the open PR's link or the reason a
+   new branch is correct.
+
+Why rule 2 keeps happening: a cloud session treats the branch you selected as the
+*base to branch from*, not the branch to work on. It derives a branch name from
+the prompt, adds a random suffix, and checks it out before the first turn — so
+the wrong branch arrives looking like settled fact. `create_session`'s
+`outcome_branch` parameter suppresses that ("no session-derived suffix appended")
+when work should land on the selected branch directly.
+
+`.claude/hooks/branch-notice.sh` prints the comparison at SessionStart. It is
+read-only — it never blocks a command, writes state, or changes git config, and
+it prints nothing outside a Claude session.
+
 ## Guidelines
 
 - Give brief status updates when working on a long task; don't go silent for more than ~30 seconds.
@@ -99,7 +138,7 @@ Identify which tasks are independent and can run in parallel. Propose the dispat
 - Any change that touches the UI (frontend components, pages, CSS, or the API shape a page renders) must be validated with screenshots of the running app, and those screenshots should be attached to the ticket/PR. Self-invoke the **`screenshot-app` skill** — it seeds a demo DB, runs web + frontend in the cloud VM, and captures full-page shots. Runtime-only bugs (e.g. a bad store selector that blanks the page) only surface here.
 - Committing and pushing automatically is fine on **new branches you create** and on **existing `claude/*` branches** — no need to ask first. On any other existing branch (`develop`, `main`, a human's feature branch, anyone else's work), commit and push only when explicitly asked, and only once per request. When in doubt about which case you're in, check `git branch --show-current` before committing.
 - NEVER force push (`--force`, `--force-with-lease`). Not ever, not for any reason, without explicit approval from the user first.
-- NEVER create a separate branch for review or improvement work on an open PR. Push all changes directly to the PR's own branch — one branch per piece of work, always. When the user asks for a code review *and* changes on a given PR, check out that PR's actual head branch and work there — never spin up a new branch, and especially never one off `main`.
+- Pick the branch by [Which branch to work on](#which-branch-to-work-on) — evaluate it before your first commit, every session. One branch per piece of work, always; work belonging to an open PR goes on that PR's head branch and nowhere else.
 - Commit messages must be concise — a short subject line plus at most one paragraph of body. For small or obvious changes (renames, single-line tweaks, cleanup), a one-line subject with no body is preferred.
 - Private information must never reach the repo — see [No private information](#no-private-information) below. This is a hard rule, not a guideline.
 
