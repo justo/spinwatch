@@ -77,9 +77,7 @@ API and host-dependency contract.
 
 ## Security
 
-Reading drive power states and attributing wakes needs real privilege on the host, so it
-is worth being plain about what runs with what, and about what keeps that privilege
-contained.
+Reading drive power states and attributing wakes needs real privilege on the host.
 
 **The probe is privileged. The web container is not.** The probe runs with
 `CAP_SYS_ADMIN` for fanotify, `CAP_SYS_RAWIO` for SMART and ATA pass-through, and
@@ -108,9 +106,8 @@ holds no privileges of its own.
 **Nothing leaves the machine.** History lives in SQLite on a volume you control. There is
 no telemetry and no outbound calls.
 
-Worth stating the limit honestly: these measures constrain what SpinWatch's own code can
-do, and they are not a sandbox around the container. If you would rather judge that for
-yourself than take our word for it, the surface is deliberately small, and
+These measures constrain what SpinWatch's own code can do. They are not a sandbox around
+the container. The surface is deliberately small, and
 [`probe/internal/hostcmd/hostcmd.go`](probe/internal/hostcmd/hostcmd.go) is the file to
 read first.
 
@@ -180,6 +177,24 @@ task front:dev      # Vite dev server, proxies /api → localhost:3000
 
 The probe uses Linux-only syscalls (`fanotify`, `CAP_SYS_ADMIN`). On macOS you can build
 and test every package, but the probe itself only executes inside Docker.
+
+---
+
+## Contributing
+
+Placeholder. There is no defined process for either of these yet, and no submission
+endpoint, format, or review path has been designed. Both are recorded here as intent:
+
+- **Drive power data for the spec database.** The drive database annotates families with
+  their power-management behaviour, and coverage is only as good as the hardware it has
+  been checked against. Owners of drives it handles poorly should eventually be able to
+  submit measured behaviour so the entry can be corrected.
+- **Attribution and process data.** Which processes wake drives varies by system and by
+  installed apps. Contributed examples of wakers and the process identity behind them
+  would extend the knowledge base past what can be derived from TrueNAS release source.
+
+Both would involve users sending data from their own systems, so scope, consent, and what
+gets stripped before submission have to be settled before either is built.
 
 ---
 
