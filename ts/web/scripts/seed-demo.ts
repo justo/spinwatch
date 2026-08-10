@@ -150,8 +150,38 @@ const SMBD_IDENTITY = wakerIdentity({
 	rawProcess: 'smbd',
 	process: 'smbd',
 	commandLine: '/usr/sbin/smbd --foreground',
+	cgroupPath: '/system.slice/smbd.service',
 	samplePath: '/mnt/tank/media/movies',
 	knownCause: 'samba-smbd',
+});
+
+// Deliberately *not* recognised, and running under a unit (#176). This is the
+// case the panel's `unit` field exists for: the knowledge base will not claim a
+// stranger in middlewared's process tree — a cgroup identifies a tree, not a
+// program — so the unit is the only lead the user has. Without it the panel
+// says "unrecognised" and shows a bare comm with an empty command line, which
+// is a dead end; with it, "middlewared.service started this" is somewhere to go.
+const UNKNOWN_TOOL_IDENTITY = wakerIdentity({
+	rawProcess: 'ffmpeg',
+	process: 'ffmpeg',
+	commandLine: '',
+	parentProcess: 'init',
+	cgroupPath: '/system.slice/middlewared.service',
+	samplePath: '/mnt/tank/media/movies',
+	knownCause: null,
+});
+
+// A kernel thread, for the opposite end of the same field: nfsd lives in the
+// root cgroup, so there is no unit to name and the panel must render its
+// placeholder rather than a stray slash.
+const NFSD_IDENTITY = wakerIdentity({
+	rawProcess: 'nfsd',
+	process: 'nfsd',
+	commandLine: '',
+	parentProcess: '',
+	cgroupPath: '/',
+	samplePath: '/mnt/tank/media/tv',
+	knownCause: 'nfsd',
 });
 
 // A day of wakes on tank-1 so the events/timeline views have volume; some
@@ -195,6 +225,31 @@ for (let i = 0; i < 5; i++) {
 				confidence: 'medium' as const,
 				is_primary: true,
 				identity: SMBD_IDENTITY,
+			},
+		],
+	});
+}
+
+// Two wakes on the third drive covering both ends of the `unit` field: a process
+// the KB deliberately leaves unrecognised but whose launcher we can still name,
+// and a kernel thread that has no unit at all.
+for (const [i, identity] of [UNKNOWN_TOOL_IDENTITY, NFSD_IDENTITY].entries()) {
+	const at = now - i * 5200 - 200;
+	insertWake(db, {
+		device: '/dev/sdc',
+		pool: 'tank',
+		woken_at: at,
+		attributions: [
+			{
+				process_name: identity.process,
+				pool: 'tank',
+				read_count: 4,
+				write_count: 0,
+				first_event_at: at - 3,
+				last_event_at: at - 1,
+				confidence: 'medium' as const,
+				is_primary: true,
+				identity,
 			},
 		],
 	});

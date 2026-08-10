@@ -83,11 +83,24 @@ export const middlewared: Program = {
 		// matter what the process calls itself. The unit declares no `Slice=` on
 		// either tag, so systemd places it in the default system.slice.
 		//
-		// This also picks up the forked workers, which inherit the service cgroup
-		// while carrying neither a useful comm nor a useful argv — the shape the
-		// 25.x signatures above need corroboration to catch at all.
+		// This picks up the forked workers, which inherit the service cgroup while
+		// carrying neither a useful comm nor a useful argv — the shape the 25.x
+		// signatures above need corroboration to catch at all.
+		//
+		// The comm list is load-bearing, not belt-and-braces. A cgroup identifies
+		// a process *tree*, not a program, and middlewared spawns real other
+		// software into its own tree: rsync and cloud-sync tasks, zettarepl. A
+		// bare `{ cgroupPath }` would claim all of them — it asserts "everything
+		// under this unit is middlewared", which is false. Constraining to the
+		// comms middlewared is documented to present as asserts what is actually
+		// true, and takes the verdict off the specificity tie-break that would
+		// otherwise decide it (a tie falls through to alphabetical program id,
+		// which is not a rule anyone should depend on). A process in this tree
+		// under some *other* name is deliberately left unrecognised here; naming
+		// its launcher is the enricher chain's job, not the knowledge base's.
 		{
 			cgroupPath: '/system.slice/middlewared.service',
+			process: ['asyncio_loop', 'middlewared', 'python', 'python3'],
 			verifiedIn: ['TS-25.10.5', 'TS-26.0.0-BETA.2'],
 			source: [
 				'https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/debian/middlewared.service',
@@ -128,6 +141,15 @@ export const middlewared: Program = {
 			// prefix or substring test.
 			{ process: 'asyncio_loop', cgroupPath: '/system.slice/some-other.service' },
 			{ process: 'asyncio_loop', cgroupPath: '/system.slice/middlewared.service.d' },
+			// Software middlewared *spawns* into its own cgroup. These are real
+			// other programs, and claiming them would mislabel history — the whole
+			// reason the signature above names the comms it accepts. zettarepl is
+			// the pointed case: with a bare cgroup anchor it lost to middlewared
+			// purely because "truenas-middlewared" sorts before "zettarepl".
+			{ process: 'zettarepl', cgroupPath: '/system.slice/middlewared.service' },
+			{ process: 'rsync', cgroupPath: '/system.slice/middlewared.service' },
+			{ process: 'rclone', cgroupPath: '/system.slice/middlewared.service' },
+			{ process: 'ffmpeg', cgroupPath: '/system.slice/middlewared.service' },
 		],
 	},
 };

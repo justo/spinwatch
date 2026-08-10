@@ -277,6 +277,10 @@ export type Identity = {
 	container_image: string;
 	compose_project: string;
 	compose_service: string;
+	// The cgroup the process ran in (#176), canonicalised to the path the host
+	// sees. For a systemd service this is `/system.slice/<unit>.service`; '' when
+	// the probe could not read it, and '/' for a kernel thread in the root cgroup.
+	cgroup_path: string;
 	runtime: string;
 	user_id: number | null;
 	sample_path: string; // representative, not exhaustive

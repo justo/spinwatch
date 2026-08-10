@@ -78,6 +78,53 @@ describe('the cgroup path reaches the knowledge base', () => {
 	});
 });
 
+// A cgroup identifies a process *tree*, not a program. Everything a daemon
+// spawns inherits its cgroup, and for middlewared that includes real other
+// software — rsync and cloud-sync tasks, zettarepl. A unit anchor that did not
+// say which comms it accepts would claim all of them, and the mis-claim would be
+// settled by the specificity tie-break, which falls through to alphabetical
+// program id. These lock the boundary in place.
+describe('a cgroup claims a tree, not a program', () => {
+	const inTree = (process: string, commandLine = '') =>
+		buildAttributions(
+			[ev({ process, command_line: commandLine, cgroup_path: '/system.slice/middlewared.service' })],
+			WAKE,
+			30,
+			'tank',
+		)[0];
+
+	test('software middlewared spawns keeps its own identity', () => {
+		expect(inTree('rsync', 'rsync -a /mnt/tank/a /mnt/tank/b')!.identity!.knownCause).toBe('rsync');
+		expect(inTree('rclone', 'rclone sync /mnt/tank remote:')!.identity!.knownCause).toBe('rclone');
+		expect(inTree('restic', 'restic backup /mnt/tank')!.identity!.knownCause).toBe('restic');
+	});
+
+	test('a program with no entry is left unrecognised rather than absorbed', () => {
+		// zettarepl is the pointed case: middleware's replication engine, spawned
+		// into middlewared's cgroup, and with a bare anchor it lost to middlewared
+		// only because "truenas-middlewared" sorts first. ffmpeg stands in for
+		// anything a user's own task might run.
+		expect(inTree('zettarepl')!.identity!.knownCause).toBeNull();
+		expect(inTree('ffmpeg')!.identity!.knownCause).toBeNull();
+	});
+
+	test('but the unit is still captured, so the panel can name the launcher', () => {
+		// Not recognising it is not the same as knowing nothing about it — this is
+		// what the identity panel's `unit` field renders.
+		const attr = inTree('ffmpeg')!;
+		expect(attr.identity!.knownCause).toBeNull();
+		expect(attr.identity!.cgroupPath).toBe('/system.slice/middlewared.service');
+	});
+
+	test('the verdict does not rest on program-id ordering', () => {
+		// The guard is the comm list on the signature, not luck in the tie-break.
+		// A program whose id sorts *after* truenas-middlewared must still win, and
+		// the two must never both be candidates for the same input.
+		const attr = inTree('zettarepl');
+		expect(attr!.identity!.knownCause).not.toBe('truenas-middlewared');
+	});
+});
+
 describe('persistence', () => {
 	test('the canonical path is stored on the identity row', () => {
 		const db = openMemoryDb();

@@ -73,6 +73,16 @@ One file per program in the group directory, added to that group's barrel.
   It beats `comm` on every axis that matters — no 15-char cap, no runtime rename, and
   it separates two programs sharing a binary name. It also catches forked workers,
   which inherit the service cgroup but not a useful comm or argv.
+- **Pair `cgroupPath` with the comms you accept.** A cgroup identifies a process
+  *tree*, not a program: anything a daemon spawns inherits its cgroup, and those
+  children are frequently real other software (middlewared spawns rsync, cloud-sync
+  and zettarepl into `middlewared.service`). A bare `{ cgroupPath }` asserts
+  "everything under this unit is this program", which is false for any daemon that
+  runs subprocesses — and the mis-claim is decided by the specificity tie-break, i.e.
+  by alphabetical program id. Write `{ cgroupPath, process: [...] }` unless you have
+  checked that the unit's tree contains exactly one program, and say so in a comment
+  when you go bare. Leaving a stranger in the tree unrecognised is correct here;
+  naming its launcher belongs to the enricher chain, not the KB.
 - **Ship fixtures both ways.** `match` and `noMatch` are graded automatically; a
   `noMatch` proves the signature is not over-broad.
 - **`displayName` collapses variants** onto one identity. Required when a name
