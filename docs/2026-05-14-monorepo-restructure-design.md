@@ -1,7 +1,7 @@
 # Monorepo Restructure Design
 
 **Date:** 2026-05-14  
-**Status:** Approved
+**Status:** Superseded — the `probe/` + `ts/` split described here was replaced by `src/probe/` + `src/core/` (see the repository layout in `README.md`). Kept as the record of the original restructure; its paths no longer resolve.
 
 ## Overview
 

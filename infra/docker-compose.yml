@@ -36,8 +36,8 @@ services:
       LOG_DIR: /var/log/spinwatch
     restart: unless-stopped
 
-  web:
-    image: ghcr.io/justo/spinwatch/web:${SPINWATCH_TAG:-latest}
+  core:
+    image: ghcr.io/justo/spinwatch/core:${SPINWATCH_TAG:-latest}
     pull_policy: always
     ports:
       - "${SPINWATCH_PORT:-7070}:3000"

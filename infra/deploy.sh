@@ -1,7 +1,7 @@
 #!/bin/bash
 # Usage: ./deploy.sh [--prod] [--debug] [--skip-redeploy] [truenas-host]
 #
-#   --prod           build production images (minified frontend); default is dev
+#   --prod           build production images (minified UI); default is dev
 #   --debug          also build and ship a Delve debug image (spinwatch-probe:debug tag)
 #   --skip-redeploy  load images only, skip the midclt redeploy step (use on first install)
 #
@@ -39,14 +39,14 @@ if $PROD; then
   echo "==> Building production images..."
   docker compose -f infra/docker-compose.yml -f infra/docker-compose.build.yml build
 else
-  echo "==> Building dev images (unminified frontend, source maps)..."
+  echo "==> Building dev images (unminified UI, source maps)..."
   docker compose -f infra/docker-compose.yml \
     -f infra/docker-compose.build.yml \
     -f infra/docker-compose.build.dev.yml build
 fi
 
 IMAGES=(
-  spinwatch-web:latest
+  spinwatch-core:latest
   spinwatch-probe:latest
 )
 

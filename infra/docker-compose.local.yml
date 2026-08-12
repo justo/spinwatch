@@ -16,6 +16,6 @@ services:
     image: spinwatch-probe:latest
     pull_policy: never
 
-  web:
-    image: spinwatch-web:latest
+  core:
+    image: spinwatch-core:latest
     pull_policy: never

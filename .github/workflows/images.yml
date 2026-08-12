@@ -1,6 +1,6 @@
 name: Images
 
-# Builds the probe and web images. This workflow never decides *when* to publish
+# Builds the probe and core images. This workflow never decides *when* to publish
 # — it is a building block:
 #
 #   • called by `release.yml` twice, first to build (push: false) and then, once
@@ -64,12 +64,12 @@ jobs:
       matrix:
         include:
           - name: probe
-            dockerfile: probe/Dockerfile
+            dockerfile: src/probe/Dockerfile
             build-args: ""
-          - name: web
-            dockerfile: ts/web/Dockerfile
+          - name: core
+            dockerfile: src/core/Dockerfile
             build-args: |
-              FRONTEND_BUILD_SCRIPT=build
+              UI_BUILD_SCRIPT=build
     steps:
       - uses: actions/checkout@v7
         with:
@@ -142,12 +142,12 @@ jobs:
           push: ${{ inputs.push }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # Only web declares these; passing them to probe would emit an
+          # Only core declares these; passing them to probe would emit an
           # unconsumed-build-arg warning on every build.
           build-args: |
             ${{ matrix.build-args }}
-            ${{ matrix.name == 'web' && format('SPINWATCH_VERSION={0}', steps.id.outputs.version) || '' }}
-            ${{ matrix.name == 'web' && format('SPINWATCH_COMMIT={0}', steps.id.outputs.short) || '' }}
+            ${{ matrix.name == 'core' && format('SPINWATCH_VERSION={0}', steps.id.outputs.version) || '' }}
+            ${{ matrix.name == 'core' && format('SPINWATCH_COMMIT={0}', steps.id.outputs.short) || '' }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 

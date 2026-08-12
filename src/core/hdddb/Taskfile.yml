@@ -1,0 +1,32 @@
+version: '3'
+
+tasks:
+  build:
+    desc: Generate data/generated/hdddb.ts from the upstream + curated data
+    dir: '{{.TASKFILE_DIR}}'
+    sources:
+      - data/hdddb.upstream.yaml
+      - data/hdddb.curated.yaml
+    generates:
+      - data/generated/hdddb.ts
+    cmds:
+      - bun scripts/build.ts
+
+  test:
+    desc: Run hdddb tests
+    dir: '{{.TASKFILE_DIR}}'
+    deps: [build]
+    cmds:
+      - bun test
+
+  analyze:
+    desc: Analyze upstream drivedb.h — validate assumptions, split HDD/non-HDD
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - bun scripts/analyze-upstream.ts
+
+  sync:
+    desc: Regenerate data/hdddb.upstream.yaml from upstream drivedb.h (pass --drivedb-path <file>)
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - bun scripts/sync-upstream.ts {{.CLI_ARGS}}
