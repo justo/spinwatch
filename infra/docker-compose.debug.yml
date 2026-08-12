@@ -9,7 +9,7 @@
 #   probe → NAS_IP:2346
 #
 # Source path mapping in GoLand (Run > Edit Configurations > Go Remote > Path mappings):
-#   /build  →  <local repo>/probe
+#   /build  →  <local repo>/src/probe
 
 services:
   probe:

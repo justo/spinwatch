@@ -1,30 +1,30 @@
-# Dev overlay — runs the web server and frontend with hot reload.
+# Dev overlay — runs the server and UI with hot reload.
 # The probe is not included; tests against /api work without live drive data.
 # To run end-to-end against a real probe, layer in docker-compose.probe.yml
-# and set PROBE_TCP_URL on the web service.
+# and set PROBE_TCP_URL on the core service.
 
 services:
-  web:
+  core:
     image: oven/bun:1-alpine
     working_dir: /app
     command: bun run --watch src/index.ts
     ports:
       - "3000:3000"
     volumes:
-      - ../ts/web:/app
+      - ../src/core/server:/app
       - spinwatch-db:/data
     environment:
       DB_PATH: /data/spinwatch.db
       PORT: 3000
 
-  frontend:
+  ui:
     image: oven/bun:1-alpine
     working_dir: /app
     command: bun run dev --host
     ports:
       - "5173:5173"
     volumes:
-      - ../ts/frontend:/app
+      - ../src/core/ui:/app
 
 volumes:
   spinwatch-db:

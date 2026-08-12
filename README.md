@@ -46,25 +46,25 @@ Two containers, one shared Unix socket volume:
 
 ```
 ┌────────────────────────────────────┐        ┌────────────────────────────────────┐
-│  probe  (privileged)               │        │  web  (unprivileged)               │
+│  probe  (privileged)               │        │  core  (unprivileged)              │
 │  CAP_SYS_ADMIN + CAP_SYS_RAWIO     │        │  no capabilities, no host mounts   │
 │  pid:host  /dev  /mnt (read-only)  │        │                                    │
 │                                    │        │  • Poll loop: detects transitions, │
 │  • fanotify listener               │        │    queries probe, attributes wakes │
 │  • smartctl power state            │◀───────│  • Knowledge base + alert engine   │
 │  • ZFS scrub / resilver / trim     │        │  • SQLite: all persistence         │
-│  • systemd journal lookups         │        │  • REST + SSE + frontend           │
+│  • systemd journal lookups         │        │  • REST + SSE + UI                 │
 │  • host binaries via nsenter       │        │                                    │
 └────────────────────────────────────┘        └────────────────────────────────────┘
 ```
 
-The web container reaches the probe over a Unix socket at `/run/spinwatch/probe.sock`,
+The core container reaches the probe over a Unix socket at `/run/spinwatch/probe.sock`,
 carried on a volume shared between the two. Nothing else connects them.
 
 | Container | Language | Host access | Role |
 |---|---|---|---|
 | `probe` | Go | Privileged | fanotify events, drive power states, ZFS and journal lookups |
-| `web` | TypeScript | None | poll loop, attribution, alerts, SQLite, REST/SSE, dashboard |
+| `core` | TypeScript | None | poll loop, attribution, alerts, SQLite, REST/SSE, dashboard |
 
 Drives and watch paths are discovered automatically at probe startup (`blkid` for pool
 membership, `zfs mount` for dataset mount points), so there is no device list to maintain.
@@ -79,11 +79,11 @@ API and host-dependency contract.
 
 Reading drive power states and attributing wakes needs real privilege on the host.
 
-**The probe is privileged. The web container is not.** The probe runs with
+**The probe is privileged. The core container is not.** The probe runs with
 `CAP_SYS_ADMIN` for fanotify, `CAP_SYS_RAWIO` for SMART and ATA pass-through, and
 `pid:host` so a PID from a file event resolves to a real process. It mounts `/dev`, plus
 `/mnt` and the Docker socket read-only, the latter only to name the container behind a
-wake. The web container gets none of that: no added capabilities, no host mounts, no
+wake. The core container gets none of that: no added capabilities, no host mounts, no
 device access.
 
 **One package is allowed to execute anything.** Every external binary is run from
@@ -100,7 +100,7 @@ No shell is involved, so a crafted dataset or device name has nothing to escape 
 
 **The privileged half is not reachable from the network.** The probe listens on a Unix
 socket in the shared volume. Its optional debug port binds to `127.0.0.1` only and
-requires an API key. The web container is the only one that listens on your LAN, and it
+requires an API key. The core container is the only one that listens on your LAN, and it
 holds no privileges of its own.
 
 **Nothing leaves the machine.** History lives in SQLite on a volume you control. There is
@@ -141,7 +141,7 @@ cached layer.
 
 **To pin or roll back:** set `SPINWATCH_TAG` to an immutable `sha-<short>` tag (one per
 commit, visible on the GHCR package page) and redeploy. Unset it to track `latest` again.
-Both images move together: `SPINWATCH_TAG` applies to `probe` and `web`.
+Both images move together: `SPINWATCH_TAG` applies to `probe` and `core`.
 
 See [docs/RELEASING.md](docs/RELEASING.md) for how images are tagged, and
 `task infra:deploy` for the local build-and-ship path used during development.
@@ -150,10 +150,23 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how images are tagged, and
 
 ## Development
 
+Each container owns one directory under `src/`, and nothing outside `src/` ships
+inside an image:
+
+```
+src/
+├── probe/          # probe container — Go
+└── core/           # core container — bun workspace, all four packages ship in one image
+    ├── server/     # poll loop, attribution, knowledge base, alerts, SQLite, REST/SSE
+    ├── ui/         # Vite + React SPA, built to static files the server serves
+    ├── shared/     # TypeScript types shared by server and ui
+    └── hdddb/      # drive spec database, generated at build time
+```
+
 | Tool | Version | Purpose |
 |---|---|---|
 | [Go](https://go.dev/dl/) | 1.26+ | Build and test the probe |
-| [Bun](https://bun.sh) | latest | Runtime, package manager and test runner for `ts/` |
+| [Bun](https://bun.sh) | latest | Runtime, package manager and test runner for `src/core/` |
 | [Docker](https://docs.docker.com/get-docker/) + Compose | v2+ | Build images; run the local stack |
 | [Task](https://taskfile.dev/installation/) | v3+ | Optional: wraps the commands below |
 | [direnv](https://direnv.net/docs/installation.html) | latest | Optional: auto-loads `.env.local` |
@@ -161,18 +174,18 @@ See [docs/RELEASING.md](docs/RELEASING.md) for how images are tagged, and
 Install JS dependencies once from the workspace root:
 
 ```bash
-cd ts && bun install
+cd src/core && bun install
 ```
 
 ```bash
-task build          # build probe, hdddb, web and frontend
+task build          # build probe, hdddb, server and ui
 task test           # run all suites
 task lint           # go vet + eslint
-task fmt            # format the ts/ workspace with Biome
+task fmt            # format the src/core workspace with Biome
 
-task web:seed       # seed a demo database with fictional data (no NAS needed)
-task web:dev        # web server with hot reload (needs DB_PATH)
-task front:dev      # Vite dev server, proxies /api → localhost:3000
+task server:seed    # seed a demo database with fictional data (no NAS needed)
+task server:dev     # server with hot reload (needs DB_PATH)
+task ui:dev         # Vite dev server, proxies /api → localhost:3000
 ```
 
 The probe uses Linux-only syscalls (`fanotify`, `CAP_SYS_ADMIN`). On macOS you can build
