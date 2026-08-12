@@ -117,6 +117,44 @@ The core service reports it via `/api/system`
 See [the README](../README.md#deploying-to-truenas-scale). In short: TrueNAS pulls
 from GHCR, and you redeploy from the Apps UI to pick up a new build.
 
+### Which compose file the app actually runs
+
+A Custom App set up with `include:` runs the file at that path on the NAS, and
+`deploy.sh` overwrites that file on every deploy. So the app tracks whatever
+`infra/docker-compose.yml` says — including its `image:` lines.
+
+That matters because `infra/docker-compose.yml` is the **GHCR-facing** file:
+`pull_policy: always` against `ghcr.io/justo/spinwatch/*`. It is the right file
+for a published deployment and the wrong one for the local-build path, where
+`deploy.sh` has just `docker load`ed `spinwatch-*:latest` under different names.
+`infra/docker-compose.local.yml` exists to redirect exactly that — local tags,
+`pull_policy: never` — and `deploy.sh` ships it to the NAS, but nothing applies
+it unless the app's `include` names it. `include.path` takes a list, where the
+first entry is the base and the rest are overrides:
+
+```yaml
+include:
+  - path:
+      - <remote-dir>/docker-compose.yml
+      - <remote-dir>/docker-compose.local.yml
+name: spinwatch
+```
+
+With only the first path listed, a redeploy pulls from GHCR regardless of what
+was loaded locally — and if the image has never been published, GHCR answers
+`denied`, which is indistinguishable from the package merely being private.
+
+Two ordering traps follow, and they compound with a rename:
+
+- Renaming an image in `infra/docker-compose.yml` re-points the app at a name
+  that does not exist on GHCR yet.
+- The Release workflow only builds what is a fast-forward of `main`, so the new
+  name cannot be published until the rename has landed there.
+
+So sequence a rename as: land it → release → set the new package public. On the
+local-build path, add the `local.yml` override to the app's `include` and the
+question does not arise.
+
 ## Rolling back
 
 Set `SPINWATCH_TAG` to the `sha-<short>` (or `X.Y.Z`) tag of a known-good build
