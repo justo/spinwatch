@@ -8,7 +8,7 @@ user-invocable: true
 
 Pulls the latest Claude Design bundle from a share link and begins design work via
 the screenshot-sync loop. All steps run through the scripts in
-`ts/frontend/scripts/design/` (run them from the `ts/frontend` directory). Two
+`src/core/ui/scripts/design/` (run them from the `src/core/ui` directory). Two
 ways to proceed: implement a **named** component / page, or **propose a
 prioritized list** of design tasks and let the user pick.
 
@@ -25,7 +25,7 @@ Background and rationale live in `docs/DESIGN_WORKFLOW.md`.
 
 ## Step 1 — Pull the latest bundle
 
-From `ts/frontend`, if a share link was provided:
+From `src/core/ui`, if a share link was provided:
 
 ```bash
 bun run scripts/design/pull.ts '<share-link>'
@@ -53,7 +53,7 @@ bun run scripts/design/candidates.ts
    Share the printed URL and ask the user to confirm it's the right, current
    design. Never implement an `Archived — do not use` file.
 3. Ensure the card is in the preview registry
-   (`ts/frontend/src/preview/registry.tsx`); add an entry keyed to the card if
+   (`src/core/ui/src/preview/registry.tsx`); add an entry keyed to the card if
    it isn't there yet.
 4. Start the app and shoot the pair:
    ```bash
@@ -61,7 +61,7 @@ bun run scripts/design/candidates.ts
    bun run scripts/design/screenshots.ts <card>   # → design/screenshots/<card>/{design,app}.png
    ```
 5. **Read both PNGs** (`design/screenshots/<card>/design.png` and `app.png`), describe
-   the drift, then edit the component and/or `ts/frontend/src/index.css` to close
+   the drift, then edit the component and/or `src/core/ui/src/index.css` to close
    it. Re-run the shot and repeat until they match.
 6. Keep tokens honest: `bun run scripts/design/tokens.ts` should report zero drift.
 7. For sizable component/page work, follow the agent-dispatch guidance in
@@ -73,7 +73,7 @@ bun run scripts/design/candidates.ts
    current coverage:
    - Which Components-group cards (`badges`, `buttons`, `card`, `alerts`, `forms`,
      `graph`, `table`, `timeline`, …) are **not yet** in
-     `ts/frontend/src/preview/registry.tsx`, or visibly drift when shot.
+     `src/core/ui/src/preview/registry.tsx`, or visibly drift when shot.
    - Cross-reference the `ui_kits/spinwatch/` screens for page-level work
      (dashboard, drives, timeline, pools, alerts, settings, drive-detail modal).
 2. Optionally shoot a few wired cards to ground the assessment in real drift
@@ -92,7 +92,7 @@ bun run scripts/design/candidates.ts
 - **Local — WSL (Ubuntu under Windows) or macOS:** there's no baked browser, so
   install one **once**:
   ```bash
-  cd ts/frontend
+  cd src/core/ui
   bunx playwright install chromium          # macOS
   bunx playwright install --with-deps chromium   # WSL/Linux (pulls system libs via apt; needs sudo)
   ```

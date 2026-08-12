@@ -13,20 +13,20 @@ if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then
   exit 0
 fi
 
-ts="${CLAUDE_PROJECT_DIR:-.}/ts"
+core="${CLAUDE_PROJECT_DIR:-.}/src/core"
 
 # Install workspace dependencies. Skipped when node_modules is already present
 # (e.g. a resumed session whose environment cache still has them).
-if [ ! -d "$ts/node_modules" ]; then
+if [ ! -d "$core/node_modules" ]; then
   echo "session-start: installing workspace dependencies"
-  (cd "$ts" && bun install)
+  (cd "$core" && bun install)
 fi
 
 # Generate hdddb's data table from its YAML source. The generated file is
 # git-ignored, so a fresh clone lacks it and @spinwatch/hdddb fails to import.
-if [ ! -f "$ts/hdddb/data/generated/hdddb.ts" ]; then
+if [ ! -f "$core/hdddb/data/generated/hdddb.ts" ]; then
   echo "session-start: generating hdddb data table"
-  (cd "$ts/hdddb" && bun run scripts/build.ts)
+  (cd "$core/hdddb" && bun run scripts/build.ts)
 fi
 
 # Report Chromium readiness for the design → code screenshot loop (task

@@ -1,34 +1,33 @@
 version: '3'
 
 includes:
-  probe: ./probe/Taskfile.yml
-  web:   ./ts/web/Taskfile.yml
-  front: ./ts/frontend/Taskfile.yml
-  hdddb: ./ts/hdddb/Taskfile.yml
-  infra: ./infra/Taskfile.yml
+  probe:  ./src/probe/Taskfile.yml
+  server: ./src/core/server/Taskfile.yml
+  ui:     ./src/core/ui/Taskfile.yml
+  hdddb:  ./src/core/hdddb/Taskfile.yml
+  infra:  ./infra/Taskfile.yml
 
 tasks:
   build:
     desc: Build all services
-    deps: [probe:build, hdddb:build, web:build, front:build]
+    deps: [probe:build, hdddb:build, server:build, ui:build]
 
   test:
     desc: Test all services
-    deps: [probe:test, hdddb:test, web:test, front:test]
+    deps: [probe:test, hdddb:test, server:test, ui:test]
 
   lint:
     desc: Lint all services
-    deps: [probe:lint, front:lint]
+    deps: [probe:lint, ui:lint]
 
   fmt:
-    desc: Format the ts/ workspace with Biome
-    dir: ts
+    desc: Format the src/core workspace with Biome
+    dir: src/core
     cmds:
       - bunx biome format --write .
 
   fmt:check:
-    desc: Check ts/ formatting with Biome (CI gate)
-    dir: ts
+    desc: Check src/core formatting with Biome (CI gate)
+    dir: src/core
     cmds:
       - bunx biome format .
-

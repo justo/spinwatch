@@ -1,0 +1,26 @@
+version: '3'
+
+tasks:
+  lint:
+    desc: Lint the UI with eslint
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - bun run lint
+
+  build:
+    desc: Build the UI for production
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - bun run build
+
+  test:
+    desc: Run UI tests
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - bun run vitest run
+
+  dev:
+    desc: Start Vite dev server (proxies /api to localhost:3000)
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - bun run dev
