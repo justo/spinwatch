@@ -1,6 +1,6 @@
 // Analyzes the upstream smartmontools drivedb.h.
 // Usage: bun scripts/analyze-upstream.ts [path/to/drivedb.h]
-// Default path: ../../research/smartmontools-main/drivedb/drivedb.h
+// Default path: ../../../research/smartmontools-main/drivedb/drivedb.h
 
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
@@ -12,7 +12,7 @@ import {
 	type UpstreamEntry,
 } from './lib/parse-upstream';
 
-const DEFAULT_DRIVEDB_PATH = resolve(import.meta.dir, '../../../research/smartmontools-main/drivedb/drivedb.h');
+const DEFAULT_DRIVEDB_PATH = resolve(import.meta.dir, '../../../../research/smartmontools-main/drivedb/drivedb.h');
 
 const dbPath = process.argv[2] ?? DEFAULT_DRIVEDB_PATH;
 

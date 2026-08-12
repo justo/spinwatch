@@ -1,6 +1,6 @@
 # Authentication
 
-SpinWatch's `web` service is the only browser-facing surface: it serves the SPA,
+SpinWatch's `core` service is the only browser-facing surface: it serves the SPA,
 the REST API, and the SSE stream on one port (`7070` on the host). That port
 exposes config edits and `POST /api/control/sleep/:id` (spins a drive down), so
 it must not be reached by anyone untrusted. This is issue
@@ -68,7 +68,7 @@ kick a session out early, since there is no server-side session store to revoke.
 
 ## Configuration (TrueNAS / Docker)
 
-Set these as environment variables on the `web` container — the same place
+Set these as environment variables on the `core` container — the same place
 TrueNAS app installs expose env config:
 
 | Variable | Purpose |

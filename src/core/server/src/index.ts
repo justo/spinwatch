@@ -36,7 +36,7 @@ if (probe) {
 	};
 	process.on('SIGTERM', shutdown);
 	process.on('SIGINT', shutdown);
-	console.log(`spinwatch-web poller wired to probe: ${probe.describe()}`);
+	console.log(`spinwatch-core poller wired to probe: ${probe.describe()}`);
 } else {
 	console.warn('PROBE_SOCKET / PROBE_TCP_URL not set — poll loop disabled (read-only mode)');
 }
@@ -62,6 +62,6 @@ app.use('*', serveStatic({ root: './public' }));
 app.get('*', () => new Response(Bun.file('./public/index.html')));
 
 const port = parseInt(process.env.PORT ?? '3000');
-console.log(`spinwatch-web listening on :${port}`);
+console.log(`spinwatch-core listening on :${port}`);
 
 export default { port, fetch: app.fetch };

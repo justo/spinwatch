@@ -39,7 +39,7 @@ What it does differently:
    **to `develop`**, before building. That way the released commit contains its
    own version — the git tag, the `VERSION` file, and what `/api/system` reports
    all name the same thing.
-2. Bakes that exact version into the web image, so the UI shows `0.2.0` rather
+2. Bakes that exact version into the core image, so the UI shows `0.2.0` rather
    than a commit SHA.
 3. Adds `0.2.0`, `0.2` and `0` tags to both images, alongside `latest`.
 4. Pushes the `v0.2.0` git tag, then opens a **draft** GitHub Release seeded with
@@ -63,7 +63,7 @@ the failure presents as a confusing `not found` rather than a permission error.
 
 So, after the first successful release: open each package under
 **Profile → Packages**, and set **Package settings → Change visibility → Public**.
-Do this for `probe` and `web`. It is a one-time step; later releases keep the
+Do this for `probe` and `core`. It is a one-time step; later releases keep the
 visibility already set.
 
 ## Images
@@ -71,7 +71,7 @@ visibility already set.
 Two packages:
 
 - `ghcr.io/justo/spinwatch/probe`
-- `ghcr.io/justo/spinwatch/web`
+- `ghcr.io/justo/spinwatch/core`
 
 Tags per image:
 
@@ -100,8 +100,8 @@ cancels — cancelling mid-release could advance `main` with no images behind it
 [`VERSION`](../VERSION) at the repo root is the source of truth. It changes only
 in a `release: vX.Y.Z` commit written by a versioned release — never by hand.
 
-The web service reports it via `/api/system`
-(`ts/web/src/routes/api/system.ts`), baked in at build time:
+The core service reports it via `/api/system`
+(`src/core/server/src/routes/api/system.ts`), baked in at build time:
 
 | Build | Reports | Meaning |
 | --- | --- | --- |

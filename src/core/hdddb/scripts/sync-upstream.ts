@@ -17,7 +17,7 @@ import { resolve } from 'path';
 import { stringify } from 'yaml';
 import { isHdd, parseUpstreamDb } from './lib/parse-upstream';
 
-const DEFAULT_DRIVEDB_PATH = resolve(import.meta.dir, '../../../research/smartmontools-main/drivedb/drivedb.h');
+const DEFAULT_DRIVEDB_PATH = resolve(import.meta.dir, '../../../../research/smartmontools-main/drivedb/drivedb.h');
 const UPSTREAM_PATH = resolve(import.meta.dir, '../data/hdddb.upstream.yaml');
 
 // ─── Parse args ──────────────────────────────────────────────────────────────

@@ -12,14 +12,14 @@ Drive it through the **`design-sync` skill** — invoke
 implementable cards, and either implements the component/page you name or proposes
 a prioritized task list.
 
-Under the hood it's a handful of scripts in `ts/frontend/scripts/design/`, run
-from `ts/frontend`:
+Under the hood it's a handful of scripts in `src/core/ui/scripts/design/`, run
+from `src/core/ui`:
 
 ```bash
 bun run scripts/design/pull.ts '<share-link>'    # fetch + extract the bundle
 bun run scripts/design/candidates.ts             # list cards safe to implement
 bun run scripts/design/link.ts <card|path>       # print link to echo for sign-off
-task front:dev &                                 # serve the app (:5173)
+task ui:dev &                                 # serve the app (:5173)
 bun run scripts/design/screenshots.ts <card>            # design.png + app.png for one card
 bun run scripts/design/tokens.ts                 # token table vs src/index.css
 ```
@@ -66,7 +66,7 @@ real dev server via `SW_APP_URL`.
 
 ## Adding a component to the loop
 
-The `/preview` gallery is driven by `ts/frontend/src/preview/registry.tsx`. Add an
+The `/preview` gallery is driven by `src/core/ui/src/preview/registry.tsx`. Add an
 entry whose `key` matches the design card (e.g. `badges` ↔ `preview/badges.html`):
 
 ```tsx
@@ -96,7 +96,7 @@ The loop needs Chromium and renders the design previews from `file://`.
   only *reports* browser readiness; it installs nothing.
 - **Local — WSL or macOS:** no baked browser, so install one once:
   ```bash
-  cd ts/frontend
+  cd src/core/ui
   bunx playwright install chromium                # macOS
   bunx playwright install --with-deps chromium    # WSL/Linux (system libs via apt; sudo)
   ```
@@ -112,7 +112,7 @@ The loop needs Chromium and renders the design previews from `file://`.
 
 ## Files
 
-- `ts/frontend/scripts/design/{manifest,pull,screenshots,tokens,candidates,link}.ts`
+- `src/core/ui/scripts/design/{manifest,pull,screenshots,tokens,candidates,link}.ts`
 - `.claude/skills/design-sync/SKILL.md` (the `/design-sync` entry point)
-- `ts/frontend/src/preview/registry.tsx`, `src/pages/Preview.tsx` (`/preview` route)
+- `src/core/ui/src/preview/registry.tsx`, `src/pages/Preview.tsx` (`/preview` route)
 - `design/incoming/` (pulled bundle) and `design/screenshots/` (output) — both gitignored

@@ -57,7 +57,7 @@ bun run scripts/design/candidates.ts
    it isn't there yet.
 4. Start the app and shoot the pair:
    ```bash
-   task front:dev &                            # serves :5173 (component mode needs no backend)
+   task ui:dev &                            # serves :5173 (component mode needs no backend)
    bun run scripts/design/screenshots.ts <card>   # → design/screenshots/<card>/{design,app}.png
    ```
 5. **Read both PNGs** (`design/screenshots/<card>/design.png` and `app.png`), describe

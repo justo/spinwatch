@@ -5,7 +5,7 @@
 // one imperative). Everything here is fictional example data.
 //
 //   DB_PATH=./demo.db bun run scripts/seed-demo.ts    # (from src/core/server)
-//   task web:seed                                      # writes ./demo.db
+//   task server:seed                                      # writes ./demo.db
 //
 // Re-running recreates the target file from scratch. Refuses to touch the
 // production default path.

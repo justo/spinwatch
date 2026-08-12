@@ -16,9 +16,9 @@ Two containers, one shared Unix socket volume:
 └────────────────────────┬────────────────────────┘
                          │ Unix socket
 ┌────────────────────────▼────────────────────────┐
-│  web  (unprivileged)                            │
+│  core  (unprivileged)                           │
 │                                                 │
-│  • Bun / Hono — frontend + REST + SSE           │
+│  • Bun / Hono — UI + REST + SSE                 │
 │  • In-process poll loop — detects transitions,  │
 │    queries probe, writes SQLite, fans out SSE   │
 │  • SQLite — owns all persistence                │
@@ -156,7 +156,7 @@ Because it is the one route reachable without credentials (over TCP when `DEBUG_
 
 ### `GET /info`
 
-Authenticated. The bootstrap/capability handshake — what the web service needs to start attributing.
+Authenticated. The bootstrap/capability handshake — what the core service needs to start attributing.
 
 ```json
 { "watch_paths": ["/mnt/tank"], "mount_table": {"/mnt/tank": "tank"}, "monitored_devices": ["/dev/sda"], "compat": { "ok": true, "warn": false } }
@@ -164,7 +164,7 @@ Authenticated. The bootstrap/capability handshake — what the web service needs
 
 `compat` is the startup preflight verdict, and deliberately carries only booleans — host binary names, versions and command stderr live on `/diagnostics`, and the verdict is all a caller needs to decide whether to fetch that detail. `warn` marks a report that passes but is degraded, which is what tells a caller a passing verdict is still worth fetching in full. The whole block is absent on probes predating the preflight check — treat that as "no verdict", not as a failure.
 
-Served in diagnostic mode. The web poll loop stamps `probe_last_contact` from this route, so a `503` here would report the probe as unreachable exactly when it is trying to explain itself.
+Served in diagnostic mode. The core poll loop stamps `probe_last_contact` from this route, so a `503` here would report the probe as unreachable exactly when it is trying to explain itself.
 
 ### `GET /metrics`
 
@@ -254,11 +254,11 @@ Base path `/api/`. Exposed on host port (default 7070).
 | `DEVICES` | — | probe — optional comma-separated device allowlist |
 | `DEBUG_PORT` | — | probe — serve full API on this TCP port |
 | `API_KEY` | — | probe — require this key on TCP port; `/health` exempt |
-| `PROBE_SOCKET` | `/run/spinwatch/probe.sock` | web — Unix socket path; if unset, poll loop is disabled |
-| `PROBE_TCP_URL` | — | web — alternative to `PROBE_SOCKET` (e.g. `http://probe:7072`) |
-| `PROBE_API_KEY` | — | web — `X-API-Key` value for `PROBE_TCP_URL` requests |
-| `POLL_INTERVAL_SECONDS` | — | web — overrides DB `poll_interval_seconds` if set |
-| `DB_PATH` | `/data/spinwatch.db` | web |
-| `PORT` | `3000` | web |
+| `PROBE_SOCKET` | `/run/spinwatch/probe.sock` | core — Unix socket path; if unset, poll loop is disabled |
+| `PROBE_TCP_URL` | — | core — alternative to `PROBE_SOCKET` (e.g. `http://probe:7072`) |
+| `PROBE_API_KEY` | — | core — `X-API-Key` value for `PROBE_TCP_URL` requests |
+| `POLL_INTERVAL_SECONDS` | — | core — overrides DB `poll_interval_seconds` if set |
+| `DB_PATH` | `/data/spinwatch.db` | core |
+| `PORT` | `3000` | core |
 | `SPINWATCH_PORT` | `7070` | compose — host-facing port |
 | `LOG_LEVEL` | `info` | probe |

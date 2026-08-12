@@ -7,9 +7,9 @@ import { resolve } from 'node:path';
 
 // Scripts run with cwd = src/core/ui (Taskfile `dir:`). The extracted bundle
 // lives at <repo>/design/incoming. Override with SW_DESIGN_DIR if needed.
-export const DESIGN_DIR = process.env.SW_DESIGN_DIR ?? resolve(process.cwd(), '../../design/incoming');
+export const DESIGN_DIR = process.env.SW_DESIGN_DIR ?? resolve(process.cwd(), '../../../design/incoming');
 
-export const SCREENSHOTS_DIR = process.env.SW_SCREENSHOTS_DIR ?? resolve(process.cwd(), '../../design/screenshots');
+export const SCREENSHOTS_DIR = process.env.SW_SCREENSHOTS_DIR ?? resolve(process.cwd(), '../../../design/screenshots');
 
 export interface Card {
 	/** stable lookup key, e.g. "badges", "card", "colors-state" */
