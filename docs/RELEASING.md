@@ -39,7 +39,7 @@ What it does differently:
    **to `develop`**, before building. That way the released commit contains its
    own version — the git tag, the `VERSION` file, and what `/api/system` reports
    all name the same thing.
-2. Bakes that exact version into the web image, so the UI shows `0.2.0` rather
+2. Bakes that exact version into the core image, so the UI shows `0.2.0` rather
    than a commit SHA.
 3. Adds `0.2.0`, `0.2` and `0` tags to both images, alongside `latest`.
 4. Pushes the `v0.2.0` git tag, then opens a **draft** GitHub Release seeded with
@@ -63,7 +63,7 @@ the failure presents as a confusing `not found` rather than a permission error.
 
 So, after the first successful release: open each package under
 **Profile → Packages**, and set **Package settings → Change visibility → Public**.
-Do this for `probe` and `web`. It is a one-time step; later releases keep the
+Do this for `probe` and `core`. It is a one-time step; later releases keep the
 visibility already set.
 
 ## Images
@@ -71,7 +71,7 @@ visibility already set.
 Two packages:
 
 - `ghcr.io/justo/spinwatch/probe`
-- `ghcr.io/justo/spinwatch/web`
+- `ghcr.io/justo/spinwatch/core`
 
 Tags per image:
 
@@ -100,8 +100,8 @@ cancels — cancelling mid-release could advance `main` with no images behind it
 [`VERSION`](../VERSION) at the repo root is the source of truth. It changes only
 in a `release: vX.Y.Z` commit written by a versioned release — never by hand.
 
-The web service reports it via `/api/system`
-(`ts/web/src/routes/api/system.ts`), baked in at build time:
+The core service reports it via `/api/system`
+(`src/core/server/src/routes/api/system.ts`), baked in at build time:
 
 | Build | Reports | Meaning |
 | --- | --- | --- |
@@ -116,6 +116,44 @@ The web service reports it via `/api/system`
 
 See [the README](../README.md#deploying-to-truenas-scale). In short: TrueNAS pulls
 from GHCR, and you redeploy from the Apps UI to pick up a new build.
+
+### Which compose file the app actually runs
+
+A Custom App set up with `include:` runs the file at that path on the NAS, and
+`deploy.sh` overwrites that file on every deploy. So the app tracks whatever
+`infra/docker-compose.yml` says — including its `image:` lines.
+
+That matters because `infra/docker-compose.yml` is the **GHCR-facing** file:
+`pull_policy: always` against `ghcr.io/justo/spinwatch/*`. It is the right file
+for a published deployment and the wrong one for the local-build path, where
+`deploy.sh` has just `docker load`ed `spinwatch-*:latest` under different names.
+`infra/docker-compose.local.yml` exists to redirect exactly that — local tags,
+`pull_policy: never` — and `deploy.sh` ships it to the NAS, but nothing applies
+it unless the app's `include` names it. `include.path` takes a list, where the
+first entry is the base and the rest are overrides:
+
+```yaml
+include:
+  - path:
+      - <remote-dir>/docker-compose.yml
+      - <remote-dir>/docker-compose.local.yml
+name: spinwatch
+```
+
+With only the first path listed, a redeploy pulls from GHCR regardless of what
+was loaded locally — and if the image has never been published, GHCR answers
+`denied`, which is indistinguishable from the package merely being private.
+
+Two ordering traps follow, and they compound with a rename:
+
+- Renaming an image in `infra/docker-compose.yml` re-points the app at a name
+  that does not exist on GHCR yet.
+- The Release workflow only builds what is a fast-forward of `main`, so the new
+  name cannot be published until the rename has landed there.
+
+So sequence a rename as: land it → release → set the new package public. On the
+local-build path, add the `local.yml` override to the app's `include` and the
+question does not arise.
 
 ## Rolling back
 

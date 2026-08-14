@@ -13,7 +13,7 @@ yarn-error.log*
 .idea/
 research/
 # Pulled design bundles + screenshot output (repo-root workspace only — anchored
-# so it does not also ignore ts/frontend/scripts/design/, the harness source).
+# so it does not also ignore src/core/ui/scripts/design/, the harness source).
 /design/
 
 # Compiled binaries (not the cmd/ source directory)

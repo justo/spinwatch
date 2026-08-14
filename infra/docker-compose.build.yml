@@ -16,15 +16,15 @@ services:
     pull_policy: never
     build:
       context: ..
-      dockerfile: probe/Dockerfile
+      dockerfile: src/probe/Dockerfile
 
-  web:
-    image: spinwatch-web:latest
+  core:
+    image: spinwatch-core:latest
     pull_policy: never
     build:
       context: ..
-      dockerfile: ts/web/Dockerfile
+      dockerfile: src/core/Dockerfile
       args:
-        FRONTEND_BUILD_SCRIPT: build
+        UI_BUILD_SCRIPT: build
         SPINWATCH_VERSION: ${SPINWATCH_VERSION:-0.0.1}
         SPINWATCH_COMMIT: ${SPINWATCH_COMMIT:-dev}

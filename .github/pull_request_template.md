@@ -8,11 +8,11 @@
 
 ## Checklist
 
-- [ ] `gofmt -l probe/` is empty (or run `gofmt -w probe/`)
+- [ ] `gofmt -l src/probe/` is empty (or run `gofmt -w src/probe/`)
 - [ ] `task fmt:check` passes (Biome — use the pinned binary, not `bunx biome`; see CLAUDE.md)
-- [ ] `task lint` passes (go vet + frontend eslint)
-- [ ] `task build` passes (probe, hdddb, web, frontend)
-- [ ] `task test` passes (probe, hdddb, web, frontend)
+- [ ] `task lint` passes (go vet + ui eslint)
+- [ ] `task build` passes (probe, hdddb, server, ui)
+- [ ] `task test` passes (probe, hdddb, server, ui)
 - [ ] UI changes validated in the running app (not just tests)
 
 ## Anything to watch out for?

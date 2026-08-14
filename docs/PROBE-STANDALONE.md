@@ -1,6 +1,6 @@
 # Running the Probe Standalone
 
-The probe container can run in isolation — no daemon, web server, or database required. This is useful for testing drive detection and event capture directly on the NAS before deploying the full stack.
+The probe container can run in isolation — no daemon, core server, or database required. This is useful for testing drive detection and event capture directly on the NAS before deploying the full stack.
 
 ## What you get
 

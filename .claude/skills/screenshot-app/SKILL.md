@@ -1,6 +1,6 @@
 ---
 name: screenshot-app
-description: Run SpinWatch (web + frontend) against a seeded demo database in the cloud VM and capture full-page screenshots of the live app for UI validation. Use whenever a change touches the UI (frontend components, pages, CSS, or the API shape a page renders) — self-invoke it to verify the change actually renders and to attach before/after screenshots to the ticket/PR. Not for design-vs-code comparison of a single component (use design-sync for that).
+description: Run SpinWatch (server + UI) against a seeded demo database in the cloud VM and capture full-page screenshots of the live app for UI validation. Use whenever a change touches the UI (UI components, pages, CSS, or the API shape a page renders) — self-invoke it to verify the change actually renders and to attach before/after screenshots to the ticket/PR. Not for design-vs-code comparison of a single component (use design-sync for that).
 user-invocable: true
 ---
 
@@ -14,8 +14,8 @@ render and to produce screenshots for a ticket/PR.
 this way for validation — run this before opening/finishing the PR.
 
 Two moving scripts, both committed:
-- `ts/web/scripts/seed-demo.ts` — fictional data (drives, 24h history, wakes, alerts).
-- `ts/frontend/scripts/design/app-screenshot.ts` — shoots routes on a running server.
+- `src/core/server/scripts/seed-demo.ts` — fictional data (drives, 24h history, wakes, alerts).
+- `src/core/ui/scripts/design/app-screenshot.ts` — shoots routes on a running server.
 
 ## Steps
 
@@ -26,21 +26,21 @@ Run from the repo root. Background the servers and poll readiness — never
 
 ```bash
 DB="$(mktemp -d)/demo.db"
-( cd ts/web && DB_PATH="$DB" bun run scripts/seed-demo.ts )
+( cd src/core/server && DB_PATH="$DB" bun run scripts/seed-demo.ts )
 ```
 
 ### 2. Start the backend (poll loop disabled — no probe, so it won't overwrite the seed)
 
 ```bash
-( cd ts/web && DB_PATH="$DB" PORT=3000 bun run src/index.ts ) >/tmp/sw-web.log 2>&1 &
+( cd src/core/server && DB_PATH="$DB" PORT=3000 bun run src/index.ts ) >/tmp/sw-server.log 2>&1 &
 ```
 
 Wait for it: `curl -sf http://localhost:3000/api/alerts` returns JSON.
 
-### 3. Start the frontend (Vite proxies /api → :3000)
+### 3. Start the UI (Vite proxies /api → :3000)
 
 ```bash
-( cd ts/frontend && bun run dev ) >/tmp/sw-vite.log 2>&1 &
+( cd src/core/ui && bun run dev ) >/tmp/sw-vite.log 2>&1 &
 ```
 
 Wait for it: `curl -sf http://localhost:5173/` returns 200.
@@ -48,7 +48,7 @@ Wait for it: `curl -sf http://localhost:5173/` returns 200.
 ### 4. Shoot the routes you changed
 
 ```bash
-( cd ts/frontend && SW_SHOT_DIR=/tmp/sw-shots \
+( cd src/core/ui && SW_SHOT_DIR=/tmp/sw-shots \
     bun run scripts/design/app-screenshot.ts / /drives /timeline )
 ```
 
@@ -60,7 +60,7 @@ Output PNGs land in `SW_SHOT_DIR` (one per route, named by slug).
 **Read each PNG** (the Read tool renders images). This is the point — confirm the
 change rendered and nothing regressed. Runtime-only bugs (e.g. a bad zustand
 selector that infinite-loops to a blank page) surface here and nowhere else, so
-don't skip the visual check. If the page is blank/wrong, check `/tmp/sw-web.log`
+don't skip the visual check. If the page is blank/wrong, check `/tmp/sw-server.log`
 and `/tmp/sw-vite.log` and the browser console, fix, re-shoot.
 
 ### 6. Tear down

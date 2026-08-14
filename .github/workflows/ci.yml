@@ -27,11 +27,11 @@ jobs:
 
       - uses: actions/setup-go@v6
         with:
-          go-version-file: probe/go.mod
-          cache-dependency-path: probe/go.sum
+          go-version-file: src/probe/go.mod
+          cache-dependency-path: src/probe/go.sum
 
       - name: gofmt
-        working-directory: probe
+        working-directory: src/probe
         run: |
           unformatted="$(gofmt -l .)"
           if [ -n "$unformatted" ]; then
@@ -49,8 +49,8 @@ jobs:
       - name: Test
         run: task probe:test
 
-  ts:
-    name: ts (web / frontend / hdddb)
+  core:
+    name: core (server / ui / hdddb)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -65,7 +65,7 @@ jobs:
           bun-version: 1.3.11
 
       - name: Install dependencies
-        working-directory: ts
+        working-directory: src/core
         run: bun install --frozen-lockfile
 
       - name: Format check
@@ -78,19 +78,19 @@ jobs:
       - name: hdddb test
         run: task hdddb:test
 
-      # web: type-check + test
-      - name: web build
-        run: task web:build
+      # server: type-check + test
+      - name: server build
+        run: task server:build
 
-      - name: web test
-        run: task web:test
+      - name: server test
+        run: task server:test
 
-      # frontend: lint + build + test
-      - name: frontend lint
-        run: task front:lint
+      # ui: lint + build + test
+      - name: ui lint
+        run: task ui:lint
 
-      - name: frontend build
-        run: task front:build
+      - name: ui build
+        run: task ui:build
 
-      - name: frontend test
-        run: task front:test
+      - name: ui test
+        run: task ui:test
