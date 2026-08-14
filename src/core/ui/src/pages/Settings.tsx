@@ -5,6 +5,7 @@ import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Toggle } from '../components/ui/Toggle';
 import { ApiKeysCard } from '../components/ApiKeysCard';
+import { DangerZoneCard } from '../components/DangerZoneCard';
 
 type Draft = {
 	poll_interval_seconds: number;
@@ -297,6 +298,7 @@ export default function Settings() {
 			</div>
 
 			<ApiKeysCard />
+			<DangerZoneCard />
 		</div>
 	);
 }

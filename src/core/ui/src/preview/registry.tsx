@@ -11,6 +11,8 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { StatPill } from '../components/ui/StatPill';
 import { AlertList } from '../components/AlertList';
+import { DangerZoneCard } from '../components/DangerZoneCard';
+import { AuthProvider } from '../hooks/useAuth';
 import { DriveTimelinePanel } from '../components/timeline/DriveTimelinePanel';
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
@@ -498,6 +500,20 @@ function AlertsPreview() {
 	return <AlertList />;
 }
 
+// The danger zone reads auth status to decide whether its operations are
+// available. There is no backend in component mode, so AuthProvider's fetch
+// fails and it falls back to "auth on, not signed in" — which is the state the
+// card should be shot in: available, not locked.
+function DangerZonePreview() {
+	return (
+		<div style={{ width: 620 }}>
+			<AuthProvider>
+				<DangerZoneCard />
+			</AuthProvider>
+		</div>
+	);
+}
+
 export interface PreviewEntry {
 	key: string;
 	label: string;
@@ -578,5 +594,10 @@ export const registry: PreviewEntry[] = [
 		key: 'pool-expanded',
 		label: 'Pool timeline · expanded (per-disk drill-down)',
 		node: <PoolTimelinePanelPreview open={true} />,
+	},
+	{
+		key: 'danger-zone',
+		label: 'Settings · danger zone',
+		node: <DangerZonePreview />,
 	},
 ];

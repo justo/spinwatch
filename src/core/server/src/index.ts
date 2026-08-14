@@ -54,7 +54,7 @@ app.get('/health', c => c.text('ok'));
 // or API token (no-op when auth is disabled).
 app.route('/api/auth', authRoutes(auth));
 app.use('/api/*', authMiddleware(auth));
-app.route('/api', apiRoutes(db, stream, probe));
+app.route('/api', apiRoutes(db, stream, probe, auth));
 // Static SPA assets stay public so the login page itself can load; the app
 // gates its own data behind /api/auth/status.
 app.use('*', serveStatic({ root: './public' }));

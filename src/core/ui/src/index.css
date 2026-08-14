@@ -1275,6 +1275,145 @@ a:focus-visible {
 	text-align: left;
 }
 
+/* ── Danger zone ─────────────────────────────────────────────────────────────
+ * The Settings card holding the whole-database operations. It reuses the
+ * .sw-set-* row layout so it reads as part of the same page, and adds the alert
+ * hue only where it carries meaning: the card's left edge, the destructive
+ * buttons, and the modal that confirms them. */
+.sw-danger-zone .sw-card {
+	border-left: 3px solid var(--alert);
+}
+.sw-danger-intro {
+	font-size: 10px;
+	color: var(--fg-3);
+	font-family: var(--font-mono);
+	line-height: 1.5;
+	margin-bottom: 10px;
+}
+.sw-danger-locked {
+	border: 1px solid var(--alert-2);
+	border-radius: var(--r-sm);
+	background: color-mix(in oklab, var(--alert) 8%, transparent);
+	color: var(--fg-2);
+	font-size: 10px;
+	font-family: var(--font-mono);
+	line-height: 1.6;
+	padding: 8px 10px;
+	margin-bottom: 12px;
+}
+.sw-danger-row {
+	display: grid;
+	grid-template-columns: 1fr auto;
+	align-items: center;
+	gap: 16px;
+	padding: 10px 0;
+	border-bottom: 1px dashed var(--ink-3);
+}
+.sw-danger-row--last {
+	border-bottom: 0;
+}
+.sw-danger-note {
+	font-size: 10px;
+	font-family: var(--font-mono);
+	color: var(--ok);
+	padding-top: 10px;
+}
+.sw-btn--danger {
+	background: var(--alert);
+	color: var(--ink-0);
+	border: 1px solid var(--alert);
+}
+.sw-btn--danger:hover:not(:disabled) {
+	background: color-mix(in oklab, var(--alert) 80%, white);
+}
+.sw-input.sw-danger-file {
+	width: 100%;
+	box-sizing: border-box;
+	text-align: left;
+	margin-top: 12px;
+	padding: 8px;
+	cursor: pointer;
+}
+/* The browser's default file button is a light-theme control and reads as a
+ * foreign object on this surface. Restyle it to match .sw-btn--secondary. */
+.sw-danger-file::file-selector-button {
+	font-family: var(--font-mono);
+	font-size: 11px;
+	font-weight: 500;
+	background: var(--ink-2);
+	color: var(--fg-1);
+	border: var(--border-1);
+	border-radius: var(--r-sm);
+	padding: 5px 10px;
+	margin-right: 10px;
+	cursor: pointer;
+}
+.sw-danger-file::file-selector-button:hover {
+	background: var(--ink-3);
+}
+
+/* ── Modal ───────────────────────────────────────────────────────────────────
+ * Native <dialog>, so the top layer, backdrop and focus trap come from the
+ * browser. Only the surface is styled here. */
+.sw-modal {
+	/* A top-layer <dialog> centres itself via `margin: auto`, which the global
+	 * `* { margin: 0 }` reset above wipes out — without this it renders pinned to
+	 * the top-left corner. */
+	margin: auto;
+	background: var(--ink-1);
+	border: var(--border-1);
+	border-radius: var(--r-md, 6px);
+	color: var(--fg-1);
+	padding: 18px 20px;
+	width: min(460px, calc(100vw - 32px));
+	max-height: calc(100vh - 48px);
+	overflow-y: auto;
+	box-sizing: border-box;
+	box-shadow: 0 18px 50px rgb(0 0 0 / 60%);
+}
+.sw-modal::backdrop {
+	background: rgb(3 6 14 / 70%);
+}
+.sw-modal--danger {
+	border-left: 3px solid var(--alert);
+}
+.sw-modal__title {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--fg-0);
+	margin: 0 0 10px;
+	letter-spacing: 0.02em;
+}
+.sw-modal__body {
+	font-size: 11px;
+	font-family: var(--font-mono);
+	color: var(--fg-2);
+	line-height: 1.65;
+}
+.sw-modal__body p {
+	margin: 0 0 8px;
+}
+.sw-modal__body strong {
+	color: var(--fg-0);
+}
+.sw-modal__error {
+	border: 1px solid var(--alert-2);
+	border-radius: var(--r-sm);
+	background: color-mix(in oklab, var(--alert) 10%, transparent);
+	color: var(--alert);
+	font-size: 10px;
+	line-height: 1.5;
+	padding: 8px 10px;
+	margin-top: 10px;
+	overflow-wrap: anywhere;
+}
+.sw-modal__actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-top: 16px;
+}
+
 .sw-toggle {
 	position: relative;
 	width: 36px;

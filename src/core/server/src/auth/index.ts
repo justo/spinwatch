@@ -284,6 +284,12 @@ export function createLoginRateLimiter({
 	};
 }
 
+// Context key holding the authenticated principal for the current request.
+// Only set when auth is enabled — the middleware no-ops otherwise, so routes
+// that need to know *who* is acting (the maintenance endpoints, which log it)
+// must also require auth to be enabled rather than assuming this is present.
+export const PRINCIPAL_KEY = 'principal';
+
 // Hono middleware guarding everything it's mounted on. No-op when auth is
 // disabled. Login/status endpoints must be mounted BEFORE this.
 export function authMiddleware(cfg: AuthConfig) {
@@ -291,6 +297,7 @@ export function authMiddleware(cfg: AuthConfig) {
 		if (!cfg.enabled) return next();
 		const user = await authenticate(c, cfg);
 		if (!user) return c.json({ error: 'unauthorized' }, 401);
+		c.set(PRINCIPAL_KEY, user);
 		return next();
 	};
 }
