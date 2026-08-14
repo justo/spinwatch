@@ -25,6 +25,13 @@ function req(path: string, init?: RequestInit) {
 	return new Request(`http://localhost${path}`, init);
 }
 
+// Response.json() is `unknown` on the routes Hono cannot infer a body type for,
+// so every assertion goes through one narrowing helper rather than casting at
+// each call site.
+async function body(res: Response): Promise<{ ok?: boolean; error?: string }> {
+	return (await res.json()) as { ok?: boolean; error?: string };
+}
+
 async function sessionCookie(app: Hono): Promise<string> {
 	const res = await app.fetch(
 		req('/api/auth/login', {
@@ -67,7 +74,7 @@ describe('danger zone — access control', () => {
 				req(`/api/maintenance/${op}`, { method: 'POST', headers: { 'X-SpinWatch-Confirm': op } }),
 			);
 			expect(res.status).toBe(403);
-			expect((await res.json()).error).toContain('no credentials configured');
+			expect((await body(res)).error).toContain('no credentials configured');
 		}
 	});
 
@@ -137,7 +144,7 @@ describe('danger zone — import', () => {
 
 		const res = await danger(app, cookie, 'import', { body: upload(snapshot) });
 		expect(res.status).toBe(200);
-		expect((await res.json()).ok).toBe(true);
+		expect((await body(res)).ok).toBe(true);
 
 		const serials = (db.prepare('SELECT serial FROM disks').all() as { serial: string }[]).map(r => r.serial);
 		expect(serials).toEqual(['SERIAL123']);
@@ -165,7 +172,7 @@ describe('danger zone — import', () => {
 		const cookie = await sessionCookie(app);
 		const res = await danger(app, cookie, 'import', { body: upload(new TextEncoder().encode('not a database')) });
 		expect(res.status).toBe(400);
-		expect((await res.json()).error).toContain('not a SQLite database');
+		expect((await body(res)).error).toContain('not a SQLite database');
 	});
 
 	test('rejects a SQLite file that is not a SpinWatch database', async () => {
@@ -182,7 +189,7 @@ describe('danger zone — import', () => {
 
 		const res = await danger(app, cookie, 'import', { body: upload(bytes) });
 		expect(res.status).toBe(400);
-		expect((await res.json()).error).toContain('not a SpinWatch database');
+		expect((await body(res)).error).toContain('not a SpinWatch database');
 	});
 
 	test('rejects an empty upload and a missing file field', async () => {
@@ -194,7 +201,7 @@ describe('danger zone — import', () => {
 
 		const res = await danger(app, cookie, 'import', { body: new FormData() });
 		expect(res.status).toBe(400);
-		expect((await res.json()).error).toContain('no file uploaded');
+		expect((await body(res)).error).toContain('no file uploaded');
 	});
 
 	test('leaves the database intact when the payload is rejected', async () => {
@@ -218,7 +225,7 @@ describe('danger zone — reset', () => {
 
 		const res = await danger(app, cookie, 'reset');
 		expect(res.status).toBe(200);
-		expect((await res.json()).ok).toBe(true);
+		expect((await body(res)).ok).toBe(true);
 
 		expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(0);
 		expect((db.prepare('SELECT COUNT(*) AS n FROM pool_memberships').get() as { n: number }).n).toBe(0);

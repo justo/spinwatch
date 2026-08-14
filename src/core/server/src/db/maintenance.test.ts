@@ -243,8 +243,8 @@ describe('resetDatabase', () => {
 		// would silently disable referential integrity for the process lifetime.
 		const db = openAt();
 		resetDatabase(db);
-		const [{ foreign_keys: on }] = db.prepare('PRAGMA foreign_keys').all() as { foreign_keys: number }[];
-		expect(on).toBe(1);
+		const rows = db.prepare('PRAGMA foreign_keys').all() as { foreign_keys: number }[];
+		expect(rows[0]?.foreign_keys).toBe(1);
 	});
 
 	test('leaves a reset database at the current schema version', () => {
