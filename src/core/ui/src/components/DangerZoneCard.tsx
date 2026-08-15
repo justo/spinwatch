@@ -62,9 +62,7 @@ export function DangerZoneCard() {
 	function confirmExport() {
 		return run(async () => {
 			const blob = await api.exportDatabase();
-			// Hand the snapshot to the browser as a download. The object URL is
-			// revoked immediately after the click — the blob is already committed to
-			// the download by then.
+			// Hand the snapshot to the browser as a download.
 			const url = URL.createObjectURL(blob);
 			const a = document.createElement('a');
 			a.href = url;
@@ -72,7 +70,11 @@ export function DangerZoneCard() {
 			document.body.appendChild(a);
 			a.click();
 			a.remove();
-			URL.revokeObjectURL(url);
+			// Revoked on a later task, not inline: the click only *queues* the
+			// download, and Firefox and Safari resolve the URL after the current
+			// task finishes — revoking synchronously can cancel the download while
+			// this code cheerfully reports success.
+			setTimeout(() => URL.revokeObjectURL(url), 60_000);
 			return 'Backup downloaded.';
 		});
 	}

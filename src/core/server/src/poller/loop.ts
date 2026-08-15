@@ -100,6 +100,13 @@ export type PollerOptions = {
 export type PollerHandle = {
 	stop: () => Promise<void>;
 	started: Promise<void>; // resolves once the probe is ready and the first tick completes
+	// Opens a fresh coverage session, abandoning the one this loop was holding.
+	// Called after the danger zone replaces or resets the database: the cached
+	// sessionId refers to a `daemon_sessions` row that a reset has deleted (the
+	// heartbeat then updates nothing, and the timeline shows a permanent gap) or
+	// that an import has replaced with unrelated history (the heartbeat then
+	// drags a months-old session's coverage into the present).
+	renewSession: () => void;
 };
 
 export function startPoller(opts: PollerOptions): PollerHandle {
@@ -756,7 +763,19 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 	};
 
-	return { stop, started };
+	// Deliberately does NOT endSession() the old id: after a reset that row no
+	// longer exists, and after an import it belongs to restored history that this
+	// process never observed. Dropping the reference is the whole point.
+	const renewSession = () => {
+		if (sessionId === null) return; // loop hasn't opened one yet; it will
+		try {
+			sessionId = startSession(opts.db);
+		} catch (err) {
+			log.warn(`could not open a new coverage session after a database change: ${err}`);
+		}
+	};
+
+	return { stop, started, renewSession };
 }
 
 // waitForProbe polls /health until it succeeds, using exponential backoff

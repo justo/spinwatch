@@ -93,8 +93,12 @@ export function backupDatabase(db: Database, reason: string): BackupInfo | null 
 	const backupDir = join(dir, 'backups');
 	mkdirSync(backupDir, { recursive: true });
 
+	// Timestamp BEFORE reason, so a lexicographic sort is a chronological one.
+	// With the reason first, every `pre-import` sorted ahead of every
+	// `pre-reset` regardless of age, and the prune below would delete the copy
+	// it had just written while keeping five stale ones.
 	const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-	const path = join(backupDir, `spinwatch-${reason}-${stamp}.db`);
+	const path = join(backupDir, `spinwatch-${stamp}-${reason}.db`);
 	const bytes = snapshotTo(db, path);
 
 	// Prune oldest-first, but only our own auto-backups — an operator's manually

@@ -74,6 +74,30 @@ describe('backupDatabase', () => {
 		expect(kept.length).toBe(5);
 	});
 
+	test('prunes by age, not by reason — a mixed ring keeps the newest five', () => {
+		// Regression: the filename used to be spinwatch-<reason>-<stamp>, so a
+		// lexicographic sort grouped by reason first. Every `pre-import` sorted
+		// ahead of every `pre-reset`, and an import would delete the safety copy
+		// it had just taken while keeping five older ones.
+		const db = openAt();
+		const written: string[] = [];
+		for (let i = 0; i < 4; i++) written.push(backupDatabase(db, 'pre-reset')!.path);
+		for (let i = 0; i < 4; i++) written.push(backupDatabase(db, 'pre-import')!.path);
+
+		const kept = readdirSync(join(dir, 'backups'))
+			.filter(f => f.endsWith('.db'))
+			.sort();
+		expect(kept.length).toBe(5);
+
+		// The five survivors must be the five most recently written, whatever
+		// their reason — so the last import's own backup is still there.
+		const expected = written
+			.slice(-5)
+			.map(p => p.split('/').pop()!)
+			.sort();
+		expect(kept).toEqual(expected);
+	});
+
 	test('leaves files it did not create alone when pruning', () => {
 		const db = openAt();
 		const backups = join(dir, 'backups');
@@ -188,6 +212,19 @@ describe('importDatabase', () => {
 		old.close();
 
 		expect(() => importDatabase(db, out)).not.toThrow();
+	});
+
+	test('a rejected payload is caught by inspection before a backup slot is spent', () => {
+		// The route validates before calling backupDatabase, so a run of bad
+		// uploads cannot rotate every real recovery point out of the five-deep
+		// ring while the database itself never changes. This pins the check that
+		// ordering relies on.
+		const db = openAt();
+		const path = join(dir, 'garbage.db');
+		writeFileSync(path, 'not a database');
+
+		expect(inspectBackupFile(path).ok).toBe(false);
+		expect(existsSync(join(dir, 'backups'))).toBe(false);
 	});
 
 	test('rolls back and leaves the live database untouched on a bad payload', () => {

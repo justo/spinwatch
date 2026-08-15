@@ -19,6 +19,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	vi.useRealTimers();
 	vi.restoreAllMocks();
 });
 
@@ -97,6 +98,9 @@ describe('DangerZoneCard — confirming runs the operation', () => {
 	});
 
 	test('confirming an export downloads the snapshot', async () => {
+		// shouldAdvanceTime keeps userEvent's own waits working while still
+		// letting the test jump forward to the deferred revoke.
+		vi.useFakeTimers({ shouldAdvanceTime: true });
 		const blob = new Blob(['SQLite format 3\0'], { type: 'application/vnd.sqlite3' });
 		vi.spyOn(api, 'exportDatabase').mockResolvedValue(blob);
 		// jsdom/happy-dom have no object-URL implementation to speak of.
@@ -109,9 +113,14 @@ describe('DangerZoneCard — confirming runs the operation', () => {
 
 		await waitFor(() => expect(api.exportDatabase).toHaveBeenCalledTimes(1));
 		expect(URL.createObjectURL).toHaveBeenCalledWith(blob);
-		// The URL is released once the click has been dispatched.
-		expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:snapshot');
 		await waitFor(() => expect(screen.getByText('Backup downloaded.')).toBeTruthy());
+
+		// Must NOT be revoked inline: a.click() only queues the download, and
+		// some browsers resolve the blob URL on a later task. Revoking
+		// synchronously cancels the download while the UI claims it succeeded.
+		expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+		vi.advanceTimersByTime(60_000);
+		expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:snapshot');
 	});
 
 	test('import stays disabled until a file is chosen', async () => {

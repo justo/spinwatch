@@ -10,15 +10,22 @@ import { registerDisk } from '../../db';
 const CREDS = { AUTH_USERNAME: 'admin', AUTH_PASSWORD: 'hunter2', AUTH_SECRET: 'test-secret' };
 
 // Mirrors index.ts: public auth routes, the guard, then the API with the auth
-// config threaded through so the maintenance routes can see it.
+// config threaded through so the maintenance routes can see it. `replaced`
+// stands in for the poll loop's renewSession hook.
 async function makeApp(env: Record<string, string> = CREDS) {
 	const db = openMemoryDb();
 	const cfg: AuthConfig = await initAuth(env as NodeJS.ProcessEnv);
+	const replaced: { count: number } = { count: 0 };
 	const app = new Hono();
 	app.route('/api/auth', authRoutes(cfg));
 	app.use('/api/*', authMiddleware(cfg));
-	app.route('/api', apiRoutes(db, new EventStream(), null, cfg));
-	return { app, db, cfg };
+	app.route(
+		'/api',
+		apiRoutes(db, new EventStream(), null, cfg, () => {
+			replaced.count++;
+		}),
+	);
+	return { app, db, cfg, replaced };
 }
 
 function req(path: string, init?: RequestInit) {
@@ -212,6 +219,48 @@ describe('danger zone — import', () => {
 		await danger(app, cookie, 'import', { body: upload(new TextEncoder().encode('garbage')) });
 
 		expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
+	});
+});
+
+describe('danger zone — the poll loop is told the database changed', () => {
+	// The loop caches a daemon_sessions id from boot. A reset deletes that row
+	// (its heartbeat then updates nothing, leaving a permanent coverage gap) and
+	// an import replaces it with unrelated history (the heartbeat then drags an
+	// old session's coverage into the present). Both need the loop notified.
+	function upload(bytes: Uint8Array): FormData {
+		const form = new FormData();
+		form.set('file', new File([bytes], 'backup.db', { type: 'application/vnd.sqlite3' }));
+		return form;
+	}
+
+	test('reset notifies', async () => {
+		const { app, replaced } = await makeApp();
+		const cookie = await sessionCookie(app);
+		await danger(app, cookie, 'reset');
+		expect(replaced.count).toBe(1);
+	});
+
+	test('import notifies', async () => {
+		const { app, replaced } = await makeApp();
+		const cookie = await sessionCookie(app);
+		const snapshot = new Uint8Array(await (await danger(app, cookie, 'export')).arrayBuffer());
+
+		await danger(app, cookie, 'import', { body: upload(snapshot) });
+		expect(replaced.count).toBe(1);
+	});
+
+	test('export does not notify — it changes nothing', async () => {
+		const { app, replaced } = await makeApp();
+		const cookie = await sessionCookie(app);
+		await danger(app, cookie, 'export');
+		expect(replaced.count).toBe(0);
+	});
+
+	test('a rejected import does not notify', async () => {
+		const { app, replaced } = await makeApp();
+		const cookie = await sessionCookie(app);
+		await danger(app, cookie, 'import', { body: upload(new TextEncoder().encode('not a database')) });
+		expect(replaced.count).toBe(0);
 	});
 });
 

@@ -27,7 +27,13 @@ import { maintenanceRoutes } from './maintenance';
 // `auth` is optional so tests can mount the router without an auth config; the
 // maintenance (danger zone) routes refuse to run without one, which is the
 // intended behaviour rather than a gap — see routes/api/maintenance.ts.
-export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient | null, auth?: AuthConfig) {
+export function apiRoutes(
+	db: Database,
+	stream: EventStream,
+	probe?: ProbeClient | null,
+	auth?: AuthConfig,
+	onDatabaseReplaced?: () => void,
+) {
 	const app = new Hono();
 
 	app.onError(apiErrorHandler);
@@ -46,7 +52,7 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
 	app.route('/', alertsRoutes(db, stream));
 	app.route('/', knowledgeRoutes(db));
 	app.route('/', identitiesRoutes(db));
-	app.route('/', maintenanceRoutes(db, auth));
+	app.route('/', maintenanceRoutes(db, auth, onDatabaseReplaced));
 
 	return app;
 }

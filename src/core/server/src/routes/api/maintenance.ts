@@ -42,7 +42,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AuthConfig } from '../../auth';
 import { PRINCIPAL_KEY } from '../../auth';
-import { backupDatabase, importDatabase, looksLikeSqlite, resetDatabase, snapshotTo } from '../../db/maintenance';
+import {
+	backupDatabase,
+	importDatabase,
+	inspectBackupFile,
+	looksLikeSqlite,
+	resetDatabase,
+	snapshotTo,
+} from '../../db/maintenance';
 
 const CONFIRM_HEADER = 'x-spinwatch-confirm';
 
@@ -105,8 +112,21 @@ function guard(c: Context, auth: AuthConfig | undefined, operation: string): Res
 
 const BUSY = { error: 'another database maintenance operation is already running' };
 
-export function maintenanceRoutes(db: Database, auth?: AuthConfig) {
+// `onDatabaseReplaced` lets the poll loop drop state it cached from the old
+// database — currently its `daemon_sessions` id. Optional so tests and
+// probe-less deployments can mount the routes without a loop to notify.
+export function maintenanceRoutes(db: Database, auth?: AuthConfig, onDatabaseReplaced?: () => void) {
 	const app = new Hono();
+
+	// Never let a bookkeeping failure fail the operation itself: by the time this
+	// runs the import or reset has already committed.
+	function notifyReplaced(): void {
+		try {
+			onDatabaseReplaced?.();
+		} catch (err) {
+			console.error('post-maintenance poller notification failed:', err);
+		}
+	}
 
 	// Hands back a consistent snapshot of the whole database. The response body
 	// contains everything the DB holds — including API-key hashes and the
@@ -116,11 +136,18 @@ export function maintenanceRoutes(db: Database, auth?: AuthConfig) {
 		if (blocked) return blocked;
 
 		const path = tempPath('export');
-		const result = await exclusive(async () => {
-			const bytes = snapshotTo(db, path);
-			return { bytes, body: await Bun.file(path).arrayBuffer() };
-		});
-		discard(path);
+		let result: { bytes: number; body: ArrayBuffer } | null;
+		try {
+			result = await exclusive(async () => {
+				const bytes = snapshotTo(db, path);
+				return { bytes, body: await Bun.file(path).arrayBuffer() };
+			});
+		} finally {
+			// In a finally, not after the await: a throw from VACUUM INTO (disk
+			// full, permissions) would otherwise leave a partial copy of the whole
+			// database — key hashes and the signing secret included — in tmpdir.
+			discard(path);
+		}
 		if (!result) return c.json(BUSY, 409);
 
 		audit('export', c, { bytes: result.bytes });
@@ -141,6 +168,13 @@ export function maintenanceRoutes(db: Database, auth?: AuthConfig) {
 	app.post('/maintenance/import', async c => {
 		const blocked = guard(c, auth, 'import');
 		if (blocked) return blocked;
+
+		// Checked BEFORE formData() parses, which buffers the whole body — a
+		// post-parse check bounds what we keep, not what we allocate.
+		const declared = Number(c.req.header('content-length') ?? '0');
+		if (Number.isFinite(declared) && declared > MAX_IMPORT_BYTES) {
+			return c.json({ error: `file is larger than the ${MAX_IMPORT_BYTES / 1024 / 1024} MB import limit` }, 413);
+		}
 
 		let form: FormData;
 		try {
@@ -165,11 +199,19 @@ export function maintenanceRoutes(db: Database, auth?: AuthConfig) {
 			await Bun.write(path, bytes);
 
 			const result = await exclusive(async () => {
+				// Validate BEFORE taking the safety copy. The backup ring holds five
+				// entries; backing up first meant five rejected uploads in a row
+				// would rotate out every real recovery point without a single byte
+				// of the database ever changing.
+				const inspection = inspectBackupFile(path);
+				if (!inspection.ok) throw new Error(inspection.reason);
+
 				const backup = backupDatabase(db, 'pre-import');
 				const imported = importDatabase(db, path);
 				return { backup, imported };
 			});
 			if (!result) return c.json(BUSY, 409);
+			notifyReplaced();
 
 			audit('import', c, {
 				sourceBytes: file.size,
@@ -209,6 +251,7 @@ export function maintenanceRoutes(db: Database, auth?: AuthConfig) {
 			return { backup, reset };
 		});
 		if (!result) return c.json(BUSY, 409);
+		notifyReplaced();
 
 		audit('reset', c, {
 			tablesCleared: result.reset.tablesCleared,

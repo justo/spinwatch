@@ -8,7 +8,7 @@ import { verifyApiKey } from './db/queries/apiKeys';
 import { getOrCreateSessionSecret } from './db/queries/authState';
 import { EventStream } from './stream';
 import { probeClientFromEnv } from './poller/probe-client';
-import { startPoller } from './poller/loop';
+import { startPoller, type PollerHandle } from './poller/loop';
 import { runKbBackfillOnBoot } from './poller/attribution/knowledge/backfill';
 
 const db = openDb(process.env.DB_PATH ?? '/data/spinwatch.db');
@@ -21,6 +21,9 @@ const stream = new EventStream();
 runKbBackfillOnBoot(db, { info: (msg, fields) => console.log(msg, fields ?? '') });
 
 const probe = probeClientFromEnv();
+// Hoisted so the API can notify the loop when the danger zone replaces the
+// database underneath it; null when there's no probe and no loop to notify.
+let poller: PollerHandle | null = null;
 if (probe) {
 	const overrideRaw = process.env.POLL_INTERVAL_SECONDS;
 	const override = overrideRaw ? parseInt(overrideRaw, 10) : 0;
@@ -36,6 +39,7 @@ if (probe) {
 	};
 	process.on('SIGTERM', shutdown);
 	process.on('SIGINT', shutdown);
+	poller = handle;
 	console.log(`spinwatch-core poller wired to probe: ${probe.describe()}`);
 } else {
 	console.warn('PROBE_SOCKET / PROBE_TCP_URL not set — poll loop disabled (read-only mode)');
@@ -54,7 +58,10 @@ app.get('/health', c => c.text('ok'));
 // or API token (no-op when auth is disabled).
 app.route('/api/auth', authRoutes(auth));
 app.use('/api/*', authMiddleware(auth));
-app.route('/api', apiRoutes(db, stream, probe, auth));
+app.route(
+	'/api',
+	apiRoutes(db, stream, probe, auth, () => poller?.renewSession()),
+);
 // Static SPA assets stay public so the login page itself can load; the app
 // gates its own data behind /api/auth/status.
 app.use('*', serveStatic({ root: './public' }));

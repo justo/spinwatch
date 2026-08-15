@@ -89,8 +89,10 @@ API does not:
 - **One at a time.** Concurrent calls get **409** — two interleaved imports would
   merge two payloads into one database.
 - **A safety copy first.** Import and reset snapshot the current database to
-  `<data-dir>/backups/spinwatch-pre-{import,reset}-<timestamp>.db` before
-  touching anything, keeping the five most recent.
+  `<data-dir>/backups/spinwatch-<timestamp>-pre-{import,reset}.db` before
+  touching anything, keeping the five most recent. An upload that fails
+  validation is rejected *before* a backup is taken, so a run of bad files
+  can't rotate the real recovery points out of that ring.
 
 ### What survives, and why
 
