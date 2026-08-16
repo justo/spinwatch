@@ -200,7 +200,9 @@ export default function Events() {
 									<th>Waker / Container</th>
 									<th>Container ID</th>
 									<th>Pool</th>
-									<th>I/O</th>
+									{/* "File events" rather than "I/O": the cell counts fanotify events
+									    (coalesced to one per pid/path/op per second), not bytes moved. */}
+									<th>File events</th>
 									<th>Confidence</th>
 								</tr>
 							</thead>
