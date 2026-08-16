@@ -208,11 +208,14 @@ function Activity({ detail, hour12 }: { detail: IdentityDetail; hour12: boolean 
 				</div>
 				<div>
 					<b>{activity.reads.toLocaleString()}</b>
-					<span>reads</span>
+					{/* "read events", not "reads": these count fanotify events, which the
+					    probe coalesces to one per (pid, path, op) per second. Naming the
+					    unit stops the figure being read as bytes or as a file count. */}
+					<span>read events</span>
 				</div>
 				<div>
 					<b>{activity.writes.toLocaleString()}</b>
-					<span>writes</span>
+					<span>write events</span>
 				</div>
 			</div>
 			{/* Totals are over all retained history, not the caller's timeline
