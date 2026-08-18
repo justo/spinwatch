@@ -17,6 +17,14 @@ const (
 	Scrub    Kind = "scrub"
 	Resilver Kind = "resilver"
 	Trim     Kind = "trim"
+	// Rebuild is a *sequential* resilver (`zpool replace -s`, and how dRAID
+	// rebuilds). zpool reports it separately from a healing resilver, and the
+	// two have different IO shapes, so they are not collapsed here.
+	Rebuild Kind = "rebuild"
+	// Initialize is `zpool initialize` writing to unallocated space.
+	Initialize Kind = "initialize"
+	// Expand is raidz expansion (OpenZFS 2.3+, which is the probe's floor).
+	Expand Kind = "expand"
 )
 
 // Activity is a single observation that a maintenance task was running on a pool

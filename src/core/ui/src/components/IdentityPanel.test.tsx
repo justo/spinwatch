@@ -226,7 +226,7 @@ describe('IdentityPanel', () => {
 
 		await userEvent.click(screen.getByLabelText('Close'));
 		expect(screen.getByTestId('identity-panel')).not.toHaveClass('is-open');
-		expect(useStore.getState().selectedIdentity).toBeNull();
+		expect(useStore.getState().selectedDetail).toBeNull();
 	});
 
 	test('Escape dismisses it', async () => {
@@ -236,7 +236,7 @@ describe('IdentityPanel', () => {
 		await waitFor(() => expect(screen.getByTestId('identity-panel')).toHaveClass('is-open'));
 
 		await userEvent.keyboard('{Escape}');
-		await waitFor(() => expect(useStore.getState().selectedIdentity).toBeNull());
+		await waitFor(() => expect(useStore.getState().selectedDetail).toBeNull());
 	});
 
 	test('a failed load says so rather than spinning forever', async () => {

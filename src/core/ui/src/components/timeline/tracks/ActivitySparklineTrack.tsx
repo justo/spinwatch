@@ -1,5 +1,6 @@
 import { memo, useMemo } from 'react';
-import type { TimelineProcessEvent } from '@spinwatch/shared';
+import { isMaintenanceBar } from '@spinwatch/shared';
+import type { TimelineBar } from '@spinwatch/shared';
 import { sparkBars } from '../lib/sparkline';
 import type { TrackRenderProps } from './TrackDefinition';
 
@@ -8,8 +9,13 @@ export const SPARKLINE_HEIGHT = 16;
 // Compact IO-activity intensity row. Base geometry only: bars are memoized on
 // [data, window, width] so it never re-renders on hover (design §1.1). Intensity
 // is pool-grained session concurrency from `selectActivity(pool)`.
-function ActivitySparklineTrackImpl({ data, scale, window, now }: TrackRenderProps<TimelineProcessEvent[]>) {
-	const bars = useMemo(() => sparkBars(data, window, scale.width, now), [data, window, scale.width, now]);
+// The sparkline measures IO volume, so maintenance is excluded: a scrub has no
+// read/write counts to contribute and would only flatten the curve it sits under.
+function ActivitySparklineTrackImpl({ data, scale, window, now }: TrackRenderProps<TimelineBar[]>) {
+	// Memoized rather than filtered inline: sparkBars is memoized on its input,
+	// and a fresh array each render would defeat that.
+	const sessions = useMemo(() => data.filter(d => !isMaintenanceBar(d)), [data]);
+	const bars = useMemo(() => sparkBars(sessions, window, scale.width, now), [sessions, window, scale.width, now]);
 
 	return (
 		<div

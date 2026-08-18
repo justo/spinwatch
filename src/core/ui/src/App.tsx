@@ -20,7 +20,7 @@ import Logs from './pages/Logs';
 import { ProbeDiagnostics, ProbeDiagnosticsBanner, useProbeCompat } from './components/ProbeDiagnostics';
 import { IdentityPanel } from './components/IdentityPanel';
 import { TimelineInteractionProvider, type TimelineEvent } from './components/timeline/hooks/useTimelineInteractions';
-import { identityFromDatum } from './components/timeline/lib/processSelection';
+import { identityFromDatum, maintenanceFromDatum } from './components/timeline/lib/processSelection';
 
 // The banner is redundant wherever the full report is already on screen — the
 // dashboard (taken over) and System (its permanent home) — so it shows
@@ -61,6 +61,18 @@ function AuthenticatedApp() {
 	// only one of those is a timeline at all.
 	const onTimelineEvent = useCallback((ev: TimelineEvent) => {
 		if (ev.trackId !== 'process') return;
+		// Maintenance first: it has no identity, so identityFromDatum would return
+		// null and the bar would sit inert — which is what #210 set out to fix.
+		const span = maintenanceFromDatum(ev.datum);
+		if (span) {
+			useStore.getState().openMaintenance({
+				pool: span.pool,
+				operation: span.operation,
+				startedAt: span.startedAt,
+				endedAt: span.endedAt,
+			});
+			return;
+		}
 		const identityId = identityFromDatum(ev.datum);
 		if (identityId !== null) useStore.getState().openIdentity(identityId);
 	}, []);

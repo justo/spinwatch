@@ -1,7 +1,20 @@
 import type { StateCreator } from 'zustand';
-import { api, type ActivitySession, type Coverage, type DiskState, type WakeEvent } from '../api';
+import {
+	api,
+	type ActivitySession,
+	type Coverage,
+	type DiskState,
+	type MaintenanceSpanDTO,
+	type WakeEvent,
+} from '../api';
 import { WINDOW_SECONDS } from '../lib/powerStates';
-import type { TimelineSegment, TimelineWakeEvent, TimelineProcessEvent } from '@spinwatch/shared';
+import type {
+	TimelineSegment,
+	TimelineWakeEvent,
+	TimelineProcessEvent,
+	TimelineBar,
+	TimelineMaintenanceEvent,
+} from '@spinwatch/shared';
 import { appendLiveSegment, buildSegments, rawToTimelineState } from '../components/timeline/lib/segments';
 import type { TimeWindow } from '../components/timeline/lib/timeWindow';
 import type { NowMarkerStyle } from '../components/timeline/NowMarker';
@@ -81,6 +94,21 @@ function toWakeEvent(e: WakeEvent): TimelineWakeEvent {
 }
 
 // Continuous IO session (#84) → timeline-facing process bar (epoch ms).
+// A maintenance span as a track bar (#210). Seconds → ms, and `open` is derived
+// from a null end exactly as it is for a live IO session, so both kinds of bar
+// answer "is this still running" the same way.
+function toTimelineMaintenanceEvent(m: MaintenanceSpanDTO): TimelineMaintenanceEvent {
+	return {
+		kind: 'maintenance',
+		id: m.id,
+		pool: m.pool,
+		operation: m.kind,
+		startedAt: m.started_at * 1000,
+		endedAt: m.ended_at === null ? null : m.ended_at * 1000,
+		open: m.ended_at === null,
+	};
+}
+
 function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 	return {
 		id: s.id,
@@ -126,7 +154,11 @@ export type TimelineSlice = {
 	views: Record<string, ViewState>;
 	setView: (group: string, patch: Partial<ViewState>) => void;
 	history: Record<string, { segments: TimelineSegment[]; wakeEvents: TimelineWakeEvent[] }>;
-	activityByPool: Record<string, TimelineProcessEvent[]>;
+	// Bars for the process track, per pool: continuous IO sessions and ZFS
+	// maintenance spans merged at fetch time (#210). Merged here, not in the
+	// selector — a selector that built the union per call would mint a new array
+	// every render and loop forever.
+	activityByPool: Record<string, TimelineBar[]>;
 	/**
 	 * The instant the timeline data currently in the store describes. Panels render
 	 * their now-marker here rather than at a free-running `Date.now()`.
@@ -210,11 +242,13 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 
 			let coverage: Coverage[];
 			let activity: ActivitySession[][];
+			let maintenance: MaintenanceSpanDTO[][];
 			let perDrive: { states: DiskState[]; events: WakeEvent[] }[];
 			try {
-				[coverage, activity, perDrive] = await Promise.all([
+				[coverage, activity, maintenance, perDrive] = await Promise.all([
 					api.getCoverage({ from, to }, signal),
 					Promise.all(pools.map(p => api.getActivity({ pool: p, from, to }, signal))),
+					Promise.all(pools.map(p => api.getMaintenance({ pool: p, from, to }, signal))),
 					Promise.all(
 						drives.map(async d => {
 							const [states, events] = await Promise.all([
@@ -246,7 +280,10 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 			});
 			const activityByPool: TimelineSlice['activityByPool'] = {};
 			pools.forEach((p, i) => {
-				activityByPool[p] = (activity[i] ?? []).map(toTimelineProcessEvent);
+				activityByPool[p] = [
+					...(maintenance[i] ?? []).map(toTimelineMaintenanceEvent),
+					...(activity[i] ?? []).map(toTimelineProcessEvent),
+				];
 			});
 
 			// One commit for the whole page: every panel's bars and the now-marker move

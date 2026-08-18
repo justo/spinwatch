@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, type IdentityDetail } from '../api';
-import { useStore, selectSelectedIdentity } from '../store';
+import { useStore, selectSelectedDetail } from '../store';
+import type { MaintenanceSelection } from '../store/identitySlice';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
-import { containerIdentityLabel } from '@spinwatch/shared';
+import { containerIdentityLabel, maintenanceLabel } from '@spinwatch/shared';
+import { fmtDur } from './timeline/lib/format';
 
 // Identity detail panel (#171) — the surface for everything SpinWatch captures
 // about one process and everything the knowledge base knows about it.
@@ -299,8 +301,44 @@ function Body({ detail, siblingCount, hour12 }: { detail: IdentityDetail; siblin
 	);
 }
 
+// The maintenance variant (#210). No Recognition section — there is nothing to
+// recognise — and no Provenance, since a span is never re-attributed. What is
+// left is what a reader actually wants: which pool, which operation, when, and
+// for how long.
+function MaintenanceBody({ sel, hour12 }: { sel: MaintenanceSelection; hour12: boolean }) {
+	const running = sel.endedAt === null;
+	const end = sel.endedAt ?? Date.now();
+	return (
+		<>
+			<div className="sw-drawer-note" data-testid="maintenance-note">
+				ZFS maintenance runs inside the kernel: it has no process, no command line and touches no files, so it cannot be
+				attributed the way an application can. What is known is when it ran.
+			</div>
+			<Section title="FACTS">
+				<Field label="operation" mono>
+					{maintenanceLabel(sel.operation)}
+				</Field>
+				<Field label="pool" mono>
+					{sel.pool}
+				</Field>
+				<Field label="started">{fmtDatetime(Math.floor(sel.startedAt / 1000), hour12)}</Field>
+				<Field label="ended">
+					{running ? (
+						<span style={{ color: 'var(--ok)' }}>still running</span>
+					) : (
+						fmtDatetime(Math.floor(end / 1000), hour12)
+					)}
+				</Field>
+				<Field label="duration" mono>
+					{fmtDur(Math.max(0, end - sel.startedAt))}
+				</Field>
+			</Section>
+		</>
+	);
+}
+
 export function IdentityPanel() {
-	const selection = useStore(selectSelectedIdentity);
+	const selection = useStore(selectSelectedDetail);
 	const closeIdentity = useStore(s => s.closeIdentity);
 	const { hour12 } = useTimeFormat();
 	const [detail, setDetail] = useState<IdentityDetail | null>(null);
@@ -311,7 +349,8 @@ export function IdentityPanel() {
 	const returnFocusTo = useRef<HTMLElement | null>(null);
 
 	const open = selection !== null;
-	const id = selection?.id ?? null;
+	const id = selection?.kind === 'identity' ? selection.id : null;
+	const maintenance = selection?.kind === 'maintenance' ? selection : null;
 
 	// Escape closes, matching every other dismissible surface in the app. Bound
 	// only while open so a closed panel costs nothing.
@@ -358,11 +397,14 @@ export function IdentityPanel() {
 		};
 	}, [id]);
 
-	const title = detail?.identity.process || detail?.identity.raw_process || 'Process';
+	const title = maintenance
+		? `ZFS ${maintenanceLabel(maintenance.operation)}`
+		: detail?.identity.process || detail?.identity.raw_process || 'Process';
 	// The captured comm is only worth a subtitle when the knowledge base renamed
 	// the identity — "smbd (smbd)" helps nobody.
-	const comm =
-		detail && detail.identity.raw_process && detail.identity.raw_process !== detail.identity.process
+	const comm = maintenance
+		? maintenance.pool
+		: detail && detail.identity.raw_process && detail.identity.raw_process !== detail.identity.process
 			? detail.identity.raw_process
 			: null;
 
@@ -374,7 +416,7 @@ export function IdentityPanel() {
 				className={'sw-drawer' + (open ? ' is-open' : '')}
 				data-testid="identity-panel"
 				role="dialog"
-				aria-label="Process detail"
+				aria-label={maintenance ? 'Maintenance detail' : 'Process detail'}
 				aria-hidden={!open}
 				// Focusable as a target for the open, not as a tab stop of its own.
 				tabIndex={-1}
@@ -394,12 +436,18 @@ export function IdentityPanel() {
 				</header>
 
 				<div className="sw-drawer-body">
-					{!open ? null : failed ? (
+					{!open ? null : maintenance ? (
+						<MaintenanceBody sel={maintenance} hour12={hour12} />
+					) : failed ? (
 						<p className="sw-drawer-prose sw-drawer-empty">Could not load this process.</p>
 					) : detail === null ? (
 						<p className="sw-drawer-prose sw-drawer-empty">Loading…</p>
 					) : (
-						<Body detail={detail} siblingCount={selection.siblingCount} hour12={hour12} />
+						<Body
+							detail={detail}
+							siblingCount={selection.kind === 'identity' ? selection.siblingCount : 1}
+							hour12={hour12}
+						/>
 					)}
 				</div>
 			</aside>

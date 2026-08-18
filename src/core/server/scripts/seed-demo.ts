@@ -56,6 +56,21 @@ const disks: { device: string; label: string; pool: string | null; model: string
 ];
 for (const d of disks) registerDisk(db, { ...d, serial: d.label });
 
+// A finished resilver and a running scrub on `tank`, so the demo shows what
+// #210 exists for: hours of drives spinning with no process behind it. The
+// resilver is closed; the scrub is still going, which is the case that most
+// needs to be visible.
+db.prepare('INSERT INTO maintenance_spans (pool, kind, started_at, ended_at, last_seen_at) VALUES (?, ?, ?, ?, ?)').run(
+	'tank',
+	'resilver',
+	now - 20 * H,
+	now - 14 * H,
+	now - 14 * H,
+);
+db.prepare(
+	'INSERT INTO maintenance_spans (pool, kind, started_at, ended_at, last_seen_at) VALUES (?, ?, ?, NULL, ?)',
+).run('tank', 'scrub', now - 3 * H, now);
+
 // registerDisk stamps joined_at = now; backdate memberships to before the window
 // so the 24h state history isn't clamped out as pre-membership 'nodata'.
 db.prepare('UPDATE pool_memberships SET joined_at = ? WHERE left_at IS NULL').run(now - 25 * H);
