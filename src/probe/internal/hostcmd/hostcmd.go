@@ -61,6 +61,7 @@
 package hostcmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -118,10 +119,51 @@ func validPool(pool string) error {
 // guaranteed compatible with the host's kernel modules and services. Every
 // host-provided binary goes through this; only the bundled smartctl runs
 // directly.
-func hostCommand(name string, args ...string) *exec.Cmd {
+func hostCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
 	nsenterArgs := append([]string{"--target", "1", "--mount", "--", name}, args...)
-	return exec.Command("nsenter", nsenterArgs...)
+	return budgeted(exec.CommandContext(ctx, "nsenter", nsenterArgs...))
 }
+
+// waitDelay bounds how long Wait blocks after the context has killed the
+// process. Killing it is not enough on its own: Output and CombinedOutput wait
+// for stdout/stderr to close, and any grandchild that inherited those pipes
+// holds them open — so a command whose deadline fired could still block for as
+// long as the original hang. WaitDelay closes the pipes and returns instead.
+//
+// Note the limit of any timeout here: a process wedged in an uninterruptible
+// kernel ioctl (D state), which is precisely what a drive retrying on a bad
+// sector produces, cannot be killed until the ioctl returns. What the budget
+// guarantees is that *we* stop waiting on it and the caller gets an answer.
+const waitDelay = 2 * time.Second
+
+// budgeted applies the shared wait bound. Every command in this package is
+// built through here or through hostCommand, so none can outlive its budget.
+func budgeted(cmd *exec.Cmd) *exec.Cmd {
+	cmd.WaitDelay = waitDelay
+	return cmd
+}
+
+// Per-command wall-clock budgets (#212). Without these a drive that hangs on
+// SCSI retries blocks its smartctl indefinitely; handleDrives waits on every
+// device, so one sick disk stalls GET /drives forever, core aborts each tick,
+// and *every* drive's last_seen_at goes stale until drive_vanished fires for
+// the whole pool. A bounded command turns that into "this one drive is
+// unreadable", which is both true and survivable.
+//
+// Budgets are generous relative to a healthy call (milliseconds) and tight
+// relative to the poll interval (30s default). blkid is the outlier: it
+// raw-probes every block device, and runs once at startup rather than per tick.
+// Vars rather than consts so tests can shorten them; nothing outside this
+// package may change them.
+var (
+	timeoutSmartctl   = 10 * time.Second
+	timeoutHdparm     = 10 * time.Second
+	timeoutBlkid      = 60 * time.Second
+	timeoutZfsMount   = 15 * time.Second
+	timeoutZpool      = 15 * time.Second
+	timeoutJournalctl = 20 * time.Second
+	timeoutVersion    = 10 * time.Second
+)
 
 // Sentinel errors for the two ways a host command can fail before the target
 // binary ever runs. Both are deployment faults with different remediations, and
@@ -137,6 +179,11 @@ var (
 	// at all — the probe is missing pid:host or CAP_SYS_ADMIN, so *every*
 	// host command is failing, not just this one.
 	ErrHostNamespace = errors.New("cannot enter host mount namespace")
+	// ErrHostTimeout means the command exceeded its budget and was killed
+	// (#212). Distinct from a command that ran and failed: the target is
+	// wedged, typically a drive retrying in the kernel, and the right response
+	// is to drop that device for this tick rather than treat the probe as down.
+	ErrHostTimeout = errors.New("host command timed out")
 )
 
 // nsenterDiagnostic returns the detail from the first line nsenter itself
@@ -191,16 +238,27 @@ func classifyHostErr(name string, err error, stderr []byte) error {
 
 // runHost runs a host command, capturing stdout and classifying nsenter-level
 // failures. Use for commands whose stdout is parsed.
-func runHost(name string, cmd *exec.Cmd) ([]byte, error) {
+func runHost(ctx context.Context, name string, cmd *exec.Cmd) ([]byte, error) {
 	out, err := cmd.Output()
-	return out, classifyHostErr(name, err, nil)
+	return out, classifyRunErr(ctx, name, err, nil)
 }
 
 // runHostCombined runs a host command with stdout and stderr merged. Use where
 // the target binary writes meaningful output to stderr.
-func runHostCombined(name string, cmd *exec.Cmd) ([]byte, error) {
+func runHostCombined(ctx context.Context, name string, cmd *exec.Cmd) ([]byte, error) {
 	out, err := cmd.CombinedOutput()
-	return out, classifyHostErr(name, err, out)
+	return out, classifyRunErr(ctx, name, err, out)
+}
+
+// classifyRunErr reports a blown budget as ErrHostTimeout and otherwise defers
+// to classifyHostErr. The deadline is checked first: CommandContext kills the
+// process, so the error surfaces as a signal-kill ExitError that would
+// otherwise be misread as the target binary failing on its own.
+func classifyRunErr(ctx context.Context, name string, err error, stderr []byte) error {
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return fmt.Errorf("%w: %q exceeded its budget", ErrHostTimeout, name)
+	}
+	return classifyHostErr(name, err, stderr)
 }
 
 // Command builders. Each returns the fixed argv for one host operation;
@@ -208,31 +266,32 @@ func runHostCombined(name string, cmd *exec.Cmd) ([]byte, error) {
 // execution — new commands must be added as builders so the contract test
 // sees them.
 
-func smartctlInfoCmd(device string) *exec.Cmd {
-	return exec.Command("smartctl", "--json", "--nocheck=standby", "--device=sat", "--info", device)
+func smartctlInfoCmd(ctx context.Context, device string) *exec.Cmd {
+	return budgeted(exec.CommandContext(ctx, "smartctl", "--json", "--nocheck=standby", "--device=sat", "--info", device))
 }
 
-func hdparmStandbyCmd(device string) *exec.Cmd {
-	return hostCommand("hdparm", "-y", device)
+func hdparmStandbyCmd(ctx context.Context, device string) *exec.Cmd {
+	return hostCommand(ctx, "hdparm", "-y", device)
 }
 
-func blkidCmd() *exec.Cmd {
-	return hostCommand("blkid", "-o", "export")
+func blkidCmd(ctx context.Context) *exec.Cmd {
+	return hostCommand(ctx, "blkid", "-o", "export")
 }
 
-func zfsMountCmd() *exec.Cmd {
+func zfsMountCmd(ctx context.Context) *exec.Cmd {
 	// List mode: `zfs mount` mutates (mounts a dataset) the moment a dataset
 	// argument is added. -j with no dataset only prints the mount table.
-	return hostCommand("zfs", "mount", "-j")
+	return hostCommand(ctx, "zfs", "mount", "-j")
 }
 
-func zpoolStatusCmd(pool string) *exec.Cmd {
-	return hostCommand("zpool", "status", "-t", pool)
+func zpoolStatusCmd(ctx context.Context, pool string) *exec.Cmd {
+	return hostCommand(ctx, "zpool", "status", "-t", pool)
 }
 
-func journalctlCmd(since, until time.Time) *exec.Cmd {
+func journalctlCmd(ctx context.Context, since, until time.Time) *exec.Cmd {
 	const layout = "2006-01-02 15:04:05"
 	return hostCommand(
+		ctx,
 		"journalctl",
 		"--since", since.Format(layout),
 		"--until", until.Format(layout),
@@ -246,12 +305,12 @@ func journalctlCmd(since, until time.Time) *exec.Cmd {
 // on a poll-free startup path: `blkid -V` prints its version and exits without
 // the raw block-device probing that makes plain `blkid` a startup-only call.
 
-func zfsVersionCmd() *exec.Cmd    { return hostCommand("zfs", "version") }
-func zpoolVersionCmd() *exec.Cmd  { return hostCommand("zpool", "version") }
-func blkidVersionCmd() *exec.Cmd  { return hostCommand("blkid", "-V") }
-func hdparmVersionCmd() *exec.Cmd { return hostCommand("hdparm", "-V") }
-func journalctlVersionCmd() *exec.Cmd {
-	return hostCommand("journalctl", "--version")
+func zfsVersionCmd(ctx context.Context) *exec.Cmd    { return hostCommand(ctx, "zfs", "version") }
+func zpoolVersionCmd(ctx context.Context) *exec.Cmd  { return hostCommand(ctx, "zpool", "version") }
+func blkidVersionCmd(ctx context.Context) *exec.Cmd  { return hostCommand(ctx, "blkid", "-V") }
+func hdparmVersionCmd(ctx context.Context) *exec.Cmd { return hostCommand(ctx, "hdparm", "-V") }
+func journalctlVersionCmd(ctx context.Context) *exec.Cmd {
+	return hostCommand(ctx, "journalctl", "--version")
 }
 
 // SmartctlInfo runs (bundled binary, not the host's — see package doc):
@@ -270,8 +329,15 @@ func SmartctlInfo(device string) (out []byte, exitCode int, err error) {
 	if err := ValidateDevice(device); err != nil {
 		return nil, 0, err
 	}
-	out, err = smartctlInfoCmd(device).Output()
+	ctx, cancel := context.WithTimeout(context.Background(), timeoutSmartctl)
+	defer cancel()
+	out, err = smartctlInfoCmd(ctx, device).Output()
 	if err != nil {
+		// A blown budget is not a drive state. Reporting it as one would let a
+		// wedged drive read as healthy — see State's standby handling (#211).
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return out, 0, fmt.Errorf("%w: smartctl on %s", ErrHostTimeout, device)
+		}
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
 			return out, exitErr.ExitCode(), nil
@@ -292,20 +358,26 @@ func HdparmStandby(device string) ([]byte, error) {
 	if err := ValidateDevice(device); err != nil {
 		return nil, err
 	}
-	return runHostCombined("hdparm", hdparmStandbyCmd(device))
+	ctx, cancel := context.WithTimeout(context.Background(), timeoutHdparm)
+	defer cancel()
+	return runHostCombined(ctx, "hdparm", hdparmStandbyCmd(ctx, device))
 }
 
 // Blkid runs the host's `blkid -o export`, raw-probing every block device to
 // enumerate labels and filesystem types.
 func Blkid() ([]byte, error) {
-	return runHost("blkid", blkidCmd())
+	ctx, cancel := context.WithTimeout(context.Background(), timeoutBlkid)
+	defer cancel()
+	return runHost(ctx, "blkid", blkidCmd(ctx))
 }
 
 // ZfsMount runs the host's `zfs mount -j`, returning the live mountpoint table
 // as JSON. Must be the host's binary: the zfs userland has to match the loaded
 // zfs.ko (see package doc).
 func ZfsMount() ([]byte, error) {
-	return runHost("zfs", zfsMountCmd())
+	ctx, cancel := context.WithTimeout(context.Background(), timeoutZfsMount)
+	defer cancel()
+	return runHost(ctx, "zfs", zfsMountCmd(ctx))
 }
 
 // ZpoolStatus runs the host's `zpool status -t <pool>`. Output is combined
@@ -316,7 +388,9 @@ func ZpoolStatus(pool string) ([]byte, error) {
 	if err := validPool(pool); err != nil {
 		return nil, err
 	}
-	return runHostCombined("zpool", zpoolStatusCmd(pool))
+	ctx, cancel := context.WithTimeout(context.Background(), timeoutZpool)
+	defer cancel()
+	return runHostCombined(ctx, "zpool", zpoolStatusCmd(ctx, pool))
 }
 
 // Journalctl runs the host's journalctl in the host's mount namespace:
@@ -332,7 +406,9 @@ func ZpoolStatus(pool string) ([]byte, error) {
 // host's binary is the only one that can read the host journal. Bounds use
 // journalctl's expected local layout ("2006-01-02 15:04:05").
 func Journalctl(since, until time.Time) ([]byte, error) {
-	return runHost("journalctl", journalctlCmd(since, until))
+	ctx, cancel := context.WithTimeout(context.Background(), timeoutJournalctl)
+	defer cancel()
+	return runHost(ctx, "journalctl", journalctlCmd(ctx, since, until))
 }
 
 // Version probes, used by internal/preflight at startup to check that the host
@@ -345,14 +421,22 @@ func Journalctl(since, until time.Time) ([]byte, error) {
 // usual classification: ErrHostBinaryNotFound means the host lacks the tool,
 // which for the graded-warn tools is a legitimate (non-fatal) answer.
 
-func ZfsVersion() ([]byte, error) { return runHostCombined("zfs", zfsVersionCmd()) }
+// runVersion applies the shared version-probe budget. A host tool that hangs on
+// --version would otherwise stall startup before preflight can report anything.
+func runVersion(name string, build func(context.Context) *exec.Cmd) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeoutVersion)
+	defer cancel()
+	return runHostCombined(ctx, name, build(ctx))
+}
 
-func ZpoolVersion() ([]byte, error) { return runHostCombined("zpool", zpoolVersionCmd()) }
+func ZfsVersion() ([]byte, error) { return runVersion("zfs", zfsVersionCmd) }
 
-func BlkidVersion() ([]byte, error) { return runHostCombined("blkid", blkidVersionCmd()) }
+func ZpoolVersion() ([]byte, error) { return runVersion("zpool", zpoolVersionCmd) }
 
-func HdparmVersion() ([]byte, error) { return runHostCombined("hdparm", hdparmVersionCmd()) }
+func BlkidVersion() ([]byte, error) { return runVersion("blkid", blkidVersionCmd) }
+
+func HdparmVersion() ([]byte, error) { return runVersion("hdparm", hdparmVersionCmd) }
 
 func JournalctlVersion() ([]byte, error) {
-	return runHostCombined("journalctl", journalctlVersionCmd())
+	return runVersion("journalctl", journalctlVersionCmd)
 }

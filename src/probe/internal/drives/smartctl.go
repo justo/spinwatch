@@ -2,6 +2,7 @@ package drives
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -30,8 +31,30 @@ type smartctlPowerMode struct {
 	Name     string `json:"name"`
 }
 
+// smartctlMessage is one entry from smartctl's `smartctl.messages` array. The
+// severity is what separates "device is asleep" from "device could not be
+// opened" — both exit with bit 1 set. See State.
+type smartctlMessage struct {
+	String   string `json:"string"`
+	Severity string `json:"severity"`
+}
+
 type smartctlStateJSON struct {
 	PowerMode *smartctlPowerMode `json:"power_mode"`
+	Smartctl  struct {
+		Messages []smartctlMessage `json:"messages"`
+	} `json:"smartctl"`
+}
+
+// hasError reports whether smartctl logged an error-severity message, which is
+// how a failed device open announces itself in JSON output.
+func (r smartctlStateJSON) hasError() bool {
+	for _, m := range r.Smartctl.Messages {
+		if strings.EqualFold(m.Severity, "error") {
+			return true
+		}
+	}
+	return false
 }
 
 type smartctlInventoryJSON struct {
@@ -39,12 +62,30 @@ type smartctlInventoryJSON struct {
 	SerialNumber string `json:"serial_number"`
 }
 
+// ErrDeviceUnreachable means smartctl could not open the device at all — the
+// node is gone, the link dropped, or the drive stopped answering IDENTIFY.
+//
+// This is deliberately NOT a power state. smartctl overloads exit bit 1 to mean
+// both "device is in a low-power mode" and "device open failed / did not return
+// an IDENTIFY DEVICE structure", so a drive that has fallen off the bus exits
+// with exactly 2 — indistinguishable, by exit status alone, from a healthy
+// sleeping drive. Reporting that as STANDBY made a dead drive render as the
+// best-behaved one on the dashboard (#211).
+var ErrDeviceUnreachable = errors.New("smartctl could not open device")
+
 // State queries the drive's current power state without waking it.
 //
 // Detection strategy (in priority order):
-//  1. power_mode.name from JSON — available on smartmontools >= 7.5.
-//  2. Exit code bit 1 (FAILPOWER) — reliable on all smctl versions. Returns "STANDBY".
-//  3. Exit code 0 with no power_mode field — drive is active. Returns "ACTIVE".
+//  1. power_mode.name from JSON — available on smartmontools >= 7.5, and
+//     unambiguous: smartctl only reports a power mode for a device it opened.
+//  2. An error-severity message in smartctl.messages — the device could not be
+//     opened. Returns ErrDeviceUnreachable, never a state.
+//  3. Exit code bit 1 (FAILPOWER) with no error message — genuinely in standby.
+//  4. Exit code 0 with no power_mode field — drive is active. Returns "ACTIVE".
+//
+// Unparseable output alongside exit bit 1 is treated as unreachable rather than
+// standby: a real standby early-exit still emits well-formed JSON, so silence
+// there means smartctl never got far enough to say anything.
 func State(device string) (string, error) {
 	out, exitCode, err := hostcmd.SmartctlInfo(device)
 	if err != nil {
@@ -55,11 +96,18 @@ func State(device string) (string, error) {
 	}
 
 	var result smartctlStateJSON
-	if jsonErr := json.Unmarshal(out, &result); jsonErr == nil && result.PowerMode != nil && result.PowerMode.Name != "" {
+	jsonErr := json.Unmarshal(out, &result)
+	if jsonErr == nil && result.PowerMode != nil && result.PowerMode.Name != "" {
 		return result.PowerMode.Name, nil
 	}
 
 	if exitCode&2 != 0 {
+		if jsonErr != nil {
+			return "", fmt.Errorf("%w: %s (unparseable smartctl output)", ErrDeviceUnreachable, device)
+		}
+		if result.hasError() {
+			return "", fmt.Errorf("%w: %s", ErrDeviceUnreachable, device)
+		}
 		return "STANDBY", nil
 	}
 	return "ACTIVE", nil

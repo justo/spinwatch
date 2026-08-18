@@ -1,6 +1,7 @@
 package drives
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -123,12 +124,42 @@ func TestState_StandbyFromJSON(t *testing.T) {
 	}
 }
 
-func TestState_ExitCode2WithoutJSON_ReturnsStandby(t *testing.T) {
-	// Exit code 2 (bit 1 set) with no valid JSON → fallback to STANDBY.
+func TestState_ExitCode2WithoutJSON_IsUnreachable(t *testing.T) {
+	// Exit bit 1 with unparseable output. A genuine standby early-exit still
+	// emits well-formed JSON, so silence here means smartctl never got far
+	// enough to open the device — not that the drive is asleep (#211).
 	makeFakeBinary(t, "smartctl", `printf 'not json\n'; exit 2`)
 	state, err := State("/dev/fake")
+	if !errors.Is(err, ErrDeviceUnreachable) {
+		t.Fatalf("State() err = %v, want ErrDeviceUnreachable", err)
+	}
+	if state != "" {
+		t.Errorf("State() = %q, want empty on unreachable", state)
+	}
+}
+
+func TestState_ExitCode2WithOpenFailure_IsUnreachable(t *testing.T) {
+	// The real shape of a drive that dropped off the bus: smartctl exits 2 —
+	// the same code a sleeping drive produces — but logs an error-severity
+	// message. Reporting this as STANDBY made a dead drive look healthy.
+	makeFakeBinary(t, "smartctl", `printf '{"smartctl":{"exit_status":2,"messages":[{"string":"Smartctl open device: /dev/fake failed: No such device","severity":"error"}]}}\n'; exit 2`)
+	state, err := State("/dev/fake")
+	if !errors.Is(err, ErrDeviceUnreachable) {
+		t.Fatalf("State() err = %v, want ErrDeviceUnreachable", err)
+	}
+	if state == "STANDBY" {
+		t.Error("a drive that could not be opened must never report as STANDBY")
+	}
+}
+
+func TestState_ExitCode2GenuineStandby_ReturnsStandby(t *testing.T) {
+	// Same exit code, but smartctl only logged an informational message: the
+	// device opened fine and is in a low-power mode. This must still work —
+	// it is the common case on every spun-down drive.
+	makeFakeBinary(t, "smartctl", `printf '{"smartctl":{"exit_status":2,"messages":[{"string":"Device is in STANDBY mode, exit(2)","severity":"information"}]}}\n'; exit 2`)
+	state, err := State("/dev/fake")
 	if err != nil {
-		t.Fatalf("unexpected error for exit 2: %v", err)
+		t.Fatalf("unexpected error for genuine standby: %v", err)
 	}
 	if state != "STANDBY" {
 		t.Errorf("State() = %q, want STANDBY", state)
