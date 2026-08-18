@@ -38,12 +38,12 @@ func (p procReader) comm(pid int) string {
 	return strings.TrimSpace(string(data))
 }
 
-// commandLine returns the full argv joined by spaces. /proc/<pid>/cmdline is
-// NUL-separated with a trailing NUL; kernel threads have an empty cmdline.
-func (p procReader) commandLine(pid int) string {
+// argv returns the process arguments as separate elements. /proc/<pid>/cmdline
+// is NUL-separated with a trailing NUL; kernel threads have an empty cmdline.
+func (p procReader) argv(pid int) []string {
 	data, err := os.ReadFile(p.file(pid, "cmdline"))
 	if err != nil || len(data) == 0 {
-		return ""
+		return nil
 	}
 	parts := bytes.Split(bytes.TrimRight(data, "\x00"), []byte{0})
 	args := make([]string, 0, len(parts))
@@ -52,7 +52,27 @@ func (p procReader) commandLine(pid int) string {
 			args = append(args, string(a))
 		}
 	}
-	return strings.Join(args, " ")
+	return args
+}
+
+// commandLine returns the full argv joined by spaces — the human-readable form,
+// and the only form older cores understand. The join is lossy: an executable
+// path containing a space (e.g. "/usr/lib/foo/Nimbus Vault Daemon") becomes
+// indistinguishable from a binary plus arguments, which is why executable()
+// exists alongside it.
+func (p procReader) commandLine(pid int) string {
+	return strings.Join(p.argv(pid), " ")
+}
+
+// executable returns argv[0] verbatim, with its internal spaces intact. Paired
+// with the kernel-truncated comm it is what lets a consumer recover a process's
+// full name instead of guessing at a whitespace boundary.
+func (p procReader) executable(pid int) string {
+	args := p.argv(pid)
+	if len(args) == 0 {
+		return ""
+	}
+	return args[0]
 }
 
 // parentPID extracts ppid (field 4) from /proc/<pid>/stat, returning 0 when
