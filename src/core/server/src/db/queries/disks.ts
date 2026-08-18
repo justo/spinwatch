@@ -51,6 +51,7 @@ export function listActiveDisks(db: Database): unknown[] {
 	return db
 		.prepare(`
     SELECT d.id, pm.device, d.label, NULLIF(pm.pool, '') AS pool, d.model, d.serial, d.spec_id,
+      NULLIF(d.vdev_state, '') AS vdev_state, NULLIF(d.vdev_note, '') AS vdev_note,
       (SELECT raw_state   FROM disk_states WHERE disk_id=d.id ORDER BY recorded_at DESC LIMIT 1) AS current_raw_state,
       (SELECT tier        FROM disk_states WHERE disk_id=d.id ORDER BY recorded_at DESC LIMIT 1) AS current_tier,
       (SELECT recorded_at FROM disk_states WHERE disk_id=d.id ORDER BY recorded_at DESC LIMIT 1) AS last_state_change,
@@ -69,7 +70,8 @@ export function getDiskById(db: Database, id: string | number): unknown | null {
 	return (
 		db
 			.prepare(`
-    SELECT d.id, pm.device, d.label, NULLIF(pm.pool, '') AS pool, d.model, d.serial, d.spec_id, d.created_at
+    SELECT d.id, pm.device, d.label, NULLIF(pm.pool, '') AS pool, d.model, d.serial, d.spec_id, d.created_at,
+      NULLIF(d.vdev_state, '') AS vdev_state, NULLIF(d.vdev_note, '') AS vdev_note
     FROM disks d
     LEFT JOIN pool_memberships pm ON pm.disk_id=d.id AND pm.left_at IS NULL
     WHERE d.id=?

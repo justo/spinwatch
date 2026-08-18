@@ -14,6 +14,12 @@ export type Disk = {
 	serial: string | null;
 	spec_id: string | null;
 	current_raw_state: string | null; // e.g. "IDLE_B", "STANDBY_Z"
+	// What ZFS thinks of this drive (#209): the vdev state string from
+	// `zpool status`, e.g. FAULTED, plus zpool's free-text reason. Null when
+	// there is no reading — a pool-less drive, a probe predating #209, or a
+	// pool whose status could not be read. None of those mean "unhealthy".
+	vdev_state?: string | null;
+	vdev_note?: string | null;
 	current_tier: Tier | null; // "spinning" | "low_power" | "sleep"
 	last_state_change: number | null;
 	wake_count_today: number;

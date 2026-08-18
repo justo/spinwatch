@@ -59,4 +59,57 @@ describe('poolHealthRule', () => {
 	test('silent on malformed config rather than throwing', () => {
 		expect(poolHealthRule.evaluate(ctx({ pool_health: 'not json' }))).toEqual([]);
 	});
+
+	// #209: health alone cannot say which drive to pull. When the probe supplies
+	// the vdev list, the alert must name it.
+	test('names the faulted drive when vdev detail is available', () => {
+		const drafts = poolHealthRule.evaluate(
+			ctx({
+				pool_health: '{"tank":"DEGRADED"}',
+				pool_vdevs: JSON.stringify({
+					tank: [
+						{ device: '/dev/sda1', state: 'ONLINE' },
+						{ device: '/dev/sdc1', state: 'FAULTED', note: 'too many errors' },
+					],
+				}),
+			}),
+		);
+		expect(drafts).toHaveLength(1);
+		expect(drafts[0]!.detail).toContain('/dev/sdc1');
+		expect(drafts[0]!.detail).toContain('FAULTED');
+		expect(drafts[0]!.detail).toContain('too many errors');
+		// The remediation advice must survive alongside the new detail.
+		expect(drafts[0]!.detail).toContain('replace the failed device');
+	});
+
+	test('summarises rather than listing when several drives are bad', () => {
+		const drafts = poolHealthRule.evaluate(
+			ctx({
+				pool_health: '{"tank":"DEGRADED"}',
+				pool_vdevs: JSON.stringify({
+					tank: [
+						{ device: '/dev/sda1', state: 'FAULTED' },
+						{ device: '/dev/sdc1', state: 'UNAVAIL' },
+						{ device: '/dev/sdf1', state: 'OFFLINE' },
+					],
+				}),
+			}),
+		);
+		expect(drafts[0]!.detail).toContain('3 devices');
+		expect(drafts[0]!.detail).toContain('/dev/sda1');
+	});
+
+	// A probe predating #209 sends no vdev list. The alert must still fire with
+	// its original wording rather than degrading to nothing.
+	test('falls back to pool-level wording without vdev detail', () => {
+		const drafts = poolHealthRule.evaluate(ctx({ pool_health: '{"tank":"FAULTED"}' }));
+		expect(drafts).toHaveLength(1);
+		expect(drafts[0]!.detail).toContain('cannot serve data');
+	});
+
+	test('malformed vdev detail does not break the alert', () => {
+		const drafts = poolHealthRule.evaluate(ctx({ pool_health: '{"tank":"DEGRADED"}', pool_vdevs: 'not json' }));
+		expect(drafts).toHaveLength(1);
+		expect(drafts[0]!.title).toBe('Pool tank is DEGRADED');
+	});
 });

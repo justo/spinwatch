@@ -20,6 +20,7 @@ import { buildZfsAttributions } from './attribution/causes/zfs';
 import { buildTxgAttributions } from './attribution/causes/txg';
 import { buildJournalAttributions } from './attribution/causes/journal';
 import { startSampler, readContinuousConfig, type SamplerHandle } from './sampler';
+import { applyVdevState, vdevReadingsByDisk } from './vdevState';
 import { runAlertRules } from './alerts/engine';
 import { createAttributionHealth, type AttributionHealth } from './attribution-health';
 import { matchSpec, resolveTier } from '@spinwatch/hdddb';
@@ -517,6 +518,22 @@ export function startPoller(opts: PollerOptions): PollerHandle {
           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
         `)
 				.run(JSON.stringify(Object.fromEntries(pools.map(p => [p.name, p.health]))));
+
+			// Per-drive ZFS state (#209). Pool health alone cannot name the drive
+			// in trouble, and a pool rebuilding after a fault reads ONLINE — so
+			// without this the one moment a drive is provably failing is the
+			// moment the UI looks healthiest.
+			applyVdevState(opts.db, vdevReadingsByDisk(pools));
+
+			// Vdev detail for the pool_health rule's alert text, stored beside the
+			// health snapshot it explains.
+			opts.db
+				.prepare(`
+          INSERT INTO config (key, value, updated_at)
+          VALUES ('pool_vdevs', ?, unixepoch())
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+        `)
+				.run(JSON.stringify(Object.fromEntries(pools.map(p => [p.name, p.vdevs ?? []]))));
 		} catch (e) {
 			if (!ac.signal.aborted && !poolsFetchWarned) {
 				poolsFetchWarned = true;

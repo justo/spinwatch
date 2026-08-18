@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { POWER_STATE_BY_KEY, UNKNOWN_STATE } from '@spinwatch/shared';
+import { POWER_STATE_BY_KEY, UNKNOWN_STATE, vdevSeverity } from '@spinwatch/shared';
 import type { TimelineProcessEvent, TimelinePowerState } from '@spinwatch/shared';
 import type { Disk } from '../../api';
 import { useStore, selectView } from '../../store';
@@ -559,7 +559,7 @@ export function PoolTimelinePanel({
 																height: 6,
 																borderRadius: '50%',
 																flexShrink: 0,
-																background: paletteFor(dState).text,
+																background: paletteFor(dState, vdevSeverity(m.drive.vdev_state)).text,
 																boxShadow: dState === 'active' ? '0 0 5px var(--accent)' : 'none',
 																animation: dState === 'active' ? 'dtp-pulse 1.6s ease-in-out infinite' : 'none',
 															}}
@@ -567,6 +567,25 @@ export function PoolTimelinePanel({
 														<span style={{ fontSize: 11, fontWeight: 600, color: 'var(--fg-0)', whiteSpace: 'nowrap' }}>
 															{m.drive.label ?? m.drive.device}
 														</span>
+														{/* The raw zpool state, verbatim — it is the string the user
+														    will meet again in `zpool status` and in TrueNAS (#209). */}
+														{vdevSeverity(m.drive.vdev_state) !== 'normal' && m.drive.vdev_state && (
+															<span
+																data-testid="pool-drive-vdev"
+																title={
+																	m.drive.vdev_note ? `zpool: ${m.drive.vdev_state} — ${m.drive.vdev_note}` : undefined
+																}
+																style={{
+																	fontSize: 9,
+																	fontWeight: 700,
+																	letterSpacing: '0.08em',
+																	color:
+																		vdevSeverity(m.drive.vdev_state) === 'critical' ? 'var(--alert)' : 'var(--warn)',
+																}}
+															>
+																{m.drive.vdev_state}
+															</span>
+														)}
 														{m.drive.model && (
 															<span style={{ fontSize: 9, color: 'var(--fg-3)', letterSpacing: '0.02em' }}>
 																{m.drive.model}
@@ -588,6 +607,7 @@ export function PoolTimelinePanel({
 													</div>
 													<TrackRow id={`disk:${m.key}`} height={14} offsetPx={offsetPx}>
 														<PowerStateTrack
+															severity={vdevSeverity(m.drive.vdev_state)}
 															data={{ segments: segs }}
 															scale={scale}
 															window={paintWindow}

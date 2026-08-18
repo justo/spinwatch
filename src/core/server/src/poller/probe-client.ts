@@ -38,11 +38,34 @@ export type ProbeEvent = {
 	compose_service?: string;
 };
 
+// One leaf device in a pool's config block, from GET /pools (#209).
+//
+// `device` is a real path because the probe runs `zpool status -LP`; it is
+// usually a *partition* (/dev/sda1), so callers map it to its whole disk before
+// joining to a drive record. `state` is zpool's own vocabulary, passed through
+// rather than mapped so an unfamiliar state still reaches the user.
+export type Vdev = {
+	device: string;
+	state: string;
+	read: number;
+	write: number;
+	cksum: number;
+	note?: string;
+};
+
 // One pool's zpool state, from GET /pools (#126). `health` is the state string
 // as zpool reports it: ONLINE, DEGRADED, FAULTED, OFFLINE, UNAVAIL, REMOVED.
+//
+// `vdevs` (#209) is what lets a consumer name the drive in trouble: `health`
+// alone cannot, and a pool rebuilding after a fault reads ONLINE, so health on
+// its own reports nothing wrong at exactly the moment something is. Absent on
+// responses from a probe predating #209 — treat as an empty list, not an error.
 export type PoolHealth = {
 	name: string;
 	health: string;
+	status_text?: string;
+	errors_text?: string;
+	vdevs?: Vdev[];
 };
 
 // One host-dependency check from the probe's startup preflight (#33).

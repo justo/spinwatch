@@ -202,3 +202,37 @@ export function containerIdentityLabel(c: ContainerIdentity): string | null {
 	if (project) return appNameFromProject(project);
 	return c.containerName || null;
 }
+
+// ── ZFS vdev state (#209) ────────────────────────────────────────────────────
+
+// How loudly a drive's ZFS state should read in the UI.
+export type VdevSeverity = 'normal' | 'warning' | 'critical';
+
+// vdevSeverity grades a zpool vdev state string.
+//
+// Decided on the state string alone — never on the READ/WRITE/CKSUM counters.
+// Counters are noisy (a single transient error is not a failing drive) and ZFS
+// already applies its own judgement before changing a state; second-guessing it
+// would put SpinWatch in the business of diagnosing hardware, which it is not.
+//
+// '' and null are `normal`: a drive with no pool, a probe predating #209, and a
+// pool whose status could not be read all arrive that way, and none of them are
+// evidence of a problem. An *unrecognised* state is `warning` — zpool's
+// vocabulary is stable but not closed, and a state we do not know is worth
+// showing rather than silently treating as healthy.
+export function vdevSeverity(state: string | null | undefined): VdevSeverity {
+	if (!state) return 'normal';
+	switch (state.toUpperCase()) {
+		case 'ONLINE':
+			return 'normal';
+		case 'DEGRADED':
+			return 'warning';
+		case 'FAULTED':
+		case 'UNAVAIL':
+		case 'REMOVED':
+		case 'OFFLINE':
+			return 'critical';
+		default:
+			return 'warning';
+	}
+}

@@ -1,5 +1,5 @@
-import { POWER_STATE_BY_KEY, UNKNOWN_STATE } from '@spinwatch/shared';
-import type { TimelinePowerState } from '@spinwatch/shared';
+import { POWER_STATE_BY_KEY, UNKNOWN_STATE, vdevSeverity } from '@spinwatch/shared';
+import type { TimelinePowerState, VdevSeverity } from '@spinwatch/shared';
 import { paletteFor, isAwake, isAsleep } from './tracks/powerStatePalette';
 
 // Muted "status <value>" stat mirroring the app's pool inline-stat: a lowercase,
@@ -16,6 +16,31 @@ function StatePill({ state }: { state: TimelinePowerState }) {
 	);
 }
 
+// Tone tokens per severity, shared by the status dot and the vdev pill so the
+// header cannot show two different opinions about the same drive.
+const SEVERITY_COLOR: Record<VdevSeverity, string> = {
+	normal: 'var(--fg-1)',
+	warning: 'var(--warn)',
+	critical: 'var(--alert)',
+};
+
+// The raw zpool state, verbatim. Deliberately not translated into friendlier
+// wording: FAULTED is the string the user will see in `zpool status`, in
+// TrueNAS, and in every forum answer they find — renaming it here would break
+// that thread. The note ("too many errors") rides in the tooltip.
+function VdevPill({ state, note }: { state: string; note: string | null }) {
+	const severity = vdevSeverity(state);
+	return (
+		<span
+			style={{ fontSize: 10, color: 'var(--fg-3)', whiteSpace: 'nowrap' }}
+			title={note ? `zpool: ${state} — ${note}` : `zpool: ${state}`}
+			data-testid="vdev-pill"
+		>
+			zfs <b style={{ color: SEVERITY_COLOR[severity], fontWeight: 600 }}>{state}</b>
+		</span>
+	);
+}
+
 export interface TimelinePanelHeaderProps {
 	dev: string;
 	pool: string;
@@ -24,6 +49,9 @@ export interface TimelinePanelHeaderProps {
 	currentState: TimelinePowerState;
 	asleepPct: number;
 	wakes: number;
+	/** ZFS vdev state (#209). Null/absent/ONLINE renders nothing. */
+	vdevState?: string | null;
+	vdevNote?: string | null;
 }
 
 // Presentational panel header: status dot, device, pool chip, model · size, and
@@ -36,8 +64,14 @@ export function TimelinePanelHeader({
 	currentState,
 	asleepPct,
 	wakes,
+	vdevState = null,
+	vdevNote = null,
 }: TimelinePanelHeaderProps) {
 	const awake = isAwake(currentState);
+	const severity = vdevSeverity(vdevState);
+	// Only worth the space when ZFS has something to say. A healthy drive's
+	// header stays exactly as it was.
+	const showVdev = severity !== 'normal' && !!vdevState;
 	return (
 		<div
 			style={{
@@ -53,7 +87,7 @@ export function TimelinePanelHeader({
 						height: 8,
 						borderRadius: '50%',
 						flexShrink: 0,
-						background: paletteFor(currentState).text,
+						background: paletteFor(currentState, severity).text,
 						boxShadow: awake ? '0 0 6px var(--accent)' : 'none',
 						animation: awake ? 'dtp-pulse 1.6s ease-in-out infinite' : 'none',
 					}}
@@ -72,6 +106,7 @@ export function TimelinePanelHeader({
 					<span style={{ fontSize: 10, color: 'var(--fg-3)' }}>
 						wakes <b style={{ color: wakes > 10 ? 'var(--warn)' : 'var(--fg-1)', fontWeight: 600 }}>{wakes}</b>
 					</span>
+					{showVdev && <VdevPill state={vdevState} note={vdevNote} />}
 					<StatePill state={currentState} />
 				</div>
 			</div>
