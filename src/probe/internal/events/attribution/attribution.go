@@ -26,6 +26,7 @@ type ProcessAttribution struct {
 	// Richer enrichment signals (#53) — captured here because the process often
 	// exits before the web service polls, so they cannot be read retroactively.
 	CommandLine   string // /proc/<pid>/cmdline (argv, space-joined)
+	Executable    string // argv[0] verbatim — spaces in the path survive, unlike CommandLine
 	ParentPID     int    // ppid from /proc/<pid>/stat
 	ParentProcess string // /proc/<ppid>/comm
 	UserID        *int   // real uid from /proc/<pid>/status; nil if unreadable
@@ -88,6 +89,7 @@ func (a *Attributor) read(pid int) ProcessAttribution {
 	attr := ProcessAttribution{
 		Name:        a.proc.comm(pid),
 		CommandLine: a.proc.commandLine(pid),
+		Executable:  a.proc.executable(pid),
 		UserID:      a.proc.userID(pid),
 	}
 	if ppid := a.proc.parentPID(pid); ppid > 0 {

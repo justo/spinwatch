@@ -185,6 +185,7 @@ func (r *Runner) processEvents(data []byte) {
 			Op:            op,
 			At:            now,
 			CommandLine:   attr.CommandLine,
+			Executable:    attr.Executable,
 			ParentPID:     attr.ParentPID,
 			ParentProcess: attr.ParentProcess,
 			UserID:        attr.UserID,

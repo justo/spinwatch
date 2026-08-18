@@ -24,6 +24,7 @@ type Event struct {
 
 	// Enrichment signals (#53) — all optional, populated when readable.
 	CommandLine   string `json:"command_line,omitempty"`
+	Executable    string `json:"executable,omitempty"`
 	ParentPID     int    `json:"parent_pid,omitempty"`
 	ParentProcess string `json:"parent_process,omitempty"`
 	UserID        *int   `json:"user_id,omitempty"`
