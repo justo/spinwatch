@@ -25,6 +25,9 @@ export type ProbeEvent = {
 	at: string; // RFC3339 timestamp from Go time.Time
 	// Enrichment signals (#53) — all optional/best-effort, absent on older probes.
 	command_line?: string;
+	// argv[0] verbatim (#207). command_line joins argv with spaces, so an
+	// executable path containing a space is unrecoverable from it alone.
+	executable?: string;
 	parent_pid?: number;
 	parent_process?: string;
 	user_id?: number;

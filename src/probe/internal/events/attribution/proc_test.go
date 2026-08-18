@@ -130,3 +130,42 @@ func TestPidCacheTTL(t *testing.T) {
 		t.Error("entry should have expired past TTL")
 	}
 }
+
+// An executable whose path contains spaces is why Executable exists: joining
+// argv for CommandLine makes argv[0]'s end unknowable, so the full name can only
+// be recovered from argv[0] itself. The kernel clips comm to 15 chars.
+func TestAttribute_ExecutablePreservesSpacesInArgv0(t *testing.T) {
+	root := t.TempDir()
+	const exe = "/usr/lib/nimbusvault/Nimbus Vault Daemon"
+	writeProc(t, root, 4321, map[string]string{
+		"comm":    "Nimbus Vault Da\n",
+		"cmdline": exe + "\x00--config\x00/etc/nimbus.conf\x00",
+	})
+
+	got := newAttributor(nil, root).Attribute(4321)
+
+	if got.Executable != exe {
+		t.Errorf("Executable = %q, want %q", got.Executable, exe)
+	}
+	if want := exe + " --config /etc/nimbus.conf"; got.CommandLine != want {
+		t.Errorf("CommandLine = %q, want %q", got.CommandLine, want)
+	}
+	if got.Name != "Nimbus Vault Da" {
+		t.Errorf("Name = %q, want the truncated comm", got.Name)
+	}
+}
+
+func TestAttribute_ExecutableEmptyForKernelThreads(t *testing.T) {
+	root := t.TempDir()
+	// Kernel threads have an empty cmdline.
+	writeProc(t, root, 7, map[string]string{"comm": "kswapd0\n", "cmdline": ""})
+
+	got := newAttributor(nil, root).Attribute(7)
+
+	if got.Executable != "" {
+		t.Errorf("Executable = %q, want empty", got.Executable)
+	}
+	if got.CommandLine != "" {
+		t.Errorf("CommandLine = %q, want empty", got.CommandLine)
+	}
+}
