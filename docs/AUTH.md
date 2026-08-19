@@ -66,9 +66,9 @@ Changing `AUTH_SECRET`, wiping the database, or changing the username
 invalidates outstanding sessions — that (plus the logout button) is the way to
 kick a session out early, since there is no server-side session store to revoke.
 
-## Danger zone (database export / import / reset)
+## Database maintenance (export / import / reset)
 
-**Settings → Danger Zone** exposes three whole-database operations, backed by
+**Settings → Database** exposes three whole-database operations, backed by
 `POST /api/maintenance/{export,import,reset}`. They are the only endpoints that
 hand out or destroy the entire database, so they carry controls the rest of the
 API does not.

@@ -1,7 +1,7 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { DangerZoneCard } from './DangerZoneCard';
+import { DatabaseCard } from './DatabaseCard';
 import { AuthProvider } from '../hooks/useAuth';
 import { api, auth as authApi } from '../api';
 
@@ -26,7 +26,7 @@ afterEach(() => {
 async function renderCard() {
 	const view = render(
 		<AuthProvider>
-			<DangerZoneCard />
+			<DatabaseCard />
 		</AuthProvider>,
 	);
 	await waitFor(() => expect(authApi.status).toHaveBeenCalled());
@@ -41,7 +41,7 @@ function confirmButton(label: string) {
 	return within(dialog).getByRole('button', { name: label });
 }
 
-describe('DangerZoneCard — nothing fires without confirmation', () => {
+describe('DatabaseCard — nothing fires without confirmation', () => {
 	test('clicking Export opens a modal and does not export yet', async () => {
 		const exportDb = vi.spyOn(api, 'exportDatabase');
 		await renderCard();
@@ -84,7 +84,7 @@ describe('DangerZoneCard — nothing fires without confirmation', () => {
 	});
 });
 
-describe('DangerZoneCard — confirming runs the operation', () => {
+describe('DatabaseCard — confirming runs the operation', () => {
 	test('confirming a reset calls the API', async () => {
 		const reset = vi
 			.spyOn(api, 'resetDatabase')
@@ -154,7 +154,7 @@ describe('DangerZoneCard — confirming runs the operation', () => {
 	});
 });
 
-describe('DangerZoneCard — failure reporting', () => {
+describe('DatabaseCard — failure reporting', () => {
 	test("shows the server's reason inside the modal and keeps it open", async () => {
 		// The server's refusals are actionable, so they must reach the operator
 		// verbatim rather than as a status code.
@@ -184,7 +184,7 @@ describe('DangerZoneCard — failure reporting', () => {
 	});
 });
 
-describe('DangerZoneCard — open server', () => {
+describe('DatabaseCard — open server', () => {
 	test('offers every operation even with no credentials configured', async () => {
 		// Running open is the operator's call; the card does not second-guess it.
 		vi.spyOn(authApi, 'status').mockResolvedValue({ enabled: false, authenticated: false, user: null });

@@ -21,7 +21,7 @@ const stream = new EventStream();
 runKbBackfillOnBoot(db, { info: (msg, fields) => console.log(msg, fields ?? '') });
 
 const probe = probeClientFromEnv();
-// Hoisted so the API can notify the loop when the danger zone replaces the
+// Hoisted so the API can notify the loop when database maintenance replaces the
 // database underneath it; null when there's no probe and no loop to notify.
 let poller: PollerHandle | null = null;
 if (probe) {

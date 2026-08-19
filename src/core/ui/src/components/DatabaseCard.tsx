@@ -8,14 +8,15 @@ type Operation = 'export' | 'import' | 'reset';
 
 // Settings card for the whole-database operations: export a backup, restore
 // one, and reset to a fresh install. Each opens a confirmation modal before
-// anything happens — none of the three buttons acts on its own click.
+// anything happens — none of the three buttons acts on its own click, which
+// is why all three can share one unalarming style.
 //
 // Import and reset end with a full page reload rather than a store refresh.
 // They replace every table at once, so the drive list, the timeline, the alert
 // feed and the SSE stream are all stale simultaneously; reloading is both
 // simpler and more honest than re-fetching each one and hoping nothing was
 // missed.
-export function DangerZoneCard() {
+export function DatabaseCard() {
 	const [open, setOpen] = useState<Operation | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -90,15 +91,14 @@ export function DangerZoneCard() {
 	}
 
 	return (
-		// The wrapper carries the alert edge, so the shared Card stays generic.
-		<div className="sw-danger-zone">
-			<Card title="Danger Zone">
-				<p className="sw-danger-intro">
+		<>
+			<Card title="Database">
+				<p className="sw-db-intro">
 					Whole-database operations. Each one asks for confirmation first, and the two destructive ones save an
 					automatic backup on the server before they run.
 				</p>
 
-				<div className="sw-danger-row">
+				<div className="sw-db-row">
 					<div>
 						<div className="sw-set-label">Export database</div>
 						<div className="sw-set-help">
@@ -107,13 +107,13 @@ export function DangerZoneCard() {
 						</div>
 					</div>
 					<div className="sw-set-control">
-						<Button variant="secondary" onClick={() => openModal('export')}>
+						<Button variant="secondary" className="sw-btn--danger-outline" onClick={() => openModal('export')}>
 							Export
 						</Button>
 					</div>
 				</div>
 
-				<div className="sw-danger-row">
+				<div className="sw-db-row">
 					<div>
 						<div className="sw-set-label">Import database</div>
 						<div className="sw-set-help">
@@ -122,13 +122,13 @@ export function DangerZoneCard() {
 						</div>
 					</div>
 					<div className="sw-set-control">
-						<Button variant="secondary" onClick={() => openModal('import')}>
+						<Button variant="secondary" className="sw-btn--danger-outline" onClick={() => openModal('import')}>
 							Import
 						</Button>
 					</div>
 				</div>
 
-				<div className="sw-danger-row sw-danger-row--last">
+				<div className="sw-db-row sw-db-row--last">
 					<div>
 						<div className="sw-set-label">Reset database</div>
 						<div className="sw-set-help">
@@ -137,13 +137,13 @@ export function DangerZoneCard() {
 						</div>
 					</div>
 					<div className="sw-set-control">
-						<Button variant="secondary" className="sw-btn--danger" onClick={() => openModal('reset')}>
+						<Button variant="secondary" className="sw-btn--danger-outline" onClick={() => openModal('reset')}>
 							Reset
 						</Button>
 					</div>
 				</div>
 
-				{note && <div className="sw-danger-note">{note}</div>}
+				{note && <div className="sw-db-note">{note}</div>}
 			</Card>
 
 			<Modal
@@ -184,7 +184,7 @@ export function DangerZoneCard() {
 				</p>
 				<input
 					ref={fileInput}
-					className="sw-input sw-danger-file"
+					className="sw-input sw-db-file"
 					type="file"
 					accept=".db,.sqlite,.sqlite3,application/vnd.sqlite3,application/octet-stream"
 					onChange={e => {
@@ -215,6 +215,6 @@ export function DangerZoneCard() {
 				</p>
 				{error && <div className="sw-modal__error">{error}</div>}
 			</Modal>
-		</div>
+		</>
 	);
 }

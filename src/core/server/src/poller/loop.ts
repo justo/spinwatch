@@ -102,7 +102,7 @@ export type PollerHandle = {
 	stop: () => Promise<void>;
 	started: Promise<void>; // resolves once the probe is ready and the first tick completes
 	// Opens a fresh coverage session, abandoning the one this loop was holding.
-	// Called after the danger zone replaces or resets the database: the cached
+	// Called after database maintenance replaces or resets the database: the cached
 	// sessionId refers to a `daemon_sessions` row that a reset has deleted (the
 	// heartbeat then updates nothing, and the timeline shows a permanent gap) or
 	// that an import has replaced with unrelated history (the heartbeat then

@@ -5,7 +5,7 @@ type Props = {
 	open: boolean;
 	title: string;
 	// Marks the confirm button as destructive and tints the modal's edge. The
-	// danger zone's three operations are the reason this exists.
+	// database card's three operations are the reason this exists.
 	danger?: boolean;
 	confirmLabel: string;
 	// Blocks confirmation while a prerequisite is unmet (e.g. no file chosen).

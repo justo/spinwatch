@@ -1275,22 +1275,21 @@ a:focus-visible {
 	text-align: left;
 }
 
-/* ── Danger zone ─────────────────────────────────────────────────────────────
+/* ── Database (Settings) ─────────────────────────────────────────────────────
  * The Settings card holding the whole-database operations. It reuses the
- * .sw-set-* row layout so it reads as part of the same page, and adds the alert
- * hue only where it carries meaning: the card's left edge, the destructive
- * buttons, and the modal that confirms them. */
-.sw-danger-zone .sw-card {
-	border-left: 3px solid var(--alert);
-}
-.sw-danger-intro {
+ * .sw-set-* row layout so it reads as part of the same page. The alert hue is
+ * spent only where it carries meaning — the three buttons and the modal that
+ * confirms them — not on the card itself: these operations are ordinary
+ * administration for anyone running this app, and a permanently alarmed panel
+ * just teaches people to ignore the colour. */
+.sw-db-intro {
 	font-size: 10px;
 	color: var(--fg-3);
 	font-family: var(--font-mono);
 	line-height: 1.5;
 	margin-bottom: 10px;
 }
-.sw-danger-row {
+.sw-db-row {
 	display: grid;
 	grid-template-columns: 1fr auto;
 	align-items: center;
@@ -1298,10 +1297,10 @@ a:focus-visible {
 	padding: 10px 0;
 	border-bottom: 1px dashed var(--ink-3);
 }
-.sw-danger-row--last {
+.sw-db-row--last {
 	border-bottom: 0;
 }
-.sw-danger-note {
+.sw-db-note {
 	font-size: 10px;
 	font-family: var(--font-mono);
 	color: var(--ok);
@@ -1315,7 +1314,20 @@ a:focus-visible {
 .sw-btn--danger:hover:not(:disabled) {
 	background: color-mix(in oklab, var(--alert) 80%, white);
 }
-.sw-input.sw-danger-file {
+/* Outline sibling of --danger, for a destructive action that has not been
+ * confirmed yet: it reads as available rather than as a warning being shouted,
+ * and leaves the solid fill to mean "this is the button that does it".
+ * Declared after --secondary (equal specificity, so source order decides). */
+.sw-btn--danger-outline {
+	background: transparent;
+	color: var(--alert);
+	border: 1px solid var(--alert-2);
+}
+.sw-btn--danger-outline:hover:not(:disabled) {
+	background: color-mix(in oklab, var(--alert) 12%, transparent);
+	border-color: var(--alert);
+}
+.sw-input.sw-db-file {
 	width: 100%;
 	box-sizing: border-box;
 	text-align: left;
@@ -1325,7 +1337,7 @@ a:focus-visible {
 }
 /* The browser's default file button is a light-theme control and reads as a
  * foreign object on this surface. Restyle it to match .sw-btn--secondary. */
-.sw-danger-file::file-selector-button {
+.sw-db-file::file-selector-button {
 	font-family: var(--font-mono);
 	font-size: 11px;
 	font-weight: 500;
@@ -1337,7 +1349,7 @@ a:focus-visible {
 	margin-right: 10px;
 	cursor: pointer;
 }
-.sw-danger-file::file-selector-button:hover {
+.sw-db-file::file-selector-button:hover {
 	background: var(--ink-3);
 }
 

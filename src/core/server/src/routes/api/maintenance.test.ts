@@ -51,8 +51,8 @@ async function sessionCookie(app: Hono): Promise<string> {
 	return res.headers.get('set-cookie')!.split(';')[0]!;
 }
 
-// Authenticated call carrying the confirmation header the danger zone requires.
-function danger(app: Hono, cookie: string, op: 'export' | 'import' | 'reset', init: RequestInit = {}) {
+// Authenticated call carrying the confirmation header maintenance requires.
+function call(app: Hono, cookie: string, op: 'export' | 'import' | 'reset', init: RequestInit = {}) {
 	return app.fetch(
 		req(`/api/maintenance/${op}`, {
 			method: 'POST',
@@ -62,7 +62,7 @@ function danger(app: Hono, cookie: string, op: 'export' | 'import' | 'reset', in
 	);
 }
 
-describe('danger zone — access control', () => {
+describe('database maintenance — access control', () => {
 	test('every operation rejects an unauthenticated caller', async () => {
 		const { app } = await makeApp();
 		for (const op of ['export', 'import', 'reset'] as const) {
@@ -119,13 +119,13 @@ describe('danger zone — access control', () => {
 	});
 });
 
-describe('danger zone — export', () => {
+describe('database maintenance — export', () => {
 	test('returns a SQLite snapshot as a no-store attachment', async () => {
 		const { app, db } = await makeApp();
 		const cookie = await sessionCookie(app);
 		registerDisk(db, { serial: 'SERIAL123', model: 'Demo Drive', device: '/dev/sdb', pool: 'mypool' });
 
-		const res = await danger(app, cookie, 'export');
+		const res = await call(app, cookie, 'export');
 		expect(res.status).toBe(200);
 		expect(res.headers.get('content-type')).toBe('application/vnd.sqlite3');
 		expect(res.headers.get('content-disposition')).toContain('attachment; filename="spinwatch-backup-');
@@ -136,11 +136,11 @@ describe('danger zone — export', () => {
 	});
 });
 
-describe('danger zone — import', () => {
+describe('database maintenance — import', () => {
 	// Produces a real exported snapshot to feed back in, which is exactly the
 	// round trip an operator performs.
 	async function snapshotOf(app: Hono, cookie: string): Promise<Uint8Array> {
-		const res = await danger(app, cookie, 'export');
+		const res = await call(app, cookie, 'export');
 		return new Uint8Array(await res.arrayBuffer());
 	}
 
@@ -161,7 +161,7 @@ describe('danger zone — import', () => {
 		registerDisk(db, { serial: 'SERIAL456', model: 'Second Drive', device: '/dev/sdc', pool: 'pool2' });
 		expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(2);
 
-		const res = await danger(app, cookie, 'import', { body: upload(snapshot) });
+		const res = await call(app, cookie, 'import', { body: upload(snapshot) });
 		expect(res.status).toBe(200);
 		expect((await body(res)).ok).toBe(true);
 
@@ -177,7 +177,7 @@ describe('danger zone — import', () => {
 		const snapshot = await snapshotOf(app, cookie);
 		db.prepare('UPDATE auth_state SET value = ? WHERE key = ?').run('rotated-since-snapshot', 'session_secret');
 
-		const res = await danger(app, cookie, 'import', { body: upload(snapshot) });
+		const res = await call(app, cookie, 'import', { body: upload(snapshot) });
 		expect(res.status).toBe(200);
 
 		// The value in the payload must NOT win — otherwise a backup's author
@@ -189,7 +189,7 @@ describe('danger zone — import', () => {
 	test('rejects a file that is not a SQLite database', async () => {
 		const { app } = await makeApp();
 		const cookie = await sessionCookie(app);
-		const res = await danger(app, cookie, 'import', { body: upload(new TextEncoder().encode('not a database')) });
+		const res = await call(app, cookie, 'import', { body: upload(new TextEncoder().encode('not a database')) });
 		expect(res.status).toBe(400);
 		expect((await body(res)).error).toContain('not a SQLite database');
 	});
@@ -206,7 +206,7 @@ describe('danger zone — import', () => {
 		foreign.close();
 		const bytes = new Uint8Array(await Bun.file(path).arrayBuffer());
 
-		const res = await danger(app, cookie, 'import', { body: upload(bytes) });
+		const res = await call(app, cookie, 'import', { body: upload(bytes) });
 		expect(res.status).toBe(400);
 		expect((await body(res)).error).toContain('not a SpinWatch database');
 	});
@@ -215,10 +215,10 @@ describe('danger zone — import', () => {
 		const { app } = await makeApp();
 		const cookie = await sessionCookie(app);
 
-		const empty = await danger(app, cookie, 'import', { body: upload(new Uint8Array()) });
+		const empty = await call(app, cookie, 'import', { body: upload(new Uint8Array()) });
 		expect(empty.status).toBe(400);
 
-		const res = await danger(app, cookie, 'import', { body: new FormData() });
+		const res = await call(app, cookie, 'import', { body: new FormData() });
 		expect(res.status).toBe(400);
 		expect((await body(res)).error).toContain('no file uploaded');
 	});
@@ -228,13 +228,13 @@ describe('danger zone — import', () => {
 		const cookie = await sessionCookie(app);
 		registerDisk(db, { serial: 'SERIAL123', model: 'Demo Drive', device: '/dev/sdb', pool: 'mypool' });
 
-		await danger(app, cookie, 'import', { body: upload(new TextEncoder().encode('garbage')) });
+		await call(app, cookie, 'import', { body: upload(new TextEncoder().encode('garbage')) });
 
 		expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
 	});
 });
 
-describe('danger zone — the poll loop is told the database changed', () => {
+describe('database maintenance — the poll loop is told the database changed', () => {
 	// The loop caches a daemon_sessions id from boot. A reset deletes that row
 	// (its heartbeat then updates nothing, leaving a permanent coverage gap) and
 	// an import replaces it with unrelated history (the heartbeat then drags an
@@ -248,35 +248,35 @@ describe('danger zone — the poll loop is told the database changed', () => {
 	test('reset notifies', async () => {
 		const { app, replaced } = await makeApp();
 		const cookie = await sessionCookie(app);
-		await danger(app, cookie, 'reset');
+		await call(app, cookie, 'reset');
 		expect(replaced.count).toBe(1);
 	});
 
 	test('import notifies', async () => {
 		const { app, replaced } = await makeApp();
 		const cookie = await sessionCookie(app);
-		const snapshot = new Uint8Array(await (await danger(app, cookie, 'export')).arrayBuffer());
+		const snapshot = new Uint8Array(await (await call(app, cookie, 'export')).arrayBuffer());
 
-		await danger(app, cookie, 'import', { body: upload(snapshot) });
+		await call(app, cookie, 'import', { body: upload(snapshot) });
 		expect(replaced.count).toBe(1);
 	});
 
 	test('export does not notify — it changes nothing', async () => {
 		const { app, replaced } = await makeApp();
 		const cookie = await sessionCookie(app);
-		await danger(app, cookie, 'export');
+		await call(app, cookie, 'export');
 		expect(replaced.count).toBe(0);
 	});
 
 	test('a rejected import does not notify', async () => {
 		const { app, replaced } = await makeApp();
 		const cookie = await sessionCookie(app);
-		await danger(app, cookie, 'import', { body: upload(new TextEncoder().encode('not a database')) });
+		await call(app, cookie, 'import', { body: upload(new TextEncoder().encode('not a database')) });
 		expect(replaced.count).toBe(0);
 	});
 });
 
-describe('danger zone — reset', () => {
+describe('database maintenance — reset', () => {
 	test('clears user data and restores config defaults', async () => {
 		const { app, db } = await makeApp();
 		const cookie = await sessionCookie(app);
@@ -284,7 +284,7 @@ describe('danger zone — reset', () => {
 		registerDisk(db, { serial: 'SERIAL123', model: 'Demo Drive', device: '/dev/sdb', pool: 'mypool' });
 		db.prepare('UPDATE config SET value = ? WHERE key = ?').run('999', 'poll_interval_seconds');
 
-		const res = await danger(app, cookie, 'reset');
+		const res = await call(app, cookie, 'reset');
 		expect(res.status).toBe(200);
 		expect((await body(res)).ok).toBe(true);
 
@@ -303,7 +303,7 @@ describe('danger zone — reset', () => {
 		const cookie = await sessionCookie(app);
 		db.prepare('INSERT OR REPLACE INTO auth_state (key, value) VALUES (?, ?)').run('session_secret', 'keep-me');
 
-		await danger(app, cookie, 'reset');
+		await call(app, cookie, 'reset');
 
 		const row = db.prepare('SELECT value FROM auth_state WHERE key = ?').get('session_secret') as { value: string };
 		expect(row.value).toBe('keep-me');
@@ -316,14 +316,14 @@ describe('danger zone — reset', () => {
 	test('a reset database still accepts writes (schema really is rebuilt)', async () => {
 		const { app, db } = await makeApp();
 		const cookie = await sessionCookie(app);
-		await danger(app, cookie, 'reset');
+		await call(app, cookie, 'reset');
 
 		registerDisk(db, { serial: 'SERIAL789', model: 'Fresh Drive', device: '/dev/sdd', pool: 'mypool' });
 		expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
 	});
 });
 
-describe('danger zone — upload ceiling', () => {
+describe('database maintenance — upload ceiling', () => {
 	function streamOf(...chunks: Uint8Array[]): ReadableStream<Uint8Array> {
 		return new ReadableStream({
 			start(c) {

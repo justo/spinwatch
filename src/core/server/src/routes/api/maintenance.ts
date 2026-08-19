@@ -1,4 +1,4 @@
-// Danger-zone endpoints: export, import and reset the whole database.
+// Database maintenance endpoints: export, import and reset the whole database.
 //
 // These deliberately do NOT require auth to be configured. SpinWatch runs open
 // when the operator sets no credentials (docs/AUTH.md), and gating one corner
@@ -89,7 +89,7 @@ function principalOf(c: Context<{ Variables: AuthVars }>): string {
 }
 
 function audit(operation: string, c: Context, detail: Record<string, unknown> = {}): void {
-	console.warn(`⚠  DANGER ZONE: ${operation} by "${principalOf(c)}"`, detail);
+	console.warn(`⚠  database maintenance: ${operation} by "${principalOf(c)}"`, detail);
 }
 
 function tempPath(suffix: string): string {

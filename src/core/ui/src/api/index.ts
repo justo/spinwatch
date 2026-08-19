@@ -355,7 +355,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 	return res.json();
 }
 
-// ── Danger-zone plumbing ──────────────────────────────────────────────────
+// ── Database-maintenance plumbing ─────────────────────────────────────────
 // These three endpoints hand back or destroy the whole database, so they are
 // the one place where the generic `request` helper is not enough: the server's
 // refusals are actionable ("that file is not a SQLite database", "backup is
@@ -365,12 +365,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export type ImportSummary = { ok: true; tables: number; rows: number; schema: number; backedUpTo: string | null };
 export type ResetSummary = { ok: true; tablesCleared: number; backedUpTo: string | null };
 
-// Sent on every danger-zone request. A custom header cannot ride a cross-origin
+// Sent on every maintenance request. A custom header cannot ride a cross-origin
 // request without a CORS preflight the server never answers, so it is what
 // stops a hostile page from driving these endpoints with the user's cookie.
 const CONFIRM_HEADER = 'X-SpinWatch-Confirm';
 
-async function dangerRequest(operation: string, path: string, init: RequestInit = {}): Promise<Response> {
+async function maintenanceRequest(operation: string, path: string, init: RequestInit = {}): Promise<Response> {
 	const res = await fetch(path, {
 		...init,
 		method: 'POST',
@@ -485,22 +485,22 @@ export const api = {
 	},
 	logsDownloadUrl: '/api/probe/logs/download',
 
-	// ── Danger zone ──────────────────────────────────────────────────────────
+	// ── Database maintenance ─────────────────────────────────────────────────
 	// Whole-database operations. Every one is a POST carrying the confirmation
 	// header the server demands — see the header comment in
 	// server/src/routes/api/maintenance.ts for why these are not plain GETs and
 	// why the header exists (it is the CSRF control for cookie-authenticated
 	// callers, so it must be sent on all three).
-	exportDatabase: () => dangerRequest('export', '/api/maintenance/export').then(res => res.blob()),
+	exportDatabase: () => maintenanceRequest('export', '/api/maintenance/export').then(res => res.blob()),
 
 	importDatabase: (file: File) => {
 		const body = new FormData();
 		body.set('file', file);
-		return dangerRequest('import', '/api/maintenance/import', { body }).then(
+		return maintenanceRequest('import', '/api/maintenance/import', { body }).then(
 			res => res.json() as Promise<ImportSummary>,
 		);
 	},
 
 	resetDatabase: () =>
-		dangerRequest('reset', '/api/maintenance/reset').then(res => res.json() as Promise<ResetSummary>),
+		maintenanceRequest('reset', '/api/maintenance/reset').then(res => res.json() as Promise<ResetSummary>),
 };

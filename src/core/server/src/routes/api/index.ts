@@ -25,7 +25,7 @@ import { maintenanceRoutes } from './maintenance';
 // its SQL from the db/queries data layer.
 //
 // `auth` is optional so tests can mount the router without an auth config; the
-// maintenance (danger zone) routes refuse to run without one, which is the
+// maintenance routes refuse to run without one, which is the
 // intended behaviour rather than a gap — see routes/api/maintenance.ts.
 export function apiRoutes(
 	db: Database,
