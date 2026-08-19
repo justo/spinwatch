@@ -1,0 +1,363 @@
+import { describe, test, expect } from 'bun:test';
+import { Hono } from 'hono';
+import { openMemoryDb } from '../../db';
+import { initAuth, authMiddleware, type AuthConfig } from '../../auth';
+import { authRoutes } from '../auth';
+import { apiRoutes } from '.';
+import { readCapped } from './maintenance';
+import { EventStream } from '../../stream';
+import { registerDisk } from '../../db';
+
+const CREDS = { AUTH_USERNAME: 'admin', AUTH_PASSWORD: 'hunter2', AUTH_SECRET: 'test-secret' };
+
+// Mirrors index.ts: public auth routes, the guard, then the API with the auth
+// config threaded through so the maintenance routes can see it. `replaced`
+// stands in for the poll loop's renewSession hook.
+async function makeApp(env: Record<string, string> = CREDS) {
+	const db = openMemoryDb();
+	const cfg: AuthConfig = await initAuth(env as NodeJS.ProcessEnv);
+	const replaced: { count: number } = { count: 0 };
+	const app = new Hono();
+	app.route('/api/auth', authRoutes(cfg));
+	app.use('/api/*', authMiddleware(cfg));
+	app.route(
+		'/api',
+		apiRoutes(db, new EventStream(), null, cfg, () => {
+			replaced.count++;
+		}),
+	);
+	return { app, db, cfg, replaced };
+}
+
+function req(path: string, init?: RequestInit) {
+	return new Request(`http://localhost${path}`, init);
+}
+
+// Response.json() is `unknown` on the routes Hono cannot infer a body type for,
+// so every assertion goes through one narrowing helper rather than casting at
+// each call site.
+async function body(res: Response): Promise<{ ok?: boolean; error?: string }> {
+	return (await res.json()) as { ok?: boolean; error?: string };
+}
+
+async function sessionCookie(app: Hono): Promise<string> {
+	const res = await app.fetch(
+		req('/api/auth/login', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ username: 'admin', password: 'hunter2' }),
+		}),
+	);
+	return res.headers.get('set-cookie')!.split(';')[0]!;
+}
+
+// Authenticated call carrying the confirmation header maintenance requires.
+function call(app: Hono, cookie: string, op: 'export' | 'import' | 'reset', init: RequestInit = {}) {
+	return app.fetch(
+		req(`/api/maintenance/${op}`, {
+			method: 'POST',
+			...init,
+			headers: { cookie, 'X-SpinWatch-Confirm': op, ...(init.headers ?? {}) },
+		}),
+	);
+}
+
+describe('database maintenance — access control', () => {
+	test('every operation rejects an unauthenticated caller', async () => {
+		const { app } = await makeApp();
+		for (const op of ['export', 'import', 'reset'] as const) {
+			const res = await app.fetch(
+				req(`/api/maintenance/${op}`, { method: 'POST', headers: { 'X-SpinWatch-Confirm': op } }),
+			);
+			expect(res.status).toBe(401);
+		}
+	});
+
+	test('an open server can still use every operation', async () => {
+		// Running without AUTH_* is a deliberate, supported choice. Refusing to
+		// export or reset on a machine the operator chose to leave open would be
+		// second-guessing a decision they already made — and it would protect
+		// nothing, since the rest of /api answers freely on that same port.
+		const { app } = await makeApp({});
+		for (const op of ['export', 'reset'] as const) {
+			const res = await app.fetch(
+				req(`/api/maintenance/${op}`, { method: 'POST', headers: { 'X-SpinWatch-Confirm': op } }),
+			);
+			expect(res.status).not.toBe(403);
+			expect(res.status).not.toBe(401);
+		}
+	});
+
+	test('the confirmation header is still required on an open server', async () => {
+		// Dropping the auth gate must not drop the CSRF protection with it: a
+		// custom header cannot ride a cross-origin request, and that is what
+		// stops a hostile page driving these endpoints on an open LAN.
+		const { app } = await makeApp({});
+		const res = await app.fetch(req('/api/maintenance/reset', { method: 'POST' }));
+		expect(res.status).toBe(428);
+	});
+
+	test('the confirmation header is required, and must name the operation', async () => {
+		const { app } = await makeApp();
+		const cookie = await sessionCookie(app);
+
+		const missing = await app.fetch(req('/api/maintenance/reset', { method: 'POST', headers: { cookie } }));
+		expect(missing.status).toBe(428);
+
+		// A header for a different operation must not authorise this one.
+		const mismatched = await app.fetch(
+			req('/api/maintenance/reset', { method: 'POST', headers: { cookie, 'X-SpinWatch-Confirm': 'export' } }),
+		);
+		expect(mismatched.status).toBe(428);
+	});
+
+	test('GET is not routed — the session cookie rides top-level navigations', async () => {
+		const { app } = await makeApp();
+		const cookie = await sessionCookie(app);
+		const res = await app.fetch(req('/api/maintenance/export', { method: 'GET', headers: { cookie } }));
+		expect(res.status).toBe(404);
+	});
+});
+
+describe('database maintenance — export', () => {
+	test('returns a SQLite snapshot as a no-store attachment', async () => {
+		const { app, db } = await makeApp();
+		const cookie = await sessionCookie(app);
+		registerDisk(db, { serial: 'SERIAL123', model: 'Demo Drive', device: '/dev/sdb', pool: 'mypool' });
+
+		const res = await call(app, cookie, 'export');
+		expect(res.status).toBe(200);
+		expect(res.headers.get('content-type')).toBe('application/vnd.sqlite3');
+		expect(res.headers.get('content-disposition')).toContain('attachment; filename="spinwatch-backup-');
+		expect(res.headers.get('cache-control')).toBe('no-store');
+
+		const bytes = new Uint8Array(await res.arrayBuffer());
+		expect(Buffer.from(bytes.subarray(0, 15)).toString()).toBe('SQLite format 3');
+	});
+});
+
+describe('database maintenance — import', () => {
+	// Produces a real exported snapshot to feed back in, which is exactly the
+	// round trip an operator performs.
+	async function snapshotOf(app: Hono, cookie: string): Promise<Uint8Array> {
+		const res = await call(app, cookie, 'export');
+		return new Uint8Array(await res.arrayBuffer());
+	}
+
+	function upload(bytes: Uint8Array, name = 'backup.db'): FormData {
+		const form = new FormData();
+		form.set('file', new File([bytes], name, { type: 'application/vnd.sqlite3' }));
+		return form;
+	}
+
+	test('round-trips an exported snapshot back over a changed database', async () => {
+		const { app, db } = await makeApp();
+		const cookie = await sessionCookie(app);
+
+		registerDisk(db, { serial: 'SERIAL123', model: 'Demo Drive', device: '/dev/sdb', pool: 'mypool' });
+		const snapshot = await snapshotOf(app, cookie);
+
+		// Diverge from the snapshot, then restore it.
+		registerDisk(db, { serial: 'SERIAL456', model: 'Second Drive', device: '/dev/sdc', pool: 'pool2' });
+		expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(2);
+
+		const res = await call(app, cookie, 'import', { body: upload(snapshot) });
+		expect(res.status).toBe(200);
+		expect((await body(res)).ok).toBe(true);
+
+		const serials = (db.prepare('SELECT serial FROM disks').all() as { serial: string }[]).map(r => r.serial);
+		expect(serials).toEqual(['SERIAL123']);
+	});
+
+	test('preserves the session-signing secret, so a crafted backup cannot plant one', async () => {
+		const { app, db } = await makeApp();
+		const cookie = await sessionCookie(app);
+
+		db.prepare('INSERT OR REPLACE INTO auth_state (key, value) VALUES (?, ?)').run('session_secret', 'live-secret');
+		const snapshot = await snapshotOf(app, cookie);
+		db.prepare('UPDATE auth_state SET value = ? WHERE key = ?').run('rotated-since-snapshot', 'session_secret');
+
+		const res = await call(app, cookie, 'import', { body: upload(snapshot) });
+		expect(res.status).toBe(200);
+
+		// The value in the payload must NOT win — otherwise a backup's author
+		// knows the secret that signs this server's session cookies.
+		const row = db.prepare('SELECT value FROM auth_state WHERE key = ?').get('session_secret') as { value: string };
+		expect(row.value).toBe('rotated-since-snapshot');
+	});
+
+	test('rejects a file that is not a SQLite database', async () => {
+		const { app } = await makeApp();
+		const cookie = await sessionCookie(app);
+		const res = await call(app, cookie, 'import', { body: upload(new TextEncoder().encode('not a database')) });
+		expect(res.status).toBe(400);
+		expect((await body(res)).error).toContain('not a SQLite database');
+	});
+
+	test('rejects a SQLite file that is not a SpinWatch database', async () => {
+		const { app } = await makeApp();
+		const cookie = await sessionCookie(app);
+
+		// A real, valid SQLite file with an unrelated schema.
+		const { Database } = await import('bun:sqlite');
+		const path = `/tmp/spinwatch-foreign-${crypto.randomUUID()}.db`;
+		const foreign = new Database(path, { create: true });
+		foreign.exec('CREATE TABLE unrelated (a TEXT)');
+		foreign.close();
+		const bytes = new Uint8Array(await Bun.file(path).arrayBuffer());
+
+		const res = await call(app, cookie, 'import', { body: upload(bytes) });
+		expect(res.status).toBe(400);
+		expect((await body(res)).error).toContain('not a SpinWatch database');
+	});
+
+	test('rejects an empty upload and a missing file field', async () => {
+		const { app } = await makeApp();
+		const cookie = await sessionCookie(app);
+
+		const empty = await call(app, cookie, 'import', { body: upload(new Uint8Array()) });
+		expect(empty.status).toBe(400);
+
+		const res = await call(app, cookie, 'import', { body: new FormData() });
+		expect(res.status).toBe(400);
+		expect((await body(res)).error).toContain('no file uploaded');
+	});
+
+	test('leaves the database intact when the payload is rejected', async () => {
+		const { app, db } = await makeApp();
+		const cookie = await sessionCookie(app);
+		registerDisk(db, { serial: 'SERIAL123', model: 'Demo Drive', device: '/dev/sdb', pool: 'mypool' });
+
+		await call(app, cookie, 'import', { body: upload(new TextEncoder().encode('garbage')) });
+
+		expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
+	});
+});
+
+describe('database maintenance — the poll loop is told the database changed', () => {
+	// The loop caches a daemon_sessions id from boot. A reset deletes that row
+	// (its heartbeat then updates nothing, leaving a permanent coverage gap) and
+	// an import replaces it with unrelated history (the heartbeat then drags an
+	// old session's coverage into the present). Both need the loop notified.
+	function upload(bytes: Uint8Array): FormData {
+		const form = new FormData();
+		form.set('file', new File([bytes], 'backup.db', { type: 'application/vnd.sqlite3' }));
+		return form;
+	}
+
+	test('reset notifies', async () => {
+		const { app, replaced } = await makeApp();
+		const cookie = await sessionCookie(app);
+		await call(app, cookie, 'reset');
+		expect(replaced.count).toBe(1);
+	});
+
+	test('import notifies', async () => {
+		const { app, replaced } = await makeApp();
+		const cookie = await sessionCookie(app);
+		const snapshot = new Uint8Array(await (await call(app, cookie, 'export')).arrayBuffer());
+
+		await call(app, cookie, 'import', { body: upload(snapshot) });
+		expect(replaced.count).toBe(1);
+	});
+
+	test('export does not notify — it changes nothing', async () => {
+		const { app, replaced } = await makeApp();
+		const cookie = await sessionCookie(app);
+		await call(app, cookie, 'export');
+		expect(replaced.count).toBe(0);
+	});
+
+	test('a rejected import does not notify', async () => {
+		const { app, replaced } = await makeApp();
+		const cookie = await sessionCookie(app);
+		await call(app, cookie, 'import', { body: upload(new TextEncoder().encode('not a database')) });
+		expect(replaced.count).toBe(0);
+	});
+});
+
+describe('database maintenance — reset', () => {
+	test('clears user data and restores config defaults', async () => {
+		const { app, db } = await makeApp();
+		const cookie = await sessionCookie(app);
+
+		registerDisk(db, { serial: 'SERIAL123', model: 'Demo Drive', device: '/dev/sdb', pool: 'mypool' });
+		db.prepare('UPDATE config SET value = ? WHERE key = ?').run('999', 'poll_interval_seconds');
+
+		const res = await call(app, cookie, 'reset');
+		expect(res.status).toBe(200);
+		expect((await body(res)).ok).toBe(true);
+
+		expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(0);
+		expect((db.prepare('SELECT COUNT(*) AS n FROM pool_memberships').get() as { n: number }).n).toBe(0);
+
+		// Schema is rebuilt, not merely emptied: the seeded defaults are back.
+		const poll = db.prepare('SELECT value FROM config WHERE key = ?').get('poll_interval_seconds') as {
+			value: string;
+		};
+		expect(poll.value).toBe('30');
+	});
+
+	test('keeps the operator logged in by preserving the signing secret', async () => {
+		const { app, db } = await makeApp();
+		const cookie = await sessionCookie(app);
+		db.prepare('INSERT OR REPLACE INTO auth_state (key, value) VALUES (?, ?)').run('session_secret', 'keep-me');
+
+		await call(app, cookie, 'reset');
+
+		const row = db.prepare('SELECT value FROM auth_state WHERE key = ?').get('session_secret') as { value: string };
+		expect(row.value).toBe('keep-me');
+
+		// The same cookie still authenticates afterwards.
+		const after = await app.fetch(req('/api/config', { headers: { cookie } }));
+		expect(after.status).toBe(200);
+	});
+
+	test('a reset database still accepts writes (schema really is rebuilt)', async () => {
+		const { app, db } = await makeApp();
+		const cookie = await sessionCookie(app);
+		await call(app, cookie, 'reset');
+
+		registerDisk(db, { serial: 'SERIAL789', model: 'Fresh Drive', device: '/dev/sdd', pool: 'mypool' });
+		expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
+	});
+});
+
+describe('database maintenance — upload ceiling', () => {
+	function streamOf(...chunks: Uint8Array[]): ReadableStream<Uint8Array> {
+		return new ReadableStream({
+			start(c) {
+				for (const chunk of chunks) c.enqueue(chunk);
+				c.close();
+			},
+		});
+	}
+
+	test('buffers a body that fits under the limit', async () => {
+		const out = await readCapped(streamOf(new Uint8Array([1, 2]), new Uint8Array([3])), 10);
+		expect(out).toEqual(new Uint8Array([1, 2, 3]));
+	});
+
+	test('refuses a body that exceeds the limit, whatever content-length claimed', async () => {
+		expect(await readCapped(streamOf(new Uint8Array(8), new Uint8Array(8)), 10)).toBeNull();
+	});
+
+	test('gives up on an endless body instead of consuming it', async () => {
+		let produced = 0;
+		const endless = new ReadableStream<Uint8Array>({
+			pull(c) {
+				produced++;
+				c.enqueue(new Uint8Array(8));
+			},
+		});
+		// Never closes: an unbounded read would hang here rather than fail.
+		expect(await readCapped(endless, 10)).toBeNull();
+		// A couple of chunks past the ceiling — the stream queues one ahead — not
+		// the unbounded number an uncapped reader would have pulled.
+		expect(produced).toBeLessThan(5);
+	});
+
+	test('treats an absent body as empty rather than an error', async () => {
+		expect(await readCapped(null, 10)).toEqual(new Uint8Array());
+	});
+});
