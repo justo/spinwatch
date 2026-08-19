@@ -44,7 +44,12 @@ const slug = (route: string) => (route === '/' ? 'index' : route.replace(/^\//, 
 
 mkdirSync(OUT_DIR, { recursive: true });
 const browser = await chromium.launch({ executablePath: resolveBrowser() });
-const page = await browser.newPage({ viewport: { width: 1440, height: 1024 }, deviceScaleFactor: 2 });
+// 1x by default. These shots exist to show a reviewer that a change renders,
+// and they get committed to a private repo so PR bodies can embed them — at 2x
+// that is ~250-550 KB per image for no added legibility on a normal display.
+// Set SW_SHOT_SCALE=2 when a detail genuinely needs the extra pixels.
+const SCALE = Number(process.env.SW_SHOT_SCALE ?? 1) || 1;
+const page = await browser.newPage({ viewport: { width: 1440, height: 1024 }, deviceScaleFactor: SCALE });
 
 const written: string[] = [];
 for (const route of routes) {

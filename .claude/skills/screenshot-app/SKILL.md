@@ -86,6 +86,11 @@ regardless. For a before/after, shoot on `main` first, then on the branch.
 
 - Chromium is baked at `PLAYWRIGHT_BROWSERS_PATH` (`/opt/pw-browsers`); the script
   auto-detects it. Never run `playwright install` (CDN blocked in cloud).
+- **Shots are 1x by default, and that is deliberate.** They are committed to the
+  repo so PR bodies can embed them (private repo → `raw.githubusercontent` will
+  not render), so every byte is permanent. 1x is ~100 KB; the old 2x default was
+  ~250–550 KB for no legibility gain on a normal display. Use
+  `SW_SHOT_SCALE=2` only when a detail genuinely needs it, and say why in the PR.
 - The demo's drive-state bars can read `NO DATA` if the seed's coverage window
   drifts from wall-clock — that's a seeding artifact, not a UI bug; call it out so
   reviewers don't misread it.
