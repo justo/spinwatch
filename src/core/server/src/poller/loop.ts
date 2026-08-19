@@ -15,6 +15,7 @@ import type { Database } from 'bun:sqlite';
 import type { EventStream } from '../stream';
 import type { ProbeClient, Drive, ProbeInfo, CompatCheck } from './probe-client';
 import { StateTracker, isSleep, type Transition } from './state-machine';
+import { isUnreadable } from '@spinwatch/shared';
 import { buildAttributions, selectPrimary } from './attribution';
 import { buildZfsAttributions } from './attribution/causes/zfs';
 import { buildTxgAttributions } from './attribution/causes/txg';
@@ -605,9 +606,17 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			const diskId = recordTransition(tr, d);
 			if (diskId === null) continue;
 
-			// Wake only when the previous state was a sleep state. The very first
-			// observation (from === '') is never a wake. Collect now; group below.
-			if (isSleep(tr.from)) {
+			// Wake only when the previous state was a sleep state AND the new one
+			// is positively known not to be. The very first observation
+			// (from === '') is never a wake, and neither is sleep → UNREADABLE:
+			// the drive did not necessarily spin up, we merely stopped being
+			// able to read it, and logging a wake there invents an event with a
+			// timestamp nobody can check (#204).
+			//
+			// The cost is a genuinely missed wake when a drive sleeps, goes
+			// unreadable, and wakes while still unreadable. That is the right
+			// trade: a missing row is a gap, a fabricated one is a lie.
+			if (isSleep(tr.from) && !isUnreadable(tr.to)) {
 				wakeMembers.push({ device: tr.device, pool: d.pool ?? null, diskId });
 			}
 		}
