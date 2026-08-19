@@ -185,13 +185,15 @@ describe('DangerZoneCard — failure reporting', () => {
 });
 
 describe('DangerZoneCard — open server', () => {
-	test('locks every operation when the server has no credentials configured', async () => {
+	test('offers every operation even with no credentials configured', async () => {
+		// Running open is the operator's call; the card does not second-guess it.
 		vi.spyOn(authApi, 'status').mockResolvedValue({ enabled: false, authenticated: false, user: null });
 		await renderCard();
 
-		await waitFor(() => expect(screen.getByText(/no credentials configured/)).toBeTruthy());
 		for (const label of ['Export', 'Import', 'Reset']) {
-			expect((screen.getByRole('button', { name: label }) as HTMLButtonElement).disabled).toBe(true);
+			await waitFor(() => expect(screen.getByRole('button', { name: label })).toBeTruthy());
+			expect((screen.getByRole('button', { name: label }) as HTMLButtonElement).disabled).toBe(false);
 		}
+		expect(screen.queryByText(/no credentials configured/)).toBeNull();
 	});
 });

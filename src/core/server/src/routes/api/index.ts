@@ -52,7 +52,7 @@ export function apiRoutes(
 	app.route('/', alertsRoutes(db, stream));
 	app.route('/', knowledgeRoutes(db));
 	app.route('/', identitiesRoutes(db));
-	app.route('/', maintenanceRoutes(db, auth, onDatabaseReplaced));
+	app.route('/', maintenanceRoutes(db, onDatabaseReplaced));
 
 	return app;
 }

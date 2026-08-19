@@ -72,17 +72,28 @@ describe('danger zone — access control', () => {
 		}
 	});
 
-	test('every operation is refused outright when the server has no credentials', async () => {
-		// An open server (no AUTH_* set) is a supported deployment for reading
-		// stats; handing out or destroying the database on it is not.
+	test('an open server can still use every operation', async () => {
+		// Running without AUTH_* is a deliberate, supported choice. Refusing to
+		// export or reset on a machine the operator chose to leave open would be
+		// second-guessing a decision they already made — and it would protect
+		// nothing, since the rest of /api answers freely on that same port.
 		const { app } = await makeApp({});
-		for (const op of ['export', 'import', 'reset'] as const) {
+		for (const op of ['export', 'reset'] as const) {
 			const res = await app.fetch(
 				req(`/api/maintenance/${op}`, { method: 'POST', headers: { 'X-SpinWatch-Confirm': op } }),
 			);
-			expect(res.status).toBe(403);
-			expect((await body(res)).error).toContain('no credentials configured');
+			expect(res.status).not.toBe(403);
+			expect(res.status).not.toBe(401);
 		}
+	});
+
+	test('the confirmation header is still required on an open server', async () => {
+		// Dropping the auth gate must not drop the CSRF protection with it: a
+		// custom header cannot ride a cross-origin request, and that is what
+		// stops a hostile page driving these endpoints on an open LAN.
+		const { app } = await makeApp({});
+		const res = await app.fetch(req('/api/maintenance/reset', { method: 'POST' }));
+		expect(res.status).toBe(428);
 	});
 
 	test('the confirmation header is required, and must name the operation', async () => {

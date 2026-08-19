@@ -2,31 +2,34 @@
 //
 // Everything else under /api reads or tweaks a setting. These three hand out a
 // complete copy of the database, replace it, or destroy it — so they carry
-// their own controls on top of the /api/* auth guard:
+// their own controls on top of the /api/* auth guard (which applies here as it
+// does everywhere else — when the operator has configured one):
 //
-//  1. AUTH MUST BE CONFIGURED. SpinWatch runs open when no credentials are set
-//     (see docs/AUTH.md) — a deliberate choice that keeps local dev and the
-//     screenshot loop friction-free. That trade is fine for reading drive
-//     stats; it is not fine for an unauthenticated `curl` that walks off with
-//     the database or wipes it. These routes 403 unless auth is enabled,
-//     regardless of what else is configured.
+// Note what is deliberately NOT here: these routes do not require auth to be
+// configured. SpinWatch runs open when no credentials are set (see
+// docs/AUTH.md), and that is the operator's call to make — refusing to export
+// their own database on a machine they chose to leave open would be second-
+// guessing a decision they already made knowingly. Gating one corner of the API
+// while the rest of /api answers freely protects nothing and only surprises the
+// person who set it up that way. The controls below defend against accidents
+// and cross-origin attacks, not against the operator.
 //
-//  2. POST ONLY, INCLUDING EXPORT. The session cookie is SameSite=Lax, which
+//  1. POST ONLY, INCLUDING EXPORT. The session cookie is SameSite=Lax, which
 //     still rides top-level GET navigations — so a GET export could be
 //     triggered by a link on a hostile page. Nothing here is reachable by
 //     navigation.
 //
-//  3. A CONFIRMATION HEADER. Each request must carry X-SpinWatch-Confirm set to
+//  2. A CONFIRMATION HEADER. Each request must carry X-SpinWatch-Confirm set to
 //     the operation name. A custom header cannot be attached to a cross-origin
 //     request without a CORS preflight this server never answers, so this
 //     closes the CSRF path that ambient cookie auth would otherwise leave open
 //     on a state-changing POST. It is also a second, explicit signal of intent
 //     from any script driving the API.
 //
-//  4. ONE AT A TIME. A mutex serialises the three operations. Concurrent
+//  3. ONE AT A TIME. A mutex serialises the three operations. Concurrent
 //     imports would interleave two payloads into one database.
 //
-//  5. A SAFETY COPY FIRST. Import and reset snapshot the current database
+//  4. A SAFETY COPY FIRST. Import and reset snapshot the current database
 //     before touching it (db/maintenance.ts), so the operation is recoverable
 //     by hand from the data volume.
 //
@@ -40,7 +43,6 @@ import type { Database } from 'bun:sqlite';
 import { unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AuthConfig } from '../../auth';
 import { PRINCIPAL_KEY } from '../../auth';
 import {
 	backupDatabase,
@@ -92,18 +94,8 @@ function discard(path: string): void {
 	}
 }
 
-// Guard shared by all three routes: auth configured, and intent confirmed.
-function guard(c: Context, auth: AuthConfig | undefined, operation: string): Response | null {
-	if (!auth?.enabled) {
-		return c.json(
-			{
-				error:
-					'database maintenance is disabled because this server has no credentials configured. ' +
-					'Set AUTH_USERNAME and AUTH_PASSWORD (see docs/AUTH.md) and restart before using the danger zone.',
-			},
-			403,
-		);
-	}
+// Guard shared by all three routes: intent confirmed via the header.
+function guard(c: Context, operation: string): Response | null {
 	if (c.req.header(CONFIRM_HEADER) !== operation) {
 		return c.json({ error: `missing or incorrect ${CONFIRM_HEADER} header (expected "${operation}")` }, 428);
 	}
@@ -115,7 +107,7 @@ const BUSY = { error: 'another database maintenance operation is already running
 // `onDatabaseReplaced` lets the poll loop drop state it cached from the old
 // database — currently its `daemon_sessions` id. Optional so tests and
 // probe-less deployments can mount the routes without a loop to notify.
-export function maintenanceRoutes(db: Database, auth?: AuthConfig, onDatabaseReplaced?: () => void) {
+export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void) {
 	const app = new Hono();
 
 	// Never let a bookkeeping failure fail the operation itself: by the time this
@@ -132,7 +124,7 @@ export function maintenanceRoutes(db: Database, auth?: AuthConfig, onDatabaseRep
 	// contains everything the DB holds — including API-key hashes and the
 	// session-signing secret — so it is marked no-store and never cached.
 	app.post('/maintenance/export', async c => {
-		const blocked = guard(c, auth, 'export');
+		const blocked = guard(c, 'export');
 		if (blocked) return blocked;
 
 		const path = tempPath('export');
@@ -166,7 +158,7 @@ export function maintenanceRoutes(db: Database, auth?: AuthConfig, onDatabaseRep
 	// Replaces the database's contents with an uploaded snapshot. Validated
 	// before anything is touched, and preceded by an automatic safety copy.
 	app.post('/maintenance/import', async c => {
-		const blocked = guard(c, auth, 'import');
+		const blocked = guard(c, 'import');
 		if (blocked) return blocked;
 
 		// Checked BEFORE formData() parses, which buffers the whole body — a
@@ -242,7 +234,7 @@ export function maintenanceRoutes(db: Database, auth?: AuthConfig, onDatabaseRep
 
 	// Returns the database to a fresh-install state.
 	app.post('/maintenance/reset', async c => {
-		const blocked = guard(c, auth, 'reset');
+		const blocked = guard(c, 'reset');
 		if (blocked) return blocked;
 
 		const result = await exclusive(async () => {

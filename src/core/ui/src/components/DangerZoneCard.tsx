@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
 import { api } from '../api';
-import { useAuth } from '../hooks/useAuth';
 import { Card } from './ui/Card';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
@@ -17,18 +16,12 @@ type Operation = 'export' | 'import' | 'reset';
 // simpler and more honest than re-fetching each one and hoping nothing was
 // missed.
 export function DangerZoneCard() {
-	const { status } = useAuth();
 	const [open, setOpen] = useState<Operation | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [note, setNote] = useState<string | null>(null);
 	const [file, setFile] = useState<File | null>(null);
 	const fileInput = useRef<HTMLInputElement>(null);
-
-	// The server refuses all three operations unless credentials are configured
-	// (see server/src/routes/api/maintenance.ts). Saying so up front beats
-	// letting the operator discover it from a 403 inside the modal.
-	const locked = status !== null && !status.enabled;
 
 	function openModal(op: Operation) {
 		setOpen(op);
@@ -105,14 +98,6 @@ export function DangerZoneCard() {
 					automatic backup on the server before they run.
 				</p>
 
-				{locked && (
-					<div className="sw-danger-locked">
-						These operations are disabled because this server has no credentials configured. Set{' '}
-						<code>AUTH_USERNAME</code> and <code>AUTH_PASSWORD</code> and restart — an open port must not hand out or
-						destroy the database.
-					</div>
-				)}
-
 				<div className="sw-danger-row">
 					<div>
 						<div className="sw-set-label">Export database</div>
@@ -122,7 +107,7 @@ export function DangerZoneCard() {
 						</div>
 					</div>
 					<div className="sw-set-control">
-						<Button variant="secondary" onClick={() => openModal('export')} disabled={locked}>
+						<Button variant="secondary" onClick={() => openModal('export')}>
 							Export
 						</Button>
 					</div>
@@ -137,7 +122,7 @@ export function DangerZoneCard() {
 						</div>
 					</div>
 					<div className="sw-set-control">
-						<Button variant="secondary" onClick={() => openModal('import')} disabled={locked}>
+						<Button variant="secondary" onClick={() => openModal('import')}>
 							Import
 						</Button>
 					</div>
@@ -152,7 +137,7 @@ export function DangerZoneCard() {
 						</div>
 					</div>
 					<div className="sw-set-control">
-						<Button variant="secondary" className="sw-btn--danger" onClick={() => openModal('reset')} disabled={locked}>
+						<Button variant="secondary" className="sw-btn--danger" onClick={() => openModal('reset')}>
 							Reset
 						</Button>
 					</div>

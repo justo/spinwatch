@@ -71,13 +71,17 @@ kick a session out early, since there is no server-side session store to revoke.
 **Settings → Danger Zone** exposes three whole-database operations, backed by
 `POST /api/maintenance/{export,import,reset}`. They are the only endpoints that
 hand out or destroy the entire database, so they carry controls the rest of the
-API does not:
+API does not.
 
-- **They require auth to be *enabled*.** With no credentials configured the
-  server runs open (above) — fine for reading drive stats, not for an
-  unauthenticated `curl` that walks off with the database or wipes it. All three
-  return **403** when `enabled` is false, whatever else is set. The UI greys the
-  card out and says so rather than letting you discover it from the error.
+They do **not** require auth to be configured. Running open is a deliberate,
+supported choice (above), and it is the operator's to make — refusing to export
+your own database on a machine you chose to leave open would second-guess a
+decision already taken, and would protect nothing while the rest of `/api`
+answers freely on the same port.
+
+The controls that remain defend against accidents and cross-origin attacks,
+not against the operator:
+
 - **POST only, including export.** The session cookie is `SameSite=Lax`, which
   still rides top-level GET navigations, so a GET export could be triggered by a
   link on a hostile page. Nothing here is reachable by navigation.
