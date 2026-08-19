@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
 import type { EventStream } from '../../stream';
 import type { ProbeClient } from '../../poller/probe-client';
+import type { AuthConfig } from '../../auth';
 import { apiErrorHandler } from '../middleware/errors';
 import { disksRoutes } from './disks';
 import { timelineRoutes } from './timeline';
@@ -17,11 +18,22 @@ import { streamRoutes } from './stream';
 import { alertsRoutes } from './alerts';
 import { knowledgeRoutes } from './knowledge';
 import { identitiesRoutes } from './identities';
+import { maintenanceRoutes } from './maintenance';
 
 // Browser-facing REST + SSE. Composes the per-domain route modules onto one
 // router; mounted at /api by index.ts. Each module owns its endpoints and pulls
 // its SQL from the db/queries data layer.
-export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient | null) {
+//
+// `auth` is optional so tests can mount the router without an auth config; the
+// maintenance routes refuse to run without one, which is the
+// intended behaviour rather than a gap — see routes/api/maintenance.ts.
+export function apiRoutes(
+	db: Database,
+	stream: EventStream,
+	probe?: ProbeClient | null,
+	auth?: AuthConfig,
+	onDatabaseReplaced?: () => void,
+) {
 	const app = new Hono();
 
 	app.onError(apiErrorHandler);
@@ -40,6 +52,7 @@ export function apiRoutes(db: Database, stream: EventStream, probe?: ProbeClient
 	app.route('/', alertsRoutes(db, stream));
 	app.route('/', knowledgeRoutes(db));
 	app.route('/', identitiesRoutes(db));
+	app.route('/', maintenanceRoutes(db, onDatabaseReplaced));
 
 	return app;
 }

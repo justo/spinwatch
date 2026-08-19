@@ -1,0 +1,246 @@
+// Whole-database maintenance: snapshot (export), restore (import), and reset.
+//
+// Two rules hold everywhere in this file:
+//
+//   • `auth_state` is never read from an imported file and never cleared by a
+//     reset. It holds the HMAC secret signing session cookies — importing it
+//     would let a crafted backup plant a secret its author already knows.
+//   • A restore runs through the *live* Database handle (ATTACH + copy in one
+//     transaction), never by swapping the file. The poll loop, the SSE stream
+//     and every route hold that handle and would be left on a deleted inode.
+//
+// bun:sqlite is synchronous and the server single-threaded, so an import or
+// reset runs to completion without the poll loop interleaving.
+
+import { Database } from 'bun:sqlite';
+import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { migrations, runMigrations } from './migrations';
+
+// `auth_state` for the reason in the header; `schema_migrations` because this
+// module rebuilds the schema rather than copying the payload’s.
+const PRESERVED_TABLES = new Set(['auth_state', 'schema_migrations']);
+
+const SQLITE_MAGIC = 'SQLite format 3\0';
+
+const KEEP_BACKUPS = 5;
+
+export type BackupInfo = { path: string; bytes: number };
+
+// Thrown when the *uploaded file* is the problem — wrong format, wrong schema,
+// missing a table. Callers map this to a 4xx and show the message; anything else
+// escaping this module is a server fault whose message may name internal paths.
+export class InvalidBackupError extends Error {}
+
+// A payload recording a migration beyond this was written by a NEWER SpinWatch:
+// its schema may hold columns this build cannot read, so importing it would
+// silently discard them. Refuse instead (same stance as #192).
+export function maxKnownMigrationId(): number {
+	return migrations.reduce((max, m) => Math.max(max, m.id), 0);
+}
+
+// Null for in-memory databases (tests), which have no directory to back up into.
+function databaseDir(db: Database): string | null {
+	const file = db.filename;
+	if (!file || file === ':memory:') return null;
+	return dirname(file);
+}
+
+function dataTables(db: Database, schema: 'main' | 'src' = 'main'): string[] {
+	const rows = db
+		.prepare(`SELECT name FROM ${schema}.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+		.all() as { name: string }[];
+	return rows.map(r => r.name).filter(n => !PRESERVED_TABLES.has(n));
+}
+
+function columnsOf(db: Database, schema: string, table: string): string[] {
+	const rows = db.prepare(`PRAGMA ${schema}.table_info("${table}")`).all() as { name: string }[];
+	return rows.map(r => r.name);
+}
+
+// Writes a consistent snapshot of `db` to `destPath`.
+//
+// VACUUM INTO rather than a file copy: it holds a read transaction throughout,
+// so the output is coherent even while the poll loop writes. Copying the file
+// races the WAL and can yield a torn image that only fails later, on restore.
+export function snapshotTo(db: Database, destPath: string): number {
+	if (existsSync(destPath)) unlinkSync(destPath);
+	db.exec(`VACUUM INTO ${JSON.stringify(destPath)}`);
+	return statSync(destPath).size;
+}
+
+// Safety copy into `backups/` next to the live DB, pruned to KEEP_BACKUPS.
+//
+// Failure here is deliberately fatal to the caller: if we cannot take a backup,
+// we do not proceed with the thing the backup exists to undo.
+export function backupDatabase(db: Database, reason: string): BackupInfo | null {
+	const dir = databaseDir(db);
+	if (!dir) return null;
+
+	const backupDir = join(dir, 'backups');
+	mkdirSync(backupDir, { recursive: true });
+
+	// Timestamp before reason so a lexicographic sort is a chronological one.
+	// Reason-first sorted every `pre-import` ahead of every `pre-reset` regardless
+	// of age, and the prune below deleted the copy it had just written.
+	const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+	const path = join(backupDir, `spinwatch-${stamp}-${reason}.db`);
+	const bytes = snapshotTo(db, path);
+
+	// Only our own auto-backups — an operator's file parked here is left alone.
+	const mine = readdirSync(backupDir)
+		.filter(f => f.startsWith('spinwatch-') && f.endsWith('.db'))
+		.map(f => join(backupDir, f))
+		.sort();
+	for (const old of mine.slice(0, Math.max(0, mine.length - KEEP_BACKUPS))) {
+		try {
+			unlinkSync(old);
+		} catch {
+			// Not a reason to fail the operation.
+		}
+	}
+
+	return { path, bytes };
+}
+
+export type InspectResult = { ok: true; migrationId: number; tables: number } | { ok: false; reason: string };
+
+// Cheapest check first. Every failure is a caller error (wrong file), not a bug.
+export function inspectBackupFile(path: string): InspectResult {
+	let size = 0;
+	try {
+		size = statSync(path).size;
+	} catch {
+		return { ok: false, reason: 'file could not be read' };
+	}
+	if (size === 0) return { ok: false, reason: 'file is empty' };
+	if (size < SQLITE_MAGIC.length) return { ok: false, reason: 'file is too small to be a SQLite database' };
+
+	let db: Database | null = null;
+	try {
+		db = new Database(path, { readonly: true });
+
+		// Fails here rather than midway through the copy, when the live tables have
+		// already been emptied.
+		const integrity = db.prepare('PRAGMA integrity_check').all() as { integrity_check: string }[];
+		const verdict = integrity[0]?.integrity_check ?? 'unknown';
+		if (verdict !== 'ok') return { ok: false, reason: `integrity check failed: ${verdict}` };
+
+		const hasMigrations = db
+			.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'")
+			.get();
+		if (!hasMigrations) return { ok: false, reason: 'not a SpinWatch database (no schema_migrations table)' };
+
+		const row = db.prepare('SELECT MAX(id) AS id FROM schema_migrations').get() as { id: number | null } | null;
+		const migrationId = row?.id ?? 0;
+		if (migrationId === 0) return { ok: false, reason: 'not a SpinWatch database (no applied migrations)' };
+
+		const known = maxKnownMigrationId();
+		if (migrationId > known) {
+			return {
+				ok: false,
+				reason: `backup is from a newer SpinWatch (schema ${migrationId}, this build supports ${known}) — upgrade before restoring`,
+			};
+		}
+
+		const tables = (
+			db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").get() as {
+				n: number;
+			}
+		).n;
+
+		return { ok: true, migrationId, tables };
+	} catch (err) {
+		return { ok: false, reason: `not a readable SQLite database (${(err as Error).message})` };
+	} finally {
+		db?.close();
+	}
+}
+
+export function looksLikeSqlite(head: Uint8Array): boolean {
+	if (head.length < SQLITE_MAGIC.length) return false;
+	return Buffer.from(head.subarray(0, SQLITE_MAGIC.length)).toString('binary') === SQLITE_MAGIC;
+}
+
+export type ResetResult = { tablesCleared: number };
+
+// Returns the database to a fresh-install state.
+//
+// Drop-everything + re-migrate rather than DELETE-per-table, so the result is
+// what a brand-new install produces — no leftover AUTOINCREMENT counters, and
+// no table a future migration adds but a hand-maintained delete list forgot.
+export function resetDatabase(db: Database): ResetResult {
+	const tables = dataTables(db);
+
+	// PRAGMA foreign_keys is a no-op inside a transaction, so the drops run outside
+	// one: dropping a parent before its children would trip the implicit row
+	// deletion that DROP TABLE performs.
+	db.exec('PRAGMA foreign_keys = OFF');
+	try {
+		for (const name of tables) db.exec(`DROP TABLE IF EXISTS "${name}"`);
+		// Rebuilds from migration 1, which re-seeds the config defaults.
+		db.exec('DELETE FROM schema_migrations');
+		runMigrations(db);
+	} finally {
+		db.exec('PRAGMA foreign_keys = ON');
+	}
+
+	return { tablesCleared: tables.length };
+}
+
+export type ImportResult = { migrationId: number; tablesCopied: number; rowsCopied: number };
+
+// Replaces the live database's contents with those of `srcPath`.
+//
+// The payload is migrated to this build's schema first, on its own connection,
+// so the copy below is always same-shape → same-shape. That is what lets an
+// older backup restore into a newer SpinWatch with no per-version import path.
+export function importDatabase(db: Database, srcPath: string): ImportResult {
+	const inspection = inspectBackupFile(srcPath);
+	if (!inspection.ok) throw new InvalidBackupError(inspection.reason);
+
+	// Mutates the uploaded temp file, never the live DB.
+	const incoming = new Database(srcPath);
+	try {
+		incoming.exec('PRAGMA foreign_keys = ON');
+		runMigrations(incoming);
+	} finally {
+		incoming.close();
+	}
+
+	db.exec(`ATTACH ${JSON.stringify(srcPath)} AS restore_src`);
+	try {
+		const tables = dataTables(db);
+		let rowsCopied = 0;
+
+		db.transaction(() => {
+			// Checked at COMMIT rather than per-statement, so tables can be emptied and
+			// refilled in any order. A genuinely inconsistent payload still fails, at
+			// COMMIT, rolling the whole thing back.
+			db.exec('PRAGMA defer_foreign_keys = ON');
+
+			for (const name of [...tables].reverse()) db.exec(`DELETE FROM main."${name}"`);
+
+			for (const name of tables) {
+				const target = columnsOf(db, 'main', name);
+				const source = new Set(columnsOf(db, 'restore_src', name));
+				if (source.size === 0) throw new InvalidBackupError(`backup is missing the "${name}" table`);
+
+				const missing = target.filter(c => !source.has(c));
+				if (missing.length) throw new InvalidBackupError(`backup's "${name}" table is missing: ${missing.join(', ')}`);
+
+				// Explicit column lists, never `SELECT *`: two databases at the same migration
+				// level can still order columns differently (an ALTER-added column lands last
+				// on an upgraded DB, in declaration order on a fresh one), and a positional
+				// copy would silently transpose values between same-typed columns.
+				const cols = target.map(c => `"${c}"`).join(', ');
+				db.exec(`INSERT INTO main."${name}" (${cols}) SELECT ${cols} FROM restore_src."${name}"`);
+				rowsCopied += (db.prepare(`SELECT COUNT(*) AS n FROM main."${name}"`).get() as { n: number }).n;
+			}
+		})();
+
+		return { migrationId: inspection.migrationId, tablesCopied: tables.length, rowsCopied };
+	} finally {
+		db.exec('DETACH restore_src');
+	}
+}

@@ -355,6 +355,45 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 	return res.json();
 }
 
+// ── Database-maintenance plumbing ─────────────────────────────────────────
+// These three endpoints hand back or destroy the whole database, so they are
+// the one place where the generic `request` helper is not enough: the server's
+// refusals are actionable ("that file is not a SQLite database", "backup is
+// from a newer SpinWatch"), and the modal shows them verbatim rather than a
+// status code.
+
+export type ImportSummary = { ok: true; tables: number; rows: number; schema: number; backedUpTo: string | null };
+export type ResetSummary = { ok: true; tablesCleared: number; backedUpTo: string | null };
+
+// Sent on every maintenance request. A custom header cannot ride a cross-origin
+// request without a CORS preflight the server never answers, so it is what
+// stops a hostile page from driving these endpoints with the user's cookie.
+const CONFIRM_HEADER = 'X-SpinWatch-Confirm';
+
+async function maintenanceRequest(operation: string, path: string, init: RequestInit = {}): Promise<Response> {
+	const res = await fetch(path, {
+		...init,
+		method: 'POST',
+		headers: { [CONFIRM_HEADER]: operation, ...(init.headers ?? {}) },
+	});
+	if (res.status === 401) {
+		window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+		throw new Error('Your session expired — sign in again.');
+	}
+	if (!res.ok) {
+		// Surface the server's reason when it sent one; fall back to the status.
+		let message = `${path}: ${res.status}`;
+		try {
+			const body = (await res.json()) as { error?: string };
+			if (body?.error) message = body.error;
+		} catch {
+			// Non-JSON error body — keep the status-code message.
+		}
+		throw new Error(message);
+	}
+	return res;
+}
+
 export type AuthStatus = {
 	enabled: boolean;
 	authenticated: boolean;
@@ -445,4 +484,23 @@ export const api = {
 		return request<LogsPage>(`/api/probe/logs${qs ? '?' + qs : ''}`);
 	},
 	logsDownloadUrl: '/api/probe/logs/download',
+
+	// ── Database maintenance ─────────────────────────────────────────────────
+	// Whole-database operations. Every one is a POST carrying the confirmation
+	// header the server demands — see the header comment in
+	// server/src/routes/api/maintenance.ts for why these are not plain GETs and
+	// why the header exists (it is the CSRF control for cookie-authenticated
+	// callers, so it must be sent on all three).
+	exportDatabase: () => maintenanceRequest('export', '/api/maintenance/export').then(res => res.blob()),
+
+	importDatabase: (file: File) => {
+		const body = new FormData();
+		body.set('file', file);
+		return maintenanceRequest('import', '/api/maintenance/import', { body }).then(
+			res => res.json() as Promise<ImportSummary>,
+		);
+	},
+
+	resetDatabase: () =>
+		maintenanceRequest('reset', '/api/maintenance/reset').then(res => res.json() as Promise<ResetSummary>),
 };
