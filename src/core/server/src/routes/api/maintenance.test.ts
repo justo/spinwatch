@@ -4,6 +4,7 @@ import { openMemoryDb } from '../../db';
 import { initAuth, authMiddleware, type AuthConfig } from '../../auth';
 import { authRoutes } from '../auth';
 import { apiRoutes } from '.';
+import { readCapped } from './maintenance';
 import { EventStream } from '../../stream';
 import { registerDisk } from '../../db';
 
@@ -319,5 +320,44 @@ describe('danger zone — reset', () => {
 
 		registerDisk(db, { serial: 'SERIAL789', model: 'Fresh Drive', device: '/dev/sdd', pool: 'mypool' });
 		expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
+	});
+});
+
+describe('danger zone — upload ceiling', () => {
+	function streamOf(...chunks: Uint8Array[]): ReadableStream<Uint8Array> {
+		return new ReadableStream({
+			start(c) {
+				for (const chunk of chunks) c.enqueue(chunk);
+				c.close();
+			},
+		});
+	}
+
+	test('buffers a body that fits under the limit', async () => {
+		const out = await readCapped(streamOf(new Uint8Array([1, 2]), new Uint8Array([3])), 10);
+		expect(out).toEqual(new Uint8Array([1, 2, 3]));
+	});
+
+	test('refuses a body that exceeds the limit, whatever content-length claimed', async () => {
+		expect(await readCapped(streamOf(new Uint8Array(8), new Uint8Array(8)), 10)).toBeNull();
+	});
+
+	test('gives up on an endless body instead of consuming it', async () => {
+		let produced = 0;
+		const endless = new ReadableStream<Uint8Array>({
+			pull(c) {
+				produced++;
+				c.enqueue(new Uint8Array(8));
+			},
+		});
+		// Never closes: an unbounded read would hang here rather than fail.
+		expect(await readCapped(endless, 10)).toBeNull();
+		// A couple of chunks past the ceiling — the stream queues one ahead — not
+		// the unbounded number an uncapped reader would have pulled.
+		expect(produced).toBeLessThan(5);
+	});
+
+	test('treats an absent body as empty rather than an error', async () => {
+		expect(await readCapped(null, 10)).toEqual(new Uint8Array());
 	});
 });

@@ -22,6 +22,7 @@ import {
 	backupDatabase,
 	importDatabase,
 	inspectBackupFile,
+	InvalidBackupError,
 	looksLikeSqlite,
 	resetDatabase,
 	snapshotTo,
@@ -31,6 +32,38 @@ const CONFIRM_HEADER = 'x-spinwatch-confirm';
 
 // Bounds what a careless caller can pull into memory and onto the data volume.
 const MAX_IMPORT_BYTES = 256 * 1024 * 1024;
+
+// The multipart envelope wraps the file in boundary and header bytes.
+const MAX_UPLOAD_BYTES = MAX_IMPORT_BYTES + 64 * 1024;
+
+// Buffers a request body, refusing to allocate past `limit`. c.req.formData()
+// takes no size option and will hold a body of any length in memory, and
+// content-length is a claim the caller can simply omit — so the ceiling has to
+// be enforced while reading rather than checked before or after.
+export async function readCapped(body: ReadableStream<Uint8Array> | null, limit: number): Promise<Uint8Array | null> {
+	if (!body) return new Uint8Array();
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+	const reader = body.getReader();
+	try {
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			total += value.length;
+			if (total > limit) return null;
+			chunks.push(value);
+		}
+	} finally {
+		reader.releaseLock();
+	}
+	const out = new Uint8Array(total);
+	let at = 0;
+	for (const chunk of chunks) {
+		out.set(chunk, at);
+		at += chunk.length;
+	}
+	return out;
+}
 
 // Serialises the three operations against each other.
 let inFlight: Promise<unknown> | null = null;
@@ -132,15 +165,18 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 		const blocked = requireConfirmation(c, 'import');
 		if (blocked) return blocked;
 
-		// Before formData(), which buffers the whole body into memory.
-		const declared = Number(c.req.header('content-length') ?? '0');
-		if (Number.isFinite(declared) && declared > MAX_IMPORT_BYTES) {
+		const raw = await readCapped(c.req.raw.body, MAX_UPLOAD_BYTES);
+		if (!raw) {
 			return c.json({ error: `file is larger than the ${MAX_IMPORT_BYTES / 1024 / 1024} MB import limit` }, 413);
 		}
 
-		let form: FormData;
+		// Inferred rather than the DOM `FormData`: under Bun's types these are two
+		// different declarations of the same runtime object.
+		let form: Awaited<ReturnType<Response['formData']>>;
 		try {
-			form = await c.req.formData();
+			form = await new Response(raw, {
+				headers: { 'content-type': c.req.header('content-type') ?? '' },
+			}).formData();
 		} catch {
 			return c.json({ error: 'expected a multipart upload' }, 400);
 		}
@@ -163,7 +199,7 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 				// Validate before the safety copy: five rejected uploads in a row would
 				// otherwise rotate every real recovery point out of the ring.
 				const inspection = inspectBackupFile(path);
-				if (!inspection.ok) throw new Error(inspection.reason);
+				if (!inspection.ok) throw new InvalidBackupError(inspection.reason);
 
 				const backup = backupDatabase(db, 'pre-import');
 				const imported = importDatabase(db, path);
@@ -188,9 +224,12 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 				backedUpTo: result.backup?.path ?? null,
 			});
 		} catch (err) {
-			const message = (err as Error).message || 'import failed';
 			console.error(`database import failed for "${principalOf(c)}":`, err);
-			return c.json({ error: message }, 400);
+			// Only the payload's own faults are the caller's to see. Anything else —
+			// a failed safety copy, a full disk — is ours, and its message can name
+			// internal paths, so it stays in the log.
+			if (err instanceof InvalidBackupError) return c.json({ error: err.message }, 400);
+			return c.json({ error: 'import failed — see the server log' }, 500);
 		} finally {
 			discard(path);
 		}

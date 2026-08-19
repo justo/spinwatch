@@ -27,6 +27,11 @@ const KEEP_BACKUPS = 5;
 
 export type BackupInfo = { path: string; bytes: number };
 
+// Thrown when the *uploaded file* is the problem — wrong format, wrong schema,
+// missing a table. Callers map this to a 4xx and show the message; anything else
+// escaping this module is a server fault whose message may name internal paths.
+export class InvalidBackupError extends Error {}
+
 // A payload recording a migration beyond this was written by a NEWER SpinWatch:
 // its schema may hold columns this build cannot read, so importing it would
 // silently discard them. Refuse instead (same stance as #192).
@@ -192,7 +197,7 @@ export type ImportResult = { migrationId: number; tablesCopied: number; rowsCopi
 // older backup restore into a newer SpinWatch with no per-version import path.
 export function importDatabase(db: Database, srcPath: string): ImportResult {
 	const inspection = inspectBackupFile(srcPath);
-	if (!inspection.ok) throw new Error(inspection.reason);
+	if (!inspection.ok) throw new InvalidBackupError(inspection.reason);
 
 	// Mutates the uploaded temp file, never the live DB.
 	const incoming = new Database(srcPath);
@@ -219,10 +224,10 @@ export function importDatabase(db: Database, srcPath: string): ImportResult {
 			for (const name of tables) {
 				const target = columnsOf(db, 'main', name);
 				const source = new Set(columnsOf(db, 'restore_src', name));
-				if (source.size === 0) throw new Error(`backup is missing the "${name}" table`);
+				if (source.size === 0) throw new InvalidBackupError(`backup is missing the "${name}" table`);
 
 				const missing = target.filter(c => !source.has(c));
-				if (missing.length) throw new Error(`backup's "${name}" table is missing: ${missing.join(', ')}`);
+				if (missing.length) throw new InvalidBackupError(`backup's "${name}" table is missing: ${missing.join(', ')}`);
 
 				// Explicit column lists, never `SELECT *`: two databases at the same migration
 				// level can still order columns differently (an ALTER-added column lands last
