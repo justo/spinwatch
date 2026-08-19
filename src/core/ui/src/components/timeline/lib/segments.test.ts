@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { UNKNOWN_STATE } from '@spinwatch/shared';
 import { rawToTimelineState, buildSegments, appendLiveSegment } from './segments';
 import type { TimelineSegment } from '@spinwatch/shared';
 import type { DiskState, Coverage } from '../../../api';
@@ -91,5 +92,20 @@ describe('appendLiveSegment', () => {
 
 	it('seeds an empty history with the event', () => {
 		expect(appendLiveSegment([], 50_000, 'active')).toEqual([seg(50_000, null, 'active')]);
+	});
+});
+
+// Regression for #204: UNREADABLE must not fall through to the `unknown`
+// fallback. Both would render, so a unit test on the palette alone passes
+// while the timeline silently shows "monitoring agent offline" for a drive
+// SpinWatch was watching perfectly well.
+describe('unreadable raw states (#204)', () => {
+	it('maps UNREADABLE to its own timeline state, not the no-data fallback', () => {
+		expect(rawToTimelineState('UNREADABLE')).toBe('unreadable');
+		expect(rawToTimelineState('UNREADABLE')).not.toBe(UNKNOWN_STATE);
+	});
+
+	it('still falls back for a genuinely unrecognised state', () => {
+		expect(rawToTimelineState('SOMETHING_NEW')).toBe(UNKNOWN_STATE);
 	});
 });
