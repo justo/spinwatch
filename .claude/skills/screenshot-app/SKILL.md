@@ -1,6 +1,6 @@
 ---
 name: screenshot-app
-description: Run SpinWatch (server + UI) against a seeded demo database in the cloud VM and capture full-page screenshots of the live app for UI validation. Use whenever a change touches the UI (UI components, pages, CSS, or the API shape a page renders) — self-invoke it to verify the change actually renders and to attach before/after screenshots to the ticket/PR. Not for design-vs-code comparison of a single component (use design-sync for that).
+description: Run SpinWatch (server + UI) against a seeded demo database in the cloud VM and capture full-page screenshots of the live app for UI validation. Use whenever a change touches the UI (UI components, pages, CSS, or the API shape a page renders) — self-invoke it to verify the change actually renders and to show the user before/after. Screenshots are validation evidence, never committed. Not for design-vs-code comparison of a single component (use design-sync for that).
 user-invocable: true
 ---
 
@@ -8,10 +8,12 @@ user-invocable: true
 
 Boots the real app against a **seeded demo DB** (no probe/NAS needed) and shoots
 full-page screenshots of whatever routes you name. Use it to *see* a UI change
-render and to produce screenshots for a ticket/PR.
+render before you claim it works.
 
-**Policy:** any ticket that changes the UI should include screenshots captured
-this way for validation — run this before opening/finishing the PR.
+**Policy:** any change that touches the UI gets shot this way before the PR is
+opened or called done. **Never commit the output.** `docs/screenshots/` is
+gitignored and the PNGs that used to live there have been deleted — they were
+~6 MB of images no doc ever embedded, stale within a release of being taken.
 
 Two moving scripts, both committed:
 - `src/core/server/scripts/seed-demo.ts` — fictional data (drives, 24h history, wakes, alerts).
@@ -69,23 +71,29 @@ and `/tmp/sw-vite.log` and the browser console, fix, re-shoot.
 fuser -k 3000/tcp 5173/tcp 2>/dev/null
 ```
 
-## Attaching screenshots to a ticket/PR
+## Getting the screenshots in front of a human
 
-The repo is **private**, so `raw.githubusercontent.com` URLs won't render for
-viewers. Commit the PNG(s) under `docs/screenshots/` and embed with the blob
-`?raw=true` form:
+Send them with the **SendUserFile** tool. That is the whole delivery path — they
+show up in chat, the user looks at them, and they disappear with the container.
+For a before/after, shoot on `develop` first, then on the branch, and send both.
 
-```markdown
-![alerts panel](https://github.com/justo/spinwatch/blob/<branch>/docs/screenshots/<name>.png?raw=true)
-```
+Do **not** commit them to embed in the PR body. There is no API that uploads an
+image to a GitHub comment, which is why the old rule reached for `git` — but the
+cost was a permanent 6 MB of dead weight for a picture that is interesting for
+about a day. If a shot is worth keeping on the PR, the user drags it into the
+comment box themselves and GitHub hosts it; describe what it shows in the PR
+body and let them decide.
 
-Also send them to the user with the SendUserFile tool so they're visible in chat
-regardless. For a before/after, shoot on `main` first, then on the branch.
+Say what you saw, in words, in the PR body — a reviewer reading it in six months
+is better served by "the FAULTED pill renders above the timeline and the bars
+tint orange" than by a screenshot of a design that has since moved on.
 
 ## Notes
 
 - Chromium is baked at `PLAYWRIGHT_BROWSERS_PATH` (`/opt/pw-browsers`); the script
   auto-detects it. Never run `playwright install` (CDN blocked in cloud).
+- **Shots are 1x by default.** 2x quadruples the bytes and reads no better on a
+  normal display. `SW_SHOT_SCALE=2` when a detail genuinely needs it.
 - The demo's drive-state bars can read `NO DATA` if the seed's coverage window
   drifts from wall-clock — that's a seeding artifact, not a UI bug; call it out so
   reviewers don't misread it.

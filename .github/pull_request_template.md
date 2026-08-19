@@ -4,7 +4,9 @@
 
 ## Screenshots
 
-<!-- UI changes: drag/drop images here, or paste from clipboard. -->
+<!-- UI changes: drag/drop or paste images here — GitHub hosts them. Never commit
+     a screenshot to the repo; say in words what the shot shows, so the PR still
+     reads correctly once the design has moved on. -->
 
 ## Checklist
 
