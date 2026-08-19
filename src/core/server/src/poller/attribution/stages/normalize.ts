@@ -23,6 +23,7 @@ export function normalize(events: ProbeEvent[], ctx: PipelineContext): Normalize
 		atUnix: Math.floor(new Date(e.at).getTime() / 1000),
 		dataset: resolveDataset(e.path, ctx.mountTable),
 		commandLine: e.command_line ?? '',
+		executable: e.executable ?? '',
 		parentPid: e.parent_pid ?? 0,
 		parentProcess: e.parent_process ?? '',
 		userId: e.user_id ?? null,
