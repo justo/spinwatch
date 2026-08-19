@@ -92,6 +92,8 @@ tint orange" than by a screenshot of a design that has since moved on.
 
 - Chromium is baked at `PLAYWRIGHT_BROWSERS_PATH` (`/opt/pw-browsers`); the script
   auto-detects it. Never run `playwright install` (CDN blocked in cloud).
+- **Shots are 1x by default.** 2x quadruples the bytes and reads no better on a
+  normal display. `SW_SHOT_SCALE=2` when a detail genuinely needs it.
 - The demo's drive-state bars can read `NO DATA` if the seed's coverage window
   drifts from wall-clock — that's a seeding artifact, not a UI bug; call it out so
   reviewers don't misread it.
