@@ -44,7 +44,12 @@ const slug = (route: string) => (route === '/' ? 'index' : route.replace(/^\//, 
 
 mkdirSync(OUT_DIR, { recursive: true });
 const browser = await chromium.launch({ executablePath: resolveBrowser() });
-const page = await browser.newPage({ viewport: { width: 1440, height: 1024 }, deviceScaleFactor: 2 });
+// 1x by default. These shots exist to show a reviewer — or the agent that took
+// them — that a change renders; 2x quadruples the bytes for no added legibility
+// on a normal display, and they get read and sent, not archived. Set
+// SW_SHOT_SCALE=2 when a detail genuinely needs the extra pixels.
+const SCALE = Number(process.env.SW_SHOT_SCALE ?? 1) || 1;
+const page = await browser.newPage({ viewport: { width: 1440, height: 1024 }, deviceScaleFactor: SCALE });
 
 const written: string[] = [];
 for (const route of routes) {
