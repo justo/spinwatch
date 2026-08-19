@@ -274,14 +274,14 @@ func TestInventory_StandbyExit_NoError(t *testing.T) {
 	}
 }
 
-// The #212 ↔ #204 junction: a drive wedged in kernel retries blows the command
-// budget. It is still in the device list and still physically present, so the
+// The #212 ↔ #204 junction: a drive stuck in kernel retries runs past the
+// command time limit. It is still in the device list and still physically present, so the
 // honest report is "could not read", not an error that drops it from /drives
 // and raises drive_vanished ("check power and cabling") for hardware that is
 // plugged in.
 func TestState_Timeout_IsUnreadableNotAnError(t *testing.T) {
 	makeFakeBinary(t, "smartctl", `sleep 10`)
-	restore := shortenSmartctlBudget(t)
+	restore := shortenSmartctlTimeout(t)
 	defer restore()
 
 	state, err := State("/dev/fake")

@@ -97,7 +97,7 @@ const Unreadable = "UNREADABLE"
 func State(device string) (string, error) {
 	out, exitCode, err := hostcmd.SmartctlInfo(device)
 	if err != nil {
-		// A blown budget means the drive is wedged, not absent: it is still in
+		// A timed-out read means the drive stopped responding, not that it is gone: it is still in
 		// the device list and still physically present. Report what we know.
 		if errors.Is(err, hostcmd.ErrHostTimeout) {
 			return Unreadable, nil

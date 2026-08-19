@@ -19,7 +19,7 @@ func fakeBinary(t *testing.T, name, scriptBody string) {
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 }
 
-// shortTimeout temporarily shrinks a budget so a hang is testable in ms.
+// shortTimeout temporarily shrinks a time limit so a hang is testable in ms.
 func shortTimeout(t *testing.T, target *time.Duration) {
 	t.Helper()
 	prev := *target
@@ -29,7 +29,7 @@ func shortTimeout(t *testing.T, target *time.Duration) {
 
 // A drive retrying in the kernel blocks smartctl indefinitely. Before #212 that
 // hung GET /drives, which stalled the whole poll tick and eventually raised
-// drive_vanished for every drive in the pool. The budget must turn it into one
+// drive_vanished for every drive in the pool. The time limit must turn it into one
 // bounded, attributable failure instead.
 func TestSmartctlInfo_HangingDeviceTimesOut(t *testing.T) {
 	fakeBinary(t, "smartctl", `sleep 10`)
@@ -43,13 +43,13 @@ func TestSmartctlInfo_HangingDeviceTimesOut(t *testing.T) {
 		t.Fatalf("SmartctlInfo() err = %v, want ErrHostTimeout", err)
 	}
 	if elapsed > 3*time.Second {
-		t.Errorf("took %v — the budget did not bound the call", elapsed)
+		t.Errorf("took %v — the time limit did not bound the call", elapsed)
 	}
 }
 
 // A timeout must not be reported as an exit status. smartctl encodes drive
 // state in its exit code, so folding a killed process into that channel would
-// let a wedged drive read as a power state (STANDBY) instead of a failure.
+// let a non-responsive drive read as a power state (STANDBY) instead of a failure.
 func TestSmartctlInfo_TimeoutIsNotAnExitCode(t *testing.T) {
 	fakeBinary(t, "smartctl", `sleep 10`)
 	shortTimeout(t, &timeoutSmartctl)
@@ -77,7 +77,7 @@ func TestZpoolStatus_HangingHostCommandTimesOut(t *testing.T) {
 		t.Fatalf("ZpoolStatus() err = %v, want ErrHostTimeout", err)
 	}
 	if elapsed > 3*time.Second {
-		t.Errorf("took %v — the budget did not bound the call", elapsed)
+		t.Errorf("took %v — the time limit did not bound the call", elapsed)
 	}
 }
 

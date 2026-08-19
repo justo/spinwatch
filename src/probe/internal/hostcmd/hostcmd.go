@@ -122,7 +122,7 @@ func validPool(pool string) error {
 // directly.
 func hostCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
 	nsenterArgs := append([]string{"--target", "1", "--mount", "--", name}, args...)
-	return budgeted(exec.CommandContext(ctx, "nsenter", nsenterArgs...))
+	return withWaitLimit(exec.CommandContext(ctx, "nsenter", nsenterArgs...))
 }
 
 // waitDelay bounds how long Wait blocks after the context has killed the
@@ -131,17 +131,19 @@ func hostCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
 // holds them open — so a command whose deadline fired could still block for as
 // long as the original hang. WaitDelay closes the pipes and returns instead.
 //
-// Note the limit of any timeout here: a process wedged in an uninterruptible
-// kernel ioctl (D state), which is precisely what a drive retrying on a bad
-// sector produces, cannot be killed until the ioctl returns. What the budget
-// guarantees is that *we* stop waiting on it and the caller gets an answer.
+// There is a hard ceiling on what any of this can do. A process blocked inside
+// a kernel call that cannot be interrupted — "uninterruptible sleep", D state
+// in ps, exactly what a drive retrying a bad sector produces — does not die
+// even on SIGKILL until that call returns. So a time limit never guarantees the
+// process stops. It guarantees *we* stop waiting on it, and the caller gets an
+// answer instead of hanging with us.
 const waitDelay = 2 * time.Second
 
-// smartctlBudget is the per-device budget, overridable via
+// smartctlTimeout is the per-device time limit, overridable via
 // SPINWATCH_SMARTCTL_TIMEOUT (a Go duration). The override exists so packages
 // above this one can exercise the timeout path without importing os/exec —
 // boundary_test.go forbids that — and is ignored when unset or unparseable.
-func smartctlBudget() time.Duration {
+func smartctlTimeout() time.Duration {
 	if v := os.Getenv("SPINWATCH_SMARTCTL_TIMEOUT"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil && d > 0 {
 			return d
@@ -150,21 +152,22 @@ func smartctlBudget() time.Duration {
 	return timeoutSmartctl
 }
 
-// budgeted applies the shared wait bound. Every command in this package is
-// built through here or through hostCommand, so none can outlive its budget.
-func budgeted(cmd *exec.Cmd) *exec.Cmd {
+// withWaitLimit caps how long Wait blocks after the process is killed. Every
+// command in this package is built through here or through hostCommand, so
+// none can outlive its time limit.
+func withWaitLimit(cmd *exec.Cmd) *exec.Cmd {
 	cmd.WaitDelay = waitDelay
 	return cmd
 }
 
-// Per-command wall-clock budgets (#212). Without these a drive that hangs on
+// Per-command time limits (#212). Without these a drive that hangs on
 // SCSI retries blocks its smartctl indefinitely; handleDrives waits on every
 // device, so one sick disk stalls GET /drives forever, core aborts each tick,
 // and *every* drive's last_seen_at goes stale until drive_vanished fires for
 // the whole pool. A bounded command turns that into "this one drive is
 // unreadable", which is both true and survivable.
 //
-// Budgets are generous relative to a healthy call (milliseconds) and tight
+// Limits are generous relative to a healthy call (milliseconds) and tight
 // relative to the poll interval (30s default). blkid is the outlier: it
 // raw-probes every block device, and runs once at startup rather than per tick.
 // Vars rather than consts so tests can shorten them; nothing outside this
@@ -193,10 +196,11 @@ var (
 	// at all — the probe is missing pid:host or CAP_SYS_ADMIN, so *every*
 	// host command is failing, not just this one.
 	ErrHostNamespace = errors.New("cannot enter host mount namespace")
-	// ErrHostTimeout means the command exceeded its budget and was killed
-	// (#212). Distinct from a command that ran and failed: the target is
-	// wedged, typically a drive retrying in the kernel, and the right response
-	// is to drop that device for this tick rather than treat the probe as down.
+	// ErrHostTimeout means the command ran past its time limit and was killed
+	// (#212). Distinct from a command that ran and failed: the target stopped
+	// responding — typically a drive retrying in the kernel — so the right
+	// response is to report that one device as unreadable for this tick, not to
+	// treat the probe as down.
 	ErrHostTimeout = errors.New("host command timed out")
 )
 
@@ -264,13 +268,13 @@ func runHostCombined(ctx context.Context, name string, cmd *exec.Cmd) ([]byte, e
 	return out, classifyRunErr(ctx, name, err, out)
 }
 
-// classifyRunErr reports a blown budget as ErrHostTimeout and otherwise defers
+// classifyRunErr reports a timed-out command as ErrHostTimeout and otherwise defers
 // to classifyHostErr. The deadline is checked first: CommandContext kills the
 // process, so the error surfaces as a signal-kill ExitError that would
 // otherwise be misread as the target binary failing on its own.
 func classifyRunErr(ctx context.Context, name string, err error, stderr []byte) error {
 	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return fmt.Errorf("%w: %q exceeded its budget", ErrHostTimeout, name)
+		return fmt.Errorf("%w: %q timed out", ErrHostTimeout, name)
 	}
 	return classifyHostErr(name, err, stderr)
 }
@@ -281,7 +285,7 @@ func classifyRunErr(ctx context.Context, name string, err error, stderr []byte) 
 // sees them.
 
 func smartctlInfoCmd(ctx context.Context, device string) *exec.Cmd {
-	return budgeted(exec.CommandContext(ctx, "smartctl", "--json", "--nocheck=standby", "--device=sat", "--info", device))
+	return withWaitLimit(exec.CommandContext(ctx, "smartctl", "--json", "--nocheck=standby", "--device=sat", "--info", device))
 }
 
 func hdparmStandbyCmd(ctx context.Context, device string) *exec.Cmd {
@@ -343,12 +347,12 @@ func SmartctlInfo(device string) (out []byte, exitCode int, err error) {
 	if err := ValidateDevice(device); err != nil {
 		return nil, 0, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), smartctlBudget())
+	ctx, cancel := context.WithTimeout(context.Background(), smartctlTimeout())
 	defer cancel()
 	out, err = smartctlInfoCmd(ctx, device).Output()
 	if err != nil {
-		// A blown budget is not a drive state. Reporting it as one would let a
-		// wedged drive read as healthy — see State's standby handling (#211).
+		// A timed-out command is not a drive state. Reporting it as one would let a
+		// non-responsive drive read as healthy — see State's standby handling (#211).
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return out, 0, fmt.Errorf("%w: smartctl on %s", ErrHostTimeout, device)
 		}
@@ -435,7 +439,7 @@ func Journalctl(since, until time.Time) ([]byte, error) {
 // usual classification: ErrHostBinaryNotFound means the host lacks the tool,
 // which for the graded-warn tools is a legitimate (non-fatal) answer.
 
-// runVersion applies the shared version-probe budget. A host tool that hangs on
+// runVersion applies the shared version-probe time limit. A host tool that hangs on
 // --version would otherwise stall startup before preflight can report anything.
 func runVersion(name string, build func(context.Context) *exec.Cmd) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeoutVersion)

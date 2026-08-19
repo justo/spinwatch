@@ -6,11 +6,11 @@ import (
 	"time"
 )
 
-// shortenSmartctlBudget makes the hostcmd smartctl budget short enough to
-// exercise the timeout path in milliseconds. hostcmd owns the budgets, so this
+// shortenSmartctlTimeout makes the hostcmd smartctl time limit short enough to
+// exercise the timeout path in milliseconds. hostcmd owns the limits, so this
 // goes through the environment rather than reaching across the package
 // boundary that boundary_test.go exists to protect.
-func shortenSmartctlBudget(t *testing.T) func() {
+func shortenSmartctlTimeout(t *testing.T) func() {
 	t.Helper()
 	prev, had := os.LookupEnv("SPINWATCH_SMARTCTL_TIMEOUT")
 	os.Setenv("SPINWATCH_SMARTCTL_TIMEOUT", (150 * time.Millisecond).String())
