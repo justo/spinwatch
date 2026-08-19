@@ -571,6 +571,43 @@ export const migrations: Migration[] = [
 	},
 	{
 		id: 22,
+		name: "disk_states.tier accepts 'unreadable' (issue #204)",
+		// A drive whose power state cannot be read is now recorded as such
+		// rather than guessed at. The tier CHECK predates that fourth value, and
+		// SQLite cannot alter a constraint in place — so the table is rebuilt.
+		//
+		// Existing rows are copied verbatim. Historical 'spinning' rows written
+		// from the old ACTIVE guess are NOT rewritten: a guess and an
+		// observation are indistinguishable after the fact, and inventing
+		// 'unreadable' for rows that might have been real observations would
+		// replace one fabrication with another.
+		up(db) {
+			const check = (
+				db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='disk_states'").get() as
+					| { sql: string }
+					| undefined
+			)?.sql;
+			// Idempotent: nothing to do if the constraint already allows it, or
+			// if the table has not been created yet (fresh DB runs schema.sql).
+			if (!check || check.includes("'unreadable'")) return;
+
+			db.exec(`
+        CREATE TABLE disk_states_new (
+          id          INTEGER PRIMARY KEY,
+          disk_id     INTEGER NOT NULL REFERENCES disks(id) ON DELETE CASCADE,
+          raw_state   TEXT NOT NULL,
+          tier        TEXT NOT NULL CHECK(tier IN ('spinning', 'low_power', 'sleep', 'unreadable')),
+          recorded_at INTEGER NOT NULL
+        )
+      `);
+			db.exec('INSERT INTO disk_states_new SELECT id, disk_id, raw_state, tier, recorded_at FROM disk_states');
+			db.exec('DROP TABLE disk_states');
+			db.exec('ALTER TABLE disk_states_new RENAME TO disk_states');
+			db.exec('CREATE INDEX IF NOT EXISTS idx_disk_states_lookup ON disk_states(disk_id, recorded_at DESC)');
+		},
+	},
+	{
+		id: 23,
 		name: 'cgroup_path on identities (issue #176)',
 		// The probe has captured `cgroup_path` since #53, and the web pipeline
 		// discarded it in `normalize()` — so a signature could never anchor on the

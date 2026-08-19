@@ -56,6 +56,15 @@ const disks: { device: string; label: string; pool: string | null; model: string
 ];
 for (const d of disks) registerDisk(db, { ...d, serial: d.label });
 
+// A stretch where tank-2's power state could not be read (#204): the device
+// would not answer, so the probe recorded UNREADABLE rather than guessing
+// ACTIVE. It must render as its own band — neither spinning nor spun-down, and
+// distinct from the NO DATA hatch that means SpinWatch was not watching.
+const unreadableFrom = now - 9 * H;
+for (let t = unreadableFrom; t < unreadableFrom + 4 * H; t += 30 * 60) {
+	insertState(db, '/dev/sdb', 'UNREADABLE', 'unreadable', t);
+}
+
 // registerDisk stamps joined_at = now; backdate memberships to before the window
 // so the 24h state history isn't clamped out as pre-membership 'nodata'.
 db.prepare('UPDATE pool_memberships SET joined_at = ? WHERE left_at IS NULL').run(now - 25 * H);

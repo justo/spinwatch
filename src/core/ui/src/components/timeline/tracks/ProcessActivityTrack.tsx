@@ -243,8 +243,8 @@ export function ProcessActivityTrack({
 }
 
 // The bar-anchored readout. A single session shows what it was; a cluster shows how
-// many, which processes dominated it, and the IO totals — the detail a merged bar
-// gives up has to come back somewhere.
+// many and which processes dominated it — the detail a merged bar gives up has to
+// come back somewhere.
 function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boolean }) {
 	const { bar } = tip;
 	const cluster = bar.items.length > 1;
@@ -343,11 +343,15 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 				<span style={{ color: 'var(--ink-4)' }}>→</span>
 				<span>{bar.endedAt === null ? 'now' : fmtClock(bar.endedAt, hour12)}</span>
 				<span style={{ color: 'var(--fg-3)' }}>· {fmtDur(end - bar.startedAt)}</span>
-			</div>
-
-			<div style={{ color: 'var(--fg-3)' }}>
-				r{summary ? summary.reads : (single?.readCount ?? 0)} · w{summary ? summary.writes : (single?.writeCount ?? 0)}
-				{bar.open ? ' · live' : ''}
+				{/* The r/w counts that used to sit on their own line below are gone: they
+				    counted fanotify events, which the probe already coalesces to one per
+				    (pid, path, op) per second, so a process streaming one huge file scored
+				    about the same as one touching a handful of small ones — no quantity a
+				    reader could act on. fanotify events carry no size, so there is no byte
+				    total to put in their place; that would take a block-layer sensor. The
+				    counts stay in the DB and still rank primary attribution. `live` moves
+				    up here rather than keeping a row to itself. */}
+				{bar.open && <span style={{ color: 'var(--fg-3)' }}>· live</span>}
 			</div>
 		</div>
 	);

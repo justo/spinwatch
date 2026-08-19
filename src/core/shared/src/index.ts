@@ -12,13 +12,20 @@ export type RawPowerState =
 	| 'STANDBY_Y'
 	| 'STANDBY_Z'
 	| 'SLEEP'
+	// The probe could not determine a power mode (#204/#211/#212). A raw state
+	// like any other so it flows through the pipeline unchanged, but it is a
+	// statement about our knowledge, not about the drive.
+	| 'UNREADABLE'
 	| 'UNKNOWN';
 
 // User-facing 3-tier power abstraction. Maps to physical reality:
 //   spinning   = full RPM (ACTIVE / IDLE_A / IDLE_B)
 //   low_power  = reduced RPM (IDLE_C — EPC drives only)
 //   sleep      = spun down (any STANDBY / SLEEP variant)
-export type Tier = 'spinning' | 'low_power' | 'sleep';
+// A drive's power band. `unreadable` is not a power level: it is the honest
+// answer when the probe could not determine one, and it exists so that
+// "we don't know" never has to be reported as a level we do know (#204).
+export type Tier = 'spinning' | 'low_power' | 'sleep' | 'unreadable';
 
 export type PowerMgmt = 'apm' | 'epc' | 'both' | 'unknown';
 
@@ -104,12 +111,30 @@ export const POWER_STATES: PowerStateDef[] = [
 	{ key: 'idle', label: 'IDLE', brief: 'spinning · no I/O', order: 3 },
 	{ key: 'standby', label: 'STANDBY', brief: 'heads parked · reduced power', order: 2, asleep: true },
 	{ key: 'sleep', label: 'SLEEP', brief: 'spun down', order: 1, asleep: true },
+	// Present, but its power state could not be read (#204/#211/#212): the
+	// device would not open, answered without a power mode, or the query timed
+	// out. Distinct from `unknown` — that one means SpinWatch was not watching,
+	// this one means it was watching and the drive would not say.
+	//
+	// `asleep` is deliberately absent: an unreadable drive is not known to be
+	// asleep *or* awake, and either claim would be the guess this state exists
+	// to stop making.
+	{ key: 'unreadable', label: 'UNREADABLE', brief: 'drive present · state could not be read', order: 0 },
 	{ key: 'unknown', label: 'NO DATA', brief: 'monitoring agent offline', order: 0 },
 ];
 
 export const POWER_STATE_BY_KEY: Record<string, PowerStateDef> = Object.fromEntries(POWER_STATES.map(s => [s.key, s]));
 
 export const UNKNOWN_STATE = 'unknown'; // the uncovered / no-data fallback key
+export const UNREADABLE_STATE = 'unreadable'; // present, but state could not be read
+
+// isUnreadable reports whether a state means "we could not tell".
+//
+// Callers use this wherever a positive claim would otherwise be made from a
+// non-observation: firing a wake, counting asleep time, or colouring a band.
+export function isUnreadable(state: string | null | undefined): boolean {
+	return (state ?? '').toLowerCase() === UNREADABLE_STATE;
+}
 
 // One contiguous power-state run for a drive. endedAt null = ongoing (→ now).
 export interface TimelineSegment {

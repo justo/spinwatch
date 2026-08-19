@@ -50,6 +50,7 @@ export type NormalizedEvent = {
 	dataset: string | null;
 	// Enrichment signals from the probe (#53); '' / null when unavailable.
 	commandLine: string;
+	executable: string;
 	parentPid: number;
 	parentProcess: string;
 	userId: number | null;
