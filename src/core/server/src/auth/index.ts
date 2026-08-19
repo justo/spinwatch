@@ -284,10 +284,8 @@ export function createLoginRateLimiter({
 	};
 }
 
-// Context key holding the authenticated principal for the current request.
-// Only set when auth is enabled — the middleware no-ops otherwise, so routes
-// that need to know *who* is acting (the maintenance endpoints, which log it)
-// must also require auth to be enabled rather than assuming this is present.
+// Context key holding the authenticated principal. Set by authMiddleware only
+// when auth is enabled, so a reader must handle its absence.
 export const PRINCIPAL_KEY = 'principal';
 
 // Hono middleware guarding everything it's mounted on. No-op when auth is

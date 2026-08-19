@@ -1,41 +1,15 @@
 // Danger-zone endpoints: export, import and reset the whole database.
 //
-// Everything else under /api reads or tweaks a setting. These three hand out a
-// complete copy of the database, replace it, or destroy it — so they carry
-// their own controls on top of the /api/* auth guard (which applies here as it
-// does everywhere else — when the operator has configured one):
+// These deliberately do NOT require auth to be configured. SpinWatch runs open
+// when the operator sets no credentials (docs/AUTH.md), and gating one corner
+// of /api while the rest answers freely protects nothing.
 //
-// Note what is deliberately NOT here: these routes do not require auth to be
-// configured. SpinWatch runs open when no credentials are set (see
-// docs/AUTH.md), and that is the operator's call to make — refusing to export
-// their own database on a machine they chose to leave open would be second-
-// guessing a decision they already made knowingly. Gating one corner of the API
-// while the rest of /api answers freely protects nothing and only surprises the
-// person who set it up that way. The controls below defend against accidents
-// and cross-origin attacks, not against the operator.
+// The controls below defend against accidents and hostile pages, not against
+// the operator: POST only (a SameSite=Lax cookie still rides a top-level GET),
+// a confirmation header no cross-origin request can set without a preflight
+// this server never answers, a mutex, and a safety copy taken first.
 //
-//  1. POST ONLY, INCLUDING EXPORT. The session cookie is SameSite=Lax, which
-//     still rides top-level GET navigations — so a GET export could be
-//     triggered by a link on a hostile page. Nothing here is reachable by
-//     navigation.
-//
-//  2. A CONFIRMATION HEADER. Each request must carry X-SpinWatch-Confirm set to
-//     the operation name. A custom header cannot be attached to a cross-origin
-//     request without a CORS preflight this server never answers, so this
-//     closes the CSRF path that ambient cookie auth would otherwise leave open
-//     on a state-changing POST. It is also a second, explicit signal of intent
-//     from any script driving the API.
-//
-//  3. ONE AT A TIME. A mutex serialises the three operations. Concurrent
-//     imports would interleave two payloads into one database.
-//
-//  4. A SAFETY COPY FIRST. Import and reset snapshot the current database
-//     before touching it (db/maintenance.ts), so the operation is recoverable
-//     by hand from the data volume.
-//
-// Session-signing state is preserved across import and reset — see the header
-// comment in db/maintenance.ts for why that is a security property, not a
-// convenience.
+// Import and reset preserve session-signing state — see db/maintenance.ts.
 
 import { Hono } from 'hono';
 import type { Context } from 'hono';
@@ -55,9 +29,7 @@ import {
 
 const CONFIRM_HEADER = 'x-spinwatch-confirm';
 
-// Upload ceiling for a restore. Generous for a homelab history (the DB is
-// mostly narrow time-series rows) while still bounding what an authenticated
-// but careless caller can push into memory and onto the data volume.
+// Bounds what a careless caller can pull into memory and onto the data volume.
 const MAX_IMPORT_BYTES = 256 * 1024 * 1024;
 
 // Serialises the three operations against each other.
@@ -74,8 +46,13 @@ async function exclusive<T>(fn: () => Promise<T>): Promise<T | null> {
 	}
 }
 
+// authMiddleware sets a principal only when credentials are configured, and
+// rejects unauthenticated requests when they are — so this fallback means one
+// specific thing, and says so rather than claiming the caller is unidentified.
+const NO_AUTH_CONFIGURED = 'anonymous (server running without auth)';
+
 function principalOf(c: Context): string {
-	return (c.get(PRINCIPAL_KEY) as string | undefined) ?? 'unknown';
+	return (c.get(PRINCIPAL_KEY) as string | undefined) ?? NO_AUTH_CONFIGURED;
 }
 
 function audit(operation: string, c: Context, detail: Record<string, unknown> = {}): void {
@@ -94,8 +71,7 @@ function discard(path: string): void {
 	}
 }
 
-// Guard shared by all three routes: intent confirmed via the header.
-function guard(c: Context, operation: string): Response | null {
+function requireConfirmation(c: Context, operation: string): Response | null {
 	if (c.req.header(CONFIRM_HEADER) !== operation) {
 		return c.json({ error: `missing or incorrect ${CONFIRM_HEADER} header (expected "${operation}")` }, 428);
 	}
@@ -105,13 +81,12 @@ function guard(c: Context, operation: string): Response | null {
 const BUSY = { error: 'another database maintenance operation is already running' };
 
 // `onDatabaseReplaced` lets the poll loop drop state it cached from the old
-// database — currently its `daemon_sessions` id. Optional so tests and
-// probe-less deployments can mount the routes without a loop to notify.
+// database. Optional so tests and probe-less deployments can mount these routes.
 export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void) {
 	const app = new Hono();
 
-	// Never let a bookkeeping failure fail the operation itself: by the time this
-	// runs the import or reset has already committed.
+	// By the time this runs the import or reset has already committed, so a failure
+	// here must not fail the request.
 	function notifyReplaced(): void {
 		try {
 			onDatabaseReplaced?.();
@@ -120,11 +95,10 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 		}
 	}
 
-	// Hands back a consistent snapshot of the whole database. The response body
-	// contains everything the DB holds — including API-key hashes and the
-	// session-signing secret — so it is marked no-store and never cached.
+	// The response body contains everything the DB holds — API-key hashes and the
+	// session-signing secret included — so it is never cached.
 	app.post('/maintenance/export', async c => {
-		const blocked = guard(c, 'export');
+		const blocked = requireConfirmation(c, 'export');
 		if (blocked) return blocked;
 
 		const path = tempPath('export');
@@ -135,9 +109,8 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 				return { bytes, body: await Bun.file(path).arrayBuffer() };
 			});
 		} finally {
-			// In a finally, not after the await: a throw from VACUUM INTO (disk
-			// full, permissions) would otherwise leave a partial copy of the whole
-			// database — key hashes and the signing secret included — in tmpdir.
+			// A throw from VACUUM INTO would otherwise strand a partial copy of the whole
+			// database, key hashes and signing secret included, in tmpdir.
 			discard(path);
 		}
 		if (!result) return c.json(BUSY, 409);
@@ -155,14 +128,11 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 		});
 	});
 
-	// Replaces the database's contents with an uploaded snapshot. Validated
-	// before anything is touched, and preceded by an automatic safety copy.
 	app.post('/maintenance/import', async c => {
-		const blocked = guard(c, 'import');
+		const blocked = requireConfirmation(c, 'import');
 		if (blocked) return blocked;
 
-		// Checked BEFORE formData() parses, which buffers the whole body — a
-		// post-parse check bounds what we keep, not what we allocate.
+		// Before formData(), which buffers the whole body into memory.
 		const declared = Number(c.req.header('content-length') ?? '0');
 		if (Number.isFinite(declared) && declared > MAX_IMPORT_BYTES) {
 			return c.json({ error: `file is larger than the ${MAX_IMPORT_BYTES / 1024 / 1024} MB import limit` }, 413);
@@ -183,7 +153,6 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 		}
 
 		const bytes = new Uint8Array(await file.arrayBuffer());
-		// Reject on the magic bytes before this ever reaches SQLite.
 		if (!looksLikeSqlite(bytes)) return c.json({ error: 'that file is not a SQLite database' }, 400);
 
 		const path = tempPath('import');
@@ -191,10 +160,8 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 			await Bun.write(path, bytes);
 
 			const result = await exclusive(async () => {
-				// Validate BEFORE taking the safety copy. The backup ring holds five
-				// entries; backing up first meant five rejected uploads in a row
-				// would rotate out every real recovery point without a single byte
-				// of the database ever changing.
+				// Validate before the safety copy: five rejected uploads in a row would
+				// otherwise rotate every real recovery point out of the ring.
 				const inspection = inspectBackupFile(path);
 				if (!inspection.ok) throw new Error(inspection.reason);
 
@@ -221,9 +188,6 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 				backedUpTo: result.backup?.path ?? null,
 			});
 		} catch (err) {
-			// Validation failures are the caller's problem (wrong file, newer
-			// schema, corrupt upload), not a server fault — report them as 400 with
-			// the reason, so the modal can show something actionable.
 			const message = (err as Error).message || 'import failed';
 			console.error(`database import failed for "${principalOf(c)}":`, err);
 			return c.json({ error: message }, 400);
@@ -232,9 +196,8 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 		}
 	});
 
-	// Returns the database to a fresh-install state.
 	app.post('/maintenance/reset', async c => {
-		const blocked = guard(c, 'reset');
+		const blocked = requireConfirmation(c, 'reset');
 		if (blocked) return blocked;
 
 		const result = await exclusive(async () => {
