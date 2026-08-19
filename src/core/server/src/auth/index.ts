@@ -284,18 +284,19 @@ export function createLoginRateLimiter({
 	};
 }
 
-// Context key holding the authenticated principal. Set by authMiddleware only
-// when auth is enabled, so a reader must handle its absence.
-export const PRINCIPAL_KEY = 'principal';
+// Hono Variables contributed by authMiddleware — let route files type their app
+// as `new Hono<{ Variables: AuthVars }>()` to read `c.get('principal')`
+// type-safely. Optional because the middleware only sets it when auth is on.
+export type AuthVars = { principal?: string };
 
 // Hono middleware guarding everything it's mounted on. No-op when auth is
 // disabled. Login/status endpoints must be mounted BEFORE this.
 export function authMiddleware(cfg: AuthConfig) {
-	return async (c: Context, next: Next) => {
+	return async (c: Context<{ Variables: AuthVars }>, next: Next) => {
 		if (!cfg.enabled) return next();
 		const user = await authenticate(c, cfg);
 		if (!user) return c.json({ error: 'unauthorized' }, 401);
-		c.set(PRINCIPAL_KEY, user);
+		c.set('principal', user);
 		return next();
 	};
 }

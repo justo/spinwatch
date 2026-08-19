@@ -17,7 +17,7 @@ import type { Database } from 'bun:sqlite';
 import { unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PRINCIPAL_KEY } from '../../auth';
+import type { AuthVars } from '../../auth';
 import {
 	backupDatabase,
 	importDatabase,
@@ -51,8 +51,8 @@ async function exclusive<T>(fn: () => Promise<T>): Promise<T | null> {
 // specific thing, and says so rather than claiming the caller is unidentified.
 const NO_AUTH_CONFIGURED = 'anonymous (server running without auth)';
 
-function principalOf(c: Context): string {
-	return (c.get(PRINCIPAL_KEY) as string | undefined) ?? NO_AUTH_CONFIGURED;
+function principalOf(c: Context<{ Variables: AuthVars }>): string {
+	return c.get('principal') ?? NO_AUTH_CONFIGURED;
 }
 
 function audit(operation: string, c: Context, detail: Record<string, unknown> = {}): void {
@@ -83,7 +83,7 @@ const BUSY = { error: 'another database maintenance operation is already running
 // `onDatabaseReplaced` lets the poll loop drop state it cached from the old
 // database. Optional so tests and probe-less deployments can mount these routes.
 export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void) {
-	const app = new Hono();
+	const app = new Hono<{ Variables: AuthVars }>();
 
 	// By the time this runs the import or reset has already committed, so a failure
 	// here must not fail the request.
