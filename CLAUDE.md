@@ -131,6 +131,24 @@ when work should land on the selected branch directly.
 read-only — it never blocks a command, writes state, or changes git config, and
 it prints nothing outside a Claude session.
 
+## Code comments
+
+**Default to no comment.** Write one only for what the code cannot say: a
+decision and its rejected alternative, a constraint from outside the file, a
+hazard that looks like a bug, a non-obvious failure mode. Everything else —
+what a function does, what a line does, restating an identifier — is noise that
+goes stale.
+
+- One or two lines. A paragraph means the reasoning belongs in the PR, the
+  issue, or a `docs/` page, with the comment pointing at it.
+- No section banners, no narration of a diff ("now also handles X"), no
+  restating the test name above a test.
+- Prefer a clearer name or a smaller function over a comment explaining a
+  murky one.
+
+The long entries in the `## Key files` tables of the sub-directory CLAUDE.md
+files are the deliberate exception — that is where the depth lives.
+
 ## Guidelines
 
 - Give brief status updates when working on a long task; don't go silent for more than ~30 seconds.
