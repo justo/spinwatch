@@ -79,25 +79,10 @@ export const middlewared: Program = {
 		// Recognising it here yields a program id instead of a lucky basename.
 		// Cannot fire on 26.x, where argv no longer contains a path.
 		{ process: ['python', 'python3'], commandLine: /\bmiddlewared\b/, verifiedIn: ['TS-25.10.5'] },
-		// Either train, and immune to both renames: the unit owns the cgroup no
-		// matter what the process calls itself. The unit declares no `Slice=` on
-		// either tag, so systemd places it in the default system.slice.
-		//
-		// This picks up the forked workers, which inherit the service cgroup while
-		// carrying neither a useful comm nor a useful argv — the shape the 25.x
-		// signatures above need corroboration to catch at all.
-		//
-		// The comm list is load-bearing, not belt-and-braces. A cgroup identifies
-		// a process *tree*, not a program, and middlewared spawns real other
-		// software into its own tree: rsync and cloud-sync tasks, zettarepl. A
-		// bare `{ cgroupPath }` would claim all of them — it asserts "everything
-		// under this unit is middlewared", which is false. Constraining to the
-		// comms middlewared is documented to present as asserts what is actually
-		// true, and takes the verdict off the specificity tie-break that would
-		// otherwise decide it (a tie falls through to alphabetical program id,
-		// which is not a rule anyone should depend on). A process in this tree
-		// under some *other* name is deliberately left unrecognised here; naming
-		// its launcher is the enricher chain's job, not the knowledge base's.
+		// Catches the forked workers, which carry neither a useful comm nor argv.
+		// The comm list is load-bearing: a cgroup identifies a process *tree*, and
+		// middlewared spawns rsync, cloud-sync and zettarepl into its own — a bare
+		// { cgroupPath } would claim all of them.
 		{
 			cgroupPath: '/system.slice/middlewared.service',
 			process: ['asyncio_loop', 'middlewared', 'python', 'python3'],

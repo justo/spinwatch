@@ -614,17 +614,9 @@ export const migrations: Migration[] = [
 		// systemd unit a process runs under, which is a stronger anchor than comm:
 		// not capped at 15 characters, and unchanged when a daemon renames itself.
 		//
-		// Captured *and* hashed — unlike the container columns above, and see the
-		// note on IdentityFields.cgroupPath for why. The short version: the
-		// knowledge base matches on this field, so two processes under different
-		// units must be different identities or they share one verdict and the
-		// first sighting after a restart decides which of them it describes.
-		//
-		// Consequence worth knowing: rows written before this migration hold '' for
-		// good. Because the field is hashed, the next live sighting of that process
-		// mints a *new* identity beside the old one rather than filling it in, so
-		// the boot re-match can never recognise a unit-anchored program on history
-		// alone — only traffic seen after the upgrade carries a unit.
+		// Captured and hashed, unlike the container columns above (the KB matches
+		// on it). Existing rows keep '' for good: the field is hashed, so their
+		// next sighting mints a new identity rather than filling this in.
 		up(db) {
 			if (!hasColumn(db, 'attribution_identities', 'cgroup_path')) {
 				db.exec("ALTER TABLE attribution_identities ADD COLUMN cgroup_path TEXT NOT NULL DEFAULT ''");
@@ -679,19 +671,10 @@ function backfillIdentities(db: Database): void {
 	);
 
 	for (const d of distinct) {
-		// Mirrors identityHash() in ./identities: sha256 over the captured fields
-		// joined by \x1f, truncated to 32 hex chars. The absent fields (command
-		// line, parent, runtime, uid, cgroup) are empty here, exactly as they will
-		// be when the live path re-derives this same identity.
-		//
-		// Deliberately inlined rather than importing identityHash: a migration has
-		// to keep producing the same hashes forever, so it must not move when that
-		// function does. The cost is that the two can drift — `identities.test.ts`
-		// pins them together ("the live path reuses a migrated identity"), and that
-		// test failing is the signal to add the new field here as an empty string.
-		// Getting this wrong is quiet and expensive: every migrated identity would
-		// hash to something the live path never produces, so all of them fork on
-		// first sighting and their history is orphaned.
+		// Inlined rather than importing identityHash: a migration must keep
+		// producing the same hashes forever. When a field is added there, add it
+		// here as ''. `identities.test.ts` pins the two together; drift orphans
+		// every migrated row's history.
 		const hash = createHash('sha256')
 			.update([d.raw_process, '', '', d.container_id, d.container_name, '', '', ''].join('\x1f'), 'utf8')
 			.digest('hex')

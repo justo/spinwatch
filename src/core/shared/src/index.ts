@@ -210,18 +210,9 @@ export function appNameFromProject(project: string): string {
 	return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
-// systemdUnitLabel renders a cgroup path as the thing that launched the process.
-//
-// The stored value is the full canonical path (`/system.slice/middlewared.service`).
-// The last segment is the part that names anything, and it is what `systemctl`
-// would call the unit, so that is what gets shown — callers keep the full path
-// for a title attribute.
-//
-// Returns null when the path names nothing useful, so callers render their own
-// placeholder rather than a stray slash:
-//   - '' — the probe could not read it, or predates reporting it
-//   - the root cgroup, where kernel threads live (nfsd and friends): being in
-//     the root cgroup is the absence of a unit, not the name of one
+// Last segment of a cgroup path — what systemctl calls the unit. Null when the
+// path names no unit ('' or the root cgroup, where kernel threads live), so
+// callers render a placeholder rather than a stray slash.
 export function systemdUnitLabel(cgroupPath: string | null | undefined): string | null {
 	const path = (cgroupPath ?? '').trim();
 	if (path === '' || path === '/') return null;

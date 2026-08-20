@@ -1,9 +1,5 @@
-// cgroup canonicalisation (#176).
-//
-// The probe reports /proc/<pid>/cgroup as the kernel rendered it *for the
-// probe's own cgroup namespace*. Signatures are written against the path the
-// host sees, so normalize has to reconcile the two — otherwise a unit-anchored
-// entry matches or misses depending on how the container happened to be started.
+// cgroup canonicalisation (#176) — signatures are written against the host path,
+// so a namespace-relative reading has to be reconciled with it.
 
 import { describe, test, expect } from 'bun:test';
 import { normalize, canonicalCgroupPath } from './normalize';
@@ -18,8 +14,6 @@ describe('canonicalCgroupPath', () => {
 	});
 
 	test('strips the escape prefix the kernel adds across a cgroup namespace', () => {
-		// Docker's default is a private cgroup namespace, so the probe reading a
-		// host process sees a cgroup that is not under its own root.
 		expect(canonicalCgroupPath('/../../system.slice/middlewared.service')).toBe('/system.slice/middlewared.service');
 		expect(canonicalCgroupPath('/../system.slice/smartd.service')).toBe('/system.slice/smartd.service');
 	});
@@ -29,8 +23,7 @@ describe('canonicalCgroupPath', () => {
 	});
 
 	test('only the leading escape is stripped', () => {
-		// A ".." appearing later is part of a (pathological) cgroup name, not the
-		// namespace rendering, and is left alone rather than silently rewritten.
+		// A later ".." is part of a cgroup name, not the namespace rendering.
 		expect(canonicalCgroupPath('/system.slice/../weird.service')).toBe('/system.slice/../weird.service');
 	});
 

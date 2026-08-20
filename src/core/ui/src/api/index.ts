@@ -277,12 +277,8 @@ export type Identity = {
 	container_image: string;
 	compose_project: string;
 	compose_service: string;
-	// The cgroup the process ran in (#176), canonicalised to the path the host
-	// sees. For a systemd service this is `/system.slice/<unit>.service`. Empty
-	// when there is no unit to name — the probe could not read the cgroup, or the
-	// process is a kernel thread in the root cgroup. Those two collapse to '' on
-	// purpose: nothing downstream can act on the difference, and the matcher skips
-	// an empty cgroup rather than bucketing every kernel thread under one anchor.
+	// Host-absolute cgroup (#176), e.g. `/system.slice/<unit>.service`. Empty when
+	// there is no unit to name: unreadable and root-cgroup collapse to ''.
 	cgroup_path: string;
 	runtime: string;
 	user_id: number | null;

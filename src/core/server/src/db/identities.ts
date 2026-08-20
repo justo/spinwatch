@@ -10,11 +10,8 @@
 // hundreds of rows, not millions — and a long command line is stored once
 // rather than duplicated across every row that shares it.
 //
-// The hash covers only the *captured* fields. `process` (the enriched display
-// name) is derived from them by the pipeline, so folding it in would fork a new
-// identity every time enricher logic changed, rather than updating the existing
-// one. `cgroupPath` is captured and hashed; see the note on the field for why it
-// is treated differently from the container columns beside it.
+// The hash covers only the *captured* fields. `process` is derived, so folding
+// it in would fork an identity every time enricher logic changed.
 
 import { createHash } from 'node:crypto';
 import type { Database } from 'bun:sqlite';
@@ -30,27 +27,8 @@ export type IdentityFields = {
 	containerName: string;
 	runtime: string;
 	userId: number | null;
-	// The systemd unit / container cgroup this process ran under (#176), already
-	// canonicalised by the pipeline.
-	//
-	// Hashed, unlike the derived container columns below — and the reasoning is
-	// the opposite of theirs. Those are properties of `containerId`, which is
-	// already here, so hashing them could only fork identities that are the same
-	// thing. A cgroup path is an independently captured fact that the knowledge
-	// base *matches on*: `cgroupPath` is a first-class signature anchor, so two
-	// processes alike in every other field but running under different units get
-	// different KB verdicts. Leaving it out of the hash would collapse them into
-	// one row that can hold only one verdict, and the first sighting after a
-	// restart would decide which — silently mislabelling the other.
-	//
-	// That bites hardest on exactly the population the anchor exists for: forked
-	// workers, which carry neither a distinctive comm nor a useful argv, so the
-	// unit is the *only* field telling them apart.
-	//
-	// The cost is a one-time re-key: every identity that predates this forks on
-	// its next sighting, splitting activity totals across the seam. Accepted
-	// deliberately while pre-release history is disposable — a wrong attribution
-	// is permanent, whereas this is paid once.
+	// Hashed, unlike the container columns below: the KB anchors signatures on it,
+	// so two units sharing one row would share one verdict (#176).
 	cgroupPath: string;
 	// Derived — stored on the row and refreshed, but not part of the hash.
 	process: string;

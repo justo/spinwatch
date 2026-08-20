@@ -164,12 +164,8 @@ const SMBD_IDENTITY = wakerIdentity({
 	knownCause: 'samba-smbd',
 });
 
-// Deliberately *not* recognised, and running under a unit (#176). This is the
-// case the panel's `unit` field exists for: the knowledge base will not claim a
-// stranger in middlewared's process tree — a cgroup identifies a tree, not a
-// program — so the unit is the only lead the user has. Without it the panel
-// says "unrecognised" and shows a bare comm with an empty command line, which
-// is a dead end; with it, "middlewared.service started this" is somewhere to go.
+// Unrecognised but running under a unit (#176) — the case the panel's `unit`
+// field exists for: the only lead on a stranger in middlewared's tree.
 const UNKNOWN_TOOL_IDENTITY = wakerIdentity({
 	rawProcess: 'ffmpeg',
 	process: 'ffmpeg',
@@ -180,9 +176,7 @@ const UNKNOWN_TOOL_IDENTITY = wakerIdentity({
 	knownCause: null,
 });
 
-// A kernel thread, for the opposite end of the same field: nfsd lives in the
-// root cgroup, which the pipeline canonicalises to '' — there is no unit to
-// name, and the panel must render its placeholder rather than a stray slash.
+// The opposite end: a kernel thread in the root cgroup, canonicalised to ''.
 const NFSD_IDENTITY = wakerIdentity({
 	rawProcess: 'nfsd',
 	process: 'nfsd',
@@ -239,9 +233,7 @@ for (let i = 0; i < 5; i++) {
 	});
 }
 
-// Two wakes on the third drive covering both ends of the `unit` field: a process
-// the KB deliberately leaves unrecognised but whose launcher we can still name,
-// and a kernel thread that has no unit at all.
+// Two wakes covering both ends of the `unit` field.
 for (const [i, identity] of [UNKNOWN_TOOL_IDENTITY, NFSD_IDENTITY].entries()) {
 	const at = now - i * 5200 - 200;
 	insertWake(db, {
@@ -274,8 +266,7 @@ const kbIdentity = (
 	commandLine: string,
 	cause: string | null,
 	displayName?: string,
-	// The systemd unit the process ran under (#176). Seeded on the TrueNAS
-	// daemons so the demo DB exercises the unit anchor, not only the comm one.
+	// Seeded on the TrueNAS daemons so the demo exercises the unit anchor (#176).
 	cgroupPath = '',
 ) =>
 	upsertIdentity(

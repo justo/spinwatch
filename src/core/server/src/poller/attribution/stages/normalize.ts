@@ -39,32 +39,12 @@ export function normalize(events: ProbeEvent[], ctx: PipelineContext): Normalize
 // outside the reader's cgroup namespace root.
 const CGROUP_NS_ESCAPE = /^(?:\/\.\.)+/;
 
-// canonicalCgroupPath makes a cgroup path comparable regardless of which cgroup
-// namespace the probe read it from.
-//
-// /proc/<pid>/cgroup is rendered *relative to the reading process's* cgroup
-// namespace root. The probe runs with `pid: host` but in Docker's default
-// private cgroup namespace, so a host process's cgroup is not a descendant of
-// the probe's own root and the kernel emits it with `/..` segments —
-// `/../../system.slice/middlewared.service` rather than
-// `/system.slice/middlewared.service`. The probe already has to account for
-// this when extracting container ids (`cgroupV2RelRE`).
-//
-// Signatures are written against the path as the *host* sees it, since that is
-// what the unit file in source says.
-//
-// The real fix is deployment-side: the probe runs with `cgroup: host`
-// (infra/docker-compose.yml), so the kernel renders host-absolute paths and
-// nothing needs recovering. Stripping the escape prefix here is a **lossy
-// fallback** for a probe started without it, and it is only correct when the
-// common ancestor is the cgroup root. It is not, for example, when the probe
-// sits at `/system.slice/docker-<id>.scope` and the target at
-// `/system.slice/middlewared.service`: the kernel emits `/../middlewared.service`
-// — one `..` to the shared `/system.slice` — and stripping it yields
-// `/middlewared.service`, a path that exists nowhere. That misses the anchor
-// rather than mismatching it, so the failure is a silent non-recognition.
-// Recovering it properly would mean learning the probe's own cgroup root; see
-// the note in docs/PROBE-STANDALONE.md.
+// The probe runs with `cgroup: host`, so /proc/<pid>/cgroup is already
+// host-absolute. This is a lossy fallback for a probe started without it: the
+// kernel emits one `/..` per level up to the *common ancestor*, so stripping the
+// prefix only recovers the host path when that ancestor is the cgroup root.
+// A probe at /system.slice/docker-<id>.scope reads middlewared as
+// `/../middlewared.service` -> `/middlewared.service`, which matches nothing.
 export function canonicalCgroupPath(raw: string): string {
 	if (raw === '') return '';
 	const trimmed = raw.trim().replace(CGROUP_NS_ESCAPE, '');

@@ -45,13 +45,8 @@ function orDash(v: string | null | undefined): ReactNode {
 	return v ? v : EMPTY;
 }
 
-// What launched this process (#176) — the unit name, with the full cgroup path
-// on hover, the same treatment container id gets.
-//
-// Gated on the *label* rather than the raw path. The pipeline stores '' when
-// there is no unit to name, but `systemdUnitLabel` also rejects a bare '/', so a
-// row written by an older build still renders the placeholder rather than a
-// `title="/"` tooltip that says nothing.
+// Gated on the label, not the path: an older row may hold '/', which names no
+// unit and would otherwise render an empty tooltip.
 function UnitField({ cgroupPath }: { cgroupPath: string }): ReactNode {
 	const unit = systemdUnitLabel(cgroupPath);
 	if (!unit) return EMPTY;

@@ -117,10 +117,6 @@ describe('a cgroup claims a tree, not a program', () => {
 	});
 
 	test('two units in one window stay separate groups, each naming its own launcher', () => {
-		// Grouping keys on cgroupPath because persistence hashes it. Without that,
-		// these two ffmpegs collapse into one group carrying whichever cgroup
-		// arrived first — so the panel would confidently name the wrong launcher
-		// for precisely the case the unit anchor was added to distinguish.
 		const attributions = buildAttributions(
 			[
 				ev({ process: 'ffmpeg', pid: 200, cgroup_path: '/system.slice/middlewared.service' }),
@@ -162,11 +158,8 @@ describe('persistence', () => {
 	});
 
 	test('two units never collapse into one identity, so each keeps its own verdict', () => {
-		// The reason cgroupPath is hashed. These two are alike in every other
-		// captured field — same comm, no argv, same parent — which is exactly the
-		// shape of a forked worker, the population the unit anchor exists to tell
-		// apart. Sharing one row would mean sharing one `known_cause`, and the
-		// first sighting after a restart would decide which of them it described.
+		// Alike in every other captured field — the shape of a forked worker, which
+		// is the population the anchor exists for.
 		const db = openMemoryDb();
 
 		const underMiddlewared = upsertIdentity(db, fields({ cgroupPath: MIDDLEWARED_CGROUP }), 1000);
@@ -178,19 +171,14 @@ describe('persistence', () => {
 	});
 
 	test('an upgrade forks the row rather than filling it in place — the accepted cost', () => {
-		// The pre-#176 state: a row written by a build that discarded the field.
-		// Because the field is hashed, the same process seen again is a different
-		// identity, so activity totals split across the upgrade seam.
-		//
-		// That is deliberate, not an oversight. The alternative — leaving the
-		// field out of the hash to keep the row — makes two units share one
+		// Deliberate: the alternative keeps the row but makes two units share one
 		// verdict for good, and a wrong attribution outlives a one-time re-key.
 		const db = openMemoryDb();
 
 		const before = upsertIdentity(db, fields({ cgroupPath: '' }), 1000);
 
-		// Dropping the memo models the restart that necessarily accompanies the
-		// upgrade: on a cache hit upsertIdentity does no SQL at all.
+		// Models the restart that accompanies the upgrade — on a cache hit
+		// upsertIdentity does no SQL at all.
 		_resetIdentityCache(db);
 
 		const after = upsertIdentity(db, fields({ cgroupPath: MIDDLEWARED_CGROUP }), 2000);
