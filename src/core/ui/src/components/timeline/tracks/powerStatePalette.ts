@@ -3,7 +3,7 @@
 // means adding one entry here for colour, and stats keep working untouched
 // because they read the registry's `asleep` flag rather than naming states.
 // Colours are ported from the design exploration's panel-data.jsx STATES ramp.
-import { POWER_STATE_BY_KEY, UNKNOWN_STATE } from '@spinwatch/shared';
+import { POWER_STATE_BY_KEY, UNKNOWN_STATE, isUnreadable } from '@spinwatch/shared';
 import type { TimelinePowerState, TimelineSegment, VdevSeverity } from '@spinwatch/shared';
 import type { TimeWindow } from '../lib/timeWindow';
 import { hatchUrl } from '../lib/hatch';
@@ -23,6 +23,11 @@ const STATE_STYLES: Record<string, StateStyle> = {
 	idle: { fill: '#3F8FB0', text: '#7FD3E8' },
 	standby: { fill: '#5C7A9A', text: '#9AADD0' },
 	sleep: { fill: '#2A3A5C', text: '#7E92BC' },
+	// Present but unreadable (#204): a solid amber-grey, deliberately unlike
+	// both the cyan power ramp and the no-data hatch. Solid because the drive
+	// *was* being watched — the gap is in what it would tell us, not in our
+	// coverage — and off-ramp because it is not a power level at all.
+	unreadable: { fill: '#4A4436', text: '#C9B98A' },
 	unknown: { fill: '#151E30', text: '#6E84B0' },
 };
 
@@ -38,15 +43,16 @@ const STATE_STYLES: Record<string, StateStyle> = {
 // blend ratio that reads well against bright cyan turns to mud against the near
 // black of `sleep`, so each step is chosen against its own background.
 //
-// `unknown` is deliberately identical across all three ramps. It means "we were
-// not watching", and tinting it would claim knowledge we do not have — a
-// faulted drive with a monitoring gap would otherwise paint solid red across a
-// window nobody observed.
+// `unknown` is deliberately identical across all three ramps: it means "we were
+// not watching", so tinting it would claim knowledge we do not have. `unreadable`
+// (#204) is tinted, because there we *were* watching and the drive would not
+// answer — which is worth correlating with a vdev that ZFS has faulted.
 const WARNING_STYLES: Record<string, StateStyle> = {
 	active: { fill: '#FFC56B', text: '#FFD79A' },
 	idle: { fill: '#C08A3E', text: '#F0C489' },
 	standby: { fill: '#8A6A42', text: '#D8B183' },
 	sleep: { fill: '#4A3520', text: '#C09763' },
+	unreadable: { fill: '#5A4A28', text: '#E0C68F' },
 	unknown: { fill: '#151E30', text: '#6E84B0' },
 };
 
@@ -55,6 +61,7 @@ const CRITICAL_STYLES: Record<string, StateStyle> = {
 	idle: { fill: '#C25A5A', text: '#F09595' },
 	standby: { fill: '#8E4444', text: '#DC8A8A' },
 	sleep: { fill: '#4A1F1F', text: '#C46A6A' },
+	unreadable: { fill: '#4E3630', text: '#D9A196' },
 	unknown: { fill: '#151E30', text: '#6E84B0' },
 };
 
@@ -80,9 +87,11 @@ export const SKELETON_HATCH = hatchUrl({ line: '#6E84B0', opacity: 0.3, tile: 10
 // ── Window stats — derived from the registry, never from named states ──
 
 export const isAsleep = (s: TimelinePowerState): boolean => POWER_STATE_BY_KEY[s]?.asleep === true;
-// "Awake" = a known, non-asleep state that isn't the no-data fallback.
+// "Awake" = a *known*, non-asleep state that isn't a fallback. UNREADABLE is
+// excluded deliberately: it means we could not tell, and counting it as awake
+// would be the same guess in the other direction (#204).
 export const isAwake = (s: TimelinePowerState): boolean =>
-	s !== UNKNOWN_STATE && POWER_STATE_BY_KEY[s] !== undefined && !isAsleep(s);
+	s !== UNKNOWN_STATE && !isUnreadable(s) && POWER_STATE_BY_KEY[s] !== undefined && !isAsleep(s);
 
 export interface WindowStats {
 	asleepPct: number; // % of *evidenced* time spent asleep (unknown excluded)
@@ -105,7 +114,12 @@ export function windowStats(segments: TimelineSegment[], window: TimeWindow, now
 		if (b <= a) continue;
 		const dur = b - a;
 		if (isAsleep(s.state)) asleepMs += dur;
-		if (s.state === UNKNOWN_STATE) unknownMs += dur;
+		// Unevidenced time leaves the denominator, same as no-data. #204 proposed
+		// counting UNREADABLE as evidenced, but asleep% is asleep time over
+		// *evidenced* time, and an unreadable stretch is not evidence the drive was
+		// awake — including it would silently assert "not asleep" from a
+		// non-observation, which is the guess this change exists to remove.
+		if (s.state === UNKNOWN_STATE || isUnreadable(s.state)) unknownMs += dur;
 		states.push(s.state);
 	}
 	const denom = Math.max(1, end - start - unknownMs);
@@ -123,7 +137,8 @@ export function fleetAsleepPct(lists: TimelineSegment[][], window: TimeWindow, n
 	let evidencedMs = 0;
 	for (const segments of lists) {
 		for (const s of segments) {
-			if (s.state === UNKNOWN_STATE) continue;
+			// Same exclusion as windowStats: unevidenced time is not awake time.
+			if (s.state === UNKNOWN_STATE || isUnreadable(s.state)) continue;
 			const e = s.endedAt ?? now;
 			const a = Math.max(s.startedAt, start);
 			const b = Math.min(e, end);

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, type IdentityDetail } from '../api';
 import { useStore, selectSelectedIdentity } from '../store';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
-import { containerIdentityLabel } from '@spinwatch/shared';
+import { containerIdentityLabel, systemdUnitLabel } from '@spinwatch/shared';
 
 // Identity detail panel (#171) — the surface for everything SpinWatch captures
 // about one process and everything the knowledge base knows about it.
@@ -43,6 +43,14 @@ const EMPTY = <span className="sw-drawer-empty">—</span>;
 // are the same thing to a reader, so they render identically.
 function orDash(v: string | null | undefined): ReactNode {
 	return v ? v : EMPTY;
+}
+
+// Gated on the label, not the path: an older row may hold '/', which names no
+// unit and would otherwise render an empty tooltip.
+function UnitField({ cgroupPath }: { cgroupPath: string }): ReactNode {
+	const unit = systemdUnitLabel(cgroupPath);
+	if (!unit) return EMPTY;
+	return <span title={cgroupPath}>{unit}</span>;
 }
 
 // The command line is the field that proves *why* an identity is called what it
@@ -258,6 +266,15 @@ function Body({ detail, siblingCount, hour12 }: { detail: IdentityDetail; siblin
 				</Field>
 				<Field label="parent" mono>
 					{orDash(i.parent_process)}
+				</Field>
+				{/* What launched this process (#176). Worth showing even — especially
+				    — when the knowledge base recognised nothing: "unrecognised, but
+				    middlewared.service started it" is most of what someone needs to
+				    go and look, where a bare unknown comm is a dead end. The unit
+				    name is shown with the full cgroup path on hover, the same
+				    treatment container id gets. */}
+				<Field label="unit" mono>
+					<UnitField cgroupPath={i.cgroup_path} />
 				</Field>
 				<Field label="uid" mono>
 					{i.user_id === null ? EMPTY : i.user_id}

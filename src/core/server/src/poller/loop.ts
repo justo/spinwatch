@@ -15,6 +15,7 @@ import type { Database } from 'bun:sqlite';
 import type { EventStream } from '../stream';
 import type { ProbeClient, Drive, ProbeInfo, CompatCheck } from './probe-client';
 import { StateTracker, isSleep, type Transition } from './state-machine';
+import { isUnreadable } from '@spinwatch/shared';
 import { buildAttributions, selectPrimary } from './attribution';
 import { buildZfsAttributions } from './attribution/causes/zfs';
 import { buildTxgAttributions } from './attribution/causes/txg';
@@ -101,6 +102,13 @@ export type PollerOptions = {
 export type PollerHandle = {
 	stop: () => Promise<void>;
 	started: Promise<void>; // resolves once the probe is ready and the first tick completes
+	// Opens a fresh coverage session, abandoning the one this loop was holding.
+	// Called after database maintenance replaces or resets the database: the cached
+	// sessionId refers to a `daemon_sessions` row that a reset has deleted (the
+	// heartbeat then updates nothing, and the timeline shows a permanent gap) or
+	// that an import has replaced with unrelated history (the heartbeat then
+	// drags a months-old session's coverage into the present).
+	renewSession: () => void;
 };
 
 export function startPoller(opts: PollerOptions): PollerHandle {
@@ -615,9 +623,17 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			const diskId = recordTransition(tr, d);
 			if (diskId === null) continue;
 
-			// Wake only when the previous state was a sleep state. The very first
-			// observation (from === '') is never a wake. Collect now; group below.
-			if (isSleep(tr.from)) {
+			// Wake only when the previous state was a sleep state AND the new one
+			// is positively known not to be. The very first observation
+			// (from === '') is never a wake, and neither is sleep → UNREADABLE:
+			// the drive did not necessarily spin up, we merely stopped being
+			// able to read it, and logging a wake there invents an event with a
+			// timestamp nobody can check (#204).
+			//
+			// The cost is a genuinely missed wake when a drive sleeps, goes
+			// unreadable, and wakes while still unreadable. That is the right
+			// trade: a missing row is a gap, a fabricated one is a lie.
+			if (isSleep(tr.from) && !isUnreadable(tr.to)) {
 				wakeMembers.push({ device: tr.device, pool: d.pool ?? null, diskId });
 			}
 		}
@@ -773,7 +789,19 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 	};
 
-	return { stop, started };
+	// Deliberately does NOT endSession() the old id: after a reset that row no
+	// longer exists, and after an import it belongs to restored history that this
+	// process never observed. Dropping the reference is the whole point.
+	const renewSession = () => {
+		if (sessionId === null) return; // loop hasn't opened one yet; it will
+		try {
+			sessionId = startSession(opts.db);
+		} catch (err) {
+			log.warn(`could not open a new coverage session after a database change: ${err}`);
+		}
+	};
+
+	return { stop, started, renewSession };
 }
 
 // waitForProbe polls /health until it succeeds, using exponential backoff

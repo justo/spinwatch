@@ -17,6 +17,9 @@ services:
       - SYS_ADMIN
       - SYS_RAWIO
     pid: host
+    # Without this /proc/<pid>/cgroup is namespace-relative and unit-anchored
+    # attribution silently stops matching (#176).
+    cgroup: host
     privileged: true
     device_cgroup_rules:
       - 'b *:* rwm'

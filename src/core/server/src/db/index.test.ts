@@ -296,6 +296,7 @@ describe('io_sessions helpers (#84)', () => {
 					containerImage: '',
 					composeProject: '',
 					composeService: '',
+					cgroupPath: '',
 					runtime: '',
 					userId: 0,
 					process: 'middlewared',

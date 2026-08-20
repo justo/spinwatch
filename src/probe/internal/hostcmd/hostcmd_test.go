@@ -1,6 +1,7 @@
 package hostcmd
 
 import (
+	"context"
 	"errors"
 	"os/exec"
 	"reflect"
@@ -176,32 +177,32 @@ func TestArgvContract(t *testing.T) {
 	}{
 		{
 			name: "smartctl info (bundled, direct)",
-			cmd:  smartctlInfoCmd("/dev/sda"),
+			cmd:  smartctlInfoCmd(context.Background(), "/dev/sda"),
 			want: []string{"smartctl", "--json", "--nocheck=standby", "--device=sat", "--info", "/dev/sda"},
 		},
 		{
 			name: "hdparm standby (host)",
-			cmd:  hdparmStandbyCmd("/dev/sda"),
+			cmd:  hdparmStandbyCmd(context.Background(), "/dev/sda"),
 			want: []string{"nsenter", "--target", "1", "--mount", "--", "hdparm", "-y", "/dev/sda"},
 		},
 		{
 			name: "blkid export (host)",
-			cmd:  blkidCmd(),
+			cmd:  blkidCmd(context.Background()),
 			want: []string{"nsenter", "--target", "1", "--mount", "--", "blkid", "-o", "export"},
 		},
 		{
 			name: "zfs mount list (host)",
-			cmd:  zfsMountCmd(),
+			cmd:  zfsMountCmd(context.Background()),
 			want: []string{"nsenter", "--target", "1", "--mount", "--", "zfs", "mount", "-j"},
 		},
 		{
 			name: "zpool status (host)",
-			cmd:  zpoolStatusCmd("tank"),
+			cmd:  zpoolStatusCmd(context.Background(), "tank"),
 			want: []string{"nsenter", "--target", "1", "--mount", "--", "zpool", "status", "-LP", "-t", "tank"},
 		},
 		{
 			name: "journalctl window (host)",
-			cmd:  journalctlCmd(since, until),
+			cmd:  journalctlCmd(context.Background(), since, until),
 			want: []string{
 				"nsenter", "--target", "1", "--mount", "--",
 				"journalctl",
@@ -217,27 +218,27 @@ func TestArgvContract(t *testing.T) {
 		// block device and would put megabytes of reads on the startup path.
 		{
 			name: "zfs version (host)",
-			cmd:  zfsVersionCmd(),
+			cmd:  zfsVersionCmd(context.Background()),
 			want: []string{"nsenter", "--target", "1", "--mount", "--", "zfs", "version"},
 		},
 		{
 			name: "zpool version (host)",
-			cmd:  zpoolVersionCmd(),
+			cmd:  zpoolVersionCmd(context.Background()),
 			want: []string{"nsenter", "--target", "1", "--mount", "--", "zpool", "version"},
 		},
 		{
 			name: "blkid version (host)",
-			cmd:  blkidVersionCmd(),
+			cmd:  blkidVersionCmd(context.Background()),
 			want: []string{"nsenter", "--target", "1", "--mount", "--", "blkid", "-V"},
 		},
 		{
 			name: "hdparm version (host)",
-			cmd:  hdparmVersionCmd(),
+			cmd:  hdparmVersionCmd(context.Background()),
 			want: []string{"nsenter", "--target", "1", "--mount", "--", "hdparm", "-V"},
 		},
 		{
 			name: "journalctl version (host)",
-			cmd:  journalctlVersionCmd(),
+			cmd:  journalctlVersionCmd(context.Background()),
 			want: []string{"nsenter", "--target", "1", "--mount", "--", "journalctl", "--version"},
 		},
 	}

@@ -50,10 +50,14 @@ export type NormalizedEvent = {
 	dataset: string | null;
 	// Enrichment signals from the probe (#53); '' / null when unavailable.
 	commandLine: string;
+	executable: string;
 	parentPid: number;
 	parentProcess: string;
 	userId: number | null;
 	runtime: string;
+	// The process's cgroup, canonicalised (#176); '' when the probe could not
+	// read it. For a systemd service this is `/system.slice/<unit>.service`.
+	cgroupPath: string;
 	// Container context (#172); '' when not a container, or when the container
 	// was not started by compose.
 	containerImage: string;

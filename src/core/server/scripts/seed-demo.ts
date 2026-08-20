@@ -56,6 +56,15 @@ const disks: { device: string; label: string; pool: string | null; model: string
 ];
 for (const d of disks) registerDisk(db, { ...d, serial: d.label });
 
+// A stretch where tank-2's power state could not be read (#204): the device
+// would not answer, so the probe recorded UNREADABLE rather than guessing
+// ACTIVE. It must render as its own band — neither spinning nor spun-down, and
+// distinct from the NO DATA hatch that means SpinWatch was not watching.
+const unreadableFrom = now - 9 * H;
+for (let t = unreadableFrom; t < unreadableFrom + 4 * H; t += 30 * 60) {
+	insertState(db, '/dev/sdb', 'UNREADABLE', 'unreadable', t);
+}
+
 // One member faulted out of `tank`, so the demo exercises the #209 surfaces:
 // the tinted timeline, the raw-state label, and the drive named in the alert.
 // tank-2 stays ONLINE beside it — a degraded pool must not paint every member
@@ -132,6 +141,7 @@ const wakerIdentity = (over: Partial<IdentityFields>): IdentityFields => ({
 	containerImage: '',
 	composeProject: '',
 	composeService: '',
+	cgroupPath: '',
 	runtime: '',
 	userId: 0,
 	process: '',
@@ -172,8 +182,32 @@ const SMBD_IDENTITY = wakerIdentity({
 	rawProcess: 'smbd',
 	process: 'smbd',
 	commandLine: '/usr/sbin/smbd --foreground',
+	cgroupPath: '/system.slice/smbd.service',
 	samplePath: '/mnt/tank/media/movies',
 	knownCause: 'samba-smbd',
+});
+
+// Unrecognised but running under a unit (#176) — the case the panel's `unit`
+// field exists for: the only lead on a stranger in middlewared's tree.
+const UNKNOWN_TOOL_IDENTITY = wakerIdentity({
+	rawProcess: 'ffmpeg',
+	process: 'ffmpeg',
+	commandLine: '',
+	parentProcess: 'init',
+	cgroupPath: '/system.slice/middlewared.service',
+	samplePath: '/mnt/tank/media/movies',
+	knownCause: null,
+});
+
+// The opposite end: a kernel thread in the root cgroup, canonicalised to ''.
+const NFSD_IDENTITY = wakerIdentity({
+	rawProcess: 'nfsd',
+	process: 'nfsd',
+	commandLine: '',
+	parentProcess: '',
+	cgroupPath: '',
+	samplePath: '/mnt/tank/media/tv',
+	knownCause: 'nfsd',
 });
 
 // A day of wakes on tank-1 so the events/timeline views have volume; some
@@ -222,12 +256,42 @@ for (let i = 0; i < 5; i++) {
 	});
 }
 
+// Two wakes covering both ends of the `unit` field.
+for (const [i, identity] of [UNKNOWN_TOOL_IDENTITY, NFSD_IDENTITY].entries()) {
+	const at = now - i * 5200 - 200;
+	insertWake(db, {
+		device: '/dev/sdc',
+		pool: 'tank',
+		woken_at: at,
+		attributions: [
+			{
+				process_name: identity.process,
+				pool: 'tank',
+				read_count: 4,
+				write_count: 0,
+				first_event_at: at - 3,
+				last_event_at: at - 1,
+				confidence: 'medium' as const,
+				is_primary: true,
+				identity,
+			},
+		],
+	});
+}
+
 // ── Knowledge-base digest (#78) ──────────────────────────────────────────────
 // A completed re-match run with a few transitions, so the post-upgrade digest
 // card has something to render for screenshots and manual QA. Mirrors what a
 // real upgrade produces: previously-unknown identities recognised, one matched
 // more specifically, and one program whose guidance was reworded.
-const kbIdentity = (rawProcess: string, commandLine: string, cause: string | null, displayName?: string) =>
+const kbIdentity = (
+	rawProcess: string,
+	commandLine: string,
+	cause: string | null,
+	displayName?: string,
+	// Seeded on the TrueNAS daemons so the demo exercises the unit anchor (#176).
+	cgroupPath = '',
+) =>
 	upsertIdentity(
 		db,
 		{
@@ -239,6 +303,7 @@ const kbIdentity = (rawProcess: string, commandLine: string, cause: string | nul
 			containerImage: '',
 			composeProject: '',
 			composeService: '',
+			cgroupPath,
 			runtime: '',
 			userId: 0,
 			// The knowledge base renames some identities for display (asyncio_loop →
@@ -274,7 +339,13 @@ const kbAudit = db.prepare(
 
 kbAudit.run(
 	kbRunId,
-	kbIdentity('asyncio_loop', '/usr/bin/python3 /usr/local/bin/middlewared', 'truenas-middlewared', 'middlewared'),
+	kbIdentity(
+		'asyncio_loop',
+		'/usr/bin/python3 /usr/local/bin/middlewared',
+		'truenas-middlewared',
+		'middlewared',
+		'/system.slice/middlewared.service',
+	),
 	now - 2 * H,
 	signatureFingerprint,
 	null,
@@ -285,7 +356,7 @@ kbAudit.run(
 );
 kbAudit.run(
 	kbRunId,
-	kbIdentity('smbd', '/usr/sbin/smbd --foreground', 'samba-smbd'),
+	kbIdentity('smbd', '/usr/sbin/smbd --foreground', 'samba-smbd', undefined, '/system.slice/smbd.service'),
 	now - 2 * H,
 	signatureFingerprint,
 	null,
@@ -299,7 +370,13 @@ kbAudit.run(
 // registry by the *new* id.
 kbAudit.run(
 	kbRunId,
-	kbIdentity('python3', '/usr/bin/python3 /usr/local/bin/middlewared --debug', 'truenas-middlewared'),
+	kbIdentity(
+		'python3',
+		'/usr/bin/python3 /usr/local/bin/middlewared --debug',
+		'truenas-middlewared',
+		undefined,
+		'/system.slice/middlewared.service',
+	),
 	now - 2 * H,
 	signatureFingerprint,
 	'generic-file-access',
@@ -368,6 +445,7 @@ const ses = (
 		containerImage: '',
 		composeProject: '',
 		composeService: '',
+		cgroupPath: '',
 		runtime: container_name ? 'docker' : '',
 		userId: 0,
 		process: process_name,
@@ -425,6 +503,7 @@ flushIoSessions(db, [
 			{
 				rawProcess: 'asyncio_loop',
 				commandLine: '/usr/bin/python3 /usr/local/bin/middlewared',
+				cgroupPath: '/system.slice/middlewared.service',
 				knownCause: 'truenas-middlewared',
 			},
 		),
