@@ -116,6 +116,25 @@ describe('a cgroup claims a tree, not a program', () => {
 		expect(attr.identity!.cgroupPath).toBe('/system.slice/middlewared.service');
 	});
 
+	test('two units in one window stay separate groups, each naming its own launcher', () => {
+		// Grouping keys on cgroupPath because persistence hashes it. Without that,
+		// these two ffmpegs collapse into one group carrying whichever cgroup
+		// arrived first — so the panel would confidently name the wrong launcher
+		// for precisely the case the unit anchor was added to distinguish.
+		const attributions = buildAttributions(
+			[
+				ev({ process: 'ffmpeg', pid: 200, cgroup_path: '/system.slice/middlewared.service' }),
+				ev({ process: 'ffmpeg', pid: 201, cgroup_path: '/system.slice/jellyfin.service' }),
+			],
+			WAKE,
+			30,
+			'tank',
+		);
+
+		const units = attributions.map(a => a.identity!.cgroupPath).sort();
+		expect(units).toEqual(['/system.slice/jellyfin.service', '/system.slice/middlewared.service']);
+	});
+
 	test('the verdict does not rest on program-id ordering', () => {
 		// The guard is the comm list on the signature, not luck in the tie-break.
 		// A program whose id sorts *after* truenas-middlewared must still win, and
@@ -142,24 +161,43 @@ describe('persistence', () => {
 		expect(identity!.known_cause).toBe('truenas-middlewared');
 	});
 
-	test('it is not part of the identity hash, so an upgrade fills it in place', () => {
+	test('two units never collapse into one identity, so each keeps its own verdict', () => {
+		// The reason cgroupPath is hashed. These two are alike in every other
+		// captured field — same comm, no argv, same parent — which is exactly the
+		// shape of a forked worker, the population the unit anchor exists to tell
+		// apart. Sharing one row would mean sharing one `known_cause`, and the
+		// first sighting after a restart would decide which of them it described.
+		const db = openMemoryDb();
+
+		const underMiddlewared = upsertIdentity(db, fields({ cgroupPath: MIDDLEWARED_CGROUP }), 1000);
+		const underOtherUnit = upsertIdentity(db, fields({ cgroupPath: '/system.slice/otherapp.service' }), 1000);
+
+		expect(underOtherUnit).not.toBe(underMiddlewared);
+		expect(getIdentity(db, underMiddlewared)!.cgroup_path).toBe(MIDDLEWARED_CGROUP);
+		expect(getIdentity(db, underOtherUnit)!.cgroup_path).toBe('/system.slice/otherapp.service');
+	});
+
+	test('an upgrade forks the row rather than filling it in place — the accepted cost', () => {
 		// The pre-#176 state: a row written by a build that discarded the field.
-		// Seeing the same process again must update that row rather than mint a
-		// second identity beside it, or history splits across the upgrade.
+		// Because the field is hashed, the same process seen again is a different
+		// identity, so activity totals split across the upgrade seam.
+		//
+		// That is deliberate, not an oversight. The alternative — leaving the
+		// field out of the hash to keep the row — makes two units share one
+		// verdict for good, and a wrong attribution outlives a one-time re-key.
 		const db = openMemoryDb();
 
 		const before = upsertIdentity(db, fields({ cgroupPath: '' }), 1000);
 
 		// Dropping the memo models the restart that necessarily accompanies the
-		// upgrade: on a cache hit upsertIdentity does no SQL at all, so the
-		// derived columns are refreshed on the first sighting of a *cold* process,
-		// which is exactly when the new build starts running.
+		// upgrade: on a cache hit upsertIdentity does no SQL at all.
 		_resetIdentityCache(db);
 
 		const after = upsertIdentity(db, fields({ cgroupPath: MIDDLEWARED_CGROUP }), 2000);
 
-		expect(after).toBe(before);
-		expect(getIdentity(db, before)!.cgroup_path).toBe(MIDDLEWARED_CGROUP);
+		expect(after).not.toBe(before);
+		expect(getIdentity(db, before)!.cgroup_path).toBe('');
+		expect(getIdentity(db, after)!.cgroup_path).toBe(MIDDLEWARED_CGROUP);
 	});
 });
 

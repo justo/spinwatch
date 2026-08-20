@@ -181,14 +181,14 @@ const UNKNOWN_TOOL_IDENTITY = wakerIdentity({
 });
 
 // A kernel thread, for the opposite end of the same field: nfsd lives in the
-// root cgroup, so there is no unit to name and the panel must render its
-// placeholder rather than a stray slash.
+// root cgroup, which the pipeline canonicalises to '' — there is no unit to
+// name, and the panel must render its placeholder rather than a stray slash.
 const NFSD_IDENTITY = wakerIdentity({
 	rawProcess: 'nfsd',
 	process: 'nfsd',
 	commandLine: '',
 	parentProcess: '',
-	cgroupPath: '/',
+	cgroupPath: '',
 	samplePath: '/mnt/tank/media/tv',
 	knownCause: 'nfsd',
 });

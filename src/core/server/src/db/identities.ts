@@ -13,7 +13,8 @@
 // The hash covers only the *captured* fields. `process` (the enriched display
 // name) is derived from them by the pipeline, so folding it in would fork a new
 // identity every time enricher logic changed, rather than updating the existing
-// one.
+// one. `cgroupPath` is captured and hashed; see the note on the field for why it
+// is treated differently from the container columns beside it.
 
 import { createHash } from 'node:crypto';
 import type { Database } from 'bun:sqlite';
@@ -29,26 +30,31 @@ export type IdentityFields = {
 	containerName: string;
 	runtime: string;
 	userId: number | null;
-	// Derived — stored on the row and refreshed, but not part of the hash.
-	process: string;
-	samplePath: string;
 	// The systemd unit / container cgroup this process ran under (#176), already
 	// canonicalised by the pipeline.
 	//
-	// Deliberately **not** hashed, and this one is a judgement call rather than
-	// the tautology that keeps the container columns below out. A cgroup path is
-	// a genuinely captured fact, so hashing it would be defensible: two processes
-	// alike in every other field but running under different units arguably are
-	// different things, and today they collapse into one identity.
+	// Hashed, unlike the derived container columns below — and the reasoning is
+	// the opposite of theirs. Those are properties of `containerId`, which is
+	// already here, so hashing them could only fork identities that are the same
+	// thing. A cgroup path is an independently captured fact that the knowledge
+	// base *matches on*: `cgroupPath` is a first-class signature anchor, so two
+	// processes alike in every other field but running under different units get
+	// different KB verdicts. Leaving it out of the hash would collapse them into
+	// one row that can hold only one verdict, and the first sighting after a
+	// restart would decide which — silently mislabelling the other.
 	//
-	// It stays out because the cost is concrete and the benefit is hypothetical.
-	// Hashing it would re-key every identity that already exists — each row would
-	// fork into a new one on the first sighting after the upgrade, splitting
-	// activity totals and the KB audit trail across the seam for no gain anyone
-	// asked for. Keeping it derived means an existing row has the column filled
-	// in on its next sighting instead, which is exactly the behaviour #172 chose
-	// for the container columns and the reason a backfill can use it at all.
+	// That bites hardest on exactly the population the anchor exists for: forked
+	// workers, which carry neither a distinctive comm nor a useful argv, so the
+	// unit is the *only* field telling them apart.
+	//
+	// The cost is a one-time re-key: every identity that predates this forks on
+	// its next sighting, splitting activity totals across the seam. Accepted
+	// deliberately while pre-release history is disposable — a wrong attribution
+	// is permanent, whereas this is paid once.
 	cgroupPath: string;
+	// Derived — stored on the row and refreshed, but not part of the hash.
+	process: string;
+	samplePath: string;
 	// Container context (#172). Derived rather than captured on purpose: all
 	// three are properties of the container id, which is already in the hash, so
 	// hashing them could only fork identities that are the same thing. Keeping
@@ -67,9 +73,16 @@ export type IdentityFields = {
 export function identityHash(f: IdentityFields): string {
 	const h = createHash('sha256');
 	h.update(
-		[f.rawProcess, f.commandLine, f.parentProcess, f.containerId, f.containerName, f.runtime, f.userId ?? ''].join(
-			'\x1f',
-		),
+		[
+			f.rawProcess,
+			f.commandLine,
+			f.parentProcess,
+			f.containerId,
+			f.containerName,
+			f.runtime,
+			f.userId ?? '',
+			f.cgroupPath,
+		].join('\x1f'),
 		'utf8',
 	);
 	return h.digest('hex').slice(0, 32);

@@ -51,9 +51,20 @@ const CGROUP_NS_ESCAPE = /^(?:\/\.\.)+/;
 // this when extracting container ids (`cgroupV2RelRE`).
 //
 // Signatures are written against the path as the *host* sees it, since that is
-// what the unit file in source says. Stripping the escape prefix here is what
-// makes a literal anchor match under either namespace, so an entry does not
-// silently stop firing depending on how the container was started.
+// what the unit file in source says.
+//
+// The real fix is deployment-side: the probe runs with `cgroup: host`
+// (infra/docker-compose.yml), so the kernel renders host-absolute paths and
+// nothing needs recovering. Stripping the escape prefix here is a **lossy
+// fallback** for a probe started without it, and it is only correct when the
+// common ancestor is the cgroup root. It is not, for example, when the probe
+// sits at `/system.slice/docker-<id>.scope` and the target at
+// `/system.slice/middlewared.service`: the kernel emits `/../middlewared.service`
+// — one `..` to the shared `/system.slice` — and stripping it yields
+// `/middlewared.service`, a path that exists nowhere. That misses the anchor
+// rather than mismatching it, so the failure is a silent non-recognition.
+// Recovering it properly would mean learning the probe's own cgroup root; see
+// the note in docs/PROBE-STANDALONE.md.
 export function canonicalCgroupPath(raw: string): string {
 	if (raw === '') return '';
 	const trimmed = raw.trim().replace(CGROUP_NS_ESCAPE, '');

@@ -12,7 +12,15 @@ export function group(events: EnrichedEvent[], _ctx: PipelineContext): Attributi
 
 	for (const e of events) {
 		const { process, containerId, containerName } = e.identity;
-		const key = `${process}\x1f${containerId}\x1f${containerName}`;
+		// From the event, not e.identity — that sub-object carries only the three
+		// fields enrich needs to rewrite, while cgroupPath rides on the event.
+		const { cgroupPath } = e;
+		// cgroupPath is part of the key because it is part of the identity hash
+		// (see db/identities.ts). Leaving it out would merge two processes that
+		// persistence then stores as separate identities, and the surviving group
+		// would carry whichever cgroup happened to arrive first — naming the wrong
+		// unit for the case the anchor exists to tell apart (#176).
+		const key = `${process}\x1f${containerId}\x1f${containerName}\x1f${cgroupPath}`;
 
 		const existing = groups.get(key);
 		if (existing) {

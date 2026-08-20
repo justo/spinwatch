@@ -21,6 +21,13 @@ services:
       - SYS_ADMIN
       - SYS_RAWIO
     pid: host
+    # Share the host cgroup namespace so /proc/<pid>/cgroup renders
+    # host-absolute paths (/system.slice/<unit>.service). In Docker's default
+    # private namespace the kernel renders them relative to the probe's own
+    # cgroup — one `/..` per level up to the *common ancestor* — which is not
+    # recoverable without knowing that ancestor, so a unit anchor would
+    # silently miss depending on the daemon's cgroup driver (#176).
+    cgroup: host
     privileged: true
     device_cgroup_rules:
       - 'b *:* rwm'
