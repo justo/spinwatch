@@ -277,6 +277,9 @@ export type Identity = {
 	container_image: string;
 	compose_project: string;
 	compose_service: string;
+	// Host-absolute cgroup (#176), e.g. `/system.slice/<unit>.service`. Empty when
+	// there is no unit to name: unreadable and root-cgroup collapse to ''.
+	cgroup_path: string;
 	runtime: string;
 	user_id: number | null;
 	sample_path: string; // representative, not exhaustive

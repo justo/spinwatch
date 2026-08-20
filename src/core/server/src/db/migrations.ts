@@ -606,6 +606,23 @@ export const migrations: Migration[] = [
 			db.exec('CREATE INDEX IF NOT EXISTS idx_disk_states_lookup ON disk_states(disk_id, recorded_at DESC)');
 		},
 	},
+	{
+		id: 23,
+		name: 'cgroup_path on identities (issue #176)',
+		// The probe has captured `cgroup_path` since #53, and the web pipeline
+		// discarded it in `normalize()` — so a signature could never anchor on the
+		// systemd unit a process runs under, which is a stronger anchor than comm:
+		// not capped at 15 characters, and unchanged when a daemon renames itself.
+		//
+		// Captured and hashed, unlike the container columns above (the KB matches
+		// on it). Existing rows keep '' for good: the field is hashed, so their
+		// next sighting mints a new identity rather than filling this in.
+		up(db) {
+			if (!hasColumn(db, 'attribution_identities', 'cgroup_path')) {
+				db.exec("ALTER TABLE attribution_identities ADD COLUMN cgroup_path TEXT NOT NULL DEFAULT ''");
+			}
+		},
+	},
 ];
 
 // backfillIdentities maps pre-existing attribution rows onto identity rows.
@@ -654,12 +671,12 @@ function backfillIdentities(db: Database): void {
 	);
 
 	for (const d of distinct) {
-		// Mirrors identityHash() in ./identities: sha256 over the captured fields
-		// joined by \x1f, truncated to 32 hex chars. The absent fields (command
-		// line, parent, runtime, uid) are empty here, exactly as they will be when
-		// the live path re-derives this same identity.
+		// Inlined rather than importing identityHash: a migration must keep
+		// producing the same hashes forever. When a field is added there, add it
+		// here as ''. `identities.test.ts` pins the two together; drift orphans
+		// every migrated row's history.
 		const hash = createHash('sha256')
-			.update([d.raw_process, '', '', d.container_id, d.container_name, '', ''].join('\x1f'), 'utf8')
+			.update([d.raw_process, '', '', d.container_id, d.container_name, '', '', ''].join('\x1f'), 'utf8')
 			.digest('hex')
 			.slice(0, 32);
 

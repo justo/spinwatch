@@ -15,6 +15,7 @@ function fields(p: Partial<IdentityFields> = {}): IdentityFields {
 		containerImage: '',
 		composeProject: '',
 		composeService: '',
+		cgroupPath: '',
 		runtime: '',
 		userId: 0,
 		process: 'middlewared',

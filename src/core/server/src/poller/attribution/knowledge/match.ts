@@ -31,6 +31,7 @@ type Entry = {
 export type KnowledgeIndex = {
 	byProcess: Map<string, Entry[]>;
 	byContainer: Map<string, Entry[]>;
+	byCgroup: Map<string, Entry[]>;
 	unanchored: Entry[];
 	programs: Program[];
 	byId: Map<string, Program>;
@@ -42,6 +43,7 @@ const SIGNATURE_FIELDS: (keyof Signature)[] = [
 	'commandLine',
 	'parentProcess',
 	'containerName',
+	'cgroupPath',
 	'runtime',
 	'userId',
 	'path',
@@ -64,6 +66,7 @@ function specificityOf(sig: Signature): number {
 export function buildIndex(programs: Program[]): KnowledgeIndex {
 	const byProcess = new Map<string, Entry[]>();
 	const byContainer = new Map<string, Entry[]>();
+	const byCgroup = new Map<string, Entry[]>();
 	const unanchored: Entry[] = [];
 	const byId = new Map<string, Program>();
 
@@ -85,7 +88,14 @@ export function buildIndex(programs: Program[]): KnowledgeIndex {
 			};
 
 			// Anchor on the process name when it is literal; else the container
-			// name; else accept the linear-scan tier.
+			// name; else the cgroup path; else accept the linear-scan tier.
+			//
+			// The cgroup tier is last of the three so that adding it moved no
+			// existing signature between tiers — correctness does not depend on
+			// the order (every tier is probed on lookup), only bucket size does.
+			// It earns its place on the signatures that declare *no* process and
+			// no container name, which is the normal shape for a unit-anchored
+			// entry: those used to fall to `unanchored` and be scanned linearly.
 			const processKeys = literals(signature.process);
 			if (processKeys) {
 				for (const k of processKeys) push(byProcess, k, entry);
@@ -96,11 +106,16 @@ export function buildIndex(programs: Program[]): KnowledgeIndex {
 				for (const k of containerKeys) push(byContainer, k, entry);
 				return;
 			}
+			const cgroupKeys = literals(signature.cgroupPath);
+			if (cgroupKeys) {
+				for (const k of cgroupKeys) push(byCgroup, k, entry);
+				return;
+			}
 			unanchored.push(entry);
 		});
 	}
 
-	return { byProcess, byContainer, unanchored, programs, byId };
+	return { byProcess, byContainer, byCgroup, unanchored, programs, byId };
 }
 
 function matchesString(m: StringMatch, value: string): boolean {
@@ -121,6 +136,7 @@ function satisfies(sig: Signature, input: MatchInput): boolean {
 	if (sig.commandLine !== undefined && !sig.commandLine.test(input.commandLine)) return false;
 	if (sig.parentProcess !== undefined && !matchesString(sig.parentProcess, input.parentProcess)) return false;
 	if (sig.containerName !== undefined && !matchesString(sig.containerName, input.containerName)) return false;
+	if (sig.cgroupPath !== undefined && !matchesString(sig.cgroupPath, input.cgroupPath)) return false;
 	if (sig.runtime !== undefined && sig.runtime !== input.runtime) return false;
 	if (sig.userId !== undefined && sig.userId !== input.userId) return false;
 	if (sig.path !== undefined && !sig.path.test(input.path)) return false;
@@ -145,6 +161,7 @@ function candidatesFor(index: KnowledgeIndex, input: MatchInput): Entry[] {
 	take(index.byProcess.get(input.process));
 	if (input.rawProcess !== input.process) take(index.byProcess.get(input.rawProcess));
 	if (input.containerName !== '') take(index.byContainer.get(input.containerName));
+	if (input.cgroupPath !== '') take(index.byCgroup.get(input.cgroupPath));
 	take(index.unanchored);
 	return out;
 }
@@ -248,5 +265,5 @@ export class Matcher {
 // Identity-stable fields only. \x1f is the ASCII unit separator, so no field
 // value can forge a boundary.
 function cacheKey(i: MatchInput): string {
-	return `${i.process}\x1f${i.rawProcess}\x1f${i.commandLine}\x1f${i.parentProcess}\x1f${i.containerName}\x1f${i.runtime}\x1f${i.userId ?? ''}`;
+	return `${i.process}\x1f${i.rawProcess}\x1f${i.commandLine}\x1f${i.parentProcess}\x1f${i.containerName}\x1f${i.cgroupPath}\x1f${i.runtime}\x1f${i.userId ?? ''}`;
 }

@@ -210,6 +210,16 @@ export function appNameFromProject(project: string): string {
 	return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
+// Last segment of a cgroup path — what systemctl calls the unit. Null when the
+// path names no unit ('' or the root cgroup, where kernel threads live), so
+// callers render a placeholder rather than a stray slash.
+export function systemdUnitLabel(cgroupPath: string | null | undefined): string | null {
+	const path = (cgroupPath ?? '').trim();
+	if (path === '' || path === '/') return null;
+	const last = path.slice(path.lastIndexOf('/') + 1);
+	return last === '' ? null : last;
+}
+
 // containerIdentityLabel renders a container as the app it belongs to and its
 // role within that app — "Immich / pgvecto" — which is the readable form of
 // `ix-immich-pgvecto-1`.

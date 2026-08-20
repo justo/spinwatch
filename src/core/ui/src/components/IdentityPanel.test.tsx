@@ -16,6 +16,7 @@ function identity(p: Partial<Identity> = {}): Identity {
 		parent_process: 'init',
 		container_id: '',
 		container_name: '',
+		cgroup_path: '/system.slice/middlewared.service',
 		runtime: '',
 		user_id: 0,
 		sample_path: '/mnt/tank/apps',
@@ -150,6 +151,70 @@ describe('IdentityPanel', () => {
 
 		await waitFor(() => expect(screen.getByText(/Not recognised/)).toBeInTheDocument());
 		expect(screen.getByText('/usr/bin/python3 /usr/local/bin/middlewared')).toBeInTheDocument();
+	});
+
+	describe('the launching unit (#176)', () => {
+		test('is shown as the unit name, with the full cgroup path on hover', async () => {
+			vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+			render(<IdentityPanel />);
+			open();
+
+			const unit = await screen.findByText('middlewared.service');
+			expect(unit).toHaveAttribute('title', '/system.slice/middlewared.service');
+		});
+
+		test('is shown even when nothing was recognised — that is when it matters most', async () => {
+			// A stranger in a daemon's process tree: the KB deliberately does not
+			// claim it (see the middlewared entry), so the unit is the only lead
+			// the user has. "Unrecognised, but middlewared.service started it" is
+			// a place to look; a bare unknown comm is a dead end.
+			vi.spyOn(api, 'getIdentity').mockResolvedValue(
+				detail({
+					identity: identity({
+						known_cause: null,
+						process: 'ffmpeg',
+						raw_process: 'ffmpeg',
+						command_line: '',
+						cgroup_path: '/system.slice/middlewared.service',
+					}),
+					program: null,
+				}),
+			);
+			render(<IdentityPanel />);
+			open();
+
+			await waitFor(() => expect(screen.getByText(/Not recognised/)).toBeInTheDocument());
+			expect(screen.getByText('middlewared.service')).toBeInTheDocument();
+		});
+
+		test('falls back to the placeholder when the probe could not read it', async () => {
+			// An older probe, or a process gone before /proc could be read. The
+			// field must not render a stray slash or an empty cell.
+			vi.spyOn(api, 'getIdentity').mockResolvedValue(
+				detail({ identity: identity({ cgroup_path: '' }), program: null }),
+			);
+			render(<IdentityPanel />);
+			open();
+
+			await waitFor(() => expect(screen.getByText(/Not recognised/)).toBeInTheDocument());
+			expect(screen.queryByText('middlewared.service')).not.toBeInTheDocument();
+		});
+
+		test('a kernel thread in the root cgroup shows no unit', async () => {
+			// nfsd and friends are kernel threads: they live in the root cgroup,
+			// which is the absence of a unit rather than the name of one.
+			vi.spyOn(api, 'getIdentity').mockResolvedValue(
+				detail({
+					identity: identity({ process: 'nfsd', raw_process: 'nfsd', cgroup_path: '/' }),
+					program: null,
+				}),
+			);
+			render(<IdentityPanel />);
+			open();
+
+			await waitFor(() => expect(screen.getByText(/Not recognised/)).toBeInTheDocument());
+			expect(screen.queryByTitle('/')).not.toBeInTheDocument();
+		});
 	});
 
 	test('a cause the registry no longer defines says so', async () => {
