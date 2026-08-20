@@ -11,6 +11,9 @@ describe('parentDevice', () => {
 		['/dev/sda', '/dev/sda'],
 		['/dev/nvme0n1p2', '/dev/nvme0n1'],
 		['/dev/nvme0n1', '/dev/nvme0n1'],
+		['/dev/mmcblk0p1', '/dev/mmcblk0'],
+		['/dev/md0p1', '/dev/md0'],
+		['/dev/loop0p1', '/dev/loop0'],
 	])('%s → %s', (input, want) => {
 		expect(parentDevice(input)).toBe(want);
 	});

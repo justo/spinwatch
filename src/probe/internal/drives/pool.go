@@ -233,5 +233,10 @@ func parentDevice(dev string) string {
 	if i >= len(dev)-1 {
 		return dev
 	}
+	// mmcblk0p1, md0p1, loop0p1: a `p` after a digit separates the partition
+	// number. Without this they strip to /dev/mmcblk0p, which exists nowhere.
+	if dev[i] == 'p' && i > 0 && dev[i-1] >= '0' && dev[i-1] <= '9' {
+		return dev[:i]
+	}
 	return dev[:i+1]
 }

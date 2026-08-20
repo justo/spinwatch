@@ -153,7 +153,15 @@ func parseVdevs(status string) []Vdev {
 		if len(fields) < 2 || !strings.HasPrefix(fields[0], "/") {
 			continue
 		}
-		v := Vdev{Device: fields[0], State: strings.ToUpper(fields[1])}
+		state := strings.ToUpper(fields[1])
+		// Spare-only states. A spare sits in the config block looking like a
+		// member, but AVAIL is a healthy idle spare and INUSE trails free text
+		// ("currently in use") where the counters would be. Reported as members
+		// they grade `warning` and get counted as devices that are not ONLINE.
+		if state == "AVAIL" || state == "INUSE" {
+			continue
+		}
+		v := Vdev{Device: fields[0], State: state}
 		if len(fields) >= 5 {
 			v.Read = parseCount(fields[2])
 			v.Write = parseCount(fields[3])

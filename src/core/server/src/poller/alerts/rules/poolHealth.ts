@@ -76,7 +76,15 @@ export const poolHealthRule: AlertRule = {
 				severity: 'critical',
 				title: `Pool ${pool} is ${state}`,
 				detail: bad.length > 0 ? `${describeVdevs(bad)} ${advice}` : advice,
-				context: { pool, health: state, vdevs: bad },
+				// Projected, not passed through: the parsed vdevs still carry
+				// read/write/cksum counters despite the narrower type, and raiseAlert
+				// compares serialized context — so climbing error counts would re-raise
+				// the alert and emit an SSE event every poll tick.
+				context: {
+					pool,
+					health: state,
+					vdevs: bad.map(v => ({ device: v.device, state: v.state, note: v.note })),
+				},
 			});
 		}
 		return drafts;

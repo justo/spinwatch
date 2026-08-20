@@ -243,6 +243,11 @@ func TestParentDevice(t *testing.T) {
 		// names members without a partition suffix.
 		{"/dev/nvme0n1", "/dev/nvme0n1"},
 		{"/dev/nvme12n3", "/dev/nvme12n3"},
+		// Other schemes that separate the partition with `p` after a digit. The
+		// NVMe rule above is a regexp, so these need the general guard too.
+		{"/dev/mmcblk0p1", "/dev/mmcblk0"},
+		{"/dev/md0p1", "/dev/md0"},
+		{"/dev/loop0p1", "/dev/loop0"},
 		// Empty string is safe.
 		{"", ""},
 		// Device with no digits at end.

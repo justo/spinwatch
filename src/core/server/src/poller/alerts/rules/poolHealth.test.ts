@@ -82,6 +82,22 @@ describe('poolHealthRule', () => {
 		expect(drafts[0]!.detail).toContain('replace the failed device');
 	});
 
+	test('keeps error counters out of the context, so a worsening pool does not re-raise', () => {
+		// raiseAlert compares serialized context. Counters climb every tick on a
+		// pool that is actively erroring, which would re-raise the alert and emit
+		// an SSE event each time with nothing new to say.
+		const drafts = poolHealthRule.evaluate(
+			ctx({
+				pool_health: '{"tank":"DEGRADED"}',
+				pool_vdevs: JSON.stringify({
+					tank: [{ device: '/dev/sdc1', state: 'FAULTED', note: 'too many errors', read: 86, write: 0, cksum: 23 }],
+				}),
+			}),
+		);
+		const vdevs = (drafts[0]!.context as { vdevs: Record<string, unknown>[] }).vdevs;
+		expect(Object.keys(vdevs[0]!).sort()).toEqual(['device', 'note', 'state']);
+	});
+
 	test('summarises rather than listing when several drives are bad', () => {
 		const drafts = poolHealthRule.evaluate(
 			ctx({
