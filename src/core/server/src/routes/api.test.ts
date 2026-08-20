@@ -715,6 +715,7 @@ const IDENTITY = {
 	containerImage: '',
 	composeProject: '',
 	composeService: '',
+	cgroupPath: '',
 	runtime: '',
 	userId: 0,
 	process: 'middlewared',

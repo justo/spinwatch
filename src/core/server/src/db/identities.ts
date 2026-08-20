@@ -10,10 +10,8 @@
 // hundreds of rows, not millions — and a long command line is stored once
 // rather than duplicated across every row that shares it.
 //
-// The hash covers only the *captured* fields. `process` (the enriched display
-// name) is derived from them by the pipeline, so folding it in would fork a new
-// identity every time enricher logic changed, rather than updating the existing
-// one.
+// The hash covers only the *captured* fields. `process` is derived, so folding
+// it in would fork an identity every time enricher logic changed.
 
 import { createHash } from 'node:crypto';
 import type { Database } from 'bun:sqlite';
@@ -29,6 +27,9 @@ export type IdentityFields = {
 	containerName: string;
 	runtime: string;
 	userId: number | null;
+	// Hashed, unlike the container columns below: the KB anchors signatures on it,
+	// so two units sharing one row would share one verdict (#176).
+	cgroupPath: string;
 	// Derived — stored on the row and refreshed, but not part of the hash.
 	process: string;
 	samplePath: string;
@@ -50,9 +51,16 @@ export type IdentityFields = {
 export function identityHash(f: IdentityFields): string {
 	const h = createHash('sha256');
 	h.update(
-		[f.rawProcess, f.commandLine, f.parentProcess, f.containerId, f.containerName, f.runtime, f.userId ?? ''].join(
-			'\x1f',
-		),
+		[
+			f.rawProcess,
+			f.commandLine,
+			f.parentProcess,
+			f.containerId,
+			f.containerName,
+			f.runtime,
+			f.userId ?? '',
+			f.cgroupPath,
+		].join('\x1f'),
 		'utf8',
 	);
 	return h.digest('hex').slice(0, 32);
@@ -99,6 +107,7 @@ export function upsertIdentity(db: Database, f: IdentityFields, nowUnix: number)
 			`UPDATE attribution_identities
          SET process = ?, sample_path = CASE WHEN sample_path = '' THEN ? ELSE sample_path END,
              container_image = ?, compose_project = ?, compose_service = ?,
+             cgroup_path = ?,
              known_cause = ?, kb_fingerprint = ?, last_seen = ?
        WHERE id = ?`,
 		).run(
@@ -107,6 +116,7 @@ export function upsertIdentity(db: Database, f: IdentityFields, nowUnix: number)
 			f.containerImage,
 			f.composeProject,
 			f.composeService,
+			f.cgroupPath,
 			f.knownCause,
 			f.kbFingerprint,
 			nowUnix,
@@ -121,9 +131,9 @@ export function upsertIdentity(db: Database, f: IdentityFields, nowUnix: number)
 			`INSERT INTO attribution_identities
          (identity_hash, raw_process, process, command_line, parent_process,
           container_id, container_name, container_image, compose_project,
-          compose_service, runtime, user_id, sample_path,
+          compose_service, cgroup_path, runtime, user_id, sample_path,
           known_cause, kb_fingerprint, first_seen, last_seen)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		)
 		.run(
 			hash,
@@ -136,6 +146,7 @@ export function upsertIdentity(db: Database, f: IdentityFields, nowUnix: number)
 			f.containerImage,
 			f.composeProject,
 			f.composeService,
+			f.cgroupPath,
 			f.runtime,
 			f.userId,
 			f.samplePath,
@@ -162,6 +173,7 @@ export type IdentityRow = {
 	container_image: string;
 	compose_project: string;
 	compose_service: string;
+	cgroup_path: string;
 	runtime: string;
 	user_id: number | null;
 	sample_path: string;

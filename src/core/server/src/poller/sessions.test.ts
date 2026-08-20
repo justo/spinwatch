@@ -24,6 +24,7 @@ function pg(p: Partial<PoolGroup> & { firstUnix: number; lastUnix: number }): Po
 			containerImage: '',
 			composeProject: '',
 			composeService: '',
+			cgroupPath: '',
 			runtime: '',
 			userId: null,
 			process: 'jellyfin',
