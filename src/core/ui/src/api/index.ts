@@ -463,7 +463,7 @@ export const api = {
 		const q = new URLSearchParams(
 			Object.entries(params).filter(([, v]) => v !== undefined) as [string, string][],
 		).toString();
-		return request<MaintenanceSpanDTO[]>(`/api/maintenance${q ? '?' + q : ''}`, { signal });
+		return request<MaintenanceSpanDTO[]>(`/api/zfs/maintenance${q ? '?' + q : ''}`, { signal });
 	},
 	getKbDigest: () => request<KbDigest>('/api/knowledge/digest'),
 	dismissKbDigest: () => request<{ ok: boolean }>('/api/knowledge/digest/dismiss', { method: 'POST' }),
