@@ -18,7 +18,7 @@ import { probeIsRecording } from './probeUnreachable';
 //
 // Reporting granularity: a ZFS pool only spins down when *every* member does,
 // so when all of a pool's active members share a verdict the alert is raised
-// once for the pool ("artemis has not slept in 3 days") instead of once per
+// once for the pool ("pool2 has not slept in 3 days") instead of once per
 // disk. A partial subset falls back to per-disk drafts; pool-less allowlist
 // devices are always per-disk.
 //

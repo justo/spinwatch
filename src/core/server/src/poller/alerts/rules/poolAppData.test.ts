@@ -40,9 +40,9 @@ describe('poolAppDataRule', () => {
 
 	test('ignores a non-monitored (SSD) pool even under continuous IO', () => {
 		const db = openMemoryDb();
-		// `orpheus` is an all-flash pool: sampled by io_sessions, but no rotational
+		// `pool3` is an all-flash pool: sampled by io_sessions, but no rotational
 		// member, so not monitored — this is the bug the gating fixes.
-		session(db, { pool: 'orpheus', process: 'dockerd', from: NOW - 13 * H, to: NOW });
+		session(db, { pool: 'pool3', process: 'dockerd', from: NOW - 13 * H, to: NOW });
 		expect(poolAppDataRule.evaluate(ctx(db))).toEqual([]);
 	});
 
