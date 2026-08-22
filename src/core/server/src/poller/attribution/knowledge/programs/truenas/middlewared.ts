@@ -42,9 +42,12 @@ export const middlewared: Program = {
 	sources: [
 		// set_name / set_cmdline — how the rename and the argv rewrite work.
 		'https://github.com/truenas/middleware/blob/TS-26.0.0-BETA.2/src/middlewared/middlewared/utils/prctl.py',
-		// The shipped systemd unit, which is the cgroup anchor once #176 lands.
+		// The shipped systemd unit — the cgroup anchor used below.
 		'https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/debian/middlewared.service',
 	],
+	// New signatures are appended, never inserted. `attribution_audit`
+	// stores `matched_signature` as a position in this array, so re-ordering
+	// silently rewrites what already-recorded audit rows say was matched.
 	signatures: [
 		// 25.x — the renamed asyncio thread, confirmed by the command line.
 		{
@@ -76,6 +79,19 @@ export const middlewared: Program = {
 		// Recognising it here yields a program id instead of a lucky basename.
 		// Cannot fire on 26.x, where argv no longer contains a path.
 		{ process: ['python', 'python3'], commandLine: /\bmiddlewared\b/, verifiedIn: ['TS-25.10.5'] },
+		// Catches the forked workers, which carry neither a useful comm nor argv.
+		// The comm list is load-bearing: a cgroup identifies a process *tree*, and
+		// middlewared spawns rsync, cloud-sync and zettarepl into its own — a bare
+		// { cgroupPath } would claim all of them.
+		{
+			cgroupPath: '/system.slice/middlewared.service',
+			process: ['asyncio_loop', 'middlewared', 'python', 'python3'],
+			verifiedIn: ['TS-25.10.5', 'TS-26.0.0-BETA.2'],
+			source: [
+				'https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/debian/middlewared.service',
+				'https://github.com/truenas/middleware/blob/TS-26.0.0-BETA.2/src/middlewared/debian/middlewared.service',
+			],
+		},
 	],
 	fixtures: {
 		match: [
@@ -91,6 +107,10 @@ export const middlewared: Program = {
 			// already rewrote.
 			{ process: 'middlewared', commandLine: '/usr/bin/python3 /usr/local/bin/middlewared' },
 			{ process: 'middlewared', rawProcess: 'asyncio_loop', commandLine: '' },
+			// Unit-anchored (#176). The first is the worker shape that neither
+			// 25.x signature can reach: a bare thread name, no argv, no lineage.
+			{ process: 'asyncio_loop', cgroupPath: '/system.slice/middlewared.service' },
+			{ process: 'python3', commandLine: '', cgroupPath: '/system.slice/middlewared.service' },
 		],
 		noMatch: [
 			// Some other asyncio service — the whole reason a bare comm match is unsafe.
@@ -102,6 +122,19 @@ export const middlewared: Program = {
 			// A word-boundary guard: a path that merely contains the name as a
 			// substring is not middlewared.
 			{ process: 'python3', commandLine: '/usr/bin/python3 /app/middlewaredump.py' },
+			// Another unit entirely — the cgroup anchor must be exact, not a
+			// prefix or substring test.
+			{ process: 'asyncio_loop', cgroupPath: '/system.slice/some-other.service' },
+			{ process: 'asyncio_loop', cgroupPath: '/system.slice/middlewared.service.d' },
+			// Software middlewared *spawns* into its own cgroup. These are real
+			// other programs, and claiming them would mislabel history — the whole
+			// reason the signature above names the comms it accepts. zettarepl is
+			// the pointed case: with a bare cgroup anchor it lost to middlewared
+			// purely because "truenas-middlewared" sorts before "zettarepl".
+			{ process: 'zettarepl', cgroupPath: '/system.slice/middlewared.service' },
+			{ process: 'rsync', cgroupPath: '/system.slice/middlewared.service' },
+			{ process: 'rclone', cgroupPath: '/system.slice/middlewared.service' },
+			{ process: 'ffmpeg', cgroupPath: '/system.slice/middlewared.service' },
 		],
 	},
 };

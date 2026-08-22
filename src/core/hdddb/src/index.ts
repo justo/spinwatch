@@ -41,6 +41,12 @@ export function matchSpec(model: string | null | undefined): DriveSpec {
 // generic fallback until it is researched.
 export function resolveTier(rawState: string, spec: DriveSpec): Tier {
 	const key = normalizeStateKey(rawState) as RawPowerState;
+	// Before any lookup: UNREADABLE is not a power level, so no drive's state
+	// map can describe it. Without this it would fall through to the `?? 'sleep'`
+	// default below and a drive we could not read would be counted as spun
+	// down — inflating asleep time and fabricating a wake when it recovers
+	// (#204).
+	if (key === 'UNREADABLE') return 'unreadable';
 	// A stub with no states map inherits the base defaults; a researched entry
 	// uses only its own map (a missing key means 'sleep', so we don't invent
 	// tiers the drive doesn't support).

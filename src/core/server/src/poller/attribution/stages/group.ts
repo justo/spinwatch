@@ -12,7 +12,11 @@ export function group(events: EnrichedEvent[], _ctx: PipelineContext): Attributi
 
 	for (const e of events) {
 		const { process, containerId, containerName } = e.identity;
-		const key = `${process}\x1f${containerId}\x1f${containerName}`;
+		const { cgroupPath } = e; // not on e.identity, which carries only enrich's three fields
+
+		// Keyed on cgroupPath because persistence hashes it — without it two units
+		// merge into one group carrying whichever cgroup arrived first.
+		const key = `${process}\x1f${containerId}\x1f${containerName}\x1f${cgroupPath}`;
 
 		const existing = groups.get(key);
 		if (existing) {
@@ -44,6 +48,7 @@ export function group(events: EnrichedEvent[], _ctx: PipelineContext): Attributi
 					containerImage: e.containerImage,
 					composeProject: e.composeProject,
 					composeService: e.composeService,
+					cgroupPath: e.cgroupPath,
 					runtime: e.runtime,
 					userId: e.userId,
 					process,

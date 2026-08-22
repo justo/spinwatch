@@ -53,6 +53,12 @@ export type Signature = {
 	commandLine?: RegExp;
 	parentProcess?: string | string[];
 	containerName?: StringMatch;
+	// The process's cgroup, canonicalised by `stages/normalize` — for a systemd
+	// service, `/system.slice/<unit>.service`. A stronger anchor than `process`
+	// wherever the software runs under a unit: it is not capped at 15 characters,
+	// it does not move when a daemon renames its own comm, and it separates two
+	// processes that share a binary name but run under different units.
+	cgroupPath?: StringMatch;
 	runtime?: string;
 	userId?: number;
 	// Per-event fields. These vary *within* one identity, so a signature using
@@ -91,6 +97,7 @@ export const SIGNATURE_MATCH_KEYS = [
 	'commandLine',
 	'parentProcess',
 	'containerName',
+	'cgroupPath',
 	'runtime',
 	'userId',
 	'path',
@@ -109,6 +116,7 @@ export type MatchInput = {
 	commandLine: string;
 	parentProcess: string;
 	containerName: string;
+	cgroupPath: string;
 	runtime: string;
 	userId: number | null;
 	path: string;
@@ -166,7 +174,7 @@ export type MatchCandidate = {
 };
 
 // Neutral defaults so a fixture (or a partially-populated identity row) can be
-// matched without every caller spelling out all nine fields.
+// matched without every caller spelling out all ten fields.
 export function toMatchInput(partial: MatchFixture): MatchInput {
 	return {
 		process: '',
@@ -174,6 +182,7 @@ export function toMatchInput(partial: MatchFixture): MatchInput {
 		commandLine: '',
 		parentProcess: '',
 		containerName: '',
+		cgroupPath: '',
 		runtime: '',
 		userId: null,
 		path: '',

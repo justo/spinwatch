@@ -81,7 +81,8 @@ curl -H "Authorization: Bearer mypassword" http://<nas-ip>:7072/drives
 
 ## Notes
 
-- The probe needs `CAP_SYS_ADMIN` + `CAP_SYS_RAWIO`, `pid: host`, and access to `/dev` and `/mnt`. The compose file sets all of these.
+- The probe needs `CAP_SYS_ADMIN` + `CAP_SYS_RAWIO`, `pid: host`, `cgroup: host`, and access to `/dev` and `/mnt`. The compose file sets all of these.
+- `cgroup: host` is what makes `/proc/<pid>/cgroup` report host-absolute paths (`/system.slice/<unit>.service`). In Docker's default *private* cgroup namespace the kernel renders that path relative to the probe's own cgroup — one `/..` per level up to the common ancestor — which cannot be resolved back without knowing that ancestor. Without it, unit-anchored attribution silently stops matching, and the unit shown in the UI is a path that does not exist on the host. It is a namespace mode, not a capability: it grants nothing beyond what `privileged: true` already does.
 - The **host** must provide `zfs`, `zpool`, `blkid`, `hdparm`, and `journalctl` — the probe runs them via `nsenter` into PID 1's mount namespace rather than bundling its own copies, so the ZFS userland always matches the host's kernel module. Any TrueNAS SCALE install has all of these. Only `smartctl` is bundled in the image (a newer version than TrueNAS ships, for granular power-state detection).
 - If `DEVICES` is not set, the probe calls `blkid` and `zfs list` to discover pool members. This requires the drives to already be imported into a pool.
 - If the probe logs `cannot enter the host mount namespace`, it is missing `pid: host` or `CAP_SYS_ADMIN` — *every* host command is failing, not just the one in the message. `a host binary the probe depends on is missing` means the opposite: the namespace is reachable but the host doesn't ship the tool. Neither means "your pools aren't imported."

@@ -14,6 +14,12 @@ const RAW_MAP: Record<string, TimelinePowerState> = {
 	STANDBY_Y: 'standby',
 	STANDBY_Z: 'sleep',
 	SLEEP: 'sleep',
+	// Present, but the probe could not read a power mode (#204). This entry is
+	// load-bearing: without it the fallback below collapses UNREADABLE into
+	// `unknown`, which is drawn as the NO DATA hatch and means "SpinWatch was
+	// not watching" — blaming the monitor for a drive that would not answer,
+	// and erasing the distinction this state exists to draw.
+	UNREADABLE: 'unreadable',
 };
 
 export function rawToTimelineState(raw: string): TimelinePowerState {

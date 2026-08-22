@@ -66,6 +66,67 @@ Changing `AUTH_SECRET`, wiping the database, or changing the username
 invalidates outstanding sessions — that (plus the logout button) is the way to
 kick a session out early, since there is no server-side session store to revoke.
 
+## Database maintenance (export / import / reset)
+
+**Settings → Database** exposes three whole-database operations, backed by
+`POST /api/maintenance/{export,import,reset}`. They are the only endpoints that
+hand out or destroy the entire database, so they carry controls the rest of the
+API does not.
+
+They do **not** require auth to be configured. Running open is a deliberate,
+supported choice (above), and it is the operator's to make — refusing to export
+your own database on a machine you chose to leave open would second-guess a
+decision already taken, and would protect nothing while the rest of `/api`
+answers freely on the same port.
+
+The controls that remain defend against accidents and cross-origin attacks,
+not against the operator:
+
+- **POST only, including export.** The session cookie is `SameSite=Lax`, which
+  still rides top-level GET navigations, so a GET export could be triggered by a
+  link on a hostile page. Nothing here is reachable by navigation.
+- **A confirmation header.** Every request must send
+  `X-SpinWatch-Confirm: <operation>` matching the endpoint, or it gets **428**. A
+  custom header cannot be attached cross-origin without a CORS preflight this
+  server never answers, which is what closes the CSRF path that ambient cookie
+  auth would otherwise leave open on a state-changing POST.
+- **One at a time.** Concurrent calls get **409** — two interleaved imports would
+  merge two payloads into one database.
+- **A safety copy first.** Import and reset snapshot the current database to
+  `<data-dir>/backups/spinwatch-<timestamp>-pre-{import,reset}.db` before
+  touching anything, keeping the five most recent. An upload that fails
+  validation is rejected *before* a backup is taken, so a run of bad files
+  can't rotate the real recovery points out of that ring.
+
+### What survives, and why
+
+`auth_state` — the HMAC secret that signs session cookies — is **never read from
+an imported file and never cleared by a reset**. Two reasons, one of them a
+security property:
+
+1. A crafted "backup" could otherwise plant a signing secret its author already
+   knows, letting them forge session cookies for your server indefinitely.
+2. The operator performing the restore stays logged in, so they can actually
+   verify the result.
+
+Everything else is replaced, including `api_keys` — a restored backup brings back
+the keys that existed when it was taken, and a reset revokes all of them.
+
+An **exported snapshot contains everything**, API-key hashes and the signing
+secret included. Treat the file as a credential.
+
+Imports are validated before the live database is touched: SQLite magic bytes,
+`PRAGMA integrity_check`, and a schema check. A backup from an **older**
+SpinWatch is migrated forward automatically; one from a **newer** build is
+refused, since its schema may carry columns this build would silently drop.
+
+```bash
+# Scripted export against a secured server.
+curl -X POST -H "Authorization: Bearer $SPINWATCH_API_TOKEN" \
+     -H 'X-SpinWatch-Confirm: export' \
+     -o backup.db http://localhost:7070/api/maintenance/export
+```
+
 ## Configuration (TrueNAS / Docker)
 
 Set these as environment variables on the `core` container — the same place

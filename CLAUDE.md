@@ -131,11 +131,30 @@ when work should land on the selected branch directly.
 read-only — it never blocks a command, writes state, or changes git config, and
 it prints nothing outside a Claude session.
 
+## Code comments
+
+**Default to no comment.** Write one only for what the code cannot say: a
+decision and its rejected alternative, a constraint from outside the file, a
+hazard that looks like a bug, a non-obvious failure mode. Everything else —
+what a function does, what a line does, restating an identifier — is noise that
+goes stale.
+
+- One or two lines. A paragraph means the reasoning belongs in the PR, the
+  issue, or a `docs/` page, with the comment pointing at it.
+- No section banners, no narration of a diff ("now also handles X"), no
+  restating the test name above a test.
+- Prefer a clearer name or a smaller function over a comment explaining a
+  murky one.
+
+The long entries in the `## Key files` tables of the sub-directory CLAUDE.md
+files are the deliberate exception — that is where the depth lives.
+
 ## Guidelines
 
 - Give brief status updates when working on a long task; don't go silent for more than ~30 seconds.
 - Always run the formatter and linters for the files you changed **before committing** — see [Linting & formatting](#linting--formatting). CI fails on unformatted/unlinted code. Use the repo's pinned Biome (not a `bunx`-fetched newer one).
-- Any change that touches the UI (UI components, pages, CSS, or the API shape a page renders) must be validated with screenshots of the running app, and those screenshots should be attached to the ticket/PR. Self-invoke the **`screenshot-app` skill** — it seeds a demo DB, runs server + ui in the cloud VM, and captures full-page shots. Runtime-only bugs (e.g. a bad store selector that blanks the page) only surface here.
+- Any change that touches the UI (UI components, pages, CSS, or the API shape a page renders) must be validated with screenshots of the running app. Self-invoke the **`screenshot-app` skill** — it seeds a demo DB, runs server + ui in the cloud VM, and captures full-page shots. Runtime-only bugs (e.g. a bad store selector that blanks the page) only surface here.
+- **Never commit a screenshot.** Shoot to a temp dir, look at it, send it to the user with `SendUserFile`, and describe what it shows in words in the PR body. `docs/screenshots/` is gitignored. Screenshots earn their keep during review and are worthless a month later, when the design has moved and the image has not — the repo is not where they go. This covers PNGs anywhere in the tree, not just that one directory; `src/core/ui/src/assets/` is for assets the app actually ships.
 - Committing and pushing automatically is fine on **new branches you create** and on **existing `claude/*` branches** — no need to ask first. On any other existing branch (`develop`, `main`, a human's feature branch, anyone else's work), commit and push only when explicitly asked, and only once per request. When in doubt about which case you're in, check `git branch --show-current` before committing.
 - NEVER force push (`--force`, `--force-with-lease`). Not ever, not for any reason, without explicit approval from the user first.
 - Pick the branch by [Which branch to work on](#which-branch-to-work-on) — evaluate it before your first commit, every session. One branch per piece of work, always; work belonging to an open PR goes on that PR's head branch and nowhere else.
