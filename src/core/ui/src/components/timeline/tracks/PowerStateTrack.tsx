@@ -19,7 +19,16 @@ export const POWER_TRACK_HEIGHT = 26;
 // width] so it never re-renders on hover (design §1.1). The band count is bounded
 // by paint width, not data density. `unknown` is the only state painted specially
 // — as the no-data hatch — every other key resolves through the palette registry.
-function PowerStateTrackImpl({ data, scale, window, now, panelId, trackId, group }: TrackRenderProps<PowerTrackData>) {
+function PowerStateTrackImpl({
+	data,
+	scale,
+	window,
+	now,
+	panelId,
+	trackId,
+	group,
+	severity = 'normal',
+}: TrackRenderProps<PowerTrackData>) {
 	// Rasterize on the DEVICE pixel grid, not the CSS one. Bands are logically
 	// contiguous, so no background can show between them — but a boundary that
 	// lands mid-device-pixel is antialiased into a blend of its two neighbours,
@@ -62,7 +71,7 @@ function PowerStateTrackImpl({ data, scale, window, now, panelId, trackId, group
 						width: i === bands.length - 1 ? Math.max(b.w / dpr, scale.width - b.x / dpr) : b.w / dpr,
 						top: 0,
 						bottom: 0,
-						background: b.state === UNKNOWN_STATE ? NODATA_HATCH : paletteFor(b.state).fill,
+						background: b.state === UNKNOWN_STATE ? NODATA_HATCH : paletteFor(b.state, severity).fill,
 					}}
 				/>
 			))}

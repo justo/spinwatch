@@ -179,7 +179,7 @@ func main() {
 		drives.Standby,
 		func() map[string]string { return pools },
 		func() []string { return poolNames },
-		zfs.PoolHealth,
+		zfs.PoolStatusFor,
 		apiKey,
 		debugPort,
 		logLevel,

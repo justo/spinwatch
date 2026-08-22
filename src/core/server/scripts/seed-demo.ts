@@ -65,6 +65,38 @@ for (let t = unreadableFrom; t < unreadableFrom + 4 * H; t += 30 * 60) {
 	insertState(db, '/dev/sdb', 'UNREADABLE', 'unreadable', t);
 }
 
+// One member faulted out of `tank`, so the demo exercises the #209 surfaces:
+// the tinted timeline, the raw-state label, and the drive named in the alert.
+// tank-2 stays ONLINE beside it — a degraded pool must not paint every member
+// as broken, or the one that actually failed stops standing out.
+db.prepare(
+	"UPDATE disks SET vdev_state = 'FAULTED', vdev_note = 'too many errors', vdev_read = 86, vdev_cksum = 23 WHERE label = 'tank-3'",
+).run();
+db.prepare("UPDATE disks SET vdev_state = 'ONLINE' WHERE label IN ('tank-1', 'tank-2', 'backup-1')").run();
+db.prepare(`
+  INSERT INTO config (key, value, updated_at) VALUES ('pool_health', ?, unixepoch())
+  ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+`).run(JSON.stringify({ tank: 'DEGRADED', backup: 'ONLINE' }));
+db.prepare(`
+  INSERT INTO config (key, value, updated_at) VALUES ('pool_status', ?, unixepoch())
+  ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+`).run(
+	JSON.stringify({
+		tank: {
+			health: 'DEGRADED',
+			status_text:
+				'One or more devices are faulted in response to persistent errors. Sufficient replicas exist for the pool to continue functioning in a degraded state.',
+			errors_text: 'No known data errors',
+			vdevs: [
+				{ device: '/dev/sda1', state: 'ONLINE', read: 0, write: 0, cksum: 0 },
+				{ device: '/dev/sdb1', state: 'ONLINE', read: 0, write: 0, cksum: 0 },
+				{ device: '/dev/sdc1', state: 'FAULTED', read: 86, write: 0, cksum: 23, note: 'too many errors' },
+			],
+		},
+		backup: { health: 'ONLINE', status_text: '', errors_text: 'No known data errors', vdevs: [] },
+	}),
+);
+
 // registerDisk stamps joined_at = now; backdate memberships to before the window
 // so the 24h state history isn't clamped out as pre-membership 'nodata'.
 db.prepare('UPDATE pool_memberships SET joined_at = ? WHERE left_at IS NULL').run(now - 25 * H);

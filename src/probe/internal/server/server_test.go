@@ -39,7 +39,7 @@ type serverOpts struct {
 	standbyFn     drives.StandbyFn
 	poolsFn       func() map[string]string
 	poolNamesFn   func() []string
-	poolHealthFn  func(pool string) (string, error)
+	poolStatusFn  func(pool string) (zfs.PoolStatus, error)
 	rotationalFn  func(string) bool
 	apiKey        string
 	logLevel      *slog.LevelVar
@@ -74,7 +74,7 @@ func buildServer(opts serverOpts) *Server {
 		opts.standbyFn,
 		opts.poolsFn,
 		opts.poolNamesFn,
-		opts.poolHealthFn,
+		opts.poolStatusFn,
 		opts.apiKey,
 		"",
 		opts.logLevel,
@@ -438,11 +438,20 @@ func TestHandleDrives_DeviceNotInPools_PoolFieldEmpty(t *testing.T) {
 func TestHandlePools_ReturnsHealthPerPool(t *testing.T) {
 	opts := defaultOpts()
 	opts.poolNamesFn = func() []string { return []string{"tank", "pool2"} }
-	opts.poolHealthFn = func(pool string) (string, error) {
+	opts.poolStatusFn = func(pool string) (zfs.PoolStatus, error) {
 		if pool == "pool2" {
-			return "DEGRADED", nil
+			return zfs.PoolStatus{
+				Name:       pool,
+				Health:     "DEGRADED",
+				StatusText: "One or more devices are faulted.",
+				ErrorsText: "No known data errors",
+				Vdevs: []zfs.Vdev{
+					{Device: "/dev/sda1", State: "FAULTED", Read: 86, Cksum: 23, Note: "too many errors"},
+					{Device: "/dev/sdc1", State: "ONLINE"},
+				},
+			}, nil
 		}
-		return "ONLINE", nil
+		return zfs.PoolStatus{Name: pool, Health: "ONLINE"}, nil
 	}
 	h := buildServer(opts).Handler()
 
@@ -464,16 +473,29 @@ func TestHandlePools_ReturnsHealthPerPool(t *testing.T) {
 	if pools[1].Name != "pool2" || pools[1].Health != "DEGRADED" {
 		t.Errorf("pools[1] = %+v, want {pool2 DEGRADED}", pools[1])
 	}
+	// The vdev list is the point of #209: health alone cannot name the drive.
+	if len(pools[1].Vdevs) != 2 {
+		t.Fatalf("degraded pool carried %d vdevs, want 2", len(pools[1].Vdevs))
+	}
+	if pools[1].Vdevs[0].Device != "/dev/sda1" || pools[1].Vdevs[0].State != "FAULTED" {
+		t.Errorf("vdev[0] = %+v, want /dev/sda1 FAULTED", pools[1].Vdevs[0])
+	}
+	if pools[1].Vdevs[0].Note != "too many errors" {
+		t.Errorf("vdev note = %q, want \"too many errors\"", pools[1].Vdevs[0].Note)
+	}
+	if pools[1].StatusText == "" {
+		t.Error("StatusText empty — the explanation of why a pool is degraded is lost")
+	}
 }
 
 func TestHandlePools_HealthFnError_PoolOmitted(t *testing.T) {
 	opts := defaultOpts()
 	opts.poolNamesFn = func() []string { return []string{"tank", "pool2"} }
-	opts.poolHealthFn = func(pool string) (string, error) {
+	opts.poolStatusFn = func(pool string) (zfs.PoolStatus, error) {
 		if pool == "tank" {
-			return "", io.ErrUnexpectedEOF
+			return zfs.PoolStatus{}, io.ErrUnexpectedEOF
 		}
-		return "ONLINE", nil
+		return zfs.PoolStatus{Name: pool, Health: "ONLINE"}, nil
 	}
 	h := buildServer(opts).Handler()
 
@@ -488,7 +510,9 @@ func TestHandlePools_HealthFnError_PoolOmitted(t *testing.T) {
 func TestHandlePools_NoPools_ReturnsEmptyArray(t *testing.T) {
 	opts := defaultOpts()
 	opts.poolNamesFn = func() []string { return nil }
-	opts.poolHealthFn = func(string) (string, error) { return "ONLINE", nil }
+	opts.poolStatusFn = func(p string) (zfs.PoolStatus, error) {
+		return zfs.PoolStatus{Name: p, Health: "ONLINE"}, nil
+	}
 	h := buildServer(opts).Handler()
 
 	w := doGet(t, h, "/pools")
@@ -503,7 +527,7 @@ func TestHandlePools_NoPools_ReturnsEmptyArray(t *testing.T) {
 }
 
 func TestHandlePools_NilFns_ReturnsEmptyArray(t *testing.T) {
-	h := buildServer(defaultOpts()).Handler() // poolNamesFn/poolHealthFn are nil
+	h := buildServer(defaultOpts()).Handler() // poolNamesFn/poolStatusFn are nil
 	w := doGet(t, h, "/pools")
 	var body json.RawMessage
 	mustDecodeJSON(t, w, &body)

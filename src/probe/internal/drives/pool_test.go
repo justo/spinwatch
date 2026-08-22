@@ -235,11 +235,19 @@ func TestParentDevice(t *testing.T) {
 		// NVMe partition: "p" preceded by a digit is the partition separator.
 		{"/dev/nvme0n1p1", "/dev/nvme0n1"},
 		{"/dev/nvme0n1p12", "/dev/nvme0n1"},
-		// NVMe namespace (no partition suffix): trailing "1" stripped, then stops
-		// at "n" — function returns "/dev/nvme0n".  This is a known heuristic
-		// limitation for whole-namespace devices; ZFS member blkid entries are
-		// partition devices in practice, so this case rarely arises.
-		{"/dev/nvme0n1", "/dev/nvme0n"},
+		// NVMe namespace with no partition suffix: this IS the whole device and
+		// must be returned unchanged. Previously it was stripped to
+		// "/dev/nvme0n" — accepted as a heuristic limitation while blkid, which
+		// only ever reports partitions for ZFS members, was the sole caller.
+		// #209 added a second one: zpool vdevs, where a pool built on raw disks
+		// names members without a partition suffix.
+		{"/dev/nvme0n1", "/dev/nvme0n1"},
+		{"/dev/nvme12n3", "/dev/nvme12n3"},
+		// Other schemes that separate the partition with `p` after a digit. The
+		// NVMe rule above is a regexp, so these need the general guard too.
+		{"/dev/mmcblk0p1", "/dev/mmcblk0"},
+		{"/dev/md0p1", "/dev/md0"},
+		{"/dev/loop0p1", "/dev/loop0"},
 		// Empty string is safe.
 		{"", ""},
 		// Device with no digits at end.

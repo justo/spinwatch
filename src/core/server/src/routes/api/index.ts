@@ -5,6 +5,7 @@ import type { ProbeClient } from '../../poller/probe-client';
 import type { AuthConfig } from '../../auth';
 import { apiErrorHandler } from '../middleware/errors';
 import { disksRoutes } from './disks';
+import { poolsRoutes } from './pools';
 import { timelineRoutes } from './timeline';
 import { eventsRoutes } from './events';
 import { statsRoutes } from './stats';
@@ -39,6 +40,7 @@ export function apiRoutes(
 	app.onError(apiErrorHandler);
 
 	app.route('/', disksRoutes(db));
+	app.route('/', poolsRoutes(db));
 	app.route('/', timelineRoutes(db));
 	app.route('/', eventsRoutes(db));
 	app.route('/', statsRoutes(db));

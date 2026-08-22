@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import type { Stats } from '../api';
 import { useShallow } from 'zustand/shallow';
-import { useStore, selectDrives } from '../store';
+import { useStore, selectDrives, selectPoolStatus } from '../store';
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
 import { useTimelineData } from '../components/timeline/hooks/useTimelineData';
@@ -15,6 +15,7 @@ const TIMELINE_GROUP = 'timeline';
 
 export default function Timeline() {
 	const drives = useStore(useShallow(selectDrives));
+	const poolStatus = useStore(selectPoolStatus);
 	const historyMap = useStore(s => s.history);
 	const [stats, setStats] = useState<Stats | null>(null);
 
@@ -83,6 +84,8 @@ export default function Timeline() {
 								label={s.label}
 								drives={s.drives}
 								isPool={s.isPool}
+								health={poolStatus[s.key]?.health ?? null}
+								statusText={poolStatus[s.key]?.status_text ?? null}
 								group={TIMELINE_GROUP}
 								now={now}
 								activePreset="24h"

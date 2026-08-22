@@ -303,7 +303,7 @@ func zfsMountCmd(ctx context.Context) *exec.Cmd {
 }
 
 func zpoolStatusCmd(ctx context.Context, pool string) *exec.Cmd {
-	return hostCommand(ctx, "zpool", "status", "-t", pool)
+	return hostCommand(ctx, "zpool", "status", "-LP", "-t", pool)
 }
 
 func journalctlCmd(ctx context.Context, since, until time.Time) *exec.Cmd {
@@ -398,7 +398,11 @@ func ZfsMount() ([]byte, error) {
 	return runHost(ctx, "zfs", zfsMountCmd(ctx))
 }
 
-// ZpoolStatus runs the host's `zpool status -t <pool>`. Output is combined
+// ZpoolStatus runs the host's `zpool status -LP -t <pool>`.
+//
+// -L resolves vdev symlinks and -P prints full paths, so members come back as
+// real device nodes (/dev/sda1) instead of the partition UUIDs TrueNAS names
+// them by. Without it a faulted member cannot be matched to a drive (#209). Output is combined
 // because scan state can appear on stderr depending on the zfs build. Must be
 // the host's binary: the zpool userland has to match the loaded zfs.ko (see
 // package doc).
