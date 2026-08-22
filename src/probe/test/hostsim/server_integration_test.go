@@ -55,7 +55,7 @@ func serveProbe(t *testing.T, report preflight.Report, allowlist []string) *http
 		drives.Standby,
 		func() map[string]string { return map[string]string{"/dev/sda": "tank"} },
 		func() []string { return []string{"tank"} },
-		zfs.PoolHealth,
+		zfs.PoolStatusFor,
 		"", // no API key: auth is covered by unit tests
 		"",
 		nil,
@@ -303,5 +303,51 @@ func TestServer_OverSocket_DiagnosticsWireShape(t *testing.T) {
 		default:
 			t.Errorf("status = %v, outside the union the frontend switches on", obj["status"])
 		}
+	}
+}
+
+// The vdev list has to survive the whole chain — real os/exec into the stub
+// host, the `zpool status -LP` parser, and JSON over a real Unix socket. Unit
+// tests cover the parser against captured text and the handler against a fake
+// status func; this is the only place the two halves are proven to fit (#209).
+func TestPools_VdevsSurviveTheRealChain(t *testing.T) {
+	hostsim.Install(t, hostsim.Options{Versions: hostsim.Default()})
+	report := preflight.Run(deps(nil))
+	if !report.OK {
+		t.Fatalf("fixture should be healthy: %v", report.Failures())
+	}
+	client := serveProbe(t, report, []string{"/dev/sda"})
+
+	var pools []server.Pool
+	if code := getJSON(t, client, "/pools", &pools); code != http.StatusOK {
+		t.Fatalf("/pools = %d", code)
+	}
+
+	var known *server.Pool
+	for i := range pools {
+		if pools[i].Name == hostsim.KnownPool {
+			known = &pools[i]
+		}
+	}
+	if known == nil {
+		t.Fatalf("pool %q missing from /pools: %+v", hostsim.KnownPool, pools)
+	}
+	if known.Health != "ONLINE" {
+		t.Errorf("Health = %q, want ONLINE", known.Health)
+	}
+	if len(known.Vdevs) != 2 {
+		t.Fatalf("got %d vdevs, want 2 (the mirror container and pool row must not count): %+v",
+			len(known.Vdevs), known.Vdevs)
+	}
+	for _, v := range known.Vdevs {
+		if v.State != "ONLINE" {
+			t.Errorf("vdev %s state = %q, want ONLINE", v.Device, v.State)
+		}
+		if v.Device == "" || v.Device[0] != '/' {
+			t.Errorf("vdev device = %q, want an absolute path (-LP resolves these)", v.Device)
+		}
+	}
+	if known.ErrorsText != "No known data errors" {
+		t.Errorf("ErrorsText = %q, want %q", known.ErrorsText, "No known data errors")
 	}
 }

@@ -31,6 +31,26 @@ func PoolHealth(pool string) (string, error) {
 	return health, nil
 }
 
+// PoolStatusFor runs `zpool status -LP -t <pool>` and returns the full status:
+// health, the explanatory `status:` paragraph, the trailing `errors:` line, and
+// every leaf device with its state and error counters.
+//
+// Supersedes PoolHealth, which returned only the `state:` line and so could
+// report that a pool was degraded without being able to say which drive caused
+// it — and reported nothing at all for a pool rebuilding after a fault, since
+// that reads ONLINE (#209).
+func PoolStatusFor(pool string) (PoolStatus, error) {
+	out, err := zpoolStatus(pool)
+	if err != nil {
+		return PoolStatus{}, err
+	}
+	st, ok := parsePoolStatus(pool, out)
+	if !ok {
+		return PoolStatus{}, fmt.Errorf("no state line in zpool status output for pool %q", pool)
+	}
+	return st, nil
+}
+
 // parsePoolHealth extracts the pool health from the `state:` line of
 // `zpool status` text. Pure (no exec), so it is unit-tested against captured
 // output. ok is false when no state line is present (empty or error output).

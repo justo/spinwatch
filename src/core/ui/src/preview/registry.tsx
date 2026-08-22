@@ -469,6 +469,105 @@ function PoolTimelinePanelPreview({ open }: { open: boolean }) {
 	);
 }
 
+// ── ZFS vdev state (#209) ──
+// A drive ZFS is unhappy about. The tint has to keep *both* readings legible:
+// lightness still says when the drive was spinning, hue says not to trust it
+// while it did. Shot as three panels so the ramps sit side by side — a critical
+// drive, a degraded one, and a healthy one for the baseline they must not
+// swallow.
+const VDEV_GROUP = 'preview-vdev';
+const VDEV_CASES = [
+	{
+		serial: DTP_SERIAL,
+		dev: '/dev/sda',
+		state: 'FAULTED',
+		note: 'too many errors',
+		read: 86,
+		write: 0,
+		cksum: 23,
+	},
+	{ serial: DTP_SERIAL_B, dev: '/dev/sdb', state: 'DEGRADED', note: null, read: 0, write: 0, cksum: 4 },
+	{ serial: DTP_SERIAL, dev: '/dev/sdc', state: 'ONLINE', note: null, read: 0, write: 0, cksum: 0 },
+];
+
+function VdevStatePreview() {
+	useLayoutEffect(() => {
+		useStore.setState(s => ({
+			history: {
+				...s.history,
+				[DTP_SERIAL]: { segments: DTP_SEGMENTS, wakeEvents: DTP_WAKES },
+				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B, wakeEvents: DTP_WAKES_B },
+			},
+			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
+			views: { ...s.views, [VDEV_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null } },
+		}));
+	}, []);
+	return (
+		<div style={{ width: 880, display: 'flex', flexDirection: 'column', gap: 10 }}>
+			<TimelineGroupProvider>
+				{VDEV_CASES.map(c => (
+					<DriveTimelinePanel
+						key={c.dev}
+						serial={c.serial}
+						dev={c.dev}
+						pool="tank"
+						model="WDC WD4003FFBX"
+						size="3.6T"
+						vdevState={c.state}
+						vdevNote={c.note}
+						vdevRead={c.read}
+						vdevWrite={c.write}
+						vdevCksum={c.cksum}
+						group={VDEV_GROUP}
+						now={DTP_NOW}
+						activePreset="24h"
+					/>
+				))}
+			</TimelineGroupProvider>
+		</div>
+	);
+}
+
+// The pool card for a DEGRADED pool: the pool row tints from the pool's own
+// `state:` line, while each member grades itself from its own leaf state — so
+// the one drive that actually failed still stands out against its healthy
+// siblings instead of a wall of uniform red.
+const VDEV_POOL_GROUP = 'preview-vdev-pool';
+const VDEV_POOL_DRIVES: Disk[] = POOL_DRIVES.map((d, i) =>
+	i === 0
+		? { ...d, vdev_state: 'FAULTED', vdev_note: 'too many errors', vdev_read: 86, vdev_write: 0, vdev_cksum: 23 }
+		: { ...d, vdev_state: 'ONLINE', vdev_note: null, vdev_read: 0, vdev_write: 0, vdev_cksum: 0 },
+);
+
+function VdevPoolPreview() {
+	useLayoutEffect(() => {
+		useStore.setState(s => ({
+			history: {
+				...s.history,
+				[DTP_SERIAL]: { segments: DTP_SEGMENTS, wakeEvents: DTP_WAKES },
+				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B, wakeEvents: DTP_WAKES_B },
+			},
+			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
+			views: { ...s.views, [VDEV_POOL_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null } },
+		}));
+	}, []);
+	return (
+		<div style={{ width: 880 }}>
+			<PoolTimelinePanel
+				pool="tank"
+				type="raidz2"
+				drives={VDEV_POOL_DRIVES}
+				health="DEGRADED"
+				statusText="One or more devices are faulted in response to persistent errors."
+				group={VDEV_POOL_GROUP}
+				now={DTP_NOW}
+				activePreset="24h"
+				defaultOpen
+			/>
+		</div>
+	);
+}
+
 // ── ZFS maintenance on the process track (#210) ──
 // A scrub or resilver has no PID and touches no files, so nothing in the process
 // pipeline can produce a bar for it — yet it is what kept every drive in the pool
@@ -667,6 +766,16 @@ export const registry: PreviewEntry[] = [
 		key: 'drive-timeline-stress',
 		label: 'Drive timeline group (30 panels · virtualization stress)',
 		node: <DriveTimelineStressPreview />,
+	},
+	{
+		key: 'vdev-state-drives',
+		label: 'Drive timeline · ZFS vdev state (faulted · degraded · online)',
+		node: <VdevStatePreview />,
+	},
+	{
+		key: 'vdev-state-pool',
+		label: 'Pool timeline · DEGRADED pool with one faulted member',
+		node: <VdevPoolPreview />,
 	},
 	{
 		key: 'maintenance-track',

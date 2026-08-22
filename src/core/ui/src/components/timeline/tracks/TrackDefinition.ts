@@ -5,6 +5,7 @@
 import type { FC } from 'react';
 import type { RootState } from '../../../store';
 import type { TrackConfig } from '../../../store/timelineSlice';
+import type { VdevSeverity } from '@spinwatch/shared';
 import type { TimeScale, TimeWindow } from '../lib/timeWindow';
 
 export type { TimeScale, TimeWindow };
@@ -29,6 +30,11 @@ export interface TrackRenderProps<TData = unknown> {
 	// (tests); the panel always supplies it. A hover-reactive leaf needs it to call
 	// useTimelineHover(group, panelId, trackId) — never the memoized base layer.
 	group?: string;
+	// How this drive's ZFS vdev state grades (#209). Passed as a render prop
+	// rather than folded into `data` because track data comes from memoized
+	// store selectors: merging severity in there would mint a new object on
+	// every call and re-render forever. Optional — absent means `normal`.
+	severity?: VdevSeverity;
 }
 
 export interface TrackDefinition<TData = unknown> {

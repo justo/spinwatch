@@ -3,7 +3,7 @@ import { api } from '../api';
 import type { Stats } from '../api';
 import { StatPill } from '../components/ui/StatPill';
 import { Card } from '../components/ui/Card';
-import { useStore, selectDrives, selectAlertCounts } from '../store';
+import { useStore, selectDrives, selectPoolStatus, selectAlertCounts } from '../store';
 import { useShallow } from 'zustand/shallow';
 import { useDaemonStatus } from '../hooks/useDaemonStatus';
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
@@ -20,6 +20,7 @@ const DASHBOARD_GROUP = 'dashboard';
 
 export default function Dashboard() {
 	const drives = useStore(useShallow(selectDrives));
+	const poolStatus = useStore(selectPoolStatus);
 	const historyMap = useStore(s => s.history);
 	const alertCounts = useStore(useShallow(selectAlertCounts));
 	const daemon = useDaemonStatus();
@@ -116,6 +117,8 @@ export default function Dashboard() {
 								label={s.label}
 								drives={s.drives}
 								isPool={s.isPool}
+								health={poolStatus[s.key]?.health ?? null}
+								statusText={poolStatus[s.key]?.status_text ?? null}
 								group={DASHBOARD_GROUP}
 								now={now}
 								activePreset="24h"

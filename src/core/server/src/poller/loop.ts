@@ -21,6 +21,7 @@ import { buildZfsAttributions } from './attribution/causes/zfs';
 import { buildTxgAttributions } from './attribution/causes/txg';
 import { buildJournalAttributions } from './attribution/causes/journal';
 import { startSampler, readContinuousConfig, type SamplerHandle } from './sampler';
+import { applyVdevState, vdevReadingsByDisk } from './vdevState';
 import { recordMaintenance, closeDanglingMaintenance } from './maintenance';
 import { runAlertRules } from './alerts/engine';
 import { createAttributionHealth, type AttributionHealth } from './attribution-health';
@@ -564,6 +565,38 @@ export function startPoller(opts: PollerOptions): PollerHandle {
           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
         `)
 				.run(JSON.stringify(Object.fromEntries(pools.map(p => [p.name, p.health]))));
+
+			// Per-drive ZFS state (#209). Pool health alone cannot name the drive
+			// in trouble, and a pool rebuilding after a fault reads ONLINE — so
+			// without this the one moment a drive is provably failing is the
+			// moment the UI looks healthiest.
+			applyVdevState(opts.db, vdevReadingsByDisk(pools));
+
+			// Everything else GET /pools returned, in one record per pool (#209):
+			// the prose zpool writes to explain a state, and the leaf devices
+			// behind it. `pool_health` above stays a flat name → state map — it is
+			// the #126 rule's tested contract and predates all of this.
+			opts.db
+				.prepare(`
+          INSERT INTO config (key, value, updated_at)
+          VALUES ('pool_status', ?, unixepoch())
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+        `)
+				.run(
+					JSON.stringify(
+						Object.fromEntries(
+							pools.map(p => [
+								p.name,
+								{
+									health: p.health,
+									status_text: p.status_text ?? '',
+									errors_text: p.errors_text ?? '',
+									vdevs: p.vdevs ?? [],
+								},
+							]),
+						),
+					),
+				);
 
 			// ZFS maintenance as spans (#210). Sampled here rather than in the
 			// continuous sampler, which is gated behind
