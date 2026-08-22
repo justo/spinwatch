@@ -63,6 +63,23 @@ describe('maintenance on the process track (#210)', () => {
 		expect(withMaint).toBe(withoutMaint + 1);
 	});
 
+	// maintenance_spans and io_sessions autoincrement independently, so the two
+	// tables hand out the same ids — and both feed this one track. Colliding keys
+	// let React reuse one bar's DOM node for the other.
+	it('keys a span and a session apart when they share an id', () => {
+		const bars: TimelineBar[] = [maint({ id: 3 }), proc({ id: 3 })];
+		const { bars: laid } = layoutProcessBars(bars, WINDOW, scale, T + 3_000_000);
+		expect(laid).toHaveLength(2);
+		expect(new Set(laid.map(b => b.key)).size).toBe(2);
+	});
+
+	// A pool whose only activity is a scrub is the case this feature exists for.
+	// An empty process set must not still bill a lane it puts nothing in.
+	it('does not reserve a process lane when there are no processes', () => {
+		expect(processLaneCount([maint()], T + 3_000_000)).toBe(1);
+		expect(processLaneCount([], T + 3_000_000)).toBe(1);
+	});
+
 	it('leaves layout unchanged when there is no maintenance', () => {
 		const procs = [proc()];
 		expect(processLaneCount(procs, T + 3_000_000)).toBe(1);

@@ -23,15 +23,20 @@ export type MaintenanceSpan = {
 	ended_at: number | null;
 };
 
-// recordMaintenance reconciles one pool's currently-running kinds against the
-// spans already open for it. Returns how many spans it opened and closed.
+// recordMaintenance reconciles one pool's running kinds against the spans
+// already open for it. Returns how many spans it opened and closed.
+//
+// `seen` maps each kind still running to the timestamp of the newest sample
+// that observed it — the probe's own clock, not the caller's. That distinction
+// is the whole point of closing at `last_seen_at`: /zfs/activity answers with
+// every sample in a window around the request, so a kind can still be reported
+// for up to a window after it actually stopped. Stamping "now" here would put
+// that lag straight back into the span end this module exists to keep honest.
 export function recordMaintenance(
 	db: Database,
 	pool: string,
-	activeKinds: string[],
-	now: number,
+	seen: Map<string, number>,
 ): { opened: number; closed: number } {
-	const active = new Set(activeKinds);
 	let opened = 0;
 	let closed = 0;
 
@@ -45,20 +50,26 @@ export function recordMaintenance(
 		}[];
 		const openByKind = new Map(open.map(r => [r.kind, r]));
 
-		for (const kind of active) {
+		for (const [kind, at] of seen) {
 			const existing = openByKind.get(kind);
 			if (existing) {
-				db.prepare('UPDATE maintenance_spans SET last_seen_at = ? WHERE id = ?').run(now, existing.id);
+				// MAX, not assignment: samples arrive newest-first within a window
+				// that slides, so a late or re-served older sample must never walk a
+				// span's last sighting backwards.
+				db.prepare('UPDATE maintenance_spans SET last_seen_at = MAX(last_seen_at, ?) WHERE id = ?').run(
+					at,
+					existing.id,
+				);
 			} else {
 				db.prepare(
 					'INSERT INTO maintenance_spans (pool, kind, started_at, ended_at, last_seen_at) VALUES (?, ?, ?, NULL, ?)',
-				).run(pool, kind, now, now);
+				).run(pool, kind, at, at);
 				opened++;
 			}
 		}
 
 		for (const row of open) {
-			if (active.has(row.kind)) continue;
+			if (seen.has(row.kind)) continue;
 			db.prepare('UPDATE maintenance_spans SET ended_at = ? WHERE id = ?').run(row.last_seen_at, row.id);
 			closed++;
 		}

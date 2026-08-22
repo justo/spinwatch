@@ -99,7 +99,11 @@ export type DrainResult = {
 // ZfsActivity is one observation of a ZFS maintenance task running on a pool.
 export type ZfsActivity = {
 	pool: string;
-	kind: 'scrub' | 'resilver' | 'trim';
+	// Widened with rebuild/initialize/expand in #210. Left open-ended rather than
+	// closed: the probe passes zpool's own vocabulary through, and a kind added
+	// upstream should reach the timeline as itself rather than be dropped by a
+	// union this side forgot to update.
+	kind: string;
 	at: string; // RFC3339
 };
 
