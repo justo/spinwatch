@@ -1,4 +1,4 @@
-import type { TimelineProcessEvent } from '@spinwatch/shared';
+import type { TimelineBar } from '@spinwatch/shared';
 import type { TrackDefinition } from './TrackDefinition';
 import { PowerStateTrack, POWER_TRACK_HEIGHT, type PowerTrackData } from './PowerStateTrack';
 import { ActivitySparklineTrack, SPARKLINE_HEIGHT } from './ActivitySparklineTrack';
@@ -12,7 +12,7 @@ import { TimeAxisTrack, TIME_AXIS_HEIGHT } from './TimeAxisTrack';
 const EMPTY_POWER: PowerTrackData = { segments: [] };
 // Stable empty reference: a selector returning a fresh `[]` each call makes
 // useStore re-render forever (new identity every render). Share one constant.
-const EMPTY_ACTIVITY: TimelineProcessEvent[] = [];
+const EMPTY_ACTIVITY: TimelineBar[] = [];
 
 const powerTrack: TrackDefinition<PowerTrackData> = {
 	id: 'power',
@@ -23,7 +23,7 @@ const powerTrack: TrackDefinition<PowerTrackData> = {
 	Component: PowerStateTrack,
 };
 
-const sparklineTrack: TrackDefinition<TimelineProcessEvent[]> = {
+const sparklineTrack: TrackDefinition<TimelineBar[]> = {
 	id: 'sparkline',
 	label: 'ACTIVITY',
 	toggleKey: 'showSparkline',
@@ -32,7 +32,7 @@ const sparklineTrack: TrackDefinition<TimelineProcessEvent[]> = {
 	Component: ActivitySparklineTrack,
 };
 
-const processTrack: TrackDefinition<TimelineProcessEvent[]> = {
+const processTrack: TrackDefinition<TimelineBar[]> = {
 	id: 'process',
 	label: 'PROCESS',
 	toggleKey: 'showProcessEvents',

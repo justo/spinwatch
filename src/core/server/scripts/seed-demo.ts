@@ -97,6 +97,44 @@ db.prepare(`
 	}),
 );
 
+// A finished resilver and a running scrub on `tank`, so the demo shows what
+// #210 exists for: hours of drives spinning with no process behind it. The
+// resilver is closed; the scrub is still going, which is the case that most
+// needs to be visible.
+db.prepare('INSERT INTO maintenance_spans (pool, kind, started_at, ended_at, last_seen_at) VALUES (?, ?, ?, ?, ?)').run(
+	'tank',
+	'resilver',
+	now - 20 * H,
+	now - 14 * H,
+	now - 14 * H,
+);
+db.prepare(
+	'INSERT INTO maintenance_spans (pool, kind, started_at, ended_at, last_seen_at) VALUES (?, ?, ?, NULL, ?)',
+).run('tank', 'scrub', now - 3 * H, now);
+
+// The resilver is also what spun the pool up, so the demo exercises the shared
+// lane's whole premise: "woke disk" has to mean the same thing on a maintenance
+// bar as on a process bar. Recorded as the zfs-source attribution the poll loop
+// would have written, which is what queryMaintenanceSpans joins back to.
+insertWake(db, {
+	device: '/dev/sda',
+	pool: 'tank',
+	woken_at: now - 20 * H,
+	attributions: [
+		{
+			process_name: 'ZFS resilver',
+			pool: 'tank',
+			read_count: 0,
+			write_count: 0,
+			first_event_at: now - 20 * H,
+			last_event_at: now - 19 * H,
+			confidence: 'high' as const,
+			source: 'zfs' as const,
+			is_primary: true,
+		},
+	],
+});
+
 // registerDisk stamps joined_at = now; backdate memberships to before the window
 // so the 24h state history isn't clamped out as pre-membership 'nodata'.
 db.prepare('UPDATE pool_memberships SET joined_at = ? WHERE left_at IS NULL').run(now - 25 * H);

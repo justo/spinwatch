@@ -11,11 +11,26 @@
 import type { ZfsActivity } from '../../probe-client';
 import type { WakeAttribution } from '../../../db';
 
-const KIND_LABEL: Record<ZfsActivity['kind'], string> = {
+const KIND_LABEL: Record<string, string> = {
 	scrub: 'ZFS scrub',
 	resilver: 'ZFS resilver',
 	trim: 'ZFS trim',
 };
+
+// The probe passes zpool's own vocabulary through and gained three more kinds in
+// #210 (rebuild, initialize, expand). A missing entry used to mean an attribution
+// written with process_name: undefined, so the label falls back to the kind
+// itself — a wake explained by its raw name beats one explained by nothing.
+//
+// Exported because `maintenance_spans` has to find these rows back by name: a
+// span knows its kind, an attribution knows only the label written here, and the
+// join between them is what lets a resilver that spun the pool up highlight the
+// same way a process that did would (#210). Every entry above is `ZFS ${kind}`
+// and the fallback keeps that shape, so the reverse mapping is a prefix — pinned
+// by a test rather than left as a coincidence.
+export function zfsAttributionLabel(kind: string): string {
+	return KIND_LABEL[kind] ?? `ZFS ${kind}`;
+}
 
 // buildZfsAttributions collapses activity samples by kind into one attribution
 // each. A task observed before the wake is a strong cause (high); one seen only
@@ -26,7 +41,7 @@ export function buildZfsAttributions(activities: ZfsActivity[], wakeAt: Date, po
 	const wakeUnix = Math.floor(wakeAt.getTime() / 1000);
 
 	type Agg = { firstUnix: number; lastUnix: number; seenBeforeWake: boolean };
-	const byKind = new Map<ZfsActivity['kind'], Agg>();
+	const byKind = new Map<string, Agg>();
 
 	for (const a of activities) {
 		const ts = Math.floor(new Date(a.at).getTime() / 1000);
@@ -43,7 +58,7 @@ export function buildZfsAttributions(activities: ZfsActivity[], wakeAt: Date, po
 	const attrs: WakeAttribution[] = [];
 	for (const [kind, g] of byKind) {
 		attrs.push({
-			process_name: KIND_LABEL[kind],
+			process_name: zfsAttributionLabel(kind),
 			pid: null,
 			container_id: null,
 			container_name: null,

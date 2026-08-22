@@ -31,7 +31,7 @@ describe('WakeCausesCard', () => {
 		await waitFor(() => expect(screen.getByText('middlewared')).toBeInTheDocument());
 		await userEvent.click(screen.getByText('middlewared'));
 
-		expect(useStore.getState().selectedIdentity).toEqual({ id: 42, siblingCount: 1 });
+		expect(useStore.getState().selectedDetail).toEqual({ kind: 'identity', id: 42, siblingCount: 1 });
 	});
 
 	test('passes the identity count through, so the panel can qualify itself', async () => {
@@ -42,7 +42,7 @@ describe('WakeCausesCard', () => {
 		await waitFor(() => expect(screen.getByText('middlewared')).toBeInTheDocument());
 		await userEvent.click(screen.getByText('middlewared'));
 
-		expect(useStore.getState().selectedIdentity).toEqual({ id: 42, siblingCount: 3 });
+		expect(useStore.getState().selectedDetail).toEqual({ kind: 'identity', id: 42, siblingCount: 3 });
 	});
 
 	test('a cause with no identity is inert text, not a dead control', async () => {
@@ -56,6 +56,6 @@ describe('WakeCausesCard', () => {
 		expect(screen.queryByRole('button', { name: 'ZFS scrub' })).not.toBeInTheDocument();
 
 		await userEvent.click(screen.getByText('ZFS scrub'));
-		expect(useStore.getState().selectedIdentity).toBeNull();
+		expect(useStore.getState().selectedDetail).toBeNull();
 	});
 });

@@ -101,6 +101,18 @@ export type WakeAttribution = {
 // one identity (process + container + pool), coalesced across short idle gaps.
 // Where a wake is a single labelled instant, this is a time series — what kept a
 // pool busy over an interval. Renders as a bar on the timeline's activity track.
+// One ZFS maintenance run, as the API returns it (#210). Seconds, like every
+// other timestamp on the wire; the store converts to ms.
+export type MaintenanceSpanDTO = {
+	id: number;
+	pool: string;
+	kind: string;
+	started_at: number;
+	ended_at: number | null;
+	/** 1 when this run is what spun the pool up — same meaning as on a session. */
+	woke_disk: number;
+};
+
 export type ActivitySession = {
 	id: number;
 	process_name: string;
@@ -462,6 +474,18 @@ export const api = {
 	getActivity: (params?: { pool?: string; from?: number; to?: number }, signal?: AbortSignal) => {
 		const q = new URLSearchParams(params as Record<string, string>).toString();
 		return request<ActivitySession[]>(`/api/activity${q ? '?' + q : ''}`, { signal });
+	},
+
+	// ZFS maintenance spans (#210): the scrubs and resilvers that keep drives
+	// spinning with no process behind them.
+	getMaintenance(
+		params: { pool?: string; from?: number; to?: number } = {},
+		signal?: AbortSignal,
+	): Promise<MaintenanceSpanDTO[]> {
+		const q = new URLSearchParams(
+			Object.entries(params).filter(([, v]) => v !== undefined) as [string, string][],
+		).toString();
+		return request<MaintenanceSpanDTO[]>(`/api/zfs/maintenance${q ? '?' + q : ''}`, { signal });
 	},
 	getPools: (signal?: AbortSignal) => request<PoolStatus[]>('/api/pools', { signal }),
 	getKbDigest: () => request<KbDigest>('/api/knowledge/digest'),

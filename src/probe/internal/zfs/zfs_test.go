@@ -171,3 +171,49 @@ func TestSensor_SampleRecordsDetectedKinds(t *testing.T) {
 		t.Fatalf("expected one tank scrub sample, got %v", got)
 	}
 }
+
+// Sequential resilver: the scan line says "rebuild", but the vdev rows still
+// say "(resilvering)". Matching resilver first would mislabel every rebuild.
+func TestParseScanState_RebuildBeatsResilver(t *testing.T) {
+	const status = `  pool: pool2
+ state: DEGRADED
+  scan: rebuild in progress since Fri Aug 14 06:30:29 2026
+	1.20T / 6.64T scanned, 400G / 6.64T issued at 295M/s
+config:
+
+	NAME           STATE     READ WRITE CKSUM
+	pool2          DEGRADED     0     0     0
+	  mirror-0     DEGRADED     0     0     0
+	    /dev/sda1  ONLINE       0     0     0  (resilvering)
+`
+	kinds := parseScanState(status)
+	if len(kinds) != 1 || kinds[0] != Rebuild {
+		t.Errorf("parseScanState() = %v, want [rebuild]", kinds)
+	}
+}
+
+func TestParseScanState_InitializeAndExpand(t *testing.T) {
+	cases := map[string]Kind{
+		"	    /dev/sda1  ONLINE       0     0     0  (initializing)":   Initialize,
+		"  scan: expansion in progress since Fri Aug 14 06:30:29 2026": Expand,
+	}
+	for line, want := range cases {
+		kinds := parseScanState(" state: ONLINE\n" + line + "\n")
+		if len(kinds) != 1 || kinds[0] != want {
+			t.Errorf("parseScanState(%q) = %v, want [%s]", line, kinds, want)
+		}
+	}
+}
+
+// A completed run of any kind must stay quiet, or a pool looks permanently
+// busy after its last scrub.
+func TestParseScanState_CompletedRunsDoNotMatch(t *testing.T) {
+	for _, line := range []string{
+		"  scan: scrub repaired 6.32M in 05:57:34 with 0 errors on Fri Aug 14 06:30:29 2026",
+		"  scan: resilvered 72.1G in 02:11:04 with 0 errors on Fri Aug 14 06:30:29 2026",
+	} {
+		if kinds := parseScanState(" state: ONLINE\n" + line + "\n"); len(kinds) != 0 {
+			t.Errorf("parseScanState(%q) = %v, want none", line, kinds)
+		}
+	}
+}
