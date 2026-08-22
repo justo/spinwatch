@@ -192,9 +192,11 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 							// Maintenance is a solid green, distinct from every process colour:
 							// it shares the lane so the "what kept my disk awake" question has
 							// one answer list, but it is not a process and must not read as
-							// one. Green survives the `woke` recolouring below for the same
-							// reason — a resilver that spun the pool up is still a resilver,
-							// and the wake is already said by its position in the lane.
+							// one. Green survives the `woke` recolouring: a resilver that spun
+							// the pool up is still a resilver, and losing that would trade the
+							// rarer fact for the commoner one. The wake is not dropped — it
+							// moves to the rim, which is orange for any woken bar whatever
+							// filled it, and to the tooltip's WOKE DISK header.
 							backgroundColor: maint
 								? bar.open
 									? 'var(--ok)'

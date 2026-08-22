@@ -349,6 +349,18 @@ function MaintenanceBody({ sel, hour12 }: { sel: MaintenanceSelection; hour12: b
 				<Field label="duration" mono>
 					{fmtDur(Math.max(0, end - sel.startedAt))}
 				</Field>
+				{/* The one attribution a maintenance run can carry. `causes/zfs.ts`
+				    already judged it the primary cause of a wake it overlapped, so
+				    this says the same thing the orange rim on the bar does. */}
+				<Field label="woke disk">
+					{sel.wokeDisk ? (
+						<span data-testid="maintenance-woke" style={{ color: 'var(--tier-wake)', fontWeight: 600 }}>
+							yes — this run spun the pool up
+						</span>
+					) : (
+						<span style={{ color: 'var(--fg-3)' }}>no</span>
+					)}
+				</Field>
 			</Section>
 		</>
 	);

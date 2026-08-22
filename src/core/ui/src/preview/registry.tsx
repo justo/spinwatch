@@ -5,13 +5,20 @@
 // is visible side-by-side. Add an entry per component as you bring it onto the
 // design system — this is preview scaffolding, not production wiring.
 import { useEffect, useLayoutEffect, type ReactNode } from 'react';
-import type { TimelineSegment, TimelineProcessEvent, TimelineWakeEvent } from '@spinwatch/shared';
+import type {
+	TimelineSegment,
+	TimelineProcessEvent,
+	TimelineWakeEvent,
+	TimelineBar,
+	TimelineMaintenanceEvent,
+} from '@spinwatch/shared';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { StatPill } from '../components/ui/StatPill';
 import { AlertList } from '../components/AlertList';
 import { DatabaseCard } from '../components/DatabaseCard';
+import { IdentityPanel } from '../components/IdentityPanel';
 import { AuthProvider } from '../hooks/useAuth';
 import { DriveTimelinePanel } from '../components/timeline/DriveTimelinePanel';
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
@@ -462,6 +469,82 @@ function PoolTimelinePanelPreview({ open }: { open: boolean }) {
 	);
 }
 
+// ── ZFS maintenance on the process track (#210) ──
+// A scrub or resilver has no PID and touches no files, so nothing in the process
+// pipeline can produce a bar for it — yet it is what kept every drive in the pool
+// spinning for six hours. These share the process lane because "what kept my disk
+// awake" is one question, and sit in pinned lanes above it because a six-hour span
+// would otherwise hold a fifth of the lane budget for the whole window.
+const MAINT_GROUP = 'preview-maintenance';
+
+const maint = (
+	id: number,
+	fromH: number,
+	toH: number | null,
+	operation: string,
+	wokeDisk = false,
+): TimelineMaintenanceEvent => ({
+	kind: 'maintenance',
+	id,
+	pool: 'tank',
+	operation,
+	startedAt: DTP_NOW - fromH * HOUR,
+	endedAt: toH === null ? null : DTP_NOW - toH * HOUR,
+	open: toH === null,
+	wokeDisk,
+});
+
+// A finished resilver that did the waking, and a scrub still running. Both green,
+// because they are not processes; the resilver takes the orange rim, because
+// "woke disk" has to mean the same thing here as on the session bars beneath it.
+const MAINT_BARS: TimelineBar[] = [maint(1, 20, 14, 'resilver', true), maint(2, 3, null, 'scrub'), ...DTP_ACTIVITY];
+
+function MaintenanceTrackPreview() {
+	useLayoutEffect(() => {
+		useStore.setState(s => ({
+			history: { ...s.history, [DTP_SERIAL]: { segments: DTP_SEGMENTS, wakeEvents: DTP_WAKES } },
+			activityByPool: { ...s.activityByPool, tank: MAINT_BARS },
+			views: { ...s.views, [MAINT_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null } },
+		}));
+	}, []);
+	return (
+		<div style={{ width: 880 }}>
+			<DriveTimelinePanel
+				serial={DTP_SERIAL}
+				dev="/dev/sda"
+				pool="tank"
+				model="WDC WD4003FFBX"
+				size="3.6T"
+				group={MAINT_GROUP}
+				now={DTP_NOW}
+				activePreset="24h"
+			/>
+		</div>
+	);
+}
+
+// The detail panel's maintenance variant. The shell is the same one an identity
+// opens — focus return, Escape, the drawer chrome — and only the body differs,
+// which is the whole reason the selection became a union rather than a second
+// panel. No Recognition section: there is nothing to recognise.
+function MaintenancePanelPreview() {
+	useEffect(() => {
+		useStore.getState().openMaintenance({
+			pool: 'tank',
+			operation: 'resilver',
+			startedAt: DTP_NOW - 20 * HOUR,
+			endedAt: DTP_NOW - 14 * HOUR,
+			wokeDisk: true,
+		});
+		return () => useStore.getState().closeIdentity();
+	}, []);
+	return (
+		<div style={{ width: 880, minHeight: 420, position: 'relative' }}>
+			<IdentityPanel />
+		</div>
+	);
+}
+
 // AlertList reads from the store; seed representative alerts so the design preview
 // isn't empty. Preview-only scaffolding — not production data.
 const SAMPLE_ALERTS: Alert[] = [
@@ -584,6 +667,16 @@ export const registry: PreviewEntry[] = [
 		key: 'drive-timeline-stress',
 		label: 'Drive timeline group (30 panels · virtualization stress)',
 		node: <DriveTimelineStressPreview />,
+	},
+	{
+		key: 'maintenance-track',
+		label: 'Process track · ZFS maintenance (pinned lanes · one woke the disk)',
+		node: <MaintenanceTrackPreview />,
+	},
+	{
+		key: 'maintenance-panel',
+		label: 'Detail panel · ZFS maintenance variant',
+		node: <MaintenancePanelPreview />,
 	},
 	{
 		key: 'pool-collapsed',

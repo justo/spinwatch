@@ -97,6 +97,8 @@ export type MaintenanceSpanDTO = {
 	kind: string;
 	started_at: number;
 	ended_at: number | null;
+	/** 1 when this run is what spun the pool up — same meaning as on a session. */
+	woke_disk: number;
 };
 
 export type ActivitySession = {

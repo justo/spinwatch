@@ -21,6 +21,8 @@ export type MaintenanceSpan = {
 	kind: string;
 	started_at: number;
 	ended_at: number | null;
+	/** 1 when this run is the primary cause of a wake it overlaps (see below). */
+	woke_disk: number;
 };
 
 // recordMaintenance reconciles one pool's running kinds against the spans
@@ -87,6 +89,33 @@ export function closeDanglingMaintenance(db: Database): number {
 	return db.prepare('UPDATE maintenance_spans SET ended_at = last_seen_at WHERE ended_at IS NULL').run().changes;
 }
 
+// Whether this run is what spun the pool up — the maintenance twin of
+// io_sessions' WOKE_DISK_SQL, and the reason both kinds of bar can share one
+// lane: "woke disk" has to mean the same thing whichever produced it.
+//
+// `causes/zfs.ts` already writes these rows, so the match is a pool + time
+// overlap plus the kind. Matching the kind matters: a pool that was woken by a
+// scrub must not light up the trim bar sitting beside it.
+//
+// The name join is a prefix rather than a foreign key because attributions
+// predate spans and store only a label. `zfsAttributionLabel` owns that format;
+// a test pins the two together so the coupling cannot drift silently.
+//
+// Only `is_primary` counts, exactly as for a process bar — a wake window catches
+// everything that was busy, and orange has to mean "this is the cause" in both
+// places or the shared lane is lying.
+const MAINTENANCE_WOKE_SQL = `
+  EXISTS (
+    SELECT 1
+    FROM wake_attributions a
+    WHERE a.is_primary = 1
+      AND a.source = 'zfs'
+      AND a.pool = m.pool
+      AND a.process_name = 'ZFS ' || m.kind
+      AND a.last_event_at >= m.started_at
+      AND a.first_event_at <= COALESCE(m.ended_at, unixepoch())
+  ) AS woke_disk`;
+
 // queryMaintenanceSpans returns spans overlapping [from, to], oldest first.
 // An open span is treated as running to `to`, matching how the timeline draws
 // a live io_session.
@@ -94,14 +123,14 @@ export function queryMaintenanceSpans(
 	db: Database,
 	opts: { pool?: string | null; from: number; to: number },
 ): MaintenanceSpan[] {
-	let q = `SELECT id, pool, kind, started_at, ended_at
-           FROM maintenance_spans
-           WHERE started_at <= ? AND COALESCE(ended_at, ?) >= ?`;
+	let q = `SELECT m.id, m.pool, m.kind, m.started_at, m.ended_at, ${MAINTENANCE_WOKE_SQL}
+           FROM maintenance_spans m
+           WHERE m.started_at <= ? AND COALESCE(m.ended_at, ?) >= ?`;
 	const params: (number | string)[] = [opts.to, opts.to, opts.from];
 	if (opts.pool) {
-		q += ' AND pool = ?';
+		q += ' AND m.pool = ?';
 		params.push(opts.pool);
 	}
-	q += ' ORDER BY started_at ASC';
+	q += ' ORDER BY m.started_at ASC';
 	return db.prepare(q).all(...params) as MaintenanceSpan[];
 }

@@ -21,7 +21,14 @@ const KIND_LABEL: Record<string, string> = {
 // #210 (rebuild, initialize, expand). A missing entry used to mean an attribution
 // written with process_name: undefined, so the label falls back to the kind
 // itself — a wake explained by its raw name beats one explained by nothing.
-function kindLabel(kind: string): string {
+//
+// Exported because `maintenance_spans` has to find these rows back by name: a
+// span knows its kind, an attribution knows only the label written here, and the
+// join between them is what lets a resilver that spun the pool up highlight the
+// same way a process that did would (#210). Every entry above is `ZFS ${kind}`
+// and the fallback keeps that shape, so the reverse mapping is a prefix — pinned
+// by a test rather than left as a coincidence.
+export function zfsAttributionLabel(kind: string): string {
 	return KIND_LABEL[kind] ?? `ZFS ${kind}`;
 }
 
@@ -51,7 +58,7 @@ export function buildZfsAttributions(activities: ZfsActivity[], wakeAt: Date, po
 	const attrs: WakeAttribution[] = [];
 	for (const [kind, g] of byKind) {
 		attrs.push({
-			process_name: kindLabel(kind),
+			process_name: zfsAttributionLabel(kind),
 			pid: null,
 			container_id: null,
 			container_name: null,

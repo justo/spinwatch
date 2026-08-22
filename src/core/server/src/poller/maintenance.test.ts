@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'bun:test';
-import { openMemoryDb } from '../db';
+import { openMemoryDb, registerDisk, insertWake } from '../db';
 import { recordMaintenance, closeDanglingMaintenance, queryMaintenanceSpans } from './maintenance';
+import { zfsAttributionLabel } from './attribution/causes/zfs';
 
 const T = 1_700_000_000;
 const open = (db: ReturnType<typeof openMemoryDb>) =>
@@ -146,5 +147,78 @@ describe('queryMaintenanceSpans', () => {
 		const db = seeded();
 		recordMaintenance(db, 'mypool', new Map([['trim', T]]));
 		expect(queryMaintenanceSpans(db, { pool: 'mypool', from: T - 50, to: T + 50 })).toHaveLength(1);
+	});
+});
+
+describe('woke_disk on a maintenance span', () => {
+	// The shared lane's whole premise: "woke disk" has to mean the same thing on a
+	// maintenance bar as on a process bar, or merging the two into one answer list
+	// is a lie. causes/zfs.ts already writes the attribution; this is the join.
+	function seeded(opts: { label?: string; pool?: string; primary?: boolean; at?: number } = {}) {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', pool: 'pool2', serial: 'S-A' });
+		recordMaintenance(db, 'pool2', new Map([['resilver', T]]));
+		recordMaintenance(db, 'pool2', new Map());
+		insertWake(db, {
+			device: '/dev/sda',
+			pool: opts.pool ?? 'pool2',
+			woken_at: opts.at ?? T,
+			attributions: [
+				{
+					process_name: opts.label ?? 'ZFS resilver',
+					pool: opts.pool ?? 'pool2',
+					read_count: 0,
+					write_count: 0,
+					first_event_at: opts.at ?? T,
+					last_event_at: opts.at ?? T,
+					confidence: 'high' as const,
+					source: 'zfs' as const,
+					is_primary: opts.primary ?? true,
+				},
+			],
+		});
+		return db;
+	}
+	const spans = (db: ReturnType<typeof openMemoryDb>) => queryMaintenanceSpans(db, { from: T - 1000, to: T + 1000 });
+
+	test('a run that spun the pool up is marked', () => {
+		expect(spans(seeded())[0]!.woke_disk).toBe(1);
+	});
+
+	// A wake window catches everything that was busy. Only the cause counts, the
+	// same rule a process bar is painted by.
+	test('a non-primary attribution does not mark it', () => {
+		expect(spans(seeded({ primary: false }))[0]!.woke_disk).toBe(0);
+	});
+
+	// A pool woken by a scrub must not light up the trim bar beside it.
+	test('a different kind does not mark it', () => {
+		expect(spans(seeded({ label: 'ZFS trim' }))[0]!.woke_disk).toBe(0);
+	});
+
+	test('an attribution on another pool does not mark it', () => {
+		const db = seeded({ pool: 'mypool' });
+		expect(spans(db)[0]!.woke_disk).toBe(0);
+	});
+
+	// The wake has to fall inside the run. A scrub that started hours after the
+	// pool woke did not wake it.
+	test('an attribution outside the span does not mark it', () => {
+		expect(spans(seeded({ at: T + 900 }))[0]!.woke_disk).toBe(0);
+	});
+
+	test('a span with no attribution at all reads 0, not null', () => {
+		const db = openMemoryDb();
+		recordMaintenance(db, 'pool2', new Map([['scrub', T]]));
+		expect(spans(db)[0]!.woke_disk).toBe(0);
+	});
+
+	// The SQL reconstructs the attribution's process_name as 'ZFS ' || kind.
+	// zfsAttributionLabel owns that format; if it ever stops being a plain prefix
+	// the join goes silently dead, so pin them together here.
+	test('the label format the join assumes matches the one attributions are written with', () => {
+		for (const kind of ['scrub', 'resilver', 'rebuild', 'trim', 'initialize', 'expand']) {
+			expect(zfsAttributionLabel(kind)).toBe(`ZFS ${kind}`);
+		}
 	});
 });

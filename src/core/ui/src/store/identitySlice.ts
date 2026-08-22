@@ -29,6 +29,12 @@ export type MaintenanceSelection = {
 	operation: string;
 	startedAt: number;
 	endedAt: number | null;
+	/**
+	 * Whether this run is what spun the pool up. Carried on the selection like
+	 * everything else here: the bar already knows, and re-deriving it would mean
+	 * a round trip to re-read one boolean.
+	 */
+	wokeDisk: boolean;
 };
 
 // The detail panel renders one of several bodies. The panel *shell* — focus

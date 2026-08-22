@@ -106,6 +106,7 @@ function toTimelineMaintenanceEvent(m: MaintenanceSpanDTO): TimelineMaintenanceE
 		startedAt: m.started_at * 1000,
 		endedAt: m.ended_at === null ? null : m.ended_at * 1000,
 		open: m.ended_at === null,
+		wokeDisk: m.woke_disk === 1,
 	};
 }
 

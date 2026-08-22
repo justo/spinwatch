@@ -70,6 +70,7 @@ function AuthenticatedApp() {
 				operation: span.operation,
 				startedAt: span.startedAt,
 				endedAt: span.endedAt,
+				wokeDisk: !!span.wokeDisk,
 			});
 			return;
 		}

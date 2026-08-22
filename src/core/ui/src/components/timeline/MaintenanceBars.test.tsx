@@ -80,6 +80,14 @@ describe('maintenance on the process track (#210)', () => {
 		expect(processLaneCount([], T + 3_000_000)).toBe(1);
 	});
 
+	// wokeDisk rides the common TimelineBarBase, so the layout carries it for a
+	// maintenance bar exactly as it does for a session — which is what lets one
+	// rim colour mean one thing across both.
+	it('carries woke through the layout for a maintenance bar', () => {
+		const { bars } = layoutProcessBars([maint({ wokeDisk: true })], WINDOW, scale, T + 3_000_000);
+		expect(bars[0]!.woke).toBe(true);
+	});
+
 	it('leaves layout unchanged when there is no maintenance', () => {
 		const procs = [proc()];
 		expect(processLaneCount(procs, T + 3_000_000)).toBe(1);
@@ -115,6 +123,7 @@ describe('the detail panel renders a maintenance layout', () => {
 			operation: 'resilver',
 			startedAt: T,
 			endedAt: T + 3_600_000,
+			wokeDisk: false,
 		});
 		render(<IdentityPanel />);
 		expect(await screen.findByTestId('maintenance-note')).toBeInTheDocument();
@@ -125,8 +134,39 @@ describe('the detail panel renders a maintenance layout', () => {
 		useStore.getState().closeIdentity();
 	});
 
+	// The one attribution a maintenance run can carry, and the reason the shared
+	// lane holds together: it says the same thing the bar's orange rim does.
+	it('says when the run is what spun the pool up', async () => {
+		useStore.getState().openMaintenance({
+			pool: 'pool2',
+			operation: 'resilver',
+			startedAt: T,
+			endedAt: T + 3_600_000,
+			wokeDisk: true,
+		});
+		render(<IdentityPanel />);
+		expect(await screen.findByTestId('maintenance-woke')).toBeInTheDocument();
+		useStore.getState().closeIdentity();
+	});
+
+	it('says so plainly when it did not', async () => {
+		useStore.getState().openMaintenance({
+			pool: 'pool2',
+			operation: 'scrub',
+			startedAt: T,
+			endedAt: T + 60_000,
+			wokeDisk: false,
+		});
+		render(<IdentityPanel />);
+		expect(await screen.findByTestId('maintenance-note')).toBeInTheDocument();
+		expect(screen.queryByTestId('maintenance-woke')).toBeNull();
+		useStore.getState().closeIdentity();
+	});
+
 	it('marks an unfinished run as still running', async () => {
-		useStore.getState().openMaintenance({ pool: 'pool2', operation: 'scrub', startedAt: T, endedAt: null });
+		useStore
+			.getState()
+			.openMaintenance({ pool: 'pool2', operation: 'scrub', startedAt: T, endedAt: null, wokeDisk: false });
 		render(<IdentityPanel />);
 		expect(await screen.findByText(/still running/i)).toBeInTheDocument();
 		useStore.getState().closeIdentity();
