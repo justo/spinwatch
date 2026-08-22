@@ -98,3 +98,34 @@ describe('applyVdevState', () => {
 		expect(() => applyVdevState(d, new Map([['/dev/sdz', { state: 'FAULTED', note: '' }]]))).not.toThrow();
 	});
 });
+
+describe('vdev state across a pool change', () => {
+	// A faulted drive that gets pulled reports with no pool on the next tick, so
+	// no vdev list ever mentions it again and applyVdevState never touches it.
+	// Left alone it stays FAULTED forever and the UI tints a red timeline for a
+	// pool the drive is not in.
+	test('leaving a pool clears the reading', () => {
+		const d = openMemoryDb();
+		registerDisk(d, { device: '/dev/sda', pool: 'pool2', serial: 'S-A' });
+		applyVdevState(d, new Map([['/dev/sda', { state: 'FAULTED', note: 'too many errors' }]]));
+
+		registerDisk(d, { device: '/dev/sda', pool: null, serial: 'S-A' });
+
+		expect(d.prepare('SELECT vdev_state, vdev_note FROM disks WHERE serial = ?').get('S-A')).toEqual({
+			vdev_state: '',
+			vdev_note: '',
+		});
+	});
+
+	test('a reading survives a poll that changes nothing', () => {
+		const d = openMemoryDb();
+		registerDisk(d, { device: '/dev/sda', pool: 'pool2', serial: 'S-A' });
+		applyVdevState(d, new Map([['/dev/sda', { state: 'FAULTED', note: 'too many errors' }]]));
+
+		registerDisk(d, { device: '/dev/sda', pool: 'pool2', serial: 'S-A' });
+
+		expect(
+			(d.prepare('SELECT vdev_state FROM disks WHERE serial = ?').get('S-A') as { vdev_state: string }).vdev_state,
+		).toBe('FAULTED');
+	});
+});
