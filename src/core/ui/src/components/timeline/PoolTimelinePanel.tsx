@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { POWER_STATE_BY_KEY, UNKNOWN_STATE, vdevSeverity } from '@spinwatch/shared';
+import { POWER_STATE_BY_KEY, UNKNOWN_STATE, vdevSeverity, vdevTooltip } from '@spinwatch/shared';
 import type { TimelineProcessEvent, TimelinePowerState } from '@spinwatch/shared';
 import type { Disk } from '../../api';
 import { useStore, selectView } from '../../store';
@@ -41,6 +41,15 @@ export interface PoolTimelinePanelProps {
 	drives: Disk[];
 	/** Optional vdev type label (e.g. "raidz2") shown as a chip; omitted if absent. */
 	type?: string | null;
+	/**
+	 * The pool's own `state:` line from `zpool status` (#209) — not a rollup of
+	 * the member drives. A pool rebuilding after a fault reads ONLINE at every
+	 * leaf while the pool itself is DEGRADED, so a rollup would call it healthy
+	 * at the one moment it provably is not.
+	 */
+	health?: string | null;
+	/** zpool's `status:` paragraph explaining a non-ONLINE state. */
+	statusText?: string | null;
 	/** Shared view-state key; panels in the same group mirror zoom/scroll/hover. */
 	group: string;
 	now: number; // epoch ms
@@ -154,12 +163,19 @@ export function PoolTimelinePanel({
 	label,
 	drives,
 	type = null,
+	health = null,
+	statusText = null,
 	group,
 	now,
 	activePreset = '24h',
 	defaultOpen = false,
 	isPool = true,
 }: PoolTimelinePanelProps) {
+	// The pool's own severity, from its own state line. Threaded to the aggregate
+	// band, the status dot and the header pill so the card speaks with one voice —
+	// per-disk rows below keep grading themselves from their own leaf state (#209).
+	// The Unknown bucket is not a pool, so it has no pool-level anything to grade.
+	const poolSeverity = isPool ? vdevSeverity(health) : 'normal';
 	const { hour12 } = useTimeFormat();
 	// Collapsible like any other card, but it starts open: with no aggregate band,
 	// a collapsed Unknown card would have nothing in its body but the time axis.
@@ -370,7 +386,7 @@ export function PoolTimelinePanel({
 								height: 8,
 								borderRadius: '50%',
 								flexShrink: 0,
-								background: paletteFor(curState).text,
+								background: paletteFor(curState, poolSeverity).text,
 								boxShadow: curState === 'active' ? '0 0 6px var(--accent)' : 'none',
 								animation: curState === 'active' ? 'dtp-pulse 1.6s ease-in-out infinite' : 'none',
 							}}
@@ -380,6 +396,23 @@ export function PoolTimelinePanel({
 						{label ?? pool}
 					</span>
 					{type && <span className="dtp-poolchip">{type}</span>}
+					{/* The pool's raw zpool state, verbatim — the string the user meets
+					    again in `zpool status` and in TrueNAS. The `status:` paragraph
+					    zpool writes to explain it rides in the tooltip (#209). */}
+					{poolSeverity !== 'normal' && health && (
+						<span
+							data-testid="pool-vdev-pill"
+							title={statusText ? `zpool: ${health} — ${statusText}` : `zpool: ${health}`}
+							style={{
+								fontSize: 9,
+								fontWeight: 700,
+								letterSpacing: '0.08em',
+								color: poolSeverity === 'critical' ? 'var(--alert)' : 'var(--warn)',
+							}}
+						>
+							{health}
+						</span>
+					)}
 					<span style={{ fontSize: 10, color: 'var(--fg-3)', letterSpacing: '0.02em' }}>
 						{drives.length} disk{drives.length !== 1 ? 's' : ''}
 					</span>
@@ -521,6 +554,7 @@ export function PoolTimelinePanel({
 											panelId={pool}
 											trackId="power"
 											group={group}
+											severity={poolSeverity}
 										/>
 									</TrackRow>
 								)}
@@ -572,9 +606,13 @@ export function PoolTimelinePanel({
 														{vdevSeverity(m.drive.vdev_state) !== 'normal' && m.drive.vdev_state && (
 															<span
 																data-testid="pool-drive-vdev"
-																title={
-																	m.drive.vdev_note ? `zpool: ${m.drive.vdev_state} — ${m.drive.vdev_note}` : undefined
-																}
+																title={vdevTooltip({
+																	state: m.drive.vdev_state,
+																	note: m.drive.vdev_note,
+																	read: m.drive.vdev_read,
+																	write: m.drive.vdev_write,
+																	cksum: m.drive.vdev_cksum,
+																})}
 																style={{
 																	fontSize: 9,
 																	fontWeight: 700,

@@ -20,6 +20,12 @@ export type Disk = {
 	// pool whose status could not be read. None of those mean "unhealthy".
 	vdev_state?: string | null;
 	vdev_note?: string | null;
+	// zpool's READ/WRITE/CKSUM columns for this drive. They never decide how the
+	// drive is graded — the state string does that — but they say how bad it has
+	// got, so they ride along in the pill's tooltip.
+	vdev_read?: number;
+	vdev_write?: number;
+	vdev_cksum?: number;
 	current_tier: Tier | null; // "spinning" | "low_power" | "sleep"
 	last_state_change: number | null;
 	wake_count_today: number;
@@ -420,6 +426,16 @@ export const auth = {
 	logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
 };
 
+// One pool's ZFS state (#209), from GET /api/pools. Distinct from the per-drive
+// reading on Disk: a pool rebuilding after a fault reads ONLINE at every leaf
+// while the pool itself is DEGRADED.
+export type PoolStatus = {
+	name: string;
+	health: string;
+	status_text: string;
+	errors_text: string;
+};
+
 export const api = {
 	getDisks: () => request<Disk[]>('/api/disks'),
 	getDisk: (id: number) => request<Disk>(`/api/disks/${id}`),
@@ -447,6 +463,7 @@ export const api = {
 		const q = new URLSearchParams(params as Record<string, string>).toString();
 		return request<ActivitySession[]>(`/api/activity${q ? '?' + q : ''}`, { signal });
 	},
+	getPools: (signal?: AbortSignal) => request<PoolStatus[]>('/api/pools', { signal }),
 	getKbDigest: () => request<KbDigest>('/api/knowledge/digest'),
 	dismissKbDigest: () => request<{ ok: boolean }>('/api/knowledge/digest/dismiss', { method: 'POST' }),
 	getKbPrograms: () => request<{ fingerprint: string; programs: KbProgram[] }>('/api/knowledge/programs'),

@@ -128,7 +128,9 @@ export function registerDisk(
 			// applyVdevState only ever touches disks a pool still reports — so
 			// without this a drive pulled after a fault keeps FAULTED forever and
 			// the UI tints its timeline red for a pool it is no longer in (#209).
-			db.prepare("UPDATE disks SET vdev_state = '', vdev_note = '' WHERE id = ?").run(diskId);
+			db.prepare(
+				"UPDATE disks SET vdev_state = '', vdev_note = '', vdev_read = 0, vdev_write = 0, vdev_cksum = 0 WHERE id = ?",
+			).run(diskId);
 		} else if (existing.device !== d.device) {
 			db.prepare('UPDATE pool_memberships SET device = ? WHERE id = ?').run(d.device, existing.id);
 		}

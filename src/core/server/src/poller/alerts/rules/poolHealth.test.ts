@@ -66,11 +66,13 @@ describe('poolHealthRule', () => {
 		const drafts = poolHealthRule.evaluate(
 			ctx({
 				pool_health: '{"tank":"DEGRADED"}',
-				pool_vdevs: JSON.stringify({
-					tank: [
-						{ device: '/dev/sda1', state: 'ONLINE' },
-						{ device: '/dev/sdc1', state: 'FAULTED', note: 'too many errors' },
-					],
+				pool_status: JSON.stringify({
+					tank: {
+						vdevs: [
+							{ device: '/dev/sda1', state: 'ONLINE' },
+							{ device: '/dev/sdc1', state: 'FAULTED', note: 'too many errors' },
+						],
+					},
 				}),
 			}),
 		);
@@ -89,8 +91,10 @@ describe('poolHealthRule', () => {
 		const drafts = poolHealthRule.evaluate(
 			ctx({
 				pool_health: '{"tank":"DEGRADED"}',
-				pool_vdevs: JSON.stringify({
-					tank: [{ device: '/dev/sdc1', state: 'FAULTED', note: 'too many errors', read: 86, write: 0, cksum: 23 }],
+				pool_status: JSON.stringify({
+					tank: {
+						vdevs: [{ device: '/dev/sdc1', state: 'FAULTED', note: 'too many errors', read: 86, write: 0, cksum: 23 }],
+					},
 				}),
 			}),
 		);
@@ -102,12 +106,14 @@ describe('poolHealthRule', () => {
 		const drafts = poolHealthRule.evaluate(
 			ctx({
 				pool_health: '{"tank":"DEGRADED"}',
-				pool_vdevs: JSON.stringify({
-					tank: [
-						{ device: '/dev/sda1', state: 'FAULTED' },
-						{ device: '/dev/sdc1', state: 'UNAVAIL' },
-						{ device: '/dev/sdf1', state: 'OFFLINE' },
-					],
+				pool_status: JSON.stringify({
+					tank: {
+						vdevs: [
+							{ device: '/dev/sda1', state: 'FAULTED' },
+							{ device: '/dev/sdc1', state: 'UNAVAIL' },
+							{ device: '/dev/sdf1', state: 'OFFLINE' },
+						],
+					},
 				}),
 			}),
 		);
@@ -124,7 +130,7 @@ describe('poolHealthRule', () => {
 	});
 
 	test('malformed vdev detail does not break the alert', () => {
-		const drafts = poolHealthRule.evaluate(ctx({ pool_health: '{"tank":"DEGRADED"}', pool_vdevs: 'not json' }));
+		const drafts = poolHealthRule.evaluate(ctx({ pool_health: '{"tank":"DEGRADED"}', pool_status: 'not json' }));
 		expect(drafts).toHaveLength(1);
 		expect(drafts[0]!.title).toBe('Pool tank is DEGRADED');
 	});

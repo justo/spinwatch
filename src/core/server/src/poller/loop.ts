@@ -533,15 +533,31 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			// moment the UI looks healthiest.
 			applyVdevState(opts.db, vdevReadingsByDisk(pools));
 
-			// Vdev detail for the pool_health rule's alert text, stored beside the
-			// health snapshot it explains.
+			// Everything else GET /pools returned, in one record per pool (#209):
+			// the prose zpool writes to explain a state, and the leaf devices
+			// behind it. `pool_health` above stays a flat name → state map — it is
+			// the #126 rule's tested contract and predates all of this.
 			opts.db
 				.prepare(`
           INSERT INTO config (key, value, updated_at)
-          VALUES ('pool_vdevs', ?, unixepoch())
+          VALUES ('pool_status', ?, unixepoch())
           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
         `)
-				.run(JSON.stringify(Object.fromEntries(pools.map(p => [p.name, p.vdevs ?? []]))));
+				.run(
+					JSON.stringify(
+						Object.fromEntries(
+							pools.map(p => [
+								p.name,
+								{
+									health: p.health,
+									status_text: p.status_text ?? '',
+									errors_text: p.errors_text ?? '',
+									vdevs: p.vdevs ?? [],
+								},
+							]),
+						),
+					),
+				);
 		} catch (e) {
 			if (!ac.signal.aborted && !poolsFetchWarned) {
 				poolsFetchWarned = true;

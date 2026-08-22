@@ -35,6 +35,31 @@ describe('TimelinePanelHeader vdev state (#209)', () => {
 		expect(screen.getByTestId('vdev-pill')).toHaveAttribute('title', 'zpool: FAULTED — too many errors');
 	});
 
+	// The state says what; the counters say how bad. Both belong on hover.
+	it('carries the error counters in the tooltip', () => {
+		render(
+			<TimelinePanelHeader
+				{...base}
+				vdevState="FAULTED"
+				vdevNote="too many errors"
+				vdevRead={86}
+				vdevWrite={0}
+				vdevCksum={23}
+			/>,
+		);
+		expect(screen.getByTestId('vdev-pill')).toHaveAttribute(
+			'title',
+			'zpool: FAULTED — too many errors — read 86 · write 0 · cksum 23',
+		);
+	});
+
+	// A drive can fault for reasons that are not IO errors. Printing "0 0 0"
+	// invites the reading that nothing is wrong.
+	it('omits all-zero counters', () => {
+		render(<TimelinePanelHeader {...base} vdevState="FAULTED" vdevRead={0} vdevWrite={0} vdevCksum={0} />);
+		expect(screen.getByTestId('vdev-pill')).toHaveAttribute('title', 'zpool: FAULTED');
+	});
+
 	it('still renders without a note', () => {
 		render(<TimelinePanelHeader {...base} vdevState="DEGRADED" />);
 		expect(screen.getByTestId('vdev-pill')).toHaveAttribute('title', 'zpool: DEGRADED');

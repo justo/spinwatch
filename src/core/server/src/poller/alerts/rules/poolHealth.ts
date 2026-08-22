@@ -2,7 +2,7 @@ import { monitoredPools } from '../monitoredPools';
 import type { AlertRule, RuleDraft } from '../types';
 import { probeIsRecording } from './probeUnreachable';
 
-// The vdev shape as the poll loop stamps it into `pool_vdevs`. Structurally
+// The vdev shape as the poll loop stamps it into `pool_status`. Structurally
 // typed rather than imported from the probe client so a malformed or older
 // payload degrades to "no detail" instead of throwing inside a rule pass.
 type ProbeVdev = { device?: string; state?: string; note?: string };
@@ -55,10 +55,18 @@ export const poolHealthRule: AlertRule = {
 
 		// Vdev detail, when the probe supplies it (#209). Without it the alert can
 		// only say a pool is degraded; with it, it can say which drive to pull.
+		// Read out of `pool_status` rather than parsed here in full: only the vdev
+		// list matters to an alert, and a malformed or older payload degrades to
+		// "no detail" instead of throwing inside a rule pass.
 		let vdevs: Record<string, ProbeVdev[]> = {};
 		try {
-			const parsed = JSON.parse(ctx.config.pool_vdevs ?? '{}') as unknown;
-			if (parsed && typeof parsed === 'object') vdevs = parsed as Record<string, ProbeVdev[]>;
+			const parsed = JSON.parse(ctx.config.pool_status ?? '{}') as unknown;
+			if (parsed && typeof parsed === 'object') {
+				for (const [pool, rec] of Object.entries(parsed as Record<string, unknown>)) {
+					const list = (rec as { vdevs?: unknown } | null)?.vdevs;
+					if (Array.isArray(list)) vdevs[pool] = list as ProbeVdev[];
+				}
+			}
 		} catch {
 			vdevs = {};
 		}

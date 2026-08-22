@@ -271,3 +271,30 @@ export function vdevSeverity(state: string | null | undefined): VdevSeverity {
 			return 'warning';
 	}
 }
+
+// What zpool reports about one drive, as the UI receives it.
+export type VdevReadingView = {
+	state?: string | null;
+	note?: string | null;
+	read?: number | null;
+	write?: number | null;
+	cksum?: number | null;
+};
+
+// vdevTooltip builds the hover text behind a drive's ZFS state pill: the raw
+// state, zpool's own reason for it, and the error counters.
+//
+// Counters appear only when at least one is non-zero. A drive that faulted for a
+// reason other than IO errors reads "0 0 0", and printing that invites the
+// reading that nothing is wrong — the state string is the finding, the counters
+// are corroboration when there is any.
+export function vdevTooltip(v: VdevReadingView): string {
+	const state = v.state ?? '';
+	const parts = [`zpool: ${state}`];
+	if (v.note) parts.push(v.note);
+	const read = v.read ?? 0;
+	const write = v.write ?? 0;
+	const cksum = v.cksum ?? 0;
+	if (read || write || cksum) parts.push(`read ${read} · write ${write} · cksum ${cksum}`);
+	return parts.join(' — ');
+}

@@ -1,4 +1,4 @@
-import { POWER_STATE_BY_KEY, UNKNOWN_STATE, vdevSeverity } from '@spinwatch/shared';
+import { POWER_STATE_BY_KEY, UNKNOWN_STATE, vdevSeverity, vdevTooltip } from '@spinwatch/shared';
 import type { TimelinePowerState, VdevSeverity } from '@spinwatch/shared';
 import { paletteFor, isAwake, isAsleep } from './tracks/powerStatePalette';
 
@@ -28,12 +28,12 @@ const SEVERITY_COLOR: Record<VdevSeverity, string> = {
 // wording: FAULTED is the string the user will see in `zpool status`, in
 // TrueNAS, and in every forum answer they find — renaming it here would break
 // that thread. The note ("too many errors") rides in the tooltip.
-function VdevPill({ state, note }: { state: string; note: string | null }) {
+function VdevPill({ state, note, counters }: { state: string; note: string | null; counters: VdevCounters }) {
 	const severity = vdevSeverity(state);
 	return (
 		<span
 			style={{ fontSize: 10, color: 'var(--fg-3)', whiteSpace: 'nowrap' }}
-			title={note ? `zpool: ${state} — ${note}` : `zpool: ${state}`}
+			title={vdevTooltip({ state, note, ...counters })}
 			data-testid="vdev-pill"
 		>
 			zfs <b style={{ color: SEVERITY_COLOR[severity], fontWeight: 600 }}>{state}</b>
@@ -52,7 +52,13 @@ export interface TimelinePanelHeaderProps {
 	/** ZFS vdev state (#209). Null/absent/ONLINE renders nothing. */
 	vdevState?: string | null;
 	vdevNote?: string | null;
+	/** zpool's error counters for this drive; shown in the pill's tooltip. */
+	vdevRead?: number | null;
+	vdevWrite?: number | null;
+	vdevCksum?: number | null;
 }
+
+type VdevCounters = { read?: number | null; write?: number | null; cksum?: number | null };
 
 // Presentational panel header: status dot, device, pool chip, model · size, and
 // the asleep% / wakes / status stats. Pure props — the panel computes the stats.
@@ -66,6 +72,9 @@ export function TimelinePanelHeader({
 	wakes,
 	vdevState = null,
 	vdevNote = null,
+	vdevRead = null,
+	vdevWrite = null,
+	vdevCksum = null,
 }: TimelinePanelHeaderProps) {
 	const awake = isAwake(currentState);
 	const severity = vdevSeverity(vdevState);
@@ -106,7 +115,13 @@ export function TimelinePanelHeader({
 					<span style={{ fontSize: 10, color: 'var(--fg-3)' }}>
 						wakes <b style={{ color: wakes > 10 ? 'var(--warn)' : 'var(--fg-1)', fontWeight: 600 }}>{wakes}</b>
 					</span>
-					{showVdev && <VdevPill state={vdevState} note={vdevNote} />}
+					{showVdev && (
+						<VdevPill
+							state={vdevState}
+							note={vdevNote}
+							counters={{ read: vdevRead, write: vdevWrite, cksum: vdevCksum }}
+						/>
+					)}
 					<StatePill state={currentState} />
 				</div>
 			</div>

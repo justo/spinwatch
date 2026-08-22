@@ -635,10 +635,19 @@ export const migrations: Migration[] = [
 		// pool, a probe predating #209, or a pool whose status could not be
 		// read all arrive here, and none of them mean the drive is unhealthy.
 		// The UI treats '' exactly as it treats ONLINE.
+		//
+		// The counters are stored but never grade severity — that is decided on
+		// the state string alone. They are here to be shown next to it, because
+		// "FAULTED" answers what and "86 read errors" answers how bad.
 		up(db) {
 			for (const column of ['vdev_state', 'vdev_note']) {
 				if (!hasColumn(db, 'disks', column)) {
 					db.exec(`ALTER TABLE disks ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
+				}
+			}
+			for (const column of ['vdev_read', 'vdev_write', 'vdev_cksum']) {
+				if (!hasColumn(db, 'disks', column)) {
+					db.exec(`ALTER TABLE disks ADD COLUMN ${column} INTEGER NOT NULL DEFAULT 0`);
 				}
 			}
 		},

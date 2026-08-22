@@ -25,8 +25,11 @@ export function parentDevice(dev: string): string {
 	return dev.slice(0, i + 1);
 }
 
-// A drive's current ZFS state, keyed by whole-disk path.
-export type VdevReading = { state: string; note: string };
+// A drive's current ZFS state, keyed by whole-disk path. Counters ride along
+// with the state they belong to: they never decide severity (that is the state
+// string's job) but they are what turns "FAULTED" into "FAULTED, and here is how
+// much it has been failing".
+export type VdevReading = { state: string; note: string; read: number; write: number; cksum: number };
 
 // vdevReadingsByDisk flattens a /pools response into one reading per whole
 // disk. Pools from a probe predating #209 carry no vdev list and contribute
@@ -36,7 +39,13 @@ export function vdevReadingsByDisk(pools: PoolHealth[]): Map<string, VdevReading
 	for (const pool of pools) {
 		for (const v of pool.vdevs ?? []) {
 			if (!v.device) continue;
-			out.set(parentDevice(v.device), { state: (v.state || '').toUpperCase(), note: v.note ?? '' });
+			out.set(parentDevice(v.device), {
+				state: (v.state || '').toUpperCase(),
+				note: v.note ?? '',
+				read: v.read ?? 0,
+				write: v.write ?? 0,
+				cksum: v.cksum ?? 0,
+			});
 		}
 	}
 	return out;
@@ -51,12 +60,12 @@ export function vdevReadingsByDisk(pools: PoolHealth[]): Map<string, VdevReading
 export function applyVdevState(db: Database, readings: Map<string, VdevReading>): number {
 	if (readings.size === 0) return 0;
 	const stmt = db.prepare(`
-    UPDATE disks SET vdev_state = ?, vdev_note = ?
+    UPDATE disks SET vdev_state = ?, vdev_note = ?, vdev_read = ?, vdev_write = ?, vdev_cksum = ?
     WHERE id = (SELECT disk_id FROM pool_memberships WHERE device = ? AND left_at IS NULL)
   `);
 	let updated = 0;
 	for (const [device, reading] of readings) {
-		updated += stmt.run(reading.state, reading.note, device).changes;
+		updated += stmt.run(reading.state, reading.note, reading.read, reading.write, reading.cksum, device).changes;
 	}
 	return updated;
 }
