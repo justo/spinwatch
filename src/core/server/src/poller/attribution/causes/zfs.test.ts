@@ -40,6 +40,13 @@ describe('buildZfsAttributions', () => {
 		expect(attrs[0]?.confidence).toBe('low');
 	});
 
+	// #210 taught the probe rebuild, initialize and expand. A kind with no label
+	// entry used to reach the DB as process_name: undefined.
+	test('a kind with no label entry still names itself', () => {
+		const attrs = buildZfsAttributions([act('rebuild', -10)], WAKE, 'tank');
+		expect(attrs[0]?.process_name).toBe('ZFS rebuild');
+	});
+
 	test('multiple kinds produce one attribution each', () => {
 		const attrs = buildZfsAttributions([act('scrub', -10), act('resilver', -10)], WAKE, 'tank');
 		expect(attrs.map(a => a.process_name).sort()).toEqual(['ZFS resilver', 'ZFS scrub']);

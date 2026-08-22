@@ -238,6 +238,53 @@ export function containerIdentityLabel(c: ContainerIdentity): string | null {
 	return c.containerName || null;
 }
 
+// ── Timeline bars: process activity and ZFS maintenance (#210) ───────────────
+
+// What every bar on the process track has in common, whatever produced it.
+// Geometry (layout, clustering, lane packing) reads only these fields, so it
+// never has to branch on the kind of work a bar represents.
+export interface TimelineBarBase {
+	id: number;
+	pool: string;
+	startedAt: number; // epoch ms
+	endedAt: number | null; // epoch ms; null = still running
+	open: boolean;
+	wokeDisk?: boolean;
+}
+
+// ZFS maintenance rendered as a bar. Deliberately NOT a TimelineProcessEvent
+// with empty fields: maintenance has no pid, comm, cgroup, container or
+// dataset, and giving it a synthetic identity would mean minting an
+// attribution_identities row from facts nobody captured.
+export interface TimelineMaintenanceEvent extends TimelineBarBase {
+	kind: 'maintenance';
+	operation: string; // scrub | resilver | rebuild | trim | initialize | expand
+}
+
+// A bar on the process track, from either source. Discriminated on `kind`;
+// TimelineProcessEvent is treated as the default so existing data needs no
+// migration and no `kind` field on the wire.
+export type TimelineBar = TimelineProcessEvent | TimelineMaintenanceEvent;
+
+export function isMaintenanceBar(bar: TimelineBar): bar is TimelineMaintenanceEvent {
+	return (bar as TimelineMaintenanceEvent).kind === 'maintenance';
+}
+
+// Human label for a maintenance operation. Falls back to the raw string so an
+// operation added upstream still renders as itself rather than as "unknown".
+const MAINTENANCE_LABELS: Record<string, string> = {
+	scrub: 'scrub',
+	resilver: 'resilver',
+	rebuild: 'rebuild',
+	trim: 'trim',
+	initialize: 'initialize',
+	expand: 'expansion',
+};
+
+export function maintenanceLabel(operation: string): string {
+	return MAINTENANCE_LABELS[operation] ?? operation;
+}
+
 // ── ZFS vdev state (#209) ────────────────────────────────────────────────────
 
 // How loudly a drive's ZFS state should read in the UI.

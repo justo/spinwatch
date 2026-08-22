@@ -76,11 +76,18 @@ export const selectAlerts = (s: RootState): Alert[] =>
 // Identity detail panel selectors (#171)
 // ---------------------------------------------------------------------------
 
-export const selectSelectedIdentity = (s: RootState) => s.selectedIdentity;
+export const selectSelectedDetail = (s: RootState) => s.selectedDetail;
+
+// The selected *identity*, or null when the panel is showing something else.
+// Kept as its own selector so identity-only consumers (bar highlighting) do not
+// have to know that other detail kinds exist.
+export const selectSelectedIdentity = (s: RootState) =>
+	s.selectedDetail?.kind === 'identity' ? s.selectedDetail : null;
 
 // Just the id — the process track subscribes to this to paint the selected bar,
 // and must not re-render every time the sibling count changes.
-export const selectSelectedIdentityId = (s: RootState): number | null => s.selectedIdentity?.id ?? null;
+export const selectSelectedIdentityId = (s: RootState): number | null =>
+	s.selectedDetail?.kind === 'identity' ? s.selectedDetail.id : null;
 
 export const selectAlertCounts = (s: RootState): { total: number; unacked: number } => {
 	const list = Object.values(s.alerts);

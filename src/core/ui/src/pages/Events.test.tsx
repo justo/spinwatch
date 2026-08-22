@@ -61,7 +61,7 @@ describe('Events', () => {
 		await waitFor(() => expect(screen.getByText('middlewared')).toBeInTheDocument());
 		await userEvent.click(screen.getByText('middlewared'));
 
-		expect(useStore.getState().selectedIdentity).toEqual({ id: 42, siblingCount: 1 });
+		expect(useStore.getState().selectedDetail).toEqual({ kind: 'identity', id: 42, siblingCount: 1 });
 	});
 
 	test('opening the panel does not also collapse the row', async () => {
@@ -100,7 +100,7 @@ describe('Events', () => {
 		await waitFor(() => expect(screen.getByText('rclone')).toBeInTheDocument());
 		await userEvent.click(screen.getByText('rclone'));
 
-		expect(useStore.getState().selectedIdentity).toEqual({ id: 77, siblingCount: 1 });
+		expect(useStore.getState().selectedDetail).toEqual({ kind: 'identity', id: 77, siblingCount: 1 });
 	});
 
 	test('the enrichment hint stays a hint rather than growing', async () => {

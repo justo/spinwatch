@@ -22,6 +22,7 @@ import { buildTxgAttributions } from './attribution/causes/txg';
 import { buildJournalAttributions } from './attribution/causes/journal';
 import { startSampler, readContinuousConfig, type SamplerHandle } from './sampler';
 import { applyVdevState, vdevReadingsByDisk } from './vdevState';
+import { recordMaintenance, closeDanglingMaintenance } from './maintenance';
 import { runAlertRules } from './alerts/engine';
 import { createAttributionHealth, type AttributionHealth } from './attribution-health';
 import { matchSpec, resolveTier } from '@spinwatch/hdddb';
@@ -220,6 +221,16 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				if (finalized > 0) log.info('finalized dangling io_sessions on restart', { count: finalized });
 			} catch (e) {
 				log.warn('io_sessions reconcile failed', { err: errString(e) });
+			}
+
+			// The same crash-safety problem for maintenance spans (#210): a scrub
+			// running when the process died would otherwise stay open forever and
+			// paint across the whole outage.
+			try {
+				const closed = closeDanglingMaintenance(opts.db);
+				if (closed > 0) log.info('closed dangling maintenance spans on restart', { count: closed });
+			} catch (e) {
+				log.warn('maintenance reconcile failed', { err: errString(e) });
 			}
 
 			// Continuous IO attribution runs on its own cadence beside the poll loop,
@@ -457,6 +468,34 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 	};
 
+	// recordMaintenanceForPools asks the probe which maintenance tasks are
+	// running on each pool and folds the answer into spans. Best-effort per
+	// pool: one unreadable pool must not cost the others their spans.
+	const recordMaintenanceForPools = async (poolNames: string[], windowSeconds: number) => {
+		const nowUnix = Math.floor(Date.now() / 1000);
+		for (const pool of poolNames) {
+			try {
+				const activities = await opts.probe.zfsActivity(nowUnix, Math.max(windowSeconds, 60), pool, ac.signal);
+				// Newest sighting per kind, from the sample's own timestamp. The probe
+				// answers with everything in a window either side of the instant asked
+				// about, so "there is a sample" is not "it is running right now" — the
+				// newest one is as close as this gets, and it is what a span's end is
+				// eventually written from.
+				const seen = new Map<string, number>();
+				for (const a of activities) {
+					const at = Math.floor(new Date(a.at).getTime() / 1000);
+					if (!Number.isFinite(at)) continue;
+					seen.set(a.kind, Math.max(seen.get(a.kind) ?? at, at));
+				}
+				recordMaintenance(opts.db, pool, seen);
+			} catch (e) {
+				if (!ac.signal.aborted) {
+					log.warn('maintenance sampling failed for pool', { pool, err: errString(e) });
+				}
+			}
+		}
+	};
+
 	const tick = async () => {
 		if (stopped) return;
 		const cfg = readConfig(opts.db);
@@ -558,6 +597,16 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 						),
 					),
 				);
+
+			// ZFS maintenance as spans (#210). Sampled here rather than in the
+			// continuous sampler, which is gated behind
+			// continuous_attribution_enabled (default off) — a six-hour scrub with
+			// no explanation is exactly what a default install should not have.
+			// One /zfs/activity call per pool per tick is cheap.
+			await recordMaintenanceForPools(
+				pools.map(p => p.name),
+				cfg.pollIntervalSeconds,
+			);
 		} catch (e) {
 			if (!ac.signal.aborted && !poolsFetchWarned) {
 				poolsFetchWarned = true;

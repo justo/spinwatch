@@ -21,14 +21,41 @@ export type IdentitySelection = {
 	siblingCount: number;
 };
 
+// What a maintenance bar opens (#210). Carried whole rather than by id: unlike
+// an identity there is nothing further to fetch — the span is the entire fact,
+// and a round trip to re-read four columns would be ceremony.
+export type MaintenanceSelection = {
+	pool: string;
+	operation: string;
+	startedAt: number;
+	endedAt: number | null;
+	/**
+	 * Whether this run is what spun the pool up. Carried on the selection like
+	 * everything else here: the bar already knows, and re-deriving it would mean
+	 * a round trip to re-read one boolean.
+	 */
+	wokeDisk: boolean;
+};
+
+// The detail panel renders one of several bodies. The panel *shell* — focus
+// return, Escape, open/close, the drawer chrome — is identical for all of them,
+// so the discriminator lives here and only the body switches. Adding a third
+// kind (a multi-identity cluster is the obvious next one) means one variant
+// here and one body component, not another panel.
+export type DetailSelection =
+	| ({ kind: 'identity' } & IdentitySelection)
+	| ({ kind: 'maintenance' } & MaintenanceSelection);
+
 export type IdentitySlice = {
-	selectedIdentity: IdentitySelection | null;
+	selectedDetail: DetailSelection | null;
 	openIdentity: (id: number, opts?: { siblingCount?: number }) => void;
+	openMaintenance: (sel: MaintenanceSelection) => void;
 	closeIdentity: () => void;
 };
 
 export const createIdentitySlice: StateCreator<IdentitySlice, [], [], IdentitySlice> = set => ({
-	selectedIdentity: null,
-	openIdentity: (id, opts) => set({ selectedIdentity: { id, siblingCount: opts?.siblingCount ?? 1 } }),
-	closeIdentity: () => set({ selectedIdentity: null }),
+	selectedDetail: null,
+	openIdentity: (id, opts) => set({ selectedDetail: { kind: 'identity', id, siblingCount: opts?.siblingCount ?? 1 } }),
+	openMaintenance: sel => set({ selectedDetail: { kind: 'maintenance', ...sel } }),
+	closeIdentity: () => set({ selectedDetail: null }),
 });

@@ -652,6 +652,44 @@ export const migrations: Migration[] = [
 			}
 		},
 	},
+	{
+		id: 25,
+		name: 'maintenance_spans (issue #210)',
+		// 24 is skipped: it belongs to the vdev-state branch (#209), still open.
+		// Ids are claimed, never reused — two migrations sharing one id means the
+		// second is skipped forever on any DB that already applied the first.
+		//
+		// ZFS maintenance keeps drives spinning for hours with nothing to show
+		// for it: scrub and resilver have no PID and touch no files, so fanotify
+		// never sees them and io_sessions can never hold them.
+		//
+		// Its own table rather than a synthetic io_session: maintenance has no
+		// process identity, and forcing one would mean minting a fake
+		// attribution_identities row — polluting a model built entirely from
+		// captured /proc facts. The two are merged for rendering, not storage.
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS maintenance_spans (
+          id           INTEGER PRIMARY KEY AUTOINCREMENT,
+          pool         TEXT    NOT NULL,
+          kind         TEXT    NOT NULL,
+          started_at   INTEGER NOT NULL,
+          ended_at     INTEGER,
+          last_seen_at INTEGER NOT NULL
+        )
+      `);
+			// One open span per (pool, kind) is the invariant the recorder relies
+			// on to decide between "extend" and "open a new one".
+			db.exec(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_maintenance_open
+          ON maintenance_spans (pool, kind) WHERE ended_at IS NULL
+      `);
+			db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_maintenance_window
+          ON maintenance_spans (started_at, ended_at)
+      `);
+		},
+	},
 ];
 
 // backfillIdentities maps pre-existing attribution rows onto identity rows.

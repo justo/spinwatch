@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { containerIdentityLabel, type TimelineProcessEvent } from '@spinwatch/shared';
+import {
+	containerIdentityLabel,
+	isMaintenanceBar,
+	maintenanceLabel,
+	type TimelineBar,
+	type TimelineProcessEvent,
+} from '@spinwatch/shared';
 import {
 	layoutProcessBars,
 	processLaneCount,
@@ -61,7 +67,7 @@ function ContainerIcon() {
 // registry has no clock at sizing time and falls back to wall-clock (the lane cap
 // keeps the difference from moving the answer, and reading it here rather than in
 // a render body keeps the panel's render pure).
-export function processTrackHeight(data: TimelineProcessEvent[], now = Date.now()): number {
+export function processTrackHeight(data: TimelineBar[], now = Date.now()): number {
 	const lanes = processLaneCount(data, now);
 	return lanes * PROCESS_LANE_H + (lanes - 1) * PROCESS_LANE_GAP;
 }
@@ -79,14 +85,7 @@ interface Tip {
 // power track can spotlight it) and click (→ app-level emit). Panel gestures live
 // on the container, so a press on empty track space still pans (design §2.3). The
 // tooltip is portalled to <body> so the track row's pan-clip can't eat it.
-export function ProcessActivityTrack({
-	data,
-	scale,
-	window,
-	now,
-	panelId,
-	trackId,
-}: TrackRenderProps<TimelineProcessEvent[]>) {
+export function ProcessActivityTrack({ data, scale, window, now, panelId, trackId }: TrackRenderProps<TimelineBar[]>) {
 	const { bars } = useMemo(
 		() => layoutProcessBars(data, window, scale, now, { maxLanes: MAX_PROCESS_LANES }),
 		[data, window, scale, now],
@@ -107,7 +106,11 @@ export function ProcessActivityTrack({
 			const r = target.getBoundingClientRect();
 			// Spotlighting the power track is a single-session affair; a cluster spans
 			// too much time for the scrim to mean anything.
-			setHovered(bar.items.length === 1 ? bar.items[0] : null);
+			// Spotlighting the power track only makes sense for a single process
+			// session — a cluster spans too much time, and maintenance is pool-wide
+			// rather than something one drive did.
+			const only = bar.items.length === 1 ? bar.items[0] : null;
+			setHovered(only && !isMaintenanceBar(only) ? only : null);
 			// Keep the tooltip on screen — a bar near the right edge (or any bar on a
 			// phone) would otherwise open past the viewport.
 			const maxLeft = document.documentElement.clientWidth - TIP_W - TIP_MARGIN;
@@ -146,18 +149,26 @@ export function ProcessActivityTrack({
 				// every run of that process in the window at once. That is the more
 				// useful reading — "here is everywhere this thing touched the pool" —
 				// and it costs nothing over highlighting the single bar clicked.
-				const barIdentity = identityFromDatum(cluster ? bar.items : bar.items[0]);
+				const first = bar.items[0]!;
+				const maint = isMaintenanceBar(first);
+				const label = maint ? maintenanceLabel(first.operation) : null;
+				const barIdentity = maint ? null : identityFromDatum(cluster ? bar.items : bar.items[0]);
 				const selected = selectedIdentity !== null && barIdentity === selectedIdentity;
 				return (
 					<div
 						key={bar.key}
 						data-testid="process-bar"
-						data-process={cluster ? undefined : bar.items[0].process}
+						data-process={cluster || maint ? undefined : (first as TimelineProcessEvent).process}
+						data-maintenance={maint ? (first as { operation: string }).operation : undefined}
 						data-cluster={cluster ? bar.items.length : undefined}
 						data-woke={bar.woke ? '' : undefined}
 						data-selected={selected ? '' : undefined}
 						title={
-							(cluster ? `${bar.items.length} sessions` : processLabel(bar.items[0].process, bar.items[0].rawProcess)) +
+							(maint
+								? `ZFS ${label}`
+								: cluster
+									? `${bar.items.length} sessions`
+									: processLabel((first as TimelineProcessEvent).process, (first as TimelineProcessEvent).rawProcess)) +
 							(bar.woke ? ' · woke disk' : '')
 						}
 						onPointerEnter={onEnter(bar)}
@@ -178,13 +189,25 @@ export function ProcessActivityTrack({
 							// Orange marks the run that spun the pool up. It is the same bar,
 							// recoloured — the wake belongs to a process's IO, so it is said
 							// once, on that process's pill, not again as a separate mark.
-							backgroundColor: bar.woke
+							// Maintenance is a solid green, distinct from every process colour:
+							// it shares the lane so the "what kept my disk awake" question has
+							// one answer list, but it is not a process and must not read as
+							// one. Green survives the `woke` recolouring: a resilver that spun
+							// the pool up is still a resilver, and losing that would trade the
+							// rarer fact for the commoner one. The wake is not dropped — it
+							// moves to the rim, which is orange for any woken bar whatever
+							// filled it, and to the tooltip's WOKE DISK header.
+							backgroundColor: maint
 								? bar.open
-									? 'var(--tier-wake)'
-									: 'var(--tier-wake-dim)'
-								: bar.open
-									? 'var(--accent)'
-									: 'var(--accent-dim)',
+									? 'var(--ok)'
+									: 'var(--ok-2)'
+								: bar.woke
+									? bar.open
+										? 'var(--tier-wake)'
+										: 'var(--tier-wake-dim)'
+									: bar.open
+										? 'var(--accent)'
+										: 'var(--accent-dim)',
 							backgroundImage: cluster ? SHADE_HATCH : undefined,
 							// A hairline rim, one step brighter than the fill: enough to give a
 							// pill an edge against the panel ink and to keep two bars a couple of
@@ -251,6 +274,8 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 	const end = bar.endedAt ?? now;
 	const summary = useMemo(() => (cluster ? summarizeCluster(bar.items) : null), [cluster, bar.items]);
 	const single = cluster ? null : bar.items[0];
+	const singleMaint = single && isMaintenanceBar(single) ? single : null;
+	const singleProc = single && !isMaintenanceBar(single) ? (single as TimelineProcessEvent) : null;
 
 	return (
 		<div
@@ -308,30 +333,30 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 				</>
 			) : (
 				<>
-					<div style={{ color: 'var(--accent)', fontWeight: 600 }}>
-						{single?.process}
-						{single?.rawProcess && (
-							<span style={{ color: 'var(--fg-3)', fontWeight: 400 }}> ({single.rawProcess})</span>
+					<div style={{ color: singleMaint ? 'var(--ok)' : 'var(--accent)', fontWeight: 600 }}>
+						{singleMaint ? `ZFS ${maintenanceLabel(singleMaint.operation)}` : singleProc?.process}
+						{singleProc?.rawProcess && (
+							<span style={{ color: 'var(--fg-3)', fontWeight: 400 }}> ({singleProc.rawProcess})</span>
 						)}
 					</div>
-					{single && containerIdentityLabel(single) && (
+					{singleProc && containerIdentityLabel(singleProc) && (
 						<div style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--fg-2)' }}>
 							<ContainerIcon />
 							{/* The compose identity when there is one, else the raw container
 							    name; the full name stays on hover either way (#172). */}
 							<span
-								title={single.containerName ?? undefined}
+								title={singleProc.containerName ?? undefined}
 								style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
 							>
-								{containerIdentityLabel(single)}
+								{containerIdentityLabel(singleProc)}
 							</span>
 						</div>
 					)}
-					{single?.dataset && (
+					{singleProc?.dataset && (
 						<div style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--fg-3)' }}>
 							dataset
 							<span style={{ color: 'var(--fg-1)', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-								{single.dataset}
+								{singleProc.dataset}
 							</span>
 						</div>
 					)}
