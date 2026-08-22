@@ -75,9 +75,16 @@ type Drive struct {
 }
 
 // Pool is the response element for GET /pools.
+//
+// Health is the pool's own `state:` line. The vdev list is what lets a consumer
+// name the drive in trouble, and what makes a pool that reads ONLINE while a
+// member rebuilds distinguishable from one that is genuinely fine (#209).
 type Pool struct {
-	Name   string `json:"name"`
-	Health string `json:"health"`
+	Name       string     `json:"name"`
+	Health     string     `json:"health"`
+	StatusText string     `json:"status_text,omitempty"`
+	ErrorsText string     `json:"errors_text,omitempty"`
+	Vdevs      []zfs.Vdev `json:"vdevs"`
 }
 
 // Server serves the probe HTTP API over a Unix socket.
@@ -94,7 +101,7 @@ type Server struct {
 	standbyFn     drives.StandbyFn
 	poolsFn       func() map[string]string
 	poolNamesFn   func() []string
-	poolHealthFn  func(pool string) (string, error)
+	poolStatusFn  func(pool string) (zfs.PoolStatus, error)
 	rotationalFn  func(string) bool // injectable; defaults to isRotational
 	apiKey        string
 	debugPort     string
@@ -138,7 +145,7 @@ func New(
 	standbyFn drives.StandbyFn,
 	poolsFn func() map[string]string,
 	poolNamesFn func() []string,
-	poolHealthFn func(pool string) (string, error),
+	poolStatusFn func(pool string) (zfs.PoolStatus, error),
 	apiKey string,
 	debugPort string,
 	logLevel *slog.LevelVar,
@@ -161,7 +168,7 @@ func New(
 		standbyFn:     standbyFn,
 		poolsFn:       poolsFn,
 		poolNamesFn:   poolNamesFn,
-		poolHealthFn:  poolHealthFn,
+		poolStatusFn:  poolStatusFn,
 		rotationalFn:  isRotational,
 		apiKey:        apiKey,
 		debugPort:     debugPort,
@@ -368,9 +375,9 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 // response, mirroring how /drives skips unreadable devices.
 func (s *Server) handlePools(w http.ResponseWriter, r *http.Request) {
 	poolList := []Pool{}
-	if s.poolNamesFn != nil && s.poolHealthFn != nil {
+	if s.poolNamesFn != nil && s.poolStatusFn != nil {
 		for _, name := range s.poolNamesFn() {
-			health, err := s.poolHealthFn(name)
+			st, err := s.poolStatusFn(name)
 			if err != nil {
 				// Warn, not Debug: an omitted pool looks identical to a pool
 				// that no longer exists, which is exactly what the web
@@ -380,7 +387,13 @@ func (s *Server) handlePools(w http.ResponseWriter, r *http.Request) {
 					"pool", name, "err", err)
 				continue
 			}
-			poolList = append(poolList, Pool{Name: name, Health: health})
+			poolList = append(poolList, Pool{
+				Name:       st.Name,
+				Health:     st.Health,
+				StatusText: st.StatusText,
+				ErrorsText: st.ErrorsText,
+				Vdevs:      st.Vdevs,
+			})
 		}
 	}
 

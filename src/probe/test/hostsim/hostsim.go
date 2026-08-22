@@ -180,6 +180,9 @@ const KnownPool = "tank"
 // zfsScript stubs both zfs and zpool: `version` prints the two-line banner,
 // `mount -j` prints an empty dataset table, `status` answers only for
 // KnownPool, and anything else exits non-zero on the target's own terms.
+//
+// The status output carries a full config block so the integration path
+// exercises the real vdev parser (#209) rather than just the `state:` line.
 func zfsScript(argvLog, version string) string {
 	return fmt.Sprintf(`#!/bin/sh
 echo "$(basename "$0") $*" >> %q
@@ -192,13 +195,25 @@ case "$1" in
     echo '{"output_version":{"command":"zfs mount","vers_major":0,"vers_minor":1},"datasets":{}}'
     ;;
   status)
-    # `+"`zpool status -t <pool>`"+` — the pool name is the third argument.
-    if [ "$3" != "%s" ]; then
-      echo "cannot open '$3': no such pool" >&2
+    # `+"`zpool status -LP -t <pool>`"+` — the pool is the last argument, read
+    # positionally so adding a flag does not silently break the stub.
+    for pool_arg; do :; done
+    if [ "$pool_arg" != "%s" ]; then
+      echo "cannot open '$pool_arg': no such pool" >&2
       exit 1
     fi
-    echo "  pool: $3"
+    echo "  pool: $pool_arg"
     echo " state: ONLINE"
+    echo "  scan: scrub repaired 0B in 00:12:04 with 0 errors on Sun Aug 10 04:11:05 2026"
+    echo "config:"
+    echo ""
+    echo "	NAME           STATE     READ WRITE CKSUM"
+    echo "	$pool_arg      ONLINE       0     0     0"
+    echo "	  mirror-0     ONLINE       0     0     0"
+    echo "	    /dev/sda1  ONLINE       0     0     0"
+    echo "	    /dev/sdb1  ONLINE       0     0     0"
+    echo ""
+    echo "errors: No known data errors"
     ;;
   *)
     echo "cannot open '$*': no such pool" >&2

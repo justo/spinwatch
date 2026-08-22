@@ -198,7 +198,7 @@ func TestArgvContract(t *testing.T) {
 		{
 			name: "zpool status (host)",
 			cmd:  zpoolStatusCmd(context.Background(), "tank"),
-			want: []string{"nsenter", "--target", "1", "--mount", "--", "zpool", "status", "-t", "tank"},
+			want: []string{"nsenter", "--target", "1", "--mount", "--", "zpool", "status", "-LP", "-t", "tank"},
 		},
 		{
 			name: "journalctl window (host)",

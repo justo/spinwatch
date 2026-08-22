@@ -4,7 +4,7 @@
 // because they read the registry's `asleep` flag rather than naming states.
 // Colours are ported from the design exploration's panel-data.jsx STATES ramp.
 import { POWER_STATE_BY_KEY, UNKNOWN_STATE, isUnreadable } from '@spinwatch/shared';
-import type { TimelinePowerState, TimelineSegment } from '@spinwatch/shared';
+import type { TimelinePowerState, TimelineSegment, VdevSeverity } from '@spinwatch/shared';
 import type { TimeWindow } from '../lib/timeWindow';
 import { hatchUrl } from '../lib/hatch';
 
@@ -31,8 +31,51 @@ const STATE_STYLES: Record<string, StateStyle> = {
 	unknown: { fill: '#151E30', text: '#6E84B0' },
 };
 
-export function paletteFor(state: TimelinePowerState): StateStyle {
-	return STATE_STYLES[state] ?? FALLBACK_STYLE;
+// Tinted ramps for a drive ZFS is unhappy about (#209).
+//
+// The point is to keep *both* readings legible at once. Lightness still encodes
+// power state — active is bright, sleep is dark, in the same order and roughly
+// the same steps — while hue carries how bad the drive is. A viewer can still
+// see when the drive was spinning; the colour tells them it should not be
+// trusted while it did.
+//
+// Hand-picked per state rather than computed from the normal ramp. A single
+// blend ratio that reads well against bright cyan turns to mud against the near
+// black of `sleep`, so each step is chosen against its own background.
+//
+// `unknown` is deliberately identical across all three ramps: it means "we were
+// not watching", so tinting it would claim knowledge we do not have. `unreadable`
+// (#204) is tinted, because there we *were* watching and the drive would not
+// answer — which is worth correlating with a vdev that ZFS has faulted.
+const WARNING_STYLES: Record<string, StateStyle> = {
+	active: { fill: '#FFC56B', text: '#FFD79A' },
+	idle: { fill: '#C08A3E', text: '#F0C489' },
+	standby: { fill: '#8A6A42', text: '#D8B183' },
+	sleep: { fill: '#4A3520', text: '#C09763' },
+	unreadable: { fill: '#5A4A28', text: '#E0C68F' },
+	unknown: { fill: '#151E30', text: '#6E84B0' },
+};
+
+const CRITICAL_STYLES: Record<string, StateStyle> = {
+	active: { fill: '#FF8A8A', text: '#FFB0B0' },
+	idle: { fill: '#C25A5A', text: '#F09595' },
+	standby: { fill: '#8E4444', text: '#DC8A8A' },
+	sleep: { fill: '#4A1F1F', text: '#C46A6A' },
+	unreadable: { fill: '#4E3630', text: '#D9A196' },
+	unknown: { fill: '#151E30', text: '#6E84B0' },
+};
+
+const RAMPS: Record<VdevSeverity, Record<string, StateStyle>> = {
+	normal: STATE_STYLES,
+	warning: WARNING_STYLES,
+	critical: CRITICAL_STYLES,
+};
+
+// paletteFor resolves a power state to its fill and text colours, tinted by how
+// the drive's ZFS vdev state grades. Severity defaults to `normal`, so every
+// existing caller keeps the untinted ramp without changing.
+export function paletteFor(state: TimelinePowerState, severity: VdevSeverity = 'normal'): StateStyle {
+	return (RAMPS[severity] ?? STATE_STYLES)[state] ?? FALLBACK_STYLE;
 }
 
 // Cyan hairline hatch over deep navy — the "no monitoring data" fill.

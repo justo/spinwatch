@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { UNKNOWN_STATE } from '@spinwatch/shared';
-import type { TimelinePowerState } from '@spinwatch/shared';
+import { UNKNOWN_STATE, vdevSeverity } from '@spinwatch/shared';
+import type { TimelinePowerState, VdevSeverity } from '@spinwatch/shared';
 import { useStore, selectHistory, selectTracks, selectView, type RootState } from '../../store';
 import { makeScale, presetWindow, overscanWindow, type TimeScale, type TimeWindow } from './lib/timeWindow';
 import { windowStats } from './tracks/powerStatePalette';
@@ -28,6 +28,14 @@ export interface DriveTimelinePanelProps {
 	pool: string;
 	model?: string | null;
 	size?: string | null;
+	/** ZFS vdev state for this drive, e.g. FAULTED (#209). Absent = no reading. */
+	vdevState?: string | null;
+	/** zpool's free-text reason, e.g. "too many errors". */
+	vdevNote?: string | null;
+	/** zpool's error counters, shown in the state pill's tooltip. */
+	vdevRead?: number | null;
+	vdevWrite?: number | null;
+	vdevCksum?: number | null;
 	/** Shared view-state key; panels in the same group mirror zoom/scroll/hover. */
 	group: string;
 	now: number; // epoch ms
@@ -73,6 +81,7 @@ function TrackLabel({ def, ctx }: { def: TrackDefinition; ctx: TrackSelectCtx })
 function TrackContentRow({
 	def,
 	ctx,
+	severity,
 	scale,
 	window,
 	now,
@@ -81,6 +90,7 @@ function TrackContentRow({
 }: {
 	def: TrackDefinition;
 	ctx: TrackSelectCtx;
+	severity: VdevSeverity;
 	scale: TimeScale;
 	window: TimeWindow;
 	now: number;
@@ -112,6 +122,7 @@ function TrackContentRow({
 					panelId={ctx.serial}
 					trackId={def.id}
 					group={group}
+					severity={severity}
 				/>
 			</div>
 		</div>
@@ -140,10 +151,18 @@ export function DriveTimelinePanel({
 	pool,
 	model = null,
 	size = null,
+	vdevState = null,
+	vdevNote = null,
+	vdevRead = null,
+	vdevWrite = null,
+	vdevCksum = null,
 	group,
 	now,
 	activePreset = '24h',
 }: DriveTimelinePanelProps) {
+	// How loudly this drive's ZFS state should read. Derived once and threaded
+	// to the header and every track, so the panel speaks with one voice (#209).
+	const severity = vdevSeverity(vdevState);
 	const history = useStore(selectHistory(serial));
 	const tracks = useStore(selectTracks);
 	const setView = useStore(s => s.setView);
@@ -332,6 +351,11 @@ export function DriveTimelinePanel({
 				currentState={currentState}
 				asleepPct={stats.asleepPct}
 				wakes={stats.wakes}
+				vdevState={vdevState}
+				vdevNote={vdevNote}
+				vdevRead={vdevRead}
+				vdevWrite={vdevWrite}
+				vdevCksum={vdevCksum}
 			/>
 			<TimelineToolbar
 				showSparkline={tracks.showSparkline}
@@ -384,6 +408,7 @@ export function DriveTimelinePanel({
 											now={now}
 											group={group}
 											offsetPx={offsetPx}
+											severity={severity}
 										/>
 									))}
 								</div>

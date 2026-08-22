@@ -623,6 +623,35 @@ export const migrations: Migration[] = [
 			}
 		},
 	},
+	{
+		id: 24,
+		name: 'vdev state on disks (issue #209)',
+		// What ZFS thinks of each drive, so the UI can show a faulted member
+		// instead of a healthy-looking timeline. Kept on `disks` beside
+		// `last_seen_at` because it is the same kind of value: the probe's
+		// current reading, overwritten every tick, not history.
+		//
+		// Empty string rather than NULL for "no reading yet" — a drive with no
+		// pool, a probe predating #209, or a pool whose status could not be
+		// read all arrive here, and none of them mean the drive is unhealthy.
+		// The UI treats '' exactly as it treats ONLINE.
+		//
+		// The counters are stored but never grade severity — that is decided on
+		// the state string alone. They are here to be shown next to it, because
+		// "FAULTED" answers what and "86 read errors" answers how bad.
+		up(db) {
+			for (const column of ['vdev_state', 'vdev_note']) {
+				if (!hasColumn(db, 'disks', column)) {
+					db.exec(`ALTER TABLE disks ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
+				}
+			}
+			for (const column of ['vdev_read', 'vdev_write', 'vdev_cksum']) {
+				if (!hasColumn(db, 'disks', column)) {
+					db.exec(`ALTER TABLE disks ADD COLUMN ${column} INTEGER NOT NULL DEFAULT 0`);
+				}
+			}
+		},
+	},
 ];
 
 // backfillIdentities maps pre-existing attribution rows onto identity rows.

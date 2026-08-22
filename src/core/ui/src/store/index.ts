@@ -22,6 +22,10 @@ export const useStore = create<RootState>()((...a) => ({
 
 export const selectDrives = (s: RootState): Disk[] => Object.values(s.drives);
 
+// Pool-level ZFS state by name (#209). Returns the stored map itself rather than
+// deriving one, so subscribers do not re-render on every store commit.
+export const selectPoolStatus = (s: RootState) => s.poolStatus;
+
 export const selectDriveById =
 	(id: number) =>
 	(s: RootState): Disk | undefined =>

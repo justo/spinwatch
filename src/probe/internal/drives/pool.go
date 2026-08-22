@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -205,7 +206,26 @@ func parseBlkidOutput(out []byte) map[string]string {
 	return result
 }
 
+// nvmeNamespace matches an NVMe namespace with an optional partition suffix.
+// The namespace itself ends in digits, so it cannot be told from a partition by
+// shape alone — see parentDevice.
+var nvmeNamespace = regexp.MustCompile(`^(.*nvme\d+n\d+)(?:p\d+)?$`)
+
+// parentDevice maps a partition path to its whole disk: /dev/sda1 → /dev/sda,
+// /dev/nvme0n1p2 → /dev/nvme0n1. A path that is already a whole disk is
+// returned unchanged.
+//
+// NVMe is handled explicitly because a namespace ends in digits without being a
+// partition: /dev/nvme0n1 IS the disk, and stripping its trailing digits yields
+// /dev/nvme0n, which does not exist. That mattered little while this only saw
+// blkid output for rotational members, but the same mapping now joins zpool
+// vdevs to drives (#209), so the two callers must agree.
+//
+// Kept in step with parentDevice in src/core/server/src/poller/vdevState.ts.
 func parentDevice(dev string) string {
+	if m := nvmeNamespace.FindStringSubmatch(dev); m != nil {
+		return m[1]
+	}
 	i := len(dev) - 1
 	for i >= 0 && dev[i] >= '0' && dev[i] <= '9' {
 		i--
@@ -213,6 +233,8 @@ func parentDevice(dev string) string {
 	if i >= len(dev)-1 {
 		return dev
 	}
+	// mmcblk0p1, md0p1, loop0p1: a `p` after a digit separates the partition
+	// number. Without this they strip to /dev/mmcblk0p, which exists nowhere.
 	if dev[i] == 'p' && i > 0 && dev[i-1] >= '0' && dev[i-1] <= '9' {
 		return dev[:i]
 	}

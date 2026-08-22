@@ -6,7 +6,7 @@ import { createTimelineSlice, type TimelineSlice } from './timelineSlice';
 import { api } from '../api';
 import type { Disk } from '../api';
 
-vi.mock('../api', () => ({ api: { getDisks: vi.fn() } }));
+vi.mock('../api', () => ({ api: { getDisks: vi.fn(), getPools: vi.fn() } }));
 
 type TestState = DrivesSlice & ConnectionSlice & TimelineSlice;
 
@@ -90,10 +90,37 @@ describe('drivesSlice', () => {
 	test('loadDrives() — mocked api.getDisks populates drives', async () => {
 		const testDisk = minimalDisk({ id: 42, device: '/dev/sdd' });
 		vi.mocked(api.getDisks).mockResolvedValueOnce([testDisk]);
+		vi.mocked(api.getPools).mockResolvedValueOnce([]);
 
 		await store.getState().loadDrives();
 
 		const { drives } = store.getState();
 		expect(drives[42]).toEqual(testDisk);
+	});
+
+	// Pool state (#209) arrives on the same load, keyed by name so a panel can
+	// find its own without scanning.
+	test('loadDrives() keys pool status by pool name', async () => {
+		vi.mocked(api.getDisks).mockResolvedValueOnce([]);
+		vi.mocked(api.getPools).mockResolvedValueOnce([
+			{ name: 'tank', health: 'DEGRADED', status_text: 'faulted', errors_text: '' },
+		]);
+
+		await store.getState().loadDrives();
+
+		expect(store.getState().poolStatus.tank?.health).toBe('DEGRADED');
+	});
+
+	// A probe predating #209 has no /pools to answer with. Losing pool state must
+	// never cost the page its drives — the whole app is the drive list.
+	test('loadDrives() still populates drives when pool status fails', async () => {
+		const testDisk = minimalDisk({ id: 7, device: '/dev/sde' });
+		vi.mocked(api.getDisks).mockResolvedValueOnce([testDisk]);
+		vi.mocked(api.getPools).mockRejectedValueOnce(new Error('404'));
+
+		await store.getState().loadDrives();
+
+		expect(store.getState().drives[7]).toEqual(testDisk);
+		expect(store.getState().poolStatus).toEqual({});
 	});
 });
