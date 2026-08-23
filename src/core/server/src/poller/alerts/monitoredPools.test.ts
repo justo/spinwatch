@@ -10,10 +10,10 @@ describe('monitoredPools', () => {
 	test('includes pools with an active rotational member', () => {
 		const db = openMemoryDb();
 		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'S-A' });
-		registerDisk(db, { device: '/dev/sdb', pool: 'bulkpool', serial: 'S-B' });
+		registerDisk(db, { device: '/dev/sdb', pool: 'pool2', serial: 'S-B' });
 		const pools = monitoredPools(db);
 		expect(pools.has('tank')).toBe(true);
-		expect(pools.has('bulkpool')).toBe(true);
+		expect(pools.has('pool2')).toBe(true);
 		expect(pools.size).toBe(2);
 	});
 

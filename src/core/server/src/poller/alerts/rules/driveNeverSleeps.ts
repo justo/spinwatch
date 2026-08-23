@@ -18,14 +18,14 @@ import { probeIsRecording } from './probeUnreachable';
 //
 // Reporting granularity: a ZFS pool only spins down when *every* member does,
 // so when all of a pool's active members share a verdict the alert is raised
-// once for the pool ("bulkpool has not slept in 3 days") instead of once per
+// once for the pool ("pool2 has not slept in 3 days") instead of once per
 // disk. A partial subset falls back to per-disk drafts; pool-less allowlist
 // devices are always per-disk.
 //
-// Advisory tone: warn, never critical. #75's probe-side config reads will later
-// upgrade the detail from outcome ("won't sleep") to cause ("APM 254"). Scoped
-// to monitored (rotational) pools; skipped without ≥50% observation coverage;
-// suppressed on stale probe contact.
+// Advisory tone: warn, never critical. Reporting the outcome ("won't sleep") is
+// as far as this rule goes; naming the cause ("APM 254") needs the power-config
+// reads in #17, surfaced by #220. Scoped to monitored (rotational) pools;
+// skipped without ≥50% observation coverage; suppressed on stale probe contact.
 const NEVER_WINDOW_SECONDS = 3 * 86_400;
 const LOOKBACK_BEFORE_BOOT_SECONDS = 14 * 86_400;
 const MIN_SLEEPS_BEFORE_BOOT = 3;

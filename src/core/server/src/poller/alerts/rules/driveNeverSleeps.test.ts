@@ -47,13 +47,13 @@ describe('driveNeverSleepsRule', () => {
 	test('all members of a pool affected → a single combined pool alert', () => {
 		const db = openMemoryDb();
 		coverage(db);
-		neverSleeps(db, '/dev/sda', 'bulkpool');
-		neverSleeps(db, '/dev/sdb', 'bulkpool');
-		neverSleeps(db, '/dev/sdc', 'bulkpool');
+		neverSleeps(db, '/dev/sda', 'pool2');
+		neverSleeps(db, '/dev/sdb', 'pool2');
+		neverSleeps(db, '/dev/sdc', 'pool2');
 
 		const drafts = driveNeverSleepsRule.evaluate(ctx(db));
 		expect(drafts).toHaveLength(1);
-		expect(drafts[0]!.key).toBe('pool:bulkpool');
+		expect(drafts[0]!.key).toBe('pool:pool2');
 		expect((drafts[0]!.context as { scope: string }).scope).toBe('pool');
 	});
 
