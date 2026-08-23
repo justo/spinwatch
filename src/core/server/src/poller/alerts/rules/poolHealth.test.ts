@@ -42,8 +42,8 @@ describe('poolHealthRule', () => {
 	});
 
 	test('ignores non-monitored (SSD) pools even when they report DEGRADED', () => {
-		// `orpheus` is in the probe's health snapshot but has no rotational member.
-		const drafts = poolHealthRule.evaluate(ctx({ pool_health: '{"tank":"ONLINE","orpheus":"DEGRADED"}' }));
+		// `pool3` is in the probe's health snapshot but has no rotational member.
+		const drafts = poolHealthRule.evaluate(ctx({ pool_health: '{"tank":"ONLINE","pool3":"DEGRADED"}' }));
 		expect(drafts).toEqual([]);
 	});
 
