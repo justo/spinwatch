@@ -14,6 +14,7 @@ import (
 type Runner struct {
 	buf        *events.Buffer
 	attributor *attribution.Attributor
+	rediscover func() map[string]string
 	log        *slog.Logger
 
 	mu           sync.RWMutex
@@ -29,14 +30,18 @@ type Runner struct {
 }
 
 // NewRunner creates a Runner. mountTable is the startup-discovered
-// mountpoint→dataset table; its keys are the fanotify watch paths. The table
-// is fixed for the Runner's lifetime — pool or mount changes require an app
-// restart. Pass nil attributor to disable process attribution.
-func NewRunner(buf *events.Buffer, mountTable map[string]string, attributor *attribution.Attributor, log *slog.Logger) *Runner {
+// mountpoint→dataset table; its keys are the fanotify watch paths.
+//
+// rediscover re-derives that table and is called whenever the host mount table
+// changes, so datasets mounted or unmounted while the probe runs are picked up
+// without a restart. It must not re-run pool discovery: blkid is a
+// startup-only cost (see cmd/main.go). Pass nil to keep the table fixed for the
+// Runner's lifetime. Pass nil attributor to disable process attribution.
+func NewRunner(buf *events.Buffer, mountTable map[string]string, rediscover func() map[string]string, attributor *attribution.Attributor, log *slog.Logger) *Runner {
 	if attributor == nil {
 		attributor = attribution.NewAttributor(nil)
 	}
-	r := &Runner{buf: buf, attributor: attributor, log: log}
+	r := &Runner{buf: buf, attributor: attributor, rediscover: rediscover, log: log}
 	r.setMountTable(mountTable)
 	return r
 }
@@ -81,4 +86,46 @@ func mountpointKeys(table map[string]string) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// syncMountTable re-runs dataset discovery and installs the result, returning
+// the watch paths added and removed relative to the previous table. Both empty
+// means the mount change did not touch a watched dataset.
+func (r *Runner) syncMountTable() (added, removed []string) {
+	if r.rediscover == nil {
+		return nil, nil
+	}
+	table := r.rediscover()
+	if len(table) == 0 {
+		// Discovery failing (`zfs mount -j` timed out, host binary missing) and
+		// every dataset genuinely being unmounted look identical from here.
+		// Keeping the old table costs a few dead marks; dropping it on a
+		// transient failure would silently end attribution until a restart.
+		r.log.Debug("mount change: no datasets discovered, keeping current watch paths")
+		return nil, nil
+	}
+	previous := r.WatchPaths()
+	r.setMountTable(table)
+	return diffPaths(previous, r.WatchPaths())
+}
+
+// diffPaths reports which paths current gained and lost relative to previous.
+func diffPaths(previous, current []string) (added, removed []string) {
+	prev := make(map[string]bool, len(previous))
+	for _, path := range previous {
+		prev[path] = true
+	}
+	cur := make(map[string]bool, len(current))
+	for _, path := range current {
+		cur[path] = true
+		if !prev[path] {
+			added = append(added, path)
+		}
+	}
+	for _, path := range previous {
+		if !cur[path] {
+			removed = append(removed, path)
+		}
+	}
+	return added, removed
 }

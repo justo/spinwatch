@@ -51,7 +51,9 @@ Watch paths are derived automatically — not user-configurable:
 2. `zfs list -H -r -o mountpoint <pool>` returns every dataset mount point.
 3. The probe watches all discovered mount points with fanotify.
 
-Discovery runs once at probe startup. Pool or dataset changes while the app is running are unsupported — restart the app to pick them up. (`blkid` raw-probes every block device on the system, so it must never run on a poll path: it inflates container block-I/O accounting and can wake or hold awake standby drives.)
+Pool discovery runs once at probe startup; pool changes while the app is running are unsupported — restart the app to pick them up. (`blkid` raw-probes every block device on the system, so it must never run on a poll path: it inflates container block-I/O accounting and can wake or hold awake standby drives.)
+
+Dataset mounts are re-derived on demand instead: the probe watches `/proc/self/mountinfo` and re-runs `zfs mount -j` when the mount table actually changes, so a dataset mounted or unmounted while the app runs moves its fanotify mark within a few seconds. A change that touches nothing watched costs one discovery pass and is silent.
 
 ### Wake attribution
 
