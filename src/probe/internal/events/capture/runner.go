@@ -10,17 +10,9 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/events/attribution"
 )
 
-// Rediscovery tuning.
-//
-// defaultMountPollInterval is the guaranteed detection latency for a dataset
-// mount. Datasets are mounted at pool import or when one is created — rare
-// enough that a late mark costs at most one wake's attribution — so this is
-// set for a negligible idle cost rather than for speed. In practice the
-// kernel's POLLPRI usually reports the change long before the interval is up.
-//
-// defaultWatchedFSType is the only filesystem whose mounts can move a watch
-// path, since the table comes from `zfs mount -j`. Ignoring every other type
-// keeps host churn — container overlays, NFS clients — off the discovery path.
+// Rediscovery tuning: a late mark costs at most one wake's attribution, so the
+// interval buys idle cost, not speed (POLLPRI usually reports sooner). Only zfs
+// mounts can move a watch path — the table comes from `zfs mount -j`.
 const (
 	defaultMountPollInterval = 30 * time.Second
 	defaultWatchedFSType     = "zfs"
@@ -33,9 +25,7 @@ type Runner struct {
 	rediscover func() map[string]string
 	log        *slog.Logger
 
-	// How the mount watch is tuned. Set from the defaults below; the mount
-	// tests lower the interval and point the type at tmpfs, which they can
-	// mount where they cannot mount ZFS.
+	// Mount-watch tuning; the mount tests lower the interval and use tmpfs.
 	mountPollInterval time.Duration
 	watchedFSType     string
 
@@ -54,11 +44,9 @@ type Runner struct {
 // NewRunner creates a Runner. mountTable is the startup-discovered
 // mountpoint→dataset table; its keys are the fanotify watch paths.
 //
-// rediscover re-derives that table and is called whenever the host mount table
-// changes, so datasets mounted or unmounted while the probe runs are picked up
-// without a restart. It must not re-run pool discovery: blkid is a
-// startup-only cost (see cmd/main.go). Pass nil to keep the table fixed for the
-// Runner's lifetime. Pass nil attributor to disable process attribution.
+// rediscover re-derives that table on every mount change — nil keeps it fixed
+// for the Runner's lifetime. It must not re-run pool discovery: blkid is a
+// startup-only cost (see cmd/main.go). Nil attributor disables attribution.
 func NewRunner(buf *events.Buffer, mountTable map[string]string, rediscover func() map[string]string, attributor *attribution.Attributor, log *slog.Logger) *Runner {
 	if attributor == nil {
 		attributor = attribution.NewAttributor(nil)
@@ -117,19 +105,16 @@ func mountpointKeys(table map[string]string) []string {
 	return keys
 }
 
-// syncMountTable re-runs dataset discovery and installs the result, returning
-// the watch paths added and removed relative to the previous table. Both empty
-// means the mount change did not touch a watched dataset.
+// syncMountTable installs a freshly discovered table, returning the watch paths
+// added and removed. Both empty means the change missed every watched dataset.
 func (r *Runner) syncMountTable() (added, removed []string) {
 	if r.rediscover == nil {
 		return nil, nil
 	}
 	table := r.rediscover()
 	if len(table) == 0 {
-		// Discovery failing (`zfs mount -j` timed out, host binary missing) and
-		// every dataset genuinely being unmounted look identical from here.
-		// Keeping the old table costs a few dead marks; dropping it on a
-		// transient failure would silently end attribution until a restart.
+		// A failed `zfs mount -j` is indistinguishable from an empty table here;
+		// dropping the paths on a transient failure would end attribution.
 		r.log.Debug("mount change: no datasets discovered, keeping current watch paths")
 		return nil, nil
 	}

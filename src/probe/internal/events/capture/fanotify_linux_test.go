@@ -92,9 +92,8 @@ func TestProcessEventsOpAndCoalescing(t *testing.T) {
 
 // --- mount table ---
 
-// TestNewRunnerSetsMountTable verifies the startup-discovered table is
-// installed at construction and exposed via WatchPaths/MountTable, before any
-// mount-change rediscovery has run.
+// TestNewRunnerSetsMountTable verifies the startup table is installed at
+// construction, before any mount-change rediscovery has run.
 func TestNewRunnerSetsMountTable(t *testing.T) {
 	buf := events.NewBuffer(10)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -113,10 +112,8 @@ func TestNewRunnerSetsMountTable(t *testing.T) {
 
 // --- mount changes reach the watch paths ---
 
-// TestRunRemarksOnMountChange runs the real listener against a real tmpfs
-// mount and asserts the watch paths follow the mount table. It covers the seam
-// the unit tests cannot: watcher signal → rediscovery → marks. Needs
-// CAP_SYS_ADMIN for both fanotify and mount, so it skips without them.
+// TestRunRemarksOnMountChange covers the seam the unit tests cannot: watcher
+// signal → rediscovery → marks. Skips without CAP_SYS_ADMIN.
 func TestRunRemarksOnMountChange(t *testing.T) {
 	if err := Supported(); err != nil {
 		t.Skipf("fanotify unavailable: %v", err)
@@ -126,8 +123,7 @@ func TestRunRemarksOnMountChange(t *testing.T) {
 	if err := unix.Mount("tmpfs", dataset, "tmpfs", 0, ""); err != nil {
 		t.Skipf("cannot mount tmpfs (need CAP_SYS_ADMIN): %v", err)
 	}
-	// Unmounted again before the Runner starts: the startup table is what
-	// NewRunner was given, and only a change after that triggers rediscovery.
+	// Unmounted before the Runner starts: only a later change rediscovers.
 	if err := unix.Unmount(dataset, 0); err != nil {
 		t.Fatalf("unmount: %v", err)
 	}
@@ -138,8 +134,7 @@ func TestRunRemarksOnMountChange(t *testing.T) {
 		}
 	})
 
-	// Stands in for DiscoverDatasets: base is always mounted-and-watched, the
-	// dataset appears only while its tmpfs is mounted.
+	// Stands in for DiscoverDatasets, keyed on whether the tmpfs is mounted.
 	rediscover := func() map[string]string {
 		table := map[string]string{base: "tank"}
 		info, err := os.ReadFile("/proc/self/mountinfo")
@@ -157,8 +152,7 @@ func TestRunRemarksOnMountChange(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- r.Run(ctx) }()
-	// Run takes the watcher's baseline view of the mount table; a mount racing
-	// that is already in the baseline and is never reported as a change.
+	// A mount racing Run's baseline is baked into it, never reported.
 	time.Sleep(500 * time.Millisecond)
 
 	if err := unix.Mount("tmpfs", dataset, "tmpfs", 0, ""); err != nil {

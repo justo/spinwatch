@@ -18,18 +18,14 @@ import (
 // mountinfoPath is the kernel's view of this process's mount table.
 const mountinfoPath = "/proc/self/mountinfo"
 
-// mountSettle is how quiet the mount table must go before a change is
-// reported. Importing a pool mounts every dataset in a burst; without this,
-// each of ~150 mounts would cost its own `zfs mount -j`.
+// mountSettle keeps a pool import's ~150 mounts to one `zfs mount -j`.
 const mountSettle = 500 * time.Millisecond
 
 // watchMountinfo signals the returned channel once a burst of fsType mount
-// changes has settled. interval is the longest it can take to notice one. The channel has capacity 1 and is sent to without
-// blocking, so a slow consumer collapses pending changes into one.
-//
-// Returns nil if /proc/self/mountinfo cannot be opened — a nil channel blocks
-// forever in a select, which degrades to startup-only discovery rather than
-// spinning.
+// changes has settled, within interval of the change. Capacity 1 and a
+// non-blocking send, so a slow consumer collapses a burst into one signal.
+// Returns nil — which blocks forever in a select, leaving discovery to
+// startup — if mountinfo cannot be opened.
 func watchMountinfo(ctx context.Context, interval time.Duration, fsType string, log *slog.Logger) <-chan struct{} {
 	f, err := os.Open(mountinfoPath)
 	if err != nil {
@@ -37,21 +33,17 @@ func watchMountinfo(ctx context.Context, interval time.Duration, fsType string, 
 		return nil
 	}
 
-	// Baselined here rather than in the goroutine: a mount landing between this
-	// call and the goroutine being scheduled would otherwise be baked into the
-	// baseline and never reported. Everything after this line is detected.
+	// Baseline here, not in the goroutine: a mount landing before it is
+	// scheduled would otherwise be baked in and never reported.
 	buf := make([]byte, 32*1024)
 	digest := mountinfoDigest(f, buf, fsType)
 
 	ch := make(chan struct{}, 1)
 	go func() {
 		defer f.Close()
-		// POLLPRI on mountinfo is documented to fire on every mount-table
-		// change, but on 6.x it did not reliably wake this poller under test —
-		// a change could surface only at the next poll scan, or not at all. So
-		// treat it as a latency shortcut and let the digest decide. Re-reading
-		// each pass also re-arms poll() on kernels that report the change as
-		// pending state rather than an edge.
+		// POLLPRI is only a latency shortcut: on 6.x it missed changes under
+		// test, so the digest decides. Re-reading each pass also re-arms poll()
+		// on kernels reporting a change as state rather than an edge.
 		fds := []unix.PollFd{{Fd: int32(f.Fd()), Events: unix.POLLPRI}}
 
 		pending := false
@@ -88,9 +80,8 @@ func watchMountinfo(ctx context.Context, interval time.Duration, fsType string, 
 	return ch
 }
 
-// mountinfoDigest hashes the fsType lines of the mount table, ignoring every
-// other filesystem. Mounting or unmounting a dataset changes it; so does a
-// bind mount of one, which costs a discovery pass and diffs to nothing.
+// mountinfoDigest hashes only the fsType lines: nothing else can move a watch
+// path, so host churn (overlays, NFS) must stay off the discovery path.
 func mountinfoDigest(f *os.File, buf []byte, fsType string) uint64 {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return 0
@@ -109,9 +100,8 @@ func mountinfoDigest(f *os.File, buf []byte, fsType string) uint64 {
 	return h.Sum64()
 }
 
-// isFSType reports whether a mountinfo line mounts the given filesystem type.
-// The type is the first field after the " - " separator, which is the one
-// place a space can appear unescaped:
+// isFSType reports whether a mountinfo line mounts fsType — the first field
+// after " - ", the only unescaped space in the format:
 //
 //	36 25 0:32 / /mnt/tank rw,relatime shared:1 - zfs tank rw,xattr,posixacl
 func isFSType(line []byte, fsType string) bool {

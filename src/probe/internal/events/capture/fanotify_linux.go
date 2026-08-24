@@ -52,9 +52,8 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	defer unix.Close(fd)
 
-	// Watch first: the watcher baselines the mount table as it starts, so a
-	// dataset mounted from here on is picked up even if it lands before the
-	// startup marks go on.
+	// Watch first: the baseline is taken here, so a dataset mounted before the
+	// marks go on is still reported.
 	mountChanged := watchMountinfo(ctx, r.mountPollInterval, r.watchedFSType, r.log)
 	r.applyPaths(fd, r.WatchPaths())
 
@@ -78,8 +77,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			return nil
 		}
 
-		// Marks move on this goroutine so every fanotify syscall stays on the
-		// one fd owner; the epoll timeout bounds how long a mount change waits.
+		// Marks move here so every fanotify syscall stays on the fd's owner.
 		select {
 		case <-mountChanged:
 			r.remarkPaths(fd)
@@ -107,8 +105,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 }
 
-// markEvents is the event mask every watch path is marked with. FAN_CLOSE_WRITE
-// alongside FAN_MODIFY catches a write whose modify events were all coalesced.
+// markEvents is the mask every watch path is marked with.
 const markEvents = unix.FAN_ACCESS | unix.FAN_MODIFY | unix.FAN_CLOSE_WRITE
 
 // applyPaths marks each path on the fanotify fd, at Run start.
@@ -138,22 +135,17 @@ func (r *Runner) applyPaths(fd int, paths []string) {
 	}
 }
 
-// remarkPaths re-runs dataset discovery after a mount-table change and moves
-// the marks to match. Only a change that touches a watched dataset logs — a
-// mount elsewhere on the host (NFS, tmpfs, a container overlay) diffs to
-// nothing and passes silently.
+// remarkPaths re-runs discovery after a mount change and moves the marks.
 func (r *Runner) remarkPaths(fd int) {
 	added, removed := r.syncMountTable()
 	if len(added) == 0 && len(removed) == 0 {
-		// Most mount activity on a NAS host is someone else's — a container
-		// overlay, an NFS client. Detection stays at DEBUG so INFO only ever
-		// carries a change that moved a watch path.
+		// A zfs mount that misses every watched dataset — a bind mount, another
+		// pool — stays at DEBUG so INFO only carries real moves.
 		r.log.Debug("mount table changed, watch paths unchanged")
 		return
 	}
 	for _, path := range removed {
-		// A FAN_MARK_FILESYSTEM mark dies with the superblock, so an unmounted
-		// path is already unmarked — the error here is the normal case.
+		// The mark died with the superblock, so an error here is the norm.
 		if err := unix.FanotifyMark(fd,
 			unix.FAN_MARK_REMOVE|unix.FAN_MARK_FILESYSTEM,
 			markEvents, unix.AT_FDCWD, path,

@@ -15,8 +15,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// The mount tests watch tmpfs on a short interval: a test can create a tmpfs
-// mount but not a ZFS one, and 30s waits do not belong in CI.
+// A test can mount tmpfs but not ZFS, and 30s waits do not belong in CI.
 const (
 	testPollInterval = 300 * time.Millisecond
 	testFSType       = "tmpfs"
@@ -83,11 +82,8 @@ func TestIsFSType(t *testing.T) {
 
 // --- watcher ---
 
-// TestWatchMountinfoSignalsOnMountChange drives the watcher with real mounts.
-// Nothing short of one exercises it: POLLPRI on /proc/self/mountinfo cannot be
-// produced by a regular file, and a watcher that stopped re-reading the table
-// would still pass a test that only checked the first change. Needs
-// CAP_SYS_ADMIN, so it skips on an unprivileged runner.
+// TestWatchMountinfoSignalsOnMountChange drives the watcher with real mounts:
+// POLLPRI cannot be produced by a regular file. Skips without CAP_SYS_ADMIN.
 func TestWatchMountinfoSignalsOnMountChange(t *testing.T) {
 	dir := t.TempDir()
 	if err := unix.Mount("tmpfs", dir, "tmpfs", 0, ""); err != nil {
@@ -116,8 +112,7 @@ func TestWatchMountinfoSignalsOnMountChange(t *testing.T) {
 	}
 	expectSignal := func(ch <-chan struct{}, what string) {
 		t.Helper()
-		// Worst case is a full poll interval plus the settle window.
-		deadline := 2*testPollInterval + 4*mountSettle
+		deadline := 2*testPollInterval + 4*mountSettle // interval + settle, doubled
 		select {
 		case <-ch:
 		case <-time.After(deadline):
@@ -138,8 +133,7 @@ func TestWatchMountinfoSignalsOnMountChange(t *testing.T) {
 	toggle()
 	expectSignal(ch, "a second mount")
 
-	// A settled table must go quiet: a watcher that reported every poll tick
-	// would rediscover datasets forever.
+	// A watcher reporting every poll tick would rediscover forever.
 	select {
 	case <-ch:
 		t.Error("signalled with no mount-table change")

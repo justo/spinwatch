@@ -138,10 +138,9 @@ func main() {
 	buf := events.NewBuffer(bufCap)
 	attributor := attribution.NewAttributor(resolver)
 
-	// Dataset mounts, unlike pool topology, are re-derivable cheaply: the
-	// runner re-runs this on every mount-table change so a dataset mounted
-	// after startup is watched without a restart (#24). The pool map it closes
-	// over is the startup one — no blkid on this path.
+	// Dataset mounts, unlike pool topology, are cheap to re-derive: the runner
+	// re-runs this on every mount change (#24). The pool map is the startup
+	// one — no blkid here.
 	var rediscoverDatasets func() map[string]string
 	if len(pools) > 0 {
 		rediscoverDatasets = func() map[string]string { return drives.DiscoverDatasets(pools) }
