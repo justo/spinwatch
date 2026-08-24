@@ -145,6 +145,10 @@ func (r *Runner) applyPaths(fd int, paths []string) {
 func (r *Runner) remarkPaths(fd int) {
 	added, removed := r.syncMountTable()
 	if len(added) == 0 && len(removed) == 0 {
+		// Most mount activity on a NAS host is someone else's — a container
+		// overlay, an NFS client. Detection stays at DEBUG so INFO only ever
+		// carries a change that moved a watch path.
+		r.log.Debug("mount table changed, watch paths unchanged")
 		return
 	}
 	for _, path := range removed {
