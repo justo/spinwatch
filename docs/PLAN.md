@@ -30,7 +30,7 @@ tests (#5), the host-command boundary (#15), and oapi-codegen drift gating (#26)
 ### 2. [Data Correctness](https://github.com/justo/spinwatch/milestone/2)
 Make the captured data trustworthy: a live DB capture review (#30), per-pool wake
 events instead of per-drive (#23, depends on the #29 migration framework), and
-event-driven mount detection replacing the 5-minute rediscovery timer (#24).
+event-driven mount detection, so dataset mounts are picked up without a restart (#24).
 
 ### 3. [Production Hardening](https://github.com/justo/spinwatch/milestone/3)
 What it takes to expose the app safely: web/API authentication (#31 — port 7070
