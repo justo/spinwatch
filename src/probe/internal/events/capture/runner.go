@@ -10,12 +10,34 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/events/attribution"
 )
 
+// Rediscovery tuning.
+//
+// defaultMountPollInterval is the guaranteed detection latency for a dataset
+// mount. Datasets are mounted at pool import or when one is created — rare
+// enough that a late mark costs at most one wake's attribution — so this is
+// set for a negligible idle cost rather than for speed. In practice the
+// kernel's POLLPRI usually reports the change long before the interval is up.
+//
+// defaultWatchedFSType is the only filesystem whose mounts can move a watch
+// path, since the table comes from `zfs mount -j`. Ignoring every other type
+// keeps host churn — container overlays, NFS clients — off the discovery path.
+const (
+	defaultMountPollInterval = 30 * time.Second
+	defaultWatchedFSType     = "zfs"
+)
+
 // Runner manages a fanotify listener and populates a Buffer with events.
 type Runner struct {
 	buf        *events.Buffer
 	attributor *attribution.Attributor
 	rediscover func() map[string]string
 	log        *slog.Logger
+
+	// How the mount watch is tuned. Set from the defaults below; the mount
+	// tests lower the interval and point the type at tmpfs, which they can
+	// mount where they cannot mount ZFS.
+	mountPollInterval time.Duration
+	watchedFSType     string
 
 	mu           sync.RWMutex
 	mountTable   map[string]string
@@ -41,7 +63,14 @@ func NewRunner(buf *events.Buffer, mountTable map[string]string, rediscover func
 	if attributor == nil {
 		attributor = attribution.NewAttributor(nil)
 	}
-	r := &Runner{buf: buf, attributor: attributor, rediscover: rediscover, log: log}
+	r := &Runner{
+		buf:               buf,
+		attributor:        attributor,
+		rediscover:        rediscover,
+		log:               log,
+		mountPollInterval: defaultMountPollInterval,
+		watchedFSType:     defaultWatchedFSType,
+	}
 	r.setMountTable(mountTable)
 	return r
 }

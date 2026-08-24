@@ -151,6 +151,7 @@ func TestRunRemarksOnMountChange(t *testing.T) {
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	r := NewRunner(events.NewBuffer(10), map[string]string{base: "tank"}, rediscover, nil, log)
+	r.mountPollInterval, r.watchedFSType = testPollInterval, testFSType
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

@@ -55,7 +55,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	// Watch first: the watcher baselines the mount table as it starts, so a
 	// dataset mounted from here on is picked up even if it lands before the
 	// startup marks go on.
-	mountChanged := watchMountinfo(ctx, r.log)
+	mountChanged := watchMountinfo(ctx, r.mountPollInterval, r.watchedFSType, r.log)
 	r.applyPaths(fd, r.WatchPaths())
 
 	epfd, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)
