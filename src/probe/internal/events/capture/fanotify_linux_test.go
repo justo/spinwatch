@@ -3,10 +3,12 @@
 package capture
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 	"unsafe"
@@ -18,7 +20,7 @@ import (
 func newTestRunner() *Runner {
 	buf := events.NewBuffer(100)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return NewRunner(buf, nil, nil, log)
+	return NewRunner(buf, nil, nil, nil, log)
 }
 
 // --- processEvents ---
@@ -88,16 +90,15 @@ func TestProcessEventsOpAndCoalescing(t *testing.T) {
 	}
 }
 
-// --- mount table is fixed at construction ---
+// --- mount table ---
 
-// TestNewRunnerSetsMountTable verifies the startup-discovered table is
-// installed at construction and exposed via WatchPaths/MountTable, since Run
-// no longer performs any discovery.
+// TestNewRunnerSetsMountTable verifies the startup table is installed at
+// construction, before any mount-change rediscovery has run.
 func TestNewRunnerSetsMountTable(t *testing.T) {
 	buf := events.NewBuffer(10)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	table := map[string]string{"/mnt/tank": "tank", "/mnt/pool2": "pool2"}
-	r := NewRunner(buf, table, nil, log)
+	r := NewRunner(buf, table, nil, nil, log)
 
 	paths := r.WatchPaths()
 	if len(paths) != 2 || paths[0] != "/mnt/pool2" || paths[1] != "/mnt/tank" {
@@ -107,4 +108,91 @@ func TestNewRunnerSetsMountTable(t *testing.T) {
 	if len(mt) != 2 || mt["/mnt/tank"] != "tank" || mt["/mnt/pool2"] != "pool2" {
 		t.Errorf("MountTable() = %v, want copy of input table", mt)
 	}
+}
+
+// --- mount changes reach the watch paths ---
+
+// TestRunRemarksOnMountChange covers the seam the unit tests cannot: watcher
+// signal → rediscovery → marks. Skips without CAP_SYS_ADMIN.
+func TestRunRemarksOnMountChange(t *testing.T) {
+	if err := Supported(); err != nil {
+		t.Skipf("fanotify unavailable: %v", err)
+	}
+	base := t.TempDir()
+	dataset := t.TempDir()
+	if err := unix.Mount("tmpfs", dataset, "tmpfs", 0, ""); err != nil {
+		t.Skipf("cannot mount tmpfs (need CAP_SYS_ADMIN): %v", err)
+	}
+	// Unmounted before the Runner starts: only a later change rediscovers.
+	if err := unix.Unmount(dataset, 0); err != nil {
+		t.Fatalf("unmount: %v", err)
+	}
+	mounted := false
+	t.Cleanup(func() {
+		if mounted {
+			unix.Unmount(dataset, 0)
+		}
+	})
+
+	// Stands in for DiscoverDatasets, keyed on whether the tmpfs is mounted.
+	rediscover := func() map[string]string {
+		table := map[string]string{base: "tank"}
+		info, err := os.ReadFile("/proc/self/mountinfo")
+		if err == nil && strings.Contains(string(info), dataset+" ") {
+			table[dataset] = "tank/dataset"
+		}
+		return table
+	}
+
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	r := NewRunner(events.NewBuffer(10), map[string]string{base: "tank"}, rediscover, nil, log)
+	r.mountPollInterval, r.watchedFSType = testPollInterval, testFSType
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- r.Run(ctx) }()
+	// A mount racing Run's baseline is baked into it, never reported.
+	time.Sleep(500 * time.Millisecond)
+
+	if err := unix.Mount("tmpfs", dataset, "tmpfs", 0, ""); err != nil {
+		t.Fatalf("mount: %v", err)
+	}
+	mounted = true
+	waitForPath(t, r, dataset, true, "after mounting a dataset")
+
+	if err := unix.Unmount(dataset, 0); err != nil {
+		t.Fatalf("unmount: %v", err)
+	}
+	mounted = false
+	waitForPath(t, r, dataset, false, "after unmounting it again")
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("Run returned %v, want nil on cancellation", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("Run did not return after cancellation")
+	}
+}
+
+func waitForPath(t *testing.T, r *Runner, path string, want bool, when string) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		found := false
+		for _, p := range r.WatchPaths() {
+			if p == path {
+				found = true
+				break
+			}
+		}
+		if found == want {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("watch paths %v: want %s present=%v %s", r.WatchPaths(), path, want, when)
 }

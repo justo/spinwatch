@@ -52,6 +52,9 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	defer unix.Close(fd)
 
+	// Watch first: the baseline is taken here, so a dataset mounted before the
+	// marks go on is still reported.
+	mountChanged := watchMountinfo(ctx, r.mountPollInterval, r.watchedFSType, r.log)
 	r.applyPaths(fd, r.WatchPaths())
 
 	epfd, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)
@@ -72,6 +75,13 @@ func (r *Runner) Run(ctx context.Context) error {
 	for {
 		if ctx.Err() != nil {
 			return nil
+		}
+
+		// Marks move here so every fanotify syscall stays on the fd's owner.
+		select {
+		case <-mountChanged:
+			r.remarkPaths(fd)
+		default:
 		}
 
 		n, err := unix.EpollWait(epfd, epevents, 250)
@@ -95,7 +105,10 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 }
 
-// applyPaths marks each path on the fanotify fd, once at Run start.
+// markEvents is the mask every watch path is marked with.
+const markEvents = unix.FAN_ACCESS | unix.FAN_MODIFY | unix.FAN_CLOSE_WRITE
+
+// applyPaths marks each path on the fanotify fd, at Run start.
 func (r *Runner) applyPaths(fd int, paths []string) {
 	if len(paths) == 0 {
 		r.log.Warn("fanotify: no watch paths — attribution will be empty until paths are available")
@@ -105,7 +118,7 @@ func (r *Runner) applyPaths(fd int, paths []string) {
 	for _, path := range paths {
 		err := unix.FanotifyMark(fd,
 			unix.FAN_MARK_ADD|unix.FAN_MARK_FILESYSTEM,
-			unix.FAN_ACCESS|unix.FAN_MODIFY|unix.FAN_CLOSE_WRITE,
+			markEvents,
 			unix.AT_FDCWD, path,
 		)
 		if err != nil {
@@ -120,6 +133,41 @@ func (r *Runner) applyPaths(fd int, paths []string) {
 		r.log.Info("fanotify watching", "marked", marked, "path_count", len(paths))
 		r.log.Debug("fanotify watch paths", "paths", paths)
 	}
+}
+
+// remarkPaths re-runs discovery after a mount change and moves the marks.
+func (r *Runner) remarkPaths(fd int) {
+	added, removed := r.syncMountTable()
+	if len(added) == 0 && len(removed) == 0 {
+		// A zfs mount that misses every watched dataset — a bind mount, another
+		// pool — stays at DEBUG so INFO only carries real moves.
+		r.log.Debug("mount table changed, watch paths unchanged")
+		return
+	}
+	for _, path := range removed {
+		// The mark died with the superblock, so an error here is the norm.
+		if err := unix.FanotifyMark(fd,
+			unix.FAN_MARK_REMOVE|unix.FAN_MARK_FILESYSTEM,
+			markEvents, unix.AT_FDCWD, path,
+		); err != nil {
+			r.log.Debug("fanotify unmark failed", "path", path, "err", err)
+		}
+	}
+	marked := 0
+	for _, path := range added {
+		if err := unix.FanotifyMark(fd,
+			unix.FAN_MARK_ADD|unix.FAN_MARK_FILESYSTEM,
+			markEvents, unix.AT_FDCWD, path,
+		); err != nil {
+			r.log.Warn("fanotify_mark failed", "path", path, "err", err)
+		} else {
+			marked++
+		}
+	}
+	paths := r.WatchPaths()
+	r.log.Info("fanotify watch paths changed",
+		"added", marked, "removed", len(removed), "path_count", len(paths))
+	r.log.Debug("fanotify watch paths", "paths", paths)
 }
 
 func (r *Runner) processEvents(data []byte) {

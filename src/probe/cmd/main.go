@@ -137,7 +137,15 @@ func main() {
 
 	buf := events.NewBuffer(bufCap)
 	attributor := attribution.NewAttributor(resolver)
-	runner := capture.NewRunner(buf, datasets, attributor, log)
+
+	// Dataset mounts, unlike pool topology, are cheap to re-derive: the runner
+	// re-runs this on every mount change (#24). The pool map is the startup
+	// one — no blkid here.
+	var rediscoverDatasets func() map[string]string
+	if len(pools) > 0 {
+		rediscoverDatasets = func() map[string]string { return drives.DiscoverDatasets(pools) }
+	}
+	runner := capture.NewRunner(buf, datasets, rediscoverDatasets, attributor, log)
 
 	zfsStore := zfs.NewActivityStore(0)
 	zfsSensor := zfs.NewSensor(zfsStore, func() []string { return poolNames }, log)
