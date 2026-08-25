@@ -12,7 +12,7 @@
 //	POST /sleep          — force a drive into standby (hdparm -y)
 //	POST /loglevel       — change the slog level at runtime (?level=debug|info|warn|error)
 //	GET  /health         — liveness only: bare 200, empty body
-//	GET  /info           — watch paths, mount table, monitored devices, compat verdict
+//	GET  /info           — watch paths, mount table, monitored devices, placement facts, compat verdict
 //	GET  /metrics        — event-buffer counters (size, capacity, dropped)
 //	GET  /diagnostics    — full startup preflight report (authenticated)
 //
@@ -58,6 +58,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/drives"
 	"github.com/justo/spinwatch/src/probe/internal/events"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
+	"github.com/justo/spinwatch/src/probe/internal/placement"
 	"github.com/justo/spinwatch/src/probe/internal/preflight"
 	"github.com/justo/spinwatch/src/probe/internal/txg"
 	"github.com/justo/spinwatch/src/probe/internal/zfs"
@@ -92,6 +93,7 @@ type Server struct {
 	buf           *events.Buffer
 	watchPathsFn  func() []string
 	mountTableFn  func() map[string]string
+	placementFn   func() []placement.Fact
 	zfsActivityFn func(pool string, lo, hi time.Time) []zfs.Activity
 	txgActivityFn func(pool string, lo, hi time.Time) []txg.Sample
 	journalFn     func(lo, hi time.Time) ([]journal.Entry, error)
@@ -114,6 +116,14 @@ type Server struct {
 	// normally", so attaching preflight is opt-in and cannot accidentally gate
 	// a server that never asked for it.
 	compat *preflight.Report
+}
+
+// SetPlacement attaches the placement collector behind /info's `placement`
+// field (#130). Optional, like SetPreflight: a Server without one reports no
+// findings, which is the same thing an operator with everything on an SSD pool
+// sees, so nothing downstream needs to special-case it.
+func (s *Server) SetPlacement(fn func() []placement.Fact) {
+	s.placementFn = fn
 }
 
 // SetPreflight attaches the startup preflight report. A report that is not OK
@@ -694,7 +704,8 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 // watching, how to map its paths onto datasets, and whether it passed preflight.
 //
 // Authenticated, unlike /health — watch_paths and mount_table are host
-// filesystem paths and ZFS dataset names, and monitored_devices names the
+// filesystem paths and ZFS dataset names, placement names both plus the
+// Docker data-root, and monitored_devices names the
 // drives. Ungated in diagnostic mode: the web poll loop stamps
 // probe_last_contact from this route (it cannot stamp from /drives, which 503s
 // when preflight failed), so gating it would report the probe as unreachable
@@ -714,10 +725,20 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 			mountTable = mt
 		}
 	}
+	// Always an array, never null: an older probe omits the key entirely, and
+	// that absence is how a caller tells "this probe cannot report placement"
+	// apart from "it looked and found nothing".
+	facts := []placement.Fact{}
+	if s.placementFn != nil {
+		if f := s.placementFn(); f != nil {
+			facts = f
+		}
+	}
 	body := map[string]any{
 		"watch_paths":       watchPaths,
 		"mount_table":       mountTable,
 		"monitored_devices": devices,
+		"placement":         facts,
 	}
 	// The verdict only, not the report: /diagnostics is where the check detail
 	// lives. "warn" is what tells a caller a passing report is still worth

@@ -88,6 +88,18 @@ export type ProbeDiagnostics = {
 	checks: CompatCheck[];
 };
 
+// One placement finding from GET /info (#130): something on a monitored pool
+// that is written continuously by construction — the Docker data-root, the
+// TrueNAS system dataset, the apps dataset. `kind` is an open string, not a
+// union: a newer probe reporting a kind this build has no copy for must fall
+// through to the generic wording rather than crash a rule pass.
+export type PlacementFact = {
+	kind: string;
+	pool: string;
+	dataset: string;
+	path: string;
+};
+
 // The bootstrap/capability handshake from GET /info (#88). Everything here used
 // to ride on /health; it moved so that /health — the one auth-exempt route —
 // discloses nothing but "the process is up".
@@ -95,6 +107,11 @@ export type ProbeInfo = {
 	watch_paths: string[];
 	mount_table?: Record<string, string>; // mountpoint → ZFS dataset
 	monitored_devices: string[];
+	// Continuously-written data the probe found on a monitored pool (#130).
+	// Absent on probes predating it — which is not the same as an empty array:
+	// absent means "cannot report", empty means "looked, found nothing", and
+	// only the second is safe to act on.
+	placement?: PlacementFact[];
 	// Preflight verdict, and deliberately only the verdict — the check detail
 	// lives on /diagnostics. `warn` marks a report that passes but is degraded,
 	// which is what tells the loop a passing verdict is still worth fetching in

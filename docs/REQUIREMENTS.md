@@ -161,8 +161,10 @@ Because it is the one route reachable without credentials (over TCP when `DEBUG_
 Authenticated. The bootstrap/capability handshake — what the core service needs to start attributing.
 
 ```json
-{ "watch_paths": ["/mnt/tank"], "mount_table": {"/mnt/tank": "tank"}, "monitored_devices": ["/dev/sda"], "compat": { "ok": true, "warn": false } }
+{ "watch_paths": ["/mnt/tank"], "mount_table": {"/mnt/tank": "tank"}, "monitored_devices": ["/dev/sda"], "placement": [{ "kind": "system_dataset", "pool": "tank", "dataset": "tank/.system", "path": "/var/db/system" }], "compat": { "ok": true, "warn": false } }
 ```
+
+`placement` lists data on a monitored pool that is written continuously by construction, and so guarantees the pool will not stay asleep: `docker_root` (the Docker daemon's data-root, read from the Docker socket the probe already dials), `system_dataset` (`<pool>/.system`) and `app_data` (`ix-apps`, or `ix-applications` before the Docker migration). The last two come out of the mount table, so they need no Docker socket; the whole set is cached for ten minutes, since what it describes changes about as often as the NAS is reconfigured. Consumers must treat an unrecognised `kind` as a finding they have no specific copy for, not as an error. The array is always present — an **absent** `placement` key means a probe that predates the collector and cannot report, which is not the same as an empty array meaning it looked and found nothing.
 
 `compat` is the startup preflight verdict, and deliberately carries only booleans — host binary names, versions and command stderr live on `/diagnostics`, and the verdict is all a caller needs to decide whether to fetch that detail. `warn` marks a report that passes but is degraded, which is what tells a caller a passing verdict is still worth fetching in full. The whole block is absent on probes predating the preflight check — treat that as "no verdict", not as a failure.
 

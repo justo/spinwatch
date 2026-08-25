@@ -6,8 +6,16 @@ import { poolAppDataRule } from './poolAppData';
 const NOW = Math.floor(Date.now() / 1000);
 const H = 3600;
 
-function ctx(db: ReturnType<typeof openMemoryDb>): AlertContext {
-	return { db, config: { probe_last_contact: String(NOW - 10) }, now: NOW };
+function ctx(db: ReturnType<typeof openMemoryDb>, placement?: unknown): AlertContext {
+	const config: Record<string, string> = { probe_last_contact: String(NOW - 10) };
+	if (placement !== undefined) {
+		config.pool_placement = typeof placement === 'string' ? placement : JSON.stringify(placement);
+	}
+	return { db, config, now: NOW };
+}
+
+function fact(kind: string, pool: string, dataset: string, path: string) {
+	return { kind, pool, dataset, path };
 }
 
 // Make `pool` monitored by giving it a rotational member.
@@ -80,6 +88,131 @@ describe('poolAppDataRule', () => {
 		monitor(db, 'tank');
 		session(db, { pool: 'tank', process: 'node', container: 'myapp', from: NOW - 13 * H, to: NOW });
 		const stale = { db, config: { probe_last_contact: String(NOW - 3600) }, now: NOW };
+		expect(poolAppDataRule.evaluate(stale)).toEqual([]);
+	});
+});
+
+// The configuration half (#130 part B): placement facts the probe reports on
+// /info, stamped into `pool_placement` by the poll loop.
+describe('poolAppDataRule — placement facts', () => {
+	test('raises a standing advisory with no IO at all', () => {
+		const db = openMemoryDb();
+		monitor(db, 'pool2');
+		const drafts = poolAppDataRule.evaluate(
+			ctx(db, [fact('docker_root', 'pool2', 'pool2/ix-apps/docker', '/mnt/.ix-apps/docker')]),
+		);
+		expect(drafts).toHaveLength(1);
+		expect(drafts[0]!.key).toBe('placement:docker_root:pool2/ix-apps/docker');
+		expect(drafts[0]!.severity).toBe('warn');
+		expect(drafts[0]!.title).toBe("pool2 hosts Docker's data-root");
+		expect(drafts[0]!.detail).toContain('/mnt/.ix-apps/docker');
+		expect(drafts[0]!.detail).toContain("moving Docker's data-root to an SSD pool");
+		expect(drafts[0]!.context).toMatchObject({ pool: 'pool2', kind: 'docker_root' });
+	});
+
+	test('app data advises at info, system dataset at warn', () => {
+		const db = openMemoryDb();
+		monitor(db, 'pool2');
+		const drafts = poolAppDataRule.evaluate(
+			ctx(db, [
+				fact('app_data', 'pool2', 'pool2/ix-apps', '/mnt/.ix-apps'),
+				fact('system_dataset', 'pool2', 'pool2/.system', '/var/db/system'),
+			]),
+		);
+		const bySeverity = Object.fromEntries(drafts.map(d => [d.context!.kind as string, d.severity]));
+		expect(bySeverity).toEqual({ app_data: 'info', system_dataset: 'warn' });
+	});
+
+	test('a docker_root inside the apps dataset collapses to one finding', () => {
+		const db = openMemoryDb();
+		monitor(db, 'pool2');
+		const drafts = poolAppDataRule.evaluate(
+			ctx(db, [
+				fact('app_data', 'pool2', 'pool2/ix-apps', '/mnt/.ix-apps'),
+				fact('docker_root', 'pool2', 'pool2/ix-apps/docker', '/mnt/.ix-apps/docker'),
+			]),
+		);
+		expect(drafts).toHaveLength(1);
+		expect(drafts[0]!.context!.kind).toBe('docker_root');
+	});
+
+	test('upgrades an observed alert with the cause instead of raising a second one', () => {
+		const db = openMemoryDb();
+		monitor(db, 'pool2');
+		session(db, { pool: 'pool2', process: 'dockerd', container: 'myapp', from: NOW - 13 * H, to: NOW });
+
+		const drafts = poolAppDataRule.evaluate(
+			ctx(db, [fact('docker_root', 'pool2', 'pool2/ix-apps/docker', '/mnt/.ix-apps/docker')]),
+		);
+		expect(drafts).toHaveLength(1);
+		expect(drafts[0]!.key).toBe('pool2:myapp');
+		expect(drafts[0]!.detail).toContain('pool2/ix-apps/docker');
+		expect(drafts[0]!.detail).toContain("moving Docker's data-root to an SSD pool");
+		expect(drafts[0]!.context!.placement).toHaveLength(1);
+	});
+
+	test('an observed alert on a pool with no facts keeps the generic remedy', () => {
+		const db = openMemoryDb();
+		monitor(db, 'tank');
+		monitor(db, 'pool2', '/dev/pool2a');
+		session(db, { pool: 'tank', process: 'node', container: 'myapp', from: NOW - 13 * H, to: NOW });
+
+		const drafts = poolAppDataRule.evaluate(
+			ctx(db, [fact('system_dataset', 'pool2', 'pool2/.system', '/var/db/system')]),
+		);
+		const observed = drafts.find(d => d.key === 'tank:myapp')!;
+		expect(observed.detail).toContain('consider moving this workload to an SSD pool');
+		expect(observed.context!.placement).toBeUndefined();
+	});
+
+	test('ignores facts about a non-monitored (SSD) pool', () => {
+		const db = openMemoryDb();
+		monitor(db, 'tank');
+		expect(
+			poolAppDataRule.evaluate(ctx(db, [fact('docker_root', 'ssdpool', 'ssdpool/docker', '/mnt/ssdpool/docker')])),
+		).toEqual([]);
+	});
+
+	test('an unrecognised kind degrades to generic wording rather than vanishing', () => {
+		const db = openMemoryDb();
+		monitor(db, 'pool2');
+		const drafts = poolAppDataRule.evaluate(ctx(db, [fact('vm_zvol', 'pool2', 'pool2/vms', '/mnt/pool2/vms')]));
+		expect(drafts).toHaveLength(1);
+		expect(drafts[0]!.severity).toBe('info');
+		expect(drafts[0]!.title).toBe('pool2 hosts continuously-written data');
+	});
+
+	test('malformed pool_placement is ignored, not thrown on', () => {
+		const db = openMemoryDb();
+		monitor(db, 'pool2');
+		expect(poolAppDataRule.evaluate(ctx(db, 'not json'))).toEqual([]);
+		expect(poolAppDataRule.evaluate(ctx(db, { nope: true }))).toEqual([]);
+		expect(poolAppDataRule.evaluate(ctx(db, [{ kind: 'docker_root' }, null, 7]))).toEqual([]);
+	});
+
+	test('two apps datasets on one pool stay two findings', () => {
+		const db = openMemoryDb();
+		monitor(db, 'pool2');
+		const drafts = poolAppDataRule.evaluate(
+			ctx(db, [
+				fact('app_data', 'pool2', 'pool2/ix-apps', '/mnt/.ix-apps'),
+				fact('app_data', 'pool2', 'pool2/ix-applications', '/mnt/pool2/ix-applications'),
+			]),
+		);
+		expect(new Set(drafts.map(d => d.key)).size).toBe(2);
+	});
+
+	test('suppressed while probe contact is stale', () => {
+		const db = openMemoryDb();
+		monitor(db, 'pool2');
+		const stale: AlertContext = {
+			db,
+			config: {
+				probe_last_contact: String(NOW - 3600),
+				pool_placement: JSON.stringify([fact('docker_root', 'pool2', 'pool2/ix-apps/docker', '/mnt/.ix-apps/docker')]),
+			},
+			now: NOW,
+		};
 		expect(poolAppDataRule.evaluate(stale)).toEqual([]);
 	});
 });
