@@ -212,3 +212,57 @@ func TestFacts_ReturnsACopy(t *testing.T) {
 		t.Error("Facts must not hand out the cached slice")
 	}
 }
+
+// A pool whose well-known dataset root is not itself mounted leaves several
+// same-length children competing for the one finding; map iteration order must
+// not decide which one /info reports.
+func TestWellKnownFacts_TiedDepthIsStable(t *testing.T) {
+	table := map[string]string{
+		"/var/db/system/aaa": "pool2/.system/aaa",
+		"/var/db/system/bbb": "pool2/.system/bbb",
+		"/var/db/system/ccc": "pool2/.system/ccc",
+	}
+	for i := 0; i < 50; i++ {
+		facts := wellKnownFacts(table)
+		if len(facts) != 1 {
+			t.Fatalf("facts = %+v, want one finding", facts)
+		}
+		if facts[0].Dataset != "pool2/.system/aaa" {
+			t.Fatalf("dataset = %q, want the same child on every collection", facts[0].Dataset)
+		}
+	}
+}
+
+func TestFacts_EmptyMountTableIsNotCached(t *testing.T) {
+	table := map[string]string{}
+	c := NewCollector(func() map[string]string { return table }, nil, testLog())
+	now := time.Unix(1_700_000_000, 0)
+	c.now = func() time.Time { return now }
+
+	if len(c.Facts()) != 0 {
+		t.Fatal("no mount table must yield no facts")
+	}
+	// Dataset discovery lands well inside the TTL; the collector must not still
+	// be serving the "nothing known" answer it gave before it.
+	table = truenasTable()
+	now = now.Add(time.Second)
+	if len(c.Facts()) != 2 {
+		t.Errorf("facts = %+v, want the mount table to be picked up without waiting out the TTL", c.Facts())
+	}
+}
+
+func TestFacts_KeepsKnownFactsWhenTheMountTableGoesAway(t *testing.T) {
+	table := truenasTable()
+	c := NewCollector(func() map[string]string { return table }, nil, testLog())
+	now := time.Unix(1_700_000_000, 0)
+	c.now = func() time.Time { return now }
+
+	if len(c.Facts()) != 2 {
+		t.Fatal("want the two mount-table findings")
+	}
+	table = map[string]string{}
+	now = now.Add(DefaultTTL + time.Second)
+	if len(c.Facts()) != 2 {
+		t.Error("a mount table that cannot be read must not retract findings already established")
+	}
+}

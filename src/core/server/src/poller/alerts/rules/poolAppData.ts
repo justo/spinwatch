@@ -1,6 +1,13 @@
 import { monitoredPools } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
-import { dedupePlacement, describePlacement, placementCopy, readPlacementFacts } from './placementFacts';
+import {
+	dedupePlacement,
+	describeDataset,
+	describePlacement,
+	joinRemedies,
+	placementCopy,
+	readPlacementFacts,
+} from './placementFacts';
 import { probeIsRecording } from './probeUnreachable';
 
 // The behavioural half of #130: a pool hosting active app data (Docker
@@ -105,7 +112,7 @@ export const poolAppDataRule: AlertRule = {
 			const cause = poolFacts.length > 0 ? poolFacts.map(describePlacement).join(' ') : '';
 			const remedy =
 				poolFacts.length > 0
-					? `Consider ${placementCopy(poolFacts[0]!.kind).remedy}.`
+					? `Consider ${joinRemedies(poolFacts.map(f => placementCopy(f.kind).remedy))}.`
 					: `${b.pool} cannot sleep while it hosts active app data — consider moving this workload to an SSD pool.`;
 			drafts.push({
 				key: `${b.pool}:${b.identity}`,
@@ -136,7 +143,7 @@ export const poolAppDataRule: AlertRule = {
 					key: `placement:${f.kind}:${f.dataset}`,
 					severity: copy.severity,
 					title: `${pool} hosts ${copy.noun}`,
-					detail: `${f.dataset} (${f.path}) is on ${pool} — ${copy.keeps}, so ${pool} will not sleep for long while it is there. Consider ${copy.remedy}.`,
+					detail: `${describeDataset(f)} is on ${pool} — ${copy.keeps}, so ${pool} will not sleep for long while it is there. Consider ${copy.remedy}.`,
 					context: { pool, kind: f.kind, dataset: f.dataset, path: f.path },
 				});
 			}

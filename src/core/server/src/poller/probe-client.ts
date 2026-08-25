@@ -97,7 +97,10 @@ export type PlacementFact = {
 	kind: string;
 	pool: string;
 	dataset: string;
-	path: string;
+	// The mountpoint, optional for the same reason `kind` is an open string: the
+	// dataset is what makes the finding actionable, so a probe that omits the
+	// path must cost the reader the parenthetical, not the whole finding.
+	path?: string;
 };
 
 // The bootstrap/capability handshake from GET /info (#88). Everything here used

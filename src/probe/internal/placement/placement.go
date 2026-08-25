@@ -104,24 +104,34 @@ func (c *Collector) Facts() []Fact {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.cached == nil || c.now().Sub(c.cachedAt) >= c.ttl {
-		c.cached = c.collect()
-		c.cachedAt = c.now()
+		facts, classified := c.collect()
+		if classified {
+			c.cached = facts
+			c.cachedAt = c.now()
+		} else if c.cached == nil {
+			// No mount table yet — dataset discovery has not landed. "Nothing
+			// known" is not a result worth holding for a TTL, so serve empty
+			// and look again on the next poll.
+			return []Fact{}
+		}
 	}
 	out := make([]Fact, len(c.cached))
 	copy(out, c.cached)
 	return out
 }
 
-func (c *Collector) collect() []Fact {
+// collect derives the current findings. The second return is false when there
+// was no mount table to classify — an answer the caller must not cache.
+func (c *Collector) collect() (facts []Fact, classified bool) {
 	var table map[string]string
 	if c.mountTableFn != nil {
 		table = c.mountTableFn()
 	}
 	if len(table) == 0 {
-		return []Fact{}
+		return []Fact{}, false
 	}
 
-	facts := wellKnownFacts(table)
+	facts = wellKnownFacts(table)
 
 	if c.dockerRootFn != nil {
 		root, err := c.dockerRootFn()
@@ -131,7 +141,7 @@ func (c *Collector) collect() []Fact {
 			facts = append(facts, f)
 		}
 	}
-	return facts
+	return facts, true
 }
 
 // wellKnownFacts finds the continuously-written datasets a monitored pool may
@@ -153,7 +163,7 @@ func wellKnownFacts(table map[string]string) []Fact {
 				continue
 			}
 			key := pool + "/" + wk.name
-			if cur, seen := roots[key]; seen && len(cur.Dataset) <= len(dataset) {
+			if cur, seen := roots[key]; seen && !shallower(dataset, cur.Dataset) {
 				break
 			}
 			roots[key] = Fact{Kind: wk.kind, Pool: pool, Dataset: dataset, Path: mountpoint}
@@ -161,6 +171,17 @@ func wellKnownFacts(table map[string]string) []Fact {
 		}
 	}
 	return sortedFacts(roots)
+}
+
+// shallower reports whether dataset a is the better root for a finding than b.
+// Depth first; equal depth falls back to name order, so a pool whose well-known
+// dataset is not itself mounted still reports the same child on every
+// collection instead of reshuffling with the map iteration.
+func shallower(a, b string) bool {
+	if len(a) != len(b) {
+		return len(a) < len(b)
+	}
+	return a < b
 }
 
 // sortedFacts flattens the per-dataset map into a stable order — map iteration

@@ -182,6 +182,47 @@ describe('poolAppDataRule — placement facts', () => {
 		expect(drafts[0]!.title).toBe('pool2 hosts continuously-written data');
 	});
 
+	test('a fact without a mountpoint keeps the finding and drops the parenthetical', () => {
+		const db = openMemoryDb();
+		monitor(db, 'pool2');
+		const drafts = poolAppDataRule.evaluate(
+			ctx(db, [{ kind: 'system_dataset', pool: 'pool2', dataset: 'pool2/.system' }]),
+		);
+		expect(drafts).toHaveLength(1);
+		expect(drafts[0]!.detail).not.toContain('undefined');
+		expect(drafts[0]!.detail).toStartWith('pool2/.system is on pool2');
+	});
+
+	test('a fact with a blank dataset is dropped rather than rendered empty', () => {
+		const db = openMemoryDb();
+		monitor(db, 'pool2');
+		expect(poolAppDataRule.evaluate(ctx(db, [fact('system_dataset', 'pool2', '', '/var/db/system')]))).toEqual([]);
+	});
+
+	test('a non-string mountpoint is dropped rather than rendered', () => {
+		const db = openMemoryDb();
+		monitor(db, 'pool2');
+		expect(
+			poolAppDataRule.evaluate(ctx(db, [{ kind: 'system_dataset', pool: 'pool2', dataset: 'pool2/.system', path: 7 }])),
+		).toEqual([]);
+	});
+
+	test("an observed alert names every move, not just the first fact's", () => {
+		const db = openMemoryDb();
+		monitor(db, 'pool2');
+		session(db, { pool: 'pool2', process: 'dockerd', container: 'myapp', from: NOW - 13 * H, to: NOW });
+
+		const drafts = poolAppDataRule.evaluate(
+			ctx(db, [
+				fact('system_dataset', 'pool2', 'pool2/.system', '/var/db/system'),
+				fact('docker_root', 'pool2', 'pool2/ix-apps/docker', '/mnt/.ix-apps/docker'),
+			]),
+		);
+		expect(drafts).toHaveLength(1);
+		expect(drafts[0]!.detail).toContain('moving the system dataset to an SSD pool');
+		expect(drafts[0]!.detail).toContain("moving Docker's data-root to an SSD pool");
+	});
+
 	test('malformed pool_placement is ignored, not thrown on', () => {
 		const db = openMemoryDb();
 		monitor(db, 'pool2');

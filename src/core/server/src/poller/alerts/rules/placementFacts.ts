@@ -58,15 +58,20 @@ export function readPlacementFacts(raw: string | undefined): PlacementFact[] {
 		return [];
 	}
 	if (!Array.isArray(parsed)) return [];
-	return parsed.filter(
-		(f): f is PlacementFact =>
-			!!f &&
-			typeof f === 'object' &&
-			typeof (f as PlacementFact).kind === 'string' &&
-			typeof (f as PlacementFact).pool === 'string' &&
-			(f as PlacementFact).pool !== '' &&
-			typeof (f as PlacementFact).dataset === 'string',
-	);
+	return parsed.filter((f): f is PlacementFact => {
+		if (!f || typeof f !== 'object') return false;
+		const c = f as PlacementFact;
+		// pool and dataset both carry copy — a blank one renders "hosts ()" —
+		// while path is optional and only has to be a string when it is there.
+		return (
+			typeof c.kind === 'string' &&
+			typeof c.pool === 'string' &&
+			c.pool !== '' &&
+			typeof c.dataset === 'string' &&
+			c.dataset !== '' &&
+			(c.path === undefined || typeof c.path === 'string')
+		);
+	});
 }
 
 // dedupePlacement drops an app_data fact whose dataset contains the pool's
@@ -83,6 +88,22 @@ export function dedupePlacement(facts: PlacementFact[]): PlacementFact[] {
 		const docker = dockerByPool.get(f.pool);
 		return !(docker && (docker === f.dataset || docker.startsWith(`${f.dataset}/`)));
 	});
+}
+
+// describeDataset names the dataset, with its mountpoint when the probe sent
+// one — recognising the path is how a user confirms the finding is about the
+// pool they were thinking of.
+export function describeDataset(fact: PlacementFact): string {
+	return fact.path ? `${fact.dataset} (${fact.path})` : fact.dataset;
+}
+
+// joinRemedies renders one clause per distinct move, so a pool hosting both the
+// system dataset and the Docker data-root is told about both rather than
+// whichever happened to sort first.
+export function joinRemedies(remedies: string[]): string {
+	const unique = [...new Set(remedies)];
+	if (unique.length <= 1) return unique[0] ?? '';
+	return `${unique.slice(0, -1).join(', ')} and ${unique[unique.length - 1]}`;
 }
 
 // describePlacement renders the "because …" clause shared by both halves of the
