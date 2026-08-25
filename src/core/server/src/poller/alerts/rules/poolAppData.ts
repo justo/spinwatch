@@ -136,7 +136,7 @@ export const poolAppDataRule: AlertRule = {
 					key: `placement:${f.kind}:${f.dataset}`,
 					severity: copy.severity,
 					title: `${pool} hosts ${copy.noun}`,
-					detail: `${f.dataset} (${f.path}) is on ${pool} — ${copy.keeps}. ${pool} will not stay asleep for long, whether or not anything is busy right now. Consider ${copy.remedy}.`,
+					detail: `${f.dataset} (${f.path}) is on ${pool} — ${copy.keeps}, so ${pool} will not sleep for long while it is there. Consider ${copy.remedy}.`,
 					context: { pool, kind: f.kind, dataset: f.dataset, path: f.path },
 				});
 			}

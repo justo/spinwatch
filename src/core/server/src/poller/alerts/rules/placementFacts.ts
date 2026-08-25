@@ -17,19 +17,19 @@ type PlacementCopy = { noun: string; keeps: string; remedy: string; severity: 'i
 const PLACEMENT_COPY: Record<string, PlacementCopy> = {
 	docker_root: {
 		noun: "Docker's data-root",
-		keeps: 'every running container appends to its log there, and image and container layers are written on top',
+		keeps: 'every running container appends to its log there',
 		remedy: "moving Docker's data-root to an SSD pool",
 		severity: 'warn',
 	},
 	system_dataset: {
 		noun: 'the TrueNAS system dataset',
-		keeps: 'middleware writes its databases, reporting data and syslog there every few seconds, idle NAS or not',
+		keeps: 'middleware writes its databases and logs there every few seconds, idle NAS or not',
 		remedy: 'moving the system dataset to an SSD pool (System → Advanced → Storage)',
 		severity: 'warn',
 	},
 	app_data: {
 		noun: 'app configuration and state',
-		keeps: 'apps write config, databases and state there whenever they run',
+		keeps: 'apps write config and state there whenever they run',
 		remedy: 'moving the apps dataset to an SSD pool',
 		severity: 'info',
 	},
