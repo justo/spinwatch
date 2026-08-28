@@ -35,8 +35,8 @@ const (
 	// databases, the audit log and syslog. It is written every few seconds
 	// whether or not anything else on the NAS is doing work.
 	SystemDataset Kind = "system_dataset"
-	// AppData is the TrueNAS apps dataset (`ix-apps`, or `ix-applications` on
-	// releases predating the Docker migration) — per-app config and state.
+	// AppData is the TrueNAS apps dataset (`ix-apps`) — per-app config and
+	// state, plus the Docker data-root nested inside it.
 	AppData Kind = "app_data"
 )
 
@@ -52,15 +52,36 @@ type Fact struct {
 	Path    string `json:"path"`
 }
 
-// Dataset names, relative to the pool root, that are continuously-written by
-// construction. Order is the reporting order for a pool that hosts several.
-var wellKnownDatasets = []struct {
-	name string
-	kind Kind
+// The live apps and system datasets are pinned to fixed, pool-independent
+// mountpoints by TrueNAS middleware, so the mountpoint — not the dataset name —
+// is what identifies the one the system is actually using.
+//
+// This matters because the names are not unique. A pool can carry an `ix-apps`
+// or `.system` left behind by a migration to another pool, a replication
+// target, or an imported foreign pool; matching on the name would report every
+// one of them as if it were keeping that pool awake. Only one dataset can be
+// mounted at each path below, and it is by construction the live one.
+//
+//	/mnt/.ix-apps   IX_APPS_MOUNT_PATH — https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/middlewared/plugins/docker/state_utils.py#L12
+//	/var/db/system  SYSDATASET_PATH    — https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/middlewared/plugins/system_dataset/utils.py#L1
+//
+// The `.system` children (`cores`, `samba4`, …) mount *under* SYSDATASET_PATH
+// rather than at it, so an exact match also collapses the hierarchy to the one
+// dataset worth naming — see get_system_dataset_spec at
+// https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/middlewared/plugins/system_dataset/hierarchy.py#L86-L92
+//
+// The pre-Docker `ix-applications` (k3s) dataset is deliberately absent. It has
+// no canonical mountpoint, so a live one and a post-migration leftover are
+// indistinguishable — and the question is moot: `zfs mount -j` needs OpenZFS
+// >= 2.3.0 (preflight.MinZFS), which no TrueNAS release predating the Docker
+// apps migration ships. On any host this probe can run at all, an
+// `ix-applications` dataset is a leftover.
+var canonicalMounts = []struct {
+	mountpoint string
+	kind       Kind
 }{
-	{".system", SystemDataset},
-	{"ix-apps", AppData},
-	{"ix-applications", AppData},
+	{"/mnt/.ix-apps", AppData},
+	{"/var/db/system", SystemDataset},
 }
 
 // Collector derives placement facts on demand, caching the result.
@@ -144,44 +165,35 @@ func (c *Collector) collect() (facts []Fact, classified bool) {
 	return facts, true
 }
 
-// wellKnownFacts finds the continuously-written datasets a monitored pool may
-// host, one fact per (pool, well-known dataset). The mount table only ever
-// contains datasets of pools with a rotational member, so a system dataset
-// parked on an SSD pool — the configuration we are recommending — produces
-// nothing here.
+// wellKnownFacts reports the live apps and system datasets, identified by the
+// mountpoint the host has them mounted at.
+//
+// The table is what `zfs mount -j` returned, and that command reads
+// /proc/self/mounts and reports each entry's *actual* mount path rather than
+// the dataset's `mountpoint` property — see the `argc == 0` branch of
+// zfs_do_mount, https://github.com/openzfs/zfs/blob/zfs-2.3.4/cmd/zfs/zfs_main.c#L7613
+// Two consequences this relies on: the system dataset shows up despite being
+// `mountpoint=legacy` and mounted imperatively by middleware, and an unmounted
+// leftover does not show up at all.
 func wellKnownFacts(table map[string]string) []Fact {
-	// Shallowest mount wins: `<pool>/.system` and its dozen children are one
-	// finding about one dataset, not thirteen alerts.
-	roots := make(map[string]Fact)
+	byMount := make(map[string]string, len(table))
 	for mountpoint, dataset := range table {
-		pool, rest, _ := strings.Cut(dataset, "/")
-		if pool == "" || rest == "" {
+		byMount[cleanPath(mountpoint)] = dataset
+	}
+
+	roots := make(map[string]Fact)
+	for _, cm := range canonicalMounts {
+		dataset, ok := byMount[cm.mountpoint]
+		if !ok {
 			continue
 		}
-		for _, wk := range wellKnownDatasets {
-			if rest != wk.name && !strings.HasPrefix(rest, wk.name+"/") {
-				continue
-			}
-			key := pool + "/" + wk.name
-			if cur, seen := roots[key]; seen && !shallower(dataset, cur.Dataset) {
-				break
-			}
-			roots[key] = Fact{Kind: wk.kind, Pool: pool, Dataset: dataset, Path: mountpoint}
-			break
+		pool, _, _ := strings.Cut(dataset, "/")
+		if pool == "" {
+			continue
 		}
+		roots[dataset] = Fact{Kind: cm.kind, Pool: pool, Dataset: dataset, Path: cm.mountpoint}
 	}
 	return sortedFacts(roots)
-}
-
-// shallower reports whether dataset a is the better root for a finding than b.
-// Depth first; equal depth falls back to name order, so a pool whose well-known
-// dataset is not itself mounted still reports the same child on every
-// collection instead of reshuffling with the map iteration.
-func shallower(a, b string) bool {
-	if len(a) != len(b) {
-		return len(a) < len(b)
-	}
-	return a < b
 }
 
 // sortedFacts flattens the per-dataset map into a stable order — map iteration

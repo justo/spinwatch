@@ -45,7 +45,7 @@ func TestWellKnownFacts_SystemAndAppDatasets(t *testing.T) {
 		t.Fatal("no system_dataset fact")
 	}
 	if sys.Pool != "pool2" || sys.Dataset != "pool2/.system" || sys.Path != "/var/db/system" {
-		t.Errorf("system fact = %+v, want the shallowest .system dataset on pool2", sys)
+		t.Errorf("system fact = %+v, want the dataset mounted at /var/db/system", sys)
 	}
 
 	app, ok := factFor(facts, AppData)
@@ -53,18 +53,60 @@ func TestWellKnownFacts_SystemAndAppDatasets(t *testing.T) {
 		t.Fatal("no app_data fact")
 	}
 	if app.Dataset != "pool2/ix-apps" || app.Path != "/mnt/.ix-apps" {
-		t.Errorf("app fact = %+v, want pool2/ix-apps at /mnt/.ix-apps", app)
+		t.Errorf("app fact = %+v, want the dataset mounted at /mnt/.ix-apps", app)
 	}
 }
 
-func TestWellKnownFacts_ChildDatasetsCollapseToOneFinding(t *testing.T) {
-	// Children arriving before the root must not each become a finding, and the
-	// root must still win once seen — map iteration order decides which comes
-	// first, so this is the property, not the ordering.
+// The whole point of matching on the mountpoint: an `ix-apps` or `.system` left
+// behind by a migration, a replication target or an imported foreign pool sits
+// at the inherited default path, not the canonical one, and must stay silent —
+// it is not keeping that pool awake.
+func TestWellKnownFacts_LeftoverDatasetsOnOtherPoolsAreIgnored(t *testing.T) {
+	table := truenasTable()
+	table["/mnt/oldpool/ix-apps"] = "oldpool/ix-apps"
+	table["/mnt/oldpool/.system"] = "oldpool/.system"
+	table["/mnt/backup/ix-apps"] = "backup/ix-apps"
+
+	facts := wellKnownFacts(table)
+	if len(facts) != 2 {
+		t.Fatalf("facts = %+v, want only the two live datasets on pool2", facts)
+	}
+	for _, f := range facts {
+		if f.Pool != "pool2" {
+			t.Errorf("fact %+v names a pool other than the live one", f)
+		}
+	}
+}
+
+// A pool whose only ix-apps is a leftover produces nothing at all, rather than
+// falling back to the name match.
+func TestWellKnownFacts_LeftoverAloneYieldsNothing(t *testing.T) {
 	table := map[string]string{
-		"/var/db/system/cores": "pool2/.system/cores",
-		"/var/db/system/samba": "pool2/.system/samba",
-		"/var/db/system":       "pool2/.system",
+		"/mnt/oldpool":         "oldpool",
+		"/mnt/oldpool/ix-apps": "oldpool/ix-apps",
+		"/mnt/oldpool/.system": "oldpool/.system",
+	}
+	if facts := wellKnownFacts(table); len(facts) != 0 {
+		t.Errorf("facts = %+v, want none — nothing is mounted at a canonical path", facts)
+	}
+}
+
+// The pre-Docker k3s dataset has no canonical mountpoint and cannot be live on
+// any host meeting the OpenZFS >= 2.3.0 floor, so it is never a finding.
+func TestWellKnownFacts_LegacyK3sDatasetIgnored(t *testing.T) {
+	table := map[string]string{"/mnt/pool2/ix-applications": "pool2/ix-applications"}
+	if facts := wellKnownFacts(table); len(facts) != 0 {
+		t.Errorf("facts = %+v, want none for the pre-Docker apps dataset", facts)
+	}
+}
+
+// `.system` children mount under SYSDATASET_PATH, not at it, so the exact
+// match collapses the hierarchy to the one dataset worth naming.
+func TestWellKnownFacts_SystemChildrenCollapseToTheParent(t *testing.T) {
+	table := map[string]string{
+		"/var/db/system":        "pool2/.system",
+		"/var/db/system/cores":  "pool2/.system/cores",
+		"/var/db/system/samba4": "pool2/.system/samba4",
 	}
 	facts := wellKnownFacts(table)
 	if len(facts) != 1 || facts[0].Dataset != "pool2/.system" {
@@ -74,36 +116,24 @@ func TestWellKnownFacts_ChildDatasetsCollapseToOneFinding(t *testing.T) {
 
 func TestWellKnownFacts_IgnoresOrdinaryDatasets(t *testing.T) {
 	table := map[string]string{
-		"/mnt/mypool":           "mypool",
-		"/mnt/mypool/media":     "mypool/media",
-		"/mnt/mypool/ix-appsss": "mypool/ix-appsss", // near-miss name
+		"/mnt/mypool":       "mypool",
+		"/mnt/mypool/media": "mypool/media",
 	}
 	if facts := wellKnownFacts(table); len(facts) != 0 {
-		t.Errorf("facts = %+v, want none — no well-known dataset here", facts)
-	}
-}
-
-func TestWellKnownFacts_LegacyAppsDataset(t *testing.T) {
-	table := map[string]string{"/mnt/pool2/ix-applications": "pool2/ix-applications"}
-	facts := wellKnownFacts(table)
-	if len(facts) != 1 || facts[0].Kind != AppData {
-		t.Fatalf("facts = %+v, want one app_data finding for the pre-Docker apps dataset", facts)
+		t.Errorf("facts = %+v, want none — no canonical mount here", facts)
 	}
 }
 
 func TestWellKnownFacts_SortedByPoolThenDataset(t *testing.T) {
+	// Only one pool can hold each canonical mount, so ordering is exercised
+	// across the two kinds on the same pool.
 	table := map[string]string{
-		"/mnt/zpool/ix-apps": "zpool/ix-apps",
-		"/var/db/system":     "apool/.system",
-		"/mnt/apool/ix-apps": "apool/ix-apps",
+		"/mnt/.ix-apps":  "zpool/ix-apps",
+		"/var/db/system": "apool/.system",
 	}
 	facts := wellKnownFacts(table)
-	got := []string{facts[0].Dataset, facts[1].Dataset, facts[2].Dataset}
-	want := []string{"apool/.system", "apool/ix-apps", "zpool/ix-apps"}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("order = %v, want %v", got, want)
-		}
+	if facts[0].Dataset != "apool/.system" || facts[1].Dataset != "zpool/ix-apps" {
+		t.Fatalf("order = %+v, want apool before zpool", facts)
 	}
 }
 
@@ -213,22 +243,20 @@ func TestFacts_ReturnsACopy(t *testing.T) {
 	}
 }
 
-// A pool whose well-known dataset root is not itself mounted leaves several
-// same-length children competing for the one finding; map iteration order must
-// not decide which one /info reports.
-func TestWellKnownFacts_TiedDepthIsStable(t *testing.T) {
+// The parent `.system` mount is what middleware puts at SYSDATASET_PATH, with
+// every child nested inside it (mount_hierarchy), so children present without
+// it is not a live system dataset — and must not be reported by picking one of
+// them. Previously the name match chose a child here, and only the tie-break
+// kept that choice stable across collections.
+func TestWellKnownFacts_ChildrenWithoutTheCanonicalParentYieldNothing(t *testing.T) {
 	table := map[string]string{
 		"/var/db/system/aaa": "pool2/.system/aaa",
 		"/var/db/system/bbb": "pool2/.system/bbb",
 		"/var/db/system/ccc": "pool2/.system/ccc",
 	}
 	for i := 0; i < 50; i++ {
-		facts := wellKnownFacts(table)
-		if len(facts) != 1 {
-			t.Fatalf("facts = %+v, want one finding", facts)
-		}
-		if facts[0].Dataset != "pool2/.system/aaa" {
-			t.Fatalf("dataset = %q, want the same child on every collection", facts[0].Dataset)
+		if facts := wellKnownFacts(table); len(facts) != 0 {
+			t.Fatalf("facts = %+v, want none — nothing is mounted at /var/db/system", facts)
 		}
 	}
 }

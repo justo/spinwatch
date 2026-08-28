@@ -231,13 +231,16 @@ describe('poolAppDataRule — placement facts', () => {
 		expect(poolAppDataRule.evaluate(ctx(db, [{ kind: 'docker_root' }, null, 7]))).toEqual([]);
 	});
 
-	test('two apps datasets on one pool stay two findings', () => {
+	// Keys are per-dataset, so two findings of the same kind on one pool stay
+	// distinct. The probe no longer emits that shape — only one dataset can hold
+	// each canonical mountpoint — but the rule must not collapse them if it did.
+	test('two findings of one kind on a pool keep distinct keys', () => {
 		const db = openMemoryDb();
 		monitor(db, 'pool2');
 		const drafts = poolAppDataRule.evaluate(
 			ctx(db, [
 				fact('app_data', 'pool2', 'pool2/ix-apps', '/mnt/.ix-apps'),
-				fact('app_data', 'pool2', 'pool2/ix-applications', '/mnt/pool2/ix-applications'),
+				fact('app_data', 'pool2', 'pool2/apps2', '/mnt/pool2/apps2'),
 			]),
 		);
 		expect(new Set(drafts.map(d => d.key)).size).toBe(2);
