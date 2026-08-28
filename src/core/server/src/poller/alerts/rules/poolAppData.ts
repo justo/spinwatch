@@ -1,5 +1,13 @@
 import { monitoredPools } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
+import {
+	dedupePlacement,
+	describeDataset,
+	describePlacement,
+	joinRemedies,
+	placementCopy,
+	readPlacementFacts,
+} from './placementFacts';
 import { probeIsRecording } from './probeUnreachable';
 
 // The behavioural half of #130: a pool hosting active app data (Docker
@@ -9,11 +17,18 @@ import { probeIsRecording } from './probeUnreachable';
 // near-continuous IO against a pool across the window, name it and say the
 // quiet part: this pool cannot sleep while it hosts that workload.
 //
-// Config detection (Docker data-root / system dataset placement, #77) will
-// later upgrade the detail from "is being kept awake" to "because the Docker
-// data-root lives here". Rule is naturally self-gating: with the sampler off
-// there are no io_sessions rows, so it never fires. Suppressed on stale probe
-// contact.
+// The configuration half arrives as placement facts on the probe's /info
+// (#77's collectors, stamped into `pool_placement` by the poll loop). It plays
+// two parts here. Where a pool is already observably busy, it upgrades the
+// detail from "is being kept awake" to "because the Docker data-root lives
+// here". Where it is not, it stands alone: an idle app pool is still a pool
+// that will be woken the moment the app starts, and that is invisible to any
+// amount of behavioural observation.
+//
+// The behavioural half is naturally self-gating: with the sampler off there are
+// no io_sessions rows. The configuration half deliberately is not — it needs no
+// sampler, so a default install gets the advisory. Both are suppressed on stale
+// probe contact.
 const WINDOW_SECONDS = 12 * 3600;
 const MIN_BUSY_SHARE = 0.8;
 
@@ -72,20 +87,68 @@ export const poolAppDataRule: AlertRule = {
 			}
 		}
 
+		// Placement facts, scoped to monitored pools and collapsed so the Docker
+		// data-root and the apps dataset it lives inside are one finding.
+		const facts = dedupePlacement(readPlacementFacts(ctx.config.pool_placement)).filter(f => monitored.has(f.pool));
+		const factsByPool = new Map<string, typeof facts>();
+		for (const f of facts) {
+			const list = factsByPool.get(f.pool);
+			if (list) list.push(f);
+			else factsByPool.set(f.pool, [f]);
+		}
+
 		const drafts: RuleDraft[] = [];
+		const observedPools = new Set<string>();
+
 		for (const b of busy.values()) {
 			if (!monitored.has(b.pool)) continue;
 			const share = b.seconds / WINDOW_SECONDS;
 			if (share < MIN_BUSY_SHARE) continue;
+			observedPools.add(b.pool);
 			const hours = Math.round(WINDOW_SECONDS / 3600);
+			const poolFacts = factsByPool.get(b.pool) ?? [];
+			// Cause, when known, displaces the generic remedy: naming the dataset
+			// to move beats telling the user to move "this workload" somewhere.
+			const cause = poolFacts.length > 0 ? poolFacts.map(describePlacement).join(' ') : '';
+			const remedy =
+				poolFacts.length > 0
+					? `Consider ${joinRemedies(poolFacts.map(f => placementCopy(f.kind).remedy))}.`
+					: `${b.pool} cannot sleep while it hosts active app data — consider moving this workload to an SSD pool.`;
 			drafts.push({
 				key: `${b.pool}:${b.identity}`,
 				severity: 'warn',
 				title: `${b.identity} is keeping ${b.pool} awake`,
-				detail: `${b.identity}${b.isContainer ? ' (container)' : ''} has had near-continuous IO on ${b.pool} for the last ${hours}h (~${Math.round(share * 100)}% of the time). ${b.pool} cannot sleep while it hosts active app data — consider moving this workload to an SSD pool.`,
-				context: { pool: b.pool, identity: b.identity, busy_share: share },
+				detail: `${b.identity}${b.isContainer ? ' (container)' : ''} has had near-continuous IO on ${b.pool} for the last ${hours}h (~${Math.round(share * 100)}% of the time). ${cause ? `${cause} ` : ''}${remedy}`,
+				context: {
+					pool: b.pool,
+					identity: b.identity,
+					busy_share: share,
+					...(poolFacts.length > 0 ? { placement: poolFacts } : {}),
+				},
 			});
 		}
+
+		// Standing advisories for pools with no observed culprit. A pool that
+		// already has a behavioural alert is skipped rather than doubled: the
+		// alert above now carries the same cause and names who is acting on it,
+		// so a second one would be the same sentence without the culprit.
+		for (const [pool, poolFacts] of factsByPool) {
+			if (observedPools.has(pool)) continue;
+			for (const f of poolFacts) {
+				const copy = placementCopy(f.kind);
+				drafts.push({
+					// Keyed on the dataset, not the kind: a pool carrying both the
+					// current and the pre-Docker apps dataset reports two app_data
+					// facts, and they are two different things to move.
+					key: `placement:${f.kind}:${f.dataset}`,
+					severity: copy.severity,
+					title: `${pool} hosts ${copy.noun}`,
+					detail: `${describeDataset(f)} is on ${pool} — ${copy.keeps}, so ${pool} will not sleep for long while it is there. Consider ${copy.remedy}.`,
+					context: { pool, kind: f.kind, dataset: f.dataset, path: f.path },
+				});
+			}
+		}
+
 		return drafts;
 	},
 };

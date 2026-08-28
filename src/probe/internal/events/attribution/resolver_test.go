@@ -268,3 +268,36 @@ func TestResolver_MissingConfig_ReturnsNameOnly(t *testing.T) {
 		t.Errorf("missing Config: got %+v, want name only", got)
 	}
 }
+
+func TestResolver_DataRoot(t *testing.T) {
+	socket := startFakeDocker(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/info" {
+			t.Errorf("DataRoot requested %s, want /info", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"DockerRootDir": "/mnt/.ix-apps/docker"}) //nolint:errcheck
+	}))
+
+	root, err := attribution.NewResolver(socket, slog.New(slog.NewTextHandler(io.Discard, nil))).DataRoot()
+	if err != nil {
+		t.Fatalf("DataRoot: %v", err)
+	}
+	if root != "/mnt/.ix-apps/docker" {
+		t.Errorf("DataRoot = %q, want /mnt/.ix-apps/docker", root)
+	}
+}
+
+func TestResolver_DataRoot_NonOK(t *testing.T) {
+	socket := startFakeDocker(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	if _, err := attribution.NewResolver(socket, slog.New(slog.NewTextHandler(io.Discard, nil))).DataRoot(); err == nil {
+		t.Error("DataRoot on a 500 returned no error")
+	}
+}
+
+func TestResolver_DataRoot_SocketUnavailable(t *testing.T) {
+	if _, err := attribution.NewResolver("/nonexistent/docker.sock", slog.New(slog.NewTextHandler(io.Discard, nil))).DataRoot(); err == nil {
+		t.Error("DataRoot with no socket returned no error")
+	}
+}
