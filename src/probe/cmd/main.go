@@ -21,6 +21,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/journal"
 	"github.com/justo/spinwatch/src/probe/internal/logfile"
 	"github.com/justo/spinwatch/src/probe/internal/logthrottle"
+	"github.com/justo/spinwatch/src/probe/internal/placement"
 	"github.com/justo/spinwatch/src/probe/internal/preflight"
 	"github.com/justo/spinwatch/src/probe/internal/server"
 	"github.com/justo/spinwatch/src/probe/internal/txg"
@@ -75,8 +76,11 @@ func main() {
 
 	dockerSocket := envOr("DOCKER_SOCKET", "/var/run/docker.sock")
 	var resolver attribution.ContainerResolver
+	var dockerRootFn func() (string, error)
 	if _, err := os.Stat(dockerSocket); err == nil {
-		resolver = attribution.NewResolver(dockerSocket, log)
+		r := attribution.NewResolver(dockerSocket, log)
+		resolver = r
+		dockerRootFn = r.DataRoot
 		log.Info("container resolution enabled", "socket", dockerSocket)
 	} else {
 		log.Info("container resolution disabled — docker socket not found", "socket", dockerSocket)
@@ -174,6 +178,10 @@ func main() {
 		}
 	}
 
+	// Placement facts read the runner's live mount table, so they follow pool
+	// imports and exports without a restart.
+	placements := placement.NewCollector(runner.MountTable, dockerRootFn, log)
+
 	srv := server.New(
 		buf,
 		runner.WatchPaths,
@@ -194,6 +202,7 @@ func main() {
 		log,
 	)
 	srv.SetPreflight(report)
+	srv.SetPlacement(placements.Facts)
 
 	if err := srv.ListenAndServe(ctx, socketPath); err != nil {
 		log.Error("server error", "err", err)

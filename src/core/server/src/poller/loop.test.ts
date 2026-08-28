@@ -244,6 +244,61 @@ describe('poller retention prune', () => {
 	});
 });
 
+// Placement facts (#130 part B) ride /info and are stamped into config for the
+// pool_appdata rule to read.
+describe('poller placement facts', () => {
+	function probeWithInfo(info: Record<string, unknown>): ProbeClient {
+		return {
+			describe: () => 'fake',
+			drives: async () => [{ device: '/dev/sda', pool: 'pool2', model: 'WD', state: 'ACTIVE', serial: 'S1' }],
+			health: async () => {},
+			info: async () => info,
+			pools: async () => [],
+			eventsQuery: async () => [],
+			zfsActivity: async () => [],
+			zfsTxgs: async () => [],
+			journalEntries: async () => [],
+			sleep: async () => {},
+		} as unknown as ProbeClient;
+	}
+
+	async function runOneTick(db: ReturnType<typeof openMemoryDb>, probe: ProbeClient): Promise<void> {
+		const handle = startPoller({ db, stream: new EventStream(), probe, log: silent, intervalOverrideSeconds: 0.01 });
+		await handle.started;
+		await Bun.sleep(60);
+		await handle.stop();
+	}
+
+	function storedPlacement(db: ReturnType<typeof openMemoryDb>): string | undefined {
+		const row = db.prepare("SELECT value FROM config WHERE key = 'pool_placement'").get() as
+			| { value: string }
+			| undefined;
+		return row?.value;
+	}
+
+	test('stamps the placement array reported by /info', async () => {
+		const db = openMemoryDb();
+		const facts = [{ kind: 'system_dataset', pool: 'pool2', dataset: 'pool2/.system', path: '/var/db/system' }];
+		await runOneTick(db, probeWithInfo({ watch_paths: [], monitored_devices: [], mount_table: {}, placement: facts }));
+		expect(JSON.parse(storedPlacement(db)!)).toEqual(facts);
+	});
+
+	test('an empty array is stamped as such — "looked, found nothing" is a real answer', async () => {
+		const db = openMemoryDb();
+		await runOneTick(db, probeWithInfo({ watch_paths: [], monitored_devices: [], mount_table: {}, placement: [] }));
+		expect(storedPlacement(db)).toBe('[]');
+	});
+
+	test('a probe that cannot report placement clears a stale stamp', async () => {
+		const db = openMemoryDb();
+		db.prepare("INSERT INTO config (key, value, updated_at) VALUES ('pool_placement', ?, unixepoch())").run(
+			JSON.stringify([{ kind: 'docker_root', pool: 'pool2', dataset: 'pool2/docker', path: '/mnt/pool2/docker' }]),
+		);
+		await runOneTick(db, probeWithInfo({ watch_paths: [], monitored_devices: [], mount_table: {} }));
+		expect(storedPlacement(db)).toBeUndefined();
+	});
+});
+
 // Regression: the probe's sensor endpoints marshal an empty Go slice as JSON
 // `null`, not `[]`. The poller dereferenced that null while attributing a wake,
 // which rejected the tick; the unguarded poll callback turned that rejection

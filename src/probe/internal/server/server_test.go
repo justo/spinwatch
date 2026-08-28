@@ -18,6 +18,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/drives"
 	"github.com/justo/spinwatch/src/probe/internal/events"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
+	"github.com/justo/spinwatch/src/probe/internal/placement"
 	"github.com/justo/spinwatch/src/probe/internal/txg"
 	"github.com/justo/spinwatch/src/probe/internal/zfs"
 )
@@ -1082,7 +1083,7 @@ func TestHandleHealth_CarriesNoPayload(t *testing.T) {
 	h := buildServer(opts).Handler()
 
 	raw := doGet(t, h, "/health").Body.String()
-	for _, leak := range []string{"watch_paths", "mount_table", "monitored_devices", "compat", "event_buffer"} {
+	for _, leak := range []string{"watch_paths", "mount_table", "monitored_devices", "placement", "compat", "event_buffer"} {
 		if strings.Contains(raw, leak) {
 			t.Errorf("/health leaks %q: %s", leak, raw)
 		}
@@ -1147,6 +1148,39 @@ func TestHandleInfo_NilMountTable_ReturnsEmptyObject(t *testing.T) {
 	mustDecodeJSON(t, w, &body)
 	if string(body["mount_table"]) != "{}" {
 		t.Errorf("mount_table with nil fn: got %s, want {} (not null)", body["mount_table"])
+	}
+}
+
+func TestHandleInfo_Placement(t *testing.T) {
+	opts := defaultOpts()
+	srv := buildServer(opts)
+	srv.SetPlacement(func() []placement.Fact {
+		return []placement.Fact{{Kind: placement.SystemDataset, Pool: "pool2", Dataset: "pool2/.system", Path: "/var/db/system"}}
+	})
+
+	w := doGet(t, srv.Handler(), "/info")
+	var body map[string]any
+	mustDecodeJSON(t, w, &body)
+
+	facts, _ := body["placement"].([]any)
+	if len(facts) != 1 {
+		t.Fatalf("placement = %v, want one fact", body["placement"])
+	}
+	f, _ := facts[0].(map[string]any)
+	if f["kind"] != "system_dataset" || f["pool"] != "pool2" || f["dataset"] != "pool2/.system" {
+		t.Errorf("placement fact = %v, want the pool2 system dataset", f)
+	}
+}
+
+// Absent placement support and "looked, found nothing" must stay
+// distinguishable: a probe that has the field always emits an array.
+func TestHandleInfo_NoPlacementCollector_ReturnsEmptyArray(t *testing.T) {
+	h := buildServer(defaultOpts()).Handler()
+	w := doGet(t, h, "/info")
+	var body map[string]json.RawMessage
+	mustDecodeJSON(t, w, &body)
+	if string(body["placement"]) != "[]" {
+		t.Errorf("placement with no collector: got %s, want [] (not null)", body["placement"])
 	}
 }
 

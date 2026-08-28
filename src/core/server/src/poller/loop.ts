@@ -537,6 +537,29 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			log.warn('failed to stamp probe contact', { err: errString(e) });
 		}
 
+		// Placement facts (#130) — which monitored pools host the Docker data-root,
+		// the system dataset or app configs. Stamped like pool_health so the rule
+		// reads a config snapshot rather than reaching for the probe itself.
+		//
+		// An older probe omits the field entirely; the stale row is deleted rather
+		// than left standing, because a downgrade must not keep an alert alive on
+		// facts nothing can re-confirm.
+		try {
+			if (Array.isArray(info.placement)) {
+				opts.db
+					.prepare(`
+            INSERT INTO config (key, value, updated_at)
+            VALUES ('pool_placement', ?, unixepoch())
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+          `)
+					.run(JSON.stringify(info.placement));
+			} else {
+				opts.db.prepare("DELETE FROM config WHERE key = 'pool_placement'").run();
+			}
+		} catch (e) {
+			log.warn('failed to stamp placement facts', { err: errString(e) });
+		}
+
 		// A probe that failed preflight serves 503 on every functional endpoint.
 		// Polling them anyway would log a failure per endpoint per tick and record
 		// nothing; the compat state persisted here is what probe_incompatible and

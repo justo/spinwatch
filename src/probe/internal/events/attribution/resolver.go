@@ -3,6 +3,7 @@ package attribution
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -112,4 +113,34 @@ func (r *Resolver) fetch(id string) ContainerInfo {
 		Project: result.Config.Labels[composeProjectLabel],
 		Service: result.Config.Labels[composeServiceLabel],
 	}
+}
+
+// DataRoot returns the Docker daemon's data-root — the directory holding image
+// layers, container writable layers and per-container logs.
+//
+// It rides the socket this Resolver already dials, which is why it lives here
+// rather than in a placement-specific client. Deliberately uncached: the
+// caller (internal/placement) has its own TTL, and caching a failure the way
+// Resolve does would strand the probe on "unknown" until restart for a daemon
+// that was merely restarting.
+func (r *Resolver) DataRoot() (string, error) {
+	req, err := http.NewRequest(http.MethodGet, "http://docker/info", nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := r.client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("docker /info returned %d", resp.StatusCode)
+	}
+	var result struct {
+		DockerRootDir string `json:"DockerRootDir"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return "", err
+	}
+	return result.DockerRootDir, nil
 }
