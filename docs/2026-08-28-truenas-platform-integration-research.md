@@ -405,6 +405,64 @@ govern the transitions. This is issues #17 and #20, with a shipped binary that
 needs no new image dependency — and it is the ground truth to check §2.4's
 setting against.
 
+#### Could it replace the bundled smartctl?
+
+Tempting — it would drop a pinned binary from the image — but **no, not on the
+poll path.** It is the right tool for the timers and the wrong one for the state.
+
+What we ask smartctl for is one command per drive per tick:
+`smartctl --json --nocheck=standby --device=sat --info <dev>`, which returns
+`power_mode.{ata_value,name}` *and* `model_name` *and* `serial_number` together.
+Against that:
+
+1. **No JSON.** openSeaChest prints English prose. Its JSON support is compile-
+   gated behind `FEATURE_JSONOUTPUT_SUPPORT` and covers only SMART attribute raw
+   data and CDL settings — not power mode, not identity. We would be regex-
+   matching sentences like `"Device is in the PM1: Idle state and the device is
+   in the Idle_b power condition"`.
+2. **No `--nocheck=standby` equivalent**, and this is the disqualifying one.
+   That flag is an explicit contract: do not touch a drive that is asleep.
+   openSeaChest's `print_Current_Power_Mode` issues `ata_Identify` *first* to
+   read EPC capability from Identify words 119/120, then `ata_Check_Power_Mode`
+   — on top of whatever its device-open discovery does. Its SAS/SCSI branch
+   carries the comment *"Removed the code which was checking to see if the power
+   mode is supported mainly because it was changing the power state of the
+   drive."* A tool whose maintainers had to delete a probe for perturbing power
+   state is the wrong tool for the one read this whole product depends on not
+   perturbing.
+3. **Two process spawns per drive per tick** instead of one — `PowerControl
+   --checkPowerMode` for state plus `Info -i` for identity, each redoing device
+   discovery.
+4. **Our state vocabulary is smartctl's.** `STANDBY`, `STANDBY_Y`, `IDLE`,
+   `IDLE_A`, `IDLE_B`, `IDLE_C`, `ACTIVE_NV_DOWN`, `ACTIVE_NV_UP`,
+   `ACTIVE or IDLE`, `SLEEP` are smartctl 7.5's own `powername` table
+   ([ataprint.cpp][smartctl-pm]) — which is why `shared/src/index.ts` normalises
+   `"ACTIVE OR IDLE"`. Switching means re-deriving the enum from prose.
+5. **The prose has warts.** At `case 0x80` it prints without a trailing newline
+   and says `"EPC feature disabled"` in the branch taken when EPC is supported
+   *or* enabled.
+6. **It would be a host-version dependency in place of a pinned one.** TrueNAS
+   installs the stock Debian package — `install_recommends: false`, comment
+   *"requested by performance team (NAS-106154)"* — not a TrueNAS fork and not a
+   user-facing contract. `hostcmd`'s package doc already makes the argument for
+   why smartctl is the deliberate exception to the run-the-host's-binary rule:
+   it "speaks ATA/SCSI passthrough straight to /dev, is coupled to no host
+   state". That reasoning holds.
+7. It uses `/dev/sg<#>` handles, so it needs an `sdX` → `sgN` mapping via
+   `/sys/block/*/device/scsi_generic/` — and `/dev/sg*` is a **character**
+   device, another reason §6 needs `c *:* rw`.
+8. It would not even remove the smartmontools dependency: `NOTICE` records that
+   we use its `drivedb.h` for the build-time database.
+
+**Where it does win, and smartctl cannot follow:** the EPC *timers*. smartctl
+only *names* log address 0x08 ("Power Conditions log") in its log-directory
+listing — there is no decoder for its contents. `--showEPCSettings` reads it.
+That is on-demand and once per drive, not per tick, so prose parsing is an
+acceptable cost there.
+
+So: smartctl keeps the poll path, openSeaChest answers "what are this drive's
+configured timers, and do they match what TrueNAS thinks it set" (§2.4, #226).
+
 ### 3.4 `/proc/diskstats`
 
 netdata's `truenas_disk_stats` collector is a thin wrapper over per-disk
@@ -674,6 +732,7 @@ Suggested order, by value over effort:
 [zfs-hdr]: https://github.com/truenas/zfs/blob/TS-25.10.6/include/sys/fs/zfs.h
 [mw-smbstatus]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/plugins/smb_/status.py#L53-L115
 [sb-manifest]: https://github.com/truenas/scale-build/blob/TS-25.10.6/conf/build.manifest
+[smartctl-pm]: https://github.com/smartmontools/smartmontools/blob/RELEASE_7_5/smartmontools/ataprint.cpp#L3413-L3431
 [seccomp]: https://github.com/moby/moby/blob/v27.3.1/profiles/seccomp/default.json
 [seachest]: https://manpages.debian.org/unstable/openseachest/openSeaChest_PowerControl.8.en.html
 [mw-ndstats]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/freenas/usr/lib/netdata/python.d/truenas_disk_stats.chart.py
