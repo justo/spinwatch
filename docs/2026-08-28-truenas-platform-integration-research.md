@@ -666,77 +666,58 @@ component that touches the host.
 
 ---
 
-## 7. What this maps to
+## 7. The work: Project Ground Truth
 
-Existing issues these findings serve directly:
+Ticketed as **#224 — Project: Ground Truth**, phased. The name is the thesis:
+stop inferring what the platform already knows.
 
-| Issue | What changes |
+### Phase 0 — Foundations
+| | |
 |---|---|
-| #220 Epic: Sleep advice | §2.8 system dataset, §2.4 unapplied standby setting, §2.3 both become concrete advice |
-| #40 Expected wake schedule | §2.2 is the whole feature |
-| #183 SMB client address | §3.2 (no config) or §2.7 (richer, opt-in) |
-| #77 ZFS advisories | §2.9 `atime` with property *source*, §2.8 dataset placement |
-| #17, #20 EPC/APM | §3.3 `openSeaChest --showEPCSettings`, a shipped binary |
-| #71 Non-filesystem wake sources | §4 drivetemp, §3.1 zevents |
-| #76 Unexplained-wake detector | §4 gives a named hypothesis to test against |
-| #180, #182 Non-KB causes | §2.5 attachments give per-system identity the KB cannot |
-| #154 Diagnostic bundle | `disk.query`, `systemdataset.config`, `audit.config` are exactly what a support bundle wants |
-| #172 KB | §2.9 service→unit table is a ready-made set of `cgroupPath` anchors |
-| #148 Minimal privilege profile | §6 — `privileged: true` is redundant, `docker.sock` is retirable, and the char-device rule is a trap to test for |
+| #233 | Support only the current stable train; delete the back-compat it buys us out of |
+| #230 | Probe transport: middleware client, read-only allowlist, reconnect supervisor |
 
-Suggested order, by value over effort:
+### Phase 1 — Answers we cannot give today
+| | |
+|---|---|
+| #225 | System dataset on a monitored pool → that pool can never sleep **(P1)** |
+| #226 | Detect an `hddstandby` configured but never applied |
+| #238 | Read the drive's real EPC timers with openSeaChest |
+| #235 | Ingest `pool.dataset.attachments` |
+| #229 | Investigate the netdata/`drivetemp` 5-minute poll — evidence before advice |
 
-1. **`systemdataset.config`** (§2.8) — one call, and it may explain more
-   never-sleeping pools than everything else here combined.
-2. **`disk.query`** (§2.3, §2.4) — standby settings, free pool membership,
-   enclosure slots, and the setting-vs-reality check.
-3. **`zpool events`** (§3.1) — no new dependency, strictly better than the
-   current polling sensor.
-4. **Scheduled-task registry** (§2.2) — names observed maintenance, and is #40.
-5. **`core.get_jobs` subscription** (§2.1) — live task feed.
-6. **`smbstatus -L`** (§3.2) and **openSeaChest** (§3.3) — both host-only.
-7. Investigate §4 with real data before advising anyone about it.
+### Phase 2 — Replace inferred data with platform data
+| | |
+|---|---|
+| #231 | `disk.query` replaces startup-only `blkid` |
+| #232 | `app.query` replaces docker.sock |
+| #234 | `zfs.resource.query` replaces `zfs mount -j`, drops the zfs ≥ 2.3.0 floor |
+| #236 | Scheduled-task registry — a per-pool wake calendar |
+| #237 | `core.get_jobs` subscription — live task feed |
 
-[mw-sock]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/main.py#L1462-L1465
-[mw-auth]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/plugins/auth.py#L1302-L1339
-[mw-origin]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/utils/origin.py
-[mw-26-sock]: https://github.com/truenas/middleware/blob/TS-26.0.0-BETA.3/src/middlewared/middlewared/main.py
-[goclient]: https://github.com/truenas/api-client-go
-[goclient-connect]: https://github.com/truenas/api-client-go/blob/master/client.go
-[goclient-auth]: https://github.com/truenas/api-client-go/blob/master/auth.go
-[mw-jobs]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/api/v25_10_0/core.py#L84-L121
-[mw-scrub]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/api/v25_10_0/pool_scrub.py#L25-L39
-[mw-snaptask]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/api/v25_10_0/pool_snapshottask.py
-[mw-cloud]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/api/v25_10_0/cloud.py#L50-L80
-[mw-rsync]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/api/v25_10_0/rsync_task.py
-[mw-cron]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/api/v25_10_0/cronjob.py
-[mw-dropsmart]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/alembic/versions/25.10/2025-03-20_11-52_drop_smart.py
-[mw-fixsmart]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/alembic/versions/25.10/2025-11-19_14-17_fix_smart_cron.py
-[mw-disk]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/api/v25_10_0/disk.py#L35-L78
-[mw-pm]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/plugins/disk_/power_management_linux.py
-[mw-pmwiring]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/plugins/disk.py#L183-L239
-[mw-attach]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/plugins/pool_/dataset_attachments.py
-[mw-procs]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/plugins/pool_/dataset_processes.py#L118-L200
-[mw-auditutils]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/plugins/audit/utils.py#L13-L58
-[mw-auditapi]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/api/v25_10_0/audit.py#L89-L112
-[mw-auditsmb]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/plugins/audit/schema/smb.py#L121-L135
-[mw-auditfile]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/plugins/audit/schema/common.py#L111-L118
-[mw-sysds]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/plugins/system_dataset/hierarchy.py
-[mw-zfsres]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/api/v25_10_0/zfs_resource_crud.py
-[mw-app]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/api/v25_10_0/app.py#L47-L132
-[mw-services]: https://github.com/truenas/middleware/tree/TS-25.10.6/src/middlewared/middlewared/plugins/service_/services
-[mw-ndgraphs]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/plugins/reporting/netdata/graphs.py#L40-L66
-[mw-ndconf]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/etc_files/netdata/netdata.conf.mako
-[mw-zfsevents]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/plugins/zfs_/events.py
-[mw-scan]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/plugins/zfs_/zfs_events.py#L40-L43
-[zfs-hdr]: https://github.com/truenas/zfs/blob/TS-25.10.6/include/sys/fs/zfs.h
-[mw-smbstatus]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/plugins/smb_/status.py#L53-L115
-[sb-manifest]: https://github.com/truenas/scale-build/blob/TS-25.10.6/conf/build.manifest
-[smartctl-pm]: https://github.com/smartmontools/smartmontools/blob/RELEASE_7_5/smartmontools/ataprint.cpp#L3413-L3431
-[seccomp]: https://github.com/moby/moby/blob/v27.3.1/profiles/seccomp/default.json
-[seachest]: https://manpages.debian.org/unstable/openseachest/openSeaChest_PowerControl.8.en.html
-[mw-ndstats]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/freenas/usr/lib/netdata/python.d/truenas_disk_stats.chart.py
-[mw-modules]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/freenas/usr/lib/modules-load.d/truenas.conf
-[mw-ndtemp]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/freenas/usr/lib/netdata/python.d/truenas_disk_temp.chart.py
-[mw-temp]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/utils/disks_/disk_class.py#L339-L347
-[kern-drivetemp]: https://github.com/truenas/linux/blob/TS-25.10.5/drivers/hwmon/drivetemp.c
+### Phase 3 — Better event sources
+| | |
+|---|---|
+| #227 | Kernel zevent stream instead of polling `zpool status` |
+| #239 | `smbstatus -j -L` at wake time for SMB client identity |
+| #240 | `/proc/diskstats` read-vs-write split |
+| #228 | The `smartd` journal cause cannot fire on 25.04+ |
+
+### Phase 4 — Take the privileges back
+| | |
+|---|---|
+| #148 | Drop `privileged: true`; validate the minimal profile on live hardware |
+| #241 | Delete the code the platform supersedes — runs last, gated on validation |
+| #44 | Catalog submission — update the declared container settings |
+
+### Phase 5 — Surface it
+#220 sleep advice · #40 expected wake schedule · #183 SMB client address ·
+#77 ZFS advisories · #20 EPC timers · #182 / #180 non-file causes carry guidance ·
+#175 confidence grade for platform-sourced data · #76 unexplained-wake detector
+
+### Closed by this research
+| | |
+|---|---|
+| #54, #57 | Rules engine + its settings UI — TrueNAS supplies per-system identity authoritatively |
+| #71 | Broaden wake attribution — fully re-ticketed into #227 / #229 / #240 |
+| #147, #56 | nsenter migration and provenance schema — both already done, never closed |
