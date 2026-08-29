@@ -489,7 +489,126 @@ the reasoning is documented in `drives/smartctl.go`.)
 
 ---
 
-## 6. What this maps to
+## 6. Does any of this let us drop container privileges?
+
+Asked directly, so answered directly: **the API retires one permission, not the
+core set** — but auditing the list turned up a bigger reduction that has nothing
+to do with the API.
+
+| Permission | What it actually serves | Retirable? |
+|---|---|---|
+| `privileged: true` | blanket — all caps, no seccomp, all devices | **Probably yes.** See below. Biggest single win. |
+| `/var/run/docker.sock` | container id → name, image, compose labels | **Yes** — `app.query` replaces it |
+| `b *:* rwm` | block device access | **Narrow** to `rw`; `m` (mknod) is unused |
+| `CAP_SYS_ADMIN` | `fanotify_init`, `FAN_MARK_FILESYSTEM`, `setns` for nsenter | No |
+| `CAP_SYS_RAWIO` | `smartctl` ATA passthrough, `hdparm -y` | No |
+| `/dev:/dev` | the device nodes those two open | No |
+| `pid: host` | fanotify PIDs resolvable, `/proc/<pid>/*`, `nsenter --target 1` | No |
+| `cgroup: host` | non-namespace-relative `/proc/<pid>/cgroup` (#176) | No |
+| `/mnt:/mnt:ro` | fanotify marks | No |
+
+### Why the core set cannot go
+
+The two things that need privilege are the two things TrueNAS has no API for:
+
+- **fanotify.** `FAN_MARK_FILESYSTEM` and reading `meta.Pid` require
+  `CAP_SYS_ADMIN`, full stop. Nothing in middleware exposes per-file-operation
+  events with PIDs.
+- **Drive power state.** There is **no power-state API in middleware on either
+  train** — I grepped 25.10.6 and 26.0.0-BETA.3 for it. TrueNAS does not read
+  power state at all, and when it wants to *set* it, it shells out to `hdparm`
+  exactly as we do ([power_management_linux.py][mw-pm]). `smartctl`'s ATA
+  passthrough goes through `SG_IO`, which the block layer gates on
+  `CAP_SYS_RAWIO`.
+
+Everything else in §2 is *enrichment of records we already have*. None of it
+replaces a sensor.
+
+### `privileged: true` looks redundant — and that is the real win
+
+The compose file declares `cap_add`, `device_cgroup_rules` **and**
+`privileged: true`. The first two are what a de-privileged container would
+need; the third makes them redundant while also granting ~35 capabilities we
+never use (`CAP_SYS_MODULE`, `CAP_SYS_BOOT`, `CAP_NET_ADMIN`, `CAP_MAC_ADMIN`, …),
+disabling seccomp, and making `/sys` writable.
+
+Two things I checked that would otherwise block dropping it:
+
+- **Docker's default seccomp profile does not stand in the way.** In
+  [`moby/profiles/seccomp/default.json`][seccomp], `fanotify_init` and `setns`
+  are `SCMP_ACT_ALLOW` gated on `CAP_SYS_ADMIN` — which we declare — and
+  `fanotify_mark` and `ioctl` are allowed unconditionally.
+- **TrueNAS does not ship AppArmor** (absent from `scale-build/conf/build.manifest`
+  and from `src/freenas/`), so the `docker-default` profile — which would deny
+  the ptrace access `nsenter` needs against an unconfined PID 1 — is not in play.
+
+`CAP_SYS_PTRACE` should also *not* be needed: `nsenter --target 1` opens
+`/proc/1/ns/mnt`, and `ptrace_may_access` short-circuits to allow when the
+caller's uid matches the target's — root against root, same user namespace.
+
+**One trap.** `device_cgroup_rules: ['b *:* rwm']` covers **block** devices only.
+`/dev/zfs` is a **character** device (misc, major 10), and every `zfs`/`zpool`
+call opens it — `nsenter --mount` changes the mount namespace but leaves the
+process in our device cgroup. Today `privileged: true` hides this. Dropping it
+without adding a character-device rule would break ZFS discovery, the
+maintenance sensor and #227 simultaneously. NVMe device nodes are character
+devices too.
+
+This is #148 ("Validate the minimal privilege profile for the probe on live
+TrueNAS") and it needs a real NAS — I cannot test it from here. Candidate
+profile to validate:
+
+```yaml
+# privileged: true          # removed
+cap_add: [SYS_ADMIN, SYS_RAWIO]
+device_cgroup_rules:
+  - 'b *:* rw'              # block: smartctl, hdparm  (m/mknod dropped)
+  - 'c *:* rw'              # char:  /dev/zfs, nvme    (NEW — was masked by privileged)
+pid: host
+cgroup: host
+```
+
+### Where the middleware client should live
+
+Worth deciding deliberately, because the obvious answer is wrong.
+
+`core` is already unprivileged, has no `USER` directive in its Dockerfile (so it
+runs as uid 0), and needs no `pid: host` for `SO_PEERCRED` to resolve — the host
+sees the container's host-side pid regardless. So `core` *could* hold the
+middleware socket at a cost of zero capabilities, and §2 is all enrichment of
+records `core` already owns. Architecturally that reads as the natural home.
+
+**Don't.** `core` is the web-facing component, and its own compose comments note
+that auth is **off by default** (`AUTH_USERNAME`/`AUTH_PASSWORD` unset → "the UI
+and API are OPEN"). Putting a root-equivalent socket behind an unauthenticated
+HTTP surface is a materially worse risk profile than putting it in a process
+that is *already* root on the host and has no inbound network beyond a
+loopback-bound, API-key-gated debug port.
+
+So: the client lives in the **probe**, where it adds literally zero marginal
+privilege, and `core` reads the results over the existing probe API. That also
+preserves the boundary the repo already committed to — the probe is the only
+component that touches the host.
+
+### Net effect
+
+- `docker.sock` goes away. Container identity comes from `app.query`, which
+  also yields a better name than we get today: the probe extracts `container_id`
+  from `/proc/<pid>/cgroup` with no socket at all, and `app.query` maps it to the
+  app's real name rather than the `ix-<app_name>` compose-project string
+  `resolver.go` parses now.
+- We add `middlewared.sock`. Being honest: this is **roughly a lateral trade on
+  privilege**, not a win. Both sockets are root-equivalent — docker.sock can
+  start a privileged container, middlewared.sock has `full_privilege`. The gain
+  is that we hold *one* such socket instead of two, and ours is behind a
+  read-only allowlist we control (§5).
+- The genuine reduction is dropping `privileged: true`, and that was available
+  before any of this research. The API work is what makes it worth doing the
+  audit now.
+
+---
+
+## 7. What this maps to
 
 Existing issues these findings serve directly:
 
@@ -505,6 +624,7 @@ Existing issues these findings serve directly:
 | #180, #182 Non-KB causes | §2.5 attachments give per-system identity the KB cannot |
 | #154 Diagnostic bundle | `disk.query`, `systemdataset.config`, `audit.config` are exactly what a support bundle wants |
 | #172 KB | §2.9 service→unit table is a ready-made set of `cgroupPath` anchors |
+| #148 Minimal privilege profile | §6 — `privileged: true` is redundant, `docker.sock` is retirable, and the char-device rule is a trap to test for |
 
 Suggested order, by value over effort:
 
@@ -554,6 +674,7 @@ Suggested order, by value over effort:
 [zfs-hdr]: https://github.com/truenas/zfs/blob/TS-25.10.6/include/sys/fs/zfs.h
 [mw-smbstatus]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/plugins/smb_/status.py#L53-L115
 [sb-manifest]: https://github.com/truenas/scale-build/blob/TS-25.10.6/conf/build.manifest
+[seccomp]: https://github.com/moby/moby/blob/v27.3.1/profiles/seccomp/default.json
 [seachest]: https://manpages.debian.org/unstable/openseachest/openSeaChest_PowerControl.8.en.html
 [mw-ndstats]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/freenas/usr/lib/netdata/python.d/truenas_disk_stats.chart.py
 [mw-modules]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/freenas/usr/lib/modules-load.d/truenas.conf
