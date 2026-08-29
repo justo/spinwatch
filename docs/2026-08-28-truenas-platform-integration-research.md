@@ -695,15 +695,14 @@ component that touches the host.
 
 ---
 
-## 7. The work: Project Ground Truth
+## 7. The work
 
-Ticketed as **#224 — Project: Ground Truth**, phased. The name is the thesis:
-stop inferring what the platform already knows.
+Ticketed as **#224 — Epic: TrueNAS platform integration**, phased.
 
 ### Phase 0 — Foundations
 | | |
 |---|---|
-| #233 | Support only the current stable train; delete the back-compat it buys us out of |
+| #233 | Version support policy: current stable + one back, 26.0 designed in |
 | #230 | Probe transport: middleware client, read-only allowlist, reconnect supervisor |
 
 ### Phase 1 — Answers we cannot give today
@@ -720,9 +719,9 @@ stop inferring what the platform already knows.
 |---|---|
 | #231 | `disk.query` replaces startup-only `blkid` |
 | #232 | `app.query` replaces docker.sock |
-| #234 | `zfs.resource.query` replaces `zfs mount -j`, drops the zfs ≥ 2.3.0 floor |
 | #236 | Scheduled-task registry — a per-pool wake calendar |
 | #237 | `core.get_jobs` subscription — live task feed |
+| #234 | `zfs.resource.query` replaces `zfs mount -j` — 25.10+ only, deferred |
 
 ### Phase 3 — Better event sources
 | | |
@@ -730,14 +729,14 @@ stop inferring what the platform already knows.
 | #227 | Kernel zevent stream instead of polling `zpool status` |
 | #239 | `smbstatus -j -L` at wake time for SMB client identity |
 | #240 | `/proc/diskstats` read-vs-write split |
-| #228 | The `smartd` journal cause cannot fire on 25.04+ |
+| #228 | The `smartd` journal cause cannot fire on any supported release |
 
 ### Phase 4 — Take the privileges back
 | | |
 |---|---|
 | #148 | Drop `privileged: true`; validate the minimal profile on live hardware |
 | #241 | Delete the code the platform supersedes — runs last, gated on validation |
-| #44 | Catalog submission — update the declared container settings |
+| #44 | Catalog submission — blocked on the restricted-path constraint (§1) |
 
 ### Phase 5 — Surface it
 #220 sleep advice · #40 expected wake schedule · #183 SMB client address ·
@@ -750,3 +749,8 @@ stop inferring what the platform already knows.
 | #54, #57 | Rules engine + its settings UI — TrueNAS supplies per-system identity authoritatively |
 | #71 | Broaden wake attribution — fully re-ticketed into #227 / #229 / #240 |
 | #147, #56 | nsenter migration and provenance schema — both already done, never closed |
+
+### Parked
+**hdddb vs. openSeaChest** — if real EPC timers are readable per drive with a
+shipped host binary, how much is the static community drive database (#17, #18,
+#10) still worth? Deliberately unanswered.
