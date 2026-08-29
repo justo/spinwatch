@@ -133,6 +133,30 @@ rotation, a host-IP discovery problem, and a TLS decision. All to reach the same
 authority the socket already grants. Keep `LoginWithAPIKey` available for the
 remote/debug case, but the socket is the default.
 
+### The catalog carve-out
+
+One hard constraint, found in `truenas/apps`: **`/var/run/middleware` is on the
+restricted-path blocklist for catalog apps** ([validations.py][apps-validations]),
+alongside `/audit` and `/var/db`. It is enforced on every `host_path` mount by
+`allowed_fs_host_path_or_raise`, which resolves symlinks first specifically to
+prevent bypasses.
+
+This does **not** affect the Custom App install SpinWatch ships today — that
+validation lives in the catalog rendering library and is not applied to a
+pasted compose file. It blocks catalog submission (#44) only. Three ways out —
+ask iX, use an API key over the network, or ship a degraded catalog build — are
+on that issue. The practical consequence for the transport is that the
+connection mode must be a config switch rather than a rewrite.
+
+The privilege profile is fine, though, and there is good precedent for it:
+`stable/netdata` is an iX-maintained **stable-train** app that gets `SYS_RAWIO`,
+`SYS_PTRACE`, `pid: host`, per-device rules and `/proc`, `/sys` and
+`docker.sock` host mounts — all through explicit `add_caps` rather than
+`set_privileged`. That is direct support for §6's argument that
+`privileged: true` is unnecessary. `community/scrutiny` — SMART disk
+monitoring, also iX-maintained — is the domain precedent and *does* use
+`set_privileged(true)` with `/dev` and `/run/udev`.
+
 Everything in §2 goes through this socket. §3 needs nothing but host binaries
 we already run.
 
@@ -521,10 +545,15 @@ the reasoning is documented in `drives/smartctl.go`.)
 - **SpinWatch is TrueNAS-only.** Relying on TrueNAS APIs, TrueNAS-shipped host
   binaries and TrueNAS layout is in scope and needs no abstraction layer or
   portability hedge. What still has to degrade is *within* TrueNAS: the socket
-  may not be mounted yet after an upgrade, `middlewared` restarts on every
-  system update, and 24.10 predates the JSON-RPC endpoint entirely. Absence is a
-  normal state, not a fault — the same classification `hostcmd` already applies
-  to host binaries.
+  may not be mounted yet after an upgrade, and `middlewared` restarts on every
+  system update. Absence is a normal state, not a fault — the same
+  classification `hostcmd` already applies to host binaries. Where a fallback is
+  deliberately dropped, the *failure* must still be legible: no silent empty
+  dashboard.
+- **The support window is current stable + one back** — 25.10 target, 25.04
+  behind it, 26.0 designed in from the start. `zfs.resource.query` is 25.10+ and
+  the loopback TCP site is gone in 26.0, so the window is not academic. Probe
+  for what exists; never branch on a release string.
 - **Do not put middleware on the wake path's critical section.** These are
   enrichment sources. A slow or wedged `middlewared` must degrade attribution,
   never delay or drop a wake record — the same contract `/events/query` already
@@ -534,11 +563,11 @@ the reasoning is documented in `drives/smartctl.go`.)
   so that a bug cannot mutate the user's NAS. This is the kind of thing
   `hostcmd`'s boundary test already does for `os/exec`, and the same pattern
   applies.
-- **Version spread.** 25.10 and 26.0 differ: `virt.*` is renamed to
-  `container.*`, new `zpool.query`/`zpool.scrub` models appear, and the TCP
-  site is gone. The KB's rule — never gate on version, add signatures rather
-  than replace them — applies to API calls too: probe for what exists, do not
-  branch on a release string.
+- **Version spread.** The three trains in the window differ: `zfs.resource.query`
+  arrives in 25.10; 26.0 renames `virt.*` to `container.*`, adds
+  `zpool.query`/`zpool.scrub`, and removes the loopback TCP site. The KB's rule
+  — add signatures rather than replace them — applies to API calls too, with a
+  retirement step when a train leaves the window.
 - **Confidence.** Data sourced from the platform is *configuration*, not
   inference, and should be marked as such wherever attributions carry
   confidence (#175). "TrueNAS says this dataset belongs to cloud sync task
