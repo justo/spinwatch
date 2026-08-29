@@ -15,7 +15,7 @@ Short answer: a lot, and the way in is cheap.
 
 ---
 
-## 1. The way in: middlewared's Unix socket needs no credentials
+## 1. The way in: middlewared's Unix socket is the designed local-admin channel
 
 `middlewared` listens on `/var/run/middleware/middlewared.sock`, chmod `0666`
 ([main.py#L1462-1465][mw-sock]). Authorisation is decided from `SO_PEERCRED`,
@@ -37,6 +37,53 @@ semantics), so this is not a one-release trick.
 `/var/run/docker.sock`; this is `/var/run/middleware:/var/run/middleware:ro`
 alongside it.
 
+### Is this intended, or are we walking through a hole?
+
+Intended, and documented as such. Three independent confirmations:
+
+1. **The official client's README states it as the design.** `truenas/api_client`:
+   *"The client's default behavior is to connect to the localhost's middlewared
+   socket. For a remote connection… you must specify the `--uri` option and
+   authenticate with either user credentials or an API key."* Local socket =
+   ambient authority; remote = credentials required. That is the stated contract,
+   not an accident.
+2. **`midclt` is exactly this and nothing else.** The host's own CLI has no
+   credential of any kind; it connects to this socket and is authorised by uid.
+   Both the Python and Go clients default to it.
+3. **TrueNAS itself depends on it.** The SMART self-test migration rewrote user
+   schedules into cron entries running `midclt call disk.smart_test …` as root,
+   with no key ([fix_smart_cron.py][mw-fixsmart]). If this channel were
+   accidental, TrueNAS's own scheduled maintenance would be built on an accident.
+
+### Does our Docker config create the exposure?
+
+No — the config is *why we qualify*, but it grants nothing we do not already
+have. The probe runs `privileged: true`, `pid: host`, `cgroup: host`, `/dev`
+mounted, `CAP_SYS_ADMIN` + `CAP_SYS_RAWIO`, and a `b *:* rwm` device rule. That
+container is root on the host in every sense that matters: it can already write
+raw blocks to any disk and enter PID 1's namespaces — which is precisely how
+`hostcmd` runs the host's `zfs`, `zpool` and `journalctl` today.
+
+So the honest framing is not "the socket lets an unprivileged container become
+admin". It is "**a process that is already root on the host can also use the
+host's admin API**" — which is the same authority, reached through a more
+structured door. The middleware socket adds **zero** privilege on top of what
+`privileged: true` + `pid: host` already grants. If someone can reach that
+socket through our container, they own the NAS regardless of whether we ever
+open it.
+
+Two things that *would* be dicey, and are not what we are doing:
+
+- Exposing the socket outside the probe — to `core`, or over `DEBUG_PORT`.
+  Don't. It stays inside the probe process, behind the existing probe API.
+- Writing through it. We only read, and that should be enforced structurally
+  (§5), not by convention.
+
+The genuine risk here is not security, it is **dependency**: an undocumented-
+for-third-parties channel that iX could tighten. That is a real cost, and the
+mitigation is the same as for every host binary we call — treat absence as a
+normal state and degrade. See §5.
+
 **There is an official Go client.** [`github.com/truenas/api-client-go`][goclient]
 — the maintained successor to the archived `api_client_golang`. It speaks
 JSON-RPC 2.0, and `Connect("")` defaults to exactly this Unix socket
@@ -45,13 +92,46 @@ JSON-RPC 2.0, and `Connect("")` defaults to exactly this Unix socket
 `google/uuid`, `xdg-go/stringprep`, `golang.org/x/term`). LGPL-3.0-or-later,
 which links cleanly into our GPL-3.0-or-later probe; it needs a `NOTICE` entry.
 
-Two caveats worth knowing before committing:
+Its full exported surface is `Call` / `CallContext` / `CallRawContext`,
+`StartJob` / `CallJob`, `Subscribe` / `Unsubscribe`, `Ping`, `Close`,
+`LoginWithAPIKey`, `LoginWithPassword`. `CallRawContext` returns
+`json.RawMessage`, so we decode into our own structs — there are no generated
+models to drift against the release.
 
+Three caveats worth knowing before committing:
+
+- **No reconnect logic.** This is the one real integration cost. The client
+  dials once; when the connection dies, `Close` is broadcast to in-flight calls
+  and subscriptions go silent, with no exported `Done()`/`Closed()` to select
+  on. `middlewared` restarts on every system update, so a long-lived
+  `core.get_jobs` or `zfs.pool.scan` subscription **will** outlive its
+  connection. We need a supervising wrapper: periodic `Ping()` as the health
+  check, redial and re-subscribe on failure. Perhaps a hundred lines, and it is
+  ours to write and test.
 - It requires TrueNAS 25.04+ (the `/api/current` JSON-RPC endpoint). Older
-  releases used a different protocol and are not supported by this client.
+  releases used a different protocol; the client's `PLAN.md` lists that port as
+  deferred, not done.
 - 26.0 drops the `127.0.0.1:6000` TCP site that 25.10 also listens on
   ([main.py diff][mw-26-sock]), so the Unix socket is the only durable path.
   Do not build on port 6000.
+
+### If we used an API key instead
+
+Worth being clear that this is the *harder* path, not the safer one.
+
+The client supports it — `LoginWithAPIKey`, SCRAM-SHA-512 with RFC 5929 channel
+binding, falling back to PLAIN, and the local socket is explicitly exempted from
+the channel-binding requirement ([auth.go][goclient-auth]). But an API key is
+redundant *over the socket*, where uid already authorises us. To make a key
+meaningful we would have to connect over the network instead — and 26.0 removed
+the loopback TCP site, so that means nginx on 80/443, reached from a bridged
+container via the docker gateway IP, with a self-signed cert to either validate
+or knowingly skip.
+
+That trades a bind mount for: a user-facing key-creation step, key storage and
+rotation, a host-IP discovery problem, and a TLS decision. All to reach the same
+authority the socket already grants. Keep `LoginWithAPIKey` available for the
+remote/debug case, but the socket is the default.
 
 Everything in §2 goes through this socket. §3 needs nothing but host binaries
 we already run.
@@ -129,6 +209,14 @@ awake standby drives", which is why it is startup-only and why pool changes
 need a restart. `disk.query` reads middleware's disk table with zero device
 I/O, is safe on a poll path, and reflects pool changes live. 26.0 additionally
 emits `disk.query` `ADDED`/`CHANGED`/`REMOVED` events.
+
+Since SpinWatch is TrueNAS-only, this can be a straight **replacement** rather
+than a fallback chain — `blkid` earns its keep only on 24.10, which predates the
+JSON-RPC endpoint. Whether to keep that path at all is a support-window
+decision, not an architectural one. What must survive either way is the
+distinction `DiscoverPools` already draws between "the lookup failed" and "no
+ZFS members exist": those have opposite remediations, and collapsing them was
+called out as a hazard when that code was written.
 
 `enclosure.slot` is a smaller but real UX win: "Bay 7" instead of `/dev/sdg`.
 
@@ -372,11 +460,13 @@ the reasoning is documented in `drives/smartctl.go`.)
 
 ## 5. Risk and shape
 
-- **Everything here must be optional and degrade to nothing.** The probe
-  already treats an absent host binary as a classified error rather than a
-  crash; middleware must be the same. SpinWatch is not TrueNAS-only, the socket
-  may not be mounted, and the user may be on 24.10. Absence is a normal state,
-  not a fault.
+- **SpinWatch is TrueNAS-only.** Relying on TrueNAS APIs, TrueNAS-shipped host
+  binaries and TrueNAS layout is in scope and needs no abstraction layer or
+  portability hedge. What still has to degrade is *within* TrueNAS: the socket
+  may not be mounted yet after an upgrade, `middlewared` restarts on every
+  system update, and 24.10 predates the JSON-RPC endpoint entirely. Absence is a
+  normal state, not a fault — the same classification `hostcmd` already applies
+  to host binaries.
 - **Do not put middleware on the wake path's critical section.** These are
   enrichment sources. A slow or wedged `middlewared` must degrade attribution,
   never delay or drop a wake record — the same contract `/events/query` already
@@ -435,6 +525,7 @@ Suggested order, by value over effort:
 [mw-26-sock]: https://github.com/truenas/middleware/blob/TS-26.0.0-BETA.3/src/middlewared/middlewared/main.py
 [goclient]: https://github.com/truenas/api-client-go
 [goclient-connect]: https://github.com/truenas/api-client-go/blob/master/client.go
+[goclient-auth]: https://github.com/truenas/api-client-go/blob/master/auth.go
 [mw-jobs]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/api/v25_10_0/core.py#L84-L121
 [mw-scrub]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/api/v25_10_0/pool_scrub.py#L25-L39
 [mw-snaptask]: https://github.com/truenas/middleware/blob/TS-25.10.6/src/middlewared/middlewared/api/v25_10_0/pool_snapshottask.py
