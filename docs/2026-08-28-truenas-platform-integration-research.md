@@ -133,6 +133,112 @@ rotation, a host-IP discovery problem, and a TLS decision. All to reach the same
 authority the socket already grants. Keep `LoginWithAPIKey` available for the
 remote/debug case, but the socket is the default.
 
+### The API-key path, and why it may be the better one anyway
+
+The catalog carve-out below forces an API key for catalog distribution. Having
+looked at what that actually costs and buys, **it is the better default
+regardless** — the socket's convenience comes with a real security downgrade.
+
+| | Unix socket | API key |
+|---|---|---|
+| Privilege | `full_privilege`, unconditionally | whatever roles the key's user has |
+| Least privilege possible? | No | **Yes — `READONLY_ADMIN`** |
+| Revocable | No (it's uid-based) | Yes (`revoked` flag) |
+| Expiring | No | Yes (`expires_at`) |
+| Attributable in the audit log | No — every call is "root" | Yes — the key's own user |
+| Works in a catalog app | **No** | Yes |
+| Setup cost | None | One user + one key |
+
+**`READONLY_ADMIN` is exactly the right role.** It is defined as *every* role
+ending in `_READ`:
+
+```python
+ROLES['READONLY_ADMIN'] = Role(includes=[role for role in ROLES if role.endswith('_READ')], builtin=False)
+```
+
+and `CRUDService` derives `.query`'s role from `role_prefix` as `<PREFIX>_READ`
+([crud_service.py#L116-117][mw-crud]). So every call in §2 is covered by that one
+role, and the `READ_RESOURCE_BLACKLIST` (`.create`, `.update`, `.delete`) means it
+**structurally cannot mutate**:
+
+| Call | Role |
+|---|---|
+| `disk.query` | `DISK_READ` |
+| `pool.dataset.attachments` | `DATASET_READ` |
+| `systemdataset.config` | `POOL_READ` |
+| `app.query` | `APPS_READ` |
+| `pool.scrub.query` | `POOL_SCRUB_READ` |
+| `cronjob.query` | `SYSTEM_CRON_READ` |
+| `audit.query` | `SYSTEM_AUDIT_READ` |
+| `zfs.resource.query` | `ZFS_RESOURCE_READ` |
+| `core.get_jobs` | `no_authz_required` |
+
+That is a far better story than "we hold a full-admin session and promise to only
+read" — the allowlist in #230 becomes defence in depth rather than the only
+control.
+
+**One thing the key cannot do: private methods.** `_can_call_private_methods`
+returns `False` for `origin.uid == 33` — www-data, i.e. anything arriving through
+nginx, which is the whole network path ([rpc.py#L334-341][mw-privgate]). Today the
+gate only logs a warning and lets the call through, but it carries an explicit
+`# FIXME: Eventually, prohibit this`. **Do not design on it.** The only private
+method in §2 is `smb.status`, and §3.2 already recommends the host `smbstatus`
+binary instead — that recommendation is now doubly justified.
+
+**Rate limiting is a non-issue.** It applies only to unauthenticated calls to
+`_no_auth_required` methods; `authorize_method_call` returns early for
+authenticated sessions with the comment *"Do not rate limit authenticated
+users"*.
+
+#### There is a shipping precedent
+
+`community/omni-infra-provider-truenas` is a catalog app that talks to the
+TrueNAS API over the network, and its template is the pattern to copy:
+
+```jinja
+{% do c1.add_extra_host("host.docker.internal", "host-gateway") %}
+{% do c1.environment.add_env("TRUENAS_HOST", values.omni.truenas.host) %}
+{% do c1.environment.add_env("TRUENAS_API_KEY", values.omni.truenas.api_key) %}
+{% do c1.environment.add_env("TRUENAS_INSECURE_SKIP_VERIFY", values.omni.truenas.insecure_skip_verify) %}
+```
+
+with `questions.yaml` asking for `host` (default `host.docker.internal`),
+`api_key` (`private: true`, so masked in the UI) and `insecure_skip_verify`
+(default `true`, for the self-signed cert). Its description even tells the user
+to *"Create a dedicated non-root user… Do not use the root user's key"* — we can
+go one better and specify `READONLY_ADMIN` rather than administrators.
+
+`add_extra_host` is supported by the catalog library and special-cases
+`host-gateway` ([extra_hosts.py][apps-extrahosts]), and dozens of community apps
+use it.
+
+#### How a user creates the key
+
+API keys are **user-linked** — `ApiKeyEntry` carries `username` /
+`user_identifier`, plus `expires_at` and `revoked`. Roles reach a user through a
+**Privilege**, which attaches roles to *groups*, not directly to users. So the
+setup is:
+
+1. Create a local group, e.g. `spinwatch`.
+2. Create a **Privilege** granting the `READONLY_ADMIN` role to that group.
+3. Create a local user in it, password disabled, no shell.
+4. Create an API key naming that user, with an optional expiry.
+5. Paste the key into SpinWatch.
+
+The key is returned **only at creation** — `api_key.create` returns
+`ApiKeyEntryWithKey`, every later read returns only `keyhash` — so the UI shows it
+once. Format is `<id>-<secret>` ([authkey.go][goclient-authkey]).
+
+Steps 1–3 are the friction. Worth shipping a copy-pasteable `midclt` snippet in
+the docs alongside the click-path, since a user with shell access can do all
+three in three commands.
+
+*(The docs page for the click-path is
+`truenas.com/docs/scale/25.10/scaletutorials/toptoolbar/managingapikeys/` — the
+URL places it under the top toolbar rather than the Credentials sidebar. I could
+not load it from this environment to confirm the exact labels; verify before
+writing them into our own docs.)*
+
 ### The catalog carve-out
 
 One hard constraint, found in `truenas/apps`: **`/var/run/middleware` is on the
