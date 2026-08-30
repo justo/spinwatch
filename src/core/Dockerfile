@@ -40,7 +40,15 @@ RUN bun install --frozen-lockfile --production
 COPY src/core/hdddb/src ./hdddb/src
 COPY --from=hdddb-builder /workspace/hdddb/data/generated ./hdddb/data/generated
 COPY src/core/server/src ./server/src
+# @spinwatch/shared resolves through main → ./src/index.ts, so the runtime needs
+# its source, not just its package.json. Type-only imports transpile away and
+# hid this until the server imported a value from it (#216).
+COPY src/core/shared/src ./shared/src
 COPY --from=ui-builder /workspace/ui/dist ./public
+
+# The image builds fine with an unresolvable import and only dies on boot, so
+# resolve the entrypoint's whole module graph here instead of in a crash loop.
+RUN bun build --target=bun server/src/index.ts --outfile=/dev/null
 
 ARG SPINWATCH_VERSION=0.0.1
 ARG SPINWATCH_COMMIT=dev
