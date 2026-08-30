@@ -2,9 +2,46 @@
 
 SpinWatch's `core` service is the only browser-facing surface: it serves the SPA,
 the REST API, and the SSE stream on one port (`7070` on the host). That port
-exposes config edits and `POST /api/control/sleep/:id` (spins a drive down), so
-it must not be reached by anyone untrusted. This is issue
-[#31](https://github.com/justo/spinwatch/issues/31).
+exposes config edits, `POST /api/control/sleep/:id` (spins a drive down), and the
+**TrueNAS API key** SpinWatch uses to read the platform. It is never open.
+
+> **Auth is mandatory.** Earlier builds ran open when no credentials were
+> configured. That was defensible while SpinWatch held no secrets of its own; it
+> is not, now that it stores a TrueNAS credential. See
+> [#31](https://github.com/justo/spinwatch/issues/31) and
+> [#243](https://github.com/justo/spinwatch/issues/243).
+
+## First run
+
+A fresh install has no admin account and no TrueNAS key, so every route except
+`/health`, the SPA bundle and `/api/setup/*` redirects to **setup**, which runs
+in two steps:
+
+1. **Create the admin account** — username and password. Nothing else is
+   reachable until this exists.
+2. **Connect to TrueNAS** — paste an API key scoped to `READONLY_ADMIN`. Without
+   it SpinWatch cannot discover drives, so this is required rather than optional.
+   The page walks through creating the group, privilege, user and key.
+
+**Whoever reaches the app first claims it.** There is no invite, no token in the
+logs, no time limit. This is the same model as Grafana or Portainer on first
+boot: the instance is unclaimed until someone claims it, and the assumption is
+that you are opening the page on a LAN you control shortly after deploying. If
+that assumption does not hold for your network, do not expose the port until you
+have completed setup.
+
+Once an admin exists, `/api/setup/account` stops accepting requests. Step 2
+remains reachable to an **authenticated** admin, because a key can expire or be
+revoked long after setup.
+
+### Seeding from the environment
+
+`AUTH_USERNAME` plus `AUTH_PASSWORD` (or `AUTH_PASSWORD_HASH`) set at first boot
+create the admin account directly, and setup skips step 1. This keeps automated
+and IaC deploys working without a browser.
+
+They are **seeds, not configuration**: they are read only when no account exists,
+and changing them later does nothing. The database is the source of truth.
 
 ## Model
 
@@ -25,25 +62,61 @@ Two independent ways to authenticate:
      random `sw_…` token stored only as a SHA-256 hash — the plaintext is shown
      once at creation and never again. Keys are listed (name, prefix, created /
      last-used) and can be revoked from the same page; revocation is immediate.
-     Managing keys requires an authenticated session, and the keys are only
-     consulted while auth is enabled (see below).
 
-Passwords are hashed with argon2 (`Bun.password`). A plaintext `AUTH_PASSWORD` is
-hashed once at startup; `AUTH_PASSWORD_HASH` lets you supply a pre-computed hash.
-API tokens are compared by hash/constant-time equality, never logged.
+Neither can be used before setup completes: a token is not a way past the
+first-run flow.
 
-### Enforced only when configured
+Passwords are hashed with argon2 (`Bun.password`). API tokens are compared by
+hash/constant-time equality, never logged.
 
-Auth is **enabled only when credentials are set** — either a login pair
-(`AUTH_USERNAME` plus `AUTH_PASSWORD`/`AUTH_PASSWORD_HASH`) or an `API_TOKEN` on
-its own (token-only locks the port for scripted access; the browser login page
-then has no usable credentials). With nothing configured
-the server runs **open** and logs a loud warning on boot. This keeps local dev and
-the design-sync screenshot loop friction-free; production deploys set the env vars.
+`/health` and the static SPA bundle are always public — `/health` so an
+orchestrator can check liveness without credentials, and the bundle because the
+SPA has to load in order to render its own login and setup pages. Everything
+under `/api/*` except `/api/auth/*` and `/api/setup/*` requires authentication.
 
-`/health` and the static SPA bundle are always public (the SPA has to load in
-order to render its own login page). Everything under `/api/*` except
-`/api/auth/*` requires authentication.
+Repeated failed logins are rate-limited per origin; the same limiter covers the
+setup endpoints.
+
+## The TrueNAS API key
+
+Stored in the database, never returned by any API read, never written to logs,
+and masked in `/diagnostics` and in support bundles. `core` holds it and pushes
+it to the `probe` over the probe's Unix-socket API, so a new key takes effect
+immediately — no restart.
+
+It should be scoped to `READONLY_ADMIN`, which is every TrueNAS role ending in
+`_READ` and structurally cannot write. SpinWatch validates the key when you save
+it and tells you which role is missing if it is under-scoped, rather than failing
+later with an empty dashboard.
+
+If the key is revoked, expires, or loses its roles, the app returns to setup
+step 2 with the reason shown. A *transient* failure — `middlewared` restarting
+during a system update — does not: that shows a banner and reconnects.
+
+## Recovering a lost password
+
+There is no email reset and no second factor, so there is one escape hatch.
+
+Set **`AUTH_RESET=1`** on the `core` container and restart it. On boot SpinWatch
+deletes **both the admin account and the stored TrueNAS API key**, then returns
+to first-run setup. Everything else — wake history, drive records, attributions,
+API keys created in Settings — is untouched.
+
+Both credentials go together deliberately: whoever can set an env var on the
+container can already read the database off the volume, so leaving the platform
+key in place after an admin reset would protect nothing while letting a
+half-reset install come back up holding a credential its new owner never
+consented to.
+
+```yaml
+# docker-compose.yml — set, redeploy, complete setup, then remove it.
+environment:
+  AUTH_RESET: "1"
+```
+
+**Unset it afterwards.** It is read on every boot, so a container left with
+`AUTH_RESET=1` wipes its credentials every time it restarts. SpinWatch logs a
+loud warning on each boot where it fires.
 
 ## Session lifetime
 
@@ -62,25 +135,17 @@ A login is meant to stick — this is a homelab dashboard, not a bank.
   deployment with neither (no DB at all) falls back to a random per-boot secret
   that logs everyone out on restart.
 
-Changing `AUTH_SECRET`, wiping the database, or changing the username
-invalidates outstanding sessions — that (plus the logout button) is the way to
-kick a session out early, since there is no server-side session store to revoke.
+Changing `AUTH_SECRET`, wiping the database, changing the username, or running an
+`AUTH_RESET` invalidates outstanding sessions — that (plus the logout button) is
+the way to kick a session out early, since there is no server-side session store
+to revoke.
 
 ## Database maintenance (export / import / reset)
 
 **Settings → Database** exposes three whole-database operations, backed by
-`POST /api/maintenance/{export,import,reset}`. They are the only endpoints that
-hand out or destroy the entire database, so they carry controls the rest of the
-API does not.
-
-They do **not** require auth to be configured. Running open is a deliberate,
-supported choice (above), and it is the operator's to make — refusing to export
-your own database on a machine you chose to leave open would second-guess a
-decision already taken, and would protect nothing while the rest of `/api`
-answers freely on the same port.
-
-The controls that remain defend against accidents and cross-origin attacks,
-not against the operator:
+`POST /api/maintenance/{export,import,reset}`. They require authentication like
+the rest of `/api`, and carry three further controls the rest of the API does
+not — because an export now hands out the TrueNAS key along with everything else.
 
 - **POST only, including export.** The session cookie is `SameSite=Lax`, which
   still rides top-level GET navigations, so a GET export could be triggered by a
@@ -112,8 +177,13 @@ security property:
 Everything else is replaced, including `api_keys` — a restored backup brings back
 the keys that existed when it was taken, and a reset revokes all of them.
 
-An **exported snapshot contains everything**, API-key hashes and the signing
-secret included. Treat the file as a credential.
+A **reset** clears the admin account and the TrueNAS key along with the rest, so
+the app returns to first-run setup. Use `AUTH_RESET` if you only want to recover
+a lost password; reset is for starting over.
+
+An **exported snapshot contains everything**: API-key hashes, the signing secret,
+the admin password hash, **and the TrueNAS API key**. Treat the file as a
+credential — anyone holding it holds read access to your NAS.
 
 Imports are validated before the live database is touched: SQLite magic bytes,
 `PRAGMA integrity_check`, and a schema check. A backup from an **older**
@@ -121,7 +191,7 @@ SpinWatch is migrated forward automatically; one from a **newer** build is
 refused, since its schema may carry columns this build would silently drop.
 
 ```bash
-# Scripted export against a secured server.
+# Scripted export against a running server.
 curl -X POST -H "Authorization: Bearer $SPINWATCH_API_TOKEN" \
      -H 'X-SpinWatch-Confirm: export' \
      -o backup.db http://localhost:7070/api/maintenance/export
@@ -134,10 +204,11 @@ TrueNAS app installs expose env config:
 
 | Variable | Purpose |
 |---|---|
-| `AUTH_USERNAME` | Login username (required to enable auth) |
-| `AUTH_PASSWORD` | Plaintext password, hashed at startup |
-| `AUTH_PASSWORD_HASH` | Pre-hashed argon2 password (alternative to the above) |
-| `AUTH_SECRET` | Cookie-signing secret. Optional — when unset, one is generated on first boot and persisted in the DB, so sessions already survive restarts and redeploys. Set it to pin the value (e.g. to share it across instances or to force a global logout by changing it). |
+| `AUTH_USERNAME` | **First-boot seed only.** Creates the admin account when none exists |
+| `AUTH_PASSWORD` | First-boot seed. Plaintext password, hashed at creation |
+| `AUTH_PASSWORD_HASH` | First-boot seed. Pre-hashed argon2 password (alternative to the above) |
+| `AUTH_RESET` | `1` deletes the admin account **and** the TrueNAS key on boot, returning to setup. Unset it afterwards |
+| `AUTH_SECRET` | Cookie-signing secret. Optional — when unset, one is generated on first boot and persisted in the DB, so sessions already survive restarts and redeploys. Set it to pin the value (e.g. to share it across instances or to force a global logout by changing it) |
 | `AUTH_SESSION_TTL_DAYS` | How long a login lasts, in days (default `30`, max `365`) |
 | `API_TOKEN` | Static bearer token for scripts/automation |
 | `AUTH_COOKIE_SECURE` | `true` to mark the cookie `Secure` (serve over HTTPS) |
@@ -151,8 +222,8 @@ openssl rand -hex 32
 
 ## Programmatic / agent access
 
-For scripts (or an AI agent driving the dev instance) against a secured server,
-use the bearer token rather than the login form:
+For scripts (or an AI agent driving the dev instance), use the bearer token
+rather than the login form:
 
 ```bash
 curl -H "Authorization: Bearer $SPINWATCH_API_TOKEN" \
@@ -172,6 +243,8 @@ Notes:
 
 - The token authorizes **API** calls. Rendering authenticated *pages* in a
   headless browser needs a session cookie — log in via `POST /api/auth/login`
-  and reuse the `set-cookie`, or just run the dev server open (no credentials).
-- In day-to-day dev the server is typically open, so no token is needed; the
-  token matters when testing the secured configuration.
+  and reuse the `set-cookie`.
+- There is no open mode to fall back on, so **dev needs credentials too**.
+  `task dev` seeds an admin from `AUTH_USERNAME`/`AUTH_PASSWORD`, and
+  `task server:seed` writes one into the demo database, so the dev server and
+  the `screenshot-app` loop come up already claimed.
