@@ -24,6 +24,14 @@ complication named on the ticket, not a default. If a case is genuinely
 load-bearing and cannot be dropped, a separate release train is the escape hatch
 of last resort.
 
+**In the catalog, the floor is `annotations.min_scale_version: 25.04`** in the app's
+`app.yaml` — decided, and applied when #44 submits one. No `max_scale_version`: it
+would lock users out of the next stable on the day it ships. The annotation is
+per app version, so the release that drops a train is the release that raises the
+floor. It gates install only, not upgrade or version selection, so it complements
+first-run legibility rather than replacing it. Nothing to set today — SpinWatch
+installs as a Custom App, which carries no catalog metadata.
+
 **26.0 is designed in from the start**, not retrofitted. It is the next stable
 and already differs in ways that change designs, so building 25.10-only and
 adapting later is the expensive path.
