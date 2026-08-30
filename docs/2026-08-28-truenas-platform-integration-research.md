@@ -581,7 +581,13 @@ the reasoning is documented in `drives/smartctl.go`.)
   and its test should also assert no `private=True` method is ever listed. Same
   pattern as `hostcmd`'s boundary test for `os/exec`.
 - **The key is a secret.** Never logged, masked in `/diagnostics` and in any
-  support bundle (#154), never returned by an API read.
+  support bundle (#154), never returned by an API read. Note the exported
+  database already counts as a credential (`docs/AUTH.md`); the TrueNAS key
+  raises the stakes on that, and the maintenance endpoints stop being reachable
+  without auth (#243).
+- **Auth is mandatory.** Holding a platform credential settles the question
+  `docs/AUTH.md` left open: the "runs open when unconfigured" mode is removed
+  (#243).
 - **Version spread.** The three trains in the window differ: `zfs.resource.query`
   arrives in 25.10; 26.0 renames `virt.*` to `container.*`, adds
   `zpool.query`/`zpool.scrub`, and removes the loopback TCP site. The KB's rule
@@ -696,10 +702,12 @@ probe's UDS API, and re-pushes on probe reconnect. **No container restart is
 needed to apply a new key**, which matters because a self-restart is unreliable
 and a TrueNAS app redeploy is a manual user action.
 
-One thing this does raise: `core`'s own auth is **off by default**
-(`AUTH_USERNAME`/`AUTH_PASSWORD` unset → "the UI and API are OPEN"). A setup page
-that accepts a TrueNAS credential over an unauthenticated HTTP surface needs a
-deliberate answer — see the setup-flow issue.
+`core`'s own auth is **off by default** today (`AUTH_USERNAME`/`AUTH_PASSWORD`
+unset → "the UI and API are OPEN"), which would put a setup page accepting a
+TrueNAS credential on an unauthenticated surface. That is resolved rather than
+mitigated: **the unauthenticated mode is being removed**, and first-run setup
+creates a SpinWatch admin account before it will accept the key (#243). Storing a
+platform credential is what makes mandatory auth obviously correct.
 
 ### Net effect
 
@@ -729,7 +737,7 @@ Ticketed as **#224 — Epic: TrueNAS platform integration**, phased.
 | #233 | Version support policy: current stable + one back, 26.0 designed in |
 | #230 | Probe transport: middleware client, read-only allowlist, reconnect supervisor |
 | #242 | API key as the required platform credential |
-| #243 | First-run setup page: guide key creation, accept it, recover from expiry |
+| #243 | First-run setup: admin account + TrueNAS key; auth becomes mandatory |
 
 ### Phase 1 — Answers we cannot give today
 | | |
