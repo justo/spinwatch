@@ -15,151 +15,75 @@ Short answer: a lot, and the way in is cheap.
 
 ---
 
-## 1. The way in: middlewared's Unix socket is the designed local-admin channel
+## 1. The way in: a scoped API key against the middleware API
 
-`middlewared` listens on `/var/run/middleware/middlewared.sock`, chmod `0666`
-([main.py#L1462-1465][mw-sock]). Authorisation is decided from `SO_PEERCRED`,
-not from a token: a connection whose peer uid is 0 and whose `loginuid` is
-unset short-circuits to `auth.authenticate_root` and gets a full-admin session
-([auth.py#L1302-1339][mw-auth], [origin.py][mw-origin]).
+SpinWatch talks to `middlewared` over its versioned **JSON-RPC 2.0 API**, the
+same interface `midclt` and the web UI use, authenticated with a **TrueNAS API
+key scoped to `READONLY_ADMIN`**. The key is required — without it the app
+cannot discover drives at all (§2.3), so it is a first-run setup step, not an
+optional enrichment toggle.
 
-A daemon in a privileged container is exactly that shape — uid 0, and
-`/proc/self/loginuid` is `AUID_UNSET` for anything not started by an
-interactive login. So the probe can talk to middleware with **no API key, no
-key rotation, and no user setup step**. That is what makes this worth doing:
-the alternative — asking every user to mint an API key and paste it into the
-app — is a large enough adoption tax that it would sink most of what follows.
+There is an official Go client: [`truenas/api-client-go`][goclient],
+LGPL-3.0-or-later, which links cleanly into our GPL-3.0-or-later probe and needs
+a `NOTICE` entry. Four dependencies (`gorilla/websocket`, `google/uuid`,
+`xdg-go/stringprep`, `golang.org/x/term`). It does calls, jobs and event
+subscriptions, and `CallRawContext` returns `json.RawMessage`, so we decode into
+our own structs — no generated models to drift against the release.
 
-The same code path exists unchanged in `TS-26.0.0-BETA.3` (refactored, same
-semantics), so this is not a one-release trick.
+```go
+c, _ := truenas.Connect("wss://host.docker.internal/api/current", &truenas.Options{
+    InsecureSkipVerify: true,          // TrueNAS ships a self-signed cert
+})
+c.LoginWithAPIKey(username, key, nil)  // SCRAM-SHA-512, key never sent in clear
+```
 
-**Cost:** one bind mount. The compose file already mounts
-`/var/run/docker.sock`; this is `/var/run/middleware:/var/run/middleware:ro`
-alongside it.
+### Why a key rather than the Unix socket
 
-### Is this intended, or are we walking through a hole?
+`middlewared` also listens on `/var/run/middleware/middlewared.sock` (chmod
+`0666`), and authorises from `SO_PEERCRED`: uid 0 with an unset `loginuid`
+short-circuits to `auth.authenticate_root` ([auth.py#L1302-1339][mw-auth],
+[origin.py][mw-origin]). A privileged container is exactly that shape, so it
+would work with no credential at all. That is the documented local-admin channel
+— `midclt` has no other mode — and it is genuinely zero-config.
 
-Intended, and documented as such. Three independent confirmations:
+We are not using it, for two reasons.
 
-1. **The official client's README states it as the design.** `truenas/api_client`:
-   *"The client's default behavior is to connect to the localhost's middlewared
-   socket. For a remote connection… you must specify the `--uri` option and
-   authenticate with either user credentials or an API key."* Local socket =
-   ambient authority; remote = credentials required. That is the stated contract,
-   not an accident.
-2. **`midclt` is exactly this and nothing else.** The host's own CLI has no
-   credential of any kind; it connects to this socket and is authorised by uid.
-   Both the Python and Go clients default to it.
-3. **TrueNAS itself depends on it.** The SMART self-test migration rewrote user
-   schedules into cron entries running `midclt call disk.smart_test …` as root,
-   with no key ([fix_smart_cron.py][mw-fixsmart]). If this channel were
-   accidental, TrueNAS's own scheduled maintenance would be built on an accident.
+**1. It is unavailable to catalog apps.** `/var/run/middleware` is on the
+restricted-path blocklist in `truenas/apps` ([validations.py][apps-validations]),
+enforced on every `host_path` mount by `allowed_fs_host_path_or_raise`, which
+resolves symlinks first specifically to prevent bypasses. `/audit` and `/var/db`
+are on the same list — no loss there, since we reach those through `audit.query`
+and `systemdataset.config` rather than by mounting them. Building on the socket
+would make catalog distribution (#44) a permanently second-class path.
 
-### Does our Docker config create the exposure?
-
-No — the config is *why we qualify*, but it grants nothing we do not already
-have. The probe runs `privileged: true`, `pid: host`, `cgroup: host`, `/dev`
-mounted, `CAP_SYS_ADMIN` + `CAP_SYS_RAWIO`, and a `b *:* rwm` device rule. That
-container is root on the host in every sense that matters: it can already write
-raw blocks to any disk and enter PID 1's namespaces — which is precisely how
-`hostcmd` runs the host's `zfs`, `zpool` and `journalctl` today.
-
-So the honest framing is not "the socket lets an unprivileged container become
-admin". It is "**a process that is already root on the host can also use the
-host's admin API**" — which is the same authority, reached through a more
-structured door. The middleware socket adds **zero** privilege on top of what
-`privileged: true` + `pid: host` already grants. If someone can reach that
-socket through our container, they own the NAS regardless of whether we ever
-open it.
-
-Two things that *would* be dicey, and are not what we are doing:
-
-- Exposing the socket outside the probe — to `core`, or over `DEBUG_PORT`.
-  Don't. It stays inside the probe process, behind the existing probe API.
-- Writing through it. We only read, and that should be enforced structurally
-  (§5), not by convention.
-
-The genuine risk here is not security, it is **dependency**: an undocumented-
-for-third-parties channel that iX could tighten. That is a real cost, and the
-mitigation is the same as for every host binary we call — treat absence as a
-normal state and degrade. See §5.
-
-**There is an official Go client.** [`github.com/truenas/api-client-go`][goclient]
-— the maintained successor to the archived `api_client_golang`. It speaks
-JSON-RPC 2.0, and `Connect("")` defaults to exactly this Unix socket
-([client.go#L91-101][goclient-connect]). It supports event subscriptions and
-`private_methods`, and pulls in four dependencies (`gorilla/websocket`,
-`google/uuid`, `xdg-go/stringprep`, `golang.org/x/term`). LGPL-3.0-or-later,
-which links cleanly into our GPL-3.0-or-later probe; it needs a `NOTICE` entry.
-
-Its full exported surface is `Call` / `CallContext` / `CallRawContext`,
-`StartJob` / `CallJob`, `Subscribe` / `Unsubscribe`, `Ping`, `Close`,
-`LoginWithAPIKey`, `LoginWithPassword`. `CallRawContext` returns
-`json.RawMessage`, so we decode into our own structs — there are no generated
-models to drift against the release.
-
-Three caveats worth knowing before committing:
-
-- **No reconnect logic.** This is the one real integration cost. The client
-  dials once; when the connection dies, `Close` is broadcast to in-flight calls
-  and subscriptions go silent, with no exported `Done()`/`Closed()` to select
-  on. `middlewared` restarts on every system update, so a long-lived
-  `core.get_jobs` or `zfs.pool.scan` subscription **will** outlive its
-  connection. We need a supervising wrapper: periodic `Ping()` as the health
-  check, redial and re-subscribe on failure. Perhaps a hundred lines, and it is
-  ours to write and test.
-- It requires TrueNAS 25.04+ (the `/api/current` JSON-RPC endpoint). Older
-  releases used a different protocol; the client's `PLAN.md` lists that port as
-  deferred, not done.
-- 26.0 drops the `127.0.0.1:6000` TCP site that 25.10 also listens on
-  ([main.py diff][mw-26-sock]), so the Unix socket is the only durable path.
-  Do not build on port 6000.
-
-### If we used an API key instead
-
-Worth being clear that this is the *harder* path, not the safer one.
-
-The client supports it — `LoginWithAPIKey`, SCRAM-SHA-512 with RFC 5929 channel
-binding, falling back to PLAIN, and the local socket is explicitly exempted from
-the channel-binding requirement ([auth.go][goclient-auth]). But an API key is
-redundant *over the socket*, where uid already authorises us. To make a key
-meaningful we would have to connect over the network instead — and 26.0 removed
-the loopback TCP site, so that means nginx on 80/443, reached from a bridged
-container via the docker gateway IP, with a self-signed cert to either validate
-or knowingly skip.
-
-That trades a bind mount for: a user-facing key-creation step, key storage and
-rotation, a host-IP discovery problem, and a TLS decision. All to reach the same
-authority the socket already grants. Keep `LoginWithAPIKey` available for the
-remote/debug case, but the socket is the default.
-
-### The API-key path, and why it may be the better one anyway
-
-The catalog carve-out below forces an API key for catalog distribution. Having
-looked at what that actually costs and buys, **it is the better default
-regardless** — the socket's convenience comes with a real security downgrade.
+**2. The key is the better credential on its merits.**
 
 | | Unix socket | API key |
 |---|---|---|
 | Privilege | `full_privilege`, unconditionally | whatever roles the key's user has |
 | Least privilege possible? | No | **Yes — `READONLY_ADMIN`** |
-| Revocable | No (it's uid-based) | Yes (`revoked` flag) |
+| Revocable | No (it is uid-based) | Yes (`revoked`) |
 | Expiring | No | Yes (`expires_at`) |
 | Attributable in the audit log | No — every call is "root" | Yes — the key's own user |
-| Works in a catalog app | **No** | Yes |
+| Works in a catalog app | No | Yes |
 | Setup cost | None | One user + one key |
 
-**`READONLY_ADMIN` is exactly the right role.** It is defined as *every* role
-ending in `_READ`:
+Holding a full-admin session and promising to only read is a worse posture than
+holding a credential that *cannot* write. The read-only allowlist (#230) stays
+either way, but with a key it is defence in depth rather than the only control.
+
+### `READONLY_ADMIN` covers everything we need
+
+The role is defined as *every* role ending in `_READ`:
 
 ```python
 ROLES['READONLY_ADMIN'] = Role(includes=[role for role in ROLES if role.endswith('_READ')], builtin=False)
 ```
 
 and `CRUDService` derives `.query`'s role from `role_prefix` as `<PREFIX>_READ`
-([crud_service.py#L116-117][mw-crud]). So every call in §2 is covered by that one
-role, and the `READ_RESOURCE_BLACKLIST` (`.create`, `.update`, `.delete`) means it
-**structurally cannot mutate**:
+([crud_service.py#L116-117][mw-crud]). `READ_RESOURCE_BLACKLIST` excludes
+`.create`, `.update` and `.delete`, so the role is structurally incapable of
+mutating anything.
 
 | Call | Role |
 |---|---|
@@ -173,27 +97,32 @@ role, and the `READ_RESOURCE_BLACKLIST` (`.create`, `.update`, `.delete`) means 
 | `zfs.resource.query` | `ZFS_RESOURCE_READ` |
 | `core.get_jobs` | `no_authz_required` |
 
-That is a far better story than "we hold a full-admin session and promise to only
-read" — the allowlist in #230 becomes defence in depth rather than the only
-control.
-
-**One thing the key cannot do: private methods.** `_can_call_private_methods`
-returns `False` for `origin.uid == 33` — www-data, i.e. anything arriving through
-nginx, which is the whole network path ([rpc.py#L334-341][mw-privgate]). Today the
-gate only logs a warning and lets the call through, but it carries an explicit
-`# FIXME: Eventually, prohibit this`. **Do not design on it.** The only private
-method in §2 is `smb.status`, and §3.2 already recommends the host `smbstatus`
-binary instead — that recommendation is now doubly justified.
+**One thing the key cannot do: private methods.**
+`_can_call_private_methods` returns `False` for `origin.uid == 33` — www-data,
+i.e. everything arriving through nginx, which is the entire network path
+([rpc.py#L334-341][mw-privgate]). The gate currently only logs a warning, but it
+carries an explicit `# FIXME: Eventually, prohibit this`. Do not design on it.
+The only private method in §2 is `smb.status`; §3.2 uses the host `smbstatus`
+binary instead, which is now the required approach rather than the preferred one.
 
 **Rate limiting is a non-issue.** It applies only to unauthenticated calls to
 `_no_auth_required` methods; `authorize_method_call` returns early for
 authenticated sessions with the comment *"Do not rate limit authenticated
 users"*.
 
+### Reaching the API from a container
+
+`add_extra_host("host.docker.internal", "host-gateway")` is a first-class call in
+the catalog library, with `host-gateway` special-cased
+([extra_hosts.py][apps-extrahosts]) and used by dozens of community apps. The
+API is then `wss://host.docker.internal/api/current` via the host's nginx.
+
+**Do not build on `127.0.0.1:6000`.** That loopback TCP site exists on 25.04 and
+25.10 and is removed in 26.0.
+
 #### There is a shipping precedent
 
-`community/omni-infra-provider-truenas` is a catalog app that talks to the
-TrueNAS API over the network, and its template is the pattern to copy:
+`community/omni-infra-provider-truenas` is a catalog app that does exactly this:
 
 ```jinja
 {% do c1.add_extra_host("host.docker.internal", "host-gateway") %}
@@ -203,68 +132,48 @@ TrueNAS API over the network, and its template is the pattern to copy:
 ```
 
 with `questions.yaml` asking for `host` (default `host.docker.internal`),
-`api_key` (`private: true`, so masked in the UI) and `insecure_skip_verify`
-(default `true`, for the self-signed cert). Its description even tells the user
-to *"Create a dedicated non-root user… Do not use the root user's key"* — we can
-go one better and specify `READONLY_ADMIN` rather than administrators.
+`api_key` (`private: true`, masked in the UI) and `insecure_skip_verify`
+(default `true`). Its own description tells the user to create a dedicated
+non-root user and *"Do not use the root user's key"* — we go one better and
+specify `READONLY_ADMIN` rather than administrators.
 
-`add_extra_host` is supported by the catalog library and special-cases
-`host-gateway` ([extra_hosts.py][apps-extrahosts]), and dozens of community apps
-use it.
+### How a user creates the key
 
-#### How a user creates the key
-
-API keys are **user-linked** — `ApiKeyEntry` carries `username` /
-`user_identifier`, plus `expires_at` and `revoked`. Roles reach a user through a
-**Privilege**, which attaches roles to *groups*, not directly to users. So the
-setup is:
+Keys are user-linked (`ApiKeyEntry.username` / `user_identifier`, plus
+`expires_at` and `revoked`), and roles reach a user through a **Privilege**,
+which attaches roles to *groups* rather than directly to users. So:
 
 1. Create a local group, e.g. `spinwatch`.
-2. Create a **Privilege** granting the `READONLY_ADMIN` role to that group.
-3. Create a local user in it, password disabled, no shell.
+2. Create a Privilege granting `READONLY_ADMIN` to that group.
+3. Create a local user in it — password disabled, no shell.
 4. Create an API key naming that user, with an optional expiry.
-5. Paste the key into SpinWatch.
+5. Paste it into SpinWatch.
 
 The key is returned **only at creation** — `api_key.create` returns
-`ApiKeyEntryWithKey`, every later read returns only `keyhash` — so the UI shows it
-once. Format is `<id>-<secret>` ([authkey.go][goclient-authkey]).
+`ApiKeyEntryWithKey`, every later read returns only `keyhash` — so the UI shows
+it once. Format is `<id>-<secret>` ([authkey.go][goclient-authkey]).
 
-Steps 1–3 are the friction. Worth shipping a copy-pasteable `midclt` snippet in
-the docs alongside the click-path, since a user with shell access can do all
-three in three commands.
+Steps 1–3 are the real friction and are what the first-run setup page exists to
+walk the user through, with a copy-pasteable `midclt` snippet for anyone with
+shell access.
 
 *(The docs page for the click-path is
 `truenas.com/docs/scale/25.10/scaletutorials/toptoolbar/managingapikeys/` — the
 URL places it under the top toolbar rather than the Credentials sidebar. I could
-not load it from this environment to confirm the exact labels; verify before
-writing them into our own docs.)*
+not load it from this environment; verify the exact labels before writing them
+into our own docs.)*
 
-### The catalog carve-out
+### What the client does not do: reconnect
 
-One hard constraint, found in `truenas/apps`: **`/var/run/middleware` is on the
-restricted-path blocklist for catalog apps** ([validations.py][apps-validations]),
-alongside `/audit` and `/var/db`. It is enforced on every `host_path` mount by
-`allowed_fs_host_path_or_raise`, which resolves symlinks first specifically to
-prevent bypasses.
+The client dials once. On disconnect it broadcasts an error to in-flight calls
+and subscriptions go silent, with no exported `Done()`/`Closed()` to select on.
+`middlewared` restarts on every system update, so a long-lived `core.get_jobs`
+or `zfs.pool.scan` subscription **will** outlive its connection. A supervising
+wrapper — periodic `Ping()`, redial, re-subscribe, backoff — is ours to write,
+and is the main implementation cost of the transport (#230).
 
-This does **not** affect the Custom App install SpinWatch ships today — that
-validation lives in the catalog rendering library and is not applied to a
-pasted compose file. It blocks catalog submission (#44) only. Three ways out —
-ask iX, use an API key over the network, or ship a degraded catalog build — are
-on that issue. The practical consequence for the transport is that the
-connection mode must be a config switch rather than a rewrite.
-
-The privilege profile is fine, though, and there is good precedent for it:
-`stable/netdata` is an iX-maintained **stable-train** app that gets `SYS_RAWIO`,
-`SYS_PTRACE`, `pid: host`, per-device rules and `/proc`, `/sys` and
-`docker.sock` host mounts — all through explicit `add_caps` rather than
-`set_privileged`. That is direct support for §6's argument that
-`privileged: true` is unnecessary. `community/scrutiny` — SMART disk
-monitoring, also iX-maintained — is the domain precedent and *does* use
-`set_privileged(true)` with `/dev` and `/run/udev`.
-
-Everything in §2 goes through this socket. §3 needs nothing but host binaries
-we already run.
+Everything in §2 goes through this API. §3 needs nothing but host binaries we
+already run.
 
 ---
 
@@ -486,7 +395,7 @@ say, and it feeds #220 and #77 directly.
 ## 3. Things that need no middleware at all
 
 These are host binaries or kernel interfaces. Some are better than the API
-route because they involve no new dependency and no new socket.
+route because they involve no new dependency and no credential at all.
 
 ### 3.1 `zpool events` — the kernel's own ZFS event stream
 
@@ -650,12 +559,14 @@ the reasoning is documented in `drives/smartctl.go`.)
 
 - **SpinWatch is TrueNAS-only.** Relying on TrueNAS APIs, TrueNAS-shipped host
   binaries and TrueNAS layout is in scope and needs no abstraction layer or
-  portability hedge. What still has to degrade is *within* TrueNAS: the socket
-  may not be mounted yet after an upgrade, and `middlewared` restarts on every
-  system update. Absence is a normal state, not a fault — the same
-  classification `hostcmd` already applies to host binaries. Where a fallback is
-  deliberately dropped, the *failure* must still be legible: no silent empty
-  dashboard.
+  portability hedge. **The API key is required, not optional** — once `blkid` is
+  gone (§2.3) there is no drive discovery without it, so an absent or rejected
+  key is a first-run/blocked state with a setup page, not a degraded mode.
+  What must still degrade gracefully is *transient* failure: `middlewared`
+  restarts on every system update, so a dropped connection is a normal event to
+  reconnect through, never a reason to discard a working configuration. Where a
+  fallback is deliberately dropped, the *failure* must still be legible: no
+  silent empty dashboard.
 - **The support window is current stable + one back** — 25.10 target, 25.04
   behind it, 26.0 designed in from the start. `zfs.resource.query` is 25.10+ and
   the loopback TCP site is gone in 26.0, so the window is not academic. Probe
@@ -664,11 +575,13 @@ the reasoning is documented in `drives/smartctl.go`.)
   enrichment sources. A slow or wedged `middlewared` must degrade attribution,
   never delay or drop a wake record — the same contract `/events/query` already
   has.
-- **The root-over-socket session is full admin.** We only ever read. Worth an
-  explicit, tested boundary — a call allowlist in whatever wrapper we build —
-  so that a bug cannot mutate the user's NAS. This is the kind of thing
-  `hostcmd`'s boundary test already does for `os/exec`, and the same pattern
-  applies.
+- **Scope the credential, then police it anyway.** `READONLY_ADMIN` already makes
+  mutation structurally impossible, but the wrapper still wants an explicit,
+  tested call allowlist — it documents intent, catches a mis-scoped key early,
+  and its test should also assert no `private=True` method is ever listed. Same
+  pattern as `hostcmd`'s boundary test for `os/exec`.
+- **The key is a secret.** Never logged, masked in `/diagnostics` and in any
+  support bundle (#154), never returned by an API read.
 - **Version spread.** The three trains in the window differ: `zfs.resource.query`
   arrives in 25.10; 26.0 renames `virt.*` to `container.*`, adds
   `zpool.query`/`zpool.scrub`, and removes the loopback TCP site. The KB's rule
@@ -691,7 +604,7 @@ to do with the API.
 | Permission | What it actually serves | Retirable? |
 |---|---|---|
 | `privileged: true` | blanket — all caps, no seccomp, all devices | **Probably yes.** See below. Biggest single win. |
-| `/var/run/docker.sock` | container id → name, image, compose labels | **Yes** — `app.query` replaces it |
+| `/var/run/docker.sock` | container id → name, image, compose labels | **Yes** — `app.query` replaces it, and nothing takes its place |
 | `b *:* rwm` | block device access | **Narrow** to `rw`; `m` (mknod) is unused |
 | `CAP_SYS_ADMIN` | `fanotify_init`, `FAN_MARK_FILESYSTEM`, `setns` for nsenter | No |
 | `CAP_SYS_RAWIO` | `smartctl` ATA passthrough, `hdparm -y` | No |
@@ -765,23 +678,28 @@ cgroup: host
 
 Worth deciding deliberately, because the obvious answer is wrong.
 
-`core` is already unprivileged, has no `USER` directive in its Dockerfile (so it
-runs as uid 0), and needs no `pid: host` for `SO_PEERCRED` to resolve — the host
-sees the container's host-side pid regardless. So `core` *could* hold the
-middleware socket at a cost of zero capabilities, and §2 is all enrichment of
-records `core` already owns. Architecturally that reads as the natural home.
+With a network API key rather than a socket, this is no longer a privilege
+question — neither container needs anything extra to make an outbound HTTPS
+connection. It is now a question of where the credential lives and who holds the
+platform state.
 
-**Don't.** `core` is the web-facing component, and its own compose comments note
-that auth is **off by default** (`AUTH_USERNAME`/`AUTH_PASSWORD` unset → "the UI
-and API are OPEN"). Putting a root-equivalent socket behind an unauthenticated
-HTTP surface is a materially worse risk profile than putting it in a process
-that is *already* root on the host and has no inbound network beyond a
-loopback-bound, API-key-gated debug port.
+**The client stays in the probe**, and `core` reads results over the existing
+probe API. That preserves the boundary the repo already committed to — the probe
+is the only component that touches the host — and keeps drive discovery,
+which now depends on `disk.query`, in the component that owns discovery.
 
-So: the client lives in the **probe**, where it adds literally zero marginal
-privilege, and `core` reads the results over the existing probe API. That also
-preserves the boundary the repo already committed to — the probe is the only
-component that touches the host.
+But the key is *entered* in `core`'s UI, so `core` unavoidably handles it. That
+is acceptable precisely because it is `READONLY_ADMIN` and not a full-admin
+socket — one of the concrete payoffs of §1's choice. The flow is: `core` stores
+the key (it already owns config and SQLite), pushes it to the probe over the
+probe's UDS API, and re-pushes on probe reconnect. **No container restart is
+needed to apply a new key**, which matters because a self-restart is unreliable
+and a TrueNAS app redeploy is a manual user action.
+
+One thing this does raise: `core`'s own auth is **off by default**
+(`AUTH_USERNAME`/`AUTH_PASSWORD` unset → "the UI and API are OPEN"). A setup page
+that accepts a TrueNAS credential over an unauthenticated HTTP surface needs a
+deliberate answer — see the setup-flow issue.
 
 ### Net effect
 
@@ -790,11 +708,11 @@ component that touches the host.
   from `/proc/<pid>/cgroup` with no socket at all, and `app.query` maps it to the
   app's real name rather than the `ix-<app_name>` compose-project string
   `resolver.go` parses now.
-- We add `middlewared.sock`. Being honest: this is **roughly a lateral trade on
-  privilege**, not a win. Both sockets are root-equivalent — docker.sock can
-  start a privileged container, middlewared.sock has `full_privilege`. The gain
-  is that we hold *one* such socket instead of two, and ours is behind a
-  read-only allowlist we control (§5).
+- **Nothing replaces it.** An earlier draft of this section had us trading
+  `docker.sock` for `middlewared.sock` and called that roughly lateral, since
+  both are root-equivalent. With a scoped API key over the network there is no
+  second socket at all: `docker.sock` is a net removal, and the credential that
+  replaces its function cannot write anything.
 - The genuine reduction is dropping `privileged: true`, and that was available
   before any of this research. The API work is what makes it worth doing the
   audit now.
@@ -810,7 +728,8 @@ Ticketed as **#224 — Epic: TrueNAS platform integration**, phased.
 |---|---|
 | #233 | Version support policy: current stable + one back, 26.0 designed in |
 | #230 | Probe transport: middleware client, read-only allowlist, reconnect supervisor |
-| #242 | Make the API key the default platform credential, not the catalog fallback |
+| #242 | API key as the required platform credential |
+| #243 | First-run setup page: guide key creation, accept it, recover from expiry |
 
 ### Phase 1 — Answers we cannot give today
 | | |
