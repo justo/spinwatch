@@ -810,6 +810,7 @@ Ticketed as **#224 — Epic: TrueNAS platform integration**, phased.
 |---|---|
 | #233 | Version support policy: current stable + one back, 26.0 designed in |
 | #230 | Probe transport: middleware client, read-only allowlist, reconnect supervisor |
+| #242 | Make the API key the default platform credential, not the catalog fallback |
 
 ### Phase 1 — Answers we cannot give today
 | | |
