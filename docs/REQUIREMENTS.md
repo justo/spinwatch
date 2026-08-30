@@ -203,6 +203,14 @@ When a core dependency fails preflight the probe boots without running discovery
 
 `/health`, `/info`, `/metrics`, `/diagnostics` and `/loglevel` keep serving — they are exactly what an operator needs when the probe is broken. The alternative to a 503 is worse than useless: with the sensors stopped, every one of those endpoints would return a well-formed *empty* result that no caller can distinguish from a NAS whose drives are all asleep and behaving.
 
+### Supported TrueNAS releases
+
+SpinWatch supports the **current TrueNAS stable train and the one before it** — today 25.10 (target) and 25.04, with 26.0 designed in ahead of its release. When 26.0 goes stable it becomes the target and 25.04 drops off. Where supporting N-1 causes a real complication the decision to drop it is taken case by case, with the complication named, rather than by default.
+
+Support is never established by reading a release string: the probe does not know the release, and would be wrong to branch on it if it did. Capability is detected — a method is called and "method not found" is handled as absence, or the capability set is read once at connect — and what is detected is surfaced on `/info` and `/diagnostics`. The version floors below are the exception, and they exist for a failure mode rather than for a release: they cover host binaries whose absence is *silent*.
+
+`docs/PLATFORM-SUPPORT.md` is the policy in full, including what differs across the three trains.
+
 ### Minimum supported host versions
 
 Since the probe runs the **host's** `zfs`, `zpool`, `blkid`, `hdparm` and `journalctl` rather than bundling its own, the host's install is part of the probe's contract. Checked once at startup.

@@ -17,6 +17,11 @@ curl -sS https://raw.githubusercontent.com/truenas/linux/TS-25.10.5/fs/nfsd/nfss
 Current trains: **`TS-25.10.5`** (stable), **`TS-26.0.0-BETA.2`** (next). List with
 `git ls-remote --tags <repo> | grep TS-`.
 
+Read source from any train, but write entries only for trains **inside the support
+window** — current stable plus the one before it, today 25.10 and 25.04, with 26.0
+designed in ahead of its release. `docs/PLATFORM-SUPPORT.md` is the policy and the
+list of what differs across the window.
+
 Never read a branch. `master` is unreleased, and `NAS-<ticket>-<version>` branches
 look tag-shaped but move.
 
@@ -107,10 +112,19 @@ misreports itself, and read `programs/apps/index.ts` first.
 
 ## 5. When a release ships
 
+A new `TS-` tag is the trigger, and the pass is owned by whoever cuts the next
+SpinWatch release — a release gate, not background work. Tracked as an issue per
+tag; nothing about its state belongs in a document.
+
 1. `git ls-remote --tags` to find the new `TS-` tag.
 2. Re-read every path cited by an entry whose `verifiedIn` predates it.
 3. Where a shape changed, **add** a signature rather than replacing — users sit on
-   both trains. Append the new tag to `verifiedIn`.
-4. Run `bun test src/poller/attribution/`. Changing a signature moves
+   both trains in the support window. Append the new tag to `verifiedIn`.
+4. **When a train leaves the window, delete its signatures.** Accumulation is
+   bounded by the window, not unbounded: middlewared's 25.x `asyncio_loop` shapes
+   retire when 25.04 does, and not before. Retire on the train actually dropping
+   out of support, never on a guess about who still runs it.
+5. Run `bun test src/poller/attribution/`. Adding *or removing* a signature moves
    `signatureFingerprint` and triggers a backfill on upgrade; changing prose does
-   not. Both are intended.
+   not. Both are intended — retirement is a normal release-time change, not
+   something to slip in unnoticed.

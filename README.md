@@ -69,9 +69,18 @@ carried on a volume shared between the two. Nothing else connects them.
 Drives and watch paths are discovered automatically at probe startup (`blkid` for pool
 membership, `zfs mount` for dataset mount points), so there is no device list to maintain.
 The probe runs the **host's** `zfs`, `zpool`, `blkid`, `hdparm` and `journalctl` via
-`nsenter` rather than bundling its own, so the host needs OpenZFS **2.3.0+** (TrueNAS
-Scale 25.10 or newer). See [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) for the full
-API and host-dependency contract.
+`nsenter` rather than bundling its own, so the host needs OpenZFS **2.3.0+** — checked
+once at startup, because below it `zfs mount -j` returns nothing rather than failing.
+See [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) for the full API and host-dependency
+contract.
+
+### Supported TrueNAS releases
+
+The current stable train and the one before it: today **25.10** (target) and **25.04**,
+with **26.0** designed in ahead of its release. When 26.0 goes stable it becomes the
+target and 25.04 drops off. SpinWatch probes for the capabilities it needs rather than
+branching on a release string, so a system reports what is active on it rather than what
+its version number implies. See [`docs/PLATFORM-SUPPORT.md`](docs/PLATFORM-SUPPORT.md).
 
 ---
 
