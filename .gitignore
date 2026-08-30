@@ -33,6 +33,11 @@ tools/smctl-test/spinwatch-captures/
 tools/capture/captures/
 captures/
 
+# Platform-probe output. The .raw file carries real pool names, serials, dataset
+# paths and the redaction map; the .redacted one is only safe once a human has
+# read it. Neither belongs in git — see tools/platform-probe/README.md.
+platform-probe-*.json
+
 # SQLite databases
 *.db
 *.db-wal
