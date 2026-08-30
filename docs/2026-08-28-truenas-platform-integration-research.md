@@ -13,6 +13,13 @@ re-deriving, and what does it know that we cannot derive at all?**
 
 Short answer: a lot, and the way in is cheap.
 
+**Validation pass, 2026-08-29.** The API-key path and the ten calls it depends
+on were exercised against a live TrueNAS 25.10.6 system and the responses
+checked against what the source predicted. Findings from that run are marked
+inline; two of them corrected claims made from source alone (§2.3 `pool`, §3.3
+smartctl version). No identifying data from that system is reproduced here —
+pool, dataset, app and drive identifiers in this document are placeholders.
+
 ---
 
 ## 1. The way in: a scoped API key against the middleware API
@@ -141,7 +148,21 @@ specify `READONLY_ADMIN` rather than administrators.
 
 Keys are user-linked (`ApiKeyEntry.username` / `user_identifier`, plus
 `expires_at` and `revoked`), and roles reach a user through a **Privilege**,
-which attaches roles to *groups* rather than directly to users. So:
+which attaches roles to *groups* rather than directly to users.
+
+**The important thing is that none of that is required to get started.** The
+one-click path — Credentials → API Keys → Add, on the admin account the user
+is already logged in as — produces a key that works immediately, and that is
+what nearly everyone will do. Demanding a dedicated group, privilege and
+service user before the app will run is a setup wall for a monitoring tool. So
+SpinWatch **accepts any key that authenticates**, and then *tells the user what
+it is holding*:
+
+- the key authenticates → the app works;
+- the key is broader than `READONLY_ADMIN` → a dismissible setup notice
+  offering the least-privilege recipe, not a block.
+
+The least-privilege recipe, for users who want it:
 
 1. Create a local group, e.g. `spinwatch`.
 2. Create a Privilege granting `READONLY_ADMIN` to that group.
@@ -153,9 +174,47 @@ The key is returned **only at creation** — `api_key.create` returns
 `ApiKeyEntryWithKey`, every later read returns only `keyhash` — so the UI shows
 it once. Format is `<id>-<secret>` ([authkey.go][goclient-authkey]).
 
-Steps 1–3 are the real friction and are what the first-run setup page exists to
-walk the user through, with a copy-pasteable `midclt` snippet for anyone with
-shell access.
+#### Detecting over-privilege: `auth.me`
+
+Validated on a live 25.10.6 system with a key created the one-click way on the
+`root` account. `midclt -u ws://localhost/api/current -K '<id>-<secret>' call
+disk.query` returns real data, and `auth.me` on that session carries three
+independent tells:
+
+```jsonc
+{
+  "pw_name": "root", "pw_uid": 0, "source": "LOCAL", "local": true,
+  "privilege": {
+    "roles": { "$set": ["FULL_ADMIN", "READONLY_ADMIN", "DISK_WRITE", /* ~130 more */] },
+    "allowlist": [{ "method": "*", "resource": "*" }],
+    "web_shell": true,
+    "webui_access": true
+  },
+  "account_attributes": ["LOCAL", "API_KEY", "SYS_ADMIN"]
+}
+```
+
+Any of `allowlist` containing `{"method":"*","resource":"*"}`, `FULL_ADMIN` in
+the role set, or `SYS_ADMIN` in `account_attributes` means the key is a
+full-admin key. A properly scoped key has none of them and a role list that is
+entirely `*_READ`. That is the check behind the advisory notice (#243), and it
+costs one call at setup time.
+
+Two shapes to code against:
+
+- `privilege.roles` is **ejson-wrapped** — the value is
+  `{"$set": [...]}`, not a bare array. The Go client's raw path hands this
+  through verbatim, so the struct needs the wrapper (or a small unwrapping
+  decoder). The same wrapping shows up on timestamps elsewhere in the API as
+  `{"$date": 1787994000000}`.
+- `auth.me` also returns the entire web-UI preference blob under `attributes`
+  — saved dashboard layouts, table column configs, themes, tens of kilobytes
+  of it. Decode only the fields above and discard the rest; do not log the
+  response.
+
+Steps 1–3 of the recipe are the real friction and are what the first-run setup
+page walks the user through, with a copy-pasteable `midclt` snippet for anyone
+with shell access.
 
 *(The docs page for the click-path is
 `truenas.com/docs/scale/25.10/scaletutorials/toptoolbar/managingapikeys/` — the
@@ -221,6 +280,34 @@ to plain cron entries running `midclt call disk.smart_test`
 journal-based `smartd` cause cannot fire, and the real signal is a cron job
 whose `command` string names itself.
 
+Confirmed live on 25.10.6. `cronjob.query` returned exactly the migrated
+entries, command strings intact:
+
+```jsonc
+{"command": "midclt call disk.smart_test SHORT '[\"*\"]'",
+ "description": "S.M.A.R.T. Test: Weekly",
+ "user": "root", "enabled": false,
+ "schedule": {"minute": "00", "hour": "2", "dom": "*", "month": "*", "dow": "4"}}
+{"command": "midclt call disk.smart_test LONG '[\"*\"]'",
+ "description": "S.M.A.R.T. Test: Alternate weeks with SCRUB",
+ "user": "root", "enabled": false,
+ "schedule": {"minute": "00", "hour": "3", "dom": "7,21", "month": "*", "dow": "*"}}
+```
+
+So `command =~ /disk\.smart_test\s+(SHORT|LONG|CONVEYANCE|OFFLINE)/` is a
+reliable detector, and `description` is already a display string. Note both
+were `enabled: false` on that system — the 25.04 migration preserves whatever
+state the old SMART tasks were in, so **`enabled` must be honoured** or we will
+predict wakes that never happen.
+
+**Schedule fields are strings and are not normalised.** Across scrub, snapshot
+and cron tasks on one system: `"minute": "00"` and `"minute": "0"` both appear,
+`dom` can be a list (`"7,21"`, `"14,28"`), and `dow` is sometimes numeric with
+Sunday as `"7"` (`pool.scrub.query`) and sometimes a name (`"mon"`, `"tue"` on
+`pool.snapshottask.query`). Anything that turns these into a "next run" needs a
+real cron parser, not `parseInt`. Snapshot tasks additionally return
+`state.datetime` as ejson `{"$date": <epoch ms>}`.
+
 ### 2.3 `disk.query` — the standby settings, and pool membership without `blkid`
 
 Per disk: `hddstandby`, `advpowermgmt`, `pool`, `serial`, `model`,
@@ -234,6 +321,12 @@ Per disk: `hddstandby`, `advpowermgmt`, `pool`, `serial`, `model`,
 down no matter how quiet the pool is. SpinWatch currently reports such a drive
 as an unexplained never-sleeper; it is a setting, and we can read it.
 
+Both fields come back as **strings**, and they mix numbers with sentinels: a
+live 25.10.6 system returned `"hddstandby": "30"` / `"advpowermgmt": "1"` for
+its spinning disks and `"hddstandby": "ALWAYS ON"` / `"advpowermgmt":
+"DISABLED"` for every SSD. Parse defensively — this is not an integer field
+with a magic zero.
+
 Knowing the configured timer also unlocks a genuinely better analysis than
 "here is what woke it". The timer is drive-side and resets on every I/O, so a
 drive with `hddstandby=30` needs *thirty consecutive quiet minutes*. SpinWatch
@@ -242,12 +335,38 @@ already has the full I/O timeline. It can therefore say: **"this drive needs a
 by `middlewared` at :07 and :18"** — which is a much more actionable statement
 than a list of wake causes.
 
-**`pool` is free pool membership.** We run `blkid` at startup for this, and the
-requirements doc notes it "raw-probes every block device… and can wake or hold
-awake standby drives", which is why it is startup-only and why pool changes
-need a restart. `disk.query` reads middleware's disk table with zero device
-I/O, is safe on a poll path, and reflects pool changes live. 26.0 additionally
-emits `disk.query` `ADDED`/`CHANGED`/`REMOVED` events.
+**`pool` replaces `blkid` — but it is not free, and not on by default.**
+We run `blkid` at startup for this, and the requirements doc notes it
+"raw-probes every block device… and can wake or hold awake standby drives",
+which is why it is startup-only and why pool changes need a restart.
+
+⚠️ **Verified against a live 25.10.6 system: a plain `disk.query` returns
+`"pool": null` for every disk, including pool members.** The field is gated on
+an extra ([disk.py#L96-129][mw-disk-ctx]):
+
+```python
+'pools': extra.get('pools', False),
+...
+if context['pools']:
+    context['boot_pool_disks'] = await self.middleware.call('boot.get_disks')
+    for pool in await self.middleware.call('zfs.pool.query'):
+        topology = await self.middleware.call('pool.transform_topology_lightweight', pool['groups'])
+        for vdev in await self.middleware.call('pool.flatten_topology', topology):
+            if vdev['type'] == 'DISK':
+                context['zfs_guid_to_pool'][vdev['guid']] = pool['name']
+```
+
+So the call is `disk.query [] {"extra": {"pools": true}}`. Still **zero device
+I/O** — the whole path is middleware-internal — so the headline claim holds:
+`blkid`'s raw block-device probing goes away. But it walks every pool's topology
+per call, so it wants caching rather than a per-tick call. 26.0 additionally
+emits `disk.query` `ADDED`/`CHANGED`/`REMOVED` events, which is the natural
+invalidation signal.
+
+`zfs_guid` **is** returned without the extra, and is exactly the key that
+mapping is built on — so a cheaper path exists if the topology walk proves too
+costly: read `zfs_guid` per disk and resolve guid → pool from a separately
+cached topology.
 
 Since SpinWatch is TrueNAS-only, this can be a straight **replacement** rather
 than a fallback chain — `blkid` earns its keep only on 24.10, which predates the
@@ -257,7 +376,14 @@ distinction `DiscoverPools` already draws between "the lookup failed" and "no
 ZFS members exist": those have opposite remediations, and collapsing them was
 called out as a hazard when that code was written.
 
-`enclosure.slot` is a smaller but real UX win: "Bay 7" instead of `/dev/sdg`.
+`enclosure.slot` is a smaller but real UX win: "Bay 7" instead of `/dev/sdg` —
+but it came back `null` for every disk on the validation system, which has no
+expander. It is a bonus on hardware that has one, not something the UI can
+assume; plan a device-name fallback.
+
+Everything else on that system matched: `serial`, `model`, `size`,
+`rotationrate`, `type`, `bus`, `devname`, `hddstandby` and `advpowermgmt` are
+all present with no extras.
 
 ### 2.4 The standby setting is applied at boot and never reapplied
 
@@ -330,6 +456,18 @@ lists which shares have it on. Treat this as a "if you turn this on, SpinWatch
 can tell you more" capability, not a baseline. §3.2 is the always-available
 version.
 
+Live check on a 25.10.6 system with SMB running and shares in use:
+
+```json
+"enabled_services": {"MIDDLEWARE": [], "SMB": [], "SUDO": []}
+```
+
+Empty across the board — nothing had ever been switched on. That is the default
+and almost certainly the common case, which settles the priority order: §3.2
+(`smbstatus`) is the implementation, `audit.query` is the opt-in upgrade we
+*advertise* from the UI ("turn on auditing for this share and SpinWatch can
+name the client"), not something to build the SMB story on.
+
 ### 2.8 The system dataset is very likely the answer to "why does this pool never sleep"
 
 `systemdataset.config` returns the pool hosting the system dataset. Its
@@ -363,6 +501,19 @@ written there continuously, so `tank` cannot sleep. Move it to the boot pool."*
 That is probably the single highest-value sentence SpinWatch could learn to
 say, and it feeds #220 and #77 directly.
 
+The live system was the **good** case, which is just as useful to have seen:
+
+```json
+{"pool": "freenas-boot", "basename": "freenas-boot/.system", "path": "/var/db/system"}
+```
+
+So the check is genuinely a one-liner — compare `pool` against the monitored
+pool set — and it has to produce a clean "this is fine" verdict, not only a
+warning. `pool` is the boot pool's name when the system dataset sits there, so
+the comparison is against monitored data pools rather than against any
+hardcoded `freenas-boot` string; a user who has renamed or replaced the boot
+pool still gets the right answer.
+
 ### 2.9 Smaller things
 
 - **`zfs.resource.query`** (new in 25.10) returns dataset properties with
@@ -373,13 +524,26 @@ say, and it feeds #220 and #77 directly.
 - **`app.query`** maps a container id → app name, `service_name`, `image`, and
   `volume_mounts` with host `source` paths ([app.py#L47-132][mw-app]). The
   probe already reports `container_id`; this names the app the way the TrueNAS
-  UI does, without parsing compose labels.
+  UI does, without parsing compose labels. Confirmed live: each app carries
+  `active_workloads.container_details[]` with the full 64-char container id,
+  `service_name`, `image`, `state`, and every mount as
+  `{source, destination, mode, type}` — enough to attribute a wake to *"app
+  `foo`, container `bar`, via its `/mnt/pool1/media` bind"* with no compose
+  parsing at all. ⚠️ **Always pass a `select`.** An unfiltered `app.query`
+  embeds each app's full catalog metadata and rendered README in `notes` /
+  `metadata`; on a system with seven apps installed that was megabytes of
+  response, enough to OOM a naive consumer. `{"select": ["name", "state",
+  "active_workloads"]}` returns kilobytes.
 - **`service.query`** plus the service→unit table
   (`cifs`→`smbd`, `nfs`→`nfs-server`, `ftp`→`proftpd`, `mdns`→`avahi-daemon`,
   `idmap`→`winbind`, `netbios`→`nmbd`, `iscsitarget`→`scst`, `ups`→`nut-monitor`,
   `wsdd`→`wsdd`, `snmp`→`snmpd`, … [services/*.py][mw-services]) tells us which
   services are *enabled*, and gives a ready-made set of `cgroupPath` anchors
-  for KB entries.
+  for KB entries. On the live system, six of the eight services were
+  `{"enable": false, "state": "STOPPED"}` — only SMB and SSH were up. That is
+  the ordinary shape of a home NAS, and it means one cheap call prunes most of
+  the candidate-cause list before we ever look at a process: an NFS or iSCSI
+  attribution on that box would be a bug, not a finding.
 - **`reporting.netdata_get_data`** exposes netdata's per-disk
   `truenas_disk_stats.{io,ops,busy}.<disk>` charts at 2-second resolution with
   two retention tiers ([netdata/graphs.py#L40-66][mw-ndgraphs],
@@ -434,6 +598,11 @@ time is the cheapest possible answer to "which client woke this pool".
 ### 3.3 `openSeaChest_PowerControl` — the drive's *actual* timers
 
 TrueNAS ships `openseachest` on the host ([build.manifest#L267][sb-manifest]).
+Confirmed present on a live 25.10.6 install at
+`/usr/bin/openSeaChest_PowerControl`, version **3.4.0-6_2_0**, build date
+2024-06-09 — the stock Debian package, NVMe-enabled. `smbstatus` (§3.2) is at
+`/usr/bin/smbstatus` on the same system; `zfs` is 2.3.4-1, comfortably past the
+2.3.0 that `zfs mount -j` needs; and `drivetemp` was loaded (§4).
 `openSeaChest_PowerControl --showEPCSettings` reads the drive's real Extended
 Power Conditions configuration — the `idle_a` / `idle_b` / `idle_c` /
 `standby_y` / `standby_z` timers and whether EPC is enabled ([man page][seachest]).
@@ -480,7 +649,12 @@ Against that:
 5. **The prose has warts.** At `case 0x80` it prints without a trailing newline
    and says `"EPC feature disabled"` in the branch taken when EPC is supported
    *or* enabled.
-6. **It would be a host-version dependency in place of a pinned one.** TrueNAS
+6. **It would be a host-version dependency in place of a pinned one.** The
+   live system carries `smartctl 7.4 2023-08-01 r5530 … (local build)` — a
+   *local build*, and a minor version behind the 7.5 whose `powername` table
+   point 4 relies on. That is the argument in miniature: the host's smartctl is
+   whatever the image happened to ship, our bundled one is pinned and known.
+   TrueNAS
    installs the stock Debian package — `install_recommends: false`, comment
    *"requested by performance team (NAS-106154)"* — not a TrueNAS fork and not a
    user-facing contract. `hostcmd`'s package doc already makes the argument for
@@ -526,7 +700,9 @@ This one is worth stating on its own because it changes what "unexplained
 wake" means.
 
 - TrueNAS force-loads the `drivetemp` kernel module at boot
-  ([modules-load.d/truenas.conf][mw-modules]).
+  ([modules-load.d/truenas.conf][mw-modules]). Confirmed loaded on the live
+  25.10.6 system, with `netdata` reported `active` by systemd — so both halves
+  of this mechanism are running by default on a stock install, nobody opted in.
 - netdata's `truenas_disk_temp` collector sets `update_every = 300` and reads
   `disk.temp()` for **every** disk on every cycle, with no power-state check
   ([truenas_disk_temp.chart.py][mw-ndtemp]).
