@@ -82,6 +82,33 @@ If the chosen tool fails (auth error, timeout, etc.), **stop and ask the user wh
 
 Do not maintain separate task lists in memory files or markdown — GitHub issues are the source of truth.
 
+### Long-running epics, and concurrent sessions
+
+Large bodies of work run across many sessions, often in parallel. **Derive status;
+never restate it, and never keep a hand-written status document.**
+
+The live example is **`epic:platform-integration`** (#224 — TrueNAS platform
+integration). The same rules apply to any epic:
+
+- **Where things stand** — the epic's **sub-issue progress bar** is the source of
+  truth for the epic's own work; its **label** is the wider footprint including
+  consumer issues that predate it. Both are queries, not documents.
+- **Before starting an issue**, check whether someone already has it: `issue_read`
+  with `method: get` returns `closed_by_pull_requests`. An open PR saying
+  `Closes #N` means another session is on it — pick something else.
+- **Claim work by opening a draft PR early**, with `Closes #N` in the body. That is
+  the lock, the link, and where the work lives. Merging it closes the issue and
+  moves the progress bar with no bookkeeping.
+- **Never edit an epic's body to record progress.** Concurrent sessions
+  read-modify-write it and silently clobber each other — the issues API has no
+  optimistic concurrency on bodies. An epic body is a map: thesis, phase ordering,
+  standing constraints. Progress is issue state.
+- **Decisions that change scope go in a comment on the affected issue**, not in the
+  epic body. The epic links; the issue decides. A session reading that issue then
+  gets the decision and its reasoning together.
+- Design research belongs in `docs/` with a date-prefixed filename, referenced from
+  the epic — not pasted into issue bodies where it cannot be diffed or reviewed.
+
 ## Agent-driven development process
 
 Agent dispatch is for **sizable changes** — new features, multi-file work, non-trivial logic, or anything where specialized expertise meaningfully helps. Smaller, well-scoped changes (single-file edits, simple endpoints, button/UI tweaks, renames, cleanup) should be handled inline by the main agent without dispatching agents.
