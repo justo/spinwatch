@@ -11,6 +11,7 @@
 //	GET  /journal/query  — host-daemon journal entries correlated to a wake window
 //	POST /sleep          — force a drive into standby (hdparm -y)
 //	POST /loglevel       — change the slog level at runtime (?level=debug|info|warn|error)
+//	PUT  /platform/credential — install the TrueNAS API key core holds (#242)
 //	GET  /health         — liveness only: bare 200, empty body
 //	GET  /info           — watch paths, mount table, monitored devices, placement facts, compat verdict
 //	GET  /metrics        — event-buffer counters (size, capacity, dropped)
@@ -59,6 +60,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/events"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
 	"github.com/justo/spinwatch/src/probe/internal/placement"
+	"github.com/justo/spinwatch/src/probe/internal/platform"
 	"github.com/justo/spinwatch/src/probe/internal/preflight"
 	"github.com/justo/spinwatch/src/probe/internal/txg"
 	"github.com/justo/spinwatch/src/probe/internal/zfs"
@@ -94,6 +96,8 @@ type Server struct {
 	watchPathsFn  func() []string
 	mountTableFn  func() map[string]string
 	placementFn   func() []placement.Fact
+	platformFn    func() platform.Status
+	setCredential func(platform.Config) error
 	zfsActivityFn func(pool string, lo, hi time.Time) []zfs.Activity
 	txgActivityFn func(pool string, lo, hi time.Time) []txg.Sample
 	journalFn     func(lo, hi time.Time) ([]journal.Entry, error)
@@ -124,6 +128,17 @@ type Server struct {
 // sees, so nothing downstream needs to special-case it.
 func (s *Server) SetPlacement(fn func() []placement.Fact) {
 	s.placementFn = fn
+}
+
+// SetPlatform attaches the middleware transport (#230): its status for /info
+// and /diagnostics, and the setter core pushes a TrueNAS API key through.
+//
+// Optional, like SetPlacement. A Server without one omits the platform block
+// entirely and answers 503 on the credential route — which is what a probe too
+// old to hold a key looks like, and is not the same as one reporting "disabled".
+func (s *Server) SetPlatform(status func() platform.Status, setCredential func(platform.Config) error) {
+	s.platformFn = status
+	s.setCredential = setCredential
 }
 
 // SetPreflight attaches the startup preflight report. A report that is not OK
@@ -250,6 +265,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /journal/query", s.gated(s.handleJournal))
 	mux.HandleFunc("POST /sleep", s.gated(s.handleSleep))
 	mux.HandleFunc("POST /loglevel", s.handleLogLevel)
+	mux.HandleFunc("PUT /platform/credential", s.handlePlatformCredential)
 	mux.HandleFunc("GET /health", s.handleHealth)
 	mux.HandleFunc("GET /info", s.handleInfo)
 	mux.HandleFunc("GET /metrics", s.handleMetrics)
@@ -740,6 +756,13 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		"monitored_devices": devices,
 		"placement":         facts,
 	}
+	// The verdict and the capability set, not the detail — /diagnostics carries
+	// last_error, which can name the host. Omitted entirely when no transport is
+	// attached, the same way compat is: absent means "cannot report", and only a
+	// present block is safe to branch on.
+	if s.platformFn != nil {
+		body["platform"] = s.platformFn().Summary()
+	}
 	// The verdict only, not the report: /diagnostics is where the check detail
 	// lives. "warn" is what tells a caller a passing report is still worth
 	// fetching in full; without it a degraded probe is indistinguishable from a
@@ -777,20 +800,77 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 // richer disclosure than the compat verdict on /info.
 func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	if s.compat == nil {
-		// Preflight never ran (SetPreflight not called — tests, or an embedder
-		// that opts out). Report an empty passing report rather than an error:
-		// the schema has no "unevaluated" state, and nothing must be gated on a
-		// verdict that was never reached. This is not ambiguous in practice —
-		// /info omits its compat block entirely in exactly this case, and that
-		// is the field callers read to decide whether a verdict exists.
-		json.NewEncoder(w).Encode(map[string]any{ //nolint:errcheck
-			"ok":     true,
-			"checks": []preflight.Check{},
-		})
+	// Preflight never ran (SetPreflight not called — tests, or an embedder that
+	// opts out): report an empty passing report rather than an error, since the
+	// schema has no "unevaluated" state and nothing must be gated on a verdict
+	// that was never reached. Not ambiguous in practice — /info omits its compat
+	// block in exactly this case, and that is what callers read to decide
+	// whether a verdict exists at all.
+	body := map[string]any{"ok": true, "checks": []preflight.Check{}}
+	if s.compat != nil {
+		body["ok"] = s.compat.OK
+		body["checks"] = s.compat.Checks
+	}
+	// The transport's full state, including last_error and every capability —
+	// the same split preflight uses between /info's verdict and the report here.
+	// Safe to serve: platform.Status has no field the API key can reach (#154).
+	if s.platformFn != nil {
+		body["platform"] = s.platformFn()
+	}
+	json.NewEncoder(w).Encode(body) //nolint:errcheck
+}
+
+// handlePlatformCredential installs the TrueNAS API key core holds, so a key
+// entered in setup (#243) applies without restarting the probe.
+//
+// Ungated in diagnostic mode: once blkid is gone (#241) an unconfigured
+// platform is *why* the probe has nothing to report, so the route that fixes it
+// must not be behind the failure it fixes. Authenticated like everything but
+// /health; on the Unix socket, filesystem permissions are the control.
+//
+// The key is write-only. There is no GET here, and no read anywhere returns it.
+func (s *Server) handlePlatformCredential(w http.ResponseWriter, r *http.Request) {
+	if s.setCredential == nil {
+		writeError(w, http.StatusServiceUnavailable, "this probe has no platform transport")
 		return
 	}
-	json.NewEncoder(w).Encode(s.compat) //nolint:errcheck
+	var body struct {
+		Host          string `json:"host"`
+		Username      string `json:"username"`
+		APIKey        string `json:"api_key"`
+		TLSSkipVerify *bool  `json:"tls_skip_verify"`
+		AuthMechanism string `json:"auth_mechanism"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	cfg := platform.Config{
+		Host:          body.Host,
+		Username:      body.Username,
+		Key:           platform.Secret(body.APIKey),
+		TLSSkipVerify: true,
+		Mechanism:     platform.Mechanism(body.AuthMechanism),
+	}
+	if body.TLSSkipVerify != nil {
+		cfg.TLSSkipVerify = *body.TLSSkipVerify
+	}
+	if cfg.Mechanism == "" {
+		cfg.Mechanism = platform.MechAuto
+	}
+	if err := s.setCredential(cfg); err != nil {
+		// Never echo the request back: the rejection names the missing field,
+		// and the body carried the key.
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func writeError(w http.ResponseWriter, code int, detail string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(map[string]any{"error": detail}) //nolint:errcheck
 }
 
 // isRotational reports whether devPath (/dev/sdX) is a spinning HDD by

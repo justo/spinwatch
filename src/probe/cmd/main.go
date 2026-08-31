@@ -22,6 +22,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/logfile"
 	"github.com/justo/spinwatch/src/probe/internal/logthrottle"
 	"github.com/justo/spinwatch/src/probe/internal/placement"
+	"github.com/justo/spinwatch/src/probe/internal/platform"
 	"github.com/justo/spinwatch/src/probe/internal/preflight"
 	"github.com/justo/spinwatch/src/probe/internal/server"
 	"github.com/justo/spinwatch/src/probe/internal/txg"
@@ -178,6 +179,18 @@ func main() {
 		}
 	}
 
+	// The middleware transport runs regardless of preflight (#230): preflight's
+	// scope is host binaries, and an absent or rejected API key is a setup
+	// problem (#243) whose remedy is a key, not a host fix. It reports its own
+	// state on /info and /diagnostics and reconnects forever, so starting it in
+	// diagnostic mode is what lets an operator fix the credential in place.
+	middleware := platform.New(platform.Options{Config: platform.FromEnv(os.Getenv), Log: log})
+	go func() {
+		if err := middleware.Run(ctx); err != nil && ctx.Err() == nil {
+			log.Warn("sensor exited unexpectedly", "sensor", middleware.Name(), "err", err)
+		}
+	}()
+
 	// Placement facts read the runner's live mount table, so they follow pool
 	// imports and exports without a restart.
 	placements := placement.NewCollector(runner.MountTable, dockerRootFn, log)
@@ -203,6 +216,7 @@ func main() {
 	)
 	srv.SetPreflight(report)
 	srv.SetPlacement(placements.Facts)
+	srv.SetPlatform(middleware.Status, middleware.SetCredential)
 
 	if err := srv.ListenAndServe(ctx, socketPath); err != nil {
 		log.Error("server error", "err", err)
