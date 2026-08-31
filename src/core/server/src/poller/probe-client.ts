@@ -80,12 +80,52 @@ export type CompatCheck = {
 	detail: string; // operator-facing message with a remediation
 };
 
+// State of the probe's connection to the TrueNAS middleware API (#230).
+// `unreachable` and `unauthenticated` are never collapsed: one is a transient
+// reconnect the probe handles itself, the other needs a new key from setup.
+// An open string, not a union, so a newer probe reporting a state this build
+// has no copy for falls through rather than crashing a render.
+export type PlatformState = 'disabled' | 'connecting' | 'connected' | 'unreachable' | 'unauthenticated' | (string & {});
+
+// The platform verdict from GET /info: what the transport can do, without the
+// detail that names a host. Absent on a probe with no transport at all, which
+// is not the same as one reporting `disabled` (no credential yet).
+export type ProbePlatformSummary = {
+	state: PlatformState;
+	key_configured: boolean;
+	auth_mechanism?: string; // what the API-key login negotiated: 'scram' | 'plain'
+	// Methods this NAS was observed to support. What a caller branches on —
+	// never a release string (#233).
+	capabilities: string[];
+};
+
+// The full platform state from GET /diagnostics. `last_error` and `uri` are why
+// this is not on /info. The API key is never in either.
+//
+// `capabilities` is keyed here rather than the summary's list, because this is
+// where the difference matters: 'unknown' means nothing was observed, which is
+// not the same as 'unavailable' — observing absence.
+export type ProbePlatformStatus = {
+	state: PlatformState;
+	key_configured: boolean;
+	auth_mechanism?: string;
+	uri?: string;
+	username?: string;
+	tls_skip_verify: boolean;
+	last_error?: string;
+	last_connected?: string;
+	reconnect_attempts: number;
+	capabilities?: Record<string, 'available' | 'unavailable' | 'unknown' | (string & {})>;
+};
+
 // The full preflight report from GET /diagnostics. `ok` is false when a core
 // dependency failed, which means the probe is in diagnostic mode: it is up and
 // answering, but its functional endpoints return 503.
 export type ProbeDiagnostics = {
 	ok: boolean;
 	checks: CompatCheck[];
+	// Absent on probes predating the middleware transport.
+	platform?: ProbePlatformStatus;
 };
 
 // One placement finding from GET /info (#130): something on a monitored pool
@@ -121,6 +161,8 @@ export type ProbeInfo = {
 	// full. Absent on probes predating #33, which must read as "no verdict", not
 	// "bad".
 	compat?: { ok: boolean; warn?: boolean };
+	// Middleware transport verdict (#230). Absent on probes predating it.
+	platform?: ProbePlatformSummary;
 };
 
 // Event-buffer counters from GET /metrics (#88). Nothing in the poll loop reads

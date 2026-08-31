@@ -22,6 +22,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/logfile"
 	"github.com/justo/spinwatch/src/probe/internal/logthrottle"
 	"github.com/justo/spinwatch/src/probe/internal/placement"
+	"github.com/justo/spinwatch/src/probe/internal/platform"
 	"github.com/justo/spinwatch/src/probe/internal/preflight"
 	"github.com/justo/spinwatch/src/probe/internal/server"
 	"github.com/justo/spinwatch/src/probe/internal/txg"
@@ -178,6 +179,16 @@ func main() {
 		}
 	}
 
+	// Runs regardless of preflight (#230), whose scope is host binaries: a
+	// missing key is fixed through the API, so the transport has to be up in
+	// diagnostic mode for an operator to fix it.
+	middleware := platform.New(platform.Options{Config: platform.FromEnv(os.Getenv), Log: log})
+	go func() {
+		if err := middleware.Run(ctx); err != nil && ctx.Err() == nil {
+			log.Warn("sensor exited unexpectedly", "sensor", middleware.Name(), "err", err)
+		}
+	}()
+
 	// Placement facts read the runner's live mount table, so they follow pool
 	// imports and exports without a restart.
 	placements := placement.NewCollector(runner.MountTable, dockerRootFn, log)
@@ -203,6 +214,7 @@ func main() {
 	)
 	srv.SetPreflight(report)
 	srv.SetPlacement(placements.Facts)
+	srv.SetPlatform(middleware.Status, middleware.SetCredential)
 
 	if err := srv.ListenAndServe(ctx, socketPath); err != nil {
 		log.Error("server error", "err", err)

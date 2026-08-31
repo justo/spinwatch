@@ -165,10 +165,12 @@ Because it is the one route reachable without credentials (over TCP when `DEBUG_
 Authenticated. The bootstrap/capability handshake — what the core service needs to start attributing.
 
 ```json
-{ "watch_paths": ["/mnt/tank"], "mount_table": {"/mnt/tank": "tank"}, "monitored_devices": ["/dev/sda"], "placement": [{ "kind": "system_dataset", "pool": "tank", "dataset": "tank/.system", "path": "/var/db/system" }], "compat": { "ok": true, "warn": false } }
+{ "watch_paths": ["/mnt/tank"], "mount_table": {"/mnt/tank": "tank"}, "monitored_devices": ["/dev/sda"], "placement": [{ "kind": "system_dataset", "pool": "tank", "dataset": "tank/.system", "path": "/var/db/system" }], "platform": { "state": "connected", "key_configured": true, "auth_mechanism": "plain", "capabilities": ["app.query", "disk.query"] }, "compat": { "ok": true, "warn": false } }
 ```
 
 `placement` lists data on a monitored pool that is written continuously by construction, and so guarantees the pool will not stay asleep: `docker_root` (the Docker daemon's data-root, read from the Docker socket the probe already dials), `system_dataset` and `app_data`. The last two come out of the mount table and need no Docker socket, and are identified by the **mountpoint** the host has them mounted at — `/var/db/system` and `/mnt/.ix-apps`, the paths TrueNAS middleware pins the live datasets to — never by dataset name. A pool can carry an `ix-apps` or `.system` left behind by a migration, a replication target or an imported foreign pool; those sit at the inherited default path and are deliberately not reported, since they are not keeping the pool awake. The whole set is cached for ten minutes, since what it describes changes about as often as the NAS is reconfigured. Consumers must treat an unrecognised `kind` as a finding they have no specific copy for, not as an error, and a missing `path` as a finding with no mountpoint to show — `kind`, `pool` and `dataset` are the fields a consumer may rely on. The array is always present — an **absent** `placement` key means a probe that predates the collector and cannot report, which is not the same as an empty array meaning it looked and found nothing.
+
+`platform` is the TrueNAS middleware transport's verdict. `state` is `disabled` (no credential — the pre-setup state, not an error), `connecting`, `connected`, `unreachable` or `unauthenticated`; the last two are never collapsed, because one is a transient reconnect and the other sends the operator to setup. `capabilities` lists the methods this NAS was observed to support, and is what a caller branches on — never a release string. `auth_mechanism` is what the API-key login negotiated — `plain` across the current support window, since SCRAM arrives in 26.0. It is reported so the connection is diagnosable; the choice is a compatibility one, since `middlewared` sits on the same host as the probe. The connection URI and the last error stay on `/diagnostics`. The whole block is **absent** on a probe with no transport, which is not the same as one reporting `disabled`. The key is never here, or anywhere else a read can reach.
 
 `compat` is the startup preflight verdict, and deliberately carries only booleans — host binary names, versions and command stderr live on `/diagnostics`, and the verdict is all a caller needs to decide whether to fetch that detail. `warn` marks a report that passes but is degraded, which is what tells a caller a passing verdict is still worth fetching in full. The whole block is absent on probes predating the preflight check — treat that as "no verdict", not as a failure.
 
@@ -186,16 +188,35 @@ Authenticated. Event-buffer counters as JSON.
 
 ### `GET /diagnostics`
 
-Authenticated. The full startup preflight report.
+Authenticated. The full startup preflight report, plus the platform transport's full state.
 
 ```json
 { "ok": false, "checks": [
   { "name": "zfs", "required": ">=2.3.0", "found": "2.2.2", "status": "fail", "detail": "the host has zfs 2.2.2 but the probe needs >= 2.3.0 — dataset discovery uses `zfs mount -j`, whose JSON output landed in OpenZFS 2.3.0. Upgrade the host's zfs" },
   { "name": "journalctl", "required": "present", "found": "", "status": "warn", "detail": "the host does not provide journalctl — host-daemon wake attribution reads the journal. Install it on the host" }
-] }
+], "platform": {
+  "state": "unauthenticated", "uri": "wss://host.docker.internal/api/current", "username": "spinwatch",
+  "key_configured": true, "tls_skip_verify": true, "auth_mechanism": "plain",
+  "last_error": "platform credential rejected: Invalid API key", "reconnect_attempts": 4,
+  "capabilities": { "disk.query": "available", "zfs.resource.query": "unavailable", "audit.query": "unknown" }
+} }
 ```
 
 `status` is `ok`, `warn` or `fail`. `ok: false` means at least one check failed and the probe is in **diagnostic mode**.
+
+`platform` adds what `/info` withholds: the connection URI, the credential's username, and `last_error`. A capability is `available`, `unavailable`, or `unknown` — nothing was observed, which is not the same as observing absence. The API key is never returned here; a support bundle carrying this report carries no credential.
+
+### `PUT /platform/credential`
+
+Authenticated. Installs the TrueNAS API key so a key entered in setup applies without restarting the probe.
+
+```json
+{ "host": "host.docker.internal", "username": "spinwatch", "api_key": "…", "tls_skip_verify": true, "auth_mechanism": "auto" }
+```
+
+`204` on success. `400` names the missing or malformed JSON field and never echoes the request. `503` means this probe has no platform transport at all. `403` means the request arrived on the `DEBUG_PORT` TCP listener with no `API_KEY` set: every other route is open in that configuration, but this one accepts a credential and can repoint the transport at another host, so it is refused. The Unix socket is unaffected — 0600 file permissions are its control.
+
+The key must be scoped to `READONLY_ADMIN`. Only `host`, `username` and `api_key` are required; `tls_skip_verify` defaults to true (TrueNAS ships a self-signed certificate) and `auth_mechanism` to `auto`. An entirely empty body clears the credential; a partly filled one is rejected. The route is **write-only** — there is no `GET`, and no read anywhere returns the key — and it is served in diagnostic mode, since an unconfigured platform is itself a reason the probe has nothing to report.
 
 ### Diagnostic mode
 
@@ -205,7 +226,7 @@ When a core dependency fails preflight the probe boots without running discovery
 { "error": "unmet dependencies", "detail": "the probe is running in diagnostic mode; see GET /diagnostics", "failed_checks": ["zfs"] }
 ```
 
-`/health`, `/info`, `/metrics`, `/diagnostics` and `/loglevel` keep serving — they are exactly what an operator needs when the probe is broken. The alternative to a 503 is worse than useless: with the sensors stopped, every one of those endpoints would return a well-formed *empty* result that no caller can distinguish from a NAS whose drives are all asleep and behaving.
+`/health`, `/info`, `/metrics`, `/diagnostics`, `/loglevel` and `PUT /platform/credential` keep serving — they are exactly what an operator needs when the probe is broken. The alternative to a 503 is worse than useless: with the sensors stopped, every one of those endpoints would return a well-formed *empty* result that no caller can distinguish from a NAS whose drives are all asleep and behaving.
 
 ### Supported TrueNAS releases
 
