@@ -27,7 +27,7 @@ Two containers, one shared Unix socket volume:
 
 ### Delivery
 
-SpinWatch is built to ship as a **TrueNAS community catalog app**. The Custom App / paste-the-compose-file install stays supported because it is how development and local deploys work, but it is the secondary path: a decision or change that would prevent catalog submission is not viable, and an alternative has to be found. This is a concrete constraint rather than an aspiration — catalog apps render through `truenas/apps`' template library, which validates what a container may ask for, so mounts, capabilities, devices, PID mode and network mode are each checked against it. `/mnt` and `/` cannot be mounted at all (only paths beneath them), which is why watch paths are per-pool rather than a single `/mnt` bind mount; see #249.
+SpinWatch is built to ship as a **TrueNAS community catalog app**. The Custom App install stays supported for development and local deploys, but it is the secondary path: a change that would prevent catalog submission is not viable, and an alternative has to be found. Catalog apps render through `truenas/apps`' template library, which validates mounts, capabilities, devices, PID mode and network mode. `/mnt` and `/` cannot be mounted at all — only paths beneath them — which is why watch paths are per-pool rather than one `/mnt` bind mount (#249).
 
 ---
 
@@ -209,11 +209,11 @@ When a core dependency fails preflight the probe boots without running discovery
 
 ### Supported TrueNAS releases
 
-SpinWatch supports the **current TrueNAS stable train and the one before it** — today 25.10 (target) and 25.04, with 26.0 designed in ahead of its release. When 26.0 goes stable it becomes the target and 25.04 drops off. Where supporting N-1 causes a real complication the decision to drop it is taken case by case, with the complication named, rather than by default.
+SpinWatch supports the **current TrueNAS stable train and the one before it** — today 25.10 (target) and 25.04, with 26.0 designed in ahead of its release.
 
-Support is never established by reading a release string: the probe does not know the release, and would be wrong to branch on it if it did. Capability is detected — a method is called and "method not found" is handled as absence, or the capability set is read once at connect — and what is detected is surfaced on `/info` and `/diagnostics`. The version floors below are the exception, and they exist for a failure mode rather than for a release: they cover host binaries whose absence is *silent*.
+Support is never established by reading a release string. Capability is detected — a method is called and "method not found" handled as absence, or the capability set read once at connect — and what is detected is surfaced on `/info` and `/diagnostics`. The version floors below are the exception: they cover host binaries whose absence is *silent* rather than loud.
 
-`docs/PLATFORM-SUPPORT.md` is the policy in full, including what differs across the three trains.
+`docs/PLATFORM-SUPPORT.md` is the policy in full.
 
 ### Minimum supported host versions
 
