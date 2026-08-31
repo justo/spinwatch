@@ -241,7 +241,7 @@ func TestSCRAMDisablesChannelBindingWithoutTLS(t *testing.T) {
 		cfg.Host = tc.host
 		cfg.Mechanism = MechSCRAM
 		s := newTestSupervisor(t, cfg, nil)
-		if err := s.login(conn, cfg, MechSCRAM); err != nil {
+		if err := s.login(context.Background(), conn, cfg, MechSCRAM); err != nil {
 			t.Fatalf("login: %v", err)
 		}
 		if conn.loginOpts.DisableChannelBinding != tc.wantDisable {
@@ -505,5 +505,138 @@ func TestUnconfiguredInstallReportsNoError(t *testing.T) {
 	}
 	if dialed {
 		t.Error("dialled with no credential")
+	}
+}
+
+// A rejected key leaves StateUnauthenticated, which beginAttempt preserves on
+// purpose. A replacement credential has to clear it, or Call keeps reporting
+// ErrAuth for a key that was never tried.
+func TestSetCredentialClearsAStaleAuthFailure(t *testing.T) {
+	var mu sync.Mutex
+	reject := true
+	s := newTestSupervisor(t, configuredTestConfig(), func(context.Context, string, *truenas.Options) (Conn, error) {
+		return &fakeConn{login: func(string, string, *truenas.APIKeyOptions) error {
+			mu.Lock()
+			defer mu.Unlock()
+			if reject {
+				return errors.New("Invalid API key")
+			}
+			return nil
+		}}, nil
+	})
+	runSupervisor(t, s)
+	waitFor(t, "unauthenticated", func() bool { return s.Status().State == StateUnauthenticated })
+
+	mu.Lock()
+	reject = false
+	mu.Unlock()
+	good := configuredTestConfig()
+	good.Key = Secret("2-adifferentkey")
+	if err := s.SetCredential(good); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := s.Status().State; got == StateUnauthenticated {
+		t.Errorf("state = %q after a new credential", got)
+	}
+	if err := s.Call(context.Background(), "disk.query", nil); errors.Is(err, ErrAuth) {
+		t.Errorf("Call = %v; the new key has not been rejected", err)
+	}
+	waitFor(t, "connected on the new key", func() bool { return s.Status().State == StateConnected })
+}
+
+// Subscribing while a reconnect is activating the same collection must not
+// double the callbacks or run the seed twice on one connection.
+func TestSubscribeDoesNotDoubleActivate(t *testing.T) {
+	var mu sync.Mutex
+	var seeds int
+	conn := &fakeConn{}
+	s := newTestSupervisor(t, configuredTestConfig(), func(context.Context, string, *truenas.Options) (Conn, error) {
+		return conn, nil
+	})
+	runSupervisor(t, s)
+	waitFor(t, "connected", func() bool { return s.Status().State == StateConnected })
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s.activateSubscriptions(context.Background())
+		}()
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		s.Subscribe(context.Background(), "core.get_jobs", func(context.Context) error { //nolint:errcheck
+			mu.Lock()
+			seeds++
+			mu.Unlock()
+			return nil
+		}, nil)
+	}()
+	wg.Wait()
+
+	mu.Lock()
+	defer mu.Unlock()
+	if n := len(conn.subscribed()); n != 1 {
+		t.Errorf("core.get_jobs subscribed %d times on one connection, want 1", n)
+	}
+	if seeds != 1 {
+		t.Errorf("seed ran %d times on one connection, want 1", seeds)
+	}
+}
+
+// A subscription only carries what happens next, so the subscribe has to be in
+// place before the snapshot is taken.
+func TestSubscribeHappensBeforeSeed(t *testing.T) {
+	var order []string
+	var mu sync.Mutex
+	note := func(what string) { mu.Lock(); order = append(order, what); mu.Unlock() }
+
+	conn := &fakeConn{subscribe: func(string) error { note("subscribe"); return nil }}
+	s := newTestSupervisor(t, configuredTestConfig(), func(context.Context, string, *truenas.Options) (Conn, error) {
+		return conn, nil
+	})
+	if err := s.Subscribe(context.Background(), "core.get_jobs", func(context.Context) error {
+		note("seed")
+		return nil
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	runSupervisor(t, s)
+	waitFor(t, "both steps", func() bool { mu.Lock(); defer mu.Unlock(); return len(order) == 2 })
+
+	mu.Lock()
+	defer mu.Unlock()
+	if order[0] != "subscribe" || order[1] != "seed" {
+		t.Errorf("order = %v, want subscribe then seed", order)
+	}
+}
+
+// Each connect stage gets its own budget, so a slow login cannot leave
+// capability detection with a spent context and get a good connection dropped.
+func TestConnectStagesHaveSeparateBudgets(t *testing.T) {
+	var capCtxErr error
+	conn := &fakeConn{
+		login: func(string, string, *truenas.APIKeyOptions) error {
+			time.Sleep(30 * time.Millisecond)
+			return nil
+		},
+		call: func(ctx context.Context, method string, _ ...any) (json.RawMessage, error) {
+			if method == "core.get_methods" {
+				capCtxErr = ctx.Err()
+			}
+			return json.RawMessage(`{}`), nil
+		},
+	}
+	s := newTestSupervisor(t, configuredTestConfig(), func(context.Context, string, *truenas.Options) (Conn, error) {
+		return conn, nil
+	})
+	if _, _, _, err := s.connect(context.Background(), configuredTestConfig()); err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	if capCtxErr != nil {
+		t.Errorf("capability detection ran on a spent context: %v", capCtxErr)
 	}
 }

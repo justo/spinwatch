@@ -214,7 +214,7 @@ Authenticated. Installs the TrueNAS API key so a key entered in setup applies wi
 { "host": "host.docker.internal", "username": "spinwatch", "api_key": "…", "tls_skip_verify": true, "auth_mechanism": "auto" }
 ```
 
-`204` on success. `400` names the missing or malformed field and never echoes the request. `503` means this probe has no platform transport at all.
+`204` on success. `400` names the missing or malformed JSON field and never echoes the request. `503` means this probe has no platform transport at all. `403` means the request arrived on the `DEBUG_PORT` TCP listener with no `API_KEY` set: every other route is open in that configuration, but this one accepts a credential and can repoint the transport at another host, so it is refused. The Unix socket is unaffected — 0600 file permissions are its control.
 
 The key must be scoped to `READONLY_ADMIN`. Only `host`, `username` and `api_key` are required; `tls_skip_verify` defaults to true (TrueNAS ships a self-signed certificate) and `auth_mechanism` to `auto`. An entirely empty body clears the credential; a partly filled one is rejected. The route is **write-only** — there is no `GET`, and no read anywhere returns the key — and it is served in diagnostic mode, since an unconfigured platform is itself a reason the probe has nothing to report.
 

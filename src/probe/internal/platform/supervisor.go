@@ -17,8 +17,18 @@ const (
 	defaultPingInterval = 30 * time.Second
 	defaultMinBackoff   = time.Second
 	defaultMaxBackoff   = time.Minute
-	connectTimeout      = 20 * time.Second
 	maxPingWait         = 10 * time.Second
+
+	// One budget per connect stage, never one shared across all of them: a slow
+	// stage that still succeeds must not bankrupt the next and get a working
+	// connection discarded as unreachable.
+	dialTimeout   = 15 * time.Second
+	loginTimeout  = 45 * time.Second
+	detectTimeout = 15 * time.Second
+
+	// CallRawContext applies no timeout of its own, so a caller passing no
+	// deadline would hang forever on a half-open socket.
+	callTimeout = 30 * time.Second
 )
 
 // Conn is the part of the middleware client the supervisor uses.
@@ -57,6 +67,10 @@ type subscription struct {
 	name string
 	seed func(context.Context) error
 	cb   truenas.EventCallback
+	// gen is the connection generation this was last activated on, so a
+	// concurrent Subscribe and reconnect cannot both activate it and double
+	// every callback.
+	gen uint64
 }
 
 // Supervisor owns the single connection to middlewared. The upstream client
@@ -80,7 +94,8 @@ type Supervisor struct {
 	lastConnected *time.Time
 	attempts      int
 	caps          map[string]Capability
-	subs          []subscription
+	subs          []*subscription
+	gen           uint64
 }
 
 // New does not connect; Run does.
@@ -186,9 +201,7 @@ func (s *Supervisor) monitor(ctx context.Context) {
 }
 
 func (s *Supervisor) connect(ctx context.Context, cfg Config) (Conn, Mechanism, map[string]Capability, error) {
-	dialCtx, cancel := context.WithTimeout(ctx, connectTimeout)
-	defer cancel()
-
+	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
 	conn, err := s.dial(dialCtx, cfg.URI(), &truenas.Options{
 		InsecureSkipVerify: cfg.TLSSkipVerify,
 		// Never true: this is what makes middlewared refuse a private method
@@ -196,21 +209,26 @@ func (s *Supervisor) connect(ctx context.Context, cfg Config) (Conn, Mechanism, 
 		PrivateMethods: false,
 		Logger:         s.log,
 	})
+	cancel()
 	if err != nil {
 		return nil, "", nil, fmt.Errorf("%w: dial %s: %w", ErrUnreachable, cfg.URI(), err)
 	}
 
-	mech, err := s.negotiate(dialCtx, conn, cfg)
+	negCtx, cancel := context.WithTimeout(ctx, detectTimeout)
+	mech, err := s.negotiate(negCtx, conn, cfg)
+	cancel()
 	if err != nil {
 		conn.Close()
 		return nil, "", nil, err
 	}
-	if err := s.login(conn, cfg, mech); err != nil {
+	if err := s.login(ctx, conn, cfg, mech); err != nil {
 		conn.Close()
 		return nil, "", nil, err
 	}
 
-	caps, err := detectCapabilities(dialCtx, conn)
+	capCtx, cancel := context.WithTimeout(ctx, detectTimeout)
+	caps, err := detectCapabilities(capCtx, conn)
+	cancel()
 	if err != nil {
 		if errors.Is(err, ErrUnreachable) {
 			conn.Close()
@@ -241,20 +259,35 @@ func (s *Supervisor) negotiate(ctx context.Context, conn Conn, cfg Config) (Mech
 	return MechPlain, nil
 }
 
-func (s *Supervisor) login(conn Conn, cfg Config, mech Mechanism) error {
+// login authenticates. LoginWithAPIKey takes no context, so the deadline is
+// enforced by closing the connection under it: the in-flight call then fails
+// instead of holding Run for the client's own per-call timeout.
+func (s *Supervisor) login(ctx context.Context, conn Conn, cfg Config, mech Mechanism) error {
 	opts := &truenas.APIKeyOptions{Mechanism: truenas.AuthMechSCRAM}
 	if mech == MechPlain {
 		opts.Mechanism = truenas.AuthMechPlain
 	} else {
 		opts.DisableChannelBinding = !cfg.TLS()
 	}
-	if err := conn.LoginWithAPIKey(cfg.Username, cfg.Key.Reveal(), opts); err != nil {
+
+	done := make(chan error, 1)
+	go func() { done <- conn.LoginWithAPIKey(cfg.Username, cfg.Key.Reveal(), opts) }()
+
+	loginCtx, cancel := context.WithTimeout(ctx, loginTimeout)
+	defer cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			return nil
+		}
 		if transportShape(err) {
 			return fmt.Errorf("%w: login: %w", ErrUnreachable, err)
 		}
 		return fmt.Errorf("%w: %s", ErrAuth, scrub(err.Error(), cfg.Key))
+	case <-loginCtx.Done():
+		conn.Close()
+		return fmt.Errorf("%w: login did not complete within %s", ErrUnreachable, loginTimeout)
 	}
-	return nil
 }
 
 // Call decodes into out, which may be nil. It never blocks on the connection —
@@ -266,6 +299,11 @@ func (s *Supervisor) Call(ctx context.Context, method string, out any, params ..
 	conn, err := s.ready()
 	if err != nil {
 		return err
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, callTimeout)
+		defer cancel()
 	}
 	raw, err := conn.CallRawContext(ctx, method, params...)
 	if err != nil {
@@ -292,7 +330,7 @@ func (s *Supervisor) Subscribe(ctx context.Context, name string, seed func(conte
 	if !Allowed(name) {
 		return fmt.Errorf("%w: %s", ErrNotAllowed, name)
 	}
-	sub := subscription{name: name, seed: seed, cb: cb}
+	sub := &subscription{name: name, seed: seed, cb: cb}
 	s.mu.Lock()
 	s.subs = append(s.subs, sub)
 	conn := s.conn
@@ -318,16 +356,42 @@ func (s *Supervisor) activateSubscriptions(ctx context.Context) {
 	}
 }
 
-func (s *Supervisor) activate(ctx context.Context, conn Conn, sub subscription) error {
+// activate subscribes before seeding. An event arriving between the two is a
+// duplicate the consumer drops by id; one arriving between a seed and a later
+// subscribe is lost outright, which is the gap seed exists to close.
+func (s *Supervisor) activate(ctx context.Context, conn Conn, sub *subscription) error {
+	if !s.claim(sub) {
+		return nil
+	}
+	if _, err := conn.Subscribe(sub.name, sub.cb, nil); err != nil {
+		s.release(sub)
+		return classify("subscribe "+sub.name, err)
+	}
 	if sub.seed != nil {
 		if err := sub.seed(ctx); err != nil {
 			return fmt.Errorf("seed %s: %w", sub.name, err)
 		}
 	}
-	if _, err := conn.Subscribe(sub.name, sub.cb, nil); err != nil {
-		return classify("subscribe "+sub.name, err)
-	}
 	return nil
+}
+
+// claim reserves sub for the current connection, so Subscribe and a reconnect
+// racing each other activate it exactly once.
+func (s *Supervisor) claim(sub *subscription) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.conn == nil || sub.gen == s.gen {
+		return false
+	}
+	sub.gen = s.gen
+	return true
+}
+
+// release undoes a claim whose subscribe failed, so the next connect retries it.
+func (s *Supervisor) release(sub *subscription) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sub.gen = 0
 }
 
 // SetCredential reconnects with the new configuration, so a key from setup
@@ -342,11 +406,18 @@ func (s *Supervisor) SetCredential(cfg Config) error {
 	changed := cfg != s.cfg
 	s.cfg = cfg
 	if changed {
-		// A new credential invalidates everything the old one measured.
+		// A new credential invalidates everything the old one measured —
+		// including StateUnauthenticated, which beginAttempt deliberately
+		// preserves, and which would otherwise make Call report ErrAuth for a
+		// key that has not been tried.
 		s.caps = nil
 		s.mech = ""
 		s.lastErr = ""
 		s.attempts = 0
+		s.state = StateDisabled
+		if cfg.Configured() {
+			s.state = StateConnecting
+		}
 	}
 	s.mu.Unlock()
 	if changed {
@@ -442,6 +513,7 @@ func (s *Supervisor) adopt(conn Conn, mech Mechanism, caps map[string]Capability
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.conn = conn
+	s.gen++
 	s.state = StateConnected
 	s.mech = mech
 	s.lastErr = ""

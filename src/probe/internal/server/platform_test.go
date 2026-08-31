@@ -229,3 +229,73 @@ func TestSummaryCapabilitiesAreAlwaysAnArray(t *testing.T) {
 		t.Errorf("platform = %s", raw["platform"])
 	}
 }
+
+// authMiddleware waves everything through when no API key is set, which is the
+// compose default. That is tolerable for reads; it is not for a route that
+// accepts a credential and can repoint the transport at another host.
+func TestCredentialRouteRefusedOnUnauthenticatedTCP(t *testing.T) {
+	var installed bool
+	s := buildServer(defaultOpts()) // no apiKey
+	s.SetPlatform(connectedStatus, func(platform.Config) error { installed = true; return nil })
+
+	tcp := s.authMiddleware(s.guardCredentialRoute(s.Handler()))
+	body := `{"host":"mynas.example","username":"spinwatch","api_key":"` + testAPIKey + `"}`
+	w := doPut(t, tcp, "/platform/credential", body)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", w.Code)
+	}
+	if installed {
+		t.Fatal("credential installed over an unauthenticated TCP listener")
+	}
+	if strings.Contains(w.Body.String(), testAPIKey) {
+		t.Errorf("refusal echoed the key: %s", w.Body.String())
+	}
+
+	// Reads on the same listener are unaffected.
+	if got := doGet(t, tcp, "/info"); got.Code != http.StatusOK {
+		t.Errorf("/info status = %d", got.Code)
+	}
+	// And the Unix socket, where file permissions are the control, still works.
+	if got := doPut(t, s.Handler(), "/platform/credential", body); got.Code != http.StatusNoContent {
+		t.Errorf("socket status = %d, want 204", got.Code)
+	}
+}
+
+func TestCredentialRejectionNamesJSONFields(t *testing.T) {
+	s := buildServer(defaultOpts())
+	s.SetPlatform(connectedStatus, func(c platform.Config) error { return c.Validate() })
+
+	w := doPut(t, s.Handler(), "/platform/credential",
+		`{"host":"mynas.example","api_key":"`+testAPIKey+`"}`)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "username") {
+		t.Errorf("body = %s, want the JSON field name", w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "PLATFORM_") {
+		t.Errorf("body = %s, want no env-var names", w.Body.String())
+	}
+}
+
+// PLATFORM_AUTH_MECH accepts any case; the HTTP field must too.
+func TestCredentialAuthMechanismIsNormalised(t *testing.T) {
+	var stored platform.Config
+	s := buildServer(defaultOpts())
+	s.SetPlatform(connectedStatus, func(c platform.Config) error {
+		stored = c
+		return c.Validate()
+	})
+
+	w := doPut(t, s.Handler(), "/platform/credential",
+		`{"host":" mynas.example ","username":" spinwatch ","api_key":"`+testAPIKey+`","auth_mechanism":"SCRAM"}`)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
+	}
+	if stored.Mechanism != platform.MechSCRAM {
+		t.Errorf("mechanism = %q, want scram", stored.Mechanism)
+	}
+	if stored.Host != "mynas.example" || stored.Username != "spinwatch" {
+		t.Errorf("untrimmed: %+v", stored)
+	}
+}

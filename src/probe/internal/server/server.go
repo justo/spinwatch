@@ -221,6 +221,22 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// guardCredentialRoute refuses the credential route on the TCP listener when no
+// API key is set. authMiddleware waves everything through in that case, which is
+// tolerable for reads and for /sleep, but this route accepts a credential and
+// can repoint the transport at another host — it must never be open.
+// The Unix socket does not go through this: 0600 file permissions are its control.
+func (s *Server) guardCredentialRoute(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.apiKey == "" && r.URL.Path == "/platform/credential" {
+			writeError(w, http.StatusForbidden,
+				"the platform credential can only be set over the Unix socket, or with API_KEY configured")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // gated wraps a functional endpoint so it returns 503 in diagnostic mode.
 //
 // The alternative — serving the handler anyway — is what this is here to
@@ -286,7 +302,7 @@ func (s *Server) ListenAndServe(ctx context.Context, socketPath string) error {
 	srv := &http.Server{Handler: s.Handler()}
 
 	if s.debugPort != "" {
-		debugSrv := &http.Server{Addr: "0.0.0.0:" + s.debugPort, Handler: s.authMiddleware(s.Handler())}
+		debugSrv := &http.Server{Addr: "0.0.0.0:" + s.debugPort, Handler: s.authMiddleware(s.guardCredentialRoute(s.Handler()))}
 		go func() {
 			s.log.Info("debug server listening", "port", s.debugPort)
 			if err := debugSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -828,11 +844,11 @@ func (s *Server) handlePlatformCredential(w http.ResponseWriter, r *http.Request
 		return
 	}
 	cfg := platform.Config{
-		Host:          body.Host,
-		Username:      body.Username,
+		Host:          strings.TrimSpace(body.Host),
+		Username:      strings.TrimSpace(body.Username),
 		Key:           platform.Secret(body.APIKey),
 		TLSSkipVerify: true,
-		Mechanism:     platform.Mechanism(body.AuthMechanism),
+		Mechanism:     platform.Mechanism(strings.ToLower(strings.TrimSpace(body.AuthMechanism))),
 	}
 	if body.TLSSkipVerify != nil {
 		cfg.TLSSkipVerify = *body.TLSSkipVerify
@@ -841,12 +857,22 @@ func (s *Server) handlePlatformCredential(w http.ResponseWriter, r *http.Request
 		cfg.Mechanism = platform.MechAuto
 	}
 	if err := s.setCredential(cfg); err != nil {
-		// Never echo the request back; the body carried the key.
-		writeError(w, http.StatusBadRequest, err.Error())
+		// Never echo the request back; the body carried the key. Validation
+		// names env vars, which is right for the env path and wrong here.
+		writeError(w, http.StatusBadRequest, credentialFieldNames.Replace(err.Error()))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// credentialFieldNames rewrites Config.Validate's env-var names as the JSON
+// fields a PUT /platform/credential caller actually sent.
+var credentialFieldNames = strings.NewReplacer(
+	"PLATFORM_HOST", "host",
+	"PLATFORM_API_USER", "username",
+	"PLATFORM_API_KEY", "api_key",
+	"PLATFORM_AUTH_MECH", "auth_mechanism",
+)
 
 func writeError(w http.ResponseWriter, code int, detail string) {
 	w.Header().Set("Content-Type", "application/json")
