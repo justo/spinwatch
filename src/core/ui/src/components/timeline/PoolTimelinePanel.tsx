@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { POWER_STATE_BY_KEY, UNKNOWN_STATE, vdevSeverity, vdevTooltip } from '@spinwatch/shared';
-import type { TimelineProcessEvent, TimelinePowerState } from '@spinwatch/shared';
+import { UNKNOWN_STATE, vdevSeverity, vdevTooltip } from '@spinwatch/shared';
+import type { TimelineProcessEvent } from '@spinwatch/shared';
 import type { Disk } from '../../api';
 import { useStore, selectView } from '../../store';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
+import { PoolCaret, StatusStat, TrackRow } from './panelChrome';
 import { makeScale, presetWindow, overscanWindow, type TimeWindow } from './lib/timeWindow';
 import { fmtDateTime, fmtDur } from './lib/format';
 import { aggregatePoolSegments, stateAt } from './lib/poolAggregate';
@@ -75,82 +76,6 @@ const EMPTY_ACTIVITY: TimelineProcessEvent[] = [];
 // The history-store key for a drive. Serial is the canonical id; fall back to the
 // device path for drives the probe couldn't read a serial from.
 const driveKeyOf = (d: Disk): string => d.serial ?? d.device;
-
-const stateLabel = (s: TimelinePowerState): string => (POWER_STATE_BY_KEY[s]?.label ?? s).toLowerCase();
-
-// "status <state>" — the muted inline stat shared by the pool header and each
-// drill-down disk row (matches the design's DiskStatus/StatePill).
-function StatusStat({ state }: { state: TimelinePowerState }) {
-	const color =
-		state === UNKNOWN_STATE
-			? 'var(--fg-3)'
-			: state === 'active'
-				? 'var(--warn)'
-				: state === 'sleep'
-					? '#9AADD0'
-					: 'var(--fg-1)';
-	return (
-		<span style={{ fontSize: 10, color: 'var(--fg-3)', whiteSpace: 'nowrap' }}>
-			status <b style={{ color, fontWeight: 600, textTransform: 'lowercase' }}>{stateLabel(state)}</b>
-		</span>
-	);
-}
-
-function PoolCaret({ open }: { open: boolean }) {
-	return (
-		<svg
-			width="12"
-			height="12"
-			viewBox="0 0 12 12"
-			style={{
-				transform: open ? 'rotate(90deg)' : 'none',
-				transition: 'transform 150ms ease',
-				flexShrink: 0,
-				color: 'var(--fg-3)',
-			}}
-		>
-			<path
-				d="M4 2.5L8 6L4 9.5"
-				fill="none"
-				stroke="currentColor"
-				strokeWidth="1.5"
-				strokeLinecap="round"
-				strokeLinejoin="round"
-			/>
-		</svg>
-	);
-}
-
-// One track cell: paints at the shared scale inside a fixed-height, clipped band
-// that reads `--dtp-pan` so a drag slides every track with one compositor
-// transform. `data-track-id` lets the panel resolve cursor-Y → track for hover.
-function TrackRow({
-	id,
-	height,
-	offsetPx,
-	children,
-}: {
-	id: string;
-	height: number;
-	offsetPx: number;
-	children: React.ReactNode;
-}) {
-	return (
-		<div data-track-id={id} style={{ height, overflow: 'hidden', position: 'relative' }}>
-			<div
-				style={{
-					height,
-					// Shifted left by the overscan margin so a drag slides pre-rendered
-					// content in rather than exposing blank track at the trailing edge.
-					transform: `translateX(calc(var(--dtp-pan, 0px) - ${offsetPx}px))`,
-					willChange: 'transform',
-				}}
-			>
-				{children}
-			</div>
-		</div>
-	);
-}
 
 // A POOL rendered in the refined timeline style: aggregated PROCESSES · ACTIVITY ·
 // POWER across the whole pool, with the panel header / range chrome. Clicking the
