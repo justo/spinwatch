@@ -1,13 +1,13 @@
-// Whole-database maintenance: snapshot (export), restore (import), and reset.
-//
-// Two rules hold everywhere in this file:
+// Whole-database maintenance: export, import and reset. Two rules hold
+// everywhere in this file, and the `src/db/maintenance.ts` row in
+// src/core/server/CLAUDE.md has the rest:
 //
 //   • `auth_state` is never read from an imported file and never cleared by a
-//     reset. It holds the HMAC secret signing session cookies — importing it
-//     would let a crafted backup plant a secret its author already knows.
-//   • A restore runs through the *live* Database handle (ATTACH + copy in one
-//     transaction), never by swapping the file. The poll loop, the SSE stream
-//     and every route hold that handle and would be left on a deleted inode.
+//     reset — importing it would let a crafted backup plant a session-signing
+//     secret its author already knows.
+//   • A restore runs through the *live* Database handle, never by swapping the
+//     file: the poll loop, the SSE stream and every route hold that handle and
+//     would be left on a deleted inode.
 //
 // bun:sqlite is synchronous and the server single-threaded, so an import or
 // reset runs to completion without the poll loop interleaving.
