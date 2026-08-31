@@ -25,6 +25,10 @@ Two containers, one shared Unix socket volume:
 └─────────────────────────────────────────────────┘
 ```
 
+### Delivery
+
+SpinWatch is built to ship as a **TrueNAS community catalog app**. The Custom App / paste-the-compose-file install stays supported because it is how development and local deploys work, but it is the secondary path: a decision or change that would prevent catalog submission is not viable, and an alternative has to be found. This is a concrete constraint rather than an aspiration — catalog apps render through `truenas/apps`' template library, which validates what a container may ask for, so mounts, capabilities, devices, PID mode and network mode are each checked against it. `/mnt` and `/` cannot be mounted at all (only paths beneath them), which is why watch paths are per-pool rather than a single `/mnt` bind mount; see #249.
+
 ---
 
 ## Functional Requirements
