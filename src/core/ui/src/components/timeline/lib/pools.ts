@@ -1,17 +1,15 @@
 import type { Disk } from '../../../api';
 
-// Heading for drives we monitor but cannot associate with a pool. It is a
-// statement about our knowledge, not about the disk: with DEVICES unset the
+// A statement about our knowledge, not about the disk: with DEVICES unset the
 // monitored set *is* the blkid pool-member map, so this bucket is unreachable;
-// with DEVICES set it almost always means an allowlist entry that didn't resolve
-// to a pool member (see #189). The disks are fully monitored either way — only
-// the pool-keyed readings are missing.
+// with DEVICES set it almost always means an allowlist entry that did not
+// resolve to a pool member (#189). The disks are fully monitored either way —
+// only the pool-keyed readings are missing.
 export const POOL_UNKNOWN_LABEL = 'Unknown';
 
-// Section key for that bucket. ZFS requires a pool name to begin with a letter
-// (`poolPattern` in probe/internal/hostcmd), so a leading colon cannot collide
-// with a real pool — the bucket can never swallow a pool that happens to be
-// named "Unknown".
+// ZFS requires a pool name to begin with a letter (`poolPattern` in
+// probe/internal/hostcmd/validate.go), so a leading colon cannot collide with a
+// real pool named "Unknown".
 export const POOL_UNKNOWN_KEY = ':pool-unknown';
 
 // One card in a timeline stack.
@@ -28,11 +26,10 @@ export interface PoolSection {
 	drives: Disk[];
 }
 
-// Group a drive list into the sections a timeline stack renders: one per pool,
-// sorted by name, with the pool-unknown bucket last (it is an edge case, not a
-// peer of the real pools). Drives whose pool is null land in that bucket — the
-// browser API reports an unresolved pool as null, never '' (see the NULLIF in
-// web's disk queries), so a plain null check is the whole test.
+// One section per pool, sorted by name, with the pool-unknown bucket last: an
+// edge case, not a peer of the real pools. The browser API reports an unresolved
+// pool as null, never '' (see the NULLIF in the disk queries), so a plain null
+// check is the whole test.
 export function poolSections(drives: Disk[]): PoolSection[] {
 	const byPool = new Map<string, Disk[]>();
 	const unknown: Disk[] = [];

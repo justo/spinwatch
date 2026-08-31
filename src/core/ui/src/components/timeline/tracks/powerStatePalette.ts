@@ -1,8 +1,7 @@
-// Registry-driven palette + window stats for the power track. Every value is
-// keyed by a POWER_STATES key (never a hardcoded union): adding a level upstream
-// means adding one entry here for colour, and stats keep working untouched
-// because they read the registry's `asleep` flag rather than naming states.
-// Colours are ported from the design exploration's panel-data.jsx STATES ramp.
+// Palette and window stats for the power track, keyed by POWER_STATES keys
+// rather than a hardcoded union: adding a level upstream means one colour entry
+// here, and stats keep working because they read the registry's `asleep` flag
+// rather than naming states.
 import { POWER_STATE_BY_KEY, UNKNOWN_STATE, isUnreadable } from '@spinwatch/shared';
 import type { TimelinePowerState, TimelineSegment, VdevSeverity } from '@spinwatch/shared';
 import type { TimeWindow } from '../lib/timeWindow';
@@ -13,8 +12,8 @@ export interface StateStyle {
 	text: string; // legible label colour over the (dark) band
 }
 
-// Neutral fallback so a newly-registered state still renders — just unstyled —
-// until a colour is chosen for it. paletteFor never throws or blanks.
+// So a newly-registered state renders unstyled rather than blank; paletteFor
+// never throws.
 export const FALLBACK_STYLE: StateStyle = { fill: '#1B2740', text: '#8FA0C4' };
 
 // fill ← STATES[key].color, text ← STATE_TEXT[key] from panel-data.jsx.
@@ -71,9 +70,8 @@ const RAMPS: Record<VdevSeverity, Record<string, StateStyle>> = {
 	critical: CRITICAL_STYLES,
 };
 
-// paletteFor resolves a power state to its fill and text colours, tinted by how
-// the drive's ZFS vdev state grades. Severity defaults to `normal`, so every
-// existing caller keeps the untinted ramp without changing.
+// Severity defaults to `normal`, so callers that predate tinting keep the plain
+// ramp untouched.
 export function paletteFor(state: TimelinePowerState, severity: VdevSeverity = 'normal'): StateStyle {
 	return (RAMPS[severity] ?? STATE_STYLES)[state] ?? FALLBACK_STYLE;
 }
@@ -98,9 +96,9 @@ export interface WindowStats {
 	wakes: number; // awake runs entered from sleep/unknown/window-start
 }
 
-// Clip segments to the window (ongoing → now) and derive asleep% + wake count.
-// asleep% excludes UNKNOWN coverage from the denominator — we have no evidence
-// during downtime, so it shouldn't dilute the asleep ratio.
+// Clips segments to the window (ongoing → now). asleep% excludes UNKNOWN from
+// the denominator: there is no evidence during downtime, so it must not dilute
+// the ratio.
 export function windowStats(segments: TimelineSegment[], window: TimeWindow, now: number): WindowStats {
 	const { start, end } = window;
 	const ordered = [...segments].sort((a, b) => a.startedAt - b.startedAt);
@@ -127,10 +125,8 @@ export function windowStats(segments: TimelineSegment[], window: TimeWindow, now
 	return { asleepPct: Math.round((asleepMs / denom) * 100), wakes };
 }
 
-// Fleet-wide asleep % across many drives' segment lists, weighted by evidenced
-// time (UNKNOWN excluded from the denominator, as in windowStats). Returns null
-// when there's no evidence in the window. Powers the dashboard/timeline stat-pill
-// that used to read the old bucketized pool grid.
+// Weighted by evidenced time, UNKNOWN excluded as in windowStats. Null when the
+// window holds no evidence at all.
 export function fleetAsleepPct(lists: TimelineSegment[][], window: TimeWindow, now: number): number | null {
 	const { start, end } = window;
 	let asleepMs = 0;

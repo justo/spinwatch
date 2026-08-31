@@ -16,10 +16,6 @@ export const useStore = create<RootState>()((...a) => ({
 	...createIdentitySlice(...a),
 }));
 
-// ---------------------------------------------------------------------------
-// Drives selectors
-// ---------------------------------------------------------------------------
-
 export const selectDrives = (s: RootState): Disk[] => Object.values(s.drives);
 
 // Pool-level ZFS state by name (#209). Returns the stored map itself rather than
@@ -33,17 +29,9 @@ export const selectDriveById =
 
 export const selectLastUpdated = (s: RootState): Date | null => s.lastUpdated;
 
-// ---------------------------------------------------------------------------
-// Connection selectors
-// ---------------------------------------------------------------------------
-
 export const selectConnectionStatus = (s: RootState) => s.connectionStatus;
 
 export const selectConnectionError = (s: RootState) => s.connectionError;
-
-// ---------------------------------------------------------------------------
-// Timeline selectors
-// ---------------------------------------------------------------------------
 
 export const selectTracks = (s: RootState) => s.tracks;
 
@@ -56,10 +44,6 @@ export const selectHistory = (serial: string) => (s: RootState) => s.history[ser
 
 export const selectActivity = (pool: string) => (s: RootState) => s.activityByPool[pool] ?? [];
 
-// ---------------------------------------------------------------------------
-// Alerts selectors
-// ---------------------------------------------------------------------------
-
 // Active alerts, ordered for display: unacked first, then by severity
 // (critical → warn → info), newest first — mirrors the server's list ordering.
 const SEVERITY_RANK: Record<Alert['severity'], number> = { critical: 0, warn: 1, info: 2 };
@@ -71,10 +55,6 @@ export const selectAlerts = (s: RootState): Alert[] =>
 			SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
 			b.raised_at - a.raised_at,
 	);
-
-// ---------------------------------------------------------------------------
-// Identity detail panel selectors (#171)
-// ---------------------------------------------------------------------------
 
 export const selectSelectedDetail = (s: RootState) => s.selectedDetail;
 
