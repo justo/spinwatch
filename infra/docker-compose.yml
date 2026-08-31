@@ -37,12 +37,17 @@ services:
       API_KEY: ${API_KEY:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_DIR: /var/log/spinwatch
-      # TrueNAS platform API (#230/#242). The key is required for anything the
-      # platform supplies and is normally installed from SpinWatch's setup page
-      # rather than here; with none set the transport reports "disabled" and
-      # everything else keeps working. PLATFORM_API_USER is the TrueNAS user the
-      # key belongs to, and the key must be scoped to READONLY_ADMIN.
-      PLATFORM_HOST: ${PLATFORM_HOST:-host.docker.internal}
+      # TrueNAS platform API (#230/#242). Normally installed from SpinWatch's
+      # setup page rather than here; with none set the transport reports
+      # "disabled" and everything else keeps working. PLATFORM_API_USER is the
+      # TrueNAS user the key belongs to, scoped to READONLY_ADMIN.
+      #
+      # All three are left empty rather than defaulting the host: a partly
+      # filled credential is reported as a misconfiguration naming the missing
+      # field, so defaulting one of them would put every unconfigured install
+      # in that state instead of the clean pre-setup one. Set it to
+      # host.docker.internal, which extra_hosts below pins.
+      PLATFORM_HOST: ${PLATFORM_HOST:-}
       PLATFORM_API_USER: ${PLATFORM_API_USER:-}
       PLATFORM_API_KEY: ${PLATFORM_API_KEY:-}
       # TrueNAS ships a self-signed certificate.

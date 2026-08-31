@@ -482,3 +482,28 @@ func TestBackoffGrowsThenCapsAndAuthGoesStraightToTheCap(t *testing.T) {
 		t.Errorf("auth backoff = %v, want the cap", d)
 	}
 }
+
+// An install that has never configured the platform reports disabled with no
+// error. infra/docker-compose.yml leaves all three vars empty to land here;
+// defaulting any one of them makes Validate report the others as missing.
+func TestUnconfiguredInstallReportsNoError(t *testing.T) {
+	cfg := FromEnv(func(string) string { return "" })
+	dialed := false
+	s := newTestSupervisor(t, cfg, func(context.Context, string, *truenas.Options) (Conn, error) {
+		dialed = true
+		return &fakeConn{}, nil
+	})
+	runSupervisor(t, s)
+
+	waitFor(t, "the disabled state", func() bool { return s.Status().State == StateDisabled })
+	got := s.Status()
+	if got.LastError != "" {
+		t.Errorf("last_error = %q; an unconfigured install is not a misconfiguration", got.LastError)
+	}
+	if got.URI != "" || got.KeyConfigured {
+		t.Errorf("status = %+v", got)
+	}
+	if dialed {
+		t.Error("dialled with no credential")
+	}
+}
