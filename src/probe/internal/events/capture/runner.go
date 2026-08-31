@@ -2,7 +2,8 @@ package capture
 
 import (
 	"log/slog"
-	"sort"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -63,46 +64,33 @@ func NewRunner(buf *events.Buffer, mountTable map[string]string, rediscover func
 	return r
 }
 
-// Name identifies the sensor in logs (satisfies the probe's sensor contract).
+// Name satisfies the probe's sensor contract.
 func (r *Runner) Name() string { return "fanotify" }
 
-// WatchPaths returns the most recently discovered set of watch paths (sorted).
+// WatchPaths returns the most recently discovered set of watch paths, sorted.
 func (r *Runner) WatchPaths() []string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	out := make([]string, len(r.currentPaths))
-	copy(out, r.currentPaths)
-	return out
+	return slices.Clone(r.currentPaths)
 }
 
-// MountTable returns a copy of the current mountpoint→dataset table, exposed on
-// GET /health so the web service can map event paths back to ZFS datasets.
+// MountTable is exposed on GET /info so the web service can map event paths
+// back to ZFS datasets.
 func (r *Runner) MountTable() map[string]string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	out := make(map[string]string, len(r.mountTable))
-	for k, v := range r.mountTable {
-		out[k] = v
-	}
-	return out
+	return maps.Clone(r.mountTable)
 }
 
-// setMountTable stores a new table and recomputes the sorted watch-path list.
 func (r *Runner) setMountTable(table map[string]string) {
 	r.mu.Lock()
 	r.mountTable = table
-	r.currentPaths = mountpointKeys(table)
+	r.currentPaths = sortedMountpoints(table)
 	r.mu.Unlock()
 }
 
-// mountpointKeys returns the sorted mountpoints of a mount table.
-func mountpointKeys(table map[string]string) []string {
-	keys := make([]string, 0, len(table))
-	for mountpoint := range table {
-		keys = append(keys, mountpoint)
-	}
-	sort.Strings(keys)
-	return keys
+func sortedMountpoints(table map[string]string) []string {
+	return slices.Sorted(maps.Keys(table))
 }
 
 // syncMountTable installs a freshly discovered table, returning the watch paths
@@ -123,21 +111,20 @@ func (r *Runner) syncMountTable() (added, removed []string) {
 	return diffPaths(previous, r.WatchPaths())
 }
 
-// diffPaths reports which paths current gained and lost relative to previous.
 func diffPaths(previous, current []string) (added, removed []string) {
-	prev := make(map[string]bool, len(previous))
+	wasWatched := make(map[string]bool, len(previous))
 	for _, path := range previous {
-		prev[path] = true
+		wasWatched[path] = true
 	}
-	cur := make(map[string]bool, len(current))
+	isWatched := make(map[string]bool, len(current))
 	for _, path := range current {
-		cur[path] = true
-		if !prev[path] {
+		isWatched[path] = true
+		if !wasWatched[path] {
 			added = append(added, path)
 		}
 	}
 	for _, path := range previous {
-		if !cur[path] {
+		if !isWatched[path] {
 			removed = append(removed, path)
 		}
 	}

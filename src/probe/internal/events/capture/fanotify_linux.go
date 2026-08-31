@@ -14,16 +14,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Supported reports whether this kernel and this container profile actually
-// permit fanotify, by opening an fanotify fd and closing it again.
-//
-// This has to be a real syscall, not a capability-mask read: fanotify can be
-// refused by an unsupported kernel (ENOSYS), a seccomp profile, or a missing
-// CAP_SYS_ADMIN (EPERM), and only an attempt distinguishes them. The returned
-// error is the raw errno so callers can tell those cases apart.
-//
-// Cheap and side-effect-free — no marks are added, so nothing is watched and
-// no events are generated. Used by internal/preflight at startup.
+// Supported opens an fanotify fd and closes it again, returning the raw errno.
+// It has to be a real syscall rather than a capability-mask read: fanotify can
+// be refused by an unsupported kernel (ENOSYS), a seccomp profile, or a missing
+// CAP_SYS_ADMIN (EPERM), and only an attempt tells those apart. No marks are
+// added, so nothing is watched and no events are generated.
 func Supported() error {
 	fd, err := unix.FanotifyInit(
 		unix.FAN_CLOEXEC|unix.FAN_CLASS_NOTIF|unix.FAN_NONBLOCK,
@@ -35,13 +30,11 @@ func Supported() error {
 	return unix.Close(fd)
 }
 
-// Run starts the fanotify listener loop. Blocks until ctx is cancelled.
+// Run blocks until ctx is cancelled.
 //
-// This is the one host-privilege boundary that lives outside internal/hostcmd:
-// fanotify is driven by raw CAP_SYS_ADMIN syscalls (fanotify_init,
-// fanotify_mark) on a long-lived fd, not a one-shot command, so it cannot be
-// wrapped as a hostcmd function. Every privileged syscall the probe makes is
-// confined to this file; hostcmd covers everything else.
+// This file is the one host-privilege boundary outside internal/hostcmd:
+// fanotify drives raw CAP_SYS_ADMIN syscalls on a long-lived fd rather than a
+// one-shot command, so it cannot be wrapped as a hostcmd function.
 func (r *Runner) Run(ctx context.Context) error {
 	fd, err := unix.FanotifyInit(
 		unix.FAN_CLOEXEC|unix.FAN_CLASS_NOTIF|unix.FAN_NONBLOCK,
@@ -69,8 +62,10 @@ func (r *Runner) Run(ctx context.Context) error {
 		return fmt.Errorf("epoll_ctl: %w", err)
 	}
 
-	buf := make([]byte, 4096*16)
-	epevents := make([]unix.EpollEvent, 8)
+	const epollTimeoutMillis = 250
+
+	readBuf := make([]byte, 4096*16)
+	ready := make([]unix.EpollEvent, 8)
 
 	for {
 		if ctx.Err() != nil {
@@ -84,24 +79,24 @@ func (r *Runner) Run(ctx context.Context) error {
 		default:
 		}
 
-		n, err := unix.EpollWait(epfd, epevents, 250)
+		readable, err := unix.EpollWait(epfd, ready, epollTimeoutMillis)
 		if err != nil {
 			if err == unix.EINTR {
 				continue
 			}
 			return fmt.Errorf("epoll_wait: %w", err)
 		}
-		if n == 0 {
+		if readable == 0 {
 			continue
 		}
-		nr, err := unix.Read(fd, buf)
+		bytesRead, err := unix.Read(fd, readBuf)
 		if err != nil {
 			if err == unix.EAGAIN {
 				continue
 			}
 			return fmt.Errorf("fanotify read: %w", err)
 		}
-		r.processEvents(buf[:nr])
+		r.processEvents(readBuf[:bytesRead])
 	}
 }
 
@@ -184,13 +179,13 @@ func (r *Runner) processEvents(data []byte) {
 		}
 		offset += eventLen
 
-		evFd := int(meta.Fd)
-		if evFd < 0 {
+		eventFD := int(meta.Fd)
+		if eventFD < 0 {
 			continue
 		}
 
-		path, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", evFd))
-		unix.Close(evFd)
+		path, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", eventFD))
+		unix.Close(eventFD)
 		if err != nil || strings.HasPrefix(path, "/proc/") {
 			continue
 		}
@@ -204,46 +199,56 @@ func (r *Runner) processEvents(data []byte) {
 
 		pid := int(meta.Pid)
 		now := time.Now()
-
-		// Coalesce consecutive duplicates before attribution: sequential reads
-		// of one file emit a FAN_ACCESS event per read() syscall, which would
-		// flood the buffer (and hammer /proc) during streaming. One event per
-		// (pid, path, op) per second retains attribution value at a fraction
-		// of the volume.
-		if pid == r.lastPID && path == r.lastPath && op == r.lastOp && now.Sub(r.lastAt) < time.Second {
+		if r.isRepeat(pid, path, op, now) {
 			continue
 		}
-		r.lastPID, r.lastPath, r.lastOp, r.lastAt = pid, path, op, now
-		// PID is 0 when the writing process is in a different PID namespace
-		// (e.g. host Samba/NFS processes seen from inside the container without
-		// pid:host). Attribution returns zero values in that case; we still
-		// record the path for timing-based attribution.
-		attr := r.attributor.Attribute(pid)
-		process := attr.Name
-		if process == "" {
-			process = "unknown"
-		}
+		r.buf.Add(r.attributedEvent(pid, path, op, now))
+	}
+}
 
-		e := events.Event{
-			Process:       process,
-			PID:           pid,
-			ContainerID:   attr.ContainerID,
-			ContainerName: attr.ContainerName,
-			Path:          path,
-			Op:            op,
-			At:            now,
-			CommandLine:   attr.CommandLine,
-			Executable:    attr.Executable,
-			ParentPID:     attr.ParentPID,
-			ParentProcess: attr.ParentProcess,
-			UserID:        attr.UserID,
-			CgroupPath:    attr.CgroupPath,
-			Runtime:       attr.Runtime,
+// isRepeat coalesces consecutive duplicates before attribution: sequential
+// reads of one file emit a FAN_ACCESS event per read() syscall, which would
+// flood the buffer and hammer /proc during streaming. One event per
+// (pid, path, op) per second keeps the attribution value at a fraction of the
+// volume.
+func (r *Runner) isRepeat(pid int, path, op string, now time.Time) bool {
+	const coalesceWindow = time.Second
 
-			ContainerImage: attr.ContainerImage,
-			ComposeProject: attr.ComposeProject,
-			ComposeService: attr.ComposeService,
-		}
-		r.buf.Add(e)
+	if pid == r.lastPID && path == r.lastPath && op == r.lastOp && now.Sub(r.lastAt) < coalesceWindow {
+		return true
+	}
+	r.lastPID, r.lastPath, r.lastOp, r.lastAt = pid, path, op, now
+	return false
+}
+
+// attributedEvent resolves the process identity behind an event. pid is 0 when
+// the writing process is in a different PID namespace — host Samba/NFS seen
+// from inside the container without pid:host — and attribution then returns
+// zero values, but the path is still recorded for timing-based attribution.
+func (r *Runner) attributedEvent(pid int, path, op string, now time.Time) events.Event {
+	attributed := r.attributor.Attribute(pid)
+	process := attributed.Name
+	if process == "" {
+		process = "unknown"
+	}
+	return events.Event{
+		Process:       process,
+		PID:           pid,
+		ContainerID:   attributed.ContainerID,
+		ContainerName: attributed.ContainerName,
+		Path:          path,
+		Op:            op,
+		At:            now,
+		CommandLine:   attributed.CommandLine,
+		Executable:    attributed.Executable,
+		ParentPID:     attributed.ParentPID,
+		ParentProcess: attributed.ParentProcess,
+		UserID:        attributed.UserID,
+		CgroupPath:    attributed.CgroupPath,
+		Runtime:       attributed.Runtime,
+
+		ContainerImage: attributed.ContainerImage,
+		ComposeProject: attributed.ComposeProject,
+		ComposeService: attributed.ComposeService,
 	}
 }
