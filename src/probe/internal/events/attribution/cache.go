@@ -32,11 +32,11 @@ func newPidCache() *pidCache {
 func (c *pidCache) get(pid int) (ProcessAttribution, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	e, ok := c.entries[pid]
-	if !ok || c.now().Sub(e.at) > pidCacheTTL {
+	entry, cached := c.entries[pid]
+	if !cached || c.now().Sub(entry.at) > pidCacheTTL {
 		return ProcessAttribution{}, false
 	}
-	return e.attr, true
+	return entry.attr, true
 }
 
 func (c *pidCache) put(pid int, attr ProcessAttribution) {
@@ -46,9 +46,9 @@ func (c *pidCache) put(pid int, attr ProcessAttribution) {
 		// Drop expired entries first; if still full, reset rather than grow
 		// unbounded. Capture is continuous, so a rare full reset is cheaper than
 		// maintaining an LRU.
-		for k, v := range c.entries {
-			if c.now().Sub(v.at) > pidCacheTTL {
-				delete(c.entries, k)
+		for pid, entry := range c.entries {
+			if c.now().Sub(entry.at) > pidCacheTTL {
+				delete(c.entries, pid)
 			}
 		}
 		if len(c.entries) >= pidCacheMaxSize {

@@ -32,22 +32,22 @@ var allowlist = []Method{
 	{"zfs.resource.query", "ZFS_RESOURCE_READ", "dataset mounts, 25.10+ (#234)"},
 }
 
-var allowedNames = func() map[string]Method {
-	m := make(map[string]Method, len(allowlist))
+var allowedByName = func() map[string]Method {
+	byName := make(map[string]Method, len(allowlist))
 	for _, method := range allowlist {
-		m[method.Name] = method
+		byName[method.Name] = method
 	}
-	return m
+	return byName
 }()
 
 func Allowed(name string) bool {
-	_, ok := allowedNames[name]
-	return ok
+	_, allowed := allowedByName[name]
+	return allowed
 }
 
 // Methods returns the allowlist sorted by name.
 func Methods() []Method {
-	out := slices.Clone(allowlist)
-	slices.SortFunc(out, func(a, b Method) int { return strings.Compare(a.Name, b.Name) })
-	return out
+	sorted := slices.Clone(allowlist)
+	slices.SortFunc(sorted, func(a, b Method) int { return strings.Compare(a.Name, b.Name) })
+	return sorted
 }

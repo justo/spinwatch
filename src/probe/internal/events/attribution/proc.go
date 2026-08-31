@@ -28,8 +28,7 @@ func (p procReader) file(pid int, name string) string {
 	return filepath.Join(p.root, strconv.Itoa(pid), name)
 }
 
-// comm returns the (kernel-truncated, 15-char) process name from
-// /proc/<pid>/comm.
+// comm returns the kernel-truncated (15-char) process name.
 func (p procReader) comm(pid int) string {
 	data, err := os.ReadFile(p.file(pid, "comm"))
 	if err != nil {
@@ -47,9 +46,9 @@ func (p procReader) argv(pid int) []string {
 	}
 	parts := bytes.Split(bytes.TrimRight(data, "\x00"), []byte{0})
 	args := make([]string, 0, len(parts))
-	for _, a := range parts {
-		if len(a) > 0 {
-			args = append(args, string(a))
+	for _, arg := range parts {
+		if len(arg) > 0 {
+			args = append(args, string(arg))
 		}
 	}
 	return args
@@ -75,8 +74,7 @@ func (p procReader) executable(pid int) string {
 	return args[0]
 }
 
-// parentPID extracts ppid (field 4) from /proc/<pid>/stat, returning 0 when
-// unavailable.
+// parentPID returns 0 when unavailable.
 func (p procReader) parentPID(pid int) int {
 	data, err := os.ReadFile(p.file(pid, "stat"))
 	if err != nil {
@@ -108,12 +106,12 @@ func parsePPIDFromStat(stat string) int {
 // userID returns the real UID from /proc/<pid>/status. A pointer is returned so
 // a genuine uid 0 (root) stays distinct from "couldn't read it" (nil).
 func (p procReader) userID(pid int) *int {
-	f, err := os.Open(p.file(pid, "status"))
+	statusFile, err := os.Open(p.file(pid, "status"))
 	if err != nil {
 		return nil
 	}
-	defer f.Close()
-	scanner := bufio.NewScanner(f)
+	defer statusFile.Close()
+	scanner := bufio.NewScanner(statusFile)
 	for scanner.Scan() {
 		line := scanner.Text()
 		if !strings.HasPrefix(line, "Uid:") {
@@ -134,20 +132,19 @@ func (p procReader) userID(pid int) *int {
 // container id, cgroup path, and runtime can all be derived without re-opening
 // the file.
 func (p procReader) cgroupLines(pid int) []string {
-	f, err := os.Open(p.file(pid, "cgroup"))
+	cgroupFile, err := os.Open(p.file(pid, "cgroup"))
 	if err != nil {
 		return nil
 	}
-	defer f.Close()
+	defer cgroupFile.Close()
 	var lines []string
-	scanner := bufio.NewScanner(f)
+	scanner := bufio.NewScanner(cgroupFile)
 	for scanner.Scan() {
 		lines = append(lines, scanner.Text())
 	}
 	return lines
 }
 
-// containerIDFromLines returns the first container id found across cgroup lines.
 func containerIDFromLines(lines []string) string {
 	for _, line := range lines {
 		if id := parseCgroupLine(line); id != "" {
@@ -174,8 +171,8 @@ func primaryCgroupPath(lines []string) string {
 	return ""
 }
 
-// detectRuntime classifies the container/runtime from a cgroup path. Extends
-// beyond Docker so podman/containerd/k8s/lxc/systemd workloads are labelled.
+// detectRuntime reaches beyond Docker so podman, containerd, k8s, lxc and bare
+// systemd workloads are labelled too.
 func detectRuntime(cgroupPath string) string {
 	switch {
 	case cgroupPath == "":
