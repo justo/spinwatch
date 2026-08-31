@@ -84,7 +84,7 @@ func TestDiagnosticMode_FunctionalEndpointsReturn503(t *testing.T) {
 // working — taking them away in diagnostic mode would defeat the purpose.
 func TestDiagnosticMode_DiagnosticEndpointsStayUp(t *testing.T) {
 	opts := defaultOpts()
-	opts.logLevel = new(slog.LevelVar)
+	opts.LogLevel = new(slog.LevelVar)
 	s := buildServer(opts)
 	s.SetPreflight(failingReport())
 	h := s.Handler()
@@ -209,7 +209,7 @@ func TestDiagnostics_ServesFullReport(t *testing.T) {
 // behind the API key when one is configured.
 func TestDiagnostics_RequiresAuth(t *testing.T) {
 	opts := defaultOpts()
-	opts.apiKey = "secret"
+	opts.APIKey = "secret"
 	s := buildServer(opts)
 	s.SetPreflight(failingReport())
 	h := s.authMiddleware(s.Handler())

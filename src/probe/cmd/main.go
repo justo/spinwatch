@@ -193,25 +193,25 @@ func main() {
 	// imports and exports without a restart.
 	placements := placement.NewCollector(runner.MountTable, dockerRootFn, log)
 
-	srv := server.New(
-		buf,
-		runner.WatchPaths,
-		runner.MountTable,
-		zfsStore.Query,
-		txgStore.Query,
-		journalQuery,
-		allowlist,
-		drives.State,
-		drives.Inventory,
-		drives.Standby,
-		func() map[string]string { return pools },
-		func() []string { return poolNames },
-		zfs.PoolStatusFor,
-		apiKey,
-		debugPort,
-		logLevel,
-		log,
-	)
+	srv := server.New(server.Config{
+		Buffer:      buf,
+		WatchPaths:  runner.WatchPaths,
+		MountTable:  runner.MountTable,
+		ZFSActivity: zfsStore.Query,
+		TxgActivity: txgStore.Query,
+		Journal:     journalQuery,
+		Allowlist:   allowlist,
+		State:       drives.State,
+		Inventory:   drives.Inventory,
+		Standby:     drives.Standby,
+		Pools:       func() map[string]string { return pools },
+		PoolNames:   func() []string { return poolNames },
+		PoolStatus:  zfs.PoolStatusFor,
+		APIKey:      apiKey,
+		DebugPort:   debugPort,
+		LogLevel:    logLevel,
+		Log:         log,
+	})
 	srv.SetPreflight(report)
 	srv.SetPlacement(placements.Facts)
 	srv.SetPlatform(middleware.Status, middleware.SetCredential)
