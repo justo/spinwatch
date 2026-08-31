@@ -11,5 +11,7 @@ require (
 require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/xdg-go/stringprep v1.0.4 // indirect
-	golang.org/x/text v0.3.8 // indirect
+	// Floor, not a plain transitive pick: api-client-go selects v0.3.8, which
+	// carries GO-2026-5970 on the SCRAM login path. Do not lower.
+	golang.org/x/text v0.39.0 // indirect
 )
