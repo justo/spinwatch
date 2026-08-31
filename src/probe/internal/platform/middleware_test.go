@@ -235,8 +235,9 @@ func TestRejectedKeyAgainstFakeMiddleware(t *testing.T) {
 	assertIs(t, s.Call(context.Background(), "disk.query", nil), ErrAuth)
 }
 
-// SCRAM never puts the key on the wire; PLAIN does, and that is exactly why the
-// negotiated mechanism is reported rather than chosen silently.
+// PLAIN sends the key as an auth.login_ex field; SCRAM proves possession
+// without transmitting it. Pinned here so that if the client ever changes which
+// one it does, the docs describing the difference fail with it.
 func TestPlainAuthSendsTheKeyAndSCRAMIsPreferredWhenOffered(t *testing.T) {
 	fake, cfg := startFakeMiddleware(t)
 	s := New(Options{Config: cfg, Log: quietLogger(), PingInterval: 10 * time.Millisecond, MinBackoff: time.Millisecond, MaxBackoff: 10 * time.Millisecond})
@@ -247,7 +248,7 @@ func TestPlainAuthSendsTheKeyAndSCRAMIsPreferredWhenOffered(t *testing.T) {
 	sawKey := len(fake.seenKeys) > 0 && fake.seenKeys[0] == fakeKey
 	fake.mu.Unlock()
 	if !sawKey {
-		t.Error("PLAIN authentication should have sent the raw key; if this changed, the plaintext warning is now wrong")
+		t.Error("PLAIN authentication should have sent the raw key inside the TLS session")
 	}
 
 	// The same server advertising SCRAM must be taken up on it.

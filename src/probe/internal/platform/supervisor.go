@@ -87,7 +87,6 @@ type Supervisor struct {
 	attempts      int
 	caps          map[string]Capability
 	subs          []subscription
-	warnedPlain   bool
 }
 
 // New builds a Supervisor. It does not connect; Run does.
@@ -259,7 +258,6 @@ func (s *Supervisor) login(conn Conn, cfg Config, mech Mechanism) error {
 	opts := &truenas.APIKeyOptions{Mechanism: truenas.AuthMechSCRAM}
 	if mech == MechPlain {
 		opts.Mechanism = truenas.AuthMechPlain
-		s.warnPlainOnce(cfg)
 	} else {
 		// Channel binding hashes the server's TLS certificate; a ws:// endpoint
 		// has none to bind to.
@@ -275,22 +273,6 @@ func (s *Supervisor) login(conn Conn, cfg Config, mech Mechanism) error {
 		return fmt.Errorf("%w: %s", ErrAuth, scrub(err.Error(), cfg.Key))
 	}
 	return nil
-}
-
-// warnPlainOnce says out loud that the key is about to cross the wire in clear.
-// With certificate verification off — the default, because TrueNAS ships a
-// self-signed cert — TLS is not authenticating the peer, so this is the whole
-// exposure. Pin PLATFORM_AUTH_MECH=scram to refuse it instead.
-func (s *Supervisor) warnPlainOnce(cfg Config) {
-	s.mu.Lock()
-	warned := s.warnedPlain
-	s.warnedPlain = true
-	s.mu.Unlock()
-	if warned {
-		return
-	}
-	s.log.Warn("platform: authenticating with a plaintext API key; this server does not offer SCRAM",
-		"tls", cfg.TLS(), "tls_skip_verify", cfg.TLSSkipVerify)
 }
 
 // Call invokes an allowlisted read method and decodes its result into out,
@@ -392,7 +374,6 @@ func (s *Supervisor) SetCredential(cfg Config) error {
 		s.mech = ""
 		s.lastErr = ""
 		s.attempts = 0
-		s.warnedPlain = false
 	}
 	s.mu.Unlock()
 	if changed {

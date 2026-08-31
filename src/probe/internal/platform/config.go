@@ -36,13 +36,17 @@ type Mechanism string
 const (
 	// MechAuto picks SCRAM when the server advertises it and PLAIN otherwise.
 	// This is the default because the support window straddles the change:
-	// SCRAM arrives in 26.0, and 25.04/25.10 have only PLAIN, so a pinned
-	// choice cannot work across the window without operator action. The
-	// negotiated result is reported in Status, never silent.
+	// SCRAM arrives in 26.0, and 25.04/25.10 have only PLAIN, so no pinned
+	// choice works across the window. A compatibility setting, not a security
+	// one — the shipping topology puts middlewared on the same host, one
+	// docker-bridge hop away, and an adversary positioned to read that traffic
+	// is already root and has the credential by easier means. The negotiated
+	// result is reported in Status so it is diagnosable, not because it is
+	// alarming.
 	MechAuto Mechanism = "auto"
-	// MechSCRAM refuses to authenticate against a server without SCRAM. Pin it
-	// to reject the downgrade: PLAIN puts the raw key on the wire, and the
-	// TLS protecting it is unverified by default.
+	// MechSCRAM refuses to authenticate against a server without SCRAM. Worth
+	// pinning when PLATFORM_HOST is a *remote* NAS rather than this one, which
+	// the config permits and the default does not do.
 	MechSCRAM Mechanism = "scram"
 	MechPlain Mechanism = "plain"
 )
