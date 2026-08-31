@@ -1,0 +1,72 @@
+# Supported TrueNAS releases
+
+The version policy scoping every ticket under #224.
+
+## The window
+
+**Current stable plus the one before it.** Today 25.10 (target) and 25.04 (N-1);
+26.0 is the next stable and is designed in ahead of its release. When 26.0 ships,
+it becomes the target and 25.04 drops off.
+
+Where supporting N-1 causes a real complication we drop it — case by case, with
+the complication named on the ticket, not by default.
+
+In the catalog, the floor is `annotations.min_scale_version: 25.04` in `app.yaml`,
+applied when #44 submits one. No `max_scale_version` — it would lock users out of
+the next stable on the day it ships. The annotation is per app version and gates
+install only, not upgrade or version selection.
+
+## What differs across the window
+
+| | 25.04 (N-1) | 25.10 (target) | 26.0 (next) |
+|---|---|---|---|
+| JSON-RPC `/api/current` | ✅ | ✅ | ✅ |
+| Unix socket root auth | ✅ | ✅ | ✅ (refactored, same semantics) |
+| `zfs.resource.query` | ❌ new in 25.10 | ✅ | ✅ |
+| Loopback TCP site `:6000` | ✅ | ✅ | ❌ removed |
+| `virt.*` | ✅ | ✅ | ❌ renamed `container.*` |
+| `zpool.query` / `zpool.scrub` | ❌ | ❌ | ✅ new |
+| `disk.query` events | ❌ | ❌ | ✅ new |
+| `smartd` ships | ❌ (dropped in 25.04) | ❌ | ❌ |
+
+Citations are in `docs/2026-08-28-truenas-platform-integration-research.md`.
+
+Two consequences:
+
+- **`zfs.resource.query` is 25.10+.** #234 replaces `zfs mount -j` with it, so N-1
+  support means keeping `zfs mount -j` as the 25.04 path — or dropping 25.04 under
+  the clause above. Decide it on #234; it is the first place the policy bites.
+- **Never build on `127.0.0.1:6000`.** Present on both current trains, gone in 26.0.
+  Only the nginx-fronted `wss://` endpoint spans all three and is reachable from a
+  catalog app.
+
+## Probe for what exists
+
+**Never branch on a release string.** Call the method and treat "method not found"
+as absence, or read `core.get_methods` once at connect. The recorded capability set
+is what the code branches on, and #230 surfaces it on `/info` and `/diagnostics`.
+
+The exception is a host binary whose absence is silent: preflight demands OpenZFS
+≥ 2.3.0 because below it `zfs mount -j` returns nothing instead of failing. That
+floor retires with `zfs mount -j` (#234).
+
+## Knowledge base lifecycle
+
+AGENTS.md §5 accumulates signatures rather than replacing them. A bounded window
+bounds that too: when a train leaves the window, delete its signatures — gated on
+the train actually dropping out of support, not on a guess about who still runs it.
+The middlewared 25.x `asyncio_loop` shapes retire when 25.04 does.
+
+Removal moves `signatureFingerprint` and triggers a backfill, exactly as addition
+does. Intended.
+
+## Per-release re-verification
+
+**Trigger:** a new `TS-` tag for a train in the window, or a new stable train (which
+also moves the window and makes a retirement pass due). **Owner:** whoever cuts the
+next SpinWatch release — a release gate, not background work. **Tracked as:** an
+issue per tag.
+
+A pass: re-read every source path cited by an entry whose `verifiedIn` predates the
+tag, add signatures where a shape changed, delete any train that left the window,
+re-check the table above, run `bun test src/poller/attribution/`.
