@@ -114,9 +114,7 @@ export class CompatTracker {
 
 	private storedChecks(): string | undefined {
 		return (
-			this.db.prepare(`SELECT value FROM config WHERE key='probe_compat_checks'`).get() as
-				| { value: string }
-				| undefined
+			this.db.prepare(`SELECT value FROM config WHERE key='probe_compat_checks'`).get() as { value: string } | undefined
 		)?.value;
 	}
 }

@@ -1,41 +1,22 @@
-// Knowledge base — types (#78).
+// Knowledge base types (#78). A Program is what we know about one piece of
+// software that touches a pool: how to recognise it, what to call it, and what
+// to tell the user. One file per program under ./programs.
 //
-// A Program is what we know about one piece of software that touches a pool:
-// how to recognise it, what to call it, and what to tell the user about it.
-// One file per program under ./programs, registered in ./registry.
-//
-// Matching is declared as *data*, never a callback. That is what lets the
-// registry index signatures by an anchor token at load time, so recognising an
-// event costs one map lookup regardless of whether the KB holds 5 programs or
-// 500. A predicate function would force every rule to run on every event.
+// The design rules these types encode — data not callbacks, pinned citations,
+// version-independent matching, the fingerprint allowlist — are set out in the
+// `src/poller/attribution/knowledge/` row of src/core/server/CLAUDE.md.
 
-// How a single string field is tested. An exact string, any-of a list, or a
-// pattern. Literal forms (string, string[]) can be indexed; a RegExp cannot,
-// which is why anchored signatures are strongly preferred — see ./registry.
+// An exact string, any-of a list, or a pattern. The literal forms can be
+// indexed; a RegExp cannot, which is why anchored signatures are preferred.
 export type StringMatch = string | string[] | RegExp;
 
-// Where a fact came from: a plain GitHub permalink. Documentation and
-// maintenance metadata — never match logic, and deliberately excluded from the
-// signature fingerprint (see SIGNATURE_MATCH_KEYS below).
-//
-// A string rather than a {repo, path, ref, line} object on purpose. The parts
-// only ever get reassembled into this URL, so structuring them buys a shape to
-// fill in and nothing that reads it. The one property worth enforcing — that
-// the ref is pinned — is a regex either way, and `sourceCitesPinnedRef` below
-// is what the registry test uses.
-//
-// Pinned means a tag or a commit sha, never a branch. TrueNAS tags every
-// component repo in lockstep with the release (`TS-25.10.5`,
-// `TS-26.0.0-BETA.2`), so one tag checks out the matching source across
-// middleware, samba, smartmontools and zfs alike. A branch permalink rots the
-// moment the branch moves; a tag does not.
-//
-// Programs whose functionality is split across files or repos simply list
-// several — `source` is an array everywhere it appears.
+// A plain GitHub permalink. Documentation only — never match logic, and
+// excluded from the signature fingerprint. `source` is an array everywhere, for
+// programs split across files or repos.
 export type SourceUrl = string;
 
-// Matches a github blob permalink whose ref is a TS- release tag or a commit
-// sha. Anything pointing at a branch fails, which is the whole point.
+// A branch permalink rots the moment the branch moves, so only a TS- release
+// tag or a commit sha passes.
 const PINNED_BLOB_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/blob\/(TS-[\w.-]+|[0-9a-f]{7,40})\/\S+$/;
 
 export function sourceCitesPinnedRef(url: SourceUrl): boolean {
@@ -53,11 +34,11 @@ export type Signature = {
 	commandLine?: RegExp;
 	parentProcess?: string | string[];
 	containerName?: StringMatch;
-	// The process's cgroup, canonicalised by `stages/normalize` — for a systemd
-	// service, `/system.slice/<unit>.service`. A stronger anchor than `process`
-	// wherever the software runs under a unit: it is not capped at 15 characters,
-	// it does not move when a daemon renames its own comm, and it separates two
-	// processes that share a binary name but run under different units.
+	// Canonicalised by `stages/normalize`; for a systemd service,
+	// `/system.slice/<unit>.service`. A stronger anchor than `process` wherever
+	// the software runs under a unit: not capped at 15 characters, unmoved when a
+	// daemon renames its own comm, and it separates two processes sharing a
+	// binary name under different units.
 	cgroupPath?: StringMatch;
 	runtime?: string;
 	userId?: number;
@@ -69,29 +50,17 @@ export type Signature = {
 
 	// ── Metadata below this line. Never tested, never fingerprinted. ──
 
-	// Release tags this shape was actually read at, newest last. A signature
-	// with no entries here was written from inference rather than evidence.
-	//
-	// Matching is deliberately *not* gated on version: the probe does not know
-	// which TrueNAS release it is on, and an unknown version would turn into a
-	// miss — worse than a loose match, since recognition is the whole job. Two
-	// shapes of one program cannot collide anyway, because they differ in comm
-	// by construction. This field exists so that when a release ships we can
-	// find every signature that was only ever checked against an older one.
+	// Release tags this shape was actually read at, newest last; an empty one was
+	// written from inference rather than evidence. Never consulted when matching
+	// — it exists so a new release can be checked against every signature only
+	// ever verified on an older one.
 	verifiedIn?: string[];
 	source?: SourceUrl[];
 };
 
-// The Signature keys that actually affect matching. The signature fingerprint
-// hashes *only* these, so adding a metadata field (a citation, a version note)
-// cannot trigger a pointless re-match of every stored identity — which is the
-// same reasoning that splits the two fingerprints in ./registry.
-//
-// An allowlist rather than a denylist on purpose: a new *matching* field is
-// inert until it is registered here, and a test in ./knowledge.test.ts proves
-// every key listed genuinely moves the fingerprint. The failure mode of
-// forgetting to add one is a signature change that does not trigger a backfill,
-// so treat this list as part of the definition of Signature.
+// An allowlist, so a new *matching* field is inert until registered here. The
+// failure mode of forgetting one is a signature change that never triggers a
+// backfill, so treat this as part of the definition of Signature.
 export const SIGNATURE_MATCH_KEYS = [
 	'process',
 	'commandLine',
