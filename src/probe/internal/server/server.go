@@ -130,12 +130,9 @@ func (s *Server) SetPlacement(fn func() []placement.Fact) {
 	s.placementFn = fn
 }
 
-// SetPlatform attaches the middleware transport (#230): its status for /info
-// and /diagnostics, and the setter core pushes a TrueNAS API key through.
-//
-// Optional, like SetPlacement. A Server without one omits the platform block
-// entirely and answers 503 on the credential route — which is what a probe too
-// old to hold a key looks like, and is not the same as one reporting "disabled".
+// SetPlatform attaches the middleware transport (#230). Optional, like
+// SetPlacement: without one the platform block is omitted entirely, which is
+// not the same as a transport reporting "disabled".
 func (s *Server) SetPlatform(status func() platform.Status, setCredential func(platform.Config) error) {
 	s.platformFn = status
 	s.setCredential = setCredential
@@ -756,10 +753,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		"monitored_devices": devices,
 		"placement":         facts,
 	}
-	// The verdict and the capability set, not the detail — /diagnostics carries
-	// last_error, which can name the host. Omitted entirely when no transport is
-	// attached, the same way compat is: absent means "cannot report", and only a
-	// present block is safe to branch on.
+	// The verdict only; /diagnostics carries last_error, which can name the host.
 	if s.platformFn != nil {
 		body["platform"] = s.platformFn().Summary()
 	}
@@ -800,35 +794,23 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 // richer disclosure than the compat verdict on /info.
 func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	// Preflight never ran (SetPreflight not called — tests, or an embedder that
-	// opts out): report an empty passing report rather than an error, since the
-	// schema has no "unevaluated" state and nothing must be gated on a verdict
-	// that was never reached. Not ambiguous in practice — /info omits its compat
-	// block in exactly this case, and that is what callers read to decide
-	// whether a verdict exists at all.
+	// Preflight never ran: an empty passing report, not an error. The schema has
+	// no "unevaluated" state, and /info omits its compat block in exactly this
+	// case, which is what callers read to tell the two apart.
 	body := map[string]any{"ok": true, "checks": []preflight.Check{}}
 	if s.compat != nil {
 		body["ok"] = s.compat.OK
 		body["checks"] = s.compat.Checks
 	}
-	// The transport's full state, including last_error and every capability —
-	// the same split preflight uses between /info's verdict and the report here.
-	// Safe to serve: platform.Status has no field the API key can reach (#154).
 	if s.platformFn != nil {
 		body["platform"] = s.platformFn()
 	}
 	json.NewEncoder(w).Encode(body) //nolint:errcheck
 }
 
-// handlePlatformCredential installs the TrueNAS API key core holds, so a key
-// entered in setup (#243) applies without restarting the probe.
-//
 // Ungated in diagnostic mode: once blkid is gone (#241) an unconfigured
-// platform is *why* the probe has nothing to report, so the route that fixes it
-// must not be behind the failure it fixes. Authenticated like everything but
-// /health; on the Unix socket, filesystem permissions are the control.
-//
-// The key is write-only. There is no GET here, and no read anywhere returns it.
+// platform is why the probe has nothing to report, so the route that fixes it
+// must not sit behind the failure. Write-only — there is no GET.
 func (s *Server) handlePlatformCredential(w http.ResponseWriter, r *http.Request) {
 	if s.setCredential == nil {
 		writeError(w, http.StatusServiceUnavailable, "this probe has no platform transport")
@@ -859,8 +841,7 @@ func (s *Server) handlePlatformCredential(w http.ResponseWriter, r *http.Request
 		cfg.Mechanism = platform.MechAuto
 	}
 	if err := s.setCredential(cfg); err != nil {
-		// Never echo the request back: the rejection names the missing field,
-		// and the body carried the key.
+		// Never echo the request back; the body carried the key.
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}

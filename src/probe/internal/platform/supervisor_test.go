@@ -120,8 +120,7 @@ func assertIs(t *testing.T, got, want error) {
 	}
 }
 
-// waitFor polls until cond holds, so a test never depends on how many
-// reconnect cycles the supervisor needed to get there.
+// waitFor keeps tests independent of how many reconnect cycles it took.
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
@@ -184,8 +183,6 @@ func TestSupervisorConnectsAndReportsStatus(t *testing.T) {
 	}
 }
 
-// A server that answers auth.mechanism_choices without SCRAM — every release in
-// the current support window — must authenticate with PLAIN rather than fail.
 func TestNegotiateFallsBackToPlain(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -230,8 +227,7 @@ func TestNegotiateHonoursAPinnedMechanism(t *testing.T) {
 	}
 }
 
-// Channel binding hashes the server's certificate, so a ws:// endpoint has to
-// authenticate without it or SCRAM cannot complete at all.
+// A ws:// endpoint has no certificate to bind to.
 func TestSCRAMDisablesChannelBindingWithoutTLS(t *testing.T) {
 	for _, tc := range []struct {
 		host        string
@@ -266,8 +262,6 @@ func TestRejectedCredentialIsUnauthenticatedNotUnreachable(t *testing.T) {
 
 	waitFor(t, "unauthenticated", func() bool { return s.Status().State == StateUnauthenticated })
 
-	// The remedy is a new key (#243), so a caller must be able to tell this
-	// apart from a NAS that is merely rebooting.
 	assertIs(t, s.Call(context.Background(), "disk.query", nil), ErrAuth)
 }
 
@@ -293,8 +287,6 @@ func TestUnreachableServerIsRetried(t *testing.T) {
 	assertIs(t, s.Call(context.Background(), "disk.query", nil), ErrUnreachable)
 }
 
-// middlewared restarts on every system update, so the supervisor must rebuild
-// the connection — and re-seed and re-subscribe on it — without being asked.
 func TestSupervisorReconnectsAndRestoresSubscriptions(t *testing.T) {
 	var mu sync.Mutex
 	var dials int
@@ -344,15 +336,12 @@ func TestSupervisorReconnectsAndRestoresSubscriptions(t *testing.T) {
 	if !conns[0].closed {
 		t.Error("the dead connection was never closed")
 	}
-	// A subscription only carries what happens next, so a reconnect that skips
-	// the seed silently loses everything that spanned the gap.
+	// Skipping the seed loses everything that spanned the gap.
 	if seeds < 2 {
 		t.Errorf("seed ran %d times across %d connections; it must run before every subscribe", seeds, dials)
 	}
 }
 
-// The wake path must never wait on middlewared. With no connection, Call fails
-// in the time it takes to take a mutex.
 func TestCallNeverBlocksWaitingForAConnection(t *testing.T) {
 	s := newTestSupervisor(t, configuredTestConfig(), func(ctx context.Context, _ string, _ *truenas.Options) (Conn, error) {
 		<-ctx.Done() // a middlewared that never answers
@@ -405,15 +394,12 @@ func TestCallDecodesResultAndRecordsAvailability(t *testing.T) {
 	if len(disks) != 1 || disks[0].Name != "sda" {
 		t.Fatalf("disks = %+v", disks)
 	}
-	// A successful call is evidence, and it must override the "unavailable"
-	// that an unenumerable server left behind.
+	// A successful call must override an earlier "unavailable".
 	if got := s.Capability("disk.query"); got != CapAvailable {
 		t.Errorf("capability = %q, want available", got)
 	}
 }
 
-// #233 forbids branching on a release string: a method that does not exist has
-// to arrive as its own sentinel, and be remembered.
 func TestMissingMethodIsUnsupportedAndRecorded(t *testing.T) {
 	conn := &fakeConn{call: func(ctx context.Context, method string, params ...any) (json.RawMessage, error) {
 		if method == "zfs.resource.query" {
@@ -437,7 +423,6 @@ func TestMissingMethodIsUnsupportedAndRecorded(t *testing.T) {
 	}
 }
 
-// A key entered in core's setup page has to apply without restarting the probe.
 func TestSetCredentialReconnectsWithTheNewKey(t *testing.T) {
 	var mu sync.Mutex
 	var users []string
@@ -473,7 +458,7 @@ func TestSetCredentialRejectsAPartialConfig(t *testing.T) {
 	if !strings.Contains(err.Error(), "PLATFORM_API_USER") {
 		t.Errorf("error must name the missing field, got %v", err)
 	}
-	// An entirely empty config is how a credential is cleared, not an error.
+	// An empty config clears the credential; that is not an error.
 	if err := s.SetCredential(Config{}); err != nil {
 		t.Errorf("clearing the credential: %v", err)
 	}
@@ -493,7 +478,6 @@ func TestBackoffGrowsThenCapsAndAuthGoesStraightToTheCap(t *testing.T) {
 		}
 	}
 
-	// A rejected key is not fixed by retrying; SetCredential is what ends it.
 	if d := s.recordFailure(configuredTestConfig(), fmt.Errorf("%w: Invalid API key", ErrAuth)); d != 8*time.Second {
 		t.Errorf("auth backoff = %v, want the cap", d)
 	}

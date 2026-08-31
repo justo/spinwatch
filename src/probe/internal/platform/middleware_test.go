@@ -13,11 +13,8 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// A stand-in middlewared, spoken to over a real websocket by the real upstream
-// client. Everything under internal/ otherwise stops at the Conn interface;
-// this is the only place the halves are proven to fit — the JSON-RPC handshake,
-// the API-key login, capability detection, and a reconnect after the server
-// drops the socket the way a system update does.
+// A stand-in middlewared over a real websocket, driven by the real upstream
+// client. Everything else in this package stops at the Conn interface.
 type fakeMiddleware struct {
 	mechanisms []string
 	methods    []string
@@ -148,12 +145,9 @@ func startFakeMiddleware(t *testing.T) (*fakeMiddleware, Config) {
 	srv := httptest.NewServer(http.HandlerFunc(fake.serve))
 	t.Cleanup(srv.Close)
 	return fake, Config{
-		Host:     "ws://" + strings.TrimPrefix(srv.URL, "http://") + "/api/current",
-		Username: "spinwatch",
-		Key:      Secret(fakeKey),
-		// The server is plain ws://, so SCRAM here could not bind to a
-		// certificate; auto lands on PLAIN, which is also what the whole
-		// current support window offers.
+		Host:      "ws://" + strings.TrimPrefix(srv.URL, "http://") + "/api/current",
+		Username:  "spinwatch",
+		Key:       Secret(fakeKey),
 		Mechanism: MechAuto,
 	}
 }
@@ -178,7 +172,7 @@ func TestAgainstFakeMiddleware(t *testing.T) {
 	if got.Capabilities["disk.query"] != CapAvailable {
 		t.Errorf("disk.query = %q", got.Capabilities["disk.query"])
 	}
-	// Not in this server's method list, which is how a 25.04 NAS reports it.
+	// Absent from this server's method list, as on a 25.04 NAS.
 	if got.Capabilities["zfs.resource.query"] != CapUnavailable {
 		t.Errorf("zfs.resource.query = %q", got.Capabilities["zfs.resource.query"])
 	}
@@ -195,8 +189,6 @@ func TestAgainstFakeMiddleware(t *testing.T) {
 	}
 }
 
-// middlewared restarts on every system update. The supervisor has to notice,
-// redial and be usable again with nothing else prompting it.
 func TestReconnectsAfterTheServerDropsTheSocket(t *testing.T) {
 	fake, cfg := startFakeMiddleware(t)
 	s := New(Options{
@@ -235,9 +227,7 @@ func TestRejectedKeyAgainstFakeMiddleware(t *testing.T) {
 	assertIs(t, s.Call(context.Background(), "disk.query", nil), ErrAuth)
 }
 
-// PLAIN sends the key as an auth.login_ex field; SCRAM proves possession
-// without transmitting it. Pinned here so that if the client ever changes which
-// one it does, the docs describing the difference fail with it.
+// Pinned so the docs describing the difference fail if the client changes.
 func TestPlainAuthSendsTheKeyAndSCRAMIsPreferredWhenOffered(t *testing.T) {
 	fake, cfg := startFakeMiddleware(t)
 	s := New(Options{Config: cfg, Log: quietLogger(), PingInterval: 10 * time.Millisecond, MinBackoff: time.Millisecond, MaxBackoff: 10 * time.Millisecond})
@@ -251,7 +241,6 @@ func TestPlainAuthSendsTheKeyAndSCRAMIsPreferredWhenOffered(t *testing.T) {
 		t.Error("PLAIN authentication should have sent the raw key inside the TLS session")
 	}
 
-	// The same server advertising SCRAM must be taken up on it.
 	fake2, cfg2 := startFakeMiddleware(t)
 	fake2.mechanisms = []string{"PLAIN", "SCRAM"}
 	s2 := newTestSupervisor(t, cfg2, nil)

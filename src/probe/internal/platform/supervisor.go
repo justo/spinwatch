@@ -22,7 +22,7 @@ const (
 )
 
 // Conn is the part of the middleware client the supervisor uses.
-// *truenas.Client satisfies it; tests substitute their own.
+// *truenas.Client satisfies it.
 type Conn interface {
 	CallRawContext(ctx context.Context, method string, params ...any) (json.RawMessage, error)
 	PingContext(ctx context.Context) (string, error)
@@ -31,8 +31,7 @@ type Conn interface {
 	Close() error
 }
 
-// DialFunc opens one connection. Injected so the supervisor's reconnect
-// behaviour is testable without a websocket or a NAS.
+// DialFunc is injected so reconnect is testable without a websocket or a NAS.
 type DialFunc func(ctx context.Context, uri string, opts *truenas.Options) (Conn, error)
 
 // Dial is the production DialFunc.
@@ -44,7 +43,7 @@ func Dial(ctx context.Context, uri string, opts *truenas.Options) (Conn, error) 
 	return c, nil
 }
 
-// Options configures a Supervisor. Every field has a usable zero value.
+// Options has a usable zero value for every field.
 type Options struct {
 	Config       Config
 	Log          *slog.Logger
@@ -60,12 +59,8 @@ type subscription struct {
 	cb   truenas.EventCallback
 }
 
-// Supervisor owns the single connection to middlewared and keeps it alive.
-//
-// The upstream client dials once, broadcasts an error to in-flight calls when
-// the socket dies, and exposes no Done() to select on — so the redial is ours.
-// Run holds the connection, pings it, and rebuilds it after a drop; Call and
-// Subscribe use whatever it currently has and never wait for it.
+// Supervisor owns the single connection to middlewared. The upstream client
+// dials once and exposes no Done() to select on, so the redial is ours.
 type Supervisor struct {
 	log          *slog.Logger
 	dial         DialFunc
@@ -73,8 +68,7 @@ type Supervisor struct {
 	minBackoff   time.Duration
 	maxBackoff   time.Duration
 
-	// wake kicks Run out of a backoff sleep or a ping wait. Buffered so a
-	// signal is never lost and never blocks the sender.
+	// Buffered, so a wake is never lost and never blocks the sender.
 	wake chan struct{}
 
 	mu            sync.Mutex
@@ -89,7 +83,7 @@ type Supervisor struct {
 	subs          []subscription
 }
 
-// New builds a Supervisor. It does not connect; Run does.
+// New does not connect; Run does.
 func New(opts Options) *Supervisor {
 	s := &Supervisor{
 		log:          opts.Log,
@@ -122,11 +116,10 @@ func New(opts Options) *Supervisor {
 	return s
 }
 
-// Name identifies the supervisor in sensor logging.
 func (s *Supervisor) Name() string { return "platform" }
 
-// Run connects and keeps reconnecting until ctx is cancelled. It returns nil on
-// cancellation: a supervisor that gives up is a bug, so there is no other exit.
+// Run reconnects until ctx is cancelled, and returns nil only then: a
+// supervisor that gives up is a bug.
 func (s *Supervisor) Run(ctx context.Context) error {
 	defer s.dropConn()
 	for ctx.Err() == nil {
@@ -162,8 +155,8 @@ func (s *Supervisor) Run(ctx context.Context) error {
 }
 
 // monitor pings until the connection dies, the credential changes, or ctx ends.
-// Ping is the health check because the client has no closed-channel to select
-// on, and a silent subscription is otherwise indistinguishable from a quiet one.
+// Ping is the health check because a silent subscription is otherwise
+// indistinguishable from a quiet one.
 func (s *Supervisor) monitor(ctx context.Context) {
 	t := time.NewTicker(s.pingInterval)
 	defer t.Stop()
@@ -198,9 +191,8 @@ func (s *Supervisor) connect(ctx context.Context, cfg Config) (Conn, Mechanism, 
 
 	conn, err := s.dial(dialCtx, cfg.URI(), &truenas.Options{
 		InsecureSkipVerify: cfg.TLSSkipVerify,
-		// Never true. middlewared rejects private methods for uid 33 — every
-		// call through nginx, which is this whole path — and asking for them
-		// anyway would be a session that could call one the day that changes.
+		// Never true: this is what makes middlewared refuse a private method
+		// on the session before it runs.
 		PrivateMethods: false,
 		Logger:         s.log,
 	})
@@ -224,16 +216,12 @@ func (s *Supervisor) connect(ctx context.Context, cfg Config) (Conn, Mechanism, 
 			conn.Close()
 			return nil, "", nil, err
 		}
-		// A server that will not enumerate its own methods is still usable:
-		// every capability stays unknown and calls correct it one at a time.
+		// Still usable: capabilities stay unknown and calls correct them.
 		s.log.Debug("platform: capability detection unavailable", "err", err)
 	}
 	return conn, mech, caps, nil
 }
 
-// negotiate picks the API-key mechanism. SCRAM arrives in 26.0, so across the
-// current support window auto lands on PLAIN; the choice is reported in Status
-// rather than being made silently.
 func (s *Supervisor) negotiate(ctx context.Context, conn Conn, cfg Config) (Mechanism, error) {
 	if cfg.Mechanism == MechSCRAM || cfg.Mechanism == MechPlain {
 		return cfg.Mechanism, nil
@@ -243,8 +231,7 @@ func (s *Supervisor) negotiate(ctx context.Context, conn Conn, cfg Config) (Mech
 		if transportShape(err) {
 			return "", fmt.Errorf("%w: auth.mechanism_choices: %w", ErrUnreachable, err)
 		}
-		// Servers before 26.0 have no such method, and 25.04.2–25.10.2 carry a
-		// backend bug that fails the unauthenticated call. Both mean no SCRAM.
+		// Absent before 26.0, and broken by a backend bug on 25.04.2–25.10.2.
 		return MechPlain, nil
 	}
 	var choices []string
@@ -259,28 +246,19 @@ func (s *Supervisor) login(conn Conn, cfg Config, mech Mechanism) error {
 	if mech == MechPlain {
 		opts.Mechanism = truenas.AuthMechPlain
 	} else {
-		// Channel binding hashes the server's TLS certificate; a ws:// endpoint
-		// has none to bind to.
 		opts.DisableChannelBinding = !cfg.TLS()
 	}
 	if err := conn.LoginWithAPIKey(cfg.Username, cfg.Key.Reveal(), opts); err != nil {
 		if transportShape(err) {
 			return fmt.Errorf("%w: login: %w", ErrUnreachable, err)
 		}
-		// middlewared answered and refused: a wrong or expired key, a user
-		// without API access, or a mechanism it will not do. All of them are
-		// fixed by supplying a different credential, never by retrying.
 		return fmt.Errorf("%w: %s", ErrAuth, scrub(err.Error(), cfg.Key))
 	}
 	return nil
 }
 
-// Call invokes an allowlisted read method and decodes its result into out,
-// which may be nil to discard it.
-//
-// It never blocks on the connection: with none, it fails immediately with the
-// sentinel naming why. That is what keeps a restarting middlewared off the wake
-// path's critical section.
+// Call decodes into out, which may be nil. It never blocks on the connection —
+// that is what keeps a restarting middlewared off the wake path.
 func (s *Supervisor) Call(ctx context.Context, method string, out any, params ...any) error {
 	if !Allowed(method) {
 		return fmt.Errorf("%w: %s", ErrNotAllowed, method)
@@ -307,13 +285,9 @@ func (s *Supervisor) Call(ctx context.Context, method string, out any, params ..
 	return nil
 }
 
-// Subscribe registers a collection subscription for the supervisor's lifetime
-// and re-establishes it on every reconnect.
-//
-// seed runs before each subscribe and may be nil. It exists because a
-// subscription only carries what happens next: core.get_jobs does not replay
-// jobs that were already running, so a reconnect that only re-subscribes
-// silently loses everything that spanned the gap.
+// Subscribe re-establishes on every reconnect. seed runs before each subscribe
+// and may be nil; it exists because core.get_jobs does not replay jobs already
+// running, so re-subscribing alone loses everything that spanned the gap.
 func (s *Supervisor) Subscribe(ctx context.Context, name string, seed func(context.Context) error, cb truenas.EventCallback) error {
 	if !Allowed(name) {
 		return fmt.Errorf("%w: %s", ErrNotAllowed, name)
@@ -356,9 +330,8 @@ func (s *Supervisor) activate(ctx context.Context, conn Conn, sub subscription) 
 	return nil
 }
 
-// SetCredential replaces the configuration at runtime and reconnects with it,
-// so a key issued from core's setup page (#243) applies without a restart. An
-// entirely empty Config clears the credential; a partly filled one is rejected.
+// SetCredential reconnects with the new configuration, so a key from setup
+// (#243) applies without a restart. An empty Config clears the credential.
 func (s *Supervisor) SetCredential(cfg Config) error {
 	if !cfg.Empty() {
 		if err := cfg.Validate(); err != nil {
@@ -382,8 +355,6 @@ func (s *Supervisor) SetCredential(cfg Config) error {
 	return nil
 }
 
-// Status reports what the probe can currently do with the platform API. Safe to
-// serve: it is built only from fields that cannot hold the key.
 func (s *Supervisor) Status() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -401,7 +372,6 @@ func (s *Supervisor) Status() Status {
 	}
 }
 
-// Capability reports what is known about one method on the connected server.
 func (s *Supervisor) Capability(method string) Capability {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -423,8 +393,8 @@ func (s *Supervisor) current() Conn {
 	return s.conn
 }
 
-// ready returns the live connection or the reason there is none, taking only a
-// mutex to do it.
+// ready returns the connection or the reason there is none, taking only a mutex
+// to do it.
 func (s *Supervisor) ready() (Conn, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -455,8 +425,7 @@ func (s *Supervisor) setUnconfigured(err error) {
 		s.lastErr = ""
 		return
 	}
-	// Half a credential is a misconfiguration, not the pre-setup state: say
-	// which field is missing rather than looking like nothing was ever entered.
+	// Half a credential is a misconfiguration, not the pre-setup state.
 	s.lastErr = scrub(err.Error(), s.cfg.Key)
 }
 
@@ -506,8 +475,7 @@ func (s *Supervisor) recordFailure(cfg Config, err error) time.Duration {
 	} else {
 		s.state = StateUnreachable
 	}
-	// The first failure is news; the ones after it are the same news on a
-	// timer, and the loop retries forever.
+	// The first failure is news; the rest are the same news on a timer.
 	if s.attempts == 1 {
 		s.log.Warn("platform: connection failed", "config", cfg, "err", s.lastErr)
 	} else {
@@ -516,9 +484,9 @@ func (s *Supervisor) recordFailure(cfg Config, err error) time.Duration {
 	return s.backoffLocked()
 }
 
-// backoffLocked doubles from minBackoff up to maxBackoff. A rejected credential
-// goes straight to the cap: the remedy is a different key, not another attempt,
-// and SetCredential kicks the loop the moment one arrives.
+// backoffLocked doubles up to maxBackoff. A rejected credential goes straight
+// to the cap: the remedy is a different key, and SetCredential kicks the loop
+// the moment one arrives.
 func (s *Supervisor) backoffLocked() time.Duration {
 	if s.state == StateUnauthenticated {
 		return s.maxBackoff
@@ -538,8 +506,8 @@ func (s *Supervisor) recordDrop(err error) {
 	s.log.Info("platform: connection lost, reconnecting", "err", err)
 }
 
-// observe updates what a call outcome proves about the server, and hands a dead
-// connection back to Run rather than waiting for the next ping to find it.
+// observe records what a call outcome proves, and hands a dead connection back
+// to Run rather than waiting for the next ping to find it.
 func (s *Supervisor) observe(method string, err error) {
 	if unsupportedMethod(err) {
 		s.setCapability(method, CapUnavailable)
@@ -567,7 +535,7 @@ func (s *Supervisor) kick() {
 	}
 }
 
-// sleep waits for d, a wake, or cancellation. False means ctx ended.
+// sleep returns false if ctx ended.
 func (s *Supervisor) sleep(ctx context.Context, d time.Duration) bool {
 	t := time.NewTimer(d)
 	defer t.Stop()

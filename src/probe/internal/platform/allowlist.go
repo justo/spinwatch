@@ -5,32 +5,19 @@ import (
 	"strings"
 )
 
-// Method is one permitted middleware call.
-//
-// Role is the READONLY_ADMIN role that grants it, and it is the reviewable
-// invariant, not decoration: READONLY_ADMIN is defined as every role ending in
-// `_READ`, and CRUDService derives `.query`'s role from role_prefix as `_READ`,
-// so an entry whose role is neither `no_authz_required` nor `*_READ` is either
-// outside the credential's reach or capable of mutating. allowlist_test.go
-// fails the build on one. Roles are cited on #242.
+// Role is the reviewable invariant, not decoration: READONLY_ADMIN is every
+// role ending in _READ, so anything else here is outside the credential's reach
+// or can mutate. allowlist_test.go fails the build on one. Cited on #242.
 type Method struct {
 	Name string `json:"name"`
 	Role string `json:"role"`
 	Why  string `json:"why"`
 }
 
-// roleUnauthenticated marks a method middlewared serves with no authorization
-// check at all.
 const roleUnauthenticated = "no_authz_required"
 
-// allowlist is every method the probe may call. Adding one is a deliberate,
-// reviewed act: the credential already makes mutation impossible, so this
-// exists to document intent and to catch a mis-scoped key being exercised.
-//
-// Nothing private is here, and nothing private can be: Connect sends
-// core.set_options with private_methods false. The one private method the epic
-// once wanted, smb.status, is why #239 shells out to the host smbstatus binary
-// instead.
+// The credential already makes mutation impossible; this catches a mis-scoped
+// key being exercised, and makes the permitted set reviewable in one place.
 var allowlist = []Method{
 	{"auth.mechanism_choices", roleUnauthenticated, "negotiate the API-key mechanism before login"},
 	{"core.get_methods", roleUnauthenticated, "capability detection at connect"},
@@ -53,13 +40,12 @@ var allowedNames = func() map[string]Method {
 	return m
 }()
 
-// Allowed reports whether name may be called.
 func Allowed(name string) bool {
 	_, ok := allowedNames[name]
 	return ok
 }
 
-// Methods returns the allowlist, sorted by name.
+// Methods returns the allowlist sorted by name.
 func Methods() []Method {
 	out := slices.Clone(allowlist)
 	slices.SortFunc(out, func(a, b Method) int { return strings.Compare(a.Name, b.Name) })

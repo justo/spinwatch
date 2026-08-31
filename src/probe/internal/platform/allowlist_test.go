@@ -9,11 +9,8 @@ import (
 	truenas "github.com/truenas/api-client-go"
 )
 
-// Every allowlisted method must be reachable by READONLY_ADMIN, which is
-// defined as every role ending in _READ. A role that is neither that nor
-// no_authz_required is either outside the credential's reach or capable of
-// mutating — and a private method has no public role at all, so this is also
-// where a private one would fail.
+// READONLY_ADMIN is every role ending in _READ; a private method has no public
+// role at all, so this is where one would fail too.
 func TestAllowlistRolesAreReadOnly(t *testing.T) {
 	for _, m := range Methods() {
 		if m.Role == roleUnauthenticated {
@@ -27,9 +24,7 @@ func TestAllowlistRolesAreReadOnly(t *testing.T) {
 }
 
 func TestAllowlistHasNoMutatingMethods(t *testing.T) {
-	// CRUDService derives .query's role as _READ and READ_RESOURCE_BLACKLIST
-	// excludes the mutators, so these can never be granted — but a
-	// copy-pasted entry should fail the build here rather than at runtime.
+	// Unreachable by the credential anyway; this catches a copy-pasted entry.
 	mutators := []string{".create", ".update", ".delete", ".set_", ".do_", ".start", ".stop", ".restart"}
 	for _, m := range Methods() {
 		for _, verb := range mutators {
@@ -64,8 +59,6 @@ func TestCallRefusesMethodsOffTheAllowlist(t *testing.T) {
 	err := s.Call(context.Background(), "user.create", nil)
 	assertIs(t, err, ErrNotAllowed)
 
-	// Refused before the connection is consulted: an unconfigured supervisor
-	// must still reject the method rather than report itself unreachable.
 	if strings.Contains(err.Error(), "unreachable") {
 		t.Fatalf("allowlist must be checked before the connection: %v", err)
 	}
@@ -77,10 +70,8 @@ func TestSubscribeRefusesCollectionsOffTheAllowlist(t *testing.T) {
 	assertIs(t, err, ErrNotAllowed)
 }
 
-// The structural guarantee behind "no private methods": the session declares
-// private_methods false, so middlewared refuses one before it runs. If this
-// ever flips, an allowlist review is no longer the only thing standing between
-// the probe and a private call.
+// The structural half of "no private methods": middlewared refuses one on a
+// session that declared private_methods false.
 func TestConnectNeverRequestsPrivateMethods(t *testing.T) {
 	var got *truenas.Options
 	conn := &fakeConn{}
@@ -99,8 +90,7 @@ func TestConnectNeverRequestsPrivateMethods(t *testing.T) {
 	}
 }
 
-// core.get_methods returns public methods only unless it is passed "ALL". A
-// private method could only enter the capability map through that argument.
+// "ALL" is the only way a private method could enter the capability map.
 func TestCapabilityDetectionNeverAsksForPrivateMethods(t *testing.T) {
 	conn := &fakeConn{
 		call: func(ctx context.Context, method string, params ...any) (json.RawMessage, error) {
