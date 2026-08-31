@@ -37,6 +37,26 @@ services:
       API_KEY: ${API_KEY:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_DIR: /var/log/spinwatch
+      # TrueNAS platform API (#230/#242). Normally installed from SpinWatch's
+      # setup page rather than here; with none set the transport reports
+      # "disabled" and everything else keeps working. PLATFORM_API_USER is the
+      # TrueNAS user the key belongs to, scoped to READONLY_ADMIN.
+      #
+      # All three are left empty rather than defaulting the host: a partly
+      # filled credential is reported as a misconfiguration naming the missing
+      # field, so defaulting one of them would put every unconfigured install
+      # in that state instead of the clean pre-setup one. Set it to
+      # host.docker.internal, which extra_hosts below pins.
+      PLATFORM_HOST: ${PLATFORM_HOST:-}
+      PLATFORM_API_USER: ${PLATFORM_API_USER:-}
+      PLATFORM_API_KEY: ${PLATFORM_API_KEY:-}
+      # TrueNAS ships a self-signed certificate.
+      PLATFORM_TLS_SKIP_VERIFY: ${PLATFORM_TLS_SKIP_VERIFY:-true}
+    # host-gateway is how the container reaches middlewared on the NAS itself.
+    # It is a first-class catalog library call (add_extra_host) and the path
+    # #44 depends on: catalog apps cannot mount middlewared's Unix socket.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
 
   core:

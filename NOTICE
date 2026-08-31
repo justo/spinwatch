@@ -9,7 +9,7 @@ version. See the LICENSE file for the full text.
 SPDX-License-Identifier: GPL-3.0-or-later
 
 ================================================================================
-Third-party data and attributions
+Third-party code, data and attributions
 ================================================================================
 
 smartmontools
@@ -20,3 +20,17 @@ SpinWatch uses the smartmontools drive database (`drivedb.h`).
     Copyright (C) 2002-2024 the smartmontools authors
     Licensed under the GNU General Public License, version 2 or later
     (GPL-2.0-or-later).
+
+truenas/api-client-go
+---------------------
+The probe links the TrueNAS middleware API client to talk to `middlewared`
+(#230).
+
+    truenas/api-client-go — https://github.com/truenas/api-client-go
+    Copyright (C) iXsystems, Inc.
+    Licensed under the GNU Lesser General Public License, version 3 or later
+    (LGPL-3.0-or-later).
+
+Linked along with it: `gorilla/websocket` (BSD-2-Clause), `google/uuid`
+(BSD-3-Clause), `xdg-go/stringprep` (Apache-2.0) and `golang.org/x/text`
+(BSD-3-Clause).

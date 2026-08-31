@@ -174,7 +174,17 @@ goes stale.
   murky one.
 
 The long entries in the `## Key files` tables of the sub-directory CLAUDE.md
-files are the deliberate exception — that is where the depth lives.
+files are the deliberate exception — that is where the depth lives. A package
+doc is not: keep it to a few lines and point at the table row.
+
+**This rule is enforced, because stating it was not enough.**
+`.claude/hooks/comment-block-notice.sh` runs after every Write/Edit and flags
+comment blocks of four or more lines in `.go`/`.ts`/`.tsx` files under `src/`.
+It inspects only the text of that edit, never the whole file — the existing
+tree runs 25–53% comments, and a file-level check would fire on every legacy
+file touched until it was tuned out. It is read-only: it cannot block or alter
+a write, it only says so. Trim the block, or move the depth into the `Key
+files` table.
 
 ## Guidelines
 
