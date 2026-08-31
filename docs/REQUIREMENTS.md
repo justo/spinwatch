@@ -25,6 +25,10 @@ Two containers, one shared Unix socket volume:
 └─────────────────────────────────────────────────┘
 ```
 
+### Delivery
+
+SpinWatch is built to ship as a **TrueNAS community catalog app**. The Custom App install stays supported for development and local deploys, but it is the secondary path: a change that would prevent catalog submission is not viable, and an alternative has to be found. Catalog apps render through `truenas/apps`' template library, which validates mounts, capabilities, devices, PID mode and network mode. `/mnt` and `/` cannot be mounted at all — only paths beneath them — which is why watch paths are per-pool rather than one `/mnt` bind mount (#249).
+
 ---
 
 ## Functional Requirements
@@ -202,6 +206,14 @@ When a core dependency fails preflight the probe boots without running discovery
 ```
 
 `/health`, `/info`, `/metrics`, `/diagnostics` and `/loglevel` keep serving — they are exactly what an operator needs when the probe is broken. The alternative to a 503 is worse than useless: with the sensors stopped, every one of those endpoints would return a well-formed *empty* result that no caller can distinguish from a NAS whose drives are all asleep and behaving.
+
+### Supported TrueNAS releases
+
+SpinWatch supports the **current TrueNAS stable train and the one before it** — today 25.10 (target) and 25.04, with 26.0 designed in ahead of its release.
+
+Support is never established by reading a release string. Capability is detected — a method is called and "method not found" handled as absence, or the capability set read once at connect — and what is detected is surfaced on `/info` and `/diagnostics`. The version floors below are the exception: they cover host binaries whose absence is *silent* rather than loud.
+
+`docs/PLATFORM-SUPPORT.md` is the policy in full.
 
 ### Minimum supported host versions
 
