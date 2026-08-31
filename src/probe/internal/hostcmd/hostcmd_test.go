@@ -300,15 +300,15 @@ func TestDeviceValidation(t *testing.T) {
 func TestPoolValidation(t *testing.T) {
 	valid := []string{"tank", "pool2", "a", "my-pool.2:x", "My_Pool"}
 	for _, p := range valid {
-		if err := validPool(p); err != nil {
-			t.Errorf("validPool(%q) = %v, want nil", p, err)
+		if err := validatePool(p); err != nil {
+			t.Errorf("validatePool(%q) = %v, want nil", p, err)
 		}
 	}
 
 	invalid := []string{"", "-flag", "--flag", "2pool", "tank pool", "tank/dataset", "tank\n", "$(rm)"}
 	for _, p := range invalid {
-		if err := validPool(p); err == nil {
-			t.Errorf("validPool(%q) = nil, want error", p)
+		if err := validatePool(p); err == nil {
+			t.Errorf("validatePool(%q) = nil, want error", p)
 		}
 	}
 
