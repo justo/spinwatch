@@ -2,10 +2,15 @@
 
 ```bash
 bun run vitest run
-bun run dev      # proxies /api to localhost:3000
-bun run build    # → dist/
-bun run test:e2e         # Playwright preview-gallery checks (real Chromium)
+bun run dev        # proxies /api to localhost:3000
+bun run typecheck  # tsc -b across app, node, tests and e2e
+bun run build      # → dist/
+bun run test:e2e   # Playwright preview-gallery checks (real Chromium)
 ```
+
+`tsconfig.json` is solution-style (`files: []`), so **`tsc -p src/core/ui` checks
+nothing and exits 0** no matter what is broken. Only `tsc -b` — what `typecheck`
+and `build` run — checks the four real projects (`app`·`node`·`test`·`e2e`).
 
 ## Testing
 

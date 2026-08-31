@@ -8,6 +8,7 @@
 		"dev": "vite",
 		"build": "tsc -b && vite build",
 		"build:dev": "tsc -b && vite build --mode development --minify false --sourcemap",
+		"typecheck": "tsc -b",
 		"lint": "eslint .",
 		"preview": "vite preview",
 		"test:e2e": "playwright test"

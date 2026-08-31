@@ -19,7 +19,6 @@ function makeStore() {
 }
 
 const minimalDisk = (overrides: Partial<Disk> & { id: number }): Disk => ({
-	id: 0,
 	device: '/dev/sda',
 	label: null,
 	pool: null,
