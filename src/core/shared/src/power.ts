@@ -1,0 +1,76 @@
+// Power states, and the registry the UI renders them from.
+
+// Raw power state strings as reported by smartctl (ATA CHECK POWER MODE, opcode 0xE5).
+// 'ACTIVE OR IDLE' is normalised to 'ACTIVE' before any lookup — it does not appear here.
+export type RawPowerState =
+	| 'ACTIVE'
+	| 'IDLE'
+	| 'IDLE_A'
+	| 'IDLE_B'
+	| 'IDLE_C'
+	| 'STANDBY'
+	| 'STANDBY_Y'
+	| 'STANDBY_Z'
+	| 'SLEEP'
+	// The probe could not determine a power mode (#204/#211/#212). A raw state
+	// like any other so it flows through the pipeline unchanged, but it is a
+	// statement about our knowledge, not about the drive.
+	| 'UNREADABLE'
+	| 'UNKNOWN';
+
+// A drive's power band, as the UI speaks about it:
+//   spinning   = full RPM (ACTIVE / IDLE_A / IDLE_B)
+//   low_power  = reduced RPM (IDLE_C — EPC drives only)
+//   sleep      = spun down (any STANDBY / SLEEP variant)
+//
+// `unreadable` is not a power level. It is the honest answer when the probe
+// could not determine one, and exists so "we don't know" never has to be
+// reported as a level we do know (#204).
+export type Tier = 'spinning' | 'low_power' | 'sleep' | 'unreadable';
+
+export type PowerMgmt = 'apm' | 'epc' | 'both' | 'unknown';
+
+// Power states are registry-driven so the set can grow as the probe distinguishes
+// finer levels — code treats a state as an opaque key, never a closed union.
+export type TimelinePowerState = string; // a POWER_STATES key
+
+export interface PowerStateDef {
+	key: string; // stable identifier, e.g. 'active'
+	label: string; // legend/UI text, e.g. 'ACTIVE'
+	brief?: string; // tooltip detail, e.g. 'spun up · active I/O'
+	order: number; // activity rank (higher = more active); drives pool aggregation + legend order
+	asleep?: boolean; // counts toward the "asleep %" stat
+}
+
+// Seed set — what we can distinguish today. Add an entry (plus a palette colour
+// in the frontend) to surface a new level; bands/lanes/tracks/stats need no change.
+export const POWER_STATES: PowerStateDef[] = [
+	{ key: 'active', label: 'ACTIVE', brief: 'spun up · active I/O', order: 4 },
+	{ key: 'idle', label: 'IDLE', brief: 'spinning · no I/O', order: 3 },
+	{ key: 'standby', label: 'STANDBY', brief: 'heads parked · reduced power', order: 2, asleep: true },
+	{ key: 'sleep', label: 'SLEEP', brief: 'spun down', order: 1, asleep: true },
+	// Present, but its power state could not be read (#204/#211/#212): the
+	// device would not open, answered without a power mode, or the query timed
+	// out. Distinct from `unknown` — that one means SpinWatch was not watching,
+	// this one means it was watching and the drive would not say.
+	//
+	// `asleep` is deliberately absent: an unreadable drive is not known to be
+	// asleep *or* awake, and either claim would be the guess this state exists
+	// to stop making.
+	{ key: 'unreadable', label: 'UNREADABLE', brief: 'drive present · state could not be read', order: 0 },
+	{ key: 'unknown', label: 'NO DATA', brief: 'monitoring agent offline', order: 0 },
+];
+
+export const POWER_STATE_BY_KEY: Record<string, PowerStateDef> = Object.fromEntries(POWER_STATES.map(s => [s.key, s]));
+
+export const UNKNOWN_STATE = 'unknown'; // the uncovered / no-data fallback key
+
+export const UNREADABLE_STATE = 'unreadable'; // present, but state could not be read
+
+// isUnreadable reports whether a state means "we could not tell".
+//
+// Callers use this wherever a positive claim would otherwise be made from a
+// non-observation: firing a wake, counting asleep time, or colouring a band.
+export function isUnreadable(state: string | null | undefined): boolean {
+	return (state ?? '').toLowerCase() === UNREADABLE_STATE;
+}
