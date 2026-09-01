@@ -184,6 +184,6 @@ describe('an already-configured credential', () => {
 
 		fireEvent.click(screen.getByText('Confirm'));
 		await waitFor(() => expect(deletePlatformCredential).toHaveBeenCalled());
-		expect(await screen.findByText(/keeps the one it holds until it restarts/)).toBeInTheDocument();
+		expect(await screen.findByText(/told to stop using it/)).toBeInTheDocument();
 	});
 });

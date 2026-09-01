@@ -159,6 +159,29 @@ describe('DELETE /platform/credential', () => {
 		expect(getPlatformCredential(db)).toBeNull();
 	});
 
+	test('clears the probe too, rather than leaving it on a key the operator forgot', async () => {
+		const { app, pushes } = makeApp();
+		await app.fetch(put(VALID));
+		expect(pushes).toHaveLength(1);
+
+		await app.fetch(new Request('http://x/api/platform/credential', { method: 'DELETE' }));
+
+		// An all-empty credential is the probe's documented clear; dropping only
+		// core's copy would leave the probe authenticating with the old key.
+		expect(pushes).toHaveLength(2);
+		expect(pushes[1]).toMatchObject({ host: '', username: '', api_key: '' });
+	});
+
+	test('reports a probe that would not take the clear', async () => {
+		const { app, db } = makeApp({ probe: 'failing' });
+		savePlatformCredential(db, { host: 'mynas', username: 'admin', apiKey: KEY });
+
+		const res = await app.fetch(new Request('http://x/api/platform/credential', { method: 'DELETE' }));
+
+		expect(await res.json()).toMatchObject({ ok: true, delivered: false });
+		expect(getPlatformCredential(db)).toBeNull();
+	});
+
 	test('404s when there is nothing to forget', async () => {
 		const { app } = makeApp();
 

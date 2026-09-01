@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
-import type { ProbeClient } from '../../poller/probe-client';
+import type { ProbeClient, ProbePlatformCredential } from '../../poller/probe-client';
 import { getPlatformStatus } from '../../db/queries/platform';
 import {
 	savePlatformCredential,
@@ -52,31 +52,41 @@ export function platformRoutes(db: Database, probe?: ProbeClient | null) {
 		return c.json({ ok: true, credential, ...delivery });
 	});
 
-	// Stops the replay. The probe keeps the key it already holds until it
-	// restarts — it has no route to unset one.
-	app.delete('/platform/credential', c => {
+	// Forgetting has to reach the probe too: dropping only core's copy would
+	// leave the probe authenticating with a key the operator believes is gone.
+	// An all-empty credential is the probe's documented clear.
+	app.delete('/platform/credential', async c => {
 		if (!deletePlatformCredential(db)) return c.json({ error: 'no platform credential is stored' }, 404);
-		return c.json({ ok: true });
+		const cleared = await clearOnProbe(probe);
+		return c.json({ ok: true, ...cleared });
 	});
 
 	return app;
 }
 
-async function deliver(
-	db: Database,
-	probe?: ProbeClient | null,
-): Promise<{ delivered: boolean; probe_error?: string }> {
+type Delivery = { delivered: boolean; probe_error?: string };
+
+async function deliver(db: Database, probe?: ProbeClient | null): Promise<Delivery> {
 	if (!probe) return { delivered: false, probe_error: 'no probe is configured' };
 	const stored = getPlatformCredential(db);
 	if (!stored) return { delivered: false, probe_error: 'the credential was removed before it could be installed' };
+	return push(probe, {
+		host: stored.host,
+		username: stored.username,
+		api_key: stored.apiKey,
+		tls_skip_verify: stored.tlsSkipVerify,
+		auth_mechanism: stored.mechanism,
+	});
+}
+
+async function clearOnProbe(probe?: ProbeClient | null): Promise<Delivery> {
+	if (!probe) return { delivered: false, probe_error: 'no probe is configured' };
+	return push(probe, { host: '', username: '', api_key: '', tls_skip_verify: true, auth_mechanism: 'auto' });
+}
+
+async function push(probe: ProbeClient, body: ProbePlatformCredential): Promise<Delivery> {
 	try {
-		await probe.putPlatformCredential({
-			host: stored.host,
-			username: stored.username,
-			api_key: stored.apiKey,
-			tls_skip_verify: stored.tlsSkipVerify,
-			auth_mechanism: stored.mechanism,
-		});
+		await probe.putPlatformCredential(body);
 		return { delivered: true };
 	} catch (e) {
 		return { delivered: false, probe_error: e instanceof Error ? e.message : String(e) };

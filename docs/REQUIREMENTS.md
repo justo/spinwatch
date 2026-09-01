@@ -279,6 +279,9 @@ Base path `/api/`. Exposed on host port (default 7070).
 | PATCH | `/api/config/devices/:id` | Update disk label |
 | POST | `/api/control/sleep/:diskId` | Force a disk into standby via probe |
 | GET | `/api/stream` | SSE — `state` and `wake` events |
+| GET | `/api/platform` | TrueNAS credential shape + the probe's platform verdict. Never carries the API key (#242) |
+| PUT | `/api/platform/credential` | Store the TrueNAS API key and install it on the probe. Write-only; `delivered: false` means stored but not yet taken by the probe, which the poll loop retries |
+| DELETE | `/api/platform/credential` | Forget the stored credential, and clear it on the probe with an all-empty `PUT` |
 
 ---
 

@@ -124,9 +124,8 @@ export function savePlatformCredential(db: Database, input: PlatformCredentialIn
 	return info;
 }
 
-// Forgets the credential. The probe keeps the key it already holds — there is
-// no "unset" on its side — so this stops the replay rather than disconnecting
-// the transport; a probe restart is what actually clears it.
+// Forgets core's copy only. Clearing the probe's is the route's job — see
+// clearOnProbe in routes/api/platform.ts.
 export function deletePlatformCredential(db: Database): boolean {
 	return db.prepare('DELETE FROM platform_credential WHERE id = 1').run().changes > 0;
 }

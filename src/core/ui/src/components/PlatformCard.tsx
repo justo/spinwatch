@@ -99,7 +99,7 @@ export function PlatformCard() {
 		try {
 			await api.deletePlatformCredential();
 			setForm(EMPTY_FORM);
-			setNotice('Key forgotten. The probe keeps the one it holds until it restarts.');
+			setNotice('Key forgotten, and the probe told to stop using it.');
 			load();
 		} catch (e) {
 			setError(e instanceof Error ? e.message : 'Failed to forget the key');

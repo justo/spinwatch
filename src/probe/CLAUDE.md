@@ -37,7 +37,7 @@ go build ./cmd
 | `API_KEY` | — | Required on TCP port (Bearer / X-API-Key); /health exempt |
 | `PLATFORM_HOST` | — | TrueNAS middleware host — a bare host (`host.docker.internal`, via compose `extra_hosts: host-gateway`) or a full `ws://`/`wss://` URI. Never `127.0.0.1:6000`: present on 25.04/25.10, removed in 26.0 |
 | `PLATFORM_API_USER` | — | TrueNAS user the API key belongs to. Required — both auth mechanisms name the user |
-| `PLATFORM_API_KEY` | — | API key scoped to `READONLY_ADMIN` (#242). Normally installed via `PUT /platform/credential` instead. All three unset = `disabled`, not an error; a partial set is a misconfiguration and says which field is missing |
+| `PLATFORM_API_KEY` | — | API key scoped to `READONLY_ADMIN` (#242). Normally installed via `PUT /platform/credential` instead — core stores the key and replays it on every reconnect, so a credential saved in core's UI overrides whatever this gave the probe at startup. All three unset = `disabled`, not an error; a partial set is a misconfiguration and says which field is missing |
 | `PLATFORM_TLS_SKIP_VERIFY` | `true` | TrueNAS ships a self-signed certificate |
 | `PLATFORM_AUTH_MECH` | `auto` | `auto` \| `scram` \| `plain`. `auto` uses SCRAM where advertised (26.0+) and PLAIN otherwise; no pinned value works across the whole window. Pin `scram` only when `PLATFORM_HOST` is a remote NAS rather than this one |
 | `LOG_LEVEL` | `info` | Initial level only; change at runtime via `POST /loglevel?level=…`. Set `debug` for per-event detail |
