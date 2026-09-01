@@ -18,9 +18,11 @@ export type PlatformCredential = {
 	apiKey: string;
 	tlsSkipVerify: boolean;
 	mechanism: AuthMechanism;
-	// Doubles as the revision the pusher compares against — any save moves it,
-	// and the push is what has to happen when it does.
 	updatedAt: number;
+	// Monotonic per save. What the poll loop's pusher compares against —
+	// `updatedAt` cannot, since unixepoch() cannot separate two saves in one
+	// second.
+	revision: number;
 };
 
 // What a read path may return: every field except the key.
@@ -38,7 +40,7 @@ export type PlatformCredentialInput = {
 // the column — it is rendered verbatim in the setup form.
 export class PlatformCredentialError extends Error {}
 
-const SELECT_COLS = 'host, username, api_key, tls_skip_verify, auth_mechanism, updated_at';
+const SELECT_COLS = 'host, username, api_key, tls_skip_verify, auth_mechanism, updated_at, revision';
 
 type Row = {
 	host: string;
@@ -47,6 +49,7 @@ type Row = {
 	tls_skip_verify: number;
 	auth_mechanism: string;
 	updated_at: number;
+	revision: number;
 };
 
 function rowToCredential(row: Row): PlatformCredential {
@@ -60,6 +63,7 @@ function rowToCredential(row: Row): PlatformCredential {
 		// means a downgrade, and refusing to connect is the worse answer.
 		mechanism: isMechanism(row.auth_mechanism) ? row.auth_mechanism : 'auto',
 		updatedAt: row.updated_at,
+		revision: row.revision,
 	};
 }
 
@@ -103,15 +107,16 @@ export function savePlatformCredential(db: Database, input: PlatformCredentialIn
 	const tlsSkipVerify = input.tlsSkipVerify ?? true;
 
 	db.prepare(
-		`INSERT INTO platform_credential (id, host, username, api_key, tls_skip_verify, auth_mechanism, updated_at)
-		 VALUES (1, ?, ?, ?, ?, ?, unixepoch())
+		`INSERT INTO platform_credential (id, host, username, api_key, tls_skip_verify, auth_mechanism, updated_at, revision)
+		 VALUES (1, ?, ?, ?, ?, ?, unixepoch(), 1)
 		 ON CONFLICT(id) DO UPDATE SET
 		   host            = excluded.host,
 		   username        = excluded.username,
 		   api_key         = excluded.api_key,
 		   tls_skip_verify = excluded.tls_skip_verify,
 		   auth_mechanism  = excluded.auth_mechanism,
-		   updated_at      = excluded.updated_at`,
+		   updated_at      = excluded.updated_at,
+		   revision        = platform_credential.revision + 1`,
 	).run(host, username, apiKey, tlsSkipVerify ? 1 : 0, mechanism);
 
 	const info = getPlatformCredentialInfo(db);

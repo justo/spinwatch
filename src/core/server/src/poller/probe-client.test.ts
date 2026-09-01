@@ -1,0 +1,201 @@
+import { describe, test, expect, afterEach } from 'bun:test';
+import { ProbeClient } from './probe-client';
+
+// Against a real HTTP server, not a mocked fetch: the four helpers share one
+// private `request`, so what needs pinning is the wire shape each still sends.
+
+type Seen = { method: string; path: string; body: string; headers: Headers };
+
+let server: ReturnType<typeof Bun.serve> | null = null;
+
+afterEach(() => {
+	server?.stop(true);
+	server = null;
+});
+
+function serve(handler: (req: Request, seen: Seen) => Response | Promise<Response>) {
+	const seen: Seen[] = [];
+	server = Bun.serve({
+		port: 0,
+		async fetch(req) {
+			const url = new URL(req.url);
+			const record: Seen = {
+				method: req.method,
+				path: url.pathname + url.search,
+				body: await req.text(),
+				headers: req.headers,
+			};
+			seen.push(record);
+			return handler(req, record);
+		},
+	});
+	return { url: `http://localhost:${server.port}`, seen };
+}
+
+const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+
+describe('reads', () => {
+	test('parses a JSON object body', async () => {
+		const { url } = serve(() => json({ watch_paths: ['/mnt/tank'], monitored_devices: [] }));
+
+		const info = await new ProbeClient({ tcpUrl: url }).info();
+
+		expect(info.watch_paths).toEqual(['/mnt/tank']);
+	});
+
+	test('normalises a null list to an empty array', async () => {
+		// Go marshals a nil slice as `null`, so every list endpoint can answer null
+		// on a zero-match query — the declared T[] return type would otherwise lie.
+		const { url } = serve(() => json(null));
+
+		expect(await new ProbeClient({ tcpUrl: url }).drives()).toEqual([]);
+	});
+
+	test('tolerates the empty body /health returns', async () => {
+		// A bare 200 with no body since #88. Parsing it as JSON would throw and
+		// turn a healthy probe into an unreachable one.
+		const { url } = serve(() => new Response(null, { status: 200 }));
+
+		expect(new ProbeClient({ tcpUrl: url }).health()).resolves.toBeUndefined();
+	});
+
+	test('sends query parameters, repeating the ones that repeat', async () => {
+		const { url, seen } = serve(() => json([]));
+
+		await new ProbeClient({ tcpUrl: url }).eventsQuery(1700000000, 5, ['/mnt/tank', '/mnt/pool2']);
+
+		expect(seen[0]?.path).toContain('woken_at=1700000000');
+		expect(seen[0]?.path).toContain('paths=%2Fmnt%2Ftank&paths=%2Fmnt%2Fpool2');
+	});
+});
+
+describe('writes', () => {
+	test('sleep is a POST carrying its device as a query parameter', async () => {
+		const { url, seen } = serve(() => new Response(null, { status: 204 }));
+
+		await new ProbeClient({ tcpUrl: url }).sleep('/dev/sdb');
+
+		expect(seen[0]).toMatchObject({ method: 'POST', path: '/sleep?device=%2Fdev%2Fsdb', body: '' });
+	});
+
+	test('the credential is a PUT with a JSON body', async () => {
+		const { url, seen } = serve(() => new Response(null, { status: 204 }));
+
+		await new ProbeClient({ tcpUrl: url }).putPlatformCredential({
+			host: 'mynas',
+			username: 'spinwatch',
+			api_key: '1-secret',
+			tls_skip_verify: true,
+			auth_mechanism: 'auto',
+		});
+
+		expect(seen[0]?.method).toBe('PUT');
+		expect(seen[0]?.headers.get('content-type')).toBe('application/json');
+		expect(JSON.parse(seen[0]!.body)).toEqual({
+			host: 'mynas',
+			username: 'spinwatch',
+			api_key: '1-secret',
+			tls_skip_verify: true,
+			auth_mechanism: 'auto',
+		});
+	});
+
+	test('the key rides in the body, never in the URL', async () => {
+		// A query parameter would land in every access log between here and the
+		// probe.
+		const { url, seen } = serve(() => new Response(null, { status: 204 }));
+
+		await new ProbeClient({ tcpUrl: url }).putPlatformCredential({
+			host: 'mynas',
+			username: 'spinwatch',
+			api_key: '1-secret',
+			tls_skip_verify: true,
+			auth_mechanism: 'auto',
+		});
+
+		expect(seen[0]?.path).toBe('/platform/credential');
+	});
+});
+
+describe('the TCP API key', () => {
+	test('is sent on every method when configured', async () => {
+		const { url, seen } = serve(() => json({ watch_paths: [], monitored_devices: [] }));
+		const probe = new ProbeClient({ tcpUrl: url, apiKey: 'probe-token' });
+
+		await probe.info();
+		await probe.health();
+		await probe.sleep('/dev/sdb');
+		await probe.putPlatformCredential({
+			host: 'h',
+			username: 'u',
+			api_key: 'k',
+			tls_skip_verify: true,
+			auth_mechanism: 'auto',
+		});
+
+		expect(seen).toHaveLength(4);
+		for (const req of seen) expect(req.headers.get('x-api-key')).toBe('probe-token');
+	});
+
+	test('is absent when none is configured', async () => {
+		const { url, seen } = serve(() => json({ watch_paths: [], monitored_devices: [] }));
+
+		await new ProbeClient({ tcpUrl: url }).info();
+
+		expect(seen[0]?.headers.get('x-api-key')).toBeNull();
+	});
+});
+
+describe('failures', () => {
+	test('a non-2xx names the endpoint, the status and the probe’s own message', async () => {
+		const { url } = serve(() => new Response('username is required', { status: 400 }));
+
+		expect(
+			new ProbeClient({ tcpUrl: url }).putPlatformCredential({
+				host: 'mynas',
+				username: '',
+				api_key: '1-secret',
+				tls_skip_verify: true,
+				auth_mechanism: 'auto',
+			}),
+		).rejects.toThrow('probe /platform/credential: status 400 — username is required');
+	});
+
+	test('an error carries the response, never the request that carried the key', async () => {
+		const { url } = serve(() => new Response('this probe has no platform transport', { status: 503 }));
+
+		const err = await new ProbeClient({ tcpUrl: url })
+			.putPlatformCredential({
+				host: 'mynas',
+				username: 'spinwatch',
+				api_key: '1-supersecret',
+				tls_skip_verify: true,
+				auth_mechanism: 'auto',
+			})
+			.catch((e: Error) => e);
+
+		expect(String(err)).not.toContain('1-supersecret');
+	});
+
+	test('a slow endpoint aborts on the client timeout', async () => {
+		const { url } = serve(async () => {
+			await Bun.sleep(200);
+			return json([]);
+		});
+
+		expect(new ProbeClient({ tcpUrl: url, timeoutMs: 20 }).drives()).rejects.toThrow();
+	});
+
+	test("the caller's own signal cancels the request", async () => {
+		const { url } = serve(async () => {
+			await Bun.sleep(200);
+			return json([]);
+		});
+		const ac = new AbortController();
+
+		const pending = new ProbeClient({ tcpUrl: url }).drives(ac.signal);
+		ac.abort();
+
+		expect(pending).rejects.toThrow();
+	});
+});

@@ -702,7 +702,10 @@ export const migrations: Migration[] = [
           api_key         TEXT    NOT NULL,
           tls_skip_verify INTEGER NOT NULL DEFAULT 1,
           auth_mechanism  TEXT    NOT NULL DEFAULT 'auto',
-          updated_at      INTEGER NOT NULL DEFAULT (unixepoch())
+          updated_at      INTEGER NOT NULL DEFAULT (unixepoch()),
+          -- Bumped per save. updated_at cannot serve as the revision the pusher
+          -- compares against: unixepoch() cannot separate two saves in one second.
+          revision        INTEGER NOT NULL DEFAULT 1
         )
       `);
 		},
