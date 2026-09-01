@@ -1,14 +1,12 @@
-// Seed a demo SpinWatch database for local dev, screenshots, and manual QA —
-// no probe/NAS required. Populates two pools of drives with 24h of state
-// history + coverage, a spread of wake events (some attributed), IO sessions for
-// the process track, and a couple of alerts (one raised by the real rule engine,
-// one imperative). Everything here is fictional example data.
+// Seed a demo SpinWatch database for local dev, screenshots and manual QA — no
+// probe or NAS required. Everything here is fictional example data.
 //
-//   DB_PATH=./demo.db bun run scripts/seed-demo.ts    # (from src/core/server)
-//   task server:seed                                      # writes ./demo.db
+//   DB_PATH=./demo.db bun run scripts/seed-demo.ts   # from src/core/server
+//   task server:seed                                 # writes ./demo.db
 //
-// Re-running recreates the target file from scratch. Refuses to touch the
-// production default path.
+// Each fixture below exists to make one edge case visible in QA; the comment on
+// it names which. Re-running recreates the target file from scratch, and it
+// refuses to touch the production default path.
 import { existsSync, rmSync } from 'node:fs';
 import { openDb, registerDisk, insertState, insertWake, raiseAlert, flushIoSessions } from '../src/db/index';
 import type { IoSession } from '../src/db/index';
@@ -42,11 +40,8 @@ const H = 3600;
 // Full daemon coverage across the window so state bars aren't 'nodata'.
 db.prepare('INSERT INTO daemon_sessions (started_at, last_seen_at) VALUES (?, ?)').run(now - 25 * H, now);
 
-// Drives across two pools.
-// `pool: null` is the "Unknown" bucket — a monitored drive we could not associate
-// with a pool (in practice, a DEVICES allowlist entry that didn't resolve; see
-// #189). Seeded so that edge case is visible in QA instead of only on a NAS that
-// happens to be misconfigured.
+// `pool: null` is the "Unknown" bucket — a monitored drive with no pool, in
+// practice a DEVICES allowlist entry that did not resolve (#189).
 const disks: { device: string; label: string; pool: string | null; model: string }[] = [
 	{ device: '/dev/sda', label: 'tank-1', pool: 'tank', model: 'ST16000NM001G' },
 	{ device: '/dev/sdb', label: 'tank-2', pool: 'tank', model: 'ST16000NM001G' },
@@ -56,19 +51,17 @@ const disks: { device: string; label: string; pool: string | null; model: string
 ];
 for (const d of disks) registerDisk(db, { ...d, serial: d.label });
 
-// A stretch where tank-2's power state could not be read (#204): the device
-// would not answer, so the probe recorded UNREADABLE rather than guessing
-// ACTIVE. It must render as its own band — neither spinning nor spun-down, and
-// distinct from the NO DATA hatch that means SpinWatch was not watching.
+// UNREADABLE (#204): the device would not answer, so the probe recorded that
+// rather than guessing ACTIVE. Must render as its own band — neither spinning
+// nor spun-down, and distinct from the NO DATA hatch.
 const unreadableFrom = now - 9 * H;
 for (let t = unreadableFrom; t < unreadableFrom + 4 * H; t += 30 * 60) {
 	insertState(db, '/dev/sdb', 'UNREADABLE', 'unreadable', t);
 }
 
-// One member faulted out of `tank`, so the demo exercises the #209 surfaces:
-// the tinted timeline, the raw-state label, and the drive named in the alert.
-// tank-2 stays ONLINE beside it — a degraded pool must not paint every member
-// as broken, or the one that actually failed stops standing out.
+// One faulted member exercises the #209 surfaces. tank-2 stays ONLINE beside it:
+// a degraded pool must not paint every member as broken, or the one that
+// actually failed stops standing out.
 db.prepare(
 	"UPDATE disks SET vdev_state = 'FAULTED', vdev_note = 'too many errors', vdev_read = 86, vdev_cksum = 23 WHERE label = 'tank-3'",
 ).run();
@@ -97,10 +90,8 @@ db.prepare(`
 	}),
 );
 
-// A finished resilver and a running scrub on `tank`, so the demo shows what
-// #210 exists for: hours of drives spinning with no process behind it. The
-// resilver is closed; the scrub is still going, which is the case that most
-// needs to be visible.
+// What #210 exists for: hours of spinning with no process behind it. The scrub
+// is left running, the case that most needs to be visible.
 db.prepare('INSERT INTO maintenance_spans (pool, kind, started_at, ended_at, last_seen_at) VALUES (?, ?, ?, ?, ?)').run(
 	'tank',
 	'resilver',
@@ -112,10 +103,9 @@ db.prepare(
 	'INSERT INTO maintenance_spans (pool, kind, started_at, ended_at, last_seen_at) VALUES (?, ?, ?, NULL, ?)',
 ).run('tank', 'scrub', now - 3 * H, now);
 
-// The resilver is also what spun the pool up, so the demo exercises the shared
-// lane's whole premise: "woke disk" has to mean the same thing on a maintenance
-// bar as on a process bar. Recorded as the zfs-source attribution the poll loop
-// would have written, which is what queryMaintenanceSpans joins back to.
+// The resilver also spun the pool up, exercising the shared lane's premise that
+// "woke disk" means the same on a maintenance bar as on a process bar. Written
+// as the zfs-source attribution queryMaintenanceSpans joins back to.
 insertWake(db, {
 	device: '/dev/sda',
 	pool: 'tank',
@@ -175,10 +165,9 @@ st('/dev/sde', 'sleep', 'STANDBY_Z', 21);
 st('/dev/sde', 'spinning', 'IDLE_B', 9);
 st('/dev/sde', 'sleep', 'STANDBY_Z', 7.5);
 
-// Captured /proc facts for the two wakers below. An attribution that carries
-// these resolves to an attribution_identities row (#78), which is what makes the
-// Events table and the Wake Causes card open the identity detail panel (#171) —
-// without them both surfaces render, but every waker is an inert label.
+// An attribution carrying these resolves to an attribution_identities row (#78),
+// which is what lets the Events table and Wake Causes card open the detail panel
+// (#171). Without them both surfaces render, but every waker is an inert label.
 const wakerIdentity = (over: Partial<IdentityFields>): IdentityFields => ({
 	rawProcess: '',
 	commandLine: '',

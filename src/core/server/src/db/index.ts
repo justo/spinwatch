@@ -4,8 +4,7 @@ import type { AlertSeverity } from '@spinwatch/shared';
 import { runMigrations } from './migrations';
 import { upsertIdentity, type IdentityFields } from './identities';
 
-// Attribution data for a single process observed touching the pool around a
-// wake event.
+// One process observed touching the pool around a wake event.
 export type WakeAttribution = {
 	process_name: string;
 	pid?: number | null;
@@ -74,7 +73,6 @@ export function registerDisk(
 	return db.transaction(() => {
 		let diskId: number | null = null;
 
-		// 1. Lookup by serial (stable across device-path changes)
 		if (d.serial) {
 			const row = db.prepare('SELECT id FROM disks WHERE serial = ?').get(d.serial) as {
 				id: number;
@@ -82,7 +80,6 @@ export function registerDisk(
 			if (row) diskId = row.id;
 		}
 
-		// 2. Fallback: lookup by current device path via active membership
 		if (diskId === null) {
 			const row = db
 				.prepare('SELECT disk_id FROM pool_memberships WHERE device = ? AND left_at IS NULL')
@@ -90,7 +87,6 @@ export function registerDisk(
 			if (row) diskId = row.disk_id;
 		}
 
-		// 3. New disk — insert it
 		if (diskId === null) {
 			const result = db
 				.prepare('INSERT INTO disks (model, serial, spec_id, label, last_seen_at) VALUES (?, ?, ?, ?, unixepoch())')
@@ -112,7 +108,6 @@ export function registerDisk(
       `).run(d.model ?? null, d.spec_id ?? null, d.label ?? null, diskId);
 		}
 
-		// 4. Manage pool membership
 		const pool = d.pool ?? '';
 		const existing = db
 			.prepare('SELECT id, device, pool FROM pool_memberships WHERE disk_id = ? AND left_at IS NULL')
@@ -139,7 +134,6 @@ export function registerDisk(
 	})();
 }
 
-// getDiskIdByDevice returns the disk_id for the disk currently at the given device path.
 export function getDiskIdByDevice(db: Database, device: string): number | null {
 	const row = db.prepare('SELECT disk_id FROM pool_memberships WHERE device = ? AND left_at IS NULL').get(device) as {
 		disk_id: number;
@@ -164,13 +158,9 @@ export type WakeMember = {
 	device: string;
 };
 
-// insertWake records one pool wake event and its member disks + attributions in
-// a single transaction. Drives on the same pool that woke together in the same
-// poll tick share one event; each contributes a wake_event_disks row. Returns
-// the resolved woken_at and the member disk_ids so the caller can build an SSE
-// event.
-//
-// `device` (single-drive form) is accepted as sugar for `disks: [{ device }]`.
+// One transaction. Drives on the same pool that woke together in the same poll
+// tick share one event, each contributing a wake_event_disks row. `device` is
+// sugar for `disks: [{ device }]`.
 export function insertWake(
 	db: Database,
 	payload: {
@@ -243,9 +233,8 @@ export function insertWake(
 	})();
 }
 
-// ── Daemon coverage sessions ─────────────────────────────────────────────────
-// One row per poll-loop lifetime. Lets the timeline tell apart "drive held a
-// single state for hours" from "the daemon was down" (a real gap). See #61.
+// One coverage session per poll-loop lifetime lets the timeline tell "drive
+// held a single state for hours" apart from "the daemon was down" (#61).
 
 export type DiskStateRow = {
 	id: number;
@@ -263,7 +252,6 @@ export type SessionRow = {
 	effective_end: number; // ended_at ?? last_seen_at — when coverage actually ends
 };
 
-// startSession opens a coverage session and returns its id.
 export function startSession(db: Database): number {
 	const r = db
 		.prepare('INSERT INTO daemon_sessions (started_at, last_seen_at) VALUES (unixepoch(), unixepoch())')
@@ -271,24 +259,20 @@ export function startSession(db: Database): number {
 	return Number(r.lastInsertRowid);
 }
 
-// touchSession bumps last_seen_at; the heartbeat calls this so coverage tracks
-// liveness even when no shutdown is ever observed (hard kill / OOM / power loss).
+// The heartbeat calls this so coverage tracks liveness even when no shutdown is
+// ever observed (hard kill, OOM, power loss).
 export function touchSession(db: Database, id: number): void {
 	db.prepare('UPDATE daemon_sessions SET last_seen_at = unixepoch() WHERE id = ?').run(id);
 }
 
-// endSession stamps a precise ended_at on graceful shutdown.
 export function endSession(db: Database, id: number): void {
 	db.prepare('UPDATE daemon_sessions SET ended_at = unixepoch(), last_seen_at = unixepoch() WHERE id = ?').run(id);
 }
 
-// pruneRetention deletes time-series rows older than `retentionDays`, the
-// data-retention enforcement the schema's `retention_days` setting always
-// implied but nothing acted on (issue #32). disk_states are pruned by
-// recorded_at and wake_events by woken_at; wake_attributions follow their
-// wake_event via ON DELETE CASCADE. Physical disks, pool memberships, and
-// daemon sessions are never touched. retentionDays <= 0 means "keep forever"
-// and prunes nothing. Returns the row counts deleted.
+// Deletes time-series rows older than `retentionDays` (#32): disk_states by
+// recorded_at, wake_events by woken_at, with wake_attributions following via ON
+// DELETE CASCADE. Physical disks, pool memberships and daemon sessions are
+// never touched, and retentionDays <= 0 keeps everything.
 export function pruneRetention(
 	db: Database,
 	retentionDays: number,
@@ -313,11 +297,10 @@ export function pruneRetention(
 	})();
 }
 
-// ── Continuous IO attribution sessions (issue #84) ───────────────────────────
-// An io_session is a ranged interval of IO from one identity
+// An io_session (#84) is a ranged interval of IO from one identity
 // (process_name + container + pool), coalesced across short idle gaps — the
-// wake-independent counterpart to a point-in-time wake event. The sampler loop
-// maintains the live sessions in memory and persists them through these helpers.
+// wake-independent counterpart to a point-in-time wake event. The sampler keeps
+// live sessions in memory and persists them through these helpers.
 
 // IoSession is the live, in-memory + persisted shape of one activity session.
 // `id` is null until the session's first flush, then the assigned rowid so

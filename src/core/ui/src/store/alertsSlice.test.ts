@@ -10,7 +10,6 @@ function makeStore() {
 }
 
 const alert = (overrides: Partial<Alert> & { id: number }): Alert => ({
-	id: 0,
 	key: 'r:x',
 	rule: 'r',
 	severity: 'warn',

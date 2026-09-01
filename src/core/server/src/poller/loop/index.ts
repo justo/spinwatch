@@ -1,0 +1,705 @@
+// Poll loop: runs in-process inside the Bun/Hono web server, talks to the
+// spinwatch-probe over its Unix socket (or TCP), and writes disk state, wake
+// events and attributions straight to SQLite. See the `src/poller/loop.ts` row
+// in src/core/server/CLAUDE.md.
+//
+// Lifecycle: start the alert schedule (independent of probe readiness — #124),
+// wait for the probe, read watch paths from /info, then run the tick, heartbeat
+// and prune schedules until stop() clears them.
+
+import type { Database } from 'bun:sqlite';
+import type { EventStream } from '../../stream';
+import type { ProbeClient, Drive, ProbeInfo } from '../probe-client';
+import { StateTracker, isSleep, type Transition } from '../state-machine';
+import { isUnreadable } from '@spinwatch/shared';
+import { selectPrimary } from '../attribution';
+import { startSampler, readContinuousConfig, type SamplerHandle } from '../sampler';
+import { applyVdevState, vdevReadingsByDisk } from '../vdevState';
+import { recordMaintenance, closeDanglingMaintenance } from '../maintenance';
+import { runAlertRules } from '../alerts/engine';
+import { createAttributionHealth } from '../attribution-health';
+import { matchSpec, resolveTier } from '@spinwatch/hdddb';
+import {
+	registerDisk,
+	insertState,
+	insertWake,
+	raiseAlert,
+	clearAlertsForRule,
+	startSession,
+	touchSession,
+	endSession,
+	pruneRetention,
+	pruneIoSessions,
+	reconcileOpenIoSessions,
+	type WakeAttribution,
+} from '../../db';
+import { upsertConfig } from '../../db/queries/config';
+import { getAlert } from '../../db/queries/alerts';
+import { readConfig, type Config } from './config';
+import { CompatTracker } from './compat';
+import {
+	fetchFileAttributions,
+	fetchZfsAttributions,
+	fetchTxgAttributions,
+	fetchJournalAttributions,
+	type SourceContext,
+} from './attribution-sources';
+import {
+	defaultLogger,
+	errString,
+	poolKeyOf,
+	sleep,
+	unixSeconds,
+	waitForProbe,
+	wakeStreamPayload,
+	type Logger,
+} from './util';
+
+export type { Logger };
+
+// Retention is measured in days, so a finer cadence would only add churn.
+const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1_000;
+
+// A wake transition collected during a tick, before grouping. `pool` is carried
+// so the group can attribute once (attribution is pool-scoped) and record the
+// drive as a member of that pool's wake.
+type WakeMember = { device: string; pool: string | null; diskId: number };
+
+export type PollerOptions = {
+	db: Database;
+	stream: EventStream;
+	probe: ProbeClient;
+	// POLL_INTERVAL_SECONDS env override; 0/undef = use DB config.
+	intervalOverrideSeconds?: number;
+	log?: Logger;
+};
+
+export type PollerHandle = {
+	stop: () => Promise<void>;
+	started: Promise<void>; // resolves once the probe is ready and the first tick completes
+	// Opens a fresh coverage session, abandoning the one this loop was holding.
+	// Called after database maintenance replaces or resets the database: the
+	// cached sessionId refers to a `daemon_sessions` row that a reset has deleted
+	// (the heartbeat then updates nothing, and the timeline shows a permanent
+	// gap) or that an import has replaced with unrelated history (the heartbeat
+	// then drags a months-old session's coverage into the present).
+	renewSession: () => void;
+};
+
+export function startPoller(opts: PollerOptions): PollerHandle {
+	const { db, stream, probe } = opts;
+	const log = opts.log ?? defaultLogger;
+
+	const ac = new AbortController();
+	const tracker = new StateTracker();
+	const compat = new CompatTracker(db, probe, log, ac.signal);
+	// Consecutive-failure counters for the probe's attribution endpoints,
+	// stamped to config for the attribution_failing rule (#124).
+	const attributionHealth = createAttributionHealth(db);
+
+	let pollTimer: ReturnType<typeof setTimeout> | null = null;
+	let pingTimer: ReturnType<typeof setInterval> | null = null;
+	let pruneTimer: ReturnType<typeof setInterval> | null = null;
+	let alertsTimer: ReturnType<typeof setTimeout> | null = null;
+
+	// One-shot guard so an older probe without GET /pools doesn't warn every tick.
+	let poolsFetchWarned = false;
+	let stopped = false;
+	let watchPaths: string[] = [];
+	let mountTable: Record<string, string> = {};
+	let sampler: SamplerHandle | null = null;
+
+	// Pools abandoned after a topology change was detected mid-session (a drive
+	// swapped under a live device path). Once a pool is here we stop writing any
+	// of its devices' state until the app is restarted — the supported recovery
+	// for pool changes (#80/#81).
+	const abandonedPools = new Set<string>();
+
+	// Coverage session for this poll-loop lifetime. Opened once the probe is
+	// reachable and we begin observing; the heartbeat keeps last_seen_at fresh so
+	// a hard kill still bounds coverage to within one ping interval (#61).
+	let sessionId: number | null = null;
+
+	let startedResolve!: () => void;
+	let startedReject!: (e: unknown) => void;
+	const started = new Promise<void>((res, rej) => {
+		startedResolve = res;
+		startedReject = rej;
+	});
+
+	const pollIntervalSec = (): number =>
+		opts.intervalOverrideSeconds && opts.intervalOverrideSeconds > 0
+			? opts.intervalOverrideSeconds
+			: readConfig(db).pollIntervalSeconds;
+
+	// A tick that throws must never escape this callback: an unhandled rejection
+	// takes the whole process down, and on restart every drive's first
+	// observation has `from === ''`, which is not a wake — so a crash mid-wake
+	// loses that wake permanently rather than retrying it.
+	const schedulePoll = () => {
+		if (stopped) return;
+		pollTimer = setTimeout(async () => {
+			try {
+				await tick();
+			} catch (e) {
+				log.error('poll tick failed', { err: errString(e) });
+			}
+			schedulePoll();
+		}, pollIntervalSec() * 1_000);
+	};
+
+	// The alert engine matches the poll interval but is independent of the poll
+	// lifecycle — it runs during the startup probe wait and through probe
+	// outages alike (#124).
+	const scheduleAlerts = () => {
+		if (stopped) return;
+		alertsTimer = setTimeout(() => {
+			try {
+				runAlertRules(db, { stream, log });
+			} catch (e) {
+				log.warn('alert rule pass failed', { err: errString(e) });
+			}
+			scheduleAlerts();
+		}, pollIntervalSec() * 1_000);
+	};
+
+	const schedulePing = () => {
+		const cfg = readConfig(db);
+		const stamp = () => {
+			try {
+				db.prepare(
+					`INSERT INTO daemon_status (id, last_ping) VALUES (1, unixepoch())
+					 ON CONFLICT(id) DO UPDATE SET last_ping = excluded.last_ping`,
+				).run();
+
+				// Effective fatrace state (null = disabled, [] = enabled but no pools,
+				// [...] = enabled with paths). Read by /api/daemon and by the
+				// attribution_no_paths rule (#124).
+				const effectivePaths: string[] | null = readConfig(db).fatraceEnabled ? watchPaths : null;
+				upsertConfig(db, { daemon_fatrace_paths: JSON.stringify(effectivePaths) });
+
+				// Keeping last_seen_at fresh is what bounds a gap after a hard kill,
+				// where no graceful endSession runs.
+				//
+				// Not while the probe is in diagnostic mode: the loop is alive but
+				// recording nothing, and coverage is what tells the timeline to draw a
+				// gap instead of extending the last known state across a window we
+				// never observed. (daemon_status above still stamps — the poll loop
+				// genuinely *is* running, which is what the System page reports.)
+				if (sessionId !== null && compat.recording) touchSession(db, sessionId);
+			} catch (e) {
+				log.warn('heartbeat write failed', { err: errString(e) });
+			}
+		};
+		stamp();
+		pingTimer = setInterval(stamp, cfg.pingIntervalSeconds * 1_000);
+	};
+
+	// Retention runs once on start, to catch a backlog after downtime, then
+	// daily. Best-effort: a failure is logged and retried on the next pass.
+	const schedulePrune = () => {
+		const prune = () => {
+			const { retentionDays } = readConfig(db);
+			try {
+				const { states, wakes } = pruneRetention(db, retentionDays);
+				if (states > 0 || wakes > 0) {
+					log.info('pruned expired records', {
+						retention_days: retentionDays,
+						disk_states: states,
+						wake_events: wakes,
+					});
+				}
+			} catch (e) {
+				log.warn('retention prune failed', { err: errString(e) });
+			}
+			// io_sessions carry their own, shorter retention — dense diagnostic data.
+			try {
+				const { retentionDays: sessionDays } = readContinuousConfig(db);
+				const sessions = pruneIoSessions(db, sessionDays);
+				if (sessions > 0) {
+					log.info('pruned expired io_sessions', { retention_days: sessionDays, io_sessions: sessions });
+				}
+			} catch (e) {
+				log.warn('io_sessions prune failed', { err: errString(e) });
+			}
+		};
+		prune();
+		pruneTimer = setInterval(prune, PRUNE_INTERVAL_MS);
+	};
+
+	const stampProbeContact = () => {
+		try {
+			upsertConfig(db, { probe_last_contact: String(unixSeconds(new Date())) });
+		} catch (e) {
+			log.warn('failed to stamp probe contact', { err: errString(e) });
+		}
+	};
+
+	// Placement facts (#130) — which monitored pools host the Docker data-root,
+	// the system dataset or app configs. Stamped like pool_health so the rule
+	// reads a config snapshot rather than reaching for the probe itself. An
+	// older probe omits the field, and the stale row is deleted rather than left
+	// standing: a downgrade must not keep an alert alive on facts nothing can
+	// re-confirm.
+	const stampPlacement = (info: ProbeInfo) => {
+		try {
+			if (Array.isArray(info.placement)) {
+				upsertConfig(db, { pool_placement: JSON.stringify(info.placement) });
+			} else {
+				db.prepare("DELETE FROM config WHERE key = 'pool_placement'").run();
+			}
+		} catch (e) {
+			log.warn('failed to stamp placement facts', { err: errString(e) });
+		}
+	};
+
+	// Best-effort: a probe predating GET /pools 404s here every tick, so warn
+	// only once.
+	const stampPoolState = async (cfg: Config) => {
+		try {
+			const pools = await probe.pools(ac.signal);
+
+			// `pool_health` stays a flat name → state map: it is the #126 rule's
+			// tested contract and predates everything else here.
+			upsertConfig(db, {
+				pool_health: JSON.stringify(Object.fromEntries(pools.map(p => [p.name, p.health]))),
+				// Everything else GET /pools returned, one record per pool (#209):
+				// the prose zpool writes to explain a state, and the leaf devices
+				// behind it.
+				pool_status: JSON.stringify(
+					Object.fromEntries(
+						pools.map(p => [
+							p.name,
+							{
+								health: p.health,
+								status_text: p.status_text ?? '',
+								errors_text: p.errors_text ?? '',
+								vdevs: p.vdevs ?? [],
+							},
+						]),
+					),
+				),
+			});
+
+			// Per-drive ZFS state (#209). Pool health alone cannot name the drive in
+			// trouble, and a pool rebuilding after a fault reads ONLINE — so without
+			// this the one moment a drive is provably failing is the moment the UI
+			// looks healthiest.
+			applyVdevState(db, vdevReadingsByDisk(pools));
+
+			// ZFS maintenance as spans (#210). Sampled here rather than in the
+			// continuous sampler, which is gated behind continuous_attribution_enabled
+			// (default off) — a six-hour scrub with no explanation is exactly what a
+			// default install should not have. One /zfs/activity call per pool per
+			// tick is cheap.
+			await recordMaintenanceForPools(
+				pools.map(p => p.name),
+				cfg.pollIntervalSeconds,
+			);
+		} catch (e) {
+			if (!ac.signal.aborted && !poolsFetchWarned) {
+				poolsFetchWarned = true;
+				log.warn('probe /pools failed; pool-health alerts inactive', { err: errString(e) });
+			}
+		}
+	};
+
+	// Best-effort per pool: one unreadable pool must not cost the others their
+	// spans.
+	const recordMaintenanceForPools = async (poolNames: string[], windowSeconds: number) => {
+		const nowUnix = unixSeconds(new Date());
+		for (const pool of poolNames) {
+			try {
+				const activities = await probe.zfsActivity(nowUnix, Math.max(windowSeconds, 60), pool, ac.signal);
+				// Newest sighting per kind, from the sample's own timestamp. The probe
+				// answers with everything in a window either side of the instant asked
+				// about, so "there is a sample" is not "it is running right now" — the
+				// newest one is as close as this gets, and it is what a span's end is
+				// eventually written from.
+				const newestByKind = new Map<string, number>();
+				for (const activity of activities) {
+					const at = unixSeconds(new Date(activity.at));
+					if (!Number.isFinite(at)) continue;
+					newestByKind.set(activity.kind, Math.max(newestByKind.get(activity.kind) ?? at, at));
+				}
+				recordMaintenance(db, pool, newestByKind);
+			} catch (e) {
+				if (!ac.signal.aborted) {
+					log.warn('maintenance sampling failed for pool', { pool, err: errString(e) });
+				}
+			}
+		}
+	};
+
+	// Topology safety. Pool discovery is frozen at probe startup (#80/#81), so a
+	// drive hot-swapped into a live /dev/sdX path keeps the old path's pool and is
+	// reported with the *new* drive's serial. Writing it would open a second
+	// membership for the path and mix two drives' history under one disk_id —
+	// silent DB corruption. When the serial behind a path changes mid-session,
+	// abandon the whole pool until an operator restarts the app.
+	const abandonPool = (poolKey: string, drive: Drive) => {
+		abandonedPools.add(poolKey);
+		tracker.forget(drive.device);
+		log.error('drive identity changed under a live device path — pool monitoring stopped until restart', {
+			device: drive.device,
+			pool: drive.pool ?? null,
+			serial: drive.serial || null,
+		});
+		// Imperative rather than rule-derived: the engine never clears it, so it
+		// persists until the operator restarts.
+		try {
+			const res = raiseAlert(db, {
+				key: `topology_change:${poolKey}`,
+				rule: 'topology_change',
+				severity: 'critical',
+				title: `Pool monitoring stopped: ${drive.pool ?? drive.device}`,
+				detail:
+					'A drive changed identity under a live device path. Restart SpinWatch after resolving the hardware change.',
+				context: { pool: drive.pool ?? null, device: drive.device, serial: drive.serial || null },
+			});
+			if ((res.created || res.changed) && res.id) {
+				const alert = getAlert(db, res.id);
+				if (alert) stream.emit('alert', alert);
+			}
+		} catch (e) {
+			log.warn('failed to raise topology-change alert', { err: errString(e) });
+		}
+	};
+
+	// Returns the drive's wake membership, or null when it did not wake.
+	const observeDrive = (drive: Drive, now: Date): WakeMember | null => {
+		const poolKey = poolKeyOf(drive.pool, drive.device);
+		if (abandonedPools.has(poolKey)) return null;
+		if (tracker.swappedSerial(drive.device, drive.serial || '')) {
+			abandonPool(poolKey, drive);
+			return null;
+		}
+
+		try {
+			registerDisk(db, {
+				device: drive.device,
+				pool: drive.pool ?? null,
+				model: drive.model || null,
+				serial: drive.serial || null,
+				spec_id: matchSpec(drive.model).match,
+			});
+		} catch (e) {
+			log.warn('registerDisk failed', { device: drive.device, err: errString(e) });
+			return null;
+		}
+
+		const transition = tracker.observe(drive.device, drive.state, now);
+		if (!transition) return null;
+
+		const diskId = recordTransition(transition, drive);
+		if (diskId === null) return null;
+
+		// Wake only when the previous state was a sleep state AND the new one is
+		// positively known not to be. The first observation (from === '') is never
+		// a wake, and neither is sleep → UNREADABLE: the drive did not necessarily
+		// spin up, we merely stopped being able to read it, and logging a wake
+		// there invents an event with a timestamp nobody can check (#204).
+		//
+		// The cost is a genuinely missed wake when a drive sleeps, goes unreadable,
+		// and wakes while still unreadable. That is the right trade: a missing row
+		// is a gap, a fabricated one is a lie.
+		if (isSleep(transition.from) && !isUnreadable(transition.to)) {
+			return { device: transition.device, pool: drive.pool ?? null, diskId };
+		}
+		return null;
+	};
+
+	// Returns the disk_id, or null if the write failed (the tick then skips this
+	// drive's wake).
+	const recordTransition = (transition: Transition, drive: Drive): number | null => {
+		const spec = matchSpec(drive.model);
+		const tier = resolveTier(transition.to, spec);
+		const at = unixSeconds(transition.at);
+
+		let diskId: number;
+		try {
+			diskId = insertState(db, transition.device, transition.to, tier, at);
+		} catch (e) {
+			log.warn('insertState failed', { device: transition.device, err: errString(e) });
+			return null;
+		}
+
+		log.info('state change', { device: transition.device, from: transition.from, to: transition.to, tier });
+		stream.emit('state', {
+			disk_id: diskId,
+			device: transition.device,
+			raw_state: transition.to,
+			tier,
+			recorded_at: at,
+		});
+		return diskId;
+	};
+
+	const tick = async () => {
+		if (stopped) return;
+		const cfg = readConfig(db);
+
+		// /info first, before /drives, and the ordering is load-bearing (#33): a
+		// probe in diagnostic mode answers /info but 503s /drives. Stamping contact
+		// from /drives would let probe_last_contact go stale on a probe that is
+		// demonstrably up — firing probe_unreachable (wrong diagnosis) while
+		// suppressing probe_incompatible (right diagnosis) via probeContactIsFresh.
+		//
+		// /info rather than /health since #88: /health is a bare 200 carrying no
+		// compat verdict, and the tick needs the verdict. One consequence worth
+		// knowing — /info is authenticated where /health is exempt, so a bad
+		// PROBE_API_KEY now reads as probe_unreachable rather than stamping contact
+		// off a liveness ping the loop cannot act on.
+		let info: ProbeInfo;
+		try {
+			info = await probe.info(ac.signal);
+		} catch (e) {
+			if (!ac.signal.aborted) log.warn('probe /info failed; skipping poll', { err: errString(e) });
+			return;
+		}
+
+		stampProbeContact();
+		stampPlacement(info);
+
+		// A probe that failed preflight serves 503 on every functional endpoint.
+		// Polling them anyway would log a failure per endpoint per tick and record
+		// nothing; the compat state persisted here is what probe_incompatible and
+		// the frontend diagnostics view read instead.
+		if (!(await compat.record(info))) return;
+
+		let drives: Drive[];
+		try {
+			drives = await probe.drives(ac.signal);
+		} catch (e) {
+			if (!ac.signal.aborted) log.warn('probe /drives failed; skipping poll', { err: errString(e) });
+			return;
+		}
+
+		await stampPoolState(cfg);
+
+		// Forget devices that vanished between ticks so a re-appearance produces a
+		// fresh first-observation Transition rather than firing on stale state.
+		const currentDevices = new Set(drives.map(d => d.device));
+		for (const device of tracker.knownDevices()) {
+			if (!currentDevices.has(device)) tracker.forget(device);
+		}
+
+		const now = new Date();
+		const wakeMembers = drives.map(drive => observeDrive(drive, now)).filter(m => m !== null);
+		if (wakeMembers.length > 0) await handleWakes(wakeMembers, now, cfg);
+	};
+
+	// Groups the tick's wake transitions into one event per pool. The grouping
+	// key is (pool, tick): drives that woke in this same tick and share a pool
+	// become one pool wake event, carrying whichever drives actually woke as its
+	// members (#23). Pool-less drives key by their own device so each stays an
+	// independent single-drive wake.
+	//
+	// Edge case: if a poll tick boundary falls in the middle of a multi-drive
+	// spin-up (drives issue ATA commands ms apart), the wakes land in adjacent
+	// ticks and produce two events instead of one. Vanishingly rare at a 30s poll
+	// interval; both events get the same pool-scoped attribution regardless.
+	const handleWakes = async (members: WakeMember[], now: Date, cfg: Config) => {
+		const at = unixSeconds(now);
+
+		const groups = new Map<string, WakeMember[]>();
+		for (const member of members) {
+			const key = poolKeyOf(member.pool, member.device);
+			const existing = groups.get(key);
+			if (existing) existing.push(member);
+			else groups.set(key, [member]);
+		}
+
+		for (const group of groups.values()) {
+			const pool = group[0]!.pool; // shared across the group by construction
+			const attrs = await attributeWake(pool, now, cfg);
+
+			let wokenAt: number;
+			let wakeEventId: number;
+			try {
+				const result = insertWake(db, {
+					pool,
+					woken_at: at,
+					disks: group.map(m => ({ device: m.device })),
+					attributions: attrs,
+				});
+				wokenAt = result.wokenAt;
+				wakeEventId = result.wakeEventId;
+			} catch (e) {
+				log.warn('insertWake failed', { devices: group.map(m => m.device), err: errString(e) });
+				continue;
+			}
+
+			log.info('drive woke', { devices: group.map(m => m.device), attributions: attrs.length });
+			stream.emit('wake', wakeStreamPayload(wakeEventId, pool, wokenAt, labelledMembers(group), attrs));
+		}
+	};
+
+	// Independent cause sources, all pool-scoped so a group attributes once
+	// rather than once per member drive: file events (fanotify), ZFS maintenance
+	// (scrub/resilver/trim), txg flushes (pending writes), and host-daemon
+	// activity from the journal. selectPrimary picks the single primary cause
+	// across all of them.
+	const attributeWake = async (pool: string | null, now: Date, cfg: Config): Promise<WakeAttribution[]> => {
+		const ctx: SourceContext = {
+			probe,
+			wakeAt: now,
+			windowSeconds: cfg.attributionWindowSeconds,
+			pool,
+			signal: ac.signal,
+			log,
+			health: attributionHealth,
+		};
+		const [fileAttrs, zfsAttrs, txgAttrs, journalAttrs] = await Promise.all([
+			cfg.fatraceEnabled
+				? fetchFileAttributions(ctx, watchPaths, {
+						highThresholdSeconds: cfg.attributionHighThresholdSeconds,
+						mountTable,
+					})
+				: Promise.resolve([] as WakeAttribution[]),
+			fetchZfsAttributions(ctx),
+			fetchTxgAttributions(ctx),
+			fetchJournalAttributions(ctx),
+		]);
+		return selectPrimary([...fileAttrs, ...zfsAttrs, ...txgAttrs, ...journalAttrs]);
+	};
+
+	const labelledMembers = (group: WakeMember[]) => {
+		const placeholders = group.map(() => '?').join(',');
+		const rows = group.length
+			? (db.prepare(`SELECT id, label FROM disks WHERE id IN (${placeholders})`).all(...group.map(m => m.diskId)) as {
+					id: number;
+					label: string | null;
+				}[])
+			: [];
+		const labelById = new Map(rows.map(r => [r.id, r.label]));
+		return group.map(m => ({ disk_id: m.diskId, device: m.device, label: labelById.get(m.diskId) ?? null }));
+	};
+
+	const start = async () => {
+		try {
+			// A restart is the documented resolution for topology-change alerts:
+			// monitoring resumes fresh (abandonedPools starts empty), so clear any
+			// left active by a previous run. Imperative alerts are never touched by
+			// the engine's reconcile, so this is their designated clear path (#125).
+			try {
+				const cleared = clearAlertsForRule(db, 'topology_change');
+				if (cleared > 0) log.info('cleared topology-change alerts on startup', { count: cleared });
+			} catch (e) {
+				log.warn('failed to clear topology-change alerts on startup', { err: errString(e) });
+			}
+
+			// Alerts evaluate on their own schedule from here on, never gated on
+			// probe readiness: a probe that never comes up must still raise
+			// probe_unreachable, and active alerts must keep reconciling through
+			// outages (#124). The first pass runs after one interval, not
+			// immediately — probe_last_contact persists across restarts, so an
+			// immediate pass on a normal reboot would flag staleness the first
+			// successful tick is about to erase.
+			scheduleAlerts();
+
+			await waitForProbe(probe, ac.signal, log);
+			if (ac.signal.aborted) return;
+
+			// Watch paths constrain /events/query to ZFS mount points, so
+			// attribution does not leak unrelated filesystem activity.
+			try {
+				const info = await probe.info(ac.signal);
+				watchPaths = info.watch_paths ?? [];
+				mountTable = info.mount_table ?? {};
+				log.info('probe watch paths', { paths: watchPaths, datasets: Object.keys(mountTable).length });
+			} catch (e) {
+				log.warn('probe /info failed at startup; attribution may be limited', { err: errString(e) });
+			}
+
+			// First tick runs immediately so initial state is recorded without
+			// waiting a full interval.
+			await tick();
+
+			// Open the coverage session now that we are observing; the first-tick
+			// state rows above sit inside its window.
+			sessionId = startSession(db);
+			startedResolve();
+
+			// Finalize io_sessions and maintenance spans left open by an unclean
+			// shutdown, before the sampler opens new ones (#84, #210). A scrub
+			// running when the process died would otherwise stay open forever and
+			// paint across the whole outage.
+			reconcile('io_sessions', () => reconcileOpenIoSessions(db), 'finalized dangling io_sessions on restart');
+			reconcile('maintenance', () => closeDanglingMaintenance(db), 'closed dangling maintenance spans on restart');
+
+			// Continuous IO attribution runs on its own cadence beside the poll
+			// loop, gated on continuous_attribution_enabled (default off).
+			sampler = startSampler({
+				db,
+				probe,
+				signal: ac.signal,
+				watchPaths: () => watchPaths,
+				mountTable: () => mountTable,
+				log,
+			});
+
+			schedulePoll();
+			schedulePing();
+			schedulePrune();
+		} catch (e) {
+			startedReject(e);
+		}
+	};
+
+	const reconcile = (what: string, run: () => number, message: string) => {
+		try {
+			const count = run();
+			if (count > 0) log.info(message, { count });
+		} catch (e) {
+			log.warn(`${what} reconcile failed`, { err: errString(e) });
+		}
+	};
+
+	start();
+
+	const stop = async () => {
+		if (stopped) return;
+		stopped = true;
+		ac.abort();
+		// Finalize live io_sessions before the DB closes (#84). The DB may already
+		// be closing, so every teardown step tolerates a throw.
+		if (sampler) {
+			try {
+				sampler.stop();
+			} catch {
+				/* DB may be closing */
+			}
+		}
+		if (pollTimer) clearTimeout(pollTimer);
+		if (pingTimer) clearInterval(pingTimer);
+		if (pruneTimer) clearInterval(pruneTimer);
+		if (alertsTimer) clearTimeout(alertsTimer);
+		pollTimer = pingTimer = pruneTimer = alertsTimer = null;
+		// Stamp a precise ended_at so coverage ends exactly here rather than at the
+		// last heartbeat.
+		if (sessionId !== null) {
+			try {
+				endSession(db, sessionId);
+			} catch {
+				/* DB may be closing */
+			}
+		}
+	};
+
+	// Deliberately does NOT endSession() the old id: after a reset that row no
+	// longer exists, and after an import it belongs to restored history this
+	// process never observed. Dropping the reference is the whole point.
+	const renewSession = () => {
+		if (sessionId === null) return; // loop hasn't opened one yet; it will
+		try {
+			sessionId = startSession(db);
+		} catch (err) {
+			log.warn(`could not open a new coverage session after a database change: ${err}`);
+		}
+	};
+
+	return { stop, started, renewSession };
+}
+
+export { sleep };

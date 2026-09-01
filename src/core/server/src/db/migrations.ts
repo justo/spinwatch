@@ -3,9 +3,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
-// ── Schema migration framework ────────────────────────────────────────────────
-// Ordered, idempotent migrations applied on boot. Each migration's id is
-// recorded in `schema_migrations` once it runs, so it never runs twice.
+// Ordered, idempotent migrations applied on boot. Each id is recorded in
+// `schema_migrations` once it runs, so it never runs twice.
 //
 // Rules for adding a migration:
 //   • Append a new entry with the next id — never edit, reorder, or remove a
@@ -22,14 +21,12 @@ export type Migration = {
 	up: (db: Database) => void;
 };
 
-// hasColumn reports whether `table` has a column named `column`.
 function hasColumn(db: Database, table: string, column: string): boolean {
 	const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
-	return cols.some(c => c.name === column);
+	return cols.some(col => col.name === column);
 }
 
-// tableExists reports whether a table named `table` exists. Used to guard
-// backfills that touch tables a contrived/partial legacy DB might not have.
+// Guards backfills touching tables a partial legacy DB might not have.
 function tableExists(db: Database, table: string): boolean {
 	const row = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table);
 	return row !== null;

@@ -1,17 +1,14 @@
 import type { Database } from 'bun:sqlite';
 
-// ZFS maintenance observed as spans (#210).
-//
-// The probe reports maintenance as point samples ("a scrub was running on this
-// pool at time T"). A timeline needs intervals, so this collapses the samples:
-// a kind seen on consecutive ticks extends one span; a kind that stops being
+// ZFS maintenance observed as spans (#210). The probe reports point samples
+// ("a scrub was running on this pool at T"); a timeline needs intervals, so a
+// kind seen on consecutive ticks extends one span and a kind that stops being
 // reported closes it.
 //
-// Spans are closed at `last_seen_at`, not at the tick that noticed the absence.
-// The operation finished somewhere between those two points, and the last time
-// we actually saw it running is the only defensible end — extending to "now"
-// would inflate every span by up to one poll interval and, on a restart, by the
-// whole downtime.
+// Spans close at `last_seen_at`, not at the tick that noticed the absence. The
+// operation finished somewhere between those two points, and the last sighting
+// is the only defensible end — extending to "now" would inflate every span by
+// up to one poll interval, and on a restart by the whole downtime.
 
 export type MaintenanceKind = 'scrub' | 'resilver' | 'rebuild' | 'trim' | 'initialize' | 'expand';
 
@@ -25,15 +22,11 @@ export type MaintenanceSpan = {
 	woke_disk: number;
 };
 
-// recordMaintenance reconciles one pool's running kinds against the spans
-// already open for it. Returns how many spans it opened and closed.
-//
-// `seen` maps each kind still running to the timestamp of the newest sample
-// that observed it — the probe's own clock, not the caller's. That distinction
-// is the whole point of closing at `last_seen_at`: /zfs/activity answers with
-// every sample in a window around the request, so a kind can still be reported
-// for up to a window after it actually stopped. Stamping "now" here would put
-// that lag straight back into the span end this module exists to keep honest.
+// `seen` maps each running kind to the newest sample that observed it, on the
+// *probe's* clock. /zfs/activity answers with every sample in a window around
+// the request, so a kind can still be reported for up to a window after it
+// stopped — stamping "now" here would put that lag straight back into the span
+// end this module exists to keep honest.
 export function recordMaintenance(
 	db: Database,
 	pool: string,
@@ -50,7 +43,7 @@ export function recordMaintenance(
 			kind: string;
 			last_seen_at: number;
 		}[];
-		const openByKind = new Map(open.map(r => [r.kind, r]));
+		const openByKind = new Map(open.map(row => [row.kind, row]));
 
 		for (const [kind, at] of seen) {
 			const existing = openByKind.get(kind);
@@ -80,11 +73,9 @@ export function recordMaintenance(
 	return { opened, closed };
 }
 
-// closeDanglingMaintenance finalises spans left open by an unclean shutdown.
-//
-// Run at startup, before the first tick. Without it a scrub that was running
-// when the process died stays open forever and paints across the entire outage
-// — the same crash-safety problem io_sessions has (#84), and the same fix.
+// Run at startup, before the first tick: without it a scrub running when the
+// process died stays open forever and paints across the entire outage — the
+// same crash-safety problem io_sessions has (#84), and the same fix.
 export function closeDanglingMaintenance(db: Database): number {
 	return db.prepare('UPDATE maintenance_spans SET ended_at = last_seen_at WHERE ended_at IS NULL').run().changes;
 }

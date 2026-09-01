@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 
-// The current devicePixelRatio, re-read when it changes — dragging the window to a
-// monitor with a different scale factor, or zooming the browser, both change it.
+// Re-read on change: moving the window to a monitor with a different scale
+// factor and zooming the browser both alter it.
 //
-// Tracks are rasterized on the device grid (see PowerStateTrack): a band boundary
-// that lands mid-device-pixel gets antialiased into a blend of its two neighbours,
-// which reads as a hairline seam between bands. Knowing the ratio lets geometry
-// snap to whole device pixels so boundaries stay crisp at any scale factor.
+// Tracks rasterize on the device grid (see PowerStateTrack), where a band
+// boundary landing mid-device-pixel antialiases into a blend of its neighbours
+// and reads as a hairline seam. Knowing the ratio lets geometry snap to whole
+// device pixels so boundaries stay crisp at any scale factor.
 export function useDevicePixelRatio(): number {
 	const [dpr, setDpr] = useState(() => (typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1));
 
@@ -14,10 +14,10 @@ export function useDevicePixelRatio(): number {
 		if (typeof window === 'undefined' || !window.matchMedia) return;
 		// There is no devicePixelRatio change event; the idiom is a media query bound
 		// to the *current* ratio, which stops matching the moment it changes.
-		const mq = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+		const atCurrentRatio = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
 		const onChange = () => setDpr(window.devicePixelRatio || 1);
-		mq.addEventListener('change', onChange);
-		return () => mq.removeEventListener('change', onChange);
+		atCurrentRatio.addEventListener('change', onChange);
+		return () => atCurrentRatio.removeEventListener('change', onChange);
 	}, [dpr]);
 
 	return dpr;

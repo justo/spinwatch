@@ -13,7 +13,6 @@ const getAlerts = vi.fn();
 vi.mock('../api', () => ({ api: { getAlerts: () => getAlerts(), ackAlert: vi.fn() } }));
 
 const mk = (o: Partial<Alert> & { id: number }): Alert => ({
-	id: 0,
 	key: 'r:x',
 	rule: 'r',
 	severity: 'warn',

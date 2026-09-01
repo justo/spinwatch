@@ -1,9 +1,5 @@
-// Stage 1 — normalize.
-//
-// Cleans raw probe events into the pipeline's internal NormalizedEvent shape:
-// container fields defaulted to '', op resolved, timestamp reduced to unix
-// seconds, path mapped to its ZFS dataset, cgroup path canonicalised, and the
-// richer probe signals carried through. No grouping or judgement happens here.
+// Stage 1 — cleans raw probe events into NormalizedEvent. No grouping or
+// judgement happens here.
 
 import type { ProbeEvent } from '../../probe-client';
 import type { NormalizedEvent, PipelineContext } from '../pipeline';
