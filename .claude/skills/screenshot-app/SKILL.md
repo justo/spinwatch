@@ -55,7 +55,19 @@ Wait for it: `curl -sf http://localhost:5173/` returns 200.
 ```
 
 Routes map to `/` (dashboard), `/drives`, `/timeline`, `/settings`, `/probe/logs`.
-Output PNGs land in `SW_SHOT_DIR` (one per route, named by slug).
+Output PNGs land in `SW_SHOT_DIR` (one per route, named by slug and viewport width).
+
+For a responsive change, shoot the same routes at more than one width —
+`SW_SHOT_WIDTH` / `SW_SHOT_HEIGHT` set the viewport (default 1440x1024) and the
+width lands in the filename, so several widths share one directory. Add
+`SW_SHOT_FULL=1` to capture the whole scroll height rather than one screenful:
+
+```bash
+( cd src/core/ui && for w in 390 768 1440; do
+    SW_SHOT_DIR=/tmp/sw-shots SW_SHOT_WIDTH=$w SW_SHOT_FULL=1 \
+      bun run scripts/design/app-screenshot.ts / /drives /events
+  done )
+```
 
 ### 5. Look at the results
 

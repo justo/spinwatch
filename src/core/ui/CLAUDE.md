@@ -26,6 +26,12 @@ Two layers — keep them in their lanes:
 of verifying that work, alongside vitest/tsc/build. Skip it for non-UI work
 (store-only logic, pure libs, backend, infra, docs) — vitest covers those.
 
+`responsive.pw.ts` is the exception to "e2e drives `/preview`": it walks the real
+routes at 320/390/768 and asserts nothing scrolls sideways, plus the nav drawer's
+`inert`/`aria-expanded`/Escape contract. It measures `.sw-content`, not just the
+document — `.sw-main` is `overflow: hidden`, so a too-wide table is cropped rather
+than growing the page, and a document-only check would pass over it.
+
 **No visual baselines.** Pixel comparison was removed deliberately — the shot
 targets round differently per Chromium build, and the app has moved away from the
 design bundle they were captured from. See the note atop `e2e/preview-smoke.pw.ts`

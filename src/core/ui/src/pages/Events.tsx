@@ -94,8 +94,8 @@ function ProcessLink({ identityId, children }: { identityId: number | null; chil
 function AttrRow({ a }: { a: WakeAttribution }) {
 	const conf = a.confidence ?? 'unknown';
 	return (
-		<tr style={{ background: 'var(--ink-2)' }}>
-			<td style={{ paddingLeft: 32, fontSize: 12 }} colSpan={2}>
+		<tr className="sw-attr-row" style={{ background: 'var(--ink-2)' }}>
+			<td className="sw-attr-row__lead" style={{ fontSize: 12 }} colSpan={2}>
 				<ProcessLink identityId={a.identity_id}>{a.process_name}</ProcessLink>
 				<SourceBadge source={a.source} />
 				{a.pid ? <span style={{ color: 'var(--color-muted)', marginLeft: 4 }}>pid={a.pid}</span> : null}
@@ -116,7 +116,7 @@ function AttrRow({ a }: { a: WakeAttribution }) {
 					</div>
 				)}
 			</td>
-			<td style={{ fontSize: 12 }} title={a.container_name ?? undefined}>
+			<td style={{ fontSize: 12 }} data-label="Container" title={a.container_name ?? undefined}>
 				{containerIdentityLabel(containerFields(a)) ?? <span style={{ color: 'var(--color-muted)' }}>—</span>}
 				{a.container_image && (
 					<div className="sw-mono" style={{ color: 'var(--color-muted)', fontSize: 11 }}>
@@ -124,17 +124,19 @@ function AttrRow({ a }: { a: WakeAttribution }) {
 					</div>
 				)}
 			</td>
-			<td style={{ fontSize: 12, color: 'var(--color-muted)' }}>
+			<td className="sw-col-optional" style={{ fontSize: 12, color: 'var(--color-muted)' }} data-label="Container ID">
 				{a.container_id ? a.container_id.slice(0, 12) : '—'}
 			</td>
-			<td style={{ fontSize: 12 }}>{a.pool ?? '—'}</td>
-			<td style={{ fontSize: 12 }}>
+			<td style={{ fontSize: 12 }} data-label="Pool">
+				{a.pool ?? '—'}
+			</td>
+			<td className="sw-col-optional" style={{ fontSize: 12 }} data-label="File events">
 				{a.read_count > 0 && <span>{a.read_count}r</span>}
 				{a.read_count > 0 && a.write_count > 0 && ' · '}
 				{a.write_count > 0 && <span>{a.write_count}w</span>}
 				{a.read_count === 0 && a.write_count === 0 && '—'}
 			</td>
-			<td style={{ fontSize: 12 }}>
+			<td style={{ fontSize: 12 }} data-label="Confidence">
 				<span style={{ color: CONF_COLOR[conf] }}>{conf}</span>
 			</td>
 		</tr>
@@ -192,17 +194,17 @@ export default function Events() {
 					</div>
 				) : (
 					<div className="sw-table-wrap">
-						<table className="sw-table">
+						<table className="sw-table sw-table--stack">
 							<thead>
 								<tr>
 									<th>Time</th>
 									<th>Drive</th>
 									<th>Waker / Container</th>
-									<th>Container ID</th>
+									<th className="sw-col-optional">Container ID</th>
 									<th>Pool</th>
 									{/* "File events" rather than "I/O": the cell counts fanotify events
 									    (coalesced to one per pid/path/op per second), not bytes moved. */}
-									<th>File events</th>
+									<th className="sw-col-optional">File events</th>
 									<th>Confidence</th>
 								</tr>
 							</thead>
@@ -218,10 +220,10 @@ export default function Events() {
 												style={{ cursor: 'pointer', userSelect: 'none' }}
 												title="Click to expand all attributions"
 											>
-												<td className="sw-mono" style={{ fontSize: 12 }}>
+												<td className="sw-mono" style={{ fontSize: 12 }} data-label="Time">
 													{fmtDatetime(e.woken_at, hour12)}
 												</td>
-												<td title={e.disks.map(d => d.label ?? d.device).join(', ')}>
+												<td data-label="Drive" title={e.disks.map(d => d.label ?? d.device).join(', ')}>
 													{e.disks.length === 0 ? (
 														<span style={{ color: 'var(--color-muted)' }}>—</span>
 													) : e.disks.length === 1 ? (
@@ -230,7 +232,7 @@ export default function Events() {
 														`${e.disks.length} drives`
 													)}
 												</td>
-												<td className="sw-mono" style={{ fontSize: 12 }}>
+												<td className="sw-mono" style={{ fontSize: 12 }} data-label="Waker">
 													{containerIdentityLabel(containerFields(e)) ? (
 														<>
 															<ProcessLink identityId={e.identity_id}>
@@ -248,28 +250,42 @@ export default function Events() {
 													)}
 													{e.attribution_source && <SourceBadge source={e.attribution_source} />}
 												</td>
-												<td className="sw-mono" style={{ fontSize: 12, color: 'var(--color-muted)' }}>
+												<td
+													className="sw-mono sw-col-optional"
+													style={{ fontSize: 12, color: 'var(--color-muted)' }}
+													data-label="Container ID"
+												>
 													{e.container_id ? e.container_id.slice(0, 12) : '—'}
 												</td>
-												<td>
+												<td data-label="Pool">
 													<span className="sw-pool-tag">{e.pool || '—'}</span>
 												</td>
-												<td>—</td>
-												<td>
+												<td className="sw-col-optional" data-label="File events">
+													—
+												</td>
+												<td data-label="Confidence">
 													<span style={{ color: CONF_COLOR[conf] }}>{e.attribution_confidence ?? '—'}</span>{' '}
 													<span style={{ color: 'var(--color-muted)', fontSize: 11 }}>{isOpen ? '▲' : '▼'}</span>
 												</td>
 											</tr>
 											{isOpen &&
 												(attrs === undefined ? (
-													<tr key={`${e.id}-loading`}>
-														<td colSpan={7} style={{ fontSize: 12, color: 'var(--color-muted)', paddingLeft: 32 }}>
+													<tr key={`${e.id}-loading`} className="sw-attr-row">
+														<td
+															className="sw-attr-row__lead"
+															colSpan={7}
+															style={{ fontSize: 12, color: 'var(--color-muted)' }}
+														>
 															Loading…
 														</td>
 													</tr>
 												) : attrs.length === 0 ? (
-													<tr key={`${e.id}-empty`}>
-														<td colSpan={7} style={{ fontSize: 12, color: 'var(--color-muted)', paddingLeft: 32 }}>
+													<tr key={`${e.id}-empty`} className="sw-attr-row">
+														<td
+															className="sw-attr-row__lead"
+															colSpan={7}
+															style={{ fontSize: 12, color: 'var(--color-muted)' }}
+														>
 															No attributions recorded for this wake.
 														</td>
 													</tr>

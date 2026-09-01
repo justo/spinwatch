@@ -7,9 +7,13 @@
 //   bun run scripts/design/app-screenshot.ts / /drives /timeline   # (from src/core/ui)
 //
 // Env:
-//   SW_APP_URL   base URL of the running app (default http://localhost:5173)
-//   SW_SHOT_DIR  output directory (default ./design/screenshots/app)
-//   SW_CHROMIUM  override the Chromium binary
+//   SW_APP_URL     base URL of the running app (default http://localhost:5173)
+//   SW_SHOT_DIR    output directory (default ./design/screenshots/app)
+//   SW_CHROMIUM    override the Chromium binary
+//   SW_SHOT_WIDTH  viewport width (default 1440); the slug carries it, so shots
+//                  at several widths can share one output directory
+//   SW_SHOT_HEIGHT viewport height (default 1024)
+//   SW_SHOT_FULL   1 to capture the full scroll height rather than the viewport
 import { chromium } from 'playwright';
 import { existsSync, readdirSync, mkdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
@@ -40,7 +44,11 @@ function resolveBrowser(): string | undefined {
 	return undefined; // fall back to Playwright's own resolution
 }
 
-const slug = (route: string) => (route === '/' ? 'index' : route.replace(/^\//, '').replace(/\//g, '-'));
+const WIDTH = Number(process.env.SW_SHOT_WIDTH ?? 1440) || 1440;
+const HEIGHT = Number(process.env.SW_SHOT_HEIGHT ?? 1024) || 1024;
+const FULL_PAGE = process.env.SW_SHOT_FULL === '1';
+
+const slug = (route: string) => `${route === '/' ? 'index' : route.replace(/^\//, '').replace(/\//g, '-')}-${WIDTH}w`;
 
 mkdirSync(OUT_DIR, { recursive: true });
 const browser = await chromium.launch({ executablePath: resolveBrowser() });
@@ -49,7 +57,7 @@ const browser = await chromium.launch({ executablePath: resolveBrowser() });
 // on a normal display, and they get read and sent, not archived. Set
 // SW_SHOT_SCALE=2 when a detail genuinely needs the extra pixels.
 const SCALE = Number(process.env.SW_SHOT_SCALE ?? 1) || 1;
-const page = await browser.newPage({ viewport: { width: 1440, height: 1024 }, deviceScaleFactor: SCALE });
+const page = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: SCALE });
 
 const written: string[] = [];
 for (const route of routes) {
@@ -57,10 +65,10 @@ for (const route of routes) {
 	await page.goto(url, { waitUntil: 'networkidle' });
 	await page.waitForTimeout(800); // let async fetches (state/alerts/SSE) settle
 	const out = join(OUT_DIR, `${slug(route)}.png`);
-	await page.screenshot({ path: out, fullPage: false });
+	await page.screenshot({ path: out, fullPage: FULL_PAGE });
 	written.push(out);
 	console.log(`shot ${route} -> ${out}`);
 }
 
 await browser.close();
-console.log(`\n${written.length} screenshot(s) in ${OUT_DIR}`);
+console.log(`\n${written.length} screenshot(s) at ${WIDTH}x${HEIGHT} in ${OUT_DIR}`);

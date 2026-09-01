@@ -32,14 +32,14 @@ export default function Drives() {
 	return (
 		<Card title="Drives" meta={`${disks.length} drives`}>
 			<div className="sw-table-wrap">
-				<table className="sw-table">
+				<table className="sw-table sw-table--stack">
 					<thead>
 						<tr>
 							<th>State</th>
 							<th>Dev</th>
 							<th>Pool</th>
 							<th>Model</th>
-							<th style={{ textAlign: 'right' }}>Wakes / 24h</th>
+							<th className="sw-table__num">Wakes / 24h</th>
 						</tr>
 					</thead>
 					<tbody>
@@ -47,19 +47,25 @@ export default function Drives() {
 							const tier = disk.current_tier ?? 'sleep';
 							return (
 								<tr key={disk.id}>
-									<td>
-										<span className="sw-dot" style={{ background: stateColor(tier) }} />
-										{TIER_LABEL[tier]}
+									<td data-label="State">
+										<span>
+											<span className="sw-dot" style={{ background: stateColor(tier) }} />
+											{TIER_LABEL[tier]}
+										</span>
 									</td>
-									<td className="sw-mono">{disk.label ?? disk.device}</td>
-									<td className="sw-fg-3">{disk.pool ?? '—'}</td>
-									<td className="sw-fg-3">{disk.model ?? '—'}</td>
+									<td className="sw-mono" data-label="Dev">
+										{disk.label ?? disk.device}
+									</td>
+									<td className="sw-fg-3" data-label="Pool">
+										{disk.pool ?? '—'}
+									</td>
+									<td className="sw-fg-3" data-label="Model">
+										{disk.model ?? '—'}
+									</td>
 									<td
-										className="sw-tnum"
-										style={{
-											textAlign: 'right',
-											color: disk.wake_count_today > 100 ? 'var(--warn)' : undefined,
-										}}
+										className="sw-tnum sw-table__num"
+										data-label="Wakes / 24h"
+										style={{ color: disk.wake_count_today > 100 ? 'var(--warn)' : undefined }}
 									>
 										{disk.wake_count_today}
 									</td>
