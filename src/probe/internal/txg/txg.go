@@ -1,16 +1,15 @@
 // Package txg detects ZFS transaction-group sync activity — the periodic flush
-// of dirty (pending-write) data to disk. A txg sync spins a parked drive up to
-// commit writes that fanotify already saw as the originating file op, but it can
-// also fire seconds later than the write, after the drive has re-parked. When a
-// wake has no userspace file event behind it, a committed txg that carried dirty
-// data distinguishes "a pending write flush woke it" from "an external poll woke
-// it" (which the journal sensor explains instead).
+// of dirty (pending-write) data to disk. A txg sync can fire seconds after the
+// write that fanotify already saw, once the drive has re-parked, so when a wake
+// has no userspace file event behind it a committed txg that carried dirty data
+// distinguishes "a pending write flush woke it" from "an external poll woke it"
+// (which the journal sensor explains instead).
 //
 // Source is /proc/spl/kstat/zfs/<pool>/txgs, the SPL kstat ring of recent txgs.
-// Its birth timestamps are monotonic (gethrtime), not wall-clock, so they can't
-// be correlated to a wake time directly. This sensor sidesteps that by sampling
+// Its birth timestamps are monotonic (gethrtime), not wall-clock, so they cannot
+// be correlated to a wake time directly; this sensor sidesteps that by sampling
 // the ring on a wall-clock cadence and stamping each newly-committed dirty txg
-// with time.Now() — the same store+window-query shape as the zfs sensor.
+// with time.Now().
 package txg
 
 import (
@@ -32,19 +31,20 @@ type Sample struct {
 // Store is a fixed-capacity circular buffer of Samples, safe for concurrent use:
 // the sensor writes, the HTTP handler reads. Mirrors zfs.ActivityStore.
 type Store struct {
-	mu    sync.RWMutex
-	items []Sample
-	cap   int
-	head  int
-	count int
+	mu       sync.RWMutex
+	items    []Sample
+	capacity int
+	head     int
+	count    int
 }
 
-// NewStore creates a store; capacity <= 0 uses a sensible default.
+const defaultCapacity = 4096
+
 func NewStore(capacity int) *Store {
 	if capacity <= 0 {
-		capacity = 4096
+		capacity = defaultCapacity
 	}
-	return &Store{items: make([]Sample, capacity), cap: capacity}
+	return &Store{items: make([]Sample, capacity), capacity: capacity}
 }
 
 // Add records a sample, overwriting the oldest when full.
@@ -52,27 +52,27 @@ func (s *Store) Add(sample Sample) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.items[s.head] = sample
-	s.head = (s.head + 1) % s.cap
-	if s.count < s.cap {
+	s.head = (s.head + 1) % s.capacity
+	if s.count < s.capacity {
 		s.count++
 	}
 }
 
-// Query returns samples whose timestamp is within [lo, hi], newest first. An
-// empty pool matches all pools.
-func (s *Store) Query(pool string, lo, hi time.Time) []Sample {
+// Query returns samples timestamped within [from, to], newest first. An empty
+// pool matches all pools.
+func (s *Store) Query(pool string, from, to time.Time) []Sample {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]Sample, 0)
-	for i := 0; i < s.count; i++ {
-		sample := s.items[(s.head-1-i+s.cap)%s.cap]
-		if sample.At.Before(lo) || sample.At.After(hi) {
+	matches := make([]Sample, 0)
+	for age := range s.count {
+		sample := s.items[(s.head-1-age+s.capacity)%s.capacity]
+		if sample.At.Before(from) || sample.At.After(to) {
 			continue
 		}
 		if pool != "" && sample.Pool != pool {
 			continue
 		}
-		out = append(out, sample)
+		matches = append(matches, sample)
 	}
-	return out
+	return matches
 }

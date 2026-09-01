@@ -45,7 +45,6 @@ type Resolver struct {
 	log    *slog.Logger
 }
 
-// NewResolver creates a Resolver that dials the Docker socket at socketPath.
 func NewResolver(socketPath string, log *slog.Logger) *Resolver {
 	return &Resolver{
 		client: &http.Client{
@@ -60,14 +59,13 @@ func NewResolver(socketPath string, log *slog.Logger) *Resolver {
 	}
 }
 
-// Resolve returns what is known about the container with the given id, or a
-// zero ContainerInfo on failure or empty id.
+// Resolve returns a zero ContainerInfo on failure or an empty id.
 func (r *Resolver) Resolve(id string) ContainerInfo {
 	if id == "" {
 		return ContainerInfo{}
 	}
-	if v, ok := r.cache.Load(id); ok {
-		return v.(ContainerInfo)
+	if cached, hit := r.cache.Load(id); hit {
+		return cached.(ContainerInfo)
 	}
 	info := r.fetch(id)
 	// Cache failures (a zero info) too — prevents retry storms on a dead
@@ -78,8 +76,8 @@ func (r *Resolver) Resolve(id string) ContainerInfo {
 }
 
 // fetch reads one container inspect response. Everything ContainerInfo carries
-// comes out of this single request, so adding image and compose identity costs
-// no extra round trip over resolving the name alone.
+// comes out of this single request, so image and compose identity cost no extra
+// round trip over resolving the name alone.
 func (r *Resolver) fetch(id string) ContainerInfo {
 	req, err := http.NewRequest(http.MethodGet, "http://docker/containers/"+id+"/json", nil)
 	if err != nil {
@@ -95,23 +93,22 @@ func (r *Resolver) fetch(id string) ContainerInfo {
 		r.log.Debug("docker API returned non-200", "container_id", id, "status", resp.StatusCode)
 		return ContainerInfo{}
 	}
-	var result struct {
+	var inspected struct {
 		Name   string `json:"Name"`
 		Config struct {
 			Image  string            `json:"Image"`
 			Labels map[string]string `json:"Labels"`
 		} `json:"Config"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err := json.NewDecoder(resp.Body).Decode(&inspected); err != nil {
 		r.log.Debug("docker API response unparseable", "container_id", id, "err", err)
 		return ContainerInfo{}
 	}
 	return ContainerInfo{
-		// Docker returns names with a leading "/" which is stripped.
-		Name:    strings.TrimPrefix(result.Name, "/"),
-		Image:   result.Config.Image,
-		Project: result.Config.Labels[composeProjectLabel],
-		Service: result.Config.Labels[composeServiceLabel],
+		Name:    strings.TrimPrefix(inspected.Name, "/"), // Docker prefixes names with "/"
+		Image:   inspected.Config.Image,
+		Project: inspected.Config.Labels[composeProjectLabel],
+		Service: inspected.Config.Labels[composeServiceLabel],
 	}
 }
 
@@ -136,11 +133,11 @@ func (r *Resolver) DataRoot() (string, error) {
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("docker /info returned %d", resp.StatusCode)
 	}
-	var result struct {
+	var info struct {
 		DockerRootDir string `json:"DockerRootDir"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
 		return "", err
 	}
-	return result.DockerRootDir, nil
+	return info.DockerRootDir, nil
 }

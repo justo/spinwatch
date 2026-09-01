@@ -6,10 +6,10 @@ import (
 	"time"
 )
 
-// Event represents a single fanotify file event together with the best-effort
-// identity of the process that caused it, captured at event time.
+// Event is a single fanotify file event together with the best-effort identity
+// of the process that caused it, captured at event time.
 type Event struct {
-	// Seq is a monotonic per-event sequence number assigned on Add. It lets
+	// Seq is a monotonic per-event sequence number assigned on Add, letting
 	// continuous consumers drain incrementally without time-window boundary
 	// gaps or double-counts. It is 0 until the event is added to a Buffer.
 	Seq uint64 `json:"seq"`
@@ -38,117 +38,112 @@ type Event struct {
 	ComposeService string `json:"compose_service,omitempty"`
 }
 
-// Buffer is a fixed-capacity circular sliding event window.
-// All methods are safe for concurrent use.
+// Buffer is a fixed-capacity circular sliding event window. All methods are
+// safe for concurrent use.
 type Buffer struct {
-	mu      sync.RWMutex
-	events  []Event
-	cap     int
-	head    int
-	count   int
-	nextSeq uint64 // sequence to assign to the next added event (1-based)
-	dropped uint64 // events overwritten before any consumer drained them
+	mu       sync.RWMutex
+	events   []Event
+	capacity int
+	head     int
+	count    int
+	nextSeq  uint64 // sequence to assign to the next added event (1-based)
+	dropped  uint64 // events overwritten before any consumer drained them
 }
 
-// NewBuffer creates a new Buffer with the given capacity.
 func NewBuffer(capacity int) *Buffer {
-	return &Buffer{events: make([]Event, capacity), cap: capacity, nextSeq: 1}
+	return &Buffer{events: make([]Event, capacity), capacity: capacity, nextSeq: 1}
 }
 
-// Add inserts an event, overwriting the oldest when full. It stamps the event
-// with the next monotonic sequence number. When the buffer is at capacity the
-// oldest event is evicted; if it was never drained that counts as a drop.
-func (b *Buffer) Add(e Event) {
+// Add stamps the event with the next sequence number and inserts it,
+// overwriting the oldest when full.
+func (b *Buffer) Add(event Event) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	e.Seq = b.nextSeq
+	event.Seq = b.nextSeq
 	b.nextSeq++
-	if b.count == b.cap {
-		// Evicting an occupied slot. Whether it was drained is the consumer's
-		// concern; the overflow count is the correctness signal that draining
-		// is not keeping up with capture.
+	if b.count == b.capacity {
+		// Whether the evicted event was drained is the consumer's concern; this
+		// overflow count is the correctness signal that draining is not keeping
+		// up with capture.
 		b.dropped++
 	}
-	b.events[b.head] = e
-	b.head = (b.head + 1) % b.cap
-	if b.count < b.cap {
+	b.events[b.head] = event
+	b.head = (b.head + 1) % b.capacity
+	if b.count < b.capacity {
 		b.count++
 	}
 }
 
-// Dropped returns the total number of events evicted by buffer overflow over
-// the Buffer's lifetime. A rising count under continuous draining means the
-// drain cadence is not keeping up with capture.
+// Dropped returns the lifetime overflow-eviction count. A rising value under
+// continuous draining means the drain cadence is not keeping up with capture.
 func (b *Buffer) Dropped() uint64 {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	return b.dropped
 }
 
-// Drain returns events with Seq > sinceSeq, ordered oldest-first, whose paths
-// start with at least one of the given prefixes (no path filter when prefixes
-// is empty). nextSeq is the cursor to pass on the following call; it advances
-// past every event the buffer holds, even those filtered out, so the caller
+// Drain returns events with Seq > sinceSeq, oldest first, matching any of
+// pathPrefixes — an empty prefix list matches everything here, unlike Query.
+//
+// nextSeq is the cursor for the following call. It advances past every event
+// the buffer holds, including those the path filter rejected, so the caller
 // never re-scans them. Always returns a non-nil slice.
-func (b *Buffer) Drain(sinceSeq uint64, pathPrefixes []string) (out []Event, nextSeq uint64) {
+func (b *Buffer) Drain(sinceSeq uint64, pathPrefixes []string) (drained []Event, nextSeq uint64) {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	out = make([]Event, 0)
+	drained = make([]Event, 0)
 	nextSeq = sinceSeq
-	for i := 0; i < b.count; i++ {
-		// Walk oldest → newest.
-		e := b.events[(b.head-b.count+i+b.cap)%b.cap]
-		if e.Seq <= sinceSeq {
+	for offset := range b.count { // oldest → newest
+		event := b.events[(b.head-b.count+offset+b.capacity)%b.capacity]
+		if event.Seq <= sinceSeq {
 			continue
 		}
-		nextSeq = e.Seq
-		if len(pathPrefixes) > 0 {
-			matched := false
-			for _, prefix := range pathPrefixes {
-				if strings.HasPrefix(e.Path, prefix) {
-					matched = true
-					break
-				}
-			}
-			if !matched {
-				continue
-			}
+		nextSeq = event.Seq
+		if len(pathPrefixes) > 0 && !matchesAnyPrefix(event.Path, pathPrefixes) {
+			continue
 		}
-		out = append(out, e)
+		drained = append(drained, event)
 	}
-	return out, nextSeq
+	return drained, nextSeq
 }
 
-// Count returns the number of events currently held.
+// Query returns events within [at-window, at+window] matching any of
+// pathPrefixes. An empty prefix list matches *nothing* — the opposite of
+// Drain, and deliberate: a wake query names the paths it is attributing, so an
+// unfiltered one would be a caller bug rather than a request for everything.
+// Always returns a non-nil slice.
+func (b *Buffer) Query(at time.Time, window time.Duration, pathPrefixes []string) []Event {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	from, to := at.Add(-window), at.Add(window)
+	matched := make([]Event, 0)
+	for age := range b.count { // newest → oldest
+		event := b.events[(b.head-1-age+b.capacity)%b.capacity]
+		if event.At.Before(from) || event.At.After(to) {
+			continue
+		}
+		if matchesAnyPrefix(event.Path, pathPrefixes) {
+			matched = append(matched, event)
+		}
+	}
+	return matched
+}
+
 func (b *Buffer) Count() int {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	return b.count
 }
 
-// Capacity returns the maximum number of events the buffer can hold.
 func (b *Buffer) Capacity() int {
-	return b.cap
+	return b.capacity
 }
 
-// Query returns events within [at-window, at+window] whose paths start with
-// at least one of the given prefixes. Always returns a non-nil slice.
-func (b *Buffer) Query(at time.Time, window time.Duration, pathPrefixes []string) []Event {
-	b.mu.RLock()
-	defer b.mu.RUnlock()
-	lo, hi := at.Add(-window), at.Add(window)
-	out := make([]Event, 0)
-	for i := 0; i < b.count; i++ {
-		e := b.events[(b.head-1-i+b.cap)%b.cap]
-		if e.At.Before(lo) || e.At.After(hi) {
-			continue
-		}
-		for _, prefix := range pathPrefixes {
-			if strings.HasPrefix(e.Path, prefix) {
-				out = append(out, e)
-				break
-			}
+func matchesAnyPrefix(path string, prefixes []string) bool {
+	for _, prefix := range prefixes {
+		if strings.HasPrefix(path, prefix) {
+			return true
 		}
 	}
-	return out
+	return false
 }

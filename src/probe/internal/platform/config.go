@@ -56,13 +56,13 @@ func FromEnv(getenv func(string) string) Config {
 		TLSSkipVerify: true,
 		Mechanism:     MechAuto,
 	}
-	if v := strings.TrimSpace(getenv("PLATFORM_TLS_SKIP_VERIFY")); v != "" {
-		if b, err := strconv.ParseBool(v); err == nil {
-			c.TLSSkipVerify = b
+	if raw := strings.TrimSpace(getenv("PLATFORM_TLS_SKIP_VERIFY")); raw != "" {
+		if skip, err := strconv.ParseBool(raw); err == nil {
+			c.TLSSkipVerify = skip
 		}
 	}
-	if v := strings.ToLower(strings.TrimSpace(getenv("PLATFORM_AUTH_MECH"))); v != "" {
-		c.Mechanism = Mechanism(v)
+	if mechanism := strings.ToLower(strings.TrimSpace(getenv("PLATFORM_AUTH_MECH"))); mechanism != "" {
+		c.Mechanism = Mechanism(mechanism)
 	}
 	return c
 }
@@ -111,23 +111,23 @@ func (c Config) URI() string {
 	if !strings.Contains(raw, "://") {
 		raw = "wss://" + raw
 	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" {
 		return ""
 	}
-	switch u.Scheme {
+	switch parsed.Scheme {
 	case "ws", "wss":
 	case "http":
-		u.Scheme = "ws"
+		parsed.Scheme = "ws"
 	case "https":
-		u.Scheme = "wss"
+		parsed.Scheme = "wss"
 	default:
 		return ""
 	}
-	if u.Path == "" || u.Path == "/" {
-		u.Path = "/api/current"
+	if parsed.Path == "" || parsed.Path == "/" {
+		parsed.Path = "/api/current"
 	}
-	return u.String()
+	return parsed.String()
 }
 
 // TLS reports whether the URI is encrypted; SCRAM channel binding needs a peer

@@ -46,16 +46,16 @@ type Summary struct {
 }
 
 func (s Status) Summary() Summary {
-	sum := Summary{
+	summary := Summary{
 		State:         s.State,
 		KeyConfigured: s.KeyConfigured,
 		Mechanism:     s.Mechanism,
 		Capabilities:  []string{},
 	}
-	for _, m := range Methods() {
-		if s.Capabilities[m.Name] == CapAvailable {
-			sum.Capabilities = append(sum.Capabilities, m.Name)
+	for _, method := range Methods() {
+		if s.Capabilities[method.Name] == CapAvailable {
+			summary.Capabilities = append(summary.Capabilities, method.Name)
 		}
 	}
-	return sum
+	return summary
 }

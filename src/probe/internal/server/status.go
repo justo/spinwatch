@@ -1,0 +1,139 @@
+package server
+
+import (
+	"log/slog"
+	"net/http"
+	"strings"
+
+	"github.com/justo/spinwatch/src/probe/internal/placement"
+	"github.com/justo/spinwatch/src/probe/internal/preflight"
+)
+
+// handleHealth answers in diagnostic mode by design: the container *is* up and
+// answering, and a failing liveness check would make an orchestrator kill the
+// one process that can explain the fault. This is the only unauthenticated
+// route, so what it discloses is exactly "the process is up" (#88).
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusOK)
+}
+
+// handleInfo serves the bootstrap handshake: what the probe is watching, how to
+// map its paths onto datasets, and whether it passed preflight.
+//
+// Authenticated, unlike /health: watch_paths and mount_table are host paths and
+// dataset names, placement names both plus the Docker data-root, and
+// monitored_devices names the drives.
+func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
+	devices := make([]string, 0, len(s.allowlist))
+	for device := range s.allowlist {
+		devices = append(devices, device)
+	}
+	watchPaths := s.watchPathsFn()
+	if watchPaths == nil {
+		watchPaths = []string{}
+	}
+	mountTable := map[string]string{}
+	if s.mountTableFn != nil {
+		if table := s.mountTableFn(); table != nil {
+			mountTable = table
+		}
+	}
+	// Always an array, never null: an older probe omits the key entirely, and
+	// that absence is how a caller tells "this probe cannot report placement"
+	// apart from "it looked and found nothing".
+	facts := []placement.Fact{}
+	if s.placementFn != nil {
+		if found := s.placementFn(); found != nil {
+			facts = found
+		}
+	}
+	body := map[string]any{
+		"watch_paths":       watchPaths,
+		"mount_table":       mountTable,
+		"monitored_devices": devices,
+		"placement":         facts,
+	}
+	// Verdicts only. /diagnostics carries the platform's last_error, which can
+	// name the host, and preflight's check detail. "warn" is what tells a
+	// caller a passing report is still worth fetching in full; omitting compat
+	// entirely is how a caller learns preflight never ran.
+	if s.platformFn != nil {
+		body["platform"] = s.platformFn().Summary()
+	}
+	if s.compat != nil {
+		body["compat"] = map[string]any{
+			"ok":   s.compat.OK,
+			"warn": s.compat.HasWarnings(),
+		}
+	}
+
+	writeJSON(w, body)
+}
+
+// handleMetrics is ungated in diagnostic mode: a probe that failed preflight
+// has an empty buffer, and saying so is more useful than a 503.
+func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, map[string]any{
+		"event_buffer_size":     s.buf.Count(),
+		"event_buffer_capacity": s.buf.Capacity(),
+		"dropped_events":        s.buf.Dropped(),
+	})
+}
+
+// handleDiagnostics serves the full preflight report. Authenticated, because it
+// carries host binary names, versions and command stderr — a meaningfully
+// richer disclosure than the compat verdict on /info.
+func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
+	// Preflight never ran reports as an empty passing report, not an error: the
+	// schema has no "unevaluated" state, and /info omitting its compat block is
+	// what callers read to tell the two apart.
+	body := map[string]any{"ok": true, "checks": []preflight.Check{}}
+	if s.compat != nil {
+		body["ok"] = s.compat.OK
+		body["checks"] = s.compat.Checks
+	}
+	if s.platformFn != nil {
+		body["platform"] = s.platformFn()
+	}
+	writeJSON(w, body)
+}
+
+// handleLogLevel adjusts the active slog level through the LevelVar shared with
+// the logger's handler, so no restart is needed. 503 when the server was built
+// without an adjustable level.
+func (s *Server) handleLogLevel(w http.ResponseWriter, r *http.Request) {
+	if s.logLevel == nil {
+		http.Error(w, "runtime log level not configurable", http.StatusServiceUnavailable)
+		return
+	}
+	requested := r.URL.Query().Get("level")
+	if requested == "" {
+		http.Error(w, "missing level parameter", http.StatusBadRequest)
+		return
+	}
+	level, known := ParseLevel(requested)
+	if !known {
+		http.Error(w, "invalid level: must be debug, info, warn, or error", http.StatusBadRequest)
+		return
+	}
+	s.logLevel.Set(level)
+	s.log.Info("log level changed", "level", level)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ParseLevel maps a level name (case-insensitive) to a slog.Level. ok is false
+// for unrecognised names.
+func ParseLevel(name string) (level slog.Level, ok bool) {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "debug":
+		return slog.LevelDebug, true
+	case "info":
+		return slog.LevelInfo, true
+	case "warn", "warning":
+		return slog.LevelWarn, true
+	case "error":
+		return slog.LevelError, true
+	default:
+		return 0, false
+	}
+}

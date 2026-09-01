@@ -1,0 +1,83 @@
+package server
+
+import (
+	"net/http"
+
+	"github.com/justo/spinwatch/src/probe/internal/journal"
+	"github.com/justo/spinwatch/src/probe/internal/txg"
+	"github.com/justo/spinwatch/src/probe/internal/zfs"
+)
+
+// The three routes here answer the same question from different sensors: what
+// was happening around this wake? Each returns an empty array rather than null
+// when its sensor is absent, so a caller never has to distinguish the two.
+
+// handleZFSActivity reports maintenance (scrub/resilver/trim) overlapping the
+// wake window, which attributes wakes with no userspace file event behind them.
+func (s *Server) handleZFSActivity(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	wokenAtUnix, windowSeconds, ok := parseWindow(w, query)
+	if !ok {
+		return
+	}
+
+	activity := []zfs.Activity{}
+	if s.zfsActivityFn != nil {
+		from, to := windowBounds(wokenAtUnix, windowSeconds)
+		if sampled := s.zfsActivityFn(query.Get("pool"), from, to); sampled != nil {
+			activity = sampled
+		}
+	}
+
+	s.log.Info("zfs activity query", "pool", query.Get("pool"),
+		"window_seconds", windowSeconds, "found", len(activity))
+	writeJSON(w, activity)
+}
+
+// handleZFSTxgs reports transaction-group syncs (dirty-data flushes)
+// overlapping the wake window, which tells a write-flush wake apart from an
+// external-poll wake.
+func (s *Server) handleZFSTxgs(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	wokenAtUnix, windowSeconds, ok := parseWindow(w, query)
+	if !ok {
+		return
+	}
+
+	samples := []txg.Sample{}
+	if s.txgActivityFn != nil {
+		from, to := windowBounds(wokenAtUnix, windowSeconds)
+		if sampled := s.txgActivityFn(query.Get("pool"), from, to); sampled != nil {
+			samples = sampled
+		}
+	}
+
+	s.log.Info("zfs txgs query", "pool", query.Get("pool"),
+		"window_seconds", windowSeconds, "found", len(samples))
+	writeJSON(w, samples)
+}
+
+// handleJournal reports host-daemon activity in the wake window. Unlike the
+// buffered sensors this queries journald on demand, so a slow or absent journal
+// degrades to an empty result (logged) rather than failing the wake.
+func (s *Server) handleJournal(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	wokenAtUnix, windowSeconds, ok := parseWindow(w, query)
+	if !ok {
+		return
+	}
+
+	found := []journal.Entry{}
+	if s.journalFn != nil {
+		from, to := windowBounds(wokenAtUnix, windowSeconds)
+		entries, err := s.journalFn(from, to)
+		if err != nil {
+			s.log.Warn("journal query failed", "window_seconds", windowSeconds, "err", err)
+		} else if entries != nil {
+			found = entries
+		}
+	}
+
+	s.log.Info("journal query", "window_seconds", windowSeconds, "found", len(found))
+	writeJSON(w, found)
+}

@@ -6,31 +6,28 @@ import (
 	"strings"
 )
 
-// Version parsing for the host tools the probe depends on. Each tool prints a
-// different banner shape, so each gets its own extractor; all of them are pure
-// functions over captured output and are table-tested in version_test.go
-// against real banners.
+// Version extractors for the host tools the probe depends on. Each tool prints
+// a differently shaped banner, so each gets its own pure function over captured
+// output, table-tested against real banners in version_test.go.
 //
-// Extractors return "" when they cannot find a version. That is deliberately
-// distinct from "found an old version": an unparseable banner means we cannot
-// judge compatibility, which is reported as a warn rather than a hard fail —
-// refusing to boot because a vendor reworded their version string would be a
-// worse failure than running against an untested version.
+// They return "" when they cannot find a version, which is deliberately
+// distinct from finding an old one: an unparseable banner means compatibility
+// cannot be judged, and callers report that as a warn. Refusing to boot because
+// a vendor reworded their version string would be the worse failure.
 
-// dottedVersion matches the first dotted-numeric run in a string, which is the
-// version in every banner shape below.
+// dottedVersion matches the first dotted-numeric run, which is the version in
+// every banner shape below.
 var dottedVersion = regexp.MustCompile(`\d+(?:\.\d+)*`)
 
-// parseZFSVersion reads the userland version from `zfs version` / `zpool
-// version`, whose output is two lines:
+// parseZFSVersion reads the userland line of `zfs version` / `zpool version`:
 //
 //	zfs-2.3.2-1
 //	zfs-kmod-2.3.2-1
 //
-// Only the first line (the userland) is returned. The kmod line is not compared
-// against it: since #147 the probe runs the *host's* zfs binaries, so userland
-// and module come from the same install and drift between them is no longer a
-// failure mode this probe can cause or should police.
+// The kmod line is skipped rather than compared: since #147 the probe runs the
+// host's own zfs binaries, so userland and module come from one install and
+// drift between them is not a failure mode this probe can cause or should
+// police.
 func parseZFSVersion(out []byte) string {
 	for _, line := range strings.Split(string(out), "\n") {
 		line = strings.TrimSpace(line)
@@ -44,35 +41,27 @@ func parseZFSVersion(out []byte) string {
 	return ""
 }
 
-// parseBlkidVersion reads `blkid -V`:
-//
-//	blkid from util-linux 2.41 (libblkid 2.41.0, 01-Jan-2026)
-//
-// The libblkid version in parentheses is deliberately not used — util-linux's
-// own version is the one that identifies the release.
+// parseBlkidVersion reads `blkid -V`, e.g.
+// "blkid from util-linux 2.41 (libblkid 2.41.0, 01-Jan-2026)". The libblkid
+// version in parentheses is not the release identifier; util-linux's is.
 func parseBlkidVersion(out []byte) string {
-	return firstLineVersionAfter(out, "util-linux")
+	return firstVersionAfterMarker(out, "util-linux")
 }
 
-// parseHdparmVersion reads `hdparm -V`:
-//
-//	hdparm v9.65
+// parseHdparmVersion reads `hdparm -V`, e.g. "hdparm v9.65".
 func parseHdparmVersion(out []byte) string {
-	return firstLineVersionAfter(out, "hdparm")
+	return firstVersionAfterMarker(out, "hdparm")
 }
 
 // parseJournalctlVersion reads `journalctl --version`, whose first line is the
-// systemd release:
-//
-//	systemd 257 (257.2-1)
+// systemd release, e.g. "systemd 257 (257.2-1)".
 func parseJournalctlVersion(out []byte) string {
-	return firstLineVersionAfter(out, "systemd")
+	return firstVersionAfterMarker(out, "systemd")
 }
 
-// firstLineVersionAfter finds the first line containing marker and returns the
-// first dotted-numeric run after it. Anchoring on the marker rather than on
-// field position survives banners that gain a prefix or an extra column.
-func firstLineVersionAfter(out []byte, marker string) string {
+// firstVersionAfterMarker anchors on marker rather than on field position, so a
+// banner that gains a prefix or an extra column still parses.
+func firstVersionAfterMarker(out []byte, marker string) string {
 	for _, line := range strings.Split(string(out), "\n") {
 		_, rest, found := strings.Cut(line, marker)
 		if !found {
@@ -83,20 +72,16 @@ func firstLineVersionAfter(out []byte, marker string) string {
 	return ""
 }
 
-// compareVersions orders two dotted-numeric versions, returning -1, 0 or 1 for
-// a < b, a == b, a > b. Missing components count as zero, so "2.3" == "2.3.0"
-// — tools are inconsistent about printing a trailing zero and a floor of
-// ">= 2.3.0" must not reject a host reporting "2.3".
-//
-// Non-numeric trailing junk is already stripped by the extractors above; any
-// component that still fails to parse is treated as zero rather than erroring,
-// keeping this total.
+// compareVersions returns -1, 0 or 1 for a < b, a == b, a > b. Missing and
+// unparseable components both count as zero, which keeps it total and makes
+// "2.3" equal "2.3.0" — tools are inconsistent about the trailing zero, and a
+// floor of ">= 2.3.0" must not reject a host reporting "2.3".
 func compareVersions(a, b string) int {
-	as, bs := strings.Split(a, "."), strings.Split(b, ".")
-	for i := 0; i < max(len(as), len(bs)); i++ {
-		av, bv := component(as, i), component(bs, i)
-		if av != bv {
-			if av < bv {
+	aParts, bParts := strings.Split(a, "."), strings.Split(b, ".")
+	for i := range max(len(aParts), len(bParts)) {
+		aComponent, bComponent := componentAt(aParts, i), componentAt(bParts, i)
+		if aComponent != bComponent {
+			if aComponent < bComponent {
 				return -1
 			}
 			return 1
@@ -105,7 +90,7 @@ func compareVersions(a, b string) int {
 	return 0
 }
 
-func component(parts []string, i int) int {
+func componentAt(parts []string, i int) int {
 	if i >= len(parts) {
 		return 0
 	}
@@ -116,9 +101,8 @@ func component(parts []string, i int) int {
 	return n
 }
 
-// atLeast reports whether got is a version >= floor. An empty got (unparseable
-// banner) is not a judgement this function can make — callers must handle that
-// case before asking.
+// atLeast reports whether got is a version >= floor. Callers must rule out an
+// empty got (unparseable banner) first — that is not a judgement this can make.
 func atLeast(got, floor string) bool {
 	return compareVersions(got, floor) >= 0
 }

@@ -203,7 +203,7 @@ func TestPlatformCredentialWithoutATransport(t *testing.T) {
 
 func TestPlatformRoutesRequireAuthOnTheDebugPort(t *testing.T) {
 	opts := defaultOpts()
-	opts.apiKey = "probe-key"
+	opts.APIKey = "probe-key"
 	s := buildServer(opts)
 	s.SetPlatform(connectedStatus, func(platform.Config) error { return nil })
 

@@ -1,19 +1,16 @@
 // Package hostsim builds a fake host environment on PATH so the probe's exec
-// boundary can be tested for real.
+// boundary can be tested for real, without a NAS.
 //
-// Why this exists: every other test in the tree stops at the edge of os/exec.
-// The argv builders are pinned by TestArgvContract, the version parsers are
-// table-tested against captured banners, and the nsenter failure classifier is
-// fed hand-built ExitErrors. None of that proves the pieces fit together — that
-// the argv we build actually reaches the host binary, that its banner comes back
-// through the stdout/stderr plumbing we chose, or that a real nsenter failure
-// classifies the way the hand-built fixtures say it should.
+// Every other test in the tree stops at the edge of os/exec: argv builders
+// pinned by TestArgvContract, version parsers table-tested against captured
+// banners, the nsenter classifier fed hand-built ExitErrors. None of that
+// proves the pieces fit — that the argv actually reaches the host binary, that
+// its banner returns through the plumbing we chose, or that a real nsenter
+// failure classifies the way the fixtures claim.
 //
-// hostsim closes that gap without a NAS. It writes a fake `nsenter` early on
-// PATH that speaks the real protocol — it parses `--target 1 --mount -- <cmd>`,
-// dispatches to a stub, and emits nsenter's genuine diagnostics and exit codes
-// when it can't. The probe is not modified or aware of any of this: it runs its
-// real command builders through real os/exec.
+// The fake `nsenter` written early on PATH speaks the real protocol, and the
+// probe is neither modified nor aware of any of it: it runs its real command
+// builders through real os/exec.
 package hostsim
 
 import (
@@ -79,39 +76,39 @@ func Install(t *testing.T, opts Options) *Host {
 	root := t.TempDir()
 	binDir := filepath.Join(root, "bin")   // on PATH: nsenter + bundled smartctl
 	hostDir := filepath.Join(root, "host") // "inside" the host mount namespace
-	for _, d := range []string{binDir, hostDir} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatalf("mkdir %s: %v", d, err)
+	for _, dir := range []string{binDir, hostDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
 		}
 	}
 
-	h := &Host{root: root, ArgvLog: filepath.Join(root, "argv.log")}
-	v := opts.Versions
+	host := &Host{root: root, ArgvLog: filepath.Join(root, "argv.log")}
+	versions := opts.Versions
 
 	if !opts.NoNsenter {
 		writeScript(t, filepath.Join(binDir, "nsenter"), nsenterScript(hostDir, opts.NamespaceDenied))
 	}
 
-	// Host-provided binaries. An empty version means the host lacks the tool,
-	// so the stub simply isn't written and the fake nsenter 127s on it.
-	if v.ZFS != "" {
-		writeScript(t, filepath.Join(hostDir, "zfs"), zfsScript(h.ArgvLog, v.ZFS))
-		writeScript(t, filepath.Join(hostDir, "zpool"), zfsScript(h.ArgvLog, v.ZFS))
+	// An empty version means the host lacks the tool, so the stub simply isn't
+	// written and the fake nsenter 127s on it.
+	if versions.ZFS != "" {
+		writeScript(t, filepath.Join(hostDir, "zfs"), zfsScript(host.ArgvLog, versions.ZFS))
+		writeScript(t, filepath.Join(hostDir, "zpool"), zfsScript(host.ArgvLog, versions.ZFS))
 	}
-	if v.Blkid != "" {
-		writeScript(t, filepath.Join(hostDir, "blkid"), blkidScript(h.ArgvLog, v.Blkid))
+	if versions.Blkid != "" {
+		writeScript(t, filepath.Join(hostDir, "blkid"), blkidScript(host.ArgvLog, versions.Blkid))
 	}
-	if v.Hdparm != "" {
-		writeScript(t, filepath.Join(hostDir, "hdparm"), hdparmScript(h.ArgvLog, v.Hdparm))
+	if versions.Hdparm != "" {
+		writeScript(t, filepath.Join(hostDir, "hdparm"), hdparmScript(host.ArgvLog, versions.Hdparm))
 	}
-	if v.Journalctl != "" {
-		writeScript(t, filepath.Join(hostDir, "journalctl"), journalctlScript(h.ArgvLog, v.Journalctl))
+	if versions.Journalctl != "" {
+		writeScript(t, filepath.Join(hostDir, "journalctl"), journalctlScript(host.ArgvLog, versions.Journalctl))
 	}
 
 	// smartctl is bundled in the real image, so it goes straight on PATH rather
 	// than behind nsenter — the same asymmetry the production code relies on.
-	if v.Smartctl != "" {
-		writeScript(t, filepath.Join(binDir, "smartctl"), smartctlScript(h.ArgvLog, v.Smartctl))
+	if versions.Smartctl != "" {
+		writeScript(t, filepath.Join(binDir, "smartctl"), smartctlScript(host.ArgvLog, versions.Smartctl))
 	}
 
 	if opts.NoNsenter {
@@ -119,11 +116,11 @@ func Install(t *testing.T, opts Options) *Host {
 	} else {
 		t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
-	return h
+	return host
 }
 
-// Argv returns every command line the fake host actually received, in order.
-// Each entry is the full argv as the stub saw it, space-separated.
+// Argv returns every command line the fake host received, in order, each the
+// full space-separated argv as the stub saw it.
 func (h *Host) Argv(t *testing.T) []string {
 	t.Helper()
 	data, err := os.ReadFile(h.ArgvLog)

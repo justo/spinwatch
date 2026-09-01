@@ -19,11 +19,10 @@ import (
 	"time"
 )
 
-// Handler wraps another slog.Handler, deduplicating identical records within a
-// rolling window. The first record of each (level, message, attributes) group
-// passes through immediately; further identical records inside the window are
-// counted and suppressed. When the window closes, a single rollup record is
-// emitted carrying a "suppressed" attribute with the count.
+// Handler deduplicates identical records within a rolling window: the first of
+// each (level, message, attributes) group passes through, further identical
+// records are counted, and the window closing emits one rollup carrying a
+// "suppressed" attribute with the count.
 type Handler struct {
 	inner  slog.Handler
 	window time.Duration
@@ -98,27 +97,23 @@ func (h *Handler) Handle(ctx context.Context, r slog.Record) error {
 
 	h.shared.mu.Lock()
 	now := h.now()
-	e := h.shared.entries[key]
+	open := h.shared.entries[key]
 
 	switch {
-	case e == nil:
-		// First record of a new group — pass through immediately.
+	case open == nil:
 		h.shared.entries[key] = &entry{windowStart: now, inner: h.inner}
 		h.shared.mu.Unlock()
 		return h.inner.Handle(ctx, r)
 
-	case now.Sub(e.windowStart) < h.window:
-		// Inside the window — suppress and remember for the rollup.
-		e.suppressed++
-		e.last = r.Clone()
-		e.inner = h.inner
+	case now.Sub(open.windowStart) < h.window:
+		open.suppressed++
+		open.last = r.Clone()
+		open.inner = h.inner
 		h.shared.mu.Unlock()
 		return nil
 
 	default:
-		// Window elapsed — flush the previous window, then start a new one with
-		// this record passing through.
-		h.flushEntryLocked(ctx, key, e)
+		h.flushEntryLocked(ctx, key, open)
 		h.shared.entries[key] = &entry{windowStart: now, inner: h.inner}
 		h.shared.mu.Unlock()
 		return h.inner.Handle(ctx, r)
@@ -129,16 +124,16 @@ func (h *Handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	if len(attrs) == 0 {
 		return h
 	}
-	var b strings.Builder
-	b.WriteString(h.bound)
-	for _, a := range attrs {
-		appendAttr(&b, a)
+	var bound strings.Builder
+	bound.WriteString(h.bound)
+	for _, attr := range attrs {
+		appendAttr(&bound, attr)
 	}
 	return &Handler{
 		inner:  h.inner.WithAttrs(attrs),
 		window: h.window,
 		now:    h.now,
-		bound:  b.String(),
+		bound:  bound.String(),
 		shared: h.shared,
 	}
 }
@@ -159,48 +154,49 @@ func (h *Handler) WithGroup(name string) slog.Handler {
 // key builds the dedup key from level, message, bound attrs, and the record's
 // own attributes. Records identical in all of these collapse together.
 func (h *Handler) key(r slog.Record) string {
-	var b strings.Builder
-	b.WriteString(strconv.Itoa(int(r.Level)))
-	b.WriteByte('\x00')
-	b.WriteString(r.Message)
-	b.WriteByte('\x00')
-	b.WriteString(h.bound)
+	var key strings.Builder
+	key.WriteString(strconv.Itoa(int(r.Level)))
+	key.WriteByte('\x00')
+	key.WriteString(r.Message)
+	key.WriteByte('\x00')
+	key.WriteString(h.bound)
+
 	attrs := make([]string, 0, r.NumAttrs())
-	r.Attrs(func(a slog.Attr) bool {
-		var ab strings.Builder
-		appendAttr(&ab, a)
-		attrs = append(attrs, ab.String())
+	r.Attrs(func(attr slog.Attr) bool {
+		var encoded strings.Builder
+		appendAttr(&encoded, attr)
+		attrs = append(attrs, encoded.String())
 		return true
 	})
 	sort.Strings(attrs) // attribute order must not create distinct keys
-	for _, a := range attrs {
-		b.WriteByte('\x00')
-		b.WriteString(a)
+	for _, attr := range attrs {
+		key.WriteByte('\x00')
+		key.WriteString(attr)
 	}
-	return b.String()
+	return key.String()
 }
 
-func appendAttr(b *strings.Builder, a slog.Attr) {
-	b.WriteByte('\x00')
-	b.WriteString(a.Key)
-	b.WriteByte('=')
-	b.WriteString(a.Value.Resolve().String())
+func appendAttr(out *strings.Builder, attr slog.Attr) {
+	out.WriteByte('\x00')
+	out.WriteString(attr.Key)
+	out.WriteByte('=')
+	out.WriteString(attr.Value.Resolve().String())
 }
 
 func (h *Handler) sweepLoop() {
 	// Sweep at half the window so a quiet group's rollup lands within ~1.5
 	// windows of its last record.
-	tick := h.window / 2
-	if tick <= 0 {
-		tick = h.window
+	interval := h.window / 2
+	if interval <= 0 {
+		interval = h.window
 	}
-	t := time.NewTicker(tick)
-	defer t.Stop()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
 	for {
 		select {
 		case <-h.shared.stop:
 			return
-		case <-t.C:
+		case <-ticker.C:
 			h.shared.mu.Lock()
 			h.flushExpiredLocked(h.now())
 			h.shared.mu.Unlock()
@@ -208,26 +204,24 @@ func (h *Handler) sweepLoop() {
 	}
 }
 
-// flushExpiredLocked emits rollups for and removes every group whose window has
-// closed as of now. Caller holds shared.mu.
+// The Locked suffix means the caller holds shared.mu.
+
 func (h *Handler) flushExpiredLocked(now time.Time) {
-	for key, e := range h.shared.entries {
-		if now.Sub(e.windowStart) >= h.window {
-			h.flushEntryLocked(context.Background(), key, e)
+	for key, open := range h.shared.entries {
+		if now.Sub(open.windowStart) >= h.window {
+			h.flushEntryLocked(context.Background(), key, open)
 			delete(h.shared.entries, key)
 		}
 	}
 }
 
-// flushEntryLocked emits the suppressed-count rollup for one group (if any were
-// suppressed) and clears the key. Caller holds shared.mu.
-func (h *Handler) flushEntryLocked(ctx context.Context, key string, e *entry) {
+func (h *Handler) flushEntryLocked(ctx context.Context, key string, open *entry) {
 	delete(h.shared.entries, key)
-	if e.suppressed == 0 {
+	if open.suppressed == 0 {
 		return
 	}
-	rec := e.last.Clone()
-	rec.AddAttrs(slog.Int("suppressed", e.suppressed))
+	rollup := open.last.Clone()
+	rollup.AddAttrs(slog.Int("suppressed", open.suppressed))
 	// Best-effort: the rollup is informational, drop the error.
-	_ = e.inner.Handle(ctx, rec)
+	_ = open.inner.Handle(ctx, rollup)
 }

@@ -9,8 +9,7 @@ import (
 const defaultPollInterval = 15 * time.Second
 
 // Sensor periodically samples ZFS maintenance activity per pool into an
-// ActivityStore. It satisfies the probe's sensor contract (Name + Run), so
-// adding it alongside the fanotify sensor is a one-line registration in main.
+// ActivityStore, satisfying the probe's sensor contract (Name + Run).
 type Sensor struct {
 	store    *ActivityStore
 	poolsFn  func() []string
@@ -30,19 +29,18 @@ func NewSensor(store *ActivityStore, poolsFn func() []string, log *slog.Logger) 
 	}
 }
 
-// Name identifies the sensor in logs.
 func (s *Sensor) Name() string { return "zfs" }
 
 // Run samples immediately, then on each tick, until ctx is cancelled.
 func (s *Sensor) Run(ctx context.Context) error {
-	t := time.NewTicker(s.interval)
-	defer t.Stop()
+	ticker := time.NewTicker(s.interval)
+	defer ticker.Stop()
 	s.sample()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-t.C:
+		case <-ticker.C:
 			s.sample()
 		}
 	}
@@ -54,8 +52,7 @@ func (s *Sensor) sample() {
 		out, err := s.statusFn(pool)
 		if err != nil {
 			// Warn, not Debug: this sensor going quiet is indistinguishable
-			// from "no scrub running", so a persistently failing zpool must be
-			// visible at the default log level. Identical repeats collapse via
+			// from "no scrub running". Identical repeats collapse via
 			// logthrottle rather than flooding the sample loop.
 			s.log.Warn("zpool status failed — scrub/resilver/trim detection unavailable for this pool",
 				"pool", pool, "err", err)

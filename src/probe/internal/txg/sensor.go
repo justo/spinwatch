@@ -20,8 +20,7 @@ type readFn func(pool string) (string, error)
 
 // Sensor periodically reads each pool's txgs kstat and records newly-committed
 // txgs that flushed dirty data into a Store, stamped with wall-clock time. It
-// satisfies the probe's sensor contract (Name + Run), so registering it is one
-// line in main alongside the fanotify and zfs sensors.
+// satisfies the probe's sensor contract (Name + Run).
 type Sensor struct {
 	store    *Store
 	poolsFn  func() []string
@@ -46,19 +45,18 @@ func NewSensor(store *Store, poolsFn func() []string, log *slog.Logger) *Sensor 
 	}
 }
 
-// Name identifies the sensor in logs.
 func (s *Sensor) Name() string { return "txg" }
 
 // Run samples immediately, then on each tick, until ctx is cancelled.
 func (s *Sensor) Run(ctx context.Context) error {
-	t := time.NewTicker(s.interval)
-	defer t.Stop()
+	ticker := time.NewTicker(s.interval)
+	defer ticker.Stop()
 	s.sample()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-t.C:
+		case <-ticker.C:
 			s.sample()
 		}
 	}
@@ -72,35 +70,32 @@ func (s *Sensor) sample() {
 			s.log.Debug("txgs read failed", "pool", pool, "err", err)
 			continue
 		}
-		for _, r := range parseTxgs(data) {
-			if r.State != committed || r.Ndirty == 0 {
+		for _, row := range parseTxgs(data) {
+			if row.State != committed || row.Ndirty == 0 {
 				continue // only committed txgs that flushed dirty data are causes
 			}
-			if r.Txg <= s.lastTxg[pool] {
+			if row.Txg <= s.lastTxg[pool] {
 				continue // already recorded on an earlier poll
 			}
-			s.lastTxg[pool] = r.Txg
+			s.lastTxg[pool] = row.Txg
 			s.store.Add(Sample{
 				Pool:     pool,
-				Txg:      r.Txg,
-				Ndirty:   r.Ndirty,
-				Nwritten: r.Nwritten,
+				Txg:      row.Txg,
+				Ndirty:   row.Ndirty,
+				Nwritten: row.Nwritten,
 				At:       now,
 			})
-			s.log.Debug("txg sync sampled", "pool", pool, "txg", r.Txg, "ndirty", r.Ndirty)
+			s.log.Debug("txg sync sampled", "pool", pool, "txg", row.Txg, "ndirty", row.Ndirty)
 		}
 	}
 }
 
-// readTxgs reads /proc/spl/kstat/zfs/<pool>/txgs. This is an SPL kstat exposed
-// by the kernel module — a plain file read, not a host binary, so it needs no
-// hostcmd entry. It is visible in any mount namespace that shares the host
-// kernel (the probe runs with pid:host and the host /proc).
+// readTxgs needs no hostcmd entry: an SPL kstat is a plain file read rather
+// than a host binary, visible in any mount namespace sharing the host kernel.
 func readTxgs(pool string) (string, error) {
-	path := fmt.Sprintf("/proc/spl/kstat/zfs/%s/txgs", pool)
-	b, err := os.ReadFile(path)
+	raw, err := os.ReadFile(fmt.Sprintf("/proc/spl/kstat/zfs/%s/txgs", pool))
 	if err != nil {
 		return "", err
 	}
-	return string(b), nil
+	return string(raw), nil
 }

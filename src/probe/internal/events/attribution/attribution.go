@@ -52,13 +52,12 @@ type Attributor struct {
 	cache    *pidCache
 }
 
-// NewAttributor creates an Attributor reading the real /proc. Pass nil to
-// disable container resolution.
+// NewAttributor reads the real /proc. A nil resolver disables container
+// resolution.
 func NewAttributor(resolver ContainerResolver) *Attributor {
 	return newAttributor(resolver, "")
 }
 
-// newAttributor is the test-friendly constructor: procRoot overrides /proc.
 func newAttributor(resolver ContainerResolver, procRoot string) *Attributor {
 	if resolver == nil {
 		resolver = noopResolver{}
@@ -70,8 +69,8 @@ func newAttributor(resolver ContainerResolver, procRoot string) *Attributor {
 	}
 }
 
-// Attribute resolves the full process identity for pid, memoised per-PID for a
-// short window. Returns a zero ProcessAttribution if pid is invalid.
+// Attribute is memoised per-PID for a short window. An invalid pid yields a
+// zero ProcessAttribution.
 func (a *Attributor) Attribute(pid int) ProcessAttribution {
 	if pid <= 0 {
 		return ProcessAttribution{}
@@ -84,7 +83,6 @@ func (a *Attributor) Attribute(pid int) ProcessAttribution {
 	return attr
 }
 
-// read gathers every signal for pid from /proc in one pass.
 func (a *Attributor) read(pid int) ProcessAttribution {
 	attr := ProcessAttribution{
 		Name:        a.proc.comm(pid),
@@ -122,14 +120,10 @@ var (
 
 func parseCgroupLine(line string) string {
 	line = strings.TrimSpace(line)
-	if m := cgroupV1RE.FindStringSubmatch(line); m != nil {
-		return m[1]
-	}
-	if m := cgroupV2RE.FindStringSubmatch(line); m != nil {
-		return m[1]
-	}
-	if m := cgroupV2RelRE.FindStringSubmatch(line); m != nil {
-		return m[1]
+	for _, pattern := range []*regexp.Regexp{cgroupV1RE, cgroupV2RE, cgroupV2RelRE} {
+		if match := pattern.FindStringSubmatch(line); match != nil {
+			return match[1]
+		}
 	}
 	return ""
 }
