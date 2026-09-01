@@ -1,4 +1,13 @@
 {
+	// Solution-style: this project holds no files of its own, so `tsc -p .` here
+	// checks NOTHING and exits 0 whatever is broken. Use `tsc -b` (what
+	// `bun run typecheck` and `bun run build` do) — it is the only invocation
+	// that checks the four real projects below.
 	"files": [],
-	"references": [{ "path": "./tsconfig.app.json" }, { "path": "./tsconfig.node.json" }]
+	"references": [
+		{ "path": "./tsconfig.app.json" },
+		{ "path": "./tsconfig.node.json" },
+		{ "path": "./tsconfig.test.json" },
+		{ "path": "./tsconfig.e2e.json" }
+	]
 }

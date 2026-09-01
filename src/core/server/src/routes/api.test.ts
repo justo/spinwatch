@@ -517,10 +517,6 @@ describe('POST /api/control/sleep/:diskId', () => {
 	});
 });
 
-// ---------------------------------------------------------------------------
-// GET /api/probe/logs
-// ---------------------------------------------------------------------------
-
 describe('GET /api/probe/logs', () => {
 	let logDir: string;
 	const origLogDir = process.env.LOG_DIR;

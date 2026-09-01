@@ -16,21 +16,18 @@ export interface OverscanScale {
 	offsetPx: number;
 }
 
-// Build the rendering scale for a visible window measured at `width` px.
-//
-// `dpr` snaps the overscan margin to a whole device pixel. Tracks rasterize their
-// geometry on the device grid (see PowerStateTrack), so a fractional margin would
-// put the band grid and the layer offset on different grids — and the band
-// covering the overscan region would then overhang the viewport edge by up to a
-// device pixel, visible as a hairline of the wrong state at the track's left edge
-// wherever a state boundary lands there.
+// `dpr` snaps the overscan margin to a whole device pixel. Tracks rasterize on
+// the device grid (see PowerStateTrack), so a fractional margin would put the
+// band grid and the layer offset on different grids, and the band covering the
+// overscan region would overhang the viewport edge by up to a device pixel —
+// visible as a hairline of the wrong state wherever a state boundary lands there.
 export function useTimeScale(window: TimeWindow, width: number, dpr = 1): OverscanScale {
-	// Key on the window's primitive bounds, not its object identity, so an
-	// equal-valued window from a new render doesn't rebuild the scale.
+	// Keyed on primitive bounds, not object identity, so an equal-valued window
+	// from a new render does not rebuild the scale.
 	const { start, end } = window;
 	return useMemo(() => {
-		const d = dpr > 0 ? dpr : 1;
-		const marginPx = Math.round(width * OVERSCAN * d) / d;
+		const pixelRatio = dpr > 0 ? dpr : 1;
+		const marginPx = Math.round(width * OVERSCAN * pixelRatio) / pixelRatio;
 		const layerWidth = width + 2 * marginPx;
 		// Derive the overscanned window from the *rounded* margin, so time→pixel
 		// stays exact: the visible window still starts at precisely `marginPx`.

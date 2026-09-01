@@ -13,7 +13,6 @@ describe('usePanelVisible', () => {
 	it('defaults to visible when IntersectionObserver is unavailable', () => {
 		vi.stubGlobal('IntersectionObserver', undefined);
 		const ref = createRef<HTMLDivElement>();
-		// @ts-expect-error test ref points at a detached node
 		ref.current = document.createElement('div');
 		const { result } = renderHook(() => usePanelVisible(ref));
 		expect(result.current).toBe(true);
@@ -34,7 +33,6 @@ describe('usePanelVisible', () => {
 			},
 		);
 		const ref = createRef<HTMLDivElement>();
-		// @ts-expect-error test ref points at a detached node
 		ref.current = document.createElement('div');
 
 		const { result } = renderHook(() => usePanelVisible(ref));

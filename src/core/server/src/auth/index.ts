@@ -1,25 +1,13 @@
-// Access control for the web service.
+// Access control for the web service — see docs/AUTH.md for the full model.
 //
-// Two ways in:
-//   • Browser session — POST /api/auth/login with username+password sets a
-//     signed, HttpOnly cookie. The cookie is a stateless HMAC token, so there
-//     is no session store to keep — sessions live as long as the signing secret
-//     does, and changing that secret logs everyone out.
-//   • Bearer / API token — passed as `Authorization: Bearer <token>` or
-//     `X-API-Key: <token>`. Meant for scripts and programmatic access; bypasses
-//     the login flow entirely. Two flavours are accepted: the static API_TOKEN
-//     env var, and DB-backed keys minted from the Settings page (looked up via
-//     the optional `verifyApiKey` hook wired in by index.ts).
+// Two ways in: a browser session (a stateless HMAC cookie, so there is no
+// session store and changing the signing secret logs everyone out) and a bearer
+// token, either the static API_TOKEN or a DB-backed key minted from Settings.
 //
-// Auth is only ENFORCED when credentials are configured (AUTH_USERNAME +
-// AUTH_PASSWORD/AUTH_PASSWORD_HASH). With nothing set the server runs open and
-// logs a loud warning, so local dev and the design-sync loop keep working.
-// See docs/AUTH.md.
-//
-// Sessions are meant to be long-lived on a homelab box: the cookie lasts 30
-// days by default (AUTH_SESSION_TTL_DAYS), and it survives a redeploy because
-// the signing secret does — initAuth takes it from AUTH_SECRET or, failing
-// that, from a secret persisted in the DB (see loadPersistedSecret).
+// Auth is only ENFORCED once credentials are configured; with nothing set the
+// server runs open and logs a loud warning, so local dev keeps working.
+// Sessions are long-lived by design on a homelab box, and survive a redeploy
+// because the signing secret is persisted.
 
 import type { Context, Next } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
@@ -67,9 +55,8 @@ async function importHmacKey(raw: string): Promise<CryptoKey> {
 	return crypto.subtle.importKey('raw', enc.encode(raw), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
 }
 
-// Parses AUTH_SESSION_TTL_DAYS, falling back to the default on anything
-// unusable. Clamped to [1, 365] days so a typo can't mint a session that never
-// expires (or one that expires instantly).
+// Clamped to [1, 365] days so a typo cannot mint a session that never expires,
+// or one that expires instantly.
 export function resolveSessionTtlSeconds(raw: string | undefined): number {
 	const days = parseFloat((raw ?? '').trim());
 	if (!Number.isFinite(days) || days <= 0) {
@@ -87,8 +74,7 @@ export type InitAuthOptions = {
 	loadPersistedSecret?: () => string;
 };
 
-// Builds the auth config from the environment, hashing a plaintext password
-// once at startup. Call this before constructing the app.
+// Hashes a plaintext password once at startup. Call before constructing the app.
 export async function initAuth(
 	env: NodeJS.ProcessEnv = process.env,
 	{ loadPersistedSecret }: InitAuthOptions = {},
@@ -148,9 +134,8 @@ export async function initAuth(
 	return { enabled, username, passwordHash, apiToken, secret, sessionTtlSeconds, cookieSecure };
 }
 
-// Verifies a login attempt. The argon2 verify always runs when a password is
-// configured — regardless of whether the username matched — so response timing
-// doesn't reveal whether the username exists.
+// The argon2 verify always runs when a password is configured, whether or not
+// the username matched, so response timing cannot reveal that a username exists.
 export async function verifyCredentials(cfg: AuthConfig, username: string, password: string): Promise<boolean> {
 	const userOk = timingSafeEqual(username, cfg.username);
 	if (!cfg.passwordHash) return false;
@@ -165,7 +150,7 @@ async function sign(cfg: AuthConfig, data: Uint8Array): Promise<Uint8Array> {
 	return new Uint8Array(sig);
 }
 
-// Mints a signed session token: base64url(payload).base64url(hmac).
+// base64url(payload).base64url(hmac)
 export async function signSession(cfg: AuthConfig, username: string): Promise<string> {
 	const payload: SessionPayload = {
 		sub: username,
@@ -176,7 +161,7 @@ export async function signSession(cfg: AuthConfig, username: string): Promise<st
 	return `${body}.${sig}`;
 }
 
-// Verifies a session token and returns the username, or null if invalid/expired.
+// Returns the username, or null when the token is invalid or expired.
 export async function verifySession(cfg: AuthConfig, token: string): Promise<string | null> {
 	const dot = token.indexOf('.');
 	if (dot < 0) return null;
@@ -284,13 +269,13 @@ export function createLoginRateLimiter({
 	};
 }
 
-// Hono Variables contributed by authMiddleware — let route files type their app
-// as `new Hono<{ Variables: AuthVars }>()` to read `c.get('principal')`
-// type-safely. Optional because the middleware only sets it when auth is on.
+// Route files type their app as `new Hono<{ Variables: AuthVars }>()` to read
+// `c.get('principal')` type-safely. Optional: the middleware only sets it when
+// auth is on.
 export type AuthVars = { principal?: string };
 
-// Hono middleware guarding everything it's mounted on. No-op when auth is
-// disabled. Login/status endpoints must be mounted BEFORE this.
+// No-op when auth is disabled. Login and status endpoints must be mounted
+// BEFORE this.
 export function authMiddleware(cfg: AuthConfig) {
 	return async (c: Context<{ Variables: AuthVars }>, next: Next) => {
 		if (!cfg.enabled) return next();

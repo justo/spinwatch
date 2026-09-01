@@ -7,6 +7,12 @@ tasks:
     cmds:
       - bun run lint
 
+  typecheck:
+    desc: Type-check the UI (app, node, tests and e2e)
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - bun run typecheck
+
   build:
     desc: Build the UI for production
     dir: '{{.TASKFILE_DIR}}'
