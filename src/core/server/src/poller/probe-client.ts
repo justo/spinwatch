@@ -118,6 +118,16 @@ export type ProbePlatformStatus = {
 	capabilities?: Record<string, 'available' | 'unavailable' | 'unknown' | (string & {})>;
 };
 
+// Body of PUT /platform/credential (#242) — the one request in this client that
+// carries a secret. Snake_case because it is the probe's wire shape, not ours.
+export type ProbePlatformCredential = {
+	host: string;
+	username: string;
+	api_key: string;
+	tls_skip_verify: boolean;
+	auth_mechanism: string;
+};
+
 // The full preflight report from GET /diagnostics. `ok` is false when a core
 // dependency failed, which means the probe is in diagnostic mode: it is up and
 // answering, but its functional endpoints return 503.
@@ -332,6 +342,13 @@ export class ProbeClient {
 		await this.post('/sleep', new URLSearchParams({ device }), signal);
 	}
 
+	// Installs the TrueNAS API key core holds, without a probe restart (#242).
+	// Write-only: the probe exposes no matching read, so this is the only
+	// direction the key ever travels.
+	async putPlatformCredential(cred: ProbePlatformCredential, signal?: AbortSignal): Promise<void> {
+		await this.put('/platform/credential', cred, signal);
+	}
+
 	// getList is get() for endpoints that return a JSON array. Go marshals an
 	// empty slice as `null` rather than `[]` whenever the slice is nil, so every
 	// list endpoint can answer `null` on a zero-match query. Normalising here
@@ -345,71 +362,67 @@ export class ProbeClient {
 	// /health, which is a bare 200 (#88). Parsing it as JSON would throw on the
 	// empty body and turn a healthy probe into an unreachable one.
 	private async getVoid(path: string, signal?: AbortSignal): Promise<void> {
-		const url = this.socket ? `http://unix${path}` : `${this.tcpUrl}${path}`;
-
-		const ac = new AbortController();
-		const timer = setTimeout(() => ac.abort(), this.timeoutMs);
-		signal?.addEventListener('abort', () => ac.abort(), { once: true });
-
-		try {
-			const init: RequestInit & { unix?: string } = { signal: ac.signal };
-			if (this.socket) init.unix = this.socket;
-			if (this.tcpUrl && this.apiKey) init.headers = { 'X-API-Key': this.apiKey };
-			// @ts-ignore — Bun-specific unix socket option on fetch init
-			const resp = await fetch(url, init);
-			if (!resp.ok) {
-				const body = await resp.text().catch(() => '');
-				throw new Error(`probe ${path}: status ${resp.status}${body ? ` — ${body.trim()}` : ''}`);
-			}
-		} finally {
-			clearTimeout(timer);
-		}
+		await this.request(path, { signal });
 	}
 
 	private async get<T>(path: string, query?: URLSearchParams, signal?: AbortSignal): Promise<T> {
-		const q = query && query.toString() ? `?${query.toString()}` : '';
-		const url = this.socket ? `http://unix${path}${q}` : `${this.tcpUrl}${path}${q}`;
-
-		const ac = new AbortController();
-		const timer = setTimeout(() => ac.abort(), this.timeoutMs);
-		signal?.addEventListener('abort', () => ac.abort(), { once: true });
-
-		try {
-			const init: RequestInit & { unix?: string } = { signal: ac.signal };
-			if (this.socket) init.unix = this.socket;
-			if (this.tcpUrl && this.apiKey) {
-				init.headers = { 'X-API-Key': this.apiKey };
-			}
-			// @ts-ignore — Bun-specific unix socket option on fetch init
-			const resp = await fetch(url, init);
-			if (!resp.ok) {
-				const body = await resp.text().catch(() => '');
-				throw new Error(`probe ${path}: status ${resp.status}${body ? ` — ${body.trim()}` : ''}`);
-			}
-			return (await resp.json()) as T;
-		} finally {
-			clearTimeout(timer);
-		}
+		const resp = await this.request(path, { query, signal });
+		return (await resp.json()) as T;
 	}
 
 	private async post(path: string, query?: URLSearchParams, signal?: AbortSignal): Promise<void> {
-		const q = query?.toString() ? `?${query.toString()}` : '';
+		await this.request(path, { method: 'POST', query, signal });
+	}
+
+	// put sends a JSON body. Its errors carry the probe's *response*, never the
+	// request — the only caller sends the TrueNAS API key (#242), and the probe
+	// deliberately does not echo it back.
+	private async put(path: string, body: unknown, signal?: AbortSignal): Promise<void> {
+		await this.request(path, {
+			method: 'PUT',
+			signal,
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(body),
+		});
+	}
+
+	// The one place the transport is decided: Unix socket vs TCP, the per-call
+	// timeout, the caller's cancellation, and turning a non-2xx into an Error
+	// that names the endpoint. Every public method routes through it.
+	private async request(
+		path: string,
+		opts: {
+			method?: string;
+			query?: URLSearchParams;
+			signal?: AbortSignal;
+			headers?: Record<string, string>;
+			body?: string;
+		},
+	): Promise<Response> {
+		const q = opts.query?.toString() ? `?${opts.query.toString()}` : '';
 		const url = this.socket ? `http://unix${path}${q}` : `${this.tcpUrl}${path}${q}`;
 
 		const ac = new AbortController();
 		const timer = setTimeout(() => ac.abort(), this.timeoutMs);
-		signal?.addEventListener('abort', () => ac.abort(), { once: true });
+		opts.signal?.addEventListener('abort', () => ac.abort(), { once: true });
 
 		try {
-			const init: RequestInit & { unix?: string } = { method: 'POST', signal: ac.signal };
+			const headers: Record<string, string> = { ...opts.headers };
+			if (this.tcpUrl && this.apiKey) headers['X-API-Key'] = this.apiKey;
+
+			const init: RequestInit & { unix?: string } = { signal: ac.signal };
+			if (opts.method) init.method = opts.method;
+			if (opts.body !== undefined) init.body = opts.body;
+			if (Object.keys(headers).length > 0) init.headers = headers;
 			if (this.socket) init.unix = this.socket;
-			if (this.tcpUrl && this.apiKey) init.headers = { 'X-API-Key': this.apiKey };
+
 			// @ts-ignore — Bun-specific unix socket option on fetch init
 			const resp = await fetch(url, init);
 			if (!resp.ok) {
 				const body = await resp.text().catch(() => '');
 				throw new Error(`probe ${path}: status ${resp.status}${body ? ` — ${body.trim()}` : ''}`);
 			}
+			return resp;
 		} finally {
 			clearTimeout(timer);
 		}

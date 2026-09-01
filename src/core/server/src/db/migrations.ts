@@ -687,6 +687,26 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 26,
+		name: 'platform_credential (issue #242)',
+		// Not in `config`: that table is served wholesale by GET /api/config and
+		// takes arbitrary keys on PATCH. Recoverable storage is forced, not
+		// chosen — core replays the key to the probe on every reconnect.
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS platform_credential (
+          id              INTEGER PRIMARY KEY CHECK (id = 1),
+          host            TEXT    NOT NULL,
+          username        TEXT    NOT NULL,
+          api_key         TEXT    NOT NULL,
+          tls_skip_verify INTEGER NOT NULL DEFAULT 1,
+          auth_mechanism  TEXT    NOT NULL DEFAULT 'auto',
+          updated_at      INTEGER NOT NULL DEFAULT (unixepoch())
+        )
+      `);
+		},
+	},
 ];
 
 // backfillIdentities maps pre-existing attribution rows onto identity rows.
