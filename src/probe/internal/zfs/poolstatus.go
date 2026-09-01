@@ -8,20 +8,20 @@ import (
 // Vdev is one leaf device in a pool's config block: the physical member whose
 // state and error counters say which drive is in trouble.
 type Vdev struct {
-	// Device is the path zpool reported. `zpool status -LP` resolves symlinks
-	// and prints full paths, so this is a real node (/dev/sda1) rather than the
-	// partition UUID TrueNAS names vdevs by. It is usually a *partition*; the
-	// web side maps it to its whole disk before joining to a drive record.
+	// Device is a real node (/dev/sda1) rather than the partition UUID TrueNAS
+	// names vdevs by, courtesy of `zpool status -LP`. It is usually a
+	// *partition*; the web side maps it to its whole disk before joining to a
+	// drive record.
 	Device string `json:"device"`
-	// State is zpool's own vocabulary, uppercased and otherwise unmodified:
-	// ONLINE, DEGRADED, FAULTED, OFFLINE, UNAVAIL, REMOVED. Passed through
-	// rather than mapped so an unfamiliar state still reaches the user.
+	// State is zpool's own vocabulary (ONLINE, DEGRADED, FAULTED, OFFLINE,
+	// UNAVAIL, REMOVED), uppercased and otherwise passed through rather than
+	// mapped, so an unfamiliar state still reaches the user.
 	State string `json:"state"`
 	Read  uint64 `json:"read"`
 	Write uint64 `json:"write"`
 	Cksum uint64 `json:"cksum"`
 	// Note is the free text zpool appends after the counters ("too many
-	// errors", "corrupted data"). Empty when absent.
+	// errors", "corrupted data").
 	Note string `json:"note,omitempty"`
 }
 
@@ -31,21 +31,22 @@ type Vdev struct {
 type PoolStatus struct {
 	Name   string `json:"name"`
 	Health string `json:"health"`
-	// StatusText is the `status:` paragraph — the human explanation zpool
-	// offers when something is wrong. Empty on a healthy pool.
+	// StatusText is the `status:` paragraph — zpool's human explanation when
+	// something is wrong. Empty on a healthy pool.
 	StatusText string `json:"status_text,omitempty"`
 	// ErrorsText is the trailing `errors:` line ("No known data errors").
 	ErrorsText string `json:"errors_text,omitempty"`
 	Vdevs      []Vdev `json:"vdevs"`
 }
 
-// parsePoolStatus turns `zpool status -LP <pool>` text into a PoolStatus. Pure
-// (no exec) so it is table-tested against captured output. ok is false when the
-// text carries no `state:` line at all, which is how an empty or error response
-// is told apart from a healthy pool with nothing else to report.
+// The parsers below are pure, so they are table-tested against captured output
+// without exec. Each reports ok=false when the text carries no `state:` line at
+// all, which is how an empty or error response is told apart from a healthy
+// pool with nothing else to report.
+
 func parsePoolStatus(name, status string) (PoolStatus, bool) {
-	health, ok := parsePoolHealth(status)
-	if !ok {
+	health, found := parsePoolHealth(status)
+	if !found {
 		return PoolStatus{}, false
 	}
 	return PoolStatus{
@@ -57,13 +58,21 @@ func parsePoolStatus(name, status string) (PoolStatus, bool) {
 	}, true
 }
 
-// topLevelKeys are the field names zpool status emits at the top level. A line
-// is only treated as starting a new field when it begins with one of these.
-//
-// Deliberately a fixed set rather than "anything before a colon": continuation
-// lines routinely contain colons (timestamps in a scan line, URLs in a see
-// line), and treating those as new fields would truncate the paragraph they
-// belong to. An unknown field is read as continuation text, which degrades to
+func parsePoolHealth(status string) (health string, found bool) {
+	for _, line := range strings.Split(status, "\n") {
+		if rest, isState := strings.CutPrefix(strings.TrimSpace(line), "state:"); isState {
+			if state := strings.ToUpper(strings.TrimSpace(rest)); state != "" {
+				return state, true
+			}
+		}
+	}
+	return "", false
+}
+
+// topLevelKeys is a fixed set rather than "anything before a colon" because
+// continuation lines routinely contain colons — timestamps in a scan line, URLs
+// in a see line — and treating those as new fields would truncate the paragraph
+// they belong to. An unknown field is read as continuation text, degrading to
 // slightly-too-long prose rather than to silently lost output.
 var topLevelKeys = map[string]bool{
 	"pool": true, "state": true, "status": true, "action": true,
@@ -71,42 +80,40 @@ var topLevelKeys = map[string]bool{
 	"errors": true, "checkpoint": true, "remove": true, "trim": true,
 }
 
-// fieldName returns the top-level field a line starts, if any.
-//
-// Indentation is not used to make this decision. zpool right-aligns its keys
-// ("  pool:", " state:", "status:") and indents continuations, but whether the
-// indent arrives as tabs or spaces varies with how the text was captured — so
-// keying on it would make the parser depend on the transport rather than the
-// format.
-func fieldName(line string) (string, string, bool) {
-	k, v, found := strings.Cut(strings.TrimSpace(line), ":")
-	if !found || !topLevelKeys[k] {
+// fieldName returns the top-level field a line starts, if any. Indentation is
+// deliberately not consulted: zpool right-aligns its keys and indents
+// continuations, but whether the indent arrives as tabs or spaces varies with
+// how the text was captured, so keying on it would make the parser depend on
+// the transport rather than the format.
+func fieldName(line string) (key, value string, isField bool) {
+	key, value, found := strings.Cut(strings.TrimSpace(line), ":")
+	if !found || !topLevelKeys[key] {
 		return "", "", false
 	}
-	return k, v, true
+	return key, value, true
 }
 
-// parseSection returns the value of a top-level `key:` field, joining any
-// continuation lines into one string.
-func parseSection(status, key string) string {
+// parseSection returns a top-level `key:` field with its continuation lines
+// joined into one string.
+func parseSection(status, wanted string) string {
 	var (
 		parts     []string
 		capturing bool
 	)
 	for _, line := range strings.Split(status, "\n") {
-		k, v, isField := fieldName(line)
+		key, value, isField := fieldName(line)
 		if !isField {
 			if capturing {
-				if t := strings.TrimSpace(line); t != "" {
-					parts = append(parts, t)
+				if trimmed := strings.TrimSpace(line); trimmed != "" {
+					parts = append(parts, trimmed)
 				}
 			}
 			continue
 		}
-		if k == key {
+		if key == wanted {
 			capturing = true
-			if t := strings.TrimSpace(v); t != "" {
-				parts = append(parts, t)
+			if trimmed := strings.TrimSpace(value); trimmed != "" {
+				parts = append(parts, trimmed)
 			}
 			continue
 		}
@@ -115,81 +122,129 @@ func parseSection(status, key string) string {
 	return strings.Join(parts, " ")
 }
 
-// parseVdevs extracts the leaf devices from the `config:` block.
-//
-// A leaf is identified by its name being an absolute path — which is exactly
-// what -LP guarantees for a device that is present. Container rows (the pool
-// itself, raidz1-0, mirror-0, logs, cache, spares) never are, so this needs no
-// list of container types to keep in step with OpenZFS.
+// parseVdevs extracts the leaf devices from the `config:` block, identifying a
+// leaf by its name being an absolute path — exactly what -LP guarantees for a
+// device that is present. Container rows (the pool itself, raidz1-0, mirror-0,
+// logs, cache, spares) never are, so this needs no list of container types to
+// keep in step with OpenZFS.
 //
 // The tradeoff: a device with no resolvable path — one fully removed, which
-// zpool then names by GUID — produces no row here. The pool's own `state:` line
-// still reports DEGRADED in that case, so the condition is never silent; it just
-// cannot be attributed to a specific drive. Naming a drive we cannot locate
-// would be worse than not naming one.
+// zpool then names by GUID — produces no row. The pool's own `state:` line
+// still reports DEGRADED, so the condition is never silent; it just cannot be
+// attributed to a drive, and naming a drive we cannot locate would be worse.
 func parseVdevs(status string) []Vdev {
 	var (
-		vdevs  []Vdev
-		inCfg  bool
-		fields []string
+		vdevs         []Vdev
+		inConfigBlock bool
 	)
 	for _, line := range strings.Split(status, "\n") {
-		trimmed := strings.TrimSpace(line)
-		k, _, isField := fieldName(line)
-		if !inCfg {
-			if isField && k == "config" {
-				inCfg = true
+		key, _, isField := fieldName(line)
+		if !inConfigBlock {
+			if isField && key == "config" {
+				inConfigBlock = true
 			}
 			continue
 		}
-		// The config block ends at the next top-level field (`errors:`).
-		if isField {
+		if isField { // the config block ends at the next top-level field
 			break
 		}
+		trimmed := strings.TrimSpace(line)
 		if trimmed == "" || strings.HasPrefix(trimmed, "NAME") {
 			continue
 		}
-		fields = strings.Fields(trimmed)
+		fields := strings.Fields(trimmed)
 		if len(fields) < 2 || !strings.HasPrefix(fields[0], "/") {
 			continue
 		}
 		state := strings.ToUpper(fields[1])
-		// Spare-only states. A spare sits in the config block looking like a
-		// member, but AVAIL is a healthy idle spare and INUSE trails free text
-		// ("currently in use") where the counters would be. Reported as members
-		// they grade `warning` and get counted as devices that are not ONLINE.
+		// A spare sits in the config block looking like a member, but AVAIL is
+		// a healthy idle spare and INUSE trails free text where the counters
+		// would be. Reported as members they grade `warning` and get counted as
+		// devices that are not ONLINE.
 		if state == "AVAIL" || state == "INUSE" {
 			continue
 		}
-		v := Vdev{Device: fields[0], State: state}
+		vdev := Vdev{Device: fields[0], State: state}
 		if len(fields) >= 5 {
-			v.Read = parseCount(fields[2])
-			v.Write = parseCount(fields[3])
-			v.Cksum = parseCount(fields[4])
+			vdev.Read = parseCount(fields[2])
+			vdev.Write = parseCount(fields[3])
+			vdev.Cksum = parseCount(fields[4])
 			if len(fields) > 5 {
-				v.Note = strings.Join(fields[5:], " ")
+				vdev.Note = strings.Join(fields[5:], " ")
 			}
 		}
-		vdevs = append(vdevs, v)
+		vdevs = append(vdevs, vdev)
 	}
 	return vdevs
 }
 
-// parseCount reads an error counter. zpool abbreviates large values (1.2K), and
-// a precise count is not what these are for — any non-zero reading means the
-// same thing to a reader. An unparseable value yields 0 rather than failing the
+// parseCount reads an error counter, expanding zpool's abbreviations (1.2K). A
+// precise count is not what these are for — any non-zero reading means the same
+// thing to a reader — so an unparseable value yields 0 rather than failing the
 // whole status parse.
-func parseCount(s string) uint64 {
-	if n, err := strconv.ParseUint(s, 10, 64); err == nil {
-		return n
+func parseCount(raw string) uint64 {
+	if exact, err := strconv.ParseUint(raw, 10, 64); err == nil {
+		return exact
 	}
-	mult := map[byte]uint64{'K': 1_000, 'M': 1_000_000, 'G': 1_000_000_000}
-	if len(s) > 1 {
-		if m, ok := mult[s[len(s)-1]]; ok {
-			if f, err := strconv.ParseFloat(s[:len(s)-1], 64); err == nil {
-				return uint64(f * float64(m))
+	multipliers := map[byte]uint64{'K': 1_000, 'M': 1_000_000, 'G': 1_000_000_000}
+	if len(raw) > 1 {
+		if multiplier, abbreviated := multipliers[raw[len(raw)-1]]; abbreviated {
+			if scaled, err := strconv.ParseFloat(raw[:len(raw)-1], 64); err == nil {
+				return uint64(scaled * float64(multiplier))
 			}
 		}
 	}
 	return 0
+}
+
+// parseScanState returns the maintenance kinds currently in progress. Only
+// *in-progress* work matches: a finished scrub reads "scrub repaired …" and
+// must not register, or every pool would look permanently busy after its last
+// scrub.
+//
+// Only scrub, resilver and trim are verified against captured output from a
+// real pool. rebuild, initialize and expand are matched from OpenZFS's
+// documented wording and should be confirmed on live hardware before anything
+// depends on them — an unmatched line yields no kind, the safe direction to be
+// wrong in.
+func parseScanState(status string) []Kind {
+	var kinds []Kind
+	seen := map[Kind]bool{}
+	add := func(kind Kind) {
+		if !seen[kind] {
+			seen[kind] = true
+			kinds = append(kinds, kind)
+		}
+	}
+	for _, line := range strings.Split(status, "\n") {
+		lower := strings.ToLower(line)
+		switch {
+		case strings.Contains(lower, "scrub in progress"):
+			add(Scrub)
+		case strings.Contains(lower, "rebuild in progress"):
+			add(Rebuild)
+		case strings.Contains(lower, "resilver in progress"), strings.Contains(lower, "resilvering"):
+			add(Resilver)
+		case strings.Contains(lower, "(trimming)"), strings.Contains(lower, "trim in progress"):
+			add(Trim)
+		case strings.Contains(lower, "(initializing)"), strings.Contains(lower, "initialize in progress"):
+			add(Initialize)
+		case strings.Contains(lower, "expansion in progress"):
+			add(Expand)
+		}
+	}
+	// A sequential resilver reports itself twice: "rebuild in progress" on the
+	// scan line, and "(resilvering)" on each vdev being rebuilt. One operation,
+	// so the more specific kind wins — otherwise every rebuild would also
+	// register as a healing resilver.
+	if seen[Rebuild] && seen[Resilver] {
+		withoutResilver := kinds[:0]
+		for _, kind := range kinds {
+			if kind != Resilver {
+				withoutResilver = append(withoutResilver, kind)
+			}
+		}
+		kinds = withoutResilver
+	}
+	return kinds
 }

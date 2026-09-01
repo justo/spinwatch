@@ -5,14 +5,9 @@
 // SMB browsing (smbd) — yet they still spin a parked drive up. journalctl is the
 // one place those leave a trace.
 //
-// This is an on-demand sensor: unlike the continuous fanotify and txg sensors,
-// it queries the journal for a wake's ±window only when the web side asks. The
-// journal already indexes by time, so a windowed read is cheap and avoids
-// tailing a high-volume stream.
-//
-// Faithful to itiligent/TrueNAS-Tricks' hdd-wake-trace.sh, which inspired this:
-// a TrueNAS-aware daemon regex selects relevant lines and the probe's own PID is
-// excluded so our reads don't attribute the wake to ourselves.
+// Unlike the continuous fanotify and txg sensors this one is on-demand: the
+// journal already indexes by time, so querying a wake's ±window when the web
+// side asks is cheaper than tailing a high-volume stream.
 package journal
 
 import (
@@ -55,93 +50,92 @@ type rawRecord struct {
 	Message  json.RawMessage `json:"MESSAGE"`
 }
 
-// Query reads the journal between lo and hi, returning the daemon-relevant
-// entries with the probe's own PID excluded. Best-effort: any failure to run or
-// parse journalctl yields an error the caller can log and skip.
-func Query(selfPID int, lo, hi time.Time) ([]Entry, error) {
-	out, err := hostcmd.Journalctl(lo, hi)
+// Query returns the daemon-relevant entries in the window, excluding the
+// probe's own PID so our reads are never blamed for the wake.
+func Query(selfPID int, from, to time.Time) ([]Entry, error) {
+	out, err := hostcmd.Journalctl(from, to)
 	if err != nil {
 		return nil, err
 	}
 	return parse(out, selfPID), nil
 }
 
-// parse turns journalctl's newline-delimited JSON into filtered entries. Pure
-// (no exec), so it is unit-tested against captured output. Lines that don't
-// parse are skipped rather than failing the whole batch — the journal can
-// interleave records we don't model.
+// parse turns journalctl's newline-delimited JSON into filtered entries. A line
+// that does not parse is skipped rather than failing the whole batch — the
+// journal interleaves records this does not model.
 func parse(data []byte, selfPID int) []Entry {
+	const maxLineBytes = 4 * 1024 * 1024 // journal messages far exceed the 64K default
+
 	var entries []Entry
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	// Journal messages can be long; raise the line cap well above the default 64K.
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for sc.Scan() {
-		line := sc.Bytes()
+	scanner := bufio.NewScanner(bytes.NewReader(data))
+	scanner.Buffer(make([]byte, 0, 64*1024), maxLineBytes)
+	for scanner.Scan() {
+		line := scanner.Bytes()
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
-		var r rawRecord
-		if err := json.Unmarshal(line, &r); err != nil {
+		var record rawRecord
+		if err := json.Unmarshal(line, &record); err != nil {
 			continue
 		}
-		pid := atoiOr(r.PID, 0)
+		pid := atoiOr(record.PID, 0)
 		if pid != 0 && pid == selfPID {
-			continue // self-exclusion: don't attribute a wake to our own reads
-		}
-		msg := decodeMessage(r.Message)
-		if !daemonRe.MatchString(r.Unit) &&
-			!daemonRe.MatchString(r.Comm) &&
-			!daemonRe.MatchString(r.Ident) &&
-			!daemonRe.MatchString(msg) {
 			continue
 		}
-		comm := r.Comm
+		message := decodeMessage(record.Message)
+		if !daemonRe.MatchString(record.Unit) &&
+			!daemonRe.MatchString(record.Comm) &&
+			!daemonRe.MatchString(record.Ident) &&
+			!daemonRe.MatchString(message) {
+			continue
+		}
+		comm := record.Comm
 		if comm == "" {
-			comm = r.Ident
+			comm = record.Ident
 		}
 		entries = append(entries, Entry{
-			At:      realtimeToTime(r.Realtime),
-			Unit:    r.Unit,
+			At:      realtimeToTime(record.Realtime),
+			Unit:    record.Unit,
 			Comm:    comm,
 			PID:     pid,
-			Message: msg,
+			Message: message,
 		})
 	}
 	return entries
 }
 
-// decodeMessage handles journald's MESSAGE field, which is normally a JSON
-// string but is encoded as an array of byte values when the original was not
-// valid UTF-8. We only care about the textual form; binary messages decode to "".
+// decodeMessage handles journald encoding MESSAGE as an array of byte values
+// when the original was not valid UTF-8. Only the textual form matters here, so
+// a binary message decodes to "".
 func decodeMessage(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""
 	}
-	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
-		return s
+	var text string
+	if err := json.Unmarshal(raw, &text); err == nil {
+		return text
 	}
-	var b []byte
-	if err := json.Unmarshal(raw, &b); err == nil {
-		return string(b)
+	var rawBytes []byte
+	if err := json.Unmarshal(raw, &rawBytes); err == nil {
+		return string(rawBytes)
 	}
 	return ""
 }
 
-// realtimeToTime parses journald's __REALTIME_TIMESTAMP (microseconds since the
-// Unix epoch) into a time.Time. An unparseable value yields the zero time.
+// realtimeToTime parses __REALTIME_TIMESTAMP, microseconds since the Unix
+// epoch. An unparseable value yields the zero time.
 func realtimeToTime(usec string) time.Time {
-	n, err := strconv.ParseInt(usec, 10, 64)
+	micros, err := strconv.ParseInt(usec, 10, 64)
 	if err != nil {
 		return time.Time{}
 	}
-	return time.UnixMicro(n)
+	return time.UnixMicro(micros)
 }
 
-func atoiOr(s string, fallback int) int {
-	n, err := strconv.Atoi(s)
+func atoiOr(raw string, fallback int) int {
+	value, err := strconv.Atoi(raw)
 	if err != nil {
 		return fallback
 	}
-	return n
+	return value
 }

@@ -35,7 +35,7 @@ func factFor(facts []Fact, kind Kind) (Fact, bool) {
 }
 
 func TestWellKnownFacts_SystemAndAppDatasets(t *testing.T) {
-	facts := wellKnownFacts(truenasTable())
+	facts := canonicalMountFacts(truenasTable())
 	if len(facts) != 2 {
 		t.Fatalf("facts = %+v, want exactly one system and one app_data finding", facts)
 	}
@@ -67,7 +67,7 @@ func TestWellKnownFacts_LeftoverDatasetsOnOtherPoolsAreIgnored(t *testing.T) {
 	table["/mnt/oldpool/.system"] = "oldpool/.system"
 	table["/mnt/backup/ix-apps"] = "backup/ix-apps"
 
-	facts := wellKnownFacts(table)
+	facts := canonicalMountFacts(table)
 	if len(facts) != 2 {
 		t.Fatalf("facts = %+v, want only the two live datasets on pool2", facts)
 	}
@@ -86,7 +86,7 @@ func TestWellKnownFacts_LeftoverAloneYieldsNothing(t *testing.T) {
 		"/mnt/oldpool/ix-apps": "oldpool/ix-apps",
 		"/mnt/oldpool/.system": "oldpool/.system",
 	}
-	if facts := wellKnownFacts(table); len(facts) != 0 {
+	if facts := canonicalMountFacts(table); len(facts) != 0 {
 		t.Errorf("facts = %+v, want none — nothing is mounted at a canonical path", facts)
 	}
 }
@@ -95,7 +95,7 @@ func TestWellKnownFacts_LeftoverAloneYieldsNothing(t *testing.T) {
 // any host meeting the OpenZFS >= 2.3.0 floor, so it is never a finding.
 func TestWellKnownFacts_LegacyK3sDatasetIgnored(t *testing.T) {
 	table := map[string]string{"/mnt/pool2/ix-applications": "pool2/ix-applications"}
-	if facts := wellKnownFacts(table); len(facts) != 0 {
+	if facts := canonicalMountFacts(table); len(facts) != 0 {
 		t.Errorf("facts = %+v, want none for the pre-Docker apps dataset", facts)
 	}
 }
@@ -108,7 +108,7 @@ func TestWellKnownFacts_SystemChildrenCollapseToTheParent(t *testing.T) {
 		"/var/db/system/cores":  "pool2/.system/cores",
 		"/var/db/system/samba4": "pool2/.system/samba4",
 	}
-	facts := wellKnownFacts(table)
+	facts := canonicalMountFacts(table)
 	if len(facts) != 1 || facts[0].Dataset != "pool2/.system" {
 		t.Fatalf("facts = %+v, want a single pool2/.system finding", facts)
 	}
@@ -119,7 +119,7 @@ func TestWellKnownFacts_IgnoresOrdinaryDatasets(t *testing.T) {
 		"/mnt/mypool":       "mypool",
 		"/mnt/mypool/media": "mypool/media",
 	}
-	if facts := wellKnownFacts(table); len(facts) != 0 {
+	if facts := canonicalMountFacts(table); len(facts) != 0 {
 		t.Errorf("facts = %+v, want none — no canonical mount here", facts)
 	}
 }
@@ -131,7 +131,7 @@ func TestWellKnownFacts_SortedByPoolThenDataset(t *testing.T) {
 		"/mnt/.ix-apps":  "zpool/ix-apps",
 		"/var/db/system": "apool/.system",
 	}
-	facts := wellKnownFacts(table)
+	facts := canonicalMountFacts(table)
 	if facts[0].Dataset != "apool/.system" || facts[1].Dataset != "zpool/ix-apps" {
 		t.Fatalf("order = %+v, want apool before zpool", facts)
 	}
@@ -255,7 +255,7 @@ func TestWellKnownFacts_ChildrenWithoutTheCanonicalParentYieldNothing(t *testing
 		"/var/db/system/ccc": "pool2/.system/ccc",
 	}
 	for i := 0; i < 50; i++ {
-		if facts := wellKnownFacts(table); len(facts) != 0 {
+		if facts := canonicalMountFacts(table); len(facts) != 0 {
 			t.Fatalf("facts = %+v, want none — nothing is mounted at /var/db/system", facts)
 		}
 	}

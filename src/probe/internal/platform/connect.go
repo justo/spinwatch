@@ -1,0 +1,133 @@
+package platform
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	truenas "github.com/truenas/api-client-go"
+)
+
+// One budget per connect stage, never one shared across all of them: a slow
+// stage that still succeeds must not bankrupt the next and get a working
+// connection discarded as unreachable.
+const (
+	dialTimeout   = 15 * time.Second
+	loginTimeout  = 45 * time.Second
+	detectTimeout = 15 * time.Second
+)
+
+// Conn is the part of the middleware client the supervisor uses.
+// *truenas.Client satisfies it.
+type Conn interface {
+	CallRawContext(ctx context.Context, method string, params ...any) (json.RawMessage, error)
+	PingContext(ctx context.Context) (string, error)
+	LoginWithAPIKey(username, key string, opts *truenas.APIKeyOptions) error
+	Subscribe(name string, cb truenas.EventCallback, opts *truenas.SubscribeOptions) (*truenas.Subscription, error)
+	Close() error
+}
+
+// DialFunc is injected so reconnect is testable without a websocket or a NAS.
+type DialFunc func(ctx context.Context, uri string, opts *truenas.Options) (Conn, error)
+
+// Dial is the production DialFunc.
+func Dial(ctx context.Context, uri string, opts *truenas.Options) (Conn, error) {
+	c, err := truenas.ConnectContext(ctx, uri, opts)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (s *Supervisor) connect(ctx context.Context, cfg Config) (Conn, Mechanism, map[string]Capability, error) {
+	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
+	conn, err := s.dial(dialCtx, cfg.URI(), &truenas.Options{
+		InsecureSkipVerify: cfg.TLSSkipVerify,
+		// Never true: this is what makes middlewared refuse a private method
+		// on the session before it runs.
+		PrivateMethods: false,
+		Logger:         s.log,
+	})
+	cancel()
+	if err != nil {
+		return nil, "", nil, fmt.Errorf("%w: dial %s: %w", ErrUnreachable, cfg.URI(), err)
+	}
+
+	negCtx, cancel := context.WithTimeout(ctx, detectTimeout)
+	mech, err := s.negotiate(negCtx, conn, cfg)
+	cancel()
+	if err != nil {
+		conn.Close()
+		return nil, "", nil, err
+	}
+	if err := s.login(ctx, conn, cfg, mech); err != nil {
+		conn.Close()
+		return nil, "", nil, err
+	}
+
+	capCtx, cancel := context.WithTimeout(ctx, detectTimeout)
+	caps, err := detectCapabilities(capCtx, conn)
+	cancel()
+	if err != nil {
+		if errors.Is(err, ErrUnreachable) {
+			conn.Close()
+			return nil, "", nil, err
+		}
+		// Still usable: capabilities stay unknown and calls correct them.
+		s.log.Debug("platform: capability detection unavailable", "err", err)
+	}
+	return conn, mech, caps, nil
+}
+
+func (s *Supervisor) negotiate(ctx context.Context, conn Conn, cfg Config) (Mechanism, error) {
+	if cfg.Mechanism == MechSCRAM || cfg.Mechanism == MechPlain {
+		return cfg.Mechanism, nil
+	}
+	raw, err := conn.CallRawContext(ctx, "auth.mechanism_choices")
+	if err != nil {
+		if transportShape(err) {
+			return "", fmt.Errorf("%w: auth.mechanism_choices: %w", ErrUnreachable, err)
+		}
+		// Absent before 26.0, and broken by a backend bug on 25.04.2–25.10.2.
+		return MechPlain, nil
+	}
+	var choices []string
+	if err := json.Unmarshal(raw, &choices); err == nil && slices.Contains(choices, "SCRAM") {
+		return MechSCRAM, nil
+	}
+	return MechPlain, nil
+}
+
+// login authenticates. LoginWithAPIKey takes no context, so the deadline is
+// enforced by closing the connection under it: the in-flight call then fails
+// instead of holding Run for the client's own per-call timeout.
+func (s *Supervisor) login(ctx context.Context, conn Conn, cfg Config, mech Mechanism) error {
+	opts := &truenas.APIKeyOptions{Mechanism: truenas.AuthMechSCRAM}
+	if mech == MechPlain {
+		opts.Mechanism = truenas.AuthMechPlain
+	} else {
+		opts.DisableChannelBinding = !cfg.TLS()
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- conn.LoginWithAPIKey(cfg.Username, cfg.Key.Reveal(), opts) }()
+
+	loginCtx, cancel := context.WithTimeout(ctx, loginTimeout)
+	defer cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			return nil
+		}
+		if transportShape(err) {
+			return fmt.Errorf("%w: login: %w", ErrUnreachable, err)
+		}
+		return fmt.Errorf("%w: %s", ErrAuth, scrub(err.Error(), cfg.Key))
+	case <-loginCtx.Done():
+		conn.Close()
+		return fmt.Errorf("%w: login did not complete within %s", ErrUnreachable, loginTimeout)
+	}
+}

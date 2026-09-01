@@ -1,8 +1,6 @@
-// Package zfs detects ZFS pool maintenance activity (scrub, resilver, trim) —
+// Package zfs detects ZFS pool maintenance activity (scrub, resilver, trim):
 // the tasks that spin drives up without any corresponding userspace file write,
-// and so are invisible to the fanotify sensor. It is a self-contained sensor:
-// activity.go holds the data model + store, zpool.go parses `zpool status`, and
-// sensor.go is the polling loop.
+// and so are invisible to the fanotify sensor.
 package zfs
 
 import (
@@ -10,7 +8,6 @@ import (
 	"time"
 )
 
-// Kind enumerates the maintenance tasks we detect.
 type Kind string
 
 const (
@@ -39,47 +36,48 @@ type Activity struct {
 // ActivityStore is a fixed-capacity circular buffer of Activity samples, safe
 // for concurrent use — the sensor writes, the HTTP handler reads.
 type ActivityStore struct {
-	mu    sync.RWMutex
-	items []Activity
-	cap   int
-	head  int
-	count int
+	mu       sync.RWMutex
+	items    []Activity
+	capacity int
+	head     int
+	count    int
 }
 
-// NewActivityStore creates a store; capacity <= 0 uses a sensible default.
+const defaultActivityCapacity = 4096
+
 func NewActivityStore(capacity int) *ActivityStore {
 	if capacity <= 0 {
-		capacity = 4096
+		capacity = defaultActivityCapacity
 	}
-	return &ActivityStore{items: make([]Activity, capacity), cap: capacity}
+	return &ActivityStore{items: make([]Activity, capacity), capacity: capacity}
 }
 
 // Add records a sample, overwriting the oldest when full.
-func (s *ActivityStore) Add(a Activity) {
+func (s *ActivityStore) Add(activity Activity) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.items[s.head] = a
-	s.head = (s.head + 1) % s.cap
-	if s.count < s.cap {
+	s.items[s.head] = activity
+	s.head = (s.head + 1) % s.capacity
+	if s.count < s.capacity {
 		s.count++
 	}
 }
 
-// Query returns samples whose timestamp is within [lo, hi], newest first. An
-// empty pool matches all pools.
-func (s *ActivityStore) Query(pool string, lo, hi time.Time) []Activity {
+// Query returns samples timestamped within [from, to], newest first. An empty
+// pool matches all pools.
+func (s *ActivityStore) Query(pool string, from, to time.Time) []Activity {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]Activity, 0)
-	for i := 0; i < s.count; i++ {
-		a := s.items[(s.head-1-i+s.cap)%s.cap]
-		if a.At.Before(lo) || a.At.After(hi) {
+	matches := make([]Activity, 0)
+	for age := range s.count {
+		activity := s.items[(s.head-1-age+s.capacity)%s.capacity]
+		if activity.At.Before(from) || activity.At.After(to) {
 			continue
 		}
-		if pool != "" && a.Pool != pool {
+		if pool != "" && activity.Pool != pool {
 			continue
 		}
-		out = append(out, a)
+		matches = append(matches, activity)
 	}
-	return out
+	return matches
 }

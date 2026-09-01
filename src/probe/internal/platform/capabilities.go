@@ -22,20 +22,20 @@ const (
 // calls correct the map from their own outcomes.
 func detectCapabilities(ctx context.Context, conn Conn) (map[string]Capability, error) {
 	caps := make(map[string]Capability, len(allowlist))
-	for _, m := range allowlist {
-		caps[m.Name] = CapUnknown
+	for _, method := range allowlist {
+		caps[method.Name] = CapUnknown
 	}
 
 	raw, err := conn.CallRawContext(ctx, "core.get_methods")
 	if err != nil {
 		return caps, classify("core.get_methods", err)
 	}
-	var methods map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &methods); err != nil {
+	var serverMethods map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &serverMethods); err != nil {
 		return caps, err
 	}
 	for name := range caps {
-		if _, ok := methods[name]; ok {
+		if _, present := serverMethods[name]; present {
 			caps[name] = CapAvailable
 		} else {
 			caps[name] = CapUnavailable

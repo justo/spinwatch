@@ -42,25 +42,25 @@ func serveProbe(t *testing.T, report preflight.Report, allowlist []string) *http
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	socketPath := filepath.Join(dir, "p.sock")
 
-	srv := server.New(
-		events.NewBuffer(10),
-		func() []string { return nil },
-		func() map[string]string { return nil },
-		func(string, time.Time, time.Time) []zfs.Activity { return nil },
-		func(string, time.Time, time.Time) []txg.Sample { return nil },
-		func(lo, hi time.Time) ([]journal.Entry, error) { return journal.Query(os.Getpid(), lo, hi) },
-		allowlist,
-		drives.State,
-		drives.Inventory,
-		drives.Standby,
-		func() map[string]string { return map[string]string{"/dev/sda": "tank"} },
-		func() []string { return []string{"tank"} },
-		zfs.PoolStatusFor,
-		"", // no API key: auth is covered by unit tests
-		"",
-		nil,
-		slog.New(slog.NewTextHandler(io.Discard, nil)),
-	)
+	srv := server.New(server.Config{
+		Buffer:      events.NewBuffer(10),
+		WatchPaths:  func() []string { return nil },
+		MountTable:  func() map[string]string { return nil },
+		ZFSActivity: func(string, time.Time, time.Time) []zfs.Activity { return nil },
+		TxgActivity: func(string, time.Time, time.Time) []txg.Sample { return nil },
+		Journal: func(from, to time.Time) ([]journal.Entry, error) {
+			return journal.Query(os.Getpid(), from, to)
+		},
+		Allowlist:  allowlist,
+		State:      drives.State,
+		Inventory:  drives.Inventory,
+		Standby:    drives.Standby,
+		Pools:      func() map[string]string { return map[string]string{"/dev/sda": "tank"} },
+		PoolNames:  func() []string { return []string{"tank"} },
+		PoolStatus: zfs.PoolStatusFor,
+		APIKey:     "", // auth is covered by unit tests
+		Log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
 	srv.SetPreflight(report)
 
 	ctx, cancel := context.WithCancel(context.Background())

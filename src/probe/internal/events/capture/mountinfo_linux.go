@@ -27,7 +27,7 @@ const mountSettle = 500 * time.Millisecond
 // Returns nil — which blocks forever in a select, leaving discovery to
 // startup — if mountinfo cannot be opened.
 func watchMountinfo(ctx context.Context, interval time.Duration, fsType string, log *slog.Logger) <-chan struct{} {
-	f, err := os.Open(mountinfoPath)
+	mountinfo, err := os.Open(mountinfoPath)
 	if err != nil {
 		log.Warn("mount watch unavailable — watch paths will only be discovered at startup", "err", err)
 		return nil
@@ -35,16 +35,16 @@ func watchMountinfo(ctx context.Context, interval time.Duration, fsType string, 
 
 	// Baseline here, not in the goroutine: a mount landing before it is
 	// scheduled would otherwise be baked in and never reported.
-	buf := make([]byte, 32*1024)
-	digest := mountinfoDigest(f, buf, fsType)
+	readBuf := make([]byte, 32*1024)
+	digest := mountinfoDigest(mountinfo, readBuf, fsType)
 
-	ch := make(chan struct{}, 1)
+	changed := make(chan struct{}, 1)
 	go func() {
-		defer f.Close()
+		defer mountinfo.Close()
 		// POLLPRI is only a latency shortcut: on 6.x it missed changes under
 		// test, so the digest decides. Re-reading each pass also re-arms poll()
 		// on kernels reporting a change as state rather than an edge.
-		fds := []unix.PollFd{{Fd: int32(f.Fd()), Events: unix.POLLPRI}}
+		pollFds := []unix.PollFd{{Fd: int32(mountinfo.Fd()), Events: unix.POLLPRI}}
 
 		pending := false
 		var lastChange time.Time
@@ -54,7 +54,7 @@ func watchMountinfo(ctx context.Context, interval time.Duration, fsType string, 
 			if pending {
 				timeout = int(mountSettle.Milliseconds()) / 4
 			}
-			if _, err := unix.Poll(fds, timeout); err != nil {
+			if _, err := unix.Poll(pollFds, timeout); err != nil {
 				if err == unix.EINTR {
 					continue
 				}
@@ -62,8 +62,8 @@ func watchMountinfo(ctx context.Context, interval time.Duration, fsType string, 
 				return
 			}
 
-			if sum := mountinfoDigest(f, buf, fsType); sum != digest {
-				digest = sum
+			if current := mountinfoDigest(mountinfo, readBuf, fsType); current != digest {
+				digest = current
 				pending = true
 				lastChange = time.Now()
 				continue
@@ -71,33 +71,33 @@ func watchMountinfo(ctx context.Context, interval time.Duration, fsType string, 
 			if pending && time.Since(lastChange) >= mountSettle {
 				pending = false
 				select {
-				case ch <- struct{}{}:
+				case changed <- struct{}{}:
 				default:
 				}
 			}
 		}
 	}()
-	return ch
+	return changed
 }
 
 // mountinfoDigest hashes only the fsType lines: nothing else can move a watch
 // path, so host churn (overlays, NFS) must stay off the discovery path.
-func mountinfoDigest(f *os.File, buf []byte, fsType string) uint64 {
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
+func mountinfoDigest(mountinfo *os.File, readBuf []byte, fsType string) uint64 {
+	if _, err := mountinfo.Seek(0, io.SeekStart); err != nil {
 		return 0
 	}
-	h := fnv.New64a()
-	lines := bufio.NewScanner(f)
-	lines.Buffer(buf, len(buf))
+	digest := fnv.New64a()
+	lines := bufio.NewScanner(mountinfo)
+	lines.Buffer(readBuf, len(readBuf))
 	for lines.Scan() {
 		if isFSType(lines.Bytes(), fsType) {
-			h.Write(lines.Bytes())
+			digest.Write(lines.Bytes())
 		}
 	}
 	if err := lines.Err(); err != nil {
 		return 0
 	}
-	return h.Sum64()
+	return digest.Sum64()
 }
 
 // isFSType reports whether a mountinfo line mounts fsType — the first field
@@ -105,11 +105,11 @@ func mountinfoDigest(f *os.File, buf []byte, fsType string) uint64 {
 //
 //	36 25 0:32 / /mnt/tank rw,relatime shared:1 - zfs tank rw,xattr,posixacl
 func isFSType(line []byte, fsType string) bool {
-	i := bytes.Index(line, []byte(" - "))
-	if i < 0 {
+	separator := bytes.Index(line, []byte(" - "))
+	if separator < 0 {
 		return false
 	}
-	rest := line[i+3:]
+	rest := line[separator+len(" - "):]
 	if !bytes.HasPrefix(rest, []byte(fsType)) {
 		return false
 	}
