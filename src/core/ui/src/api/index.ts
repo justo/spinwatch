@@ -15,6 +15,8 @@ import type {
 	LogsPage,
 	MaintenanceSpanDTO,
 	Membership,
+	PlatformSaveResult,
+	PlatformStatus,
 	ProbeCompat,
 	Stats,
 	SystemInfo,
@@ -35,6 +37,29 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 	}
 	if (!res.ok) throw new Error(`${init?.method ?? 'GET'} ${path}: ${res.status}`);
 	return res.json();
+}
+
+// request() for endpoints whose refusals are actionable — "host is required",
+// "that file is not a SQLite database" — where a status code would send the
+// user to the logs for something the server already explained.
+async function requestWithReason<T>(path: string, init?: RequestInit): Promise<T> {
+	const res = await fetch(path, init);
+	if (res.status === 401) {
+		window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+		throw new Error('Your session expired — sign in again.');
+	}
+	if (!res.ok) throw await reasonFromResponse(res, path);
+	return res.json();
+}
+
+async function reasonFromResponse(res: Response, path: string): Promise<Error> {
+	try {
+		const body = (await res.json()) as { error?: string };
+		if (body?.error) return new Error(body.error);
+	} catch {
+		// Non-JSON error body — fall through to the status-code message.
+	}
+	return new Error(`${path}: ${res.status}`);
 }
 
 // These three endpoints hand back or destroy the whole database, and are the one
@@ -60,17 +85,7 @@ async function maintenanceRequest(operation: string, path: string, init: Request
 		window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
 		throw new Error('Your session expired — sign in again.');
 	}
-	if (!res.ok) {
-		// Surface the server's reason when it sent one; fall back to the status.
-		let message = `${path}: ${res.status}`;
-		try {
-			const body = (await res.json()) as { error?: string };
-			if (body?.error) message = body.error;
-		} catch {
-			// Non-JSON error body — keep the status-code message.
-		}
-		throw new Error(message);
-	}
+	if (!res.ok) throw await reasonFromResponse(res, path);
 	return res;
 }
 
@@ -177,6 +192,23 @@ export const api = {
 		}),
 	deleteApiKey: (id: number) => request<{ ok: boolean }>(`/api/keys/${id}`, { method: 'DELETE' }),
 	getSystemInfo: () => request<SystemInfo>('/api/system'),
+
+	// TrueNAS platform credential (#242). The key travels in one direction only:
+	// savePlatformCredential sends it, and nothing reads it back.
+	getPlatformStatus: () => request<PlatformStatus>('/api/platform'),
+	savePlatformCredential: (body: {
+		host: string;
+		username: string;
+		api_key: string;
+		tls_skip_verify: boolean;
+		auth_mechanism: string;
+	}) =>
+		requestWithReason<PlatformSaveResult>('/api/platform/credential', {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(body),
+		}),
+	deletePlatformCredential: () => requestWithReason<{ ok: boolean }>('/api/platform/credential', { method: 'DELETE' }),
 	getLogs: (params?: { limit?: number; before?: number; level?: string; search?: string }) => {
 		const q = new URLSearchParams();
 		if (params?.limit !== undefined) q.set('limit', String(params.limit));

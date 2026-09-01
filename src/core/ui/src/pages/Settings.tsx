@@ -5,6 +5,7 @@ import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Toggle } from '../components/ui/Toggle';
 import { ApiKeysCard } from '../components/ApiKeysCard';
+import { PlatformCard } from '../components/PlatformCard';
 import { DatabaseCard } from '../components/DatabaseCard';
 
 type Draft = {
@@ -297,6 +298,7 @@ export default function Settings() {
 				{status === 'error' && <span className="sw-set-status sw-set-status--alert">Save failed</span>}
 			</div>
 
+			<PlatformCard />
 			<ApiKeysCard />
 			<DatabaseCard />
 		</div>

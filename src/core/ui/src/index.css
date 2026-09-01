@@ -1250,6 +1250,54 @@ a:focus-visible {
 	box-sizing: border-box;
 	text-align: left;
 }
+/* Platform credential card (#242). The fields are stacked label-above-input
+ * rather than in the .sw-set-row grid the numeric settings use: these are
+ * free-text and need the full width, not a right-aligned 240px column. */
+.sw-platform-form {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding-top: 14px;
+	border-top: 1px dashed var(--ink-3);
+	margin-top: 6px;
+}
+.sw-platform-field {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+}
+.sw-input.sw-platform-input {
+	width: 100%;
+	max-width: 380px;
+	box-sizing: border-box;
+	text-align: left;
+}
+.sw-platform-actions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 10px;
+	padding-top: 4px;
+}
+.sw-platform-stored code {
+	font-family: var(--font-mono);
+	color: var(--fg-1);
+}
+.sw-platform-caps {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 5px;
+	max-width: 320px;
+}
+.sw-platform-caps code {
+	font-family: var(--font-mono);
+	font-size: 10px;
+	color: var(--fg-1);
+	background: var(--ink-1);
+	padding: 1px 5px;
+	border-radius: var(--r-sm);
+}
 .sw-key-reveal {
 	border: 1px solid var(--accent);
 	border-radius: var(--r-sm);

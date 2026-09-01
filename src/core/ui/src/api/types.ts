@@ -177,6 +177,50 @@ export type ProbeCompat = {
 	checks: CompatCheck[];
 };
 
+// State of the probe's connection to the TrueNAS middleware API (#230/#242).
+// `unreachable` and `unauthenticated` are never collapsed: one is a reconnect
+// the probe handles itself, the other needs a new key. An open string, so a
+// state a newer probe reports falls through rather than crashing a render.
+export type PlatformState = 'disabled' | 'connecting' | 'connected' | 'unreachable' | 'unauthenticated' | (string & {});
+
+// What the probe last reported doing with the credential. `null` on the status
+// below means no verdict yet — not a failure.
+export type ProbePlatformSummary = {
+	state: PlatformState;
+	key_configured: boolean;
+	auth_mechanism?: string;
+	capabilities: string[];
+};
+
+export type PlatformAuthMechanism = 'auto' | 'scram' | 'plain';
+
+// The stored credential's shape. There is deliberately no key field: no server
+// route returns one (#242).
+export type PlatformCredentialInfo = {
+	configured: true;
+	host: string;
+	username: string;
+	tlsSkipVerify: boolean;
+	mechanism: PlatformAuthMechanism;
+	updatedAt: number;
+	revision: number;
+};
+
+export type PlatformStatus = {
+	credential: PlatformCredentialInfo | null;
+	probe: ProbePlatformSummary | null;
+};
+
+// What PUT /api/platform/credential answers. `delivered` false is not a save
+// failure — the poll loop replays the credential, so a probe that is down now
+// picks it up on its own.
+export type PlatformSaveResult = {
+	ok: true;
+	credential: PlatformCredentialInfo;
+	delivered: boolean;
+	probe_error?: string;
+};
+
 // A daemon coverage session — one poll-loop lifetime. The timeline uses these to
 // render real downtime as gaps instead of extending the last state across it.
 // effective_end = ended_at ?? last_seen_at (graceful stop vs. hard kill).
