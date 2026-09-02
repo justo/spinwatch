@@ -57,6 +57,9 @@ async function stubData(page: Page) {
 	await page.route(/\/api\/alerts/, r => r.fulfill({ json: { alerts: [], unacked: 0, total: 0 } }));
 	await page.route(/\/api\/config$/, r => r.fulfill({ json: {} }));
 	await page.route(/\/api\/knowledge\/digest$/, r => r.fulfill({ json: { empty: true } }));
+	// Same reason as the digest: the catch-all answers every other route with
+	// `[]`, and System reads `compat.checks.length` straight off it.
+	await page.route(/\/api\/compat$/, r => r.fulfill({ json: { ok: true, checks: [] } }));
 }
 
 // `.sw-main` is overflow:hidden, so content wider than the shell is cropped
@@ -74,15 +77,22 @@ async function overflow(page: Page) {
 
 for (const vp of WIDTHS) {
 	test(`no sideways scroll at ${vp.name}`, async ({ page }) => {
-		// Seven full page loads through the dev server's on-demand transforms; the
-		// 30s default is a budget for one.
-		test.slow();
+		// Seven full page loads through the dev server's on-demand transforms, and
+		// the three widths run in parallel against one cold server. Measured at
+		// ~90s for this loop on its own, which is exactly what test.slow() allows.
+		test.setTimeout(240_000);
 		await page.setViewportSize({ width: vp.width, height: vp.height });
 		await stubData(page);
+		// A route that throws still leaves an empty .sw-content that overflows by
+		// nothing, so without this the assertions below pass on a white screen.
+		const crashes: string[] = [];
+		page.on('pageerror', e => crashes.push(e.message));
 		for (const route of ROUTES) {
+			crashes.length = 0;
 			await page.goto(route, { waitUntil: 'domcontentloaded' });
 			await page.waitForSelector('.sw-content');
 			const o = await overflow(page);
+			expect(crashes, `${route} threw while rendering`).toEqual([]);
 			expect(o.doc, `${route} scrolls the document sideways`).toBeLessThanOrEqual(1);
 			expect(o.content, `${route} overflows the content column`).toBeLessThanOrEqual(1);
 		}
@@ -115,12 +125,14 @@ test('the nav drawer stays out of the tab order until it is opened', async ({ pa
 	await button.click();
 	await expect(nav).not.toHaveAttribute('inert', '');
 	await expect(button).toHaveAttribute('aria-expanded', 'true');
-	// The page behind the scrim must not scroll under it.
-	expect(await page.evaluate(() => document.body.style.overflow)).toBe('hidden');
+	// The page behind the scrim must not scroll under it. Polled, not read once:
+	// the lock and its release are a passive effect, so they land after the commit
+	// the assertions above are watching for.
+	await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('hidden');
 
 	await page.keyboard.press('Escape');
 	await expect(button).toHaveAttribute('aria-expanded', 'false');
-	expect(await page.evaluate(() => document.body.style.overflow)).toBe('');
+	await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('');
 });
 
 test('growing past the drawer breakpoint docks the sidebar again', async ({ page }) => {
@@ -133,6 +145,6 @@ test('growing past the drawer breakpoint docks the sidebar again', async ({ page
 	await page.setViewportSize({ width: 1200, height: 780 });
 	await expect(page.locator('.sw-scrim')).toBeHidden();
 	await expect(page.locator('#sw-nav')).not.toHaveAttribute('inert', '');
-	expect(await page.evaluate(() => document.body.style.overflow)).toBe('');
+	await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('');
 	expect(await page.locator('#sw-nav').evaluate(el => el.getBoundingClientRect().left)).toBe(0);
 });

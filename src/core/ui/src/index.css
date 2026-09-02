@@ -2640,9 +2640,13 @@ a:focus-visible {
  * being squeezed, and a fixed pixel column becomes a stacked row.
  * ─────────────────────────────────────────────────────── */
 
-/* Tablet: tighten the 4-up stat row to 2-up. */
+/* Tablet: tighten the stat row to 2-up. Both the base and the --3 modifier are
+   named: they are single classes, so the modifier only loses here by sitting
+   earlier in the file, and a step that relies on source order is one edit away
+   from silently reversing. */
 @media (max-width: 1024px) {
-	.sw-stat-row {
+	.sw-stat-row,
+	.sw-stat-row--3 {
 		grid-template-columns: repeat(2, 1fr);
 	}
 }
