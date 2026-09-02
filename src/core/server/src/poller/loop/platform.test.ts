@@ -164,6 +164,29 @@ describe('states that must not trigger a re-push', () => {
 	});
 });
 
+describe('after a forget', () => {
+	// The probe may have missed the DELETE — it was down, or the route's push
+	// failed. Revisions restart at 1 on the next save, so a latch left standing
+	// at 1 would suppress the push that replaces the forgotten key.
+	test('the next saved key is pushed even when it reuses the revision', async () => {
+		const db = openMemoryDb();
+		savePlatformCredential(db, VALID);
+		const { probe, pushes } = recordingProbe();
+		const sync = makeSync(db, probe);
+		await sync.reconcile(info());
+		expect(pushes).toHaveLength(1);
+
+		deletePlatformCredential(db);
+		await sync.reconcile(info({ key_configured: true }));
+
+		savePlatformCredential(db, { ...VALID, apiKey: '2-replacement' });
+		await sync.reconcile(info({ key_configured: true }));
+
+		expect(pushes).toHaveLength(2);
+		expect(pushes[1]?.api_key).toBe('2-replacement');
+	});
+});
+
 describe('a failed push', () => {
 	test('retries on the next tick rather than marking it delivered', async () => {
 		const db = openMemoryDb();

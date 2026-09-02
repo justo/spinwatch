@@ -45,7 +45,13 @@ export class PlatformCredentialSync {
 			this.log.warn('failed to read the stored platform credential', { err: errString(e) });
 			return;
 		}
-		if (!stored) return;
+		if (!stored) {
+			// A forget resets the latch: revisions restart at 1 on the next save, so
+			// a remembered one can equal the new credential's and suppress its push
+			// — leaving a probe that missed the DELETE on the key just forgotten.
+			this.pushedRevision = null;
+			return;
+		}
 
 		// No platform block at all means a probe predating #230 — there is no
 		// route to push to, and that is a deployment mismatch, not a transient.

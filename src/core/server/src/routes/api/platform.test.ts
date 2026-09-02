@@ -138,6 +138,17 @@ describe('GET /platform', () => {
 		expect(await res.json()).toMatchObject({ probe: { state: 'connected', capabilities: ['disk.query'] } });
 	});
 
+	// The UI maps this list unguarded and has no error boundary above the card
+	// (#254), so a verdict written without one must not reach it as undefined.
+	test('substitutes an empty capability list for a verdict that omits one', async () => {
+		const { app, db } = makeApp();
+		upsertConfig(db, { probe_platform: JSON.stringify({ state: 'connecting', key_configured: true }) });
+
+		const res = await app.fetch(new Request('http://x/api/platform'));
+
+		expect(await res.json()).toMatchObject({ probe: { state: 'connecting', capabilities: [] } });
+	});
+
 	test('treats an unparseable stamped verdict as no verdict', async () => {
 		const { app, db } = makeApp();
 		upsertConfig(db, { probe_platform: '{ truncated' });

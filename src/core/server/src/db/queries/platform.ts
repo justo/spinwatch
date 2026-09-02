@@ -28,7 +28,11 @@ function readProbeSummary(db: Database): ProbePlatformSummary | null {
 	try {
 		const parsed = JSON.parse(row.value) as ProbePlatformSummary;
 		// `state` is what every consumer branches on; without it the row is noise.
-		return typeof parsed?.state === 'string' ? parsed : null;
+		if (typeof parsed?.state !== 'string') return null;
+		// The row is whatever some probe build wrote, not a checked shape, and the
+		// UI has no error boundary above this card (#254) — a missing list would
+		// take the page down on `.map`.
+		return { ...parsed, capabilities: Array.isArray(parsed.capabilities) ? parsed.capabilities : [] };
 	} catch {
 		return null;
 	}
