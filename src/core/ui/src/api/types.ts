@@ -1,7 +1,10 @@
 // Wire types for the browser API. Mirrors what src/core/server/src/routes/api
 // serves; the request layer that fetches them is in ./index.ts.
 
-export type Tier = 'spinning' | 'low_power' | 'sleep';
+// Kept in step with `Tier` in shared/src/power.ts, which the disk_states CHECK
+// constraint enforces. 'unreadable' (#204) was missing here, which let a
+// Record<Tier, …> lookup table typecheck while a real tier fell through it.
+export type Tier = 'spinning' | 'low_power' | 'sleep' | 'unreadable';
 
 // Which sensor produced a wake attribution. 'file' is a userspace file op
 // (fanotify); the rest are non-file causes — ZFS maintenance, a ZFS txg flush,

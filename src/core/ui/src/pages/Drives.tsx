@@ -8,7 +8,15 @@ const TIER_LABEL: Record<Tier, string> = {
 	spinning: 'Spinning',
 	low_power: 'Low Power',
 	sleep: 'Asleep',
+	unreadable: 'Unreadable',
 };
+
+// A tier this build has no label for names itself rather than rendering a bare
+// dot with nothing beside it. stateColor already falls through to the nodata
+// colour for the same case.
+function tierLabel(tier: Tier): string {
+	return TIER_LABEL[tier] ?? tier;
+}
 
 const palette = PALETTES[DEFAULT_PALETTE_KEY];
 
@@ -50,7 +58,7 @@ export default function Drives() {
 									<td data-label="State">
 										<span>
 											<span className="sw-dot" style={{ background: stateColor(tier) }} />
-											{TIER_LABEL[tier]}
+											{tierLabel(tier)}
 										</span>
 									</td>
 									<td className="sw-mono" data-label="Dev">

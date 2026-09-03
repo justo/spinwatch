@@ -2026,6 +2026,9 @@ a:focus-visible {
 }
 
 /* ── Data table (design) ─────────────────────────────── */
+/* A table too wide for its box scrolls inside this wrapper rather than dropping
+   columns or growing the page — every column stays reachable at every width.
+   Below the stacking breakpoint .sw-table--stack takes over instead. */
 .sw-table-wrap {
 	overflow: auto;
 }
@@ -2881,19 +2884,6 @@ a:focus-visible {
 	}
 	.sw-table--stack .sw-attr-row .sw-attr-row__lead {
 		padding-left: 0;
-	}
-}
-
-/* Above the stack and below a wide desktop, the wake table asks for ~800px of
-   columns in a ~750px box and its right-hand Confidence column drops off the
-   edge into a sideways scroll nobody finds. Two columns give way first: "File
-   events" reads `—` on every collapsed row (the counts live on the attribution
-   rows it expands into), and the container id is a prefix of what the Waker
-   column already spells out. Both are back in the stacked card below 700px,
-   where there is vertical room for the whole record. */
-@media (min-width: 701px) and (max-width: 1120px) {
-	.sw-col-optional {
-		display: none;
 	}
 }
 

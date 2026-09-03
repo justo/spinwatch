@@ -124,13 +124,13 @@ function AttrRow({ a }: { a: WakeAttribution }) {
 					</div>
 				)}
 			</td>
-			<td className="sw-col-optional" style={{ fontSize: 12, color: 'var(--color-muted)' }} data-label="Container ID">
+			<td style={{ fontSize: 12, color: 'var(--color-muted)' }} data-label="Container ID">
 				{a.container_id ? a.container_id.slice(0, 12) : '—'}
 			</td>
 			<td style={{ fontSize: 12 }} data-label="Pool">
 				{a.pool ?? '—'}
 			</td>
-			<td className="sw-col-optional" style={{ fontSize: 12 }} data-label="File events">
+			<td style={{ fontSize: 12 }} data-label="File events">
 				{a.read_count > 0 && <span>{a.read_count}r</span>}
 				{a.read_count > 0 && a.write_count > 0 && ' · '}
 				{a.write_count > 0 && <span>{a.write_count}w</span>}
@@ -200,11 +200,11 @@ export default function Events() {
 									<th>Time</th>
 									<th>Drive</th>
 									<th>Waker / Container</th>
-									<th className="sw-col-optional">Container ID</th>
+									<th>Container ID</th>
 									<th>Pool</th>
 									{/* "File events" rather than "I/O": the cell counts fanotify events
 									    (coalesced to one per pid/path/op per second), not bytes moved. */}
-									<th className="sw-col-optional">File events</th>
+									<th>File events</th>
 									<th>Confidence</th>
 								</tr>
 							</thead>
@@ -251,7 +251,7 @@ export default function Events() {
 													{e.attribution_source && <SourceBadge source={e.attribution_source} />}
 												</td>
 												<td
-													className="sw-mono sw-col-optional"
+													className="sw-mono"
 													style={{ fontSize: 12, color: 'var(--color-muted)' }}
 													data-label="Container ID"
 												>
@@ -260,9 +260,7 @@ export default function Events() {
 												<td data-label="Pool">
 													<span className="sw-pool-tag">{e.pool || '—'}</span>
 												</td>
-												<td className="sw-col-optional" data-label="File events">
-													—
-												</td>
+												<td data-label="File events">—</td>
 												<td data-label="Confidence">
 													<span style={{ color: CONF_COLOR[conf] }}>{e.attribution_confidence ?? '—'}</span>{' '}
 													<span style={{ color: 'var(--color-muted)', fontSize: 11 }}>{isOpen ? '▲' : '▼'}</span>
