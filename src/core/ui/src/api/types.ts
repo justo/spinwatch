@@ -221,6 +221,15 @@ export type PlatformSaveResult = {
 	probe_error?: string;
 };
 
+// What DELETE /api/platform/credential answers. Here `delivered` false *is*
+// load-bearing: core has forgotten the key, nothing replays the clear, and the
+// probe goes on authenticating with it until it restarts.
+export type PlatformClearResult = {
+	ok: true;
+	delivered: boolean;
+	probe_error?: string;
+};
+
 // A daemon coverage session — one poll-loop lifetime. The timeline uses these to
 // render real downtime as gaps instead of extending the last state across it.
 // effective_end = ended_at ?? last_seen_at (graceful stop vs. hard kill).

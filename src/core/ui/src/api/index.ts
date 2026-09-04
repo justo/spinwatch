@@ -15,6 +15,7 @@ import type {
 	LogsPage,
 	MaintenanceSpanDTO,
 	Membership,
+	PlatformClearResult,
 	PlatformSaveResult,
 	PlatformStatus,
 	ProbeCompat,
@@ -208,7 +209,8 @@ export const api = {
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify(body),
 		}),
-	deletePlatformCredential: () => requestWithReason<{ ok: boolean }>('/api/platform/credential', { method: 'DELETE' }),
+	deletePlatformCredential: () =>
+		requestWithReason<PlatformClearResult>('/api/platform/credential', { method: 'DELETE' }),
 	getLogs: (params?: { limit?: number; before?: number; level?: string; search?: string }) => {
 		const q = new URLSearchParams();
 		if (params?.limit !== undefined) q.set('limit', String(params.limit));

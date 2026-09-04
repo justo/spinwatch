@@ -97,9 +97,15 @@ export function PlatformCard() {
 		setError(null);
 		setNotice(null);
 		try {
-			await api.deletePlatformCredential();
+			const result = await api.deletePlatformCredential();
 			setForm(EMPTY_FORM);
-			setNotice('Key forgotten, and the probe told to stop using it.');
+			// Unlike a save, nothing replays a clear: core's copy is already gone, so
+			// a probe that missed this keeps authenticating until it restarts.
+			setNotice(
+				result.delivered
+					? 'Key forgotten, and the probe told to stop using it.'
+					: `Key forgotten here, but the probe was not told${result.probe_error ? ` — ${result.probe_error}` : ''}. It keeps using the old key until it restarts.`,
+			);
 			load();
 		} catch (e) {
 			setError(e instanceof Error ? e.message : 'Failed to forget the key');

@@ -28,7 +28,7 @@ const UNCONFIGURED: PlatformStatus = {
 beforeEach(() => {
 	getPlatformStatus.mockReset().mockResolvedValue(UNCONFIGURED);
 	savePlatformCredential.mockReset().mockResolvedValue({ ok: true, credential: CREDENTIAL, delivered: true });
-	deletePlatformCredential.mockReset().mockResolvedValue({ ok: true });
+	deletePlatformCredential.mockReset().mockResolvedValue({ ok: true, delivered: true });
 });
 
 function fill(fields: { host?: string; user?: string; key?: string }) {
@@ -185,5 +185,22 @@ describe('an already-configured credential', () => {
 		fireEvent.click(screen.getByText('Confirm'));
 		await waitFor(() => expect(deletePlatformCredential).toHaveBeenCalled());
 		expect(await screen.findByText(/told to stop using it/)).toBeInTheDocument();
+	});
+
+	test('a forget the probe never took says so, rather than claiming it was told', async () => {
+		deletePlatformCredential.mockResolvedValue({
+			ok: true,
+			delivered: false,
+			probe_error: 'probe /platform/credential: status 503',
+		});
+		render(<PlatformCard />);
+		await screen.findByText('Connected');
+
+		fireEvent.click(screen.getByText('Forget'));
+		fireEvent.click(screen.getByText('Confirm'));
+
+		// Nothing replays a clear, so the operator has to know the probe kept it.
+		expect(await screen.findByText(/the probe was not told/)).toBeInTheDocument();
+		expect(screen.getByText(/status 503/)).toBeInTheDocument();
 	});
 });
