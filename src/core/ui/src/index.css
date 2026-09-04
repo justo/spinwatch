@@ -460,7 +460,11 @@ a:focus-visible {
 .sw-app {
 	display: grid;
 	grid-template-columns: 220px 1fr;
+	/* dvh, not vh: on a phone `100vh` is the tallest the viewport ever gets, so
+	   the bottom of the app sits under the browser's own chrome until the user
+	   scrolls. The vh line is the fallback for engines without dvh. */
 	height: 100vh;
+	height: 100dvh;
 	background: var(--ink-0);
 }
 .sw-main {
@@ -702,6 +706,12 @@ a:focus-visible {
 	grid-template-columns: repeat(4, 1fr);
 	gap: 12px;
 	margin-bottom: 16px;
+}
+/* Column-count modifiers rather than an inline grid-template-columns: an inline
+   style outranks the media queries below, so a page that set its own column
+   count stayed at that count on a phone. */
+.sw-stat-row--3 {
+	grid-template-columns: repeat(3, 1fr);
 }
 .sw-statpill {
 	background: var(--ink-1);
@@ -951,6 +961,12 @@ a:focus-visible {
 }
 
 /* ── Events page ─────────────────────────────────────── */
+/* The indent that makes an attribution read as a child of its wake. A class,
+   not an inline style, so the stacked phone layout can drop it — there the
+   nesting is carried by the card's own inset and rule instead. */
+.sw-attr-row__lead {
+	padding-left: 32px;
+}
 .events-empty {
 	padding: 48px 24px;
 	color: var(--color-muted);
@@ -2010,6 +2026,9 @@ a:focus-visible {
 }
 
 /* ── Data table (design) ─────────────────────────────── */
+/* A table too wide for its box scrolls inside this wrapper rather than dropping
+   columns or growing the page — every column stays reachable at every width.
+   Below the stacking breakpoint .sw-table--stack takes over instead. */
 .sw-table-wrap {
 	overflow: auto;
 }
@@ -2042,6 +2061,10 @@ a:focus-visible {
 }
 .sw-table tbody tr:hover td {
 	background: var(--ink-2);
+}
+.sw-table__num,
+.sw-table th.sw-table__num {
+	text-align: right;
 }
 .sw-mono {
 	font-family: var(--font-mono);
@@ -2601,15 +2624,32 @@ a:focus-visible {
 }
 
 /* ── Responsive ──────────────────────────────────────────
- * The shell is a fixed 220px sidebar + fluid main at desktop
- * widths. Below 768px the sidebar becomes an off-canvas drawer
- * toggled from the top bar, and dense rows/grids reflow to a
- * single column so everything stays usable down to ~320px.
+ * One ladder, widest first, so a rule set at a wider step is
+ * still in force below it:
+ *
+ *    ≤920  desktop-narrow — the 2fr/1fr secondary grid folds
+ *                           (in its own block, beside the rule)
+ *   ≤1024  tablet         — 4-up stat rows go 2-up
+ *    ≤768  drawer         — sidebar lifts off-canvas; the shell
+ *                           becomes one column
+ *    ≤700  phone-wide     — dense tables stack into cards (their own
+ *                           block: the boundary is the columns' doing)
+ *    ≤640  phone          — dense rows drop their second column
+ *    ≤480  small phone    — the last fixed-width chrome gives way
+ *
+ * Everything must stay usable down to 320px. Two rules of thumb
+ * behind the choices below: a horizontal `margin-left: auto`
+ * cluster gets `flex-wrap` and a full-width fallback rather than
+ * being squeezed, and a fixed pixel column becomes a stacked row.
  * ─────────────────────────────────────────────────────── */
 
-/* Tablet: tighten the 4-up stat row to 2-up. */
+/* Tablet: tighten the stat row to 2-up. Both the base and the --3 modifier are
+   named: they are single classes, so the modifier only loses here by sitting
+   earlier in the file, and a step that relies on source order is one edit away
+   from silently reversing. */
 @media (max-width: 1024px) {
-	.sw-stat-row {
+	.sw-stat-row,
+	.sw-stat-row--3 {
 		grid-template-columns: repeat(2, 1fr);
 	}
 }
@@ -2631,6 +2671,9 @@ a:focus-visible {
 		transform: translateX(-100%);
 		transition: transform var(--dur-med) var(--ease-out);
 		box-shadow: var(--shadow-menu);
+		/* A notched phone in landscape puts the display cutout over the drawer's
+		   left edge — the nav labels, not the padding. */
+		padding-left: env(safe-area-inset-left);
 	}
 	.sw-sidebar.is-open {
 		transform: translateX(0);
@@ -2651,15 +2694,19 @@ a:focus-visible {
 		display: inline-flex;
 	}
 
-	/* Trim chrome padding for small screens. */
+	/* Trim chrome padding for small screens, and keep content clear of a notch. */
 	.sw-topbar {
 		padding: 12px 16px;
+		padding-left: max(16px, env(safe-area-inset-left));
+		padding-right: max(16px, env(safe-area-inset-right));
 	}
 	.sw-content {
 		padding: 16px 12px;
+		padding-left: max(12px, env(safe-area-inset-left));
+		padding-right: max(12px, env(safe-area-inset-right));
+		padding-bottom: max(16px, env(safe-area-inset-bottom));
 	}
-	.page-content,
-	.settings-page {
+	.page-content {
 		padding: 16px 12px;
 	}
 	.sw-topbar-title {
@@ -2671,41 +2718,223 @@ a:focus-visible {
 		flex-wrap: wrap;
 	}
 
-	/* Dashboard secondary grid is already 1-col under 920px; pools too. */
-	.pools-grid {
-		grid-template-columns: 1fr;
+	/* Headers that pair a title with a right-hand meta/action cluster. Without
+	   wrap the two collide and the title is the half that gets crushed. */
+	.page-header,
+	.sw-card__head,
+	.tlx-toolbar,
+	.sw-compat__banner,
+	.prb-log-foot {
+		flex-wrap: wrap;
 	}
-	.pool-column {
-		border-right: none;
-		border-bottom: 1px solid var(--color-border);
+	/* .sw-card__head is a fixed 32px on desktop; a wrapped head needs to grow. */
+	.sw-card__head {
+		height: auto;
+		min-height: 32px;
+		gap: 8px;
+		padding-top: 7px;
+		padding-bottom: 7px;
 	}
-	.pool-column:last-child {
-		border-bottom: none;
+	.tlx-toolbar-btn {
+		margin-left: 0;
 	}
 
-	/* Timeline rows: stack the label above its chart. */
-	.timeline-row {
-		flex-direction: column;
-		gap: 6px;
+	/* Timeline panel chrome (.dtp-rangestrip / .dtp-diskrow / .dtp-stats) reflows
+	   at this same breakpoint, in components/timeline/timeline.css beside its own
+	   base rules — see the note there for why it cannot live here. */
+}
+
+@media (max-width: 640px) {
+	/* Dense two-column rows (label + control) become label-over-control. */
+	.sw-set-row,
+	.sw-key-row,
+	.sw-db-row {
+		grid-template-columns: 1fr;
+		gap: 8px;
 	}
-	.timeline-row-label {
-		width: auto;
+	.sw-set-row > *,
+	.sw-key-row > *,
+	.sw-db-row > * {
+		justify-self: start;
+	}
+	.sw-set-control {
+		flex-wrap: wrap;
+	}
+
+	/* System page fields: the 120px label gutter costs more than it explains. */
+	.sw-sysfield {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 2px;
+	}
+	.sw-sysfield__label {
+		min-width: 0;
+	}
+
+	/* Log lines: the message gets the full width instead of the ~90px left over
+	   after a fixed timestamp and level column, and wraps rather than
+	   ellipsing away the part that says what happened. */
+	.prb-log-entry {
+		grid-template-columns: auto 1fr;
+		gap: 0 8px;
+		padding: 4px 10px;
+	}
+	.prb-log-msg {
+		grid-column: 1 / -1;
+		white-space: normal;
+		overflow: visible;
+		text-overflow: clip;
+		overflow-wrap: anywhere;
+	}
+	.prb-log-detail {
+		grid-column: 1 / -1;
+	}
+	.prb-log-detail-row {
+		grid-template-columns: 1fr;
+		gap: 0;
+	}
+	.prb-log-detail-key {
+		text-align: left;
+	}
+	.prb-log-ctrl-right {
+		margin-left: 0;
+		width: 100%;
+		flex-wrap: wrap;
+	}
+	.prb-search {
+		max-width: none;
+		flex: 1;
+	}
+
+	/* The identity drawer is a bottom sheet at this width (see its own block);
+	   the config slide-panel is still a full-height side panel, so cap it to
+	   the viewport rather than its 264px design width. */
+	.sw-config-panel {
+		width: min(264px, 88vw);
+	}
+}
+
+/* 700px, not the ladder's 640: the widest table (wake events, at the five
+   columns the rule below leaves it) needs ~610px and the box is ~595px at 641.
+   This boundary is set by the table's own columns, not by the ladder. */
+@media (max-width: 700px) {
+	/* Dense tables become one card per row. Seven columns of wake event in a
+	   340px box shows two of them and hides the rest behind a sideways scroll
+	   nobody discovers, so below this width the table stops being a table: each
+	   row is a card, and each cell names its own column from `data-label`. Opt in
+	   with .sw-table--stack — a table whose columns genuinely fit, or one that is
+	   a raw dump (Debug), keeps scrolling. */
+	.sw-table--stack,
+	.sw-table--stack tbody,
+	.sw-table--stack tr,
+	.sw-table--stack td {
+		display: block;
+		width: 100%;
+	}
+	.sw-table--stack thead {
+		display: none;
+	}
+	.sw-table--stack tr {
+		padding: 8px 11px;
+		border: var(--border-1);
+		border-radius: var(--r-sm);
+		background: var(--ink-1);
+	}
+	.sw-table--stack tr + tr {
+		margin-top: 8px;
+	}
+	.sw-table--stack tbody tr:hover td {
+		background: transparent;
+	}
+	/* A label gutter rather than space-between: a cell can hold several inline
+	   pieces (process · container, a value and its badge), and space-between
+	   would fling them to opposite edges. */
+	.sw-table--stack td {
+		display: flex;
+		align-items: baseline;
+		flex-wrap: wrap;
+		gap: 4px 10px;
+		padding: 3px 0;
+		border: 0;
+		text-align: left;
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+	.sw-table--stack td::before {
+		content: attr(data-label);
+		flex: none;
+		width: 76px;
+		color: var(--fg-3);
+		font-size: 9px;
+		letter-spacing: 0.1em;
+		text-transform: uppercase;
+	}
+	/* A cell that is its own heading — the expanded row's process line — opts out
+	   by carrying no data-label, and spans the card instead of sitting in a pair. */
+	.sw-table--stack td:not([data-label]) {
+		display: block;
+	}
+	.sw-table--stack .sw-table__num {
+		text-align: left;
+	}
+	/* Attribution rows read as children of the event above them, not siblings. */
+	.sw-table--stack .sw-attr-row {
+		margin-left: 12px;
+		border-left: 2px solid var(--ink-4);
+	}
+	.sw-table--stack .sw-attr-row .sw-attr-row__lead {
+		padding-left: 0;
 	}
 }
 
 @media (max-width: 480px) {
-	/* Single-column stats; drop the wide UTC clock to save the row. */
-	.sw-stat-row {
-		grid-template-columns: 1fr;
-	}
+	/* The UTC clock is the widest thing in the top bar and the least urgent. */
 	.sw-clock {
 		display: none;
 	}
+	.sw-content {
+		padding-left: max(10px, env(safe-area-inset-left));
+		padding-right: max(10px, env(safe-area-inset-right));
+	}
+	/* Stat pills stay 2-up: one per row turns four readings into a screenful of
+	   scrolling, and the labels still fit at ~150px. */
+	.sw-stat-row,
+	.sw-stat-row--3 {
+		grid-template-columns: repeat(2, 1fr);
+	}
+	.sw-statpill {
+		padding: 8px 10px;
+	}
 }
 
+/* Touch input, at any width: the app's chrome is built from 10–11px monospace
+   controls with 3px padding, which is a comfortable target for a mouse and a
+   miss for a fingertip. Grow the hit area without changing the type size, so
+   the visual density the design depends on survives. */
+@media (pointer: coarse) {
+	.sw-nav-item {
+		padding: 11px 10px;
+	}
+	.sw-btn,
+	.dtp-chip,
+	.prb-chip,
+	.tlx-toolbar-btn,
+	.sw-card-select {
+		min-height: 32px;
+	}
+	.sw-menu-btn,
+	.sw-drawer-close {
+		width: 40px;
+		height: 40px;
+	}
+	.sw-alert__ack {
+		padding: 6px 10px;
+	}
+}
 /* ── Login ───────────────────────────────────────────── */
 .sw-login {
 	min-height: 100vh;
+	min-height: 100dvh;
 	display: grid;
 	place-items: center;
 	padding: var(--sp-4);

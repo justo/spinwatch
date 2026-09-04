@@ -62,6 +62,53 @@ body.dtp-dragging {
 	-webkit-user-select: none;
 }
 
+/* ── Panel chrome rows ───────────────────────────────────────────────────────
+   Three rows that each end in a `margin-left: auto` stat cluster: the range
+   strip, the pool/drive header, and a drill-down disk row. Below the drawer
+   breakpoint the cluster takes its own full-width line rather than squeezing
+   the device name beside it — a phone has no width to give it. Base and
+   responsive rules stay together here: split across files, the override would
+   land before the base and a media query adds no specificity to win that. */
+.dtp-rangestrip {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 14px;
+	font-size: 9.5px;
+	color: var(--fg-3);
+	border-bottom: 1px solid var(--ink-3);
+}
+.dtp-rangestrip__right {
+	margin-left: auto;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+.dtp-diskrow {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.dtp-stats {
+	margin-left: auto;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+@media (max-width: 768px) {
+	.dtp-rangestrip,
+	.dtp-diskrow {
+		flex-wrap: wrap;
+	}
+	.dtp-rangestrip__right,
+	.dtp-stats {
+		margin-left: 0;
+		width: 100%;
+		justify-content: flex-end;
+	}
+}
+
 .dtp-chip {
 	font-family: var(--font-mono);
 	font-size: 10px;

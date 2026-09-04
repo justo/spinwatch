@@ -50,7 +50,7 @@ export default function Timeline() {
 
 	return (
 		<div>
-			<div className="sw-stat-row" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+			<div className="sw-stat-row sw-stat-row--3">
 				<StatPill
 					label="WAKE EVENTS · 24H"
 					value={String(stats?.wakes_today ?? 0)}

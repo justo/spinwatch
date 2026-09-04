@@ -26,7 +26,7 @@ export { expect };
 // Login. Stub the status check as "auth disabled" so the app mounts, and short-
 // circuit real API calls. Anchor the catch-all to the ORIGIN so it can't shadow
 // Vite source modules like /src/api/index.ts (a **/api/** glob would).
-async function stubAuth(page: Page) {
+export async function stubAuth(page: Page) {
 	await page.route(/\/api\/auth\/status$/, r =>
 		r.fulfill({
 			status: 200,

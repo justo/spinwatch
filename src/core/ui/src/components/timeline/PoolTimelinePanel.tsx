@@ -345,7 +345,7 @@ export function PoolTimelinePanel({
                 statistic about nothing, and the bulk sleep button calls itself
                 "Sleep pool". Each disk row below carries its own of both. */}
 					{isPool && (
-						<div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
+						<div className="dtp-stats">
 							<span style={{ fontSize: 10, color: 'var(--fg-3)' }}>
 								asleep <b style={{ color: 'var(--fg-1)', fontWeight: 600 }}>{stats.asleepPct}%</b>
 							</span>
@@ -363,24 +363,14 @@ export function PoolTimelinePanel({
 			</div>
 
 			{/* ── range strip (carries the zoom dropdown — no toolbar) ── */}
-			<div
-				style={{
-					display: 'flex',
-					alignItems: 'center',
-					gap: 8,
-					padding: '6px 14px',
-					fontSize: 9.5,
-					color: 'var(--fg-3)',
-					borderBottom: '1px solid var(--ink-3)',
-				}}
-			>
+			<div className="dtp-rangestrip">
 				<span>
 					{fmtDateTime(window.start, hour12)} <span style={{ color: 'var(--ink-4)' }}>→</span>{' '}
 					{isLive ? 'now' : fmtDateTime(window.end, hour12)}
 				</span>
 				<span style={{ color: 'var(--ink-4)' }}>·</span>
 				<span>{fmtDur(window.end - window.start)} window</span>
-				<div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
+				<div className="dtp-rangestrip__right">
 					{/* "live" jumps the window so now is on the right edge. The dot becomes a
               directional arrow when the live edge has scrolled out of view. */}
 					<button
@@ -511,7 +501,7 @@ export function PoolTimelinePanel({
 														paddingTop: i > 0 ? 12 : 0,
 													}}
 												>
-													<div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+													<div className="dtp-diskrow">
 														<span
 															style={{
 																width: 6,
@@ -554,7 +544,7 @@ export function PoolTimelinePanel({
 																{m.drive.model}
 															</span>
 														)}
-														<div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
+														<div className="dtp-stats">
 															<span style={{ fontSize: 9.5, color: 'var(--fg-3)' }}>
 																asleep <b style={{ color: 'var(--fg-1)', fontWeight: 600 }}>{dStat.asleepPct}%</b>
 															</span>
