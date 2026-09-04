@@ -40,7 +40,7 @@ export function PlatformCard() {
 	const [form, setForm] = useState(EMPTY_FORM);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const [notice, setNotice] = useState<string | null>(null);
+	const [notice, setNotice] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null);
 	const [confirmClear, setConfirmClear] = useState(false);
 
 	function load() {
@@ -80,8 +80,11 @@ export function PlatformCard() {
 			// right now picks it up on its own.
 			setNotice(
 				result.delivered
-					? 'Key saved and installed on the probe.'
-					: `Key saved. The probe has not taken it yet${result.probe_error ? ` — ${result.probe_error}` : ''}.`,
+					? { tone: 'ok', text: 'Key saved and installed on the probe.' }
+					: {
+							tone: 'ok',
+							text: `Key saved. The probe has not taken it yet${result.probe_error ? ` — ${result.probe_error}` : ''}.`,
+						},
 			);
 			setForm(f => ({ ...f, api_key: '' }));
 			load();
@@ -103,8 +106,11 @@ export function PlatformCard() {
 			// a probe that missed this keeps authenticating until it restarts.
 			setNotice(
 				result.delivered
-					? 'Key forgotten, and the probe told to stop using it.'
-					: `Key forgotten here, but the probe was not told${result.probe_error ? ` — ${result.probe_error}` : ''}. It keeps using the old key until it restarts.`,
+					? { tone: 'ok', text: 'Key forgotten, and the probe told to stop using it.' }
+					: {
+							tone: 'warn',
+							text: `Key forgotten here, but the probe was not told${result.probe_error ? ` — ${result.probe_error}` : ''}. It keeps using the old key until it restarts.`,
+						},
 			);
 			load();
 		} catch (e) {
@@ -234,7 +240,7 @@ export function PlatformCard() {
 					<Button variant="primary" onClick={save} disabled={!canSave}>
 						{busy ? 'Saving…' : status?.credential ? 'Replace key' : 'Save key'}
 					</Button>
-					{notice && <span className="sw-set-status sw-set-status--ok">{notice}</span>}
+					{notice && <span className={`sw-set-status sw-set-status--${notice.tone}`}>{notice.text}</span>}
 					{error && <span className="sw-set-status sw-set-status--alert">{error}</span>}
 				</div>
 			</div>

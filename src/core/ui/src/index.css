@@ -1184,6 +1184,9 @@ a:focus-visible {
 .sw-set-status--alert {
 	color: var(--alert);
 }
+.sw-set-status--warn {
+	color: var(--warn);
+}
 
 /* ── Settings · API Access ───────────────────────────── */
 .sw-key-intro {
