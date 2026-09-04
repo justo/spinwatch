@@ -11,16 +11,18 @@ const TIER_LABEL: Record<Tier, string> = {
 	unreadable: 'Unreadable',
 };
 
-// A tier this build has no label for names itself rather than rendering a bare
-// dot with nothing beside it. stateColor already falls through to the nodata
-// colour for the same case.
-function tierLabel(tier: Tier): string {
+const palette = PALETTES[DEFAULT_PALETTE_KEY];
+
+// Null is no disk_states row at all — the drive has never been observed, which
+// is not the same as observing it asleep. It reads with the same name and
+// colour the timeline gives that state. A tier this build has no label for
+// names itself rather than rendering a bare dot with nothing beside it.
+function tierLabel(tier: Tier | null): string {
+	if (!tier) return palette.nodata.label;
 	return TIER_LABEL[tier] ?? tier;
 }
 
-const palette = PALETTES[DEFAULT_PALETTE_KEY];
-
-function stateColor(tier: Tier): string {
+function stateColor(tier: Tier | null): string {
 	return palette[tierToPowerState(tier)].color;
 }
 
@@ -52,7 +54,7 @@ export default function Drives() {
 					</thead>
 					<tbody>
 						{disks.map(disk => {
-							const tier = disk.current_tier ?? 'sleep';
+							const tier = disk.current_tier;
 							return (
 								<tr key={disk.id}>
 									<td data-label="State">

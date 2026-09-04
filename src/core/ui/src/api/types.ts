@@ -32,7 +32,7 @@ export type Disk = {
 	vdev_read?: number;
 	vdev_write?: number;
 	vdev_cksum?: number;
-	current_tier: Tier | null; // "spinning" | "low_power" | "sleep"
+	current_tier: Tier | null; // null = never observed, which is not "asleep"
 	last_state_change: number | null;
 	wake_count_today: number;
 	wake_count_7d: number;
