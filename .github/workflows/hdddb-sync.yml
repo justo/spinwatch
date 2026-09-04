@@ -2,13 +2,13 @@ name: HDDDB upstream sync
 
 # Regenerates src/core/hdddb/data/hdddb.upstream.yaml (HDD name+match, in upstream
 # order) from smartmontools drivedb.h. Human-owned power data in
-# data/hdddb.curated.yaml is never touched. Runs weekly and on demand. The
+# data/hdddb.curated.yaml is never touched. Runs monthly and on demand. The
 # generated file is a pure function of drivedb.h, so a run with no upstream
 # changes leaves it byte-identical and opens no PR.
 on:
   workflow_dispatch:
   schedule:
-    - cron: "0 5 * * 1" # Mondays 05:00 UTC
+    - cron: "0 5 1 * *" # 1st of the month, 05:00 UTC
 
 permissions:
   contents: write
@@ -61,7 +61,7 @@ jobs:
           commit-message: "chore(hdddb): sync new entries from upstream drivedb.h"
           title: "chore(hdddb): sync upstream drivedb.h entries"
           body: |
-            Automated weekly sync from upstream smartmontools `drivedb.h` into
+            Automated monthly sync from upstream smartmontools `drivedb.h` into
             `src/core/hdddb/data/hdddb.upstream.yaml` (HDD `name` + `match` only, in
             upstream order). Power-state data in `hdddb.curated.yaml` is
             untouched.
