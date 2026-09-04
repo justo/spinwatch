@@ -43,10 +43,12 @@ const DIAGNOSTICS_SCREEN: ScreenMeta = { title: 'Dashboard', subtitle: 'Probe di
 export function TopBar({
 	actions,
 	onMenuToggle,
+	navOpen,
 	diagnostics,
 }: {
 	actions?: ReactNode;
 	onMenuToggle?: () => void;
+	navOpen?: boolean;
 	diagnostics?: boolean;
 }) {
 	const { pathname } = useLocation();
@@ -57,7 +59,14 @@ export function TopBar({
 		<header className="sw-topbar">
 			<div className="sw-topbar-lead">
 				{onMenuToggle && (
-					<button type="button" className="sw-menu-btn" onClick={onMenuToggle} aria-label="Toggle navigation">
+					<button
+						type="button"
+						className="sw-menu-btn"
+						onClick={onMenuToggle}
+						aria-label="Toggle navigation"
+						aria-controls="sw-nav"
+						aria-expanded={!!navOpen}
+					>
 						<svg
 							width="18"
 							height="18"
@@ -73,7 +82,7 @@ export function TopBar({
 						</svg>
 					</button>
 				)}
-				<div>
+				<div style={{ minWidth: 0 }}>
 					<div className="eyebrow">SPINWATCH / {screen.title.toUpperCase()}</div>
 					<h1 className="sw-topbar-title">{screen.subtitle}</h1>
 				</div>

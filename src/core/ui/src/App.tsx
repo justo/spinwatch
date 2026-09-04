@@ -4,6 +4,7 @@ import { Tooltip } from 'react-tooltip';
 import { TimeFormatProvider } from './hooks/useTimeFormat';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { useSseConnection } from './hooks/useSseConnection';
+import { useMediaQuery, NAV_DRAWER_QUERY } from './hooks/useMediaQuery';
 import { useStore } from './store';
 import 'react-tooltip/dist/react-tooltip.css';
 import { Sidebar } from './components/Sidebar';
@@ -39,7 +40,30 @@ const Preview = import.meta.env.DEV ? lazy(() => import('./pages/Preview')) : nu
 function AuthenticatedApp() {
 	useSseConnection();
 	const [navOpen, setNavOpen] = useState(false);
+	const isDrawer = useMediaQuery(NAV_DRAWER_QUERY);
 	const compat = useProbeCompat();
+
+	// A drawer that is open when the viewport grows back past the breakpoint
+	// leaves the scrim covering a page whose sidebar is already docked.
+	useEffect(() => {
+		if (!isDrawer) setNavOpen(false);
+	}, [isDrawer]);
+
+	// Escape closes it, and the page behind it does not scroll under the scrim.
+	useEffect(() => {
+		if (!navOpen) return;
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key === 'Escape') setNavOpen(false);
+		};
+		document.addEventListener('keydown', onKey);
+		const prev = document.body.style.overflow;
+		document.body.style.overflow = 'hidden';
+		return () => {
+			document.removeEventListener('keydown', onKey);
+			document.body.style.overflow = prev;
+		};
+	}, [navOpen]);
+
 	useEffect(() => {
 		useStore
 			.getState()
@@ -82,10 +106,12 @@ function AuthenticatedApp() {
 		<BrowserRouter>
 			<TimelineInteractionProvider onEmit={onTimelineEvent}>
 				<div className="sw-app">
-					<Sidebar open={navOpen} onNavigate={() => setNavOpen(false)} />
-					<div className="sw-scrim" onClick={() => setNavOpen(false)} hidden={!navOpen} />
+					{/* Off-canvas but still in the DOM, so without `inert` the tab order runs
+					    through a nav that is not on screen. */}
+					<Sidebar open={navOpen} inert={isDrawer && !navOpen} onNavigate={() => setNavOpen(false)} />
+					<div className="sw-scrim" aria-hidden onClick={() => setNavOpen(false)} hidden={!navOpen} />
 					<div className="sw-main">
-						<TopBar onMenuToggle={() => setNavOpen(v => !v)} diagnostics={incompatible} />
+						<TopBar onMenuToggle={() => setNavOpen(v => !v)} navOpen={navOpen} diagnostics={incompatible} />
 						<div className="sw-content">
 							{incompatible && <RouteBanner />}
 							<Routes>

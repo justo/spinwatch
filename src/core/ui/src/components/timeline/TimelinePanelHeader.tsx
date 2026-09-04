@@ -108,7 +108,7 @@ export function TimelinePanelHeader({
 						{[model, size].filter(Boolean).join(' · ')}
 					</span>
 				)}
-				<div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
+				<div className="dtp-stats">
 					<span style={{ fontSize: 10, color: 'var(--fg-3)' }}>
 						asleep <b style={{ color: 'var(--fg-1)', fontWeight: 600 }}>{asleepPct}%</b>
 					</span>

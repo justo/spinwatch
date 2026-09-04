@@ -15,6 +15,8 @@ interface NavEntry {
 interface SidebarProps {
 	/** Whether the off-canvas drawer is open (mobile only; ignored at desktop widths). */
 	open?: boolean;
+	/** Set while the drawer is closed, to keep the off-screen nav out of the tab order. */
+	inert?: boolean;
 	/** Called when a nav link is followed, so the parent can close the mobile drawer. */
 	onNavigate?: () => void;
 }
@@ -109,7 +111,7 @@ function NavItem({ to, label, icon, end, onNavigate }: NavEntry & { onNavigate?:
 	);
 }
 
-export function Sidebar({ open = false, onNavigate }: SidebarProps) {
+export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProps) {
 	const status = useDaemonStatus();
 	const online = status?.online === true;
 	const sysInfo = useSystemInfo();
@@ -117,7 +119,7 @@ export function Sidebar({ open = false, onNavigate }: SidebarProps) {
 	const showSignOut = authStatus?.enabled && authStatus.authenticated;
 
 	return (
-		<aside className={'sw-sidebar' + (open ? ' is-open' : '')}>
+		<aside id="sw-nav" aria-label="Main" inert={inert} className={'sw-sidebar' + (open ? ' is-open' : '')}>
 			<div className="sw-brand">
 				<div className="sw-wordmark">
 					<span>spin</span>
