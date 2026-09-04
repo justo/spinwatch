@@ -1,9 +1,17 @@
 # TrueNAS catalog assets
 
+**Nothing here is wired up, and there is no date for when it will be.** No
+build, CI job, compose file or Taskfile target reads this directory; SpinWatch
+is not submitted to the TrueNAS catalog and is not queued for submission. These
+are notes-in-schema-form, kept here so the findings behind them survive.
+
 `questions.yaml` is the platform-credential slice of SpinWatch's catalog app
-definition, written for #242. It is not yet a complete app: the submission —
+definition, written for #242. It is not a complete app: the submission —
 `app.yaml`, the `templates/` tree, icon, and the remaining question groups
-(ports, storage, resources) — is #44.
+(ports, storage, resources) — is #44, which sits behind #148 (establish the
+minimum privilege set) and #147 (drop the bundled host tools) so the definition
+asks for the minimum rather than today's maximum. Treat the shape below as a
+draft that a real submission will revisit, not as settled.
 
 Two things here are load-bearing and easy to lose in a rewrite:
 

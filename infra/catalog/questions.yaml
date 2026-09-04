@@ -1,5 +1,8 @@
 # TrueNAS catalog questions for the platform credential (#242).
 #
+# Nothing reads this file. SpinWatch is not submitted to the catalog and has no
+# submission date — see infra/catalog/README.md.
+#
 # This is the credential-collection slice of the app definition, not the whole
 # of it — the catalog submission itself is #44, which adds app.yaml, the
 # templates/ tree and the rest of the question groups.
