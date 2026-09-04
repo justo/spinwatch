@@ -8,7 +8,7 @@
 //
 // The output is a pure function of drivedb.h — nothing here records when the
 // sync ran. A run that finds no upstream changes rewrites the same bytes, so
-// git sees nothing and the weekly workflow opens no PR.
+// git sees nothing and the monthly workflow opens no PR.
 //
 // Usage: bun scripts/sync-upstream.ts [--drivedb-path <path>] [--dry-run]
 
