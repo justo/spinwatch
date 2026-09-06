@@ -80,8 +80,7 @@ export function platformRoutes(db: Database, probe?: ProbeClient | null) {
 type Delivery = { delivered: boolean; probe_error?: string };
 
 // Null when there is nothing to validate against. Storing unvalidated beats
-// refusing a key the operator cannot otherwise enter — the poll loop replays it
-// once a probe appears, and the probe's own state machine reports the outcome.
+// refusing a key the operator would then have no way to enter.
 async function validate(
 	probe: ProbeClient | null | undefined,
 	candidate: ProbePlatformCredential,

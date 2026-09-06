@@ -42,8 +42,7 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 	const [error, setError] = useState<string | null>(null);
 	const [notice, setNotice] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null);
 	const [confirmClear, setConfirmClear] = useState(false);
-	// What the last save learned about the key. Held separately from the probe's
-	// own report, which only catches up on the next tick.
+	// Held apart from the probe's own report, which only catches up next tick.
 	const [saved, setSaved] = useState<PlatformPrivilege | undefined>(undefined);
 
 	function load() {
@@ -66,8 +65,6 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 	}
 	useEffect(load, []);
 
-	// Reported from the rendered status rather than inside load(), so the first
-	// read and every later save tell first-run setup the same thing.
 	useEffect(() => {
 		if (status) onCredentialChange?.(status.credential !== null);
 	}, [status, onCredentialChange]);
@@ -245,8 +242,6 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 				</div>
 
 				<div className="sw-platform-actions">
-					{/* The save connects, authenticates and checks the key's roles before
-					    storing anything (#243), so the label says what it does. */}
 					<Button variant="primary" onClick={save} disabled={!canSave}>
 						{busy ? 'Testing…' : status?.credential ? 'Replace and test' : 'Save and test'}
 					</Button>
@@ -258,9 +253,6 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 	);
 }
 
-// A full-admin key works, so this advises rather than blocks. The concrete
-// consequence, not abstract least-privilege: an exported SpinWatch database
-// carries this key, and with a root key that file is full admin on the NAS.
 function PrivilegeAdvisory({ privilege }: { privilege: PlatformPrivilege }) {
 	const degraded = privilege.missing_optional_roles ?? [];
 	if (!privilege.full_admin && degraded.length === 0) return null;

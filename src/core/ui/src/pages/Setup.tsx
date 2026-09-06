@@ -4,9 +4,8 @@ import { useAuth } from '../hooks/useAuth';
 import { PlatformCard } from '../components/PlatformCard';
 import { Button } from '../components/ui/Button';
 
-// First run (#243). Step 1 claims the instance; step 2 connects it to TrueNAS.
-// The order is the point: an API key is a real credential, so the page that
-// accepts it must not be reachable by an anonymous visitor.
+// First run (#243). Step 1 must come first: an API key is a real credential, so
+// the page taking it cannot be reachable by an anonymous visitor.
 
 function Brand({ caption }: { caption: string }) {
 	return (
@@ -110,9 +109,6 @@ export function CreateAdmin() {
 	);
 }
 
-// Step 2 reuses the Settings card rather than a second copy of the same form:
-// entering the key, its validation errors and the connection state are the same
-// job in both places.
 export function ConnectPlatform({ onDone }: { onDone: () => void }) {
 	const [scoped, setScoped] = useState(false);
 	const [configured, setConfigured] = useState(false);

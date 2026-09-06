@@ -150,8 +150,7 @@ function AuthenticatedApp() {
 	);
 }
 
-// Setup, login, or the app. Renders nothing until each check resolves, to avoid
-// a flash of the wrong one.
+// Renders nothing until the check resolves, to avoid a flash of the wrong view.
 function AuthGate() {
 	const { status } = useAuth();
 	if (status === null) return null;
@@ -160,13 +159,9 @@ function AuthGate() {
 	return <PlatformGate />;
 }
 
-// Step 2 of first run (#243): a signed-in operator with no working TrueNAS key
-// has no drives to look at, so the wizard comes before the app rather than as a
-// banner on an empty dashboard. Only two states send them here — no key at all,
-// and a key the NAS rejected. `unreachable` deliberately does not: middlewared
-// restarts on every system update, and bouncing a working install back to setup
-// over a blip would be worse than the problem. A failed status read falls
-// through to the app for the same reason.
+// Only two states reach step 2: no key, and a key the NAS rejected. Never
+// `unreachable` or a failed read — middlewared restarts on every system update,
+// and a blip must not bounce a working install back to setup (#243).
 function PlatformGate() {
 	const [ready, setReady] = useState<boolean | null>(null);
 

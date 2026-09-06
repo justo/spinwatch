@@ -130,7 +130,6 @@ export type ProbePlatformCredential = {
 };
 
 // What POST /platform/credential/validate says about a candidate key (#243).
-// `code` is what the setup form branches on; `message` is what it shows.
 export type ProbePlatformVerdict = {
 	ok: boolean;
 	code: 'ok' | 'invalid' | 'unreachable' | 'auth_failed' | 'missing_role';
@@ -138,9 +137,8 @@ export type ProbePlatformVerdict = {
 	privilege?: ProbePlatformPrivilege;
 };
 
-// What the key is allowed to do, read from auth.me (#243). A full-admin key is
-// advised against, never refused; a key short of a required role is refused,
-// because the app cannot function without it.
+// What the key is allowed to do, from auth.me (#243). Full admin is advised
+// against, never refused; a missing required role is refused.
 export type ProbePlatformPrivilege = {
 	roles: string[];
 	full_admin: boolean;
@@ -371,8 +369,7 @@ export class ProbeClient {
 		await this.put('/platform/credential', cred, signal);
 	}
 
-	// Answers for a candidate key without installing it (#243). The probe dials
-	// a separate connection, so a live credential survives a failed replacement.
+	// Answers for a candidate key without installing it (#243).
 	async validatePlatformCredential(cred: ProbePlatformCredential, signal?: AbortSignal): Promise<ProbePlatformVerdict> {
 		const resp = await this.request('/platform/credential/validate', {
 			method: 'POST',

@@ -6,8 +6,7 @@ import (
 	"fmt"
 )
 
-// Why a candidate credential was accepted or refused. The code is what the
-// setup form branches on; the message is what it shows (#243).
+// The code is what the setup form branches on; the message is what it shows.
 type VerdictCode string
 
 const (
@@ -25,9 +24,8 @@ type Verdict struct {
 	Privilege *Privilege  `json:"privilege,omitempty"`
 }
 
-// Validate dials a candidate credential on its own connection, so it answers
-// for the key the operator just typed rather than for the live one — which may
-// be a different host entirely.
+// Validate dials the candidate on its own connection: it answers for the key
+// just typed, which may name a different host than the live one.
 func (s *Supervisor) Validate(ctx context.Context, cfg Config) Verdict {
 	if err := cfg.Validate(); err != nil {
 		return Verdict{Code: VerdictInvalid, Message: scrub(err.Error(), cfg.Key)}
@@ -43,8 +41,7 @@ func (s *Supervisor) Validate(ctx context.Context, cfg Config) Verdict {
 	priv, err := fetchPrivilege(privCtx, conn)
 	cancel()
 	if err != nil {
-		// Authentication already succeeded, so the key is real. Not being able to
-		// read auth.me costs the advisory, not the install.
+		// The key already authenticated; losing auth.me costs the advisory only.
 		s.log.Warn("platform: could not read auth.me for the candidate key", "err", err)
 		return Verdict{OK: true, Code: VerdictOK, Message: "connected and authenticated"}
 	}

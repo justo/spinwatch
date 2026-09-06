@@ -196,9 +196,7 @@ export type ProbePlatformSummary = {
 	privilege?: PlatformPrivilege;
 };
 
-// What the key is allowed to do on the NAS, read from auth.me (#243). A
-// full-admin key works and is advised against; one short of a required role is
-// refused at save time, because the app cannot discover drives without it.
+// What the key is allowed to do on the NAS, from the probe's auth.me read (#243).
 export type PlatformPrivilege = {
 	roles: string[];
 	full_admin: boolean;
@@ -238,8 +236,7 @@ export type PlatformSaveResult = {
 	probe_error?: string;
 };
 
-// What a refused save carries back, so the form can say which role is missing
-// rather than "invalid key".
+// What a refused save carries back, so the form can name the missing role.
 export type PlatformSaveRefusal = {
 	error: string;
 	code?: 'invalid' | 'unreachable' | 'auth_failed' | 'missing_role';

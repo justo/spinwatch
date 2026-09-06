@@ -5,8 +5,7 @@ import type { Database } from 'bun:sqlite';
 
 export type AdminAccount = { username: string; passwordHash: string; createdAt: number; updatedAt: number };
 
-// Thrown for a username or password the operator can fix; the message is
-// rendered verbatim in the setup form.
+// The message is rendered verbatim in the setup form.
 export class AdminAccountError extends Error {}
 
 const MIN_PASSWORD_LENGTH = 8;
@@ -53,15 +52,14 @@ export function validatePassword(password: string): string {
 	return password;
 }
 
-// Creates the account, hashing the password. Refuses when one already exists:
-// this backs an unauthenticated endpoint, so "create" must never mean "replace".
 export async function createAdminAccount(db: Database, username: string, password: string): Promise<AdminAccount> {
 	const name = validateUsername(username);
 	const hash = await Bun.password.hash(validatePassword(password));
 	return insertAdminAccount(db, name, hash);
 }
 
-// Same, for a hash the caller already has (the AUTH_PASSWORD_HASH seed).
+// Refuses rather than overwriting: this backs an unauthenticated endpoint, so
+// "create" must never quietly mean "replace".
 export function insertAdminAccount(db: Database, username: string, passwordHash: string): AdminAccount {
 	const changes = db
 		.prepare(

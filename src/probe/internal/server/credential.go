@@ -41,10 +41,8 @@ var credentialFieldNames = strings.NewReplacer(
 	"PLATFORM_AUTH_MECH", "auth_mechanism",
 )
 
-// handlePlatformValidate answers for a candidate key without installing it, so
-// setup can name the actual problem instead of "invalid key" (#243). It dials
-// on its own connection, so a live credential keeps working through a failed
-// attempt to replace it.
+// Answers for a candidate key without installing it, so setup can name the
+// actual problem instead of "invalid key" (#243).
 func (s *Server) handlePlatformValidate(w http.ResponseWriter, r *http.Request) {
 	if s.validateCred == nil {
 		writeError(w, http.StatusServiceUnavailable, "this probe has no platform transport")

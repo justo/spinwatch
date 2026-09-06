@@ -17,10 +17,9 @@ import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:f
 import { dirname, join } from 'node:path';
 import { migrations, runMigrations } from './migrations';
 
-// What an import must not take from the payload, for the reason in the header;
-// `schema_migrations` because this module rebuilds the schema rather than
-// copying the payload's. `admin_account` is here so the operator running the
-// restore stays signed in as themselves rather than as the backup's author.
+// What an import must not take from the payload, for the reason in the header.
+// `admin_account` is here so the operator running the restore stays signed in
+// as themselves rather than as the backup's author.
 const IMPORT_PRESERVED = new Set(['auth_state', 'admin_account', 'platform_credential', 'schema_migrations']);
 
 // A reset is "start over", so both credentials go with it and the app returns

@@ -18,9 +18,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 		try {
 			setStatus(await authApi.status());
 		} catch {
-			// Network/server error — treat as "not authenticated, not unclaimed" so
-			// the user lands on the login page rather than a blank app or, worse, a
-			// setup form for an instance that already has an admin.
+			// Never "unclaimed" on an error: that would offer a setup form for an
+			// instance that already has an admin. Fall back to the login page.
 			setStatus({ setup_required: false, authenticated: false, user: null });
 		}
 	}, []);

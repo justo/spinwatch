@@ -61,10 +61,9 @@ const browser = await chromium.launch({ executablePath: resolveBrowser() });
 const SCALE = Number(process.env.SW_SHOT_SCALE ?? 1) || 1;
 const page = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: SCALE });
 
-// Auth is mandatory (#243), so a shot of anything but the login page needs a
-// session first. The fetch runs *in the page* rather than through
-// page.request so the browser stores the cookie the way a real login does.
-// Failure is not fatal: the login page is itself a valid target.
+// Auth is mandatory (#243), so every other route needs a session first. The
+// fetch runs *in the page*: page.request cannot parse the Set-Cookie it gets
+// back from a relative URL. A failure is not fatal — login is a valid target.
 const [user, password] = (process.env.SW_LOGIN ?? 'admin:spinwatch').split(':');
 await page.goto(APP_URL, { waitUntil: 'domcontentloaded' });
 const signedIn = await page.evaluate(

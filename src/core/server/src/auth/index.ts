@@ -74,8 +74,8 @@ export type InitAuthOptions = {
 	// wired in by index.ts. Only consulted when AUTH_SECRET is unset. Left
 	// unset in unit tests and when there is no DB.
 	loadPersistedSecret?: () => string;
-	// Reads the admin account. Defaults to "none", which puts a DB-less server
-	// (and most unit tests) in the pre-setup state.
+	// Defaults to "none", which puts a DB-less server (and most unit tests) in
+	// the pre-setup state.
 	loadAccount?: () => AdminAccount | null;
 };
 
@@ -123,8 +123,7 @@ export async function initAuth(
 	return { account, apiToken, secret, sessionTtlSeconds, cookieSecure };
 }
 
-// True until the instance has been claimed. Nothing but /api/setup/* and the
-// SPA bundle is reachable while it holds.
+// While this holds, nothing but /api/setup/* and the SPA bundle is reachable.
 export function setupRequired(cfg: AuthConfig): boolean {
 	return cfg.account() === null;
 }
@@ -214,7 +213,7 @@ function bearerToken(c: Context): string | null {
 // first, then any DB-backed key.
 export async function authenticate(c: Context, cfg: AuthConfig): Promise<string | null> {
 	// A token must not reach the app before an admin exists — that is the hole
-	// first-run setup closes, and it would reopen it.
+	// first-run setup closes.
 	const account = cfg.account();
 	if (!account) return null;
 	const token = bearerToken(c);

@@ -82,8 +82,8 @@ func (s *Supervisor) connect(ctx context.Context, cfg Config) (Conn, Mechanism, 
 	return conn, mech, caps, nil
 }
 
-// privilegeOf is best-effort: the connection is already authenticated, so a
-// failure here costs the over-privilege advisory (#243), never the session.
+// Best-effort: the connection is already authenticated, so a failure here
+// costs the advisory (#243), never the session.
 func (s *Supervisor) privilegeOf(ctx context.Context, conn Conn) *Privilege {
 	privCtx, cancel := context.WithTimeout(ctx, detectTimeout)
 	defer cancel()

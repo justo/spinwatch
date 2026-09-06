@@ -7,26 +7,19 @@ import (
 	"sort"
 )
 
-// What the credential can do, read from auth.me rather than asked of the
-// operator (#243). auth.me is authorization_required=False, so it answers
-// before we know whether anything else will.
+// What the credential can do, from auth.me — which is
+// authorization_required=False, so it answers before anything else will.
 type Privilege struct {
 	// Fully expanded: a READONLY_ADMIN key enumerates every _READ role rather
 	// than naming the parent.
-	Roles []string `json:"roles"`
-	// A key that can write to the NAS. Setup proceeds anyway and advises.
-	FullAdmin bool `json:"full_admin"`
-	// LOCAL / API_KEY / SYS_ADMIN. Diagnostic only — it confirms we are
-	// authenticated the way we think we are.
-	Attributes []string `json:"account_attributes,omitempty"`
-	Account    string   `json:"account,omitempty"`
-	// Roles the allowlist needs and this key lacks, split by whether their
-	// absence stops the app or only costs a feature.
+	Roles           []string `json:"roles"`
+	FullAdmin       bool     `json:"full_admin"`
+	Attributes      []string `json:"account_attributes,omitempty"`
+	Account         string   `json:"account,omitempty"`
 	MissingRequired []string `json:"missing_required_roles,omitempty"`
 	MissingOptional []string `json:"missing_optional_roles,omitempty"`
 }
 
-// Usable reports whether the app can function with this key at all.
 func (p Privilege) Usable() bool { return len(p.MissingRequired) == 0 }
 
 // roleSet is middleware's ejson codec: `roles` arrives as {"$set": [...]},
@@ -62,9 +55,8 @@ type authMe struct {
 	AccountAttributes []string `json:"account_attributes"`
 }
 
-// The authorisation grant itself, not a label, so it cannot drift out of sync
-// with what the key can really do. FULL_ADMIN and SYS_ADMIN say the same thing
-// and are checked as corroboration, not as the test.
+// The allowlist is the authorisation grant itself, so unlike the role labels
+// beside it, it cannot drift from what the key can really do.
 func (m authMe) fullAdmin() bool {
 	for _, entry := range m.Privilege.Allowlist {
 		if entry.Method == "*" && entry.Resource == "*" {

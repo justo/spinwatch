@@ -12,10 +12,8 @@ type Method struct {
 	Name string `json:"name"`
 	Role string `json:"role"`
 	Why  string `json:"why"`
-	// Required marks a role whose absence stops the app rather than costing a
-	// feature. It is what setup blocks on (#243): disk.query is the only drive
-	// discovery there is once #241 removes blkid, so a key without DISK_READ
-	// cannot run SpinWatch at all. Everything else degrades.
+	// What setup blocks on (#243). Only disk.query: it is the sole drive
+	// discovery once #241 removes blkid. Everything else degrades instead.
 	Required bool `json:"required,omitempty"`
 }
 
