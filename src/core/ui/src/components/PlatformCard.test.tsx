@@ -204,3 +204,55 @@ describe('an already-configured credential', () => {
 		expect(screen.getByText(/status 503/)).toBeInTheDocument();
 	});
 });
+
+describe('privilege advisory (#243)', () => {
+	test('a full-admin key is accepted, and advised against rather than blocked', async () => {
+		savePlatformCredential.mockResolvedValue({
+			ok: true,
+			credential: CREDENTIAL,
+			delivered: true,
+			privilege: { roles: ['FULL_ADMIN'], full_admin: true },
+		});
+		render(<PlatformCard />);
+		fill({ host: 'mynas', user: 'root', key: '1-rootkey' });
+		fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
+
+		expect(await screen.findByRole('note')).toHaveTextContent(/write to your NAS/);
+	});
+
+	test('missing optional roles say what stops working, not that the key is bad', async () => {
+		getPlatformStatus.mockResolvedValue({
+			credential: CREDENTIAL,
+			probe: {
+				state: 'connected',
+				key_configured: true,
+				capabilities: [],
+				privilege: { roles: ['DISK_READ'], full_admin: false, missing_optional_roles: ['APPS_READ'] },
+			},
+		});
+		render(<PlatformCard />);
+		expect(await screen.findByRole('note')).toHaveTextContent(/APPS_READ/);
+	});
+
+	test('a properly scoped key says nothing at all', async () => {
+		getPlatformStatus.mockResolvedValue({
+			credential: CREDENTIAL,
+			probe: {
+				state: 'connected',
+				key_configured: true,
+				capabilities: [],
+				privilege: { roles: ['DISK_READ', 'APPS_READ'], full_admin: false },
+			},
+		});
+		render(<PlatformCard />);
+		await screen.findByText('Connected');
+		expect(screen.queryByRole('note')).toBeNull();
+	});
+
+	test('tells its host whether a credential is stored, so setup knows when it can move on', async () => {
+		const onCredentialChange = vi.fn();
+		getPlatformStatus.mockResolvedValue({ credential: CREDENTIAL, probe: null });
+		render(<PlatformCard onCredentialChange={onCredentialChange} />);
+		await waitFor(() => expect(onCredentialChange).toHaveBeenCalledWith(true));
+	});
+});

@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -41,7 +42,7 @@ func doPut(t *testing.T, h http.Handler, path, body string) *httptest.ResponseRe
 
 func TestInfoCarriesPlatformSummary(t *testing.T) {
 	s := buildServer(defaultOpts())
-	s.SetPlatform(connectedStatus, func(platform.Config) error { return nil })
+	s.SetPlatform(connectedStatus, func(platform.Config) error { return nil }, nil)
 
 	var body struct {
 		Platform *struct {
@@ -81,7 +82,7 @@ func TestInfoOmitsPlatformBlockWithoutATransport(t *testing.T) {
 func TestDiagnosticsCarriesPlatformDetailAlongsideThePreflightReport(t *testing.T) {
 	s := buildServer(defaultOpts())
 	s.SetPreflight(passingReport())
-	s.SetPlatform(connectedStatus, func(platform.Config) error { return nil })
+	s.SetPlatform(connectedStatus, func(platform.Config) error { return nil }, nil)
 
 	var body struct {
 		OK       bool                    `json:"ok"`
@@ -119,6 +120,7 @@ func TestPlatformRoutesNeverReturnTheKey(t *testing.T) {
 			return st
 		},
 		func(c platform.Config) error { stored = c; return nil },
+		nil,
 	)
 	h := s.Handler()
 
@@ -141,7 +143,7 @@ func TestPlatformRoutesNeverReturnTheKey(t *testing.T) {
 func TestPlatformCredentialDefaults(t *testing.T) {
 	var stored platform.Config
 	s := buildServer(defaultOpts())
-	s.SetPlatform(connectedStatus, func(c platform.Config) error { stored = c; return nil })
+	s.SetPlatform(connectedStatus, func(c platform.Config) error { stored = c; return nil }, nil)
 
 	body := `{"host":"mynas.example","username":"spinwatch","api_key":"` + testAPIKey + `"}`
 	doPut(t, s.Handler(), "/platform/credential", body)
@@ -157,7 +159,7 @@ func TestPlatformCredentialDefaults(t *testing.T) {
 
 func TestPlatformCredentialRejections(t *testing.T) {
 	s := buildServer(defaultOpts())
-	s.SetPlatform(connectedStatus, func(c platform.Config) error { return c.Validate() })
+	s.SetPlatform(connectedStatus, func(c platform.Config) error { return c.Validate() }, nil)
 	h := s.Handler()
 
 	for _, tc := range []struct {
@@ -183,7 +185,7 @@ func TestPlatformCredentialWorksInDiagnosticMode(t *testing.T) {
 	var installed bool
 	s := buildServer(defaultOpts())
 	s.SetPreflight(failingReport())
-	s.SetPlatform(connectedStatus, func(platform.Config) error { installed = true; return nil })
+	s.SetPlatform(connectedStatus, func(platform.Config) error { installed = true; return nil }, nil)
 
 	body := `{"host":"mynas.example","username":"spinwatch","api_key":"` + testAPIKey + `"}`
 	if w := doPut(t, s.Handler(), "/platform/credential", body); w.Code != http.StatusNoContent {
@@ -205,7 +207,7 @@ func TestPlatformRoutesRequireAuthOnTheDebugPort(t *testing.T) {
 	opts := defaultOpts()
 	opts.APIKey = "probe-key"
 	s := buildServer(opts)
-	s.SetPlatform(connectedStatus, func(platform.Config) error { return nil })
+	s.SetPlatform(connectedStatus, func(platform.Config) error { return nil }, nil)
 
 	// authMiddleware wraps the mux only on the TCP listener.
 	h := s.authMiddleware(s.Handler())
@@ -220,7 +222,7 @@ func TestPlatformRoutesRequireAuthOnTheDebugPort(t *testing.T) {
 func TestSummaryCapabilitiesAreAlwaysAnArray(t *testing.T) {
 	s := buildServer(defaultOpts())
 	s.SetPlatform(func() platform.Status { return platform.Status{State: platform.StateDisabled} },
-		func(platform.Config) error { return nil })
+		func(platform.Config) error { return nil }, nil)
 
 	w := doGet(t, s.Handler(), "/info")
 	var raw map[string]json.RawMessage
@@ -236,7 +238,7 @@ func TestSummaryCapabilitiesAreAlwaysAnArray(t *testing.T) {
 func TestCredentialRouteRefusedOnUnauthenticatedTCP(t *testing.T) {
 	var installed bool
 	s := buildServer(defaultOpts()) // no apiKey
-	s.SetPlatform(connectedStatus, func(platform.Config) error { installed = true; return nil })
+	s.SetPlatform(connectedStatus, func(platform.Config) error { installed = true; return nil }, nil)
 
 	tcp := s.authMiddleware(s.guardCredentialRoute(s.Handler()))
 	body := `{"host":"mynas.example","username":"spinwatch","api_key":"` + testAPIKey + `"}`
@@ -263,7 +265,7 @@ func TestCredentialRouteRefusedOnUnauthenticatedTCP(t *testing.T) {
 
 func TestCredentialRejectionNamesJSONFields(t *testing.T) {
 	s := buildServer(defaultOpts())
-	s.SetPlatform(connectedStatus, func(c platform.Config) error { return c.Validate() })
+	s.SetPlatform(connectedStatus, func(c platform.Config) error { return c.Validate() }, nil)
 
 	w := doPut(t, s.Handler(), "/platform/credential",
 		`{"host":"mynas.example","api_key":"`+testAPIKey+`"}`)
@@ -285,7 +287,7 @@ func TestCredentialAuthMechanismIsNormalised(t *testing.T) {
 	s.SetPlatform(connectedStatus, func(c platform.Config) error {
 		stored = c
 		return c.Validate()
-	})
+	}, nil)
 
 	w := doPut(t, s.Handler(), "/platform/credential",
 		`{"host":" mynas.example ","username":" spinwatch ","api_key":"`+testAPIKey+`","auth_mechanism":"SCRAM"}`)
@@ -297,5 +299,61 @@ func TestCredentialAuthMechanismIsNormalised(t *testing.T) {
 	}
 	if stored.Host != "mynas.example" || stored.Username != "spinwatch" {
 		t.Errorf("untrimmed: %+v", stored)
+	}
+}
+
+func doPostBody(t *testing.T, h http.Handler, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	return w
+}
+
+func TestValidateAnswersWithoutInstalling(t *testing.T) {
+	installed := false
+	s := buildServer(defaultOpts())
+	s.SetPlatform(
+		connectedStatus,
+		func(platform.Config) error { installed = true; return nil },
+		func(_ context.Context, c platform.Config) platform.Verdict {
+			return platform.Verdict{OK: true, Code: platform.VerdictOK, Message: "connected as " + c.Username}
+		},
+	)
+
+	w := doPostBody(t, s.Handler(), "/platform/credential/validate",
+		`{"host":"mynas.example","username":"spinwatch","api_key":"`+testAPIKey+`"}`)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
+	}
+	if installed {
+		t.Fatal("validation installed the credential")
+	}
+	if !strings.Contains(w.Body.String(), "connected as spinwatch") {
+		t.Fatalf("body = %s", w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), testAPIKey) {
+		t.Fatalf("verdict echoed the key: %s", w.Body.String())
+	}
+}
+
+func TestValidateIsGuardedLikeTheCredentialRoute(t *testing.T) {
+	s := buildServer(defaultOpts())
+	s.SetPlatform(connectedStatus, func(platform.Config) error { return nil },
+		func(context.Context, platform.Config) platform.Verdict { return platform.Verdict{OK: true} })
+	tcp := s.authMiddleware(s.guardCredentialRoute(s.Handler()))
+
+	w := doPostBody(t, tcp, "/platform/credential/validate",
+		`{"host":"mynas.example","username":"spinwatch","api_key":"`+testAPIKey+`"}`)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403 — an open TCP port must not be able to probe arbitrary hosts", w.Code)
+	}
+}
+
+func TestValidateOnAProbeWithoutATransport(t *testing.T) {
+	s := buildServer(defaultOpts())
+	if w := doPostBody(t, s.Handler(), "/platform/credential/validate", `{}`); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", w.Code)
 	}
 }

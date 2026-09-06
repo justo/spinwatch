@@ -32,7 +32,7 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 // Unix socket does not go through this: 0600 permissions are its control.
 func (s *Server) guardCredentialRoute(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.apiKey == "" && r.URL.Path == "/platform/credential" {
+		if s.apiKey == "" && strings.HasPrefix(r.URL.Path, "/platform/credential") {
 			writeError(w, http.StatusForbidden,
 				"the platform credential can only be set over the Unix socket, or with API_KEY configured")
 			return

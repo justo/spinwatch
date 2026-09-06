@@ -20,30 +20,9 @@ func (s *Server) handlePlatformCredential(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusServiceUnavailable, "this probe has no platform transport")
 		return
 	}
-	var body struct {
-		Host          string `json:"host"`
-		Username      string `json:"username"`
-		APIKey        string `json:"api_key"`
-		TLSSkipVerify *bool  `json:"tls_skip_verify"`
-		AuthMechanism string `json:"auth_mechanism"`
-	}
-	reader := http.MaxBytesReader(w, r.Body, maxCredentialBodyBytes)
-	if err := json.NewDecoder(reader).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON body")
+	cfg, ok := decodeCredential(w, r)
+	if !ok {
 		return
-	}
-	cfg := platform.Config{
-		Host:          strings.TrimSpace(body.Host),
-		Username:      strings.TrimSpace(body.Username),
-		Key:           platform.Secret(body.APIKey),
-		TLSSkipVerify: true,
-		Mechanism:     platform.Mechanism(strings.ToLower(strings.TrimSpace(body.AuthMechanism))),
-	}
-	if body.TLSSkipVerify != nil {
-		cfg.TLSSkipVerify = *body.TLSSkipVerify
-	}
-	if cfg.Mechanism == "" {
-		cfg.Mechanism = platform.MechAuto
 	}
 	if err := s.setCredential(cfg); err != nil {
 		// Never echo the request back; the body carried the key.
@@ -61,3 +40,50 @@ var credentialFieldNames = strings.NewReplacer(
 	"PLATFORM_API_KEY", "api_key",
 	"PLATFORM_AUTH_MECH", "auth_mechanism",
 )
+
+// handlePlatformValidate answers for a candidate key without installing it, so
+// setup can name the actual problem instead of "invalid key" (#243). It dials
+// on its own connection, so a live credential keeps working through a failed
+// attempt to replace it.
+func (s *Server) handlePlatformValidate(w http.ResponseWriter, r *http.Request) {
+	if s.validateCred == nil {
+		writeError(w, http.StatusServiceUnavailable, "this probe has no platform transport")
+		return
+	}
+	cfg, ok := decodeCredential(w, r)
+	if !ok {
+		return
+	}
+	verdict := s.validateCred(r.Context(), cfg)
+	verdict.Message = credentialFieldNames.Replace(verdict.Message)
+	writeJSON(w, verdict)
+}
+
+func decodeCredential(w http.ResponseWriter, r *http.Request) (platform.Config, bool) {
+	var body struct {
+		Host          string `json:"host"`
+		Username      string `json:"username"`
+		APIKey        string `json:"api_key"`
+		TLSSkipVerify *bool  `json:"tls_skip_verify"`
+		AuthMechanism string `json:"auth_mechanism"`
+	}
+	reader := http.MaxBytesReader(w, r.Body, maxCredentialBodyBytes)
+	if err := json.NewDecoder(reader).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return platform.Config{}, false
+	}
+	cfg := platform.Config{
+		Host:          strings.TrimSpace(body.Host),
+		Username:      strings.TrimSpace(body.Username),
+		Key:           platform.Secret(body.APIKey),
+		TLSSkipVerify: true,
+		Mechanism:     platform.Mechanism(strings.ToLower(strings.TrimSpace(body.AuthMechanism))),
+	}
+	if body.TLSSkipVerify != nil {
+		cfg.TLSSkipVerify = *body.TLSSkipVerify
+	}
+	if cfg.Mechanism == "" {
+		cfg.Mechanism = platform.MechAuto
+	}
+	return cfg, true
+}

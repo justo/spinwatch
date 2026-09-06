@@ -640,3 +640,9 @@ func TestConnectStagesHaveSeparateBudgets(t *testing.T) {
 		t.Errorf("capability detection ran on a spent context: %v", capCtxErr)
 	}
 }
+
+func (f *fakeConn) closedNow() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.closed
+}

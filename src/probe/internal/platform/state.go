@@ -29,6 +29,7 @@ func (s *Supervisor) SetCredential(cfg Config) error {
 		// preserves, and which would otherwise make Call report ErrAuth for a
 		// key that has not been tried.
 		s.caps = nil
+		s.priv = nil
 		s.mech = ""
 		s.lastErr = ""
 		s.attempts = 0
@@ -58,6 +59,7 @@ func (s *Supervisor) Status() Status {
 		LastConnected: s.lastConnected,
 		Attempts:      s.attempts,
 		Capabilities:  cloneCaps(s.caps),
+		Privilege:     s.priv,
 	}
 }
 
@@ -126,7 +128,7 @@ func (s *Supervisor) beginAttempt() {
 	}
 }
 
-func (s *Supervisor) adopt(conn Conn, mech Mechanism, caps map[string]Capability) {
+func (s *Supervisor) adopt(conn Conn, mech Mechanism, caps map[string]Capability, priv *Privilege) {
 	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -139,6 +141,9 @@ func (s *Supervisor) adopt(conn Conn, mech Mechanism, caps map[string]Capability
 	s.lastConnected = &now
 	if caps != nil {
 		s.caps = caps
+	}
+	if priv != nil {
+		s.priv = priv
 	}
 }
 

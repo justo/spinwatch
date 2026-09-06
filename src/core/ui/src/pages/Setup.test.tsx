@@ -1,0 +1,114 @@
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { vi, beforeEach, describe, test, expect } from 'vitest';
+import { CreateAdmin, ConnectPlatform } from './Setup';
+import { AuthProvider } from '../hooks/useAuth';
+
+const { createAccount, authStatus, getPlatformStatus } = vi.hoisted(() => ({
+	createAccount: vi.fn(),
+	authStatus: vi.fn(),
+	getPlatformStatus: vi.fn(),
+}));
+
+vi.mock('../api', async () => {
+	const actual = await vi.importActual<typeof import('../api')>('../api');
+	return {
+		...actual,
+		setup: { createAccount },
+		auth: { status: authStatus, login: vi.fn(), logout: vi.fn() },
+		api: { getPlatformStatus, savePlatformCredential: vi.fn(), deletePlatformCredential: vi.fn() },
+	};
+});
+
+beforeEach(() => {
+	createAccount.mockReset().mockResolvedValue({ ok: true, user: 'admin' });
+	authStatus.mockReset().mockResolvedValue({ setup_required: true, authenticated: false, user: null });
+	getPlatformStatus.mockReset().mockResolvedValue({ credential: null, probe: null });
+});
+
+function typeInto(label: RegExp, value: string) {
+	fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
+
+describe('step 1 — claiming the instance', () => {
+	test('creates the account and re-reads auth status', async () => {
+		render(
+			<AuthProvider>
+				<CreateAdmin />
+			</AuthProvider>,
+		);
+		typeInto(/^Username$/, 'admin');
+		typeInto(/^Password$/, 'hunter22');
+		typeInto(/Confirm password/, 'hunter22');
+		fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+		await waitFor(() => expect(createAccount).toHaveBeenCalledWith('admin', 'hunter22'));
+		await waitFor(() => expect(authStatus).toHaveBeenCalledTimes(2));
+	});
+
+	test('mismatched passwords never reach the server', async () => {
+		render(
+			<AuthProvider>
+				<CreateAdmin />
+			</AuthProvider>,
+		);
+		typeInto(/^Username$/, 'admin');
+		typeInto(/^Password$/, 'hunter22');
+		typeInto(/Confirm password/, 'hunter23');
+		fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+		expect(await screen.findByRole('alert')).toHaveTextContent(/do not match/);
+		expect(createAccount).not.toHaveBeenCalled();
+	});
+
+	test("the server's reason is shown, not a generic failure", async () => {
+		createAccount.mockRejectedValue(new Error('password must be at least 8 characters'));
+		render(
+			<AuthProvider>
+				<CreateAdmin />
+			</AuthProvider>,
+		);
+		typeInto(/^Username$/, 'admin');
+		typeInto(/^Password$/, 'shortish');
+		typeInto(/Confirm password/, 'shortish');
+		fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+		expect(await screen.findByRole('alert')).toHaveTextContent(/at least 8 characters/);
+	});
+});
+
+describe('step 2 — connecting to TrueNAS', () => {
+	test('cannot be finished until a key is stored', async () => {
+		render(<ConnectPlatform onDone={vi.fn()} />);
+		const button = await screen.findByRole('button', { name: 'Continue' });
+		expect((button as HTMLButtonElement).disabled).toBe(true);
+	});
+
+	test('the scoped-key recipe is offered, not imposed', async () => {
+		render(<ConnectPlatform onDone={vi.fn()} />);
+		expect(screen.queryByText(/Credentials → Privileges/)).toBeNull();
+		fireEvent.click(await screen.findByRole('button', { name: /How do I scope one\?/ }));
+		expect(await screen.findByText(/Credentials → Privileges/)).toBeInTheDocument();
+	});
+
+	test('a stored key unlocks the finish button', async () => {
+		getPlatformStatus.mockResolvedValue({
+			credential: {
+				configured: true,
+				host: 'mynas',
+				username: 'spinwatch',
+				tlsSkipVerify: true,
+				mechanism: 'auto',
+				updatedAt: 1,
+				revision: 1,
+			},
+			probe: null,
+		});
+		const onDone = vi.fn();
+		render(<ConnectPlatform onDone={onDone} />);
+
+		const button = await screen.findByRole('button', { name: 'Continue' });
+		await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+		fireEvent.click(button);
+		expect(onDone).toHaveBeenCalled();
+	});
+});

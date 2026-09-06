@@ -4,22 +4,24 @@
 // session store and changing the signing secret logs everyone out) and a bearer
 // token, either the static API_TOKEN or a DB-backed key minted from Settings.
 //
-// Auth is only ENFORCED once credentials are configured; with nothing set the
-// server runs open and logs a loud warning, so local dev keeps working.
+// Auth is mandatory (#243). The admin account lives in the database, so until
+// one exists every route but setup is closed — a bearer token cannot reach the
+// app ahead of the operator who is meant to claim it.
 // Sessions are long-lived by design on a homelab box, and survive a redeploy
 // because the signing secret is persisted.
 
 import type { Context, Next } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
+import type { AdminAccount } from '../db/queries/adminAccount';
 
 export const SESSION_COOKIE = 'sw_session';
 const DEFAULT_SESSION_TTL_DAYS = 30;
 const MAX_SESSION_TTL_DAYS = 365;
 
 export type AuthConfig = {
-	enabled: boolean;
-	username: string;
-	passwordHash: string | null; // argon2 hash, resolved at startup
+	// Read on every request, not captured at startup: setup creates the account
+	// while the server is already running, and AUTH_RESET deletes it.
+	account: () => AdminAccount | null;
 	apiToken: string | null;
 	secret: CryptoKey;
 	sessionTtlSeconds: number;
@@ -72,25 +74,17 @@ export type InitAuthOptions = {
 	// wired in by index.ts. Only consulted when AUTH_SECRET is unset. Left
 	// unset in unit tests and when there is no DB.
 	loadPersistedSecret?: () => string;
+	// Reads the admin account. Defaults to "none", which puts a DB-less server
+	// (and most unit tests) in the pre-setup state.
+	loadAccount?: () => AdminAccount | null;
 };
 
-// Hashes a plaintext password once at startup. Call before constructing the app.
 export async function initAuth(
 	env: NodeJS.ProcessEnv = process.env,
-	{ loadPersistedSecret }: InitAuthOptions = {},
+	{ loadPersistedSecret, loadAccount }: InitAuthOptions = {},
 ): Promise<AuthConfig> {
-	const username = (env.AUTH_USERNAME ?? '').trim();
-	const plaintext = env.AUTH_PASSWORD ?? '';
-	const providedHash = (env.AUTH_PASSWORD_HASH ?? '').trim();
 	const apiToken = (env.API_TOKEN ?? '').trim() || null;
-
-	let passwordHash: string | null = null;
-	if (providedHash) passwordHash = providedHash;
-	else if (plaintext) passwordHash = await Bun.password.hash(plaintext);
-
-	// Auth turns on with either a full login (username + password) or an API
-	// token — a token alone is enough to lock the port down for scripted access.
-	const enabled = Boolean((username && passwordHash) || apiToken);
+	const account = loadAccount ?? (() => null);
 
 	// Stable signing secret keeps sessions valid across restarts, container
 	// replacements and redeploys. Three sources, in order: AUTH_SECRET, a secret
@@ -116,30 +110,32 @@ export async function initAuth(
 	const sessionTtlSeconds = resolveSessionTtlSeconds(env.AUTH_SESSION_TTL_DAYS);
 	const cookieSecure = (env.AUTH_COOKIE_SECURE ?? '').toLowerCase() === 'true';
 
-	if (!enabled) {
-		console.warn(
-			'⚠  AUTH DISABLED — no AUTH_USERNAME/AUTH_PASSWORD set. The web UI and API ' +
-				'are open to anyone who can reach this port. Set credentials before exposing it. (see #31)',
+	const existing = account();
+	if (existing) {
+		console.log(
+			`auth enabled (user "${existing.username}"${apiToken ? ' + API token' : ''}); ` +
+				`sessions last ${Math.round(sessionTtlSeconds / 86400)}d, signing secret from ${secretSource}`,
 		);
 	} else {
-		const parts: string[] = [];
-		if (username && passwordHash) parts.push(`user "${username}"`);
-		if (apiToken) parts.push('API token');
-		console.log(
-			`auth enabled (${parts.join(' + ')}); sessions last ${Math.round(sessionTtlSeconds / 86400)}d, ` +
-				`signing secret from ${secretSource}`,
-		);
+		console.log('no admin account yet — every route but first-run setup is closed (#243)');
 	}
 
-	return { enabled, username, passwordHash, apiToken, secret, sessionTtlSeconds, cookieSecure };
+	return { account, apiToken, secret, sessionTtlSeconds, cookieSecure };
 }
 
-// The argon2 verify always runs when a password is configured, whether or not
-// the username matched, so response timing cannot reveal that a username exists.
+// True until the instance has been claimed. Nothing but /api/setup/* and the
+// SPA bundle is reachable while it holds.
+export function setupRequired(cfg: AuthConfig): boolean {
+	return cfg.account() === null;
+}
+
+// The argon2 verify always runs when an account exists, whether or not the
+// username matched, so response timing cannot reveal the admin's name.
 export async function verifyCredentials(cfg: AuthConfig, username: string, password: string): Promise<boolean> {
-	const userOk = timingSafeEqual(username, cfg.username);
-	if (!cfg.passwordHash) return false;
-	const passOk = await Bun.password.verify(password, cfg.passwordHash);
+	const account = cfg.account();
+	if (!account) return false;
+	const userOk = timingSafeEqual(username, account.username);
+	const passOk = await Bun.password.verify(password, account.passwordHash);
 	return userOk && passOk;
 }
 
@@ -217,6 +213,10 @@ function bearerToken(c: Context): string | null {
 // A bearer/API-key token wins over the session cookie: the static API_TOKEN
 // first, then any DB-backed key.
 export async function authenticate(c: Context, cfg: AuthConfig): Promise<string | null> {
+	// A token must not reach the app before an admin exists — that is the hole
+	// first-run setup closes, and it would reopen it.
+	const account = cfg.account();
+	if (!account) return null;
 	const token = bearerToken(c);
 	if (token && cfg.apiToken && timingSafeEqual(token, cfg.apiToken)) return 'api-token';
 	if (token && cfg.verifyApiKey) {
@@ -224,8 +224,11 @@ export async function authenticate(c: Context, cfg: AuthConfig): Promise<string 
 		if (principal) return principal;
 	}
 	const cookie = getCookie(c, SESSION_COOKIE);
-	if (cookie) return await verifySession(cfg, cookie);
-	return null;
+	if (!cookie) return null;
+	const sub = await verifySession(cfg, cookie);
+	// There is no session store to revoke, so a cookie naming an account that no
+	// longer exists under that name is what makes AUTH_RESET and a rename bite.
+	return sub && sub === account.username ? sub : null;
 }
 
 // Fixed-window brute-force limiter for the login endpoint, keyed by client.
@@ -274,11 +277,10 @@ export function createLoginRateLimiter({
 // auth is on.
 export type AuthVars = { principal?: string };
 
-// No-op when auth is disabled. Login and status endpoints must be mounted
-// BEFORE this.
+// Login, status and setup endpoints must be mounted BEFORE this.
 export function authMiddleware(cfg: AuthConfig) {
 	return async (c: Context<{ Variables: AuthVars }>, next: Next) => {
-		if (!cfg.enabled) return next();
+		if (setupRequired(cfg)) return c.json({ error: 'setup required', setup_required: true }, 401);
 		const user = await authenticate(c, cfg);
 		if (!user) return c.json({ error: 'unauthorized' }, 401);
 		c.set('principal', user);

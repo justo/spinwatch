@@ -51,6 +51,7 @@ type Supervisor struct {
 	lastConnected *time.Time
 	attempts      int
 	caps          map[string]Capability
+	priv          *Privilege
 	subs          []*subscription
 	gen           uint64
 }
@@ -117,7 +118,7 @@ func (s *Supervisor) Run(ctx context.Context) error {
 			continue
 		}
 
-		s.adopt(conn, mech, caps)
+		s.adopt(conn, mech, caps, s.privilegeOf(ctx, conn))
 		s.log.Info("platform: connected", "config", cfg, "mechanism", mech)
 		s.activateSubscriptions(ctx)
 		s.monitor(ctx)

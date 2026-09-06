@@ -193,6 +193,19 @@ export type ProbePlatformSummary = {
 	key_configured: boolean;
 	auth_mechanism?: string;
 	capabilities: string[];
+	privilege?: PlatformPrivilege;
+};
+
+// What the key is allowed to do on the NAS, read from auth.me (#243). A
+// full-admin key works and is advised against; one short of a required role is
+// refused at save time, because the app cannot discover drives without it.
+export type PlatformPrivilege = {
+	roles: string[];
+	full_admin: boolean;
+	account_attributes?: string[];
+	account?: string;
+	missing_required_roles?: string[];
+	missing_optional_roles?: string[];
 };
 
 export type PlatformAuthMechanism = 'auto' | 'scram' | 'plain';
@@ -220,8 +233,17 @@ export type PlatformStatus = {
 export type PlatformSaveResult = {
 	ok: true;
 	credential: PlatformCredentialInfo;
+	privilege?: PlatformPrivilege;
 	delivered: boolean;
 	probe_error?: string;
+};
+
+// What a refused save carries back, so the form can say which role is missing
+// rather than "invalid key".
+export type PlatformSaveRefusal = {
+	error: string;
+	code?: 'invalid' | 'unreachable' | 'auth_failed' | 'missing_role';
+	privilege?: PlatformPrivilege;
 };
 
 // What DELETE /api/platform/credential answers. Here `delivered` false *is*

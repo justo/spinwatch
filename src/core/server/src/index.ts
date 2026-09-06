@@ -4,6 +4,9 @@ import { openDb } from './db';
 import { apiRoutes } from './routes/api';
 import { authRoutes } from './routes/auth';
 import { initAuth, authMiddleware } from './auth';
+import { bootstrapAdminAccount } from './auth/bootstrap';
+import { setupRoutes } from './routes/setup';
+import { getAdminAccount } from './db/queries/adminAccount';
 import { verifyApiKey } from './db/queries/apiKeys';
 import { getOrCreateSessionSecret } from './db/queries/authState';
 import { EventStream } from './stream';
@@ -45,18 +48,26 @@ if (probe) {
 	console.warn('PROBE_SOCKET / PROBE_TCP_URL not set — poll loop disabled (read-only mode)');
 }
 
+// Before the app exists: AUTH_RESET, then the first-boot admin seed (#243).
+await bootstrapAdminAccount(db, process.env);
+
 // Fall back to a DB-persisted signing secret when AUTH_SECRET isn't set, so
 // logins survive restarts and redeploys out of the box.
-const auth = await initAuth(process.env, { loadPersistedSecret: () => getOrCreateSessionSecret(db) });
+const auth = await initAuth(process.env, {
+	loadPersistedSecret: () => getOrCreateSessionSecret(db),
+	loadAccount: () => getAdminAccount(db),
+});
 // Accept DB-backed API keys (minted from Settings) in addition to the static
-// API_TOKEN. Only consulted when auth is enabled — the middleware no-ops otherwise.
+// API_TOKEN. Neither reaches the app before an admin exists (#243).
 auth.verifyApiKey = token => verifyApiKey(db, token);
 
 const app = new Hono();
 app.get('/health', c => c.text('ok'));
-// Auth endpoints are public; everything else under /api requires a session
-// or API token (no-op when auth is disabled).
+// Auth and setup endpoints are public; everything else under /api requires a
+// session or API token.
 app.route('/api/auth', authRoutes(auth));
+// Public until the instance is claimed, and 409 afterwards.
+app.route('/api/setup', setupRoutes(db, auth));
 app.use('/api/*', authMiddleware(auth));
 app.route(
 	'/api',

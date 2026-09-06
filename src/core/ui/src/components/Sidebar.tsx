@@ -116,7 +116,7 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 	const online = status?.online === true;
 	const sysInfo = useSystemInfo();
 	const { status: authStatus, logout } = useAuth();
-	const showSignOut = authStatus?.enabled && authStatus.authenticated;
+	const showSignOut = authStatus?.authenticated ?? false;
 
 	return (
 		<aside id="sw-nav" aria-label="Main" inert={inert} className={'sw-sidebar' + (open ? ' is-open' : '')}>

@@ -97,6 +97,7 @@ export type ProbePlatformSummary = {
 	// Methods this NAS was observed to support. What a caller branches on —
 	// never a release string (#233).
 	capabilities: string[];
+	privilege?: ProbePlatformPrivilege;
 };
 
 // The full platform state from GET /diagnostics. `last_error` and `uri` are why
@@ -126,6 +127,27 @@ export type ProbePlatformCredential = {
 	api_key: string;
 	tls_skip_verify: boolean;
 	auth_mechanism: string;
+};
+
+// What POST /platform/credential/validate says about a candidate key (#243).
+// `code` is what the setup form branches on; `message` is what it shows.
+export type ProbePlatformVerdict = {
+	ok: boolean;
+	code: 'ok' | 'invalid' | 'unreachable' | 'auth_failed' | 'missing_role';
+	message: string;
+	privilege?: ProbePlatformPrivilege;
+};
+
+// What the key is allowed to do, read from auth.me (#243). A full-admin key is
+// advised against, never refused; a key short of a required role is refused,
+// because the app cannot function without it.
+export type ProbePlatformPrivilege = {
+	roles: string[];
+	full_admin: boolean;
+	account_attributes?: string[];
+	account?: string;
+	missing_required_roles?: string[];
+	missing_optional_roles?: string[];
 };
 
 // The full preflight report from GET /diagnostics. `ok` is false when a core
@@ -347,6 +369,18 @@ export class ProbeClient {
 	// direction the key ever travels.
 	async putPlatformCredential(cred: ProbePlatformCredential, signal?: AbortSignal): Promise<void> {
 		await this.put('/platform/credential', cred, signal);
+	}
+
+	// Answers for a candidate key without installing it (#243). The probe dials
+	// a separate connection, so a live credential survives a failed replacement.
+	async validatePlatformCredential(cred: ProbePlatformCredential, signal?: AbortSignal): Promise<ProbePlatformVerdict> {
+		const resp = await this.request('/platform/credential/validate', {
+			method: 'POST',
+			signal,
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(cred),
+		});
+		return (await resp.json()) as ProbePlatformVerdict;
 	}
 
 	// getList is get() for endpoints that return a JSON array. Go marshals an

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, lazy, Suspense } from 'react';
+import { api } from './api';
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router';
 import { Tooltip } from 'react-tooltip';
 import { TimeFormatProvider } from './hooks/useTimeFormat';
@@ -10,6 +11,7 @@ import 'react-tooltip/dist/react-tooltip.css';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/ui/TopBar';
 import Login from './pages/Login';
+import { CreateAdmin, ConnectPlatform } from './pages/Setup';
 import Dashboard from './pages/Dashboard';
 import Events from './pages/Events';
 import Drives from './pages/Drives';
@@ -148,12 +150,36 @@ function AuthenticatedApp() {
 	);
 }
 
-// Decides between the login screen and the app. Renders nothing until the
-// initial auth-status check resolves, to avoid a flash of either view.
+// Setup, login, or the app. Renders nothing until each check resolves, to avoid
+// a flash of the wrong one.
 function AuthGate() {
 	const { status } = useAuth();
 	if (status === null) return null;
-	if (status.enabled && !status.authenticated) return <Login />;
+	if (status.setup_required) return <CreateAdmin />;
+	if (!status.authenticated) return <Login />;
+	return <PlatformGate />;
+}
+
+// Step 2 of first run (#243): a signed-in operator with no working TrueNAS key
+// has no drives to look at, so the wizard comes before the app rather than as a
+// banner on an empty dashboard. Only two states send them here — no key at all,
+// and a key the NAS rejected. `unreachable` deliberately does not: middlewared
+// restarts on every system update, and bouncing a working install back to setup
+// over a blip would be worse than the problem. A failed status read falls
+// through to the app for the same reason.
+function PlatformGate() {
+	const [ready, setReady] = useState<boolean | null>(null);
+
+	const check = useCallback(() => {
+		api
+			.getPlatformStatus()
+			.then(status => setReady(status.credential !== null && status.probe?.state !== 'unauthenticated'))
+			.catch(() => setReady(true));
+	}, []);
+	useEffect(check, [check]);
+
+	if (ready === null) return null;
+	if (!ready) return <ConnectPlatform onDone={check} />;
 	return <AuthenticatedApp />;
 }
 

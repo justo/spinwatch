@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
-import { api, type PlatformState, type PlatformStatus } from '../api';
+import { api, type PlatformPrivilege, type PlatformState, type PlatformStatus } from '../api';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { Card } from './ui/Card';
 import { Button } from './ui/Button';
 import { Badge } from './ui/Badge';
 import { Toggle } from './ui/Toggle';
 
-// Settings card for the TrueNAS API key (#242) — not the first-run wizard
-// (#243). The key is write-only, so a configured credential shows its host and
-// user with an empty key field, never a mask standing in for one.
+// The TrueNAS API key form (#242), used both in Settings and as step 2 of first
+// run (#243). The key is write-only, so a configured credential shows its host
+// and user with an empty key field, never a mask standing in for one.
 
 const STATES: Record<string, { tone: 'ok' | 'warn' | 'alert' | 'info' | 'neutral'; label: string; help: string }> = {
 	connected: { tone: 'ok', label: 'Connected', help: 'The probe is talking to middlewared.' },
@@ -34,7 +34,7 @@ function describe(state: PlatformState) {
 
 const EMPTY_FORM = { host: 'host.docker.internal', username: '', api_key: '', tls_skip_verify: true };
 
-export function PlatformCard() {
+export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (configured: boolean) => void } = {}) {
 	const { hour12 } = useTimeFormat();
 	const [status, setStatus] = useState<PlatformStatus | null>(null);
 	const [form, setForm] = useState(EMPTY_FORM);
@@ -42,6 +42,9 @@ export function PlatformCard() {
 	const [error, setError] = useState<string | null>(null);
 	const [notice, setNotice] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null);
 	const [confirmClear, setConfirmClear] = useState(false);
+	// What the last save learned about the key. Held separately from the probe's
+	// own report, which only catches up on the next tick.
+	const [saved, setSaved] = useState<PlatformPrivilege | undefined>(undefined);
 
 	function load() {
 		api
@@ -62,6 +65,12 @@ export function PlatformCard() {
 			.catch(() => setError('Failed to load platform status'));
 	}
 	useEffect(load, []);
+
+	// Reported from the rendered status rather than inside load(), so the first
+	// read and every later save tell first-run setup the same thing.
+	useEffect(() => {
+		if (status) onCredentialChange?.(status.credential !== null);
+	}, [status, onCredentialChange]);
 
 	async function save() {
 		if (busy) return;
@@ -86,6 +95,7 @@ export function PlatformCard() {
 							text: `Key saved. The probe has not taken it yet${result.probe_error ? ` — ${result.probe_error}` : ''}.`,
 						},
 			);
+			setSaved(result.privilege);
 			setForm(f => ({ ...f, api_key: '' }));
 			load();
 		} catch (e) {
@@ -101,6 +111,7 @@ export function PlatformCard() {
 		setNotice(null);
 		try {
 			const result = await api.deletePlatformCredential();
+			setSaved(undefined);
 			setForm(EMPTY_FORM);
 			// Unlike a save, nothing replays a clear: core's copy is already gone, so
 			// a probe that missed this keeps authenticating until it restarts.
@@ -118,6 +129,7 @@ export function PlatformCard() {
 		}
 	}
 
+	const privilege = saved ?? status?.probe?.privilege;
 	const probeState = status?.probe ? describe(status.probe.state) : null;
 	const canSave = form.host.trim() !== '' && form.username.trim() !== '' && form.api_key !== '' && !busy;
 
@@ -128,6 +140,8 @@ export function PlatformCard() {
 				<code>READONLY_ADMIN</code> — a role that cannot write anything, and can be revoked or expired without touching
 				its user's own login.
 			</p>
+
+			{privilege && <PrivilegeAdvisory privilege={privilege} />}
 
 			<div className="sw-set-row">
 				<div>
@@ -245,5 +259,29 @@ export function PlatformCard() {
 				</div>
 			</div>
 		</Card>
+	);
+}
+
+// A full-admin key works, so this advises rather than blocks. The concrete
+// consequence, not abstract least-privilege: an exported SpinWatch database
+// carries this key, and with a root key that file is full admin on the NAS.
+function PrivilegeAdvisory({ privilege }: { privilege: PlatformPrivilege }) {
+	const degraded = privilege.missing_optional_roles ?? [];
+	if (!privilege.full_admin && degraded.length === 0) return null;
+	return (
+		<div className="sw-platform-advisory" role="note">
+			{privilege.full_admin ? (
+				<>
+					This key can <strong>write to your NAS</strong>. SpinWatch never will, but an exported database contains the
+					key — with a read-only one, that file is worth read access instead of full admin. Replace it with a{' '}
+					<code>READONLY_ADMIN</code> key when convenient.
+				</>
+			) : (
+				<>
+					This key is missing <code>{degraded.join(', ')}</code>. SpinWatch works without them; the features that read
+					those areas stay empty.
+				</>
+			)}
+		</div>
 	);
 }
