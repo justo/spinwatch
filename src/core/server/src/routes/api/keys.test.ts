@@ -2,18 +2,21 @@ import { describe, test, expect } from 'bun:test';
 import { Hono } from 'hono';
 import { openMemoryDb } from '../../db';
 import { initAuth, authMiddleware } from '../../auth';
+import { bootstrapAdminAccount } from '../../auth/bootstrap';
+import { getAdminAccount } from '../../db/queries/adminAccount';
 import { authRoutes } from '../auth';
 import { apiRoutes } from '.';
 import { EventStream } from '../../stream';
 import { createApiKey, deleteApiKey, listApiKeys, verifyApiKey, hashToken } from '../../db/queries/apiKeys';
 
-const CREDS = { AUTH_USERNAME: 'admin', AUTH_PASSWORD: 'hunter2', AUTH_SECRET: 'test-secret' };
+const CREDS = { AUTH_USERNAME: 'admin', AUTH_PASSWORD: 'hunter22', AUTH_SECRET: 'test-secret' };
 
 // Wires a web app exactly like index.ts: public auth routes, the guard, then the
 // real API — with a DB-backed key verifier attached, as index.ts does at boot.
 async function makeApp() {
 	const db = openMemoryDb();
-	const cfg = await initAuth(CREDS as NodeJS.ProcessEnv);
+	await bootstrapAdminAccount(db, CREDS as NodeJS.ProcessEnv, { log: () => {}, warn: () => {} });
+	const cfg = await initAuth(CREDS as NodeJS.ProcessEnv, { loadAccount: () => getAdminAccount(db) });
 	cfg.verifyApiKey = token => verifyApiKey(db, token);
 	const app = new Hono();
 	app.route('/api/auth', authRoutes(cfg));
@@ -32,7 +35,7 @@ async function sessionCookie(app: Hono): Promise<string> {
 		req('/api/auth/login', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ username: 'admin', password: 'hunter2' }),
+			body: JSON.stringify({ username: 'admin', password: 'hunter22' }),
 		}),
 	);
 	return res.headers.get('set-cookie')!.split(';')[0]!;

@@ -4,13 +4,16 @@ import { openMemoryDb } from '../../db';
 import { getPlatformCredential, savePlatformCredential } from '../../db/queries/platformCredential';
 import { upsertConfig } from '../../db/queries/config';
 import { platformRoutes } from './platform';
-import type { ProbeClient, ProbePlatformCredential } from '../../poller/probe-client';
+import type { ProbeClient, ProbePlatformCredential, ProbePlatformVerdict } from '../../poller/probe-client';
 
 const KEY = '1-supersecretkey';
 
-function makeApp(opts: { probe?: 'ok' | 'failing' | 'none' } = {}) {
+const ACCEPTED: ProbePlatformVerdict = { ok: true, code: 'ok', message: 'connected and authenticated' };
+
+function makeApp(opts: { probe?: 'ok' | 'failing' | 'none'; verdict?: ProbePlatformVerdict | Error } = {}) {
 	const db = openMemoryDb();
 	const pushes: ProbePlatformCredential[] = [];
+	const validated: ProbePlatformCredential[] = [];
 	const probe =
 		opts.probe === 'none'
 			? null
@@ -20,11 +23,16 @@ function makeApp(opts: { probe?: 'ok' | 'failing' | 'none' } = {}) {
 						if (opts.probe === 'failing') throw new Error('probe /platform/credential: status 503');
 						pushes.push(cred);
 					},
+					validatePlatformCredential: async (cred: ProbePlatformCredential) => {
+						validated.push(cred);
+						if (opts.verdict instanceof Error) throw opts.verdict;
+						return opts.verdict ?? ACCEPTED;
+					},
 				} as unknown as ProbeClient);
 
 	const app = new Hono();
 	app.route('/api', platformRoutes(db, probe));
-	return { app, db, pushes };
+	return { app, db, pushes, validated };
 }
 
 function put(body: unknown) {
@@ -238,5 +246,62 @@ describe('savePlatformCredential is the only writer', () => {
 		const body = (await res.json()) as { credential: { host: string; revision: number } };
 
 		expect(body.credential).toMatchObject({ host: 'mynas', revision: 1 });
+	});
+});
+
+describe('a PUT is validated against the NAS before it is stored (#243)', () => {
+	test('the candidate reaches the probe before anything is written', async () => {
+		const { app, validated } = makeApp();
+		await app.fetch(put(VALID));
+		expect(validated).toHaveLength(1);
+		expect(validated[0]?.api_key).toBe(KEY);
+	});
+
+	test('a key short of a required role is refused, and the response names the role', async () => {
+		const { app, db, pushes } = makeApp({
+			verdict: {
+				ok: false,
+				code: 'missing_role',
+				message: 'authenticated, but user spinwatch lacks DISK_READ — add the READONLY_ADMIN role to its privilege',
+				privilege: { roles: ['APPS_READ'], full_admin: false, missing_required_roles: ['DISK_READ'] },
+			},
+		});
+
+		const res = await app.fetch(put(VALID));
+
+		expect(res.status).toBe(400);
+		expect(await res.json()).toMatchObject({ code: 'missing_role' });
+		expect(getPlatformCredential(db)).toBeNull();
+		expect(pushes).toHaveLength(0);
+	});
+
+	test('a rejected key and an unreachable host are told apart', async () => {
+		for (const code of ['auth_failed', 'unreachable'] as const) {
+			const { app, db } = makeApp({ verdict: { ok: false, code, message: 'no' } });
+			const res = await app.fetch(put(VALID));
+			expect(res.status).toBe(400);
+			expect(await res.json()).toMatchObject({ code });
+			expect(getPlatformCredential(db)).toBeNull();
+		}
+	});
+
+	test('an over-privileged key is stored, and the advisory rides the response', async () => {
+		const { app, db } = makeApp({
+			verdict: { ...ACCEPTED, privilege: { roles: ['FULL_ADMIN'], full_admin: true } },
+		});
+
+		const res = await app.fetch(put(VALID));
+
+		expect(res.status).toBe(200);
+		expect(await res.json()).toMatchObject({ ok: true, privilege: { full_admin: true } });
+		expect(getPlatformCredential(db)).toMatchObject({ apiKey: KEY });
+	});
+
+	test('a probe that cannot validate does not block the key — the loop replays it', async () => {
+		for (const opts of [{ probe: 'none' as const }, { verdict: new Error('probe: status 503') }]) {
+			const { app, db } = makeApp(opts);
+			expect((await app.fetch(put(VALID))).status).toBe(200);
+			expect(getPlatformCredential(db)).toMatchObject({ apiKey: KEY });
+		}
 	});
 });

@@ -15,7 +15,7 @@ beforeEach(() => {
 	HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) {
 		this.open = false;
 	});
-	vi.spyOn(authApi, 'status').mockResolvedValue({ enabled: true, authenticated: true, user: 'admin' });
+	vi.spyOn(authApi, 'status').mockResolvedValue({ setup_required: false, authenticated: true, user: 'admin' });
 });
 
 afterEach(() => {
@@ -181,19 +181,5 @@ describe('DatabaseCard — failure reporting', () => {
 		await userEvent.click(confirmButton('Erase everything'));
 
 		await waitFor(() => expect(screen.getByText(/another database maintenance operation/)).toBeTruthy());
-	});
-});
-
-describe('DatabaseCard — open server', () => {
-	test('offers every operation even with no credentials configured', async () => {
-		// Running open is the operator's call; the card does not second-guess it.
-		vi.spyOn(authApi, 'status').mockResolvedValue({ enabled: false, authenticated: false, user: null });
-		await renderCard();
-
-		for (const label of ['Export', 'Import', 'Reset']) {
-			await waitFor(() => expect(screen.getByRole('button', { name: label })).toBeTruthy());
-			expect((screen.getByRole('button', { name: label }) as HTMLButtonElement).disabled).toBe(false);
-		}
-		expect(screen.queryByText(/no credentials configured/)).toBeNull();
 	});
 });

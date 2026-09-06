@@ -1317,6 +1317,117 @@ a:focus-visible {
 	padding: 1px 5px;
 	border-radius: var(--r-sm);
 }
+.sw-platform-advisory {
+	font-size: 12px;
+	line-height: 1.5;
+	color: var(--fg-2);
+	background: color-mix(in oklab, var(--warn) 10%, transparent);
+	border: 1px solid color-mix(in oklab, var(--warn) 32%, transparent);
+	border-radius: var(--r-sm);
+	padding: 9px 11px;
+	margin-bottom: 12px;
+}
+.sw-platform-advisory code {
+	font-family: var(--font-mono);
+	color: var(--fg-1);
+}
+
+/* First-run setup (#243). Step 1 borrows the login card; step 2 is a single
+ * readable column because it is mostly instructions with one form in it. */
+.sw-setup-card {
+	max-width: 380px;
+}
+.sw-setup-lede,
+.sw-setup-note {
+	font-size: 12px;
+	line-height: 1.55;
+	color: var(--fg-2);
+	margin: 0;
+}
+.sw-setup-note {
+	font-size: 11px;
+	color: var(--fg-3);
+}
+.sw-setup-lede code,
+.sw-setup-note code,
+.sw-setup-steps code {
+	font-family: var(--font-mono);
+	color: var(--fg-1);
+}
+.sw-setup-page {
+	min-height: 100vh;
+	min-height: 100dvh;
+	display: flex;
+	justify-content: center;
+	padding: var(--sp-4);
+	background: var(--ink-0);
+	overflow-y: auto;
+}
+.sw-setup-column {
+	width: 100%;
+	max-width: 620px;
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-4);
+}
+.sw-setup-steps {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 14px 16px;
+	background: var(--ink-1);
+	border: var(--border-1);
+	border-radius: var(--r-md);
+}
+.sw-setup-steps ol {
+	margin: 0;
+	padding-left: 18px;
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	font-size: 12px;
+	line-height: 1.5;
+	color: var(--fg-2);
+}
+.sw-tabs {
+	display: flex;
+	gap: 2px;
+	padding: 2px;
+	background: var(--ink-2);
+	border-radius: var(--r-sm);
+	align-self: flex-start;
+}
+.sw-tab {
+	font: inherit;
+	font-size: 11px;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--fg-3);
+	background: transparent;
+	border: 0;
+	border-radius: calc(var(--r-sm) - 1px);
+	padding: 5px 12px;
+	cursor: pointer;
+}
+.sw-tab:not(.sw-tab--on):hover {
+	color: var(--fg-1);
+}
+.sw-tab--on {
+	color: var(--ink-0);
+	background: var(--accent);
+}
+.sw-tab:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+.sw-setup-actions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 10px;
+	padding-bottom: var(--sp-4);
+}
+
 .sw-key-reveal {
 	border: 1px solid var(--accent);
 	border-radius: var(--r-sm);

@@ -165,21 +165,22 @@ not — because an export now hands out the TrueNAS key along with everything el
 
 ### What survives, and why
 
-`auth_state` — the HMAC secret that signs session cookies — is **never read from
-an imported file and never cleared by a reset**. Two reasons, one of them a
-security property:
+An **import** never takes three tables from the payload: `auth_state` (the HMAC
+secret that signs session cookies), `admin_account`, and `platform_credential`.
+Two reasons, one of them a security property:
 
 1. A crafted "backup" could otherwise plant a signing secret its author already
-   knows, letting them forge session cookies for your server indefinitely.
-2. The operator performing the restore stays logged in, so they can actually
-   verify the result.
+   knows, an admin password they chose, or a middleware host they control.
+2. The operator performing the restore stays logged in as themselves, so they
+   can actually verify the result.
 
 Everything else is replaced, including `api_keys` — a restored backup brings back
-the keys that existed when it was taken, and a reset revokes all of them.
+the keys that existed when it was taken.
 
-A **reset** clears the admin account and the TrueNAS key along with the rest, so
-the app returns to first-run setup. Use `AUTH_RESET` if you only want to recover
-a lost password; reset is for starting over.
+A **reset** is the other way round: it keeps only `auth_state`, so the admin
+account and the TrueNAS key go with the data and the app returns to first-run
+setup. Use `AUTH_RESET` if you only want to recover a lost password; reset is for
+starting over.
 
 An **exported snapshot contains everything**: API-key hashes, the signing secret,
 the admin password hash, **and the TrueNAS API key**. Treat the file as a

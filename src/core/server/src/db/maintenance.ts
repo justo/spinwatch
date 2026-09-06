@@ -17,9 +17,15 @@ import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:f
 import { dirname, join } from 'node:path';
 import { migrations, runMigrations } from './migrations';
 
-// The first two for the reason in the header; `schema_migrations` because this
-// module rebuilds the schema rather than copying the payload’s.
-const PRESERVED_TABLES = new Set(['auth_state', 'platform_credential', 'schema_migrations']);
+// What an import must not take from the payload, for the reason in the header.
+// `admin_account` is here so the operator running the restore stays signed in
+// as themselves rather than as the backup's author.
+const IMPORT_PRESERVED = new Set(['auth_state', 'admin_account', 'platform_credential', 'schema_migrations']);
+
+// A reset is "start over", so both credentials go with it and the app returns
+// to first-run setup (#243). `auth_state` still survives: it is the signing
+// secret core mints itself, not something an operator supplied.
+const RESET_PRESERVED = new Set(['auth_state', 'schema_migrations']);
 
 const SQLITE_MAGIC = 'SQLite format 3\0';
 
@@ -46,11 +52,11 @@ function databaseDir(db: Database): string | null {
 	return dirname(file);
 }
 
-function dataTables(db: Database, schema: 'main' | 'src' = 'main'): string[] {
+function dataTables(db: Database, preserved: Set<string>, schema: 'main' | 'src' = 'main'): string[] {
 	const rows = db
 		.prepare(`SELECT name FROM ${schema}.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name`)
 		.all() as { name: string }[];
-	return rows.map(r => r.name).filter(n => !PRESERVED_TABLES.has(n));
+	return rows.map(r => r.name).filter(n => !preserved.has(n));
 }
 
 function columnsOf(db: Database, schema: string, table: string): string[] {
@@ -170,7 +176,7 @@ export type ResetResult = { tablesCleared: number };
 // what a brand-new install produces — no leftover AUTOINCREMENT counters, and
 // no table a future migration adds but a hand-maintained delete list forgot.
 export function resetDatabase(db: Database): ResetResult {
-	const tables = dataTables(db);
+	const tables = dataTables(db, RESET_PRESERVED);
 
 	// PRAGMA foreign_keys is a no-op inside a transaction, so the drops run outside
 	// one: dropping a parent before its children would trip the implicit row
@@ -210,7 +216,7 @@ export function importDatabase(db: Database, srcPath: string): ImportResult {
 
 	db.exec(`ATTACH ${JSON.stringify(srcPath)} AS restore_src`);
 	try {
-		const tables = dataTables(db);
+		const tables = dataTables(db, IMPORT_PRESERVED);
 		let rowsCopied = 0;
 
 		db.transaction(() => {

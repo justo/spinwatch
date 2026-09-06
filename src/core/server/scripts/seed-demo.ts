@@ -12,6 +12,8 @@ import { openDb, registerDisk, insertState, insertWake, raiseAlert, flushIoSessi
 import type { IoSession } from '../src/db/index';
 import type { IdentityFields } from '../src/db/identities';
 import { upsertConfig } from '../src/db/queries/config';
+import { createAdminAccount } from '../src/db/queries/adminAccount';
+import { savePlatformCredential } from '../src/db/queries/platformCredential';
 import { setKbState, KB_SIGNATURE_FINGERPRINT, KB_CONTENT_FINGERPRINT } from '../src/db/queries/kbState';
 import { runAlertRules } from '../src/poller/alerts/engine';
 import { upsertIdentity } from '../src/db/identities';
@@ -562,5 +564,14 @@ raiseAlert(db, {
 	context: { pool: 'backup', device: '/dev/sdd' },
 });
 
+// Auth is mandatory and a TrueNAS key is required (#243), so a demo DB without
+// both lands every screenshot and every `task server:dev` on the setup wizard.
+const DEMO_LOGIN = { username: 'admin', password: 'spinwatch' };
+await createAdminAccount(db, DEMO_LOGIN.username, DEMO_LOGIN.password);
+savePlatformCredential(db, { host: 'mynas.example', username: 'spinwatch', apiKey: '1-demokey' });
+
 const active = db.prepare('SELECT COUNT(*) AS n FROM alerts WHERE cleared_at IS NULL').get() as { n: number };
-console.log(`seeded ${path}: ${disks.length} drives, alerts active=${active.n} (rule pass raised=${res.raised})`);
+console.log(
+	`seeded ${path}: ${disks.length} drives, alerts active=${active.n} (rule pass raised=${res.raised}); ` +
+		`sign in as ${DEMO_LOGIN.username} / ${DEMO_LOGIN.password}`,
+);

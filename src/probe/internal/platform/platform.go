@@ -34,15 +34,17 @@ type Status struct {
 	LastConnected *time.Time            `json:"last_connected,omitempty"`
 	Attempts      int                   `json:"reconnect_attempts"`
 	Capabilities  map[string]Capability `json:"capabilities,omitempty"`
+	Privilege     *Privilege            `json:"privilege,omitempty"`
 }
 
 // Summary is the platform block on /info. LastError and URI are absent because
 // they can name a host.
 type Summary struct {
-	State         State     `json:"state"`
-	KeyConfigured bool      `json:"key_configured"`
-	Mechanism     Mechanism `json:"auth_mechanism,omitempty"`
-	Capabilities  []string  `json:"capabilities"`
+	State         State      `json:"state"`
+	KeyConfigured bool       `json:"key_configured"`
+	Mechanism     Mechanism  `json:"auth_mechanism,omitempty"`
+	Capabilities  []string   `json:"capabilities"`
+	Privilege     *Privilege `json:"privilege,omitempty"`
 }
 
 func (s Status) Summary() Summary {
@@ -51,6 +53,7 @@ func (s Status) Summary() Summary {
 		KeyConfigured: s.KeyConfigured,
 		Mechanism:     s.Mechanism,
 		Capabilities:  []string{},
+		Privilege:     s.Privilege,
 	}
 	for _, method := range Methods() {
 		if s.Capabilities[method.Name] == CapAvailable {

@@ -82,6 +82,19 @@ func (s *Supervisor) connect(ctx context.Context, cfg Config) (Conn, Mechanism, 
 	return conn, mech, caps, nil
 }
 
+// Best-effort: the connection is already authenticated, so a failure here
+// costs the advisory (#243), never the session.
+func (s *Supervisor) privilegeOf(ctx context.Context, conn Conn) *Privilege {
+	privCtx, cancel := context.WithTimeout(ctx, detectTimeout)
+	defer cancel()
+	priv, err := fetchPrivilege(privCtx, conn)
+	if err != nil {
+		s.log.Debug("platform: auth.me unavailable", "err", err)
+		return nil
+	}
+	return &priv
+}
+
 func (s *Supervisor) negotiate(ctx context.Context, conn Conn, cfg Config) (Mechanism, error) {
 	if cfg.Mechanism == MechSCRAM || cfg.Mechanism == MechPlain {
 		return cfg.Mechanism, nil

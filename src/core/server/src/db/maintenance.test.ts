@@ -14,6 +14,7 @@ import {
 	snapshotTo,
 } from './maintenance';
 import { getPlatformCredential, savePlatformCredential } from './queries/platformCredential';
+import { insertAdminAccount, getAdminAccount } from './queries/adminAccount';
 
 let dir: string;
 
@@ -323,12 +324,37 @@ describe('the platform credential is preserved like auth_state (#242)', () => {
 		expect(getPlatformCredential(db)).toBeNull();
 	});
 
-	test('a reset keeps it, so resetting data does not disconnect the NAS', () => {
+	test('a reset clears it — "start over" returns the app to first-run setup (#243)', () => {
 		const db = openAt();
 		savePlatformCredential(db, CRED);
 
 		resetDatabase(db);
 
-		expect(getPlatformCredential(db)).toMatchObject({ host: 'mynas', apiKey: '1-livekey' });
+		expect(getPlatformCredential(db)).toBeNull();
+	});
+});
+
+describe('the admin account (#243)', () => {
+	test('a reset clears it, so the instance is unclaimed again', () => {
+		const db = openAt();
+		insertAdminAccount(db, 'admin', 'not-a-real-hash');
+
+		resetDatabase(db);
+
+		expect(getAdminAccount(db)).toBeNull();
+	});
+
+	test('an import keeps the live one, so the operator restoring stays signed in as themselves', () => {
+		const db = openAt();
+		const payload = join(dir, 'other-admin.db');
+		snapshotTo(db, payload);
+		const donor = new Database(payload);
+		insertAdminAccount(donor, 'someone-else', 'their-hash');
+		donor.close();
+
+		insertAdminAccount(db, 'admin', 'my-hash');
+		importDatabase(db, payload);
+
+		expect(getAdminAccount(db)?.username).toBe('admin');
 	});
 });

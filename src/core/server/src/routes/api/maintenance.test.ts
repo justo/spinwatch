@@ -2,20 +2,23 @@ import { describe, test, expect } from 'bun:test';
 import { Hono } from 'hono';
 import { openMemoryDb } from '../../db';
 import { initAuth, authMiddleware, type AuthConfig } from '../../auth';
+import { bootstrapAdminAccount } from '../../auth/bootstrap';
+import { getAdminAccount } from '../../db/queries/adminAccount';
 import { authRoutes } from '../auth';
 import { apiRoutes } from '.';
 import { readCapped } from './maintenance';
 import { EventStream } from '../../stream';
 import { registerDisk } from '../../db';
 
-const CREDS = { AUTH_USERNAME: 'admin', AUTH_PASSWORD: 'hunter2', AUTH_SECRET: 'test-secret' };
+const CREDS = { AUTH_USERNAME: 'admin', AUTH_PASSWORD: 'hunter22', AUTH_SECRET: 'test-secret' };
 
 // Mirrors index.ts: public auth routes, the guard, then the API with the auth
 // config threaded through so the maintenance routes can see it. `replaced`
 // stands in for the poll loop's renewSession hook.
 async function makeApp(env: Record<string, string> = CREDS) {
 	const db = openMemoryDb();
-	const cfg: AuthConfig = await initAuth(env as NodeJS.ProcessEnv);
+	await bootstrapAdminAccount(db, env as NodeJS.ProcessEnv, { log: () => {}, warn: () => {} });
+	const cfg: AuthConfig = await initAuth(env as NodeJS.ProcessEnv, { loadAccount: () => getAdminAccount(db) });
 	const replaced: { count: number } = { count: 0 };
 	const app = new Hono();
 	app.route('/api/auth', authRoutes(cfg));
@@ -45,7 +48,7 @@ async function sessionCookie(app: Hono): Promise<string> {
 		req('/api/auth/login', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ username: 'admin', password: 'hunter2' }),
+			body: JSON.stringify({ username: 'admin', password: 'hunter22' }),
 		}),
 	);
 	return res.headers.get('set-cookie')!.split(';')[0]!;
@@ -73,27 +76,26 @@ describe('database maintenance — access control', () => {
 		}
 	});
 
-	test('an open server can still use every operation', async () => {
+	test('an unclaimed instance refuses every operation', async () => {
 		// Running without AUTH_* is a deliberate, supported choice. Refusing to
-		// export or reset on a machine the operator chose to leave open would be
-		// second-guessing a decision they already made — and it would protect
-		// nothing, since the rest of /api answers freely on that same port.
+		// An unclaimed instance has no operator to authorise anything, and an
+		// export of it would still hand out whatever the volume already holds.
 		const { app } = await makeApp({});
 		for (const op of ['export', 'reset'] as const) {
 			const res = await app.fetch(
 				req(`/api/maintenance/${op}`, { method: 'POST', headers: { 'X-SpinWatch-Confirm': op } }),
 			);
-			expect(res.status).not.toBe(403);
-			expect(res.status).not.toBe(401);
+			expect(res.status).toBe(401);
 		}
 	});
 
-	test('the confirmation header is still required on an open server', async () => {
-		// Dropping the auth gate must not drop the CSRF protection with it: a
-		// custom header cannot ride a cross-origin request, and that is what
-		// stops a hostile page driving these endpoints on an open LAN.
-		const { app } = await makeApp({});
-		const res = await app.fetch(req('/api/maintenance/reset', { method: 'POST' }));
+	test('the confirmation header is required even from an authenticated caller', async () => {
+		// Auth and CSRF are separate controls: a custom header cannot ride a
+		// cross-origin request, and that is what stops a hostile page driving
+		// these endpoints with the operator's own cookie.
+		const { app } = await makeApp();
+		const cookie = await sessionCookie(app);
+		const res = await app.fetch(req('/api/maintenance/reset', { method: 'POST', headers: { cookie } }));
 		expect(res.status).toBe(428);
 	});
 
@@ -298,7 +300,7 @@ describe('database maintenance — reset', () => {
 		expect(poll.value).toBe('30');
 	});
 
-	test('keeps the operator logged in by preserving the signing secret', async () => {
+	test('keeps the signing secret but returns the instance to first-run setup (#243)', async () => {
 		const { app, db } = await makeApp();
 		const cookie = await sessionCookie(app);
 		db.prepare('INSERT OR REPLACE INTO auth_state (key, value) VALUES (?, ?)').run('session_secret', 'keep-me');
@@ -308,15 +310,16 @@ describe('database maintenance — reset', () => {
 		const row = db.prepare('SELECT value FROM auth_state WHERE key = ?').get('session_secret') as { value: string };
 		expect(row.value).toBe('keep-me');
 
-		// The same cookie still authenticates afterwards.
-		const after = await app.fetch(req('/api/config', { headers: { cookie } }));
-		expect(after.status).toBe(200);
+		// The admin account went with the data, so the cookie names nobody.
+		expect((await app.fetch(req('/api/config', { headers: { cookie } }))).status).toBe(401);
+		const status = await (await app.fetch(req('/api/auth/status'))).json();
+		expect(status).toMatchObject({ setup_required: true });
 	});
 
 	test('a reset database still accepts writes (schema really is rebuilt)', async () => {
 		const { app, db } = await makeApp();
 		const cookie = await sessionCookie(app);
-		await call(app, cookie, 'reset');
+		expect((await call(app, cookie, 'reset')).status).toBe(200);
 
 		registerDisk(db, { serial: 'SERIAL789', model: 'Fresh Drive', device: '/dev/sdd', pool: 'mypool' });
 		expect((db.prepare('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
