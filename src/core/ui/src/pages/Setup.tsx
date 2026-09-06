@@ -141,24 +141,24 @@ export function ConnectPlatform({ onDone }: { onDone: () => void }) {
 					{scoped ? (
 						<ol role="tabpanel" aria-label="Read-only key">
 							<li>
-								<strong>Credentials → Groups</strong> — add <code>spinwatch</code>.
+								<strong>Credentials → Groups → Add</strong> — name it <code>spinwatch</code>.
 							</li>
 							<li>
-								<strong>Credentials → Privileges</strong> — grant <code>READONLY_ADMIN</code> to that group.
+								<strong>Credentials → Groups → Privileges → Add</strong> — set <strong>Roles</strong> to{' '}
+								<strong>Readonly Admin</strong> and pick that group under <strong>Local Groups</strong>.
 							</li>
 							<li>
-								<strong>Credentials → Users</strong> — add a user to it, password disabled, no shell.
+								<strong>Credentials → Users → Add</strong> — add a user to that group, untick{' '}
+								<strong>SMB Access</strong>, tick <strong>Disable Password</strong>.
 							</li>
-							<li>
-								<strong>API Keys</strong> — add a key for that user. Paste it below with that username.
-							</li>
+							<li>Grant that user API access, add a key for it, and paste it below with that username.</li>
 						</ol>
 					) : (
 						<ol role="tabpanel" aria-label="Personal key">
 							<li>
-								Open <strong>API Keys</strong> — under Credentials on 25.10, or the top-right user menu.
+								Top-right user menu → <strong>My API Keys</strong> → <strong>Add</strong>.
 							</li>
-							<li>Add a key and copy it; TrueNAS shows the secret once.</li>
+							<li>Copy the key; TrueNAS shows the secret once.</li>
 							<li>Paste it below with your own username.</li>
 						</ol>
 					)}
