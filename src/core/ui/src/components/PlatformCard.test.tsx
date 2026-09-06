@@ -1,0 +1,206 @@
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { vi, beforeEach, describe, test, expect } from 'vitest';
+import { PlatformCard } from './PlatformCard';
+import type { PlatformStatus } from '../api';
+
+const { getPlatformStatus, savePlatformCredential, deletePlatformCredential } = vi.hoisted(() => ({
+	getPlatformStatus: vi.fn(),
+	savePlatformCredential: vi.fn(),
+	deletePlatformCredential: vi.fn(),
+}));
+vi.mock('../api', () => ({ api: { getPlatformStatus, savePlatformCredential, deletePlatformCredential } }));
+
+const CREDENTIAL = {
+	configured: true as const,
+	host: 'host.docker.internal',
+	username: 'spinwatch',
+	tlsSkipVerify: true,
+	mechanism: 'auto' as const,
+	updatedAt: 1_700_000_000,
+	revision: 1,
+};
+
+const UNCONFIGURED: PlatformStatus = {
+	credential: null,
+	probe: { state: 'disabled', key_configured: false, capabilities: [] },
+};
+
+beforeEach(() => {
+	getPlatformStatus.mockReset().mockResolvedValue(UNCONFIGURED);
+	savePlatformCredential.mockReset().mockResolvedValue({ ok: true, credential: CREDENTIAL, delivered: true });
+	deletePlatformCredential.mockReset().mockResolvedValue({ ok: true, delivered: true });
+});
+
+function fill(fields: { host?: string; user?: string; key?: string }) {
+	if (fields.host !== undefined) {
+		fireEvent.change(screen.getByPlaceholderText('host.docker.internal'), { target: { value: fields.host } });
+	}
+	if (fields.user !== undefined) {
+		fireEvent.change(screen.getByPlaceholderText('spinwatch'), { target: { value: fields.user } });
+	}
+	if (fields.key !== undefined) {
+		fireEvent.change(screen.getByPlaceholderText('1-…'), { target: { value: fields.key } });
+	}
+}
+
+describe('connection state', () => {
+	test.each([
+		['connected', 'Connected'],
+		['unreachable', 'Unreachable'],
+		['unauthenticated', 'Key rejected'],
+		['disabled', 'No credential'],
+	])('renders %s as %s', async (state, label) => {
+		getPlatformStatus.mockResolvedValue({
+			credential: null,
+			probe: { state, key_configured: false, capabilities: [] },
+		});
+		render(<PlatformCard />);
+		expect(await screen.findByText(label)).toBeInTheDocument();
+	});
+
+	test('a state this build does not know falls through to its own name', async () => {
+		getPlatformStatus.mockResolvedValue({
+			credential: null,
+			probe: { state: 'degraded', key_configured: true, capabilities: [] },
+		});
+		render(<PlatformCard />);
+		expect(await screen.findByText('degraded')).toBeInTheDocument();
+	});
+
+	test('reports unknown before the poll loop has reported', async () => {
+		getPlatformStatus.mockResolvedValue({ credential: null, probe: null });
+		render(<PlatformCard />);
+		expect(await screen.findByText('Unknown')).toBeInTheDocument();
+	});
+});
+
+describe('saving a key', () => {
+	test('sends the form and clears only the key field', async () => {
+		render(<PlatformCard />);
+		await screen.findByText('No credential');
+
+		fill({ host: 'mynas', user: 'admin', key: '1-secret' });
+		fireEvent.click(screen.getByText('Save key'));
+
+		await waitFor(() =>
+			expect(savePlatformCredential).toHaveBeenCalledWith({
+				host: 'mynas',
+				username: 'admin',
+				api_key: '1-secret',
+				tls_skip_verify: true,
+				auth_mechanism: 'auto',
+			}),
+		);
+		// Host and user persist so a later rotation means typing only the key.
+		expect((screen.getByPlaceholderText('1-…') as HTMLInputElement).value).toBe('');
+		expect((screen.getByPlaceholderText('host.docker.internal') as HTMLInputElement).value).toBe('mynas');
+	});
+
+	test('the key field is a password input', async () => {
+		render(<PlatformCard />);
+		await screen.findByText('No credential');
+		expect(screen.getByPlaceholderText('1-…')).toHaveAttribute('type', 'password');
+	});
+
+	test('save is disabled until every field is filled', async () => {
+		render(<PlatformCard />);
+		await screen.findByText('No credential');
+
+		expect(screen.getByText('Save key')).toBeDisabled();
+		fill({ user: 'admin' });
+		expect(screen.getByText('Save key')).toBeDisabled();
+		fill({ key: '1-secret' });
+		expect(screen.getByText('Save key')).toBeEnabled();
+	});
+
+	test('a probe that did not take the key still reports the save as done', async () => {
+		savePlatformCredential.mockResolvedValue({
+			ok: true,
+			credential: CREDENTIAL,
+			delivered: false,
+			probe_error: 'probe /platform/credential: status 503',
+		});
+		render(<PlatformCard />);
+		await screen.findByText('No credential');
+
+		fill({ user: 'admin', key: '1-secret' });
+		fireEvent.click(screen.getByText('Save key'));
+
+		// The poll loop replays it, so "not delivered" must not read as "not saved".
+		expect(await screen.findByText(/Key saved\./)).toBeInTheDocument();
+		expect(screen.getByText(/status 503/)).toBeInTheDocument();
+	});
+
+	test("shows the server's own refusal rather than a status code", async () => {
+		savePlatformCredential.mockRejectedValue(new Error('username is required'));
+		render(<PlatformCard />);
+		await screen.findByText('No credential');
+
+		fill({ user: 'admin', key: '1-secret' });
+		fireEvent.click(screen.getByText('Save key'));
+
+		expect(await screen.findByText('username is required')).toBeInTheDocument();
+	});
+});
+
+describe('an already-configured credential', () => {
+	beforeEach(() => {
+		getPlatformStatus.mockResolvedValue({
+			credential: CREDENTIAL,
+			probe: { state: 'connected', key_configured: true, capabilities: ['disk.query', 'app.query'] },
+		});
+	});
+
+	test('prefills host and user but never the key', async () => {
+		render(<PlatformCard />);
+		await screen.findByText('Connected');
+
+		expect((screen.getByPlaceholderText('host.docker.internal') as HTMLInputElement).value).toBe(
+			'host.docker.internal',
+		);
+		expect((screen.getByPlaceholderText('spinwatch') as HTMLInputElement).value).toBe('spinwatch');
+		// No route returns the key, so there is nothing to prefill and no mask
+		// pretending otherwise.
+		expect((screen.getByPlaceholderText('1-…') as HTMLInputElement).value).toBe('');
+	});
+
+	test('offers to replace rather than to save', async () => {
+		render(<PlatformCard />);
+		expect(await screen.findByText('Replace key')).toBeInTheDocument();
+	});
+
+	test('lists the methods the NAS was observed to support', async () => {
+		render(<PlatformCard />);
+		expect(await screen.findByText('disk.query')).toBeInTheDocument();
+		expect(screen.getByText('app.query')).toBeInTheDocument();
+	});
+
+	test('forgetting the key takes a confirmation first', async () => {
+		render(<PlatformCard />);
+		await screen.findByText('Connected');
+
+		fireEvent.click(screen.getByText('Forget'));
+		expect(deletePlatformCredential).not.toHaveBeenCalled();
+
+		fireEvent.click(screen.getByText('Confirm'));
+		await waitFor(() => expect(deletePlatformCredential).toHaveBeenCalled());
+		expect(await screen.findByText(/told to stop using it/)).toBeInTheDocument();
+	});
+
+	test('a forget the probe never took says so, rather than claiming it was told', async () => {
+		deletePlatformCredential.mockResolvedValue({
+			ok: true,
+			delivered: false,
+			probe_error: 'probe /platform/credential: status 503',
+		});
+		render(<PlatformCard />);
+		await screen.findByText('Connected');
+
+		fireEvent.click(screen.getByText('Forget'));
+		fireEvent.click(screen.getByText('Confirm'));
+
+		// Nothing replays a clear, so the operator has to know the probe kept it.
+		expect(await screen.findByText(/the probe was not told/)).toBeInTheDocument();
+		expect(screen.getByText(/status 503/)).toBeInTheDocument();
+	});
+});

@@ -1,0 +1,90 @@
+# TrueNAS catalog questions for the platform credential (#242).
+#
+# Nothing reads this file. SpinWatch is not submitted to the catalog and has no
+# submission date — see infra/catalog/README.md.
+#
+# This is the credential-collection slice of the app definition, not the whole
+# of it — the catalog submission itself is #44, which adds app.yaml, the
+# templates/ tree and the rest of the question groups.
+#
+# Modelled on community/omni-infra-provider-truenas, the shipping precedent for
+# an app that talks back to middlewared: same host-gateway pattern, same
+# insecure_skip_verify defaulting to true.
+#
+# The key is optional here even though SpinWatch requires one. Making it a
+# required catalog question would put the credential on the install form, where
+# it is typed before an admin account exists; the setup flow (#243) collects it
+# from an authenticated operator instead, and stores it in core's database.
+# These questions exist so an IaC/scripted deploy can seed one at install time.
+
+groups:
+  - name: TrueNAS Platform
+    description: >-
+      How SpinWatch reaches this system's middleware API. Leave empty to
+      configure it from SpinWatch's own setup page after the app starts.
+
+questions:
+  - variable: platform
+    label: TrueNAS Platform API
+    group: TrueNAS Platform
+    schema:
+      type: dict
+      attrs:
+        - variable: host
+          label: Middleware host
+          description: >-
+            Leave as host.docker.internal to reach middlewared on this system.
+            The app pins it to the host gateway, so no network configuration is
+            needed. Never 127.0.0.1:6000 — that listener is present on 25.04
+            and 25.10 but removed in 26.0.
+          schema:
+            type: string
+            default: host.docker.internal
+
+        - variable: api_user
+          label: API key user
+          description: >-
+            The TrueNAS user the API key belongs to. Both authentication
+            mechanisms name the user, and the key does not identify it. Give
+            this user the READONLY_ADMIN role through a Privilege on its group.
+          schema:
+            type: string
+            default: ""
+
+        - variable: api_key
+          label: API key
+          description: >-
+            An API key for the user above, scoped to READONLY_ADMIN — a role
+            made of every *_READ role, which structurally cannot write. Revoke
+            or expire it without touching that user's own login.
+          schema:
+            type: string
+            default: ""
+            private: true
+
+        - variable: tls_skip_verify
+          label: Skip TLS certificate verification
+          description: >-
+            On by default because TrueNAS ships a self-signed certificate. The
+            connection is TLS either way; this only skips verifying the peer,
+            which is one docker-bridge hop away on this same host.
+          schema:
+            type: boolean
+            default: true
+
+        - variable: auth_mechanism
+          label: Authentication mechanism
+          description: >-
+            auto negotiates SCRAM where the server offers it (26.0+) and PLAIN
+            otherwise. No pinned value works across the whole support window, so
+            change this only when the host above is a remote NAS.
+          schema:
+            type: string
+            default: auto
+            enum:
+              - value: auto
+                description: Negotiate (recommended)
+              - value: scram
+                description: Require SCRAM — 26.0 and newer only
+              - value: plain
+                description: Require PLAIN

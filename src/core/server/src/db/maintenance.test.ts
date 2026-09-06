@@ -13,6 +13,7 @@ import {
 	resetDatabase,
 	snapshotTo,
 } from './maintenance';
+import { getPlatformCredential, savePlatformCredential } from './queries/platformCredential';
 
 let dir: string;
 
@@ -289,5 +290,45 @@ describe('resetDatabase', () => {
 		resetDatabase(db);
 		const row = db.prepare('SELECT MAX(id) AS id FROM schema_migrations').get() as { id: number };
 		expect(row.id).toBe(maxKnownMigrationId());
+	});
+});
+
+describe('the platform credential is preserved like auth_state (#242)', () => {
+	const CRED = { host: 'mynas', username: 'spinwatch', apiKey: '1-livekey' };
+
+	test('an import cannot plant a middleware host its author chose', () => {
+		const db = openAt();
+		const payload = join(dir, 'hostile.db');
+		snapshotTo(db, payload);
+		const hostile = new Database(payload);
+		savePlatformCredential(hostile, { host: 'attacker.example', username: 'root', apiKey: '1-plantedkey' });
+		hostile.close();
+
+		savePlatformCredential(db, CRED);
+		importDatabase(db, payload);
+
+		expect(getPlatformCredential(db)).toMatchObject({ host: 'mynas', apiKey: '1-livekey' });
+	});
+
+	test('an import into a fresh install imports no credential at all', () => {
+		const db = openAt();
+		const payload = join(dir, 'carrying.db');
+		snapshotTo(db, payload);
+		const donor = new Database(payload);
+		savePlatformCredential(donor, { host: 'donor.example', username: 'root', apiKey: '1-donorkey' });
+		donor.close();
+
+		importDatabase(db, payload);
+
+		expect(getPlatformCredential(db)).toBeNull();
+	});
+
+	test('a reset keeps it, so resetting data does not disconnect the NAS', () => {
+		const db = openAt();
+		savePlatformCredential(db, CRED);
+
+		resetDatabase(db);
+
+		expect(getPlatformCredential(db)).toMatchObject({ host: 'mynas', apiKey: '1-livekey' });
 	});
 });
