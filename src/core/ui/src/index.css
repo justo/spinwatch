@@ -1327,6 +1327,27 @@ a:focus-visible {
 	padding: 9px 11px;
 	margin-bottom: 12px;
 }
+.sw-platform-advisory {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+}
+.sw-platform-advisory-text {
+	flex: 1;
+}
+.sw-platform-advisory-dismiss {
+	flex-shrink: 0;
+	background: none;
+	border: 0;
+	cursor: pointer;
+	color: var(--fg-3);
+	font-size: 16px;
+	line-height: 1;
+	padding: 0 2px;
+}
+.sw-platform-advisory-dismiss:hover {
+	color: var(--fg-1);
+}
 .sw-platform-advisory code {
 	font-family: var(--font-mono);
 	color: var(--fg-1);
@@ -3251,6 +3272,12 @@ a:focus-visible {
 	background: var(--ink-1);
 	border-left: 2px solid var(--alert);
 	border-radius: 0 var(--r-sm) var(--r-sm) 0;
+}
+.sw-compat__banner--platform {
+	border-left-color: var(--warn);
+}
+.sw-compat__banner--platform .sw-compat__banner-dot {
+	background: var(--warn);
 }
 .sw-compat__banner-dot {
 	flex-shrink: 0;

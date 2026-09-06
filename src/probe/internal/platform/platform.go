@@ -35,6 +35,7 @@ type Status struct {
 	Attempts      int                   `json:"reconnect_attempts"`
 	Capabilities  map[string]Capability `json:"capabilities,omitempty"`
 	Privilege     *Privilege            `json:"privilege,omitempty"`
+	Key           *KeyStatus            `json:"key,omitempty"`
 }
 
 // Summary is the platform block on /info. LastError and URI are absent because
@@ -45,6 +46,9 @@ type Summary struct {
 	Mechanism     Mechanism  `json:"auth_mechanism,omitempty"`
 	Capabilities  []string   `json:"capabilities"`
 	Privilege     *Privilege `json:"privilege,omitempty"`
+	// An expiry timestamp identifies nothing about the host, so unlike URI and
+	// LastError it is safe on /info.
+	Key *KeyStatus `json:"key,omitempty"`
 }
 
 func (s Status) Summary() Summary {
@@ -54,6 +58,7 @@ func (s Status) Summary() Summary {
 		Mechanism:     s.Mechanism,
 		Capabilities:  []string{},
 		Privilege:     s.Privilege,
+		Key:           s.Key,
 	}
 	for _, method := range Methods() {
 		if s.Capabilities[method.Name] == CapAvailable {

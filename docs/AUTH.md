@@ -93,6 +93,14 @@ If the key is revoked, expires, or loses its roles, the app returns to setup
 step 2 with the reason shown. A *transient* failure — `middlewared` restarting
 during a system update — does not: that shows a banner and reconnects.
 
+A key created with an expiry is warned about **a week ahead**, as a banner on
+every page and a row in Settings → TrueNAS Platform, so it can be replaced
+before it dies rather than after. SpinWatch reads the expiry from the NAS with
+`api_key.query`, looking up its own key by the `<id>-` prefix. That read needs
+`API_KEY_READ`, which `READONLY_ADMIN` includes; a key without it still works,
+and simply has no expiry to warn about. A key created without an expiry — the
+default — shows nothing.
+
 ## Recovering a lost password
 
 There is no email reset and no second factor, so there is one escape hatch.

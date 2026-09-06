@@ -194,6 +194,16 @@ export type ProbePlatformSummary = {
 	auth_mechanism?: string;
 	capabilities: string[];
 	privilege?: PlatformPrivilege;
+	key?: PlatformKey;
+};
+
+// What the NAS says about the key itself (#243). Absent whenever the probe
+// could not ask — a key whose user lacks API_KEY_READ, or a release without
+// api_key.query — which reads the same as a key that never expires.
+export type PlatformKey = {
+	// RFC 3339. Absent on a key with no expiry set.
+	expires_at?: string;
+	revoked?: boolean;
 };
 
 // What the key is allowed to do on the NAS, from the probe's auth.me read (#243).
@@ -232,6 +242,7 @@ export type PlatformSaveResult = {
 	ok: true;
 	credential: PlatformCredentialInfo;
 	privilege?: PlatformPrivilege;
+	key?: PlatformKey;
 	delivered: boolean;
 	probe_error?: string;
 };
