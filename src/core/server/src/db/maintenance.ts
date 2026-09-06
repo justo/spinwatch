@@ -2,9 +2,9 @@
 // everywhere in this file, and the `src/db/maintenance.ts` row in
 // src/core/server/CLAUDE.md has the rest:
 //
-//   • `auth_state` is never read from an imported file and never cleared by a
-//     reset — importing it would let a crafted backup plant a session-signing
-//     secret its author already knows.
+//   • `auth_state` and `platform_credential` are never read from an imported
+//     file and never cleared by a reset — a crafted backup would otherwise
+//     plant a signing secret, or a middleware host, its author chose.
 //   • A restore runs through the *live* Database handle, never by swapping the
 //     file: the poll loop, the SSE stream and every route hold that handle and
 //     would be left on a deleted inode.
@@ -17,9 +17,9 @@ import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:f
 import { dirname, join } from 'node:path';
 import { migrations, runMigrations } from './migrations';
 
-// `auth_state` for the reason in the header; `schema_migrations` because this
+// The first two for the reason in the header; `schema_migrations` because this
 // module rebuilds the schema rather than copying the payload’s.
-const PRESERVED_TABLES = new Set(['auth_state', 'schema_migrations']);
+const PRESERVED_TABLES = new Set(['auth_state', 'platform_credential', 'schema_migrations']);
 
 const SQLITE_MAGIC = 'SQLite format 3\0';
 

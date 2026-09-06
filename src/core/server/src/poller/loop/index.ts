@@ -37,6 +37,7 @@ import { upsertConfig } from '../../db/queries/config';
 import { getAlert } from '../../db/queries/alerts';
 import { readConfig, type Config } from './config';
 import { CompatTracker } from './compat';
+import { PlatformCredentialSync } from './platform';
 import {
 	fetchFileAttributions,
 	fetchZfsAttributions,
@@ -93,6 +94,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const ac = new AbortController();
 	const tracker = new StateTracker();
 	const compat = new CompatTracker(db, probe, log, ac.signal);
+	const platform = new PlatformCredentialSync(db, probe, log, ac.signal);
 	// Consecutive-failure counters for the probe's attribution endpoints,
 	// stamped to config for the attribution_failing rule (#124).
 	const attributionHealth = createAttributionHealth(db);
@@ -460,6 +462,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 		stampProbeContact();
 		stampPlacement(info);
+
+		// Before the compat gate, not after: the probe's credential route stays
+		// ungated in diagnostic mode because a missing credential is *why* the
+		// probe has nothing to report once blkid is gone (#241).
+		await platform.reconcile(info);
 
 		// A probe that failed preflight serves 503 on every functional endpoint.
 		// Polling them anyway would log a failure per endpoint per tick and record
