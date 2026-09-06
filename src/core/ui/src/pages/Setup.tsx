@@ -110,7 +110,7 @@ export function CreateAdmin() {
 }
 
 export function ConnectPlatform({ onDone }: { onDone: () => void }) {
-	const [scoped, setScoped] = useState(false);
+	const [personal, setPersonal] = useState(false);
 	const [configured, setConfigured] = useState(false);
 
 	return (
@@ -124,40 +124,16 @@ export function ConnectPlatform({ onDone }: { onDone: () => void }) {
 
 				<div className="sw-setup-steps">
 					<p className="sw-setup-note">
-						A key for your own admin user takes one step and can write to your NAS. A scoped key takes four and cannot
-						write anything — an exported SpinWatch database contains this key, so read-only limits what that file is
-						worth.
+						Both take about the same effort. A key for your own admin user can write to your NAS; a read-only one cannot
+						— and an exported SpinWatch database contains this key, so read-only limits what that file is worth.
 					</p>
 
 					<div className="sw-tabs" role="tablist" aria-label="Ways to create the key">
-						<KeyTab label="Personal key" selected={!scoped} onSelect={() => setScoped(false)} />
-						<KeyTab label="Read-only key" selected={scoped} onSelect={() => setScoped(true)} />
+						<KeyTab label="Read-only key" selected={!personal} onSelect={() => setPersonal(false)} />
+						<KeyTab label="Personal key" selected={personal} onSelect={() => setPersonal(true)} />
 					</div>
 
-					{scoped ? (
-						<>
-							<ol role="tabpanel" aria-label="Read-only key">
-								<li>
-									<strong>Credentials → Groups → Add</strong> — name it <code>spinwatch</code>.
-								</li>
-								<li>
-									<strong>Credentials → Groups → Privileges → Add</strong> — set <strong>Roles</strong> to{' '}
-									<strong>Readonly Admin</strong> and pick that group under <strong>Local Groups</strong>.
-								</li>
-								<li>
-									<strong>Credentials → Users → Add</strong> — add a user to that group, untick{' '}
-									<strong>SMB Access</strong>, tick <strong>Disable Password</strong>.
-								</li>
-								<li>
-									Profile menu → <strong>My API Keys</strong> → <strong>Add</strong> — choose that user under{' '}
-									<strong>Username</strong>. Paste the key below with that username.
-								</li>
-							</ol>
-							<p className="sw-setup-note">
-								That dropdown only lists users with a privilege attached — if yours is missing, step 2 did not take.
-							</p>
-						</>
-					) : (
+					{personal ? (
 						<ol role="tabpanel" aria-label="Personal key">
 							<li>
 								Profile menu → <strong>My API Keys</strong> → <strong>Add</strong>.
@@ -167,6 +143,24 @@ export function ConnectPlatform({ onDone }: { onDone: () => void }) {
 							</li>
 							<li>Copy the key — TrueNAS shows the secret once — and paste it below.</li>
 						</ol>
+					) : (
+						<>
+							<ol role="tabpanel" aria-label="Read-only key">
+								<li>
+									<strong>Credentials → Users → Add</strong> — name it <code>spinwatch</code>, tick{' '}
+									<strong>TrueNAS Access</strong> and set the role to <strong>Readonly Admin</strong>. Untick{' '}
+									<strong>SMB Access</strong> and tick <strong>Disable Password</strong>.
+								</li>
+								<li>
+									Profile menu → <strong>My API Keys</strong> → <strong>Add</strong> — choose that user under{' '}
+									<strong>Username</strong>. Paste the key below with that username.
+								</li>
+							</ol>
+							<p className="sw-setup-note">
+								Step 1 puts the user in <code>truenas_readonly_administrators</code> for you. The Username dropdown
+								lists only users with a role — if yours is missing, that is why.
+							</p>
+						</>
 					)}
 				</div>
 

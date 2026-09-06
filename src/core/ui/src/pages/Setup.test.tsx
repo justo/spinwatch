@@ -83,16 +83,23 @@ describe('step 2 — connecting to TrueNAS', () => {
 		expect((button as HTMLButtonElement).disabled).toBe(true);
 	});
 
-	test('the personal-key path is the default, and the scoped one is a tab away', async () => {
+	test('the read-only path leads, and the personal one is a tab away', async () => {
 		render(<ConnectPlatform onDone={vi.fn()} />);
-		expect(await screen.findByRole('tab', { name: 'Personal key' })).toHaveAttribute('aria-selected', 'true');
-		expect(screen.getByRole('tabpanel', { name: 'Personal key' })).toBeInTheDocument();
-		expect(screen.queryByRole('tabpanel', { name: 'Read-only key' })).toBeNull();
-
-		fireEvent.click(screen.getByRole('tab', { name: 'Read-only key' }));
-		expect(await screen.findByRole('tabpanel', { name: 'Read-only key' })).toBeInTheDocument();
+		expect(await screen.findByRole('tab', { name: 'Read-only key' })).toHaveAttribute('aria-selected', 'true');
+		expect(screen.getByRole('tabpanel', { name: 'Read-only key' })).toBeInTheDocument();
 		expect(screen.queryByRole('tabpanel', { name: 'Personal key' })).toBeNull();
 		expect(screen.getByText(/Readonly Admin/)).toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole('tab', { name: 'Personal key' }));
+		expect(await screen.findByRole('tabpanel', { name: 'Personal key' })).toBeInTheDocument();
+		expect(screen.queryByRole('tabpanel', { name: 'Read-only key' })).toBeNull();
+	});
+
+	test('the read-only path no longer walks through Groups and Privileges', async () => {
+		render(<ConnectPlatform onDone={vi.fn()} />);
+		const steps = await screen.findByRole('tabpanel', { name: 'Read-only key' });
+		expect(steps.querySelectorAll('li')).toHaveLength(2);
+		expect(steps.textContent).not.toMatch(/Groups|Privileges/);
 	});
 
 	test('a stored key unlocks the finish button', async () => {
