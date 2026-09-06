@@ -1302,12 +1302,18 @@ a:focus-visible {
 	font-family: var(--font-mono);
 	color: var(--fg-1);
 }
+.sw-platform-methods {
+	display: flex;
+	flex-direction: column;
+	gap: 7px;
+	padding-top: 12px;
+	border-top: 1px dashed var(--ink-3);
+	margin-top: 4px;
+}
 .sw-platform-caps {
 	display: flex;
 	flex-wrap: wrap;
-	justify-content: flex-end;
 	gap: 5px;
-	max-width: 320px;
 }
 .sw-platform-caps code {
 	font-family: var(--font-mono);

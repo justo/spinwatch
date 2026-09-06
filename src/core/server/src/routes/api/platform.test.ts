@@ -10,7 +10,9 @@ const KEY = '1-supersecretkey';
 
 const ACCEPTED: ProbePlatformVerdict = { ok: true, code: 'ok', message: 'connected and authenticated' };
 
-function makeApp(opts: { probe?: 'ok' | 'failing' | 'none'; verdict?: ProbePlatformVerdict | Error } = {}) {
+function makeApp(
+	opts: { probe?: 'ok' | 'failing' | 'none'; verdict?: ProbePlatformVerdict | Error; probeInfo?: object | Error } = {},
+) {
 	const db = openMemoryDb();
 	const pushes: ProbePlatformCredential[] = [];
 	const validated: ProbePlatformCredential[] = [];
@@ -22,6 +24,10 @@ function makeApp(opts: { probe?: 'ok' | 'failing' | 'none'; verdict?: ProbePlatf
 					putPlatformCredential: async (cred: ProbePlatformCredential) => {
 						if (opts.probe === 'failing') throw new Error('probe /platform/credential: status 503');
 						pushes.push(cred);
+					},
+					info: async () => {
+						if (opts.probeInfo instanceof Error) throw opts.probeInfo;
+						return { platform: opts.probeInfo };
 					},
 					validatePlatformCredential: async (cred: ProbePlatformCredential) => {
 						validated.push(cred);
@@ -303,5 +309,35 @@ describe('a PUT is validated against the NAS before it is stored (#243)', () => 
 			expect((await app.fetch(put(VALID))).status).toBe(200);
 			expect(getPlatformCredential(db)).toMatchObject({ apiKey: KEY });
 		}
+	});
+});
+
+describe('GET /platform reads the probe, not the poll loop stamp (#243)', () => {
+	test('a save is reflected immediately, without waiting for the next tick', async () => {
+		const { app, db } = makeApp({ probeInfo: { state: 'connected', key_configured: true, capabilities: [] } });
+		// What the loop stamped before the save: no key, because there was none.
+		upsertConfig(db, {
+			probe_platform: JSON.stringify({ state: 'disabled', key_configured: false, capabilities: [] }),
+		});
+
+		await app.fetch(put(VALID));
+		const status = (await (await app.fetch(new Request('http://x/api/platform'))).json()) as {
+			probe: { state: string } | null;
+		};
+
+		expect(status.probe?.state).toBe('connected');
+	});
+
+	test('falls back to the stamp when the probe cannot answer', async () => {
+		const { app, db } = makeApp({ probeInfo: new Error('probe /info: status 503') });
+		upsertConfig(db, {
+			probe_platform: JSON.stringify({ state: 'connected', key_configured: true, capabilities: ['disk.query'] }),
+		});
+
+		const status = (await (await app.fetch(new Request('http://x/api/platform'))).json()) as {
+			probe: { state: string } | null;
+		};
+
+		expect(status.probe?.state).toBe('connected');
 	});
 });
