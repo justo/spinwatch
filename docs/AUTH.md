@@ -19,9 +19,11 @@ in two steps:
 
 1. **Create the admin account** — username and password. Nothing else is
    reachable until this exists.
-2. **Connect to TrueNAS** — paste an API key scoped to `READONLY_ADMIN`. Without
-   it SpinWatch cannot discover drives, so this is required rather than optional.
-   The page walks through creating the group, privilege, user and key.
+2. **Connect to TrueNAS** — paste an API key. Without it SpinWatch cannot
+   discover drives, so this is required rather than optional. The page walks
+   through creating one, either scoped to `READONLY_ADMIN` (recommended: Add
+   User grants that role directly, so it is a user and a key) or for your own
+   admin account. A full-admin key is accepted, with an advisory.
 
 **Whoever reaches the app first claims it.** There is no invite, no token in the
 logs, no time limit. This is the same model as Grafana or Portainer on first
