@@ -1389,9 +1389,36 @@ a:focus-visible {
 	line-height: 1.5;
 	color: var(--fg-2);
 }
-.sw-setup-hardening {
-	border-top: 1px dashed var(--ink-3);
-	padding-top: 10px;
+.sw-tabs {
+	display: flex;
+	gap: 2px;
+	padding: 2px;
+	background: var(--ink-2);
+	border-radius: var(--r-sm);
+	align-self: flex-start;
+}
+.sw-tab {
+	font: inherit;
+	font-size: 11px;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--fg-3);
+	background: transparent;
+	border: 0;
+	border-radius: calc(var(--r-sm) - 1px);
+	padding: 5px 12px;
+	cursor: pointer;
+}
+.sw-tab:not(.sw-tab--on):hover {
+	color: var(--fg-1);
+}
+.sw-tab--on {
+	color: var(--ink-0);
+	background: var(--accent);
+}
+.sw-tab:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
 }
 .sw-setup-actions {
 	display: flex;

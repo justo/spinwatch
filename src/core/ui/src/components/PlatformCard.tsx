@@ -135,12 +135,6 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 
 	return (
 		<Card title="TrueNAS Platform">
-			<p className="sw-key-intro">
-				SpinWatch reads drive, pool and app configuration from TrueNAS' middleware API using an API key scoped to{' '}
-				<code>READONLY_ADMIN</code> — a role that cannot write anything, and can be revoked or expired without touching
-				its user's own login.
-			</p>
-
 			{privilege && <PrivilegeAdvisory privilege={privilege} />}
 
 			<div className="sw-set-row">
@@ -251,8 +245,10 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 				</div>
 
 				<div className="sw-platform-actions">
+					{/* The save connects, authenticates and checks the key's roles before
+					    storing anything (#243), so the label says what it does. */}
 					<Button variant="primary" onClick={save} disabled={!canSave}>
-						{busy ? 'Saving…' : status?.credential ? 'Replace key' : 'Save key'}
+						{busy ? 'Testing…' : status?.credential ? 'Replace and test' : 'Save and test'}
 					</Button>
 					{notice && <span className={`sw-set-status sw-set-status--${notice.tone}`}>{notice.text}</span>}
 					{error && <span className="sw-set-status sw-set-status--alert">{error}</span>}

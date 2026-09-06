@@ -83,11 +83,14 @@ describe('step 2 — connecting to TrueNAS', () => {
 		expect((button as HTMLButtonElement).disabled).toBe(true);
 	});
 
-	test('the scoped-key recipe is offered, not imposed', async () => {
+	test('the personal-key path is the default, and the scoped one is a tab away', async () => {
 		render(<ConnectPlatform onDone={vi.fn()} />);
+		expect(await screen.findByRole('tab', { name: 'Personal key' })).toHaveAttribute('aria-selected', 'true');
 		expect(screen.queryByText(/Credentials → Privileges/)).toBeNull();
-		fireEvent.click(await screen.findByRole('button', { name: /How do I scope one\?/ }));
+
+		fireEvent.click(screen.getByRole('tab', { name: 'Read-only key' }));
 		expect(await screen.findByText(/Credentials → Privileges/)).toBeInTheDocument();
+		expect(screen.queryByText(/the top-right user menu/)).toBeNull();
 	});
 
 	test('a stored key unlocks the finish button', async () => {

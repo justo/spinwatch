@@ -80,7 +80,7 @@ describe('saving a key', () => {
 		await screen.findByText('No credential');
 
 		fill({ host: 'mynas', user: 'admin', key: '1-secret' });
-		fireEvent.click(screen.getByText('Save key'));
+		fireEvent.click(screen.getByText('Save and test'));
 
 		await waitFor(() =>
 			expect(savePlatformCredential).toHaveBeenCalledWith({
@@ -106,11 +106,11 @@ describe('saving a key', () => {
 		render(<PlatformCard />);
 		await screen.findByText('No credential');
 
-		expect(screen.getByText('Save key')).toBeDisabled();
+		expect(screen.getByText('Save and test')).toBeDisabled();
 		fill({ user: 'admin' });
-		expect(screen.getByText('Save key')).toBeDisabled();
+		expect(screen.getByText('Save and test')).toBeDisabled();
 		fill({ key: '1-secret' });
-		expect(screen.getByText('Save key')).toBeEnabled();
+		expect(screen.getByText('Save and test')).toBeEnabled();
 	});
 
 	test('a probe that did not take the key still reports the save as done', async () => {
@@ -124,7 +124,7 @@ describe('saving a key', () => {
 		await screen.findByText('No credential');
 
 		fill({ user: 'admin', key: '1-secret' });
-		fireEvent.click(screen.getByText('Save key'));
+		fireEvent.click(screen.getByText('Save and test'));
 
 		// The poll loop replays it, so "not delivered" must not read as "not saved".
 		expect(await screen.findByText(/Key saved\./)).toBeInTheDocument();
@@ -137,7 +137,7 @@ describe('saving a key', () => {
 		await screen.findByText('No credential');
 
 		fill({ user: 'admin', key: '1-secret' });
-		fireEvent.click(screen.getByText('Save key'));
+		fireEvent.click(screen.getByText('Save and test'));
 
 		expect(await screen.findByText('username is required')).toBeInTheDocument();
 	});
@@ -166,7 +166,7 @@ describe('an already-configured credential', () => {
 
 	test('offers to replace rather than to save', async () => {
 		render(<PlatformCard />);
-		expect(await screen.findByText('Replace key')).toBeInTheDocument();
+		expect(await screen.findByText('Replace and test')).toBeInTheDocument();
 	});
 
 	test('lists the methods the NAS was observed to support', async () => {
@@ -215,7 +215,7 @@ describe('privilege advisory (#243)', () => {
 		});
 		render(<PlatformCard />);
 		fill({ host: 'mynas', user: 'root', key: '1-rootkey' });
-		fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Save and test' }));
 
 		expect(await screen.findByRole('note')).toHaveTextContent(/write to your NAS/);
 	});

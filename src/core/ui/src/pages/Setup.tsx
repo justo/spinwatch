@@ -51,10 +51,7 @@ export function CreateAdmin() {
 			<form className="sw-login-card sw-setup-card" onSubmit={onSubmit}>
 				<Brand caption="first run · step 1 of 2" />
 
-				<p className="sw-setup-lede">
-					Create the administrator account for this SpinWatch. Whoever reaches this page first claims the instance, so
-					do it now rather than later.
-				</p>
+				<p className="sw-setup-lede">Create the administrator account for this instance.</p>
 
 				<label className="sw-login-field">
 					<span className="eyebrow">Username</span>
@@ -102,7 +99,7 @@ export function CreateAdmin() {
 
 				<p className="sw-setup-note">
 					There is no email reset. If you lose this password, set <code>AUTH_RESET=1</code> on the container and restart
-					it — that returns the app to this page and clears the TrueNAS key with it.
+					it.
 				</p>
 
 				<button className="sw-btn sw-btn--primary" type="submit" disabled={busy}>
@@ -117,7 +114,7 @@ export function CreateAdmin() {
 // entering the key, its validation errors and the connection state are the same
 // job in both places.
 export function ConnectPlatform({ onDone }: { onDone: () => void }) {
-	const [showHardening, setShowHardening] = useState(false);
+	const [scoped, setScoped] = useState(false);
 	const [configured, setConfigured] = useState(false);
 
 	return (
@@ -126,42 +123,43 @@ export function ConnectPlatform({ onDone }: { onDone: () => void }) {
 				<Brand caption="first run · step 2 of 2" />
 
 				<p className="sw-setup-lede">
-					SpinWatch reads your drives, pools and apps from TrueNAS' middleware API. It needs an API key to do that —
-					without one there is nothing to show.
+					SpinWatch reads your drives, pools and apps from TrueNAS' middleware API, so it needs an API key.
 				</p>
 
 				<div className="sw-setup-steps">
-					<div className="sw-set-label">Creating a key in TrueNAS</div>
-					<ol>
-						<li>
-							Open <strong>API Keys</strong> — under Credentials in the sidebar on 25.10, and in the top-right user menu
-							on some releases.
-						</li>
-						<li>Add a key, name it something you will recognise, and set an expiry if you want one.</li>
-						<li>Copy it — TrueNAS shows the secret once — and paste it below.</li>
-					</ol>
 					<p className="sw-setup-note">
-						A key for your admin user works and SpinWatch will accept it. A key scoped to <code>READONLY_ADMIN</code> is
-						better: it cannot write anything, and an exported SpinWatch database contains this key, so a read-only one
-						limits what that file is worth.{' '}
-						<button type="button" className="sw-linkish" onClick={() => setShowHardening(v => !v)}>
-							{showHardening ? 'Hide' : 'How do I scope one?'}
-						</button>
+						A key for your own admin user takes one step and can write to your NAS. A scoped key takes four and cannot
+						write anything — an exported SpinWatch database contains this key, so read-only limits what that file is
+						worth.
 					</p>
-					{showHardening && (
-						<ol className="sw-setup-hardening">
+
+					<div className="sw-tabs" role="tablist" aria-label="Ways to create the key">
+						<KeyTab label="Personal key" selected={!scoped} onSelect={() => setScoped(false)} />
+						<KeyTab label="Read-only key" selected={scoped} onSelect={() => setScoped(true)} />
+					</div>
+
+					{scoped ? (
+						<ol role="tabpanel" aria-label="Read-only key">
 							<li>
-								<strong>Credentials → Groups</strong> — create a group, e.g. <code>spinwatch</code>.
+								<strong>Credentials → Groups</strong> — add <code>spinwatch</code>.
 							</li>
 							<li>
-								<strong>Credentials → Privileges</strong> — create a privilege granting the <code>READONLY_ADMIN</code>{' '}
-								role to that group.
+								<strong>Credentials → Privileges</strong> — grant <code>READONLY_ADMIN</code> to that group.
 							</li>
 							<li>
-								<strong>Credentials → Users</strong> — create a user in that group, with its password disabled and no
-								shell.
+								<strong>Credentials → Users</strong> — add a user to it, password disabled, no shell.
 							</li>
-							<li>Create the API key for that user instead, and enter that user's name below.</li>
+							<li>
+								<strong>API Keys</strong> — add a key for that user. Paste it below with that username.
+							</li>
+						</ol>
+					) : (
+						<ol role="tabpanel" aria-label="Personal key">
+							<li>
+								Open <strong>API Keys</strong> — under Credentials on 25.10, or the top-right user menu.
+							</li>
+							<li>Add a key and copy it; TrueNAS shows the secret once.</li>
+							<li>Paste it below with your own username.</li>
 						</ol>
 					)}
 				</div>
@@ -173,9 +171,22 @@ export function ConnectPlatform({ onDone }: { onDone: () => void }) {
 						Continue
 					</Button>
 					{!configured && <span className="sw-set-help">Save a key above to continue.</span>}
-					{configured && <span className="sw-set-help">Checked when you continue.</span>}
 				</div>
 			</div>
 		</div>
+	);
+}
+
+function KeyTab({ label, selected, onSelect }: { label: string; selected: boolean; onSelect: () => void }) {
+	return (
+		<button
+			type="button"
+			role="tab"
+			aria-selected={selected}
+			className={`sw-tab${selected ? ' sw-tab--on' : ''}`}
+			onClick={onSelect}
+		>
+			{label}
+		</button>
 	);
 }
