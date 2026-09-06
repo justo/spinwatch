@@ -139,27 +139,37 @@ export function ConnectPlatform({ onDone }: { onDone: () => void }) {
 					</div>
 
 					{scoped ? (
-						<ol role="tabpanel" aria-label="Read-only key">
-							<li>
-								<strong>Credentials → Groups → Add</strong> — name it <code>spinwatch</code>.
-							</li>
-							<li>
-								<strong>Credentials → Groups → Privileges → Add</strong> — set <strong>Roles</strong> to{' '}
-								<strong>Readonly Admin</strong> and pick that group under <strong>Local Groups</strong>.
-							</li>
-							<li>
-								<strong>Credentials → Users → Add</strong> — add a user to that group, untick{' '}
-								<strong>SMB Access</strong>, tick <strong>Disable Password</strong>.
-							</li>
-							<li>Grant that user API access, add a key for it, and paste it below with that username.</li>
-						</ol>
+						<>
+							<ol role="tabpanel" aria-label="Read-only key">
+								<li>
+									<strong>Credentials → Groups → Add</strong> — name it <code>spinwatch</code>.
+								</li>
+								<li>
+									<strong>Credentials → Groups → Privileges → Add</strong> — set <strong>Roles</strong> to{' '}
+									<strong>Readonly Admin</strong> and pick that group under <strong>Local Groups</strong>.
+								</li>
+								<li>
+									<strong>Credentials → Users → Add</strong> — add a user to that group, untick{' '}
+									<strong>SMB Access</strong>, tick <strong>Disable Password</strong>.
+								</li>
+								<li>
+									Profile menu → <strong>My API Keys</strong> → <strong>Add</strong> — choose that user under{' '}
+									<strong>Username</strong>. Paste the key below with that username.
+								</li>
+							</ol>
+							<p className="sw-setup-note">
+								That dropdown only lists users with a privilege attached — if yours is missing, step 2 did not take.
+							</p>
+						</>
 					) : (
 						<ol role="tabpanel" aria-label="Personal key">
 							<li>
-								Top-right user menu → <strong>My API Keys</strong> → <strong>Add</strong>.
+								Profile menu → <strong>My API Keys</strong> → <strong>Add</strong>.
 							</li>
-							<li>Copy the key; TrueNAS shows the secret once.</li>
-							<li>Paste it below with your own username.</li>
+							<li>
+								Name it and leave <strong>Username</strong> as your own.
+							</li>
+							<li>Copy the key — TrueNAS shows the secret once — and paste it below.</li>
 						</ol>
 					)}
 				</div>

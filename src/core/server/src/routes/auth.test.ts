@@ -28,6 +28,19 @@ const CREDS = { AUTH_USERNAME: 'admin', AUTH_PASSWORD: 'hunter22', AUTH_SECRET: 
 function req(path: string, init?: RequestInit) {
 	return new Request(`http://localhost${path}`, init);
 }
+// Response.json() is `unknown`, and `task server:build` typechecks this file —
+// so every body read goes through one of these rather than a cast per call site.
+type StatusBody = { setup_required: boolean; authenticated: boolean; user: string | null };
+
+async function statusOf(app: Hono, cookie?: string): Promise<StatusBody> {
+	const res = await app.fetch(req('/api/auth/status', cookie ? { headers: { cookie } } : undefined));
+	return (await res.json()) as StatusBody;
+}
+
+async function errorOf(res: Response): Promise<string> {
+	return ((await res.json()) as { error?: string }).error ?? '';
+}
+
 function jsonPost(path: string, body: unknown, headers: Record<string, string> = {}) {
 	return req(path, {
 		method: 'POST',
@@ -40,8 +53,7 @@ describe('before the instance is claimed (#243)', () => {
 	test('every protected route is closed and status says setup is required', async () => {
 		const app = await makeApp({});
 		expect((await app.fetch(req('/api/secret'))).status).toBe(401);
-		const status = await (await app.fetch(req('/api/auth/status'))).json();
-		expect(status).toEqual({ setup_required: true, authenticated: false, user: null });
+		expect(await statusOf(app)).toEqual({ setup_required: true, authenticated: false, user: null });
 	});
 
 	test('an API token does not get in ahead of the operator', async () => {
@@ -79,7 +91,7 @@ describe('before the instance is claimed (#243)', () => {
 		const app = await makeApp({});
 		const res = await app.fetch(jsonPost('/api/setup/account', { username: 'admin', password: 'short' }));
 		expect(res.status).toBe(400);
-		expect((await res.json()).error).toContain('8 characters');
+		expect(await errorOf(res)).toContain('8 characters');
 	});
 
 	test('repeated bad setup attempts are rate limited', async () => {
@@ -93,8 +105,7 @@ describe('before the instance is claimed (#243)', () => {
 describe('the environment seeds the account, it does not configure it', () => {
 	test('AUTH_USERNAME + AUTH_PASSWORD create the account on first boot', async () => {
 		const app = await makeApp(CREDS);
-		const status = await (await app.fetch(req('/api/auth/status'))).json();
-		expect(status.setup_required).toBe(false);
+		expect((await statusOf(app)).setup_required).toBe(false);
 		expect((await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'hunter22' }))).status).toBe(
 			200,
 		);
@@ -117,8 +128,7 @@ describe('the environment seeds the account, it does not configure it', () => {
 
 	test('a seed too short to be a password leaves setup reachable rather than crashing the boot', async () => {
 		const app = await makeApp({ AUTH_USERNAME: 'admin', AUTH_PASSWORD: 'no' });
-		const status = await (await app.fetch(req('/api/auth/status'))).json();
-		expect(status.setup_required).toBe(true);
+		expect((await statusOf(app)).setup_required).toBe(true);
 	});
 });
 
@@ -131,9 +141,8 @@ describe('auth enabled', () => {
 
 	test('status endpoint stays public', async () => {
 		const app = await makeApp(CREDS);
-		const res = await app.fetch(req('/api/auth/status'));
-		expect(res.status).toBe(200);
-		expect(await res.json()).toEqual({ setup_required: false, authenticated: false, user: null });
+		expect((await app.fetch(req('/api/auth/status'))).status).toBe(200);
+		expect(await statusOf(app)).toEqual({ setup_required: false, authenticated: false, user: null });
 	});
 
 	test('bad credentials are rejected', async () => {
@@ -154,8 +163,7 @@ describe('auth enabled', () => {
 		const res = await app.fetch(req('/api/secret', { headers: { cookie: sessionCookie } }));
 		expect(res.status).toBe(200);
 
-		const status = await (await app.fetch(req('/api/auth/status', { headers: { cookie: sessionCookie } }))).json();
-		expect(status).toEqual({ setup_required: false, authenticated: true, user: 'admin' });
+		expect(await statusOf(app, sessionCookie)).toEqual({ setup_required: false, authenticated: true, user: 'admin' });
 	});
 
 	test('a tampered cookie is rejected', async () => {

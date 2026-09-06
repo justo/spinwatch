@@ -86,11 +86,13 @@ describe('step 2 — connecting to TrueNAS', () => {
 	test('the personal-key path is the default, and the scoped one is a tab away', async () => {
 		render(<ConnectPlatform onDone={vi.fn()} />);
 		expect(await screen.findByRole('tab', { name: 'Personal key' })).toHaveAttribute('aria-selected', 'true');
-		expect(screen.queryByText(/Readonly Admin/)).toBeNull();
+		expect(screen.getByRole('tabpanel', { name: 'Personal key' })).toBeInTheDocument();
+		expect(screen.queryByRole('tabpanel', { name: 'Read-only key' })).toBeNull();
 
 		fireEvent.click(screen.getByRole('tab', { name: 'Read-only key' }));
-		expect(await screen.findByText(/Readonly Admin/)).toBeInTheDocument();
-		expect(screen.queryByText(/My API Keys/)).toBeNull();
+		expect(await screen.findByRole('tabpanel', { name: 'Read-only key' })).toBeInTheDocument();
+		expect(screen.queryByRole('tabpanel', { name: 'Personal key' })).toBeNull();
+		expect(screen.getByText(/Readonly Admin/)).toBeInTheDocument();
 	});
 
 	test('a stored key unlocks the finish button', async () => {
