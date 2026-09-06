@@ -710,6 +710,26 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 27,
+		name: 'admin_account (issue #243)',
+		// The admin account is the DB's now, not the environment's: auth is
+		// mandatory, and AUTH_USERNAME/AUTH_PASSWORD are first-boot seeds that
+		// create this row. Its own table rather than a row in `auth_state`,
+		// because a password hash is not a key/value scrap and the setup flow
+		// needs to ask a single question of it: does one exist yet?
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS admin_account (
+          id            INTEGER PRIMARY KEY CHECK (id = 1),
+          username      TEXT    NOT NULL,
+          password_hash TEXT    NOT NULL,
+          created_at    INTEGER NOT NULL DEFAULT (unixepoch()),
+          updated_at    INTEGER NOT NULL DEFAULT (unixepoch())
+        )
+      `);
+		},
+	},
 ];
 
 // backfillIdentities maps pre-existing attribution rows onto identity rows.

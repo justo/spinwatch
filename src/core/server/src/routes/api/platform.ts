@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
-import type { ProbeClient, ProbePlatformCredential } from '../../poller/probe-client';
+import type { ProbeClient, ProbePlatformCredential, ProbePlatformVerdict } from '../../poller/probe-client';
 import { getPlatformStatus } from '../../db/queries/platform';
 import {
 	savePlatformCredential,
@@ -11,7 +11,8 @@ import {
 
 // The TrueNAS platform credential (#242), behind the auth middleware. PUT
 // accepts a key, GET returns everything about it except the key, and no route
-// returns it. Connect-and-probe-the-roles validation is #243.
+// returns it. A PUT is validated against the live NAS before it is stored
+// (#243) — see the `src/routes/api/platform.ts` row in src/core/server/CLAUDE.md.
 export function platformRoutes(db: Database, probe?: ProbeClient | null) {
 	const app = new Hono();
 
@@ -29,6 +30,18 @@ export function platformRoutes(db: Database, probe?: ProbeClient | null) {
 			body = await c.req.json();
 		} catch {
 			return c.json({ error: 'invalid request body' }, 400);
+		}
+
+		const candidate: ProbePlatformCredential = {
+			host: (body.host ?? '').trim(),
+			username: (body.username ?? '').trim(),
+			api_key: body.api_key ?? '',
+			tls_skip_verify: body.tls_skip_verify ?? true,
+			auth_mechanism: body.auth_mechanism ?? 'auto',
+		};
+		const verdict = await validate(probe, candidate);
+		if (verdict && !verdict.ok) {
+			return c.json({ error: verdict.message, code: verdict.code, privilege: verdict.privilege }, 400);
 		}
 
 		let credential;
@@ -49,7 +62,7 @@ export function platformRoutes(db: Database, probe?: ProbeClient | null) {
 		// probe that is down right now picks it up on its own. `delivered` is what
 		// separates "working now" from "will be working shortly" in the UI.
 		const delivery = await deliver(db, probe);
-		return c.json({ ok: true, credential, ...delivery });
+		return c.json({ ok: true, credential, privilege: verdict?.privilege, ...delivery });
 	});
 
 	// Forgetting has to reach the probe too: dropping only core's copy would
@@ -65,6 +78,20 @@ export function platformRoutes(db: Database, probe?: ProbeClient | null) {
 }
 
 type Delivery = { delivered: boolean; probe_error?: string };
+
+// Null when there is nothing to validate against. Storing unvalidated beats
+// refusing a key the operator would then have no way to enter.
+async function validate(
+	probe: ProbeClient | null | undefined,
+	candidate: ProbePlatformCredential,
+): Promise<ProbePlatformVerdict | null> {
+	if (!probe) return null;
+	try {
+		return await probe.validatePlatformCredential(candidate);
+	} catch {
+		return null;
+	}
+}
 
 async function deliver(db: Database, probe?: ProbeClient | null): Promise<Delivery> {
 	if (!probe) return { delivered: false, probe_error: 'no probe is configured' };

@@ -112,7 +112,7 @@ func main() {
 	})
 	srv.SetPreflight(report)
 	srv.SetPlacement(placements.Facts)
-	srv.SetPlatform(middleware.Status, middleware.SetCredential)
+	srv.SetPlatform(middleware.Status, middleware.SetCredential, middleware.Validate)
 
 	if err := srv.ListenAndServe(ctx, envOr("SOCKET_PATH", "/run/spinwatch/probe.sock")); err != nil {
 		log.Error("server error", "err", err)

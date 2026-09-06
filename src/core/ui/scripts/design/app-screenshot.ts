@@ -14,6 +14,8 @@
 //                  at several widths can share one output directory
 //   SW_SHOT_HEIGHT viewport height (default 1024)
 //   SW_SHOT_FULL   1 to capture the full scroll height rather than the viewport
+//   SW_LOGIN       "user:password" to sign in first (auth is mandatory — #243);
+//                  defaults to the demo account seed-demo.ts creates
 import { chromium } from 'playwright';
 import { existsSync, readdirSync, mkdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
@@ -58,6 +60,24 @@ const browser = await chromium.launch({ executablePath: resolveBrowser() });
 // SW_SHOT_SCALE=2 when a detail genuinely needs the extra pixels.
 const SCALE = Number(process.env.SW_SHOT_SCALE ?? 1) || 1;
 const page = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT }, deviceScaleFactor: SCALE });
+
+// Auth is mandatory (#243), so every other route needs a session first. The
+// fetch runs *in the page*: page.request cannot parse the Set-Cookie it gets
+// back from a relative URL. A failure is not fatal — login is a valid target.
+const [user, password] = (process.env.SW_LOGIN ?? 'admin:spinwatch').split(':');
+await page.goto(APP_URL, { waitUntil: 'domcontentloaded' });
+const signedIn = await page.evaluate(
+	async ([username, pass]) =>
+		(
+			await fetch('/api/auth/login', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ username, password: pass }),
+			})
+		).status,
+	[user, password],
+);
+if (signedIn !== 200) console.warn(`sign-in returned ${signedIn} — shooting whatever the app serves unauthenticated`);
 
 const written: string[] = [];
 for (const route of routes) {

@@ -8,6 +8,7 @@ import {
 	clearSessionCookie,
 	authenticate,
 	createLoginRateLimiter,
+	setupRequired,
 } from '../auth';
 
 // Rate-limit key: the client's socket address. The web port is exposed
@@ -27,16 +28,15 @@ export function authRoutes(cfg: AuthConfig) {
 	const app = new Hono();
 	const loginLimiter = createLoginRateLimiter();
 
-	// Whether auth is on and whether this request is already authenticated.
-	// The frontend calls this on load to decide between the login page and app.
+	// What the frontend loads first: setup, login, or the app.
 	app.get('/status', async c => {
-		if (!cfg.enabled) return c.json({ enabled: false, authenticated: true, user: null });
+		if (setupRequired(cfg)) return c.json({ setup_required: true, authenticated: false, user: null });
 		const user = await authenticate(c, cfg);
-		return c.json({ enabled: true, authenticated: Boolean(user), user });
+		return c.json({ setup_required: false, authenticated: Boolean(user), user });
 	});
 
 	app.post('/login', async c => {
-		if (!cfg.enabled) return c.json({ ok: true, user: null });
+		if (setupRequired(cfg)) return c.json({ error: 'this instance has no admin account yet' }, 409);
 
 		const key = clientKey(c);
 		const gate = loginLimiter.check(key);

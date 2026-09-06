@@ -1,24 +1,46 @@
 import { describe, test, expect } from 'bun:test';
 import { Hono } from 'hono';
 import { initAuth, authMiddleware } from '../auth';
+import { bootstrapAdminAccount } from '../auth/bootstrap';
+import { openMemoryDb } from '../db';
+import { getAdminAccount } from '../db/queries/adminAccount';
 import { authRoutes } from './auth';
+import { setupRoutes } from './setup';
 
-// Builds a web app wired exactly like index.ts: public auth routes, then the
-// guard, then a protected sample route.
+const quiet = { log: () => {}, warn: () => {} };
+
+// Builds a web app wired exactly like index.ts: the boot-time seed, public auth
+// and setup routes, then the guard, then a protected sample route.
 async function makeApp(env: Record<string, string | undefined>) {
-	const cfg = await initAuth(env as NodeJS.ProcessEnv);
+	const db = openMemoryDb();
+	await bootstrapAdminAccount(db, env as NodeJS.ProcessEnv, quiet);
+	const cfg = await initAuth(env as NodeJS.ProcessEnv, { loadAccount: () => getAdminAccount(db) });
 	const app = new Hono();
 	app.route('/api/auth', authRoutes(cfg));
+	app.route('/api/setup', setupRoutes(db, cfg));
 	app.use('/api/*', authMiddleware(cfg));
 	app.get('/api/secret', c => c.json({ ok: true }));
 	return app;
 }
 
-const CREDS = { AUTH_USERNAME: 'admin', AUTH_PASSWORD: 'hunter2', AUTH_SECRET: 'test-secret' };
+const CREDS = { AUTH_USERNAME: 'admin', AUTH_PASSWORD: 'hunter22', AUTH_SECRET: 'test-secret' };
 
 function req(path: string, init?: RequestInit) {
 	return new Request(`http://localhost${path}`, init);
 }
+// Response.json() is `unknown`, and `task server:build` typechecks this file —
+// so every body read goes through one of these rather than a cast per call site.
+type StatusBody = { setup_required: boolean; authenticated: boolean; user: string | null };
+
+async function statusOf(app: Hono, cookie?: string): Promise<StatusBody> {
+	const res = await app.fetch(req('/api/auth/status', cookie ? { headers: { cookie } } : undefined));
+	return (await res.json()) as StatusBody;
+}
+
+async function errorOf(res: Response): Promise<string> {
+	return ((await res.json()) as { error?: string }).error ?? '';
+}
+
 function jsonPost(path: string, body: unknown, headers: Record<string, string> = {}) {
 	return req(path, {
 		method: 'POST',
@@ -27,12 +49,86 @@ function jsonPost(path: string, body: unknown, headers: Record<string, string> =
 	});
 }
 
-describe('auth disabled (no credentials)', () => {
-	test('protected routes are open and status reports authenticated', async () => {
+describe('before the instance is claimed (#243)', () => {
+	test('every protected route is closed and status says setup is required', async () => {
 		const app = await makeApp({});
-		expect((await app.fetch(req('/api/secret'))).status).toBe(200);
-		const status = await (await app.fetch(req('/api/auth/status'))).json();
-		expect(status).toEqual({ enabled: false, authenticated: true, user: null });
+		expect((await app.fetch(req('/api/secret'))).status).toBe(401);
+		expect(await statusOf(app)).toEqual({ setup_required: true, authenticated: false, user: null });
+	});
+
+	test('an API token does not get in ahead of the operator', async () => {
+		const app = await makeApp({ API_TOKEN: 'dev-token-xyz', AUTH_SECRET: 'test-secret' });
+		const res = await app.fetch(req('/api/secret', { headers: { authorization: 'Bearer dev-token-xyz' } }));
+		expect(res.status).toBe(401);
+	});
+
+	test('login has nothing to check against', async () => {
+		const app = await makeApp({});
+		const res = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'hunter22' }));
+		expect(res.status).toBe(409);
+	});
+
+	test('setup creates the account and signs the operator straight in', async () => {
+		const app = await makeApp({});
+		const res = await app.fetch(jsonPost('/api/setup/account', { username: 'admin', password: 'hunter22' }));
+		expect(res.status).toBe(201);
+		const cookie = res.headers.get('set-cookie')!.split(';')[0]!;
+		expect((await app.fetch(req('/api/secret', { headers: { cookie } }))).status).toBe(200);
+	});
+
+	test('setup closes once an account exists, so it is not an account-reset endpoint', async () => {
+		const app = await makeApp({});
+		expect((await app.fetch(jsonPost('/api/setup/account', { username: 'admin', password: 'hunter22' }))).status).toBe(
+			201,
+		);
+		const second = await app.fetch(jsonPost('/api/setup/account', { username: 'mallory', password: 'hunter22' }));
+		expect(second.status).toBe(409);
+		const login = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'hunter22' }));
+		expect(login.status).toBe(200);
+	});
+
+	test('a short password is refused with the reason', async () => {
+		const app = await makeApp({});
+		const res = await app.fetch(jsonPost('/api/setup/account', { username: 'admin', password: 'short' }));
+		expect(res.status).toBe(400);
+		expect(await errorOf(res)).toContain('8 characters');
+	});
+
+	test('repeated bad setup attempts are rate limited', async () => {
+		const app = await makeApp({});
+		const bad = () => app.fetch(jsonPost('/api/setup/account', { username: '', password: 'hunter22' }));
+		for (let i = 0; i < 5; i++) expect((await bad()).status).toBe(400);
+		expect((await bad()).status).toBe(429);
+	});
+});
+
+describe('the environment seeds the account, it does not configure it', () => {
+	test('AUTH_USERNAME + AUTH_PASSWORD create the account on first boot', async () => {
+		const app = await makeApp(CREDS);
+		expect((await statusOf(app)).setup_required).toBe(false);
+		expect((await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'hunter22' }))).status).toBe(
+			200,
+		);
+	});
+
+	test('a later change to the seed does nothing — the database is the source of truth', async () => {
+		const db = openMemoryDb();
+		await bootstrapAdminAccount(db, CREDS as NodeJS.ProcessEnv, quiet);
+		await bootstrapAdminAccount(db, { ...CREDS, AUTH_USERNAME: 'someone-else' } as NodeJS.ProcessEnv, quiet);
+		expect(getAdminAccount(db)?.username).toBe('admin');
+	});
+
+	test('AUTH_RESET clears the account and returns the instance to setup', async () => {
+		const db = openMemoryDb();
+		await bootstrapAdminAccount(db, CREDS as NodeJS.ProcessEnv, quiet);
+		// The seed is still set, so a reset that only deleted would be undone by it.
+		await bootstrapAdminAccount(db, { ...CREDS, AUTH_RESET: '1', AUTH_USERNAME: '' } as NodeJS.ProcessEnv, quiet);
+		expect(getAdminAccount(db)).toBeNull();
+	});
+
+	test('a seed too short to be a password leaves setup reachable rather than crashing the boot', async () => {
+		const app = await makeApp({ AUTH_USERNAME: 'admin', AUTH_PASSWORD: 'no' });
+		expect((await statusOf(app)).setup_required).toBe(true);
 	});
 });
 
@@ -45,9 +141,8 @@ describe('auth enabled', () => {
 
 	test('status endpoint stays public', async () => {
 		const app = await makeApp(CREDS);
-		const res = await app.fetch(req('/api/auth/status'));
-		expect(res.status).toBe(200);
-		expect(await res.json()).toEqual({ enabled: true, authenticated: false, user: null });
+		expect((await app.fetch(req('/api/auth/status'))).status).toBe(200);
+		expect(await statusOf(app)).toEqual({ setup_required: false, authenticated: false, user: null });
 	});
 
 	test('bad credentials are rejected', async () => {
@@ -58,7 +153,7 @@ describe('auth enabled', () => {
 
 	test('login sets a cookie that unlocks protected routes', async () => {
 		const app = await makeApp(CREDS);
-		const login = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'hunter2' }));
+		const login = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'hunter22' }));
 		expect(login.status).toBe(200);
 		const cookie = login.headers.get('set-cookie');
 		expect(cookie).toContain('sw_session=');
@@ -68,8 +163,7 @@ describe('auth enabled', () => {
 		const res = await app.fetch(req('/api/secret', { headers: { cookie: sessionCookie } }));
 		expect(res.status).toBe(200);
 
-		const status = await (await app.fetch(req('/api/auth/status', { headers: { cookie: sessionCookie } }))).json();
-		expect(status).toEqual({ enabled: true, authenticated: true, user: 'admin' });
+		expect(await statusOf(app, sessionCookie)).toEqual({ setup_required: false, authenticated: true, user: 'admin' });
 	});
 
 	test('a tampered cookie is rejected', async () => {
@@ -94,12 +188,29 @@ describe('auth enabled', () => {
 		expect(res.status).toBe(200);
 		expect(res.headers.get('set-cookie') ?? '').toContain('sw_session=');
 	});
+
+	test('a session naming an account that no longer exists is dead', async () => {
+		const db = openMemoryDb();
+		await bootstrapAdminAccount(db, CREDS as NodeJS.ProcessEnv, quiet);
+		const cfg = await initAuth(CREDS as NodeJS.ProcessEnv, { loadAccount: () => getAdminAccount(db) });
+		const app = new Hono();
+		app.route('/api/auth', authRoutes(cfg));
+		app.use('/api/*', authMiddleware(cfg));
+		app.get('/api/secret', c => c.json({ ok: true }));
+
+		const login = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'hunter22' }));
+		const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+		expect((await app.fetch(req('/api/secret', { headers: { cookie } }))).status).toBe(200);
+
+		await bootstrapAdminAccount(db, { AUTH_RESET: '1' } as NodeJS.ProcessEnv, quiet);
+		expect((await app.fetch(req('/api/secret', { headers: { cookie } }))).status).toBe(401);
+	});
 });
 
 describe('session lifetime', () => {
 	async function loginCookie(env: Record<string, string | undefined>) {
 		const app = await makeApp(env);
-		const res = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'hunter2' }));
+		const res = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'hunter22' }));
 		return res.headers.get('set-cookie')!;
 	}
 
@@ -135,14 +246,5 @@ describe('API token', () => {
 		const app = await makeApp(env);
 		const res = await app.fetch(req('/api/secret', { headers: { authorization: 'Bearer wrong' } }));
 		expect(res.status).toBe(401);
-	});
-
-	test('an API token alone (no username/password) enables auth', async () => {
-		const app = await makeApp({ API_TOKEN: 'dev-token-xyz', AUTH_SECRET: 'test-secret' });
-		expect((await app.fetch(req('/api/secret'))).status).toBe(401);
-		const ok = await app.fetch(req('/api/secret', { headers: { authorization: 'Bearer dev-token-xyz' } }));
-		expect(ok.status).toBe(200);
-		const status = await (await app.fetch(req('/api/auth/status'))).json();
-		expect(status).toEqual({ enabled: true, authenticated: false, user: null });
 	});
 });

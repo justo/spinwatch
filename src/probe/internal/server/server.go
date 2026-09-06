@@ -80,6 +80,7 @@ type Server struct {
 	placementFn   func() []placement.Fact
 	platformFn    func() platform.Status
 	setCredential func(platform.Config) error
+	validateCred  func(context.Context, platform.Config) platform.Verdict
 	zfsActivityFn func(pool string, from, to time.Time) []zfs.Activity
 	txgActivityFn func(pool string, from, to time.Time) []txg.Sample
 	journalFn     func(from, to time.Time) ([]journal.Entry, error)
@@ -145,9 +146,14 @@ func (s *Server) SetPlacement(facts func() []placement.Fact) {
 // SetPlatform attaches the middleware transport (#230). Optional: without one
 // the platform block is omitted entirely, which is not the same as a transport
 // reporting "disabled".
-func (s *Server) SetPlatform(status func() platform.Status, setCredential func(platform.Config) error) {
+func (s *Server) SetPlatform(
+	status func() platform.Status,
+	setCredential func(platform.Config) error,
+	validate func(context.Context, platform.Config) platform.Verdict,
+) {
 	s.platformFn = status
 	s.setCredential = setCredential
+	s.validateCred = validate
 }
 
 // SetPreflight attaches the startup report. One that is not OK puts the server
@@ -178,6 +184,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /sleep", s.gated(s.handleSleep))
 	mux.HandleFunc("POST /loglevel", s.handleLogLevel)
 	mux.HandleFunc("PUT /platform/credential", s.handlePlatformCredential)
+	mux.HandleFunc("POST /platform/credential/validate", s.handlePlatformValidate)
 	mux.HandleFunc("GET /health", s.handleHealth)
 	mux.HandleFunc("GET /info", s.handleInfo)
 	mux.HandleFunc("GET /metrics", s.handleMetrics)

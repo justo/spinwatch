@@ -91,9 +91,20 @@ async function maintenanceRequest(operation: string, path: string, init: Request
 }
 
 export type AuthStatus = {
-	enabled: boolean;
+	// True until the instance has an admin account. Auth is mandatory (#243), so
+	// this is the only state in which anything is reachable without a session.
+	setup_required: boolean;
 	authenticated: boolean;
 	user: string | null;
+};
+
+export const setup = {
+	createAccount: (username: string, password: string) =>
+		requestWithReason<{ ok: boolean; user: string }>('/api/setup/account', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ username, password }),
+		}),
 };
 
 export const auth = {

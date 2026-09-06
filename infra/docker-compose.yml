@@ -76,10 +76,13 @@ services:
       PORT: 3000
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_DIR: /var/log/spinwatch
-      # Access control (#31). With AUTH_USERNAME + AUTH_PASSWORD unset, the UI
-      # and API are OPEN. Set them to require login before exposing this port.
+      # Access control (#31, #243). Auth is always on: unset, the app opens on a
+      # setup page. These two are first-boot seeds that create the account for a
+      # deploy that never sees a browser; AUTH_RESET=1 deletes it (and the
+      # TrueNAS key) on the next boot, for a forgotten password.
       AUTH_USERNAME: ${AUTH_USERNAME:-}
       AUTH_PASSWORD: ${AUTH_PASSWORD:-}
+      AUTH_RESET: ${AUTH_RESET:-}
       # Optional: pin the cookie-signing secret (one is otherwise generated and
       # persisted in the DB, so logins already survive restarts/redeploys),
       # session lifetime in days (default 30), a static bearer token for
