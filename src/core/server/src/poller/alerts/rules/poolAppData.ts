@@ -8,6 +8,7 @@ import {
 	placementCopy,
 	readPlacementFacts,
 } from './placementFacts';
+import { systemDatasetPools } from './poolSystemDataset';
 import { probeIsRecording } from './probeUnreachable';
 
 // The behavioural half of #130: a pool hosting active app data (Docker
@@ -29,6 +30,11 @@ import { probeIsRecording } from './probeUnreachable';
 // no io_sessions rows. The configuration half deliberately is not — it needs no
 // sampler, so a default install gets the advisory. Both are suppressed on stale
 // probe contact.
+//
+// A pool hosting the system dataset is out of scope for this rule entirely
+// (#225): pool_system_dataset already says that pool cannot sleep, and naming a
+// container that is also busy on it would read as a second, competing remedy
+// for a pool where nothing else matters until the dataset moves.
 const WINDOW_SECONDS = 12 * 3600;
 const MIN_BUSY_SHARE = 0.8;
 
@@ -39,6 +45,7 @@ export const poolAppDataRule: AlertRule = {
 		// io_sessions covers every pool the sampler watches, including SSD app
 		// pools; scope to monitored (rotational) pools only.
 		const monitored = monitoredPools(ctx.db);
+		const systemDataset = systemDatasetPools(ctx);
 		const from = ctx.now - WINDOW_SECONDS;
 
 		const rows = ctx.db
@@ -89,7 +96,9 @@ export const poolAppDataRule: AlertRule = {
 
 		// Placement facts, scoped to monitored pools and collapsed so the Docker
 		// data-root and the apps dataset it lives inside are one finding.
-		const facts = dedupePlacement(readPlacementFacts(ctx.config.pool_placement)).filter(f => monitored.has(f.pool));
+		const facts = dedupePlacement(readPlacementFacts(ctx.config.pool_placement)).filter(
+			f => monitored.has(f.pool) && f.kind !== 'system_dataset' && !systemDataset.has(f.pool),
+		);
 		const factsByPool = new Map<string, typeof facts>();
 		for (const f of facts) {
 			const list = factsByPool.get(f.pool);
@@ -101,7 +110,7 @@ export const poolAppDataRule: AlertRule = {
 		const observedPools = new Set<string>();
 
 		for (const b of busy.values()) {
-			if (!monitored.has(b.pool)) continue;
+			if (!monitored.has(b.pool) || systemDataset.has(b.pool)) continue;
 			const share = b.seconds / WINDOW_SECONDS;
 			if (share < MIN_BUSY_SHARE) continue;
 			observedPools.add(b.pool);

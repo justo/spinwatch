@@ -110,17 +110,32 @@ describe('poolAppDataRule — placement facts', () => {
 		expect(drafts[0]!.context).toMatchObject({ pool: 'pool2', kind: 'docker_root' });
 	});
 
-	test('app data advises at info, system dataset at warn', () => {
+	// The system dataset is pool_system_dataset's finding since #225, and a pool
+	// hosting it is out of this rule's scope entirely — the advice here is all
+	// downstream of a pool that cannot sleep at all.
+	test('leaves the system dataset — and the pool hosting it — to its own rule', () => {
 		const db = openMemoryDb();
 		monitor(db, 'pool2');
+		monitor(db, 'tank', '/dev/tank0');
 		const drafts = poolAppDataRule.evaluate(
 			ctx(db, [
-				fact('app_data', 'pool2', 'pool2/ix-apps', '/mnt/.ix-apps'),
+				fact('app_data', 'tank', 'tank/ix-apps', '/mnt/.ix-apps'),
+				fact('app_data', 'pool2', 'pool2/ix-apps', '/mnt/pool2/ix-apps'),
 				fact('system_dataset', 'pool2', 'pool2/.system', '/var/db/system'),
 			]),
 		);
-		const bySeverity = Object.fromEntries(drafts.map(d => [d.context!.kind as string, d.severity]));
-		expect(bySeverity).toEqual({ app_data: 'info', system_dataset: 'warn' });
+		expect(drafts.map(d => d.context!.pool)).toEqual(['tank']);
+		expect(drafts[0]!.severity).toBe('info');
+	});
+
+	test('a busy container on a system-dataset pool raises nothing here', () => {
+		const db = openMemoryDb();
+		monitor(db, 'pool2');
+		session(db, { pool: 'pool2', process: 'node', container: 'myapp', from: NOW - 13 * H, to: NOW });
+
+		expect(
+			poolAppDataRule.evaluate(ctx(db, [fact('system_dataset', 'pool2', 'pool2/.system', '/var/db/system')])),
+		).toEqual([]);
 	});
 
 	test('a docker_root inside the apps dataset collapses to one finding', () => {
@@ -185,25 +200,23 @@ describe('poolAppDataRule — placement facts', () => {
 	test('a fact without a mountpoint keeps the finding and drops the parenthetical', () => {
 		const db = openMemoryDb();
 		monitor(db, 'pool2');
-		const drafts = poolAppDataRule.evaluate(
-			ctx(db, [{ kind: 'system_dataset', pool: 'pool2', dataset: 'pool2/.system' }]),
-		);
+		const drafts = poolAppDataRule.evaluate(ctx(db, [{ kind: 'app_data', pool: 'pool2', dataset: 'pool2/ix-apps' }]));
 		expect(drafts).toHaveLength(1);
 		expect(drafts[0]!.detail).not.toContain('undefined');
-		expect(drafts[0]!.detail).toStartWith('pool2/.system is on pool2');
+		expect(drafts[0]!.detail).toStartWith('pool2/ix-apps is on pool2');
 	});
 
 	test('a fact with a blank dataset is dropped rather than rendered empty', () => {
 		const db = openMemoryDb();
 		monitor(db, 'pool2');
-		expect(poolAppDataRule.evaluate(ctx(db, [fact('system_dataset', 'pool2', '', '/var/db/system')]))).toEqual([]);
+		expect(poolAppDataRule.evaluate(ctx(db, [fact('app_data', 'pool2', '', '/mnt/.ix-apps')]))).toEqual([]);
 	});
 
 	test('a non-string mountpoint is dropped rather than rendered', () => {
 		const db = openMemoryDb();
 		monitor(db, 'pool2');
 		expect(
-			poolAppDataRule.evaluate(ctx(db, [{ kind: 'system_dataset', pool: 'pool2', dataset: 'pool2/.system', path: 7 }])),
+			poolAppDataRule.evaluate(ctx(db, [{ kind: 'app_data', pool: 'pool2', dataset: 'pool2/ix-apps', path: 7 }])),
 		).toEqual([]);
 	});
 
@@ -214,12 +227,12 @@ describe('poolAppDataRule — placement facts', () => {
 
 		const drafts = poolAppDataRule.evaluate(
 			ctx(db, [
-				fact('system_dataset', 'pool2', 'pool2/.system', '/var/db/system'),
-				fact('docker_root', 'pool2', 'pool2/ix-apps/docker', '/mnt/.ix-apps/docker'),
+				fact('app_data', 'pool2', 'pool2/ix-apps', '/mnt/.ix-apps'),
+				fact('docker_root', 'pool2', 'pool2/docker', '/mnt/pool2/docker'),
 			]),
 		);
 		expect(drafts).toHaveLength(1);
-		expect(drafts[0]!.detail).toContain('moving the system dataset to an SSD pool');
+		expect(drafts[0]!.detail).toContain('moving the apps dataset to an SSD pool');
 		expect(drafts[0]!.detail).toContain("moving Docker's data-root to an SSD pool");
 	});
 

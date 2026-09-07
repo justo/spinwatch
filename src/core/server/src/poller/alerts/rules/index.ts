@@ -21,6 +21,7 @@ import { newWakerRule } from './newWaker';
 import { poolAppDataRule } from './poolAppData';
 import { poolHealthRule } from './poolHealth';
 import { poolStoppedSleepingRule } from './poolStoppedSleeping';
+import { poolSystemDatasetRule } from './poolSystemDataset';
 import { probeIncompatibleRule } from './probeIncompatible';
 import { probeUnreachableRule } from './probeUnreachable';
 
@@ -31,6 +32,7 @@ export const rules: AlertRule[] = [
 	attributionFailingRule,
 	driveVanishedRule,
 	poolHealthRule,
+	poolSystemDatasetRule,
 	poolStoppedSleepingRule,
 	driveNeverSleepsRule,
 	newWakerRule,

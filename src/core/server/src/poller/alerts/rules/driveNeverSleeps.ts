@@ -2,6 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { monitoredPools } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
 import { coveredSeconds } from './poolStoppedSleeping';
+import { systemDatasetPools } from './poolSystemDataset';
 import { probeIsRecording } from './probeUnreachable';
 
 // The observational half of #75, shipped as an advisory rule (#127): a drive
@@ -26,6 +27,12 @@ import { probeIsRecording } from './probeUnreachable';
 // as far as this rule goes; naming the cause ("APM 254") needs the power-config
 // reads in #17, surfaced by #220. Scoped to monitored (rotational) pools;
 // skipped without ≥50% observation coverage; suppressed on stale probe contact.
+//
+// The one cause this rule does know is the system dataset (#225), and there the
+// `never` verdict is a restatement of it: the pool draft drops to info and
+// points at pool_system_dataset rather than telling the user to go check a
+// standby setting that cannot help. `restart` is left alone — HDD standby not
+// surviving a reboot is a separate fault that stays worth acting on.
 const NEVER_WINDOW_SECONDS = 3 * 86_400;
 const LOOKBACK_BEFORE_BOOT_SECONDS = 14 * 86_400;
 const MIN_SLEEPS_BEFORE_BOOT = 3;
@@ -48,6 +55,7 @@ export const driveNeverSleepsRule: AlertRule = {
 		} | null;
 
 		const monitored = monitoredPools(ctx.db);
+		const systemDataset = systemDatasetPools(ctx);
 		const disks = ctx.db
 			.prepare(`
         SELECT d.id AS disk_id, COALESCE(d.label, pm.device, 'disk ' || d.id) AS name, pm.pool AS pool
@@ -75,7 +83,7 @@ export const driveNeverSleepsRule: AlertRule = {
 			// Whole monitored pool affected → one pool-level draft.
 			if (pool !== '' && affected.length === members.length) {
 				const allRestart = affected.every(m => m.verdict === 'restart');
-				drafts.push(poolDraft(pool, allRestart ? 'restart' : 'never'));
+				drafts.push(poolDraft(pool, allRestart ? 'restart' : 'never', systemDataset.has(pool)));
 				continue;
 			}
 
@@ -86,7 +94,7 @@ export const driveNeverSleepsRule: AlertRule = {
 	},
 };
 
-function poolDraft(pool: string, verdict: 'restart' | 'never'): RuleDraft {
+function poolDraft(pool: string, verdict: 'restart' | 'never', hostsSystemDataset: boolean): RuleDraft {
 	if (verdict === 'restart') {
 		return {
 			key: `pool:${pool}`,
@@ -97,6 +105,15 @@ function poolDraft(pool: string, verdict: 'restart' | 'never'): RuleDraft {
 		};
 	}
 	const days = Math.round(NEVER_WINDOW_SECONDS / 86_400);
+	if (hostsSystemDataset) {
+		return {
+			key: `pool:${pool}`,
+			severity: 'info',
+			title: `${pool} has not slept in ${days} days`,
+			detail: `No drive in ${pool} has recorded a sleep transition for ${days}+ days, which is expected while ${pool} hosts the TrueNAS system dataset — see that alert. Standby and APM settings cannot help until the dataset moves.`,
+			context: { pool, scope: 'pool', verdict, cause: 'system_dataset' },
+		};
+	}
 	return {
 		key: `pool:${pool}`,
 		severity: 'warn',
