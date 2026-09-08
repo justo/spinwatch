@@ -299,6 +299,82 @@ describe('poller placement facts', () => {
 	});
 });
 
+// Dataset attachments (#235) come from their own route and are reconciled into
+// time-bounded rows rather than stamped into config, because a rename must
+// close one row and open another rather than overwrite history.
+describe('poller dataset attachments', () => {
+	function probeWithAttachments(datasetAttachments: () => Promise<unknown>): ProbeClient {
+		return {
+			describe: () => 'fake',
+			drives: async () => [{ device: '/dev/sda', pool: 'pool2', model: 'WD', state: 'ACTIVE', serial: 'S1' }],
+			health: async () => {},
+			info: async () => ({ watch_paths: [], monitored_devices: [], mount_table: {} }),
+			pools: async () => [],
+			datasetAttachments,
+			eventsQuery: async () => [],
+			zfsActivity: async () => [],
+			zfsTxgs: async () => [],
+			journalEntries: async () => [],
+			sleep: async () => {},
+		} as unknown as ProbeClient;
+	}
+
+	async function runOneTick(db: ReturnType<typeof openMemoryDb>, probe: ProbeClient): Promise<void> {
+		const handle = startPoller({ db, stream: new EventStream(), probe, log: silent, intervalOverrideSeconds: 0.01 });
+		await handle.started;
+		await Bun.sleep(60);
+		await handle.stop();
+	}
+
+	function rows(db: ReturnType<typeof openMemoryDb>) {
+		return db.prepare('SELECT dataset, type, names, retired_at FROM dataset_attachments').all() as {
+			dataset: string;
+			type: string;
+			names: string;
+			retired_at: number | null;
+		}[];
+	}
+
+	test('reconciles what the probe swept', async () => {
+		const db = openMemoryDb();
+		await runOneTick(
+			db,
+			probeWithAttachments(async () => ({
+				datasets: [
+					{
+						dataset: 'pool2/media',
+						path: '/mnt/pool2/media',
+						attachments: [{ type: 'SMB Share', service: 'cifs', names: ['Media'] }],
+					},
+				],
+			})),
+		);
+		expect(rows(db)).toEqual([{ dataset: 'pool2/media', type: 'SMB Share', names: '["Media"]', retired_at: null }]);
+	});
+
+	// A probe predating the route 404s, and one whose credential was removed
+	// fails too. Either way the panel must stop asserting configuration nothing
+	// can re-confirm — but the history is retired, not deleted.
+	test('a probe that cannot answer retires the stored rows without deleting them', async () => {
+		const db = openMemoryDb();
+		db.prepare(
+			`INSERT INTO dataset_attachments (dataset, path, type, service, names, first_seen_at, last_seen_at)
+         VALUES ('pool2/media', '/mnt/pool2/media', 'SMB Share', 'cifs', '["Media"]', 1, 1)`,
+		).run();
+
+		await runOneTick(
+			db,
+			probeWithAttachments(async () => {
+				throw new Error('404 not found');
+			}),
+		);
+
+		const stored = rows(db);
+		expect(stored).toHaveLength(1);
+		expect(stored[0]!.retired_at).not.toBeNull();
+	});
+});
+
 // Regression: the probe's sensor endpoints marshal an empty Go slice as JSON
 // `null`, not `[]`. The poller dereferenced that null while attributing a wake,
 // which rejected the tick; the unguarded poll callback turned that rejection

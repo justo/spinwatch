@@ -1,7 +1,8 @@
 import { describe, test, expect } from 'bun:test';
 import { openMemoryDb, registerDisk, insertWake, flushIoSessions, type IoSession } from '../index';
 import { upsertIdentity, type IdentityFields } from '../identities';
-import { getIdentityDetail, getIdentityAudit, getIdentityActivity } from './identities';
+import { getIdentityDetail, getIdentityAudit, getIdentityActivity, getIdentityDatasets } from './identities';
+import { reconcileDatasetAttachments } from './datasetAttachments';
 
 const NOW = 1_770_000_000;
 
@@ -279,5 +280,70 @@ describe('getIdentityAudit', () => {
 		const theirs = upsertIdentity(db, fields({ rawProcess: 'smbd' }), NOW);
 		audit(db, { identity_id: theirs, at: NOW, new_cause: 'x' });
 		expect(getIdentityAudit(db, mine)).toEqual([]);
+	});
+});
+
+// #235 — attachments join through the *dataset*, not the identity, so what a
+// share is called is stored once however many processes touch it.
+describe('identity attachments', () => {
+	function withSessionOn(dataset: string): { db: ReturnType<typeof openMemoryDb>; id: number } {
+		const db = openMemoryDb();
+		const id = upsertIdentity(db, fields(), NOW);
+		attachSession(db, id, { dataset });
+		return { db, id };
+	}
+
+	test('reports what is configured on a dataset the identity touched', () => {
+		const { db, id } = withSessionOn('tank/media');
+		reconcileDatasetAttachments(
+			db,
+			[
+				{
+					dataset: 'tank/media',
+					path: '/mnt/tank/media',
+					attachments: [{ type: 'SMB Share', service: 'cifs', names: ['Media'] }],
+				},
+			],
+			NOW,
+		);
+
+		const { attachments } = getIdentityDetail(db, id)!;
+		expect(attachments).toHaveLength(1);
+		expect(attachments[0]!.names).toEqual(['Media']);
+		expect(attachments[0]!.type).toBe('SMB Share');
+	});
+
+	test('says nothing about a dataset the identity has never touched', () => {
+		const { db, id } = withSessionOn('tank/other');
+		reconcileDatasetAttachments(
+			db,
+			[{ dataset: 'tank/media', path: '/mnt/tank/media', attachments: [{ type: 'SMB Share', names: ['Media'] }] }],
+			NOW,
+		);
+		expect(getIdentityDetail(db, id)!.attachments).toEqual([]);
+	});
+
+	test('an identity with no resolved dataset asks about nothing', () => {
+		const db = openMemoryDb();
+		const id = upsertIdentity(db, fields(), NOW);
+		attachSession(db, id, { dataset: null });
+		expect(getIdentityDatasets(db, id)).toEqual([]);
+		expect(getIdentityDetail(db, id)!.attachments).toEqual([]);
+	});
+
+	// History stays truthful: a wake from before a rename still resolves to what
+	// was configured then, and the panel is told which is which.
+	test('a retired attachment is still returned, after the current ones', () => {
+		const { db, id } = withSessionOn('tank/media');
+		const snapshot = (names: string[]) => [
+			{ dataset: 'tank/media', path: '/mnt/tank/media', attachments: [{ type: 'SMB Share', names }] },
+		];
+		reconcileDatasetAttachments(db, snapshot(['Media']), NOW);
+		reconcileDatasetAttachments(db, snapshot(['Films']), NOW + 600);
+
+		const { attachments } = getIdentityDetail(db, id)!;
+		expect(attachments.map(a => a.names[0])).toEqual(['Films', 'Media']);
+		expect(attachments[0]!.retired_at).toBeNull();
+		expect(attachments[1]!.retired_at).toBe(NOW + 600);
 	});
 });

@@ -34,6 +34,11 @@ import {
 	type WakeAttribution,
 } from '../../db';
 import { upsertConfig } from '../../db/queries/config';
+import {
+	readSnapshots,
+	reconcileDatasetAttachments,
+	retireAllDatasetAttachments,
+} from '../../db/queries/datasetAttachments';
 import { getAlert } from '../../db/queries/alerts';
 import { readConfig, type Config } from './config';
 import { CompatTracker } from './compat';
@@ -106,6 +111,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 	// One-shot guard so an older probe without GET /pools doesn't warn every tick.
 	let poolsFetchWarned = false;
+	let attachmentsFetchWarned = false;
 	let stopped = false;
 	let watchPaths: string[] = [];
 	let mountTable: Record<string, string> = {};
@@ -252,6 +258,33 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			}
 		} catch (e) {
 			log.warn('failed to stamp placement facts', { err: errString(e) });
+		}
+	};
+
+	// What TrueNAS says uses each monitored dataset (#235). Reconciled into
+	// time-bounded rows rather than replaced, so a wake attributed to a dataset
+	// last month still resolves to the task that was configured on it then.
+	//
+	// A probe that cannot answer at all — one predating the route, or one whose
+	// credential was removed — retires every open row instead. Leaving them open
+	// would have the identity panel keep asserting configuration that nothing
+	// can re-confirm, which is the same reason stampPlacement deletes its key.
+	const syncAttachments = async () => {
+		try {
+			const payload = await probe.datasetAttachments(ac.signal);
+			reconcileDatasetAttachments(db, readSnapshots(payload.datasets), unixSeconds(new Date()));
+			attachmentsFetchWarned = false;
+		} catch (e) {
+			if (ac.signal.aborted) return;
+			try {
+				retireAllDatasetAttachments(db, unixSeconds(new Date()));
+			} catch (retireErr) {
+				log.warn('failed to retire dataset attachments', { err: errString(retireErr) });
+			}
+			if (!attachmentsFetchWarned) {
+				attachmentsFetchWarned = true;
+				log.warn('probe /platform/attachments failed; dataset attachments inactive', { err: errString(e) });
+			}
 		}
 	};
 
@@ -483,6 +516,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 
 		await stampPoolState(cfg);
+		await syncAttachments();
 
 		// Forget devices that vanished between ticks so a re-appearance produces a
 		// fresh first-observation Transition rather than firing on stale state.

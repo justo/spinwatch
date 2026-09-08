@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { IdentityPanel } from './IdentityPanel';
 import { useStore } from '../store';
 import { api } from '../api';
-import type { IdentityDetail, Identity } from '../api';
+import type { DatasetAttachment, IdentityDetail, Identity } from '../api';
 
 function identity(p: Partial<Identity> = {}): Identity {
 	return {
@@ -324,5 +324,75 @@ describe('IdentityPanel', () => {
 		spy.mockResolvedValue(detail({ identity: identity({ id: 2, process: 'smbd', raw_process: 'smbd' }) }));
 		open(2);
 		await waitFor(() => expect(spy).toHaveBeenCalledWith(2));
+	});
+
+	// #235 — the specific name outranks the generic description, so attachments
+	// are read before the knowledge base's prose about the program.
+	describe('dataset attachments', () => {
+		const attachment = (p: Partial<DatasetAttachment> = {}): DatasetAttachment => ({
+			dataset: 'tank/media',
+			path: '/mnt/tank/media',
+			type: 'SMB Share',
+			service: 'cifs',
+			names: ['Media'],
+			first_seen_at: 1_770_000_000,
+			last_seen_at: 1_770_003_600,
+			retired_at: null,
+			...p,
+		});
+
+		test('names the configured thing, not just the program', async () => {
+			vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ attachments: [attachment()] }));
+			render(<IdentityPanel />);
+			open();
+
+			await waitFor(() => expect(screen.getByText('Media')).toBeInTheDocument());
+			expect(screen.getByText('SMB Share')).toBeInTheDocument();
+			expect(screen.getByText('tank/media')).toBeInTheDocument();
+			expect(screen.getByText(/not inferred from activity/)).toBeInTheDocument();
+		});
+
+		test('reads before the knowledge-base recognition', async () => {
+			vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ attachments: [attachment()] }));
+			render(<IdentityPanel />);
+			open();
+
+			await waitFor(() => expect(screen.getByText('Media')).toBeInTheDocument());
+			const order = screen.getByTestId('identity-panel').textContent ?? '';
+			expect(order.indexOf('Media')).toBeLessThan(order.indexOf('TrueNAS middleware'));
+		});
+
+		test('marks a retired attachment as history rather than current config', async () => {
+			vi.spyOn(api, 'getIdentity').mockResolvedValue(
+				detail({ attachments: [attachment({ names: ['Films'] }), attachment({ retired_at: 1_770_003_600 })] }),
+			);
+			render(<IdentityPanel />);
+			open();
+
+			await waitFor(() => expect(screen.getByText('Films')).toBeInTheDocument());
+			expect(screen.getByText(/no longer configured/)).toBeInTheDocument();
+		});
+
+		// The ordinary case: most identities touch datasets nothing is configured
+		// against, and an empty section would be noise on every one of them.
+		test('the section is absent when nothing is configured', async () => {
+			vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ attachments: [] }));
+			render(<IdentityPanel />);
+			open();
+
+			await waitFor(() => expect(screen.getByText('TrueNAS middleware')).toBeInTheDocument());
+			expect(screen.queryByText(/CONFIGURED ON THIS SYSTEM/i)).not.toBeInTheDocument();
+		});
+
+		// A server predating #235 omits the field entirely.
+		test('an absent field is not a crash', async () => {
+			const d = detail();
+			delete (d as Partial<IdentityDetail>).attachments;
+			vi.spyOn(api, 'getIdentity').mockResolvedValue(d);
+			render(<IdentityPanel />);
+			open();
+
+			await waitFor(() => expect(screen.getByText('TrueNAS middleware')).toBeInTheDocument());
+		});
 	});
 });

@@ -414,6 +414,21 @@ export type IdentityActivity = {
 	lastActivityAt: number | null;
 };
 
+// One TrueNAS service or task configured against a dataset this identity has
+// touched (#235). `retired_at` is set once the platform stopped reporting it —
+// the row is kept rather than deleted so a wake from before a rename still
+// resolves to what was configured then.
+export type DatasetAttachment = {
+	dataset: string;
+	path: string;
+	type: string;
+	service: string;
+	names: string[];
+	first_seen_at: number;
+	last_seen_at: number;
+	retired_at: number | null;
+};
+
 export type IdentityDetail = {
 	identity: Identity;
 	// Resolved from the knowledge base at request time, never stored. Null both
@@ -423,6 +438,8 @@ export type IdentityDetail = {
 	stale_cause: string | null;
 	audit: IdentityAuditEntry[];
 	activity: IdentityActivity;
+	// Absent from a server predating #235, so the panel must not assume an array.
+	attachments?: DatasetAttachment[];
 };
 
 export type SystemInfo = {

@@ -173,6 +173,17 @@ export type PlacementFact = {
 	path?: string;
 };
 
+// GET /platform/attachments (#235). A probe that cannot look answers 404, which
+// is deliberately not an empty list: "nothing is configured against any
+// dataset" retires stored attachments, and "this probe cannot ask" must not.
+export type ProbeDatasetAttachments = {
+	datasets: {
+		dataset: string;
+		path?: string;
+		attachments: { type: string; service?: string; names: string[] }[];
+	}[];
+};
+
 // The bootstrap/capability handshake from GET /info (#88). Everything here used
 // to ride on /health; it moved so that /health — the one auth-exempt route —
 // discloses nothing but "the process is up".
@@ -284,6 +295,13 @@ export class ProbeClient {
 	// probe keeps serving it in diagnostic mode for exactly that reason.
 	async info(signal?: AbortSignal): Promise<ProbeInfo> {
 		return this.get<ProbeInfo>('/info', undefined, signal);
+	}
+
+	// What TrueNAS says uses each monitored dataset (#235). Its own route rather
+	// than a field on /info: the sweep is a call per dataset behind a ten-minute
+	// cache, and /info is the handshake the poll loop stamps contact from.
+	async datasetAttachments(signal?: AbortSignal): Promise<ProbeDatasetAttachments> {
+		return this.get<ProbeDatasetAttachments>('/platform/attachments', undefined, signal);
 	}
 
 	async metrics(signal?: AbortSignal): Promise<ProbeMetrics> {

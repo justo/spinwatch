@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { api, type IdentityDetail } from '../api';
+import { api, type DatasetAttachment, type IdentityDetail } from '../api';
 import { useStore, selectSelectedDetail } from '../store';
 import type { MaintenanceSelection } from '../store/identitySlice';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
@@ -163,6 +163,65 @@ function Recognition({ detail }: { detail: IdentityDetail }) {
 	);
 }
 
+// What TrueNAS says uses the datasets this identity has touched (#235).
+//
+// This sits above RECOGNITION deliberately. The knowledge base answers "what is
+// rclone" — true of every NAS in the world. An attachment answers "what is this
+// on *your* NAS": cloud sync task "Offsite nightly". The specific name outranks
+// the generic description, so it is read first.
+//
+// Absent for most identities and that is the ordinary case, not a gap: an
+// identity that has only touched datasets nothing is configured against has
+// nothing to say here, and the section is omitted rather than apologising.
+function Attachments({ detail, hour12 }: { detail: IdentityDetail; hour12: boolean }) {
+	const attachments = detail.attachments ?? [];
+	if (attachments.length === 0) return null;
+
+	// Retired rows are kept so history stays truthful, but a panel led by
+	// something the operator has since deleted would read as stale rather than
+	// as history. Current first, and a retired one says when it stopped.
+	const current = attachments.filter(a => a.retired_at === null);
+	const retired = attachments.filter(a => a.retired_at !== null);
+
+	return (
+		<Section title="CONFIGURED ON THIS SYSTEM">
+			<ul className="sw-drawer-attachments">
+				{current.map(a => (
+					<AttachmentRow key={attachmentKey(a)} attachment={a} />
+				))}
+				{retired.map(a => (
+					<AttachmentRow key={attachmentKey(a)} attachment={a} retiredLabel={fmtDatetime(a.retired_at!, hour12)} />
+				))}
+			</ul>
+			<div className="sw-drawer-field-note">from TrueNAS configuration, not inferred from activity</div>
+		</Section>
+	);
+}
+
+function attachmentKey(a: DatasetAttachment): string {
+	return [a.dataset, a.type, a.service, a.names.join(',')].join('\x1f');
+}
+
+function AttachmentRow({ attachment, retiredLabel }: { attachment: DatasetAttachment; retiredLabel?: string }) {
+	const { type, names, dataset, path, service } = attachment;
+	return (
+		<li className={'sw-drawer-attachment' + (retiredLabel ? ' sw-drawer-attachment--retired' : '')}>
+			<div className="sw-drawer-attachment-head">
+				<span className="sw-drawer-label">{names.join(', ')}</span>
+				<span className="sw-drawer-chip" title={service || undefined}>
+					{type}
+				</span>
+			</div>
+			{/* The dataset is what ties the claim back to the activity above it;
+			    the mountpoint is how someone recognises it as the share they meant. */}
+			<div className="sw-drawer-attachment-meta sw-mono" title={path || undefined}>
+				{dataset}
+			</div>
+			{retiredLabel && <div className="sw-drawer-attachment-meta">no longer configured — last seen {retiredLabel}</div>}
+		</li>
+	);
+}
+
 // Why this identity carries the label it does. Only *transitions* are stored, so
 // an empty trail is the common healthy case and has to read as one rather than
 // as missing data.
@@ -255,6 +314,8 @@ function Body({ detail, siblingCount, hour12 }: { detail: IdentityDetail; siblin
 					Showing the busiest of <b>{siblingCount}</b> identities running under this name.
 				</div>
 			)}
+
+			<Attachments detail={detail} hour12={hour12} />
 
 			<Recognition detail={detail} />
 

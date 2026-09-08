@@ -8,6 +8,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/justo/spinwatch/src/probe/internal/attachments"
 	"github.com/justo/spinwatch/src/probe/internal/drives"
 	"github.com/justo/spinwatch/src/probe/internal/events"
 	"github.com/justo/spinwatch/src/probe/internal/events/attribution"
@@ -85,6 +86,21 @@ func main() {
 	// imports and exports without a restart.
 	placements := placement.NewCollector(runner.MountTable, dockerRoot, log)
 
+	// What TrueNAS says uses each monitored dataset (#235). Keyed off the same
+	// live mount table as placement, so a dataset mounted after startup is swept
+	// on the next collection.
+	attached := attachments.NewCollector(runner.MountTable, func(ctx context.Context, path string) ([]attachments.Attachment, error) {
+		found, err := middleware.DatasetAttachments(ctx, path)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]attachments.Attachment, 0, len(found))
+		for _, a := range found {
+			out = append(out, attachments.Attachment{Type: a.Type, Service: a.Service, Names: a.Names})
+		}
+		return out, nil
+	}, log)
+
 	// The probe reads its own PID once so its journal reads never attribute a
 	// wake to itself.
 	selfPID := os.Getpid()
@@ -112,6 +128,7 @@ func main() {
 	})
 	srv.SetPreflight(report)
 	srv.SetPlacement(placements.Facts)
+	srv.SetAttachments(attached.Facts)
 	srv.SetPlatform(middleware.Status, middleware.SetCredential, middleware.Validate)
 
 	if err := srv.ListenAndServe(ctx, envOr("SOCKET_PATH", "/run/spinwatch/probe.sock")); err != nil {

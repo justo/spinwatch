@@ -44,6 +44,11 @@ export function identitiesRoutes(db: Database) {
 			stale_cause: detail.identity.known_cause && !program ? detail.identity.known_cause : null,
 			audit: detail.audit,
 			activity: detail.activity,
+			// Platform configuration, unlike `program` above, which is resolved
+			// from code. A rename is a real change to what uses the dataset, so it
+			// closes one row and opens another rather than editing prose in place
+			// — which is why this is stored and read, not derived (#235).
+			attachments: detail.attachments,
 		});
 	});
 

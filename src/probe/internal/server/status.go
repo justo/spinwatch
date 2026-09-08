@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/justo/spinwatch/src/probe/internal/attachments"
 	"github.com/justo/spinwatch/src/probe/internal/placement"
 	"github.com/justo/spinwatch/src/probe/internal/preflight"
 )
@@ -136,4 +137,23 @@ func ParseLevel(name string) (level slog.Level, ok bool) {
 	default:
 		return 0, false
 	}
+}
+
+// handleAttachments serves what TrueNAS says uses each monitored dataset
+// (#235). Gated like the rest: it names datasets, share names and task names,
+// which are the operator's own words for their data.
+//
+// 404 without a collector, deliberately: an empty list is a real answer ("no
+// service is configured against any monitored dataset") and core retires stored
+// attachments on it, so a probe that simply cannot look must not say that.
+func (s *Server) handleAttachments(w http.ResponseWriter, r *http.Request) {
+	if s.attachmentsFn == nil {
+		http.Error(w, "attachments unavailable", http.StatusNotFound)
+		return
+	}
+	facts := s.attachmentsFn()
+	if facts == nil {
+		facts = []attachments.Fact{}
+	}
+	writeJSON(w, map[string]any{"datasets": facts})
 }

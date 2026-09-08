@@ -28,6 +28,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/justo/spinwatch/src/probe/internal/attachments"
 	"github.com/justo/spinwatch/src/probe/internal/drives"
 	"github.com/justo/spinwatch/src/probe/internal/events"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
@@ -78,6 +79,7 @@ type Server struct {
 	watchPathsFn  func() []string
 	mountTableFn  func() map[string]string
 	placementFn   func() []placement.Fact
+	attachmentsFn func() []attachments.Fact
 	platformFn    func() platform.Status
 	setCredential func(platform.Config) error
 	validateCred  func(context.Context, platform.Config) platform.Verdict
@@ -143,6 +145,15 @@ func (s *Server) SetPlacement(facts func() []placement.Fact) {
 	s.placementFn = facts
 }
 
+// SetAttachments attaches the per-dataset attachment collector (#235) behind
+// GET /platform/attachments. Optional, and its absence is reported as a 404
+// rather than an empty body: "this probe cannot answer" and "nothing is
+// configured against any dataset" are opposite facts, and core must not retire
+// stored attachments on the second reading of the first.
+func (s *Server) SetAttachments(facts func() []attachments.Fact) {
+	s.attachmentsFn = facts
+}
+
 // SetPlatform attaches the middleware transport (#230). Optional: without one
 // the platform block is omitted entirely, which is not the same as a transport
 // reporting "disabled".
@@ -183,6 +194,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /journal/query", s.gated(s.handleJournal))
 	mux.HandleFunc("POST /sleep", s.gated(s.handleSleep))
 	mux.HandleFunc("POST /loglevel", s.handleLogLevel)
+	mux.HandleFunc("GET /platform/attachments", s.gated(s.handleAttachments))
 	mux.HandleFunc("PUT /platform/credential", s.handlePlatformCredential)
 	mux.HandleFunc("POST /platform/credential/validate", s.handlePlatformValidate)
 	mux.HandleFunc("GET /health", s.handleHealth)
