@@ -48,7 +48,13 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 	const [saved, setSaved] = useState<PlatformPrivilege | undefined>(undefined);
 	const [savedKey, setSavedKey] = useState<PlatformKey | undefined>(undefined);
 	const mounted = useRef(true);
-	useEffect(() => () => void (mounted.current = false), []);
+	// Re-armed on every mount, not just the first: StrictMode's simulated
+	// unmount would otherwise leave the ref false for the real one, and every
+	// later read would be discarded.
+	useEffect(() => {
+		mounted.current = true;
+		return () => void (mounted.current = false);
+	}, []);
 
 	function apply(next: PlatformStatus) {
 		if (!mounted.current) return;
