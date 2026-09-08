@@ -3465,6 +3465,31 @@ a:focus-visible {
 	font-weight: 600;
 	overflow-wrap: anywhere;
 }
+.sw-drawer-name-row {
+	display: flex;
+	align-items: baseline;
+	gap: var(--sp-2);
+	min-width: 0;
+	flex-wrap: wrap;
+}
+
+/* Which scale the figures below are on. Reads as a state marker, not a control:
+   the switch to the other view is a link inside the body. */
+.sw-drawer-scope {
+	flex: none;
+	padding: 1px 6px;
+	border: 1px solid var(--ink-4);
+	border-radius: var(--r-sm);
+	font-size: 9px;
+	letter-spacing: 0.06em;
+	color: var(--fg-3);
+	background: var(--ink-3);
+}
+.sw-drawer-scope--event {
+	color: var(--accent);
+	border-color: var(--accent-dim);
+}
+
 .sw-drawer-comm {
 	font-size: var(--t-sm);
 	color: var(--fg-3);

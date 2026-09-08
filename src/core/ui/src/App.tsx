@@ -26,6 +26,7 @@ import type { PlatformStatus } from './api';
 import { IdentityPanel } from './components/IdentityPanel';
 import { TimelineInteractionProvider, type TimelineEvent } from './components/timeline/hooks/useTimelineInteractions';
 import { identityFromDatum, maintenanceFromDatum, sessionFromDatum } from './components/timeline/lib/processSelection';
+import { useDetailHistory } from './hooks/useDetailHistory';
 
 // The banner is redundant wherever the full report is already on screen — the
 // dashboard (taken over) and System (its permanent home) — so it shows
@@ -38,6 +39,13 @@ function RouteBanner() {
 // Dev-only component gallery for the design → code screenshot loop. Lazy +
 // DEV-guarded so it is excluded from production builds.
 const Preview = import.meta.env.DEV ? lazy(() => import('./pages/Preview')) : null;
+
+// The panel's history wiring needs the router, and the panel itself is rendered
+// in places that have none (tests, the preview gallery), so it hangs here.
+function DetailHistory() {
+	useDetailHistory();
+	return null;
+}
 
 // The signed-in application: live data wiring + router shell. Mounted only once
 // auth has cleared, so the SSE stream and initial loads carry the session.
@@ -147,6 +155,7 @@ function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
 						</div>
 					</div>
 				</div>
+				<DetailHistory />
 				<IdentityPanel />
 			</TimelineInteractionProvider>
 			<Tooltip id="sw-timeline-tip" float style={{ fontSize: '12px', padding: '4px 8px', zIndex: 9999 }} />

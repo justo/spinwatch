@@ -411,4 +411,27 @@ describe('IdentityPanel', () => {
 		await waitFor(() => expect(screen.getByText(/THIS BAR · 3 RUNS/)).toBeInTheDocument());
 		expect(screen.getByText(/these figures cover all 3/)).toBeInTheDocument();
 	});
+
+	test('the header says which scale the figures are on', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		render(<IdentityPanel />);
+		openBar();
+		await waitFor(() => expect(screen.getByTestId('detail-scope')).toHaveTextContent('THIS RUN'));
+
+		await userEvent.click(screen.getByTestId('show-all-time'));
+		expect(screen.getByTestId('detail-scope')).toHaveTextContent('ALL TIME');
+	});
+
+	test('a maintenance span has no scale to choose, so it carries no label', async () => {
+		render(<IdentityPanel />);
+		useStore.getState().openMaintenance({
+			pool: 'tank',
+			operation: 'scrub',
+			startedAt: 1_770_000_000_000,
+			endedAt: 1_770_003_600_000,
+			wokeDisk: false,
+		});
+		await waitFor(() => expect(screen.getByTestId('maintenance-note')).toBeInTheDocument());
+		expect(screen.queryByTestId('detail-scope')).not.toBeInTheDocument();
+	});
 });

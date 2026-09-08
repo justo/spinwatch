@@ -47,17 +47,46 @@ export type DetailSelection =
 	| ({ kind: 'identity' } & IdentitySelection)
 	| ({ kind: 'maintenance' } & MaintenanceSelection);
 
+// Which of the two identity views the panel is showing. A click on a timeline
+// bar opens on 'event' — that run's own figures — and 'all' is the identity's
+// whole history, one link away. Every other opener has no run to show and goes
+// straight to 'all'.
+export type DetailView = 'event' | 'all';
+
+// The panel's whole state, as one value. It is what `useDetailHistory` writes
+// into a history entry and reads back on a Back, so it has to be serialisable
+// and complete — anything the panel remembers that is not in here would not
+// survive the trip.
+export type DetailState = { detail: DetailSelection | null; view: DetailView };
+
 export type IdentitySlice = {
 	selectedDetail: DetailSelection | null;
+	detailView: DetailView;
 	openIdentity: (id: number, opts?: { siblingCount?: number; session?: SessionSpan }) => void;
 	openMaintenance: (sel: MaintenanceSelection) => void;
+	setDetailView: (view: DetailView) => void;
 	closeIdentity: () => void;
+	/** Adopt a state wholesale — what a Back or Forward restores. */
+	restoreDetail: (state: DetailState) => void;
 };
 
 export const createIdentitySlice: StateCreator<IdentitySlice, [], [], IdentitySlice> = set => ({
 	selectedDetail: null,
+	detailView: 'all',
+	// Each open picks its own view: a bar click leads with the run it carries,
+	// and anything else has none to lead with. Set here rather than in the panel
+	// so re-opening the same identity from a bar starts on the run again instead
+	// of wherever the last visit left it.
 	openIdentity: (id, opts) =>
-		set({ selectedDetail: { kind: 'identity', id, siblingCount: opts?.siblingCount ?? 1, session: opts?.session } }),
-	openMaintenance: sel => set({ selectedDetail: { kind: 'maintenance', ...sel } }),
-	closeIdentity: () => set({ selectedDetail: null }),
+		set({
+			selectedDetail: { kind: 'identity', id, siblingCount: opts?.siblingCount ?? 1, session: opts?.session },
+			detailView: opts?.session ? 'event' : 'all',
+		}),
+	openMaintenance: sel => set({ selectedDetail: { kind: 'maintenance', ...sel }, detailView: 'all' }),
+	setDetailView: view => set({ detailView: view }),
+	// The view resets with the close so a closed panel has exactly one state —
+	// otherwise the history sync sees two ways of being closed and pushes an
+	// entry for the difference.
+	closeIdentity: () => set({ selectedDetail: null, detailView: 'all' }),
+	restoreDetail: ({ detail, view }) => set({ selectedDetail: detail, detailView: view }),
 });

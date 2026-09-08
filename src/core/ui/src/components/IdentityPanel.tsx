@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, type IdentityActivity, type IdentityDetail } from '../api';
 import { useStore, selectSelectedDetail } from '../store';
-import type { MaintenanceSelection } from '../store/identitySlice';
+import type { DetailView, MaintenanceSelection } from '../store/identitySlice';
 import type { SessionSpan } from './timeline/lib/processSelection';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { containerIdentityLabel, maintenanceLabel, systemdUnitLabel } from '@spinwatch/shared';
@@ -20,12 +20,6 @@ import { fmtDur } from './timeline/lib/format';
 // Layout is class-driven (see `.sw-drawer*` in index.css) rather than inline,
 // because the panel is a side sheet on a desktop and a bottom sheet on a phone,
 // and a media query cannot be expressed in a style prop.
-
-// Which of the two identity views the panel is showing. A click on a timeline
-// bar opens on 'event' — that run's own figures — and 'all' is the identity's
-// whole history, one link away. Every other opener has no run to show and goes
-// straight to 'all'.
-type DetailView = 'event' | 'all';
 
 // Categories are a UI grouping, so they get UI words rather than the raw token.
 const CATEGORY_LABEL: Record<string, string> = {
@@ -492,7 +486,8 @@ export function IdentityPanel() {
 	const closeIdentity = useStore(s => s.closeIdentity);
 	const { hour12 } = useTimeFormat();
 	const [detail, setDetail] = useState<IdentityDetail | null>(null);
-	const [view, setView] = useState<DetailView>('all');
+	const view = useStore(s => s.detailView);
+	const setView = useStore(s => s.setDetailView);
 	const [failed, setFailed] = useState(false);
 	const panelRef = useRef<HTMLElement>(null);
 	// Where focus was when the panel opened, so dismissing puts it back on the
@@ -508,10 +503,6 @@ export function IdentityPanel() {
 	// anything else has none to lead with. Keyed on the selection so re-opening
 	// the same identity from a bar returns to the run view rather than wherever
 	// the last visit left it.
-	useEffect(() => {
-		setView(selection?.kind === 'identity' && selection.session ? 'event' : 'all');
-	}, [selection]);
-
 	// Escape closes, matching every other dismissible surface in the app. Bound
 	// only while open so a closed panel costs nothing.
 	useEffect(() => {
@@ -583,7 +574,20 @@ export function IdentityPanel() {
 			>
 				<header className="sw-drawer-head">
 					<div className="sw-drawer-title">
-						<span className="sw-drawer-name sw-mono">{open ? title : ''}</span>
+						<div className="sw-drawer-name-row">
+							<span className="sw-drawer-name sw-mono">{open ? title : ''}</span>
+							{/* Which numbers are on screen, said next to the name: the two views
+							    carry the same fields at different scales, and a reader who
+							    arrived by Back has not just chosen one. */}
+							{open && !maintenance && (
+								<span
+									className={'sw-drawer-scope' + (view === 'event' ? ' sw-drawer-scope--event' : '')}
+									data-testid="detail-scope"
+								>
+									{view === 'event' ? 'THIS RUN' : 'ALL TIME'}
+								</span>
+							)}
+						</div>
 						{comm && (
 							<span className="sw-drawer-comm sw-mono" data-testid="identity-comm">
 								{comm}
