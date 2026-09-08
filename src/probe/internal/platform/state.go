@@ -30,6 +30,7 @@ func (s *Supervisor) SetCredential(cfg Config) error {
 		// key that has not been tried.
 		s.caps = nil
 		s.priv = nil
+		s.key = nil
 		s.mech = ""
 		s.lastErr = ""
 		s.attempts = 0
@@ -60,6 +61,7 @@ func (s *Supervisor) Status() Status {
 		Attempts:      s.attempts,
 		Capabilities:  cloneCaps(s.caps),
 		Privilege:     s.priv,
+		Key:           s.key,
 	}
 }
 
@@ -128,7 +130,7 @@ func (s *Supervisor) beginAttempt() {
 	}
 }
 
-func (s *Supervisor) adopt(conn Conn, mech Mechanism, caps map[string]Capability, priv *Privilege) {
+func (s *Supervisor) adopt(conn Conn, mech Mechanism, caps map[string]Capability, facts sessionFacts) {
 	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -142,9 +144,12 @@ func (s *Supervisor) adopt(conn Conn, mech Mechanism, caps map[string]Capability
 	if caps != nil {
 		s.caps = caps
 	}
-	if priv != nil {
-		s.priv = priv
+	if facts.priv != nil {
+		s.priv = facts.priv
 	}
+	// Assigned unconditionally: unlike caps and priv, nil here is an answer —
+	// a key with no expiry row must clear a warning left by the previous one.
+	s.key = facts.key
 }
 
 func (s *Supervisor) dropConn() {

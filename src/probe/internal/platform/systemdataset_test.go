@@ -19,7 +19,7 @@ const systemDatasetLive = `{
 func supervisorOn(t *testing.T, conn Conn) *Supervisor {
 	t.Helper()
 	s := newTestSupervisor(t, configuredTestConfig(), nil)
-	s.adopt(conn, MechPlain, nil, nil)
+	s.adopt(conn, MechPlain, nil, sessionFacts{})
 	return s
 }
 

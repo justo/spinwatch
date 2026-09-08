@@ -98,6 +98,7 @@ export type ProbePlatformSummary = {
 	// never a release string (#233).
 	capabilities: string[];
 	privilege?: ProbePlatformPrivilege;
+	key?: ProbePlatformKey;
 };
 
 // The full platform state from GET /diagnostics. `last_error` and `uri` are why
@@ -135,6 +136,7 @@ export type ProbePlatformVerdict = {
 	code: 'ok' | 'invalid' | 'unreachable' | 'auth_failed' | 'missing_role';
 	message: string;
 	privilege?: ProbePlatformPrivilege;
+	key?: ProbePlatformKey;
 };
 
 // What the key is allowed to do, from auth.me (#243). Full admin is advised
@@ -146,6 +148,16 @@ export type ProbePlatformPrivilege = {
 	account?: string;
 	missing_required_roles?: string[];
 	missing_optional_roles?: string[];
+};
+
+// What the NAS says about the credential itself, from api_key.query (#243).
+// Absent whenever the probe could not ask — a key without API_KEY_READ, or a
+// release without the method — which reads the same as a key that never
+// expires: no warning.
+export type ProbePlatformKey = {
+	// RFC 3339. Absent on a key with no expiry set.
+	expires_at?: string;
+	revoked?: boolean;
 };
 
 // The full preflight report from GET /diagnostics. `ok` is false when a core
