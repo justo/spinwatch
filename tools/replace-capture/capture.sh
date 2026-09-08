@@ -26,15 +26,25 @@
 # Usage:
 #   bash capture.sh start [--dir DIR] [--pool POOL] [--note TEXT]
 #   bash capture.sh resume [--dir DIR]        # after a reboot (cold swap)
-#   bash capture.sh snapshot <stage-name> [--note TEXT]
+#   bash capture.sh snapshot <stage-name> [--note TEXT] [--light]
 #   bash capture.sh status
 #   bash capture.sh stop
 
 set -euo pipefail
 
 TOOL_VERSION=1
-DEFAULT_DIR=/data/capture
+DEFAULT_DIR=${CAPTURE_DIR:-/data/capture}
 HEARTBEAT_SECONDS=10
+PROGRESS_SECONDS=${CAPTURE_PROGRESS_SECONDS:-300}
+
+# Inside the probe container zpool/midclt are the *host's* binaries, reached the
+# same way the Go code reaches them. On the host itself the prefix is empty and
+# everything below runs unchanged.
+HOST_PREFIX=()
+if [[ "${CAPTURE_NSENTER:-0}" == "1" ]]; then
+  HOST_PREFIX=(nsenter --target 1 --mount --)
+fi
+host() { "${HOST_PREFIX[@]}" "$@"; }
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -71,7 +81,7 @@ ring_limit() {
   cat /sys/module/zfs/parameters/zfs_zevent_len_max 2>/dev/null || echo 0
 }
 ring_used() {
-  zpool events 2>/dev/null | awk '/^[^ \t]/ { if ($0 !~ /^TIME/) n++ } END { print n+0 }'
+  host zpool events 2>/dev/null | awk '/^[^ \t]/ { if ($0 !~ /^TIME/) n++ } END { print n+0 }'
 }
 
 file_bytes() { [[ -f "$1" ]] && wc -c < "$1" | tr -d ' ' || echo 0; }
@@ -88,6 +98,11 @@ follower_running() {
   [[ "$cmdline" == *zpool*events* ]]
 }
 
+# The pool a run was started against, read back out of run.json.
+run_pool() {
+  sed -n 's/.*"pool"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1/run.json" 2>/dev/null | head -1
+}
+
 # The run directory currently marked active, or empty.
 current_run() {
   local dir=$1
@@ -98,19 +113,53 @@ current_run() {
 
 # Run a command into a file, recording failures in the stage manifest rather
 # than aborting: a missing midclt must not cost us the zpool status beside it.
-capture_cmd() {
+_capture_run() {
+  local out=$1 label=$2; shift 2
+  if "$@" >"$out" 2>"$out.err"; then
+    rm -f "$out.err"
+    STAGE_FILES+=("$(basename "$out")")
+  else
+    STAGE_ERRORS+=("$label: $(head -c 200 "$out.err" 2>/dev/null | sed 's#^[^ ]*: line [0-9]*: ##' | tr '\n' ' ')")
+    rm -f "$out"
+  fi
+}
+
+# A host binary, through nsenter when we are in the container. No `command -v`
+# pre-check — it would test the prefix, not the target — so absence surfaces as
+# a run failure like any other, which the manifest already records.
+capture_host() {
+  local out=$1 label=$2; shift 2
+  _capture_run "$out" "$label" "${HOST_PREFIX[@]}" "$@"
+}
+
+# A binary in our own image (smartctl) or on the host's PATH when run there.
+capture_local() {
   local out=$1 label=$2; shift 2
   if ! command -v "$1" >/dev/null 2>&1; then
     STAGE_ERRORS+=("$label: $1 not found")
     return 0
   fi
-  if "$@" >"$out" 2>"$out.err"; then
-    rm -f "$out.err"
-    STAGE_FILES+=("$(basename "$out")")
-  else
-    STAGE_ERRORS+=("$label: $(head -c 200 "$out.err" 2>/dev/null | tr '\n' ' ')")
-    rm -f "$out"
-  fi
+  _capture_run "$out" "$label" "$@"
+}
+
+# The `scan:` paragraph of `zpool status` — where a resilver reports how far it
+# has got, how fast, and how long is left. Sampled on a timer into progress.log
+# rather than kept as stages: a three-day resilver would otherwise mean hundreds
+# of stage directories, and this is a handful of bytes per sample.
+sample_progress() {
+  local run_dir=$1 pool=${2:-}
+  local scan args=()
+  [[ -n "$pool" ]] && args=("$pool")
+  scan=$(host zpool status "${args[@]}" 2>/dev/null | awk '
+    /^[[:space:]]*(scan|scrub):/ { capturing = 1; print; next }
+    capturing && /^[[:space:]]+[^[:space:]]/ && !/^[[:space:]]*[a-z]+:/ { print; next }
+    capturing { capturing = 0 }
+  ') || return 0
+  [[ -n "$scan" ]] || return 0
+  {
+    printf '@@ %s\n' "$(now)"
+    printf '%s\n' "$scan"
+  } >> "$run_dir/progress.log"
 }
 
 # ── status.json ───────────────────────────────────────────────────────────────
@@ -157,7 +206,7 @@ cmd_start() {
   done
 
   [[ $EUID -eq 0 ]] || die "must run as root (zpool events needs privileged access)"
-  command -v zpool >/dev/null 2>&1 || die "zpool not found"
+  host zpool version >/dev/null 2>&1 || die "cannot run zpool (nsenter=${CAPTURE_NSENTER:-0})"
 
   local existing; existing=$(current_run "$dir" || true)
   if [[ -n "$existing" ]]; then
@@ -187,13 +236,13 @@ EOF
 
   # -f follows the stream; the ring keeps filling behind us, which is exactly
   # the pressure we are here to measure.
-  nohup zpool events -f -v >> "$run_dir/zevents.log" 2>> "$run_dir/follower.err" &
+  nohup "${HOST_PREFIX[@]}" zpool events -f -v >> "$run_dir/zevents.log" 2>> "$run_dir/follower.err" &
   echo $! > "$run_dir/follower.pid"
 
   echo "$run_id" > "$dir/current"
   write_status "$run_dir"
 
-  nohup "$0" __heartbeat "$run_dir" >/dev/null 2>&1 &
+  spawn_workers "$run_dir" "$pool"
 
   echo "Capture started: $run_dir"
   echo "Follower PID:    $(cat "$run_dir/follower.pid")"
@@ -214,13 +263,31 @@ cmd_heartbeat() {
   done
 }
 
+cmd_progress() {
+  local run_dir=$1 pool=${2:-}
+  while [[ -d "$run_dir" && ! -f "$run_dir/stopped" ]]; do
+    sample_progress "$run_dir" "$pool"
+    sleep "$PROGRESS_SECONDS"
+  done
+}
+
+# Both background loops, started the same way by start and resume.
+spawn_workers() {
+  local run_dir=$1 pool=$2
+  nohup "$0" __heartbeat "$run_dir" >/dev/null 2>&1 &
+  # An empty pool samples every pool — see sample_progress.
+  nohup "$0" __progress "$run_dir" "$pool" >/dev/null 2>&1 &
+  return 0
+}
+
 cmd_snapshot() {
-  local dir=$DEFAULT_DIR name="" note=""
+  local dir=$DEFAULT_DIR name="" note="" light=0
   [[ $# -gt 0 && "$1" != --* ]] && { name=$1; shift; }
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --dir)  dir=$2;  shift 2 ;;
-      --note) note=$2; shift 2 ;;
+      --dir)   dir=$2;  shift 2 ;;
+      --note)  note=$2; shift 2 ;;
+      --light) light=1; shift ;;
       *) die "unknown argument: $1" ;;
     esac
   done
@@ -235,26 +302,28 @@ cmd_snapshot() {
 
   STAGE_FILES=(); STAGE_ERRORS=()
 
-  capture_cmd "$stage_dir/zpool-status.txt"  "zpool status"  zpool status -LPv
-  capture_cmd "$stage_dir/zpool-list.txt"    "zpool list"    zpool list -v
-  capture_cmd "$stage_dir/zpool-events.txt"  "zpool events"  zpool events -v
+  capture_host "$stage_dir/zpool-status.txt" "zpool status" zpool status -LPv
+  capture_host "$stage_dir/zpool-list.txt"   "zpool list"   zpool list -v
+  capture_host "$stage_dir/zpool-events.txt" "zpool events" zpool events -v
 
   # disk.query with the pools extra — a plain call returns "pool": null for
   # every disk (research doc §2.3), which is the whole reason this is the
   # explicit form.
-  capture_cmd "$stage_dir/disk-query.json" "disk.query" \
+  capture_host "$stage_dir/disk-query.json" "disk.query" \
     midclt call disk.query '[]' '{"extra": {"pools": true}}'
-  capture_cmd "$stage_dir/core-jobs.json"  "core.get_jobs" midclt call core.get_jobs
+  capture_host "$stage_dir/core-jobs.json" "core.get_jobs" midclt call core.get_jobs
 
   # Whole-disk SMART for every device ZFS names in this pool's config. -x is a
   # full read and will spin an idle drive up; that is acceptable at a stage
   # boundary and never on a poll path.
-  if command -v smartctl >/dev/null 2>&1; then
+  if [[ "$light" == "1" ]]; then
+    STAGE_ERRORS+=("smartctl: skipped (--light; a full SMART read spins idle drives up)")
+  elif command -v smartctl >/dev/null 2>&1; then
     local dev base
     while read -r dev; do
       [[ -n "$dev" ]] || continue
       base=$(echo "$dev" | sed -E 's#(/dev/nvme[0-9]+n[0-9]+)p?[0-9]*$#\1#; s#([0-9])p[0-9]+$#\1#; s#([a-z])[0-9]+$#\1#')
-      capture_cmd "$stage_dir/smartctl$(echo "$base" | tr '/' '-').json" "smartctl $base" \
+      capture_local "$stage_dir/smartctl$(echo "$base" | tr '/' '-').json" "smartctl $base" \
         smartctl -x --json "$base"
     done < <(awk '/^[[:space:]]*\/dev\// { print $1 }' "$stage_dir/zpool-status.txt" 2>/dev/null | sort -u)
   else
@@ -311,10 +380,10 @@ cmd_resume() {
   local at; at=$(now)
   printf '%s\n' "$at" >> "$run_dir/resumes"
 
-  nohup zpool events -f -v >> "$run_dir/zevents.log" 2>> "$run_dir/follower.err" &
+  nohup "${HOST_PREFIX[@]}" zpool events -f -v >> "$run_dir/zevents.log" 2>> "$run_dir/follower.err" &
   echo $! > "$run_dir/follower.pid"
   write_status "$run_dir"
-  nohup "$0" __heartbeat "$run_dir" >/dev/null 2>&1 &
+  spawn_workers "$run_dir" "$(run_pool "$run_dir")"
 
   echo "Resumed: $run_dir"
   echo "Follower PID: $(cat "$run_dir/follower.pid")"
@@ -368,6 +437,7 @@ case "$sub" in
   status)      cmd_status "$@" ;;
   stop)        cmd_stop "$@" ;;
   __heartbeat) cmd_heartbeat "$@" ;;
+  __progress)  cmd_progress "$@" ;;
   -h|--help)   usage ;;
   *) die "unknown subcommand: $sub" ;;
 esac

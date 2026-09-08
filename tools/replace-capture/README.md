@@ -28,17 +28,52 @@ anything.
 | `zpool-events.txt` | the ring's current contents, so ring pressure is visible per stage |
 | `disk-query.json` | `disk.query` with `{"extra": {"pools": true}}` — whether the platform tracks the swap live, which is the claim [#231](https://github.com/justo/spinwatch/issues/231) rests on. The plain call returns `"pool": null` for every disk, hence the explicit form |
 | `core-jobs.json` | `core.get_jobs` — whether `pool.replace` appears as a middleware job with an initiator and exact bounds ([#237](https://github.com/justo/spinwatch/issues/237)) |
-| `smartctl-<dev>.json` | full `smartctl -x` per pool member — the dying drive's SMART record before it leaves, and the new drive's baseline |
+| `smartctl-<dev>.json` | full `smartctl -x` per pool member — the dying drive's SMART record before it leaves, and the new drive's baseline. Skipped by `--light` |
+| `progress.log` | the `scan:` paragraph, sampled every `CAPTURE_PROGRESS_SECONDS` (default 300). This is the resilver's percent, throughput and ETA over time, and what the app's progress card draws |
 
 `smartctl -x` is a full read and **will spin an idle drive up**. That is
-acceptable at a stage boundary you chose; it is why nothing here runs on a
-timer except the event follower, which does no device I/O at all.
+acceptable at a stage boundary you chose, which is why the automatic boot
+snapshot passes `--light` and skips it — a redeploy must not wake every drive in
+a disk-sleep monitor. The two things that do run on a timer, the event follower
+and the progress sampler, do no device I/O at all.
 
-## Usage
+## Usage — deploy and forget (the intended path)
 
-Run on the NAS host, as root. Point `--dir` at a path the `core` container can
-read — with the stock compose that is the `/data` volume, which is why the
-default is `/data/capture`.
+The capture runs **inside the probe container**, which is the one with `nsenter`
+and `pid: host`. Set two variables and redeploy; nothing else is needed:
+
+```bash
+CAPTURE_AUTOSTART=1
+CAPTURE_POOL=YOURPOOL      # optional; unset samples every pool
+```
+
+The probe entrypoint then, on every container start, **resumes** an interrupted
+run if there is one and **starts** a fresh one otherwise, takes a light baseline
+snapshot, and begins sampling progress. That is what makes a cold swap need no
+SSH at all: the reboot brings the container back, and the container resumes the
+run. Watch it at **/capture**.
+
+`CAPTURE_AUTOSTART` defaults to `0`, so nothing happens unless you ask for it.
+Nothing the capture does can stop the probe starting — every failure is logged
+and swallowed.
+
+Take the stage snapshots you care about with `docker exec`:
+
+```bash
+docker exec spinwatch-probe capture.sh snapshot pre-pull
+docker exec spinwatch-probe capture.sh snapshot post-insert
+```
+
+### Running it on the host instead
+
+The same script works on the NAS host as root, with `--dir` pointing somewhere
+core can read. Note that with the stock compose `core`'s `/data` is a **named
+volume**, not a bind mount, so there is no host `/data` behind it — either use
+the container path above, or resolve the volume:
+
+```bash
+bash capture.sh start --dir "$(docker volume inspect -f '{{.Mountpoint}}' spinwatch-capture)"
+```
 
 ### Cold swap (no hot-swap bays) — the usual case
 
@@ -93,6 +128,13 @@ default `/data/capture`, which is outside the repo entirely.
 Do not paste raw output into issues, PRs or commit messages. If a capture needs
 discussing, quote the shape and substitute placeholders (`pool2`, `SERIAL123`,
 `mynas`) — see the "No private information" section of the root `CLAUDE.md`.
+
+## This is temporary
+
+It exists to record one drive replacement. `bash` in the probe image, the
+entrypoint wrapper, the `spinwatch-capture` volume and the `/capture` page are
+all here for that, and are expected to come out afterwards — keep them together
+so removing them is one revert.
 
 ## Notes
 

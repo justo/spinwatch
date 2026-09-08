@@ -1,8 +1,10 @@
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
 import { summariseZevents, type ZeventSummary } from './zevents';
+import { parseProgressLog, type ProgressSample } from './progress';
 
 export * from './zevents';
+export * from './progress';
 
 // Read model for `tools/replace-capture/capture.sh` — see the Key files table
 // in src/core/server/CLAUDE.md. Strictly read-only: the shared directory is the
@@ -40,6 +42,8 @@ export type CaptureRun = {
 	/** When the run was reattached after an interruption (a cold swap's reboot).
 	 *  Each entry marks a gap in zevents.log that nothing captured. */
 	resumed_at: number[];
+	/** Resilver/scrub progress, sampled from `zpool status` on a timer. */
+	progress: ProgressSample[];
 	zevents: ZeventSummary;
 	stages: CaptureStage[];
 };
@@ -94,6 +98,14 @@ function readResumes(runDir: string): number[] {
 			.split('\n')
 			.map(line => parseInt(line.trim(), 10))
 			.filter(n => Number.isFinite(n) && n > 0);
+	} catch {
+		return [];
+	}
+}
+
+function readProgress(runDir: string): ProgressSample[] {
+	try {
+		return parseProgressLog(readFileSync(join(runDir, 'progress.log'), 'utf-8'));
 	} catch {
 		return [];
 	}
@@ -171,6 +183,7 @@ export async function readCapture(dir = captureDir(), now = Math.floor(Date.now(
 			ring_used: status?.ring_used ?? 0,
 			ring_limit: status?.ring_limit ?? 0,
 			resumed_at: readResumes(runDir),
+			progress: readProgress(runDir),
 			zevents: await summariseZevents(join(runDir, 'zevents.log')),
 			stages: readStages(runDir),
 		},

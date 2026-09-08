@@ -451,6 +451,15 @@ export type CreatedApiKey = ApiKey & { token: string };
 
 export type Zevent = { at: string; class: string };
 
+export type ProgressSample = {
+	at: number;
+	kind: string | null;
+	percent: number | null;
+	rate: string | null;
+	eta: string | null;
+	text: string;
+};
+
 export type ZeventSummary = {
 	count: number;
 	classes: { class: string; count: number }[];
@@ -481,6 +490,7 @@ export type CaptureRun = {
 	ring_used: number;
 	ring_limit: number;
 	resumed_at: number[];
+	progress: ProgressSample[];
 	zevents: ZeventSummary;
 	stages: CaptureStage[];
 };

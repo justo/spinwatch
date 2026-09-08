@@ -2,7 +2,7 @@ import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { StatPill } from '../components/ui/StatPill';
 import { useCapture } from '../hooks/useCapture';
-import type { CaptureRun } from '../api';
+import type { CaptureRun, ProgressSample } from '../api';
 
 const STATE_TONE = { running: 'ok', stale: 'warn', stopped: 'neutral' } as const;
 const STATE_LABEL = { running: 'Running', stale: 'Stalled', stopped: 'Stopped' } as const;
@@ -64,6 +64,72 @@ function RingMeter({ run }: { run: CaptureRun }) {
 					? 'The ring is full — events were almost certainly dropped. A stream follower cannot be trusted at this rate without draining faster.'
 					: 'Headroom remaining, so nothing has been dropped at this sampling.'}
 			</div>
+		</>
+	);
+}
+
+// The live answer to "how far along is it, and is it slowing down?" — read from
+// the scan line, the only place ZFS reports it.
+function ResilverProgress({ run }: { run: CaptureRun }) {
+	const samples = run.progress;
+	if (samples.length === 0) {
+		return (
+			<div className="sw-sysempty">
+				No scan line sampled yet. This fills in once a scrub or resilver is running on{' '}
+				<span className="sw-mono">{run.pool || 'the pool'}</span>.
+			</div>
+		);
+	}
+
+	const latest = samples[samples.length - 1]!;
+	const withPercent = samples.filter((s): s is ProgressSample & { percent: number } => s.percent !== null);
+	const done = latest.percent !== null && latest.percent >= 100;
+
+	return (
+		<>
+			{latest.percent !== null && (
+				<div className="sw-ringmeter">
+					<div
+						className={'sw-ringmeter__fill sw-ringmeter__fill--' + (done ? 'ok' : 'accent')}
+						style={{ width: `${Math.min(100, latest.percent)}%` }}
+					/>
+				</div>
+			)}
+			<Field label="Operation" value={latest.kind ?? 'unrecognised'} />
+			<Field label="Done" value={latest.percent !== null ? `${latest.percent.toFixed(2)}%` : 'not reported'} />
+			<Field label="Rate" value={latest.rate ? `${latest.rate}/s` : 'not reported'} />
+			<Field label="Time left" value={latest.eta ?? (done ? 'complete' : 'not reported')} />
+			<Field label="Sampled" value={`${samples.length}x - last ${when(latest.at)}`} />
+
+			{latest.percent === null && <div className="sw-sysempty sw-mono">{latest.text}</div>}
+
+			{withPercent.length > 1 && (
+				<div className="sw-table-wrap" style={{ marginTop: 12 }}>
+					<table className="sw-table">
+						<thead>
+							<tr>
+								<th>Sampled</th>
+								<th className="sw-table__num">Done</th>
+								<th className="sw-table__num">Rate</th>
+								<th className="sw-table__num">Left</th>
+							</tr>
+						</thead>
+						<tbody>
+							{withPercent
+								.slice(-12)
+								.reverse()
+								.map(s => (
+									<tr key={s.at}>
+										<td className="sw-mono">{when(s.at)}</td>
+										<td className="sw-table__num sw-mono">{s.percent.toFixed(2)}%</td>
+										<td className="sw-table__num sw-mono">{s.rate ? `${s.rate}/s` : '-'}</td>
+										<td className="sw-table__num sw-mono">{s.eta ?? '-'}</td>
+									</tr>
+								))}
+						</tbody>
+					</table>
+				</div>
+			)}
 		</>
 	);
 }
@@ -176,6 +242,10 @@ export default function Capture() {
 				<StatPill label="Stages" value={run.stages.length} />
 				<StatPill label="Event log" value={bytes(run.zevents.bytes)} />
 			</div>
+
+			<Card title="Resilver / scrub progress" accent={run.progress.length > 0}>
+				<ResilverProgress run={run} />
+			</Card>
 
 			<Card title="Kernel event ring headroom">
 				<RingMeter run={run} />

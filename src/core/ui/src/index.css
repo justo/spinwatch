@@ -3781,6 +3781,9 @@ a:focus-visible {
 .sw-ringmeter__fill--alert {
 	background: var(--alert);
 }
+.sw-ringmeter__fill--accent {
+	background: var(--accent);
+}
 
 .sw-classbars {
 	display: flex;
