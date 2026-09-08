@@ -82,17 +82,38 @@ func (s *Supervisor) connect(ctx context.Context, cfg Config) (Conn, Mechanism, 
 	return conn, mech, caps, nil
 }
 
-// Best-effort: the connection is already authenticated, so a failure here
-// costs the advisory (#243), never the session.
-func (s *Supervisor) privilegeOf(ctx context.Context, conn Conn) *Privilege {
+// sessionFacts is what the connection can tell us about the credential itself,
+// as opposed to the data it reaches.
+type sessionFacts struct {
+	priv *Privilege
+	key  *KeyStatus
+}
+
+// Best-effort, both halves: the connection is already authenticated, so a
+// failure here costs an advisory (#243), never the session. A key whose user
+// lacks API_KEY_READ simply has no expiry to warn about — which the missing
+// optional role already explains in the UI.
+func (s *Supervisor) inspect(ctx context.Context, conn Conn, cfg Config) sessionFacts {
+	var facts sessionFacts
+
 	privCtx, cancel := context.WithTimeout(ctx, detectTimeout)
-	defer cancel()
 	priv, err := fetchPrivilege(privCtx, conn)
+	cancel()
 	if err != nil {
 		s.log.Debug("platform: auth.me unavailable", "err", err)
-		return nil
+	} else {
+		facts.priv = &priv
 	}
-	return &priv
+
+	keyCtx, cancel := context.WithTimeout(ctx, detectTimeout)
+	key, err := fetchKeyStatus(keyCtx, conn, cfg)
+	cancel()
+	if err != nil {
+		s.log.Debug("platform: api_key.query unavailable", "err", err)
+	} else {
+		facts.key = key
+	}
+	return facts
 }
 
 func (s *Supervisor) negotiate(ctx context.Context, conn Conn, cfg Config) (Mechanism, error) {

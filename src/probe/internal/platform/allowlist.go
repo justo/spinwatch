@@ -33,6 +33,7 @@ var allowlist = []Method{
 	{"pool.scrub.query", "POOL_SCRUB_READ", "scheduled-task registry (#236)", false},
 	{"cronjob.query", "SYSTEM_CRON_READ", "scheduled-task registry (#236)", false},
 	{"audit.query", "SYSTEM_AUDIT_READ", "attribute a wake to an audited API call", false},
+	{"api_key.query", "API_KEY_READ", "warn before our own key expires (#243)", false},
 	{"zfs.resource.query", "ZFS_RESOURCE_READ", "dataset mounts, 25.10+ (#234)", false},
 }
 
