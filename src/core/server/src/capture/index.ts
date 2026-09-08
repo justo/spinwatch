@@ -37,6 +37,9 @@ export type CaptureRun = {
 	 *  the failure mode that gates replacing the zpool status poller (#227). */
 	ring_used: number;
 	ring_limit: number;
+	/** When the run was reattached after an interruption (a cold swap's reboot).
+	 *  Each entry marks a gap in zevents.log that nothing captured. */
+	resumed_at: number[];
 	zevents: ZeventSummary;
 	stages: CaptureStage[];
 };
@@ -80,6 +83,19 @@ export function latestRunDir(dir: string): string | null {
 		return newest ? join(dir, newest) : null;
 	} catch {
 		return null;
+	}
+}
+
+// The kernel ring does not survive a reboot, so a resumed run has a hole in it.
+// Reporting the resume points is what stops that hole reading as a quiet pool.
+function readResumes(runDir: string): number[] {
+	try {
+		return readFileSync(join(runDir, 'resumes'), 'utf-8')
+			.split('\n')
+			.map(line => parseInt(line.trim(), 10))
+			.filter(n => Number.isFinite(n) && n > 0);
+	} catch {
+		return [];
 	}
 }
 
@@ -154,6 +170,7 @@ export async function readCapture(dir = captureDir(), now = Math.floor(Date.now(
 			follower_alive: state === 'running' && (status?.follower_alive ?? false),
 			ring_used: status?.ring_used ?? 0,
 			ring_limit: status?.ring_limit ?? 0,
+			resumed_at: readResumes(runDir),
 			zevents: await summariseZevents(join(runDir, 'zevents.log')),
 			stages: readStages(runDir),
 		},

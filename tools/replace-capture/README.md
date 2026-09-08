@@ -40,15 +40,40 @@ Run on the NAS host, as root. Point `--dir` at a path the `core` container can
 read — with the stock compose that is the `/data` volume, which is why the
 default is `/data/capture`.
 
+### Cold swap (no hot-swap bays) — the usual case
+
+Do **not** hot-plug a drive on a chassis without hot-swap bays to make this
+script's life easier. A degraded pool has reduced or no redundancy, and hand-
+inserting SATA power risks a rail sag that lands on the members still holding
+your only copy. Power down and swap.
+
 ```bash
 bash capture.sh start --pool YOURPOOL --note "replacing the failing member"
-
 bash capture.sh snapshot pre-pull            # while still DEGRADED
-bash capture.sh snapshot post-pull           # drive removed
-bash capture.sh snapshot post-insert         # new drive in, before/at zpool replace
+
+# shut down, swap the drive, boot
+
+bash capture.sh resume                       # reattach to the same run
+bash capture.sh snapshot post-insert         # before/at zpool replace
 bash capture.sh snapshot resilver-mid        # any time during
 bash capture.sh snapshot resilver-done       # scan line reads complete
+bash capture.sh stop
+```
 
+`resume` continues the *same* run rather than starting a second one, and records
+the interruption. The kernel's event ring does not survive a reboot, so the log
+genuinely has a hole in it; the app shows the gap explicitly so nobody later
+reads it as a quiet pool. `start` refuses to run over an interrupted capture and
+points you at `resume`.
+
+### Hot swap, if you do have the bays
+
+```bash
+bash capture.sh start --pool YOURPOOL
+bash capture.sh snapshot pre-pull
+bash capture.sh snapshot post-pull           # drive removed, pool still up
+bash capture.sh snapshot post-insert
+bash capture.sh snapshot resilver-done
 bash capture.sh stop
 ```
 

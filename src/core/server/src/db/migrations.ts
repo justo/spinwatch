@@ -730,6 +730,65 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 28,
+		name: 'one open pool membership per device (issue #60)',
+		// The schema enforced one open membership per *disk* but not per
+		// *device*, so a new drive taking over a departed one's /dev/sdX left two
+		// open rows on that path and getDiskIdByDevice picked between them with
+		// .get(). Making it an index turns a silent mis-attribution into a write
+		// that fails loudly.
+		//
+		// Existing duplicates have to go first or the index cannot be created.
+		// The newest membership wins: it is the one describing the drive that is
+		// actually there now.
+		up(db) {
+			db.exec(`
+        UPDATE pool_memberships SET left_at = unixepoch()
+        WHERE left_at IS NULL AND id NOT IN (
+          SELECT id FROM (
+            SELECT id, ROW_NUMBER() OVER (PARTITION BY device ORDER BY joined_at DESC, id DESC) AS rank
+            FROM pool_memberships WHERE left_at IS NULL
+          ) WHERE rank = 1
+        )
+      `);
+			db.exec(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_one_active_membership_per_device
+          ON pool_memberships (device) WHERE left_at IS NULL
+      `);
+		},
+	},
+	{
+		id: 29,
+		name: 'vdev_state_history (#209 as history, not a current value)',
+		// disks.vdev_* is the current reading, overwritten every tick and cleared
+		// when a drive leaves its pool — so the record of a drive degrading is
+		// erased at exactly the moment it becomes evidence. This is the
+		// transition log beside it, in the shape disk_states already uses: one
+		// row per change, never one per poll.
+		//
+		// Counter changes count as changes, not just state changes. "FAULTED"
+		// is one bit; how fast cksum climbed before it is the diagnosis.
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS vdev_state_history (
+          id          INTEGER PRIMARY KEY AUTOINCREMENT,
+          disk_id     INTEGER NOT NULL REFERENCES disks(id) ON DELETE CASCADE,
+          pool        TEXT    NOT NULL DEFAULT '',
+          state       TEXT    NOT NULL,
+          note        TEXT    NOT NULL DEFAULT '',
+          vdev_read   INTEGER NOT NULL DEFAULT 0,
+          vdev_write  INTEGER NOT NULL DEFAULT 0,
+          vdev_cksum  INTEGER NOT NULL DEFAULT 0,
+          recorded_at INTEGER NOT NULL
+        )
+      `);
+			db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_vdev_history_lookup
+          ON vdev_state_history (disk_id, recorded_at DESC)
+      `);
+		},
+	},
 ];
 
 // backfillIdentities maps pre-existing attribution rows onto identity rows.

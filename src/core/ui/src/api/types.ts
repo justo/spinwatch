@@ -480,6 +480,7 @@ export type CaptureRun = {
 	follower_alive: boolean;
 	ring_used: number;
 	ring_limit: number;
+	resumed_at: number[];
 	zevents: ZeventSummary;
 	stages: CaptureStage[];
 };

@@ -155,7 +155,20 @@ export default function Capture() {
 					label="Follower"
 					value={run.follower_alive ? `alive (zpool events -f)` : run.stopped_at ? 'stopped' : 'not running'}
 				/>
+				{run.resumed_at.length > 0 && (
+					<Field
+						label="Resumed"
+						value={`${run.resumed_at.length}× — last ${when(run.resumed_at[run.resumed_at.length - 1]!)}`}
+					/>
+				)}
 				{run.note && <Field label="Note" value={run.note} />}
+				{run.resumed_at.length > 0 && (
+					<div className="sw-sysempty">
+						The event log has {run.resumed_at.length === 1 ? 'a gap' : `${run.resumed_at.length} gaps`} where the
+						capture was interrupted — a reboot for a cold swap, most likely. The kernel's ring does not survive one, so
+						events in those windows were never recorded. Do not read them as a quiet pool.
+					</div>
+				)}
 			</Card>
 
 			<div className="sw-stat-row sw-stat-row--3">

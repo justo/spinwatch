@@ -25,6 +25,7 @@
 #
 # Usage:
 #   bash capture.sh start [--dir DIR] [--pool POOL] [--note TEXT]
+#   bash capture.sh resume [--dir DIR]        # after a reboot (cold swap)
 #   bash capture.sh snapshot <stage-name> [--note TEXT]
 #   bash capture.sh status
 #   bash capture.sh stop
@@ -41,7 +42,7 @@ die() { echo "Error: $*" >&2; exit 1; }
 now() { date +%s; }
 
 usage() {
-  sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'
   exit 1
 }
 
@@ -74,6 +75,18 @@ ring_used() {
 }
 
 file_bytes() { [[ -f "$1" ]] && wc -c < "$1" | tr -d ' ' || echo 0; }
+
+# Whether the recorded follower PID is really our follower. `kill -0` alone is
+# not enough on two counts: a zombie answers it, and PIDs are reused — across a
+# reboot the number in follower.pid may well belong to something unrelated, and
+# trusting it would refuse a resume that is exactly what the operator needs.
+follower_running() {
+  local pid=${1:-0}
+  [[ "$pid" -gt 0 ]] || return 1
+  local cmdline
+  cmdline=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null) || return 1
+  [[ "$cmdline" == *zpool*events* ]]
+}
 
 # The run directory currently marked active, or empty.
 current_run() {
@@ -111,7 +124,7 @@ write_status() {
   pid=$(cat "$run_dir/follower.pid" 2>/dev/null || echo 0)
   zlog="$run_dir/zevents.log"
   alive=false
-  [[ "$pid" -gt 0 ]] && kill -0 "$pid" 2>/dev/null && alive=true
+  follower_running "$pid" && alive=true
   limit=$(ring_limit); used=$(ring_used)
 
   cat > "$run_dir/status.json.tmp" <<EOF
@@ -147,7 +160,15 @@ cmd_start() {
   command -v zpool >/dev/null 2>&1 || die "zpool not found"
 
   local existing; existing=$(current_run "$dir" || true)
-  [[ -n "$existing" ]] && die "a capture is already running in $existing — stop it first"
+  if [[ -n "$existing" ]]; then
+    local pid; pid=$(cat "$existing/follower.pid" 2>/dev/null || echo 0)
+    if follower_running "$pid"; then
+      die "a capture is already running in $existing — stop it first"
+    fi
+    die "$existing was interrupted (its follower is gone, e.g. a reboot).
+  Continue it:  bash $0 resume --dir $dir
+  Or close it:  bash $0 stop $dir"
+  fi
 
   local run_id="run-$(date +%Y%m%d-%H%M%S)"
   local run_dir="$dir/$run_id"
@@ -261,6 +282,45 @@ EOF
   return 0
 }
 
+# A cold swap means a reboot, which kills the follower and the heartbeat but
+# leaves the run directory intact. resume reattaches to it so one replacement is
+# one run, rather than a pair either side of a gap that nothing records.
+cmd_resume() {
+  local dir=$DEFAULT_DIR
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --dir) dir=$2; shift 2 ;;
+      *) die "unknown argument: $1" ;;
+    esac
+  done
+
+  [[ $EUID -eq 0 ]] || die "must run as root (zpool events needs privileged access)"
+
+  local run_dir; run_dir=$(current_run "$dir" || true)
+  [[ -n "$run_dir" ]] || die "no run to resume in $dir — use 'start'"
+  [[ -f "$run_dir/stopped" ]] && die "$run_dir was stopped cleanly; use 'start' for a new run"
+
+  local pid; pid=$(cat "$run_dir/follower.pid" 2>/dev/null || echo 0)
+  if follower_running "$pid"; then
+    die "$run_dir is still running (follower PID $pid) — nothing to resume"
+  fi
+
+  # The kernel ring does not survive a reboot, so anything that happened while
+  # we were down is gone. Recording the gap is the only honest option: a reader
+  # must not mistake it for a quiet pool.
+  local at; at=$(now)
+  printf '%s\n' "$at" >> "$run_dir/resumes"
+
+  nohup zpool events -f -v >> "$run_dir/zevents.log" 2>> "$run_dir/follower.err" &
+  echo $! > "$run_dir/follower.pid"
+  write_status "$run_dir"
+  nohup "$0" __heartbeat "$run_dir" >/dev/null 2>&1 &
+
+  echo "Resumed: $run_dir"
+  echo "Follower PID: $(cat "$run_dir/follower.pid")"
+  echo "Gap recorded — events between the last heartbeat and now were not captured."
+}
+
 cmd_status() {
   local dir=${1:-$DEFAULT_DIR}
   local run_dir; run_dir=$(current_run "$dir" || true)
@@ -283,10 +343,10 @@ cmd_stop() {
     # records follower_alive:true on a capture we just stopped, which reads in
     # the app as a follower that outlived its run.
     for _ in $(seq 1 20); do
-      kill -0 "$pid" 2>/dev/null || break
+      follower_running "$pid" || break
       sleep 0.1
     done
-    kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null || true
+    follower_running "$pid" && kill -9 "$pid" 2>/dev/null || true
   fi
 
   touch "$run_dir/stopped"
@@ -303,6 +363,7 @@ cmd_stop() {
 sub=$1; shift
 case "$sub" in
   start)       cmd_start "$@" ;;
+  resume)      cmd_resume "$@" ;;
   snapshot)    cmd_snapshot "$@" ;;
   status)      cmd_status "$@" ;;
   stop)        cmd_stop "$@" ;;

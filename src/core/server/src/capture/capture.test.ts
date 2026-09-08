@@ -19,6 +19,7 @@ function makeRun(
 	opts: {
 		status?: Record<string, unknown> | null;
 		zevents?: string;
+		resumes?: string;
 		stages?: { dirName: string; manifest?: Record<string, unknown> | null }[];
 	} = {},
 ): string {
@@ -42,6 +43,7 @@ function makeRun(
 		);
 	}
 	if (opts.zevents !== undefined) writeFileSync(join(runDir, 'zevents.log'), opts.zevents);
+	if (opts.resumes !== undefined) writeFileSync(join(runDir, 'resumes'), opts.resumes);
 	for (const stage of opts.stages ?? []) {
 		const stageDir = join(runDir, 'stages', stage.dirName);
 		mkdirSync(stageDir, { recursive: true });
@@ -174,6 +176,21 @@ describe('readCapture', () => {
 		const status = await readCapture(dir, 100);
 		expect(status.run?.state).toBe('stale');
 		expect(status.run?.ring_limit).toBe(0);
+	});
+
+	it('has no resume points on a run that was never interrupted', async () => {
+		makeRun('run-1');
+		expect((await readCapture(dir)).run?.resumed_at).toEqual([]);
+	});
+
+	it('reports each resume, so the gap it left is not read as a quiet pool', async () => {
+		makeRun('run-1', { resumes: '1700000000\n1700009999\n' });
+		expect((await readCapture(dir)).run?.resumed_at).toEqual([1700000000, 1700009999]);
+	});
+
+	it('ignores junk in the resumes file rather than rendering NaN', async () => {
+		makeRun('run-1', { resumes: '1700000000\n\nnot-a-timestamp\n0\n' });
+		expect((await readCapture(dir)).run?.resumed_at).toEqual([1700000000]);
 	});
 
 	it('summarises the follower log alongside the run', async () => {
