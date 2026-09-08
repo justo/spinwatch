@@ -352,6 +352,32 @@ describe('poller dataset attachments', () => {
 		expect(rows(db)).toEqual([{ dataset: 'pool2/media', type: 'SMB Share', names: '["Media"]', retired_at: null }]);
 	});
 
+	// An exported pool shrinks the probe's mount table, so the sweep is complete
+	// over what is left. Retiring against that reads an export as a deletion.
+	test('a dataset outside the sweep keeps its rows', async () => {
+		const db = openMemoryDb();
+		storedRow(db);
+
+		await runOneTick(
+			db,
+			probeWithAttachments(async () => ({ datasets: [], swept: ['pool2/other'] })),
+		);
+
+		expect(rows(db)[0]!.retired_at).toBeNull();
+	});
+
+	test('a dataset inside the sweep with nothing on it is retired', async () => {
+		const db = openMemoryDb();
+		storedRow(db);
+
+		await runOneTick(
+			db,
+			probeWithAttachments(async () => ({ datasets: [], swept: ['pool2/media'] })),
+		);
+
+		expect(rows(db)[0]!.retired_at).not.toBeNull();
+	});
+
 	function storedRow(db: ReturnType<typeof openMemoryDb>) {
 		db.prepare(
 			`INSERT INTO dataset_attachments (dataset, path, type, service, names, first_seen_at, last_seen_at)

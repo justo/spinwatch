@@ -36,7 +36,7 @@ import {
 } from '../../db';
 import { upsertConfig } from '../../db/queries/config';
 import {
-	readSnapshots,
+	readSweep,
 	reconcileDatasetAttachments,
 	retireAllDatasetAttachments,
 } from '../../db/queries/datasetAttachments';
@@ -270,7 +270,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const syncAttachments = async () => {
 		try {
 			const payload = await probe.datasetAttachments(ac.signal);
-			reconcileDatasetAttachments(db, readSnapshots(payload.datasets), unixSeconds(new Date()));
+			reconcileDatasetAttachments(db, readSweep(payload), unixSeconds(new Date()));
 			attachmentsFetchWarned = false;
 		} catch (e) {
 			if (ac.signal.aborted) return;
@@ -515,6 +515,13 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			return;
 		}
 
+		// Read before the writes below, not after: this stamps every transition
+		// and centres attributeWake's window, whose high-confidence band is
+		// seconds wide. stampPoolState and syncAttachments are each a probe
+		// round-trip, so taking it afterwards would date a spin-up by however
+		// long an unrelated call took to time out.
+		const now = new Date();
+
 		await stampPoolState(cfg);
 		await syncAttachments();
 
@@ -525,7 +532,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			if (!currentDevices.has(device)) tracker.forget(device);
 		}
 
-		const now = new Date();
 		const wakeMembers = drives.map(drive => observeDrive(drive, now)).filter(m => m !== null);
 		if (wakeMembers.length > 0) await handleWakes(wakeMembers, now, cfg);
 	};

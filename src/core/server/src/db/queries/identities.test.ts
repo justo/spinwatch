@@ -296,13 +296,16 @@ describe('identity attachments', () => {
 		const { db, id } = withSessionOn('tank/media');
 		reconcileDatasetAttachments(
 			db,
-			[
-				{
-					dataset: 'tank/media',
-					path: '/mnt/tank/media',
-					attachments: [{ type: 'SMB Share', service: 'cifs', names: ['Media'] }],
-				},
-			],
+			{
+				snapshots: [
+					{
+						dataset: 'tank/media',
+						path: '/mnt/tank/media',
+						attachments: [{ type: 'SMB Share', service: 'cifs', names: ['Media'] }],
+					},
+				],
+				swept: ['tank/media'],
+			},
 			NOW,
 		);
 
@@ -316,7 +319,12 @@ describe('identity attachments', () => {
 		const { db, id } = withSessionOn('tank/other');
 		reconcileDatasetAttachments(
 			db,
-			[{ dataset: 'tank/media', path: '/mnt/tank/media', attachments: [{ type: 'SMB Share', names: ['Media'] }] }],
+			{
+				snapshots: [
+					{ dataset: 'tank/media', path: '/mnt/tank/media', attachments: [{ type: 'SMB Share', names: ['Media'] }] },
+				],
+				swept: ['tank/media'],
+			},
 			NOW,
 		);
 		expect(getIdentityDetail(db, id)!.attachments).toEqual([]);
@@ -332,9 +340,10 @@ describe('identity attachments', () => {
 
 	test('a retired attachment is still returned, after the current ones', () => {
 		const { db, id } = withSessionOn('tank/media');
-		const snapshot = (names: string[]) => [
-			{ dataset: 'tank/media', path: '/mnt/tank/media', attachments: [{ type: 'SMB Share', names }] },
-		];
+		const snapshot = (names: string[]) => ({
+			snapshots: [{ dataset: 'tank/media', path: '/mnt/tank/media', attachments: [{ type: 'SMB Share', names }] }],
+			swept: ['tank/media'],
+		});
 		reconcileDatasetAttachments(db, snapshot(['Media']), NOW);
 		reconcileDatasetAttachments(db, snapshot(['Films']), NOW + 600);
 

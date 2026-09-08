@@ -79,7 +79,7 @@ type Server struct {
 	watchPathsFn  func() []string
 	mountTableFn  func() map[string]string
 	placementFn   func() []placement.Fact
-	attachmentsFn func() ([]attachments.Fact, bool)
+	attachmentsFn func() (attachments.Sweep, bool)
 	platformFn    func() platform.Status
 	setCredential func(platform.Config) error
 	validateCred  func(context.Context, platform.Config) platform.Verdict
@@ -148,7 +148,7 @@ func (s *Server) SetPlacement(facts func() []placement.Fact) {
 // Optional; without a collector the route 404s rather than serving an empty
 // list, which core reads as "nothing is configured" and retires stored rows on.
 // A collector that has nothing to serve yet answers 503 for the same reason.
-func (s *Server) SetAttachments(facts func() ([]attachments.Fact, bool)) {
+func (s *Server) SetAttachments(facts func() (attachments.Sweep, bool)) {
 	s.attachmentsFn = facts
 }
 

@@ -21,6 +21,14 @@ export type AttachmentSnapshot = {
 	attachments: { type: string; service?: string; names: string[] }[];
 };
 
+// What the probe found, and what it looked at. The second is not derivable from
+// the first: a dataset with nothing configured against it and a dataset whose
+// pool is exported both yield no snapshot, and only the first should retire.
+export type AttachmentSweep = {
+	snapshots: AttachmentSnapshot[];
+	swept: string[];
+};
+
 type Row = {
 	dataset: string;
 	path: string;
@@ -45,7 +53,20 @@ function toAttachment(row: Row): DatasetAttachment {
 
 // The probe is a separate process on its own release cycle, so this validates
 // rather than casts.
-export function readSnapshots(raw: unknown): AttachmentSnapshot[] {
+export function readSweep(raw: unknown): AttachmentSweep {
+	if (!raw || typeof raw !== 'object') return { snapshots: [], swept: [] };
+	const payload = raw as Record<string, unknown>;
+	const snapshots = readSnapshots(payload.datasets);
+	// A probe that does not report its coverage can only be taken at its word
+	// about what it found, which is the pre-#235-review behaviour: retire against
+	// the datasets it named and nothing else.
+	const swept = Array.isArray(payload.swept)
+		? payload.swept.filter((d): d is string => typeof d === 'string' && d !== '')
+		: snapshots.map(s => s.dataset);
+	return { snapshots, swept: [...new Set([...swept, ...snapshots.map(s => s.dataset)])] };
+}
+
+function readSnapshots(raw: unknown): AttachmentSnapshot[] {
 	if (!Array.isArray(raw)) return [];
 	return raw.flatMap((entry): AttachmentSnapshot[] => {
 		if (!entry || typeof entry !== 'object') return [];
@@ -73,9 +94,12 @@ function namesKey(names: string[]): string {
 }
 
 // Only a *complete* sweep may be passed: retiring is driven by absence, so a
-// partial one retires everything it did not reach.
-export function reconcileDatasetAttachments(db: Database, snapshots: AttachmentSnapshot[], nowUnix: number): void {
+// partial one retires everything it did not reach. `swept` bounds that absence
+// to the datasets actually looked at — a dataset missing from it was not
+// examined (an exported pool, an unmounted dataset) and keeps its rows.
+export function reconcileDatasetAttachments(db: Database, sweep: AttachmentSweep, nowUnix: number): void {
 	const seen = new Set<string>();
+	const covered = new Set(sweep.swept);
 
 	const touch = db.prepare(
 		`UPDATE dataset_attachments SET last_seen_at = ?, path = ?
@@ -87,7 +111,7 @@ export function reconcileDatasetAttachments(db: Database, snapshots: AttachmentS
 	);
 
 	db.transaction(() => {
-		for (const snapshot of snapshots) {
+		for (const snapshot of sweep.snapshots) {
 			for (const a of snapshot.attachments) {
 				const key = namesKey(a.names);
 				const service = a.service ?? '';
@@ -104,6 +128,7 @@ export function reconcileDatasetAttachments(db: Database, snapshots: AttachmentS
 			.all() as { id: number; dataset: string; type: string; service: string; names: string }[];
 		const retire = db.prepare('UPDATE dataset_attachments SET retired_at = ? WHERE id = ?');
 		for (const row of open) {
+			if (!covered.has(row.dataset)) continue;
 			if (seen.has([row.dataset, row.type, row.service, row.names].join('\x1f'))) continue;
 			retire.run(nowUnix, row.id);
 		}
@@ -126,7 +151,7 @@ export function getDatasetAttachments(db: Database, datasets: string[]): Dataset
 			`SELECT dataset, path, type, service, names, first_seen_at, last_seen_at, retired_at
          FROM dataset_attachments
         WHERE dataset IN (${placeholders})
-        ORDER BY retired_at IS NOT NULL, dataset, type, service`,
+        ORDER BY retired_at IS NOT NULL, dataset, type, service, last_seen_at DESC`,
 		)
 		.all(...datasets) as Row[];
 	return rows.map(toAttachment);

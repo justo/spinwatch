@@ -146,15 +146,18 @@ func (s *Server) handleAttachments(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "attachments unavailable", http.StatusNotFound)
 		return
 	}
-	facts, ok := s.attachmentsFn()
+	sweep, ok := s.attachmentsFn()
 	if !ok {
 		// No sweep has ever completed and this one could not either. Distinct
 		// from the 404: the route exists, it just has no answer yet.
 		http.Error(w, "attachments not swept yet", http.StatusServiceUnavailable)
 		return
 	}
-	if facts == nil {
-		facts = []attachments.Fact{}
+	if sweep.Datasets == nil {
+		sweep.Datasets = []attachments.Fact{}
 	}
-	writeJSON(w, map[string]any{"datasets": facts})
+	if sweep.Swept == nil {
+		sweep.Swept = []string{}
+	}
+	writeJSON(w, sweep)
 }

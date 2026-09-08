@@ -10,26 +10,32 @@ import (
 
 func TestHandleAttachments_ServesTheSweep(t *testing.T) {
 	srv := buildServer(defaultOpts())
-	srv.SetAttachments(func() ([]attachments.Fact, bool) {
-		return []attachments.Fact{{
-			Dataset: "pool2/media",
-			Path:    "/mnt/pool2/media",
-			Attachments: []attachments.Attachment{
-				{Type: "SMB Share", Service: "cifs", Names: []string{"Media"}},
-			},
-		}}, true
+	srv.SetAttachments(func() (attachments.Sweep, bool) {
+		return attachments.Sweep{
+			Datasets: []attachments.Fact{{
+				Dataset: "pool2/media",
+				Path:    "/mnt/pool2/media",
+				Attachments: []attachments.Attachment{
+					{Type: "SMB Share", Service: "cifs", Names: []string{"Media"}},
+				},
+			}},
+			Swept: []string{"pool2/media", "pool2/backups"},
+		}, true
 	})
 
 	w := doGet(t, srv.Handler(), "/platform/attachments")
-	var body struct {
-		Datasets []attachments.Fact `json:"datasets"`
-	}
+	var body attachments.Sweep
 	mustDecodeJSON(t, w, &body)
 	if len(body.Datasets) != 1 || body.Datasets[0].Dataset != "pool2/media" {
 		t.Fatalf("datasets = %+v, want the one swept dataset", body.Datasets)
 	}
 	if body.Datasets[0].Attachments[0].Names[0] != "Media" {
 		t.Errorf("attachments = %+v, want the operator's own name", body.Datasets[0].Attachments)
+	}
+	// A dataset with nothing configured is still covered by the sweep, and core
+	// needs to know that to retire its rows without retiring anyone else's.
+	if len(body.Swept) != 2 {
+		t.Errorf("swept = %v, want every dataset looked at, not only those with findings", body.Swept)
 	}
 }
 
@@ -45,7 +51,7 @@ func TestHandleAttachments_NoCollectorIs404NotAnEmptyList(t *testing.T) {
 // collector that has never completed a sweep is not saying that.
 func TestHandleAttachments_UnsweptIs503NotAnEmptyList(t *testing.T) {
 	srv := buildServer(defaultOpts())
-	srv.SetAttachments(func() ([]attachments.Fact, bool) { return nil, false })
+	srv.SetAttachments(func() (attachments.Sweep, bool) { return attachments.Sweep{}, false })
 
 	w := doGet(t, srv.Handler(), "/platform/attachments")
 	if w.Code != http.StatusServiceUnavailable {
@@ -55,12 +61,12 @@ func TestHandleAttachments_UnsweptIs503NotAnEmptyList(t *testing.T) {
 
 func TestHandleAttachments_NilSweepIsAnEmptyArray(t *testing.T) {
 	srv := buildServer(defaultOpts())
-	srv.SetAttachments(func() ([]attachments.Fact, bool) { return nil, true })
+	srv.SetAttachments(func() (attachments.Sweep, bool) { return attachments.Sweep{}, true })
 
 	w := doGet(t, srv.Handler(), "/platform/attachments")
 	var body map[string]json.RawMessage
 	mustDecodeJSON(t, w, &body)
-	if string(body["datasets"]) != "[]" {
-		t.Errorf("datasets = %s, want [] (not null)", body["datasets"])
+	if string(body["datasets"]) != "[]" || string(body["swept"]) != "[]" {
+		t.Errorf("body = %s, want empty arrays (not null)", w.Body.String())
 	}
 }

@@ -181,8 +181,10 @@ function Attachments({ detail, hour12 }: { detail: IdentityDetail; hour12: boole
 				{current.map(a => (
 					<AttachmentRow key={attachmentKey(a)} attachment={a} />
 				))}
+				{/* last_seen_at, not retired_at: a mass retire stamps every row with the moment
+				    core gave up, not the moment each share actually went away. */}
 				{retired.map(a => (
-					<AttachmentRow key={attachmentKey(a)} attachment={a} retiredLabel={fmtDatetime(a.retired_at!, hour12)} />
+					<AttachmentRow key={attachmentKey(a)} attachment={a} retiredLabel={fmtDatetime(a.last_seen_at, hour12)} />
 				))}
 			</ul>
 			<div className="sw-drawer-field-note">from TrueNAS configuration, not inferred from activity</div>

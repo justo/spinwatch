@@ -5,6 +5,7 @@ import { IdentityPanel } from './IdentityPanel';
 import { useStore } from '../store';
 import { api } from '../api';
 import type { DatasetAttachment, IdentityDetail, Identity } from '../api';
+import { fmtDatetime } from '../hooks/useTimeFormat';
 
 function identity(p: Partial<Identity> = {}): Identity {
 	return {
@@ -369,6 +370,20 @@ describe('IdentityPanel', () => {
 
 			await waitFor(() => expect(screen.getByText('Films')).toBeInTheDocument());
 			expect(screen.getByText(/no longer configured/)).toBeInTheDocument();
+		});
+
+		// retired_at is when core gave up on it, which a mass retire stamps on every
+		// row at once; last_seen_at is the answer to "last seen".
+		test('the retired label dates the last sweep that saw it, not the retirement', async () => {
+			const lastSeen = 1_770_003_600;
+			vi.spyOn(api, 'getIdentity').mockResolvedValue(
+				detail({ attachments: [attachment({ last_seen_at: lastSeen, retired_at: lastSeen + 86_400 })] }),
+			);
+			render(<IdentityPanel />);
+			open();
+
+			const label = await screen.findByText(/no longer configured/);
+			expect(label.textContent).toContain(fmtDatetime(lastSeen, false));
 		});
 
 		// The ordinary case, so an empty section would be noise on most panels.

@@ -201,6 +201,10 @@ export type ProbeDatasetAttachments = {
 		path?: string;
 		attachments: { type: string; service?: string; names: string[] }[];
 	}[];
+	// Every dataset the sweep looked at, not only those with findings: core
+	// retires by absence, and an exported pool leaves a smaller mount table
+	// rather than an empty one, so `datasets` alone cannot bound that absence.
+	swept?: string[];
 };
 
 // The bootstrap/capability handshake from GET /info (#88). Everything here used
