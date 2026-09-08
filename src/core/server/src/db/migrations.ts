@@ -730,6 +730,35 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 28,
+		name: 'dataset_attachments (issue #235)',
+		// Time-bounded like pool_memberships rather than snapshotted onto every
+		// attribution row: a renamed task closes one row and opens another
+		// instead of rewriting history it was never part of.
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS dataset_attachments (
+          id            INTEGER PRIMARY KEY,
+          dataset       TEXT    NOT NULL,
+          path          TEXT    NOT NULL DEFAULT '',
+          type          TEXT    NOT NULL,          -- delegate title, e.g. "SMB Share"
+          service       TEXT    NOT NULL DEFAULT '', -- middleware service, '' when it has none
+          names         TEXT    NOT NULL,          -- JSON array of the operator's own names
+          first_seen_at INTEGER NOT NULL DEFAULT (unixepoch()),
+          last_seen_at  INTEGER NOT NULL DEFAULT (unixepoch()),
+          retired_at    INTEGER                    -- NULL while still configured
+        )
+      `);
+			// Re-seeing an attachment must touch last_seen_at, not mint a row.
+			db.exec(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_dataset_attachments_open
+          ON dataset_attachments (dataset, type, service, names)
+          WHERE retired_at IS NULL
+      `);
+			db.exec('CREATE INDEX IF NOT EXISTS idx_dataset_attachments_dataset ON dataset_attachments (dataset)');
+		},
+	},
 ];
 
 // backfillIdentities maps pre-existing attribution rows onto identity rows.

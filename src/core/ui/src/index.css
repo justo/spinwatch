@@ -3711,6 +3711,36 @@ a:focus-visible {
 	overflow-wrap: anywhere;
 }
 
+/* Dataset attachments (#235). */
+.sw-drawer-attachments {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+.sw-drawer-attachment {
+	border-left: 2px solid var(--accent);
+	padding-left: 8px;
+}
+.sw-drawer-attachment-head {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.sw-drawer-attachment-meta {
+	font-size: var(--t-xs);
+	color: var(--fg-4);
+	overflow-wrap: anywhere;
+}
+/* Kept for history, so it must not read as current configuration. */
+.sw-drawer-attachment--retired {
+	border-left-color: var(--ink-4);
+	opacity: 0.7;
+}
+
 /* Phone: a bottom sheet, not a side panel. This is the viewport where the panel
    matters most — there is no hover on touch, so before it existed the richest
    view of an identity was unreachable here entirely (#171). It gets a scrim,
