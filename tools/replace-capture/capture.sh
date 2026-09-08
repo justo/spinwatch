@@ -26,9 +26,9 @@
 # Usage:
 #   bash capture.sh start [--dir DIR] [--pool POOL] [--note TEXT]
 #   bash capture.sh resume [--dir DIR]        # after a reboot (cold swap)
-#   bash capture.sh snapshot <stage-name> [--note TEXT] [--light]
-#   bash capture.sh status
-#   bash capture.sh stop
+#   bash capture.sh snapshot <stage-name> [--dir DIR] [--note TEXT] [--light]
+#   bash capture.sh status [--dir DIR | DIR]
+#   bash capture.sh stop   [--dir DIR | DIR]
 
 set -euo pipefail
 
@@ -52,8 +52,21 @@ die() { echo "Error: $*" >&2; exit 1; }
 now() { date +%s; }
 
 usage() {
-  sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'
+  # The header block, however long it grows — a line range would silently rot.
+  awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
   exit 1
+}
+
+# stop and status took their directory positionally; every other subcommand
+# uses --dir. Accept both rather than reading `stop --dir /capture` as a run
+# directory literally named "--dir".
+parse_dir() {
+  case "${1:-}" in
+    --dir) [[ $# -ge 2 && -n "$2" ]] || die "--dir needs a path"; printf '%s' "$2" ;;
+    "")    printf '%s' "$DEFAULT_DIR" ;;
+    -*)    die "unknown argument: $1" ;;
+    *)     printf '%s' "$1" ;;
+  esac
 }
 
 # JSON string escaping for the handful of values we interpolate. Values come
@@ -81,7 +94,12 @@ ring_limit() {
   cat /sys/module/zfs/parameters/zfs_zevent_len_max 2>/dev/null || echo 0
 }
 ring_used() {
-  host zpool events 2>/dev/null | awk '/^[^ \t]/ { if ($0 !~ /^TIME/) n++ } END { print n+0 }'
+  # The fallback is load-bearing: under `set -e` + pipefail a failing zpool would
+  # abort write_status, killing the heartbeat for the rest of the run. Assigning
+  # first rather than `| awk ... || echo 0`, which would print 0 twice.
+  local n
+  n=$(host zpool events 2>/dev/null | awk '/^[^ \t]/ { if ($0 !~ /^TIME/) n++ } END { print n+0 }') || n=0
+  printf '%s' "${n:-0}"
 }
 
 file_bytes() { [[ -f "$1" ]] && wc -c < "$1" | tr -d ' ' || echo 0; }
@@ -114,10 +132,20 @@ current_run() {
 # Run a command into a file, recording failures in the stage manifest rather
 # than aborting: a missing midclt must not cost us the zpool status beside it.
 _capture_run() {
-  local out=$1 label=$2; shift 2
-  if "$@" >"$out" 2>"$out.err"; then
-    rm -f "$out.err"
+  local out=$1 label=$2 rc=0; shift 2
+  "$@" >"$out" 2>"$out.err" || rc=$?
+
+  # Exit status is not a verdict on the output. smartctl sets bits for a failing
+  # disk, a dirty error log or a failed self-test and still prints the full
+  # report — discarding it would drop exactly the drive being replaced. The Go
+  # probe already treats it this way (src/probe/internal/drives/smartctl.go).
+  if [[ -s "$out" ]]; then
     STAGE_FILES+=("$(basename "$out")")
+    if [[ $rc -eq 0 ]]; then
+      rm -f "$out.err"
+    else
+      STAGE_ERRORS+=("$label: exit $rc, output kept")
+    fi
   else
     STAGE_ERRORS+=("$label: $(head -c 200 "$out.err" 2>/dev/null | sed 's#^[^ ]*: line [0-9]*: ##' | tr '\n' ' ')")
     rm -f "$out"
@@ -391,7 +419,7 @@ cmd_resume() {
 }
 
 cmd_status() {
-  local dir=${1:-$DEFAULT_DIR}
+  local dir; dir=$(parse_dir "$@")
   local run_dir; run_dir=$(current_run "$dir" || true)
   [[ -n "$run_dir" ]] || { echo "No capture running in $dir"; return 0; }
   write_status "$run_dir"
@@ -401,7 +429,7 @@ cmd_status() {
 }
 
 cmd_stop() {
-  local dir=${1:-$DEFAULT_DIR}
+  local dir; dir=$(parse_dir "$@")
   local run_dir; run_dir=$(current_run "$dir" || true)
   [[ -n "$run_dir" ]] || die "no capture running in $dir"
 

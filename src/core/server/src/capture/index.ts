@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
-import { summariseZevents, type ZeventSummary } from './zevents';
+import { scanZevents, summariseScan, type ZeventScan, type ZeventSummary } from './zevents';
 import { parseProgressLog, type ProgressSample } from './progress';
 
 export * from './zevents';
@@ -11,6 +11,19 @@ export * from './progress';
 // single source of truth, so a capture and the app can each outlive the other.
 
 const HEARTBEAT_STALE_SECONDS = 60;
+
+// One accumulator per log, held across requests. The sidebar polls /capture on
+// every page and the capture page every 10s, so without this each poll re-read
+// the whole follower log — O(size) per poll on a file that grows all run.
+// Keyed by path, so a new run starts clean; scanZevents restarts on truncation.
+const zeventScans = new Map<string, ZeventScan>();
+
+async function zeventSummary(path: string): Promise<ZeventSummary> {
+	const scan = await scanZevents(path, zeventScans.get(path));
+	zeventScans.set(path, scan);
+	if (zeventScans.size > 4) for (const key of [...zeventScans.keys()].slice(0, -4)) zeventScans.delete(key);
+	return summariseScan(scan);
+}
 
 export type CaptureStage = {
 	seq: number;
@@ -184,7 +197,7 @@ export async function readCapture(dir = captureDir(), now = Math.floor(Date.now(
 			ring_limit: status?.ring_limit ?? 0,
 			resumed_at: readResumes(runDir),
 			progress: readProgress(runDir),
-			zevents: await summariseZevents(join(runDir, 'zevents.log')),
+			zevents: await zeventSummary(join(runDir, 'zevents.log')),
 			stages: readStages(runDir),
 		},
 	};

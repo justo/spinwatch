@@ -1,9 +1,9 @@
 import { describe, expect, it, beforeEach, afterEach } from 'bun:test';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs';
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { readCapture, latestRunDir } from './index';
-import { parseEventLine, summariseZevents } from './zevents';
+import { parseEventLine, scanZevents, summariseScan, summariseZevents } from './zevents';
 
 let dir: string;
 
@@ -107,6 +107,47 @@ describe('summariseZevents', () => {
 	it('is empty rather than throwing when the follower has written nothing yet', async () => {
 		const summary = await summariseZevents(join(dir, 'missing.log'));
 		expect(summary).toEqual({ count: 0, classes: [], recent: [], bytes: 0 });
+	});
+});
+
+describe('scanZevents', () => {
+	// The follower appends for the whole run, so resuming has to land on exactly
+	// the same numbers a cold full pass would give — otherwise the cheap path is
+	// only cheap because it is wrong.
+	it('resuming an appended log matches a full pass', async () => {
+		const path = join(dir, 'grow.log');
+		writeFileSync(path, LOG);
+		const first = await scanZevents(path);
+
+		appendFileSync(path, 'Sep 08 2026 14:31:00.0 ereport.fs.zfs.io\n');
+		const resumed = summariseScan(await scanZevents(path, first));
+
+		expect(resumed).toEqual(await summariseZevents(path));
+		expect(resumed.count).toBe(5);
+	});
+
+	it('completes a half-written trailing line on the next scan rather than counting it twice', async () => {
+		const path = join(dir, 'partial.log');
+		writeFileSync(path, 'Sep 08 2026 14:00:00.0 class.a\nSep 08 2026 14:01:00.0 class');
+		const partial = await scanZevents(path);
+		// The tail parses as an event on its own, so it counts for this reading.
+		expect(summariseScan(partial).count).toBe(2);
+
+		appendFileSync(path, '.b\n');
+		const done = summariseScan(await scanZevents(path, partial));
+		expect(done.count).toBe(2);
+		expect(done.classes.map(c => c.class).sort()).toEqual(['class.a', 'class.b']);
+	});
+
+	it('rescans from zero when the log shrank, rather than trusting stale offsets', async () => {
+		const path = join(dir, 'reset.log');
+		writeFileSync(path, LOG);
+		const stale = await scanZevents(path);
+
+		writeFileSync(path, 'Sep 08 2026 15:00:00.0 class.only\n');
+		const summary = summariseScan(await scanZevents(path, stale));
+		expect(summary.count).toBe(1);
+		expect(summary).toEqual(await summariseZevents(path));
 	});
 });
 
