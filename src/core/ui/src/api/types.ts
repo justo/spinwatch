@@ -445,3 +445,43 @@ export type ApiKey = {
 // Creating a key returns the full plaintext token exactly once; it is shown to
 // the user then and never retrievable again.
 export type CreatedApiKey = ApiKey & { token: string };
+
+// ── Replacement capture (tools/replace-capture/capture.sh) ───────────────────
+// Read-only mirror of server/src/capture.
+
+export type Zevent = { at: string; class: string };
+
+export type ZeventSummary = {
+	count: number;
+	classes: { class: string; count: number }[];
+	recent: Zevent[];
+	bytes: number;
+};
+
+export type CaptureStage = {
+	seq: number;
+	name: string;
+	at: number;
+	note: string;
+	files: string[];
+	errors: string[];
+	bytes: number;
+};
+
+export type CaptureRun = {
+	run_id: string;
+	started_at: number;
+	host: string;
+	pool: string;
+	note: string;
+	state: 'running' | 'stale' | 'stopped';
+	updated_at: number | null;
+	stopped_at: number | null;
+	follower_alive: boolean;
+	ring_used: number;
+	ring_limit: number;
+	zevents: ZeventSummary;
+	stages: CaptureStage[];
+};
+
+export type CaptureStatus = { configured: boolean; dir: string | null; run: CaptureRun | null };

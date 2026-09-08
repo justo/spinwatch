@@ -1,0 +1,80 @@
+# Replacement capture
+
+Records a ZFS disk replacement while it happens, and renders it in SpinWatch at
+`/capture`.
+
+A replacement is a one-shot event — DEGRADED, pull, insert, resilver — and
+almost none of what it produces is written down anywhere. Some of it is data the
+app cannot reconstruct afterwards at any price.
+
+## What it captures, and why each piece is here
+
+**A continuous follower on `zpool events -f -v`.** The kernel zevent stream, for
+the whole window. Beyond being the richest record of the replacement, this is
+the measurement [#227](https://github.com/justo/spinwatch/issues/227) needs: the
+plan to replace the `zpool status` poller with a stream follower is gated on
+whether a follower keeps up with the kernel's **bounded** ring
+(`zfs_zevent_len_max`, default 512 — a follower that falls behind loses events
+permanently). A resilver on a pool with a failing member is the heaviest event
+load that pool will ever produce. If a follower survives this, it survives
+anything.
+
+**Stage snapshots.** At each point you mark:
+
+| File | Answers |
+|---|---|
+| `zpool-status.txt` | `zpool status -LPv` — the `replacing-N` container, per-vdev state, scan-line progress |
+| `zpool-list.txt` | capacity and fragmentation as the resilver runs |
+| `zpool-events.txt` | the ring's current contents, so ring pressure is visible per stage |
+| `disk-query.json` | `disk.query` with `{"extra": {"pools": true}}` — whether the platform tracks the swap live, which is the claim [#231](https://github.com/justo/spinwatch/issues/231) rests on. The plain call returns `"pool": null` for every disk, hence the explicit form |
+| `core-jobs.json` | `core.get_jobs` — whether `pool.replace` appears as a middleware job with an initiator and exact bounds ([#237](https://github.com/justo/spinwatch/issues/237)) |
+| `smartctl-<dev>.json` | full `smartctl -x` per pool member — the dying drive's SMART record before it leaves, and the new drive's baseline |
+
+`smartctl -x` is a full read and **will spin an idle drive up**. That is
+acceptable at a stage boundary you chose; it is why nothing here runs on a
+timer except the event follower, which does no device I/O at all.
+
+## Usage
+
+Run on the NAS host, as root. Point `--dir` at a path the `core` container can
+read — with the stock compose that is the `/data` volume, which is why the
+default is `/data/capture`.
+
+```bash
+bash capture.sh start --pool YOURPOOL --note "replacing the failing member"
+
+bash capture.sh snapshot pre-pull            # while still DEGRADED
+bash capture.sh snapshot post-pull           # drive removed
+bash capture.sh snapshot post-insert         # new drive in, before/at zpool replace
+bash capture.sh snapshot resilver-mid        # any time during
+bash capture.sh snapshot resilver-done       # scan line reads complete
+
+bash capture.sh stop
+```
+
+`capture.sh status` prints the same state the app shows. Stage names are free
+text; the ones above are only a suggestion.
+
+The app polls the directory every 10s and shows run state, follower liveness,
+event counts by class, ring headroom, and every stage — so "is it still
+running?" is answered without SSH.
+
+## Output is real data — never commit it
+
+The output contains real pool names, drive serials, hostnames and absolute
+paths. `captures/` and `tools/capture/captures/` are gitignored, and so is the
+default `/data/capture`, which is outside the repo entirely.
+
+Do not paste raw output into issues, PRs or commit messages. If a capture needs
+discussing, quote the shape and substitute placeholders (`pool2`, `SERIAL123`,
+`mynas`) — see the "No private information" section of the root `CLAUDE.md`.
+
+## Notes
+
+- The follower and the heartbeat both survive your SSH session (`nohup`). The
+  heartbeat rewrites `status.json` every 10s, which is how the app tells a live
+  capture from one whose host rebooted — a run that stops heartbeating without
+  a clean `stop` shows as **Stalled**, not Running.
+- Only one run at a time; `start` refuses while one is active.
+- `stop` is not required for the data to be readable. A finished run stays on
+  disk and stays visible in the app; `start` simply begins a new one.
