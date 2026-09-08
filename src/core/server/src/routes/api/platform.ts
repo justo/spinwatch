@@ -62,7 +62,7 @@ export function platformRoutes(db: Database, probe?: ProbeClient | null) {
 		// probe that is down right now picks it up on its own. `delivered` is what
 		// separates "working now" from "will be working shortly" in the UI.
 		const delivery = await deliver(db, probe);
-		return c.json({ ok: true, credential, privilege: verdict?.privilege, ...delivery });
+		return c.json({ ok: true, credential, privilege: verdict?.privilege, key: verdict?.key, ...delivery });
 	});
 
 	// Forgetting has to reach the probe too: dropping only core's copy would
