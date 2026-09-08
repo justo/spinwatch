@@ -32,8 +32,6 @@ describe('reconcileDatasetAttachments', () => {
 		expect(rows[0]!.retired_at).toBeNull();
 	});
 
-	// The whole reason rows are time-bounded: a wake attributed to this dataset
-	// last month must still resolve to what was configured then.
 	test('a rename retires the old row and opens a new one', () => {
 		const db = openMemoryDb();
 		reconcileDatasetAttachments(db, snapshot([smb(['Media'])]), T0);
@@ -58,9 +56,7 @@ describe('reconcileDatasetAttachments', () => {
 		expect(rows[0]!.retired_at).toBe(T0 + 600);
 	});
 
-	// A retired attachment coming back is the same configuration again, so it
-	// reopens as its own row rather than resurrecting the closed one — which
-	// would erase the gap it was absent for.
+	// Resurrecting the closed row would erase the gap it was absent for.
 	test('an attachment returning opens a fresh row beside the retired one', () => {
 		const db = openMemoryDb();
 		reconcileDatasetAttachments(db, snapshot([smb(['Media'])]), T0);
@@ -74,8 +70,6 @@ describe('reconcileDatasetAttachments', () => {
 		expect(rows[1]!.retired_at).toBe(T0 + 600);
 	});
 
-	// The probe sorts, but the contract must not depend on it: the same two
-	// shares in a different order are the same attachment.
 	test('name order does not fork a row', () => {
 		const db = openMemoryDb();
 		reconcileDatasetAttachments(db, snapshot([smb(['Media', 'Backups'])]), T0);
@@ -126,8 +120,6 @@ describe('readSnapshots', () => {
 		]);
 	});
 
-	// "This service exists but uses nothing here" is not something worth telling
-	// anyone, and storing it would make the panel claim configuration.
 	test('drops entries that name nothing', () => {
 		expect(readSnapshots([{ dataset: 'pool2', attachments: [{ type: 'NFS Share', names: [] }] }])).toEqual([]);
 		expect(readSnapshots([{ dataset: 'pool2', attachments: [] }])).toEqual([]);

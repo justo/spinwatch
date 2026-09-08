@@ -22,8 +22,6 @@ func smbShare(names ...string) []Attachment {
 	return []Attachment{{Type: "SMB Share", Service: "cifs", Names: names}}
 }
 
-// byPath answers per mountpoint, so a test can give different datasets
-// different attachments.
 func byPath(answers map[string][]Attachment) FetchFn {
 	return func(_ context.Context, path string) ([]Attachment, error) { return answers[path], nil }
 }
@@ -43,8 +41,8 @@ func TestFacts_ReportsOnlyDatasetsSomethingUses(t *testing.T) {
 	}
 }
 
-// Core retires stored attachments against what a sweep returns, so half an
-// answer would delete the attachments of every dataset the sweep never reached.
+// Core retires by absence, so half an answer would delete every dataset the
+// sweep never reached.
 func TestFacts_APartialSweepIsDiscardedRatherThanServed(t *testing.T) {
 	calls := 0
 	c := NewCollector(mountTable, func(_ context.Context, path string) ([]Attachment, error) {
@@ -63,8 +61,7 @@ func TestFacts_APartialSweepIsDiscardedRatherThanServed(t *testing.T) {
 	}
 }
 
-// …and an abandoned sweep must not be cached, or a transient failure would cost
-// ten minutes of the panel.
+// …and it must not be cached, or a transient failure costs ten minutes.
 func TestFacts_AnAbandonedSweepIsNotCached(t *testing.T) {
 	fail := true
 	c := NewCollector(mountTable, func(context.Context, string) ([]Attachment, error) {
@@ -81,8 +78,7 @@ func TestFacts_AnAbandonedSweepIsNotCached(t *testing.T) {
 	}
 }
 
-// A middlewared restart is a normal event; it must not blank a panel that was
-// showing configuration a moment ago.
+// A middlewared restart is normal and must not blank the panel.
 func TestFacts_KeepsTheLastGoodSweepWhenThePlatformGoesAway(t *testing.T) {
 	fail := false
 	c := NewCollector(mountTable, func(context.Context, string) ([]Attachment, error) {

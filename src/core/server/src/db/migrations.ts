@@ -733,17 +733,9 @@ export const migrations: Migration[] = [
 	{
 		id: 28,
 		name: 'dataset_attachments (issue #235)',
-		// What TrueNAS says uses each dataset — SMB share "Media", cloud sync
-		// task "Offsite nightly", app "immich". Time-bounded like
-		// pool_memberships rather than snapshotted onto every attribution row:
-		// an attribution names a dataset and a time, so the attachments live at
-		// that time are a lookup, and a renamed task closes one row and opens
-		// another instead of rewriting history it was never part of.
-		//
-		// `names` is JSON because one delegate can name several things at once
-		// (two SMB shares on one dataset) and they are only ever read together,
-		// as one line of copy. Splitting them into rows would buy a query nobody
-		// makes and cost the reconcile a diff per name.
+		// Time-bounded like pool_memberships rather than snapshotted onto every
+		// attribution row: a renamed task closes one row and opens another
+		// instead of rewriting history it was never part of.
 		up(db) {
 			db.exec(`
         CREATE TABLE IF NOT EXISTS dataset_attachments (
@@ -758,9 +750,7 @@ export const migrations: Migration[] = [
           retired_at    INTEGER                    -- NULL while still configured
         )
       `);
-			// One open row per (dataset, type, service, names): the same delegate
-			// naming the same things is the same attachment, and re-seeing it must
-			// touch last_seen_at rather than mint a second row every tick.
+			// Re-seeing an attachment must touch last_seen_at, not mint a row.
 			db.exec(`
         CREATE UNIQUE INDEX IF NOT EXISTS idx_dataset_attachments_open
           ON dataset_attachments (dataset, type, service, names)

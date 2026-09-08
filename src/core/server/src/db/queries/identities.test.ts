@@ -283,8 +283,7 @@ describe('getIdentityAudit', () => {
 	});
 });
 
-// #235 — attachments join through the *dataset*, not the identity, so what a
-// share is called is stored once however many processes touch it.
+// #235 — joined through the dataset, not the identity.
 describe('identity attachments', () => {
 	function withSessionOn(dataset: string): { db: ReturnType<typeof openMemoryDb>; id: number } {
 		const db = openMemoryDb();
@@ -331,8 +330,6 @@ describe('identity attachments', () => {
 		expect(getIdentityDetail(db, id)!.attachments).toEqual([]);
 	});
 
-	// History stays truthful: a wake from before a rename still resolves to what
-	// was configured then, and the panel is told which is which.
 	test('a retired attachment is still returned, after the current ones', () => {
 		const { db, id } = withSessionOn('tank/media');
 		const snapshot = (names: string[]) => [

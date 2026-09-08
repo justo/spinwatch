@@ -33,8 +33,7 @@ func TestHandleAttachments_ServesTheSweep(t *testing.T) {
 	}
 }
 
-// Core retires stored attachments on an empty list, so a probe that cannot look
-// must not send one — the two are opposite facts.
+// Core retires on an empty list, so a probe that cannot look must not send one.
 func TestHandleAttachments_NoCollectorIs404NotAnEmptyList(t *testing.T) {
 	w := doGet(t, buildServer(defaultOpts()).Handler(), "/platform/attachments")
 	if w.Code != http.StatusNotFound {

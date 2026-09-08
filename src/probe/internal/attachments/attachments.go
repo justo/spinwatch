@@ -1,12 +1,5 @@
-// Package attachments reports, per monitored dataset, the TrueNAS services and
-// tasks configured against it — SMB shares, cloud sync tasks, apps, snapshot
-// tasks and the rest (#235).
-//
-// This answers a question neither the knowledge base nor fanotify can. The KB
-// says what a program is generically; fanotify says a path was touched. Only
-// the platform knows that *this* path is the operator's SMB share "Media" and
-// their cloud sync task "Offsite nightly". See the `internal/attachments/` row
-// in src/probe/CLAUDE.md.
+// Package attachments reports which TrueNAS services and tasks are configured
+// against each monitored dataset (#235). See the row in src/probe/CLAUDE.md.
 package attachments
 
 import (
@@ -17,32 +10,24 @@ import (
 	"time"
 )
 
-// Attachment mirrors platform.Attachment. Declared here rather than imported so
-// this package does not depend on the transport, which is what lets it be
-// tested with no middleware at all.
+// Mirrors platform.Attachment rather than importing it, so this package can be
+// tested with no transport at all.
 type Attachment struct {
 	Type    string   `json:"type"`
 	Service string   `json:"service,omitempty"`
 	Names   []string `json:"names"`
 }
 
-// Fact is one dataset's attachments. Path travels with them because the
-// delegates matched on it, and a reader recognises the mountpoint.
 type Fact struct {
 	Dataset     string       `json:"dataset"`
 	Path        string       `json:"path"`
 	Attachments []Attachment `json:"attachments"`
 }
 
-// FetchFn asks the platform what uses one mountpoint.
 type FetchFn func(ctx context.Context, path string) ([]Attachment, error)
 
-// Collector answers per-dataset, caching the whole sweep.
-//
-// One call per monitored dataset is not free — each walks every registered
-// delegate on the NAS — while what it describes changes when a human edits a
-// share. So the sweep is cached like placement facts are, and for the same
-// reason: core polls this every tick and it describes configuration.
+// A sweep is one call per monitored dataset, each walking every delegate on the
+// NAS, against data that changes when a human edits a share — hence the cache.
 type Collector struct {
 	mountTableFn func() map[string]string // mountpoint → dataset
 	fetch        FetchFn
@@ -58,8 +43,8 @@ type Collector struct {
 
 const (
 	DefaultTTL = 10 * time.Minute
-	// Budget for the whole sweep, not one call: a NAS with many datasets must
-	// not be able to hold /platform/attachments open for minutes.
+	// The whole sweep's budget, not one call's: many datasets must not be able
+	// to hold /platform/attachments open for minutes.
 	defaultSweepTimeout = 20 * time.Second
 )
 
@@ -74,8 +59,7 @@ func NewCollector(mountTableFn func() map[string]string, fetch FetchFn, log *slo
 	}
 }
 
-// Facts returns the current findings, re-sweeping once the cache has aged past
-// the TTL. Never nil.
+// Facts re-sweeps once the cache has aged past the TTL. Never nil.
 func (c *Collector) Facts() []Fact {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -85,17 +69,15 @@ func (c *Collector) Facts() []Fact {
 			c.cached = facts
 			c.cachedAt = c.now()
 		} else if c.cached == nil {
-			// A sweep that could not run is not an answer, so it is not cached.
-			// Serving the previous one is deliberate: attachments are
-			// configuration, and a middlewared restart must not blank the panel.
+			// Serving the stale answer instead is deliberate: a middlewared
+			// restart must not blank the panel.
 			return []Fact{}
 		}
 	}
 	return append([]Fact(nil), c.cached...)
 }
 
-// collect returns swept=false when there was nothing to ask or nobody to ask,
-// an answer the caller must not cache.
+// collect returns swept=false for an answer the caller must not cache.
 func (c *Collector) collect() (facts []Fact, swept bool) {
 	if c.fetch == nil || c.mountTableFn == nil {
 		return []Fact{}, false
@@ -108,9 +90,7 @@ func (c *Collector) collect() (facts []Fact, swept bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
 	defer cancel()
 
-	// One dataset can be mounted once, so the mount table is already the unit of
-	// work; sorting makes the payload stable, which is what lets core compare
-	// snapshots instead of reconciling every tick.
+	// Sorted so the payload is stable across sweeps.
 	paths := make([]string, 0, len(mountTable))
 	for path := range mountTable {
 		paths = append(paths, path)
@@ -121,9 +101,8 @@ func (c *Collector) collect() (facts []Fact, swept bool) {
 	for _, path := range paths {
 		attached, err := c.fetch(ctx, path)
 		if err != nil {
-			// A partial sweep is worse than a stale one: core reconciles against
-			// what this returns, so half an answer would retire the attachments
-			// of every dataset the sweep never reached. Abandon the whole thing.
+			// Core retires by absence, so half a sweep would retire every
+			// dataset it never reached. Abandon the whole thing.
 			c.log.Debug("dataset attachment sweep abandoned", "path", path, "err", err)
 			return []Fact{}, false
 		}

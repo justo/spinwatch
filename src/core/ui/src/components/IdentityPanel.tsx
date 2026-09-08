@@ -163,23 +163,15 @@ function Recognition({ detail }: { detail: IdentityDetail }) {
 	);
 }
 
-// What TrueNAS says uses the datasets this identity has touched (#235).
-//
-// This sits above RECOGNITION deliberately. The knowledge base answers "what is
-// rclone" — true of every NAS in the world. An attachment answers "what is this
-// on *your* NAS": cloud sync task "Offsite nightly". The specific name outranks
-// the generic description, so it is read first.
-//
-// Absent for most identities and that is the ordinary case, not a gap: an
-// identity that has only touched datasets nothing is configured against has
-// nothing to say here, and the section is omitted rather than apologising.
+// Above RECOGNITION deliberately (#235): the KB answers "what is rclone", true
+// of every NAS; this answers "what is it on yours". Absent for most identities,
+// which is ordinary rather than a gap — hence no empty state.
 function Attachments({ detail, hour12 }: { detail: IdentityDetail; hour12: boolean }) {
 	const attachments = detail.attachments ?? [];
 	if (attachments.length === 0) return null;
 
-	// Retired rows are kept so history stays truthful, but a panel led by
-	// something the operator has since deleted would read as stale rather than
-	// as history. Current first, and a retired one says when it stopped.
+	// Led by something the operator has since deleted, the panel would read as
+	// stale rather than as history. Current first.
 	const current = attachments.filter(a => a.retired_at === null);
 	const retired = attachments.filter(a => a.retired_at !== null);
 
@@ -212,8 +204,7 @@ function AttachmentRow({ attachment, retiredLabel }: { attachment: DatasetAttach
 					{type}
 				</span>
 			</div>
-			{/* The dataset is what ties the claim back to the activity above it;
-			    the mountpoint is how someone recognises it as the share they meant. */}
+			{/* The mountpoint on hover: how someone confirms it is the share they meant. */}
 			<div className="sw-drawer-attachment-meta sw-mono" title={path || undefined}>
 				{dataset}
 			</div>

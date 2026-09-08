@@ -261,14 +261,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 	};
 
-	// What TrueNAS says uses each monitored dataset (#235). Reconciled into
-	// time-bounded rows rather than replaced, so a wake attributed to a dataset
-	// last month still resolves to the task that was configured on it then.
-	//
-	// A probe that cannot answer at all — one predating the route, or one whose
-	// credential was removed — retires every open row instead. Leaving them open
-	// would have the identity panel keep asserting configuration that nothing
-	// can re-confirm, which is the same reason stampPlacement deletes its key.
+	// A probe that cannot answer retires every open row, for the same reason
+	// stampPlacement deletes its stale key (#235).
 	const syncAttachments = async () => {
 		try {
 			const payload = await probe.datasetAttachments(ac.signal);

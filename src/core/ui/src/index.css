@@ -3684,8 +3684,7 @@ a:focus-visible {
 	overflow-wrap: anywhere;
 }
 
-/* Dataset attachments (#235). Same list rhythm as the audit trail, with a left
-   rule so the section reads as a set of configured things rather than prose. */
+/* Dataset attachments (#235). */
 .sw-drawer-attachments {
 	list-style: none;
 	margin: 0;

@@ -1,15 +1,8 @@
 import type { Database } from 'bun:sqlite';
 
-// What TrueNAS says uses each dataset (#235) — the registry the knowledge base
-// is hand-building one generic entry at a time, except it is maintained by the
-// platform and is specific to *this* machine. The KB says what `rclone` is;
-// this says the path is the operator's cloud sync task "Offsite nightly".
-//
-// Rows are time-bounded rather than replaced. A wake attribution names a
-// dataset and a time, so "what used this dataset then" stays answerable after
-// the operator renames or deletes the task — which is the whole reason history
-// is worth keeping. See the `db/queries/datasetAttachments.ts` row in
-// src/core/server/CLAUDE.md.
+// What TrueNAS says uses each dataset (#235). Rows are time-bounded rather than
+// replaced, so a wake from before a rename still resolves to what was
+// configured then. See the row in src/core/server/CLAUDE.md.
 
 export type DatasetAttachment = {
 	dataset: string;
@@ -22,7 +15,6 @@ export type DatasetAttachment = {
 	retired_at: number | null;
 };
 
-// One dataset's attachments as the probe last reported them.
 export type AttachmentSnapshot = {
 	dataset: string;
 	path: string;
@@ -51,8 +43,7 @@ function toAttachment(row: Row): DatasetAttachment {
 	return { ...row, names };
 }
 
-// readSnapshots validates the probe's payload, dropping anything malformed. The
-// probe is a separate process on a separate release cycle, so this validates
+// The probe is a separate process on its own release cycle, so this validates
 // rather than casts.
 export function readSnapshots(raw: unknown): AttachmentSnapshot[] {
 	if (!Array.isArray(raw)) return [];
@@ -67,8 +58,7 @@ export function readSnapshots(raw: unknown): AttachmentSnapshot[] {
 			if (typeof c.type !== 'string' || c.type === '') return [];
 			if (!Array.isArray(c.names)) return [];
 			const names = c.names.filter((n): n is string => typeof n === 'string' && n !== '');
-			// An entry naming nothing says only that a service exists, which is
-			// not something worth telling anyone.
+			// "The service exists but uses nothing here" is not configuration.
 			if (names.length === 0) return [];
 			return [{ type: c.type, service: typeof c.service === 'string' ? c.service : '', names }];
 		});
@@ -77,18 +67,13 @@ export function readSnapshots(raw: unknown): AttachmentSnapshot[] {
 	});
 }
 
-// The identity of an attachment: the same delegate naming the same things is
-// the same attachment, however often it is re-seen. Names are sorted so the
-// probe's ordering cannot fork a row.
+// Sorted, so the probe's ordering cannot fork a row.
 function namesKey(names: string[]): string {
 	return JSON.stringify([...names].sort());
 }
 
-// reconcile brings the stored attachments in line with one sweep.
-//
 // Only a *complete* sweep may be passed: retiring is driven by absence, so a
-// partial one would retire everything it did not reach. The probe abandons a
-// sweep it cannot finish for exactly this reason.
+// partial one retires everything it did not reach.
 export function reconcileDatasetAttachments(db: Database, snapshots: AttachmentSnapshot[], nowUnix: number): void {
 	const seen = new Set<string>();
 
@@ -125,19 +110,14 @@ export function reconcileDatasetAttachments(db: Database, snapshots: AttachmentS
 	})();
 }
 
-// retireAllDatasetAttachments closes every open row. The poll loop calls it
-// when the probe cannot report attachments at all — a probe predating #235, or
-// one whose credential was removed — because leaving them open would keep a
-// panel asserting configuration nothing can re-confirm. Retiring rather than
-// deleting is the point: the history stays.
+// For a probe that cannot report at all: leaving rows open would keep the panel
+// asserting configuration nothing can re-confirm. Retired, not deleted.
 export function retireAllDatasetAttachments(db: Database, nowUnix: number): void {
 	db.prepare('UPDATE dataset_attachments SET retired_at = ? WHERE retired_at IS NULL').run(nowUnix);
 }
 
-// getDatasetAttachments returns the attachments configured on these datasets,
-// current ones first. Retired rows are included so a panel about historical
-// activity can still name what used the dataset then; the caller decides how to
-// present a retired one.
+// Current first. Retired rows are included — the caller decides how to show
+// them — so a panel about past activity can still name what used the dataset.
 export function getDatasetAttachments(db: Database, datasets: string[]): DatasetAttachment[] {
 	if (datasets.length === 0) return [];
 	const placeholders = datasets.map(() => '?').join(',');

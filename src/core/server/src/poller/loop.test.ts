@@ -300,8 +300,7 @@ describe('poller placement facts', () => {
 });
 
 // Dataset attachments (#235) come from their own route and are reconciled into
-// time-bounded rows rather than stamped into config, because a rename must
-// close one row and open another rather than overwrite history.
+// time-bounded rows rather than stamped into config.
 describe('poller dataset attachments', () => {
 	function probeWithAttachments(datasetAttachments: () => Promise<unknown>): ProbeClient {
 		return {
@@ -352,9 +351,6 @@ describe('poller dataset attachments', () => {
 		expect(rows(db)).toEqual([{ dataset: 'pool2/media', type: 'SMB Share', names: '["Media"]', retired_at: null }]);
 	});
 
-	// A probe predating the route 404s, and one whose credential was removed
-	// fails too. Either way the panel must stop asserting configuration nothing
-	// can re-confirm — but the history is retired, not deleted.
 	test('a probe that cannot answer retires the stored rows without deleting them', async () => {
 		const db = openMemoryDb();
 		db.prepare(

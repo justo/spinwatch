@@ -49,9 +49,8 @@ export type IdentityDetail = {
 	identity: IdentityRow;
 	audit: IdentityAuditEntry[];
 	activity: IdentityActivity;
-	// What TrueNAS says uses the datasets this identity has touched (#235).
-	// Configuration, not inference — the panel ranks it above the knowledge
-	// base's generic prose for that reason.
+	// Configuration, not inference — the panel ranks it above the KB's generic
+	// prose for that reason (#235).
 	attachments: DatasetAttachment[];
 };
 
@@ -145,9 +144,6 @@ export function getIdentityActivity(db: Database, id: number): IdentityActivity 
 	};
 }
 
-// The datasets this identity has touched, from both the wake and session sides.
-// Blank and null are the same thing here: an attribution with no resolved
-// dataset matches nothing in dataset_attachments anyway.
 export function getIdentityDatasets(db: Database, id: number): string[] {
 	return (
 		db
@@ -162,11 +158,8 @@ export function getIdentityDatasets(db: Database, id: number): string[] {
 	).map(r => r.dataset);
 }
 
-// What is configured against the datasets this identity touches. The join is
-// through the dataset rather than through the identity on purpose: attachments
-// are a property of the path, so two identities touching one share is one fact
-// stored once, and an identity that has never been seen on a dataset correctly
-// gets nothing.
+// Joined through the dataset, not the identity: attachments are a property of
+// the path, so two identities on one share read the same fact.
 export function getIdentityAttachments(db: Database, id: number): DatasetAttachment[] {
 	return getDatasetAttachments(db, getIdentityDatasets(db, id));
 }

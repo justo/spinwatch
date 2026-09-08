@@ -326,8 +326,6 @@ describe('IdentityPanel', () => {
 		await waitFor(() => expect(spy).toHaveBeenCalledWith(2));
 	});
 
-	// #235 — the specific name outranks the generic description, so attachments
-	// are read before the knowledge base's prose about the program.
 	describe('dataset attachments', () => {
 		const attachment = (p: Partial<DatasetAttachment> = {}): DatasetAttachment => ({
 			dataset: 'tank/media',
@@ -373,8 +371,7 @@ describe('IdentityPanel', () => {
 			expect(screen.getByText(/no longer configured/)).toBeInTheDocument();
 		});
 
-		// The ordinary case: most identities touch datasets nothing is configured
-		// against, and an empty section would be noise on every one of them.
+		// The ordinary case, so an empty section would be noise on most panels.
 		test('the section is absent when nothing is configured', async () => {
 			vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ attachments: [] }));
 			render(<IdentityPanel />);

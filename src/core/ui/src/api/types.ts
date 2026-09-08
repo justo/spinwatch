@@ -414,10 +414,9 @@ export type IdentityActivity = {
 	lastActivityAt: number | null;
 };
 
-// One TrueNAS service or task configured against a dataset this identity has
-// touched (#235). `retired_at` is set once the platform stopped reporting it —
-// the row is kept rather than deleted so a wake from before a rename still
-// resolves to what was configured then.
+// A TrueNAS service or task configured against a dataset (#235). `retired_at`
+// is set once the platform stopped reporting it; the row is kept so a wake from
+// before a rename still resolves to what was configured then.
 export type DatasetAttachment = {
 	dataset: string;
 	path: string;

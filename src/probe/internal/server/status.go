@@ -139,13 +139,8 @@ func ParseLevel(name string) (level slog.Level, ok bool) {
 	}
 }
 
-// handleAttachments serves what TrueNAS says uses each monitored dataset
-// (#235). Gated like the rest: it names datasets, share names and task names,
-// which are the operator's own words for their data.
-//
-// 404 without a collector, deliberately: an empty list is a real answer ("no
-// service is configured against any monitored dataset") and core retires stored
-// attachments on it, so a probe that simply cannot look must not say that.
+// Gated like the rest: share and task names are the operator's own words. The
+// 404 is deliberate — see SetAttachments.
 func (s *Server) handleAttachments(w http.ResponseWriter, r *http.Request) {
 	if s.attachmentsFn == nil {
 		http.Error(w, "attachments unavailable", http.StatusNotFound)

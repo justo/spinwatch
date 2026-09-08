@@ -145,11 +145,8 @@ func (s *Server) SetPlacement(facts func() []placement.Fact) {
 	s.placementFn = facts
 }
 
-// SetAttachments attaches the per-dataset attachment collector (#235) behind
-// GET /platform/attachments. Optional, and its absence is reported as a 404
-// rather than an empty body: "this probe cannot answer" and "nothing is
-// configured against any dataset" are opposite facts, and core must not retire
-// stored attachments on the second reading of the first.
+// Optional; without a collector the route 404s rather than serving an empty
+// list, which core reads as "nothing is configured" and retires stored rows on.
 func (s *Server) SetAttachments(facts func() []attachments.Fact) {
 	s.attachmentsFn = facts
 }

@@ -14,8 +14,7 @@ func supervisorOn(t *testing.T, conn Conn) *Supervisor {
 	return s
 }
 
-// The delegate shape from dataset_attachments.py: a human title, an optional
-// middleware service, and the operator's own names.
+// The delegate shape from dataset_attachments.py.
 const attachmentsLive = `[
   {"type": "SMB Share", "service": "cifs", "attachments": ["Media", "Backups"]},
   {"type": "Cloud Sync Task", "service": "cloudsync", "attachments": ["Offsite nightly"]},
@@ -41,8 +40,6 @@ func TestDatasetAttachments_DecodesDelegatesAndDropsEmptyOnes(t *testing.T) {
 	if gotPath != "/mnt/pool2/media" {
 		t.Errorf("asked about %q, want the mountpoint", gotPath)
 	}
-	// The NFS delegate names nothing: "this service exists but uses nothing
-	// here" is the same as not being configured against the path.
 	if len(got) != 2 {
 		t.Fatalf("got %+v, want the two delegates that name something", got)
 	}
@@ -54,8 +51,6 @@ func TestDatasetAttachments_DecodesDelegatesAndDropsEmptyOnes(t *testing.T) {
 	}
 }
 
-// A null service is a delegate with no middleware service behind it, not a
-// reason to drop the entry — the type and the names still say what uses the path.
 func TestDatasetAttachments_NullServiceKeepsTheEntry(t *testing.T) {
 	conn := &fakeConn{call: func(context.Context, string, ...any) (json.RawMessage, error) {
 		return json.RawMessage(`[{"type": "Periodic Snapshot Task", "service": null, "attachments": ["daily"]}]`), nil
@@ -70,8 +65,6 @@ func TestDatasetAttachments_NullServiceKeepsTheEntry(t *testing.T) {
 	}
 }
 
-// One delegate returning objects instead of strings must cost that delegate's
-// odd entries, never the whole answer.
 func TestDatasetAttachments_ObjectShapedNamesAreRead(t *testing.T) {
 	conn := &fakeConn{call: func(context.Context, string, ...any) (json.RawMessage, error) {
 		return json.RawMessage(`[{"type": "App", "service": "docker", "attachments": [{"name": "immich"}, {}, 7]}]`), nil
