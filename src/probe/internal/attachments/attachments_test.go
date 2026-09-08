@@ -29,7 +29,7 @@ func byPath(answers map[string][]Attachment) FetchFn {
 func TestFacts_ReportsOnlyDatasetsSomethingUses(t *testing.T) {
 	c := NewCollector(mountTable, byPath(map[string][]Attachment{"/mnt/pool2/media": smbShare("Media")}), testLog())
 
-	facts := c.Facts()
+	facts, _ := c.Facts()
 	if len(facts) != 1 {
 		t.Fatalf("facts = %+v, want only the dataset with an attachment", facts)
 	}
@@ -53,8 +53,8 @@ func TestFacts_APartialSweepIsDiscardedRatherThanServed(t *testing.T) {
 		return smbShare("Backups"), nil
 	}, testLog())
 
-	if facts := c.Facts(); len(facts) != 0 {
-		t.Errorf("facts = %+v, want none from an abandoned sweep", facts)
+	if facts, ok := c.Facts(); ok {
+		t.Errorf("facts = %+v, ok = true, want no answer at all from an abandoned sweep", facts)
 	}
 	if calls == 0 {
 		t.Error("the sweep never ran")
@@ -73,7 +73,7 @@ func TestFacts_AnAbandonedSweepIsNotCached(t *testing.T) {
 
 	c.Facts()
 	fail = false
-	if len(c.Facts()) == 0 {
+	if facts, ok := c.Facts(); !ok || len(facts) == 0 {
 		t.Error("the next collection must re-sweep rather than serve the failure")
 	}
 }
@@ -89,11 +89,11 @@ func TestFacts_KeepsTheLastGoodSweepWhenThePlatformGoesAway(t *testing.T) {
 	}, testLog())
 	c.ttl = 0 // re-sweep on every call
 
-	if len(c.Facts()) == 0 {
+	if facts, ok := c.Facts(); !ok || len(facts) == 0 {
 		t.Fatal("no facts from the good sweep")
 	}
 	fail = true
-	if len(c.Facts()) == 0 {
+	if facts, ok := c.Facts(); !ok || len(facts) == 0 {
 		t.Error("a failed sweep must serve the last good answer, not an empty one")
 	}
 }
@@ -120,18 +120,21 @@ func TestFacts_CachesUntilTTLExpires(t *testing.T) {
 	}
 }
 
-func TestFacts_NoMountTableYieldsEmptyNotNil(t *testing.T) {
+// Dataset discovery not having landed is another way of not being able to
+// look, so it is no answer rather than an empty one — core would read the
+// latter as "nothing is configured anywhere" and retire every stored row.
+func TestFacts_NoMountTableIsNoAnswer(t *testing.T) {
 	c := NewCollector(func() map[string]string { return nil }, byPath(nil), testLog())
-	if facts := c.Facts(); facts == nil || len(facts) != 0 {
-		t.Errorf("facts = %+v, want an empty slice", facts)
+	if facts, ok := c.Facts(); ok {
+		t.Errorf("facts = %+v, ok = true, want no answer without a mount table", facts)
 	}
 }
 
 func TestFacts_ReturnsACopy(t *testing.T) {
 	c := NewCollector(mountTable, byPath(map[string][]Attachment{"/mnt/pool2": smbShare("Media")}), testLog())
-	first := c.Facts()
+	first, _ := c.Facts()
 	first[0].Dataset = "clobbered"
-	if c.Facts()[0].Dataset != "pool2" {
+	if again, _ := c.Facts(); again[0].Dataset != "pool2" {
 		t.Error("a caller mutating the result changed the cache")
 	}
 }

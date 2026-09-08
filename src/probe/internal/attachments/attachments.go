@@ -59,8 +59,11 @@ func NewCollector(mountTableFn func() map[string]string, fetch FetchFn, log *slo
 	}
 }
 
-// Facts re-sweeps once the cache has aged past the TTL. Never nil.
-func (c *Collector) Facts() []Fact {
+// Facts re-sweeps once the cache has aged past the TTL. The bool is false when
+// there is nothing to serve — no sweep has ever completed and this one could
+// not either. It is not an empty answer: core retires by absence, so "this
+// probe cannot look" must never reach it as "nothing is configured".
+func (c *Collector) Facts() ([]Fact, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.cached == nil || c.now().Sub(c.cachedAt) >= c.ttl {
@@ -69,12 +72,12 @@ func (c *Collector) Facts() []Fact {
 			c.cached = facts
 			c.cachedAt = c.now()
 		} else if c.cached == nil {
-			// Serving the stale answer instead is deliberate: a middlewared
-			// restart must not blank the panel.
-			return []Fact{}
+			return nil, false
 		}
+		// Otherwise the stale answer stands: a middlewared restart must not
+		// blank the panel.
 	}
-	return append([]Fact(nil), c.cached...)
+	return append([]Fact(nil), c.cached...), true
 }
 
 // collect returns swept=false for an answer the caller must not cache.

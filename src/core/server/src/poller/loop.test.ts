@@ -2,6 +2,7 @@ import { describe, test, expect } from 'bun:test';
 import { openMemoryDb, registerDisk, insertState } from '../db';
 import { EventStream } from '../stream';
 import { startPoller } from './loop';
+import { ProbeHttpError } from './probe-client';
 import type { ProbeClient } from './probe-client';
 
 const silent = { info() {}, warn() {}, error() {} };
@@ -351,23 +352,58 @@ describe('poller dataset attachments', () => {
 		expect(rows(db)).toEqual([{ dataset: 'pool2/media', type: 'SMB Share', names: '["Media"]', retired_at: null }]);
 	});
 
-	test('a probe that cannot answer retires the stored rows without deleting them', async () => {
-		const db = openMemoryDb();
+	function storedRow(db: ReturnType<typeof openMemoryDb>) {
 		db.prepare(
 			`INSERT INTO dataset_attachments (dataset, path, type, service, names, first_seen_at, last_seen_at)
          VALUES ('pool2/media', '/mnt/pool2/media', 'SMB Share', 'cifs', '["Media"]', 1, 1)`,
 		).run();
+	}
+
+	test('a probe with no such route retires the stored rows without deleting them', async () => {
+		const db = openMemoryDb();
+		storedRow(db);
 
 		await runOneTick(
 			db,
 			probeWithAttachments(async () => {
-				throw new Error('404 not found');
+				throw new ProbeHttpError('probe /platform/attachments: status 404', 404);
 			}),
 		);
 
 		const stored = rows(db);
 		expect(stored).toHaveLength(1);
 		expect(stored[0]!.retired_at).not.toBeNull();
+	});
+
+	// Retiring is how a removed share is recorded, so a middlewared restart —
+	// or a probe restarting before it has swept — must not write one into the
+	// history of every share on the NAS.
+	test('a probe that could not answer this tick leaves the stored rows open', async () => {
+		const db = openMemoryDb();
+		storedRow(db);
+
+		await runOneTick(
+			db,
+			probeWithAttachments(async () => {
+				throw new ProbeHttpError('probe /platform/attachments: status 503', 503);
+			}),
+		);
+
+		expect(rows(db)[0]!.retired_at).toBeNull();
+	});
+
+	test('a transport failure leaves them open too', async () => {
+		const db = openMemoryDb();
+		storedRow(db);
+
+		await runOneTick(
+			db,
+			probeWithAttachments(async () => {
+				throw new Error('socket hang up');
+			}),
+		);
+
+		expect(rows(db)[0]!.retired_at).toBeNull();
 	});
 });
 

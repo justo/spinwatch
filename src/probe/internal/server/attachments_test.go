@@ -10,14 +10,14 @@ import (
 
 func TestHandleAttachments_ServesTheSweep(t *testing.T) {
 	srv := buildServer(defaultOpts())
-	srv.SetAttachments(func() []attachments.Fact {
+	srv.SetAttachments(func() ([]attachments.Fact, bool) {
 		return []attachments.Fact{{
 			Dataset: "pool2/media",
 			Path:    "/mnt/pool2/media",
 			Attachments: []attachments.Attachment{
 				{Type: "SMB Share", Service: "cifs", Names: []string{"Media"}},
 			},
-		}}
+		}}, true
 	})
 
 	w := doGet(t, srv.Handler(), "/platform/attachments")
@@ -41,9 +41,21 @@ func TestHandleAttachments_NoCollectorIs404NotAnEmptyList(t *testing.T) {
 	}
 }
 
+// An empty list means "nothing is configured anywhere", which retires rows. A
+// collector that has never completed a sweep is not saying that.
+func TestHandleAttachments_UnsweptIs503NotAnEmptyList(t *testing.T) {
+	srv := buildServer(defaultOpts())
+	srv.SetAttachments(func() ([]attachments.Fact, bool) { return nil, false })
+
+	w := doGet(t, srv.Handler(), "/platform/attachments")
+	if w.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want 503", w.Code)
+	}
+}
+
 func TestHandleAttachments_NilSweepIsAnEmptyArray(t *testing.T) {
 	srv := buildServer(defaultOpts())
-	srv.SetAttachments(func() []attachments.Fact { return nil })
+	srv.SetAttachments(func() ([]attachments.Fact, bool) { return nil, true })
 
 	w := doGet(t, srv.Handler(), "/platform/attachments")
 	var body map[string]json.RawMessage

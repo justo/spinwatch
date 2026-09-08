@@ -190,8 +190,10 @@ function Attachments({ detail, hour12 }: { detail: IdentityDetail; hour12: boole
 	);
 }
 
+// `retired_at` is part of the key because an attachment that comes back opens a
+// fresh row beside the retired one — same dataset, type, service and names.
 function attachmentKey(a: DatasetAttachment): string {
-	return [a.dataset, a.type, a.service, a.names.join(',')].join('\x1f');
+	return [a.dataset, a.type, a.service, a.names.join(','), a.retired_at ?? ''].join('\x1f');
 }
 
 function AttachmentRow({ attachment, retiredLabel }: { attachment: DatasetAttachment; retiredLabel?: string }) {

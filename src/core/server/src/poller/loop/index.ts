@@ -9,6 +9,7 @@
 
 import type { Database } from 'bun:sqlite';
 import type { EventStream } from '../../stream';
+import { ProbeHttpError } from '../probe-client';
 import type { ProbeClient, Drive, ProbeInfo } from '../probe-client';
 import { StateTracker, isSleep, type Transition } from '../state-machine';
 import { isUnreadable } from '@spinwatch/shared';
@@ -261,8 +262,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 	};
 
-	// A probe that cannot answer retires every open row, for the same reason
-	// stampPlacement deletes its stale key (#235).
+	// A probe that structurally cannot answer — no such route, no collector —
+	// retires every open row, for the same reason stampPlacement deletes its
+	// stale key (#235). A probe that merely could not answer *this* tick does
+	// not: retiring is how a removed share is recorded, so a middlewared
+	// restart must not write one into the history of every share on the NAS.
 	const syncAttachments = async () => {
 		try {
 			const payload = await probe.datasetAttachments(ac.signal);
@@ -270,10 +274,12 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			attachmentsFetchWarned = false;
 		} catch (e) {
 			if (ac.signal.aborted) return;
-			try {
-				retireAllDatasetAttachments(db, unixSeconds(new Date()));
-			} catch (retireErr) {
-				log.warn('failed to retire dataset attachments', { err: errString(retireErr) });
+			if (e instanceof ProbeHttpError && e.status === 404) {
+				try {
+					retireAllDatasetAttachments(db, unixSeconds(new Date()));
+				} catch (retireErr) {
+					log.warn('failed to retire dataset attachments', { err: errString(retireErr) });
+				}
 			}
 			if (!attachmentsFetchWarned) {
 				attachmentsFetchWarned = true;

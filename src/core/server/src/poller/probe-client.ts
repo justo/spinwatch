@@ -256,6 +256,19 @@ export type ProbeClientOptions =
 	| { socket: string; tcpUrl?: never; apiKey?: never; timeoutMs?: number }
 	| { socket?: never; tcpUrl: string; apiKey?: string; timeoutMs?: number };
 
+// Carries the status so a caller can tell a probe that has no such route from
+// one that could not answer right now — the two mean different things to a
+// rule that retires stored state by absence (#235).
+export class ProbeHttpError extends Error {
+	constructor(
+		message: string,
+		readonly status: number,
+	) {
+		super(message);
+		this.name = 'ProbeHttpError';
+	}
+}
+
 export class ProbeClient {
 	private readonly socket?: string;
 	private readonly tcpUrl?: string;
@@ -467,7 +480,7 @@ export class ProbeClient {
 			const resp = await fetch(url, init);
 			if (!resp.ok) {
 				const body = await resp.text().catch(() => '');
-				throw new Error(`probe ${path}: status ${resp.status}${body ? ` — ${body.trim()}` : ''}`);
+				throw new ProbeHttpError(`probe ${path}: status ${resp.status}${body ? ` — ${body.trim()}` : ''}`, resp.status);
 			}
 			return resp;
 		} finally {
