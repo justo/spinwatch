@@ -98,6 +98,7 @@ export type ProbePlatformSummary = {
 	// never a release string (#233).
 	capabilities: string[];
 	privilege?: ProbePlatformPrivilege;
+	key?: ProbePlatformKey;
 };
 
 // The full platform state from GET /diagnostics. `last_error` and `uri` are why
@@ -135,6 +136,7 @@ export type ProbePlatformVerdict = {
 	code: 'ok' | 'invalid' | 'unreachable' | 'auth_failed' | 'missing_role';
 	message: string;
 	privilege?: ProbePlatformPrivilege;
+	key?: ProbePlatformKey;
 };
 
 // What the key is allowed to do, from auth.me (#243). Full admin is advised
@@ -146,6 +148,16 @@ export type ProbePlatformPrivilege = {
 	account?: string;
 	missing_required_roles?: string[];
 	missing_optional_roles?: string[];
+};
+
+// What the NAS says about the credential itself, from api_key.query (#243).
+// Absent whenever the probe could not ask — a key without API_KEY_READ, or a
+// release without the method — which reads the same as a key that never
+// expires: no warning.
+export type ProbePlatformKey = {
+	// RFC 3339. Absent on a key with no expiry set.
+	expires_at?: string;
+	revoked?: boolean;
 };
 
 // The full preflight report from GET /diagnostics. `ok` is false when a core
@@ -171,6 +183,14 @@ export type PlacementFact = {
 	// dataset is what makes the finding actionable, so a probe that omits the
 	// path must cost the reader the parenthetical, not the whole finding.
 	path?: string;
+	// How the probe established it: `platform` is TrueNAS' own configuration,
+	// anything else (including absent, from a probe predating #225) is inferred
+	// from the host mount table. Only the former can be graded as configuration
+	// rather than inference (#175).
+	source?: string;
+	// Platform-sourced system_dataset only: whether the hosting pool was chosen
+	// rather than defaulted onto.
+	pool_set?: boolean;
 };
 
 // The bootstrap/capability handshake from GET /info (#88). Everything here used

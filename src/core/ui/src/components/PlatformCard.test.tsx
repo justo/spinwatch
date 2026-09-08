@@ -257,6 +257,96 @@ describe('privilege advisory (#243)', () => {
 	});
 });
 
+describe('key expiry (#243)', () => {
+	const inDays = (n: number) => new Date(Date.now() + n * 24 * 60 * 60 * 1000).toISOString();
+
+	test('shows when the key expires, and what to do about it', async () => {
+		getPlatformStatus.mockResolvedValue({
+			credential: CREDENTIAL,
+			probe: { state: 'connected', key_configured: true, capabilities: [], key: { expires_at: inDays(3) } },
+		});
+		render(<PlatformCard />);
+		expect(await screen.findByText(/expires in 3 days/)).toBeInTheDocument();
+	});
+
+	test('a key with no expiry gets no row at all', async () => {
+		getPlatformStatus.mockResolvedValue({
+			credential: CREDENTIAL,
+			probe: { state: 'connected', key_configured: true, capabilities: [], key: {} },
+		});
+		render(<PlatformCard />);
+		await screen.findByText('Connected');
+		expect(screen.queryByText('Key expiry')).toBeNull();
+	});
+
+	// The probe's own report only catches up on the next tick, so a key pasted
+	// with a week left has to warn from the save response.
+	test('the save response warns before the poll loop has caught up', async () => {
+		savePlatformCredential.mockResolvedValue({
+			ok: true,
+			credential: CREDENTIAL,
+			delivered: true,
+			key: { expires_at: inDays(2) },
+		});
+		render(<PlatformCard />);
+		fill({ host: 'mynas', user: 'spinwatch', key: '1-secret' });
+		fireEvent.click(screen.getByRole('button', { name: 'Save and test' }));
+		expect(await screen.findByText(/expires in 2 days/)).toBeInTheDocument();
+	});
+});
+
+describe('advisory dismissal (#243)', () => {
+	const overPrivileged = (revision: number) => ({
+		credential: { ...CREDENTIAL, revision },
+		probe: {
+			state: 'connected',
+			key_configured: true,
+			capabilities: [],
+			privilege: { roles: ['FULL_ADMIN'], full_admin: true },
+		},
+	});
+
+	test('dismissing hides it and it stays hidden', async () => {
+		localStorage.clear();
+		getPlatformStatus.mockResolvedValue(overPrivileged(1));
+		const first = render(<PlatformCard />);
+		fireEvent.click(await screen.findByRole('button', { name: 'Dismiss' }));
+		expect(screen.queryByRole('note')).toBeNull();
+
+		first.unmount();
+		render(<PlatformCard />);
+		await screen.findByText('Connected');
+		expect(screen.queryByRole('note')).toBeNull();
+	});
+
+	test('a replaced key gets a fresh hearing', async () => {
+		localStorage.clear();
+		getPlatformStatus.mockResolvedValue(overPrivileged(1));
+		const first = render(<PlatformCard />);
+		fireEvent.click(await screen.findByRole('button', { name: 'Dismiss' }));
+		first.unmount();
+
+		getPlatformStatus.mockResolvedValue(overPrivileged(2));
+		render(<PlatformCard />);
+		expect(await screen.findByRole('note')).toHaveTextContent(/write to your NAS/);
+	});
+
+	test('during setup there is nothing to pin a dismissal to, so it cannot be dismissed', async () => {
+		localStorage.clear();
+		savePlatformCredential.mockResolvedValue({
+			ok: true,
+			credential: CREDENTIAL,
+			delivered: true,
+			privilege: { roles: ['FULL_ADMIN'], full_admin: true },
+		});
+		render(<PlatformCard />);
+		fill({ host: 'mynas', user: 'root', key: '1-rootkey' });
+		fireEvent.click(screen.getByRole('button', { name: 'Save and test' }));
+		await screen.findByRole('note');
+		expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+	});
+});
+
 describe('connection state after a save (#243)', () => {
 	test('keeps reading until the probe stops reporting `connecting`', async () => {
 		getPlatformStatus

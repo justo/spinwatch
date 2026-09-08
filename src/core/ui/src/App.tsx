@@ -22,6 +22,8 @@ import Debug from './pages/Debug';
 import Logs from './pages/Logs';
 import Capture from './pages/Capture';
 import { ProbeDiagnostics, ProbeDiagnosticsBanner, useProbeCompat } from './components/ProbeDiagnostics';
+import { PlatformExpiryBanner } from './components/PlatformExpiryBanner';
+import type { PlatformStatus } from './api';
 import { IdentityPanel } from './components/IdentityPanel';
 import { TimelineInteractionProvider, type TimelineEvent } from './components/timeline/hooks/useTimelineInteractions';
 import { identityFromDatum, maintenanceFromDatum } from './components/timeline/lib/processSelection';
@@ -40,7 +42,7 @@ const Preview = import.meta.env.DEV ? lazy(() => import('./pages/Preview')) : nu
 
 // The signed-in application: live data wiring + router shell. Mounted only once
 // auth has cleared, so the SSE stream and initial loads carry the session.
-function AuthenticatedApp() {
+function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
 	useSseConnection();
 	const [navOpen, setNavOpen] = useState(false);
 	const isDrawer = useMediaQuery(NAV_DRAWER_QUERY);
@@ -117,6 +119,7 @@ function AuthenticatedApp() {
 						<TopBar onMenuToggle={() => setNavOpen(v => !v)} navOpen={navOpen} diagnostics={incompatible} />
 						<div className="sw-content">
 							{incompatible && <RouteBanner />}
+							<PlatformExpiryBanner platform={platform} />
 							<Routes>
 								<Route
 									path="/"
@@ -166,18 +169,22 @@ function AuthGate() {
 // and a blip must not bounce a working install back to setup (#243).
 function PlatformGate() {
 	const [ready, setReady] = useState<boolean | null>(null);
+	const [platform, setPlatform] = useState<PlatformStatus | null>(null);
 
 	const check = useCallback(() => {
 		api
 			.getPlatformStatus()
-			.then(status => setReady(status.credential !== null && status.probe?.state !== 'unauthenticated'))
+			.then(status => {
+				setPlatform(status);
+				setReady(status.credential !== null && status.probe?.state !== 'unauthenticated');
+			})
 			.catch(() => setReady(true));
 	}, []);
 	useEffect(check, [check]);
 
 	if (ready === null) return null;
 	if (!ready) return <ConnectPlatform onDone={check} />;
-	return <AuthenticatedApp />;
+	return <AuthenticatedApp platform={platform} />;
 }
 
 export default function App() {

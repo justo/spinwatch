@@ -569,6 +569,19 @@ raiseAlert(db, {
 const DEMO_LOGIN = { username: 'admin', password: 'spinwatch' };
 await createAdminAccount(db, DEMO_LOGIN.username, DEMO_LOGIN.password);
 savePlatformCredential(db, { host: 'mynas.example', username: 'spinwatch', apiKey: '1-demokey' });
+// The probe's own verdict, which the poll loop normally stamps. Relative to now,
+// never a fixed date: a hardcoded expiry eventually puts the #243 warning banner
+// on every page of every screenshot taken from this database.
+upsertConfig(db, {
+	probe_platform: JSON.stringify({
+		state: 'connected',
+		key_configured: true,
+		auth_mechanism: 'plain',
+		capabilities: ['api_key.query', 'app.query', 'auth.me', 'core.get_jobs', 'disk.query'],
+		privilege: { roles: ['API_KEY_READ', 'APPS_READ', 'DISK_READ'], full_admin: false },
+		key: { expires_at: new Date((now + 90 * 24 * 60 * 60) * 1000).toISOString(), revoked: false },
+	}),
+});
 
 const active = db.prepare('SELECT COUNT(*) AS n FROM alerts WHERE cleared_at IS NULL').get() as { n: number };
 console.log(

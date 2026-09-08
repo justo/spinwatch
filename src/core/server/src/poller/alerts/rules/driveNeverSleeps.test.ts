@@ -31,6 +31,20 @@ function sleeps(db: ReturnType<typeof openMemoryDb>, device: string, pool: strin
 	return id;
 }
 
+// pool_placement as the poll loop stamps it, for the system-dataset de-rank.
+function hostingSystemDataset(db: ReturnType<typeof openMemoryDb>, pool: string): AlertContext {
+	return {
+		db,
+		config: {
+			probe_last_contact: String(NOW - 10),
+			pool_placement: JSON.stringify([
+				{ kind: 'system_dataset', pool, dataset: `${pool}/.system`, path: '/var/db/system', source: 'platform' },
+			]),
+		},
+		now: NOW,
+	};
+}
+
 describe('driveNeverSleepsRule', () => {
 	test('a single-member pool that never slept raises one pool-level alert', () => {
 		const db = openMemoryDb();
@@ -130,5 +144,39 @@ describe('driveNeverSleepsRule', () => {
 		neverSleeps(db, '/dev/sda', 'tank');
 		const stale = { db, config: { probe_last_contact: String(NOW - 3600) }, now: NOW };
 		expect(driveNeverSleepsRule.evaluate(stale)).toEqual([]);
+	});
+
+	// #225: "check the standby setting" is wrong advice for a pool that cannot
+	// sleep no matter what the setting says, so the verdict stays but drops out
+	// of the warn tier and points at the cause.
+	test('de-ranks the never verdict on a pool hosting the system dataset', () => {
+		const db = openMemoryDb();
+		coverage(db);
+		neverSleeps(db, '/dev/sda', 'tank');
+
+		const drafts = driveNeverSleepsRule.evaluate(hostingSystemDataset(db, 'tank'));
+		expect(drafts).toHaveLength(1);
+		expect(drafts[0]!.severity).toBe('info');
+		expect(drafts[0]!.detail).toContain('hosts the TrueNAS system dataset');
+		expect(drafts[0]!.detail).not.toContain("Check the pool's standby");
+		expect(drafts[0]!.context).toMatchObject({ cause: 'system_dataset' });
+	});
+
+	// HDD standby not surviving a reboot is a separate fault with a remedy of
+	// its own, so the system dataset does not mute it.
+	test('leaves the restart verdict at warn even there', () => {
+		const db = openMemoryDb();
+		db.prepare('INSERT INTO daemon_sessions (started_at, last_seen_at) VALUES (?, ?)').run(NOW - 3 * D, NOW);
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: '/dev/sda' });
+		insertState(db, '/dev/sda', 'ACTIVE', 'spinning', NOW - 12 * D);
+		for (const ago of [11 * D, 9 * D, 7 * D]) {
+			insertState(db, '/dev/sda', 'STANDBY_Z', 'sleep', NOW - ago);
+			insertState(db, '/dev/sda', 'ACTIVE', 'spinning', NOW - ago + H);
+		}
+
+		const drafts = driveNeverSleepsRule.evaluate(hostingSystemDataset(db, 'tank'));
+		expect(drafts).toHaveLength(1);
+		expect(drafts[0]!.severity).toBe('warn');
+		expect(drafts[0]!.title).toBe('tank stopped sleeping after restart');
 	});
 });
