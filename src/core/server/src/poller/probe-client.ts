@@ -183,6 +183,14 @@ export type PlacementFact = {
 	// dataset is what makes the finding actionable, so a probe that omits the
 	// path must cost the reader the parenthetical, not the whole finding.
 	path?: string;
+	// How the probe established it: `platform` is TrueNAS' own configuration,
+	// anything else (including absent, from a probe predating #225) is inferred
+	// from the host mount table. Only the former can be graded as configuration
+	// rather than inference (#175).
+	source?: string;
+	// Platform-sourced system_dataset only: whether the hosting pool was chosen
+	// rather than defaulted onto.
+	pool_set?: boolean;
 };
 
 // The bootstrap/capability handshake from GET /info (#88). Everything here used
