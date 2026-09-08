@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { api, type IdentityDetail } from '../api';
+import { api, type IdentityActivity, type IdentityDetail } from '../api';
 import { useStore, selectSelectedDetail } from '../store';
 import type { MaintenanceSelection } from '../store/identitySlice';
+import type { SessionSpan } from './timeline/lib/processSelection';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { containerIdentityLabel, maintenanceLabel, systemdUnitLabel } from '@spinwatch/shared';
 import { fmtDur } from './timeline/lib/format';
@@ -19,6 +20,12 @@ import { fmtDur } from './timeline/lib/format';
 // Layout is class-driven (see `.sw-drawer*` in index.css) rather than inline,
 // because the panel is a side sheet on a desktop and a bottom sheet on a phone,
 // and a media query cannot be expressed in a style prop.
+
+// Which of the two identity views the panel is showing. A click on a timeline
+// bar opens on 'event' — that run's own figures — and 'all' is the identity's
+// whole history, one link away. Every other opener has no run to show and goes
+// straight to 'all'.
+type DetailView = 'event' | 'all';
 
 // Categories are a UI grouping, so they get UI words rather than the raw token.
 const CATEGORY_LABEL: Record<string, string> = {
@@ -243,7 +250,102 @@ function Activity({ detail, hour12 }: { detail: IdentityDetail; hour12: boolean 
 	);
 }
 
-function Body({ detail, siblingCount, hour12 }: { detail: IdentityDetail; siblingCount: number; hour12: boolean }) {
+// The clicked run's own figures. The panel opens here rather than on the
+// all-time totals below it: a bar on the timeline is a question about *that*
+// spin-up, and answering it with a lifetime aggregate was the wrong scale.
+// Every figure comes off the bar the click carried, so this costs no request.
+function EventActivity({
+	session,
+	activity,
+	hour12,
+	onShowAllTime,
+}: {
+	session: SessionSpan;
+	activity: IdentityActivity | null;
+	hour12: boolean;
+	onShowAllTime: () => void;
+}) {
+	const end = session.endedAt ?? Date.now();
+	return (
+		<Section title={session.count > 1 ? `THIS BAR · ${session.count} RUNS` : 'THIS RUN'}>
+			<div className="sw-drawer-stats" data-testid="event-stats">
+				<div>
+					<b>{fmtDur(Math.max(0, end - session.startedAt))}</b>
+					<span>{session.endedAt === null ? 'elapsed' : 'duration'}</span>
+				</div>
+				<div>
+					<b>{fmtDur(session.activeSeconds * 1000)}</b>
+					<span>active</span>
+				</div>
+				<div>
+					<b>{session.readCount.toLocaleString()}</b>
+					<span>read events</span>
+					{activity && <span className="sw-drawer-stat-sub">of {activity.reads.toLocaleString()} all-time</span>}
+				</div>
+				<div>
+					<b>{session.writeCount.toLocaleString()}</b>
+					<span>write events</span>
+					{activity && <span className="sw-drawer-stat-sub">of {activity.writes.toLocaleString()} all-time</span>}
+				</div>
+			</div>
+			{session.count > 1 && (
+				<div className="sw-drawer-field-note">
+					Runs too close together to draw apart are merged into one bar; these figures cover all {session.count}. Zoom
+					in to separate them.
+				</div>
+			)}
+			<Field label="started">{fmtDatetime(Math.floor(session.startedAt / 1000), hour12)}</Field>
+			<Field label="ended">
+				{session.endedAt === null ? (
+					<span style={{ color: 'var(--ok)' }}>still running</span>
+				) : (
+					fmtDatetime(Math.floor(session.endedAt / 1000), hour12)
+				)}
+			</Field>
+			<Field label="pool" mono>
+				{session.pool}
+			</Field>
+			<Field label="dataset" mono>
+				{session.dataset ?? EMPTY}
+			</Field>
+			<Field label="woke disk">
+				{session.wokeDisk ? (
+					<span data-testid="event-woke" style={{ color: 'var(--tier-wake)', fontWeight: 600 }}>
+						yes — this run spun the pool up
+					</span>
+				) : (
+					<span style={{ color: 'var(--fg-3)' }}>no</span>
+				)}
+			</Field>
+			<button type="button" className="sw-drawer-switch" onClick={onShowAllTime} data-testid="show-all-time">
+				All-time activity for this process
+				{activity && (
+					<span>
+						{' '}
+						· {activity.sessions.toLocaleString()} run{activity.sessions === 1 ? '' : 's'} recorded
+					</span>
+				)}
+				<span aria-hidden> →</span>
+			</button>
+		</Section>
+	);
+}
+
+function Body({
+	detail,
+	siblingCount,
+	hour12,
+	session,
+	view,
+	setView,
+}: {
+	detail: IdentityDetail;
+	siblingCount: number;
+	hour12: boolean;
+	session: SessionSpan | null;
+	view: DetailView;
+	setView: (v: DetailView) => void;
+}) {
 	const i = detail.identity;
 	return (
 		<>
@@ -254,6 +356,21 @@ function Body({ detail, siblingCount, hour12 }: { detail: IdentityDetail; siblin
 				<div className="sw-drawer-note" data-testid="identity-sibling-note">
 					Showing the busiest of <b>{siblingCount}</b> identities running under this name.
 				</div>
+			)}
+
+			{session && view === 'event' && (
+				<EventActivity
+					session={session}
+					activity={detail.activity}
+					hour12={hour12}
+					onShowAllTime={() => setView('all')}
+				/>
+			)}
+
+			{session && view === 'all' && (
+				<button type="button" className="sw-drawer-back" onClick={() => setView('event')} data-testid="show-event">
+					<span aria-hidden>← </span>Back to the run you clicked
+				</button>
 			)}
 
 			<Recognition detail={detail} />
@@ -312,8 +429,12 @@ function Body({ detail, siblingCount, hour12 }: { detail: IdentityDetail; siblin
 				<Field label="last seen">{fmtDatetime(i.last_seen, hour12)}</Field>
 			</Section>
 
-			<Activity detail={detail} hour12={hour12} />
-			<Provenance detail={detail} hour12={hour12} />
+			{view === 'all' && (
+				<>
+					<Activity detail={detail} hour12={hour12} />
+					<Provenance detail={detail} hour12={hour12} />
+				</>
+			)}
 		</>
 	);
 }
@@ -371,6 +492,7 @@ export function IdentityPanel() {
 	const closeIdentity = useStore(s => s.closeIdentity);
 	const { hour12 } = useTimeFormat();
 	const [detail, setDetail] = useState<IdentityDetail | null>(null);
+	const [view, setView] = useState<DetailView>('all');
 	const [failed, setFailed] = useState(false);
 	const panelRef = useRef<HTMLElement>(null);
 	// Where focus was when the panel opened, so dismissing puts it back on the
@@ -380,6 +502,15 @@ export function IdentityPanel() {
 	const open = selection !== null;
 	const id = selection?.kind === 'identity' ? selection.id : null;
 	const maintenance = selection?.kind === 'maintenance' ? selection : null;
+	const session = (selection?.kind === 'identity' ? selection.session : null) ?? null;
+
+	// Each open picks its own starting view: a bar click leads with that run, and
+	// anything else has none to lead with. Keyed on the selection so re-opening
+	// the same identity from a bar returns to the run view rather than wherever
+	// the last visit left it.
+	useEffect(() => {
+		setView(selection?.kind === 'identity' && selection.session ? 'event' : 'all');
+	}, [selection]);
 
 	// Escape closes, matching every other dismissible surface in the app. Bound
 	// only while open so a closed panel costs nothing.
@@ -476,6 +607,9 @@ export function IdentityPanel() {
 							detail={detail}
 							siblingCount={selection.kind === 'identity' ? selection.siblingCount : 1}
 							hour12={hour12}
+							session={session}
+							view={view}
+							setView={setView}
 						/>
 					)}
 				</div>

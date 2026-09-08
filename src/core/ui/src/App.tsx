@@ -25,7 +25,7 @@ import { PlatformExpiryBanner } from './components/PlatformExpiryBanner';
 import type { PlatformStatus } from './api';
 import { IdentityPanel } from './components/IdentityPanel';
 import { TimelineInteractionProvider, type TimelineEvent } from './components/timeline/hooks/useTimelineInteractions';
-import { identityFromDatum, maintenanceFromDatum } from './components/timeline/lib/processSelection';
+import { identityFromDatum, maintenanceFromDatum, sessionFromDatum } from './components/timeline/lib/processSelection';
 
 // The banner is redundant wherever the full report is already on screen — the
 // dashboard (taken over) and System (its permanent home) — so it shows
@@ -103,7 +103,8 @@ function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
 			return;
 		}
 		const identityId = identityFromDatum(ev.datum);
-		if (identityId !== null) useStore.getState().openIdentity(identityId);
+		if (identityId !== null)
+			useStore.getState().openIdentity(identityId, { session: sessionFromDatum(ev.datum) ?? undefined });
 	}, []);
 
 	return (

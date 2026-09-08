@@ -3685,6 +3685,39 @@ a:focus-visible {
 	text-transform: uppercase;
 }
 
+.sw-drawer-stats .sw-drawer-stat-sub {
+	text-transform: none;
+	letter-spacing: 0;
+	font-size: 10px;
+	color: var(--fg-3);
+	font-variant-numeric: tabular-nums;
+}
+
+/* The move between the run and the identity's whole history. Styled as a link
+   rather than a button: it navigates within the panel, it does not act. */
+.sw-drawer-switch,
+.sw-drawer-back {
+	align-self: flex-start;
+	padding: 0;
+	border: 0;
+	background: none;
+	font: inherit;
+	font-size: var(--t-sm);
+	color: var(--accent);
+	cursor: pointer;
+	text-align: left;
+}
+.sw-drawer-switch:hover,
+.sw-drawer-back:hover {
+	text-decoration: underline;
+}
+.sw-drawer-switch span {
+	color: var(--fg-3);
+}
+.sw-drawer-back {
+	margin-bottom: -4px;
+}
+
 /* ── Provenance ── */
 .sw-drawer-audit {
 	list-style: none;

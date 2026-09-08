@@ -1,4 +1,5 @@
 import type { StateCreator } from 'zustand';
+import type { SessionSpan } from '../components/timeline/lib/processSelection';
 
 // Identity detail panel selection (#171). It lives in the store because three
 // unrelated surfaces open the same panel — a timeline process pill, an Events
@@ -14,6 +15,12 @@ export type IdentitySelection = {
 	// Above 1 the panel qualifies itself rather than presenting one command line
 	// as if it described the whole group.
 	siblingCount: number;
+	// The run that was clicked, when the click came from a timeline bar. Present
+	// means the panel opens on this run's own figures and offers the identity's
+	// all-time view as a second step; absent (an Events row, a Wake Causes row, a
+	// deep link) means there is no single run to lead with, so it opens on
+	// all-time as it always has.
+	session?: SessionSpan;
 };
 
 // What a maintenance bar opens (#210). Carried whole rather than by id: unlike
@@ -42,14 +49,15 @@ export type DetailSelection =
 
 export type IdentitySlice = {
 	selectedDetail: DetailSelection | null;
-	openIdentity: (id: number, opts?: { siblingCount?: number }) => void;
+	openIdentity: (id: number, opts?: { siblingCount?: number; session?: SessionSpan }) => void;
 	openMaintenance: (sel: MaintenanceSelection) => void;
 	closeIdentity: () => void;
 };
 
 export const createIdentitySlice: StateCreator<IdentitySlice, [], [], IdentitySlice> = set => ({
 	selectedDetail: null,
-	openIdentity: (id, opts) => set({ selectedDetail: { kind: 'identity', id, siblingCount: opts?.siblingCount ?? 1 } }),
+	openIdentity: (id, opts) =>
+		set({ selectedDetail: { kind: 'identity', id, siblingCount: opts?.siblingCount ?? 1, session: opts?.session } }),
 	openMaintenance: sel => set({ selectedDetail: { kind: 'maintenance', ...sel } }),
 	closeIdentity: () => set({ selectedDetail: null }),
 });

@@ -5,6 +5,7 @@ import { IdentityPanel } from './IdentityPanel';
 import { useStore } from '../store';
 import { api } from '../api';
 import type { IdentityDetail, Identity } from '../api';
+import type { SessionSpan } from './timeline/lib/processSelection';
 
 function identity(p: Partial<Identity> = {}): Identity {
 	return {
@@ -60,6 +61,25 @@ function detail(p: Partial<IdentityDetail> = {}): IdentityDetail {
 
 function open(id = 1, siblingCount?: number) {
 	useStore.getState().openIdentity(id, siblingCount ? { siblingCount } : undefined);
+}
+
+function span(p: Partial<SessionSpan> = {}): SessionSpan {
+	return {
+		count: 1,
+		startedAt: 1_770_000_000_000,
+		endedAt: 1_770_000_600_000,
+		activeSeconds: 240,
+		readCount: 18,
+		writeCount: 2,
+		wokeDisk: false,
+		pool: 'tank',
+		dataset: 'tank/apps',
+		...p,
+	};
+}
+
+function openBar(session = span(), id = 1) {
+	useStore.getState().openIdentity(id, { session });
 }
 
 beforeEach(() => {
@@ -324,5 +344,71 @@ describe('IdentityPanel', () => {
 		spy.mockResolvedValue(detail({ identity: identity({ id: 2, process: 'smbd', raw_process: 'smbd' }) }));
 		open(2);
 		await waitFor(() => expect(spy).toHaveBeenCalledWith(2));
+	});
+
+	test('a bar click opens on that run, not on the lifetime totals', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		render(<IdentityPanel />);
+		openBar(span({ readCount: 18, writeCount: 2 }));
+
+		await waitFor(() => expect(screen.getByTestId('event-stats')).toBeInTheDocument());
+		expect(screen.getByText('18')).toBeInTheDocument();
+		// The all-time figure is context on the run's box, not the headline.
+		expect(screen.getByText('of 100 all-time')).toBeInTheDocument();
+		expect(screen.queryByText('across all retained history')).not.toBeInTheDocument();
+	});
+
+	test('the all-time link switches views, and back', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		render(<IdentityPanel />);
+		openBar();
+		await waitFor(() => expect(screen.getByTestId('show-all-time')).toBeInTheDocument());
+
+		await userEvent.click(screen.getByTestId('show-all-time'));
+		expect(screen.getByText('across all retained history')).toBeInTheDocument();
+		expect(screen.queryByTestId('event-stats')).not.toBeInTheDocument();
+
+		await userEvent.click(screen.getByTestId('show-event'));
+		expect(screen.getByTestId('event-stats')).toBeInTheDocument();
+	});
+
+	test('an opener with no run — an Events row, a deep link — still opens on all-time', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		render(<IdentityPanel />);
+		open();
+
+		await waitFor(() => expect(screen.getByText('across all retained history')).toBeInTheDocument());
+		expect(screen.queryByTestId('event-stats')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('show-event')).not.toBeInTheDocument();
+	});
+
+	test('re-opening from a bar returns to the run view', async () => {
+		// The view is a property of the open, not sticky state carried between them.
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		render(<IdentityPanel />);
+		openBar();
+		await waitFor(() => expect(screen.getByTestId('show-all-time')).toBeInTheDocument());
+		await userEvent.click(screen.getByTestId('show-all-time'));
+
+		openBar(span({ readCount: 5 }));
+		await waitFor(() => expect(screen.getByTestId('event-stats')).toBeInTheDocument());
+	});
+
+	test('a still-running bar says so instead of inventing an end', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		render(<IdentityPanel />);
+		openBar(span({ endedAt: null, wokeDisk: true }));
+
+		await waitFor(() => expect(screen.getByText('still running')).toBeInTheDocument());
+		expect(screen.getByTestId('event-woke')).toBeInTheDocument();
+	});
+
+	test('a clustered bar says how many runs it covers', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		render(<IdentityPanel />);
+		openBar(span({ count: 3 }));
+
+		await waitFor(() => expect(screen.getByText(/THIS BAR · 3 RUNS/)).toBeInTheDocument());
+		expect(screen.getByText(/these figures cover all 3/)).toBeInTheDocument();
 	});
 });
