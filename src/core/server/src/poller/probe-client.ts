@@ -193,6 +193,20 @@ export type PlacementFact = {
 	pool_set?: boolean;
 };
 
+// GET /platform/attachments (#235). A probe that cannot look answers 404, not
+// an empty list — core retires stored attachments on the latter.
+export type ProbeDatasetAttachments = {
+	datasets: {
+		dataset: string;
+		path?: string;
+		attachments: { type: string; service?: string; names: string[] }[];
+	}[];
+	// Every dataset the sweep looked at, not only those with findings: core
+	// retires by absence, and an exported pool leaves a smaller mount table
+	// rather than an empty one, so `datasets` alone cannot bound that absence.
+	swept?: string[];
+};
+
 // The bootstrap/capability handshake from GET /info (#88). Everything here used
 // to ride on /health; it moved so that /health — the one auth-exempt route —
 // discloses nothing but "the process is up".
@@ -266,6 +280,19 @@ export type ProbeClientOptions =
 	| { socket: string; tcpUrl?: never; apiKey?: never; timeoutMs?: number }
 	| { socket?: never; tcpUrl: string; apiKey?: string; timeoutMs?: number };
 
+// Carries the status so a caller can tell a probe that has no such route from
+// one that could not answer right now — the two mean different things to a
+// rule that retires stored state by absence (#235).
+export class ProbeHttpError extends Error {
+	constructor(
+		message: string,
+		readonly status: number,
+	) {
+		super(message);
+		this.name = 'ProbeHttpError';
+	}
+}
+
 export class ProbeClient {
 	private readonly socket?: string;
 	private readonly tcpUrl?: string;
@@ -304,6 +331,12 @@ export class ProbeClient {
 	// probe keeps serving it in diagnostic mode for exactly that reason.
 	async info(signal?: AbortSignal): Promise<ProbeInfo> {
 		return this.get<ProbeInfo>('/info', undefined, signal);
+	}
+
+	// Its own route rather than a field on /info: the sweep is a call per dataset
+	// behind a ten-minute cache, and /info is what stamps probe contact (#235).
+	async datasetAttachments(signal?: AbortSignal): Promise<ProbeDatasetAttachments> {
+		return this.get<ProbeDatasetAttachments>('/platform/attachments', undefined, signal);
 	}
 
 	async metrics(signal?: AbortSignal): Promise<ProbeMetrics> {
@@ -471,7 +504,7 @@ export class ProbeClient {
 			const resp = await fetch(url, init);
 			if (!resp.ok) {
 				const body = await resp.text().catch(() => '');
-				throw new Error(`probe ${path}: status ${resp.status}${body ? ` — ${body.trim()}` : ''}`);
+				throw new ProbeHttpError(`probe ${path}: status ${resp.status}${body ? ` — ${body.trim()}` : ''}`, resp.status);
 			}
 			return resp;
 		} finally {

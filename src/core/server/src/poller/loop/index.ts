@@ -9,6 +9,7 @@
 
 import type { Database } from 'bun:sqlite';
 import type { EventStream } from '../../stream';
+import { ProbeHttpError } from '../probe-client';
 import type { ProbeClient, Drive, ProbeInfo } from '../probe-client';
 import { StateTracker, isSleep, type Transition } from '../state-machine';
 import { isUnreadable } from '@spinwatch/shared';
@@ -34,6 +35,11 @@ import {
 	type WakeAttribution,
 } from '../../db';
 import { upsertConfig } from '../../db/queries/config';
+import {
+	readSweep,
+	reconcileDatasetAttachments,
+	retireAllDatasetAttachments,
+} from '../../db/queries/datasetAttachments';
 import { getAlert } from '../../db/queries/alerts';
 import { readConfig, type Config } from './config';
 import { CompatTracker } from './compat';
@@ -106,6 +112,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 	// One-shot guard so an older probe without GET /pools doesn't warn every tick.
 	let poolsFetchWarned = false;
+	let attachmentsFetchWarned = false;
 	let stopped = false;
 	let watchPaths: string[] = [];
 	let mountTable: Record<string, string> = {};
@@ -253,6 +260,32 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			}
 		} catch (e) {
 			log.warn('failed to stamp placement facts', { err: errString(e) });
+		}
+	};
+
+	// A probe that structurally cannot answer — no such route, no collector —
+	// retires every open row, for the same reason stampPlacement deletes its
+	// stale key (#235). A probe that merely could not answer *this* tick does
+	// not: retiring is how a removed share is recorded, so a middlewared
+	// restart must not write one into the history of every share on the NAS.
+	const syncAttachments = async () => {
+		try {
+			const payload = await probe.datasetAttachments(ac.signal);
+			reconcileDatasetAttachments(db, readSweep(payload), unixSeconds(new Date()));
+			attachmentsFetchWarned = false;
+		} catch (e) {
+			if (ac.signal.aborted) return;
+			if (e instanceof ProbeHttpError && e.status === 404) {
+				try {
+					retireAllDatasetAttachments(db, unixSeconds(new Date()));
+				} catch (retireErr) {
+					log.warn('failed to retire dataset attachments', { err: errString(retireErr) });
+				}
+			}
+			if (!attachmentsFetchWarned) {
+				attachmentsFetchWarned = true;
+				log.warn('probe /platform/attachments failed; dataset attachments inactive', { err: errString(e) });
+			}
 		}
 	};
 
@@ -483,7 +516,15 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			return;
 		}
 
+		// Read before the writes below, not after: this stamps every transition
+		// and centres attributeWake's window, whose high-confidence band is
+		// seconds wide. stampPoolState and syncAttachments are each a probe
+		// round-trip, so taking it afterwards would date a spin-up by however
+		// long an unrelated call took to time out.
+		const now = new Date();
+
 		await stampPoolState(cfg);
+		await syncAttachments();
 
 		// Forget devices that vanished between ticks so a re-appearance produces a
 		// fresh first-observation Transition rather than firing on stale state.
@@ -492,7 +533,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			if (!currentDevices.has(device)) tracker.forget(device);
 		}
 
-		const now = new Date();
 		const wakeMembers = drives.map(drive => observeDrive(drive, now)).filter(m => m !== null);
 		if (wakeMembers.length > 0) await handleWakes(wakeMembers, now, cfg);
 	};

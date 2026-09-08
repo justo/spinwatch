@@ -1,0 +1,158 @@
+import type { Database } from 'bun:sqlite';
+
+// What TrueNAS says uses each dataset (#235). Rows are time-bounded rather than
+// replaced, so a wake from before a rename still resolves to what was
+// configured then. See the row in src/core/server/CLAUDE.md.
+
+export type DatasetAttachment = {
+	dataset: string;
+	path: string;
+	type: string;
+	service: string;
+	names: string[];
+	first_seen_at: number;
+	last_seen_at: number;
+	retired_at: number | null;
+};
+
+export type AttachmentSnapshot = {
+	dataset: string;
+	path: string;
+	attachments: { type: string; service?: string; names: string[] }[];
+};
+
+// What the probe found, and what it looked at. The second is not derivable from
+// the first: a dataset with nothing configured against it and a dataset whose
+// pool is exported both yield no snapshot, and only the first should retire.
+export type AttachmentSweep = {
+	snapshots: AttachmentSnapshot[];
+	swept: string[];
+};
+
+type Row = {
+	dataset: string;
+	path: string;
+	type: string;
+	service: string;
+	names: string;
+	first_seen_at: number;
+	last_seen_at: number;
+	retired_at: number | null;
+};
+
+function toAttachment(row: Row): DatasetAttachment {
+	let names: string[] = [];
+	try {
+		const parsed = JSON.parse(row.names);
+		if (Array.isArray(parsed)) names = parsed.filter((n): n is string => typeof n === 'string');
+	} catch {
+		// A malformed row must not take the panel down with it.
+	}
+	return { ...row, names };
+}
+
+// The probe is a separate process on its own release cycle, so this validates
+// rather than casts.
+export function readSweep(raw: unknown): AttachmentSweep {
+	if (!raw || typeof raw !== 'object') return { snapshots: [], swept: [] };
+	const payload = raw as Record<string, unknown>;
+	const snapshots = readSnapshots(payload.datasets);
+	// A probe that does not report its coverage can only be taken at its word
+	// about what it found, which is the pre-#235-review behaviour: retire against
+	// the datasets it named and nothing else.
+	const swept = Array.isArray(payload.swept)
+		? payload.swept.filter((d): d is string => typeof d === 'string' && d !== '')
+		: snapshots.map(s => s.dataset);
+	return { snapshots, swept: [...new Set([...swept, ...snapshots.map(s => s.dataset)])] };
+}
+
+function readSnapshots(raw: unknown): AttachmentSnapshot[] {
+	if (!Array.isArray(raw)) return [];
+	return raw.flatMap((entry): AttachmentSnapshot[] => {
+		if (!entry || typeof entry !== 'object') return [];
+		const e = entry as Record<string, unknown>;
+		if (typeof e.dataset !== 'string' || e.dataset === '') return [];
+		if (!Array.isArray(e.attachments)) return [];
+		const attachments = e.attachments.flatMap((a): AttachmentSnapshot['attachments'] => {
+			if (!a || typeof a !== 'object') return [];
+			const c = a as Record<string, unknown>;
+			if (typeof c.type !== 'string' || c.type === '') return [];
+			if (!Array.isArray(c.names)) return [];
+			const names = c.names.filter((n): n is string => typeof n === 'string' && n !== '');
+			// "The service exists but uses nothing here" is not configuration.
+			if (names.length === 0) return [];
+			return [{ type: c.type, service: typeof c.service === 'string' ? c.service : '', names }];
+		});
+		if (attachments.length === 0) return [];
+		return [{ dataset: e.dataset, path: typeof e.path === 'string' ? e.path : '', attachments }];
+	});
+}
+
+// Sorted, so the probe's ordering cannot fork a row.
+function namesKey(names: string[]): string {
+	return JSON.stringify([...names].sort());
+}
+
+// Only a *complete* sweep may be passed: retiring is driven by absence, so a
+// partial one retires everything it did not reach. `swept` bounds that absence
+// to the datasets actually looked at — a dataset missing from it was not
+// examined (an exported pool, an unmounted dataset) and keeps its rows.
+export function reconcileDatasetAttachments(db: Database, sweep: AttachmentSweep, nowUnix: number): void {
+	const seen = new Set<string>();
+	const covered = new Set(sweep.swept);
+
+	const touch = db.prepare(
+		`UPDATE dataset_attachments SET last_seen_at = ?, path = ?
+       WHERE dataset = ? AND type = ? AND service = ? AND names = ? AND retired_at IS NULL`,
+	);
+	const insert = db.prepare(
+		`INSERT INTO dataset_attachments (dataset, path, type, service, names, first_seen_at, last_seen_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+	);
+
+	db.transaction(() => {
+		for (const snapshot of sweep.snapshots) {
+			for (const a of snapshot.attachments) {
+				const key = namesKey(a.names);
+				const service = a.service ?? '';
+				seen.add([snapshot.dataset, a.type, service, key].join('\x1f'));
+				const touched = touch.run(nowUnix, snapshot.path, snapshot.dataset, a.type, service, key);
+				if (touched.changes === 0) {
+					insert.run(snapshot.dataset, snapshot.path, a.type, service, key, nowUnix, nowUnix);
+				}
+			}
+		}
+
+		const open = db
+			.prepare('SELECT id, dataset, type, service, names FROM dataset_attachments WHERE retired_at IS NULL')
+			.all() as { id: number; dataset: string; type: string; service: string; names: string }[];
+		const retire = db.prepare('UPDATE dataset_attachments SET retired_at = ? WHERE id = ?');
+		for (const row of open) {
+			if (!covered.has(row.dataset)) continue;
+			if (seen.has([row.dataset, row.type, row.service, row.names].join('\x1f'))) continue;
+			retire.run(nowUnix, row.id);
+		}
+	})();
+}
+
+// For a probe that cannot report at all: leaving rows open would keep the panel
+// asserting configuration nothing can re-confirm. Retired, not deleted.
+export function retireAllDatasetAttachments(db: Database, nowUnix: number): void {
+	db.prepare('UPDATE dataset_attachments SET retired_at = ? WHERE retired_at IS NULL').run(nowUnix);
+}
+
+// Current first. Retired rows are included — the caller decides how to show
+// them — so a panel about past activity can still name what used the dataset.
+export function getDatasetAttachments(db: Database, datasets: string[]): DatasetAttachment[] {
+	if (datasets.length === 0) return [];
+	const placeholders = datasets.map(() => '?').join(',');
+	const rows = db
+		.prepare(
+			`SELECT dataset, path, type, service, names, first_seen_at, last_seen_at, retired_at
+         FROM dataset_attachments
+        WHERE dataset IN (${placeholders})
+        ORDER BY retired_at IS NOT NULL, dataset, type, service, last_seen_at DESC`,
+		)
+		.all(...datasets) as Row[];
+	return rows.map(toAttachment);
+}

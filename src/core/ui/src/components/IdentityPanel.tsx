@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { api, type IdentityDetail } from '../api';
+import { api, type DatasetAttachment, type IdentityDetail } from '../api';
 import { useStore, selectSelectedDetail } from '../store';
 import type { MaintenanceSelection } from '../store/identitySlice';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
@@ -163,6 +163,60 @@ function Recognition({ detail }: { detail: IdentityDetail }) {
 	);
 }
 
+// Above RECOGNITION deliberately (#235): the KB answers "what is rclone", true
+// of every NAS; this answers "what is it on yours". Absent for most identities,
+// which is ordinary rather than a gap — hence no empty state.
+function Attachments({ detail, hour12 }: { detail: IdentityDetail; hour12: boolean }) {
+	const attachments = detail.attachments ?? [];
+	if (attachments.length === 0) return null;
+
+	// Led by something the operator has since deleted, the panel would read as
+	// stale rather than as history. Current first.
+	const current = attachments.filter(a => a.retired_at === null);
+	const retired = attachments.filter(a => a.retired_at !== null);
+
+	return (
+		<Section title="CONFIGURED ON THIS SYSTEM">
+			<ul className="sw-drawer-attachments">
+				{current.map(a => (
+					<AttachmentRow key={attachmentKey(a)} attachment={a} />
+				))}
+				{/* last_seen_at, not retired_at: a mass retire stamps every row with the moment
+				    core gave up, not the moment each share actually went away. */}
+				{retired.map(a => (
+					<AttachmentRow key={attachmentKey(a)} attachment={a} retiredLabel={fmtDatetime(a.last_seen_at, hour12)} />
+				))}
+			</ul>
+			<div className="sw-drawer-field-note">from TrueNAS configuration, not inferred from activity</div>
+		</Section>
+	);
+}
+
+// `retired_at` is part of the key because an attachment that comes back opens a
+// fresh row beside the retired one — same dataset, type, service and names.
+function attachmentKey(a: DatasetAttachment): string {
+	return [a.dataset, a.type, a.service, a.names.join(','), a.retired_at ?? ''].join('\x1f');
+}
+
+function AttachmentRow({ attachment, retiredLabel }: { attachment: DatasetAttachment; retiredLabel?: string }) {
+	const { type, names, dataset, path, service } = attachment;
+	return (
+		<li className={'sw-drawer-attachment' + (retiredLabel ? ' sw-drawer-attachment--retired' : '')}>
+			<div className="sw-drawer-attachment-head">
+				<span className="sw-drawer-label">{names.join(', ')}</span>
+				<span className="sw-drawer-chip" title={service || undefined}>
+					{type}
+				</span>
+			</div>
+			{/* The mountpoint on hover: how someone confirms it is the share they meant. */}
+			<div className="sw-drawer-attachment-meta sw-mono" title={path || undefined}>
+				{dataset}
+			</div>
+			{retiredLabel && <div className="sw-drawer-attachment-meta">no longer configured — last seen {retiredLabel}</div>}
+		</li>
+	);
+}
+
 // Why this identity carries the label it does. Only *transitions* are stored, so
 // an empty trail is the common healthy case and has to read as one rather than
 // as missing data.
@@ -255,6 +309,8 @@ function Body({ detail, siblingCount, hour12 }: { detail: IdentityDetail; siblin
 					Showing the busiest of <b>{siblingCount}</b> identities running under this name.
 				</div>
 			)}
+
+			<Attachments detail={detail} hour12={hour12} />
 
 			<Recognition detail={detail} />
 

@@ -44,6 +44,9 @@ export function identitiesRoutes(db: Database) {
 			stale_cause: detail.identity.known_cause && !program ? detail.identity.known_cause : null,
 			audit: detail.audit,
 			activity: detail.activity,
+			// Stored, unlike `program` above: a rename is a real change to what
+			// uses the dataset, not a rewording (#235).
+			attachments: detail.attachments,
 		});
 	});
 
