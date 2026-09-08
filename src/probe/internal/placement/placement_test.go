@@ -2,9 +2,11 @@ package placement
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 )
@@ -322,9 +324,34 @@ func TestSystemDataset_PlatformAnswerReplacesTheInferredOne(t *testing.T) {
 	if len(systemFacts) != 1 {
 		t.Fatalf("system facts = %+v, want exactly one", systemFacts)
 	}
-	if systemFacts[0].Source != SourcePlatform || !systemFacts[0].PoolSet {
+	if systemFacts[0].Source != SourcePlatform || systemFacts[0].PoolSet == nil || !*systemFacts[0].PoolSet {
 		t.Errorf("fact = %+v, want a platform-sourced fact carrying pool_set", systemFacts[0])
 	}
+}
+
+// `pool_set` false is the case the alert copy turns on — a pool TrueNAS
+// defaulted onto rather than one the operator chose — so it has to survive the
+// wire, where `omitempty` on a bool would drop it.
+func TestSystemDataset_DefaultedPoolSerialisesPoolSetFalse(t *testing.T) {
+	c := NewCollector(truenasTable, nil, testLog())
+	c.SetSystemDataset(staticSystemDataset(SystemDatasetConfig{
+		Pool: "pool2", Dataset: "pool2/.system", Path: "/var/db/system", PoolSet: false,
+	}), monitored("pool2"))
+
+	for _, f := range c.Facts() {
+		if f.Kind != SystemDataset {
+			continue
+		}
+		encoded, err := json.Marshal(f)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		if !strings.Contains(string(encoded), `"pool_set":false`) {
+			t.Errorf("encoded = %s, want an explicit pool_set false", encoded)
+		}
+		return
+	}
+	t.Fatal("no system dataset fact")
 }
 
 // The mount table can be stale in a way configuration cannot: only one dataset

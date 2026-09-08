@@ -57,8 +57,10 @@ type Fact struct {
 	Path    string `json:"path"`
 	Source  Source `json:"source,omitempty"`
 	// Only meaningful on a platform-sourced SystemDataset: false means the
-	// pool was defaulted onto rather than chosen.
-	PoolSet bool `json:"pool_set,omitempty"`
+	// pool was defaulted onto rather than chosen. A pointer because false is
+	// the load-bearing value — `omitempty` on a bool would drop exactly the
+	// case the copy turns on — and nil is "no claim" for every other kind.
+	PoolSet *bool `json:"pool_set,omitempty"`
 }
 
 // SystemDatasetConfig is where TrueNAS says it keeps `<pool>/.system`, from
@@ -234,7 +236,7 @@ func (c *Collector) systemDatasetFact() (fact *Fact, answered bool) {
 		Dataset: sys.Dataset,
 		Path:    sys.Path,
 		Source:  SourcePlatform,
-		PoolSet: sys.PoolSet,
+		PoolSet: &sys.PoolSet,
 	}, true
 }
 
