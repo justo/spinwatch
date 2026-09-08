@@ -82,8 +82,22 @@ func main() {
 	startSensors(ctx, log, middleware)
 
 	// Placement facts read the runner's live mount table, so they follow pool
-	// imports and exports without a restart.
+	// imports and exports without a restart. The system dataset is the one
+	// finding that does not go through the mount table at all: TrueNAS holds it
+	// as configuration, so it is asked rather than inferred (#225).
 	placements := placement.NewCollector(runner.MountTable, dockerRoot, log)
+	placements.SetSystemDataset(func(ctx context.Context) (placement.SystemDatasetConfig, error) {
+		cfg, err := middleware.SystemDataset(ctx)
+		if err != nil {
+			return placement.SystemDatasetConfig{}, err
+		}
+		return placement.SystemDatasetConfig{
+			Pool:    cfg.Pool,
+			Dataset: cfg.Basename,
+			Path:    cfg.Path,
+			PoolSet: cfg.PoolSet,
+		}, nil
+	}, poolNames)
 
 	// The probe reads its own PID once so its journal reads never attribute a
 	// wake to itself.
