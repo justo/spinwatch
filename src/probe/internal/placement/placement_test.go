@@ -1,9 +1,12 @@
 package placement
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 )
@@ -292,5 +295,136 @@ func TestFacts_KeepsKnownFactsWhenTheMountTableGoesAway(t *testing.T) {
 	now = now.Add(DefaultTTL + time.Second)
 	if len(c.Facts()) != 2 {
 		t.Error("a mount table that cannot be read must not retract findings already established")
+	}
+}
+
+// --- The system dataset read from platform configuration (#225) ---
+
+func staticSystemDataset(cfg SystemDatasetConfig) func(context.Context) (SystemDatasetConfig, error) {
+	return func(context.Context) (SystemDatasetConfig, error) { return cfg, nil }
+}
+
+func monitored(pools ...string) func() []string {
+	return func() []string { return pools }
+}
+
+func TestSystemDataset_PlatformAnswerReplacesTheInferredOne(t *testing.T) {
+	c := NewCollector(truenasTable, nil, testLog())
+	c.SetSystemDataset(staticSystemDataset(SystemDatasetConfig{
+		Pool: "pool2", Dataset: "pool2/.system", Path: "/var/db/system", PoolSet: true,
+	}), monitored("pool2"))
+
+	facts := c.Facts()
+	var systemFacts []Fact
+	for _, f := range facts {
+		if f.Kind == SystemDataset {
+			systemFacts = append(systemFacts, f)
+		}
+	}
+	if len(systemFacts) != 1 {
+		t.Fatalf("system facts = %+v, want exactly one", systemFacts)
+	}
+	if systemFacts[0].Source != SourcePlatform || systemFacts[0].PoolSet == nil || !*systemFacts[0].PoolSet {
+		t.Errorf("fact = %+v, want a platform-sourced fact carrying pool_set", systemFacts[0])
+	}
+}
+
+// `pool_set` false is the case the alert copy turns on — a pool TrueNAS
+// defaulted onto rather than one the operator chose — so it has to survive the
+// wire, where `omitempty` on a bool would drop it.
+func TestSystemDataset_DefaultedPoolSerialisesPoolSetFalse(t *testing.T) {
+	c := NewCollector(truenasTable, nil, testLog())
+	c.SetSystemDataset(staticSystemDataset(SystemDatasetConfig{
+		Pool: "pool2", Dataset: "pool2/.system", Path: "/var/db/system", PoolSet: false,
+	}), monitored("pool2"))
+
+	for _, f := range c.Facts() {
+		if f.Kind != SystemDataset {
+			continue
+		}
+		encoded, err := json.Marshal(f)
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		if !strings.Contains(string(encoded), `"pool_set":false`) {
+			t.Errorf("encoded = %s, want an explicit pool_set false", encoded)
+		}
+		return
+	}
+	t.Fatal("no system dataset fact")
+}
+
+// The mount table can be stale in a way configuration cannot: only one dataset
+// is mounted at /var/db/system, so a disagreement means the mount table is
+// behind, not that there are two system datasets.
+func TestSystemDataset_BootPoolAnswerSilencesTheInferredFact(t *testing.T) {
+	c := NewCollector(truenasTable, nil, testLog())
+	c.SetSystemDataset(staticSystemDataset(SystemDatasetConfig{
+		Pool: "freenas-boot", Dataset: "freenas-boot/.system", Path: "/var/db/system", PoolSet: true,
+	}), monitored("pool2"))
+
+	if _, found := factFor(c.Facts(), SystemDataset); found {
+		t.Error("a system dataset on the boot pool must produce no finding")
+	}
+}
+
+func TestSystemDataset_UnreachablePlatformFallsBackToTheMountTable(t *testing.T) {
+	c := NewCollector(truenasTable, nil, testLog())
+	c.SetSystemDataset(func(context.Context) (SystemDatasetConfig, error) {
+		return SystemDatasetConfig{}, errors.New("platform unreachable")
+	}, monitored("pool2"))
+
+	sys, found := factFor(c.Facts(), SystemDataset)
+	if !found {
+		t.Fatal("no system_dataset fact — the mount table still knows one")
+	}
+	if sys.Source != SourceMountTable {
+		t.Errorf("fact = %+v, want the inferred fallback", sys)
+	}
+}
+
+// Configuration needs no mount table, and dataset discovery failing must not
+// also hide the highest-value finding there is.
+func TestSystemDataset_AnsweredWithoutAMountTable(t *testing.T) {
+	c := NewCollector(func() map[string]string { return nil }, nil, testLog())
+	c.SetSystemDataset(staticSystemDataset(SystemDatasetConfig{
+		Pool: "pool2", Dataset: "pool2/.system", Path: "/var/db/system",
+	}), monitored("pool2"))
+
+	sys, found := factFor(c.Facts(), SystemDataset)
+	if !found {
+		t.Fatal("no system_dataset fact without a mount table")
+	}
+	if sys.Pool != "pool2" || sys.Source != SourcePlatform {
+		t.Errorf("fact = %+v, want the platform answer", sys)
+	}
+}
+
+// …but it is not a classified answer: the mount-table kinds were never looked
+// at, so it must not be cached as if they had been.
+func TestSystemDataset_AnswerWithoutAMountTableIsNotCached(t *testing.T) {
+	table := map[string]string{}
+	c := NewCollector(func() map[string]string { return table }, nil, testLog())
+	c.SetSystemDataset(staticSystemDataset(SystemDatasetConfig{
+		Pool: "pool2", Dataset: "pool2/.system", Path: "/var/db/system",
+	}), monitored("pool2"))
+
+	if len(c.Facts()) != 1 {
+		t.Fatal("want the platform fact alone while the mount table is empty")
+	}
+	for mountpoint, dataset := range truenasTable() {
+		table[mountpoint] = dataset
+	}
+	if _, found := factFor(c.Facts(), AppData); !found {
+		t.Error("the mount table landing must be picked up, not held behind the TTL")
+	}
+}
+
+func TestSystemDataset_BlankPoolYieldsNothing(t *testing.T) {
+	c := NewCollector(func() map[string]string { return nil }, nil, testLog())
+	c.SetSystemDataset(staticSystemDataset(SystemDatasetConfig{}), monitored("pool2"))
+
+	if facts := c.Facts(); len(facts) != 0 {
+		t.Errorf("facts = %+v, want none", facts)
 	}
 }

@@ -9,7 +9,9 @@
 package placement
 
 import (
+	"context"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -33,6 +35,18 @@ const (
 	AppData Kind = "app_data"
 )
 
+// Source is how a finding was established. The distinction is not decoration:
+// an inferred fact can only be as current as the mount table, while a
+// configuration read answers even when dataset discovery never landed, and is
+// the only one that can say whether the pool was chosen deliberately. Graded
+// by #175.
+type Source string
+
+const (
+	SourceMountTable Source = "mount_table"
+	SourcePlatform   Source = "platform"
+)
+
 // Fact is one placement finding. Dataset and Path are what make the remedy
 // actionable — which dataset to move, and a mountpoint the user recognises as
 // the pool they were thinking of.
@@ -41,6 +55,21 @@ type Fact struct {
 	Pool    string `json:"pool"`
 	Dataset string `json:"dataset"`
 	Path    string `json:"path"`
+	Source  Source `json:"source,omitempty"`
+	// Only meaningful on a platform-sourced SystemDataset: false means the
+	// pool was defaulted onto rather than chosen. A pointer because false is
+	// the load-bearing value — `omitempty` on a bool would drop exactly the
+	// case the copy turns on — and nil is "no claim" for every other kind.
+	PoolSet *bool `json:"pool_set,omitempty"`
+}
+
+// SystemDatasetConfig is where TrueNAS says it keeps `<pool>/.system`, from
+// systemdataset.config (#225).
+type SystemDatasetConfig struct {
+	Pool    string
+	Dataset string
+	Path    string
+	PoolSet bool
 }
 
 // Middleware pins the live apps and system datasets to these fixed,
@@ -77,11 +106,13 @@ var canonicalMounts = []struct {
 // service polls /info every tick, so without the TTL this would be a Docker
 // request every 30 seconds forever.
 type Collector struct {
-	mountTableFn func() map[string]string
-	dockerRootFn func() (string, error) // nil when the Docker socket is absent
-	ttl          time.Duration
-	now          func() time.Time
-	log          *slog.Logger
+	mountTableFn    func() map[string]string
+	dockerRootFn    func() (string, error) // nil when the Docker socket is absent
+	systemDatasetFn func(context.Context) (SystemDatasetConfig, error)
+	poolNamesFn     func() []string
+	ttl             time.Duration
+	now             func() time.Time
+	log             *slog.Logger
 
 	mu       sync.Mutex
 	cached   []Fact
@@ -89,6 +120,11 @@ type Collector struct {
 }
 
 const DefaultTTL = 10 * time.Minute
+
+// The collector holds its lock across this, and /info waits behind it. Call
+// returns at once when the transport is down, so the budget only bounds a
+// middlewared that answers slowly.
+const systemDatasetTimeout = 5 * time.Second
 
 // NewCollector accepts a nil dockerRootFn, in which case docker_root facts are
 // simply absent — the mount-table findings stand on their own, so a missing
@@ -103,6 +139,17 @@ func NewCollector(mountTableFn func() map[string]string, dockerRootFn func() (st
 	}
 }
 
+// SetSystemDataset attaches the authoritative source for the system dataset
+// (#225): the platform's own configuration, plus the monitored pool names to
+// test it against. Once attached it owns the SystemDataset kind outright — a
+// mount-table match that disagrees is a stale mount, not a second finding.
+func (c *Collector) SetSystemDataset(fn func(context.Context) (SystemDatasetConfig, error), poolNames func() []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.systemDatasetFn = fn
+	c.poolNamesFn = poolNames
+}
+
 // Facts returns the current findings, recollecting once the cached set has aged
 // past the TTL. Never nil.
 func (c *Collector) Facts() []Fact {
@@ -114,27 +161,44 @@ func (c *Collector) Facts() []Fact {
 			c.cached = facts
 			c.cachedAt = c.now()
 		} else if c.cached == nil {
-			// No mount table yet — dataset discovery has not landed. "Nothing
-			// known" is not worth holding for a TTL, so serve empty and look
-			// again on the next poll.
-			return []Fact{}
+			// No mount table yet — dataset discovery has not landed. Whatever
+			// configuration established on its own still stands; the rest is
+			// not worth holding for a TTL, so serve it and look again on the
+			// next poll.
+			return facts
 		}
 	}
 	return append([]Fact(nil), c.cached...)
 }
 
 // collect returns classified=false when there was no mount table to work from,
-// an answer the caller must not cache.
+// an answer the caller must not cache. The platform reads are exempt from that:
+// they describe configuration and need no mount table, which is the point —
+// dataset discovery failing must not also hide the highest-value finding there
+// is (#225).
 func (c *Collector) collect() (facts []Fact, classified bool) {
+	systemFact, answered := c.systemDatasetFact()
+
 	var mountTable map[string]string
 	if c.mountTableFn != nil {
 		mountTable = c.mountTableFn()
 	}
 	if len(mountTable) == 0 {
+		if systemFact != nil {
+			return []Fact{*systemFact}, false
+		}
 		return []Fact{}, false
 	}
 
 	facts = canonicalMountFacts(mountTable)
+	// Only a platform that actually answered displaces the inferred fact; one
+	// that could not is a fallback, not a retraction.
+	if answered {
+		facts = slices.DeleteFunc(facts, func(f Fact) bool { return f.Kind == SystemDataset })
+		if systemFact != nil {
+			facts = append(facts, *systemFact)
+		}
+	}
 
 	if c.dockerRootFn != nil {
 		root, err := c.dockerRootFn()
@@ -144,7 +208,43 @@ func (c *Collector) collect() (facts []Fact, classified bool) {
 			facts = append(facts, fact)
 		}
 	}
+	sortFacts(facts)
 	return facts, true
+}
+
+// systemDatasetFact reports the configured system dataset when it sits on a
+// monitored pool. `answered` separates the two silences that follow: a
+// boot-pool placement is the good case and settles the question, while a
+// transport that could not answer settles nothing.
+func (c *Collector) systemDatasetFact() (fact *Fact, answered bool) {
+	if c.systemDatasetFn == nil {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), systemDatasetTimeout)
+	defer cancel()
+	sys, err := c.systemDatasetFn(ctx)
+	if err != nil {
+		c.log.Debug("system dataset placement unavailable — falling back to the mount table", "err", err)
+		return nil, false
+	}
+	if sys.Pool == "" || sys.Dataset == "" || !slices.Contains(c.poolNames(), sys.Pool) {
+		return nil, true
+	}
+	return &Fact{
+		Kind:    SystemDataset,
+		Pool:    sys.Pool,
+		Dataset: sys.Dataset,
+		Path:    sys.Path,
+		Source:  SourcePlatform,
+		PoolSet: &sys.PoolSet,
+	}, true
+}
+
+func (c *Collector) poolNames() []string {
+	if c.poolNamesFn == nil {
+		return nil
+	}
+	return c.poolNamesFn()
 }
 
 // canonicalMountFacts reports the live apps and system datasets, identified by
@@ -178,6 +278,7 @@ func canonicalMountFacts(mountTable map[string]string) []Fact {
 			Pool:    pool,
 			Dataset: dataset,
 			Path:    canonical.mountpoint,
+			Source:  SourceMountTable,
 		}
 	}
 	return sortedFacts(factsByDataset)
@@ -191,13 +292,17 @@ func sortedFacts(factsByDataset map[string]Fact) []Fact {
 	for _, fact := range factsByDataset {
 		facts = append(facts, fact)
 	}
+	sortFacts(facts)
+	return facts
+}
+
+func sortFacts(facts []Fact) {
 	sort.Slice(facts, func(i, j int) bool {
 		if facts[i].Pool != facts[j].Pool {
 			return facts[i].Pool < facts[j].Pool
 		}
 		return facts[i].Dataset < facts[j].Dataset
 	})
-	return facts
 }
 
 // dockerRootFact maps the Docker data-root onto the dataset holding it. A root
@@ -216,7 +321,7 @@ func dockerRootFact(mountTable map[string]string, root string) (Fact, bool) {
 	if pool == "" {
 		return Fact{}, false
 	}
-	return Fact{Kind: DockerRoot, Pool: pool, Dataset: dataset, Path: root}, true
+	return Fact{Kind: DockerRoot, Pool: pool, Dataset: dataset, Path: root, Source: SourceMountTable}, true
 }
 
 // resolveDataset returns the dataset whose mountpoint is the longest path

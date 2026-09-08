@@ -22,6 +22,7 @@ type Verdict struct {
 	Code      VerdictCode `json:"code"`
 	Message   string      `json:"message"`
 	Privilege *Privilege  `json:"privilege,omitempty"`
+	Key       *KeyStatus  `json:"key,omitempty"`
 }
 
 // Validate dials the candidate on its own connection: it answers for the key
@@ -37,23 +38,28 @@ func (s *Supervisor) Validate(ctx context.Context, cfg Config) Verdict {
 	}
 	defer conn.Close()
 
-	privCtx, cancel := context.WithTimeout(ctx, detectTimeout)
-	priv, err := fetchPrivilege(privCtx, conn)
-	cancel()
-	if err != nil {
+	facts := s.inspect(ctx, conn, cfg)
+	if facts.priv == nil {
 		// The key already authenticated; losing auth.me costs the advisory only.
-		s.log.Warn("platform: could not read auth.me for the candidate key", "err", err)
-		return Verdict{OK: true, Code: VerdictOK, Message: "connected and authenticated"}
+		s.log.Warn("platform: could not read auth.me for the candidate key")
+		return Verdict{OK: true, Code: VerdictOK, Message: "connected and authenticated", Key: facts.key}
 	}
 
-	if !priv.Usable() {
+	if !facts.priv.Usable() {
 		return Verdict{
 			Code:      VerdictMissingRole,
-			Message:   missingRoleMessage(priv),
-			Privilege: &priv,
+			Message:   missingRoleMessage(*facts.priv),
+			Privilege: facts.priv,
+			Key:       facts.key,
 		}
 	}
-	return Verdict{OK: true, Code: VerdictOK, Message: "connected and authenticated", Privilege: &priv}
+	return Verdict{
+		OK:        true,
+		Code:      VerdictOK,
+		Message:   "connected and authenticated",
+		Privilege: facts.priv,
+		Key:       facts.key,
+	}
 }
 
 func failureVerdict(cfg Config, err error) Verdict {

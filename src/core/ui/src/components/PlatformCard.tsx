@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, type PlatformPrivilege, type PlatformState, type PlatformStatus } from '../api';
+import { api, type PlatformKey, type PlatformPrivilege, type PlatformState, type PlatformStatus } from '../api';
+import { keyExpiry, expiryPhrase } from '../lib/platformKey';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { Card } from './ui/Card';
 import { Button } from './ui/Button';
@@ -45,8 +46,15 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 	const [settling, setSettling] = useState(false);
 	// Held apart from the probe's own report, which only catches up next tick.
 	const [saved, setSaved] = useState<PlatformPrivilege | undefined>(undefined);
+	const [savedKey, setSavedKey] = useState<PlatformKey | undefined>(undefined);
 	const mounted = useRef(true);
-	useEffect(() => () => void (mounted.current = false), []);
+	// Re-armed on every mount, not just the first: StrictMode's simulated
+	// unmount would otherwise leave the ref false for the real one, and every
+	// later read would be discarded.
+	useEffect(() => {
+		mounted.current = true;
+		return () => void (mounted.current = false);
+	}, []);
 
 	function apply(next: PlatformStatus) {
 		if (!mounted.current) return;
@@ -114,6 +122,7 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 						},
 			);
 			setSaved(result.privilege);
+			setSavedKey(result.key);
 			setForm(f => ({ ...f, api_key: '' }));
 			await settle();
 		} catch (e) {
@@ -130,6 +139,7 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 		try {
 			const result = await api.deletePlatformCredential();
 			setSaved(undefined);
+			setSavedKey(undefined);
 			setForm(EMPTY_FORM);
 			// Unlike a save, nothing replays a clear: core's copy is already gone, so
 			// a probe that missed this keeps authenticating until it restarts.
@@ -148,12 +158,13 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 	}
 
 	const privilege = saved ?? status?.probe?.privilege;
+	const expiry = keyExpiry(savedKey ?? status?.probe?.key);
 	const probeState = status?.probe ? describe(status.probe.state) : null;
 	const canSave = form.host.trim() !== '' && form.username.trim() !== '' && form.api_key !== '' && !busy;
 
 	return (
 		<Card title="TrueNAS Platform">
-			{privilege && <PrivilegeAdvisory privilege={privilege} />}
+			{privilege && <PrivilegeAdvisory privilege={privilege} revision={status?.credential?.revision} />}
 
 			{status?.credential && (
 				<div className="sw-set-row">
@@ -179,6 +190,25 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 								Forget
 							</Button>
 						)}
+					</div>
+				</div>
+			)}
+
+			{expiry && (
+				<div className="sw-set-row">
+					<div>
+						<div className="sw-set-label">Key expiry</div>
+						<div className="sw-set-help">
+							{expiry.expired
+								? `This key expired on ${fmtDatetime(expiry.at.getTime() / 1000, hour12)}. SpinWatch can no longer read the platform.`
+								: `This key ${expiryPhrase(expiry)}, on ${fmtDatetime(expiry.at.getTime() / 1000, hour12)}.`}
+							{expiry.warn && !expiry.expired && ' Create a replacement in TrueNAS and save it here before then.'}
+						</div>
+					</div>
+					<div className="sw-set-control">
+						<Badge tone={expiry.expired ? 'alert' : expiry.warn ? 'warn' : 'ok'}>
+							{expiry.expired ? 'Expired' : expiryPhrase(expiry).replace('expires ', '')}
+						</Badge>
 					</div>
 				</div>
 			)}
@@ -277,22 +307,58 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 	);
 }
 
-function PrivilegeAdvisory({ privilege }: { privilege: PlatformPrivilege }) {
+// Keyed by the credential's revision so a replaced key gets a fresh hearing —
+// dismissing "this key is over-privileged" must not silence the next one.
+const DISMISS_KEY = 'sw.platform.advisory.dismissed';
+
+function readDismissed(): string | null {
+	try {
+		return localStorage.getItem(DISMISS_KEY);
+	} catch {
+		return null;
+	}
+}
+
+function PrivilegeAdvisory({ privilege, revision }: { privilege: PlatformPrivilege; revision?: number }) {
+	const [dismissed, setDismissed] = useState(readDismissed);
 	const degraded = privilege.missing_optional_roles ?? [];
 	if (!privilege.full_admin && degraded.length === 0) return null;
+	// Undismissable until there is a revision to pin it to — during setup, where
+	// the credential has not been saved yet and the advice is the point.
+	const token = revision === undefined ? null : String(revision);
+	if (token !== null && dismissed === token) return null;
+
+	function dismiss() {
+		if (token === null) return;
+		try {
+			localStorage.setItem(DISMISS_KEY, token);
+		} catch {
+			// A browser refusing storage costs the memory of the dismissal, not
+			// the dismissal itself.
+		}
+		setDismissed(token);
+	}
+
 	return (
 		<div className="sw-platform-advisory" role="note">
-			{privilege.full_admin ? (
-				<>
-					This key can <strong>write to your NAS</strong>. SpinWatch never will, but an exported database contains the
-					key — with a read-only one, that file is worth read access instead of full admin. Replace it with a{' '}
-					<code>READONLY_ADMIN</code> key when convenient.
-				</>
-			) : (
-				<>
-					This key is missing <code>{degraded.join(', ')}</code>. SpinWatch works without them; the features that read
-					those areas stay empty.
-				</>
+			<div className="sw-platform-advisory-text">
+				{privilege.full_admin ? (
+					<>
+						This key can <strong>write to your NAS</strong>. SpinWatch never will, but an exported database contains the
+						key — with a read-only one, that file is worth read access instead of full admin. Replace it with a{' '}
+						<code>READONLY_ADMIN</code> key when convenient.
+					</>
+				) : (
+					<>
+						This key is missing <code>{degraded.join(', ')}</code>. SpinWatch works without them; the features that read
+						those areas stay empty.
+					</>
+				)}
+			</div>
+			{token !== null && (
+				<button type="button" className="sw-platform-advisory-dismiss" onClick={dismiss} aria-label="Dismiss">
+					×
+				</button>
 			)}
 		</div>
 	);

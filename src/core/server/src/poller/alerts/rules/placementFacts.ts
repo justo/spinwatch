@@ -69,7 +69,9 @@ export function readPlacementFacts(raw: string | undefined): PlacementFact[] {
 			c.pool !== '' &&
 			typeof c.dataset === 'string' &&
 			c.dataset !== '' &&
-			(c.path === undefined || typeof c.path === 'string')
+			(c.path === undefined || typeof c.path === 'string') &&
+			(c.source === undefined || typeof c.source === 'string') &&
+			(c.pool_set === undefined || typeof c.pool_set === 'boolean')
 		);
 	});
 }
@@ -104,6 +106,13 @@ export function joinRemedies(remedies: string[]): string {
 	const unique = [...new Set(remedies)];
 	if (unique.length <= 1) return unique[0] ?? '';
 	return `${unique.slice(0, -1).join(', ')} and ${unique[unique.length - 1]}`;
+}
+
+// A fact the probe read from TrueNAS' own configuration rather than inferring
+// from the host mount table. An absent `source` is a probe predating #225, so
+// it grades as inference — the safe direction.
+export function isPlatformSourced(fact: PlacementFact): boolean {
+	return fact.source === 'platform';
 }
 
 // describePlacement renders the "because …" clause shared by both halves of the

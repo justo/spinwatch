@@ -7,13 +7,6 @@ import (
 	"testing"
 )
 
-func supervisorOn(t *testing.T, conn Conn) *Supervisor {
-	t.Helper()
-	s := newTestSupervisor(t, configuredTestConfig(), nil)
-	s.adopt(conn, MechPlain, nil, nil)
-	return s
-}
-
 // The delegate shape from dataset_attachments.py.
 const attachmentsLive = `[
   {"type": "SMB Share", "service": "cifs", "attachments": ["Media", "Backups"]},
