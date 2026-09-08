@@ -16,7 +16,7 @@ import {
 export function platformRoutes(db: Database, probe?: ProbeClient | null) {
 	const app = new Hono();
 
-	app.get('/platform', c => c.json(getPlatformStatus(db)));
+	app.get('/platform', async c => c.json(await getPlatformStatus(db, probe)));
 
 	app.put('/platform/credential', async c => {
 		let body: {

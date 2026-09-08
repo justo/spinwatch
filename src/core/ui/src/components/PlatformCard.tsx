@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, type PlatformKey, type PlatformPrivilege, type PlatformState, type PlatformStatus } from '../api';
 import { keyExpiry, expiryPhrase } from '../lib/platformKey';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
@@ -43,29 +43,50 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 	const [error, setError] = useState<string | null>(null);
 	const [notice, setNotice] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null);
 	const [confirmClear, setConfirmClear] = useState(false);
+	const [settling, setSettling] = useState(false);
 	// Held apart from the probe's own report, which only catches up next tick.
 	const [saved, setSaved] = useState<PlatformPrivilege | undefined>(undefined);
 	const [savedKey, setSavedKey] = useState<PlatformKey | undefined>(undefined);
+	const mounted = useRef(true);
+	useEffect(() => () => void (mounted.current = false), []);
+
+	function apply(next: PlatformStatus) {
+		if (!mounted.current) return;
+		setStatus(next);
+		// Prefill host and user from what is stored so replacing a key means
+		// typing only the key.
+		const stored = next.credential;
+		if (stored) {
+			setForm(f => ({ ...f, host: stored.host, username: stored.username, tls_skip_verify: stored.tlsSkipVerify }));
+		}
+	}
 
 	function load() {
 		api
 			.getPlatformStatus()
-			.then(next => {
-				setStatus(next);
-				// Prefill host and user from what is stored so replacing a key means
-				// typing only the key.
-				if (next.credential) {
-					setForm(f => ({
-						...f,
-						host: next.credential!.host,
-						username: next.credential!.username,
-						tls_skip_verify: next.credential!.tlsSkipVerify,
-					}));
-				}
-			})
+			.then(apply)
 			.catch(() => setError('Failed to load platform status'));
 	}
 	useEffect(load, []);
+
+	// A saved key reaches the probe in about a second, and `connecting` is what
+	// it reports meanwhile — so one read straight after the save catches the
+	// state before the verdict, and the card looks like the save did nothing.
+	async function settle() {
+		setSettling(true);
+		try {
+			for (let attempt = 0; attempt < 12 && mounted.current; attempt++) {
+				const next = await api.getPlatformStatus().catch(() => null);
+				if (next) {
+					apply(next);
+					if (next.probe && next.probe.state !== 'connecting') return;
+				}
+				await new Promise(resolve => setTimeout(resolve, 1000));
+			}
+		} finally {
+			if (mounted.current) setSettling(false);
+		}
+	}
 
 	useEffect(() => {
 		if (status) onCredentialChange?.(status.credential !== null);
@@ -97,7 +118,7 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 			setSaved(result.privilege);
 			setSavedKey(result.key);
 			setForm(f => ({ ...f, api_key: '' }));
-			load();
+			await settle();
 		} catch (e) {
 			setError(e instanceof Error ? e.message : 'Failed to save the key');
 		} finally {
@@ -138,16 +159,6 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 	return (
 		<Card title="TrueNAS Platform">
 			{privilege && <PrivilegeAdvisory privilege={privilege} revision={status?.credential?.revision} />}
-
-			<div className="sw-set-row">
-				<div>
-					<div className="sw-set-label">Connection</div>
-					<div className="sw-set-help">{probeState ? probeState.help : 'The poll loop has not reported yet.'}</div>
-				</div>
-				<div className="sw-set-control">
-					{probeState ? <Badge tone={probeState.tone}>{probeState.label}</Badge> : <Badge>Unknown</Badge>}
-				</div>
-			</div>
 
 			{status?.credential && (
 				<div className="sw-set-row">
@@ -196,22 +207,6 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 				</div>
 			)}
 
-			{status?.probe && status.probe.capabilities.length > 0 && (
-				<div className="sw-set-row">
-					<div>
-						<div className="sw-set-label">Available methods</div>
-						<div className="sw-set-help">
-							What this NAS was observed to support. SpinWatch branches on these, never on a release number.
-						</div>
-					</div>
-					<div className="sw-set-control sw-platform-caps">
-						{status.probe.capabilities.map(name => (
-							<code key={name}>{name}</code>
-						))}
-					</div>
-				</div>
-			)}
-
 			<div className="sw-platform-form">
 				<label className="sw-platform-field">
 					<span className="sw-set-label">TrueNAS host</span>
@@ -236,7 +231,7 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 				</label>
 
 				<label className="sw-platform-field">
-					<span className="sw-set-label">{status?.credential ? 'Replacement API key' : 'API key'}</span>
+					<span className="sw-set-label">API key</span>
 					<input
 						className="sw-input sw-platform-input"
 						type="password"
@@ -273,6 +268,35 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 					{error && <span className="sw-set-status sw-set-status--alert">{error}</span>}
 				</div>
 			</div>
+
+			<div className="sw-set-row">
+				<div>
+					<div className="sw-set-label">Connection</div>
+					<div className="sw-set-help">
+						{settling ? 'Installing the key on the probe…' : probeState ? probeState.help : 'Nothing reported yet.'}
+					</div>
+				</div>
+				<div className="sw-set-control">
+					{settling ? (
+						<Badge tone="info">Connecting</Badge>
+					) : probeState ? (
+						<Badge tone={probeState.tone}>{probeState.label}</Badge>
+					) : (
+						<Badge>Unknown</Badge>
+					)}
+				</div>
+			</div>
+
+			{status?.probe && status.probe.capabilities.length > 0 && (
+				<div className="sw-platform-methods">
+					<div className="sw-set-label">Available methods</div>
+					<div className="sw-platform-caps">
+						{status.probe.capabilities.map(name => (
+							<code key={name}>{name}</code>
+						))}
+					</div>
+				</div>
+			)}
 		</Card>
 	);
 }

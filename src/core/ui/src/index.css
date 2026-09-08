@@ -1302,12 +1302,18 @@ a:focus-visible {
 	font-family: var(--font-mono);
 	color: var(--fg-1);
 }
+.sw-platform-methods {
+	display: flex;
+	flex-direction: column;
+	gap: 7px;
+	padding-top: 12px;
+	border-top: 1px dashed var(--ink-3);
+	margin-top: 4px;
+}
 .sw-platform-caps {
 	display: flex;
 	flex-wrap: wrap;
-	justify-content: flex-end;
 	gap: 5px;
-	max-width: 320px;
 }
 .sw-platform-caps code {
 	font-family: var(--font-mono);
@@ -1410,13 +1416,14 @@ a:focus-visible {
 	line-height: 1.5;
 	color: var(--fg-2);
 }
+/* Underline tabs, bled to the container's edges so the rule runs the full width
+ * — a pill group reads as two buttons, not as a tab bar. */
 .sw-tabs {
 	display: flex;
-	gap: 2px;
-	padding: 2px;
-	background: var(--ink-2);
-	border-radius: var(--r-sm);
-	align-self: flex-start;
+	gap: 4px;
+	margin: 4px -16px 2px;
+	padding: 0 16px;
+	border-bottom: 1px solid var(--ink-3);
 }
 .sw-tab {
 	font: inherit;
@@ -1426,20 +1433,23 @@ a:focus-visible {
 	color: var(--fg-3);
 	background: transparent;
 	border: 0;
-	border-radius: calc(var(--r-sm) - 1px);
-	padding: 5px 12px;
+	border-bottom: 2px solid transparent;
+	border-radius: 0;
+	margin-bottom: -1px;
+	padding: 7px 10px;
 	cursor: pointer;
 }
 .sw-tab:not(.sw-tab--on):hover {
 	color: var(--fg-1);
+	border-bottom-color: var(--ink-4);
 }
 .sw-tab--on {
-	color: var(--ink-0);
-	background: var(--accent);
+	color: var(--accent);
+	border-bottom-color: var(--accent);
 }
 .sw-tab:focus-visible {
 	outline: 2px solid var(--accent);
-	outline-offset: 1px;
+	outline-offset: -2px;
 }
 .sw-setup-actions {
 	display: flex;

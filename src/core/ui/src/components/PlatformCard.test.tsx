@@ -346,3 +346,38 @@ describe('advisory dismissal (#243)', () => {
 		expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
 	});
 });
+
+describe('connection state after a save (#243)', () => {
+	test('keeps reading until the probe stops reporting `connecting`', async () => {
+		getPlatformStatus
+			.mockResolvedValueOnce(UNCONFIGURED)
+			.mockResolvedValueOnce({
+				credential: CREDENTIAL,
+				probe: { state: 'connecting', key_configured: true, capabilities: [] },
+			})
+			.mockResolvedValue({
+				credential: CREDENTIAL,
+				probe: { state: 'connected', key_configured: true, capabilities: [] },
+			});
+
+		render(<PlatformCard />);
+		fill({ host: 'mynas', user: 'spinwatch', key: '1-goodkey' });
+		fireEvent.click(screen.getByRole('button', { name: 'Save and test' }));
+
+		// One read would have caught `connecting` and stopped there.
+		expect(await screen.findByText('Connected', {}, { timeout: 4000 })).toBeInTheDocument();
+	});
+
+	test('a probe that never leaves `connecting` does not poll forever', async () => {
+		getPlatformStatus.mockResolvedValue({
+			credential: CREDENTIAL,
+			probe: { state: 'connecting', key_configured: true, capabilities: [] },
+		});
+		render(<PlatformCard />);
+		fill({ host: 'mynas', user: 'spinwatch', key: '1-goodkey' });
+		fireEvent.click(screen.getByRole('button', { name: 'Save and test' }));
+
+		await waitFor(() => expect(getPlatformStatus.mock.calls.length).toBeGreaterThan(1));
+		expect(getPlatformStatus.mock.calls.length).toBeLessThan(14);
+	});
+});
