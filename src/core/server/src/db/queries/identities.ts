@@ -12,6 +12,7 @@
 
 import type { Database } from 'bun:sqlite';
 import type { IdentityRow } from '../identities';
+import { getDatasetAttachments, type DatasetAttachment } from './datasetAttachments';
 
 // One recorded change of verdict for this identity, newest first. Only
 // transitions are stored (see migration 18), so an identity whose label has
@@ -48,6 +49,9 @@ export type IdentityDetail = {
 	identity: IdentityRow;
 	audit: IdentityAuditEntry[];
 	activity: IdentityActivity;
+	// Configuration, not inference — the panel ranks it above the KB's generic
+	// prose for that reason (#235).
+	attachments: DatasetAttachment[];
 };
 
 function parseCandidates(raw: unknown): { id: string; specificity: number }[] {
@@ -140,6 +144,26 @@ export function getIdentityActivity(db: Database, id: number): IdentityActivity 
 	};
 }
 
+export function getIdentityDatasets(db: Database, id: number): string[] {
+	return (
+		db
+			.prepare(
+				`SELECT DISTINCT dataset FROM (
+           SELECT dataset FROM io_sessions       WHERE identity_id = ?1
+           UNION
+           SELECT dataset FROM wake_attributions WHERE identity_id = ?1
+         ) WHERE dataset IS NOT NULL AND dataset <> '' ORDER BY dataset`,
+			)
+			.all(id) as { dataset: string }[]
+	).map(r => r.dataset);
+}
+
+// Joined through the dataset, not the identity: attachments are a property of
+// the path, so two identities on one share read the same fact.
+export function getIdentityAttachments(db: Database, id: number): DatasetAttachment[] {
+	return getDatasetAttachments(db, getIdentityDatasets(db, id));
+}
+
 // The whole panel payload for one identity, or null when the id is unknown.
 export function getIdentityDetail(db: Database, id: number): IdentityDetail | null {
 	const identity = db.prepare('SELECT * FROM attribution_identities WHERE id = ?').get(id) as IdentityRow | undefined;
@@ -148,5 +172,6 @@ export function getIdentityDetail(db: Database, id: number): IdentityDetail | nu
 		identity,
 		audit: getIdentityAudit(db, id),
 		activity: getIdentityActivity(db, id),
+		attachments: getIdentityAttachments(db, id),
 	};
 }

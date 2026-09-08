@@ -1,0 +1,188 @@
+import { describe, expect, test } from 'bun:test';
+import { openMemoryDb } from '../index';
+import {
+	getDatasetAttachments,
+	readSweep,
+	reconcileDatasetAttachments,
+	retireAllDatasetAttachments,
+	type AttachmentSnapshot,
+	type AttachmentSweep,
+} from './datasetAttachments';
+
+const T0 = 1_700_000_000;
+
+function smb(names: string[]): AttachmentSnapshot['attachments'][number] {
+	return { type: 'SMB Share', service: 'cifs', names };
+}
+
+// A complete sweep of the one dataset these tests care about. Passing no
+// attachments is "looked, found nothing" — which is what retires rows — and is
+// a different answer from a sweep that never reached the dataset at all.
+function snapshot(attachments: AttachmentSnapshot['attachments']): AttachmentSweep {
+	return {
+		snapshots: attachments.length === 0 ? [] : [{ dataset: 'pool2/media', path: '/mnt/pool2/media', attachments }],
+		swept: ['pool2/media'],
+	};
+}
+
+describe('reconcileDatasetAttachments', () => {
+	test('inserts on first sight and touches rather than duplicates on the next sweep', () => {
+		const db = openMemoryDb();
+		reconcileDatasetAttachments(db, snapshot([smb(['Media'])]), T0);
+		reconcileDatasetAttachments(db, snapshot([smb(['Media'])]), T0 + 600);
+
+		const rows = getDatasetAttachments(db, ['pool2/media']);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]!.names).toEqual(['Media']);
+		expect(rows[0]!.first_seen_at).toBe(T0);
+		expect(rows[0]!.last_seen_at).toBe(T0 + 600);
+		expect(rows[0]!.retired_at).toBeNull();
+	});
+
+	test('a rename retires the old row and opens a new one', () => {
+		const db = openMemoryDb();
+		reconcileDatasetAttachments(db, snapshot([smb(['Media'])]), T0);
+		reconcileDatasetAttachments(db, snapshot([smb(['Films'])]), T0 + 600);
+
+		const rows = getDatasetAttachments(db, ['pool2/media']);
+		expect(rows).toHaveLength(2);
+		// Current first.
+		expect(rows[0]!.names).toEqual(['Films']);
+		expect(rows[0]!.retired_at).toBeNull();
+		expect(rows[1]!.names).toEqual(['Media']);
+		expect(rows[1]!.retired_at).toBe(T0 + 600);
+	});
+
+	test('a deleted attachment is retired, not dropped', () => {
+		const db = openMemoryDb();
+		reconcileDatasetAttachments(db, snapshot([smb(['Media'])]), T0);
+		reconcileDatasetAttachments(db, snapshot([]), T0 + 600);
+
+		const rows = getDatasetAttachments(db, ['pool2/media']);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]!.retired_at).toBe(T0 + 600);
+	});
+
+	// Resurrecting the closed row would erase the gap it was absent for.
+	test('an attachment returning opens a fresh row beside the retired one', () => {
+		const db = openMemoryDb();
+		reconcileDatasetAttachments(db, snapshot([smb(['Media'])]), T0);
+		reconcileDatasetAttachments(db, snapshot([]), T0 + 600);
+		reconcileDatasetAttachments(db, snapshot([smb(['Media'])]), T0 + 1200);
+
+		const rows = getDatasetAttachments(db, ['pool2/media']);
+		expect(rows).toHaveLength(2);
+		expect(rows[0]!.retired_at).toBeNull();
+		expect(rows[0]!.first_seen_at).toBe(T0 + 1200);
+		expect(rows[1]!.retired_at).toBe(T0 + 600);
+	});
+
+	test('name order does not fork a row', () => {
+		const db = openMemoryDb();
+		reconcileDatasetAttachments(db, snapshot([smb(['Media', 'Backups'])]), T0);
+		reconcileDatasetAttachments(db, snapshot([smb(['Backups', 'Media'])]), T0 + 600);
+		expect(getDatasetAttachments(db, ['pool2/media'])).toHaveLength(1);
+	});
+
+	test('two delegates on one dataset are two rows', () => {
+		const db = openMemoryDb();
+		reconcileDatasetAttachments(
+			db,
+			snapshot([smb(['Media']), { type: 'Cloud Sync Task', service: 'cloudsync', names: ['Offsite nightly'] }]),
+			T0,
+		);
+		expect(getDatasetAttachments(db, ['pool2/media'])).toHaveLength(2);
+	});
+
+	test('a dataset nobody asked about returns nothing', () => {
+		const db = openMemoryDb();
+		reconcileDatasetAttachments(db, snapshot([smb(['Media'])]), T0);
+		expect(getDatasetAttachments(db, ['pool2/other'])).toEqual([]);
+		expect(getDatasetAttachments(db, [])).toEqual([]);
+	});
+
+	// The bug this guards: a mount table shrinks when a pool is exported, and a
+	// sweep of what remains is *complete* by its own lights. Retiring on that
+	// would read an export as "the operator deleted every share on this pool".
+	test('a dataset the sweep never reached keeps its rows', () => {
+		const db = openMemoryDb();
+		reconcileDatasetAttachments(db, snapshot([smb(['Media'])]), T0);
+		reconcileDatasetAttachments(db, { snapshots: [], swept: ['pool2/other'] }, T0 + 600);
+
+		expect(getDatasetAttachments(db, ['pool2/media'])[0]!.retired_at).toBeNull();
+	});
+
+	test('a sweep that covered the dataset and found nothing still retires', () => {
+		const db = openMemoryDb();
+		reconcileDatasetAttachments(db, snapshot([smb(['Media'])]), T0);
+		reconcileDatasetAttachments(db, { snapshots: [], swept: ['pool2/media'] }, T0 + 600);
+
+		expect(getDatasetAttachments(db, ['pool2/media'])[0]!.retired_at).toBe(T0 + 600);
+	});
+
+	test('retireAll closes every open row and keeps the history', () => {
+		const db = openMemoryDb();
+		reconcileDatasetAttachments(db, snapshot([smb(['Media'])]), T0);
+		retireAllDatasetAttachments(db, T0 + 60);
+
+		const rows = getDatasetAttachments(db, ['pool2/media']);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]!.retired_at).toBe(T0 + 60);
+	});
+});
+
+describe('readSweep', () => {
+	test('accepts the probe payload', () => {
+		expect(
+			readSweep({
+				datasets: [
+					{ dataset: 'pool2/media', path: '/mnt/pool2/media', attachments: [{ type: 'SMB Share', names: ['Media'] }] },
+				],
+				swept: ['pool2/media', 'pool2/backups'],
+			}),
+		).toEqual({
+			snapshots: [
+				{
+					dataset: 'pool2/media',
+					path: '/mnt/pool2/media',
+					attachments: [{ type: 'SMB Share', service: '', names: ['Media'] }],
+				},
+			],
+			swept: ['pool2/media', 'pool2/backups'],
+		});
+	});
+
+	test('drops entries that name nothing', () => {
+		expect(
+			readSweep({ datasets: [{ dataset: 'pool2', attachments: [{ type: 'NFS Share', names: [] }] }] }).snapshots,
+		).toEqual([]);
+		expect(readSweep({ datasets: [{ dataset: 'pool2', attachments: [] }] }).snapshots).toEqual([]);
+	});
+
+	test('malformed input is ignored, not thrown on', () => {
+		expect(readSweep(undefined)).toEqual({ snapshots: [], swept: [] });
+		expect(readSweep('nope')).toEqual({ snapshots: [], swept: [] });
+		expect(readSweep({ datasets: 'no', swept: 'no' })).toEqual({ snapshots: [], swept: [] });
+		expect(
+			readSweep({ datasets: [null, 7, { dataset: '' }, { dataset: 'p', attachments: 'no' }], swept: [8, ''] })
+				.snapshots,
+		).toEqual([]);
+		expect(
+			readSweep({ datasets: [{ dataset: 'p', attachments: [{ type: '', names: ['x'] }, { names: ['y'] }] }] })
+				.snapshots,
+		).toEqual([]);
+	});
+
+	test('a non-string name is dropped without losing its siblings', () => {
+		expect(
+			readSweep({ datasets: [{ dataset: 'p', attachments: [{ type: 'App', names: ['immich', 7, ''] }] }] }).snapshots,
+		).toEqual([{ dataset: 'p', path: '', attachments: [{ type: 'App', service: '', names: ['immich'] }] }]);
+	});
+
+	// A dataset the probe reported on was plainly looked at, whatever `swept` says.
+	test('a dataset that reported attachments counts as swept', () => {
+		expect(
+			readSweep({ datasets: [{ dataset: 'p', attachments: [{ type: 'App', names: ['immich'] }] }] }).swept,
+		).toEqual(['p']);
+	});
+});
