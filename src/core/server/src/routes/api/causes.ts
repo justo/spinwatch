@@ -17,7 +17,9 @@ export function causesRoutes(db: Database) {
 		if (!SOURCES.includes(source)) return c.json({ error: 'unknown source' }, 400);
 
 		// 'file' is excluded above: those have an identity, and /identities/:id.
-		const name = decodeURIComponent(c.req.param('name'));
+		// Hono's c.req.param() already URI-decodes the segment — decoding again
+		// here throws on a name that legitimately contains a bare '%'.
+		const name = c.req.param('name');
 		if (name === '') return c.json({ error: 'bad name' }, 400);
 
 		const asked = Number.parseInt(c.req.query('limit') ?? '', 10);
