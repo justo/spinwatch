@@ -12,6 +12,7 @@
 
 import type { Database } from 'bun:sqlite';
 import type { IdentityRow } from '../identities';
+import { WOKE_DISK_SQL } from './timeline';
 
 // One recorded change of verdict for this identity, newest first. Only
 // transitions are stored (see migration 18), so an identity whose label has
@@ -149,4 +150,46 @@ export function getIdentityDetail(db: Database, id: number): IdentityDetail | nu
 		audit: getIdentityAudit(db, id),
 		activity: getIdentityActivity(db, id),
 	};
+}
+
+// One detected instance of this process: a continuous run of IO the sampler
+// sessionized. `endedAt` is null while it is still going.
+export type IdentityInstance = {
+	id: number;
+	pool: string;
+	dataset: string | null;
+	startedAt: number;
+	endedAt: number | null;
+	activeSeconds: number;
+	readCount: number;
+	writeCount: number;
+	wokeDisk: boolean;
+};
+
+// The instances behind the totals, newest first. Bounded by `limit` because a
+// daemon on a year-old install has tens of thousands and the page that reads
+// this draws every one of them.
+export function getIdentityInstances(db: Database, id: number, limit: number): IdentityInstance[] {
+	const rows = db
+		.prepare(
+			`SELECT s.id, s.pool, s.dataset, s.started_at, s.ended_at, s.open,
+              s.active_seconds, s.read_count, s.write_count, ${WOKE_DISK_SQL}
+         FROM io_sessions s
+        WHERE s.identity_id = ?
+        ORDER BY s.started_at DESC
+        LIMIT ?`,
+		)
+		.all(id, limit) as Record<string, number | string | null>[];
+
+	return rows.map(r => ({
+		id: Number(r.id),
+		pool: String(r.pool ?? ''),
+		dataset: (r.dataset as string | null) || null,
+		startedAt: Number(r.started_at),
+		endedAt: r.open === 1 ? null : Number(r.ended_at),
+		activeSeconds: Number(r.active_seconds ?? 0),
+		readCount: Number(r.read_count ?? 0),
+		writeCount: Number(r.write_count ?? 0),
+		wokeDisk: r.woke_disk === 1,
+	}));
 }

@@ -425,6 +425,21 @@ export type IdentityActivity = {
 	lastActivityAt: number | null;
 };
 
+// One detected instance of a process: a continuous run of IO, which is what a
+// timeline bar is. Timestamps are epoch seconds, as everywhere else in this
+// file; `endedAt` is null while the run is still going.
+export type IdentityInstance = {
+	id: number;
+	pool: string;
+	dataset: string | null;
+	startedAt: number;
+	endedAt: number | null;
+	activeSeconds: number;
+	readCount: number;
+	writeCount: number;
+	wokeDisk: boolean;
+};
+
 export type IdentityDetail = {
 	identity: Identity;
 	// Resolved from the knowledge base at request time, never stored. Null both

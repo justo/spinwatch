@@ -65,7 +65,7 @@ describe('useDetailHistory', () => {
 		await waitFor(() => expect(detail()).toBeNull());
 	});
 
-	test('Forward redoes it, run and all, with the selection intact', async () => {
+	test('Forward redoes it with the instance intact', async () => {
 		mount();
 		openBar(7);
 		await waitFor(() => expect(detail()).not.toBeNull());
@@ -74,38 +74,35 @@ describe('useDetailHistory', () => {
 		await waitFor(() => expect(detail()).toBeNull());
 
 		await userEvent.click(screen.getByTestId('forward'));
-		// The run's figures came off a timeline bar, so a restored entry that lost
-		// them would reopen the panel showing the wrong scale.
+		// The instance's figures came off a timeline bar, so a restored entry that
+		// lost them would reopen the panel with nothing to show.
 		await waitFor(() => expect(detail()).toMatchObject({ kind: 'identity', id: 7 }));
-		expect(useStore.getState().detailView).toBe('event');
 		const sel = detail();
 		expect(sel?.kind === 'identity' ? sel.session?.readCount : null).toBe(18);
 	});
 
-	test('Back steps between the two views before closing the panel', async () => {
+	test('Back steps through each instance the panel showed', async () => {
 		mount();
-		openBar();
-		await waitFor(() => expect(useStore.getState().detailView).toBe('event'));
-
-		act(() => useStore.getState().setDetailView('all'));
-		await waitFor(() => expect(useStore.getState().detailView).toBe('all'));
+		openBar(1);
+		await waitFor(() => expect(detail()).toMatchObject({ id: 1 }));
+		openBar(2);
+		await waitFor(() => expect(detail()).toMatchObject({ id: 2 }));
 
 		await userEvent.click(screen.getByTestId('back'));
-		await waitFor(() => expect(useStore.getState().detailView).toBe('event'));
-		expect(detail()).not.toBeNull();
+		await waitFor(() => expect(detail()).toMatchObject({ id: 1 }));
 
 		await userEvent.click(screen.getByTestId('back'));
 		await waitFor(() => expect(detail()).toBeNull());
 	});
 
 	test('closing rewinds every panel step, so Back leaves the page', async () => {
-		// Otherwise the × would push a third entry and Back would reopen what the
+		// Otherwise the × would push another entry and Back would reopen what the
 		// user had just dismissed.
 		mount();
-		openBar();
+		openBar(1);
 		await waitFor(() => expect(detail()).not.toBeNull());
-		act(() => useStore.getState().setDetailView('all'));
-		await waitFor(() => expect(useStore.getState().detailView).toBe('all'));
+		openBar(2);
+		await waitFor(() => expect(detail()).toMatchObject({ id: 2 }));
 
 		act(() => useStore.getState().closeIdentity());
 		await waitFor(() => expect(detail()).toBeNull());

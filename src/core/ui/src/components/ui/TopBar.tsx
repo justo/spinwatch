@@ -17,6 +17,9 @@ const SCREENS: Record<string, ScreenMeta> = {
 	'/debug': { title: 'Debug', subtitle: 'Raw inspector' },
 };
 
+// Detail routes carry an id, so the exact map cannot hold them.
+const PREFIX_SCREENS: [string, ScreenMeta][] = [['/processes/', { title: 'Processes', subtitle: 'Process detail' }]];
+
 const FALLBACK: ScreenMeta = { title: 'SpinWatch', subtitle: 'Disk sleep monitor' };
 
 function formatClock(d: Date): string {
@@ -52,7 +55,8 @@ export function TopBar({
 	diagnostics?: boolean;
 }) {
 	const { pathname } = useLocation();
-	const screen = diagnostics && pathname === '/' ? DIAGNOSTICS_SCREEN : (SCREENS[pathname] ?? FALLBACK);
+	const prefixed = PREFIX_SCREENS.find(([p]) => pathname.startsWith(p))?.[1];
+	const screen = diagnostics && pathname === '/' ? DIAGNOSTICS_SCREEN : (SCREENS[pathname] ?? prefixed ?? FALLBACK);
 	const clock = useUtcClock();
 
 	return (

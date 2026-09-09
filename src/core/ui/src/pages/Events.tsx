@@ -3,6 +3,7 @@ import { api } from '../api';
 import type { WakeEvent, WakeAttribution, AttributionSource } from '../api';
 import { containerIdentityLabel } from '@spinwatch/shared';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
+import { Link } from 'react-router';
 import { useStore } from '../store';
 
 // Both row shapes carry the container fields under the same snake_case names;
@@ -72,22 +73,18 @@ function SourceBadge({ source }: { source: AttributionSource }) {
 // back to plain text rather than a control that would do nothing. A dead click
 // is worse than an obviously inert label.
 function ProcessLink({ identityId, children }: { identityId: number | null; children: ReactNode }) {
-	const openIdentity = useStore(s => s.openIdentity);
 	if (identityId === null) return <>{children}</>;
 	return (
-		<button
-			type="button"
+		<Link
+			to={`/processes/${identityId}`}
 			className="sw-linkish"
-			title="Show process detail"
-			onClick={e => {
-				// The parent row toggles its attributions on click; opening the panel
-				// must not also collapse the row the user is reading.
-				e.stopPropagation();
-				openIdentity(identityId);
-			}}
+			title="Everything collected about this process"
+			// The parent row toggles its attributions on click; following the link
+			// must not also collapse the row the user is reading.
+			onClick={e => e.stopPropagation()}
 		>
 			{children}
-		</button>
+		</Link>
 	);
 }
 

@@ -1,6 +1,7 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import Events from './Events';
 import { useStore } from '../store';
 import { api } from '../api';
@@ -54,28 +55,34 @@ function attribution(p: Partial<WakeAttribution> = {}): WakeAttribution {
 	};
 }
 
+function show() {
+	render(
+		<MemoryRouter>
+			<Events />
+		</MemoryRouter>,
+	);
+}
+
 beforeEach(() => {
 	vi.restoreAllMocks();
 	useStore.getState().closeIdentity();
 });
 
 describe('Events', () => {
-	test('the waker name opens the detail panel', async () => {
+	test('the waker name links to that process page', async () => {
 		vi.spyOn(api, 'getEvents').mockResolvedValue([event()]);
-		render(<Events />);
+		show();
 
 		await waitFor(() => expect(screen.getByText('middlewared')).toBeInTheDocument());
-		await userEvent.click(screen.getByText('middlewared'));
-
-		expect(useStore.getState().selectedDetail).toEqual({ kind: 'identity', id: 42, siblingCount: 1 });
+		expect(screen.getByRole('link', { name: 'middlewared' })).toHaveAttribute('href', '/processes/42');
 	});
 
-	test('opening the panel does not also collapse the row', async () => {
-		// The row toggles its attributions on click; the panel control sits inside
-		// it, so the two interactions have to stay separate.
+	test('following the link does not also collapse the row', async () => {
+		// The row toggles its attributions on click; the link sits inside it, so
+		// the two interactions have to stay separate.
 		vi.spyOn(api, 'getEvents').mockResolvedValue([event()]);
 		const attrs = vi.spyOn(api, 'getEventAttributions').mockResolvedValue([attribution()]);
-		render(<Events />);
+		show();
 
 		await waitFor(() => expect(screen.getByText('middlewared')).toBeInTheDocument());
 		await userEvent.click(screen.getByText('middlewared'));
@@ -87,34 +94,32 @@ describe('Events', () => {
 		vi.spyOn(api, 'getEvents').mockResolvedValue([
 			event({ waker_process: 'ZFS scrub', attribution_source: 'zfs', identity_id: null }),
 		]);
-		render(<Events />);
+		show();
 
 		await waitFor(() => expect(screen.getByText('ZFS scrub')).toBeInTheDocument());
-		expect(screen.queryByRole('button', { name: 'ZFS scrub' })).not.toBeInTheDocument();
+		expect(screen.queryByRole('link', { name: 'ZFS scrub' })).not.toBeInTheDocument();
 	});
 
-	test('an attribution row opens the panel for its own identity', async () => {
+	test('an attribution row links to its own process page', async () => {
 		vi.spyOn(api, 'getEvents').mockResolvedValue([event({ waker_process: 'smbd', identity_id: null })]);
 		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([
 			attribution({ id: 11, process_name: 'rclone', identity_id: 77 }),
 		]);
-		render(<Events />);
+		show();
 
 		await waitFor(() => expect(screen.getByText('smbd')).toBeInTheDocument());
 		await userEvent.click(screen.getByText('smbd'));
 
 		await waitFor(() => expect(screen.getByText('rclone')).toBeInTheDocument());
-		await userEvent.click(screen.getByText('rclone'));
-
-		expect(useStore.getState().selectedDetail).toEqual({ kind: 'identity', id: 77, siblingCount: 1 });
+		expect(screen.getByRole('link', { name: 'rclone' })).toHaveAttribute('href', '/processes/77');
 	});
 
 	test('the enrichment hint stays a hint rather than growing', async () => {
-		// The miniature version of what the panel now does properly (#171) — it
-		// points at the panel instead of accumulating fields of its own.
+		// The miniature version of what the process page does properly (#171) — it
+		// points there instead of accumulating fields of its own.
 		vi.spyOn(api, 'getEvents').mockResolvedValue([event({ identity_id: null })]);
 		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([attribution()]);
-		render(<Events />);
+		show();
 
 		await waitFor(() => expect(screen.getByText('middlewared')).toBeInTheDocument());
 		await userEvent.click(screen.getByText('middlewared'));

@@ -29,7 +29,7 @@ export function getSessions(db: Database, from: number, to: number): SessionRow[
 // happened to be writing; `is_primary` is the one selectPrimary judged the cause,
 // and is what the events view reports as the waker — so orange means the same
 // thing in both places.
-const WOKE_DISK_SQL = `
+export const WOKE_DISK_SQL = `
   EXISTS (
     SELECT 1
     FROM wake_attributions a

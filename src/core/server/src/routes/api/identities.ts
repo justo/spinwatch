@@ -1,7 +1,10 @@
 import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
-import { getIdentityDetail } from '../../db/queries/identities';
+import { getIdentityDetail, getIdentityInstances } from '../../db/queries/identities';
 import { programById } from '../../poller/attribution/knowledge/registry';
+
+const DEFAULT_INSTANCES = 500;
+const MAX_INSTANCES = 2000;
 
 // Identity detail (#171) — everything the detail panel renders about one
 // attribution identity.
@@ -45,6 +48,17 @@ export function identitiesRoutes(db: Database) {
 			audit: detail.audit,
 			activity: detail.activity,
 		});
+	});
+
+	// The instances behind the totals (#171 follow-up), for the process page's
+	// strip and list. Capped rather than paged: the page draws the whole set at
+	// once, so more rows than fit in a strip would be bytes nobody looks at.
+	app.get('/identities/:id/instances', c => {
+		const id = Number.parseInt(c.req.param('id'), 10);
+		if (!Number.isFinite(id)) return c.json({ error: 'bad id' }, 400);
+		const asked = Number.parseInt(c.req.query('limit') ?? '', 10);
+		const limit = Number.isFinite(asked) ? Math.min(Math.max(asked, 1), MAX_INSTANCES) : DEFAULT_INSTANCES;
+		return c.json(getIdentityInstances(db, id, limit));
 	});
 
 	return app;
