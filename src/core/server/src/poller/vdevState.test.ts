@@ -161,3 +161,65 @@ describe('vdev state across a pool change', () => {
 		).toBe('FAULTED');
 	});
 });
+
+// A replacement erases the current vdev_* columns by design (registerDisk
+// clears them), so the transition log beside them is the only place the record
+// of a drive degrading survives the swap that makes it worth having.
+describe('applyVdevState history', () => {
+	const withDisk = () => {
+		const db = openMemoryDb();
+		const diskId = registerDisk(db, { device: '/dev/sdb', pool: 'pool2', serial: 'SERIAL_X' });
+		return { db, diskId };
+	};
+	const history = (db: ReturnType<typeof openMemoryDb>) =>
+		db
+			.prepare('SELECT disk_id, pool, state, note, vdev_read, vdev_cksum FROM vdev_state_history ORDER BY id')
+			.all() as { disk_id: number; pool: string; state: string; note: string; vdev_read: number; vdev_cksum: number }[];
+
+	test('records the first reading, then nothing while it repeats', () => {
+		const { db } = withDisk();
+		for (const at of [100, 200, 300]) {
+			applyVdevState(db, new Map([['/dev/sdb', reading('ONLINE')]]), at);
+		}
+		expect(history(db)).toHaveLength(1);
+	});
+
+	test('records a climbing counter even when the state has not moved', () => {
+		const { db } = withDisk();
+		applyVdevState(db, new Map([['/dev/sdb', reading('ONLINE', '', { cksum: 1 })]]), 100);
+		applyVdevState(db, new Map([['/dev/sdb', reading('ONLINE', '', { cksum: 6 })]]), 200);
+		applyVdevState(db, new Map([['/dev/sdb', reading('ONLINE', '', { cksum: 12 })]]), 300);
+		expect(history(db).map(r => r.vdev_cksum)).toEqual([1, 6, 12]);
+	});
+
+	test('keeps the whole decline after the drive is replaced', () => {
+		const { db } = withDisk();
+		applyVdevState(db, new Map([['/dev/sdb', reading('ONLINE')]]), 100);
+		applyVdevState(db, new Map([['/dev/sdb', reading('DEGRADED', '', { cksum: 9 })]]), 200);
+		applyVdevState(db, new Map([['/dev/sdb', reading('FAULTED', 'too many errors', { cksum: 42 })]]), 300);
+
+		registerDisk(db, { device: '/dev/sdb', pool: 'pool2', serial: 'SERIAL_Y' });
+
+		const rows = history(db);
+		expect(rows.map(r => r.state)).toEqual(['ONLINE', 'DEGRADED', 'FAULTED']);
+		expect(rows.at(-1)).toMatchObject({ vdev_cksum: 42, pool: 'pool2', note: 'too many errors' });
+	});
+
+	test('writes nothing for a device with no open membership', () => {
+		const { db } = withDisk();
+		expect(applyVdevState(db, new Map([['/dev/sdz', reading('FAULTED')]]), 100)).toBe(0);
+		expect(history(db)).toHaveLength(0);
+	});
+
+	test('attributes post-swap readings to the replacement, not the drive it replaced', () => {
+		const { db, diskId } = withDisk();
+		applyVdevState(db, new Map([['/dev/sdb', reading('FAULTED')]]), 100);
+		const replacement = registerDisk(db, { device: '/dev/sdb', pool: 'pool2', serial: 'SERIAL_Y' });
+		applyVdevState(db, new Map([['/dev/sdb', reading('ONLINE', 'resilvering')]]), 200);
+
+		expect(history(db).map(r => [r.disk_id, r.state])).toEqual([
+			[diskId, 'FAULTED'],
+			[replacement, 'ONLINE'],
+		]);
+	});
+});

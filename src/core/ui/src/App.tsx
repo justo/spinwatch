@@ -20,6 +20,7 @@ import Settings from './pages/Settings';
 import System from './pages/System';
 import Debug from './pages/Debug';
 import Logs from './pages/Logs';
+import Capture from './pages/Capture';
 import { ProbeDiagnostics, ProbeDiagnosticsBanner, useProbeCompat } from './components/ProbeDiagnostics';
 import { PlatformExpiryBanner } from './components/PlatformExpiryBanner';
 import type { PlatformStatus } from './api';
@@ -129,6 +130,7 @@ function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
 								<Route path="/settings" element={<Settings />} />
 								<Route path="/system" element={<System />} />
 								<Route path="/probe/logs" element={<Logs />} />
+								<Route path="/capture" element={<Capture />} />
 								{/* Unlisted routes — reachable by URL, not in nav */}
 								<Route path="/events" element={<Events />} />
 								<Route path="/debug" element={<Debug />} />

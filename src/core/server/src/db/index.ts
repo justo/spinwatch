@@ -51,7 +51,7 @@ export function openMemoryDb(): Database {
 //
 // Lookup priority:
 //   1. serial number (stable hardware identity)
-//   2. current device path via open pool_memberships (serial-less drives)
+//   2. device path via open pool_memberships — serial-less drives only (#60)
 //   3. INSERT new disk if not found by either
 //
 // Membership lifecycle:
@@ -80,7 +80,9 @@ export function registerDisk(
 			if (row) diskId = row.id;
 		}
 
-		if (diskId === null) {
+		// Serial-less drives only: ungated, a new drive on a departed one's
+		// /dev/sdX inherited that disk's row, identity and history (#60).
+		if (diskId === null && !d.serial) {
 			const row = db
 				.prepare('SELECT disk_id FROM pool_memberships WHERE device = ? AND left_at IS NULL')
 				.get(d.device) as { disk_id: number } | null;
@@ -109,6 +111,13 @@ export function registerDisk(
 		}
 
 		const pool = d.pool ?? '';
+
+		// Another disk still holding this path open has departed (a swap, or a
+		// reboot reshuffle). Closing it upholds the per-device index (#60).
+		db.prepare(
+			'UPDATE pool_memberships SET left_at = unixepoch() WHERE device = ? AND left_at IS NULL AND disk_id != ?',
+		).run(d.device, diskId);
+
 		const existing = db
 			.prepare('SELECT id, device, pool FROM pool_memberships WHERE disk_id = ? AND left_at IS NULL')
 			.get(diskId) as { id: number; device: string; pool: string } | null;
@@ -277,13 +286,17 @@ export function pruneRetention(
 	db: Database,
 	retentionDays: number,
 	now: number = Math.floor(Date.now() / 1000),
-): { states: number; wakes: number } {
+): { states: number; wakes: number; vdevStates: number } {
 	if (!Number.isFinite(retentionDays) || retentionDays <= 0) {
-		return { states: 0, wakes: 0 };
+		return { states: 0, wakes: 0, vdevStates: 0 };
 	}
 	const cutoff = now - retentionDays * 86_400;
 	return db.transaction(() => {
 		const states = db.prepare('DELETE FROM disk_states WHERE recorded_at < ?').run(cutoff).changes;
+		// vdev_state_history is a transition log like disk_states, and grows on
+		// every counter change — so a failing drive writes to it fastest, exactly
+		// when retention matters most.
+		const vdevStates = db.prepare('DELETE FROM vdev_state_history WHERE recorded_at < ?').run(cutoff).changes;
 		// Count wake_events explicitly rather than via `.changes`: a wake's member
 		// rows (wake_event_disks) and attributions cascade-delete, and bun's
 		// `.changes` includes those cascaded rows — which would overcount wakes.
@@ -293,7 +306,7 @@ export function pruneRetention(
 			}
 		).n;
 		db.prepare('DELETE FROM wake_events WHERE woken_at < ?').run(cutoff);
-		return { states: Number(states), wakes: Number(wakes) };
+		return { states: Number(states), wakes: Number(wakes), vdevStates: Number(vdevStates) };
 	})();
 }
 
