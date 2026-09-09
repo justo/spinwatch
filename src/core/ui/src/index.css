@@ -3474,6 +3474,20 @@ a:focus-visible {
 	font-weight: 600;
 	overflow-wrap: anywhere;
 }
+/* The name is the way to the full history. Dotted rather than a solid
+   underline: it is a name first and a control second. */
+.sw-drawer-name--link {
+	color: var(--fg-0);
+	text-decoration: underline dotted;
+	text-underline-offset: 4px;
+	text-decoration-color: var(--fg-4);
+	cursor: pointer;
+}
+.sw-drawer-name--link:hover {
+	color: var(--accent);
+	text-decoration-color: var(--accent);
+}
+
 .sw-drawer-name-row {
 	display: flex;
 	align-items: baseline;

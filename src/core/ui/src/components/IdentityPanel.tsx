@@ -236,6 +236,15 @@ export function IdentityPanel() {
 		: detail?.identity.process || detail?.identity.raw_process || 'Process';
 	// The captured comm is only worth a subtitle when the knowledge base renamed
 	// the identity — "smbd (smbd)" helps nobody.
+	// Where the name points: the whole history of whatever the panel is showing
+	// one run of. Absent while the identity is still loading, since the page is
+	// keyed on it.
+	const detailPath = maintenance
+		? causePath('zfs', zfsCauseName(maintenance.operation))
+		: detail
+			? processPath(detail.identity.id)
+			: null;
+
 	const comm = maintenance
 		? maintenance.pool
 		: detail && detail.identity.raw_process && detail.identity.raw_process !== detail.identity.process
@@ -258,7 +267,17 @@ export function IdentityPanel() {
 				<header className="sw-drawer-head">
 					<div className="sw-drawer-title">
 						<div className="sw-drawer-name-row">
-							<span className="sw-drawer-name sw-mono">{open ? title : ''}</span>
+							{open && detailPath ? (
+								<Link
+									to={detailPath}
+									className="sw-drawer-name sw-mono sw-drawer-name--link"
+									data-testid="detail-name-link"
+								>
+									{title}
+								</Link>
+							) : (
+								<span className="sw-drawer-name sw-mono">{open ? title : ''}</span>
+							)}
 							{/* Which scale the numbers are on, said next to the name: the page
 							    one link away carries the whole history, for a maintenance run
 							    as much as for a process. */}

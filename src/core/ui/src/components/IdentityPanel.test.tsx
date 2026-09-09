@@ -155,6 +155,26 @@ describe('IdentityPanel', () => {
 		expect(screen.queryByText('/mnt/tank/apps')).not.toBeInTheDocument();
 	});
 
+	test('the name is the link to the full history', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+		openBar();
+
+		await waitFor(() => expect(screen.getByTestId('detail-name-link')).toHaveTextContent('middlewared'));
+		expect(screen.getByTestId('detail-name-link')).toHaveAttribute('href', '/processes/1');
+	});
+
+	test('the name is inert until the identity it would link to has loaded', async () => {
+		// The page is keyed on the identity, so a link offered before the fetch
+		// lands would point nowhere.
+		vi.spyOn(api, 'getIdentity').mockRejectedValue(new Error('offline'));
+		show();
+		openBar();
+
+		await waitFor(() => expect(screen.getByText(/Could not load this process/)).toBeInTheDocument());
+		expect(screen.queryByTestId('detail-name-link')).not.toBeInTheDocument();
+	});
+
 	test('links to the process page for everything else', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
@@ -223,6 +243,8 @@ describe('IdentityPanel', () => {
 		await waitFor(() => expect(screen.getByTestId('maintenance-note')).toBeInTheDocument());
 		expect(screen.getByTestId('detail-scope')).toHaveTextContent('INSTANCE');
 		expect(screen.getByTestId('open-cause-page')).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
+		// The name goes to the same place, for a maintenance run as for a process.
+		expect(screen.getByTestId('detail-name-link')).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
 	});
 
 	test('the close control dismisses it', async () => {
