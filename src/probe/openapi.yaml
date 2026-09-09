@@ -632,9 +632,13 @@ components:
           type: object
           description: >-
             Real Extended Power Conditions timers read via openSeaChest
-            (#238). Omitted until the drive has been observed spinning at
-            least once since the probe started, or when openSeaChest is
-            unavailable — a stale value is never served in its place.
+            (#238). The read runs in the background — the first poll that
+            finds the drive spinning schedules it, a later one carries the
+            answer — and refreshes every 6 hours, since disk.update rewrites
+            these timers while the probe is running. Omitted whenever the
+            timers are unknown: no successful read yet, openSeaChest absent,
+            or output this probe could not read unambiguously. A timer is
+            never guessed at from ambiguous output.
           properties:
             idle_a_ms:
               type: integer

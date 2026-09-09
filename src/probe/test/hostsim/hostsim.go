@@ -70,6 +70,21 @@ type Options struct {
 	NoNsenter bool
 }
 
+// InstallSysBlock writes a fake /sys/block tree mapping kernel device names to
+// SCSI generic handles (sda → sg0) and points the probe at it for the test.
+// openSeaChest opens /dev/sg<N> rather than the block device, so this is what
+// makes an EPC read reachable off real hardware.
+func InstallSysBlock(t *testing.T, handles map[string]string) {
+	t.Helper()
+	root := t.TempDir()
+	for device, sg := range handles {
+		if err := os.MkdirAll(filepath.Join(root, device, "device", "scsi_generic", sg), 0o755); err != nil {
+			t.Fatalf("mkdir fake sysfs for %s: %v", device, err)
+		}
+	}
+	t.Setenv("SPINWATCH_SYS_BLOCK", root)
+}
+
 // Install writes the fake host into a temp dir and prepends it to PATH for the
 // duration of the test. PATH is restored by t.Setenv.
 func Install(t *testing.T, opts Options) *Host {
@@ -264,7 +279,7 @@ func openSeaChestScript(argvLog, version string) string {
 echo "openSeaChest_PowerControl $*" >> %q
 case "$1" in
   --version) echo "openSeaChest_PowerControl Version: %s" ;;
-  *) echo "EPC Feature: Enabled"; echo "Standby_Z Timer: 1800000 ms" ;;
+  *) echo "EPC Feature: Enabled"; echo "Idle_A Timer: 8000 ms"; echo "Standby_Z Timer: 1800000 ms" ;;
 esac
 `, argvLog, version)
 }

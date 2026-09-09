@@ -19,8 +19,9 @@ type Drive struct {
 	Model  string `json:"model"`
 	Serial string `json:"serial"`
 	State  string `json:"state"`
-	// EPC is nil until the drive has been observed spinning at least once since
-	// the probe started (#238) — never a stale or wrong value, just not yet known.
+	// EPC is nil until a background read has completed for this drive (#238):
+	// the first poll that finds it spinning schedules the read, a later one
+	// serves the answer. Absent means "not known yet", never a guessed value.
 	EPC *drives.EPCTimers `json:"epc,omitempty"`
 }
 

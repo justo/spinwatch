@@ -92,6 +92,21 @@ All discovered drives with current power state and identity.
 
 `state` values: `ACTIVE`, `IDLE`, `IDLE_A`, `IDLE_B`, `IDLE_C`, `STANDBY`, `STANDBY_Y`, `SLEEP`.
 
+`epc` is the drive's real Extended Power Conditions configuration, read via
+openSeaChest (#238) and present only once a read has succeeded:
+
+```json
+{ "epc": { "idle_a_ms": 8000, "standby_z_ms": 1800000, "epc_enabled": true } }
+```
+
+Each timer is omitted when the drive does not report it, and the whole object
+is omitted while the timers are unknown — the drive has not been observed
+spinning yet, openSeaChest is absent, or its output could not be read
+unambiguously. Unknown is always reported as absence; a timer is never guessed
+at, since #226 compares this against TrueNAS' configured value. The read runs
+in the background off the request path and is refreshed every 6 hours, because
+`disk.update` rewrites these timers while the probe is running.
+
 ### `GET /events/query`
 
 Query the sliding event window around a wake time.

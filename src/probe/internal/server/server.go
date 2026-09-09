@@ -57,6 +57,7 @@ type Config struct {
 	Standby   drives.StandbyFn
 
 	// EPCTimers defaults to drives.ReadEPCTimers when nil, matching Rotational.
+	// It is called from EPCCache's background goroutine, never from a handler.
 	EPCTimers drives.EPCTimersFn
 
 	Pools      func() map[string]string
@@ -136,7 +137,7 @@ func New(cfg Config) *Server {
 		inventoryFn:   cfg.Inventory,
 		standbyFn:     cfg.Standby,
 		epcTimersFn:   epcTimers,
-		epcCache:      drives.NewEPCCache(),
+		epcCache:      drives.NewEPCCache(cfg.Log),
 		poolsFn:       cfg.Pools,
 		poolNamesFn:   cfg.PoolNames,
 		poolStatusFn:  cfg.PoolStatus,
