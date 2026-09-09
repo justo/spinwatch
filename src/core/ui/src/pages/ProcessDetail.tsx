@@ -3,7 +3,7 @@ import { useParams, useSearchParams } from 'react-router';
 import { api, type CauseDetail, type IdentityDetail, type IdentityInstance } from '../api';
 import { Card } from '../components/ui/Card';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
-import { Facts, LifetimeActivity, Provenance, Recognition } from '../components/identity/sections';
+import { Attachments, Facts, LifetimeActivity, Provenance, Recognition } from '../components/identity/sections';
 import {
 	CauseActivity,
 	CauseExplanation,
@@ -219,6 +219,14 @@ function ProcessTemplate({ id, siblings }: { id: number; siblings: number }) {
 				<div className="sw-detail-note" data-testid="identity-sibling-note">
 					Showing the busiest of <b>{siblings}</b> processes running under this name.
 				</div>
+			)}
+
+			{/* #235, above RECOGNITION for the same reason it is there in the panel:
+			    the specific name outranks the generic description. */}
+			{(detail.attachments ?? []).length > 0 && (
+				<Card title="CONFIGURED ON THIS SYSTEM">
+					<Attachments detail={detail} hour12={hour12} heading={null} />
+				</Card>
 			)}
 
 			<Card title="RECOGNITION">

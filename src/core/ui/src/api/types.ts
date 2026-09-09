@@ -472,6 +472,20 @@ export type CauseDetail = {
 	instances: CauseInstance[];
 };
 
+// A TrueNAS service or task configured against a dataset (#235). `retired_at`
+// is set once the platform stopped reporting it; the row is kept so a wake from
+// before a rename still resolves to what was configured then.
+export type DatasetAttachment = {
+	dataset: string;
+	path: string;
+	type: string;
+	service: string;
+	names: string[];
+	first_seen_at: number;
+	last_seen_at: number;
+	retired_at: number | null;
+};
+
 export type IdentityDetail = {
 	identity: Identity;
 	// Resolved from the knowledge base at request time, never stored. Null both
@@ -481,6 +495,8 @@ export type IdentityDetail = {
 	stale_cause: string | null;
 	audit: IdentityAuditEntry[];
 	activity: IdentityActivity;
+	// Absent from a server predating #235, so the panel must not assume an array.
+	attachments?: DatasetAttachment[];
 };
 
 export type SystemInfo = {
@@ -503,3 +519,54 @@ export type ApiKey = {
 // Creating a key returns the full plaintext token exactly once; it is shown to
 // the user then and never retrievable again.
 export type CreatedApiKey = ApiKey & { token: string };
+
+// ── Replacement capture (tools/replace-capture/capture.sh) ───────────────────
+// Read-only mirror of server/src/capture.
+
+export type Zevent = { at: string; class: string };
+
+export type ProgressSample = {
+	at: number;
+	kind: string | null;
+	percent: number | null;
+	rate: string | null;
+	eta: string | null;
+	text: string;
+};
+
+export type ZeventSummary = {
+	count: number;
+	classes: { class: string; count: number }[];
+	recent: Zevent[];
+	bytes: number;
+};
+
+export type CaptureStage = {
+	seq: number;
+	name: string;
+	at: number;
+	note: string;
+	files: string[];
+	errors: string[];
+	bytes: number;
+};
+
+export type CaptureRun = {
+	run_id: string;
+	started_at: number;
+	host: string;
+	pool: string;
+	note: string;
+	state: 'running' | 'stale' | 'stopped';
+	updated_at: number | null;
+	stopped_at: number | null;
+	follower_alive: boolean;
+	ring_used: number;
+	ring_limit: number;
+	resumed_at: number[];
+	progress: ProgressSample[];
+	zevents: ZeventSummary;
+	stages: CaptureStage[];
+};
+
+export type CaptureStatus = { configured: boolean; dir: string | null; run: CaptureRun | null };

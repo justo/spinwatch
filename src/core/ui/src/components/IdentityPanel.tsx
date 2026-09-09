@@ -7,7 +7,7 @@ import type { SessionSpan } from './timeline/lib/processSelection';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { maintenanceLabel, zfsCauseName } from '@spinwatch/shared';
 import { fmtDur } from './timeline/lib/format';
-import { CommandLine, EMPTY, Field, Recognition, Section } from './identity/sections';
+import { Attachments, CommandLine, EMPTY, Field, Recognition, Section } from './identity/sections';
 import { causePath, processPath } from './identity/route';
 
 // Identity detail panel (#171) — the surface for everything SpinWatch captures
@@ -86,6 +86,8 @@ function Body({ detail, hour12, session }: { detail: IdentityDetail; hour12: boo
 	return (
 		<>
 			{session && <Instance session={session} hour12={hour12} />}
+
+			<Attachments detail={detail} hour12={hour12} />
 
 			<Recognition detail={detail} />
 

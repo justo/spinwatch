@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/justo/spinwatch/src/probe/internal/attachments"
 	"github.com/justo/spinwatch/src/probe/internal/placement"
 	"github.com/justo/spinwatch/src/probe/internal/preflight"
 )
@@ -136,4 +137,27 @@ func ParseLevel(name string) (level slog.Level, ok bool) {
 	default:
 		return 0, false
 	}
+}
+
+// Gated like the rest: share and task names are the operator's own words. The
+// 404 is deliberate — see SetAttachments.
+func (s *Server) handleAttachments(w http.ResponseWriter, r *http.Request) {
+	if s.attachmentsFn == nil {
+		http.Error(w, "attachments unavailable", http.StatusNotFound)
+		return
+	}
+	sweep, ok := s.attachmentsFn()
+	if !ok {
+		// No sweep has ever completed and this one could not either. Distinct
+		// from the 404: the route exists, it just has no answer yet.
+		http.Error(w, "attachments not swept yet", http.StatusServiceUnavailable)
+		return
+	}
+	if sweep.Datasets == nil {
+		sweep.Datasets = []attachments.Fact{}
+	}
+	if sweep.Swept == nil {
+		sweep.Swept = []string{}
+	}
+	writeJSON(w, sweep)
 }

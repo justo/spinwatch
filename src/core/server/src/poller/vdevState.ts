@@ -52,17 +52,56 @@ export function vdevReadingsByDisk(pools: PoolHealth[]): Map<string, VdevReading
 
 // Only disks with an open membership on a reported device are touched. A drive
 // the probe did not mention keeps its previous reading rather than being
-// cleared: absence means the pool's status could not be read, which is not
-// evidence the drive recovered.
-export function applyVdevState(db: Database, readings: Map<string, VdevReading>): number {
+// cleared: absence is an unreadable pool, not a recovered drive.
+//
+// Changes also append to vdev_state_history — see src/core/server/CLAUDE.md.
+export function applyVdevState(db: Database, readings: Map<string, VdevReading>, now?: number): number {
 	if (readings.size === 0) return 0;
-	const stmt = db.prepare(`
-    UPDATE disks SET vdev_state = ?, vdev_note = ?, vdev_read = ?, vdev_write = ?, vdev_cksum = ?
-    WHERE id = (SELECT disk_id FROM pool_memberships WHERE device = ? AND left_at IS NULL)
+	const at = now ?? Math.floor(Date.now() / 1000);
+
+	const current = db.prepare(`
+    SELECT d.id AS disk_id, m.pool AS pool, d.vdev_state AS state, d.vdev_note AS note,
+           d.vdev_read AS read, d.vdev_write AS write, d.vdev_cksum AS cksum
+    FROM pool_memberships m JOIN disks d ON d.id = m.disk_id
+    WHERE m.device = ? AND m.left_at IS NULL
   `);
+	const update = db.prepare(`
+    UPDATE disks SET vdev_state = ?, vdev_note = ?, vdev_read = ?, vdev_write = ?, vdev_cksum = ?
+    WHERE id = ?
+  `);
+	const history = db.prepare(`
+    INSERT INTO vdev_state_history (disk_id, pool, state, note, vdev_read, vdev_write, vdev_cksum, recorded_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
 	let updated = 0;
-	for (const [device, reading] of readings) {
-		updated += stmt.run(reading.state, reading.note, reading.read, reading.write, reading.cksum, device).changes;
-	}
-	return updated;
+	return db.transaction(() => {
+		for (const [device, reading] of readings) {
+			const row = current.get(device) as {
+				disk_id: number;
+				pool: string;
+				state: string;
+				note: string;
+				read: number;
+				write: number;
+				cksum: number;
+			} | null;
+			if (!row) continue;
+
+			// A moving counter is a change even when the state holds: state-only
+			// rows would collapse a whole decline into one entry.
+			const changed =
+				row.state !== reading.state ||
+				row.note !== reading.note ||
+				row.read !== reading.read ||
+				row.write !== reading.write ||
+				row.cksum !== reading.cksum;
+			if (!changed) continue;
+
+			update.run(reading.state, reading.note, reading.read, reading.write, reading.cksum, row.disk_id);
+			history.run(row.disk_id, row.pool, reading.state, reading.note, reading.read, reading.write, reading.cksum, at);
+			updated++;
+		}
+		return updated;
+	})();
 }

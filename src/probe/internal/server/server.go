@@ -28,6 +28,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/justo/spinwatch/src/probe/internal/attachments"
 	"github.com/justo/spinwatch/src/probe/internal/drives"
 	"github.com/justo/spinwatch/src/probe/internal/events"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
@@ -78,6 +79,7 @@ type Server struct {
 	watchPathsFn  func() []string
 	mountTableFn  func() map[string]string
 	placementFn   func() []placement.Fact
+	attachmentsFn func() (attachments.Sweep, bool)
 	platformFn    func() platform.Status
 	setCredential func(platform.Config) error
 	validateCred  func(context.Context, platform.Config) platform.Verdict
@@ -143,6 +145,13 @@ func (s *Server) SetPlacement(facts func() []placement.Fact) {
 	s.placementFn = facts
 }
 
+// Optional; without a collector the route 404s rather than serving an empty
+// list, which core reads as "nothing is configured" and retires stored rows on.
+// A collector that has nothing to serve yet answers 503 for the same reason.
+func (s *Server) SetAttachments(facts func() (attachments.Sweep, bool)) {
+	s.attachmentsFn = facts
+}
+
 // SetPlatform attaches the middleware transport (#230). Optional: without one
 // the platform block is omitted entirely, which is not the same as a transport
 // reporting "disabled".
@@ -183,6 +192,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /journal/query", s.gated(s.handleJournal))
 	mux.HandleFunc("POST /sleep", s.gated(s.handleSleep))
 	mux.HandleFunc("POST /loglevel", s.handleLogLevel)
+	mux.HandleFunc("GET /platform/attachments", s.gated(s.handleAttachments))
 	mux.HandleFunc("PUT /platform/credential", s.handlePlatformCredential)
 	mux.HandleFunc("POST /platform/credential/validate", s.handlePlatformValidate)
 	mux.HandleFunc("GET /health", s.handleHealth)

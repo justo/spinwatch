@@ -3837,6 +3837,36 @@ a:focus-visible {
 	overflow-wrap: anywhere;
 }
 
+/* Dataset attachments (#235). */
+.sw-detail-attachments {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+.sw-detail-attachment {
+	border-left: 2px solid var(--accent);
+	padding-left: 8px;
+}
+.sw-detail-attachment-head {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.sw-detail-attachment-meta {
+	font-size: var(--t-xs);
+	color: var(--fg-4);
+	overflow-wrap: anywhere;
+}
+/* Kept for history, so it must not read as current configuration. */
+.sw-detail-attachment--retired {
+	border-left-color: var(--ink-4);
+	opacity: 0.7;
+}
+
 /* Phone: a bottom sheet, not a side panel. This is the viewport where the panel
    matters most — there is no hover on touch, so before it existed the richest
    view of an identity was unreachable here entirely (#171). It gets a scrim,
@@ -3906,4 +3936,104 @@ a:focus-visible {
 .sw-linkish:focus-visible {
 	outline: 1px solid var(--accent);
 	outline-offset: 2px;
+}
+
+/* ── Replacement capture (/capture) ──────────────────────────────────────────
+   Two bar forms, both plain CSS widths rather than a chart library: the values
+   are a single ratio and a short ranked list, and both have to stay legible
+   inside a card at the sidebar's width. */
+
+.sw-ringmeter {
+	height: 10px;
+	border-radius: 5px;
+	background: var(--ink-3);
+	overflow: hidden;
+	margin-bottom: 10px;
+}
+.sw-ringmeter__fill {
+	height: 100%;
+	border-radius: 5px;
+	transition: width 240ms ease;
+}
+.sw-ringmeter__fill--ok {
+	background: var(--ok);
+}
+.sw-ringmeter__fill--warn {
+	background: var(--warn);
+}
+.sw-ringmeter__fill--alert {
+	background: var(--alert);
+}
+.sw-ringmeter__fill--accent {
+	background: var(--accent);
+}
+
+.sw-classbars {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.sw-classbar {
+	display: grid;
+	grid-template-columns: minmax(0, 30ch) 1fr auto;
+	align-items: center;
+	gap: 10px;
+	font-size: var(--t-xs);
+}
+.sw-classbar__label {
+	color: var(--fg-2);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.sw-classbar__track {
+	height: 8px;
+	border-radius: 4px;
+	background: var(--ink-3);
+	overflow: hidden;
+}
+.sw-classbar__fill {
+	display: block;
+	height: 100%;
+	border-radius: 4px;
+	background: var(--accent);
+}
+.sw-classbar__count {
+	color: var(--fg-3);
+	min-width: 4ch;
+	text-align: right;
+}
+
+.sw-capture-empty p {
+	margin: 0 0 10px;
+}
+.sw-capture-empty p:last-child {
+	margin-bottom: 0;
+}
+
+.sw-capture-cmd {
+	margin: 8px 0;
+	padding: 10px 12px;
+	border-radius: 6px;
+	background: var(--ink-2);
+	color: var(--fg-2);
+	font-size: var(--t-xs);
+	line-height: 1.7;
+	overflow-x: auto;
+}
+.sw-capture-skip {
+	color: var(--warn);
+}
+
+@media (max-width: 700px) {
+	/* The class name is the row's identity; at narrow widths it gets the full
+	   width and the bar drops beneath it rather than being squeezed to nothing. */
+	.sw-classbar {
+		grid-template-columns: 1fr auto;
+	}
+	.sw-classbar__label {
+		grid-column: 1 / -1;
+		white-space: normal;
+		word-break: break-all;
+	}
 }

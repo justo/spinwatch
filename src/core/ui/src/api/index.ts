@@ -4,6 +4,7 @@ import type {
 	ActivitySession,
 	AlertsResponse,
 	ApiKey,
+	CaptureStatus,
 	Coverage,
 	CreatedApiKey,
 	DaemonStatus,
@@ -239,6 +240,9 @@ export const api = {
 		return request<LogsPage>(`/api/probe/logs${qs ? '?' + qs : ''}`);
 	},
 	logsDownloadUrl: '/api/probe/logs/download',
+
+	// ── Replacement capture ──────────────────────────────────────────────────
+	getCapture: () => request<CaptureStatus>('/api/capture'),
 
 	// ── Database maintenance ─────────────────────────────────────────────────
 	// Whole-database operations. Every one is a POST carrying the confirmation
