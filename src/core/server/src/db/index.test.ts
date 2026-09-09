@@ -90,6 +90,11 @@ describe('pruneRetention', () => {
 		insertState(db, '/dev/sda', 'IDLE_A', 'spinning', NOW - 10 * DAY); // recent
 		insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: NOW - 100 * DAY });
 		insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: NOW - 10 * DAY });
+		const vdev = db.prepare(
+			'INSERT INTO vdev_state_history (disk_id, pool, state, note, recorded_at) VALUES (?, ?, ?, ?, ?)',
+		);
+		vdev.run(id, 'tank', 'DEGRADED', '', NOW - 100 * DAY); // old
+		vdev.run(id, 'tank', 'FAULTED', '', NOW - 10 * DAY); // recent
 		return id;
 	}
 
@@ -97,9 +102,12 @@ describe('pruneRetention', () => {
 		const db = openMemoryDb();
 		seed(db);
 		const res = pruneRetention(db, 90, NOW);
-		expect(res).toEqual({ states: 1, wakes: 1 });
+		expect(res).toEqual({ states: 1, wakes: 1, vdevStates: 1 });
 		expect(countOf(db, 'disk_states')).toBe(1);
 		expect(countOf(db, 'wake_events')).toBe(1);
+		// vdev_state_history grows fastest on a failing drive, so leaving it out
+		// of the sweep would make retention least effective when it matters most.
+		expect(countOf(db, 'vdev_state_history')).toBe(1);
 	});
 
 	test('cascades deletes to wake_attributions and wake_event_disks', () => {
@@ -131,9 +139,10 @@ describe('pruneRetention', () => {
 	test('retentionDays <= 0 keeps everything', () => {
 		const db = openMemoryDb();
 		seed(db);
-		expect(pruneRetention(db, 0, NOW)).toEqual({ states: 0, wakes: 0 });
+		expect(pruneRetention(db, 0, NOW)).toEqual({ states: 0, wakes: 0, vdevStates: 0 });
 		expect(countOf(db, 'disk_states')).toBe(2);
 		expect(countOf(db, 'wake_events')).toBe(2);
+		expect(countOf(db, 'vdev_state_history')).toBe(2);
 	});
 
 	test('never touches disks or pool_memberships', () => {

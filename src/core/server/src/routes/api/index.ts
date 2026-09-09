@@ -21,6 +21,7 @@ import { knowledgeRoutes } from './knowledge';
 import { identitiesRoutes } from './identities';
 import { maintenanceRoutes } from './maintenance';
 import { platformRoutes } from './platform';
+import { captureRoutes } from './capture';
 
 // Browser-facing REST + SSE. Composes the per-domain route modules onto one
 // router; mounted at /api by index.ts. Each module owns its endpoints and pulls
@@ -57,6 +58,7 @@ export function apiRoutes(
 	app.route('/', identitiesRoutes(db));
 	app.route('/', maintenanceRoutes(db, onDatabaseReplaced));
 	app.route('/', platformRoutes(db, probe));
+	app.route('/', captureRoutes());
 
 	return app;
 }

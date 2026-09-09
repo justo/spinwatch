@@ -2,8 +2,9 @@ import { NavLink } from 'react-router';
 import { useDaemonStatus } from '../hooks/useDaemonStatus';
 import { useSystemInfo } from '../hooks/useSystemInfo';
 import { useAuth } from '../hooks/useAuth';
+import { useCapture } from '../hooks/useCapture';
 
-type IconName = 'dashboard' | 'drives' | 'timeline' | 'events' | 'settings' | 'system' | 'logs' | 'debug';
+type IconName = 'dashboard' | 'drives' | 'timeline' | 'events' | 'settings' | 'system' | 'logs' | 'debug' | 'capture';
 
 interface NavEntry {
 	to: string;
@@ -34,6 +35,11 @@ const MAIN_NAV: NavEntry[] = [
 ];
 
 const PROBE_NAV: NavEntry[] = [{ to: '/probe/logs', label: 'Logs', icon: 'logs' }];
+
+// Shown only once a capture exists on disk (tools/replace-capture/capture.sh).
+// A permanent entry for a one-off hardware operation would be dead weight in
+// every install that never runs one; the page stays reachable by URL either way.
+const CAPTURE_NAV: NavEntry = { to: '/capture', label: 'Capture', icon: 'capture' };
 
 const DEBUG_NAV: NavEntry[] = [{ to: '/debug', label: 'Debug', icon: 'debug' }];
 
@@ -85,6 +91,13 @@ function NavIcon({ name }: { name: IconName }) {
 					<polyline points="10 9 9 9 8 9" />
 				</>
 			)}
+			{/* A record button: the page's whole question is whether it is still rolling. */}
+			{name === 'capture' && (
+				<>
+					<circle cx="12" cy="12" r="9" />
+					<circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none" />
+				</>
+			)}
 			{name === 'debug' && (
 				<>
 					<ellipse cx="12" cy="5" rx="9" ry="3" />
@@ -116,6 +129,8 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 	const online = status?.online === true;
 	const sysInfo = useSystemInfo();
 	const { status: authStatus, logout } = useAuth();
+	// Polled slowly here: the sidebar only needs to know whether the entry exists.
+	const capture = useCapture(60_000);
 	const showSignOut = authStatus?.authenticated ?? false;
 
 	return (
@@ -140,6 +155,7 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 				{PROBE_NAV.map(item => (
 					<NavItem key={item.to} {...item} onNavigate={onNavigate} />
 				))}
+				{capture?.configured && <NavItem {...CAPTURE_NAV} onNavigate={onNavigate} />}
 
 				<div className="sw-probe-label">Dev</div>
 				{DEBUG_NAV.map(item => (
