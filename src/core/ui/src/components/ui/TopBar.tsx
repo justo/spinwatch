@@ -17,8 +17,16 @@ const SCREENS: Record<string, ScreenMeta> = {
 	'/debug': { title: 'Debug', subtitle: 'Raw inspector' },
 };
 
-// Detail routes carry an id, so the exact map cannot hold them.
-const PREFIX_SCREENS: [string, ScreenMeta][] = [['/processes/', { title: 'Processes', subtitle: 'Process detail' }]];
+// A detail route carries an id, so the exact map cannot hold it — and the id
+// says which template is below: a number is a process, `<source>:<name>` a
+// cause with no process behind it (#210).
+const DETAIL_PREFIX = '/processes/';
+
+function detailScreen(pathname: string): ScreenMeta | undefined {
+	if (!pathname.startsWith(DETAIL_PREFIX)) return undefined;
+	const id = pathname.slice(DETAIL_PREFIX.length);
+	return { title: 'Processes', subtitle: /^\d+$/.test(id) ? 'Process detail' : 'Cause detail' };
+}
 
 const FALLBACK: ScreenMeta = { title: 'SpinWatch', subtitle: 'Disk sleep monitor' };
 
@@ -55,8 +63,8 @@ export function TopBar({
 	diagnostics?: boolean;
 }) {
 	const { pathname } = useLocation();
-	const prefixed = PREFIX_SCREENS.find(([p]) => pathname.startsWith(p))?.[1];
-	const screen = diagnostics && pathname === '/' ? DIAGNOSTICS_SCREEN : (SCREENS[pathname] ?? prefixed ?? FALLBACK);
+	const screen =
+		diagnostics && pathname === '/' ? DIAGNOSTICS_SCREEN : (SCREENS[pathname] ?? detailScreen(pathname) ?? FALLBACK);
 	const clock = useUtcClock();
 
 	return (

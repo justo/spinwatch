@@ -1,6 +1,9 @@
-import type { IdentityInstance } from '../../api';
 import { useResizeWidth } from '../timeline/hooks/useResizeWidth';
 import { fmtDateTime, fmtDur } from '../timeline/lib/format';
+
+// Both instance shapes carry these, and nothing else is drawn, so the strip
+// takes the intersection rather than one of them.
+type StripInstance = { id: number; startedAt: number; endedAt: number | null; wokeDisk: boolean };
 
 // Every instance of one process on one axis: where the work fell, which the
 // totals cannot say. Not the timeline component — that packs lanes and pans a
@@ -11,7 +14,7 @@ import { fmtDateTime, fmtDur } from '../timeline/lib/format';
 const MIN_MARK_PX = 2;
 const HEIGHT = 34;
 
-export function InstanceStrip({ instances, hour12 }: { instances: IdentityInstance[]; hour12: boolean }) {
+export function InstanceStrip({ instances, hour12 }: { instances: StripInstance[]; hour12: boolean }) {
 	const [ref, width] = useResizeWidth<HTMLDivElement>(720);
 
 	if (instances.length === 0) return null;

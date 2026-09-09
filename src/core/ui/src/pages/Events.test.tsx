@@ -90,14 +90,25 @@ describe('Events', () => {
 		expect(attrs).not.toHaveBeenCalled();
 	});
 
-	test('an identity-less wake leaves the name as plain text', async () => {
+	test('an identity-less ZFS wake links to that cause page (#210)', async () => {
 		vi.spyOn(api, 'getEvents').mockResolvedValue([
 			event({ waker_process: 'ZFS scrub', attribution_source: 'zfs', identity_id: null }),
 		]);
 		show();
 
 		await waitFor(() => expect(screen.getByText('ZFS scrub')).toBeInTheDocument());
-		expect(screen.queryByRole('link', { name: 'ZFS scrub' })).not.toBeInTheDocument();
+		expect(screen.getByRole('link', { name: 'ZFS scrub' })).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
+	});
+
+	test('a file wake with no identity leaves the name as plain text', async () => {
+		// Recorded before identities existed (#78): there is nothing to open.
+		vi.spyOn(api, 'getEvents').mockResolvedValue([
+			event({ waker_process: 'smbd', attribution_source: 'file', identity_id: null }),
+		]);
+		show();
+
+		await waitFor(() => expect(screen.getByText('smbd')).toBeInTheDocument());
+		expect(screen.queryByRole('link', { name: 'smbd' })).not.toBeInTheDocument();
 	});
 
 	test('an attribution row links to its own process page', async () => {

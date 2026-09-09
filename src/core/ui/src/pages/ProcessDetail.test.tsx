@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import ProcessDetail from './ProcessDetail';
 import { api } from '../api';
-import type { Identity, IdentityDetail, IdentityInstance } from '../api';
+import type { CauseDetail, Identity, IdentityDetail, IdentityInstance } from '../api';
 
 function identity(p: Partial<Identity> = {}): Identity {
 	return {
@@ -68,6 +68,34 @@ function instance(p: Partial<IdentityInstance> = {}): IdentityInstance {
 		readCount: 18,
 		writeCount: 2,
 		wokeDisk: false,
+		...p,
+	};
+}
+
+function cause(p: Partial<CauseDetail> = {}): CauseDetail {
+	return {
+		source: 'zfs',
+		name: 'ZFS scrub',
+		kind: 'maintenance',
+		operation: 'scrub',
+		activity: {
+			instances: 4,
+			wakes: 2,
+			pools: ['tank'],
+			firstActivityAt: 1_770_000_000,
+			lastActivityAt: 1_770_003_600,
+		},
+		instances: [
+			{
+				id: 1,
+				pool: 'tank',
+				startedAt: 1_770_000_000,
+				endedAt: 1_770_003_600,
+				wokeDisk: true,
+				confidence: null,
+				detail: null,
+			},
+		],
 		...p,
 	};
 }
@@ -239,5 +267,62 @@ describe('ProcessDetail', () => {
 		show();
 
 		await waitFor(() => expect(screen.getByText(/Could not load this process/)).toBeInTheDocument());
+	});
+
+	test('a maintenance cause renders the other template, explained rather than described', async () => {
+		// It has no /proc facts and no KB verdict, so FACTS and PROVENANCE would be
+		// empty ceremony; what a reader needs is what the source *is*.
+		const spy = vi.spyOn(api, 'getCause').mockResolvedValue(cause());
+		show('/processes/zfs:ZFS%20scrub');
+
+		await waitFor(() => expect(screen.getByTestId('cause-stats')).toBeInTheDocument());
+		expect(spy).toHaveBeenCalledWith('zfs', 'ZFS scrub');
+		expect(screen.getByText(/runs inside the kernel/)).toBeInTheDocument();
+		expect(screen.getByText('runs recorded')).toBeInTheDocument();
+		expect(screen.getByText('WOKE')).toBeInTheDocument();
+		expect(screen.queryByText('COMMAND LINE')).not.toBeInTheDocument();
+		expect(screen.queryByText(/same verdict since it was first seen/)).not.toBeInTheDocument();
+	});
+
+	test('an attribution-backed cause says its instances are wake windows, not runs', async () => {
+		// Nothing watches a journal daemon between wakes, so calling those windows
+		// "runs" would overstate what was observed.
+		vi.spyOn(api, 'getCause').mockResolvedValue(
+			cause({
+				source: 'journal',
+				name: 'smartd',
+				kind: 'attribution',
+				operation: null,
+				instances: [
+					{
+						id: 3,
+						pool: 'tank',
+						startedAt: 1_770_000_000,
+						endedAt: 1_770_000_030,
+						wokeDisk: true,
+						confidence: 'medium',
+						detail: 'smartd.service · scanning',
+					},
+				],
+			}),
+		);
+		show('/processes/journal:smartd');
+
+		await waitFor(() => expect(screen.getByText('appearances')).toBeInTheDocument());
+		expect(screen.getByText(/window of a wake this was blamed for/)).toBeInTheDocument();
+		expect(screen.getByText('smartd.service · scanning')).toBeInTheDocument();
+		expect(screen.getByText('medium')).toBeInTheDocument();
+	});
+
+	test('a cause the install has never seen says so rather than showing zeroes', async () => {
+		vi.spyOn(api, 'getCause').mockRejectedValue(new Error('404'));
+		show('/processes/txg:ZFS%20txg%20sync');
+
+		await waitFor(() => expect(screen.getByText(/Could not load this cause/)).toBeInTheDocument());
+	});
+
+	test('an id that names neither a process nor a cause is refused', async () => {
+		show('/processes/nonsense');
+		await waitFor(() => expect(screen.getByText(/Could not load this detail/)).toBeInTheDocument());
 	});
 });

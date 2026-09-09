@@ -211,7 +211,7 @@ describe('IdentityPanel', () => {
 		expect(screen.getByText(/these figures cover all 3/)).toBeInTheDocument();
 	});
 
-	test('a maintenance span has no scale to choose, so it carries no label', async () => {
+	test('a maintenance run is labelled an instance too — it has a page behind it', async () => {
 		show();
 		useStore.getState().openMaintenance({
 			pool: 'tank',
@@ -221,7 +221,8 @@ describe('IdentityPanel', () => {
 			wokeDisk: false,
 		});
 		await waitFor(() => expect(screen.getByTestId('maintenance-note')).toBeInTheDocument());
-		expect(screen.queryByTestId('detail-scope')).not.toBeInTheDocument();
+		expect(screen.getByTestId('detail-scope')).toHaveTextContent('INSTANCE');
+		expect(screen.getByTestId('open-cause-page')).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
 	});
 
 	test('the close control dismisses it', async () => {

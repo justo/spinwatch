@@ -3,6 +3,7 @@ import { api } from '../api';
 import type { WakeCause, AttributionSource } from '../api';
 import { Link } from 'react-router';
 import { Card } from './ui/Card';
+import { causePath, processPath } from './identity/route';
 
 // Tooltip text for the badge shown beside non-file wake causes.
 const SOURCE_TITLE: Record<AttributionSource, string> = {
@@ -84,15 +85,29 @@ export function WakeCausesCard() {
 									<td style={{ paddingLeft: 14 }}>
 										{/* A cause is grouped by process name, so it may cover several
 										    processes; the page is told how many and qualifies itself.
-										    A cause with no identity at all — a ZFS or txg cause, or a
-										    pre-#78 wake — stays plain text rather than a dead link. */}
+										    A non-file cause has no identity but has a page of its own
+										    (#210); only a pre-#78 wake, which has neither, stays text. */}
 										{row.identity_id === null ? (
-											<span className="sw-mono" style={{ fontSize: 11, color: 'var(--fg-1)' }}>
-												{row.process}
-											</span>
+											row.source === 'file' ? (
+												<span className="sw-mono" style={{ fontSize: 11, color: 'var(--fg-1)' }}>
+													{row.process}
+												</span>
+											) : (
+												<Link
+													to={causePath(row.source, row.process)}
+													className="sw-linkish sw-mono"
+													style={{ fontSize: 11, color: 'var(--fg-1)' }}
+													title="Everything collected about this cause"
+												>
+													{row.process}
+												</Link>
+											)
 										) : (
 											<Link
-												to={`/processes/${row.identity_id}${row.identity_count > 1 ? `?siblings=${row.identity_count}` : ''}`}
+												to={
+													processPath(row.identity_id) +
+													(row.identity_count > 1 ? `?siblings=${row.identity_count}` : '')
+												}
 												className="sw-linkish sw-mono"
 												style={{ fontSize: 11, color: 'var(--fg-1)' }}
 												title="Everything collected about this process"

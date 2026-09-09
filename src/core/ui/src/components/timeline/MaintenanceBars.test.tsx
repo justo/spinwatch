@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import type { TimelineBar, TimelineMaintenanceEvent, TimelineProcessEvent } from '@spinwatch/shared';
 import { layoutProcessBars, processLaneCount } from './lib/processLayout';
 import { maintenanceFromDatum, identityFromDatum } from './lib/processSelection';
@@ -125,7 +126,11 @@ describe('the detail panel renders a maintenance layout', () => {
 			endedAt: T + 3_600_000,
 			wokeDisk: false,
 		});
-		render(<IdentityPanel />);
+		render(
+			<MemoryRouter>
+				<IdentityPanel />
+			</MemoryRouter>,
+		);
 		expect(await screen.findByTestId('maintenance-note')).toBeInTheDocument();
 		expect(screen.getByTestId('identity-panel')).toHaveTextContent('resilver');
 		expect(screen.getByTestId('identity-panel')).toHaveTextContent('pool2');
@@ -144,7 +149,11 @@ describe('the detail panel renders a maintenance layout', () => {
 			endedAt: T + 3_600_000,
 			wokeDisk: true,
 		});
-		render(<IdentityPanel />);
+		render(
+			<MemoryRouter>
+				<IdentityPanel />
+			</MemoryRouter>,
+		);
 		expect(await screen.findByTestId('maintenance-woke')).toBeInTheDocument();
 		useStore.getState().closeIdentity();
 	});
@@ -157,7 +166,11 @@ describe('the detail panel renders a maintenance layout', () => {
 			endedAt: T + 60_000,
 			wokeDisk: false,
 		});
-		render(<IdentityPanel />);
+		render(
+			<MemoryRouter>
+				<IdentityPanel />
+			</MemoryRouter>,
+		);
 		expect(await screen.findByTestId('maintenance-note')).toBeInTheDocument();
 		expect(screen.queryByTestId('maintenance-woke')).toBeNull();
 		useStore.getState().closeIdentity();
@@ -167,8 +180,26 @@ describe('the detail panel renders a maintenance layout', () => {
 		useStore
 			.getState()
 			.openMaintenance({ pool: 'pool2', operation: 'scrub', startedAt: T, endedAt: null, wokeDisk: false });
-		render(<IdentityPanel />);
+		render(
+			<MemoryRouter>
+				<IdentityPanel />
+			</MemoryRouter>,
+		);
 		expect(await screen.findByText(/still running/i)).toBeInTheDocument();
+		useStore.getState().closeIdentity();
+	});
+
+	// A run is one instance of an operation that has a history of its own (#210).
+	it('links on to everything collected about the operation', async () => {
+		useStore
+			.getState()
+			.openMaintenance({ pool: 'pool2', operation: 'scrub', startedAt: T, endedAt: T + 60_000, wokeDisk: false });
+		render(
+			<MemoryRouter>
+				<IdentityPanel />
+			</MemoryRouter>,
+		);
+		expect(await screen.findByTestId('open-cause-page')).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
 		useStore.getState().closeIdentity();
 	});
 });

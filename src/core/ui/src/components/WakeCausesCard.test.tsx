@@ -47,14 +47,27 @@ describe('WakeCausesCard', () => {
 		expect(screen.getByRole('link', { name: 'middlewared' })).toHaveAttribute('href', '/processes/42?siblings=3');
 	});
 
-	test('a cause with no identity is inert text, not a dead link', async () => {
-		// ZFS and txg causes capture no /proc facts, so there is nothing to open.
+	test('a non-file cause has no identity but still has a page (#210)', async () => {
+		// ZFS and txg causes capture no /proc facts, so they are keyed by what they
+		// were recorded as rather than by an identity.
 		vi.spyOn(api, 'getWakeCauses').mockResolvedValue([
 			cause({ process: 'ZFS scrub', source: 'zfs', identity_id: null, identity_count: 0 }),
 		]);
 		show();
 
 		await waitFor(() => expect(screen.getByText('ZFS scrub')).toBeInTheDocument());
-		expect(screen.queryByRole('link', { name: 'ZFS scrub' })).not.toBeInTheDocument();
+		expect(screen.getByRole('link', { name: 'ZFS scrub' })).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
+	});
+
+	test('a file cause with no identity is inert text, not a dead link', async () => {
+		// A wake recorded before identities existed (#78): nothing to open, and a
+		// dead control is worse than an obviously inert label.
+		vi.spyOn(api, 'getWakeCauses').mockResolvedValue([
+			cause({ process: 'smbd', source: 'file', identity_id: null, identity_count: 0 }),
+		]);
+		show();
+
+		await waitFor(() => expect(screen.getByText('smbd')).toBeInTheDocument());
+		expect(screen.queryByRole('link', { name: 'smbd' })).not.toBeInTheDocument();
 	});
 });

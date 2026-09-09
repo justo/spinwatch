@@ -5,9 +5,10 @@ import { useStore, selectSelectedDetail } from '../store';
 import type { MaintenanceSelection } from '../store/identitySlice';
 import type { SessionSpan } from './timeline/lib/processSelection';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
-import { maintenanceLabel } from '@spinwatch/shared';
+import { maintenanceLabel, zfsCauseName } from '@spinwatch/shared';
 import { fmtDur } from './timeline/lib/format';
 import { CommandLine, EMPTY, Field, Recognition, Section } from './identity/sections';
+import { causePath, processPath } from './identity/route';
 
 // Identity detail panel (#171) — the surface for everything SpinWatch captures
 // about one process and everything the knowledge base knows about it.
@@ -99,7 +100,7 @@ function Body({ detail, hour12, session }: { detail: IdentityDetail; hour12: boo
 			    new tab on a middle click and reads as somewhere to go. Nothing
 			    closes the panel here — the route change does that, and closing it
 			    first would rewind the history the link is trying to push onto. */}
-			<Link to={`/processes/${detail.identity.id}`} className="sw-detail-switch" data-testid="open-process-page">
+			<Link to={processPath(detail.identity.id)} className="sw-detail-switch" data-testid="open-process-page">
 				Everything collected about this process
 				<span>
 					{' '}
@@ -155,6 +156,16 @@ function MaintenanceBody({ sel, hour12 }: { sel: MaintenanceSelection; hour12: b
 					)}
 				</Field>
 			</Section>
+
+			{/* A scrub has a history too: every run of it, and the wakes they caused. */}
+			<Link
+				to={causePath('zfs', zfsCauseName(sel.operation))}
+				className="sw-detail-switch"
+				data-testid="open-cause-page"
+			>
+				Everything collected about ZFS {maintenanceLabel(sel.operation)}
+				<span aria-hidden> →</span>
+			</Link>
 		</>
 	);
 }
@@ -249,8 +260,9 @@ export function IdentityPanel() {
 						<div className="sw-drawer-name-row">
 							<span className="sw-drawer-name sw-mono">{open ? title : ''}</span>
 							{/* Which scale the numbers are on, said next to the name: the page
-							    one link away carries the same fields for the whole process. */}
-							{open && !maintenance && (
+							    one link away carries the whole history, for a maintenance run
+							    as much as for a process. */}
+							{open && (
 								<span className="sw-detail-scope sw-detail-scope--instance" data-testid="detail-scope">
 									INSTANCE
 								</span>

@@ -440,6 +440,38 @@ export type IdentityInstance = {
 	wokeDisk: boolean;
 };
 
+// A cause with no process behind it (#210): ZFS maintenance, a txg flush, a
+// journal daemon. Same page as a process, different template — there are no
+// captured /proc facts to show, and the instances come from somewhere else.
+export type CauseSource = 'zfs' | 'txg' | 'journal';
+
+export type CauseInstance = {
+	id: number;
+	pool: string | null;
+	startedAt: number;
+	endedAt: number | null;
+	wokeDisk: boolean;
+	confidence: string | null;
+	detail: string | null;
+};
+
+export type CauseDetail = {
+	source: CauseSource;
+	name: string;
+	// 'maintenance' when the instances are spans the probe watched; 'attribution'
+	// when they are the wake windows the cause was blamed for.
+	kind: 'maintenance' | 'attribution';
+	operation: string | null;
+	activity: {
+		instances: number;
+		wakes: number;
+		pools: string[];
+		firstActivityAt: number | null;
+		lastActivityAt: number | null;
+	};
+	instances: CauseInstance[];
+};
+
 export type IdentityDetail = {
 	identity: Identity;
 	// Resolved from the knowledge base at request time, never stored. Null both
