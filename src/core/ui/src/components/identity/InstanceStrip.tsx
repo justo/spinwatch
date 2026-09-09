@@ -1,16 +1,11 @@
 import { useResizeWidth } from '../timeline/hooks/useResizeWidth';
 import { fmtDateTime, fmtDur } from '../timeline/lib/format';
 
-// Both instance shapes carry these, and nothing else is drawn, so the strip
-// takes the intersection rather than one of them.
+// The intersection of both instance shapes; nothing else is drawn.
 type StripInstance = { id: number; startedAt: number; endedAt: number | null; wokeDisk: boolean };
 
-// Every instance of one process on one axis: where the work fell, which the
-// totals cannot say. Not the timeline component — that packs lanes and pans a
-// shared window, neither of which applies here.
-
-// Below this an instance is invisible and unhoverable, so short ones are drawn
-// at a floor rather than accurately. The strip is for distribution, not duration.
+// Below this a mark is unhoverable, so the strip shows distribution, not
+// duration.
 const MIN_MARK_PX = 2;
 const HEIGHT = 34;
 
@@ -23,8 +18,6 @@ export function InstanceStrip({ instances, hour12 }: { instances: StripInstance[
 	const startsMs = instances.map(i => i.startedAt * 1000);
 	const endsMs = instances.map(i => (i.endedAt === null ? nowMs : i.endedAt * 1000));
 	const from = Math.min(...startsMs);
-	// An open instance runs to now, so the axis has to reach it or its mark falls
-	// off the right edge.
 	const to = Math.max(...endsMs, nowMs);
 	const span = Math.max(1, to - from);
 	const x = (t: number) => ((t - from) / span) * width;

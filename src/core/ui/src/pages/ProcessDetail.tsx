@@ -14,16 +14,8 @@ import { InstanceStrip } from '../components/identity/InstanceStrip';
 import { parseDetailId } from '../components/identity/route';
 import { fmtDur } from '../components/timeline/lib/format';
 
-// Everything SpinWatch has collected about one thing that keeps disks awake. The
-// panel answers "what was that bar"; this answers "what is this thing".
-//
-// Two templates, because the data genuinely differs: a process has captured
-// /proc facts, a knowledge-base verdict and its own recorded runs, while a cause
-// with no process — ZFS maintenance, a txg flush, a journal daemon — has none of
-// those and is explained rather than described.
-
-// The chrome both templates share, so a failed load and a header look the same
-// whichever kind the id names.
+// Everything collected about one thing that keeps disks awake. Two templates:
+// a process is described, a cause with no process is explained.
 function Page({ title, meta, children }: { title: ReactNode; meta?: ReactNode; children: ReactNode }) {
 	return (
 		<div>
@@ -112,8 +104,7 @@ function Instances({ instances, hour12 }: { instances: IdentityInstance[]; hour1
 	);
 }
 
-// A cause with no process behind it. No FACTS or PROVENANCE — there is nothing
-// captured and nothing to re-attribute — so the explanation takes their place.
+// No FACTS or PROVENANCE: nothing captured, nothing to re-attribute.
 function CauseTemplate({ source, name }: { source: CauseDetail['source']; name: string }) {
 	const { hour12 } = useTimeFormat();
 	const [detail, setDetail] = useState<CauseDetail | null>(null);
@@ -187,8 +178,7 @@ function ProcessTemplate({ id, siblings }: { id: number; siblings: number }) {
 			d => live && setDetail(d),
 			() => live && setFailed(true),
 		);
-		// Its own request: the instance list is the one part that grows without
-		// bound, and the header should not wait on it.
+		// Its own request: the header should not wait on the unbounded list.
 		api.getIdentityInstances(id).then(
 			rows => live && setInstances(rows),
 			() => {},
@@ -221,8 +211,7 @@ function ProcessTemplate({ id, siblings }: { id: number; siblings: number }) {
 				</div>
 			)}
 
-			{/* #235, above RECOGNITION for the same reason it is there in the panel:
-			    the specific name outranks the generic description. */}
+			{/* Above RECOGNITION (#235): the specific name outranks the generic one. */}
 			{(detail.attachments ?? []).length > 0 && (
 				<Card title="CONFIGURED ON THIS SYSTEM">
 					<Attachments detail={detail} hour12={hour12} heading={null} />
@@ -261,9 +250,8 @@ export default function ProcessDetail() {
 	const { id } = useParams();
 	const [params] = useSearchParams();
 
-	// A Wake Causes row groups by process *name*, which several processes can
-	// share; it passes the count so this page can say which one it is showing
-	// rather than presenting one command line as though it described the group.
+	// A Wake Causes row groups by process *name*; the count says how many it
+	// covered, so the page can qualify itself.
 	const siblings = Number.parseInt(params.get('siblings') ?? '', 10);
 
 	const target = parseDetailId(id);

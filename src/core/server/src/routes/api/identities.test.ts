@@ -46,8 +46,7 @@ describe('GET /identities/:id/instances', () => {
 	});
 
 	test('an instance still running has no end rather than a stale one', async () => {
-		// `ended_at` on an open row is the last sample, not an ending; reporting it
-		// as one would draw a bar that stops while the process is still writing.
+		// `ended_at` on an open row is the last sample, not an ending.
 		const a = app();
 		const id = identity(a.db);
 		instance(a.db, id, T, { open: 1 });

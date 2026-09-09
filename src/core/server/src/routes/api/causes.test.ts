@@ -62,8 +62,7 @@ describe('GET /causes/:source/:name', () => {
 	});
 
 	test('a scrub that woke nothing still has a page', async () => {
-		// The spans are the record of what ran; the attributions only know what
-		// spun a disk up, and a run that woke nothing is not nothing.
+		// The spans record what ran; the attributions only what woke a disk.
 		const a = app();
 		recordMaintenance(a.db, 'pool2', new Map([['trim', T]]));
 
@@ -101,14 +100,12 @@ describe('GET /causes/:source/:name', () => {
 	});
 
 	test('rejects a source that is not a non-file cause', async () => {
-		// 'file' causes have an identity and belong to /identities/:id.
 		const a = app();
 		expect((await get(a, '/causes/file/middlewared')).status).toBe(400);
 	});
 
 	test('a ZFS label with wakes but no watched spans falls back to its attributions', async () => {
-		// A probe too old to report maintenance activity still produced the wakes;
-		// reporting nought runs over a page of them would read as a bug.
+		// A probe too old to report maintenance activity still produced the wakes.
 		const a = app();
 		attribution(a.db, { source: 'zfs', name: 'ZFS scrub', at: T });
 

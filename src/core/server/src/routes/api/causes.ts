@@ -2,9 +2,8 @@ import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
 import { getCauseDetail, type CauseSource } from '../../db/queries/causes';
 
-// Detail for a cause with no process behind it (#210). The identity routes
-// cannot serve these — there is no identity — but the question is the same one,
-// so the same page asks it here.
+// Detail for a cause with no identity to key on (#210), which the identity
+// routes cannot serve.
 
 const SOURCES: CauseSource[] = ['zfs', 'txg', 'journal'];
 const DEFAULT_INSTANCES = 500;
@@ -17,8 +16,7 @@ export function causesRoutes(db: Database) {
 		const source = c.req.param('source') as CauseSource;
 		if (!SOURCES.includes(source)) return c.json({ error: 'unknown source' }, 400);
 
-		// 'file' causes are excluded by the source list above: those have an
-		// identity and belong to /identities/:id, which knows far more about them.
+		// 'file' is excluded above: those have an identity, and /identities/:id.
 		const name = decodeURIComponent(c.req.param('name'));
 		if (name === '') return c.json({ error: 'bad name' }, 400);
 

@@ -425,9 +425,8 @@ export type IdentityActivity = {
 	lastActivityAt: number | null;
 };
 
-// One detected instance of a process: a continuous run of IO, which is what a
-// timeline bar is. Timestamps are epoch seconds, as everywhere else in this
-// file; `endedAt` is null while the run is still going.
+// One continuous run of IO — what a timeline bar is. Epoch seconds, as
+// everywhere here; `endedAt` is null while it is still going.
 export type IdentityInstance = {
 	id: number;
 	pool: string;
@@ -440,9 +439,7 @@ export type IdentityInstance = {
 	wokeDisk: boolean;
 };
 
-// A cause with no process behind it (#210): ZFS maintenance, a txg flush, a
-// journal daemon. Same page as a process, different template — there are no
-// captured /proc facts to show, and the instances come from somewhere else.
+// A cause with no process behind it (#210). Same page, different template.
 export type CauseSource = 'zfs' | 'txg' | 'journal';
 
 export type CauseInstance = {
@@ -458,8 +455,7 @@ export type CauseInstance = {
 export type CauseDetail = {
 	source: CauseSource;
 	name: string;
-	// 'maintenance' when the instances are spans the probe watched; 'attribution'
-	// when they are the wake windows the cause was blamed for.
+	// Spans the probe watched, or the wake windows it was blamed for.
 	kind: 'maintenance' | 'attribution';
 	operation: string | null;
 	activity: {

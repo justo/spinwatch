@@ -74,8 +74,6 @@ describe('useDetailHistory', () => {
 		await waitFor(() => expect(detail()).toBeNull());
 
 		await userEvent.click(screen.getByTestId('forward'));
-		// The instance's figures came off a timeline bar, so a restored entry that
-		// lost them would reopen the panel with nothing to show.
 		await waitFor(() => expect(detail()).toMatchObject({ kind: 'identity', id: 7 }));
 		const sel = detail();
 		expect(sel?.kind === 'identity' ? sel.session?.readCount : null).toBe(18);
@@ -96,8 +94,7 @@ describe('useDetailHistory', () => {
 	});
 
 	test('closing rewinds every panel step, so Back leaves the page', async () => {
-		// Otherwise the × would push another entry and Back would reopen what the
-		// user had just dismissed.
+		// Otherwise Back would reopen what the user just dismissed.
 		mount();
 		openBar(1);
 		await waitFor(() => expect(detail()).not.toBeNull());
@@ -108,7 +105,6 @@ describe('useDetailHistory', () => {
 		await waitFor(() => expect(detail()).toBeNull());
 
 		await userEvent.click(screen.getByTestId('forward'));
-		// Forward is still available — the close rewound rather than replacing.
 		await waitFor(() => expect(detail()).not.toBeNull());
 	});
 

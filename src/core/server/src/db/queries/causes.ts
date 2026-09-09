@@ -1,15 +1,13 @@
 import type { Database } from 'bun:sqlite';
 
-// Detail for a cause with no process behind it: ZFS maintenance, a txg flush, a
-// journal daemon. Keyed by `(source, name)` as `wake_attributions` recorded it;
-// for ZFS the label carries the kind (`'ZFS ' || kind`, the relation
-// MAINTENANCE_WOKE_SQL already joins on), so its spans are reachable too.
+// A cause with no process behind it, keyed by `(source, name)` as
+// `wake_attributions` recorded it. A ZFS label carries the kind (`'ZFS ' ||
+// kind`, the relation MAINTENANCE_WOKE_SQL joins on), so its spans are too.
 
 export type CauseSource = 'zfs' | 'txg' | 'journal';
 
-// One appearance of the cause. A maintenance span is a real interval the probe
-// watched; every other source is the window of a wake it was attributed to, so
-// `endedAt` is the last event seen rather than an ending.
+// A maintenance span is an interval the probe watched; every other source is a
+// wake window, whose `endedAt` is the last event seen rather than an ending.
 export type CauseInstance = {
 	id: number;
 	pool: string | null;
@@ -47,9 +45,8 @@ export function maintenanceKindOf(source: string, name: string): string | null {
 	return kind === '' ? null : kind;
 }
 
-// Wakes and bounds come from the attributions either way: a span records that
-// something ran, not that it woke a disk, and the count that matters here is
-// "how often was this the reason a disk spun up".
+// Wakes come from the attributions either way: a span records that something
+// ran, not that it woke a disk.
 function attributionActivity(db: Database, source: string, name: string): Omit<CauseActivity, 'instances'> {
 	const row = db
 		.prepare(
@@ -130,8 +127,7 @@ function attributionInstances(db: Database, source: string, name: string, limit:
 	}));
 }
 
-// Null when nothing has ever been recorded under this name: a page for a cause
-// the install has never seen would be a page of zeroes claiming to be a fact.
+// Null when nothing was ever recorded under this name.
 export function getCauseDetail(db: Database, source: CauseSource, name: string, limit: number): CauseDetail | null {
 	const attributionCount = Number(
 		(
@@ -144,9 +140,8 @@ export function getCauseDetail(db: Database, source: CauseSource, name: string, 
 		).n ?? 0,
 	);
 
-	// A ZFS label only means "maintenance" when the probe actually watched spans
-	// for it: an install whose probe predates span capture still has the wakes,
-	// and reporting nought runs over a page of them would read as a bug.
+	// Only "maintenance" when the probe watched spans for it: a probe that
+	// predates span capture still produced the wakes.
 	const spanCount = maintenanceKindOf(source, name)
 		? Number(
 				(
@@ -165,8 +160,7 @@ export function getCauseDetail(db: Database, source: CauseSource, name: string, 
 
 	if (spanCount === 0 && attributionCount === 0) return null;
 
-	// A span the probe watched is the better bound when there is one: a scrub that
-	// woke nothing still ran, and the attributions know nothing about it.
+	// The better bound when there is one: a scrub that woke nothing still ran.
 	const spanBounds = kind
 		? (db
 				.prepare(

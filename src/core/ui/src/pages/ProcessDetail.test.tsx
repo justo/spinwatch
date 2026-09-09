@@ -136,8 +136,6 @@ describe('ProcessDetail', () => {
 	});
 
 	test('an unrecognised process still renders its facts', async () => {
-		// The case where the user most needs the raw facts — there is nothing else
-		// to go on.
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(
 			detail({
 				identity: identity({ known_cause: null, process: 'mystery', raw_process: 'mystery' }),
@@ -159,8 +157,7 @@ describe('ProcessDetail', () => {
 	});
 
 	test('a kernel thread in the root cgroup shows no unit', async () => {
-		// nfsd and friends are kernel threads: they live in the root cgroup, which
-		// is the absence of a unit rather than the name of one.
+		// The root cgroup is the absence of a unit, not the name of one.
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(
 			detail({ identity: identity({ process: 'nfsd', raw_process: 'nfsd', cgroup_path: '/' }), program: null }),
 		);
@@ -235,8 +232,7 @@ describe('ProcessDetail', () => {
 	});
 
 	test('no instances is a stated absence, not an empty table', async () => {
-		// Continuous attribution is off by default, so a process can have wakes
-		// and no recorded runs at all.
+		// Continuous attribution is off by default, so this is a real state.
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
 
@@ -245,8 +241,6 @@ describe('ProcessDetail', () => {
 	});
 
 	test('qualifies itself when the caller covered several processes', async () => {
-		// A Wake Causes row groups by process *name*; presenting one command line
-		// as the whole story would mislead.
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show('/processes/1?siblings=4');
 
@@ -296,8 +290,6 @@ describe('ProcessDetail', () => {
 	});
 
 	test('a maintenance cause renders the other template, explained rather than described', async () => {
-		// It has no /proc facts and no KB verdict, so FACTS and PROVENANCE would be
-		// empty ceremony; what a reader needs is what the source *is*.
 		const spy = vi.spyOn(api, 'getCause').mockResolvedValue(cause());
 		show('/processes/zfs:ZFS%20scrub');
 
@@ -311,8 +303,7 @@ describe('ProcessDetail', () => {
 	});
 
 	test('an attribution-backed cause says its instances are wake windows, not runs', async () => {
-		// Nothing watches a journal daemon between wakes, so calling those windows
-		// "runs" would overstate what was observed.
+		// Nothing watches it between wakes, so "runs" would overstate this.
 		vi.spyOn(api, 'getCause').mockResolvedValue(
 			cause({
 				source: 'journal',

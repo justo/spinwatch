@@ -13,8 +13,6 @@ describe('detail route ids', () => {
 	});
 
 	test('a name carrying a slash survives the round trip', () => {
-		// A journal daemon can be named after a path; encoding is what keeps the
-		// name inside one route segment.
 		const path = causePath('journal', 'unit/with/slashes');
 		expect(path).toBe('/processes/journal:unit%2Fwith%2Fslashes');
 		expect(parseDetailId('journal:unit%2Fwith%2Fslashes')).toEqual({

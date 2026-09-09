@@ -3,14 +3,11 @@ import { useLocation, useNavigate } from 'react-router';
 import { useStore } from '../store';
 import type { DetailState } from '../store/identitySlice';
 
-// Back and Forward move through the detail panel, not only the routes behind
-// it: opening and closing it are history entries, so a phone's back gesture
-// dismisses the panel. The selection rides in `location.state`, never the URL —
-// a clicked instance's figures come off a timeline bar a fresh page load would
-// not have.
+// Opening and closing the panel are history entries, so Back dismisses it. The
+// selection rides in `location.state`: a clicked instance's figures come off a
+// bar a fresh page load would not have, so a URL could not carry it.
 
-// `depth` is the panel steps taken since the page under it: closing rewinds all
-// of them at once, so the × lands where the panel was opened.
+// Panel steps since the page under them; closing rewinds all of them at once.
 type Entry = DetailState & { depth: number };
 
 const CLOSED: DetailState = { detail: null };
@@ -29,8 +26,7 @@ export function useDetailHistory(): void {
 	const entryKey = JSON.stringify(entry ? ({ detail: entry.detail } as DetailState) : CLOSED);
 	const currentKey = JSON.stringify({ detail } satisfies DetailState);
 
-	// Comparing the two keys says the entry and the panel disagree; only the
-	// location's own key says which of them moved, and so which one wins.
+	// The keys say the two disagree; location.key says which moved, so which wins.
 	const seen = useRef({ key: location.key, path: location.pathname });
 
 	useEffect(() => {
@@ -38,9 +34,8 @@ export function useDetailHistory(): void {
 		const pathChanged = seen.current.path !== location.pathname;
 		seen.current = { key: location.key, path: location.pathname };
 
-		// The panel describes something on the page that opened it, so leaving the
-		// page dismisses it — unless the entry arrived at records one, which is
-		// what going Back to the page it was opened from means.
+		// Leaving the page dismisses it; arriving at an entry that records one
+		// (Back from the page it linked to) restores it.
 		if (pathChanged) {
 			restoreDetail(JSON.parse(entryKey) as DetailState);
 			return;

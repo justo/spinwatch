@@ -53,9 +53,7 @@ export function identitiesRoutes(db: Database) {
 		});
 	});
 
-	// The instances behind the totals (#171 follow-up), for the process page's
-	// strip and list. Capped rather than paged: the page draws the whole set at
-	// once, so more rows than fit in a strip would be bytes nobody looks at.
+	// Capped rather than paged: the page draws the whole set at once.
 	app.get('/identities/:id/instances', c => {
 		const id = Number.parseInt(c.req.param('id'), 10);
 		if (!Number.isFinite(id)) return c.json({ error: 'bad id' }, 400);

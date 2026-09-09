@@ -43,12 +43,10 @@ export function identityFromDatum(datum: unknown): number | null {
 	return (bar as TimelineProcessEvent).identityId ?? null;
 }
 
-// What a click on a process bar knows about the run itself (#171 follow-up).
-// The bar already carries every figure, so the panel can lead with this run
-// without a round trip; `identityFromDatum` supplies the id behind it and the
-// all-time view is a second, deliberate step.
+// What a click on a process bar knows about the run itself: every figure is on
+// the bar already, so the panel needs no round trip.
 export interface SessionSpan {
-	/** Sessions folded into the clicked bar: 1 for a plain bar, more for a cluster. */
+	/** Sessions folded into the bar: 1 for a plain one, more for a cluster. */
 	count: number;
 	startedAt: number;
 	/** null = at least one session in the bar is still open. */
@@ -62,10 +60,8 @@ export interface SessionSpan {
 	dataset: string | null;
 }
 
-// The span a click refers to, or null when the bar has no single subject. The
-// resolution rule is identityFromDatum's, applied to the same bars: a cluster
-// mixing identities (or holding maintenance) opens nothing, so a span for one
-// would never be shown.
+// Null wherever identityFromDatum is: a bar that opens no panel has no run to
+// show.
 export function sessionFromDatum(datum: unknown): SessionSpan | null {
 	if (identityFromDatum(datum) === null) return null;
 	const bars = (Array.isArray(datum) ? datum : [datum]) as TimelineBar[];

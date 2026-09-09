@@ -99,9 +99,8 @@ export function maintenanceLabel(operation: string): string {
 	return MAINTENANCE_LABELS[operation] ?? operation;
 }
 
-// The name this operation's wakes are recorded under in `wake_attributions`,
-// which is the key its detail page is addressed by. The writer is the server's
-// `zfsAttributionLabel`, whose every label is this shape and whose test pins it.
+// The name this operation's wakes are recorded under, and so the key its page
+// is addressed by. Written by the server's `zfsAttributionLabel`.
 export function zfsCauseName(operation: string): string {
 	return `ZFS ${operation}`;
 }

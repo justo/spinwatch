@@ -17,9 +17,8 @@ const SCREENS: Record<string, ScreenMeta> = {
 	'/debug': { title: 'Debug', subtitle: 'Raw inspector' },
 };
 
-// A detail route carries an id, so the exact map cannot hold it — and the id
-// says which template is below: a number is a process, `<source>:<name>` a
-// cause with no process behind it (#210).
+// A detail route carries an id, which the exact map cannot hold — and which
+// says what is below it: a number is a process, `<source>:<name>` a cause.
 const DETAIL_PREFIX = '/processes/';
 
 function detailScreen(pathname: string): ScreenMeta | undefined {

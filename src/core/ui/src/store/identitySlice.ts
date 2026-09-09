@@ -8,8 +8,7 @@ import type { SessionSpan } from '../components/timeline/lib/processSelection';
 // re-opening the same id is a cache decision in one place.
 export type IdentitySelection = {
 	id: number;
-	// The instance that was clicked. Absent only for a bar that predates
-	// identities, where there is nothing to show but the process itself.
+	// Absent only for a bar recorded before instances were captured.
 	session?: SessionSpan;
 };
 
@@ -37,9 +36,7 @@ export type DetailSelection =
 	| ({ kind: 'identity' } & IdentitySelection)
 	| ({ kind: 'maintenance' } & MaintenanceSelection);
 
-// The panel's whole state, as one value: what `useDetailHistory` writes into a
-// history entry and reads back on a Back, so it has to be serialisable and
-// complete.
+// What `useDetailHistory` puts in a history entry, so: serialisable.
 export type DetailState = { detail: DetailSelection | null };
 
 export type IdentitySlice = {

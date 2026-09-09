@@ -24,9 +24,8 @@ import { causePath, processPath } from './identity/route';
 // because the panel is a side sheet on a desktop and a bottom sheet on a phone,
 // and a media query cannot be expressed in a style prop.
 
-// One detected instance: the run behind the bar that was clicked. This is the
-// whole of the panel's numbers — everything cumulative lives on the process
-// page, which the link at the foot goes to.
+// The run behind the bar that was clicked, and the whole of the panel's
+// numbers; everything cumulative is on the process page.
 function Instance({ session, hour12 }: { session: SessionSpan; hour12: boolean }) {
 	const end = session.endedAt ?? Date.now();
 	return (
@@ -98,10 +97,8 @@ function Body({ detail, hour12, session }: { detail: IdentityDetail; hour12: boo
 				</div>
 			</Section>
 
-			{/* A real link, not a button: the page is a location, so it opens in a
-			    new tab on a middle click and reads as somewhere to go. Nothing
-			    closes the panel here — the route change does that, and closing it
-			    first would rewind the history the link is trying to push onto. */}
+			{/* Nothing closes the panel here: the route change does, and closing it
+			    first rewinds the history this link is pushing onto. */}
 			<Link to={processPath(detail.identity.id)} className="sw-detail-switch" data-testid="open-process-page">
 				Everything collected about this process
 				<span>
@@ -159,7 +156,6 @@ function MaintenanceBody({ sel, hour12 }: { sel: MaintenanceSelection; hour12: b
 				</Field>
 			</Section>
 
-			{/* A scrub has a history too: every run of it, and the wakes they caused. */}
 			<Link
 				to={causePath('zfs', zfsCauseName(sel.operation))}
 				className="sw-detail-switch"
@@ -238,9 +234,7 @@ export function IdentityPanel() {
 		: detail?.identity.process || detail?.identity.raw_process || 'Process';
 	// The captured comm is only worth a subtitle when the knowledge base renamed
 	// the identity — "smbd (smbd)" helps nobody.
-	// Where the name points: the whole history of whatever the panel is showing
-	// one run of. Absent while the identity is still loading, since the page is
-	// keyed on it.
+	// Null while the identity is loading, since the page is keyed on it.
 	const detailPath = maintenance
 		? causePath('zfs', zfsCauseName(maintenance.operation))
 		: detail
@@ -280,9 +274,7 @@ export function IdentityPanel() {
 							) : (
 								<span className="sw-drawer-name sw-mono">{open ? title : ''}</span>
 							)}
-							{/* Which scale the numbers are on, said next to the name: the page
-							    one link away carries the whole history, for a maintenance run
-							    as much as for a process. */}
+							{/* Which scale the numbers are on. */}
 							{open && (
 								<span className="sw-detail-scope sw-detail-scope--instance" data-testid="detail-scope">
 									INSTANCE

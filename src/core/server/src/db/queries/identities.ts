@@ -177,8 +177,7 @@ export function getIdentityDetail(db: Database, id: number): IdentityDetail | nu
 	};
 }
 
-// One detected instance of this process: a continuous run of IO the sampler
-// sessionized. `endedAt` is null while it is still going.
+// One continuous run of IO. `endedAt` is null while it is still going.
 export type IdentityInstance = {
 	id: number;
 	pool: string;
@@ -191,9 +190,7 @@ export type IdentityInstance = {
 	wokeDisk: boolean;
 };
 
-// The instances behind the totals, newest first. Bounded by `limit` because a
-// daemon on a year-old install has tens of thousands and the page that reads
-// this draws every one of them.
+// Newest first, bounded: a year-old daemon has tens of thousands.
 export function getIdentityInstances(db: Database, id: number, limit: number): IdentityInstance[] {
 	const rows = db
 		.prepare(
