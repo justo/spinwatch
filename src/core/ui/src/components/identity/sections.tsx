@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { DatasetAttachment, IdentityDetail } from '../../api';
 import { fmtDatetime } from '../../hooks/useTimeFormat';
+import { fmtDur } from '../timeline/lib/format';
 import { containerIdentityLabel, systemdUnitLabel } from '@spinwatch/shared';
 
 // What both identity surfaces render — the slide-in, which shows one detected
@@ -85,6 +86,49 @@ export function CommandLine({ value }: { value: string }) {
 			)}
 		</div>
 	);
+}
+
+// Shared by every instance table (a process's own runs, a cause's) so the same
+// cell reads the same way — and behaves the same on a still-running row —
+// wherever it appears.
+export function InstanceTableWrap({ children }: { children: ReactNode }) {
+	return (
+		<div className="sw-table-wrap">
+			<table className="sw-table sw-table--stack">{children}</table>
+		</div>
+	);
+}
+
+export function StartedCell({
+	startedAt,
+	hour12,
+	woke,
+	wokeTitle,
+}: {
+	startedAt: number;
+	hour12: boolean;
+	woke: boolean;
+	wokeTitle: string;
+}) {
+	return (
+		<>
+			{fmtDatetime(startedAt, hour12)}
+			{woke && (
+				<span className="sw-woke-tag" title={wokeTitle}>
+					WOKE
+				</span>
+			)}
+		</>
+	);
+}
+
+export function DurationCell({ startedAt, endedAt }: { startedAt: number; endedAt: number | null }) {
+	if (endedAt === null) return <span style={{ color: 'var(--ok)' }}>running</span>;
+	return <>{fmtDur((endedAt - startedAt) * 1000)}</>;
+}
+
+export function PoolTag({ pool }: { pool: string | null }) {
+	return <span className="sw-pool-tag">{pool ?? '—'}</span>;
 }
 
 // `title` is null where the surface already carries one — a card head on the

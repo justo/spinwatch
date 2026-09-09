@@ -1,7 +1,6 @@
 import type { CauseDetail, CauseInstance, CauseSource } from '../../api';
 import { fmtDatetime } from '../../hooks/useTimeFormat';
-import { fmtDur } from '../timeline/lib/format';
-import { EMPTY, Field, Section } from './sections';
+import { DurationCell, EMPTY, Field, InstanceTableWrap, PoolTag, Section, StartedCell } from './sections';
 
 // The process page's other template. A cause with no process has no facts and
 // no KB verdict, so it explains what the source is instead.
@@ -83,50 +82,43 @@ export function CauseInstances({ detail, hour12 }: { detail: CauseDetail; hour12
 		return <p className="sw-detail-prose sw-detail-empty">Nothing recorded under this name yet.</p>;
 	}
 
-	const running = (i: CauseInstance) => i.endedAt === null;
 	return (
-		<div className="sw-table-wrap">
-			<table className="sw-table sw-table--stack">
-				<thead>
-					<tr>
-						<th>Started</th>
-						<th>Duration</th>
-						<th>Pool</th>
-						<th>{detail.kind === 'maintenance' ? 'Woke disk' : 'Confidence'}</th>
-						<th>Detail</th>
+		<InstanceTableWrap>
+			<thead>
+				<tr>
+					<th>Started</th>
+					<th>Duration</th>
+					<th>Pool</th>
+					<th>{detail.kind === 'maintenance' ? 'Woke disk' : 'Confidence'}</th>
+					<th>Detail</th>
+				</tr>
+			</thead>
+			<tbody>
+				{rows.map((i: CauseInstance) => (
+					<tr key={i.id}>
+						<td className="sw-mono" data-label="Started">
+							<StartedCell
+								startedAt={i.startedAt}
+								hour12={hour12}
+								woke={i.wokeDisk}
+								wokeTitle="This is what spun the pool up"
+							/>
+						</td>
+						<td className="sw-mono" data-label="Duration">
+							<DurationCell startedAt={i.startedAt} endedAt={i.endedAt} />
+						</td>
+						<td className="sw-mono" data-label="Pool">
+							<PoolTag pool={i.pool} />
+						</td>
+						<td className="sw-mono" data-label={detail.kind === 'maintenance' ? 'Woke disk' : 'Confidence'}>
+							{detail.kind === 'maintenance' ? (i.wokeDisk ? 'yes' : 'no') : (i.confidence ?? '—')}
+						</td>
+						<td className="sw-mono" data-label="Detail">
+							{i.detail ?? '—'}
+						</td>
 					</tr>
-				</thead>
-				<tbody>
-					{rows.map(i => (
-						<tr key={i.id}>
-							<td className="sw-mono" data-label="Started">
-								{fmtDatetime(i.startedAt, hour12)}
-								{i.wokeDisk && (
-									<span className="sw-woke-tag" title="This is what spun the pool up">
-										WOKE
-									</span>
-								)}
-							</td>
-							<td className="sw-mono" data-label="Duration">
-								{running(i) ? (
-									<span style={{ color: 'var(--ok)' }}>running</span>
-								) : (
-									fmtDur(((i.endedAt as number) - i.startedAt) * 1000)
-								)}
-							</td>
-							<td className="sw-mono" data-label="Pool">
-								<span className="sw-pool-tag">{i.pool ?? '—'}</span>
-							</td>
-							<td className="sw-mono" data-label={detail.kind === 'maintenance' ? 'Woke disk' : 'Confidence'}>
-								{detail.kind === 'maintenance' ? (i.wokeDisk ? 'yes' : 'no') : (i.confidence ?? '—')}
-							</td>
-							<td className="sw-mono" data-label="Detail">
-								{i.detail ?? '—'}
-							</td>
-						</tr>
-					))}
-				</tbody>
-			</table>
-		</div>
+				))}
+			</tbody>
+		</InstanceTableWrap>
 	);
 }

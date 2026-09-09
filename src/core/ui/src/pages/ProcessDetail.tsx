@@ -2,8 +2,18 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { api, type CauseDetail, type IdentityDetail, type IdentityInstance } from '../api';
 import { Card } from '../components/ui/Card';
-import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
-import { Attachments, Facts, LifetimeActivity, Provenance, Recognition } from '../components/identity/sections';
+import { useTimeFormat } from '../hooks/useTimeFormat';
+import {
+	Attachments,
+	DurationCell,
+	Facts,
+	InstanceTableWrap,
+	LifetimeActivity,
+	PoolTag,
+	Provenance,
+	Recognition,
+	StartedCell,
+} from '../components/identity/sections';
 import {
 	CauseActivity,
 	CauseExplanation,
@@ -50,57 +60,51 @@ function Instances({ instances, hour12 }: { instances: IdentityInstance[]; hour1
 		);
 	}
 	return (
-		<div className="sw-table-wrap">
-			<table className="sw-table sw-table--stack">
-				<thead>
-					<tr>
-						<th>Started</th>
-						<th>Duration</th>
-						<th>Active</th>
-						<th>Reads</th>
-						<th>Writes</th>
-						<th>Pool</th>
-						<th>Dataset</th>
+		<InstanceTableWrap>
+			<thead>
+				<tr>
+					<th>Started</th>
+					<th>Duration</th>
+					<th>Active</th>
+					<th>Reads</th>
+					<th>Writes</th>
+					<th>Pool</th>
+					<th>Dataset</th>
+				</tr>
+			</thead>
+			<tbody>
+				{instances.map(i => (
+					<tr key={i.id}>
+						<td className="sw-mono" data-label="Started">
+							<StartedCell
+								startedAt={i.startedAt}
+								hour12={hour12}
+								woke={i.wokeDisk}
+								wokeTitle="This instance spun the pool up"
+							/>
+						</td>
+						<td className="sw-mono" data-label="Duration">
+							<DurationCell startedAt={i.startedAt} endedAt={i.endedAt} />
+						</td>
+						<td className="sw-mono" data-label="Active">
+							{fmtDur(i.activeSeconds * 1000)}
+						</td>
+						<td className="sw-mono" data-label="Reads">
+							{i.readCount.toLocaleString()}
+						</td>
+						<td className="sw-mono" data-label="Writes">
+							{i.writeCount.toLocaleString()}
+						</td>
+						<td className="sw-mono" data-label="Pool">
+							<PoolTag pool={i.pool} />
+						</td>
+						<td className="sw-mono" data-label="Dataset">
+							{i.dataset ?? '—'}
+						</td>
 					</tr>
-				</thead>
-				<tbody>
-					{instances.map(i => (
-						<tr key={i.id}>
-							<td className="sw-mono" data-label="Started">
-								{fmtDatetime(i.startedAt, hour12)}
-								{i.wokeDisk && (
-									<span className="sw-woke-tag" title="This instance spun the pool up">
-										WOKE
-									</span>
-								)}
-							</td>
-							<td className="sw-mono" data-label="Duration">
-								{i.endedAt === null ? (
-									<span style={{ color: 'var(--ok)' }}>running</span>
-								) : (
-									fmtDur((i.endedAt - i.startedAt) * 1000)
-								)}
-							</td>
-							<td className="sw-mono" data-label="Active">
-								{fmtDur(i.activeSeconds * 1000)}
-							</td>
-							<td className="sw-mono" data-label="Reads">
-								{i.readCount.toLocaleString()}
-							</td>
-							<td className="sw-mono" data-label="Writes">
-								{i.writeCount.toLocaleString()}
-							</td>
-							<td className="sw-mono" data-label="Pool">
-								<span className="sw-pool-tag">{i.pool || '—'}</span>
-							</td>
-							<td className="sw-mono" data-label="Dataset">
-								{i.dataset ?? '—'}
-							</td>
-						</tr>
-					))}
-				</tbody>
-			</table>
-		</div>
+				))}
+			</tbody>
+		</InstanceTableWrap>
 	);
 }
 
