@@ -22,20 +22,23 @@ export const test = base.extend<{ consoleErrors: string[] }>({
 
 export { expect };
 
-// The /preview route lives behind the auth gate; with no backend it would drop to
-// Login. Stub the status check as "auth disabled" so the app mounts, and short-
-// circuit real API calls. Anchor the catch-all to the ORIGIN so it can't shadow
-// Vite source modules like /src/api/index.ts (a **/api/** glob would).
+// The /preview route lives behind the auth gate; with no backend it would drop
+// to Login. Stub the status check as a signed-in session so the app mounts, and
+// short-circuit every other API call. Anchor the catch-all to the ORIGIN so it
+// cannot shadow Vite source modules like /src/api/index.ts (a **/api/** glob
+// would), and register it FIRST: Playwright matches the most recently added
+// route, so the status stub has to come last or the catch-all answers it with
+// `[]`, which reads as `setup_required: undefined` and lands on the login form.
 export async function stubAuth(page: Page) {
+	await page.route(/^http:\/\/localhost:5173\/api\//, r =>
+		r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
+	);
 	await page.route(/\/api\/auth\/status$/, r =>
 		r.fulfill({
 			status: 200,
 			contentType: 'application/json',
-			body: JSON.stringify({ enabled: false, authenticated: false, user: null }),
+			body: JSON.stringify({ setup_required: false, authenticated: true, user: 'preview' }),
 		}),
-	);
-	await page.route(/^http:\/\/localhost:5173\/api\//, r =>
-		r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }),
 	);
 }
 
