@@ -241,6 +241,19 @@ func TestArgvContract(t *testing.T) {
 			cmd:  journalctlVersionCmd(context.Background()),
 			want: []string{"nsenter", "--target", "1", "--mount", "--", "journalctl", "--version"},
 		},
+		{
+			name: "openSeaChest EPC settings (host)",
+			cmd:  openSeaChestEPCCmd(context.Background(), "/dev/sg3"),
+			want: []string{
+				"nsenter", "--target", "1", "--mount", "--",
+				"openSeaChest_PowerControl", "-d", "/dev/sg3", "--showEPCSettings",
+			},
+		},
+		{
+			name: "openSeaChest version (host)",
+			cmd:  openSeaChestVersionCmd(context.Background()),
+			want: []string{"nsenter", "--target", "1", "--mount", "--", "openSeaChest_PowerControl", "--version"},
+		},
 	}
 
 	for _, tc := range cases {
@@ -292,6 +305,9 @@ func TestDeviceValidation(t *testing.T) {
 	}
 	if _, err := HdparmStandby("--flag"); err == nil {
 		t.Error("HdparmStandby with option-like device must fail validation")
+	}
+	if _, err := OpenSeaChestEPC("--flag"); err == nil {
+		t.Error("OpenSeaChestEPC with option-like device must fail validation")
 	}
 }
 

@@ -628,6 +628,26 @@ components:
           type: string
           description: Current power state reported by smartctl.
           example: ACTIVE
+        epc:
+          type: object
+          description: >-
+            Real Extended Power Conditions timers read via openSeaChest
+            (#238). Omitted until the drive has been observed spinning at
+            least once since the probe started, or when openSeaChest is
+            unavailable — a stale value is never served in its place.
+          properties:
+            idle_a_ms:
+              type: integer
+            idle_b_ms:
+              type: integer
+            idle_c_ms:
+              type: integer
+            standby_y_ms:
+              type: integer
+            standby_z_ms:
+              type: integer
+            epc_enabled:
+              type: boolean
 
     Pool:
       type: object

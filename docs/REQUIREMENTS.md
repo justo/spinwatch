@@ -238,7 +238,7 @@ Support is never established by reading a release string. Capability is detected
 
 ### Minimum supported host versions
 
-Since the probe runs the **host's** `zfs`, `zpool`, `blkid`, `hdparm` and `journalctl` rather than bundling its own, the host's install is part of the probe's contract. Checked once at startup.
+Since the probe runs the **host's** `zfs`, `zpool`, `blkid`, `hdparm`, `journalctl` and `openSeaChest_PowerControl` rather than bundling its own, the host's install is part of the probe's contract. Checked once at startup.
 
 | Dependency | Source | Minimum | Unmet | Why |
 |---|---|---|---|---|
@@ -247,6 +247,7 @@ Since the probe runs the **host's** `zfs`, `zpool`, `blkid`, `hdparm` and `journ
 | `blkid` | host | present | fail | Pool membership is discovered nowhere else |
 | `journalctl` | host | present | warn | Loses host-daemon wake attribution only |
 | `hdparm` | host | present | warn | Loses manual force-sleep only |
+| `openSeaChest_PowerControl` | host | present | warn | Loses real EPC power-timer readings only (#238) — stock Debian package, not a TrueNAS fork, so it could disappear |
 | `fanotify` | host kernel | supported | fail | No fanotify means no wake events at all |
 | DEVICES entries | config | exist | warn | Affects only the drives named in `DEVICES` |
 

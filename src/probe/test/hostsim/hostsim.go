@@ -24,21 +24,23 @@ import (
 // Versions the stub host reports. Zero values mean "the host does not provide
 // this binary", which the fake nsenter reports exactly as the real one does.
 type Versions struct {
-	ZFS        string // reported by both `zfs version` and `zpool version`
-	Blkid      string
-	Hdparm     string
-	Journalctl string
-	Smartctl   string // bundled, so not behind nsenter
+	ZFS          string // reported by both `zfs version` and `zpool version`
+	Blkid        string
+	Hdparm       string
+	Journalctl   string
+	OpenSeaChest string
+	Smartctl     string // bundled, so not behind nsenter
 }
 
 // Default is a healthy, current host: everything present and above the floors.
 func Default() Versions {
 	return Versions{
-		ZFS:        "2.3.2",
-		Blkid:      "2.41",
-		Hdparm:     "9.65",
-		Journalctl: "257",
-		Smartctl:   "7.5",
+		ZFS:          "2.3.2",
+		Blkid:        "2.41",
+		Hdparm:       "9.65",
+		Journalctl:   "257",
+		OpenSeaChest: "4.10.0",
+		Smartctl:     "7.5",
 	}
 }
 
@@ -103,6 +105,10 @@ func Install(t *testing.T, opts Options) *Host {
 	}
 	if versions.Journalctl != "" {
 		writeScript(t, filepath.Join(hostDir, "journalctl"), journalctlScript(host.ArgvLog, versions.Journalctl))
+	}
+	if versions.OpenSeaChest != "" {
+		writeScript(t, filepath.Join(hostDir, "openSeaChest_PowerControl"),
+			openSeaChestScript(host.ArgvLog, versions.OpenSeaChest))
 	}
 
 	// smartctl is bundled in the real image, so it goes straight on PATH rather
@@ -251,6 +257,16 @@ case "$1" in
   *) ;;  # empty journal window
 esac
 `, argvLog, version, version)
+}
+
+func openSeaChestScript(argvLog, version string) string {
+	return fmt.Sprintf(`#!/bin/sh
+echo "openSeaChest_PowerControl $*" >> %q
+case "$1" in
+  --version) echo "openSeaChest_PowerControl Version: %s" ;;
+  *) echo "EPC Feature: Enabled"; echo "Standby_Z Timer: 1800000 ms" ;;
+esac
+`, argvLog, version)
 }
 
 func smartctlScript(argvLog, version string) string {

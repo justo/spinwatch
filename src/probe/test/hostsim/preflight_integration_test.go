@@ -74,6 +74,7 @@ func TestPreflight_AgainstRealExec_HealthyHost(t *testing.T) {
 	want := map[string]bool{
 		"zfs version": false, "zpool version": false, "blkid -V": false,
 		"hdparm -V": false, "journalctl --version": false,
+		"openSeaChest_PowerControl --version": false,
 	}
 	for _, line := range argv {
 		if _, tracked := want[line]; tracked {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/justo/spinwatch/src/probe/internal/drives"
 	"github.com/justo/spinwatch/src/probe/internal/zfs"
 )
 
@@ -18,6 +19,9 @@ type Drive struct {
 	Model  string `json:"model"`
 	Serial string `json:"serial"`
 	State  string `json:"state"`
+	// EPC is nil until the drive has been observed spinning at least once since
+	// the probe started (#238) — never a stale or wrong value, just not yet known.
+	EPC *drives.EPCTimers `json:"epc,omitempty"`
 }
 
 // Pool is the response element for GET /pools. The vdev list is what lets a
@@ -54,13 +58,17 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 				s.log.Warn("inventory query failed", "device", device, "err", err)
 				return
 			}
-			readings[i] = &Drive{
+			drive := &Drive{
 				Device: device,
 				Pool:   pools[device],
 				Model:  info.Model,
 				Serial: info.Serial,
 				State:  state,
 			}
+			if timers, ok := s.epcCache.TimersFor(device, info.Serial, state, s.epcTimersFn); ok {
+				drive.EPC = &timers
+			}
+			readings[i] = drive
 		}()
 	}
 	pending.Wait()
