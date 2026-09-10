@@ -5,8 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/drives"
 	"github.com/justo/spinwatch/src/probe/internal/zfs"
@@ -37,11 +39,26 @@ type Pool struct {
 	Vdevs      []zfs.Vdev `json:"vdevs"`
 }
 
+// epcMaxAge reads the caller's EPC freshness bound from `?epc_max_age=<seconds>`
+// (#238). The probe holds no copy of the setting: the web service owns it and
+// sends it per request, so changing it takes effect on the next poll rather
+// than on the next probe restart. A missing or unparseable value takes the
+// default, and the range is clamped — this is a query string, not a contract
+// with an operator behind it.
+func epcMaxAge(r *http.Request) time.Duration {
+	seconds, err := strconv.Atoi(r.URL.Query().Get("epc_max_age"))
+	if err != nil {
+		return drives.DefaultEPCMaxAge
+	}
+	return drives.ClampEPCMaxAge(time.Duration(seconds) * time.Second)
+}
+
 // handleDrives queries every managed device concurrently — one hung drive
 // otherwise serialises behind the rest — and omits any whose state or identity
 // could not be read.
 func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 	devices, pools := s.resolveDevices()
+	maxAge := epcMaxAge(r)
 
 	readings := make([]*Drive, len(devices))
 	var pending sync.WaitGroup
@@ -66,7 +83,7 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 				Serial: info.Serial,
 				State:  state,
 			}
-			if timers, ok := s.epcCache.TimersFor(device, info.Serial, state, s.epcTimersFn); ok {
+			if timers, ok := s.epcCache.TimersFor(device, info.Serial, state, maxAge, s.epcTimersFn); ok {
 				drive.EPC = &timers
 			}
 			readings[i] = drive

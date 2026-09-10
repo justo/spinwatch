@@ -9,11 +9,19 @@ import (
 )
 
 const (
-	// epcTTL bounds how stale a cached reading can get. TrueNAS rewrites these
-	// timers at boot *and* on every disk.update — a live API call, not a
-	// boot-only one — so a value cached for the life of the process would have
-	// #226 reporting a configured-vs-actual divergence the user already fixed.
-	epcTTL = 6 * time.Hour
+	// DefaultEPCMaxAge bounds how stale a cached reading can get when the caller
+	// names no bound of its own. TrueNAS rewrites these timers at boot *and* on
+	// every disk.update — a live API call, not a boot-only one — so a value
+	// cached for the life of the process would have #226 reporting a
+	// configured-vs-actual divergence the user already fixed.
+	DefaultEPCMaxAge = 6 * time.Hour
+
+	// MinEPCMaxAge / MaxEPCMaxAge clamp what a caller may ask for. The floor is
+	// not a fork-rate guard — the spinning gate and the retry backoff are — it
+	// is the point below which a re-read tells the user nothing new, since
+	// nothing but disk.update moves these timers.
+	MinEPCMaxAge = 5 * time.Minute
+	MaxEPCMaxAge = 30 * 24 * time.Hour
 
 	// A failed read backs off instead of retrying per tick: GET /drives is the
 	// poll endpoint, so a host with no openSeaChest would otherwise fork one
@@ -22,12 +30,24 @@ const (
 	epcRetryCeiling = 30 * time.Minute
 )
 
-// epcEntry is one drive's cache slot: the last good reading, when it goes
-// stale, and when the next attempt is allowed after a failure.
+// ClampEPCMaxAge folds an out-of-range or absent request onto the supported
+// window. Zero means "not asked for" and takes the default.
+func ClampEPCMaxAge(d time.Duration) time.Duration {
+	if d <= 0 {
+		return DefaultEPCMaxAge
+	}
+	return min(max(d, MinEPCMaxAge), MaxEPCMaxAge)
+}
+
+// epcEntry is one drive's cache slot: the last good reading, when it was taken,
+// and when the next attempt is allowed after a failure. Staleness is measured
+// against readAt rather than stored as an expiry, so shortening the configured
+// window retires a reading that is already older than it — an expiry computed
+// under the old setting would outlive the setting that produced it.
 type epcEntry struct {
 	timers    EPCTimers
 	known     bool
-	expires   time.Time
+	readAt    time.Time
 	nextTry   time.Time
 	backoff   time.Duration
 	permanent bool
@@ -60,19 +80,24 @@ func NewEPCCache(log *slog.Logger) *EPCCache {
 }
 
 // TimersFor answers from cache and never blocks. When the cached reading is
-// missing or stale it schedules one background read — only while state reports
+// older than maxAge it schedules one background read — only while state reports
 // the drive already spinning (#238), so it is never the reason a standby drive
 // wakes. A stale reading keeps being served while its refresh runs: last
 // known beats nothing.
-func (c *EPCCache) TimersFor(device, serial, state string, read EPCTimersFn) (EPCTimers, bool) {
+//
+// maxAge is the caller's, not the cache's: the web service holds the user's
+// setting and sends it per request, so a change takes effect on the next poll
+// with nothing to push to the probe and no restart (#238).
+func (c *EPCCache) TimersFor(device, serial, state string, maxAge time.Duration, read EPCTimersFn) (EPCTimers, bool) {
 	if serial == "" || read == nil {
 		return EPCTimers{}, false
 	}
+	maxAge = ClampEPCMaxAge(maxAge)
 
 	c.mu.Lock()
 	entry := c.entry(serial)
 	now := c.now()
-	stale := !entry.known || !now.Before(entry.expires)
+	stale := !entry.known || now.Sub(entry.readAt) >= maxAge
 	start := stale && !entry.inflight && !entry.permanent && !now.Before(entry.nextTry) && isSpinning(state)
 	if start {
 		entry.inflight = true
@@ -111,7 +136,7 @@ func (c *EPCCache) refresh(device, serial string, read EPCTimersFn) {
 	}
 
 	entry.timers, entry.known = timers, true
-	entry.expires = c.now().Add(epcTTL)
+	entry.readAt = c.now()
 	entry.backoff, entry.nextTry = 0, time.Time{}
 }
 

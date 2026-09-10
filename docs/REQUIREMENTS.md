@@ -104,8 +104,13 @@ is omitted while the timers are unknown — the drive has not been observed
 spinning yet, openSeaChest is absent, or its output could not be read
 unambiguously. Unknown is always reported as absence; a timer is never guessed
 at, since #226 compares this against TrueNAS' configured value. The read runs
-in the background off the request path and is refreshed every 6 hours, because
-`disk.update` rewrites these timers while the probe is running.
+in the background off the request path. How stale a reading may get before it is
+re-read is the **caller's** to set — `GET /drives?epc_max_age=<seconds>`, clamped
+to 5 minutes–30 days, defaulting to 6 hours — because `disk.update` rewrites
+these timers while the probe is running and how often that happens is a property
+of the system, not of the probe. The web service holds the user's setting (the
+`epc_recheck_hours` config key, on the Settings page) and sends it every poll, so
+a change takes effect on the next tick with nothing to push and no restart.
 
 ### `GET /events/query`
 

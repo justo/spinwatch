@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -104,5 +105,54 @@ func TestHandleDrives_EPCOmittedForSleepingDrive(t *testing.T) {
 	case device := <-reads:
 		t.Errorf("openSeaChest must never be run against sleeping %s", device)
 	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// The freshness bound rides on the request (#238), so the web service can carry
+// the user's setting without the probe holding a copy or being restarted.
+func TestHandleDrives_EPCMaxAgeComesFromTheQuery(t *testing.T) {
+	reads := make(chan struct{}, 8)
+	h := buildServer(epcOpts(t, "ACTIVE", func(string) (drives.EPCTimers, error) {
+		reads <- struct{}{}
+		return drives.EPCTimers{EPCEnabled: true}, nil
+	})).Handler()
+
+	pollDrives(t, h, func(d Drive) bool { return d.EPC != nil })
+	<-reads
+
+	// Still inside any supported window: no second read.
+	for range 3 {
+		var list []Drive
+		mustDecodeJSON(t, doGet(t, h, "/drives?epc_max_age=21600"), &list)
+	}
+	select {
+	case <-reads:
+		t.Error("a reading younger than the requested max age must not be re-read")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	// A zero-age request clamps to the floor rather than re-reading every tick.
+	var list []Drive
+	mustDecodeJSON(t, doGet(t, h, "/drives?epc_max_age=0"), &list)
+	select {
+	case <-reads:
+		t.Error("epc_max_age=0 must take the default, not force a re-read")
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+func TestEPCMaxAgeParsing(t *testing.T) {
+	cases := map[string]time.Duration{
+		"/drives":                       drives.DefaultEPCMaxAge,
+		"/drives?epc_max_age=":          drives.DefaultEPCMaxAge,
+		"/drives?epc_max_age=nonsense":  drives.DefaultEPCMaxAge,
+		"/drives?epc_max_age=5400":      90 * time.Minute,
+		"/drives?epc_max_age=1":         drives.MinEPCMaxAge,
+		"/drives?epc_max_age=999999999": drives.MaxEPCMaxAge,
+	}
+	for rawURL, want := range cases {
+		if got := epcMaxAge(httptest.NewRequest(http.MethodGet, rawURL, nil)); got != want {
+			t.Errorf("%s → %v, want %v", rawURL, got, want)
+		}
 	}
 }

@@ -25,6 +25,22 @@ paths:
         Returns every drive in the watch list with its current power state and
         identity. Drives are queried concurrently; any drive whose state or
         inventory cannot be read is silently omitted.
+      parameters:
+        - name: epc_max_age
+          in: query
+          required: false
+          description: |
+            How old a cached EPC reading may be, in seconds, before the next
+            request schedules a background re-read. The probe keeps no copy of
+            this setting — the caller owns it and sends it per request — so a
+            change takes effect on the next poll rather than on restart.
+            Absent, empty or unparseable takes the default; out-of-range values
+            are clamped.
+          schema:
+            type: integer
+            minimum: 300
+            maximum: 2592000
+            default: 21600
       responses:
         "200":
           description: Array of drives (may be empty)

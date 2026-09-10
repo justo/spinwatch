@@ -51,6 +51,18 @@ describe('reads', () => {
 		expect(await new ProbeClient({ tcpUrl: url }).drives()).toEqual([]);
 	});
 
+	test('carries the EPC freshness bound on /drives, and omits it when unset', async () => {
+		// The probe keeps no copy of the setting (#238), so it has to ride on the
+		// request or a change would need a probe restart to take effect.
+		const { url, seen } = serve(() => json([]));
+
+		await new ProbeClient({ tcpUrl: url }).drives(undefined, 21600);
+		await new ProbeClient({ tcpUrl: url }).drives();
+
+		expect(seen[0]!.path).toBe('/drives?epc_max_age=21600');
+		expect(seen[1]!.path).toBe('/drives');
+	});
+
 	test('tolerates the empty body /health returns', async () => {
 		// A bare 200 with no body since #88. Parsing it as JSON would throw and
 		// turn a healthy probe into an unreachable one.
