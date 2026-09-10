@@ -96,6 +96,9 @@ const maxEPCTimerMs = int64(30 * 24 * time.Hour / time.Millisecond)
 
 var epcEnabledLine = regexp.MustCompile(`(?i)EPC\s+Feature\s*(?:Set)?\s*:?\s*(Enabled|Disabled)`)
 
+// UNVALIDATED(#270): the shapes below were written from openSeaChest's
+// documented fields and have never been checked against a real drive.
+//
 // parseEPCSettings never errors: an unrecognised shape reports ok=false, which
 // callers treat as "timers unknown", per #238's "carry on" instruction. It
 // refuses harder than that too — a line whose timer could be one of several
