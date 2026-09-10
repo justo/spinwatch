@@ -3,7 +3,9 @@ import { api } from '../api';
 import type { WakeEvent, WakeAttribution, AttributionSource } from '../api';
 import { containerIdentityLabel } from '@spinwatch/shared';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
+import { Link } from 'react-router';
 import { useStore } from '../store';
+import { causePath, processPath } from '../components/identity/route';
 
 // Both row shapes carry the container fields under the same snake_case names;
 // this is the adapter to the shared label helper (#172). The full container
@@ -71,23 +73,37 @@ function SourceBadge({ source }: { source: AttributionSource }) {
 // Identity-less rows — non-file causes, and anything recorded before #78 — fall
 // back to plain text rather than a control that would do nothing. A dead click
 // is worse than an obviously inert label.
-function ProcessLink({ identityId, children }: { identityId: number | null; children: ReactNode }) {
-	const openIdentity = useStore(s => s.openIdentity);
-	if (identityId === null) return <>{children}</>;
+function ProcessLink({
+	identityId,
+	source,
+	name,
+	children,
+}: {
+	identityId: number | null;
+	// A non-file cause has no identity but has a page of its own (#210), keyed by
+	// what it was recorded as. Only a row with neither stays inert text.
+	source?: AttributionSource | null;
+	name?: string | null;
+	children: ReactNode;
+}) {
+	const to =
+		identityId !== null
+			? processPath(identityId)
+			: source && source !== 'file' && name
+				? causePath(source, name)
+				: null;
+	if (to === null) return <>{children}</>;
 	return (
-		<button
-			type="button"
+		<Link
+			to={to}
 			className="sw-linkish"
-			title="Show process detail"
-			onClick={e => {
-				// The parent row toggles its attributions on click; opening the panel
-				// must not also collapse the row the user is reading.
-				e.stopPropagation();
-				openIdentity(identityId);
-			}}
+			title="Everything collected about this cause"
+			// The parent row toggles its attributions on click; following the link
+			// must not also collapse the row the user is reading.
+			onClick={e => e.stopPropagation()}
 		>
 			{children}
-		</button>
+		</Link>
 	);
 }
 
@@ -96,7 +112,9 @@ function AttrRow({ a }: { a: WakeAttribution }) {
 	return (
 		<tr className="sw-attr-row" style={{ background: 'var(--ink-2)' }}>
 			<td className="sw-attr-row__lead" style={{ fontSize: 12 }} colSpan={2}>
-				<ProcessLink identityId={a.identity_id}>{a.process_name}</ProcessLink>
+				<ProcessLink identityId={a.identity_id} source={a.source} name={a.process_name}>
+					{a.process_name}
+				</ProcessLink>
 				<SourceBadge source={a.source} />
 				{a.pid ? <span style={{ color: 'var(--color-muted)', marginLeft: 4 }}>pid={a.pid}</span> : null}
 				{/* The miniature version of what the panel now does properly: this hint
@@ -235,7 +253,11 @@ export default function Events() {
 												<td className="sw-mono" style={{ fontSize: 12 }} data-label="Waker">
 													{containerIdentityLabel(containerFields(e)) ? (
 														<>
-															<ProcessLink identityId={e.identity_id}>
+															<ProcessLink
+																identityId={e.identity_id}
+																source={e.attribution_source}
+																name={e.waker_process}
+															>
 																<span style={{ color: 'var(--color-muted)' }}>{e.waker_process}</span>
 															</ProcessLink>{' '}
 															·{' '}
@@ -244,7 +266,13 @@ export default function Events() {
 															</span>
 														</>
 													) : e.waker_process ? (
-														<ProcessLink identityId={e.identity_id}>{e.waker_process}</ProcessLink>
+														<ProcessLink
+															identityId={e.identity_id}
+															source={e.attribution_source}
+															name={e.waker_process}
+														>
+															{e.waker_process}
+														</ProcessLink>
 													) : (
 														<span style={{ color: 'var(--color-muted)' }}>—</span>
 													)}

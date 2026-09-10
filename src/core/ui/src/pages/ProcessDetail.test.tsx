@@ -1,0 +1,345 @@
+import { describe, test, expect, vi, beforeEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Routes, Route } from 'react-router';
+import ProcessDetail from './ProcessDetail';
+import { api } from '../api';
+import type { CauseDetail, DatasetAttachment, Identity, IdentityDetail, IdentityInstance } from '../api';
+
+function identity(p: Partial<Identity> = {}): Identity {
+	return {
+		id: 1,
+		identity_hash: 'abc',
+		raw_process: 'asyncio_loop',
+		process: 'middlewared',
+		command_line: '/usr/bin/python3 /usr/local/bin/middlewared',
+		parent_process: 'init',
+		container_id: '',
+		container_name: '',
+		container_image: '',
+		compose_project: '',
+		compose_service: '',
+		cgroup_path: '/system.slice/middlewared.service',
+		runtime: '',
+		user_id: 0,
+		sample_path: '/mnt/tank/apps',
+		known_cause: 'truenas-middlewared',
+		kb_fingerprint: 'fp1',
+		first_seen: 1_770_000_000,
+		last_seen: 1_770_003_600,
+		...p,
+	};
+}
+
+function detail(p: Partial<IdentityDetail> = {}): IdentityDetail {
+	return {
+		identity: identity(),
+		program: {
+			id: 'truenas-middlewared',
+			label: 'TrueNAS middleware',
+			category: 'poller',
+			expected: true,
+			advice: 'Polls dataset statistics on a timer. This is normal.',
+			docs_url: null,
+			sources: [],
+		},
+		stale_cause: null,
+		audit: [],
+		activity: {
+			sessions: 12,
+			wakes: 3,
+			reads: 100,
+			writes: 4,
+			pools: ['tank'],
+			firstActivityAt: 1_770_000_000,
+			lastActivityAt: 1_770_003_600,
+		},
+		...p,
+	};
+}
+
+function instance(p: Partial<IdentityInstance> = {}): IdentityInstance {
+	return {
+		id: 5,
+		pool: 'tank',
+		dataset: 'tank/apps',
+		startedAt: 1_770_000_000,
+		endedAt: 1_770_000_600,
+		activeSeconds: 240,
+		readCount: 18,
+		writeCount: 2,
+		wokeDisk: false,
+		...p,
+	};
+}
+
+function cause(p: Partial<CauseDetail> = {}): CauseDetail {
+	return {
+		source: 'zfs',
+		name: 'ZFS scrub',
+		kind: 'maintenance',
+		operation: 'scrub',
+		activity: {
+			instances: 4,
+			wakes: 2,
+			pools: ['tank'],
+			firstActivityAt: 1_770_000_000,
+			lastActivityAt: 1_770_003_600,
+		},
+		instances: [
+			{
+				id: 1,
+				pool: 'tank',
+				startedAt: 1_770_000_000,
+				endedAt: 1_770_003_600,
+				wokeDisk: true,
+				confidence: null,
+				detail: null,
+			},
+		],
+		...p,
+	};
+}
+
+function show(path = '/processes/1') {
+	render(
+		<MemoryRouter initialEntries={[path]}>
+			<Routes>
+				<Route path="/processes/:id" element={<ProcessDetail />} />
+			</Routes>
+		</MemoryRouter>,
+	);
+}
+
+beforeEach(() => {
+	vi.restoreAllMocks();
+	vi.spyOn(api, 'getIdentityInstances').mockResolvedValue([]);
+});
+
+describe('ProcessDetail', () => {
+	test('leads with the process and its lifetime totals', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+
+		await waitFor(() => expect(screen.getByText('middlewared')).toBeInTheDocument());
+		expect(screen.getByText('across all retained history')).toBeInTheDocument();
+		expect(screen.getByText('12')).toBeInTheDocument();
+		expect(screen.getByText('instances')).toBeInTheDocument();
+	});
+
+	test('renders the raw facts, including the full command line', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+
+		await waitFor(() => expect(screen.getByText('/usr/bin/python3 /usr/local/bin/middlewared')).toBeInTheDocument());
+		expect(screen.getByText('/mnt/tank/apps')).toBeInTheDocument();
+		expect(screen.getByText('init')).toBeInTheDocument();
+	});
+
+	test('an unrecognised process still renders its facts', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(
+			detail({
+				identity: identity({ known_cause: null, process: 'mystery', raw_process: 'mystery' }),
+				program: null,
+			}),
+		);
+		show();
+
+		await waitFor(() => expect(screen.getByText(/Not recognised/)).toBeInTheDocument());
+		expect(screen.getByText('/usr/bin/python3 /usr/local/bin/middlewared')).toBeInTheDocument();
+	});
+
+	test('shows the launching unit, with the full cgroup path on hover (#176)', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+
+		const unit = await screen.findByText('middlewared.service');
+		expect(unit).toHaveAttribute('title', '/system.slice/middlewared.service');
+	});
+
+	test('a kernel thread in the root cgroup shows no unit', async () => {
+		// The root cgroup is the absence of a unit, not the name of one.
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(
+			detail({ identity: identity({ process: 'nfsd', raw_process: 'nfsd', cgroup_path: '/' }), program: null }),
+		);
+		show();
+
+		await waitFor(() => expect(screen.getByText(/Not recognised/)).toBeInTheDocument());
+		expect(screen.queryByTitle('/')).not.toBeInTheDocument();
+	});
+
+	test('a cause the registry no longer defines says so', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ program: null, stale_cause: 'removed-program' }));
+		show();
+
+		await waitFor(() => expect(screen.getByText(/no longer defines/)).toBeInTheDocument());
+		expect(screen.getByText('removed-program')).toBeInTheDocument();
+	});
+
+	test('an empty audit trail reads as "never changed", not as missing data', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ audit: [] }));
+		show();
+
+		await waitFor(() => expect(screen.getByText(/same verdict since it was first seen/)).toBeInTheDocument());
+	});
+
+	test('renders the re-attribution trail with its runner-up candidates', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(
+			detail({
+				audit: [
+					{
+						at: 1_770_000_500,
+						kb_fingerprint: 'fp2',
+						old_cause: null,
+						new_cause: 'truenas-middlewared',
+						matched_signature: 1,
+						candidates: [
+							{ id: 'truenas-middlewared', specificity: 3 },
+							{ id: 'generic-python', specificity: 1 },
+						],
+						rows_affected: 412,
+						trigger: 'boot',
+					},
+				],
+			}),
+		);
+		show();
+
+		await waitFor(() => expect(screen.getByText('unrecognised')).toBeInTheDocument());
+		expect(screen.getByText(/signature #1/)).toBeInTheDocument();
+		expect(screen.getByText(/412 rows/)).toBeInTheDocument();
+		expect(screen.getByText(/generic-python \(1\)/)).toBeInTheDocument();
+	});
+
+	test('lists the instances behind the totals, newest first, marking the wakes', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		vi.spyOn(api, 'getIdentityInstances').mockResolvedValue([
+			instance({ id: 6, startedAt: 1_770_003_000, endedAt: 1_770_003_600, wokeDisk: true }),
+			instance({ id: 5 }),
+		]);
+		show();
+
+		await waitFor(() => expect(screen.getByTestId('instance-strip')).toBeInTheDocument());
+		expect(screen.getAllByRole('row')).toHaveLength(3); // header + two instances
+		expect(screen.getByText('WOKE')).toBeInTheDocument();
+	});
+
+	test('an instance still running is not given an end it does not have', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		vi.spyOn(api, 'getIdentityInstances').mockResolvedValue([instance({ endedAt: null })]);
+		show();
+
+		await waitFor(() => expect(screen.getByText('running')).toBeInTheDocument());
+	});
+
+	test('no instances is a stated absence, not an empty table', async () => {
+		// Continuous attribution is off by default, so this is a real state.
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+
+		await waitFor(() => expect(screen.getByText(/No instances recorded/)).toBeInTheDocument());
+		expect(screen.queryByTestId('instance-strip')).not.toBeInTheDocument();
+	});
+
+	test('qualifies itself when the caller covered several processes', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show('/processes/1?siblings=4');
+
+		await waitFor(() => expect(screen.getByTestId('identity-sibling-note')).toBeInTheDocument());
+		expect(screen.getByTestId('identity-sibling-note')).toHaveTextContent('busiest of 4 processes');
+	});
+
+	test('does not qualify itself for a process-grained link', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+
+		await waitFor(() => expect(screen.getByText('TrueNAS middleware')).toBeInTheDocument());
+		expect(screen.queryByTestId('identity-sibling-note')).not.toBeInTheDocument();
+	});
+
+	test('a failed load says so rather than spinning forever', async () => {
+		vi.spyOn(api, 'getIdentity').mockRejectedValue(new Error('offline'));
+		show();
+
+		await waitFor(() => expect(screen.getByText(/Could not load this process/)).toBeInTheDocument());
+	});
+
+	test('carries what this machine has configured against the dataset (#235)', async () => {
+		const attachment: DatasetAttachment = {
+			dataset: 'tank/media',
+			path: '/mnt/tank/media',
+			type: 'SMB Share',
+			service: 'cifs',
+			names: ['Media'],
+			first_seen_at: 1_770_000_000,
+			last_seen_at: 1_770_003_600,
+			retired_at: null,
+		};
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ attachments: [attachment] }));
+		show();
+
+		await waitFor(() => expect(screen.getByText('Media')).toBeInTheDocument());
+		expect(screen.getByText('SMB Share')).toBeInTheDocument();
+	});
+
+	test('says nothing where nothing is configured, rather than an empty card', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ attachments: [] }));
+		show();
+
+		await waitFor(() => expect(screen.getByText('TrueNAS middleware')).toBeInTheDocument());
+		expect(screen.queryByText(/CONFIGURED ON THIS SYSTEM/i)).not.toBeInTheDocument();
+	});
+
+	test('a maintenance cause renders the other template, explained rather than described', async () => {
+		const spy = vi.spyOn(api, 'getCause').mockResolvedValue(cause());
+		show('/processes/zfs:ZFS%20scrub');
+
+		await waitFor(() => expect(screen.getByTestId('cause-stats')).toBeInTheDocument());
+		expect(spy).toHaveBeenCalledWith('zfs', 'ZFS scrub');
+		expect(screen.getByText(/runs inside the kernel/)).toBeInTheDocument();
+		expect(screen.getByText('runs recorded')).toBeInTheDocument();
+		expect(screen.getByText('WOKE')).toBeInTheDocument();
+		expect(screen.queryByText('COMMAND LINE')).not.toBeInTheDocument();
+		expect(screen.queryByText(/same verdict since it was first seen/)).not.toBeInTheDocument();
+	});
+
+	test('an attribution-backed cause says its instances are wake windows, not runs', async () => {
+		// Nothing watches it between wakes, so "runs" would overstate this.
+		vi.spyOn(api, 'getCause').mockResolvedValue(
+			cause({
+				source: 'journal',
+				name: 'smartd',
+				kind: 'attribution',
+				operation: null,
+				instances: [
+					{
+						id: 3,
+						pool: 'tank',
+						startedAt: 1_770_000_000,
+						endedAt: 1_770_000_030,
+						wokeDisk: true,
+						confidence: 'medium',
+						detail: 'smartd.service · scanning',
+					},
+				],
+			}),
+		);
+		show('/processes/journal:smartd');
+
+		await waitFor(() => expect(screen.getByText('appearances')).toBeInTheDocument());
+		expect(screen.getByText(/window of a wake this was blamed for/)).toBeInTheDocument();
+		expect(screen.getByText('smartd.service · scanning')).toBeInTheDocument();
+		expect(screen.getByText('medium')).toBeInTheDocument();
+	});
+
+	test('a cause the install has never seen says so rather than showing zeroes', async () => {
+		vi.spyOn(api, 'getCause').mockRejectedValue(new Error('404'));
+		show('/processes/txg:ZFS%20txg%20sync');
+
+		await waitFor(() => expect(screen.getByText(/Could not load this cause/)).toBeInTheDocument());
+	});
+
+	test('an id that names neither a process nor a cause is refused', async () => {
+		show('/processes/nonsense');
+		await waitFor(() => expect(screen.getByText(/Could not load this detail/)).toBeInTheDocument());
+	});
+});

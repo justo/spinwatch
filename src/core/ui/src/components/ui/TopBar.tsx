@@ -17,6 +17,16 @@ const SCREENS: Record<string, ScreenMeta> = {
 	'/debug': { title: 'Debug', subtitle: 'Raw inspector' },
 };
 
+// A detail route carries an id, which the exact map cannot hold — and which
+// says what is below it: a number is a process, `<source>:<name>` a cause.
+const DETAIL_PREFIX = '/processes/';
+
+function detailScreen(pathname: string): ScreenMeta | undefined {
+	if (!pathname.startsWith(DETAIL_PREFIX)) return undefined;
+	const id = pathname.slice(DETAIL_PREFIX.length);
+	return { title: 'Processes', subtitle: /^\d+$/.test(id) ? 'Process detail' : 'Cause detail' };
+}
+
 const FALLBACK: ScreenMeta = { title: 'SpinWatch', subtitle: 'Disk sleep monitor' };
 
 function formatClock(d: Date): string {
@@ -52,7 +62,8 @@ export function TopBar({
 	diagnostics?: boolean;
 }) {
 	const { pathname } = useLocation();
-	const screen = diagnostics && pathname === '/' ? DIAGNOSTICS_SCREEN : (SCREENS[pathname] ?? FALLBACK);
+	const screen =
+		diagnostics && pathname === '/' ? DIAGNOSTICS_SCREEN : (SCREENS[pathname] ?? detailScreen(pathname) ?? FALLBACK);
 	const clock = useUtcClock();
 
 	return (

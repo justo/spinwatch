@@ -1,19 +1,15 @@
 import type { StateCreator } from 'zustand';
+import type { SessionSpan } from '../components/timeline/lib/processSelection';
 
-// Identity detail panel selection (#171). It lives in the store because three
-// unrelated surfaces open the same panel — a timeline process pill, an Events
-// row, a Wake Causes row — and two are not its ancestors in the tree.
+// What a timeline bar opens (#171). In the store rather than in the timeline
+// because the panel is app-level, mounted beside the routes.
 //
 // It holds an id, never a fetched identity: the panel owns its own request, so
-// re-opening the same id is a cache decision in one place rather than a
-// half-populated object in global state.
+// re-opening the same id is a cache decision in one place.
 export type IdentitySelection = {
 	id: number;
-	// How many distinct identities the click covered: 1 for a timeline pill or an
-	// attribution row, more for a Wake Causes row, which groups by process *name*.
-	// Above 1 the panel qualifies itself rather than presenting one command line
-	// as if it described the whole group.
-	siblingCount: number;
+	// Absent only for a bar recorded before instances were captured.
+	session?: SessionSpan;
 };
 
 // What a maintenance bar opens (#210). Carried whole rather than by id: unlike
@@ -40,16 +36,22 @@ export type DetailSelection =
 	| ({ kind: 'identity' } & IdentitySelection)
 	| ({ kind: 'maintenance' } & MaintenanceSelection);
 
+// What `useDetailHistory` puts in a history entry, so: serialisable.
+export type DetailState = { detail: DetailSelection | null };
+
 export type IdentitySlice = {
 	selectedDetail: DetailSelection | null;
-	openIdentity: (id: number, opts?: { siblingCount?: number }) => void;
+	openIdentity: (id: number, opts?: { session?: SessionSpan }) => void;
 	openMaintenance: (sel: MaintenanceSelection) => void;
 	closeIdentity: () => void;
+	/** Adopt a state wholesale — what a Back or Forward restores. */
+	restoreDetail: (state: DetailState) => void;
 };
 
 export const createIdentitySlice: StateCreator<IdentitySlice, [], [], IdentitySlice> = set => ({
 	selectedDetail: null,
-	openIdentity: (id, opts) => set({ selectedDetail: { kind: 'identity', id, siblingCount: opts?.siblingCount ?? 1 } }),
+	openIdentity: (id, opts) => set({ selectedDetail: { kind: 'identity', id, session: opts?.session } }),
 	openMaintenance: sel => set({ selectedDetail: { kind: 'maintenance', ...sel } }),
 	closeIdentity: () => set({ selectedDetail: null }),
+	restoreDetail: ({ detail }) => set({ selectedDetail: detail }),
 });

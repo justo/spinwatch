@@ -909,6 +909,15 @@ a:focus-visible {
 	color: var(--color-muted);
 }
 
+/* A detail page's heading is a captured name, not a section label: uppercasing
+   it would print a process that does not exist. */
+.page-title--name {
+	font-size: var(--t-lg);
+	letter-spacing: 0;
+	text-transform: none;
+	color: var(--fg-0);
+}
+
 /* ── Generic page content wrapper ───────────────────── */
 .page-content {
 	padding: 24px;
@@ -3465,6 +3474,45 @@ a:focus-visible {
 	font-weight: 600;
 	overflow-wrap: anywhere;
 }
+/* The name is the way to the full history. Dotted rather than a solid
+   underline: it is a name first and a control second. */
+.sw-drawer-name--link {
+	color: var(--fg-0);
+	text-decoration: underline dotted;
+	text-underline-offset: 4px;
+	text-decoration-color: var(--fg-4);
+	cursor: pointer;
+}
+.sw-drawer-name--link:hover {
+	color: var(--accent);
+	text-decoration-color: var(--accent);
+}
+
+.sw-drawer-name-row {
+	display: flex;
+	align-items: baseline;
+	gap: var(--sp-2);
+	min-width: 0;
+	flex-wrap: wrap;
+}
+
+/* Which scale the figures below are on. Reads as a state marker, not a control:
+   the switch to the other view is a link inside the body. */
+.sw-detail-scope {
+	flex: none;
+	padding: 1px 6px;
+	border: 1px solid var(--ink-4);
+	border-radius: var(--r-sm);
+	font-size: 9px;
+	letter-spacing: 0.06em;
+	color: var(--fg-3);
+	background: var(--ink-3);
+}
+.sw-detail-scope--event {
+	color: var(--accent);
+	border-color: var(--accent-dim);
+}
+
 .sw-drawer-comm {
 	font-size: var(--t-sm);
 	color: var(--fg-3);
@@ -3497,18 +3545,18 @@ a:focus-visible {
 	overscroll-behavior: contain;
 }
 
-.sw-drawer-section {
+.sw-detail-section {
 	padding: 14px 16px;
 	border-bottom: 1px solid var(--ink-4);
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
 }
-.sw-drawer-section:last-child {
+.sw-detail-section:last-child {
 	border-bottom: none;
 }
 
-.sw-drawer-note {
+.sw-detail-note {
 	margin: 0;
 	padding: 10px 16px;
 	font-size: var(--t-sm);
@@ -3516,24 +3564,24 @@ a:focus-visible {
 	background: color-mix(in oklab, var(--warn) 12%, var(--ink-1));
 	border-bottom: 1px solid var(--ink-4);
 }
-.sw-drawer-note b {
+.sw-detail-note b {
 	color: var(--fg-0);
 }
 
 /* ── Recognition ── */
-.sw-drawer-chips {
+.sw-detail-chips {
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
 	gap: 6px;
 }
-.sw-drawer-label {
+.sw-detail-label {
 	font-size: var(--t-md);
 	color: var(--fg-0);
 	font-weight: 600;
 	font-family: var(--font-display);
 }
-.sw-drawer-chip {
+.sw-detail-chip {
 	padding: 1px 7px;
 	font-size: var(--t-xs);
 	letter-spacing: 0.06em;
@@ -3544,55 +3592,55 @@ a:focus-visible {
 }
 /* "Expected" is the whole reason a busy pool need not be alarming, so it is the
    one chip that carries a semantic colour. */
-.sw-drawer-chip--expected {
+.sw-detail-chip--expected {
 	color: var(--ok);
 	background: color-mix(in oklab, var(--ok) 14%, var(--ink-1));
 	border-color: color-mix(in oklab, var(--ok) 40%, transparent);
 }
 
-.sw-drawer-prose {
+.sw-detail-prose {
 	margin: 0;
 	font-size: var(--t-md);
 	line-height: 1.55;
 	color: var(--fg-2);
 }
-.sw-drawer-unknown {
+.sw-detail-unknown {
 	color: var(--fg-3);
 }
-.sw-drawer-prose code {
+.sw-detail-prose code {
 	font-family: var(--font-mono);
 	color: var(--fg-1);
 }
 
-.sw-drawer-links {
+.sw-detail-links {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 12px;
 	font-size: var(--t-sm);
 }
-.sw-drawer-links a {
+.sw-detail-links a {
 	color: var(--accent);
 	text-decoration: none;
 }
-.sw-drawer-links a:hover {
+.sw-detail-links a:hover {
 	color: var(--accent-bright);
 	text-decoration: underline;
 }
 
 /* ── Facts ── */
-.sw-drawer-field {
+.sw-detail-field {
 	display: flex;
 	align-items: baseline;
 	gap: var(--sp-3);
 	font-size: var(--t-sm);
 	line-height: 1.5;
 }
-.sw-drawer-field--stack {
+.sw-detail-field--stack {
 	flex-direction: column;
 	align-items: stretch;
 	gap: 4px;
 }
-.sw-drawer-field-label {
+.sw-detail-field-label {
 	flex: none;
 	width: 96px;
 	color: var(--fg-4);
@@ -3600,33 +3648,33 @@ a:focus-visible {
 	font-size: var(--t-xs);
 	letter-spacing: 0.06em;
 }
-.sw-drawer-field--stack .sw-drawer-field-label {
+.sw-detail-field--stack .sw-detail-field-label {
 	width: auto;
 }
-.sw-drawer-field-value {
+.sw-detail-field-value {
 	min-width: 0;
 	color: var(--fg-1);
 	overflow-wrap: anywhere;
 }
-.sw-drawer-field-note {
+.sw-detail-field-note {
 	font-size: var(--t-xs);
 	color: var(--fg-4);
 	margin-top: -2px;
 }
-.sw-drawer-empty {
+.sw-detail-empty {
 	color: var(--fg-4);
 }
-.sw-drawer-path {
+.sw-detail-path {
 	color: var(--fg-2);
 }
 
 /* A command line is the field that proves an identity, and it is the one field
    that genuinely runs to hundreds of characters. It wraps rather than scrolling
    sideways, and stays selectable — copying it into a terminal is the point. */
-.sw-drawer-cmdline-wrap {
+.sw-detail-cmdline-wrap {
 	position: relative;
 }
-.sw-drawer-cmdline {
+.sw-detail-cmdline {
 	display: block;
 	padding: 8px 9px;
 	font-family: var(--font-mono);
@@ -3640,7 +3688,7 @@ a:focus-visible {
 	overflow-wrap: anywhere;
 	user-select: text;
 }
-.sw-drawer-copy {
+.sw-detail-copy {
 	position: absolute;
 	top: 5px;
 	right: 5px;
@@ -3653,18 +3701,18 @@ a:focus-visible {
 	border-radius: var(--r-sm);
 	cursor: pointer;
 }
-.sw-drawer-copy:hover {
+.sw-detail-copy:hover {
 	color: var(--accent);
 	border-color: var(--accent-dim);
 }
 
 /* ── Activity ── */
-.sw-drawer-stats {
+.sw-detail-stats {
 	display: grid;
 	grid-template-columns: repeat(4, 1fr);
 	gap: 8px;
 }
-.sw-drawer-stats > div {
+.sw-detail-stats > div {
 	display: flex;
 	flex-direction: column;
 	gap: 1px;
@@ -3673,20 +3721,98 @@ a:focus-visible {
 	border: 1px solid var(--ink-4);
 	border-radius: var(--r-sm);
 }
-.sw-drawer-stats b {
+.sw-detail-stats b {
 	font-size: var(--t-lg);
 	color: var(--fg-0);
 	font-variant-numeric: tabular-nums;
 }
-.sw-drawer-stats span {
+.sw-detail-stats span {
 	font-size: 9px;
 	letter-spacing: 0.04em;
 	color: var(--fg-4);
 	text-transform: uppercase;
 }
 
+.sw-detail-stats .sw-detail-stat-sub {
+	text-transform: none;
+	letter-spacing: 0;
+	font-size: 10px;
+	color: var(--fg-3);
+	font-variant-numeric: tabular-nums;
+}
+
+/* The move between the run and the identity's whole history. Styled as a link
+   rather than a button: it navigates within the panel, it does not act. */
+.sw-detail-switch,
+.sw-detail-back {
+	align-self: flex-start;
+	padding: 0;
+	border: 0;
+	background: none;
+	font: inherit;
+	font-size: var(--t-sm);
+	color: var(--accent);
+	cursor: pointer;
+	text-align: left;
+}
+.sw-detail-switch:hover,
+.sw-detail-back:hover {
+	text-decoration: underline;
+}
+.sw-detail-switch span {
+	color: var(--fg-3);
+}
+.sw-detail-back {
+	margin-bottom: -4px;
+}
+
+/* ── Process page (/processes/:id) ── */
+.sw-proc-page {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sp-3);
+}
+/* The card head carries the section name, so the section inside it drops the
+   panel's separator and its own top spacing. */
+.sw-proc-page .sw-detail-section {
+	padding: 0;
+	border: 0;
+}
+
+/* Where the instances actually fell. */
+.sw-strip {
+	margin-top: 12px;
+}
+.sw-strip-axis {
+	stroke: var(--ink-4);
+	stroke-width: 1;
+}
+.sw-strip-mark {
+	fill: var(--accent-dim);
+}
+.sw-strip-mark--woke {
+	fill: var(--tier-wake);
+}
+.sw-strip-bounds {
+	display: flex;
+	justify-content: space-between;
+	font-family: var(--font-mono);
+	font-size: 10px;
+	color: var(--fg-4);
+}
+
+.sw-woke-tag {
+	margin-left: 6px;
+	padding: 0 5px;
+	border-radius: 4px;
+	font-size: 9px;
+	letter-spacing: 0.04em;
+	color: var(--tier-wake);
+	border: 1px solid color-mix(in oklab, var(--tier-wake) 45%, transparent);
+}
+
 /* ── Provenance ── */
-.sw-drawer-audit {
+.sw-detail-audit {
 	list-style: none;
 	margin: 0;
 	padding: 0;
@@ -3694,7 +3820,7 @@ a:focus-visible {
 	flex-direction: column;
 	gap: 10px;
 }
-.sw-drawer-audit-head {
+.sw-detail-audit-head {
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
@@ -3702,17 +3828,17 @@ a:focus-visible {
 	font-size: var(--t-sm);
 	color: var(--fg-1);
 }
-.sw-drawer-arrow {
+.sw-detail-arrow {
 	color: var(--accent);
 }
-.sw-drawer-audit-meta {
+.sw-detail-audit-meta {
 	font-size: var(--t-xs);
 	color: var(--fg-4);
 	overflow-wrap: anywhere;
 }
 
 /* Dataset attachments (#235). */
-.sw-drawer-attachments {
+.sw-detail-attachments {
 	list-style: none;
 	margin: 0;
 	padding: 0;
@@ -3720,23 +3846,23 @@ a:focus-visible {
 	flex-direction: column;
 	gap: 10px;
 }
-.sw-drawer-attachment {
+.sw-detail-attachment {
 	border-left: 2px solid var(--accent);
 	padding-left: 8px;
 }
-.sw-drawer-attachment-head {
+.sw-detail-attachment-head {
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
 	gap: 6px;
 }
-.sw-drawer-attachment-meta {
+.sw-detail-attachment-meta {
 	font-size: var(--t-xs);
 	color: var(--fg-4);
 	overflow-wrap: anywhere;
 }
 /* Kept for history, so it must not read as current configuration. */
-.sw-drawer-attachment--retired {
+.sw-detail-attachment--retired {
 	border-left-color: var(--ink-4);
 	opacity: 0.7;
 }
@@ -3770,7 +3896,7 @@ a:focus-visible {
 	.sw-drawer-scrim[hidden] {
 		display: none;
 	}
-	.sw-drawer-stats {
+	.sw-detail-stats {
 		grid-template-columns: repeat(2, 1fr);
 	}
 }
