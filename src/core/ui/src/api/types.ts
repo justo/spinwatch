@@ -425,6 +425,49 @@ export type IdentityActivity = {
 	lastActivityAt: number | null;
 };
 
+// One continuous run of IO — what a timeline bar is. Epoch seconds, as
+// everywhere here; `endedAt` is null while it is still going.
+export type IdentityInstance = {
+	id: number;
+	pool: string;
+	dataset: string | null;
+	startedAt: number;
+	endedAt: number | null;
+	activeSeconds: number;
+	readCount: number;
+	writeCount: number;
+	wokeDisk: boolean;
+};
+
+// A cause with no process behind it (#210). Same page, different template.
+export type CauseSource = 'zfs' | 'txg' | 'journal';
+
+export type CauseInstance = {
+	id: number;
+	pool: string | null;
+	startedAt: number;
+	endedAt: number | null;
+	wokeDisk: boolean;
+	confidence: string | null;
+	detail: string | null;
+};
+
+export type CauseDetail = {
+	source: CauseSource;
+	name: string;
+	// Spans the probe watched, or the wake windows it was blamed for.
+	kind: 'maintenance' | 'attribution';
+	operation: string | null;
+	activity: {
+		instances: number;
+		wakes: number;
+		pools: string[];
+		firstActivityAt: number | null;
+		lastActivityAt: number | null;
+	};
+	instances: CauseInstance[];
+};
+
 // A TrueNAS service or task configured against a dataset (#235). `retired_at`
 // is set once the platform stopped reporting it; the row is kept so a wake from
 // before a rename still resolves to what was configured then.

@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import type { TimelineProcessEvent } from '@spinwatch/shared';
-import { identityFromDatum } from './processSelection';
+import { identityFromDatum, sessionFromDatum } from './processSelection';
 
 function ev(id: number, identityId: number | null): TimelineProcessEvent {
 	return {
@@ -59,5 +59,55 @@ describe('identityFromDatum', () => {
 		expect(identityFromDatum([])).toBeNull();
 		expect(identityFromDatum(null)).toBeNull();
 		expect(identityFromDatum(undefined)).toBeNull();
+	});
+});
+
+describe('sessionFromDatum', () => {
+	function run(id: number, p: Partial<TimelineProcessEvent> = {}): TimelineProcessEvent {
+		return { ...ev(id, 7), ...p };
+	}
+
+	test('carries one session verbatim', () => {
+		const span = sessionFromDatum(run(1, { startedAt: 1000, endedAt: 5000, readCount: 12, writeCount: 3 }));
+		expect(span).toMatchObject({ count: 1, startedAt: 1000, endedAt: 5000, readCount: 12, writeCount: 3 });
+	});
+
+	test('a cluster sums its runs and spans their extent', () => {
+		const span = sessionFromDatum([
+			run(1, { startedAt: 1000, endedAt: 2000, readCount: 5, writeCount: 1, activeSeconds: 1 }),
+			run(2, { startedAt: 3000, endedAt: 4000, readCount: 7, writeCount: 2, activeSeconds: 1 }),
+		]);
+		expect(span).toMatchObject({
+			count: 2,
+			startedAt: 1000,
+			endedAt: 4000,
+			readCount: 12,
+			writeCount: 3,
+			activeSeconds: 2,
+		});
+	});
+
+	test('an open run leaves the cluster open-ended', () => {
+		const span = sessionFromDatum([run(1, { endedAt: 2000 }), run(2, { endedAt: null, open: true })]);
+		expect(span?.endedAt).toBeNull();
+	});
+
+	test('a wake anywhere in the cluster marks the whole bar', () => {
+		expect(sessionFromDatum([run(1), run(2, { wokeDisk: true })])?.wokeDisk).toBe(true);
+		expect(sessionFromDatum(run(1))?.wokeDisk).toBe(false);
+	});
+
+	test('a dataset is only claimed when every run agrees', () => {
+		expect(sessionFromDatum([run(1, { dataset: 'tank/apps' }), run(2, { dataset: 'tank/apps' })])?.dataset).toBe(
+			'tank/apps',
+		);
+		expect(sessionFromDatum([run(1, { dataset: 'tank/apps' }), run(2, { dataset: 'tank/media' })])?.dataset).toBeNull();
+	});
+
+	test('resolves to null wherever the identity does', () => {
+		// Same rule, same bars: a bar that opens no panel has no run to show.
+		expect(sessionFromDatum(ev(1, null))).toBeNull();
+		expect(sessionFromDatum([ev(1, 7), ev(2, 8)])).toBeNull();
+		expect(sessionFromDatum([])).toBeNull();
 	});
 });

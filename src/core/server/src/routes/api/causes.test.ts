@@ -1,0 +1,117 @@
+import { describe, test, expect } from 'bun:test';
+import type { Database } from 'bun:sqlite';
+import { openMemoryDb } from '../../db';
+import { EventStream } from '../../stream';
+import { apiRoutes } from './index';
+import { recordMaintenance } from '../../poller/maintenance';
+import { zfsAttributionLabel } from '../../poller/attribution/causes/zfs';
+
+const T = 1_700_000_000;
+
+function app() {
+	const db = openMemoryDb();
+	return { db, api: apiRoutes(db, new EventStream()) };
+}
+
+const get = (a: ReturnType<typeof app>, path: string) => a.api.request(`http://x${path}`);
+
+function wake(db: Database, at: number): number {
+	db.prepare("INSERT INTO wake_events (woken_at, pool) VALUES (?, 'pool2')").run(at);
+	return Number((db.prepare('SELECT MAX(id) AS id FROM wake_events').get() as { id: number }).id);
+}
+
+function attribution(
+	db: Database,
+	o: { source: string; name: string; at: number; primary?: boolean; detail?: string | null },
+) {
+	const id = wake(db, o.at);
+	db.prepare(
+		`INSERT INTO wake_attributions
+       (wake_event_id, process_name, pool, source, read_count, write_count,
+        first_event_at, last_event_at, confidence, is_primary, detail)
+     VALUES (?, ?, 'pool2', ?, 0, 0, ?, ?, 'high', ?, ?)`,
+	).run(id, o.name, o.source, o.at, o.at + 30, o.primary === false ? 0 : 1, o.detail ?? null);
+}
+
+type Body = {
+	kind: string;
+	operation: string | null;
+	activity: { instances: number; wakes: number; pools: string[] };
+	instances: {
+		pool: string | null;
+		startedAt: number;
+		endedAt: number | null;
+		wokeDisk: boolean;
+		detail: string | null;
+	}[];
+};
+
+describe('GET /causes/:source/:name', () => {
+	test('serves a ZFS maintenance cause from the spans the probe watched', async () => {
+		const a = app();
+		recordMaintenance(a.db, 'pool2', new Map([['scrub', T]]));
+
+		const body = (await (
+			await get(a, `/causes/zfs/${encodeURIComponent(zfsAttributionLabel('scrub'))}`)
+		).json()) as Body;
+		expect(body.kind).toBe('maintenance');
+		expect(body.operation).toBe('scrub');
+		expect(body.activity.instances).toBe(1);
+		expect(body.activity.pools).toEqual(['pool2']);
+		expect(body.instances[0]!.endedAt).toBeNull(); // still running
+	});
+
+	test('a scrub that woke nothing still has a page', async () => {
+		// The spans record what ran; the attributions only what woke a disk.
+		const a = app();
+		recordMaintenance(a.db, 'pool2', new Map([['trim', T]]));
+
+		const res = await get(a, '/causes/zfs/ZFS%20trim');
+		expect(res.status).toBe(200);
+		expect(((await res.json()) as Body).activity.wakes).toBe(0);
+	});
+
+	test('counts the wakes it was the primary cause of', async () => {
+		const a = app();
+		recordMaintenance(a.db, 'pool2', new Map([['scrub', T]]));
+		attribution(a.db, { source: 'zfs', name: 'ZFS scrub', at: T + 10 });
+		attribution(a.db, { source: 'zfs', name: 'ZFS scrub', at: T + 20, primary: false });
+
+		const body = (await (await get(a, '/causes/zfs/ZFS%20scrub')).json()) as Body;
+		expect(body.activity.wakes).toBe(1);
+	});
+
+	test('a journal cause is served from its attributions, with the captured line', async () => {
+		const a = app();
+		attribution(a.db, { source: 'journal', name: 'smartd', at: T, detail: 'smartd.service · scanning' });
+
+		const body = (await (await get(a, '/causes/journal/smartd')).json()) as Body;
+		expect(body.kind).toBe('attribution');
+		expect(body.operation).toBeNull();
+		expect(body.activity.instances).toBe(1);
+		expect(body.instances[0]!.detail).toBe('smartd.service · scanning');
+		// An attribution window is not a run: it ends at the last event seen.
+		expect(body.instances[0]!.endedAt).toBe(T + 30);
+	});
+
+	test('a name nothing was ever recorded under is a 404, not a page of zeroes', async () => {
+		const a = app();
+		expect((await get(a, '/causes/journal/never-seen')).status).toBe(404);
+	});
+
+	test('rejects a source that is not a non-file cause', async () => {
+		const a = app();
+		expect((await get(a, '/causes/file/middlewared')).status).toBe(400);
+	});
+
+	test('a ZFS label with wakes but no watched spans falls back to its attributions', async () => {
+		// A probe too old to report maintenance activity still produced the wakes.
+		const a = app();
+		attribution(a.db, { source: 'zfs', name: 'ZFS scrub', at: T });
+
+		const body = (await (await get(a, '/causes/zfs/ZFS%20scrub')).json()) as Body;
+		expect(body.kind).toBe('attribution');
+		expect(body.activity.instances).toBe(1);
+		expect(body.instances).toHaveLength(1);
+	});
+});

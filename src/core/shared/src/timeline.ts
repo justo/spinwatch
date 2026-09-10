@@ -98,3 +98,9 @@ const MAINTENANCE_LABELS: Record<string, string> = {
 export function maintenanceLabel(operation: string): string {
 	return MAINTENANCE_LABELS[operation] ?? operation;
 }
+
+// The name this operation's wakes are recorded under, and so the key its page
+// is addressed by. Written by the server's `zfsAttributionLabel`.
+export function zfsCauseName(operation: string): string {
+	return `ZFS ${operation}`;
+}

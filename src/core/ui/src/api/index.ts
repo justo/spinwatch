@@ -10,7 +10,10 @@ import type {
 	DaemonStatus,
 	Disk,
 	DiskState,
+	CauseDetail,
+	CauseSource,
 	IdentityDetail,
+	IdentityInstance,
 	KbDigest,
 	KbProgram,
 	LogsPage,
@@ -173,6 +176,10 @@ export const api = {
 	dismissKbDigest: () => request<{ ok: boolean }>('/api/knowledge/digest/dismiss', { method: 'POST' }),
 	getKbPrograms: () => request<{ fingerprint: string; programs: KbProgram[] }>('/api/knowledge/programs'),
 	getIdentity: (id: number) => request<IdentityDetail>(`/api/identities/${id}`),
+	getCause: (source: CauseSource, name: string) =>
+		request<CauseDetail>(`/api/causes/${source}/${encodeURIComponent(name)}`),
+	getIdentityInstances: (id: number, limit?: number) =>
+		request<IdentityInstance[]>(`/api/identities/${id}/instances${limit ? `?limit=${limit}` : ''}`),
 	getStats: () => request<Stats>('/api/stats'),
 	getWakeCauses: (range: string) => request<WakeCause[]>(`/api/stats/causes?range=${range}`),
 	getDaemonStatus: () => request<DaemonStatus>('/api/daemon'),
