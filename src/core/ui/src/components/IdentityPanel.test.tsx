@@ -1,11 +1,13 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { IdentityPanel } from './IdentityPanel';
 import { useStore } from '../store';
 import { api } from '../api';
-import type { DatasetAttachment, IdentityDetail, Identity } from '../api';
 import { fmtDatetime } from '../hooks/useTimeFormat';
+import type { DatasetAttachment, IdentityDetail, Identity } from '../api';
+import type { SessionSpan } from './timeline/lib/processSelection';
 
 function identity(p: Partial<Identity> = {}): Identity {
 	return {
@@ -59,8 +61,36 @@ function detail(p: Partial<IdentityDetail> = {}): IdentityDetail {
 	};
 }
 
-function open(id = 1, siblingCount?: number) {
-	useStore.getState().openIdentity(id, siblingCount ? { siblingCount } : undefined);
+// The panel links to the process page, so it needs a router even in isolation.
+function show() {
+	render(
+		<MemoryRouter>
+			<IdentityPanel />
+		</MemoryRouter>,
+	);
+}
+
+function open(id = 1) {
+	useStore.getState().openIdentity(id);
+}
+
+function span(p: Partial<SessionSpan> = {}): SessionSpan {
+	return {
+		count: 1,
+		startedAt: 1_770_000_000_000,
+		endedAt: 1_770_000_600_000,
+		activeSeconds: 240,
+		readCount: 18,
+		writeCount: 2,
+		wokeDisk: false,
+		pool: 'tank',
+		dataset: 'tank/apps',
+		...p,
+	};
+}
+
+function openBar(session = span(), id = 1) {
+	useStore.getState().openIdentity(id, { session });
 }
 
 beforeEach(() => {
@@ -70,7 +100,7 @@ beforeEach(() => {
 
 describe('IdentityPanel', () => {
 	test('is closed until an identity is selected', () => {
-		render(<IdentityPanel />);
+		show();
 		expect(screen.getByTestId('identity-panel')).not.toHaveClass('is-open');
 		expect(screen.getByTestId('identity-panel')).toHaveAttribute('aria-hidden', 'true');
 	});
@@ -80,7 +110,7 @@ describe('IdentityPanel', () => {
 		// next to it, so claiming aria-modal would misdescribe it to a screen
 		// reader. That is also why there is no focus trap.
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
-		render(<IdentityPanel />);
+		show();
 		open();
 		expect(screen.getByTestId('identity-panel')).not.toHaveAttribute('aria-modal');
 	});
@@ -88,12 +118,12 @@ describe('IdentityPanel', () => {
 	test('takes focus on open and hands it back on close', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		render(
-			<>
+			<MemoryRouter>
 				<button type="button" data-testid="opener">
 					open
 				</button>
 				<IdentityPanel />
-			</>,
+			</MemoryRouter>,
 		);
 		const opener = screen.getByTestId('opener');
 		opener.focus();
@@ -105,33 +135,76 @@ describe('IdentityPanel', () => {
 		await waitFor(() => expect(opener).toHaveFocus());
 	});
 
-	test('opens and renders label, category, expected and advice', async () => {
+	test('leads with the instance that was clicked', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
-		render(<IdentityPanel />);
-		open();
+		show();
+		openBar(span({ readCount: 18, writeCount: 2 }));
+
+		await waitFor(() => expect(screen.getByTestId('instance-stats')).toBeInTheDocument());
+		expect(screen.getByText('18')).toBeInTheDocument();
+		expect(screen.getByTestId('detail-scope')).toHaveTextContent('INSTANCE');
+	});
+
+	test("carries none of the cumulative history — that is the page's job", async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+		openBar();
+
+		await waitFor(() => expect(screen.getByTestId('instance-stats')).toBeInTheDocument());
+		expect(screen.queryByText('across all retained history')).not.toBeInTheDocument();
+		expect(screen.queryByText(/same verdict since it was first seen/)).not.toBeInTheDocument();
+		expect(screen.queryByText('/mnt/tank/apps')).not.toBeInTheDocument();
+	});
+
+	test('the name is the link to the full history', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+		openBar();
+
+		await waitFor(() => expect(screen.getByTestId('detail-name-link')).toHaveTextContent('middlewared'));
+		expect(screen.getByTestId('detail-name-link')).toHaveAttribute('href', '/processes/1');
+	});
+
+	test('the name is inert until the identity it would link to has loaded', async () => {
+		// The page is keyed on the identity, so a link offered before the fetch
+		// lands would point nowhere.
+		vi.spyOn(api, 'getIdentity').mockRejectedValue(new Error('offline'));
+		show();
+		openBar();
+
+		await waitFor(() => expect(screen.getByText(/Could not load this process/)).toBeInTheDocument());
+		expect(screen.queryByTestId('detail-name-link')).not.toBeInTheDocument();
+	});
+
+	test('links to the process page for everything else', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+		openBar();
+
+		await waitFor(() => expect(screen.getByTestId('open-process-page')).toBeInTheDocument());
+		expect(screen.getByTestId('open-process-page')).toHaveAttribute('href', '/processes/1');
+		expect(screen.getByTestId('open-process-page')).toHaveTextContent('12 instances');
+	});
+
+	test('renders the recognition verdict and the command line', async () => {
+		// What the panel keeps of the process itself: what we think it is, and the
+		// one field that proves why it is called that.
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+		openBar();
 
 		await waitFor(() => expect(screen.getByText('TrueNAS middleware')).toBeInTheDocument());
-		expect(screen.getByTestId('identity-panel')).toHaveClass('is-open');
 		expect(screen.getByText('Polling daemon')).toBeInTheDocument();
 		expect(screen.getByText('EXPECTED')).toBeInTheDocument();
 		expect(screen.getByText(/Polls dataset statistics/)).toBeInTheDocument();
-	});
-
-	test('renders the raw facts, including the full command line', async () => {
-		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
-		render(<IdentityPanel />);
-		open();
-
-		await waitFor(() => expect(screen.getByText('/usr/bin/python3 /usr/local/bin/middlewared')).toBeInTheDocument());
-		expect(screen.getByText('/mnt/tank/apps')).toBeInTheDocument();
-		expect(screen.getByText('init')).toBeInTheDocument();
+		expect(screen.getByText('/usr/bin/python3 /usr/local/bin/middlewared')).toBeInTheDocument();
 	});
 
 	test('shows the captured comm as a subtitle only when the KB renamed the identity', async () => {
-		// The facts list always carries the comm; the header subtitle is the glance,
-		// so it appears only when the name the user sees is not the captured one.
+		// The page always carries the comm; the header subtitle is the glance, so
+		// it appears only when the name the user sees is not the captured one.
 		const spy = vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
-		render(<IdentityPanel />);
+		show();
 		open();
 		await waitFor(() => expect(screen.getByTestId('identity-comm')).toHaveTextContent('asyncio_loop'));
 
@@ -141,155 +214,43 @@ describe('IdentityPanel', () => {
 		await waitFor(() => expect(screen.queryByTestId('identity-comm')).not.toBeInTheDocument());
 	});
 
-	test('an unrecognised identity still renders its facts', async () => {
-		// The case where the user most needs the raw facts — there is nothing else
-		// to go on.
-		vi.spyOn(api, 'getIdentity').mockResolvedValue(
-			detail({
-				identity: identity({ known_cause: null, process: 'mystery', raw_process: 'mystery' }),
-				program: null,
-			}),
-		);
-		render(<IdentityPanel />);
-		open();
-
-		await waitFor(() => expect(screen.getByText(/Not recognised/)).toBeInTheDocument());
-		expect(screen.getByText('/usr/bin/python3 /usr/local/bin/middlewared')).toBeInTheDocument();
-	});
-
-	describe('the launching unit (#176)', () => {
-		test('is shown as the unit name, with the full cgroup path on hover', async () => {
-			vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
-			render(<IdentityPanel />);
-			open();
-
-			const unit = await screen.findByText('middlewared.service');
-			expect(unit).toHaveAttribute('title', '/system.slice/middlewared.service');
-		});
-
-		test('is shown even when nothing was recognised — that is when it matters most', async () => {
-			// A stranger in a daemon's process tree: the KB deliberately does not
-			// claim it (see the middlewared entry), so the unit is the only lead
-			// the user has. "Unrecognised, but middlewared.service started it" is
-			// a place to look; a bare unknown comm is a dead end.
-			vi.spyOn(api, 'getIdentity').mockResolvedValue(
-				detail({
-					identity: identity({
-						known_cause: null,
-						process: 'ffmpeg',
-						raw_process: 'ffmpeg',
-						command_line: '',
-						cgroup_path: '/system.slice/middlewared.service',
-					}),
-					program: null,
-				}),
-			);
-			render(<IdentityPanel />);
-			open();
-
-			await waitFor(() => expect(screen.getByText(/Not recognised/)).toBeInTheDocument());
-			expect(screen.getByText('middlewared.service')).toBeInTheDocument();
-		});
-
-		test('falls back to the placeholder when the probe could not read it', async () => {
-			// An older probe, or a process gone before /proc could be read. The
-			// field must not render a stray slash or an empty cell.
-			vi.spyOn(api, 'getIdentity').mockResolvedValue(
-				detail({ identity: identity({ cgroup_path: '' }), program: null }),
-			);
-			render(<IdentityPanel />);
-			open();
-
-			await waitFor(() => expect(screen.getByText(/Not recognised/)).toBeInTheDocument());
-			expect(screen.queryByText('middlewared.service')).not.toBeInTheDocument();
-		});
-
-		test('a kernel thread in the root cgroup shows no unit', async () => {
-			// nfsd and friends are kernel threads: they live in the root cgroup,
-			// which is the absence of a unit rather than the name of one.
-			vi.spyOn(api, 'getIdentity').mockResolvedValue(
-				detail({
-					identity: identity({ process: 'nfsd', raw_process: 'nfsd', cgroup_path: '/' }),
-					program: null,
-				}),
-			);
-			render(<IdentityPanel />);
-			open();
-
-			await waitFor(() => expect(screen.getByText(/Not recognised/)).toBeInTheDocument());
-			expect(screen.queryByTitle('/')).not.toBeInTheDocument();
-		});
-	});
-
-	test('a cause the registry no longer defines says so', async () => {
-		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ program: null, stale_cause: 'removed-program' }));
-		render(<IdentityPanel />);
-		open();
-
-		await waitFor(() => expect(screen.getByText(/no longer defines/)).toBeInTheDocument());
-		expect(screen.getByText('removed-program')).toBeInTheDocument();
-	});
-
-	test('an empty audit trail reads as "never changed", not as missing data', async () => {
-		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ audit: [] }));
-		render(<IdentityPanel />);
-		open();
-
-		await waitFor(() => expect(screen.getByText(/same verdict since it was first seen/)).toBeInTheDocument());
-	});
-
-	test('renders the re-attribution trail with its runner-up candidates', async () => {
-		vi.spyOn(api, 'getIdentity').mockResolvedValue(
-			detail({
-				audit: [
-					{
-						at: 1_770_000_500,
-						kb_fingerprint: 'fp2',
-						old_cause: null,
-						new_cause: 'truenas-middlewared',
-						matched_signature: 1,
-						candidates: [
-							{ id: 'truenas-middlewared', specificity: 3 },
-							{ id: 'generic-python', specificity: 1 },
-						],
-						rows_affected: 412,
-						trigger: 'boot',
-					},
-				],
-			}),
-		);
-		render(<IdentityPanel />);
-		open();
-
-		await waitFor(() => expect(screen.getByText('unrecognised')).toBeInTheDocument());
-		expect(screen.getByText(/signature #1/)).toBeInTheDocument();
-		expect(screen.getByText(/412 rows/)).toBeInTheDocument();
-		expect(screen.getByText(/generic-python \(1\)/)).toBeInTheDocument();
-	});
-
-	test('qualifies itself when the click covered several identities', async () => {
-		// A Wake Causes row groups by process *name*, which several identities can
-		// share; presenting one command line as the whole story would mislead.
+	test('a still-running instance says so instead of inventing an end', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
-		render(<IdentityPanel />);
-		open(1, 4);
+		show();
+		openBar(span({ endedAt: null, wokeDisk: true }));
 
-		await waitFor(() => expect(screen.getByTestId('identity-sibling-note')).toBeInTheDocument());
-		expect(screen.getByTestId('identity-sibling-note')).toHaveTextContent('busiest of 4 identities');
+		await waitFor(() => expect(screen.getByText('still running')).toBeInTheDocument());
+		expect(screen.getByTestId('instance-woke')).toBeInTheDocument();
 	});
 
-	test('does not qualify itself for an identity-grained click', async () => {
+	test('a clustered bar says how many instances it covers', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
-		render(<IdentityPanel />);
-		open();
+		show();
+		openBar(span({ count: 3 }));
 
-		await waitFor(() => expect(screen.getByText('TrueNAS middleware')).toBeInTheDocument());
-		expect(screen.queryByTestId('identity-sibling-note')).not.toBeInTheDocument();
+		await waitFor(() => expect(screen.getByText(/THIS BAR · 3 INSTANCES/)).toBeInTheDocument());
+		expect(screen.getByText(/these figures cover all 3/)).toBeInTheDocument();
+	});
+
+	test('a maintenance run is labelled an instance too — it has a page behind it', async () => {
+		show();
+		useStore.getState().openMaintenance({
+			pool: 'tank',
+			operation: 'scrub',
+			startedAt: 1_770_000_000_000,
+			endedAt: 1_770_003_600_000,
+			wokeDisk: false,
+		});
+		await waitFor(() => expect(screen.getByTestId('maintenance-note')).toBeInTheDocument());
+		expect(screen.getByTestId('detail-scope')).toHaveTextContent('INSTANCE');
+		expect(screen.getByTestId('open-cause-page')).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
+		// The name goes to the same place, for a maintenance run as for a process.
+		expect(screen.getByTestId('detail-name-link')).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
 	});
 
 	test('the close control dismisses it', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
-		render(<IdentityPanel />);
+		show();
 		open();
 		await waitFor(() => expect(screen.getByTestId('identity-panel')).toHaveClass('is-open'));
 
@@ -300,7 +261,7 @@ describe('IdentityPanel', () => {
 
 	test('Escape dismisses it', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
-		render(<IdentityPanel />);
+		show();
 		open();
 		await waitFor(() => expect(screen.getByTestId('identity-panel')).toHaveClass('is-open'));
 
@@ -310,7 +271,7 @@ describe('IdentityPanel', () => {
 
 	test('a failed load says so rather than spinning forever', async () => {
 		vi.spyOn(api, 'getIdentity').mockRejectedValue(new Error('offline'));
-		render(<IdentityPanel />);
+		show();
 		open();
 
 		await waitFor(() => expect(screen.getByText(/Could not load this process/)).toBeInTheDocument());
@@ -318,7 +279,7 @@ describe('IdentityPanel', () => {
 
 	test('selecting a different identity refetches', async () => {
 		const spy = vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
-		render(<IdentityPanel />);
+		show();
 		open(1);
 		await waitFor(() => expect(spy).toHaveBeenCalledWith(1));
 
@@ -327,6 +288,8 @@ describe('IdentityPanel', () => {
 		await waitFor(() => expect(spy).toHaveBeenCalledWith(2));
 	});
 
+	// #235: what the KB cannot know — the shares and tasks this machine has
+	// configured against the dataset the process touched.
 	describe('dataset attachments', () => {
 		const attachment = (p: Partial<DatasetAttachment> = {}): DatasetAttachment => ({
 			dataset: 'tank/media',
@@ -342,7 +305,7 @@ describe('IdentityPanel', () => {
 
 		test('names the configured thing, not just the program', async () => {
 			vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ attachments: [attachment()] }));
-			render(<IdentityPanel />);
+			show();
 			open();
 
 			await waitFor(() => expect(screen.getByText('Media')).toBeInTheDocument());
@@ -353,7 +316,7 @@ describe('IdentityPanel', () => {
 
 		test('reads before the knowledge-base recognition', async () => {
 			vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ attachments: [attachment()] }));
-			render(<IdentityPanel />);
+			show();
 			open();
 
 			await waitFor(() => expect(screen.getByText('Media')).toBeInTheDocument());
@@ -365,7 +328,7 @@ describe('IdentityPanel', () => {
 			vi.spyOn(api, 'getIdentity').mockResolvedValue(
 				detail({ attachments: [attachment({ names: ['Films'] }), attachment({ retired_at: 1_770_003_600 })] }),
 			);
-			render(<IdentityPanel />);
+			show();
 			open();
 
 			await waitFor(() => expect(screen.getByText('Films')).toBeInTheDocument());
@@ -379,7 +342,7 @@ describe('IdentityPanel', () => {
 			vi.spyOn(api, 'getIdentity').mockResolvedValue(
 				detail({ attachments: [attachment({ last_seen_at: lastSeen, retired_at: lastSeen + 86_400 })] }),
 			);
-			render(<IdentityPanel />);
+			show();
 			open();
 
 			const label = await screen.findByText(/no longer configured/);
@@ -389,8 +352,8 @@ describe('IdentityPanel', () => {
 		// The ordinary case, so an empty section would be noise on most panels.
 		test('the section is absent when nothing is configured', async () => {
 			vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ attachments: [] }));
-			render(<IdentityPanel />);
-			open();
+			show();
+			openBar();
 
 			await waitFor(() => expect(screen.getByText('TrueNAS middleware')).toBeInTheDocument());
 			expect(screen.queryByText(/CONFIGURED ON THIS SYSTEM/i)).not.toBeInTheDocument();
@@ -401,8 +364,8 @@ describe('IdentityPanel', () => {
 			const d = detail();
 			delete (d as Partial<IdentityDetail>).attachments;
 			vi.spyOn(api, 'getIdentity').mockResolvedValue(d);
-			render(<IdentityPanel />);
-			open();
+			show();
+			openBar();
 
 			await waitFor(() => expect(screen.getByText('TrueNAS middleware')).toBeInTheDocument());
 		});

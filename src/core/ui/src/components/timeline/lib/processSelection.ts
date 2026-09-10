@@ -42,3 +42,42 @@ export function identityFromDatum(datum: unknown): number | null {
 	if (!bar || isMaintenanceBar(bar)) return null;
 	return (bar as TimelineProcessEvent).identityId ?? null;
 }
+
+// What a click on a process bar knows about the run itself: every figure is on
+// the bar already, so the panel needs no round trip.
+export interface SessionSpan {
+	/** Sessions folded into the bar: 1 for a plain one, more for a cluster. */
+	count: number;
+	startedAt: number;
+	/** null = at least one session in the bar is still open. */
+	endedAt: number | null;
+	activeSeconds: number;
+	readCount: number;
+	writeCount: number;
+	wokeDisk: boolean;
+	pool: string;
+	/** Null when a cluster spans datasets — there is no one answer to give. */
+	dataset: string | null;
+}
+
+// Null wherever identityFromDatum is: a bar that opens no panel has no run to
+// show.
+export function sessionFromDatum(datum: unknown): SessionSpan | null {
+	if (identityFromDatum(datum) === null) return null;
+	const bars = (Array.isArray(datum) ? datum : [datum]) as TimelineBar[];
+	const sessions = bars.filter((b): b is TimelineProcessEvent => !isMaintenanceBar(b));
+	if (sessions.length === 0) return null;
+
+	const datasets = new Set(sessions.map(s => s.dataset));
+	return {
+		count: sessions.length,
+		startedAt: Math.min(...sessions.map(s => s.startedAt)),
+		endedAt: sessions.some(s => s.endedAt === null) ? null : Math.max(...sessions.map(s => s.endedAt as number)),
+		activeSeconds: sessions.reduce((n, s) => n + s.activeSeconds, 0),
+		readCount: sessions.reduce((n, s) => n + s.readCount, 0),
+		writeCount: sessions.reduce((n, s) => n + s.writeCount, 0),
+		wokeDisk: sessions.some(s => !!s.wokeDisk),
+		pool: sessions[0].pool,
+		dataset: datasets.size === 1 ? sessions[0].dataset : null,
+	};
+}
