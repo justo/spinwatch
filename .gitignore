@@ -38,6 +38,10 @@ captures/
 # unanchored `capture/` would also ignore src/core/server/src/capture/.
 /capture/
 tools/replace-capture/run-*/
+# Sampler output is raw on purpose (tools/samplers/README.md) — real serials,
+# pool names and hostnames — so it is downloaded and read, never committed.
+tools/samplers/output/
+*-sampler-output.txt
 
 
 # SQLite databases

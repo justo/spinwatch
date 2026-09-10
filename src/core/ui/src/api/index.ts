@@ -13,6 +13,8 @@ import type {
 	CauseDetail,
 	CauseSource,
 	IdentityDetail,
+	Sampler,
+	SamplerRun,
 	IdentityInstance,
 	KbDigest,
 	KbProgram,
@@ -180,6 +182,10 @@ export const api = {
 		request<CauseDetail>(`/api/causes/${source}/${encodeURIComponent(name)}`),
 	getIdentityInstances: (id: number, limit?: number) =>
 		request<IdentityInstance[]>(`/api/identities/${id}/instances${limit ? `?limit=${limit}` : ''}`),
+	// Rejects with a 404 when the probe has samplers disabled — the caller reads
+	// that as "the feature is off", not as a failure.
+	getSamplers: () => request<Sampler[]>('/api/samplers'),
+	runSampler: (id: string) => request<SamplerRun>(`/api/samplers/${encodeURIComponent(id)}/run`, { method: 'POST' }),
 	getStats: () => request<Stats>('/api/stats'),
 	getWakeCauses: (range: string) => request<WakeCause[]>(`/api/stats/causes?range=${range}`),
 	getDaemonStatus: () => request<DaemonStatus>('/api/daemon'),

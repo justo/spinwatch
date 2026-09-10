@@ -21,6 +21,10 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
+// samplersEnabled reads the live-validation gate (#271). Exactly "1" — not
+// "true", not any non-empty value — so a stray export cannot open it.
+func samplersEnabled() bool { return os.Getenv("SPINWATCH_SAMPLERS") == "1" }
+
 func bufferCapacity() int {
 	if raw := os.Getenv("EVENT_BUFFER_CAPACITY"); raw != "" {
 		if capacity, err := strconv.Atoi(raw); err == nil && capacity > 0 {

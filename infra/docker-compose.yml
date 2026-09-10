@@ -23,6 +23,12 @@ services:
     privileged: true
     device_cgroup_rules:
       - 'b *:* rwm'
+    # environment:
+      # Live-validation samplers (#271) — a page under Dev listing read-only
+      # scripts that answer "is what we assumed about this NAS actually true?".
+      # Unset, the probe registers no route for them and the page does not
+      # exist. Exactly "1" turns it on; restart the probe after changing it.
+      # SPINWATCH_SAMPLERS: "1"
     volumes:
       - /mnt:/mnt:ro
       - /dev:/dev

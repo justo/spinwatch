@@ -3,8 +3,19 @@ import { useDaemonStatus } from '../hooks/useDaemonStatus';
 import { useSystemInfo } from '../hooks/useSystemInfo';
 import { useAuth } from '../hooks/useAuth';
 import { useCapture } from '../hooks/useCapture';
+import { useSamplers } from '../hooks/useSamplers';
 
-type IconName = 'dashboard' | 'drives' | 'timeline' | 'events' | 'settings' | 'system' | 'logs' | 'debug' | 'capture';
+type IconName =
+	| 'dashboard'
+	| 'drives'
+	| 'timeline'
+	| 'events'
+	| 'settings'
+	| 'system'
+	| 'logs'
+	| 'debug'
+	| 'capture'
+	| 'sampler';
 
 interface NavEntry {
 	to: string;
@@ -42,6 +53,10 @@ const PROBE_NAV: NavEntry[] = [{ to: '/probe/logs', label: 'Logs', icon: 'logs' 
 const CAPTURE_NAV: NavEntry = { to: '/capture', label: 'Capture', icon: 'capture' };
 
 const DEBUG_NAV: NavEntry[] = [{ to: '/debug', label: 'Debug', icon: 'debug' }];
+
+// Present only where the probe runs with SPINWATCH_SAMPLERS=1 (#271); the list
+// endpoint 404s otherwise and the hook reports null.
+const SAMPLERS_NAV: NavEntry = { to: '/samplers', label: 'Samplers', icon: 'sampler' };
 
 function NavIcon({ name }: { name: IconName }) {
 	return (
@@ -98,6 +113,14 @@ function NavIcon({ name }: { name: IconName }) {
 					<circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none" />
 				</>
 			)}
+			{/* A flask: this is the surface for running an experiment against the host. */}
+			{name === 'sampler' && (
+				<>
+					<path d="M9 3v6L4 19a1.5 1.5 0 0 0 1.3 2h13.4A1.5 1.5 0 0 0 20 19l-5-10V3" />
+					<line x1="8" y1="3" x2="16" y2="3" />
+					<line x1="6.5" y1="14" x2="17.5" y2="14" />
+				</>
+			)}
 			{name === 'debug' && (
 				<>
 					<ellipse cx="12" cy="5" rx="9" ry="3" />
@@ -131,6 +154,7 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 	const { status: authStatus, logout } = useAuth();
 	// Polled slowly here: the sidebar only needs to know whether the entry exists.
 	const capture = useCapture(60_000);
+	const { samplers } = useSamplers();
 	const showSignOut = authStatus?.authenticated ?? false;
 
 	return (
@@ -161,6 +185,7 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 				{DEBUG_NAV.map(item => (
 					<NavItem key={item.to} {...item} onNavigate={onNavigate} />
 				))}
+				{samplers !== null && <NavItem {...SAMPLERS_NAV} onNavigate={onNavigate} />}
 			</nav>
 
 			<div className="sw-sidebar-foot">

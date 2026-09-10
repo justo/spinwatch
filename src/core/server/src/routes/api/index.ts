@@ -19,6 +19,7 @@ import { streamRoutes } from './stream';
 import { alertsRoutes } from './alerts';
 import { knowledgeRoutes } from './knowledge';
 import { causesRoutes } from './causes';
+import { samplersRoutes } from './samplers';
 import { identitiesRoutes } from './identities';
 import { maintenanceRoutes } from './maintenance';
 import { platformRoutes } from './platform';
@@ -60,6 +61,7 @@ export function apiRoutes(
 	app.route('/', causesRoutes(db));
 	app.route('/', maintenanceRoutes(db, onDatabaseReplaced));
 	app.route('/', platformRoutes(db, probe));
+	app.route('/', samplersRoutes(probe));
 	app.route('/', captureRoutes());
 
 	return app;

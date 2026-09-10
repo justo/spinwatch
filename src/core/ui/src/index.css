@@ -1632,6 +1632,29 @@ a:focus-visible {
 	gap: 8px;
 	margin-top: 16px;
 }
+/* Command output, not prose: wide enough for the fixed-width tables openSeaChest
+ * and zpool print, and scrolled in both axes rather than wrapped. */
+.sw-modal--wide {
+	width: min(900px, calc(100vw - 32px));
+}
+.sw-modal__output {
+	font-family: var(--font-mono);
+	font-size: 11px;
+	line-height: 1.55;
+	color: var(--fg-1);
+	background: var(--ink-0, var(--ink-2));
+	border: 1px solid var(--ink-4);
+	border-radius: var(--r-sm);
+	padding: 10px 12px;
+	margin: 10px 0 8px;
+	max-height: min(56vh, 520px);
+	overflow: auto;
+	white-space: pre;
+	tab-size: 4;
+}
+.sw-set-help--alert {
+	color: var(--alert);
+}
 
 .sw-toggle {
 	position: relative;

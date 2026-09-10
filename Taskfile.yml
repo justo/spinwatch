@@ -20,6 +20,11 @@ tasks:
     desc: Lint all services
     deps: [probe:lint, ui:lint]
 
+  validation:
+    desc: Check UNVALIDATED markers and samplers name open issues (#271)
+    cmds:
+      - bash scripts/check-validation-markers.sh
+
   fmt:
     desc: Format the src/core workspace with Biome
     dir: src/core

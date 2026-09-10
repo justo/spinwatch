@@ -63,6 +63,12 @@ type Config struct {
 	// Rotational defaults to isRotational; injectable for tests.
 	Rotational func(string) bool
 
+	// SamplersEnabled gates the live-validation routes (#271) at registration
+	// time rather than per request: off, the mux has no such pattern at all.
+	// SamplerRoot defaults to DefaultSamplerRoot.
+	SamplersEnabled bool
+	SamplerRoot     string
+
 	// APIKey empty disables authentication on the TCP port; DebugPort empty
 	// disables the TCP port entirely.
 	APIKey    string
@@ -94,6 +100,8 @@ type Server struct {
 	poolNamesFn   func() []string
 	poolStatusFn  func(pool string) (zfs.PoolStatus, error)
 	rotationalFn  func(string) bool
+	samplersOn    bool
+	samplerRoot   string
 	apiKey        string
 	debugPort     string
 	logLevel      *slog.LevelVar
@@ -115,6 +123,10 @@ func New(cfg Config) *Server {
 	if rotational == nil {
 		rotational = isRotational
 	}
+	samplerRoot := cfg.SamplerRoot
+	if samplerRoot == "" {
+		samplerRoot = DefaultSamplerRoot
+	}
 	return &Server{
 		buf:           cfg.Buffer,
 		watchPathsFn:  cfg.WatchPaths,
@@ -130,6 +142,8 @@ func New(cfg Config) *Server {
 		poolNamesFn:   cfg.PoolNames,
 		poolStatusFn:  cfg.PoolStatus,
 		rotationalFn:  rotational,
+		samplersOn:    cfg.SamplersEnabled,
+		samplerRoot:   samplerRoot,
 		apiKey:        cfg.APIKey,
 		debugPort:     cfg.DebugPort,
 		logLevel:      cfg.LogLevel,
@@ -199,6 +213,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /info", s.handleInfo)
 	mux.HandleFunc("GET /metrics", s.handleMetrics)
 	mux.HandleFunc("GET /diagnostics", s.handleDiagnostics)
+	// Never behind s.gated: a preflight failure is a reason to want these, and
+	// never registered at all when the gate is off (#271).
+	if s.samplersOn {
+		mux.HandleFunc("GET /samplers", s.handleSamplersList)
+		mux.HandleFunc("POST /samplers/{id}/run", s.handleSamplerRun)
+	}
 	return mux
 }
 

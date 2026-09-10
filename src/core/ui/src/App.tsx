@@ -22,6 +22,7 @@ import Debug from './pages/Debug';
 import Logs from './pages/Logs';
 import Capture from './pages/Capture';
 import ProcessDetail from './pages/ProcessDetail';
+import Samplers from './pages/Samplers';
 import { ProbeDiagnostics, ProbeDiagnosticsBanner, useProbeCompat } from './components/ProbeDiagnostics';
 import { PlatformExpiryBanner } from './components/PlatformExpiryBanner';
 import type { PlatformStatus } from './api';
@@ -145,6 +146,8 @@ function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
 								<Route path="/events" element={<Events />} />
 								<Route path="/processes/:id" element={<ProcessDetail />} />
 								<Route path="/debug" element={<Debug />} />
+								{/* Renders "not found" unless the probe has samplers enabled (#271). */}
+								<Route path="/samplers" element={<Samplers />} />
 								{Preview && (
 									<Route
 										path="/preview"

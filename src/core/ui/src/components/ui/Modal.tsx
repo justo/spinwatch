@@ -8,6 +8,12 @@ type Props = {
 	// database card's three operations are the reason this exists.
 	danger?: boolean;
 	confirmLabel: string;
+	// Defaults to "Cancel". A dialog that only shows something reads better with
+	// "Close" beside a confirm that is an action rather than an assent.
+	cancelLabel?: string;
+	// Widens the surface for content that is read rather than agreed to — the
+	// sampler output is command output, unreadable at the confirm width.
+	wide?: boolean;
 	// Blocks confirmation while a prerequisite is unmet (e.g. no file chosen).
 	confirmDisabled?: boolean;
 	// Set while the operation is running: the modal stays open, both buttons
@@ -28,7 +34,9 @@ export function Modal({
 	title,
 	danger,
 	confirmLabel,
+	cancelLabel,
 	confirmDisabled,
+	wide,
 	busy,
 	busyLabel,
 	onConfirm,
@@ -59,7 +67,7 @@ export function Modal({
 	return (
 		<dialog
 			ref={ref}
-			className={'sw-modal' + (danger ? ' sw-modal--danger' : '')}
+			className={'sw-modal' + (danger ? ' sw-modal--danger' : '') + (wide ? ' sw-modal--wide' : '')}
 			onCancel={onDialogCancel}
 			aria-labelledby="sw-modal-title"
 		>
@@ -69,7 +77,7 @@ export function Modal({
 			<div className="sw-modal__body">{children}</div>
 			<div className="sw-modal__actions">
 				<Button variant="ghost" onClick={onCancel} disabled={busy}>
-					Cancel
+					{cancelLabel ?? 'Cancel'}
 				</Button>
 				<Button
 					variant="primary"

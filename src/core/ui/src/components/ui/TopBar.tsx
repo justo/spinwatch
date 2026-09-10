@@ -15,6 +15,7 @@ const SCREENS: Record<string, ScreenMeta> = {
 	'/probe/logs': { title: 'Probe · Logs', subtitle: 'Live probe log' },
 	'/events': { title: 'Events', subtitle: 'Wake events' },
 	'/debug': { title: 'Debug', subtitle: 'Raw inspector' },
+	'/samplers': { title: 'Samplers', subtitle: 'Live validation against this NAS' },
 };
 
 // A detail route carries an id, which the exact map cannot hold — and which

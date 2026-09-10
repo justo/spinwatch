@@ -566,3 +566,21 @@ export type CaptureRun = {
 };
 
 export type CaptureStatus = { configured: boolean; dir: string | null; run: CaptureRun | null };
+
+// A live-validation sampler (#271) — a script that runs on the NAS to find out
+// whether something we assumed is true there. Present only when the probe was
+// started with SPINWATCH_SAMPLERS=1; the endpoint 404s otherwise.
+export type Sampler = {
+	id: string;
+	group: 'pending' | 'kept';
+	title: string;
+	issue: number;
+	wakes_drives: boolean;
+	why: string;
+};
+
+export type SamplerRun = Sampler & {
+	output: string;
+	error?: string;
+	duration_ms: number;
+};

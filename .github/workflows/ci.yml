@@ -49,6 +49,20 @@ jobs:
       - name: Test
         run: task probe:test
 
+  validation:
+    name: validation markers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Holds the live-validation loop together (#271): an UNVALIDATED marker or
+      # a sampler naming a closed issue means somebody validated the claim and
+      # left the scaffolding behind. Needs only the default read token.
+      - name: Check markers and samplers
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/check-validation-markers.sh
+
   core:
     name: core (server / ui / hdddb)
     runs-on: ubuntu-latest

@@ -25,12 +25,15 @@ FROM --platform=linux/amd64 alpine:edge
 # (power_mode.name) which is newer than TrueNAS ships. libgcc/libstdc++ are
 # smartctl's runtime deps.
 #
-# bash is here for the replacement-capture script only (TEMPORARY, see
-# tools/replace-capture/README.md) — busybox ash does not do arrays or [[ ]].
+# bash is here for capture.sh and the sampler scripts (tools/samplers/) —
+# busybox ash does not do arrays or [[ ]].
 RUN apk add --no-cache libgcc libstdc++ util-linux bash
 COPY --from=smctl-builder /usr/sbin/smartctl /usr/local/bin/smartctl
 COPY --from=builder /probe /usr/local/bin/probe
 COPY tools/replace-capture/capture.sh /usr/local/bin/capture.sh
+# Inert without SPINWATCH_SAMPLERS=1: the probe registers no route that can
+# reach them (#271).
+COPY tools/samplers/ /usr/local/share/spinwatch/samplers/
 COPY src/probe/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/capture.sh /usr/local/bin/entrypoint.sh
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

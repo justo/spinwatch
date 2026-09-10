@@ -283,6 +283,21 @@ export type ProbeClientOptions =
 // Carries the status so a caller can tell a probe that has no such route from
 // one that could not answer right now — the two mean different things to a
 // rule that retires stored state by absence (#235).
+export type ProbeSampler = {
+	id: string;
+	group: 'pending' | 'kept';
+	title: string;
+	issue: number;
+	wakes_drives: boolean;
+	why: string;
+};
+
+export type ProbeSamplerRun = ProbeSampler & {
+	output: string;
+	error?: string;
+	duration_ms: number;
+};
+
 export class ProbeHttpError extends Error {
 	constructor(
 		message: string,
@@ -312,6 +327,19 @@ export class ProbeClient {
 
 	async drives(signal?: AbortSignal): Promise<Drive[]> {
 		return this.getList<Drive>('/drives', undefined, signal);
+	}
+
+	// Live-validation samplers (#271). Both throw ProbeHttpError(404) when the
+	// probe was started without SPINWATCH_SAMPLERS=1 — the routes are not
+	// registered at all there, so 404 is the disabled signal rather than an
+	// error to report.
+	async samplers(signal?: AbortSignal): Promise<ProbeSampler[]> {
+		return this.getList<ProbeSampler>('/samplers', undefined, signal);
+	}
+
+	async runSampler(id: string, signal?: AbortSignal): Promise<ProbeSamplerRun> {
+		const resp = await this.request(`/samplers/${encodeURIComponent(id)}/run`, { method: 'POST', signal });
+		return (await resp.json()) as ProbeSamplerRun;
 	}
 
 	// Pool health as zpool reports it (ONLINE, DEGRADED, …). Pools whose status
