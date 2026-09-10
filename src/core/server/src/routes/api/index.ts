@@ -61,7 +61,7 @@ export function apiRoutes(
 	app.route('/', causesRoutes(db));
 	app.route('/', maintenanceRoutes(db, onDatabaseReplaced));
 	app.route('/', platformRoutes(db, probe));
-	app.route('/', samplersRoutes(probe));
+	app.route('/', samplersRoutes());
 	app.route('/', captureRoutes());
 
 	return app;

@@ -2,6 +2,7 @@ version: '3'
 
 includes:
   probe:  ./src/probe/Taskfile.yml
+  devtools: ./src/devtools/Taskfile.yml
   server: ./src/core/server/Taskfile.yml
   ui:     ./src/core/ui/Taskfile.yml
   hdddb:  ./src/core/hdddb/Taskfile.yml
@@ -10,15 +11,15 @@ includes:
 tasks:
   build:
     desc: Build all services
-    deps: [probe:build, hdddb:build, server:build, ui:build]
+    deps: [probe:build, devtools:build, hdddb:build, server:build, ui:build]
 
   test:
     desc: Test all services
-    deps: [probe:test, hdddb:test, server:test, ui:test]
+    deps: [probe:test, devtools:test, hdddb:test, server:test, ui:test]
 
   lint:
     desc: Lint all services
-    deps: [probe:lint, ui:lint]
+    deps: [probe:lint, devtools:lint, ui:lint]
 
   validation:
     desc: Check UNVALIDATED markers and samplers name open issues (#271)

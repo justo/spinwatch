@@ -13,6 +13,18 @@ COPY src/probe/ .
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     go build -trimpath -ldflags="-s -w" -o /probe ./cmd
 
+# spinwatch-devtools (#271) is its own Go module and its own binary. It ships
+# here so one image serves both, but nothing starts it: the probe's ENTRYPOINT
+# never references it, and infra/docker-compose.devtools.yml overrides the
+# entrypoint on a second service to run it.
+FROM --platform=linux/amd64 golang:alpine AS devtools-builder
+WORKDIR /build
+COPY src/devtools/go.mod ./
+RUN go mod download
+COPY src/devtools/ .
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+    go build -trimpath -ldflags="-s -w" -o /devtools ./cmd
+
 FROM --platform=linux/amd64 alpine:edge
 # util-linux provides nsenter — the bridge to host binaries. zfs/zpool/hdparm/
 # journalctl are NOT installed, and are run as the HOST's binaries via
@@ -31,8 +43,7 @@ RUN apk add --no-cache libgcc libstdc++ util-linux bash
 COPY --from=smctl-builder /usr/sbin/smartctl /usr/local/bin/smartctl
 COPY --from=builder /probe /usr/local/bin/probe
 COPY tools/replace-capture/capture.sh /usr/local/bin/capture.sh
-# Inert without SPINWATCH_SAMPLERS=1: the probe registers no route that can
-# reach them (#271).
+COPY --from=devtools-builder /devtools /usr/local/bin/spinwatch-devtools
 COPY tools/samplers/ /usr/local/share/spinwatch/samplers/
 COPY src/probe/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/capture.sh /usr/local/bin/entrypoint.sh

@@ -1,0 +1,39 @@
+# Developer overlay — live-validation samplers (#271). NOT part of the normal
+# stack; layer it on deliberately:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.devtools.yml up -d
+#
+# Adding this puts a root-capable command runner on the box. It runs the
+# read-only scripts in tools/samplers/ against the host and hands their raw
+# output to the browser, so that anyone who can reach core's UI (behind the
+# mandatory admin login) can run them. Deploy it while you are validating
+# something and take it away afterwards.
+#
+# There is no feature flag. The gate is this file: no devtools service means no
+# socket, which means core's /api/samplers 404s and the page does not exist.
+
+services:
+  devtools:
+    # The probe's image — spinwatch-devtools is a second binary inside it, built
+    # from its own Go module and never started by the probe's entrypoint.
+    image: ghcr.io/justo/spinwatch/probe:${SPINWATCH_TAG:-latest}
+    pull_policy: always
+    entrypoint: ["/usr/local/bin/spinwatch-devtools"]
+    restart: unless-stopped
+    # Same privileges as the probe, because it reaches host binaries the same
+    # way — nsenter into PID 1. Deliberately narrower than the probe elsewhere:
+    # no /mnt, no docker socket, no logs volume, no cgroup:host.
+    privileged: true
+    pid: host
+    device_cgroup_rules:
+      - 'b *:* rwm'
+      - 'c *:* rw'
+    volumes:
+      - /dev:/dev
+      - spinwatch-sockets:/run/spinwatch
+    environment:
+      SOCKET_PATH: /run/spinwatch/devtools.sock
+
+  core:
+    environment:
+      SAMPLER_SOCKET: /run/spinwatch/devtools.sock

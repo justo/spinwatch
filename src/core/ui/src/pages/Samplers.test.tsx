@@ -27,10 +27,10 @@ beforeEach(() => {
 });
 
 describe('Samplers page', () => {
-	// The probe 404s when SPINWATCH_SAMPLERS is unset, which reaches the page as
-	// a rejection. It must read as "no such page", never as a broken feature or
-	// an invitation to enable it.
-	it('renders not-found when the probe has samplers disabled', async () => {
+	// With no devtools service deployed the endpoint 404s, which reaches the page
+	// as a rejection. It must read as "no such page", never as a broken feature
+	// or an invitation to enable it.
+	it('renders not-found when the devtools service is absent', async () => {
 		getSamplers.mockRejectedValue(new Error('404'));
 
 		render(<Samplers />);

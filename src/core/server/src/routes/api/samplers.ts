@@ -1,44 +1,61 @@
 import { Hono } from 'hono';
-import { ProbeHttpError, type ProbeClient } from '../../poller/probe-client';
 
-// Live-validation samplers (#271) — a thin proxy to the probe, the only half
-// with host access. Core holds no gate and caches nothing: the probe registers
-// these routes only under SPINWATCH_SAMPLERS=1, so its 404 *is* the disabled
-// state, and a cached "enabled" here could offer a button the probe refuses.
+// Live-validation samplers (#271) — a thin proxy to `spinwatch-devtools`. The
+// gate is that service's existence, not a flag: no service, no SAMPLER_SOCKET,
+// so these 404 and the UI omits the page.
 
-const DISABLED = { error: 'samplers are not enabled on the probe' } as const;
+const DISABLED = { error: 'the devtools service is not deployed' } as const;
 
-// A probe 404 means "not enabled"; anything else is a real fault worth showing.
-function relay(e: unknown): { body: object; status: 404 | 502 } {
-	if (e instanceof ProbeHttpError && e.status === 404) return { body: DISABLED, status: 404 };
-	return { body: { error: e instanceof Error ? e.message : String(e) }, status: 502 };
+export type Sampler = {
+	id: string;
+	group: 'pending' | 'kept';
+	title: string;
+	issue: number;
+	wakes_drives: boolean;
+	why: string;
+};
+
+export type SamplerRun = Sampler & { output: string; error?: string; duration_ms: number };
+
+// Read per request rather than captured at startup: the socket appears when the
+// operator deploys the service, and core must not need a restart to notice.
+function socketPath(): string | null {
+	return process.env.SAMPLER_SOCKET || null;
 }
 
-export function samplersRoutes(probe: ProbeClient | null | undefined) {
+async function call(path: string, method: 'GET' | 'POST'): Promise<Response> {
+	const socket = socketPath();
+	if (!socket) throw new Error('no socket');
+	// A sampler may walk every drive, so the budget is far longer than the poll
+	// loop's — this is never on the wake path.
+	return fetch(`http://localhost${path}`, { method, unix: socket, signal: AbortSignal.timeout(180_000) });
+}
+
+export function samplersRoutes() {
 	const app = new Hono();
 
 	app.get('/samplers', async c => {
-		if (!probe) return c.json(DISABLED, 404);
+		if (!socketPath()) return c.json(DISABLED, 404);
 		try {
-			return c.json(await probe.samplers());
+			const resp = await call('/samplers', 'GET');
+			if (!resp.ok) return c.json(DISABLED, 404);
+			return c.json((await resp.json()) as Sampler[]);
 		} catch (e) {
-			const { body, status } = relay(e);
-			return c.json(body, status);
+			return c.json({ error: e instanceof Error ? e.message : String(e) }, 502);
 		}
 	});
 
-	// The id passes through untouched: the probe checks it against its own
+	// The id passes through untouched: devtools checks it against its own
 	// baked-in registry, and a copy here would be a second source of truth.
 	app.post('/samplers/:id/run', async c => {
-		if (!probe) return c.json(DISABLED, 404);
+		if (!socketPath()) return c.json(DISABLED, 404);
 		try {
-			return c.json(await probe.runSampler(c.req.param('id')));
+			const resp = await call(`/samplers/${encodeURIComponent(c.req.param('id'))}/run`, 'POST');
+			if (resp.status === 400 || resp.status === 404) return c.json({ error: 'no such sampler' }, resp.status);
+			if (!resp.ok) return c.json({ error: `devtools returned ${resp.status}` }, 502);
+			return c.json((await resp.json()) as SamplerRun);
 		} catch (e) {
-			if (e instanceof ProbeHttpError && (e.status === 400 || e.status === 404)) {
-				return c.json({ error: 'no such sampler' }, e.status);
-			}
-			const { body, status } = relay(e);
-			return c.json(body, status);
+			return c.json({ error: e instanceof Error ? e.message : String(e) }, 502);
 		}
 	});
 

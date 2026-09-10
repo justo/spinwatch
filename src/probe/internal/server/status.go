@@ -53,8 +53,6 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		"mount_table":       mountTable,
 		"monitored_devices": devices,
 		"placement":         facts,
-		// So the UI can omit the page rather than discover it by 404 (#271).
-		"samplers_enabled": s.samplersOn,
 	}
 	// Verdicts only. /diagnostics carries the platform's last_error, which can
 	// name the host, and preflight's check detail. "warn" is what tells a

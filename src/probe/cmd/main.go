@@ -136,11 +136,8 @@ func main() {
 		PoolStatus: zfs.PoolStatusFor,
 		APIKey:     os.Getenv("API_KEY"),
 		DebugPort:  os.Getenv("DEBUG_PORT"),
-		// Opt-in only, and only ever from the environment: nothing in the API
-		// can turn the sampler routes on (#271).
-		SamplersEnabled: samplersEnabled(),
-		LogLevel:        logLevel,
-		Log:             log,
+		LogLevel:   logLevel,
+		Log:        log,
 	})
 	srv.SetPreflight(report)
 	srv.SetPlacement(placements.Facts)

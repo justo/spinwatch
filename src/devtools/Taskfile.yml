@@ -1,0 +1,20 @@
+version: '3'
+
+tasks:
+  build:
+    desc: Build the devtools binary
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - go build -o /dev/null ./cmd
+
+  test:
+    desc: Run devtools tests
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - go test ./...
+
+  lint:
+    desc: Run go vet
+    dir: '{{.TASKFILE_DIR}}'
+    cmds:
+      - go vet ./...

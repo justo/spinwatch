@@ -1,6 +1,5 @@
 // Package samplers reads the baked-in live-validation scripts (#271). Running
-// one is internal/hostcmd's job — os/exec is confined there. See the
-// internal/samplers row in src/probe/CLAUDE.md.
+// one is internal/run's job. See src/devtools/CLAUDE.md.
 package samplers
 
 import (
@@ -22,8 +21,8 @@ const (
 	Kept    = "kept"
 )
 
-// idPattern is what a request may name. Kept deliberately narrow: the id is the
-// only request-supplied value that reaches the filesystem, and hostcmd composes
+// idPattern is what a request may name. Deliberately narrow: the id is the only
+// request-supplied value that reaches the filesystem, and internal/run composes
 // the path from it rather than accepting one.
 var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 

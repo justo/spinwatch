@@ -98,9 +98,9 @@ export default function Samplers() {
 
 	if (loading) return <div className="loading">Loading samplers…</div>;
 
-	// The probe owns the gate and a 404 arrives here as null. Nothing on this
-	// page explains how to turn it on — it is not a prompt to enable script
-	// execution on a storage box.
+	// The devtools service is the gate and its absence arrives here as null.
+	// Nothing explains how to turn it on — this is not a prompt to put a
+	// root-capable command runner on a storage box.
 	if (samplers === null) return <div className="loading">Not found.</div>;
 
 	return (

@@ -49,6 +49,21 @@ jobs:
       - name: Test
         run: task probe:test
 
+      # devtools is its own module in the same image (#271) — same gates, so it
+      # cannot rot unnoticed until the day somebody needs a sampler.
+      - name: gofmt (devtools)
+        working-directory: src/devtools
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "These files are not gofmt-clean:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet, build and test devtools
+        run: task devtools:lint devtools:build devtools:test
+
   validation:
     name: validation markers
     runs-on: ubuntu-latest

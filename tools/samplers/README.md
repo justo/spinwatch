@@ -15,8 +15,8 @@ prove that a parser agrees with its own author.
    `// UNVALIDATED(#N): …` and issue **#N** gets the `needs:live-validation`
    label. `.github/workflows/ci.yml` fails if either half is missing.
 2. A sampler for #N goes in `pending/`. It ships in the probe image.
-3. On the NAS, with `SPINWATCH_SAMPLERS=1` set on the probe, the **Samplers**
-   page lists it. Run it, read the output, download it.
+3. On the NAS, with the devtools service deployed, the **Samplers** page lists
+   it. Run it, read the output, download it.
 4. Hand the raw file to whoever is fixing the parser. It is **not** committed —
    see "Raw, not scrubbed" below.
 5. The fixture derived from it goes in `src/probe/test/hostsim/testdata/`, the
@@ -46,9 +46,9 @@ silently vanishes is indistinguishable from one nobody wrote.
 - **Read-only, always.** A sampler that would change a setting is not a sampler;
   it is a manual procedure documented on its issue. This is what makes shipping
   them in the published image defensible rather than merely gated.
-- **POSIX-ish bash.** `bash` is in the probe image; `nsenter --target 1 --mount`
-  is how you reach host binaries, exactly as `tools/replace-capture/capture.sh`
-  does it.
+- **Bash is fine.** It is in the image, and `nsenter --target 1 --mount` is how
+  you reach host binaries, exactly as `tools/replace-capture/capture.sh` does.
+  Full shell: parse one command's output and feed the next if you need to.
 - **Print raw.** Do not reformat, sort or filter the output. Column layout is
   frequently the thing under test.
 
@@ -71,14 +71,24 @@ opposite requirement.
 
 ## Enabling
 
-Off by default, everywhere. Set on the **probe** service:
+Off by default, everywhere, and there is **no feature flag**. These scripts are
+run by `spinwatch-devtools`, a separate binary in the probe image that the
+probe's entrypoint never starts. It runs only as its own compose service:
 
-```yaml
-environment:
-  SPINWATCH_SAMPLERS: "1"
+```bash
+docker compose -f docker-compose.yml -f docker-compose.devtools.yml up -d
 ```
 
-Exactly `1`. With it unset the probe never registers `/samplers`, so there is no
-route to reach, core's proxy 404s, and the UI omits both the page and its nav
-entry. Turning it on is an app-config edit plus a restart — deliberately not a
-toggle in Settings.
+With that service absent there is no socket, so core's `/api/samplers` 404s and
+the UI omits the page and its nav entry. The gate is the service's existence —
+not a variable, which is why nothing can turn this on by accident and why there
+is no second gate to disagree with the first.
+
+**Adding it puts a root-capable command runner on the box.** It is as privileged
+as the probe while running. Deploy it while you are validating something and
+take it away afterwards.
+
+Why it is not simply part of the probe: the probe's `hostcmd/commands.go` is the
+complete list of what that privileged container can execute, enforced by an
+import boundary test. A script runner there would have kept the letter of the
+rule and destroyed the property. See `src/devtools/CLAUDE.md`.

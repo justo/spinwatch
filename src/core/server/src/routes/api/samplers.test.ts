@@ -1,30 +1,26 @@
 import { describe, test, expect, afterEach } from 'bun:test';
 import { Hono } from 'hono';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { samplersRoutes } from './samplers';
-import { ProbeClient } from '../../poller/probe-client';
+
+// Against a real Unix socket rather than a mocked fetch: the whole point of the
+// design is that the gate is a socket that does or does not exist (#271), and a
+// mock cannot express that.
 
 let server: ReturnType<typeof Bun.serve> | null = null;
+let dir: string | null = null;
+const saved = process.env.SAMPLER_SOCKET;
 
 afterEach(() => {
 	server?.stop(true);
 	server = null;
+	if (dir) rmSync(dir, { recursive: true, force: true });
+	dir = null;
+	if (saved === undefined) delete process.env.SAMPLER_SOCKET;
+	else process.env.SAMPLER_SOCKET = saved;
 });
-
-function probeServing(handler: (path: string, method: string) => Response) {
-	const seen: string[] = [];
-	server = Bun.serve({
-		port: 0,
-		fetch(req) {
-			const url = new URL(req.url);
-			seen.push(`${req.method} ${url.pathname}`);
-			return handler(url.pathname, req.method);
-		},
-	});
-	return { probe: new ProbeClient({ tcpUrl: `http://localhost:${server.port}` }), seen };
-}
-
-const json = (body: unknown, status = 200) =>
-	new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 const SAMPLER = {
 	id: 'epc-timers',
@@ -35,41 +31,61 @@ const SAMPLER = {
 	why: 'the parser has never seen real output',
 };
 
-function app(probe: ProbeClient | null) {
-	return new Hono().route('/', samplersRoutes(probe));
+const json = (body: unknown, status = 200) =>
+	new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+// Stands in for the devtools container listening on the shared volume.
+function devtoolsServing(handler: (path: string, method: string) => Response) {
+	dir = mkdtempSync(join(tmpdir(), 'sw-devtools-'));
+	const socket = join(dir, 'devtools.sock');
+	const seen: string[] = [];
+	server = Bun.serve({
+		unix: socket,
+		fetch(req) {
+			const url = new URL(req.url);
+			seen.push(`${req.method} ${url.pathname}`);
+			return handler(url.pathname, req.method);
+		},
+	});
+	process.env.SAMPLER_SOCKET = socket;
+	return seen;
 }
 
-describe('samplers proxy', () => {
-	test('lists what the probe reports', async () => {
-		const { probe } = probeServing(() => json([SAMPLER]));
+const app = () => new Hono().route('/', samplersRoutes());
 
-		const resp = await app(probe).request('/samplers');
+describe('samplers proxy', () => {
+	test('lists what devtools reports', async () => {
+		devtoolsServing(() => json([SAMPLER]));
+
+		const resp = await app().request('/samplers');
 
 		expect(resp.status).toBe(200);
 		expect(await resp.json()).toEqual([SAMPLER]);
 	});
 
-	// The probe does not register these routes without SPINWATCH_SAMPLERS=1, so
-	// its 404 is the disabled state rather than a fault to surface as one.
-	test('a probe 404 is reported as disabled, not as an error', async () => {
-		const { probe } = probeServing(() => new Response('not found', { status: 404 }));
+	// The gate. No devtools service deployed means no socket configured, and
+	// both routes must read as "no such page" rather than as a broken feature.
+	test('no SAMPLER_SOCKET reads as disabled on both routes', async () => {
+		delete process.env.SAMPLER_SOCKET;
 
-		for (const path of ['/samplers', '/samplers/epc-timers/run']) {
-			const resp = await app(probe).request(path, { method: path.endsWith('/run') ? 'POST' : 'GET' });
-			expect(resp.status).toBe(404);
+		for (const [path, method] of [
+			['/samplers', 'GET'],
+			['/samplers/epc-timers/run', 'POST'],
+		] as const) {
+			expect((await app().request(path, { method })).status).toBe(404);
 		}
 	});
 
-	test('no probe configured reads as disabled too', async () => {
-		const resp = await app(null).request('/samplers');
+	test('a configured socket with nothing listening is a 502, distinct from disabled', async () => {
+		process.env.SAMPLER_SOCKET = join(tmpdir(), 'sw-devtools-absent.sock');
 
-		expect(resp.status).toBe(404);
+		expect((await app().request('/samplers')).status).toBe(502);
 	});
 
-	test('a run posts to the probe and returns its output', async () => {
-		const { probe, seen } = probeServing(() => json({ ...SAMPLER, output: 'EPC Feature: Enabled\n', duration_ms: 12 }));
+	test('a run posts to devtools and returns its output', async () => {
+		const seen = devtoolsServing(() => json({ ...SAMPLER, output: 'EPC Feature: Enabled\n', duration_ms: 12 }));
 
-		const resp = await app(probe).request('/samplers/epc-timers/run', { method: 'POST' });
+		const resp = await app().request('/samplers/epc-timers/run', { method: 'POST' });
 
 		expect(resp.status).toBe(200);
 		expect(seen).toContain('POST /samplers/epc-timers/run');
@@ -79,19 +95,18 @@ describe('samplers proxy', () => {
 	// A GET must not run anything: the method is the difference between reading
 	// the queue and executing a script as root on the host.
 	test('the run route is POST-only', async () => {
-		const { probe, seen } = probeServing(() => json([]));
+		const seen = devtoolsServing(() => json([]));
 
-		const resp = await app(probe).request('/samplers/epc-timers/run');
-
-		expect(resp.status).toBe(404);
+		expect((await app().request('/samplers/epc-timers/run')).status).toBe(404);
 		expect(seen).toEqual([]);
 	});
 
-	test('an unreachable probe is a 502, distinct from disabled', async () => {
-		const probe = new ProbeClient({ tcpUrl: 'http://localhost:1', timeoutMs: 50 });
+	test('an unknown sampler is relayed as 404, not as a fault', async () => {
+		devtoolsServing(() => new Response('no such sampler', { status: 404 }));
 
-		const resp = await app(probe).request('/samplers');
+		const resp = await app().request('/samplers/nope/run', { method: 'POST' });
 
-		expect(resp.status).toBe(502);
+		expect(resp.status).toBe(404);
+		expect(await resp.json()).toEqual({ error: 'no such sampler' });
 	});
 });

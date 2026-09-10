@@ -54,8 +54,8 @@ const CAPTURE_NAV: NavEntry = { to: '/capture', label: 'Capture', icon: 'capture
 
 const DEBUG_NAV: NavEntry[] = [{ to: '/debug', label: 'Debug', icon: 'debug' }];
 
-// Present only where the probe runs with SPINWATCH_SAMPLERS=1 (#271); the list
-// endpoint 404s otherwise and the hook reports null.
+// Present only where the devtools service is deployed (#271); the list endpoint
+// 404s otherwise and the hook reports null.
 const SAMPLERS_NAV: NavEntry = { to: '/samplers', label: 'Samplers', icon: 'sampler' };
 
 function NavIcon({ name }: { name: IconName }) {
