@@ -23,6 +23,9 @@ func hdparmVersionCmd(ctx context.Context) *exec.Cmd { return hostCommand(ctx, "
 func journalctlVersionCmd(ctx context.Context) *exec.Cmd {
 	return hostCommand(ctx, "journalctl", "--version")
 }
+func openSeaChestVersionCmd(ctx context.Context) *exec.Cmd {
+	return hostCommand(ctx, "openSeaChest_PowerControl", "--version")
+}
 
 // runVersion bounds the probe so a host tool that hangs on --version cannot
 // stall startup before preflight reports anything.
@@ -41,3 +44,7 @@ func BlkidVersion() ([]byte, error) { return runVersion("blkid", blkidVersionCmd
 func HdparmVersion() ([]byte, error) { return runVersion("hdparm", hdparmVersionCmd) }
 
 func JournalctlVersion() ([]byte, error) { return runVersion("journalctl", journalctlVersionCmd) }
+
+func OpenSeaChestVersion() ([]byte, error) {
+	return runVersion("openSeaChest_PowerControl", openSeaChestVersionCmd)
+}

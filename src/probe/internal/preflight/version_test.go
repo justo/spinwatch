@@ -57,6 +57,12 @@ func TestVersionParsers(t *testing.T) {
 			want:  "257",
 		},
 		{
+			name:  "openSeaChest — unanchored scan for the first dotted version",
+			parse: parseOpenSeaChestVersion,
+			out:   "openSeaChest_PowerControl Version: 4.10.0\n",
+			want:  "4.10.0",
+		},
+		{
 			name:  "unparseable banner yields empty, not a wrong version",
 			parse: parseZFSVersion,
 			out:   "command not understood\n",

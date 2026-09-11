@@ -25,6 +25,22 @@ paths:
         Returns every drive in the watch list with its current power state and
         identity. Drives are queried concurrently; any drive whose state or
         inventory cannot be read is silently omitted.
+      parameters:
+        - name: epc_max_age
+          in: query
+          required: false
+          description: |
+            How old a cached EPC reading may be, in seconds, before the next
+            request schedules a background re-read. The probe keeps no copy of
+            this setting — the caller owns it and sends it per request — so a
+            change takes effect on the next poll rather than on restart.
+            Absent, empty or unparseable takes the default; out-of-range values
+            are clamped.
+          schema:
+            type: integer
+            minimum: 300
+            maximum: 2592000
+            default: 21600
       responses:
         "200":
           description: Array of drives (may be empty)
@@ -628,6 +644,30 @@ components:
           type: string
           description: Current power state reported by smartctl.
           example: ACTIVE
+        epc:
+          type: object
+          description: >-
+            Real Extended Power Conditions timers read via openSeaChest
+            (#238). The read runs in the background — the first poll that
+            finds the drive spinning schedules it, a later one carries the
+            answer — and refreshes every 6 hours, since disk.update rewrites
+            these timers while the probe is running. Omitted whenever the
+            timers are unknown: no successful read yet, openSeaChest absent,
+            or output this probe could not read unambiguously. A timer is
+            never guessed at from ambiguous output.
+          properties:
+            idle_a_ms:
+              type: integer
+            idle_b_ms:
+              type: integer
+            idle_c_ms:
+              type: integer
+            standby_y_ms:
+              type: integer
+            standby_z_ms:
+              type: integer
+            epc_enabled:
+              type: boolean
 
     Pool:
       type: object
