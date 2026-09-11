@@ -28,7 +28,7 @@ func TestEPCCache_ReadsOnlyWhenSpinning(t *testing.T) {
 	c := newTestCache(&now)
 	calls := 0
 	ms := int64(1800000)
-	read := countingRead(&calls, EPCTimers{StandbyZMs: &ms, EPCEnabled: true}, nil)
+	read := countingRead(&calls, EPCTimers{Supported: true, StandbyZ: &EPCTimer{Enabled: true, Ms: ms}}, nil)
 
 	if _, ok := c.TimersFor("/dev/sda", "SERIAL1", "STANDBY", DefaultEPCMaxAge, read); ok {
 		t.Error("expected no timers for a drive in STANDBY")
@@ -46,8 +46,8 @@ func TestEPCCache_ReadsOnlyWhenSpinning(t *testing.T) {
 	if !ok {
 		t.Fatal("expected timers once the scheduled read completed")
 	}
-	if timers.StandbyZMs == nil || *timers.StandbyZMs != 1800000 {
-		t.Errorf("StandbyZMs = %v, want 1800000", timers.StandbyZMs)
+	if timers.StandbyZ == nil || timers.StandbyZ.Ms != 1800000 {
+		t.Errorf("StandbyZ = %+v, want 1800000ms", timers.StandbyZ)
 	}
 	if calls != 1 {
 		t.Errorf("expected exactly one read, got %d", calls)
@@ -69,7 +69,7 @@ func TestEPCCache_ReadHappensInBackground(t *testing.T) {
 			close(done)
 		}()
 	}
-	read := func(string) (EPCTimers, error) { return EPCTimers{EPCEnabled: true}, nil }
+	read := func(string) (EPCTimers, error) { return EPCTimers{Supported: true}, nil }
 
 	if _, ok := c.TimersFor("/dev/sda", "SERIAL1", "ACTIVE", DefaultEPCMaxAge, read); ok {
 		t.Error("TimersFor must not block on the read it schedules")
@@ -90,7 +90,7 @@ func TestEPCCache_OneReadInFlightPerDrive(t *testing.T) {
 	var pending []func()
 	c.spawn = func(f func()) { pending = append(pending, f) }
 	calls := 0
-	read := countingRead(&calls, EPCTimers{EPCEnabled: true}, nil)
+	read := countingRead(&calls, EPCTimers{Supported: true}, nil)
 
 	for range 5 {
 		c.TimersFor("/dev/sda", "SERIAL1", "ACTIVE", DefaultEPCMaxAge, read)
@@ -104,7 +104,7 @@ func TestEPCCache_CachesSuccessBySerial(t *testing.T) {
 	now := time.Now()
 	c := newTestCache(&now)
 	calls := 0
-	read := countingRead(&calls, EPCTimers{EPCEnabled: true}, nil)
+	read := countingRead(&calls, EPCTimers{Supported: true}, nil)
 
 	c.TimersFor("/dev/sda", "SERIAL1", "ACTIVE", DefaultEPCMaxAge, read)
 	c.TimersFor("/dev/sda", "SERIAL1", "ACTIVE", DefaultEPCMaxAge, read)
@@ -128,9 +128,9 @@ func TestEPCCache_RefreshesAfterTTL(t *testing.T) {
 	read := func(string) (EPCTimers, error) {
 		calls++
 		if calls == 1 {
-			return EPCTimers{StandbyZMs: &first}, nil
+			return EPCTimers{Supported: true, StandbyZ: &EPCTimer{Enabled: true, Ms: first}}, nil
 		}
-		return EPCTimers{StandbyZMs: &second}, nil
+		return EPCTimers{Supported: true, StandbyZ: &EPCTimer{Enabled: true, Ms: second}}, nil
 	}
 
 	c.TimersFor("/dev/sda", "SERIAL1", "ACTIVE", DefaultEPCMaxAge, read)
@@ -147,8 +147,8 @@ func TestEPCCache_RefreshesAfterTTL(t *testing.T) {
 	if calls != 2 {
 		t.Errorf("expected a refresh past the TTL, got %d calls", calls)
 	}
-	if timers, _ = c.TimersFor("/dev/sda", "SERIAL1", "ACTIVE", DefaultEPCMaxAge, read); timers.StandbyZMs == nil || *timers.StandbyZMs != 2000 {
-		t.Errorf("StandbyZMs = %v, want the refreshed 2000", timers.StandbyZMs)
+	if timers, _ = c.TimersFor("/dev/sda", "SERIAL1", "ACTIVE", DefaultEPCMaxAge, read); timers.StandbyZ == nil || timers.StandbyZ.Ms != 2000 {
+		t.Errorf("StandbyZMs = %v, want the refreshed 2000", timers.StandbyZ)
 	}
 }
 
@@ -233,7 +233,7 @@ func TestEPCCache_ShorterMaxAgeRetiresAnOlderReading(t *testing.T) {
 	calls := 0
 	read := func(string) (EPCTimers, error) {
 		calls++
-		return EPCTimers{EPCEnabled: true}, nil
+		return EPCTimers{Supported: true}, nil
 	}
 
 	c.TimersFor("/dev/sda", "SERIAL1", "ACTIVE", 6*time.Hour, read)

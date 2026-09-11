@@ -1,0 +1,22 @@
+==========================================================================================
+ openSeaChest_PowerControl - openSeaChest drive utilities - NVMe Enabled
+ Copyright (c) 2014-2024 Seagate Technology LLC and/or its Affiliates, All Rights Reserved
+ openSeaChest_PowerControl Version: 3.4.0-6_2_0 X86_64
+ Build Date: Jun  9 2024
+ Today: Thu Sep 10 21:54:24 2026	User: root
+==========================================================================================
+
+/dev/sg3 - ACME HDD4000B          - SERIAL456      - AA02 - ATA
+
+===EPC Settings===
+	* = timer is enabled
+	C column = Changeable
+	S column = Savable
+	All times are in 100 milliseconds
+
+Name       Current Timer Default Timer Saved Timer   Recovery Time C S
+Idle B     *100          *100          *100          1             Y Y
+Idle C      0             0             0            8             Y Y
+Standby Y   0             0             0            42            Y Y
+Standby Z  *18000         0             0            134           Y Y
+
