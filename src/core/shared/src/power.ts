@@ -45,8 +45,11 @@ export interface PowerStateDef {
 // Seed set — what we can distinguish today. Add an entry (plus a palette colour
 // in the frontend) to surface a new level; bands/lanes/tracks/stats need no change.
 export const POWER_STATES: PowerStateDef[] = [
-	{ key: 'active', label: 'ACTIVE', brief: 'spun up · active I/O', order: 4 },
-	{ key: 'idle', label: 'IDLE', brief: 'spinning · no I/O', order: 3 },
+	// "ACTIVE" is what the poller folds smartctl's "ACTIVE or IDLE" (ATA 0xFF)
+	// into, and 0xFF means the drive declined to separate the two. The brief says
+	// so rather than claiming I/O we never measured.
+	{ key: 'active', label: 'ACTIVE', brief: 'spun up · I/O not distinguishable', order: 4 },
+	{ key: 'idle', label: 'IDLE', brief: 'spun up · EPC idle tier', order: 3 },
 	{ key: 'standby', label: 'STANDBY', brief: 'heads parked · reduced power', order: 2, asleep: true },
 	{ key: 'sleep', label: 'SLEEP', brief: 'spun down', order: 1, asleep: true },
 	// Present, but its power state could not be read (#204/#211/#212): the

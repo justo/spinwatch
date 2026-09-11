@@ -16,15 +16,23 @@ export interface StateStyle {
 // never throws.
 export const FALLBACK_STYLE: StateStyle = { fill: '#1B2740', text: '#8FA0C4' };
 
-// Spaced by perceptual lightness (CIE L*), roughly 86 / 65 / 40 / 17, with the
-// biggest step and a hue break at idle→standby. That boundary is where the drive
-// actually stops spinning: IDLE/IDLE_A/IDLE_B are full-power states (platters up,
-// heads loaded, just no I/O — hdddb tiers them `spinning`), while STANDBY is the
-// spun-down one. The old ramp put idle and standby 6 L* apart, so the one
-// transition the tool exists to show was the one you could not see.
+// `active` and `idle` deliberately share one fill. ATA CHECK POWER MODE answers
+// 0xFF for both, which smartctl spells "ACTIVE or IDLE" and the poller folds to
+// ACTIVE — so a separate, brighter band for `active` would grade a drive on a
+// reading that does not distinguish the two. A drive reporting an EPC IDLE_A/_B
+// differs from that indeterminate answer by well under a watt in any case. The
+// crosshair still names the raw state; real I/O intensity is the ACTIVITY and
+// PROCESSES tracks' job, which measure it instead of inferring it.
+const SPINNING: StateStyle = { fill: '#3FA8CE', text: '#7FD3E8' };
+
+// The remaining ramp is spaced by perceptual lightness (CIE L*), roughly
+// 65 / 40 / 17, with the biggest step and a hue break at spinning→standby —
+// the one boundary the query can actually see. An earlier ramp put idle and
+// standby 6 L* apart, so the transition the tool exists to show was the one you
+// could not.
 const STATE_STYLES: Record<string, StateStyle> = {
-	active: { fill: '#7CE7FF', text: '#7CE7FF' },
-	idle: { fill: '#3FA8CE', text: '#7FD3E8' },
+	active: SPINNING,
+	idle: SPINNING,
 	standby: { fill: '#44607F', text: '#9AADD0' },
 	sleep: { fill: '#1E2A44', text: '#7E92BC' },
 	// Present but unreadable (#204): a solid amber-grey, deliberately unlike
@@ -51,18 +59,20 @@ const STATE_STYLES: Record<string, StateStyle> = {
 // not watching", so tinting it would claim knowledge we do not have. `unreadable`
 // (#204) is tinted, because there we *were* watching and the drive would not
 // answer — which is worth correlating with a vdev that ZFS has faulted.
+const WARNING_SPINNING: StateStyle = { fill: '#D9953F', text: '#F0C489' };
 const WARNING_STYLES: Record<string, StateStyle> = {
-	active: { fill: '#FFC56B', text: '#FFD79A' },
-	idle: { fill: '#D9953F', text: '#F0C489' },
+	active: WARNING_SPINNING,
+	idle: WARNING_SPINNING,
 	standby: { fill: '#755C39', text: '#D8B183' },
 	sleep: { fill: '#382914', text: '#C09763' },
 	unreadable: { fill: '#5A4A28', text: '#E0C68F' },
 	unknown: { fill: '#151E30', text: '#6E84B0' },
 };
 
+const CRITICAL_SPINNING: StateStyle = { fill: '#C25A5A', text: '#F09595' };
 const CRITICAL_STYLES: Record<string, StateStyle> = {
-	active: { fill: '#FF8A8A', text: '#FFB0B0' },
-	idle: { fill: '#C25A5A', text: '#F09595' },
+	active: CRITICAL_SPINNING,
+	idle: CRITICAL_SPINNING,
 	standby: { fill: '#7A3636', text: '#DC8A8A' },
 	sleep: { fill: '#421919', text: '#C46A6A' },
 	unreadable: { fill: '#4E3630', text: '#D9A196' },
