@@ -96,8 +96,17 @@ All discovered drives with current power state and identity.
 openSeaChest (#238) and present only once a read has succeeded:
 
 ```json
-{ "epc": { "idle_a_ms": 8000, "standby_z_ms": 1800000, "epc_enabled": true } }
+{ "epc": { "supported": true,
+           "idle_a":    { "enabled": true,  "ms": 100 },
+           "idle_c":    { "enabled": false, "ms": 0 },
+           "standby_z": { "enabled": true,  "ms": 1800000 } } }
 ```
+
+Each state is present only if the drive reports it — no drive reports all five —
+and `enabled` is openSeaChest's `*` marker, so a reported-but-off timer
+(`enabled: false`) is a different answer from an absent one. `supported` is
+false for a drive that answers "EPC Settings not supported", which is a finding
+rather than a failed read.
 
 Each timer is omitted when the drive does not report it, and the whole object
 is omitted while the timers are unknown — the drive has not been observed

@@ -45,15 +45,15 @@ func epcOpts(t *testing.T, state string, read drives.EPCTimersFn) Config {
 func TestHandleDrives_EPCServedOnceRead(t *testing.T) {
 	ms := int64(1800000)
 	h := buildServer(epcOpts(t, "ACTIVE", func(string) (drives.EPCTimers, error) {
-		return drives.EPCTimers{StandbyZMs: &ms, EPCEnabled: true}, nil
+		return drives.EPCTimers{Supported: true, StandbyZ: &drives.EPCTimer{Enabled: true, Ms: ms}}, nil
 	})).Handler()
 
 	d := pollDrives(t, h, func(d Drive) bool { return d.EPC != nil })
-	if d.EPC.StandbyZMs == nil || *d.EPC.StandbyZMs != 1800000 {
-		t.Errorf("standby_z_ms = %v, want 1800000", d.EPC.StandbyZMs)
+	if d.EPC.StandbyZ == nil || d.EPC.StandbyZ.Ms != 1800000 {
+		t.Errorf("standby_z = %+v, want 1800000ms", d.EPC.StandbyZ)
 	}
-	if !d.EPC.EPCEnabled {
-		t.Error("epc_enabled = false, want true")
+	if !d.EPC.Supported {
+		t.Error("supported = false, want true")
 	}
 }
 
@@ -114,7 +114,7 @@ func TestHandleDrives_EPCMaxAgeComesFromTheQuery(t *testing.T) {
 	reads := make(chan struct{}, 8)
 	h := buildServer(epcOpts(t, "ACTIVE", func(string) (drives.EPCTimers, error) {
 		reads <- struct{}{}
-		return drives.EPCTimers{EPCEnabled: true}, nil
+		return drives.EPCTimers{Supported: true}, nil
 	})).Handler()
 
 	pollDrives(t, h, func(d Drive) bool { return d.EPC != nil })

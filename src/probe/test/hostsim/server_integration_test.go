@@ -363,10 +363,16 @@ func TestServer_OverSocket_EPCTimersFromOpenSeaChest(t *testing.T) {
 	hostsim.InstallSysBlock(t, map[string]string{"sda": "sg0"})
 	client := serveProbe(t, preflight.Run(deps(nil)), []string{"/dev/sda"})
 
+	type epcTimerJSON struct {
+		Enabled bool  `json:"enabled"`
+		Ms      int64 `json:"ms"`
+	}
 	type epcJSON struct {
-		IdleAMs    *int64 `json:"idle_a_ms"`
-		StandbyZMs *int64 `json:"standby_z_ms"`
-		EPCEnabled bool   `json:"epc_enabled"`
+		IdleA     *epcTimerJSON `json:"idle_a"`
+		IdleC     *epcTimerJSON `json:"idle_c"`
+		StandbyY  *epcTimerJSON `json:"standby_y"`
+		StandbyZ  *epcTimerJSON `json:"standby_z"`
+		Supported bool          `json:"supported"`
 	}
 	var epc *epcJSON
 	deadline := time.Now().Add(5 * time.Second)
@@ -386,14 +392,26 @@ func TestServer_OverSocket_EPCTimersFromOpenSeaChest(t *testing.T) {
 	if epc == nil {
 		t.Fatal("epc never arrived on /drives")
 	}
-	if epc.IdleAMs == nil || *epc.IdleAMs != 8000 {
-		t.Errorf("idle_a_ms = %v, want 8000", epc.IdleAMs)
+	// The figures the real capture in testdata/epc/no-standby-y.txt carries: the
+	// table states its own scale ("100 milliseconds") and its rows are bare
+	// counts, so 18000 units is 30 minutes.
+	if !epc.Supported {
+		t.Error("supported = false, want true")
 	}
-	if epc.StandbyZMs == nil || *epc.StandbyZMs != 1800000 {
-		t.Errorf("standby_z_ms = %v, want 1800000", epc.StandbyZMs)
+	if epc.IdleA == nil || !epc.IdleA.Enabled || epc.IdleA.Ms != 100 {
+		t.Errorf("idle_a = %+v, want enabled at 100ms", epc.IdleA)
 	}
-	if !epc.EPCEnabled {
-		t.Error("epc_enabled = false, want true")
+	if epc.StandbyZ == nil || !epc.StandbyZ.Enabled || epc.StandbyZ.Ms != 30*60*1000 {
+		t.Errorf("standby_z = %+v, want enabled at 30m", epc.StandbyZ)
+	}
+	// That drive's table has no Standby Y row at all — nil, not zero.
+	if epc.StandbyY != nil {
+		t.Errorf("standby_y = %+v, want nil (absent from the table)", epc.StandbyY)
+	}
+	// Reported but off, beside a non-zero default: reading the wrong column would
+	// claim this drive idles down when it does not.
+	if epc.IdleC == nil || epc.IdleC.Enabled || epc.IdleC.Ms != 0 {
+		t.Errorf("idle_c = %+v, want reported and disabled", epc.IdleC)
 	}
 
 	// The character device, not the block one, and via nsenter.
