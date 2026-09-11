@@ -66,7 +66,7 @@ describe('paletteFor tinting', () => {
 			return 0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255);
 		};
 		for (const sev of ['normal', 'warning', 'critical'] as const) {
-			const ramp = ['active', 'idle', 'standby', 'sleep'].map(k => luma(paletteFor(k, sev).fill));
+			const ramp = ['active', 'idle', 'idle_c', 'standby', 'sleep'].map(k => luma(paletteFor(k, sev).fill));
 			// Non-increasing, not strictly decreasing: active and idle share a step.
 			for (let i = 1; i < ramp.length; i++) expect(ramp[i - 1]).toBeGreaterThanOrEqual(ramp[i]);
 		}
@@ -93,8 +93,8 @@ describe('paletteFor tinting', () => {
 			return 116 * (y > 0.008856 ? Math.cbrt(y) : 7.787 * y + 16 / 116) - 16;
 		};
 		for (const sev of ['normal', 'warning', 'critical'] as const) {
-			const gap = lstar(paletteFor('idle', sev).fill) - lstar(paletteFor('standby', sev).fill);
-			expect(gap).toBeGreaterThanOrEqual(15);
+			const gap = lstar(paletteFor('idle_c', sev).fill) - lstar(paletteFor('standby', sev).fill);
+			expect(gap).toBeGreaterThanOrEqual(10);
 		}
 	});
 

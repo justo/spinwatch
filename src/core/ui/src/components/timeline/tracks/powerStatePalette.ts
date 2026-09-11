@@ -25,20 +25,28 @@ export const FALLBACK_STYLE: StateStyle = { fill: '#1B2740', text: '#8FA0C4' };
 // PROCESSES tracks' job, which measure it instead of inferring it.
 const SPINNING: StateStyle = { fill: '#3FA8CE', text: '#7FD3E8' };
 
-// The remaining ramp is spaced by perceptual lightness (CIE L*), roughly
-// 65 / 17 / 10, with the dominant step and a hue break at spinning→standby —
-// the one boundary the query can actually see. An earlier ramp put idle and
-// standby 6 L* apart, so the transition the tool exists to show was the one you
-// could not.
+// The remaining ramp is spaced by perceptual lightness (CIE L*) in proportion to
+// what each state actually draws on a 3.5" enterprise drive, so a darker band is
+// a smaller power bill rather than just a different category:
+//
+//   spinning  ~6.5 W   L* 65
+//   idle_c    ~2.8 W   L* 33   (interpolated on watts between its neighbours)
+//   standby   ~0.9 W   L* 17
+//   sleep     ~0.6 W   L* 10
+//
+// Strict proportionality would put standby near L* 10 and sleep below the panel
+// background, so the bottom two are lifted off the floor and keep their order by
+// a smaller margin than watts alone would give them. Everything above standby is
+// on the watt scale.
 //
 // `standby` takes the deep navy because it IS the floor in practice: STANDBY /
-// STANDBY_Y / STANDBY_Z all mean motor off, and no EPC timer goes lower.
-// `sleep` is a shade darker only to mark ATA SLEEP as the state past the floor
-// — command-only, and a bus reset to leave — so it reads as "deeper than the
-// deepest thing a timer will do to you" on the rare occasion it appears.
+// STANDBY_Y / STANDBY_Z all mean motor off, and no EPC timer goes lower. `sleep`
+// is a shade darker only to mark ATA SLEEP as the state past the floor —
+// command-only, and a bus reset to leave.
 const STATE_STYLES: Record<string, StateStyle> = {
 	active: SPINNING,
 	idle: SPINNING,
+	idle_c: { fill: '#24536B', text: '#8FBBD0' },
 	standby: { fill: '#1E2A44', text: '#9AADD0' },
 	sleep: { fill: '#141C2F', text: '#7E92BC' },
 	// Present but unreadable (#204): a solid amber-grey, deliberately unlike
@@ -69,6 +77,7 @@ const WARNING_SPINNING: StateStyle = { fill: '#D9953F', text: '#F0C489' };
 const WARNING_STYLES: Record<string, StateStyle> = {
 	active: WARNING_SPINNING,
 	idle: WARNING_SPINNING,
+	idle_c: { fill: '#6B4C24', text: '#E0BE8C' },
 	standby: { fill: '#382914', text: '#D8B183' },
 	sleep: { fill: '#241A0D', text: '#C09763' },
 	unreadable: { fill: '#5A4A28', text: '#E0C68F' },
@@ -79,6 +88,7 @@ const CRITICAL_SPINNING: StateStyle = { fill: '#C25A5A', text: '#F09595' };
 const CRITICAL_STYLES: Record<string, StateStyle> = {
 	active: CRITICAL_SPINNING,
 	idle: CRITICAL_SPINNING,
+	idle_c: { fill: '#68302F', text: '#E09B9B' },
 	standby: { fill: '#421919', text: '#DC8A8A' },
 	sleep: { fill: '#2B1010', text: '#C46A6A' },
 	unreadable: { fill: '#4E3630', text: '#D9A196' },

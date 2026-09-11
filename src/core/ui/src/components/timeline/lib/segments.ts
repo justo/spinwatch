@@ -14,7 +14,7 @@ const RAW_MAP: Record<string, TimelinePowerState> = {
 	// low_power rather than sleep. It sat in `standby` — an asleep:true state —
 	// so it inflated asleep% and fired a wake on IDLE_C → spinning, where
 	// nothing ever spun up.
-	IDLE_C: 'idle',
+	IDLE_C: 'idle_c',
 	// STANDBY, STANDBY_Y and STANDBY_Z are one physical condition: motor off,
 	// platters stopped, a spin-up required to leave. Splitting STANDBY_Z out
 	// coloured that condition by firmware verbosity — a non-EPC drive reporting

@@ -26,7 +26,7 @@ describe('rawToTimelineState', () => {
 		// IDLE_C is still spinning (reduced RPM), so it must not land in an
 		// asleep:true state; every STANDBY spelling is one spun-down condition,
 		// and `sleep` is ATA SLEEP alone.
-		expect(rawToTimelineState('IDLE_C')).toBe('idle');
+		expect(rawToTimelineState('IDLE_C')).toBe('idle_c');
 		expect(rawToTimelineState('STANDBY')).toBe('standby');
 		expect(rawToTimelineState('STANDBY_Y')).toBe('standby');
 		expect(rawToTimelineState('STANDBY_Z')).toBe('standby');

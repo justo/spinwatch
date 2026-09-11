@@ -48,8 +48,13 @@ export const POWER_STATES: PowerStateDef[] = [
 	// "ACTIVE" is what the poller folds smartctl's "ACTIVE or IDLE" (ATA 0xFF)
 	// into, and 0xFF means the drive declined to separate the two. The brief says
 	// so rather than claiming I/O we never measured.
-	{ key: 'active', label: 'ACTIVE', brief: 'spun up · I/O not distinguishable', order: 4 },
-	{ key: 'idle', label: 'IDLE', brief: 'spun up · EPC idle tier', order: 3 },
+	{ key: 'active', label: 'ACTIVE', brief: 'spun up · I/O not distinguishable', order: 5 },
+	{ key: 'idle', label: 'IDLE', brief: 'spun up · EPC idle tier', order: 4 },
+	// EPC Idle_C: platters slowed, heads unloaded. Roughly half the draw of a
+	// full-speed idle and still several times standby, so it is its own level
+	// rather than a shade of either. Not asleep — nothing spun down, and no
+	// spin-up is owed on the way out.
+	{ key: 'idle_c', label: 'IDLE_C', brief: 'reduced RPM · heads unloaded', order: 3 },
 	{ key: 'standby', label: 'STANDBY', brief: 'spun down · motor stopped', order: 2, asleep: true },
 	// ATA SLEEP, not a deeper standby: no EPC timer reaches it, and the drive
 	// stops answering the interface until a bus reset. In practice STANDBY is
