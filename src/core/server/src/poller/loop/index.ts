@@ -510,7 +510,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 		let drives: Drive[];
 		try {
-			drives = await probe.drives(ac.signal);
+			drives = await probe.drives(ac.signal, cfg.epcRecheckHours * 3600);
 		} catch (e) {
 			if (!ac.signal.aborted) log.warn('probe /drives failed; skipping poll', { err: errString(e) });
 			return;

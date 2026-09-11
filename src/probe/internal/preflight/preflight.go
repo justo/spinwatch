@@ -21,11 +21,12 @@ const MinZFS = "2.3.0"
 // functions so the package unit-tests with no host binaries, no privileges and
 // no ZFS. A nil getter is treated as "unavailable" rather than panicking.
 type Deps struct {
-	ZfsVersion        func() ([]byte, error)
-	ZpoolVersion      func() ([]byte, error)
-	BlkidVersion      func() ([]byte, error)
-	HdparmVersion     func() ([]byte, error)
-	JournalctlVersion func() ([]byte, error)
+	ZfsVersion          func() ([]byte, error)
+	ZpoolVersion        func() ([]byte, error)
+	BlkidVersion        func() ([]byte, error)
+	HdparmVersion       func() ([]byte, error)
+	JournalctlVersion   func() ([]byte, error)
+	OpenSeaChestVersion func() ([]byte, error)
 
 	// FanotifySupported attempts a real fanotify_init and returns the raw
 	// errno. This is the host's *kernel*, not our container profile — an old
@@ -42,14 +43,15 @@ type Deps struct {
 
 func HostDeps(devices []string, fanotifySupported func() error, pathExists func(string) bool) Deps {
 	return Deps{
-		ZfsVersion:        hostcmd.ZfsVersion,
-		ZpoolVersion:      hostcmd.ZpoolVersion,
-		BlkidVersion:      hostcmd.BlkidVersion,
-		HdparmVersion:     hostcmd.HdparmVersion,
-		JournalctlVersion: hostcmd.JournalctlVersion,
-		FanotifySupported: fanotifySupported,
-		PathExists:        pathExists,
-		Devices:           devices,
+		ZfsVersion:          hostcmd.ZfsVersion,
+		ZpoolVersion:        hostcmd.ZpoolVersion,
+		BlkidVersion:        hostcmd.BlkidVersion,
+		HdparmVersion:       hostcmd.HdparmVersion,
+		JournalctlVersion:   hostcmd.JournalctlVersion,
+		OpenSeaChestVersion: hostcmd.OpenSeaChestVersion,
+		FanotifySupported:   fanotifySupported,
+		PathExists:          pathExists,
+		Devices:             devices,
 	}
 }
 
@@ -65,6 +67,7 @@ func HostDeps(devices []string, fanotifySupported func() error, pathExists func(
 //	fanotify      fail  no fanotify means no wake events at all
 //	journalctl    warn  loses daemon-wake attribution only
 //	hdparm        warn  loses manual force-sleep only
+//	openseachest  warn  loses real EPC power-timer readings only (#238)
 //	devices       warn  affects only the drives named in DEVICES
 func Run(deps Deps) Report {
 	checks := []Check{
@@ -97,6 +100,12 @@ func Run(deps Deps) Report {
 			get:   deps.HdparmVersion,
 			parse: parseHdparmVersion,
 			needs: "manually forcing a drive to standby uses `hdparm -y`",
+		}),
+		presenceCheck(presenceSpec{
+			name: "openseachest", critical: false,
+			get:   deps.OpenSeaChestVersion,
+			parse: parseOpenSeaChestVersion,
+			needs: "reading a drive's real EPC power-timer configuration (#238); without it timers show as unknown",
 		}),
 		fanotifyCheck(deps),
 	}

@@ -50,6 +50,10 @@ var (
 	timeoutZpool      = 15 * time.Second
 	timeoutJournalctl = 20 * time.Second
 	timeoutVersion    = 10 * time.Second
+	// timeoutOpenSeaChest is longer than the polled commands above: it is never
+	// on a per-tick budget (#238 — on-demand only), and scanning EPC mode pages
+	// is slower than a SMART round trip.
+	timeoutOpenSeaChest = 20 * time.Second
 )
 
 // SPINWATCH_SMARTCTL_TIMEOUT lets packages above this one exercise the timeout

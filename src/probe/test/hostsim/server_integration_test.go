@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -349,5 +350,79 @@ func TestPools_VdevsSurviveTheRealChain(t *testing.T) {
 	}
 	if known.ErrorsText != "No known data errors" {
 		t.Errorf("ErrorsText = %q, want %q", known.ErrorsText, "No known data errors")
+	}
+}
+
+// The EPC read end to end: real sysfs lookup, real nsenter, real argv, real
+// parse, real cache — everything but the drive. It arrives on a later poll
+// than the one that triggered it, which is the design (#238): the read is off
+// the request path because openSeaChest's timeout is longer than the web
+// service's whole probe budget.
+func TestServer_OverSocket_EPCTimersFromOpenSeaChest(t *testing.T) {
+	host := hostsim.Install(t, hostsim.Options{Versions: hostsim.Default()})
+	hostsim.InstallSysBlock(t, map[string]string{"sda": "sg0"})
+	client := serveProbe(t, preflight.Run(deps(nil)), []string{"/dev/sda"})
+
+	type epcJSON struct {
+		IdleAMs    *int64 `json:"idle_a_ms"`
+		StandbyZMs *int64 `json:"standby_z_ms"`
+		EPCEnabled bool   `json:"epc_enabled"`
+	}
+	var epc *epcJSON
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && epc == nil {
+		var drivesResp []struct {
+			EPC *epcJSON `json:"epc"`
+		}
+		if code := getJSON(t, client, "/drives", &drivesResp); code != http.StatusOK {
+			t.Fatalf("/drives = %d", code)
+		}
+		if len(drivesResp) != 1 {
+			t.Fatalf("got %d drives, want 1", len(drivesResp))
+		}
+		epc = drivesResp[0].EPC
+		time.Sleep(10 * time.Millisecond)
+	}
+	if epc == nil {
+		t.Fatal("epc never arrived on /drives")
+	}
+	if epc.IdleAMs == nil || *epc.IdleAMs != 8000 {
+		t.Errorf("idle_a_ms = %v, want 8000", epc.IdleAMs)
+	}
+	if epc.StandbyZMs == nil || *epc.StandbyZMs != 1800000 {
+		t.Errorf("standby_z_ms = %v, want 1800000", epc.StandbyZMs)
+	}
+	if !epc.EPCEnabled {
+		t.Error("epc_enabled = false, want true")
+	}
+
+	// The character device, not the block one, and via nsenter.
+	want := "openSeaChest_PowerControl -d /dev/sg0 --showEPCSettings"
+	if !slices.Contains(host.Argv(t), want) {
+		t.Errorf("argv log has no %q; got %v", want, host.Argv(t))
+	}
+}
+
+// An NVMe drive has no scsi_generic handle: the read fails at the sysfs
+// lookup, so openSeaChest is never run at all.
+func TestServer_OverSocket_EPCSkippedWithoutSGHandle(t *testing.T) {
+	host := hostsim.Install(t, hostsim.Options{Versions: hostsim.Default()})
+	hostsim.InstallSysBlock(t, map[string]string{}) // no handles for anything
+	client := serveProbe(t, preflight.Run(deps(nil)), []string{"/dev/sda"})
+
+	for range 3 {
+		var drivesResp []struct {
+			EPC *json.RawMessage `json:"epc"`
+		}
+		getJSON(t, client, "/drives", &drivesResp)
+		if len(drivesResp) == 1 && drivesResp[0].EPC != nil {
+			t.Fatal("epc must be absent when the drive has no SCSI generic handle")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	for _, line := range host.Argv(t) {
+		if strings.Contains(line, "openSeaChest_PowerControl -d") {
+			t.Errorf("openSeaChest must not run without an sg handle; got %q", line)
+		}
 	}
 }

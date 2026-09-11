@@ -8,6 +8,10 @@ const DEFAULTS = {
 	attributionHighThresholdSeconds: 2,
 	retentionDays: 0, // 0 = keep forever (no pruning)
 	fatraceEnabled: true,
+	// Hours, matching the probe's own default. Nothing but a boot or a
+	// disk.update moves a drive's EPC timers, so this is a staleness bound, not
+	// a sampling rate (#238).
+	epcRecheckHours: 6,
 } as const;
 
 export type Config = {
@@ -17,6 +21,7 @@ export type Config = {
 	attributionHighThresholdSeconds: number;
 	retentionDays: number;
 	fatraceEnabled: boolean;
+	epcRecheckHours: number;
 };
 
 export function readConfig(db: Database): Config {
@@ -31,6 +36,7 @@ export function readConfig(db: Database): Config {
 		),
 		retentionDays: parseIntOr(raw.retention_days, DEFAULTS.retentionDays),
 		fatraceEnabled: raw.fatrace_enabled !== 'false',
+		epcRecheckHours: parseIntOr(raw.epc_recheck_hours, DEFAULTS.epcRecheckHours),
 	};
 }
 
