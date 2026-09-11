@@ -156,8 +156,12 @@ func TestServer_OverSocket_HealthyHostServesNormally(t *testing.T) {
 	if len(drivesResp) != 1 {
 		t.Fatalf("got %d drives, want 1", len(drivesResp))
 	}
-	if drivesResp[0].State != "ACTIVE" || drivesResp[0].Model != "FAKE-MODEL" {
-		t.Errorf("drive = %+v, want the fake smartctl's answer", drivesResp[0])
+	// Straight out of testdata/smartctl/spinning.json. "ACTIVE or IDLE" —
+	// spaces and all — is what smartctl reports for ATA power mode 0xFF, and it
+	// reaches the API verbatim; see the UNVALIDATED(#275) marker on
+	// drives.spinningStates, which is what has to recognise it.
+	if drivesResp[0].State != "ACTIVE or IDLE" || drivesResp[0].Model != "ACME HDD4000A" {
+		t.Errorf("drive = %+v, want the smartctl fixture's answer", drivesResp[0])
 	}
 	if drivesResp[0].Pool != "tank" {
 		t.Errorf("pool = %q, want tank", drivesResp[0].Pool)
@@ -336,8 +340,10 @@ func TestPools_VdevsSurviveTheRealChain(t *testing.T) {
 	if known.Health != "ONLINE" {
 		t.Errorf("Health = %q, want ONLINE", known.Health)
 	}
-	if len(known.Vdevs) != 2 {
-		t.Fatalf("got %d vdevs, want 2 (the mirror container and pool row must not count): %+v",
+	// Four leaves across two mirrors in testdata/zpool-status/healthy-mirror.txt.
+	// The pool row and both mirror-N container rows must not count.
+	if len(known.Vdevs) != 4 {
+		t.Fatalf("got %d vdevs, want 4 (the mirror containers and pool row must not count): %+v",
 			len(known.Vdevs), known.Vdevs)
 	}
 	for _, v := range known.Vdevs {

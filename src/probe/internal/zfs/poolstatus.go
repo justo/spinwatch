@@ -132,6 +132,10 @@ func parseSection(status, wanted string) string {
 // zpool then names by GUID — produces no row. The pool's own `state:` line
 // still reports DEGRADED, so the condition is never silent; it just cannot be
 // attributed to a drive, and naming a drive we cannot locate would be worse.
+//
+// UNVALIDATED(#276): no captured config block exists — degraded, resilvering,
+// raidz and spare-in-use layouts are all inferred. An unmatched row yields no
+// vdev at all, which downstream reads as "nothing to say about this drive".
 func parseVdevs(status string) []Vdev {
 	var (
 		vdevs         []Vdev
@@ -202,11 +206,10 @@ func parseCount(raw string) uint64 {
 // must not register, or every pool would look permanently busy after its last
 // scrub.
 //
-// Only scrub, resilver and trim are verified against captured output from a
-// real pool. rebuild, initialize and expand are matched from OpenZFS's
-// documented wording and should be confirmed on live hardware before anything
-// depends on them — an unmatched line yields no kind, the safe direction to be
-// wrong in.
+// UNVALIDATED(#276): only scrub, resilver and trim are verified against
+// captured output from a real pool. rebuild, initialize and expand are matched
+// from OpenZFS's documented wording — an unmatched line yields no kind, the safe
+// direction to be wrong in, but a running expansion then reads as an idle pool.
 func parseScanState(status string) []Kind {
 	var kinds []Kind
 	seen := map[Kind]bool{}

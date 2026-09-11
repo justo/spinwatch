@@ -158,6 +158,38 @@ when work should land on the selected branch directly.
 read-only — it never blocks a command, writes state, or changes git config, and
 it prints nothing outside a Claude session.
 
+## Unproven assumptions
+
+Code that makes a claim about the **real world** it cannot check here — the shape
+of a host binary's output, a platform behaviour, a threshold picked rather than
+measured — does not merge on a note in the PR body. A merged PR is not a queue;
+nobody reopens it.
+
+Instead:
+
+1. `// UNVALIDATED(#N):` in the code, naming an **open** issue labelled
+   `needs:live-validation`. Say what breaks if the claim is wrong, not just that
+   it is unchecked.
+2. A fixture under `src/probe/test/hostsim/testdata/<tool>/`, whose README states
+   its provenance — **captured** (from a real system) or **reconstructed** (from
+   docs or source). Only the first is evidence; the second proves a parser agrees
+   with its author, which is exactly what #270 caught. `hostsim` replays the same
+   files the unit tests parse, so a stub and a test can never drift apart.
+3. Both come out when the claim is checked: the capture replaces the
+   reconstruction, the marker goes, the issue closes.
+
+Sanitise when the fixture is **derived**, never by running a regex over raw
+output — column widths and field lengths are what these parsers key on, so
+scrubbing the sample can destroy the thing under test.
+
+`scripts/check-validation-markers.sh` (`task validation`, and a CI job) fails the
+build if a marker names a closed issue, or a fixture directory states no
+provenance. The standing inventory is `docs/2026-09-11-unproven-assumptions.md`.
+
+Rank by silence, not severity: an assumption whose wrong answer degrades to
+"unknown" rather than an error is the dangerous kind, because it never produces a
+bug report.
+
 ## Code comments
 
 **Default to no comment.** Write one only for what the code cannot say: a

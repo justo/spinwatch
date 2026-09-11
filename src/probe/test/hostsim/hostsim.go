@@ -109,17 +109,17 @@ func Install(t *testing.T, opts Options) *Host {
 	// An empty version means the host lacks the tool, so the stub simply isn't
 	// written and the fake nsenter 127s on it.
 	if versions.ZFS != "" {
-		writeScript(t, filepath.Join(hostDir, "zfs"), zfsScript(host.ArgvLog, versions.ZFS))
-		writeScript(t, filepath.Join(hostDir, "zpool"), zfsScript(host.ArgvLog, versions.ZFS))
+		writeScript(t, filepath.Join(hostDir, "zfs"), zfsScript(t, host.ArgvLog, versions.ZFS))
+		writeScript(t, filepath.Join(hostDir, "zpool"), zfsScript(t, host.ArgvLog, versions.ZFS))
 	}
 	if versions.Blkid != "" {
-		writeScript(t, filepath.Join(hostDir, "blkid"), blkidScript(host.ArgvLog, versions.Blkid))
+		writeScript(t, filepath.Join(hostDir, "blkid"), blkidScript(t, host.ArgvLog, versions.Blkid))
 	}
 	if versions.Hdparm != "" {
 		writeScript(t, filepath.Join(hostDir, "hdparm"), hdparmScript(host.ArgvLog, versions.Hdparm))
 	}
 	if versions.Journalctl != "" {
-		writeScript(t, filepath.Join(hostDir, "journalctl"), journalctlScript(host.ArgvLog, versions.Journalctl))
+		writeScript(t, filepath.Join(hostDir, "journalctl"), journalctlScript(t, host.ArgvLog, versions.Journalctl))
 	}
 	if versions.OpenSeaChest != "" {
 		writeScript(t, filepath.Join(hostDir, "openSeaChest_PowerControl"),
@@ -129,7 +129,7 @@ func Install(t *testing.T, opts Options) *Host {
 	// smartctl is bundled in the real image, so it goes straight on PATH rather
 	// than behind nsenter — the same asymmetry the production code relies on.
 	if versions.Smartctl != "" {
-		writeScript(t, filepath.Join(binDir, "smartctl"), smartctlScript(host.ArgvLog, versions.Smartctl))
+		writeScript(t, filepath.Join(binDir, "smartctl"), smartctlScript(t, host.ArgvLog, versions.Smartctl))
 	}
 
 	if opts.NoNsenter {
@@ -196,12 +196,11 @@ exec "$target" "$@"
 const KnownPool = "tank"
 
 // zfsScript stubs both zfs and zpool: `version` prints the two-line banner,
-// `mount -j` prints an empty dataset table, `status` answers only for
-// KnownPool, and anything else exits non-zero on the target's own terms.
-//
-// The status output carries a full config block so the integration path
-// exercises the real vdev parser (#209) rather than just the `state:` line.
-func zfsScript(argvLog, version string) string {
+// `mount -j` and `status` replay fixtures, and anything else exits non-zero on
+// the target's own terms. The status fixture carries a full config block so the
+// integration path exercises the real vdev parser (#209), not just `state:`.
+func zfsScript(t *testing.T, argvLog, version string) string {
+	t.Helper()
 	return fmt.Sprintf(`#!/bin/sh
 echo "$(basename "$0") $*" >> %q
 case "$1" in
@@ -210,7 +209,7 @@ case "$1" in
     echo "zfs-kmod-%s-1"
     ;;
   mount)
-    echo '{"output_version":{"command":"zfs mount","vers_major":0,"vers_minor":1},"datasets":{}}'
+    cat %q
     ;;
   status)
     # `+"`zpool status -LP -t <pool>`"+` — the pool is the last argument, read
@@ -220,35 +219,28 @@ case "$1" in
       echo "cannot open '$pool_arg': no such pool" >&2
       exit 1
     fi
-    echo "  pool: $pool_arg"
-    echo " state: ONLINE"
-    echo "  scan: scrub repaired 0B in 00:12:04 with 0 errors on Sun Aug 10 04:11:05 2026"
-    echo "config:"
-    echo ""
-    echo "	NAME           STATE     READ WRITE CKSUM"
-    echo "	$pool_arg      ONLINE       0     0     0"
-    echo "	  mirror-0     ONLINE       0     0     0"
-    echo "	    /dev/sda1  ONLINE       0     0     0"
-    echo "	    /dev/sdb1  ONLINE       0     0     0"
-    echo ""
-    echo "errors: No known data errors"
+    cat %q
     ;;
   *)
     echo "cannot open '$*': no such pool" >&2
     exit 1
     ;;
 esac
-`, argvLog, version, version, KnownPool)
+`, argvLog, version, version,
+		fixturePath(t, "zfs-mount", "mounts.json"),
+		KnownPool,
+		fixturePath(t, "zpool-status", "healthy-mirror.txt"))
 }
 
-func blkidScript(argvLog, version string) string {
+func blkidScript(t *testing.T, argvLog, version string) string {
+	t.Helper()
 	return fmt.Sprintf(`#!/bin/sh
 echo "blkid $*" >> %q
 case "$1" in
   -V) echo "blkid from util-linux %s (libblkid %s.0, 01-Jan-2026)" ;;
-  *)  ;;  # -o export with nothing to report: empty output, exit 0
+  *)  cat %q ;;
 esac
-`, argvLog, version, version)
+`, argvLog, version, version, fixturePath(t, "blkid", "export.txt"))
 }
 
 func hdparmScript(argvLog, version string) string {
@@ -261,7 +253,8 @@ esac
 `, argvLog, version)
 }
 
-func journalctlScript(argvLog, version string) string {
+func journalctlScript(t *testing.T, argvLog, version string) string {
+	t.Helper()
 	return fmt.Sprintf(`#!/bin/sh
 echo "journalctl $*" >> %q
 case "$1" in
@@ -269,44 +262,51 @@ case "$1" in
     echo "systemd %s (%s.2-1)"
     echo "+PAM +AUDIT +SELINUX"
     ;;
-  *) ;;  # empty journal window
+  *) cat %q ;;
 esac
-`, argvLog, version, version)
+`, argvLog, version, version, fixturePath(t, "journalctl", "wake-window.jsonl"))
 }
 
-// The fake replays a real openSeaChest capture (testdata/epc, #270) rather than
-// echoing a shape we invented. The invented one matched the parser and nothing
-// else, so this test could only ever prove the parser agreed with its author.
+// Every stub replays a fixture from testdata rather than echoing a shape
+// written here. The invented shapes matched their parsers and nothing else, so
+// these tests could only ever prove a parser agreed with its author (#270,
+// #272). Only testdata/epc is a real capture; the rest are reconstructed and
+// carry UNVALIDATED markers on the code they exercise — but the fiction now
+// lives in one file per tool, which a capture replaces in one step.
+func fixturePath(t *testing.T, dir, name string) string {
+	t.Helper()
+	path, err := filepath.Abs(filepath.Join("testdata", dir, name))
+	if err != nil {
+		t.Fatalf("resolving fixture %s/%s: %v", dir, name, err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("fixture missing: %v", err)
+	}
+	return path
+}
+
 func openSeaChestScript(t *testing.T, argvLog, version string) string {
 	t.Helper()
-	fixture, err := filepath.Abs(filepath.Join("testdata", "epc", "no-standby-y.txt"))
-	if err != nil {
-		t.Fatalf("resolving EPC fixture: %v", err)
-	}
-	if _, err := os.Stat(fixture); err != nil {
-		t.Fatalf("EPC fixture missing: %v", err)
-	}
 	return fmt.Sprintf(`#!/bin/sh
 echo "openSeaChest_PowerControl $*" >> %q
 case "$1" in
   --version) echo "openSeaChest_PowerControl Version: %s" ;;
   *) cat %q ;;
 esac
-`, argvLog, version, fixture)
+`, argvLog, version, fixturePath(t, "epc", "no-standby-y.txt"))
 }
 
-func smartctlScript(argvLog, version string) string {
+func smartctlScript(t *testing.T, argvLog, version string) string {
+	t.Helper()
 	return fmt.Sprintf(`#!/bin/sh
 echo "smartctl $*" >> %q
 case "$1" in
   --version)
     echo "smartctl %s 2025-04-30 r5714 [x86_64-linux-6.12.0] (local build)"
     ;;
-  *)
-    echo '{"power_mode":{"name":"ACTIVE"},"model_name":"FAKE-MODEL","serial_number":"SN-FAKE"}'
-    ;;
+  *) cat %q ;;
 esac
-`, argvLog, version)
+`, argvLog, version, fixturePath(t, "smartctl", "spinning.json"))
 }
 
 func writeScript(t *testing.T, path, body string) {

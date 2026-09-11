@@ -1,0 +1,45 @@
+{
+  "output_version": {
+    "command": "zfs mount",
+    "vers_major": 0,
+    "vers_minor": 1
+  },
+  "datasets": {
+    "tank": {
+      "filesystem": "tank",
+      "mountpoint": "/mnt/tank"
+    },
+    "tank/media": {
+      "filesystem": "tank/media",
+      "mountpoint": "/mnt/tank/media"
+    },
+    "tank/backups": {
+      "filesystem": "tank/backups",
+      "mountpoint": "/mnt/tank/backups"
+    },
+    "tank/.system": {
+      "filesystem": "tank/.system",
+      "mountpoint": "/var/db/system"
+    },
+    "tank/.system/cores": {
+      "filesystem": "tank/.system/cores",
+      "mountpoint": "/var/db/system/cores"
+    },
+    "tank/ix-apps": {
+      "filesystem": "tank/ix-apps",
+      "mountpoint": "/mnt/.ix-apps"
+    },
+    "pool2": {
+      "filesystem": "pool2",
+      "mountpoint": "/mnt/pool2"
+    },
+    "pool2/archive": {
+      "filesystem": "pool2/archive",
+      "mountpoint": "/mnt/pool2/archive"
+    },
+    "boot-pool/ROOT/26.04": {
+      "filesystem": "boot-pool/ROOT/26.04",
+      "mountpoint": "/"
+    }
+  }
+}

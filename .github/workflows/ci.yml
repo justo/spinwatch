@@ -94,3 +94,16 @@ jobs:
 
       - name: ui test
         run: task ui:test
+
+  validation:
+    name: validation markers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # An UNVALIDATED(#N) marker naming a closed issue means somebody proved
+      # the claim and left the marker — and its fallback path — behind (#272).
+      - name: Check UNVALIDATED markers
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts/check-validation-markers.sh

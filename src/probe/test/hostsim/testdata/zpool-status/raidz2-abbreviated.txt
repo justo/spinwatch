@@ -1,0 +1,23 @@
+  pool: pool2
+ state: ONLINE
+status: One or more devices has experienced an unrecoverable error.  An
+	attempt was made to correct the error.  Applications are unaffected.
+action: Determine if the device needs to be replaced, and clear the errors
+	using 'zpool clear' or replace the device with 'zpool replace'.
+   see: https://openzfs.github.io/openzfs-docs/msg/ZFS-8000-9P
+  scan: scrub in progress since Fri Sep 11 01:00:04 2026
+	812G / 18.2T scanned at 1.14G/s, 806G / 18.2T issued at 1.13G/s
+	0B repaired, 4.33% done, 04:23:19 to go
+config:
+
+	NAME            STATE     READ WRITE CKSUM
+	pool2           ONLINE       0     0     0
+	  raidz2-0      ONLINE       0     0     0
+	    /dev/sdh1   ONLINE       0     0     0
+	    /dev/sdi1   ONLINE       0     0 1.2K
+	    /dev/sdj1   ONLINE       0     0     0
+	    /dev/sdk1   ONLINE       0     0     0
+	    /dev/sdl1   ONLINE       0     0     0
+	    /dev/sdm1   ONLINE       0     0     0
+
+errors: No known data errors

@@ -63,6 +63,10 @@ func ReadEPCTimers(device string) (EPCTimers, error) {
 // Unreadable, and "" all have to read as "not spinning", because a false
 // negative costs a timer we never read while a false positive costs the one
 // thing #238 forbids — being the reason a sleeping drive spins up.
+//
+// UNVALIDATED(#275): the spellings smartctl actually emits for power_mode.name
+// have never been read off this array. A missing one silently retires EPC for
+// that drive; a wrong one added here spins a sleeping drive up.
 var spinningStates = map[string]bool{
 	"ACTIVE":       true,
 	"ACTIVEORIDLE": true,

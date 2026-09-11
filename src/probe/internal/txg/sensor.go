@@ -12,6 +12,9 @@ import (
 // every few seconds (zfs_txg_timeout defaults to 5s), and the kstat ring only
 // holds a bounded history, so we sample often enough not to miss committed txgs
 // between polls.
+//
+// UNVALIDATED(#284): whether the ring really outlives one poll under real write
+// load is untested. Missed txgs leave a wake with no cause, never an error.
 const defaultPollInterval = 5 * time.Second
 
 // readFn returns the raw contents of a pool's txgs kstat. Injectable so the

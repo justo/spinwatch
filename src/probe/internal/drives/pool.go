@@ -96,6 +96,11 @@ func PoolNames(pools map[string]string) []string {
 
 // parseBlkidOutput reads `blkid -o export`: blank-line-separated stanzas of
 // KEY=value lines, one stanza per device.
+//
+// UNVALIDATED(#277): blkid's export stanzas, and the claim that a TrueNAS ZFS
+// member carries TYPE=zfs_member with LABEL=<pool> on the partition, are both
+// unread. A miss returns an empty map, not an error — every drive then reports
+// no pool while looking healthy.
 func parseBlkidOutput(out []byte) map[string]string {
 	poolByDevice := make(map[string]string)
 	for _, stanza := range bytes.Split(out, []byte("\n\n")) {
