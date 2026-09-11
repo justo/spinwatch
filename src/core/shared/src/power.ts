@@ -50,8 +50,11 @@ export const POWER_STATES: PowerStateDef[] = [
 	// so rather than claiming I/O we never measured.
 	{ key: 'active', label: 'ACTIVE', brief: 'spun up · I/O not distinguishable', order: 4 },
 	{ key: 'idle', label: 'IDLE', brief: 'spun up · EPC idle tier', order: 3 },
-	{ key: 'standby', label: 'STANDBY', brief: 'heads parked · reduced power', order: 2, asleep: true },
-	{ key: 'sleep', label: 'SLEEP', brief: 'spun down', order: 1, asleep: true },
+	{ key: 'standby', label: 'STANDBY', brief: 'spun down · motor stopped', order: 2, asleep: true },
+	// ATA SLEEP, not a deeper standby: no EPC timer reaches it, and the drive
+	// stops answering the interface until a bus reset. In practice STANDBY is
+	// the floor a drive gets to on its own.
+	{ key: 'sleep', label: 'SLEEP', brief: 'interface off · needs a reset to wake', order: 1, asleep: true },
 	// Present, but its power state could not be read (#204/#211/#212): the
 	// device would not open, answered without a power mode, or the query timed
 	// out. Distinct from `unknown` — that one means SpinWatch was not watching,

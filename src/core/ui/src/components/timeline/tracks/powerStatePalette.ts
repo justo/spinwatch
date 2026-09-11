@@ -26,15 +26,21 @@ export const FALLBACK_STYLE: StateStyle = { fill: '#1B2740', text: '#8FA0C4' };
 const SPINNING: StateStyle = { fill: '#3FA8CE', text: '#7FD3E8' };
 
 // The remaining ramp is spaced by perceptual lightness (CIE L*), roughly
-// 65 / 40 / 17, with the biggest step and a hue break at spinning→standby —
+// 65 / 17 / 10, with the dominant step and a hue break at spinning→standby —
 // the one boundary the query can actually see. An earlier ramp put idle and
 // standby 6 L* apart, so the transition the tool exists to show was the one you
 // could not.
+//
+// `standby` takes the deep navy because it IS the floor in practice: STANDBY /
+// STANDBY_Y / STANDBY_Z all mean motor off, and no EPC timer goes lower.
+// `sleep` is a shade darker only to mark ATA SLEEP as the state past the floor
+// — command-only, and a bus reset to leave — so it reads as "deeper than the
+// deepest thing a timer will do to you" on the rare occasion it appears.
 const STATE_STYLES: Record<string, StateStyle> = {
 	active: SPINNING,
 	idle: SPINNING,
-	standby: { fill: '#44607F', text: '#9AADD0' },
-	sleep: { fill: '#1E2A44', text: '#7E92BC' },
+	standby: { fill: '#1E2A44', text: '#9AADD0' },
+	sleep: { fill: '#141C2F', text: '#7E92BC' },
 	// Present but unreadable (#204): a solid amber-grey, deliberately unlike
 	// both the cyan power ramp and the no-data hatch. Solid because the drive
 	// *was* being watched — the gap is in what it would tell us, not in our
@@ -63,8 +69,8 @@ const WARNING_SPINNING: StateStyle = { fill: '#D9953F', text: '#F0C489' };
 const WARNING_STYLES: Record<string, StateStyle> = {
 	active: WARNING_SPINNING,
 	idle: WARNING_SPINNING,
-	standby: { fill: '#755C39', text: '#D8B183' },
-	sleep: { fill: '#382914', text: '#C09763' },
+	standby: { fill: '#382914', text: '#D8B183' },
+	sleep: { fill: '#241A0D', text: '#C09763' },
 	unreadable: { fill: '#5A4A28', text: '#E0C68F' },
 	unknown: { fill: '#151E30', text: '#6E84B0' },
 };
@@ -73,8 +79,8 @@ const CRITICAL_SPINNING: StateStyle = { fill: '#C25A5A', text: '#F09595' };
 const CRITICAL_STYLES: Record<string, StateStyle> = {
 	active: CRITICAL_SPINNING,
 	idle: CRITICAL_SPINNING,
-	standby: { fill: '#7A3636', text: '#DC8A8A' },
-	sleep: { fill: '#421919', text: '#C46A6A' },
+	standby: { fill: '#421919', text: '#DC8A8A' },
+	sleep: { fill: '#2B1010', text: '#C46A6A' },
 	unreadable: { fill: '#4E3630', text: '#D9A196' },
 	unknown: { fill: '#151E30', text: '#6E84B0' },
 };
