@@ -16,12 +16,17 @@ export interface StateStyle {
 // never throws.
 export const FALLBACK_STYLE: StateStyle = { fill: '#1B2740', text: '#8FA0C4' };
 
-// fill ← STATES[key].color, text ← STATE_TEXT[key] from panel-data.jsx.
+// Spaced by perceptual lightness (CIE L*), roughly 86 / 65 / 40 / 17, with the
+// biggest step and a hue break at idle→standby. That boundary is where the drive
+// actually stops spinning: IDLE/IDLE_A/IDLE_B are full-power states (platters up,
+// heads loaded, just no I/O — hdddb tiers them `spinning`), while STANDBY is the
+// spun-down one. The old ramp put idle and standby 6 L* apart, so the one
+// transition the tool exists to show was the one you could not see.
 const STATE_STYLES: Record<string, StateStyle> = {
 	active: { fill: '#7CE7FF', text: '#7CE7FF' },
-	idle: { fill: '#3F8FB0', text: '#7FD3E8' },
-	standby: { fill: '#5C7A9A', text: '#9AADD0' },
-	sleep: { fill: '#2A3A5C', text: '#7E92BC' },
+	idle: { fill: '#3FA8CE', text: '#7FD3E8' },
+	standby: { fill: '#44607F', text: '#9AADD0' },
+	sleep: { fill: '#1E2A44', text: '#7E92BC' },
 	// Present but unreadable (#204): a solid amber-grey, deliberately unlike
 	// both the cyan power ramp and the no-data hatch. Solid because the drive
 	// *was* being watched — the gap is in what it would tell us, not in our
@@ -48,9 +53,9 @@ const STATE_STYLES: Record<string, StateStyle> = {
 // answer — which is worth correlating with a vdev that ZFS has faulted.
 const WARNING_STYLES: Record<string, StateStyle> = {
 	active: { fill: '#FFC56B', text: '#FFD79A' },
-	idle: { fill: '#C08A3E', text: '#F0C489' },
-	standby: { fill: '#8A6A42', text: '#D8B183' },
-	sleep: { fill: '#4A3520', text: '#C09763' },
+	idle: { fill: '#D9953F', text: '#F0C489' },
+	standby: { fill: '#755C39', text: '#D8B183' },
+	sleep: { fill: '#382914', text: '#C09763' },
 	unreadable: { fill: '#5A4A28', text: '#E0C68F' },
 	unknown: { fill: '#151E30', text: '#6E84B0' },
 };
@@ -58,8 +63,8 @@ const WARNING_STYLES: Record<string, StateStyle> = {
 const CRITICAL_STYLES: Record<string, StateStyle> = {
 	active: { fill: '#FF8A8A', text: '#FFB0B0' },
 	idle: { fill: '#C25A5A', text: '#F09595' },
-	standby: { fill: '#8E4444', text: '#DC8A8A' },
-	sleep: { fill: '#4A1F1F', text: '#C46A6A' },
+	standby: { fill: '#7A3636', text: '#DC8A8A' },
+	sleep: { fill: '#421919', text: '#C46A6A' },
 	unreadable: { fill: '#4E3630', text: '#D9A196' },
 	unknown: { fill: '#151E30', text: '#6E84B0' },
 };

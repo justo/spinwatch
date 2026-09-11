@@ -66,11 +66,26 @@ describe('paletteFor tinting', () => {
 			return 0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255);
 		};
 		for (const sev of ['normal', 'warning', 'critical'] as const) {
-			const active = luma(paletteFor('active', sev).fill);
-			const standby = luma(paletteFor('standby', sev).fill);
-			const sleep = luma(paletteFor('sleep', sev).fill);
-			expect(active).toBeGreaterThan(standby);
-			expect(standby).toBeGreaterThan(sleep);
+			const ramp = ['active', 'idle', 'standby', 'sleep'].map(k => luma(paletteFor(k, sev).fill));
+			for (let i = 1; i < ramp.length; i++) expect(ramp[i - 1]).toBeGreaterThan(ramp[i]);
+		}
+	});
+
+	// idle→standby is the moment the platters stop: IDLE is a full-power state,
+	// STANDBY is the spun-down one. An earlier ramp separated them by ~6 L*, so
+	// the two read as one colour and a parked drive looked like a busy one. This
+	// asserts the step, not just the ordering above.
+	it('separates the awake and asleep halves of every ramp', () => {
+		const lstar = (hex: string) => {
+			const n = parseInt(hex.slice(1), 16);
+			const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+			const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(c => lin(c / 255));
+			const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+			return 116 * (y > 0.008856 ? Math.cbrt(y) : 7.787 * y + 16 / 116) - 16;
+		};
+		for (const sev of ['normal', 'warning', 'critical'] as const) {
+			const gap = lstar(paletteFor('idle', sev).fill) - lstar(paletteFor('standby', sev).fill);
+			expect(gap).toBeGreaterThanOrEqual(15);
 		}
 	});
 
