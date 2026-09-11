@@ -5,6 +5,12 @@ settle its shape, and whether running it wakes a drive. Companion to
 `docs/2026-09-11-unproven-assumptions.md`, which says what each one is assumed
 to be and what breaks if the assumption is wrong.
 
+**This is a live queue.** A change that lands an `UNVALIDATED(#N)` marker adds a
+section here in the same commit; a capture that lands deletes one along with its
+marker. `scripts/check-validation-markers.sh` fails the build on a marker whose
+issue has no section here, so the two cannot drift — see the *Unproven
+assumptions* section of the root `CLAUDE.md`.
+
 **Read this first:**
 
 - **Send raw output.** Do not scrub it before sending. Column widths and field

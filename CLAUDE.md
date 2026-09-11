@@ -187,10 +187,18 @@ Sanitise when the fixture is **derived**, never by running a regex over raw
 output — column widths and field lengths are what these parsers key on, so
 scrubbing the sample can destroy the thing under test.
 
-`scripts/check-validation-markers.sh` (`task validation`, and a CI job) fails the
-build if a marker names a closed issue. The standing inventory is
-`docs/2026-09-11-unproven-assumptions.md`; the queue of samples owed is
-`docs/CAPTURE-REQUESTS.md`.
+**`docs/CAPTURE-REQUESTS.md` is a live queue, not a one-off audit.** A new marker
+adds a row to it in the same change; a landed capture deletes one. The row is
+what makes a marker actionable — it names the command, whether running it wakes a
+drive, and which issue it closes — so a marker without one tells a reader the
+code is guessing and nothing about how to stop it.
+
+`scripts/check-validation-markers.sh` (`task validation`, and a CI job) holds
+three invariants, so none of this depends on remembering: every marker names an
+**open** issue, every marker's issue has a **row in `CAPTURE-REQUESTS.md`**, and
+every fixture directory records **what it was captured from**. The standing
+inventory — what is assumed and what breaks if it is wrong — is
+`docs/2026-09-11-unproven-assumptions.md`.
 
 Rank by silence, not severity: an assumption whose wrong answer degrades to
 "unknown" rather than an error is the dangerous kind, because it never produces a

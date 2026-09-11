@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
-# Every `UNVALIDATED(#N)` marker in src/ must name an issue that is still open
-# (#272). A closed one means somebody validated the claim and left the marker —
-# and its fallback path — behind.
+# Three invariants behind the unproven-assumptions loop (#272), all cheap, all
+# easy to break by hand:
+#
+#   1. Every `UNVALIDATED(#N)` marker in src/ names an issue that is still open.
+#      A closed one means somebody validated the claim and left the marker — and
+#      its fallback path — behind.
+#   2. Every marker's issue has a row in docs/CAPTURE-REQUESTS.md. A marker that
+#      says "unproven" without saying what would prove it is a dead end.
+#   3. Every fixture directory records what it was captured from. A fixture
+#      written from documentation is a reconstruction wearing the costume of
+#      evidence, which is the failure #270 found after two green releases.
 #
 # The "is it open" half needs the API and is skipped without a token, so this
 # runs locally and on forks as a structural check. Structure is never skipped.
@@ -63,6 +71,25 @@ else
 		*) echo "  ✓ $where -> #$issue" ;;
 		esac
 	done <<<"$markers"
+fi
+
+echo "==> capture requests"
+# A marker says an assumption is unproven; CAPTURE-REQUESTS.md says what would
+# prove it. A marker with no row there is a dead end — the reader learns the
+# code is guessing and nothing about how to stop it.
+requests="docs/CAPTURE-REQUESTS.md"
+if [ ! -f "$requests" ]; then
+	fail "$requests is missing — it is where every marker's issue says what to capture"
+elif [ -z "$markers" ]; then
+	echo "  none"
+else
+	for issue in $(sed -n 's/.*UNVALIDATED(#\([0-9]\+\)).*/\1/p' <<<"$markers" | sort -un); do
+		if grep -q "#${issue}\b" "$requests"; then
+			echo "  ✓ #$issue"
+		else
+			fail "$requests has no row for #$issue — say what to run on the NAS to settle it, and whether it wakes a drive"
+		fi
+	done
 fi
 
 echo "==> fixture provenance"
