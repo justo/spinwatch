@@ -188,7 +188,7 @@ describe('applyLiveState', () => {
 		expect(store.getState().dataAsOf).toBe(150_000);
 		expect(store.getState().history['SER-A'].segments).toEqual([
 			{ startedAt: 0, endedAt: 150_000, state: 'active' },
-			{ startedAt: 150_000, endedAt: null, state: 'sleep' },
+			{ startedAt: 150_000, endedAt: null, state: 'standby' },
 		]);
 	});
 

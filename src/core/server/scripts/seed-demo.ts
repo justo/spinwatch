@@ -146,7 +146,10 @@ st('/dev/sda', 'spinning', 'IDLE_B', 0.3);
 st('/dev/sdb', 'spinning', 'IDLE_B', 24);
 st('/dev/sdb', 'sleep', 'STANDBY_Z', 23);
 st('/dev/sdb', 'spinning', 'IDLE_B', 11);
-st('/dev/sdb', 'sleep', 'STANDBY_Z', 10.5);
+// PowerChoice steps down through reduced-RPM idle before parking the motor, so
+// the seed exercises the low_power tier that sits between spinning and standby.
+st('/dev/sdb', 'low_power', 'IDLE_C', 10.5);
+st('/dev/sdb', 'sleep', 'STANDBY_Z', 9);
 // tank-3: mostly spinning, sleeps twice — gives the collapsed pool bar some
 // windows where every drive is asleep.
 st('/dev/sdc', 'spinning', 'IDLE_B', 24);

@@ -16,12 +16,39 @@ export interface StateStyle {
 // never throws.
 export const FALLBACK_STYLE: StateStyle = { fill: '#1B2740', text: '#8FA0C4' };
 
-// fill ← STATES[key].color, text ← STATE_TEXT[key] from panel-data.jsx.
+// `active` and `idle` deliberately share one fill. ATA CHECK POWER MODE answers
+// 0xFF for both, which smartctl spells "ACTIVE or IDLE" and the poller folds to
+// ACTIVE — so a separate, brighter band for `active` would grade a drive on a
+// reading that does not distinguish the two. A drive reporting an EPC IDLE_A/_B
+// differs from that indeterminate answer by well under a watt in any case. The
+// crosshair still names the raw state; real I/O intensity is the ACTIVITY and
+// PROCESSES tracks' job, which measure it instead of inferring it.
+const SPINNING: StateStyle = { fill: '#3FA8CE', text: '#7FD3E8' };
+
+// The remaining ramp is spaced by perceptual lightness (CIE L*) in proportion to
+// what each state actually draws on a 3.5" enterprise drive, so a darker band is
+// a smaller power bill rather than just a different category:
+//
+//   spinning  ~6.5 W   L* 65
+//   idle_c    ~2.8 W   L* 33   (interpolated on watts between its neighbours)
+//   standby   ~0.9 W   L* 17
+//   sleep     ~0.6 W   L* 10
+//
+// Strict proportionality would put standby near L* 10 and sleep below the panel
+// background, so the bottom two are lifted off the floor and keep their order by
+// a smaller margin than watts alone would give them. Everything above standby is
+// on the watt scale.
+//
+// `standby` takes the deep navy because it IS the floor in practice: STANDBY /
+// STANDBY_Y / STANDBY_Z all mean motor off, and no EPC timer goes lower. `sleep`
+// is a shade darker only to mark ATA SLEEP as the state past the floor —
+// command-only, and a bus reset to leave.
 const STATE_STYLES: Record<string, StateStyle> = {
-	active: { fill: '#7CE7FF', text: '#7CE7FF' },
-	idle: { fill: '#3F8FB0', text: '#7FD3E8' },
-	standby: { fill: '#5C7A9A', text: '#9AADD0' },
-	sleep: { fill: '#2A3A5C', text: '#7E92BC' },
+	active: SPINNING,
+	idle: SPINNING,
+	idle_c: { fill: '#24536B', text: '#8FBBD0' },
+	standby: { fill: '#1E2A44', text: '#9AADD0' },
+	sleep: { fill: '#141C2F', text: '#7E92BC' },
 	// Present but unreadable (#204): a solid amber-grey, deliberately unlike
 	// both the cyan power ramp and the no-data hatch. Solid because the drive
 	// *was* being watched — the gap is in what it would tell us, not in our
@@ -46,20 +73,24 @@ const STATE_STYLES: Record<string, StateStyle> = {
 // not watching", so tinting it would claim knowledge we do not have. `unreadable`
 // (#204) is tinted, because there we *were* watching and the drive would not
 // answer — which is worth correlating with a vdev that ZFS has faulted.
+const WARNING_SPINNING: StateStyle = { fill: '#D9953F', text: '#F0C489' };
 const WARNING_STYLES: Record<string, StateStyle> = {
-	active: { fill: '#FFC56B', text: '#FFD79A' },
-	idle: { fill: '#C08A3E', text: '#F0C489' },
-	standby: { fill: '#8A6A42', text: '#D8B183' },
-	sleep: { fill: '#4A3520', text: '#C09763' },
+	active: WARNING_SPINNING,
+	idle: WARNING_SPINNING,
+	idle_c: { fill: '#6B4C24', text: '#E0BE8C' },
+	standby: { fill: '#382914', text: '#D8B183' },
+	sleep: { fill: '#241A0D', text: '#C09763' },
 	unreadable: { fill: '#5A4A28', text: '#E0C68F' },
 	unknown: { fill: '#151E30', text: '#6E84B0' },
 };
 
+const CRITICAL_SPINNING: StateStyle = { fill: '#C25A5A', text: '#F09595' };
 const CRITICAL_STYLES: Record<string, StateStyle> = {
-	active: { fill: '#FF8A8A', text: '#FFB0B0' },
-	idle: { fill: '#C25A5A', text: '#F09595' },
-	standby: { fill: '#8E4444', text: '#DC8A8A' },
-	sleep: { fill: '#4A1F1F', text: '#C46A6A' },
+	active: CRITICAL_SPINNING,
+	idle: CRITICAL_SPINNING,
+	idle_c: { fill: '#68302F', text: '#E09B9B' },
+	standby: { fill: '#421919', text: '#DC8A8A' },
+	sleep: { fill: '#2B1010', text: '#C46A6A' },
 	unreadable: { fill: '#4E3630', text: '#D9A196' },
 	unknown: { fill: '#151E30', text: '#6E84B0' },
 };

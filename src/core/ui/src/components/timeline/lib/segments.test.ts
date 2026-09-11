@@ -23,8 +23,14 @@ describe('rawToTimelineState', () => {
 	it('maps raw power modes to the 5-state model', () => {
 		expect(rawToTimelineState('ACTIVE')).toBe('active');
 		expect(rawToTimelineState('IDLE_B')).toBe('idle');
-		expect(rawToTimelineState('IDLE_C')).toBe('standby');
-		expect(rawToTimelineState('STANDBY_Z')).toBe('sleep');
+		// IDLE_C is still spinning (reduced RPM), so it must not land in an
+		// asleep:true state; every STANDBY spelling is one spun-down condition,
+		// and `sleep` is ATA SLEEP alone.
+		expect(rawToTimelineState('IDLE_C')).toBe('idle_c');
+		expect(rawToTimelineState('STANDBY')).toBe('standby');
+		expect(rawToTimelineState('STANDBY_Y')).toBe('standby');
+		expect(rawToTimelineState('STANDBY_Z')).toBe('standby');
+		expect(rawToTimelineState('SLEEP')).toBe('sleep');
 		expect(rawToTimelineState('SLEEP')).toBe('sleep');
 		expect(rawToTimelineState('WHATEVER')).toBe('unknown');
 	});
@@ -39,7 +45,7 @@ describe('buildSegments', () => {
 		const out = buildSegments([st(0, 'ACTIVE'), st(50, 'STANDBY_Z')], [cov(0, 100)], 100_000);
 		expect(out).toEqual([
 			{ startedAt: 0, endedAt: 50_000, state: 'active' },
-			{ startedAt: 50_000, endedAt: null, state: 'sleep' },
+			{ startedAt: 50_000, endedAt: null, state: 'standby' },
 		]);
 	});
 	it('inserts an unknown segment over an uncovered gap', () => {
