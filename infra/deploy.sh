@@ -55,6 +55,9 @@ REMOTE_FILES=(
   infra/docker-compose.yml
   infra/docker-compose.local.yml
   infra/docker-compose.probe.yml
+  # Shipped always, started never: the file is inert until someone names it in a
+  # `docker compose -f` run (#271). Having it on disk enables nothing.
+  infra/docker-compose.devtools.yml
   infra/remote-load.sh
 )
 

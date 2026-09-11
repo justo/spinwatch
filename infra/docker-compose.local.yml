@@ -13,6 +13,13 @@ services:
     image: spinwatch-probe:latest
     pull_policy: never
 
+  # Same image as the probe — spinwatch-devtools is a second binary inside it
+  # (#271). Listed here so the devtools overlay also runs the locally built one;
+  # without it this service would pull GHCR's latest over the fresh build.
+  devtools:
+    image: spinwatch-probe:latest
+    pull_policy: never
+
   core:
     image: spinwatch-core:latest
     pull_policy: never
