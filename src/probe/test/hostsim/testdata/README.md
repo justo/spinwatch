@@ -1,23 +1,28 @@
 # Host output fixtures
 
-Each fixture is one host tool's output, replayed by `hostsim` and read directly by
-the parser tests, so a parser is exercised against a file a person can diff rather
-than a string literal in the test that asserts on it.
+A fixture here is **output captured from a real system**, with identifiers
+replaced by hand when the fixture was derived. That is the only kind there is.
 
-**Every directory states its provenance, and only two values are allowed:**
+A plausible-looking file written from a tool's documentation is not a weaker
+fixture, it is a worse one: it proves the parser agrees with whoever wrote it,
+and it does so while looking like evidence. That is exactly how #270 stayed
+green for two releases while parsing nothing a drive had ever printed. If no
+capture exists, the parser's shape stays a string literal in its own test, where
+it is visibly a guess, and the code carries an `UNVALIDATED(#N)` marker.
 
-| | Means | Weight |
+| Directory | Tool | Captured |
 |---|---|---|
-| **captured** | Taken verbatim from a real system, identifiers replaced when the fixture was derived | Evidence. CI holds the line from here on |
-| **reconstructed** | Written from the tool's documentation or source by whoever wrote the parser | **Not evidence.** It proves the parser agrees with its author, which is what #270 already caught once |
+| `epc/` | `openSeaChest_PowerControl --showEPCSettings` | 3.4.0, live TrueNAS (#270) |
 
-A reconstructed fixture still earns its place: it moves the fiction out of a Go
-string literal and into one file, so replacing it with a capture is a one-step
-change and the diff shows exactly what we believed. But it carries an
-`UNVALIDATED(#N)` marker in the code it exercises until a capture replaces it.
+Everything else the probe parses is still owed a capture.
+`docs/CAPTURE-REQUESTS.md` is the list, with the exact read-only command for
+each and whether running it wakes a drive.
 
-Sanitisation happens **here**, when a fixture is derived — never to the raw
-sample. Column widths and field lengths are what these parsers key on, so a
-regex run over raw output could destroy the thing under test. Pool names,
-datasets, hostnames, serials, models and absolute paths are replaced by hand
-with the repo's throwaways (`tank`, `pool2`, `ACME HDD4000A`, `SERIAL123`).
+## Deriving a fixture from a sample
+
+Sanitise **here**, when the fixture is written — never by running a scrubber over
+the raw sample. Column widths and field lengths are what these parsers key on, so
+rewriting `SERIALABCD1234` to `SERIAL123` inside a fixed-width table changes the
+thing under test. Read the raw output, decide by hand which string is a serial,
+and write the fixture with the repo's throwaways (`tank`, `pool2`, `mynas`,
+`ACME HDD4000A`, `SERIAL123`). The raw sample is never committed.

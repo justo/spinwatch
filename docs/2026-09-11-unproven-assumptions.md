@@ -15,22 +15,24 @@ it never produces a bug report. Every row is marked in the code with
 
 The probe's entire contract with the host is nine surfaces:
 
-| Surface | Read by | Fixture provenance |
+| Surface | Read by | Capture |
 |---|---|---|
-| `smartctl --json --info` | `internal/drives/smartctl.go` | reconstructed |
-| `zpool status -LP -t` | `internal/zfs/poolstatus.go` | reconstructed |
-| `blkid -o export` | `internal/drives/pool.go` | reconstructed |
-| `zfs mount -j` | `internal/drives/datasets.go` | reconstructed |
-| `journalctl --output json` | `internal/journal/journal.go` | reconstructed |
-| `openSeaChest_PowerControl --showEPCSettings` | `internal/drives/epc.go` | **captured** (#270) |
-| sysfs, `/proc`, the txgs kstat | `sgmap.go`, `attribution/proc.go`, `txg/kstat.go` | none |
-| TrueNAS middleware JSON-RPC | `internal/platform/` | none |
-| `zpool events -v` | `src/core/server/src/capture/zevents.ts` | none |
+| `smartctl --json --info` | `internal/drives/smartctl.go` | owed |
+| `zpool status -LP -t` | `internal/zfs/poolstatus.go` | owed |
+| `blkid -o export` | `internal/drives/pool.go` | owed |
+| `zfs mount -j` | `internal/drives/datasets.go` | owed |
+| `journalctl --output json` | `internal/journal/journal.go` | owed |
+| `openSeaChest_PowerControl --showEPCSettings` | `internal/drives/epc.go` | **have one** (#270) |
+| sysfs, `/proc`, the txgs kstat | `sgmap.go`, `attribution/proc.go`, `txg/kstat.go` | owed |
+| TrueNAS middleware JSON-RPC | `internal/platform/` | owed |
+| `zpool events -v` | `src/core/server/src/capture/zevents.ts` | owed |
 
-One of nine is evidence. `test/hostsim/testdata/` now holds a fixture per
-surface with its provenance stated, and `hostsim` replays those rather than
-echoing shapes written beside the parsers — so replacing a reconstruction with a
-capture is a one-file change, and the diff shows exactly what we believed.
+One of nine is evidence. The other eight stay string literals in their own tests
+— visibly guesses — until a sample lands. Writing plausible fixtures for them
+would close the gap on paper and leave it exactly where it was: a reconstruction
+proves the parser agrees with whoever wrote it, which is the thing #270 found
+after two releases of green CI. `docs/CAPTURE-REQUESTS.md` lists what to run on
+the NAS for each, and which of them wake a drive.
 
 ## The inventory
 
@@ -43,18 +45,24 @@ A missing spelling silently retires EPC for that drive. A spelling wrongly
 *included* makes the probe the reason a sleeping drive spins up, which is the one
 thing #238 forbids. Neither produces an error.
 
-There is a concrete inconsistency to settle here, visible without hardware:
-smartctl reports ATA power mode 0xFF as **`ACTIVE or IDLE`** — with spaces. That
-string reaches the API verbatim, `foldLabel` folds it to `ACTIVEORIDLE` so the
-EPC gate recognises it, and yet:
+**Three places in this repo state the vocabulary and no two of them agree.** That
+part needs no hardware to see:
 
-- `docs/REQUIREMENTS.md` documents the `state` values as `ACTIVE`, `IDLE`,
-  `IDLE_A/B/C`, `STANDBY`, `STANDBY_Y`, `SLEEP` — no `ACTIVE or IDLE`.
-- `test/live/live_test.go`'s `knownStates` asserts that same set, so the live
-  suite would **fail on a healthy spinning drive**.
+| | Says |
+|---|---|
+| `docs/REQUIREMENTS.md` | `ACTIVE`, `IDLE`, `IDLE_A/B/C`, `STANDBY`, `STANDBY_Y`, `SLEEP` |
+| `test/live/live_test.go` `knownStates` | the same, plus `UNKNOWN`, minus `STANDBY_Y` |
+| `drives.spinningStates` | folds separators out, and admits `ACTIVEORIDLE` — a spelling neither of the others lists |
 
-Three places disagree about the vocabulary and none of them was derived from the
-hardware. #205 (`IDLE_C` maps to the standby timeline state) is the same family.
+`spinningStates` admitting `ACTIVEORIDLE` is the tell: somebody expected smartctl
+to report a combined active-or-idle state, wrote the EPC gate to accept it, and
+did not add it to the documented set or the live suite's. If that expectation is
+right, the live suite fails on a healthy spinning drive. If it is wrong, the gate
+carries a spelling that will never match.
+
+Which is true depends entirely on what a real drive prints, and nothing in this
+repo can answer it — that is the capture #275 is asking for. #205 (`IDLE_C` maps
+to the standby timeline state) is the same family of question.
 
 ### 2. The `zpool status` config block — #276
 
@@ -182,8 +190,12 @@ same shape as everything above.
 
 ## How a row closes
 
-Replace the reconstructed fixture with a capture, sanitised when the fixture is
-derived (never by running a regex over raw output — column widths are what these
-parsers key on). Delete the `UNVALIDATED` marker. Close the issue.
+Run the command in `docs/CAPTURE-REQUESTS.md`, send the raw output, derive a
+fixture from it by hand — sanitising then, never by running a regex over the raw
+sample, because column widths are what these parsers key on. Delete the
+`UNVALIDATED` marker. Close the issue.
 `scripts/check-validation-markers.sh` fails the build if a marker outlives its
 issue, so the two cannot drift.
+
+Until then the marker is the whole deliverable, and that is the point: "we know
+this is unproven" is a different state from "we forgot".

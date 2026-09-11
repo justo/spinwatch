@@ -66,18 +66,18 @@ else
 fi
 
 echo "==> fixture provenance"
-# A fixture directory with no README cannot state whether it is evidence, which
-# is the only thing that makes one worth more than a string literal.
+# A fixture is output captured from a real system or it does not exist. A
+# directory whose README cannot say what it was captured from is a
+# reconstruction wearing the costume of evidence — #270 is what that costs.
 for dir in src/probe/test/hostsim/testdata/*/; do
 	[ -d "$dir" ] || continue
 	readme="${dir}README.md"
 	if [ ! -f "$readme" ]; then
-		fail "$dir: no README.md — every fixture directory states its provenance"
+		fail "$dir: no README.md — a fixture directory records what it was captured from"
 		continue
 	fi
-	if ! grep -qE '^\*\*Provenance: (captured|reconstructed)' "$readme" &&
-		! grep -qiE 'Captured from' "$readme"; then
-		fail "$readme: no provenance line (captured or reconstructed)"
+	if ! grep -qiE 'captured from' "$readme"; then
+		fail "$readme: no 'Captured from' line. Fixtures are captures, never written from docs — see docs/CAPTURE-REQUESTS.md"
 		continue
 	fi
 	echo "  ✓ $readme"
@@ -85,7 +85,7 @@ done
 
 if [ "$failures" -gt 0 ]; then
 	echo
-	echo "$failures problem(s). See docs/2026-09-11-unproven-assumptions.md."
+	echo "$failures problem(s). See docs/CAPTURE-REQUESTS.md."
 	exit 1
 fi
 echo

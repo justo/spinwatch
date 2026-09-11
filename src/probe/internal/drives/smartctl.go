@@ -32,9 +32,6 @@ type smartctlMessage struct {
 	Severity string `json:"severity"`
 }
 
-// UNVALIDATED(#275): every field below, and the exit-code/severity contract
-// State reads them through, is modelled from smartmontools documentation. No
-// capture of a real --json --info answer exists, in any drive state.
 type smartctlStateJSON struct {
 	PowerMode *smartctlPowerMode `json:"power_mode"`
 	Smartctl  struct {
@@ -90,25 +87,20 @@ func State(device string) (string, error) {
 		}
 		return "", err
 	}
-	return resolveState(out, exitCode), nil
-}
 
-// resolveState is State's decision with the exec removed, so it can be driven
-// from captured output.
-func resolveState(out []byte, exitCode int) string {
 	var result smartctlStateJSON
 	jsonErr := json.Unmarshal(out, &result)
 	if jsonErr == nil && result.PowerMode != nil && result.PowerMode.Name != "" {
-		return result.PowerMode.Name
+		return result.PowerMode.Name, nil
 	}
 
 	// A real standby always emits valid JSON, so unparseable output means
 	// smartctl never got far enough to say anything.
 	standbyEarlyExit := exitCode&2 != 0 && jsonErr == nil && !result.loggedError()
 	if standbyEarlyExit {
-		return "STANDBY"
+		return "STANDBY", nil
 	}
-	return Unreadable
+	return Unreadable, nil
 }
 
 func parseDiskInfo(device string, out []byte) DiskInfo {

@@ -1,6 +1,8 @@
 package drives
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -10,7 +12,11 @@ import (
 // from documentation and matched none of it.
 func fixture(t *testing.T, name string) []byte {
 	t.Helper()
-	return hostFixture(t, "epc", name)
+	body, err := os.ReadFile(filepath.Join("..", "..", "test", "hostsim", "testdata", "epc", name))
+	if err != nil {
+		t.Fatalf("reading fixture: %v", err)
+	}
+	return body
 }
 
 func timerOf(t *testing.T, got *EPCTimer, wantEnabled bool, wantMs int64) {

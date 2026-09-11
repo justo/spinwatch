@@ -170,21 +170,27 @@ Instead:
 1. `// UNVALIDATED(#N):` in the code, naming an **open** issue labelled
    `needs:live-validation`. Say what breaks if the claim is wrong, not just that
    it is unchecked.
-2. A fixture under `src/probe/test/hostsim/testdata/<tool>/`, whose README states
-   its provenance — **captured** (from a real system) or **reconstructed** (from
-   docs or source). Only the first is evidence; the second proves a parser agrees
-   with its author, which is exactly what #270 caught. `hostsim` replays the same
-   files the unit tests parse, so a stub and a test can never drift apart.
-3. Both come out when the claim is checked: the capture replaces the
-   reconstruction, the marker goes, the issue closes.
+2. A row in `docs/CAPTURE-REQUESTS.md` saying what to run on the NAS to settle
+   it, and whether running it wakes a drive.
+3. Both come out when the capture lands: a fixture under
+   `src/probe/test/hostsim/testdata/<tool>/`, the marker deleted, the issue
+   closed.
+
+**Never write a fixture from documentation.** A file under `testdata/` is output
+captured from a real system or it does not exist. A plausible reconstruction is
+not a weaker fixture, it is a worse one — it proves only that the parser agrees
+with whoever wrote it, and it does so while looking like evidence. #270 is what
+that costs. Until a capture exists the parser's shape stays a string literal in
+its own test, where it is visibly a guess.
 
 Sanitise when the fixture is **derived**, never by running a regex over raw
 output — column widths and field lengths are what these parsers key on, so
 scrubbing the sample can destroy the thing under test.
 
 `scripts/check-validation-markers.sh` (`task validation`, and a CI job) fails the
-build if a marker names a closed issue, or a fixture directory states no
-provenance. The standing inventory is `docs/2026-09-11-unproven-assumptions.md`.
+build if a marker names a closed issue. The standing inventory is
+`docs/2026-09-11-unproven-assumptions.md`; the queue of samples owed is
+`docs/CAPTURE-REQUESTS.md`.
 
 Rank by silence, not severity: an assumption whose wrong answer degrades to
 "unknown" rather than an error is the dangerous kind, because it never produces a
