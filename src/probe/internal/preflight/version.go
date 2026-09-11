@@ -59,6 +59,13 @@ func parseJournalctlVersion(out []byte) string {
 	return firstVersionAfterMarker(out, "systemd")
 }
 
+// parseOpenSeaChestVersion is a best-effort scan for the first dotted-numeric
+// run, unanchored — no captured real banner exists yet to anchor on (#238).
+// Only cosmetic if wrong: this is a presence check, not a version floor.
+func parseOpenSeaChestVersion(out []byte) string {
+	return dottedVersion.FindString(string(out))
+}
+
 // firstVersionAfterMarker anchors on marker rather than on field position, so a
 // banner that gains a prefix or an extra column still parses.
 func firstVersionAfterMarker(out []byte, marker string) string {

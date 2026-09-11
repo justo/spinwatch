@@ -11,6 +11,7 @@ import { DatabaseCard } from '../components/DatabaseCard';
 type Draft = {
 	poll_interval_seconds: number;
 	ping_interval_seconds: number;
+	epc_recheck_hours: number;
 	fatrace_enabled: boolean;
 	retention_days: number;
 	attribution_window_seconds: number;
@@ -24,6 +25,7 @@ function parseDraft(cfg: Record<string, string>): Draft {
 	return {
 		poll_interval_seconds: parseInt(cfg.poll_interval_seconds ?? '30'),
 		ping_interval_seconds: parseInt(cfg.ping_interval_seconds ?? '5'),
+		epc_recheck_hours: parseInt(cfg.epc_recheck_hours ?? '6'),
 		fatrace_enabled: cfg.fatrace_enabled !== 'false',
 		retention_days: parseInt(cfg.retention_days ?? '0'),
 		attribution_window_seconds: parseInt(cfg.attribution_window_seconds ?? '5'),
@@ -59,6 +61,7 @@ export default function Settings() {
 			await api.patchConfig({
 				poll_interval_seconds: String(draft.poll_interval_seconds),
 				ping_interval_seconds: String(draft.ping_interval_seconds),
+				epc_recheck_hours: String(draft.epc_recheck_hours),
 				fatrace_enabled: String(draft.fatrace_enabled),
 				retention_days: String(draft.retention_days),
 				attribution_window_seconds: String(draft.attribution_window_seconds),
@@ -142,6 +145,29 @@ export default function Settings() {
 							onChange={e => set('ping_interval_seconds', parseInt(e.target.value) || 5)}
 						/>
 						<span className="sw-unit">seconds</span>
+					</div>
+				</div>
+
+				<div className="sw-set-row">
+					<div>
+						<div className="sw-set-label">EPC Timer Recheck</div>
+						<div className="sw-set-help">
+							How long a drive's power-timer reading stays good before it is read again. Only a reboot or a TrueNAS disk
+							change moves these, so raising it costs nothing; the re-read runs in the background and never wakes a
+							sleeping drive.
+						</div>
+					</div>
+					<div className="sw-set-control">
+						<input
+							type="number"
+							min={1}
+							max={720}
+							step={1}
+							className="sw-input"
+							value={draft.epc_recheck_hours}
+							onChange={e => set('epc_recheck_hours', parseInt(e.target.value) || 6)}
+						/>
+						<span className="sw-unit">hours</span>
 					</div>
 				</div>
 			</Card>

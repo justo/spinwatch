@@ -310,8 +310,15 @@ export class ProbeClient {
 		return this.socket ? `unix:${this.socket}` : `tcp:${this.tcpUrl}`;
 	}
 
-	async drives(signal?: AbortSignal): Promise<Drive[]> {
-		return this.getList<Drive>('/drives', undefined, signal);
+	// epcMaxAgeSeconds bounds how stale the probe's cached EPC timers may be
+	// before it schedules a background re-read (#238). It rides on the request
+	// because the setting lives here, in the config table — the probe holds no
+	// copy, so a change takes effect on the next poll with nothing to push and
+	// no probe restart. Omitted, the probe takes its own default.
+	async drives(signal?: AbortSignal, epcMaxAgeSeconds?: number): Promise<Drive[]> {
+		const query =
+			epcMaxAgeSeconds === undefined ? undefined : new URLSearchParams({ epc_max_age: String(epcMaxAgeSeconds) });
+		return this.getList<Drive>('/drives', query, signal);
 	}
 
 	// Pool health as zpool reports it (ONLINE, DEGRADED, …). Pools whose status

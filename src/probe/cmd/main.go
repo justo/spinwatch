@@ -131,6 +131,7 @@ func main() {
 		State:      drives.State,
 		Inventory:  drives.Inventory,
 		Standby:    drives.Standby,
+		EPCTimers:  drives.ReadEPCTimers,
 		Pools:      func() map[string]string { return layout.pools },
 		PoolNames:  poolNames,
 		PoolStatus: zfs.PoolStatusFor,

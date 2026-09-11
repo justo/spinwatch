@@ -92,6 +92,26 @@ All discovered drives with current power state and identity.
 
 `state` values: `ACTIVE`, `IDLE`, `IDLE_A`, `IDLE_B`, `IDLE_C`, `STANDBY`, `STANDBY_Y`, `SLEEP`.
 
+`epc` is the drive's real Extended Power Conditions configuration, read via
+openSeaChest (#238) and present only once a read has succeeded:
+
+```json
+{ "epc": { "idle_a_ms": 8000, "standby_z_ms": 1800000, "epc_enabled": true } }
+```
+
+Each timer is omitted when the drive does not report it, and the whole object
+is omitted while the timers are unknown — the drive has not been observed
+spinning yet, openSeaChest is absent, or its output could not be read
+unambiguously. Unknown is always reported as absence; a timer is never guessed
+at, since #226 compares this against TrueNAS' configured value. The read runs
+in the background off the request path. How stale a reading may get before it is
+re-read is the **caller's** to set — `GET /drives?epc_max_age=<seconds>`, clamped
+to 5 minutes–30 days, defaulting to 6 hours — because `disk.update` rewrites
+these timers while the probe is running and how often that happens is a property
+of the system, not of the probe. The web service holds the user's setting (the
+`epc_recheck_hours` config key, on the Settings page) and sends it every poll, so
+a change takes effect on the next tick with nothing to push and no restart.
+
 ### `GET /events/query`
 
 Query the sliding event window around a wake time.
@@ -238,7 +258,7 @@ Support is never established by reading a release string. Capability is detected
 
 ### Minimum supported host versions
 
-Since the probe runs the **host's** `zfs`, `zpool`, `blkid`, `hdparm` and `journalctl` rather than bundling its own, the host's install is part of the probe's contract. Checked once at startup.
+Since the probe runs the **host's** `zfs`, `zpool`, `blkid`, `hdparm`, `journalctl` and `openSeaChest_PowerControl` rather than bundling its own, the host's install is part of the probe's contract. Checked once at startup.
 
 | Dependency | Source | Minimum | Unmet | Why |
 |---|---|---|---|---|
@@ -247,6 +267,7 @@ Since the probe runs the **host's** `zfs`, `zpool`, `blkid`, `hdparm` and `journ
 | `blkid` | host | present | fail | Pool membership is discovered nowhere else |
 | `journalctl` | host | present | warn | Loses host-daemon wake attribution only |
 | `hdparm` | host | present | warn | Loses manual force-sleep only |
+| `openSeaChest_PowerControl` | host | present | warn | Loses real EPC power-timer readings only (#238) — stock Debian package, not a TrueNAS fork, so it could disappear |
 | `fanotify` | host kernel | supported | fail | No fanotify means no wake events at all |
 | DEVICES entries | config | exist | warn | Affects only the drives named in `DEVICES` |
 

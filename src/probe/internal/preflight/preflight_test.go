@@ -23,13 +23,14 @@ func failing(err error) func() ([]byte, error) {
 // one thing at a time from here, so each case's diff is the thing under test.
 func healthyDeps() Deps {
 	return Deps{
-		ZfsVersion:        banner("zfs-2.3.2-1\nzfs-kmod-2.3.2-1\n"),
-		ZpoolVersion:      banner("zfs-2.3.2-1\nzfs-kmod-2.3.2-1\n"),
-		BlkidVersion:      banner("blkid from util-linux 2.41 (libblkid 2.41.0, 01-Jan-2026)\n"),
-		HdparmVersion:     banner("hdparm v9.65\n"),
-		JournalctlVersion: banner("systemd 257 (257.2-1)\n"),
-		FanotifySupported: func() error { return nil },
-		PathExists:        func(string) bool { return true },
+		ZfsVersion:          banner("zfs-2.3.2-1\nzfs-kmod-2.3.2-1\n"),
+		ZpoolVersion:        banner("zfs-2.3.2-1\nzfs-kmod-2.3.2-1\n"),
+		BlkidVersion:        banner("blkid from util-linux 2.41 (libblkid 2.41.0, 01-Jan-2026)\n"),
+		HdparmVersion:       banner("hdparm v9.65\n"),
+		JournalctlVersion:   banner("systemd 257 (257.2-1)\n"),
+		OpenSeaChestVersion: banner("openSeaChest_PowerControl Version: 4.10.0\n"),
+		FanotifySupported:   func() error { return nil },
+		PathExists:          func(string) bool { return true },
 	}
 }
 
@@ -100,6 +101,11 @@ func TestRun_Grading(t *testing.T) {
 			name:   "missing hdparm only warns",
 			break_: func(d *Deps) { d.HdparmVersion = failing(hostcmd.ErrHostBinaryNotFound) },
 			check:  "hdparm", want: StatusWarn, wantOK: true,
+		},
+		{
+			name:   "missing openseachest only warns",
+			break_: func(d *Deps) { d.OpenSeaChestVersion = failing(hostcmd.ErrHostBinaryNotFound) },
+			check:  "openseachest", want: StatusWarn, wantOK: true,
 		},
 		{
 			// An unparseable banner must not be read as "old". Refusing to boot

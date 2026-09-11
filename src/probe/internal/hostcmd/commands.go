@@ -36,6 +36,10 @@ func zpoolStatusCmd(ctx context.Context, pool string) *exec.Cmd {
 	return hostCommand(ctx, "zpool", "status", "-LP", "-t", pool)
 }
 
+func openSeaChestEPCCmd(ctx context.Context, sgDevice string) *exec.Cmd {
+	return hostCommand(ctx, "openSeaChest_PowerControl", "-d", sgDevice, "--showEPCSettings")
+}
+
 func journalctlCmd(ctx context.Context, since, until time.Time) *exec.Cmd {
 	const journalctlTimeLayout = "2006-01-02 15:04:05"
 	return hostCommand(
@@ -115,6 +119,18 @@ func ZpoolStatus(pool string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeoutZpool)
 	defer cancel()
 	return runHostCombined(ctx, "zpool", zpoolStatusCmd(ctx, pool))
+}
+
+// OpenSeaChestEPC reads a drive's real EPC timers via its SCSI generic handle
+// (sgDevice, e.g. /dev/sg3 — not the block device). On-demand only, gated by
+// callers on the drive's current power state (#238); see internal/drives row.
+func OpenSeaChestEPC(sgDevice string) ([]byte, error) {
+	if err := ValidateDevice(sgDevice); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeoutOpenSeaChest)
+	defer cancel()
+	return runHostCombined(ctx, "openSeaChest_PowerControl", openSeaChestEPCCmd(ctx, sgDevice))
 }
 
 // Journalctl returns newline-delimited JSON journal records in the window, one

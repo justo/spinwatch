@@ -56,6 +56,10 @@ type Config struct {
 	Inventory drives.InventoryFn
 	Standby   drives.StandbyFn
 
+	// EPCTimers defaults to drives.ReadEPCTimers when nil, matching Rotational.
+	// It is called from EPCCache's background goroutine, never from a handler.
+	EPCTimers drives.EPCTimersFn
+
 	Pools      func() map[string]string
 	PoolNames  func() []string
 	PoolStatus func(pool string) (zfs.PoolStatus, error)
@@ -90,6 +94,8 @@ type Server struct {
 	stateFn       drives.StateFn
 	inventoryFn   drives.InventoryFn
 	standbyFn     drives.StandbyFn
+	epcTimersFn   drives.EPCTimersFn
+	epcCache      *drives.EPCCache
 	poolsFn       func() map[string]string
 	poolNamesFn   func() []string
 	poolStatusFn  func(pool string) (zfs.PoolStatus, error)
@@ -115,6 +121,10 @@ func New(cfg Config) *Server {
 	if rotational == nil {
 		rotational = isRotational
 	}
+	epcTimers := cfg.EPCTimers
+	if epcTimers == nil {
+		epcTimers = drives.ReadEPCTimers
+	}
 	return &Server{
 		buf:           cfg.Buffer,
 		watchPathsFn:  cfg.WatchPaths,
@@ -126,6 +136,8 @@ func New(cfg Config) *Server {
 		stateFn:       cfg.State,
 		inventoryFn:   cfg.Inventory,
 		standbyFn:     cfg.Standby,
+		epcTimersFn:   epcTimers,
+		epcCache:      drives.NewEPCCache(cfg.Log),
 		poolsFn:       cfg.Pools,
 		poolNamesFn:   cfg.PoolNames,
 		poolStatusFn:  cfg.PoolStatus,
