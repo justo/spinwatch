@@ -123,7 +123,7 @@ func Install(t *testing.T, opts Options) *Host {
 	}
 	if versions.OpenSeaChest != "" {
 		writeScript(t, filepath.Join(hostDir, "openSeaChest_PowerControl"),
-			openSeaChestScript(host.ArgvLog, versions.OpenSeaChest))
+			openSeaChestScript(t, host.ArgvLog, versions.OpenSeaChest))
 	}
 
 	// smartctl is bundled in the real image, so it goes straight on PATH rather
@@ -274,14 +274,25 @@ esac
 `, argvLog, version, version)
 }
 
-func openSeaChestScript(argvLog, version string) string {
+// The fake replays a real openSeaChest capture (testdata/epc, #270) rather than
+// echoing a shape we invented. The invented one matched the parser and nothing
+// else, so this test could only ever prove the parser agreed with its author.
+func openSeaChestScript(t *testing.T, argvLog, version string) string {
+	t.Helper()
+	fixture, err := filepath.Abs(filepath.Join("testdata", "epc", "no-standby-y.txt"))
+	if err != nil {
+		t.Fatalf("resolving EPC fixture: %v", err)
+	}
+	if _, err := os.Stat(fixture); err != nil {
+		t.Fatalf("EPC fixture missing: %v", err)
+	}
 	return fmt.Sprintf(`#!/bin/sh
 echo "openSeaChest_PowerControl $*" >> %q
 case "$1" in
   --version) echo "openSeaChest_PowerControl Version: %s" ;;
-  *) echo "EPC Feature: Enabled"; echo "Idle_A Timer: 8000 ms"; echo "Standby_Z Timer: 1800000 ms" ;;
+  *) cat %q ;;
 esac
-`, argvLog, version)
+`, argvLog, version, fixture)
 }
 
 func smartctlScript(argvLog, version string) string {

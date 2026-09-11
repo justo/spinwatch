@@ -647,27 +647,49 @@ components:
         epc:
           type: object
           description: >-
-            Real Extended Power Conditions timers read via openSeaChest
-            (#238). The read runs in the background — the first poll that
-            finds the drive spinning schedules it, a later one carries the
-            answer — and refreshes every 6 hours, since disk.update rewrites
-            these timers while the probe is running. Omitted whenever the
-            timers are unknown: no successful read yet, openSeaChest absent,
-            or output this probe could not read unambiguously. A timer is
-            never guessed at from ambiguous output.
+            Real Extended Power Conditions timers read via openSeaChest (#238),
+            validated against openSeaChest 3.4.0 output (#270). The read runs in
+            the background — the first poll that finds the drive spinning
+            schedules it, a later one carries the answer — with the staleness
+            bound supplied per request by `epc_max_age`. Omitted whenever the
+            timers are unknown: no successful read yet, openSeaChest absent, or
+            a table shape this probe refused rather than guess at.
           properties:
-            idle_a_ms:
-              type: integer
-            idle_b_ms:
-              type: integer
-            idle_c_ms:
-              type: integer
-            standby_y_ms:
-              type: integer
-            standby_z_ms:
-              type: integer
-            epc_enabled:
+            supported:
               type: boolean
+              description: >-
+                False when the drive answers "EPC Settings not supported" — an
+                SSD, typically. That is an answer about the drive, not a failed
+                read, so the object is present with no timers.
+            idle_a: { $ref: "#/components/schemas/EPCTimer" }
+            idle_b: { $ref: "#/components/schemas/EPCTimer" }
+            idle_c: { $ref: "#/components/schemas/EPCTimer" }
+            standby_y: { $ref: "#/components/schemas/EPCTimer" }
+            standby_z: { $ref: "#/components/schemas/EPCTimer" }
+
+    EPCTimer:
+      type: object
+      description: >-
+        One power state's Current Timer. Absent entirely when the drive does not
+        report that state — no drive reports all five — which is a different
+        answer from a reported timer that is switched off.
+      required:
+        - enabled
+        - ms
+      properties:
+        enabled:
+          type: boolean
+          description: >-
+            openSeaChest's `*` marker. A disabled timer still carries the value
+            it would use, so `enabled: false, ms: 0` means "reported, off" and
+            must not be read as "spins down immediately".
+        ms:
+          type: integer
+          description: >-
+            Milliseconds. openSeaChest prints bare counts under a table-wide
+            scale line ("All times are in 100 milliseconds"); this is already
+            converted.
+          example: 1800000
 
     Pool:
       type: object
