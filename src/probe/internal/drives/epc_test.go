@@ -1,138 +1,151 @@
 package drives
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
-func TestIsSpinning(t *testing.T) {
-	cases := []struct {
-		state string
-		want  bool
-	}{
-		{"ACTIVE", true},
-		{"ACTIVE OR IDLE", true},
-		{"ACTIVE_OR_IDLE", true},
-		{"IDLE", true},
-		{"IDLE_A", true},
-		{"IDLE_B", true},
-		{"IDLE_C", true},
-		{"STANDBY", false},
-		{"STANDBY_Y", false},
-		{"STANDBY_Z", false},
-		{"SLEEP", false},
-		{Unreadable, false},
-		{"", false},
-		// The gate is an allowlist: a mode smartctl has not taught us yet must
-		// not be assumed safe to poke.
-		{"LOW_RPM", false},
-		{"UNKNOWN(0x42)", false},
+// Every case here is real openSeaChest 3.4.0 output (#270), not a shape we
+// invented — which is the whole point, since the previous parser was written
+// from documentation and matched none of it.
+func fixture(t *testing.T, name string) []byte {
+	t.Helper()
+	body, err := os.ReadFile(filepath.Join("..", "..", "test", "hostsim", "testdata", "epc", name))
+	if err != nil {
+		t.Fatalf("reading fixture: %v", err)
 	}
-	for _, tc := range cases {
-		if got := isSpinning(tc.state); got != tc.want {
-			t.Errorf("isSpinning(%q) = %v, want %v", tc.state, got, tc.want)
+	return body
+}
+
+func timerOf(t *testing.T, got *EPCTimer, wantEnabled bool, wantMs int64) {
+	t.Helper()
+	if got == nil {
+		t.Fatalf("timer not reported, want {enabled:%v ms:%d}", wantEnabled, wantMs)
+	}
+	if got.Enabled != wantEnabled || got.Ms != wantMs {
+		t.Errorf("timer = {enabled:%v ms:%d}, want {enabled:%v ms:%d}", got.Enabled, got.Ms, wantEnabled, wantMs)
+	}
+}
+
+// The scale is declared once above the table ("All times are in 100
+// milliseconds") and the rows carry bare numbers, so 18000 units is 30 minutes.
+func TestParseEPCSettings_Scale(t *testing.T) {
+	timers, ok := parseEPCSettings(fixture(t, "no-standby-y.txt"))
+	if !ok {
+		t.Fatal("real output must parse")
+	}
+	timerOf(t, timers.StandbyZ, true, 30*60*1000)
+	timerOf(t, timers.IdleA, true, 100)
+	timerOf(t, timers.IdleB, true, 2*60*1000)
+}
+
+// `*` means the timer is enabled — it is not a scale marker, which is what the
+// first parser assumed. An unstarred 0 is a reported-and-off timer, and must
+// not read the same as a state the drive never mentioned.
+func TestParseEPCSettings_EnabledMarker(t *testing.T) {
+	timers, ok := parseEPCSettings(fixture(t, "all-states.txt"))
+	if !ok {
+		t.Fatal("real output must parse")
+	}
+	for name, got := range map[string]*EPCTimer{
+		"idle a": timers.IdleA, "idle b": timers.IdleB, "idle c": timers.IdleC,
+		"standby y": timers.StandbyY, "standby z": timers.StandbyZ,
+	} {
+		if got == nil {
+			t.Fatalf("%s: reported by the drive, so it must not be nil", name)
+		}
+		if got.Enabled || got.Ms != 0 {
+			t.Errorf("%s = %+v, want disabled at 0", name, *got)
 		}
 	}
 }
 
-func TestParseEPCSettings(t *testing.T) {
-	out := []byte(`
-openSeaChest_PowerControl - drive information
-EPC Feature: Enabled
-Idle_A Timer      : 8000 ms
-Idle_B Timer      : 60000 ms
-Standby_Z Timer   : 1800000 ms
-`)
-	timers, ok := parseEPCSettings(out)
+// No drive reports all five states. A missing row is nil, which is a different
+// answer from a row that says zero.
+func TestParseEPCSettings_MissingRowsAreNil(t *testing.T) {
+	noIdleA, ok := parseEPCSettings(fixture(t, "no-idle-a.txt"))
 	if !ok {
-		t.Fatal("expected ok = true")
+		t.Fatal("real output must parse")
 	}
-	if timers.IdleAMs == nil || *timers.IdleAMs != 8000 {
-		t.Errorf("IdleAMs = %v, want 8000", timers.IdleAMs)
+	if noIdleA.IdleA != nil {
+		t.Error("Idle A is absent from this drive's table; want nil")
 	}
-	if timers.IdleBMs == nil || *timers.IdleBMs != 60000 {
-		t.Errorf("IdleBMs = %v, want 60000", timers.IdleBMs)
-	}
-	if timers.IdleCMs != nil {
-		t.Errorf("IdleCMs = %v, want nil (not reported)", timers.IdleCMs)
-	}
-	if timers.StandbyZMs == nil || *timers.StandbyZMs != 1800000 {
-		t.Errorf("StandbyZMs = %v, want 1800000", timers.StandbyZMs)
-	}
-	if !timers.EPCEnabled {
-		t.Error("EPCEnabled = false, want true")
-	}
-}
+	timerOf(t, noIdleA.IdleB, true, 10*1000)
+	timerOf(t, noIdleA.StandbyY, false, 0)
+	timerOf(t, noIdleA.StandbyZ, true, 30*60*1000)
 
-// A unit that is not milliseconds is converted, never stored as if it were —
-// the field is named …Ms and #226 compares it against a configured value.
-func TestParseEPCSettings_ConvertsUnits(t *testing.T) {
-	timers, ok := parseEPCSettings([]byte("Idle A Timer: 8 s\nStandby Z Timer: 30 minutes\n"))
+	noStandbyY, ok := parseEPCSettings(fixture(t, "no-standby-y.txt"))
 	if !ok {
-		t.Fatal("expected ok = true")
+		t.Fatal("real output must parse")
 	}
-	if timers.IdleAMs == nil || *timers.IdleAMs != 8_000 {
-		t.Errorf("IdleAMs = %v, want 8000", timers.IdleAMs)
+	if noStandbyY.StandbyY != nil {
+		t.Error("Standby Y is absent from this drive's table; want nil")
 	}
-	if timers.StandbyZMs == nil || *timers.StandbyZMs != 1_800_000 {
-		t.Errorf("StandbyZMs = %v, want 1800000", timers.StandbyZMs)
-	}
+	// Disabled while its default is 6000 — reading the wrong column would say
+	// this drive idles down after 10 minutes when it never does.
+	timerOf(t, noStandbyY.IdleC, false, 0)
 }
 
-// The failure that matters: openSeaChest's table prints the timer as a count
-// of scale units ("1000 *100ms" = 100 s). Picking the figure next to the unit
-// would report 100 ms — a wrong value, cached and served as ground truth.
-func TestParseEPCSettings_ScaleMarkerIsNotAValue(t *testing.T) {
-	out := []byte("EPC Feature: Enabled\n\tIdle A     1000  *100ms    1000 *100ms   1000 *100ms      Y        Y       Y\n")
-	if timers, ok := parseEPCSettings(out); ok {
-		t.Errorf("expected unknown for a scale-marker table, got %v (IdleA=%v)", ok, timers.IdleAMs)
-	}
-}
-
-func TestParseEPCSettings_AmbiguousColumnsAreUnknown(t *testing.T) {
-	// Current / Default / Saved on one row: no way to know which column is
-	// the live timer, so the read fails rather than guessing the first.
-	if _, ok := parseEPCSettings([]byte("Idle B     12000 ms   9000 ms   12000 ms\n")); ok {
-		t.Error("expected unknown for a multi-column timer row")
-	}
-}
-
-func TestParseEPCSettings_ImplausibleMagnitudeIsUnknown(t *testing.T) {
-	if _, ok := parseEPCSettings([]byte("Idle A Timer: 99999999999 hours\n")); ok {
-		t.Error("expected unknown for a figure no timer can hold")
-	}
-}
-
-// A section heading carries the label but no figure; it is not a timer line
-// and must not fail the read on its own.
-func TestParseEPCSettings_LabelWithoutFigureIsSkipped(t *testing.T) {
-	timers, ok := parseEPCSettings([]byte("EPC Feature: Enabled\nIdle A:\nIdle A Timer: 8000 ms\n"))
+// An SSD answering "not supported" has told us something true. It parses, with
+// Supported false — not an unreadable shape.
+func TestParseEPCSettings_Unsupported(t *testing.T) {
+	timers, ok := parseEPCSettings(fixture(t, "unsupported.txt"))
 	if !ok {
-		t.Fatal("expected ok = true")
+		t.Fatal("an explicit 'not supported' is an answer, not a parse failure")
 	}
-	if timers.IdleAMs == nil || *timers.IdleAMs != 8000 {
-		t.Errorf("IdleAMs = %v, want 8000", timers.IdleAMs)
+	if timers.Supported {
+		t.Error("Supported = true for a drive that said it is not")
 	}
-}
-
-func TestParseEPCSettings_UnrecognisedOutput(t *testing.T) {
-	if _, ok := parseEPCSettings([]byte("command not understood\n")); ok {
-		t.Error("expected ok = false for unrecognised output")
+	if timers.StandbyZ != nil {
+		t.Error("no table means no timers")
 	}
 }
 
-// "EPC enabled" with no timer this parser could read is not a finding — it is
-// a shape we did not understand, and reporting it as a known-empty reading
-// would have #226 compare TrueNAS' setting against nothing.
-func TestParseEPCSettings_EnabledWithNoTimersIsUnknown(t *testing.T) {
-	if _, ok := parseEPCSettings([]byte("EPC Feature: Enabled\n")); ok {
-		t.Error("expected ok = false when no timer could be read")
+func TestParseEPCSettings_Refusals(t *testing.T) {
+	real := string(fixture(t, "no-standby-y.txt"))
+
+	cases := map[string]string{
+		"nothing recognisable": "some other tool's output\n",
+		// Guessing the scale is the silent-wrong-value failure: 18000 could be
+		// 30 minutes or 5 hours depending on a line this build happens to print.
+		"table with no scale line": strings.Replace(real, "All times are in 100 milliseconds", "", 1),
+		"scale in an unknown unit": strings.Replace(real, "100 milliseconds", "100 microseconds", 1),
+		"implausible magnitude":    strings.Replace(real, "*18000 ", "*999999999999 ", 1),
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			if _, ok := parseEPCSettings([]byte(body)); ok {
+				t.Error("expected a refusal")
+			}
+		})
 	}
 }
 
-func TestParseEPCSettings_DisabledEPC(t *testing.T) {
-	timers, ok := parseEPCSettings([]byte("EPC Feature: Disabled\n"))
+// The table ends at the first non-row line. Numbers in a later section must not
+// be mined as timers.
+func TestParseEPCSettings_StopsAtEndOfTable(t *testing.T) {
+	body := string(fixture(t, "no-standby-y.txt")) + "\n===Some Other Section===\nIdle A     *9999\n"
+
+	timers, ok := parseEPCSettings([]byte(body))
 	if !ok {
-		t.Fatal("expected ok = true — the disabled line itself is a finding")
+		t.Fatal("must still parse")
 	}
-	if timers.EPCEnabled {
-		t.Error("EPCEnabled = true, want false")
+	timerOf(t, timers.IdleA, true, 100)
+}
+
+func TestIsSpinning(t *testing.T) {
+	for _, spinning := range []string{"ACTIVE", "ACTIVE_OR_IDLE", "IDLE", "IDLE_A", "IDLE_B", "IDLE_C"} {
+		if !isSpinning(spinning) {
+			t.Errorf("%q should read as spinning", spinning)
+		}
+	}
+	// An allowlist, so anything unrecognised is "not spinning": a false negative
+	// costs one unread timer, a false positive wakes a sleeping drive.
+	for _, asleep := range []string{"STANDBY", "STANDBY_Y", "STANDBY_Z", "SLEEP", "Unreadable", "", "NEW_MODE"} {
+		if isSpinning(asleep) {
+			t.Errorf("%q must not read as spinning", asleep)
+		}
 	}
 }

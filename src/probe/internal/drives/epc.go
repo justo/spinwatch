@@ -11,16 +11,25 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/hostcmd"
 )
 
-// EPCTimers is a drive's real Extended Power Conditions configuration (#238),
-// read on demand via openSeaChest. Every timer is nil when unreported; the
-// zero value means "unknown", not "EPC is disabled" — callers keep those apart.
+// EPCTimer is one power state's Current Timer. Enabled is openSeaChest's `*`
+// marker; a disabled timer still carries the value it would use, so collapsing
+// the two would report "spins down after 0ms" for a drive that never spins down.
+type EPCTimer struct {
+	Enabled bool  `json:"enabled"`
+	Ms      int64 `json:"ms"`
+}
+
+// EPCTimers is a drive's real Extended Power Conditions configuration (#238).
+// A nil timer means the drive did not report that state at all, which is
+// ordinary — no drive reports all five. Supported is false for a drive that
+// answers "not supported"; that is a finding, not a failure to read one.
 type EPCTimers struct {
-	IdleAMs    *int64 `json:"idle_a_ms,omitempty"`
-	IdleBMs    *int64 `json:"idle_b_ms,omitempty"`
-	IdleCMs    *int64 `json:"idle_c_ms,omitempty"`
-	StandbyYMs *int64 `json:"standby_y_ms,omitempty"`
-	StandbyZMs *int64 `json:"standby_z_ms,omitempty"`
-	EPCEnabled bool   `json:"epc_enabled"`
+	IdleA     *EPCTimer `json:"idle_a,omitempty"`
+	IdleB     *EPCTimer `json:"idle_b,omitempty"`
+	IdleC     *EPCTimer `json:"idle_c,omitempty"`
+	StandbyY  *EPCTimer `json:"standby_y,omitempty"`
+	StandbyZ  *EPCTimer `json:"standby_z,omitempty"`
+	Supported bool      `json:"supported"`
 }
 
 // EPCTimersFn matches ReadEPCTimers, injectable for tests.
@@ -71,105 +80,111 @@ func foldLabel(s string) string {
 	return strings.ToUpper(strings.NewReplacer("_", "", " ", "", "-", "").Replace(s))
 }
 
-// epcTimerLabel matches only the leading power-state label. The value is
-// extracted separately because openSeaChest's columns — not its labels — are
-// where the ambiguity lives.
-var epcTimerLabel = regexp.MustCompile(`(?i)^\W*(idle[_ -]?a|idle[_ -]?b|idle[_ -]?c|standby[_ -]?y|standby[_ -]?z)\b`)
+// One table row: the label, then the Current Timer with its `*` enabled marker.
+// The remaining columns (Default, Saved, Recovery) are deliberately not read —
+// Current is what the drive is actually doing, and #226 compares that.
+var epcRow = regexp.MustCompile(`^(Idle A|Idle B|Idle C|Standby Y|Standby Z)\s+(\*?)(\d+)\b`)
 
-// epcTimerValue matches a figure bound to an explicit unit, capturing any `*`
-// that precedes it. A starred figure is a scale marker ("1000 *100ms" means
-// 1000 units of 100 ms), so reading it as the timer would report 100 ms for a
-// 100-second timer — the exact silent-wrong-value failure this parser must not
-// have. Longest unit first so "ms" wins over "m".
-var epcTimerValue = regexp.MustCompile(`(?i)(\*?)(\d+)\s*(milliseconds?|msecs?|ms|seconds?|secs?|minutes?|mins?|hours?|hrs?|s|m|h)\b`)
+// openSeaChest states the scale once, above the table, and prints bare numbers
+// in it: "All times are in 100 milliseconds". Guessing this is the wrong-value
+// failure #226 cannot tolerate, so a table with no scale line is refused.
+var epcScaleLine = regexp.MustCompile(`(?i)All times are in\s+(?:(\d+)\s*)?(milli|micro)?seconds`)
 
-var epcUnitToMs = map[string]int64{
-	"ms": 1, "msec": 1, "msecs": 1, "millisecond": 1, "milliseconds": 1,
-	"s": 1000, "sec": 1000, "secs": 1000, "second": 1000, "seconds": 1000,
-	"m": 60_000, "min": 60_000, "mins": 60_000, "minute": 60_000, "minutes": 60_000,
-	"h": 3_600_000, "hr": 3_600_000, "hrs": 3_600_000, "hour": 3_600_000, "hours": 3_600_000,
-}
+var epcTableHeader = regexp.MustCompile(`^Name\s+Current Timer`)
+
+// A drive with no EPC support says so in prose and exits non-zero. That is an
+// answer about the drive, not a shape we failed to read.
+var epcUnsupported = regexp.MustCompile(`(?i)EPC Settings not supported`)
 
 // maxEPCTimerMs rejects a figure no drive timer can hold — a column index or a
-// serial number caught by a shape we misread, not a timer.
+// serial caught by a shape we misread, not a timer.
 const maxEPCTimerMs = int64(30 * 24 * time.Hour / time.Millisecond)
 
-var epcEnabledLine = regexp.MustCompile(`(?i)EPC\s+Feature\s*(?:Set)?\s*:?\s*(Enabled|Disabled)`)
-
-// UNVALIDATED(#270): the shapes below were written from openSeaChest's
-// documented fields and have never been checked against a real drive.
-//
 // parseEPCSettings never errors: an unrecognised shape reports ok=false, which
-// callers treat as "timers unknown", per #238's "carry on" instruction. It
-// refuses harder than that too — a line whose timer could be one of several
-// figures (multi-column output, a `*100ms` scale marker) fails the whole read
-// rather than picking one, because a wrong timer is worse than no timer: #226
-// compares this against TrueNAS' configured value and would report a
-// divergence that does not exist. Still not validated against real hardware
-// output, so an unreadable shape is the expected outcome, not a bug.
+// callers treat as "timers unknown" per #238. Validated against real openSeaChest
+// 3.4.0 output in test/hostsim/testdata/epc (#270).
 func parseEPCSettings(out []byte) (timers EPCTimers, ok bool) {
-	var sawTimer, sawEnabledLine bool
+	var scaleMs int64
+	var inTable, sawRow bool
+
 	for _, line := range strings.Split(string(out), "\n") {
-		line = strings.TrimSpace(line)
-		if m := epcEnabledLine.FindStringSubmatch(line); m != nil {
-			timers.EPCEnabled = strings.EqualFold(m[1], "Enabled")
-			sawEnabledLine = true
+		trimmed := strings.TrimSpace(line)
+
+		if epcUnsupported.MatchString(trimmed) {
+			return EPCTimers{Supported: false}, true
+		}
+		if m := epcScaleLine.FindStringSubmatch(trimmed); m != nil {
+			scaleMs, ok = epcScaleMs(m[1], m[2])
+			if !ok {
+				return EPCTimers{}, false
+			}
 			continue
 		}
-		label := epcTimerLabel.FindStringSubmatch(line)
-		if label == nil {
+		if epcTableHeader.MatchString(trimmed) {
+			inTable = true
 			continue
 		}
-		ms, found, ambiguous := epcTimerValueMs(line[len(label[0]):])
-		if ambiguous {
+		if !inTable {
+			continue
+		}
+		row := epcRow.FindStringSubmatch(trimmed)
+		if row == nil {
+			// The table ends at the first line that is not a row. Anything after
+			// it is another section, and reading on would mine it for numbers.
+			if trimmed != "" {
+				inTable = false
+			}
+			continue
+		}
+		// A row before the scale line means the shape moved; refuse rather than
+		// assume the 100ms this build happens to use.
+		if scaleMs == 0 {
 			return EPCTimers{}, false
 		}
-		if !found {
-			continue // a label with no figure: a section heading, not a timer
+		units, err := strconv.ParseInt(row[3], 10, 64)
+		if err != nil || units > maxEPCTimerMs/scaleMs {
+			return EPCTimers{}, false
 		}
-		sawTimer = true
-		assignEPCTimer(&timers, label[1], ms)
+		sawRow = true
+		assignEPCTimer(&timers, row[1], EPCTimer{Enabled: row[2] == "*", Ms: units * scaleMs})
 	}
-	// "EPC enabled, no timers reported" is not a state a drive can be in; it
-	// means the timers were printed in a shape this parser did not recognise.
-	return timers, sawTimer || (sawEnabledLine && !timers.EPCEnabled)
+
+	timers.Supported = sawRow
+	return timers, sawRow
 }
 
-// epcTimerValueMs returns the single unambiguous timer on rest. Anything else
-// — no figure, several figures, a scale marker, an implausible magnitude — is
-// reported rather than guessed at.
-func epcTimerValueMs(rest string) (ms int64, found, ambiguous bool) {
-	for _, m := range epcTimerValue.FindAllStringSubmatch(rest, -1) {
-		if m[1] == "*" {
-			return 0, false, true
+// epcScaleMs turns "100" + "milli" into the milliseconds one table unit means.
+func epcScaleMs(count, prefix string) (int64, bool) {
+	n := int64(1)
+	if count != "" {
+		parsed, err := strconv.ParseInt(count, 10, 64)
+		if err != nil || parsed <= 0 {
+			return 0, false
 		}
-		value, err := strconv.ParseInt(m[2], 10, 64)
-		if err != nil {
-			return 0, false, true
-		}
-		unit := epcUnitToMs[strings.ToLower(m[3])]
-		if unit == 0 || value > maxEPCTimerMs/unit {
-			return 0, false, true
-		}
-		if found {
-			return 0, false, true // several candidates, no way to pick
-		}
-		ms, found = value*unit, true
+		n = parsed
 	}
-	return ms, found, false
+	switch strings.ToLower(prefix) {
+	case "milli":
+		return n, true
+	case "":
+		return n * 1000, true
+	}
+	// Microseconds would round a timer to nothing; no build is known to use
+	// them, so refuse rather than invent a rounding rule.
+	return 0, false
 }
 
-func assignEPCTimer(timers *EPCTimers, label string, ms int64) {
+func assignEPCTimer(timers *EPCTimers, label string, timer EPCTimer) {
 	switch foldLabel(label) {
 	case "IDLEA":
-		timers.IdleAMs = &ms
+		timers.IdleA = &timer
 	case "IDLEB":
-		timers.IdleBMs = &ms
+		timers.IdleB = &timer
 	case "IDLEC":
-		timers.IdleCMs = &ms
+		timers.IdleC = &timer
 	case "STANDBYY":
-		timers.StandbyYMs = &ms
+		timers.StandbyY = &timer
 	case "STANDBYZ":
-		timers.StandbyZMs = &ms
+		timers.StandbyZ = &timer
 	}
 }
