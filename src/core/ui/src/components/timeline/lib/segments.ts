@@ -9,10 +9,23 @@ const RAW_MAP: Record<string, TimelinePowerState> = {
 	IDLE: 'idle',
 	IDLE_A: 'idle',
 	IDLE_B: 'idle',
-	IDLE_C: 'standby',
+	// IDLE_C is reduced-RPM idle: the platters are still turning, which is why
+	// the probe lists it in `spinningStates` (epc.go) and hdddb tiers it
+	// low_power rather than sleep. It sat in `standby` — an asleep:true state —
+	// so it inflated asleep% and fired a wake on IDLE_C → spinning, where
+	// nothing ever spun up.
+	IDLE_C: 'idle_c',
+	// STANDBY, STANDBY_Y and STANDBY_Z are one physical condition: motor off,
+	// platters stopped, a spin-up required to leave. Splitting STANDBY_Z out
+	// coloured that condition by firmware verbosity — a non-EPC drive reporting
+	// bare STANDBY drew a different band than an EPC drive in STANDBY_Z.
 	STANDBY: 'standby',
 	STANDBY_Y: 'standby',
-	STANDBY_Z: 'sleep',
+	STANDBY_Z: 'standby',
+	// `sleep` is ATA SLEEP alone: no EPC timer reaches it (epc.go reads five,
+	// none for sleep), only an explicit command, and leaving it needs a bus
+	// reset. Kept separate because it is the one power state that costs more
+	// than a spin-up to exit.
 	SLEEP: 'sleep',
 	// Present, but the probe could not read a power mode (#204). This entry is
 	// load-bearing: without it the fallback below collapses UNREADABLE into

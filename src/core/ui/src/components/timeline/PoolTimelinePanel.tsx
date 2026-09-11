@@ -8,7 +8,7 @@ import { PoolCaret, StatusStat, TrackRow } from './panelChrome';
 import { makeScale, presetWindow, overscanWindow, type TimeWindow } from './lib/timeWindow';
 import { fmtDateTime, fmtDur } from './lib/format';
 import { aggregatePoolSegments, stateAt } from './lib/poolAggregate';
-import { windowStats, paletteFor } from './tracks/powerStatePalette';
+import { windowStats, paletteFor, isAwake } from './tracks/powerStatePalette';
 import { PowerStateTrack, POWER_TRACK_HEIGHT } from './tracks/PowerStateTrack';
 import { ActivitySparklineTrack, SPARKLINE_HEIGHT } from './tracks/ActivitySparklineTrack';
 import { ProcessActivityTrack, processTrackHeight } from './tracks/ProcessActivityTrack';
@@ -312,8 +312,8 @@ export function PoolTimelinePanel({
 								borderRadius: '50%',
 								flexShrink: 0,
 								background: paletteFor(curState, poolSeverity).text,
-								boxShadow: curState === 'active' ? '0 0 6px var(--accent)' : 'none',
-								animation: curState === 'active' ? 'dtp-pulse 1.6s ease-in-out infinite' : 'none',
+								boxShadow: isAwake(curState) ? '0 0 6px var(--accent)' : 'none',
+								animation: isAwake(curState) ? 'dtp-pulse 1.6s ease-in-out infinite' : 'none',
 							}}
 						/>
 					)}
@@ -509,8 +509,8 @@ export function PoolTimelinePanel({
 																borderRadius: '50%',
 																flexShrink: 0,
 																background: paletteFor(dState, vdevSeverity(m.drive.vdev_state)).text,
-																boxShadow: dState === 'active' ? '0 0 5px var(--accent)' : 'none',
-																animation: dState === 'active' ? 'dtp-pulse 1.6s ease-in-out infinite' : 'none',
+																boxShadow: isAwake(dState) ? '0 0 5px var(--accent)' : 'none',
+																animation: isAwake(dState) ? 'dtp-pulse 1.6s ease-in-out infinite' : 'none',
 															}}
 														/>
 														<span style={{ fontSize: 11, fontWeight: 600, color: 'var(--fg-0)', whiteSpace: 'nowrap' }}>
