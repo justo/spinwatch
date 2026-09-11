@@ -56,7 +56,9 @@ else
 	while IFS= read -r line; do
 		[ -n "$line" ] || continue
 		where="${line%%:UNVALIDATED*}"
-		marker="${line#*:}"
+		# grep -n gives file:line:MATCH, so cut from the marker itself rather
+		# than at the first colon — the line number sits between them.
+		marker="UNVALIDATED${line##*UNVALIDATED}"
 		issue="${marker#UNVALIDATED(#}"
 		issue="${issue%)}"
 		if ! [[ "$issue" =~ ^[0-9]+$ ]]; then
