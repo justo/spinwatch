@@ -10,12 +10,18 @@ function list(db: ReturnType<typeof openMemoryDb>, cutoff: number | null): Liste
 	return listActiveDisks(db, cutoff) as ListedDisk[];
 }
 
+function only(db: ReturnType<typeof openMemoryDb>, cutoff: number | null): ListedDisk {
+	const rows = list(db, cutoff);
+	if (rows.length !== 1) throw new Error(`expected one disk, got ${rows.length}`);
+	return rows[0] as ListedDisk;
+}
+
 describe('listActiveDisks presence', () => {
 	test('a drive the probe still reports is present', () => {
 		const db = openMemoryDb();
 		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' });
 
-		const [disk] = list(db, NOW - 150);
+		const disk = only(db, NOW - 150);
 		expect(disk.present).toBe(true);
 		expect(disk.last_seen_at).toBeGreaterThan(0);
 	});
@@ -27,7 +33,7 @@ describe('listActiveDisks presence', () => {
 		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' });
 		db.prepare('UPDATE disks SET last_seen_at = ? WHERE serial = ?').run(NOW - 86_400, 'SERIAL123');
 
-		const [disk] = list(db, NOW - 150);
+		const disk = only(db, NOW - 150);
 		expect(disk.present).toBe(false);
 		expect(disk.last_seen_at).toBe(NOW - 86_400);
 	});
@@ -37,7 +43,7 @@ describe('listActiveDisks presence', () => {
 		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' });
 		db.prepare('UPDATE disks SET last_seen_at = ? WHERE serial = ?').run(NOW - 86_400, 'SERIAL123');
 
-		expect(list(db, null)[0].present).toBe(true);
+		expect(only(db, null).present).toBe(true);
 	});
 
 	test('a replacement on a different device path does not revive the drive it replaced', () => {
