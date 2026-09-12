@@ -24,6 +24,8 @@ const minimalDisk = (overrides: Partial<Disk> & { id: number }): Disk => ({
 	pool: null,
 	model: null,
 	serial: null,
+	last_seen_at: null,
+	present: true,
 	spec_id: null,
 	current_raw_state: null,
 	current_tier: null,

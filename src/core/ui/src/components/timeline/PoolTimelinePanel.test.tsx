@@ -15,8 +15,8 @@ const seg = (startedAt: number, endedAt: number | null, state: string): Timeline
 	state,
 });
 
-const disk = (id: number, device: string, serial: string, pool: string | null): Disk =>
-	({ id, device, serial, pool, label: device, model: 'WDC WD4003FFBX' }) as Disk;
+const disk = (id: number, device: string, serial: string, pool: string | null, present = true): Disk =>
+	({ id, device, serial, pool, label: device, model: 'WDC WD4003FFBX', present }) as Disk;
 
 function seed(serial: string, segments: TimelineSegment[]) {
 	useStore.setState(s => ({ history: { ...s.history, [serial]: { segments, wakeEvents: [] } } }));
@@ -26,6 +26,22 @@ describe('PoolTimelinePanel', () => {
 	beforeEach(() => useStore.setState({ history: {}, views: {}, activityByPool: {} }));
 
 	const base = { group: 'g', now: NOW, activePreset: '24h' };
+
+	// #286: a pulled drive keeps its open membership, so it stayed in this count
+	// and the pool advertised more disks than the machine holds.
+	it('counts attached disks in the header, and says how many are missing', () => {
+		seed('SER-1', [seg(NOW - 24 * HOUR, null, 'active')]);
+		seed('SER-2', [seg(NOW - 24 * HOUR, null, 'active')]);
+		render(
+			<PoolTimelinePanel
+				{...base}
+				pool="tank"
+				drives={[disk(1, '/dev/sda', 'SER-1', 'tank'), disk(2, '/dev/sdb', 'SER-2', 'tank', false)]}
+			/>,
+		);
+
+		expect(within(screen.getByTestId('panel-header')).getByText(/1 disk · 1 missing/)).toBeInTheDocument();
+	});
 
 	it('renders the pool aggregate band and header stats for a real pool', () => {
 		seed('SER-1', [seg(NOW - 24 * HOUR, null, 'active')]);

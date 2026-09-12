@@ -171,6 +171,11 @@ export function PoolTimelinePanel({
 	const { scale, offsetPx } = useTimeScale(window, trackWidth, dpr);
 	const paintWindow = useMemo(() => overscanWindow(window, offsetPx / trackWidth), [window, offsetPx, trackWidth]);
 
+	// The header counts what is in the machine, not what the database still holds
+	// an open membership for — those outlive a pulled drive (#60, #286).
+	const missingCount = drives.filter(d => d.present === false).length;
+	const attachedCount = drives.length - missingCount;
+
 	const stats = useMemo(() => windowStats(aggSegments, window, now), [aggSegments, window, now]);
 	const curState = useMemo(() => stateAt(aggSegments, now, now) ?? UNKNOWN_STATE, [aggSegments, now]);
 	const isLive = now >= window.end - 60_000;
@@ -339,7 +344,8 @@ export function PoolTimelinePanel({
 						</span>
 					)}
 					<span style={{ fontSize: 10, color: 'var(--fg-3)', letterSpacing: '0.02em' }}>
-						{drives.length} disk{drives.length !== 1 ? 's' : ''}
+						{attachedCount} disk{attachedCount !== 1 ? 's' : ''}
+						{missingCount > 0 && ` · ${missingCount} missing`}
 					</span>
 					{/* Pool-level readings only: "asleep 40%" across unrelated disks is a
                 statistic about nothing, and the bulk sleep button calls itself
