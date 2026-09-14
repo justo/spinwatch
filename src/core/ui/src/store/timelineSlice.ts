@@ -143,7 +143,9 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 // resolves to no pool, so a pool-less drive has no pool-scoped activity to ask
 // for — the loader skips the request rather than filtering on a placeholder name
 // the server has never heard of.
-export type TimelineDriveRef = { id: number; key: string; pool: string | null };
+// `absentSince` is epoch ms of the drive's last sighting, or null while it is
+// still being reported. buildSegments needs it to stop painting (#286).
+export type TimelineDriveRef = { id: number; key: string; pool: string | null; absentSince: number | null };
 
 export type TimelineSlice = {
 	tracks: TrackConfig;
@@ -275,7 +277,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 				const r = perDrive[i];
 				if (!r) return;
 				history[d.key] = {
-					segments: buildSegments(r.states, coverage, window.end),
+					segments: buildSegments(r.states, coverage, window.end, d.absentSince),
 					wakeEvents: r.events.map(toWakeEvent),
 				};
 			});

@@ -39,8 +39,10 @@ export default function Drives() {
 
 	if (loading) return <div className="loading">Loading…</div>;
 
+	const missing = disks.filter(d => d.present === false).length;
+
 	return (
-		<Card title="Drives" meta={`${disks.length} drives`}>
+		<Card title="Drives" meta={missing > 0 ? `${disks.length} drives · ${missing} missing` : `${disks.length} drives`}>
 			<div className="sw-table-wrap">
 				<table className="sw-table sw-table--stack">
 					<thead>
@@ -55,12 +57,16 @@ export default function Drives() {
 					<tbody>
 						{disks.map(disk => {
 							const tier = disk.current_tier;
+							// An absent drive keeps its last observed tier in the database.
+							// Rendering it would say "Spinning" about a drive that is not in
+							// the machine (#286).
+							const gone = disk.present === false;
 							return (
 								<tr key={disk.id}>
 									<td data-label="State">
 										<span>
-											<span className="sw-dot" style={{ background: stateColor(tier) }} />
-											{tierLabel(tier)}
+											<span className="sw-dot" style={{ background: gone ? palette.nodata.color : stateColor(tier) }} />
+											{gone ? 'Missing' : tierLabel(tier)}
 										</span>
 									</td>
 									<td className="sw-mono" data-label="Dev">

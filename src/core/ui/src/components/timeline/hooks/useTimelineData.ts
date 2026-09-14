@@ -45,9 +45,21 @@ export function useTimelineData(drives: Disk[], group: string, activePreset = '2
 	const end = Math.max(viewEnd ?? fallback.end, tick);
 
 	// Joined to a string so the effect does not refire on array identity churn.
-	const fingerprint = drives.map(drive => `${drive.id}:${drive.serial ?? drive.device}:${drive.pool ?? ''}`).join(',');
+	const fingerprint = drives
+		.map(
+			drive =>
+				`${drive.id}:${drive.serial ?? drive.device}:${drive.pool ?? ''}:${drive.present === false ? drive.last_seen_at : ''}`,
+		)
+		.join(',');
 	const refs = useMemo<TimelineDriveRef[]>(
-		() => drives.map(drive => ({ id: drive.id, key: drive.serial ?? drive.device, pool: drive.pool ?? null })),
+		() =>
+			drives.map(drive => ({
+				id: drive.id,
+				key: drive.serial ?? drive.device,
+				pool: drive.pool ?? null,
+				absentSince:
+					drive.present === false && typeof drive.last_seen_at === 'number' ? drive.last_seen_at * 1000 : null,
+			})),
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 		[fingerprint],
 	);
