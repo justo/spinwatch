@@ -134,4 +134,114 @@ describe('poolHealthRule', () => {
 		expect(drafts).toHaveLength(1);
 		expect(drafts[0]!.title).toBe('Pool tank is DEGRADED');
 	});
+
+	// #288: a note zpool already parenthesised must not be wrapped again.
+	test('does not double-parenthesise an annotation zpool already bracketed', () => {
+		const drafts = poolHealthRule.evaluate(
+			ctx({
+				pool_health: '{"tank":"DEGRADED"}',
+				pool_status: JSON.stringify({
+					tank: { vdevs: [{ device: '/dev/sdc1', state: 'OFFLINE', note: '(resilvering)' }] },
+				}),
+			}),
+		);
+		expect(drafts[0]!.detail).toContain('/dev/sdc1 is OFFLINE (resilvering).');
+		expect(drafts[0]!.detail).not.toContain('((');
+	});
+
+	test('says nothing about a vdev with no note', () => {
+		const drafts = poolHealthRule.evaluate(
+			ctx({
+				pool_health: '{"tank":"DEGRADED"}',
+				pool_status: JSON.stringify({ tank: { vdevs: [{ device: '/dev/sdc1', state: 'OFFLINE', note: '' }] } }),
+			}),
+		);
+		expect(drafts[0]!.detail).toContain('/dev/sdc1 is OFFLINE.');
+	});
+
+	// #289: the alert advised replacing a device for the whole six hours the
+	// replacement was resilvering, on a dashboard drawing that resilver.
+	describe('with a replacement already in flight', () => {
+		function resilveringDb(kind = 'resilver', pool = 'tank') {
+			const db = monitoredDb();
+			db.prepare(
+				'INSERT INTO maintenance_spans (pool, kind, started_at, ended_at, last_seen_at) VALUES (?, ?, ?, NULL, ?)',
+			).run(pool, kind, NOW - 1500, NOW - 30);
+			return db;
+		}
+
+		test('points at the running resilver instead of at a remedy in flight', () => {
+			const drafts = poolHealthRule.evaluate(ctx({ pool_health: '{"tank":"DEGRADED"}' }, resilveringDb()));
+			expect(drafts).toHaveLength(1);
+			expect(drafts[0]!.severity).toBe('critical');
+			expect(drafts[0]!.detail).toContain('resilver has been running on this pool since');
+			expect(drafts[0]!.detail).not.toContain('replace the failed device');
+			expect(drafts[0]!.context).toMatchObject({ resilver_started_at: NOW - 1500 });
+		});
+
+		test('a sequential resilver counts too', () => {
+			const drafts = poolHealthRule.evaluate(ctx({ pool_health: '{"tank":"DEGRADED"}' }, resilveringDb('rebuild')));
+			expect(drafts[0]!.detail).toContain('rebuild has been running');
+		});
+
+		test('still names the drive being rebuilt', () => {
+			const drafts = poolHealthRule.evaluate(
+				ctx(
+					{
+						pool_health: '{"tank":"DEGRADED"}',
+						pool_status: JSON.stringify({
+							tank: { vdevs: [{ device: '/dev/sdc1', state: 'OFFLINE', note: '(resilvering)' }] },
+						}),
+					},
+					resilveringDb(),
+				),
+			);
+			expect(drafts[0]!.detail).toContain('/dev/sdc1');
+			expect(drafts[0]!.detail).toContain('resilver has been running');
+		});
+
+		test('detail is stable across ticks, so the alert does not churn', () => {
+			const db = resilveringDb();
+			const first = poolHealthRule.evaluate({
+				db,
+				config: { probe_last_contact: String(NOW - 10), pool_health: '{"tank":"DEGRADED"}' },
+				now: NOW,
+			});
+			const later = poolHealthRule.evaluate({
+				db,
+				config: { probe_last_contact: String(NOW + 3590), pool_health: '{"tank":"DEGRADED"}' },
+				now: NOW + 3600,
+			});
+			expect(later[0]!.detail).toBe(first[0]!.detail);
+		});
+
+		// A scrub is not a replacement; the remedy still stands.
+		test('a running scrub does not soften the advice', () => {
+			const drafts = poolHealthRule.evaluate(ctx({ pool_health: '{"tank":"DEGRADED"}' }, resilveringDb('scrub')));
+			expect(drafts[0]!.detail).toContain('replace the failed device');
+		});
+
+		test('a closed resilver span does not soften the advice', () => {
+			const db = monitoredDb();
+			db.prepare(
+				'INSERT INTO maintenance_spans (pool, kind, started_at, ended_at, last_seen_at) VALUES (?, ?, ?, ?, ?)',
+			).run('tank', 'resilver', NOW - 9000, NOW - 600, NOW - 600);
+			expect(poolHealthRule.evaluate(ctx({ pool_health: '{"tank":"DEGRADED"}' }, db))[0]!.detail).toContain(
+				'replace the failed device',
+			);
+		});
+
+		test("a resilver on another pool is not this pool's", () => {
+			const drafts = poolHealthRule.evaluate(
+				ctx({ pool_health: '{"tank":"DEGRADED"}' }, resilveringDb('resilver', 'pool2')),
+			);
+			expect(drafts[0]!.detail).toContain('replace the failed device');
+		});
+
+		// FAULTED/UNAVAIL advice is diagnosis, not a remedy to contradict.
+		test('leaves non-DEGRADED advice alone', () => {
+			const drafts = poolHealthRule.evaluate(ctx({ pool_health: '{"tank":"FAULTED"}' }, resilveringDb()));
+			expect(drafts[0]!.detail).toContain('cannot serve data');
+		});
+	});
 });
