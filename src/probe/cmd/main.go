@@ -127,18 +127,29 @@ func main() {
 		Journal: func(from, to time.Time) ([]journal.Entry, error) {
 			return journal.Query(selfPID, from, to)
 		},
-		Allowlist:  allowlist,
-		State:      drives.State,
-		Inventory:  drives.Inventory,
-		Standby:    drives.Standby,
-		EPCTimers:  drives.ReadEPCTimers,
-		Pools:      func() map[string]string { return layout.pools },
-		PoolNames:  poolNames,
-		PoolStatus: zfs.PoolStatusFor,
-		APIKey:     os.Getenv("API_KEY"),
-		DebugPort:  os.Getenv("DEBUG_PORT"),
-		LogLevel:   logLevel,
-		Log:        log,
+		Allowlist: allowlist,
+		State:     drives.State,
+		Inventory: drives.Inventory,
+		Standby:   drives.Standby,
+		EPCTimers: drives.ReadEPCTimers,
+		Pools:     func() map[string]string { return layout.pools },
+		PoolNames: poolNames,
+		PoolStatus: func(pool string) (zfs.PoolStatus, error) {
+			status, err := zfs.PoolStatusFor(pool)
+			if err != nil {
+				return status, err
+			}
+			// `zpool status -L` cannot resolve the link of a device that is
+			// gone, so a failed member arrives named by partition UUID (#287).
+			for i := range status.Vdevs {
+				status.Vdevs[i].Device = drives.ResolveMemberPath(status.Vdevs[i].Device, layout.aliases)
+			}
+			return status, nil
+		},
+		APIKey:    os.Getenv("API_KEY"),
+		DebugPort: os.Getenv("DEBUG_PORT"),
+		LogLevel:  logLevel,
+		Log:       log,
 	})
 	srv.SetPreflight(report)
 	srv.SetPlacement(placements.Facts)

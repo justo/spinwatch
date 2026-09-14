@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'bun:test';
 import { openMemoryDb, registerDisk } from '../db';
-import { parentDevice, vdevReadingsByDisk, applyVdevState } from './vdevState';
+import { parentDevice, vdevReadingsByDisk, applyVdevState, openPoolMembers } from './vdevState';
 import type { PoolHealth } from './probe-client';
 
 // Counters ride with every reading; most tests here are about state, so this
@@ -58,6 +58,126 @@ describe('vdevReadingsByDisk', () => {
 	// not be mistaken for "every drive is fine".
 	test('an older probe contributes nothing rather than a healthy reading', () => {
 		expect(vdevReadingsByDisk([{ name: 'pool2', health: 'ONLINE' }]).size).toBe(0);
+	});
+});
+
+// #287 — `zpool status -L` cannot resolve the link of a device that is gone, so
+// the member that failed arrives named by partition UUID. Matched by path alone
+// it lands on no drive at all: before this, the drive that actually failed kept
+// reading ONLINE while its pool sat DEGRADED.
+describe('vdevReadingsByDisk with memberships', () => {
+	const PARTUUID = '/dev/disk/by-partuuid/11111111-2222-3333-4444-555555555555';
+	const members = [
+		{ pool: 'pool2', device: '/dev/sda' },
+		{ pool: 'pool2', device: '/dev/sdc' },
+	];
+
+	test('attributes a partuuid-named member to the pool member with no leaf', () => {
+		const pools: PoolHealth[] = [
+			{
+				name: 'pool2',
+				health: 'DEGRADED',
+				vdevs: [
+					{ device: PARTUUID, state: 'OFFLINE', read: 0, write: 0, cksum: 0 },
+					{ device: '/dev/sdc1', state: 'ONLINE', read: 0, write: 0, cksum: 0 },
+				],
+			},
+		];
+		const got = vdevReadingsByDisk(pools, members);
+		expect(got.get('/dev/sda')).toEqual(reading('OFFLINE'));
+		expect(got.has(PARTUUID)).toBe(false);
+	});
+
+	// Two unplaceable leaves against two members with no leaf: either assignment
+	// is a guess. Both are marked instead, since both are members ZFS is not
+	// naming and neither may keep its last good reading.
+	test('marks every unmatched member when the assignment is ambiguous', () => {
+		const pools: PoolHealth[] = [
+			{
+				name: 'pool2',
+				health: 'DEGRADED',
+				vdevs: [
+					{ device: PARTUUID, state: 'OFFLINE', read: 0, write: 0, cksum: 0 },
+					{ device: '/dev/disk/by-partuuid/other', state: 'UNAVAIL', read: 0, write: 0, cksum: 0 },
+				],
+			},
+		];
+		const got = vdevReadingsByDisk(pools, members);
+		expect(got.get('/dev/sda')?.state).toBe('UNRESOLVED');
+		expect(got.get('/dev/sdc')?.state).toBe('UNRESOLVED');
+	});
+
+	// An operator allowlisting drives by /dev/disk/by-id registers them under
+	// that path, so no leaf ever matches. That is an attribution gap on a
+	// healthy pool, and reporting every drive as a problem would be worse than
+	// the gap.
+	test('leaves a healthy pool alone when nothing matches', () => {
+		const pools: PoolHealth[] = [
+			{
+				name: 'pool2',
+				health: 'ONLINE',
+				vdevs: [{ device: '/dev/disk/by-id/ata-MODEL_SERIAL123-part1', state: 'ONLINE', read: 0, write: 0, cksum: 0 }],
+			},
+		];
+		expect(vdevReadingsByDisk(pools, members).size).toBe(0);
+	});
+
+	// A log or cache SSD is a leaf zpool names by kernel path and SpinWatch does
+	// not monitor. It is not a member gone missing, so it must not be counted as
+	// one of the leaves the fallbacks assign.
+	test('an unmonitored kernel-named leaf is not treated as a missing member', () => {
+		const pools: PoolHealth[] = [
+			{
+				name: 'pool2',
+				health: 'DEGRADED',
+				vdevs: [
+					{ device: '/dev/sda1', state: 'ONLINE', read: 0, write: 0, cksum: 0 },
+					{ device: '/dev/nvme0n1p1', state: 'FAULTED', read: 0, write: 0, cksum: 0 },
+				],
+			},
+		];
+		const got = vdevReadingsByDisk(pools, members);
+		expect(got.get('/dev/sdc')).toBeUndefined();
+		expect(got.get('/dev/sda')).toEqual(reading('ONLINE'));
+	});
+
+	test("memberships in another pool never absorb this pool's leaves", () => {
+		const pools: PoolHealth[] = [
+			{
+				name: 'backup',
+				health: 'DEGRADED',
+				vdevs: [{ device: PARTUUID, state: 'OFFLINE', read: 0, write: 0, cksum: 0 }],
+			},
+		];
+		expect(vdevReadingsByDisk(pools, members).size).toBe(0);
+	});
+
+	test('openPoolMembers returns open memberships that have a pool', () => {
+		const d = openMemoryDb();
+		registerDisk(d, { device: '/dev/sda', pool: 'pool2', serial: 'S-A' });
+		registerDisk(d, { device: '/dev/sdd', pool: null, serial: 'S-D' });
+		expect(openPoolMembers(d)).toEqual([{ pool: 'pool2', device: '/dev/sda' }]);
+	});
+
+	// The acceptance criterion of #287, end to end.
+	test('a member that goes OFFLINE reaches the disk row and the history', () => {
+		const d = openMemoryDb();
+		registerDisk(d, { device: '/dev/sda', pool: 'pool2', serial: 'S-A' });
+		registerDisk(d, { device: '/dev/sdc', pool: 'pool2', serial: 'S-C' });
+		const pools: PoolHealth[] = [
+			{
+				name: 'pool2',
+				health: 'DEGRADED',
+				vdevs: [
+					{ device: PARTUUID, state: 'OFFLINE', read: 0, write: 0, cksum: 0 },
+					{ device: '/dev/sdc1', state: 'ONLINE', read: 0, write: 0, cksum: 0 },
+				],
+			},
+		];
+		applyVdevState(d, vdevReadingsByDisk(pools, openPoolMembers(d)), 1000);
+
+		expect(d.prepare('SELECT vdev_state FROM disks WHERE serial = ?').get('S-A')).toEqual({ vdev_state: 'OFFLINE' });
+		expect(d.prepare('SELECT state FROM vdev_state_history WHERE disk_id = 1').all()).toEqual([{ state: 'OFFLINE' }]);
 	});
 });
 
