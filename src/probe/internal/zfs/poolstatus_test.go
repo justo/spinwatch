@@ -238,3 +238,59 @@ errors: No known data errors
 		}
 	}
 }
+
+// `zpool status -t` — what the probe actually runs — adds a trim column to
+// every leaf, and a faulted member carries both it and its state note (#288).
+const trimColumnStatus = `  pool: pool2
+ state: DEGRADED
+status: One or more devices are faulted in response to persistent errors.
+action: Replace the faulted device.
+  scan: scrub repaired 0B in 02:11:04 with 0 errors on Sun Aug 10 04:11:05 2026
+config:
+
+	NAME           STATE     READ WRITE CKSUM
+	pool2          DEGRADED     0     0     0
+	  raidz1-0     DEGRADED     0     0     0
+	    /dev/sda1  FAULTED     86     0    23  too many errors  (untrimmed)
+	    /dev/sdc1  ONLINE       0     0     0  (untrimmed)
+	    /dev/sdf1  ONLINE       0     0     0  (trim unsupported)
+
+errors: No known data errors
+`
+
+func TestParsePoolStatus_TrimColumnDoesNotBecomeANote(t *testing.T) {
+	got, ok := parsePoolStatus("pool2", trimColumnStatus)
+	if !ok || len(got.Vdevs) != 3 {
+		t.Fatalf("parsed %d vdevs (ok=%v), want 3", len(got.Vdevs), ok)
+	}
+	faulted := got.Vdevs[0]
+	if faulted.Note != "too many errors" {
+		t.Errorf("Note = %q, want \"too many errors\" — the trim column must not ride along", faulted.Note)
+	}
+	if faulted.Trim != "untrimmed" {
+		t.Errorf("Trim = %q, want untrimmed", faulted.Trim)
+	}
+	for _, v := range got.Vdevs[1:] {
+		if v.Note != "" {
+			t.Errorf("%s Note = %q, want empty — a trim annotation is not a reason a vdev is in its state", v.Device, v.Note)
+		}
+	}
+	if got.Vdevs[2].Trim != "trim unsupported" {
+		t.Errorf("Trim = %q, want \"trim unsupported\"", got.Vdevs[2].Trim)
+	}
+}
+
+// (resilvering) is a state annotation, not a trim one, and must survive
+// alongside the trim column.
+func TestParsePoolStatus_ResilveringSurvivesTrimColumn(t *testing.T) {
+	got, _ := parsePoolStatus("pool2", "state: ONLINE\nconfig:\n\t/dev/sda1  ONLINE  0 0 2  (resilvering)  (untrimmed)\n")
+	if len(got.Vdevs) != 1 {
+		t.Fatalf("parsed %d vdevs, want 1", len(got.Vdevs))
+	}
+	if got.Vdevs[0].Note != "(resilvering)" {
+		t.Errorf("Note = %q, want (resilvering)", got.Vdevs[0].Note)
+	}
+	if got.Vdevs[0].Trim != "untrimmed" {
+		t.Errorf("Trim = %q, want untrimmed", got.Vdevs[0].Trim)
+	}
+}
