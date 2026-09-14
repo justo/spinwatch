@@ -50,6 +50,10 @@ const disks: { device: string; label: string; pool: string | null; model: string
 	{ device: '/dev/sdc', label: 'tank-3', pool: 'tank', model: 'ST16000NM001G' },
 	{ device: '/dev/sdd', label: 'backup-1', pool: 'backup', model: 'WDC WD80EFAX' },
 	{ device: '/dev/sde', label: 'spare-1', pool: null, model: 'WDC WD80EFAX' },
+	// Pulled mid-window (#286). Its membership stays open — nothing closes one on
+	// departure — so every surface still lists it, and `present` is the only
+	// thing that stops it being drawn as whatever state it was last seen in.
+	{ device: '/dev/sdf', label: 'tank-4', pool: 'tank', model: 'ST16000NM001G' },
 ];
 for (const d of disks) registerDisk(db, { ...d, serial: d.label });
 
@@ -133,6 +137,12 @@ db.prepare('UPDATE pool_memberships SET joined_at = ? WHERE left_at IS NULL').ru
 
 const st = (device: string, tier: 'spinning' | 'low_power' | 'sleep', raw: string, hoursAgo: number) =>
 	insertState(db, device, raw, tier, now - Math.round(hoursAgo * H));
+
+// tank-4: spinning right up to the moment it left, which is what makes the
+// stale row dangerous — the last thing observed is a perfectly healthy state.
+st('/dev/sdf', 'spinning', 'IDLE_B', 24);
+st('/dev/sdf', 'spinning', 'ACTIVE', 9);
+db.prepare('UPDATE disks SET last_seen_at = ? WHERE serial = ?').run(now - 8 * H, 'tank-4');
 
 // tank-1: noisy — wakes often.
 st('/dev/sda', 'spinning', 'IDLE_B', 24);

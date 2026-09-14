@@ -46,7 +46,9 @@ export default function Timeline() {
 			),
 		[drives, historyMap, win24, now],
 	);
-	const driveCount = drives.length;
+	// Attached drives only. A pulled drive keeps its open membership (#60), so
+	// counting rows here advertised hardware the machine no longer has (#286).
+	const driveCount = drives.filter(d => d.present !== false).length;
 
 	return (
 		<div>
