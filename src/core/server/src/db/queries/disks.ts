@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import type { DiskStateRow } from '../index';
+import { isPresent } from '../../presence';
 
 // queryDiskStates returns a disk's state rows newest-first. When `from` is set,
 // it also returns the single most recent transition *before* the window as a
@@ -47,10 +48,10 @@ export function queryDiskStates(
 // `pool: string | null`, and every consumer of it reasonably reaches for `??` —
 // which does not catch an empty string. Normalising here is what makes those
 // reads correct rather than silently rendering a blank pool name.
-export function listActiveDisks(db: Database): unknown[] {
-	return db
+export function listActiveDisks(db: Database, presenceCutoff: number | null): unknown[] {
+	const rows = db
 		.prepare(`
-    SELECT d.id, pm.device, d.label, NULLIF(pm.pool, '') AS pool, d.model, d.serial, d.spec_id,
+    SELECT d.id, pm.device, d.label, NULLIF(pm.pool, '') AS pool, d.model, d.serial, d.spec_id, d.last_seen_at,
       NULLIF(d.vdev_state, '') AS vdev_state, NULLIF(d.vdev_note, '') AS vdev_note,
       d.vdev_read, d.vdev_write, d.vdev_cksum,
       (SELECT raw_state   FROM disk_states WHERE disk_id=d.id ORDER BY recorded_at DESC LIMIT 1) AS current_raw_state,
@@ -63,23 +64,26 @@ export function listActiveDisks(db: Database): unknown[] {
     FROM disks d
     JOIN pool_memberships pm ON pm.disk_id=d.id AND pm.left_at IS NULL
   `)
-		.all();
+		.all() as { last_seen_at: number | null }[];
+	// `present` is derived, not stored: a membership stays open after a drive is
+	// pulled (#60), so it cannot answer whether the probe still sees the disk.
+	return rows.map(r => ({ ...r, present: isPresent(r.last_seen_at, presenceCutoff) }));
 }
 
 // A single disk with its current device path and pool (NULL if not active).
-export function getDiskById(db: Database, id: string | number): unknown | null {
-	return (
-		db
-			.prepare(`
+export function getDiskById(db: Database, id: string | number, presenceCutoff: number | null): unknown | null {
+	const row = db
+		.prepare(`
     SELECT d.id, pm.device, d.label, NULLIF(pm.pool, '') AS pool, d.model, d.serial, d.spec_id, d.created_at,
+      d.last_seen_at,
       NULLIF(d.vdev_state, '') AS vdev_state, NULLIF(d.vdev_note, '') AS vdev_note,
       d.vdev_read, d.vdev_write, d.vdev_cksum
     FROM disks d
     LEFT JOIN pool_memberships pm ON pm.disk_id=d.id AND pm.left_at IS NULL
     WHERE d.id=?
   `)
-			.get(id) ?? null
-	);
+		.get(id) as { last_seen_at: number | null } | null;
+	return row ? { ...row, present: isPresent(row.last_seen_at, presenceCutoff) } : null;
 }
 
 // The device path for a disk's active pool membership, or null if it has none.

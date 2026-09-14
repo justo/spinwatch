@@ -16,6 +16,8 @@ function disk(p: Partial<Disk> = {}): Disk {
 		current_raw_state: 'STANDBY_Z',
 		current_tier: 'sleep',
 		last_state_change: 1_770_000_000,
+		last_seen_at: 1_770_000_000,
+		present: true,
 		wake_count_today: 3,
 		wake_count_7d: 9,
 		...p,
@@ -43,6 +45,28 @@ describe('the State column', () => {
 		expect(screen.getByText('Low Power')).toBeInTheDocument();
 		expect(screen.getByText('Asleep')).toBeInTheDocument();
 		expect(screen.getByText('Unreadable')).toBeInTheDocument();
+	});
+
+	// #286: the row kept rendering the last tier the drive was seen in, so a
+	// drive that had been out of the machine for a day read "Spinning" beside an
+	// alert on the same page saying it was missing.
+	test('a drive the probe no longer reports reads as missing, not as its last state', async () => {
+		vi.spyOn(api, 'getDisks').mockResolvedValue([
+			disk({ id: 1, current_tier: 'spinning', present: false, last_seen_at: 1_770_000_000 }),
+		]);
+
+		render(<Drives />);
+
+		await waitFor(() => expect(screen.getByText('Missing')).toBeInTheDocument());
+		expect(screen.queryByText('Spinning')).not.toBeInTheDocument();
+	});
+
+	test('the card counts what is missing alongside the total', async () => {
+		vi.spyOn(api, 'getDisks').mockResolvedValue([disk({ id: 1 }), disk({ id: 2, present: false })]);
+
+		render(<Drives />);
+
+		await waitFor(() => expect(screen.getByText('2 drives · 1 missing')).toBeInTheDocument());
 	});
 
 	test('a drive that has never been observed does not read as asleep', async () => {

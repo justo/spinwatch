@@ -37,9 +37,9 @@ const coverage = (started_at: number, effective_end: number): Coverage => ({
 });
 
 const DRIVES: TimelineDriveRef[] = [
-	{ id: 1, key: 'SER-A', pool: 'tank' },
-	{ id: 2, key: 'SER-B', pool: 'tank' },
-	{ id: 3, key: 'SER-C', pool: 'pool2' },
+	{ id: 1, key: 'SER-A', pool: 'tank', absentSince: null },
+	{ id: 2, key: 'SER-B', pool: 'tank', absentSince: null },
+	{ id: 3, key: 'SER-C', pool: 'pool2', absentSince: null },
 ];
 const WINDOW = { start: 0, end: 100_000 };
 
@@ -160,7 +160,7 @@ describe('loadTimelineWindow', () => {
 		// io_sessions are recorded per pool and the sampler drops IO that resolves to
 		// no pool, so there is nothing to ask for — and asking under a placeholder
 		// name would filter `s.pool = 'Unknown'` and match nothing anyway.
-		await store.getState().loadTimelineWindow([{ id: 9, key: 'SER-Z', pool: null }], WINDOW);
+		await store.getState().loadTimelineWindow([{ id: 9, key: 'SER-Z', pool: null, absentSince: null }], WINDOW);
 
 		expect(getActivity).not.toHaveBeenCalled();
 		expect(getDiskStates).toHaveBeenCalledTimes(1); // its power history still loads

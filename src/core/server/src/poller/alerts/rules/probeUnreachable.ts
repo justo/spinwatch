@@ -1,9 +1,5 @@
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
-
-// Grace before declaring the probe unreachable: several poll intervals, floored
-// so a short interval doesn't make a single hiccup page-worthy.
-const MISSED_INTERVALS = 3;
-const MIN_GRACE_SECONDS = 90;
+import { probeContactIsFreshAt, probeIsRecordingAt } from '../../../presence';
 
 // probeContactIsFresh reports whether the probe answered a /drives poll within
 // the grace window. Rules that diagnose probe-derived facts (watch paths,
@@ -11,10 +7,7 @@ const MIN_GRACE_SECONDS = 90;
 // is the problem — probe_unreachable already covers that condition, and piling
 // secondary diagnoses on top of an outage is noise.
 export function probeContactIsFresh(ctx: AlertContext): boolean {
-	const last = intOrNull(ctx.config.probe_last_contact);
-	if (last === null) return false;
-	const interval = intOr(ctx.config.poll_interval_seconds, 30);
-	return ctx.now - last < Math.max(MISSED_INTERVALS * interval, MIN_GRACE_SECONDS);
+	return probeContactIsFreshAt(ctx.config, ctx.now);
 }
 
 // probeIsRecording reports whether the probe is both reachable *and* able to do
@@ -32,10 +25,7 @@ export function probeContactIsFresh(ctx: AlertContext): boolean {
 // must keep using probeContactIsFresh — they exist to fire in exactly these
 // states.
 export function probeIsRecording(ctx: AlertContext): boolean {
-	if (!probeContactIsFresh(ctx)) return false;
-	// Absent means no verdict (a probe predating #33), which is not a reason to
-	// go silent. Only an explicit failing verdict suppresses.
-	return ctx.config.probe_compat_ok !== '0';
+	return probeIsRecordingAt(ctx.config, ctx.now);
 }
 
 // Raises when the poll loop has gone several intervals without a successful

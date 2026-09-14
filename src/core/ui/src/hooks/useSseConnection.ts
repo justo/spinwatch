@@ -24,6 +24,11 @@ export function useSseConnection(): void {
 				current_raw_state: d.raw_state,
 				current_tier: d.tier,
 				last_state_change: d.recorded_at,
+				// The probe just reported this disk, so it is present by definition —
+				// without this a drive that returns stays drawn as missing until the
+				// next full reload of the disk list (#286).
+				last_seen_at: d.recorded_at,
+				present: true,
 			});
 			// Extend the drive's timeline history too, or the bars sit frozen until the
 			// next periodic reload while the status dot beside them already flipped.
