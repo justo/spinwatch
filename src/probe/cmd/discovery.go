@@ -16,6 +16,7 @@ import (
 // dead watch paths, and the fix is an app restart.
 type poolLayout struct {
 	pools     map[string]string // device path → pool name
+	aliases   map[string]string // /dev/disk/by-partuuid/… → whole disk (#287)
 	datasets  map[string]string // mountpoint → dataset
 	poolNames []string
 }
@@ -28,7 +29,7 @@ func discoverPools(report *preflight.Report, allowlist []string, log *slog.Logge
 		return poolLayout{}
 	}
 
-	pools, err := drives.DiscoverPools()
+	pools, aliases, err := drives.DiscoverPools()
 	if err != nil {
 		// blkid could not be run at all. That is not "no pools found", and
 		// saying so would send the operator to check their ZFS import when the
@@ -45,6 +46,7 @@ func discoverPools(report *preflight.Report, allowlist []string, log *slog.Logge
 	drives.ResolveAllowlistPools(pools, allowlist)
 	layout := poolLayout{
 		pools:     pools,
+		aliases:   aliases,
 		datasets:  drives.DiscoverDatasets(pools),
 		poolNames: drives.PoolNames(pools),
 	}

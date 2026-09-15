@@ -15,7 +15,7 @@ import { StateTracker, isSleep, type Transition } from '../state-machine';
 import { isUnreadable } from '@spinwatch/shared';
 import { selectPrimary } from '../attribution';
 import { startSampler, readContinuousConfig, type SamplerHandle } from '../sampler';
-import { applyVdevState, vdevReadingsByDisk } from '../vdevState';
+import { applyVdevState, openPoolMembers, vdevReadingsByDisk } from '../vdevState';
 import { recordMaintenance, closeDanglingMaintenance } from '../maintenance';
 import { runAlertRules } from '../alerts/engine';
 import { createAttributionHealth } from '../attribution-health';
@@ -321,7 +321,10 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			// trouble, and a pool rebuilding after a fault reads ONLINE — so without
 			// this the one moment a drive is provably failing is the moment the UI
 			// looks healthiest.
-			applyVdevState(db, vdevReadingsByDisk(pools));
+			// Matched against the open memberships rather than by path alone: a
+			// member zpool names by partition UUID resolves to no device path,
+			// and before #287 that left the failed drive reading ONLINE.
+			applyVdevState(db, vdevReadingsByDisk(pools, openPoolMembers(db)));
 
 			// ZFS maintenance as spans (#210). Sampled here rather than in the
 			// continuous sampler, which is gated behind continuous_attribution_enabled

@@ -31,20 +31,93 @@ const isDigit = (c: string): boolean => c >= '0' && c <= '9';
 // here is how much it has been failing".
 export type VdevReading = { state: string; note: string; read: number; write: number; cksum: number };
 
+// One open pool membership, as applyVdevState will look it up: the device path
+// a disk is currently registered under, in the pool it is currently in.
+export type PoolMember = { pool: string; device: string };
+
+// openPoolMembers reads the memberships a vdev list can be matched against.
+// Poolless memberships are excluded — they belong to no `zpool status` output.
+export function openPoolMembers(db: Database): PoolMember[] {
+	return db
+		.prepare("SELECT pool, device FROM pool_memberships WHERE left_at IS NULL AND pool != ''")
+		.all() as PoolMember[];
+}
+
+// UNRESOLVED is SpinWatch's own word, not zpool's: the pool named a member by a
+// path that resolves to no drive we know, and this disk is the member left
+// without a leaf. It grades `warning` in vdevSeverity's unrecognised-state
+// branch, which is the point — the alternative is leaving the last good reading
+// in place, and a drive that reads ONLINE while its pool is missing it is worse
+// than one that reads "we cannot tell" (#287).
+export const UNRESOLVED = 'UNRESOLVED';
+const UNRESOLVED_NOTE = 'zpool named a member SpinWatch could not match to a drive';
+
+// zpool names a member by whatever link ZFS opened it with, and `-L` resolves
+// that link only while the device is still there. A path under /dev/disk/ is
+// therefore one the probe could not resolve — the device is gone — and so is
+// anything that is not a device node at all (a fully removed member is named by
+// GUID). Both are candidates for the fallbacks below; a kernel name that simply
+// has no membership is somebody else's device (a log or cache SSD) and is not.
+function isUnresolvedPath(device: string): boolean {
+	return !device.startsWith('/dev/') || device.startsWith('/dev/disk/');
+}
+
 // Pools from a probe predating #209 carry no vdev list and contribute nothing,
 // which reads as "no opinion" downstream rather than as healthy.
-export function vdevReadingsByDisk(pools: PoolHealth[]): Map<string, VdevReading> {
+//
+// `members` is what makes a failed member attributable at all. Without it every
+// leaf is keyed by its own path and a leaf naming a departed drive lands on no
+// disk — the #287 bug. With it, three things happen per pool: leaves matching a
+// membership key by that membership; a single unplaceable leaf facing a single
+// member with no leaf is that member, pool membership being a closed set; and
+// beyond that one-to-one case, members left without a leaf are marked
+// UNRESOLVED rather than keeping a stale reading.
+export function vdevReadingsByDisk(pools: PoolHealth[], members?: PoolMember[]): Map<string, VdevReading> {
 	const byDisk = new Map<string, VdevReading>();
+	const devicesByPool = new Map<string, string[]>();
+	for (const m of members ?? []) {
+		devicesByPool.set(m.pool, [...(devicesByPool.get(m.pool) ?? []), m.device]);
+	}
+
 	for (const pool of pools) {
+		const known = members ? new Set(devicesByPool.get(pool.name) ?? []) : null;
+		const claimed = new Set<string>();
+		const unplaceable: VdevReading[] = [];
+
 		for (const vdev of pool.vdevs ?? []) {
 			if (!vdev.device) continue;
-			byDisk.set(parentDevice(vdev.device), {
+			const disk = parentDevice(vdev.device);
+			const reading: VdevReading = {
 				state: (vdev.state || '').toUpperCase(),
 				note: vdev.note ?? '',
 				read: vdev.read ?? 0,
 				write: vdev.write ?? 0,
 				cksum: vdev.cksum ?? 0,
-			});
+			};
+			if (!known || known.has(disk)) {
+				byDisk.set(disk, reading);
+				claimed.add(disk);
+			} else if (isUnresolvedPath(vdev.device)) {
+				unplaceable.push(reading);
+			}
+		}
+
+		if (!known) continue;
+		const orphaned = [...known].filter(device => !claimed.has(device));
+		if (orphaned.length === 0) continue;
+
+		if (unplaceable.length === 1 && orphaned.length === 1) {
+			byDisk.set(orphaned[0]!, unplaceable[0]!);
+			continue;
+		}
+		// Only a leaf in trouble justifies overwriting a member's reading. A
+		// pool whose leaves are all ONLINE but whose members are registered
+		// under paths zpool does not use (an operator's /dev/disk/by-id
+		// allowlist) is an attribution gap, not a fault, and must not be
+		// reported as one.
+		if (!unplaceable.some(r => r.state !== 'ONLINE')) continue;
+		for (const device of orphaned) {
+			byDisk.set(device, { state: UNRESOLVED, note: UNRESOLVED_NOTE, read: 0, write: 0, cksum: 0 });
 		}
 	}
 	return byDisk;

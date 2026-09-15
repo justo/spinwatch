@@ -27,6 +27,12 @@ export function vdevSeverity(state: string | null | undefined): VdevSeverity {
 		case 'REMOVED':
 		case 'OFFLINE':
 			return 'critical';
+		// SpinWatch's own (#287): the pool named a member we could not place, and
+		// this drive is a member left without one. Deliberately `warning` rather
+		// than falling through as an unknown zpool state — it is a gap in
+		// attribution, not a verdict on the hardware.
+		case 'UNRESOLVED':
+			return 'warning';
 		default:
 			return 'warning';
 	}
