@@ -13,7 +13,15 @@ import (
 )
 
 // DiscoverPools returns device path → pool name for every ZFS member device on
-// the system.
+// the system, plus the stable /dev/disk/by-partuuid/… paths ZFS may name those
+// members by.
+//
+// The alias map exists because `zpool status -L` resolves a vdev's symlink only
+// while the device is still there: once a drive is pulled, the link goes with
+// it and zpool falls back to printing the partition UUID it was opened with —
+// exactly when naming the failed drive matters (#287). blkid saw that pairing
+// while the drive was present, so it is the one record of it that outlives the
+// drive.
 //
 // blkid raw-probes every block device (~MBs of real block reads per run), so
 // this runs once at probe startup and never again. Pool topology changes while
@@ -25,17 +33,33 @@ import (
 // they have opposite remediations, and the error may carry
 // hostcmd.ErrHostNamespace / ErrHostBinaryNotFound, meaning every other host
 // command is failing too.
-func DiscoverPools() (map[string]string, error) {
+func DiscoverPools() (pools map[string]string, aliases map[string]string, err error) {
 	out, err := hostcmd.Blkid()
 	if err != nil {
-		return nil, fmt.Errorf("blkid: %w", err)
+		return nil, nil, fmt.Errorf("blkid: %w", err)
 	}
 	if len(out) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
-	poolByDevice := parseBlkidOutput(out)
-	slog.Debug("discovered ZFS pools", "count", len(poolByDevice))
-	return poolByDevice, nil
+	poolByDevice, deviceByAlias := parseBlkidOutput(out)
+	slog.Debug("discovered ZFS pools", "count", len(poolByDevice), "aliases", len(deviceByAlias))
+	return poolByDevice, deviceByAlias, nil
+}
+
+// ResolveMemberPath maps a path `zpool status` used to name a member onto a
+// real device node: through the filesystem while the device is present, and
+// through the startup blkid pairing once it is not. The live link wins, being
+// current where the pairing is as old as the probe. A path neither can place —
+// the bare GUID zpool prints for a fully removed device — is returned as-is,
+// since naming a drive we cannot locate would be worse than naming none.
+func ResolveMemberPath(path string, aliases map[string]string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	if device, known := aliases[path]; known {
+		return device
+	}
+	return path
 }
 
 // ResolveAllowlistPools extends pools in place so each allowlist entry is a key
@@ -96,10 +120,16 @@ func PoolNames(pools map[string]string) []string {
 
 // parseBlkidOutput reads `blkid -o export`: blank-line-separated stanzas of
 // KEY=value lines, one stanza per device.
-func parseBlkidOutput(out []byte) map[string]string {
-	poolByDevice := make(map[string]string)
+//
+// PARTUUID is read per *partition*, before the partition is folded into its
+// whole disk, since that is the granularity ZFS names members at. UUID is
+// deliberately not aliased: on a zfs_member it is the pool GUID, shared by
+// every member, so it would point several drives at one device.
+func parseBlkidOutput(out []byte) (poolByDevice, deviceByAlias map[string]string) {
+	poolByDevice = make(map[string]string)
+	deviceByAlias = make(map[string]string)
 	for _, stanza := range bytes.Split(out, []byte("\n\n")) {
-		var deviceName, label, fsType string
+		var deviceName, label, fsType, partUUID string
 		scanner := bufio.NewScanner(bytes.NewReader(bytes.TrimSpace(stanza)))
 		for scanner.Scan() {
 			key, value, ok := strings.Cut(scanner.Text(), "=")
@@ -113,11 +143,18 @@ func parseBlkidOutput(out []byte) map[string]string {
 				label = value
 			case "TYPE":
 				fsType = value
+			case "PARTUUID":
+				partUUID = value
 			}
 		}
-		if fsType == "zfs_member" && label != "" && deviceName != "" {
-			poolByDevice[parentDevice(deviceName)] = label
+		if fsType != "zfs_member" || label == "" || deviceName == "" {
+			continue
+		}
+		disk := parentDevice(deviceName)
+		poolByDevice[disk] = label
+		if partUUID != "" {
+			deviceByAlias["/dev/disk/by-partuuid/"+partUUID] = disk
 		}
 	}
-	return poolByDevice
+	return poolByDevice, deviceByAlias
 }

@@ -28,6 +28,12 @@ describe('vdevSeverity', () => {
 	it('fails an unrecognised state toward visible', () => {
 		expect(vdevSeverity('SPLIT')).toBe('warning');
 	});
+
+	// SpinWatch's own state (#287): a pool member zpool named by a path we could
+	// not place. Visible, but not a verdict on the hardware.
+	it('grades UNRESOLVED as a warning', () => {
+		expect(vdevSeverity('UNRESOLVED')).toBe('warning');
+	});
 });
 
 describe('paletteFor tinting', () => {
