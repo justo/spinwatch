@@ -612,7 +612,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			fetchTxgAttributions(ctx),
 			fetchJournalAttributions(ctx),
 		]);
-		return selectPrimary([...fileAttrs, ...zfsAttrs, ...txgAttrs, ...journalAttrs]);
+		return selectPrimary([...fileAttrs, ...zfsAttrs, ...txgAttrs, ...journalAttrs], { wakeAt: now });
 	};
 
 	const labelledMembers = (group: WakeMember[]) => {
