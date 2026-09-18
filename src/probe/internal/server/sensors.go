@@ -5,6 +5,7 @@ import (
 
 	"github.com/justo/spinwatch/src/probe/internal/diskstats"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
+	"github.com/justo/spinwatch/src/probe/internal/smb"
 	"github.com/justo/spinwatch/src/probe/internal/txg"
 	"github.com/justo/spinwatch/src/probe/internal/zfs"
 )
@@ -102,5 +103,23 @@ func (s *Server) handleJournal(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.log.Info("journal query", "window_seconds", windowSeconds, "found", len(found))
+	writeJSON(w, found)
+}
+
+// handleSMB reports the SMB sessions Samba currently holds. Point-in-time and
+// unwindowed, unlike the other sensors: smbstatus has no history, so this
+// answers "who is connected now", sampled when a wake is detected (#239).
+func (s *Server) handleSMB(w http.ResponseWriter, r *http.Request) {
+	found := []smb.Session{}
+	if s.smbFn != nil {
+		sessions, err := s.smbFn()
+		if err != nil {
+			s.log.Warn("smbstatus query failed", "err", err)
+		} else if sessions != nil {
+			found = sessions
+		}
+	}
+
+	s.log.Info("smb sessions query", "found", len(found))
 	writeJSON(w, found)
 }

@@ -40,6 +40,10 @@ func openSeaChestEPCCmd(ctx context.Context, sgDevice string) *exec.Cmd {
 	return hostCommand(ctx, "openSeaChest_PowerControl", "-d", sgDevice, "--showEPCSettings")
 }
 
+func smbstatusCmd(ctx context.Context) *exec.Cmd {
+	return hostCommand(ctx, "smbstatus", "-j")
+}
+
 func journalctlCmd(ctx context.Context, since, until time.Time) *exec.Cmd {
 	const journalctlTimeLayout = "2006-01-02 15:04:05"
 	return hostCommand(
@@ -144,4 +148,18 @@ func Journalctl(since, until time.Time) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeoutJournalctl)
 	defer cancel()
 	return runHost(ctx, "journalctl", journalctlCmd(ctx, since, until))
+}
+
+// Smbstatus returns Samba's own view of current SMB sessions, tree connects and
+// open files as JSON (#239). Sampled at wake time, never per tick: it is the
+// server's answer to "which client is doing this", which survives the comm
+// truncation that costs us the address on an smbd attribution.
+//
+// No section flag is passed. Restricting the output is a per-build flag question
+// we cannot settle from here, and the unrestricted form is the one shape every
+// smbstatus emits.
+func Smbstatus() ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeoutSmbstatus)
+	defer cancel()
+	return runHost(ctx, "smbstatus", smbstatusCmd(ctx))
 }

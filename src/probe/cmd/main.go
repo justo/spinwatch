@@ -19,6 +19,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/platform"
 	"github.com/justo/spinwatch/src/probe/internal/preflight"
 	"github.com/justo/spinwatch/src/probe/internal/server"
+	"github.com/justo/spinwatch/src/probe/internal/smb"
 	"github.com/justo/spinwatch/src/probe/internal/txg"
 	"github.com/justo/spinwatch/src/probe/internal/zfs"
 )
@@ -134,6 +135,7 @@ func main() {
 		Journal: func(from, to time.Time) ([]journal.Entry, error) {
 			return journal.Query(selfPID, from, to)
 		},
+		SMB:       smb.Query,
 		Allowlist: allowlist,
 		State:     drives.State,
 		Inventory: drives.Inventory,
