@@ -165,6 +165,118 @@ describe('poller per-pool wake grouping (#23)', () => {
 	});
 });
 
+describe('poller platter evidence (#302)', () => {
+	function platterProbe(state: { current: string }, windows: unknown[]): ProbeClient {
+		return {
+			describe: () => 'fake',
+			drives: async () => [{ device: '/dev/sda', pool: 'tank', model: 'WD', state: state.current, serial: 'S-A' }],
+			health: async () => {},
+			info: async () => ({ watch_paths: [], monitored_devices: [] }),
+			eventsQuery: async () => [],
+			diskStats: async () => windows,
+			sleep: async () => {},
+		} as unknown as ProbeClient;
+	}
+
+	async function wakeOnce(db: ReturnType<typeof openMemoryDb>, windows: unknown[]) {
+		const state = { current: 'STANDBY_Z' };
+		const handle = startPoller({
+			db,
+			stream: new EventStream(),
+			probe: platterProbe(state, windows),
+			log: silent,
+			intervalOverrideSeconds: 1,
+		});
+		await handle.started;
+		state.current = 'ACTIVE';
+		await new Promise(r => setTimeout(r, 1_300));
+		await handle.stop();
+	}
+
+	function memberRow(db: ReturnType<typeof openMemoryDb>) {
+		return db.prepare('SELECT * FROM wake_event_disks').get() as Record<string, number | null>;
+	}
+
+	test('records what the platter completed, keyed off the kernel name', async () => {
+		const db = openMemoryDb();
+		const now = new Date();
+		await wakeOnce(db, [
+			{
+				device: 'sda',
+				from: new Date(now.getTime() - 30_000).toISOString(),
+				to: now.toISOString(),
+				delta: {
+					reads_completed: 5,
+					sectors_read: 128,
+					writes_completed: 0,
+					sectors_written: 0,
+					io_ticks: 20,
+					reset: false,
+				},
+			},
+		]);
+
+		const row = memberRow(db);
+		expect(row.io_sampled).toBe(1);
+		expect(row.io_reads).toBe(5);
+		expect(row.io_sectors_read).toBe(128);
+		expect(row.io_writes).toBe(0);
+	});
+
+	// The zero-I/O wake #302 exists to make visible.
+	test('a wake with no completed I/O is recorded as measured, not missing', async () => {
+		const db = openMemoryDb();
+		const now = new Date();
+		await wakeOnce(db, [
+			{
+				device: 'sda',
+				from: new Date(now.getTime() - 30_000).toISOString(),
+				to: now.toISOString(),
+				delta: {
+					reads_completed: 0,
+					sectors_read: 0,
+					writes_completed: 0,
+					sectors_written: 0,
+					io_ticks: 0,
+					reset: false,
+				},
+			},
+		]);
+
+		const row = memberRow(db);
+		expect(row.io_sampled).toBe(1);
+		expect(row.io_reads).toBe(0);
+		expect(row.io_writes).toBe(0);
+	});
+
+	test('a probe that cannot answer costs the evidence, not the wake', async () => {
+		const db = openMemoryDb();
+		const state = { current: 'STANDBY_Z' };
+		const probe = {
+			describe: () => 'fake',
+			drives: async () => [{ device: '/dev/sda', pool: 'tank', model: 'WD', state: state.current, serial: 'S-A' }],
+			health: async () => {},
+			info: async () => ({ watch_paths: [], monitored_devices: [] }),
+			eventsQuery: async () => [],
+			diskStats: async () => {
+				throw new Error('no such route');
+			},
+			sleep: async () => {},
+		} as unknown as ProbeClient;
+
+		const handle = startPoller({ db, stream: new EventStream(), probe, log: silent, intervalOverrideSeconds: 1 });
+		await handle.started;
+		state.current = 'ACTIVE';
+		await new Promise(r => setTimeout(r, 1_300));
+		await handle.stop();
+
+		expect((db.prepare('SELECT COUNT(*) AS n FROM wake_events').get() as { n: number }).n).toBe(1);
+		const row = memberRow(db);
+		expect(row.io_sampled).toBe(0);
+		expect(row.io_reads).toBeNull();
+	});
+});
+
 describe('alert engine decoupled from probe readiness (#124)', () => {
 	// A probe that never answers: the loop stays in its startup wait forever,
 	// but the alerts schedule must still evaluate rules.

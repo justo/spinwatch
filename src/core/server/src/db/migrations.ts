@@ -818,6 +818,32 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 31,
+		name: 'platter I/O on wake_event_disks (#302)',
+		// io_sampled is what makes the rest worth storing: a drive that completed
+		// nothing and one with no samples both hold zeroes otherwise, and only the
+		// first is evidence. Historical rows get 0, unmeasured and unmeasurable.
+		up(db) {
+			const columns: [string, string][] = [
+				['io_sampled', 'INTEGER NOT NULL DEFAULT 0'],
+				['io_reset', 'INTEGER NOT NULL DEFAULT 0'],
+				['io_reads', 'INTEGER'],
+				['io_writes', 'INTEGER'],
+				['io_sectors_read', 'INTEGER'],
+				['io_sectors_written', 'INTEGER'],
+				['io_ticks', 'INTEGER'],
+				// The bracket the probe used, not the window asked for.
+				['io_window_from', 'INTEGER'],
+				['io_window_to', 'INTEGER'],
+			];
+			for (const [name, type] of columns) {
+				if (!hasColumn(db, 'wake_event_disks', name)) {
+					db.exec(`ALTER TABLE wake_event_disks ADD COLUMN ${name} ${type}`);
+				}
+			}
+		},
+	},
 ];
 
 // backfillIdentities maps pre-existing attribution rows onto identity rows.

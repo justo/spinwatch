@@ -51,6 +51,7 @@ import {
 	fetchJournalAttributions,
 	type SourceContext,
 } from './attribution-sources';
+import { classifyPlatter, fetchWakeDiskIo, kernelName, type WakeDiskIo } from './disk-io';
 import {
 	defaultLogger,
 	errString,
@@ -553,6 +554,17 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const handleWakes = async (members: WakeMember[], now: Date, cfg: Config) => {
 		const at = unixSeconds(now);
 
+		// Once for the tick: diskstats has no notion of a pool, so every group
+		// reads the same answer.
+		const diskIo = await fetchWakeDiskIo({
+			probe,
+			wakeAt: now,
+			windowSeconds: cfg.attributionWindowSeconds,
+			signal: ac.signal,
+			log,
+		});
+		const ioFor = (device: string): WakeDiskIo | null => diskIo.get(kernelName(device)) ?? null;
+
 		const groups = new Map<string, WakeMember[]>();
 		for (const member of members) {
 			const key = poolKeyOf(member.pool, member.device);
@@ -571,7 +583,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				const result = insertWake(db, {
 					pool,
 					woken_at: at,
-					disks: group.map(m => ({ device: m.device })),
+					disks: group.map(m => ({ device: m.device, io: ioFor(m.device) })),
 					attributions: attrs,
 				});
 				wokenAt = result.wokenAt;
@@ -581,7 +593,12 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				continue;
 			}
 
-			log.info('drive woke', { devices: group.map(m => m.device), attributions: attrs.length });
+			// `platter: idle` recurring on a 5-minute cadence is #229's signature.
+			log.info('drive woke', {
+				devices: group.map(m => m.device),
+				attributions: attrs.length,
+				platter: classifyPlatter(group.map(m => ioFor(m.device))),
+			});
 			stream.emit('wake', wakeStreamPayload(wakeEventId, pool, wokenAt, labelledMembers(group), attrs));
 		}
 	};
