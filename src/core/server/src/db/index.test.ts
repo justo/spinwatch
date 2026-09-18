@@ -53,9 +53,6 @@ describe('insertWake platter I/O (#302)', () => {
 		expect(row.io_window_to).toBe(1_789_700_460);
 	});
 
-	// The distinction the whole issue turns on: a drive that provably did
-	// nothing stores zeroes with io_sampled=1, a drive we have no samples for
-	// stores nulls with io_sampled=0, and no query can confuse the two.
 	test('separates a measured zero from no bracketing sample', () => {
 		const db = openMemoryDb();
 		registerDisk(db, { device: '/dev/sda', pool: 'tank' });

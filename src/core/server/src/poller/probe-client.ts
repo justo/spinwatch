@@ -266,27 +266,23 @@ export type TxgSample = {
 	at: string; // RFC3339 (wall-clock sample time, not the txg's monotonic birth)
 };
 
-// One device's completed platter I/O across a wake window, from
-// GET /diskstats/query (#301). `device` is a kernel name (`sdd`), whole disks
-// only. `from`/`to` are the samples that actually bracketed the request, never
-// the bounds asked for — a bracket much narrower than the window asked about is
-// what tells a reader how much a zero delta is worth.
+// One device's completed platter I/O across a wake window (#301). `device` is a
+// kernel name (`sdd`), whole disks only.
 export type DiskStatsWindow = {
 	device: string;
+	// The samples that bracketed the request, never the bounds asked for.
 	from: string; // RFC3339
 	to: string; // RFC3339
 	delta: DiskStatsDelta;
 };
 
-// Counters ZFS cannot fake: what the platter completed. `reset` marks a counter
-// that went backwards (a reboot, a device name reused) and carries a zero delta
-// — not a measurement, and never to be read as one.
 export type DiskStatsDelta = {
 	reads_completed: number;
 	sectors_read: number;
 	writes_completed: number;
 	sectors_written: number;
 	io_ticks: number;
+	// Counters went backwards; the zero delta beside it is not a measurement.
 	reset: boolean;
 };
 
@@ -433,10 +429,8 @@ export class ProbeClient {
 		return this.getList<TxgSample>('/zfs/txgs', params, signal);
 	}
 
-	// diskStats asks what each drive's platter actually completed around a wake.
-	// Host-wide rather than pool-scoped: /proc/diskstats has no notion of a pool,
-	// and a device omitted from the answer had no pair of samples bracketing the
-	// window — distinct from one that did no I/O.
+	// Host-wide, not pool-scoped. A device omitted from the answer had no pair of
+	// samples bracketing the window — distinct from one that did no I/O.
 	async diskStats(wokenAtUnix: number, windowSeconds: number, signal?: AbortSignal): Promise<DiskStatsWindow[]> {
 		const params = new URLSearchParams();
 		params.set('woken_at', String(wokenAtUnix));

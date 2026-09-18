@@ -554,8 +554,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const handleWakes = async (members: WakeMember[], now: Date, cfg: Config) => {
 		const at = unixSeconds(now);
 
-		// Host-wide and queried once for the whole tick: /proc/diskstats has no
-		// notion of a pool, so every group in this tick reads the same answer.
+		// Once for the tick: diskstats has no notion of a pool, so every group
+		// reads the same answer.
 		const diskIo = await fetchWakeDiskIo({
 			probe,
 			wakeAt: now,
@@ -593,9 +593,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				continue;
 			}
 
-			// `platter` is the point of #302 and worth a log line of its own: an idle
-			// verdict recurring on a 5-minute cadence is #229's signature, and this
-			// is where it first becomes visible.
+			// `platter: idle` recurring on a 5-minute cadence is #229's signature.
 			log.info('drive woke', {
 				devices: group.map(m => m.device),
 				attributions: attrs.length,

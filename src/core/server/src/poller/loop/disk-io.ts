@@ -1,36 +1,30 @@
+// Platter evidence for a wake (#302) — the per-drive /proc/diskstats delta the
+// probe serves on /diskstats/query. See the `src/poller/loop/disk-io.ts` row in
+// src/core/server/CLAUDE.md.
+
 import type { DiskStatsWindow, ProbeClient } from '../probe-client';
 import { errString, unixSeconds, type Logger } from './util';
 
-// What the platter completed around one wake, for one drive — the delta from
-// /proc/diskstats, plus the bounds of the samples that actually bracketed the
-// window. Persisted on wake_event_disks (#302).
 export type WakeDiskIo = {
 	reads: number;
 	writes: number;
 	sectors_read: number;
 	sectors_written: number;
 	io_ticks: number;
-	// Counters went backwards (a reboot, a device name reused): the delta is
-	// zero because it could not be measured, which must never read as a zero
-	// that was.
+	// Counters went backwards: the zero delta was not measured, and must never
+	// read as one that was.
 	reset: boolean;
-	from: number; // unix seconds
+	from: number; // unix seconds, the samples that actually bracketed the window
 	to: number;
 };
 
-// diskstats keys on kernel names while memberships hold device paths. A drive
-// registered under /dev/disk/by-id/… resolves to no kernel name and so gets no
-// window — an absence, which is the honest answer. #231 rewrites this aliasing
-// when disk.query replaces blkid; a second mapping here would be one more to
-// unpick then.
+// A /dev/disk/by-id/… entry names no kernel device, and guessing one would key
+// this wake's evidence onto another drive. #231 rewrites the aliasing.
 export function kernelName(devicePath: string): string {
 	const base = devicePath.slice(devicePath.lastIndexOf('/') + 1);
 	return devicePath.startsWith('/dev/disk/') ? '' : base;
 }
 
-// Best-effort and host-wide: one call per tick that saw a wake, shared by every
-// pool group in it. A probe that cannot answer costs the wake its platter
-// evidence, never the wake itself.
 export async function fetchWakeDiskIo(ctx: {
 	probe: ProbeClient;
 	wakeAt: Date;
@@ -67,14 +61,8 @@ export async function fetchWakeDiskIo(ctx: {
 	return out;
 }
 
-// What the platter did across a wake's member drives. `idle` is the finding
-// this sensor exists for: the drive was woken by a command rather than by data,
-// which no other sensor can establish. `unknown` is its opposite — no bracketing
-// sample, or counters that reset — and the two never collapse.
-//
-// Bounded at the far end by the newest sample, which is never later than the
-// query: this grades the work completed up to wake *detection*, not everything
-// the wake went on to do.
+// `idle` grades work completed up to wake *detection*, the window ending at the
+// newest sample. A reset or unsampled drive is `unknown`, never `idle`.
 export type PlatterVerdict = 'idle' | 'read' | 'write' | 'mixed' | 'unknown';
 
 export function classifyPlatter(ios: Iterable<WakeDiskIo | null | undefined>): PlatterVerdict {
@@ -93,9 +81,7 @@ export function classifyPlatter(ios: Iterable<WakeDiskIo | null | undefined>): P
 	}
 	if (!measured) return 'unknown';
 
-	// Direction comes from completed operations, falling back to sectors: a
-	// device can report sectors moved without its op counter advancing, and
-	// calling that idle would erase the one thing being measured.
+	// Sectors as a fallback: a device can move them without its op counter moving.
 	const read = reads > 0 || sectorsRead > 0;
 	const written = writes > 0 || sectorsWritten > 0;
 	if (read && written) return 'mixed';

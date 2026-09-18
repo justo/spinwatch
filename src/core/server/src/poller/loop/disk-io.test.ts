@@ -50,8 +50,6 @@ describe('kernelName', () => {
 		expect(kernelName('/dev/nvme0n1')).toBe('nvme0n1');
 	});
 
-	// A DEVICES allowlist entry under /dev/disk/by-id/… names no kernel device,
-	// and guessing one would key this wake's evidence onto another drive.
 	test('resolves nothing for a by-id path', () => {
 		expect(kernelName('/dev/disk/by-id/ata-FAKEMODEL_SERIAL123')).toBe('');
 	});
@@ -72,7 +70,6 @@ describe('fetchWakeDiskIo', () => {
 		);
 	});
 
-	// The wake is still recorded; it just carries no platter evidence.
 	test('degrades to no evidence when the probe cannot answer', async () => {
 		const result = await fetchWakeDiskIo({
 			probe: probeReturning(new Error('socket closed')),
@@ -92,7 +89,6 @@ describe('classifyPlatter', () => {
 		expect(classifyPlatter([])).toBe('unknown');
 	});
 
-	// A counter that went backwards carries a zero delta it never measured.
 	test('a reset delta is unknown, never idle', () => {
 		expect(classifyPlatter([io({ reset: true })])).toBe('unknown');
 	});

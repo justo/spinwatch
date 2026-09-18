@@ -162,16 +162,13 @@ export function insertState(db: Database, device: string, rawState: string, tier
 	return diskId;
 }
 
-// A member drive of a wake event, with what its platter completed around the
-// wake (#302). `io` absent means no bracketing pair of diskstats samples — an
-// absence of data, which `io_sampled` keeps distinct from a measured zero.
+// A member drive of a wake event. Absent `io` stores as io_sampled=0 — no
+// diskstats samples bracketed the wake, which is not a measured zero (#302).
 export type WakeMember = {
 	device: string;
 	io?: WakeDiskIo | null;
 };
 
-// The per-drive diskstats delta persisted on wake_event_disks. Shaped by
-// `poller/loop/disk-io.ts`, which owns fetching it.
 export type WakeDiskIo = {
 	reads: number;
 	writes: number;

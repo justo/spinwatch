@@ -821,17 +821,9 @@ export const migrations: Migration[] = [
 	{
 		id: 31,
 		name: 'platter I/O on wake_event_disks (#302)',
-		// What the drive's platter actually completed around the wake, from
-		// /proc/diskstats. Evidence attached to the wake rather than a
-		// wake_attributions row: it says how much I/O happened, never who caused
-		// it (#240).
-		//
-		// io_sampled is the load-bearing column. A drive that did nothing and a
-		// drive we have no samples for both store zeroes otherwise, and the first
-		// is the finding this exists for — positive evidence the wake came from
-		// below the VFS — while the second is an absence. Historical rows get 0:
-		// nothing was measured for them and nothing can be, the probe's ring
-		// holding ~42 minutes and no more.
+		// io_sampled is what makes the rest worth storing: a drive that completed
+		// nothing and one with no samples both hold zeroes otherwise, and only the
+		// first is evidence. Historical rows get 0, unmeasured and unmeasurable.
 		up(db) {
 			const columns: [string, string][] = [
 				['io_sampled', 'INTEGER NOT NULL DEFAULT 0'],
@@ -841,9 +833,7 @@ export const migrations: Migration[] = [
 				['io_sectors_read', 'INTEGER'],
 				['io_sectors_written', 'INTEGER'],
 				['io_ticks', 'INTEGER'],
-				// The samples that actually bracketed the window, not the bounds
-				// asked for: a bracket far narrower than the window is how a reader
-				// judges what a zero delta is worth.
+				// The bracket the probe used, not the window asked for.
 				['io_window_from', 'INTEGER'],
 				['io_window_to', 'INTEGER'],
 			];

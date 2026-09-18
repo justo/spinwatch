@@ -36,7 +36,6 @@ describe('runMigrations', () => {
 		for (const col of ['io_sampled', 'io_reset', 'io_reads', 'io_writes', 'io_sectors_read', 'io_sectors_written']) {
 			expect(hasColumn(db, 'wake_event_disks', col)).toBe(true);
 		}
-		// The bracket the probe used, not the window asked for.
 		expect(hasColumn(db, 'wake_event_disks', 'io_window_from')).toBe(true);
 		expect(hasColumn(db, 'wake_event_disks', 'io_window_to')).toBe(true);
 	});

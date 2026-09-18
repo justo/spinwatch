@@ -166,8 +166,6 @@ describe('poller per-pool wake grouping (#23)', () => {
 });
 
 describe('poller platter evidence (#302)', () => {
-	// One drive that wakes on cue, behind a probe answering /diskstats/query for
-	// its kernel name.
 	function platterProbe(state: { current: string }, windows: unknown[]): ProbeClient {
 		return {
 			describe: () => 'fake',
@@ -225,8 +223,7 @@ describe('poller platter evidence (#302)', () => {
 		expect(row.io_writes).toBe(0);
 	});
 
-	// The zero-I/O wake this issue exists to make visible: the drive spun up and
-	// served nothing, so something below the VFS woke it.
+	// The zero-I/O wake #302 exists to make visible.
 	test('a wake with no completed I/O is recorded as measured, not missing', async () => {
 		const db = openMemoryDb();
 		const now = new Date();
@@ -252,8 +249,6 @@ describe('poller platter evidence (#302)', () => {
 		expect(row.io_writes).toBe(0);
 	});
 
-	// A probe too old to serve the route, or one that failed: the wake is still
-	// recorded, with no evidence attached rather than a fabricated zero.
 	test('a probe that cannot answer costs the evidence, not the wake', async () => {
 		const db = openMemoryDb();
 		const state = { current: 'STANDBY_Z' };
