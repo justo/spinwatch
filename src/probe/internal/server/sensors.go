@@ -3,12 +3,13 @@ package server
 import (
 	"net/http"
 
+	"github.com/justo/spinwatch/src/probe/internal/diskstats"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
 	"github.com/justo/spinwatch/src/probe/internal/txg"
 	"github.com/justo/spinwatch/src/probe/internal/zfs"
 )
 
-// The three routes here answer the same question from different sensors: what
+// The routes here answer the same question from different sensors: what
 // was happening around this wake? Each returns an empty array rather than null
 // when its sensor is absent, so a caller never has to distinguish the two.
 
@@ -55,6 +56,28 @@ func (s *Server) handleZFSTxgs(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("zfs txgs query", "pool", query.Get("pool"),
 		"window_seconds", windowSeconds, "found", len(samples))
 	writeJSON(w, samples)
+}
+
+// handleDiskStats reports completed I/O per device across the wake window — the
+// only sensor that witnesses the platter rather than the filesystem, so an empty
+// delta is positive evidence the wake came from below the VFS (#240).
+func (s *Server) handleDiskStats(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	wokenAtUnix, windowSeconds, ok := parseWindow(w, query)
+	if !ok {
+		return
+	}
+
+	windows := []diskstats.Window{}
+	if s.diskStatsFn != nil {
+		from, to := windowBounds(wokenAtUnix, windowSeconds)
+		if sampled := s.diskStatsFn(from, to); sampled != nil {
+			windows = sampled
+		}
+	}
+
+	s.log.Info("diskstats query", "window_seconds", windowSeconds, "devices", len(windows))
+	writeJSON(w, windows)
 }
 
 // handleJournal reports host-daemon activity in the wake window. Unlike the

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/attachments"
+	"github.com/justo/spinwatch/src/probe/internal/diskstats"
 	"github.com/justo/spinwatch/src/probe/internal/drives"
 	"github.com/justo/spinwatch/src/probe/internal/events"
 	"github.com/justo/spinwatch/src/probe/internal/events/attribution"
@@ -63,6 +64,7 @@ func main() {
 
 	zfsStore := zfs.NewActivityStore(0)
 	txgStore := txg.NewStore(0)
+	diskStatsStore := diskstats.NewStore(diskstats.DefaultCapacity)
 	poolNames := func() []string { return layout.poolNames }
 
 	// Sensors stay stopped in diagnostic mode: every sample calls a host
@@ -75,6 +77,10 @@ func main() {
 			txg.NewSensor(txgStore, poolNames, log),
 		)
 	}
+
+	// Outside that gate deliberately: diskstats is a procfs read, not a host
+	// command, so it still answers in diagnostic mode when nothing else can.
+	startSensors(ctx, log, diskstats.NewSensor(diskStatsStore, func() []string { return nil }, log))
 
 	// Runs regardless of preflight (#230), whose scope is host binaries: a
 	// missing key is fixed through the API, so the transport has to be up in
@@ -124,6 +130,7 @@ func main() {
 		MountTable:  runner.MountTable,
 		ZFSActivity: zfsStore.Query,
 		TxgActivity: txgStore.Query,
+		DiskStats:   diskStatsStore.Query,
 		Journal: func(from, to time.Time) ([]journal.Entry, error) {
 			return journal.Query(selfPID, from, to)
 		},
