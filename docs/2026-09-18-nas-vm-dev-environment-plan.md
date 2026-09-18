@@ -52,12 +52,27 @@ B and D are deferred.
 
 ### Host
 
-One Azure `D4s_v3` (4 vCPU / 16 GB), nested virtualization, running one TrueNAS SCALE
-25.10 guest. Azure because nested virt is a documented property of the Dv3/Ev3 sizes
-with no license flag, unlike GCP; AWS exposes VT-x only on bare metal.
+One Azure `D4as_v6` (4 vCPU / 16 GiB, AMD), nested virtualization, running one TrueNAS
+SCALE 25.10 guest. Azure because nested virt is a documented property of the size with
+no license flag, unlike GCP; AWS exposes VT-x only on bare metal.
 
-On-demand, deallocated when idle — not spot. Spot saves roughly $9/month and buys
-eviction mid-session, which is a bad trade while the rig is new.
+`D4as_v6` over the Intel `D4s_v6` on price alone — both list nested virtualization as
+supported, and the AMD part is consistently the cheaper of the two. Fall back to
+`D4as_v5` where v6 is not yet offered in the chosen region; v6 availability is narrower
+than v5 and should be checked before committing to a region.
+
+Deliberately the **non-`d`** variant. `Ddsv6`/`Dadsv6` add a local NVMe temp disk which
+looks attractive for holding qcow2 golden images, but it is ephemeral and wiped on
+deallocate — exactly the wrong property for the thing that must survive the VM being
+stopped. Golden images go on a managed data disk.
+
+On-demand, deallocated when idle — not spot. Spot is around $0.038/hr against roughly
+$0.12–0.18/hr on demand, so it saves something like $8/month and buys eviction
+mid-session — a bad trade while the rig is new. Revisit once the workflow is boring.
+
+Published hourly rates vary by region and by which price aggregator you read; treat the
+figures here as an order of magnitude and confirm against the Azure calculator for the
+region actually chosen.
 
 Sizing sanity check: OpenZFS's own CI runs its test VMs at 4 vCPU / 12 GB.
 
@@ -170,14 +185,15 @@ Verified against the tree at `921286b`:
 
 | | |
 |---|---|
-| `D4s_v3` on-demand | ~$0.19/hr |
-| ~60 hrs/month | ~$11.50 |
+| `D4as_v6` on-demand | ~$0.12–0.18/hr, region-dependent |
+| ~60 hrs/month | ~$7–11 |
 | 64 GB managed disk (persists while deallocated) | ~$5/month |
 | **Target** | **under $20/month while actively working** |
 
-Guardrails: `--max-run-duration` with `--instance-termination-action=DELETE`, an
-auto-shutdown schedule, and a billing budget alert. The realistic failure mode is a
-session ending with the VM still running.
+Guardrails: `az vm auto-shutdown` (a daily stop-deallocate, which is what actually ends
+compute billing), plus a Cost Management budget alert on the resource group. The
+realistic failure mode is a session ending with the VM still running, and auto-shutdown
+is the backstop for it rather than anything the agent has to remember.
 
 Service principal scoped Contributor on one resource group. Credentials live in session
 secrets, never the repo.
