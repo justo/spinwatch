@@ -17,6 +17,10 @@ identifiers (`nas.example.lan`, `pool1`/`pool2`/`tank`) — no real deployment d
 - TrueNAS 25.10 has a **read-only root filesystem**.
 - **Seagate Exos enterprise drives do not support APM.** Spin-down requires EPC state
   management.
+- **A drive's standby configuration cannot be verified by reading it back** — the legacy
+  ATA timer has no read command at all, and EPC may or may not reflect it depending on
+  firmware. Observed behaviour is the only sound verdict. See *Reading a timer back tells
+  you very little* below before building anything on drive power configuration.
 - **Auto-migrated cron jobs** from older TrueNAS versions can silently prevent spin-down
   (e.g. SMART tests run without `-n standby`). Check System → Advanced Settings → Cron Jobs
   after any upgrade.
@@ -77,12 +81,56 @@ or `0x00`.
 
 ### EPC timer configuration
 
+What the probe actually uses (`src/probe/internal/drives/epc.go`):
+
 ```bash
-smartctl -l gplog,0x08 /dev/sdX
+openSeaChest_PowerControl -d /dev/sgN --showEPCSettings
 ```
 
-Shows per-state timer values (100 ms units). Note: `-l epc` is **not** valid — use
-`gplog,0x08`.
+Returns Current / Default / Saved timers per state in 100 ms units. Already on the
+TrueNAS host, so no new image dependency. `smartctl -l gplog,0x08` reads the same ACS-4
+Power Conditions log as hex descriptors and is a usable second opinion; `-l epc` is not a
+valid flag.
 
 The probe container ships smartmontools 7.5 (Alpine edge build) — full EPC sub-state
 granularity is available regardless of what TrueNAS ships.
+
+#### Reading a timer back tells you very little
+
+Established on live hardware and from the ATA spec. Treat all of this as settled and do
+not design a feature that contradicts it:
+
+- **The legacy ATA standby timer cannot be read back at all.** It is set via the
+  IDLE/STANDBY sector-count operand and ATA defines no read command. IDENTIFY word 49
+  bit 13 reports *support*, not *setting*. So "is a standby timer configured?" is
+  permanently unanswerable from the drive.
+- **`hdparm -S` and EPC are different mechanisms.** Some firmware mirrors the legacy
+  timer into EPC Standby Z; some does not. Both were observed on the same system — one
+  drive configured at 30 minutes reads `standby_z = 1800000 ms`, another accepts
+  `hdparm -S 241` without error and keeps every EPC timer at zero while very likely
+  spinning down correctly.
+- **A zero EPC timer does not mean "not configured."** It cannot be distinguished from
+  "not exposed."
+- **TrueNAS never writes EPC.** `power_management_linux.py` calls `hdparm -S` and
+  `hdparm -B` only — on the `system.ready` event and on `disk.update` when the value
+  changes. Nothing reapplies them, so a bus reset or hot-plug silently drops the timer
+  until the next reboot.
+- **A rejected `hdparm` is invisible.** Both calls pass `check=False`, and `hdparm -S` is
+  deferred 60 seconds behind an `asyncio.sleep`. A drive that refuses the command logs
+  nothing anywhere on the system, and any verification inside that window reads a drive
+  that has not been written to yet.
+
+**Consequence for any feature:** a drive's observed power-state history is the only
+trustworthy verdict on whether it sleeps. Configured *intent* read from middleware
+(`disk.query` → `hddstandby`, e.g. `ALWAYS ON`) is quotable as intent. A timer register
+read from the drive is neither a verdict nor evidence of one.
+
+Whether an EPC timer can be **written** directly, and honoured, is the one open question
+— see #296. Every test so far wrote the legacy timer and read the EPC table.
+
+#### One unverified assumption in the tier table above
+
+`STANDBY_Y` is mapped to the `sleep` tier (motor off, platters stopped) both here and in
+`segments.ts`. That is a deliberate call, but on some vendors Standby_Y is a
+reduced-RPM-not-stopped condition. Unverified against real hardware; if it is wrong we
+are counting spinning time as sleep in the headline stat.

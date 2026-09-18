@@ -82,6 +82,47 @@ If the chosen tool fails (auth error, timeout, etc.), **stop and ask the user wh
 
 Do not maintain separate task lists in memory files or markdown — GitHub issues are the source of truth.
 
+### Before you design on a subject, read what was closed on it
+
+An issue body is a proposal. A **closing comment is a finding**, and it is where the
+expensive lessons live — especially on issues closed `not_planned`, which is how a
+conclusion gets recorded when there is no PR to carry it.
+
+This is not hypothetical. #75 was closed `not_planned` with a summary stating that ATA
+defines no read command for the legacy standby timer, so the setting is permanently
+unverifiable from the drive. Six days later an epic opened with three issues designed
+around reading it back. It cost about a month, and the sentence that would have prevented
+it was already in the repo.
+
+So, before planning work on a subject: search **closed** issues on it too, and read their
+closing comments. `state:closed` results are not noise.
+
+### Issues drift from the code — check before you plan on one
+
+Work lands and the issue stays open. It is common enough that an audit of one epic found
+three of thirty in that state, two of which had been cited in planning that same session
+before anyone checked.
+
+Before treating an issue as work to do:
+
+- `git log --oneline --grep="#N"` and grep the tree for the symbols it proposes.
+- If it shipped, close it with a comment naming the commit and what actually landed —
+  especially where the implementation diverged from the description.
+- If it partly shipped, say which half, in a comment, before building on it.
+
+The reverse also applies: **when a PR completes an issue, close it.** `Closes #N` in the
+PR body does this automatically and is the cheapest way to keep the drift from starting.
+
+### When a prerequisite investigation grows a tool, stop
+
+Research tickets attract instruments. If the tooling proposed to run an experiment is
+larger than the experiment — a page, a registry, an export format, a new module, to
+execute what is a handful of commands by hand — the ratio is wrong and the investigation
+has become the project.
+
+Run it by hand, write down the result, and build the tool later if the result says a
+feature needs one. Scarce resources are hardware time and attention, not tooling.
+
 ### Long-running epics, and concurrent sessions
 
 Large bodies of work run across many sessions, often in parallel. **Derive status;
