@@ -2,7 +2,7 @@
 // ranked, explainable list of "who touched the drive", as an ordered chain of
 // pure, individually-testable stages:
 //
-//   normalize → enrich → group → score → selectPrimary
+//   normalize → enrich → scope → group → score → selectPrimary
 //
 // Each lives in its own file under ./stages and transforms one typed shape into
 // the next. runPipeline is the only place that knows the order, so inserting a
@@ -15,6 +15,7 @@ import type { IdentityFields } from '../../db/identities';
 
 import { normalize } from './stages/normalize';
 import { enrich } from './stages/enrich';
+import { scope } from './stages/scope';
 import { group } from './stages/group';
 import { score } from './stages/score';
 import { selectPrimary } from './stages/selectPrimary';
@@ -101,7 +102,8 @@ export type AttributionGroup = {
 export function runPipeline(events: ProbeEvent[], ctx: PipelineContext): WakeAttribution[] {
 	const normalized = normalize(events, ctx);
 	const enriched = enrich(normalized, ctx);
-	const grouped = group(enriched, ctx);
+	const scoped = scope(enriched, ctx);
+	const grouped = group(scoped, ctx);
 	const scored = score(grouped, ctx);
 	return selectPrimary(scored, ctx);
 }
