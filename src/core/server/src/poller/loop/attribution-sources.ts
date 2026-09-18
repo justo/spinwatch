@@ -41,16 +41,33 @@ export type SourceContext = {
 	health: AttributionHealth;
 };
 
+// Watch paths belonging to `pool`, per the probe's mountpoint → dataset table.
+// Falls back to every path when the table cannot place any of them, so a stale
+// table costs precision rather than the whole attribution.
+export function poolWatchPaths(
+	watchPaths: string[],
+	pool: string | null,
+	mountTable: Record<string, string>,
+): string[] {
+	if (!pool) return watchPaths;
+	const scoped = watchPaths.filter(p => {
+		const dataset = mountTable[p];
+		return dataset ? dataset.split('/')[0] === pool : false;
+	});
+	return scoped.length > 0 ? scoped : watchPaths;
+}
+
 export function fetchFileAttributions(
 	ctx: SourceContext,
 	watchPaths: string[],
 	opts: { highThresholdSeconds: number; mountTable: Record<string, string> },
 ): Promise<WakeAttribution[]> {
 	if (watchPaths.length === 0) return Promise.resolve([]);
+	const paths = poolWatchPaths(watchPaths, ctx.pool, opts.mountTable);
 	return fromSource(
 		'file',
 		'/events/query',
-		() => ctx.probe.eventsQuery(unixSeconds(ctx.wakeAt), ctx.windowSeconds, watchPaths, ctx.signal),
+		() => ctx.probe.eventsQuery(unixSeconds(ctx.wakeAt), ctx.windowSeconds, paths, ctx.signal),
 		events => buildAttributions(events, ctx.wakeAt, ctx.windowSeconds, ctx.pool, opts),
 		ctx,
 	);
