@@ -52,27 +52,38 @@ B and D are deferred.
 
 ### Host
 
-One Azure `D4as_v6` (4 vCPU / 16 GiB, AMD), nested virtualization, running one TrueNAS
-SCALE 25.10 guest. Azure because nested virt is a documented property of the size with
-no license flag, unlike GCP; AWS exposes VT-x only on bare metal.
+One Azure `D4as_v7` (4 vCPU / 16 GiB, AMD EPYC Turin), nested virtualization, running
+one TrueNAS SCALE 25.10 guest. Azure because nested virt is a documented property of the
+size with no license flag, unlike GCP; AWS exposes VT-x only on bare metal.
 
-`D4as_v6` over the Intel `D4s_v6` on price alone — both list nested virtualization as
-supported, and the AMD part is consistently the cheaper of the two. Fall back to
-`D4as_v5` where v6 is not yet offered in the chosen region; v6 availability is narrower
-than v5 and should be checked before committing to a region.
+`D4as_v7` over the Intel `D4s_v7` on price: both document nested virtualization as
+supported, and at eastus list prices the AMD part is $0.182/hr against $0.265/hr — 46%
+more for the Intel one, for no property this rig needs. It is also the same on-demand
+price as the previous-generation `D4as_v6` and slightly cheaper on spot, so there is no
+reason to stay a generation back.
 
-Deliberately the **non-`d`** variant. `Ddsv6`/`Dadsv6` add a local NVMe temp disk which
-looks attractive for holding qcow2 golden images, but it is ephemeral and wiped on
-deallocate — exactly the wrong property for the thing that must survive the VM being
-stopped. Golden images go on a managed data disk.
+The v7 series GA'd in May 2026, so regional availability is narrower than v6. Check the
+intended region first; `D4as_v6` is the drop-in fallback at identical on-demand cost.
 
-On-demand, deallocated when idle — not spot. Spot is around $0.038/hr against roughly
-$0.12–0.18/hr on demand, so it saves something like $8/month and buys eviction
-mid-session — a bad trade while the rig is new. Revisit once the workflow is boring.
+Deliberately the **non-`d`** variant. `Dadsv7` adds a local NVMe temp disk which looks
+attractive for holding qcow2 golden images, but it is ephemeral and wiped on deallocate —
+exactly the wrong property for the thing that must survive the VM being stopped. Golden
+images go on a managed data disk.
 
-Published hourly rates vary by region and by which price aggregator you read; treat the
-figures here as an order of magnitude and confirm against the Azure calculator for the
-region actually chosen.
+One host-image constraint that comes with v7: the series is **NVMe-only and Generation 2
+only**, and an OS image without NVMe support fails to boot. Ubuntu 24.04 satisfies both,
+and the TrueNAS guest is unaffected either way — it sees virtio from our own QEMU, not
+Azure's storage stack.
+
+On-demand, deallocated when idle — not spot, at least initially. Spot is $0.0353/hr
+against $0.182/hr on demand, so it is about 5× cheaper, but it buys eviction mid-session,
+which is a bad trade while the rig is new. Revisit once the workflow is boring; see the
+usage ceiling under *Cost*, which is what would force the question.
+
+Prices above are from the Azure retail price API for eastus, Linux, and will differ by
+region. Third-party aggregators disagree with the API by enough to matter — one quoted
+~$0.118/hr for a size the API prices at $0.182 — so the API is the source of truth
+here.
 
 Sizing sanity check: OpenZFS's own CI runs its test VMs at 4 vCPU / 12 GB.
 
@@ -185,10 +196,16 @@ Verified against the tree at `921286b`:
 
 | | |
 |---|---|
-| `D4as_v6` on-demand | ~$0.12–0.18/hr, region-dependent |
-| ~60 hrs/month | ~$7–11 |
+| `D4as_v7` on-demand (eastus, Linux) | $0.182/hr |
+| ~60 hrs/month | ~$10.90 |
 | 64 GB managed disk (persists while deallocated) | ~$5/month |
+| **All-in at 60 hrs** | **~$16/month** |
 | **Target** | **under $20/month while actively working** |
+
+That fits, but with less headroom than it first looks: the disk bills whether or not the
+VM runs, so the on-demand ceiling is roughly **82 hours a month** before the $20 target
+breaks. Past that the choice is spot (same hours for about $2 of compute, at the cost of
+eviction) or a higher budget. Worth knowing before the first month rather than after.
 
 Guardrails: `az vm auto-shutdown` (a daily stop-deallocate, which is what actually ends
 compute billing), plus a Cost Management budget alert on the resource group. The
