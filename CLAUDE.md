@@ -82,46 +82,19 @@ If the chosen tool fails (auth error, timeout, etc.), **stop and ask the user wh
 
 Do not maintain separate task lists in memory files or markdown — GitHub issues are the source of truth.
 
-### Before you design on a subject, read what was closed on it
+### Before planning on an issue
 
-An issue body is a proposal. A **closing comment is a finding**, and it is where the
-expensive lessons live — especially on issues closed `not_planned`, which is how a
-conclusion gets recorded when there is no PR to carry it.
-
-This is not hypothetical. #75 was closed `not_planned` with a summary stating that ATA
-defines no read command for the legacy standby timer, so the setting is permanently
-unverifiable from the drive. Six days later an epic opened with three issues designed
-around reading it back. It cost about a month, and the sentence that would have prevented
-it was already in the repo.
-
-So, before planning work on a subject: search **closed** issues on it too, and read their
-closing comments. `state:closed` results are not noise.
-
-### Issues drift from the code — check before you plan on one
-
-Work lands and the issue stays open. It is common enough that an audit of one epic found
-three of thirty in that state, two of which had been cited in planning that same session
-before anyone checked.
-
-Before treating an issue as work to do:
-
-- `git log --oneline --grep="#N"` and grep the tree for the symbols it proposes.
-- If it shipped, close it with a comment naming the commit and what actually landed —
-  especially where the implementation diverged from the description.
-- If it partly shipped, say which half, in a comment, before building on it.
-
-The reverse also applies: **when a PR completes an issue, close it.** `Closes #N` in the
-PR body does this automatically and is the cheapest way to keep the drift from starting.
-
-### When a prerequisite investigation grows a tool, stop
-
-Research tickets attract instruments. If the tooling proposed to run an experiment is
-larger than the experiment — a page, a registry, an export format, a new module, to
-execute what is a handful of commands by hand — the ratio is wrong and the investigation
-has become the project.
-
-Run it by hand, write down the result, and build the tool later if the result says a
-feature needs one. Scarce resources are hardware time and attention, not tooling.
+- **Read what was closed on the subject.** A closing comment is a finding — especially on
+  `not_planned` issues, where it is the only record. #75's closing comment held the
+  constraint that invalidated three issues opened six days later; it cost a month. Search
+  `state:closed` too.
+- **Check the issue against the tree.** Work lands and issues stay open — an audit of one
+  epic found three of thirty already shipped. `git log --grep="#N"` and grep for the
+  symbols it proposes, then close it naming the commit, or say in a comment which half
+  shipped. Conversely `Closes #N` in a PR body stops the drift starting.
+- **If an investigation's tooling outgrows its experiment, stop.** A page, a registry and
+  an export format to run six commands by hand is the wrong ratio. Run it by hand, record
+  the result, and build the tool only if the result demands one.
 
 ### Long-running epics, and concurrent sessions
 
@@ -189,11 +162,9 @@ first rule that matches.
    new branch is correct.
 
 Why rule 2 keeps happening: a cloud session treats the branch you selected as the
-*base to branch from*, not the branch to work on. It derives a branch name from
-the prompt, adds a random suffix, and checks it out before the first turn — so
-the wrong branch arrives looking like settled fact. `create_session`'s
-`outcome_branch` parameter suppresses that ("no session-derived suffix appended")
-when work should land on the selected branch directly.
+*base to branch from*, derives a name from the prompt and checks it out before the
+first turn — so the wrong branch arrives looking like settled fact.
+`create_session`'s `outcome_branch` suppresses that.
 
 `.claude/hooks/branch-notice.sh` prints the comparison at SessionStart. It is
 read-only — it never blocks a command, writes state, or changes git config, and
