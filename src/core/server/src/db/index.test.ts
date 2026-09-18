@@ -22,6 +22,61 @@ function diskIdFor(db: ReturnType<typeof openMemoryDb>, device: string): number 
 	).disk_id;
 }
 
+describe('insertWake platter I/O (#302)', () => {
+	const IO = {
+		reads: 0,
+		writes: 3,
+		sectors_read: 0,
+		sectors_written: 512,
+		io_ticks: 40,
+		reset: false,
+		from: 1_789_700_400,
+		to: 1_789_700_460,
+	};
+
+	function memberRow(db: ReturnType<typeof openMemoryDb>) {
+		return db.prepare('SELECT * FROM wake_event_disks').get() as Record<string, number | null>;
+	}
+
+	test('stores the delta and the bracket the probe actually used', () => {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		insertWake(db, { pool: 'tank', disks: [{ device: '/dev/sda', io: IO }] });
+
+		const row = memberRow(db);
+		expect(row.io_sampled).toBe(1);
+		expect(row.io_reset).toBe(0);
+		expect(row.io_writes).toBe(3);
+		expect(row.io_sectors_written).toBe(512);
+		expect(row.io_ticks).toBe(40);
+		expect(row.io_window_from).toBe(1_789_700_400);
+		expect(row.io_window_to).toBe(1_789_700_460);
+	});
+
+	test('separates a measured zero from no bracketing sample', () => {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		registerDisk(db, { device: '/dev/sdb', pool: 'tank' });
+
+		insertWake(db, { pool: 'tank', disks: [{ device: '/dev/sda', io: { ...IO, writes: 0, sectors_written: 0 } }] });
+		insertWake(db, { pool: 'tank', disks: [{ device: '/dev/sdb' }] });
+
+		const rows = db.prepare('SELECT io_sampled, io_writes FROM wake_event_disks ORDER BY wake_event_id').all() as {
+			io_sampled: number;
+			io_writes: number | null;
+		}[];
+		expect(rows[0]).toEqual({ io_sampled: 1, io_writes: 0 });
+		expect(rows[1]).toEqual({ io_sampled: 0, io_writes: null });
+	});
+
+	test('marks a counter that went backwards rather than storing its zero as data', () => {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		insertWake(db, { pool: 'tank', disks: [{ device: '/dev/sda', io: { ...IO, reset: true } }] });
+		expect(memberRow(db).io_reset).toBe(1);
+	});
+});
+
 describe('daemon_sessions helpers', () => {
 	test('startSession inserts an open session and returns its id', () => {
 		const db = openMemoryDb();

@@ -162,9 +162,22 @@ export function insertState(db: Database, device: string, rawState: string, tier
 	return diskId;
 }
 
-// A member drive of a wake event.
+// A member drive of a wake event. Absent `io` stores as io_sampled=0 — no
+// diskstats samples bracketed the wake, which is not a measured zero (#302).
 export type WakeMember = {
 	device: string;
+	io?: WakeDiskIo | null;
+};
+
+export type WakeDiskIo = {
+	reads: number;
+	writes: number;
+	sectors_read: number;
+	sectors_written: number;
+	io_ticks: number;
+	reset: boolean;
+	from: number;
+	to: number;
 };
 
 // One transaction. Drives on the same pool that woke together in the same poll
@@ -197,9 +210,27 @@ export function insertWake(
 			.run(wokenAt, payload.pool ?? '');
 		const wakeEventId = Number(result.lastInsertRowid);
 
-		const memberStmt = db.prepare('INSERT INTO wake_event_disks (wake_event_id, disk_id) VALUES (?, ?)');
+		const memberStmt = db.prepare(`
+      INSERT INTO wake_event_disks
+        (wake_event_id, disk_id, io_sampled, io_reset, io_reads, io_writes,
+         io_sectors_read, io_sectors_written, io_ticks, io_window_from, io_window_to)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
 		for (const m of resolved) {
-			memberStmt.run(wakeEventId, m.diskId);
+			const io = m.io ?? null;
+			memberStmt.run(
+				wakeEventId,
+				m.diskId,
+				io ? 1 : 0,
+				io?.reset ? 1 : 0,
+				io?.reads ?? null,
+				io?.writes ?? null,
+				io?.sectors_read ?? null,
+				io?.sectors_written ?? null,
+				io?.io_ticks ?? null,
+				io?.from ?? null,
+				io?.to ?? null,
+			);
 		}
 
 		if (payload.attributions && payload.attributions.length > 0) {
