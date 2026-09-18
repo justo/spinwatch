@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/attachments"
+	"github.com/justo/spinwatch/src/probe/internal/diskstats"
 	"github.com/justo/spinwatch/src/probe/internal/drives"
 	"github.com/justo/spinwatch/src/probe/internal/events"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
@@ -48,7 +49,9 @@ type Config struct {
 
 	ZFSActivity func(pool string, from, to time.Time) []zfs.Activity
 	TxgActivity func(pool string, from, to time.Time) []txg.Sample
-	Journal     func(from, to time.Time) ([]journal.Entry, error)
+	// DiskStats reports completed platter I/O per device in a window (#240).
+	DiskStats func(from, to time.Time) []diskstats.Window
+	Journal   func(from, to time.Time) ([]journal.Entry, error)
 
 	// Allowlist empty accepts any device discovered by Pools.
 	Allowlist []string
@@ -89,6 +92,7 @@ type Server struct {
 	validateCred  func(context.Context, platform.Config) platform.Verdict
 	zfsActivityFn func(pool string, from, to time.Time) []zfs.Activity
 	txgActivityFn func(pool string, from, to time.Time) []txg.Sample
+	diskStatsFn   func(from, to time.Time) []diskstats.Window
 	journalFn     func(from, to time.Time) ([]journal.Entry, error)
 	allowlist     map[string]bool
 	stateFn       drives.StateFn
@@ -131,6 +135,7 @@ func New(cfg Config) *Server {
 		mountTableFn:  cfg.MountTable,
 		zfsActivityFn: cfg.ZFSActivity,
 		txgActivityFn: cfg.TxgActivity,
+		diskStatsFn:   cfg.DiskStats,
 		journalFn:     cfg.Journal,
 		allowlist:     allowlist,
 		stateFn:       cfg.State,
@@ -201,6 +206,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /events/drain", s.gated(s.handleEventsDrain))
 	mux.HandleFunc("GET /zfs/activity", s.gated(s.handleZFSActivity))
 	mux.HandleFunc("GET /zfs/txgs", s.gated(s.handleZFSTxgs))
+	mux.HandleFunc("GET /diskstats/query", s.gated(s.handleDiskStats))
 	mux.HandleFunc("GET /journal/query", s.gated(s.handleJournal))
 	mux.HandleFunc("POST /sleep", s.gated(s.handleSleep))
 	mux.HandleFunc("POST /loglevel", s.handleLogLevel)
