@@ -82,6 +82,20 @@ If the chosen tool fails (auth error, timeout, etc.), **stop and ask the user wh
 
 Do not maintain separate task lists in memory files or markdown — GitHub issues are the source of truth.
 
+### Before planning on an issue
+
+- **Read what was closed on the subject.** A closing comment is a finding — especially on
+  `not_planned` issues, where it is the only record. #75's closing comment held the
+  constraint that invalidated three issues opened six days later; it cost a month. Search
+  `state:closed` too.
+- **Check the issue against the tree.** Work lands and issues stay open — an audit of one
+  epic found three of thirty already shipped. `git log --grep="#N"` and grep for the
+  symbols it proposes, then close it naming the commit, or say in a comment which half
+  shipped. Conversely `Closes #N` in a PR body stops the drift starting.
+- **If an investigation's tooling outgrows its experiment, stop.** A page, a registry and
+  an export format to run six commands by hand is the wrong ratio. Run it by hand, record
+  the result, and build the tool only if the result demands one.
+
 ### Long-running epics, and concurrent sessions
 
 Large bodies of work run across many sessions, often in parallel. **Derive status;
@@ -148,11 +162,9 @@ first rule that matches.
    new branch is correct.
 
 Why rule 2 keeps happening: a cloud session treats the branch you selected as the
-*base to branch from*, not the branch to work on. It derives a branch name from
-the prompt, adds a random suffix, and checks it out before the first turn — so
-the wrong branch arrives looking like settled fact. `create_session`'s
-`outcome_branch` parameter suppresses that ("no session-derived suffix appended")
-when work should land on the selected branch directly.
+*base to branch from*, derives a name from the prompt and checks it out before the
+first turn — so the wrong branch arrives looking like settled fact.
+`create_session`'s `outcome_branch` suppresses that.
 
 `.claude/hooks/branch-notice.sh` prints the comparison at SessionStart. It is
 read-only — it never blocks a command, writes state, or changes git config, and
