@@ -2,25 +2,15 @@ import { Database } from 'bun:sqlite';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
-// Ordered, idempotent migrations applied on boot. Each id is recorded in
-// `schema_migrations` once it runs, so it never runs twice.
+// Ordered, idempotent migrations applied on boot, each id recorded in
+// `schema_migrations` so it never runs twice.
 //
-// Migrations 1–31 were squashed into schema.sql once the single live instance
-// was rebuilt from empty, so the stepwise path had nothing left to upgrade.
-// That is a one-time move, not a habit: once this build is deployed, a schema
-// change has to be reachable from the shape already on disk.
-//
-// Rules for adding a migration:
-//   • Append a new entry with the next id — never edit, reorder, or remove a
-//     migration that has already shipped. Ids are claimed, never reused: two
-//     migrations sharing an id means the second is skipped forever on any DB
-//     that applied the first.
-//   • Make `up` idempotent. Guard ALTERs with hasColumn(), use
-//     CREATE … IF NOT EXISTS / INSERT OR IGNORE, and scope UPDATEs.
-//   • Give each index a distinct name. CREATE INDEX IF NOT EXISTS on a name
-//     that already exists is a silent no-op, whatever columns it names — that
-//     is how #78's index on wake_attributions(identity_id) was lost for 14
-//     migrations.
+// Migrations 1-31 are squashed into schema.sql; that was a one-time move, made
+// while the only live instance was being rebuilt from empty. Append new ones
+// here — never edit or reuse a shipped id, and guard every `up` so it is
+// idempotent. Index names must be distinct: CREATE INDEX IF NOT EXISTS on an
+// existing name is a silent no-op whatever columns it names, which is how
+// #78's index on wake_attributions(identity_id) was lost.
 
 export type Migration = {
 	id: number;

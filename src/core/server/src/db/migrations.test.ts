@@ -66,9 +66,8 @@ describe('runMigrations', () => {
 	});
 });
 
-// schema.sql is now the whole schema rather than a frozen baseline, so nothing
-// downstream would fail loudly if an edit dropped a table or an index — the
-// query using it just starts erroring at runtime. These pin the inventory.
+// An edit that drops a table or index from schema.sql fails nowhere until a
+// query hits it at runtime. These pin the inventory.
 describe('the consolidated baseline', () => {
 	test('creates every table the app reads', () => {
 		expect(objects(openMemoryDb(), 'table')).toEqual([
@@ -100,8 +99,8 @@ describe('the consolidated baseline', () => {
 	});
 
 	test('creates every index', () => {
-		// idx_wake_attributions_identity_id was intended by #78 and lost to a name
-		// collision with #15's index until the squash; it is here deliberately.
+		// idx_wake_attributions_identity_id: intended by #78, lost to a name
+		// collision with #15's, restored by the squash.
 		expect(objects(openMemoryDb(), 'index')).toEqual([
 			'idx_alerts_active',
 			'idx_api_keys_hash',
@@ -151,8 +150,7 @@ describe('the consolidated baseline', () => {
 	});
 
 	test('the seed never overwrites a value already set', () => {
-		// The INSERT OR IGNORE matters on any DB that reaches the baseline with a
-		// config table already populated — a restored backup, or a re-run.
+		// Matters on any DB reaching the baseline with config already populated.
 		const db = new Database(':memory:');
 		db.exec('PRAGMA foreign_keys = ON');
 		db.exec(
@@ -188,8 +186,8 @@ describe('the consolidated baseline', () => {
 		}
 	});
 
+	// Removed by #23: SpinWatch monitors sleep/wake, not drive health.
 	test('SMART recording left no trace', () => {
-		// Removed by #23: SpinWatch monitors sleep/wake, not drive health.
 		const db = openMemoryDb();
 		expect(hasColumn(db, 'wake_events', 'power_on_hours')).toBe(false);
 		expect(hasColumn(db, 'wake_event_disks', 'power_on_hours')).toBe(false);

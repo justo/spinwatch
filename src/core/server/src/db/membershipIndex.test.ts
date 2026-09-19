@@ -1,10 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { openMemoryDb } from './index';
 
-// The invariant #60 added: the schema enforced one open membership per *disk*
-// but not per *device*, so a new drive taking over a departed one's /dev/sdX
-// left two open rows on that path and getDiskIdByDevice picked between them
-// with .get(). The index turns a silent mis-attribution into a loud write.
+// #60: without this, a new drive on a departed one's path left two open rows
+// and getDiskIdByDevice chose between them with .get().
 describe('one open pool membership per device', () => {
 	test('refuses a second open membership on the same device', () => {
 		const db = openMemoryDb();
