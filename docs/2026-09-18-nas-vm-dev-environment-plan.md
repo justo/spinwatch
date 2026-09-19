@@ -55,44 +55,43 @@ B and D are deferred.
 One GCP `n4-standard-4` (4 vCPU / 16 GiB), nested virtualization, running one TrueNAS
 SCALE 25.10 guest.
 
-**All three major clouds now offer nested virtualization on ordinary VMs.** Checked
-2026-09-19:
+| | |
+|---|---|
+| Instance | `n4-standard-4`, 4 vCPU / 16 GiB |
+| Nested virtualization | `--enable-nested-virtualization` at create |
+| Boot disk | 64 GB Hyperdisk Balanced |
+| Guest | one TrueNAS SCALE 25.10 VM, 8 GiB |
+| Billing mode | on-demand, stopped when idle |
 
-| | 4 vCPU / 16 GiB | On-demand | Spot | How it is enabled |
-|---|---|---|---|---|
-| **GCP** | `n4-standard-4` | **$0.1814** | **$0.0703** | `--enable-nested-virtualization` at create |
-| AWS | `m7i.xlarge` | $0.202 | $0.091 | `NestedVirtualization` CPU option at launch |
-| Azure | `D4as_v7` | $0.182 | $0.0353 | a property of the size; nothing to turn on |
+The size is chosen for comfort rather than as a floor: an 8 GiB guest plus host overhead
+rounds up to 16 GiB, and 4 vCPU leaves room for the ~10% that nested virtualization
+costs. A 2 vCPU / 8 GiB instance would probably work and would halve compute; it is worth
+measuring once the rig is boring, and a bad idea during bring-up, when resource
+starvation and real failures look alike.
 
-GCP is the pick. It is cheapest or near-cheapest on every recurring line — compute, spot,
-disk and snapshots — and enablement is one create-time flag. Azure leads on spot alone
-and on nothing else; AWS is ~11% above GCP on demand.
-
-The table is close enough that it is not really what decides it. GCP and AWS are both
-already in use at the company and the operational familiarity transfers; Azure is not.
-
-The lock-in that follows is shallow by design. What is provider-specific here is instance
-creation, disk lifecycle and the access path. The rig itself — libvirt, the qcow2 golden
-images, the topology, the deploy paths — is ordinary Linux and moves unchanged. Switching
-to AWS later is a day of scripting, not a redesign.
+Instance size is a per-session choice, not a standing one. Everything persistent lives on
+the disk, so a session needing two guests, or a second concurrent rig, is a different
+instance size or a second instance at create time. Nothing here forecloses that.
 
 Machine family constraint: GCP's nested virtualization excludes E2, memory-optimized, Arm,
 and every AMD family except N4D, so the choice is an Intel family and N4 is the natural
-4 vCPU / 16 GiB fit. For reference, AWS supports it on C7i/M7i/R7i and C8i/M8i/R8i but not
-on Graviton, and restricts the L1 hypervisor to KVM or Hyper-V.
+4 vCPU / 16 GiB fit.
 
 Golden images live on the persistent boot disk, never on Local SSD. Local SSD is wiped
 when the instance stops, which is exactly the wrong property for the thing that has to
 survive the instance being stopped.
 
-On-demand, stopped when idle — not spot, at least initially. Spot is $0.0703/hr against
-$0.1814/hr, so roughly 2.6× cheaper, but it buys eviction mid-session, which is a bad
-trade while the rig is new. Revisit once the workflow is boring; the usage ceiling under
-*Cost* is what would force the question.
+Nothing above the provisioning layer is tied to the provider. Instance creation, disk
+lifecycle and the access path are; libvirt, the qcow2 golden images, the topology and both
+deploy paths are ordinary Linux and would move unchanged.
 
-Figures here come from published pricing rather than a billing API, and two sources
-disagreed on GCP disk rates by ~40%. Confirm in the console before the first month closes
-— the ranking is safe, the totals may move a dollar or two.
+On-demand rather than spot, at least initially. Spot is $0.0703/hr against $0.1814/hr,
+roughly 2.6× cheaper, but it buys eviction mid-session — a bad trade while the rig is new.
+Revisit once the workflow is boring; the usage ceiling under *Cost* is what would force
+the question.
+
+Prices here come from published pricing rather than a billing API, and two sources
+disagreed on GCP disk rates by ~40%. Confirm in the console before the first month closes.
 
 ### Guest storage
 
@@ -147,8 +146,7 @@ port 22 is currently blocked and the proxy reports `gitSshRewrite: true`, which
 suggests the path is built for TLS specifically. Mitigation if it does not work: run
 sshd on 443. This costs nothing and can simply be the default, which is what this plan
 assumes. IAP TCP forwarding is the second fallback — it tunnels over HTTPS and needs no
-inbound port at all — and is now native to the chosen provider rather than a reason to
-choose one.
+inbound port at all.
 
 ## Deliberately excluded from Phase 1
 
