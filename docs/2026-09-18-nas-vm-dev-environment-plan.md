@@ -53,8 +53,27 @@ B and D are deferred.
 ### Host
 
 One Azure `D4as_v7` (4 vCPU / 16 GiB, AMD EPYC Turin), nested virtualization, running
-one TrueNAS SCALE 25.10 guest. Azure because nested virt is a documented property of the
-size with no license flag, unlike GCP; AWS exposes VT-x only on bare metal.
+one TrueNAS SCALE 25.10 guest.
+
+**All three major clouds now offer nested virtualization on ordinary VMs.** Checked
+2026-09-19:
+
+| | 4 vCPU / 16 GiB | On-demand | Spot | How it is enabled |
+|---|---|---|---|---|
+| **Azure** | `D4as_v7` | **$0.182** | **$0.0353** | a property of the size; nothing to turn on |
+| GCP | `n4-standard-4` | $0.181 | $0.0703 | `--enable-nested-virtualization` at create |
+| AWS | `m8i.xlarge` | $0.2117 | $0.096 | C8i/M8i/R8i only, all commercial regions |
+
+Azure and GCP are within half a percent on demand, and AWS is ~16% above both. The
+separation is on **spot**, where Azure is half GCP's price and under 40% of AWS's — and
+spot is the likely second move here, because the usage ceiling under *Cost* is what
+breaks the budget first. That is the whole of the case for Azure; it is a narrow win
+over GCP, not a structural one, and if there is an existing account or free credits on
+another cloud that consideration should outrank this table.
+
+Constraints worth knowing on the other two: GCP excludes E2, memory-optimized, Arm, and
+AMD machine types except N4D, so the choice there is an Intel family. AWS does not
+support this on Graviton, and restricts L1 to KVM or Hyper-V.
 
 `D4as_v7` over the Intel `D4s_v7` on price: both document nested virtualization as
 supported, and at eastus list prices the AMD part is $0.182/hr against $0.265/hr — 46%
