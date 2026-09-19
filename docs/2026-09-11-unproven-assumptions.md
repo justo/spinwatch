@@ -2,6 +2,10 @@
 
 Date: 2026-09-11. The sweep #272 asked for.
 
+Date of the sweep: 2026-09-11. Corrections since are dated inline and in
+*What has changed since the sweep* at the end; the ranking and the inventory are
+as they were found.
+
 The bar is a claim about **external reality that cannot be checked from inside
 this repo**, whose being wrong would change behaviour. Internal invariants a unit
 test already proves are out of scope, and so is anything about our own code.
@@ -13,7 +17,7 @@ it never produces a bug report. Every row is marked in the code with
 
 ## The shape of the problem
 
-The probe's entire contract with the host is nine surfaces:
+The probe's entire contract with the host is ten surfaces:
 
 | Surface | Read by | Capture |
 |---|---|---|
@@ -24,10 +28,17 @@ The probe's entire contract with the host is nine surfaces:
 | `journalctl --output json` | `internal/journal/journal.go` | owed |
 | `openSeaChest_PowerControl --showEPCSettings` | `internal/drives/epc.go` | **have one** (#270) |
 | sysfs, `/proc`, the txgs kstat | `sgmap.go`, `attribution/proc.go`, `txg/kstat.go` | owed |
+| `/proc/diskstats` | `internal/diskstats/diskstats.go` | owed, unmarked — see below |
 | TrueNAS middleware JSON-RPC | `internal/platform/` | owed |
 | `zpool events -v` | `src/core/server/src/capture/zevents.ts` | owed |
 
-One of nine is evidence. The other eight stay string literals in their own tests
+`/proc/diskstats` (#301) landed after this sweep and is the one row that carries
+no `UNVALIDATED` marker: its field offsets are documented kernel ABI, and
+`parseDiskstats` reads them off a length check rather than an exact field count,
+so a kernel adding columns cannot break it. A capture is still wanted — it is
+the only sensor that watches the platter — but it is not a guess.
+
+One of ten is evidence. The other eight stay string literals in their own tests
 — visibly guesses — until a sample lands. Writing plausible fixtures for them
 would close the gap on paper and leave it exactly where it was: a reconstruction
 proves the parser agrees with whoever wrote it, which is the thing #270 found
@@ -69,7 +80,8 @@ to the standby timeline state) is the same family of question.
 `parseVdevs` identifies a leaf by its name being an absolute path, which `-LP`
 guarantees for a device that is present. No captured config block exists for a
 degraded, resilvering, raidz or spare-in-use pool — the shapes that matter are
-exactly the ones never seen.
+exactly the ones never seen. (Partly answered since; see *What has changed since
+the sweep*.)
 
 An unmatched row yields no vdev, which downstream reads as "no opinion about this
 drive" rather than as a parse failure. The pool's own `state:` line still reports
@@ -187,6 +199,30 @@ the wake has no cause.
 
 All five predate this sweep, already carry `needs:live-validation`, and are the
 same shape as everything above.
+
+## What has changed since the sweep
+
+**2026-09-19 — a second capture source exists.** The VM rig (#271) is a TrueNAS
+guest over sparse files. It answers *shape* questions for free and on demand —
+no wake column, and degraded or resilvering states inducible with `zpool
+offline` rather than waited for — and it answers no *value* question at all,
+because there is no platter under it. Rows 1 (smartctl's vocabulary), the
+sg-handle half of 6, and 10 (timings) stay owed by the array. Everything else on
+this list can start on the rig. `docs/CAPTURE-REQUESTS.md` marks the split per
+request.
+
+That does not weaken the fixture rule, it sharpens it: a rig fixture is a real
+capture of a real shape, and a value read off it — a serial, a model, a rotation
+rate — is not evidence of anything. `disk.query` on the rig returns a
+structurally correct envelope whose `serial` is `""` and whose `model` is null.
+The envelope is worth pinning. Nothing inside it is.
+
+**Row 2 is partly answered.** A live config block carrying raidz2, a mirrored
+`log`, a `cache` and an `AVAIL` spare has been read, so the section headers and
+leaf layout are no longer inferred. `INUSE`, degraded and resilvering are not,
+and the same reading raised a question the sweep did not: `parseVdevs` has no
+notion of which section a row sits under, so a `cache` device's leaf line is
+indistinguishable from a data member's. Trace that before deriving the fixture.
 
 ## How a row closes
 

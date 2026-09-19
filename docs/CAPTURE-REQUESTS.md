@@ -11,6 +11,27 @@ marker. `scripts/check-validation-markers.sh` fails the build on a marker whose
 issue has no section here, so the two cannot drift — see the *Unproven
 assumptions* section of the root `CLAUDE.md`.
 
+## Two places a capture can come from
+
+A capture is either **from the array** — the real NAS, real platters — or **from
+the VM rig** (#271), a TrueNAS guest with sparse-file-backed disks and no
+hardware under them. They answer different questions and are not
+interchangeable:
+
+| | The array | The rig |
+|---|---|---|
+| Output *shapes* — section headers, column layout, JSON keys, wording | yes | **yes** |
+| Output *values* — power states, serials, temperatures, timings | yes | **no** |
+| Costs a drive spin-up | sometimes — see the wake column | never |
+| Degraded / resilvering / spare-in-use states | only when one happens | **inducible on demand** |
+
+The rig makes the whole wake column moot for anything captured there, and turns
+the two hardest rows — a degraded config block and a resilvering one — from
+"wait for a failure" into `zpool offline`. What it cannot do is stand in for a
+drive: every row whose answer is a *value* a platter reports stays owed by the
+array. A fixture derived from the rig must pin structure and never values, and
+its README says which source it came from.
+
 **Read this first:**
 
 - **Send raw output.** Do not scrub it before sending. Column widths and field
@@ -18,10 +39,11 @@ assumptions* section of the root `CLAUDE.md`.
   table can destroy the thing under test and hand back mangled evidence.
   Sanitisation happens one step later, by hand, when the fixture is derived — see
   `src/probe/test/hostsim/testdata/README.md`. The raw sample is never committed.
-- **Check the wake column.** This is a disk-sleep monitor; a capture that spins
-  the array up manufactures the very event the app exists to explain, and
-  poisons whatever the timeline was showing. The two that wake drives are worth
-  running deliberately, once, at a moment when the drives are already awake.
+- **Check the wake column** — on the array only. This is a disk-sleep monitor; a
+  capture that spins the array up manufactures the very event the app exists to
+  explain, and poisons whatever the timeline was showing. The two that wake
+  drives are worth running deliberately, once, at a moment when the drives are
+  already awake — or on the rig, where nothing spins.
 - **Everything here is read-only.** Nothing below changes a setting, and nothing
   needs a write-scoped API key.
 
@@ -31,6 +53,7 @@ The signal the whole app is built on.
 
 | | |
 |---|---|
+| Source | **The array only** — every answer here is a value a platter reports |
 | Wakes drives | **No** — `-n standby` answers from cached registers, which is the point |
 | Run as | root |
 
@@ -65,6 +88,7 @@ best-behaved one on the dashboard.
 
 | | |
 |---|---|
+| Source | Either — this is pure shape, and the rig can induce the states the array never shows |
 | Wakes drives | **No** — kernel state, no device IO |
 | Run as | root |
 
@@ -78,29 +102,49 @@ the shapes that matter and the ones never seen — a healthy pool exercises almo
 none of the parser. If a scrub is scheduled, catching it mid-run is the whole
 capture.
 
-If a spare is ever attached, one capture with `AVAIL` and `INUSE` rows present
-settles the last branch.
+**Partly answered.** A rig pool carrying raidz2 data, a mirrored `log`, a
+`cache` and a spare has been read, which settles the config-block layout that
+was previously inferred: the section headers, the leaf rows under each, and a
+spare's `AVAIL` row. Three things it did *not* settle, and they are now the
+whole of this request:
+
+- **`INUSE`.** Only the idle `AVAIL` spelling was seen. `parseVdevs` skips both,
+  so a spare going `INUSE` is still invisible to core.
+- **Degraded and resilvering.** Inducible on the rig with `zpool offline` — do
+  that before deriving the fixture, or it pins the one shape the parser already
+  handles.
+- **Whether `parseVdevs` should be reading these sections at all.** It has no
+  notion of which section a row sits under, and a `cache` device's leaf line is
+  indistinguishable from a data member's. Trace what core does with that before
+  writing the fixture; it may be a finding rather than a fixture.
 
 ## 3. blkid — #277
 
 | | |
 |---|---|
-| Wakes drives | **YES — raw-probes every block device** |
+| Source | Either — free on the rig, which is where this one should be run |
+| Wakes drives | **YES — raw-probes every block device** (on the array; the rig has no platters) |
 | Run as | root |
 
 ```sh
 blkid -o export
 ```
 
-One run, once, while the array is already awake. This is why the probe only runs
-it at startup. Wanted: the full output including the non-ZFS devices — the EFI
-partition, swap, the boot pool — because the parser has to *ignore* those and
-nothing has ever proven it does.
+One run on the rig, where it costs nothing; on the array, once, while it is
+already awake. This is why the probe only runs it at startup. Wanted: the full
+output including the non-ZFS devices — the EFI partition, swap, the boot pool —
+because the parser has to *ignore* those and nothing has ever proven it does.
+
+Worth knowing before spending array time on it: `parseBlkidOutput` is on #241's
+delete list, replaced by `disk.query` once #231 lands. It is not dead yet —
+`PARTUUID` aliasing was added to it in #287 — but this is a capture to take for
+free on the rig rather than to schedule a wake for.
 
 ## 4. zfs mount — #277, #281
 
 | | |
 |---|---|
+| Source | Either — the key names are shape; whether `/mnt/.ix-apps` is *populated* is not |
 | Wakes drives | **No** — reads `/proc/self/mounts` |
 | Run as | root |
 
@@ -117,11 +161,12 @@ error. The capture also settles #281 in one shot — whether `/mnt/.ix-apps` and
 
 | | |
 |---|---|
+| Source | **The array only** — the rig has no drive that ever parks, so it has no wake to span |
 | Wakes drives | **No** — but the journal itself lives on the boot pool |
 | Run as | root |
 
 ```sh
-journalctl --since "2026-09-11 03:00:00" --until "2026-09-11 03:10:00" \
+journalctl --since "<wake> - 5min" --until "<wake> + 5min" \
   --output json --no-pager
 ```
 
@@ -139,6 +184,7 @@ silently misses.
 
 | | |
 |---|---|
+| Source | Mixed — the sg-handle layout is the HBA's, so that row is the array's; the rest is either |
 | Wakes drives | **No** |
 | Run as | root |
 
@@ -147,11 +193,17 @@ ls -l /sys/block/sda/device/scsi_generic/       # each monitored drive
 cat /proc/spl/kstat/zfs/<pool>/txgs | head -40
 cat /proc/self/mountinfo
 cat /proc/<pid>/cgroup                          # a TrueNAS app, and a middlewared child
+cat /proc/diskstats
 ```
 
 The sg-handle path is the one with teeth: `errNoSGHandle` is a **permanent**
 verdict, so if this array's HBA presents a different layout, EPC is retired for
 that drive until the probe restarts.
+
+`/proc/diskstats` carries no marker: the field offsets are documented kernel ABI
+and `parseDiskstats` takes them off a length check, so an added column cannot
+break it (#301). One line of real output is still worth having, since it is the
+only sensor that watches the platter.
 
 The `txgs` head is enough to settle the column header. A second capture a few
 seconds later would also show how deep the ring is, which is what says whether
@@ -161,6 +213,7 @@ the 5s poll can miss a flush (#284).
 
 | | |
 |---|---|
+| Source | Either — the rig runs a real `middlewared`, so every envelope here is real |
 | Wakes drives | **No** |
 | Run as | the `READONLY_ADMIN` key the probe uses |
 
@@ -182,6 +235,7 @@ Two trains matter (25.10 and 26.0) but one is enough to start.
 
 | | |
 |---|---|
+| Source | Either, except `openSeaChest`, which is not installed on the rig |
 | Wakes drives | **No** |
 | Run as | root |
 
@@ -201,6 +255,7 @@ classifier — so the test proves only that the two agree with each other.
 
 | | |
 |---|---|
+| Source | Either — and on the rig the interesting lines can be induced rather than waited for |
 | Wakes drives | **No** — kernel ring |
 | Run as | root |
 
@@ -210,10 +265,12 @@ zpool events -v | head -200
 
 ## 10. Timings — #284
 
-Not a capture, a measurement. Whenever any of the above is run, `time` it. Every
-timeout, poll interval and backoff in the probe was reasoned about and none was
-measured; `blkid` across a full array and `openSeaChest --showEPCSettings` are
-the two whose real cost matters most.
+Not a capture, a measurement, and **the array's alone** — a sparse file answers
+in microseconds, so a rig timing is not a slow answer's floor, it is noise.
+Whenever any of the above is run there, `time` it. Every timeout, poll interval
+and backoff in the probe was reasoned about and none was measured; `blkid`
+across a full array and `openSeaChest --showEPCSettings` are the two whose real
+cost matters most.
 
 ---
 
@@ -222,7 +279,8 @@ the two whose real cost matters most.
 1. Raw output is read and discarded — not committed, not written to the tree.
 2. A fixture is derived from it by hand, identifiers replaced, into
    `src/probe/test/hostsim/testdata/<tool>/`, with a README recording what it was
-   captured from.
+   captured from — **including which of the two sources**, since a rig fixture
+   pins shape and may pin no value.
 3. `hostsim` replays it instead of echoing an invented shape, and the parser
    tests read the same file.
 4. The `UNVALIDATED(#N)` marker comes out and the issue closes.
