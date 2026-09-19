@@ -1,11 +1,6 @@
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
 import { probeIsRecording } from './probeUnreachable';
-
-// How stale a disk's last_seen_at may go before it counts as vanished: several
-// poll intervals, floored well above probe_unreachable's grace so a brief probe
-// blip resolves as "probe was down", never as "your drive is gone".
-const MISSED_INTERVALS = 5;
-const MIN_GRACE_SECONDS = 150;
+import { absenceCutoff } from '../../../presence';
 
 // Raises when a disk with an open pool membership stops appearing in the
 // probe's /drives report — a dead drive, a pulled cable, a vanished device
@@ -28,8 +23,7 @@ export const driveVanishedRule: AlertRule = {
 	evaluate(ctx: AlertContext): RuleDraft[] {
 		if (!probeIsRecording(ctx)) return [];
 
-		const interval = intOr(ctx.config.poll_interval_seconds, 30);
-		const cutoff = ctx.now - Math.max(MISSED_INTERVALS * interval, MIN_GRACE_SECONDS);
+		const cutoff = absenceCutoff(intOr(ctx.config.poll_interval_seconds, 30), ctx.now);
 
 		const rows = ctx.db
 			.prepare(`

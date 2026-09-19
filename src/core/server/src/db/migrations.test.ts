@@ -31,6 +31,15 @@ describe('runMigrations', () => {
 		expect(cfg).toBeNull();
 	});
 
+	test('carries platter I/O columns on wake_event_disks (#302)', () => {
+		const db = openMemoryDb();
+		for (const col of ['io_sampled', 'io_reset', 'io_reads', 'io_writes', 'io_sectors_read', 'io_sectors_written']) {
+			expect(hasColumn(db, 'wake_event_disks', col)).toBe(true);
+		}
+		expect(hasColumn(db, 'wake_event_disks', 'io_window_from')).toBe(true);
+		expect(hasColumn(db, 'wake_event_disks', 'io_window_to')).toBe(true);
+	});
+
 	test('creates the daemon_sessions coverage table', () => {
 		const db = openMemoryDb();
 		for (const col of ['id', 'started_at', 'last_seen_at', 'ended_at']) {

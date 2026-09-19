@@ -86,12 +86,12 @@ func foldLabel(s string) string {
 
 // One table row: the label, then the Current Timer with its `*` enabled marker.
 // The remaining columns (Default, Saved, Recovery) are deliberately not read —
-// Current is what the drive is actually doing, and #226 compares that.
+// Current is the only one describing the drive's live configuration.
 var epcRow = regexp.MustCompile(`^(Idle A|Idle B|Idle C|Standby Y|Standby Z)\s+(\*?)(\d+)\b`)
 
 // openSeaChest states the scale once, above the table, and prints bare numbers
-// in it: "All times are in 100 milliseconds". Guessing this is the wrong-value
-// failure #226 cannot tolerate, so a table with no scale line is refused.
+// in it: "All times are in 100 milliseconds". A guessed scale would be shown to
+// an operator as a fact about their drive, so a table with no scale line is refused.
 var epcScaleLine = regexp.MustCompile(`(?i)All times are in\s+(?:(\d+)\s*)?(milli|micro)?seconds`)
 
 var epcTableHeader = regexp.MustCompile(`^Name\s+Current Timer`)

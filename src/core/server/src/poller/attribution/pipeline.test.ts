@@ -78,7 +78,7 @@ describe('buildAttributions (golden)', () => {
 				// recognition rather than left unset.
 				enrichment_source: 'knowledge',
 				dataset: null,
-				is_primary: false, // jellyfin touched the drive earlier
+				is_primary: true, // last event 1s before the wake — the proximate cause
 			},
 			{
 				process_name: 'jellyfin',
@@ -95,7 +95,7 @@ describe('buildAttributions (golden)', () => {
 				raw_process_name: 'jellyfin',
 				enrichment_source: null,
 				dataset: null,
-				is_primary: true, // earliest first_event_at among non-low
+				is_primary: false, // touched the drive 20s out; it stayed asleep through that
 			},
 		]);
 		expect(attrs[0]!.score!).toBeGreaterThan(attrs[1]!.score!); // smbd nearer the wake + wrote

@@ -15,7 +15,7 @@ import { StateTracker, isSleep, type Transition } from '../state-machine';
 import { isUnreadable } from '@spinwatch/shared';
 import { selectPrimary } from '../attribution';
 import { startSampler, readContinuousConfig, type SamplerHandle } from '../sampler';
-import { applyVdevState, vdevReadingsByDisk } from '../vdevState';
+import { applyVdevState, openPoolMembers, vdevReadingsByDisk } from '../vdevState';
 import { recordMaintenance, closeDanglingMaintenance } from '../maintenance';
 import { runAlertRules } from '../alerts/engine';
 import { createAttributionHealth } from '../attribution-health';
@@ -51,6 +51,7 @@ import {
 	fetchJournalAttributions,
 	type SourceContext,
 } from './attribution-sources';
+import { classifyPlatter, fetchWakeDiskIo, kernelName, type WakeDiskIo } from './disk-io';
 import {
 	defaultLogger,
 	errString,
@@ -321,7 +322,10 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			// trouble, and a pool rebuilding after a fault reads ONLINE — so without
 			// this the one moment a drive is provably failing is the moment the UI
 			// looks healthiest.
-			applyVdevState(db, vdevReadingsByDisk(pools));
+			// Matched against the open memberships rather than by path alone: a
+			// member zpool names by partition UUID resolves to no device path,
+			// and before #287 that left the failed drive reading ONLINE.
+			applyVdevState(db, vdevReadingsByDisk(pools, openPoolMembers(db)));
 
 			// ZFS maintenance as spans (#210). Sampled here rather than in the
 			// continuous sampler, which is gated behind continuous_attribution_enabled
@@ -550,6 +554,17 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const handleWakes = async (members: WakeMember[], now: Date, cfg: Config) => {
 		const at = unixSeconds(now);
 
+		// Once for the tick: diskstats has no notion of a pool, so every group
+		// reads the same answer.
+		const diskIo = await fetchWakeDiskIo({
+			probe,
+			wakeAt: now,
+			windowSeconds: cfg.attributionWindowSeconds,
+			signal: ac.signal,
+			log,
+		});
+		const ioFor = (device: string): WakeDiskIo | null => diskIo.get(kernelName(device)) ?? null;
+
 		const groups = new Map<string, WakeMember[]>();
 		for (const member of members) {
 			const key = poolKeyOf(member.pool, member.device);
@@ -568,7 +583,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				const result = insertWake(db, {
 					pool,
 					woken_at: at,
-					disks: group.map(m => ({ device: m.device })),
+					disks: group.map(m => ({ device: m.device, io: ioFor(m.device) })),
 					attributions: attrs,
 				});
 				wokenAt = result.wokenAt;
@@ -578,7 +593,12 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				continue;
 			}
 
-			log.info('drive woke', { devices: group.map(m => m.device), attributions: attrs.length });
+			// `platter: idle` recurring on a 5-minute cadence is #229's signature.
+			log.info('drive woke', {
+				devices: group.map(m => m.device),
+				attributions: attrs.length,
+				platter: classifyPlatter(group.map(m => ioFor(m.device))),
+			});
 			stream.emit('wake', wakeStreamPayload(wakeEventId, pool, wokenAt, labelledMembers(group), attrs));
 		}
 	};
@@ -609,7 +629,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			fetchTxgAttributions(ctx),
 			fetchJournalAttributions(ctx),
 		]);
-		return selectPrimary([...fileAttrs, ...zfsAttrs, ...txgAttrs, ...journalAttrs]);
+		return selectPrimary([...fileAttrs, ...zfsAttrs, ...txgAttrs, ...journalAttrs], { wakeAt: now });
 	};
 
 	const labelledMembers = (group: WakeMember[]) => {

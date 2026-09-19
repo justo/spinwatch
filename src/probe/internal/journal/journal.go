@@ -27,11 +27,12 @@ import (
 // the #51 provenance stages rank this evidence against fanotify and txg signals
 // rather than trusting it blindly. (trim is intentionally absent: ZFS TRIM is an
 // SSD operation and is never issued against the rotational drives we watch.)
+// cron/midclt is the 25.04+ SMART-test shape (#228); `\b` excludes "Micron".
 //
-// UNVALIDATED(#278): written from the daemon names we expected TrueNAS to run,
-// never checked against a journal spanning a real wake. Too narrow costs the
-// only evidence a non-file wake leaves.
-var daemonRe = regexp.MustCompile(`(?i)middlewared|zettarepl|smartd|smbd|zed|zfs|zpool|scrub|resilver|replication`)
+// UNVALIDATED(#278): the rest of the list is the daemon names we expected
+// TrueNAS to run, never checked against a journal spanning a real wake. Too
+// narrow costs the only evidence a non-file wake leaves.
+var daemonRe = regexp.MustCompile(`(?i)middlewared|zettarepl|smartd|smbd|zed|zfs|zpool|scrub|resilver|replication|\bcron|midclt`)
 
 // Entry is one journal record selected by the daemon filter.
 type Entry struct {

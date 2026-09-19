@@ -1,6 +1,7 @@
 package zfs
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -20,9 +21,15 @@ type Vdev struct {
 	Read  uint64 `json:"read"`
 	Write uint64 `json:"write"`
 	Cksum uint64 `json:"cksum"`
-	// Note is the free text zpool appends after the counters ("too many
-	// errors", "corrupted data").
+	// Note is the state annotation zpool appends after the counters ("too many
+	// errors", "cannot open", "(resilvering)") — why this vdev is in the state
+	// it is in.
 	Note string `json:"note,omitempty"`
+	// Trim is `zpool status -t`'s trim column ("untrimmed", "trim
+	// unsupported"), split out of the same trailing text because it says
+	// nothing about vdev health and read as a Note it explained failures it
+	// had no bearing on (#288).
+	Trim string `json:"trim,omitempty"`
 }
 
 // PoolStatus is everything GET /pools reports for one pool. Health alone was
@@ -174,12 +181,34 @@ func parseVdevs(status string) []Vdev {
 			vdev.Write = parseCount(fields[3])
 			vdev.Cksum = parseCount(fields[4])
 			if len(fields) > 5 {
-				vdev.Note = strings.Join(fields[5:], " ")
+				vdev.Note, vdev.Trim = splitTrimAnnotation(strings.Join(fields[5:], " "))
 			}
 		}
 		vdevs = append(vdevs, vdev)
 	}
 	return vdevs
+}
+
+// Any parenthesised group mentioning trim: "(untrimmed)", "(trim
+// unsupported)", "(trimming)", "(73% trimmed, started at ...)". Matching the
+// word rather than the fixed set keeps an unfamiliar wording out of Note,
+// which is the direction worth being wrong in.
+var trimAnnotation = regexp.MustCompile(`(?i)\(([^)]*trim[^)]*)\)`)
+
+// splitTrimAnnotation separates the trim column from the state note. Both land
+// in the same trailing text, and a vdev prints both at once: a faulted member
+// on a `-t` host reads "too many errors  (untrimmed)".
+func splitTrimAnnotation(text string) (note, trim string) {
+	matches := trimAnnotation.FindAllStringSubmatch(text, -1)
+	if matches == nil {
+		return text, ""
+	}
+	var trims []string
+	for _, m := range matches {
+		trims = append(trims, strings.TrimSpace(m[1]))
+	}
+	rest := strings.Join(strings.Fields(trimAnnotation.ReplaceAllString(text, " ")), " ")
+	return rest, strings.Join(trims, ", ")
 }
 
 // parseCount reads an error counter, expanding zpool's abbreviations (1.2K). A

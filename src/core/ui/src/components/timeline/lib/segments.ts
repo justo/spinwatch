@@ -9,10 +9,23 @@ const RAW_MAP: Record<string, TimelinePowerState> = {
 	IDLE: 'idle',
 	IDLE_A: 'idle',
 	IDLE_B: 'idle',
-	IDLE_C: 'standby',
+	// IDLE_C is reduced-RPM idle: the platters are still turning, which is why
+	// the probe lists it in `spinningStates` (epc.go) and hdddb tiers it
+	// low_power rather than sleep. It sat in `standby` — an asleep:true state —
+	// so it inflated asleep% and fired a wake on IDLE_C → spinning, where
+	// nothing ever spun up.
+	IDLE_C: 'idle_c',
+	// STANDBY, STANDBY_Y and STANDBY_Z are one physical condition: motor off,
+	// platters stopped, a spin-up required to leave. Splitting STANDBY_Z out
+	// coloured that condition by firmware verbosity — a non-EPC drive reporting
+	// bare STANDBY drew a different band than an EPC drive in STANDBY_Z.
 	STANDBY: 'standby',
 	STANDBY_Y: 'standby',
-	STANDBY_Z: 'sleep',
+	STANDBY_Z: 'standby',
+	// `sleep` is ATA SLEEP alone: no EPC timer reaches it (epc.go reads five,
+	// none for sleep), only an explicit command, and leaving it needs a bus
+	// reset. Kept separate because it is the one power state that costs more
+	// than a spin-up to exit.
 	SLEEP: 'sleep',
 	// Present, but the probe could not read a power mode (#204). This entry is
 	// load-bearing: without it the fallback below collapses UNREADABLE into
@@ -22,6 +35,17 @@ const RAW_MAP: Record<string, TimelinePowerState> = {
 	UNREADABLE: 'unreadable',
 };
 
+// Cap the open tail at the last sighting and hatch the rest. Clamped forward of
+// that segment's own start: a stamp older than the final transition would
+// otherwise mint a segment that ends before it begins.
+function closeAtAbsence(raw: TimelineSegment[], absentSince: number): void {
+	const tail = raw[raw.length - 1];
+	if (!tail || tail.endedAt !== null) return;
+	const at = Math.max(absentSince, tail.startedAt);
+	tail.endedAt = at;
+	raw.push({ startedAt: at, endedAt: null, state: UNKNOWN_STATE });
+}
+
 export function rawToTimelineState(raw: string): TimelinePowerState {
 	return RAW_MAP[raw] ?? UNKNOWN_STATE;
 }
@@ -29,7 +53,17 @@ export function rawToTimelineState(raw: string): TimelinePowerState {
 // Build contiguous ms segments from second-resolution disk states, then carve
 // out daemon-coverage gaps as `unknown` (we have no evidence during downtime).
 // `now` is epoch ms. States/coverage timestamps are epoch seconds.
-export function buildSegments(states: DiskState[], coverage: Coverage[], now: number): TimelineSegment[] {
+//
+// `absentSince` (epoch ms) is when the probe stopped reporting the drive. The
+// last state a disk was seen in is held open — endedAt null, drawn to now — so
+// without it a pulled drive keeps painting its final band across every hour it
+// has been out of the machine (#286). Nothing observed it; it hatches.
+export function buildSegments(
+	states: DiskState[],
+	coverage: Coverage[],
+	now: number,
+	absentSince?: number | null,
+): TimelineSegment[] {
 	if (states.length === 0) return [];
 	const ordered = [...states].sort((a, b) => a.recorded_at - b.recorded_at);
 	const raw: TimelineSegment[] = ordered.map((s, i) => ({
@@ -37,6 +71,8 @@ export function buildSegments(states: DiskState[], coverage: Coverage[], now: nu
 		endedAt: i + 1 < ordered.length ? ordered[i + 1].recorded_at * 1000 : null,
 		state: rawToTimelineState(s.raw_state),
 	}));
+
+	if (absentSince != null) closeAtAbsence(raw, absentSince);
 
 	if (coverage.length === 0) return raw;
 

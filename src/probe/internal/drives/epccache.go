@@ -12,8 +12,8 @@ const (
 	// DefaultEPCMaxAge bounds how stale a cached reading can get when the caller
 	// names no bound of its own. TrueNAS rewrites these timers at boot *and* on
 	// every disk.update — a live API call, not a boot-only one — so a value
-	// cached for the life of the process would have #226 reporting a
-	// configured-vs-actual divergence the user already fixed.
+	// cached for the life of the process would keep reporting timers the
+	// operator has since changed.
 	// UNVALIDATED(#284): six hours is a guess at how often disk.update rewrites
 	// these timers. Too long serves a stale reading as current; too short forks
 	// openSeaChest more than the drives warrant.

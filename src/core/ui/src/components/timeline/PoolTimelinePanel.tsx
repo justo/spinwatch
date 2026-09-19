@@ -8,7 +8,7 @@ import { PoolCaret, StatusStat, TrackRow } from './panelChrome';
 import { makeScale, presetWindow, overscanWindow, type TimeWindow } from './lib/timeWindow';
 import { fmtDateTime, fmtDur } from './lib/format';
 import { aggregatePoolSegments, stateAt } from './lib/poolAggregate';
-import { windowStats, paletteFor } from './tracks/powerStatePalette';
+import { windowStats, paletteFor, isAwake } from './tracks/powerStatePalette';
 import { PowerStateTrack, POWER_TRACK_HEIGHT } from './tracks/PowerStateTrack';
 import { ActivitySparklineTrack, SPARKLINE_HEIGHT } from './tracks/ActivitySparklineTrack';
 import { ProcessActivityTrack, processTrackHeight } from './tracks/ProcessActivityTrack';
@@ -171,6 +171,11 @@ export function PoolTimelinePanel({
 	const { scale, offsetPx } = useTimeScale(window, trackWidth, dpr);
 	const paintWindow = useMemo(() => overscanWindow(window, offsetPx / trackWidth), [window, offsetPx, trackWidth]);
 
+	// The header counts what is in the machine, not what the database still holds
+	// an open membership for — those outlive a pulled drive (#60, #286).
+	const missingCount = drives.filter(d => d.present === false).length;
+	const attachedCount = drives.length - missingCount;
+
 	const stats = useMemo(() => windowStats(aggSegments, window, now), [aggSegments, window, now]);
 	const curState = useMemo(() => stateAt(aggSegments, now, now) ?? UNKNOWN_STATE, [aggSegments, now]);
 	const isLive = now >= window.end - 60_000;
@@ -312,8 +317,8 @@ export function PoolTimelinePanel({
 								borderRadius: '50%',
 								flexShrink: 0,
 								background: paletteFor(curState, poolSeverity).text,
-								boxShadow: curState === 'active' ? '0 0 6px var(--accent)' : 'none',
-								animation: curState === 'active' ? 'dtp-pulse 1.6s ease-in-out infinite' : 'none',
+								boxShadow: isAwake(curState) ? '0 0 6px var(--accent)' : 'none',
+								animation: isAwake(curState) ? 'dtp-pulse 1.6s ease-in-out infinite' : 'none',
 							}}
 						/>
 					)}
@@ -339,7 +344,8 @@ export function PoolTimelinePanel({
 						</span>
 					)}
 					<span style={{ fontSize: 10, color: 'var(--fg-3)', letterSpacing: '0.02em' }}>
-						{drives.length} disk{drives.length !== 1 ? 's' : ''}
+						{attachedCount} disk{attachedCount !== 1 ? 's' : ''}
+						{missingCount > 0 && ` · ${missingCount} missing`}
 					</span>
 					{/* Pool-level readings only: "asleep 40%" across unrelated disks is a
                 statistic about nothing, and the bulk sleep button calls itself
@@ -509,8 +515,8 @@ export function PoolTimelinePanel({
 																borderRadius: '50%',
 																flexShrink: 0,
 																background: paletteFor(dState, vdevSeverity(m.drive.vdev_state)).text,
-																boxShadow: dState === 'active' ? '0 0 5px var(--accent)' : 'none',
-																animation: dState === 'active' ? 'dtp-pulse 1.6s ease-in-out infinite' : 'none',
+																boxShadow: isAwake(dState) ? '0 0 5px var(--accent)' : 'none',
+																animation: isAwake(dState) ? 'dtp-pulse 1.6s ease-in-out infinite' : 'none',
 															}}
 														/>
 														<span style={{ fontSize: 11, fontWeight: 600, color: 'var(--fg-0)', whiteSpace: 'nowrap' }}>

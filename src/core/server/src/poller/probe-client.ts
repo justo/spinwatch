@@ -266,6 +266,26 @@ export type TxgSample = {
 	at: string; // RFC3339 (wall-clock sample time, not the txg's monotonic birth)
 };
 
+// One device's completed platter I/O across a wake window (#301). `device` is a
+// kernel name (`sdd`), whole disks only.
+export type DiskStatsWindow = {
+	device: string;
+	// The samples that bracketed the request, never the bounds asked for.
+	from: string; // RFC3339
+	to: string; // RFC3339
+	delta: DiskStatsDelta;
+};
+
+export type DiskStatsDelta = {
+	reads_completed: number;
+	sectors_read: number;
+	writes_completed: number;
+	sectors_written: number;
+	io_ticks: number;
+	// Counters went backwards; the zero delta beside it is not a measurement.
+	reset: boolean;
+};
+
 // JournalEntry is one host-daemon journal record correlated to a wake window
 // (smartd, middlewared, zed, smbd, …) — a wake source with no userspace file op.
 export type JournalEntry = {
@@ -407,6 +427,15 @@ export class ProbeClient {
 		params.set('window_seconds', String(windowSeconds));
 		if (pool) params.set('pool', pool);
 		return this.getList<TxgSample>('/zfs/txgs', params, signal);
+	}
+
+	// Host-wide, not pool-scoped. A device omitted from the answer had no pair of
+	// samples bracketing the window — distinct from one that did no I/O.
+	async diskStats(wokenAtUnix: number, windowSeconds: number, signal?: AbortSignal): Promise<DiskStatsWindow[]> {
+		const params = new URLSearchParams();
+		params.set('woken_at', String(wokenAtUnix));
+		params.set('window_seconds', String(windowSeconds));
+		return this.getList<DiskStatsWindow>('/diskstats/query', params, signal);
 	}
 
 	// journalEntries asks the probe for host-daemon journal lines in the wake

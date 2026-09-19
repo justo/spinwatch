@@ -34,6 +34,11 @@ export type Disk = {
 	vdev_cksum?: number;
 	current_tier: Tier | null; // null = never observed, which is not "asleep"
 	last_state_change: number | null;
+	// When the probe last reported this disk, and whether that is recent enough
+	// to still count it as attached (#286). An absent disk keeps its last
+	// observed tier — `present` is what stops that being drawn as live.
+	last_seen_at: number | null;
+	present: boolean;
 	wake_count_today: number;
 	wake_count_7d: number;
 };

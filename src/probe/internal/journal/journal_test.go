@@ -66,6 +66,25 @@ func TestParse_CommFallsBackToSyslogIdentifier(t *testing.T) {
 	}
 }
 
+func TestParse_MatchesCronSmartTest(t *testing.T) {
+	// On 25.04+ a SMART test is a cron job, so there is no smartd line (#228).
+	lines := `{"__REALTIME_TIMESTAMP":"1718500005000000","_PID":"700","_COMM":"cron","_SYSTEMD_UNIT":"cron.service","MESSAGE":"(root) CMD (midclt call disk.smart_test SHORT sda)"}
+{"__REALTIME_TIMESTAMP":"1718500006000000","_PID":"701","_COMM":"midclt","MESSAGE":"call disk.smart_test SHORT sda"}`
+	got := parse([]byte(lines), 0)
+	if len(got) != 2 {
+		t.Fatalf("got %d entries, want 2 (cron, midclt): %+v", len(got), got)
+	}
+}
+
+func TestParse_MicronIsNotCron(t *testing.T) {
+	// Why `cron` is anchored: a drive vendor name would otherwise match, and
+	// daemonRe is tested against the message, not just unit and comm.
+	line := `{"__REALTIME_TIMESTAMP":"1718500007000000","_PID":"800","_COMM":"kernel","MESSAGE":"sdd: Micron_5400 reported no media change"}`
+	if got := parse([]byte(line), 0); len(got) != 0 {
+		t.Fatalf("Micron matched the cron shape: %+v", got)
+	}
+}
+
 func TestParse_BinaryMessageDecodesEmpty(t *testing.T) {
 	// journald stores non-UTF8 MESSAGE as an array of byte values.
 	line := `{"__REALTIME_TIMESTAMP":"1718500002000000","_COMM":"smartd","MESSAGE":[104,105]}`

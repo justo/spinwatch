@@ -10,7 +10,7 @@ import (
 // --- parseBlkidOutput ---
 
 func TestParseBlkidOutput_Empty(t *testing.T) {
-	result := parseBlkidOutput([]byte(""))
+	result, _ := parseBlkidOutput([]byte(""))
 	if len(result) != 0 {
 		t.Errorf("empty input: expected empty map, got %v", result)
 	}
@@ -21,7 +21,7 @@ func TestParseBlkidOutput_SingleZFSMember(t *testing.T) {
 LABEL=tank
 TYPE=zfs_member
 `)
-	result := parseBlkidOutput(input)
+	result, _ := parseBlkidOutput(input)
 	want := map[string]string{"/dev/sda": "tank"}
 	if !reflect.DeepEqual(result, want) {
 		t.Errorf("got %v, want %v", result, want)
@@ -37,7 +37,7 @@ DEVNAME=/dev/sdb1
 LABEL=pool2
 TYPE=zfs_member
 `)
-	result := parseBlkidOutput(input)
+	result, _ := parseBlkidOutput(input)
 	want := map[string]string{
 		"/dev/sda": "tank",
 		"/dev/sdb": "pool2",
@@ -60,7 +60,7 @@ DEVNAME=/dev/sdc1
 LABEL=tank
 TYPE=zfs_member
 `)
-	result := parseBlkidOutput(input)
+	result, _ := parseBlkidOutput(input)
 	want := map[string]string{"/dev/sdc": "tank"}
 	if !reflect.DeepEqual(result, want) {
 		t.Errorf("got %v, want %v", result, want)
@@ -71,7 +71,7 @@ func TestParseBlkidOutput_SkipsStanzaMissingLabel(t *testing.T) {
 	input := []byte(`DEVNAME=/dev/sda1
 TYPE=zfs_member
 `)
-	result := parseBlkidOutput(input)
+	result, _ := parseBlkidOutput(input)
 	if len(result) != 0 {
 		t.Errorf("missing LABEL: expected empty, got %v", result)
 	}
@@ -81,7 +81,7 @@ func TestParseBlkidOutput_SkipsStanzaMissingDevname(t *testing.T) {
 	input := []byte(`LABEL=tank
 TYPE=zfs_member
 `)
-	result := parseBlkidOutput(input)
+	result, _ := parseBlkidOutput(input)
 	if len(result) != 0 {
 		t.Errorf("missing DEVNAME: expected empty, got %v", result)
 	}
@@ -91,7 +91,7 @@ func TestParseBlkidOutput_SkipsStanzaMissingType(t *testing.T) {
 	input := []byte(`DEVNAME=/dev/sda1
 LABEL=tank
 `)
-	result := parseBlkidOutput(input)
+	result, _ := parseBlkidOutput(input)
 	if len(result) != 0 {
 		t.Errorf("missing TYPE: expected empty, got %v", result)
 	}
@@ -104,7 +104,7 @@ NOTAKEYVALUEPAIR
 LABEL=tank
 TYPE=zfs_member
 `)
-	result := parseBlkidOutput(input)
+	result, _ := parseBlkidOutput(input)
 	want := map[string]string{"/dev/sda": "tank"}
 	if !reflect.DeepEqual(result, want) {
 		t.Errorf("malformed line skipped: got %v, want %v", result, want)
@@ -116,7 +116,7 @@ func TestParseBlkidOutput_NVMePartition(t *testing.T) {
 LABEL=tank
 TYPE=zfs_member
 `)
-	result := parseBlkidOutput(input)
+	result, _ := parseBlkidOutput(input)
 	want := map[string]string{"/dev/nvme0n1": "tank"}
 	if !reflect.DeepEqual(result, want) {
 		t.Errorf("NVMe partition: got %v, want %v", result, want)
@@ -133,12 +133,104 @@ DEVNAME=/dev/sda2
 LABEL=second
 TYPE=zfs_member
 `)
-	result := parseBlkidOutput(input)
+	result, _ := parseBlkidOutput(input)
 	if len(result) != 1 {
 		t.Fatalf("expected 1 entry for /dev/sda, got %v", result)
 	}
 	if _, ok := result["/dev/sda"]; !ok {
 		t.Errorf("expected /dev/sda in result, got %v", result)
+	}
+}
+
+// --- partuuid aliases (#287) ---
+
+func TestParseBlkidOutput_AliasesPartUUIDToWholeDisk(t *testing.T) {
+	input := []byte(`DEVNAME=/dev/sda1
+LABEL=tank
+TYPE=zfs_member
+PARTUUID=11111111-2222-3333-4444-555555555555
+
+DEVNAME=/dev/sdb1
+LABEL=tank
+TYPE=zfs_member
+PARTUUID=66666666-7777-8888-9999-aaaaaaaaaaaa
+`)
+	_, aliases := parseBlkidOutput(input)
+	want := map[string]string{
+		"/dev/disk/by-partuuid/11111111-2222-3333-4444-555555555555": "/dev/sda",
+		"/dev/disk/by-partuuid/66666666-7777-8888-9999-aaaaaaaaaaaa": "/dev/sdb",
+	}
+	if !reflect.DeepEqual(aliases, want) {
+		t.Errorf("got %v, want %v", aliases, want)
+	}
+}
+
+func TestParseBlkidOutput_NoAliasWithoutPartUUID(t *testing.T) {
+	input := []byte(`DEVNAME=/dev/sda1
+LABEL=tank
+TYPE=zfs_member
+`)
+	if _, aliases := parseBlkidOutput(input); len(aliases) != 0 {
+		t.Errorf("no PARTUUID: expected empty aliases, got %v", aliases)
+	}
+}
+
+// A non-ZFS partition carries a PARTUUID too. Aliasing it would let a foreign
+// device be attributed to a pool member.
+func TestParseBlkidOutput_NoAliasForNonZFSMember(t *testing.T) {
+	input := []byte(`DEVNAME=/dev/sda1
+LABEL=boot
+TYPE=vfat
+PARTUUID=11111111-2222-3333-4444-555555555555
+`)
+	if _, aliases := parseBlkidOutput(input); len(aliases) != 0 {
+		t.Errorf("non-ZFS stanza: expected empty aliases, got %v", aliases)
+	}
+}
+
+func TestResolveMemberPath(t *testing.T) {
+	aliases := map[string]string{
+		"/dev/disk/by-partuuid/11111111-2222-3333-4444-555555555555": "/dev/sda",
+	}
+	tests := []struct {
+		name string
+		path string
+		want string
+	}{
+		// The whole point: the drive is gone, so the link is gone with it and
+		// only the startup pairing can still place it.
+		{"departed member via blkid pairing",
+			"/dev/disk/by-partuuid/11111111-2222-3333-4444-555555555555", "/dev/sda"},
+		{"kernel name passes through", "/dev/sdb1", "/dev/sdb1"},
+		// zpool names a fully removed device by GUID; nothing can place that.
+		{"unknown path is left alone", "12345678901234567890", "12345678901234567890"},
+		{"unknown link is left alone",
+			"/dev/disk/by-partuuid/99999999-9999-9999-9999-999999999999",
+			"/dev/disk/by-partuuid/99999999-9999-9999-9999-999999999999"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ResolveMemberPath(tc.path, aliases); got != tc.want {
+				t.Errorf("ResolveMemberPath(%q) = %q, want %q", tc.path, got, tc.want)
+			}
+		})
+	}
+}
+
+// A link that still resolves wins over the startup pairing: the filesystem is
+// current, and blkid's answer is as old as the probe.
+func TestResolveMemberPath_LiveLinkBeatsStalePairing(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "sdz1")
+	if err := os.WriteFile(target, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if got := ResolveMemberPath(link, map[string]string{link: "/dev/sda"}); got != target {
+		t.Errorf("ResolveMemberPath(%q) = %q, want the link target %q", link, got, target)
 	}
 }
 

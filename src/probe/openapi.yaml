@@ -334,6 +334,84 @@ paths:
               schema:
                 $ref: "#/components/schemas/UnmetDependencies"
 
+  /diskstats/query:
+    get:
+      operationId: queryDiskStats
+      summary: Query completed platter I/O per device around a wake time
+      description: |
+        Returns the read and write work each device actually completed within
+        ±window_seconds of woken_at, from /proc/diskstats.
+
+        This is the only sensor that witnesses the platter rather than the
+        filesystem. ZFS decouples the two in both directions: a read served from
+        ARC produces a file event with no disk I/O, and a txg flush reaches the
+        disk with no file event anywhere near it. So a device whose counters did
+        not move is positive evidence the wake came from below the VFS, not an
+        absence of data.
+
+        Devices are kernel names (`sdd`), whole disks only — partitions, loop
+        devices and zvols are excluded. Counters that went backwards (a reboot,
+        a reused device name) report `reset: true` with a zero delta rather than
+        a wrapped figure. Unlike the other sensor routes this one keeps answering
+        in diagnostic mode: it reads procfs and calls no host binary.
+      parameters:
+        - name: woken_at
+          in: query
+          required: true
+          description: Unix timestamp (seconds) of the wake to query around.
+          schema:
+            type: integer
+            format: int64
+          example: 1714900000
+        - name: window_seconds
+          in: query
+          required: false
+          description: Half-width of the query window in seconds (default 30, max 300).
+          schema:
+            type: integer
+            default: 30
+            minimum: 1
+            maximum: 300
+      responses:
+        "200":
+          description: |
+            Array of per-device windows (may be empty). A device is omitted when
+            no pair of samples brackets the interval — its history had not begun,
+            or was evicted — which is distinct from a device that did no I/O.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DiskStatsWindow"
+              example:
+                - device: sdc
+                  from: "2024-05-05T03:13:35Z"
+                  to: "2024-05-05T03:14:35Z"
+                  delta:
+                    reads_completed: 1463
+                    sectors_read: 190288
+                    writes_completed: 6412
+                    sectors_written: 546040
+                    io_ticks: 24204
+                    reset: false
+                - device: sdd
+                  from: "2024-05-05T03:13:35Z"
+                  to: "2024-05-05T03:14:35Z"
+                  delta:
+                    reads_completed: 0
+                    sectors_read: 0
+                    writes_completed: 0
+                    sectors_written: 0
+                    io_ticks: 0
+                    reset: false
+        "400":
+          description: Missing or invalid query parameters
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: "invalid woken_at"
   /zfs/txgs:
     get:
       operationId: queryZFSTxgs
@@ -823,6 +901,75 @@ components:
           description: RFC 3339 timestamp the sample was taken.
           example: "2024-05-05T03:14:02.123Z"
 
+    DiskStatsWindow:
+      type: object
+      required:
+        - device
+        - from
+        - to
+        - delta
+      properties:
+        device:
+          type: string
+          description: Kernel device name, whole disk only.
+          example: sdd
+        from:
+          type: string
+          format: date-time
+          description: |
+            Start of the interval actually measured — the last sample at or
+            before the requested start, not the request's own bound.
+        to:
+          type: string
+          format: date-time
+          description: End of the interval actually measured.
+        delta:
+          $ref: "#/components/schemas/DiskStatsDelta"
+    DiskStatsDelta:
+      type: object
+      description: |
+        Work completed between the two bracketing samples. All zero means the
+        platter served nothing in the window — the positive evidence this route
+        exists for, not missing data.
+      required:
+        - reads_completed
+        - sectors_read
+        - writes_completed
+        - sectors_written
+        - io_ticks
+        - reset
+      properties:
+        reads_completed:
+          type: integer
+          format: int64
+          example: 1463
+        sectors_read:
+          type: integer
+          format: int64
+          description: 512-byte sectors, as the kernel reports them.
+          example: 190288
+        writes_completed:
+          type: integer
+          format: int64
+          example: 6412
+        sectors_written:
+          type: integer
+          format: int64
+          example: 546040
+        io_ticks:
+          type: integer
+          format: int64
+          description: |
+            Milliseconds with I/O in progress. Moves only when the device served
+            a request, but is not on its own proof of completed work.
+          example: 24204
+        reset:
+          type: boolean
+          description: |
+            A counter went backwards (reboot, or a device name reused by another
+            disk). Every figure above is zero — a wrapped delta would report a
+            sleeping drive as the busiest on the system.
+          example: false
     TxgSample:
       type: object
       required:

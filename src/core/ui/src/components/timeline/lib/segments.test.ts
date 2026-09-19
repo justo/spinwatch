@@ -23,10 +23,60 @@ describe('rawToTimelineState', () => {
 	it('maps raw power modes to the 5-state model', () => {
 		expect(rawToTimelineState('ACTIVE')).toBe('active');
 		expect(rawToTimelineState('IDLE_B')).toBe('idle');
-		expect(rawToTimelineState('IDLE_C')).toBe('standby');
-		expect(rawToTimelineState('STANDBY_Z')).toBe('sleep');
+		// IDLE_C is still spinning (reduced RPM), so it must not land in an
+		// asleep:true state; every STANDBY spelling is one spun-down condition,
+		// and `sleep` is ATA SLEEP alone.
+		expect(rawToTimelineState('IDLE_C')).toBe('idle_c');
+		expect(rawToTimelineState('STANDBY')).toBe('standby');
+		expect(rawToTimelineState('STANDBY_Y')).toBe('standby');
+		expect(rawToTimelineState('STANDBY_Z')).toBe('standby');
+		expect(rawToTimelineState('SLEEP')).toBe('sleep');
 		expect(rawToTimelineState('SLEEP')).toBe('sleep');
 		expect(rawToTimelineState('WHATEVER')).toBe('unknown');
+	});
+});
+
+describe('buildSegments · a drive that is no longer there', () => {
+	// The bug this guards: a pulled drive's last state is held open (endedAt
+	// null, drawn to now), so the timeline painted a solid band across a day the
+	// drive spent on a shelf, and that invented time fed asleep% (#286).
+	it('caps the open tail at the last sighting and hatches the rest', () => {
+		const out = buildSegments([st(0, 'ACTIVE')], [], 100_000, 40_000);
+
+		expect(out).toEqual([
+			{ startedAt: 0, endedAt: 40_000, state: 'active' },
+			{ startedAt: 40_000, endedAt: null, state: UNKNOWN_STATE },
+		]);
+	});
+
+	it('leaves a drive that is still reported untouched', () => {
+		expect(buildSegments([st(0, 'ACTIVE')], [], 100_000)).toEqual([{ startedAt: 0, endedAt: null, state: 'active' }]);
+		expect(buildSegments([st(0, 'ACTIVE')], [], 100_000, null)).toEqual([
+			{ startedAt: 0, endedAt: null, state: 'active' },
+		]);
+	});
+
+	it('never mints a segment that ends before it begins', () => {
+		// last_seen_at can predate the final transition: the drive answered the
+		// tick that recorded its state and was gone before the next one.
+		const out = buildSegments([st(50, 'STANDBY_Z')], [], 100_000, 10_000);
+
+		expect(out).toEqual([
+			{ startedAt: 50_000, endedAt: 50_000, state: 'standby' },
+			{ startedAt: 50_000, endedAt: null, state: UNKNOWN_STATE },
+		]);
+	});
+
+	it('still carves daemon-coverage gaps out of what is left', () => {
+		const out = buildSegments([st(0, 'ACTIVE')], [cov(0, 20)], 100_000, 40_000);
+
+		// Covered [0,20s] paints the real state; [20s,40s] is downtime and
+		// [40s,→] is the drive's absence. Both read as no-data.
+		expect(out).toEqual([
+			{ startedAt: 0, endedAt: 20_000, state: 'active' },
+			{ startedAt: 20_000, endedAt: 40_000, state: UNKNOWN_STATE },
+			{ startedAt: 40_000, endedAt: null, state: UNKNOWN_STATE },
+		]);
 	});
 });
 
@@ -39,7 +89,7 @@ describe('buildSegments', () => {
 		const out = buildSegments([st(0, 'ACTIVE'), st(50, 'STANDBY_Z')], [cov(0, 100)], 100_000);
 		expect(out).toEqual([
 			{ startedAt: 0, endedAt: 50_000, state: 'active' },
-			{ startedAt: 50_000, endedAt: null, state: 'sleep' },
+			{ startedAt: 50_000, endedAt: null, state: 'standby' },
 		]);
 	});
 	it('inserts an unknown segment over an uncovered gap', () => {
