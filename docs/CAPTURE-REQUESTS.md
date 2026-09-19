@@ -221,7 +221,7 @@ the 5s poll can miss a flush (#284).
 midclt call auth.me
 midclt call api_key.query
 midclt call systemdataset.config
-midclt call pool.dataset.attachments '"/mnt/tank/media"'   # one monitored dataset
+midclt call pool.dataset.attachments '"/mnt/tank/foobar"'   # one monitored dataset
 midclt call core.get_methods | head -c 2000
 ```
 
