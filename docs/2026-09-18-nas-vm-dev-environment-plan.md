@@ -52,20 +52,20 @@ B and D are deferred.
 
 ### Host
 
-One GCP `n4-standard-4` (4 vCPU / 16 GiB), nested virtualization, running one TrueNAS
-SCALE 25.10 guest.
+One cloud VM with nested virtualization, running one TrueNAS SCALE 25.10 guest.
+
+What the rig needs, independent of provider:
 
 | | |
 |---|---|
-| Instance | `n4-standard-4`, 4 vCPU / 16 GiB |
-| Nested virtualization | `--enable-nested-virtualization` at create |
-| Boot disk | 64 GB Hyperdisk Balanced |
+| Instance | 4 vCPU / 16 GiB, nested virtualization |
+| Boot disk | 64 GB general-purpose SSD |
 | Guest | one TrueNAS SCALE 25.10 VM, 8 GiB |
 | Billing mode | on-demand, stopped when idle |
 
 The size is chosen for comfort rather than as a floor: an 8 GiB guest plus host overhead
 rounds up to 16 GiB, and 4 vCPU leaves room for the ~10% that nested virtualization
-costs. A 2 vCPU / 8 GiB instance would probably work and would halve compute; it is worth
+costs. A 2 vCPU / 8 GiB instance would probably work and would halve compute; worth
 measuring once the rig is boring, and a bad idea during bring-up, when resource
 starvation and real failures look alike.
 
@@ -73,25 +73,64 @@ Instance size is a per-session choice, not a standing one. Everything persistent
 the disk, so a session needing two guests, or a second concurrent rig, is a different
 instance size or a second instance at create time. Nothing here forecloses that.
 
-Machine family constraint: GCP's nested virtualization excludes E2, memory-optimized, Arm,
-and every AMD family except N4D, so the choice is an Intel family and N4 is the natural
-4 vCPU / 16 GiB fit.
-
-Golden images live on the persistent boot disk, never on Local SSD. Local SSD is wiped
-when the instance stops, which is exactly the wrong property for the thing that has to
+Golden images live on the persistent boot disk, never on ephemeral local storage, which
+is wiped when the instance stops — exactly the wrong property for the thing that has to
 survive the instance being stopped.
 
-Nothing above the provisioning layer is tied to the provider. Instance creation, disk
-lifecycle and the access path are; libvirt, the qcow2 golden images, the topology and both
-deploy paths are ordinary Linux and would move unchanged.
-
-On-demand rather than spot, at least initially. Spot is $0.0703/hr against $0.1814/hr,
-roughly 2.6× cheaper, but it buys eviction mid-session — a bad trade while the rig is new.
+On-demand rather than spot, at least initially. Spot is roughly 2–5× cheaper depending on
+provider, but it buys eviction mid-session, which is a bad trade while the rig is new.
 Revisit once the workflow is boring; the usage ceiling under *Cost* is what would force
 the question.
 
-Prices here come from published pricing rather than a billing API, and two sources
-disagreed on GCP disk rates by ~40%. Confirm in the console before the first month closes.
+Nothing above the provisioning layer is provider-specific. Instance creation, disk
+lifecycle and the access path are; libvirt, the qcow2 golden images, the topology and both
+deploy paths are ordinary Linux and move unchanged. The per-provider resources below exist
+so a move is a scripting exercise rather than a research one.
+
+Prices are published rates, not billing-API figures, and were checked 2026-09-19. Confirm
+in the console before the first month closes.
+
+#### AWS — Phase 1 provider
+
+| | |
+|---|---|
+| Instance | `m7i.xlarge` — 4 vCPU / 16 GiB |
+| Price | $0.202/hr on-demand · $0.091/hr spot |
+| Nested virtualization | `--cpu-options "NestedVirtualization=enabled"` on `run-instances`; `modify-instance-cpu-options` on a stopped instance |
+| Supported families | C7i/M7i/R7i/I7i, C8i/M8i/R8i. Not Graviton. L1 must be KVM or Hyper-V |
+| Boot disk | 64 GB gp3 — ~$5.12/month, 3000 IOPS and 125 MB/s included |
+| Snapshot | ~$0.05/GB-month, incremental |
+| Shell access | SSM Session Manager — HTTPS, no inbound ports, no bastion |
+| Credentials | IAM principal scoped to this project's resources |
+| Idle guard | CloudWatch alarm on low CPU with an EC2 stop action; AWS Budgets alert |
+
+#### GCP
+
+| | |
+|---|---|
+| Instance | `n4-standard-4` — 4 vCPU / 16 GiB |
+| Price | $0.1814/hr on-demand · $0.0703/hr spot |
+| Nested virtualization | `--enable-nested-virtualization` at create |
+| Family constraint | excludes E2, memory-optimized, Arm, and every AMD family except N4D — so an Intel family |
+| Boot disk | 64 GB Hyperdisk Balanced — ~$3.84/month |
+| Snapshot | ~$0.026/GB-month |
+| Shell access | IAP TCP forwarding — HTTPS, no inbound ports |
+| Credentials | service account scoped to one project |
+| Idle guard | `--max-run-duration` with `--instance-termination-action=DELETE`; instance schedule; Cloud Billing budget alert |
+
+#### Azure
+
+| | |
+|---|---|
+| Instance | `D4as_v7` — 4 vCPU / 16 GiB |
+| Price | $0.182/hr on-demand · $0.0353/hr spot |
+| Nested virtualization | a property of the size; nothing to enable |
+| Host image constraint | v7 is NVMe-only and Generation 2 only; the host image must support NVMe |
+| Boot disk | 64 GiB Standard SSD (E6) — $4.80/month. **Billed in size tiers, not per GB**: 65 GiB lands on E10 and doubles the price |
+| Snapshot | ~$0.05/GB-month, incremental |
+| Shell access | Azure Bastion |
+| Credentials | service principal scoped to one resource group |
+| Idle guard | `az vm auto-shutdown` (stop-deallocate); Cost Management budget alert |
 
 ### Guest storage
 
@@ -137,16 +176,16 @@ one snapshot task, one cloud sync task, and one installed app.
 
 ### Access
 
-ssh from agent sessions and from a laptop, over a whitelisted hostname. No IAP or
-Tailscale — with an egress allowlist, a public host is directly reachable and the
-tunnelling machinery those solved for is unnecessary.
+ssh from agent sessions and from a laptop, over a whitelisted hostname. No tunnelling
+service — with an egress allowlist a public host is directly reachable, and the machinery
+those exist to work around is unnecessary.
 
 **Unresolved:** whether ssh survives the agent proxy's TLS re-termination. Outbound
 port 22 is currently blocked and the proxy reports `gitSshRewrite: true`, which
 suggests the path is built for TLS specifically. Mitigation if it does not work: run
 sshd on 443. This costs nothing and can simply be the default, which is what this plan
-assumes. IAP TCP forwarding is the second fallback — it tunnels over HTTPS and needs no
-inbound port at all.
+assumes. The provider's own HTTPS shell is the second fallback and needs no inbound port
+at all — SSM Session Manager on AWS, IAP TCP forwarding on GCP.
 
 ## Deliberately excluded from Phase 1
 
@@ -201,38 +240,41 @@ Verified against the tree at `921286b`:
 
 ## Cost
 
+On AWS, the Phase 1 provider:
+
 | | |
 |---|---|
-| `n4-standard-4` on-demand | $0.1814/hr |
-| ~60 hrs/month | ~$10.88 |
-| 64 GB Hyperdisk Balanced (bills while the VM is stopped) | ~$3.84/month |
-| **All-in at 60 hrs** | **~$14.72/month** |
+| `m7i.xlarge` on-demand | $0.202/hr |
+| ~60 hrs/month | ~$12.12 |
+| 64 GB gp3 (bills while the instance is stopped) | ~$5.12/month |
+| **All-in at 60 hrs** | **~$17.24/month** |
 | **Target** | **under $20/month while actively working** |
 
-That fits, but with less headroom than it looks: the disk bills whether or not the VM
-runs, so the on-demand ceiling is roughly **89 hours a month** before the $20 target
-breaks. Past that the choice is spot (the same hours for about $4 of compute, at the cost
-of eviction) or a higher budget. Worth knowing before the first month rather than after.
+That fits, but barely: the disk bills whether or not the instance runs, so the on-demand
+ceiling is roughly **73 hours a month** before the $20 target breaks. Past that the choice
+is spot (the same hours for about $5 of compute, at the cost of eviction) or a higher
+budget. Worth knowing before the first month rather than after.
 
-The disk is also the lever if that ceiling starts to bind. Disks bill on provisioned size,
-snapshots on consumed blocks — so deleting the disk between sessions and recreating it
-from a snapshot (~$0.026/GB-month, so under $1 for a ~30 GB image) trades a few minutes of
+The disk is the other lever if that ceiling binds. Volumes bill on provisioned size,
+snapshots on consumed blocks — so deleting the volume between sessions and recreating it
+from a snapshot (~$0.05/GB-month, so ~$1.50 for a ~30 GB image) trades a few minutes of
 restore latency for most of the fixed cost. Not worth doing on day one; worth knowing it
-is there.
+is there. It is also what makes a second concurrent rig cheap, since the snapshot is then
+the shared master and the volumes are per-session.
 
-Guardrails: `--max-run-duration` with `--instance-termination-action=DELETE` on the
-instance, an instance schedule for a daily stop, and a Cloud Billing budget alert on the
-project. The realistic failure mode is a session ending with the VM still running, and
-the run duration is the backstop for it rather than anything the agent has to remember.
+Guardrails: a CloudWatch alarm on sustained low CPU with an EC2 stop action, and an AWS
+Budgets alert. The realistic failure mode is a session ending with the instance still
+running, and the alarm is the backstop for it rather than anything the agent has to
+remember.
 
-A service account scoped to one project, not an org-wide credential. Keys live in session
-secrets, never the repo.
+An IAM principal scoped to this project's resources, not an account-wide credential.
+Keys live in session secrets, never the repo.
 
 ## Exit criteria
 
 Phase 1 is done when:
 
-1. An agent session can provision, start, stop and delete the VM through the GCP API
+1. An agent session can provision, start, stop and delete the VM through the AWS API
    without human involvement.
 2. `zpool status` on the guest shows the full topology, and `midclt call pool.query`
    agrees with it.
@@ -247,8 +289,8 @@ Criterion 4 is the real one. The rest is plumbing.
 
 - ssh through the agent proxy (above). Assumed worked around by sshd on 443.
 - Do GitHub-hosted runners expose `/dev/kvm`? OpenZFS boots full KVM VMs on stock
-  `ubuntu-24.04` runners, which suggests yes. If so a free CI tier exists and the GCP box
+  `ubuntu-24.04` runners, which suggests yes. If so a free CI tier exists and the cloud box
   becomes purely interactive, pushing the bill well down. Worth a ten-minute test before
   committing to the sizing above.
-- Does TrueNAS install cleanly under nested KVM on GCP, and how much of the install is
-  automatable versus a one-time manual pass followed by a golden image?
+- Does TrueNAS install cleanly under nested KVM on the chosen provider, and how much of
+  the install is automatable versus a one-time manual pass followed by a golden image?
