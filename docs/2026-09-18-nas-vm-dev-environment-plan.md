@@ -52,59 +52,47 @@ B and D are deferred.
 
 ### Host
 
-One Azure `D4as_v7` (4 vCPU / 16 GiB, AMD EPYC Turin), nested virtualization, running
-one TrueNAS SCALE 25.10 guest.
+One GCP `n4-standard-4` (4 vCPU / 16 GiB), nested virtualization, running one TrueNAS
+SCALE 25.10 guest.
 
 **All three major clouds now offer nested virtualization on ordinary VMs.** Checked
 2026-09-19:
 
 | | 4 vCPU / 16 GiB | On-demand | Spot | How it is enabled |
 |---|---|---|---|---|
-| **Azure** | `D4as_v7` | **$0.182** | **$0.0353** | a property of the size; nothing to turn on |
-| GCP | `n4-standard-4` | $0.181 | $0.0703 | `--enable-nested-virtualization` at create |
-| AWS | `m8i.xlarge` | $0.2117 | $0.096 | C8i/M8i/R8i only, all commercial regions |
+| **GCP** | `n4-standard-4` | **$0.1814** | **$0.0703** | `--enable-nested-virtualization` at create |
+| AWS | `m7i.xlarge` | $0.202 | $0.091 | `NestedVirtualization` CPU option at launch |
+| Azure | `D4as_v7` | $0.182 | $0.0353 | a property of the size; nothing to turn on |
 
-Azure and GCP are within half a percent on demand, and AWS is ~16% above both. The
-separation is on **spot**, where Azure is half GCP's price and under 40% of AWS's — and
-spot is the likely second move here, because the usage ceiling under *Cost* is what
-breaks the budget first. That is the whole of the case for Azure; it is a narrow win
-over GCP, not a structural one, and if there is an existing account or free credits on
-another cloud that consideration should outrank this table.
+GCP is the pick. It is cheapest or near-cheapest on every recurring line — compute, spot,
+disk and snapshots — and enablement is one create-time flag. Azure leads on spot alone
+and on nothing else; AWS is ~11% above GCP on demand.
 
-Constraints worth knowing on the other two: GCP excludes E2, memory-optimized, Arm, and
-AMD machine types except N4D, so the choice there is an Intel family. AWS does not
-support this on Graviton, and restricts L1 to KVM or Hyper-V.
+The table is close enough that it is not really what decides it. GCP and AWS are both
+already in use at the company and the operational familiarity transfers; Azure is not.
 
-`D4as_v7` over the Intel `D4s_v7` on price: both document nested virtualization as
-supported, and at eastus list prices the AMD part is $0.182/hr against $0.265/hr — 46%
-more for the Intel one, for no property this rig needs. It is also the same on-demand
-price as the previous-generation `D4as_v6` and slightly cheaper on spot, so there is no
-reason to stay a generation back.
+The lock-in that follows is shallow by design. What is provider-specific here is instance
+creation, disk lifecycle and the access path. The rig itself — libvirt, the qcow2 golden
+images, the topology, the deploy paths — is ordinary Linux and moves unchanged. Switching
+to AWS later is a day of scripting, not a redesign.
 
-The v7 series GA'd in May 2026, so regional availability is narrower than v6. Check the
-intended region first; `D4as_v6` is the drop-in fallback at identical on-demand cost.
+Machine family constraint: GCP's nested virtualization excludes E2, memory-optimized, Arm,
+and every AMD family except N4D, so the choice is an Intel family and N4 is the natural
+4 vCPU / 16 GiB fit. For reference, AWS supports it on C7i/M7i/R7i and C8i/M8i/R8i but not
+on Graviton, and restricts the L1 hypervisor to KVM or Hyper-V.
 
-Deliberately the **non-`d`** variant. `Dadsv7` adds a local NVMe temp disk which looks
-attractive for holding qcow2 golden images, but it is ephemeral and wiped on deallocate —
-exactly the wrong property for the thing that must survive the VM being stopped. Golden
-images go on a managed data disk.
+Golden images live on the persistent boot disk, never on Local SSD. Local SSD is wiped
+when the instance stops, which is exactly the wrong property for the thing that has to
+survive the instance being stopped.
 
-One host-image constraint that comes with v7: the series is **NVMe-only and Generation 2
-only**, and an OS image without NVMe support fails to boot. Ubuntu 24.04 satisfies both,
-and the TrueNAS guest is unaffected either way — it sees virtio from our own QEMU, not
-Azure's storage stack.
+On-demand, stopped when idle — not spot, at least initially. Spot is $0.0703/hr against
+$0.1814/hr, so roughly 2.6× cheaper, but it buys eviction mid-session, which is a bad
+trade while the rig is new. Revisit once the workflow is boring; the usage ceiling under
+*Cost* is what would force the question.
 
-On-demand, deallocated when idle — not spot, at least initially. Spot is $0.0353/hr
-against $0.182/hr on demand, so it is about 5× cheaper, but it buys eviction mid-session,
-which is a bad trade while the rig is new. Revisit once the workflow is boring; see the
-usage ceiling under *Cost*, which is what would force the question.
-
-Prices above are from the Azure retail price API for eastus, Linux, and will differ by
-region. Third-party aggregators disagree with the API by enough to matter — one quoted
-~$0.118/hr for a size the API prices at $0.182 — so the API is the source of truth
-here.
-
-Sizing sanity check: OpenZFS's own CI runs its test VMs at 4 vCPU / 12 GB.
+Figures here come from published pricing rather than a billing API, and two sources
+disagreed on GCP disk rates by ~40%. Confirm in the console before the first month closes
+— the ranking is safe, the totals may move a dollar or two.
 
 ### Guest storage
 
@@ -158,7 +146,9 @@ tunnelling machinery those solved for is unnecessary.
 port 22 is currently blocked and the proxy reports `gitSshRewrite: true`, which
 suggests the path is built for TLS specifically. Mitigation if it does not work: run
 sshd on 443. This costs nothing and can simply be the default, which is what this plan
-assumes.
+assumes. IAP TCP forwarding is the second fallback — it tunnels over HTTPS and needs no
+inbound port at all — and is now native to the chosen provider rather than a reason to
+choose one.
 
 ## Deliberately excluded from Phase 1
 
@@ -215,30 +205,36 @@ Verified against the tree at `921286b`:
 
 | | |
 |---|---|
-| `D4as_v7` on-demand (eastus, Linux) | $0.182/hr |
-| ~60 hrs/month | ~$10.90 |
-| 64 GB managed disk (persists while deallocated) | ~$5/month |
-| **All-in at 60 hrs** | **~$16/month** |
+| `n4-standard-4` on-demand | $0.1814/hr |
+| ~60 hrs/month | ~$10.88 |
+| 64 GB Hyperdisk Balanced (bills while the VM is stopped) | ~$3.84/month |
+| **All-in at 60 hrs** | **~$14.72/month** |
 | **Target** | **under $20/month while actively working** |
 
-That fits, but with less headroom than it first looks: the disk bills whether or not the
-VM runs, so the on-demand ceiling is roughly **82 hours a month** before the $20 target
-breaks. Past that the choice is spot (same hours for about $2 of compute, at the cost of
-eviction) or a higher budget. Worth knowing before the first month rather than after.
+That fits, but with less headroom than it looks: the disk bills whether or not the VM
+runs, so the on-demand ceiling is roughly **89 hours a month** before the $20 target
+breaks. Past that the choice is spot (the same hours for about $4 of compute, at the cost
+of eviction) or a higher budget. Worth knowing before the first month rather than after.
 
-Guardrails: `az vm auto-shutdown` (a daily stop-deallocate, which is what actually ends
-compute billing), plus a Cost Management budget alert on the resource group. The
-realistic failure mode is a session ending with the VM still running, and auto-shutdown
-is the backstop for it rather than anything the agent has to remember.
+The disk is also the lever if that ceiling starts to bind. Disks bill on provisioned size,
+snapshots on consumed blocks — so deleting the disk between sessions and recreating it
+from a snapshot (~$0.026/GB-month, so under $1 for a ~30 GB image) trades a few minutes of
+restore latency for most of the fixed cost. Not worth doing on day one; worth knowing it
+is there.
 
-Service principal scoped Contributor on one resource group. Credentials live in session
+Guardrails: `--max-run-duration` with `--instance-termination-action=DELETE` on the
+instance, an instance schedule for a daily stop, and a Cloud Billing budget alert on the
+project. The realistic failure mode is a session ending with the VM still running, and
+the run duration is the backstop for it rather than anything the agent has to remember.
+
+A service account scoped to one project, not an org-wide credential. Keys live in session
 secrets, never the repo.
 
 ## Exit criteria
 
 Phase 1 is done when:
 
-1. An agent session can provision, start, stop and delete the VM through the Azure API
+1. An agent session can provision, start, stop and delete the VM through the GCP API
    without human involvement.
 2. `zpool status` on the guest shows the full topology, and `midclt call pool.query`
    agrees with it.
@@ -253,8 +249,8 @@ Criterion 4 is the real one. The rest is plumbing.
 
 - ssh through the agent proxy (above). Assumed worked around by sshd on 443.
 - Do GitHub-hosted runners expose `/dev/kvm`? OpenZFS boots full KVM VMs on stock
-  `ubuntu-24.04` runners, which suggests yes. If so a free CI tier exists and the Azure
-  box becomes purely interactive, pushing the bill well down. Worth a ten-minute test
-  before committing to the sizing above.
-- Does TrueNAS install cleanly under nested KVM on Azure, and how much of the install is
+  `ubuntu-24.04` runners, which suggests yes. If so a free CI tier exists and the GCP box
+  becomes purely interactive, pushing the bill well down. Worth a ten-minute test before
+  committing to the sizing above.
+- Does TrueNAS install cleanly under nested KVM on GCP, and how much of the install is
   automatable versus a one-time manual pass followed by a golden image?
