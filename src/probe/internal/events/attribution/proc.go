@@ -173,6 +173,10 @@ func primaryCgroupPath(lines []string) string {
 
 // detectRuntime reaches beyond Docker so podman, containerd, k8s, lxc and bare
 // systemd workloads are labelled too.
+//
+// UNVALIDATED(#280): substring matching over cgroup paths we have not seen on
+// TrueNAS. An unrecognised path yields "", which downstream treats as a bare
+// host process rather than as an unidentified one.
 func detectRuntime(cgroupPath string) string {
 	switch {
 	case cgroupPath == "":

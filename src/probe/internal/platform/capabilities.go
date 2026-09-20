@@ -20,6 +20,10 @@ const (
 // core.get_methods returns public methods only unless passed "ALL", which we
 // never do. A server that cannot enumerate leaves every entry CapUnknown, and
 // calls correct the map from their own outcomes.
+//
+// UNVALIDATED(#279): that core.get_methods answers with a map keyed by method
+// name has not been confirmed on either supported train. A different shape
+// marks every capability unavailable and switches the features off quietly.
 func detectCapabilities(ctx context.Context, conn Conn) (map[string]Capability, error) {
 	caps := make(map[string]Capability, len(allowlist))
 	for _, method := range allowlist {

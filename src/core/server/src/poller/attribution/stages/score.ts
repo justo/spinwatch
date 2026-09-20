@@ -9,6 +9,9 @@
 import type { AttributionGroup, PipelineContext } from '../pipeline';
 import type { WakeAttribution } from '../../../db';
 
+// UNVALIDATED(#283): this threshold and the weights in `score` below were tuned
+// to reproduce the legacy timing-only output, never measured against wakes with
+// a known cause (#87). Being wrong names the wrong process, confidently.
 const DEFAULT_HIGH_THRESHOLD = 2;
 
 // attributionConfidence is the legacy timing-only mapping, kept as the baseline

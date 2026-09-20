@@ -1,0 +1,237 @@
+# Unproven assumptions about the real world
+
+Date: 2026-09-11. The sweep #272 asked for.
+
+Date of the sweep: 2026-09-11. Corrections since are dated inline and in
+*What has changed since the sweep* at the end; the ranking and the inventory are
+as they were found.
+
+The bar is a claim about **external reality that cannot be checked from inside
+this repo**, whose being wrong would change behaviour. Internal invariants a unit
+test already proves are out of scope, and so is anything about our own code.
+
+Ranked by **impact × silence**, not by count. An assumption whose wrong answer
+degrades to "unknown" or an empty result is worse than one that errors, because
+it never produces a bug report. Every row is marked in the code with
+`// UNVALIDATED(#N)` naming the issue that owns it.
+
+## The shape of the problem
+
+The probe's entire contract with the host is ten surfaces:
+
+| Surface | Read by | Capture |
+|---|---|---|
+| `smartctl --json --info` | `internal/drives/smartctl.go` | owed |
+| `zpool status -LP -t` | `internal/zfs/poolstatus.go` | owed |
+| `blkid -o export` | `internal/drives/pool.go` | owed |
+| `zfs mount -j` | `internal/drives/datasets.go` | owed |
+| `journalctl --output json` | `internal/journal/journal.go` | owed |
+| `openSeaChest_PowerControl --showEPCSettings` | `internal/drives/epc.go` | **have one** (#270) |
+| sysfs, `/proc`, the txgs kstat | `sgmap.go`, `attribution/proc.go`, `txg/kstat.go` | owed |
+| `/proc/diskstats` | `internal/diskstats/diskstats.go` | owed, unmarked — see below |
+| TrueNAS middleware JSON-RPC | `internal/platform/` | owed |
+| `zpool events -v` | `src/core/server/src/capture/zevents.ts` | owed |
+
+`/proc/diskstats` (#301) landed after this sweep and is the one row that carries
+no `UNVALIDATED` marker: its field offsets are documented kernel ABI, and
+`parseDiskstats` reads them off a length check rather than an exact field count,
+so a kernel adding columns cannot break it. A capture is still wanted — it is
+the only sensor that watches the platter — but it is not a guess.
+
+One of ten is evidence. The other eight stay string literals in their own tests
+— visibly guesses — until a sample lands. Writing plausible fixtures for them
+would close the gap on paper and leave it exactly where it was: a reconstruction
+proves the parser agrees with whoever wrote it, which is the thing #270 found
+after two releases of green CI. `docs/CAPTURE-REQUESTS.md` lists what to run on
+the NAS for each, and which of them wake a drive.
+
+## The inventory
+
+### 1. smartctl's power-state vocabulary — #275
+
+`drives.spinningStates` is an allowlist of states whose platters are turning.
+Nothing has ever read the strings this array's drives actually report.
+
+A missing spelling silently retires EPC for that drive. A spelling wrongly
+*included* makes the probe the reason a sleeping drive spins up, which is the one
+thing #238 forbids. Neither produces an error.
+
+**Three places in this repo state the vocabulary and no two of them agree.** That
+part needs no hardware to see:
+
+| | Says |
+|---|---|
+| `docs/REQUIREMENTS.md` | `ACTIVE`, `IDLE`, `IDLE_A/B/C`, `STANDBY`, `STANDBY_Y`, `SLEEP` |
+| `test/live/live_test.go` `knownStates` | the same, plus `UNKNOWN`, minus `STANDBY_Y` |
+| `drives.spinningStates` | folds separators out, and admits `ACTIVEORIDLE` — a spelling neither of the others lists |
+
+`spinningStates` admitting `ACTIVEORIDLE` is the tell: somebody expected smartctl
+to report a combined active-or-idle state, wrote the EPC gate to accept it, and
+did not add it to the documented set or the live suite's. If that expectation is
+right, the live suite fails on a healthy spinning drive. If it is wrong, the gate
+carries a spelling that will never match.
+
+Which is true depends entirely on what a real drive prints, and nothing in this
+repo can answer it — that is the capture #275 is asking for. #205 (`IDLE_C` maps
+to the standby timeline state) is the same family of question.
+
+### 2. The `zpool status` config block — #276
+
+`parseVdevs` identifies a leaf by its name being an absolute path, which `-LP`
+guarantees for a device that is present. No captured config block exists for a
+degraded, resilvering, raidz or spare-in-use pool — the shapes that matter are
+exactly the ones never seen. (Partly answered since; see *What has changed since
+the sweep*.)
+
+An unmatched row yields no vdev, which downstream reads as "no opinion about this
+drive" rather than as a parse failure. The pool's own `state:` line still reports
+DEGRADED, so the condition is not silent; it just cannot be attributed.
+
+`parseScanState` already carried this caveat in prose: scrub, resilver and trim
+are verified, while `rebuild in progress`, `(initializing)` and
+`expansion in progress` are wordings read from OpenZFS source. A running pool
+expansion currently reads as an idle pool.
+
+### 3. Pool and dataset discovery — #277
+
+The two most silent failures in the tree.
+
+`parseBlkidOutput` returning an empty map is reported by `DiscoverPools` as a
+successful "ran, found no ZFS members" — deliberately distinct from an error, and
+therefore indistinguishable from a misread format. Every drive then reports an
+empty pool while looking healthy.
+
+`zfs mount -j` is worse, because it is JSON: a renamed key does not fail to
+unmarshal, it decodes to the zero value. The probe would start, log nothing
+unusual, discover no watch paths, and capture no events.
+
+`parentDevice` exists twice — Go and TypeScript — kept in step by review, driven
+by no shared fixture, and covering device shapes we expect TrueNAS to present
+rather than ones observed on it.
+
+### 4. The journal's field names and daemon filter — #278
+
+`daemonRe` was written from the daemon names we expected TrueNAS to run. It has
+never been checked against a journal window spanning a real wake, which is the
+only way to find out whether it is too narrow. Too narrow returns an empty list,
+which looks exactly like a quiet window.
+
+`journalctl --since/--until` is passed a local-time layout; if the host
+interprets it otherwise, every query silently misses its window.
+
+### 5. TrueNAS middleware response shapes — #279
+
+Modelled from middleware source. The `roles` ejson `{"$set": […]}` wrapper is
+this having already been got wrong once — decoding it as a plain `[]string`
+yielded an empty list and made every key look under-privileged. The rest of the
+shape has had no such correction.
+
+Each failure is a feature switching itself off quietly: no expiry warning (#243's
+whole purpose), attachments retired by core as though the operator deleted their
+shares, the system-dataset finding gone, every capability marked unavailable.
+
+### 6. sysfs, `/proc` and the txgs kstat — #280
+
+`/sys/block/<dev>/device/scsi_generic/` and taking its first entry come from a
+generic Linux layout, not from this array's HBA. `errNoSGHandle` is a *permanent*
+verdict — a layout difference retires EPC for that drive until the probe
+restarts.
+
+`parseTxgs` returns nothing at all when `headerIndex` finds a required column
+missing. A pool whose kstat we misread is indistinguishable from a pool with no
+writes.
+
+`detectRuntime` substring-matches cgroup paths that have never been read on
+TrueNAS; an unrecognised path yields `""`, which downstream treats as a bare host
+process rather than an unidentified one.
+
+### 7. Placement's canonical mountpoints — #281
+
+`/mnt/.ix-apps` and `/var/db/system` are cited from middleware source and assumed
+stable across 25.04, 25.10 and 26.0. A miss produces no fact and no log line, so
+the app's highest-value advisory — this pool can never idle, by construction —
+simply never appears.
+
+### 8. Version banners and nsenter diagnostics — #282
+
+Bounded by design: an unparseable banner is a `warn`, never a `fail`. The nsenter
+half is not cosmetic — `classifyHostErr` distinguishes "the host lacks this
+binary" from "the probe lacks CAP_SYS_ADMIN", which have opposite remediations,
+by matching two strings quoted from memory. `hostsim`'s stub reproduces those
+strings from the same source, so the integration test proves only that the two
+agree with each other.
+
+`parseOpenSeaChestVersion` is now the one row with a fix available: #270's
+capture shows `openSeaChest_PowerControl Version: 3.4.0-6_2_0`, so it can be
+anchored like the others instead of scanning unanchored.
+
+### 9. The core half — #283
+
+`zpool events -v` line shape, counted identically and independently by
+`capture.sh` — if both are wrong they agree, and nothing contradicts them.
+
+The attribution score weights (`0.7 × timing + 0.2 × wrote + 0.1 × datasetMatch`,
+high threshold 2) were tuned to reproduce the legacy timing-only output, never
+measured against wakes with a known cause. Being wrong names the wrong process,
+confidently. #87 is the live check.
+
+The knowledge base is the exception worth noting: its entries are derived from
+the TrueNAS source that actually ships (`knowledge/AGENTS.md` is the method).
+That is real evidence — better than most of this list — but it is evidence about
+what a program *should* report, not what `/proc` on this box does report. #173.
+
+### 10. Every timeout, interval and backoff — #284
+
+None was measured. Collected in one issue because they share one answer: a run
+against the real array, timed. The 5s txg poll is the load-bearing one — if the
+kstat ring does not outlive a poll under real write load, flushes are dropped and
+the wake has no cause.
+
+## What this does not cover
+
+- **#247**: CI builds the images and never boots one, so nothing here is even
+  proven to run in the shipped container.
+- **#5** and **#30**: the live suite and a real-data DB review, both P1, both
+  open since May.
+- **#148**: the minimal privilege profile on live TrueNAS.
+- **#229**: whether TrueNAS really reads every drive's temperature every five
+  minutes with no standby check — "evidence before advice".
+
+All five predate this sweep, already carry `needs:live-validation`, and are the
+same shape as everything above.
+
+## What has changed since the sweep
+
+**2026-09-19 — a second capture source exists.** The VM rig (#271) is a TrueNAS
+guest over sparse files. It answers *shape* questions for free and on demand —
+no wake column, and degraded or resilvering states inducible with `zpool
+offline` rather than waited for — and it answers no *value* question at all,
+because there is no platter under it. Rows 1 (smartctl's vocabulary), the
+sg-handle half of 6, and 10 (timings) stay owed by the array. Everything else on
+this list can start on the rig. `docs/CAPTURE-REQUESTS.md` marks the split per
+request.
+
+That does not weaken the fixture rule, it sharpens it: a rig fixture is a real
+capture of a real shape, and a value read off it — a serial, a model, a rotation
+rate — is not evidence of anything. `disk.query` on the rig returns a
+structurally correct envelope whose `serial` is `""` and whose `model` is null.
+The envelope is worth pinning. Nothing inside it is.
+
+**Row 2 is partly answered.** A live config block carrying raidz2, a mirrored
+`log`, a `cache` and an `AVAIL` spare has been read, so the section headers and
+leaf layout are no longer inferred. `INUSE`, degraded and resilvering are not,
+and the same reading raised a question the sweep did not: `parseVdevs` has no
+notion of which section a row sits under, so a `cache` device's leaf line is
+indistinguishable from a data member's. Trace that before deriving the fixture.
+
+## How a row closes
+
+Run the command in `docs/CAPTURE-REQUESTS.md`, send the raw output, derive a
+fixture from it by hand — sanitising then, never by running a regex over the raw
+sample, because column widths are what these parsers key on. Delete the
+`UNVALIDATED` marker. Close the issue.
+`scripts/check-validation-markers.sh` fails the build if a marker outlives its
+issue, so the two cannot drift.
+
+Until then the marker is the whole deliverable, and that is the point: "we know
+this is unproven" is a different state from "we forgot".

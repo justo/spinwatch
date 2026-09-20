@@ -60,8 +60,11 @@ func parseJournalctlVersion(out []byte) string {
 }
 
 // parseOpenSeaChestVersion is a best-effort scan for the first dotted-numeric
-// run, unanchored — no captured real banner exists yet to anchor on (#238).
-// Only cosmetic if wrong: this is a presence check, not a version floor.
+// run, unanchored.
+//
+// UNVALIDATED(#282): written when no real banner existed. #270's capture shows
+// one ("openSeaChest_PowerControl Version: 3.4.0-6_2_0"), so this can now be
+// anchored like the others. Only cosmetic if wrong: a presence check, not a floor.
 func parseOpenSeaChestVersion(out []byte) string {
 	return dottedVersion.FindString(string(out))
 }

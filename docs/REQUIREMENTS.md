@@ -86,7 +86,7 @@ All discovered drives with current power state and identity.
 
 ```json
 [
-  { "device": "/dev/sda", "pool": "tank", "model": "HGST HUS726060ALE614", "serial": "K1JABCDE", "state": "STANDBY" }
+  { "device": "/dev/sda", "pool": "tank", "model": "WDC WD40EFRX-68N32N0", "serial": "WD-ABC123", "state": "STANDBY" }
 ]
 ```
 

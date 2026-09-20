@@ -125,6 +125,11 @@ func PoolNames(pools map[string]string) []string {
 // whole disk, since that is the granularity ZFS names members at. UUID is
 // deliberately not aliased: on a zfs_member it is the pool GUID, shared by
 // every member, so it would point several drives at one device.
+//
+// UNVALIDATED(#277): the claim that a TrueNAS ZFS member carries
+// TYPE=zfs_member with LABEL=<pool> on the partition is unread. A miss returns
+// empty maps, not an error — every drive then reports no pool while looking
+// healthy.
 func parseBlkidOutput(out []byte) (poolByDevice, deviceByAlias map[string]string) {
 	poolByDevice = make(map[string]string)
 	deviceByAlias = make(map[string]string)

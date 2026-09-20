@@ -29,6 +29,10 @@ var requiredColumns = []string{"txg", "state", "ndirty", "nwritten"}
 // hardcoded position, so the parser survives OpenZFS adding, removing or
 // reordering columns without version sniffing. Everything before the header and
 // any short or garbled line is skipped.
+//
+// UNVALIDATED(#280): the header row and the C state are read from OpenZFS
+// source, never from a real kstat. headerIndex returning nil skips every row,
+// so a format we misread looks exactly like a pool with no writes.
 func parseTxgs(data string) []txgRow {
 	var (
 		rows        []txgRow

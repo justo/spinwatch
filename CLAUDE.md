@@ -170,6 +170,52 @@ first turn — so the wrong branch arrives looking like settled fact.
 read-only — it never blocks a command, writes state, or changes git config, and
 it prints nothing outside a Claude session.
 
+## Unproven assumptions
+
+Code that makes a claim about the **real world** it cannot check here — the shape
+of a host binary's output, a platform behaviour, a threshold picked rather than
+measured — does not merge on a note in the PR body. A merged PR is not a queue;
+nobody reopens it.
+
+Instead:
+
+1. `// UNVALIDATED(#N):` in the code, naming an **open** issue labelled
+   `needs:live-validation`. Say what breaks if the claim is wrong, not just that
+   it is unchecked.
+2. A row in `docs/CAPTURE-REQUESTS.md` saying what to run on the NAS to settle
+   it, and whether running it wakes a drive.
+3. Both come out when the capture lands: a fixture under
+   `src/probe/test/hostsim/testdata/<tool>/`, the marker deleted, the issue
+   closed.
+
+**Never write a fixture from documentation.** A file under `testdata/` is output
+captured from a real system or it does not exist. A plausible reconstruction is
+not a weaker fixture, it is a worse one — it proves only that the parser agrees
+with whoever wrote it, and it does so while looking like evidence. #270 is what
+that costs. Until a capture exists the parser's shape stays a string literal in
+its own test, where it is visibly a guess.
+
+Sanitise when the fixture is **derived**, never by running a regex over raw
+output — column widths and field lengths are what these parsers key on, so
+scrubbing the sample can destroy the thing under test.
+
+**`docs/CAPTURE-REQUESTS.md` is a live queue, not a one-off audit.** A new marker
+adds a row to it in the same change; a landed capture deletes one. The row is
+what makes a marker actionable — it names the command, whether running it wakes a
+drive, and which issue it closes — so a marker without one tells a reader the
+code is guessing and nothing about how to stop it.
+
+`scripts/check-validation-markers.sh` (`task validation`, and a CI job) holds
+three invariants, so none of this depends on remembering: every marker names an
+**open** issue, every marker's issue has a **row in `CAPTURE-REQUESTS.md`**, and
+every fixture directory records **what it was captured from**. The standing
+inventory — what is assumed and what breaks if it is wrong — is
+`docs/2026-09-11-unproven-assumptions.md`.
+
+Rank by silence, not severity: an assumption whose wrong answer degrades to
+"unknown" rather than an error is the dangerous kind, because it never produces a
+bug report.
+
 ## Code comments
 
 **Default to no comment.** Write one only for what the code cannot say: a
