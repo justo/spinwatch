@@ -1,0 +1,60 @@
+TIME                           CLASS
+Sep 19 2026 21:41:54.476000000 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "boot-pool"
+        pool_guid = 0xc53f8ca26c39f8e4
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "(none)"
+        history_internal_str = "pool version 5000; software version zfs-2.3.3-502-gaf3cb9485; uts (none) 6.12.105-production+truenas #1 SMP PREEMPT_DYNAMIC Mon Aug 31 21:20:44 UTC 2026 x86_64"
+        history_internal_name = "open"
+        history_txg = 0x24d
+        history_time = 0x6aaf6412
+        time = 0x6aaf6412 0x1c5f2f00 
+        eid = 0x1
+
+Sep 19 2026 21:41:54.496000000 sysevent.fs.zfs.config_sync
+        version = 0x0
+        class = "sysevent.fs.zfs.config_sync"
+        pool = "boot-pool"
+        pool_guid = 0xc53f8ca26c39f8e4
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6aaf6412 0x1d905c00 
+        eid = 0x2
+
+Sep 19 2026 21:41:54.496000000 sysevent.fs.zfs.pool_import
+        version = 0x0
+        class = "sysevent.fs.zfs.pool_import"
+        pool = "boot-pool"
+        pool_guid = 0xc53f8ca26c39f8e4
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6aaf6412 0x1d905c00 
+        eid = 0x3
+
+Sep 19 2026 21:41:54.500000000 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "boot-pool"
+        pool_guid = 0xc53f8ca26c39f8e4
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "(none)"
+        history_internal_str = "pool version 5000; software version zfs-2.3.3-502-gaf3cb9485; uts (none) 6.12.105-production+truenas #1 SMP PREEMPT_DYNAMIC Mon Aug 31 21:20:44 UTC 2026 x86_64"
+        history_internal_name = "import"
+        history_txg = 0x24f
+        history_time = 0x6aaf6412
+        time = 0x6aaf6412 0x1dcd6500 
+        eid = 0x4
+
+Sep 19 2026 21:41:54.516000000 sysevent.fs.zfs.config_sync
+        version = 0x0
+        class = "sysevent.fs.zfs.config_sync"
+        pool = "boot-pool"
+        pool_guid = 0xc53f8ca26c39f8e4
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6aaf6412 0x1ec18900 
+        eid = 0x5

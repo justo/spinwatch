@@ -13,4 +13,5 @@ are still owed — `zpool offline` on the rig can induce them (#276).
 |---|---|
 | `status-LP-t-pool1.txt` | raidz2 + mirrored log + cache + AVAIL spare. `(untrimmed)` on every leaf including the spare, and `logs` carries a trailing TAB that `cache` and `spares` do not |
 | `status-LP-t-pool2.txt` | Two-device mirror, the simplest whole-pool shape |
+| `events-v.txt` | `zpool events -v`: the `TIME CLASS` header, one unindented line per event with a space-bearing timestamp, and indented `key = value` detail. Read by core's `parseEventLine` (#283), which is why this one fixture is consumed from both trees |
 | `status-LP-t-boot-pool.txt` | A fresh install names its boot pool `boot-pool`, not the CORE-era `freenas-boot` every older fixture carries |

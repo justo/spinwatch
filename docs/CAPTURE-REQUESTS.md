@@ -135,6 +135,11 @@ already awake. This is why the probe only runs it at startup. Wanted: the full
 output including the non-ZFS devices — the EFI partition, swap, the boot pool —
 because the parser has to *ignore* those and nothing has ever proven it does.
 
+**Answered 2026-09-20** on the rig — `test/hostsim/testdata/blkid/export.txt`,
+whole output, EFI partition and boot pool included. It also settled something
+nobody had asked: cache and spare partitions carry **no `LABEL`**, only log and
+data members do, which is what keeps an L2ARC device out of `pool_memberships`.
+
 Worth knowing before spending array time on it: `parseBlkidOutput` is on #241's
 delete list, replaced by `disk.query` once #231 lands. It is not dead yet —
 `PARTUUID` aliasing was added to it in #287 — but this is a capture to take for
@@ -154,8 +159,13 @@ zfs mount -j
 
 The most silent failure in the tree: it is JSON, so a key we have wrong does not
 fail to parse, it decodes to zero and the probe runs with no watch paths and no
-error. The capture also settles #281 in one shot — whether `/mnt/.ix-apps` and
-`/var/db/system` really appear, and under which dataset names.
+error.
+
+**Answered 2026-09-20** — `test/hostsim/testdata/zfs/mount-j.json`, taken with
+Docker apps enabled so it settles #281 in the same shot: `/var/db/system` is
+`<pool>/.system`, `/mnt/.ix-apps` is `<pool>/ix-apps`, and the Docker data-root
+is a dataset of its own one level inside it. Cross-release stability (25.04,
+26.0) is what remains.
 
 ## 5. journalctl — #278
 
@@ -209,6 +219,14 @@ The `txgs` head is enough to settle the column header. A second capture a few
 seconds later would also show how deep the ring is, which is what says whether
 the 5s poll can miss a flush (#284).
 
+**Partly answered 2026-09-20** — the kstat header, `/proc/diskstats` and four
+`/proc/<pid>/cgroup` paths are in `test/hostsim/testdata/`. The cgroup capture
+found a live defect: `detectRuntime` matched the substring `docker` before
+checking for a systemd unit, so `docker.service` and `containerd.service` were
+reported as containers. Fixed. The sg-handle layout is confirmed on virtio-scsi
+but remains the array's question, since it is the HBA's; podman, kubernetes and
+lxc paths remain unseen.
+
 ## 7. TrueNAS middleware — #279
 
 | | |
@@ -221,7 +239,7 @@ the 5s poll can miss a flush (#284).
 midclt call auth.me
 midclt call api_key.query
 midclt call systemdataset.config
-midclt call pool.dataset.attachments '"/mnt/tank/foobar"'   # one monitored dataset
+midclt call pool.dataset.attachments '"tank/foobar"'        # a dataset NAME, not its mountpoint
 midclt call core.get_methods | head -c 2000
 ```
 
@@ -246,10 +264,12 @@ openSeaChest_PowerControl --version
 nsenter --target 1 --mount -- nosuchbinary ; echo "exit=$?"
 ```
 
-The nsenter half is not cosmetic: those two strings are how the probe tells "the
-host lacks this binary" from "the probe lacks `CAP_SYS_ADMIN`", which have
-opposite remediations, and hostsim reproduces them from the same source as the
-classifier — so the test proves only that the two agree with each other.
+**Answered 2026-09-20** for the nsenter half — `test/hostsim/testdata/nsenter/`,
+both failures provoked deliberately, and hostsim's stub now replays those files
+instead of quoting the same memory the classifier does. `openSeaChest` turns out
+to be installed on the rig after all, at 3.4.0, so its banner is no longer array-
+only; anchoring `parseOpenSeaChestVersion` on it is a code change rather than a
+capture.
 
 ## 9. zpool events — #283
 
@@ -262,6 +282,10 @@ classifier — so the test proves only that the two agree with each other.
 ```sh
 zpool events -v | head -200
 ```
+
+**Answered 2026-09-20** for the line shape —
+`test/hostsim/testdata/zpool/events-v.txt`, read from both trees. The
+attribution weights in #283's other two markers are not a capture question.
 
 ## 10. Timings — #284
 

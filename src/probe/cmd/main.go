@@ -109,8 +109,8 @@ func main() {
 
 	// Keyed off the same live mount table as placement, so a dataset mounted
 	// after startup is swept on the next collection (#235).
-	attached := attachments.NewCollector(runner.MountTable, func(ctx context.Context, path string) ([]attachments.Attachment, error) {
-		found, err := middleware.DatasetAttachments(ctx, path)
+	attached := attachments.NewCollector(runner.MountTable, func(ctx context.Context, dataset string) ([]attachments.Attachment, error) {
+		found, err := middleware.DatasetAttachments(ctx, dataset)
 		if err != nil {
 			return nil, err
 		}

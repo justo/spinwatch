@@ -34,7 +34,7 @@ type Sweep struct {
 	Swept    []string `json:"swept"`
 }
 
-type FetchFn func(ctx context.Context, path string) ([]Attachment, error)
+type FetchFn func(ctx context.Context, dataset string) ([]Attachment, error)
 
 // A sweep is one call per monitored dataset, each walking every delegate on the
 // NAS, against data that changes when a human edits a share — hence the cache.
@@ -146,11 +146,11 @@ func (c *Collector) collect() (sweep Sweep, ok bool) {
 	facts := []Fact{}
 	swept := make([]string, 0, len(paths))
 	for _, path := range paths {
-		attached, err := c.fetch(ctx, path)
+		attached, err := c.fetch(ctx, mountTable[path])
 		if err != nil {
 			// Core retires by absence, so half a sweep would retire every
 			// dataset it never reached. Abandon the whole thing.
-			c.log.Debug("dataset attachment sweep abandoned", "path", path, "err", err)
+			c.log.Debug("dataset attachment sweep abandoned", "dataset", mountTable[path], "err", err)
 			return Sweep{}, false
 		}
 		swept = append(swept, mountTable[path])
