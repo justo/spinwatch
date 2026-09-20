@@ -170,6 +170,28 @@ first turn — so the wrong branch arrives looking like settled fact.
 read-only — it never blocks a command, writes state, or changes git config, and
 it prints nothing outside a Claude session.
 
+## Never merge; leave develop alone
+
+**Do not merge a pull request. Ever.** Not when CI is green, not when it is
+plainly ready, not when the request sounds like a go-ahead. Evaluate,
+trial-merge locally to prove it works, report. The merge button is the user's.
+
+**Check the subject of the sentence before acting on it.** "I want to merge them
+all if possible" has the subject *I* — the user stating what they will do.
+Permission requires the subject to be you: "I want **you** to merge…", "go ahead
+and merge #N". Someone describing their own intent is not delegating it, however
+enthusiastic. Ambiguous subject → ask. This is the one that has actually gone
+wrong: four PRs merged off "I want to merge them all if possible".
+
+The same holds for every write to `develop` (and `main`): no commits, merges,
+pushes, reverts, branch moves, or PR state changes such as flipping a draft
+ready. Act only on an instruction naming the specific thing and the specific
+branch, in that message. A general approval, an earlier session's permission, or
+a branch name in task config is not that instruction.
+
+Everywhere else — a `claude/*` branch, a branch you created, an open PR's own
+head branch — is normal work and needs no permission.
+
 ## Unproven assumptions
 
 Code that makes a claim about the **real world** it cannot check here — the shape
@@ -252,6 +274,7 @@ files` table.
 - **Never commit a screenshot.** Shoot to a temp dir, look at it, send it to the user with `SendUserFile`, and describe what it shows in words in the PR body. `docs/screenshots/` is gitignored. Screenshots earn their keep during review and are worthless a month later, when the design has moved and the image has not — the repo is not where they go. This covers PNGs anywhere in the tree, not just that one directory; `src/core/ui/src/assets/` is for assets the app actually ships.
 - Committing and pushing automatically is fine on **new branches you create** and on **existing `claude/*` branches** — no need to ask first. On any other existing branch (`develop`, `main`, a human's feature branch, anyone else's work), commit and push only when explicitly asked, and only once per request. When in doubt about which case you're in, check `git branch --show-current` before committing.
 - NEVER force push (`--force`, `--force-with-lease`). Not ever, not for any reason, without explicit approval from the user first.
+- **Never merge a PR, and never write to `develop`** unless told to do that specific thing to that specific branch — see [Never merge; leave develop alone](#never-merge-leave-develop-alone).
 - Pick the branch by [Which branch to work on](#which-branch-to-work-on) — evaluate it before your first commit, every session. One branch per piece of work, always; work belonging to an open PR goes on that PR's head branch and nowhere else.
 - Commit messages must be concise — a short subject line plus at most one paragraph of body. For small or obvious changes (renames, single-line tweaks, cleanup), a one-line subject with no body is preferred.
 - Private information must never reach the repo — see [No private information](#no-private-information) below. This is a hard rule, not a guideline.
