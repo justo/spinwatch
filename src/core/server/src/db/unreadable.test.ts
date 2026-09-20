@@ -4,10 +4,10 @@ import { resolveTier } from '@spinwatch/hdddb';
 import { matchSpec } from '@spinwatch/hdddb';
 
 describe('unreadable survives the schema (#204 landmine 2)', () => {
-	// Before the migration, disk_states.tier was CHECK(IN
-	// ('spinning','low_power','sleep')). A fourth value threw, insertState
-	// failed, recordTransition returned null, and the drive silently froze at
-	// its last known state in the UI — a worse failure than the guess.
+	// disk_states.tier once read CHECK(IN ('spinning','low_power','sleep')).
+	// A fourth value threw, insertState failed, recordTransition returned null,
+	// and the drive silently froze at its last known state in the UI — a worse
+	// failure than the guess.
 	test('an unreadable reading can actually be written', () => {
 		const db = openMemoryDb();
 		const id = registerDisk(db, { device: '/dev/sda', pool: 'pool2', serial: 'S-A' });
@@ -33,15 +33,13 @@ describe('unreadable survives the schema (#204 landmine 2)', () => {
 		expect(() => insertState(db, '/dev/sda', 'ACTIVE', 'banana' as never, 1_700_000_000)).toThrow();
 	});
 
-	test('the migration is idempotent', () => {
+	test('the constraint is declared once', () => {
 		const db = openMemoryDb();
-		const sql = () =>
-			(db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='disk_states'").get() as { sql: string })
-				.sql;
-		expect(sql()).toContain("'unreadable'");
-		// openMemoryDb already ran migrations once; a second pass must not
-		// rebuild the table again or duplicate the constraint.
-		expect(sql().match(/unreadable/g)?.length).toBe(1);
+		const sql = (
+			db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='disk_states'").get() as { sql: string }
+		).sql;
+		expect(sql).toContain("'unreadable'");
+		expect(sql.match(/unreadable/g)?.length).toBe(1);
 	});
 });
 

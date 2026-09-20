@@ -170,6 +170,11 @@ So a rollback is safe within an additive stretch and not across a destructive
 one. Until #192 lands there is nothing that detects this for you — back the
 database up before rolling back across a release that migrated.
 
+**Nothing rolls back past the migration squash.** Migrations 1–31 were collapsed
+into `schema.sql`, so a database created by that build records only migration 1
+and an older image would try to replay 2–31 over a schema that already has them.
+Restore a backup taken on the older build instead.
+
 ## Verifying
 
 - Confirm the `Release` run succeeded — its summary lists the commits released

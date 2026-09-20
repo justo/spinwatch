@@ -8,56 +8,19 @@ function hasColumn(db: Database, table: string, column: string): boolean {
 	return cols.some(c => c.name === column);
 }
 
+function objects(db: Database, type: 'table' | 'index'): string[] {
+	return (
+		db.prepare(`SELECT name FROM sqlite_master WHERE type=? AND name NOT LIKE 'sqlite_%' ORDER BY name`).all(type) as {
+			name: string;
+		}[]
+	).map(r => r.name);
+}
+
 describe('runMigrations', () => {
 	test('records every migration on a fresh DB', () => {
 		const db = openMemoryDb();
 		const ids = (db.prepare('SELECT id FROM schema_migrations ORDER BY id').all() as { id: number }[]).map(r => r.id);
 		expect(ids).toEqual(migrations.map(m => m.id));
-	});
-
-	test('produces the full current schema on a fresh DB', () => {
-		const db = openMemoryDb();
-		// Per-pool reshape (#23): members live in wake_event_disks; the wake_events
-		// row carries the pool and no longer a single disk_id. SMART recording is
-		// gone — no SMART columns anywhere and no smart_attrs_on_wake config.
-		expect(hasColumn(db, 'wake_event_disks', 'disk_id')).toBe(true);
-		expect(hasColumn(db, 'wake_event_disks', 'power_on_hours')).toBe(false);
-		expect(hasColumn(db, 'wake_events', 'pool')).toBe(true);
-		expect(hasColumn(db, 'wake_events', 'disk_id')).toBe(false);
-		expect(hasColumn(db, 'wake_events', 'power_on_hours')).toBe(false);
-		const cfg = db.prepare("SELECT value FROM config WHERE key = 'smart_attrs_on_wake'").get() as {
-			value: string;
-		} | null;
-		expect(cfg).toBeNull();
-	});
-
-	test('carries platter I/O columns on wake_event_disks (#302)', () => {
-		const db = openMemoryDb();
-		for (const col of ['io_sampled', 'io_reset', 'io_reads', 'io_writes', 'io_sectors_read', 'io_sectors_written']) {
-			expect(hasColumn(db, 'wake_event_disks', col)).toBe(true);
-		}
-		expect(hasColumn(db, 'wake_event_disks', 'io_window_from')).toBe(true);
-		expect(hasColumn(db, 'wake_event_disks', 'io_window_to')).toBe(true);
-	});
-
-	test('creates the daemon_sessions coverage table', () => {
-		const db = openMemoryDb();
-		for (const col of ['id', 'started_at', 'last_seen_at', 'ended_at']) {
-			expect(hasColumn(db, 'daemon_sessions', col)).toBe(true);
-		}
-	});
-
-	test('upgrades a legacy DB to add daemon_sessions', () => {
-		// A pre-#61 DB has no daemon_sessions table and no schema_migrations.
-		const db = new Database(':memory:');
-		db.exec('PRAGMA foreign_keys = ON');
-		db.exec(
-			'CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL DEFAULT (unixepoch()))',
-		);
-
-		runMigrations(db);
-
-		expect(hasColumn(db, 'daemon_sessions', 'last_seen_at')).toBe(true);
 	});
 
 	test('is idempotent — a second run applies nothing and adds no duplicate rows', () => {
@@ -66,76 +29,6 @@ describe('runMigrations', () => {
 		expect(() => runMigrations(db)).not.toThrow();
 		const after = db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get() as { n: number };
 		expect(after.n).toBe(before.n);
-	});
-
-	test('upgrades a legacy DB that predates the framework', () => {
-		// Simulate a pre-#7 DB: tables exist but lack the SMART columns and the
-		// schema_migrations tracking table, and carry the stale 5s default.
-		const db = new Database(':memory:');
-		db.exec('PRAGMA foreign_keys = ON');
-		db.exec('CREATE TABLE disks (id INTEGER PRIMARY KEY)');
-		db.exec('CREATE TABLE wake_events (id INTEGER PRIMARY KEY, disk_id INTEGER, woken_at INTEGER)');
-		db.exec(
-			'CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL DEFAULT (unixepoch()))',
-		);
-		db.exec("INSERT INTO config (key, value) VALUES ('attribution_window_seconds', '5')");
-
-		runMigrations(db);
-
-		// Migration 8 (#23) reshapes wake_events to be per-pool and drops the SMART
-		// columns entirely (the feature is removed, not relocated).
-		expect(hasColumn(db, 'wake_event_disks', 'disk_id')).toBe(true);
-		expect(hasColumn(db, 'wake_events', 'pool')).toBe(true);
-		expect(hasColumn(db, 'wake_events', 'disk_id')).toBe(false);
-		expect(hasColumn(db, 'wake_events', 'power_on_hours')).toBe(false);
-		const win = db.prepare("SELECT value FROM config WHERE key = 'attribution_window_seconds'").get() as {
-			value: string;
-		};
-		expect(win.value).toBe('90');
-		const ids = (db.prepare('SELECT id FROM schema_migrations ORDER BY id').all() as { id: number }[]).map(r => r.id);
-		expect(ids).toEqual(migrations.map(m => m.id));
-	});
-
-	test('migration 8 moves per-disk wakes into the member join table (#23)', () => {
-		const db = new Database(':memory:');
-		db.exec('PRAGMA foreign_keys = ON');
-		// Bring the DB up to just before the per-pool reshape.
-		runMigrations(
-			db,
-			migrations.filter(m => m.id <= 7),
-		);
-		// A disk in a pool with an old-style per-drive wake.
-		db.prepare('INSERT INTO disks (id, serial) VALUES (1, ?)').run('SER1');
-		db.prepare("INSERT INTO pool_memberships (disk_id, pool, device) VALUES (1, 'tank', '/dev/sda')").run();
-		db.prepare('INSERT INTO wake_events (disk_id, woken_at) VALUES (1, 1000)').run();
-
-		runMigrations(db); // applies migration 8
-
-		expect(hasColumn(db, 'wake_events', 'disk_id')).toBe(false);
-		const ev = db.prepare('SELECT id, woken_at, pool FROM wake_events').get() as {
-			id: number;
-			woken_at: number;
-			pool: string;
-		};
-		expect(ev.pool).toBe('tank'); // backfilled from the disk's active membership
-		const member = db.prepare('SELECT disk_id FROM wake_event_disks WHERE wake_event_id=?').get(ev.id);
-		expect(member).toEqual({ disk_id: 1 });
-	});
-
-	test('preserves a user-set attribution_window_seconds', () => {
-		const db = new Database(':memory:');
-		db.exec('PRAGMA foreign_keys = ON');
-		db.exec(
-			'CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL DEFAULT (unixepoch()))',
-		);
-		db.exec("INSERT INTO config (key, value) VALUES ('attribution_window_seconds', '42')");
-
-		runMigrations(db);
-
-		const win = db.prepare("SELECT value FROM config WHERE key = 'attribution_window_seconds'").get() as {
-			value: string;
-		};
-		expect(win.value).toBe('42');
 	});
 
 	test('applies only pending migrations when some are already recorded', () => {
@@ -170,5 +63,149 @@ describe('runMigrations', () => {
 			},
 		]); // only #3 runs → calls = 3
 		expect(calls).toBe(3);
+	});
+});
+
+// An edit that drops a table or index from schema.sql fails nowhere until a
+// query hits it at runtime. These pin the inventory.
+describe('the consolidated baseline', () => {
+	test('creates every table the app reads', () => {
+		expect(objects(openMemoryDb(), 'table')).toEqual([
+			'admin_account',
+			'alerts',
+			'api_keys',
+			'attribution_audit',
+			'attribution_identities',
+			'auth_state',
+			'config',
+			'daemon_sessions',
+			'daemon_status',
+			'dataset_attachments',
+			'disk_states',
+			'disks',
+			'io_sessions',
+			'kb_backfill_runs',
+			'kb_program_content',
+			'kb_state',
+			'maintenance_spans',
+			'platform_credential',
+			'pool_memberships',
+			'schema_migrations',
+			'vdev_state_history',
+			'wake_attributions',
+			'wake_event_disks',
+			'wake_events',
+		]);
+	});
+
+	test('creates every index', () => {
+		// idx_wake_attributions_identity_id: intended by #78, lost to a name
+		// collision with #15's, restored by the squash.
+		expect(objects(openMemoryDb(), 'index')).toEqual([
+			'idx_alerts_active',
+			'idx_api_keys_hash',
+			'idx_attribution_audit_identity',
+			'idx_attribution_audit_run',
+			'idx_daemon_sessions_time',
+			'idx_dataset_attachments_dataset',
+			'idx_dataset_attachments_open',
+			'idx_disk_states_lookup',
+			'idx_identities_cause',
+			'idx_identities_kb',
+			'idx_io_sessions_ended',
+			'idx_io_sessions_identity',
+			'idx_io_sessions_open',
+			'idx_io_sessions_pool_started',
+			'idx_kb_program_content_updated',
+			'idx_maintenance_open',
+			'idx_maintenance_window',
+			'idx_memberships_by_device',
+			'idx_memberships_by_pool',
+			'idx_one_active_membership',
+			'idx_one_active_membership_per_device',
+			'idx_vdev_history_lookup',
+			'idx_wake_attributions_event',
+			'idx_wake_attributions_identity',
+			'idx_wake_attributions_identity_id',
+			'idx_wake_event_disks_disk',
+			'idx_wake_events_woken',
+		]);
+	});
+
+	test('seeds exactly the user-editable settings', () => {
+		const db = openMemoryDb();
+		const rows = db.prepare('SELECT key, value FROM config ORDER BY key').all() as { key: string; value: string }[];
+		expect(rows).toEqual([
+			{ key: 'attribution_high_threshold_seconds', value: '2' },
+			{ key: 'attribution_window_seconds', value: '90' },
+			{ key: 'continuous_attribution_enabled', value: 'false' },
+			{ key: 'continuous_retention_days', value: '7' },
+			{ key: 'continuous_sample_interval_seconds', value: '10' },
+			{ key: 'fatrace_enabled', value: 'true' },
+			{ key: 'ping_interval_seconds', value: '5' },
+			{ key: 'poll_interval_seconds', value: '30' },
+			{ key: 'retention_days', value: '0' },
+			{ key: 'session_gap_seconds', value: '120' },
+		]);
+	});
+
+	test('the seed never overwrites a value already set', () => {
+		// Matters on any DB reaching the baseline with config already populated.
+		const db = new Database(':memory:');
+		db.exec('PRAGMA foreign_keys = ON');
+		db.exec(
+			'CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL DEFAULT (unixepoch()))',
+		);
+		db.exec("INSERT INTO config (key, value) VALUES ('attribution_window_seconds', '42')");
+
+		runMigrations(db);
+
+		const win = db.prepare("SELECT value FROM config WHERE key = 'attribution_window_seconds'").get() as {
+			value: string;
+		};
+		expect(win.value).toBe('42');
+	});
+
+	test('wake_events is per-pool, with members and platter I/O on the join table', () => {
+		const db = openMemoryDb();
+		expect(hasColumn(db, 'wake_events', 'pool')).toBe(true);
+		expect(hasColumn(db, 'wake_events', 'disk_id')).toBe(false);
+		expect(hasColumn(db, 'wake_event_disks', 'disk_id')).toBe(true);
+		for (const col of [
+			'io_sampled',
+			'io_reset',
+			'io_reads',
+			'io_writes',
+			'io_sectors_read',
+			'io_sectors_written',
+			'io_ticks',
+			'io_window_from',
+			'io_window_to',
+		]) {
+			expect(hasColumn(db, 'wake_event_disks', col)).toBe(true);
+		}
+	});
+
+	// Removed by #23: SpinWatch monitors sleep/wake, not drive health.
+	test('SMART recording left no trace', () => {
+		const db = openMemoryDb();
+		expect(hasColumn(db, 'wake_events', 'power_on_hours')).toBe(false);
+		expect(hasColumn(db, 'wake_event_disks', 'power_on_hours')).toBe(false);
+		expect(db.prepare("SELECT value FROM config WHERE key = 'smart_attrs_on_wake'").get()).toBeNull();
+	});
+
+	test("disk_states.tier accepts 'unreadable'", () => {
+		const db = openMemoryDb();
+		db.prepare('INSERT INTO disks (id, serial) VALUES (1, ?)').run('SERIAL123');
+		expect(() =>
+			db
+				.prepare('INSERT INTO disk_states (disk_id, raw_state, tier, recorded_at) VALUES (1, ?, ?, 1)')
+				.run('UNKNOWN', 'unreadable'),
+		).not.toThrow();
+		expect(() =>
+			db
+				.prepare('INSERT INTO disk_states (disk_id, raw_state, tier, recorded_at) VALUES (1, ?, ?, 2)')
+				.run('ACTIVE', 'bogus'),
+		).toThrow();
 	});
 });
