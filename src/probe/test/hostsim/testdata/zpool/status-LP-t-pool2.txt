@@ -1,0 +1,11 @@
+  pool: pool2
+ state: ONLINE
+config:
+
+	NAME           STATE     READ WRITE CKSUM
+	pool2          ONLINE       0     0     0
+	  mirror-0     ONLINE       0     0     0
+	    /dev/sdi1  ONLINE       0     0     0  (untrimmed)
+	    /dev/sdj1  ONLINE       0     0     0  (untrimmed)
+
+errors: No known data errors

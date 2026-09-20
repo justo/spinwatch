@@ -22,12 +22,14 @@ func smbShare(names ...string) []Attachment {
 	return []Attachment{{Type: "SMB Share", Service: "cifs", Names: names}}
 }
 
-func byPath(answers map[string][]Attachment) FetchFn {
-	return func(_ context.Context, path string) ([]Attachment, error) { return answers[path], nil }
+// Keyed by dataset name, which is what middleware resolves — a mountpoint is
+// an ENOENT there (#235).
+func byDataset(answers map[string][]Attachment) FetchFn {
+	return func(_ context.Context, dataset string) ([]Attachment, error) { return answers[dataset], nil }
 }
 
 func TestFacts_ReportsOnlyDatasetsSomethingUses(t *testing.T) {
-	c := NewCollector(mountTable, byPath(map[string][]Attachment{"/mnt/pool2/media": smbShare("Media")}), testLog())
+	c := NewCollector(mountTable, byDataset(map[string][]Attachment{"pool2/media": smbShare("Media")}), testLog())
 
 	sweep, _ := c.Facts()
 	if len(sweep.Datasets) != 1 {
@@ -50,9 +52,9 @@ func TestFacts_ReportsOnlyDatasetsSomethingUses(t *testing.T) {
 // sweep never reached.
 func TestFacts_APartialSweepIsDiscardedRatherThanServed(t *testing.T) {
 	calls := 0
-	c := NewCollector(mountTable, func(_ context.Context, path string) ([]Attachment, error) {
+	c := NewCollector(mountTable, func(_ context.Context, dataset string) ([]Attachment, error) {
 		calls++
-		if path == "/mnt/pool2/media" {
+		if dataset == "pool2/media" {
 			return nil, errors.New("platform unreachable")
 		}
 		return smbShare("Backups"), nil
@@ -143,14 +145,14 @@ func TestFacts_CachesUntilTTLExpires(t *testing.T) {
 // look, so it is no answer rather than an empty one — core would read the
 // latter as "nothing is configured anywhere" and retire every stored row.
 func TestFacts_NoMountTableIsNoAnswer(t *testing.T) {
-	c := NewCollector(func() map[string]string { return nil }, byPath(nil), testLog())
+	c := NewCollector(func() map[string]string { return nil }, byDataset(nil), testLog())
 	if sweep, ok := c.Facts(); ok {
 		t.Errorf("sweep = %+v, ok = true, want no answer without a mount table", sweep)
 	}
 }
 
 func TestFacts_ReturnsACopy(t *testing.T) {
-	c := NewCollector(mountTable, byPath(map[string][]Attachment{"/mnt/pool2": smbShare("Media")}), testLog())
+	c := NewCollector(mountTable, byDataset(map[string][]Attachment{"pool2": smbShare("Media")}), testLog())
 	first, _ := c.Facts()
 	first.Datasets[0].Dataset = "clobbered"
 	first.Datasets[0].Attachments[0].Names[0] = "clobbered"

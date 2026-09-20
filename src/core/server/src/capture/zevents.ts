@@ -18,9 +18,8 @@ export type ZeventSummary = {
 // which zpool prints with spaces in it. Splitting from the right is what keeps
 // "Sep 08 2026 14:21:00.000000000 sysevent.fs.zfs.resilver_start" intact.
 //
-// UNVALIDATED(#283): that line shape is written from expectation, not from a
-// captured `zpool events -v` log. capture.sh counts the same way from the same
-// source, so if both are wrong they agree and nothing contradicts them.
+// Pinned against a captured log (the probe's testdata/zpool/events-v.txt),
+// which capture.sh counts the same way from.
 export function parseEventLine(line: string): Zevent | null {
 	if (!line || /^\s/.test(line)) return null;
 	if (line.startsWith('TIME')) return null;

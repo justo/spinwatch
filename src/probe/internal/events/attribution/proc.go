@@ -171,16 +171,22 @@ func primaryCgroupPath(lines []string) string {
 	return ""
 }
 
-// detectRuntime reaches beyond Docker so podman, containerd, k8s, lxc and bare
-// systemd workloads are labelled too.
+// detectRuntime labels podman, containerd, k8s, lxc and bare systemd workloads
+// too. A `.service` leaf decides first: TrueNAS always runs docker.service and
+// containerd.service, and matching the substring ahead of it labelled those
+// daemons containers (#280). A systemd-driver container is a `.scope`, so it
+// still falls through.
 //
-// UNVALIDATED(#280): substring matching over cgroup paths we have not seen on
-// TrueNAS. An unrecognised path yields "", which downstream treats as a bare
-// host process rather than as an unidentified one.
+// UNVALIDATED(#280): podman, kubernetes and lxc are still substring matches on
+// paths nobody has seen here.
 func detectRuntime(cgroupPath string) string {
-	switch {
-	case cgroupPath == "":
+	if cgroupPath == "" {
 		return ""
+	}
+	if strings.HasSuffix(filepath.Base(cgroupPath), ".service") {
+		return "systemd"
+	}
+	switch {
 	case strings.Contains(cgroupPath, "docker"):
 		return "docker"
 	case strings.Contains(cgroupPath, "libpod"), strings.Contains(cgroupPath, "podman"):
