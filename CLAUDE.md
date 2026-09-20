@@ -173,10 +173,15 @@ it prints nothing outside a Claude session.
 ## Never merge; leave develop alone
 
 **Do not merge a pull request. Ever.** Not when CI is green, not when it is
-plainly ready, not when the request sounds like a go-ahead. "Review the open PRs
-and merge them all if possible" describes what the **user** will do with your
-findings — it is not an instruction to you. Evaluate, trial-merge locally to
-prove it works, report. The merge button is theirs.
+plainly ready, not when the request sounds like a go-ahead. Evaluate,
+trial-merge locally to prove it works, report. The merge button is the user's.
+
+**Check the subject of the sentence before acting on it.** "I want to merge them
+all if possible" has the subject *I* — the user stating what they will do.
+Permission requires the subject to be you: "I want **you** to merge…", "go ahead
+and merge #N". Someone describing their own intent is not delegating it, however
+enthusiastic. Ambiguous subject → ask. This is the one that has actually gone
+wrong: four PRs merged off "I want to merge them all if possible".
 
 The same holds for every write to `develop` (and `main`): no commits, merges,
 pushes, reverts, branch moves, or PR state changes such as flipping a draft
