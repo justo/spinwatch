@@ -480,6 +480,42 @@ paths:
               schema:
                 $ref: "#/components/schemas/UnmetDependencies"
 
+  /smb/sessions:
+    get:
+      operationId: listSMBSessions
+      summary: List the SMB sessions Samba currently holds
+      description: |
+        Samba's own view of who is connected, from `smbstatus -j` on the host, for
+        wakes that arrive as `smbd` and carry no usable client identity of their own.
+
+        Unwindowed and point-in-time: smbstatus keeps no history, so this answers
+        "who is connected now" and is sampled when a wake is detected, never per
+        tick. A client that touched a file and disconnected before the sample does
+        not appear, so treat it as best-effort enrichment rather than attribution.
+
+        An absent smbstatus, or a Samba that is not running, degrades to an empty
+        array rather than an error.
+      responses:
+        "200":
+          description: Array of SMB sessions (may be empty)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SMBSession"
+              example:
+                - session_id: "3819052890"
+                  username: media
+                  machine: listening-post
+                  addresses: ["ipv4:192.0.2.11:49702"]
+        "401":
+          description: Missing or invalid API key
+          content:
+            text/plain:
+              schema:
+                type: string
+
   /journal/query:
     get:
       operationId: queryJournal
@@ -1003,6 +1039,35 @@ components:
           format: date-time
           description: RFC 3339 wall-clock time the sample was taken (not the txg's monotonic birth).
           example: "2024-05-05T03:14:02.123Z"
+
+    SMBSession:
+      type: object
+      description: |
+        One SMB session, flattened from smbstatus' nested output. Both `machine`
+        and `addresses` are carried because either can be absent or useless: the
+        client address lives on the session's channels, not on the session itself.
+      properties:
+        session_id:
+          type: string
+          description: Samba's session id. Falls back to the key smbstatus filed it under.
+          example: "3819052890"
+        username:
+          type: string
+          description: The connecting user, omitted when Samba reports none.
+          example: media
+        machine:
+          type: string
+          description: Client machine name, falling back to the session hostname.
+          example: listening-post
+        addresses:
+          type: array
+          description: |
+            Every distinct channel endpoint for this session, sorted. A
+            multichannel client has one session and several addresses.
+          items:
+            type: string
+          example: ["ipv4:192.0.2.11:49702"]
+      required: [session_id]
 
     JournalEntry:
       type: object
