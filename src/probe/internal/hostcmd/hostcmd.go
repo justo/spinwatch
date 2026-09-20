@@ -49,6 +49,7 @@ var (
 	timeoutZfsMount   = 15 * time.Second
 	timeoutZpool      = 15 * time.Second
 	timeoutJournalctl = 20 * time.Second
+	timeoutSmbstatus  = 10 * time.Second
 	timeoutVersion    = 10 * time.Second
 	// timeoutOpenSeaChest is longer than the polled commands above: it is never
 	// on a per-tick budget (#238 — on-demand only), and scanning EPC mode pages

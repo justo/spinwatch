@@ -36,6 +36,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/placement"
 	"github.com/justo/spinwatch/src/probe/internal/platform"
 	"github.com/justo/spinwatch/src/probe/internal/preflight"
+	"github.com/justo/spinwatch/src/probe/internal/smb"
 	"github.com/justo/spinwatch/src/probe/internal/txg"
 	"github.com/justo/spinwatch/src/probe/internal/zfs"
 )
@@ -52,6 +53,8 @@ type Config struct {
 	// DiskStats reports completed platter I/O per device in a window (#240).
 	DiskStats func(from, to time.Time) []diskstats.Window
 	Journal   func(from, to time.Time) ([]journal.Entry, error)
+	// SMB samples Samba sessions at wake time; nil disables /smb/sessions.
+	SMB func() ([]smb.Session, error)
 
 	// Allowlist empty accepts any device discovered by Pools.
 	Allowlist []string
@@ -94,6 +97,7 @@ type Server struct {
 	txgActivityFn func(pool string, from, to time.Time) []txg.Sample
 	diskStatsFn   func(from, to time.Time) []diskstats.Window
 	journalFn     func(from, to time.Time) ([]journal.Entry, error)
+	smbFn         func() ([]smb.Session, error)
 	allowlist     map[string]bool
 	stateFn       drives.StateFn
 	inventoryFn   drives.InventoryFn
@@ -137,6 +141,7 @@ func New(cfg Config) *Server {
 		txgActivityFn: cfg.TxgActivity,
 		diskStatsFn:   cfg.DiskStats,
 		journalFn:     cfg.Journal,
+		smbFn:         cfg.SMB,
 		allowlist:     allowlist,
 		stateFn:       cfg.State,
 		inventoryFn:   cfg.Inventory,
@@ -208,6 +213,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /zfs/txgs", s.gated(s.handleZFSTxgs))
 	mux.HandleFunc("GET /diskstats/query", s.gated(s.handleDiskStats))
 	mux.HandleFunc("GET /journal/query", s.gated(s.handleJournal))
+	mux.HandleFunc("GET /smb/sessions", s.gated(s.handleSMB))
 	mux.HandleFunc("POST /sleep", s.gated(s.handleSleep))
 	mux.HandleFunc("POST /loglevel", s.handleLogLevel)
 	mux.HandleFunc("GET /platform/attachments", s.gated(s.handleAttachments))
