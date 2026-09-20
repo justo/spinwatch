@@ -140,10 +140,10 @@ func parseSection(status, wanted string) string {
 // still reports DEGRADED, so the condition is never silent; it just cannot be
 // attributed to a drive, and naming a drive we cannot locate would be worse.
 //
-// UNVALIDATED(#276): a healthy raidz2 block with log, cache and an AVAIL spare
-// has been read; degraded, resilvering and spare-INUSE layouts are still
-// inferred. An unmatched row yields no vdev at all, which downstream reads as
-// "nothing to say about this drive".
+// UNVALIDATED(#276): the healthy layouts are now captured
+// (test/hostsim/testdata/zpool); degraded, resilvering and spare-INUSE are
+// still inferred. An unmatched row yields no vdev at all, which downstream
+// reads as "nothing to say about this drive".
 func parseVdevs(status string) []Vdev {
 	var (
 		vdevs         []Vdev

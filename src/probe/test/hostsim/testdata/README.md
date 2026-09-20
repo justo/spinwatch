@@ -13,6 +13,11 @@ it is visibly a guess, and the code carries an `UNVALIDATED(#N)` marker.
 | Directory | Tool | Captured |
 |---|---|---|
 | `epc/` | `openSeaChest_PowerControl --showEPCSettings` | 3.4.0, live TrueNAS (#270) |
+| `zpool/` | `zpool status -LP -t <pool>` | zfs-2.3.9-1, TrueNAS 25.10.7 on the VM rig (#271) |
+
+A rig capture needs no sanitising — its pools and serials are invented already —
+but it can only pin a *shape*. A value (a power state, a real serial, a
+temperature) still has to come from the array.
 
 Everything else the probe parses is still owed a capture.
 `docs/CAPTURE-REQUESTS.md` is the list, with the exact read-only command for

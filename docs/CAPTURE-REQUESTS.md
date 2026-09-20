@@ -102,21 +102,21 @@ the shapes that matter and the ones never seen — a healthy pool exercises almo
 none of the parser. If a scrub is scheduled, catching it mid-run is the whole
 capture.
 
-**Partly answered.** A rig pool carrying raidz2 data, a mirrored `log`, a
-`cache` and a spare has been read, which settles the config-block layout that
-was previously inferred: the section headers, the leaf rows under each, and a
-spare's `AVAIL` row. Three things it did *not* settle, and they are now the
-whole of this request:
+**Partly answered.** The healthy layouts are captured and committed —
+`test/hostsim/testdata/zpool/`, taken from the rig with `-t`, which adds
+`(untrimmed)` to every leaf including the spare's counter-less `AVAIL` row. Two
+things are left, and they are now the whole of this request:
 
 - **`INUSE`.** Only the idle `AVAIL` spelling was seen. `parseVdevs` skips both,
   so a spare going `INUSE` is still invisible to core.
-- **Degraded and resilvering.** Inducible on the rig with `zpool offline` — do
-  that before deriving the fixture, or it pins the one shape the parser already
-  handles.
-- **Whether `parseVdevs` should be reading these sections at all.** It has no
-  notion of which section a row sits under, and a `cache` device's leaf line is
-  indistinguishable from a data member's. Trace what core does with that before
-  writing the fixture; it may be a finding rather than a fixture.
+- **Degraded and resilvering.** Inducible on the rig with `zpool offline`, which
+  is the cheapest capture left in this file.
+
+The third open question — whether `parseVdevs` should be reading the `cache` and
+`spares` sections at all — is settled and needed no fixture. It emits the cache
+leaf, and core drops it, because `blkid` gives a cache partition no `LABEL` and
+so it never becomes a `pool_memberships` row. Log devices *are* labelled and
+resolve as the members they are.
 
 ## 3. blkid — #277
 
