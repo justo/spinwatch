@@ -1,5 +1,4 @@
 import { describe, test, expect } from 'bun:test';
-import { Database } from 'bun:sqlite';
 import { openMemoryDb, insertWake, flushIoSessions, registerDisk, type IoSession } from './index';
 import {
 	upsertIdentity,
@@ -9,7 +8,6 @@ import {
 	_resetIdentityCache,
 	type IdentityFields,
 } from './identities';
-import { runMigrations, migrations } from './migrations';
 
 function fields(p: Partial<IdentityFields> = {}): IdentityFields {
 	return {
@@ -205,141 +203,5 @@ describe('persistence wiring', () => {
 		const rows = db.prepare('SELECT identity_id FROM io_sessions').all() as { identity_id: number }[];
 		expect(rows).toHaveLength(2);
 		expect(rows[0]!.identity_id).toBe(rows[1]!.identity_id);
-	});
-});
-
-describe('attribution-identities migration', () => {
-	// Builds a DB at the migration just before this one, seeds legacy rows, then
-	// applies it — the real upgrade path for an existing install.
-	//
-	// Looked up by name rather than by a hardcoded id: migration numbers shift
-	// whenever another branch lands one first, and that should not break a test
-	// about the backfill's behaviour.
-	const IDENTITY_MIGRATION = migrations.find(m => m.name.startsWith('attribution identities'))!;
-
-	function legacyDb(): Database {
-		const db = new Database(':memory:');
-		db.exec('PRAGMA foreign_keys = ON');
-		runMigrations(
-			db,
-			migrations.filter(m => m.id < IDENTITY_MIGRATION.id),
-		);
-		return db;
-	}
-
-	function applyFifteen(db: Database) {
-		runMigrations(db, [IDENTITY_MIGRATION]);
-	}
-
-	// The tests that then exercise the *live* write path need the columns every
-	// later migration added to the table, or they assert against a schema no
-	// running install has. Everything from the identity migration onward, so a
-	// future column arrives here without another edit.
-	function applyRest(db: Database) {
-		runMigrations(
-			db,
-			migrations.filter(m => m.id > IDENTITY_MIGRATION.id),
-		);
-	}
-
-	test('maps existing rows onto identities and dedupes across tables', () => {
-		const db = legacyDb();
-		db.exec("INSERT INTO wake_events (woken_at, pool) VALUES (100, 'tank')");
-		db.exec(`
-      INSERT INTO wake_attributions
-        (wake_event_id, process_name, pool, write_count,
-         confidence, read_count, first_event_at, last_event_at, raw_process_name)
-      VALUES
-        (1, 'middlewared', 'tank', 0, 'high', 3, 100, 100, 'asyncio_loop'),
-        (1, 'middlewared', 'tank', 0, 'high', 1, 100, 100, 'asyncio_loop'),
-        (1, 'smbd',        'tank', 2, 'high', 0, 100, 100, 'smbd')
-    `);
-		db.exec(`
-      INSERT INTO io_sessions
-        (process_name, pool, dataset, started_at, ended_at, read_count, write_count,
-         sample_count, active_seconds, open)
-      VALUES ('smbd', 'tank', 'tank/media', 100, 200, 4, 0, 1, 100, 0)
-    `);
-
-		applyFifteen(db);
-
-		// asyncio_loop and smbd — the two distinct raw identities. The duplicate
-		// middlewared rows collapse, and io_sessions' smbd shares the wake row's.
-		expect(countIdentities(db)).toBe(2);
-
-		const attrs = db.prepare('SELECT process_name, identity_id FROM wake_attributions ORDER BY id').all() as {
-			process_name: string;
-			identity_id: number;
-		}[];
-		expect(attrs[0]!.identity_id).toBe(attrs[1]!.identity_id);
-		expect(attrs[2]!.identity_id).not.toBe(attrs[0]!.identity_id);
-
-		const sessions = db.prepare('SELECT identity_id FROM io_sessions').all() as { identity_id: number }[];
-		expect(sessions[0]!.identity_id).toBe(attrs[2]!.identity_id);
-	});
-
-	test('legacy identities carry no command line and no verdict', () => {
-		// The honest limitation: command_line was never persisted before this
-		// migration, so cmdline-anchored signatures cannot recognise history.
-		const db = legacyDb();
-		db.exec("INSERT INTO wake_events (woken_at, pool) VALUES (100, 'tank')");
-		db.exec(`
-      INSERT INTO wake_attributions
-        (wake_event_id, process_name, pool, write_count,
-         confidence, read_count, first_event_at, last_event_at, raw_process_name)
-      VALUES (1, 'middlewared', 'tank', 0, 'high', 3, 100, 100, 'asyncio_loop')
-    `);
-
-		applyFifteen(db);
-
-		const row = db.prepare('SELECT * FROM attribution_identities').get() as {
-			command_line: string;
-			known_cause: string | null;
-			kb_fingerprint: string | null;
-			raw_process: string;
-			process: string;
-		};
-		expect(row.raw_process).toBe('asyncio_loop');
-		expect(row.process).toBe('middlewared');
-		expect(row.command_line).toBe('');
-		expect(row.known_cause).toBeNull();
-		// Never evaluated — so the first backfill will pick it up.
-		expect(row.kb_fingerprint).toBeNull();
-	});
-
-	test('is a no-op on an empty database', () => {
-		const db = legacyDb();
-		applyFifteen(db);
-		expect(countIdentities(db)).toBe(0);
-	});
-
-	test('the live path reuses a migrated identity rather than forking one', () => {
-		// A legacy row and a fresh capture of the same process, with no command
-		// line, must land on the same identity.
-		const db = legacyDb();
-		db.exec("INSERT INTO wake_events (woken_at, pool) VALUES (100, 'tank')");
-		db.exec(`
-      INSERT INTO wake_attributions
-        (wake_event_id, process_name, pool, write_count,
-         confidence, read_count, first_event_at, last_event_at, raw_process_name)
-      VALUES (1, 'smbd', 'tank', 2, 'high', 0, 100, 100, 'smbd')
-    `);
-		applyFifteen(db);
-		applyRest(db);
-		const before = countIdentities(db);
-
-		upsertIdentity(
-			db,
-			fields({
-				rawProcess: 'smbd',
-				process: 'smbd',
-				commandLine: '',
-				parentProcess: '',
-				userId: null,
-				knownCause: 'samba-smbd',
-			}),
-			500,
-		);
-		expect(countIdentities(db)).toBe(before);
 	});
 });

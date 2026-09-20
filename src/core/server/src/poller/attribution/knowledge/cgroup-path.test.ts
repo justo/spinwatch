@@ -204,9 +204,9 @@ describe('backfill', () => {
 		expect(getIdentity(db, id)!.known_cause).toBe('truenas-middlewared');
 	});
 
-	test('a row migrated before the column existed is left unrecognised, not mislabelled', () => {
-		// Documents the known limit: pre-migration rows hold '' until the identity
-		// is seen live again. The backfill must not guess.
+	test('a row with no cgroup path is left unrecognised, not mislabelled', () => {
+		// A probe that reports no cgroup path leaves '' behind. The backfill has
+		// nothing to anchor on and must not guess.
 		const db = openMemoryDb();
 		const id = upsertIdentity(db, fields({ cgroupPath: '' }), 1000);
 		db.prepare('UPDATE attribution_identities SET kb_fingerprint = NULL, known_cause = NULL WHERE id = ?').run(id);

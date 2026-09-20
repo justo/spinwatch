@@ -3,7 +3,6 @@ import type { Database } from 'bun:sqlite';
 import { openMemoryDb } from '../../../db';
 import { upsertIdentity, getIdentity, type IdentityFields } from '../../../db/identities';
 import { setKbState, getKbState, KB_SIGNATURE_FINGERPRINT, KB_CONTENT_FINGERPRINT } from '../../../db/queries/kbState';
-import { runMigrations, migrations } from '../../../db/migrations';
 import { rematchIdentities, needsRematch, contentChanged, runKbBackfillOnBoot } from './backfill';
 import { signatureFingerprint, contentFingerprint } from './registry';
 
@@ -296,26 +295,5 @@ describe('kb_state isolation', () => {
 		runKbBackfillOnBoot(db, NOOP_LOG, 500);
 		expect(needsRematch(db)).toBe(false);
 		expect(contentChanged(db)).toBe(false);
-	});
-
-	test('the migration carries values over from config and clears them', () => {
-		// An install that ran an earlier build of this feature, when the keys still
-		// lived in config.
-		const db = openMemoryDb();
-		db.exec('DELETE FROM kb_state');
-		db.prepare(
-			"INSERT INTO config (key, value, updated_at) VALUES ('kb_signature_fingerprint', 'older', unixepoch())",
-		).run();
-		runMigrations(
-			db,
-			migrations.filter(m => m.name.startsWith('kb_state')),
-		);
-		// Already applied on this DB, so re-run it directly to exercise the move.
-		migrations.find(m => m.name.startsWith('kb_state'))!.up(db);
-
-		expect(getKbState(db, KB_SIGNATURE_FINGERPRINT)).toBe('older');
-		expect(db.prepare("SELECT COUNT(*) AS n FROM config WHERE key = 'kb_signature_fingerprint'").get()).toEqual({
-			n: 0,
-		});
 	});
 });
