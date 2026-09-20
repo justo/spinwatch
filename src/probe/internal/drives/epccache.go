@@ -14,6 +14,9 @@ const (
 	// every disk.update — a live API call, not a boot-only one — so a value
 	// cached for the life of the process would keep reporting timers the
 	// operator has since changed.
+	// UNVALIDATED(#284): six hours is a guess at how often disk.update rewrites
+	// these timers. Too long serves a stale reading as current; too short forks
+	// openSeaChest more than the drives warrant.
 	DefaultEPCMaxAge = 6 * time.Hour
 
 	// MinEPCMaxAge / MaxEPCMaxAge clamp what a caller may ask for. The floor is

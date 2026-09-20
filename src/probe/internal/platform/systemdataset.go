@@ -7,6 +7,10 @@ import "context"
 // netdata's metrics database and Samba's TDBs live under it and are written
 // continuously, so a data pool hosting it can never be idle (#225). That makes
 // this configuration, not activity — one round trip, four fields, no device IO.
+//
+// UNVALIDATED(#279): these four field names are from middleware source, not a
+// live answer. A rename decodes to an empty Pool, which this deliberately
+// reports as "no pool" rather than as an error.
 type SystemDataset struct {
 	Pool string `json:"pool"`
 	// False means the pool was never chosen, only defaulted onto. Telling

@@ -90,6 +90,10 @@ type SystemDatasetConfig struct {
 // no canonical mountpoint, and the question is moot anyway because `zfs mount
 // -j` needs OpenZFS >= 2.3.0 (preflight.MinZFS), which no TrueNAS release
 // predating the Docker apps migration ships.
+//
+// UNVALIDATED(#281): both paths are cited from middleware source, not observed,
+// and their stability across 25.04/25.10/26.0 is assumed. A miss produces no
+// fact and no log line — the app's highest-value advisory simply never appears.
 var canonicalMounts = []struct {
 	mountpoint string
 	kind       Kind

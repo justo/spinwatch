@@ -42,6 +42,10 @@ func withWaitLimit(cmd *exec.Cmd) *exec.Cmd {
 // a healthy call (milliseconds) and tight against the 30s poll interval; blkid
 // is the outlier because it raw-probes every block device, at startup only.
 // Vars, not consts, so tests can shorten them.
+//
+// UNVALIDATED(#284): every figure here was reasoned about, none measured. The
+// real latency distribution of these calls on a full array — a spinning-up
+// drive, blkid across every device — has never been recorded.
 var (
 	timeoutSmartctl   = 10 * time.Second
 	timeoutHdparm     = 10 * time.Second

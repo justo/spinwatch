@@ -8,6 +8,9 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/hostcmd"
 )
 
+// UNVALIDATED(#277): these key names are from the zfs(8) man page, not from a
+// real `zfs mount -j`. A renamed key does not fail to unmarshal — it decodes to
+// the zero value, so the probe would run with no watch paths and no error.
 type zfsMountOutput struct {
 	OutputVersion zfsMountVersion       `json:"output_version"`
 	Datasets      map[string]zfsDataset `json:"datasets"`

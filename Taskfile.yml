@@ -20,6 +20,11 @@ tasks:
     desc: Lint all services
     deps: [probe:lint, ui:lint]
 
+  validation:
+    desc: Check that every UNVALIDATED(#N) marker names an open issue (CI gate)
+    cmds:
+      - ./scripts/check-validation-markers.sh
+
   fmt:
     desc: Format the src/core workspace with Biome
     dir: src/core

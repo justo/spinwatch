@@ -17,6 +17,10 @@ type Attachment struct {
 
 // Middleware types `attachments` loosely enough that a delegate returning
 // objects rather than names is possible, so it is decoded late.
+//
+// UNVALIDATED(#279): the delegate entry shape is inferred, not captured. An
+// entry we cannot decode yields no names, and core retires attachments by
+// absence — so a decode miss reads as the operator having deleted their shares.
 type attachmentEntry struct {
 	Type        string            `json:"type"`
 	Service     *string           `json:"service"`
