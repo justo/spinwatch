@@ -43,10 +43,9 @@ func nsenterDiagnostic(output string) (string, bool) {
 // stderr is passed explicitly because CombinedOutput folds stderr into stdout
 // and leaves ExitError.Stderr empty.
 //
-// UNVALIDATED(#282): the two nsenter diagnostics matched below are quoted from
-// memory of util-linux, and hostsim's stub reproduces them from this same
-// source — so the integration test proves only that the two agree. Getting it
-// wrong sends the operator to the wrong remediation.
+// Both diagnostics are pinned against real nsenter output
+// (test/hostsim/testdata/nsenter), which hostsim's stub now replays rather than
+// quoting from the same memory this did.
 func classifyHostErr(name string, err error, stderr []byte) error {
 	if err == nil {
 		return nil

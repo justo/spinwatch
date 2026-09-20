@@ -13,6 +13,21 @@ it is visibly a guess, and the code carries an `UNVALIDATED(#N)` marker.
 | Directory | Tool | Captured |
 |---|---|---|
 | `epc/` | `openSeaChest_PowerControl --showEPCSettings` | 3.4.0, live TrueNAS (#270) |
+| `zpool/` | `zpool status -LP -t`, `zpool events -v` | the VM rig (#271) |
+| `blkid/` | `blkid -o export` | the VM rig |
+| `zfs/` | `zfs mount -j` | the VM rig |
+| `txgs/` | `/proc/spl/kstat/zfs/<pool>/txgs` | the VM rig |
+| `diskstats/` | `/proc/diskstats` | the VM rig |
+| `cgroup/` | `/proc/<pid>/cgroup` | the VM rig |
+| `nsenter/` | nsenter's two failure diagnostics | the VM rig |
+| `midclt/` | TrueNAS middleware responses | the VM rig |
+
+Everything marked "the VM rig" was captured on 2026-09-20 from a TrueNAS SCALE
+25.10.7 guest; each directory's own README says exactly what produced it.
+
+A rig capture needs no sanitising — its pools and serials are invented already —
+but it can only pin a *shape*. A value (a power state, a real serial, a
+temperature) still has to come from the array.
 
 Everything else the probe parses is still owed a capture.
 `docs/CAPTURE-REQUESTS.md` is the list, with the exact read-only command for

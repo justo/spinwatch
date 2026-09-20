@@ -22,24 +22,24 @@ The probe's entire contract with the host is ten surfaces:
 | Surface | Read by | Capture |
 |---|---|---|
 | `smartctl --json --info` | `internal/drives/smartctl.go` | owed |
-| `zpool status -LP -t` | `internal/zfs/poolstatus.go` | owed |
-| `blkid -o export` | `internal/drives/pool.go` | owed |
-| `zfs mount -j` | `internal/drives/datasets.go` | owed |
+| `zpool status -LP -t` | `internal/zfs/poolstatus.go` | **healthy layouts** (#271) |
+| `blkid -o export` | `internal/drives/pool.go` | **have one** (#271) |
+| `zfs mount -j` | `internal/drives/datasets.go` | **have one** (#271) |
 | `journalctl --output json` | `internal/journal/journal.go` | owed |
 | `openSeaChest_PowerControl --showEPCSettings` | `internal/drives/epc.go` | **have one** (#270) |
-| sysfs, `/proc`, the txgs kstat | `sgmap.go`, `attribution/proc.go`, `txg/kstat.go` | owed |
-| `/proc/diskstats` | `internal/diskstats/diskstats.go` | owed, unmarked — see below |
-| TrueNAS middleware JSON-RPC | `internal/platform/` | owed |
-| `zpool events -v` | `src/core/server/src/capture/zevents.ts` | owed |
+| sysfs, `/proc`, the txgs kstat | `sgmap.go`, `attribution/proc.go`, `txg/kstat.go` | **kstat + cgroup** (#271); sg layout owed by the array |
+| `/proc/diskstats` | `internal/diskstats/diskstats.go` | **have one** (#271), unmarked — see below |
+| TrueNAS middleware JSON-RPC | `internal/platform/` | **four envelopes** (#271); `api_key.query` owed |
+| `zpool events -v` | `src/core/server/src/capture/zevents.ts` | **have one** (#271) |
 
 `/proc/diskstats` (#301) landed after this sweep and is the one row that carries
 no `UNVALIDATED` marker: its field offsets are documented kernel ABI, and
 `parseDiskstats` reads them off a length check rather than an exact field count,
-so a kernel adding columns cannot break it. A capture is still wanted — it is
-the only sensor that watches the platter — but it is not a guess.
+so a kernel adding columns cannot break it. It has a capture as of 2026-09-20
+all the same, being the only sensor that watches the platter.
 
-One of ten is evidence. The other eight stay string literals in their own tests
-— visibly guesses — until a sample lands. Writing plausible fixtures for them
+As of 2026-09-20 seven of ten carry a capture. The rest stay string literals in
+their own tests — visibly guesses — until a sample lands. Writing plausible fixtures for them
 would close the gap on paper and leave it exactly where it was: a reconstruction
 proves the parser agrees with whoever wrote it, which is the thing #270 found
 after two releases of green CI. `docs/CAPTURE-REQUESTS.md` lists what to run on
@@ -219,10 +219,33 @@ The envelope is worth pinning. Nothing inside it is.
 
 **Row 2 is partly answered.** A live config block carrying raidz2, a mirrored
 `log`, a `cache` and an `AVAIL` spare has been read, so the section headers and
-leaf layout are no longer inferred. `INUSE`, degraded and resilvering are not,
-and the same reading raised a question the sweep did not: `parseVdevs` has no
-notion of which section a row sits under, so a `cache` device's leaf line is
-indistinguishable from a data member's. Trace that before deriving the fixture.
+leaf layout are no longer inferred. `INUSE`, degraded and resilvering are not.
+
+**2026-09-20 — six of the ten surfaces now have a capture.** One rig session
+landed `zpool status -LP -t`, `blkid -o export`, `zfs mount -j`, the txgs kstat,
+`/proc/diskstats`, `/proc/<pid>/cgroup`, both nsenter diagnostics, `zpool events
+-v` and four middleware envelopes, and retired nine of the twenty-five
+`UNVALIDATED` markers. What is still owed is what the rig structurally cannot
+answer: smartctl's power vocabulary, a journal window spanning a real wake, the
+array's own HBA layout, and every timing. Two findings came out of the reading
+rather than the parsing, and both were live defects:
+
+- `pool.dataset.attachments` resolves a dataset **name**; the sweep passed the
+  mountpoint, which middleware answers `[ENOENT]`. One failed call abandons the
+  whole sweep, so the attachments panel could never have populated (#235).
+- `detectRuntime` matched the substring `docker` before checking for a systemd
+  unit, so `docker.service` and `containerd.service` — the two daemons most
+  likely to be writing to a pool — were labelled containers (#280).
+
+Neither is a parser disagreeing with a fixture. Both are what a capture is
+*for*: the first real answer disagreed with what the code assumed the question
+was.
+
+**The cache-leaf question the last session left open is closed**, and needed no
+fixture. `parseVdevs` does emit the cache device, and core drops it, because
+`blkid` gives a cache or spare partition no `LABEL` and so it never becomes a
+`pool_memberships` row. Log devices are labelled and resolve as the members they
+are.
 
 ## How a row closes
 

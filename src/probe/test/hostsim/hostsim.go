@@ -103,7 +103,7 @@ func Install(t *testing.T, opts Options) *Host {
 	versions := opts.Versions
 
 	if !opts.NoNsenter {
-		writeScript(t, filepath.Join(binDir, "nsenter"), nsenterScript(hostDir, opts.NamespaceDenied))
+		writeScript(t, filepath.Join(binDir, "nsenter"), nsenterScript(t, hostDir, opts.NamespaceDenied))
 	}
 
 	// An empty version means the host lacks the tool, so the stub simply isn't
@@ -161,15 +161,21 @@ func (h *Host) Argv(t *testing.T) []string {
 }
 
 // nsenterScript reproduces the parts of nsenter's behaviour the probe depends
-// on, including its diagnostics — those exact strings are what classifyHostErr
-// keys on, so hard-coding them here is the point rather than a shortcut.
-func nsenterScript(hostDir string, namespaceDenied bool) string {
+// on. Both diagnostics come from testdata/nsenter, captured by provoking the
+// two failures on a real host (#282); quoting them here instead only proved
+// that the stub and the classifier remembered util-linux the same way.
+//
+// The missing-binary line names the binary, so the capture's `nosuchbinary` is
+// swapped for the shell's `$cmd` — the one variable in it.
+func nsenterScript(t *testing.T, hostDir string, namespaceDenied bool) string {
+	t.Helper()
 	deny := ""
 	if namespaceDenied {
-		deny = `echo "nsenter: cannot open /proc/1/ns/mnt: Permission denied" >&2
+		deny = fmt.Sprintf(`echo %q >&2
 exit 1
-`
+`, nsenterFixture(t, "no-namespace.txt"))
 	}
+	notFound := strings.Replace(nsenterFixture(t, "missing-binary.txt"), "nosuchbinary", `$cmd`, 1)
 	return fmt.Sprintf(`#!/bin/sh
 %s
 # Real invocation shape: nsenter --target 1 --mount -- <cmd> [args...]
@@ -182,12 +188,20 @@ shift 4
 cmd="$1"; shift
 target="%s/$cmd"
 if [ ! -x "$target" ]; then
-  # Byte-for-byte what util-linux emits when it cannot exec the target.
-  echo "nsenter: failed to execute $cmd: No such file or directory" >&2
+  echo "%s" >&2
   exit 127
 fi
 exec "$target" "$@"
-`, deny, hostDir)
+`, deny, hostDir, notFound)
+}
+
+func nsenterFixture(t *testing.T, name string) string {
+	t.Helper()
+	body, err := os.ReadFile(filepath.Join("testdata", "nsenter", name))
+	if err != nil {
+		t.Fatalf("nsenter fixture %s: %v", name, err)
+	}
+	return strings.TrimSpace(string(body))
 }
 
 // KnownPool is the only pool the stub host recognises. `zpool status` on

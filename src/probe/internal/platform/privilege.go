@@ -43,9 +43,8 @@ func (r *roleSet) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// UNVALIDATED(#279): auth.me's shape is modelled from middleware source. The
-// roles $set wrapper below is this having already been wrong once; the rest of
-// the shape has had no such correction.
+// Pinned against a live auth.me (test/hostsim/testdata/midclt), including the
+// `$set` wrapper on roles that a plain []string tag silently reads as empty.
 type authMe struct {
 	PwName    string `json:"pw_name"`
 	Privilege struct {

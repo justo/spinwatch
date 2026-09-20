@@ -18,19 +18,22 @@ type Attachment struct {
 // Middleware types `attachments` loosely enough that a delegate returning
 // objects rather than names is possible, so it is decoded late.
 //
-// UNVALIDATED(#279): the delegate entry shape is inferred, not captured. An
-// entry we cannot decode yields no names, and core retires attachments by
-// absence — so a decode miss reads as the operator having deleted their shares.
+// Captured shape (test/hostsim/testdata/midclt): `attachments` are plain
+// strings, and a delegate with no service — a snapshot task — sends
+// `"service": null`, which is why Service is a pointer here.
 type attachmentEntry struct {
 	Type        string            `json:"type"`
 	Service     *string           `json:"service"`
 	Attachments []json.RawMessage `json:"attachments"`
 }
 
-// path is the dataset's mountpoint, not its name: the delegates match on paths.
-func (s *Supervisor) DatasetAttachments(ctx context.Context, path string) ([]Attachment, error) {
+// The argument is the dataset *name* (`pool1/foobar`). Middleware resolves it
+// as a PoolDataset id, so a mountpoint answers `[ENOENT] PoolDataset
+// /mnt/pool1/foobar does not exist` — and since one failed call abandons the
+// whole sweep, passing the wrong one costs the entire feature (#235).
+func (s *Supervisor) DatasetAttachments(ctx context.Context, dataset string) ([]Attachment, error) {
 	var entries []attachmentEntry
-	if err := s.Call(ctx, "pool.dataset.attachments", &entries, path); err != nil {
+	if err := s.Call(ctx, "pool.dataset.attachments", &entries, dataset); err != nil {
 		return nil, err
 	}
 	return decodeAttachments(entries), nil

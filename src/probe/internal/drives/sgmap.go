@@ -33,9 +33,10 @@ func sgDeviceFor(device string) (string, error) {
 	return sgDeviceForSys(device, sysBlockRoot())
 }
 
-// UNVALIDATED(#280): this sysfs path, and taking the first entry, come from a
-// generic Linux layout — not from this array's HBA. errNoSGHandle is permanent,
-// so a layout difference retires EPC for the drive until the probe restarts.
+// UNVALIDATED(#280): the path and the single entry under it are confirmed on a
+// real SCSI stack (virtio-scsi, one sg per disk) but not on this array's HBA.
+// errNoSGHandle is permanent, so a layout difference retires EPC for the drive
+// until the probe restarts.
 func sgDeviceForSys(device, sysBlock string) (string, error) {
 	name := filepath.Base(device)
 	dir := filepath.Join(sysBlock, name, "device", "scsi_generic")
