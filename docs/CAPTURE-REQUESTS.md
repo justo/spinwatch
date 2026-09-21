@@ -102,15 +102,23 @@ the shapes that matter and the ones never seen — a healthy pool exercises almo
 none of the parser. If a scrub is scheduled, catching it mid-run is the whole
 capture.
 
-**Partly answered.** The healthy layouts are captured and committed —
-`test/hostsim/testdata/zpool/`, taken from the rig with `-t`, which adds
-`(untrimmed)` to every leaf including the spare's counter-less `AVAIL` row. Two
-things are left, and they are now the whole of this request:
+**Mostly answered.** Eleven `status-*` fixtures in `test/hostsim/testdata/zpool/`
+cover scrub, resilver, degraded, spare-`INUSE`, sequential rebuild and
+initialize, each induced on the rig. Two things are left:
 
-- **`INUSE`.** Only the idle `AVAIL` spelling was seen. `parseVdevs` skips both,
-  so a spare going `INUSE` is still invisible to core.
-- **Degraded and resilvering.** Inducible on the rig with `zpool offline`, which
-  is the cheapest capture left in this file.
+- **Raidz expansion.** `expansion in progress` is the last wording still taken
+  from documentation. It needs a free disk, so bump `NDISKS` in the rig's
+  `vm-up.sh` and `zpool attach pool1 raidz2-0 <new>`.
+- **Non-zero counters**, and the `FAULTED`/`UNAVAIL`/`REMOVED` leaf states.
+  `zinject` induces both; every counter in the captures reads 0.
+
+**How to induce the rest**, since the method is the reusable part: write a few
+GB of `/dev/urandom` into the pool first — without it a scrub finishes in under
+a second — then brake the running scan with
+`echo 1 > /sys/module/zfs/parameters/zfs_scan_suspend_progress`. Offline a member
+by its **partition UUID**, not its `/dev/sdX1` path: the pool names members by
+partuuid and `-LP` only resolves that for display, so `zpool offline pool1
+/dev/sdb1` answers `no such device in pool`.
 
 The third open question — whether `parseVdevs` should be reading the `cache` and
 `spares` sections at all — is settled and needed no fixture. It emits the cache

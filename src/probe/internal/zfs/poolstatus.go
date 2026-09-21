@@ -140,10 +140,10 @@ func parseSection(status, wanted string) string {
 // still reports DEGRADED, so the condition is never silent; it just cannot be
 // attributed to a drive, and naming a drive we cannot locate would be worse.
 //
-// UNVALIDATED(#276): the healthy layouts are now captured
-// (test/hostsim/testdata/zpool); degraded, resilvering and spare-INUSE are
-// still inferred. An unmatched row yields no vdev at all, which downstream
-// reads as "nothing to say about this drive".
+// UNVALIDATED(#276): healthy, degraded, resilvering and spare-INUSE layouts are
+// all captured (test/hostsim/testdata/zpool). FAULTED, UNAVAIL and REMOVED
+// leaves, and any non-zero counter, are still unseen — states pass through
+// uppercased rather than mapped, so the risk is the row shape, not the word.
 func parseVdevs(status string) []Vdev {
 	var (
 		vdevs         []Vdev
@@ -196,6 +196,12 @@ func parseVdevs(status string) []Vdev {
 // which is the direction worth being wrong in.
 var trimAnnotation = regexp.MustCompile(`(?i)\(([^)]*trim[^)]*)\)`)
 
+// A sequential rebuild scopes its scan line to the vdev being rebuilt —
+// `resilver (mirror-0) in progress` — and OpenZFS 2.3 prints no "rebuild in
+// progress" line at all, so matching only that wording read every rebuild as a
+// healing resilver (#276). The healing form carries no parenthesised vdev.
+var rebuildScan = regexp.MustCompile(`resilver \([^)]+\) in progress`)
+
 // splitTrimAnnotation separates the trim column from the state note. Both land
 // in the same trailing text, and a vdev prints both at once: a faulted member
 // on a `-t` host reads "too many errors  (untrimmed)".
@@ -236,10 +242,9 @@ func parseCount(raw string) uint64 {
 // must not register, or every pool would look permanently busy after its last
 // scrub.
 //
-// UNVALIDATED(#276): only scrub, resilver and trim are verified against
-// captured output from a real pool. rebuild, initialize and expand are matched
-// from OpenZFS's documented wording — an unmatched line yields no kind, the safe
-// direction to be wrong in, but a running expansion then reads as an idle pool.
+// UNVALIDATED(#276): expansion is still matched from OpenZFS's documented
+// wording — an unmatched line yields no kind, the safe direction to be wrong in,
+// but a running expansion then reads as an idle pool.
 func parseScanState(status string) []Kind {
 	var kinds []Kind
 	seen := map[Kind]bool{}
@@ -254,7 +259,7 @@ func parseScanState(status string) []Kind {
 		switch {
 		case strings.Contains(lower, "scrub in progress"):
 			add(Scrub)
-		case strings.Contains(lower, "rebuild in progress"):
+		case strings.Contains(lower, "rebuild in progress"), rebuildScan.MatchString(lower):
 			add(Rebuild)
 		case strings.Contains(lower, "resilver in progress"), strings.Contains(lower, "resilvering"):
 			add(Resilver)
@@ -266,10 +271,10 @@ func parseScanState(status string) []Kind {
 			add(Expand)
 		}
 	}
-	// A sequential resilver reports itself twice: "rebuild in progress" on the
-	// scan line, and "(resilvering)" on each vdev being rebuilt. One operation,
-	// so the more specific kind wins — otherwise every rebuild would also
-	// register as a healing resilver.
+	// A sequential resilver reports itself twice: the scan line above, and
+	// "(resilvering)" on each vdev being rebuilt. One operation, so the more
+	// specific kind wins — otherwise every rebuild would also register as a
+	// healing resilver.
 	if seen[Rebuild] && seen[Resilver] {
 		withoutResilver := kinds[:0]
 		for _, kind := range kinds {

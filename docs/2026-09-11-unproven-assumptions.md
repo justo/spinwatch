@@ -217,9 +217,28 @@ rate — is not evidence of anything. `disk.query` on the rig returns a
 structurally correct envelope whose `serial` is `""` and whose `model` is null.
 The envelope is worth pinning. Nothing inside it is.
 
-**Row 2 is partly answered.** A live config block carrying raidz2, a mirrored
+**Row 2 is nearly answered.** A live config block carrying raidz2, a mirrored
 `log`, a `cache` and an `AVAIL` spare has been read, so the section headers and
-leaf layout are no longer inferred. `INUSE`, degraded and resilvering are not.
+leaf layout are no longer inferred.
+
+**2026-09-21 — the transient states were induced rather than waited for.** Three
+GB of incompressible data into the pools, then `zfs_scan_suspend_progress` to
+brake a running scan, and every layout #276 called never-seen was captured:
+degraded, resilvering, spare-`INUSE` with its three-level `spare-0` nesting,
+sequential rebuild, initialize. Raidz expansion and a non-zero counter are what
+is left.
+
+It found a third defect, of the same species as the first two — the code was
+sure of the question, not the answer. `parseScanState` matched `rebuild in
+progress` for a sequential rebuild; OpenZFS 2.3 prints **`resilver (mirror-0) in
+progress`** and no rebuild line at all, so every rebuild read as a healing
+resilver and the `Rebuild` kind was unreachable. The dedup below it, written to
+resolve a double-report that never happens, was dead code.
+
+Two smaller findings the same captures settled: a leaf mid-resilver carries
+**two** parenthesised groups (`(resilvering)  (untrimmed)`) and the #288 split
+handles it; and a pool can print **two `scan:` lines at once**, a finished scrub
+and a finished rebuild, because a rebuild is scoped to one vdev.
 
 **2026-09-20 — six of the ten surfaces now have a capture.** One rig session
 landed `zpool status -LP -t`, `blkid -o export`, `zfs mount -j`, the txgs kstat,

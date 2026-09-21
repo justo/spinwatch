@@ -1,0 +1,29 @@
+  pool: pool1
+ state: DEGRADED
+status: One or more devices is currently being resilvered.  The pool will
+	continue to function, possibly in a degraded state.
+action: Wait for the resilver to complete.
+  scan: resilver in progress since Sun Sep 20 17:08:04 2026
+	7.33G / 7.33G scanned, 1.33G / 7.14G issued at 341M/s
+	316M resilvered, 18.66% done, 00:00:17 to go
+config:
+
+	NAME             STATE     READ WRITE CKSUM
+	pool1            DEGRADED     0     0     0
+	  raidz2-0       DEGRADED     0     0     0
+	    spare-0      DEGRADED     0     0     0
+	      /dev/sdb1  OFFLINE      0     0     0  (untrimmed)
+	      /dev/sdf1  ONLINE       0     0     0  (resilvering)  (untrimmed)
+	    /dev/sda1    ONLINE       0     0     0  (untrimmed)
+	    /dev/sdc1    ONLINE       0     0     0  (untrimmed)
+	    /dev/sdd1    ONLINE       0     0     0  (untrimmed)
+	logs	
+	  mirror-1       ONLINE       0     0     0
+	    /dev/sde1    ONLINE       0     0     0  (untrimmed)
+	    /dev/sdg1    ONLINE       0     0     0  (untrimmed)
+	cache
+	  /dev/sdh1      ONLINE       0     0     0  (untrimmed)
+	spares
+	  /dev/sdf1      INUSE     currently in use  (untrimmed)
+
+errors: No known data errors

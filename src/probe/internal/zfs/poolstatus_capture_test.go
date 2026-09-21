@@ -3,6 +3,7 @@ package zfs
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -88,5 +89,116 @@ func TestParsePoolStatus_CapturedBootPool(t *testing.T) {
 	}
 	if len(got.Vdevs) != 1 || got.Vdevs[0].Device != "/dev/vda3" {
 		t.Fatalf("vdevs = %+v, want one /dev/vda3", got.Vdevs)
+	}
+}
+
+// Every state below was induced on the VM rig (#276): a scrub and a resilver
+// caught mid-flight against 3 GiB of real data, a member offlined, a spare
+// activated, and a sequential rebuild on the mirror.
+func TestParsePoolStatus_CapturedDegraded(t *testing.T) {
+	got, ok := parsePoolStatus("pool1", readCapture(t, "status-degraded.txt"))
+	if !ok {
+		t.Fatal("ok = false, want true")
+	}
+	if got.Health != "DEGRADED" {
+		t.Errorf("Health = %q, want DEGRADED", got.Health)
+	}
+	if !contains(got.StatusText, "taken offline by the administrator") {
+		t.Errorf("StatusText = %q, want the wrapped paragraph joined", got.StatusText)
+	}
+	var offline []string
+	for _, v := range got.Vdevs {
+		if v.State == "OFFLINE" {
+			offline = append(offline, v.Device)
+		}
+	}
+	if len(offline) != 1 || offline[0] != "/dev/sdb1" {
+		t.Errorf("offline members = %v, want exactly /dev/sdb1", offline)
+	}
+}
+
+// `spare-0` nests leaves a level deeper than any other layout, and the spare's
+// device appears twice — once as the member doing the work, once in `spares`
+// as INUSE.
+func TestParsePoolStatus_CapturedSpareInUse(t *testing.T) {
+	got, _ := parsePoolStatus("pool1", readCapture(t, "status-spare-inuse-resilvering.txt"))
+
+	byDevice := map[string]Vdev{}
+	for _, v := range got.Vdevs {
+		if _, dup := byDevice[v.Device]; dup {
+			t.Errorf("%s reported twice — the INUSE spares row was counted as a member", v.Device)
+		}
+		byDevice[v.Device] = v
+	}
+	if v, found := byDevice["/dev/sdb1"]; !found || v.State != "OFFLINE" {
+		t.Errorf("the replaced member = %+v, want OFFLINE inside spare-0", v)
+	}
+	if v, found := byDevice["/dev/sdf1"]; !found || v.State != "ONLINE" {
+		t.Errorf("the activated spare = %+v, want ONLINE inside spare-0", v)
+	}
+	// Five leaves under a four-wide raidz2, because the replaced member and
+	// its replacement are both present. Core's membership join sees one more
+	// device than the pool has members until the next DiscoverPools.
+	if len(got.Vdevs) != 8 {
+		t.Errorf("got %d vdevs, want 8 (5 raidz2 mid-replacement, 2 log, 1 cache)", len(got.Vdevs))
+	}
+}
+
+// A leaf mid-resilver carries two parenthesised groups. The trim column must
+// not swallow the state note, nor the note the trim column (#288).
+func TestParsePoolStatus_CapturedResilveringLeafCarriesBothAnnotations(t *testing.T) {
+	got, _ := parsePoolStatus("pool1", readCapture(t, "status-resilvering.txt"))
+	for _, v := range got.Vdevs {
+		if v.Device != "/dev/sdf1" {
+			continue
+		}
+		if v.Note != "(resilvering)" || v.Trim != "untrimmed" {
+			t.Errorf("resilvering leaf = %+v, want note (resilvering) and trim untrimmed", v)
+		}
+		return
+	}
+	t.Error("/dev/sdf1 missing from the resilvering capture")
+}
+
+func TestParseScanState_Captured(t *testing.T) {
+	cases := map[string][]Kind{
+		"status-scrub-in-progress.txt":           {Scrub},
+		"status-scrub-finished.txt":              nil,
+		"status-resilvering.txt":                 {Resilver},
+		"status-spare-inuse-resilvered.txt":      nil,
+		"status-initializing.txt":                {Initialize},
+		"status-rebuild-finished.txt":            nil,
+		"status-degraded.txt":                    nil,
+		"status-online-spare-still-attached.txt": nil,
+		// `resilver (mirror-0) in progress` — OpenZFS 2.3 prints no "rebuild in
+		// progress" line, so matching only that read a rebuild as a healing
+		// resilver and left the Rebuild kind unreachable.
+		"status-rebuild.txt": {Rebuild},
+	}
+	for fixture, want := range cases {
+		got := parseScanState(readCapture(t, fixture))
+		if len(got) != len(want) {
+			t.Errorf("%s: kinds = %v, want %v", fixture, got, want)
+			continue
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Errorf("%s: kinds = %v, want %v", fixture, got, want)
+				break
+			}
+		}
+	}
+}
+
+// Two `scan:` lines at once: a finished scrub and a finished rebuild, tracked
+// separately because a rebuild is scoped to one vdev. Neither is in progress,
+// so neither may register.
+func TestParseScanState_CapturedTwoScanLines(t *testing.T) {
+	body := readCapture(t, "status-rebuild-finished.txt")
+	if n := strings.Count(body, "scan:"); n != 2 {
+		t.Fatalf("fixture carries %d scan lines, want 2", n)
+	}
+	if kinds := parseScanState(body); len(kinds) != 0 {
+		t.Errorf("kinds = %v, want none — both scans are finished", kinds)
 	}
 }
