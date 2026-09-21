@@ -9,26 +9,20 @@ import (
 // Vdev is one leaf device in a pool's config block: the physical member whose
 // state and error counters say which drive is in trouble.
 type Vdev struct {
-	// Device is a real node (/dev/sda1) rather than the partition UUID TrueNAS
-	// names vdevs by, courtesy of `zpool status -LP`. It is usually a
-	// *partition*; the web side maps it to its whole disk before joining to a
-	// drive record.
+	// A real node rather than the partuuid TrueNAS names vdevs by, courtesy of
+	// -LP. Usually a partition; the web side maps it to its whole disk.
 	Device string `json:"device"`
-	// State is zpool's own vocabulary (ONLINE, DEGRADED, FAULTED, OFFLINE,
-	// UNAVAIL, REMOVED), uppercased and otherwise passed through rather than
-	// mapped, so an unfamiliar state still reaches the user.
+	// Uppercased and otherwise passed through rather than mapped, so an
+	// unfamiliar state still reaches the user.
 	State string `json:"state"`
 	Read  uint64 `json:"read"`
 	Write uint64 `json:"write"`
 	Cksum uint64 `json:"cksum"`
-	// Note is the state annotation zpool appends after the counters ("too many
-	// errors", "cannot open", "(resilvering)") — why this vdev is in the state
-	// it is in.
+	// The annotation zpool appends after the counters ("too many errors",
+	// "(resilvering)") — why this vdev is in the state it is in.
 	Note string `json:"note,omitempty"`
-	// Trim is `zpool status -t`'s trim column ("untrimmed", "trim
-	// unsupported"), split out of the same trailing text because it says
-	// nothing about vdev health and read as a Note it explained failures it
-	// had no bearing on (#288).
+	// `-t`'s trim column, split out of the same trailing text: read as a Note
+	// it explained failures it had no bearing on (#288).
 	Trim string `json:"trim,omitempty"`
 }
 
@@ -46,11 +40,8 @@ type PoolStatus struct {
 	Vdevs      []Vdev `json:"vdevs"`
 }
 
-// The parsers below are pure, so they are table-tested against captured output
-// without exec. Each reports ok=false when the text carries no `state:` line at
-// all, which is how an empty or error response is told apart from a healthy
-// pool with nothing else to report.
-
+// ok=false when the text carries no `state:` line at all, which is how an empty
+// or error response is told apart from a healthy pool.
 func parsePoolStatus(name, status string) (PoolStatus, bool) {
 	health, found := parsePoolHealth(status)
 	if !found {
@@ -76,26 +67,20 @@ func parsePoolHealth(status string) (health string, found bool) {
 	return "", false
 }
 
-// topLevelKeys is a fixed set rather than "anything before a colon" because
-// continuation lines routinely contain colons — timestamps in a scan line, URLs
-// in a see line — and treating those as new fields would truncate the paragraph
-// they belong to. An unknown field is read as continuation text, degrading to
-// slightly-too-long prose rather than to silently lost output.
+// A fixed set rather than "anything before a colon": continuation lines carry
+// colons (scan timestamps, see URLs), and treating those as fields would
+// truncate the paragraph they belong to.
 var topLevelKeys = map[string]bool{
 	"pool": true, "state": true, "status": true, "action": true,
 	"see": true, "scan": true, "scrub": true, "config": true,
 	"errors": true, "checkpoint": true, "remove": true, "trim": true,
-	// A raidz expansion reports on its own `expand:` line, beside `scan:`
-	// rather than inside it, so an omission here would fold it into whichever
-	// paragraph came before.
+	// An expansion reports beside `scan:`, not inside it, so an omission here
+	// folds it into the paragraph before.
 	"expand": true,
 }
 
-// fieldName returns the top-level field a line starts, if any. Indentation is
-// deliberately not consulted: zpool right-aligns its keys and indents
-// continuations, but whether the indent arrives as tabs or spaces varies with
-// how the text was captured, so keying on it would make the parser depend on
-// the transport rather than the format.
+// Indentation is deliberately not consulted: tabs versus spaces varies with how
+// the text was captured, which would make the parser depend on the transport.
 func fieldName(line string) (key, value string, isField bool) {
 	key, value, found := strings.Cut(strings.TrimSpace(line), ":")
 	if !found || !topLevelKeys[key] {
@@ -133,16 +118,11 @@ func parseSection(status, wanted string) string {
 	return strings.Join(parts, " ")
 }
 
-// parseVdevs extracts the leaf devices from the `config:` block, identifying a
-// leaf by its name being an absolute path — exactly what -LP guarantees for a
-// device that is present. Container rows (the pool itself, raidz1-0, mirror-0,
-// logs, cache, spares) never are, so this needs no list of container types to
-// keep in step with OpenZFS.
+// A leaf is identified by its name being an absolute path — what -LP guarantees
+// for a device that is present — so this needs no list of container types.
 //
-// The tradeoff: a device with no resolvable path — one fully removed, which
-// zpool then names by GUID — produces no row. The pool's own `state:` line
-// still reports DEGRADED, so the condition is never silent; it just cannot be
-// attributed to a drive, and naming a drive we cannot locate would be worse.
+// The tradeoff: a fully removed device, which zpool names by GUID, produces no
+// row. The pool's `state:` line still reports DEGRADED, so it is never silent.
 func parseVdevs(status string) []Vdev {
 	var (
 		vdevs         []Vdev
@@ -219,10 +199,8 @@ func splitTrimAnnotation(text string) (note, trim string) {
 	return rest, strings.Join(trims, ", ")
 }
 
-// parseCount reads an error counter, expanding zpool's abbreviations (1.2K). A
-// precise count is not what these are for — any non-zero reading means the same
-// thing to a reader — so an unparseable value yields 0 rather than failing the
-// whole status parse.
+// Expands zpool's abbreviations (1.2K). Any non-zero reading means the same
+// thing to a reader, so an unparseable value yields 0 rather than failing.
 func parseCount(raw string) uint64 {
 	if exact, err := strconv.ParseUint(raw, 10, 64); err == nil {
 		return exact
