@@ -31,6 +31,12 @@ on:
           build reports `<VERSION>+<sha>` instead.
         type: string
         default: ""
+      package_suffix:
+        description: >
+          Appended to the package name, e.g. `-dev` for a disposable build that
+          must never share a package with a release.
+        type: string
+        default: ""
   workflow_dispatch:
     inputs:
       ref:
@@ -71,6 +77,15 @@ jobs:
             build-args: |
               UI_BUILD_SCRIPT=build
     steps:
+      # A suffixed package is disposable by construction, so it must never carry
+      # a tag something deploys from. The caller not asking is the first guard;
+      # this is the one that survives a caller wired up wrong.
+      - name: Refuse release tags on a disposable package
+        if: inputs.package_suffix != '' && (inputs.latest || inputs.version != '')
+        run: |
+          echo "::error::latest and version are release tags; a '${{ inputs.package_suffix }}' package cannot carry them."
+          exit 1
+
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
@@ -116,7 +131,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ${{ env.REGISTRY }}/justo/spinwatch/${{ matrix.name }}
+          images: ${{ env.REGISTRY }}/justo/spinwatch/${{ matrix.name }}${{ inputs.package_suffix }}
           # `sha-<short>` is immutable, one per commit, and is the rollback
           # handle. `X.Y.Z` is immutable too, and appears only on a versioned
           # release. `latest` is the one moving tag — it is what the NAS tracks,
