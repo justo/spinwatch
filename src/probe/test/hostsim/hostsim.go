@@ -160,13 +160,9 @@ func (h *Host) Argv(t *testing.T) []string {
 	return lines
 }
 
-// nsenterScript reproduces the parts of nsenter's behaviour the probe depends
-// on. Both diagnostics come from testdata/nsenter, captured by provoking the
-// two failures on a real host (#282); quoting them here instead only proved
-// that the stub and the classifier remembered util-linux the same way.
-//
-// The missing-binary line names the binary, so the capture's `nosuchbinary` is
-// swapped for the shell's `$cmd` — the one variable in it.
+// Both diagnostics come from testdata/nsenter (#282) rather than being quoted
+// here, which only proved the stub and the classifier agreed. The capture's
+// `nosuchbinary` is swapped for `$cmd`, the one variable in it.
 func nsenterScript(t *testing.T, hostDir string, namespaceDenied bool) string {
 	t.Helper()
 	deny := ""

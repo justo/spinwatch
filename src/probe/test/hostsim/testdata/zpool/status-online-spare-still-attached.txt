@@ -1,0 +1,24 @@
+  pool: pool1
+ state: ONLINE
+  scan: resilvered 288K in 00:00:00 with 0 errors on Sun Sep 20 17:10:13 2026
+config:
+
+	NAME             STATE     READ WRITE CKSUM
+	pool1            ONLINE       0     0     0
+	  raidz2-0       ONLINE       0     0     0
+	    spare-0      ONLINE       0     0     0
+	      /dev/sdb1  ONLINE       0     0     0  (untrimmed)
+	      /dev/sdf1  ONLINE       0     0     0  (untrimmed)
+	    /dev/sda1    ONLINE       0     0     0  (untrimmed)
+	    /dev/sdc1    ONLINE       0     0     0  (untrimmed)
+	    /dev/sdd1    ONLINE       0     0     0  (untrimmed)
+	logs	
+	  mirror-1       ONLINE       0     0     0
+	    /dev/sde1    ONLINE       0     0     0  (untrimmed)
+	    /dev/sdg1    ONLINE       0     0     0  (untrimmed)
+	cache
+	  /dev/sdh1      ONLINE       0     0     0  (untrimmed)
+	spares
+	  /dev/sdf1      INUSE     currently in use  (untrimmed)
+
+errors: No known data errors

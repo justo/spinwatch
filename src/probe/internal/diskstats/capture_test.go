@@ -33,10 +33,8 @@ func TestParseDiskstats_Captured(t *testing.T) {
 		t.Errorf("sda major/minor = %d/%d, want 8/0", sda.Major, sda.Minor)
 	}
 
-	// qemu's phantom floppy reports 11 completed reads from the boot-time
-	// probe — so "has done IO" is a property of the line, not of a disk that
-	// exists. Only devices that reached the sensor from the drive list are ever
-	// read, and this is why that filter cannot be dropped.
+	// The phantom floppy reports completed reads, so activity is a property of
+	// the line rather than of a disk that exists.
 	fd0, found := byDevice["fd0"]
 	if !found || !fd0.Counters.Any() {
 		t.Errorf("fd0 = %+v, found = %v — want parsed, with the boot probe's reads", fd0, found)

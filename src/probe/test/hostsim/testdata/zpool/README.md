@@ -6,8 +6,19 @@ rig's pool names, serials and partitions are invented by construction, so
 nothing here was sanitised.
 
 What the rig cannot produce is a *value*: these are sparse files, so the shapes
-are real and the devices are not. Degraded, resilvering and spare-INUSE layouts
-are still owed — `zpool offline` on the rig can induce them (#276).
+are real and the devices are not. Rates, ETAs and byte counts in the scan lines
+below are nonsense; the wording and the layout around them are not.
+
+The `status-*` files were induced on 2026-09-21 against 3 GiB of incompressible
+data written into the pools first — without it a scrub finishes in under a
+second and there is no in-progress state to read. `zfs_scan_suspend_progress=1`
+brakes a running scan hard enough to sample it at leisure (it is a brake, not a
+freeze: progress still crept from 17.66% to 19.01% over 15s), and
+`raidz_expand_max_reflow_bytes` does the same for an expansion.
+
+Counters come from `zinject -d <member> -e corrupt -T read -f 100`, states from
+`zpool offline [-f]`, and the expansion ran on a throwaway `pool3` built from
+four spare vdev files so the real topology was never touched.
 
 | File | What it pins |
 |---|---|
@@ -15,3 +26,18 @@ are still owed — `zpool offline` on the rig can induce them (#276).
 | `status-LP-t-pool2.txt` | Two-device mirror, the simplest whole-pool shape |
 | `events-v.txt` | `zpool events -v`: the `TIME CLASS` header, one unindented line per event with a space-bearing timestamp, and indented `key = value` detail. Read by core's `parseEventLine` (#283), which is why this one fixture is consumed from both trees |
 | `status-LP-t-boot-pool.txt` | A fresh install names its boot pool `boot-pool`, not the CORE-era `freenas-boot` every older fixture carries |
+| `status-scrub-in-progress.txt` | The three-line scan paragraph with a percentage and an ETA |
+| `status-scrub-finished.txt` | `scrub repaired 0B in …` — past tense, must not register as work in progress |
+| `status-degraded.txt` | A DEGRADED pool with its `status:` and `action:` paragraphs, and an `OFFLINE` leaf |
+| `status-spare-inuse-resilvering.txt` | A spare activated: `spare-0` nests leaves a level deeper than any other layout, and `spares` reads `INUSE     currently in use  (untrimmed)`. Braked at 0%, which is where `no estimated completion time` comes from |
+| `status-resilvering.txt` | The same, mid-resilver: `(resilvering)  (untrimmed)` — two parenthesised groups on one leaf |
+| `status-spare-inuse-resilvered.txt` | Resilver finished, pool still DEGRADED, spare still INUSE |
+| `status-online-spare-still-attached.txt` | The member back ONLINE and the spare **not** released — a healthy pool whose raidz2 carries five leaves |
+| `status-rebuild.txt` | A sequential rebuild: `resilver (mirror-0) in progress`. OpenZFS 2.3 prints no `rebuild in progress` line at all |
+| `status-rebuild-finished.txt` | **Two `scan:` lines at once** — a finished scrub and a finished rebuild, tracked separately |
+| `status-initializing.txt` | `(initializing)` per leaf, with no scan line of its own |
+| `status-faulted.txt` | `zpool offline -f`, and ZED activating the spare by itself. The faulted leaf carries **unparenthesised** note text before the trim column: `FAULTED  0  0  0  external device fault  (untrimmed)` |
+| `status-checksum-errors.txt` | Injected corruption, scrubbed three times: the only non-zero counter in the tree, printed abbreviated as `3.66K`, beside a `see:` line whose URL colons must read as continuation text |
+| `status-expanding.txt` | Raidz expansion — its own `expand:` key, `expansion of raidz1-0 in progress`, and **whole-disk leaves** with no partition suffix |
+| `status-expanded.txt` | The same finished, with `scan:` and `expand:` adjacent because `zfs_scrub_after_expand` fires a scrub on completion |
+| `zpool-events-classes.txt` | The event classes a real fault-and-repair cycle emits, in order (#283) |
