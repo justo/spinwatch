@@ -195,15 +195,12 @@ func parseVdevs(status string) []Vdev {
 // which is the direction worth being wrong in.
 var trimAnnotation = regexp.MustCompile(`(?i)\(([^)]*trim[^)]*)\)`)
 
-// A sequential rebuild scopes its scan line to the vdev being rebuilt —
-// `resilver (mirror-0) in progress` — and OpenZFS 2.3 prints no "rebuild in
-// progress" line at all, so matching only that wording read every rebuild as a
-// healing resilver (#276). The healing form carries no parenthesised vdev.
+// A sequential rebuild names the vdev — `resilver (mirror-0) in progress` — and
+// 2.3 prints no "rebuild in progress" at all; a healing resilver names none.
 var rebuildScan = regexp.MustCompile(`resilver \([^)]+\) in progress`)
 
-// Likewise an expansion names the vdev it is growing — `expansion of raidz1-0
-// in progress` — so the documented "expansion in progress" never matched a
-// real one (#276).
+// An expansion likewise names its vdev, so the documented "expansion in
+// progress" never matched a real one (#276).
 var expandScan = regexp.MustCompile(`expansion of \S+ in progress`)
 
 // splitTrimAnnotation separates the trim column from the state note. Both land
@@ -271,10 +268,8 @@ func parseScanState(status string) []Kind {
 			add(Expand)
 		}
 	}
-	// A sequential resilver reports itself twice: the scan line above, and
-	// "(resilvering)" on each vdev being rebuilt. One operation, so the more
-	// specific kind wins — otherwise every rebuild would also register as a
-	// healing resilver.
+	// A rebuild reports itself twice — the scan line, and "(resilvering)" per
+	// vdev — so the more specific kind wins.
 	if seen[Rebuild] && seen[Resilver] {
 		withoutResilver := kinds[:0]
 		for _, kind := range kinds {
