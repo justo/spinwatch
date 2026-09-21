@@ -84,41 +84,7 @@ best-behaved one on the dashboard.
 > admits a combined `ACTIVE`-or-`IDLE` spelling. One of them is wrong about real
 > hardware and the output of this command says which.
 
-## 2. zpool status — #276
-
-| | |
-|---|---|
-| Source | Either — this is pure shape, and the rig can induce the states the array never shows |
-| Wakes drives | **No** — kernel state, no device IO |
-| Run as | root |
-
-```sh
-zpool status -LP -t <pool>          # each monitored pool
-```
-
-Wanted: the healthy baseline now, and then the same command again **during** a
-scrub and **during** a resilver. The degraded and resilvering config blocks are
-the shapes that matter and the ones never seen — a healthy pool exercises almost
-none of the parser. If a scrub is scheduled, catching it mid-run is the whole
-capture.
-
-**Partly answered.** The healthy layouts are captured and committed —
-`test/hostsim/testdata/zpool/`, taken from the rig with `-t`, which adds
-`(untrimmed)` to every leaf including the spare's counter-less `AVAIL` row. Two
-things are left, and they are now the whole of this request:
-
-- **`INUSE`.** Only the idle `AVAIL` spelling was seen. `parseVdevs` skips both,
-  so a spare going `INUSE` is still invisible to core.
-- **Degraded and resilvering.** Inducible on the rig with `zpool offline`, which
-  is the cheapest capture left in this file.
-
-The third open question — whether `parseVdevs` should be reading the `cache` and
-`spares` sections at all — is settled and needed no fixture. It emits the cache
-leaf, and core drops it, because `blkid` gives a cache partition no `LABEL` and
-so it never becomes a `pool_memberships` row. Log devices *are* labelled and
-resolve as the members they are.
-
-## 3. blkid — #277
+## 2. blkid — #277
 
 | | |
 |---|---|
@@ -145,7 +111,7 @@ delete list, replaced by `disk.query` once #231 lands. It is not dead yet —
 `PARTUUID` aliasing was added to it in #287 — but this is a capture to take for
 free on the rig rather than to schedule a wake for.
 
-## 4. zfs mount — #277, #281
+## 3. zfs mount — #277, #281
 
 | | |
 |---|---|
@@ -167,7 +133,7 @@ Docker apps enabled so it settles #281 in the same shot: `/var/db/system` is
 is a dataset of its own one level inside it. Cross-release stability (25.04,
 26.0) is what remains.
 
-## 5. journalctl — #278
+## 4. journalctl — #278
 
 | | |
 |---|---|
@@ -190,7 +156,7 @@ Worth noting in passing whether the `--since` local-time layout landed the windo
 where you expected. If the host reads it as UTC, every query the probe makes
 silently misses.
 
-## 6. sysfs, /proc, kstat — #280
+## 5. sysfs, /proc, kstat — #280
 
 | | |
 |---|---|
@@ -227,7 +193,7 @@ reported as containers. Fixed. The sg-handle layout is confirmed on virtio-scsi
 but remains the array's question, since it is the HBA's; podman, kubernetes and
 lxc paths remain unseen.
 
-## 7. TrueNAS middleware — #279
+## 6. TrueNAS middleware — #279
 
 | | |
 |---|---|
@@ -249,7 +215,7 @@ correction. Each failure is a feature switching itself off quietly.
 
 Two trains matter (25.10 and 26.0) but one is enough to start.
 
-## 8. Version banners and nsenter — #282
+## 7. Version banners and nsenter — #282
 
 | | |
 |---|---|
@@ -271,7 +237,7 @@ to be installed on the rig after all, at 3.4.0, so its banner is no longer array
 only; anchoring `parseOpenSeaChestVersion` on it is a code change rather than a
 capture.
 
-## 9. zpool events — #283
+## 8. zpool events — #283
 
 | | |
 |---|---|
@@ -287,7 +253,7 @@ zpool events -v | head -200
 `test/hostsim/testdata/zpool/events-v.txt`, read from both trees. The
 attribution weights in #283's other two markers are not a capture question.
 
-## 10. Timings — #284
+## 9. Timings — #284
 
 Not a capture, a measurement, and **the array's alone** — a sparse file answers
 in microseconds, so a rig timing is not a slow answer's floor, it is noise.

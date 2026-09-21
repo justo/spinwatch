@@ -16,21 +16,16 @@ type Attachment struct {
 }
 
 // Middleware types `attachments` loosely enough that a delegate returning
-// objects rather than names is possible, so it is decoded late.
-//
-// Captured shape (test/hostsim/testdata/midclt): `attachments` are plain
-// strings, and a delegate with no service — a snapshot task — sends
-// `"service": null`, which is why Service is a pointer here.
+// objects rather than names is possible, so it is decoded late. A delegate with
+// no service sends `"service": null`, hence the pointer.
 type attachmentEntry struct {
 	Type        string            `json:"type"`
 	Service     *string           `json:"service"`
 	Attachments []json.RawMessage `json:"attachments"`
 }
 
-// The argument is the dataset *name* (`pool1/foobar`). Middleware resolves it
-// as a PoolDataset id, so a mountpoint answers `[ENOENT] PoolDataset
-// /mnt/pool1/foobar does not exist` — and since one failed call abandons the
-// whole sweep, passing the wrong one costs the entire feature (#235).
+// The dataset *name*, not its mountpoint: middleware resolves a PoolDataset id
+// and ENOENTs on a path, which abandons the whole sweep (#235).
 func (s *Supervisor) DatasetAttachments(ctx context.Context, dataset string) ([]Attachment, error) {
 	var entries []attachmentEntry
 	if err := s.Call(ctx, "pool.dataset.attachments", &entries, dataset); err != nil {

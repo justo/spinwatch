@@ -171,14 +171,10 @@ func primaryCgroupPath(lines []string) string {
 	return ""
 }
 
-// detectRuntime labels podman, containerd, k8s, lxc and bare systemd workloads
-// too. A `.service` leaf decides first: TrueNAS always runs docker.service and
-// containerd.service, and matching the substring ahead of it labelled those
-// daemons containers (#280). A systemd-driver container is a `.scope`, so it
-// still falls through.
+// A `.service` leaf decides first: TrueNAS always runs docker.service, and
+// matching the substring ahead of it labelled that daemon a container (#280).
 //
-// UNVALIDATED(#280): podman, kubernetes and lxc are still substring matches on
-// paths nobody has seen here.
+// UNVALIDATED(#280): podman, kubernetes and lxc remain unseen here.
 func detectRuntime(cgroupPath string) string {
 	if cgroupPath == "" {
 		return ""

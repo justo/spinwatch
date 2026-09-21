@@ -22,7 +22,7 @@ The probe's entire contract with the host is ten surfaces:
 | Surface | Read by | Capture |
 |---|---|---|
 | `smartctl --json --info` | `internal/drives/smartctl.go` | owed |
-| `zpool status -LP -t` | `internal/zfs/poolstatus.go` | **healthy layouts** (#271) |
+| `zpool status -LP -t` | `internal/zfs/poolstatus.go` | **have one** (#271), row closed |
 | `blkid -o export` | `internal/drives/pool.go` | **have one** (#271) |
 | `zfs mount -j` | `internal/drives/datasets.go` | **have one** (#271) |
 | `journalctl --output json` | `internal/journal/journal.go` | owed |
@@ -38,9 +38,10 @@ no `UNVALIDATED` marker: its field offsets are documented kernel ABI, and
 so a kernel adding columns cannot break it. It has a capture as of 2026-09-20
 all the same, being the only sensor that watches the platter.
 
-As of 2026-09-20 seven of ten carry a capture. The rest stay string literals in
-their own tests — visibly guesses — until a sample lands. Writing plausible fixtures for them
-would close the gap on paper and leave it exactly where it was: a reconstruction
+As of 2026-09-21 seven of ten carry a capture. The rest stay string literals in
+their own tests — visibly guesses — until a sample lands. Writing plausible
+fixtures for them would close the gap on paper and leave it exactly where it
+was: a reconstruction
 proves the parser agrees with whoever wrote it, which is the thing #270 found
 after two releases of green CI. `docs/CAPTURE-REQUESTS.md` lists what to run on
 the NAS for each, and which of them wake a drive.
@@ -217,9 +218,34 @@ rate — is not evidence of anything. `disk.query` on the rig returns a
 structurally correct envelope whose `serial` is `""` and whose `model` is null.
 The envelope is worth pinning. Nothing inside it is.
 
-**Row 2 is partly answered.** A live config block carrying raidz2, a mirrored
+**Row 2 is nearly answered.** A live config block carrying raidz2, a mirrored
 `log`, a `cache` and an `AVAIL` spare has been read, so the section headers and
-leaf layout are no longer inferred. `INUSE`, degraded and resilvering are not.
+leaf layout are no longer inferred.
+
+**2026-09-21 — the transient states were induced rather than waited for.** Three
+GB of incompressible data into the pools, then `zfs_scan_suspend_progress` to
+brake a running scan, and every layout #276 called never-seen was captured:
+degraded, resilvering, spare-`INUSE` with its three-level `spare-0` nesting,
+sequential rebuild, initialize. Raidz expansion, a faulted leaf and a non-zero
+counter followed the same day, and row 2 is closed.
+
+It found a third defect, of the same species as the first two — the code was
+sure of the question, not the answer. `parseScanState` matched `rebuild in
+progress` for a sequential rebuild; OpenZFS 2.3 prints **`resilver (mirror-0) in
+progress`** and no rebuild line at all, so every rebuild read as a healing
+resilver and the `Rebuild` kind was unreachable. The dedup below it, written to
+resolve a double-report that never happens, was dead code.
+
+Finishing it turned up a fourth defect of the same shape. Raidz expansion
+reports on its own **`expand:`** key — not `scan:` — and names the vdev it is
+growing: `expansion of raidz1-0 in progress`. The documented "expansion in
+progress" matched neither, so a running expansion read as an idle pool, exactly
+as the row predicted it would. `expand` was also missing from `topLevelKeys`.
+
+Two smaller findings the same captures settled: a leaf mid-resilver carries
+**two** parenthesised groups (`(resilvering)  (untrimmed)`) and the #288 split
+handles it; and a pool can print **two `scan:` lines at once**, a finished scrub
+and a finished rebuild, because a rebuild is scoped to one vdev.
 
 **2026-09-20 — six of the ten surfaces now have a capture.** One rig session
 landed `zpool status -LP -t`, `blkid -o export`, `zfs mount -j`, the txgs kstat,
