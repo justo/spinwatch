@@ -85,6 +85,10 @@ var topLevelKeys = map[string]bool{
 	"pool": true, "state": true, "status": true, "action": true,
 	"see": true, "scan": true, "scrub": true, "config": true,
 	"errors": true, "checkpoint": true, "remove": true, "trim": true,
+	// A raidz expansion reports on its own `expand:` line, beside `scan:`
+	// rather than inside it, so an omission here would fold it into whichever
+	// paragraph came before.
+	"expand": true,
 }
 
 // fieldName returns the top-level field a line starts, if any. Indentation is
@@ -139,11 +143,6 @@ func parseSection(status, wanted string) string {
 // zpool then names by GUID — produces no row. The pool's own `state:` line
 // still reports DEGRADED, so the condition is never silent; it just cannot be
 // attributed to a drive, and naming a drive we cannot locate would be worse.
-//
-// UNVALIDATED(#276): healthy, degraded, resilvering and spare-INUSE layouts are
-// all captured (test/hostsim/testdata/zpool). FAULTED, UNAVAIL and REMOVED
-// leaves, and any non-zero counter, are still unseen — states pass through
-// uppercased rather than mapped, so the risk is the row shape, not the word.
 func parseVdevs(status string) []Vdev {
 	var (
 		vdevs         []Vdev
@@ -202,6 +201,11 @@ var trimAnnotation = regexp.MustCompile(`(?i)\(([^)]*trim[^)]*)\)`)
 // healing resilver (#276). The healing form carries no parenthesised vdev.
 var rebuildScan = regexp.MustCompile(`resilver \([^)]+\) in progress`)
 
+// Likewise an expansion names the vdev it is growing — `expansion of raidz1-0
+// in progress` — so the documented "expansion in progress" never matched a
+// real one (#276).
+var expandScan = regexp.MustCompile(`expansion of \S+ in progress`)
+
 // splitTrimAnnotation separates the trim column from the state note. Both land
 // in the same trailing text, and a vdev prints both at once: a faulted member
 // on a `-t` host reads "too many errors  (untrimmed)".
@@ -241,10 +245,6 @@ func parseCount(raw string) uint64 {
 // *in-progress* work matches: a finished scrub reads "scrub repaired …" and
 // must not register, or every pool would look permanently busy after its last
 // scrub.
-//
-// UNVALIDATED(#276): expansion is still matched from OpenZFS's documented
-// wording — an unmatched line yields no kind, the safe direction to be wrong in,
-// but a running expansion then reads as an idle pool.
 func parseScanState(status string) []Kind {
 	var kinds []Kind
 	seen := map[Kind]bool{}
@@ -267,7 +267,7 @@ func parseScanState(status string) []Kind {
 			add(Trim)
 		case strings.Contains(lower, "(initializing)"), strings.Contains(lower, "initialize in progress"):
 			add(Initialize)
-		case strings.Contains(lower, "expansion in progress"):
+		case strings.Contains(lower, "expansion in progress"), expandScan.MatchString(lower):
 			add(Expand)
 		}
 	}

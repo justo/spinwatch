@@ -1,0 +1,15 @@
+  pool: pool3
+ state: ONLINE
+  scan: scrub repaired 0B in 00:00:01 with 0 errors on Sun Sep 20 17:39:59 2026
+expand: expanded raidz1-0 copied 2.19G in 00:00:41, on Sun Sep 20 17:39:58 2026
+config:
+
+	NAME          STATE     READ WRITE CKSUM
+	pool3         ONLINE       0     0     0
+	  raidz1-0    ONLINE       0     0     0
+	    /dev/sdk  ONLINE       0     0     0  (untrimmed)
+	    /dev/sdl  ONLINE       0     0     0  (untrimmed)
+	    /dev/sdm  ONLINE       0     0     0  (untrimmed)
+	    /dev/sdn  ONLINE       0     0     0  (untrimmed)
+
+errors: No known data errors

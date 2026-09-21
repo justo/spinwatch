@@ -202,3 +202,82 @@ func TestParseScanState_CapturedTwoScanLines(t *testing.T) {
 		t.Errorf("kinds = %v, want none — both scans are finished", kinds)
 	}
 }
+
+// `zpool offline -f` faults a leaf for real, and ZED activates the hot spare on
+// its own — the path a failing drive actually takes, rather than the manual
+// replace above.
+func TestParsePoolStatus_CapturedFaulted(t *testing.T) {
+	got, _ := parsePoolStatus("pool1", readCapture(t, "status-faulted.txt"))
+	if got.Health != "DEGRADED" {
+		t.Errorf("Health = %q, want DEGRADED", got.Health)
+	}
+	for _, v := range got.Vdevs {
+		if v.Device != "/dev/sdb1" {
+			continue
+		}
+		// Unparenthesised note text and a trim annotation on one line: the
+		// note must not swallow the trim column, nor the reverse (#288).
+		if v.State != "FAULTED" || v.Note != "external device fault" || v.Trim != "untrimmed" {
+			t.Errorf("faulted leaf = %+v", v)
+		}
+		return
+	}
+	t.Error("/dev/sdb1 missing from the faulted capture")
+}
+
+// Injected corruption, scrubbed three times: the only capture in the tree with
+// a non-zero counter, and the only one where zpool abbreviates it.
+func TestParsePoolStatus_CapturedErrorCounters(t *testing.T) {
+	got, _ := parsePoolStatus("pool2", readCapture(t, "status-checksum-errors.txt"))
+	var found bool
+	for _, v := range got.Vdevs {
+		if v.Device != "/dev/sdj1" {
+			continue
+		}
+		found = true
+		if v.Cksum != 3660 {
+			t.Errorf("Cksum = %d, want 3660 — zpool printed it as 3.66K", v.Cksum)
+		}
+		if v.State != "ONLINE" {
+			t.Errorf("State = %q, want ONLINE — the errors were repaired", v.State)
+		}
+	}
+	if !found {
+		t.Fatal("/dev/sdj1 missing")
+	}
+	// The `see:` line is a URL, so its colons must read as continuation text
+	// rather than starting a new field.
+	if !contains(got.StatusText, "unrecoverable error") {
+		t.Errorf("StatusText = %q", got.StatusText)
+	}
+	if contains(got.StatusText, "openzfs.github.io") {
+		t.Errorf("the see: URL leaked into StatusText: %q", got.StatusText)
+	}
+}
+
+// Raidz expansion reports on its own `expand:` line and names the vdev it is
+// growing, so the documented "expansion in progress" matched neither (#276).
+func TestParseScanState_CapturedExpansion(t *testing.T) {
+	kinds := parseScanState(readCapture(t, "status-expanding.txt"))
+	if len(kinds) != 1 || kinds[0] != Expand {
+		t.Errorf("kinds = %v, want [expand]", kinds)
+	}
+	if done := parseScanState(readCapture(t, "status-expanded.txt")); len(done) != 0 {
+		t.Errorf("finished expansion registered %v, want none", done)
+	}
+}
+
+// Whole disks, no partition suffix — every other fixture in this directory is
+// partitions, and parentDevice has to leave these alone.
+func TestParsePoolStatus_CapturedWholeDiskLeaves(t *testing.T) {
+	got, _ := parsePoolStatus("pool3", readCapture(t, "status-expanding.txt"))
+	want := []string{"/dev/sdk", "/dev/sdl", "/dev/sdm", "/dev/sdn"}
+	if len(got.Vdevs) != len(want) {
+		t.Fatalf("got %d vdevs, want %d", len(got.Vdevs), len(want))
+	}
+	for i, device := range want {
+		if got.Vdevs[i].Device != device {
+			t.Errorf("vdev %d = %q, want %q", i, got.Vdevs[i].Device, device)
+		}
+	}
+}

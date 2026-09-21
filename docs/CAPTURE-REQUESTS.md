@@ -84,49 +84,7 @@ best-behaved one on the dashboard.
 > admits a combined `ACTIVE`-or-`IDLE` spelling. One of them is wrong about real
 > hardware and the output of this command says which.
 
-## 2. zpool status — #276
-
-| | |
-|---|---|
-| Source | Either — this is pure shape, and the rig can induce the states the array never shows |
-| Wakes drives | **No** — kernel state, no device IO |
-| Run as | root |
-
-```sh
-zpool status -LP -t <pool>          # each monitored pool
-```
-
-Wanted: the healthy baseline now, and then the same command again **during** a
-scrub and **during** a resilver. The degraded and resilvering config blocks are
-the shapes that matter and the ones never seen — a healthy pool exercises almost
-none of the parser. If a scrub is scheduled, catching it mid-run is the whole
-capture.
-
-**Mostly answered.** Eleven `status-*` fixtures in `test/hostsim/testdata/zpool/`
-cover scrub, resilver, degraded, spare-`INUSE`, sequential rebuild and
-initialize, each induced on the rig. Two things are left:
-
-- **Raidz expansion.** `expansion in progress` is the last wording still taken
-  from documentation. It needs a free disk, so bump `NDISKS` in the rig's
-  `vm-up.sh` and `zpool attach pool1 raidz2-0 <new>`.
-- **Non-zero counters**, and the `FAULTED`/`UNAVAIL`/`REMOVED` leaf states.
-  `zinject` induces both; every counter in the captures reads 0.
-
-**How to induce the rest**, since the method is the reusable part: write a few
-GB of `/dev/urandom` into the pool first — without it a scrub finishes in under
-a second — then brake the running scan with
-`echo 1 > /sys/module/zfs/parameters/zfs_scan_suspend_progress`. Offline a member
-by its **partition UUID**, not its `/dev/sdX1` path: the pool names members by
-partuuid and `-LP` only resolves that for display, so `zpool offline pool1
-/dev/sdb1` answers `no such device in pool`.
-
-The third open question — whether `parseVdevs` should be reading the `cache` and
-`spares` sections at all — is settled and needed no fixture. It emits the cache
-leaf, and core drops it, because `blkid` gives a cache partition no `LABEL` and
-so it never becomes a `pool_memberships` row. Log devices *are* labelled and
-resolve as the members they are.
-
-## 3. blkid — #277
+## 2. blkid — #277
 
 | | |
 |---|---|
@@ -153,7 +111,7 @@ delete list, replaced by `disk.query` once #231 lands. It is not dead yet —
 `PARTUUID` aliasing was added to it in #287 — but this is a capture to take for
 free on the rig rather than to schedule a wake for.
 
-## 4. zfs mount — #277, #281
+## 3. zfs mount — #277, #281
 
 | | |
 |---|---|
@@ -175,7 +133,7 @@ Docker apps enabled so it settles #281 in the same shot: `/var/db/system` is
 is a dataset of its own one level inside it. Cross-release stability (25.04,
 26.0) is what remains.
 
-## 5. journalctl — #278
+## 4. journalctl — #278
 
 | | |
 |---|---|
@@ -198,7 +156,7 @@ Worth noting in passing whether the `--since` local-time layout landed the windo
 where you expected. If the host reads it as UTC, every query the probe makes
 silently misses.
 
-## 6. sysfs, /proc, kstat — #280
+## 5. sysfs, /proc, kstat — #280
 
 | | |
 |---|---|
@@ -235,7 +193,7 @@ reported as containers. Fixed. The sg-handle layout is confirmed on virtio-scsi
 but remains the array's question, since it is the HBA's; podman, kubernetes and
 lxc paths remain unseen.
 
-## 7. TrueNAS middleware — #279
+## 6. TrueNAS middleware — #279
 
 | | |
 |---|---|
@@ -257,7 +215,7 @@ correction. Each failure is a feature switching itself off quietly.
 
 Two trains matter (25.10 and 26.0) but one is enough to start.
 
-## 8. Version banners and nsenter — #282
+## 7. Version banners and nsenter — #282
 
 | | |
 |---|---|
@@ -279,7 +237,7 @@ to be installed on the rig after all, at 3.4.0, so its banner is no longer array
 only; anchoring `parseOpenSeaChestVersion` on it is a code change rather than a
 capture.
 
-## 9. zpool events — #283
+## 8. zpool events — #283
 
 | | |
 |---|---|
@@ -295,7 +253,7 @@ zpool events -v | head -200
 `test/hostsim/testdata/zpool/events-v.txt`, read from both trees. The
 attribution weights in #283's other two markers are not a capture question.
 
-## 10. Timings — #284
+## 9. Timings — #284
 
 Not a capture, a measurement, and **the array's alone** — a sparse file answers
 in microseconds, so a rig timing is not a slow answer's floor, it is noise.

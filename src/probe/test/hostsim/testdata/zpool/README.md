@@ -13,7 +13,12 @@ The `status-*` files were induced on 2026-09-21 against 3 GiB of incompressible
 data written into the pools first — without it a scrub finishes in under a
 second and there is no in-progress state to read. `zfs_scan_suspend_progress=1`
 brakes a running scan hard enough to sample it at leisure (it is a brake, not a
-freeze: progress still crept from 17.66% to 19.01% over 15s).
+freeze: progress still crept from 17.66% to 19.01% over 15s), and
+`raidz_expand_max_reflow_bytes` does the same for an expansion.
+
+Counters come from `zinject -d <member> -e corrupt -T read -f 100`, states from
+`zpool offline [-f]`, and the expansion ran on a throwaway `pool3` built from
+four spare vdev files so the real topology was never touched.
 
 | File | What it pins |
 |---|---|
@@ -31,4 +36,8 @@ freeze: progress still crept from 17.66% to 19.01% over 15s).
 | `status-rebuild.txt` | A sequential rebuild: `resilver (mirror-0) in progress`. OpenZFS 2.3 prints no `rebuild in progress` line at all |
 | `status-rebuild-finished.txt` | **Two `scan:` lines at once** — a finished scrub and a finished rebuild, tracked separately |
 | `status-initializing.txt` | `(initializing)` per leaf, with no scan line of its own |
+| `status-faulted.txt` | `zpool offline -f`, and ZED activating the spare by itself. The faulted leaf carries **unparenthesised** note text before the trim column: `FAULTED  0  0  0  external device fault  (untrimmed)` |
+| `status-checksum-errors.txt` | Injected corruption, scrubbed three times: the only non-zero counter in the tree, printed abbreviated as `3.66K`, beside a `see:` line whose URL colons must read as continuation text |
+| `status-expanding.txt` | Raidz expansion — its own `expand:` key, `expansion of raidz1-0 in progress`, and **whole-disk leaves** with no partition suffix |
+| `status-expanded.txt` | The same finished, with `scan:` and `expand:` adjacent because `zfs_scrub_after_expand` fires a scrub on completion |
 | `zpool-events-classes.txt` | The event classes a real fault-and-repair cycle emits, in order (#283) |
