@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/attachments"
+	"github.com/justo/spinwatch/src/probe/internal/discovery"
 	"github.com/justo/spinwatch/src/probe/internal/diskstats"
 	"github.com/justo/spinwatch/src/probe/internal/drives"
 	"github.com/justo/spinwatch/src/probe/internal/events"
@@ -49,24 +50,37 @@ func main() {
 	// sensors, functional endpoints 503. Half-running produces empty results
 	// indistinguishable from a genuinely idle NAS, which is what this prevents.
 	report := preflight.Run(preflight.HostDeps(configuredDevices, capture.Supported, pathExists))
-	layout := discoverPools(&report, allowlist, log)
-	logPreflight(report, log)
 
 	buf := events.NewBuffer(bufferCapacity())
 
-	// Dataset mounts, unlike pool topology, are cheap to re-derive: the runner
-	// re-runs this on every mount change (#24), against the startup pool map.
-	var rediscoverDatasets func() map[string]string
-	if len(layout.pools) > 0 {
-		rediscoverDatasets = func() map[string]string { return drives.DiscoverDatasets(layout.pools) }
-	}
-	runner := capture.NewRunner(buf, layout.datasets, rediscoverDatasets,
+	// Runs regardless of preflight (#230), whose scope is host binaries: a
+	// missing key is fixed through the API, so the transport has to be up in
+	// diagnostic mode for an operator to fix it. Discovery reads through it,
+	// which is why both are built before anything that consumes a pool.
+	middleware := platform.New(platform.Options{Config: platform.FromEnv(os.Getenv), Log: log})
+	startSensors(ctx, log, middleware)
+
+	var runner *capture.Runner
+	discovered := discovery.New(discovery.Options{
+		Disks:     middleware.Disks,
+		Allowlist: allowlist,
+		OnChange:  func() { runner.Resync() },
+		Log:       log,
+	})
+	// Assigned before the source starts refreshing, so OnChange never races it.
+	runner = capture.NewRunner(buf, discovered.Datasets(),
+		func() map[string]string { return drives.DiscoverDatasets(discovered.Pools()) },
 		attribution.NewAttributor(containerResolver), log)
+	if report.OK {
+		startSensors(ctx, log, discovered)
+	}
+	awaitFirstDiscovery(ctx, discovered, &report, allowlist, log)
+	logPreflight(report, log)
 
 	zfsStore := zfs.NewActivityStore(0)
 	txgStore := txg.NewStore(0)
 	diskStatsStore := diskstats.NewStore(diskstats.DefaultCapacity)
-	poolNames := func() []string { return layout.poolNames }
+	poolNames := discovered.Names
 
 	// Sensors stay stopped in diagnostic mode: every sample calls a host
 	// command preflight just proved unavailable, so they would spin uselessly
@@ -82,12 +96,6 @@ func main() {
 	// Outside that gate deliberately: diskstats is a procfs read, not a host
 	// command, so it still answers in diagnostic mode when nothing else can.
 	startSensors(ctx, log, diskstats.NewSensor(diskStatsStore, func() []string { return nil }, log))
-
-	// Runs regardless of preflight (#230), whose scope is host binaries: a
-	// missing key is fixed through the API, so the transport has to be up in
-	// diagnostic mode for an operator to fix it.
-	middleware := platform.New(platform.Options{Config: platform.FromEnv(os.Getenv), Log: log})
-	startSensors(ctx, log, middleware)
 
 	// Placement facts read the runner's live mount table, so they follow pool
 	// imports and exports without a restart. The system dataset is the one
@@ -141,7 +149,7 @@ func main() {
 		Inventory: drives.Inventory,
 		Standby:   drives.Standby,
 		EPCTimers: drives.ReadEPCTimers,
-		Pools:     func() map[string]string { return layout.pools },
+		Pools:     discovered.Pools,
 		PoolNames: poolNames,
 		PoolStatus: func(pool string) (zfs.PoolStatus, error) {
 			status, err := zfs.PoolStatusFor(pool)
@@ -151,7 +159,7 @@ func main() {
 			// `zpool status -L` cannot resolve the link of a device that is
 			// gone, so a failed member arrives named by partition UUID (#287).
 			for i := range status.Vdevs {
-				status.Vdevs[i].Device = drives.ResolveMemberPath(status.Vdevs[i].Device, layout.aliases)
+				status.Vdevs[i].Device = drives.ResolveMemberPath(status.Vdevs[i].Device, discovered.Aliases())
 			}
 			return status, nil
 		},
@@ -161,6 +169,14 @@ func main() {
 		Log:       log,
 	})
 	srv.SetPreflight(report)
+	srv.SetDiscovery(func() server.DiscoveryStatus {
+		status := discovered.Status()
+		return server.DiscoveryStatus{
+			LastRefresh: status.LastRefresh,
+			Stale:       status.Stale,
+			Error:       status.Error,
+		}
+	})
 	srv.SetPlacement(placements.Facts)
 	srv.SetAttachments(attached.Facts)
 	srv.SetPlatform(middleware.Status, middleware.SetCredential, middleware.Validate)

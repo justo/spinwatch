@@ -61,6 +61,12 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	if s.platformFn != nil {
 		body["platform"] = s.platformFn().Summary()
 	}
+	// Absent when this probe predates live discovery; `stale` distinguishes a
+	// layout being served from middlewared's last good answer from one that is
+	// current (#231).
+	if s.discoveryFn != nil {
+		body["discovery"] = s.discoveryFn()
+	}
 	if s.compat != nil {
 		body["compat"] = map[string]any{
 			"ok":   s.compat.OK,

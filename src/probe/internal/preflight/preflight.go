@@ -63,7 +63,7 @@ func HostDeps(devices []string, fanotifySupported func() error, pathExists func(
 // pool they're in, and when they wake — is impossible without it. The rest warn:
 //
 //	zfs / zpool   fail  discovery and pool health are built on them
-//	blkid         fail  pool membership comes from nowhere else
+//	blkid         warn  superseded by disk.query (#231)
 //	fanotify      fail  no fanotify means no wake events at all
 //	journalctl    warn  loses daemon-wake attribution only
 //	hdparm        warn  loses manual force-sleep only
@@ -84,10 +84,10 @@ func Run(deps Deps) Report {
 			needs: "pool health and scrub/resilver/trim state come from `zpool status`",
 		}),
 		presenceCheck(presenceSpec{
-			name: "blkid", critical: true,
+			name: "blkid", critical: false,
 			get:   deps.BlkidVersion,
 			parse: parseBlkidVersion,
-			needs: "pool membership is discovered by raw-probing block devices with blkid",
+			needs: "nothing the probe still reads — pool membership moved to disk.query (#231); the check goes with the binary in #241",
 		}),
 		presenceCheck(presenceSpec{
 			name: "journalctl", critical: false,

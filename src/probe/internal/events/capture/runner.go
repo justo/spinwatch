@@ -93,6 +93,15 @@ func sortedMountpoints(table map[string]string) []string {
 	return slices.Sorted(maps.Keys(table))
 }
 
+// Resync re-derives the watch paths now, for a pool set that changed without a
+// mount event — a replacement drive joining a pool mid-run (#231).
+func (r *Runner) Resync() {
+	added, removed := r.syncMountTable()
+	if len(added) > 0 || len(removed) > 0 {
+		r.log.Info("watch paths re-derived after a pool change", "added", added, "removed", removed)
+	}
+}
+
 // syncMountTable installs a freshly discovered table, returning the watch paths
 // added and removed. Both empty means the change missed every watched dataset.
 func (r *Runner) syncMountTable() (added, removed []string) {

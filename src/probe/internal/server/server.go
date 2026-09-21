@@ -89,6 +89,7 @@ type Server struct {
 	watchPathsFn  func() []string
 	mountTableFn  func() map[string]string
 	placementFn   func() []placement.Fact
+	discoveryFn   func() DiscoveryStatus
 	attachmentsFn func() (attachments.Sweep, bool)
 	platformFn    func() platform.Status
 	setCredential func(platform.Config) error
@@ -165,6 +166,20 @@ func New(cfg Config) *Server {
 // downstream needs to special-case it.
 func (s *Server) SetPlacement(facts func() []placement.Fact) {
 	s.placementFn = facts
+}
+
+// DiscoveryStatus is how current the pool topology on /info is, and why not if
+// it is stale (#231). Declared here rather than imported so the API layer does
+// not depend on where discovery gets its answer.
+type DiscoveryStatus struct {
+	LastRefresh time.Time `json:"last_refresh,omitempty"`
+	Stale       bool      `json:"stale"`
+	Error       string    `json:"error,omitempty"`
+}
+
+// SetDiscovery attaches the live pool topology's status.
+func (s *Server) SetDiscovery(status func() DiscoveryStatus) {
+	s.discoveryFn = status
 }
 
 // Optional; without a collector the route 404s rather than serving an empty
