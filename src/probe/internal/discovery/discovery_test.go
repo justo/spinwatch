@@ -149,3 +149,36 @@ func TestWaitForFirst_UnblocksOnSuccess(t *testing.T) {
 		t.Error("WaitForFirst timed out on a succeeding refresh")
 	}
 }
+
+// A cold start races the transport: Call fails at once while it is still
+// connecting, and retrying only on the steady interval left the probe in
+// diagnostic mode with no drives. Found by running against live middlewared.
+func TestRun_RetriesFastUntilTheFirstSuccess(t *testing.T) {
+	attempts := 0
+	src := New(Options{
+		Disks: func(context.Context) ([]platform.Disk, error) {
+			attempts++
+			if attempts < 3 {
+				return nil, errors.New("middlewared unreachable")
+			}
+			return []platform.Disk{disk("sda", "pool1")}, nil
+		},
+		Aliases:      func() (map[string]string, error) { return map[string]string{}, nil },
+		Datasets:     func(map[string]string) map[string]string { return map[string]string{} },
+		Interval:     time.Hour,
+		InitialRetry: 5 * time.Millisecond,
+		Log:          testLog(),
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = src.Run(ctx) }()
+
+	// Well inside the steady interval: the point is that it does not wait one.
+	if !src.WaitForFirst(ctx, 10*time.Second) {
+		t.Fatalf("no successful refresh after %d attempts — a cold start would boot with no drives", attempts)
+	}
+	if got := src.Pools()["/dev/sda"]; got != "pool1" {
+		t.Errorf("pools[/dev/sda] = %q, want pool1", got)
+	}
+}

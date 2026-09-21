@@ -20,6 +20,12 @@ import (
 // minutes at best.
 const DefaultInterval = 60 * time.Second
 
+// initialRetry is the backoff floor until the first success. `Call` returns
+// ErrUnreachable immediately while the transport is still connecting, so a cold
+// start would otherwise fail at t=0 and sit out the whole interval with nothing
+// to monitor — long enough for the probe to boot into diagnostic mode.
+const initialRetry = time.Second
+
 // Layout is one snapshot. Every map is published read-only — refresh replaces
 // them wholesale rather than mutating what a reader may be holding.
 type Layout struct {
@@ -49,6 +55,7 @@ type Source struct {
 	allowlist []string
 	onChange  func()
 	interval  time.Duration
+	retry     time.Duration
 	log       *slog.Logger
 
 	first chan struct{}
@@ -64,7 +71,10 @@ type Options struct {
 	// derived from it can be re-derived without waiting for a mount event.
 	OnChange func()
 	Interval time.Duration
-	Log      *slog.Logger
+	// InitialRetry is the backoff floor before the first success; tests set it
+	// short so they do not wait out a real one.
+	InitialRetry time.Duration
+	Log          *slog.Logger
 }
 
 func New(opts Options) *Source {
@@ -77,6 +87,9 @@ func New(opts Options) *Source {
 	if opts.Interval <= 0 {
 		opts.Interval = DefaultInterval
 	}
+	if opts.InitialRetry <= 0 {
+		opts.InitialRetry = initialRetry
+	}
 	return &Source{
 		disks:     opts.Disks,
 		aliases:   opts.Aliases,
@@ -84,6 +97,7 @@ func New(opts Options) *Source {
 		allowlist: opts.Allowlist,
 		onChange:  opts.OnChange,
 		interval:  opts.Interval,
+		retry:     opts.InitialRetry,
 		log:       opts.Log,
 		first:     make(chan struct{}),
 	}
@@ -166,19 +180,22 @@ func (s *Source) Refresh(ctx context.Context) error {
 	return nil
 }
 
-// Run refreshes until ctx is cancelled, starting immediately so a caller
-// waiting on WaitForFirst does not also wait out the first tick.
+// Run refreshes until ctx is cancelled, backing off from initialRetry to the
+// steady interval so a probe that starts before middlewared answers is not left
+// without a topology for a whole tick.
 func (s *Source) Run(ctx context.Context) error {
-	ticker := time.NewTicker(s.interval)
-	defer ticker.Stop()
+	delay := s.retry
 	for {
 		if err := s.Refresh(ctx); err != nil {
 			s.log.Debug("pool discovery refresh failed — serving the last known layout", "err", err)
+			delay = min(delay*2, s.interval)
+		} else {
+			delay = s.interval
 		}
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-ticker.C:
+		case <-time.After(delay):
 		}
 	}
 }
