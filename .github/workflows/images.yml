@@ -163,8 +163,10 @@ jobs:
             ${{ matrix.build-args }}
             ${{ matrix.name == 'core' && format('SPINWATCH_VERSION={0}', steps.id.outputs.version) || '' }}
             ${{ matrix.name == 'core' && format('SPINWATCH_COMMIT={0}', steps.id.outputs.short) || '' }}
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+          # Dev builds get their own scope: arbitrary branches writing mode=max
+          # layers into the release scope would evict what a release reuses.
+          cache-from: type=gha,scope=${{ matrix.name }}${{ inputs.package_suffix }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}${{ inputs.package_suffix }}
 
       - name: Summary
         if: inputs.push
