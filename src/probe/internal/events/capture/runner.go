@@ -34,6 +34,8 @@ type Runner struct {
 	mountTable   map[string]string
 	currentPaths []string
 
+	resync chan struct{}
+
 	// Coalescing state — only touched by processEvents on the Run goroutine,
 	// so no locking is needed.
 	lastPID  int
@@ -59,6 +61,7 @@ func NewRunner(buf *events.Buffer, mountTable map[string]string, rediscover func
 		log:               log,
 		mountPollInterval: defaultMountPollInterval,
 		watchedFSType:     defaultWatchedFSType,
+		resync:            make(chan struct{}, 1),
 	}
 	r.setMountTable(mountTable)
 	return r
@@ -93,12 +96,13 @@ func sortedMountpoints(table map[string]string) []string {
 	return slices.Sorted(maps.Keys(table))
 }
 
-// Resync re-derives the watch paths now, for a pool set that changed without a
-// mount event — a replacement drive joining a pool mid-run (#231).
+// Resync asks Run to re-derive the watch paths, for a pool set that changed
+// without a mount event (#231). Run does the work: updating the table here would
+// list paths that were never marked, and the next remark would diff them away.
 func (r *Runner) Resync() {
-	added, removed := r.syncMountTable()
-	if len(added) > 0 || len(removed) > 0 {
-		r.log.Info("watch paths re-derived after a pool change", "added", added, "removed", removed)
+	select {
+	case r.resync <- struct{}{}:
+	default:
 	}
 }
 

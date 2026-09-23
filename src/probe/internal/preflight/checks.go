@@ -166,12 +166,13 @@ func NoMonitoredDevicesCheck(discoveryFailed bool) Check {
 		Status:   StatusFail,
 	}
 	if discoveryFailed {
-		check.Detail = "pool discovery could not run and no DEVICES allowlist is set, so the probe " +
-			"has nothing to monitor. Fix the failing checks above, or set DEVICES explicitly"
+		check.Detail = "pool membership comes from middlewared (disk.query), which has not answered, " +
+			"and no DEVICES allowlist is set. Check the TrueNAS API key on the setup page, or set " +
+			"DEVICES; monitoring starts without a restart once either works"
 		return check
 	}
-	check.Detail = "no ZFS member devices were found and no DEVICES allowlist is set. Import a pool " +
-		"and restart the probe, or set DEVICES to the drives you want monitored"
+	check.Detail = "middlewared reports no ZFS member devices and no DEVICES allowlist is set. Import " +
+		"a pool, which is picked up without a restart, or set DEVICES to the drives you want monitored"
 	return check
 }
 

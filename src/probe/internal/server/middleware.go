@@ -41,25 +41,33 @@ func (s *Server) guardCredentialRoute(next http.Handler) http.Handler {
 	})
 }
 
-// gated makes a functional endpoint return 503 in diagnostic mode. Serving the
-// handler anyway is what this exists to prevent: with discovery and the sensors
-// never started, every one of them would return a perfectly well-formed empty
-// result, which the web service cannot tell apart from "the NAS genuinely has
-// no drives".
+// gated 503s a functional endpoint in diagnostic mode or while pool membership
+// is unknown: an empty 200 cannot be told apart from a NAS with no drives.
 func (s *Server) gated(handler http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.diagnosticMode() {
-			handler(w, r)
+		if compat := s.compat.Load(); compat != nil && !compat.OK {
+			writeUnavailable(w, map[string]any{
+				"error":         "unmet dependencies",
+				"detail":        "the probe is running in diagnostic mode; see GET /diagnostics",
+				"failed_checks": compat.Failures(),
+			})
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusServiceUnavailable)
-		json.NewEncoder(w).Encode(map[string]any{ //nolint:errcheck
-			"error":         "unmet dependencies",
-			"detail":        "the probe is running in diagnostic mode; see GET /diagnostics",
-			"failed_checks": s.compat.Failures(),
-		})
+		if s.readyFn != nil && !s.readyFn() {
+			writeUnavailable(w, map[string]any{
+				"error":  "discovery pending",
+				"detail": "pool membership has not been read from middlewared yet; see discovery on GET /info",
+			})
+			return
+		}
+		handler(w, r)
 	}
+}
+
+func writeUnavailable(w http.ResponseWriter, body map[string]any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	json.NewEncoder(w).Encode(body) //nolint:errcheck
 }
 
 func writeJSON(w http.ResponseWriter, body any) {

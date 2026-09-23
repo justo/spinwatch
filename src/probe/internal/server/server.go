@@ -26,6 +26,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/attachments"
@@ -114,11 +115,11 @@ type Server struct {
 	logLevel      *slog.LevelVar
 	log           *slog.Logger
 
-	// compat is nil when preflight was never run. nil is deliberately not the
-	// same as a failing report: no report means "not evaluated, serve
-	// normally", so attaching preflight is opt-in and cannot accidentally gate
-	// a server that never asked for it.
-	compat *preflight.Report
+	// nil when preflight never ran: "not evaluated, serve normally", which is not
+	// a failing report. Atomic because discovery replaces it while serving.
+	compat atomic.Pointer[preflight.Report]
+
+	readyFn func() bool
 }
 
 func New(cfg Config) *Server {
@@ -175,6 +176,9 @@ type DiscoveryStatus struct {
 	LastRefresh time.Time `json:"last_refresh,omitempty"`
 	Stale       bool      `json:"stale"`
 	Error       string    `json:"error,omitempty"`
+	// Pending is the SetReady gate itself, so core reads the same answer the
+	// functional routes give.
+	Pending bool `json:"pending"`
 }
 
 // SetDiscovery attaches the live pool topology's status.
@@ -202,14 +206,17 @@ func (s *Server) SetPlatform(
 	s.validateCred = validate
 }
 
-// SetPreflight attaches the startup report. One that is not OK puts the server
-// in diagnostic mode.
+// SetPreflight attaches the report. One that is not OK puts the server in
+// diagnostic mode; it may be replaced while serving.
 func (s *Server) SetPreflight(report preflight.Report) {
-	s.compat = &report
+	s.compat.Store(&report)
 }
 
-func (s *Server) diagnosticMode() bool {
-	return s.compat != nil && !s.compat.OK
+// SetReady gates the functional routes behind 503 until ready reports true —
+// for a probe whose pool membership is unknown yet, which an empty 200 would
+// report as a NAS with no drives. Call before serving.
+func (s *Server) SetReady(ready func() bool) {
+	s.readyFn = ready
 }
 
 // Handler returns the HTTP mux, usable in tests without a real socket.

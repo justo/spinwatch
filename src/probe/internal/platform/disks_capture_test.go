@@ -2,6 +2,7 @@ package platform
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 )
 
@@ -16,7 +17,10 @@ func TestPoolsByDevice_Captured(t *testing.T) {
 		t.Fatalf("got %d disks, want 16", len(disks))
 	}
 
-	pools := PoolsByDevice(disks)
+	pools, err := PoolsByDevice(disks)
+	if err != nil {
+		t.Fatalf("PoolsByDevice: %v", err)
+	}
 	for device, pool := range map[string]string{
 		"/dev/sda": "pool1",
 		"/dev/sdi": "pool2",
@@ -43,12 +47,34 @@ func TestPoolsByDevice_Captured(t *testing.T) {
 }
 
 // Without `extra.pools` every row comes back with a null pool, including
-// members whose zfs_guid is set — the failure mode that makes this look like a
-// NAS with no pools.
-func TestPoolsByDevice_NullPoolIsNotMembership(t *testing.T) {
-	guid := "12345"
-	disks := []Disk{{DevName: "sda", Pool: nil, ZFSGuid: &guid}}
-	if pools := PoolsByDevice(disks); len(pools) != 0 {
-		t.Errorf("pools = %v, want empty", pools)
+// members whose zfs_guid is set. Taken as an answer that is a NAS with no pools,
+// so it has to be an error the caller can keep its last good layout through.
+func TestPoolsByDevice_ExtraIgnoredIsAnError(t *testing.T) {
+	var disks []Disk
+	if err := json.Unmarshal(midcltCapture(t, "disk-query-pools.json"), &disks); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	for i := range disks {
+		disks[i].Pool = nil
+	}
+	if pools, err := PoolsByDevice(disks); !errors.Is(err, ErrPoolsExtraIgnored) {
+		t.Errorf("PoolsByDevice = %v, %v; want ErrPoolsExtraIgnored", pools, err)
+	}
+}
+
+// A guid on a disk whose pool is not imported is legitimate — an exported pool's
+// members keep their labels — so only "no pool at all" is the missing extra.
+func TestPoolsByDevice_ExportedMemberBesideImportedPool(t *testing.T) {
+	guid, boot := "12345", "boot-pool"
+	disks := []Disk{
+		{DevName: "vda", Pool: &boot},
+		{DevName: "sda", ZFSGuid: &guid},
+	}
+	pools, err := PoolsByDevice(disks)
+	if err != nil {
+		t.Fatalf("PoolsByDevice: %v", err)
+	}
+	if len(pools) != 1 || pools["/dev/vda"] != "boot-pool" {
+		t.Errorf("pools = %v, want only the boot pool member", pools)
 	}
 }

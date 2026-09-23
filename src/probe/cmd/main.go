@@ -68,13 +68,13 @@ func main() {
 		Log:       log,
 	})
 	// Assigned before the source starts refreshing, so OnChange never races it.
-	runner = capture.NewRunner(buf, discovered.Datasets(),
+	// Empty until then: the first refresh fires OnChange, and Run marks from it.
+	runner = capture.NewRunner(buf, nil,
 		func() map[string]string { return drives.DiscoverDatasets(discovered.Pools()) },
 		attribution.NewAttributor(containerResolver), log)
 	if report.OK {
 		startSensors(ctx, log, discovered)
 	}
-	awaitFirstDiscovery(ctx, discovered, &report, allowlist, log)
 	logPreflight(report, log)
 
 	zfsStore := zfs.NewActivityStore(0)
@@ -180,6 +180,15 @@ func main() {
 	srv.SetPlacement(placements.Facts)
 	srv.SetAttachments(attached.Facts)
 	srv.SetPlatform(middleware.Status, middleware.SetCredential, middleware.Validate)
+
+	// Never block on discovery before listening: a key installed from core's UI
+	// reaches the probe over this socket, so waiting first can only time out.
+	if len(allowlist) == 0 {
+		srv.SetReady(discoveredYet(discovered))
+		if report.OK {
+			go superviseDiscovery(ctx, discovered, srv, report, discoveryGrace, log)
+		}
+	}
 
 	if err := srv.ListenAndServe(ctx, envOr("SOCKET_PATH", "/run/spinwatch/probe.sock")); err != nil {
 		log.Error("server error", "err", err)

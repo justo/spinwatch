@@ -186,7 +186,9 @@ what a program *should* report, not what `/proc` on this box does report. #173.
 None was measured. Collected in one issue because they share one answer: a run
 against the real array, timed. The 5s txg poll is the load-bearing one — if the
 kstat ring does not outlive a poll under real write load, flushes are dropped and
-the wake has no cause.
+the wake has no cause. `discovery.DefaultInterval` (#231) is the newest: a
+per-minute `disk.query` with `extra.pools`, assumed cheap and assumed to touch no
+drive — the second assumption is the one that would be silent.
 
 ## What this does not cover
 

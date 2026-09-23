@@ -1,6 +1,9 @@
 package platform
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // Disk is the part of disk.query this probe reads. Pool membership without the
 // raw block-device probing blkid needed for the same answer (#231).
@@ -30,16 +33,28 @@ func (s *Supervisor) Disks(ctx context.Context) ([]Disk, error) {
 	return disks, nil
 }
 
+// ErrPoolsExtraIgnored means disk.query answered without resolving pools. Read
+// as membership it would be a NAS with no pools, so it is a failed refresh.
+var ErrPoolsExtraIgnored = errors.New("disk.query returned ZFS members but no pools — extra.pools was not honored")
+
 // PoolsByDevice maps /dev/<name> → pool name, for members only. disk.query
 // returns every block device middleware knows about — disks in no pool, and on
 // some hosts a floppy that does not exist — so the filter is the point.
-func PoolsByDevice(disks []Disk) map[string]string {
+func PoolsByDevice(disks []Disk) (map[string]string, error) {
 	pools := make(map[string]string, len(disks))
+	sawMember := false
 	for _, disk := range disks {
+		if disk.ZFSGuid != nil && *disk.ZFSGuid != "" {
+			sawMember = true
+		}
 		if disk.DevName == "" || disk.Pool == nil || *disk.Pool == "" {
 			continue
 		}
 		pools["/dev/"+disk.DevName] = *disk.Pool
 	}
-	return pools
+	// The boot pool is always imported, so an honored extra names at least one.
+	if sawMember && len(pools) == 0 {
+		return nil, ErrPoolsExtraIgnored
+	}
+	return pools, nil
 }

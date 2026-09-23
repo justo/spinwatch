@@ -3,37 +3,68 @@ package main
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/discovery"
 	"github.com/justo/spinwatch/src/probe/internal/preflight"
 )
 
-// firstDiscoveryTimeout bounds startup, not discovery: the source keeps
-// refreshing either way, so a probe that comes up before middlewared learns its
-// pools a few seconds later rather than never.
-const firstDiscoveryTimeout = 15 * time.Second
+// Core replays a UI-installed key on its next tick (30s by default) and calls an
+// unreported drive missing after 150s (presence.ts): the grace sits between.
+const discoveryGrace = 90 * time.Second
 
-// awaitFirstDiscovery lets the platform answer before the probe reports what it
-// can see, and records the monitored_devices check either way.
-//
-// Unlike the blkid run this replaced, an empty result here is rarely permanent
-// — so the log says which of the two it is, because "no drives yet" and "this
-// NAS has no pools" send an operator to opposite places.
-func awaitFirstDiscovery(ctx context.Context, src *discovery.Source, report *preflight.Report,
-	allowlist []string, log *slog.Logger,
+type verdictSink interface{ SetPreflight(preflight.Report) }
+
+// superviseDiscovery holds a failing monitored_devices check while there are no
+// pool members, and withdraws it when they appear — no restart either way.
+func superviseDiscovery(ctx context.Context, src *discovery.Source, srv verdictSink,
+	report preflight.Report, grace time.Duration, log *slog.Logger,
 ) {
-	if !report.OK {
+	select {
+	case <-ctx.Done():
 		return
+	case <-src.Discovered():
+	case <-time.After(grace):
 	}
-	if !src.WaitForFirst(ctx, firstDiscoveryTimeout) {
-		log.Warn("no pool topology yet — middlewared has not answered disk.query; drives appear once it does",
-			"err", src.Status().Error)
+
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	degraded := false
+	for {
+		members := len(src.Pools()) > 0
+		switch {
+		case !members && !degraded:
+			check := preflight.NoMonitoredDevicesCheck(src.Status().LastRefresh.IsZero())
+			failing := report
+			failing.Checks = slices.Clone(report.Checks)
+			failing.Add(check)
+			srv.SetPreflight(failing)
+			log.Error("no monitored devices — functional endpoints return 503 until pool members appear",
+				"detail", check.Detail, "discovery_error", src.Status().Error)
+			degraded = true
+		case members && degraded:
+			srv.SetPreflight(report)
+			log.Info("pool members found — leaving diagnostic mode", "pools", src.Names())
+			degraded = false
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
 	}
-	if len(src.Pools()) == 0 && len(allowlist) == 0 {
-		report.Add(preflight.NoMonitoredDevicesCheck(src.Status().Error != ""))
-		return
+}
+
+// discoveredYet is the server's readiness gate: before the first answer the
+// layout is unknown, not empty.
+func discoveredYet(src *discovery.Source) func() bool {
+	return func() bool {
+		select {
+		case <-src.Discovered():
+			return true
+		default:
+			return false
+		}
 	}
-	log.Info("pool discovery complete", "pools", src.Names(),
-		"member_devices", len(src.Pools()), "datasets", len(src.Datasets()))
 }

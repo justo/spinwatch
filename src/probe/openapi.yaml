@@ -62,14 +62,17 @@ paths:
                   state: STANDBY
         "503":
           description: |
-            The probe failed its startup host checks and is in diagnostic mode.
-            Deliberately not an empty 200: with discovery and the sensors never
-            started, an empty result is indistinguishable from a NAS whose
-            drives are all asleep and behaving. See GET /diagnostics.
+            The probe is in diagnostic mode (a failed host check, or no pool
+            members), or has not read pool membership from middlewared yet.
+            Deliberately not an empty 200: an empty result is indistinguishable
+            from a NAS whose drives are all asleep and behaving. See GET
+            /diagnostics, and `discovery` on GET /info.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/UnmetDependencies"
+                oneOf:
+                  - $ref: "#/components/schemas/UnmetDependencies"
+                  - $ref: "#/components/schemas/DiscoveryPending"
 
   /pools:
     get:
@@ -96,14 +99,17 @@ paths:
                   health: DEGRADED
         "503":
           description: |
-            The probe failed its startup host checks and is in diagnostic mode.
-            Deliberately not an empty 200: with discovery and the sensors never
-            started, an empty result is indistinguishable from a NAS whose
-            drives are all asleep and behaving. See GET /diagnostics.
+            The probe is in diagnostic mode (a failed host check, or no pool
+            members), or has not read pool membership from middlewared yet.
+            Deliberately not an empty 200: an empty result is indistinguishable
+            from a NAS whose drives are all asleep and behaving. See GET
+            /diagnostics, and `discovery` on GET /info.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/UnmetDependencies"
+                oneOf:
+                  - $ref: "#/components/schemas/UnmetDependencies"
+                  - $ref: "#/components/schemas/DiscoveryPending"
 
   /events/query:
     get:
@@ -190,14 +196,17 @@ paths:
               example: "path not in watch list"
         "503":
           description: |
-            The probe failed its startup host checks and is in diagnostic mode.
-            Deliberately not an empty 200: with discovery and the sensors never
-            started, an empty result is indistinguishable from a NAS whose
-            drives are all asleep and behaving. See GET /diagnostics.
+            The probe is in diagnostic mode (a failed host check, or no pool
+            members), or has not read pool membership from middlewared yet.
+            Deliberately not an empty 200: an empty result is indistinguishable
+            from a NAS whose drives are all asleep and behaving. See GET
+            /diagnostics, and `discovery` on GET /info.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/UnmetDependencies"
+                oneOf:
+                  - $ref: "#/components/schemas/UnmetDependencies"
+                  - $ref: "#/components/schemas/DiscoveryPending"
 
   /events/drain:
     get:
@@ -260,14 +269,17 @@ paths:
               example: "path not in watch list"
         "503":
           description: |
-            The probe failed its startup host checks and is in diagnostic mode.
-            Deliberately not an empty 200: with discovery and the sensors never
-            started, an empty result is indistinguishable from a NAS whose
-            drives are all asleep and behaving. See GET /diagnostics.
+            The probe is in diagnostic mode (a failed host check, or no pool
+            members), or has not read pool membership from middlewared yet.
+            Deliberately not an empty 200: an empty result is indistinguishable
+            from a NAS whose drives are all asleep and behaving. See GET
+            /diagnostics, and `discovery` on GET /info.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/UnmetDependencies"
+                oneOf:
+                  - $ref: "#/components/schemas/UnmetDependencies"
+                  - $ref: "#/components/schemas/DiscoveryPending"
 
   /zfs/activity:
     get:
@@ -325,14 +337,17 @@ paths:
               example: "invalid woken_at"
         "503":
           description: |
-            The probe failed its startup host checks and is in diagnostic mode.
-            Deliberately not an empty 200: with discovery and the sensors never
-            started, an empty result is indistinguishable from a NAS whose
-            drives are all asleep and behaving. See GET /diagnostics.
+            The probe is in diagnostic mode (a failed host check, or no pool
+            members), or has not read pool membership from middlewared yet.
+            Deliberately not an empty 200: an empty result is indistinguishable
+            from a NAS whose drives are all asleep and behaving. See GET
+            /diagnostics, and `discovery` on GET /info.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/UnmetDependencies"
+                oneOf:
+                  - $ref: "#/components/schemas/UnmetDependencies"
+                  - $ref: "#/components/schemas/DiscoveryPending"
 
   /diskstats/query:
     get:
@@ -471,14 +486,17 @@ paths:
               example: "invalid woken_at"
         "503":
           description: |
-            The probe failed its startup host checks and is in diagnostic mode.
-            Deliberately not an empty 200: with discovery and the sensors never
-            started, an empty result is indistinguishable from a NAS whose
-            drives are all asleep and behaving. See GET /diagnostics.
+            The probe is in diagnostic mode (a failed host check, or no pool
+            members), or has not read pool membership from middlewared yet.
+            Deliberately not an empty 200: an empty result is indistinguishable
+            from a NAS whose drives are all asleep and behaving. See GET
+            /diagnostics, and `discovery` on GET /info.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/UnmetDependencies"
+                oneOf:
+                  - $ref: "#/components/schemas/UnmetDependencies"
+                  - $ref: "#/components/schemas/DiscoveryPending"
 
   /smb/sessions:
     get:
@@ -568,14 +586,17 @@ paths:
               example: "invalid woken_at"
         "503":
           description: |
-            The probe failed its startup host checks and is in diagnostic mode.
-            Deliberately not an empty 200: with discovery and the sensors never
-            started, an empty result is indistinguishable from a NAS whose
-            drives are all asleep and behaving. See GET /diagnostics.
+            The probe is in diagnostic mode (a failed host check, or no pool
+            members), or has not read pool membership from middlewared yet.
+            Deliberately not an empty 200: an empty result is indistinguishable
+            from a NAS whose drives are all asleep and behaving. See GET
+            /diagnostics, and `discovery` on GET /info.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/UnmetDependencies"
+                oneOf:
+                  - $ref: "#/components/schemas/UnmetDependencies"
+                  - $ref: "#/components/schemas/DiscoveryPending"
 
   /health:
     get:
@@ -1128,10 +1149,39 @@ components:
           description: Block devices in the allowlist (empty means all discovered devices).
           example:
             - /dev/sda
+        discovery:
+          type: object
+          description: |
+            Pool membership from middlewared's disk.query, refreshed on an
+            interval. Absent on probes predating live discovery.
+          required:
+            - stale
+            - pending
+          properties:
+            last_refresh:
+              type: string
+              format: date-time
+              description: The last successful refresh. Absent until the first.
+            stale:
+              type: boolean
+              description: |
+                True when the last refresh failed. The last good layout is
+                still served — middlewared restarts on every system update.
+            error:
+              type: string
+              description: Why the last refresh failed, when it did.
+            pending:
+              type: boolean
+              description: |
+                True while the functional endpoints answer 503 "discovery
+                pending": membership has never been read and no DEVICES
+                allowlist stands in for it. The probe is up but not recording.
         compat:
           type: object
           description: |
-            Startup preflight verdict. Booleans only: host binary names,
+            Preflight verdict. It can change while the probe runs: a failing
+            `monitored_devices` check is added while there are no pool members
+            and withdrawn when they appear. Booleans only: host binary names,
             versions and command stderr live on GET /diagnostics, and the
             verdict is all a caller needs to decide whether to fetch that
             detail. Absent on probes predating the preflight check — treat that
@@ -1229,6 +1279,24 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/CompatCheck"
+
+    DiscoveryPending:
+      type: object
+      description: |
+        Returned by every functional endpoint until middlewared has answered
+        disk.query once. Pool membership is unknown rather than empty, so the
+        probe says so; after a grace period with no members it moves to
+        diagnostic mode instead, with a failing `monitored_devices` check.
+      required:
+        - error
+        - detail
+      properties:
+        error:
+          type: string
+          example: discovery pending
+        detail:
+          type: string
+          example: pool membership has not been read from middlewared yet; see discovery on GET /info
 
     UnmetDependencies:
       type: object
