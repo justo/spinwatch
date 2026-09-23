@@ -1,0 +1,35 @@
+name: Dev image
+
+# Publishes a disposable image pair for testing on the TrueNAS dev VM.
+#
+# Dispatch-only and deliberately not on push: a build per commit is waste, and
+# this is for the moments you actually want to deploy something.
+#
+# It publishes to `*-dev` packages, tagged `sha-<short>` and nothing else. The
+# `latest` and `version` inputs are never passed, and `images.yml` refuses them
+# on a suffixed package anyway — so there is no path from here to a tag anything
+# deploys from.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit to build.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish dev images
+    uses: ./.github/workflows/images.yml
+    # Granted here rather than in images.yml: a called workflow's own
+    # permissions cap the token below what the caller gave it.
+    permissions:
+      contents: read
+      packages: write
+    with:
+      ref: ${{ inputs.ref }}
+      push: true
+      package_suffix: -dev

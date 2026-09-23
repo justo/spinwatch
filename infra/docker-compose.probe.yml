@@ -1,7 +1,8 @@
 # Standalone probe — runs the probe container in isolation for NAS testing.
 #
 # Pulls the published probe image from GHCR — no local build needed. Set
-# SPINWATCH_TAG to pin an immutable `sha-<short>` tag instead of `latest`.
+# SPINWATCH_TAG to pin an immutable `sha-<short>` tag instead of `latest`, and
+# SPINWATCH_PACKAGE_SUFFIX=-dev with it to run a disposable dev image.
 #
 # Usage:
 #   API_KEY=mypassword docker compose -f docker-compose.probe.yml up
@@ -15,7 +16,7 @@
 
 services:
   probe:
-    image: ghcr.io/justo/spinwatch/probe:${SPINWATCH_TAG:-latest}
+    image: ghcr.io/justo/spinwatch/probe${SPINWATCH_PACKAGE_SUFFIX:-}:${SPINWATCH_TAG:-latest}
     pull_policy: always
     cap_add:
       - SYS_ADMIN
