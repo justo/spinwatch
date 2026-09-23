@@ -173,7 +173,7 @@ func (s *Server) SetPlacement(facts func() []placement.Fact) {
 // it is stale (#231). Declared here rather than imported so the API layer does
 // not depend on where discovery gets its answer.
 type DiscoveryStatus struct {
-	LastRefresh time.Time `json:"last_refresh,omitempty"`
+	LastRefresh time.Time `json:"last_refresh,omitzero"`
 	Stale       bool      `json:"stale"`
 	Error       string    `json:"error,omitempty"`
 	// Pending is the SetReady gate itself, so core reads the same answer the

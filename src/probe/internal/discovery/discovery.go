@@ -39,7 +39,7 @@ type Layout struct {
 // restarts on every system update, and blanking discovery for it would drop
 // every drive the app knows (#231).
 type Status struct {
-	LastRefresh time.Time `json:"last_refresh,omitempty"`
+	LastRefresh time.Time `json:"last_refresh,omitzero"`
 	Stale       bool      `json:"stale"`
 	Error       string    `json:"error,omitempty"`
 }

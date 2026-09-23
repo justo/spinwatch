@@ -166,6 +166,16 @@ func TestDiscoveryPending_GatesFunctionalRoutes(t *testing.T) {
 	}
 }
 
+// Before the first refresh there is no timestamp to report. A zero time.Time
+// serialises as 0001-01-01 under omitempty, which reads as a real (ancient) value.
+func TestInfo_DiscoveryOmitsLastRefreshUntilTheFirst(t *testing.T) {
+	s := buildServer(defaultOpts())
+	s.SetDiscovery(func() DiscoveryStatus { return DiscoveryStatus{Stale: true} })
+	if body := doGet(t, s.Handler(), "/info").Body.String(); strings.Contains(body, "last_refresh") {
+		t.Errorf("/info = %s, want no last_refresh before the first refresh", body)
+	}
+}
+
 // Discovery can put the probe into diagnostic mode after startup and take it
 // back out, so the verdict has to be replaceable while serving.
 func TestSetPreflight_ReplacesVerdictWhileServing(t *testing.T) {
