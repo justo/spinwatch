@@ -160,6 +160,11 @@ question does not arise.
 Set `SPINWATCH_TAG` to the `sha-<short>` (or `X.Y.Z`) tag of a known-good build
 and redeploy. This pins both images; unset it to return to tracking `latest`.
 
+The same pair runs a branch build on a test host: dispatch **Actions → Dev
+image** with the branch, then set `SPINWATCH_PACKAGE_SUFFIX=-dev` and
+`SPINWATCH_TAG` to the `sha-<short>` its summary prints. `-dev` packages never
+carry `latest` or a version, so the tag is required there.
+
 **Caveat: the database only moves forward.** Migrations are forward-only, so an
 older image meets whatever schema the newer one left behind. Additive migrations
 — new columns, tables, indexes — are harmless, since the older code never
