@@ -371,12 +371,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 	};
 
-	// Topology safety. Pool discovery is frozen at probe startup (#80/#81), so a
-	// drive hot-swapped into a live /dev/sdX path keeps the old path's pool and is
-	// reported with the *new* drive's serial. Writing it would open a second
-	// membership for the path and mix two drives' history under one disk_id —
-	// silent DB corruption. When the serial behind a path changes mid-session,
-	// abandon the whole pool until an operator restarts the app.
+	// A new serial behind a live /dev/sdX path would mix two drives' history under
+	// one disk_id (#80/#81); probe pool discovery lags a hot-swap by up to its interval (#231).
 	const abandonPool = (poolKey: string, drive: Drive) => {
 		abandonedPools.add(poolKey);
 		tracker.forget(drive.device);
