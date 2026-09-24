@@ -10,7 +10,7 @@ Two containers, one shared Unix socket volume:
 │  CAP_SYS_ADMIN + CAP_SYS_RAWIO + /dev access   │
 │                                                 │
 │  • fanotify listener → sliding event window     │
-│  • smartctl / blkid / zfs list wrappers         │
+│  • smartctl / zfs / disk.query discovery        │
 │  • HTTP over Unix socket                        │
 │    /run/spinwatch/probe.sock                    │
 └────────────────────────┬────────────────────────┘
@@ -51,11 +51,11 @@ The probe continuously captures all file read and write events on watched paths 
 ### Watch path auto-discovery
 
 Watch paths are derived automatically — not user-configurable:
-1. `blkid` maps each block device to its ZFS pool name.
-2. `zfs list -H -r -o mountpoint <pool>` returns every dataset mount point.
+1. middlewared's `disk.query` (with `extra.pools`) maps each disk to its ZFS pool name.
+2. `zfs mount -j` returns every mounted dataset; those on a discovered pool are kept.
 3. The probe watches all discovered mount points with fanotify.
 
-Pool discovery runs once at probe startup; pool changes while the app is running are unsupported — restart the app to pick them up. (`blkid` raw-probes every block device on the system, so it must never run on a poll path: it inflates container block-I/O accounting and can wake or hold awake standby drives.)
+Pool membership is re-read on an interval (60 s, `UNVALIDATED(#284)`), so a disk that joins or leaves a pool while the app runs is picked up without a restart. `disk.query`'s pool extra walks every pool's topology, so its result is cached for the interval rather than read per poll tick. A failed refresh — middlewared restarts on every system update — keeps the last good layout and marks it `stale` on `/info`; it never empties discovery. (`blkid`, the previous source, raw-probes every block device and so could only run once at startup; it is dormant and goes in #241.)
 
 Dataset mounts are re-derived on demand instead: the probe watches the ZFS lines of `/proc/self/mountinfo` and re-runs `zfs mount -j` when they change, so a dataset mounted or unmounted while the app runs moves its fanotify mark without a restart. Detection is usually immediate (the kernel reports the change) and guaranteed within 30 s; a mount of any other filesystem — a container overlay, an NFS client — is ignored entirely. The cost of a late mark is bounded: accesses to a dataset in the gap go unattributed, so a wake in that window is recorded without attributions, which is already the fallback everywhere else.
 
@@ -68,9 +68,10 @@ On wake detection at time T:
 
 ### Drive discovery
 
-- Drives are discovered via `blkid` (ZFS pool membership) and optionally a static `DEVICES` allowlist.
+- Drives are discovered via middlewared's `disk.query` (ZFS pool membership) and optionally a static `DEVICES` allowlist. Discovery therefore needs the TrueNAS API key (`PUT /platform/credential`).
 - Non-rotational devices are excluded automatically.
-- Discovery runs once at startup; the probe exits with an error if it finds no pools and no allowlist is set. Changing pools requires an app restart.
+- The probe listens immediately and never waits on discovery. Until middlewared first answers, functional endpoints return `503 discovery pending` (and `/info` reports `discovery.pending`) rather than an empty result core would read as every drive vanishing. A `DEVICES` allowlist bypasses this gate.
+- If there are still no pool members 90 s after startup, a failing `monitored_devices` check puts the probe in [diagnostic mode](#diagnostic-mode). It is withdrawn when members appear, so a late key or a newly imported pool needs no restart.
 
 ---
 
@@ -196,12 +197,14 @@ Because it is the one route reachable without credentials (over TCP when `DEBUG_
 Authenticated. The bootstrap/capability handshake — what the core service needs to start attributing.
 
 ```json
-{ "watch_paths": ["/mnt/tank"], "mount_table": {"/mnt/tank": "tank"}, "monitored_devices": ["/dev/sda"], "placement": [{ "kind": "system_dataset", "pool": "tank", "dataset": "tank/.system", "path": "/var/db/system" }], "platform": { "state": "connected", "key_configured": true, "auth_mechanism": "plain", "capabilities": ["app.query", "disk.query"] }, "compat": { "ok": true, "warn": false } }
+{ "watch_paths": ["/mnt/tank"], "mount_table": {"/mnt/tank": "tank"}, "monitored_devices": ["/dev/sda"], "placement": [{ "kind": "system_dataset", "pool": "tank", "dataset": "tank/.system", "path": "/var/db/system" }], "platform": { "state": "connected", "key_configured": true, "auth_mechanism": "plain", "capabilities": ["app.query", "disk.query"] }, "discovery": { "last_refresh": "2026-01-01T00:00:00Z", "stale": false, "pending": false }, "compat": { "ok": true, "warn": false } }
 ```
 
 `placement` lists data on a monitored pool that is written continuously by construction, and so guarantees the pool will not stay asleep: `docker_root` (the Docker daemon's data-root, read from the Docker socket the probe already dials), `system_dataset` and `app_data`. The last two come out of the mount table and need no Docker socket, and are identified by the **mountpoint** the host has them mounted at — `/var/db/system` and `/mnt/.ix-apps`, the paths TrueNAS middleware pins the live datasets to — never by dataset name. A pool can carry an `ix-apps` or `.system` left behind by a migration, a replication target or an imported foreign pool; those sit at the inherited default path and are deliberately not reported, since they are not keeping the pool awake. The whole set is cached for ten minutes, since what it describes changes about as often as the NAS is reconfigured. Consumers must treat an unrecognised `kind` as a finding they have no specific copy for, not as an error, and a missing `path` as a finding with no mountpoint to show — `kind`, `pool` and `dataset` are the fields a consumer may rely on. The array is always present — an **absent** `placement` key means a probe that predates the collector and cannot report, which is not the same as an empty array meaning it looked and found nothing.
 
 `platform` is the TrueNAS middleware transport's verdict. `state` is `disabled` (no credential — the pre-setup state, not an error), `connecting`, `connected`, `unreachable` or `unauthenticated`; the last two are never collapsed, because one is a transient reconnect and the other sends the operator to setup. `capabilities` lists the methods this NAS was observed to support, and is what a caller branches on — never a release string. `auth_mechanism` is what the API-key login negotiated — `plain` across the current support window, since SCRAM arrives in 26.0. It is reported so the connection is diagnosable; the choice is a compatibility one, since `middlewared` sits on the same host as the probe. The connection URI and the last error stay on `/diagnostics`. The whole block is **absent** on a probe with no transport, which is not the same as one reporting `disabled`. The key is never here, or anywhere else a read can reach.
+
+`discovery` is the pool-membership source's state. `pending` is true while functional endpoints answer `503 discovery pending` — membership has never been read and no `DEVICES` allowlist stands in; core treats that as "up, not recording" and raises no drive or probe alerts. `stale` is true when the last refresh failed and the last good layout is still being served, with the reason in `error`. `last_refresh` is absent until the first success. The whole block is absent on probes predating live discovery.
 
 `compat` is the startup preflight verdict, and deliberately carries only booleans — host binary names, versions and command stderr live on `/diagnostics`, and the verdict is all a caller needs to decide whether to fetch that detail. `warn` marks a report that passes but is degraded, which is what tells a caller a passing verdict is still worth fetching in full. The whole block is absent on probes predating the preflight check — treat that as "no verdict", not as a failure.
 
@@ -251,7 +254,7 @@ The key must be scoped to `READONLY_ADMIN`. Only `host`, `username` and `api_key
 
 ### Diagnostic mode
 
-When a core dependency fails preflight the probe boots without running discovery or starting its sensors, and every functional endpoint (`/drives`, `/pools`, `/events/*`, `/zfs/*`, `/journal/query`, `/sleep`) returns `503`:
+When a core dependency fails preflight the probe boots without running discovery or starting its sensors (or, for `monitored_devices`, stops serving once discovery finds no pool members), and every functional endpoint (`/drives`, `/pools`, `/events/*`, `/zfs/*`, `/journal/query`, `/sleep`) returns `503`:
 
 ```json
 { "error": "unmet dependencies", "detail": "the probe is running in diagnostic mode; see GET /diagnostics", "failed_checks": ["zfs"] }
@@ -275,7 +278,7 @@ Since the probe runs the **host's** `zfs`, `zpool`, `blkid`, `hdparm`, `journalc
 |---|---|---|---|---|
 | `zfs` | host | **2.3.0** | fail | Dataset discovery uses `zfs mount -j`; JSON output landed in OpenZFS 2.3.0 |
 | `zpool` | host | **2.3.0** | fail | Pool health and scrub/resilver/trim state come from `zpool status` |
-| `blkid` | host | present | fail | Pool membership is discovered nowhere else |
+| `blkid` | host | present | warn | Dormant — pool membership now comes from `disk.query` (#231); removed in #241 |
 | `journalctl` | host | present | warn | Loses host-daemon wake attribution only |
 | `hdparm` | host | present | warn | Loses manual force-sleep only |
 | `openSeaChest_PowerControl` | host | present | warn | Loses real EPC power-timer readings only (#238) — stock Debian package, not a TrueNAS fork, so it could disappear |
