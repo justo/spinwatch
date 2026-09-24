@@ -138,7 +138,7 @@ describe('the consolidated baseline', () => {
 		expect(rows).toEqual([
 			{ key: 'attribution_high_threshold_seconds', value: '2' },
 			{ key: 'attribution_window_seconds', value: '90' },
-			{ key: 'continuous_attribution_enabled', value: 'false' },
+			{ key: 'continuous_attribution_enabled', value: 'true' },
 			{ key: 'continuous_retention_days', value: '7' },
 			{ key: 'continuous_sample_interval_seconds', value: '10' },
 			{ key: 'fatrace_enabled', value: 'true' },

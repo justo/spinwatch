@@ -8,8 +8,7 @@
 // single transaction. A tick with no changed session does zero DB writes.
 //
 // The whole loop is config-gated on continuous_attribution_enabled (default
-// false), so when the feature is off it does nothing but a cheap periodic
-// config check — behaviour and overhead are unchanged from before.
+// true); when switched off it does nothing but a cheap periodic config check.
 
 import type { Database } from 'bun:sqlite';
 import type { ProbeClient, ProbeEvent } from './probe-client';

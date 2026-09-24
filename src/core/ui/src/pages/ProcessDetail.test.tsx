@@ -232,7 +232,7 @@ describe('ProcessDetail', () => {
 	});
 
 	test('no instances is a stated absence, not an empty table', async () => {
-		// Continuous attribution is off by default, so this is a real state.
+		// Continuous attribution can be switched off, so this is a real state.
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
 
