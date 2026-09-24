@@ -59,21 +59,21 @@ describe('buildPoolGroups', () => {
 });
 
 describe('readContinuousConfig', () => {
-	test('defaults: feature off', () => {
+	test('defaults: feature on', () => {
 		const db = openMemoryDb();
 		const cfg = readContinuousConfig(db);
-		expect(cfg.enabled).toBe(false);
+		expect(cfg.enabled).toBe(true);
 		expect(cfg.sessionGapSeconds).toBe(120);
 		expect(cfg.sampleIntervalSeconds).toBe(10);
 		expect(cfg.retentionDays).toBe(7);
 	});
 
-	test('reads enabled + overrides from config', () => {
+	test('reads disabled + overrides from config', () => {
 		const db = openMemoryDb();
-		db.prepare("UPDATE config SET value='true' WHERE key='continuous_attribution_enabled'").run();
+		db.prepare("UPDATE config SET value='false' WHERE key='continuous_attribution_enabled'").run();
 		db.prepare("UPDATE config SET value='300' WHERE key='session_gap_seconds'").run();
 		const cfg = readContinuousConfig(db);
-		expect(cfg.enabled).toBe(true);
+		expect(cfg.enabled).toBe(false);
 		expect(cfg.sessionGapSeconds).toBe(300);
 	});
 });
