@@ -795,6 +795,82 @@ describe('poller probe compatibility (#33)', () => {
 	});
 });
 
+describe('poller discovery pending (#231)', () => {
+	function probeWith(info: () => Record<string, unknown>, counts: { drives: number }): ProbeClient {
+		return {
+			describe: () => 'fake',
+			drives: async () => {
+				counts.drives++;
+				return [];
+			},
+			pools: async () => [],
+			health: async () => {},
+			info: async () => info(),
+			diagnostics: async () => ({ ok: true, checks: [] }),
+			eventsQuery: async () => [],
+			zfsActivity: async () => [],
+			zfsTxgs: async () => [],
+			journalEntries: async () => [],
+			sleep: async () => {},
+		} as unknown as ProbeClient;
+	}
+
+	// Before middlewared first answers, the probe 503s its functional routes.
+	// That is not incompatibility, and nothing is being recorded.
+	test('a probe waiting for pool membership is neither polled nor incompatible', async () => {
+		const db = openMemoryDb();
+		const counts = { drives: 0 };
+		const info = () => ({
+			watch_paths: [],
+			monitored_devices: [],
+			compat: { ok: true, warn: false },
+			discovery: { stale: true, pending: true },
+		});
+		const handle = startPoller({ db, stream: new EventStream(), probe: probeWith(info, counts), log: silent });
+		await handle.started;
+		await handle.stop();
+
+		const cfg = (key: string) =>
+			(db.prepare('SELECT value FROM config WHERE key=?').get(key) as { value: string } | null)?.value;
+		expect(cfg('probe_compat_ok')).toBe('1');
+		expect(cfg('probe_discovery_pending')).toBe('1');
+		expect(cfg('probe_last_contact')).toBeDefined();
+		expect(counts.drives).toBe(0);
+	});
+
+	// At a cold start core reaches the probe before it has discovered anything,
+	// so a watch-path list taken once would stay empty for core's whole life.
+	test('watch paths are taken from every tick, not only the first', async () => {
+		const db = openMemoryDb();
+		let infoCalls = 0;
+		const info = () => ({
+			watch_paths: infoCalls++ === 0 ? [] : ['/mnt/tank'],
+			monitored_devices: [],
+			mount_table: { '/mnt/tank': 'tank' },
+		});
+		const logged: unknown[] = [];
+		const log = {
+			info: (msg: string, fields?: unknown) => {
+				if (msg === 'probe watch paths') logged.push(fields);
+			},
+			warn() {},
+			error() {},
+		};
+		const handle = startPoller({
+			db,
+			stream: new EventStream(),
+			probe: probeWith(info, { drives: 0 }),
+			log,
+			intervalOverrideSeconds: 0.01,
+		});
+		await handle.started;
+		await Bun.sleep(80);
+		await handle.stop();
+
+		expect(logged).toContainEqual({ paths: ['/mnt/tank'], datasets: 1 });
+	});
+});
+
 describe('poller compat report caching (#33)', () => {
 	// The preflight report is a startup snapshot on the probe — it cannot change
 	// without a restart. Fetching it every tick would be pure waste, and fetching

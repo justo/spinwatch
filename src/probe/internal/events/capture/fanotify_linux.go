@@ -76,6 +76,8 @@ func (r *Runner) Run(ctx context.Context) error {
 		select {
 		case <-mountChanged:
 			r.remarkPaths(fd)
+		case <-r.resync:
+			r.remarkPaths(fd)
 		default:
 		}
 
@@ -106,7 +108,7 @@ const markEvents = unix.FAN_ACCESS | unix.FAN_MODIFY | unix.FAN_CLOSE_WRITE
 // applyPaths marks each path on the fanotify fd, at Run start.
 func (r *Runner) applyPaths(fd int, paths []string) {
 	if len(paths) == 0 {
-		r.log.Warn("fanotify: no watch paths — attribution will be empty until paths are available")
+		r.log.Info("fanotify: no watch paths yet — marks are added as pools are discovered")
 		return
 	}
 	marked := 0

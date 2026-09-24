@@ -3,19 +3,18 @@ import type { ProbeInfo, CompatCheck, ProbeClient } from '../probe-client';
 import { upsertConfig } from '../../db/queries/config';
 import { errString, type Logger } from './util';
 
-// How long a fetched preflight report is trusted before being re-fetched. The
-// report cannot change without a probe restart, and a restart normally shows up
-// as a changed verdict — this is only the self-heal for a host that changed
-// while the verdict stayed the same.
+// How long a fetched preflight report is trusted before being re-fetched. A
+// change to the report normally shows up as a changed verdict — this is only the
+// self-heal for a host that changed while the verdict stayed the same.
 const COMPAT_REFRESH_MS = 10 * 60 * 1_000;
 
 /**
  * Tracks the probe's preflight verdict across ticks.
  *
- * The check list comes from /diagnostics, a *startup snapshot* on the probe
- * that cannot change until it restarts — so fetching it every tick would be
- * pure waste. It is fetched when the verdict changes (what a restart against a
- * changed host looks like), when nothing is stored yet, or after
+ * The check list comes from /diagnostics and changes rarely — on a probe
+ * restart, or when discovery adds or withdraws `monitored_devices` (#231) — so
+ * fetching it every tick would be pure waste. It is fetched when the verdict
+ * changes (which both of those look like), when nothing is stored yet, or after
  * COMPAT_REFRESH_MS.
  *
  * The four latches exist so a probe stuck in one state logs once rather than
@@ -26,9 +25,10 @@ export class CompatTracker {
 	private fetchedAt = 0;
 	private warnedDiagnosticMode = false;
 	private warnedDiagnosticsFetch = false;
+	private notedDiscoveryPending = false;
 
-	// False only in diagnostic mode. The heartbeat reads this to decide whether
-	// to claim coverage.
+	// False in diagnostic mode, and while the probe has not read pool membership
+	// yet. The heartbeat reads this to decide whether to claim coverage.
 	recording = true;
 
 	constructor(
@@ -46,7 +46,11 @@ export class CompatTracker {
 			// not "failing" — clear the keys so no rule fires and no stale
 			// diagnostics view lingers after a downgrade.
 			if (!info.compat) {
-				this.db.prepare(`DELETE FROM config WHERE key IN ('probe_compat_ok', 'probe_compat_checks')`).run();
+				this.db
+					.prepare(
+						`DELETE FROM config WHERE key IN ('probe_compat_ok', 'probe_compat_checks', 'probe_discovery_pending')`,
+					)
+					.run();
 				this.warnedDiagnosticMode = false;
 				this.signature = null;
 				this.recording = true;
@@ -54,8 +58,11 @@ export class CompatTracker {
 			}
 
 			const ok = info.compat.ok;
-			upsertConfig(this.db, { probe_compat_ok: ok ? '1' : '0' });
-			this.recording = ok;
+			// Pending is not a fault: probe_incompatible must stay quiet, but nothing
+			// is being recorded, so the rules that read recorded data stand down.
+			const pending = ok && info.discovery?.pending === true;
+			upsertConfig(this.db, { probe_compat_ok: ok ? '1' : '0', probe_discovery_pending: pending ? '1' : '0' });
+			this.recording = ok && !pending;
 
 			const signature = `${ok}:${info.compat.warn ?? false}`;
 			const stale = Date.now() - this.fetchedAt > COMPAT_REFRESH_MS;
@@ -64,7 +71,11 @@ export class CompatTracker {
 			}
 
 			if (ok) this.warnedDiagnosticMode = false;
-			return ok;
+			if (pending && !this.notedDiscoveryPending) {
+				this.log.info('probe has not read pool membership yet; drive polling waits for it');
+			}
+			this.notedDiscoveryPending = pending;
+			return ok && !pending;
 		} catch (e) {
 			this.log.warn('failed to record probe compat state', { err: errString(e) });
 			// Unknown state: don't block the tick on a bookkeeping failure. Since

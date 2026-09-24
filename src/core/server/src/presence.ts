@@ -36,7 +36,9 @@ export function probeContactIsFreshAt(config: ConfigMap, now: number): boolean {
 export function probeIsRecordingAt(config: ConfigMap, now: number): boolean {
 	if (!probeContactIsFreshAt(config, now)) return false;
 	// Absent means no verdict (a probe predating #33), which is not a failure.
-	return config.probe_compat_ok !== '0';
+	if (config.probe_compat_ok === '0') return false;
+	// Up and passing, but pool membership not read yet: nothing is recorded (#231).
+	return config.probe_discovery_pending !== '1';
 }
 
 // The cutoff to judge disks by, or null while the probe is not recording.

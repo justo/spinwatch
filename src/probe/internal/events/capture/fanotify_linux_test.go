@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
@@ -176,6 +177,52 @@ func TestRunRemarksOnMountChange(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Error("Run did not return after cancellation")
 	}
+}
+
+// A pool discovered after Run has started (#231) has to be marked, not only
+// listed: WatchPaths reporting a path says nothing about whether it is marked.
+func TestResyncMarksPathsDiscoveredAfterStart(t *testing.T) {
+	if err := Supported(); err != nil {
+		t.Skipf("fanotify unavailable: %v", err)
+	}
+	dataset := t.TempDir()
+	if err := unix.Mount("tmpfs", dataset, "tmpfs", 0, ""); err != nil {
+		t.Skipf("cannot mount tmpfs (need CAP_SYS_ADMIN): %v", err)
+	}
+
+	var discovered atomic.Bool
+	rediscover := func() map[string]string {
+		if !discovered.Load() {
+			return nil
+		}
+		return map[string]string{dataset: "tank/dataset"}
+	}
+	buf := events.NewBuffer(100)
+	r := NewRunner(buf, nil, rediscover, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	r.mountPollInterval, r.watchedFSType = testPollInterval, testFSType
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { r.Run(ctx); close(done) }()
+	// Queued events pin the tmpfs, so Run has to be gone before the unmount.
+	t.Cleanup(func() { cancel(); <-done; unix.Unmount(dataset, 0) })
+	// Past Run's initial marks, so only Resync can put this one on.
+	time.Sleep(500 * time.Millisecond)
+
+	discovered.Store(true)
+	r.Resync()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := os.WriteFile(filepath.Join(dataset, "f"), []byte("x"), 0o600); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+		if got, _ := buf.Drain(0, []string{dataset}); len(got) > 0 {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("no event under %s: watch paths %v, but the path was never marked", dataset, r.WatchPaths())
 }
 
 func waitForPath(t *testing.T, r *Runner, path string, want bool, when string) {
