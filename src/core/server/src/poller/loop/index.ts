@@ -694,7 +694,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			reconcile('maintenance', () => closeDanglingMaintenance(db), 'closed dangling maintenance spans on restart');
 
 			// Continuous IO attribution runs on its own cadence beside the poll
-			// loop, gated on continuous_attribution_enabled (default off).
+			// loop, gated on continuous_attribution_enabled.
 			sampler = startSampler({
 				db,
 				probe,

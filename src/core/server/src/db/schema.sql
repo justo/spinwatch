@@ -358,8 +358,7 @@ INSERT OR IGNORE INTO config (key, value) VALUES
   ('retention_days',                     '0'),     -- 0 = keep forever
   ('attribution_window_seconds',         '90'),    -- fatrace lookback
   ('attribution_high_threshold_seconds', '2'),
-  -- Continuous attribution is off by default: no overhead until enabled.
-  ('continuous_attribution_enabled',     'false'),
+  ('continuous_attribution_enabled',     'true'),
   ('continuous_sample_interval_seconds', '10'),
   ('session_gap_seconds',                '120'),
   ('continuous_retention_days',          '7');     -- denser than wakes
