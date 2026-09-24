@@ -262,6 +262,16 @@ and backoff in the probe was reasoned about and none was measured; `blkid`
 across a full array and `openSeaChest --showEPCSettings` are the two whose real
 cost matters most.
 
+`disk.query` with `extra.pools` joins them: since #231 it runs every minute
+(`discovery.DefaultInterval`), so its cost is standing load on middlewared, and
+it is assumed to touch no drive. Run it with a pool parked, and check the pool is
+still parked afterwards — `-n standby` answers without waking it:
+
+```sh
+time midclt call disk.query '[]' '{"extra": {"pools": true}}' > /dev/null
+smartctl -n standby -i /dev/sdX; echo "exit=$?"    # 2 means still in standby
+```
+
 ---
 
 ## What happens to a sample

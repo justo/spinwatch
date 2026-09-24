@@ -371,12 +371,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 	};
 
-	// Topology safety. Pool discovery is frozen at probe startup (#80/#81), so a
-	// drive hot-swapped into a live /dev/sdX path keeps the old path's pool and is
-	// reported with the *new* drive's serial. Writing it would open a second
-	// membership for the path and mix two drives' history under one disk_id —
-	// silent DB corruption. When the serial behind a path changes mid-session,
-	// abandon the whole pool until an operator restarts the app.
+	// A new serial behind a live /dev/sdX path would mix two drives' history under
+	// one disk_id (#80/#81); probe pool discovery lags a hot-swap by up to its interval (#231).
 	const abandonPool = (poolKey: string, drive: Drive) => {
 		abandonedPools.add(poolKey);
 		tracker.forget(drive.device);
@@ -475,6 +471,17 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		return diskId;
 	};
 
+	// Watch paths constrain /events/query to ZFS mount points, so attribution
+	// does not leak unrelated filesystem activity. Taken every tick: they follow
+	// mounts and pool discovery on the probe (#24, #231), and start out empty.
+	const refreshWatchPaths = (info: ProbeInfo) => {
+		const paths = info.watch_paths ?? [];
+		mountTable = info.mount_table ?? {};
+		if (paths.join('\n') === watchPaths.join('\n')) return;
+		watchPaths = paths;
+		log.info('probe watch paths', { paths: watchPaths, datasets: Object.keys(mountTable).length });
+	};
+
 	const tick = async () => {
 		if (stopped) return;
 		const cfg = readConfig(db);
@@ -500,6 +507,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 		stampProbeContact();
 		stampPlacement(info);
+		refreshWatchPaths(info);
 
 		// Before the compat gate, not after: the probe's credential route stays
 		// ungated in diagnostic mode because a missing credential is *why* the
@@ -668,17 +676,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 			await waitForProbe(probe, ac.signal, log);
 			if (ac.signal.aborted) return;
-
-			// Watch paths constrain /events/query to ZFS mount points, so
-			// attribution does not leak unrelated filesystem activity.
-			try {
-				const info = await probe.info(ac.signal);
-				watchPaths = info.watch_paths ?? [];
-				mountTable = info.mount_table ?? {};
-				log.info('probe watch paths', { paths: watchPaths, datasets: Object.keys(mountTable).length });
-			} catch (e) {
-				log.warn('probe /info failed at startup; attribution may be limited', { err: errString(e) });
-			}
 
 			// First tick runs immediately so initial state is recorded without
 			// waiting a full interval.

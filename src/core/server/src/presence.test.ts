@@ -52,6 +52,12 @@ describe('diskAbsenceCutoff', () => {
 		expect(diskAbsenceCutoff({ ...recording, probe_compat_ok: '0' }, NOW)).toBeNull();
 	});
 
+	test('judges nothing while the probe has not read pool membership yet', () => {
+		// #231: /info answers and the verdict passes, but /drives 503s until
+		// middlewared first answers disk.query — stamps age with nothing behind them.
+		expect(diskAbsenceCutoff({ ...recording, probe_compat_ok: '1', probe_discovery_pending: '1' }, NOW)).toBeNull();
+	});
+
 	test('judges nothing when the probe has never been in contact', () => {
 		expect(diskAbsenceCutoff({}, NOW)).toBeNull();
 	});

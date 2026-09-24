@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/justo/spinwatch/src/probe/internal/preflight"
@@ -116,6 +117,79 @@ func TestDiagnosticMode_DiagnosticEndpointsStayUp(t *testing.T) {
 	h.ServeHTTP(lw, req)
 	if lw.Code == http.StatusServiceUnavailable {
 		t.Error("/loglevel must stay usable in diagnostic mode")
+	}
+}
+
+// Before middlewared first answers, pool membership is unknown. A 200 with no
+// drives would tell core they all vanished, so the functional routes wait.
+func TestDiscoveryPending_GatesFunctionalRoutes(t *testing.T) {
+	s := buildServer(defaultOpts())
+	s.SetPreflight(passingReport())
+	var ready atomic.Bool
+	s.SetReady(ready.Load)
+	s.SetDiscovery(func() DiscoveryStatus { return DiscoveryStatus{} })
+	h := s.Handler()
+	pending := func() bool {
+		t.Helper()
+		var info struct {
+			Discovery struct {
+				Pending bool `json:"pending"`
+			} `json:"discovery"`
+		}
+		w := doGet(t, h, "/info")
+		if err := json.Unmarshal(w.Body.Bytes(), &info); err != nil {
+			t.Fatalf("/info: %v", err)
+		}
+		return info.Discovery.Pending
+	}
+
+	w := doGet(t, h, "/drives")
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("/drives before discovery = %d, want 503", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "discovery pending") {
+		t.Errorf("body = %s, want it to say discovery is pending", w.Body.String())
+	}
+	if w := doGet(t, h, "/info"); w.Code != http.StatusOK {
+		t.Errorf("/info = %d, want 200 — core stamps contact from it", w.Code)
+	}
+	if !pending() {
+		t.Error("/info discovery.pending = false while the routes are gated")
+	}
+
+	ready.Store(true)
+	if w := doGet(t, h, "/drives"); w.Code != http.StatusOK {
+		t.Errorf("/drives after discovery = %d, want 200", w.Code)
+	}
+	if pending() {
+		t.Error("/info discovery.pending = true after discovery")
+	}
+}
+
+// Before the first refresh there is no timestamp to report. A zero time.Time
+// serialises as 0001-01-01 under omitempty, which reads as a real (ancient) value.
+func TestInfo_DiscoveryOmitsLastRefreshUntilTheFirst(t *testing.T) {
+	s := buildServer(defaultOpts())
+	s.SetDiscovery(func() DiscoveryStatus { return DiscoveryStatus{Stale: true} })
+	if body := doGet(t, s.Handler(), "/info").Body.String(); strings.Contains(body, "last_refresh") {
+		t.Errorf("/info = %s, want no last_refresh before the first refresh", body)
+	}
+}
+
+// Discovery can put the probe into diagnostic mode after startup and take it
+// back out, so the verdict has to be replaceable while serving.
+func TestSetPreflight_ReplacesVerdictWhileServing(t *testing.T) {
+	s := buildServer(defaultOpts())
+	s.SetPreflight(passingReport())
+	h := s.Handler()
+
+	s.SetPreflight(failingReport())
+	if w := doGet(t, h, "/drives"); w.Code != http.StatusServiceUnavailable {
+		t.Errorf("/drives after a failing verdict = %d, want 503", w.Code)
+	}
+	s.SetPreflight(passingReport())
+	if w := doGet(t, h, "/drives"); w.Code != http.StatusOK {
+		t.Errorf("/drives after recovery = %d, want 200", w.Code)
 	}
 }
 

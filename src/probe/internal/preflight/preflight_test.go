@@ -80,9 +80,12 @@ func TestRun_Grading(t *testing.T) {
 			check:  "zpool", want: StatusFail, wantOK: false,
 		},
 		{
-			name:   "missing blkid is fatal",
+			// Superseded by disk.query (#231): the probe reads nothing from
+			// blkid any more, so its absence costs nothing until #241 removes
+			// the check with the dependency.
+			name:   "missing blkid warns rather than failing",
 			break_: func(d *Deps) { d.BlkidVersion = failing(hostcmd.ErrHostBinaryNotFound) },
-			check:  "blkid", want: StatusFail, wantOK: false,
+			check:  "blkid", want: StatusWarn, wantOK: true,
 		},
 		{
 			// The reason this issue exists: an old-but-working zfs returns no
@@ -224,10 +227,10 @@ func TestRun_ZeroDepsDoesNotPanic(t *testing.T) {
 func TestReport_Failures(t *testing.T) {
 	d := healthyDeps()
 	d.ZfsVersion = failing(hostcmd.ErrHostBinaryNotFound)
-	d.BlkidVersion = failing(hostcmd.ErrHostBinaryNotFound)
+	d.ZpoolVersion = failing(hostcmd.ErrHostBinaryNotFound)
 
 	got := Run(d).Failures()
-	want := map[string]bool{"zfs": true, "blkid": true}
+	want := map[string]bool{"zfs": true, "zpool": true}
 	if len(got) != len(want) {
 		t.Fatalf("Failures() = %v, want exactly %v", got, want)
 	}

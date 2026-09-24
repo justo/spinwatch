@@ -15,6 +15,12 @@ func Supported() error {
 // the build green on macOS.
 func (r *Runner) Run(ctx context.Context) error {
 	r.log.Warn("fanotify not available on this platform")
-	<-ctx.Done()
-	return nil
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-r.resync:
+			r.syncMountTable()
+		}
+	}
 }

@@ -227,6 +227,9 @@ export type ProbeInfo = {
 	compat?: { ok: boolean; warn?: boolean };
 	// Middleware transport verdict (#230). Absent on probes predating it.
 	platform?: ProbePlatformSummary;
+	// Pool membership from disk.query (#231). `pending` is the probe's own gate:
+	// true while its functional endpoints answer 503 "discovery pending".
+	discovery?: { last_refresh?: string; stale: boolean; error?: string; pending?: boolean };
 };
 
 // Event-buffer counters from GET /metrics (#88). Nothing in the poll loop reads

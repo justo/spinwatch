@@ -61,10 +61,18 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	if s.platformFn != nil {
 		body["platform"] = s.platformFn().Summary()
 	}
-	if s.compat != nil {
+	// Absent when this probe predates live discovery; `stale` distinguishes a
+	// layout being served from middlewared's last good answer from one that is
+	// current (#231).
+	if s.discoveryFn != nil {
+		status := s.discoveryFn()
+		status.Pending = s.readyFn != nil && !s.readyFn()
+		body["discovery"] = status
+	}
+	if compat := s.compat.Load(); compat != nil {
 		body["compat"] = map[string]any{
-			"ok":   s.compat.OK,
-			"warn": s.compat.HasWarnings(),
+			"ok":   compat.OK,
+			"warn": compat.HasWarnings(),
 		}
 	}
 
@@ -89,9 +97,9 @@ func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 	// schema has no "unevaluated" state, and /info omitting its compat block is
 	// what callers read to tell the two apart.
 	body := map[string]any{"ok": true, "checks": []preflight.Check{}}
-	if s.compat != nil {
-		body["ok"] = s.compat.OK
-		body["checks"] = s.compat.Checks
+	if compat := s.compat.Load(); compat != nil {
+		body["ok"] = compat.OK
+		body["checks"] = compat.Checks
 	}
 	if s.platformFn != nil {
 		body["platform"] = s.platformFn()

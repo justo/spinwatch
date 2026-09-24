@@ -66,8 +66,9 @@ carried on a volume shared between the two. Nothing else connects them.
 | `probe` | Go | Privileged | fanotify events, drive power states, ZFS and journal lookups |
 | `core` | TypeScript | None | poll loop, attribution, alerts, SQLite, REST/SSE, dashboard |
 
-Drives and watch paths are discovered automatically at probe startup (`blkid` for pool
-membership, `zfs mount` for dataset mount points), so there is no device list to maintain.
+Drives and watch paths are discovered automatically and kept current while the app runs
+(TrueNAS's `disk.query` for pool membership, `zfs mount` for dataset mount points), so
+there is no device list to maintain and no restart when a pool changes.
 The probe runs the **host's** `zfs`, `zpool`, `blkid`, `hdparm` and `journalctl` via
 `nsenter` rather than bundling its own, so the host needs OpenZFS **2.3.0+**, checked at
 startup. See [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) for the full API and
