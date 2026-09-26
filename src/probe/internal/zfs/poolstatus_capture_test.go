@@ -27,41 +27,36 @@ func TestParsePoolStatus_CapturedRaidz2WithLogCacheSpare(t *testing.T) {
 		t.Errorf("Health = %q, want ONLINE", got.Health)
 	}
 
-	// The cache device is here on purpose. It is indistinguishable from a data
-	// member at this layer, and core drops it because blkid gives a cache
-	// partition no LABEL, so it never becomes a pool membership.
-	want := []string{
-		"/dev/sda1", "/dev/sdb1", "/dev/sdc1", "/dev/sdd1",
-		"/dev/sde1", "/dev/sdg1",
-		"/dev/sdh1",
+	want := []struct {
+		device string
+		state  string
+		class  Class
+	}{
+		{"/dev/sda1", "ONLINE", ClassData},
+		{"/dev/sdb1", "ONLINE", ClassData},
+		{"/dev/sdc1", "ONLINE", ClassData},
+		{"/dev/sdd1", "ONLINE", ClassData},
+		{"/dev/sde1", "ONLINE", ClassLog},
+		{"/dev/sdg1", "ONLINE", ClassLog},
+		{"/dev/sdh1", "ONLINE", ClassCache},
+		{"/dev/sdf1", "AVAIL", ClassSpare},
 	}
 	if len(got.Vdevs) != len(want) {
 		t.Fatalf("got %d vdevs, want %d: %+v", len(got.Vdevs), len(want), got.Vdevs)
 	}
-	for i, device := range want {
+	for i, w := range want {
 		v := got.Vdevs[i]
-		if v.Device != device {
-			t.Errorf("vdev %d = %q, want %q", i, v.Device, device)
+		if v.Device != w.device || v.State != w.state || v.Class != w.class {
+			t.Errorf("vdev %d = %s %s %s, want %s %s %s", i, v.Device, v.State, v.Class, w.device, w.state, w.class)
 		}
-		if v.State != "ONLINE" || v.Read != 0 || v.Write != 0 || v.Cksum != 0 {
-			t.Errorf("vdev %q: %+v, want ONLINE with zero counters", device, v)
+		if v.Read != 0 || v.Write != 0 || v.Cksum != 0 {
+			t.Errorf("vdev %q: %+v, want zero counters", w.device, v)
 		}
 		if v.Trim != "untrimmed" {
-			t.Errorf("vdev %q: Trim = %q, want untrimmed", device, v.Trim)
+			t.Errorf("vdev %q: Trim = %q, want untrimmed", w.device, v.Trim)
 		}
 		if v.Note != "" {
-			t.Errorf("vdev %q: Note = %q, want empty — the trim column is not a note (#288)", device, v.Note)
-		}
-	}
-}
-
-// `/dev/sdf1  AVAIL  (untrimmed)`: the spare carries the trim column too, with
-// no counters between state and annotation.
-func TestParsePoolStatus_CapturedSpareIsSkipped(t *testing.T) {
-	got, _ := parsePoolStatus("pool1", readCapture(t, "status-LP-t-pool1.txt"))
-	for _, v := range got.Vdevs {
-		if v.Device == "/dev/sdf1" {
-			t.Errorf("the AVAIL spare was counted as a member: %+v", v)
+			t.Errorf("vdev %q: Note = %q, want empty — the trim column is not a note (#288)", w.device, v.Note)
 		}
 	}
 }
@@ -118,29 +113,40 @@ func TestParsePoolStatus_CapturedDegraded(t *testing.T) {
 }
 
 // `spare-0` nests leaves a level deeper than any other layout, and the spare's
-// device appears twice — once as the member doing the work, once in `spares`
-// as INUSE.
+// device appears twice — once as the data leaf doing the work, once in `spares`
+// as INUSE. The class is what tells the two rows apart.
 func TestParsePoolStatus_CapturedSpareInUse(t *testing.T) {
 	got, _ := parsePoolStatus("pool1", readCapture(t, "status-spare-inuse-resilvering.txt"))
 
-	byDevice := map[string]Vdev{}
-	for _, v := range got.Vdevs {
-		if _, dup := byDevice[v.Device]; dup {
-			t.Errorf("%s reported twice — the INUSE spares row was counted as a member", v.Device)
-		}
-		byDevice[v.Device] = v
+	type key struct {
+		device string
+		class  Class
 	}
-	if v, found := byDevice["/dev/sdb1"]; !found || v.State != "OFFLINE" {
+	byKey := map[key]Vdev{}
+	for _, v := range got.Vdevs {
+		k := key{v.Device, v.Class}
+		if _, dup := byKey[k]; dup {
+			t.Errorf("%s reported twice as %s", v.Device, v.Class)
+		}
+		byKey[k] = v
+	}
+	if v, found := byKey[key{"/dev/sdb1", ClassData}]; !found || v.State != "OFFLINE" {
 		t.Errorf("the replaced member = %+v, want OFFLINE inside spare-0", v)
 	}
-	if v, found := byDevice["/dev/sdf1"]; !found || v.State != "ONLINE" {
-		t.Errorf("the activated spare = %+v, want ONLINE inside spare-0", v)
+	if v, found := byKey[key{"/dev/sdf1", ClassData}]; !found || v.State != "ONLINE" {
+		t.Errorf("the activated spare's data leaf = %+v, want ONLINE inside spare-0", v)
+	}
+	spare, found := byKey[key{"/dev/sdf1", ClassSpare}]
+	if !found || spare.State != "INUSE" || spare.Note != "currently in use" || spare.Trim != "untrimmed" {
+		t.Errorf("the spares row = %+v, want INUSE, note \"currently in use\", trim untrimmed", spare)
+	}
+	if spare.Read != 0 || spare.Write != 0 || spare.Cksum != 0 {
+		t.Errorf("the spares row parsed counters out of its note: %+v", spare)
 	}
 	// Five leaves under a four-wide raidz2, because the replaced member and
-	// its replacement are both present. Core's membership join sees one more
-	// device than the pool has members until the next DiscoverPools.
-	if len(got.Vdevs) != 8 {
-		t.Errorf("got %d vdevs, want 8 (5 raidz2 mid-replacement, 2 log, 1 cache)", len(got.Vdevs))
+	// its replacement are both present, plus 2 log, 1 cache and the spare row.
+	if len(got.Vdevs) != 9 {
+		t.Errorf("got %d vdevs, want 9", len(got.Vdevs))
 	}
 }
 

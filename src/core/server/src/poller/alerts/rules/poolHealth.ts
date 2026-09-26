@@ -5,7 +5,16 @@ import { probeIsRecording } from './probeUnreachable';
 // The vdev shape as the poll loop stamps it into `pool_status`. Structurally
 // typed rather than imported from the probe client so a malformed or older
 // payload degrades to "no detail" instead of throwing inside a rule pass.
-type ProbeVdev = { device?: string; state?: string; note?: string };
+type ProbeVdev = { device?: string; state?: string; note?: string; class?: string };
+
+// A failed SLOG or special vdev is a different repair from a failed platter, so
+// the alert says which role the device plays. Data is the unmarked case.
+function vdevName(v: ProbeVdev): string {
+	const device = v.device ?? 'a device';
+	return v.class && v.class !== 'data' ? `${v.class} device ${device}` : device;
+}
+
+const capitalise = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 // describeVdevs names the drives behind a pool's state. One drive reads as a
 // sentence; several collapse to a count, because an alert detail that lists six
@@ -14,9 +23,23 @@ function describeVdevs(bad: ProbeVdev[]): string {
 	const first = bad[0]!;
 	const note = vdevNote(first.note);
 	const parenthesised = note ? ` (${note})` : '';
-	if (bad.length === 1) return `${first.device ?? 'A device'} is ${first.state}${parenthesised}.`;
-	return `${bad.length} devices are not ONLINE, including ${first.device ?? 'one'} (${first.state}${note ? `, ${note}` : ''}).`;
+	if (bad.length === 1) return `${capitalise(vdevName(first))} is ${first.state}${parenthesised}.`;
+	return `${bad.length} devices are not ONLINE, including ${vdevName(first)} (${first.state}${note ? `, ${note}` : ''}).`;
 }
+
+// A spare row is AVAIL when idle and INUSE once it has taken over; neither is a
+// fault in the spare itself, so spare rows never count as bad devices (#310).
+const isSpare = (v: ProbeVdev): boolean => v.class === 'spare';
+const spareInUse = (v: ProbeVdev): boolean => isSpare(v) && (v.state ?? '').toUpperCase() === 'INUSE';
+
+function describeSpares(inUse: ProbeVdev[]): string {
+	const devices = inUse.map(v => v.device ?? 'a spare').join(', ');
+	return inUse.length === 1 ? `Hot spare ${devices} is in use.` : `Hot spares ${devices} are in use.`;
+}
+
+const SPARE_STILL_ATTACHED_ADVICE =
+	'The pool is ONLINE but still running on its hot spare, so it has no spare for the next failure. ' +
+	'Once the original member is healthy or replaced, `zpool detach` the spare to return it to standby.';
 
 // zpool parenthesises some of its own annotations ("(resilvering)"), and this
 // prose adds a second pair — which rendered as "((resilvering))" (#288).
@@ -61,10 +84,11 @@ function replacementAdvice(open: OpenMaintenance): string {
 	);
 }
 
-// Raises critical for any pool the probe reports in a non-ONLINE state. The
-// poll loop fetches GET /pools each tick and stamps the result into the
-// `pool_health` config key as {"tank":"ONLINE",...}; ONLINE pools (and pools
-// the probe couldn't read, which it omits) raise nothing.
+// Raises critical for any pool the probe reports in a non-ONLINE state, and warn
+// for an ONLINE pool still running on a hot spare. The poll loop fetches GET
+// /pools each tick and stamps the result into the `pool_health` config key as
+// {"tank":"ONLINE",...}; pools the probe couldn't read, which it omits, raise
+// nothing.
 //
 // Suppressed while probe contact is stale: a stale health snapshot says
 // nothing trustworthy about the pool — probe_unreachable owns that condition.
@@ -108,10 +132,25 @@ export const poolHealthRule: AlertRule = {
 		const drafts: RuleDraft[] = [];
 		for (const [pool, state] of Object.entries(health)) {
 			if (!monitored.has(pool)) continue;
-			if (typeof state !== 'string' || state === '' || state === 'ONLINE') continue;
-			const bad = (vdevs[pool] ?? []).filter(
-				v => v && typeof v.state === 'string' && v.state.toUpperCase() !== 'ONLINE',
-			);
+			if (typeof state !== 'string' || state === '') continue;
+			const leaves = (vdevs[pool] ?? []).filter(v => v && typeof v.state === 'string');
+			const inUse = leaves.filter(spareInUse);
+			// ZFS leaves a spare attached after the member it replaced comes back,
+			// and the pool reads ONLINE: the one state where only the spare says
+			// anything is wrong.
+			if (state === 'ONLINE') {
+				if (inUse.length > 0) {
+					drafts.push({
+						key: pool,
+						severity: 'warn',
+						title: `Pool ${pool} is running on a hot spare`,
+						detail: `${describeSpares(inUse)} ${SPARE_STILL_ATTACHED_ADVICE}`,
+						context: { pool, health: state, spares_in_use: inUse.map(v => v.device) },
+					});
+				}
+				continue;
+			}
+			const bad = leaves.filter(v => !isSpare(v) && v.state!.toUpperCase() !== 'ONLINE');
 			// A resilver in flight makes DEGRADED's "replace the failed device" the
 			// one thing the operator is already doing (#289). Only DEGRADED: the
 			// other states' advice is diagnosis, not a remedy to contradict.
@@ -119,11 +158,14 @@ export const poolHealthRule: AlertRule = {
 			const advice = replacement
 				? replacementAdvice(replacement)
 				: (STATE_ADVICE[state] ?? `zpool reports the pool as ${state}. Check \`zpool status\` on the host.`);
+			const detail = [bad.length > 0 ? describeVdevs(bad) : '', inUse.length > 0 ? describeSpares(inUse) : '', advice]
+				.filter(Boolean)
+				.join(' ');
 			drafts.push({
 				key: pool,
 				severity: 'critical',
 				title: `Pool ${pool} is ${state}`,
-				detail: bad.length > 0 ? `${describeVdevs(bad)} ${advice}` : advice,
+				detail,
 				// Projected, not passed through: the parsed vdevs still carry
 				// read/write/cksum counters despite the narrower type, and raiseAlert
 				// compares serialized context — so climbing error counts would re-raise
@@ -131,7 +173,13 @@ export const poolHealthRule: AlertRule = {
 				context: {
 					pool,
 					health: state,
-					vdevs: bad.map(v => ({ device: v.device, state: v.state, note: vdevNote(v.note) || undefined })),
+					vdevs: bad.map(v => ({
+						device: v.device,
+						state: v.state,
+						note: vdevNote(v.note) || undefined,
+						...(v.class && v.class !== 'data' ? { class: v.class } : {}),
+					})),
+					...(inUse.length > 0 ? { spares_in_use: inUse.map(v => v.device) } : {}),
 					...(replacement ? { resilver_started_at: replacement.started_at } : {}),
 				},
 			});

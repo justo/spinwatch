@@ -274,6 +274,24 @@ smartctl -n standby -i /dev/sdX; echo "exit=$?"    # 2 means still in standby
 
 ---
 
+## 10. zpool status special and dedup sections — #310
+
+| | |
+|---|---|
+| Source | The rig — a throwaway pool built from spare vdev files |
+| Wakes drives | **No** on the rig |
+| Run as | root |
+
+```sh
+zpool create pool3 mirror /dev/sdk /dev/sdl special /dev/sdm dedup /dev/sdn
+zpool status -LP -t pool3
+zpool destroy pool3
+```
+
+`logs`, `cache` and `spares` are captured; the `special` and `dedup` header
+rows are not. A different spelling degrades to the data class, not a dropped
+leaf.
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

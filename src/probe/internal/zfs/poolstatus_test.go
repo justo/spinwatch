@@ -206,39 +206,6 @@ func contains(haystack, needle string) bool {
 	})()
 }
 
-// A spare sits in the config block looking like a member. Reported as one it
-// grades `warning`, so a healthy idle spare would tint its whole timeline and
-// be counted among "devices that are not ONLINE".
-func TestParsePoolStatus_SkipsSpares(t *testing.T) {
-	const withSpares = `  pool: tank
- state: ONLINE
-config:
-
-	NAME          STATE     READ WRITE CKSUM
-	tank          ONLINE       0     0     0
-	  mirror-0    ONLINE       0     0     0
-	    /dev/sda1  ONLINE      0     0     0
-	    /dev/sdb1  ONLINE      0     0     0
-	spares
-	  /dev/sdg    AVAIL
-	  /dev/sdh    INUSE     currently in use
-
-errors: No known data errors
-`
-	got, ok := parsePoolStatus("tank", withSpares)
-	if !ok {
-		t.Fatal("parsePoolStatus() ok = false, want true")
-	}
-	if len(got.Vdevs) != 2 {
-		t.Fatalf("got %d vdevs, want 2 (spares must not count): %+v", len(got.Vdevs), got.Vdevs)
-	}
-	for _, v := range got.Vdevs {
-		if v.Device != "/dev/sda1" && v.Device != "/dev/sdb1" {
-			t.Errorf("unexpected vdev %q — a spare was counted as a member", v.Device)
-		}
-	}
-}
-
 // `zpool status -t` — what the probe actually runs — adds a trim column to
 // every leaf, and a faulted member carries both it and its state note (#288).
 const trimColumnStatus = `  pool: pool2

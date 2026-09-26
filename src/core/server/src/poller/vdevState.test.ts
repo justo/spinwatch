@@ -65,6 +65,34 @@ describe('vdevReadingsByDisk', () => {
 // the member that failed arrives named by partition UUID. Matched by path alone
 // it lands on no drive at all: before this, the drive that actually failed kept
 // reading ONLINE while its pool sat DEGRADED.
+// #310: an INUSE spare appears twice, and only its data leaf says how the
+// drive is. The spares row must not overwrite it.
+describe('vdevReadingsByDisk with spares', () => {
+	test('a spares row never becomes a drive reading', () => {
+		const got = vdevReadingsByDisk([
+			{
+				name: 'pool1',
+				health: 'DEGRADED',
+				vdevs: [
+					{ device: '/dev/sdf1', state: 'ONLINE', read: 0, write: 0, cksum: 0, class: 'data' },
+					{
+						device: '/dev/sdf1',
+						state: 'INUSE',
+						read: 0,
+						write: 0,
+						cksum: 0,
+						class: 'spare',
+						note: 'currently in use',
+					},
+					{ device: '/dev/sdg1', state: 'AVAIL', read: 0, write: 0, cksum: 0, class: 'spare' },
+				],
+			},
+		]);
+		expect(got.get('/dev/sdf')).toEqual(reading('ONLINE'));
+		expect(got.has('/dev/sdg')).toBe(false);
+	});
+});
+
 describe('vdevReadingsByDisk with memberships', () => {
 	const PARTUUID = '/dev/disk/by-partuuid/11111111-2222-3333-4444-555555555555';
 	const members = [

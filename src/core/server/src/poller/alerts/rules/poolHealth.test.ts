@@ -159,6 +159,76 @@ describe('poolHealthRule', () => {
 		expect(drafts[0]!.detail).toContain('/dev/sdc1 is OFFLINE.');
 	});
 
+	// #310: the probe now sends spares and a class per leaf. The vdev lists
+	// below mirror what it parses from the rig's captures.
+	describe('vdev classes', () => {
+		const status = (health: string, vdevs: object[]) => ({
+			pool_health: JSON.stringify({ tank: health }),
+			pool_status: JSON.stringify({ tank: { vdevs } }),
+		});
+
+		test('an idle AVAIL spare is not a bad device', () => {
+			const drafts = poolHealthRule.evaluate(
+				ctx(
+					status('DEGRADED', [
+						{ device: '/dev/sdb1', state: 'OFFLINE', class: 'data' },
+						{ device: '/dev/sdf1', state: 'AVAIL', class: 'spare' },
+					]),
+				),
+			);
+			expect(drafts[0]!.detail).toContain('/dev/sdb1 is OFFLINE.');
+			expect(drafts[0]!.detail).not.toContain('/dev/sdf1');
+		});
+
+		test('an ONLINE pool with an AVAIL spare raises nothing', () => {
+			expect(
+				poolHealthRule.evaluate(ctx(status('ONLINE', [{ device: '/dev/sdf1', state: 'AVAIL', class: 'spare' }]))),
+			).toEqual([]);
+		});
+
+		test('names the role of a failed non-data device', () => {
+			const drafts = poolHealthRule.evaluate(
+				ctx(status('DEGRADED', [{ device: '/dev/sde1', state: 'FAULTED', class: 'log', note: 'too many errors' }])),
+			);
+			expect(drafts[0]!.detail).toContain('Log device /dev/sde1 is FAULTED (too many errors).');
+			expect((drafts[0]!.context as { vdevs: Record<string, unknown>[] }).vdevs[0]!.class).toBe('log');
+		});
+
+		test('a DEGRADED pool says its hot spare has taken over, once', () => {
+			const drafts = poolHealthRule.evaluate(
+				ctx(
+					status('DEGRADED', [
+						{ device: '/dev/sdb1', state: 'OFFLINE', class: 'data' },
+						{ device: '/dev/sdf1', state: 'ONLINE', class: 'data' },
+						{ device: '/dev/sdf1', state: 'INUSE', class: 'spare', note: 'currently in use' },
+					]),
+				),
+			);
+			expect(drafts).toHaveLength(1);
+			expect(drafts[0]!.severity).toBe('critical');
+			expect(drafts[0]!.detail).toContain('/dev/sdb1 is OFFLINE. Hot spare /dev/sdf1 is in use.');
+			expect(drafts[0]!.context).toMatchObject({ spares_in_use: ['/dev/sdf1'] });
+		});
+
+		// The member came back and ZFS left the spare attached: the pool reads
+		// ONLINE and, before #310, nothing said the spare was spent.
+		test('an ONLINE pool still on its spare warns', () => {
+			const drafts = poolHealthRule.evaluate(
+				ctx(
+					status('ONLINE', [
+						{ device: '/dev/sdb1', state: 'ONLINE', class: 'data' },
+						{ device: '/dev/sdf1', state: 'ONLINE', class: 'data' },
+						{ device: '/dev/sdf1', state: 'INUSE', class: 'spare', note: 'currently in use' },
+					]),
+				),
+			);
+			expect(drafts).toHaveLength(1);
+			expect(drafts[0]!.severity).toBe('warn');
+			expect(drafts[0]!.title).toBe('Pool tank is running on a hot spare');
+			expect(drafts[0]!.detail).toContain('zpool detach');
+		});
+	});
+
 	// #289: the alert advised replacing a device for the whole six hours the
 	// replacement was resilvering, on a dashboard drawing that resilver.
 	describe('with a replacement already in flight', () => {

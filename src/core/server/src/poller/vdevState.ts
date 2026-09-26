@@ -60,7 +60,8 @@ const UNRESOLVED_NOTE = 'zpool named a member SpinWatch could not match to a dri
 // therefore one the probe could not resolve — the device is gone — and so is
 // anything that is not a device node at all (a fully removed member is named by
 // GUID). Both are candidates for the fallbacks below; a kernel name that simply
-// has no membership is somebody else's device (a log or cache SSD) and is not.
+// has no membership is somebody else's device and is not. On 25.10 that is the
+// cache device: blkid gives it no LABEL, while a SLOG carries the pool's (#310).
 function isUnresolvedPath(device: string): boolean {
 	return !device.startsWith('/dev/') || device.startsWith('/dev/disk/');
 }
@@ -89,6 +90,9 @@ export function vdevReadingsByDisk(pools: PoolHealth[], members?: PoolMember[]):
 
 		for (const vdev of pool.vdevs ?? []) {
 			if (!vdev.device) continue;
+			// A spares row reports availability, not the drive's health: AVAIL is
+			// not ONLINE, and an INUSE spare's real state is its data leaf (#310).
+			if (vdev.class === 'spare') continue;
 			const disk = parentDevice(vdev.device);
 			const reading: VdevReading = {
 				state: (vdev.state || '').toUpperCase(),
