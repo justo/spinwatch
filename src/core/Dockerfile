@@ -57,4 +57,6 @@ ENV SPINWATCH_VERSION=$SPINWATCH_VERSION
 ENV SPINWATCH_COMMIT=$SPINWATCH_COMMIT
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s CMD wget -qO- http://localhost:3000/health || exit 1
-ENTRYPOINT ["bun", "run", "server/src/index.ts"]
+COPY --chmod=755 src/core/cpu-check.sh /usr/local/bin/cpu-check
+ENTRYPOINT ["/usr/local/bin/cpu-check"]
+CMD ["bun", "run", "server/src/index.ts"]
