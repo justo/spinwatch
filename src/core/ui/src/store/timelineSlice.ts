@@ -54,8 +54,10 @@ export type TrackConfig = {
 	nowMarkerStyle: NowMarkerStyle;
 };
 
+// The ACTIVITY sparkline is disabled: it only restated session overlap. Forced off,
+// overriding any stored preference; the track code is kept.
 const defaultTrackConfig: TrackConfig = {
-	showSparkline: true,
+	showSparkline: false,
 	showProcessEvents: true,
 	nowMarkerStyle: 'line',
 };
@@ -63,7 +65,7 @@ const defaultTrackConfig: TrackConfig = {
 function loadTracksFromStorage(): TrackConfig {
 	try {
 		const raw = localStorage.getItem('spinwatch:tracks');
-		if (raw) return { ...defaultTrackConfig, ...JSON.parse(raw) };
+		if (raw) return { ...defaultTrackConfig, ...JSON.parse(raw), showSparkline: false };
 	} catch {}
 	return defaultTrackConfig;
 }
