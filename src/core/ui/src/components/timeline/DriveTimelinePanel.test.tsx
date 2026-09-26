@@ -31,7 +31,7 @@ describe('DriveTimelinePanel', () => {
 		expect(container.querySelectorAll('[data-testid="axis-tick"]').length).toBeGreaterThan(0);
 	});
 
-	it('renders the activity + process tracks from pool activity', () => {
+	it('renders the process track, not the disabled activity sparkline', () => {
 		seed('SDA-1', [seg(NOW - 24 * HOUR, null, 'active')]);
 		useStore.setState(s => ({
 			activityByPool: {
@@ -61,7 +61,7 @@ describe('DriveTimelinePanel', () => {
 		}));
 		const { container } = render(<DriveTimelinePanel serial="SDA-1" group="g" {...props} />);
 		expect(container.querySelectorAll('[data-testid="process-bar"]')).toHaveLength(1);
-		expect(container.querySelectorAll('[data-testid="spark-bar"]').length).toBeGreaterThan(0);
+		expect(container.querySelectorAll('[data-testid="spark-bar"]')).toHaveLength(0);
 	});
 
 	it('renders the EmptyState when the drive has no history', () => {
