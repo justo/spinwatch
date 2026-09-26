@@ -26,22 +26,15 @@ export function Chip({ on, onClick, disabled, children }: ChipProps) {
 }
 
 export interface TimelineToolbarProps {
-	showSparkline: boolean;
 	showProcess: boolean;
 	activePreset: string | null;
-	onToggle?: (key: 'sparkline' | 'process') => void;
+	onToggle?: (key: 'process') => void;
 	onPreset?: (key: string) => void;
 }
 
 // Track toggles (left) + zoom presets (right). Presentational; the panel owns the
 // state and passes handlers. Without handlers the chips render disabled.
-export function TimelineToolbar({
-	showSparkline,
-	showProcess,
-	activePreset,
-	onToggle,
-	onPreset,
-}: TimelineToolbarProps) {
+export function TimelineToolbar({ showProcess, activePreset, onToggle, onPreset }: TimelineToolbarProps) {
 	return (
 		<div
 			style={{
@@ -54,9 +47,6 @@ export function TimelineToolbar({
 			}}
 		>
 			<div style={{ display: 'flex', gap: 5 }}>
-				<Chip on={showSparkline} onClick={onToggle && (() => onToggle('sparkline'))}>
-					≈ ACTIVITY
-				</Chip>
 				<Chip on={showProcess} onClick={onToggle && (() => onToggle('process'))}>
 					▦ PROCESSES
 				</Chip>

@@ -39,13 +39,13 @@ describe('timelineSlice', () => {
 		expect(parsed.showProcessEvents).toBe(true);
 	});
 
-	test('store initialises from existing localStorage value', () => {
-		localStorage.setItem('spinwatch:tracks', JSON.stringify({ showSparkline: false, showProcessEvents: true }));
+	test('store initialises from localStorage but keeps the disabled sparkline off', () => {
+		localStorage.setItem('spinwatch:tracks', JSON.stringify({ showSparkline: true, showProcessEvents: false }));
 
 		const store = makeStore();
 		const { tracks } = store.getState();
 		expect(tracks.showSparkline).toBe(false);
-		expect(tracks.showProcessEvents).toBe(true);
+		expect(tracks.showProcessEvents).toBe(false);
 	});
 
 	test('loadHistory() resolves without throwing', async () => {

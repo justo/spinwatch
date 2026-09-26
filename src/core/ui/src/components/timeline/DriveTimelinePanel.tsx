@@ -294,14 +294,10 @@ export function DriveTimelinePanel({
 		[group, now, setView],
 	);
 	const onToggle = useCallback(
-		(key: 'sparkline' | 'process') => {
-			setTrackConfig(
-				key === 'sparkline'
-					? { showSparkline: !tracks.showSparkline }
-					: { showProcessEvents: !tracks.showProcessEvents },
-			);
+		(_key: 'process') => {
+			setTrackConfig({ showProcessEvents: !tracks.showProcessEvents });
 		},
-		[setTrackConfig, tracks.showSparkline, tracks.showProcessEvents],
+		[setTrackConfig, tracks.showProcessEvents],
 	);
 	const onJumpNow = useCallback(() => {
 		setView(group, { start: now - (window.end - window.start), end: now });
@@ -358,7 +354,6 @@ export function DriveTimelinePanel({
 				vdevCksum={vdevCksum}
 			/>
 			<TimelineToolbar
-				showSparkline={tracks.showSparkline}
 				showProcess={tracks.showProcessEvents}
 				activePreset={preset}
 				onToggle={onToggle}
