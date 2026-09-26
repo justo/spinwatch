@@ -42,11 +42,8 @@ const (
 	ClassDedup   Class = "dedup"
 )
 
-// zpool prints each non-data section as a bare header row. `logs` carries a
-// trailing TAB the others do not, which TrimSpace absorbs.
-//
-// UNVALIDATED(#310): `special` and `dedup` are uncaptured; if misspelled here,
-// those leaves read as data and a special vdev fault is named as a data member.
+// zpool prints each non-data section as a bare header row. `logs`, `special`
+// and `dedup` carry a trailing TAB that `cache` and `spares` do not.
 var sectionHeaders = map[string]Class{
 	"logs":    ClassLog,
 	"cache":   ClassCache,

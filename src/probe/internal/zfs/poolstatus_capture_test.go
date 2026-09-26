@@ -61,6 +61,19 @@ func TestParsePoolStatus_CapturedRaidz2WithLogCacheSpare(t *testing.T) {
 	}
 }
 
+func TestParsePoolStatus_CapturedSpecialAndDedup(t *testing.T) {
+	got, _ := parsePoolStatus("pool3", readCapture(t, "status-special-dedup.txt"))
+	want := map[string]Class{"/dev/sdk": ClassData, "/dev/sdl": ClassData, "/dev/sdn": ClassDedup, "/dev/sdm": ClassSpecial}
+	if len(got.Vdevs) != len(want) {
+		t.Fatalf("got %d vdevs, want %d: %+v", len(got.Vdevs), len(want), got.Vdevs)
+	}
+	for _, v := range got.Vdevs {
+		if v.Class != want[v.Device] {
+			t.Errorf("%s: class = %q, want %q", v.Device, v.Class, want[v.Device])
+		}
+	}
+}
+
 func TestParsePoolStatus_CapturedMirror(t *testing.T) {
 	got, ok := parsePoolStatus("pool2", readCapture(t, "status-LP-t-pool2.txt"))
 	if !ok {

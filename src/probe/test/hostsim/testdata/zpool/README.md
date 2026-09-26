@@ -40,4 +40,5 @@ four spare vdev files so the real topology was never touched.
 | `status-checksum-errors.txt` | Injected corruption, scrubbed three times: the only non-zero counter in the tree, printed abbreviated as `3.66K`, beside a `see:` line whose URL colons must read as continuation text |
 | `status-expanding.txt` | Raidz expansion — its own `expand:` key, `expansion of raidz1-0 in progress`, and **whole-disk leaves** with no partition suffix |
 | `status-expanded.txt` | The same finished, with `scan:` and `expand:` adjacent because `zfs_scrub_after_expand` fires a scrub on completion |
+| `status-special-dedup.txt` | A throwaway `pool3`: mirror + `dedup` + `special`. Both headers carry the trailing TAB `logs` does, and `dedup` prints **before** `special` whatever order `zpool create` named them in (#310) |
 | `zpool-events-classes.txt` | The event classes a real fault-and-repair cycle emits, in order (#283) |
