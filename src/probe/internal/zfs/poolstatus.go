@@ -24,8 +24,7 @@ type Vdev struct {
 	// `-t`'s trim column, split out of the same trailing text: read as a Note
 	// it explained failures it had no bearing on (#288).
 	Trim string `json:"trim,omitempty"`
-	// Which section of the config block the leaf sits in (#310). A spare in use
-	// appears twice: as a data leaf doing the work, and as an INUSE spare.
+	// Which section of the config block the leaf sits in (#310).
 	Class Class `json:"class"`
 }
 
@@ -183,12 +182,13 @@ func parseVdevs(status string) []Vdev {
 		if !strings.HasPrefix(fields[0], "/") {
 			continue
 		}
-		vdev := Vdev{Device: fields[0], State: strings.ToUpper(fields[1]), Class: class}
-		// A spare row has no counters: AVAIL is followed straight by the trim
-		// column, INUSE by "currently in use".
+		// A spare is not a member: AVAIL is an idle spare, and an INUSE one is
+		// already reported as the data leaf doing the work.
 		if class == ClassSpare {
-			vdev.Note, vdev.Trim = splitTrimAnnotation(strings.Join(fields[2:], " "))
-		} else if len(fields) >= 5 {
+			continue
+		}
+		vdev := Vdev{Device: fields[0], State: strings.ToUpper(fields[1]), Class: class}
+		if len(fields) >= 5 {
 			vdev.Read = parseCount(fields[2])
 			vdev.Write = parseCount(fields[3])
 			vdev.Cksum = parseCount(fields[4])

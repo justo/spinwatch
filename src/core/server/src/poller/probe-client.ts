@@ -54,14 +54,12 @@ export type Vdev = {
 	write: number;
 	cksum: number;
 	note?: string;
-	// Absent from a probe predating #310, which also never sent spares: read
-	// as `data`.
+	// Absent from a probe predating #310: read as `data`.
 	class?: VdevClass;
 };
 
-// The config-block section a leaf sits in (#310). A spare in use appears twice:
-// as a `data` leaf doing the work, and as a `spare` row reading INUSE.
-export type VdevClass = 'data' | 'log' | 'cache' | 'spare' | 'special' | 'dedup';
+// The config-block section a leaf sits in (#310). Spares are never sent.
+export type VdevClass = 'data' | 'log' | 'cache' | 'special' | 'dedup';
 
 // One pool's zpool state, from GET /pools (#126). `health` is the state string
 // as zpool reports it: ONLINE, DEGRADED, FAULTED, OFFLINE, UNAVAIL, REMOVED.
