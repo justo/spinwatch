@@ -4,7 +4,7 @@
 # Imported fields: `name` (modelfamily) + `match` (modelregexp), in upstream order,
 # HDD entries only. Power-state data lives in hdddb.curated.yaml. Regenerate with
 # `task hdddb:sync`.
-# Upstream drivedb.h version: 7.5
+# Upstream drivedb.h version: 8.0
 
 - name: HP 1TB SATA disk GB1000EAFJL
   match: GB1000EAFJL
@@ -255,7 +255,7 @@
 - name: HGST Ultrastar He10
   match: HGST HUH7210(08|10)AL[EN]60[014]
 - name: Western Digital Ultrastar (He10/12)
-  match: WDC WD(8|10|12|14|16)0E([MZ]A|DA|DF|DG)Z-.*
+  match: WDC WD((8|10|12|14|16)0E([MZ]A|DA|DF|DG)|101EMA)Z-.*
 - name: HGST Ultrastar DC HC520 (He12)
   match: HGST HUH721212AL[EN]60[014]
 - name: Western Digital Ultrastar DC HC530
