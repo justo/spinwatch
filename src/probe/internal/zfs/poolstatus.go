@@ -24,6 +24,31 @@ type Vdev struct {
 	// `-t`'s trim column, split out of the same trailing text: read as a Note
 	// it explained failures it had no bearing on (#288).
 	Trim string `json:"trim,omitempty"`
+	// Which section of the config block the leaf sits in (#310).
+	Class Class `json:"class,omitempty"`
+}
+
+// Class is a leaf's role in its pool: what an event on it means differs by
+// role — a faulted cache device does not degrade the pool, a SLOG never sleeps.
+type Class string
+
+const (
+	ClassData    Class = "data"
+	ClassLog     Class = "log"
+	ClassCache   Class = "cache"
+	ClassSpare   Class = "spare"
+	ClassSpecial Class = "special"
+	ClassDedup   Class = "dedup"
+)
+
+// zpool prints each non-data section as a bare header row. `logs`, `special`
+// and `dedup` carry a trailing TAB that `cache` and `spares` do not.
+var sectionHeaders = map[string]Class{
+	"logs":    ClassLog,
+	"cache":   ClassCache,
+	"spares":  ClassSpare,
+	"special": ClassSpecial,
+	"dedup":   ClassDedup,
 }
 
 // PoolStatus is everything GET /pools reports for one pool. Health alone was
@@ -127,6 +152,7 @@ func parseVdevs(status string) []Vdev {
 	var (
 		vdevs         []Vdev
 		inConfigBlock bool
+		class         = ClassData
 	)
 	for _, line := range strings.Split(status, "\n") {
 		key, _, isField := fieldName(line)
@@ -144,19 +170,30 @@ func parseVdevs(status string) []Vdev {
 			continue
 		}
 		fields := strings.Fields(trimmed)
-		if len(fields) < 2 || !strings.HasPrefix(fields[0], "/") {
+		// Every vdev row carries a state; a lone word is a section header. One
+		// we do not know keeps the data class rather than dropping its leaves.
+		if len(fields) == 1 {
+			class = sectionHeaders[fields[0]]
+			if class == "" {
+				class = ClassData
+			}
+			continue
+		}
+		if !strings.HasPrefix(fields[0], "/") {
 			continue
 		}
 		state := strings.ToUpper(fields[1])
-		// A spare sits in the config block looking like a member, but AVAIL is
-		// a healthy idle spare and INUSE trails free text where the counters
-		// would be. Reported as members they grade `warning` and get counted as
-		// devices that are not ONLINE.
-		if state == "AVAIL" || state == "INUSE" {
+		// AVAIL is a healthy idle spare, and an INUSE one is already reported as
+		// the data leaf doing the work. A spare in any other state is broken and
+		// still reported, as a pool reads ONLINE with a dead spare.
+		if class == ClassSpare && (state == "AVAIL" || state == "INUSE") {
 			continue
 		}
-		vdev := Vdev{Device: fields[0], State: state}
-		if len(fields) >= 5 {
+		vdev := Vdev{Device: fields[0], State: state, Class: class}
+		if class == ClassSpare {
+			// No counters on a spare row: the note follows the state directly.
+			vdev.Note, vdev.Trim = splitTrimAnnotation(strings.Join(fields[2:], " "))
+		} else if len(fields) >= 5 {
 			vdev.Read = parseCount(fields[2])
 			vdev.Write = parseCount(fields[3])
 			vdev.Cksum = parseCount(fields[4])

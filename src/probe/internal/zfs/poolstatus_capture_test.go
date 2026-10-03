@@ -27,30 +27,35 @@ func TestParsePoolStatus_CapturedRaidz2WithLogCacheSpare(t *testing.T) {
 		t.Errorf("Health = %q, want ONLINE", got.Health)
 	}
 
-	// The cache device is here on purpose. It is indistinguishable from a data
-	// member at this layer, and core drops it because blkid gives a cache
-	// partition no LABEL, so it never becomes a pool membership.
-	want := []string{
-		"/dev/sda1", "/dev/sdb1", "/dev/sdc1", "/dev/sdd1",
-		"/dev/sde1", "/dev/sdg1",
-		"/dev/sdh1",
+	want := []struct {
+		device string
+		state  string
+		class  Class
+	}{
+		{"/dev/sda1", "ONLINE", ClassData},
+		{"/dev/sdb1", "ONLINE", ClassData},
+		{"/dev/sdc1", "ONLINE", ClassData},
+		{"/dev/sdd1", "ONLINE", ClassData},
+		{"/dev/sde1", "ONLINE", ClassLog},
+		{"/dev/sdg1", "ONLINE", ClassLog},
+		{"/dev/sdh1", "ONLINE", ClassCache},
 	}
 	if len(got.Vdevs) != len(want) {
 		t.Fatalf("got %d vdevs, want %d: %+v", len(got.Vdevs), len(want), got.Vdevs)
 	}
-	for i, device := range want {
+	for i, w := range want {
 		v := got.Vdevs[i]
-		if v.Device != device {
-			t.Errorf("vdev %d = %q, want %q", i, v.Device, device)
+		if v.Device != w.device || v.State != w.state || v.Class != w.class {
+			t.Errorf("vdev %d = %s %s %s, want %s %s %s", i, v.Device, v.State, v.Class, w.device, w.state, w.class)
 		}
-		if v.State != "ONLINE" || v.Read != 0 || v.Write != 0 || v.Cksum != 0 {
-			t.Errorf("vdev %q: %+v, want ONLINE with zero counters", device, v)
+		if v.Read != 0 || v.Write != 0 || v.Cksum != 0 {
+			t.Errorf("vdev %q: %+v, want zero counters", w.device, v)
 		}
 		if v.Trim != "untrimmed" {
-			t.Errorf("vdev %q: Trim = %q, want untrimmed", device, v.Trim)
+			t.Errorf("vdev %q: Trim = %q, want untrimmed", w.device, v.Trim)
 		}
 		if v.Note != "" {
-			t.Errorf("vdev %q: Note = %q, want empty — the trim column is not a note (#288)", device, v.Note)
+			t.Errorf("vdev %q: Note = %q, want empty — the trim column is not a note (#288)", w.device, v.Note)
 		}
 	}
 }
@@ -62,6 +67,35 @@ func TestParsePoolStatus_CapturedSpareIsSkipped(t *testing.T) {
 	for _, v := range got.Vdevs {
 		if v.Device == "/dev/sdf1" {
 			t.Errorf("the AVAIL spare was counted as a member: %+v", v)
+		}
+	}
+}
+
+func TestParsePoolStatus_CapturedSpecialAndDedup(t *testing.T) {
+	got, ok := parsePoolStatus("pool3", readCapture(t, "status-special-dedup.txt"))
+	if !ok {
+		t.Fatal("ok = false, want true")
+	}
+	// zpool prints dedup before special, whatever order they were created in.
+	want := []struct {
+		device string
+		class  Class
+	}{
+		{"/dev/sdk", ClassData},
+		{"/dev/sdl", ClassData},
+		{"/dev/sdn", ClassDedup},
+		{"/dev/sdm", ClassSpecial},
+	}
+	if len(got.Vdevs) != len(want) {
+		t.Fatalf("got %d vdevs, want %d: %+v", len(got.Vdevs), len(want), got.Vdevs)
+	}
+	for i, w := range want {
+		v := got.Vdevs[i]
+		if v.Device != w.device || v.Class != w.class {
+			t.Errorf("vdev %d = %s %s, want %s %s", i, v.Device, v.Class, w.device, w.class)
+		}
+		if v.State != "ONLINE" || v.Read != 0 || v.Write != 0 || v.Cksum != 0 || v.Trim != "untrimmed" || v.Note != "" {
+			t.Errorf("vdev %q: %+v, want ONLINE, zero counters, untrimmed", w.device, v)
 		}
 	}
 }
@@ -118,8 +152,8 @@ func TestParsePoolStatus_CapturedDegraded(t *testing.T) {
 }
 
 // `spare-0` nests leaves a level deeper than any other layout, and the spare's
-// device appears twice — once as the member doing the work, once in `spares`
-// as INUSE.
+// device appears twice — once as the data leaf doing the work, once in `spares`
+// as INUSE. Only the first is a member.
 func TestParsePoolStatus_CapturedSpareInUse(t *testing.T) {
 	got, _ := parsePoolStatus("pool1", readCapture(t, "status-spare-inuse-resilvering.txt"))
 
@@ -130,11 +164,11 @@ func TestParsePoolStatus_CapturedSpareInUse(t *testing.T) {
 		}
 		byDevice[v.Device] = v
 	}
-	if v, found := byDevice["/dev/sdb1"]; !found || v.State != "OFFLINE" {
-		t.Errorf("the replaced member = %+v, want OFFLINE inside spare-0", v)
+	if v, found := byDevice["/dev/sdb1"]; !found || v.State != "OFFLINE" || v.Class != ClassData {
+		t.Errorf("the replaced member = %+v, want an OFFLINE data leaf inside spare-0", v)
 	}
-	if v, found := byDevice["/dev/sdf1"]; !found || v.State != "ONLINE" {
-		t.Errorf("the activated spare = %+v, want ONLINE inside spare-0", v)
+	if v, found := byDevice["/dev/sdf1"]; !found || v.State != "ONLINE" || v.Class != ClassData {
+		t.Errorf("the activated spare = %+v, want an ONLINE data leaf inside spare-0", v)
 	}
 	// Five leaves under a four-wide raidz2, because the replaced member and
 	// its replacement are both present. Core's membership join sees one more
