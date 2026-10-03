@@ -294,3 +294,31 @@ func TestParsePoolStatus_ResilveringSurvivesTrimColumn(t *testing.T) {
 		t.Errorf("Trim = %q, want untrimmed", got.Vdevs[0].Trim)
 	}
 }
+
+// No capture of a broken spare exists (#310); the row shape is a guess. A pool
+// reads ONLINE with a dead spare, so the spare's own row is the only report.
+func TestParsePoolStatus_ReportsBrokenSpare(t *testing.T) {
+	const brokenSpare = `  pool: tank
+ state: ONLINE
+config:
+
+	NAME          STATE     READ WRITE CKSUM
+	tank          ONLINE       0     0     0
+	  mirror-0    ONLINE       0     0     0
+	    /dev/sda1  ONLINE      0     0     0
+	    /dev/sdb1  ONLINE      0     0     0
+	spares
+	  /dev/sdg1    AVAIL
+	  /dev/sdh1    UNAVAIL   cannot open
+
+errors: No known data errors
+`
+	got, _ := parsePoolStatus("tank", brokenSpare)
+	if len(got.Vdevs) != 3 {
+		t.Fatalf("got %d vdevs, want 3 (two members and the broken spare): %+v", len(got.Vdevs), got.Vdevs)
+	}
+	spare := got.Vdevs[2]
+	if spare.Device != "/dev/sdh1" || spare.State != "UNAVAIL" || spare.Class != ClassSpare || spare.Note != "cannot open" {
+		t.Errorf("broken spare = %+v, want /dev/sdh1 UNAVAIL spare, note \"cannot open\"", spare)
+	}
+}

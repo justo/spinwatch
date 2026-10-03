@@ -25,7 +25,7 @@ type Vdev struct {
 	// it explained failures it had no bearing on (#288).
 	Trim string `json:"trim,omitempty"`
 	// Which section of the config block the leaf sits in (#310).
-	Class Class `json:"class"`
+	Class Class `json:"class,omitempty"`
 }
 
 // Class is a leaf's role in its pool: what an event on it means differs by
@@ -182,13 +182,18 @@ func parseVdevs(status string) []Vdev {
 		if !strings.HasPrefix(fields[0], "/") {
 			continue
 		}
-		// A spare is not a member: AVAIL is an idle spare, and an INUSE one is
-		// already reported as the data leaf doing the work.
-		if class == ClassSpare {
+		state := strings.ToUpper(fields[1])
+		// AVAIL is a healthy idle spare, and an INUSE one is already reported as
+		// the data leaf doing the work. A spare in any other state is broken and
+		// still reported, as a pool reads ONLINE with a dead spare.
+		if class == ClassSpare && (state == "AVAIL" || state == "INUSE") {
 			continue
 		}
-		vdev := Vdev{Device: fields[0], State: strings.ToUpper(fields[1]), Class: class}
-		if len(fields) >= 5 {
+		vdev := Vdev{Device: fields[0], State: state, Class: class}
+		if class == ClassSpare {
+			// No counters on a spare row: the note follows the state directly.
+			vdev.Note, vdev.Trim = splitTrimAnnotation(strings.Join(fields[2:], " "))
+		} else if len(fields) >= 5 {
 			vdev.Read = parseCount(fields[2])
 			vdev.Write = parseCount(fields[3])
 			vdev.Cksum = parseCount(fields[4])

@@ -58,8 +58,9 @@ export type Vdev = {
 	class?: VdevClass;
 };
 
-// The config-block section a leaf sits in (#310). Spares are never sent.
-export type VdevClass = 'data' | 'log' | 'cache' | 'special' | 'dedup';
+// The config-block section a leaf sits in (#310). A spare is sent only when
+// broken; an idle or in-use one is not.
+export type VdevClass = 'data' | 'log' | 'cache' | 'spare' | 'special' | 'dedup';
 
 // One pool's zpool state, from GET /pools (#126). `health` is the state string
 // as zpool reports it: ONLINE, DEGRADED, FAULTED, OFFLINE, UNAVAIL, REMOVED.

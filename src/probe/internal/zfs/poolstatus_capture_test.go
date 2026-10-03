@@ -72,14 +72,30 @@ func TestParsePoolStatus_CapturedSpareIsSkipped(t *testing.T) {
 }
 
 func TestParsePoolStatus_CapturedSpecialAndDedup(t *testing.T) {
-	got, _ := parsePoolStatus("pool3", readCapture(t, "status-special-dedup.txt"))
-	want := map[string]Class{"/dev/sdk": ClassData, "/dev/sdl": ClassData, "/dev/sdn": ClassDedup, "/dev/sdm": ClassSpecial}
+	got, ok := parsePoolStatus("pool3", readCapture(t, "status-special-dedup.txt"))
+	if !ok {
+		t.Fatal("ok = false, want true")
+	}
+	// zpool prints dedup before special, whatever order they were created in.
+	want := []struct {
+		device string
+		class  Class
+	}{
+		{"/dev/sdk", ClassData},
+		{"/dev/sdl", ClassData},
+		{"/dev/sdn", ClassDedup},
+		{"/dev/sdm", ClassSpecial},
+	}
 	if len(got.Vdevs) != len(want) {
 		t.Fatalf("got %d vdevs, want %d: %+v", len(got.Vdevs), len(want), got.Vdevs)
 	}
-	for _, v := range got.Vdevs {
-		if v.Class != want[v.Device] {
-			t.Errorf("%s: class = %q, want %q", v.Device, v.Class, want[v.Device])
+	for i, w := range want {
+		v := got.Vdevs[i]
+		if v.Device != w.device || v.Class != w.class {
+			t.Errorf("vdev %d = %s %s, want %s %s", i, v.Device, v.Class, w.device, w.class)
+		}
+		if v.State != "ONLINE" || v.Read != 0 || v.Write != 0 || v.Cksum != 0 || v.Trim != "untrimmed" || v.Note != "" {
+			t.Errorf("vdev %q: %+v, want ONLINE, zero counters, untrimmed", w.device, v)
 		}
 	}
 }
