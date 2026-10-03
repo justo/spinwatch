@@ -1,0 +1,15 @@
+  pool: pool3
+ state: ONLINE
+config:
+
+	NAME          STATE     READ WRITE CKSUM
+	pool3         ONLINE       0     0     0
+	  mirror-0    ONLINE       0     0     0
+	    /dev/sdk  ONLINE       0     0     0  (untrimmed)
+	    /dev/sdl  ONLINE       0     0     0  (untrimmed)
+	dedup	
+	  /dev/sdn    ONLINE       0     0     0  (untrimmed)
+	special	
+	  /dev/sdm    ONLINE       0     0     0  (untrimmed)
+
+errors: No known data errors
