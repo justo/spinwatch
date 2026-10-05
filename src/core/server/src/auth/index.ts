@@ -37,7 +37,7 @@ const enc = new TextEncoder();
 function b64urlEncode(bytes: Uint8Array): string {
 	return Buffer.from(bytes).toString('base64url');
 }
-function b64urlDecode(s: string): Uint8Array {
+function b64urlDecode(s: string): Uint8Array<ArrayBuffer> {
 	return new Uint8Array(Buffer.from(s, 'base64url'));
 }
 
@@ -140,7 +140,7 @@ export async function verifyCredentials(cfg: AuthConfig, username: string, passw
 
 type SessionPayload = { sub: string; exp: number };
 
-async function sign(cfg: AuthConfig, data: Uint8Array): Promise<Uint8Array> {
+async function sign(cfg: AuthConfig, data: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
 	const sig = await crypto.subtle.sign('HMAC', cfg.secret, data);
 	return new Uint8Array(sig);
 }
@@ -168,7 +168,7 @@ export async function verifySession(cfg: AuthConfig, token: string): Promise<str
 	} catch {
 		return null;
 	}
-	let given: Uint8Array;
+	let given: Uint8Array<ArrayBuffer>;
 	try {
 		given = b64urlDecode(sig);
 	} catch {
