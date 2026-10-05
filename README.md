@@ -81,6 +81,13 @@ The current stable train and the one before it — today **25.10** and **25.04**
 rather than branching on a release string. See
 [`docs/PLATFORM-SUPPORT.md`](docs/PLATFORM-SUPPORT.md).
 
+### CPU
+
+An x86-64-v2 CPU (SSSE3, SSE4.1/4.2, POPCNT): Intel Nehalem or AMD Bulldozer and later,
+including Celeron J4105/J4125/N5105. Older chips such as the AMD Turion/Athlon II in the HP
+MicroServer N40L/N54L can't run it; the core container exits at startup and says why
+([#316](https://github.com/justo/spinwatch/issues/316)).
+
 ---
 
 ## Security
