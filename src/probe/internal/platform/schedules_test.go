@@ -1,0 +1,134 @@
+package platform
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+
+	truenas "github.com/truenas/api-client-go"
+)
+
+// Shapes from the TS-25.10.6 api/v25_10_0 models, not a capture: they stay
+// literals here until the rig's land in test/hostsim/testdata/midclt.
+var registryAnswers = map[string]string{
+	"system.general.config": `{"timezone": "America/Los_Angeles"}`,
+	"pool.scrub.query": `[
+	  {"id": 1, "pool": 2, "pool_name": "tank", "threshold": 35, "description": "", "enabled": true,
+	   "schedule": {"minute": "00", "hour": "00", "dom": "*", "month": "*", "dow": "7"}},
+	  {"id": 2, "pool": 3, "pool_name": "pool2", "threshold": 35, "description": "", "enabled": false,
+	   "schedule": {"minute": "00", "hour": "00", "dom": "*", "month": "*", "dow": "7"}}]`,
+	"pool.snapshottask.query": `[
+	  {"id": 4, "dataset": "tank/media", "naming_schema": "auto-%Y-%m-%d_%H-%M", "enabled": true,
+	   "schedule": {"minute": "0", "hour": "*", "dom": "*", "month": "*", "dow": "*", "begin": "09:00", "end": "18:00"}}]`,
+	"cloudsync.query": `[
+	  {"id": 5, "description": "Offsite nightly", "path": "/mnt/tank/media", "enabled": true,
+	   "schedule": {"minute": "30", "hour": "02", "dom": "*", "month": "*", "dow": "*"}}]`,
+	"cloud_backup.query": `[]`,
+	"rsynctask.query": `[
+	  {"id": 6, "desc": "Mirror docs", "path": "/mnt/tank/docs", "enabled": true,
+	   "schedule": {"minute": "15", "hour": "*/6", "dom": "*", "month": "*", "dow": "*"}}]`,
+	"replication.query": `[
+	  {"id": 7, "name": "tank to backup", "source_datasets": ["tank/media"], "auto": true, "enabled": true,
+	   "schedule": null,
+	   "periodic_snapshot_tasks": [{"id": 4, "schedule": {"minute": "0", "hour": "*", "dom": "*", "month": "*", "dow": "*", "begin": "09:00", "end": "18:00"}}]},
+	  {"id": 8, "name": "manual", "source_datasets": ["tank/docs"], "auto": false, "enabled": true, "schedule": null,
+	   "periodic_snapshot_tasks": []}]`,
+	"cronjob.query": `[
+	  {"id": 9, "description": "SMART short test", "command": "midclt call disk.smart_test SHORT '[\"*\"]'", "user": "root", "enabled": true,
+	   "schedule": {"minute": "00", "hour": "03", "dom": "*", "month": "*", "dow": "1"}}]`,
+}
+
+func registryConn(override map[string]error) *fakeConn {
+	return &fakeConn{call: func(_ context.Context, method string, _ ...any) (json.RawMessage, error) {
+		if err, ok := override[method]; ok {
+			return nil, err
+		}
+		return json.RawMessage(registryAnswers[method]), nil
+	}}
+}
+
+func TestScheduledTasks_ReadsEveryEnabledScheduledTask(t *testing.T) {
+	got, err := supervisorOn(t, registryConn(nil)).ScheduledTasks(context.Background())
+	if err != nil {
+		t.Fatalf("ScheduledTasks: %v", err)
+	}
+	if got.Timezone != "America/Los_Angeles" {
+		t.Errorf("timezone = %q", got.Timezone)
+	}
+	if len(got.Covered) != len(taskReaders) {
+		t.Errorf("covered = %v, want every kind", got.Covered)
+	}
+	byKind := map[string][]ScheduledTask{}
+	for _, task := range got.Tasks {
+		byKind[task.Kind] = append(byKind[task.Kind], task)
+	}
+	if len(byKind[TaskScrub]) != 1 || byKind[TaskScrub][0].Datasets[0] != "tank" {
+		t.Errorf("scrubs = %+v, want only the enabled one, keyed by its pool", byKind[TaskScrub])
+	}
+	if s := byKind[TaskScrub][0]; s.ThresholdDays == nil || *s.ThresholdDays != 35 {
+		t.Errorf("scrub threshold = %v, want 35", s.ThresholdDays)
+	}
+	if snap := byKind[TaskSnapshot]; len(snap) != 1 || snap[0].Schedule.Begin != "09:00" || snap[0].Schedule.End != "18:00" {
+		t.Errorf("snapshot = %+v, want its begin/end window kept", snap)
+	}
+	if cs := byKind[TaskCloudSync]; len(cs) != 1 || cs[0].Name != "Offsite nightly" || cs[0].Paths[0] != "/mnt/tank/media" {
+		t.Errorf("cloud sync = %+v", cs)
+	}
+	if rs := byKind[TaskRsync]; len(rs) != 1 || rs[0].Name != "Mirror docs" {
+		t.Errorf("rsync = %+v, want desc read as the name", rs)
+	}
+	if cron := byKind[TaskCron]; len(cron) != 1 || cron[0].Command == "" {
+		t.Errorf("cron = %+v, want the command kept", cron)
+	}
+}
+
+func TestScheduledTasks_ReplicationWithoutAScheduleFiresWithItsSnapshotTask(t *testing.T) {
+	got, err := supervisorOn(t, registryConn(nil)).ScheduledTasks(context.Background())
+	if err != nil {
+		t.Fatalf("ScheduledTasks: %v", err)
+	}
+	var reps []ScheduledTask
+	for _, task := range got.Tasks {
+		if task.Kind == TaskReplication {
+			reps = append(reps, task)
+		}
+	}
+	if len(reps) != 1 {
+		t.Fatalf("replications = %+v, want only the automatic one", reps)
+	}
+	if reps[0].Schedule.Minute != "0" || reps[0].Schedule.Begin != "09:00" {
+		t.Errorf("schedule = %+v, want the periodic snapshot task's", reps[0].Schedule)
+	}
+}
+
+func TestScheduledTasks_AnUnreadableKindIsLeftOutOfCovered(t *testing.T) {
+	denied := &truenas.ClientError{Errno: 13}
+	got, err := supervisorOn(t, registryConn(map[string]error{"rsynctask.query": denied})).ScheduledTasks(context.Background())
+	if err != nil {
+		t.Fatalf("ScheduledTasks: %v", err)
+	}
+	for _, kind := range got.Covered {
+		if kind == TaskRsync {
+			t.Error("rsync reported covered, so core would retire every stored rsync task")
+		}
+	}
+	if len(got.Covered) != len(taskReaders)-1 {
+		t.Errorf("covered = %v, want every other kind still read", got.Covered)
+	}
+}
+
+func TestScheduledTasks_NoTimezoneIsNoAnswer(t *testing.T) {
+	denied := &truenas.ClientError{Errno: 13}
+	_, err := supervisorOn(t, registryConn(map[string]error{"system.general.config": denied})).ScheduledTasks(context.Background())
+	if err == nil {
+		t.Fatal("want an error: a schedule with no timezone cannot be placed in time")
+	}
+}
+
+func TestScheduledTasks_ADeadTransportAbandonsTheRead(t *testing.T) {
+	_, err := supervisorOn(t, registryConn(map[string]error{"cronjob.query": errors.New("socket closed")})).ScheduledTasks(context.Background())
+	if !errors.Is(err, ErrUnreachable) {
+		t.Fatalf("err = %v, want ErrUnreachable rather than a registry missing cron", err)
+	}
+}

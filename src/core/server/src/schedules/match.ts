@@ -1,0 +1,155 @@
+import { compileCron, describeCron, firedBefore, type CompiledCron } from './cron';
+import type { StoredTask } from '../db/queries/scheduledTasks';
+
+// Matches observed activity to the scheduled task that started it (#236). See
+// the row in src/core/server/CLAUDE.md.
+
+// UNVALIDATED(#323): how long after its cron minute a task's first activity is
+// observed. Too short and real scheduled runs read as unscheduled; too long and
+// unrelated work starting just after a schedule is mislabelled as that task.
+export const MATCH_LAG_SECONDS = 300;
+
+// UNVALIDATED(#323): the process each task kind's I/O is attributed to. A wrong
+// name means that kind never matches, and nothing reports the miss.
+const PROCESSES: Record<string, readonly string[]> = {
+	snapshot: ['middlewared', 'zettarepl'],
+	replication: ['middlewared', 'zettarepl', 'zfs'],
+	rsync: ['rsync'],
+	cloudsync: ['rclone'],
+	cloud_backup: ['restic'],
+};
+
+export type Activity = {
+	startedAt: number; // epoch seconds
+	pool: string;
+	dataset: string | null;
+	process: string | null;
+	rawProcess: string | null;
+	source: string; // file | zfs | txg | journal | maintenance
+	operation?: string; // maintenance kind, for source 'maintenance'
+};
+
+export type ScheduledMatchDTO = {
+	kind: string;
+	task_id: number;
+	name: string;
+	schedule: string;
+	fired_at: number;
+};
+
+const basename = (p: string) => p.slice(p.lastIndexOf('/') + 1).toLowerCase();
+
+function processNames(a: Activity): string[] {
+	return [a.process, a.rawProcess].filter((p): p is string => !!p).map(p => p.toLowerCase());
+}
+
+// Equal, or one contains the other: a task on tank/media touches tank/media/x,
+// and a session resolved only to tank may still be that task's.
+function datasetsRelated(a: string, b: string): boolean {
+	return a === b || a.startsWith(b + '/') || b.startsWith(a + '/');
+}
+
+function onTaskData(task: StoredTask, a: Activity): boolean {
+	if (task.pool === '' || task.pool !== a.pool) return false;
+	if (!a.dataset || task.datasets.length === 0) return true;
+	return task.datasets.some(d => datasetsRelated(d, a.dataset!));
+}
+
+function commandProcesses(command: string): Set<string> {
+	return new Set(
+		command
+			.split(/[\s;|&()'"]+/)
+			.filter(Boolean)
+			.map(basename),
+	);
+}
+
+function kindFits(task: StoredTask, a: Activity): boolean {
+	const names = processNames(a);
+	switch (task.kind) {
+		case 'scrub':
+			return (
+				task.pool === a.pool &&
+				((a.source === 'maintenance' && a.operation === 'scrub') || (a.source === 'zfs' && names.includes('zfs scrub')))
+			);
+		case 'snapshot':
+		case 'replication':
+			return onTaskData(task, a) && (a.source === 'txg' || names.some(n => PROCESSES[task.kind]!.includes(n)));
+		case 'rsync':
+		case 'cloudsync':
+		case 'cloud_backup':
+			return onTaskData(task, a) && names.some(n => PROCESSES[task.kind]!.includes(n));
+		case 'cron': {
+			const invoked = commandProcesses(task.command);
+			return names.some(n => invoked.has(n));
+		}
+		default:
+			return false;
+	}
+}
+
+const KIND_LABEL: Record<string, string> = {
+	scrub: 'Scrub',
+	snapshot: 'Snapshots',
+	cloudsync: 'Cloud sync',
+	cloud_backup: 'Cloud backup',
+	rsync: 'Rsync',
+	replication: 'Replication',
+	cron: 'Cron job',
+};
+
+export function displayName(task: StoredTask): string {
+	if (task.name) return task.name;
+	if (task.kind === 'cron') return task.command.length > 60 ? task.command.slice(0, 57) + '…' : task.command;
+	const target = task.kind === 'scrub' ? task.pool : (task.datasets[0] ?? task.pool);
+	return target ? `${KIND_LABEL[task.kind]} of ${target}` : (KIND_LABEL[task.kind] ?? task.kind);
+}
+
+export function displaySchedule(task: StoredTask): string {
+	const when = describeCron(task.schedule);
+	return task.kind === 'scrub' && task.thresholdDays !== null ? `${when}, threshold ${task.thresholdDays} days` : when;
+}
+
+// Built once per request over the tasks loaded for its window.
+export class ScheduleMatcher {
+	private readonly compiled: { task: StoredTask; cron: CompiledCron }[];
+
+	constructor(tasks: StoredTask[]) {
+		this.compiled = tasks.flatMap(task => {
+			const cron = compileCron(task.schedule);
+			return cron ? [{ task, cron }] : [];
+		});
+	}
+
+	get empty(): boolean {
+		return this.compiled.length === 0;
+	}
+
+	// A task retired before the activity started cannot have started it. Of the
+	// rest, the version that was current at the time wins over a later rename.
+	match(a: Activity): ScheduledMatchDTO | null {
+		let best: { task: StoredTask; firedAt: number } | null = null;
+		for (const { task, cron } of this.compiled) {
+			if (task.retiredAt !== null && task.retiredAt < a.startedAt) continue;
+			if (!kindFits(task, a)) continue;
+			const firedAt = firedBefore(cron, task.timezone, a.startedAt, MATCH_LAG_SECONDS);
+			if (firedAt === null) continue;
+			if (!best || preferred(task, best.task, a.startedAt)) best = { task, firedAt };
+		}
+		if (!best) return null;
+		return {
+			kind: best.task.kind,
+			task_id: best.task.taskId,
+			name: displayName(best.task),
+			schedule: displaySchedule(best.task),
+			fired_at: best.firedAt,
+		};
+	}
+}
+
+function preferred(candidate: StoredTask, current: StoredTask, at: number): boolean {
+	const candidateCurrent = candidate.firstSeenAt <= at;
+	const currentCurrent = current.firstSeenAt <= at;
+	if (candidateCurrent !== currentCurrent) return candidateCurrent;
+	return candidateCurrent ? candidate.firstSeenAt > current.firstSeenAt : candidate.firstSeenAt < current.firstSeenAt;
+}

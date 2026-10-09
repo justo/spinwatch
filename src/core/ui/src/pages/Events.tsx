@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { api } from '../api';
-import type { WakeEvent, WakeAttribution, AttributionSource } from '../api';
+import type { WakeEvent, WakeAttribution, AttributionSource, ScheduledMatchDTO } from '../api';
 import { containerIdentityLabel } from '@spinwatch/shared';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { Link } from 'react-router';
 import { useStore } from '../store';
 import { causePath, processPath } from '../components/identity/route';
+import { ClockIcon } from '../components/ui/ClockIcon';
 
 // Both row shapes carry the container fields under the same snake_case names;
 // this is the adapter to the shared label helper (#172). The full container
@@ -107,6 +108,23 @@ function ProcessLink({
 	);
 }
 
+// The scheduled task this cause started on (#236): it began when the task was
+// due, which is a match, not confirmation the task ran.
+function ScheduledLine({ m }: { m: ScheduledMatchDTO | null | undefined }) {
+	if (!m) return null;
+	return (
+		<div
+			data-testid="scheduled-line"
+			title="Started when this TrueNAS task was scheduled to run"
+			style={{ color: 'var(--tier-scheduled)', fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}
+		>
+			<ClockIcon size={10} />
+			<span>{m.name}</span>
+			<span style={{ color: 'var(--color-muted)' }}>· {m.schedule}</span>
+		</div>
+	);
+}
+
 function AttrRow({ a }: { a: WakeAttribution }) {
 	const conf = a.confidence ?? 'unknown';
 	return (
@@ -127,6 +145,7 @@ function AttrRow({ a }: { a: WakeAttribution }) {
 						← {a.raw_process_name}
 					</span>
 				)}
+				<ScheduledLine m={a.scheduled} />
 				{a.dataset && <div style={{ color: 'var(--color-muted)', fontSize: 11 }}>{a.dataset}</div>}
 				{a.detail && (
 					<div className="sw-mono" style={{ color: 'var(--color-muted)', fontSize: 11, marginTop: 2 }}>
@@ -277,6 +296,7 @@ export default function Events() {
 														<span style={{ color: 'var(--color-muted)' }}>—</span>
 													)}
 													{e.attribution_source && <SourceBadge source={e.attribution_source} />}
+													<ScheduledLine m={e.scheduled} />
 												</td>
 												<td
 													className="sw-mono"

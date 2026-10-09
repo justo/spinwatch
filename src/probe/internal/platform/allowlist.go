@@ -32,6 +32,13 @@ var allowlist = []Method{
 	{"pool.dataset.attachments", "DATASET_READ", "what uses this dataset (#235)", false},
 	{"pool.scrub.query", "POOL_SCRUB_READ", "scheduled-task registry (#236)", false},
 	{"cronjob.query", "SYSTEM_CRON_READ", "scheduled-task registry (#236)", false},
+	{"pool.snapshottask.query", "SNAPSHOT_TASK_READ", "scheduled-task registry (#236)", false},
+	{"cloudsync.query", "CLOUD_SYNC_READ", "scheduled-task registry (#236)", false},
+	{"cloud_backup.query", "CLOUD_BACKUP_READ", "scheduled-task registry (#236)", false},
+	// SNAPSHOT_TASK, not an rsync role: middleware's RsyncTaskService sets that prefix.
+	{"rsynctask.query", "SNAPSHOT_TASK_READ", "scheduled-task registry (#236)", false},
+	{"replication.query", "REPLICATION_TASK_READ", "scheduled-task registry (#236)", false},
+	{"system.general.config", "SYSTEM_GENERAL_READ", "the timezone cron schedules fire in (#236)", false},
 	{"audit.query", "SYSTEM_AUDIT_READ", "attribute a wake to an audited API call", false},
 	{"api_key.query", "API_KEY_READ", "warn before our own key expires (#243)", false},
 	{"zfs.resource.query", "ZFS_RESOURCE_READ", "dataset mounts, 25.10+ (#234)", false},

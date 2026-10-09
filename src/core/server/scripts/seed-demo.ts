@@ -14,6 +14,7 @@ import type { IdentityFields } from '../src/db/identities';
 import { upsertConfig } from '../src/db/queries/config';
 import { createAdminAccount } from '../src/db/queries/adminAccount';
 import { savePlatformCredential } from '../src/db/queries/platformCredential';
+import { readRegistry, reconcileScheduledTasks } from '../src/db/queries/scheduledTasks';
 import { setKbState, KB_SIGNATURE_FINGERPRINT, KB_CONTENT_FINGERPRINT } from '../src/db/queries/kbState';
 import { runAlertRules } from '../src/poller/alerts/engine';
 import { upsertIdentity } from '../src/db/identities';
@@ -96,6 +97,13 @@ db.prepare(`
 	}),
 );
 
+// Scheduled runs (#236) start a little after a minute boundary their task's cron
+// names; the registry below is built from these instants, in UTC.
+const minuteOf = (t: number) => Math.floor(t / 60) * 60;
+const SCRUB_FIRED = minuteOf(now - 3 * H);
+const CLOUDSYNC_FIRED = minuteOf(now - 16 * H);
+const BACKUP_FIRED = minuteOf(now - 7 * H);
+
 // What #210 exists for: hours of spinning with no process behind it. The scrub
 // is left running, the case that most needs to be visible.
 db.prepare('INSERT INTO maintenance_spans (pool, kind, started_at, ended_at, last_seen_at) VALUES (?, ?, ?, ?, ?)').run(
@@ -107,7 +115,7 @@ db.prepare('INSERT INTO maintenance_spans (pool, kind, started_at, ended_at, las
 );
 db.prepare(
 	'INSERT INTO maintenance_spans (pool, kind, started_at, ended_at, last_seen_at) VALUES (?, ?, ?, NULL, ?)',
-).run('tank', 'scrub', now - 3 * H, now);
+).run('tank', 'scrub', SCRUB_FIRED + 40, now);
 
 // The resilver also spun the pool up, exercising the shared lane's premise that
 // "woke disk" means the same on a maintenance bar as on a process bar. Written
@@ -534,7 +542,9 @@ flushIoSessions(db, [
 		composeProject: 'ix-immich',
 		composeService: 'pgvecto',
 	}),
-	ses('restic', 'backup', 'backup', 'backup/snapshots', now - 7 * H, now - 7 * H + 5400),
+	ses('restic', 'backup', 'backup', 'backup/snapshots', BACKUP_FIRED + 25, BACKUP_FIRED + 5400),
+	// A scheduled cloud sync that spun the pool up: violet bar, orange rim.
+	ses('rclone', '', 'tank', 'tank/media', CLOUDSYNC_FIRED + 20, CLOUDSYNC_FIRED + 2400),
 	// A container started outside compose: name and image resolve, compose
 	// identity does not, and the UI falls back to the container name.
 	ses('syncthing', 'syncthing', 'tank', 'tank/sync', now - 900, null, {
@@ -560,6 +570,81 @@ flushIoSessions(db, [
 		),
 	),
 ]);
+
+insertWake(db, {
+	device: '/dev/sdb',
+	pool: 'tank',
+	woken_at: CLOUDSYNC_FIRED + 30,
+	attributions: [
+		{
+			process_name: 'rclone',
+			pool: 'tank',
+			dataset: 'tank/media',
+			read_count: 120,
+			write_count: 0,
+			first_event_at: CLOUDSYNC_FIRED + 20,
+			last_event_at: CLOUDSYNC_FIRED + 29,
+			confidence: 'high' as const,
+			source: 'file' as const,
+			is_primary: true,
+			identity: {
+				rawProcess: 'rclone',
+				commandLine: 'rclone sync /mnt/tank/media remote:media',
+				parentProcess: 'middlewared',
+				containerId: '',
+				containerName: '',
+				containerImage: '',
+				composeProject: '',
+				composeService: '',
+				cgroupPath: '/system.slice/middlewared.service',
+				runtime: '',
+				userId: 0,
+				process: 'rclone',
+				samplePath: '/mnt/tank/media',
+				knownCause: null,
+				kbFingerprint: signatureFingerprint,
+			},
+		},
+	],
+});
+
+const utcCron = (t: number, dow = '*') => {
+	const d = new Date(t * 1000);
+	const two = (n: number) => String(n).padStart(2, '0');
+	return { minute: two(d.getUTCMinutes()), hour: two(d.getUTCHours()), dom: '*', month: '*', dow };
+};
+reconcileScheduledTasks(
+	db,
+	readRegistry({
+		timezone: 'UTC',
+		covered: ['scrub', 'cloudsync', 'cloud_backup'],
+		tasks: [
+			{
+				kind: 'scrub',
+				id: 1,
+				name: '',
+				datasets: ['tank'],
+				threshold_days: 35,
+				schedule: utcCron(SCRUB_FIRED, String(new Date(SCRUB_FIRED * 1000).getUTCDay())),
+			},
+			{
+				kind: 'cloudsync',
+				id: 2,
+				name: 'Offsite nightly',
+				datasets: ['tank/media'],
+				schedule: utcCron(CLOUDSYNC_FIRED),
+			},
+			{
+				kind: 'cloud_backup',
+				id: 3,
+				name: 'Nightly B2 backup',
+				datasets: ['backup/snapshots'],
+				schedule: utcCron(BACKUP_FIRED),
+			},
+		],
+	})!,
+	now - 25 * H,
+);
 
 // Backdate probe contact so the probe_unreachable rule trips, then run the
 // engine so the alert is raised the same way production would raise it (the

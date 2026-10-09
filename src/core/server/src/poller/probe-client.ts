@@ -375,6 +375,12 @@ export class ProbeClient {
 		return this.get<ProbeDatasetAttachments>('/platform/attachments', undefined, signal);
 	}
 
+	// GET /platform/schedules (#236). Same 404/503 contract as attachments;
+	// validated by readRegistry rather than typed here.
+	async scheduledTasks(signal?: AbortSignal): Promise<unknown> {
+		return this.get<unknown>('/platform/schedules', undefined, signal);
+	}
+
 	async metrics(signal?: AbortSignal): Promise<ProbeMetrics> {
 		return this.get<ProbeMetrics>('/metrics', undefined, signal);
 	}

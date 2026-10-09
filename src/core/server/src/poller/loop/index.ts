@@ -40,6 +40,7 @@ import {
 	reconcileDatasetAttachments,
 	retireAllDatasetAttachments,
 } from '../../db/queries/datasetAttachments';
+import { readRegistry, reconcileScheduledTasks, retireAllScheduledTasks } from '../../db/queries/scheduledTasks';
 import { getAlert } from '../../db/queries/alerts';
 import { readConfig, type Config } from './config';
 import { CompatTracker } from './compat';
@@ -114,6 +115,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	// One-shot guard so an older probe without GET /pools doesn't warn every tick.
 	let poolsFetchWarned = false;
 	let attachmentsFetchWarned = false;
+	let schedulesFetchWarned = false;
 	let stopped = false;
 	let watchPaths: string[] = [];
 	let mountTable: Record<string, string> = {};
@@ -286,6 +288,28 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			if (!attachmentsFetchWarned) {
 				attachmentsFetchWarned = true;
 				log.warn('probe /platform/attachments failed; dataset attachments inactive', { err: errString(e) });
+			}
+		}
+	};
+
+	// Same retirement contract as syncAttachments (#236): only a 404 retires.
+	const syncSchedules = async () => {
+		try {
+			const registry = readRegistry(await probe.scheduledTasks(ac.signal));
+			if (registry) reconcileScheduledTasks(db, registry, unixSeconds(new Date()));
+			schedulesFetchWarned = false;
+		} catch (e) {
+			if (ac.signal.aborted) return;
+			if (e instanceof ProbeHttpError && e.status === 404) {
+				try {
+					retireAllScheduledTasks(db, unixSeconds(new Date()));
+				} catch (retireErr) {
+					log.warn('failed to retire scheduled tasks', { err: errString(retireErr) });
+				}
+			}
+			if (!schedulesFetchWarned) {
+				schedulesFetchWarned = true;
+				log.warn('probe /platform/schedules failed; scheduled-task naming inactive', { err: errString(e) });
 			}
 		}
 	};
@@ -537,6 +561,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 		await stampPoolState(cfg);
 		await syncAttachments();
+		await syncSchedules();
 
 		// Forget devices that vanished between ticks so a re-appearance produces a
 		// fresh first-observation Transition rather than firing on stale state.

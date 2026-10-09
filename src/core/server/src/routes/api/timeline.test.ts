@@ -3,6 +3,7 @@ import { openMemoryDb } from '../../db';
 import { EventStream } from '../../stream';
 import { apiRoutes } from './index';
 import { recordMaintenance } from '../../poller/maintenance';
+import { readRegistry, reconcileScheduledTasks } from '../../db/queries/scheduledTasks';
 
 const T = 1_700_000_000;
 
@@ -23,6 +24,30 @@ describe('GET /zfs/maintenance', () => {
 		expect(body).toHaveLength(1);
 		expect(body[0]!.kind).toBe('scrub');
 		expect(body[0]!.woke_disk).toBe(0);
+	});
+
+	// T is 22:13:20 UTC: a daily 22:13 scrub schedule on pool2 started this span.
+	test('names the scheduled task a span started on (#236)', async () => {
+		const a = app();
+		const schedule = { minute: '13', hour: '22', dom: '*', month: '*', dow: '*' };
+		reconcileScheduledTasks(
+			a.db,
+			readRegistry({
+				timezone: 'UTC',
+				covered: ['scrub'],
+				tasks: [{ kind: 'scrub', id: 3, name: '', datasets: ['pool2'], threshold_days: 35, schedule }],
+			})!,
+			T,
+		);
+		const res = await get(a, `/zfs/maintenance?pool=pool2&from=${T - 100}&to=${T + 100}`);
+		const body = (await res.json()) as { scheduled: { name: string; schedule: string } | null }[];
+		expect(body[0]!.scheduled).toMatchObject({ name: 'Scrub of pool2', schedule: 'daily 22:13, threshold 35 days' });
+	});
+
+	test('an unscheduled span carries scheduled: null', async () => {
+		const res = await get(app(), `/zfs/maintenance?pool=pool2&from=${T - 100}&to=${T + 100}`);
+		const body = (await res.json()) as { scheduled: unknown }[];
+		expect(body[0]!.scheduled).toBeNull();
 	});
 
 	// #202 put database export/import/reset on POST /maintenance/*. These mean

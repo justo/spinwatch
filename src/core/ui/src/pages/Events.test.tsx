@@ -125,6 +125,24 @@ describe('Events', () => {
 		expect(screen.getByRole('link', { name: 'rclone' })).toHaveAttribute('href', '/processes/77');
 	});
 
+	test('a wake started by a scheduled task names the task (#236)', async () => {
+		vi.spyOn(api, 'getEvents').mockResolvedValue([
+			event({
+				waker_process: 'ZFS scrub',
+				attribution_source: 'zfs',
+				identity_id: null,
+				scheduled: { kind: 'scrub', task_id: 1, name: 'Scrub of tank', schedule: 'Sundays 00:00', fired_at: 0 },
+			}),
+			event({ id: 2, waker_process: 'smbd' }),
+		]);
+		show();
+
+		await waitFor(() => expect(screen.getByText('ZFS scrub')).toBeInTheDocument());
+		const lines = screen.getAllByTestId('scheduled-line');
+		expect(lines).toHaveLength(1);
+		expect(lines[0]).toHaveTextContent('Scrub of tank· Sundays 00:00');
+	});
+
 	test('the enrichment hint stays a hint rather than growing', async () => {
 		// The miniature version of what the process page does properly (#171) — it
 		// points there instead of accumulating fields of its own.
