@@ -9,8 +9,8 @@ import (
 	truenas "github.com/truenas/api-client-go"
 )
 
-// Shapes from the TS-25.10.6 api/v25_10_0 models, not a capture: they stay
-// literals here until the rig's land in test/hostsim/testdata/midclt.
+// Shapes from the TS-25.10.6 api/v25_10_0 models. Cloud sync, cloud backup and
+// rsync have no capture yet (#323); the rest are pinned by the test at the end.
 var registryAnswers = map[string]string{
 	"system.general.config": `{"timezone": "America/Los_Angeles"}`,
 	"pool.scrub.query": `[
@@ -130,5 +130,42 @@ func TestScheduledTasks_ADeadTransportAbandonsTheRead(t *testing.T) {
 	_, err := supervisorOn(t, registryConn(map[string]error{"cronjob.query": errors.New("socket closed")})).ScheduledTasks(context.Background())
 	if !errors.Is(err, ErrUnreachable) {
 		t.Fatalf("err = %v, want ErrUnreachable rather than a registry missing cron", err)
+	}
+}
+
+// Captured off the rig's 25.10.7 middlewared, with tasks configured for #236.
+func TestScheduledTasks_DecodesTheCapturedRegistry(t *testing.T) {
+	captured := map[string]string{
+		"pool.scrub.query":        string(midcltCapture(t, "pool-scrub-query.json")),
+		"pool.snapshottask.query": string(midcltCapture(t, "pool-snapshottask-query.json")),
+		"replication.query":       string(midcltCapture(t, "replication-query.json")),
+		"cronjob.query":           string(midcltCapture(t, "cronjob-query.json")),
+	}
+	conn := &fakeConn{call: func(_ context.Context, method string, _ ...any) (json.RawMessage, error) {
+		if body, ok := captured[method]; ok {
+			return json.RawMessage(body), nil
+		}
+		return json.RawMessage(registryAnswers[method]), nil
+	}}
+	got, err := supervisorOn(t, conn).ScheduledTasks(context.Background())
+	if err != nil {
+		t.Fatalf("ScheduledTasks: %v", err)
+	}
+	byKind := map[string]ScheduledTask{}
+	for _, task := range got.Tasks {
+		byKind[task.Kind] = task
+	}
+	if s := byKind[TaskScrub]; len(s.Datasets) != 1 || s.ThresholdDays == nil || s.Schedule.Minute == "" {
+		t.Errorf("scrub = %+v", s)
+	}
+	if s := byKind[TaskSnapshot]; s.Datasets[0] != "pool1/foobar" || s.Schedule.Begin != "00:00" {
+		t.Errorf("snapshot = %+v", s)
+	}
+	rep := byKind[TaskReplication]
+	if rep.Name == "" || rep.Schedule != byKind[TaskSnapshot].Schedule {
+		t.Errorf("replication = %+v, want it on its snapshot task's schedule", rep)
+	}
+	if c := byKind[TaskCron]; c.Command == "" || c.Name == "" {
+		t.Errorf("cron = %+v", c)
 	}
 }
