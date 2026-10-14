@@ -99,6 +99,70 @@ describe('ScheduleMatcher', () => {
 		).toBeNull();
 	});
 
+	test('a cron job matches its programs and the script it runs, never its other arguments', () => {
+		const job = task({
+			kind: 'cron',
+			pool: '',
+			datasets: [],
+			thresholdDays: null,
+			command: 'cd /tmp && FOO=1 python3 /root/backup.py --dest media; rsync -a /mnt/tank/media /mnt/tank/backup',
+			schedule: { minute: '*', hour: '*', dom: '*', month: '*', dow: '*' },
+		});
+		const m = (process: string, pool = 'tank') =>
+			new ScheduleMatcher([job]).match(activity({ source: 'file', process, pool }));
+		expect(m('python3')).not.toBeNull();
+		expect(m('backup.py')).not.toBeNull();
+		expect(m('rsync')).not.toBeNull();
+		expect(m('media')).toBeNull();
+		expect(m('backup')).toBeNull();
+	});
+
+	test('a cron job that names a pool by path does not match activity on another pool', () => {
+		const job = task({
+			kind: 'cron',
+			pool: '',
+			datasets: [],
+			thresholdDays: null,
+			command: 'dd if=/dev/zero of=/mnt/pool2/x bs=1M count=8',
+			schedule: { minute: '*', hour: '*', dom: '*', month: '*', dow: '*' },
+		});
+		expect(new ScheduleMatcher([job]).match(activity({ source: 'file', process: 'dd', pool: 'pool2' }))).not.toBeNull();
+		expect(new ScheduleMatcher([job]).match(activity({ source: 'file', process: 'dd', pool: 'tank' }))).toBeNull();
+	});
+
+	test('between two tasks, the one that fired closest before the activity wins, then the more specific', () => {
+		const hourly = { minute: '0', hour: '*', dom: '*', month: '*', dow: '*' };
+		const snapshot = task({
+			kind: 'snapshot',
+			taskId: 4,
+			datasets: ['tank'],
+			thresholdDays: null,
+			schedule: hourly,
+			firstSeenAt: 500,
+		});
+		const rsync = task({
+			kind: 'rsync',
+			taskId: 6,
+			name: 'Mirror',
+			datasets: ['tank'],
+			thresholdDays: null,
+			schedule: hourly,
+			firstSeenAt: 100,
+		});
+		const both = activity({ source: 'txg', process: 'rsync', operation: undefined });
+		expect(new ScheduleMatcher([snapshot, rsync]).match(both)?.kind).toBe('rsync');
+		expect(new ScheduleMatcher([rsync, snapshot]).match(both)?.kind).toBe('rsync');
+
+		const everyMinute = task({ ...snapshot, taskId: 5, schedule: { ...hourly, minute: '*' } });
+		const later = activity({
+			startedAt: SUNDAY_MIDNIGHT_LA + 120,
+			source: 'txg',
+			process: 'rsync',
+			operation: undefined,
+		});
+		expect(new ScheduleMatcher([rsync, everyMinute]).match(later)?.task_id).toBe(5);
+	});
+
 	test('a task retired before the activity cannot have started it', () => {
 		const retired = task({ retiredAt: SUNDAY_MIDNIGHT_LA - 60 });
 		expect(new ScheduleMatcher([retired]).match(activity({}))).toBeNull();

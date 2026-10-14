@@ -55,13 +55,44 @@ function onTaskData(task: StoredTask, a: Activity): boolean {
 	return task.datasets.some(d => datasetsRelated(d, a.dataset!));
 }
 
+const INTERPRETERS = new Set([
+	'sh',
+	'bash',
+	'dash',
+	'zsh',
+	'env',
+	'sudo',
+	'nice',
+	'ionice',
+	'python',
+	'python3',
+	'perl',
+]);
+
+// The programs a cron command runs: the first word of each shell segment, plus
+// the script an interpreter is handed. Never its other arguments.
 function commandProcesses(command: string): Set<string> {
-	return new Set(
-		command
-			.split(/[\s;|&()'"]+/)
-			.filter(Boolean)
-			.map(basename),
-	);
+	const programs = new Set<string>();
+	for (const segment of command.split(/&&|\|\||[;|&]/)) {
+		const words = segment
+			.trim()
+			.split(/\s+/)
+			.map(w => w.replace(/^['"(]+|['")]+$/g, ''))
+			.filter(w => w && !/^\w+=/.test(w));
+		for (const word of words) {
+			if (word.startsWith('-')) continue;
+			const name = basename(word);
+			programs.add(name);
+			if (!INTERPRETERS.has(name)) break;
+		}
+	}
+	return programs;
+}
+
+// Pools a cron command names by path. When it names any, activity elsewhere is
+// not that job's.
+function commandPools(command: string): Set<string> {
+	return new Set([...command.matchAll(/\/mnt\/([^/\s'"]+)/g)].map(m => m[1]!));
 }
 
 function kindFits(task: StoredTask, a: Activity): boolean {
@@ -80,6 +111,8 @@ function kindFits(task: StoredTask, a: Activity): boolean {
 		case 'cloud_backup':
 			return onTaskData(task, a) && names.some(n => PROCESSES[task.kind]!.includes(n));
 		case 'cron': {
+			const pools = commandPools(task.command);
+			if (pools.size > 0 && !pools.has(a.pool)) return false;
 			const invoked = commandProcesses(task.command);
 			return names.some(n => invoked.has(n));
 		}
@@ -134,7 +167,7 @@ export class ScheduleMatcher {
 			if (!kindFits(task, a)) continue;
 			const firedAt = firedBefore(cron, task.timezone, a.startedAt, MATCH_LAG_SECONDS);
 			if (firedAt === null) continue;
-			if (!best || preferred(task, best.task, a.startedAt)) best = { task, firedAt };
+			if (!best || preferred({ task, firedAt }, best, a.startedAt)) best = { task, firedAt };
 		}
 		if (!best) return null;
 		return {
@@ -147,9 +180,21 @@ export class ScheduleMatcher {
 	}
 }
 
-function preferred(candidate: StoredTask, current: StoredTask, at: number): boolean {
-	const candidateCurrent = candidate.firstSeenAt <= at;
-	const currentCurrent = current.firstSeenAt <= at;
-	if (candidateCurrent !== currentCurrent) return candidateCurrent;
-	return candidateCurrent ? candidate.firstSeenAt > current.firstSeenAt : candidate.firstSeenAt < current.firstSeenAt;
+// Snapshot and replication accept the broadest evidence (any txg flush), so a
+// task that names the exact program wins a tie with them.
+const SPECIFICITY: Record<string, number> = { snapshot: 0, replication: 1 };
+
+type Candidate = { task: StoredTask; firedAt: number };
+
+function preferred(candidate: Candidate, current: Candidate, at: number): boolean {
+	const a = candidate.task;
+	const b = current.task;
+	if (a.kind === b.kind && a.taskId === b.taskId) {
+		const aCurrent = a.firstSeenAt <= at;
+		const bCurrent = b.firstSeenAt <= at;
+		if (aCurrent !== bCurrent) return aCurrent;
+		return aCurrent ? a.firstSeenAt > b.firstSeenAt : a.firstSeenAt < b.firstSeenAt;
+	}
+	if (candidate.firedAt !== current.firedAt) return candidate.firedAt > current.firedAt;
+	return (SPECIFICITY[a.kind] ?? 2) > (SPECIFICITY[b.kind] ?? 2);
 }

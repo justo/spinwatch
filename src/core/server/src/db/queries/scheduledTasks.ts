@@ -38,16 +38,18 @@ export type StoredTask = RegistryTask & {
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 
+// A missing field is unreadable, not '*': widening it would fire every minute.
 function readSchedule(raw: unknown): CronSchedule | null {
 	if (!raw || typeof raw !== 'object') return null;
 	const s = raw as Record<string, unknown>;
 	const schedule: CronSchedule = {
-		minute: str(s.minute) || '*',
-		hour: str(s.hour) || '*',
-		dom: str(s.dom) || '*',
-		month: str(s.month) || '*',
-		dow: str(s.dow) || '*',
+		minute: str(s.minute),
+		hour: str(s.hour),
+		dom: str(s.dom),
+		month: str(s.month),
+		dow: str(s.dow),
 	};
+	if (!schedule.minute || !schedule.hour || !schedule.dom || !schedule.month || !schedule.dow) return null;
 	if (str(s.begin)) schedule.begin = str(s.begin);
 	if (str(s.end)) schedule.end = str(s.end);
 	return schedule;

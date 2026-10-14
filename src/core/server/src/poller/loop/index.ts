@@ -561,7 +561,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 		await stampPoolState(cfg);
 		await syncAttachments();
-		await syncSchedules();
 
 		// Forget devices that vanished between ticks so a re-appearance produces a
 		// fresh first-observation Transition rather than firing on stale state.
@@ -572,6 +571,9 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 		const wakeMembers = drives.map(drive => observeDrive(drive, now)).filter(m => m !== null);
 		if (wakeMembers.length > 0) await handleWakes(wakeMembers, now, cfg);
+
+		// After the wakes: naming is read-time, so a slow registry read costs only freshness.
+		await syncSchedules();
 	};
 
 	// Groups the tick's wake transitions into one event per pool. The grouping

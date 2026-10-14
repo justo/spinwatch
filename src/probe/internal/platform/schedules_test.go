@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 
 	truenas "github.com/truenas/api-client-go"
@@ -29,9 +30,9 @@ var registryAnswers = map[string]string{
 	  {"id": 6, "desc": "Mirror docs", "path": "/mnt/tank/docs", "enabled": true,
 	   "schedule": {"minute": "15", "hour": "*/6", "dom": "*", "month": "*", "dow": "*"}}]`,
 	"replication.query": `[
-	  {"id": 7, "name": "tank to backup", "source_datasets": ["tank/media"], "auto": true, "enabled": true,
+	  {"id": 7, "name": "tank to backup", "direction": "PUSH", "transport": "SSH", "source_datasets": ["tank/media"], "target_dataset": "backup/media", "auto": true, "enabled": true,
 	   "schedule": null,
-	   "periodic_snapshot_tasks": [{"id": 4, "schedule": {"minute": "0", "hour": "*", "dom": "*", "month": "*", "dow": "*", "begin": "09:00", "end": "18:00"}}]},
+	   "periodic_snapshot_tasks": [{"id": 4, "enabled": true, "schedule": {"minute": "0", "hour": "*", "dom": "*", "month": "*", "dow": "*", "begin": "09:00", "end": "18:00"}}]},
 	  {"id": 8, "name": "manual", "source_datasets": ["tank/docs"], "auto": false, "enabled": true, "schedule": null,
 	   "periodic_snapshot_tasks": []}]`,
 	"cronjob.query": `[
@@ -167,5 +168,31 @@ func TestScheduledTasks_DecodesTheCapturedRegistry(t *testing.T) {
 	}
 	if c := byKind[TaskCron]; c.Command == "" || c.Name == "" {
 		t.Errorf("cron = %+v", c)
+	}
+}
+
+func TestDecodeReplications_LocalDatasetsFollowDirectionAndEverySnapshotSchedule(t *testing.T) {
+	got, err := decodeReplications(json.RawMessage(`[
+	  {"id": 1, "name": "local", "direction": "PUSH", "transport": "LOCAL", "source_datasets": ["pool1/a"], "target_dataset": "pool2/a",
+	   "auto": true, "enabled": true, "schedule": null, "periodic_snapshot_tasks": [
+	     {"enabled": true, "schedule": {"minute": "0", "hour": "*", "dom": "*", "month": "*", "dow": "*"}},
+	     {"enabled": true, "schedule": {"minute": "30", "hour": "2", "dom": "*", "month": "*", "dow": "*"}},
+	     {"enabled": false, "schedule": {"minute": "45", "hour": "3", "dom": "*", "month": "*", "dow": "*"}}]},
+	  {"id": 2, "name": "pull", "direction": "PULL", "transport": "SSH", "source_datasets": ["remote/x"], "target_dataset": "pool2/x",
+	   "auto": true, "enabled": true, "schedule": {"minute": "5", "hour": "*", "dom": "*", "month": "*", "dow": "*"}, "periodic_snapshot_tasks": []}]`))
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("got %d tasks, want two schedules for the local push and one for the pull: %+v", len(got), got)
+	}
+	if !slices.Equal(got[0].Datasets, []string{"pool1/a", "pool2/a"}) {
+		t.Errorf("local push datasets = %v, want source and target", got[0].Datasets)
+	}
+	if got[0].Schedule.Minute != "0" || got[1].Schedule.Minute != "30" {
+		t.Errorf("schedules = %+v, %+v; the disabled snapshot task's must not appear", got[0].Schedule, got[1].Schedule)
+	}
+	if !slices.Equal(got[2].Datasets, []string{"pool2/x"}) {
+		t.Errorf("pull datasets = %v, want only the local target", got[2].Datasets)
 	}
 }

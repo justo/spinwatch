@@ -37,6 +37,11 @@ describe('readRegistry', () => {
 		expect(readRegistry({ covered: ['scrub'], tasks: [scrub] })).toBeNull();
 	});
 
+	test('a schedule missing a field is dropped, not widened to every minute', () => {
+		const partial = { ...scrub, schedule: { hour: '00', dom: '*', month: '*', dow: '7' } };
+		expect(registry([partial]).tasks).toHaveLength(0);
+	});
+
 	test('drops entries it cannot read and kinds it does not know', () => {
 		const r = registry(
 			[scrub, { kind: 'nonsense', id: 2, schedule: {} }, { kind: 'rsync', id: 'x' }],

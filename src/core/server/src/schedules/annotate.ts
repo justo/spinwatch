@@ -9,9 +9,10 @@ type Scheduled<T> = T & { scheduled: ScheduledMatchDTO | null };
 
 function annotate<T>(db: Database, rows: T[], toActivity: (row: T) => Activity | null): Scheduled<T>[] {
 	const activities = rows.map(toActivity);
-	const starts = activities.flatMap(a => (a ? [a.startedAt] : []));
-	if (starts.length === 0) return rows.map(row => ({ ...row, scheduled: null }));
-	const matcher = new ScheduleMatcher(loadScheduledTasks(db, Math.min(...starts)));
+	let earliest = Infinity;
+	for (const a of activities) if (a && a.startedAt < earliest) earliest = a.startedAt;
+	if (earliest === Infinity) return rows.map(row => ({ ...row, scheduled: null }));
+	const matcher = new ScheduleMatcher(loadScheduledTasks(db, earliest));
 	return rows.map((row, i) => {
 		const activity = activities[i];
 		return { ...row, scheduled: activity && !matcher.empty ? matcher.match(activity) : null };
