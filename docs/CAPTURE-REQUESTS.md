@@ -283,7 +283,7 @@ smartctl -n standby -i /dev/sdX; echo "exit=$?"    # 2 means still in standby
 | Run as | root on the guest for setup; the `READONLY_ADMIN` key for the queries |
 
 ```sh
-midclt call system.general.config | jq .timezone
+midclt call system.info | jq .timezone
 midclt call pool.scrub.query
 midclt call pool.snapshottask.query
 midclt call cloudsync.query

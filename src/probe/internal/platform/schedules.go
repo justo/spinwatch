@@ -75,17 +75,18 @@ var taskReaders = []taskReader{
 // be placed in time, so that read failing fails the whole answer; one kind
 // failing for any reason but a dead transport only drops that kind from Covered.
 func (s *Supervisor) ScheduledTasks(ctx context.Context) (TaskRegistry, error) {
-	var general struct {
+	// Only timezone is decoded: system.info also names the host and its serial.
+	var info struct {
 		Timezone string `json:"timezone"`
 	}
-	if err := s.Call(ctx, "system.general.config", &general); err != nil {
+	if err := s.Call(ctx, "system.info", &info); err != nil {
 		return TaskRegistry{}, err
 	}
-	if general.Timezone == "" {
-		return TaskRegistry{}, errors.New("system.general.config: no timezone")
+	if info.Timezone == "" {
+		return TaskRegistry{}, errors.New("system.info: no timezone")
 	}
 
-	registry := TaskRegistry{Timezone: general.Timezone, Covered: []string{}, Tasks: []ScheduledTask{}}
+	registry := TaskRegistry{Timezone: info.Timezone, Covered: []string{}, Tasks: []ScheduledTask{}}
 	for _, reader := range taskReaders {
 		var raw json.RawMessage
 		if err := s.Call(ctx, reader.method, &raw); err != nil {

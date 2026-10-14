@@ -19,6 +19,11 @@ type Method struct {
 
 const roleUnauthenticated = "no_authz_required"
 
+// roleReadonlyAdmin is the credential's own role, granted only where no _READ
+// role reaches a method: system.info, which beats system.general.config for the
+// timezone because that one also returns the UI's TLS private key (#236).
+const roleReadonlyAdmin = "READONLY_ADMIN"
+
 // The credential already makes mutation impossible; this catches a mis-scoped
 // key being exercised, and makes the permitted set reviewable in one place.
 var allowlist = []Method{
@@ -38,7 +43,7 @@ var allowlist = []Method{
 	// SNAPSHOT_TASK, not an rsync role: middleware's RsyncTaskService sets that prefix.
 	{"rsynctask.query", "SNAPSHOT_TASK_READ", "scheduled-task registry (#236)", false},
 	{"replication.query", "REPLICATION_TASK_READ", "scheduled-task registry (#236)", false},
-	{"system.general.config", "SYSTEM_GENERAL_READ", "the timezone cron schedules fire in (#236)", false},
+	{"system.info", roleReadonlyAdmin, "the timezone cron schedules fire in (#236)", false},
 	{"audit.query", "SYSTEM_AUDIT_READ", "attribute a wake to an audited API call", false},
 	{"api_key.query", "API_KEY_READ", "warn before our own key expires (#243)", false},
 	{"zfs.resource.query", "ZFS_RESOURCE_READ", "dataset mounts, 25.10+ (#234)", false},

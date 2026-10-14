@@ -12,7 +12,7 @@ import (
 // Shapes from the TS-25.10.6 api/v25_10_0 models. Cloud sync, cloud backup and
 // rsync have no capture yet (#323); the rest are pinned by the test at the end.
 var registryAnswers = map[string]string{
-	"system.general.config": `{"timezone": "America/Los_Angeles"}`,
+	"system.info": `{"hostname": "mynas", "timezone": "America/Los_Angeles", "uptime_seconds": 1234.5}`,
 	"pool.scrub.query": `[
 	  {"id": 1, "pool": 2, "pool_name": "tank", "threshold": 35, "description": "", "enabled": true,
 	   "schedule": {"minute": "00", "hour": "00", "dom": "*", "month": "*", "dow": "7"}},
@@ -120,7 +120,7 @@ func TestScheduledTasks_AnUnreadableKindIsLeftOutOfCovered(t *testing.T) {
 
 func TestScheduledTasks_NoTimezoneIsNoAnswer(t *testing.T) {
 	denied := &truenas.ClientError{Errno: 13}
-	_, err := supervisorOn(t, registryConn(map[string]error{"system.general.config": denied})).ScheduledTasks(context.Background())
+	_, err := supervisorOn(t, registryConn(map[string]error{"system.info": denied})).ScheduledTasks(context.Background())
 	if err == nil {
 		t.Fatal("want an error: a schedule with no timezone cannot be placed in time")
 	}
