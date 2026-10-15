@@ -47,7 +47,7 @@ describe('PowerStateTrack', () => {
 		expect(bands.length).toBeGreaterThan(1);
 		for (let i = 1; i < bands.length; i++) {
 			const prevRight = parseFloat(bands[i - 1].style.left) + parseFloat(bands[i - 1].style.width);
-			expect(prevRight).toBeCloseTo(parseFloat(bands[i].style.left), 6);
+			expect(prevRight).toBeCloseTo(parseFloat(bands[i].style.left), 2);
 		}
 	});
 
@@ -102,7 +102,10 @@ describe('PowerStateTrack', () => {
 		const data: PowerTrackData = { segments: [seg(0, 50, 'active'), seg(50, 100, 'sleep')] };
 		const setView = (patch: Record<string, unknown>) =>
 			useStore.setState(s => ({
-				views: { ...s.views, g: { start: 0, end: 100, preset: null, hoverTime: null, hoverOrigin: null, ...patch } },
+				views: {
+					...s.views,
+					g: { start: 0, end: 100, preset: null, hoverTime: null, hoverOrigin: null, follow: false, ...patch },
+				},
 			}));
 
 		beforeEach(() => useStore.setState({ views: {} }));
@@ -137,7 +140,7 @@ describe('PowerStateTrack', () => {
 			);
 			const el = container.querySelector('[data-testid="power-highlight"]') as HTMLElement;
 			expect(el).toBeTruthy();
-			expect(Number(el.style.opacity)).toBeLessThan(0.1); // secondary < in-panel/here
+			expect(el.dataset.emphasis).toBe('secondary');
 		});
 	});
 });

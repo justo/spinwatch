@@ -39,7 +39,7 @@ export function createGroupController(): TimelineGroupController {
 	return {
 		registerLayer(node) {
 			layers.add(node);
-			node.style.setProperty('--dtp-pan', `${offset}px`);
+			node.style.setProperty('--dtp-pan', `${snap(offset)}px`);
 			return () => {
 				layers.delete(node);
 			};

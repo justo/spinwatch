@@ -78,3 +78,50 @@ describe('timeline view state', () => {
 		expect(store.getState().views.compare.end).toBe(200);
 	});
 });
+
+describe('follow (#188)', () => {
+	beforeEach(() => localStorage.clear());
+
+	const seedView = (store: ReturnType<typeof makeStore>, follow: boolean) =>
+		store.getState().setView('g', { start: 1_000, end: 5_000, preset: null, follow });
+
+	test('advances a following window to the new instant, keeping its span', () => {
+		const store = makeStore();
+		seedView(store, true);
+		store.getState().advanceFollow('g', 9_000);
+		const v = store.getState().views.g!;
+		expect(v.end).toBe(9_000);
+		expect(v.end - v.start).toBe(4_000);
+	});
+
+	test('leaves a window alone when the group is not following', () => {
+		const store = makeStore();
+		seedView(store, false);
+		store.getState().advanceFollow('g', 9_000);
+		expect(store.getState().views.g).toMatchObject({ start: 1_000, end: 5_000 });
+	});
+
+	test('ignores a group with no view yet', () => {
+		const store = makeStore();
+		store.getState().advanceFollow('nope', 9_000);
+		expect(store.getState().views.nope).toBeUndefined();
+	});
+
+	test('survives a reload per group', () => {
+		seedView(makeStore(), true);
+		const reloaded = makeStore();
+		reloaded.getState().setView('g', { start: 0, end: 1 });
+		reloaded.getState().setView('other', { start: 0, end: 1 });
+		expect(reloaded.getState().views.g?.follow).toBe(true);
+		expect(reloaded.getState().views.other?.follow).toBe(false);
+	});
+
+	test('forgets a group once follow is turned off', () => {
+		const store = makeStore();
+		seedView(store, true);
+		store.getState().setView('g', { follow: false });
+		const fresh = makeStore();
+		fresh.getState().setView('g', { start: 0, end: 1 });
+		expect(fresh.getState().views.g?.follow).toBe(false);
+	});
+});

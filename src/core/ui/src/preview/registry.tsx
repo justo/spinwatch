@@ -122,7 +122,10 @@ function DriveTimelinePanelPreview() {
 		useStore.setState(s => ({
 			history: { ...s.history, [DTP_SERIAL]: { segments: DTP_SEGMENTS, wakeEvents: DTP_WAKES } },
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
-			views: { ...s.views, [DTP_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null } },
+			views: {
+				...s.views,
+				[DTP_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null, follow: false },
+			},
 		}));
 	}, []);
 	return (
@@ -210,7 +213,13 @@ function DriveTimelineGroupPreview() {
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY, pool2: DTP_ACTIVITY_B },
 			views: {
 				...s.views,
-				[DTP_COMPARE_GROUP]: { ...DTP_COMPARE_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null },
+				[DTP_COMPARE_GROUP]: {
+					...DTP_COMPARE_WINDOW,
+					preset: '24h',
+					hoverTime: null,
+					hoverOrigin: null,
+					follow: false,
+				},
 			},
 		}));
 	}, []);
@@ -266,7 +275,7 @@ function DriveTimelineStressPreview() {
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY, pool2: DTP_ACTIVITY_B },
 			views: {
 				...s.views,
-				[DTP_STRESS_GROUP]: { ...DTP_COMPARE_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null },
+				[DTP_STRESS_GROUP]: { ...DTP_COMPARE_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null, follow: false },
 			},
 		}));
 	}, []);
@@ -388,7 +397,10 @@ function DriveTimelineDensePreview() {
 		useStore.setState(s => ({
 			history: { ...s.history, [DENSE_SERIAL]: { segments: DTP_DENSE_SEGMENTS, wakeEvents: [] } },
 			activityByPool: { ...s.activityByPool, [DENSE_POOL]: DTP_DENSE_ACTIVITY },
-			views: { ...s.views, [DTP_DENSE_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null } },
+			views: {
+				...s.views,
+				[DTP_DENSE_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null, follow: false },
+			},
 		}));
 	}, []);
 	return (
@@ -455,7 +467,10 @@ function PoolTimelinePanelPreview({ open }: { open: boolean }) {
 				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B, wakeEvents: DTP_WAKES_B },
 			},
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
-			views: { ...s.views, [POOL_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null } },
+			views: {
+				...s.views,
+				[POOL_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null, follow: false },
+			},
 		}));
 	}, []);
 	return (
@@ -503,7 +518,10 @@ function VdevStatePreview() {
 				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B, wakeEvents: DTP_WAKES_B },
 			},
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
-			views: { ...s.views, [VDEV_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null } },
+			views: {
+				...s.views,
+				[VDEV_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null, follow: false },
+			},
 		}));
 	}, []);
 	return (
@@ -552,7 +570,10 @@ function VdevPoolPreview() {
 				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B, wakeEvents: DTP_WAKES_B },
 			},
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
-			views: { ...s.views, [VDEV_POOL_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null } },
+			views: {
+				...s.views,
+				[VDEV_POOL_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null, follow: false },
+			},
 		}));
 	}, []);
 	return (
@@ -607,7 +628,10 @@ function MaintenanceTrackPreview() {
 		useStore.setState(s => ({
 			history: { ...s.history, [DTP_SERIAL]: { segments: DTP_SEGMENTS, wakeEvents: DTP_WAKES } },
 			activityByPool: { ...s.activityByPool, tank: MAINT_BARS },
-			views: { ...s.views, [MAINT_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null } },
+			views: {
+				...s.views,
+				[MAINT_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null, follow: false },
+			},
 		}));
 	}, []);
 	return (
@@ -642,7 +666,9 @@ function MaintenancePanelPreview() {
 		return () => useStore.getState().closeIdentity();
 	}, []);
 	return (
-		<div style={{ width: 880, minHeight: 420, position: 'relative' }}>
+		// The transform makes this box the drawer's containing block. Without it the
+		// fixed drawer covers the right of every card and swallows e2e pointer input.
+		<div style={{ width: 880, minHeight: 420, position: 'relative', transform: 'translateZ(0)', overflow: 'hidden' }}>
 			<IdentityPanel />
 		</div>
 	);
