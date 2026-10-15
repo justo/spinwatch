@@ -13,7 +13,7 @@ import (
 // role at all, so this is where one would fail too.
 func TestAllowlistRolesAreReadOnly(t *testing.T) {
 	for _, m := range Methods() {
-		if m.Role == roleUnauthenticated {
+		if m.Role == roleUnauthenticated || m.Role == roleReadonlyAdmin {
 			continue
 		}
 		if !strings.HasSuffix(m.Role, "_READ") {

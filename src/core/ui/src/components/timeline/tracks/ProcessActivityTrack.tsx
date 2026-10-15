@@ -22,6 +22,7 @@ import { useProcessHover } from '../ProcessHoverContext';
 import { useTimeFormat } from '../../../hooks/useTimeFormat';
 import { useStore, selectSelectedIdentityId } from '../../../store';
 import { identityFromDatum } from '../lib/processSelection';
+import { ClockIcon } from '../../ui/ClockIcon';
 import type { TrackRenderProps } from './TrackDefinition';
 
 export const PROCESS_LANE_H = 13;
@@ -30,6 +31,8 @@ export const PROCESS_LANE_GAP = 2;
 // Tooltip geometry, needed up front to keep it inside the viewport on a phone.
 const TIP_W = 220;
 const TIP_MARGIN = 8;
+// Below this width a scheduled bar has no room for its clock glyph.
+const CLOCK_MIN_W = 14;
 // Below this width a cluster has no room for its count, so the striped fill alone
 // carries the "several sessions" reading.
 const COUNT_LABEL_MIN_W = 26;
@@ -154,6 +157,7 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 				const label = maint ? maintenanceLabel(first.operation) : null;
 				const barIdentity = maint ? null : identityFromDatum(cluster ? bar.items : bar.items[0]);
 				const selected = selectedIdentity !== null && barIdentity === selectedIdentity;
+				const scheduled = barScheduled(bar);
 				return (
 					<div
 						key={bar.key}
@@ -162,8 +166,10 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 						data-maintenance={maint ? (first as { operation: string }).operation : undefined}
 						data-cluster={cluster ? bar.items.length : undefined}
 						data-woke={bar.woke ? '' : undefined}
+						data-scheduled={scheduled ? '' : undefined}
 						data-selected={selected ? '' : undefined}
 						title={
+							(scheduled && !cluster ? `Scheduled: ${scheduled.name} (${scheduled.schedule}) · ` : '') +
 							(maint
 								? `ZFS ${label}`
 								: cluster
@@ -197,17 +203,23 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 							// rarer fact for the commoner one. The wake is not dropped — it
 							// moves to the rim, which is orange for any woken bar whatever
 							// filled it, and to the tooltip's WOKE DISK header.
-							backgroundColor: maint
+							// Scheduled violet (#236) wins over both, for the reason green does:
+							// the wake is still said on the rim and in the tooltip.
+							backgroundColor: scheduled
 								? bar.open
-									? 'var(--ok)'
-									: 'var(--ok-2)'
-								: bar.woke
+									? 'var(--tier-scheduled)'
+									: 'var(--tier-scheduled-dim)'
+								: maint
 									? bar.open
-										? 'var(--tier-wake)'
-										: 'var(--tier-wake-dim)'
-									: bar.open
-										? 'var(--accent)'
-										: 'var(--accent-dim)',
+										? 'var(--ok)'
+										: 'var(--ok-2)'
+									: bar.woke
+										? bar.open
+											? 'var(--tier-wake)'
+											: 'var(--tier-wake-dim)'
+										: bar.open
+											? 'var(--accent)'
+											: 'var(--accent-dim)',
 							backgroundImage: cluster ? SHADE_HATCH : undefined,
 							// A hairline rim, one step brighter than the fill: enough to give a
 							// pill an edge against the panel ink and to keep two bars a couple of
@@ -227,9 +239,11 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 									? bar.open
 										? 'var(--tier-wake-bright)'
 										: 'var(--tier-wake)'
-									: bar.open
-										? 'var(--accent-bright)'
-										: 'var(--accent)',
+									: scheduled
+										? 'var(--tier-scheduled-bright)'
+										: bar.open
+											? 'var(--accent-bright)'
+											: 'var(--accent)',
 							// A halo, so a 2px-wide bar is still findable once selected — at
 							// that size a rim colour alone is a single pixel nobody will spot.
 							boxShadow: selected ? '0 0 0 1.5px var(--fg-0)' : undefined,
@@ -238,6 +252,22 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 							overflow: 'hidden',
 						}}
 					>
+						{scheduled && !cluster && bar.w >= CLOCK_MIN_W && (
+							<span
+								style={{
+									position: 'absolute',
+									left: 2,
+									top: 0,
+									bottom: 0,
+									display: 'flex',
+									alignItems: 'center',
+									color: 'var(--ink-0)',
+									pointerEvents: 'none',
+								}}
+							>
+								<ClockIcon size={9} />
+							</span>
+						)}
 						{cluster && bar.w >= COUNT_LABEL_MIN_W && (
 							<span
 								style={{
@@ -265,6 +295,13 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 	);
 }
 
+// A cluster is scheduled only when every session in it is; one unscheduled run
+// folded in would otherwise be painted as something it was not.
+function barScheduled(bar: ProcessBar) {
+	const first = bar.items[0]?.scheduled ?? null;
+	return first && bar.items.every(item => item.scheduled) ? first : null;
+}
+
 // The bar-anchored readout. A single session shows what it was; a cluster shows how
 // many and which processes dominated it — the detail a merged bar gives up has to
 // come back somewhere.
@@ -276,6 +313,7 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 	const single = cluster ? null : bar.items[0];
 	const singleMaint = single && isMaintenanceBar(single) ? single : null;
 	const singleProc = single && !isMaintenanceBar(single) ? (single as TimelineProcessEvent) : null;
+	const scheduled = single?.scheduled ?? null;
 
 	return (
 		<div
@@ -291,7 +329,7 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 				background: 'var(--ink-1)',
 				// The frame picks up the bar's own colour, so a tooltip opened over a
 				// crowded track is traceable back to the pill it belongs to.
-				border: `1px solid ${bar.woke ? 'var(--tier-wake)' : 'var(--accent)'}`,
+				border: `1px solid ${bar.woke ? 'var(--tier-wake)' : scheduled ? 'var(--tier-scheduled)' : 'var(--accent)'}`,
 				borderRadius: 'var(--r-sm, 3px)',
 				padding: '7px 9px',
 				fontFamily: 'var(--font-mono)',
@@ -333,12 +371,29 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 				</>
 			) : (
 				<>
-					<div style={{ color: singleMaint ? 'var(--ok)' : 'var(--accent)', fontWeight: 600 }}>
-						{singleMaint ? `ZFS ${maintenanceLabel(singleMaint.operation)}` : singleProc?.process}
-						{singleProc?.rawProcess && (
-							<span style={{ color: 'var(--fg-3)', fontWeight: 400 }}> ({singleProc.rawProcess})</span>
-						)}
+					<div
+						style={{
+							color: scheduled ? 'var(--tier-scheduled)' : singleMaint ? 'var(--ok)' : 'var(--accent)',
+							fontWeight: 600,
+							display: 'flex',
+							alignItems: 'center',
+							gap: 5,
+						}}
+					>
+						{scheduled && <ClockIcon size={10} title="Scheduled task" />}
+						<span>
+							{singleMaint ? `ZFS ${maintenanceLabel(singleMaint.operation)}` : singleProc?.process}
+							{singleProc?.rawProcess && (
+								<span style={{ color: 'var(--fg-3)', fontWeight: 400 }}> ({singleProc.rawProcess})</span>
+							)}
+						</span>
 					</div>
+					{scheduled && (
+						<div data-testid="scheduled-task" style={{ color: 'var(--fg-2)' }}>
+							<span style={{ color: 'var(--fg-1)' }}>{scheduled.name}</span>
+							<span style={{ color: 'var(--fg-3)' }}> · {scheduled.schedule}</span>
+						</div>
+					)}
 					{singleProc && containerIdentityLabel(singleProc) && (
 						<div style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--fg-2)' }}>
 							<ContainerIcon />

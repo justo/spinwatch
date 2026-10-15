@@ -133,6 +133,53 @@ describe('ProcessActivityTrack', () => {
 		});
 	});
 
+	describe('a session started by a scheduled task (#236)', () => {
+		const scheduled = {
+			kind: 'cloudsync',
+			taskId: 5,
+			name: 'Offsite nightly',
+			schedule: 'daily 02:30',
+			firedAt: 0,
+		};
+
+		it('paints it violet with a clock before the name', () => {
+			const { container } = renderTrack([ev(1, 0, 40, { process: 'rclone', scheduled })]);
+			const bar = container.querySelector<HTMLElement>('[data-testid="process-bar"]')!;
+			expect(bar.dataset.scheduled).toBe('');
+			expect(bar.style.backgroundColor).toBe('var(--tier-scheduled-dim)');
+			expect(bar.querySelector('[data-testid="clock-icon"]')).not.toBeNull();
+			expect(bar.title).toContain('Scheduled: Offsite nightly (daily 02:30)');
+		});
+
+		it('names the task and its schedule in the tooltip', () => {
+			const { container } = renderTrack([ev(1, 0, 40, { process: 'rclone', scheduled })]);
+			fireEvent.pointerEnter(container.querySelector('[data-testid="process-bar"]')!, { pointerType: 'mouse' });
+			const tip = screen.getByTestId('process-tooltip');
+			expect(tip.querySelector('[data-testid="clock-icon"]')).not.toBeNull();
+			expect(screen.getByTestId('scheduled-task')).toHaveTextContent('Offsite nightly · daily 02:30');
+		});
+
+		it('keeps the wake on the rim of a scheduled bar that spun the pool up', () => {
+			const { container } = renderTrack([ev(1, 0, 40, { scheduled, wokeDisk: true })]);
+			const bar = container.querySelector<HTMLElement>('[data-testid="process-bar"]')!;
+			expect(bar.style.backgroundColor).toBe('var(--tier-scheduled-dim)');
+			expect(bar.style.borderColor).toBe('var(--tier-wake)');
+		});
+
+		it('leaves a cluster with an unscheduled session in it on the accent ramp', () => {
+			const { container } = renderTrack([ev(1, 0, 4, { scheduled }), ev(2, 5, 9)]);
+			const bar = container.querySelector<HTMLElement>('[data-testid="process-bar"]')!;
+			expect(bar.dataset.scheduled).toBeUndefined();
+		});
+
+		it('leaves an unscheduled session exactly as it was', () => {
+			const { container } = renderTrack([ev(1, 0, 40)]);
+			const bar = container.querySelector<HTMLElement>('[data-testid="process-bar"]')!;
+			expect(bar.dataset.scheduled).toBeUndefined();
+			expect(bar.querySelector('[data-testid="clock-icon"]')).toBeNull();
+		});
+	});
+
 	it('opens a bar-anchored tooltip on hover and closes it on leave', () => {
 		const { container } = renderTrack([ev(1, 0, 40, { containerName: 'pool2-app' })]);
 		const bar = container.querySelector('[data-testid="process-bar"]')!;

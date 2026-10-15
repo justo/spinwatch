@@ -1,0 +1,18 @@
+[
+  {
+    "enabled": true,
+    "stderr": false,
+    "stdout": true,
+    "schedule": {
+      "minute": "43",
+      "hour": "22",
+      "dom": "*",
+      "month": "*",
+      "dow": "*"
+    },
+    "command": "dd if=/dev/urandom of=/mnt/pool2/cronprobe.bin bs=1M count=64 conv=fsync",
+    "description": "SpinWatch cron probe",
+    "user": "root",
+    "id": 1
+  }
+]
