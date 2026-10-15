@@ -274,6 +274,36 @@ smartctl -n standby -i /dev/sdX; echo "exit=$?"    # 2 means still in standby
 
 ---
 
+## 10. Scheduled-task matching — #323
+
+| | |
+|---|---|
+| Source | **The rig** — the lag is middleware's own cron latency, and the processes are whatever runs each task; no platter is involved |
+| Wakes drives | **No** on the rig. On the array a scheduled task *is* the wake, so only run it there deliberately |
+| Run as | root on the guest for setup; the `READONLY_ADMIN` key for the queries |
+
+```sh
+midclt call system.info | jq .timezone
+midclt call pool.scrub.query
+midclt call pool.snapshottask.query
+midclt call cloudsync.query
+midclt call cloud_backup.query
+midclt call rsynctask.query
+midclt call replication.query
+midclt call cronjob.query
+```
+
+Then schedule one task of each kind a few minutes out and, once each has fired,
+read back what SpinWatch recorded against it:
+
+```sh
+sqlite3 /data/spinwatch.db "SELECT pool, process_name, started_at FROM io_sessions ORDER BY started_at DESC LIMIT 20"
+sqlite3 /data/spinwatch.db "SELECT pool, kind, started_at FROM maintenance_spans ORDER BY started_at DESC LIMIT 5"
+```
+
+Settles `MATCH_LAG_SECONDS` (the largest delay seen, with margin) and the
+per-kind process list in `src/core/server/src/schedules/match.ts`.
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

@@ -169,3 +169,18 @@ func (s *Server) handleAttachments(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, sweep)
 }
+
+// Gated for the same reason as attachments: task names and cron commands are
+// the operator's own words.
+func (s *Server) handleSchedules(w http.ResponseWriter, r *http.Request) {
+	if s.schedulesFn == nil {
+		http.Error(w, "schedules unavailable", http.StatusNotFound)
+		return
+	}
+	registry, ok := s.schedulesFn()
+	if !ok {
+		http.Error(w, "schedules not read yet", http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, registry)
+}

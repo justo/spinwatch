@@ -15,6 +15,10 @@ const WAKE_SELECT = `
      WHERE wed.wake_event_id = we.id) AS disks_json,
     wa.process_name AS waker_process,
     wa.pid          AS waker_pid,
+    -- What the scheduled-task match reads (#236).
+    wa.raw_process_name AS waker_raw_process,
+    wa.dataset          AS waker_dataset,
+    wa.first_event_at   AS waker_first_event_at,
     wa.container_id, wa.container_name,
     -- Container context (#172), joined from the identity: a container name of
     -- ix-immich-pgvecto-1 says far less than "pgvecto, part of immich".

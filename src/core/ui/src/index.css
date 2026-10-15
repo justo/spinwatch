@@ -47,6 +47,11 @@
 	--tier-wake: #ff9d4d;
 	--tier-wake-dim: #c9762f; /* a closed session's fill */
 	--tier-wake-bright: #ffc08a; /* rim on a live one */
+	/* Scheduled violet — activity that started when a TrueNAS task was due
+	   (#236). Off both the cyan ramp and wake orange, which it can co-occur with. */
+	--tier-scheduled: #c792ff;
+	--tier-scheduled-dim: #8f5fd1;
+	--tier-scheduled-bright: #e2c6ff;
 	/* Diagonal no-data hatch. Deliberately an inline-SVG tile, NOT a
 	   repeating-linear-gradient: at hairline widths each engine's gradient
 	   rasterizer disagrees — Chrome smooths it, Firefox and Safari band and blur

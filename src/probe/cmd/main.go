@@ -19,6 +19,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/placement"
 	"github.com/justo/spinwatch/src/probe/internal/platform"
 	"github.com/justo/spinwatch/src/probe/internal/preflight"
+	"github.com/justo/spinwatch/src/probe/internal/schedules"
 	"github.com/justo/spinwatch/src/probe/internal/server"
 	"github.com/justo/spinwatch/src/probe/internal/smb"
 	"github.com/justo/spinwatch/src/probe/internal/txg"
@@ -129,6 +130,8 @@ func main() {
 		return out, nil
 	}, log)
 
+	registry := schedules.NewCollector(runner.MountTable, middleware.ScheduledTasks, log)
+
 	// The probe reads its own PID once so its journal reads never attribute a
 	// wake to itself.
 	selfPID := os.Getpid()
@@ -179,6 +182,7 @@ func main() {
 	})
 	srv.SetPlacement(placements.Facts)
 	srv.SetAttachments(attached.Facts)
+	srv.SetSchedules(registry.Registry)
 	srv.SetPlatform(middleware.Status, middleware.SetCredential, middleware.Validate)
 
 	// Never block on discovery before listening: a key installed from core's UI

@@ -16,6 +16,16 @@ export interface TimelineWakeEvent {
 	confidence: 'high' | 'medium' | 'low';
 }
 
+// The scheduled TrueNAS task an activity started on (#236): it began within a
+// few minutes of the task's cron firing. A match, not proof the task ran (#237).
+export interface ScheduledMatch {
+	kind: string; // scrub | snapshot | cloudsync | cloud_backup | rsync | replication | cron
+	taskId: number;
+	name: string;
+	schedule: string; // human phrase, e.g. "Sundays 00:00"
+	firedAt: number; // epoch ms
+}
+
 // A continuous IO-attribution session (#84) as a process-track bar. Pool-grained.
 export interface TimelineProcessEvent {
 	id: number;
@@ -52,6 +62,7 @@ export interface TimelineProcessEvent {
 	 * web build, and false is the honest answer when continuous attribution is off.
 	 */
 	wokeDisk?: boolean;
+	scheduled?: ScheduledMatch | null;
 }
 
 // What every bar on the process track has in common, whatever produced it.
@@ -64,6 +75,7 @@ export interface TimelineBarBase {
 	endedAt: number | null; // epoch ms; null = still running
 	open: boolean;
 	wokeDisk?: boolean;
+	scheduled?: ScheduledMatch | null;
 }
 
 // ZFS maintenance rendered as a bar. Deliberately NOT a TimelineProcessEvent

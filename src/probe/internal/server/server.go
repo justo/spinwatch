@@ -92,6 +92,7 @@ type Server struct {
 	placementFn   func() []placement.Fact
 	discoveryFn   func() DiscoveryStatus
 	attachmentsFn func() (attachments.Sweep, bool)
+	schedulesFn   func() (platform.TaskRegistry, bool)
 	platformFn    func() platform.Status
 	setCredential func(platform.Config) error
 	validateCred  func(context.Context, platform.Config) platform.Verdict
@@ -193,6 +194,12 @@ func (s *Server) SetAttachments(facts func() (attachments.Sweep, bool)) {
 	s.attachmentsFn = facts
 }
 
+// SetSchedules puts the task registry behind GET /platform/schedules (#236),
+// with the same 404/503 contract as SetAttachments.
+func (s *Server) SetSchedules(registry func() (platform.TaskRegistry, bool)) {
+	s.schedulesFn = registry
+}
+
 // SetPlatform attaches the middleware transport (#230). Optional: without one
 // the platform block is omitted entirely, which is not the same as a transport
 // reporting "disabled".
@@ -239,6 +246,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /sleep", s.gated(s.handleSleep))
 	mux.HandleFunc("POST /loglevel", s.handleLogLevel)
 	mux.HandleFunc("GET /platform/attachments", s.gated(s.handleAttachments))
+	mux.HandleFunc("GET /platform/schedules", s.gated(s.handleSchedules))
 	mux.HandleFunc("PUT /platform/credential", s.handlePlatformCredential)
 	mux.HandleFunc("POST /platform/credential/validate", s.handlePlatformValidate)
 	mux.HandleFunc("GET /health", s.handleHealth)

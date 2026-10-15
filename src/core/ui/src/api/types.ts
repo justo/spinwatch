@@ -58,6 +58,15 @@ export type WakeDisk = {
 	label: string | null;
 };
 
+// The scheduled TrueNAS task an activity started on (#236), as the API sends it.
+export type ScheduledMatchDTO = {
+	kind: string;
+	task_id: number;
+	name: string;
+	schedule: string;
+	fired_at: number;
+};
+
 // Wake event with the primary attribution inlined (highest-confidence waker).
 // One event represents a pool wake: the drives that spun up in the same poll
 // tick on that pool are its members in `disks` (one drive or many) (#23).
@@ -80,6 +89,7 @@ export type WakeEvent = {
 	// Identity behind the primary attribution (#171). Null on pre-identity wakes
 	// and on non-file causes, which capture no /proc facts to normalise.
 	identity_id: number | null;
+	scheduled?: ScheduledMatchDTO | null;
 };
 
 export type WakeAttribution = {
@@ -106,6 +116,7 @@ export type WakeAttribution = {
 	score: number | null;
 	is_primary?: boolean;
 	identity_id: number | null;
+	scheduled?: ScheduledMatchDTO | null;
 };
 
 // A continuous IO attribution session (#84): a ranged interval of activity by
@@ -122,6 +133,7 @@ export type MaintenanceSpanDTO = {
 	ended_at: number | null;
 	/** 1 when this run is what spun the pool up — same meaning as on a session. */
 	woke_disk: number;
+	scheduled?: ScheduledMatchDTO | null;
 };
 
 export type ActivitySession = {
@@ -145,6 +157,7 @@ export type ActivitySession = {
 	// Joined from the session's attribution identity (#78). `process_name` is the
 	// enriched display name; `raw_process` is the comm as captured.
 	raw_process: string | null;
+	scheduled?: ScheduledMatchDTO | null;
 	known_cause: string | null;
 	// Key for the identity detail panel (#171); null on pre-identity sessions.
 	identity_id: number | null;

@@ -3,6 +3,7 @@ import type { Database } from 'bun:sqlite';
 import { queryMemberships, getSessions, queryIoSessions } from '../../db/queries/timeline';
 import { queryMaintenanceSpans } from '../../poller/maintenance';
 import { withRange, type RangeVars } from '../middleware/range';
+import { annotateMaintenance, annotateSessions } from '../../schedules/annotate';
 
 // Timeline tracks. All four take the same [from, to] window supplied by
 // withRange, defaulting to the last 24h.
@@ -39,7 +40,7 @@ export function timelineRoutes(db: Database) {
 	app.get('/zfs/maintenance', c => {
 		const { from, to } = c.get('range');
 		const pool = c.req.query('pool') ?? null;
-		return c.json(queryMaintenanceSpans(db, { pool, from, to }));
+		return c.json(annotateMaintenance(db, queryMaintenanceSpans(db, { pool, from, to })));
 	});
 
 	// Continuous IO attribution sessions (#84): ranged intervals of activity by
@@ -48,7 +49,7 @@ export function timelineRoutes(db: Database) {
 	app.get('/activity', c => {
 		const { from, to } = c.get('range');
 		const pool = c.req.query('pool') ?? null;
-		return c.json(queryIoSessions(db, { pool, from, to }));
+		return c.json(annotateSessions(db, queryIoSessions(db, { pool, from, to })));
 	});
 
 	return app;

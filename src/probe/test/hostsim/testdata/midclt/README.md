@@ -10,6 +10,10 @@ absent field is what these pin, never a value.
 |---|---|---|
 | `auth-me.json` | `auth.me` | `privilege.roles` really is ejson-wrapped as `{"$set": [...]}` — the one part of this shape already known to have been wrong |
 | `systemdataset-config.json` | `systemdataset.config` | the four field names, and `pool_set` true when a pool was chosen |
+| `pool-scrub-query.json` | `pool.scrub.query` | `pool_name` beside the numeric `pool`; `schedule` is a plain cron object (`dow` "7" = Sunday) (#236) |
+| `pool-snapshottask-query.json` | `pool.snapshottask.query` | `dataset`, and `begin`/`end` on the schedule (#236) |
+| `replication-query.json` | `replication.query` | an automatic replication carries `schedule: null` and fires with `periodic_snapshot_tasks[].schedule` (#236) |
+| `cronjob-query.json` | `cronjob.query` | the literal `command` and the cron `schedule` (#236) |
 | `disk-query-pools.json` | `disk.query [] {"extra": {"pools": true}}` | `devname` is a bare kernel name; `pool` is set only with the extra; non-members (free disks, a phantom `fd0`) are in the result; the boot pool member carries a pool and no `zfs_guid` |
 
 `auth.me` here is the root session `midclt` uses, not the probe's

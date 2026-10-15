@@ -27,6 +27,32 @@ export const migrations: Migration[] = [
 			db.exec(schema);
 		},
 	},
+	{
+		id: 2,
+		name: 'scheduled task registry (#236)',
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS scheduled_tasks (
+          id             INTEGER PRIMARY KEY,
+          kind           TEXT    NOT NULL,
+          task_id        INTEGER NOT NULL,
+          name           TEXT    NOT NULL DEFAULT '',
+          pool           TEXT    NOT NULL DEFAULT '',
+          datasets       TEXT    NOT NULL DEFAULT '[]',
+          command        TEXT    NOT NULL DEFAULT '',
+          threshold_days INTEGER,
+          schedule       TEXT    NOT NULL,
+          timezone       TEXT    NOT NULL,
+          fingerprint    TEXT    NOT NULL,
+          first_seen_at  INTEGER NOT NULL,
+          last_seen_at   INTEGER NOT NULL,
+          retired_at     INTEGER
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_scheduled_tasks_open
+          ON scheduled_tasks(kind, task_id, fingerprint) WHERE retired_at IS NULL;
+      `);
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

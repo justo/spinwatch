@@ -1,0 +1,26 @@
+[
+  {
+    "dataset": "pool1/foobar",
+    "recursive": false,
+    "lifetime_value": 2,
+    "lifetime_unit": "WEEK",
+    "enabled": true,
+    "exclude": [],
+    "naming_schema": "auto-%Y%m%d-%H%M",
+    "allow_empty": true,
+    "schedule": {
+      "minute": "45",
+      "hour": "22",
+      "dom": "*",
+      "month": "*",
+      "dow": "*",
+      "begin": "00:00",
+      "end": "23:59"
+    },
+    "id": 1,
+    "state": {
+      "state": "PENDING"
+    },
+    "vmware_sync": false
+  }
+]
