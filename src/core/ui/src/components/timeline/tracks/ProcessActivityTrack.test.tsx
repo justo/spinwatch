@@ -169,20 +169,6 @@ describe('ProcessActivityTrack', () => {
 			expect(bar.dataset.scheduled).toBeUndefined();
 		});
 
-		it('says who started the job behind it (#237)', () => {
-			const job = {
-				method: 'cronjob.run',
-				description: '',
-				initiator: 'middleware' as const,
-				user: null,
-				startedAt: 0,
-				finishedAt: 10,
-			};
-			const { container } = renderTrack([ev(1, 0, 40, { scheduled, job })]);
-			fireEvent.pointerEnter(container.querySelector('[data-testid="process-bar"]')!, { pointerType: 'mouse' });
-			expect(screen.getByTestId('job-initiator')).toHaveTextContent('Run by TrueNAS on its schedule');
-		});
-
 		it('leaves an unscheduled session exactly as it was', () => {
 			const { container } = renderTrack([ev(1, 0, 40)]);
 			const bar = container.querySelector<HTMLElement>('[data-testid="process-bar"]')!;

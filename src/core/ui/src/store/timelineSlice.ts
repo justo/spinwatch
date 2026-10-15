@@ -5,7 +5,6 @@ import {
 	type Coverage,
 	type DiskState,
 	type MaintenanceSpanDTO,
-	type JobMatchDTO,
 	type ScheduledMatchDTO,
 	type WakeEvent,
 } from '../api';
@@ -17,7 +16,6 @@ import type {
 	TimelineBar,
 	TimelineMaintenanceEvent,
 	ScheduledMatch,
-	JobMatch,
 } from '@spinwatch/shared';
 import { appendLiveSegment, buildSegments, rawToTimelineState } from '../components/timeline/lib/segments';
 import type { TimeWindow } from '../components/timeline/lib/timeWindow';
@@ -126,18 +124,6 @@ export function toScheduledMatch(m: ScheduledMatchDTO | null | undefined): Sched
 	return { kind: m.kind, taskId: m.task_id, name: m.name, schedule: m.schedule, firedAt: m.fired_at * 1000 };
 }
 
-export function toJobMatch(j: JobMatchDTO | null | undefined): JobMatch | null {
-	if (!j) return null;
-	return {
-		method: j.method,
-		description: j.description,
-		initiator: j.initiator,
-		user: j.user,
-		startedAt: j.started_at * 1000,
-		finishedAt: j.finished_at === null ? null : j.finished_at * 1000,
-	};
-}
-
 // Continuous IO session (#84) → timeline-facing process bar (epoch ms).
 // A maintenance span as a track bar (#210). Seconds → ms, and `open` is derived
 // from a null end exactly as it is for a live IO session, so both kinds of bar
@@ -153,7 +139,6 @@ function toTimelineMaintenanceEvent(m: MaintenanceSpanDTO): TimelineMaintenanceE
 		open: m.ended_at === null,
 		wokeDisk: m.woke_disk === 1,
 		scheduled: toScheduledMatch(m.scheduled),
-		job: toJobMatch(m.job),
 	};
 }
 
@@ -181,7 +166,6 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 		open: s.open === 1,
 		wokeDisk: s.woke_disk === 1,
 		scheduled: toScheduledMatch(s.scheduled),
-		job: toJobMatch(s.job),
 	};
 }
 

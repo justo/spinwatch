@@ -3,8 +3,6 @@ import type { Database } from 'bun:sqlite';
 // Middleware jobs that can touch a pool, as the probe's GET /platform/jobs
 // reports them (#237). See the row in src/core/server/CLAUDE.md.
 
-export type JobInitiator = { type: string; username: string | null };
-
 export type MiddlewareJob = {
 	jobId: number;
 	method: string;
@@ -15,7 +13,8 @@ export type MiddlewareJob = {
 	state: string;
 	startedAt: number; // epoch seconds
 	finishedAt: number | null;
-	initiator: JobInitiator | null;
+	// The credential type middleware recorded; null means middleware started it.
+	initiator: string | null;
 };
 
 const seconds = (v: unknown): number | null => {
@@ -37,6 +36,7 @@ export function readJobs(raw: unknown): MiddlewareJob[] {
 			return [];
 		}
 		const who = j.initiator && typeof j.initiator === 'object' ? (j.initiator as Record<string, unknown>) : null;
+		const initiator = who && typeof who.type === 'string' && who.type !== '' ? who.type : null;
 		return [
 			{
 				jobId: j.id,
@@ -48,10 +48,7 @@ export function readJobs(raw: unknown): MiddlewareJob[] {
 				state: typeof j.state === 'string' ? j.state : '',
 				startedAt,
 				finishedAt: seconds(j.finished_at),
-				initiator:
-					who && typeof who.type === 'string' && who.type !== ''
-						? { type: who.type, username: typeof who.username === 'string' && who.username ? who.username : null }
-						: null,
+				initiator,
 			},
 		];
 	});
@@ -64,14 +61,13 @@ export function upsertJobs(db: Database, jobs: MiddlewareJob[]): void {
 	if (jobs.length === 0) return;
 	const upsert = db.prepare(
 		`INSERT INTO middleware_jobs
-         (job_id, method, kind, pool, task_id, description, state, started_at, finished_at, initiator_type, initiator_user)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         (job_id, method, kind, pool, task_id, description, state, started_at, finished_at, initiator_type)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(job_id, started_at) DO UPDATE SET
          description    = CASE WHEN excluded.description != '' THEN excluded.description ELSE description END,
          state          = excluded.state,
          finished_at    = COALESCE(excluded.finished_at, finished_at),
-         initiator_type = COALESCE(initiator_type, excluded.initiator_type),
-         initiator_user = CASE WHEN initiator_type IS NULL THEN excluded.initiator_user ELSE initiator_user END`,
+         initiator_type = COALESCE(initiator_type, excluded.initiator_type)`,
 	);
 	db.transaction(() => {
 		for (const j of jobs) {
@@ -85,8 +81,7 @@ export function upsertJobs(db: Database, jobs: MiddlewareJob[]): void {
 				j.state,
 				j.startedAt,
 				j.finishedAt,
-				j.initiator?.type ?? null,
-				j.initiator?.username ?? null,
+				j.initiator,
 			);
 		}
 	})();
@@ -110,7 +105,6 @@ type Row = {
 	started_at: number;
 	finished_at: number | null;
 	initiator_type: string | null;
-	initiator_user: string | null;
 };
 
 // Jobs that could have been running at any point in [from, to].
@@ -118,7 +112,7 @@ export function loadJobs(db: Database, from: number, to: number): MiddlewareJob[
 	const rows = db
 		.prepare(
 			`SELECT job_id, method, kind, pool, task_id, description, state, started_at, finished_at,
-              initiator_type, initiator_user
+              initiator_type
          FROM middleware_jobs
         WHERE started_at <= ? AND (finished_at IS NULL OR finished_at >= ?)
         ORDER BY started_at ASC`,
@@ -134,6 +128,6 @@ export function loadJobs(db: Database, from: number, to: number): MiddlewareJob[
 		state: r.state,
 		startedAt: r.started_at,
 		finishedAt: r.finished_at,
-		initiator: r.initiator_type ? { type: r.initiator_type, username: r.initiator_user } : null,
+		initiator: r.initiator_type,
 	}));
 }

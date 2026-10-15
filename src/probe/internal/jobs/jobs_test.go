@@ -46,7 +46,7 @@ func TestApply_CapturedJobs(t *testing.T) {
 		t.Errorf("scheduled scrub = %+v, want pool1 and no initiator", j)
 	}
 	if j := byID[98]; j.Kind != "cron" || j.TaskID == nil || *j.TaskID != 2 ||
-		j.Initiator == nil || j.Initiator.Type != "LOGIN_PASSWORD" || j.Initiator.Username != "truenas_admin" {
+		j.Initiator == nil || j.Initiator.Type != "LOGIN_PASSWORD" {
 		t.Errorf("run-now cron job = %+v, want task 2 started by a password login", j)
 	}
 	if j := byID[105]; j.Initiator != nil || j.FinishedAt == nil {

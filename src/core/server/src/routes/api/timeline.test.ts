@@ -45,7 +45,7 @@ describe('GET /zfs/maintenance', () => {
 		expect(body[0]!.scheduled).toMatchObject({ name: 'Scrub of pool2', schedule: 'daily 22:13, threshold 35 days' });
 	});
 
-	test('a scrub someone started at the scheduled minute names them and is not scheduled (#237)', async () => {
+	test('a scrub someone started at the scheduled minute is not scheduled (#237)', async () => {
 		const a = app();
 		const schedule = { minute: '13', hour: '22', dom: '*', month: '*', dow: '*' };
 		reconcileScheduledTasks(
@@ -68,15 +68,15 @@ describe('GET /zfs/maintenance', () => {
 						pool: 'pool2',
 						state: 'RUNNING',
 						started_at: new Date((T - 5) * 1000).toISOString(),
-						initiator: { type: 'LOGIN_PASSWORD', username: 'admin' },
+						initiator: { type: 'LOGIN_PASSWORD' },
 					},
 				],
 			}),
 		);
 		const res = await get(a, `/zfs/maintenance?pool=pool2&from=${T - 100}&to=${T + 100}`);
-		const body = (await res.json()) as { scheduled: unknown; job: { initiator: string; user: string } | null }[];
-		expect(body[0]!.job).toMatchObject({ initiator: 'user', user: 'admin' });
+		const body = (await res.json()) as { scheduled: unknown; job?: unknown }[];
 		expect(body[0]!.scheduled).toBeNull();
+		expect(body[0]!.job).toBeUndefined();
 	});
 
 	test('an unscheduled span carries scheduled: null', async () => {

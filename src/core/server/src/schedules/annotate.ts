@@ -2,15 +2,12 @@ import type { Database } from 'bun:sqlite';
 import { loadScheduledTasks } from '../db/queries/scheduledTasks';
 import { loadJobs } from '../db/queries/middlewareJobs';
 import { ScheduleMatcher, type Activity, type ScheduledMatchDTO } from './match';
-import { JobMatcher, type JobMatchDTO } from './jobs';
+import { JobMatcher } from './jobs';
 
 // Read-time, not stored on the activity rows: the registry and the job feed both
 // arrive after the activity they name, and a match stays derivable at any time.
 
-type Scheduled<T> = T & { scheduled: ScheduledMatchDTO | null; job: JobMatchDTO | null };
-
-// A job someone started is not the schedule, even at the scheduled minute.
-const STARTED_BY_HAND = new Set(['shell', 'user', 'api']);
+type Scheduled<T> = T & { scheduled: ScheduledMatchDTO | null };
 
 function annotate<T>(db: Database, rows: T[], toActivity: (row: T) => Activity | null): Scheduled<T>[] {
 	const activities = rows.map(toActivity);
@@ -21,16 +18,16 @@ function annotate<T>(db: Database, rows: T[], toActivity: (row: T) => Activity |
 		if (a.startedAt < earliest) earliest = a.startedAt;
 		if (a.startedAt > latest) latest = a.startedAt;
 	}
-	if (earliest === Infinity) return rows.map(row => ({ ...row, scheduled: null, job: null }));
+	if (earliest === Infinity) return rows.map(row => ({ ...row, scheduled: null }));
 	const tasks = loadScheduledTasks(db, earliest);
 	const schedules = new ScheduleMatcher(tasks);
 	const jobs = new JobMatcher(loadJobs(db, earliest - 3600, latest), tasks, Math.floor(Date.now() / 1000));
 	return rows.map((row, i) => {
 		const activity = activities[i];
-		if (!activity) return { ...row, scheduled: null, job: null };
-		const job = jobs.empty ? null : jobs.match(activity);
-		const scheduled = schedules.empty || (job && STARTED_BY_HAND.has(job.initiator)) ? null : schedules.match(activity);
-		return { ...row, scheduled, job };
+		if (!activity || schedules.empty) return { ...row, scheduled: null };
+		// A run a caller started is not the schedule, even at the scheduled minute.
+		if (!jobs.empty && jobs.startedByCaller(activity)) return { ...row, scheduled: null };
+		return { ...row, scheduled: schedules.match(activity) };
 	});
 }
 

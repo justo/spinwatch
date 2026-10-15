@@ -69,8 +69,7 @@ export const migrations: Migration[] = [
           state          TEXT    NOT NULL,
           started_at     INTEGER NOT NULL,
           finished_at    INTEGER,
-          initiator_type TEXT,
-          initiator_user TEXT
+          initiator_type TEXT
         );
         CREATE UNIQUE INDEX IF NOT EXISTS idx_middleware_jobs_identity
           ON middleware_jobs(job_id, started_at);

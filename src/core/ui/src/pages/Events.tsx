@@ -1,8 +1,7 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { api } from '../api';
-import type { WakeEvent, WakeAttribution, AttributionSource, ScheduledMatchDTO, JobMatchDTO } from '../api';
-import { containerIdentityLabel, jobInitiatorLabel } from '@spinwatch/shared';
-import { toJobMatch } from '../store/timelineSlice';
+import type { WakeEvent, WakeAttribution, AttributionSource, ScheduledMatchDTO } from '../api';
+import { containerIdentityLabel } from '@spinwatch/shared';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { Link } from 'react-router';
 import { useStore } from '../store';
@@ -126,17 +125,6 @@ function ScheduledLine({ m }: { m: ScheduledMatchDTO | null | undefined }) {
 	);
 }
 
-// Who started the job behind this cause (#237).
-function JobLine({ j, scheduled }: { j: JobMatchDTO | null | undefined; scheduled: boolean }) {
-	const job = toJobMatch(j);
-	if (!job) return null;
-	return (
-		<div data-testid="job-line" style={{ color: 'var(--color-muted)', fontSize: 11 }}>
-			{jobInitiatorLabel(job, scheduled)}
-		</div>
-	);
-}
-
 function AttrRow({ a }: { a: WakeAttribution }) {
 	const conf = a.confidence ?? 'unknown';
 	return (
@@ -158,7 +146,6 @@ function AttrRow({ a }: { a: WakeAttribution }) {
 					</span>
 				)}
 				<ScheduledLine m={a.scheduled} />
-				<JobLine j={a.job} scheduled={!!a.scheduled} />
 				{a.dataset && <div style={{ color: 'var(--color-muted)', fontSize: 11 }}>{a.dataset}</div>}
 				{a.detail && (
 					<div className="sw-mono" style={{ color: 'var(--color-muted)', fontSize: 11, marginTop: 2 }}>
@@ -310,7 +297,6 @@ export default function Events() {
 													)}
 													{e.attribution_source && <SourceBadge source={e.attribution_source} />}
 													<ScheduledLine m={e.scheduled} />
-													<JobLine j={e.job} scheduled={!!e.scheduled} />
 												</td>
 												<td
 													className="sw-mono"

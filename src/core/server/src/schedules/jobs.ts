@@ -2,36 +2,13 @@ import type { MiddlewareJob } from '../db/queries/middlewareJobs';
 import type { StoredTask } from '../db/queries/scheduledTasks';
 import { kindFits, type Activity } from './match';
 
-// Links activity to the middleware job that ran it (#237). See the row in
-// src/core/server/CLAUDE.md.
+// Tells whether the job behind an activity was started by a caller rather than
+// by middleware's own scheduler (#237). See the row in src/core/server/CLAUDE.md.
 
 // A job is created a moment before its work starts, and the probe samples
 // maintenance on an interval, so the work can be seen a little either side.
 const START_SLACK_SECONDS = 10;
 const END_SLACK_SECONDS = 120;
-
-export type Initiator = 'middleware' | 'shell' | 'user' | 'api' | 'unknown';
-
-export type JobMatchDTO = {
-	method: string;
-	description: string;
-	state: string;
-	initiator: Initiator;
-	user: string | null;
-	started_at: number;
-	finished_at: number | null;
-};
-
-// Null credentials mean middleware started the job itself (a schedule firing);
-// UNIX_SOCKET is a midclt call on the NAS. Any other type that names a user is a
-// login, whatever middleware calls it, so an unseen type still reads correctly.
-export function classifyInitiator(job: MiddlewareJob): Initiator {
-	const who = job.initiator;
-	if (!who) return 'middleware';
-	if (who.type === 'UNIX_SOCKET') return 'shell';
-	if (who.type === 'API_KEY') return 'api';
-	return who.username ? 'user' : 'unknown';
-}
 
 function taskFor(job: MiddlewareJob, tasks: StoredTask[]): StoredTask | null {
 	if (job.kind === 'scrub') {
@@ -75,7 +52,7 @@ export class JobMatcher {
 
 	// The job that started closest before the activity, among those of the
 	// right kind whose run covers its start.
-	match(a: Activity): JobMatchDTO | null {
+	match(a: Activity): MiddlewareJob | null {
 		let best: MiddlewareJob | null = null;
 		for (const { job, task } of this.candidates) {
 			const end = (job.finishedAt ?? this.nowUnix) + END_SLACK_SECONDS;
@@ -83,15 +60,12 @@ export class JobMatcher {
 			if (!kindFits(task, a)) continue;
 			if (!best || job.startedAt > best.startedAt) best = job;
 		}
-		if (!best) return null;
-		return {
-			method: best.method,
-			description: best.description,
-			state: best.state,
-			initiator: classifyInitiator(best),
-			user: best.initiator?.username ?? null,
-			started_at: best.startedAt,
-			finished_at: best.finishedAt,
-		};
+		return best;
+	}
+
+	// Null credentials are middleware's scheduler; anything else is a caller —
+	// a login, an API key or a shell midclt — and so not the schedule.
+	startedByCaller(a: Activity): boolean {
+		return this.match(a)?.initiator != null;
 	}
 }

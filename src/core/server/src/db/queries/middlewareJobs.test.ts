@@ -14,7 +14,7 @@ const running = {
 			description: "Scrub of pool 'pool2'",
 			state: 'RUNNING',
 			started_at: '2026-10-15T04:29:01Z',
-			initiator: { type: 'UNIX_SOCKET', username: 'root' },
+			initiator: { type: 'UNIX_SOCKET' },
 		},
 	],
 };
@@ -27,7 +27,7 @@ describe('readJobs', () => {
 	test('reads the probe shape and drops what it cannot', () => {
 		const jobs = readJobs({ jobs: [...running.jobs, { id: 'x' }, { id: 3, method: 'cronjob.run', kind: 'cron' }] });
 		expect(jobs).toHaveLength(1);
-		expect(jobs[0]).toMatchObject({ jobId: 96, pool: 'pool2', startedAt: STARTED, initiator: { type: 'UNIX_SOCKET' } });
+		expect(jobs[0]).toMatchObject({ jobId: 96, pool: 'pool2', startedAt: STARTED, initiator: 'UNIX_SOCKET' });
 	});
 });
 
@@ -40,7 +40,7 @@ describe('upsertJobs', () => {
 		expect(job).toMatchObject({
 			state: 'SUCCESS',
 			finishedAt: STARTED + 16,
-			initiator: { type: 'UNIX_SOCKET', username: 'root' },
+			initiator: 'UNIX_SOCKET',
 		});
 	});
 

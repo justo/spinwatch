@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import {
 	containerIdentityLabel,
 	isMaintenanceBar,
-	jobInitiatorLabel,
 	maintenanceLabel,
 	type TimelineBar,
 	type TimelineProcessEvent,
@@ -318,7 +317,6 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 	const singleMaint = single && isMaintenanceBar(single) ? single : null;
 	const singleProc = single && !isMaintenanceBar(single) ? (single as TimelineProcessEvent) : null;
 	const scheduled = single?.scheduled ?? null;
-	const job = single?.job ?? null;
 
 	return (
 		<div
@@ -397,11 +395,6 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 						<div data-testid="scheduled-task" style={{ color: 'var(--fg-2)' }}>
 							<span style={{ color: 'var(--fg-1)' }}>{scheduled.name}</span>
 							<span style={{ color: 'var(--fg-3)' }}> · {scheduled.schedule}</span>
-						</div>
-					)}
-					{job && (
-						<div data-testid="job-initiator" style={{ color: 'var(--fg-2)' }}>
-							{jobInitiatorLabel(job, scheduled !== null)}
 						</div>
 					)}
 					{singleProc && containerIdentityLabel(singleProc) && (

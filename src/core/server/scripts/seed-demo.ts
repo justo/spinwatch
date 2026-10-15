@@ -693,7 +693,7 @@ upsertJobs(
 				state: 'SUCCESS',
 				started_at: iso(CLOUDSYNC_BY_HAND),
 				finished_at: iso(CLOUDSYNC_BY_HAND + 900),
-				initiator: { type: 'LOGIN_PASSWORD', username: 'admin' },
+				initiator: { type: 'LOGIN_PASSWORD' },
 			},
 		],
 	}),

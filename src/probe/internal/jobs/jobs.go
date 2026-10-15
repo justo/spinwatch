@@ -33,11 +33,11 @@ func MethodNames() []string {
 	return names
 }
 
-// Initiator is who middleware says started a job. Nil means middleware started
-// it itself, which for these methods is a schedule firing.
+// Initiator is the credential type middleware recorded for a job. Nil means
+// middleware started it itself, which for these methods is a schedule firing.
+// The username is deliberately not kept: nothing shows it (#237).
 type Initiator struct {
-	Type     string `json:"type"`
-	Username string `json:"username,omitempty"`
+	Type string `json:"type"`
 }
 
 // Job is deliberately narrow: no arguments, logs or progress text, which can
@@ -86,9 +86,6 @@ type record struct {
 	TimeFinish  json.RawMessage   `json:"time_finished"`
 	Credentials *struct {
 		Type string `json:"type"`
-		Data struct {
-			Username string `json:"username"`
-		} `json:"data"`
 	} `json:"credentials"`
 }
 
@@ -121,7 +118,7 @@ func (s *Store) Apply(raw json.RawMessage) {
 		incoming.FinishedAt = &finished
 	}
 	if r.Credentials != nil && r.Credentials.Type != "" {
-		incoming.Initiator = &Initiator{Type: r.Credentials.Type, Username: r.Credentials.Data.Username}
+		incoming.Initiator = &Initiator{Type: r.Credentials.Type}
 	}
 	target(&incoming, r.Arguments)
 

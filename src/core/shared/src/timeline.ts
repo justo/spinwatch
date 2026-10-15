@@ -26,35 +26,6 @@ export interface ScheduledMatch {
 	firedAt: number; // epoch ms
 }
 
-// The middleware job behind an activity, and who started it (#237).
-export type JobInitiator = 'middleware' | 'shell' | 'user' | 'api' | 'unknown';
-
-export interface JobMatch {
-	method: string;
-	description: string;
-	initiator: JobInitiator;
-	user: string | null;
-	startedAt: number; // epoch ms
-	finishedAt: number | null; // epoch ms
-}
-
-// How a job's initiator reads to a person. A null-credential job is middleware
-// acting on its own, which for these tasks is a schedule firing.
-export function jobInitiatorLabel(job: JobMatch, scheduled: boolean): string {
-	switch (job.initiator) {
-		case 'middleware':
-			return scheduled ? 'Run by TrueNAS on its schedule' : 'Run by TrueNAS';
-		case 'shell':
-			return job.user ? `Started from the NAS shell as ${job.user}` : 'Started from the NAS shell';
-		case 'user':
-			return `Started by ${job.user ?? 'a signed-in user'}`;
-		case 'api':
-			return `Started by ${job.user ? `${job.user}'s` : 'an'} API key`;
-		default:
-			return 'Started by an unrecognised caller';
-	}
-}
-
 // A continuous IO-attribution session (#84) as a process-track bar. Pool-grained.
 export interface TimelineProcessEvent {
 	id: number;
@@ -92,7 +63,6 @@ export interface TimelineProcessEvent {
 	 */
 	wokeDisk?: boolean;
 	scheduled?: ScheduledMatch | null;
-	job?: JobMatch | null;
 }
 
 // What every bar on the process track has in common, whatever produced it.
@@ -106,7 +76,6 @@ export interface TimelineBarBase {
 	open: boolean;
 	wokeDisk?: boolean;
 	scheduled?: ScheduledMatch | null;
-	job?: JobMatch | null;
 }
 
 // ZFS maintenance rendered as a bar. Deliberately NOT a TimelineProcessEvent
