@@ -1,0 +1,140 @@
+[
+  {
+    "id": 96,
+    "message_ids": [
+      "e77baf94-21c8-4439-9031-cc5f68948b0a"
+    ],
+    "method": "pool.scrub.scrub",
+    "arguments": [
+      "pool2"
+    ],
+    "transient": false,
+    "description": "Scrub of pool 'pool2'",
+    "abortable": false,
+    "logs_path": null,
+    "logs_excerpt": null,
+    "progress": {
+      "percent": 100,
+      "description": "Scrub finished",
+      "extra": null
+    },
+    "result": null,
+    "result_encoding_error": null,
+    "error": null,
+    "exception": null,
+    "exc_info": null,
+    "state": "SUCCESS",
+    "time_started": {
+      "$date": 1792038541000
+    },
+    "time_finished": {
+      "$date": 1792038557000
+    },
+    "credentials": null
+  },
+  {
+    "id": 98,
+    "message_ids": [],
+    "method": "cronjob.run",
+    "arguments": [
+      2
+    ],
+    "transient": false,
+    "description": null,
+    "abortable": false,
+    "logs_path": "/var/log/jobs/98.log",
+    "logs_excerpt": "4+0 records in\n4+0 records out\n4194304 bytes (4.2 MB, 4.0 MiB) copied, 0.0211938 s, 198 MB/s\nExecuted CronTask - dd if=/dev/urandom of=/mnt/pool2/jobprobe.bin bs=1M count=4 conv=fsync > /dev/null: 4+0 records in\n4+0 records out\n4194304 bytes (4.2 MB, 4.0 MiB) copied, 0.0211938 s, 198 MB/s\n",
+    "progress": {
+      "percent": 100,
+      "description": "Execution of Cron Task complete.",
+      "extra": null
+    },
+    "result": null,
+    "result_encoding_error": null,
+    "error": null,
+    "exception": null,
+    "exc_info": null,
+    "state": "SUCCESS",
+    "time_started": {
+      "$date": 1792038559000
+    },
+    "time_finished": {
+      "$date": 1792038559000
+    },
+    "credentials": {
+      "type": "LOGIN_PASSWORD",
+      "data": {
+        "username": "truenas_admin",
+        "login_id": null,
+        "login_at": {
+          "$date": 1792038559000
+        }
+      }
+    }
+  },
+  {
+    "id": 105,
+    "message_ids": [
+      "371757ac-6f71-4f0b-9eee-7c802414cb76"
+    ],
+    "method": "cronjob.run",
+    "arguments": [
+      2,
+      true
+    ],
+    "transient": false,
+    "description": null,
+    "abortable": false,
+    "logs_path": "/var/log/jobs/105.log",
+    "logs_excerpt": "4+0 records in\n4+0 records out\n4194304 bytes (4.2 MB, 4.0 MiB) copied, 0.0278946 s, 150 MB/s\nExecuted CronTask - dd if=/dev/urandom of=/mnt/pool2/jobprobe.bin bs=1M count=4 conv=fsync > /dev/null: 4+0 records in\n4+0 records out\n4194304 bytes (4.2 MB, 4.0 MiB) copied, 0.0278946 s, 150 MB/s\n",
+    "progress": {
+      "percent": 100,
+      "description": "Execution of Cron Task complete.",
+      "extra": null
+    },
+    "result": null,
+    "result_encoding_error": null,
+    "error": null,
+    "exception": null,
+    "exc_info": null,
+    "state": "SUCCESS",
+    "time_started": {
+      "$date": 1792038721000
+    },
+    "time_finished": {
+      "$date": 1792038721000
+    },
+    "credentials": null
+  },
+  {
+    "id": 108,
+    "message_ids": [],
+    "method": "pool.scrub.scrub",
+    "arguments": [
+      "pool1"
+    ],
+    "transient": false,
+    "description": "Scrub of pool 'pool1'",
+    "abortable": false,
+    "logs_path": null,
+    "logs_excerpt": null,
+    "progress": {
+      "percent": 100,
+      "description": "Scrub finished",
+      "extra": null
+    },
+    "result": null,
+    "result_encoding_error": null,
+    "error": null,
+    "exception": null,
+    "exc_info": null,
+    "state": "SUCCESS",
+    "time_started": {
+      "$date": 1792038721000
+    },
+    "time_finished": {
+      "$date": 1792038783000
+    },
+    "credentials": null
+  }
+]

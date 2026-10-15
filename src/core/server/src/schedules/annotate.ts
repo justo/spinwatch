@@ -1,21 +1,36 @@
 import type { Database } from 'bun:sqlite';
 import { loadScheduledTasks } from '../db/queries/scheduledTasks';
+import { loadJobs } from '../db/queries/middlewareJobs';
 import { ScheduleMatcher, type Activity, type ScheduledMatchDTO } from './match';
+import { JobMatcher, type JobMatchDTO } from './jobs';
 
-// Read-time, not stored on the activity rows: the registry arrives after the
-// activity it names, and a match stays derivable from the two at any time.
+// Read-time, not stored on the activity rows: the registry and the job feed both
+// arrive after the activity they name, and a match stays derivable at any time.
 
-type Scheduled<T> = T & { scheduled: ScheduledMatchDTO | null };
+type Scheduled<T> = T & { scheduled: ScheduledMatchDTO | null; job: JobMatchDTO | null };
+
+// A job someone started is not the schedule, even at the scheduled minute.
+const STARTED_BY_HAND = new Set(['shell', 'user', 'api']);
 
 function annotate<T>(db: Database, rows: T[], toActivity: (row: T) => Activity | null): Scheduled<T>[] {
 	const activities = rows.map(toActivity);
 	let earliest = Infinity;
-	for (const a of activities) if (a && a.startedAt < earliest) earliest = a.startedAt;
-	if (earliest === Infinity) return rows.map(row => ({ ...row, scheduled: null }));
-	const matcher = new ScheduleMatcher(loadScheduledTasks(db, earliest));
+	let latest = -Infinity;
+	for (const a of activities) {
+		if (!a) continue;
+		if (a.startedAt < earliest) earliest = a.startedAt;
+		if (a.startedAt > latest) latest = a.startedAt;
+	}
+	if (earliest === Infinity) return rows.map(row => ({ ...row, scheduled: null, job: null }));
+	const tasks = loadScheduledTasks(db, earliest);
+	const schedules = new ScheduleMatcher(tasks);
+	const jobs = new JobMatcher(loadJobs(db, earliest - 3600, latest), tasks, Math.floor(Date.now() / 1000));
 	return rows.map((row, i) => {
 		const activity = activities[i];
-		return { ...row, scheduled: activity && !matcher.empty ? matcher.match(activity) : null };
+		if (!activity) return { ...row, scheduled: null, job: null };
+		const job = jobs.empty ? null : jobs.match(activity);
+		const scheduled = schedules.empty || (job && STARTED_BY_HAND.has(job.initiator)) ? null : schedules.match(activity);
+		return { ...row, scheduled, job };
 	});
 }
 

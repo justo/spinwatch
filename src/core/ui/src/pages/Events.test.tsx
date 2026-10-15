@@ -143,6 +143,30 @@ describe('Events', () => {
 		expect(lines[0]).toHaveTextContent('Scrub of tank· Sundays 00:00');
 	});
 
+	test('a wake from a job someone started names them (#237)', async () => {
+		vi.spyOn(api, 'getEvents').mockResolvedValue([
+			event({
+				waker_process: 'ZFS scrub',
+				attribution_source: 'zfs',
+				identity_id: null,
+				job: {
+					method: 'pool.scrub.scrub',
+					description: "Scrub of pool 'tank'",
+					state: 'SUCCESS',
+					initiator: 'user',
+					user: 'admin',
+					started_at: 1_770_000_000,
+					finished_at: 1_770_000_600,
+				},
+			}),
+		]);
+		show();
+
+		await waitFor(() => expect(screen.getByText('ZFS scrub')).toBeInTheDocument());
+		expect(screen.getByTestId('job-line')).toHaveTextContent('Started by admin');
+		expect(screen.queryByTestId('scheduled-line')).not.toBeInTheDocument();
+	});
+
 	test('the enrichment hint stays a hint rather than growing', async () => {
 		// The miniature version of what the process page does properly (#171) — it
 		// points there instead of accumulating fields of its own.

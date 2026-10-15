@@ -14,6 +14,7 @@ absent field is what these pin, never a value.
 | `pool-snapshottask-query.json` | `pool.snapshottask.query` | `dataset`, and `begin`/`end` on the schedule (#236) |
 | `replication-query.json` | `replication.query` | an automatic replication carries `schedule: null` and fires with `periodic_snapshot_tasks[].schedule` (#236) |
 | `cronjob-query.json` | `cronjob.query` | the literal `command` and the cron `schedule` (#236) |
+| `core-get-jobs.json` | `core.get_jobs [["method","in",[...]]]` | a scheduled scrub is a `pool.scrub.scrub` job with `credentials: null` (cron's `pool.scrub.run` is not a job); a cron job's scheduled run is `cronjob.run [id, true]`, also `null`; a REST login's run carries `LOGIN_PASSWORD` and the username; a shell `midclt` job reads `null` here once its session closed, though the live event named `UNIX_SOCKET` root (#237) |
 | `disk-query-pools.json` | `disk.query [] {"extra": {"pools": true}}` | `devname` is a bare kernel name; `pool` is set only with the extra; non-members (free disks, a phantom `fd0`) are in the result; the boot pool member carries a pool and no `zfs_guid` |
 
 `auth.me` here is the root session `midclt` uses, not the probe's

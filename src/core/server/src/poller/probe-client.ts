@@ -381,6 +381,11 @@ export class ProbeClient {
 		return this.get<unknown>('/platform/schedules', undefined, signal);
 	}
 
+	// GET /platform/jobs (#237), validated by readJobs.
+	async middlewareJobs(sinceUnix: number, signal?: AbortSignal): Promise<unknown> {
+		return this.get<unknown>('/platform/jobs', new URLSearchParams({ since: String(sinceUnix) }), signal);
+	}
+
 	async metrics(signal?: AbortSignal): Promise<ProbeMetrics> {
 		return this.get<ProbeMetrics>('/metrics', undefined, signal);
 	}
