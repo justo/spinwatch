@@ -190,6 +190,7 @@ function PowerCrosshairHighlight({
 	return (
 		<div
 			data-testid="power-highlight"
+			data-emphasis={isCursorHere ? 'here' : isCursorInPanel ? 'panel' : 'secondary'}
 			style={{
 				position: 'absolute',
 				left,

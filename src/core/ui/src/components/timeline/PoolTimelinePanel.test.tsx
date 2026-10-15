@@ -23,7 +23,10 @@ function seed(serial: string, segments: TimelineSegment[]) {
 }
 
 describe('PoolTimelinePanel', () => {
-	beforeEach(() => useStore.setState({ history: {}, views: {}, activityByPool: {} }));
+	beforeEach(() => {
+		localStorage.clear();
+		useStore.setState({ history: {}, views: {}, activityByPool: {} });
+	});
 
 	const base = { group: 'g', now: NOW, activePreset: '24h' };
 
@@ -112,7 +115,7 @@ describe('PoolTimelinePanel', () => {
 		it('still keeps the shared window chrome and the time axis', () => {
 			const { container } = renderBucket();
 			expect(container.querySelector('[data-track-id="axis"]')).not.toBeNull();
-			expect(screen.getByTitle('Jump to now')).toBeInTheDocument();
+			expect(screen.getByTestId('live-follow')).toBeInTheDocument();
 		});
 	});
 });
