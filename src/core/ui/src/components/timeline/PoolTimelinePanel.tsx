@@ -2,10 +2,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { UNKNOWN_STATE, vdevSeverity, vdevTooltip } from '@spinwatch/shared';
 import type { TimelineProcessEvent } from '@spinwatch/shared';
 import type { Disk } from '../../api';
-import { useStore, selectView } from '../../store';
+import { useStore } from '../../store';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { PoolCaret, StatusStat, TrackRow } from './panelChrome';
-import { makeScale, presetWindow, overscanWindow, type TimeWindow } from './lib/timeWindow';
+import { makeScale, overscanWindow } from './lib/timeWindow';
 import { fmtDateTime, fmtDur } from './lib/format';
 import { aggregatePoolSegments, stateAt } from './lib/poolAggregate';
 import { windowStats, paletteFor, isAwake } from './tracks/powerStatePalette';
@@ -25,6 +25,8 @@ import { useDevicePixelRatio } from './hooks/useDevicePixelRatio';
 import { useResizeWidth } from './hooks/useResizeWidth';
 import { usePanelVisible } from './hooks/usePanelVisible';
 import { useTimelineGestures } from './hooks/useTimelineGestures';
+import { useGroupWindow, isAtLive } from './hooks/useGroupWindow';
+import { LiveFollowButton } from './LiveFollowButton';
 import './timeline.css';
 import { SleepDriveButton } from './SleepDriveButton';
 
@@ -113,9 +115,11 @@ export function PoolTimelinePanel({
 	const activity = useStore(s => s.activityByPool[pool]) ?? EMPTY_ACTIVITY;
 	const tracks = useStore(s => s.tracks);
 	const setView = useStore(s => s.setView);
-	const vStart = useStore(s => selectView(group)(s)?.start);
-	const vEnd = useStore(s => selectView(group)(s)?.end);
-	const preset = useStore(s => selectView(group)(s)?.preset ?? activePreset);
+	const { window, preset, follow, onPreset, onJumpNow, onToggleFollow, onPan, onZoom } = useGroupWindow(
+		group,
+		activePreset,
+		now,
+	);
 
 	// Per-member history + the folded pool aggregate.
 	const members = useMemo(
@@ -137,24 +141,10 @@ export function PoolTimelinePanel({
 	);
 	const aggData = useMemo(() => ({ segments: aggSegments }), [aggSegments]);
 
-	// Window from the shared view; before it is seeded, fall back to the preset.
-	const window = useMemo<TimeWindow>(
-		() => (vStart != null && vEnd != null ? { start: vStart, end: vEnd } : presetWindow(activePreset ?? '24h', now)),
-		[vStart, vEnd, activePreset, now],
-	);
-
-	// Seed the shared view once so the group has a window to patch.
-	useEffect(() => {
-		if (vStart == null || vEnd == null) {
-			setView(group, { ...presetWindow(activePreset ?? '24h', now), preset: activePreset ?? '24h' });
-		}
-	}, [group, vStart, vEnd, activePreset, now, setView]);
-
-	// NB: the view window is *only* moved by explicit user actions (preset, zoom,
-	// pan, jump-to-now). It is never auto-advanced on a `now` tick or a data refresh
-	// — doing so yanked the user's zoom/scroll out from under them. The now-marker
-	// still tracks live time, and the "live" control re-anchors on demand; data stays
-	// fresh via useTimelineData without touching the window.
+	// NB: the view window is only moved by explicit user actions (preset, zoom, pan,
+	// jump-to-now) — or by follow mode, which the user turned on and any pan or zoom
+	// turns off (#188). Auto-advancing otherwise yanked the user's zoom out from
+	// under them.
 
 	// Loading is the page's job (via useTimelineData), not the panel's: the panel
 	// stays a pure read of the store so previews/tests can seed fixtures without a
@@ -178,7 +168,8 @@ export function PoolTimelinePanel({
 
 	const stats = useMemo(() => windowStats(aggSegments, window, now), [aggSegments, window, now]);
 	const curState = useMemo(() => stateAt(aggSegments, now, now) ?? UNKNOWN_STATE, [aggSegments, now]);
-	const isLive = now >= window.end - 60_000;
+	const isLive = follow || isAtLive(window, now);
+	const diskIds = useMemo(() => drives.map(d => d.id), [drives]);
 
 	// Virtualization: an off-screen panel collapses to a placeholder so cost scales
 	// with visible pools, not total (design §1.4).
@@ -252,24 +243,14 @@ export function PoolTimelinePanel({
 		setView(group, { hoverTime: null, hoverOrigin: null });
 	}, [group, setView]);
 
-	const onPreset = useCallback(
-		(key: string) => setView(group, { ...presetWindow(key, now), preset: key }),
-		[group, now, setView],
-	);
-	// Snap the window so `now` sits on the right edge, preserving the current span.
-	const onJumpNow = useCallback(
-		() => setView(group, { start: now - (window.end - window.start), end: now }),
-		[group, now, window.start, window.end, setView],
-	);
-
 	// Every gesture on the surface — drag-pan, pinch-zoom, wheel, dblclick, keys.
 	// Declared after onJumpNow so Home can re-anchor on the live edge.
 	useTimelineGestures(surface, {
 		window,
 		width: trackWidth,
 		onDragMove: setPan,
-		onPan: w => setView(group, { ...w, preset: null }),
-		onZoom: w => setView(group, { ...w, preset: null }),
+		onPan,
+		onZoom,
 		onJumpNow,
 		// Beyond the pre-rendered overscan margin the drag re-anchors instead of
 		// sliding blank track into view.
@@ -362,7 +343,7 @@ export function PoolTimelinePanel({
 								</b>
 							</span>
 							<StatusStat state={curState} />
-							<SleepDriveButton diskIds={drives.map(d => d.id)} />
+							<SleepDriveButton diskIds={diskIds} />
 						</div>
 					)}
 				</div>
@@ -377,42 +358,7 @@ export function PoolTimelinePanel({
 				<span style={{ color: 'var(--ink-4)' }}>·</span>
 				<span>{fmtDur(window.end - window.start)} window</span>
 				<div className="dtp-rangestrip__right">
-					{/* "live" jumps the window so now is on the right edge. The dot becomes a
-              directional arrow when the live edge has scrolled out of view. */}
-					<button
-						type="button"
-						onClick={onJumpNow}
-						title="Jump to now"
-						style={{
-							display: 'flex',
-							alignItems: 'center',
-							gap: 5,
-							color: 'var(--ok)',
-							background: 'none',
-							border: 'none',
-							cursor: 'pointer',
-							font: 'inherit',
-							fontSize: 9.5,
-							padding: 0,
-						}}
-					>
-						{now > window.end ? (
-							<span style={{ fontSize: 11, lineHeight: 1 }}>→</span>
-						) : now < window.start ? (
-							<span style={{ fontSize: 11, lineHeight: 1 }}>←</span>
-						) : (
-							<span
-								style={{
-									width: 6,
-									height: 6,
-									borderRadius: '50%',
-									background: 'var(--ok)',
-									animation: 'dtp-pulse 2s ease-in-out infinite',
-								}}
-							/>
-						)}
-						live
-					</button>
+					<LiveFollowButton follow={follow} window={window} now={now} onToggle={onToggleFollow} />
 					<ZoomDropdown value={preset} onChange={onPreset} />
 					<TrackTogglesMenu />
 				</div>

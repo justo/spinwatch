@@ -140,6 +140,34 @@ body.dtp-dragging {
 	cursor: default;
 }
 
+.dtp-live {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font-size: 9px;
+	padding: 2px 7px;
+}
+.dtp-live[data-on] {
+	color: var(--ok);
+	border-color: color-mix(in oklab, var(--ok) 45%, var(--ink-4));
+}
+.dtp-live__dot {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	box-sizing: border-box;
+	border: 1px solid currentColor;
+}
+.dtp-live__dot[data-pulse] {
+	background: var(--ok);
+	border-color: var(--ok);
+	animation: dtp-pulse 2s ease-in-out infinite;
+}
+.dtp-live__arrow {
+	font-size: 11px;
+	line-height: 1;
+}
+
 .dtp-poolchip {
 	font-family: var(--font-mono);
 	font-size: 9px;

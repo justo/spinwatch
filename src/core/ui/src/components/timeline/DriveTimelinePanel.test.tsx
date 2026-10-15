@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import type { TimelineSegment } from '@spinwatch/shared';
 import { useStore, selectView } from '../../store';
 import { HOUR, DAY } from './lib/timeWindow';
@@ -18,7 +18,10 @@ function seed(serial: string, segments: TimelineSegment[]) {
 }
 
 describe('DriveTimelinePanel', () => {
-	beforeEach(() => useStore.setState({ history: {}, views: {}, activityByPool: {} }));
+	beforeEach(() => {
+		localStorage.clear();
+		useStore.setState({ history: {}, views: {}, activityByPool: {} });
+	});
 
 	const props = { dev: '/dev/sda', pool: 'tank', model: 'WDC WD4003FFBX', size: '3.6T', now: NOW, activePreset: '24h' };
 
@@ -87,19 +90,69 @@ describe('DriveTimelinePanel', () => {
 		expect(v && v.end - v.start).toBe(7 * DAY);
 	});
 
-	it('jumps a trailing window back to now', () => {
-		seed('SDA-1', [seg(NOW - 24 * HOUR, null, 'active')]);
-		// Pre-seed a trailing (history) window so the "now ⇥" control shows.
-		useStore.setState(s => ({
-			views: {
-				...s.views,
-				g: { start: NOW - 26 * HOUR, end: NOW - 2 * HOUR, preset: '24h', hoverTime: null, hoverOrigin: null },
-			},
-		}));
-		render(<DriveTimelinePanel serial="SDA-1" group="g" {...props} />);
-		fireEvent.click(screen.getByText('now ⇥'));
-		const v = selectView('g')(useStore.getState());
-		expect(v?.end).toBe(NOW);
-		expect(v && v.end - v.start).toBe(24 * HOUR);
+	describe('live / follow (#188)', () => {
+		const trailing = () =>
+			useStore.setState(s => ({
+				views: {
+					...s.views,
+					g: {
+						start: NOW - 26 * HOUR,
+						end: NOW - 2 * HOUR,
+						preset: '24h',
+						hoverTime: null,
+						hoverOrigin: null,
+						follow: false,
+					},
+				},
+			}));
+
+		it('flags a trailing window as history', () => {
+			seed('SDA-1', [seg(NOW - 24 * HOUR, null, 'active')]);
+			trailing();
+			render(<DriveTimelinePanel serial="SDA-1" group="g" {...props} />);
+			expect(screen.getByTestId('history-badge')).toBeInTheDocument();
+		});
+
+		it('jumps a trailing window back to now and starts following', () => {
+			seed('SDA-1', [seg(NOW - 24 * HOUR, null, 'active')]);
+			trailing();
+			render(<DriveTimelinePanel serial="SDA-1" group="g" {...props} />);
+			fireEvent.click(screen.getByTestId('live-follow'));
+			const v = selectView('g')(useStore.getState());
+			expect(v?.end).toBe(NOW);
+			expect(v && v.end - v.start).toBe(24 * HOUR);
+			expect(v?.follow).toBe(true);
+			expect(screen.getByTestId('live-follow')).toHaveAttribute('aria-pressed', 'true');
+			expect(screen.queryByTestId('history-badge')).toBeNull();
+		});
+
+		it('turns follow off on a second press without moving the window', () => {
+			seed('SDA-1', [seg(NOW - 24 * HOUR, null, 'active')]);
+			render(<DriveTimelinePanel serial="SDA-1" group="g" {...props} />);
+			const btn = screen.getByTestId('live-follow');
+			fireEvent.click(btn);
+			const before = selectView('g')(useStore.getState());
+			fireEvent.click(btn);
+			const after = selectView('g')(useStore.getState());
+			expect(after?.follow).toBe(false);
+			expect(after && { start: after.start, end: after.end }).toEqual(
+				before && { start: before.start, end: before.end },
+			);
+			expect(btn).toHaveAttribute('aria-pressed', 'false');
+		});
+
+		it('clears follow on a keyboard pan and on a keyboard zoom', async () => {
+			seed('SDA-1', [seg(NOW - 24 * HOUR, null, 'active')]);
+			render(<DriveTimelinePanel serial="SDA-1" group="g" {...props} />);
+			const surface = screen.getByRole('group');
+			for (const key of ['ArrowLeft', '+']) {
+				fireEvent.click(screen.getByTestId('live-follow'));
+				expect(selectView('g')(useStore.getState())?.follow).toBe(true);
+				fireEvent.keyDown(surface, { key });
+				// Gesture commits are rAF-coalesced.
+				await act(() => new Promise<void>(r => requestAnimationFrame(() => r())));
+				expect(selectView('g')(useStore.getState())?.follow).toBe(false);
+			}
+		});
 	});
 });
