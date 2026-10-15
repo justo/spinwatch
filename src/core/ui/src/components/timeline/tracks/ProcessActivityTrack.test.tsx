@@ -83,30 +83,25 @@ describe('ProcessActivityTrack', () => {
 		expect(tip).toHaveTextContent('middlewared (asyncio_loop)');
 	});
 
-	// The rim is what separates two bars a couple of pixels apart in one lane, and
-	// what gives a min-width dot an edge against the panel ink. Sub-pixel: it must
-	// stay a hairline, not read as a second colour.
-	it('outlines every bar with a hairline rim in its own hue', () => {
+	it('marks a live session open and a finished one closed', () => {
 		const { container } = renderTrack([ev(1, 0, 40), ev(2, 60, null)]);
-		const bars = [...container.querySelectorAll('[data-testid="process-bar"]')] as HTMLElement[];
-		expect(bars.map(b => b.style.borderWidth)).toEqual(['0.5px', '0.5px']);
-		expect(bars.map(b => b.style.borderColor)).toEqual(['var(--accent)', 'var(--accent-bright)']);
+		const bars = [...container.querySelectorAll<HTMLElement>('[data-testid="process-bar"]')];
+		expect(bars.map(b => b.dataset.open !== undefined)).toEqual([false, true]);
 	});
 
 	describe('the session that woke the pool', () => {
-		it('paints that bar orange and leaves the rest on the accent ramp', () => {
+		it('puts that bar in the wake tier and leaves the rest as plain processes', () => {
 			const { container } = renderTrack([ev(1, 0, 40, { wokeDisk: true }), ev(2, 60, 90)]);
-			const bars = [...container.querySelectorAll('[data-testid="process-bar"]')] as HTMLElement[];
-			expect(bars.map(b => b.style.backgroundColor)).toEqual(['var(--tier-wake-dim)', 'var(--accent-dim)']);
-			expect(bars.map(b => b.style.borderColor)).toEqual(['var(--tier-wake)', 'var(--accent)']);
+			const bars = [...container.querySelectorAll<HTMLElement>('[data-testid="process-bar"]')];
+			expect(bars.map(b => b.dataset.tier)).toEqual(['wake', 'process']);
 			expect(bars.map(b => b.hasAttribute('data-woke'))).toEqual([true, false]);
 		});
 
-		it('brightens a live waking session, as it does a live ordinary one', () => {
+		it('keeps a live waking session in the wake tier', () => {
 			const { container } = renderTrack([ev(1, 60, null, { wokeDisk: true })]);
-			const bar = container.querySelector('[data-testid="process-bar"]') as HTMLElement;
-			expect(bar.style.backgroundColor).toBe('var(--tier-wake)');
-			expect(bar.style.borderColor).toBe('var(--tier-wake-bright)');
+			const bar = container.querySelector<HTMLElement>('[data-testid="process-bar"]')!;
+			expect(bar.dataset.tier).toBe('wake');
+			expect(bar.dataset.open).toBe('');
 		});
 
 		it('heads its tooltip WOKE DISK', () => {
@@ -127,7 +122,7 @@ describe('ProcessActivityTrack', () => {
 			const { container } = renderTrack([ev(1, 10, 11), ev(2, 12, 13, { wokeDisk: true })]);
 			const bar = container.querySelector('[data-testid="process-bar"]') as HTMLElement;
 			expect(bar.getAttribute('data-cluster')).toBe('2');
-			expect(bar.style.backgroundColor).toBe('var(--tier-wake-dim)');
+			expect(bar.dataset.tier).toBe('wake');
 			fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
 			expect(screen.getByTestId('process-tooltip')).toHaveTextContent('WOKE DISK');
 		});
@@ -142,11 +137,11 @@ describe('ProcessActivityTrack', () => {
 			firedAt: 0,
 		};
 
-		it('paints it violet with a clock before the name', () => {
+		it('puts it in the scheduled tier with a clock before the name', () => {
 			const { container } = renderTrack([ev(1, 0, 40, { process: 'rclone', scheduled })]);
 			const bar = container.querySelector<HTMLElement>('[data-testid="process-bar"]')!;
 			expect(bar.dataset.scheduled).toBe('');
-			expect(bar.style.backgroundColor).toBe('var(--tier-scheduled-dim)');
+			expect(bar.dataset.tier).toBe('scheduled');
 			expect(bar.querySelector('[data-testid="clock-icon"]')).not.toBeNull();
 			expect(bar.title).toContain('Scheduled: Offsite nightly (daily 02:30)');
 		});
@@ -159,11 +154,13 @@ describe('ProcessActivityTrack', () => {
 			expect(screen.getByTestId('scheduled-task')).toHaveTextContent('Offsite nightly · daily 02:30');
 		});
 
-		it('keeps the wake on the rim of a scheduled bar that spun the pool up', () => {
+		it('keeps both facts on a scheduled bar that spun the pool up', () => {
 			const { container } = renderTrack([ev(1, 0, 40, { scheduled, wokeDisk: true })]);
 			const bar = container.querySelector<HTMLElement>('[data-testid="process-bar"]')!;
-			expect(bar.style.backgroundColor).toBe('var(--tier-scheduled-dim)');
-			expect(bar.style.borderColor).toBe('var(--tier-wake)');
+			expect(bar.dataset.tier).toBe('scheduled');
+			expect(bar.dataset.woke).toBe('');
+			fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+			expect(screen.getByTestId('woke-disk-header')).toBeInTheDocument();
 		});
 
 		it('leaves a cluster with an unscheduled session in it on the accent ramp', () => {
@@ -243,7 +240,7 @@ describe('ProcessActivityTrack', () => {
 	// every run of that process in the window at once, which reads as "here is
 	// everywhere this thing touched the pool".
 	describe('selection', () => {
-		it('rims and haloes every bar sharing the selected identity', () => {
+		it('marks every bar sharing the selected identity', () => {
 			useStore.getState().openIdentity(7);
 			const { container } = renderTrack([
 				ev(1, 0, 20, { identityId: 7 }),
@@ -253,11 +250,6 @@ describe('ProcessActivityTrack', () => {
 
 			const bars = [...container.querySelectorAll('[data-testid="process-bar"]')] as HTMLElement[];
 			expect(bars.map(b => b.hasAttribute('data-selected'))).toEqual([true, true, false]);
-			expect(bars[0].style.borderColor).toBe('var(--fg-0)');
-			// A halo, so a 2px bar is still findable once selected.
-			expect(bars[0].style.boxShadow).toContain('var(--fg-0)');
-			expect(bars[2].style.borderColor).toBe('var(--accent)');
-			expect(bars[2].style.boxShadow).toBe('');
 		});
 
 		it('marks nothing when no identity is selected', () => {

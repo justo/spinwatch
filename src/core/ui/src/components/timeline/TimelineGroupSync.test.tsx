@@ -35,7 +35,10 @@ function Probe({ onReady }: { onReady: (c: TimelineGroupController) => void }) {
 const nextFrame = () => act(() => new Promise<void>(r => requestAnimationFrame(() => r())));
 
 describe('Timeline group sync', () => {
-	beforeEach(() => useStore.setState({ history: {}, views: {}, activityByPool: {} }));
+	beforeEach(() => {
+		localStorage.clear();
+		useStore.setState({ history: {}, views: {}, activityByPool: {} });
+	});
 
 	it('panels in one group share a single committed window', () => {
 		seed('A', [seg(NOW - 24 * HOUR, null, 'active')]);

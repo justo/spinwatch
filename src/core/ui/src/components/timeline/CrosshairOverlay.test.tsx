@@ -10,21 +10,25 @@ const NO_SEGMENTS: TimelineSegment[] = [];
 
 function setHover(group: string, hoverTime: number | null) {
 	useStore.setState(s => ({
-		views: { ...s.views, [group]: { start: win.start, end: win.end, preset: null, hoverTime, hoverOrigin: null } },
+		views: {
+			...s.views,
+			[group]: { start: win.start, end: win.end, preset: null, hoverTime, hoverOrigin: null, follow: false },
+		},
 	}));
 }
 
 describe('CrosshairOverlay', () => {
 	beforeEach(() => useStore.setState({ views: {} }));
 
-	it('renders the crosshair at the hover x within the window', () => {
-		setHover('g', 12 * HOUR); // centre → x = 120 of 240
+	it('renders the crosshair at the hover instant within the window', () => {
+		setHover('g', 12 * HOUR);
 		const { container } = render(
 			<CrosshairOverlay group="g" window={win} width={240} segments={NO_SEGMENTS} now={win.end} />,
 		);
 		const line = container.querySelector('[data-testid="crosshair"]') as HTMLElement;
 		expect(line).toBeInTheDocument();
-		expect(line.style.left).toBe('120px');
+		// Midway through the window lands midway across the track.
+		expect(parseFloat(line.style.left) / 240).toBeCloseTo(0.5, 1);
 	});
 
 	it('renders nothing when there is no hover time', () => {

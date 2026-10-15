@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useEscape } from './hooks/useEscape';
 import { PRESETS } from './lib/timeWindow';
 
 export interface ZoomDropdownProps {
@@ -12,6 +13,7 @@ export interface ZoomDropdownProps {
 // onChange. A custom span (value null) shows the neutral "—" label.
 export function ZoomDropdown({ value, onChange }: ZoomDropdownProps) {
 	const [open, setOpen] = useState(false);
+	useEscape(open, () => setOpen(false));
 	const active = PRESETS.find(p => p.key === value);
 	const label = active ? active.label : '—';
 
@@ -21,6 +23,8 @@ export function ZoomDropdown({ value, onChange }: ZoomDropdownProps) {
 				type="button"
 				className="dtp-chip"
 				data-on={open ? '1' : undefined}
+				aria-haspopup="true"
+				aria-expanded={open}
 				onClick={() => setOpen(o => !o)}
 				style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
 			>

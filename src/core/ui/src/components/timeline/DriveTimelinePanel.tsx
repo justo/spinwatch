@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { UNKNOWN_STATE, vdevSeverity } from '@spinwatch/shared';
 import type { TimelinePowerState, VdevSeverity } from '@spinwatch/shared';
-import { useStore, selectHistory, selectTracks, selectView, type RootState } from '../../store';
-import { makeScale, presetWindow, overscanWindow, type TimeScale, type TimeWindow } from './lib/timeWindow';
+import { useStore, selectHistory, selectTracks, type RootState } from '../../store';
+import { makeScale, overscanWindow, type TimeScale, type TimeWindow } from './lib/timeWindow';
 import { windowStats } from './tracks/powerStatePalette';
 import { TIMELINE_TRACKS } from './tracks/registry';
 import type { TrackDefinition, TrackSelectCtx } from './tracks/TrackDefinition';
@@ -20,6 +20,7 @@ import { useDevicePixelRatio } from './hooks/useDevicePixelRatio';
 import { useResizeWidth } from './hooks/useResizeWidth';
 import { usePanelVisible } from './hooks/usePanelVisible';
 import { useTimelineGestures } from './hooks/useTimelineGestures';
+import { useGroupWindow } from './hooks/useGroupWindow';
 import './timeline.css';
 
 export interface DriveTimelinePanelProps {
@@ -167,30 +168,16 @@ export function DriveTimelinePanel({
 	const tracks = useStore(selectTracks);
 	const setView = useStore(s => s.setView);
 	const setTrackConfig = useStore(s => s.setTrackConfig);
-	// Primitive subscriptions: hover (hoverTime) must not re-render the stack.
-	const vStart = useStore(s => selectView(group)(s)?.start);
-	const vEnd = useStore(s => selectView(group)(s)?.end);
-	const preset = useStore(s => selectView(group)(s)?.preset ?? activePreset);
+	const { window, preset, follow, onPreset, onJumpNow, onToggleFollow, onPan, onZoom } = useGroupWindow(
+		group,
+		activePreset,
+		now,
+	);
 
 	// Memoized so an undefined history doesn't hand a fresh [] to the stats
 	// useMemos every render (which would defeat their memoization).
 	const segments = useMemo(() => history?.segments ?? [], [history]);
 	const isEmpty = segments.length === 0;
-
-	// Window comes from the shared view; before it is seeded, fall back to the
-	// initial preset so the first paint is correct.
-	const window = useMemo<TimeWindow>(
-		() => (vStart != null && vEnd != null ? { start: vStart, end: vEnd } : presetWindow(activePreset ?? '24h', now)),
-		[vStart, vEnd, activePreset, now],
-	);
-
-	// Seed the shared view once, so other panels in the group and the interaction
-	// commits have a window to patch.
-	useEffect(() => {
-		if (vStart == null || vEnd == null) {
-			setView(group, { ...presetWindow(activePreset ?? '24h', now), preset: activePreset ?? '24h' });
-		}
-	}, [group, vStart, vEnd, activePreset, now, setView]);
 
 	const [stackRef, stackWidth] = useResizeWidth<HTMLDivElement>();
 	// Virtualization boundary: an off-screen panel collapses to a fixed-height
@@ -287,21 +274,12 @@ export function DriveTimelinePanel({
 		setView(group, { hoverTime: null, hoverOrigin: null });
 	}, [group, setView]);
 
-	const onPreset = useCallback(
-		(key: string) => {
-			setView(group, { ...presetWindow(key, now), preset: key });
-		},
-		[group, now, setView],
-	);
 	const onToggle = useCallback(
 		(_key: 'process') => {
 			setTrackConfig({ showProcessEvents: !tracks.showProcessEvents });
 		},
 		[setTrackConfig, tracks.showProcessEvents],
 	);
-	const onJumpNow = useCallback(() => {
-		setView(group, { start: now - (window.end - window.start), end: now });
-	}, [group, now, window.end, window.start, setView]);
 
 	// Every gesture on the surface — drag-pan, pinch-zoom, wheel, dblclick, keys.
 	// Declared after onJumpNow so Home can re-anchor on the live edge.
@@ -309,8 +287,8 @@ export function DriveTimelinePanel({
 		window,
 		width: trackWidth,
 		onDragMove: setPan,
-		onPan: w => setView(group, { ...w, preset: null }),
-		onZoom: w => setView(group, { ...w, preset: null }),
+		onPan,
+		onZoom,
 		onJumpNow,
 		// Beyond the pre-rendered overscan margin the drag re-anchors instead of
 		// sliding blank track into view.
@@ -359,7 +337,7 @@ export function DriveTimelinePanel({
 				onToggle={onToggle}
 				onPreset={onPreset}
 			/>
-			<TimelineRangeStrip start={window.start} end={window.end} now={now} onJumpNow={onJumpNow} />
+			<TimelineRangeStrip window={window} now={now} follow={follow} onToggleFollow={onToggleFollow} />
 
 			<ProcessHoverProvider>
 				<div ref={stackRef} style={{ padding: '12px 14px 10px', position: 'relative' }}>

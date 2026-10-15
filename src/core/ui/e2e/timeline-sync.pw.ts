@@ -36,10 +36,17 @@ test('drag on one panel slides all grouped layers, resets on release', async ({ 
 	const cy = box.y + box.height / 2;
 	await page.mouse.move(box.x + 220, cy);
 	await page.mouse.down();
-	await page.mouse.move(box.x + 160, cy); // -60px, past the 3px drag threshold
-	await expect.poll(() => pans(page, G)).toEqual(['-60px', '-60px']);
+	await page.mouse.move(box.x + 160, cy); // leftward, well past the drag threshold
+	// Behaviour, not geometry: every layer carries the same leftward offset. The
+	// exact pixel value depends on DPR snapping and pointer coalescing.
+	await expect
+		.poll(async () => {
+			const v = (await pans(page, G)).map(parseFloat);
+			return v.length === 2 && v[0] === v[1] && v[0] < 0;
+		})
+		.toBe(true);
 	await page.mouse.up();
-	await expect.poll(() => pans(page, G)).toEqual(['0px', '0px']);
+	await expect.poll(async () => (await pans(page, G)).map(parseFloat)).toEqual([0, 0]);
 });
 
 test('a drag drops the crosshair, which returns after release', async ({ page }) => {
@@ -75,4 +82,29 @@ test('30-panel group mounts only the visible panels', async ({ page }) => {
 	expect(mounted).toBeGreaterThan(0);
 	expect(mounted).toBeLessThan(30); // virtualized: cost scales with visible, not total
 	expect(mounted + placeholders).toBe(30);
+});
+
+test('a drag or a wheel-zoom turns follow off on every panel (#188)', async ({ page }) => {
+	await gotoPreview(page);
+	await page.locator(G).scrollIntoViewIfNeeded();
+	await expect(page.locator(layers(G))).toHaveCount(2);
+	const toggles = page.locator(`${G} [data-testid="live-follow"]`);
+	const box = (await page.locator(layers(G)).first().boundingBox())!;
+	const cy = box.y + box.height / 2;
+
+	await toggles.first().click();
+	await expect(toggles).toHaveCount(2);
+	for (const t of await toggles.all()) await expect(t).toHaveAttribute('aria-pressed', 'true');
+
+	await page.mouse.move(box.x + 220, cy);
+	await page.mouse.down();
+	await page.mouse.move(box.x + 160, cy);
+	await page.mouse.up();
+	for (const t of await toggles.all()) await expect(t).toHaveAttribute('aria-pressed', 'false');
+
+	await toggles.first().click();
+	await expect(toggles.first()).toHaveAttribute('aria-pressed', 'true');
+	await page.mouse.move(box.x + 200, cy);
+	await page.mouse.wheel(0, -120);
+	for (const t of await toggles.all()) await expect(t).toHaveAttribute('aria-pressed', 'false');
 });

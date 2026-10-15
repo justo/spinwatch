@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useEscape } from './hooks/useEscape';
 import { useStore, selectTracks } from '../../store';
 import type { NowMarkerStyle } from './NowMarker';
 
@@ -36,6 +37,7 @@ function GearIcon() {
 // process track is toggleable.
 export function TrackTogglesMenu() {
 	const [open, setOpen] = useState(false);
+	useEscape(open, () => setOpen(false));
 	const tracks = useStore(selectTracks);
 	const setTrackConfig = useStore(s => s.setTrackConfig);
 
@@ -45,6 +47,8 @@ export function TrackTogglesMenu() {
 				type="button"
 				className="dtp-chip"
 				data-on={open ? '1' : undefined}
+				aria-haspopup="true"
+				aria-expanded={open}
 				onClick={() => setOpen(o => !o)}
 				title="Track options"
 				aria-label="Track options"

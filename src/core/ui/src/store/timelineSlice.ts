@@ -84,9 +84,31 @@ export interface ViewState {
 	preset: string | null;
 	hoverTime: number | null;
 	hoverOrigin: { panel: string; track: string } | null;
+	/** Keep the right edge pinned to `dataAsOf` (#188). Any pan or zoom clears it. */
+	follow: boolean;
 }
 
 const EMPTY_VIEW = { preset: null, hoverTime: null, hoverOrigin: null } as const;
+
+// Follow is the one piece of view state that survives a reload, so a wall display
+// comes back following. Keyed by group: the dashboard and the timeline page differ.
+const FOLLOW_KEY = 'spinwatch:follow';
+
+function loadFollow(): Record<string, boolean> {
+	try {
+		const raw = localStorage.getItem(FOLLOW_KEY);
+		if (raw) return JSON.parse(raw) as Record<string, boolean>;
+	} catch {}
+	return {};
+}
+
+function saveFollow(views: Record<string, ViewState>): void {
+	const out: Record<string, boolean> = {};
+	for (const [group, v] of Object.entries(views)) if (v.follow) out[group] = true;
+	try {
+		localStorage.setItem(FOLLOW_KEY, JSON.stringify(out));
+	} catch {}
+}
 
 // Pool wake (#23) → timeline wake marker (epoch ms). `attribution_confidence` may
 // be 'unknown'/null when nothing is attributed; treat that as low-confidence.
@@ -183,6 +205,11 @@ export type TimelineSlice = {
 	// #13 — group view state + per-drive history
 	views: Record<string, ViewState>;
 	setView: (group: string, patch: Partial<ViewState>) => void;
+	/**
+	 * The follow rule (#188): slide a following group's window so its right edge
+	 * sits at `at`, span unchanged. A no-op for a group that is not following.
+	 */
+	advanceFollow: (group: string, at: number) => void;
 	history: Record<string, { segments: TimelineSegment[]; wakeEvents: TimelineWakeEvent[] }>;
 	// Bars for the process track, per pool: continuous IO sessions and ZFS
 	// maintenance spans merged at fetch time (#210). Merged here, not in the
@@ -251,8 +278,18 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 
 		setView: (group, patch) =>
 			set(state => {
-				const prev = state.views[group] ?? { start: 0, end: 0, ...EMPTY_VIEW };
-				return { views: { ...state.views, [group]: { ...prev, ...patch } } };
+				const prev = state.views[group] ?? { start: 0, end: 0, ...EMPTY_VIEW, follow: loadFollow()[group] === true };
+				const views = { ...state.views, [group]: { ...prev, ...patch } };
+				if (patch.follow !== undefined && patch.follow !== prev.follow) saveFollow(views);
+				return { views };
+			}),
+
+		advanceFollow: (group, at) =>
+			set(state => {
+				const v = state.views[group];
+				if (!v?.follow || v.end === at) return state;
+				const span = v.end - v.start;
+				return { views: { ...state.views, [group]: { ...v, start: at - span, end: at } } };
 			}),
 
 		loadTimelineWindow: async (drives, window) => {

@@ -33,16 +33,21 @@ const LOAD_DEBOUNCE_MS = 150;
 export function useTimelineData(drives: Disk[], group: string, activePreset = '24h'): number {
 	const tick = useNow(TICK_MS);
 	const load = useStore(s => s.loadTimelineWindow);
+	const advanceFollow = useStore(s => s.advanceFollow);
 	const dataAsOf = useStore(s => s.dataAsOf);
 	const viewStart = useStore(s => selectView(group)(s)?.start);
 	const viewEnd = useStore(s => selectView(group)(s)?.end);
+	const follow = useStore(s => selectView(group)(s)?.follow ?? false);
 
 	const fallback = presetWindow(activePreset, tick);
-	const start = viewStart ?? fallback.start;
+	// Following, the fetch window is keyed off the tick alone. Keyed off the view it
+	// would loop: a load moves `dataAsOf`, which slides the view, which refires the load.
+	const span = viewStart != null && viewEnd != null ? viewEnd - viewStart : null;
+	const start = follow && span != null ? tick - span : (viewStart ?? fallback.start);
 	// Fetch through the current tick rather than the view's end, so segments stay
 	// fresh up to live time without moving the view window — the panel paints only
 	// what falls inside [viewStart, viewEnd], so off-screen segments don't show.
-	const end = Math.max(viewEnd ?? fallback.end, tick);
+	const end = follow ? tick : Math.max(viewEnd ?? fallback.end, tick);
 
 	// Joined to a string so the effect does not refire on array identity churn.
 	const fingerprint = drives
@@ -68,6 +73,11 @@ export function useTimelineData(drives: Disk[], group: string, activePreset = '2
 		const timer = setTimeout(() => load(refs, { start, end }), LOAD_DEBOUNCE_MS);
 		return () => clearTimeout(timer);
 	}, [refs, start, end, tick, load]);
+
+	// Keyed off `dataAsOf`, not a timer, so each step lands with the bars it belongs to.
+	useEffect(() => {
+		if (follow) advanceFollow(group, dataAsOf);
+	}, [follow, group, dataAsOf, advanceFollow]);
 
 	return dataAsOf;
 }
