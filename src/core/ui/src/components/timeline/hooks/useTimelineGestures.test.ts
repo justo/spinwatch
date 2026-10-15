@@ -200,6 +200,14 @@ describe('useTimelineGestures · keyboard', () => {
 		);
 	});
 
+	it('leaves Ctrl/Cmd +/- to the browser', () => {
+		const { el, onZoom } = mount();
+		const e = key('-', { ctrlKey: true });
+		el.dispatchEvent(e);
+		expect(onZoom).not.toHaveBeenCalled();
+		expect(e.defaultPrevented).toBe(false);
+	});
+
 	it('re-anchors on the live edge with Home', () => {
 		const { el, onJumpNow } = mount();
 		el.dispatchEvent(key('Home'));

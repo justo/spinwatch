@@ -160,11 +160,17 @@ function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
 					</div>
 				</div>
 				<DetailHistory />
-				<IdentityPanel />
+				<ShellDetailPanel />
 			</TimelineInteractionProvider>
 			<Tooltip id="sw-timeline-tip" float style={{ fontSize: '12px', padding: '4px 8px', zIndex: 9999 }} />
 		</BrowserRouter>
 	);
+}
+
+// The gallery renders its own drawer inside a card; a second, page-level one would
+// cover the right of every other card.
+function ShellDetailPanel() {
+	return useLocation().pathname === '/preview' ? null : <IdentityPanel />;
 }
 
 // Renders nothing until the check resolves, to avoid a flash of the wrong view.

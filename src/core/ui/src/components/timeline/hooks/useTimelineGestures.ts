@@ -308,6 +308,8 @@ export function useTimelineGestures(
 		};
 
 		const onKeyDown = (e: KeyboardEvent) => {
+			// Ctrl/Cmd +/- is the browser's page zoom; swallowing it traps keyboard users.
+			if (e.ctrlKey || e.metaKey || e.altKey) return;
 			const w = currentWindow();
 			const span = w.end - w.start;
 			const step = span * (e.shiftKey ? 0.5 : 0.1);

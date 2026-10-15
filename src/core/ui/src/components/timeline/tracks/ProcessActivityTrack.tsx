@@ -168,6 +168,8 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 						data-woke={bar.woke ? '' : undefined}
 						data-scheduled={scheduled ? '' : undefined}
 						data-selected={selected ? '' : undefined}
+						data-tier={scheduled ? 'scheduled' : maint ? 'maintenance' : bar.woke ? 'wake' : 'process'}
+						data-open={bar.open ? '' : undefined}
 						title={
 							(scheduled && !cluster ? `Scheduled: ${scheduled.name} (${scheduled.schedule}) · ` : '') +
 							(maint
