@@ -53,6 +53,31 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 3,
+		name: 'middleware jobs (#237)',
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS middleware_jobs (
+          id             INTEGER PRIMARY KEY,
+          job_id         INTEGER NOT NULL,
+          method         TEXT    NOT NULL,
+          kind           TEXT    NOT NULL,
+          pool           TEXT,
+          task_id        INTEGER,
+          description    TEXT    NOT NULL DEFAULT '',
+          state          TEXT    NOT NULL,
+          started_at     INTEGER NOT NULL,
+          finished_at    INTEGER,
+          initiator_type TEXT
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_middleware_jobs_identity
+          ON middleware_jobs(job_id, started_at);
+        CREATE INDEX IF NOT EXISTS idx_middleware_jobs_started
+          ON middleware_jobs(started_at);
+      `);
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

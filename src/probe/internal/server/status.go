@@ -3,7 +3,9 @@ package server
 import (
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/attachments"
 	"github.com/justo/spinwatch/src/probe/internal/placement"
@@ -183,4 +185,27 @@ func (s *Server) handleSchedules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, registry)
+}
+
+// ?since=<unix seconds>, defaulting to the last hour.
+func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
+	if s.jobsFn == nil {
+		http.Error(w, "jobs unavailable", http.StatusNotFound)
+		return
+	}
+	since := time.Now().Add(-time.Hour)
+	if raw := r.URL.Query().Get("since"); raw != "" {
+		secs, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			http.Error(w, "invalid since", http.StatusBadRequest)
+			return
+		}
+		since = time.Unix(secs, 0)
+	}
+	found, ok := s.jobsFn(since)
+	if !ok {
+		http.Error(w, "jobs not read yet", http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, map[string]any{"jobs": found})
 }

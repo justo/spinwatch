@@ -33,6 +33,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/diskstats"
 	"github.com/justo/spinwatch/src/probe/internal/drives"
 	"github.com/justo/spinwatch/src/probe/internal/events"
+	"github.com/justo/spinwatch/src/probe/internal/jobs"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
 	"github.com/justo/spinwatch/src/probe/internal/placement"
 	"github.com/justo/spinwatch/src/probe/internal/platform"
@@ -93,6 +94,7 @@ type Server struct {
 	discoveryFn   func() DiscoveryStatus
 	attachmentsFn func() (attachments.Sweep, bool)
 	schedulesFn   func() (platform.TaskRegistry, bool)
+	jobsFn        func(since time.Time) ([]jobs.Job, bool)
 	platformFn    func() platform.Status
 	setCredential func(platform.Config) error
 	validateCred  func(context.Context, platform.Config) platform.Verdict
@@ -200,6 +202,12 @@ func (s *Server) SetSchedules(registry func() (platform.TaskRegistry, bool)) {
 	s.schedulesFn = registry
 }
 
+// SetJobs puts the middleware job feed behind GET /platform/jobs (#237), with
+// the same 404/503 contract as SetAttachments.
+func (s *Server) SetJobs(since func(time.Time) ([]jobs.Job, bool)) {
+	s.jobsFn = since
+}
+
 // SetPlatform attaches the middleware transport (#230). Optional: without one
 // the platform block is omitted entirely, which is not the same as a transport
 // reporting "disabled".
@@ -247,6 +255,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /loglevel", s.handleLogLevel)
 	mux.HandleFunc("GET /platform/attachments", s.gated(s.handleAttachments))
 	mux.HandleFunc("GET /platform/schedules", s.gated(s.handleSchedules))
+	mux.HandleFunc("GET /platform/jobs", s.gated(s.handleJobs))
 	mux.HandleFunc("PUT /platform/credential", s.handlePlatformCredential)
 	mux.HandleFunc("POST /platform/credential/validate", s.handlePlatformValidate)
 	mux.HandleFunc("GET /health", s.handleHealth)

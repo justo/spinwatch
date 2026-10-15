@@ -15,6 +15,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/events"
 	"github.com/justo/spinwatch/src/probe/internal/events/attribution"
 	"github.com/justo/spinwatch/src/probe/internal/events/capture"
+	"github.com/justo/spinwatch/src/probe/internal/jobs"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
 	"github.com/justo/spinwatch/src/probe/internal/placement"
 	"github.com/justo/spinwatch/src/probe/internal/platform"
@@ -132,6 +133,11 @@ func main() {
 
 	registry := schedules.NewCollector(runner.MountTable, middleware.ScheduledTasks, log)
 
+	jobStore := jobs.NewStore()
+	if err := middleware.WatchJobs(ctx, jobs.MethodNames(), jobStore.Apply, jobStore.MarkFed); err != nil {
+		log.Warn("middleware job feed not started", "err", err)
+	}
+
 	// The probe reads its own PID once so its journal reads never attribute a
 	// wake to itself.
 	selfPID := os.Getpid()
@@ -183,6 +189,7 @@ func main() {
 	srv.SetPlacement(placements.Facts)
 	srv.SetAttachments(attached.Facts)
 	srv.SetSchedules(registry.Registry)
+	srv.SetJobs(jobStore.Since)
 	srv.SetPlatform(middleware.Status, middleware.SetCredential, middleware.Validate)
 
 	// Never block on discovery before listening: a key installed from core's UI

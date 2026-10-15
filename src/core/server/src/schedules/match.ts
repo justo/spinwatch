@@ -95,7 +95,7 @@ function commandPools(command: string): Set<string> {
 	return new Set([...command.matchAll(/\/mnt\/([^/\s'"]+)/g)].map(m => m[1]!));
 }
 
-function kindFits(task: StoredTask, a: Activity): boolean {
+export function kindFits(task: StoredTask, a: Activity): boolean {
 	const names = processNames(a);
 	switch (task.kind) {
 		case 'scrub':
