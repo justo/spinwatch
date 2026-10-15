@@ -280,6 +280,9 @@ export function useTimelineGestures(
 		};
 
 		const onWheel = (e: WheelEvent) => {
+			// Ctrl/Cmd-wheel (and a desktop trackpad pinch, which arrives as one) is the
+			// browser's page zoom. Never take it over.
+			if (e.ctrlKey || e.metaKey) return;
 			e.preventDefault();
 			const { width: px, wheelSensitivity: s } = live.current;
 			const w = currentWindow();
@@ -290,8 +293,6 @@ export function useTimelineGestures(
 				commit('pan', panWindow(w, -dx, px));
 				return;
 			}
-			// ctrl/meta-wheel is what a trackpad pinch sends on desktop; a plain wheel
-			// zooms too, which is the panel's long-standing behaviour.
 			const rect = el.getBoundingClientRect();
 			const cursorT = makeScale(w, px).timeAt(e.clientX - rect.left);
 			commit('zoom', zoomWindow(w, cursorT, Math.exp(wheelPixels(e, e.deltaY) * s), LIMITS));

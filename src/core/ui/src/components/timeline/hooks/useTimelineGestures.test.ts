@@ -178,6 +178,17 @@ describe('useTimelineGestures · wheel', () => {
 		expect(lines.end - lines.start).toBeCloseTo(pixels.end - pixels.start, 6);
 	});
 
+	it('leaves Ctrl/Cmd-wheel to the browser', () => {
+		const { el, onZoom, onPan } = mount();
+		for (const mod of [{ ctrlKey: true }, { metaKey: true }]) {
+			const e = wheel({ deltaY: -100, ...mod });
+			el.dispatchEvent(e);
+			expect(e.defaultPrevented).toBe(false);
+		}
+		expect(onZoom).not.toHaveBeenCalled();
+		expect(onPan).not.toHaveBeenCalled();
+	});
+
 	it('pans instead of zooming on a horizontal wheel', () => {
 		const { el, onPan, onZoom } = mount();
 		el.dispatchEvent(wheel({ deltaX: 60, clientX: 120 }));
