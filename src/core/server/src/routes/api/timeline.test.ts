@@ -4,6 +4,7 @@ import { EventStream } from '../../stream';
 import { apiRoutes } from './index';
 import { recordMaintenance } from '../../poller/maintenance';
 import { readRegistry, reconcileScheduledTasks } from '../../db/queries/scheduledTasks';
+import { readJobs, upsertJobs } from '../../db/queries/middlewareJobs';
 
 const T = 1_700_000_000;
 
@@ -42,6 +43,40 @@ describe('GET /zfs/maintenance', () => {
 		const res = await get(a, `/zfs/maintenance?pool=pool2&from=${T - 100}&to=${T + 100}`);
 		const body = (await res.json()) as { scheduled: { name: string; schedule: string } | null }[];
 		expect(body[0]!.scheduled).toMatchObject({ name: 'Scrub of pool2', schedule: 'daily 22:13, threshold 35 days' });
+	});
+
+	test('a scrub someone started at the scheduled minute is not scheduled (#237)', async () => {
+		const a = app();
+		const schedule = { minute: '13', hour: '22', dom: '*', month: '*', dow: '*' };
+		reconcileScheduledTasks(
+			a.db,
+			readRegistry({
+				timezone: 'UTC',
+				covered: ['scrub'],
+				tasks: [{ kind: 'scrub', id: 3, datasets: ['pool2'], schedule }],
+			})!,
+			T,
+		);
+		upsertJobs(
+			a.db,
+			readJobs({
+				jobs: [
+					{
+						id: 41,
+						method: 'pool.scrub.scrub',
+						kind: 'scrub',
+						pool: 'pool2',
+						state: 'RUNNING',
+						started_at: new Date((T - 5) * 1000).toISOString(),
+						initiator: { type: 'LOGIN_PASSWORD' },
+					},
+				],
+			}),
+		);
+		const res = await get(a, `/zfs/maintenance?pool=pool2&from=${T - 100}&to=${T + 100}`);
+		const body = (await res.json()) as { scheduled: unknown; job?: unknown }[];
+		expect(body[0]!.scheduled).toBeNull();
+		expect(body[0]!.job).toBeUndefined();
 	});
 
 	test('an unscheduled span carries scheduled: null', async () => {

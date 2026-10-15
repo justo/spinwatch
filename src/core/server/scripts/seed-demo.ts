@@ -15,6 +15,7 @@ import { upsertConfig } from '../src/db/queries/config';
 import { createAdminAccount } from '../src/db/queries/adminAccount';
 import { savePlatformCredential } from '../src/db/queries/platformCredential';
 import { readRegistry, reconcileScheduledTasks } from '../src/db/queries/scheduledTasks';
+import { readJobs, upsertJobs } from '../src/db/queries/middlewareJobs';
 import { setKbState, KB_SIGNATURE_FINGERPRINT, KB_CONTENT_FINGERPRINT } from '../src/db/queries/kbState';
 import { runAlertRules } from '../src/poller/alerts/engine';
 import { upsertIdentity } from '../src/db/identities';
@@ -103,6 +104,8 @@ const minuteOf = (t: number) => Math.floor(t / 60) * 60;
 const SCRUB_FIRED = minuteOf(now - 3 * H);
 const CLOUDSYNC_FIRED = minuteOf(now - 16 * H);
 const BACKUP_FIRED = minuteOf(now - 7 * H);
+// The same cloud sync, run by hand from the UI at no scheduled minute (#237).
+const CLOUDSYNC_BY_HAND = minuteOf(now - 2 * H) + 17;
 
 // What #210 exists for: hours of spinning with no process behind it. The scrub
 // is left running, the case that most needs to be visible.
@@ -545,6 +548,7 @@ flushIoSessions(db, [
 	ses('restic', 'backup', 'backup', 'backup/snapshots', BACKUP_FIRED + 25, BACKUP_FIRED + 5400),
 	// A scheduled cloud sync that spun the pool up: violet bar, orange rim.
 	ses('rclone', '', 'tank', 'tank/media', CLOUDSYNC_FIRED + 20, CLOUDSYNC_FIRED + 2400),
+	ses('rclone', '', 'tank', 'tank/media', CLOUDSYNC_BY_HAND + 3, CLOUDSYNC_BY_HAND + 900),
 	// A container started outside compose: name and image resolve, compose
 	// identity does not, and the UI falls back to the container name.
 	ses('syncthing', 'syncthing', 'tank', 'tank/sync', now - 900, null, {
@@ -644,6 +648,55 @@ reconcileScheduledTasks(
 		],
 	})!,
 	now - 25 * H,
+);
+
+const iso = (t: number) => new Date(t * 1000).toISOString();
+upsertJobs(
+	db,
+	readJobs({
+		jobs: [
+			{
+				id: 41,
+				method: 'pool.scrub.scrub',
+				kind: 'scrub',
+				pool: 'tank',
+				description: "Scrub of pool 'tank'",
+				state: 'RUNNING',
+				started_at: iso(SCRUB_FIRED + 1),
+				initiator: null,
+			},
+			{
+				id: 42,
+				method: 'cloud_backup.sync',
+				kind: 'cloud_backup',
+				task_id: 3,
+				state: 'SUCCESS',
+				started_at: iso(BACKUP_FIRED + 2),
+				finished_at: iso(BACKUP_FIRED + 5400),
+				initiator: null,
+			},
+			{
+				id: 43,
+				method: 'cloudsync.sync',
+				kind: 'cloudsync',
+				task_id: 2,
+				state: 'SUCCESS',
+				started_at: iso(CLOUDSYNC_FIRED + 1),
+				finished_at: iso(CLOUDSYNC_FIRED + 2400),
+				initiator: null,
+			},
+			{
+				id: 44,
+				method: 'cloudsync.sync',
+				kind: 'cloudsync',
+				task_id: 2,
+				state: 'SUCCESS',
+				started_at: iso(CLOUDSYNC_BY_HAND),
+				finished_at: iso(CLOUDSYNC_BY_HAND + 900),
+				initiator: { type: 'LOGIN_PASSWORD' },
+			},
+		],
+	}),
 );
 
 // Backdate probe contact so the probe_unreachable rule trips, then run the

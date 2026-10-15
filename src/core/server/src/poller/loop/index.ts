@@ -41,6 +41,7 @@ import {
 	retireAllDatasetAttachments,
 } from '../../db/queries/datasetAttachments';
 import { readRegistry, reconcileScheduledTasks, retireAllScheduledTasks } from '../../db/queries/scheduledTasks';
+import { pruneJobs, readJobs, upsertJobs } from '../../db/queries/middlewareJobs';
 import { getAlert } from '../../db/queries/alerts';
 import { readConfig, type Config } from './config';
 import { CompatTracker } from './compat';
@@ -116,6 +117,9 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	let poolsFetchWarned = false;
 	let attachmentsFetchWarned = false;
 	let schedulesFetchWarned = false;
+	let jobsFetchWarned = false;
+	let jobsSyncedAt: number | null = null;
+	let jobsPrunedAt = 0;
 	let stopped = false;
 	let watchPaths: string[] = [];
 	let mountTable: Record<string, string> = {};
@@ -310,6 +314,28 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			if (!schedulesFetchWarned) {
 				schedulesFetchWarned = true;
 				log.warn('probe /platform/schedules failed; scheduled-task naming inactive', { err: errString(e) });
+			}
+		}
+	};
+
+	// Overlaps the previous read: a job's credentials and finish time arrive on
+	// later records of the same job, and the upsert keeps whichever is known.
+	const syncJobs = async () => {
+		const now = unixSeconds(new Date());
+		const since = (jobsSyncedAt ?? now - 3600) - 120;
+		try {
+			upsertJobs(db, readJobs(await probe.middlewareJobs(since, ac.signal)));
+			if (now - jobsPrunedAt > 3600) {
+				pruneJobs(db, now);
+				jobsPrunedAt = now;
+			}
+			jobsSyncedAt = now;
+			jobsFetchWarned = false;
+		} catch (e) {
+			if (ac.signal.aborted) return;
+			if (!jobsFetchWarned) {
+				jobsFetchWarned = true;
+				log.warn('probe /platform/jobs failed; job initiators inactive', { err: errString(e) });
 			}
 		}
 	};
@@ -574,6 +600,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 		// After the wakes: naming is read-time, so a slow registry read costs only freshness.
 		await syncSchedules();
+		await syncJobs();
 	};
 
 	// Groups the tick's wake transitions into one event per pool. The grouping
