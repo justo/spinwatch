@@ -24,6 +24,7 @@ import { useStore, selectSelectedIdentityId } from '../../../store';
 import { identityFromDatum } from '../lib/processSelection';
 import { ClockIcon } from '../../ui/ClockIcon';
 import type { TrackRenderProps } from './TrackDefinition';
+import { ArrowIcon } from '../../ui/ArrowIcon';
 
 export const PROCESS_LANE_H = 13;
 export const PROCESS_LANE_GAP = 2;
@@ -422,7 +423,9 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 
 			<div style={{ display: 'flex', gap: 8, color: 'var(--fg-2)', flexWrap: 'wrap' }}>
 				<span>{fmtClock(bar.startedAt, hour12)}</span>
-				<span style={{ color: 'var(--ink-4)' }}>→</span>
+				<span style={{ color: 'var(--ink-4)' }}>
+					<ArrowIcon size={9} />
+				</span>
 				<span>{bar.endedAt === null ? 'now' : fmtClock(bar.endedAt, hour12)}</span>
 				<span style={{ color: 'var(--fg-3)' }}>· {fmtDur(end - bar.startedAt)}</span>
 				{/* The r/w counts that used to sit on their own line below are gone: they

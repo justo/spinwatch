@@ -163,10 +163,6 @@ body.dtp-dragging {
 	border-color: var(--ok);
 	animation: dtp-pulse 2s ease-in-out infinite;
 }
-.dtp-live__arrow {
-	font-size: 11px;
-	line-height: 1;
-}
 
 .dtp-poolchip {
 	font-family: var(--font-mono);

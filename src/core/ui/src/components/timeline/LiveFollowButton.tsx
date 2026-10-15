@@ -1,5 +1,6 @@
 import type { TimeWindow } from './lib/timeWindow';
 import { isAtLive } from './hooks/useGroupWindow';
+import { ArrowIcon } from '../ui/ArrowIcon';
 
 export interface LiveFollowButtonProps {
 	follow: boolean;
@@ -17,8 +18,8 @@ export function LiveFollowButton({ follow, window, now, onToggle }: LiveFollowBu
 		: isAtLive(window, now) || (now >= window.start && now <= window.end)
 			? 'dot'
 			: now > window.end
-				? '→'
-				: '←';
+				? 'right'
+				: 'left';
 	return (
 		<button
 			type="button"
@@ -32,9 +33,7 @@ export function LiveFollowButton({ follow, window, now, onToggle }: LiveFollowBu
 			{glyph === 'pulse' || glyph === 'dot' ? (
 				<span aria-hidden className="dtp-live__dot" data-pulse={glyph === 'pulse' ? '' : undefined} />
 			) : (
-				<span aria-hidden className="dtp-live__arrow">
-					{glyph}
-				</span>
+				<ArrowIcon dir={glyph} size={9} />
 			)}
 			{follow ? 'following' : 'live'}
 		</button>

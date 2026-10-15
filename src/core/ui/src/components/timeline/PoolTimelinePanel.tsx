@@ -29,6 +29,7 @@ import { useGroupWindow, isAtLive } from './hooks/useGroupWindow';
 import { LiveFollowButton } from './LiveFollowButton';
 import './timeline.css';
 import { SleepDriveButton } from './SleepDriveButton';
+import { ArrowIcon } from '../ui/ArrowIcon';
 
 export interface PoolTimelinePanelProps {
 	/**
@@ -352,7 +353,10 @@ export function PoolTimelinePanel({
 			{/* ── range strip (carries the zoom dropdown — no toolbar) ── */}
 			<div className="dtp-rangestrip">
 				<span>
-					{fmtDateTime(window.start, hour12)} <span style={{ color: 'var(--ink-4)' }}>→</span>{' '}
+					{fmtDateTime(window.start, hour12)}{' '}
+					<span style={{ color: 'var(--ink-4)' }}>
+						<ArrowIcon size={9} />
+					</span>{' '}
 					{isLive ? 'now' : fmtDateTime(window.end, hour12)}
 				</span>
 				<span style={{ color: 'var(--ink-4)' }}>·</span>

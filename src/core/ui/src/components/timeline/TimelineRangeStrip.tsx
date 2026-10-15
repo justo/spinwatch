@@ -3,6 +3,7 @@ import { useTimeFormat } from '../../hooks/useTimeFormat';
 import type { TimeWindow } from './lib/timeWindow';
 import { isAtLive } from './hooks/useGroupWindow';
 import { LiveFollowButton } from './LiveFollowButton';
+import { ArrowIcon } from '../ui/ArrowIcon';
 
 export interface TimelineRangeStripProps {
 	window: TimeWindow;
@@ -21,7 +22,10 @@ export function TimelineRangeStrip({ window, now, follow, onToggleFollow }: Time
 	return (
 		<div className="dtp-rangestrip">
 			<span style={{ letterSpacing: '0.02em' }}>
-				{fmtDateTime(window.start, hour12)} <span style={{ color: 'var(--ink-4)' }}>→</span>{' '}
+				{fmtDateTime(window.start, hour12)}{' '}
+				<span style={{ color: 'var(--ink-4)' }}>
+					<ArrowIcon size={9} />
+				</span>{' '}
 				{atLive ? 'now' : fmtDateTime(window.end, hour12)}
 			</span>
 			<span style={{ color: 'var(--ink-4)' }}>·</span>
