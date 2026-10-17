@@ -102,7 +102,7 @@ db.prepare(`
 // names; the registry below is built from these instants, in UTC.
 const minuteOf = (t: number) => Math.floor(t / 60) * 60;
 const SCRUB_FIRED = minuteOf(now - 3 * H);
-const CLOUDSYNC_FIRED = minuteOf(now - 16 * H);
+const CLOUDSYNC_FIRED = minuteOf(now - 12 * H);
 const BACKUP_FIRED = minuteOf(now - 7 * H);
 // The same cloud sync, run by hand from the UI at no scheduled minute (#237).
 const CLOUDSYNC_BY_HAND = minuteOf(now - 2 * H) + 17;
@@ -120,28 +120,6 @@ db.prepare(
 	'INSERT INTO maintenance_spans (pool, kind, started_at, ended_at, last_seen_at) VALUES (?, ?, ?, NULL, ?)',
 ).run('tank', 'scrub', SCRUB_FIRED + 40, now);
 
-// The resilver also spun the pool up, exercising the shared lane's premise that
-// "woke disk" means the same on a maintenance bar as on a process bar. Written
-// as the zfs-source attribution queryMaintenanceSpans joins back to.
-insertWake(db, {
-	device: '/dev/sda',
-	pool: 'tank',
-	woken_at: now - 20 * H,
-	attributions: [
-		{
-			process_name: 'ZFS resilver',
-			pool: 'tank',
-			read_count: 0,
-			write_count: 0,
-			first_event_at: now - 20 * H,
-			last_event_at: now - 19 * H,
-			confidence: 'high' as const,
-			source: 'zfs' as const,
-			is_primary: true,
-		},
-	],
-});
-
 // registerDisk stamps joined_at = now; backdate memberships to before the window
 // so the 24h state history isn't clamped out as pre-membership 'nodata'.
 db.prepare('UPDATE pool_memberships SET joined_at = ? WHERE left_at IS NULL').run(now - 25 * H);
@@ -149,35 +127,6 @@ db.prepare('UPDATE pool_memberships SET joined_at = ? WHERE left_at IS NULL').ru
 const st = (device: string, tier: 'spinning' | 'low_power' | 'sleep', raw: string, hoursAgo: number) =>
 	insertState(db, device, raw, tier, now - Math.round(hoursAgo * H));
 
-// tank-4: spinning right up to the moment it left, which is what makes the
-// stale row dangerous — the last thing observed is a perfectly healthy state.
-st('/dev/sdf', 'spinning', 'IDLE_B', 24);
-st('/dev/sdf', 'spinning', 'ACTIVE', 9);
-db.prepare('UPDATE disks SET last_seen_at = ? WHERE serial = ?').run(now - 8 * H, 'tank-4');
-
-// tank-1: noisy — wakes often.
-st('/dev/sda', 'spinning', 'IDLE_B', 24);
-st('/dev/sda', 'sleep', 'STANDBY_Z', 22.5);
-st('/dev/sda', 'spinning', 'IDLE_B', 14);
-st('/dev/sda', 'sleep', 'STANDBY_Z', 13);
-st('/dev/sda', 'spinning', 'IDLE_B', 6);
-st('/dev/sda', 'sleep', 'STANDBY_Z', 5);
-st('/dev/sda', 'spinning', 'IDLE_B', 0.3);
-// tank-2: healthy sleeper.
-st('/dev/sdb', 'spinning', 'IDLE_B', 24);
-st('/dev/sdb', 'sleep', 'STANDBY_Z', 23);
-st('/dev/sdb', 'spinning', 'IDLE_B', 11);
-// PowerChoice steps down through reduced-RPM idle before parking the motor, so
-// the seed exercises the low_power tier that sits between spinning and standby.
-st('/dev/sdb', 'low_power', 'IDLE_C', 10.5);
-st('/dev/sdb', 'sleep', 'STANDBY_Z', 9);
-// tank-3: mostly spinning, sleeps twice — gives the collapsed pool bar some
-// windows where every drive is asleep.
-st('/dev/sdc', 'spinning', 'IDLE_B', 24);
-st('/dev/sdc', 'sleep', 'STANDBY_Z', 18);
-st('/dev/sdc', 'spinning', 'IDLE_B', 12);
-st('/dev/sdc', 'sleep', 'STANDBY_Z', 8);
-st('/dev/sdc', 'spinning', 'IDLE_B', 1);
 // backup-1: sleeps most of the day.
 st('/dev/sdd', 'spinning', 'IDLE_B', 24);
 st('/dev/sdd', 'sleep', 'STANDBY_Z', 20);
@@ -272,104 +221,133 @@ const NFSD_IDENTITY = wakerIdentity({
 	knownCause: 'nfsd',
 });
 
-// A day of wakes on tank-1 so the events/timeline views have volume; some
-// attributed to a container so the Wake Causes card populates too.
-for (let i = 0; i < 26; i++) {
-	const attributions =
-		i % 3 === 0
-			? [
-					{
-						process_name: 'php-fpm',
-						// container_id matters: the read model joins a wake to the IO session
-						// it caused on the full identity, not the process name alone.
-						container_id: 'c_nextcloud',
-						container_name: NEXTCLOUD_CONTAINER,
-						pool: 'tank',
-						read_count: 0,
-						write_count: 3,
-						first_event_at: now - i * 1800 - 3,
-						last_event_at: now - i * 1800 - 1,
-						confidence: 'high' as const,
-						is_primary: true,
-						identity: PHP_FPM_IDENTITY,
-					},
-				]
-			: i % 3 === 1
-				? [
-						{
-							process_name: 'ZFS txg sync',
-							pool: 'tank',
-							read_count: 0,
-							write_count: 0,
-							first_event_at: now - i * 1800 - 2,
-							last_event_at: now - i * 1800 - 2,
-							confidence: 'high' as const,
-							source: 'txg' as const,
-							detail: `txg ${48_211 + i} · ${4 + i} KiB flushed`,
-							is_primary: true,
-						},
-					]
-				: i % 6 === 2
-					? [
-							{
-								process_name: 'smartd',
-								pool: 'tank',
-								read_count: 0,
-								write_count: 0,
-								first_event_at: now - i * 1800 - 4,
-								last_event_at: now - i * 1800 - 4,
-								confidence: 'medium' as const,
-								source: 'journal' as const,
-								detail: 'smartd.service · Device: /dev/sda [SAT], SMART Usage Attribute: 194 changed',
-								is_primary: true,
-							},
-						]
-					: [];
-	insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: now - i * 1800, attributions });
-}
-for (let i = 0; i < 5; i++) {
-	insertWake(db, {
-		device: '/dev/sdb',
+// tank sleeps and wakes as a pool. Members park one after another (tank-3 last),
+// then the pool spins up together; each wake is recorded at that spin-up, on the
+// members whose transition was observable, and blamed on one cause per cycle.
+type Attribution = NonNullable<Parameters<typeof insertWake>[1]['attributions']>[number];
+const fileCause = (process_name: string, identity: IdentityFields, at: number, dataset: string | null = null) =>
+	({
+		process_name,
+		container_id: identity.containerId || null,
+		container_name: identity.containerName || null,
 		pool: 'tank',
-		woken_at: now - i * 4000 - 100,
-		attributions: [
-			{
-				process_name: 'smbd',
-				pool: 'tank',
-				read_count: 2,
-				write_count: 0,
-				first_event_at: now - i * 4000 - 103,
-				last_event_at: now - i * 4000 - 101,
-				confidence: 'medium' as const,
-				is_primary: true,
-				identity: SMBD_IDENTITY,
-			},
-		],
-	});
-}
+		dataset,
+		read_count: 2,
+		write_count: 3,
+		first_event_at: at - 4,
+		last_event_at: at - 1,
+		confidence: 'high',
+		source: 'file',
+		is_primary: true,
+		identity,
+	}) satisfies Attribution;
+const sourceCause = (
+	source: 'txg' | 'journal' | 'zfs',
+	process_name: string,
+	at: number,
+	detail: string | null,
+	confidence: 'high' | 'medium' = 'high',
+) =>
+	({
+		process_name,
+		pool: 'tank',
+		read_count: 0,
+		write_count: 0,
+		first_event_at: at - 2,
+		last_event_at: source === 'zfs' ? at + H : at - 2,
+		confidence,
+		source,
+		detail,
+		is_primary: true,
+	}) satisfies Attribution;
+const RCLONE_IDENTITY: IdentityFields = {
+	rawProcess: 'rclone',
+	commandLine: 'rclone sync /mnt/tank/media remote:media',
+	parentProcess: 'middlewared',
+	containerId: '',
+	containerName: '',
+	containerImage: '',
+	composeProject: '',
+	composeService: '',
+	cgroupPath: '/system.slice/middlewared.service',
+	runtime: '',
+	userId: 0,
+	process: 'rclone',
+	samplePath: '/mnt/tank/media',
+	knownCause: null,
+	kbFingerprint: signatureFingerprint,
+};
 
-// Two wakes covering both ends of the `unit` field.
-for (const [i, identity] of [UNKNOWN_TOOL_IDENTITY, NFSD_IDENTITY].entries()) {
-	const at = now - i * 5200 - 200;
+// Hours ago. tank-4 is gone after 8h; tank-2 is UNREADABLE from 9h to 5h, so
+// neither appears in a wake it could not have been seen to take part in.
+const hoursAgo = (h: number) => now - Math.round(h * H);
+const WAKE_PHP_1 = hoursAgo(7);
+const WAKE_PHP_2 = hoursAgo(4.2);
+const WAKE_SMBD = hoursAgo(9);
+const WAKE_SMARTD = hoursAgo(10.8);
+const cycles: { sleep: number; wake: number; cause: (at: number) => Attribution }[] = [
+	{ sleep: 23.5, wake: 21.5, cause: at => sourceCause('txg', 'ZFS txg sync', at, 'txg 48190 · 12 KiB flushed') },
+	{ sleep: 21, wake: 20, cause: at => sourceCause('zfs', 'ZFS resilver', at, null) },
+	{ sleep: 13.8, wake: 13.2, cause: at => fileCause(UNKNOWN_TOOL_IDENTITY.process, UNKNOWN_TOOL_IDENTITY, at) },
+	{
+		sleep: 12.9,
+		wake: (now - CLOUDSYNC_FIRED - 30) / H,
+		cause: at => fileCause('rclone', RCLONE_IDENTITY, at, 'tank/media'),
+	},
+	{
+		sleep: 11.6,
+		wake: 10.8,
+		cause: at =>
+			sourceCause(
+				'journal',
+				'smartd',
+				at,
+				'smartd.service · Device: /dev/sdb [SAT], SMART Usage Attribute: 194 changed',
+				'medium',
+			),
+	},
+	{ sleep: 10.6, wake: 10, cause: at => fileCause(NFSD_IDENTITY.process, NFSD_IDENTITY, at, 'tank/media') },
+	{ sleep: 9.8, wake: 9, cause: at => fileCause('smbd', SMBD_IDENTITY, at, 'tank/media') },
+	{ sleep: 8.5, wake: 7, cause: at => fileCause('php-fpm', PHP_FPM_IDENTITY, at, 'tank/nextcloud') },
+	{
+		sleep: 6.7,
+		wake: 6.1,
+		cause: at => sourceCause('txg', 'ZFS txg sync', at, 'txg 48377 · 36 KiB flushed (3 syncs)'),
+	},
+	{ sleep: 5, wake: 4.2, cause: at => fileCause('php-fpm', PHP_FPM_IDENTITY, at, 'tank/nextcloud') },
+	{
+		sleep: 3.9,
+		wake: (now - SCRUB_FIRED - 40) / H,
+		cause: at => sourceCause('zfs', 'ZFS scrub', at, null),
+	},
+];
+
+// How long before the pool parks each member does: tank-3 is always last.
+const parkLead: Record<string, number> = { '/dev/sda': 0.12, '/dev/sdb': 0.05, '/dev/sdc': 0, '/dev/sdf': 0.08 };
+const present = (device: string, h: number) =>
+	(device !== '/dev/sdf' || h > 8) && (device !== '/dev/sdb' || h <= 5 || h > 9);
+for (const device of Object.keys(parkLead)) st(device, 'spinning', 'IDLE_B', 24);
+for (const [i, c] of cycles.entries()) {
+	const at = Math.round(now - c.wake * H);
+	for (const d of Object.keys(parkLead).filter(d => present(d, c.sleep))) {
+		const parkAt = c.sleep + parkLead[d]!;
+		// PowerChoice steps down through reduced-RPM idle before parking the motor
+		// (the low_power tier), on tank-2 once.
+		if (d === '/dev/sdb' && i === 1) st(d, 'low_power', 'IDLE_C', parkAt + 0.3);
+		st(d, 'sleep', 'STANDBY_Z', parkAt);
+	}
+	const woken = Object.keys(parkLead).filter(d => present(d, c.sleep) && present(d, c.wake));
+	for (const d of woken) insertState(db, d, d === '/dev/sdf' ? 'ACTIVE' : 'IDLE_B', 'spinning', at);
 	insertWake(db, {
-		device: '/dev/sdc',
 		pool: 'tank',
 		woken_at: at,
-		attributions: [
-			{
-				process_name: identity.process,
-				pool: 'tank',
-				read_count: 4,
-				write_count: 0,
-				first_event_at: at - 3,
-				last_event_at: at - 1,
-				confidence: 'medium' as const,
-				is_primary: true,
-				identity,
-			},
-		],
+		disks: woken.map(device => ({ device })),
+		attributions: [c.cause(at)],
 	});
 }
+// tank-4: spinning right up to the moment it left, which is what makes the stale
+// row dangerous — the last thing observed is a perfectly healthy state.
+db.prepare('UPDATE disks SET last_seen_at = ? WHERE serial = ?').run(hoursAgo(8), 'tank-4');
 
 // ── Knowledge-base digest (#78) ──────────────────────────────────────────────
 // A completed re-match run with a few transitions, so the post-upgrade digest
@@ -548,9 +526,6 @@ const ses = (
 	},
 });
 
-const wakeSda = (i: number) => now - i * 1800; // matches the /dev/sda wakes above
-const wakeSdb = (i: number) => now - i * 4000 - 100; // matches the /dev/sdb wakes above
-
 flushIoSessions(db, [
 	// Wakers: the attributed identity, running across the instant its wake was
 	// recorded at (the access precedes the detected spin-up).
@@ -558,10 +533,9 @@ flushIoSessions(db, [
 	// resolve to one identity row: a process that woke a pool and then kept
 	// working is one thing, and the detail panel's totals only read correctly
 	// (#171) if its sessions and its wakes hang off the same identity.
-	ses('php-fpm', NEXTCLOUD_CONTAINER, 'tank', 'tank/nextcloud', wakeSda(18) - 30, wakeSda(18) + 210, PHP_FPM_IDENTITY),
-	ses('php-fpm', NEXTCLOUD_CONTAINER, 'tank', 'tank/nextcloud', wakeSda(9) - 20, wakeSda(9) + 300, PHP_FPM_IDENTITY),
-	ses('php-fpm', NEXTCLOUD_CONTAINER, 'tank', 'tank/nextcloud', wakeSda(3) - 15, wakeSda(3) + 120, PHP_FPM_IDENTITY),
-	ses('smbd', '', 'tank', 'tank/media', wakeSdb(3) - 40, wakeSdb(3) + 600, SMBD_IDENTITY),
+	ses('php-fpm', NEXTCLOUD_CONTAINER, 'tank', 'tank/nextcloud', WAKE_PHP_1 - 20, WAKE_PHP_1 + 300, PHP_FPM_IDENTITY),
+	ses('php-fpm', NEXTCLOUD_CONTAINER, 'tank', 'tank/nextcloud', WAKE_PHP_2 - 15, WAKE_PHP_2 + 120, PHP_FPM_IDENTITY),
+	ses('smbd', '', 'tank', 'tank/media', WAKE_SMBD - 40, WAKE_SMBD + 600, SMBD_IDENTITY),
 	// Ordinary activity on an already-awake pool — no wake attributed to these.
 	ses('plexmediaserver', 'ix-plex-plex-1', 'tank', 'tank/media', now - 20 * H, now - 20 * H + 2400, {
 		containerImage: 'plexinc/pms-docker:1.43.3.10828-00f62d37d',
@@ -570,7 +544,7 @@ flushIoSessions(db, [
 	}),
 	// A sidecar: the process name says "postgres" and nothing else, so the app
 	// it belongs to is the only thing that makes the row legible.
-	ses('postgres', 'ix-immich-pgvecto-1', 'tank', 'tank/db', now - 11 * H, now - 11 * H + 1800, {
+	ses('postgres', 'ix-immich-pgvecto-1', 'tank', 'tank/db', WAKE_SMARTD + 120, WAKE_SMARTD + 600, {
 		containerImage: 'ghcr.io/immich-app/postgres:18-vectorchord0.5.3',
 		composeProject: 'ix-immich',
 		composeService: 'pgvecto',
@@ -604,43 +578,6 @@ flushIoSessions(db, [
 		),
 	),
 ]);
-
-insertWake(db, {
-	device: '/dev/sdb',
-	pool: 'tank',
-	woken_at: CLOUDSYNC_FIRED + 30,
-	attributions: [
-		{
-			process_name: 'rclone',
-			pool: 'tank',
-			dataset: 'tank/media',
-			read_count: 120,
-			write_count: 0,
-			first_event_at: CLOUDSYNC_FIRED + 20,
-			last_event_at: CLOUDSYNC_FIRED + 29,
-			confidence: 'high' as const,
-			source: 'file' as const,
-			is_primary: true,
-			identity: {
-				rawProcess: 'rclone',
-				commandLine: 'rclone sync /mnt/tank/media remote:media',
-				parentProcess: 'middlewared',
-				containerId: '',
-				containerName: '',
-				containerImage: '',
-				composeProject: '',
-				composeService: '',
-				cgroupPath: '/system.slice/middlewared.service',
-				runtime: '',
-				userId: 0,
-				process: 'rclone',
-				samplePath: '/mnt/tank/media',
-				knownCause: null,
-				kbFingerprint: signatureFingerprint,
-			},
-		},
-	],
-});
 
 const utcCron = (t: number, dow = '*') => {
 	const d = new Date(t * 1000);
