@@ -75,9 +75,8 @@ function splitBars(events: TimelineBar[], maxLanes: number): Group[] {
 	];
 }
 
-// Each group is packed into its own lanes, stacked in order. packLanes floors its
-// answer at one lane, so an empty group is skipped rather than billed a lane it
-// does not use, and the floor is applied once to the total.
+// Groups stack in order. An empty one is skipped rather than billed the lane
+// packLanes floors at, and the floor is applied once to the total.
 function packGroups(events: TimelineBar[], now: number, maxLanes: number) {
 	let offset = 0;
 	const placed: { item: TimelineBar; lane: number }[] = [];
@@ -127,10 +126,7 @@ export function layoutProcessBars(
 	for (const { item, lane } of placed) {
 		const next = barFor(item, lane, scale, now, minBarPx);
 		const cur = open[lane];
-		// A process-less cause shares the lane but never a cluster with a session:
-		// merged, the bar would be neither, and open nothing.
-		const sameKind = cur !== null && isCauseBar(cur.items[0]!) === isCauseBar(item);
-		if (cur && sameKind && next.x <= cur.x + cur.w + gapPx) {
+		if (cur && next.x <= cur.x + cur.w + gapPx) {
 			const right = Math.max(cur.x + cur.w, next.x + next.w);
 			cur.x = Math.min(cur.x, next.x);
 			cur.w = right - cur.x;

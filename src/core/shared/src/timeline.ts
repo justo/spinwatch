@@ -89,11 +89,15 @@ export interface TimelineMaintenanceEvent extends TimelineBarBase {
 	operation: string; // scrub | resilver | rebuild | trim | initialize | expand
 }
 
+// Wake causes with no process behind them, as `wake_attributions.source` names them.
+export const CAUSE_SOURCES = ['zfs', 'txg', 'journal'] as const;
+export type CauseSource = (typeof CAUSE_SOURCES)[number];
+
 // A wake cause with no process behind it (a txg flush, a journal line, ZFS work
 // a probe saw no span for), drawn from the wake's primary attribution.
 export interface TimelineCauseEvent extends TimelineBarBase {
 	kind: 'cause';
-	source: 'zfs' | 'txg' | 'journal';
+	source: CauseSource;
 	name: string; // as recorded, e.g. "ZFS txg sync"; with `source`, the cause page's key
 	detail: string | null;
 	confidence: 'high' | 'medium' | 'low' | 'unknown';

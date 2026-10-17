@@ -117,9 +117,12 @@ describe('ProcessActivityTrack', () => {
 			expect(screen.getByTestId('cause-detail')).toHaveTextContent('txg 1 · 4 KiB flushed');
 		});
 
-		it('draws beside a process session without merging into it', () => {
+		it('clusters with a session it would overlap, named for both', () => {
 			const { container } = renderTrack([ev(1, 0, 40), txg(1, 41)]);
-			expect(container.querySelectorAll('[data-testid="process-bar"]')).toHaveLength(2);
+			const bar = container.querySelector('[data-testid="process-bar"]')!;
+			expect(container.querySelectorAll('[data-testid="process-bar"]')).toHaveLength(1);
+			fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+			expect(screen.getByTestId('process-tooltip')).toHaveTextContent('2 items');
 		});
 
 		it('counts a cluster of them as wakes', () => {

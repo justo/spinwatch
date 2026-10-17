@@ -1,11 +1,11 @@
 import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
-import { getCauseDetail, type CauseSource } from '../../db/queries/causes';
+import { CAUSE_SOURCES, type CauseSource } from '@spinwatch/shared';
+import { getCauseDetail } from '../../db/queries/causes';
 
 // Detail for a cause with no identity to key on (#210), which the identity
 // routes cannot serve.
 
-const SOURCES: CauseSource[] = ['zfs', 'txg', 'journal'];
 const DEFAULT_INSTANCES = 500;
 const MAX_INSTANCES = 2000;
 
@@ -14,7 +14,7 @@ export function causesRoutes(db: Database) {
 
 	app.get('/causes/:source/:name', c => {
 		const source = c.req.param('source') as CauseSource;
-		if (!SOURCES.includes(source)) return c.json({ error: 'unknown source' }, 400);
+		if (!(CAUSE_SOURCES as readonly string[]).includes(source)) return c.json({ error: 'unknown source' }, 400);
 
 		// 'file' is excluded above: those have an identity, and /identities/:id.
 		// Hono's c.req.param() already URI-decodes the segment — decoding again

@@ -50,11 +50,11 @@ const txg = (id: number, at: number): TimelineCauseEvent => ({
 });
 
 describe('layoutProcessBars', () => {
-	// Merged, the bar would be neither a cause nor a process and open nothing.
-	it('never clusters a process-less cause with a session beside it', () => {
+	// Kept apart, the dot would paint over the session and hide it.
+	it('clusters a process-less cause with a session it would overlap', () => {
 		const { bars, laneCount } = layoutProcessBars([ev(1, 100, 200), txg(1, 202)], win, scale, 1000);
-		expect(bars).toHaveLength(2);
-		expect(bars.every(b => b.items.length === 1)).toBe(true);
+		expect(bars).toHaveLength(1);
+		expect(bars[0]!.items).toHaveLength(2);
 		expect(laneCount).toBe(1);
 	});
 

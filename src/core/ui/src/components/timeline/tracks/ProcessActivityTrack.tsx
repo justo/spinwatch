@@ -203,9 +203,8 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 							// theme token on `backgroundColor`; the hatch on top is a neutral
 							// SVG that just darkens it, since a data URI cannot read CSS vars.
 							//
-							// Orange marks the run that spun the pool up. It is the same bar,
-							// recoloured — the wake belongs to a process's IO, so it is said
-							// once, on that process's pill, not again as a separate mark.
+							// Orange marks what spun the pool up: the session that did, recoloured,
+							// or — when no session carries the wake — a bar drawn from the wake.
 							// Maintenance is a solid green, distinct from every process colour:
 							// it shares the lane so the "what kept my disk awake" question has
 							// one answer list, but it is not a process and must not read as
@@ -313,7 +312,9 @@ function barName(bar: TimelineBar): string {
 }
 
 function clusterNoun(bar: ProcessBar): string {
-	return `${bar.items.length} ${bar.items.every(isCauseBar) ? 'wakes' : 'sessions'}`;
+	const causes = bar.items.filter(isCauseBar).length;
+	const noun = causes === bar.items.length ? 'wakes' : causes === 0 ? 'sessions' : 'items';
+	return `${bar.items.length} ${noun}`;
 }
 
 // A cluster is scheduled only when every session in it is; one unscheduled run

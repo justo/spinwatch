@@ -1,3 +1,5 @@
+import type { CauseSource } from '@spinwatch/shared';
+
 // Wire types for the browser API. Mirrors what src/core/server/src/routes/api
 // serves; the request layer that fetches them is in ./index.ts.
 
@@ -487,7 +489,7 @@ export type IdentityInstance = {
 };
 
 // A cause with no process behind it (#210). Same page, different template.
-export type CauseSource = 'zfs' | 'txg' | 'journal';
+export type { CauseSource };
 
 export type CauseInstance = {
 	id: number;

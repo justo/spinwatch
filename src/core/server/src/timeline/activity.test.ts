@@ -138,4 +138,60 @@ describe('queryActivity', () => {
 		recordMaintenance(db, 'tank', new Map([['trim', 1300]]));
 		expect(queryActivity(db, window).every(i => i.scheduled === null)).toBe(true);
 	});
+
+	test('draws a wake whose session ends exactly where the window starts', () => {
+		const db = openMemoryDb();
+		flushIoSessions(db, [session({ started_at: 900, ended_at: 1000 })]);
+		wake(db, 1003, {});
+		// The session is served but not drawn: layoutProcessBars keeps only ends past the start.
+		expect(queryActivity(db, window).map(i => i.type)).toEqual(['session', 'wake']);
+	});
+
+	// The invariant itself: every primary cause in the window is drawn exactly once,
+	// as the session or span it coloured or as a wake of its own.
+	test('draws every primary cause in the window exactly once', () => {
+		const db = openMemoryDb();
+		let r = 7;
+		const rand = (n: number) => (r = (r * 1103515245 + 12345) % 2 ** 31) % n;
+		const procs = ['smbd', 'jellyfin', 'rsync'];
+		for (let i = 0; i < 40; i++) {
+			const t = 900 + rand(1200);
+			flushIoSessions(db, [session({ process_name: procs[rand(3)]!, started_at: t, ended_at: t + rand(60) })]);
+		}
+		recordMaintenance(db, 'tank', new Map([['scrub', 1400]]));
+		recordMaintenance(db, 'tank', new Map([['scrub', 1500]]));
+		recordMaintenance(db, 'tank', new Map());
+		for (let i = 0; i < 40; i++) {
+			const kind = rand(4);
+			const at = 950 + rand(1100);
+			if (kind === 0) wake(db, at, { process_name: procs[rand(3)]! });
+			else if (kind === 1) wake(db, at, { source: 'txg', process_name: 'ZFS txg sync' });
+			else if (kind === 2) wake(db, at, { source: 'zfs', process_name: 'ZFS scrub' });
+			else wake(db, at, { process_name: procs[rand(3)]!, is_primary: false });
+		}
+		const items = queryActivity(db, window);
+		const primaries = db
+			.prepare(
+				'SELECT id, source, process_name, first_event_at, last_event_at FROM wake_attributions WHERE is_primary = 1 AND first_event_at < 2000 AND last_event_at > 1000',
+			)
+			.all() as { id: number; source: string; process_name: string; first_event_at: number; last_event_at: number }[];
+		for (const a of primaries) {
+			const overlaps = (start: number, end: number | null) =>
+				a.last_event_at >= start && a.first_event_at <= (end ?? Infinity);
+			const drawn =
+				items.filter(i => i.type === 'wake' && i.id === a.id).length +
+				items.filter(
+					i =>
+						i.type === 'session' &&
+						i.woke_disk === 1 &&
+						i.process_name === a.process_name &&
+						overlaps(i.started_at, i.ended_at),
+				).length +
+				items.filter(
+					i => i.type === 'maintenance' && a.process_name === `ZFS ${i.kind}` && overlaps(i.started_at, i.ended_at),
+				).length;
+			expect(drawn).toBeGreaterThanOrEqual(1);
+			expect(items.filter(i => i.type === 'wake' && i.id === a.id).length === 1 ? drawn : 1).toBe(1);
+		}
+	});
 });

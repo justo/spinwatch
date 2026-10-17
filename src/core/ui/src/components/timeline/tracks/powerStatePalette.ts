@@ -124,7 +124,7 @@ export const isAwake = (s: TimelinePowerState): boolean =>
 
 export interface WindowStats {
 	asleepPct: number; // % of *evidenced* time spent asleep (unknown excluded)
-	wakes: number; // awake runs entered from sleep/unknown/window-start
+	wakes: number; // awake runs whose last evidenced state before them was asleep
 }
 
 // Clips segments to the window (ongoing → now). asleep% excludes UNKNOWN from
@@ -135,11 +135,17 @@ export function windowStats(segments: TimelineSegment[], window: TimeWindow, now
 	const ordered = [...segments].sort((a, b) => a.startedAt - b.startedAt);
 	let asleepMs = 0;
 	let unknownMs = 0;
-	const states: TimelinePowerState[] = [];
+	let wakes = 0;
+	// Looks back past NO DATA and UNREADABLE, and before the window: a run already
+	// awake when the window opens, or resumed after a restart, is not a wake.
+	let lastEvidenced: TimelinePowerState | null = null;
 	for (const s of ordered) {
 		const e = s.endedAt ?? now;
 		const a = Math.max(s.startedAt, start);
 		const b = Math.min(e, end);
+		const evidenced = s.state !== UNKNOWN_STATE && !isUnreadable(s.state);
+		if (b > a && isAwake(s.state) && lastEvidenced !== null && isAsleep(lastEvidenced) && s.startedAt >= start) wakes++;
+		if (evidenced) lastEvidenced = s.state;
 		if (b <= a) continue;
 		const dur = b - a;
 		if (isAsleep(s.state)) asleepMs += dur;
@@ -148,11 +154,9 @@ export function windowStats(segments: TimelineSegment[], window: TimeWindow, now
 		// *evidenced* time, and an unreadable stretch is not evidence the drive was
 		// awake — including it would silently assert "not asleep" from a
 		// non-observation, which is the guess this change exists to remove.
-		if (s.state === UNKNOWN_STATE || isUnreadable(s.state)) unknownMs += dur;
-		states.push(s.state);
+		if (!evidenced) unknownMs += dur;
 	}
 	const denom = Math.max(1, end - start - unknownMs);
-	const wakes = states.filter((st, i) => isAwake(st) && (i === 0 || !isAwake(states[i - 1]))).length;
 	return { asleepPct: Math.round((asleepMs / denom) * 100), wakes };
 }
 

@@ -29,18 +29,25 @@ export function getSessions(db: Database, from: number, to: number): SessionRow[
 // happened to be writing; `is_primary` is the one selectPrimary judged the cause,
 // and is what the events view reports as the waker — so orange means the same
 // thing in both places.
+export const sessionCarries = (a: string, s: string) => `
+      ${a}.is_primary = 1
+      AND ${a}.process_name = ${s}.process_name
+      AND ${a}.pool = ${s}.pool
+      AND COALESCE(${a}.container_id, '') = ${s}.container_id
+      AND ${a}.last_event_at >= ${s}.started_at
+      AND ${a}.first_event_at <= ${s}.ended_at`;
+
+// The maintenance twin; see MAINTENANCE_WOKE_SQL.
+export const spanCarries = (a: string, m: string) => `
+      ${a}.is_primary = 1
+      AND ${a}.source = 'zfs'
+      AND ${a}.pool = ${m}.pool
+      AND ${a}.process_name = 'ZFS ' || ${m}.kind
+      AND ${a}.last_event_at >= ${m}.started_at
+      AND ${a}.first_event_at <= COALESCE(${m}.ended_at, unixepoch())`;
+
 export const WOKE_DISK_SQL = `
-  EXISTS (
-    SELECT 1
-    FROM wake_attributions a
-    JOIN wake_events w ON w.id = a.wake_event_id
-    WHERE a.is_primary = 1
-      AND a.process_name = s.process_name
-      AND a.pool = s.pool
-      AND COALESCE(a.container_id, '') = s.container_id
-      AND a.last_event_at >= s.started_at
-      AND a.first_event_at <= s.ended_at
-  ) AS woke_disk`;
+  EXISTS (SELECT 1 FROM wake_attributions a WHERE ${sessionCarries('a', 's')}) AS woke_disk`;
 
 // queryIoSessions returns IO activity sessions whose [started_at, ended_at]
 // interval overlaps [from, to], optionally restricted to one pool, oldest-first.
@@ -93,8 +100,8 @@ export type WakeOnlyRow = {
 	compose_service: string | null;
 };
 
-// The two exclusions invert WOKE_DISK_SQL and MAINTENANCE_WOKE_SQL over the rows the
-// same request draws, so each wake is drawn exactly once. See Key files.
+// Excludes what WOKE_DISK_SQL and MAINTENANCE_WOKE_SQL carry, over the rows the
+// client draws (strict edges, as layoutProcessBars), so each wake draws once.
 export function queryWakeOnlyAttributions(
 	db: Database,
 	opts: { pool?: string | null; from: number; to: number },
@@ -109,23 +116,11 @@ export function queryWakeOnlyAttributions(
             WHERE a.is_primary = 1
               AND a.first_event_at <= $to AND a.last_event_at >= $from
               AND a.id NOT IN (
-                SELECT c.id FROM io_sessions s
-                  JOIN wake_attributions c
-                    ON c.is_primary = 1
-                   AND c.pool = s.pool
-                   AND c.process_name = s.process_name
-                   AND COALESCE(c.container_id, '') = s.container_id
-                   AND c.last_event_at >= s.started_at
-                   AND c.first_event_at <= s.ended_at
-                 WHERE s.started_at <= $to AND s.ended_at >= $from)
+                SELECT c.id FROM io_sessions s JOIN wake_attributions c ON ${sessionCarries('c', 's')}
+                 WHERE s.started_at < $to AND s.ended_at > $from)
               AND NOT EXISTS (
                 SELECT 1 FROM maintenance_spans m
-                 WHERE a.source = 'zfs'
-                   AND m.pool = a.pool
-                   AND a.process_name = 'ZFS ' || m.kind
-                   AND m.started_at <= $to AND COALESCE(m.ended_at, $to) >= $from
-                   AND a.last_event_at >= m.started_at
-                   AND a.first_event_at <= COALESCE(m.ended_at, unixepoch()))`;
+                 WHERE m.started_at < $to AND COALESCE(m.ended_at, $to) > $from AND ${spanCarries('a', 'm')})`;
 	const params: Record<string, number | string> = { $from: opts.from, $to: opts.to };
 	if (opts.pool) {
 		q += ' AND a.pool = $pool';

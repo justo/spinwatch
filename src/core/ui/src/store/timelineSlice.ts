@@ -19,9 +19,9 @@ import type {
 	TimelineMaintenanceEvent,
 	ScheduledMatch,
 } from '@spinwatch/shared';
+import { CAUSE_SOURCES } from '@spinwatch/shared';
 import { appendLiveSegment, buildSegments, rawToTimelineState } from '../components/timeline/lib/segments';
 import type { TimeWindow } from '../components/timeline/lib/timeWindow';
-import { CAUSE_SOURCES } from '../components/identity/route';
 import type { NowMarkerStyle } from '../components/timeline/NowMarker';
 
 export type TrackConfig = {

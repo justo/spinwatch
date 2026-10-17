@@ -48,10 +48,6 @@ export const sessionActivity = (r: SessionLike): Activity => ({
 	source: 'file',
 });
 
-export function annotateSessions<T extends SessionLike>(db: Database, rows: T[]): Scheduled<T>[] {
-	return annotate(db, rows, sessionActivity);
-}
-
 type SpanLike = { started_at: number; pool: string; kind: string };
 
 export const spanActivity = (r: SpanLike): Activity => ({

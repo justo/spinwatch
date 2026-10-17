@@ -130,6 +130,8 @@ const st = (device: string, tier: 'spinning' | 'low_power' | 'sleep', raw: strin
 // backup-1: sleeps most of the day.
 st('/dev/sdd', 'spinning', 'IDLE_B', 24);
 st('/dev/sdd', 'sleep', 'STANDBY_Z', 20);
+insertState(db, '/dev/sdd', 'IDLE_B', 'spinning', BACKUP_FIRED + 25);
+st('/dev/sdd', 'sleep', 'STANDBY_Z', 5);
 st('/dev/sdd', 'spinning', 'IDLE_B', 3);
 st('/dev/sdd', 'sleep', 'STANDBY_Z', 2);
 // spare-1: no pool, so no activity or wake attribution can exist for it — but its
@@ -221,9 +223,8 @@ const NFSD_IDENTITY = wakerIdentity({
 	knownCause: 'nfsd',
 });
 
-// tank sleeps and wakes as a pool. Members park one after another (tank-3 last),
-// then the pool spins up together; each wake is recorded at that spin-up, on the
-// members whose transition was observable, and blamed on one cause per cycle.
+// tank parks member by member and spins up as a pool; each wake is recorded at
+// that spin-up, on the members whose transition was observable, with one cause.
 type Attribution = NonNullable<Parameters<typeof insertWake>[1]['attributions']>[number];
 const fileCause = (process_name: string, identity: IdentityFields, at: number, dataset: string | null = null) =>
 	({
@@ -278,8 +279,8 @@ const RCLONE_IDENTITY: IdentityFields = {
 	kbFingerprint: signatureFingerprint,
 };
 
-// Hours ago. tank-4 is gone after 8h; tank-2 is UNREADABLE from 9h to 5h, so
-// neither appears in a wake it could not have been seen to take part in.
+// Hours ago. tank-4 leaves at 8h; tank-2 is UNREADABLE from 9h to 5h, so neither
+// appears in a wake it could not have been seen to take part in.
 const hoursAgo = (h: number) => now - Math.round(h * H);
 const WAKE_PHP_1 = hoursAgo(7);
 const WAKE_PHP_2 = hoursAgo(4.2);
@@ -345,8 +346,8 @@ for (const [i, c] of cycles.entries()) {
 		attributions: [c.cause(at)],
 	});
 }
-// tank-4: spinning right up to the moment it left, which is what makes the stale
-// row dangerous — the last thing observed is a perfectly healthy state.
+// tank-4 (#286) parks before it leaves: the demo's probe is unreachable, so absence
+// is never judged here, and an ACTIVE tail would hold the pool awake to now.
 db.prepare('UPDATE disks SET last_seen_at = ? WHERE serial = ?').run(hoursAgo(8), 'tank-4');
 
 // ── Knowledge-base digest (#78) ──────────────────────────────────────────────
@@ -484,6 +485,31 @@ setKbState(db, {
 // Sessions resolve to an attribution identity (#78) so the process track can
 // show the captured comm alongside the display name. `rawProcess` defaults to
 // the process name — only middlewared actually presents under a different comm.
+const sesIdentity = (
+	process_name: string,
+	container_name: string,
+	dataset: string | null,
+	identity?: Partial<IdentityFields>,
+): IdentityFields => ({
+	rawProcess: process_name,
+	commandLine: '',
+	parentProcess: 'init',
+	containerId: container_name ? `c_${container_name}` : '',
+	containerName: container_name,
+	containerImage: '',
+	composeProject: '',
+	composeService: '',
+	cgroupPath: '',
+	runtime: container_name ? 'docker' : '',
+	userId: 0,
+	process: process_name,
+	samplePath: dataset ? `/mnt/${dataset}` : '/mnt/tank',
+	knownCause: null,
+	kbFingerprint: signatureFingerprint,
+	...identity,
+});
+// container_id comes from the identity, as on a wake attribution: WOKE_DISK_SQL
+// joins the two on it.
 const ses = (
 	process_name: string,
 	container_name: string,
@@ -492,39 +518,25 @@ const ses = (
 	started_at: number,
 	ended_at: number | null,
 	identity?: Partial<IdentityFields>,
-): IoSession => ({
-	id: null,
-	process_name,
-	container_id: container_name ? `c_${container_name}` : '',
-	container_name,
-	pool,
-	dataset,
-	started_at,
-	ended_at: ended_at ?? now,
-	read_count: 12,
-	write_count: 4,
-	sample_count: 6,
-	active_seconds: Math.round(((ended_at ?? now) - started_at) * 0.4),
-	open: ended_at === null,
-	identity: {
-		rawProcess: process_name,
-		commandLine: '',
-		parentProcess: 'init',
-		containerId: container_name ? `c_${container_name}` : '',
-		containerName: container_name,
-		containerImage: '',
-		composeProject: '',
-		composeService: '',
-		cgroupPath: '',
-		runtime: container_name ? 'docker' : '',
-		userId: 0,
-		process: process_name,
-		samplePath: dataset ? `/mnt/${dataset}` : '/mnt/tank',
-		knownCause: null,
-		kbFingerprint: signatureFingerprint,
-		...identity,
-	},
-});
+): IoSession => {
+	const ident = sesIdentity(process_name, container_name, dataset, identity);
+	return {
+		id: null,
+		process_name,
+		container_id: ident.containerId,
+		container_name,
+		pool,
+		dataset,
+		started_at,
+		ended_at: ended_at ?? now,
+		read_count: 12,
+		write_count: 4,
+		sample_count: 6,
+		active_seconds: Math.round(((ended_at ?? now) - started_at) * 0.4),
+		open: ended_at === null,
+		identity: ident,
+	};
+};
 
 flushIoSessions(db, [
 	// Wakers: the attributed identity, running across the instant its wake was
@@ -549,9 +561,9 @@ flushIoSessions(db, [
 		composeProject: 'ix-immich',
 		composeService: 'pgvecto',
 	}),
-	ses('restic', 'backup', 'backup', 'backup/snapshots', BACKUP_FIRED + 25, BACKUP_FIRED + 5400),
+	ses('restic', 'backup', 'backup', 'backup/snapshots', BACKUP_FIRED + 20, BACKUP_FIRED + 5400),
 	// A scheduled cloud sync that spun the pool up: violet bar, orange rim.
-	ses('rclone', '', 'tank', 'tank/media', CLOUDSYNC_FIRED + 20, CLOUDSYNC_FIRED + 2400),
+	ses('rclone', '', 'tank', 'tank/media', CLOUDSYNC_FIRED + 20, CLOUDSYNC_FIRED + 2400, RCLONE_IDENTITY),
 	ses('rclone', '', 'tank', 'tank/media', CLOUDSYNC_BY_HAND + 3, CLOUDSYNC_BY_HAND + 900),
 	// A container started outside compose: name and image resolve, compose
 	// identity does not, and the UI falls back to the container name.
@@ -578,6 +590,26 @@ flushIoSessions(db, [
 		),
 	),
 ]);
+
+// backup-1 (single member): the scheduled restic run woke it; the later wake
+// recorded nothing, the "No attributions recorded" state of the Events table.
+insertWake(db, {
+	device: '/dev/sdd',
+	pool: 'backup',
+	woken_at: BACKUP_FIRED + 25,
+	attributions: [
+		{
+			...fileCause(
+				'restic',
+				sesIdentity('restic', 'backup', 'backup/snapshots'),
+				BACKUP_FIRED + 25,
+				'backup/snapshots',
+			),
+			pool: 'backup',
+		},
+	],
+});
+insertWake(db, { device: '/dev/sdd', pool: 'backup', woken_at: now - 3 * H, attributions: [] });
 
 const utcCron = (t: number, dow = '*') => {
 	const d = new Date(t * 1000);
