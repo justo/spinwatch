@@ -69,6 +69,68 @@ export function queryIoSessions(
 	return db.prepare(q).all(...params) as IoSessionRow[];
 }
 
+// A primary wake attribution that no session or span already carries as its
+// `woke_disk`, so the timeline draws it as a bar of its own.
+export type WakeOnlyRow = {
+	id: number;
+	source: string;
+	process_name: string;
+	raw_process_name: string | null;
+	identity_id: number | null;
+	container_id: string | null;
+	container_name: string | null;
+	pool: string;
+	dataset: string | null;
+	first_event_at: number;
+	last_event_at: number;
+	read_count: number;
+	write_count: number;
+	confidence: string;
+	detail: string | null;
+	known_cause: string | null;
+	container_image: string | null;
+	compose_project: string | null;
+	compose_service: string | null;
+};
+
+// The NOT EXISTS clauses invert WOKE_DISK_SQL and MAINTENANCE_WOKE_SQL, so each
+// wake is drawn exactly once. See `src/timeline/activity.ts` in the Key files table.
+export function queryWakeOnlyAttributions(
+	db: Database,
+	opts: { pool?: string | null; from: number; to: number },
+): WakeOnlyRow[] {
+	let q = `SELECT a.id, a.source, a.process_name, a.raw_process_name, a.identity_id,
+                    a.container_id, a.container_name, a.pool, a.dataset,
+                    a.first_event_at, a.last_event_at, a.read_count, a.write_count,
+                    a.confidence, a.detail,
+                    i.known_cause, i.container_image, i.compose_project, i.compose_service
+             FROM wake_attributions a
+             LEFT JOIN attribution_identities i ON i.id = a.identity_id
+            WHERE a.is_primary = 1
+              AND a.first_event_at <= ? AND a.last_event_at >= ?
+              AND NOT EXISTS (
+                SELECT 1 FROM io_sessions s
+                 WHERE s.process_name = a.process_name
+                   AND s.pool = a.pool
+                   AND s.container_id = COALESCE(a.container_id, '')
+                   AND a.last_event_at >= s.started_at
+                   AND a.first_event_at <= s.ended_at)
+              AND NOT EXISTS (
+                SELECT 1 FROM maintenance_spans m
+                 WHERE a.source = 'zfs'
+                   AND m.pool = a.pool
+                   AND a.process_name = 'ZFS ' || m.kind
+                   AND a.last_event_at >= m.started_at
+                   AND a.first_event_at <= COALESCE(m.ended_at, unixepoch()))`;
+	const params: (number | string)[] = [opts.to, opts.from];
+	if (opts.pool) {
+		q += ' AND a.pool = ?';
+		params.push(opts.pool);
+	}
+	q += ' ORDER BY a.first_event_at ASC';
+	return db.prepare(q).all(...params) as WakeOnlyRow[];
+}
+
 // Pool membership intervals overlapping [from, to]. The timeline uses these to
 // attribute each disk's state segments to the pool it was actually in at that
 // time, so history doesn't retroactively move when a disk changes pools. #61

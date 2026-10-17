@@ -5,7 +5,6 @@ import type { Coverage, DiskState } from '../api';
 
 const getCoverage = vi.fn();
 const getActivity = vi.fn();
-const getMaintenance = vi.fn();
 const getDiskStates = vi.fn();
 const getEvents = vi.fn();
 
@@ -13,7 +12,6 @@ vi.mock('../api', () => ({
 	api: {
 		getCoverage: (...a: unknown[]) => getCoverage(...a),
 		getActivity: (...a: unknown[]) => getActivity(...a),
-		getMaintenance: (...a: unknown[]) => getMaintenance(...a),
 		getDiskStates: (...a: unknown[]) => getDiskStates(...a),
 		getEvents: (...a: unknown[]) => getEvents(...a),
 	},
@@ -56,7 +54,6 @@ beforeEach(() => {
 	vi.spyOn(Date, 'now').mockImplementation(() => clock);
 	getCoverage.mockResolvedValue([coverage(0, 100)]);
 	getActivity.mockResolvedValue([]);
-	getMaintenance.mockResolvedValue([]);
 	getDiskStates.mockResolvedValue([state(0, 'ACTIVE')]);
 	getEvents.mockResolvedValue([]);
 });
@@ -81,9 +78,56 @@ describe('loadTimelineWindow', () => {
 
 		expect(getCoverage).toHaveBeenCalledTimes(1);
 		expect(getActivity).toHaveBeenCalledTimes(2); // tank, pool2 — not 3 drives
-		// Maintenance is pool-scoped too, and fetched on the same fan-out (#210).
-		expect(getMaintenance).toHaveBeenCalledTimes(2);
 		expect(getDiskStates).toHaveBeenCalledTimes(3);
+	});
+
+	test('maps each kind /activity serves to its bar', async () => {
+		const store = makeStore();
+		const wake = {
+			type: 'wake',
+			id: 7,
+			pool: 'tank',
+			first_event_at: 100,
+			last_event_at: 100,
+			raw_process_name: null,
+			identity_id: null,
+			container_id: null,
+			container_name: null,
+			dataset: null,
+			read_count: 0,
+			write_count: 0,
+			confidence: 'high',
+			known_cause: null,
+			container_image: null,
+			compose_project: null,
+			compose_service: null,
+			scheduled: null,
+		};
+		getActivity.mockImplementation((p: { pool: string }) =>
+			Promise.resolve(
+				p.pool !== 'tank'
+					? []
+					: [
+							{ type: 'maintenance', id: 1, pool: 'tank', kind: 'scrub', started_at: 10, ended_at: 20, woke_disk: 0 },
+							{ ...wake, source: 'txg', process_name: 'ZFS txg sync', detail: 'txg 9 · 4 KiB flushed' },
+							{ ...wake, id: 8, source: 'file', process_name: 'jellyfin', identity_id: 3, detail: null },
+						],
+			),
+		);
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
+
+		const [span, txg, file] = store.getState().activityByPool.tank!;
+		expect(span).toMatchObject({ kind: 'maintenance', operation: 'scrub', startedAt: 10_000 });
+		expect(txg).toMatchObject({
+			kind: 'cause',
+			source: 'txg',
+			name: 'ZFS txg sync',
+			detail: 'txg 9 · 4 KiB flushed',
+			wokeDisk: true,
+			startedAt: 100_000,
+		});
+		expect(file).toMatchObject({ process: 'jellyfin', identityId: 3, wokeDisk: true, fromWake: true });
+		expect(file).not.toHaveProperty('kind');
 	});
 
 	test('stamps dataAsOf from the clock at commit time', async () => {

@@ -126,6 +126,7 @@ export type WakeAttribution = {
 // One ZFS maintenance run, as the API returns it (#210). Seconds, like every
 // other timestamp on the wire; the store converts to ms.
 export type MaintenanceSpanDTO = {
+	type?: 'maintenance';
 	id: number;
 	pool: string;
 	kind: string;
@@ -137,6 +138,7 @@ export type MaintenanceSpanDTO = {
 };
 
 export type ActivitySession = {
+	type: 'session';
 	id: number;
 	process_name: string;
 	container_id: string;
@@ -167,6 +169,34 @@ export type ActivitySession = {
 	compose_project: string | null;
 	compose_service: string | null;
 };
+
+// A wake's primary cause that no session or span carries (a txg flush, a
+// journal line, file IO with continuous attribution off), from /activity.
+export type WakeActivityDTO = {
+	type: 'wake';
+	id: number;
+	source: string; // file | zfs | txg | journal
+	process_name: string;
+	raw_process_name: string | null;
+	identity_id: number | null;
+	container_id: string | null;
+	container_name: string | null;
+	pool: string;
+	dataset: string | null;
+	first_event_at: number;
+	last_event_at: number;
+	read_count: number;
+	write_count: number;
+	confidence: string;
+	detail: string | null;
+	known_cause: string | null;
+	container_image: string | null;
+	compose_project: string | null;
+	compose_service: string | null;
+	scheduled?: ScheduledMatchDTO | null;
+};
+
+export type ActivityItemDTO = ActivitySession | (MaintenanceSpanDTO & { type: 'maintenance' }) | WakeActivityDTO;
 
 // Liveness state for the in-process poll loop (web → probe pipeline).
 // The shape predates the daemon→web merge and is still served at /api/daemon.

@@ -1,5 +1,5 @@
-import { isMaintenanceBar } from '@spinwatch/shared';
-import type { TimelineBar, TimelineProcessEvent } from '@spinwatch/shared';
+import { isCauseBar, isMaintenanceBar, isProcessBar } from '@spinwatch/shared';
+import type { TimelineBar, TimelineMaintenanceEvent } from '@spinwatch/shared';
 import { packLanes } from './lanes';
 import type { TimeScale, TimeWindow } from './timeWindow';
 
@@ -60,9 +60,11 @@ export interface ProcessLayoutOpts {
 // sits above the per-process noise it is causing.
 const MAX_MAINTENANCE_LANES = 2;
 
-function splitBars(events: TimelineBar[]): { maintenance: TimelineBar[]; processes: TimelineProcessEvent[] } {
+// Causes without a process (a txg flush, a journal line) are short like process
+// runs, so they share the process lanes rather than the pinned ones.
+function splitBars(events: TimelineBar[]): { maintenance: TimelineBar[]; processes: TimelineBar[] } {
 	const maintenance: TimelineBar[] = [];
-	const processes: TimelineProcessEvent[] = [];
+	const processes: TimelineBar[] = [];
 	for (const e of events) {
 		if (isMaintenanceBar(e)) maintenance.push(e);
 		else processes.push(e);
@@ -160,7 +162,8 @@ export function layoutProcessBars(
 // feed this one track. Without the prefix a span and a session that happen to
 // share an id hand React one key for two bars on the same track.
 function barKey(item: TimelineBar): string {
-	return isMaintenanceBar(item) ? `m${item.id}` : `b${item.id}`;
+	if (isMaintenanceBar(item)) return `m${item.id}`;
+	return isCauseBar(item) || item.fromWake ? `w${item.id}` : `b${item.id}`;
 }
 
 function barFor(item: TimelineBar, lane: number, scale: TimeScale, now: number, minBarPx: number): ProcessBar {
@@ -189,28 +192,30 @@ export interface ClusterSummary {
 }
 
 // Roll a cluster up for its tooltip: what ran, how often, and the IO totals. The
-// process list is capped by the caller — this returns all of them, sorted.
-// Cluster summaries describe processes. Maintenance never clusters with them in
-// practice (it is pinned to its own lanes), but filter defensively so a mixed
-// cluster cannot reach the per-process fields.
+// list is capped by the caller — this returns all of it, sorted. Maintenance is
+// pinned to its own lanes, but is filtered defensively all the same.
 export function summarizeCluster(bars: TimelineBar[]): ClusterSummary {
-	const items = bars.filter((b): b is TimelineProcessEvent => !isMaintenanceBar(b));
+	const items = bars.filter(b => !isMaintenanceBar(b)) as Exclude<TimelineBar, TimelineMaintenanceEvent>[];
 	const byName = new Map<string, { count: number; rawName: string | null }>();
 	let reads = 0;
 	let writes = 0;
 	for (const it of items) {
-		const entry = byName.get(it.process);
+		const name = isCauseBar(it) ? it.name : it.process;
+		const rawName = isProcessBar(it) ? it.rawProcess : null;
+		const entry = byName.get(name);
 		if (entry) {
 			entry.count++;
 			// Two identities can share a display name while differing underneath
 			// (an enriched `middlewared` beside a literal one). Only claim a raw
 			// name when the whole group agrees on it.
-			if (entry.rawName !== it.rawProcess) entry.rawName = null;
+			if (entry.rawName !== rawName) entry.rawName = null;
 		} else {
-			byName.set(it.process, { count: 1, rawName: it.rawProcess });
+			byName.set(name, { count: 1, rawName });
 		}
-		reads += it.readCount;
-		writes += it.writeCount;
+		if (isProcessBar(it)) {
+			reads += it.readCount;
+			writes += it.writeCount;
+		}
 	}
 	return {
 		count: items.length,

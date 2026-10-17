@@ -294,7 +294,37 @@ for (let i = 0; i < 26; i++) {
 						identity: PHP_FPM_IDENTITY,
 					},
 				]
-			: [];
+			: i % 3 === 1
+				? [
+						{
+							process_name: 'ZFS txg sync',
+							pool: 'tank',
+							read_count: 0,
+							write_count: 0,
+							first_event_at: now - i * 1800 - 2,
+							last_event_at: now - i * 1800 - 2,
+							confidence: 'high' as const,
+							source: 'txg' as const,
+							detail: `txg ${48_211 + i} · ${4 + i} KiB flushed`,
+							is_primary: true,
+						},
+					]
+				: i % 6 === 2
+					? [
+							{
+								process_name: 'smartd',
+								pool: 'tank',
+								read_count: 0,
+								write_count: 0,
+								first_event_at: now - i * 1800 - 4,
+								last_event_at: now - i * 1800 - 4,
+								confidence: 'medium' as const,
+								source: 'journal' as const,
+								detail: 'smartd.service · Device: /dev/sda [SAT], SMART Usage Attribute: 194 changed',
+								is_primary: true,
+							},
+						]
+					: [];
 	insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: now - i * 1800, attributions });
 }
 for (let i = 0; i < 5; i++) {

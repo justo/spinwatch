@@ -27,7 +27,12 @@ import { PlatformExpiryBanner } from './components/PlatformExpiryBanner';
 import type { PlatformStatus } from './api';
 import { IdentityPanel } from './components/IdentityPanel';
 import { TimelineInteractionProvider, type TimelineEvent } from './components/timeline/hooks/useTimelineInteractions';
-import { identityFromDatum, maintenanceFromDatum, sessionFromDatum } from './components/timeline/lib/processSelection';
+import {
+	causeFromDatum,
+	identityFromDatum,
+	maintenanceFromDatum,
+	sessionFromDatum,
+} from './components/timeline/lib/processSelection';
 import { useDetailHistory } from './hooks/useDetailHistory';
 
 // The banner is redundant wherever the full report is already on screen — the
@@ -110,6 +115,11 @@ function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
 				endedAt: span.endedAt,
 				wokeDisk: !!span.wokeDisk,
 			});
+			return;
+		}
+		const cause = causeFromDatum(ev.datum);
+		if (cause) {
+			useStore.getState().openCause(cause);
 			return;
 		}
 		const identityId = identityFromDatum(ev.datum);

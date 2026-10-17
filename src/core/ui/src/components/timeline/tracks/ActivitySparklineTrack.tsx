@@ -1,5 +1,5 @@
 import { memo, useMemo } from 'react';
-import { isMaintenanceBar } from '@spinwatch/shared';
+import { isProcessBar } from '@spinwatch/shared';
 import type { TimelineBar } from '@spinwatch/shared';
 import { sparkBars } from '../lib/sparkline';
 import type { TrackRenderProps } from './TrackDefinition';
@@ -14,7 +14,7 @@ export const SPARKLINE_HEIGHT = 16;
 function ActivitySparklineTrackImpl({ data, scale, window, now }: TrackRenderProps<TimelineBar[]>) {
 	// Memoized rather than filtered inline: sparkBars is memoized on its input,
 	// and a fresh array each render would defeat that.
-	const sessions = useMemo(() => data.filter(d => !isMaintenanceBar(d)), [data]);
+	const sessions = useMemo(() => data.filter(isProcessBar), [data]);
 	const bars = useMemo(() => sparkBars(sessions, window, scale.width, now), [sessions, window, scale.width, now]);
 
 	return (
