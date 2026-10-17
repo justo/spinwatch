@@ -60,34 +60,46 @@ export interface ProcessLayoutOpts {
 // sits above the per-process noise it is causing.
 const MAX_MAINTENANCE_LANES = 2;
 
-// Causes without a process (a txg flush, a journal line) are short like process
-// runs, so they share the process lanes rather than the pinned ones.
-function splitBars(events: TimelineBar[]): { maintenance: TimelineBar[]; processes: TimelineBar[] } {
+// Causes with no process (a txg flush, a journal line) get a row of their own
+// under maintenance: in the process lanes a dot would cluster with a session into
+// a bar that is neither, which opens nothing.
+const MAX_CAUSE_LANES = 1;
+
+type Group = { bars: TimelineBar[]; maxLanes: number };
+
+function splitBars(events: TimelineBar[], maxLanes: number): Group[] {
 	const maintenance: TimelineBar[] = [];
+	const causes: TimelineBar[] = [];
 	const processes: TimelineBar[] = [];
 	for (const e of events) {
 		if (isMaintenanceBar(e)) maintenance.push(e);
+		else if (isCauseBar(e)) causes.push(e);
 		else processes.push(e);
 	}
-	return { maintenance, processes };
+	return [
+		{ bars: maintenance, maxLanes: MAX_MAINTENANCE_LANES },
+		{ bars: causes, maxLanes: MAX_CAUSE_LANES },
+		{ bars: processes, maxLanes },
+	];
 }
 
-// packLanes floors its answer at one lane, which is what an empty track wants —
-// but summing two packs would then bill an empty half a lane it does not use. A
-// pool whose only activity is a scrub is exactly that case, and it is the case
-// this feature exists for, so each side is counted only when it has bars and the
-// floor is applied once to the total.
-function laneSplit(events: TimelineBar[], now: number, maxLanes: number): { pinned: number; process: number } {
-	const { maintenance, processes } = splitBars(events);
-	return {
-		pinned: maintenance.length > 0 ? packLanes(maintenance, now, MAX_MAINTENANCE_LANES).laneCount : 0,
-		process: processes.length > 0 ? packLanes(processes, now, maxLanes).laneCount : 0,
-	};
+// Each group is packed into its own lanes, stacked in order. packLanes floors its
+// answer at one lane, so an empty group is skipped rather than billed a lane it
+// does not use, and the floor is applied once to the total.
+function packGroups(events: TimelineBar[], now: number, maxLanes: number) {
+	let offset = 0;
+	const placed: { item: TimelineBar; lane: number }[] = [];
+	for (const g of splitBars(events, maxLanes)) {
+		if (g.bars.length === 0) continue;
+		const pack = packLanes(g.bars, now, g.maxLanes);
+		for (const p of pack.placed) placed.push({ item: p.item, lane: p.lane + offset });
+		offset += pack.laneCount;
+	}
+	return { placed, laneCount: Math.max(1, offset) };
 }
 
 export function processLaneCount(events: TimelineBar[], now: number, maxLanes = MAX_PROCESS_LANES): number {
-	const { pinned, process } = laneSplit(events, now, maxLanes);
-	return Math.max(1, pinned + process);
+	return packGroups(events, now, maxLanes).laneCount;
 }
 
 // Lane-pack the sessions the window can actually show, then collapse each lane's
@@ -104,18 +116,7 @@ export function layoutProcessBars(
 	// Only what overlaps the window. `scale.xOf` clamps to [0, width], so an
 	// off-window session would otherwise paint a phantom bar pinned to an edge.
 	const visible = events.filter(e => (e.endedAt ?? now) > window.start && e.startedAt < window.end);
-	const { maintenance, processes } = splitBars(visible);
-
-	// Maintenance takes the top lanes; processes are packed beneath, shifted down
-	// by however many the pinned rows occupy.
-	const pinnedPack = maintenance.length > 0 ? packLanes(maintenance, now, MAX_MAINTENANCE_LANES) : null;
-	const pinnedLanes = pinnedPack?.laneCount ?? 0;
-	const processPack = packLanes(processes, now, maxLanes);
-	const laneCount = Math.max(1, pinnedLanes + (processes.length > 0 ? processPack.laneCount : 0));
-	const placed = [
-		...(pinnedPack?.placed ?? []),
-		...processPack.placed.map(p => ({ item: p.item, lane: p.lane + pinnedLanes })),
-	];
+	const { placed, laneCount } = packGroups(visible, now, maxLanes);
 
 	// `placed` is ordered by startedAt and xOf is monotonic, so each lane's items
 	// arrive in left-to-right paint order — one forward sweep per lane suffices.

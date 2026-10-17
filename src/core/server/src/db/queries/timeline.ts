@@ -93,8 +93,8 @@ export type WakeOnlyRow = {
 	compose_service: string | null;
 };
 
-// The NOT EXISTS clauses invert WOKE_DISK_SQL and MAINTENANCE_WOKE_SQL, so each
-// wake is drawn exactly once. See `src/timeline/activity.ts` in the Key files table.
+// The two exclusions invert WOKE_DISK_SQL and MAINTENANCE_WOKE_SQL over the rows the
+// same request draws, so each wake is drawn exactly once. See Key files.
 export function queryWakeOnlyAttributions(
 	db: Database,
 	opts: { pool?: string | null; from: number; to: number },
@@ -107,28 +107,32 @@ export function queryWakeOnlyAttributions(
              FROM wake_attributions a
              LEFT JOIN attribution_identities i ON i.id = a.identity_id
             WHERE a.is_primary = 1
-              AND a.first_event_at <= ? AND a.last_event_at >= ?
-              AND NOT EXISTS (
-                SELECT 1 FROM io_sessions s
-                 WHERE s.process_name = a.process_name
-                   AND s.pool = a.pool
-                   AND s.container_id = COALESCE(a.container_id, '')
-                   AND a.last_event_at >= s.started_at
-                   AND a.first_event_at <= s.ended_at)
+              AND a.first_event_at <= $to AND a.last_event_at >= $from
+              AND a.id NOT IN (
+                SELECT c.id FROM io_sessions s
+                  JOIN wake_attributions c
+                    ON c.is_primary = 1
+                   AND c.pool = s.pool
+                   AND c.process_name = s.process_name
+                   AND COALESCE(c.container_id, '') = s.container_id
+                   AND c.last_event_at >= s.started_at
+                   AND c.first_event_at <= s.ended_at
+                 WHERE s.started_at <= $to AND s.ended_at >= $from)
               AND NOT EXISTS (
                 SELECT 1 FROM maintenance_spans m
                  WHERE a.source = 'zfs'
                    AND m.pool = a.pool
                    AND a.process_name = 'ZFS ' || m.kind
+                   AND m.started_at <= $to AND COALESCE(m.ended_at, $to) >= $from
                    AND a.last_event_at >= m.started_at
                    AND a.first_event_at <= COALESCE(m.ended_at, unixepoch()))`;
-	const params: (number | string)[] = [opts.to, opts.from];
+	const params: Record<string, number | string> = { $from: opts.from, $to: opts.to };
 	if (opts.pool) {
-		q += ' AND a.pool = ?';
-		params.push(opts.pool);
+		q += ' AND a.pool = $pool';
+		params.$pool = opts.pool;
 	}
 	q += ' ORDER BY a.first_event_at ASC';
-	return db.prepare(q).all(...params) as WakeOnlyRow[];
+	return db.prepare(q).all(params) as WakeOnlyRow[];
 }
 
 // Pool membership intervals overlapping [from, to]. The timeline uses these to

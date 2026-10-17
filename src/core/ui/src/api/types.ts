@@ -126,7 +126,6 @@ export type WakeAttribution = {
 // One ZFS maintenance run, as the API returns it (#210). Seconds, like every
 // other timestamp on the wire; the store converts to ms.
 export type MaintenanceSpanDTO = {
-	type?: 'maintenance';
 	id: number;
 	pool: string;
 	kind: string;

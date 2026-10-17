@@ -7,9 +7,9 @@ import { JobMatcher } from './jobs';
 // Read-time, not stored on the activity rows: the registry and the job feed both
 // arrive after the activity they name, and a match stays derivable at any time.
 
-type Scheduled<T> = T & { scheduled: ScheduledMatchDTO | null };
+export type Scheduled<T> = T & { scheduled: ScheduledMatchDTO | null };
 
-function annotate<T>(db: Database, rows: T[], toActivity: (row: T) => Activity | null): Scheduled<T>[] {
+export function annotate<T>(db: Database, rows: T[], toActivity: (row: T) => Activity | null): Scheduled<T>[] {
 	const activities = rows.map(toActivity);
 	let earliest = Infinity;
 	let latest = -Infinity;
@@ -39,29 +39,33 @@ type SessionLike = {
 	raw_process?: string | null;
 };
 
+export const sessionActivity = (r: SessionLike): Activity => ({
+	startedAt: r.started_at,
+	pool: r.pool,
+	dataset: r.dataset,
+	process: r.process_name,
+	rawProcess: r.raw_process ?? null,
+	source: 'file',
+});
+
 export function annotateSessions<T extends SessionLike>(db: Database, rows: T[]): Scheduled<T>[] {
-	return annotate(db, rows, r => ({
-		startedAt: r.started_at,
-		pool: r.pool,
-		dataset: r.dataset,
-		process: r.process_name,
-		rawProcess: r.raw_process ?? null,
-		source: 'file',
-	}));
+	return annotate(db, rows, sessionActivity);
 }
 
 type SpanLike = { started_at: number; pool: string; kind: string };
 
+export const spanActivity = (r: SpanLike): Activity => ({
+	startedAt: r.started_at,
+	pool: r.pool,
+	dataset: null,
+	process: null,
+	rawProcess: null,
+	source: 'maintenance',
+	operation: r.kind,
+});
+
 export function annotateMaintenance<T extends SpanLike>(db: Database, rows: T[]): Scheduled<T>[] {
-	return annotate(db, rows, r => ({
-		startedAt: r.started_at,
-		pool: r.pool,
-		dataset: null,
-		process: null,
-		rawProcess: null,
-		source: 'maintenance',
-		operation: r.kind,
-	}));
+	return annotate(db, rows, spanActivity);
 }
 
 type AttributionLike = {
@@ -73,15 +77,17 @@ type AttributionLike = {
 	source: string;
 };
 
+export const attributionActivity = (r: AttributionLike): Activity => ({
+	startedAt: r.first_event_at,
+	pool: r.pool ?? '',
+	dataset: r.dataset,
+	process: r.process_name,
+	rawProcess: r.raw_process_name,
+	source: r.source,
+});
+
 export function annotateAttributions<T extends AttributionLike>(db: Database, rows: T[]): Scheduled<T>[] {
-	return annotate(db, rows, r => ({
-		startedAt: r.first_event_at,
-		pool: r.pool ?? '',
-		dataset: r.dataset,
-		process: r.process_name,
-		rawProcess: r.raw_process_name,
-		source: r.source,
-	}));
+	return annotate(db, rows, attributionActivity);
 }
 
 // A wake row carries its primary attribution inline under waker_* names.

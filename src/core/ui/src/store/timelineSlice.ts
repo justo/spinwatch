@@ -21,6 +21,7 @@ import type {
 } from '@spinwatch/shared';
 import { appendLiveSegment, buildSegments, rawToTimelineState } from '../components/timeline/lib/segments';
 import type { TimeWindow } from '../components/timeline/lib/timeWindow';
+import { CAUSE_SOURCES } from '../components/identity/route';
 import type { NowMarkerStyle } from '../components/timeline/NowMarker';
 
 export type TrackConfig = {
@@ -142,7 +143,6 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 	};
 }
 
-const CAUSE_SOURCES = new Set(['zfs', 'txg', 'journal']);
 const CONFIDENCES = new Set(['high', 'medium', 'low']);
 
 // A wake no session or span carries. File IO keeps its process, so it opens the
@@ -157,7 +157,7 @@ function toTimelineWakeBar(w: WakeActivityDTO): TimelineProcessEvent | TimelineC
 		wokeDisk: true,
 		scheduled: toScheduledMatch(w.scheduled),
 	};
-	if (CAUSE_SOURCES.has(w.source)) {
+	if ((CAUSE_SOURCES as readonly string[]).includes(w.source)) {
 		return {
 			...base,
 			kind: 'cause',

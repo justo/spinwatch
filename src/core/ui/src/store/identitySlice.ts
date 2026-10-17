@@ -28,13 +28,13 @@ export type MaintenanceSelection = {
 	wokeDisk: boolean;
 };
 
+// What a process-less cause bar opens: the bar is the whole fact, as for maintenance.
+export type CauseSelection = CauseSpan;
+
 // The panel shell — focus return, Escape, open/close, drawer chrome — is
 // identical for every body, so the discriminator lives here and only the body
 // switches. A third kind means one variant here and one component, not another
 // panel.
-// What a process-less cause bar opens: the bar is the whole fact, as for maintenance.
-export type CauseSelection = CauseSpan;
-
 export type DetailSelection =
 	| ({ kind: 'identity' } & IdentitySelection)
 	| ({ kind: 'maintenance' } & MaintenanceSelection)

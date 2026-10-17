@@ -117,8 +117,8 @@ describe('ProcessActivityTrack', () => {
 			expect(screen.getByTestId('cause-detail')).toHaveTextContent('txg 1 · 4 KiB flushed');
 		});
 
-		it('shares a lane with process sessions, under its own key', () => {
-			const { container } = renderTrack([ev(1, 0, 40), txg(1, 70)]);
+		it('draws beside a process session without merging into it', () => {
+			const { container } = renderTrack([ev(1, 0, 40), txg(1, 41)]);
 			expect(container.querySelectorAll('[data-testid="process-bar"]')).toHaveLength(2);
 		});
 

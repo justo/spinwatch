@@ -167,7 +167,8 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 					(selectedCause !== null &&
 						cause !== null &&
 						cause.source === selectedCause.source &&
-						cause.name === selectedCause.name);
+						cause.name === selectedCause.name &&
+						cause.pool === selectedCause.pool);
 				const scheduled = barScheduled(bar);
 				return (
 					<div

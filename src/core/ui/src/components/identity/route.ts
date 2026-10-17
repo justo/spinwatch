@@ -5,7 +5,7 @@ import type { CauseSource } from '../../api';
 
 export type DetailTarget = { kind: 'process'; id: number } | { kind: 'cause'; source: CauseSource; name: string };
 
-const CAUSE_SOURCES: CauseSource[] = ['zfs', 'txg', 'journal'];
+export const CAUSE_SOURCES: readonly CauseSource[] = ['zfs', 'txg', 'journal'];
 
 export const processPath = (id: number): string => `/processes/${id}`;
 

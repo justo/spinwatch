@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { TimelineProcessEvent } from '@spinwatch/shared';
+import type { TimelineCauseEvent, TimelineProcessEvent } from '@spinwatch/shared';
 import { makeScale } from './timeWindow';
 import {
 	layoutProcessBars,
@@ -35,7 +35,29 @@ const ev = (id: number, startedAt: number, endedAt: number | null, over: Partial
 		...over,
 	}) satisfies TimelineProcessEvent;
 
+const txg = (id: number, at: number): TimelineCauseEvent => ({
+	kind: 'cause',
+	id,
+	pool: 'tank',
+	source: 'txg',
+	name: 'ZFS txg sync',
+	detail: null,
+	confidence: 'high',
+	startedAt: at,
+	endedAt: at,
+	open: false,
+	wokeDisk: true,
+});
+
 describe('layoutProcessBars', () => {
+	// Merged, the bar would be neither a cause nor a process and open nothing.
+	it('never clusters a process-less cause with a session beside it', () => {
+		const { bars, laneCount } = layoutProcessBars([ev(1, 100, 200), txg(1, 202)], win, scale, 1000);
+		expect(bars).toHaveLength(2);
+		expect(bars.every(b => b.items.length === 1)).toBe(true);
+		expect(laneCount).toBe(2);
+	});
+
 	it('leaves well-separated sessions as one bar each', () => {
 		const { bars, groupedCount } = layoutProcessBars([ev(1, 0, 100), ev(2, 400, 500)], win, scale, 1000);
 		expect(bars).toHaveLength(2);

@@ -120,4 +120,22 @@ describe('queryActivity', () => {
 		recordMaintenance(db, 'tank', new Map([['trim', 1300]]));
 		expect(queryActivity(db, window).map(i => i.type)).toEqual(['session', 'maintenance', 'wake']);
 	});
+
+	// The session it coloured is outside the window, so the wake must draw itself.
+	test('draws a wake whose session ended just before the window', () => {
+		const db = openMemoryDb();
+		flushIoSessions(db, [session({ started_at: 900, ended_at: 998 })]);
+		wake(db, 1003, {});
+		const items = queryActivity(db, window);
+		expect(items).toHaveLength(1);
+		expect(items[0]).toMatchObject({ type: 'wake', process_name: 'jellyfin' });
+	});
+
+	test('annotates every kind with its scheduled match', () => {
+		const db = openMemoryDb();
+		wake(db, 1500, { source: 'txg', process_name: 'ZFS txg sync' });
+		flushIoSessions(db, [session({ started_at: 1100, ended_at: 1200 })]);
+		recordMaintenance(db, 'tank', new Map([['trim', 1300]]));
+		expect(queryActivity(db, window).every(i => i.scheduled === null)).toBe(true);
+	});
 });
