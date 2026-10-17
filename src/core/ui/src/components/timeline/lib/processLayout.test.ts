@@ -55,7 +55,7 @@ describe('layoutProcessBars', () => {
 		const { bars, laneCount } = layoutProcessBars([ev(1, 100, 200), txg(1, 202)], win, scale, 1000);
 		expect(bars).toHaveLength(2);
 		expect(bars.every(b => b.items.length === 1)).toBe(true);
-		expect(laneCount).toBe(2);
+		expect(laneCount).toBe(1);
 	});
 
 	it('leaves well-separated sessions as one bar each', () => {

@@ -60,25 +60,17 @@ export interface ProcessLayoutOpts {
 // sits above the per-process noise it is causing.
 const MAX_MAINTENANCE_LANES = 2;
 
-// Causes with no process (a txg flush, a journal line) get a row of their own
-// under maintenance: in the process lanes a dot would cluster with a session into
-// a bar that is neither, which opens nothing.
-const MAX_CAUSE_LANES = 1;
-
 type Group = { bars: TimelineBar[]; maxLanes: number };
 
 function splitBars(events: TimelineBar[], maxLanes: number): Group[] {
 	const maintenance: TimelineBar[] = [];
-	const causes: TimelineBar[] = [];
 	const processes: TimelineBar[] = [];
 	for (const e of events) {
 		if (isMaintenanceBar(e)) maintenance.push(e);
-		else if (isCauseBar(e)) causes.push(e);
 		else processes.push(e);
 	}
 	return [
 		{ bars: maintenance, maxLanes: MAX_MAINTENANCE_LANES },
-		{ bars: causes, maxLanes: MAX_CAUSE_LANES },
 		{ bars: processes, maxLanes },
 	];
 }
@@ -135,7 +127,10 @@ export function layoutProcessBars(
 	for (const { item, lane } of placed) {
 		const next = barFor(item, lane, scale, now, minBarPx);
 		const cur = open[lane];
-		if (cur && next.x <= cur.x + cur.w + gapPx) {
+		// A process-less cause shares the lane but never a cluster with a session:
+		// merged, the bar would be neither, and open nothing.
+		const sameKind = cur !== null && isCauseBar(cur.items[0]!) === isCauseBar(item);
+		if (cur && sameKind && next.x <= cur.x + cur.w + gapPx) {
 			const right = Math.max(cur.x + cur.w, next.x + next.w);
 			cur.x = Math.min(cur.x, next.x);
 			cur.w = right - cur.x;
