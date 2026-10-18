@@ -1,0 +1,127 @@
+[
+  {
+    "name": "syncthing",
+    "active_workloads": {
+      "containers": 1,
+      "used_ports": [
+        {
+          "container_port": 20910,
+          "protocol": "tcp",
+          "host_ports": [
+            {
+              "host_port": 20910,
+              "host_ip": "0.0.0.0"
+            },
+            {
+              "host_port": 20910,
+              "host_ip": "::"
+            }
+          ]
+        },
+        {
+          "container_port": 22000,
+          "protocol": "tcp",
+          "host_ports": [
+            {
+              "host_port": 20978,
+              "host_ip": "0.0.0.0"
+            },
+            {
+              "host_port": 20978,
+              "host_ip": "::"
+            }
+          ]
+        },
+        {
+          "container_port": 22000,
+          "protocol": "udp",
+          "host_ports": [
+            {
+              "host_port": 20970,
+              "host_ip": "0.0.0.0"
+            },
+            {
+              "host_port": 20970,
+              "host_ip": "::"
+            }
+          ]
+        }
+      ],
+      "used_host_ips": [
+        "0.0.0.0",
+        "::"
+      ],
+      "container_details": [
+        {
+          "id": "142846c9bc04b0ea407342e98b90ca3aa27ff26dd07f9dc09ffee365fa3d1cab",
+          "service_name": "syncthing",
+          "image": "syncthing/syncthing:2.1.6@sha256:4d0281bdcb4ed9baf503d251d0544ddd856f49fce3f114056257ae172b7fb670",
+          "port_config": [
+            {
+              "container_port": 20910,
+              "protocol": "tcp",
+              "host_ports": [
+                {
+                  "host_port": 20910,
+                  "host_ip": "0.0.0.0"
+                },
+                {
+                  "host_port": 20910,
+                  "host_ip": "::"
+                }
+              ]
+            },
+            {
+              "container_port": 22000,
+              "protocol": "tcp",
+              "host_ports": [
+                {
+                  "host_port": 20978,
+                  "host_ip": "0.0.0.0"
+                },
+                {
+                  "host_port": 20978,
+                  "host_ip": "::"
+                }
+              ]
+            },
+            {
+              "container_port": 22000,
+              "protocol": "udp",
+              "host_ports": [
+                {
+                  "host_port": 20970,
+                  "host_ip": "0.0.0.0"
+                },
+                {
+                  "host_port": 20970,
+                  "host_ip": "::"
+                }
+              ]
+            }
+          ],
+          "state": "running",
+          "volume_mounts": [
+            {
+              "source": "/mnt/.ix-apps/app_mounts/syncthing/config",
+              "destination": "/var/syncthing",
+              "mode": "",
+              "type": "bind"
+            }
+          ]
+        }
+      ],
+      "volumes": [
+        {
+          "source": "/mnt/.ix-apps/app_mounts/syncthing/config",
+          "destination": "/var/syncthing",
+          "mode": "",
+          "type": "bind"
+        }
+      ],
+      "images": [
+        "syncthing/syncthing:2.1.6@sha256:4d0281bdcb4ed9baf503d251d0544ddd856f49fce3f114056257ae172b7fb670"
+      ]
+    }
+  }
+]

@@ -34,6 +34,16 @@ type ProcessAttribution struct {
 	Runtime       string // docker | podman | containerd | kubernetes | lxc | systemd | ""
 }
 
+// ContainerInfo is what TrueNAS' app registry knows about a container beyond
+// its id. Project is the app instance the user named in the UI and Service its
+// role within it (`server`, `postgres`, `machine-learning`).
+type ContainerInfo struct {
+	Name    string
+	Image   string
+	Project string
+	Service string
+}
+
 // ContainerResolver resolves a container ID to what the runtime knows about it.
 // Implementations must be safe for concurrent use.
 type ContainerResolver interface {

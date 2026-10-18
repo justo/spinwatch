@@ -91,8 +91,10 @@ type SystemDatasetConfig struct {
 // -j` needs OpenZFS >= 2.3.0 (preflight.MinZFS), which no TrueNAS release
 // predating the Docker apps migration ships.
 //
-// UNVALIDATED(#281): both paths are observed on 25.10.7 (testdata/zfs), with
-// the Docker data-root a dataset inside the apps one. Stability across 25.04
+// The Docker data-root is IX_APPS_MOUNT_PATH/docker, a dataset of its own, so
+// the socket that used to be asked for it is not needed (#232).
+//
+// UNVALIDATED(#281): all three paths are observed on 25.10.7 (testdata/zfs). Stability across 25.04
 // and 26.0 is still assumed, and a miss produces no fact and no log line — the
 // app's highest-value advisory simply never appears.
 var canonicalMounts = []struct {
@@ -100,19 +102,18 @@ var canonicalMounts = []struct {
 	kind       Kind
 }{
 	{"/mnt/.ix-apps", AppData},
+	{"/mnt/.ix-apps/docker", DockerRoot},
 	{"/var/db/system", SystemDataset},
 }
 
 // Collector derives placement facts on demand, caching the result.
 //
 // Both inputs are cheap but not free — the mount table is copied under a lock
-// on every read, the Docker call is a socket round trip — while what they
-// describe changes about as often as the user reconfigures their NAS. The web
-// service polls /info every tick, so without the TTL this would be a Docker
-// request every 30 seconds forever.
+// on every read, the system dataset is a middleware round trip — while what
+// they describe changes about as often as the user reconfigures their NAS. The
+// web service polls /info every tick.
 type Collector struct {
 	mountTableFn    func() map[string]string
-	dockerRootFn    func() (string, error) // nil when the Docker socket is absent
 	systemDatasetFn func(context.Context) (SystemDatasetConfig, error)
 	poolNamesFn     func() []string
 	ttl             time.Duration
@@ -131,13 +132,9 @@ const DefaultTTL = 10 * time.Minute
 // middlewared that answers slowly.
 const systemDatasetTimeout = 5 * time.Second
 
-// NewCollector accepts a nil dockerRootFn, in which case docker_root facts are
-// simply absent — the mount-table findings stand on their own, so a missing
-// Docker socket degrades the result rather than failing it.
-func NewCollector(mountTableFn func() map[string]string, dockerRootFn func() (string, error), log *slog.Logger) *Collector {
+func NewCollector(mountTableFn func() map[string]string, log *slog.Logger) *Collector {
 	return &Collector{
 		mountTableFn: mountTableFn,
-		dockerRootFn: dockerRootFn,
 		ttl:          DefaultTTL,
 		now:          time.Now,
 		log:          log,
@@ -202,15 +199,6 @@ func (c *Collector) collect() (facts []Fact, classified bool) {
 		facts = slices.DeleteFunc(facts, func(f Fact) bool { return f.Kind == SystemDataset })
 		if systemFact != nil {
 			facts = append(facts, *systemFact)
-		}
-	}
-
-	if c.dockerRootFn != nil {
-		root, err := c.dockerRootFn()
-		if err != nil {
-			c.log.Debug("docker data-root unavailable — placement facts limited to the mount table", "err", err)
-		} else if fact, found := dockerRootFact(mountTable, root); found {
-			facts = append(facts, fact)
 		}
 	}
 	sortFacts(facts)
@@ -308,43 +296,6 @@ func sortFacts(facts []Fact) {
 		}
 		return facts[i].Dataset < facts[j].Dataset
 	})
-}
-
-// dockerRootFact maps the Docker data-root onto the dataset holding it. A root
-// outside every monitored pool — the healthy case, and also Docker on the boot
-// pool — yields nothing.
-func dockerRootFact(mountTable map[string]string, root string) (Fact, bool) {
-	root = strings.TrimSpace(root)
-	if root == "" {
-		return Fact{}, false
-	}
-	dataset, found := resolveDataset(mountTable, root)
-	if !found {
-		return Fact{}, false
-	}
-	pool, _, _ := strings.Cut(dataset, "/")
-	if pool == "" {
-		return Fact{}, false
-	}
-	return Fact{Kind: DockerRoot, Pool: pool, Dataset: dataset, Path: root, Source: SourceMountTable}, true
-}
-
-// resolveDataset returns the dataset whose mountpoint is the longest path
-// prefix of path. Matching is per path component, so /mnt/tank does not claim
-// /mnt/tank-backup.
-func resolveDataset(mountTable map[string]string, path string) (dataset string, found bool) {
-	path = cleanPath(path)
-	longestMount := ""
-	for rawMountpoint, candidate := range mountTable {
-		mountpoint := cleanPath(rawMountpoint)
-		if path != mountpoint && !strings.HasPrefix(path, strings.TrimSuffix(mountpoint, "/")+"/") {
-			continue
-		}
-		if !found || len(mountpoint) > len(longestMount) {
-			longestMount, dataset, found = mountpoint, candidate, true
-		}
-	}
-	return dataset, found
 }
 
 // cleanPath strips a trailing slash, keeping "/" itself intact.
