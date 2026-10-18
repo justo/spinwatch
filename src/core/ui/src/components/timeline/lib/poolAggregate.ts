@@ -8,7 +8,7 @@
 // upstream source of truth — active 4 … unknown 0), never a hardcoded ranking, so
 // a new state level slots in without touching this file.
 import { POWER_STATE_BY_KEY, UNKNOWN_STATE } from '@spinwatch/shared';
-import type { TimelinePowerState, TimelineSegment, TimelineWakeEvent } from '@spinwatch/shared';
+import type { TimelinePowerState, TimelineSegment } from '@spinwatch/shared';
 
 const order = (s: TimelinePowerState): number => POWER_STATE_BY_KEY[s]?.order ?? 0;
 
@@ -84,20 +84,4 @@ export function aggregatePoolSegments(members: PoolMember[], now: number): Timel
 	const tail = merged[merged.length - 1];
 	if (tail && (tail.endedAt ?? 0) >= horizon - 1000) tail.endedAt = null;
 	return merged;
-}
-
-// Union the member disks' wake markers for the pool aggregate power track. Pool
-// wakes (#23) are recorded per member, so the same wake can appear on several
-// disks; dedupe on (at, waker) keeping the highest confidence.
-const CONF_RANK: Record<TimelineWakeEvent['confidence'], number> = { high: 3, medium: 2, low: 1 };
-export function aggregatePoolWakes(wakeLists: TimelineWakeEvent[][]): TimelineWakeEvent[] {
-	const byKey = new Map<string, TimelineWakeEvent>();
-	for (const list of wakeLists) {
-		for (const w of list) {
-			const key = `${w.at}|${w.waker}`;
-			const prev = byKey.get(key);
-			if (!prev || CONF_RANK[w.confidence] > CONF_RANK[prev.confidence]) byKey.set(key, w);
-		}
-	}
-	return [...byKey.values()].sort((a, b) => a.at - b.at);
 }

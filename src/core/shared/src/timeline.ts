@@ -9,13 +9,6 @@ export interface TimelineSegment {
 	state: TimelinePowerState;
 }
 
-// A wake marker overlaid on the power track at a transition instant.
-export interface TimelineWakeEvent {
-	at: number; // epoch ms
-	waker: string;
-	confidence: 'high' | 'medium' | 'low';
-}
-
 // The scheduled TrueNAS task an activity started on (#236): it began within a
 // few minutes of the task's cron firing. A match, not proof the task ran (#237).
 export interface ScheduledMatch {

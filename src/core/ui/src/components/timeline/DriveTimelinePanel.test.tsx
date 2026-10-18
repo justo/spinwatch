@@ -14,7 +14,7 @@ const seg = (startedAt: number, endedAt: number | null, state: string): Timeline
 });
 
 function seed(serial: string, segments: TimelineSegment[]) {
-	useStore.setState(s => ({ history: { ...s.history, [serial]: { segments, wakeEvents: [] } } }));
+	useStore.setState(s => ({ history: { ...s.history, [serial]: { segments } } }));
 }
 
 describe('DriveTimelinePanel', () => {

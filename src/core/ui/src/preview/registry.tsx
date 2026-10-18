@@ -5,13 +5,7 @@
 // is visible side-by-side. Add an entry per component as you bring it onto the
 // design system — this is preview scaffolding, not production wiring.
 import { useEffect, useLayoutEffect, type ReactNode } from 'react';
-import type {
-	TimelineSegment,
-	TimelineProcessEvent,
-	TimelineWakeEvent,
-	TimelineBar,
-	TimelineMaintenanceEvent,
-} from '@spinwatch/shared';
+import type { TimelineSegment, TimelineProcessEvent, TimelineBar, TimelineMaintenanceEvent } from '@spinwatch/shared';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -46,16 +40,6 @@ const DTP_SEGMENTS: TimelineSegment[] = [
 	seg(6, 5.5, 'standby'),
 	seg(5.5, 1, 'sleep'),
 	seg(1, null, 'active'),
-];
-
-// Wakes at a few of the spin-ups above, varying confidence. Each is attributed to
-// an identity that owns an IO session below, so the process track paints those
-// sessions orange — the fixture has to exercise the attribution, not just carry
-// wake rows nothing can match.
-const DTP_WAKES: TimelineWakeEvent[] = [
-	{ at: DTP_NOW - 20 * HOUR, waker: 'rsync', confidence: 'high' },
-	{ at: DTP_NOW - 5.5 * HOUR, waker: 'backup', confidence: 'medium' }, // by container name
-	{ at: DTP_NOW - 1 * HOUR, waker: 'syncthing', confidence: 'low' }, // the live session
 ];
 
 // One identity per process name, which is how real data behaves — several runs
@@ -99,7 +83,7 @@ const proc = (
 	wokeDisk,
 });
 // `wokeDisk` is served by the API (queryIoSessions joins the session to the wake
-// it caused); the fixture states it directly, matching the wakes above.
+// it caused); the fixture states it directly, at the spin-ups above.
 const DTP_ACTIVITY: TimelineProcessEvent[] = [
 	proc(1, 20, 19.4, 'rsync', null, true),
 	proc(2, 19.6, 19, 'smbd', 'pool2-app'),
@@ -120,7 +104,7 @@ function DriveTimelinePanelPreview() {
 	// Seed the fixture + group view before first paint so the panel renders bands.
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
-			history: { ...s.history, [DTP_SERIAL]: { segments: DTP_SEGMENTS, wakeEvents: DTP_WAKES } },
+			history: { ...s.history, [DTP_SERIAL]: { segments: DTP_SEGMENTS } },
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
 			views: {
 				...s.views,
@@ -156,10 +140,6 @@ const DTP_SEGMENTS_B: TimelineSegment[] = [
 	seg(8, 7.5, 'active'),
 	seg(7.5, 2, 'sleep'),
 	seg(2, null, 'idle'),
-];
-const DTP_WAKES_B: TimelineWakeEvent[] = [
-	{ at: DTP_NOW - 16 * HOUR, waker: 'restic', confidence: 'high' },
-	{ at: DTP_NOW - 7.5 * HOUR, waker: 'db', confidence: 'low' }, // by container name
 ];
 const procB = (
 	id: number,
@@ -207,8 +187,8 @@ function DriveTimelineGroupPreview() {
 		useStore.setState(s => ({
 			history: {
 				...s.history,
-				[DTP_SERIAL]: { segments: DTP_SEGMENTS, wakeEvents: DTP_WAKES },
-				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B, wakeEvents: DTP_WAKES_B },
+				[DTP_SERIAL]: { segments: DTP_SEGMENTS },
+				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B },
 			},
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY, pool2: DTP_ACTIVITY_B },
 			views: {
@@ -262,7 +242,6 @@ const stressDrives = Array.from({ length: STRESS_N }, (_, i) => ({
 	dev: `/dev/sd${String.fromCharCode(97 + (i % 26))}`,
 	pool: i % 2 ? 'pool2' : 'tank',
 	segments: i % 2 ? DTP_SEGMENTS_B : DTP_SEGMENTS,
-	wakeEvents: i % 2 ? DTP_WAKES_B : DTP_WAKES,
 }));
 
 function DriveTimelineStressPreview() {
@@ -270,7 +249,7 @@ function DriveTimelineStressPreview() {
 		useStore.setState(s => ({
 			history: {
 				...s.history,
-				...Object.fromEntries(stressDrives.map(d => [d.serial, { segments: d.segments, wakeEvents: d.wakeEvents }])),
+				...Object.fromEntries(stressDrives.map(d => [d.serial, { segments: d.segments }])),
 			},
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY, pool2: DTP_ACTIVITY_B },
 			views: {
@@ -395,7 +374,7 @@ const DTP_DENSE_SEGMENTS: TimelineSegment[] = (() => {
 function DriveTimelineDensePreview() {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
-			history: { ...s.history, [DENSE_SERIAL]: { segments: DTP_DENSE_SEGMENTS, wakeEvents: [] } },
+			history: { ...s.history, [DENSE_SERIAL]: { segments: DTP_DENSE_SEGMENTS } },
 			activityByPool: { ...s.activityByPool, [DENSE_POOL]: DTP_DENSE_ACTIVITY },
 			views: {
 				...s.views,
@@ -463,8 +442,8 @@ function PoolTimelinePanelPreview({ open }: { open: boolean }) {
 		useStore.setState(s => ({
 			history: {
 				...s.history,
-				[DTP_SERIAL]: { segments: DTP_SEGMENTS, wakeEvents: DTP_WAKES },
-				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B, wakeEvents: DTP_WAKES_B },
+				[DTP_SERIAL]: { segments: DTP_SEGMENTS },
+				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B },
 			},
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
 			views: {
@@ -514,8 +493,8 @@ function VdevStatePreview() {
 		useStore.setState(s => ({
 			history: {
 				...s.history,
-				[DTP_SERIAL]: { segments: DTP_SEGMENTS, wakeEvents: DTP_WAKES },
-				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B, wakeEvents: DTP_WAKES_B },
+				[DTP_SERIAL]: { segments: DTP_SEGMENTS },
+				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B },
 			},
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
 			views: {
@@ -566,8 +545,8 @@ function VdevPoolPreview() {
 		useStore.setState(s => ({
 			history: {
 				...s.history,
-				[DTP_SERIAL]: { segments: DTP_SEGMENTS, wakeEvents: DTP_WAKES },
-				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B, wakeEvents: DTP_WAKES_B },
+				[DTP_SERIAL]: { segments: DTP_SEGMENTS },
+				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B },
 			},
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
 			views: {
@@ -626,7 +605,7 @@ const MAINT_BARS: TimelineBar[] = [maint(1, 20, 14, 'resilver', true), maint(2, 
 function MaintenanceTrackPreview() {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
-			history: { ...s.history, [DTP_SERIAL]: { segments: DTP_SEGMENTS, wakeEvents: DTP_WAKES } },
+			history: { ...s.history, [DTP_SERIAL]: { segments: DTP_SEGMENTS } },
 			activityByPool: { ...s.activityByPool, tank: MAINT_BARS },
 			views: {
 				...s.views,

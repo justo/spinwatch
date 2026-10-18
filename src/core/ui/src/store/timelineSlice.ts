@@ -8,11 +8,9 @@ import {
 	type MaintenanceSpanDTO,
 	type ScheduledMatchDTO,
 	type WakeActivityDTO,
-	type WakeEvent,
 } from '../api';
 import type {
 	TimelineSegment,
-	TimelineWakeEvent,
 	TimelineProcessEvent,
 	TimelineBar,
 	TimelineCauseEvent,
@@ -81,17 +79,6 @@ function saveFollow(views: Record<string, ViewState>): void {
 	try {
 		localStorage.setItem(FOLLOW_KEY, JSON.stringify(out));
 	} catch {}
-}
-
-// Pool wake (#23) → timeline wake marker (epoch ms). `attribution_confidence` may
-// be 'unknown'/null when nothing is attributed; treat that as low-confidence.
-function toWakeEvent(e: WakeEvent): TimelineWakeEvent {
-	const c = e.attribution_confidence;
-	return {
-		at: e.woken_at * 1000,
-		waker: e.waker_process ?? e.container_name ?? 'unknown',
-		confidence: c === 'high' || c === 'medium' ? c : 'low',
-	};
 }
 
 export function toScheduledMatch(m: ScheduledMatchDTO | null | undefined): ScheduledMatch | null {
@@ -218,7 +205,7 @@ export type TimelineSlice = {
 	 * sits at `at`, span unchanged. A no-op for a group that is not following.
 	 */
 	advanceFollow: (group: string, at: number) => void;
-	history: Record<string, { segments: TimelineSegment[]; wakeEvents: TimelineWakeEvent[] }>;
+	history: Record<string, { segments: TimelineSegment[] }>;
 	// Bars for the activity lane, per pool, as /activity serves them: sessions,
 	// maintenance spans and every wake cause neither carries.
 	activityByPool: Record<string, TimelineBar[]>;
@@ -304,20 +291,12 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 
 			let coverage: Coverage[];
 			let activity: ActivityItemDTO[][];
-			let perDrive: { states: DiskState[]; events: WakeEvent[] }[];
+			let states: DiskState[][];
 			try {
-				[coverage, activity, perDrive] = await Promise.all([
+				[coverage, activity, states] = await Promise.all([
 					api.getCoverage({ from, to }, signal),
 					Promise.all(pools.map(p => api.getActivity({ pool: p, from, to }, signal))),
-					Promise.all(
-						drives.map(async d => {
-							const [states, events] = await Promise.all([
-								api.getDiskStates(d.id, { from, to }, signal),
-								api.getEvents({ disk_id: d.id, from, to }, signal),
-							]);
-							return { states, events };
-						}),
-					),
+					Promise.all(drives.map(d => api.getDiskStates(d.id, { from, to }, signal))),
 				]);
 			} catch {
 				// Aborted by a newer load, or the API is unreachable. Nothing to paint —
@@ -331,12 +310,9 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 
 			const history: TimelineSlice['history'] = {};
 			drives.forEach((d, i) => {
-				const r = perDrive[i];
+				const r = states[i];
 				if (!r) return;
-				history[d.key] = {
-					segments: buildSegments(r.states, coverage, window.end, d.absentSince),
-					wakeEvents: r.events.map(toWakeEvent),
-				};
+				history[d.key] = { segments: buildSegments(r, coverage, window.end, d.absentSince) };
 			});
 			const activityByPool: TimelineSlice['activityByPool'] = {};
 			pools.forEach((p, i) => {
