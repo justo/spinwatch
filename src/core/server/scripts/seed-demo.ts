@@ -57,7 +57,10 @@ const disks: { device: string; label: string; pool: string | null; model: string
 	// thing that stops it being drawn as whatever state it was last seen in.
 	{ device: '/dev/sdf', label: 'tank-4', pool: 'tank', model: 'ST16000NM001G' },
 ];
-for (const d of disks) registerDisk(db, { ...d, serial: d.label });
+// spare-1 left at TrueNAS' Always On default raises standby_disabled (#226).
+for (const d of disks) {
+	registerDisk(db, { ...d, serial: d.label, hdd_standby: d.label === 'spare-1' ? 'ALWAYS ON' : '30' });
+}
 
 // UNREADABLE (#204): the device would not answer, so the probe recorded that
 // rather than guessing ACTIVE. Must render as its own band — neither spinning
