@@ -27,10 +27,11 @@ export function listAlerts(db: Database, opts?: { includeCleared?: boolean }): A
 }
 
 // alertCounts summarises the active set for the panel header ("N unacked · M total").
+// Inline alerts render on their subject, not the panel, so they are not counted.
 export function alertCounts(db: Database): { total: number; unacked: number } {
 	const row = db
 		.prepare(
-			'SELECT COUNT(*) AS total, SUM(CASE WHEN acked_at IS NULL THEN 1 ELSE 0 END) AS unacked FROM alerts WHERE cleared_at IS NULL',
+			"SELECT COUNT(*) AS total, SUM(CASE WHEN acked_at IS NULL THEN 1 ELSE 0 END) AS unacked FROM alerts WHERE cleared_at IS NULL AND surface = 'global'",
 		)
 		.get() as { total: number; unacked: number | null };
 	return { total: row.total, unacked: row.unacked ?? 0 };

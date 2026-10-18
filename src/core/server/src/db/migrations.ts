@@ -88,6 +88,24 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 5,
+		name: 'configured HDD Standby per disk (#291)',
+		up(db) {
+			const columns = db.prepare('PRAGMA table_info(disks)').all() as { name: string }[];
+			if (!columns.some(c => c.name === 'hdd_standby')) db.exec('ALTER TABLE disks ADD COLUMN hdd_standby TEXT');
+		},
+	},
+	{
+		id: 6,
+		name: 'alert subject and surface (#291)',
+		up(db) {
+			const columns = new Set((db.prepare('PRAGMA table_info(alerts)').all() as { name: string }[]).map(c => c.name));
+			if (!columns.has('disk_id')) db.exec('ALTER TABLE alerts ADD COLUMN disk_id INTEGER');
+			if (!columns.has('pool')) db.exec('ALTER TABLE alerts ADD COLUMN pool TEXT');
+			if (!columns.has('surface')) db.exec("ALTER TABLE alerts ADD COLUMN surface TEXT NOT NULL DEFAULT 'global'");
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

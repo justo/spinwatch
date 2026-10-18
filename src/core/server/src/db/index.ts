@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import type { Tier } from '@spinwatch/hdddb';
-import type { AlertSeverity } from '@spinwatch/shared';
+import type { AlertSeverity, AlertSurface } from '@spinwatch/shared';
 import { runMigrations } from './migrations';
 import { upsertIdentity, type IdentityFields } from './identities';
 
@@ -68,6 +68,8 @@ export function registerDisk(
 		serial?: string | null;
 		label?: string | null;
 		spec_id?: string | null;
+		// Undefined leaves the stored value alone; null records that the probe sent none.
+		hdd_standby?: string | null;
 	},
 ): number {
 	return db.transaction(() => {
@@ -108,6 +110,9 @@ export function registerDisk(
           last_seen_at = unixepoch()
         WHERE id = ?
       `).run(d.model ?? null, d.spec_id ?? null, d.label ?? null, diskId);
+		}
+		if (d.hdd_standby !== undefined) {
+			db.prepare('UPDATE disks SET hdd_standby = ? WHERE id = ?').run(d.hdd_standby, diskId);
 		}
 
 		const pool = d.pool ?? '';
@@ -471,6 +476,11 @@ export type AlertDraft = {
 	title: string;
 	detail?: string | null;
 	context?: Record<string, unknown> | null;
+	// What the alert is about, and separately where it shows: a disk-scoped
+	// alert can still belong in the main list.
+	diskId?: number | null;
+	pool?: string | null;
+	surface?: AlertSurface;
 };
 
 // Severity rank for escalation checks (higher = more urgent).
@@ -505,15 +515,25 @@ export function raiseAlert(
 	return db.transaction(() => {
 		const now = nowOverride ?? Math.floor(Date.now() / 1000);
 		const existing = db
-			.prepare('SELECT id, severity, title, detail, context, cleared_at FROM alerts WHERE key = ?')
+			.prepare(
+				'SELECT id, severity, title, detail, context, disk_id, pool, surface, cleared_at FROM alerts WHERE key = ?',
+			)
 			.get(draft.key) as {
 			id: number;
 			severity: string;
 			title: string;
 			detail: string | null;
 			context: string | null;
+			disk_id: number | null;
+			pool: string | null;
+			surface: string;
 			cleared_at: number | null;
 		} | null;
+		const diskId = draft.diskId ?? null;
+		const pool = draft.pool ?? null;
+		const surface = draft.surface ?? 'global';
+		const setSubject = (id: number) =>
+			db.prepare('UPDATE alerts SET disk_id=?, pool=?, surface=? WHERE id=?').run(diskId, pool, surface, id);
 
 		if (!existing) {
 			const r = db
@@ -521,6 +541,7 @@ export function raiseAlert(
 					'INSERT INTO alerts (key, rule, severity, title, detail, context, raised_at, updated_at, last_declared_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
 				)
 				.run(draft.key, draft.rule, draft.severity, draft.title, detail, ctx, now, now, now);
+			setSubject(Number(r.lastInsertRowid));
 			return { id: Number(r.lastInsertRowid), created: true, changed: true };
 		}
 
@@ -538,10 +559,14 @@ export function raiseAlert(
 					'UPDATE alerts SET rule=?, severity=?, title=?, detail=?, context=?, raised_at=?, updated_at=?, last_declared_at=?, acked_at=NULL, cleared_at=NULL WHERE id=?',
 				).run(draft.rule, draft.severity, draft.title, detail, ctx, now, now, now, existing.id);
 			}
+			setSubject(existing.id);
 			return { id: existing.id, created: true, changed: true };
 		}
 
+		const subjectChanged = existing.disk_id !== diskId || existing.pool !== pool || existing.surface !== surface;
+		if (subjectChanged) setSubject(existing.id);
 		const changed =
+			subjectChanged ||
 			existing.severity !== draft.severity ||
 			existing.title !== draft.title ||
 			existing.detail !== detail ||

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { UNKNOWN_STATE, vdevSeverity, vdevTooltip } from '@spinwatch/shared';
 import type { TimelineProcessEvent } from '@spinwatch/shared';
 import type { Disk } from '../../api';
+import { DiskAlertIcon } from './DiskAlertIcon';
 import { useStore } from '../../store';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { PoolCaret, StatusStat, TrackRow } from './panelChrome';
@@ -472,6 +473,7 @@ export function PoolTimelinePanel({
 														<span style={{ fontSize: 11, fontWeight: 600, color: 'var(--fg-0)', whiteSpace: 'nowrap' }}>
 															{m.drive.label ?? m.drive.device}
 														</span>
+														<DiskAlertIcon diskId={m.drive.id} />
 														{/* The raw zpool state, verbatim — it is the string the user
 														    will meet again in `zpool status` and in TrueNAS (#209). */}
 														{vdevSeverity(m.drive.vdev_state) !== 'normal' && m.drive.vdev_state && (

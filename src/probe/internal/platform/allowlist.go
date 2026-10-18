@@ -31,7 +31,7 @@ var allowlist = []Method{
 	{"auth.me", roleUnauthenticated, "what the key is allowed to do, read at connect (#243)", false},
 	{"core.get_methods", roleUnauthenticated, "capability detection at connect", false},
 	{"core.get_jobs", roleUnauthenticated, "live feed of every middleware task (#237)", false},
-	{"disk.query", "DISK_READ", "pool membership, replacing startup-only blkid (#231)", true},
+	{"disk.query", "DISK_READ", "pool membership, replacing startup-only blkid (#231); configured HDD Standby (#291)", true},
 	{"app.query", "APPS_READ", "container identity, replacing docker.sock (#232)", false},
 	{"systemdataset.config", "POOL_READ", "system dataset on a monitored pool (#225)", false},
 	{"pool.dataset.attachments", "DATASET_READ", "what uses this dataset (#235)", false},

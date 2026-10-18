@@ -16,6 +16,9 @@ type Disk struct {
 	// null Pool beside a set guid means the extra was missing, not that the
 	// disk is free.
 	ZFSGuid *string `json:"zfs_guid"`
+	// The HDD Standby setting as configured in TrueNAS: "ALWAYS ON" or a
+	// minute count. Intent, not what the drive does (#291).
+	HDDStandby string `json:"hddstandby"`
 }
 
 // Disks returns middleware's disk table.
@@ -57,4 +60,16 @@ func PoolsByDevice(disks []Disk) (map[string]string, error) {
 		return nil, ErrPoolsExtraIgnored
 	}
 	return pools, nil
+}
+
+// HDDStandbyByDevice maps /dev/<name> → configured HDD Standby, for every disk
+// middleware reports one for.
+func HDDStandbyByDevice(disks []Disk) map[string]string {
+	standby := make(map[string]string, len(disks))
+	for _, disk := range disks {
+		if disk.DevName != "" && disk.HDDStandby != "" {
+			standby["/dev/"+disk.DevName] = disk.HDDStandby
+		}
+	}
+	return standby
 }
