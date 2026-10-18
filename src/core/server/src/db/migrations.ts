@@ -88,6 +88,14 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 5,
+		name: 'configured HDD Standby per disk (#291)',
+		up(db) {
+			const columns = db.prepare('PRAGMA table_info(disks)').all() as { name: string }[];
+			if (!columns.some(c => c.name === 'hdd_standby')) db.exec('ALTER TABLE disks ADD COLUMN hdd_standby TEXT');
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

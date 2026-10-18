@@ -82,7 +82,7 @@ function diskDraft(m: Member): RuleDraft {
 
 // Measured from the first restart after the drive's last sleep, so a later
 // restart neither clears the alert nor moves the evidence. Unreadable is unknown.
-function standbyLost(db: Database, diskId: number, now: number): boolean {
+export function standbyLost(db: Database, diskId: number, now: number): boolean {
 	const latest = db
 		.prepare('SELECT tier FROM disk_states WHERE disk_id = ? ORDER BY recorded_at DESC LIMIT 1')
 		.get(diskId) as { tier: string } | null;
@@ -99,7 +99,7 @@ function standbyLost(db: Database, diskId: number, now: number): boolean {
 
 // Transitions into the sleep tier in [from, to); repeated sleep rows (a raw-state
 // change while parked, a restart's first observation) are one nap.
-function sleepCount(db: Database, diskId: number, from: number, to: number): number {
+export function sleepCount(db: Database, diskId: number, from: number, to: number): number {
 	const row = db
 		.prepare(
 			`SELECT COUNT(*) AS n FROM (

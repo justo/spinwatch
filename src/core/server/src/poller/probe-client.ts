@@ -13,6 +13,9 @@ export type Drive = {
 	model: string;
 	serial: string;
 	state: string;
+	// TrueNAS' HDD Standby setting: "ALWAYS ON" or minutes as a string ("30").
+	// Configured intent, never evidence the drive sleeps.
+	hdd_standby?: string;
 };
 
 export type ProbeEvent = {

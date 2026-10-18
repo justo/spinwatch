@@ -21,6 +21,8 @@ type Drive struct {
 	Model  string `json:"model"`
 	Serial string `json:"serial"`
 	State  string `json:"state"`
+	// TrueNAS' configured HDD Standby, verbatim from disk.query (#291).
+	HDDStandby string `json:"hdd_standby,omitempty"`
 	// EPC is nil until a background read has completed for this drive (#238):
 	// the first poll that finds it spinning schedules the read, a later one
 	// serves the answer. Absent means "not known yet", never a guessed value.
@@ -59,6 +61,10 @@ func epcMaxAge(r *http.Request) time.Duration {
 func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 	devices, pools := s.resolveDevices()
 	maxAge := epcMaxAge(r)
+	var standby map[string]string
+	if s.hddStandbyFn != nil {
+		standby = s.hddStandbyFn()
+	}
 
 	readings := make([]*Drive, len(devices))
 	var pending sync.WaitGroup
@@ -83,6 +89,7 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 				Serial: info.Serial,
 				State:  state,
 			}
+			drive.HDDStandby = standby[device]
 			if timers, ok := s.epcCache.TimersFor(device, info.Serial, state, maxAge, s.epcTimersFn); ok {
 				drive.EPC = &timers
 			}

@@ -304,6 +304,31 @@ sqlite3 /data/spinwatch.db "SELECT pool, kind, started_at FROM maintenance_spans
 Settles `MATCH_LAG_SECONDS` (the largest delay seen, with margin) and the
 per-kind process list in `src/core/server/src/schedules/match.ts`.
 
+## 11. Pool members napping in step — #331
+
+| | |
+|---|---|
+| Source | **The array** — the rig's drives never sleep |
+| Wakes drives | **No** — reads SpinWatch's own database |
+| Run as | anyone who can read the app's data volume |
+
+With every drive correctly configured, count each member's naps over the last week:
+
+```sh
+sqlite3 /data/spinwatch.db "
+  SELECT pm.pool, pm.device, COUNT(*) AS naps FROM (
+    SELECT disk_id, tier, recorded_at, LAG(tier) OVER (PARTITION BY disk_id ORDER BY recorded_at) AS prev
+      FROM disk_states) s
+  JOIN pool_memberships pm ON pm.disk_id = s.disk_id AND pm.left_at IS NULL
+  WHERE s.tier = 'sleep' AND (s.prev IS NULL OR s.prev <> 'sleep') AND s.recorded_at > unixepoch() - 7 * 86400
+  GROUP BY pm.pool, pm.device ORDER BY pm.pool, pm.device"
+```
+
+Settles whether `pool_member_not_sleeping` can treat a pool-mate's naps as every
+member's opportunity (`src/core/server/src/poller/alerts/rules/poolMemberNotSleeping.ts`),
+mirrors especially. A member at zero beside peers in double figures is the false
+positive that rule would raise.
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

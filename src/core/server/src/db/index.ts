@@ -68,6 +68,8 @@ export function registerDisk(
 		serial?: string | null;
 		label?: string | null;
 		spec_id?: string | null;
+		// Undefined leaves the stored value alone; null records that the probe sent none.
+		hdd_standby?: string | null;
 	},
 ): number {
 	return db.transaction(() => {
@@ -108,6 +110,9 @@ export function registerDisk(
           last_seen_at = unixepoch()
         WHERE id = ?
       `).run(d.model ?? null, d.spec_id ?? null, d.label ?? null, diskId);
+		}
+		if (d.hdd_standby !== undefined) {
+			db.prepare('UPDATE disks SET hdd_standby = ? WHERE id = ?').run(d.hdd_standby, diskId);
 		}
 
 		const pool = d.pool ?? '';

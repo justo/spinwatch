@@ -78,3 +78,21 @@ func TestPoolsByDevice_ExportedMemberBesideImportedPool(t *testing.T) {
 		t.Errorf("pools = %v, want only the boot pool member", pools)
 	}
 }
+
+// A fresh disk reads "ALWAYS ON", the middleware default; every row on the rig
+// carries it, members and free disks alike.
+func TestHDDStandbyByDevice_Captured(t *testing.T) {
+	var disks []Disk
+	if err := json.Unmarshal(midcltCapture(t, "disk-query-pools.json"), &disks); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	standby := HDDStandbyByDevice(disks)
+	for _, device := range []string{"/dev/sda", "/dev/sdi", "/dev/sdk"} {
+		if standby[device] != "ALWAYS ON" {
+			t.Errorf("standby[%q] = %q, want ALWAYS ON", device, standby[device])
+		}
+	}
+	if _, unprefixed := standby["sda"]; unprefixed {
+		t.Error("standby is keyed by bare devname, want /dev/-prefixed paths")
+	}
+}
