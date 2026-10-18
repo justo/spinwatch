@@ -20,17 +20,17 @@ var registryAnswers = map[string]string{
 	  {"id": 2, "pool": 3, "pool_name": "pool2", "threshold": 35, "description": "", "enabled": false,
 	   "schedule": {"minute": "00", "hour": "00", "dom": "*", "month": "*", "dow": "7"}}]`,
 	"pool.snapshottask.query": `[
-	  {"id": 4, "dataset": "tank/media", "naming_schema": "auto-%Y-%m-%d_%H-%M", "enabled": true,
+	  {"id": 4, "dataset": "tank/shared", "naming_schema": "auto-%Y-%m-%d_%H-%M", "enabled": true,
 	   "schedule": {"minute": "0", "hour": "*", "dom": "*", "month": "*", "dow": "*", "begin": "09:00", "end": "18:00"}}]`,
 	"cloudsync.query": `[
-	  {"id": 5, "description": "Offsite nightly", "path": "/mnt/tank/media", "enabled": true,
+	  {"id": 5, "description": "Offsite nightly", "path": "/mnt/tank/shared", "enabled": true,
 	   "schedule": {"minute": "30", "hour": "02", "dom": "*", "month": "*", "dow": "*"}}]`,
 	"cloud_backup.query": `[]`,
 	"rsynctask.query": `[
 	  {"id": 6, "desc": "Mirror docs", "path": "/mnt/tank/docs", "enabled": true,
 	   "schedule": {"minute": "15", "hour": "*/6", "dom": "*", "month": "*", "dow": "*"}}]`,
 	"replication.query": `[
-	  {"id": 7, "name": "tank to backup", "direction": "PUSH", "transport": "SSH", "source_datasets": ["tank/media"], "target_dataset": "backup/media", "auto": true, "enabled": true,
+	  {"id": 7, "name": "tank to backup", "direction": "PUSH", "transport": "SSH", "source_datasets": ["tank/shared"], "target_dataset": "backup/shared", "auto": true, "enabled": true,
 	   "schedule": null,
 	   "periodic_snapshot_tasks": [{"id": 4, "enabled": true, "schedule": {"minute": "0", "hour": "*", "dom": "*", "month": "*", "dow": "*", "begin": "09:00", "end": "18:00"}}]},
 	  {"id": 8, "name": "manual", "source_datasets": ["tank/docs"], "auto": false, "enabled": true, "schedule": null,
@@ -73,7 +73,7 @@ func TestScheduledTasks_ReadsEveryEnabledScheduledTask(t *testing.T) {
 	if snap := byKind[TaskSnapshot]; len(snap) != 1 || snap[0].Schedule.Begin != "09:00" || snap[0].Schedule.End != "18:00" {
 		t.Errorf("snapshot = %+v, want its begin/end window kept", snap)
 	}
-	if cs := byKind[TaskCloudSync]; len(cs) != 1 || cs[0].Name != "Offsite nightly" || cs[0].Paths[0] != "/mnt/tank/media" {
+	if cs := byKind[TaskCloudSync]; len(cs) != 1 || cs[0].Name != "Offsite nightly" || cs[0].Paths[0] != "/mnt/tank/shared" {
 		t.Errorf("cloud sync = %+v", cs)
 	}
 	if rs := byKind[TaskRsync]; len(rs) != 1 || rs[0].Name != "Mirror docs" {

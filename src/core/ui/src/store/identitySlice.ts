@@ -1,5 +1,5 @@
 import type { StateCreator } from 'zustand';
-import type { SessionSpan } from '../components/timeline/lib/processSelection';
+import type { CauseSpan, SessionSpan } from '../components/timeline/lib/processSelection';
 
 // What a timeline bar opens (#171). In the store rather than in the timeline
 // because the panel is app-level, mounted beside the routes.
@@ -28,13 +28,17 @@ export type MaintenanceSelection = {
 	wokeDisk: boolean;
 };
 
+// What a process-less cause bar opens: the bar is the whole fact, as for maintenance.
+export type CauseSelection = CauseSpan;
+
 // The panel shell — focus return, Escape, open/close, drawer chrome — is
 // identical for every body, so the discriminator lives here and only the body
 // switches. A third kind means one variant here and one component, not another
 // panel.
 export type DetailSelection =
 	| ({ kind: 'identity' } & IdentitySelection)
-	| ({ kind: 'maintenance' } & MaintenanceSelection);
+	| ({ kind: 'maintenance' } & MaintenanceSelection)
+	| ({ kind: 'cause' } & CauseSelection);
 
 // What `useDetailHistory` puts in a history entry, so: serialisable.
 export type DetailState = { detail: DetailSelection | null };
@@ -43,6 +47,7 @@ export type IdentitySlice = {
 	selectedDetail: DetailSelection | null;
 	openIdentity: (id: number, opts?: { session?: SessionSpan }) => void;
 	openMaintenance: (sel: MaintenanceSelection) => void;
+	openCause: (sel: CauseSelection) => void;
 	closeIdentity: () => void;
 	/** Adopt a state wholesale — what a Back or Forward restores. */
 	restoreDetail: (state: DetailState) => void;
@@ -52,6 +57,7 @@ export const createIdentitySlice: StateCreator<IdentitySlice, [], [], IdentitySl
 	selectedDetail: null,
 	openIdentity: (id, opts) => set({ selectedDetail: { kind: 'identity', id, session: opts?.session } }),
 	openMaintenance: sel => set({ selectedDetail: { kind: 'maintenance', ...sel } }),
+	openCause: sel => set({ selectedDetail: { kind: 'cause', ...sel } }),
 	closeIdentity: () => set({ selectedDetail: null }),
 	restoreDetail: ({ detail }) => set({ selectedDetail: detail }),
 });

@@ -7,7 +7,7 @@ import { DurationCell, EMPTY, Field, InstanceTableWrap, PoolTag, Section, Starte
 
 const SOURCE_LABEL: Record<CauseSource, string> = { zfs: 'ZFS', txg: 'TXG', journal: 'JOURNAL' };
 
-const EXPLANATION: Record<CauseSource, string> = {
+export const CAUSE_EXPLANATION: Record<CauseSource, string> = {
 	zfs: 'ZFS maintenance runs inside the kernel: it has no process, no command line and touches no files, so it cannot be attributed the way an application can. What is known is when it ran, on which pool, and whether it is what spun the pool up.',
 	txg: 'ZFS gathers writes into transaction groups and flushes them together. The write that caused this may have finished seconds earlier — the flush is what actually reached the disk, so it is what the wake is attributed to.',
 	journal:
@@ -16,7 +16,7 @@ const EXPLANATION: Record<CauseSource, string> = {
 
 export function CauseSourceBadge({ source }: { source: CauseSource }) {
 	return (
-		<span className="sw-detail-chip" title={EXPLANATION[source]} data-testid="cause-source">
+		<span className="sw-detail-chip" title={CAUSE_EXPLANATION[source]} data-testid="cause-source">
 			{SOURCE_LABEL[source]}
 		</span>
 	);
@@ -25,7 +25,7 @@ export function CauseSourceBadge({ source }: { source: CauseSource }) {
 export function CauseExplanation({ detail, heading = null }: { detail: CauseDetail; heading?: string | null }) {
 	return (
 		<Section title={heading}>
-			<p className="sw-detail-prose">{EXPLANATION[detail.source]}</p>
+			<p className="sw-detail-prose">{CAUSE_EXPLANATION[detail.source]}</p>
 			{detail.kind === 'attribution' && (
 				<div className="sw-detail-field-note">
 					Each instance below is the window of a wake this was blamed for, not a run of its own — nothing watches this

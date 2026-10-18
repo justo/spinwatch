@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import type { TimelineProcessEvent } from '@spinwatch/shared';
+import type { TimelineBar, TimelineCauseEvent, TimelineProcessEvent } from '@spinwatch/shared';
 import { makeScale } from '../lib/timeWindow';
 import { ProcessActivityTrack, processTrackHeight, PROCESS_LANE_H, PROCESS_LANE_GAP } from './ProcessActivityTrack';
 import { MAX_PROCESS_LANES } from '../lib/processLayout';
@@ -22,7 +22,7 @@ const ev = (
 ): TimelineProcessEvent => ({
 	id,
 	pool: 'tank',
-	process: 'foobar',
+	process: 'rsync',
 	rawProcess: null,
 	knownCause: null,
 	identityId: null,
@@ -40,7 +40,21 @@ const ev = (
 	...over,
 });
 
-const renderTrack = (data: TimelineProcessEvent[], onEmit = vi.fn()) =>
+const txg = (id: number, at: number): TimelineCauseEvent => ({
+	kind: 'cause',
+	id,
+	pool: 'tank',
+	source: 'txg',
+	name: 'ZFS txg sync',
+	detail: `txg ${id} · 4 KiB flushed`,
+	confidence: 'high',
+	startedAt: at,
+	endedAt: at,
+	open: false,
+	wokeDisk: true,
+});
+
+const renderTrack = (data: TimelineBar[], onEmit = vi.fn()) =>
 	render(
 		<TimelineInteractionProvider onEmit={onEmit}>
 			<ProcessActivityTrack data={data} scale={scale} window={win} now={100} panelId="sda" trackId="process" />
@@ -87,6 +101,44 @@ describe('ProcessActivityTrack', () => {
 		const { container } = renderTrack([ev(1, 0, 40), ev(2, 60, null)]);
 		const bars = [...container.querySelectorAll<HTMLElement>('[data-testid="process-bar"]')];
 		expect(bars.map(b => b.dataset.open !== undefined)).toEqual([false, true]);
+	});
+
+	describe('a wake cause with no process', () => {
+		it('draws a txg flush as a waking bar named for the cause', () => {
+			const { container } = renderTrack([txg(1, 50)]);
+			const bar = container.querySelector<HTMLElement>('[data-testid="process-bar"]')!;
+			expect(bar.dataset.cause).toBe('txg');
+			expect(bar.dataset.tier).toBe('wake');
+			expect(bar.dataset.process).toBeUndefined();
+			fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+			const tip = screen.getByTestId('process-tooltip');
+			expect(tip).toHaveTextContent('WOKE DISK');
+			expect(tip).toHaveTextContent('ZFS txg sync');
+			expect(screen.getByTestId('cause-detail')).toHaveTextContent('txg 1 · 4 KiB flushed');
+		});
+
+		it('clusters with a session it would overlap, named for both', () => {
+			const { container } = renderTrack([ev(1, 0, 40), txg(1, 41)]);
+			const bar = container.querySelector('[data-testid="process-bar"]')!;
+			expect(container.querySelectorAll('[data-testid="process-bar"]')).toHaveLength(1);
+			fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+			expect(screen.getByTestId('process-tooltip')).toHaveTextContent('2 items');
+		});
+
+		it('counts a cluster of them as wakes', () => {
+			const { container } = renderTrack([txg(1, 50), txg(2, 51)]);
+			fireEvent.pointerEnter(container.querySelector('[data-testid="process-bar"]')!, { pointerType: 'mouse' });
+			expect(screen.getByTestId('process-tooltip')).toHaveTextContent('2 wakes');
+		});
+
+		it('hands its cause to the click', () => {
+			const onEmit = vi.fn();
+			const { container } = renderTrack([txg(1, 50)], onEmit);
+			fireEvent.click(container.querySelector('[data-testid="process-bar"]')!);
+			expect(onEmit).toHaveBeenCalledWith(
+				expect.objectContaining({ datum: expect.objectContaining({ kind: 'cause' }) }),
+			);
+		});
 	});
 
 	describe('the session that woke the pool', () => {

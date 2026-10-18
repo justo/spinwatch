@@ -18,7 +18,7 @@ func testLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, ni
 func truenasTable() map[string]string {
 	return map[string]string{
 		"/mnt/pool2":               "pool2",
-		"/mnt/pool2/media":         "pool2/media",
+		"/mnt/pool2/shared":        "pool2/shared",
 		"/mnt/pool2/backups":       "pool2/backups",
 		"/var/db/system":           "pool2/.system",
 		"/var/db/system/cores":     "pool2/.system/cores",
@@ -119,8 +119,8 @@ func TestWellKnownFacts_SystemChildrenCollapseToTheParent(t *testing.T) {
 
 func TestWellKnownFacts_IgnoresOrdinaryDatasets(t *testing.T) {
 	table := map[string]string{
-		"/mnt/mypool":       "mypool",
-		"/mnt/mypool/media": "mypool/media",
+		"/mnt/mypool":        "mypool",
+		"/mnt/mypool/shared": "mypool/shared",
 	}
 	if facts := canonicalMountFacts(table); len(facts) != 0 {
 		t.Errorf("facts = %+v, want none — no canonical mount here", facts)

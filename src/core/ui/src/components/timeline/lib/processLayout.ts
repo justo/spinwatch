@@ -1,5 +1,5 @@
-import { isMaintenanceBar } from '@spinwatch/shared';
-import type { TimelineBar, TimelineProcessEvent } from '@spinwatch/shared';
+import { isCauseBar, isMaintenanceBar, isProcessBar } from '@spinwatch/shared';
+import type { TimelineBar, TimelineMaintenanceEvent } from '@spinwatch/shared';
 import { packLanes } from './lanes';
 import type { TimeScale, TimeWindow } from './timeWindow';
 
@@ -60,32 +60,37 @@ export interface ProcessLayoutOpts {
 // sits above the per-process noise it is causing.
 const MAX_MAINTENANCE_LANES = 2;
 
-function splitBars(events: TimelineBar[]): { maintenance: TimelineBar[]; processes: TimelineProcessEvent[] } {
+type Group = { bars: TimelineBar[]; maxLanes: number };
+
+function splitBars(events: TimelineBar[], maxLanes: number): Group[] {
 	const maintenance: TimelineBar[] = [];
-	const processes: TimelineProcessEvent[] = [];
+	const processes: TimelineBar[] = [];
 	for (const e of events) {
 		if (isMaintenanceBar(e)) maintenance.push(e);
 		else processes.push(e);
 	}
-	return { maintenance, processes };
+	return [
+		{ bars: maintenance, maxLanes: MAX_MAINTENANCE_LANES },
+		{ bars: processes, maxLanes },
+	];
 }
 
-// packLanes floors its answer at one lane, which is what an empty track wants —
-// but summing two packs would then bill an empty half a lane it does not use. A
-// pool whose only activity is a scrub is exactly that case, and it is the case
-// this feature exists for, so each side is counted only when it has bars and the
-// floor is applied once to the total.
-function laneSplit(events: TimelineBar[], now: number, maxLanes: number): { pinned: number; process: number } {
-	const { maintenance, processes } = splitBars(events);
-	return {
-		pinned: maintenance.length > 0 ? packLanes(maintenance, now, MAX_MAINTENANCE_LANES).laneCount : 0,
-		process: processes.length > 0 ? packLanes(processes, now, maxLanes).laneCount : 0,
-	};
+// Groups stack in order. An empty one is skipped rather than billed the lane
+// packLanes floors at, and the floor is applied once to the total.
+function packGroups(events: TimelineBar[], now: number, maxLanes: number) {
+	let offset = 0;
+	const placed: { item: TimelineBar; lane: number }[] = [];
+	for (const g of splitBars(events, maxLanes)) {
+		if (g.bars.length === 0) continue;
+		const pack = packLanes(g.bars, now, g.maxLanes);
+		for (const p of pack.placed) placed.push({ item: p.item, lane: p.lane + offset });
+		offset += pack.laneCount;
+	}
+	return { placed, laneCount: Math.max(1, offset) };
 }
 
 export function processLaneCount(events: TimelineBar[], now: number, maxLanes = MAX_PROCESS_LANES): number {
-	const { pinned, process } = laneSplit(events, now, maxLanes);
-	return Math.max(1, pinned + process);
+	return packGroups(events, now, maxLanes).laneCount;
 }
 
 // Lane-pack the sessions the window can actually show, then collapse each lane's
@@ -102,18 +107,7 @@ export function layoutProcessBars(
 	// Only what overlaps the window. `scale.xOf` clamps to [0, width], so an
 	// off-window session would otherwise paint a phantom bar pinned to an edge.
 	const visible = events.filter(e => (e.endedAt ?? now) > window.start && e.startedAt < window.end);
-	const { maintenance, processes } = splitBars(visible);
-
-	// Maintenance takes the top lanes; processes are packed beneath, shifted down
-	// by however many the pinned rows occupy.
-	const pinnedPack = maintenance.length > 0 ? packLanes(maintenance, now, MAX_MAINTENANCE_LANES) : null;
-	const pinnedLanes = pinnedPack?.laneCount ?? 0;
-	const processPack = packLanes(processes, now, maxLanes);
-	const laneCount = Math.max(1, pinnedLanes + (processes.length > 0 ? processPack.laneCount : 0));
-	const placed = [
-		...(pinnedPack?.placed ?? []),
-		...processPack.placed.map(p => ({ item: p.item, lane: p.lane + pinnedLanes })),
-	];
+	const { placed, laneCount } = packGroups(visible, now, maxLanes);
 
 	// `placed` is ordered by startedAt and xOf is monotonic, so each lane's items
 	// arrive in left-to-right paint order — one forward sweep per lane suffices.
@@ -160,7 +154,8 @@ export function layoutProcessBars(
 // feed this one track. Without the prefix a span and a session that happen to
 // share an id hand React one key for two bars on the same track.
 function barKey(item: TimelineBar): string {
-	return isMaintenanceBar(item) ? `m${item.id}` : `b${item.id}`;
+	if (isMaintenanceBar(item)) return `m${item.id}`;
+	return isCauseBar(item) || item.fromWake ? `w${item.id}` : `b${item.id}`;
 }
 
 function barFor(item: TimelineBar, lane: number, scale: TimeScale, now: number, minBarPx: number): ProcessBar {
@@ -189,28 +184,30 @@ export interface ClusterSummary {
 }
 
 // Roll a cluster up for its tooltip: what ran, how often, and the IO totals. The
-// process list is capped by the caller — this returns all of them, sorted.
-// Cluster summaries describe processes. Maintenance never clusters with them in
-// practice (it is pinned to its own lanes), but filter defensively so a mixed
-// cluster cannot reach the per-process fields.
+// list is capped by the caller — this returns all of it, sorted. Maintenance is
+// pinned to its own lanes, but is filtered defensively all the same.
 export function summarizeCluster(bars: TimelineBar[]): ClusterSummary {
-	const items = bars.filter((b): b is TimelineProcessEvent => !isMaintenanceBar(b));
+	const items = bars.filter(b => !isMaintenanceBar(b)) as Exclude<TimelineBar, TimelineMaintenanceEvent>[];
 	const byName = new Map<string, { count: number; rawName: string | null }>();
 	let reads = 0;
 	let writes = 0;
 	for (const it of items) {
-		const entry = byName.get(it.process);
+		const name = isCauseBar(it) ? it.name : it.process;
+		const rawName = isProcessBar(it) ? it.rawProcess : null;
+		const entry = byName.get(name);
 		if (entry) {
 			entry.count++;
 			// Two identities can share a display name while differing underneath
 			// (an enriched `middlewared` beside a literal one). Only claim a raw
 			// name when the whole group agrees on it.
-			if (entry.rawName !== it.rawProcess) entry.rawName = null;
+			if (entry.rawName !== rawName) entry.rawName = null;
 		} else {
-			byName.set(it.process, { count: 1, rawName: it.rawProcess });
+			byName.set(name, { count: 1, rawName });
 		}
-		reads += it.readCount;
-		writes += it.writeCount;
+		if (isProcessBar(it)) {
+			reads += it.readCount;
+			writes += it.writeCount;
+		}
 	}
 	return {
 		count: items.length,

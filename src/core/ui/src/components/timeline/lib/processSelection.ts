@@ -1,5 +1,5 @@
-import { isMaintenanceBar } from '@spinwatch/shared';
-import type { TimelineBar, TimelineMaintenanceEvent, TimelineProcessEvent } from '@spinwatch/shared';
+import { isCauseBar, isMaintenanceBar, isProcessBar } from '@spinwatch/shared';
+import type { TimelineBar, TimelineCauseEvent, TimelineMaintenanceEvent } from '@spinwatch/shared';
 
 // The maintenance span a click refers to, or null when it was not one.
 //
@@ -18,6 +18,38 @@ export function maintenanceFromDatum(datum: unknown): TimelineMaintenanceEvent |
 	return isMaintenanceBar(bar) ? bar : null;
 }
 
+// The cause a click refers to: every bar in it the same process-less cause.
+export interface CauseSpan {
+	source: TimelineCauseEvent['source'];
+	name: string;
+	pool: string;
+	count: number;
+	startedAt: number;
+	endedAt: number | null;
+	/** Only for a single bar — a cluster's are many. */
+	detail: string | null;
+	confidence: TimelineCauseEvent['confidence'] | null;
+}
+
+export function causeFromDatum(datum: unknown): CauseSpan | null {
+	const bars = (Array.isArray(datum) ? datum : [datum]) as (TimelineBar | null)[];
+	const causes = bars.filter((b): b is TimelineCauseEvent => !!b && isCauseBar(b));
+	const first = causes[0];
+	if (!first || causes.length !== bars.length) return null;
+	if (causes.some(c => c.source !== first.source || c.name !== first.name)) return null;
+	const single = causes.length === 1;
+	return {
+		source: first.source,
+		name: first.name,
+		pool: first.pool,
+		count: causes.length,
+		startedAt: Math.min(...causes.map(c => c.startedAt)),
+		endedAt: Math.max(...causes.map(c => c.endedAt ?? c.startedAt)),
+		detail: single ? first.detail : null,
+		confidence: single ? first.confidence : null,
+	};
+}
+
 // Which identity a click on the process track refers to (#171). A track click
 // hands over its own datum: one session for a plain bar, or the whole list for a
 // cluster — the merged bar the layout produces when several runs sit too close
@@ -32,15 +64,13 @@ export function maintenanceFromDatum(datum: unknown): TimelineMaintenanceEvent |
 // existed (#78): those bars render, they simply have no depth to open.
 export function identityFromDatum(datum: unknown): number | null {
 	if (Array.isArray(datum)) {
-		const identityIds = new Set(
-			(datum as TimelineBar[]).map(bar => (isMaintenanceBar(bar) ? null : (bar as TimelineProcessEvent).identityId)),
-		);
+		const identityIds = new Set((datum as TimelineBar[]).map(bar => (isProcessBar(bar) ? bar.identityId : null)));
 		if (identityIds.size !== 1) return null;
 		return [...identityIds][0] ?? null;
 	}
 	const bar = datum as TimelineBar | null;
-	if (!bar || isMaintenanceBar(bar)) return null;
-	return (bar as TimelineProcessEvent).identityId ?? null;
+	if (!bar || !isProcessBar(bar)) return null;
+	return bar.identityId ?? null;
 }
 
 // What a click on a process bar knows about the run itself: every figure is on
@@ -65,7 +95,7 @@ export interface SessionSpan {
 export function sessionFromDatum(datum: unknown): SessionSpan | null {
 	if (identityFromDatum(datum) === null) return null;
 	const bars = (Array.isArray(datum) ? datum : [datum]) as TimelineBar[];
-	const sessions = bars.filter((b): b is TimelineProcessEvent => !isMaintenanceBar(b));
+	const sessions = bars.filter(isProcessBar);
 	if (sessions.length === 0) return null;
 
 	const datasets = new Set(sessions.map(s => s.dataset));

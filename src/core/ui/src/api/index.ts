@@ -1,7 +1,7 @@
 export * from './types';
 
 import type {
-	ActivitySession,
+	ActivityItemDTO,
 	AlertsResponse,
 	ApiKey,
 	CaptureStatus,
@@ -17,7 +17,6 @@ import type {
 	KbDigest,
 	KbProgram,
 	LogsPage,
-	MaintenanceSpanDTO,
 	Membership,
 	PlatformClearResult,
 	PlatformSaveResult,
@@ -157,19 +156,7 @@ export const api = {
 	getEventAttributions: (id: number) => request<WakeAttribution[]>(`/api/events/${id}/attributions`),
 	getActivity: (params?: { pool?: string; from?: number; to?: number }, signal?: AbortSignal) => {
 		const q = new URLSearchParams(params as Record<string, string>).toString();
-		return request<ActivitySession[]>(`/api/activity${q ? '?' + q : ''}`, { signal });
-	},
-
-	// ZFS maintenance spans (#210): the scrubs and resilvers that keep drives
-	// spinning with no process behind them.
-	getMaintenance(
-		params: { pool?: string; from?: number; to?: number } = {},
-		signal?: AbortSignal,
-	): Promise<MaintenanceSpanDTO[]> {
-		const q = new URLSearchParams(
-			Object.entries(params).filter(([, v]) => v !== undefined) as [string, string][],
-		).toString();
-		return request<MaintenanceSpanDTO[]>(`/api/zfs/maintenance${q ? '?' + q : ''}`, { signal });
+		return request<ActivityItemDTO[]>(`/api/activity${q ? '?' + q : ''}`, { signal });
 	},
 	getPools: (signal?: AbortSignal) => request<PoolStatus[]>('/api/pools', { signal }),
 	getKbDigest: () => request<KbDigest>('/api/knowledge/digest'),

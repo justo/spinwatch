@@ -43,7 +43,7 @@ function processNames(a: Activity): string[] {
 	return [a.process, a.rawProcess].filter((p): p is string => !!p).map(p => p.toLowerCase());
 }
 
-// Equal, or one contains the other: a task on tank/media touches tank/media/x,
+// Equal, or one contains the other: a task on tank/shared touches tank/shared/x,
 // and a session resolved only to tank may still be that task's.
 function datasetsRelated(a: string, b: string): boolean {
 	return a === b || a.startsWith(b + '/') || b.startsWith(a + '/');

@@ -1,11 +1,10 @@
+import { CAUSE_SOURCES } from '@spinwatch/shared';
 import type { CauseSource } from '../../api';
 
 // Both detail surfaces live at /processes/:id: a process by its numeric
 // identity, a cause by `<source>:<name>`, which cannot collide with a number.
 
 export type DetailTarget = { kind: 'process'; id: number } | { kind: 'cause'; source: CauseSource; name: string };
-
-const CAUSE_SOURCES: CauseSource[] = ['zfs', 'txg', 'journal'];
 
 export const processPath = (id: number): string => `/processes/${id}`;
 
@@ -21,7 +20,7 @@ export function parseDetailId(raw: string | undefined): DetailTarget | null {
 	if (at < 0) return null;
 	const source = raw.slice(0, at) as CauseSource;
 	const name = safeDecode(raw.slice(at + 1));
-	if (!CAUSE_SOURCES.includes(source) || name === '') return null;
+	if (!(CAUSE_SOURCES as readonly string[]).includes(source) || name === '') return null;
 	return { kind: 'cause', source, name };
 }
 

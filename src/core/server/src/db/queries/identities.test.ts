@@ -293,25 +293,25 @@ describe('identity attachments', () => {
 	}
 
 	test('reports what is configured on a dataset the identity touched', () => {
-		const { db, id } = withSessionOn('tank/media');
+		const { db, id } = withSessionOn('tank/shared');
 		reconcileDatasetAttachments(
 			db,
 			{
 				snapshots: [
 					{
-						dataset: 'tank/media',
-						path: '/mnt/tank/media',
-						attachments: [{ type: 'SMB Share', service: 'cifs', names: ['Media'] }],
+						dataset: 'tank/shared',
+						path: '/mnt/tank/shared',
+						attachments: [{ type: 'SMB Share', service: 'cifs', names: ['Shared'] }],
 					},
 				],
-				swept: ['tank/media'],
+				swept: ['tank/shared'],
 			},
 			NOW,
 		);
 
 		const { attachments } = getIdentityDetail(db, id)!;
 		expect(attachments).toHaveLength(1);
-		expect(attachments[0]!.names).toEqual(['Media']);
+		expect(attachments[0]!.names).toEqual(['Shared']);
 		expect(attachments[0]!.type).toBe('SMB Share');
 	});
 
@@ -321,9 +321,9 @@ describe('identity attachments', () => {
 			db,
 			{
 				snapshots: [
-					{ dataset: 'tank/media', path: '/mnt/tank/media', attachments: [{ type: 'SMB Share', names: ['Media'] }] },
+					{ dataset: 'tank/shared', path: '/mnt/tank/shared', attachments: [{ type: 'SMB Share', names: ['Shared'] }] },
 				],
-				swept: ['tank/media'],
+				swept: ['tank/shared'],
 			},
 			NOW,
 		);
@@ -339,16 +339,16 @@ describe('identity attachments', () => {
 	});
 
 	test('a retired attachment is still returned, after the current ones', () => {
-		const { db, id } = withSessionOn('tank/media');
+		const { db, id } = withSessionOn('tank/shared');
 		const snapshot = (names: string[]) => ({
-			snapshots: [{ dataset: 'tank/media', path: '/mnt/tank/media', attachments: [{ type: 'SMB Share', names }] }],
-			swept: ['tank/media'],
+			snapshots: [{ dataset: 'tank/shared', path: '/mnt/tank/shared', attachments: [{ type: 'SMB Share', names }] }],
+			swept: ['tank/shared'],
 		});
-		reconcileDatasetAttachments(db, snapshot(['Media']), NOW);
-		reconcileDatasetAttachments(db, snapshot(['Films']), NOW + 600);
+		reconcileDatasetAttachments(db, snapshot(['Shared']), NOW);
+		reconcileDatasetAttachments(db, snapshot(['Projects']), NOW + 600);
 
 		const { attachments } = getIdentityDetail(db, id)!;
-		expect(attachments.map(a => a.names[0])).toEqual(['Films', 'Media']);
+		expect(attachments.map(a => a.names[0])).toEqual(['Projects', 'Shared']);
 		expect(attachments[0]!.retired_at).toBeNull();
 		expect(attachments[1]!.retired_at).toBe(NOW + 600);
 	});

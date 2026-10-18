@@ -1,10 +1,12 @@
 import type { Database } from 'bun:sqlite';
+import { spanCarries } from './timeline';
 
 // A cause with no process behind it, keyed by `(source, name)` as
 // `wake_attributions` recorded it. A ZFS label carries the kind (`'ZFS ' ||
 // kind`, the relation MAINTENANCE_WOKE_SQL joins on), so its spans are too.
 
-export type CauseSource = 'zfs' | 'txg' | 'journal';
+import type { CauseSource } from '@spinwatch/shared';
+export type { CauseSource };
 
 // A maintenance span is an interval the probe watched; every other source is a
 // wake window, whose `endedAt` is the last event seen rather than an ending.
@@ -80,13 +82,7 @@ function maintenanceInstances(db: Database, kind: string, limit: number): CauseI
 	const rows = db
 		.prepare(
 			`SELECT m.id, m.pool, m.started_at, m.ended_at,
-              EXISTS (
-                SELECT 1 FROM wake_attributions a
-                 WHERE a.is_primary = 1 AND a.source = 'zfs' AND a.pool = m.pool
-                   AND a.process_name = 'ZFS ' || m.kind
-                   AND a.last_event_at >= m.started_at
-                   AND a.first_event_at <= COALESCE(m.ended_at, unixepoch())
-              ) AS woke_disk
+              EXISTS (SELECT 1 FROM wake_attributions a WHERE ${spanCarries('a', 'm')}) AS woke_disk
          FROM maintenance_spans m
         WHERE m.kind = ?
         ORDER BY m.started_at DESC

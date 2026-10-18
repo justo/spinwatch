@@ -146,7 +146,7 @@ func TestEventsDrain_PathAllowlistEnforced(t *testing.T) {
 // --- isAllowedPath ---
 
 func TestIsAllowedPath(t *testing.T) {
-	watchPaths := []string{"/mnt/data", "/tank/media"}
+	watchPaths := []string{"/mnt/data", "/tank/shared"}
 
 	tests := []struct {
 		path string
@@ -154,11 +154,11 @@ func TestIsAllowedPath(t *testing.T) {
 	}{
 		// Exact matches.
 		{"/mnt/data", true},
-		{"/tank/media", true},
+		{"/tank/shared", true},
 		// Sub-paths (prefix + "/").
 		{"/mnt/data/file.txt", true},
 		{"/mnt/data/sub/dir/file", true},
-		{"/tank/media/movies", true},
+		{"/tank/shared/projects", true},
 		// No match.
 		{"/other/path", false},
 		{"/mnt", false},
@@ -739,7 +739,7 @@ func TestHandleEventsQuery_MultiplePathsAllValid_Returns200(t *testing.T) {
 	q := url.Values{}
 	q.Set("woken_at", "1000000")
 	q.Add("paths", "/data/files")
-	q.Add("paths", "/tank/media")
+	q.Add("paths", "/tank/shared")
 	w := doGet(t, h, "/events/query?"+q.Encode())
 	if w.Code != http.StatusOK {
 		t.Errorf("multiple valid paths: status = %d, want 200", w.Code)
@@ -1064,7 +1064,7 @@ func TestHandleInfo_ContentType(t *testing.T) {
 
 func TestHandleInfo_WatchPaths(t *testing.T) {
 	opts := defaultOpts()
-	opts.WatchPaths = func() []string { return []string{"/data", "/tank/media"} }
+	opts.WatchPaths = func() []string { return []string{"/data", "/tank/shared"} }
 	h := buildServer(opts).Handler()
 
 	w := doGet(t, h, "/info")
@@ -1077,15 +1077,15 @@ func TestHandleInfo_WatchPaths(t *testing.T) {
 		paths = append(paths, p.(string))
 	}
 	sort.Strings(paths)
-	if len(paths) != 2 || paths[0] != "/data" || paths[1] != "/tank/media" {
-		t.Errorf("watch_paths = %v, want [/data /tank/media]", paths)
+	if len(paths) != 2 || paths[0] != "/data" || paths[1] != "/tank/shared" {
+		t.Errorf("watch_paths = %v, want [/data /tank/shared]", paths)
 	}
 }
 
 func TestHandleInfo_MountTable(t *testing.T) {
 	opts := defaultOpts()
 	opts.MountTable = func() map[string]string {
-		return map[string]string{"/mnt/tank": "tank", "/mnt/tank/media": "tank/media"}
+		return map[string]string{"/mnt/tank": "tank", "/mnt/tank/shared": "tank/shared"}
 	}
 	h := buildServer(opts).Handler()
 
@@ -1094,8 +1094,8 @@ func TestHandleInfo_MountTable(t *testing.T) {
 	mustDecodeJSON(t, w, &body)
 
 	table, _ := body["mount_table"].(map[string]any)
-	if len(table) != 2 || table["/mnt/tank"] != "tank" || table["/mnt/tank/media"] != "tank/media" {
-		t.Errorf("mount_table = %v, want {/mnt/tank: tank, /mnt/tank/media: tank/media}", table)
+	if len(table) != 2 || table["/mnt/tank"] != "tank" || table["/mnt/tank/shared"] != "tank/shared" {
+		t.Errorf("mount_table = %v, want {/mnt/tank: tank, /mnt/tank/shared: tank/shared}", table)
 	}
 }
 
