@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'bun:test';
-import { classifyPlatter, fetchWakeDiskIo, kernelName, type WakeDiskIo } from './disk-io';
+import { openMemoryDb, registerDisk } from '../../db';
+import { classifyPlatter, fetchWakeDiskIo, kernelName, samplePlatter, type WakeDiskIo } from './disk-io';
 import type { DiskStatsWindow, ProbeClient } from '../probe-client';
 
 const silent = { info() {}, warn() {}, error() {} };
@@ -105,5 +106,52 @@ describe('classifyPlatter', () => {
 
 	test('aggregates the drives that woke together, ignoring the unsampled ones', () => {
 		expect(classifyPlatter([io({ reads: 3 }), null, io({})])).toBe('read');
+	});
+});
+
+describe('samplePlatter', () => {
+	const NOW = new Date('2026-09-18T03:01:00Z');
+	const AT = Math.floor(NOW.getTime() / 1000);
+
+	function spans(db: ReturnType<typeof openMemoryDb>) {
+		return db.prepare('SELECT disk_id, kind, started_at, ended_at FROM platter_spans ORDER BY id').all();
+	}
+
+	test('records each drive as busy or quiet over the bracketing samples, and advances', async () => {
+		const db = openMemoryDb();
+		const sda = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL1' });
+		const sdb = registerDisk(db, { device: '/dev/sdb', pool: 'tank', serial: 'SERIAL2' });
+		const next = await samplePlatter({
+			probe: probeReturning([window('sda', { writes_completed: 3 }), window('sdb', {})]),
+			db,
+			devices: ['/dev/sda', '/dev/sdb'],
+			now: NOW,
+			since: null,
+			defaultWindowSeconds: 30,
+			signal: new AbortController().signal,
+			log: silent,
+		});
+		expect(next).toBe(AT);
+		expect(spans(db)).toEqual([
+			{ disk_id: sda, kind: 'busy', started_at: AT - 60, ended_at: AT },
+			{ disk_id: sdb, kind: 'quiet', started_at: AT - 60, ended_at: AT },
+		]);
+	});
+
+	test('a reset delta and a failed query record nothing', async () => {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL1' });
+		const base = {
+			db,
+			devices: ['/dev/sda'],
+			now: NOW,
+			since: 100,
+			defaultWindowSeconds: 30,
+			signal: new AbortController().signal,
+			log: silent,
+		};
+		expect(await samplePlatter({ ...base, probe: probeReturning([window('sda', { reset: true })]) })).toBe(100);
+		expect(await samplePlatter({ ...base, probe: probeReturning(new Error('down')) })).toBe(100);
+		expect(spans(db)).toEqual([]);
 	});
 });

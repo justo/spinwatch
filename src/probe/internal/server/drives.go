@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/drives"
+	"github.com/justo/spinwatch/src/probe/internal/platform"
 	"github.com/justo/spinwatch/src/probe/internal/zfs"
 )
 
@@ -22,7 +23,8 @@ type Drive struct {
 	Serial string `json:"serial"`
 	State  string `json:"state"`
 	// TrueNAS' configured HDD Standby, verbatim from disk.query (#291).
-	HDDStandby string `json:"hdd_standby,omitempty"`
+	HDDStandby   string `json:"hdd_standby,omitempty"`
+	AdvPowerMgmt string `json:"adv_power_mgmt,omitempty"`
 	// EPC is nil until a background read has completed for this drive (#238):
 	// the first poll that finds it spinning schedules the read, a later one
 	// serves the answer. Absent means "not known yet", never a guessed value.
@@ -61,9 +63,9 @@ func epcMaxAge(r *http.Request) time.Duration {
 func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 	devices, pools := s.resolveDevices()
 	maxAge := epcMaxAge(r)
-	var standby map[string]string
-	if s.hddStandbyFn != nil {
-		standby = s.hddStandbyFn()
+	var power map[string]platform.PowerConfig
+	if s.powerFn != nil {
+		power = s.powerFn()
 	}
 
 	readings := make([]*Drive, len(devices))
@@ -89,7 +91,8 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 				Serial: info.Serial,
 				State:  state,
 			}
-			drive.HDDStandby = standby[device]
+			drive.HDDStandby = power[device].HDDStandby
+			drive.AdvPowerMgmt = power[device].AdvPowerMgmt
 			if timers, ok := s.epcCache.TimersFor(device, info.Serial, state, maxAge, s.epcTimersFn); ok {
 				drive.EPC = &timers
 			}

@@ -152,15 +152,15 @@ func main() {
 		Journal: func(from, to time.Time) ([]journal.Entry, error) {
 			return journal.Query(selfPID, from, to)
 		},
-		SMB:        smb.Query,
-		Allowlist:  allowlist,
-		State:      drives.State,
-		Inventory:  drives.Inventory,
-		Standby:    drives.Standby,
-		EPCTimers:  drives.ReadEPCTimers,
-		Pools:      discovered.Pools,
-		HDDStandby: discovered.HDDStandby,
-		PoolNames:  poolNames,
+		SMB:       smb.Query,
+		Allowlist: allowlist,
+		State:     drives.State,
+		Inventory: drives.Inventory,
+		Standby:   drives.Standby,
+		EPCTimers: drives.ReadEPCTimers,
+		Pools:     discovered.Pools,
+		Power:     discovered.Power,
+		PoolNames: poolNames,
 		PoolStatus: func(pool string) (zfs.PoolStatus, error) {
 			status, err := zfs.PoolStatusFor(pool)
 			if err != nil {

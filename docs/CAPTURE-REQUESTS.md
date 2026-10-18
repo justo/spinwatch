@@ -329,6 +329,26 @@ member's opportunity (`src/core/server/src/poller/alerts/rules/poolMemberNotSlee
 mirrors especially. A member at zero beside peers in double figures is the false
 positive that rule would raise.
 
+## 12. Platter quiet versus the standby timer — #229
+
+| | |
+|---|---|
+| Source | **The array** — a member with HDD Standby set, awake, in a quiet pool |
+| Wakes drives | **No** — the drive must already be awake; this only watches it |
+| Run as | root on the NAS |
+
+Watch the member's diskstats while it sits awake past its configured standby time:
+
+```sh
+while :; do date +%T; grep -w sdX /proc/diskstats; hdparm -C /dev/sdX | grep state; sleep 60; done
+```
+
+Settles whether `quiet_gap_short` can read an unchanged diskstats line as a quiet
+drive (`src/core/server/src/poller/alerts/rules/quietGapShort.ts`). Counters that
+stay still for longer than the configured time while the drive stays awake mean
+something outside diskstats — a SMART or temperature read — is resetting the timer,
+and the rule will stay silent on exactly that drive.
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

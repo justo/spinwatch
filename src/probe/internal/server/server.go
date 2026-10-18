@@ -69,7 +69,7 @@ type Config struct {
 	EPCTimers drives.EPCTimersFn
 
 	Pools      func() map[string]string
-	HDDStandby func() map[string]string
+	Power      func() map[string]platform.PowerConfig
 	PoolNames  func() []string
 	PoolStatus func(pool string) (zfs.PoolStatus, error)
 
@@ -111,7 +111,7 @@ type Server struct {
 	epcTimersFn   drives.EPCTimersFn
 	epcCache      *drives.EPCCache
 	poolsFn       func() map[string]string
-	hddStandbyFn  func() map[string]string
+	powerFn       func() map[string]platform.PowerConfig
 	poolNamesFn   func() []string
 	poolStatusFn  func(pool string) (zfs.PoolStatus, error)
 	rotationalFn  func(string) bool
@@ -156,7 +156,7 @@ func New(cfg Config) *Server {
 		epcTimersFn:   epcTimers,
 		epcCache:      drives.NewEPCCache(cfg.Log),
 		poolsFn:       cfg.Pools,
-		hddStandbyFn:  cfg.HDDStandby,
+		powerFn:       cfg.Power,
 		poolNamesFn:   cfg.PoolNames,
 		poolStatusFn:  cfg.PoolStatus,
 		rotationalFn:  rotational,

@@ -113,3 +113,19 @@ export function sleepCount(db: Database, diskId: number, from: number, to: numbe
 		.get(diskId, from, to) as { n: number };
 	return row.n;
 }
+
+// Observed, and never in standby, across [from, to]. A drive we could not read
+// is unknown rather than awake.
+export function stayedAwake(db: Database, diskId: number, from: number, to: number): boolean {
+	const carry = db
+		.prepare('SELECT tier FROM disk_states WHERE disk_id = ? AND recorded_at <= ? ORDER BY recorded_at DESC LIMIT 1')
+		.get(diskId, from) as { tier: string } | null;
+	const row = db
+		.prepare(
+			`SELECT SUM(tier = 'sleep') AS slept, SUM(tier IN ('spinning', 'low_power')) AS awake
+         FROM disk_states WHERE disk_id = ? AND recorded_at > ? AND recorded_at <= ?`,
+		)
+		.get(diskId, from, to) as { slept: number | null; awake: number | null };
+	if (carry?.tier === 'sleep' || (row.slept ?? 0) > 0) return false;
+	return (row.awake ?? 0) > 0 || carry?.tier === 'spinning' || carry?.tier === 'low_power';
+}
