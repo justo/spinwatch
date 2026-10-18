@@ -344,9 +344,13 @@ zpool replace -s pool2 <member> <spare>; zpool wait -t resilver pool2   # -s nee
 zpool events -v | grep -A12 -E 'scrub_|resilver_|trim_'
 ```
 
-Settles the class names, the `pool` and `resilver_type` keys, and — if a
-follower is left running under `zpool events -f -v` while it happens with
-`zfs_zevent_len_max` lowered to 16 — the `dropped N events` wording.
+**Half answered 2026-10-18** on the rig: `scrub_start`/`scrub_finish`,
+`trim_start`/`trim_finish` and the `pool` key — `testdata/zpool/events-v-scrub-trim.txt`.
+Still owed: `resilver_type` on a `-s` rebuild, and the `dropped N events` wording.
+Lowering `zfs_zevent_len_max` at runtime did **not** shrink the ring (it held at
+144 events either way), and SIGSTOPping `zpool events -f` makes it exit 255 with
+`cannot get event: signal received` rather than drop — so overflow needs a
+module-load setting or real load, not a paused reader.
 
 ## What happens to a sample
 

@@ -41,4 +41,5 @@ four spare vdev files so the real topology was never touched.
 | `status-expanding.txt` | Raidz expansion — its own `expand:` key, `expansion of raidz1-0 in progress`, and **whole-disk leaves** with no partition suffix |
 | `status-expanded.txt` | The same finished, with `scan:` and `expand:` adjacent because `zfs_scrub_after_expand` fires a scrub on completion |
 | `status-special-dedup.txt` | A throwaway `pool3`: mirror + `dedup` + `special`. Both headers carry the trailing TAB `logs` does, and `dedup` prints **before** `special` whatever order `zpool create` named them in (#310) |
+| `events-v-scrub-trim.txt` | `zpool events -v`, every event from one `zpool scrub pool1` then `zpool trim pool1`, captured 2026-10-18 (zfs-2.3.9-1), header line kept. Pins `pool` on scan events and that TRIM posts `trim_start`/`trim_finish` **per leaf vdev** (six of each), interleaved with `history_event` (#335) |
 | `zpool-events-classes.txt` | The event classes a real fault-and-repair cycle emits, in order (#283) |

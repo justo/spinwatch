@@ -93,9 +93,9 @@ func (p *zeventParser) flush() {
 	p.current = nil
 }
 
-// UNVALIDATED(#335): the scan class names and `resilver_type` come from
-// sys/fs/zfs.h; the only capture holds none of them. If wrong, the follower
-// records nothing and the `zpool status` poller is the sole source again.
+// scrub_start/finish and trim_start/finish are captured (events-v-scrub-trim.txt);
+// TRIM posts one pair per leaf vdev, which the store absorbs as extra samples.
+// UNVALIDATED(#335): the rest, and `resilver_type`, are read from sys/fs/zfs.h.
 var zeventKinds = map[string]Kind{
 	"sysevent.fs.zfs.scrub_start":     Scrub,
 	"sysevent.fs.zfs.scrub_finish":    Scrub,

@@ -43,7 +43,8 @@ func TestZeventParser_CapturedLog(t *testing.T) {
 	}
 }
 
-// Visibly a guess until #335 lands a capture of these classes.
+// resilver_type and the dropped line are still a guess (#335); the captured
+// scrub/trim shapes are pinned by TestZeventParser_CapturedScrubAndTrim.
 const scanZevents = `TIME                           CLASS
 Oct 01 2026 10:00:00.000000000 sysevent.fs.zfs.scrub_start
         class = "sysevent.fs.zfs.scrub_start"
@@ -66,6 +67,22 @@ Oct 01 2026 10:00:09.000000000 sysevent.fs.zfs.trim_finish
         eid = 0x19
 
 `
+
+func TestZeventParser_CapturedScrubAndTrim(t *testing.T) {
+	events, _ := parseZevents(t, readCapture(t, "events-v-scrub-trim.txt"))
+	counts := map[Kind]int{}
+	for _, event := range events {
+		if event.Pool != "pool1" || event.At.IsZero() {
+			t.Errorf("event %d = %+v", event.EID, event)
+		}
+		if kind, ok := zeventKind(event); ok {
+			counts[kind]++
+		}
+	}
+	if len(events) != 28 || counts[Scrub] != 2 || counts[Trim] != 12 {
+		t.Fatalf("%d events, kinds %v; want 28 events, 2 scrub and 12 trim (a pair per leaf)", len(events), counts)
+	}
+}
 
 func TestZeventParser_ScanClasses(t *testing.T) {
 	events, dropped := parseZevents(t, scanZevents)

@@ -1,0 +1,387 @@
+TIME                           CLASS
+Oct 18 2026 07:43:06.937189343 sysevent.fs.zfs.scrub_start
+        version = 0x0
+        class = "sysevent.fs.zfs.scrub_start"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6ad4dafa 0x37dc5fdf 
+        eid = 0x261
+
+Oct 18 2026 07:43:06.937189343 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "func=1 mintxg=0 maxtxg=11989"
+        history_internal_name = "scan setup"
+        history_txg = 0x2ed5
+        history_time = 0x6ad4dafa
+        time = 0x6ad4dafa 0x37dc5fdf 
+        eid = 0x262
+
+Oct 18 2026 07:44:03.065241884 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "errors=0"
+        history_internal_name = "scan done"
+        history_txg = 0x2ee1
+        history_time = 0x6ad4db33
+        time = 0x6ad4db33 0x3e3831c 
+        eid = 0x263
+
+Oct 18 2026 07:44:03.065241884 sysevent.fs.zfs.scrub_finish
+        version = 0x0
+        class = "sysevent.fs.zfs.scrub_finish"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6ad4db33 0x3e3831c 
+        eid = 0x264
+
+Oct 18 2026 07:44:03.081241900 sysevent.fs.zfs.trim_start
+        version = 0x0
+        class = "sysevent.fs.zfs.trim_start"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0x4b6ec17455162b2f
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/d3be3a53-95c4-4005-b41e-85baca541bb2"
+        time = 0x6ad4db33 0x4d7a72c 
+        eid = 0x265
+
+Oct 18 2026 07:44:03.081241900 sysevent.fs.zfs.trim_start
+        version = 0x0
+        class = "sysevent.fs.zfs.trim_start"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0x55bac78b380c44e4
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/b5cc3100-0b68-45b8-83cc-20ca7c694255"
+        time = 0x6ad4db33 0x4d7a72c 
+        eid = 0x266
+
+Oct 18 2026 07:44:03.081241900 sysevent.fs.zfs.trim_start
+        version = 0x0
+        class = "sysevent.fs.zfs.trim_start"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0x5cd0d0a633f90215
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/2ceaf80a-a103-46cb-9a8b-ae431b323e7a"
+        time = 0x6ad4db33 0x4d7a72c 
+        eid = 0x267
+
+Oct 18 2026 07:44:03.081241900 sysevent.fs.zfs.trim_start
+        version = 0x0
+        class = "sysevent.fs.zfs.trim_start"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0x93dad8d54c9558e1
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/d6997505-e17f-4f9e-a832-0ee48271768f"
+        time = 0x6ad4db33 0x4d7a72c 
+        eid = 0x268
+
+Oct 18 2026 07:44:03.085241903 sysevent.fs.zfs.trim_start
+        version = 0x0
+        class = "sysevent.fs.zfs.trim_start"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0xa2d04b08cf8f31f9
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/fe1039c8-6c18-47cf-a8d6-28407eb7d894"
+        time = 0x6ad4db33 0x514b02f 
+        eid = 0x269
+
+Oct 18 2026 07:44:03.085241903 sysevent.fs.zfs.trim_start
+        version = 0x0
+        class = "sysevent.fs.zfs.trim_start"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0x9cf95398a6fd31fb
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/2325a730-ca3b-4437-be02-561db16fad7a"
+        time = 0x6ad4db33 0x514b02f 
+        eid = 0x26a
+
+Oct 18 2026 07:44:03.093241910 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/d3be3a53-95c4-4005-b41e-85baca541bb2 activated"
+        history_internal_name = "trim"
+        history_txg = 0x2ee2
+        history_time = 0x6ad4db33
+        time = 0x6ad4db33 0x58ec236 
+        eid = 0x26b
+
+Oct 18 2026 07:44:03.093241910 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/b5cc3100-0b68-45b8-83cc-20ca7c694255 activated"
+        history_internal_name = "trim"
+        history_txg = 0x2ee2
+        history_time = 0x6ad4db33
+        time = 0x6ad4db33 0x58ec236 
+        eid = 0x26c
+
+Oct 18 2026 07:44:03.093241910 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/2ceaf80a-a103-46cb-9a8b-ae431b323e7a activated"
+        history_internal_name = "trim"
+        history_txg = 0x2ee2
+        history_time = 0x6ad4db33
+        time = 0x6ad4db33 0x58ec236 
+        eid = 0x26d
+
+Oct 18 2026 07:44:03.093241910 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/d6997505-e17f-4f9e-a832-0ee48271768f activated"
+        history_internal_name = "trim"
+        history_txg = 0x2ee2
+        history_time = 0x6ad4db33
+        time = 0x6ad4db33 0x58ec236 
+        eid = 0x26e
+
+Oct 18 2026 07:44:03.093241910 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/fe1039c8-6c18-47cf-a8d6-28407eb7d894 activated"
+        history_internal_name = "trim"
+        history_txg = 0x2ee2
+        history_time = 0x6ad4db33
+        time = 0x6ad4db33 0x58ec236 
+        eid = 0x26f
+
+Oct 18 2026 07:44:03.093241910 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/2325a730-ca3b-4437-be02-561db16fad7a activated"
+        history_internal_name = "trim"
+        history_txg = 0x2ee2
+        history_time = 0x6ad4db33
+        time = 0x6ad4db33 0x58ec236 
+        eid = 0x270
+
+Oct 18 2026 07:44:03.705242483 sysevent.fs.zfs.trim_finish
+        version = 0x0
+        class = "sysevent.fs.zfs.trim_finish"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0x9cf95398a6fd31fb
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/2325a730-ca3b-4437-be02-561db16fad7a"
+        time = 0x6ad4db33 0x2a092573 
+        eid = 0x272
+
+Oct 18 2026 07:44:03.705242483 sysevent.fs.zfs.trim_finish
+        version = 0x0
+        class = "sysevent.fs.zfs.trim_finish"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0xa2d04b08cf8f31f9
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/fe1039c8-6c18-47cf-a8d6-28407eb7d894"
+        time = 0x6ad4db33 0x2a092573 
+        eid = 0x271
+
+Oct 18 2026 07:44:03.713242491 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/2325a730-ca3b-4437-be02-561db16fad7a complete"
+        history_internal_name = "trim"
+        history_txg = 0x2f23
+        history_time = 0x6ad4db33
+        time = 0x6ad4db33 0x2a83377b 
+        eid = 0x273
+
+Oct 18 2026 07:44:03.713242491 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/fe1039c8-6c18-47cf-a8d6-28407eb7d894 complete"
+        history_internal_name = "trim"
+        history_txg = 0x2f23
+        history_time = 0x6ad4db33
+        time = 0x6ad4db33 0x2a83377b 
+        eid = 0x274
+
+Oct 18 2026 07:44:04.189242937 sysevent.fs.zfs.trim_finish
+        version = 0x0
+        class = "sysevent.fs.zfs.trim_finish"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0x4b6ec17455162b2f
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/d3be3a53-95c4-4005-b41e-85baca541bb2"
+        time = 0x6ad4db34 0xb479e39 
+        eid = 0x276
+
+Oct 18 2026 07:44:04.189242937 sysevent.fs.zfs.trim_finish
+        version = 0x0
+        class = "sysevent.fs.zfs.trim_finish"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0x93dad8d54c9558e1
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/d6997505-e17f-4f9e-a832-0ee48271768f"
+        time = 0x6ad4db34 0xb479e39 
+        eid = 0x277
+
+Oct 18 2026 07:44:04.189242937 sysevent.fs.zfs.trim_finish
+        version = 0x0
+        class = "sysevent.fs.zfs.trim_finish"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0x55bac78b380c44e4
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/b5cc3100-0b68-45b8-83cc-20ca7c694255"
+        time = 0x6ad4db34 0xb479e39 
+        eid = 0x275
+
+Oct 18 2026 07:44:04.189242937 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/d6997505-e17f-4f9e-a832-0ee48271768f complete"
+        history_internal_name = "trim"
+        history_txg = 0x2f71
+        history_time = 0x6ad4db34
+        time = 0x6ad4db34 0xb479e39 
+        eid = 0x278
+
+Oct 18 2026 07:44:04.189242937 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/d3be3a53-95c4-4005-b41e-85baca541bb2 complete"
+        history_internal_name = "trim"
+        history_txg = 0x2f71
+        history_time = 0x6ad4db34
+        time = 0x6ad4db34 0xb479e39 
+        eid = 0x279
+
+Oct 18 2026 07:44:04.189242937 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/b5cc3100-0b68-45b8-83cc-20ca7c694255 complete"
+        history_internal_name = "trim"
+        history_txg = 0x2f71
+        history_time = 0x6ad4db34
+        time = 0x6ad4db34 0xb479e39 
+        eid = 0x27a
+
+Oct 18 2026 07:44:04.209242955 sysevent.fs.zfs.trim_finish
+        version = 0x0
+        class = "sysevent.fs.zfs.trim_finish"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0x5cd0d0a633f90215
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/2ceaf80a-a103-46cb-9a8b-ae431b323e7a"
+        time = 0x6ad4db34 0xc78cb4b 
+        eid = 0x27b
+
+Oct 18 2026 07:44:04.209242955 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/2ceaf80a-a103-46cb-9a8b-ae431b323e7a complete"
+        history_internal_name = "trim"
+        history_txg = 0x2f75
+        history_time = 0x6ad4db34
+        time = 0x6ad4db34 0xc78cb4b 
+        eid = 0x27c
+

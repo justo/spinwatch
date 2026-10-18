@@ -34,6 +34,14 @@ func TestFollowLines_ClassifiesAMissingHostBinary(t *testing.T) {
 	}
 }
 
+func TestFollowLines_KeepsTheTargetsOwnReason(t *testing.T) {
+	err := followLines(context.Background(), "zpool",
+		shellFollower(`echo "cannot get event: signal received" >&2; exit 255`), func(string) {})
+	if err == nil || !strings.Contains(err.Error(), "cannot get event: signal received") {
+		t.Fatalf("err = %v, want zpool's stderr carried on it", err)
+	}
+}
+
 func TestFollowLines_CancelStopsABlockedFollower(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	got := make(chan string, 1)

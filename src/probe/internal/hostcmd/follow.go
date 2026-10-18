@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"strings"
 )
 
 // stderrCap bounds what a follower keeps of stderr across a run that may last
@@ -43,8 +44,12 @@ func followLines(ctx context.Context, name string, build func(context.Context) *
 	for scanner.Scan() {
 		onLine(scanner.Text())
 	}
+	// Cancel only to kill a child we stopped reading: cancelling after EOF races
+	// the reap, and Wait then reports "context canceled" in place of the exit.
 	scanErr := scanner.Err()
-	cancel()
+	if scanErr != nil {
+		cancel()
+	}
 	waitErr := cmd.Wait()
 
 	if ctx.Err() != nil {
@@ -54,7 +59,13 @@ func followLines(ctx context.Context, name string, build func(context.Context) *
 		return fmt.Errorf("reading %q output: %w", name, scanErr)
 	}
 	if waitErr != nil {
-		return classifyHostErr(name, waitErr, stderr.buf)
+		// zpool's own reason ("cannot get event: signal received") is all that
+		// distinguishes one exit 255 from another, so it rides on the error.
+		classified := classifyHostErr(name, waitErr, stderr.buf)
+		if detail := strings.TrimSpace(string(stderr.buf)); classified == waitErr && detail != "" {
+			return fmt.Errorf("%w: %s", waitErr, detail)
+		}
+		return classified
 	}
 	return fmt.Errorf("%q exited on its own", name)
 }
