@@ -169,7 +169,7 @@ describe('poolMemberNotSleepingRule', () => {
 		expect(poolMemberNotSleepingRule.evaluate(ctx(db))).toHaveLength(0);
 	});
 
-	test('states the configured HDD Standby, naming the sleeping peers’ value as the target', () => {
+	test('defers to standby_disabled for a member set to Always On', () => {
 		const db = openMemoryDb();
 		observedSince(db, NOW - 10 * D);
 		member(db, '/dev/sda', 'tank');
@@ -181,10 +181,8 @@ describe('poolMemberNotSleepingRule', () => {
 		naps(db, '/dev/sdb', [10, 5, 2]);
 		naps(db, '/dev/sdc', [10, 5, 2]);
 
-		const drafts = poolMemberNotSleepingRule.evaluate(ctx(db));
-		expect(drafts).toHaveLength(1);
-		expect(drafts[0]!.detail).toEndWith('Set to Always On, pool-mates 30 min.');
-		expect(drafts[0]!.context).toMatchObject({ hdd_standby: 'ALWAYS ON', peer_hdd_standby: ['30', '30'] });
+		// standby_disabled names it, with the pool-mates' value, from registration.
+		expect(poolMemberNotSleepingRule.evaluate(ctx(db))).toHaveLength(0);
 	});
 
 	test('says so when the setting already matches, rather than blaming it', () => {
@@ -205,7 +203,7 @@ describe('poolMemberNotSleepingRule', () => {
 		observedSince(db, NOW - 10 * D);
 		member(db, '/dev/sda', 'tank');
 		member(db, '/dev/sdb', 'tank');
-		registerDisk(db, { device: '/dev/sda', serial: '/dev/sda', pool: 'tank', hdd_standby: 'ALWAYS ON' });
+		registerDisk(db, { device: '/dev/sda', serial: '/dev/sda', pool: 'tank', hdd_standby: '30' });
 		naps(db, '/dev/sdb', [10, 5, 2]);
 
 		const drafts = poolMemberNotSleepingRule.evaluate(ctx(db));

@@ -4,6 +4,7 @@ import type { AlertContext, AlertRule, RuleDraft } from '../types';
 import { sleepCount, standbyLost } from './driveNeverSleeps';
 import { coveredSeconds } from './poolStoppedSleeping';
 import { probeIsRecording } from './probeUnreachable';
+import { ALWAYS_ON } from './standbyDisabled';
 
 // A pool member that has not reached standby while a pool-mate slept repeatedly
 // over the same window (#291). Peers share the pool's workload, so their naps
@@ -62,6 +63,8 @@ function evaluateMember(ctx: AlertContext, pool: string, m: Member, members: Mem
 	if (!stayedAwake(ctx.db, m.diskId, from, ctx.now)) return null;
 	// drive_never_sleeps names the cause for a drive that lost standby at a restart.
 	if (standbyLost(ctx.db, m.diskId, ctx.now)) return null;
+	// standby_disabled names an Always On drive from registration.
+	if (hddStandby(ctx.db, m.diskId) === ALWAYS_ON) return null;
 
 	const peers = members.filter(p => p.diskId !== m.diskId);
 	const sleepers = peers
