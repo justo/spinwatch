@@ -25,7 +25,7 @@ function ev(path: string, process: string, atOffset: number): ProbeEvent {
 describe('pool scoping', () => {
 	test('an event on another pool is not a cause of this pool’s wake', () => {
 		const attrs = buildAttributions(
-			[ev('/var/log/spinwatch.log', 'bun', -25), ev('/mnt/tank/shared/f.mkv', 'smbd', -3)],
+			[ev('/var/log/spinwatch.log', 'bun', -25), ev('/mnt/tank/shared/f.dat', 'smbd', -3)],
 			WAKE,
 			30,
 			'tank',

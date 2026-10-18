@@ -10,7 +10,7 @@ const scale = makeScale(win, 90);
 const ev = (id: number, startedAt: number, endedAt: number | null): TimelineProcessEvent => ({
 	id,
 	pool: 'tank',
-	process: 'foobar',
+	process: 'rsync',
 	rawProcess: null,
 	knownCause: null,
 	identityId: null,

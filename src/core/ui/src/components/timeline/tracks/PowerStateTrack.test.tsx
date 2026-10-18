@@ -66,7 +66,7 @@ describe('PowerStateTrack', () => {
 		const proc: TimelineProcessEvent = {
 			id: 1,
 			pool: 'tank',
-			process: 'foobar',
+			process: 'rsync',
 			rawProcess: null,
 			knownCause: null,
 			identityId: null,

@@ -22,7 +22,7 @@ const ev = (
 ): TimelineProcessEvent => ({
 	id,
 	pool: 'tank',
-	process: 'foobar',
+	process: 'rsync',
 	rawProcess: null,
 	knownCause: null,
 	identityId: null,

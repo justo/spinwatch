@@ -28,7 +28,7 @@ function pg(p: Partial<PoolGroup> & { firstUnix: number; lastUnix: number }): Po
 			runtime: '',
 			userId: null,
 			process: 'jellyfin',
-			samplePath: '/mnt/tank/shared/a.mkv',
+			samplePath: '/mnt/tank/shared/a.dat',
 			knownCause: null,
 			kbFingerprint: 'test',
 		},

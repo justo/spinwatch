@@ -15,7 +15,7 @@ function ev(p: Partial<ProbeEvent>): ProbeEvent {
 	return {
 		process: 'smbd',
 		pid: 100,
-		path: '/mnt/tank/shared/a.mkv',
+		path: '/mnt/tank/shared/a.dat',
 		op: 'write',
 		at: new Date(WAKE_UNIX * 1000).toISOString(),
 		...p,

@@ -17,7 +17,7 @@ const ev = (id: number, startedAt: number, endedAt: number | null, over: Partial
 	({
 		id,
 		pool: 'tank',
-		process: 'foobar',
+		process: 'rsync',
 		rawProcess: null,
 		knownCause: null,
 		identityId: null,
