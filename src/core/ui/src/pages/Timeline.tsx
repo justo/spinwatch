@@ -55,8 +55,8 @@ export default function Timeline() {
 			<div className="sw-stat-row sw-stat-row--3">
 				<StatPill
 					label="WAKE EVENTS · 24H"
-					value={String(stats?.wakes_today ?? 0)}
-					tone={(stats?.wakes_today ?? 0) > 100 ? 'warn' : undefined}
+					value={String(stats?.wakes_24h ?? 0)}
+					tone={(stats?.wakes_24h ?? 0) > 100 ? 'warn' : undefined}
 				/>
 				<StatPill
 					label="ASLEEP · 24H"
