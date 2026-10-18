@@ -87,4 +87,4 @@ curl -H "Authorization: Bearer mypassword" http://<nas-ip>:7072/drives
 - If `DEVICES` is not set, the probe calls `blkid` and `zfs list` to discover pool members. This requires the drives to already be imported into a pool.
 - If the probe logs `cannot enter the host mount namespace`, it is missing `pid: host` or `CAP_SYS_ADMIN` — *every* host command is failing, not just the one in the message. `a host binary the probe depends on is missing` means the opposite: the namespace is reachable but the host doesn't ship the tool. Neither means "your pools aren't imported."
 - The `/health` endpoint is always unauthenticated — useful for a quick liveness check without credentials.
-- If the Docker socket (`/var/run/docker.sock`) is present, the probe resolves container names in event attribution. It is mounted read-only.
+- Container names in event attribution come from TrueNAS' `app.query` over the platform API key; the Docker socket is not used. A container started outside the Apps system is reported by id only.

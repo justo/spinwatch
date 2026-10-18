@@ -39,8 +39,11 @@ func factFor(facts []Fact, kind Kind) (Fact, bool) {
 
 func TestWellKnownFacts_SystemAndAppDatasets(t *testing.T) {
 	facts := canonicalMountFacts(truenasTable())
-	if len(facts) != 2 {
-		t.Fatalf("facts = %+v, want exactly one system and one app_data finding", facts)
+	if len(facts) != 3 {
+		t.Fatalf("facts = %+v, want exactly one system, app_data and docker_root finding", facts)
+	}
+	if docker, ok := factFor(facts, DockerRoot); !ok || docker.Dataset != "pool2/ix-apps/docker" {
+		t.Errorf("docker fact = %+v, want the dataset mounted at /mnt/.ix-apps/docker", docker)
 	}
 
 	sys, ok := factFor(facts, SystemDataset)
@@ -71,8 +74,8 @@ func TestWellKnownFacts_LeftoverDatasetsOnOtherPoolsAreIgnored(t *testing.T) {
 	table["/mnt/backup/ix-apps"] = "backup/ix-apps"
 
 	facts := canonicalMountFacts(table)
-	if len(facts) != 2 {
-		t.Fatalf("facts = %+v, want only the two live datasets on pool2", facts)
+	if len(facts) != 3 {
+		t.Fatalf("facts = %+v, want only the three live datasets on pool2", facts)
 	}
 	for _, f := range facts {
 		if f.Pool != "pool2" {
@@ -140,75 +143,8 @@ func TestWellKnownFacts_SortedByPoolThenDataset(t *testing.T) {
 	}
 }
 
-func TestDockerRootFact_ResolvesLongestMountpoint(t *testing.T) {
-	f, ok := dockerRootFact(truenasTable(), "/mnt/.ix-apps/docker")
-	if !ok {
-		t.Fatal("docker root under a monitored pool produced no fact")
-	}
-	if f.Pool != "pool2" || f.Dataset != "pool2/ix-apps/docker" {
-		t.Errorf("fact = %+v, want the ix-apps/docker dataset on pool2", f)
-	}
-}
-
-func TestDockerRootFact_OffPoolRootYieldsNothing(t *testing.T) {
-	// The recommended configuration: Docker on the boot pool, which never
-	// appears in the mount table because it has no rotational member.
-	if _, ok := dockerRootFact(truenasTable(), "/var/lib/docker"); ok {
-		t.Error("docker root outside every monitored pool must produce no fact")
-	}
-}
-
-func TestDockerRootFact_EmptyRoot(t *testing.T) {
-	if _, ok := dockerRootFact(truenasTable(), "   "); ok {
-		t.Error("blank docker root must produce no fact")
-	}
-}
-
-func TestResolveDataset_MatchesWholePathComponents(t *testing.T) {
-	table := map[string]string{
-		"/mnt/tank":        "tank",
-		"/mnt/tank-backup": "tankbackup",
-	}
-	ds, ok := resolveDataset(table, "/mnt/tank-backup/docker")
-	if !ok || ds != "tankbackup" {
-		t.Errorf("resolveDataset = %q,%v — /mnt/tank must not claim /mnt/tank-backup", ds, ok)
-	}
-	if _, ok := resolveDataset(table, "/mnt/tankyou"); ok {
-		t.Error("/mnt/tankyou must not resolve to /mnt/tank")
-	}
-}
-
-func TestCollect_CombinesDockerRootWithMountTable(t *testing.T) {
-	c := NewCollector(truenasTable, func() (string, error) { return "/mnt/.ix-apps/docker", nil }, testLog())
-	facts := c.Facts()
-	if len(facts) != 3 {
-		t.Fatalf("facts = %+v, want system + app_data + docker_root", facts)
-	}
-	if _, ok := factFor(facts, DockerRoot); !ok {
-		t.Error("docker_root fact missing")
-	}
-}
-
-func TestCollect_DockerFailureDegradesToMountTableFacts(t *testing.T) {
-	c := NewCollector(truenasTable, func() (string, error) { return "", errors.New("socket gone") }, testLog())
-	facts := c.Facts()
-	if len(facts) != 2 {
-		t.Fatalf("facts = %+v, want the two mount-table findings to survive a Docker failure", facts)
-	}
-	if _, ok := factFor(facts, DockerRoot); ok {
-		t.Error("docker_root fact present despite the lookup failing")
-	}
-}
-
-func TestCollect_NoDockerSocket(t *testing.T) {
-	c := NewCollector(truenasTable, nil, testLog())
-	if len(c.Facts()) != 2 {
-		t.Error("mount-table findings must stand without a Docker socket")
-	}
-}
-
 func TestCollect_EmptyMountTableYieldsEmptyNotNil(t *testing.T) {
-	c := NewCollector(func() map[string]string { return nil }, nil, testLog())
+	c := NewCollector(func() map[string]string { return nil }, testLog())
 	facts := c.Facts()
 	if facts == nil || len(facts) != 0 {
 		t.Errorf("facts = %v, want an empty non-nil slice", facts)
@@ -217,9 +153,9 @@ func TestCollect_EmptyMountTableYieldsEmptyNotNil(t *testing.T) {
 
 func TestFacts_CachesUntilTTLExpires(t *testing.T) {
 	calls := 0
-	c := NewCollector(truenasTable, func() (string, error) {
+	c := NewCollector(func() map[string]string {
 		calls++
-		return "/mnt/.ix-apps/docker", nil
+		return truenasTable()
 	}, testLog())
 	now := time.Unix(1_700_000_000, 0)
 	c.now = func() time.Time { return now }
@@ -227,18 +163,18 @@ func TestFacts_CachesUntilTTLExpires(t *testing.T) {
 	c.Facts()
 	c.Facts()
 	if calls != 1 {
-		t.Fatalf("docker lookups = %d within the TTL, want 1", calls)
+		t.Fatalf("mount table reads = %d within the TTL, want 1", calls)
 	}
 
 	now = now.Add(DefaultTTL + time.Second)
 	c.Facts()
 	if calls != 2 {
-		t.Fatalf("docker lookups = %d after the TTL, want 2", calls)
+		t.Fatalf("mount table reads = %d after the TTL, want 2", calls)
 	}
 }
 
 func TestFacts_ReturnsACopy(t *testing.T) {
-	c := NewCollector(truenasTable, nil, testLog())
+	c := NewCollector(truenasTable, testLog())
 	first := c.Facts()
 	first[0].Pool = "mutated"
 	if c.Facts()[0].Pool == "mutated" {
@@ -266,7 +202,7 @@ func TestWellKnownFacts_ChildrenWithoutTheCanonicalParentYieldNothing(t *testing
 
 func TestFacts_EmptyMountTableIsNotCached(t *testing.T) {
 	table := map[string]string{}
-	c := NewCollector(func() map[string]string { return table }, nil, testLog())
+	c := NewCollector(func() map[string]string { return table }, testLog())
 	now := time.Unix(1_700_000_000, 0)
 	c.now = func() time.Time { return now }
 
@@ -277,23 +213,23 @@ func TestFacts_EmptyMountTableIsNotCached(t *testing.T) {
 	// be serving the "nothing known" answer it gave before it.
 	table = truenasTable()
 	now = now.Add(time.Second)
-	if len(c.Facts()) != 2 {
+	if len(c.Facts()) != 3 {
 		t.Errorf("facts = %+v, want the mount table to be picked up without waiting out the TTL", c.Facts())
 	}
 }
 
 func TestFacts_KeepsKnownFactsWhenTheMountTableGoesAway(t *testing.T) {
 	table := truenasTable()
-	c := NewCollector(func() map[string]string { return table }, nil, testLog())
+	c := NewCollector(func() map[string]string { return table }, testLog())
 	now := time.Unix(1_700_000_000, 0)
 	c.now = func() time.Time { return now }
 
-	if len(c.Facts()) != 2 {
-		t.Fatal("want the two mount-table findings")
+	if len(c.Facts()) != 3 {
+		t.Fatal("want the three mount-table findings")
 	}
 	table = map[string]string{}
 	now = now.Add(DefaultTTL + time.Second)
-	if len(c.Facts()) != 2 {
+	if len(c.Facts()) != 3 {
 		t.Error("a mount table that cannot be read must not retract findings already established")
 	}
 }
@@ -309,7 +245,7 @@ func monitored(pools ...string) func() []string {
 }
 
 func TestSystemDataset_PlatformAnswerReplacesTheInferredOne(t *testing.T) {
-	c := NewCollector(truenasTable, nil, testLog())
+	c := NewCollector(truenasTable, testLog())
 	c.SetSystemDataset(staticSystemDataset(SystemDatasetConfig{
 		Pool: "pool2", Dataset: "pool2/.system", Path: "/var/db/system", PoolSet: true,
 	}), monitored("pool2"))
@@ -333,7 +269,7 @@ func TestSystemDataset_PlatformAnswerReplacesTheInferredOne(t *testing.T) {
 // defaulted onto rather than one the operator chose — so it has to survive the
 // wire, where `omitempty` on a bool would drop it.
 func TestSystemDataset_DefaultedPoolSerialisesPoolSetFalse(t *testing.T) {
-	c := NewCollector(truenasTable, nil, testLog())
+	c := NewCollector(truenasTable, testLog())
 	c.SetSystemDataset(staticSystemDataset(SystemDatasetConfig{
 		Pool: "pool2", Dataset: "pool2/.system", Path: "/var/db/system", PoolSet: false,
 	}), monitored("pool2"))
@@ -358,7 +294,7 @@ func TestSystemDataset_DefaultedPoolSerialisesPoolSetFalse(t *testing.T) {
 // is mounted at /var/db/system, so a disagreement means the mount table is
 // behind, not that there are two system datasets.
 func TestSystemDataset_BootPoolAnswerSilencesTheInferredFact(t *testing.T) {
-	c := NewCollector(truenasTable, nil, testLog())
+	c := NewCollector(truenasTable, testLog())
 	c.SetSystemDataset(staticSystemDataset(SystemDatasetConfig{
 		Pool: "freenas-boot", Dataset: "freenas-boot/.system", Path: "/var/db/system", PoolSet: true,
 	}), monitored("pool2"))
@@ -369,7 +305,7 @@ func TestSystemDataset_BootPoolAnswerSilencesTheInferredFact(t *testing.T) {
 }
 
 func TestSystemDataset_UnreachablePlatformFallsBackToTheMountTable(t *testing.T) {
-	c := NewCollector(truenasTable, nil, testLog())
+	c := NewCollector(truenasTable, testLog())
 	c.SetSystemDataset(func(context.Context) (SystemDatasetConfig, error) {
 		return SystemDatasetConfig{}, errors.New("platform unreachable")
 	}, monitored("pool2"))
@@ -386,7 +322,7 @@ func TestSystemDataset_UnreachablePlatformFallsBackToTheMountTable(t *testing.T)
 // Configuration needs no mount table, and dataset discovery failing must not
 // also hide the highest-value finding there is.
 func TestSystemDataset_AnsweredWithoutAMountTable(t *testing.T) {
-	c := NewCollector(func() map[string]string { return nil }, nil, testLog())
+	c := NewCollector(func() map[string]string { return nil }, testLog())
 	c.SetSystemDataset(staticSystemDataset(SystemDatasetConfig{
 		Pool: "pool2", Dataset: "pool2/.system", Path: "/var/db/system",
 	}), monitored("pool2"))
@@ -404,7 +340,7 @@ func TestSystemDataset_AnsweredWithoutAMountTable(t *testing.T) {
 // at, so it must not be cached as if they had been.
 func TestSystemDataset_AnswerWithoutAMountTableIsNotCached(t *testing.T) {
 	table := map[string]string{}
-	c := NewCollector(func() map[string]string { return table }, nil, testLog())
+	c := NewCollector(func() map[string]string { return table }, testLog())
 	c.SetSystemDataset(staticSystemDataset(SystemDatasetConfig{
 		Pool: "pool2", Dataset: "pool2/.system", Path: "/var/db/system",
 	}), monitored("pool2"))
@@ -421,7 +357,7 @@ func TestSystemDataset_AnswerWithoutAMountTableIsNotCached(t *testing.T) {
 }
 
 func TestSystemDataset_BlankPoolYieldsNothing(t *testing.T) {
-	c := NewCollector(func() map[string]string { return nil }, nil, testLog())
+	c := NewCollector(func() map[string]string { return nil }, testLog())
 	c.SetSystemDataset(staticSystemDataset(SystemDatasetConfig{}), monitored("pool2"))
 
 	if facts := c.Facts(); len(facts) != 0 {

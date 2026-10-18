@@ -207,6 +207,7 @@ midclt call api_key.query
 midclt call systemdataset.config
 midclt call pool.dataset.attachments '"tank/shared"'        # a dataset NAME, not its mountpoint
 midclt call core.get_methods | head -c 2000
+midclt call app.query '[]' '{"select": ["name", "active_workloads"]}'   # with at least one app running
 ```
 
 `auth.me`'s `roles` came back ejson-wrapped as `{"$set": [...]}` and we only

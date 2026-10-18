@@ -34,7 +34,6 @@ services:
     volumes:
       - /mnt:/mnt:ro
       - /dev:/dev
-      - /var/run/docker.sock:/var/run/docker.sock:ro
       - spinwatch-sockets:/run/spinwatch
       - spinwatch-logs:/var/log/spinwatch
       # TEMPORARY (replacement capture) — shared with core, which reads it at

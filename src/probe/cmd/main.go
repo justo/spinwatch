@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/attachments"
+	"github.com/justo/spinwatch/src/probe/internal/containers"
 	"github.com/justo/spinwatch/src/probe/internal/discovery"
 	"github.com/justo/spinwatch/src/probe/internal/diskstats"
 	"github.com/justo/spinwatch/src/probe/internal/drives"
@@ -45,8 +46,6 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
 
-	containerResolver, dockerRoot := dialDocker(envOr("DOCKER_SOCKET", "/var/run/docker.sock"), log)
-
 	// Preflight runs before anything touches a disk. If a core dependency is
 	// missing the probe boots into diagnostic mode instead: no discovery, no
 	// sensors, functional endpoints 503. Half-running produces empty results
@@ -60,7 +59,8 @@ func main() {
 	// diagnostic mode for an operator to fix it. Discovery reads through it,
 	// which is why both are built before anything that consumes a pool.
 	middleware := platform.New(platform.Options{Config: platform.FromEnv(os.Getenv), Log: log})
-	startSensors(ctx, log, middleware)
+	containerResolver := containers.NewResolver(appContainers(middleware), log)
+	startSensors(ctx, log, middleware, containerResolver)
 
 	var runner *capture.Runner
 	discovered := discovery.New(discovery.Options{
@@ -103,7 +103,7 @@ func main() {
 	// imports and exports without a restart. The system dataset is the one
 	// finding that does not go through the mount table at all: TrueNAS holds it
 	// as configuration, so it is asked rather than inferred (#225).
-	placements := placement.NewCollector(runner.MountTable, dockerRoot, log)
+	placements := placement.NewCollector(runner.MountTable, log)
 	placements.SetSystemDataset(func(ctx context.Context) (placement.SystemDatasetConfig, error) {
 		cfg, err := middleware.SystemDataset(ctx)
 		if err != nil {
@@ -234,14 +234,18 @@ func logPreflight(report preflight.Report, log *slog.Logger) {
 	}
 }
 
-func dialDocker(socketPath string, log *slog.Logger) (attribution.ContainerResolver, func() (string, error)) {
-	if _, err := os.Stat(socketPath); err != nil {
-		log.Info("container resolution disabled — docker socket not found", "socket", socketPath)
-		return nil, nil
+func appContainers(middleware *platform.Supervisor) containers.FetchFn {
+	return func(ctx context.Context) ([]containers.Container, error) {
+		apps, err := middleware.AppContainers(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]containers.Container, len(apps))
+		for i, app := range apps {
+			out[i] = containers.Container{ID: app.ID, App: app.App, Service: app.Service, Image: app.Image}
+		}
+		return out, nil
 	}
-	resolver := attribution.NewResolver(socketPath, log)
-	log.Info("container resolution enabled", "socket", socketPath)
-	return resolver, resolver.DataRoot
 }
 
 func pathExists(path string) bool {
