@@ -4,10 +4,12 @@ package capture
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -147,7 +149,7 @@ func TestRunRemarksOnMountChange(t *testing.T) {
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	r := NewRunner(events.NewBuffer(10), map[string]string{base: "tank"}, rediscover, nil, log)
-	r.mountPollInterval, r.watchedFSType = testPollInterval, testFSType
+	r.mountPollInterval, r.watchedFSType, r.hostProc = testPollInterval, testFSType, "/proc/self"
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -199,7 +201,7 @@ func TestResyncMarksPathsDiscoveredAfterStart(t *testing.T) {
 	}
 	buf := events.NewBuffer(100)
 	r := NewRunner(buf, nil, rediscover, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	r.mountPollInterval, r.watchedFSType = testPollInterval, testFSType
+	r.mountPollInterval, r.watchedFSType, r.hostProc = testPollInterval, testFSType, "/proc/self"
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -223,6 +225,100 @@ func TestResyncMarksPathsDiscoveredAfterStart(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatalf("no event under %s: watch paths %v, but the path was never marked", dataset, r.WatchPaths())
+}
+
+// The production shape (#249): the filesystem is mounted only in another mount
+// namespace — the host's — and is marked through that namespace's /proc root.
+func TestMarksAFilesystemMountedOnlyInTheHostNamespace(t *testing.T) {
+	if err := Supported(); err != nil {
+		t.Skipf("fanotify unavailable: %v", err)
+	}
+	dataset := t.TempDir()
+	host := startHostNamespace(t, dataset)
+
+	buf := events.NewBuffer(100)
+	r := NewRunner(buf, map[string]string{dataset: "tank"}, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	r.hostProc = fmt.Sprintf("/proc/%d", host.tid)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { r.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	time.Sleep(500 * time.Millisecond)
+
+	want := filepath.Join(dataset, "f")
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		host.do(func() error { return os.WriteFile(want, []byte("x"), 0o600) })
+		if got, _ := buf.Drain(0, []string{dataset}); len(got) > 0 {
+			if got[0].Path != want {
+				t.Fatalf("event path = %q, want the host's %q", got[0].Path, want)
+			}
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("no event from a filesystem marked through the host namespace")
+}
+
+type hostNamespace struct {
+	tid int
+	run chan func() error
+}
+
+func (h hostNamespace) do(fn func() error) {
+	h.run <- fn
+}
+
+// startHostNamespace stands a locked OS thread up in its own mount namespace
+// with a tmpfs at dir that the rest of the process cannot see.
+func startHostNamespace(t *testing.T, dir string) hostNamespace {
+	t.Helper()
+	h := hostNamespace{run: make(chan func() error)}
+	ready := make(chan error, 1)
+	tids := make(chan int, 1)
+	release := make(chan struct{})
+	var worker func()
+	worker = func() {
+		runtime.LockOSThread()
+		if unix.Gettid() == unix.Getpid() {
+			// /proc/self names the main thread, so it must stay in the test's
+			// namespace; holding it sends the next goroutine elsewhere.
+			go worker()
+			<-release
+			runtime.UnlockOSThread()
+			return
+		}
+		// Never unlocked: the thread dies with the goroutine, namespace and all.
+		err := unix.Unshare(unix.CLONE_NEWNS)
+		if err == nil {
+			err = unix.Mount("", "/", "", unix.MS_REC|unix.MS_PRIVATE, "")
+		}
+		if err == nil {
+			err = unix.Mount("tmpfs", dir, "tmpfs", 0, "")
+		}
+		tids <- unix.Gettid()
+		ready <- err
+		if err != nil {
+			return
+		}
+		for fn := range h.run {
+			if err := fn(); err != nil {
+				t.Errorf("in host namespace: %v", err)
+			}
+		}
+	}
+	go worker()
+	t.Cleanup(func() { close(release) })
+	h.tid = <-tids
+	if err := <-ready; err != nil {
+		t.Skipf("cannot set up a second mount namespace (need CAP_SYS_ADMIN): %v", err)
+	}
+	t.Cleanup(func() { close(h.run) })
+	if info, err := os.ReadFile("/proc/self/mountinfo"); err == nil && strings.Contains(string(info), dir+" ") {
+		t.Fatal("the tmpfs leaked into the test's own mount namespace")
+	}
+	return h
 }
 
 func waitForPath(t *testing.T, r *Runner, path string, want bool, when string) {

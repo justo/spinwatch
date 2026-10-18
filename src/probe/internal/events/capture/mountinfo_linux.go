@@ -15,18 +15,15 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// mountinfoPath is the kernel's view of this process's mount table.
-const mountinfoPath = "/proc/self/mountinfo"
-
 // mountSettle keeps a pool import's ~150 mounts to one `zfs mount -j`.
 const mountSettle = 500 * time.Millisecond
 
 // watchMountinfo signals the returned channel once a burst of fsType mount
-// changes has settled, within interval of the change. Capacity 1 and a
+// changes in mountinfoPath has settled, within interval of the change. Capacity 1 and a
 // non-blocking send, so a slow consumer collapses a burst into one signal.
 // Returns nil — which blocks forever in a select, leaving discovery to
 // startup — if mountinfo cannot be opened.
-func watchMountinfo(ctx context.Context, interval time.Duration, fsType string, log *slog.Logger) <-chan struct{} {
+func watchMountinfo(ctx context.Context, mountinfoPath string, interval time.Duration, fsType string, log *slog.Logger) <-chan struct{} {
 	mountinfo, err := os.Open(mountinfoPath)
 	if err != nil {
 		log.Warn("mount watch unavailable — watch paths will only be discovered at startup", "err", err)

@@ -47,7 +47,7 @@ func (r *Runner) Run(ctx context.Context) error {
 
 	// Watch first: the baseline is taken here, so a dataset mounted before the
 	// marks go on is still reported.
-	mountChanged := watchMountinfo(ctx, r.mountPollInterval, r.watchedFSType, r.log)
+	mountChanged := watchMountinfo(ctx, r.hostProc+"/mountinfo", r.mountPollInterval, r.watchedFSType, r.log)
 	r.applyPaths(fd, r.WatchPaths())
 
 	epfd, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)
@@ -105,6 +105,12 @@ func (r *Runner) Run(ctx context.Context) error {
 // markEvents is the mask every watch path is marked with.
 const markEvents = unix.FAN_ACCESS | unix.FAN_MODIFY | unix.FAN_CLOSE_WRITE
 
+// hostPath resolves a mountpoint from `zfs mount -j` in the host's mount
+// namespace. The event paths readlink returns are already the host's.
+func (r *Runner) hostPath(mountpoint string) string {
+	return r.hostProc + "/root" + mountpoint
+}
+
 // applyPaths marks each path on the fanotify fd, at Run start.
 func (r *Runner) applyPaths(fd int, paths []string) {
 	if len(paths) == 0 {
@@ -116,7 +122,7 @@ func (r *Runner) applyPaths(fd int, paths []string) {
 		err := unix.FanotifyMark(fd,
 			unix.FAN_MARK_ADD|unix.FAN_MARK_FILESYSTEM,
 			markEvents,
-			unix.AT_FDCWD, path,
+			unix.AT_FDCWD, r.hostPath(path),
 		)
 		if err != nil {
 			r.log.Warn("fanotify_mark failed", "path", path, "err", err)
@@ -145,7 +151,7 @@ func (r *Runner) remarkPaths(fd int) {
 		// The mark died with the superblock, so an error here is the norm.
 		if err := unix.FanotifyMark(fd,
 			unix.FAN_MARK_REMOVE|unix.FAN_MARK_FILESYSTEM,
-			markEvents, unix.AT_FDCWD, path,
+			markEvents, unix.AT_FDCWD, r.hostPath(path),
 		); err != nil {
 			r.log.Debug("fanotify unmark failed", "path", path, "err", err)
 		}
@@ -154,7 +160,7 @@ func (r *Runner) remarkPaths(fd int) {
 	for _, path := range added {
 		if err := unix.FanotifyMark(fd,
 			unix.FAN_MARK_ADD|unix.FAN_MARK_FILESYSTEM,
-			markEvents, unix.AT_FDCWD, path,
+			markEvents, unix.AT_FDCWD, r.hostPath(path),
 		); err != nil {
 			r.log.Warn("fanotify_mark failed", "path", path, "err", err)
 		} else {

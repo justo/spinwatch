@@ -17,6 +17,10 @@ import (
 const (
 	defaultMountPollInterval = 30 * time.Second
 	defaultWatchedFSType     = "zfs"
+
+	// Marks and the mount trigger go through PID 1's view of the host rather
+	// than a /mnt bind, which a catalog app cannot have (#249).
+	defaultHostProc = "/proc/1"
 )
 
 // Runner manages a fanotify listener and populates a Buffer with events.
@@ -29,6 +33,7 @@ type Runner struct {
 	// Mount-watch tuning; the mount tests lower the interval and use tmpfs.
 	mountPollInterval time.Duration
 	watchedFSType     string
+	hostProc          string
 
 	mu           sync.RWMutex
 	mountTable   map[string]string
@@ -61,6 +66,7 @@ func NewRunner(buf *events.Buffer, mountTable map[string]string, rediscover func
 		log:               log,
 		mountPollInterval: defaultMountPollInterval,
 		watchedFSType:     defaultWatchedFSType,
+		hostProc:          defaultHostProc,
 		resync:            make(chan struct{}, 1),
 	}
 	r.setMountTable(mountTable)

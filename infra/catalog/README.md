@@ -13,7 +13,7 @@ minimum privilege set) and #147 (drop the bundled host tools) so the definition
 asks for the minimum rather than today's maximum. Treat the shape below as a
 draft that a real submission will revisit, not as settled.
 
-Two things here are load-bearing and easy to lose in a rewrite:
+Three things here are load-bearing and easy to lose in a rewrite:
 
 - **`host.docker.internal` via the host gateway.** Catalog apps cannot mount
   middlewared's Unix socket: `/var/run/middleware` is on the restricted-path
@@ -24,5 +24,10 @@ Two things here are load-bearing and easy to lose in a rewrite:
   collecting it here would mean typing it on the install form before any admin
   account exists. #243 collects it from an authenticated operator instead;
   these questions exist so a scripted deploy can seed one.
+
+- **No storage question for watch paths.** `host_path` validation refuses bare
+  `/mnt` (#249). The probe needs no mount there: it marks each dataset through
+  `/proc/1/root` under `pid: host`, so every pool, including one created after
+  install, is watched with nothing to configure.
 
 `community/omni-infra-provider-truenas` is the precedent for the whole pattern.

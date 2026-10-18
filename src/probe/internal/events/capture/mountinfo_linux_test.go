@@ -4,6 +4,7 @@ package capture
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -122,7 +123,7 @@ func TestWatchMountinfoSignalsOnMountChange(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	ch := watchMountinfo(ctx, testPollInterval, testFSType, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ch := watchMountinfo(ctx, "/proc/self/mountinfo", testPollInterval, testFSType, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if ch == nil {
 		t.Fatal("watchMountinfo returned nil — /proc/self/mountinfo unreadable")
 	}
@@ -138,5 +139,27 @@ func TestWatchMountinfoSignalsOnMountChange(t *testing.T) {
 	case <-ch:
 		t.Error("signalled with no mount-table change")
 	case <-time.After(testPollInterval + 2*mountSettle):
+	}
+}
+
+// The trigger reads the host's table (#249), where a dataset mount appears
+// without ever reaching the container's own.
+func TestWatchMountinfoSeesAnotherNamespacesTable(t *testing.T) {
+	dir := t.TempDir()
+	host := startHostNamespace(t, dir)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ch := watchMountinfo(ctx, fmt.Sprintf("/proc/%d/mountinfo", host.tid), testPollInterval, testFSType,
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if ch == nil {
+		t.Fatal("watchMountinfo returned nil for the other namespace's mountinfo")
+	}
+
+	host.do(func() error { return unix.Unmount(dir, 0) })
+	select {
+	case <-ch:
+	case <-time.After(2*testPollInterval + 4*mountSettle):
+		t.Fatal("no signal after an unmount in the other namespace")
 	}
 }

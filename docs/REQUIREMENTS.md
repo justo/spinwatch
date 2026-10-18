@@ -27,7 +27,7 @@ Two containers, one shared Unix socket volume:
 
 ### Delivery
 
-SpinWatch is built to ship as a **TrueNAS community catalog app**. The Custom App install stays supported for development and local deploys, but it is the secondary path: a change that would prevent catalog submission is not viable, and an alternative has to be found. Catalog apps render through `truenas/apps`' template library, which validates mounts, capabilities, devices, PID mode and network mode. `/mnt` and `/` cannot be mounted at all — only paths beneath them — which is why watch paths are per-pool rather than one `/mnt` bind mount (#249).
+SpinWatch is built to ship as a **TrueNAS community catalog app**. The Custom App install stays supported for development and local deploys, but it is the secondary path: a change that would prevent catalog submission is not viable, and an alternative has to be found. Catalog apps render through `truenas/apps`' template library, which validates mounts, capabilities, devices, PID mode and network mode. `/mnt` and `/` cannot be mounted at all — only paths beneath them — which is why the probe mounts no part of `/mnt` at all: it marks each dataset through PID 1's root (`/proc/1/root/mnt/…`) and follows the host's mount table (`/proc/1/mountinfo`), so a pool created after install is watched with no storage configuration (#249).
 
 ---
 
@@ -289,7 +289,7 @@ An **old but working** host is the case these floors exist for: below OpenZFS 2.
 
 A version banner that cannot be parsed is graded `warn`, never `fail`. Refusing to boot because a vendor reworded a version string would be a worse failure than running against an untested version.
 
-**What is deliberately not checked.** Preflight covers what the *host* supplies and we do not control. The container's capabilities (`CAP_SYS_ADMIN`, `CAP_SYS_RAWIO`) and its `/dev` + `/mnt` bind mounts are ours — `infra/docker-compose.yml` sets them — so verifying them at runtime would only re-read our own deploy manifest, and an operator who edits it has opted out. Nor is this a blind spot: without `CAP_SYS_ADMIN`, `nsenter` cannot enter PID 1's mount namespace and every host tool above fails with a message naming `pid: host` — the fault is diagnosed through the thing that actually breaks. The bundled `smartctl` is likewise ours, pinned in the Dockerfile, so it is not version-checked either.
+**What is deliberately not checked.** Preflight covers what the *host* supplies and we do not control. The container's capabilities (`CAP_SYS_ADMIN`, `CAP_SYS_RAWIO`) and its `/dev` bind mount are ours — `infra/docker-compose.yml` sets them — so verifying them at runtime would only re-read our own deploy manifest, and an operator who edits it has opted out. Nor is this a blind spot: without `CAP_SYS_ADMIN`, `nsenter` cannot enter PID 1's mount namespace and every host tool above fails with a message naming `pid: host` — the fault is diagnosed through the thing that actually breaks. The bundled `smartctl` is likewise ours, pinned in the Dockerfile, so it is not version-checked either.
 
 ---
 

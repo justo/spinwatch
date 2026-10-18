@@ -33,7 +33,6 @@ services:
       # what keeps EPC reads working if #148 drops privileged.
       - 'c *:* rw'
     volumes:
-      - /mnt:/mnt:ro
       - /dev:/dev
       - probe-sockets:/run/spinwatch
     ports:
