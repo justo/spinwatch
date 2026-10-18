@@ -5,7 +5,7 @@ import type { ProbeEvent } from './probe-client';
 
 const MOUNT_TABLE = {
 	'/mnt/tank': 'tank',
-	'/mnt/tank/foobar': 'tank/foobar',
+	'/mnt/tank/shared': 'tank/shared',
 	'/mnt/pool2': 'pool2',
 };
 
@@ -27,8 +27,8 @@ describe('buildPoolGroups', () => {
 	test('derives pool from dataset and groups by identity+pool', () => {
 		const groups = buildPoolGroups(
 			[
-				ev({ path: '/mnt/tank/foobar/a.mkv', process: 'jellyfin' }),
-				ev({ path: '/mnt/tank/foobar/b.mkv', process: 'jellyfin' }),
+				ev({ path: '/mnt/tank/shared/a.mkv', process: 'jellyfin' }),
+				ev({ path: '/mnt/tank/shared/b.mkv', process: 'jellyfin' }),
 				ev({ path: '/mnt/pool2/backup', process: 'rsync' }),
 			],
 			MOUNT_TABLE,
@@ -44,7 +44,7 @@ describe('buildPoolGroups', () => {
 
 	test('a process touching N datasets in one pool is one group (dataset is metadata)', () => {
 		const groups = buildPoolGroups(
-			[ev({ path: '/mnt/tank/foobar/a.mkv', process: 'smbd' }), ev({ path: '/mnt/tank/file', process: 'smbd' })],
+			[ev({ path: '/mnt/tank/shared/a.mkv', process: 'smbd' }), ev({ path: '/mnt/tank/file', process: 'smbd' })],
 			MOUNT_TABLE,
 		);
 		expect(groups.length).toBe(1);

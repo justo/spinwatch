@@ -14,7 +14,7 @@ const sample = `{
       "session_id": "3819052890",
       "uid": 3000,
       "gid": 3000,
-      "username": "bob",
+      "username": "guest",
       "groupname": "users",
       "remote_machine": "listening-post",
       "hostname": "ipv4:192.0.2.11:49702",
@@ -54,7 +54,7 @@ func TestParse_FlattensSessionsKeyedByID(t *testing.T) {
 	if got[0].SessionID != "1174405120" || got[1].SessionID != "3819052890" {
 		t.Fatalf("sessions not sorted by id: %+v", got)
 	}
-	if got[1].Username != "bob" || got[1].Machine != "listening-post" {
+	if got[1].Username != "guest" || got[1].Machine != "listening-post" {
 		t.Errorf("unexpected identity fields: %+v", got[1])
 	}
 }

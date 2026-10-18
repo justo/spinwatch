@@ -9,7 +9,7 @@ import (
 
 // The delegate shape from dataset_attachments.py.
 const attachmentsLive = `[
-  {"type": "SMB Share", "service": "cifs", "attachments": ["Public", "Backups"]},
+  {"type": "SMB Share", "service": "cifs", "attachments": ["Shared", "Backups"]},
   {"type": "Cloud Sync Task", "service": "cloudsync", "attachments": ["Offsite nightly"]},
   {"type": "NFS Share", "service": "nfs", "attachments": []}
 ]`
@@ -26,11 +26,11 @@ func TestDatasetAttachments_DecodesDelegatesAndDropsEmptyOnes(t *testing.T) {
 		return json.RawMessage(attachmentsLive), nil
 	}}
 
-	got, err := supervisorOn(t, conn).DatasetAttachments(context.Background(), "/mnt/pool2/foobar")
+	got, err := supervisorOn(t, conn).DatasetAttachments(context.Background(), "/mnt/pool2/shared")
 	if err != nil {
 		t.Fatalf("DatasetAttachments: %v", err)
 	}
-	if gotPath != "/mnt/pool2/foobar" {
+	if gotPath != "/mnt/pool2/shared" {
 		t.Errorf("asked about %q, want the mountpoint", gotPath)
 	}
 	if len(got) != 2 {

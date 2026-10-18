@@ -119,7 +119,7 @@ describe('sessionFromDatum', () => {
 			'tank/apps',
 		);
 		expect(
-			sessionFromDatum([run(1, { dataset: 'tank/apps' }), run(2, { dataset: 'tank/foobar' })])?.dataset,
+			sessionFromDatum([run(1, { dataset: 'tank/apps' }), run(2, { dataset: 'tank/shared' })])?.dataset,
 		).toBeNull();
 	});
 

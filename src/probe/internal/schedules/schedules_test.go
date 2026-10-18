@@ -16,7 +16,7 @@ func testLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, ni
 func mounts() map[string]string {
 	return map[string]string{
 		"/mnt/tank":        "tank",
-		"/mnt/tank/foobar": "tank/foobar",
+		"/mnt/tank/shared": "tank/shared",
 	}
 }
 
@@ -25,15 +25,15 @@ func registryWith(tasks ...platform.ScheduledTask) platform.TaskRegistry {
 }
 
 func TestRegistry_ResolvesPathsToTheDeepestDataset(t *testing.T) {
-	task := platform.ScheduledTask{Kind: platform.TaskCloudSync, ID: 1, Paths: []string{"/mnt/tank/foobar/photos"}}
+	task := platform.ScheduledTask{Kind: platform.TaskCloudSync, ID: 1, Paths: []string{"/mnt/tank/shared/photos"}}
 	c := NewCollector(mounts, func(context.Context) (platform.TaskRegistry, error) { return registryWith(task), nil }, testLog())
 
 	got, ok := c.Registry()
 	if !ok {
 		t.Fatal("no registry")
 	}
-	if ds := got.Tasks[0].Datasets; len(ds) != 1 || ds[0] != "tank/foobar" {
-		t.Errorf("datasets = %v, want tank/foobar, not its parent", ds)
+	if ds := got.Tasks[0].Datasets; len(ds) != 1 || ds[0] != "tank/shared" {
+		t.Errorf("datasets = %v, want tank/shared, not its parent", ds)
 	}
 }
 

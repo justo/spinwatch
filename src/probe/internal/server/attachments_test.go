@@ -13,23 +13,23 @@ func TestHandleAttachments_ServesTheSweep(t *testing.T) {
 	srv.SetAttachments(func() (attachments.Sweep, bool) {
 		return attachments.Sweep{
 			Datasets: []attachments.Fact{{
-				Dataset: "pool2/foobar",
-				Path:    "/mnt/pool2/foobar",
+				Dataset: "pool2/shared",
+				Path:    "/mnt/pool2/shared",
 				Attachments: []attachments.Attachment{
-					{Type: "SMB Share", Service: "cifs", Names: []string{"Public"}},
+					{Type: "SMB Share", Service: "cifs", Names: []string{"Shared"}},
 				},
 			}},
-			Swept: []string{"pool2/foobar", "pool2/backups"},
+			Swept: []string{"pool2/shared", "pool2/backups"},
 		}, true
 	})
 
 	w := doGet(t, srv.Handler(), "/platform/attachments")
 	var body attachments.Sweep
 	mustDecodeJSON(t, w, &body)
-	if len(body.Datasets) != 1 || body.Datasets[0].Dataset != "pool2/foobar" {
+	if len(body.Datasets) != 1 || body.Datasets[0].Dataset != "pool2/shared" {
 		t.Fatalf("datasets = %+v, want the one swept dataset", body.Datasets)
 	}
-	if body.Datasets[0].Attachments[0].Names[0] != "Public" {
+	if body.Datasets[0].Attachments[0].Names[0] != "Shared" {
 		t.Errorf("attachments = %+v, want the operator's own name", body.Datasets[0].Attachments)
 	}
 	// A dataset with nothing configured is still covered by the sweep, and core

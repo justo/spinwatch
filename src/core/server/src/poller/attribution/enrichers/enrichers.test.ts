@@ -159,9 +159,9 @@ describe('container-fallback enricher', () => {
 
 describe('dataset resolution', () => {
 	test('path maps to the longest-prefix dataset', () => {
-		const [a] = buildAttributions([ev({ process: 'smbd', path: '/mnt/tank/foobar/file.mkv' })], WAKE, 30, 'tank', {
-			mountTable: { '/mnt/tank': 'tank', '/mnt/tank/foobar': 'tank/foobar' },
+		const [a] = buildAttributions([ev({ process: 'smbd', path: '/mnt/tank/shared/file.mkv' })], WAKE, 30, 'tank', {
+			mountTable: { '/mnt/tank': 'tank', '/mnt/tank/shared': 'tank/shared' },
 		});
-		expect(a!.dataset).toBe('tank/foobar');
+		expect(a!.dataset).toBe('tank/shared');
 	});
 });
