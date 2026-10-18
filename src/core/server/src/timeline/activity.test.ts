@@ -84,8 +84,8 @@ describe('queryActivity', () => {
 
 	test('a ZFS wake its span already carries is drawn once, as the span', () => {
 		const db = openMemoryDb();
-		recordMaintenance(db, 'tank', new Map([['scrub', 1100]]));
-		recordMaintenance(db, 'tank', new Map([['scrub', 1400]]));
+		recordMaintenance(db, 'tank', new Map([['scrub', [1100]]]));
+		recordMaintenance(db, 'tank', new Map([['scrub', [1400]]]));
 		recordMaintenance(db, 'tank', new Map());
 		wake(db, 1200, { source: 'zfs', process_name: 'ZFS scrub' });
 		const items = queryActivity(db, window);
@@ -117,7 +117,7 @@ describe('queryActivity', () => {
 		const db = openMemoryDb();
 		wake(db, 1500, { source: 'txg', process_name: 'ZFS txg sync' });
 		flushIoSessions(db, [session({ process_name: 'smbd', started_at: 1100, ended_at: 1200 })]);
-		recordMaintenance(db, 'tank', new Map([['trim', 1300]]));
+		recordMaintenance(db, 'tank', new Map([['trim', [1300]]]));
 		expect(queryActivity(db, window).map(i => i.type)).toEqual(['session', 'maintenance', 'wake']);
 	});
 
@@ -135,7 +135,7 @@ describe('queryActivity', () => {
 		const db = openMemoryDb();
 		wake(db, 1500, { source: 'txg', process_name: 'ZFS txg sync' });
 		flushIoSessions(db, [session({ started_at: 1100, ended_at: 1200 })]);
-		recordMaintenance(db, 'tank', new Map([['trim', 1300]]));
+		recordMaintenance(db, 'tank', new Map([['trim', [1300]]]));
 		expect(queryActivity(db, window).every(i => i.scheduled === null)).toBe(true);
 	});
 
@@ -158,8 +158,8 @@ describe('queryActivity', () => {
 			const t = 900 + rand(1200);
 			flushIoSessions(db, [session({ process_name: procs[rand(3)]!, started_at: t, ended_at: t + rand(60) })]);
 		}
-		recordMaintenance(db, 'tank', new Map([['scrub', 1400]]));
-		recordMaintenance(db, 'tank', new Map([['scrub', 1500]]));
+		recordMaintenance(db, 'tank', new Map([['scrub', [1400]]]));
+		recordMaintenance(db, 'tank', new Map([['scrub', [1500]]]));
 		recordMaintenance(db, 'tank', new Map());
 		for (let i = 0; i < 40; i++) {
 			const kind = rand(4);

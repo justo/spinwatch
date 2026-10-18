@@ -23,7 +23,7 @@ export type MaintenanceSpan = {
 	woke_disk: number;
 };
 
-// `seen` maps each running kind to the newest sample that observed it, on the
+// `seen` maps each running kind to every sample time that observed it, on the
 // *probe's* clock. /zfs/activity answers with every sample in a window around
 // the request, so a kind can still be reported for up to a window after it
 // stopped — stamping "now" here would put that lag straight back into the span
@@ -31,7 +31,7 @@ export type MaintenanceSpan = {
 export function recordMaintenance(
 	db: Database,
 	pool: string,
-	seen: Map<string, number>,
+	seen: Map<string, number[]>,
 ): { opened: number; closed: number } {
 	let opened = 0;
 	let closed = 0;
@@ -46,26 +46,39 @@ export function recordMaintenance(
 		}[];
 		const openByKind = new Map(open.map(row => [row.kind, row]));
 
-		for (const [kind, at] of seen) {
+		const lastClosedEnd = db.prepare(
+			'SELECT MAX(ended_at) AS at FROM maintenance_spans WHERE pool = ? AND kind = ? AND ended_at IS NOT NULL',
+		);
+		const live = new Set<string>();
+
+		for (const [kind, times] of seen) {
 			const existing = openByKind.get(kind);
 			if (existing) {
+				live.add(kind);
 				// MAX, not assignment: samples arrive newest-first within a window
 				// that slides, so a late or re-served older sample must never walk a
 				// span's last sighting backwards.
 				db.prepare('UPDATE maintenance_spans SET last_seen_at = MAX(last_seen_at, ?) WHERE id = ?').run(
-					at,
+					Math.max(...times),
 					existing.id,
 				);
-			} else {
-				db.prepare(
-					'INSERT INTO maintenance_spans (pool, kind, started_at, ended_at, last_seen_at) VALUES (?, ?, ?, NULL, ?)',
-				).run(pool, kind, at, at);
-				opened++;
+				continue;
 			}
+			// Opened at the earliest sample so a zevent's exact start time (#337) lands
+			// on the timeline. The window reaches back past the previous run's end, so
+			// its trailing samples must not become this run's start.
+			const floor = (lastClosedEnd.get(pool, kind) as { at: number | null }).at ?? Number.NEGATIVE_INFINITY;
+			const fresh = times.filter(t => t > floor);
+			if (fresh.length === 0) continue;
+			live.add(kind);
+			db.prepare(
+				'INSERT INTO maintenance_spans (pool, kind, started_at, ended_at, last_seen_at) VALUES (?, ?, ?, NULL, ?)',
+			).run(pool, kind, Math.min(...fresh), Math.max(...fresh));
+			opened++;
 		}
 
 		for (const row of open) {
-			if (seen.has(row.kind)) continue;
+			if (live.has(row.kind)) continue;
 			db.prepare('UPDATE maintenance_spans SET ended_at = ? WHERE id = ?').run(row.last_seen_at, row.id);
 			closed++;
 		}
