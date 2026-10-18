@@ -4,6 +4,7 @@
 package zfs
 
 import (
+	"slices"
 	"sync"
 	"time"
 )
@@ -79,5 +80,7 @@ func (s *ActivityStore) Query(pool string, from, to time.Time) []Activity {
 		}
 		matches = append(matches, activity)
 	}
+	// The zevent follower adds back-dated samples, so insertion order is not time order.
+	slices.SortStableFunc(matches, func(a, b Activity) int { return b.At.Compare(a.At) })
 	return matches
 }

@@ -3,6 +3,7 @@ package zfs
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,7 @@ type Zevent struct {
 // still emits the newest event.
 type zeventParser struct {
 	current *Zevent
+	indent  string
 	emit    func(Zevent)
 	dropped func(n int)
 }
@@ -39,8 +41,18 @@ func (p *zeventParser) line(line string) {
 	case line == "":
 		p.flush()
 	case line[0] == ' ' || line[0] == '\t':
-		if p.current != nil {
-			p.detail(strings.TrimSpace(line))
+		if p.current == nil {
+			return
+		}
+		// An event's own keys share its first detail line's indent; a deeper
+		// line belongs to an embedded nvlist and must not overwrite them.
+		body := strings.TrimLeft(line, " \t")
+		indent := line[:len(line)-len(body)]
+		if p.indent == "" {
+			p.indent = indent
+		}
+		if indent == p.indent {
+			p.detail(strings.TrimSpace(body))
 		}
 	case strings.HasPrefix(line, "TIME "):
 	case strings.HasPrefix(line, droppedPrefix):
@@ -58,6 +70,7 @@ func (p *zeventParser) line(line string) {
 		// detail line is the epoch, so the header contributes only the class.
 		fields := strings.Fields(line)
 		p.current = &Zevent{Class: fields[len(fields)-1]}
+		p.indent = ""
 	}
 }
 
@@ -98,6 +111,7 @@ func (p *zeventParser) flush() {
 
 // Start/finish of all three, and `resilver_type`, are captured (events-v-*.txt).
 // UNVALIDATED(#335): abort/resume/paused/cancel/suspend are read from sys/fs/zfs.h.
+// If a name differs, that edge goes unrecorded and the span ends at the poller's last sample.
 var zeventKinds = map[string]Kind{
 	"sysevent.fs.zfs.scrub_start":     Scrub,
 	"sysevent.fs.zfs.scrub_finish":    Scrub,
@@ -141,6 +155,7 @@ var (
 	followBackoffMin = 5 * time.Second
 	followBackoffMax = 5 * time.Minute
 	followHealthyRun = time.Minute
+	poolsWaitPoll    = time.Second
 )
 
 // ZeventSensor records each scan transition into the poller's ActivityStore at
@@ -164,6 +179,15 @@ func (s *ZeventSensor) Name() string { return "zevents" }
 // Run follows the stream until ctx is cancelled, restarting zpool with
 // exponential backoff whenever it exits.
 func (s *ZeventSensor) Run(ctx context.Context) error {
+	// Discovery lands asynchronously; replaying the ring before it names a pool
+	// would mark every replayed eid seen and drop it for good.
+	for len(s.poolsFn()) == 0 {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(poolsWaitPoll):
+		}
+	}
 	backoff := followBackoffMin
 	for {
 		started := time.Now()
@@ -192,23 +216,18 @@ func (s *ZeventSensor) record(event Zevent) {
 	if event.EID <= s.lastEID && !event.At.After(s.lastAt) {
 		return
 	}
-	s.lastEID, s.lastAt = event.EID, event.At
+	// eid order is insertion order, not creation order, so time can step back.
+	s.lastEID = event.EID
+	if event.At.After(s.lastAt) {
+		s.lastAt = event.At
+	}
 
 	kind, ok := zeventKind(event)
-	if !ok || event.At.IsZero() || !s.watched(event.Pool) {
+	if !ok || event.At.IsZero() || !slices.Contains(s.poolsFn(), event.Pool) {
 		return
 	}
 	s.store.Add(Activity{Pool: event.Pool, Kind: kind, At: event.At})
 	s.log.Debug("zfs activity from zevent", "pool", event.Pool, "kind", kind, "class", event.Class)
-}
-
-func (s *ZeventSensor) watched(pool string) bool {
-	for _, name := range s.poolsFn() {
-		if name == pool {
-			return true
-		}
-	}
-	return false
 }
 
 func (s *ZeventSensor) droppedEvents(n int) {

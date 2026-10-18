@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -124,6 +125,30 @@ func TestZeventParser_CapturedHistoryOnlyKinds(t *testing.T) {
 	}
 }
 
+func TestZeventParser_EmbeddedNvlistKeysDoNotOverwriteTheEvents(t *testing.T) {
+	// The nested layout is a guess — no capture holds one — but any deeper
+	// indent is enough to tell the event's own keys from an embedded list's.
+	nested := strings.Join([]string{
+		"Oct 01 2026 10:00:00.000000000 sysevent.fs.zfs.scrub_start",
+		`        pool = "tank"`,
+		"        nested = (embedded nvlist)",
+		`                pool = "other"`,
+		"                time = 0x1 0x0",
+		"                eid = 0x99",
+		"        (end nested)",
+		"        time = 0x6a000000 0x0",
+		"        eid = 0x10",
+		"",
+	}, "\n")
+	events, _ := parseZevents(t, nested)
+	if len(events) != 1 {
+		t.Fatalf("got %d events", len(events))
+	}
+	if got := events[0]; got.Pool != "tank" || got.EID != 0x10 || !got.At.Equal(time.Unix(0x6a000000, 0)) {
+		t.Fatalf("event = %+v, want tank / eid 0x10 / its own time", got)
+	}
+}
+
 func TestZeventParser_ScanClasses(t *testing.T) {
 	events, dropped := parseZevents(t, scanZevents)
 	if len(dropped) != 1 || dropped[0] != 7 {
@@ -229,5 +254,32 @@ func TestZeventSensor_RestartSkipsTheReplayedRing(t *testing.T) {
 
 	if got := store.Query("", time.Time{}, time.Now()); len(got) != 2 {
 		t.Fatalf("a replayed ring must not double-record; got %d samples", len(got))
+	}
+}
+
+func TestZeventSensor_WaitsForDiscoveryBeforeReplaying(t *testing.T) {
+	defer func(saved time.Duration) { poolsWaitPoll = saved }(poolsWaitPoll)
+	poolsWaitPoll = time.Millisecond
+
+	var mu sync.Mutex
+	var pools []string
+	sensor, store := newTestZeventSensor(replay(scanZevents))
+	sensor.poolsFn = func() []string { mu.Lock(); defer mu.Unlock(); return pools }
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error)
+	go func() { done <- sensor.Run(ctx) }()
+	time.Sleep(20 * time.Millisecond)
+	mu.Lock()
+	pools = []string{"tank"}
+	mu.Unlock()
+	deadline := time.Now().Add(5 * time.Second)
+	for len(store.Query("", time.Time{}, time.Now())) < 2 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+
+	if got := store.Query("", time.Time{}, time.Now()); len(got) != 2 {
+		t.Fatalf("a ring replayed before discovery named a pool was lost; got %+v", got)
 	}
 }

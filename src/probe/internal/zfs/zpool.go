@@ -47,15 +47,23 @@ func NewStatusReader() *StatusReader {
 }
 
 func (r *StatusReader) refresh(pool string) (string, error) {
+	// Stamped at the start: a slow read describes the pool as it was then.
+	started := r.now()
 	out, err := r.fetch(pool)
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	superseded := r.latest[pool].at.After(started)
 	if err != nil {
 		// A failed read must not leave the last good one standing in for it.
-		delete(r.latest, pool)
+		if !superseded {
+			delete(r.latest, pool)
+		}
 		return "", err
 	}
-	r.latest[pool] = statusRead{out: out, at: r.now()}
+	if superseded {
+		return out, nil
+	}
+	r.latest[pool] = statusRead{out: out, at: started}
 	return out, nil
 }
 
