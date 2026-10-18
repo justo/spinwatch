@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
 
-// A guess at the shape, not a capture (#279): it stays a literal here until one lands.
-const appQueryGuess = `[
+// Multi-service and stopped apps are not in the capture, which has one
+// single-container app; the flattening is what this pins.
+const appQueryTwoApps = `[
   {"name": "immich", "active_workloads": {"container_details": [
     {"id": "aaaa", "service_name": "server", "image": "ghcr.io/immich-app/immich-server:v1", "state": "running"},
     {"id": "bbbb", "service_name": "machine-learning", "image": "ghcr.io/immich-app/immich-machine-learning:v1", "state": "running"}
@@ -25,7 +27,7 @@ func TestAppContainers_FlattensEveryAppsContainers(t *testing.T) {
 		if len(params) != 2 || !reflect.DeepEqual(params[1], appQueryOptions) {
 			t.Errorf("params = %v, want the select that keeps the answer small", params)
 		}
-		return json.RawMessage(appQueryGuess), nil
+		return json.RawMessage(appQueryTwoApps), nil
 	}}
 
 	got, err := supervisorOn(t, conn).AppContainers(context.Background())
@@ -38,6 +40,23 @@ func TestAppContainers_FlattensEveryAppsContainers(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestAppContainers_Captured(t *testing.T) {
+	conn := &fakeConn{call: func(context.Context, string, ...any) (json.RawMessage, error) {
+		return json.RawMessage(midcltCapture(t, "app-query.json")), nil
+	}}
+	got, err := supervisorOn(t, conn).AppContainers(context.Background())
+	if err != nil {
+		t.Fatalf("AppContainers: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("got %+v, want the one captured container", got)
+	}
+	c := got[0]
+	if len(c.ID) != 64 || c.App != "syncthing" || c.Service != "syncthing" || !strings.HasPrefix(c.Image, "syncthing/syncthing:") {
+		t.Errorf("got %+v", c)
 	}
 }
 

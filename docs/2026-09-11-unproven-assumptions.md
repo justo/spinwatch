@@ -129,9 +129,7 @@ shape has had no such correction.
 
 Each failure is a feature switching itself off quietly: no expiry warning (#243's
 whole purpose), attachments retired by core as though the operator deleted their
-shares, the system-dataset finding gone, every capability marked unavailable,
-every app container unnamed (`app.query`'s `active_workloads.container_details`,
-#232).
+shares, the system-dataset finding gone, every capability marked unavailable.
 
 ### 6. sysfs, `/proc` and the txgs kstat — #280
 

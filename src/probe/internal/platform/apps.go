@@ -10,9 +10,8 @@ type AppContainer struct {
 	Image   string
 }
 
-// UNVALIDATED(#279): read from the TS-25.10.6 API model and the research notes,
-// not a captured answer. A renamed field leaves every container unnamed, which
-// looks exactly like a NAS running no apps.
+// Pinned by testdata/midclt/app-query.json. A renamed field leaves every
+// container unnamed, which looks exactly like a NAS running no apps.
 type appEntry struct {
 	Name            string `json:"name"`
 	ActiveWorkloads struct {
