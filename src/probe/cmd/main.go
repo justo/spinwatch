@@ -80,6 +80,7 @@ func main() {
 	logPreflight(report, log)
 
 	zfsStore := zfs.NewActivityStore(0)
+	zpoolStatus := zfs.NewStatusReader()
 	txgStore := txg.NewStore(0)
 	diskStatsStore := diskstats.NewStore(diskstats.DefaultCapacity)
 	poolNames := discovered.Names
@@ -90,7 +91,8 @@ func main() {
 	if report.OK {
 		startSensors(ctx, log,
 			runner,
-			zfs.NewSensor(zfsStore, poolNames, log),
+			zfs.NewSensor(zfsStore, zpoolStatus, poolNames, log),
+			zfs.NewZeventSensor(zfsStore, poolNames, log),
 			txg.NewSensor(txgStore, poolNames, log),
 		)
 	}
@@ -162,7 +164,7 @@ func main() {
 		HDDStandby: discovered.HDDStandby,
 		PoolNames:  poolNames,
 		PoolStatus: func(pool string) (zfs.PoolStatus, error) {
-			status, err := zfs.PoolStatusFor(pool)
+			status, err := zpoolStatus.PoolStatus(pool)
 			if err != nil {
 				return status, err
 			}

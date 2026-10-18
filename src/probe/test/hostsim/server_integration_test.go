@@ -58,7 +58,7 @@ func serveProbe(t *testing.T, report preflight.Report, allowlist []string) *http
 		Standby:    drives.Standby,
 		Pools:      func() map[string]string { return map[string]string{"/dev/sda": "tank"} },
 		PoolNames:  func() []string { return []string{"tank"} },
-		PoolStatus: zfs.PoolStatusFor,
+		PoolStatus: zfs.NewStatusReader().PoolStatus,
 		APIKey:     "", // auth is covered by unit tests
 		Log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})

@@ -1,0 +1,61 @@
+TIME                           CLASS
+Oct 18 2026 08:00:20.377713674 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/512b2cc1-de68-4d88-bf88-040164be74c4 activated"
+        history_internal_name = "initialize"
+        history_txg = 0x635
+        history_time = 0x6ad4df04
+        time = 0x6ad4df04 0x1683740a 
+        eid = 0x295
+
+Oct 18 2026 08:00:20.377713674 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/sdj1 activated"
+        history_internal_name = "initialize"
+        history_txg = 0x635
+        history_time = 0x6ad4df04
+        time = 0x6ad4df04 0x1683740a 
+        eid = 0x296
+
+Oct 18 2026 08:01:04.113728639 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/512b2cc1-de68-4d88-bf88-040164be74c4 complete"
+        history_internal_name = "initialize"
+        history_txg = 0x66f
+        history_time = 0x6ad4df30
+        time = 0x6ad4df30 0x6c75c7f 
+        eid = 0x297
+
+Oct 18 2026 08:01:04.121728641 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/sdj1 complete"
+        history_internal_name = "initialize"
+        history_txg = 0x670
+        history_time = 0x6ad4df30
+        time = 0x6ad4df30 0x7416e81 
+        eid = 0x298
+

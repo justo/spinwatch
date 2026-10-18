@@ -329,6 +329,30 @@ member's opportunity (`src/core/server/src/poller/alerts/rules/poolMemberNotSlee
 mirrors especially. A member at zero beside peers in double figures is the false
 positive that rule would raise.
 
+## 12. zpool events scan detail — #335
+
+| | |
+|---|---|
+| Source | **The rig** — every class below can be induced |
+| Wakes drives | **No** on the rig; on the array a scrub or trim reads the whole pool |
+| Run as | root |
+
+```sh
+zpool scrub pool1; zpool wait -t scrub pool1
+zpool trim pool1; zpool wait -t trim pool1
+zpool replace -s pool2 <member> <spare>; zpool wait -t resilver pool2   # -s needs a mirror
+zpool events -v | grep -A12 -E 'scrub_|resilver_|trim_'
+```
+
+**Mostly answered 2026-10-18** on the rig: start/finish for scrub, trim and
+resilver, the `pool` key and `resilver_type` — `testdata/zpool/events-v-scrub-trim.txt`
+and `events-v-rebuild-resilver.txt`. Still owed: the abort/pause/cancel classes and
+the `dropped N events` wording.
+Lowering `zfs_zevent_len_max` at runtime did **not** shrink the ring (it held at
+144 events either way), and SIGSTOPping `zpool events -f` makes it exit 255 with
+`cannot get event: signal received` rather than drop — so overflow needs a
+module-load setting or real load, not a paused reader.
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

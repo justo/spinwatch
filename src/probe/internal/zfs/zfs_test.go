@@ -158,7 +158,7 @@ func TestActivityStore_QueryWindowAndPool(t *testing.T) {
 
 func TestSensor_SampleRecordsDetectedKinds(t *testing.T) {
 	store := NewActivityStore(10)
-	s := NewSensor(store, func() []string { return []string{"tank"} },
+	s := NewSensor(store, NewStatusReader(), func() []string { return []string{"tank"} },
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	s.statusFn = func(pool string) (string, error) {
 		return "  scan: scrub in progress since ...", nil

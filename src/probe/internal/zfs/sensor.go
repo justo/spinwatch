@@ -18,12 +18,13 @@ type Sensor struct {
 	log      *slog.Logger
 }
 
-// NewSensor wires a sensor to the store. poolsFn lists the pool names to watch.
-func NewSensor(store *ActivityStore, poolsFn func() []string, log *slog.Logger) *Sensor {
+// NewSensor wires a sensor to the store. poolsFn lists the pool names to watch;
+// each sample refreshes reader, which /pools then reuses.
+func NewSensor(store *ActivityStore, reader *StatusReader, poolsFn func() []string, log *slog.Logger) *Sensor {
 	return &Sensor{
 		store:    store,
 		poolsFn:  poolsFn,
-		statusFn: zpoolStatus,
+		statusFn: reader.refresh,
 		interval: defaultPollInterval,
 		log:      log,
 	}

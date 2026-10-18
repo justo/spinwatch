@@ -11,9 +11,9 @@ app cannot reconstruct afterwards at any price.
 
 **A continuous follower on `zpool events -f -v`.** The kernel zevent stream, for
 the whole window. Beyond being the richest record of the replacement, this is
-the measurement [#227](https://github.com/justo/spinwatch/issues/227) needs: the
-plan to replace the `zpool status` poller with a stream follower is gated on
-whether a follower keeps up with the kernel's **bounded** ring
+the load test for the probe's own stream follower
+([#227](https://github.com/justo/spinwatch/issues/227)): whether a follower keeps
+up with the kernel's **bounded** ring
 (`zfs_zevent_len_max`, default 512 — a follower that falls behind loses events
 permanently). A resilver on a pool with a failing member is the heaviest event
 load that pool will ever produce. If a follower survives this, it survives

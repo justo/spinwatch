@@ -24,7 +24,7 @@ four spare vdev files so the real topology was never touched.
 |---|---|
 | `status-LP-t-pool1.txt` | raidz2 + mirrored log + cache + AVAIL spare. `(untrimmed)` on every leaf including the spare, and `logs` carries a trailing TAB that `cache` and `spares` do not |
 | `status-LP-t-pool2.txt` | Two-device mirror, the simplest whole-pool shape |
-| `events-v.txt` | `zpool events -v`: the `TIME CLASS` header, one unindented line per event with a space-bearing timestamp, and indented `key = value` detail. Read by core's `parseEventLine` (#283), which is why this one fixture is consumed from both trees |
+| `events-v.txt` | `zpool events -v`: the `TIME CLASS` header, one unindented line per event with a space-bearing timestamp, and indented `key = value` detail. Read by core's `parseEventLine` (#283) and the probe's `zeventParser` (#227), which is why this one fixture is consumed from both trees. Its header times are host-local and its `time` lines are the epoch — they differ by the rig's zone |
 | `status-LP-t-boot-pool.txt` | A fresh install names its boot pool `boot-pool`, not the CORE-era `freenas-boot` every older fixture carries |
 | `status-scrub-in-progress.txt` | The three-line scan paragraph with a percentage and an ETA |
 | `status-scrub-finished.txt` | `scrub repaired 0B in …` — past tense, must not register as work in progress |
@@ -41,4 +41,8 @@ four spare vdev files so the real topology was never touched.
 | `status-expanding.txt` | Raidz expansion — its own `expand:` key, `expansion of raidz1-0 in progress`, and **whole-disk leaves** with no partition suffix |
 | `status-expanded.txt` | The same finished, with `scan:` and `expand:` adjacent because `zfs_scrub_after_expand` fires a scrub on completion |
 | `status-special-dedup.txt` | A throwaway `pool3`: mirror + `dedup` + `special`. Both headers carry the trailing TAB `logs` does, and `dedup` prints **before** `special` whatever order `zpool create` named them in (#310) |
+| `events-v-scrub-trim.txt` | `zpool events -v`, every event from one `zpool scrub pool1` then `zpool trim pool1`, captured 2026-10-18 (zfs-2.3.9-1), header line kept. Pins `pool` on scan events and that TRIM posts `trim_start`/`trim_finish` **per leaf vdev** (six of each), interleaved with `history_event` (#335) |
+| `events-v-rebuild-resilver.txt` | `zpool events -v` from `zpool attach -s pool2` (sequential rebuild) then a plain `zpool attach` (healing resilver), 2026-10-18. `resilver_start`/`resilver_finish` carry `resilver_type = "sequential"` or `"healing"`, and ZFS **scrubs by itself** as soon as a sequential rebuild finishes (#335) |
+| `events-v-initialize.txt` | `zpool events -v` from `zpool initialize pool2`, 2026-10-18. **No `initialize_*` class is posted** — only `history_event` with `history_internal_name = "initialize"` and `vdev=<path> activated` / `complete`, one per leaf |
+| `events-v-raidz-expand.txt` | `zpool events -v` from `zpool attach pool3 raidz1-0 /dev/sdn` (a throwaway pool on the spare disks) through the scrub that follows, 2026-10-18. Expansion, like initialize, is visible only as `history_event` — `raidz vdev expansion started` / `completed` |
 | `zpool-events-classes.txt` | The event classes a real fault-and-repair cycle emits, in order (#283) |
