@@ -89,7 +89,7 @@ count_zevents() {
 }
 
 # How full the kernel's event ring is. If used reaches limit, the follower fell
-# behind and events were dropped — the one failure mode #227 has to rule out.
+# behind and events were dropped — the one failure mode the probe's follower (#227) has.
 ring_limit() {
   cat /sys/module/zfs/parameters/zfs_zevent_len_max 2>/dev/null || echo 0
 }

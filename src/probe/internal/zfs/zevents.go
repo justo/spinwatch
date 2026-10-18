@@ -144,8 +144,8 @@ var (
 )
 
 // ZeventSensor records each scan transition into the poller's ActivityStore at
-// the kernel's own timestamp. It runs beside the poller until a follower is
-// shown to keep up with the bounded ring under load (#227).
+// the kernel's own timestamp. It complements the poller rather than replacing
+// it: the poller says what is running, the stream when it started and stopped (#227).
 type ZeventSensor struct {
 	store    *ActivityStore
 	poolsFn  func() []string

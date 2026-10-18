@@ -19,7 +19,6 @@ regression stays bisectable.
 | `ZfsMount()` and the `zfs`/`zpool` **≥ 2.3.0 floor** | `hostcmd`, `preflight.go:157,163` | `zfs.resource.query` | #234 — **25.10+ only, deferred** |
 | `ZfsVersion()`, `ZpoolVersion()` | `hostcmd` | version floor is gone with them | #234 |
 | `events/attribution/resolver.go` + `DOCKER_SOCKET` + the compose mount | probe | `app.query` | #232 |
-| `internal/zfs/` (`zpool status` polling sensor) | probe | kernel zevent stream | #227 |
 | `smartd` from the journal unit list | `internal/journal/`, `causes/journal.ts` | doesn't exist on any supported release | #228 |
 | `privileged: true` | `infra/docker-compose.yml` | explicit caps + device rules | #148 |
 | The open-auth branch in `initAuth` | `core/src/auth/index.ts` | mandatory auth | #243 |
@@ -33,15 +32,17 @@ implementation — pool changes are rare. The debt that buys is two obligations,
 both on #231: cache the last-known-good table and serve it with a staleness
 marker, and make the failure *legible* rather than an empty dashboard.
 
-**The `zpool status` poller and the zevent stream fail differently.** A missed
-poll self-heals next tick; a stream reader that falls behind loses events
-permanently (the kernel ring is bounded by `zfs_zevent_len_max`, default 512).
-Validate #227 under load before deleting the poller.
+**The `zpool status` poller stays (decided on #227, 2026-10-18).** The zevent
+stream gives exact edges but not "still running", and a follower that tracks
+state can get stuck where a poll self-heals next tick. The two run side by side,
+and the poller shares its read with `/pools`.
 
 ## 2. Do **not** delete
 
 Stated explicitly so nobody gets carried away during the cleanup.
 
+- **`internal/zfs/`'s `zpool status` poller.** The zevent stream complements it
+  (#227); see "Two that need care" above.
 - **`smartctl` and its bundled, pinned binary.** openSeaChest cannot replace it —
   no JSON, no `--nocheck=standby` equivalent, and its own SCSI branch documents
   removing a probe that was changing drive power state. See #20.
