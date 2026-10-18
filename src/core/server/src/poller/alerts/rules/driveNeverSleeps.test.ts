@@ -45,7 +45,7 @@ describe('driveNeverSleepsRule', () => {
 		expect(drafts).toHaveLength(1);
 		expect(drafts[0]!.key).toBe('pool:tank');
 		expect(drafts[0]!.title).toBe('tank stopped sleeping after restart');
-		expect(drafts[0]!.detail).toContain('hdparm');
+		expect(drafts[0]!.detail).toContain('HDD Standby value');
 		expect(drafts[0]!.severity).toBe('warn');
 	});
 
@@ -96,6 +96,48 @@ describe('driveNeverSleepsRule', () => {
 		const db = openMemoryDb();
 		db.prepare('INSERT INTO daemon_sessions (started_at, last_seen_at) VALUES (?, ?)').run(NOW - 1 * H, NOW);
 		lostStandby(db, '/dev/sda', 'tank');
+		expect(driveNeverSleepsRule.evaluate(ctx(db))).toEqual([]);
+	});
+
+	test('pool-less allowlist device reports per-disk', () => {
+		const db = openMemoryDb();
+		restartedTwoDaysAgo(db);
+		const id = lostStandby(db, '/dev/sdz', '');
+		const drafts = driveNeverSleepsRule.evaluate(ctx(db));
+		expect(drafts).toHaveLength(1);
+		expect(drafts[0]!.key).toBe(`disk:${id}`);
+	});
+
+	// A later restart must not clear the alert (losing its ack) or re-date the evidence.
+	test('stays raised across a later restart', () => {
+		const db = openMemoryDb();
+		restartedTwoDaysAgo(db);
+		db.prepare('UPDATE daemon_sessions SET ended_at = ?, last_seen_at = ? WHERE ended_at IS NULL').run(
+			NOW - H,
+			NOW - H,
+		);
+		db.prepare('INSERT INTO daemon_sessions (started_at, last_seen_at) VALUES (?, ?)').run(NOW - H, NOW);
+		lostStandby(db, '/dev/sda', 'tank');
+		expect(driveNeverSleepsRule.evaluate(ctx(db)).map(d => d.key)).toEqual(['pool:tank']);
+	});
+
+	test('silent for a drive whose state cannot be read', () => {
+		const db = openMemoryDb();
+		restartedTwoDaysAgo(db);
+		lostStandby(db, '/dev/sda', 'tank');
+		insertState(db, '/dev/sda', 'UNREADABLE', 'unreadable', NOW - H);
+		expect(driveNeverSleepsRule.evaluate(ctx(db))).toEqual([]);
+	});
+
+	test('counts one nap once, however many sleep rows it wrote', () => {
+		const db = openMemoryDb();
+		restartedTwoDaysAgo(db);
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'S-A' });
+		insertState(db, '/dev/sda', 'ACTIVE', 'spinning', NOW - 10 * D);
+		insertState(db, '/dev/sda', 'STANDBY', 'sleep', NOW - 5 * D);
+		insertState(db, '/dev/sda', 'STANDBY_Y', 'sleep', NOW - 5 * D + H);
+		insertState(db, '/dev/sda', 'STANDBY_Z', 'sleep', NOW - 5 * D + 2 * H);
+		insertState(db, '/dev/sda', 'ACTIVE', 'spinning', NOW - 4 * D);
 		expect(driveNeverSleepsRule.evaluate(ctx(db))).toEqual([]);
 	});
 

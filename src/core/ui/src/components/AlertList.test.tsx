@@ -35,7 +35,7 @@ test('renders active alerts loaded from the API', async () => {
 	getAlerts.mockResolvedValue({
 		alerts: [
 			mk({ id: 1, severity: 'critical', title: 'Pool monitoring stopped: backup' }),
-			mk({ id: 2, severity: 'warn', title: 'tank-1 has not slept in 6 days', detail: 'No sleep transitions observed' }),
+			mk({ id: 2, severity: 'warn', title: 'tank-1 stopped sleeping after restart', detail: 'Has not slept since' }),
 		],
 		counts: { total: 2, unacked: 2 },
 	});
@@ -43,8 +43,8 @@ test('renders active alerts loaded from the API', async () => {
 	render(<AlertList />);
 
 	await waitFor(() => expect(screen.getByText('Pool monitoring stopped: backup')).toBeInTheDocument());
-	expect(screen.getByText('tank-1 has not slept in 6 days')).toBeInTheDocument();
-	expect(screen.getByText('No sleep transitions observed')).toBeInTheDocument();
+	expect(screen.getByText('tank-1 stopped sleeping after restart')).toBeInTheDocument();
+	expect(screen.getByText('Has not slept since')).toBeInTheDocument();
 });
 
 test('shows the empty state when there are no active alerts', async () => {
