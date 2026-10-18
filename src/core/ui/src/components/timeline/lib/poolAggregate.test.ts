@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import type { TimelineSegment, TimelineWakeEvent } from '@spinwatch/shared';
-import { aggregatePoolSegments, aggregatePoolWakes, stateAt } from './poolAggregate';
+import type { TimelineSegment } from '@spinwatch/shared';
+import { aggregatePoolSegments, stateAt } from './poolAggregate';
 
 const NOW = 1_000_000;
 const seg = (start: number, end: number | null, state: string): TimelineSegment => ({
@@ -64,21 +64,6 @@ describe('aggregatePoolSegments', () => {
 
 	it('returns empty for no members', () => {
 		expect(aggregatePoolSegments([], NOW)).toEqual([]);
-	});
-});
-
-describe('aggregatePoolWakes', () => {
-	const wake = (at: number, waker: string, confidence: TimelineWakeEvent['confidence']): TimelineWakeEvent => ({
-		at,
-		waker,
-		confidence,
-	});
-	it('dedupes the same wake across members, keeping highest confidence', () => {
-		const out = aggregatePoolWakes([
-			[wake(10, 'rsync', 'low')],
-			[wake(10, 'rsync', 'high'), wake(20, 'cron', 'medium')],
-		]);
-		expect(out).toEqual([wake(10, 'rsync', 'high'), wake(20, 'cron', 'medium')]);
 	});
 });
 
