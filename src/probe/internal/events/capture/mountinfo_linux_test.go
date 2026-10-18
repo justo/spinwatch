@@ -26,7 +26,7 @@ const (
 func TestMountinfoDigestOnlyTracksWatchedFSType(t *testing.T) {
 	const (
 		tank    = "36 25 0:32 / /mnt/tank rw,relatime shared:1 - zfs tank rw,xattr,posixacl"
-		media   = "37 25 0:33 / /mnt/tank/media rw,relatime shared:2 - zfs tank/media rw,xattr,posixacl"
+		foobar  = "37 25 0:33 / /mnt/tank/foobar rw,relatime shared:2 - zfs tank/foobar rw,xattr,posixacl"
 		overlay = "99 25 0:99 / /var/lib/docker/overlay2/abc/merged rw,relatime - overlay overlay rw,lowerdir=/x"
 		nfs     = "88 25 0:88 / /mnt/remote rw,relatime - nfs4 mynas:/export rw,vers=4.2"
 	)
@@ -51,7 +51,7 @@ func TestMountinfoDigestOnlyTracksWatchedFSType(t *testing.T) {
 	if got := digest(tank); got != base {
 		t.Error("dropping the overlay line changed the digest; only ZFS lines should count")
 	}
-	if got := digest(tank, media, overlay); got == base {
+	if got := digest(tank, foobar, overlay); got == base {
 		t.Error("mounting a dataset did not change the digest")
 	}
 	if got := digest(overlay); got == base {

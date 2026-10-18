@@ -44,7 +44,7 @@ export const rclone: Program = {
 		match: [
 			{
 				process: 'rclone',
-				commandLine: 'rclone --config /tmp/rclone.conf -v --stats 1s sync /mnt/pool2/media remote:backup',
+				commandLine: 'rclone --config /tmp/rclone.conf -v --stats 1s sync /mnt/pool2/foobar remote:backup',
 			},
 			{
 				process: 'rclone',

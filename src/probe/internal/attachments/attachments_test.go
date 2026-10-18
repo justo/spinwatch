@@ -13,8 +13,8 @@ func testLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, ni
 
 func mountTable() map[string]string {
 	return map[string]string{
-		"/mnt/pool2":       "pool2",
-		"/mnt/pool2/media": "pool2/media",
+		"/mnt/pool2":        "pool2",
+		"/mnt/pool2/foobar": "pool2/foobar",
 	}
 }
 
@@ -29,16 +29,16 @@ func byDataset(answers map[string][]Attachment) FetchFn {
 }
 
 func TestFacts_ReportsOnlyDatasetsSomethingUses(t *testing.T) {
-	c := NewCollector(mountTable, byDataset(map[string][]Attachment{"pool2/media": smbShare("Media")}), testLog())
+	c := NewCollector(mountTable, byDataset(map[string][]Attachment{"pool2/foobar": smbShare("Public")}), testLog())
 
 	sweep, _ := c.Facts()
 	if len(sweep.Datasets) != 1 {
 		t.Fatalf("datasets = %+v, want only the dataset with an attachment", sweep.Datasets)
 	}
-	if sweep.Datasets[0].Dataset != "pool2/media" || sweep.Datasets[0].Path != "/mnt/pool2/media" {
+	if sweep.Datasets[0].Dataset != "pool2/foobar" || sweep.Datasets[0].Path != "/mnt/pool2/foobar" {
 		t.Errorf("fact = %+v, want the dataset and the mountpoint it was matched on", sweep.Datasets[0])
 	}
-	if sweep.Datasets[0].Attachments[0].Names[0] != "Media" {
+	if sweep.Datasets[0].Attachments[0].Names[0] != "Public" {
 		t.Errorf("attachments = %+v, want the operator's own name", sweep.Datasets[0].Attachments)
 	}
 	// Coverage, not findings: core retires by absence and must be able to tell a
@@ -54,7 +54,7 @@ func TestFacts_APartialSweepIsDiscardedRatherThanServed(t *testing.T) {
 	calls := 0
 	c := NewCollector(mountTable, func(_ context.Context, dataset string) ([]Attachment, error) {
 		calls++
-		if dataset == "pool2/media" {
+		if dataset == "pool2/foobar" {
 			return nil, errors.New("platform unreachable")
 		}
 		return smbShare("Backups"), nil
@@ -79,7 +79,7 @@ func TestFacts_AnAbandonedSweepIsNotCachedButDoesBackOff(t *testing.T) {
 		if fail {
 			return nil, errors.New("platform unreachable")
 		}
-		return smbShare("Media"), nil
+		return smbShare("Public"), nil
 	}, testLog())
 	c.now = func() time.Time { return now }
 
@@ -106,7 +106,7 @@ func TestFacts_KeepsTheLastGoodSweepWhenThePlatformGoesAway(t *testing.T) {
 		if fail {
 			return nil, errors.New("platform unreachable")
 		}
-		return smbShare("Media"), nil
+		return smbShare("Public"), nil
 	}, testLog())
 	c.ttl = 0 // re-sweep on every call
 
@@ -124,7 +124,7 @@ func TestFacts_CachesUntilTTLExpires(t *testing.T) {
 	now := time.Now()
 	c := NewCollector(mountTable, func(context.Context, string) ([]Attachment, error) {
 		calls++
-		return smbShare("Media"), nil
+		return smbShare("Public"), nil
 	}, testLog())
 	c.now = func() time.Time { return now }
 
@@ -152,7 +152,7 @@ func TestFacts_NoMountTableIsNoAnswer(t *testing.T) {
 }
 
 func TestFacts_ReturnsACopy(t *testing.T) {
-	c := NewCollector(mountTable, byDataset(map[string][]Attachment{"pool2": smbShare("Media")}), testLog())
+	c := NewCollector(mountTable, byDataset(map[string][]Attachment{"pool2": smbShare("Public")}), testLog())
 	first, _ := c.Facts()
 	first.Datasets[0].Dataset = "clobbered"
 	first.Datasets[0].Attachments[0].Names[0] = "clobbered"
@@ -162,7 +162,7 @@ func TestFacts_ReturnsACopy(t *testing.T) {
 	if again.Datasets[0].Dataset != "pool2" || again.Swept[0] == "clobbered" {
 		t.Error("a caller mutating the result changed the cache")
 	}
-	if again.Datasets[0].Attachments[0].Names[0] != "Media" {
+	if again.Datasets[0].Attachments[0].Names[0] != "Public" {
 		t.Error("the nested attachment slice still aliases the cache")
 	}
 }

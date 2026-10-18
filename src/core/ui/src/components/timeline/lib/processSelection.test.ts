@@ -118,7 +118,9 @@ describe('sessionFromDatum', () => {
 		expect(sessionFromDatum([run(1, { dataset: 'tank/apps' }), run(2, { dataset: 'tank/apps' })])?.dataset).toBe(
 			'tank/apps',
 		);
-		expect(sessionFromDatum([run(1, { dataset: 'tank/apps' }), run(2, { dataset: 'tank/media' })])?.dataset).toBeNull();
+		expect(
+			sessionFromDatum([run(1, { dataset: 'tank/apps' }), run(2, { dataset: 'tank/foobar' })])?.dataset,
+		).toBeNull();
 	});
 
 	test('resolves to null wherever the identity does', () => {

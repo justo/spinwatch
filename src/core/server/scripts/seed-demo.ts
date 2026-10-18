@@ -196,7 +196,7 @@ const SMBD_IDENTITY = wakerIdentity({
 	process: 'smbd',
 	commandLine: '/usr/sbin/smbd --foreground',
 	cgroupPath: '/system.slice/smbd.service',
-	samplePath: '/mnt/tank/media/movies',
+	samplePath: '/mnt/tank/foobar/stuff',
 	knownCause: 'samba-smbd',
 });
 
@@ -208,7 +208,7 @@ const UNKNOWN_TOOL_IDENTITY = wakerIdentity({
 	commandLine: '',
 	parentProcess: 'init',
 	cgroupPath: '/system.slice/middlewared.service',
-	samplePath: '/mnt/tank/media/movies',
+	samplePath: '/mnt/tank/foobar/stuff',
 	knownCause: null,
 });
 
@@ -219,7 +219,7 @@ const NFSD_IDENTITY = wakerIdentity({
 	commandLine: '',
 	parentProcess: '',
 	cgroupPath: '',
-	samplePath: '/mnt/tank/media/tv',
+	samplePath: '/mnt/tank/foobar/things',
 	knownCause: 'nfsd',
 });
 
@@ -263,7 +263,7 @@ const sourceCause = (
 	}) satisfies Attribution;
 const RCLONE_IDENTITY: IdentityFields = {
 	rawProcess: 'rclone',
-	commandLine: 'rclone sync /mnt/tank/media remote:media',
+	commandLine: 'rclone sync /mnt/tank/foobar remote:foobar',
 	parentProcess: 'middlewared',
 	containerId: '',
 	containerName: '',
@@ -274,7 +274,7 @@ const RCLONE_IDENTITY: IdentityFields = {
 	runtime: '',
 	userId: 0,
 	process: 'rclone',
-	samplePath: '/mnt/tank/media',
+	samplePath: '/mnt/tank/foobar',
 	knownCause: null,
 	kbFingerprint: signatureFingerprint,
 };
@@ -293,7 +293,7 @@ const cycles: { sleep: number; wake: number; cause: (at: number) => Attribution 
 	{
 		sleep: 12.9,
 		wake: (now - CLOUDSYNC_FIRED - 30) / H,
-		cause: at => fileCause('rclone', RCLONE_IDENTITY, at, 'tank/media'),
+		cause: at => fileCause('rclone', RCLONE_IDENTITY, at, 'tank/foobar'),
 	},
 	{
 		sleep: 11.6,
@@ -307,8 +307,8 @@ const cycles: { sleep: number; wake: number; cause: (at: number) => Attribution 
 				'medium',
 			),
 	},
-	{ sleep: 10.6, wake: 10, cause: at => fileCause(NFSD_IDENTITY.process, NFSD_IDENTITY, at, 'tank/media') },
-	{ sleep: 9.8, wake: 9, cause: at => fileCause('smbd', SMBD_IDENTITY, at, 'tank/media') },
+	{ sleep: 10.6, wake: 10, cause: at => fileCause(NFSD_IDENTITY.process, NFSD_IDENTITY, at, 'tank/foobar') },
+	{ sleep: 9.8, wake: 9, cause: at => fileCause('smbd', SMBD_IDENTITY, at, 'tank/foobar') },
 	{ sleep: 8.5, wake: 7, cause: at => fileCause('php-fpm', PHP_FPM_IDENTITY, at, 'tank/nextcloud') },
 	{
 		sleep: 6.7,
@@ -547,9 +547,9 @@ flushIoSessions(db, [
 	// (#171) if its sessions and its wakes hang off the same identity.
 	ses('php-fpm', NEXTCLOUD_CONTAINER, 'tank', 'tank/nextcloud', WAKE_PHP_1 - 20, WAKE_PHP_1 + 300, PHP_FPM_IDENTITY),
 	ses('php-fpm', NEXTCLOUD_CONTAINER, 'tank', 'tank/nextcloud', WAKE_PHP_2 - 15, WAKE_PHP_2 + 120, PHP_FPM_IDENTITY),
-	ses('smbd', '', 'tank', 'tank/media', WAKE_SMBD - 40, WAKE_SMBD + 600, SMBD_IDENTITY),
+	ses('smbd', '', 'tank', 'tank/foobar', WAKE_SMBD - 40, WAKE_SMBD + 600, SMBD_IDENTITY),
 	// Ordinary activity on an already-awake pool — no wake attributed to these.
-	ses('plexmediaserver', 'ix-plex-plex-1', 'tank', 'tank/media', now - 20 * H, now - 20 * H + 2400, {
+	ses('plexmediaserver', 'ix-plex-plex-1', 'tank', 'tank/foobar', now - 20 * H, now - 20 * H + 2400, {
 		containerImage: 'plexinc/pms-docker:1.43.3.10828-00f62d37d',
 		composeProject: 'ix-plex',
 		composeService: 'plex',
@@ -563,8 +563,8 @@ flushIoSessions(db, [
 	}),
 	ses('restic', 'backup', 'backup', 'backup/snapshots', BACKUP_FIRED + 20, BACKUP_FIRED + 5400),
 	// A scheduled cloud sync that spun the pool up: violet bar, orange rim.
-	ses('rclone', '', 'tank', 'tank/media', CLOUDSYNC_FIRED + 20, CLOUDSYNC_FIRED + 2400, RCLONE_IDENTITY),
-	ses('rclone', '', 'tank', 'tank/media', CLOUDSYNC_BY_HAND + 3, CLOUDSYNC_BY_HAND + 900),
+	ses('rclone', '', 'tank', 'tank/foobar', CLOUDSYNC_FIRED + 20, CLOUDSYNC_FIRED + 2400, RCLONE_IDENTITY),
+	ses('rclone', '', 'tank', 'tank/foobar', CLOUDSYNC_BY_HAND + 3, CLOUDSYNC_BY_HAND + 900),
 	// A container started outside compose: name and image resolve, compose
 	// identity does not, and the UI falls back to the container name.
 	ses('syncthing', 'syncthing', 'tank', 'tank/sync', now - 900, null, {
@@ -634,7 +634,7 @@ reconcileScheduledTasks(
 				kind: 'cloudsync',
 				id: 2,
 				name: 'Offsite nightly',
-				datasets: ['tank/media'],
+				datasets: ['tank/foobar'],
 				schedule: utcCron(CLOUDSYNC_FIRED),
 			},
 			{

@@ -2,8 +2,8 @@
 //
 // The probe exposes a mountpoint→dataset table on /info (gathered from
 // `zfs mount -j`). Mapping an event's file path to its dataset is a longest-
-// prefix match: /mnt/tank/media/a.mkv under {/mnt/tank: tank, /mnt/tank/media:
-// tank/media} resolves to tank/media. Kept web-side per the minimal-probe design.
+// prefix match: /mnt/tank/foobar/a.mkv under {/mnt/tank: tank, /mnt/tank/foobar:
+// tank/foobar} resolves to tank/foobar. Kept web-side per the minimal-probe design.
 
 export function resolveDataset(path: string, mountTable?: Record<string, string>): string | null {
 	if (!mountTable) return null;

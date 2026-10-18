@@ -416,7 +416,7 @@ Sync, Cloud Backup, Rsync, Docker, and periodic snapshot tasks**.
 
 This is the registry the knowledge base is hand-building one entry at a time,
 except it is maintained by the platform and is specific to *this* system: not
-"smbd is a Samba daemon" but "this path is SMB share `Media`, cloud sync task
+"smbd is a Samba daemon" but "this path is SMB share `Public`, cloud sync task
 `Offsite nightly`, and app `immich`".
 
 It does not replace the KB — the KB explains *what a program is and what to do
@@ -444,8 +444,8 @@ record carries `timestamp`, `address`, `username`, `session`, `event`,
 For `services: ['SMB']`, `CREATE` events carry `file.path` and `file.name`
 alongside the client IP and username ([schema/smb.py#L121-135][mw-auditsmb],
 [schema/common.py#L111-118][mw-auditfile]). That turns "smbd read
-`/mnt/tank/media/foo.mkv`" into "**the client at 192.0.2.50, as user `alice`,
-opened `/mnt/tank/media/foo.mkv`**" — issue #183, answered exactly.
+`/mnt/tank/foobar/foo.mkv`" into "**the client at 192.0.2.50, as user `alice`,
+opened `/mnt/tank/foobar/foo.mkv`**" — issue #183, answered exactly.
 
 For `services: ['MIDDLEWARE']`, it is a log of every API call with its caller —
 attribution for `middlewared`'s own wakes, which today get the generic "this is
@@ -528,7 +528,7 @@ pool still gets the right answer.
   `active_workloads.container_details[]` with the full 64-char container id,
   `service_name`, `image`, `state`, and every mount as
   `{source, destination, mode, type}` — enough to attribute a wake to *"app
-  `foo`, container `bar`, via its `/mnt/pool1/media` bind"* with no compose
+  `foo`, container `bar`, via its `/mnt/pool1/foobar` bind"* with no compose
   parsing at all. ⚠️ **Always pass a `select`.** An unfiltered `app.query`
   embeds each app's full catalog metadata and rendered README in `notes` /
   `metadata`; on a system with seven apps installed that was megabytes of

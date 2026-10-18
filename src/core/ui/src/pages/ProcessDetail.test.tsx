@@ -265,11 +265,11 @@ describe('ProcessDetail', () => {
 
 	test('carries what this machine has configured against the dataset (#235)', async () => {
 		const attachment: DatasetAttachment = {
-			dataset: 'tank/media',
-			path: '/mnt/tank/media',
+			dataset: 'tank/foobar',
+			path: '/mnt/tank/foobar',
 			type: 'SMB Share',
 			service: 'cifs',
-			names: ['Media'],
+			names: ['Public'],
 			first_seen_at: 1_770_000_000,
 			last_seen_at: 1_770_003_600,
 			retired_at: null,
@@ -277,7 +277,7 @@ describe('ProcessDetail', () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail({ attachments: [attachment] }));
 		show();
 
-		await waitFor(() => expect(screen.getByText('Media')).toBeInTheDocument());
+		await waitFor(() => expect(screen.getByText('Public')).toBeInTheDocument());
 		expect(screen.getByText('SMB Share')).toBeInTheDocument();
 	});
 

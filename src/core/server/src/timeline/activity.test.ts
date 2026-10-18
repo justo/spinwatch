@@ -35,7 +35,7 @@ function session(p: Partial<IoSession> & { started_at: number; ended_at: number 
 		container_id: '',
 		container_name: '',
 		pool: 'tank',
-		dataset: 'tank/media',
+		dataset: 'tank/foobar',
 		read_count: 1,
 		write_count: 0,
 		sample_count: 1,

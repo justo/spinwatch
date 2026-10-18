@@ -132,7 +132,7 @@ Query the sliding event window around a wake time.
 
 ```json
 [
-  { "process": "smbd", "pid": 1234, "container_id": "abc123", "path": "/mnt/tank/media/foo.mkv", "op": "read", "at": "2026-05-03T12:00:00Z" }
+  { "process": "smbd", "pid": 1234, "container_id": "abc123", "path": "/mnt/tank/foobar/foo.mkv", "op": "read", "at": "2026-05-03T12:00:00Z" }
 ]
 ```
 

@@ -454,14 +454,14 @@ describe('poller dataset attachments', () => {
 			probeWithAttachments(async () => ({
 				datasets: [
 					{
-						dataset: 'pool2/media',
-						path: '/mnt/pool2/media',
-						attachments: [{ type: 'SMB Share', service: 'cifs', names: ['Media'] }],
+						dataset: 'pool2/foobar',
+						path: '/mnt/pool2/foobar',
+						attachments: [{ type: 'SMB Share', service: 'cifs', names: ['Public'] }],
 					},
 				],
 			})),
 		);
-		expect(rows(db)).toEqual([{ dataset: 'pool2/media', type: 'SMB Share', names: '["Media"]', retired_at: null }]);
+		expect(rows(db)).toEqual([{ dataset: 'pool2/foobar', type: 'SMB Share', names: '["Public"]', retired_at: null }]);
 	});
 
 	// An exported pool shrinks the probe's mount table, so the sweep is complete
@@ -484,7 +484,7 @@ describe('poller dataset attachments', () => {
 
 		await runOneTick(
 			db,
-			probeWithAttachments(async () => ({ datasets: [], swept: ['pool2/media'] })),
+			probeWithAttachments(async () => ({ datasets: [], swept: ['pool2/foobar'] })),
 		);
 
 		expect(rows(db)[0]!.retired_at).not.toBeNull();
@@ -493,7 +493,7 @@ describe('poller dataset attachments', () => {
 	function storedRow(db: ReturnType<typeof openMemoryDb>) {
 		db.prepare(
 			`INSERT INTO dataset_attachments (dataset, path, type, service, names, first_seen_at, last_seen_at)
-         VALUES ('pool2/media', '/mnt/pool2/media', 'SMB Share', 'cifs', '["Media"]', 1, 1)`,
+         VALUES ('pool2/foobar', '/mnt/pool2/foobar', 'SMB Share', 'cifs', '["Public"]', 1, 1)`,
 		).run();
 	}
 

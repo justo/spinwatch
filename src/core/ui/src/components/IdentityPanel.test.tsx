@@ -313,11 +313,11 @@ describe('IdentityPanel', () => {
 	// configured against the dataset the process touched.
 	describe('dataset attachments', () => {
 		const attachment = (p: Partial<DatasetAttachment> = {}): DatasetAttachment => ({
-			dataset: 'tank/media',
-			path: '/mnt/tank/media',
+			dataset: 'tank/foobar',
+			path: '/mnt/tank/foobar',
 			type: 'SMB Share',
 			service: 'cifs',
-			names: ['Media'],
+			names: ['Public'],
 			first_seen_at: 1_770_000_000,
 			last_seen_at: 1_770_003_600,
 			retired_at: null,
@@ -329,9 +329,9 @@ describe('IdentityPanel', () => {
 			show();
 			open();
 
-			await waitFor(() => expect(screen.getByText('Media')).toBeInTheDocument());
+			await waitFor(() => expect(screen.getByText('Public')).toBeInTheDocument());
 			expect(screen.getByText('SMB Share')).toBeInTheDocument();
-			expect(screen.getByText('tank/media')).toBeInTheDocument();
+			expect(screen.getByText('tank/foobar')).toBeInTheDocument();
 			expect(screen.getByText(/not inferred from activity/)).toBeInTheDocument();
 		});
 
@@ -340,19 +340,19 @@ describe('IdentityPanel', () => {
 			show();
 			open();
 
-			await waitFor(() => expect(screen.getByText('Media')).toBeInTheDocument());
+			await waitFor(() => expect(screen.getByText('Public')).toBeInTheDocument());
 			const order = screen.getByTestId('identity-panel').textContent ?? '';
-			expect(order.indexOf('Media')).toBeLessThan(order.indexOf('TrueNAS middleware'));
+			expect(order.indexOf('Public')).toBeLessThan(order.indexOf('TrueNAS middleware'));
 		});
 
 		test('marks a retired attachment as history rather than current config', async () => {
 			vi.spyOn(api, 'getIdentity').mockResolvedValue(
-				detail({ attachments: [attachment({ names: ['Films'] }), attachment({ retired_at: 1_770_003_600 })] }),
+				detail({ attachments: [attachment({ names: ['Archive'] }), attachment({ retired_at: 1_770_003_600 })] }),
 			);
 			show();
 			open();
 
-			await waitFor(() => expect(screen.getByText('Films')).toBeInTheDocument());
+			await waitFor(() => expect(screen.getByText('Archive')).toBeInTheDocument());
 			expect(screen.getByText(/no longer configured/)).toBeInTheDocument();
 		});
 
