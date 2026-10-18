@@ -329,6 +329,25 @@ member's opportunity (`src/core/server/src/poller/alerts/rules/poolMemberNotSlee
 mirrors especially. A member at zero beside peers in double figures is the false
 positive that rule would raise.
 
+## 12. zpool events scan detail — #335
+
+| | |
+|---|---|
+| Source | **The rig** — every class below can be induced |
+| Wakes drives | **No** on the rig; on the array a scrub or trim reads the whole pool |
+| Run as | root |
+
+```sh
+zpool scrub pool1; zpool wait -t scrub pool1
+zpool trim pool1; zpool wait -t trim pool1
+zpool replace -s pool2 <member> <spare>; zpool wait -t resilver pool2   # -s needs a mirror
+zpool events -v | grep -A12 -E 'scrub_|resilver_|trim_'
+```
+
+Settles the class names, the `pool` and `resilver_type` keys, and — if a
+follower is left running under `zpool events -f -v` while it happens with
+`zfs_zevent_len_max` lowered to 16 — the `dropped N events` wording.
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

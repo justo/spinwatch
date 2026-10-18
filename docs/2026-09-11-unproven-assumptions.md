@@ -30,7 +30,7 @@ The probe's entire contract with the host is ten surfaces:
 | sysfs, `/proc`, the txgs kstat | `sgmap.go`, `attribution/proc.go`, `txg/kstat.go` | **kstat + cgroup** (#271); sg layout owed by the array |
 | `/proc/diskstats` | `internal/diskstats/diskstats.go` | **have one** (#271), unmarked — see below |
 | TrueNAS middleware JSON-RPC | `internal/platform/` | **four envelopes** (#271); `api_key.query` owed |
-| `zpool events -v` | `src/core/server/src/capture/zevents.ts` | **have one** (#271) |
+| `zpool events -v` | `src/core/server/src/capture/zevents.ts`, `internal/zfs/zevents.go` | **have one** (#271) for the line shape; scan-event detail owed (#335) |
 
 `/proc/diskstats` (#301) landed after this sweep and is the one row that carries
 no `UNVALIDATED` marker: its field offsets are documented kernel ABI, and
@@ -189,6 +189,14 @@ kstat ring does not outlive a poll under real write load, flushes are dropped an
 the wake has no cause. `discovery.DefaultInterval` (#231) is the newest: a
 per-minute `disk.query` with `extra.pools`, assumed cheap and assumed to touch no
 drive — the second assumption is the one that would be silent.
+
+### 11. Scan-event detail in the zevent stream — #335
+
+The probe's `zpool events -f -v` follower (#227) reads `pool` and `resilver_type`
+off `scrub_*`, `resilver_*` and `trim_*` events, and a `dropped N events` line
+for ring overflow. The rig capture holds only boot-pool import events, so none of
+these is seen yet. Wrong in the silent direction: the follower records nothing
+and the `zpool status` poller quietly remains the only source.
 
 ## What this does not cover
 

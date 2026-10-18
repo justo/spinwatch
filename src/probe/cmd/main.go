@@ -91,6 +91,7 @@ func main() {
 		startSensors(ctx, log,
 			runner,
 			zfs.NewSensor(zfsStore, poolNames, log),
+			zfs.NewZeventSensor(zfsStore, poolNames, log),
 			txg.NewSensor(txgStore, poolNames, log),
 		)
 	}
