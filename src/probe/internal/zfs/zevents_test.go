@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -43,8 +44,8 @@ func TestZeventParser_CapturedLog(t *testing.T) {
 	}
 }
 
-// resilver_type and the dropped line are still a guess (#335); the captured
-// scrub/trim shapes are pinned by TestZeventParser_CapturedScrubAndTrim.
+// The dropped line is still a guess (#335); the captured shapes are pinned by
+// the TestZeventParser_Captured* tests.
 const scanZevents = `TIME                           CLASS
 Oct 01 2026 10:00:00.000000000 sysevent.fs.zfs.scrub_start
         class = "sysevent.fs.zfs.scrub_start"
@@ -81,6 +82,21 @@ func TestZeventParser_CapturedScrubAndTrim(t *testing.T) {
 	}
 	if len(events) != 28 || counts[Scrub] != 2 || counts[Trim] != 12 {
 		t.Fatalf("%d events, kinds %v; want 28 events, 2 scrub and 12 trim (a pair per leaf)", len(events), counts)
+	}
+}
+
+func TestZeventParser_CapturedRebuildThenResilver(t *testing.T) {
+	events, _ := parseZevents(t, readCapture(t, "events-v-rebuild-resilver.txt"))
+	var kinds []Kind
+	for _, event := range events {
+		if kind, ok := zeventKind(event); ok {
+			kinds = append(kinds, kind)
+		}
+	}
+	// A sequential rebuild is followed by the scrub ZFS starts on its own.
+	want := []Kind{Rebuild, Rebuild, Scrub, Scrub, Resilver, Resilver}
+	if !slices.Equal(kinds, want) {
+		t.Fatalf("kinds = %v, want %v", kinds, want)
 	}
 }
 

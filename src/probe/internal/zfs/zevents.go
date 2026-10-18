@@ -93,9 +93,8 @@ func (p *zeventParser) flush() {
 	p.current = nil
 }
 
-// scrub_start/finish and trim_start/finish are captured (events-v-scrub-trim.txt);
-// TRIM posts one pair per leaf vdev, which the store absorbs as extra samples.
-// UNVALIDATED(#335): the rest, and `resilver_type`, are read from sys/fs/zfs.h.
+// Start/finish of all three, and `resilver_type`, are captured (events-v-*.txt).
+// UNVALIDATED(#335): abort/resume/paused/cancel/suspend are read from sys/fs/zfs.h.
 var zeventKinds = map[string]Kind{
 	"sysevent.fs.zfs.scrub_start":     Scrub,
 	"sysevent.fs.zfs.scrub_finish":    Scrub,
