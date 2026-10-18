@@ -60,7 +60,7 @@ describe('poolStoppedSleepingRule', () => {
 		expect(poolStoppedSleepingRule.evaluate(ctx(db))).toEqual([]);
 	});
 
-	test('silent for a pool that never slept — chronic insomnia is #127, not a change', () => {
+	test('silent for a pool that never slept — not a change', () => {
 		const db = openMemoryDb();
 		fullCoverage(db);
 		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'S-A' });

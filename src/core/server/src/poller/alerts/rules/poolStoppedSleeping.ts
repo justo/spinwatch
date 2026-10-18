@@ -9,8 +9,8 @@ import { probeIsRecording } from './probeUnreachable';
 //
 // Windows: current = last 24h, baseline = the 6 days before that. A pool raises
 // when its baseline sleep share was ≥ MIN_BASELINE_SHARE and its current share
-// collapsed to ≤ MAX_CURRENT_SHARE. Pools that never slept well stay silent —
-// chronic insomnia is #127's advisory, this rule is about *change*.
+// collapsed to ≤ MAX_CURRENT_SHARE. Pools that never slept well stay silent:
+// this rule is about *change*.
 //
 // A ZFS pool sleeps only while every member drive does, so the pool's sleep
 // share is approximated as the minimum member share — an upper bound on true
