@@ -16,10 +16,11 @@ fi
 core="${CLAUDE_PROJECT_DIR:-.}/src/core"
 
 # Install workspace dependencies. Skipped when node_modules is already present
-# (e.g. a resumed session whose environment cache still has them).
+# (e.g. a resumed session whose environment cache still has them). Frozen, as in
+# CI: a plain install rewrites bun.lock, leaving every session a stray diff.
 if [ ! -d "$core/node_modules" ]; then
   echo "session-start: installing workspace dependencies"
-  (cd "$core" && bun install)
+  (cd "$core" && bun install --frozen-lockfile)
 fi
 
 # Generate hdddb's data table from its YAML source. The generated file is

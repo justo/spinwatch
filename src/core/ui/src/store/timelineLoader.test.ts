@@ -6,14 +6,12 @@ import type { Coverage, DiskState } from '../api';
 const getCoverage = vi.fn();
 const getActivity = vi.fn();
 const getDiskStates = vi.fn();
-const getEvents = vi.fn();
 
 vi.mock('../api', () => ({
 	api: {
 		getCoverage: (...a: unknown[]) => getCoverage(...a),
 		getActivity: (...a: unknown[]) => getActivity(...a),
 		getDiskStates: (...a: unknown[]) => getDiskStates(...a),
-		getEvents: (...a: unknown[]) => getEvents(...a),
 	},
 }));
 
@@ -55,7 +53,6 @@ beforeEach(() => {
 	getCoverage.mockResolvedValue([coverage(0, 100)]);
 	getActivity.mockResolvedValue([]);
 	getDiskStates.mockResolvedValue([state(0, 'ACTIVE')]);
-	getEvents.mockResolvedValue([]);
 });
 
 describe('loadTimelineWindow', () => {

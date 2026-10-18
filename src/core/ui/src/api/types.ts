@@ -339,7 +339,7 @@ export type Stats = {
 	drives_spinning: number;
 	drives_low_power: number;
 	drives_sleeping: number;
-	wakes_today: number;
+	wakes_24h: number;
 	wakes_7d: number;
 	wakes_30d: number;
 	top_waker_7d: { container_name: string; wake_count: number } | null;

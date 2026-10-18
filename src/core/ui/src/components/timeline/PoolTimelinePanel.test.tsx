@@ -19,7 +19,7 @@ const disk = (id: number, device: string, serial: string, pool: string | null, p
 	({ id, device, serial, pool, label: device, model: 'WDC WD4003FFBX', present }) as Disk;
 
 function seed(serial: string, segments: TimelineSegment[]) {
-	useStore.setState(s => ({ history: { ...s.history, [serial]: { segments, wakeEvents: [] } } }));
+	useStore.setState(s => ({ history: { ...s.history, [serial]: { segments } } }));
 }
 
 describe('PoolTimelinePanel', () => {
