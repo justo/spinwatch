@@ -184,13 +184,15 @@ enthusiastic. Ambiguous subject → ask. This is the one that has actually gone
 wrong: four PRs merged off "I want to merge them all if possible".
 
 The same holds for every write to `develop` (and `main`): no commits, merges,
-pushes, reverts, branch moves, or PR state changes such as flipping a draft
-ready. Act only on an instruction naming the specific thing and the specific
+pushes, reverts, branch moves, or PR state changes such as closing or
+reopening. Act only on an instruction naming the specific thing and the specific
 branch, in that message. A general approval, an earlier session's permission, or
 a branch name in task config is not that instruction.
 
 Everywhere else — a `claude/*` branch, a branch you created, an open PR's own
-head branch — is normal work and needs no permission.
+head branch — is normal work and needs no permission. That includes moving a PR
+you opened out of draft once its work is done: ready-for-review asks for a
+review, it does not merge.
 
 ## Unproven assumptions
 
