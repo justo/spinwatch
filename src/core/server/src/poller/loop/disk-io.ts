@@ -2,9 +2,6 @@
 // probe serves on /diskstats/query. See the `src/poller/loop/disk-io.ts` row in
 // src/core/server/CLAUDE.md.
 
-import type { Database } from 'bun:sqlite';
-import { getDiskIdByDevice } from '../../db';
-import { recordPlatterWindow } from '../../db/queries/platterSpans';
 import type { DiskStatsWindow, ProbeClient } from '../probe-client';
 import { errString, unixSeconds, type Logger } from './util';
 
@@ -91,50 +88,4 @@ export function classifyPlatter(ios: Iterable<WakeDiskIo | null | undefined>): P
 	if (read) return 'read';
 	if (written) return 'write';
 	return 'idle';
-}
-
-// The probe's ring outlives a few ticks, so a missed one is caught up; past this
-// the gap stays unsampled rather than reading as one long window.
-const MAX_PLATTER_WINDOW_SECONDS = 600;
-
-// One /diskstats/query per tick, recorded per drive as busy or quiet (#226).
-// Returns where the next window should start.
-export async function samplePlatter(ctx: {
-	probe: ProbeClient;
-	db: Database;
-	devices: string[];
-	now: Date;
-	since: number | null;
-	defaultWindowSeconds: number;
-	signal: AbortSignal;
-	log: Logger;
-}): Promise<number | null> {
-	const at = unixSeconds(ctx.now);
-	const span = ctx.since === null ? ctx.defaultWindowSeconds : at - ctx.since;
-	const windowSeconds = Math.max(1, Math.min(span, MAX_PLATTER_WINDOW_SECONDS));
-	let windows: DiskStatsWindow[];
-	try {
-		windows = await ctx.probe.diskStats(at, windowSeconds, ctx.signal);
-	} catch (e) {
-		if (!ctx.signal.aborted)
-			ctx.log.warn('probe /diskstats/query failed; platter quiet unsampled', { err: errString(e) });
-		return ctx.since;
-	}
-
-	const byKernel = new Map(windows.map(w => [w.device, w]));
-	let sampledTo = ctx.since;
-	for (const device of ctx.devices) {
-		const w = byKernel.get(kernelName(device));
-		if (!w || w.delta.reset) continue;
-		const from = unixSeconds(new Date(w.from));
-		const to = unixSeconds(new Date(w.to));
-		if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) continue;
-		const diskId = getDiskIdByDevice(ctx.db, device);
-		if (diskId === null) continue;
-		const d = w.delta;
-		const busy = d.reads_completed + d.writes_completed + d.sectors_read + d.sectors_written > 0;
-		recordPlatterWindow(ctx.db, diskId, busy ? 'busy' : 'quiet', from, to);
-		sampledTo = Math.max(sampledTo ?? to, to);
-	}
-	return sampledTo;
 }

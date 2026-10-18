@@ -19,14 +19,6 @@ type Disk struct {
 	// The HDD Standby setting as configured in TrueNAS: "ALWAYS ON" or a
 	// minute count. Intent, not what the drive does (#291).
 	HDDStandby string `json:"hddstandby"`
-	// "DISABLED" or an APM level as a string (#226).
-	AdvPowerMgmt string `json:"advpowermgmt"`
-}
-
-// PowerConfig is a disk's configured power settings, verbatim from disk.query.
-type PowerConfig struct {
-	HDDStandby   string
-	AdvPowerMgmt string
 }
 
 // Disks returns middleware's disk table.
@@ -70,14 +62,14 @@ func PoolsByDevice(disks []Disk) (map[string]string, error) {
 	return pools, nil
 }
 
-// PowerByDevice maps /dev/<name> → configured power settings, for every disk
-// middleware reports either for.
-func PowerByDevice(disks []Disk) map[string]PowerConfig {
-	power := make(map[string]PowerConfig, len(disks))
+// HDDStandbyByDevice maps /dev/<name> → configured HDD Standby, for every disk
+// middleware reports one for.
+func HDDStandbyByDevice(disks []Disk) map[string]string {
+	standby := make(map[string]string, len(disks))
 	for _, disk := range disks {
-		if disk.DevName != "" && (disk.HDDStandby != "" || disk.AdvPowerMgmt != "") {
-			power["/dev/"+disk.DevName] = PowerConfig{HDDStandby: disk.HDDStandby, AdvPowerMgmt: disk.AdvPowerMgmt}
+		if disk.DevName != "" && disk.HDDStandby != "" {
+			standby["/dev/"+disk.DevName] = disk.HDDStandby
 		}
 	}
-	return power
+	return standby
 }

@@ -43,7 +43,6 @@ import {
 import { readRegistry, reconcileScheduledTasks, retireAllScheduledTasks } from '../../db/queries/scheduledTasks';
 import { pruneJobs, readJobs, upsertJobs } from '../../db/queries/middlewareJobs';
 import { getAlert } from '../../db/queries/alerts';
-import { prunePlatterSpans } from '../../db/queries/platterSpans';
 import { readConfig, type Config } from './config';
 import { CompatTracker } from './compat';
 import { PlatformCredentialSync } from './platform';
@@ -54,7 +53,7 @@ import {
 	fetchJournalAttributions,
 	type SourceContext,
 } from './attribution-sources';
-import { classifyPlatter, fetchWakeDiskIo, kernelName, samplePlatter, type WakeDiskIo } from './disk-io';
+import { classifyPlatter, fetchWakeDiskIo, kernelName, type WakeDiskIo } from './disk-io';
 import {
 	defaultLogger,
 	errString,
@@ -122,7 +121,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	let jobsSyncedAt: number | null = null;
 	let jobsPrunedAt = 0;
 	let stopped = false;
-	let platterSampledTo: number | null = null;
 	let watchPaths: string[] = [];
 	let mountTable: Record<string, string> = {};
 	let sampler: SamplerHandle | null = null;
@@ -230,11 +228,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				}
 			} catch (e) {
 				log.warn('retention prune failed', { err: errString(e) });
-			}
-			try {
-				prunePlatterSpans(db);
-			} catch (e) {
-				log.warn('platter_spans prune failed', { err: errString(e) });
 			}
 			// io_sessions carry their own, shorter retention — dense diagnostic data.
 			try {
@@ -476,7 +469,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				serial: drive.serial || null,
 				spec_id: matchSpec(drive.model).match,
 				hdd_standby: drive.hdd_standby || null,
-				adv_power_mgmt: drive.adv_power_mgmt || null,
 			});
 		} catch (e) {
 			log.warn('registerDisk failed', { device: drive.device, err: errString(e) });
@@ -606,17 +598,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 		const wakeMembers = drives.map(drive => observeDrive(drive, now)).filter(m => m !== null);
 		if (wakeMembers.length > 0) await handleWakes(wakeMembers, now, cfg);
-
-		platterSampledTo = await samplePlatter({
-			probe,
-			db,
-			devices: drives.map(d => d.device),
-			now,
-			since: platterSampledTo,
-			defaultWindowSeconds: cfg.pollIntervalSeconds,
-			signal: ac.signal,
-			log,
-		});
 
 		// After the wakes: naming is read-time, so a slow registry read costs only freshness.
 		await syncSchedules();

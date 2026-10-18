@@ -106,27 +106,6 @@ export const migrations: Migration[] = [
 			if (!columns.has('surface')) db.exec("ALTER TABLE alerts ADD COLUMN surface TEXT NOT NULL DEFAULT 'global'");
 		},
 	},
-	{
-		id: 7,
-		name: 'configured APM level and platter quiet spans (#226)',
-		up(db) {
-			const columns = db.prepare('PRAGMA table_info(disks)').all() as { name: string }[];
-			if (!columns.some(c => c.name === 'adv_power_mgmt')) db.exec('ALTER TABLE disks ADD COLUMN adv_power_mgmt TEXT');
-			// Each tick's /proc/diskstats delta per drive, coalesced into runs. Time
-			// in neither kind was not sampled, which is not quiet.
-			db.exec(`
-        CREATE TABLE IF NOT EXISTS platter_spans (
-          id         INTEGER PRIMARY KEY,
-          disk_id    INTEGER NOT NULL REFERENCES disks(id) ON DELETE CASCADE,
-          kind       TEXT    NOT NULL CHECK(kind IN ('busy', 'quiet')),
-          started_at INTEGER NOT NULL,
-          ended_at   INTEGER NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS idx_platter_spans_disk
-          ON platter_spans(disk_id, ended_at DESC);
-      `);
-		},
-	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

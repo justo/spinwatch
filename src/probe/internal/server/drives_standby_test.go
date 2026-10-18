@@ -3,8 +3,6 @@ package server
 import (
 	"strings"
 	"testing"
-
-	"github.com/justo/spinwatch/src/probe/internal/platform"
 )
 
 // The value is passed through verbatim; "30" is the shape disk.query returns
@@ -12,23 +10,21 @@ import (
 func TestHandleDrives_ServesConfiguredHDDStandby(t *testing.T) {
 	opts := defaultOpts()
 	opts.Allowlist = []string{"/dev/sda", "/dev/sdb"}
-	opts.Power = func() map[string]platform.PowerConfig {
-		return map[string]platform.PowerConfig{"/dev/sda": {HDDStandby: "30", AdvPowerMgmt: "127"}}
-	}
+	opts.HDDStandby = func() map[string]string { return map[string]string{"/dev/sda": "30"} }
 	h := buildServer(opts).Handler()
 
 	w := doGet(t, h, "/drives")
 	var list []Drive
 	mustDecodeJSON(t, w, &list)
-	got := map[string]Drive{}
+	got := map[string]string{}
 	for _, d := range list {
-		got[d.Device] = d
+		got[d.Device] = d.HDDStandby
 	}
-	if got["/dev/sda"].HDDStandby != "30" || got["/dev/sda"].AdvPowerMgmt != "127" {
-		t.Errorf("sda = %q/%q, want 30/127", got["/dev/sda"].HDDStandby, got["/dev/sda"].AdvPowerMgmt)
+	if got["/dev/sda"] != "30" {
+		t.Errorf("sda hdd_standby = %q, want 30", got["/dev/sda"])
 	}
-	if got["/dev/sdb"].HDDStandby != "" {
-		t.Errorf("sdb hdd_standby = %q, want absent", got["/dev/sdb"].HDDStandby)
+	if got["/dev/sdb"] != "" {
+		t.Errorf("sdb hdd_standby = %q, want absent", got["/dev/sdb"])
 	}
 }
 

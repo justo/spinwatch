@@ -16,8 +16,6 @@ export type Drive = {
 	// TrueNAS' HDD Standby setting: "ALWAYS ON" or minutes as a string ("30").
 	// Configured intent, never evidence the drive sleeps.
 	hdd_standby?: string;
-	// Advanced Power Management: "DISABLED" or a level as a string (#226).
-	adv_power_mgmt?: string;
 };
 
 export type ProbeEvent = {

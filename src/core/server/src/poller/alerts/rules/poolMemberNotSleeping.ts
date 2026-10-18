@@ -1,10 +1,9 @@
 import type { Database } from 'bun:sqlite';
 import { monitoredPools } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
-import { sleepCount, standbyLost, stayedAwake } from './driveNeverSleeps';
+import { sleepCount, standbyLost } from './driveNeverSleeps';
 import { coveredSeconds } from './poolStoppedSleeping';
 import { probeIsRecording } from './probeUnreachable';
-import { quietGapShort } from './quietGapShort';
 import { ALWAYS_ON } from './standbyDisabled';
 
 // A pool member that has not reached standby while a pool-mate slept repeatedly
@@ -64,8 +63,8 @@ function evaluateMember(ctx: AlertContext, pool: string, m: Member, members: Mem
 	if (!stayedAwake(ctx.db, m.diskId, from, ctx.now)) return null;
 	// drive_never_sleeps names the cause for a drive that lost standby at a restart.
 	if (standbyLost(ctx.db, m.diskId, ctx.now)) return null;
-	// standby_disabled and quiet_gap_short each name a more specific cause.
-	if (hddStandby(ctx.db, m.diskId) === ALWAYS_ON || quietGapShort(ctx.db, m.diskId, ctx.now)) return null;
+	// standby_disabled names an Always On drive from registration.
+	if (hddStandby(ctx.db, m.diskId) === ALWAYS_ON) return null;
 
 	const peers = members.filter(p => p.diskId !== m.diskId);
 	const sleepers = peers
@@ -118,6 +117,22 @@ function settingSentence(own: string | null, peers: (string | null)[]): string {
 function standbyLabel(value: string): string {
 	if (value === 'ALWAYS ON') return 'Always On';
 	return /^\d+$/.test(value) ? `${value} min` : value;
+}
+
+// Observed, and never in standby, across [from, to]. A drive we could not read
+// is unknown rather than awake.
+function stayedAwake(db: Database, diskId: number, from: number, to: number): boolean {
+	const carry = db
+		.prepare('SELECT tier FROM disk_states WHERE disk_id = ? AND recorded_at <= ? ORDER BY recorded_at DESC LIMIT 1')
+		.get(diskId, from) as { tier: string } | null;
+	const row = db
+		.prepare(
+			`SELECT SUM(tier = 'sleep') AS slept, SUM(tier IN ('spinning', 'low_power')) AS awake
+         FROM disk_states WHERE disk_id = ? AND recorded_at > ? AND recorded_at <= ?`,
+		)
+		.get(diskId, from, to) as { slept: number | null; awake: number | null };
+	if (carry?.tier === 'sleep' || (row.slept ?? 0) > 0) return false;
+	return (row.awake ?? 0) > 0 || carry?.tier === 'spinning' || carry?.tier === 'low_power';
 }
 
 function peerPhrase(peerCount: number, naps: number[]): string {

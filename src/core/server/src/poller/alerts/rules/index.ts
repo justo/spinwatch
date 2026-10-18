@@ -25,7 +25,6 @@ import { poolStoppedSleepingRule } from './poolStoppedSleeping';
 import { poolSystemDatasetRule } from './poolSystemDataset';
 import { probeIncompatibleRule } from './probeIncompatible';
 import { probeUnreachableRule } from './probeUnreachable';
-import { quietGapShortRule } from './quietGapShort';
 import { standbyDisabledRule } from './standbyDisabled';
 
 export const rules: AlertRule[] = [
@@ -40,7 +39,6 @@ export const rules: AlertRule[] = [
 	driveNeverSleepsRule,
 	poolMemberNotSleepingRule,
 	standbyDisabledRule,
-	quietGapShortRule,
 	newWakerRule,
 	poolAppDataRule,
 ];
