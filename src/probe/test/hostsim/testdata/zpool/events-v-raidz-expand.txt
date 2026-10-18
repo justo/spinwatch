@@ -1,0 +1,119 @@
+TIME                           CLASS
+Oct 18 2026 08:02:10.365744628 sysevent.fs.zfs.vdev_attach
+        version = 0x0
+        class = "sysevent.fs.zfs.vdev_attach"
+        pool = "pool3"
+        pool_guid = 0xa237bd2eae27833a
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0xae9f9c0872016645
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/sdn"
+        time = 0x6ad4df72 0x15ccd1f4 
+        eid = 0x2ca
+
+Oct 18 2026 08:02:10.369744628 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool3"
+        pool_guid = 0xa237bd2eae27833a
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "pool3 vdev 0 new width 4"
+        history_internal_name = "raidz vdev expansion started"
+        history_txg = 0x1a
+        history_time = 0x6ad4df72
+        time = 0x6ad4df72 0x1609daf4 
+        eid = 0x2cb
+
+Oct 18 2026 08:02:10.389744633 sysevent.fs.zfs.config_sync
+        version = 0x0
+        class = "sysevent.fs.zfs.config_sync"
+        pool = "pool3"
+        pool_guid = 0xa237bd2eae27833a
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6ad4df72 0x173b07f9 
+        eid = 0x2cc
+
+Oct 18 2026 08:02:10.389744633 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool3"
+        pool_guid = 0xa237bd2eae27833a
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "attach vdev=/dev/sdn to vdev=raidz1-0"
+        history_internal_name = "vdev attach"
+        history_txg = 0x1b
+        history_time = 0x6ad4df72
+        time = 0x6ad4df72 0x173b07f9 
+        eid = 0x2cd
+
+Oct 18 2026 08:02:16.777745860 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool3"
+        pool_guid = 0xa237bd2eae27833a
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "pool3 vdev 0 new width 4"
+        history_internal_name = "raidz vdev expansion completed"
+        history_txg = 0x36
+        history_time = 0x6ad4df78
+        time = 0x6ad4df78 0x2e5b75c4 
+        eid = 0x2ce
+
+Oct 18 2026 08:02:16.777745860 sysevent.fs.zfs.scrub_start
+        version = 0x0
+        class = "sysevent.fs.zfs.scrub_start"
+        pool = "pool3"
+        pool_guid = 0xa237bd2eae27833a
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6ad4df78 0x2e5b75c4 
+        eid = 0x2cf
+
+Oct 18 2026 08:02:16.777745860 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool3"
+        pool_guid = 0xa237bd2eae27833a
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "func=1 mintxg=0 maxtxg=54"
+        history_internal_name = "scan setup"
+        history_txg = 0x36
+        history_time = 0x6ad4df78
+        time = 0x6ad4df78 0x2e5b75c4 
+        eid = 0x2d0
+
+Oct 18 2026 08:02:17.213745943 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool3"
+        pool_guid = 0xa237bd2eae27833a
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "errors=0"
+        history_internal_name = "scan done"
+        history_txg = 0x38
+        history_time = 0x6ad4df79
+        time = 0x6ad4df79 0xcbd8117 
+        eid = 0x2d1
+
+Oct 18 2026 08:02:17.213745943 sysevent.fs.zfs.scrub_finish
+        version = 0x0
+        class = "sysevent.fs.zfs.scrub_finish"
+        pool = "pool3"
+        pool_guid = 0xa237bd2eae27833a
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6ad4df79 0xcbd8117 
+        eid = 0x2d2
+

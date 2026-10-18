@@ -16,6 +16,7 @@ type Zevent struct {
 	Class        string
 	Pool         string
 	ResilverType string
+	HistoryName  string
 	EID          uint64
 	At           time.Time
 }
@@ -71,6 +72,8 @@ func (p *zeventParser) detail(kv string) {
 		p.current.Pool = strings.Trim(value, `"`)
 	case "resilver_type":
 		p.current.ResilverType = strings.Trim(value, `"`)
+	case "history_internal_name":
+		p.current.HistoryName = strings.Trim(value, `"`)
 	case "eid":
 		p.current.EID, _ = strconv.ParseUint(strings.TrimPrefix(value, "0x"), 16, 64)
 	case "time":
@@ -110,7 +113,19 @@ var zeventKinds = map[string]Kind{
 	"sysevent.fs.zfs.trim_resume":     Trim,
 }
 
+// Initialize and raidz expansion post no sysevent class of their own on 2.3;
+// the pool history is their only trace (events-v-initialize.txt, -raidz-expand.txt).
+var historyKinds = map[string]Kind{
+	"initialize":                     Initialize,
+	"raidz vdev expansion started":   Expand,
+	"raidz vdev expansion completed": Expand,
+}
+
 func zeventKind(event Zevent) (Kind, bool) {
+	if event.Class == "sysevent.fs.zfs.history_event" {
+		kind, ok := historyKinds[event.HistoryName]
+		return kind, ok
+	}
 	kind, ok := zeventKinds[event.Class]
 	if ok && kind == Resilver && event.ResilverType == "sequential" {
 		return Rebuild, true

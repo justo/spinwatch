@@ -100,6 +100,30 @@ func TestZeventParser_CapturedRebuildThenResilver(t *testing.T) {
 	}
 }
 
+func TestZeventParser_CapturedHistoryOnlyKinds(t *testing.T) {
+	cases := []struct {
+		fixture string
+		want    []Kind
+	}{
+		// One activated + one complete per leaf of the two-way mirror.
+		{"events-v-initialize.txt", []Kind{Initialize, Initialize, Initialize, Initialize}},
+		// zfs_scrub_after_expand scrubs once the reflow completes.
+		{"events-v-raidz-expand.txt", []Kind{Expand, Expand, Scrub, Scrub}},
+	}
+	for _, tc := range cases {
+		events, _ := parseZevents(t, readCapture(t, tc.fixture))
+		var kinds []Kind
+		for _, event := range events {
+			if kind, ok := zeventKind(event); ok {
+				kinds = append(kinds, kind)
+			}
+		}
+		if !slices.Equal(kinds, tc.want) {
+			t.Errorf("%s: kinds = %v, want %v", tc.fixture, kinds, tc.want)
+		}
+	}
+}
+
 func TestZeventParser_ScanClasses(t *testing.T) {
 	events, dropped := parseZevents(t, scanZevents)
 	if len(dropped) != 1 || dropped[0] != 7 {
