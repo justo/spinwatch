@@ -48,13 +48,23 @@ export const selectActivity = (pool: string) => (s: RootState) => s.activityByPo
 // (critical → warn → info), newest first — mirrors the server's list ordering.
 const SEVERITY_RANK: Record<Alert['severity'], number> = { critical: 0, warn: 1, info: 2 };
 
+const isGlobal = (a: Alert) => a.surface !== 'inline';
+
 export const selectAlerts = (s: RootState): Alert[] =>
-	Object.values(s.alerts).sort(
-		(a, b) =>
-			Number(a.acked_at !== null) - Number(b.acked_at !== null) ||
-			SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
-			b.raised_at - a.raised_at,
-	);
+	Object.values(s.alerts)
+		.filter(isGlobal)
+		.sort(
+			(a, b) =>
+				Number(a.acked_at !== null) - Number(b.acked_at !== null) ||
+				SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
+				b.raised_at - a.raised_at,
+		);
+
+// Inline alerts about one drive, for its row in the pool panel.
+export const selectDiskAlerts =
+	(diskId: number) =>
+	(s: RootState): Alert[] =>
+		Object.values(s.alerts).filter(a => a.surface === 'inline' && a.disk_id === diskId);
 
 export const selectSelectedDetail = (s: RootState) => s.selectedDetail;
 
@@ -70,6 +80,6 @@ export const selectSelectedIdentityId = (s: RootState): number | null =>
 	s.selectedDetail?.kind === 'identity' ? s.selectedDetail.id : null;
 
 export const selectAlertCounts = (s: RootState): { total: number; unacked: number } => {
-	const list = Object.values(s.alerts);
+	const list = Object.values(s.alerts).filter(isGlobal);
 	return { total: list.length, unacked: list.filter(a => a.acked_at === null).length };
 };

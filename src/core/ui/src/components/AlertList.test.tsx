@@ -52,3 +52,16 @@ test('shows the empty state when there are no active alerts', async () => {
 	render(<AlertList />);
 	expect(screen.getByText('No active alerts')).toBeInTheDocument();
 });
+
+test('leaves inline alerts to their drive row', async () => {
+	getAlerts.mockResolvedValue({
+		alerts: [
+			mk({ id: 1, title: 'Shown in the panel' }),
+			mk({ id: 2, title: 'Not sleeping like its pool-mates', surface: 'inline', disk_id: 3 }),
+		],
+		counts: { total: 1, unacked: 1 },
+	});
+	render(<AlertList />);
+	expect(await screen.findByText('Shown in the panel')).toBeTruthy();
+	expect(screen.queryByText('Not sleeping like its pool-mates')).toBeNull();
+});

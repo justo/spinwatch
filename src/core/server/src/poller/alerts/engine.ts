@@ -65,6 +65,9 @@ export function runAlertRules(db: Database, opts: RunAlertsOptions = {}): { rais
 					title: d.title,
 					detail: d.detail ?? null,
 					context: d.context ?? null,
+					diskId: d.diskId ?? null,
+					pool: d.pool ?? null,
+					surface: d.surface,
 				},
 				ctx.now,
 			);

@@ -128,6 +128,7 @@ export const poolAppDataRule: AlertRule = {
 				severity: 'warn',
 				title: `${b.identity} is keeping ${b.pool} awake`,
 				detail: `${b.identity}${b.isContainer ? ' (container)' : ''} has had near-continuous IO on ${b.pool} for the last ${hours}h (~${Math.round(share * 100)}% of the time). ${cause ? `${cause} ` : ''}${remedy}`,
+				pool: b.pool,
 				context: {
 					pool: b.pool,
 					identity: b.identity,
@@ -153,6 +154,7 @@ export const poolAppDataRule: AlertRule = {
 					severity: copy.severity,
 					title: `${pool} hosts ${copy.noun}`,
 					detail: `${describeDataset(f)} is on ${pool} — ${copy.keeps}, so ${pool} will not sleep for long while it is there. Consider ${copy.remedy}.`,
+					pool,
 					context: { pool, kind: f.kind, dataset: f.dataset, path: f.path },
 				});
 			}

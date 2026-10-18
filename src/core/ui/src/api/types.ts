@@ -362,6 +362,7 @@ export type WakeCause = {
 // tone. An alert is active while cleared_at is null, acknowledged once acked_at
 // is set.
 export type AlertSeverity = 'critical' | 'warn' | 'info';
+export type AlertSurface = 'global' | 'inline';
 
 export type Alert = {
 	id: number;
@@ -371,6 +372,10 @@ export type Alert = {
 	title: string;
 	detail: string | null;
 	context: Record<string, unknown> | null;
+	// Absent from a server that predates subjects; treat that as global.
+	disk_id?: number | null;
+	pool?: string | null;
+	surface?: AlertSurface;
 	raised_at: number;
 	updated_at: number;
 	acked_at: number | null;

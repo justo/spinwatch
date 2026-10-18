@@ -60,6 +60,8 @@ export const driveVanishedRule: AlertRule = {
 			detail: `${r.name}${r.serial ? ` (serial ${r.serial})` : ''} has an active membership in ${
 				r.pool || 'no pool'
 			} but is no longer reported by the probe. Check power and cabling; if the drive was removed on purpose, acknowledge this alert.`,
+			diskId: r.disk_id,
+			pool: r.pool || null,
 			context: { disk_id: r.disk_id, pool: r.pool || null, device: r.device, last_seen_at: r.last_seen_at },
 		}));
 	},

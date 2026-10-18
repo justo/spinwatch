@@ -30,6 +30,32 @@ describe('runAlertRules', () => {
 		expect(active[0]!.cleared_at).toBeNull();
 	});
 
+	test('stores the subject and surface, and leaves inline alerts out of the counts', () => {
+		const db = openMemoryDb();
+		runAlertRules(db, {
+			rules: [
+				fixedRule('r1', [
+					draft('a', { diskId: 7, pool: 'tank', surface: 'inline' }),
+					draft('b', { diskId: 7, pool: 'tank' }),
+				]),
+			],
+		});
+
+		const byKey = Object.fromEntries(listAlerts(db).map(a => [a.key, a]));
+		expect(byKey['r1:a']).toMatchObject({ disk_id: 7, pool: 'tank', surface: 'inline' });
+		expect(byKey['r1:b']).toMatchObject({ disk_id: 7, pool: 'tank', surface: 'global' });
+		expect(alertCounts(db)).toEqual({ total: 1, unacked: 1 });
+	});
+
+	test('a moved subject counts as a change', () => {
+		const db = openMemoryDb();
+		runAlertRules(db, { rules: [fixedRule('r1', [draft('a', { pool: 'tank' })])] });
+		const res = runAlertRules(db, { rules: [fixedRule('r1', [draft('a', { pool: 'pool2' })])] });
+
+		expect(res.raised).toBe(1);
+		expect(listAlerts(db)[0]!.pool).toBe('pool2');
+	});
+
 	test('is idempotent — re-running an unchanged rule writes nothing', () => {
 		const db = openMemoryDb();
 		const rules = [fixedRule('r1', [draft('a')])];

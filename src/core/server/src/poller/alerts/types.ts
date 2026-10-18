@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import type { AlertSeverity } from '@spinwatch/shared';
+import type { AlertSeverity, AlertSurface } from '@spinwatch/shared';
 
 // Read-only view of the world handed to every rule on each evaluation pass.
 // Rules query `db` directly (via db/queries helpers or inline SQL) and must not
@@ -19,6 +19,9 @@ export type RuleDraft = {
 	title: string;
 	detail?: string | null;
 	context?: Record<string, unknown> | null;
+	diskId?: number | null;
+	pool?: string | null;
+	surface?: AlertSurface; // defaults to 'global'
 };
 
 // Imperative alerts — raiseAlert calls whose rule id is NOT in the registry —

@@ -45,10 +45,11 @@ describe('poolMemberNotSleepingRule', () => {
 		const drafts = poolMemberNotSleepingRule.evaluate(ctx(db));
 		expect(drafts).toHaveLength(1);
 		expect(drafts[0]!.key).toBe(`disk:${sda}`);
-		expect(drafts[0]!.title).toBe("/dev/sda isn't sleeping like the rest of tank");
+		expect(drafts[0]!.title).toBe('Not sleeping like its pool-mates');
 		expect(drafts[0]!.detail).toBe(
-			"/dev/sda has not reached standby in the last 48 hours. The other 2 members of tank slept 6 and 7 times over the same window. Compare its HDD Standby setting in TrueNAS with its pool-mates'.",
+			"No standby in 48h; pool-mates slept 6 and 7 times. Compare its HDD Standby with its pool-mates'.",
 		);
+		expect(drafts[0]).toMatchObject({ diskId: sda, pool: 'tank', surface: 'inline' });
 	});
 
 	test('a freshly swapped-in drive fires within hours, timed from when it joined', () => {
@@ -60,8 +61,8 @@ describe('poolMemberNotSleepingRule', () => {
 
 		const drafts = poolMemberNotSleepingRule.evaluate(ctx(db));
 		expect(drafts.map(d => d.key)).toEqual([`disk:${sdb}`]);
-		expect(drafts[0]!.detail).toContain('since it joined tank 14 hours ago');
-		expect(drafts[0]!.detail).toContain('Its pool-mate in tank slept 2 times');
+		expect(drafts[0]!.detail).toContain('since joining 14h ago');
+		expect(drafts[0]!.detail).toContain('pool-mate slept 2 times');
 	});
 
 	test('silent until the member has been watched long enough', () => {
@@ -94,7 +95,7 @@ describe('poolMemberNotSleepingRule', () => {
 
 		const drafts = poolMemberNotSleepingRule.evaluate(ctx(db));
 		expect(drafts).toHaveLength(2);
-		expect(drafts[0]!.detail).toContain('1 of the other 2 members of tank slept 3 times');
+		expect(drafts[0]!.detail).toContain('1 of 2 pool-mates slept 3 times');
 	});
 
 	test('silent when every member stayed awake — nothing shows standby was reachable', () => {
@@ -182,9 +183,7 @@ describe('poolMemberNotSleepingRule', () => {
 
 		const drafts = poolMemberNotSleepingRule.evaluate(ctx(db));
 		expect(drafts).toHaveLength(1);
-		expect(drafts[0]!.detail).toEndWith(
-			'/dev/sda is set to Always On in TrueNAS; its pool-mates are set to 30 minutes.',
-		);
+		expect(drafts[0]!.detail).toEndWith('Set to Always On, pool-mates 30 min.');
 		expect(drafts[0]!.context).toMatchObject({ hdd_standby: 'ALWAYS ON', peer_hdd_standby: ['30', '30'] });
 	});
 
@@ -198,7 +197,7 @@ describe('poolMemberNotSleepingRule', () => {
 		naps(db, '/dev/sdb', [10, 5, 2]);
 
 		const drafts = poolMemberNotSleepingRule.evaluate(ctx(db));
-		expect(drafts[0]!.detail).toEndWith("Its HDD Standby setting already matches its pool-mates' (30 minutes).");
+		expect(drafts[0]!.detail).toEndWith('HDD Standby already matches (30 min).');
 	});
 
 	test('falls back to the generic advice when a sleeping peer’s setting is unknown', () => {
@@ -210,7 +209,7 @@ describe('poolMemberNotSleepingRule', () => {
 		naps(db, '/dev/sdb', [10, 5, 2]);
 
 		const drafts = poolMemberNotSleepingRule.evaluate(ctx(db));
-		expect(drafts[0]!.detail).toEndWith("Compare its HDD Standby setting in TrueNAS with its pool-mates'.");
+		expect(drafts[0]!.detail).toEndWith("Compare its HDD Standby with its pool-mates'.");
 	});
 
 	test('silent while the probe is not recording', () => {

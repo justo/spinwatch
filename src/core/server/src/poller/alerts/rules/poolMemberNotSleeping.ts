@@ -71,16 +71,17 @@ function evaluateMember(ctx: AlertContext, pool: string, m: Member, members: Mem
 	const naps = sleepers.map(p => p.naps);
 
 	const since =
-		from === m.joinedAt
-			? `since it joined ${pool} ${Math.floor((ctx.now - from) / 3600)} hours ago`
-			: `in the last ${WINDOW_SECONDS / 3600} hours`;
+		from === m.joinedAt ? `since joining ${Math.floor((ctx.now - from) / 3600)}h ago` : `in ${WINDOW_SECONDS / 3600}h`;
 	const own = hddStandby(ctx.db, m.diskId);
 	const target = sleepers.map(p => hddStandby(ctx.db, p.diskId));
 	return {
 		key: `disk:${m.diskId}`,
 		severity: 'warn',
-		title: `${m.name} isn't sleeping like the rest of ${pool}`,
-		detail: `${m.name} has not reached standby ${since}. ${peerSentence(pool, peers.length, naps)} over the same window. ${settingSentence(m.name, own, target)}`,
+		title: 'Not sleeping like its pool-mates',
+		detail: `No standby ${since}; ${peerPhrase(peers.length, naps)}. ${settingSentence(own, target)}`,
+		diskId: m.diskId,
+		pool,
+		surface: 'inline',
 		context: {
 			disk_id: m.diskId,
 			pool,
@@ -101,22 +102,18 @@ function hddStandby(db: Database, diskId: number): string | null {
 
 // Configured intent, quoted as TrueNAS states it; it explains, it never decides.
 // The peers' value is the target, since the drive's own default may be the problem.
-function settingSentence(name: string, own: string | null, peers: (string | null)[]): string {
+function settingSentence(own: string | null, peers: (string | null)[]): string {
 	const known = peers.filter((v): v is string => v !== null);
-	if (own === null || known.length !== peers.length) {
-		return "Compare its HDD Standby setting in TrueNAS with its pool-mates'.";
-	}
+	if (own === null || known.length !== peers.length) return "Compare its HDD Standby with its pool-mates'.";
 	const distinct = [...new Set(known)];
-	if (distinct.length === 1 && distinct[0] === own) {
-		return `Its HDD Standby setting already matches its pool-mates' (${standbyLabel(own)}).`;
-	}
-	const plural = peers.length > 1 ? 'its pool-mates are' : 'its pool-mate is';
-	return `${name} is set to ${standbyLabel(own)} in TrueNAS; ${plural} set to ${joinList(distinct.map(standbyLabel))}.`;
+	if (distinct.length === 1 && distinct[0] === own) return `HDD Standby already matches (${standbyLabel(own)}).`;
+	const mates = peers.length > 1 ? 'pool-mates' : 'pool-mate';
+	return `Set to ${standbyLabel(own)}, ${mates} ${joinList(distinct.map(standbyLabel))}.`;
 }
 
 function standbyLabel(value: string): string {
 	if (value === 'ALWAYS ON') return 'Always On';
-	return /^\d+$/.test(value) ? `${value} minutes` : value;
+	return /^\d+$/.test(value) ? `${value} min` : value;
 }
 
 // Observed, and never in standby, across [from, to]. A drive we could not read
@@ -135,11 +132,11 @@ function stayedAwake(db: Database, diskId: number, from: number, to: number): bo
 	return (row.awake ?? 0) > 0 || carry?.tier === 'spinning' || carry?.tier === 'low_power';
 }
 
-function peerSentence(pool: string, peerCount: number, naps: number[]): string {
-	const times = `${joinList(naps.map(String))} ${naps.length === 1 && naps[0] === 1 ? 'time' : 'times'}`;
-	if (peerCount === 1) return `Its pool-mate in ${pool} slept ${times}`;
-	if (naps.length === peerCount) return `The other ${peerCount} members of ${pool} slept ${times}`;
-	return `${naps.length} of the other ${peerCount} members of ${pool} slept ${times}`;
+function peerPhrase(peerCount: number, naps: number[]): string {
+	const times = `${joinList(naps.map(String))} times`;
+	if (peerCount === 1) return `pool-mate slept ${times}`;
+	if (naps.length === peerCount) return `pool-mates slept ${times}`;
+	return `${naps.length} of ${peerCount} pool-mates slept ${times}`;
 }
 
 function joinList(items: string[]): string {

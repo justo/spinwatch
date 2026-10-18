@@ -66,6 +66,7 @@ function poolDraft(pool: string): RuleDraft {
 		severity: 'warn',
 		title: `${pool} stopped sleeping after restart`,
 		detail: `Every drive in ${pool} slept regularly until a SpinWatch restart and none has slept since. A bus reset or hot-plug drops the standby timer, and TrueNAS reapplies it only at boot or when the HDD Standby value changes — change that value, or reboot, to restore it.`,
+		pool,
 		context: { pool, scope: 'pool', verdict: 'restart' },
 	};
 }
@@ -76,6 +77,8 @@ function diskDraft(m: Member): RuleDraft {
 		severity: 'warn',
 		title: `${m.name} stopped sleeping after restart`,
 		detail: `${m.name} slept regularly until a SpinWatch restart and has not slept since. A bus reset or hot-plug drops the standby timer, and TrueNAS reapplies it only at boot or when the HDD Standby value changes — change that value, or reboot, to restore it.`,
+		diskId: m.diskId,
+		pool: m.pool || null,
 		context: { disk_id: m.diskId, scope: 'disk', verdict: 'restart' },
 	};
 }
