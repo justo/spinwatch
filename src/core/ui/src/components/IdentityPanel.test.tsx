@@ -248,6 +248,27 @@ describe('IdentityPanel', () => {
 		expect(screen.getByTestId('detail-name-link')).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
 	});
 
+	test('a txg flush opens with what the bar knows and links to its cause page', async () => {
+		const getIdentity = vi.spyOn(api, 'getIdentity');
+		show();
+		useStore.getState().openCause({
+			source: 'txg',
+			name: 'ZFS txg sync',
+			pool: 'tank',
+			count: 1,
+			startedAt: 1_770_000_000_000,
+			endedAt: 1_770_000_000_000,
+			detail: 'txg 9 · 4 KiB flushed',
+			confidence: 'high',
+		});
+		await waitFor(() => expect(screen.getByTestId('cause-note')).toBeInTheDocument());
+		expect(screen.getByTestId('identity-panel')).toHaveTextContent('txg 9 · 4 KiB flushed');
+		expect(screen.getByTestId('cause-woke')).toBeInTheDocument();
+		expect(screen.getByTestId('open-cause-page')).toHaveAttribute('href', '/processes/txg:ZFS%20txg%20sync');
+		expect(screen.getByTestId('detail-name-link')).toHaveTextContent('ZFS txg sync');
+		expect(getIdentity).not.toHaveBeenCalled();
+	});
+
 	test('the close control dismisses it', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
@@ -292,11 +313,11 @@ describe('IdentityPanel', () => {
 	// configured against the dataset the process touched.
 	describe('dataset attachments', () => {
 		const attachment = (p: Partial<DatasetAttachment> = {}): DatasetAttachment => ({
-			dataset: 'tank/media',
-			path: '/mnt/tank/media',
+			dataset: 'tank/shared',
+			path: '/mnt/tank/shared',
 			type: 'SMB Share',
 			service: 'cifs',
-			names: ['Media'],
+			names: ['Shared'],
 			first_seen_at: 1_770_000_000,
 			last_seen_at: 1_770_003_600,
 			retired_at: null,
@@ -308,9 +329,9 @@ describe('IdentityPanel', () => {
 			show();
 			open();
 
-			await waitFor(() => expect(screen.getByText('Media')).toBeInTheDocument());
+			await waitFor(() => expect(screen.getByText('Shared')).toBeInTheDocument());
 			expect(screen.getByText('SMB Share')).toBeInTheDocument();
-			expect(screen.getByText('tank/media')).toBeInTheDocument();
+			expect(screen.getByText('tank/shared')).toBeInTheDocument();
 			expect(screen.getByText(/not inferred from activity/)).toBeInTheDocument();
 		});
 
@@ -319,19 +340,19 @@ describe('IdentityPanel', () => {
 			show();
 			open();
 
-			await waitFor(() => expect(screen.getByText('Media')).toBeInTheDocument());
+			await waitFor(() => expect(screen.getByText('Shared')).toBeInTheDocument());
 			const order = screen.getByTestId('identity-panel').textContent ?? '';
-			expect(order.indexOf('Media')).toBeLessThan(order.indexOf('TrueNAS middleware'));
+			expect(order.indexOf('Shared')).toBeLessThan(order.indexOf('TrueNAS middleware'));
 		});
 
 		test('marks a retired attachment as history rather than current config', async () => {
 			vi.spyOn(api, 'getIdentity').mockResolvedValue(
-				detail({ attachments: [attachment({ names: ['Films'] }), attachment({ retired_at: 1_770_003_600 })] }),
+				detail({ attachments: [attachment({ names: ['Projects'] }), attachment({ retired_at: 1_770_003_600 })] }),
 			);
 			show();
 			open();
 
-			await waitFor(() => expect(screen.getByText('Films')).toBeInTheDocument());
+			await waitFor(() => expect(screen.getByText('Projects')).toBeInTheDocument());
 			expect(screen.getByText(/no longer configured/)).toBeInTheDocument();
 		});
 

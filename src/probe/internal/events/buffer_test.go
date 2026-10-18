@@ -170,7 +170,7 @@ func TestBuffer_QueryMultiplePrefixesOR(t *testing.T) {
 	b := events.NewBuffer(100)
 	now := time.Now()
 	b.Add(makeEvent("/pool/data/file.txt", now))
-	b.Add(makeEvent("/tank/media/video.mkv", now))
+	b.Add(makeEvent("/tank/shared/file.dat", now))
 	b.Add(makeEvent("/unrelated/path", now))
 
 	evts := b.Query(now, time.Minute, []string{"/pool/", "/tank/"})

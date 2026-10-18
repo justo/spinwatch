@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api, type IdentityDetail } from '../api';
 import { useStore, selectSelectedDetail } from '../store';
-import type { MaintenanceSelection } from '../store/identitySlice';
+import type { CauseSelection, MaintenanceSelection } from '../store/identitySlice';
 import type { SessionSpan } from './timeline/lib/processSelection';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { maintenanceLabel, zfsCauseName } from '@spinwatch/shared';
 import { fmtDur } from './timeline/lib/format';
 import { Attachments, CommandLine, EMPTY, Field, Recognition, Section } from './identity/sections';
 import { causePath, processPath } from './identity/route';
+import { CAUSE_EXPLANATION } from './identity/CauseSections';
 
 // Identity detail panel (#171) — the surface for everything SpinWatch captures
 // about one process and everything the knowledge base knows about it.
@@ -168,6 +169,50 @@ function MaintenanceBody({ sel, hour12 }: { sel: MaintenanceSelection; hour12: b
 	);
 }
 
+// A wake cause with no process: what the bar knows, and the way to its page.
+function CauseBody({ sel, hour12 }: { sel: CauseSelection; hour12: boolean }) {
+	return (
+		<>
+			<div className="sw-detail-note" data-testid="cause-note">
+				{CAUSE_EXPLANATION[sel.source]}
+			</div>
+			<Section title={sel.count > 1 ? `THIS BAR · ${sel.count} WAKES` : 'THIS WAKE'}>
+				{sel.detail && (
+					<Field label="detail" mono>
+						{sel.detail}
+					</Field>
+				)}
+				<Field label="pool" mono>
+					{sel.pool}
+				</Field>
+				<Field label="first seen">{fmtDatetime(Math.floor(sel.startedAt / 1000), hour12)}</Field>
+				{sel.endedAt !== null && sel.endedAt !== sel.startedAt && (
+					<Field label="last seen">{fmtDatetime(Math.floor(sel.endedAt / 1000), hour12)}</Field>
+				)}
+				{sel.confidence && (
+					<Field label="confidence" mono>
+						{sel.confidence}
+					</Field>
+				)}
+				<Field label="woke disk">
+					<span data-testid="cause-woke" style={{ color: 'var(--tier-wake)', fontWeight: 600 }}>
+						yes — {sel.count > 1 ? 'each of these' : 'this'} spun the pool up
+					</span>
+				</Field>
+			</Section>
+			{sel.count > 1 && (
+				<div className="sw-detail-field-note">
+					Wakes too close together to draw apart are merged into one bar. Zoom in to separate them.
+				</div>
+			)}
+			<Link to={causePath(sel.source, sel.name)} className="sw-detail-switch" data-testid="open-cause-page">
+				Everything collected about {sel.name}
+				<span aria-hidden> →</span>
+			</Link>
+		</>
+	);
+}
+
 export function IdentityPanel() {
 	const selection = useStore(selectSelectedDetail);
 	const closeIdentity = useStore(s => s.closeIdentity);
@@ -182,6 +227,7 @@ export function IdentityPanel() {
 	const open = selection !== null;
 	const id = selection?.kind === 'identity' ? selection.id : null;
 	const maintenance = selection?.kind === 'maintenance' ? selection : null;
+	const cause = selection?.kind === 'cause' ? selection : null;
 	const session = (selection?.kind === 'identity' ? selection.session : null) ?? null;
 
 	// Escape closes, matching every other dismissible surface in the app. Bound
@@ -231,21 +277,27 @@ export function IdentityPanel() {
 
 	const title = maintenance
 		? `ZFS ${maintenanceLabel(maintenance.operation)}`
-		: detail?.identity.process || detail?.identity.raw_process || 'Process';
+		: cause
+			? cause.name
+			: detail?.identity.process || detail?.identity.raw_process || 'Process';
 	// The captured comm is only worth a subtitle when the knowledge base renamed
 	// the identity — "smbd (smbd)" helps nobody.
 	// Null while the identity is loading, since the page is keyed on it.
 	const detailPath = maintenance
 		? causePath('zfs', zfsCauseName(maintenance.operation))
-		: detail
-			? processPath(detail.identity.id)
-			: null;
+		: cause
+			? causePath(cause.source, cause.name)
+			: detail
+				? processPath(detail.identity.id)
+				: null;
 
 	const comm = maintenance
 		? maintenance.pool
-		: detail && detail.identity.raw_process && detail.identity.raw_process !== detail.identity.process
-			? detail.identity.raw_process
-			: null;
+		: cause
+			? cause.pool
+			: detail && detail.identity.raw_process && detail.identity.raw_process !== detail.identity.process
+				? detail.identity.raw_process
+				: null;
 
 	return (
 		<>
@@ -255,7 +307,7 @@ export function IdentityPanel() {
 				className={'sw-drawer' + (open ? ' is-open' : '')}
 				data-testid="identity-panel"
 				role="dialog"
-				aria-label={maintenance ? 'Maintenance detail' : 'Process detail'}
+				aria-label={maintenance ? 'Maintenance detail' : cause ? 'Cause detail' : 'Process detail'}
 				aria-hidden={!open}
 				// Focusable as a target for the open, not as a tab stop of its own.
 				tabIndex={-1}
@@ -295,6 +347,8 @@ export function IdentityPanel() {
 				<div className="sw-drawer-body">
 					{!open ? null : maintenance ? (
 						<MaintenanceBody sel={maintenance} hour12={hour12} />
+					) : cause ? (
+						<CauseBody sel={cause} hour12={hour12} />
 					) : failed ? (
 						<p className="sw-detail-prose sw-detail-empty">Could not load this process.</p>
 					) : detail === null ? (

@@ -132,6 +132,7 @@ describe('the consolidated baseline', () => {
 			'idx_wake_attributions_event',
 			'idx_wake_attributions_identity',
 			'idx_wake_attributions_identity_id',
+			'idx_wake_attributions_primary_window',
 			'idx_wake_event_disks_disk',
 			'idx_wake_events_woken',
 		]);

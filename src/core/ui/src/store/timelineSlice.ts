@@ -1,53 +1,28 @@
 import type { StateCreator } from 'zustand';
 import {
 	api,
+	type ActivityItemDTO,
 	type ActivitySession,
 	type Coverage,
 	type DiskState,
 	type MaintenanceSpanDTO,
 	type ScheduledMatchDTO,
+	type WakeActivityDTO,
 	type WakeEvent,
 } from '../api';
-import { WINDOW_SECONDS } from '../lib/powerStates';
 import type {
 	TimelineSegment,
 	TimelineWakeEvent,
 	TimelineProcessEvent,
 	TimelineBar,
+	TimelineCauseEvent,
 	TimelineMaintenanceEvent,
 	ScheduledMatch,
 } from '@spinwatch/shared';
+import { CAUSE_SOURCES } from '@spinwatch/shared';
 import { appendLiveSegment, buildSegments, rawToTimelineState } from '../components/timeline/lib/segments';
 import type { TimeWindow } from '../components/timeline/lib/timeWindow';
 import type { NowMarkerStyle } from '../components/timeline/NowMarker';
-
-export type SparklinePoint = never;
-
-// A process-activity span for the timeline's ProcessActivityTrack (#13/#84): one
-// continuous run of IO from an identity over a pool, sourced from io_sessions.
-export type ProcessEvent = {
-	id: number;
-	pool: string;
-	process: string;
-	containerName: string;
-	startedAt: number;
-	endedAt: number;
-	activeSeconds: number;
-	open: boolean;
-};
-
-function toProcessEvent(s: ActivitySession): ProcessEvent {
-	return {
-		id: s.id,
-		pool: s.pool,
-		process: s.process_name,
-		containerName: s.container_name,
-		startedAt: s.started_at,
-		endedAt: s.ended_at,
-		activeSeconds: s.active_seconds,
-		open: s.open === 1,
-	};
-}
 
 export type TrackConfig = {
 	showSparkline: boolean;
@@ -124,7 +99,6 @@ export function toScheduledMatch(m: ScheduledMatchDTO | null | undefined): Sched
 	return { kind: m.kind, taskId: m.task_id, name: m.name, schedule: m.schedule, firedAt: m.fired_at * 1000 };
 }
 
-// Continuous IO session (#84) → timeline-facing process bar (epoch ms).
 // A maintenance span as a track bar (#210). Seconds → ms, and `open` is derived
 // from a null end exactly as it is for a live IO session, so both kinds of bar
 // answer "is this still running" the same way.
@@ -169,6 +143,59 @@ function toTimelineProcessEvent(s: ActivitySession): TimelineProcessEvent {
 	};
 }
 
+const CONFIDENCES = new Set(['high', 'medium', 'low']);
+
+// A wake no session or span carries. File IO keeps its process, so it opens the
+// process panel like any session; anything else is a cause with no process.
+function toTimelineWakeBar(w: WakeActivityDTO): TimelineProcessEvent | TimelineCauseEvent {
+	const base = {
+		id: w.id,
+		pool: w.pool,
+		startedAt: w.first_event_at * 1000,
+		endedAt: w.last_event_at * 1000,
+		open: false,
+		wokeDisk: true,
+		scheduled: toScheduledMatch(w.scheduled),
+	};
+	if ((CAUSE_SOURCES as readonly string[]).includes(w.source)) {
+		return {
+			...base,
+			kind: 'cause',
+			source: w.source as TimelineCauseEvent['source'],
+			name: w.process_name,
+			detail: w.detail,
+			confidence: CONFIDENCES.has(w.confidence) ? (w.confidence as TimelineCauseEvent['confidence']) : 'unknown',
+		};
+	}
+	return {
+		...base,
+		process: w.process_name,
+		rawProcess: w.raw_process_name && w.raw_process_name !== w.process_name ? w.raw_process_name : null,
+		knownCause: w.known_cause,
+		identityId: w.identity_id,
+		containerName: w.container_name || null,
+		containerImage: w.container_image || null,
+		composeProject: w.compose_project || null,
+		composeService: w.compose_service || null,
+		dataset: w.dataset,
+		activeSeconds: w.last_event_at - w.first_event_at,
+		readCount: w.read_count,
+		writeCount: w.write_count,
+		fromWake: true,
+	};
+}
+
+function toTimelineBar(item: ActivityItemDTO): TimelineBar {
+	switch (item.type) {
+		case 'maintenance':
+			return toTimelineMaintenanceEvent(item);
+		case 'wake':
+			return toTimelineWakeBar(item);
+		default:
+			return toTimelineProcessEvent(item);
+	}
+}
+
 // The drives one timeline load covers. `key` is the history key — the drive's
 // serial, or its device path for drives the probe couldn't read a serial from.
 // `pool` is null for a drive that is not in a ZFS pool. That is not the same as
@@ -182,10 +209,7 @@ export type TimelineDriveRef = { id: number; key: string; pool: string | null; a
 
 export type TimelineSlice = {
 	tracks: TrackConfig;
-	sparklinePoints: SparklinePoint[];
-	processEvents: ProcessEvent[];
 	setTrackConfig: (config: Partial<TrackConfig>) => void;
-	loadHistory: () => Promise<void>;
 	// #13 — group view state + per-drive history
 	views: Record<string, ViewState>;
 	setView: (group: string, patch: Partial<ViewState>) => void;
@@ -195,10 +219,8 @@ export type TimelineSlice = {
 	 */
 	advanceFollow: (group: string, at: number) => void;
 	history: Record<string, { segments: TimelineSegment[]; wakeEvents: TimelineWakeEvent[] }>;
-	// Bars for the process track, per pool: continuous IO sessions and ZFS
-	// maintenance spans merged at fetch time (#210). Merged here, not in the
-	// selector — a selector that built the union per call would mint a new array
-	// every render and loop forever.
+	// Bars for the activity lane, per pool, as /activity serves them: sessions,
+	// maintenance spans and every wake cause neither carries.
 	activityByPool: Record<string, TimelineBar[]>;
 	/**
 	 * The instant the timeline data currently in the store describes. Panels render
@@ -236,23 +258,12 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 
 	return {
 		tracks: loadTracksFromStorage(),
-		sparklinePoints: [],
-		processEvents: [],
 		setTrackConfig: config => {
 			set(state => {
 				const merged: TrackConfig = { ...state.tracks, ...config };
 				localStorage.setItem('spinwatch:tracks', JSON.stringify(merged));
 				return { tracks: merged };
 			});
-		},
-		loadHistory: async () => {
-			const now = Math.floor(Date.now() / 1000);
-			try {
-				const sessions = await api.getActivity({ from: now - WINDOW_SECONDS, to: now });
-				set({ processEvents: sessions.map(toProcessEvent) });
-			} catch {
-				// Feature off, or API unreachable — leave the track empty rather than error.
-			}
 		},
 
 		views: {},
@@ -287,19 +298,17 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 			const from = Math.floor(window.start / 1000);
 			const to = Math.ceil(window.end / 1000);
 			// Coverage is global and activity is per pool — fetching either once per
-			// drive (as the per-drive fan-out did) is the same answer N times over.
+			// drive would be the same answer N times over.
 			// Pool-less drives contribute no pool here (see TimelineDriveRef).
 			const pools = [...new Set(drives.map(d => d.pool).filter((p): p is string => p !== null))];
 
 			let coverage: Coverage[];
-			let activity: ActivitySession[][];
-			let maintenance: MaintenanceSpanDTO[][];
+			let activity: ActivityItemDTO[][];
 			let perDrive: { states: DiskState[]; events: WakeEvent[] }[];
 			try {
-				[coverage, activity, maintenance, perDrive] = await Promise.all([
+				[coverage, activity, perDrive] = await Promise.all([
 					api.getCoverage({ from, to }, signal),
 					Promise.all(pools.map(p => api.getActivity({ pool: p, from, to }, signal))),
-					Promise.all(pools.map(p => api.getMaintenance({ pool: p, from, to }, signal))),
 					Promise.all(
 						drives.map(async d => {
 							const [states, events] = await Promise.all([
@@ -331,10 +340,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 			});
 			const activityByPool: TimelineSlice['activityByPool'] = {};
 			pools.forEach((p, i) => {
-				activityByPool[p] = [
-					...(maintenance[i] ?? []).map(toTimelineMaintenanceEvent),
-					...(activity[i] ?? []).map(toTimelineProcessEvent),
-				];
+				activityByPool[p] = (activity[i] ?? []).map(toTimelineBar);
 			});
 
 			// One commit for the whole page: every panel's bars and the now-marker move

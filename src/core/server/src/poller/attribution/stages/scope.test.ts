@@ -7,7 +7,7 @@ const WAKE = new Date(WAKE_UNIX * 1000);
 
 // mountpoint → dataset, as the probe reports it.
 const MOUNTS = {
-	'/mnt/tank/media': 'tank/media',
+	'/mnt/tank/shared': 'tank/shared',
 	'/var/log': 'freenas-boot/ROOT/25.10.6/var/log',
 	'/mnt/pool2/apps': 'pool2/apps',
 };
@@ -25,7 +25,7 @@ function ev(path: string, process: string, atOffset: number): ProbeEvent {
 describe('pool scoping', () => {
 	test('an event on another pool is not a cause of this pool’s wake', () => {
 		const attrs = buildAttributions(
-			[ev('/var/log/spinwatch.log', 'bun', -25), ev('/mnt/tank/media/f.mkv', 'smbd', -3)],
+			[ev('/var/log/spinwatch.log', 'bun', -25), ev('/mnt/tank/shared/f.dat', 'smbd', -3)],
 			WAKE,
 			30,
 			'tank',
@@ -33,7 +33,7 @@ describe('pool scoping', () => {
 		);
 
 		expect(attrs.map(a => a.process_name)).toEqual(['smbd']);
-		expect(attrs[0]!.dataset).toBe('tank/media');
+		expect(attrs[0]!.dataset).toBe('tank/shared');
 		expect(attrs[0]!.is_primary).toBe(true);
 	});
 
@@ -66,7 +66,7 @@ describe('pool scoping', () => {
 	// wearing whichever dataset arrived first.
 	test('one identity touching two pools keeps only the events on this pool', () => {
 		const attrs = buildAttributions(
-			[ev('/var/log/spinwatch.log', 'bun', -20), ev('/mnt/tank/media/db', 'bun', -2)],
+			[ev('/var/log/spinwatch.log', 'bun', -20), ev('/mnt/tank/shared/db', 'bun', -2)],
 			WAKE,
 			30,
 			'tank',
@@ -74,7 +74,7 @@ describe('pool scoping', () => {
 		);
 
 		expect(attrs).toHaveLength(1);
-		expect(attrs[0]!.dataset).toBe('tank/media');
+		expect(attrs[0]!.dataset).toBe('tank/shared');
 		expect(attrs[0]!.first_event_at).toBe(WAKE_UNIX - 2);
 		expect(attrs[0]!.write_count).toBe(1);
 	});

@@ -63,6 +63,8 @@ export interface TimelineProcessEvent {
 	 */
 	wokeDisk?: boolean;
 	scheduled?: ScheduledMatch | null;
+	/** Drawn from the wake's attribution, as no session carried it — `id` is then an attribution id. */
+	fromWake?: boolean;
 }
 
 // What every bar on the process track has in common, whatever produced it.
@@ -87,13 +89,33 @@ export interface TimelineMaintenanceEvent extends TimelineBarBase {
 	operation: string; // scrub | resilver | rebuild | trim | initialize | expand
 }
 
-// A bar on the process track, from either source. Discriminated on `kind`;
-// TimelineProcessEvent is treated as the default so existing data needs no
-// migration and no `kind` field on the wire.
-export type TimelineBar = TimelineProcessEvent | TimelineMaintenanceEvent;
+// Wake causes with no process behind them, as `wake_attributions.source` names them.
+export const CAUSE_SOURCES = ['zfs', 'txg', 'journal'] as const;
+export type CauseSource = (typeof CAUSE_SOURCES)[number];
+
+// A wake cause with no process behind it (a txg flush, a journal line, ZFS work
+// a probe saw no span for), drawn from the wake's primary attribution.
+export interface TimelineCauseEvent extends TimelineBarBase {
+	kind: 'cause';
+	source: CauseSource;
+	name: string; // as recorded, e.g. "ZFS txg sync"; with `source`, the cause page's key
+	detail: string | null;
+	confidence: 'high' | 'medium' | 'low' | 'unknown';
+}
+
+// A bar on the activity lane. Discriminated on `kind`; a process bar carries none.
+export type TimelineBar = TimelineProcessEvent | TimelineMaintenanceEvent | TimelineCauseEvent;
 
 export function isMaintenanceBar(bar: TimelineBar): bar is TimelineMaintenanceEvent {
 	return (bar as TimelineMaintenanceEvent).kind === 'maintenance';
+}
+
+export function isCauseBar(bar: TimelineBar): bar is TimelineCauseEvent {
+	return (bar as TimelineCauseEvent).kind === 'cause';
+}
+
+export function isProcessBar(bar: TimelineBar): bar is TimelineProcessEvent {
+	return !isMaintenanceBar(bar) && !isCauseBar(bar);
 }
 
 // Human label for a maintenance operation. Falls back to the raw string so an

@@ -78,6 +78,16 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 4,
+		name: 'primary attributions by window (#169)',
+		up(db) {
+			db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_wake_attributions_primary_window
+          ON wake_attributions(pool, last_event_at) WHERE is_primary = 1;
+      `);
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

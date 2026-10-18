@@ -1,6 +1,23 @@
 import { describe, test, expect } from 'vitest';
-import type { TimelineProcessEvent } from '@spinwatch/shared';
-import { identityFromDatum, sessionFromDatum } from './processSelection';
+import type { TimelineCauseEvent, TimelineProcessEvent } from '@spinwatch/shared';
+import { causeFromDatum, identityFromDatum, sessionFromDatum } from './processSelection';
+
+function txg(id: number, at: number, over: Partial<TimelineCauseEvent> = {}): TimelineCauseEvent {
+	return {
+		kind: 'cause',
+		id,
+		pool: 'tank',
+		source: 'txg',
+		name: 'ZFS txg sync',
+		detail: `txg ${id}`,
+		confidence: 'high',
+		startedAt: at,
+		endedAt: at,
+		open: false,
+		wokeDisk: true,
+		...over,
+	};
+}
 
 function ev(id: number, identityId: number | null): TimelineProcessEvent {
 	return {
@@ -101,7 +118,9 @@ describe('sessionFromDatum', () => {
 		expect(sessionFromDatum([run(1, { dataset: 'tank/apps' }), run(2, { dataset: 'tank/apps' })])?.dataset).toBe(
 			'tank/apps',
 		);
-		expect(sessionFromDatum([run(1, { dataset: 'tank/apps' }), run(2, { dataset: 'tank/media' })])?.dataset).toBeNull();
+		expect(
+			sessionFromDatum([run(1, { dataset: 'tank/apps' }), run(2, { dataset: 'tank/shared' })])?.dataset,
+		).toBeNull();
 	});
 
 	test('resolves to null wherever the identity does', () => {
@@ -109,5 +128,36 @@ describe('sessionFromDatum', () => {
 		expect(sessionFromDatum(ev(1, null))).toBeNull();
 		expect(sessionFromDatum([ev(1, 7), ev(2, 8)])).toBeNull();
 		expect(sessionFromDatum([])).toBeNull();
+	});
+});
+
+describe('causeFromDatum', () => {
+	test('takes the cause off a single bar', () => {
+		expect(causeFromDatum(txg(1, 50))).toMatchObject({
+			source: 'txg',
+			name: 'ZFS txg sync',
+			count: 1,
+			detail: 'txg 1',
+			confidence: 'high',
+		});
+	});
+
+	test('a cluster of one cause opens it, spanning every bar', () => {
+		expect(causeFromDatum([txg(1, 50), txg(2, 80)])).toMatchObject({
+			count: 2,
+			startedAt: 50,
+			endedAt: 80,
+			detail: null,
+		});
+	});
+
+	test('a cluster mixing causes, or a cause and a process, opens nothing', () => {
+		expect(causeFromDatum([txg(1, 50), txg(2, 80, { source: 'journal', name: 'smartd' })])).toBeNull();
+		expect(causeFromDatum([txg(1, 50), ev(2, 42)])).toBeNull();
+	});
+
+	test('is null for a process, which has no cause to open', () => {
+		expect(causeFromDatum(ev(1, 42))).toBeNull();
+		expect(identityFromDatum(txg(1, 50))).toBeNull();
 	});
 });
