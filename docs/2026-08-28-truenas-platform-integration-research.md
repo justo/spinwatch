@@ -444,8 +444,8 @@ record carries `timestamp`, `address`, `username`, `session`, `event`,
 For `services: ['SMB']`, `CREATE` events carry `file.path` and `file.name`
 alongside the client IP and username ([schema/smb.py#L121-135][mw-auditsmb],
 [schema/common.py#L111-118][mw-auditfile]). That turns "smbd read
-`/mnt/tank/shared/foo.mkv`" into "**the client at 192.0.2.50, as user `alice`,
-opened `/mnt/tank/shared/foo.mkv`**" — issue #183, answered exactly.
+`/mnt/tank/shared/foo.dat`" into "**the client at 192.0.2.50, as user `alice`,
+opened `/mnt/tank/shared/foo.dat`**" — issue #183, answered exactly.
 
 For `services: ['MIDDLEWARE']`, it is a log of every API call with its caller —
 attribution for `middlewared`'s own wakes, which today get the generic "this is

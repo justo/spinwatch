@@ -64,7 +64,7 @@ describe('precedence', () => {
 	});
 
 	test('the broad program still wins when the narrow one does not apply', () => {
-		const input = toMatchInput({ process: 'smbd', path: '/mnt/tank/file.mkv', op: 'read' });
+		const input = toMatchInput({ process: 'smbd', path: '/mnt/tank/file.dat', op: 'read' });
 		expect(matchWith(buildIndex([generic, specific]), input)?.programId).toBe('generic');
 	});
 
@@ -211,7 +211,7 @@ describe('memoisation', () => {
 		const eventIndex = buildIndex([program({ id: 'p', signatures: [{ process: 'a', path: /\.DS_Store$/ }] })]);
 		const m = new Matcher(eventIndex);
 		expect(m.match(toMatchInput({ process: 'a', path: '/mnt/tank/x/.DS_Store' }))?.programId).toBe('p');
-		expect(m.match(toMatchInput({ process: 'a', path: '/mnt/tank/file.mkv' }))).toBeNull();
+		expect(m.match(toMatchInput({ process: 'a', path: '/mnt/tank/file.dat' }))).toBeNull();
 		expect(m.size()).toBe(0);
 	});
 

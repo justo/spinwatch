@@ -173,7 +173,7 @@ paths:
                   pid: 4821
                   container_id: a3f2b1c
                   container_name: jellyfin
-                  path: /mnt/tank/shared/projects/file.mkv
+                  path: /mnt/tank/shared/projects/file.dat
                   op: read
                   at: "2024-05-05T03:14:02.123Z"
         "400":
@@ -877,7 +877,7 @@ components:
         path:
           type: string
           description: Absolute path of the file that was accessed.
-          example: /mnt/tank/shared/projects/file.mkv
+          example: /mnt/tank/shared/projects/file.dat
         op:
           type: string
           enum: [read, write]
