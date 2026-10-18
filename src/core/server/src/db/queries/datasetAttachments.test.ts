@@ -20,20 +20,20 @@ function smb(names: string[]): AttachmentSnapshot['attachments'][number] {
 // a different answer from a sweep that never reached the dataset at all.
 function snapshot(attachments: AttachmentSnapshot['attachments']): AttachmentSweep {
 	return {
-		snapshots: attachments.length === 0 ? [] : [{ dataset: 'pool2/foobar', path: '/mnt/pool2/foobar', attachments }],
-		swept: ['pool2/foobar'],
+		snapshots: attachments.length === 0 ? [] : [{ dataset: 'pool2/shared', path: '/mnt/pool2/shared', attachments }],
+		swept: ['pool2/shared'],
 	};
 }
 
 describe('reconcileDatasetAttachments', () => {
 	test('inserts on first sight and touches rather than duplicates on the next sweep', () => {
 		const db = openMemoryDb();
-		reconcileDatasetAttachments(db, snapshot([smb(['Public'])]), T0);
-		reconcileDatasetAttachments(db, snapshot([smb(['Public'])]), T0 + 600);
+		reconcileDatasetAttachments(db, snapshot([smb(['Shared'])]), T0);
+		reconcileDatasetAttachments(db, snapshot([smb(['Shared'])]), T0 + 600);
 
-		const rows = getDatasetAttachments(db, ['pool2/foobar']);
+		const rows = getDatasetAttachments(db, ['pool2/shared']);
 		expect(rows).toHaveLength(1);
-		expect(rows[0]!.names).toEqual(['Public']);
+		expect(rows[0]!.names).toEqual(['Shared']);
 		expect(rows[0]!.first_seen_at).toBe(T0);
 		expect(rows[0]!.last_seen_at).toBe(T0 + 600);
 		expect(rows[0]!.retired_at).toBeNull();
@@ -41,24 +41,24 @@ describe('reconcileDatasetAttachments', () => {
 
 	test('a rename retires the old row and opens a new one', () => {
 		const db = openMemoryDb();
-		reconcileDatasetAttachments(db, snapshot([smb(['Public'])]), T0);
-		reconcileDatasetAttachments(db, snapshot([smb(['Archive'])]), T0 + 600);
+		reconcileDatasetAttachments(db, snapshot([smb(['Shared'])]), T0);
+		reconcileDatasetAttachments(db, snapshot([smb(['Projects'])]), T0 + 600);
 
-		const rows = getDatasetAttachments(db, ['pool2/foobar']);
+		const rows = getDatasetAttachments(db, ['pool2/shared']);
 		expect(rows).toHaveLength(2);
 		// Current first.
-		expect(rows[0]!.names).toEqual(['Archive']);
+		expect(rows[0]!.names).toEqual(['Projects']);
 		expect(rows[0]!.retired_at).toBeNull();
-		expect(rows[1]!.names).toEqual(['Public']);
+		expect(rows[1]!.names).toEqual(['Shared']);
 		expect(rows[1]!.retired_at).toBe(T0 + 600);
 	});
 
 	test('a deleted attachment is retired, not dropped', () => {
 		const db = openMemoryDb();
-		reconcileDatasetAttachments(db, snapshot([smb(['Public'])]), T0);
+		reconcileDatasetAttachments(db, snapshot([smb(['Shared'])]), T0);
 		reconcileDatasetAttachments(db, snapshot([]), T0 + 600);
 
-		const rows = getDatasetAttachments(db, ['pool2/foobar']);
+		const rows = getDatasetAttachments(db, ['pool2/shared']);
 		expect(rows).toHaveLength(1);
 		expect(rows[0]!.retired_at).toBe(T0 + 600);
 	});
@@ -66,11 +66,11 @@ describe('reconcileDatasetAttachments', () => {
 	// Resurrecting the closed row would erase the gap it was absent for.
 	test('an attachment returning opens a fresh row beside the retired one', () => {
 		const db = openMemoryDb();
-		reconcileDatasetAttachments(db, snapshot([smb(['Public'])]), T0);
+		reconcileDatasetAttachments(db, snapshot([smb(['Shared'])]), T0);
 		reconcileDatasetAttachments(db, snapshot([]), T0 + 600);
-		reconcileDatasetAttachments(db, snapshot([smb(['Public'])]), T0 + 1200);
+		reconcileDatasetAttachments(db, snapshot([smb(['Shared'])]), T0 + 1200);
 
-		const rows = getDatasetAttachments(db, ['pool2/foobar']);
+		const rows = getDatasetAttachments(db, ['pool2/shared']);
 		expect(rows).toHaveLength(2);
 		expect(rows[0]!.retired_at).toBeNull();
 		expect(rows[0]!.first_seen_at).toBe(T0 + 1200);
@@ -79,24 +79,24 @@ describe('reconcileDatasetAttachments', () => {
 
 	test('name order does not fork a row', () => {
 		const db = openMemoryDb();
-		reconcileDatasetAttachments(db, snapshot([smb(['Public', 'Backups'])]), T0);
-		reconcileDatasetAttachments(db, snapshot([smb(['Backups', 'Public'])]), T0 + 600);
-		expect(getDatasetAttachments(db, ['pool2/foobar'])).toHaveLength(1);
+		reconcileDatasetAttachments(db, snapshot([smb(['Shared', 'Backups'])]), T0);
+		reconcileDatasetAttachments(db, snapshot([smb(['Backups', 'Shared'])]), T0 + 600);
+		expect(getDatasetAttachments(db, ['pool2/shared'])).toHaveLength(1);
 	});
 
 	test('two delegates on one dataset are two rows', () => {
 		const db = openMemoryDb();
 		reconcileDatasetAttachments(
 			db,
-			snapshot([smb(['Public']), { type: 'Cloud Sync Task', service: 'cloudsync', names: ['Offsite nightly'] }]),
+			snapshot([smb(['Shared']), { type: 'Cloud Sync Task', service: 'cloudsync', names: ['Offsite nightly'] }]),
 			T0,
 		);
-		expect(getDatasetAttachments(db, ['pool2/foobar'])).toHaveLength(2);
+		expect(getDatasetAttachments(db, ['pool2/shared'])).toHaveLength(2);
 	});
 
 	test('a dataset nobody asked about returns nothing', () => {
 		const db = openMemoryDb();
-		reconcileDatasetAttachments(db, snapshot([smb(['Public'])]), T0);
+		reconcileDatasetAttachments(db, snapshot([smb(['Shared'])]), T0);
 		expect(getDatasetAttachments(db, ['pool2/other'])).toEqual([]);
 		expect(getDatasetAttachments(db, [])).toEqual([]);
 	});
@@ -106,26 +106,26 @@ describe('reconcileDatasetAttachments', () => {
 	// would read an export as "the operator deleted every share on this pool".
 	test('a dataset the sweep never reached keeps its rows', () => {
 		const db = openMemoryDb();
-		reconcileDatasetAttachments(db, snapshot([smb(['Public'])]), T0);
+		reconcileDatasetAttachments(db, snapshot([smb(['Shared'])]), T0);
 		reconcileDatasetAttachments(db, { snapshots: [], swept: ['pool2/other'] }, T0 + 600);
 
-		expect(getDatasetAttachments(db, ['pool2/foobar'])[0]!.retired_at).toBeNull();
+		expect(getDatasetAttachments(db, ['pool2/shared'])[0]!.retired_at).toBeNull();
 	});
 
 	test('a sweep that covered the dataset and found nothing still retires', () => {
 		const db = openMemoryDb();
-		reconcileDatasetAttachments(db, snapshot([smb(['Public'])]), T0);
-		reconcileDatasetAttachments(db, { snapshots: [], swept: ['pool2/foobar'] }, T0 + 600);
+		reconcileDatasetAttachments(db, snapshot([smb(['Shared'])]), T0);
+		reconcileDatasetAttachments(db, { snapshots: [], swept: ['pool2/shared'] }, T0 + 600);
 
-		expect(getDatasetAttachments(db, ['pool2/foobar'])[0]!.retired_at).toBe(T0 + 600);
+		expect(getDatasetAttachments(db, ['pool2/shared'])[0]!.retired_at).toBe(T0 + 600);
 	});
 
 	test('retireAll closes every open row and keeps the history', () => {
 		const db = openMemoryDb();
-		reconcileDatasetAttachments(db, snapshot([smb(['Public'])]), T0);
+		reconcileDatasetAttachments(db, snapshot([smb(['Shared'])]), T0);
 		retireAllDatasetAttachments(db, T0 + 60);
 
-		const rows = getDatasetAttachments(db, ['pool2/foobar']);
+		const rows = getDatasetAttachments(db, ['pool2/shared']);
 		expect(rows).toHaveLength(1);
 		expect(rows[0]!.retired_at).toBe(T0 + 60);
 	});
@@ -137,22 +137,22 @@ describe('readSweep', () => {
 			readSweep({
 				datasets: [
 					{
-						dataset: 'pool2/foobar',
-						path: '/mnt/pool2/foobar',
-						attachments: [{ type: 'SMB Share', names: ['Public'] }],
+						dataset: 'pool2/shared',
+						path: '/mnt/pool2/shared',
+						attachments: [{ type: 'SMB Share', names: ['Shared'] }],
 					},
 				],
-				swept: ['pool2/foobar', 'pool2/backups'],
+				swept: ['pool2/shared', 'pool2/backups'],
 			}),
 		).toEqual({
 			snapshots: [
 				{
-					dataset: 'pool2/foobar',
-					path: '/mnt/pool2/foobar',
-					attachments: [{ type: 'SMB Share', service: '', names: ['Public'] }],
+					dataset: 'pool2/shared',
+					path: '/mnt/pool2/shared',
+					attachments: [{ type: 'SMB Share', service: '', names: ['Shared'] }],
 				},
 			],
-			swept: ['pool2/foobar', 'pool2/backups'],
+			swept: ['pool2/shared', 'pool2/backups'],
 		});
 	});
 

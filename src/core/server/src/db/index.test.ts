@@ -266,7 +266,7 @@ describe('io_sessions helpers (#84)', () => {
 			container_id: '',
 			container_name: '',
 			pool: 'tank',
-			dataset: 'tank/foobar',
+			dataset: 'tank/shared',
 			read_count: 1,
 			write_count: 0,
 			sample_count: 1,

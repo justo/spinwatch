@@ -18,14 +18,14 @@ func TestDiffPaths(t *testing.T) {
 		{name: "unchanged", previous: []string{"/mnt/tank"}, current: []string{"/mnt/tank"}},
 		{
 			name:    "dataset mounted",
-			current: []string{"/mnt/tank", "/mnt/tank/foobar"},
-			added:   []string{"/mnt/tank", "/mnt/tank/foobar"},
+			current: []string{"/mnt/tank", "/mnt/tank/shared"},
+			added:   []string{"/mnt/tank", "/mnt/tank/shared"},
 		},
 		{
 			name:     "dataset unmounted",
-			previous: []string{"/mnt/tank", "/mnt/tank/foobar"},
+			previous: []string{"/mnt/tank", "/mnt/tank/shared"},
 			current:  []string{"/mnt/tank"},
-			removed:  []string{"/mnt/tank/foobar"},
+			removed:  []string{"/mnt/tank/shared"},
 		},
 		{
 			name:     "pool swapped",
@@ -54,20 +54,20 @@ func runnerWithRediscover(rediscover func() map[string]string, table map[string]
 }
 
 func TestSyncMountTableInstallsNewTable(t *testing.T) {
-	discovered := map[string]string{"/mnt/tank": "tank", "/mnt/tank/foobar": "tank/foobar"}
+	discovered := map[string]string{"/mnt/tank": "tank", "/mnt/tank/shared": "tank/shared"}
 	r := runnerWithRediscover(
 		func() map[string]string { return discovered },
 		map[string]string{"/mnt/tank": "tank", "/mnt/tank/old": "tank/old"},
 	)
 
 	added, removed := r.syncMountTable()
-	if !reflect.DeepEqual(added, []string{"/mnt/tank/foobar"}) {
-		t.Errorf("added = %v, want [/mnt/tank/foobar]", added)
+	if !reflect.DeepEqual(added, []string{"/mnt/tank/shared"}) {
+		t.Errorf("added = %v, want [/mnt/tank/shared]", added)
 	}
 	if !reflect.DeepEqual(removed, []string{"/mnt/tank/old"}) {
 		t.Errorf("removed = %v, want [/mnt/tank/old]", removed)
 	}
-	if mt := r.MountTable(); mt["/mnt/tank/foobar"] != "tank/foobar" || len(mt) != 2 {
+	if mt := r.MountTable(); mt["/mnt/tank/shared"] != "tank/shared" || len(mt) != 2 {
 		t.Errorf("MountTable() = %v, want the rediscovered table", mt)
 	}
 }

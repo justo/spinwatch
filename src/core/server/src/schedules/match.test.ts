@@ -66,12 +66,12 @@ describe('ScheduleMatcher', () => {
 		const cloud = task({
 			kind: 'cloudsync',
 			name: 'Offsite nightly',
-			datasets: ['tank/foobar'],
+			datasets: ['tank/shared'],
 			thresholdDays: null,
 			schedule: { minute: '30', hour: '02', dom: '*', month: '*', dow: '*' },
 		});
 		const at = Date.parse('2026-10-04T09:30:20Z') / 1000; // 02:30 PDT
-		const base = { startedAt: at, source: 'file', operation: undefined, dataset: 'tank/foobar/photos' };
+		const base = { startedAt: at, source: 'file', operation: undefined, dataset: 'tank/shared/photos' };
 		const m = new ScheduleMatcher([cloud]).match(activity({ ...base, process: 'rclone' }));
 		expect(m?.name).toBe('Offsite nightly');
 		expect(m?.schedule).toBe('daily 02:30');
@@ -105,7 +105,7 @@ describe('ScheduleMatcher', () => {
 			pool: '',
 			datasets: [],
 			thresholdDays: null,
-			command: 'cd /tmp && FOO=1 python3 /root/backup.py --dest stuff; rsync -a /mnt/tank/foobar /mnt/tank/backup',
+			command: 'cd /tmp && FOO=1 python3 /root/backup.py --dest archive; rsync -a /mnt/tank/shared /mnt/tank/backup',
 			schedule: { minute: '*', hour: '*', dom: '*', month: '*', dow: '*' },
 		});
 		const m = (process: string, pool = 'tank') =>
@@ -113,7 +113,7 @@ describe('ScheduleMatcher', () => {
 		expect(m('python3')).not.toBeNull();
 		expect(m('backup.py')).not.toBeNull();
 		expect(m('rsync')).not.toBeNull();
-		expect(m('stuff')).toBeNull();
+		expect(m('archive')).toBeNull();
 		expect(m('backup')).toBeNull();
 	});
 
