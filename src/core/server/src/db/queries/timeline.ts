@@ -29,18 +29,25 @@ export function getSessions(db: Database, from: number, to: number): SessionRow[
 // happened to be writing; `is_primary` is the one selectPrimary judged the cause,
 // and is what the events view reports as the waker — so orange means the same
 // thing in both places.
+export const sessionCarries = (a: string, s: string) => `
+      ${a}.is_primary = 1
+      AND ${a}.process_name = ${s}.process_name
+      AND ${a}.pool = ${s}.pool
+      AND COALESCE(${a}.container_id, '') = ${s}.container_id
+      AND ${a}.last_event_at >= ${s}.started_at
+      AND ${a}.first_event_at <= ${s}.ended_at`;
+
+// The maintenance twin; see MAINTENANCE_WOKE_SQL.
+export const spanCarries = (a: string, m: string) => `
+      ${a}.is_primary = 1
+      AND ${a}.source = 'zfs'
+      AND ${a}.pool = ${m}.pool
+      AND ${a}.process_name = 'ZFS ' || ${m}.kind
+      AND ${a}.last_event_at >= ${m}.started_at
+      AND ${a}.first_event_at <= COALESCE(${m}.ended_at, unixepoch())`;
+
 export const WOKE_DISK_SQL = `
-  EXISTS (
-    SELECT 1
-    FROM wake_attributions a
-    JOIN wake_events w ON w.id = a.wake_event_id
-    WHERE a.is_primary = 1
-      AND a.process_name = s.process_name
-      AND a.pool = s.pool
-      AND COALESCE(a.container_id, '') = s.container_id
-      AND a.last_event_at >= s.started_at
-      AND a.first_event_at <= s.ended_at
-  ) AS woke_disk`;
+  EXISTS (SELECT 1 FROM wake_attributions a WHERE ${sessionCarries('a', 's')}) AS woke_disk`;
 
 // queryIoSessions returns IO activity sessions whose [started_at, ended_at]
 // interval overlaps [from, to], optionally restricted to one pool, oldest-first.
@@ -67,6 +74,60 @@ export function queryIoSessions(
 	}
 	q += ' ORDER BY s.started_at ASC';
 	return db.prepare(q).all(...params) as IoSessionRow[];
+}
+
+// A primary wake attribution that no session or span already carries as its
+// `woke_disk`, so the timeline draws it as a bar of its own.
+export type WakeOnlyRow = {
+	id: number;
+	source: string;
+	process_name: string;
+	raw_process_name: string | null;
+	identity_id: number | null;
+	container_id: string | null;
+	container_name: string | null;
+	pool: string;
+	dataset: string | null;
+	first_event_at: number;
+	last_event_at: number;
+	read_count: number;
+	write_count: number;
+	confidence: string;
+	detail: string | null;
+	known_cause: string | null;
+	container_image: string | null;
+	compose_project: string | null;
+	compose_service: string | null;
+};
+
+// Excludes what WOKE_DISK_SQL and MAINTENANCE_WOKE_SQL carry, over the rows the
+// client draws (strict edges, as layoutProcessBars), so each wake draws once.
+export function queryWakeOnlyAttributions(
+	db: Database,
+	opts: { pool?: string | null; from: number; to: number },
+): WakeOnlyRow[] {
+	let q = `SELECT a.id, a.source, a.process_name, a.raw_process_name, a.identity_id,
+                    a.container_id, a.container_name, a.pool, a.dataset,
+                    a.first_event_at, a.last_event_at, a.read_count, a.write_count,
+                    a.confidence, a.detail,
+                    i.known_cause, i.container_image, i.compose_project, i.compose_service
+             FROM wake_attributions a
+             LEFT JOIN attribution_identities i ON i.id = a.identity_id
+            WHERE a.is_primary = 1
+              AND a.first_event_at <= $to AND a.last_event_at >= $from
+              AND a.id NOT IN (
+                SELECT c.id FROM io_sessions s JOIN wake_attributions c ON ${sessionCarries('c', 's')}
+                 WHERE s.started_at < $to AND s.ended_at > $from)
+              AND NOT EXISTS (
+                SELECT 1 FROM maintenance_spans m
+                 WHERE m.started_at < $to AND COALESCE(m.ended_at, $to) > $from AND ${spanCarries('a', 'm')})`;
+	const params: Record<string, number | string> = { $from: opts.from, $to: opts.to };
+	if (opts.pool) {
+		q += ' AND a.pool = $pool';
+		params.$pool = opts.pool;
+	}
+	q += ' ORDER BY a.first_event_at ASC';
+	return db.prepare(q).all(params) as WakeOnlyRow[];
 }
 
 // Pool membership intervals overlapping [from, to]. The timeline uses these to

@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useState, type PointerEvent as ReactPo
 import { createPortal } from 'react-dom';
 import {
 	containerIdentityLabel,
+	isCauseBar,
 	isMaintenanceBar,
+	isProcessBar,
 	maintenanceLabel,
 	type TimelineBar,
 	type TimelineProcessEvent,
@@ -20,8 +22,8 @@ import { fmtClock, fmtDur } from '../lib/format';
 import { useTimelineInteractions } from '../hooks/useTimelineInteractions';
 import { useProcessHover } from '../ProcessHoverContext';
 import { useTimeFormat } from '../../../hooks/useTimeFormat';
-import { useStore, selectSelectedIdentityId } from '../../../store';
-import { identityFromDatum } from '../lib/processSelection';
+import { useStore, selectSelectedDetail, selectSelectedIdentityId } from '../../../store';
+import { causeFromDatum, identityFromDatum } from '../lib/processSelection';
 import { ClockIcon } from '../../ui/ClockIcon';
 import type { TrackRenderProps } from './TrackDefinition';
 import { ArrowIcon } from '../../ui/ArrowIcon';
@@ -98,6 +100,8 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 	const { setHovered } = useProcessHover();
 	const { hour12 } = useTimeFormat();
 	const selectedIdentity = useStore(selectSelectedIdentityId);
+	const selectedDetail = useStore(selectSelectedDetail);
+	const selectedCause = selectedDetail?.kind === 'cause' ? selectedDetail : null;
 	const [tip, setTip] = useState<Tip | null>(null);
 
 	const close = useCallback(() => {
@@ -114,7 +118,7 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 			// session — a cluster spans too much time, and maintenance is pool-wide
 			// rather than something one drive did.
 			const only = bar.items.length === 1 ? bar.items[0] : null;
-			setHovered(only && !isMaintenanceBar(only) ? only : null);
+			setHovered(only && isProcessBar(only) ? only : null);
 			// Keep the tooltip on screen — a bar near the right edge (or any bar on a
 			// phone) would otherwise open past the viewport.
 			const maxLeft = document.documentElement.clientWidth - TIP_W - TIP_MARGIN;
@@ -155,16 +159,24 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 				// and it costs nothing over highlighting the single bar clicked.
 				const first = bar.items[0]!;
 				const maint = isMaintenanceBar(first);
-				const label = maint ? maintenanceLabel(first.operation) : null;
-				const barIdentity = maint ? null : identityFromDatum(cluster ? bar.items : bar.items[0]);
-				const selected = selectedIdentity !== null && barIdentity === selectedIdentity;
+				const datum = cluster ? bar.items : bar.items[0];
+				const cause = causeFromDatum(datum);
+				const barIdentity = maint || cause ? null : identityFromDatum(datum);
+				const selected =
+					(selectedIdentity !== null && barIdentity === selectedIdentity) ||
+					(selectedCause !== null &&
+						cause !== null &&
+						cause.source === selectedCause.source &&
+						cause.name === selectedCause.name &&
+						cause.pool === selectedCause.pool);
 				const scheduled = barScheduled(bar);
 				return (
 					<div
 						key={bar.key}
 						data-testid="process-bar"
-						data-process={cluster || maint ? undefined : (first as TimelineProcessEvent).process}
-						data-maintenance={maint ? (first as { operation: string }).operation : undefined}
+						data-process={!cluster && isProcessBar(first) ? first.process : undefined}
+						data-maintenance={maint ? first.operation : undefined}
+						data-cause={cause ? cause.source : undefined}
 						data-cluster={cluster ? bar.items.length : undefined}
 						data-woke={bar.woke ? '' : undefined}
 						data-scheduled={scheduled ? '' : undefined}
@@ -173,17 +185,13 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 						data-open={bar.open ? '' : undefined}
 						title={
 							(scheduled && !cluster ? `Scheduled: ${scheduled.name} (${scheduled.schedule}) · ` : '') +
-							(maint
-								? `ZFS ${label}`
-								: cluster
-									? `${bar.items.length} sessions`
-									: processLabel((first as TimelineProcessEvent).process, (first as TimelineProcessEvent).rawProcess)) +
+							(cluster ? clusterNoun(bar) : barName(first)) +
 							(bar.woke ? ' · woke disk' : '')
 						}
 						onPointerEnter={onEnter(bar)}
 						onPointerLeave={onLeave}
 						onPointerDown={onDown(bar)}
-						onClick={() => emit({ trackId, panelId, datum: cluster ? bar.items : bar.items[0], kind: 'click' })}
+						onClick={() => emit({ trackId, panelId, datum, kind: 'click' })}
 						style={{
 							position: 'absolute',
 							left: bar.x,
@@ -195,9 +203,8 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 							// theme token on `backgroundColor`; the hatch on top is a neutral
 							// SVG that just darkens it, since a data URI cannot read CSS vars.
 							//
-							// Orange marks the run that spun the pool up. It is the same bar,
-							// recoloured — the wake belongs to a process's IO, so it is said
-							// once, on that process's pill, not again as a separate mark.
+							// Orange marks what spun the pool up: the session that did, recoloured,
+							// or — when no session carries the wake — a bar drawn from the wake.
 							// Maintenance is a solid green, distinct from every process colour:
 							// it shares the lane so the "what kept my disk awake" question has
 							// one answer list, but it is not a process and must not read as
@@ -298,6 +305,18 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 	);
 }
 
+function barName(bar: TimelineBar): string {
+	if (isMaintenanceBar(bar)) return `ZFS ${maintenanceLabel(bar.operation)}`;
+	if (isCauseBar(bar)) return bar.name;
+	return processLabel(bar.process, bar.rawProcess);
+}
+
+function clusterNoun(bar: ProcessBar): string {
+	const causes = bar.items.filter(isCauseBar).length;
+	const noun = causes === bar.items.length ? 'wakes' : causes === 0 ? 'sessions' : 'items';
+	return `${bar.items.length} ${noun}`;
+}
+
 // A cluster is scheduled only when every session in it is; one unscheduled run
 // folded in would otherwise be painted as something it was not.
 function barScheduled(bar: ProcessBar) {
@@ -315,7 +334,8 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 	const summary = useMemo(() => (cluster ? summarizeCluster(bar.items) : null), [cluster, bar.items]);
 	const single = cluster ? null : bar.items[0];
 	const singleMaint = single && isMaintenanceBar(single) ? single : null;
-	const singleProc = single && !isMaintenanceBar(single) ? (single as TimelineProcessEvent) : null;
+	const singleCause = single && isCauseBar(single) ? single : null;
+	const singleProc: TimelineProcessEvent | null = single && isProcessBar(single) ? single : null;
 	const scheduled = single?.scheduled ?? null;
 
 	return (
@@ -356,7 +376,7 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 			)}
 			{summary ? (
 				<>
-					<div style={{ color: 'var(--accent)', fontWeight: 600 }}>{summary.count} sessions</div>
+					<div style={{ color: 'var(--accent)', fontWeight: 600 }}>{clusterNoun(bar)}</div>
 					<div style={{ display: 'flex', flexDirection: 'column', gap: 2, color: 'var(--fg-2)' }}>
 						{summary.processes.slice(0, TIP_PROCESS_LIMIT).map(p => (
 							<div key={p.name} style={{ display: 'flex', gap: 8 }}>
@@ -376,7 +396,13 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 				<>
 					<div
 						style={{
-							color: scheduled ? 'var(--tier-scheduled)' : singleMaint ? 'var(--ok)' : 'var(--accent)',
+							color: scheduled
+								? 'var(--tier-scheduled)'
+								: singleMaint
+									? 'var(--ok)'
+									: singleCause
+										? 'var(--tier-wake)'
+										: 'var(--accent)',
 							fontWeight: 600,
 							display: 'flex',
 							alignItems: 'center',
@@ -385,7 +411,7 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 					>
 						{scheduled && <ClockIcon size={10} title="Scheduled task" />}
 						<span>
-							{singleMaint ? `ZFS ${maintenanceLabel(singleMaint.operation)}` : singleProc?.process}
+							{singleMaint || singleCause ? barName((singleMaint ?? singleCause)!) : singleProc?.process}
 							{singleProc?.rawProcess && (
 								<span style={{ color: 'var(--fg-3)', fontWeight: 400 }}> ({singleProc.rawProcess})</span>
 							)}
@@ -395,6 +421,11 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 						<div data-testid="scheduled-task" style={{ color: 'var(--fg-2)' }}>
 							<span style={{ color: 'var(--fg-1)' }}>{scheduled.name}</span>
 							<span style={{ color: 'var(--fg-3)' }}> · {scheduled.schedule}</span>
+						</div>
+					)}
+					{singleCause?.detail && (
+						<div data-testid="cause-detail" style={{ color: 'var(--fg-2)' }}>
+							{singleCause.detail}
 						</div>
 					)}
 					{singleProc && containerIdentityLabel(singleProc) && (

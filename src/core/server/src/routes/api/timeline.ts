@@ -1,9 +1,10 @@
 import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
-import { queryMemberships, getSessions, queryIoSessions } from '../../db/queries/timeline';
+import { queryMemberships, getSessions } from '../../db/queries/timeline';
 import { queryMaintenanceSpans } from '../../poller/maintenance';
 import { withRange, type RangeVars } from '../middleware/range';
-import { annotateMaintenance, annotateSessions } from '../../schedules/annotate';
+import { annotateMaintenance } from '../../schedules/annotate';
+import { queryActivity } from '../../timeline/activity';
 
 // Timeline tracks. All four take the same [from, to] window supplied by
 // withRange, defaulting to the last 24h.
@@ -28,28 +29,20 @@ export function timelineRoutes(db: Database) {
 		return c.json(queryMemberships(db, from, to));
 	});
 
-	// ZFS maintenance spans (#210). Separate from /activity because the two are
-	// separate models — maintenance has no process identity — but the UI merges
-	// them into one lane of bars, since "what kept my disk awake" is one question
-	// whether the answer was a process or the kernel.
-	//
-	// Namespaced under /zfs to stay clear of /maintenance/*, which is database
-	// export/import/reset (#202). Different methods, so nothing collided — but a
-	// GET and a POST family sharing a prefix while meaning unrelated things is a
-	// trap for whoever reads the route table next.
+	// ZFS maintenance spans alone (#210); /activity serves them alongside everything
+	// else. Under /zfs to stay clear of /maintenance/*, which is database export (#202).
 	app.get('/zfs/maintenance', c => {
 		const { from, to } = c.get('range');
 		const pool = c.req.query('pool') ?? null;
 		return c.json(annotateMaintenance(db, queryMaintenanceSpans(db, { pool, from, to })));
 	});
 
-	// Continuous IO attribution sessions (#84): ranged intervals of activity by
-	// one identity (process + container + pool), optionally scoped to a pool.
-	// Empty unless the feature is enabled.
+	// Everything the activity lane draws, discriminated on `type`: IO sessions
+	// (#84), maintenance spans (#210), and every wake cause neither of them carries.
 	app.get('/activity', c => {
 		const { from, to } = c.get('range');
 		const pool = c.req.query('pool') ?? null;
-		return c.json(annotateSessions(db, queryIoSessions(db, { pool, from, to })));
+		return c.json(queryActivity(db, { pool, from, to }));
 	});
 
 	return app;

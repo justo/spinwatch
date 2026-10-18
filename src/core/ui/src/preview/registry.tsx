@@ -308,7 +308,7 @@ const DTP_DENSE_GROUP = 'preview-dense';
 const DENSE_POOL = 'pool3';
 const DENSE_SERIAL = 'PREVIEW-DENSE';
 const DENSE_PROCS = ['smbd', 'nfsd', 'postgres', 'restic', 'syncthing', 'plexmediaserver', 'zfs-recv', 'rsync'];
-const DENSE_CONTAINERS = [null, 'db', 'media', 'backup', 'cloud'];
+const DENSE_CONTAINERS = [null, 'db', 'proxy', 'backup', 'cloud'];
 
 // Deterministic pseudo-random so the fixture (and its visual baseline) is stable.
 function lcg(seed: number): () => number {

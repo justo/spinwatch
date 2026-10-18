@@ -205,7 +205,7 @@ lxc paths remain unseen.
 midclt call auth.me
 midclt call api_key.query
 midclt call systemdataset.config
-midclt call pool.dataset.attachments '"tank/foobar"'        # a dataset NAME, not its mountpoint
+midclt call pool.dataset.attachments '"tank/shared"'        # a dataset NAME, not its mountpoint
 midclt call core.get_methods | head -c 2000
 ```
 

@@ -157,7 +157,7 @@ paths:
             items:
               type: string
           example:
-            - /mnt/tank/media
+            - /mnt/tank/shared
             - /mnt/tank/data
       responses:
         "200":
@@ -173,7 +173,7 @@ paths:
                   pid: 4821
                   container_id: a3f2b1c
                   container_name: jellyfin
-                  path: /mnt/tank/media/movies/film.mkv
+                  path: /mnt/tank/shared/projects/file.dat
                   op: read
                   at: "2024-05-05T03:14:02.123Z"
         "400":
@@ -245,7 +245,7 @@ paths:
             items:
               type: string
           example:
-            - /mnt/tank/media
+            - /mnt/tank/shared
       responses:
         "200":
           description: Events since the cursor plus the next cursor
@@ -524,7 +524,7 @@ paths:
                   $ref: "#/components/schemas/SMBSession"
               example:
                 - session_id: "3819052890"
-                  username: media
+                  username: guest
                   machine: listening-post
                   addresses: ["ipv4:192.0.2.11:49702"]
         "401":
@@ -877,7 +877,7 @@ components:
         path:
           type: string
           description: Absolute path of the file that was accessed.
-          example: /mnt/tank/media/movies/film.mkv
+          example: /mnt/tank/shared/projects/file.dat
         op:
           type: string
           enum: [read, write]
@@ -1075,7 +1075,7 @@ components:
         username:
           type: string
           description: The connecting user, omitted when Samba reports none.
-          example: media
+          example: guest
         machine:
           type: string
           description: Client machine name, falling back to the session hostname.
@@ -1141,7 +1141,7 @@ components:
           description: Live mountpoint → ZFS dataset table; web maps event paths to datasets.
           example:
             /mnt/tank: tank
-            /mnt/tank/media: tank/media
+            /mnt/tank/shared: tank/shared
         monitored_devices:
           type: array
           items:

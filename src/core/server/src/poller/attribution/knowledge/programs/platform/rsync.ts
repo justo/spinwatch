@@ -48,7 +48,7 @@ export const rsync: Program = {
 		match: [
 			{
 				process: 'rsync',
-				commandLine: 'rsync -a -zz --delete-delay /mnt/pool2/media rsync://user@backup.example/media',
+				commandLine: 'rsync -a -zz --delete-delay /mnt/pool2/shared rsync://user@backup.example/shared',
 			},
 			{ process: 'rsync', commandLine: 'rsync -az /var/db/system/ /var/run/middleware/system.new' },
 			{ process: 'rsync', parentProcess: 'rsync' },

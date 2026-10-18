@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { spanCarries } from '../db/queries/timeline';
 
 // ZFS maintenance observed as spans (#210). The probe reports point samples
 // ("a scrub was running on this pool at T"); a timeline needs intervals, so a
@@ -96,16 +97,7 @@ export function closeDanglingMaintenance(db: Database): number {
 // everything that was busy, and orange has to mean "this is the cause" in both
 // places or the shared lane is lying.
 const MAINTENANCE_WOKE_SQL = `
-  EXISTS (
-    SELECT 1
-    FROM wake_attributions a
-    WHERE a.is_primary = 1
-      AND a.source = 'zfs'
-      AND a.pool = m.pool
-      AND a.process_name = 'ZFS ' || m.kind
-      AND a.last_event_at >= m.started_at
-      AND a.first_event_at <= COALESCE(m.ended_at, unixepoch())
-  ) AS woke_disk`;
+  EXISTS (SELECT 1 FROM wake_attributions a WHERE ${spanCarries('a', 'm')}) AS woke_disk`;
 
 // queryMaintenanceSpans returns spans overlapping [from, to], oldest first.
 // An open span is treated as running to `to`, matching how the timeline draws

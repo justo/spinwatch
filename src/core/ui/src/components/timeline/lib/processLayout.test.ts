@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { TimelineProcessEvent } from '@spinwatch/shared';
+import type { TimelineCauseEvent, TimelineProcessEvent } from '@spinwatch/shared';
 import { makeScale } from './timeWindow';
 import {
 	layoutProcessBars,
@@ -17,7 +17,7 @@ const ev = (id: number, startedAt: number, endedAt: number | null, over: Partial
 	({
 		id,
 		pool: 'tank',
-		process: 'foobar',
+		process: 'rsync',
 		rawProcess: null,
 		knownCause: null,
 		identityId: null,
@@ -35,7 +35,29 @@ const ev = (id: number, startedAt: number, endedAt: number | null, over: Partial
 		...over,
 	}) satisfies TimelineProcessEvent;
 
+const txg = (id: number, at: number): TimelineCauseEvent => ({
+	kind: 'cause',
+	id,
+	pool: 'tank',
+	source: 'txg',
+	name: 'ZFS txg sync',
+	detail: null,
+	confidence: 'high',
+	startedAt: at,
+	endedAt: at,
+	open: false,
+	wokeDisk: true,
+});
+
 describe('layoutProcessBars', () => {
+	// Kept apart, the dot would paint over the session and hide it.
+	it('clusters a process-less cause with a session it would overlap', () => {
+		const { bars, laneCount } = layoutProcessBars([ev(1, 100, 200), txg(1, 202)], win, scale, 1000);
+		expect(bars).toHaveLength(1);
+		expect(bars[0]!.items).toHaveLength(2);
+		expect(laneCount).toBe(1);
+	});
+
 	it('leaves well-separated sessions as one bar each', () => {
 		const { bars, groupedCount } = layoutProcessBars([ev(1, 0, 100), ev(2, 400, 500)], win, scale, 1000);
 		expect(bars).toHaveLength(2);

@@ -47,11 +47,6 @@ describe('timelineSlice', () => {
 		expect(tracks.showSparkline).toBe(false);
 		expect(tracks.showProcessEvents).toBe(false);
 	});
-
-	test('loadHistory() resolves without throwing', async () => {
-		const store = makeStore();
-		await expect(store.getState().loadHistory()).resolves.toBeUndefined();
-	});
 });
 
 describe('timeline view state', () => {
