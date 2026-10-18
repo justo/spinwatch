@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// The value is passed through verbatim; "30" is the shape disk.query returned
-// on the rig after `disk.update {"hddstandby": "30"}` — a string, not a number.
+// The value is passed through verbatim; "30" is the shape disk.query returns
+// (testdata/midclt/disk-query-hddstandby.json) — a string, not a number.
 func TestHandleDrives_ServesConfiguredHDDStandby(t *testing.T) {
 	opts := defaultOpts()
 	opts.Allowlist = []string{"/dev/sda", "/dev/sdb"}

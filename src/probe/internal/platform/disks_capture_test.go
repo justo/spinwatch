@@ -96,3 +96,19 @@ func TestHDDStandbyByDevice_Captured(t *testing.T) {
 		t.Error("standby is keyed by bare devname, want /dev/-prefixed paths")
 	}
 }
+
+// After `disk.update {"hddstandby": "30"}` on sdi: the minutes arrive as a
+// string. Typed as a number, this decode would fail and take discovery with it.
+func TestHDDStandbyByDevice_SetValueIsAString(t *testing.T) {
+	var disks []Disk
+	if err := json.Unmarshal(midcltCapture(t, "disk-query-hddstandby.json"), &disks); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	standby := HDDStandbyByDevice(disks)
+	if standby["/dev/sdi"] != "30" {
+		t.Errorf("standby[/dev/sdi] = %q, want 30", standby["/dev/sdi"])
+	}
+	if standby["/dev/sdj"] != "ALWAYS ON" {
+		t.Errorf("standby[/dev/sdj] = %q, want ALWAYS ON", standby["/dev/sdj"])
+	}
+}
