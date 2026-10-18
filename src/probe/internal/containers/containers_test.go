@@ -76,7 +76,6 @@ func TestRun_RefreshesWhenAMissKicks(t *testing.T) {
 		calls.Add(1)
 		return immich(), nil
 	}, quiet)
-	r.interval = time.Hour
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go r.Run(ctx) //nolint:errcheck
@@ -84,6 +83,41 @@ func TestRun_RefreshesWhenAMissKicks(t *testing.T) {
 	waitFor(t, func() bool { return calls.Load() == 1 })
 	r.Resolve("not-yet-known")
 	waitFor(t, func() bool { return calls.Load() == 2 })
+}
+
+// The apps pool may be asleep; a timer-driven app.query could be what wakes it.
+func TestRun_NeverRefreshesOnATimerOnceSeeded(t *testing.T) {
+	var calls atomic.Int32
+	r := NewResolver(func(context.Context) ([]Container, error) {
+		calls.Add(1)
+		return immich(), nil
+	}, quiet)
+	r.seedRetry = time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go r.Run(ctx) //nolint:errcheck
+
+	waitFor(t, func() bool { return calls.Load() == 1 })
+	time.Sleep(50 * time.Millisecond)
+	if n := calls.Load(); n != 1 {
+		t.Errorf("app.query called %d times with no miss, want 1", n)
+	}
+}
+
+func TestRun_RetriesTheSeedUntilItLands(t *testing.T) {
+	var calls atomic.Int32
+	r := NewResolver(func(context.Context) ([]Container, error) {
+		if calls.Add(1) < 3 {
+			return nil, errors.New("not connected yet")
+		}
+		return immich(), nil
+	}, quiet)
+	r.seedRetry = time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go r.Run(ctx) //nolint:errcheck
+
+	waitFor(t, func() bool { return r.Resolve("aaaa").Project == "immich" })
 }
 
 func TestResolve_EmptyIDNeverKicks(t *testing.T) {

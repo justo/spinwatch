@@ -22,7 +22,8 @@ type Container struct {
 type FetchFn func(ctx context.Context) ([]Container, error)
 
 const (
-	DefaultInterval = time.Minute
+	// Only until the first snapshot lands; after that, misses drive refreshes.
+	seedRetry = time.Minute
 	// A container hand-started outside the Apps system misses on every access,
 	// so a miss may ask for a refresh but cannot be allowed to drive them.
 	missFloor    = 15 * time.Second
@@ -32,11 +33,11 @@ const (
 // Resolver answers from a snapshot and never calls out: Resolve runs on the
 // capture path, which a slow middlewared must not delay.
 type Resolver struct {
-	fetch    FetchFn
-	interval time.Duration
-	now      func() time.Time
-	log      *slog.Logger
-	kick     chan struct{}
+	fetch     FetchFn
+	seedRetry time.Duration
+	now       func() time.Time
+	log       *slog.Logger
+	kick      chan struct{}
 
 	mu       sync.RWMutex
 	byID     map[string]Container
@@ -45,25 +46,32 @@ type Resolver struct {
 
 func NewResolver(fetch FetchFn, log *slog.Logger) *Resolver {
 	return &Resolver{
-		fetch:    fetch,
-		interval: DefaultInterval,
-		now:      time.Now,
-		log:      log,
-		kick:     make(chan struct{}, 1),
+		fetch:     fetch,
+		seedRetry: seedRetry,
+		now:       time.Now,
+		log:       log,
+		kick:      make(chan struct{}, 1),
 	}
 }
 
 func (r *Resolver) Name() string { return "containers" }
 
+// No periodic refresh: app.query reads metadata off the apps pool, so a timer
+// could wake it. A miss means a container is already doing I/O.
 func (r *Resolver) Run(ctx context.Context) error {
-	ticker := time.NewTicker(r.interval)
-	defer ticker.Stop()
+	seeded := false
 	for {
-		r.refresh(ctx)
+		if r.refresh(ctx) {
+			seeded = true
+		}
+		var retry <-chan time.Time
+		if !seeded {
+			retry = time.After(r.seedRetry)
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-ticker.C:
+		case <-retry:
 		case <-r.kick:
 		}
 	}
@@ -71,13 +79,13 @@ func (r *Resolver) Run(ctx context.Context) error {
 
 // A failed refresh keeps the last snapshot: middlewared restarts on every
 // system update, and the containers it named are still running through it.
-func (r *Resolver) refresh(ctx context.Context) {
+func (r *Resolver) refresh(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 	list, err := r.fetch(ctx)
 	if err != nil {
 		r.log.Debug("app.query unavailable — container names held at the last snapshot", "err", err)
-		return
+		return false
 	}
 	byID := make(map[string]Container, len(list))
 	for _, c := range list {
@@ -86,6 +94,7 @@ func (r *Resolver) refresh(ctx context.Context) {
 	r.mu.Lock()
 	r.byID = byID
 	r.mu.Unlock()
+	return true
 }
 
 // Name carries the app name, since app.query has no Docker container name; it
