@@ -36,6 +36,11 @@ func zpoolStatusCmd(ctx context.Context, pool string) *exec.Cmd {
 	return hostCommand(ctx, "zpool", "status", "-LP", "-t", pool)
 }
 
+func zpoolEventsFollowCmd(ctx context.Context) *exec.Cmd {
+	// Never -c: it clears the ring for every other reader, zed included.
+	return hostCommand(ctx, "zpool", "events", "-f", "-v")
+}
+
 func openSeaChestEPCCmd(ctx context.Context, sgDevice string) *exec.Cmd {
 	return hostCommand(ctx, "openSeaChest_PowerControl", "-d", sgDevice, "--showEPCSettings")
 }
@@ -123,6 +128,13 @@ func ZpoolStatus(pool string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeoutZpool)
 	defer cancel()
 	return runHostCombined(ctx, "zpool", zpoolStatusCmd(ctx, pool))
+}
+
+// ZpoolEventsFollow streams the kernel zevent ring to onLine, replaying its
+// current contents first, until ctx is cancelled or zpool exits. No timeout:
+// it is the one long-lived host command, and the caller owns restarts (#227).
+func ZpoolEventsFollow(ctx context.Context, onLine func(string)) error {
+	return followLines(ctx, "zpool", zpoolEventsFollowCmd, onLine)
 }
 
 // OpenSeaChestEPC reads a drive's real EPC timers via its SCSI generic handle

@@ -49,7 +49,7 @@ export type CaptureRun = {
 	follower_alive: boolean;
 	/** How full the kernel's bounded zevent ring was at the last heartbeat.
 	 *  used === limit means the follower fell behind and events were lost —
-	 *  the failure mode that gates replacing the zpool status poller (#227). */
+	 *  the one failure mode of the probe's zevent follower (#227). */
 	ring_used: number;
 	ring_limit: number;
 	/** When the run was reattached after an interruption (a cold swap's reboot).
