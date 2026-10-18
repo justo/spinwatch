@@ -70,6 +70,7 @@ export const newWakerRule: AlertRule = {
 				severity: 'warn' as const,
 				title: `New waker on ${r.pool}: ${r.identity}`,
 				detail: `${r.identity}${r.container_name ? ' (container)' : ''} woke ${r.pool} ${r.wakes} times in the last 24h with no prior history over the previous two weeks. If this is expected, acknowledge; otherwise check what changed.`,
+				pool: r.pool || null,
 				context: { pool: r.pool, identity: r.identity, wakes: r.wakes },
 			}));
 	},

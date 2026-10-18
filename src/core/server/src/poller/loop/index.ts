@@ -468,6 +468,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				model: drive.model || null,
 				serial: drive.serial || null,
 				spec_id: matchSpec(drive.model).match,
+				hdd_standby: drive.hdd_standby || null,
 			});
 		} catch (e) {
 			log.warn('registerDisk failed', { device: drive.device, err: errString(e) });

@@ -32,7 +32,10 @@ const (
 type Layout struct {
 	Pools   map[string]string // /dev/sda → pool name
 	Aliases map[string]string // /dev/disk/by-partuuid/… → whole disk (#287)
-	Names   []string
+	// /dev/sda → configured HDD Standby. Kernel names only: an allowlist entry
+	// under /dev/disk/ gets no setting rather than a second resolver.
+	HDDStandby map[string]string
+	Names      []string
 }
 
 // Status is what /info reports. A stale layout is still served: middlewared
@@ -109,6 +112,12 @@ func (s *Source) Aliases() map[string]string {
 	return s.layout.Aliases
 }
 
+func (s *Source) HDDStandby() map[string]string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.layout.HDDStandby
+}
+
 func (s *Source) Names() []string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -141,7 +150,7 @@ func (s *Source) Refresh(ctx context.Context) error {
 	drives.ResolveAllowlistPools(pools, s.allowlist)
 	changed := !maps.Equal(pools, s.Pools())
 
-	layout := Layout{Pools: pools, Names: drives.PoolNames(pools)}
+	layout := Layout{Pools: pools, HDDStandby: platform.HDDStandbyByDevice(disks), Names: drives.PoolNames(pools)}
 	if aliases, err := s.aliases(); err == nil {
 		layout.Aliases = withAliases(s.Aliases(), aliases)
 	} else {

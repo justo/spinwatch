@@ -66,6 +66,7 @@ function poolDraft(pool: string): RuleDraft {
 		severity: 'warn',
 		title: `${pool} stopped sleeping after restart`,
 		detail: `Every drive in ${pool} slept regularly until a SpinWatch restart and none has slept since. A bus reset or hot-plug drops the standby timer, and TrueNAS reapplies it only at boot or when the HDD Standby value changes — change that value, or reboot, to restore it.`,
+		pool,
 		context: { pool, scope: 'pool', verdict: 'restart' },
 	};
 }
@@ -76,13 +77,15 @@ function diskDraft(m: Member): RuleDraft {
 		severity: 'warn',
 		title: `${m.name} stopped sleeping after restart`,
 		detail: `${m.name} slept regularly until a SpinWatch restart and has not slept since. A bus reset or hot-plug drops the standby timer, and TrueNAS reapplies it only at boot or when the HDD Standby value changes — change that value, or reboot, to restore it.`,
+		diskId: m.diskId,
+		pool: m.pool || null,
 		context: { disk_id: m.diskId, scope: 'disk', verdict: 'restart' },
 	};
 }
 
 // Measured from the first restart after the drive's last sleep, so a later
 // restart neither clears the alert nor moves the evidence. Unreadable is unknown.
-function standbyLost(db: Database, diskId: number, now: number): boolean {
+export function standbyLost(db: Database, diskId: number, now: number): boolean {
 	const latest = db
 		.prepare('SELECT tier FROM disk_states WHERE disk_id = ? ORDER BY recorded_at DESC LIMIT 1')
 		.get(diskId) as { tier: string } | null;
@@ -99,7 +102,7 @@ function standbyLost(db: Database, diskId: number, now: number): boolean {
 
 // Transitions into the sleep tier in [from, to); repeated sleep rows (a raw-state
 // change while parked, a restart's first observation) are one nap.
-function sleepCount(db: Database, diskId: number, from: number, to: number): number {
+export function sleepCount(db: Database, diskId: number, from: number, to: number): number {
 	const row = db
 		.prepare(
 			`SELECT COUNT(*) AS n FROM (

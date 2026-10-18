@@ -7,6 +7,10 @@
 // same storage.
 export type AlertSeverity = 'critical' | 'warn' | 'info';
 
+// 'global' lists in the alerts panel; 'inline' renders only on its subject (a
+// drive row) and is left out of the panel and its counts.
+export type AlertSurface = 'global' | 'inline';
+
 export type Alert = {
 	id: number;
 	key: string; // stable dedup key, e.g. 'topology_change:tank'
@@ -14,7 +18,10 @@ export type Alert = {
 	severity: AlertSeverity;
 	title: string;
 	detail: string | null;
-	context: Record<string, unknown> | null; // optional structured extras (pool, disk_id, metrics)
+	context: Record<string, unknown> | null; // optional structured extras (metrics)
+	disk_id: number | null; // subject drive, when the alert is about one
+	pool: string | null; // subject pool, when the alert is about one
+	surface: AlertSurface;
 	raised_at: number;
 	updated_at: number; // bumped whenever a live condition re-fires or its detail changes
 	acked_at: number | null; // null = unacknowledged

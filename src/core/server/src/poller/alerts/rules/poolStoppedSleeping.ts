@@ -74,6 +74,7 @@ export const poolStoppedSleepingRule: AlertRule = {
 				detail: `${p.pool} slept ~${Math.round(poolBaseline * 100)}% of observed time over the prior six days, ~${Math.round(
 					poolCurrent * 100,
 				)}% in the last 24h. Something new is keeping it awake — check recent wake causes and continuous IO.`,
+				pool: p.pool,
 				context: { pool: p.pool, baseline_share: poolBaseline, current_share: poolCurrent },
 			});
 		}

@@ -78,3 +78,37 @@ func TestPoolsByDevice_ExportedMemberBesideImportedPool(t *testing.T) {
 		t.Errorf("pools = %v, want only the boot pool member", pools)
 	}
 }
+
+// A fresh disk reads "ALWAYS ON", the middleware default; every row on the rig
+// carries it, members and free disks alike.
+func TestHDDStandbyByDevice_Captured(t *testing.T) {
+	var disks []Disk
+	if err := json.Unmarshal(midcltCapture(t, "disk-query-pools.json"), &disks); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	standby := HDDStandbyByDevice(disks)
+	for _, device := range []string{"/dev/sda", "/dev/sdi", "/dev/sdk"} {
+		if standby[device] != "ALWAYS ON" {
+			t.Errorf("standby[%q] = %q, want ALWAYS ON", device, standby[device])
+		}
+	}
+	if _, unprefixed := standby["sda"]; unprefixed {
+		t.Error("standby is keyed by bare devname, want /dev/-prefixed paths")
+	}
+}
+
+// After `disk.update {"hddstandby": "30"}` on sdi: the minutes arrive as a
+// string. Typed as a number, this decode would fail and take discovery with it.
+func TestHDDStandbyByDevice_SetValueIsAString(t *testing.T) {
+	var disks []Disk
+	if err := json.Unmarshal(midcltCapture(t, "disk-query-hddstandby.json"), &disks); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	standby := HDDStandbyByDevice(disks)
+	if standby["/dev/sdi"] != "30" {
+		t.Errorf("standby[/dev/sdi] = %q, want 30", standby["/dev/sdi"])
+	}
+	if standby["/dev/sdj"] != "ALWAYS ON" {
+		t.Errorf("standby[/dev/sdj] = %q, want ALWAYS ON", standby["/dev/sdj"])
+	}
+}

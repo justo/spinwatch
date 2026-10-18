@@ -128,6 +128,7 @@ export const poolHealthRule: AlertRule = {
 				// read/write/cksum counters despite the narrower type, and raiseAlert
 				// compares serialized context — so climbing error counts would re-raise
 				// the alert and emit an SSE event every poll tick.
+				pool,
 				context: {
 					pool,
 					health: state,

@@ -53,6 +53,7 @@ export const poolSystemDatasetRule: AlertRule = {
 						placementNote(fact.source, fact.pool_set),
 						'Move the system dataset to the boot pool or an SSD pool (System → Advanced → Storage).',
 					].join(' '),
+					pool: fact.pool,
 					context: {
 						pool: fact.pool,
 						dataset: fact.dataset,
