@@ -97,8 +97,8 @@ Reading drive power states and attributing wakes needs real privilege on the hos
 **The probe is privileged. The core container is not.** The probe runs with
 `CAP_SYS_ADMIN` for fanotify, `CAP_SYS_RAWIO` for SMART and ATA pass-through, and
 `pid:host` so a PID from a file event resolves to a real process. It mounts `/dev`, plus
-`/mnt` and the Docker socket read-only, the latter only to name the container behind a
-wake. The core container gets none of that: no added capabilities, no host mounts, no
+`/mnt` read-only. Containers are named from TrueNAS' own app registry over the read-only
+API key, so the Docker socket is not mounted at all. The core container gets none of that: no added capabilities, no host mounts, no
 device access.
 
 **One package is allowed to execute anything.** Every external binary is run from

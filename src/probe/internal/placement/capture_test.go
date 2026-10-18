@@ -41,6 +41,7 @@ func TestCanonicalMountFacts_Captured(t *testing.T) {
 	want := []Fact{
 		{Kind: SystemDataset, Pool: "pool1", Dataset: "pool1/.system", Path: "/var/db/system", Source: SourceMountTable},
 		{Kind: AppData, Pool: "pool1", Dataset: "pool1/ix-apps", Path: "/mnt/.ix-apps", Source: SourceMountTable},
+		{Kind: DockerRoot, Pool: "pool1", Dataset: "pool1/ix-apps/docker", Path: "/mnt/.ix-apps/docker", Source: SourceMountTable},
 	}
 	if len(facts) != len(want) {
 		t.Fatalf("got %d facts, want %d: %+v", len(facts), len(want), facts)
@@ -58,7 +59,7 @@ func TestCanonicalMountFacts_Captured(t *testing.T) {
 func TestCanonicalMountFacts_CapturedChildrenCollapse(t *testing.T) {
 	for _, fact := range canonicalMountFacts(mountTableFromCapture(t)) {
 		switch fact.Dataset {
-		case "pool1/.system", "pool1/ix-apps":
+		case "pool1/.system", "pool1/ix-apps", "pool1/ix-apps/docker":
 		default:
 			t.Errorf("a child dataset produced its own fact: %+v", fact)
 		}
@@ -66,15 +67,11 @@ func TestCanonicalMountFacts_CapturedChildrenCollapse(t *testing.T) {
 }
 
 // The Docker data-root sits one level inside the apps dataset and is a dataset
-// of its own, so it resolves to that child rather than to its parent.
+// of its own, so it is named as that child rather than folded into its parent.
 func TestDockerRootFact_Captured(t *testing.T) {
-	fact, found := dockerRootFact(mountTableFromCapture(t), "/mnt/.ix-apps/docker")
-	if !found {
-		t.Fatal("no docker root fact for the captured data-root")
-	}
 	want := Fact{Kind: DockerRoot, Pool: "pool1", Dataset: "pool1/ix-apps/docker", Path: "/mnt/.ix-apps/docker", Source: SourceMountTable}
-	if fact != want {
-		t.Errorf("fact = %+v, want %+v", fact, want)
+	if facts := canonicalMountFacts(mountTableFromCapture(t)); !containsFact(facts, want) {
+		t.Errorf("facts = %+v, want %+v", facts, want)
 	}
 }
 

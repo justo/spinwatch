@@ -17,5 +17,7 @@ absent field is what these pin, never a value.
 | `core-get-jobs.json` | `core.get_jobs [["method","in",[...]]]` | a scheduled scrub is a `pool.scrub.scrub` job with `credentials: null` (cron's `pool.scrub.run` is not a job); a cron job's scheduled run is `cronjob.run [id, true]`, also `null`; a REST login's run carries `LOGIN_PASSWORD` and the username; a shell `midclt` job reads `null` here once its session closed, though the live event named `UNIX_SOCKET` root (#237) |
 | `disk-query-pools.json` | `disk.query [] {"extra": {"pools": true}}` | `devname` is a bare kernel name; `pool` is set only with the extra; non-members (free disks, a phantom `fd0`) are in the result; the boot pool member carries a pool and no `zfs_guid` |
 
+| `app-query.json` | `app.query [] {"select": ["name", "active_workloads"]}` | container id → app via `active_workloads.container_details[]`, with the full 64-char `id`, `service_name` and `image`; the `select` is honoured at the top level and `active_workloads` comes back whole (#232). One catalog app (Syncthing, `stable`). `active_workloads.networks` was dropped when deriving: it carries the Docker bridge's subnets and nothing reads it |
+
 `auth.me` here is the root session `midclt` uses, not the probe's
 `READONLY_ADMIN` key: the envelope is the same, the role list is not.
