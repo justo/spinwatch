@@ -147,7 +147,7 @@ func TestRunRemarksOnMountChange(t *testing.T) {
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	r := NewRunner(events.NewBuffer(10), map[string]string{base: "tank"}, rediscover, nil, log)
-	r.mountPollInterval, r.watchedFSType = testPollInterval, testFSType
+	r.mountPollInterval, r.watchedFSType, r.mountinfoPath = testPollInterval, testFSType, "/proc/self/mountinfo"
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -199,7 +199,7 @@ func TestResyncMarksPathsDiscoveredAfterStart(t *testing.T) {
 	}
 	buf := events.NewBuffer(100)
 	r := NewRunner(buf, nil, rediscover, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	r.mountPollInterval, r.watchedFSType = testPollInterval, testFSType
+	r.mountPollInterval, r.watchedFSType, r.mountinfoPath = testPollInterval, testFSType, "/proc/self/mountinfo"
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

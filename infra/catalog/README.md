@@ -13,7 +13,7 @@ minimum privilege set) and #147 (drop the bundled host tools) so the definition
 asks for the minimum rather than today's maximum. Treat the shape below as a
 draft that a real submission will revisit, not as settled.
 
-Two things here are load-bearing and easy to lose in a rewrite:
+Three things here are load-bearing and easy to lose in a rewrite:
 
 - **`host.docker.internal` via the host gateway.** Catalog apps cannot mount
   middlewared's Unix socket: `/var/run/middleware` is on the restricted-path
@@ -24,5 +24,10 @@ Two things here are load-bearing and easy to lose in a rewrite:
   collecting it here would mean typing it on the install form before any admin
   account exists. #243 collects it from an authenticated operator instead;
   these questions exist so a scripted deploy can seed one.
+
+- **One storage entry per pool, chosen by the user.** `host_path` refuses bare
+  `/mnt` (#249). Each `/mnt/<pool>` must be mounted at the same path inside the
+  container, since watch paths are the host's mountpoints. A pool left out, or a
+  dataset created since the last start, is listed on SpinWatch's System page.
 
 `community/omni-infra-provider-truenas` is the precedent for the whole pattern.
