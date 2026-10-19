@@ -18,80 +18,123 @@ const MIN_COVERAGE_SHARE = 0.5;
 
 type Member = { diskId: number; name: string; joinedAt: number };
 
+// Why the rule did or did not raise for one member, checked in the rule's order.
+export type PeerOutcome =
+	| 'raises'
+	| 'not_recording'
+	| 'too_soon'
+	| 'under_observed'
+	| 'slept'
+	| 'standby_lost'
+	| 'always_on'
+	| 'peers_did_not_sleep';
+
+export type PeerObservation = {
+	diskId: number;
+	pool: string;
+	joinedAt: number;
+	from: number;
+	ownNaps: number;
+	peers: { diskId: number; name: string; naps: number }[];
+	outcome: PeerOutcome;
+};
+
+// What the rule sees for every member of a monitored pool of two or more; evaluate raises from it.
+export function observePeers(ctx: AlertContext): PeerObservation[] {
+	const recording = probeIsRecording(ctx);
+	const monitored = monitoredPools(ctx.db);
+	const rows = ctx.db
+		.prepare(`
+      SELECT d.id AS disk_id, COALESCE(d.label, pm.device, 'disk ' || d.id) AS name, pm.pool AS pool,
+             pm.joined_at AS joined_at
+      FROM disks d
+      JOIN pool_memberships pm ON pm.disk_id = d.id AND pm.left_at IS NULL
+      WHERE pm.pool != ''
+    `)
+		.all() as { disk_id: number; name: string; pool: string; joined_at: number }[];
+
+	const byPool = new Map<string, Member[]>();
+	for (const r of rows) {
+		if (!monitored.has(r.pool)) continue;
+		const m = { diskId: r.disk_id, name: r.name, joinedAt: r.joined_at };
+		const list = byPool.get(r.pool);
+		if (list) list.push(m);
+		else byPool.set(r.pool, [m]);
+	}
+
+	const out: PeerObservation[] = [];
+	for (const [pool, members] of byPool) {
+		if (members.length < 2) continue;
+		for (const m of members) out.push(observeMember(ctx, recording, pool, m, members));
+	}
+	return out;
+}
+
+function observeMember(
+	ctx: AlertContext,
+	recording: boolean,
+	pool: string,
+	m: Member,
+	members: Member[],
+): PeerObservation {
+	const from = Math.max(ctx.now - PEER_WINDOW_SECONDS, m.joinedAt);
+	const peers = members
+		.filter(p => p.diskId !== m.diskId)
+		.map(p => ({ diskId: p.diskId, name: p.name, naps: sleepCount(ctx.db, p.diskId, from, ctx.now) }));
+	const base = {
+		diskId: m.diskId,
+		pool,
+		joinedAt: m.joinedAt,
+		from,
+		ownNaps: sleepCount(ctx.db, m.diskId, from, ctx.now),
+		peers,
+	};
+	const outcome = ((): PeerOutcome => {
+		if (!recording) return 'not_recording';
+		if (ctx.now - from < MIN_OBSERVED_SECONDS) return 'too_soon';
+		if (coveredSeconds(ctx.db, from, ctx.now) < MIN_COVERAGE_SHARE * (ctx.now - from)) return 'under_observed';
+		if (!stayedAwake(ctx.db, m.diskId, from, ctx.now)) return 'slept';
+		// drive_never_sleeps names the cause for a drive that lost standby at a restart.
+		if (standbyLost(ctx.db, m.diskId, ctx.now)) return 'standby_lost';
+		// standby_disabled names an Always On drive from registration.
+		if (hddStandby(ctx.db, m.diskId) === ALWAYS_ON) return 'always_on';
+		if (!peers.some(p => p.naps >= MIN_PEER_NAPS)) return 'peers_did_not_sleep';
+		return 'raises';
+	})();
+	return { ...base, outcome };
+}
+
 export const poolMemberNotSleepingRule: AlertRule = {
 	id: 'pool_member_not_sleeping',
 	evaluate(ctx: AlertContext): RuleDraft[] {
-		if (!probeIsRecording(ctx)) return [];
-
-		const monitored = monitoredPools(ctx.db);
-		const rows = ctx.db
-			.prepare(`
-        SELECT d.id AS disk_id, COALESCE(d.label, pm.device, 'disk ' || d.id) AS name, pm.pool AS pool,
-               pm.joined_at AS joined_at
-        FROM disks d
-        JOIN pool_memberships pm ON pm.disk_id = d.id AND pm.left_at IS NULL
-        WHERE pm.pool != ''
-      `)
-			.all() as { disk_id: number; name: string; pool: string; joined_at: number }[];
-
-		const byPool = new Map<string, Member[]>();
-		for (const r of rows) {
-			if (!monitored.has(r.pool)) continue;
-			const m = { diskId: r.disk_id, name: r.name, joinedAt: r.joined_at };
-			const list = byPool.get(r.pool);
-			if (list) list.push(m);
-			else byPool.set(r.pool, [m]);
-		}
-
-		const drafts: RuleDraft[] = [];
-		for (const [pool, members] of byPool) {
-			if (members.length < 2) continue;
-			for (const m of members) {
-				const draft = evaluateMember(ctx, pool, m, members);
-				if (draft) drafts.push(draft);
-			}
-		}
-		return drafts;
+		return observePeers(ctx)
+			.filter(o => o.outcome === 'raises')
+			.map(o => memberDraft(ctx, o));
 	},
 };
 
-function evaluateMember(ctx: AlertContext, pool: string, m: Member, members: Member[]): RuleDraft | null {
-	const windowStart = ctx.now - PEER_WINDOW_SECONDS;
-	const from = Math.max(windowStart, m.joinedAt);
-	if (ctx.now - from < MIN_OBSERVED_SECONDS) return null;
-	if (coveredSeconds(ctx.db, from, ctx.now) < MIN_COVERAGE_SHARE * (ctx.now - from)) return null;
-	if (!stayedAwake(ctx.db, m.diskId, from, ctx.now)) return null;
-	// drive_never_sleeps names the cause for a drive that lost standby at a restart.
-	if (standbyLost(ctx.db, m.diskId, ctx.now)) return null;
-	// standby_disabled names an Always On drive from registration.
-	if (hddStandby(ctx.db, m.diskId) === ALWAYS_ON) return null;
-
-	const peers = members.filter(p => p.diskId !== m.diskId);
-	const sleepers = peers
-		.map(p => ({ ...p, naps: sleepCount(ctx.db, p.diskId, from, ctx.now) }))
-		.filter(p => p.naps > 0);
-	if (!sleepers.some(p => p.naps >= MIN_PEER_NAPS)) return null;
+function memberDraft(ctx: AlertContext, o: PeerObservation): RuleDraft {
+	const sleepers = o.peers.filter(p => p.naps > 0);
 	const naps = sleepers.map(p => p.naps);
-
 	const since =
-		from === m.joinedAt
-			? `since joining ${Math.floor((ctx.now - from) / 3600)}h ago`
+		o.from === o.joinedAt
+			? `since joining ${Math.floor((ctx.now - o.from) / 3600)}h ago`
 			: `in ${PEER_WINDOW_SECONDS / 3600}h`;
-	const own = hddStandby(ctx.db, m.diskId);
+	const own = hddStandby(ctx.db, o.diskId);
 	const target = sleepers.map(p => hddStandby(ctx.db, p.diskId));
 	return {
-		key: `disk:${m.diskId}`,
+		key: `disk:${o.diskId}`,
 		severity: 'warn',
 		title: 'Not sleeping like its pool-mates',
-		detail: `No standby ${since}; ${peerPhrase(peers.length, naps)}. ${settingSentence(own, target)}`,
-		diskId: m.diskId,
-		pool,
+		detail: `No standby ${since}; ${peerPhrase(o.peers.length, naps)}. ${settingSentence(own, target)}`,
+		diskId: o.diskId,
+		pool: o.pool,
 		surface: 'inline',
 		context: {
-			disk_id: m.diskId,
-			pool,
+			disk_id: o.diskId,
+			pool: o.pool,
 			peer_naps: naps,
-			window_from: from,
+			window_from: o.from,
 			hdd_standby: own,
 			peer_hdd_standby: target,
 		},

@@ -39,17 +39,33 @@ import { probeIsRecording } from './probeUnreachable';
 export const WINDOW_SECONDS = 12 * 3600;
 export const MIN_BUSY_SHARE = 0.8;
 
+export type BusyObservation = BusyIdentity & { share: number; standsAside: boolean; raises: boolean };
+
+// Busy identities on monitored pools, with the rule's gates; evaluate raises from it.
+// A pool hosting the system dataset stands aside (#225), as the header explains.
+export function observeBusy(ctx: AlertContext): { recording: boolean; identities: BusyObservation[] } {
+	const recording = probeIsRecording(ctx);
+	// io_sessions covers every pool the sampler watches, including SSD app
+	// pools; scope to monitored (rotational) pools only.
+	const monitored = monitoredPools(ctx.db);
+	const systemDataset = systemDatasetPools(ctx);
+	const identities = busyIdentities(ctx.db, ctx.now - WINDOW_SECONDS, ctx.now)
+		.filter(b => monitored.has(b.pool))
+		.map(b => {
+			const share = b.seconds / WINDOW_SECONDS;
+			const standsAside = systemDataset.has(b.pool);
+			return { ...b, share, standsAside, raises: recording && !standsAside && share >= MIN_BUSY_SHARE };
+		});
+	return { recording, identities };
+}
+
 export const poolAppDataRule: AlertRule = {
 	id: 'pool_appdata',
 	evaluate(ctx: AlertContext): RuleDraft[] {
-		if (!probeIsRecording(ctx)) return [];
-		// io_sessions covers every pool the sampler watches, including SSD app
-		// pools; scope to monitored (rotational) pools only.
+		const { recording, identities } = observeBusy(ctx);
+		if (!recording) return [];
 		const monitored = monitoredPools(ctx.db);
 		const systemDataset = systemDatasetPools(ctx);
-		const from = ctx.now - WINDOW_SECONDS;
-
-		const busy = busyIdentities(ctx.db, from, ctx.now);
 
 		// Placement facts, scoped to monitored pools and collapsed so the Docker
 		// data-root and the apps dataset it lives inside are one finding.
@@ -66,10 +82,9 @@ export const poolAppDataRule: AlertRule = {
 		const drafts: RuleDraft[] = [];
 		const observedPools = new Set<string>();
 
-		for (const b of busy) {
-			if (!monitored.has(b.pool) || systemDataset.has(b.pool)) continue;
-			const share = b.seconds / WINDOW_SECONDS;
-			if (share < MIN_BUSY_SHARE) continue;
+		for (const b of identities) {
+			if (!b.raises) continue;
+			const share = b.share;
 			observedPools.add(b.pool);
 			const hours = Math.round(WINDOW_SECONDS / 3600);
 			const poolFacts = factsByPool.get(b.pool) ?? [];

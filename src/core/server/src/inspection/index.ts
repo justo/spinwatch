@@ -7,23 +7,32 @@ import type {
 	SleepInspection,
 } from '@spinwatch/shared';
 import { getConfig } from '../db';
-import { loadScheduledTasks } from '../db/queries/scheduledTasks';
-import { probeIsRecordingAt } from '../presence';
+import { loadScheduledTasks, type StoredTask } from '../db/queries/scheduledTasks';
 import { monitoredPools } from '../poller/alerts/monitoredPools';
-import { sleepCount, standbyLost } from '../poller/alerts/rules/driveNeverSleeps';
+import type { AlertContext } from '../poller/alerts/types';
+import {
+	MIN_SLEEPS_BEFORE_BOOT,
+	observeStandbyLoss,
+	sleepCount,
+	type StandbyLossReason,
+} from '../poller/alerts/rules/driveNeverSleeps';
 import {
 	dedupePlacement,
 	describeDataset,
 	placementCopy,
 	readPlacementFacts,
 } from '../poller/alerts/rules/placementFacts';
-import { busyIdentities, MIN_BUSY_SHARE, WINDOW_SECONDS as BUSY_WINDOW } from '../poller/alerts/rules/poolAppData';
 import {
-	MIN_OBSERVED_SECONDS,
+	type BusyObservation,
+	MIN_BUSY_SHARE,
+	observeBusy,
+	WINDOW_SECONDS as BUSY_WINDOW,
+} from '../poller/alerts/rules/poolAppData';
+import {
 	MIN_PEER_NAPS,
-	PEER_WINDOW_SECONDS,
+	observePeers,
+	type PeerObservation,
 	standbyLabel,
-	stayedAwake,
 } from '../poller/alerts/rules/poolMemberNotSleeping';
 import {
 	BASELINE_WINDOW_SECONDS,
@@ -31,104 +40,125 @@ import {
 	coveredSeconds,
 	MAX_CURRENT_SHARE,
 	MIN_BASELINE_SHARE,
-	MIN_COVERAGE_SHARE,
+	observePoolSleep,
+	type PoolSleepObservations,
 	sleepShare,
 } from '../poller/alerts/rules/poolStoppedSleeping';
+import { systemDatasetPools } from '../poller/alerts/rules/poolSystemDataset';
+import { probeIsRecording } from '../poller/alerts/rules/probeUnreachable';
 import { ALWAYS_ON } from '../poller/alerts/rules/standbyDisabled';
 import { programById } from '../poller/attribution/knowledge/registry';
-import { annotateAttributions } from '../schedules/annotate';
-import { displayName, displaySchedule } from '../schedules/match';
+import { classifyPlatter } from '../poller/loop/disk-io';
+import { annotateAttributions, type Scheduled } from '../schedules/annotate';
+import { commandPools, displayName, displaySchedule } from '../schedules/match';
 
-// The inputs listed on #220, in that table's order. Checks reuse their alert rule's
-// helpers and thresholds so the two cannot disagree, and report what a silent rule saw.
+// The inputs listed on #220, in that table's order. Shipped checks render their
+// rule's own observe step, so a verdict here is the rule's, including why it stayed silent.
 
 const DAY = 86_400;
 const WAKE_WINDOW = 7 * DAY;
+const PAUSED = 'The probe is not recording, so this rule is paused.';
 
-type Member = { diskId: number; name: string; model: string | null; joinedAt: number; standby: string | null };
+type Member = { diskId: number; name: string; model: string | null; standby: string | null };
 type AlertRow = { rule: string; title: string; severity: string; pool: string | null; disk_id: number | null };
-
-const pct = (share: number) => `${Math.round(share * 100)}%`;
-const hours = (s: number) => (s >= DAY * 2 ? `${Math.round(s / DAY)}d` : `${Math.round(s / 3600)}h`);
-
-function check(c: Omit<InspectionCheck, 'facts' | 'alerts'> & { facts?: InspectionFact[] }): InspectionCheck {
-	return { facts: [], alerts: [], ...c };
-}
-
-function ago(now: number, t: number | null): string {
-	if (t === null) return 'never observed';
-	return `${hours(now - t)} ago`;
-}
-
-export function buildSleepInspection(db: Database, now = Math.floor(Date.now() / 1000)): SleepInspection {
-	const config = getConfig(db);
-	const recording = probeIsRecordingAt(config, now);
-	const monitored = monitoredPools(db);
-	const alerts = db
-		.prepare('SELECT rule, title, severity, pool, disk_id FROM alerts WHERE cleared_at IS NULL')
-		.all() as AlertRow[];
-
-	const rows = db
-		.prepare(`
-      SELECT d.id AS disk_id, COALESCE(d.label, pm.device, 'disk ' || d.id) AS name, d.model AS model,
-             pm.pool AS pool, pm.joined_at AS joined_at, d.hdd_standby AS hdd_standby
-        FROM disks d
-        JOIN pool_memberships pm ON pm.disk_id = d.id AND pm.left_at IS NULL
-       ORDER BY pm.pool = '', pm.pool, name
-    `)
-		.all() as {
-		disk_id: number;
-		name: string;
-		model: string | null;
-		pool: string;
-		joined_at: number;
-		hdd_standby: string | null;
-	}[];
-
-	const byPool = new Map<string, Member[]>();
-	for (const r of rows) {
-		if (r.pool !== '' && !monitored.has(r.pool)) continue;
-		const m = { diskId: r.disk_id, name: r.name, model: r.model, joinedAt: r.joined_at, standby: r.hdd_standby };
-		const list = byPool.get(r.pool);
-		if (list) list.push(m);
-		else byPool.set(r.pool, [m]);
-	}
-
-	const ctx = { db, now, config, alerts, busy: busyIdentities(db, now - BUSY_WINDOW, now) };
-	const pools: InspectionPool[] = [...byPool].map(([pool, members]) => ({
-		pool,
-		checks: pool === '' ? [] : poolChecks(ctx, pool, members),
-		disks: members.map(m => ({
-			disk_id: m.diskId,
-			name: m.name,
-			model: m.model,
-			tier: latestTier(db, m.diskId),
-			checks: diskChecks(ctx, pool, m, members),
-		})),
-	}));
-
-	return {
-		generated_at: now,
-		recording,
-		coverage_24h: coveredSeconds(db, now - DAY, now) / DAY,
-		pools,
-	};
-}
 
 type Ctx = {
 	db: Database;
 	now: number;
 	config: Record<string, string>;
+	recording: boolean;
 	alerts: AlertRow[];
-	busy: ReturnType<typeof busyIdentities>;
+	poolSleep: PoolSleepObservations;
+	standby: { covered: boolean; reasons: Map<number, StandbyLossReason> };
+	peers: Map<number, PeerObservation>;
+	busy: BusyObservation[];
+	systemDataset: Set<string>;
+	tasks: StoredTask[];
+	covered24h: number;
 };
 
+type PoolData = { primaries: Scheduled<PrimaryRow>[]; wakes: number };
+type DiskData = { lastSleep: number | null };
+
+const pct = (share: number) => `${Math.round(share * 100)}%`;
+const hours = (s: number) => (s >= DAY * 2 ? `${Math.round(s / DAY)}d` : `${Math.round(s / 3600)}h`);
+const times = (n: number) => `${n} time${n === 1 ? '' : 's'}`;
+const naps = (n: number) => `${n} nap${n === 1 ? '' : 's'}`;
+const ago = (now: number, t: number | null) => (t === null ? 'never observed' : `${hours(now - t)} ago`);
+
+function check(c: Omit<InspectionCheck, 'facts' | 'alerts'> & { facts?: InspectionFact[] }): InspectionCheck {
+	return { facts: [], alerts: [], ...c };
+}
+
+export function buildSleepInspection(db: Database, now = Math.floor(Date.now() / 1000)): SleepInspection {
+	const config = getConfig(db);
+	const actx: AlertContext = { db, config, now };
+	const monitored = monitoredPools(db);
+	const standby = observeStandbyLoss(actx);
+
+	const ctx: Ctx = {
+		db,
+		now,
+		config,
+		recording: probeIsRecording(actx),
+		alerts: db
+			.prepare('SELECT rule, title, severity, pool, disk_id FROM alerts WHERE cleared_at IS NULL')
+			.all() as AlertRow[],
+		poolSleep: observePoolSleep(actx),
+		standby: { covered: standby.covered, reasons: new Map(standby.members.map(m => [m.diskId, m.reason])) },
+		peers: new Map(observePeers(actx).map(o => [o.diskId, o])),
+		busy: observeBusy(actx).identities,
+		systemDataset: systemDatasetPools(actx),
+		tasks: loadScheduledTasks(db, now).filter(t => t.retiredAt === null),
+		covered24h: coveredSeconds(db, now - DAY, now),
+	};
+
+	const rows = db
+		.prepare(`
+      SELECT d.id AS disk_id, COALESCE(d.label, pm.device, 'disk ' || d.id) AS name, d.model AS model,
+             pm.pool AS pool, d.hdd_standby AS hdd_standby
+        FROM disks d
+        JOIN pool_memberships pm ON pm.disk_id = d.id AND pm.left_at IS NULL
+       ORDER BY pm.pool = '', pm.pool, name
+    `)
+		.all() as { disk_id: number; name: string; model: string | null; pool: string; hdd_standby: string | null }[];
+
+	const byPool = new Map<string, Member[]>();
+	for (const r of rows) {
+		if (r.pool !== '' && !monitored.has(r.pool)) continue;
+		const m = { diskId: r.disk_id, name: r.name, model: r.model, standby: r.hdd_standby };
+		const list = byPool.get(r.pool);
+		if (list) list.push(m);
+		else byPool.set(r.pool, [m]);
+	}
+
+	const pools: InspectionPool[] = [...byPool].map(([pool, members]) => ({
+		pool,
+		checks: pool === '' ? [] : poolChecks(ctx, pool, members, poolData(ctx, pool)),
+		disks: members.map(m => {
+			const data = { lastSleep: lastSleep(db, m.diskId) };
+			return {
+				disk_id: m.diskId,
+				name: m.name,
+				model: m.model,
+				tier: latestTier(db, m.diskId),
+				checks: diskChecks(ctx, pool, m, members, data),
+			};
+		}),
+	}));
+
+	return { generated_at: now, recording: ctx.recording, coverage_24h: ctx.covered24h / DAY, pools };
+}
+
+// A disk row also carries its pool's alert from the same rule, since a whole-pool
+// alert (every member Always On, every member lost standby) has no disk_id.
 function withAlerts(c: InspectionCheck, ctx: Ctx, rules: string[], pool: string, diskId?: number): InspectionCheck {
 	c.alerts = ctx.alerts
-		.filter(
-			a =>
-				rules.includes(a.rule) && (diskId === undefined ? a.pool === pool && a.disk_id === null : a.disk_id === diskId),
-		)
+		.filter(a => {
+			if (!rules.includes(a.rule)) return false;
+			if (diskId === undefined) return a.pool === pool && a.disk_id === null;
+			return a.disk_id === diskId || (pool !== '' && a.disk_id === null && a.pool === pool);
+		})
 		.map(a => ({ title: a.title, severity: a.severity }));
 	return c;
 }
@@ -147,16 +177,46 @@ function lastSleep(db: Database, diskId: number): number | null {
 	return row.t;
 }
 
-function poolChecks(ctx: Ctx, pool: string, members: Member[]): InspectionCheck[] {
+type PrimaryRow = {
+	pool: string;
+	dataset: string | null;
+	process_name: string;
+	raw_process_name: string | null;
+	container_name: string | null;
+	source: string;
+	confidence: string;
+	first_event_at: number;
+	known_cause: string | null;
+};
+
+function poolData(ctx: Ctx, pool: string): PoolData {
+	const from = ctx.now - WAKE_WINDOW;
+	const primaries = ctx.db
+		.prepare(`
+      SELECT we.pool AS pool, wa.dataset, wa.process_name, wa.raw_process_name,
+             wa.container_name, wa.source, wa.confidence, wa.first_event_at, ai.known_cause
+        FROM wake_events we
+        JOIN wake_attributions wa ON wa.wake_event_id = we.id AND wa.is_primary = 1
+        LEFT JOIN attribution_identities ai ON ai.id = wa.identity_id
+       WHERE we.pool = ? AND we.woken_at >= ?
+    `)
+		.all(pool, from) as PrimaryRow[];
+	const { n } = ctx.db
+		.prepare('SELECT COUNT(*) AS n FROM wake_events WHERE pool = ? AND woken_at >= ?')
+		.get(pool, from) as { n: number };
+	return { primaries: annotateAttributions(ctx.db, primaries), wakes: n };
+}
+
+function poolChecks(ctx: Ctx, pool: string, members: Member[], data: PoolData): InspectionCheck[] {
 	return [
-		poolSleepShare(ctx, pool, members),
+		poolSleepShare(ctx, pool),
 		poolRestart(ctx, pool, members),
 		poolBusy(ctx, pool),
 		poolPlacement(ctx, pool),
-		poolConfigured(ctx, pool),
-		unexplainedWakes(ctx, pool),
+		poolConfigured(ctx, pool, data),
+		unexplainedWakes(data),
 		poolInitiator(ctx, pool),
-		poolKnowledge(ctx, pool),
+		poolKnowledge(data),
 		check({
 			id: 'atime',
 			input: 'atime, snapshot tasks',
@@ -168,36 +228,30 @@ function poolChecks(ctx: Ctx, pool: string, members: Member[]): InspectionCheck[
 	];
 }
 
-function poolSleepShare(ctx: Ctx, pool: string, members: Member[]): InspectionCheck {
-	const currentFrom = ctx.now - CURRENT_WINDOW_SECONDS;
-	const baselineFrom = currentFrom - BASELINE_WINDOW_SECONDS;
-	const currentCovered = coveredSeconds(ctx.db, currentFrom, ctx.now);
-	const baselineCovered = coveredSeconds(ctx.db, baselineFrom, currentFrom);
-	const current = minShare(ctx.db, members, currentFrom, ctx.now, currentCovered);
-	const baseline = minShare(ctx.db, members, baselineFrom, currentFrom, baselineCovered);
+function poolSleepShare(ctx: Ctx, pool: string): InspectionCheck {
+	const { currentCovered, baselineCovered, covered } = ctx.poolSleep;
+	const obs = ctx.poolSleep.pools.find(p => p.pool === pool);
+	const current = obs?.current ?? null;
+	const baseline = obs?.baseline ?? null;
 	const facts: InspectionFact[] = [
 		{ label: 'Observed, last 24h', value: pct(currentCovered / CURRENT_WINDOW_SECONDS) },
 		{ label: 'Observed, prior 6d', value: pct(baselineCovered / BASELINE_WINDOW_SECONDS) },
 		{ label: 'Pool asleep, last 24h', value: current === null ? 'not enough history' : `≤ ${pct(current)}` },
 		{ label: 'Pool asleep, prior 6d', value: baseline === null ? 'not enough history' : `≤ ${pct(baseline)}` },
 	];
-	const enough =
-		currentCovered >= MIN_COVERAGE_SHARE * CURRENT_WINDOW_SECONDS &&
-		baselineCovered >= MIN_COVERAGE_SHARE * BASELINE_WINDOW_SECONDS &&
-		current !== null &&
-		baseline !== null;
 	let verdict: InspectionCheck['verdict'] = 'unknown';
-	let summary = 'Needs a week of observation with a member history reaching before it.';
-	if (enough) {
-		if (baseline >= MIN_BASELINE_SHARE && current <= MAX_CURRENT_SHARE) {
-			verdict = 'flag';
-			summary = `Slept ≤ ${pct(baseline)} of the prior six days, ≤ ${pct(current)} in the last 24h.`;
-		} else if (baseline < MIN_BASELINE_SHARE) {
+	let summary = 'Needs a week of observation, with every member observed since before it.';
+	if (!ctx.recording) summary = PAUSED;
+	else if (obs?.raises) {
+		verdict = 'flag';
+		summary = `Slept ≤ ${pct(baseline!)} of the prior six days, ≤ ${pct(current!)} in the last 24h.`;
+	} else if (covered && current !== null && baseline !== null) {
+		if (baseline < MIN_BASELINE_SHARE) {
 			verdict = 'info';
 			summary = `Did not sleep well before either (≤ ${pct(baseline)}), so there is no change to report.`;
 		} else {
 			verdict = 'ok';
-			summary = `Still sleeping: ≤ ${pct(current)} in the last 24h against ≤ ${pct(baseline)} before.`;
+			summary = `Still sleeping: ≤ ${pct(current)} in the last 24h against ≤ ${pct(baseline)} before (flags at ≤ ${pct(MAX_CURRENT_SHARE)}).`;
 		}
 	} else if (current !== null) {
 		verdict = 'info';
@@ -219,37 +273,29 @@ function poolSleepShare(ctx: Ctx, pool: string, members: Member[]): InspectionCh
 	);
 }
 
-// The pool sleeps only while every member does, so the minimum member share bounds it.
-function minShare(db: Database, members: Member[], from: number, to: number, covered: number): number | null {
-	let min = Number.POSITIVE_INFINITY;
-	for (const m of members) {
-		const s = sleepShare(db, m.diskId, from, to, covered);
-		if (s === null) return null;
-		min = Math.min(min, s);
-	}
-	return members.length > 0 ? min : null;
-}
-
 function poolRestart(ctx: Ctx, pool: string, members: Member[]): InspectionCheck {
-	const lost = members.filter(m => standbyLost(ctx.db, m.diskId, ctx.now));
-	const all = lost.length > 0 && lost.length === members.length;
-	return withAlerts(
-		check({
-			id: 'restart',
-			input: 'Stopped sleeping after restart',
-			issues: [127],
-			status: 'shipped',
-			verdict: all ? 'flag' : lost.length > 0 ? 'info' : 'ok',
+	const lost = members.filter(m => ctx.standby.reasons.get(m.diskId) === 'lost').length;
+	const all = lost > 0 && lost === members.length;
+	const base = { id: 'restart', input: 'Stopped sleeping after restart', issues: [127], status: 'shipped' as const };
+	let c: InspectionCheck;
+	if (!ctx.recording) c = check({ ...base, verdict: 'unknown', summary: PAUSED });
+	else if (!ctx.standby.covered)
+		c = check({
+			...base,
+			verdict: 'unknown',
+			summary: 'SpinWatch observed under half of the last 3 days; the rule waits.',
+		});
+	else
+		c = check({
+			...base,
+			verdict: all ? 'flag' : lost > 0 ? 'info' : 'ok',
 			summary: all
 				? 'Every member slept regularly until a SpinWatch restart and none has since.'
-				: lost.length > 0
-					? `${lost.length} of ${members.length} members affected — see the drive rows.`
+				: lost > 0
+					? `${lost} of ${members.length} members affected — see the drive rows.`
 					: 'No member lost standby across a restart.',
-		}),
-		ctx,
-		['drive_never_sleeps'],
-		pool,
-	);
+		});
+	return withAlerts(c, ctx, ['drive_never_sleeps'], pool);
 }
 
 function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
@@ -260,68 +306,77 @@ function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
 	const top = busy[0];
 	const facts = busy.map(b => ({
 		label: `${b.identity}${b.isContainer ? ' (container)' : ''}`,
-		value: `${pct(b.seconds / BUSY_WINDOW)} of ${hours(BUSY_WINDOW)}`,
+		value: `${pct(b.share)} of ${hours(BUSY_WINDOW)}`,
 	}));
-	const flagged = top && top.seconds / BUSY_WINDOW >= MIN_BUSY_SHARE;
-	return withAlerts(
-		check({
-			id: 'io_busy',
-			input: "What's keeping it busy, over time",
-			issues: [84],
-			status: 'shipped',
-			verdict: flagged ? 'flag' : top ? 'info' : 'none',
-			summary: flagged
-				? `${top.identity} had IO ${pct(top.seconds / BUSY_WINDOW)} of the last ${hours(BUSY_WINDOW)} — the pool cannot sleep while it does.`
-				: top
-					? `Busiest identity was ${top.identity} at ${pct(top.seconds / BUSY_WINDOW)}; the bar is ${pct(MIN_BUSY_SHARE)}.`
-					: `No IO sessions in the last ${hours(BUSY_WINDOW)} (none recorded, or continuous attribution is off).`,
+	const base = { id: 'io_busy', input: "What's keeping it busy, over time", issues: [84], status: 'shipped' as const };
+	let c: InspectionCheck;
+	if (!ctx.recording) c = check({ ...base, verdict: 'unknown', summary: PAUSED, facts });
+	else if (ctx.systemDataset.has(pool))
+		c = check({
+			...base,
+			verdict: top ? 'info' : 'none',
+			summary: 'This pool hosts the system dataset, so the busy check stands aside until that moves (#225).',
 			facts,
-		}),
-		ctx,
-		['pool_appdata'],
-		pool,
-	);
+		});
+	else if (top?.raises)
+		c = check({
+			...base,
+			verdict: 'flag',
+			summary: `${top.identity} had IO ${pct(top.share)} of the last ${hours(BUSY_WINDOW)} — the pool cannot sleep while it does.`,
+			facts,
+		});
+	else
+		c = check({
+			...base,
+			verdict: top ? 'info' : 'none',
+			summary: top
+				? `Busiest identity was ${top.identity} at ${pct(top.share)}; the bar is ${pct(MIN_BUSY_SHARE)}.`
+				: `No IO sessions in the last ${hours(BUSY_WINDOW)} (none recorded, or continuous attribution is off).`,
+			facts,
+		});
+	return withAlerts(c, ctx, ['pool_appdata'], pool);
 }
 
 function poolPlacement(ctx: Ctx, pool: string): InspectionCheck {
 	const raw = ctx.config.pool_placement;
 	const facts = dedupePlacement(readPlacementFacts(raw)).filter(f => f.pool === pool);
 	const system = facts.some(f => f.kind === 'system_dataset');
-	return withAlerts(
-		check({
-			id: 'placement',
-			input: 'Appdata / system dataset on the pool',
-			issues: [130, 225],
-			status: 'shipped',
-			verdict: facts.length > 0 ? 'flag' : raw === undefined ? 'unknown' : 'ok',
-			summary:
-				facts.length > 0
-					? system
-						? 'Hosts the TrueNAS system dataset — nothing else matters until it moves.'
-						: `Hosts ${facts.map(f => placementCopy(f.kind).noun).join(' and ')}.`
-					: raw === undefined
-						? 'The probe has not reported placement facts.'
-						: 'No system dataset, Docker data-root or apps dataset here.',
-			facts: facts.map(f => ({
-				label: placementCopy(f.kind).noun,
-				value: `${describeDataset(f)}${f.source === 'platform' ? ' · from TrueNAS' : ' · from mount table'}`,
-			})),
-		}),
-		ctx,
-		['pool_appdata', 'pool_system_dataset'],
-		pool,
-	);
+	const factRows = facts.map(f => ({
+		label: placementCopy(f.kind).noun,
+		value: `${describeDataset(f)}${f.source === 'platform' ? ' · from TrueNAS' : ' · from mount table'}`,
+	}));
+	const base = {
+		id: 'placement',
+		input: 'Appdata / system dataset on the pool',
+		issues: [130, 225],
+		status: 'shipped' as const,
+	};
+	const c = !ctx.recording
+		? check({ ...base, verdict: 'unknown', summary: PAUSED, facts: factRows })
+		: check({
+				...base,
+				verdict: facts.length > 0 ? 'flag' : raw === undefined ? 'unknown' : 'ok',
+				summary:
+					facts.length > 0
+						? system
+							? 'Hosts the TrueNAS system dataset — nothing else matters until it moves.'
+							: `Hosts ${facts.map(f => placementCopy(f.kind).noun).join(' and ')}.`
+						: raw === undefined
+							? 'The probe has not reported placement facts.'
+							: 'No system dataset, Docker data-root or apps dataset here.',
+				facts: factRows,
+			});
+	return withAlerts(c, ctx, ['pool_appdata', 'pool_system_dataset'], pool);
 }
 
 const onPool = (pool: string, dataset: string) => dataset === pool || dataset.startsWith(`${pool}/`);
 
-function poolConfigured(ctx: Ctx, pool: string): InspectionCheck {
-	const tasks = loadScheduledTasks(ctx.db, ctx.now).filter(
+function poolConfigured(ctx: Ctx, pool: string, data: PoolData): InspectionCheck {
+	const tasks = ctx.tasks.filter(
 		t =>
-			t.retiredAt === null &&
-			(t.pool === pool ||
-				t.datasets.some(d => onPool(pool, d)) ||
-				(t.kind === 'cron' && t.command.includes(`/mnt/${pool}`))),
+			t.pool === pool ||
+			t.datasets.some(d => onPool(pool, d)) ||
+			(t.kind === 'cron' && commandPools(t.command).has(pool)),
 	);
 	const attachments = ctx.db
 		.prepare(
@@ -332,18 +387,11 @@ function poolConfigured(ctx: Ctx, pool: string): InspectionCheck {
 		.all(pool, `${pool.replace(/[\\%_]/g, '\\$&')}/%`) as { dataset: string; type: string; names: string }[];
 
 	const named = new Map<string, number>();
-	let wakes = 0;
-	for (const a of annotateAttributions(ctx.db, primaryAttributions(ctx.db, pool, ctx.now - WAKE_WINDOW))) {
-		wakes++;
+	for (const a of data.primaries) {
 		if (a.scheduled) named.set(a.scheduled.name, (named.get(a.scheduled.name) ?? 0) + 1);
 	}
 	const namedCount = [...named.values()].reduce((s, n) => s + n, 0);
 
-	const facts: InspectionFact[] = [
-		...tasks.map(t => ({ label: `Task · ${displayName(t)}`, value: displaySchedule(t) })),
-		...attachments.map(a => ({ label: `${a.type} · ${parseNames(a.names)}`, value: a.dataset })),
-		...[...named].map(([name, n]) => ({ label: `Woke it · ${name}`, value: `${n}× in 7d` })),
-	];
 	return check({
 		id: 'configured',
 		input: 'Which configured task, share or app',
@@ -352,8 +400,12 @@ function poolConfigured(ctx: Ctx, pool: string): InspectionCheck {
 		verdict: tasks.length + attachments.length + namedCount > 0 ? 'info' : 'none',
 		summary: `${tasks.length} scheduled task${tasks.length === 1 ? '' : 's'} and ${attachments.length} share/app attachment${
 			attachments.length === 1 ? '' : 's'
-		} on this pool; ${namedCount} of ${wakes} attributed wakes in 7d started when a task was due.`,
-		facts,
+		} on this pool; ${namedCount} of ${data.primaries.length} attributed wakes in 7d started when a task was due.`,
+		facts: [
+			...tasks.map(t => ({ label: `Task · ${displayName(t)}`, value: displaySchedule(t) })),
+			...attachments.map(a => ({ label: `${a.type} · ${parseNames(a.names)}`, value: a.dataset })),
+			...[...named].map(([name, n]) => ({ label: `Woke it · ${name}`, value: `${n}× in 7d` })),
+		],
 	});
 }
 
@@ -366,54 +418,21 @@ function parseNames(raw: string): string {
 	}
 }
 
-type PrimaryRow = {
-	wake_event_id: number;
-	pool: string;
-	dataset: string | null;
-	process_name: string;
-	raw_process_name: string | null;
-	container_name: string | null;
-	source: string;
-	confidence: string;
-	first_event_at: number;
-	known_cause: string | null;
-};
-
-function primaryAttributions(db: Database, pool: string, from: number): PrimaryRow[] {
-	return db
-		.prepare(`
-      SELECT wa.wake_event_id, we.pool AS pool, wa.dataset, wa.process_name, wa.raw_process_name,
-             wa.container_name, wa.source, wa.confidence, wa.first_event_at, ai.known_cause
-        FROM wake_events we
-        JOIN wake_attributions wa ON wa.wake_event_id = we.id AND wa.is_primary = 1
-        LEFT JOIN attribution_identities ai ON ai.id = wa.identity_id
-       WHERE we.pool = ? AND we.woken_at >= ?
-    `)
-		.all(pool, from) as PrimaryRow[];
-}
-
-function unexplainedWakes(ctx: Ctx, pool: string): InspectionCheck {
-	const from = ctx.now - WAKE_WINDOW;
-	const total = (
-		ctx.db.prepare('SELECT COUNT(*) AS n FROM wake_events WHERE pool = ? AND woken_at >= ?').get(pool, from) as {
-			n: number;
-		}
-	).n;
-	const primaries = primaryAttributions(ctx.db, pool, from);
-	const weak = primaries.filter(p => p.confidence === 'low' || p.confidence === 'unknown').length;
-	const none = total - primaries.length;
+function unexplainedWakes(data: PoolData): InspectionCheck {
+	const weak = data.primaries.filter(p => p.confidence === 'low' || p.confidence === 'unknown').length;
+	const none = data.wakes - data.primaries.length;
 	return check({
 		id: 'unexplained',
 		input: 'Recurring unexplained wakes',
 		issues: [76],
 		status: 'not_planned',
-		verdict: total === 0 ? 'none' : 'info',
+		verdict: data.wakes === 0 ? 'none' : 'info',
 		summary:
-			total === 0
+			data.wakes === 0
 				? 'No wakes in 7d.'
-				: `${none + weak} of ${total} wakes in 7d have no cause above low confidence. No recurrence analysis is run.`,
+				: `${none + weak} of ${data.wakes} wakes in 7d have no cause above low confidence. No recurrence analysis is run.`,
 		facts: [
-			{ label: 'Wakes, 7d', value: String(total) },
+			{ label: 'Wakes, 7d', value: String(data.wakes) },
 			{ label: 'No attribution', value: String(none) },
 			{ label: 'Low/unknown confidence', value: String(weak) },
 		],
@@ -443,9 +462,9 @@ function poolInitiator(ctx: Ctx, pool: string): InspectionCheck {
 	});
 }
 
-function poolKnowledge(ctx: Ctx, pool: string): InspectionCheck {
+function poolKnowledge(data: PoolData): InspectionCheck {
 	const causes = new Map<string, { n: number; label: string | null; source: string }>();
-	for (const p of primaryAttributions(ctx.db, pool, ctx.now - WAKE_WINDOW)) {
+	for (const p of data.primaries) {
 		const key = p.container_name || p.process_name;
 		const cur = causes.get(key);
 		if (cur) cur.n++;
@@ -476,10 +495,10 @@ function poolKnowledge(ctx: Ctx, pool: string): InspectionCheck {
 	});
 }
 
-function diskChecks(ctx: Ctx, pool: string, m: Member, members: Member[]): InspectionCheck[] {
+function diskChecks(ctx: Ctx, pool: string, m: Member, members: Member[], data: DiskData): InspectionCheck[] {
 	return [
-		diskSleep(ctx, m),
-		diskRestart(ctx, pool, m),
+		diskSleep(ctx, m, data),
+		diskRestart(ctx, pool, m, data),
 		diskPeers(ctx, pool, m, members),
 		diskAlwaysOn(ctx, pool, m, members),
 		check({
@@ -506,57 +525,68 @@ function diskChecks(ctx: Ctx, pool: string, m: Member, members: Member[]): Inspe
 	];
 }
 
-function diskSleep(ctx: Ctx, m: Member): InspectionCheck {
-	const covered = coveredSeconds(ctx.db, ctx.now - DAY, ctx.now);
-	const share = sleepShare(ctx.db, m.diskId, ctx.now - DAY, ctx.now, covered);
-	const naps = sleepCount(ctx.db, m.diskId, ctx.now - WAKE_WINDOW, ctx.now + 1);
-	const last = lastSleep(ctx.db, m.diskId);
+function diskSleep(ctx: Ctx, m: Member, data: DiskData): InspectionCheck {
+	const share = sleepShare(ctx.db, m.diskId, ctx.now - DAY, ctx.now, ctx.covered24h);
+	const count = sleepCount(ctx.db, m.diskId, ctx.now - WAKE_WINDOW, ctx.now + 1);
 	return check({
 		id: 'sleep',
 		input: 'Is it sleeping (state history)',
 		issues: [220],
 		status: 'shipped',
-		verdict: share === null ? 'unknown' : last === null ? 'flag' : 'info',
+		verdict: share === null ? 'unknown' : data.lastSleep === null ? 'flag' : 'info',
 		summary:
 			share === null
 				? 'Not observed long enough to measure.'
-				: `Asleep ${pct(share)} of the last 24h; ${naps} nap${naps === 1 ? '' : 's'} in 7d.`,
+				: `Asleep ${pct(share)} of the last 24h; ${naps(count)} in 7d.`,
 		facts: [
 			{ label: 'Asleep, last 24h', value: share === null ? 'unknown' : pct(share) },
-			{ label: 'Naps, 7d', value: String(naps) },
-			{ label: 'Last asleep', value: ago(ctx.now, last) },
+			{ label: 'Naps, 7d', value: String(count) },
+			{ label: 'Last asleep', value: ago(ctx.now, data.lastSleep) },
 		],
 	});
 }
 
-function diskRestart(ctx: Ctx, pool: string, m: Member): InspectionCheck {
-	const lost = standbyLost(ctx.db, m.diskId, ctx.now);
-	const last = lastSleep(ctx.db, m.diskId);
+const RESTART_COPY: Record<StandbyLossReason, { verdict: InspectionCheck['verdict']; summary: string }> = {
+	lost: {
+		verdict: 'flag',
+		summary: 'Slept regularly until a SpinWatch restart and not since — the standby timer was likely dropped.',
+	},
+	asleep_now: { verdict: 'ok', summary: 'Asleep now.' },
+	no_restart_since_sleep: { verdict: 'ok', summary: 'No SpinWatch restart since it last slept.' },
+	never_slept: { verdict: 'info', summary: 'Never observed asleep, so a restart cannot be blamed.' },
+	unreadable: { verdict: 'unknown', summary: 'Its power state is unreadable right now.' },
+	no_state: { verdict: 'unknown', summary: 'No power-state readings yet.' },
+	restart_too_recent: {
+		verdict: 'unknown',
+		summary: 'Has not slept since a SpinWatch restart under 24h ago — too soon to judge.',
+	},
+	few_sleeps_before_restart: {
+		verdict: 'info',
+		summary: `Has not slept since a SpinWatch restart, but slept fewer than ${MIN_SLEEPS_BEFORE_BOOT} times in the 14 days before it, so the restart is not the likely cause.`,
+	},
+};
+
+function diskRestart(ctx: Ctx, pool: string, m: Member, data: DiskData): InspectionCheck {
+	const reason = ctx.standby.reasons.get(m.diskId) ?? 'no_state';
 	const restarts = ctx.db
-		.prepare('SELECT COUNT(*) AS n, MAX(started_at) AS t FROM daemon_sessions WHERE started_at > ?')
-		.get(last ?? 0) as { n: number; t: number | null };
-	return withAlerts(
-		check({
-			id: 'restart',
-			input: 'Stopped sleeping after restart',
-			issues: [127],
-			status: 'shipped',
-			verdict: lost ? 'flag' : last === null ? 'unknown' : 'ok',
-			summary: lost
-				? 'Slept regularly until a SpinWatch restart and not since — the standby timer was likely dropped.'
-				: last === null
-					? 'Never observed asleep, so a restart cannot be blamed.'
-					: 'Has slept since its last restart.',
-			facts: [
-				{ label: 'Last asleep', value: ago(ctx.now, last) },
-				{ label: 'SpinWatch starts since', value: String(restarts.n) },
-			],
-		}),
-		ctx,
-		['drive_never_sleeps'],
-		pool,
-		m.diskId,
-	);
+		.prepare('SELECT COUNT(*) AS n FROM daemon_sessions WHERE started_at > ?')
+		.get(data.lastSleep ?? 0) as { n: number };
+	const facts = [
+		{ label: 'Last asleep', value: ago(ctx.now, data.lastSleep) },
+		{ label: 'SpinWatch starts since', value: String(restarts.n) },
+	];
+	const base = { id: 'restart', input: 'Stopped sleeping after restart', issues: [127], status: 'shipped' as const };
+	let c: InspectionCheck;
+	if (!ctx.recording) c = check({ ...base, verdict: 'unknown', summary: PAUSED, facts });
+	else if (reason === 'lost' && !ctx.standby.covered)
+		c = check({
+			...base,
+			verdict: 'unknown',
+			summary: 'Looks like standby was lost at a restart, but SpinWatch observed under half of the last 3 days.',
+			facts,
+		});
+	else c = check({ ...base, ...RESTART_COPY[reason], facts });
+	return withAlerts(c, ctx, ['drive_never_sleeps'], pool, m.diskId);
 }
 
 function diskPeers(ctx: Ctx, pool: string, m: Member, members: Member[]): InspectionCheck {
@@ -566,39 +596,32 @@ function diskPeers(ctx: Ctx, pool: string, m: Member, members: Member[]): Inspec
 		issues: [291],
 		status: 'shipped' as const,
 	};
-	if (pool === '' || members.length < 2)
+	const o = ctx.peers.get(m.diskId);
+	if (pool === '' || members.length < 2 || !o)
 		return check({ ...base, verdict: 'none', summary: 'No pool-mates to compare against.' });
-	const from = Math.max(ctx.now - PEER_WINDOW_SECONDS, m.joinedAt);
-	const peers = members
-		.filter(p => p.diskId !== m.diskId)
-		.map(p => ({ name: p.name, naps: sleepCount(ctx.db, p.diskId, from, ctx.now) }));
-	const own = sleepCount(ctx.db, m.diskId, from, ctx.now);
+	const window = hours(ctx.now - o.from);
+	const best = Math.max(0, ...o.peers.map(p => p.naps));
 	const facts = [
-		{ label: 'This drive', value: `${own} nap${own === 1 ? '' : 's'}` },
-		...peers.map(p => ({ label: p.name, value: `${p.naps} nap${p.naps === 1 ? '' : 's'}` })),
+		{ label: 'This drive', value: naps(o.ownNaps) },
+		...o.peers.map(p => ({ label: p.name, value: naps(p.naps) })),
 	];
-	const window = hours(ctx.now - from);
-	if (ctx.now - from < MIN_OBSERVED_SECONDS)
-		return check({ ...base, verdict: 'unknown', summary: `Only ${window} in the pool — too soon to compare.`, facts });
-	const awake = stayedAwake(ctx.db, m.diskId, from, ctx.now);
-	const peersSlept = peers.some(p => p.naps >= MIN_PEER_NAPS);
-	const flagged = awake && peersSlept;
-	return withAlerts(
-		check({
-			...base,
-			verdict: flagged ? 'flag' : own > 0 ? 'ok' : 'info',
-			summary: flagged
-				? `No standby in ${window} while a pool-mate slept ${Math.max(...peers.map(p => p.naps))} times.`
-				: own > 0
-					? `Slept ${own} times in ${window}, like its pool-mates.`
-					: `No standby in ${window}, but neither pool-mate slept ${MIN_PEER_NAPS}+ times either.`,
-			facts,
-		}),
-		ctx,
-		['pool_member_not_sleeping'],
-		pool,
-		m.diskId,
-	);
+	const copy: Record<PeerObservation['outcome'], { verdict: InspectionCheck['verdict']; summary: string }> = {
+		raises: { verdict: 'flag', summary: `No standby in ${window} while a pool-mate slept ${times(best)}.` },
+		not_recording: { verdict: 'unknown', summary: PAUSED },
+		too_soon: { verdict: 'unknown', summary: `Only ${window} in the pool — too soon to compare.` },
+		under_observed: { verdict: 'unknown', summary: `SpinWatch observed under half of the last ${window}.` },
+		slept: {
+			verdict: 'ok',
+			summary: o.ownNaps > 0 ? `Slept ${times(o.ownNaps)} in ${window}.` : `Asleep through the last ${window}.`,
+		},
+		standby_lost: { verdict: 'info', summary: 'Not sleeping, but the restart row above explains it.' },
+		always_on: { verdict: 'info', summary: 'Not sleeping, but HDD Standby is Always On — see that row.' },
+		peers_did_not_sleep: {
+			verdict: 'info',
+			summary: `No standby in ${window}, but no pool-mate slept ${MIN_PEER_NAPS}+ times either.`,
+		},
+	};
+	return withAlerts(check({ ...base, ...copy[o.outcome], facts }), ctx, ['pool_member_not_sleeping'], pool, m.diskId);
 }
 
 function diskAlwaysOn(ctx: Ctx, pool: string, m: Member, members: Member[]): InspectionCheck {
@@ -632,33 +655,56 @@ function diskAlwaysOn(ctx: Ctx, pool: string, m: Member, members: Member[]): Ins
 // #229's hypothesised signature is a wake whose platter did no work; shown as
 // data only, since the issue forbids advice before a live test.
 function diskPlatter(ctx: Ctx, m: Member): InspectionCheck {
-	const row = ctx.db
+	const rows = ctx.db
 		.prepare(`
-      SELECT COUNT(*) AS wakes,
-             SUM(wed.io_sampled = 1 AND wed.io_reset = 0 AND COALESCE(wed.io_reads, 0) + COALESCE(wed.io_writes, 0) = 0) AS idle,
-             SUM(wed.io_sampled = 1 AND wed.io_reset = 0 AND COALESCE(wed.io_reads, 0) + COALESCE(wed.io_writes, 0) > 0) AS busy
+      SELECT wed.io_sampled, wed.io_reset, wed.io_reads, wed.io_writes, wed.io_sectors_read, wed.io_sectors_written
         FROM wake_event_disks wed
         JOIN wake_events we ON we.id = wed.wake_event_id
        WHERE wed.disk_id = ? AND we.woken_at >= ?
     `)
-		.get(m.diskId, ctx.now - WAKE_WINDOW) as { wakes: number; idle: number | null; busy: number | null };
-	const idle = row.idle ?? 0;
-	const busy = row.busy ?? 0;
+		.all(m.diskId, ctx.now - WAKE_WINDOW) as {
+		io_sampled: number;
+		io_reset: number;
+		io_reads: number | null;
+		io_writes: number | null;
+		io_sectors_read: number | null;
+		io_sectors_written: number | null;
+	}[];
+	let idle = 0;
+	let busy = 0;
+	for (const r of rows) {
+		const verdict = r.io_sampled
+			? classifyPlatter([
+					{
+						reads: r.io_reads ?? 0,
+						writes: r.io_writes ?? 0,
+						sectors_read: r.io_sectors_read ?? 0,
+						sectors_written: r.io_sectors_written ?? 0,
+						io_ticks: 0,
+						reset: r.io_reset === 1,
+						from: 0,
+						to: 0,
+					},
+				])
+			: 'unknown';
+		if (verdict === 'idle') idle++;
+		else if (verdict !== 'unknown') busy++;
+	}
 	return check({
 		id: 'temp_poll',
 		input: 'The 5-minute temperature poll',
 		issues: [229],
 		status: 'not_built',
-		verdict: row.wakes === 0 ? 'none' : 'info',
+		verdict: rows.length === 0 ? 'none' : 'info',
 		summary:
-			row.wakes === 0
+			rows.length === 0
 				? 'No wakes in 7d.'
-				: `${idle} of ${row.wakes} wakes in 7d moved no data on the platter — a command, not a file access. Evidence only; no advice until #229 is tested live.`,
+				: `${idle} of ${rows.length} wakes in 7d moved no data on the platter — a command, not a file access. Evidence only; no advice until #229 is tested live.`,
 		facts: [
-			{ label: 'Wakes, 7d', value: String(row.wakes) },
+			{ label: 'Wakes, 7d', value: String(rows.length) },
 			{ label: 'Platter idle', value: String(idle) },
 			{ label: 'Platter did IO', value: String(busy) },
-			{ label: 'Not measured', value: String(row.wakes - idle - busy) },
+			{ label: 'Not measured', value: String(rows.length - idle - busy) },
 		],
 	});
 }
