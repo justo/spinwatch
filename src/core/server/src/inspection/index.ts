@@ -44,7 +44,6 @@ import {
 	type PoolSleepObservations,
 	sleepShare,
 } from '../poller/alerts/rules/poolStoppedSleeping';
-import { systemDatasetPools } from '../poller/alerts/rules/poolSystemDataset';
 import { probeIsRecording } from '../poller/alerts/rules/probeUnreachable';
 import { ALWAYS_ON } from '../poller/alerts/rules/standbyDisabled';
 import { programById } from '../poller/attribution/knowledge/registry';
@@ -60,7 +59,14 @@ const WAKE_WINDOW = 7 * DAY;
 const PAUSED = 'The probe is not recording, so this rule is paused.';
 
 type Member = { diskId: number; name: string; model: string | null; standby: string | null };
-type AlertRow = { rule: string; title: string; severity: string; pool: string | null; disk_id: number | null };
+type AlertRow = {
+	rule: string;
+	key: string;
+	title: string;
+	severity: string;
+	pool: string | null;
+	disk_id: number | null;
+};
 
 type Ctx = {
 	db: Database;
@@ -78,7 +84,7 @@ type Ctx = {
 };
 
 type PoolData = { primaries: Scheduled<PrimaryRow>[]; wakes: number };
-type DiskData = { lastSleep: number | null };
+type DiskData = { lastSleep: number | null; tier: string | null };
 
 const pct = (share: number) => `${Math.round(share * 100)}%`;
 const hours = (s: number) => (s >= DAY * 2 ? `${Math.round(s / DAY)}d` : `${Math.round(s / 3600)}h`);
@@ -94,7 +100,8 @@ export function buildSleepInspection(db: Database, now = Math.floor(Date.now() /
 	const config = getConfig(db);
 	const actx: AlertContext = { db, config, now };
 	const monitored = monitoredPools(db);
-	const standby = observeStandbyLoss(actx);
+	const standby = observeStandbyLoss(actx, true);
+	const busy = observeBusy(actx, true);
 
 	const ctx: Ctx = {
 		db,
@@ -102,13 +109,13 @@ export function buildSleepInspection(db: Database, now = Math.floor(Date.now() /
 		config,
 		recording: probeIsRecording(actx),
 		alerts: db
-			.prepare('SELECT rule, title, severity, pool, disk_id FROM alerts WHERE cleared_at IS NULL')
+			.prepare('SELECT rule, key, title, severity, pool, disk_id FROM alerts WHERE cleared_at IS NULL')
 			.all() as AlertRow[],
-		poolSleep: observePoolSleep(actx),
+		poolSleep: observePoolSleep(actx, true),
 		standby: { covered: standby.covered, reasons: new Map(standby.members.map(m => [m.diskId, m.reason])) },
-		peers: new Map(observePeers(actx).map(o => [o.diskId, o])),
-		busy: observeBusy(actx).identities,
-		systemDataset: systemDatasetPools(actx),
+		peers: new Map(observePeers(actx, true).map(o => [o.diskId, o])),
+		busy: busy.identities,
+		systemDataset: busy.systemDataset,
 		tasks: loadScheduledTasks(db, now).filter(t => t.retiredAt === null),
 		covered24h: coveredSeconds(db, now - DAY, now),
 	};
@@ -136,12 +143,12 @@ export function buildSleepInspection(db: Database, now = Math.floor(Date.now() /
 		pool,
 		checks: pool === '' ? [] : poolChecks(ctx, pool, members, poolData(ctx, pool)),
 		disks: members.map(m => {
-			const data = { lastSleep: lastSleep(db, m.diskId) };
+			const data = { lastSleep: lastSleep(db, m.diskId), tier: latestTier(db, m.diskId) };
 			return {
 				disk_id: m.diskId,
 				name: m.name,
 				model: m.model,
-				tier: latestTier(db, m.diskId),
+				tier: data.tier,
 				checks: diskChecks(ctx, pool, m, members, data),
 			};
 		}),
@@ -152,10 +159,20 @@ export function buildSleepInspection(db: Database, now = Math.floor(Date.now() /
 
 // A disk row also carries its pool's alert from the same rule, since a whole-pool
 // alert (every member Always On, every member lost standby) has no disk_id.
+// A rule entry may narrow by key: `pool_appdata:placement:` keeps only those keys,
+// and a leading `!` drops them, since one rule raises both busy and placement alerts.
+function ruleMatches(entry: string, a: AlertRow): boolean {
+	const negate = entry.startsWith('!');
+	const [rule, ...rest] = (negate ? entry.slice(1) : entry).split(':');
+	if (a.rule !== rule) return false;
+	if (rest.length === 0) return true;
+	return a.key.startsWith(`${rule}:${rest.join(':')}`) !== negate;
+}
+
 function withAlerts(c: InspectionCheck, ctx: Ctx, rules: string[], pool: string, diskId?: number): InspectionCheck {
 	c.alerts = ctx.alerts
 		.filter(a => {
-			if (!rules.includes(a.rule)) return false;
+			if (!rules.some(r => ruleMatches(r, a))) return false;
 			if (diskId === undefined) return a.pool === pool && a.disk_id === null;
 			return a.disk_id === diskId || (pool !== '' && a.disk_id === null && a.pool === pool);
 		})
@@ -245,7 +262,9 @@ function poolSleepShare(ctx: Ctx, pool: string): InspectionCheck {
 	else if (obs?.raises) {
 		verdict = 'flag';
 		summary = `Slept ≤ ${pct(baseline!)} of the prior six days, ≤ ${pct(current!)} in the last 24h.`;
-	} else if (covered && current !== null && baseline !== null) {
+	} else if (!covered) {
+		summary = 'SpinWatch observed under half of the last 24h or the prior 6 days; the rule waits.';
+	} else if (current !== null && baseline !== null) {
 		if (baseline < MIN_BASELINE_SHARE) {
 			verdict = 'info';
 			summary = `Did not sleep well before either (≤ ${pct(baseline)}), so there is no change to report.`;
@@ -334,7 +353,7 @@ function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
 				: `No IO sessions in the last ${hours(BUSY_WINDOW)} (none recorded, or continuous attribution is off).`,
 			facts,
 		});
-	return withAlerts(c, ctx, ['pool_appdata'], pool);
+	return withAlerts(c, ctx, ['!pool_appdata:placement:'], pool);
 }
 
 function poolPlacement(ctx: Ctx, pool: string): InspectionCheck {
@@ -366,7 +385,7 @@ function poolPlacement(ctx: Ctx, pool: string): InspectionCheck {
 							: 'No system dataset, Docker data-root or apps dataset here.',
 				facts: factRows,
 			});
-	return withAlerts(c, ctx, ['pool_appdata', 'pool_system_dataset'], pool);
+	return withAlerts(c, ctx, ['pool_appdata:placement:', 'pool_system_dataset'], pool);
 }
 
 const onPool = (pool: string, dataset: string) => dataset === pool || dataset.startsWith(`${pool}/`);
@@ -525,6 +544,7 @@ function diskChecks(ctx: Ctx, pool: string, m: Member, members: Member[], data: 
 	];
 }
 
+// No rule backs this row, so it reports and never flags.
 function diskSleep(ctx: Ctx, m: Member, data: DiskData): InspectionCheck {
 	const share = sleepShare(ctx.db, m.diskId, ctx.now - DAY, ctx.now, ctx.covered24h);
 	const count = sleepCount(ctx.db, m.diskId, ctx.now - WAKE_WINDOW, ctx.now + 1);
@@ -533,11 +553,15 @@ function diskSleep(ctx: Ctx, m: Member, data: DiskData): InspectionCheck {
 		input: 'Is it sleeping (state history)',
 		issues: [220],
 		status: 'shipped',
-		verdict: share === null ? 'unknown' : data.lastSleep === null ? 'flag' : 'info',
+		verdict: share === null || data.tier === 'unreadable' ? 'unknown' : 'info',
 		summary:
-			share === null
-				? `Not observed for a full 24h yet; ${naps(count)} so far.`
-				: `Asleep ${pct(share)} of the last 24h; ${naps(count)} in 7d.`,
+			data.tier === 'unreadable'
+				? `Its power state is unreadable right now; ${naps(count)} in 7d.`
+				: share === null
+					? `Not observed for a full 24h yet; ${naps(count)} so far.`
+					: data.lastSleep === null
+						? 'Never observed asleep.'
+						: `Asleep ${pct(share)} of the last 24h; ${naps(count)} in 7d.`,
 		facts: [
 			{ label: 'Asleep, last 24h', value: share === null ? 'unknown' : pct(share) },
 			{ label: 'Naps, 7d', value: String(count) },
@@ -614,6 +638,7 @@ function diskPeers(ctx: Ctx, pool: string, m: Member, members: Member[]): Inspec
 			verdict: 'ok',
 			summary: o.ownNaps > 0 ? `Slept ${times(o.ownNaps)} in ${window}.` : `Asleep through the last ${window}.`,
 		},
+		unobserved: { verdict: 'unknown', summary: `Never read as awake or asleep in the last ${window}.` },
 		standby_lost: { verdict: 'info', summary: 'Not sleeping, but the restart row above explains it.' },
 		always_on: { verdict: 'info', summary: 'Not sleeping, but HDD Standby is Always On — see that row.' },
 		peers_did_not_sleep: {

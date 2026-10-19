@@ -25,6 +25,7 @@ export type PeerOutcome =
 	| 'too_soon'
 	| 'under_observed'
 	| 'slept'
+	| 'unobserved'
 	| 'standby_lost'
 	| 'always_on'
 	| 'peers_did_not_sleep';
@@ -40,8 +41,10 @@ export type PeerObservation = {
 };
 
 // What the rule sees for every member of a monitored pool of two or more; evaluate raises from it.
-export function observePeers(ctx: AlertContext): PeerObservation[] {
+// Nap counts are taken only for members that reach the peer gate, unless `all` is set.
+export function observePeers(ctx: AlertContext, all = false): PeerObservation[] {
 	const recording = probeIsRecording(ctx);
+	if (!all && !recording) return [];
 	const monitored = monitoredPools(ctx.db);
 	const rows = ctx.db
 		.prepare(`
@@ -65,7 +68,7 @@ export function observePeers(ctx: AlertContext): PeerObservation[] {
 	const out: PeerObservation[] = [];
 	for (const [pool, members] of byPool) {
 		if (members.length < 2) continue;
-		for (const m of members) out.push(observeMember(ctx, recording, pool, m, members));
+		for (const m of members) out.push(observeMember(ctx, recording, pool, m, members, all));
 	}
 	return out;
 }
@@ -76,32 +79,51 @@ function observeMember(
 	pool: string,
 	m: Member,
 	members: Member[],
+	all: boolean,
 ): PeerObservation {
 	const from = Math.max(ctx.now - PEER_WINDOW_SECONDS, m.joinedAt);
-	const peers = members
-		.filter(p => p.diskId !== m.diskId)
-		.map(p => ({ diskId: p.diskId, name: p.name, naps: sleepCount(ctx.db, p.diskId, from, ctx.now) }));
-	const base = {
-		diskId: m.diskId,
-		pool,
-		joinedAt: m.joinedAt,
-		from,
-		ownNaps: sleepCount(ctx.db, m.diskId, from, ctx.now),
-		peers,
+	let peers: PeerObservation['peers'] | null = null;
+	const countPeers = () => {
+		peers ??= members
+			.filter(p => p.diskId !== m.diskId)
+			.map(p => ({ diskId: p.diskId, name: p.name, naps: sleepCount(ctx.db, p.diskId, from, ctx.now) }));
+		return peers;
 	};
 	const outcome = ((): PeerOutcome => {
 		if (!recording) return 'not_recording';
 		if (ctx.now - from < MIN_OBSERVED_SECONDS) return 'too_soon';
 		if (coveredSeconds(ctx.db, from, ctx.now) < MIN_COVERAGE_SHARE * (ctx.now - from)) return 'under_observed';
-		if (!stayedAwake(ctx.db, m.diskId, from, ctx.now)) return 'slept';
+		// Not awake is not asleep: a drive read only as unreadable was never observed either way.
+		if (!stayedAwake(ctx.db, m.diskId, from, ctx.now))
+			return wasAsleep(ctx.db, m.diskId, from, ctx.now) ? 'slept' : 'unobserved';
 		// drive_never_sleeps names the cause for a drive that lost standby at a restart.
 		if (standbyLost(ctx.db, m.diskId, ctx.now)) return 'standby_lost';
 		// standby_disabled names an Always On drive from registration.
 		if (hddStandby(ctx.db, m.diskId) === ALWAYS_ON) return 'always_on';
-		if (!peers.some(p => p.naps >= MIN_PEER_NAPS)) return 'peers_did_not_sleep';
+		if (!countPeers().some(p => p.naps >= MIN_PEER_NAPS)) return 'peers_did_not_sleep';
 		return 'raises';
 	})();
-	return { ...base, outcome };
+	const detail = all || outcome === 'raises';
+	return {
+		diskId: m.diskId,
+		pool,
+		joinedAt: m.joinedAt,
+		from,
+		ownNaps: detail ? sleepCount(ctx.db, m.diskId, from, ctx.now) : 0,
+		peers: detail ? countPeers() : [],
+		outcome,
+	};
+}
+
+function wasAsleep(db: Database, diskId: number, from: number, to: number): boolean {
+	const row = db
+		.prepare(
+			`SELECT EXISTS(SELECT 1 FROM disk_states WHERE disk_id = ? AND tier = 'sleep' AND recorded_at > ? AND recorded_at <= ?)
+           OR COALESCE((SELECT tier FROM disk_states WHERE disk_id = ? AND recorded_at <= ? ORDER BY recorded_at DESC LIMIT 1), '') = 'sleep'
+           AS asleep`,
+		)
+		.get(diskId, from, to, diskId, from) as { asleep: number };
+	return row.asleep === 1;
 }
 
 export const poolMemberNotSleepingRule: AlertRule = {

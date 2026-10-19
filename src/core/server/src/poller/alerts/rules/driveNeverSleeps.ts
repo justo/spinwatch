@@ -31,10 +31,12 @@ export type StandbyLossObservations = {
 };
 
 // What the rule sees for every monitored member, gates included; evaluate raises from it.
-export function observeStandbyLoss(ctx: AlertContext): StandbyLossObservations {
+// Members are skipped when a gate fails unless `all` is set, so a paused tick stays cheap.
+export function observeStandbyLoss(ctx: AlertContext, all = false): StandbyLossObservations {
 	const recording = probeIsRecording(ctx);
 	const windowFrom = ctx.now - COVERAGE_WINDOW_SECONDS;
 	const covered = coveredSeconds(ctx.db, windowFrom, ctx.now) >= MIN_COVERAGE_SHARE * COVERAGE_WINDOW_SECONDS;
+	if (!all && !(recording && covered)) return { recording, covered, members: [] };
 	const monitored = monitoredPools(ctx.db);
 	const rows = ctx.db
 		.prepare(`

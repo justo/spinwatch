@@ -193,4 +193,38 @@ describe('buildSleepInspection', () => {
 
 		expect(c.summary).toStartWith('0 scheduled tasks');
 	});
+
+	test('an unreadable pool-mate is unknown on the peer row, not asleep', () => {
+		const db = setup();
+		const sda = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: '/dev/sda', hdd_standby: '30' });
+		db.prepare('UPDATE pool_memberships SET joined_at = ? WHERE disk_id = ?').run(NOW - 10 * D, sda);
+		insertState(db, '/dev/sda', 'UNREADABLE', 'unreadable', NOW - 10 * D);
+		member(db, '/dev/sdb', 'tank');
+		naps(db, '/dev/sdb', [30, 20, 10]);
+		const disk = buildSleepInspection(db, NOW).pools[0]!.disks.find(d => d.disk_id === sda)!;
+
+		expect(find(disk.checks, 'peers').verdict).toBe('unknown');
+		expect(find(disk.checks, 'sleep').verdict).toBe('unknown');
+	});
+
+	test('a drive never seen asleep is reported, not flagged, since no rule backs it', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank');
+		const c = find(buildSleepInspection(db, NOW).pools[0]!.disks[0]!.checks, 'sleep');
+
+		expect(c.verdict).toBe('info');
+		expect(c.summary).toBe('Never observed asleep.');
+	});
+
+	test('pool_appdata placement alerts sit on the placement row, not the busy row', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank');
+		db.prepare(
+			"INSERT INTO alerts (key, rule, severity, title, pool) VALUES ('pool_appdata:placement:app_data:tank/apps', 'pool_appdata', 'info', 'tank hosts app configuration and state', 'tank')",
+		).run();
+		const checks = buildSleepInspection(db, NOW).pools[0]!.checks;
+
+		expect(find(checks, 'io_busy').alerts).toEqual([]);
+		expect(find(checks, 'placement').alerts).toHaveLength(1);
+	});
 });

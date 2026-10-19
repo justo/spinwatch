@@ -41,14 +41,22 @@ export const MIN_BUSY_SHARE = 0.8;
 
 export type BusyObservation = BusyIdentity & { share: number; standsAside: boolean; raises: boolean };
 
+export type BusyObservations = {
+	recording: boolean;
+	monitored: Set<string>;
+	systemDataset: Set<string>;
+	identities: BusyObservation[];
+};
+
 // Busy identities on monitored pools, with the rule's gates; evaluate raises from it.
 // A pool hosting the system dataset stands aside (#225), as the header explains.
-export function observeBusy(ctx: AlertContext): { recording: boolean; identities: BusyObservation[] } {
+export function observeBusy(ctx: AlertContext, all = false): BusyObservations {
 	const recording = probeIsRecording(ctx);
 	// io_sessions covers every pool the sampler watches, including SSD app
 	// pools; scope to monitored (rotational) pools only.
 	const monitored = monitoredPools(ctx.db);
 	const systemDataset = systemDatasetPools(ctx);
+	if (!all && !recording) return { recording, monitored, systemDataset, identities: [] };
 	const identities = busyIdentities(ctx.db, ctx.now - WINDOW_SECONDS, ctx.now)
 		.filter(b => monitored.has(b.pool))
 		.map(b => {
@@ -56,16 +64,14 @@ export function observeBusy(ctx: AlertContext): { recording: boolean; identities
 			const standsAside = systemDataset.has(b.pool);
 			return { ...b, share, standsAside, raises: recording && !standsAside && share >= MIN_BUSY_SHARE };
 		});
-	return { recording, identities };
+	return { recording, monitored, systemDataset, identities };
 }
 
 export const poolAppDataRule: AlertRule = {
 	id: 'pool_appdata',
 	evaluate(ctx: AlertContext): RuleDraft[] {
-		const { recording, identities } = observeBusy(ctx);
+		const { recording, monitored, systemDataset, identities } = observeBusy(ctx);
 		if (!recording) return [];
-		const monitored = monitoredPools(ctx.db);
-		const systemDataset = systemDatasetPools(ctx);
 
 		// Placement facts, scoped to monitored pools and collapsed so the Docker
 		// data-root and the apps dataset it lives inside are one finding.

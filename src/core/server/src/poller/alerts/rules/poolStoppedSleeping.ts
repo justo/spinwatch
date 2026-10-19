@@ -42,7 +42,8 @@ export type PoolSleepObservations = {
 };
 
 // What the rule sees for every monitored pool, gates included; evaluate raises from it.
-export function observePoolSleep(ctx: AlertContext): PoolSleepObservations {
+// Pools are skipped when a gate fails unless `all` is set, so a paused tick stays cheap.
+export function observePoolSleep(ctx: AlertContext, all = false): PoolSleepObservations {
 	const recording = probeIsRecording(ctx);
 	const currentFrom = ctx.now - CURRENT_WINDOW_SECONDS;
 	const baselineFrom = currentFrom - BASELINE_WINDOW_SECONDS;
@@ -51,6 +52,8 @@ export function observePoolSleep(ctx: AlertContext): PoolSleepObservations {
 	const covered =
 		currentCovered >= MIN_COVERAGE_SHARE * CURRENT_WINDOW_SECONDS &&
 		baselineCovered >= MIN_COVERAGE_SHARE * BASELINE_WINDOW_SECONDS;
+
+	if (!all && !(recording && covered)) return { recording, currentCovered, baselineCovered, covered, pools: [] };
 
 	const monitored = monitoredPools(ctx.db);
 	const rows = ctx.db
