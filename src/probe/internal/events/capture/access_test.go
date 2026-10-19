@@ -99,3 +99,30 @@ func TestReadOwnMounts(t *testing.T) {
 		t.Errorf("readOwnMounts = %v, want %v", got, want)
 	}
 }
+
+// The Custom App compose binds all of /mnt, which brings every dataset mounted
+// at start — the apps dataset included, which the catalog could never grant.
+func TestPoolAccessWithAllOfMntMounted(t *testing.T) {
+	host := map[string]string{
+		"/mnt/pool1":        "pool1",
+		"/mnt/pool1/foobar": "pool1/foobar",
+		"/mnt/.ix-apps":     "pool1/ix-apps",
+		"/mnt/pool2":        "pool2",
+		"/":                 "boot-pool/ROOT/25.10.7",
+	}
+	own := map[string]string{
+		"/mnt/pool1":        "pool1",
+		"/mnt/pool1/foobar": "pool1/foobar",
+		"/mnt/.ix-apps":     "pool1/ix-apps",
+		"/mnt/pool2":        "pool2",
+	}
+	for _, a := range poolAccess(host, own) {
+		want := AccessWatched
+		if a.Pool == "boot-pool" {
+			want = AccessUnavailable
+		}
+		if a.Status != want || (a.Pool != "boot-pool" && len(a.Unwatched) != 0) {
+			t.Errorf("%s: %+v, want %s with nothing unwatched", a.Pool, a, want)
+		}
+	}
+}
