@@ -156,6 +156,12 @@ Worth noting in passing whether the `--since` local-time layout landed the windo
 where you expected. If the host reads it as UTC, every query the probe makes
 silently misses.
 
+**Partly answered 2026-10-19 on the rig** (#228) — `test/hostsim/testdata/journalctl/`
+pins the record format (field names, microsecond `__REALTIME_TIMESTAMP`, the
+`@cee:` sudo message) and the 25.04+ SMART-test shape. The rig guest's
+`/etc/localtime` is `America/Los_Angeles`, so the `--since` question is live
+there too. What wakes a real array is still owed.
+
 ## 5. sysfs, /proc, kstat — #280
 
 | | |

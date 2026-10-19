@@ -120,6 +120,9 @@ which looks exactly like a quiet window.
 `journalctl --since/--until` is passed a local-time layout; if the host
 interprets it otherwise, every query silently misses its window.
 
+The field names are settled: `testdata/journalctl/` (2026-10-19, rig, #228)
+pins them. The filter and the timezone are not.
+
 ### 5. TrueNAS middleware response shapes — #279
 
 Modelled from middleware source. The `roles` ejson `{"$set": […]}` wrapper is

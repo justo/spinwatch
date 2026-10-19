@@ -18,6 +18,12 @@
 import type { JournalEntry } from '../../probe-client';
 import type { WakeAttribution } from '../../../db';
 
+// Since 25.04 a SMART test is a cron job: cron logs only `cronjob.run <id>`, and
+// the test itself shows up in middlewared's sudo record of the command (#228,
+// probe testdata/journalctl/). The match spans both shell and argv forms.
+const SMART_TEST = /\bcall["',\s]+disk\.smart_test["',\s]+(short|long|conveyance|offline)\b/i;
+export const SMART_TEST_PROCESS = 'SMART test';
+
 // buildJournalAttributions collapses entries by daemon into one attribution
 // each, spanning that daemon's first..last log time in the window. A daemon seen
 // before the wake is a candidate cause (medium); one seen only after is a likely
@@ -44,8 +50,15 @@ export function buildJournalAttributions(
 	};
 	const byDaemon = new Map<string, Agg>();
 
+	// Keyed by PID so the same sudo's pam lines join the test they belong to.
+	const smartTests = new Map<number, string>();
 	for (const e of entries) {
-		const name = daemonName(e);
+		const type = SMART_TEST.exec(e.message)?.[1];
+		if (type && e.pid) smartTests.set(e.pid, type.toLowerCase());
+	}
+
+	for (const e of entries) {
+		const name = smartTests.has(e.pid) ? SMART_TEST_PROCESS : daemonName(e);
 		const ts = Math.floor(new Date(e.at).getTime() / 1000);
 		const dist = Math.abs(ts - wakeUnix);
 		const g = byDaemon.get(name);
@@ -74,8 +87,11 @@ export function buildJournalAttributions(
 
 	const attrs: WakeAttribution[] = [];
 	for (const [name, g] of byDaemon) {
+		const smartType = name === SMART_TEST_PROCESS && g.pid !== null ? smartTests.get(g.pid) : undefined;
 		attrs.push({
 			process_name: name,
+			// What sudo ran, so schedules/match.ts finds the cron job by its command.
+			...(smartType ? { raw_process_name: 'midclt' } : {}),
 			pid: g.pid,
 			container_id: null,
 			container_name: null,
@@ -86,7 +102,7 @@ export function buildJournalAttributions(
 			first_event_at: g.firstUnix,
 			last_event_at: g.lastUnix,
 			confidence: g.seenBeforeWake ? 'medium' : 'low',
-			detail: journalDetail(g.unit, g.message),
+			detail: smartType ? `SMART ${smartType} test · ${g.unit}` : journalDetail(g.unit, g.message),
 		});
 	}
 	return attrs;

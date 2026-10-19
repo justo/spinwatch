@@ -1,6 +1,9 @@
 package journal
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -66,13 +69,27 @@ func TestParse_CommFallsBackToSyslogIdentifier(t *testing.T) {
 	}
 }
 
-func TestParse_MatchesCronSmartTest(t *testing.T) {
+func TestParse_CapturedSmartTestCron(t *testing.T) {
 	// On 25.04+ a SMART test is a cron job, so there is no smartd line (#228).
-	lines := `{"__REALTIME_TIMESTAMP":"1718500005000000","_PID":"700","_COMM":"cron","_SYSTEMD_UNIT":"cron.service","MESSAGE":"(root) CMD (midclt call disk.smart_test SHORT sda)"}
-{"__REALTIME_TIMESTAMP":"1718500006000000","_PID":"701","_COMM":"midclt","MESSAGE":"call disk.smart_test SHORT sda"}`
-	got := parse([]byte(lines), 0)
-	if len(got) != 2 {
-		t.Fatalf("got %d entries, want 2 (cron, midclt): %+v", len(got), got)
+	data, err := os.ReadFile(filepath.Join("..", "..", "test", "hostsim", "testdata", "journalctl", "smart-test-cron.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := parse(data, 0)
+	if len(got) != 11 {
+		t.Fatalf("got %d entries, want all 11 cron/middlewared records", len(got))
+	}
+	var smart *Entry
+	for i := range got {
+		if got[i].Comm == "sudo" && strings.Contains(got[i].Message, `"disk.smart_test","SHORT"`) {
+			smart = &got[i]
+		}
+	}
+	if smart == nil || smart.Unit != "middlewared.service" || smart.PID != 8538 {
+		t.Fatalf("middlewared's sudo record of the SMART test not parsed: %+v", smart)
+	}
+	if want := time.UnixMicro(1792379521451700); !smart.At.Equal(want) {
+		t.Errorf("At = %v, want %v", smart.At, want)
 	}
 }
 

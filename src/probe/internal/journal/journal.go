@@ -45,12 +45,7 @@ type Entry struct {
 
 // rawRecord is the subset of journalctl's `--output json` fields we read. Every
 // value journald emits is a string (or, for MESSAGE, occasionally a byte array),
-// so timestamps and PIDs are parsed from text.
-//
-// UNVALIDATED(#278): field names and the microsecond __REALTIME_TIMESTAMP are
-// from systemd docs, not from a captured window. Unknown keys decode to zero
-// values and the record is then filtered out — a quiet window and a
-// misunderstood format are indistinguishable.
+// so timestamps and PIDs are parsed from text. Pinned by testdata/journalctl/.
 type rawRecord struct {
 	Realtime string          `json:"__REALTIME_TIMESTAMP"` // microseconds since epoch
 	Unit     string          `json:"_SYSTEMD_UNIT"`
