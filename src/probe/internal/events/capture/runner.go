@@ -114,7 +114,9 @@ func (r *Runner) Access() []PoolAccess {
 func (r *Runner) setMountTable(table map[string]string) {
 	paths := sortedMountpoints(table)
 	var access []PoolAccess
-	if r.ownMounts != nil {
+	// No table yet is discovery pending, not a NAS without pools; nil keeps
+	// pool_access off /info until there is something to compare.
+	if r.ownMounts != nil && len(table) > 0 {
 		own, err := r.ownMounts()
 		if err != nil {
 			r.log.Warn("own mount table unreadable — watching every dataset as if mounted", "err", err)

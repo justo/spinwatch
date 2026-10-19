@@ -67,6 +67,12 @@ func TestSetOwnMountsWatchesOnlyReachableDatasets(t *testing.T) {
 		t.Errorf("Access() = %v before SetOwnMounts, want nil", r.Access())
 	}
 
+	pending := NewRunner(events.NewBuffer(10), nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	pending.SetOwnMounts(func() (map[string]string, error) { return map[string]string{}, nil })
+	if got := pending.Access(); got != nil {
+		t.Errorf("Access() = %v before the first discovery, want nil (pending, not empty)", got)
+	}
+
 	r.SetOwnMounts(func() (map[string]string, error) { return map[string]string{"/mnt/pool1": "pool1"}, nil })
 
 	if got := r.WatchPaths(); !reflect.DeepEqual(got, []string{"/mnt/pool1"}) {

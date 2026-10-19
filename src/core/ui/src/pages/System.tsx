@@ -83,7 +83,9 @@ export default function System() {
 			</Card>
 
 			<Card title="Pool access" meta={poolSummary && <Badge tone={poolSummary.tone}>{poolSummary.label}</Badge>}>
-				{pools === undefined && <div className="sw-sysempty">The probe has not reported which pools it was given.</div>}
+				{pools === undefined && (
+					<div className="sw-sysempty">Waiting for the probe to report which pools it was given.</div>
+				)}
 				{pools?.length === 0 && <div className="sw-sysempty">No pools found on this system.</div>}
 				{pools && pools.length > 0 && (
 					<>

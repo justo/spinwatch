@@ -60,7 +60,7 @@ describe('System page', () => {
 	test('says so when the probe has not reported pool access', async () => {
 		stubApi({ ok: true, checks: [] });
 		render(<System />);
-		await waitFor(() => expect(screen.getByText(/has not reported which pools/)).toBeTruthy());
+		await waitFor(() => expect(screen.getByText(/Waiting for the probe to report which pools/)).toBeTruthy());
 	});
 
 	test('shows host identity and poll-loop state', async () => {
