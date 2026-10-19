@@ -1,3 +1,4 @@
+import type { Database } from 'bun:sqlite';
 import { monitoredPools } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
 import {
@@ -35,8 +36,8 @@ import { probeIsRecording } from './probeUnreachable';
 // (#225): pool_system_dataset already says that pool cannot sleep, and naming a
 // container that is also busy on it would read as a second, competing remedy
 // for a pool where nothing else matters until the dataset moves.
-const WINDOW_SECONDS = 12 * 3600;
-const MIN_BUSY_SHARE = 0.8;
+export const WINDOW_SECONDS = 12 * 3600;
+export const MIN_BUSY_SHARE = 0.8;
 
 export const poolAppDataRule: AlertRule = {
 	id: 'pool_appdata',
@@ -48,51 +49,7 @@ export const poolAppDataRule: AlertRule = {
 		const systemDataset = systemDatasetPools(ctx);
 		const from = ctx.now - WINDOW_SECONDS;
 
-		const rows = ctx.db
-			.prepare(`
-        SELECT pool,
-               COALESCE(NULLIF(container_name, ''), process_name) AS identity,
-               MAX(container_name != '') AS is_container,
-               started_at, ended_at
-        FROM io_sessions
-        WHERE ended_at > ? AND started_at < ? AND pool != ''
-        GROUP BY pool, identity, started_at, ended_at
-        ORDER BY pool, identity, started_at
-      `)
-			.all(from, ctx.now) as {
-			pool: string;
-			identity: string;
-			is_container: number;
-			started_at: number;
-			ended_at: number;
-		}[];
-
-		// Union each identity's session intervals clipped to the window.
-		const busy = new Map<
-			string,
-			{ pool: string; identity: string; isContainer: boolean; seconds: number; end: number }
-		>();
-		for (const r of rows) {
-			const key = `${r.pool} ${r.identity}`;
-			const lo = Math.max(r.started_at, from);
-			const hi = Math.min(r.ended_at, ctx.now);
-			if (hi <= lo) continue;
-			const cur = busy.get(key);
-			if (!cur) {
-				busy.set(key, {
-					pool: r.pool,
-					identity: r.identity,
-					isContainer: r.is_container === 1,
-					seconds: hi - lo,
-					end: hi,
-				});
-			} else {
-				// Rows are start-ordered; only count the part past the union's end.
-				const add = Math.max(0, hi - Math.max(lo, cur.end));
-				cur.seconds += add;
-				cur.end = Math.max(cur.end, hi);
-			}
-		}
+		const busy = busyIdentities(ctx.db, from, ctx.now);
 
 		// Placement facts, scoped to monitored pools and collapsed so the Docker
 		// data-root and the apps dataset it lives inside are one finding.
@@ -109,7 +66,7 @@ export const poolAppDataRule: AlertRule = {
 		const drafts: RuleDraft[] = [];
 		const observedPools = new Set<string>();
 
-		for (const b of busy.values()) {
+		for (const b of busy) {
 			if (!monitored.has(b.pool) || systemDataset.has(b.pool)) continue;
 			const share = b.seconds / WINDOW_SECONDS;
 			if (share < MIN_BUSY_SHARE) continue;
@@ -163,3 +120,50 @@ export const poolAppDataRule: AlertRule = {
 		return drafts;
 	},
 };
+
+export type BusyIdentity = { pool: string; identity: string; isContainer: boolean; seconds: number; end: number };
+
+// Each identity's io_sessions intervals, unioned and clipped to [from, to).
+export function busyIdentities(db: Database, from: number, to: number): BusyIdentity[] {
+	const rows = db
+		.prepare(`
+      SELECT pool,
+             COALESCE(NULLIF(container_name, ''), process_name) AS identity,
+             MAX(container_name != '') AS is_container,
+             started_at, ended_at
+      FROM io_sessions
+      WHERE ended_at > ? AND started_at < ? AND pool != ''
+      GROUP BY pool, identity, started_at, ended_at
+      ORDER BY pool, identity, started_at
+    `)
+		.all(from, to) as {
+		pool: string;
+		identity: string;
+		is_container: number;
+		started_at: number;
+		ended_at: number;
+	}[];
+
+	const busy = new Map<string, BusyIdentity>();
+	for (const r of rows) {
+		const key = `${r.pool} ${r.identity}`;
+		const lo = Math.max(r.started_at, from);
+		const hi = Math.min(r.ended_at, to);
+		if (hi <= lo) continue;
+		const cur = busy.get(key);
+		if (!cur) {
+			busy.set(key, {
+				pool: r.pool,
+				identity: r.identity,
+				isContainer: r.is_container === 1,
+				seconds: hi - lo,
+				end: hi,
+			});
+		} else {
+			// Rows are start-ordered; only count the part past the union's end.
+			cur.seconds += Math.max(0, hi - Math.max(lo, cur.end));
+			cur.end = Math.max(cur.end, hi);
+		}
+	}
+	return [...busy.values()];
+}

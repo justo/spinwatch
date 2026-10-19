@@ -20,11 +20,11 @@ import { probeIsRecording } from './probeUnreachable';
 // Observed time comes from daemon_sessions coverage; windows with < 50%
 // coverage are skipped rather than guessed at (unobserved time is not awake
 // time). Suppressed while probe contact is stale.
-const CURRENT_WINDOW_SECONDS = 86_400;
-const BASELINE_WINDOW_SECONDS = 6 * 86_400;
-const MIN_BASELINE_SHARE = 0.15;
-const MAX_CURRENT_SHARE = 0.02;
-const MIN_COVERAGE_SHARE = 0.5;
+export const CURRENT_WINDOW_SECONDS = 86_400;
+export const BASELINE_WINDOW_SECONDS = 6 * 86_400;
+export const MIN_BASELINE_SHARE = 0.15;
+export const MAX_CURRENT_SHARE = 0.02;
+export const MIN_COVERAGE_SHARE = 0.5;
 
 export const poolStoppedSleepingRule: AlertRule = {
 	id: 'pool_stopped_sleeping',
@@ -86,7 +86,7 @@ export const poolStoppedSleepingRule: AlertRule = {
 // sleep tier over [from, to), reconstructed from the state-transition log with
 // carry-in from the last state before the window. Returns null when the disk
 // has no observation at or before `from` (not enough history to judge).
-function sleepShare(db: Database, diskId: number, from: number, to: number, covered: number): number | null {
+export function sleepShare(db: Database, diskId: number, from: number, to: number, covered: number): number | null {
 	const carry = db
 		.prepare('SELECT tier FROM disk_states WHERE disk_id = ? AND recorded_at <= ? ORDER BY recorded_at DESC LIMIT 1')
 		.get(diskId, from) as { tier: string } | null;

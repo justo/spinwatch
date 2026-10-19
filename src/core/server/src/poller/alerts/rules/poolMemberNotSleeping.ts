@@ -11,9 +11,9 @@ import { ALWAYS_ON } from './standbyDisabled';
 // are the evidence that standby was reachable; no timer register is consulted.
 // UNVALIDATED(#331): that peers nap in step. If a mirror serves a steady read
 // load from one side, this raises on a healthy member.
-const WINDOW_SECONDS = 48 * 3600;
-const MIN_OBSERVED_SECONDS = 12 * 3600;
-const MIN_PEER_NAPS = 2;
+export const PEER_WINDOW_SECONDS = 48 * 3600;
+export const MIN_OBSERVED_SECONDS = 12 * 3600;
+export const MIN_PEER_NAPS = 2;
 const MIN_COVERAGE_SHARE = 0.5;
 
 type Member = { diskId: number; name: string; joinedAt: number };
@@ -56,7 +56,7 @@ export const poolMemberNotSleepingRule: AlertRule = {
 };
 
 function evaluateMember(ctx: AlertContext, pool: string, m: Member, members: Member[]): RuleDraft | null {
-	const windowStart = ctx.now - WINDOW_SECONDS;
+	const windowStart = ctx.now - PEER_WINDOW_SECONDS;
 	const from = Math.max(windowStart, m.joinedAt);
 	if (ctx.now - from < MIN_OBSERVED_SECONDS) return null;
 	if (coveredSeconds(ctx.db, from, ctx.now) < MIN_COVERAGE_SHARE * (ctx.now - from)) return null;
@@ -74,7 +74,9 @@ function evaluateMember(ctx: AlertContext, pool: string, m: Member, members: Mem
 	const naps = sleepers.map(p => p.naps);
 
 	const since =
-		from === m.joinedAt ? `since joining ${Math.floor((ctx.now - from) / 3600)}h ago` : `in ${WINDOW_SECONDS / 3600}h`;
+		from === m.joinedAt
+			? `since joining ${Math.floor((ctx.now - from) / 3600)}h ago`
+			: `in ${PEER_WINDOW_SECONDS / 3600}h`;
 	const own = hddStandby(ctx.db, m.diskId);
 	const target = sleepers.map(p => hddStandby(ctx.db, p.diskId));
 	return {
@@ -96,7 +98,7 @@ function evaluateMember(ctx: AlertContext, pool: string, m: Member, members: Mem
 	};
 }
 
-function hddStandby(db: Database, diskId: number): string | null {
+export function hddStandby(db: Database, diskId: number): string | null {
 	const row = db.prepare('SELECT hdd_standby FROM disks WHERE id = ?').get(diskId) as {
 		hdd_standby: string | null;
 	} | null;
@@ -114,14 +116,14 @@ function settingSentence(own: string | null, peers: (string | null)[]): string {
 	return `Set to ${standbyLabel(own)}, ${mates} ${joinList(distinct.map(standbyLabel))}.`;
 }
 
-function standbyLabel(value: string): string {
+export function standbyLabel(value: string): string {
 	if (value === 'ALWAYS ON') return 'Always On';
 	return /^\d+$/.test(value) ? `${value} min` : value;
 }
 
 // Observed, and never in standby, across [from, to]. A drive we could not read
 // is unknown rather than awake.
-function stayedAwake(db: Database, diskId: number, from: number, to: number): boolean {
+export function stayedAwake(db: Database, diskId: number, from: number, to: number): boolean {
 	const carry = db
 		.prepare('SELECT tier FROM disk_states WHERE disk_id = ? AND recorded_at <= ? ORDER BY recorded_at DESC LIMIT 1')
 		.get(diskId, from) as { tier: string } | null;
