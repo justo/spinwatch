@@ -416,7 +416,7 @@ describe('poller placement facts', () => {
 
 // Pool access (#249) is stamped like placement and served on /api/daemon.
 describe('poller pool access', () => {
-	const access = [
+	const access: PoolAccess[] = [
 		{
 			pool: 'pool2',
 			status: 'not_added',
