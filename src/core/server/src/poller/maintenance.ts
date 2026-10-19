@@ -49,36 +49,32 @@ export function recordMaintenance(
 		const lastClosedEnd = db.prepare(
 			'SELECT MAX(ended_at) AS at FROM maintenance_spans WHERE pool = ? AND kind = ? AND ended_at IS NOT NULL',
 		);
-		const live = new Set<string>();
 
 		for (const [kind, times] of seen) {
-			const existing = openByKind.get(kind);
-			if (existing) {
-				live.add(kind);
-				// MAX, not assignment: samples arrive newest-first within a window
-				// that slides, so a late or re-served older sample must never walk a
-				// span's last sighting backwards.
-				db.prepare('UPDATE maintenance_spans SET last_seen_at = MAX(last_seen_at, ?) WHERE id = ?').run(
-					Math.max(...times),
-					existing.id,
-				);
-				continue;
-			}
-			// Opened at the earliest sample so a zevent's exact start time (#337) lands
-			// on the timeline. The window reaches back past the previous run's end, so
-			// its trailing samples must not become this run's start.
+			// The window reaches back past the previous run's end; its trailing samples
+			// must not become this run's start (#337).
 			const floor = (lastClosedEnd.get(pool, kind) as { at: number | null }).at ?? Number.NEGATIVE_INFINITY;
 			const fresh = times.filter(t => t > floor);
 			if (fresh.length === 0) continue;
-			live.add(kind);
-			db.prepare(
-				'INSERT INTO maintenance_spans (pool, kind, started_at, ended_at, last_seen_at) VALUES (?, ?, ?, NULL, ?)',
-			).run(pool, kind, Math.min(...fresh), Math.max(...fresh));
-			opened++;
+			const first = Math.min(...fresh);
+			const last = Math.max(...fresh);
+			const existing = openByKind.get(kind);
+			if (existing) {
+				// MIN/MAX, not assignment: the zevent follower back-dates samples, so one
+				// can arrive after the span opened and must only ever widen it.
+				db.prepare(
+					'UPDATE maintenance_spans SET started_at = MIN(started_at, ?), last_seen_at = MAX(last_seen_at, ?) WHERE id = ?',
+				).run(first, last, existing.id);
+			} else {
+				db.prepare(
+					'INSERT INTO maintenance_spans (pool, kind, started_at, ended_at, last_seen_at) VALUES (?, ?, ?, NULL, ?)',
+				).run(pool, kind, first, last);
+				opened++;
+			}
 		}
 
 		for (const row of open) {
-			if (live.has(row.kind)) continue;
+			if (seen.has(row.kind)) continue;
 			db.prepare('UPDATE maintenance_spans SET ended_at = ? WHERE id = ?').run(row.last_seen_at, row.id);
 			closed++;
 		}

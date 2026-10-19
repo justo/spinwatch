@@ -114,6 +114,22 @@ describe('recordMaintenance', () => {
 		expect(open(db)).toHaveLength(1);
 	});
 
+	test("a back-dated sample moves an open span's start earlier", () => {
+		const db = openMemoryDb();
+		recordMaintenance(db, 'pool2', new Map([['scrub', [T + 15]]]));
+		recordMaintenance(db, 'pool2', new Map([['scrub', [T, T + 30]]]));
+		expect(open(db)[0]).toMatchObject({ started_at: T, last_seen_at: T + 30 });
+	});
+
+	test("the previous run's trailing samples do not widen the next open span", () => {
+		const db = openMemoryDb();
+		recordMaintenance(db, 'pool2', new Map([['scrub', [T]]]));
+		recordMaintenance(db, 'pool2', new Map());
+		recordMaintenance(db, 'pool2', new Map([['scrub', [T + 30]]]));
+		recordMaintenance(db, 'pool2', new Map([['scrub', [T, T + 60]]]));
+		expect(open(db)[1]).toMatchObject({ started_at: T + 30, last_seen_at: T + 60 });
+	});
+
 	test('pools do not interfere', () => {
 		const db = openMemoryDb();
 		recordMaintenance(db, 'pool2', new Map([['scrub', [T]]]));

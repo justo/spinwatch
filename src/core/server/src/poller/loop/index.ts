@@ -401,10 +401,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		for (const pool of poolNames) {
 			try {
 				const activities = await probe.zfsActivity(nowUnix, Math.max(windowSeconds, 60), pool, ac.signal);
-				// Every sighting per kind, on the sample's own timestamp: the earliest
-				// opens a span (#337), the newest extends it. The probe answers with a
-				// window either side of the instant asked about, so "there is a sample"
-				// is not "it is running right now".
+				// Every sighting per kind, on the sample's own clock: the earliest opens a
+				// span (#337), the newest extends it.
 				const timesByKind = new Map<string, number[]>();
 				for (const activity of activities) {
 					const at = unixSeconds(new Date(activity.at));
