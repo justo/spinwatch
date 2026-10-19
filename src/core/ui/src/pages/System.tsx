@@ -1,6 +1,7 @@
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { CompatCheckList, useProbeCompat } from '../components/ProbeDiagnostics';
+import { PoolAccessList, poolAccessSummary } from '../components/PoolAccessList';
 import { useSystemInfo } from '../hooks/useSystemInfo';
 import { useDaemonStatus } from '../hooks/useDaemonStatus';
 
@@ -50,6 +51,9 @@ export default function System() {
 		compatLabel = degraded ? 'Degraded' : 'Compatible';
 	}
 
+	const pools = daemon?.pool_access;
+	const poolSummary = pools ? poolAccessSummary(pools) : null;
+
 	return (
 		<div className="sw-sysgrid">
 			<Card title="Host">
@@ -76,6 +80,20 @@ export default function System() {
 								: `${daemon.fatrace_paths.length} watched`
 					}
 				/>
+			</Card>
+
+			<Card title="Pool access" meta={poolSummary && <Badge tone={poolSummary.tone}>{poolSummary.label}</Badge>}>
+				{pools === undefined && <div className="sw-sysempty">The probe has not reported which pools it was given.</div>}
+				{pools?.length === 0 && <div className="sw-sysempty">No pools found on this system.</div>}
+				{pools && pools.length > 0 && (
+					<>
+						<p className="sw-sysnote">
+							SpinWatch sees only the pools added to its storage in the TrueNAS app settings. Wakes on the rest are
+							still recorded, but cannot say which file or process caused them.
+						</p>
+						<PoolAccessList pools={pools} />
+					</>
+				)}
 			</Card>
 
 			<Card

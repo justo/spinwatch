@@ -17,6 +17,10 @@ import (
 const (
 	defaultMountPollInterval = 30 * time.Second
 	defaultWatchedFSType     = "zfs"
+
+	// The host's table, not ours: our own never shows a dataset created after
+	// start, and those are exactly the ones to report as unwatched (#249).
+	defaultMountinfoPath = "/proc/1/mountinfo"
 )
 
 // Runner manages a fanotify listener and populates a Buffer with events.
@@ -29,10 +33,16 @@ type Runner struct {
 	// Mount-watch tuning; the mount tests lower the interval and use tmpfs.
 	mountPollInterval time.Duration
 	watchedFSType     string
+	mountinfoPath     string
+
+	// ownMounts reads the container's own mountpoint → dataset table; nil
+	// treats every host dataset as reachable.
+	ownMounts func() (map[string]string, error)
 
 	mu           sync.RWMutex
 	mountTable   map[string]string
 	currentPaths []string
+	access       []PoolAccess
 
 	resync chan struct{}
 
@@ -61,6 +71,7 @@ func NewRunner(buf *events.Buffer, mountTable map[string]string, rediscover func
 		log:               log,
 		mountPollInterval: defaultMountPollInterval,
 		watchedFSType:     defaultWatchedFSType,
+		mountinfoPath:     defaultMountinfoPath,
 		resync:            make(chan struct{}, 1),
 	}
 	r.setMountTable(mountTable)
@@ -85,10 +96,37 @@ func (r *Runner) MountTable() map[string]string {
 	return maps.Clone(r.mountTable)
 }
 
+// SetOwnMounts limits the watch paths to datasets mounted into the container,
+// and reports the rest on Access. Call it before Run.
+func (r *Runner) SetOwnMounts(own func() (map[string]string, error)) {
+	r.ownMounts = own
+	r.setMountTable(r.MountTable())
+}
+
+// Access reports, per pool, which of the host's datasets the container cannot
+// reach. Nil until SetOwnMounts.
+func (r *Runner) Access() []PoolAccess {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return slices.Clone(r.access)
+}
+
 func (r *Runner) setMountTable(table map[string]string) {
+	paths := sortedMountpoints(table)
+	var access []PoolAccess
+	if r.ownMounts != nil {
+		own, err := r.ownMounts()
+		if err != nil {
+			r.log.Warn("own mount table unreadable — watching every dataset as if mounted", "err", err)
+		} else {
+			paths = slices.DeleteFunc(paths, func(path string) bool { return own[path] != table[path] })
+			access = poolAccess(table, own)
+		}
+	}
 	r.mu.Lock()
 	r.mountTable = table
-	r.currentPaths = sortedMountpoints(table)
+	r.currentPaths = paths
+	r.access = access
 	r.mu.Unlock()
 }
 

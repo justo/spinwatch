@@ -1,4 +1,4 @@
-import type { CauseSource } from '@spinwatch/shared';
+import type { CauseSource, PoolAccess } from '@spinwatch/shared';
 
 // Wire types for the browser API. Mirrors what src/core/server/src/routes/api
 // serves; the request layer that fetches them is in ./index.ts.
@@ -207,6 +207,8 @@ export type DaemonStatus = {
 	seconds_ago: number | null;
 	// undefined = poll loop hasn't reported yet; null = fatrace disabled; string[] = enabled
 	fatrace_paths: string[] | null | undefined;
+	// undefined = the probe has not reported which datasets it was given
+	pool_access: PoolAccess[] | undefined;
 };
 
 // One host-dependency check from the probe's startup preflight (#33).

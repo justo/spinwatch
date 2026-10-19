@@ -56,6 +56,12 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		"monitored_devices": devices,
 		"placement":         facts,
 	}
+	// Absent when this probe cannot compare, which is not "everything reached".
+	if s.poolAccessFn != nil {
+		if access := s.poolAccessFn(); access != nil {
+			body["pool_access"] = access
+		}
+	}
 	// Verdicts only. /diagnostics carries the platform's last_error, which can
 	// name the host, and preflight's check detail. "warn" is what tells a
 	// caller a passing report is still worth fetching in full; omitting compat
