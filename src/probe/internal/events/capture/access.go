@@ -45,11 +45,15 @@ func poolAccess(host, own map[string]string) []PoolAccess {
 			access = &PoolAccess{Pool: pool, Unwatched: []DatasetAccess{}}
 			byPool[pool] = access
 		}
+		grantable := isGrantable(mountpoint)
 		if own[mountpoint] == dataset {
-			reached[pool]++
+			// /mnt itself is a boot-pool dataset, reached under the compose's
+			// /mnt bind, and must not make the boot pool read as watched.
+			if grantable {
+				reached[pool]++
+			}
 			continue
 		}
-		grantable := isGrantable(mountpoint)
 		if grantable {
 			missingGrantable[pool]++
 		}

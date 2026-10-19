@@ -109,8 +109,11 @@ func TestPoolAccessWithAllOfMntMounted(t *testing.T) {
 		"/mnt/.ix-apps":     "pool1/ix-apps",
 		"/mnt/pool2":        "pool2",
 		"/":                 "boot-pool/ROOT/25.10.7",
+		"/mnt":              "boot-pool/ROOT/25.10.7/mnt",
 	}
+	// Found on the rig: the bound /mnt is itself a boot-pool dataset.
 	own := map[string]string{
+		"/mnt":              "boot-pool/ROOT/25.10.7/mnt",
 		"/mnt/pool1":        "pool1",
 		"/mnt/pool1/foobar": "pool1/foobar",
 		"/mnt/.ix-apps":     "pool1/ix-apps",

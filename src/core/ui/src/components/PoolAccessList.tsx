@@ -23,6 +23,25 @@ function hint(access: PoolAccess): string | null {
 	}
 }
 
+type Unwatched = PoolAccess['unwatched'][number];
+
+// Folds each dataset into its nearest listed ancestor: the system dataset alone
+// is seven rows, and granting (or not) the parent decides its children.
+export function topLevelDatasets(unwatched: Unwatched[]): { dataset: Unwatched; nested: number }[] {
+	const listed = new Set(unwatched.map(d => d.dataset));
+	const parentOf = (name: string): string | null => {
+		for (let i = name.lastIndexOf('/'); i > 0; i = name.lastIndexOf('/', i - 1)) {
+			if (listed.has(name.slice(0, i))) return name.slice(0, i);
+		}
+		return null;
+	};
+	const roots = unwatched.filter(d => parentOf(d.dataset) === null);
+	return roots.map(root => ({
+		dataset: root,
+		nested: unwatched.filter(d => d !== root && d.dataset.startsWith(root.dataset + '/')).length,
+	}));
+}
+
 // Counts what needs the operator, for the card's badge. An `unavailable` pool
 // (the boot pool) is a fact, not something they can fix.
 export function poolAccessSummary(pools: PoolAccess[]): { tone: Tone; label: string } {
