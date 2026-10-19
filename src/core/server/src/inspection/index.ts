@@ -536,7 +536,7 @@ function diskSleep(ctx: Ctx, m: Member, data: DiskData): InspectionCheck {
 		verdict: share === null ? 'unknown' : data.lastSleep === null ? 'flag' : 'info',
 		summary:
 			share === null
-				? 'Not observed long enough to measure.'
+				? `Not observed for a full 24h yet; ${naps(count)} so far.`
 				: `Asleep ${pct(share)} of the last 24h; ${naps(count)} in 7d.`,
 		facts: [
 			{ label: 'Asleep, last 24h', value: share === null ? 'unknown' : pct(share) },
