@@ -118,9 +118,10 @@ paths:
       description: |
         Returns filesystem read and write events captured by fanotify within a
         sliding window centred on `woken_at`. Only events whose paths fall under one of
-        the provided `paths` prefixes are returned. If no `paths` are supplied
-        the watch-path guard is skipped and all buffered events in the window
-        are returned.
+        the provided `paths` prefixes are returned. With no `paths` the answer is
+        always empty: a wake query names what it is attributing, so an
+        unfiltered one is a caller bug. /events/drain is the opposite and returns
+        everything when `paths` is omitted.
       parameters:
         - name: woken_at
           in: query
