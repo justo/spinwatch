@@ -33,6 +33,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/diskstats"
 	"github.com/justo/spinwatch/src/probe/internal/drives"
 	"github.com/justo/spinwatch/src/probe/internal/events"
+	"github.com/justo/spinwatch/src/probe/internal/events/capture"
 	"github.com/justo/spinwatch/src/probe/internal/jobs"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
 	"github.com/justo/spinwatch/src/probe/internal/placement"
@@ -49,6 +50,8 @@ type Config struct {
 	Buffer     *events.Buffer
 	WatchPaths func() []string
 	MountTable func() map[string]string
+	// PoolAccess reports which host datasets the container was not given (#249).
+	PoolAccess func() []capture.PoolAccess
 
 	ZFSActivity func(pool string, from, to time.Time) []zfs.Activity
 	TxgActivity func(pool string, from, to time.Time) []txg.Sample
@@ -91,6 +94,7 @@ type Server struct {
 	buf           *events.Buffer
 	watchPathsFn  func() []string
 	mountTableFn  func() map[string]string
+	poolAccessFn  func() []capture.PoolAccess
 	placementFn   func() []placement.Fact
 	discoveryFn   func() DiscoveryStatus
 	attachmentsFn func() (attachments.Sweep, bool)
@@ -144,6 +148,7 @@ func New(cfg Config) *Server {
 		buf:           cfg.Buffer,
 		watchPathsFn:  cfg.WatchPaths,
 		mountTableFn:  cfg.MountTable,
+		poolAccessFn:  cfg.PoolAccess,
 		zfsActivityFn: cfg.ZFSActivity,
 		txgActivityFn: cfg.TxgActivity,
 		diskStatsFn:   cfg.DiskStats,

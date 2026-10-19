@@ -74,6 +74,7 @@ func main() {
 	runner = capture.NewRunner(buf, nil,
 		func() map[string]string { return drives.DiscoverDatasets(discovered.Pools()) },
 		attribution.NewAttributor(containerResolver), log)
+	runner.SetOwnMounts(capture.OwnZFSMounts)
 	if report.OK {
 		startSensors(ctx, log, discovered)
 	}
@@ -148,6 +149,7 @@ func main() {
 		Buffer:      buf,
 		WatchPaths:  runner.WatchPaths,
 		MountTable:  runner.MountTable,
+		PoolAccess:  runner.Access,
 		ZFSActivity: zfsStore.Query,
 		TxgActivity: txgStore.Query,
 		DiskStats:   diskStatsStore.Query,

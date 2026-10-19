@@ -270,6 +270,18 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 	};
 
+	const stampPoolAccess = (info: ProbeInfo) => {
+		try {
+			if (Array.isArray(info.pool_access)) {
+				upsertConfig(db, { pool_access: JSON.stringify(info.pool_access) });
+			} else {
+				db.prepare("DELETE FROM config WHERE key = 'pool_access'").run();
+			}
+		} catch (e) {
+			log.warn('failed to stamp pool access', { err: errString(e) });
+		}
+	};
+
 	// A probe that structurally cannot answer — no such route, no collector —
 	// retires every open row, for the same reason stampPlacement deletes its
 	// stale key (#235). A probe that merely could not answer *this* tick does
@@ -557,6 +569,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 		stampProbeContact();
 		stampPlacement(info);
+		stampPoolAccess(info);
 		refreshWatchPaths(info);
 
 		// Before the compat gate, not after: the probe's credential route stays

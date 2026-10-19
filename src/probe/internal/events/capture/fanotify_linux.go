@@ -47,7 +47,7 @@ func (r *Runner) Run(ctx context.Context) error {
 
 	// Watch first: the baseline is taken here, so a dataset mounted before the
 	// marks go on is still reported.
-	mountChanged := watchMountinfo(ctx, r.mountPollInterval, r.watchedFSType, r.log)
+	mountChanged := watchMountinfo(ctx, r.mountinfoPath, r.mountPollInterval, r.watchedFSType, r.log)
 	r.applyPaths(fd, r.WatchPaths())
 
 	epfd, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)

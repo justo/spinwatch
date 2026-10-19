@@ -1,3 +1,5 @@
+import type { PoolAccess } from '@spinwatch/shared';
+import { getDaemonStatus } from '../db/queries/daemon';
 import { describe, test, expect } from 'bun:test';
 import { openMemoryDb, registerDisk, insertState } from '../db';
 import { EventStream } from '../stream';
@@ -409,6 +411,53 @@ describe('poller placement facts', () => {
 		);
 		await runOneTick(db, probeWithInfo({ watch_paths: [], monitored_devices: [], mount_table: {} }));
 		expect(storedPlacement(db)).toBeUndefined();
+	});
+});
+
+// Pool access (#249) is stamped like placement and served on /api/daemon.
+describe('poller pool access', () => {
+	const access: PoolAccess[] = [
+		{
+			pool: 'pool2',
+			status: 'not_added',
+			unwatched: [{ dataset: 'pool2', mountpoint: '/mnt/pool2', grantable: true }],
+		},
+	];
+	function probeWithInfo(info: Record<string, unknown>): ProbeClient {
+		return {
+			describe: () => 'fake',
+			drives: async () => [{ device: '/dev/sda', pool: 'pool2', model: 'WD', state: 'ACTIVE', serial: 'S1' }],
+			health: async () => {},
+			info: async () => info,
+			pools: async () => [],
+			eventsQuery: async () => [],
+			zfsActivity: async () => [],
+			zfsTxgs: async () => [],
+			journalEntries: async () => [],
+			sleep: async () => {},
+		} as unknown as ProbeClient;
+	}
+	async function runOneTick(db: ReturnType<typeof openMemoryDb>, probe: ProbeClient): Promise<void> {
+		const handle = startPoller({ db, stream: new EventStream(), probe, log: silent, intervalOverrideSeconds: 0.01 });
+		await handle.started;
+		await Bun.sleep(60);
+		await handle.stop();
+	}
+	const base = { watch_paths: [], monitored_devices: [], mount_table: {} };
+
+	test('stamps the pool access reported by /info and serves it on the daemon status', async () => {
+		const db = openMemoryDb();
+		await runOneTick(db, probeWithInfo({ ...base, pool_access: access }));
+		expect(getDaemonStatus(db).pool_access).toEqual(access);
+	});
+
+	test('a probe that cannot report pool access clears a stale stamp', async () => {
+		const db = openMemoryDb();
+		db.prepare("INSERT INTO config (key, value, updated_at) VALUES ('pool_access', ?, unixepoch())").run(
+			JSON.stringify(access),
+		);
+		await runOneTick(db, probeWithInfo(base));
+		expect(getDaemonStatus(db).pool_access).toBeUndefined();
 	});
 });
 
