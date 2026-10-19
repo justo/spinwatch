@@ -65,10 +65,11 @@ export function PoolAccessList({ pools }: { pools: PoolAccess[] }) {
 						{note && <div className="sw-compat__detail">{note}</div>}
 						{access.unwatched.length > 0 && (access.status === 'watched' || access.status === 'partial') && (
 							<ul className="sw-poolaccess__datasets">
-								{access.unwatched.map(d => (
+								{topLevelDatasets(access.unwatched).map(({ dataset: d, nested }) => (
 									<li key={d.dataset}>
 										<span className="sw-compat__found">{d.dataset}</span>
 										<span className="sw-compat__req">{d.mountpoint}</span>
+										{nested > 0 && <span className="sw-compat__req">+{nested} inside</span>}
 										{!d.grantable && <span className="sw-compat__label">cannot be granted</span>}
 									</li>
 								))}

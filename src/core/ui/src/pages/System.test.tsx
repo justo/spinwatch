@@ -43,7 +43,11 @@ describe('System page', () => {
 			{
 				pool: 'tank',
 				status: 'partial',
-				unwatched: [{ dataset: 'tank/new', mountpoint: '/mnt/tank/new', grantable: true }],
+				unwatched: [
+					{ dataset: 'tank/new', mountpoint: '/mnt/tank/new', grantable: true },
+					{ dataset: 'tank/.system', mountpoint: '/var/db/system', grantable: false },
+					{ dataset: 'tank/.system/nfs', mountpoint: '/var/db/system/nfs', grantable: false },
+				],
 			},
 		]);
 		render(<System />);
@@ -53,6 +57,8 @@ describe('System page', () => {
 		expect(screen.getByText(/Add \/mnt\/pool2 to SpinWatch's storage/)).toBeTruthy();
 		expect(screen.getByText('Partly watched')).toBeTruthy();
 		expect(screen.getByText('tank/new')).toBeTruthy();
+		expect(screen.getByText('+1 inside')).toBeTruthy();
+		expect(screen.queryByText('tank/.system/nfs')).toBeNull();
 		expect(screen.getByText('Cannot be watched')).toBeTruthy();
 		expect(screen.queryByText('boot-pool/ROOT')).toBeNull();
 	});
