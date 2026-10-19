@@ -10,7 +10,7 @@ const T = 1_700_000_000;
 
 function app() {
 	const db = openMemoryDb();
-	recordMaintenance(db, 'pool2', new Map([['scrub', T]]));
+	recordMaintenance(db, 'pool2', new Map([['scrub', [T]]]));
 	return { db, api: apiRoutes(db, new EventStream()) };
 }
 

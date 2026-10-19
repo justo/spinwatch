@@ -942,3 +942,35 @@ describe('poller compat report caching (#33)', () => {
 		expect(counts.diagnostics).toBe(1);
 	});
 });
+
+describe('poller maintenance spans', () => {
+	test('a span opens at the earliest sample the probe returned, not the newest', async () => {
+		const db = openMemoryDb();
+		const probe = {
+			describe: () => 'fake',
+			drives: async () => [{ device: '/dev/sda', pool: 'pool2', model: 'WD', state: 'ACTIVE', serial: 'S1' }],
+			health: async () => {},
+			info: async () => ({ watch_paths: [], monitored_devices: [], mount_table: {} }),
+			pools: async () => [{ name: 'pool2', health: 'ONLINE' }],
+			eventsQuery: async () => [],
+			zfsActivity: async () => [
+				{ pool: 'pool2', kind: 'scrub', at: '2023-11-14T22:13:50Z' },
+				{ pool: 'pool2', kind: 'scrub', at: '2023-11-14T22:13:20Z' },
+				{ pool: 'pool2', kind: 'scrub', at: '2023-11-14T22:13:35Z' },
+			],
+			zfsTxgs: async () => [],
+			journalEntries: async () => [],
+			sleep: async () => {},
+		} as unknown as ProbeClient;
+
+		const handle = startPoller({ db, stream: new EventStream(), probe, log: silent, intervalOverrideSeconds: 0.01 });
+		await handle.started;
+		await Bun.sleep(60);
+		await handle.stop();
+
+		const at = (iso: string) => Date.parse(iso) / 1000;
+		expect(db.prepare('SELECT kind, started_at, last_seen_at FROM maintenance_spans').all()).toEqual([
+			{ kind: 'scrub', started_at: at('2023-11-14T22:13:20Z'), last_seen_at: at('2023-11-14T22:13:50Z') },
+		]);
+	});
+});

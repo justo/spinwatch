@@ -401,18 +401,17 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		for (const pool of poolNames) {
 			try {
 				const activities = await probe.zfsActivity(nowUnix, Math.max(windowSeconds, 60), pool, ac.signal);
-				// Newest sighting per kind, from the sample's own timestamp. The probe
-				// answers with everything in a window either side of the instant asked
-				// about, so "there is a sample" is not "it is running right now" — the
-				// newest one is as close as this gets, and it is what a span's end is
-				// eventually written from.
-				const newestByKind = new Map<string, number>();
+				// Every sighting per kind, on the sample's own clock: the earliest opens a
+				// span (#337), the newest extends it.
+				const timesByKind = new Map<string, number[]>();
 				for (const activity of activities) {
 					const at = unixSeconds(new Date(activity.at));
 					if (!Number.isFinite(at)) continue;
-					newestByKind.set(activity.kind, Math.max(newestByKind.get(activity.kind) ?? at, at));
+					const times = timesByKind.get(activity.kind);
+					if (times) times.push(at);
+					else timesByKind.set(activity.kind, [at]);
 				}
-				recordMaintenance(db, pool, newestByKind);
+				recordMaintenance(db, pool, timesByKind);
 			} catch (e) {
 				if (!ac.signal.aborted) {
 					log.warn('maintenance sampling failed for pool', { pool, err: errString(e) });

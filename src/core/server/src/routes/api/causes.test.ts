@@ -49,7 +49,7 @@ type Body = {
 describe('GET /causes/:source/:name', () => {
 	test('serves a ZFS maintenance cause from the spans the probe watched', async () => {
 		const a = app();
-		recordMaintenance(a.db, 'pool2', new Map([['scrub', T]]));
+		recordMaintenance(a.db, 'pool2', new Map([['scrub', [T]]]));
 
 		const body = (await (
 			await get(a, `/causes/zfs/${encodeURIComponent(zfsAttributionLabel('scrub'))}`)
@@ -64,7 +64,7 @@ describe('GET /causes/:source/:name', () => {
 	test('a scrub that woke nothing still has a page', async () => {
 		// The spans record what ran; the attributions only what woke a disk.
 		const a = app();
-		recordMaintenance(a.db, 'pool2', new Map([['trim', T]]));
+		recordMaintenance(a.db, 'pool2', new Map([['trim', [T]]]));
 
 		const res = await get(a, '/causes/zfs/ZFS%20trim');
 		expect(res.status).toBe(200);
@@ -73,7 +73,7 @@ describe('GET /causes/:source/:name', () => {
 
 	test('counts the wakes it was the primary cause of', async () => {
 		const a = app();
-		recordMaintenance(a.db, 'pool2', new Map([['scrub', T]]));
+		recordMaintenance(a.db, 'pool2', new Map([['scrub', [T]]]));
 		attribution(a.db, { source: 'zfs', name: 'ZFS scrub', at: T + 10 });
 		attribution(a.db, { source: 'zfs', name: 'ZFS scrub', at: T + 20, primary: false });
 
