@@ -1,3 +1,4 @@
+import type { SleepInspection } from '@spinwatch/shared';
 export * from './types';
 
 import type {
@@ -159,6 +160,7 @@ export const api = {
 		return request<ActivityItemDTO[]>(`/api/activity${q ? '?' + q : ''}`, { signal });
 	},
 	getPools: (signal?: AbortSignal) => request<PoolStatus[]>('/api/pools', { signal }),
+	getInspection: () => request<SleepInspection>('/api/inspection'),
 	getKbDigest: () => request<KbDigest>('/api/knowledge/digest'),
 	dismissKbDigest: () => request<{ ok: boolean }>('/api/knowledge/digest/dismiss', { method: 'POST' }),
 	getKbPrograms: () => request<{ fingerprint: string; programs: KbProgram[] }>('/api/knowledge/programs'),

@@ -91,7 +91,7 @@ function commandProcesses(command: string): Set<string> {
 
 // Pools a cron command names by path. When it names any, activity elsewhere is
 // not that job's.
-function commandPools(command: string): Set<string> {
+export function commandPools(command: string): Set<string> {
 	return new Set([...command.matchAll(/\/mnt\/([^/\s'"]+)/g)].map(m => m[1]!));
 }
 

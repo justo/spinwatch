@@ -20,65 +20,92 @@ import { probeIsRecording } from './probeUnreachable';
 // Observed time comes from daemon_sessions coverage; windows with < 50%
 // coverage are skipped rather than guessed at (unobserved time is not awake
 // time). Suppressed while probe contact is stale.
-const CURRENT_WINDOW_SECONDS = 86_400;
-const BASELINE_WINDOW_SECONDS = 6 * 86_400;
-const MIN_BASELINE_SHARE = 0.15;
-const MAX_CURRENT_SHARE = 0.02;
-const MIN_COVERAGE_SHARE = 0.5;
+export const CURRENT_WINDOW_SECONDS = 86_400;
+export const BASELINE_WINDOW_SECONDS = 6 * 86_400;
+export const MIN_BASELINE_SHARE = 0.15;
+export const MAX_CURRENT_SHARE = 0.02;
+export const MIN_COVERAGE_SHARE = 0.5;
+
+export type PoolSleepObservation = {
+	pool: string;
+	current: number | null; // pool share, the minimum over members; null = a member lacks history
+	baseline: number | null;
+	raises: boolean;
+};
+
+export type PoolSleepObservations = {
+	recording: boolean;
+	currentCovered: number;
+	baselineCovered: number;
+	covered: boolean; // both windows met MIN_COVERAGE_SHARE
+	pools: PoolSleepObservation[];
+};
+
+// What the rule sees for every monitored pool, gates included; evaluate raises from it.
+// Pools are skipped when a gate fails unless `all` is set, so a paused tick stays cheap.
+export function observePoolSleep(ctx: AlertContext, all = false): PoolSleepObservations {
+	const recording = probeIsRecording(ctx);
+	const currentFrom = ctx.now - CURRENT_WINDOW_SECONDS;
+	const baselineFrom = currentFrom - BASELINE_WINDOW_SECONDS;
+	const currentCovered = coveredSeconds(ctx.db, currentFrom, ctx.now);
+	const baselineCovered = coveredSeconds(ctx.db, baselineFrom, currentFrom);
+	const covered =
+		currentCovered >= MIN_COVERAGE_SHARE * CURRENT_WINDOW_SECONDS &&
+		baselineCovered >= MIN_COVERAGE_SHARE * BASELINE_WINDOW_SECONDS;
+
+	if (!all && !(recording && covered)) return { recording, currentCovered, baselineCovered, covered, pools: [] };
+
+	const monitored = monitoredPools(ctx.db);
+	const rows = ctx.db
+		.prepare(
+			"SELECT pool, GROUP_CONCAT(disk_id) AS disk_ids FROM pool_memberships WHERE left_at IS NULL AND pool != '' GROUP BY pool",
+		)
+		.all() as { pool: string; disk_ids: string }[];
+
+	const pools: PoolSleepObservation[] = [];
+	for (const p of rows) {
+		if (!monitored.has(p.pool)) continue;
+		const diskIds = p.disk_ids.split(',').map(Number);
+		// A member predating observation would skew the min, so one null voids the pool.
+		const current = minShare(ctx, diskIds, currentFrom, ctx.now, currentCovered);
+		const baseline = minShare(ctx, diskIds, baselineFrom, currentFrom, baselineCovered);
+		const raises =
+			recording &&
+			covered &&
+			current !== null &&
+			baseline !== null &&
+			baseline >= MIN_BASELINE_SHARE &&
+			current <= MAX_CURRENT_SHARE;
+		pools.push({ pool: p.pool, current, baseline, raises });
+	}
+	return { recording, currentCovered, baselineCovered, covered, pools };
+}
+
+function minShare(ctx: AlertContext, diskIds: number[], from: number, to: number, covered: number): number | null {
+	let min = Number.POSITIVE_INFINITY;
+	for (const id of diskIds) {
+		const share = sleepShare(ctx.db, id, from, to, covered);
+		if (share === null) return null;
+		min = Math.min(min, share);
+	}
+	return diskIds.length > 0 ? min : null;
+}
 
 export const poolStoppedSleepingRule: AlertRule = {
 	id: 'pool_stopped_sleeping',
 	evaluate(ctx: AlertContext): RuleDraft[] {
-		if (!probeIsRecording(ctx)) return [];
-
-		const currentFrom = ctx.now - CURRENT_WINDOW_SECONDS;
-		const baselineFrom = currentFrom - BASELINE_WINDOW_SECONDS;
-
-		const currentCovered = coveredSeconds(ctx.db, currentFrom, ctx.now);
-		const baselineCovered = coveredSeconds(ctx.db, baselineFrom, currentFrom);
-		if (currentCovered < MIN_COVERAGE_SHARE * CURRENT_WINDOW_SECONDS) return [];
-		if (baselineCovered < MIN_COVERAGE_SHARE * BASELINE_WINDOW_SECONDS) return [];
-
-		const monitored = monitoredPools(ctx.db);
-		const pools = ctx.db
-			.prepare(
-				"SELECT pool, GROUP_CONCAT(disk_id) AS disk_ids FROM pool_memberships WHERE left_at IS NULL AND pool != '' GROUP BY pool",
-			)
-			.all() as { pool: string; disk_ids: string }[];
-
-		const drafts: RuleDraft[] = [];
-		for (const p of pools) {
-			if (!monitored.has(p.pool)) continue;
-			const diskIds = p.disk_ids.split(',').map(Number);
-
-			let poolBaseline = Number.POSITIVE_INFINITY;
-			let poolCurrent = Number.POSITIVE_INFINITY;
-			let insufficient = false;
-			for (const id of diskIds) {
-				const baseline = sleepShare(ctx.db, id, baselineFrom, currentFrom, baselineCovered);
-				const current = sleepShare(ctx.db, id, currentFrom, ctx.now, currentCovered);
-				if (baseline === null || current === null) {
-					insufficient = true; // a member predating observation would skew the min
-					break;
-				}
-				poolBaseline = Math.min(poolBaseline, baseline);
-				poolCurrent = Math.min(poolCurrent, current);
-			}
-			if (insufficient || diskIds.length === 0) continue;
-			if (poolBaseline < MIN_BASELINE_SHARE || poolCurrent > MAX_CURRENT_SHARE) continue;
-
-			drafts.push({
+		return observePoolSleep(ctx)
+			.pools.filter(p => p.raises)
+			.map(p => ({
 				key: p.pool,
-				severity: 'warn',
+				severity: 'warn' as const,
 				title: `${p.pool} has stopped sleeping`,
-				detail: `${p.pool} slept ~${Math.round(poolBaseline * 100)}% of observed time over the prior six days, ~${Math.round(
-					poolCurrent * 100,
+				detail: `${p.pool} slept ~${Math.round(p.baseline! * 100)}% of observed time over the prior six days, ~${Math.round(
+					p.current! * 100,
 				)}% in the last 24h. Something new is keeping it awake — check recent wake causes and continuous IO.`,
 				pool: p.pool,
-				context: { pool: p.pool, baseline_share: poolBaseline, current_share: poolCurrent },
-			});
-		}
-		return drafts;
+				context: { pool: p.pool, baseline_share: p.baseline, current_share: p.current },
+			}));
 	},
 };
 
@@ -86,7 +113,7 @@ export const poolStoppedSleepingRule: AlertRule = {
 // sleep tier over [from, to), reconstructed from the state-transition log with
 // carry-in from the last state before the window. Returns null when the disk
 // has no observation at or before `from` (not enough history to judge).
-function sleepShare(db: Database, diskId: number, from: number, to: number, covered: number): number | null {
+export function sleepShare(db: Database, diskId: number, from: number, to: number, covered: number): number | null {
 	const carry = db
 		.prepare('SELECT tier FROM disk_states WHERE disk_id = ? AND recorded_at <= ? ORDER BY recorded_at DESC LIMIT 1')
 		.get(diskId, from) as { tier: string } | null;

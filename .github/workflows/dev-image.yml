@@ -1,14 +1,11 @@
-name: Dev image
+name: Deploy dev images
 
-# Publishes a disposable image pair for testing on the TrueNAS dev VM.
+# Publishes a disposable image pair for testing on a dev NAS or the rig.
 #
-# Dispatch-only and deliberately not on push: a build per commit is waste, and
-# this is for the moments you actually want to deploy something.
-#
-# It publishes to `*-dev` packages, tagged `sha-<short>` and nothing else. The
+# It publishes to `*-dev` packages, tagged `sha-<short>` plus the moving `dev`
+# tag, which a test NAS tracks so a redeploy picks up the last dispatch. The
 # `latest` and `version` inputs are never passed, and `images.yml` refuses them
-# on a suffixed package anyway — so there is no path from here to a tag anything
-# deploys from.
+# on a suffixed package anyway — so nothing here reaches a release tag.
 on:
   workflow_dispatch:
     inputs:
@@ -16,6 +13,7 @@ on:
         description: Branch or commit to build.
         type: string
         required: true
+        default: develop
 
 permissions:
   contents: read

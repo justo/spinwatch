@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'bun:test';
 import { openMemoryDb, registerDisk, insertState } from '../../../db';
 import type { AlertContext } from '../types';
-import { poolMemberNotSleepingRule } from './poolMemberNotSleeping';
+import { observePeers, poolMemberNotSleepingRule } from './poolMemberNotSleeping';
 
 const NOW = Math.floor(Date.now() / 1000);
 const H = 3600;
@@ -219,5 +219,16 @@ describe('poolMemberNotSleepingRule', () => {
 
 		const stale = { db, config: { probe_last_contact: String(NOW - 3600) }, now: NOW };
 		expect(poolMemberNotSleepingRule.evaluate(stale)).toHaveLength(0);
+	});
+
+	test('a paused tick does no per-member work', () => {
+		const db = openMemoryDb();
+		observedSince(db, NOW - 10 * D);
+		member(db, '/dev/sda', 'tank');
+		member(db, '/dev/sdb', 'tank');
+		const paused = { db, config: { probe_last_contact: String(NOW - 3600) }, now: NOW };
+
+		expect(observePeers(paused)).toEqual([]);
+		expect(observePeers(paused, true).map(o => o.outcome)).toEqual(['not_recording', 'not_recording']);
 	});
 });

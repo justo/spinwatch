@@ -7,8 +7,8 @@
 # every release (Actions → Release).
 #
 # SPINWATCH_PACKAGE_SUFFIX=-dev points both services at the disposable packages
-# Actions → Dev image publishes. Those carry only `sha-<short>` tags, so set
-# SPINWATCH_TAG with it — `-dev` has no `latest` to fall back to.
+# Actions → Build dev images publishes. Set SPINWATCH_TAG with it — `dev` to
+# track the last dispatch, or a `sha-<short>`; `-dev` has no `latest`.
 #
 # For local image builds (task infra:deploy) this is overlaid by
 # docker-compose.build.yml, which points the services back at local tags.

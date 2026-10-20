@@ -1,0 +1,68 @@
+import { describe, test, expect, vi, beforeEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import type { InspectionCheck, SleepInspection } from '@spinwatch/shared';
+import Inspection from './Inspection';
+import { api } from '../api';
+
+function check(p: Partial<InspectionCheck> = {}): InspectionCheck {
+	return {
+		id: 'always_on',
+		input: 'HDD Standby set to Always On',
+		issues: [226],
+		status: 'shipped',
+		verdict: 'ok',
+		summary: 'Configured to spin down after 30 min of quiet.',
+		facts: [],
+		alerts: [],
+		...p,
+	};
+}
+
+function inspection(): SleepInspection {
+	return {
+		generated_at: 1_770_000_000,
+		recording: true,
+		coverage_24h: 1,
+		pools: [
+			{
+				pool: 'tank',
+				checks: [
+					check({ id: 'atime', input: '`atime`, snapshot tasks', issues: [77], status: 'not_built', verdict: 'none' }),
+				],
+				disks: [
+					{
+						disk_id: 1,
+						name: 'tank-1',
+						model: 'MODEL-A',
+						tier: 'sleep',
+						checks: [
+							check({
+								verdict: 'flag',
+								facts: [{ label: 'HDD Standby', value: 'Always On' }],
+								alerts: [{ title: 'Set never to spin down', severity: 'warn' }],
+							}),
+						],
+					},
+				],
+			},
+		],
+	};
+}
+
+beforeEach(() => {
+	vi.restoreAllMocks();
+});
+
+describe('Sleep inspection', () => {
+	test('lists unbuilt inputs beside shipped ones, with their data and alerts', async () => {
+		vi.spyOn(api, 'getInspection').mockResolvedValue(inspection());
+		render(<Inspection />);
+
+		await waitFor(() => expect(screen.getByText('Pool · tank')).toBeInTheDocument());
+		expect(screen.getByText('not built yet')).toBeInTheDocument();
+		expect(screen.getByText('#77')).toHaveAttribute('href', 'https://github.com/justo/spinwatch/issues/77');
+		expect(screen.getByText('Always On')).toBeInTheDocument();
+		expect(screen.getByText('Alert active: Set never to spin down')).toBeInTheDocument();
+		expect(screen.getAllByText('1 flagged')).toHaveLength(2);
+	});
+});

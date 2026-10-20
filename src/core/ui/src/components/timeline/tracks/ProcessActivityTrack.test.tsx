@@ -178,6 +178,19 @@ describe('ProcessActivityTrack', () => {
 			fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
 			expect(screen.getByTestId('process-tooltip')).toHaveTextContent('WOKE DISK');
 		});
+
+		it('marks only the waker inside a mixed cluster, and names it', () => {
+			const { container } = renderTrack([
+				ev(1, 10, 11, { process: 'zsh' }),
+				ev(2, 12, 13, { process: 'sshd', wokeDisk: true }),
+			]);
+			const bar = container.querySelector('[data-testid="process-bar"]') as HTMLElement;
+			expect(bar.querySelectorAll('[data-testid="wake-mark"]')).toHaveLength(1);
+			expect(bar.style.backgroundColor).toBe('var(--accent-dim)');
+			fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+			const rows = screen.getByTestId('process-tooltip').querySelectorAll('[data-woke]');
+			expect([...rows].map(r => r.textContent)).toEqual(['sshdwoke×1']);
+		});
 	});
 
 	describe('a session started by a scheduled task (#236)', () => {

@@ -35,6 +35,8 @@ export interface ProcessBar {
 	open: boolean;
 	/** At least one session here is what spun the pool up (`wokeDisk`). */
 	woke: boolean;
+	/** In a cluster that is not all wakes, the painted extents of the ones that are. */
+	wakeMarks: { x: number; w: number }[];
 }
 
 export interface ProcessLayout {
@@ -118,7 +120,12 @@ export function layoutProcessBars(
 	const flush = (lane: number) => {
 		const bar = open[lane];
 		if (!bar) return;
-		if (bar.items.length > 1) groupedCount += bar.items.length;
+		if (bar.items.length > 1) {
+			groupedCount += bar.items.length;
+			const woken = bar.items.filter(i => i.wokeDisk);
+			if (woken.length > 0 && woken.length < bar.items.length)
+				bar.wakeMarks = woken.map(i => extentOf(i, scale, now, minBarPx));
+		}
 		bars.push(bar);
 		open[lane] = null;
 	};
@@ -158,27 +165,30 @@ function barKey(item: TimelineBar): string {
 	return isCauseBar(item) || item.fromWake ? `w${item.id}` : `b${item.id}`;
 }
 
-function barFor(item: TimelineBar, lane: number, scale: TimeScale, now: number, minBarPx: number): ProcessBar {
+function extentOf(item: TimelineBar, scale: TimeScale, now: number, minBarPx: number): { x: number; w: number } {
 	const x0 = scale.xOf(item.startedAt);
 	const raw = scale.xOf(item.endedAt ?? now) - x0;
-	const w = Math.max(minBarPx, raw);
+	return { x: raw < minBarPx ? x0 - (minBarPx - raw) / 2 : x0, w: Math.max(minBarPx, raw) };
+}
+
+function barFor(item: TimelineBar, lane: number, scale: TimeScale, now: number, minBarPx: number): ProcessBar {
 	return {
 		key: barKey(item),
 		lane,
-		x: raw < minBarPx ? x0 - (minBarPx - raw) / 2 : x0,
-		w,
+		...extentOf(item, scale, now, minBarPx),
 		startedAt: item.startedAt,
 		endedAt: item.endedAt,
 		items: [item],
 		open: item.open,
 		woke: !!item.wokeDisk,
+		wakeMarks: [],
 	};
 }
 
 export interface ClusterSummary {
 	count: number;
-	/** Distinct process names, busiest first. */
-	processes: { name: string; rawName: string | null; count: number }[];
+	/** Distinct process names, wakers first, then busiest. */
+	processes: { name: string; rawName: string | null; count: number; woke: boolean }[];
 	reads: number;
 	writes: number;
 }
@@ -188,7 +198,7 @@ export interface ClusterSummary {
 // pinned to its own lanes, but is filtered defensively all the same.
 export function summarizeCluster(bars: TimelineBar[]): ClusterSummary {
 	const items = bars.filter(b => !isMaintenanceBar(b)) as Exclude<TimelineBar, TimelineMaintenanceEvent>[];
-	const byName = new Map<string, { count: number; rawName: string | null }>();
+	const byName = new Map<string, { count: number; rawName: string | null; woke: boolean }>();
 	let reads = 0;
 	let writes = 0;
 	for (const it of items) {
@@ -201,8 +211,9 @@ export function summarizeCluster(bars: TimelineBar[]): ClusterSummary {
 			// (an enriched `middlewared` beside a literal one). Only claim a raw
 			// name when the whole group agrees on it.
 			if (entry.rawName !== rawName) entry.rawName = null;
+			entry.woke ||= !!it.wokeDisk;
 		} else {
-			byName.set(name, { count: 1, rawName });
+			byName.set(name, { count: 1, rawName, woke: !!it.wokeDisk });
 		}
 		if (isProcessBar(it)) {
 			reads += it.readCount;
@@ -212,8 +223,8 @@ export function summarizeCluster(bars: TimelineBar[]): ClusterSummary {
 	return {
 		count: items.length,
 		processes: [...byName.entries()]
-			.map(([name, v]) => ({ name, rawName: v.rawName, count: v.count }))
-			.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
+			.map(([name, v]) => ({ name, rawName: v.rawName, count: v.count, woke: v.woke }))
+			.sort((a, b) => Number(b.woke) - Number(a.woke) || b.count - a.count || a.name.localeCompare(b.name)),
 		reads,
 		writes,
 	};
