@@ -165,7 +165,7 @@ function barKey(item: TimelineBar): string {
 	return isCauseBar(item) || item.fromWake ? `w${item.id}` : `b${item.id}`;
 }
 
-function extentOf(item: TimelineBar, scale: TimeScale, now: number, minBarPx: number): { x: number; w: number } {
+export function extentOf(item: TimelineBar, scale: TimeScale, now: number, minBarPx: number): { x: number; w: number } {
 	const x0 = scale.xOf(item.startedAt);
 	const raw = scale.xOf(item.endedAt ?? now) - x0;
 	return { x: raw < minBarPx ? x0 - (minBarPx - raw) / 2 : x0, w: Math.max(minBarPx, raw) };

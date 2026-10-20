@@ -175,6 +175,30 @@ describe('GET /api/stats/causes', () => {
 		}>;
 		expect(causes.map(c => c.process)).toEqual(['inside']);
 	});
+
+	test('an unparseable bound falls back to the last 24h rather than matching nothing', async () => {
+		const { app, db } = makeApp();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		const at = Math.floor(Date.now() / 1000) - 100;
+		insertWake(db, {
+			device: '/dev/sda',
+			woken_at: at,
+			attributions: [
+				{
+					process_name: 'smbd',
+					read_count: 0,
+					write_count: 1,
+					first_event_at: at,
+					last_event_at: at,
+					confidence: 'high',
+					is_primary: true,
+					pool: 'tank',
+				},
+			],
+		});
+		const causes = (await (await get(app, '/api/stats/causes?from=abc&to=')).json()) as Array<{ process: string }>;
+		expect(causes.map(c => c.process)).toEqual(['smbd']);
+	});
 });
 
 describe('GET /api/disks', () => {

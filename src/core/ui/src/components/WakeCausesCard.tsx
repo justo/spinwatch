@@ -6,7 +6,6 @@ import { Card } from './ui/Card';
 import { causePath, processPath } from './identity/route';
 import { useStore, selectView } from '../store';
 import { fmtDur } from './timeline/lib/format';
-import { presetWindow } from './timeline/lib/timeWindow';
 
 // Tooltip text for the badge shown beside non-file wake causes.
 const SOURCE_TITLE: Record<AttributionSource, string> = {
@@ -18,47 +17,85 @@ const SOURCE_TITLE: Record<AttributionSource, string> = {
 
 // A wheel-zoom commits a window per step; wait for it to settle before asking.
 const FETCH_DEBOUNCE_MS = 250;
+// A window whose right edge rides the clock is re-asked at most this often.
+const LIVE_REFRESH_MS = 60_000;
+const FALLBACK_SPAN_MS = 24 * 3600 * 1000;
+
+interface Loaded {
+	rows: WakeCause[];
+	label: string;
+}
 
 // Counts the wakes inside `group`'s visible timeline window, and lights a row's
 // bars on that timeline while the cursor is on it.
 export function WakeCausesCard({ group }: { group: string }) {
-	// Until a timeline seeds the group (none renders with no drives), the last 24h.
-	const [fallback] = useState(() => presetWindow('24h', Date.now()));
-	const start = useStore(s => selectView(group)(s)?.start) || fallback.start;
-	const end = useStore(s => selectView(group)(s)?.end) || fallback.end;
+	const viewStart = useStore(s => selectView(group)(s)?.start ?? 0);
+	const viewEnd = useStore(s => selectView(group)(s)?.end ?? 0);
+	const follow = useStore(s => selectView(group)(s)?.follow ?? false);
 	const setCauseHighlight = useStore(s => s.setCauseHighlight);
-	const [data, setData] = useState<WakeCause[] | null>(null);
+	// Until a timeline seeds the group (none renders with no drives), the last 24h.
+	const [clock, setClock] = useState(() => Date.now());
+	useEffect(() => {
+		if (viewEnd) return;
+		const t = setInterval(() => setClock(Date.now()), LIVE_REFRESH_MS);
+		return () => clearInterval(t);
+	}, [viewEnd]);
+
+	const span = viewEnd ? viewEnd - viewStart : FALLBACK_SPAN_MS;
+	const end = viewEnd || clock;
+	// A live edge is rounded up, so a follow tick inside the same minute asks nothing new.
+	const live = follow || !viewEnd;
+	const to = live ? Math.ceil(end / LIVE_REFRESH_MS) * LIVE_REFRESH_MS : end;
+	const from = to - span;
+	const label = `${viewEnd ? 'VISIBLE' : 'LAST'} · ${fmtDur(span)}`;
+
+	const [data, setData] = useState<Loaded | null>(null);
+	const [failed, setFailed] = useState(false);
 
 	useEffect(() => {
 		const ctrl = new AbortController();
 		const timer = setTimeout(() => {
 			api
-				.getWakeCauses({ from: Math.floor(start / 1000), to: Math.ceil(end / 1000) }, ctrl.signal)
-				.then(setData)
+				.getWakeCauses({ from: Math.floor(from / 1000), to: Math.ceil(to / 1000) }, ctrl.signal)
+				.then(rows => {
+					setData({ rows, label });
+					setFailed(false);
+				})
 				.catch(() => {
-					if (!ctrl.signal.aborted) setData([]);
+					if (!ctrl.signal.aborted) setFailed(true);
 				});
 		}, FETCH_DEBOUNCE_MS);
 		return () => {
 			clearTimeout(timer);
 			ctrl.abort();
 		};
-	}, [start, end]);
+	}, [from, to, label]);
+
+	// A refetch can drop the hovered row without the pointer ever leaving it.
+	useEffect(() => {
+		const hovered = useStore.getState().causeHighlight[group];
+		if (!hovered) return;
+		const rows = failed ? [] : (data?.rows ?? []);
+		if (!rows.some(r => r.process === hovered.process && r.source === hovered.source)) setCauseHighlight(group, null);
+	}, [data, failed, group, setCauseHighlight]);
 
 	useEffect(() => () => setCauseHighlight(group, null), [group, setCauseHighlight]);
 
-	const total = (data ?? []).reduce((s, r) => s + r.wakes, 0);
-	const maxWakes = data && data.length > 0 ? data[0].wakes : 0;
-
-	const span = `VISIBLE · ${fmtDur(end - start)}`;
+	const rows = data?.rows ?? null;
+	const total = (rows ?? []).reduce((s, r) => s + r.wakes, 0);
+	const maxWakes = rows && rows.length > 0 ? rows[0].wakes : 0;
 
 	return (
-		<Card title="WAKE CAUSES" meta={span} flush>
-			{data === null ? (
+		<Card title="WAKE CAUSES" meta={data?.label ?? label} flush>
+			{failed ? (
+				<div className="loading" style={{ padding: 24, color: 'var(--color-muted)' }}>
+					Could not load wake causes.
+				</div>
+			) : rows === null ? (
 				<div className="loading" style={{ padding: 24 }}>
 					Loading…
 				</div>
-			) : data.length === 0 ? (
+			) : rows.length === 0 ? (
 				<div className="loading" style={{ padding: 24, color: 'var(--color-muted)' }}>
 					No attributed wakes in this period.
 				</div>
@@ -72,8 +109,8 @@ export function WakeCausesCard({ group }: { group: string }) {
 							<th style={{ width: '14%', textAlign: 'right', paddingRight: 14 }}>PEAK</th>
 						</tr>
 					</thead>
-					<tbody>
-						{data.map(row => {
+					<tbody onPointerLeave={() => setCauseHighlight(group, null)}>
+						{rows.map(row => {
 							const pct = total > 0 ? Math.round((row.wakes / total) * 100) : 0;
 							const barW = maxWakes > 0 ? Math.round((row.wakes / maxWakes) * 100) : 0;
 							const hiWake = row.wakes > 200;
@@ -163,7 +200,7 @@ export function WakeCausesCard({ group }: { group: string }) {
 			)}
 
 			<div className="sw-wake-foot">
-				<span>{data?.length ?? 0} causes</span>
+				<span>{rows?.length ?? 0} causes</span>
 				<span>{total.toLocaleString()} total wakes</span>
 			</div>
 		</Card>

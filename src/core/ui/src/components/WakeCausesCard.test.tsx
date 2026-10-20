@@ -28,7 +28,7 @@ function show() {
 
 beforeEach(() => {
 	vi.restoreAllMocks();
-	useStore.getState().setView('g', { start: 1_000_000, end: 4_600_000 });
+	useStore.getState().setView('g', { start: 1_000_000, end: 4_600_000, follow: false });
 	useStore.getState().setCauseHighlight('g', null);
 });
 
@@ -92,5 +92,52 @@ describe('WakeCausesCard', () => {
 		expect(useStore.getState().causeHighlight.g).toEqual({ process: 'middlewared', source: 'file' });
 		fireEvent.pointerLeave(row);
 		expect(useStore.getState().causeHighlight.g).toBeNull();
+	});
+
+	test('a refetch that drops the hovered row clears its highlight', async () => {
+		const spy = vi.spyOn(api, 'getWakeCauses').mockResolvedValue([cause()]);
+		show();
+		fireEvent.pointerEnter((await screen.findByText('middlewared')).closest('tr')!);
+
+		spy.mockResolvedValue([cause({ process: 'smbd' })]);
+		useStore.getState().setView('g', { start: 2_000_000, end: 9_200_000 });
+		await screen.findByText('smbd');
+		expect(useStore.getState().causeHighlight.g).toBeNull();
+	});
+
+	test('keeps the header on the window its rows were counted for', async () => {
+		const spy = vi.spyOn(api, 'getWakeCauses').mockResolvedValue([cause()]);
+		show();
+		await screen.findByText('middlewared');
+
+		let resolve!: (rows: WakeCause[]) => void;
+		spy.mockReturnValue(new Promise(r => (resolve = r)));
+		useStore.getState().setView('g', { start: 1_000_000, end: 8_200_000 });
+		await waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+		expect(screen.getByText('VISIBLE · 1h')).toBeInTheDocument();
+
+		resolve([cause()]);
+		await screen.findByText('VISIBLE · 2h');
+	});
+
+	test('a failed fetch says so instead of reporting no wakes', async () => {
+		vi.spyOn(api, 'getWakeCauses').mockRejectedValue(new Error('boom'));
+		show();
+		await screen.findByText('Could not load wake causes.');
+		expect(screen.queryByText(/No attributed wakes/)).not.toBeInTheDocument();
+	});
+
+	test('a following window asks at most once a minute', async () => {
+		const spy = vi.spyOn(api, 'getWakeCauses').mockResolvedValue([cause()]);
+		useStore.getState().setView('g', { start: 10_000, end: 3_610_000, follow: true });
+		show();
+		await waitFor(() => expect(spy).toHaveBeenCalledWith({ from: 60, to: 3660 }, expect.anything()));
+
+		useStore.getState().setView('g', { start: 40_000, end: 3_640_000, follow: true });
+		await new Promise(r => setTimeout(r, 400));
+		expect(spy).toHaveBeenCalledTimes(1);
+
+		useStore.getState().setView('g', { start: 70_000, end: 3_670_000, follow: true });
+		await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ from: 120, to: 3720 }, expect.anything()));
 	});
 });

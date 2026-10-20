@@ -10,12 +10,14 @@ import {
 	type TimelineProcessEvent,
 } from '@spinwatch/shared';
 import {
+	extentOf,
 	layoutProcessBars,
 	processLaneCount,
 	summarizeCluster,
 	processLabel,
 	type ProcessBar,
 	MAX_PROCESS_LANES,
+	MIN_BAR_PX,
 } from '../lib/processLayout';
 import { SHADE_HATCH, stripeUrl } from '../lib/hatch';
 import { fmtClock, fmtDur } from '../lib/format';
@@ -112,6 +114,31 @@ export function ProcessActivityTrack({
 	const selectedDetail = useStore(selectSelectedDetail);
 	const selectedCause = selectedDetail?.kind === 'cause' ? selectedDetail : null;
 	const highlight = useStore(selectCauseHighlight(group));
+	// Derived once per layout, not per hover: a sweep down the Wake Causes card
+	// re-renders every track in the group.
+	const derived = useMemo(
+		() =>
+			bars.map(bar => {
+				const first = bar.items[0]!;
+				const maint = isMaintenanceBar(first);
+				const datum = bar.items.length > 1 ? bar.items : first;
+				const cause = causeFromDatum(datum);
+				return { datum, maint, cause, identity: maint || cause ? null : identityFromDatum(datum) };
+			}),
+		[bars],
+	);
+	const lit = useMemo(() => {
+		if (!highlight) return null;
+		const out = new Map<string, { wake: boolean; marks: { x: number; w: number }[] }>();
+		for (const bar of bars) {
+			const wakers = bar.items.filter(item => barMatchesCause(item, highlight));
+			if (wakers.length === 0) continue;
+			const woken = wakers.filter(item => item.wokeDisk);
+			const wake = woken.length === bar.items.length;
+			out.set(bar.key, { wake, marks: wake ? [] : woken.map(item => extentOf(item, scale, now, MIN_BAR_PX)) });
+		}
+		return out;
+	}, [bars, highlight, scale, now]);
 	const [tip, setTip] = useState<Tip | null>(null);
 
 	const close = useCallback(() => {
@@ -161,17 +188,14 @@ export function ProcessActivityTrack({
 
 	return (
 		<div style={{ position: 'relative', width: scale.width, height: '100%' }}>
-			{bars.map(bar => {
+			{bars.map((bar, i) => {
 				const cluster = bar.items.length > 1;
 				// Selection is by *identity*, not by bar, so opening the panel lights up
 				// every run of that process in the window at once. That is the more
 				// useful reading — "here is everywhere this thing touched the pool" —
 				// and it costs nothing over highlighting the single bar clicked.
 				const first = bar.items[0]!;
-				const maint = isMaintenanceBar(first);
-				const datum = cluster ? bar.items : bar.items[0];
-				const cause = causeFromDatum(datum);
-				const barIdentity = maint || cause ? null : identityFromDatum(datum);
+				const { datum, maint, cause, identity: barIdentity } = derived[i]!;
 				const selected =
 					(selectedIdentity !== null && barIdentity === selectedIdentity) ||
 					(selectedCause !== null &&
@@ -179,26 +203,30 @@ export function ProcessActivityTrack({
 						cause.source === selectedCause.source &&
 						cause.name === selectedCause.name &&
 						cause.pool === selectedCause.pool);
-				// A cluster lights when anything folded into it is the hovered cause.
-				const lit = highlight !== null && bar.items.some(item => barMatchesCause(item, highlight));
-				const dim = highlight !== null && !lit;
-				const ringed = selected || lit;
+				// A cluster lights when anything folded into it is the hovered cause. A lit
+				// bar drops every other tint and says only woke (orange) or didn't (blue).
+				const hot = lit?.get(bar.key) ?? null;
+				const dim = lit !== null && hot === null;
 				const scheduled = barScheduled(bar);
+				const tintScheduled = scheduled && !hot;
+				const tintMaint = maint && !hot;
+				const woke = hot ? hot.wake || hot.marks.length > 0 : bar.woke;
+				const marks = hot ? hot.marks : bar.wakeMarks;
 				// A cluster that is not all wakes keeps the process fill and marks only
 				// its wakers orange, so the wake covers the session rather than the run.
-				const wakeFill = bar.woke && bar.wakeMarks.length === 0;
+				const wakeFill = hot ? hot.wake : bar.woke && bar.wakeMarks.length === 0;
 				return (
 					<div
 						key={bar.key}
 						data-testid="process-bar"
 						data-process={!cluster && isProcessBar(first) ? first.process : undefined}
-						data-maintenance={maint ? first.operation : undefined}
+						data-maintenance={isMaintenanceBar(first) ? first.operation : undefined}
 						data-cause={cause ? cause.source : undefined}
 						data-cluster={cluster ? bar.items.length : undefined}
 						data-woke={bar.woke ? '' : undefined}
 						data-scheduled={scheduled ? '' : undefined}
 						data-selected={selected ? '' : undefined}
-						data-highlight={lit ? 'lit' : dim ? 'dim' : undefined}
+						data-highlight={hot ? 'lit' : dim ? 'dim' : undefined}
 						data-tier={scheduled ? 'scheduled' : maint ? 'maintenance' : bar.woke ? 'wake' : 'process'}
 						data-open={bar.open ? '' : undefined}
 						title={
@@ -233,11 +261,11 @@ export function ProcessActivityTrack({
 							// filled it, and to the tooltip's WOKE DISK header.
 							// Scheduled violet (#236) wins over both, for the reason green does:
 							// the wake is still said on the rim and in the tooltip.
-							backgroundColor: scheduled
+							backgroundColor: tintScheduled
 								? bar.open
 									? 'var(--tier-scheduled)'
 									: 'var(--tier-scheduled-dim)'
-								: maint
+								: tintMaint
 									? bar.open
 										? 'var(--ok)'
 										: 'var(--ok-2)'
@@ -261,20 +289,20 @@ export function ProcessActivityTrack({
 							// A selected bar takes the brightest foreground on its rim rather
 							// than a new hue: the fill still has to say open/closed and woke/
 							// didn't, and a fourth colour on top of those would be unreadable.
-							borderColor: ringed
+							borderColor: selected
 								? 'var(--fg-0)'
-								: bar.woke
+								: woke
 									? bar.open
 										? 'var(--tier-wake-bright)'
 										: 'var(--tier-wake)'
-									: scheduled
+									: tintScheduled
 										? 'var(--tier-scheduled-bright)'
 										: bar.open
 											? 'var(--accent-bright)'
 											: 'var(--accent)',
 							// A halo, so a 2px-wide bar is still findable once selected — at
 							// that size a rim colour alone is a single pixel nobody will spot.
-							boxShadow: ringed ? '0 0 0 1.5px var(--fg-0)' : undefined,
+							boxShadow: selected ? '0 0 0 1.5px var(--fg-0)' : undefined,
 							opacity: dim ? 0.2 : undefined,
 							transition: 'opacity 120ms',
 							borderRadius: PROCESS_LANE_H / 2,
@@ -282,7 +310,7 @@ export function ProcessActivityTrack({
 							overflow: 'hidden',
 						}}
 					>
-						{bar.wakeMarks.map(m => (
+						{marks.map(m => (
 							<span
 								key={m.x}
 								data-testid="wake-mark"
