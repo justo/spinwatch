@@ -1,236 +1,201 @@
 # SpinWatch
 
-**HDD spin-down monitoring and wake attribution for TrueNAS Scale.**
+**HDD power-state monitoring and wake attribution for TrueNAS SCALE.**
 
-SpinWatch monitors the power state of every drive on a TrueNAS Scale system, records each
-standby → active transition, and identifies what caused it. Causes are reported as the
-responsible process, its command line and user, the file path accessed, and the container
-it ran in, plus non-file sources such as ZFS maintenance activity and host daemons.
+Some users want the drives in their NAS to sleep when they are inactive. SpinWatch tracks
+HDD power state changes so you can see whether the drives are sleeping when expected, and
+figure out what is keeping them awake if they aren't.
 
-History is stored locally in SQLite and exposed through a web dashboard and a REST/SSE
-API. SpinWatch does not change drive power settings or spin drives down. That remains the
-operating system's job. It observes, records, and attributes.
+For each drive in your pools, SpinWatch records every wake from standby and tells you what
+caused it: the process, file, container and app, or the ZFS, TrueNAS or system activity
+behind it. It only observes, and never changes power settings or spins drives down on its own.
+
+## What it does
+
+**Power state**
+- Live state per drive, including the EPC idle and standby sub-states (`IDLE_A/B/C`,
+  `STANDBY_Y`, `STANDBY`) on drives that report them.
+- Drives and pool membership come from TrueNAS (`disk.query`) and stay current as you
+  add or replace disks. There's no device list to maintain and nothing to restart.
+
+**Wake attribution**
+- Every standby → active transition is recorded and attributed to the responsible
+  process (PID, command line, user, parent), the file path it touched, and the TrueNAS
+  app or container it ran in. Attribution is scoped to the pool that woke, and causes
+  are ranked by how close they were to the wake.
+- Wakes with no file access behind them are attributed too:
+  - **ZFS maintenance** (scrub, resilver, trim, and the rest), with exact start and
+    finish times from the kernel zevent stream.
+  - **Transaction group commits** that flushed dirty data.
+  - **Host daemons** from the systemd journal (`middlewared`, `zettarepl`, `zed`, `smbd`,
+    cron).
+- **Scheduled tasks** are named from TrueNAS's own registry (snapshot, replication,
+  cloud sync, rsync, scrub, cron) and marked on the timeline. Where TrueNAS exposes it,
+  the job feed also tells a scheduled run apart from one someone started by hand.
+- Per wake, it records whether the platter actually did any I/O (from `/proc/diskstats`).
+- A **knowledge base** turns raw process names into a readable explanation: what the
+  program is, why it touches disks, and whether that can be avoided. Its entries cite
+  TrueNAS source.
+- **Continuous IO attribution** (on by default) also logs what keeps drives *awake*, not
+  just what woke them.
+
+**Alerts**
+- A drive or pool that never sleeps, or that stopped sleeping after a restart.
+- A pool member that isn't sleeping when the rest of its pool is.
+- A drive whose TrueNAS **HDD Standby** setting is *Always On*.
+- An apps (`ix-apps`) or system dataset on a pool you monitor, which means that pool can
+  never sleep.
+- A pool that's degraded, faulted or offline, or a drive that has vanished.
+- A process waking drives that hasn't been seen before.
+- SpinWatch's own health: the probe is unreachable or the host is incompatible. A
+  banner warns before the TrueNAS API key expires.
+
+**Interface and API**
+- Dashboard, Drives, Events and System pages, plus per-process detail pages.
+- Pool and drive timelines on one shared axis, with pan, zoom and a live "follow" mode.
+  They show power state, wake markers, process sessions, maintenance spans, scheduled
+  tasks and vdev health.
+- A REST API covering everything the UI shows, with live updates over SSE. Login is
+  required; scripts can use API keys.
+
+## Planned
+
+The issue tracker has the full list. These are the major pieces:
+
+- **Sleep advice** ([#220](https://github.com/justo/spinwatch/issues/220)): a per-pool
+  report of why it isn't sleeping and what to change, in order of how much sleep each
+  cause costs, with TrueNAS-specific remedies and a check that the fix worked.
+- **TrueNAS catalog app** ([#44](https://github.com/justo/spinwatch/issues/44)), together
+  with a smaller probe footprint: no `/mnt` mount
+  ([#249](https://github.com/justo/spinwatch/issues/249)), and no
+  `privileged: true` once the minimal profile is validated on hardware
+  ([#148](https://github.com/justo/spinwatch/issues/148)).
+- **Unexplained-wake detection** ([#76](https://github.com/justo/spinwatch/issues/76)):
+  find recurring wakes that have no attributed cause.
+- **Notifications** for unexpected wakes
+  ([#38](https://github.com/justo/spinwatch/issues/38)).
+- **More attribution sources:** the SMB client behind an `smbd` wake
+  ([#239](https://github.com/justo/spinwatch/issues/239),
+  [#183](https://github.com/justo/spinwatch/issues/183)), snapshot create/destroy from
+  zevents ([#338](https://github.com/justo/spinwatch/issues/338)), and confidence grades
+  and guidance for every cause in the knowledge base
+  ([#172](https://github.com/justo/spinwatch/issues/172)).
+- **Export** wake history as CSV or JSON
+  ([#39](https://github.com/justo/spinwatch/issues/39)), and a diagnostic bundle for bug
+  reports ([#154](https://github.com/justo/spinwatch/issues/154)).
 
 ---
 
-## Features
+## Requirements
 
-- **Live power state per drive**: reports the drive's current state, including the ACS-4
-  EPC sub-states (`IDLE_A`, `IDLE_B`, `IDLE_C`, `STANDBY_Y`, `STANDBY`) on drives that
-  expose them, rather than only active/standby.
-- **Wake attribution**: records every standby → active transition with the responsible
-  process, PID, command line, user, parent process, file path, and Docker image and
-  compose project.
-- **Non-file wake causes**: attributes wakes that have no userspace file access behind
-  them, including ZFS scrub, resilver and trim activity, transaction group commits that
-  flushed dirty data, and host daemon activity (`smartd`, `middlewared`, `zettarepl`,
-  `zed`, `smbd`).
-- **Waker knowledge base**: resolves known TrueNAS wakers to a readable name, a
-  description of what they do, and whether the wake is avoidable, with citations to
-  TrueNAS release source.
-- **Pool and drive timelines**: interactive timelines with pan and zoom, synced across
-  panels, showing power state, wake markers and per-process sessions on a shared axis.
-- **Drive spec database**: a checked-in drive database annotated with per-family power
-  management capability, so drives that ignore APM or cannot report low-power states are
-  identified as such.
-- **Force sleep**: park a drive on demand from any pool or disk row.
-- **REST + SSE API with authentication**: every value shown in the UI is available over
-  HTTP and live via SSE, with optional login, long-lived sessions, and API keys for
-  scripts.
+- **TrueNAS SCALE 25.10 or 25.04.** Support follows the current stable release and the
+  one before it; 26.0 is designed in ahead of release. SpinWatch checks for the
+  capabilities it needs rather than matching version strings. See
+  [`docs/PLATFORM-SUPPORT.md`](docs/PLATFORM-SUPPORT.md).
+- **A TrueNAS API key**, ideally for a user with the `READONLY_ADMIN` role. Drive
+  discovery depends on it. The setup page walks you through creating one.
+- **A CPU from roughly 2011 or later** (x86-64-v2): any Intel Core i3/i5/i7, AMD from
+  2011, and Intel Atom/Celeron from 2013, including the J4105 and N5105. Some budget
+  chips sold after that lack it, notably the AMD processors in the HP MicroServer
+  N40L/N54L. On those, the app exits at startup and says why.
 
----
+## Install
 
-## Architecture
+The images are published to GHCR: `ghcr.io/justo/spinwatch/probe` and
+`ghcr.io/justo/spinwatch/core`.
 
-Two containers, one shared Unix socket volume:
+1. In TrueNAS, go to **Apps → Discover Apps → ⋮ → Install via YAML**, and paste in
+   [`infra/docker-compose.yml`](infra/docker-compose.yml).
+2. Open `http://<your-nas>:7070`. A fresh install opens on a setup page: create the
+   admin account, then paste in the TrueNAS API key.
 
-```
-┌────────────────────────────────────┐        ┌────────────────────────────────────┐
-│  probe  (privileged)               │        │  core  (unprivileged)              │
-│  CAP_SYS_ADMIN + CAP_SYS_RAWIO     │        │  no capabilities, no host mounts   │
-│  pid:host  /dev  /mnt (read-only)  │        │                                    │
-│                                    │        │  • Poll loop: detects transitions, │
-│  • fanotify listener               │        │    queries probe, attributes wakes │
-│  • smartctl power state            │◀───────│  • Knowledge base + alert engine   │
-│  • ZFS scrub / resilver / trim     │        │  • SQLite: all persistence         │
-│  • systemd journal lookups         │        │  • REST + SSE + UI                 │
-│  • host binaries via nsenter       │        │                                    │
-└────────────────────────────────────┘        └────────────────────────────────────┘
-```
+Optional settings go in the compose environment and are listed in
+[`.env.example`](.env.example): the port (`SPINWATCH_PORT`), first-boot account seeds
+for headless installs, and `AUTH_RESET` if you forget the password. See
+[`docs/AUTH.md`](docs/AUTH.md).
 
-The core container reaches the probe over a Unix socket at `/run/spinwatch/probe.sock`,
-carried on a volume shared between the two. Nothing else connects them.
-
-| Container | Language | Host access | Role |
-|---|---|---|---|
-| `probe` | Go | Privileged | fanotify events, drive power states, ZFS and journal lookups |
-| `core` | TypeScript | None | poll loop, attribution, alerts, SQLite, REST/SSE, dashboard |
-
-Drives and watch paths are discovered automatically and kept current while the app runs
-(TrueNAS's `disk.query` for pool membership, `zfs mount` for dataset mount points), so
-there is no device list to maintain and no restart when a pool changes.
-The probe runs the **host's** `zfs`, `zpool`, `blkid`, `hdparm` and `journalctl` via
-`nsenter` rather than bundling its own, so the host needs OpenZFS **2.3.0+**, checked at
-startup. See [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) for the full API and
-host-dependency contract.
-
-### Supported TrueNAS releases
-
-The current stable train and the one before it — today **25.10** and **25.04**, with
-**26.0** designed in ahead of its release. SpinWatch detects the capabilities it needs
-rather than branching on a release string. See
-[`docs/PLATFORM-SUPPORT.md`](docs/PLATFORM-SUPPORT.md).
-
-### CPU
-
-An x86-64-v2 CPU (SSSE3, SSE4.1/4.2, POPCNT): Intel Nehalem or AMD Bulldozer and later,
-including Celeron J4105/J4125/N5105. Older chips such as the AMD Turion/Athlon II in the HP
-MicroServer N40L/N54L can't run it; the core container exits at startup and says why
-([#316](https://github.com/justo/spinwatch/issues/316)).
+**To update**, redeploy the app. The compose file sets `pull_policy: always`, so a
+redeploy pulls `latest`. **To pin or roll back**, set `SPINWATCH_TAG` to a `sha-<short>`
+tag; both images move together. Tagging is covered in
+[`docs/RELEASING.md`](docs/RELEASING.md).
 
 ---
 
 ## Security
 
-Reading drive power states and attributing wakes needs real privilege on the host.
+SpinWatch needs real privilege on the host to read drive power states and see file
+access. That privilege is confined to one of its two containers.
 
-**The probe is privileged. The core container is not.** The probe runs with
-`CAP_SYS_ADMIN` for fanotify, `CAP_SYS_RAWIO` for SMART and ATA pass-through, and
-`pid:host` so a PID from a file event resolves to a real process. It mounts `/dev`, plus
-`/mnt` read-only. Containers are named from TrueNAS' own app registry over the read-only
-API key, so the Docker socket is not mounted at all. The core container gets none of that: no added capabilities, no host mounts, no
-device access.
+- **`probe` is privileged, `core` is not.** The probe uses fanotify (`CAP_SYS_ADMIN`),
+  ATA pass-through (`CAP_SYS_RAWIO`), the host PID namespace, `/dev`, and `/mnt`
+  read-only. It currently also runs with `privileged: true`, which
+  [#148](https://github.com/justo/spinwatch/issues/148) aims to remove. The `core`
+  container has no added capabilities and no host mounts. It doesn't mount the Docker
+  socket either: apps are named from TrueNAS's app registry.
+- **One package runs external commands.** Every binary the probe runs goes through
+  [`src/probe/internal/hostcmd`](src/probe/internal/hostcmd/commands.go), and a test
+  fails CI if any other package imports `os/exec`. Those binaries are a bundled
+  `smartctl`, plus the host's `zfs`, `zpool`, `hdparm`, `blkid`, `journalctl`,
+  `smbstatus` and openSeaChest, all reached through `nsenter`. Argument lists are
+  built from fixed parts and device names are validated first. No shell is involved.
+- **The probe isn't on the network.** `core` reaches it over a Unix socket on a shared
+  volume. Its optional debug port binds to `127.0.0.1` only.
+- **Read-only access to TrueNAS.** A `READONLY_ADMIN` key can't change anything, and the
+  probe allowlists the middleware methods it calls on top of that. The key is never
+  logged, and the API never returns it.
+- **Nothing leaves the NAS.** History is kept in SQLite on a local volume. There is no
+  telemetry, and no outbound connection except to TrueNAS's own API.
 
-**One package is allowed to execute anything.** Every external binary is run from
-`probe/internal/hostcmd`, and `os/exec` is banned everywhere else in the probe.
-`internal/hostcmd/boundary_test.go` parses the module on every test run and fails CI if
-any other package imports it, so the complete list of commands the privileged process can
-run stays readable in one file: a bundled `smartctl`, plus the host's `hdparm`, `blkid`,
-`zfs`, `zpool` and `journalctl` reached through `nsenter`. The single documented exception
-is the fanotify syscall wrapper in `events/capture/fanotify_linux.go`.
+## Architecture
 
-**Arguments are fixed, not composed.** Each wrapper builds its argument list literally
-instead of formatting a shell string, and device and pool names are validated before use.
-No shell is involved, so a crafted dataset or device name has nothing to escape into.
-
-**The privileged half is not reachable from the network.** The probe listens on a Unix
-socket in the shared volume. Its optional debug port binds to `127.0.0.1` only and
-requires an API key. The core container is the only one that listens on your LAN, and it
-holds no privileges of its own.
-
-**Nothing leaves the machine.** History lives in SQLite on a volume you control. There is
-no telemetry and no outbound calls.
-
-These measures constrain what SpinWatch's own code can do. They are not a sandbox around
-the container. The surface is deliberately small, and
-[`probe/internal/hostcmd/hostcmd.go`](probe/internal/hostcmd/hostcmd.go) is the file to
-read first.
-
----
-
-## Quick start (Docker Compose)
-
-Images are published to GHCR, so there is nothing to build: compose pulls them.
-
-```bash
-git clone https://github.com/justo/spinwatch
-cd spinwatch
-cp .env.example .env          # set SPINWATCH_PORT, and AUTH_* if you want a login
-docker compose -f infra/docker-compose.yml up -d
-open http://your-nas-ip:7070
+```
+┌──────────────────────────────────────┐        ┌──────────────────────────────────────┐
+│ probe  (Go, privileged)              │        │ core  (TypeScript/Bun, unprivileged) │
+│                                      │        │                                      │
+│ CAP_SYS_ADMIN + CAP_SYS_RAWIO        │        │ no capabilities, no host mounts      │
+│ pid:host  /dev  /mnt (read-only)     │        │                                      │
+│                                      │        │ • Poll loop: detects transitions,    │
+│ • fanotify file access               │        │   queries probe, attributes wakes    │
+│ • smartctl power state, diskstats    │◀───────│ • Knowledge base + alert engine      │
+│ • zpool status + zevent stream       │        │ • SQLite: all persistence            │
+│ • systemd journal                    │        │ • REST + SSE + UI on :7070           │
+│ • TrueNAS API (read-only key)        │        │                                      │
+└──────────────────────────────────────┘        └──────────────────────────────────────┘
 ```
 
-> With `AUTH_USERNAME` / `AUTH_PASSWORD` unset the UI and API run **open** and log a
-> warning. Set both before exposing the port beyond your LAN. See [`docs/AUTH.md`](docs/AUTH.md).
-
-## Deploying to TrueNAS Scale
-
-Deploy via **Apps → Custom App**, pasting in
-[`infra/docker-compose.yml`](infra/docker-compose.yml). No registry credentials are needed
-once the GHCR packages are public. See
-[the one-time setup](docs/RELEASING.md#one-time-setup).
-
-**To update:** redeploy the app from the Apps UI. The compose file sets
-`pull_policy: always`, so a redeploy pulls the current `latest` rather than reusing the
-cached layer.
-
-**To pin or roll back:** set `SPINWATCH_TAG` to an immutable `sha-<short>` tag (one per
-commit, visible on the GHCR package page) and redeploy. Unset it to track `latest` again.
-Both images move together: `SPINWATCH_TAG` applies to `probe` and `core`.
-
-See [docs/RELEASING.md](docs/RELEASING.md) for how images are tagged, and
-`task infra:deploy` for the local build-and-ship path used during development.
-
----
+`core` reaches the probe over a Unix socket on a shared volume; nothing else connects them.
+[`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) has the probe API and host contract.
 
 ## Development
 
-Each container owns one directory under `src/`, and nothing outside `src/` ships
-inside an image:
-
 ```
 src/
-├── probe/          # probe container — Go
-└── core/           # core container — bun workspace, all four packages ship in one image
-    ├── server/     # poll loop, attribution, knowledge base, alerts, SQLite, REST/SSE
-    ├── ui/         # Vite + React SPA, built to static files the server serves
-    ├── shared/     # TypeScript types shared by server and ui
-    └── hdddb/      # drive spec database, generated at build time
+├── probe/        probe container (Go)
+└── core/         core container (Bun workspace)
+    ├── server/   poll loop, attribution, alerts, SQLite, REST/SSE
+    ├── ui/       Vite + React SPA
+    ├── shared/   types shared by server and ui
+    └── hdddb/    drive spec database
 ```
 
-| Tool | Version | Purpose |
-|---|---|---|
-| [Go](https://go.dev/dl/) | 1.26+ | Build and test the probe |
-| [Bun](https://bun.sh) | latest | Runtime, package manager and test runner for `src/core/` |
-| [Docker](https://docs.docker.com/get-docker/) + Compose | v2+ | Build images; run the local stack |
-| [Task](https://taskfile.dev/installation/) | v3+ | Optional: wraps the commands below |
-| [direnv](https://direnv.net/docs/installation.html) | latest | Optional: auto-loads `.env.local` |
-
-Install JS dependencies once from the workspace root:
+You need Go 1.26+, Bun, and Docker. [Task](https://taskfile.dev) is optional.
 
 ```bash
-cd src/core && bun install
-```
-
-```bash
-task build          # build probe, hdddb, server and ui
+cd src/core && bun install --frozen-lockfile
+task build          # build everything
 task test           # run all suites
-task lint           # go vet + eslint
-task fmt            # format the src/core workspace with Biome
-
-task server:seed    # seed a demo database with fictional data (no NAS needed)
-task server:dev     # server with hot reload (needs DB_PATH)
-task ui:dev         # Vite dev server, proxies /api → localhost:3000
+task server:seed    # demo database with fictional data, so no NAS is needed
+task dev            # server + UI with hot reload
 ```
 
-The probe uses Linux-only syscalls (`fanotify`, `CAP_SYS_ADMIN`). On macOS you can build
-and test every package, but the probe itself only executes inside Docker.
+The probe uses Linux-only syscalls. It builds and tests anywhere, but runs only inside
+Docker on Linux. Formatting, linting and per-service details are in the `CLAUDE.md`
+files.
 
----
-
-## Contributing
-
-Placeholder. There is no defined process for either of these yet, and no submission
-endpoint, format, or review path has been designed. Both are recorded here as intent:
-
-- **Drive power data for the spec database.** The drive database annotates families with
-  their power-management behaviour, and coverage is only as good as the hardware it has
-  been checked against. Owners of drives it handles poorly should eventually be able to
-  submit measured behaviour so the entry can be corrected.
-- **Attribution and process data.** Which processes wake drives varies by system and by
-  installed apps. Contributed examples of wakers and the process identity behind them
-  would extend the knowledge base past what can be derived from TrueNAS release source.
-
-Both would involve users sending data from their own systems, so scope, consent, and what
-gets stripped before submission have to be settled before either is built.
-
----
+Bug reports and drive or waker data from your own system are welcome as
+[issues](https://github.com/justo/spinwatch/issues).
 
 ## License
 
-SpinWatch is licensed under the **GNU General Public License, version 3 or later
-(GPL-3.0-or-later)**. See [`LICENSE`](LICENSE).
-
-The drive database is seeded from smartmontools' `drivedb.h`, which is GPL-2.0-or-later;
-its "or later" grant lets the combined work ship under GPL-3.0. See [`NOTICE`](NOTICE) for
-third-party attributions.
+[GPL-3.0-or-later](LICENSE). The drive database is seeded from smartmontools'
+`drivedb.h` (GPL-2.0-or-later). See [`NOTICE`](NOTICE).
