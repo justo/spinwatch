@@ -94,9 +94,10 @@ The issue tracker has the full list. These are the major pieces:
   [`docs/PLATFORM-SUPPORT.md`](docs/PLATFORM-SUPPORT.md).
 - **A TrueNAS API key**, ideally for a user with the `READONLY_ADMIN` role. Drive
   discovery depends on it. The setup page walks you through creating one.
-- **An x86-64-v2 CPU**: Intel Nehalem, AMD Bulldozer or later, Celeron J4105/N5105
-  included. Older CPUs (for example the HP MicroServer N40L/N54L) aren't supported, and
-  the app exits at startup saying so.
+- **A CPU from roughly 2011 or later** (x86-64-v2): any Intel Core i3/i5/i7, AMD from
+  2011, and Intel Atom/Celeron from 2013, including the J4105 and N5105. Some budget
+  chips sold after that lack it, notably the AMD processors in the HP MicroServer
+  N40L/N54L. On those, the app exits at startup and says why.
 
 ## Install
 
