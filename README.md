@@ -8,8 +8,8 @@ the access, or the ZFS, TrueNAS or system activity when no file was involved. It
 notices when drives have stopped sleeping at all, and says why if it can.
 
 It only observes. SpinWatch never changes power settings or spins drives down on its own;
-that stays TrueNAS's job. The one exception is a sleep button on each drive and pool,
-which you press yourself.
+that stays TrueNAS's job. The one exception is a sleep button in the UI, which sends a
+drive an ATA STANDBY IMMEDIATE command (`hdparm -y`) to spin it down now.
 
 ---
 
