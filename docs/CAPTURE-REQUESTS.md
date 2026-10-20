@@ -353,6 +353,25 @@ Lowering `zfs_zevent_len_max` at runtime did **not** shrink the ring (it held at
 `cannot get event: signal received` rather than drop — so overflow needs a
 module-load setting or real load, not a paused reader.
 
+## 13. Pool members spinning up behind a peer — #349
+
+| | |
+|---|---|
+| Source | **The array** — the rig's drives never sleep |
+| Wakes drives | **No** — reads SpinWatch's own database |
+| Run as | anyone who can read the app's data volume |
+
+```sh
+sqlite3 /data/spinwatch.db "
+  SELECT pool, woken_at - LAG(woken_at) OVER (PARTITION BY pool ORDER BY woken_at) AS gap
+    FROM wake_events ORDER BY pool, woken_at"
+```
+
+Settles the bound `followedWake` uses to fold a member's spin-up into its peer's
+wake (`src/core/server/src/poller/loop/index.ts`): one attribution window plus one
+poll interval. Run it on rows from before that change. The small gaps are followers,
+and how far they extend is the bound.
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

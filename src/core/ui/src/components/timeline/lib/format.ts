@@ -15,9 +15,10 @@ export const fmtClock = (t: number, hour12: boolean): string =>
 
 export const fmtDateTime = (t: number, hour12: boolean): string => `${fmtDay(t)} · ${fmtClock(t, hour12)}`;
 
-// Compact, human duration: 42m · 3h · 7h 20m · 2d · 2d 5h.
+// Compact, human duration: 12s · 42m · 3h · 7h 20m · 2d · 2d 5h.
 export function fmtDur(ms: number | null): string {
 	if (ms == null) return '—';
+	if (ms < 59_500) return `${Math.max(0, Math.round(ms / 1000))}s`;
 	const mins = Math.round(ms / MIN);
 	if (mins < 60) return `${mins}m`;
 	const h = Math.floor(mins / 60);

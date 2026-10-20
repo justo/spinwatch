@@ -170,6 +170,9 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 						cause.name === selectedCause.name &&
 						cause.pool === selectedCause.pool);
 				const scheduled = barScheduled(bar);
+				// A cluster that is not all wakes keeps the process fill and marks only
+				// its wakers orange, so the wake covers the session rather than the run.
+				const wakeFill = bar.woke && bar.wakeMarks.length === 0;
 				return (
 					<div
 						key={bar.key}
@@ -223,7 +226,7 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 									? bar.open
 										? 'var(--ok)'
 										: 'var(--ok-2)'
-									: bar.woke
+									: wakeFill
 										? bar.open
 											? 'var(--tier-wake)'
 											: 'var(--tier-wake-dim)'
@@ -262,6 +265,22 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 							overflow: 'hidden',
 						}}
 					>
+						{bar.wakeMarks.map(m => (
+							<span
+								key={m.x}
+								data-testid="wake-mark"
+								style={{
+									position: 'absolute',
+									left: m.x - bar.x,
+									width: m.w,
+									top: 0,
+									bottom: 0,
+									borderRadius: PROCESS_LANE_H / 2,
+									backgroundColor: 'var(--tier-wake)',
+									pointerEvents: 'none',
+								}}
+							/>
+						))}
 						{scheduled && !cluster && bar.w >= CLOCK_MIN_W && (
 							<span
 								style={{
@@ -379,11 +398,19 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 					<div style={{ color: 'var(--accent)', fontWeight: 600 }}>{clusterNoun(bar)}</div>
 					<div style={{ display: 'flex', flexDirection: 'column', gap: 2, color: 'var(--fg-2)' }}>
 						{summary.processes.slice(0, TIP_PROCESS_LIMIT).map(p => (
-							<div key={p.name} style={{ display: 'flex', gap: 8 }}>
-								<span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+							<div key={p.name} data-woke={p.woke ? '' : undefined} style={{ display: 'flex', gap: 8 }}>
+								<span
+									style={{
+										flex: 1,
+										overflow: 'hidden',
+										textOverflow: 'ellipsis',
+										color: p.woke ? 'var(--tier-wake)' : undefined,
+									}}
+								>
 									{p.name}
 									{p.rawName && <span style={{ color: 'var(--fg-3)' }}> ({p.rawName})</span>}
 								</span>
+								{p.woke && <span style={{ color: 'var(--tier-wake)' }}>woke</span>}
 								<span style={{ color: 'var(--fg-3)' }}>×{p.count}</span>
 							</div>
 						))}

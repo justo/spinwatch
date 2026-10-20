@@ -82,6 +82,30 @@ describe('layoutProcessBars', () => {
 		expect(bars[0].endedAt).toBe(509);
 	});
 
+	it('marks only the wakers of a mixed cluster, where they painted', () => {
+		const { bars } = layoutProcessBars([ev(1, 100, 200), ev(2, 201, 300, { wokeDisk: true })], win, scale, 1000);
+		expect(bars[0]!.woke).toBe(true);
+		expect(bars[0]!.wakeMarks).toEqual([{ x: 201, w: 99 }]);
+	});
+
+	it('leaves a cluster of nothing but wakes unmarked, its fill says it all', () => {
+		const { bars } = layoutProcessBars([txg(1, 100), txg(2, 105)], win, scale, 1000);
+		expect(bars[0]!.items).toHaveLength(2);
+		expect(bars[0]!.wakeMarks).toEqual([]);
+	});
+
+	it('sorts a waker first in the summary', () => {
+		const s = summarizeCluster([
+			ev(1, 0, 1, { process: 'zsh' }),
+			ev(2, 2, 3, { process: 'zsh' }),
+			ev(3, 4, 5, { process: 'sshd', wokeDisk: true }),
+		]);
+		expect(s.processes.map(p => [p.name, p.woke])).toEqual([
+			['sshd', true],
+			['zsh', false],
+		]);
+	});
+
 	it('keeps a cluster open when any member session is still running', () => {
 		const [bar] = layoutProcessBars([ev(1, 500, 501), ev(2, 504, null)], win, scale, 1000).bars;
 		expect(bar.endedAt).toBeNull();
@@ -137,8 +161,8 @@ describe('summarizeCluster', () => {
 		]);
 		expect(s.count).toBe(3);
 		expect(s.processes).toEqual([
-			{ name: 'smbd', rawName: null, count: 2 },
-			{ name: 'restic', rawName: null, count: 1 },
+			{ name: 'smbd', rawName: null, count: 2, woke: false },
+			{ name: 'restic', rawName: null, count: 1, woke: false },
 		]);
 		expect(s.reads).toBe(30);
 		expect(s.writes).toBe(6);
@@ -149,7 +173,7 @@ describe('summarizeCluster', () => {
 			ev(1, 0, 1, { process: 'middlewared', rawProcess: 'asyncio_loop' }),
 			ev(2, 2, 3, { process: 'middlewared', rawProcess: 'asyncio_loop' }),
 		]);
-		expect(s.processes).toEqual([{ name: 'middlewared', rawName: 'asyncio_loop', count: 2 }]);
+		expect(s.processes).toEqual([{ name: 'middlewared', rawName: 'asyncio_loop', count: 2, woke: false }]);
 	});
 
 	it('drops the comm when identities sharing a display name disagree', () => {
@@ -159,7 +183,7 @@ describe('summarizeCluster', () => {
 			ev(1, 0, 1, { process: 'middlewared', rawProcess: 'asyncio_loop' }),
 			ev(2, 2, 3, { process: 'middlewared', rawProcess: null }),
 		]);
-		expect(s.processes).toEqual([{ name: 'middlewared', rawName: null, count: 2 }]);
+		expect(s.processes).toEqual([{ name: 'middlewared', rawName: null, count: 2, woke: false }]);
 	});
 });
 

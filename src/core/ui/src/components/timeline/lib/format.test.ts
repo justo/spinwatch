@@ -5,6 +5,9 @@ import { MIN, HOUR, DAY } from './timeWindow';
 describe('fmtDur', () => {
 	it('renders sub-hour spans in minutes', () => {
 		expect(fmtDur(42 * MIN)).toBe('42m');
+		expect(fmtDur(0)).toBe('0s');
+		expect(fmtDur(12_400)).toBe('12s');
+		expect(fmtDur(59_600)).toBe('1m');
 	});
 	it('renders whole and partial hours', () => {
 		expect(fmtDur(3 * HOUR)).toBe('3h');
