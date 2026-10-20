@@ -21,6 +21,7 @@ import { CAUSE_SOURCES } from '@spinwatch/shared';
 import { appendLiveSegment, buildSegments, rawToTimelineState } from '../components/timeline/lib/segments';
 import type { TimeWindow } from '../components/timeline/lib/timeWindow';
 import type { NowMarkerStyle } from '../components/timeline/NowMarker';
+import type { CauseKey } from '../components/timeline/lib/causeMatch';
 
 export type TrackConfig = {
 	showSparkline: boolean;
@@ -230,6 +231,9 @@ export type TimelineSlice = {
 	loadTimelineWindow: (drives: TimelineDriveRef[], window: TimeWindow) => Promise<void>;
 	/** Fold a live SSE state change into a drive's history (see appendLiveSegment). */
 	applyLiveState: (key: string, at: number, rawState: string) => void;
+	/** The Wake Causes row under the cursor, per group: its bars light, the rest dim. */
+	causeHighlight: Record<string, CauseKey | null>;
+	setCauseHighlight: (group: string, key: CauseKey | null) => void;
 };
 
 export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSlice> = set => {
@@ -254,6 +258,8 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 		},
 
 		views: {},
+		causeHighlight: {},
+		setCauseHighlight: (group, key) => set(state => ({ causeHighlight: { ...state.causeHighlight, [group]: key } })),
 		history: {},
 		activityByPool: {},
 		dataAsOf: Date.now(),
