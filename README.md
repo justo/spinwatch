@@ -153,23 +153,33 @@ access. That privilege is confined to one of its two containers.
 ## Architecture
 
 ```
-probe  (Go, privileged)                    core  (TypeScript/Bun, unprivileged)
-  fanotify, smartctl, /proc/diskstats        poll loop + state machine
-  zpool status + zevent stream     ◀─UDS─    attribution + knowledge base + alerts
-  journal, middleware API client             SQLite, REST/SSE, React UI on :7070
+┌──────────────────────────────────────┐        ┌──────────────────────────────────────┐
+│ probe  (Go, privileged)              │        │ core  (TypeScript/Bun, unprivileged) │
+│                                      │        │                                      │
+│ CAP_SYS_ADMIN + CAP_SYS_RAWIO        │        │ no capabilities, no host mounts      │
+│ pid:host  /dev  /mnt (read-only)     │        │                                      │
+│                                      │        │ • Poll loop: detects transitions,    │
+│ • fanotify file access               │        │   queries probe, attributes wakes    │
+│ • smartctl power state, diskstats    │◀───────│ • Knowledge base + alert engine      │
+│ • zpool status + zevent stream       │        │ • SQLite: all persistence            │
+│ • systemd journal                    │        │ • REST + SSE + UI on :7070           │
+│ • TrueNAS API (read-only key)        │        │                                      │
+└──────────────────────────────────────┘        └──────────────────────────────────────┘
 ```
 
+`core` reaches the probe over a Unix socket on a shared volume; nothing else connects them.
 [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) has the probe API and host contract.
 
 ## Development
 
 ```
-src/probe/        probe container (Go)
-src/core/         core container (Bun workspace)
-  server/         poll loop, attribution, alerts, SQLite, REST/SSE
-  ui/             Vite + React SPA
-  shared/         types shared by server and ui
-  hdddb/          drive spec database
+src/
+├── probe/        probe container (Go)
+└── core/         core container (Bun workspace)
+    ├── server/   poll loop, attribution, alerts, SQLite, REST/SSE
+    ├── ui/       Vite + React SPA
+    ├── shared/   types shared by server and ui
+    └── hdddb/    drive spec database
 ```
 
 You need Go 1.26+, Bun, and Docker. [Task](https://taskfile.dev) is optional.
