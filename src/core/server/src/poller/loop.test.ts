@@ -167,6 +167,60 @@ describe('poller per-pool wake grouping (#23)', () => {
 	});
 });
 
+describe('poller follower wakes', () => {
+	function splitProbe(a: { current: string }, b: { current: string }): ProbeClient {
+		return {
+			describe: () => 'fake',
+			drives: async () => [
+				{ device: '/dev/sda', pool: 'tank', model: 'WD', state: a.current, serial: 'S-A' },
+				{ device: '/dev/sdb', pool: 'tank', model: 'WD', state: b.current, serial: 'S-B' },
+			],
+			health: async () => {},
+			info: async () => ({ watch_paths: [], monitored_devices: [] }),
+			eventsQuery: async () => [],
+			sleep: async () => {},
+		} as unknown as ProbeClient;
+	}
+
+	async function run(a: { current: string }, b: { current: string }, steps: (() => void)[]) {
+		const db = openMemoryDb();
+		const handle = startPoller({
+			db,
+			stream: new EventStream(),
+			probe: splitProbe(a, b),
+			log: silent,
+			intervalOverrideSeconds: 1,
+		});
+		await handle.started;
+		for (const step of steps) {
+			step();
+			await new Promise(r => setTimeout(r, 1_100));
+		}
+		await handle.stop();
+		return db;
+	}
+
+	test("a drive waking a tick behind its awake peer joins the peer's wake", async () => {
+		const a = { current: 'STANDBY_Z' };
+		const b = { current: 'STANDBY_Z' };
+		const db = await run(a, b, [() => (a.current = 'ACTIVE'), () => (b.current = 'ACTIVE')]);
+
+		const wakes = db.prepare('SELECT id FROM wake_events').all() as { id: number }[];
+		expect(wakes).toHaveLength(1);
+		const members = db.prepare('SELECT disk_id FROM wake_event_disks WHERE wake_event_id=?').all(wakes[0]!.id);
+		expect(members).toHaveLength(2);
+	});
+
+	test('a drive waking beside a peer that never slept is a wake of its own', async () => {
+		const a = { current: 'ACTIVE' };
+		const b = { current: 'STANDBY_Z' };
+		const db = await run(a, b, [() => (b.current = 'ACTIVE')]);
+
+		expect(db.prepare('SELECT id FROM wake_events').all()).toHaveLength(1);
+		expect(db.prepare('SELECT * FROM wake_event_disks').all()).toHaveLength(1);
+	});
+});
+
 describe('poller platter evidence (#302)', () => {
 	function platterProbe(state: { current: string }, windows: unknown[]): ProbeClient {
 		return {
