@@ -147,6 +147,7 @@ jobs:
           tags: |
             type=raw,value=sha-${{ steps.id.outputs.short }}
             type=raw,value=latest,enable=${{ inputs.latest }}
+            type=raw,value=dev,enable=${{ inputs.package_suffix == '-dev' }}
             type=semver,pattern={{version}},value=${{ inputs.version }},enable=${{ inputs.version != '' }}
 
       - name: Build ${{ matrix.name }} image
