@@ -1,15 +1,14 @@
 # SpinWatch
 
-**HDD power level monitoring and wake attribution for TrueNAS SCALE.**
+**HDD power-state monitoring and wake attribution for TrueNAS SCALE.**
 
 Some users want the drives in their NAS to sleep when they are inactive. SpinWatch tracks
-HDD power state changes so users can see if they are sleeping when expected and figure out
-what is keeping them awake if they aren't.
+HDD power state changes so you can see whether the drives are sleeping when expected, and
+figure out what is keeping them awake if they aren't.
 
-SpinWatch monitors the power state of drives in your system, records each time one
-wakes from standby, and tells you what woke it: the process, file, container, and app,
-or the ZFS, TrueNAS or system activity behind it. When a drive isn't sleeping, it shows
-you what is keeping it awake.
+For each drive in your pools, SpinWatch records every wake from standby and tells you what
+caused it: the process, file, container and app, or the ZFS, TrueNAS or system activity
+behind it. It only observes, and never changes power settings or spins drives down on its own.
 
 ## What it does
 
