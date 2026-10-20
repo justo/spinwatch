@@ -1,0 +1,45 @@
+// Sleep inspection (#220): every input the advice surface could read, per pool and
+// per drive, with whatever it currently says — including inputs not built yet.
+
+// shipped: an input whose evaluation exists. not_built: open work. not_planned:
+// closed without shipping; any raw data shown is ungraded.
+export type InspectionStatus = 'shipped' | 'not_built' | 'not_planned';
+
+// flag: the input says this is costing sleep. ok: it looked and found nothing.
+// info: data with no verdict attached. unknown: not enough to judge.
+// none: nothing to show.
+export type InspectionVerdict = 'flag' | 'ok' | 'info' | 'unknown' | 'none';
+
+export type InspectionFact = { label: string; value: string };
+
+export type InspectionCheck = {
+	id: string;
+	input: string;
+	issues: number[];
+	status: InspectionStatus;
+	verdict: InspectionVerdict;
+	summary: string;
+	facts: InspectionFact[];
+	alerts: { title: string; severity: string }[];
+};
+
+export type InspectionDisk = {
+	disk_id: number;
+	name: string;
+	model: string | null;
+	tier: string | null;
+	checks: InspectionCheck[];
+};
+
+export type InspectionPool = {
+	pool: string; // '' = drives with no pool
+	checks: InspectionCheck[];
+	disks: InspectionDisk[];
+};
+
+export type SleepInspection = {
+	generated_at: number;
+	recording: boolean;
+	coverage_24h: number; // share of the last 24h SpinWatch was observing
+	pools: InspectionPool[];
+};
