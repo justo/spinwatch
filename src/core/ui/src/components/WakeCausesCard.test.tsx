@@ -1,9 +1,10 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { WakeCausesCard } from './WakeCausesCard';
 import { api } from '../api';
 import type { WakeCause } from '../api';
+import { useStore } from '../store';
 
 function cause(p: Partial<WakeCause> = {}): WakeCause {
 	return {
@@ -20,13 +21,15 @@ function cause(p: Partial<WakeCause> = {}): WakeCause {
 function show() {
 	render(
 		<MemoryRouter>
-			<WakeCausesCard />
+			<WakeCausesCard group="g" />
 		</MemoryRouter>,
 	);
 }
 
 beforeEach(() => {
 	vi.restoreAllMocks();
+	useStore.getState().setView('g', { start: 1_000_000, end: 4_600_000 });
+	useStore.getState().setCauseHighlight('g', null);
 });
 
 describe('WakeCausesCard', () => {
@@ -69,5 +72,25 @@ describe('WakeCausesCard', () => {
 
 		await waitFor(() => expect(screen.getByText('smbd')).toBeInTheDocument());
 		expect(screen.queryByRole('link', { name: 'smbd' })).not.toBeInTheDocument();
+	});
+
+	test("asks for the timeline's visible window, and follows it", async () => {
+		const spy = vi.spyOn(api, 'getWakeCauses').mockResolvedValue([cause()]);
+		show();
+		await waitFor(() => expect(spy).toHaveBeenCalledWith({ from: 1000, to: 4600 }, expect.anything()));
+
+		useStore.getState().setView('g', { start: 2_000_000, end: 9_200_000 });
+		await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ from: 2000, to: 9200 }, expect.anything()));
+	});
+
+	test('hovering a row highlights its cause on the timeline', async () => {
+		vi.spyOn(api, 'getWakeCauses').mockResolvedValue([cause()]);
+		show();
+		const row = (await screen.findByText('middlewared')).closest('tr')!;
+
+		fireEvent.pointerEnter(row);
+		expect(useStore.getState().causeHighlight.g).toEqual({ process: 'middlewared', source: 'file' });
+		fireEvent.pointerLeave(row);
+		expect(useStore.getState().causeHighlight.g).toBeNull();
 	});
 });

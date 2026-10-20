@@ -22,8 +22,9 @@ import { fmtClock, fmtDur } from '../lib/format';
 import { useTimelineInteractions } from '../hooks/useTimelineInteractions';
 import { useProcessHover } from '../ProcessHoverContext';
 import { useTimeFormat } from '../../../hooks/useTimeFormat';
-import { useStore, selectSelectedDetail, selectSelectedIdentityId } from '../../../store';
+import { useStore, selectCauseHighlight, selectSelectedDetail, selectSelectedIdentityId } from '../../../store';
 import { causeFromDatum, identityFromDatum } from '../lib/processSelection';
+import { barMatchesCause } from '../lib/causeMatch';
 import { ClockIcon } from '../../ui/ClockIcon';
 import type { TrackRenderProps } from './TrackDefinition';
 import { ArrowIcon } from '../../ui/ArrowIcon';
@@ -91,7 +92,15 @@ interface Tip {
 // power track can spotlight it) and click (→ app-level emit). Panel gestures live
 // on the container, so a press on empty track space still pans (design §2.3). The
 // tooltip is portalled to <body> so the track row's pan-clip can't eat it.
-export function ProcessActivityTrack({ data, scale, window, now, panelId, trackId }: TrackRenderProps<TimelineBar[]>) {
+export function ProcessActivityTrack({
+	data,
+	scale,
+	window,
+	now,
+	panelId,
+	trackId,
+	group,
+}: TrackRenderProps<TimelineBar[]>) {
 	const { bars } = useMemo(
 		() => layoutProcessBars(data, window, scale, now, { maxLanes: MAX_PROCESS_LANES }),
 		[data, window, scale, now],
@@ -102,6 +111,7 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 	const selectedIdentity = useStore(selectSelectedIdentityId);
 	const selectedDetail = useStore(selectSelectedDetail);
 	const selectedCause = selectedDetail?.kind === 'cause' ? selectedDetail : null;
+	const highlight = useStore(selectCauseHighlight(group));
 	const [tip, setTip] = useState<Tip | null>(null);
 
 	const close = useCallback(() => {
@@ -169,6 +179,10 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 						cause.source === selectedCause.source &&
 						cause.name === selectedCause.name &&
 						cause.pool === selectedCause.pool);
+				// A cluster lights when anything folded into it is the hovered cause.
+				const lit = highlight !== null && bar.items.some(item => barMatchesCause(item, highlight));
+				const dim = highlight !== null && !lit;
+				const ringed = selected || lit;
 				const scheduled = barScheduled(bar);
 				return (
 					<div
@@ -181,6 +195,7 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 						data-woke={bar.woke ? '' : undefined}
 						data-scheduled={scheduled ? '' : undefined}
 						data-selected={selected ? '' : undefined}
+						data-highlight={lit ? 'lit' : dim ? 'dim' : undefined}
 						data-tier={scheduled ? 'scheduled' : maint ? 'maintenance' : bar.woke ? 'wake' : 'process'}
 						data-open={bar.open ? '' : undefined}
 						title={
@@ -243,7 +258,7 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 							// A selected bar takes the brightest foreground on its rim rather
 							// than a new hue: the fill still has to say open/closed and woke/
 							// didn't, and a fourth colour on top of those would be unreadable.
-							borderColor: selected
+							borderColor: ringed
 								? 'var(--fg-0)'
 								: bar.woke
 									? bar.open
@@ -256,7 +271,9 @@ export function ProcessActivityTrack({ data, scale, window, now, panelId, trackI
 											: 'var(--accent)',
 							// A halo, so a 2px-wide bar is still findable once selected — at
 							// that size a rim colour alone is a single pixel nobody will spot.
-							boxShadow: selected ? '0 0 0 1.5px var(--fg-0)' : undefined,
+							boxShadow: ringed ? '0 0 0 1.5px var(--fg-0)' : undefined,
+							opacity: dim ? 0.2 : undefined,
+							transition: 'opacity 120ms',
 							borderRadius: PROCESS_LANE_H / 2,
 							cursor: 'pointer',
 							overflow: 'hidden',

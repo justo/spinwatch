@@ -4,6 +4,9 @@ import type { WakeCause, AttributionSource } from '../api';
 import { Link } from 'react-router';
 import { Card } from './ui/Card';
 import { causePath, processPath } from './identity/route';
+import { useStore, selectView } from '../store';
+import { fmtDur } from './timeline/lib/format';
+import { presetWindow } from './timeline/lib/timeWindow';
 
 // Tooltip text for the badge shown beside non-file wake causes.
 const SOURCE_TITLE: Record<AttributionSource, string> = {
@@ -13,50 +16,44 @@ const SOURCE_TITLE: Record<AttributionSource, string> = {
 	journal: 'Detected from host-daemon activity in the system journal',
 };
 
-type RangeKey = '24h' | '1w' | '1mo' | '3mo';
+// A wheel-zoom commits a window per step; wait for it to settle before asking.
+const FETCH_DEBOUNCE_MS = 250;
 
-const RANGE_LABELS: Record<RangeKey, string> = {
-	'24h': 'Past 24 h',
-	'1w': 'Past week',
-	'1mo': 'Past month',
-	'3mo': 'Past 3 mo',
-};
-
-export function WakeCausesCard() {
-	const [range, setRange] = useState<RangeKey>('24h');
+// Counts the wakes inside `group`'s visible timeline window, and lights a row's
+// bars on that timeline while the cursor is on it.
+export function WakeCausesCard({ group }: { group: string }) {
+	// Until a timeline seeds the group (none renders with no drives), the last 24h.
+	const [fallback] = useState(() => presetWindow('24h', Date.now()));
+	const start = useStore(s => selectView(group)(s)?.start) || fallback.start;
+	const end = useStore(s => selectView(group)(s)?.end) || fallback.end;
+	const setCauseHighlight = useStore(s => s.setCauseHighlight);
 	const [data, setData] = useState<WakeCause[] | null>(null);
 
 	useEffect(() => {
-		let live = true;
-		setData(null);
-		api
-			.getWakeCauses(range)
-			.then(rows => {
-				if (live) setData(rows);
-			})
-			.catch(() => {
-				if (live) setData([]);
-			});
+		const ctrl = new AbortController();
+		const timer = setTimeout(() => {
+			api
+				.getWakeCauses({ from: Math.floor(start / 1000), to: Math.ceil(end / 1000) }, ctrl.signal)
+				.then(setData)
+				.catch(() => {
+					if (!ctrl.signal.aborted) setData([]);
+				});
+		}, FETCH_DEBOUNCE_MS);
 		return () => {
-			live = false;
+			clearTimeout(timer);
+			ctrl.abort();
 		};
-	}, [range]);
+	}, [start, end]);
+
+	useEffect(() => () => setCauseHighlight(group, null), [group, setCauseHighlight]);
 
 	const total = (data ?? []).reduce((s, r) => s + r.wakes, 0);
 	const maxWakes = data && data.length > 0 ? data[0].wakes : 0;
 
-	const rangeSelect = (
-		<select className="sw-card-select" value={range} onChange={e => setRange(e.target.value as RangeKey)}>
-			{(Object.keys(RANGE_LABELS) as RangeKey[]).map(k => (
-				<option key={k} value={k}>
-					{RANGE_LABELS[k]}
-				</option>
-			))}
-		</select>
-	);
+	const span = `VISIBLE · ${fmtDur(end - start)}`;
 
 	return (
-		<Card title="WAKE CAUSES" meta={rangeSelect} flush>
+		<Card title="WAKE CAUSES" meta={span} flush>
 			{data === null ? (
 				<div className="loading" style={{ padding: 24 }}>
 					Loading…
@@ -81,7 +78,11 @@ export function WakeCausesCard() {
 							const barW = maxWakes > 0 ? Math.round((row.wakes / maxWakes) * 100) : 0;
 							const hiWake = row.wakes > 200;
 							return (
-								<tr key={`${row.process}${row.source}`}>
+								<tr
+									key={`${row.process}${row.source}`}
+									onPointerEnter={() => setCauseHighlight(group, { process: row.process, source: row.source })}
+									onPointerLeave={() => setCauseHighlight(group, null)}
+								>
 									<td style={{ paddingLeft: 14 }}>
 										{/* A cause is grouped by process name, so it may cover several
 										    processes; the page is told how many and qualifies itself.

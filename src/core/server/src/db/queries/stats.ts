@@ -31,17 +31,9 @@ export function getStats(db: Database): Record<string, unknown> {
 	return { ...stats, top_waker_7d: topWaker };
 }
 
-// Named ranges for the wake-causes card, in seconds.
-const CAUSE_RANGES: Record<string, number> = {
-	'24h': 86400,
-	'1w': 604800,
-	'1mo': 2592000,
-	'3mo': 7776000,
-};
-
-// Top wake causes over a range: the primary attribution per wake, grouped by
-// (process, source). `wakes` counts wakes caused; `peak` is the busiest single
-// hour for that cause.
+// Top wake causes over `from`..`to` (epoch seconds): the primary attribution
+// per wake, grouped by (process, source). `wakes` counts wakes caused; `peak`
+// is the busiest single hour for that cause.
 //
 // Each row also carries an identity, so a cause opens the detail panel (#171).
 // The grouping key is a *name*, though, and a name is not an identity: two
@@ -50,9 +42,7 @@ const CAUSE_RANGES: Record<string, number> = {
 // wakes in the group) and how many distinct ones there are, and the panel says
 // so when the count is above one rather than presenting one command line as if
 // it were the whole story.
-export function getCauses(db: Database, range: string): unknown[] {
-	const seconds = CAUSE_RANGES[range] ?? CAUSE_RANGES['24h']!;
-	const since = Math.floor(Date.now() / 1000) - seconds;
+export function getCauses(db: Database, from: number, to: number): unknown[] {
 	return db
 		.prepare(`
     WITH primary_wakes AS (
@@ -60,7 +50,7 @@ export function getCauses(db: Database, range: string): unknown[] {
              wa.identity_id AS identity_id
       FROM wake_attributions wa
       JOIN wake_events we ON we.id = wa.wake_event_id
-      WHERE wa.is_primary = 1 AND we.woken_at >= ?
+      WHERE wa.is_primary = 1 AND we.woken_at >= ? AND we.woken_at <= ?
     ),
     hourly AS (
       SELECT process, source, woken_at / 3600 AS hr, COUNT(*) AS cnt
@@ -78,5 +68,5 @@ export function getCauses(db: Database, range: string): unknown[] {
     ORDER BY wakes DESC
     LIMIT 12
   `)
-		.all(since);
+		.all(from, to);
 }

@@ -170,7 +170,10 @@ export const api = {
 	getIdentityInstances: (id: number, limit?: number) =>
 		request<IdentityInstance[]>(`/api/identities/${id}/instances${limit ? `?limit=${limit}` : ''}`),
 	getStats: () => request<Stats>('/api/stats'),
-	getWakeCauses: (range: string) => request<WakeCause[]>(`/api/stats/causes?range=${range}`),
+	getWakeCauses: (params: { from: number; to: number }, signal?: AbortSignal) => {
+		const q = new URLSearchParams(params as unknown as Record<string, string>).toString();
+		return request<WakeCause[]>(`/api/stats/causes?${q}`, { signal });
+	},
 	getDaemonStatus: () => request<DaemonStatus>('/api/daemon'),
 	getProbeCompat: () => request<ProbeCompat>('/api/compat'),
 	getConfig: () => request<Record<string, string>>('/api/config'),
