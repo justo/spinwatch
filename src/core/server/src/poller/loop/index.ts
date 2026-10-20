@@ -24,6 +24,9 @@ import {
 	registerDisk,
 	insertState,
 	insertWake,
+	joinWake,
+	recentPoolWake,
+	getDiskIdByDevice,
 	raiseAlert,
 	clearAlertsForRule,
 	startSession,
@@ -609,7 +612,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 
 		const wakeMembers = drives.map(drive => observeDrive(drive, now)).filter(m => m !== null);
-		if (wakeMembers.length > 0) await handleWakes(wakeMembers, now, cfg);
+		if (wakeMembers.length > 0) await handleWakes(wakeMembers, drives, now, cfg);
 
 		// After the wakes: naming is read-time, so a slow registry read costs only freshness.
 		await syncSchedules();
@@ -622,11 +625,9 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	// members (#23). Pool-less drives key by their own device so each stays an
 	// independent single-drive wake.
 	//
-	// Edge case: if a poll tick boundary falls in the middle of a multi-drive
-	// spin-up (drives issue ATA commands ms apart), the wakes land in adjacent
-	// ticks and produce two events instead of one. Vanishingly rare at a 30s poll
-	// interval; both events get the same pool-scoped attribution regardless.
-	const handleWakes = async (members: WakeMember[], now: Date, cfg: Config) => {
+	// A drive that wakes a tick or so behind a pool peer that is still awake joins
+	// that peer's event (see followedWake): one spin-up, one cause.
+	const handleWakes = async (members: WakeMember[], drives: Drive[], now: Date, cfg: Config) => {
 		const at = unixSeconds(now);
 
 		// Once for the tick: diskstats has no notion of a pool, so every group
@@ -650,6 +651,20 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 		for (const group of groups.values()) {
 			const pool = group[0]!.pool; // shared across the group by construction
+			const leader = followedWake(group, drives, at, cfg);
+			if (leader !== null) {
+				try {
+					joinWake(
+						db,
+						leader,
+						group.map(m => ({ device: m.device, io: ioFor(m.device) })),
+					);
+					log.info('drive woke', { devices: group.map(m => m.device), joined: leader });
+				} catch (e) {
+					log.warn('joinWake failed', { devices: group.map(m => m.device), err: errString(e) });
+				}
+				continue;
+			}
 			const attrs = await attributeWake(pool, now, cfg);
 
 			let wokenAt: number;
@@ -676,6 +691,28 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			});
 			stream.emit('wake', wakeStreamPayload(wakeEventId, pool, wokenAt, labelledMembers(group), attrs));
 		}
+	};
+
+	// The pool's wake this group should join, if any: a peer from a wake in the
+	// last attribution window plus one tick is still awake. A mirror read wakes one
+	// side and the next write the other, so attributing the second drive afresh
+	// blamed whatever wrote last rather than what spun the pool up.
+	// UNVALIDATED(#349): a follower lagging past this bound is attributed afresh again.
+	const followedWake = (group: WakeMember[], drives: Drive[], at: number, cfg: Config): number | null => {
+		const pool = group[0]!.pool;
+		if (!pool) return null;
+		const leader = recentPoolWake(db, pool, at - cfg.attributionWindowSeconds - pollIntervalSec());
+		if (!leader || group.some(m => leader.diskIds.includes(m.diskId))) return null;
+		const waking = new Set(group.map(m => m.device));
+		const peerAwake = drives.some(
+			d =>
+				d.pool === pool &&
+				!waking.has(d.device) &&
+				!isSleep(d.state) &&
+				!isUnreadable(d.state) &&
+				leader.diskIds.includes(getDiskIdByDevice(db, d.device) ?? -1),
+		);
+		return peerAwake ? leader.id : null;
 	};
 
 	// Independent cause sources, all pool-scoped so a group attributes once

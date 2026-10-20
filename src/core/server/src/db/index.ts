@@ -185,6 +185,68 @@ export type WakeDiskIo = {
 	to: number;
 };
 
+function resolveMembers(db: Database, members: WakeMember[]) {
+	return members.map(m => {
+		const diskId = getDiskIdByDevice(db, m.device);
+		if (diskId === null) throw new Error(`unknown device: ${m.device}`);
+		return { ...m, diskId };
+	});
+}
+
+function insertMembers(db: Database, wakeEventId: number, members: (WakeMember & { diskId: number })[]) {
+	const memberStmt = db.prepare(`
+    INSERT INTO wake_event_disks
+      (wake_event_id, disk_id, io_sampled, io_reset, io_reads, io_writes,
+       io_sectors_read, io_sectors_written, io_ticks, io_window_from, io_window_to)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+	for (const m of members) {
+		const io = m.io ?? null;
+		memberStmt.run(
+			wakeEventId,
+			m.diskId,
+			io ? 1 : 0,
+			io?.reset ? 1 : 0,
+			io?.reads ?? null,
+			io?.writes ?? null,
+			io?.sectors_read ?? null,
+			io?.sectors_written ?? null,
+			io?.io_ticks ?? null,
+			io?.from ?? null,
+			io?.to ?? null,
+		);
+	}
+}
+
+// The pool's newest wake at or after `since`, with its member disks, for a
+// drive that spins up a tick behind its peers to join rather than be attributed
+// afresh.
+export function recentPoolWake(
+	db: Database,
+	pool: string,
+	since: number,
+): { id: number; woken_at: number; diskIds: number[] } | null {
+	const row = db
+		.prepare(
+			'SELECT id, woken_at FROM wake_events WHERE pool = ? AND woken_at >= ? ORDER BY woken_at DESC, id DESC LIMIT 1',
+		)
+		.get(pool, since) as { id: number; woken_at: number } | null;
+	if (!row) return null;
+	const diskIds = (
+		db.prepare('SELECT disk_id FROM wake_event_disks WHERE wake_event_id = ?').all(row.id) as { disk_id: number }[]
+	).map(r => r.disk_id);
+	return { ...row, diskIds };
+}
+
+// Adds drives to a wake already recorded. The event keeps its time and its
+// attributions: what woke the pool is what woke the follower.
+export function joinWake(db: Database, wakeEventId: number, disks: WakeMember[]): number[] {
+	if (disks.length === 0) throw new Error('joinWake: no member disks');
+	const resolved = resolveMembers(db, disks);
+	db.transaction(() => insertMembers(db, wakeEventId, resolved))();
+	return resolved.map(m => m.diskId);
+}
+
 // One transaction. Drives on the same pool that woke together in the same poll
 // tick share one event, each contributing a wake_event_disks row. `device` is
 // sugar for `disks: [{ device }]`.
@@ -201,12 +263,7 @@ export function insertWake(
 ): { diskIds: number[]; wokenAt: number; wakeEventId: number } {
 	const members: WakeMember[] = payload.disks ?? (payload.device ? [{ device: payload.device }] : []);
 	if (members.length === 0) throw new Error('insertWake: no member disks');
-
-	const resolved = members.map(m => {
-		const diskId = getDiskIdByDevice(db, m.device);
-		if (diskId === null) throw new Error(`unknown device: ${m.device}`);
-		return { ...m, diskId };
-	});
+	const resolved = resolveMembers(db, members);
 
 	return db.transaction(() => {
 		const wokenAt = payload.woken_at ?? Math.floor(Date.now() / 1000);
@@ -215,28 +272,7 @@ export function insertWake(
 			.run(wokenAt, payload.pool ?? '');
 		const wakeEventId = Number(result.lastInsertRowid);
 
-		const memberStmt = db.prepare(`
-      INSERT INTO wake_event_disks
-        (wake_event_id, disk_id, io_sampled, io_reset, io_reads, io_writes,
-         io_sectors_read, io_sectors_written, io_ticks, io_window_from, io_window_to)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-		for (const m of resolved) {
-			const io = m.io ?? null;
-			memberStmt.run(
-				wakeEventId,
-				m.diskId,
-				io ? 1 : 0,
-				io?.reset ? 1 : 0,
-				io?.reads ?? null,
-				io?.writes ?? null,
-				io?.sectors_read ?? null,
-				io?.sectors_written ?? null,
-				io?.io_ticks ?? null,
-				io?.from ?? null,
-				io?.to ?? null,
-			);
-		}
+		insertMembers(db, wakeEventId, resolved);
 
 		if (payload.attributions && payload.attributions.length > 0) {
 			const stmt = db.prepare(`
