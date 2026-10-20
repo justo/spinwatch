@@ -1,5 +1,6 @@
 import { compileCron, describeCron, firedBefore, type CompiledCron } from './cron';
 import type { StoredTask } from '../db/queries/scheduledTasks';
+import { SMART_TEST_PROCESS, smartTestType } from './smartTest';
 
 // Matches observed activity to the scheduled task that started it (#236). See
 // the row in src/core/server/CLAUDE.md.
@@ -113,6 +114,10 @@ export function kindFits(task: StoredTask, a: Activity): boolean {
 		case 'cron': {
 			const pools = commandPools(task.command);
 			if (pools.size > 0 && !pools.has(a.pool)) return false;
+			if (a.process === SMART_TEST_PROCESS) {
+				const type = smartTestType(a.rawProcess);
+				return type !== null && smartTestType(task.command) === type;
+			}
 			const invoked = commandProcesses(task.command);
 			return names.some(n => invoked.has(n));
 		}

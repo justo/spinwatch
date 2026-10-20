@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"time"
 )
 
@@ -49,13 +50,20 @@ func smbstatusCmd(ctx context.Context) *exec.Cmd {
 	return hostCommand(ctx, "smbstatus", "-j")
 }
 
+// Epoch bounds, because a zoneless local time is read in the host's zone, not
+// the container's, and a non-UTC NAS would query hours off its window.
+// UNVALIDATED(#278): `@<seconds>` per systemd.time(7), never run on TrueNAS. A
+// journalctl that rejects it errors every query, so the wrong answer is loud.
 func journalctlCmd(ctx context.Context, since, until time.Time) *exec.Cmd {
-	const journalctlTimeLayout = "2006-01-02 15:04:05"
+	end := until.Unix()
+	if until.After(time.Unix(end, 0)) {
+		end++
+	}
 	return hostCommand(
 		ctx,
 		"journalctl",
-		"--since", since.Format(journalctlTimeLayout),
-		"--until", until.Format(journalctlTimeLayout),
+		"--since", "@"+strconv.FormatInt(since.Unix(), 10),
+		"--until", "@"+strconv.FormatInt(end, 10),
 		"--output", "json",
 		"--no-pager",
 	)

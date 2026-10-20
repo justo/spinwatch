@@ -10,5 +10,9 @@ the 25.04+ SMART-test shape: cron logs only `midclt call cronjob.run <id>`, and
 the test itself appears solely as middlewared's `sudo` record of the command
 (`_COMM=sudo`, an `@cee:` JSON message). No `midclt` comm is ever logged.
 
+`smart-test-cron.entries.json` is derived: the entries the probe's `journal.parse`
+serves for that capture, written by `go test ./internal/journal -update`. Core's
+attribution test reads it, so core is tested on what the probe actually sends.
+
 It spans no drive wake (the rig's drives never park), so it settles the record
 format and this shape, not whether `daemonRe` covers what wakes a real array.

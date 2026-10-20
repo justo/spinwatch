@@ -27,7 +27,9 @@ import (
 // the #51 provenance stages rank this evidence against fanotify and txg signals
 // rather than trusting it blindly. (trim is intentionally absent: ZFS TRIM is an
 // SSD operation and is never issued against the rotational drives we watch.)
-// cron/midclt is the 25.04+ SMART-test shape (#228); `\b` excludes "Micron".
+// On 25.04+ a SMART test is cron's `cronjob.run` line (`\bcron`; `\b` excludes
+// "Micron") and middlewared's sudo record, admitted by its unit or by the
+// `midclt` it names (#228).
 //
 // UNVALIDATED(#278): the rest of the list is the daemon names we expected
 // TrueNAS to run, never checked against a journal spanning a real wake. Too

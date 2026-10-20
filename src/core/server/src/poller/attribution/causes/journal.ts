@@ -17,12 +17,12 @@
 
 import type { JournalEntry } from '../../probe-client';
 import type { WakeAttribution } from '../../../db';
+import { SMART_TEST_PROCESS, smartTestType } from '../../../schedules/smartTest';
 
-// Since 25.04 a SMART test is a cron job: cron logs only `cronjob.run <id>`, and
-// the test itself shows up in middlewared's sudo record of the command (#228,
-// probe testdata/journalctl/). The match spans both shell and argv forms.
-const SMART_TEST = /\bcall["',\s]+disk\.smart_test["',\s]+(short|long|conveyance|offline)\b/i;
-export const SMART_TEST_PROCESS = 'SMART test';
+export { SMART_TEST_PROCESS };
+
+// How far apart cron's `cronjob.run` line and the sudo it led to may be.
+const CRON_RUN_LINK_SECONDS = 60;
 
 // buildJournalAttributions collapses entries by daemon into one attribution
 // each, spanning that daemon's first..last log time in the window. A daemon seen
@@ -40,6 +40,7 @@ export function buildJournalAttributions(
 	// reprDist/unit/message track the log line nearest the wake — the most likely
 	// explanation — so the UI can show a real journal line, not just the daemon.
 	type Agg = {
+		name: string;
 		firstUnix: number;
 		lastUnix: number;
 		pid: number | null;
@@ -50,18 +51,39 @@ export function buildJournalAttributions(
 	};
 	const byDaemon = new Map<string, Agg>();
 
-	// Keyed by PID so the same sudo's pam lines join the test they belong to.
-	const smartTests = new Map<number, string>();
+	const unixOf = (e: JournalEntry) => Math.floor(new Date(e.at).getTime() / 1000);
+
+	// Each test keyed by its sudo's PID, so its pam lines join it and two tests
+	// in one window stay two.
+	const smartTests = new Map<number, { type: string; unit: string; at: number }>();
 	for (const e of entries) {
-		const type = SMART_TEST.exec(e.message)?.[1];
-		if (type && e.pid) smartTests.set(e.pid, type.toLowerCase());
+		const type = smartTestType(e.message);
+		if (type && e.pid && !smartTests.has(e.pid)) smartTests.set(e.pid, { type, unit: e.unit, at: unixOf(e) });
+	}
+	// The cron run that started a test is the test too, not a rival cause. cron
+	// logs the CMD from a child, so the session it opened just before is joined.
+	const runOwner = new Map<number, number>();
+	let session: number | null = null;
+	for (const e of entries) {
+		if (e.comm === 'cron' && /pam_unix\(cron:session\): session opened/.test(e.message)) session = e.pid;
+		if (!e.pid || !/\bcronjob\.run\b/.test(e.message)) continue;
+		const at = unixOf(e);
+		let best: number | null = null;
+		for (const [pid, t] of smartTests) {
+			const gap = Math.abs(t.at - at);
+			if (gap <= CRON_RUN_LINK_SECONDS && (best === null || gap < Math.abs(smartTests.get(best)!.at - at))) best = pid;
+		}
+		if (best === null) continue;
+		runOwner.set(e.pid, best);
+		if (session) runOwner.set(session, best);
 	}
 
 	for (const e of entries) {
-		const name = smartTests.has(e.pid) ? SMART_TEST_PROCESS : daemonName(e);
-		const ts = Math.floor(new Date(e.at).getTime() / 1000);
+		const owner = smartTests.has(e.pid) ? e.pid : runOwner.get(e.pid);
+		const key = owner !== undefined ? `smart:${owner}` : daemonName(e);
+		const ts = unixOf(e);
 		const dist = Math.abs(ts - wakeUnix);
-		const g = byDaemon.get(name);
+		const g = byDaemon.get(key);
 		if (g) {
 			if (ts < g.firstUnix) g.firstUnix = ts;
 			if (ts > g.lastUnix) g.lastUnix = ts;
@@ -73,10 +95,11 @@ export function buildJournalAttributions(
 				g.message = e.message;
 			}
 		} else {
-			byDaemon.set(name, {
+			byDaemon.set(key, {
+				name: owner !== undefined ? SMART_TEST_PROCESS : key,
 				firstUnix: ts,
 				lastUnix: ts,
-				pid: e.pid || null,
+				pid: owner ?? (e.pid || null),
 				seenBeforeWake: ts <= wakeUnix,
 				reprDist: dist,
 				unit: e.unit,
@@ -86,12 +109,13 @@ export function buildJournalAttributions(
 	}
 
 	const attrs: WakeAttribution[] = [];
-	for (const [name, g] of byDaemon) {
-		const smartType = name === SMART_TEST_PROCESS && g.pid !== null ? smartTests.get(g.pid) : undefined;
+	for (const g of byDaemon.values()) {
+		const test = g.name === SMART_TEST_PROCESS && g.pid !== null ? smartTests.get(g.pid) : undefined;
 		attrs.push({
-			process_name: name,
-			// What sudo ran, so schedules/match.ts finds the cron job by its command.
-			...(smartType ? { raw_process_name: 'midclt' } : {}),
+			process_name: g.name,
+			// What sudo ran, so schedules/match.ts finds the cron job by its command
+			// and test type. The score wins a same-second tie with other daemons.
+			...(test ? { raw_process_name: `disk.smart_test ${test.type}`, score: 1 } : {}),
 			pid: g.pid,
 			container_id: null,
 			container_name: null,
@@ -102,7 +126,9 @@ export function buildJournalAttributions(
 			first_event_at: g.firstUnix,
 			last_event_at: g.lastUnix,
 			confidence: g.seenBeforeWake ? 'medium' : 'low',
-			detail: smartType ? `SMART ${smartType} test · ${g.unit}` : journalDetail(g.unit, g.message),
+			detail: test
+				? [`SMART ${test.type.toLowerCase()} test`, test.unit].filter(Boolean).join(' · ')
+				: journalDetail(g.unit, g.message),
 		});
 	}
 	return attrs;

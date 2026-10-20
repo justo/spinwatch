@@ -117,11 +117,14 @@ never been checked against a journal window spanning a real wake, which is the
 only way to find out whether it is too narrow. Too narrow returns an empty list,
 which looks exactly like a quiet window.
 
-`journalctl --since/--until` is passed a local-time layout; if the host
-interprets it otherwise, every query silently misses its window.
+`journalctl --since/--until` is passed `@<epoch>` bounds, so the host's zone no
+longer matters; the zoneless local-time layout it replaced was read in the host's
+zone and missed by the UTC offset on any non-UTC NAS. The `@` form is from
+systemd.time(7) and has not run on TrueNAS; if it is rejected every query errors,
+which is loud.
 
 The field names are settled: `testdata/journalctl/` (2026-10-19, rig, #228)
-pins them. The filter and the timezone are not.
+pins them. The filter and the `@<epoch>` bounds are not.
 
 ### 5. TrueNAS middleware response shapes — #279
 
