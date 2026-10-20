@@ -10,7 +10,7 @@ const WIDTHS = [
 	{ name: '768 (tablet)', width: 768, height: 900 },
 ];
 
-const ROUTES = ['/', '/drives', '/timeline', '/events', '/settings', '/system', '/probe/logs'];
+const ROUTES = ['/', '/drives', '/timeline', '/events', '/inspection', '/settings', '/system', '/probe/logs'];
 
 const DISKS = [
 	{
@@ -47,6 +47,29 @@ const EVENTS = [
 	},
 ];
 
+const INSPECTION_CHECK = {
+	id: 'io_busy',
+	input: "What's keeping it busy, over time",
+	issues: [84],
+	status: 'shipped',
+	verdict: 'info',
+	summary: 'Busiest identity was some-daemon at 12%; the bar is 80%.',
+	facts: [{ label: 'ix-some-very-long-container-name-for-wrapping-1 (container)', value: '12% of 12h' }],
+	alerts: [],
+};
+const INSPECTION = {
+	generated_at: 0,
+	recording: true,
+	coverage_24h: 1,
+	pools: [
+		{
+			pool: 'mypool',
+			checks: [INSPECTION_CHECK],
+			disks: [{ disk_id: 1, name: 'demo-1', model: 'MODEL-A', tier: 'sleep', checks: [INSPECTION_CHECK] }],
+		},
+	],
+};
+
 // Enough rows for the tables to render; everything else stays the empty stub.
 // The digest needs its real shape rather than the catch-all's `[]` — the card
 // reads into it unguarded, and the dashboard white-screens on the difference.
@@ -56,6 +79,7 @@ async function stubData(page: Page) {
 	await page.route(/\/api\/events(\?|$)/, r => r.fulfill({ json: EVENTS }));
 	await page.route(/\/api\/alerts/, r => r.fulfill({ json: { alerts: [], unacked: 0, total: 0 } }));
 	await page.route(/\/api\/config$/, r => r.fulfill({ json: {} }));
+	await page.route(/\/api\/inspection$/, r => r.fulfill({ json: INSPECTION }));
 	await page.route(/\/api\/knowledge\/digest$/, r => r.fulfill({ json: { empty: true } }));
 	// Same reason as the digest: the catch-all answers every other route with
 	// `[]`, and System reads `compat.checks.length` straight off it.
