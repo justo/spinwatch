@@ -1,0 +1,230 @@
+import { describe, test, expect } from 'bun:test';
+import { openMemoryDb, registerDisk, insertState } from '../db';
+import { buildSleepInspection } from '.';
+
+const NOW = Math.floor(Date.now() / 1000);
+const H = 3600;
+const D = 86_400;
+
+type Db = ReturnType<typeof openMemoryDb>;
+
+function member(db: Db, device: string, pool: string, hddStandby: string | null = '30'): number {
+	const id = registerDisk(db, { device, pool, serial: device, hdd_standby: hddStandby });
+	db.prepare('UPDATE pool_memberships SET joined_at = ? WHERE disk_id = ?').run(NOW - 10 * D, id);
+	insertState(db, device, 'ACTIVE', 'spinning', NOW - 10 * D);
+	return id;
+}
+
+function naps(db: Db, device: string, hoursAgo: number[]): void {
+	for (const h of hoursAgo) {
+		insertState(db, device, 'STANDBY_Z', 'sleep', NOW - h * H);
+		insertState(db, device, 'ACTIVE', 'spinning', NOW - h * H + H);
+	}
+}
+
+function setup(): Db {
+	const db = openMemoryDb();
+	db.prepare('INSERT INTO daemon_sessions (started_at, last_seen_at) VALUES (?, ?)').run(NOW - 10 * D, NOW);
+	db.prepare("INSERT INTO config (key, value) VALUES ('probe_last_contact', ?)").run(String(NOW - 10));
+	return db;
+}
+
+const find = <T extends { id: string }>(checks: T[], id: string): T => checks.find(c => c.id === id)!;
+
+describe('buildSleepInspection', () => {
+	test('reports every input for every pool and drive, built or not', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank');
+		member(db, '/dev/sdb', 'tank');
+		const r = buildSleepInspection(db, NOW);
+
+		const tank = r.pools[0]!;
+		expect(tank.pool).toBe('tank');
+		expect(tank.checks.map(c => c.id)).toEqual([
+			'pool_sleep_share',
+			'restart',
+			'io_busy',
+			'placement',
+			'configured',
+			'unexplained',
+			'initiator',
+			'knowledge',
+			'atime',
+		]);
+		expect(find(tank.checks, 'atime')).toMatchObject({ status: 'not_built', verdict: 'none' });
+		expect(tank.disks.map(d => d.checks.length)).toEqual([7, 7]);
+	});
+
+	test('the peer check flags the member its pool-mate out-slept, as the rule does', () => {
+		const db = setup();
+		const sda = member(db, '/dev/sda', 'tank');
+		member(db, '/dev/sdb', 'tank');
+		naps(db, '/dev/sdb', [30, 20, 10]);
+		const disks = buildSleepInspection(db, NOW).pools[0]!.disks;
+
+		const peers = (id: number) => find(disks.find(d => d.disk_id === id)!.checks, 'peers');
+		expect(peers(sda).verdict).toBe('flag');
+		expect(peers(sda).facts).toContainEqual({ label: '/dev/sdb', value: '3 naps' });
+		expect(find(disks.find(d => d.disk_id !== sda)!.checks, 'peers').verdict).toBe('ok');
+	});
+
+	test('quotes HDD Standby as configured intent and attaches the active alert', () => {
+		const db = setup();
+		const sda = member(db, '/dev/sda', 'tank', 'ALWAYS ON');
+		member(db, '/dev/sdb', 'tank');
+		db.prepare(
+			"INSERT INTO alerts (key, rule, severity, title, disk_id, pool) VALUES ('standby_disabled:disk:1', 'standby_disabled', 'warn', 'Set never to spin down', ?, 'tank')",
+		).run(sda);
+		const disk = buildSleepInspection(db, NOW).pools[0]!.disks.find(d => d.disk_id === sda)!;
+
+		const c = find(disk.checks, 'always_on');
+		expect(c.verdict).toBe('flag');
+		expect(c.facts).toContainEqual({ label: 'Pool-mates', value: '30 min' });
+		expect(c.alerts).toEqual([{ title: 'Set never to spin down', severity: 'warn' }]);
+	});
+
+	test('counts wakes whose platter moved nothing, without a verdict', () => {
+		const db = setup();
+		const sda = member(db, '/dev/sda', 'tank');
+		const wake = (reads: number) => {
+			const id = db.prepare("INSERT INTO wake_events (woken_at, pool) VALUES (?, 'tank')").run(NOW - H).lastInsertRowid;
+			db.prepare(
+				'INSERT INTO wake_event_disks (wake_event_id, disk_id, io_sampled, io_reads, io_writes) VALUES (?, ?, 1, ?, 0)',
+			).run(id, sda, reads);
+		};
+		wake(0);
+		wake(0);
+		wake(12);
+		// Sectors moved with no op counted: classifyPlatter calls that IO, so must this.
+		const id = db.prepare("INSERT INTO wake_events (woken_at, pool) VALUES (?, 'tank')").run(NOW - H).lastInsertRowid;
+		db.prepare(
+			'INSERT INTO wake_event_disks (wake_event_id, disk_id, io_sampled, io_reads, io_writes, io_sectors_written) VALUES (?, ?, 1, 0, 0, 8)',
+		).run(id, sda);
+		const c = find(buildSleepInspection(db, NOW).pools[0]!.disks[0]!.checks, 'temp_poll');
+
+		expect(c.verdict).toBe('info');
+		expect(c.facts).toContainEqual({ label: 'Platter idle', value: '2' });
+		expect(c.facts).toContainEqual({ label: 'Platter did IO', value: '2' });
+	});
+
+	test('the peer check stands aside where the rule does, for an Always On drive', () => {
+		const db = setup();
+		const sda = member(db, '/dev/sda', 'tank', 'ALWAYS ON');
+		member(db, '/dev/sdb', 'tank');
+		naps(db, '/dev/sdb', [30, 20, 10]);
+		const disk = buildSleepInspection(db, NOW).pools[0]!.disks.find(d => d.disk_id === sda)!;
+
+		expect(find(disk.checks, 'peers').verdict).toBe('info');
+		expect(find(disk.checks, 'always_on').verdict).toBe('flag');
+	});
+
+	test('a drive asleep through the window reads as asleep, not as its peers failing to sleep', () => {
+		const db = setup();
+		const sda = member(db, '/dev/sda', 'tank');
+		member(db, '/dev/sdb', 'tank');
+		insertState(db, '/dev/sda', 'STANDBY_Z', 'sleep', NOW - 3 * D);
+		naps(db, '/dev/sdb', [30, 20, 10]);
+		const c = find(buildSleepInspection(db, NOW).pools[0]!.disks.find(d => d.disk_id === sda)!.checks, 'peers');
+
+		expect(c.verdict).toBe('ok');
+		expect(c.summary).toBe('Asleep through the last 2d.');
+	});
+
+	test('a pool hosting the system dataset gets no busy flag, as pool_appdata gives none', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank');
+		db.prepare("INSERT INTO config (key, value) VALUES ('pool_placement', ?)").run(
+			JSON.stringify([{ kind: 'system_dataset', pool: 'tank', dataset: 'tank/.system', source: 'platform' }]),
+		);
+		db.prepare(
+			"INSERT INTO io_sessions (process_name, pool, started_at, ended_at, open) VALUES ('middlewared', 'tank', ?, ?, 0)",
+		).run(NOW - 12 * H, NOW);
+		const checks = buildSleepInspection(db, NOW).pools[0]!.checks;
+
+		expect(find(checks, 'io_busy').verdict).toBe('info');
+		expect(find(checks, 'placement').verdict).toBe('flag');
+	});
+
+	test('a whole-pool alert shows on each drive row', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank', 'ALWAYS ON');
+		member(db, '/dev/sdb', 'tank', 'ALWAYS ON');
+		db.prepare(
+			"INSERT INTO alerts (key, rule, severity, title, pool) VALUES ('standby_disabled:pool:tank', 'standby_disabled', 'warn', 'tank is set never to spin down', 'tank')",
+		).run();
+		for (const d of buildSleepInspection(db, NOW).pools[0]!.disks)
+			expect(find(d.checks, 'always_on').alerts).toEqual([
+				{ title: 'tank is set never to spin down', severity: 'warn' },
+			]);
+	});
+
+	test('a restart after too few naps is explained, not reported clear', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank');
+		naps(db, '/dev/sda', [5 * 24]);
+		db.prepare('INSERT INTO daemon_sessions (started_at, last_seen_at) VALUES (?, ?)').run(NOW - 4 * D, NOW);
+		const c = find(buildSleepInspection(db, NOW).pools[0]!.disks[0]!.checks, 'restart');
+
+		expect(c.verdict).toBe('info');
+		expect(c.summary).toContain('fewer than 3 times');
+	});
+
+	test('nothing flags while the probe is not recording', () => {
+		const db = setup();
+		db.prepare("UPDATE config SET value = ? WHERE key = 'probe_last_contact'").run(String(NOW - 3600));
+		member(db, '/dev/sda', 'tank');
+		member(db, '/dev/sdb', 'tank');
+		naps(db, '/dev/sdb', [30, 20, 10]);
+		const r = buildSleepInspection(db, NOW);
+
+		expect(r.recording).toBe(false);
+		const peers = find(r.pools[0]!.disks[0]!.checks, 'peers');
+		expect(peers.verdict).toBe('unknown');
+	});
+
+	test('a cron job on tank2 is not a task on tank', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank');
+		db.prepare(
+			`INSERT INTO scheduled_tasks (kind, task_id, name, command, schedule, timezone, fingerprint, first_seen_at, last_seen_at)
+       VALUES ('cron', 1, 'sync', 'rsync -a /mnt/tank2/data /mnt/other', ?, 'UTC', 'f', ?, ?)`,
+		).run(JSON.stringify({ minute: '0', hour: '1', dom: '*', month: '*', dow: '*' }), NOW, NOW);
+		const c = find(buildSleepInspection(db, NOW).pools[0]!.checks, 'configured');
+
+		expect(c.summary).toStartWith('0 scheduled tasks');
+	});
+
+	test('an unreadable pool-mate is unknown on the peer row, not asleep', () => {
+		const db = setup();
+		const sda = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: '/dev/sda', hdd_standby: '30' });
+		db.prepare('UPDATE pool_memberships SET joined_at = ? WHERE disk_id = ?').run(NOW - 10 * D, sda);
+		insertState(db, '/dev/sda', 'UNREADABLE', 'unreadable', NOW - 10 * D);
+		member(db, '/dev/sdb', 'tank');
+		naps(db, '/dev/sdb', [30, 20, 10]);
+		const disk = buildSleepInspection(db, NOW).pools[0]!.disks.find(d => d.disk_id === sda)!;
+
+		expect(find(disk.checks, 'peers').verdict).toBe('unknown');
+		expect(find(disk.checks, 'sleep').verdict).toBe('unknown');
+	});
+
+	test('a drive never seen asleep is reported, not flagged, since no rule backs it', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank');
+		const c = find(buildSleepInspection(db, NOW).pools[0]!.disks[0]!.checks, 'sleep');
+
+		expect(c.verdict).toBe('info');
+		expect(c.summary).toBe('Never observed asleep.');
+	});
+
+	test('pool_appdata placement alerts sit on the placement row, not the busy row', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank');
+		db.prepare(
+			"INSERT INTO alerts (key, rule, severity, title, pool) VALUES ('pool_appdata:placement:app_data:tank/apps', 'pool_appdata', 'info', 'tank hosts app configuration and state', 'tank')",
+		).run();
+		const checks = buildSleepInspection(db, NOW).pools[0]!.checks;
+
+		expect(find(checks, 'io_busy').alerts).toEqual([]);
+		expect(find(checks, 'placement').alerts).toHaveLength(1);
+	});
+});

@@ -1,3 +1,4 @@
+import type { Database } from 'bun:sqlite';
 import { monitoredPools } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
 import {
@@ -35,64 +36,42 @@ import { probeIsRecording } from './probeUnreachable';
 // (#225): pool_system_dataset already says that pool cannot sleep, and naming a
 // container that is also busy on it would read as a second, competing remedy
 // for a pool where nothing else matters until the dataset moves.
-const WINDOW_SECONDS = 12 * 3600;
-const MIN_BUSY_SHARE = 0.8;
+export const WINDOW_SECONDS = 12 * 3600;
+export const MIN_BUSY_SHARE = 0.8;
+
+export type BusyObservation = BusyIdentity & { share: number; standsAside: boolean; raises: boolean };
+
+export type BusyObservations = {
+	recording: boolean;
+	monitored: Set<string>;
+	systemDataset: Set<string>;
+	identities: BusyObservation[];
+};
+
+// Busy identities on monitored pools, with the rule's gates; evaluate raises from it.
+// A pool hosting the system dataset stands aside (#225), as the header explains.
+export function observeBusy(ctx: AlertContext, all = false): BusyObservations {
+	const recording = probeIsRecording(ctx);
+	// io_sessions covers every pool the sampler watches, including SSD app
+	// pools; scope to monitored (rotational) pools only.
+	const monitored = monitoredPools(ctx.db);
+	const systemDataset = systemDatasetPools(ctx);
+	if (!all && !recording) return { recording, monitored, systemDataset, identities: [] };
+	const identities = busyIdentities(ctx.db, ctx.now - WINDOW_SECONDS, ctx.now)
+		.filter(b => monitored.has(b.pool))
+		.map(b => {
+			const share = b.seconds / WINDOW_SECONDS;
+			const standsAside = systemDataset.has(b.pool);
+			return { ...b, share, standsAside, raises: recording && !standsAside && share >= MIN_BUSY_SHARE };
+		});
+	return { recording, monitored, systemDataset, identities };
+}
 
 export const poolAppDataRule: AlertRule = {
 	id: 'pool_appdata',
 	evaluate(ctx: AlertContext): RuleDraft[] {
-		if (!probeIsRecording(ctx)) return [];
-		// io_sessions covers every pool the sampler watches, including SSD app
-		// pools; scope to monitored (rotational) pools only.
-		const monitored = monitoredPools(ctx.db);
-		const systemDataset = systemDatasetPools(ctx);
-		const from = ctx.now - WINDOW_SECONDS;
-
-		const rows = ctx.db
-			.prepare(`
-        SELECT pool,
-               COALESCE(NULLIF(container_name, ''), process_name) AS identity,
-               MAX(container_name != '') AS is_container,
-               started_at, ended_at
-        FROM io_sessions
-        WHERE ended_at > ? AND started_at < ? AND pool != ''
-        GROUP BY pool, identity, started_at, ended_at
-        ORDER BY pool, identity, started_at
-      `)
-			.all(from, ctx.now) as {
-			pool: string;
-			identity: string;
-			is_container: number;
-			started_at: number;
-			ended_at: number;
-		}[];
-
-		// Union each identity's session intervals clipped to the window.
-		const busy = new Map<
-			string,
-			{ pool: string; identity: string; isContainer: boolean; seconds: number; end: number }
-		>();
-		for (const r of rows) {
-			const key = `${r.pool} ${r.identity}`;
-			const lo = Math.max(r.started_at, from);
-			const hi = Math.min(r.ended_at, ctx.now);
-			if (hi <= lo) continue;
-			const cur = busy.get(key);
-			if (!cur) {
-				busy.set(key, {
-					pool: r.pool,
-					identity: r.identity,
-					isContainer: r.is_container === 1,
-					seconds: hi - lo,
-					end: hi,
-				});
-			} else {
-				// Rows are start-ordered; only count the part past the union's end.
-				const add = Math.max(0, hi - Math.max(lo, cur.end));
-				cur.seconds += add;
-				cur.end = Math.max(cur.end, hi);
-			}
-		}
+		const { recording, monitored, systemDataset, identities } = observeBusy(ctx);
+		if (!recording) return [];
 
 		// Placement facts, scoped to monitored pools and collapsed so the Docker
 		// data-root and the apps dataset it lives inside are one finding.
@@ -109,10 +88,9 @@ export const poolAppDataRule: AlertRule = {
 		const drafts: RuleDraft[] = [];
 		const observedPools = new Set<string>();
 
-		for (const b of busy.values()) {
-			if (!monitored.has(b.pool) || systemDataset.has(b.pool)) continue;
-			const share = b.seconds / WINDOW_SECONDS;
-			if (share < MIN_BUSY_SHARE) continue;
+		for (const b of identities) {
+			if (!b.raises) continue;
+			const share = b.share;
 			observedPools.add(b.pool);
 			const hours = Math.round(WINDOW_SECONDS / 3600);
 			const poolFacts = factsByPool.get(b.pool) ?? [];
@@ -163,3 +141,50 @@ export const poolAppDataRule: AlertRule = {
 		return drafts;
 	},
 };
+
+export type BusyIdentity = { pool: string; identity: string; isContainer: boolean; seconds: number; end: number };
+
+// Each identity's io_sessions intervals, unioned and clipped to [from, to).
+export function busyIdentities(db: Database, from: number, to: number): BusyIdentity[] {
+	const rows = db
+		.prepare(`
+      SELECT pool,
+             COALESCE(NULLIF(container_name, ''), process_name) AS identity,
+             MAX(container_name != '') AS is_container,
+             started_at, ended_at
+      FROM io_sessions
+      WHERE ended_at > ? AND started_at < ? AND pool != ''
+      GROUP BY pool, identity, started_at, ended_at
+      ORDER BY pool, identity, started_at
+    `)
+		.all(from, to) as {
+		pool: string;
+		identity: string;
+		is_container: number;
+		started_at: number;
+		ended_at: number;
+	}[];
+
+	const busy = new Map<string, BusyIdentity>();
+	for (const r of rows) {
+		const key = `${r.pool} ${r.identity}`;
+		const lo = Math.max(r.started_at, from);
+		const hi = Math.min(r.ended_at, to);
+		if (hi <= lo) continue;
+		const cur = busy.get(key);
+		if (!cur) {
+			busy.set(key, {
+				pool: r.pool,
+				identity: r.identity,
+				isContainer: r.is_container === 1,
+				seconds: hi - lo,
+				end: hi,
+			});
+		} else {
+			// Rows are start-ordered; only count the part past the union's end.
+			cur.seconds += Math.max(0, hi - Math.max(lo, cur.end));
+			cur.end = Math.max(cur.end, hi);
+		}
+	}
+	return [...busy.values()];
+}

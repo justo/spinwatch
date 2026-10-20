@@ -118,9 +118,10 @@ paths:
       description: |
         Returns filesystem read and write events captured by fanotify within a
         sliding window centred on `woken_at`. Only events whose paths fall under one of
-        the provided `paths` prefixes are returned. If no `paths` are supplied
-        the watch-path guard is skipped and all buffered events in the window
-        are returned.
+        the provided `paths` prefixes are returned. With no `paths` the answer is
+        always empty: a wake query names what it is attributing, so an
+        unfiltered one is a caller bug. /events/drain is the opposite and returns
+        everything when `paths` is omitted.
       parameters:
         - name: woken_at
           in: query
@@ -1149,6 +1150,46 @@ components:
           description: Block devices in the allowlist (empty means all discovered devices).
           example:
             - /dev/sda
+        pool_access:
+          type: array
+          description: |
+            Per pool, the host datasets not mounted into the container (#249).
+            mount_table is the host's view and watch_paths the reachable part
+            of it. Absent when the probe cannot compare the two.
+          items:
+            type: object
+            required: [pool, status, unwatched]
+            properties:
+              pool:
+                type: string
+              status:
+                type: string
+                enum: [watched, partial, not_added, unavailable]
+                description: |
+                  `not_added` — none of the pool reached the container.
+                  `partial` — some did; the rest are usually datasets created
+                  since the app started. `unavailable` — nothing in it can be
+                  granted (the boot pool).
+              unwatched:
+                type: array
+                items:
+                  type: object
+                  required: [dataset, mountpoint, grantable]
+                  properties:
+                    dataset:
+                      type: string
+                    mountpoint:
+                      type: string
+                    grantable:
+                      type: boolean
+                      description: False where the catalog refuses the mount (outside /mnt, or /mnt/.ix-apps).
+          example:
+            - pool: tank
+              status: partial
+              unwatched:
+                - dataset: tank/new
+                  mountpoint: /mnt/tank/new
+                  grantable: true
         discovery:
           type: object
           description: |

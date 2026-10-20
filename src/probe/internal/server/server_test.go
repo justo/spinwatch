@@ -17,6 +17,7 @@ import (
 
 	"github.com/justo/spinwatch/src/probe/internal/drives"
 	"github.com/justo/spinwatch/src/probe/internal/events"
+	"github.com/justo/spinwatch/src/probe/internal/events/capture"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
 	"github.com/justo/spinwatch/src/probe/internal/placement"
 	"github.com/justo/spinwatch/src/probe/internal/txg"
@@ -1143,6 +1144,31 @@ func TestHandleInfo_NoPlacementCollector_ReturnsEmptyArray(t *testing.T) {
 	mustDecodeJSON(t, w, &body)
 	if string(body["placement"]) != "[]" {
 		t.Errorf("placement with no collector: got %s, want [] (not null)", body["placement"])
+	}
+}
+
+func TestHandleInfo_PoolAccess(t *testing.T) {
+	opts := defaultOpts()
+	h := buildServer(opts).Handler()
+	var body map[string]json.RawMessage
+	mustDecodeJSON(t, doGet(t, h, "/info"), &body)
+	if _, present := body["pool_access"]; present {
+		t.Errorf("pool_access with no reporter: got %s, want the key absent", body["pool_access"])
+	}
+
+	opts.PoolAccess = func() []capture.PoolAccess {
+		return []capture.PoolAccess{{Pool: "pool2", Status: capture.AccessNotAdded,
+			Unwatched: []capture.DatasetAccess{{Dataset: "pool2", Mountpoint: "/mnt/pool2", Grantable: true}}}}
+	}
+	h = buildServer(opts).Handler()
+	var withAccess map[string]any
+	mustDecodeJSON(t, doGet(t, h, "/info"), &withAccess)
+	pools, _ := withAccess["pool_access"].([]any)
+	if len(pools) != 1 {
+		t.Fatalf("pool_access = %v, want one pool", withAccess["pool_access"])
+	}
+	if p, _ := pools[0].(map[string]any); p["pool"] != "pool2" || p["status"] != "not_added" {
+		t.Errorf("pool_access[0] = %v, want pool2 not_added", p)
 	}
 }
 

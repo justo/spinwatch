@@ -122,7 +122,7 @@ func TestWatchMountinfoSignalsOnMountChange(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	ch := watchMountinfo(ctx, testPollInterval, testFSType, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ch := watchMountinfo(ctx, "/proc/self/mountinfo", testPollInterval, testFSType, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if ch == nil {
 		t.Fatal("watchMountinfo returned nil — /proc/self/mountinfo unreadable")
 	}

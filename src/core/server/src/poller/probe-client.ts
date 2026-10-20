@@ -7,6 +7,8 @@
 // All endpoints are best-effort: callers should tolerate transient failures
 // and not crash the loop on a single error.
 
+import type { PoolAccess } from '@spinwatch/shared';
+
 export type Drive = {
 	device: string;
 	pool?: string;
@@ -239,6 +241,8 @@ export type ProbeInfo = {
 	// Pool membership from disk.query (#231). `pending` is the probe's own gate:
 	// true while its functional endpoints answer 503 "discovery pending".
 	discovery?: { last_refresh?: string; stale: boolean; error?: string; pending?: boolean };
+	// Absent when the probe cannot compare the host's datasets with its own.
+	pool_access?: PoolAccess[];
 };
 
 // Event-buffer counters from GET /metrics (#88). Nothing in the poll loop reads
