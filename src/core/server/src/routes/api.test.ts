@@ -105,7 +105,7 @@ describe('GET /api/stats/causes', () => {
 			],
 		});
 
-		const causes = (await (await get(app, '/api/stats/causes?range=24h')).json()) as Array<{
+		const causes = (await (await get(app, '/api/stats/causes')).json()) as Array<{
 			process: string;
 			source: string;
 			wakes: number;
@@ -138,8 +138,66 @@ describe('GET /api/stats/causes', () => {
 				},
 			],
 		});
-		const causes = (await (await get(app, '/api/stats/causes?range=1w')).json()) as unknown[];
+		const causes = (await (
+			await get(app, `/api/stats/causes?from=${Math.floor(Date.now() / 1000) - 7 * 86400}`)
+		).json()) as unknown[];
 		expect(causes).toHaveLength(0);
+	});
+
+	test('from/to bound the window on both sides', async () => {
+		const { app, db } = makeApp();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		const now = Math.floor(Date.now() / 1000);
+		for (const [name, at] of [
+			['before', now - 5000],
+			['inside', now - 3000],
+			['after', now - 1000],
+		] as const) {
+			insertWake(db, {
+				device: '/dev/sda',
+				woken_at: at,
+				attributions: [
+					{
+						process_name: name,
+						read_count: 0,
+						write_count: 1,
+						first_event_at: at,
+						last_event_at: at,
+						confidence: 'high',
+						is_primary: true,
+						pool: 'tank',
+					},
+				],
+			});
+		}
+		const causes = (await (await get(app, `/api/stats/causes?from=${now - 4000}&to=${now - 2000}`)).json()) as Array<{
+			process: string;
+		}>;
+		expect(causes.map(c => c.process)).toEqual(['inside']);
+	});
+
+	test('an unparseable bound falls back to the last 24h rather than matching nothing', async () => {
+		const { app, db } = makeApp();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		const at = Math.floor(Date.now() / 1000) - 100;
+		insertWake(db, {
+			device: '/dev/sda',
+			woken_at: at,
+			attributions: [
+				{
+					process_name: 'smbd',
+					read_count: 0,
+					write_count: 1,
+					first_event_at: at,
+					last_event_at: at,
+					confidence: 'high',
+					is_primary: true,
+					pool: 'tank',
+				},
+			],
+		});
+		const causes = (await (await get(app, '/api/stats/causes?from=abc&to=')).json()) as Array<{ process: string }>;
+		expect(causes.map(c => c.process)).toEqual(['smbd']);
 	});
 });
 
@@ -860,7 +918,7 @@ describe('identity_id on the read models (#171)', () => {
 			identity: { ...IDENTITY, commandLine: '/usr/bin/python3 /usr/local/bin/middlewared --other' },
 		});
 
-		const causes = (await (await get(app, '/api/stats/causes?range=24h')).json()) as Array<{
+		const causes = (await (await get(app, '/api/stats/causes')).json()) as Array<{
 			process: string;
 			identity_id: number | null;
 			identity_count: number;
@@ -899,7 +957,7 @@ describe('identity_id on the read models (#171)', () => {
 			],
 		});
 
-		const causes = (await (await get(app, '/api/stats/causes?range=24h')).json()) as Array<{
+		const causes = (await (await get(app, '/api/stats/causes')).json()) as Array<{
 			identity_id: number | null;
 			identity_count: number;
 		}>;

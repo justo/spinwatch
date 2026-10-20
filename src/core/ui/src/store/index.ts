@@ -40,6 +40,9 @@ export const selectView =
 	(s: RootState): ViewState | undefined =>
 		s.views[group];
 
+export const selectCauseHighlight = (group: string | undefined) => (s: RootState) =>
+	group ? (s.causeHighlight[group] ?? null) : null;
+
 export const selectHistory = (serial: string) => (s: RootState) => s.history[serial];
 
 export const selectActivity = (pool: string) => (s: RootState) => s.activityByPool[pool] ?? [];

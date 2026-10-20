@@ -2385,23 +2385,6 @@ a:focus-visible {
 	}
 }
 
-/* ── In-card select control ──────────────────────────── */
-.sw-card-select {
-	background: var(--ink-2);
-	border: 1px solid var(--ink-4);
-	color: var(--fg-1);
-	font-family: var(--font-mono);
-	font-size: 11px;
-	padding: 4px 8px;
-	border-radius: var(--r-sm);
-	cursor: pointer;
-	outline: none;
-}
-.sw-card-select:focus {
-	outline: 1px solid var(--accent);
-	border-color: var(--accent);
-}
-
 /* ── Wake causes table ───────────────────────────────── */
 .sw-wake-table {
 	table-layout: fixed;
@@ -3125,8 +3108,7 @@ a:focus-visible {
 	.sw-btn,
 	.dtp-chip,
 	.prb-chip,
-	.tlx-toolbar-btn,
-	.sw-card-select {
+	.tlx-toolbar-btn {
 		min-height: 32px;
 	}
 	.sw-menu-btn,
