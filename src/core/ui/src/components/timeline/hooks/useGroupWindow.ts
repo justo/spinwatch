@@ -11,7 +11,11 @@ export function useGroupWindow(group: string, activePreset: string | null, now: 
 	const vStart = useStore(s => selectView(group)(s)?.start);
 	const vEnd = useStore(s => selectView(group)(s)?.end);
 	const fallbackPreset = activePreset ?? '24h';
-	const preset = useStore(s => selectView(group)(s)?.preset ?? fallbackPreset);
+	// `null` is a zoomed or panned span, not "unset", so `??` would relabel it 24H.
+	const preset = useStore(s => {
+		const v = selectView(group)(s);
+		return v ? v.preset : fallbackPreset;
+	});
 	const follow = useStore(s => selectView(group)(s)?.follow ?? false);
 
 	const window = useMemo<TimeWindow>(
