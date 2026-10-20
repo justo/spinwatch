@@ -20,8 +20,6 @@ drive an ATA STANDBY IMMEDIATE command (`hdparm -y`) to spin it down now.
   `STANDBY_Y`, `STANDBY`) on drives that report them.
 - Drives and pool membership come from TrueNAS (`disk.query`) and stay current as you
   add or replace disks. There's no device list to maintain and nothing to restart.
-- A drive spec database, seeded from smartmontools' `drivedb.h`, flags drive families
-  whose power management is known to misbehave.
 
 **Wake attribution**
 - Every standby → active transition is recorded and attributed to the responsible
