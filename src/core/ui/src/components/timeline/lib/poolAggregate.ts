@@ -15,12 +15,16 @@ const order = (s: TimelinePowerState): number => POWER_STATE_BY_KEY[s]?.order ??
 // The state of one member at instant `t` (epoch ms), or null if the member has no
 // segment covering it (history starts later, or a gap). An ongoing segment
 // (endedAt null) extends through now.
-export function stateAt(segments: TimelineSegment[], t: number, now: number): TimelinePowerState | null {
+export function segmentAt(segments: TimelineSegment[], t: number, now: number): TimelineSegment | null {
 	for (const s of segments) {
 		const end = s.endedAt ?? now + 1;
-		if (t >= s.startedAt && t < end) return s.state;
+		if (t >= s.startedAt && t < end) return s;
 	}
 	return null;
+}
+
+export function stateAt(segments: TimelineSegment[], t: number, now: number): TimelinePowerState | null {
+	return segmentAt(segments, t, now)?.state ?? null;
 }
 
 export interface PoolMember {
