@@ -2,8 +2,8 @@ import { POWER_STATE_BY_KEY, UNKNOWN_STATE } from '@spinwatch/shared';
 import type { TimelineSegment } from '@spinwatch/shared';
 import { useStore, selectView } from '../../store';
 import { makeScale, type TimeWindow } from './lib/timeWindow';
-import { fmtClock, fmtDay } from './lib/format';
-import { stateAt } from './lib/poolAggregate';
+import { fmtClock, fmtDay, fmtDur } from './lib/format';
+import { segmentAt } from './lib/poolAggregate';
 import { paletteFor, NODATA_HATCH } from './tracks/powerStatePalette';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 
@@ -30,15 +30,17 @@ export function CrosshairOverlay({ group, window, width, segments, now = Date.no
 	if (hoverTime === null || hoverTime < window.start || hoverTime > window.end) return null;
 	const x = makeScale(window, width).xOf(hoverTime);
 
-	const state = stateAt(segments, hoverTime, now) ?? UNKNOWN_STATE;
+	const segment = segmentAt(segments, hoverTime, now);
+	const state = segment?.state ?? UNKNOWN_STATE;
 	const style = paletteFor(state);
 	const stateLabel = POWER_STATE_BY_KEY[state]?.label ?? state.toUpperCase();
 
 	// Append the date only when the hovered instant is on a different day than now.
 	const sameDay = new Date(hoverTime).toDateString() === new Date(now).toDateString();
 	const timeLabel = sameDay ? fmtClock(hoverTime, hour12) : `${fmtClock(hoverTime, hour12)}, ${fmtDay(hoverTime)}`;
+	const durLabel = segment ? fmtDur((segment.endedAt ?? now) - segment.startedAt) : null;
 	// Near the right edge, anchor the readout to the left of the line so it can't clip.
-	const flip = x > width - 168;
+	const flip = x > width - 210;
 
 	return (
 		<div
@@ -83,6 +85,11 @@ export function CrosshairOverlay({ group, window, width, segments, now = Date.no
 				/>
 				<span style={{ fontSize: 9, fontWeight: 600, letterSpacing: '0.04em', color: style.text }}>{stateLabel}</span>
 				<span style={{ fontSize: 9, color: 'var(--fg-2)' }}>{timeLabel}</span>
+				{durLabel && (
+					<span data-testid="crosshair-duration" style={{ fontSize: 9, color: 'var(--fg-2)' }}>
+						· {durLabel}
+					</span>
+				)}
 			</div>
 		</div>
 	);
