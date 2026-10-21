@@ -79,8 +79,8 @@ pools:
 - **`systemd-journald@netdata`**: netdata logs to its own journal namespace, which a
   plain `journalctl` does not read.
 
-→ This is the per-release re-verification pass `PLATFORM-SUPPORT.md` requires for a
-new `TS-` tag (issue below).
+→ #352, the per-release re-verification pass `PLATFORM-SUPPORT.md` requires for a
+new `TS-` tag.
 
 ### 2. `zfs.resource.query` moved under #234
 
@@ -97,7 +97,7 @@ both releases. On 27:
 
 The internal datasets are the ones #143's mount gap is about, so whether
 `exclude_internal_paths` hides them decides whether #234 can replace `zfs mount -j`
-for them.
+for them. → noted on #234.
 
 ### 3. The upgrade path: unverified
 
@@ -106,7 +106,7 @@ format", and the 2FA interval is forced to 30 or 60s on upgrade. Both rigs were 
 installs. Nobody has shown that a probe key created on 25.10 still authenticates after
 an in-place upgrade to 27. If it does not, every user's probe silently drops to
 diagnostic mode on the upgrade. That is the silent-failure class `CLAUDE.md` ranks
-first.
+first. → #353.
 
 ### 4. Removed or deprecated in 27, none of it used by SpinWatch
 
@@ -123,7 +123,7 @@ first.
   mode, exit(2)` with no serial or model, on both releases. Without `--device=sat` the
   same disk reports its serial. On the rig that is a QEMU `scsi-hd`, so every rig drive
   reads as `SLEEP` with empty identity. Whether a real SAS drive behind an HBA does the
-  same is the question for #275, and it would be a permanent false standby.
+  same is the question for #275, and it would be a permanent false standby. → noted on #275.
 - Both rigs show `monitored_devices: 0` on `/info` despite 11 members. Same on both,
   so not 27-related; likely a consequence of the line above.
 
