@@ -23,6 +23,8 @@ export type ZeventSummary = {
 export function parseEventLine(line: string): Zevent | null {
 	if (!line || /^\s/.test(line)) return null;
 	if (line.startsWith('TIME')) return null;
+	// zpool's overflow / rate-limit notice, not an event (#335).
+	if (line.startsWith('dropped ')) return null;
 	const at = line.lastIndexOf(' ');
 	if (at < 0) return null;
 	const cls = line.slice(at + 1).trim();

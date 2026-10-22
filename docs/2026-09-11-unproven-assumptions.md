@@ -30,7 +30,7 @@ The probe's entire contract with the host is ten surfaces:
 | sysfs, `/proc`, the txgs kstat | `sgmap.go`, `attribution/proc.go`, `txg/kstat.go` | **kstat + cgroup** (#271); sg layout owed by the array |
 | `/proc/diskstats` | `internal/diskstats/diskstats.go` | **have one** (#271), unmarked — see below |
 | TrueNAS middleware JSON-RPC | `internal/platform/` | **four envelopes** (#271); `api_key.query` owed |
-| `zpool events -v` | `src/core/server/src/capture/zevents.ts`, `internal/zfs/zevents.go` | **have two** (#271, #335) — line shape and scan start/finish; abort/pause classes and overflow owed (#335) |
+| `zpool events -v` | `src/core/server/src/capture/zevents.ts`, `internal/zfs/zevents.go` | **have them** (#271, #335) — line shape, every scan class the follower maps, and ring overflow, on zfs 2.3.9 and 2.4.4; row closed |
 
 `/proc/diskstats` (#301) landed after this sweep and is the one row that carries
 no `UNVALIDATED` marker: its field offsets are documented kernel ABI, and
@@ -200,11 +200,17 @@ drive — the second assumption is the one that would be silent.
 
 ### 11. Scan-event detail in the zevent stream — #335
 
-The probe's `zpool events -f -v` follower (#227) reads `pool` and `resilver_type`
-off `scrub_*`, `resilver_*` and `trim_*` events, and a `dropped N events` line
-for ring overflow. Start/finish for all three, `pool` and `resilver_type` were captured on
-the rig 2026-10-18; the abort/pause classes and the overflow line are still unseen. Wrong in the silent direction: the follower records nothing
-and the `zpool status` poller quietly remains the only source.
+**Closed 2026-10-22.** Every class the follower maps — scrub
+start/finish/paused/resume/abort, resilver start/finish, trim
+start/finish/suspend/resume/cancel — was captured on the rig on both zfs 2.3.9
+(25.10.7) and 2.4.4 (27.0.0-RC.1), with identical class sequences. A resilver has
+no abort class: a cancelled rebuild posts `resilver_finish`. Ring overflow was
+forced by stalling a reader on a full pipe and posting more events than the ring
+holds. It printed `dropped 1 events` when 588 and 774 events had been lost.
+zpool's N counts how often the reader lost its place, plus any ereports rate-limited
+before they got an eid (`fm.c`), not events lost, so the follower measures the loss
+from the eid gap instead. A test now fails if the follower maps
+a class no capture contains.
 
 ## What this does not cover
 
