@@ -98,7 +98,7 @@ func TestWellKnownFacts_LeftoverAloneYieldsNothing(t *testing.T) {
 }
 
 // The pre-Docker k3s dataset has no canonical mountpoint and cannot be live on
-// any host meeting the OpenZFS >= 2.3.0 floor, so it is never a finding.
+// any release in the support window, so it is never a finding.
 func TestWellKnownFacts_LegacyK3sDatasetIgnored(t *testing.T) {
 	table := map[string]string{"/mnt/pool2/ix-applications": "pool2/ix-applications"}
 	if facts := canonicalMountFacts(table); len(facts) != 0 {

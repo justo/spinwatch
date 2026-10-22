@@ -16,7 +16,6 @@ import (
 // table-tested against captured output. ErrHostBinaryNotFound is a legitimate,
 // non-fatal answer for the graded-warn tools.
 
-func zfsVersionCmd(ctx context.Context) *exec.Cmd    { return hostCommand(ctx, "zfs", "version") }
 func zpoolVersionCmd(ctx context.Context) *exec.Cmd  { return hostCommand(ctx, "zpool", "version") }
 func blkidVersionCmd(ctx context.Context) *exec.Cmd  { return hostCommand(ctx, "blkid", "-V") }
 func hdparmVersionCmd(ctx context.Context) *exec.Cmd { return hostCommand(ctx, "hdparm", "-V") }
@@ -34,8 +33,6 @@ func runVersion(name string, build func(context.Context) *exec.Cmd) ([]byte, err
 	defer cancel()
 	return runHostCombined(ctx, name, build(ctx))
 }
-
-func ZfsVersion() ([]byte, error) { return runVersion("zfs", zfsVersionCmd) }
 
 func ZpoolVersion() ([]byte, error) { return runVersion("zpool", zpoolVersionCmd) }
 

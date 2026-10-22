@@ -1,27 +1,17 @@
 // Package preflight verifies once at probe startup that the *host* provides the
-// tools the probe depends on — reachable, and at versions it can work with —
+// tools the probe depends on, reachable,
 // and produces a report the UI can render. See the `internal/preflight/` row in
 // src/probe/CLAUDE.md for scope and grading policy.
-//
-// The failure mode that motivates it: an old-but-working host. #149 made the
-// two deployment faults legible as errors, but `zfs mount -j` below OpenZFS
-// 2.3.0 does not fail — discovery comes back empty, indistinguishable from a
-// host with no pools imported.
 package preflight
 
 import (
 	"github.com/justo/spinwatch/src/probe/internal/hostcmd"
 )
 
-// MinZFS is the floor for `zfs mount -j`: JSON output for the mount table
-// landed in OpenZFS 2.3.0, and dataset discovery is built on it.
-const MinZFS = "2.3.0"
-
 // Deps are the probe's dependencies on the outside world, all injected as
 // functions so the package unit-tests with no host binaries, no privileges and
 // no ZFS. A nil getter is treated as "unavailable" rather than panicking.
 type Deps struct {
-	ZfsVersion          func() ([]byte, error)
 	ZpoolVersion        func() ([]byte, error)
 	BlkidVersion        func() ([]byte, error)
 	HdparmVersion       func() ([]byte, error)
@@ -43,7 +33,6 @@ type Deps struct {
 
 func HostDeps(devices []string, fanotifySupported func() error, pathExists func(string) bool) Deps {
 	return Deps{
-		ZfsVersion:          hostcmd.ZfsVersion,
 		ZpoolVersion:        hostcmd.ZpoolVersion,
 		BlkidVersion:        hostcmd.BlkidVersion,
 		HdparmVersion:       hostcmd.HdparmVersion,
@@ -62,7 +51,7 @@ func HostDeps(devices []string, fanotifySupported func() error, pathExists func(
 // A check fails only if the probe's core job — knowing which drives exist, what
 // pool they're in, and when they wake — is impossible without it. The rest warn:
 //
-//	zfs / zpool   fail  discovery and pool health are built on them
+//	zpool         fail  pool health and maintenance state are built on it
 //	blkid         warn  superseded by disk.query (#231)
 //	fanotify      fail  no fanotify means no wake events at all
 //	journalctl    warn  loses daemon-wake attribution only
@@ -71,14 +60,8 @@ func HostDeps(devices []string, fanotifySupported func() error, pathExists func(
 //	devices       warn  affects only the drives named in DEVICES
 func Run(deps Deps) Report {
 	checks := []Check{
-		versionCheck(versionSpec{
-			name: "zfs", floor: MinZFS, critical: true,
-			get:   deps.ZfsVersion,
-			parse: parseZFSVersion,
-			needs: "dataset discovery uses `zfs mount -j`, whose JSON output landed in OpenZFS 2.3.0",
-		}),
-		versionCheck(versionSpec{
-			name: "zpool", floor: MinZFS, critical: true,
+		presenceCheck(presenceSpec{
+			name: "zpool", critical: true,
 			get:   deps.ZpoolVersion,
 			parse: parseZFSVersion,
 			needs: "pool health and scrub/resilver/trim state come from `zpool status`",
