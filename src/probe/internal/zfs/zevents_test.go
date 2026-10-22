@@ -198,9 +198,19 @@ func TestZeventParser_CapturedDroppedCountsTheEidGap(t *testing.T) {
 	}
 }
 
-func TestZeventParser_DroppedBeforeAnyEventIsUnknown(t *testing.T) {
-	_, lost := parseZevents(t, "dropped 1 events\n"+strings.SplitAfter(scanZevents, "TIME                           CLASS\n")[1])
-	if !slices.Equal(lost, []int{-1}) {
+func TestZeventParser_DroppedBeforeAnyEventIsRateLimitingNotLoss(t *testing.T) {
+	// A restarted follower's first read carries any ereports rate-limited since
+	// the last read, and has no cursor that could have fallen off the ring.
+	_, lost := parseZevents(t, "dropped 3 events\n"+strings.SplitAfter(scanZevents, "TIME                           CLASS\n")[1])
+	if !slices.Equal(lost, []int{0}) {
+		t.Fatalf("lost = %v, want [0]", lost)
+	}
+}
+
+func TestZeventParser_DroppedBeforeAnUnreadableEidIsUnknown(t *testing.T) {
+	text := "Oct 01 2026 10:00:00.000000000 sysevent.fs.zfs.scrub_start\n        eid = 0x10\n\n" +
+		"dropped 1 events\nOct 01 2026 10:00:09.000000000 sysevent.fs.zfs.scrub_finish\n        eid = garbage\n\n"
+	if _, lost := parseZevents(t, text); !slices.Equal(lost, []int{-1}) {
 		t.Fatalf("lost = %v, want [-1]", lost)
 	}
 }

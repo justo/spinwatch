@@ -206,8 +206,9 @@ start/finish/suspend/resume/cancel — was captured on the rig on both zfs 2.3.9
 no abort class: a cancelled rebuild posts `resilver_finish`. Ring overflow was
 forced by stalling a reader on a full pipe and posting more events than the ring
 holds. It printed `dropped 1 events` when 588 and 774 events had been lost.
-zpool's N counts how often the reader lost its place, not events, so the follower
-measures the loss from the eid gap instead. A test now fails if the follower maps
+zpool's N counts how often the reader lost its place, plus any ereports rate-limited
+before they got an eid (`fm.c`), not events lost, so the follower measures the loss
+from the eid gap instead. A test now fails if the follower maps
 a class no capture contains.
 
 ## What this does not cover
