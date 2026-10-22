@@ -17,13 +17,28 @@ const (
 	TransportUnknown Transport = "unknown"
 )
 
-// KernelName maps a device path to its /sys/block name, following a stable
+// KernelName maps a device path to its disk's /sys/block name, following a stable
 // /dev/disk/by-id/… link to the kernel name it currently points at.
 func KernelName(device string) string {
+	return diskName(device, sysBlockRoot())
+}
+
+// A partition (a DEVICES entry may name one) has no /sys/block entry of its own,
+// so it takes its disk's.
+func diskName(device, sysBlock string) string {
 	if resolved, err := filepath.EvalSymlinks(device); err == nil {
 		device = resolved
 	}
-	return filepath.Base(device)
+	name := filepath.Base(device)
+	if _, err := os.Stat(filepath.Join(sysBlock, name)); err == nil {
+		return name
+	}
+	if parent := parentDevice(name); parent != name {
+		if _, err := os.Stat(filepath.Join(sysBlock, parent)); err == nil {
+			return parent
+		}
+	}
+	return name
 }
 
 // Classify reads sysfs only — attributes the kernel cached at scan time — so it
@@ -33,7 +48,7 @@ func Classify(device string) Transport {
 }
 
 func classifySys(device, sysBlock string) Transport {
-	name := KernelName(device)
+	name := diskName(device, sysBlock)
 	if strings.HasPrefix(name, "nvme") {
 		return TransportNVMe
 	}

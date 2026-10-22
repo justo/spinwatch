@@ -64,6 +64,38 @@ func TestClassify_NoVendorIsUnknown(t *testing.T) {
 	}
 }
 
+// A DEVICES entry may name a partition (sdc1, a by-id …-part1 link), which has no
+// /sys/block entry of its own: classifying it unknown would send smartctl to a SAS disk.
+func TestClassify_PartitionTakesItsDisk(t *testing.T) {
+	sysBlock := t.TempDir()
+	installSysfsCapture(t, sysBlock, "scsi-virtio", "sdc")
+	installSysfsCapture(t, sysBlock, "ata-ahci", "sdo")
+
+	dev := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dev, "sdc1"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dev, "wwn-0x5000c500deadbeef-part1")
+	if err := os.Symlink("sdc1", link); err != nil {
+		t.Fatal(err)
+	}
+
+	for device, want := range map[string]Transport{
+		"/dev/sdc1":      TransportSCSI,
+		link:             TransportSCSI,
+		"/dev/sdo2":      TransportATA,
+		"/dev/nvme0n1p1": TransportNVMe,
+		"/dev/sdz1":      TransportUnknown,
+	} {
+		if got := classifySys(device, sysBlock); got != want {
+			t.Errorf("classify(%s) = %q, want %q", device, got, want)
+		}
+	}
+	if got := diskName(link, sysBlock); got != "sdc" {
+		t.Errorf("diskName(%s) = %q, want sdc", link, got)
+	}
+}
+
 // A DEVICES allowlist names drives by /dev/disk/by-id/…; sysfs knows them by
 // kernel name, so the link has to be followed first.
 func TestClassify_FollowsByIDLink(t *testing.T) {
