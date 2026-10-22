@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/justo/spinwatch/src/probe/internal/mounttable"
@@ -112,5 +113,40 @@ func TestDatasetsFromMounts_Captured(t *testing.T) {
 	// boot-pool is not monitored, so its datasets must not become watch paths.
 	if dataset, found := got["/"]; found {
 		t.Errorf(`datasets["/"] = %q, want absent — boot-pool is not a monitored pool`, dataset)
+	}
+}
+
+// Made on the rig for #234: two datasets on one mountpoint, a name with
+// spaces, and an automounted snapshot. `zfs mount -j` lists both stacked
+// datasets at the one path; only the top one may become its watch path.
+func TestDatasetsFromMounts_CapturedStack(t *testing.T) {
+	mounts, err := mounttable.Parse(bytes.NewReader(capture(t, "mountinfo", "25.10.7-stacked.txt")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := datasetsFromMounts(mounts, map[string]bool{"pool1": true})
+
+	if dataset := got["/mnt/mnt/pool1/sw234stack"]; dataset != "pool1/sw234b" {
+		t.Errorf("stacked mountpoint = %q, want pool1/sw234b, the dataset mounted last", dataset)
+	}
+	if dataset := got["/mnt/pool1/sw 234 space"]; dataset != "pool1/sw 234 space" {
+		t.Errorf(`"/mnt/pool1/sw 234 space" = %q, want the unescaped dataset name`, dataset)
+	}
+	for mountpoint, dataset := range got {
+		if strings.Contains(dataset, "@") || strings.Contains(mountpoint, "/.zfs/") {
+			t.Errorf("snapshot automount %q → %q became a watch path", mountpoint, dataset)
+		}
+	}
+
+	var listed struct {
+		Datasets map[string]struct {
+			Mountpoint string `json:"mountpoint"`
+		} `json:"datasets"`
+	}
+	if err := json.Unmarshal(capture(t, "mountinfo", "25.10.7-stacked-zfs-mount-j.json"), &listed); err != nil {
+		t.Fatal(err)
+	}
+	if listed.Datasets["pool1/sw234a"].Mountpoint != listed.Datasets["pool1/sw234b"].Mountpoint {
+		t.Errorf("zfs mount -j no longer lists both stacked datasets at one path: %+v", listed.Datasets)
 	}
 }

@@ -7,6 +7,7 @@ apps enabled so `/mnt/.ix-apps` and its children are present:
 |---|---|---|
 | `25.10.7.txt` | TrueNAS 25.10.7 | 2.3.9 |
 | `27.0.0-RC.1.txt` | TrueNAS 27.0.0-RC.1 | 2.4.4 |
+| `25.10.7-stacked.txt` | TrueNAS 25.10.7, a second rig from the same image | 2.3.9 |
 
 Each `<release>-zfs-mount-j.json` beside it is `zfs mount -j` from the same guest a
 moment later, with nothing mounted in between. Dataset discovery used to parse
@@ -20,3 +21,11 @@ Two things the captures show that the command hides:
   `/var/lib/systemd/coredump`. `zfs mount -j` is keyed by dataset and lists one.
 - `/proc/sys/fs/binfmt_misc` is a real stack: systemd's autofs trigger with
   binfmt_misc mounted on top at the same path.
+
+`25.10.7-stacked.txt` was made for #234 and destroyed straight after the capture:
+`pool1/sw234a` and `pool1/sw234b` share the mountpoint `/mnt/pool1/sw234stack`,
+`pool1/sw 234 space` has spaces in its name, and `pool1/foobar@sw234` is mounted
+by listing its `.zfs/snapshot` directory. `/mnt/mnt/...` is real: TrueNAS
+imports pools with altroot `/mnt`, so a `mountpoint=/mnt/...` gains a second one.
+`zfs mount -j` lists both stacked datasets at the one path; the mount table says
+which of them is on top.
