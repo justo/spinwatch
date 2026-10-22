@@ -85,6 +85,9 @@ func main() {
 	txgStore := txg.NewStore(0)
 	diskStatsStore := diskstats.NewStore(diskstats.DefaultCapacity)
 	poolNames := discovered.Names
+	snapshotStore := zfs.NewSnapshotStore(0)
+	zevents := zfs.NewZeventSensor(zfsStore, poolNames, log)
+	zevents.SetSnapshots(snapshotStore)
 
 	// Sensors stay stopped in diagnostic mode: every sample calls a host
 	// command preflight just proved unavailable, so they would spin uselessly
@@ -93,7 +96,7 @@ func main() {
 		startSensors(ctx, log,
 			runner,
 			zfs.NewSensor(zfsStore, zpoolStatus, poolNames, log),
-			zfs.NewZeventSensor(zfsStore, poolNames, log),
+			zevents,
 			txg.NewSensor(txgStore, poolNames, log),
 		)
 	}
@@ -195,6 +198,7 @@ func main() {
 	srv.SetAttachments(attached.Facts)
 	srv.SetSchedules(registry.Registry)
 	srv.SetJobs(jobStore.Since)
+	srv.SetZFSSnapshots(snapshotStore.Query)
 	srv.SetPlatform(middleware.Status, middleware.SetCredential, middleware.Validate)
 
 	// Never block on discovery before listening: a key installed from core's UI

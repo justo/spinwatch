@@ -18,6 +18,7 @@ type Zevent struct {
 	Pool         string
 	ResilverType string
 	HistoryName  string
+	HistoryDS    string
 	EID          uint64
 	At           time.Time
 }
@@ -87,6 +88,8 @@ func (p *zeventParser) detail(kv string) {
 		p.current.ResilverType = strings.Trim(value, `"`)
 	case "history_internal_name":
 		p.current.HistoryName = strings.Trim(value, `"`)
+	case "history_dsname":
+		p.current.HistoryDS = strings.Trim(value, `"`)
 	case "eid":
 		p.current.EID, _ = strconv.ParseUint(strings.TrimPrefix(value, "0x"), 16, 64)
 	case "time":
@@ -166,6 +169,7 @@ type ZeventSensor struct {
 	poolsFn  func() []string
 	followFn followFn
 	log      *slog.Logger
+	snaps    *SnapshotStore
 	lastEID  uint64
 	lastAt   time.Time
 }
@@ -221,6 +225,7 @@ func (s *ZeventSensor) record(event Zevent) {
 	if event.At.After(s.lastAt) {
 		s.lastAt = event.At
 	}
+	s.observeSnapshot(event)
 
 	kind, ok := zeventKind(event)
 	if !ok || event.At.IsZero() || !slices.Contains(s.poolsFn(), event.Pool) {
