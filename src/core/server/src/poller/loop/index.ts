@@ -400,7 +400,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			// member zpool names by partition UUID resolves to no device path,
 			// and before #287 that left the failed drive reading ONLINE.
 			applyVdevState(db, vdevReadingsByDisk(pools, openPoolMembers(db)));
-			watchPoolState(pools);
 
 			// ZFS maintenance as spans (#210). Sampled here rather than in the
 			// continuous sampler, which is gated behind continuous_attribution_enabled
@@ -411,6 +410,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				pools.map(p => p.name),
 				cfg.pollIntervalSeconds,
 			);
+			// After maintenance: pool_health's advice reads the open resilver span.
+			watchPoolState(pools);
 		} catch (e) {
 			if (!ac.signal.aborted && !poolsFetchWarned) {
 				poolsFetchWarned = true;

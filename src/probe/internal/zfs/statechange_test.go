@@ -117,21 +117,23 @@ func TestStatusKicker_AKickDuringTheGapStillGetsItsRead(t *testing.T) {
 }
 
 func TestZeventParser_CapturedStateChanges(t *testing.T) {
-	events, _ := parseZevents(t, readCapture(t, "events-v-statechange.txt"))
-	var changes []Zevent
-	for _, event := range events {
-		if event.Class == stateChangeClass {
-			changes = append(changes, event)
+	for _, fixture := range []string{"events-v-statechange.txt", "events-v-statechange-zfs-2.4.txt"} {
+		events, _ := parseZevents(t, readCapture(t, fixture))
+		var changes []Zevent
+		for _, event := range events {
+			if event.Class == stateChangeClass {
+				changes = append(changes, event)
+			}
 		}
-	}
-	// offline, online, offline -f, clear. `zpool online` of a faulted member
-	// leaves it FAULTED and posts nothing.
-	if len(changes) != 4 {
-		t.Fatalf("got %d statechange events, want 4", len(changes))
-	}
-	for _, event := range changes {
-		if event.Pool != "pool2" || event.At.IsZero() {
-			t.Errorf("statechange %#x = %+v, want pool2 at its kernel time", event.EID, event)
+		// offline, online, offline -f, clear. `zpool online` of a faulted member
+		// leaves it FAULTED and posts nothing.
+		if len(changes) != 4 {
+			t.Fatalf("%s: got %d statechange events, want 4", fixture, len(changes))
+		}
+		for _, event := range changes {
+			if event.Pool != "pool2" || event.At.IsZero() {
+				t.Errorf("%s: statechange %#x = %+v, want pool2 at its kernel time", fixture, event.EID, event)
+			}
 		}
 	}
 }

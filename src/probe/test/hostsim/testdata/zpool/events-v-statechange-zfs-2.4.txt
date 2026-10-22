@@ -1,0 +1,258 @@
+Oct 21 2026 22:08:47.434559562 resource.fs.zfs.statechange
+        version = 0x0
+        class = "resource.fs.zfs.statechange"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0xa0fc269fc3f289bd
+        vdev_state = "OFFLINE" (0x2)
+        vdev_path = "/dev/disk/by-partuuid/68528052-f7b8-4965-a5b5-a53121cbed53"
+        vdev_laststate = "ONLINE" (0x7)
+        time = 0x6ad99a5f 0x19e6da4a 
+        eid = 0x12
+
+Oct 21 2026 22:08:47.462559562 sysevent.fs.zfs.config_sync
+        version = 0x0
+        class = "sysevent.fs.zfs.config_sync"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6ad99a5f 0x1b92194a 
+        eid = 0x13
+
+Oct 21 2026 22:08:50.478559562 resource.fs.zfs.statechange
+        version = 0x0
+        class = "resource.fs.zfs.statechange"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0xa0fc269fc3f289bd
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/68528052-f7b8-4965-a5b5-a53121cbed53"
+        vdev_laststate = "OFFLINE" (0x2)
+        time = 0x6ad99a62 0x1c863d4a 
+        eid = 0x14
+
+Oct 21 2026 22:08:50.490559562 sysevent.fs.zfs.vdev_online
+        version = 0x0
+        class = "sysevent.fs.zfs.vdev_online"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0xa0fc269fc3f289bd
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/68528052-f7b8-4965-a5b5-a53121cbed53"
+        time = 0x6ad99a62 0x1d3d584a 
+        eid = 0x15
+
+Oct 21 2026 22:08:50.534559562 sysevent.fs.zfs.config_sync
+        version = 0x0
+        class = "sysevent.fs.zfs.config_sync"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6ad99a62 0x1fdcbb4a 
+        eid = 0x16
+
+Oct 21 2026 22:08:50.534559562 sysevent.fs.zfs.config_sync
+        version = 0x0
+        class = "sysevent.fs.zfs.config_sync"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6ad99a62 0x1fdcbb4a 
+        eid = 0x17
+
+Oct 21 2026 22:08:53.558559562 resource.fs.zfs.statechange
+        version = 0x0
+        class = "resource.fs.zfs.statechange"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0xa0fc269fc3f289bd
+        vdev_state = "FAULTED" (0x5)
+        vdev_path = "/dev/disk/by-partuuid/68528052-f7b8-4965-a5b5-a53121cbed53"
+        vdev_laststate = "ONLINE" (0x7)
+        time = 0x6ad99a65 0x214af14a 
+        eid = 0x18
+
+Oct 21 2026 22:08:53.562559562 sysevent.fs.zfs.scrub_start
+        version = 0x0
+        class = "sysevent.fs.zfs.scrub_start"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6ad99a65 0x2187fa4a 
+        eid = 0x19
+
+Oct 21 2026 22:08:53.562559562 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "func=1 mintxg=0 maxtxg=58"
+        history_internal_name = "scan setup"
+        history_txg = 0x3a
+        history_time = 0x6ad99a65
+        time = 0x6ad99a65 0x2187fa4a 
+        eid = 0x1a
+
+Oct 21 2026 22:08:58.090559562 sysevent.fs.zfs.config_sync
+        version = 0x0
+        class = "sysevent.fs.zfs.config_sync"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6ad99a6a 0x565d44a 
+        eid = 0x1b
+
+Oct 21 2026 22:09:09.214559562 sysevent.fs.zfs.config_sync
+        version = 0x0
+        class = "sysevent.fs.zfs.config_sync"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6ad99a75 0xcc9eb4a 
+        eid = 0x1c
+
+Oct 21 2026 22:09:09.214559562 sysevent.fs.zfs.config_sync
+        version = 0x0
+        class = "sysevent.fs.zfs.config_sync"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6ad99a75 0xcc9eb4a 
+        eid = 0x1d
+
+Oct 21 2026 22:09:11.578559562 resource.fs.zfs.statechange
+        version = 0x0
+        class = "resource.fs.zfs.statechange"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0xa0fc269fc3f289bd
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/68528052-f7b8-4965-a5b5-a53121cbed53"
+        vdev_laststate = "FAULTED" (0x5)
+        time = 0x6ad99a77 0x227c1e4a 
+        eid = 0x1e
+
+Oct 21 2026 22:09:11.578559562 sysevent.fs.zfs.vdev_clear
+        version = 0x0
+        class = "sysevent.fs.zfs.vdev_clear"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0xa0fc269fc3f289bd
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/68528052-f7b8-4965-a5b5-a53121cbed53"
+        time = 0x6ad99a77 0x227c1e4a 
+        eid = 0x1f
+
+Oct 21 2026 22:09:11.626559562 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "errors=0"
+        history_internal_name = "scan aborted, restarting"
+        history_txg = 0x42
+        history_time = 0x6ad99a77
+        time = 0x6ad99a77 0x25588a4a 
+        eid = 0x20
+
+Oct 21 2026 22:09:11.626559562 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "errors=0"
+        history_internal_name = "starting deferred resilver"
+        history_txg = 0x42
+        history_time = 0x6ad99a77
+        time = 0x6ad99a77 0x25588a4a 
+        eid = 0x21
+
+Oct 21 2026 22:09:11.626559562 sysevent.fs.zfs.resilver_start
+        version = 0x0
+        class = "sysevent.fs.zfs.resilver_start"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        resilver_type = "healing"
+        time = 0x6ad99a77 0x25588a4a 
+        eid = 0x22
+
+Oct 21 2026 22:09:11.626559562 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "func=2 mintxg=50 maxtxg=65"
+        history_internal_name = "scan setup"
+        history_txg = 0x42
+        history_time = 0x6ad99a77
+        time = 0x6ad99a77 0x25588a4a 
+        eid = 0x23
+
+Oct 21 2026 22:09:11.710559562 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "errors=0"
+        history_internal_name = "scan done"
+        history_txg = 0x44
+        history_time = 0x6ad99a77
+        time = 0x6ad99a77 0x2a5a474a 
+        eid = 0x24
+
+Oct 21 2026 22:09:11.710559562 sysevent.fs.zfs.resilver_finish
+        version = 0x0
+        class = "sysevent.fs.zfs.resilver_finish"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        resilver_type = "healing"
+        time = 0x6ad99a77 0x2a5a474a 
+        eid = 0x25
+
+Oct 21 2026 22:09:11.726559562 sysevent.fs.zfs.config_sync
+        version = 0x0
+        class = "sysevent.fs.zfs.config_sync"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6ad99a77 0x2b4e6b4a 
+        eid = 0x26
