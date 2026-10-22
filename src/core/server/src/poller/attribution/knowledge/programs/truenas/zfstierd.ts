@@ -31,7 +31,12 @@ export const zfstierd: Program = {
 				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/plugins/service_/services/truenas_zfstierd.py#L7',
 			],
 		},
-		{ id: 'interpreter-argv', process: 'truenas_zfstier', commandLine: /\/truenas_zfstierd\b/, verifiedIn: ['TS-27.0.0-RC.1'] },
+		{
+			id: 'interpreter-argv',
+			process: 'truenas_zfstier',
+			commandLine: /\/truenas_zfstierd\b/,
+			verifiedIn: ['TS-27.0.0-RC.1'],
+		},
 	],
 	fixtures: {
 		match: [
