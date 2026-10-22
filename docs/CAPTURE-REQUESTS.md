@@ -197,8 +197,8 @@ the 5s poll can miss a flush (#284).
 found a live defect: `detectRuntime` matched the substring `docker` before
 checking for a systemd unit, so `docker.service` and `containerd.service` were
 reported as containers. Fixed. The sg-handle layout is confirmed on virtio-scsi
-but remains the array's question, since it is the HBA's; podman, kubernetes and
-lxc paths remain unseen.
+but remains the array's question, since it is the HBA's; podman and kubernetes
+paths remain unseen. A libvirt-LXC container path was captured on 27.0.0-RC.1 (#352).
 
 ## 6. TrueNAS middleware — #279
 
@@ -220,7 +220,7 @@ midclt call core.get_methods | head -c 2000
 found that by being wrong about it once. The rest of the shape has had no such
 correction. Each failure is a feature switching itself off quietly.
 
-Two trains matter (25.10 and 26.0) but one is enough to start.
+Two trains matter (25.10 and 27) but one is enough to start.
 
 ## 7. Version banners and nsenter — #282
 

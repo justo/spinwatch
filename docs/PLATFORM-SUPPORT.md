@@ -10,9 +10,9 @@ scheduled for early December 2026), it becomes the target and 25.10 becomes N-1.
 **25.04 stays supported as N-2** (decided 2026-10-22) for as long as it costs nothing
 real; the drop clause below applies to it first.
 
-27 is the release numbered 26 until its RC, so "26.0" in older docs, code comments and
-`verifiedIn` tags means 27. The work to support it, and the RC.1 audit against 25.10.7,
-live on epic #358.
+27 is the release numbered 26 until its RC, so "26.0" in dated docs and the
+`TS-26.0.0-*` tags in `verifiedIn` and citations mean 27. Those tags are real and
+stay. The work to support it, and the RC.1 audit against 25.10.7, live on epic #358.
 
 Where supporting N-1 causes a real complication we drop it — case by case, with
 the complication named on the ticket, not by default.

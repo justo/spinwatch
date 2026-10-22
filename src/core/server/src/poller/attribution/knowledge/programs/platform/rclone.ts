@@ -32,9 +32,10 @@ export const rclone: Program = {
 			id: 'task-run',
 			process: 'rclone',
 			commandLine: /--stats\s+1s/,
-			verifiedIn: ['TS-25.10.5'],
+			verifiedIn: ['TS-25.10.5', 'TS-27.0.0-RC.1'],
 			source: [
 				'https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/middlewared/plugins/cloud_sync.py#L174',
+				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/plugins/cloud_sync.py#L206',
 			],
 		},
 		// Any other rclone touching the pool — a manual run, a script, a cron

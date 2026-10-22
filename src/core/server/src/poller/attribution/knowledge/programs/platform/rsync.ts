@@ -3,7 +3,8 @@
 // middlewared assembles the argv from the task's checkboxes, so almost every
 // flag is optional and there is no stable marker to anchor on: `-a`, `-zz`,
 // `--delay-updates`, `--delete-delay`, `-X`, `-p`, `-r` and `-t` each appear
-// only when their box is ticked. That rules out a TrueNAS-specific signature of
+// only when their box is ticked. 27 always adds `--timeout=300`, but that is a
+// common hand-typed flag too. That rules out a TrueNAS-specific signature of
 // the kind rclone and restic get, so this entry is deliberately broad and
 // low-specificity — like smbd, it should lose to any narrower program that also
 // matches.
@@ -39,9 +40,10 @@ export const rsync: Program = {
 		{
 			id: 'any',
 			process: 'rsync',
-			verifiedIn: ['TS-25.10.5'],
+			verifiedIn: ['TS-25.10.5', 'TS-27.0.0-RC.1'],
 			source: [
 				'https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/middlewared/plugins/rsync.py#L437',
+				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/plugins/rsync.py#L496-L500',
 			],
 		},
 	],
