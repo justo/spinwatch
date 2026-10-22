@@ -111,27 +111,27 @@ delete list, replaced by `disk.query` once #231 lands. It is not dead yet —
 `PARTUUID` aliasing was added to it in #287 — but this is a capture to take for
 free on the rig rather than to schedule a wake for.
 
-## 3. zfs mount — #277, #281
+## 3. Host mount table — #277, #281, #234
 
 | | |
 |---|---|
-| Source | Either — the key names are shape; whether `/mnt/.ix-apps` is *populated* is not |
-| Wakes drives | **No** — reads `/proc/self/mounts` |
-| Run as | root |
+| Source | Either — the format is the kernel's; whether `/mnt/.ix-apps` is *populated* is not |
+| Wakes drives | **No** — a procfs read |
+| Run as | root (another process's `mountinfo` needs ptrace-read access) |
 
 ```sh
-zfs mount -j
+cat /proc/1/mountinfo
 ```
 
-The most silent failure in the tree: it is JSON, so a key we have wrong does not
-fail to parse, it decodes to zero and the probe runs with no watch paths and no
-error.
+Dataset discovery reads the ZFS lines of PID 1's table directly since #234; it
+used to run `zfs mount -j`, which lists the same table.
 
-**Answered 2026-09-20** — `test/hostsim/testdata/zfs/mount-j.json`, taken with
-Docker apps enabled so it settles #281 in the same shot: `/var/db/system` is
-`<pool>/.system`, `/mnt/.ix-apps` is `<pool>/ix-apps`, and the Docker data-root
-is a dataset of its own one level inside it. Cross-release stability (25.04,
-26.0) is what remains.
+**Answered 2026-10-22** — `test/hostsim/testdata/mountinfo/`, from 25.10.7 and
+27.0.0-RC.1 with Docker apps enabled, each beside the `zfs mount -j` taken at the
+same moment; a test holds the table to reproducing every entry the command gave.
+It settles #281 on both: `/var/db/system` is `<pool>/.system`, `/mnt/.ix-apps` is
+`<pool>/ix-apps`, and the Docker data-root is a dataset of its own one level
+inside it. 25.04 is what remains.
 
 ## 4. journalctl — #278
 

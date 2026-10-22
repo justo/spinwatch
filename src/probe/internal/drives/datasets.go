@@ -1,41 +1,20 @@
 package drives
 
 import (
-	"encoding/json"
 	"log/slog"
 	"strings"
 
-	"github.com/justo/spinwatch/src/probe/internal/hostcmd"
+	"github.com/justo/spinwatch/src/probe/internal/mounttable"
 )
 
-// Key names pinned against a capture (test/hostsim/testdata/zfs): a renamed key
-// does not fail to unmarshal, it decodes to the zero value, so the probe would
-// run with no watch paths and no error.
-type zfsMountOutput struct {
-	OutputVersion zfsMountVersion       `json:"output_version"`
-	Datasets      map[string]zfsDataset `json:"datasets"`
-}
-
-type zfsMountVersion struct {
-	Command      string `json:"command"`
-	VersionMajor int    `json:"vers_major"`
-	VersionMinor int    `json:"vers_minor"`
-}
-
-type zfsDataset struct {
-	Mountpoint string `json:"mountpoint"`
-	Filesystem string `json:"filesystem"`
-}
+// hostMountinfo is the table `zfs mount` itself lists, read without nsenter:
+// pid:host makes PID 1 the host's init (#234).
+const hostMountinfo = "/proc/1/mountinfo"
 
 // DiscoverDatasets returns the live mountpoint → dataset table for the given
-// pools (a DiscoverPools result). Unlike `zfs list`, `zfs mount -j` reflects
-// live mount state, so a dataset that is configured with a mountpoint but not
-// currently mounted — two datasets sharing a mountpoint after a pool migration,
-// say — is correctly excluded.
-//
-// This is the single discovery source for event capture: the watch paths are
-// its keys, and the table is exposed on GET /health so the web service can map
-// an event path back to its dataset by longest-prefix match.
+// pools (a DiscoverPools result), from the host's mount table. A dataset that
+// is not mounted is absent, and of two mounted at one path only the one on top
+// is listed. Its keys are the watch paths, and the table is served on GET /info.
 func DiscoverDatasets(pools map[string]string) map[string]string {
 	if len(pools) == 0 {
 		slog.Warn("no ZFS member devices found — watch paths will be empty")
@@ -46,33 +25,25 @@ func DiscoverDatasets(pools map[string]string) map[string]string {
 		monitored[pool] = true
 	}
 
-	out, err := hostcmd.ZfsMount()
+	mounts, err := mounttable.Read(hostMountinfo)
 	if err != nil {
-		slog.Warn("zfs mount failed — watch path discovery unavailable", "err", err)
-		return nil
-	}
-	if len(out) == 0 {
+		slog.Warn("host mount table unreadable — watch path discovery unavailable", "err", err)
 		return nil
 	}
 
-	var mounted zfsMountOutput
-	if err := json.Unmarshal(out, &mounted); err != nil {
-		slog.Warn("zfs mount output unparseable", "err", err)
-		return nil
-	}
-
-	table := datasetsFromMount(mounted, monitored)
+	table := datasetsFromMounts(mounts, monitored)
 	slog.Debug("discovered datasets", "count", len(table))
 	return table
 }
 
-// datasetsFromMount is split out so the filtering is testable without exec.
-func datasetsFromMount(mounted zfsMountOutput, monitored map[string]bool) map[string]string {
+// Snapshots are excluded as `zfs mount` excludes them: an automounted
+// `.zfs/snapshot/<name>` is a zfs mount whose source carries an '@'.
+func datasetsFromMounts(mounts []mounttable.Mount, monitored map[string]bool) map[string]string {
 	table := make(map[string]string)
-	for dataset, info := range mounted.Datasets {
+	for mountpoint, dataset := range mounttable.Visible(mounts, "zfs") {
 		pool, _, _ := strings.Cut(dataset, "/")
-		if monitored[pool] && info.Mountpoint != "" {
-			table[info.Mountpoint] = dataset
+		if monitored[pool] && !strings.Contains(dataset, "@") {
+			table[mountpoint] = dataset
 		}
 	}
 	return table

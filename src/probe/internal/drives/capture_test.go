@@ -1,10 +1,13 @@
 package drives
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/justo/spinwatch/src/probe/internal/mounttable"
 )
 
 func capture(t *testing.T, parts ...string) []byte {
@@ -51,30 +54,56 @@ func TestParseBlkidOutput_Captured(t *testing.T) {
 	}
 }
 
-// JSON, so a key we have wrong decodes to the zero value and the probe runs
-// with no watch paths and no error. #277's quietest failure.
-func TestZfsMountOutput_Captured(t *testing.T) {
-	var mounted zfsMountOutput
-	if err := json.Unmarshal(capture(t, "zfs", "mount-j.json"), &mounted); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if mounted.OutputVersion.Command != "zfs mount" || mounted.OutputVersion.VersionMajor != 0 {
-		t.Errorf("output_version = %+v", mounted.OutputVersion)
-	}
-	if len(mounted.Datasets) == 0 {
-		t.Fatal("no datasets decoded — a renamed key reads exactly like this")
-	}
-	pool1, found := mounted.Datasets["pool1"]
-	if !found || pool1.Mountpoint != "/mnt/pool1" || pool1.Filesystem != "pool1" {
-		t.Fatalf("datasets[pool1] = %+v, found = %v", pool1, found)
-	}
+// The same moment on each release: the host's mount table, and what
+// `zfs mount -j` listed from it. The table must reproduce every entry the
+// command gave; its only extras are second mount paths of a listed dataset.
+func TestDatasetsFromMounts_MatchZfsMountCaptured(t *testing.T) {
+	for _, release := range []string{"25.10.7", "27.0.0-RC.1"} {
+		t.Run(release, func(t *testing.T) {
+			mounts, err := mounttable.Parse(bytes.NewReader(capture(t, "mountinfo", release+".txt")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var listed struct {
+				Datasets map[string]struct {
+					Mountpoint string `json:"mountpoint"`
+				} `json:"datasets"`
+			}
+			if err := json.Unmarshal(capture(t, "mountinfo", release+"-zfs-mount-j.json"), &listed); err != nil {
+				t.Fatal(err)
+			}
+			monitored := map[string]bool{"boot-pool": true, "pool1": true, "pool2": true}
+			got := datasetsFromMounts(mounts, monitored)
 
-	got := datasetsFromMount(mounted, map[string]bool{"pool1": true, "pool2": true})
+			for dataset, entry := range listed.Datasets {
+				if got[entry.Mountpoint] != dataset {
+					t.Errorf("table[%q] = %q, want %q as zfs mount listed it", entry.Mountpoint, got[entry.Mountpoint], dataset)
+				}
+			}
+			for mountpoint, dataset := range got {
+				if _, found := listed.Datasets[dataset]; !found {
+					t.Errorf("table[%q] = %q, a dataset zfs mount did not list", mountpoint, dataset)
+				}
+			}
+		})
+	}
+}
+
+func TestDatasetsFromMounts_Captured(t *testing.T) {
+	mounts, err := mounttable.Parse(bytes.NewReader(capture(t, "mountinfo", "25.10.7.txt")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := datasetsFromMounts(mounts, map[string]bool{"pool1": true, "pool2": true})
 	for mountpoint, dataset := range map[string]string{
 		"/mnt/pool1":           "pool1",
 		"/mnt/.ix-apps":        "pool1/ix-apps",
 		"/mnt/.ix-apps/docker": "pool1/ix-apps/docker",
-		"/var/db/system":       "pool1/.system",
+		// mountpoint=legacy, mounted by middleware: only the mount table knows the path.
+		"/var/db/system": "pool1/.system",
+		// One dataset, two mounts; `zfs mount -j` keys by dataset and lists one.
+		"/var/db/system/cores":      "pool1/.system/cores",
+		"/var/lib/systemd/coredump": "pool1/.system/cores",
 	} {
 		if got[mountpoint] != dataset {
 			t.Errorf("datasets[%q] = %q, want %q", mountpoint, got[mountpoint], dataset)
