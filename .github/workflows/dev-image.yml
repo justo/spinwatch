@@ -14,6 +14,10 @@ on:
         type: string
         required: true
         default: develop
+      move_dev_tag:
+        description: Move the `dev` tag a test NAS tracks. Off publishes `sha-<short>` only.
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -31,3 +35,4 @@ jobs:
       ref: ${{ inputs.ref }}
       push: true
       package_suffix: -dev
+      dev_tag: ${{ inputs.move_dev_tag }}

@@ -37,6 +37,10 @@ on:
           must never share a package with a release.
         type: string
         default: ""
+      dev_tag:
+        description: Also move the `dev` tag on a `-dev` package. Off to publish a sha tag only.
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       ref:
@@ -147,7 +151,7 @@ jobs:
           tags: |
             type=raw,value=sha-${{ steps.id.outputs.short }}
             type=raw,value=latest,enable=${{ inputs.latest }}
-            type=raw,value=dev,enable=${{ inputs.package_suffix == '-dev' }}
+            type=raw,value=dev,enable=${{ inputs.package_suffix == '-dev' && inputs.dev_tag }}
             type=semver,pattern={{version}},value=${{ inputs.version }},enable=${{ inputs.version != '' }}
 
       - name: Build ${{ matrix.name }} image
