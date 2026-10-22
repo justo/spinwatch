@@ -167,8 +167,8 @@ func TestClassifyHostErr_NilAndMissingNsenter(t *testing.T) {
 // reviewed as such. (`zfs mount` in particular must never grow a dataset
 // argument: with one it mounts, without one it only lists.)
 func TestArgvContract(t *testing.T) {
-	since := time.Date(2026, 7, 13, 10, 0, 0, 0, time.Local)
-	until := time.Date(2026, 7, 13, 10, 5, 0, 0, time.Local)
+	since := time.Date(2026, 7, 13, 10, 0, 0, 0, time.UTC)
+	until := time.Date(2026, 7, 13, 10, 5, 0, 500, time.UTC)
 
 	cases := []struct {
 		name string
@@ -206,8 +206,9 @@ func TestArgvContract(t *testing.T) {
 			want: []string{
 				"nsenter", "--target", "1", "--mount", "--",
 				"journalctl",
-				"--since", "2026-07-13 10:00:00",
-				"--until", "2026-07-13 10:05:00",
+				"--since", "@1783936800",
+				"--until", "@1783937101", // rounded up, so the last instant stays in
+
 				"--output", "json",
 				"--no-pager",
 			},
