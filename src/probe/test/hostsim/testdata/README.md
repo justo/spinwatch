@@ -22,6 +22,7 @@ it is visibly a guess, and the code carries an `UNVALIDATED(#N)` marker.
 | `nsenter/` | nsenter's two failure diagnostics | the VM rig |
 | `midclt/` | TrueNAS middleware responses | the VM rig |
 | `sysfs/` | `/sys/block/<dev>/device/{vendor,model,vpd_pg89}` | the VM rig, 25.10.7 and 27.0.0-RC.1 (#356) |
+| `smartctl/` | `smartctl --json --nocheck=standby --info` (bundled 7.5) | the VM rig, 25.10.7 and 27.0.0-RC.1 (#356) |
 
 Everything marked "the VM rig" was captured on 2026-09-20 from a TrueNAS SCALE
 25.10.7 guest; each directory's own README says exactly what produced it.
