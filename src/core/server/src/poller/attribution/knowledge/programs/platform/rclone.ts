@@ -29,6 +29,7 @@ export const rclone: Program = {
 		// The TrueNAS-built invocation. `--stats 1s` is middlewared's, not a
 		// default, so it distinguishes a task run from a manual one.
 		{
+			id: 'task-run',
 			process: 'rclone',
 			commandLine: /--stats\s+1s/,
 			verifiedIn: ['TS-25.10.5'],
@@ -38,7 +39,7 @@ export const rclone: Program = {
 		},
 		// Any other rclone touching the pool — a manual run, a script, a cron
 		// job. Same story for the user, so it earns the same label.
-		{ process: 'rclone' },
+		{ id: 'any', process: 'rclone' },
 	],
 	fixtures: {
 		match: [

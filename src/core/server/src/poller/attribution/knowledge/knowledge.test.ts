@@ -48,8 +48,18 @@ describe('registry invariants', () => {
 		// An empty signature tests nothing and would match every event.
 		for (const p of programs) {
 			for (const sig of p.signatures) {
-				expect(Object.keys(sig).length).toBeGreaterThan(0);
+				expect(SIGNATURE_MATCH_KEYS.some(k => sig[k] !== undefined)).toBe(true);
 			}
+		}
+	});
+
+	// #219: `attribution_audit.matched_signature` stores this id, so it must name
+	// one signature unambiguously and read as a word in the identity panel.
+	test('signature ids are present, well-formed and unique within their program', () => {
+		for (const p of programs) {
+			const ids = p.signatures.map(s => s.id);
+			for (const id of ids) expect(id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+			expect(new Set(ids).size).toBe(ids.length);
 		}
 	});
 });
@@ -83,7 +93,7 @@ describe('fingerprints', () => {
 		category: 'poller',
 		expected: true,
 		advice: 'original advice',
-		signatures: [{ process: 'x' }],
+		signatures: [{ id: 's', process: 'x' }],
 		fixtures: { match: [], noMatch: [] },
 	};
 
@@ -92,21 +102,21 @@ describe('fingerprints', () => {
 	});
 
 	test('do not depend on registration order', () => {
-		const other: Program = { ...base, id: 'y', signatures: [{ process: 'y' }] };
+		const other: Program = { ...base, id: 'y', signatures: [{ id: 's', process: 'y' }] };
 		expect(_internal.computeSignatureFingerprint([base, other])).toBe(
 			_internal.computeSignatureFingerprint([other, base]),
 		);
 	});
 
 	test('signature fingerprint changes when a signature changes', () => {
-		const changed: Program = { ...base, signatures: [{ process: 'x', commandLine: /new/ }] };
+		const changed: Program = { ...base, signatures: [{ id: 's', process: 'x', commandLine: /new/ }] };
 		expect(_internal.computeSignatureFingerprint([changed])).not.toBe(_internal.computeSignatureFingerprint([base]));
 	});
 
 	test('signature fingerprint sees a regex pattern change', () => {
 		// JSON.stringify renders every RegExp as {}, which would hide this.
-		const a: Program = { ...base, signatures: [{ process: 'x', commandLine: /alpha/ }] };
-		const b: Program = { ...base, signatures: [{ process: 'x', commandLine: /beta/ }] };
+		const a: Program = { ...base, signatures: [{ id: 's', process: 'x', commandLine: /alpha/ }] };
+		const b: Program = { ...base, signatures: [{ id: 's', process: 'x', commandLine: /beta/ }] };
 		expect(_internal.computeSignatureFingerprint([a])).not.toBe(_internal.computeSignatureFingerprint([b]));
 	});
 
@@ -121,7 +131,7 @@ describe('fingerprints', () => {
 	});
 
 	test('content fingerprint ignores signature edits', () => {
-		const changed: Program = { ...base, signatures: [{ process: 'x', commandLine: /new/ }] };
+		const changed: Program = { ...base, signatures: [{ id: 's', process: 'x', commandLine: /new/ }] };
 		expect(_internal.computeContentFingerprint([changed])).toBe(_internal.computeContentFingerprint([base]));
 	});
 
@@ -149,8 +159,8 @@ describe('fingerprints', () => {
 		for (const key of SIGNATURE_MATCH_KEYS) {
 			test(`${key} changes the signature fingerprint`, () => {
 				const [one, two] = alternatives[key];
-				const a: Program = { ...base, signatures: [{ [key]: one }] };
-				const b: Program = { ...base, signatures: [{ [key]: two }] };
+				const a: Program = { ...base, signatures: [{ id: 's', [key]: one }] };
+				const b: Program = { ...base, signatures: [{ id: 's', [key]: two }] };
 				expect(_internal.computeSignatureFingerprint([a])).not.toBe(_internal.computeSignatureFingerprint([b]));
 			});
 		}
@@ -163,6 +173,7 @@ describe('fingerprints', () => {
 			...base,
 			signatures: [
 				{
+					id: 's',
 					process: 'x',
 					verifiedIn: ['TS-25.10.5', 'TS-26.0.0-BETA.2'],
 					source: ['https://github.com/truenas/middleware/blob/TS-25.10.5/src/main.py#L42'],
@@ -170,6 +181,26 @@ describe('fingerprints', () => {
 			],
 		};
 		expect(_internal.computeSignatureFingerprint([annotated])).toBe(_internal.computeSignatureFingerprint([base]));
+	});
+
+	// A signature id is not a match key: renaming one changes no verdict, so it
+	// must not re-match every stored identity.
+	test('renaming a signature id does not move the signature fingerprint', () => {
+		const renamed: Program = { ...base, signatures: [{ ...base.signatures[0]!, id: 'renamed' }] };
+		expect(_internal.computeSignatureFingerprint([renamed])).toBe(_internal.computeSignatureFingerprint([base]));
+	});
+
+	test('reordering signatures does not move the signature fingerprint', () => {
+		const one: Signature = { id: 'one', process: 'x' };
+		const two: Signature = { id: 'two', process: 'x', runtime: 'docker' };
+		const a: Program = { ...base, signatures: [one, two] };
+		const b: Program = { ...base, signatures: [two, one] };
+		expect(_internal.computeSignatureFingerprint([a])).toBe(_internal.computeSignatureFingerprint([b]));
+	});
+
+	test('adding a signature moves the signature fingerprint', () => {
+		const added: Program = { ...base, signatures: [...base.signatures, { id: 'more', process: 'x', userId: 0 }] };
+		expect(_internal.computeSignatureFingerprint([added])).not.toBe(_internal.computeSignatureFingerprint([base]));
 	});
 
 	test('program-level sources do not move either fingerprint', () => {

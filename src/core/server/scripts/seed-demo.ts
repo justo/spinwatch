@@ -441,7 +441,7 @@ kbAudit.run(
 	signatureFingerprint,
 	null,
 	'truenas-middlewared',
-	0,
+	'asyncio-loop-argv',
 	null,
 	834,
 );
@@ -452,7 +452,7 @@ kbAudit.run(
 	signatureFingerprint,
 	null,
 	'samba-smbd',
-	0,
+	'daemon',
 	null,
 	413,
 );
@@ -472,7 +472,7 @@ kbAudit.run(
 	signatureFingerprint,
 	'generic-file-access',
 	'truenas-middlewared',
-	3,
+	'cgroup-anchor',
 	JSON.stringify([{ id: 'truenas-middlewared', specificity: 2 }]),
 	62,
 );

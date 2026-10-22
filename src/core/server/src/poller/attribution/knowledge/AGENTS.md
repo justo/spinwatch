@@ -87,6 +87,9 @@ One file per program in the group directory, added to that group's barrel.
   checked that the unit's tree contains exactly one program, and say so in a comment
   when you go bare. Leaving a stranger in the tree unrecognised is correct here;
   naming its launcher belongs to the enricher chain, not the KB.
+- **Give every signature an `id`** — a kebab-case name for the shape, unique within
+  the program (`cgroup-anchor`, `task-run`). The audit trail stores it, so never
+  reuse a released id for a different shape; delete or reorder signatures freely.
 - **Ship fixtures both ways.** `match` and `noMatch` are graded automatically; a
   `noMatch` proves the signature is not over-broad.
 - **`displayName` collapses variants** onto one identity. Required when a name
