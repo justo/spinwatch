@@ -2,6 +2,7 @@ package zfs
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -85,5 +86,56 @@ func TestSnapshotEvent_IgnoresDatasetDestroyAndOtherHistory(t *testing.T) {
 		if _, _, _, ok := snapshotEvent(event); ok {
 			t.Errorf("%+v read as a snapshot", event)
 		}
+	}
+}
+
+func recordCapture(t *testing.T, fixture string, pools ...string) []SnapshotBatch {
+	t.Helper()
+	sensor, _ := newTestZeventSensor(nil, pools...)
+	store := NewSnapshotStore(0)
+	sensor.SetSnapshots(store)
+	text := readCapture(t, fixture)
+	for range 2 { // the follower replays the whole ring on every restart
+		parser := &zeventParser{emit: sensor.record}
+		for _, line := range strings.Split(text, "\n") {
+			parser.line(line)
+		}
+	}
+	return store.Query("", time.Time{}, time.Now())
+}
+
+func TestSnapshotStore_CapturedManualAndMiddleware(t *testing.T) {
+	got := recordCapture(t, "events-v-snapshot.txt", "pool1")
+	if len(got) != 2 {
+		t.Fatalf("got %d batches, want one create and one destroy run: %+v", len(got), got)
+	}
+	for _, batch := range got {
+		if batch.Pool != "pool1" || batch.Dataset != "pool1/sw338" || batch.Count != 7 ||
+			!slices.Equal(batch.Names, []string{"manual1", "rec1", "mw1"}) {
+			t.Errorf("batch = %+v", batch)
+		}
+	}
+	if got[0].Op != SnapshotDestroy || got[1].Op != SnapshotCreate {
+		t.Errorf("ops = %s, %s", got[0].Op, got[1].Op)
+	}
+}
+
+func TestSnapshotStore_CapturedScheduledTaskAndPrune(t *testing.T) {
+	got := recordCapture(t, "events-v-snapshot-task.txt", "pool1")
+	if len(got) != 2 {
+		t.Fatalf("got %+v", got)
+	}
+	create, prune := got[1], got[0]
+	if create.Op != SnapshotCreate || create.Count != 3 || len(create.Names) != 1 {
+		t.Errorf("create = %+v", create)
+	}
+	if prune.Op != SnapshotDestroy || prune.Count != 6 || len(prune.Names) != 2 || prune.Dataset != "pool1/sw338" {
+		t.Errorf("prune = %+v", prune)
+	}
+}
+
+func TestSnapshotStore_UnwatchedPoolIgnored(t *testing.T) {
+	if got := recordCapture(t, "events-v-snapshot.txt", "pool2"); len(got) != 0 {
+		t.Errorf("pool1 snapshots recorded for a probe watching pool2: %+v", got)
 	}
 }

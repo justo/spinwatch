@@ -164,6 +164,21 @@ Query committed ZFS transaction groups that flushed dirty (pending-write) data a
 ]
 ```
 
+### `GET /zfs/snapshots`
+
+Query snapshot creations and destructions around a wake (#338), read by the zevent follower from `history_event` (`history_internal_name` `snapshot` / `destroy` with an `@` in `history_dsname`). A recursive snapshot or a retention prune posts one event per dataset, so the probe collapses a run on one pool into a batch: same operation, each event within 10s of the run. `dataset` is the deepest dataset holding every snapshot in it; `names` are the distinct snapshot names, capped at 8, while `count` counts them all. Batches overlapping the window are returned, newest first.
+
+**Query params:** `woken_at` (unix timestamp, required) · `window_seconds` (default 30, capped at 300) · `pool` (optional; omit for all pools)
+
+```json
+[
+  { "pool": "tank", "op": "create", "dataset": "tank/media", "names": ["auto-2026-05-03_12-00"], "count": 3,
+    "start": "2026-05-03T12:00:00Z", "end": "2026-05-03T12:00:00Z" }
+]
+```
+
+`op` values: `create`, `destroy`.
+
 ### `GET /journal/query`
 
 Query host-daemon activity from the systemd journal around a wake — `smartd`, `middlewared`, `zettarepl`, `zed`, `smbd`, `zfs`/`zpool` — a wake source with no userspace file op. The probe's own PID is excluded. Queried on demand (not buffered); an unavailable journal degrades to an empty result. The probe reads the host journal by running the host's `journalctl` via `nsenter` into PID 1's mount namespace (the image itself has no systemd).
