@@ -51,31 +51,39 @@ export function buildJournalAttributions(
 	};
 	const byDaemon = new Map<string, Agg>();
 
-	const unixOf = (e: JournalEntry) => Math.floor(new Date(e.at).getTime() / 1000);
+	const msOf = (e: JournalEntry) => new Date(e.at).getTime();
+	const unixOf = (e: JournalEntry) => Math.floor(msOf(e) / 1000);
 
 	// Each test keyed by its sudo's PID, so its pam lines join it and two tests
 	// in one window stay two.
 	const smartTests = new Map<number, { type: string; unit: string; at: number }>();
 	for (const e of entries) {
 		const type = smartTestType(e.message);
-		if (type && e.pid && !smartTests.has(e.pid)) smartTests.set(e.pid, { type, unit: e.unit, at: unixOf(e) });
+		if (type && e.pid && !smartTests.has(e.pid)) smartTests.set(e.pid, { type, unit: e.unit, at: msOf(e) });
 	}
 	// The cron run that started a test is the test too, not a rival cause. cron
 	// logs the CMD from a child, so the session it opened just before is joined.
-	const runOwner = new Map<number, number>();
+	const runs: { pid: number; session: number | null; at: number }[] = [];
 	let session: number | null = null;
 	for (const e of entries) {
 		if (e.comm === 'cron' && /pam_unix\(cron:session\): session opened/.test(e.message)) session = e.pid;
-		if (!e.pid || !/\bcronjob\.run\b/.test(e.message)) continue;
-		const at = unixOf(e);
-		let best: number | null = null;
-		for (const [pid, t] of smartTests) {
-			const gap = Math.abs(t.at - at);
-			if (gap <= CRON_RUN_LINK_SECONDS && (best === null || gap < Math.abs(smartTests.get(best)!.at - at))) best = pid;
+		if (e.pid && /\bcronjob\.run\b/.test(e.message)) runs.push({ pid: e.pid, session, at: msOf(e) });
+	}
+	// Every middleware cron job runs as `cronjob.run`, so a test claims one run:
+	// another job firing the same minute stays a cause of its own.
+	const runOwner = new Map<number, number>();
+	const claimed = new Set<(typeof runs)[number]>();
+	for (const [pid, t] of smartTests) {
+		let best: (typeof runs)[number] | null = null;
+		for (const r of runs) {
+			const gap = Math.abs(t.at - r.at);
+			if (claimed.has(r) || gap > CRON_RUN_LINK_SECONDS * 1000) continue;
+			if (best === null || gap < Math.abs(t.at - best.at)) best = r;
 		}
 		if (best === null) continue;
-		runOwner.set(e.pid, best);
-		if (session) runOwner.set(session, best);
+		claimed.add(best);
+		runOwner.set(best.pid, pid);
+		if (best.session) runOwner.set(best.session, pid);
 	}
 
 	for (const e of entries) {
@@ -114,8 +122,8 @@ export function buildJournalAttributions(
 		attrs.push({
 			process_name: g.name,
 			// What sudo ran, so schedules/match.ts finds the cron job by its command
-			// and test type. The score wins a same-second tie with other daemons.
-			...(test ? { raw_process_name: `disk.smart_test ${test.type}`, score: 1 } : {}),
+			// and test type.
+			...(test ? { raw_process_name: `disk.smart_test ${test.type}` } : {}),
 			pid: g.pid,
 			container_id: null,
 			container_name: null,
@@ -131,7 +139,12 @@ export function buildJournalAttributions(
 				: journalDetail(g.unit, g.message),
 		});
 	}
-	return attrs;
+	// Non-file causes carry no score and selectPrimary keeps the earlier of a
+	// tie, so listing tests first wins a same-second tie with other daemons only.
+	return [
+		...attrs.filter(a => a.process_name === SMART_TEST_PROCESS),
+		...attrs.filter(a => a.process_name !== SMART_TEST_PROCESS),
+	];
 }
 
 // journalDetail renders the representative line: "<unit> · <message>", dropping
