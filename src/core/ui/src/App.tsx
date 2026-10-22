@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, lazy, Suspense } from 'react';
+import { useCallback, useEffect, useState, lazy, Suspense, type ReactNode } from 'react';
 import { api } from './api';
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router';
 import { Tooltip } from 'react-tooltip';
@@ -35,6 +35,9 @@ import {
 	sessionFromDatum,
 } from './components/timeline/lib/processSelection';
 import { useDetailHistory } from './hooks/useDetailHistory';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { Card } from './components/ui/Card';
+import { Button } from './components/ui/Button';
 
 // The banner is redundant wherever the full report is already on screen — the
 // dashboard (taken over) and System (its permanent home) — so it shows
@@ -42,6 +45,26 @@ import { useDetailHistory } from './hooks/useDetailHistory';
 function RouteBanner() {
 	const { pathname } = useLocation();
 	return pathname === '/' || pathname === '/system' ? null : <ProbeDiagnosticsBanner />;
+}
+
+// Without a boundary a render throw anywhere unmounts the whole tree and leaves a
+// blank page (#254); here it costs the page, and the nav still works.
+function RouteBoundary({ children }: { children: ReactNode }) {
+	const { pathname } = useLocation();
+	return (
+		<ErrorBoundary
+			resetKey={pathname}
+			fallback={error => (
+				<Card title="This page failed to render">
+					<p>Something on this page hit an error. Other pages still work; reloading may clear it.</p>
+					<pre className="sw-render-error">{error.message}</pre>
+					<Button onClick={() => window.location.reload()}>Reload</Button>
+				</Card>
+			)}
+		>
+			{children}
+		</ErrorBoundary>
+	);
 }
 
 // Dev-only component gallery for the design → code screenshot loop. Lazy +
@@ -141,33 +164,35 @@ function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
 						<div className="sw-content">
 							{incompatible && <RouteBanner />}
 							<PlatformExpiryBanner platform={platform} />
-							<Routes>
-								<Route
-									path="/"
-									element={incompatible && compat ? <ProbeDiagnostics compat={compat} /> : <Dashboard />}
-								/>
-								<Route path="/drives" element={<Drives />} />
-								<Route path="/timeline" element={<Timeline />} />
-								<Route path="/inspection" element={<Inspection />} />
-								<Route path="/settings" element={<Settings />} />
-								<Route path="/system" element={<System />} />
-								<Route path="/probe/logs" element={<Logs />} />
-								<Route path="/capture" element={<Capture />} />
-								{/* Unlisted routes — reachable by URL, not in nav */}
-								<Route path="/events" element={<Events />} />
-								<Route path="/processes/:id" element={<ProcessDetail />} />
-								<Route path="/debug" element={<Debug />} />
-								{Preview && (
+							<RouteBoundary>
+								<Routes>
 									<Route
-										path="/preview"
-										element={
-											<Suspense fallback={null}>
-												<Preview />
-											</Suspense>
-										}
+										path="/"
+										element={incompatible && compat ? <ProbeDiagnostics compat={compat} /> : <Dashboard />}
 									/>
-								)}
-							</Routes>
+									<Route path="/drives" element={<Drives />} />
+									<Route path="/timeline" element={<Timeline />} />
+									<Route path="/inspection" element={<Inspection />} />
+									<Route path="/settings" element={<Settings />} />
+									<Route path="/system" element={<System />} />
+									<Route path="/probe/logs" element={<Logs />} />
+									<Route path="/capture" element={<Capture />} />
+									{/* Unlisted routes — reachable by URL, not in nav */}
+									<Route path="/events" element={<Events />} />
+									<Route path="/processes/:id" element={<ProcessDetail />} />
+									<Route path="/debug" element={<Debug />} />
+									{Preview && (
+										<Route
+											path="/preview"
+											element={
+												<Suspense fallback={null}>
+													<Preview />
+												</Suspense>
+											}
+										/>
+									)}
+								</Routes>
+							</RouteBoundary>
 						</div>
 					</div>
 				</div>
