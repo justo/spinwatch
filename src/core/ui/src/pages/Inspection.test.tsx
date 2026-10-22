@@ -65,4 +65,24 @@ describe('Sleep inspection', () => {
 		expect(screen.getByText('Alert active: Set never to spin down')).toBeInTheDocument();
 		expect(screen.getAllByText('1 flagged')).toHaveLength(2);
 	});
+
+	// #356: a drive with no readable power state can neither pass nor fail a sleep check.
+	test('a non-ATA drive is excluded rather than graded', async () => {
+		const data = inspection();
+		data.pools[0].disks.push({
+			disk_id: 2,
+			name: 'tank-2',
+			model: 'MODEL-SAS',
+			tier: 'unsupported',
+			checks: [check({ id: 'always_on', verdict: 'flag', summary: 'SAS flag that must not count' })],
+		});
+		vi.spyOn(api, 'getInspection').mockResolvedValue(data);
+		render(<Inspection />);
+
+		await waitFor(() => expect(screen.getByText('tank-2')).toBeInTheDocument());
+		expect(screen.getByText('Not supported')).toBeInTheDocument();
+		expect(screen.getByText(/excluded from sleep checks/)).toBeInTheDocument();
+		expect(screen.queryByText('SAS flag that must not count')).not.toBeInTheDocument();
+		expect(screen.getAllByText('1 flagged')).toHaveLength(2);
+	});
 });

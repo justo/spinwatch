@@ -1,14 +1,14 @@
-import { POWER_STATE_BY_KEY, UNKNOWN_STATE, vdevSeverity, vdevTooltip } from '@spinwatch/shared';
+import { POWER_STATE_BY_KEY, vdevSeverity, vdevTooltip } from '@spinwatch/shared';
 import type { TimelinePowerState, VdevSeverity } from '@spinwatch/shared';
-import { paletteFor, isAwake, isAsleep } from './tracks/powerStatePalette';
+import { paletteFor, isAwake, isAsleep, isUnevidenced } from './tracks/powerStatePalette';
 
 // Muted "status <value>" stat mirroring the app's pool inline-stat: a lowercase,
 // colour-coded current state with no pill chrome. Colour is registry-driven —
-// asleep states read neutral, awake states warn, the no-data key dims out.
+// asleep states read neutral, awake states warn, unevidenced states dim out.
 function StatePill({ state }: { state: TimelinePowerState }) {
 	const def = POWER_STATE_BY_KEY[state];
 	if (!def) return null;
-	const valColor = state === UNKNOWN_STATE ? 'var(--fg-3)' : isAsleep(state) ? 'var(--fg-1)' : 'var(--warn)';
+	const valColor = isUnevidenced(state) ? 'var(--fg-3)' : isAsleep(state) ? 'var(--fg-1)' : 'var(--warn)';
 	return (
 		<span style={{ fontSize: 10, color: 'var(--fg-3)', whiteSpace: 'nowrap' }}>
 			status <b style={{ color: valColor, fontWeight: 600, textTransform: 'lowercase' }}>{def.label.toLowerCase()}</b>

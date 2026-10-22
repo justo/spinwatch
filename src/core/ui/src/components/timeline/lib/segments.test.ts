@@ -155,6 +155,10 @@ describe('unreadable raw states (#204)', () => {
 		expect(rawToTimelineState('UNREADABLE')).not.toBe(UNKNOWN_STATE);
 	});
 
+	it('maps UNSUPPORTED (#356) to its own state, not the no-data fallback', () => {
+		expect(rawToTimelineState('UNSUPPORTED')).toBe('unsupported');
+	});
+
 	it('still falls back for a genuinely unrecognised state', () => {
 		expect(rawToTimelineState('SOMETHING_NEW')).toBe(UNKNOWN_STATE);
 	});

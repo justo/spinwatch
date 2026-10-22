@@ -9,7 +9,11 @@ const TIER_LABEL: Record<Tier, string> = {
 	low_power: 'Low Power',
 	sleep: 'Asleep',
 	unreadable: 'Unreadable',
+	unsupported: 'Not supported',
 };
+
+const UNSUPPORTED_NOTE = 'SAS · power state not supported yet';
+const SAS_ISSUE_URL = 'https://github.com/justo/spinwatch/issues/355';
 
 const palette = PALETTES[DEFAULT_PALETTE_KEY];
 
@@ -64,10 +68,18 @@ export default function Drives() {
 							return (
 								<tr key={disk.id}>
 									<td data-label="State">
-										<span>
+										<span title={!gone && tier === 'unsupported' ? UNSUPPORTED_NOTE : undefined}>
 											<span className="sw-dot" style={{ background: gone ? palette.nodata.color : stateColor(tier) }} />
 											{gone ? 'Missing' : tierLabel(tier)}
 										</span>
+										{!gone && tier === 'unsupported' && (
+											<span className="sw-fg-3" style={{ fontSize: 11, marginLeft: 8 }}>
+												{UNSUPPORTED_NOTE} ·{' '}
+												<a href={SAS_ISSUE_URL} target="_blank" rel="noreferrer">
+													#355
+												</a>
+											</span>
+										)}
 									</td>
 									<td className="sw-mono" data-label="Dev">
 										{disk.label ?? disk.device}
