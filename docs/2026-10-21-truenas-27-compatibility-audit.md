@@ -5,8 +5,8 @@ early December 2026), compared with **25.10.7**. What was released as 27 had bee
 numbered "26" until RC; every "26.0" in this tree, in `PLATFORM-SUPPORT.md`, and in
 code comments means this release.
 
-Goal: SpinWatch runs on both 25.10 and 27. Under the window in `PLATFORM-SUPPORT.md`,
-27 becomes the target at GA, 25.10 becomes N-1, and 25.04 drops out.
+Goal: SpinWatch runs on both 25.10 and 27. At 27 GA, 27 becomes the target and 25.10
+becomes N-1. 25.04 stays supported as N-2 where possible (see `PLATFORM-SUPPORT.md`).
 
 ## Method
 
@@ -146,4 +146,4 @@ such change, so `/api/current` plus capability detection stays the policy.
 - Real hardware: SAS, EPC, standby timing, ERC. The rig's disks are virtual.
 - The Jira changelog (filter 14697), which the notes call the full list and the forum
   says was incomplete at RC.1.
-- 25.04, which leaves the window at 27 GA.
+- 25.04: still supported, but no 25.04 rig exists, so nothing here was checked against it.

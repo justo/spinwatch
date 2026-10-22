@@ -6,8 +6,9 @@ The version policy scoping every ticket under #224.
 
 **Current stable plus the one before it.** Today 25.10 (target) and 25.04 (N-1);
 27 is the next stable and is designed in ahead of its release. When 27 ships (GA
-scheduled for early December 2026), it becomes the target, 25.10 becomes N-1 and
-25.04 drops off.
+scheduled for early December 2026), it becomes the target and 25.10 becomes N-1.
+**25.04 stays supported as N-2** (decided 2026-10-22) for as long as it costs nothing
+real; the drop clause below applies to it first.
 
 27 is the release numbered 26 until its RC, so "26.0" in older docs, code comments and
 `verifiedIn` tags means 27. Its RC.1 was audited live against 25.10.7 in
