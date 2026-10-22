@@ -58,7 +58,7 @@ describe('the State column', () => {
 		render(<Drives />);
 
 		await waitFor(() => expect(screen.getByText('Not supported')).toBeInTheDocument());
-		expect(screen.getByText(/SAS · power state not supported yet/)).toBeInTheDocument();
+		expect(screen.getByText(/SAS\/Other · power state not supported yet/)).toBeInTheDocument();
 		expect(screen.getByRole('link', { name: '#355' })).toHaveAttribute(
 			'href',
 			'https://github.com/justo/spinwatch/issues/355',

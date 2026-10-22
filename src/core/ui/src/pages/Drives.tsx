@@ -12,7 +12,7 @@ const TIER_LABEL: Record<Tier, string> = {
 	unsupported: 'Not supported',
 };
 
-const UNSUPPORTED_NOTE = 'SAS · power state not supported yet';
+const UNSUPPORTED_NOTE = 'SAS/Other · power state not supported yet';
 const SAS_ISSUE_URL = 'https://github.com/justo/spinwatch/issues/355';
 
 const palette = PALETTES[DEFAULT_PALETTE_KEY];

@@ -80,7 +80,7 @@ export const POWER_STATES: PowerStateDef[] = [
 	// A non-ATA drive (#356). Like `unreadable`, never asleep and never awake;
 	// unlike it, nothing went wrong — SpinWatch does not read SAS power states
 	// until that can be validated (#355).
-	{ key: 'unsupported', label: 'NOT SUPPORTED', brief: 'SAS · power state not read yet', order: 0 },
+	{ key: 'unsupported', label: 'NOT SUPPORTED', brief: 'SAS/Other · power state not read yet', order: 0 },
 	{ key: 'unknown', label: 'NO DATA', brief: 'monitoring agent offline', order: 0 },
 ];
 
