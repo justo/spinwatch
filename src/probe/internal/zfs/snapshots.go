@@ -14,10 +14,8 @@ const (
 	SnapshotDestroy SnapshotOp = "destroy"
 )
 
-// SnapshotBatch is a run of snapshot creations or destructions on one pool,
-// collapsed as they arrive: a recursive snapshot or a retention prune posts one
-// history_event per dataset, and storing those singly would let one prune evict
-// everything else (#338).
+// SnapshotBatch is a run of snapshot creates or destroys on one pool. A recursive
+// snapshot or a prune posts one event per dataset, so they collapse on arrival (#338).
 type SnapshotBatch struct {
 	Pool string     `json:"pool"`
 	Op   SnapshotOp `json:"op"`

@@ -1,5 +1,5 @@
 TIME                           CLASS
-Oct 21 2026 22:03:00.040669378 sysevent.fs.zfs.history_event
+Oct 21 2026 22:11:00.038255143 sysevent.fs.zfs.history_event
         version = 0x0
         class = "sysevent.fs.zfs.history_event"
         pool = "pool1"
@@ -7,16 +7,16 @@ Oct 21 2026 22:03:00.040669378 sysevent.fs.zfs.history_event
         pool_state = 0x0
         pool_context = 0x0
         history_hostname = "truenas"
-        history_dsname = "pool1/sw338@sw338-2026-10-21_22-03"
+        history_dsname = "pool1/sw338@sw338-2026-10-21_22-11"
         history_internal_str = " "
         history_internal_name = "snapshot"
-        history_dsid = 0x12b
-        history_txg = 0x5f6
-        history_time = 0x6ad99904
-        time = 0x6ad99904 0x26c90c2 
-        eid = 0xb8
+        history_dsid = 0x1b2
+        history_txg = 0x21d
+        history_time = 0x6ad99ae4
+        time = 0x6ad99ae4 0x247ba27 
+        eid = 0x597
 
-Oct 21 2026 22:03:00.040669378 sysevent.fs.zfs.history_event
+Oct 21 2026 22:11:00.038255143 sysevent.fs.zfs.history_event
         version = 0x0
         class = "sysevent.fs.zfs.history_event"
         pool = "pool1"
@@ -24,16 +24,16 @@ Oct 21 2026 22:03:00.040669378 sysevent.fs.zfs.history_event
         pool_state = 0x0
         pool_context = 0x0
         history_hostname = "truenas"
-        history_dsname = "pool1/sw338/b@sw338-2026-10-21_22-03"
+        history_dsname = "pool1/sw338/b@sw338-2026-10-21_22-11"
         history_internal_str = " "
         history_internal_name = "snapshot"
-        history_dsid = 0x12d
-        history_txg = 0x5f6
-        history_time = 0x6ad99904
-        time = 0x6ad99904 0x26c90c2 
-        eid = 0xb9
+        history_dsid = 0x1b4
+        history_txg = 0x21d
+        history_time = 0x6ad99ae4
+        time = 0x6ad99ae4 0x247ba27 
+        eid = 0x598
 
-Oct 21 2026 22:03:00.040669378 sysevent.fs.zfs.history_event
+Oct 21 2026 22:11:00.038255143 sysevent.fs.zfs.history_event
         version = 0x0
         class = "sysevent.fs.zfs.history_event"
         pool = "pool1"
@@ -41,16 +41,16 @@ Oct 21 2026 22:03:00.040669378 sysevent.fs.zfs.history_event
         pool_state = 0x0
         pool_context = 0x0
         history_hostname = "truenas"
-        history_dsname = "pool1/sw338/a@sw338-2026-10-21_22-03"
+        history_dsname = "pool1/sw338/a@sw338-2026-10-21_22-11"
         history_internal_str = " "
         history_internal_name = "snapshot"
-        history_dsid = 0x12f
-        history_txg = 0x5f6
-        history_time = 0x6ad99904
-        time = 0x6ad99904 0x26c90c2 
-        eid = 0xba
+        history_dsid = 0x1b6
+        history_txg = 0x21d
+        history_time = 0x6ad99ae4
+        time = 0x6ad99ae4 0x247ba27 
+        eid = 0x599
 
-Oct 21 2026 22:03:00.132669641 sysevent.fs.zfs.history_event
+Oct 21 2026 22:11:00.106255154 sysevent.fs.zfs.history_event
         version = 0x0
         class = "sysevent.fs.zfs.history_event"
         pool = "pool1"
@@ -58,16 +58,16 @@ Oct 21 2026 22:03:00.132669641 sysevent.fs.zfs.history_event
         pool_state = 0x0
         pool_context = 0x0
         history_hostname = "truenas"
-        history_dsname = "pool1/sw338@sw338-2020-01-02_03-03"
+        history_dsname = "pool1/sw338@sw338-2020-01-02_03-11"
         history_internal_str = " "
         history_internal_name = "destroy"
-        history_dsid = 0xc3
-        history_txg = 0x5f7
-        history_time = 0x6ad99904
-        time = 0x6ad99904 0x7e860c9 
-        eid = 0xbb
+        history_dsid = 0x6c
+        history_txg = 0x21e
+        history_time = 0x6ad99ae4
+        time = 0x6ad99ae4 0x6555332 
+        eid = 0x59a
 
-Oct 21 2026 22:03:00.132669641 sysevent.fs.zfs.history_event
+Oct 21 2026 22:11:00.110255154 sysevent.fs.zfs.history_event
         version = 0x0
         class = "sysevent.fs.zfs.history_event"
         pool = "pool1"
@@ -75,16 +75,16 @@ Oct 21 2026 22:03:00.132669641 sysevent.fs.zfs.history_event
         pool_state = 0x0
         pool_context = 0x0
         history_hostname = "truenas"
-        history_dsname = "pool1/sw338@sw338-2020-01-01_03-03"
+        history_dsname = "pool1/sw338@sw338-2020-01-01_03-11"
         history_internal_str = " "
         history_internal_name = "destroy"
-        history_dsid = 0xb6
-        history_txg = 0x5f7
-        history_time = 0x6ad99904
-        time = 0x6ad99904 0x7e860c9 
-        eid = 0xbc
+        history_dsid = 0x1aa
+        history_txg = 0x21e
+        history_time = 0x6ad99ae4
+        time = 0x6ad99ae4 0x6925c32 
+        eid = 0x59b
 
-Oct 21 2026 22:03:00.164669733 sysevent.fs.zfs.history_event
+Oct 21 2026 22:11:00.134255158 sysevent.fs.zfs.history_event
         version = 0x0
         class = "sysevent.fs.zfs.history_event"
         pool = "pool1"
@@ -92,16 +92,16 @@ Oct 21 2026 22:03:00.164669733 sysevent.fs.zfs.history_event
         pool_state = 0x0
         pool_context = 0x0
         history_hostname = "truenas"
-        history_dsname = "pool1/sw338/a@sw338-2020-01-02_03-03"
+        history_dsname = "pool1/sw338/a@sw338-2020-01-02_03-11"
         history_internal_str = " "
         history_internal_name = "destroy"
-        history_dsid = 0xc7
-        history_txg = 0x5f8
-        history_time = 0x6ad99904
-        time = 0x6ad99904 0x9d0a925 
-        eid = 0xbd
+        history_dsid = 0x70
+        history_txg = 0x21f
+        history_time = 0x6ad99ae4
+        time = 0x6ad99ae4 0x8009236 
+        eid = 0x59c
 
-Oct 21 2026 22:03:00.164669733 sysevent.fs.zfs.history_event
+Oct 21 2026 22:11:00.134255158 sysevent.fs.zfs.history_event
         version = 0x0
         class = "sysevent.fs.zfs.history_event"
         pool = "pool1"
@@ -109,16 +109,16 @@ Oct 21 2026 22:03:00.164669733 sysevent.fs.zfs.history_event
         pool_state = 0x0
         pool_context = 0x0
         history_hostname = "truenas"
-        history_dsname = "pool1/sw338/a@sw338-2020-01-01_03-03"
+        history_dsname = "pool1/sw338/a@sw338-2020-01-01_03-11"
         history_internal_str = " "
         history_internal_name = "destroy"
-        history_dsid = 0xba
-        history_txg = 0x5f8
-        history_time = 0x6ad99904
-        time = 0x6ad99904 0x9d0a925 
-        eid = 0xbe
+        history_dsid = 0x1ae
+        history_txg = 0x21f
+        history_time = 0x6ad99ae4
+        time = 0x6ad99ae4 0x8009236 
+        eid = 0x59d
 
-Oct 21 2026 22:03:00.196669825 sysevent.fs.zfs.history_event
+Oct 21 2026 22:11:00.162255162 sysevent.fs.zfs.history_event
         version = 0x0
         class = "sysevent.fs.zfs.history_event"
         pool = "pool1"
@@ -126,16 +126,16 @@ Oct 21 2026 22:03:00.196669825 sysevent.fs.zfs.history_event
         pool_state = 0x0
         pool_context = 0x0
         history_hostname = "truenas"
-        history_dsname = "pool1/sw338/b@sw338-2020-01-02_03-03"
+        history_dsname = "pool1/sw338/b@sw338-2020-01-02_03-11"
         history_internal_str = " "
         history_internal_name = "destroy"
-        history_dsid = 0xc5
-        history_txg = 0x5f9
-        history_time = 0x6ad99904
-        time = 0x6ad99904 0xbb8f181 
-        eid = 0xbf
+        history_dsid = 0x6e
+        history_txg = 0x220
+        history_time = 0x6ad99ae4
+        time = 0x6ad99ae4 0x9abd13a 
+        eid = 0x59e
 
-Oct 21 2026 22:03:00.196669825 sysevent.fs.zfs.history_event
+Oct 21 2026 22:11:00.162255162 sysevent.fs.zfs.history_event
         version = 0x0
         class = "sysevent.fs.zfs.history_event"
         pool = "pool1"
@@ -143,12 +143,12 @@ Oct 21 2026 22:03:00.196669825 sysevent.fs.zfs.history_event
         pool_state = 0x0
         pool_context = 0x0
         history_hostname = "truenas"
-        history_dsname = "pool1/sw338/b@sw338-2020-01-01_03-03"
+        history_dsname = "pool1/sw338/b@sw338-2020-01-01_03-11"
         history_internal_str = " "
         history_internal_name = "destroy"
-        history_dsid = 0xb8
-        history_txg = 0x5f9
-        history_time = 0x6ad99904
-        time = 0x6ad99904 0xbb8f181 
-        eid = 0xc0
+        history_dsid = 0x1ac
+        history_txg = 0x220
+        history_time = 0x6ad99ae4
+        time = 0x6ad99ae4 0x9abd13a 
+        eid = 0x59f
 
