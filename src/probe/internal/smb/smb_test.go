@@ -38,6 +38,10 @@ var twoSessions = map[string][]Session{
 		{SessionID: "213266286", Username: "smbtest239", Machine: "::1", Addresses: []string{"ipv6:::1:55464"}},
 		{SessionID: "3248037226", Username: "smbtest239", Machine: "127.0.0.1", Addresses: []string{"ipv4:127.0.0.1:52578"}},
 	},
+	"j-two-sessions-27.json": {
+		{SessionID: "1686087905", Username: "smbtest239", Machine: "127.0.0.1", Addresses: []string{"ipv4:127.0.0.1:56932"}},
+		{SessionID: "4199526018", Username: "smbtest239", Machine: "::1", Addresses: []string{"ipv6:::1:58586"}},
+	},
 }
 
 func TestParse_Capture_ServiceStopped(t *testing.T) {

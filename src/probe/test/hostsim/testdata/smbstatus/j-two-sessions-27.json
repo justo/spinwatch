@@ -1,0 +1,187 @@
+{
+  "timestamp": "2026-10-21T22:10:19.155375-0700",
+  "version": "4.24.4-truenas",
+  "smb_conf": "/etc/smb4.conf",
+  "sessions": {
+    "1686087905": {
+      "session_id": "1686087905",
+      "server_id": {
+        "pid": "8119",
+        "task_id": "0",
+        "vnn": "4294967295",
+        "unique_id": "15292993934452323955"
+      },
+      "uid": 3001,
+      "gid": 3001,
+      "username": "smbtest239",
+      "groupname": "smbtest239",
+      "creation_time": "2026-10-21T22:10:11.510969+17:00",
+      "expiration_time": "30828-09-13T19:48:05.477581+17:00",
+      "auth_time": "2026-10-21T22:10:11.512732+17:00",
+      "remote_machine": "127.0.0.1",
+      "hostname": "ipv4:127.0.0.1:56932",
+      "session_dialect": "SMB3_11",
+      "client_guid": "4c0c849a-112d-423e-9245-cf74371f2a6b",
+      "encryption": {
+        "cipher": "-",
+        "degree": "none"
+      },
+      "signing": {
+        "cipher": "AES-128-GMAC",
+        "degree": "partial"
+      },
+      "channels": {
+        "0": {
+          "channel_id": "0",
+          "creation_time": "2026-10-21T22:10:11.510969+17:00",
+          "local_address": "ipv4:127.0.0.1:445",
+          "remote_address": "ipv4:127.0.0.1:56932",
+          "transport": "tcp"
+        }
+      }
+    },
+    "4199526018": {
+      "session_id": "4199526018",
+      "server_id": {
+        "pid": "8120",
+        "task_id": "0",
+        "vnn": "4294967295",
+        "unique_id": "1191967170200962826"
+      },
+      "uid": 3001,
+      "gid": 3001,
+      "username": "smbtest239",
+      "groupname": "smbtest239",
+      "creation_time": "2026-10-21T22:10:11.510686+17:00",
+      "expiration_time": "30828-09-13T19:48:05.477581+17:00",
+      "auth_time": "2026-10-21T22:10:11.512698+17:00",
+      "remote_machine": "::1",
+      "hostname": "ipv6:::1:58586",
+      "session_dialect": "SMB2_10",
+      "client_guid": "88cb7958-fa78-4516-aff8-dbaa69afdc75",
+      "encryption": {
+        "cipher": "-",
+        "degree": "none"
+      },
+      "signing": {
+        "cipher": "HMAC-SHA256",
+        "degree": "partial"
+      },
+      "channels": {
+        "0": {
+          "channel_id": "0",
+          "creation_time": "2026-10-21T22:10:11.510686+17:00",
+          "local_address": "ipv6:::1:445",
+          "remote_address": "ipv6:::1:58586",
+          "transport": "tcp"
+        }
+      }
+    }
+  },
+  "tcons": {
+    "230766764": {
+      "service": "foobar",
+      "server_id": {
+        "pid": "8120",
+        "task_id": "0",
+        "vnn": "4294967295",
+        "unique_id": "1191967170200962826"
+      },
+      "tcon_id": "230766764",
+      "session_id": "4199526018",
+      "machine": "::1",
+      "connected_at": "2026-10-21T22:10:11.519217+17:00",
+      "encryption": {
+        "cipher": "-",
+        "degree": "none"
+      },
+      "signing": {
+        "cipher": "-",
+        "degree": "none"
+      },
+      "num_channels": 1
+    },
+    "1870464722": {
+      "service": "foobar",
+      "server_id": {
+        "pid": "8119",
+        "task_id": "0",
+        "vnn": "4294967295",
+        "unique_id": "15292993934452323955"
+      },
+      "tcon_id": "1870464722",
+      "session_id": "1686087905",
+      "machine": "127.0.0.1",
+      "connected_at": "2026-10-21T22:10:11.519188+17:00",
+      "encryption": {
+        "cipher": "-",
+        "degree": "none"
+      },
+      "signing": {
+        "cipher": "-",
+        "degree": "none"
+      },
+      "num_channels": 1
+    }
+  },
+  "open_files": {
+    "/mnt/pool1/foobar/held239.txt": {
+      "service_path": "/mnt/pool1/foobar",
+      "filename": "held239.txt",
+      "fileid": {
+        "devid": 55,
+        "inode": 3,
+        "extid": 0
+      },
+      "num_pending_deletes": 0,
+      "opens": {
+        "8119/2380405988": {
+          "server_id": {
+            "pid": "8119",
+            "task_id": "0",
+            "vnn": "4294967295",
+            "unique_id": "15292993934452323955"
+          },
+          "uid": 3001,
+          "share_file_id": "2380405988",
+          "sharemode": {
+            "hex": "0x00000003",
+            "READ": true,
+            "WRITE": true,
+            "DELETE": false,
+            "text": "RW"
+          },
+          "access_mask": {
+            "hex": "0x00000001",
+            "READ_DATA": true,
+            "WRITE_DATA": false,
+            "APPEND_DATA": false,
+            "READ_EA": false,
+            "WRITE_EA": false,
+            "EXECUTE": false,
+            "READ_ATTRIBUTES": false,
+            "WRITE_ATTRIBUTES": false,
+            "DELETE_CHILD": false,
+            "DELETE": false,
+            "READ_CONTROL": false,
+            "WRITE_DAC": false,
+            "WRITE_OWNER": false,
+            "SYNCHRONIZE": false,
+            "ACCESS_SYSTEM_SECURITY": false,
+            "text": "R"
+          },
+          "caching": {
+            "READ": false,
+            "WRITE": false,
+            "HANDLE": false,
+            "hex": "0x00000000",
+            "text": ""
+          },
+          "oplock": {},
+          "lease": {},
+          "opened_at": "2026-10-21T22:10:11.652652+17:00"
+        }
+      }
+    }
+  }
+}
