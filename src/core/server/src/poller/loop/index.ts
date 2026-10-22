@@ -48,14 +48,17 @@ import { getAlert } from '../../db/queries/alerts';
 import { readConfig, type Config } from './config';
 import { CompatTracker } from './compat';
 import { PlatformCredentialSync } from './platform';
+import { createPoolStateWatch } from './poolStateWatch';
 import {
 	fetchFileAttributions,
 	fetchZfsAttributions,
+	fetchSnapshotAttributions,
 	fetchTxgAttributions,
 	fetchJournalAttributions,
 	type SourceContext,
 } from './attribution-sources';
 import { classifyPlatter, fetchWakeDiskIo, kernelName, type WakeDiskIo } from './disk-io';
+import { attachSmbSample, sampleSmbSessions } from './smb-sessions';
 import {
 	defaultLogger,
 	errString,
@@ -132,6 +135,14 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	// of its devices' state until the app is restarted — the supported recovery
 	// for pool changes (#80/#81).
 	const abandonedPools = new Set<string>();
+
+	const watchPoolState = createPoolStateWatch(() => {
+		try {
+			runAlertRules(db, { stream, log });
+		} catch (e) {
+			log.warn('alert rule pass failed', { err: errString(e) });
+		}
+	});
 
 	// Coverage session for this poll-loop lifetime. Opened once the probe is
 	// reachable and we begin observing; the heartbeat keeps last_seen_at fresh so
@@ -400,6 +411,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				pools.map(p => p.name),
 				cfg.pollIntervalSeconds,
 			);
+			// After maintenance: pool_health's advice reads the open resilver span.
+			watchPoolState(pools);
 		} catch (e) {
 			if (!ac.signal.aborted && !poolsFetchWarned) {
 				poolsFetchWarned = true;
@@ -628,6 +641,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	// that peer's event (see followedWake): one spin-up, one cause.
 	const handleWakes = async (members: WakeMember[], drives: Drive[], now: Date, cfg: Config) => {
 		const at = unixSeconds(now);
+		// Started first and never awaited here: the sample may only enrich a wake.
+		const smb = sampleSmbSessions({ probe, signal: ac.signal, log });
 
 		// Once for the tick: diskstats has no notion of a pool, so every group
 		// reads the same answer.
@@ -681,6 +696,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				log.warn('insertWake failed', { devices: group.map(m => m.device), err: errString(e) });
 				continue;
 			}
+			void attachSmbSample(db, wakeEventId, smb, log);
 
 			// `platter: idle` recurring on a 5-minute cadence is #229's signature.
 			log.info('drive woke', {
@@ -729,7 +745,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			log,
 			health: attributionHealth,
 		};
-		const [fileAttrs, zfsAttrs, txgAttrs, journalAttrs] = await Promise.all([
+		const [fileAttrs, zfsAttrs, txgAttrs, journalAttrs, snapshotAttrs] = await Promise.all([
 			cfg.fatraceEnabled
 				? fetchFileAttributions(ctx, watchPaths, {
 						highThresholdSeconds: cfg.attributionHighThresholdSeconds,
@@ -739,8 +755,9 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			fetchZfsAttributions(ctx),
 			fetchTxgAttributions(ctx),
 			fetchJournalAttributions(ctx),
+			fetchSnapshotAttributions(ctx),
 		]);
-		return selectPrimary([...fileAttrs, ...zfsAttrs, ...txgAttrs, ...journalAttrs], { wakeAt: now });
+		return selectPrimary([...fileAttrs, ...zfsAttrs, ...txgAttrs, ...journalAttrs, ...snapshotAttrs], { wakeAt: now });
 	};
 
 	const labelledMembers = (group: WakeMember[]) => {

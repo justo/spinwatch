@@ -357,6 +357,65 @@ paths:
                   - $ref: "#/components/schemas/UnmetDependencies"
                   - $ref: "#/components/schemas/DiscoveryPending"
 
+  /zfs/snapshots:
+    get:
+      operationId: queryZFSSnapshots
+      summary: Query snapshot creations and destructions around a wake time
+      description: |
+        Snapshot create/destroy runs the zevent follower read from history_event
+        (#338), collapsed per pool and operation: a recursive snapshot or a
+        retention prune posts one event per dataset. Batches overlapping
+        ±window_seconds of woken_at are returned, newest first.
+      parameters:
+        - name: woken_at
+          in: query
+          required: true
+          description: Unix timestamp (seconds) of the wake to query around.
+          schema:
+            type: integer
+            format: int64
+          example: 1714900000
+        - name: window_seconds
+          in: query
+          required: false
+          description: Half-width of the query window in seconds (default 30, max 300).
+          schema:
+            type: integer
+            default: 30
+            minimum: 1
+            maximum: 300
+        - name: pool
+          in: query
+          required: false
+          description: Restrict to one pool. Omit to return batches for all pools.
+          schema:
+            type: string
+          example: tank
+      responses:
+        "200":
+          description: Array of snapshot batches (may be empty)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ZFSSnapshotBatch"
+        "400":
+          description: Missing or invalid query parameters
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: "invalid woken_at"
+        "503":
+          description: Diagnostic mode or discovery pending, as for /zfs/activity.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/UnmetDependencies"
+                  - $ref: "#/components/schemas/DiscoveryPending"
+
   /diskstats/query:
     get:
       operationId: queryDiskStats
@@ -519,8 +578,10 @@ paths:
         tick. A client that touched a file and disconnected before the sample does
         not appear, so treat it as best-effort enrichment rather than attribution.
 
-        An absent smbstatus, or a Samba that is not running, degrades to an empty
-        array rather than an error.
+        A stopped SMB service answers an empty array: smbstatus still prints its
+        envelope, with no sessions. A sample that fails (no smbstatus on the host,
+        a timeout, output that is not JSON) is a 503, so an empty array always
+        means nobody was connected.
       responses:
         "200":
           description: Array of SMB sessions (may be empty)
@@ -533,7 +594,7 @@ paths:
               example:
                 - session_id: "3819052890"
                   username: guest
-                  machine: listening-post
+                  machine: 192.0.2.11
                   addresses: ["ipv4:192.0.2.11:49702"]
         "401":
           description: Missing or invalid API key
@@ -541,6 +602,18 @@ paths:
             text/plain:
               schema:
                 type: string
+        "503":
+          description: |
+            The sample failed, and the body's `error` says why. Never means "nobody
+            connected". Also returned when the probe is in diagnostic mode.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: "smbstatus: host binary not found"
 
   /journal/query:
     get:
@@ -706,14 +779,15 @@ paths:
               example:
                 ok: false
                 checks:
-                  - name: zfs
-                    required: ">=2.3.0"
-                    found: "2.2.2"
+                  - name: zpool
+                    required: present
+                    found: ""
                     status: fail
                     detail: >-
-                      the host has zfs 2.2.2 but the probe needs >= 2.3.0 —
-                      dataset discovery uses `zfs mount -j`, whose JSON output
-                      landed in OpenZFS 2.3.0. Upgrade the host's zfs
+                      the host does not provide zpool — pool health and
+                      scrub/resilver/trim state come from `zpool status`.
+                      Install it on the host (the probe image deliberately does
+                      not bundle it)
                   - name: journalctl
                     required: present
                     found: ""
@@ -970,6 +1044,36 @@ components:
           description: Lifetime count of events evicted by buffer overflow.
           example: 0
 
+    ZFSSnapshotBatch:
+      type: object
+      required: [pool, op, dataset, names, count, start, end]
+      properties:
+        pool:
+          type: string
+          example: tank
+        op:
+          type: string
+          enum: [create, destroy]
+        dataset:
+          type: string
+          description: The deepest dataset holding every snapshot in the batch.
+          example: tank/media
+        names:
+          type: array
+          items:
+            type: string
+          description: Distinct snapshot names (after the @), at most 8.
+          example: ["auto-2026-05-03_12-00"]
+        count:
+          type: integer
+          description: Snapshots in the batch, including any beyond `names`.
+          example: 3
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
     ZFSActivity:
       type: object
       required:
@@ -1098,9 +1202,8 @@ components:
     SMBSession:
       type: object
       description: |
-        One SMB session, flattened from smbstatus' nested output. Both `machine`
-        and `addresses` are carried because either can be absent or useless: the
-        client address lives on the session's channels, not on the session itself.
+        One SMB session, flattened from smbstatus' nested output. The address with
+        its port lives on the session's channels, not on the session itself.
       properties:
         session_id:
           type: string
@@ -1112,8 +1215,10 @@ components:
           example: guest
         machine:
           type: string
-          description: Client machine name, falling back to the session hostname.
-          example: listening-post
+          description: |
+            Samba's remote_machine, falling back to the session hostname. A client on
+            port 445 sends no NetBIOS name, so this is its bare IP (captured, #239).
+          example: 192.0.2.11
         addresses:
           type: array
           description: |
@@ -1314,15 +1419,15 @@ components:
         name:
           type: string
           description: Dependency identifier.
-          example: zfs
+          example: zpool
         required:
           type: string
           description: What the probe needs.
-          example: ">=2.3.0"
+          example: present
         found:
           type: string
           description: What the host has. Empty means not found.
-          example: "2.2.2"
+          example: "2.3.9"
         status:
           type: string
           enum: [ok, warn, fail]
@@ -1334,9 +1439,9 @@ components:
           type: string
           description: Operator-facing message, including the remediation.
           example: >-
-            the host has zfs 2.2.2 but the probe needs >= 2.3.0 — dataset
-            discovery uses `zfs mount -j`, whose JSON output landed in OpenZFS
-            2.3.0. Upgrade the host's zfs
+            the host does not provide zpool — pool health and
+            scrub/resilver/trim state come from `zpool status`. Install it on
+            the host (the probe image deliberately does not bundle it)
 
     Diagnostics:
       type: object

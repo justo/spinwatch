@@ -274,6 +274,18 @@ export type ZfsActivity = {
 	at: string; // RFC3339
 };
 
+// One run of snapshot creations or destructions on a pool (#338), collapsed by
+// the probe: a recursive snapshot or a retention prune posts one zevent per dataset.
+export type ZfsSnapshotBatch = {
+	pool: string;
+	op: 'create' | 'destroy';
+	dataset: string; // deepest dataset holding every snapshot in the batch
+	names: string[]; // distinct snapshot names (after the @), capped
+	count: number;
+	start: string; // RFC3339
+	end: string; // RFC3339
+};
+
 // TxgSample is one committed ZFS transaction group that flushed dirty (pending-
 // write) data — evidence that a write flush, not an external poll, woke a drive.
 export type TxgSample = {
@@ -292,6 +304,15 @@ export type DiskStatsWindow = {
 	from: string; // RFC3339
 	to: string; // RFC3339
 	delta: DiskStatsDelta;
+};
+
+// One SMB session from the probe's `smbstatus -j` sample (#239). `machine` is
+// remote_machine, the bare IP for a client on port 445; addresses carry the port.
+export type SmbSession = {
+	session_id: string;
+	username?: string;
+	machine?: string;
+	addresses?: string[];
 };
 
 export type DiskStatsDelta = {
@@ -458,6 +479,25 @@ export class ProbeClient {
 		return this.getList<TxgSample>('/zfs/txgs', params, signal);
 	}
 
+	// A probe that predates the route answers 404, which reads as no snapshots.
+	async zfsSnapshots(
+		wokenAtUnix: number,
+		windowSeconds: number,
+		pool: string,
+		signal?: AbortSignal,
+	): Promise<ZfsSnapshotBatch[]> {
+		const params = new URLSearchParams();
+		params.set('woken_at', String(wokenAtUnix));
+		params.set('window_seconds', String(windowSeconds));
+		params.set('pool', pool);
+		try {
+			return await this.getList<ZfsSnapshotBatch>('/zfs/snapshots', params, signal);
+		} catch (e) {
+			if (e instanceof ProbeHttpError && e.status === 404) return [];
+			throw e;
+		}
+	}
+
 	// Host-wide, not pool-scoped. A device omitted from the answer had no pair of
 	// samples bracketing the window — distinct from one that did no I/O.
 	async diskStats(wokenAtUnix: number, windowSeconds: number, signal?: AbortSignal): Promise<DiskStatsWindow[]> {
@@ -465,6 +505,12 @@ export class ProbeClient {
 		params.set('woken_at', String(wokenAtUnix));
 		params.set('window_seconds', String(windowSeconds));
 		return this.getList<DiskStatsWindow>('/diskstats/query', params, signal);
+	}
+
+	// Unwindowed: who is connected at the moment of the call. A 503 is a failed
+	// sample, distinct from an empty list.
+	async smbSessions(signal?: AbortSignal): Promise<SmbSession[]> {
+		return this.getList<SmbSession>('/smb/sessions', undefined, signal);
 	}
 
 	// journalEntries asks the probe for host-daemon journal lines in the wake

@@ -52,12 +52,12 @@ The probe continuously captures all file read and write events on watched paths 
 
 Watch paths are derived automatically — not user-configurable:
 1. middlewared's `disk.query` (with `extra.pools`) maps each disk to its ZFS pool name.
-2. `zfs mount -j` returns every mounted dataset; those on a discovered pool are kept.
+2. The host's mount table (`/proc/1/mountinfo`, the table `zfs mount` lists) gives every mounted dataset; those on a discovered pool are kept. Of two datasets mounted at one path only the one on top counts, and snapshot automounts are skipped.
 3. The probe watches all discovered mount points with fanotify.
 
 Pool membership is re-read on an interval (60 s, `UNVALIDATED(#284)`), so a disk that joins or leaves a pool while the app runs is picked up without a restart. `disk.query`'s pool extra walks every pool's topology, so its result is cached for the interval rather than read per poll tick. A failed refresh — middlewared restarts on every system update — keeps the last good layout and marks it `stale` on `/info`; it never empties discovery. (`blkid`, the previous source, raw-probes every block device and so could only run once at startup; it is dormant and goes in #241.)
 
-Dataset mounts are re-derived on demand instead: the probe watches the ZFS lines of `/proc/self/mountinfo` and re-runs `zfs mount -j` when they change, so a dataset mounted or unmounted while the app runs moves its fanotify mark without a restart. Detection is usually immediate (the kernel reports the change) and guaranteed within 30 s; a mount of any other filesystem — a container overlay, an NFS client — is ignored entirely. The cost of a late mark is bounded: accesses to a dataset in the gap go unattributed, so a wake in that window is recorded without attributions, which is already the fallback everywhere else.
+Dataset mounts are re-derived on demand instead: the probe watches the ZFS lines of the host's `/proc/1/mountinfo` and re-reads them when they change, so a dataset mounted or unmounted while the app runs moves its fanotify mark without a restart. Detection is usually immediate (the kernel reports the change) and guaranteed within 30 s; a mount of any other filesystem — a container overlay, an NFS client — is ignored entirely. The cost of a late mark is bounded: accesses to a dataset in the gap go unattributed, so a wake in that window is recorded without attributions, which is already the fallback everywhere else.
 
 ### Wake attribution
 
@@ -176,6 +176,21 @@ Query committed ZFS transaction groups that flushed dirty (pending-write) data a
 ]
 ```
 
+### `GET /zfs/snapshots`
+
+Query snapshot creations and destructions around a wake (#338), read by the zevent follower from `history_event` (`history_internal_name` `snapshot` / `destroy` with an `@` in `history_dsname`). A recursive snapshot or a retention prune posts one event per dataset, so the probe collapses a run on one pool into a batch: same operation, each event within 10s of the run. `dataset` is the deepest dataset holding every snapshot in it; `names` are the distinct snapshot names, capped at 8, while `count` counts them all. Batches overlapping the window are returned, newest first.
+
+**Query params:** `woken_at` (unix timestamp, required) · `window_seconds` (default 30, capped at 300) · `pool` (optional; omit for all pools)
+
+```json
+[
+  { "pool": "tank", "op": "create", "dataset": "tank/media", "names": ["auto-2026-05-03_12-00"], "count": 3,
+    "start": "2026-05-03T12:00:00Z", "end": "2026-05-03T12:00:00Z" }
+]
+```
+
+`op` values: `create`, `destroy`.
+
 ### `GET /journal/query`
 
 Query host-daemon activity from the systemd journal around a wake — `smartd`, `middlewared`, `zettarepl`, `zed`, `smbd`, `zfs`/`zpool` — a wake source with no userspace file op. The probe's own PID is excluded. Queried on demand (not buffered); an unavailable journal degrades to an empty result. The probe reads the host journal by running the host's `journalctl` via `nsenter` into PID 1's mount namespace (the image itself has no systemd).
@@ -238,7 +253,7 @@ Authenticated. The full startup preflight report, plus the platform transport's 
 
 ```json
 { "ok": false, "checks": [
-  { "name": "zfs", "required": ">=2.3.0", "found": "2.2.2", "status": "fail", "detail": "the host has zfs 2.2.2 but the probe needs >= 2.3.0 — dataset discovery uses `zfs mount -j`, whose JSON output landed in OpenZFS 2.3.0. Upgrade the host's zfs" },
+  { "name": "zpool", "required": "present", "found": "", "status": "fail", "detail": "the host does not provide zpool — pool health and scrub/resilver/trim state come from `zpool status`. Install it on the host (the probe image deliberately does not bundle it)" },
   { "name": "journalctl", "required": "present", "found": "", "status": "warn", "detail": "the host does not provide journalctl — host-daemon wake attribution reads the journal. Install it on the host" }
 ], "platform": {
   "state": "unauthenticated", "uri": "wss://host.docker.internal/api/current", "username": "spinwatch",
@@ -284,12 +299,11 @@ Support is never established by reading a release string. Capability is detected
 
 ### Minimum supported host versions
 
-Since the probe runs the **host's** `zfs`, `zpool`, `blkid`, `hdparm`, `journalctl` and `openSeaChest_PowerControl` rather than bundling its own, the host's install is part of the probe's contract. Checked once at startup.
+Since the probe runs the **host's** `zpool`, `blkid`, `hdparm`, `journalctl` and `openSeaChest_PowerControl` rather than bundling its own, the host's install is part of the probe's contract. Checked once at startup.
 
 | Dependency | Source | Minimum | Unmet | Why |
 |---|---|---|---|---|
-| `zfs` | host | **2.3.0** | fail | Dataset discovery uses `zfs mount -j`; JSON output landed in OpenZFS 2.3.0 |
-| `zpool` | host | **2.3.0** | fail | Pool health and scrub/resilver/trim state come from `zpool status` |
+| `zpool` | host | present | fail | Pool health and scrub/resilver/trim state come from `zpool status` |
 | `blkid` | host | present | warn | Dormant — pool membership now comes from `disk.query` (#231); removed in #241 |
 | `journalctl` | host | present | warn | Loses host-daemon wake attribution only |
 | `hdparm` | host | present | warn | Loses manual force-sleep only |
@@ -297,9 +311,7 @@ Since the probe runs the **host's** `zfs`, `zpool`, `blkid`, `hdparm`, `journalc
 | `fanotify` | host kernel | supported | fail | No fanotify means no wake events at all |
 | DEVICES entries | config | exist | warn | Affects only the drives named in `DEVICES` |
 
-An **old but working** host is the case these floors exist for: below OpenZFS 2.3.0 `zfs mount -j` does not fail, it returns nothing — which without a version check is indistinguishable from a NAS with no pools imported.
-
-A version banner that cannot be parsed is graded `warn`, never `fail`. Refusing to boot because a vendor reworded a version string would be a worse failure than running against an untested version.
+There is no version floor. OpenZFS ≥ 2.3.0 was required while dataset discovery ran `zfs mount -j`, which below it returns nothing instead of failing; discovery reads the mount table directly since #234, so no tool left has a silent-when-old failure. The version a tool reports is still shown, as `found`.
 
 **What is deliberately not checked.** Preflight covers what the *host* supplies and we do not control. The container's capabilities (`CAP_SYS_ADMIN`, `CAP_SYS_RAWIO`) and its `/dev` + `/mnt` bind mounts are ours — `infra/docker-compose.yml` sets them — so verifying them at runtime would only re-read our own deploy manifest, and an operator who edits it has opted out. Nor is this a blind spot: without `CAP_SYS_ADMIN`, `nsenter` cannot enter PID 1's mount namespace and every host tool above fails with a message naming `pid: host` — the fault is diagnosed through the thing that actually breaks. The bundled `smartctl` is likewise ours, pinned in the Dockerfile, so it is not version-checked either.
 
@@ -317,6 +329,7 @@ Base path `/api/`. Exposed on host port (default 7070).
 | GET | `/api/events` | Wake events, most recent first, primary attribution inlined |
 | GET | `/api/events/:id` | Single wake event |
 | GET | `/api/events/:id/attributions` | All attributions for a wake |
+| GET | `/api/events/:id/smb` | SMB clients Samba held when the wake was detected — point-in-time enrichment, `sampled: false` when no sample was taken (#239) |
 | GET | `/api/stats` | Tier counts, wake counts, top waker (7d) |
 | GET | `/api/daemon` | Poll-loop liveness (reads `daemon_status`) |
 | GET | `/api/compat` | Probe host-compatibility verdict + full check list (`ok: null` = no verdict yet) |

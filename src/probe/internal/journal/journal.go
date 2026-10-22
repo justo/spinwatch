@@ -27,7 +27,9 @@ import (
 // the #51 provenance stages rank this evidence against fanotify and txg signals
 // rather than trusting it blindly. (trim is intentionally absent: ZFS TRIM is an
 // SSD operation and is never issued against the rotational drives we watch.)
-// cron/midclt is the 25.04+ SMART-test shape (#228); `\b` excludes "Micron".
+// On 25.04+ a SMART test is cron's `cronjob.run` line (`\bcron`; `\b` excludes
+// "Micron") and middlewared's sudo record, admitted by its unit or by the
+// `midclt` it names (#228).
 //
 // UNVALIDATED(#278): the rest of the list is the daemon names we expected
 // TrueNAS to run, never checked against a journal spanning a real wake. Too
@@ -45,12 +47,7 @@ type Entry struct {
 
 // rawRecord is the subset of journalctl's `--output json` fields we read. Every
 // value journald emits is a string (or, for MESSAGE, occasionally a byte array),
-// so timestamps and PIDs are parsed from text.
-//
-// UNVALIDATED(#278): field names and the microsecond __REALTIME_TIMESTAMP are
-// from systemd docs, not from a captured window. Unknown keys decode to zero
-// values and the record is then filtered out — a quiet window and a
-// misunderstood format are indistinguishable.
+// so timestamps and PIDs are parsed from text. Pinned by testdata/journalctl/.
 type rawRecord struct {
 	Realtime string          `json:"__REALTIME_TIMESTAMP"` // microseconds since epoch
 	Unit     string          `json:"_SYSTEMD_UNIT"`

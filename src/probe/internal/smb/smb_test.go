@@ -1,77 +1,75 @@
 package smb
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+)
 
-// Shaped from truenas/samba TS-25.10.5 source3/utils/status_json.c, not from a
-// live capture — see the Key files row. Sessions and channels are objects keyed
-// by id, which is the structural claim these tests exist to pin.
-const sample = `{
-  "timestamp": "2026-09-18T05:00:00.000000+0000",
-  "version": "4.21.4",
-  "smb_conf": "/etc/smb4.conf",
-  "sessions": {
-    "3819052890": {
-      "session_id": "3819052890",
-      "uid": 3000,
-      "gid": 3000,
-      "username": "guest",
-      "groupname": "users",
-      "remote_machine": "listening-post",
-      "hostname": "ipv4:192.0.2.11:49702",
-      "session_dialect": "SMB3_11",
-      "channels": {
-        "0": { "channel_id": "0", "creation_time": "...", "remote_address": "ipv4:192.0.2.11:49702" }
-      }
-    },
-    "1174405120": {
-      "session_id": "1174405120",
-      "uid": 3001,
-      "gid": 3000,
-      "username": "backup",
-      "groupname": "users",
-      "remote_machine": "vault",
-      "hostname": "ipv4:192.0.2.12:50311",
-      "channels": {
-        "0": { "channel_id": "0", "remote_address": "ipv4:192.0.2.12:50311" },
-        "1": { "channel_id": "1", "remote_address": "ipv4:192.0.2.12:50312" }
-      }
-    }
-  },
-  "tcons": { "1234": { "machine": "listening-post", "connected_at": "..." } },
-  "open_files": {}
-}`
-
-func TestParse_FlattensSessionsKeyedByID(t *testing.T) {
-	got, err := parse([]byte(sample))
+func fixture(t *testing.T, name string) []byte {
+	t.Helper()
+	body, err := os.ReadFile(filepath.Join("..", "..", "test", "hostsim", "testdata", "smbstatus", name))
 	if err != nil {
-		t.Fatalf("parse: %v", err)
+		t.Fatalf("read fixture: %v", err)
 	}
-	if len(got) != 2 {
-		t.Fatalf("got %d sessions, want 2: %+v", len(got), got)
-	}
+	return body
+}
 
-	// Sorted by session id, so "1174405120" precedes "3819052890".
-	if got[0].SessionID != "1174405120" || got[1].SessionID != "3819052890" {
-		t.Fatalf("sessions not sorted by id: %+v", got)
+func TestParse_Capture_TwoSessions(t *testing.T) {
+	for _, name := range []string{"j-two-sessions-25.10.json", "j-two-sessions-27.json"} {
+		t.Run(name, func(t *testing.T) {
+			got, err := parse(fixture(t, name))
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			want := twoSessions[name]
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("got  %+v\nwant %+v", got, want)
+			}
+		})
 	}
-	if got[1].Username != "guest" || got[1].Machine != "listening-post" {
-		t.Errorf("unexpected identity fields: %+v", got[1])
+}
+
+// remote_machine is the client's IP, not a NetBIOS name, for a client on port
+// 445; the port lives only on hostname and the channel's remote_address.
+var twoSessions = map[string][]Session{
+	"j-two-sessions-25.10.json": {
+		{SessionID: "213266286", Username: "smbtest239", Machine: "::1", Addresses: []string{"ipv6:::1:55464"}},
+		{SessionID: "3248037226", Username: "smbtest239", Machine: "127.0.0.1", Addresses: []string{"ipv4:127.0.0.1:52578"}},
+	},
+	"j-two-sessions-27.json": {
+		{SessionID: "1686087905", Username: "smbtest239", Machine: "127.0.0.1", Addresses: []string{"ipv4:127.0.0.1:56932"}},
+		{SessionID: "4199526018", Username: "smbtest239", Machine: "::1", Addresses: []string{"ipv6:::1:58586"}},
+	},
+}
+
+func TestParse_Capture_ServiceStopped(t *testing.T) {
+	// A stopped cifs service still answers valid JSON with exit 0, and the
+	// "locking.tdb not initialised" notice goes to stderr, which is not parsed.
+	for _, name := range []string{"j-service-stopped-25.10.json", "j-service-stopped-27.json"} {
+		t.Run(name, func(t *testing.T) {
+			got, err := parse(fixture(t, name))
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			if len(got) != 0 {
+				t.Fatalf("got %+v, want no sessions", got)
+			}
+		})
 	}
 }
 
 func TestParse_CollectsEveryChannelAddress(t *testing.T) {
-	got, err := parse([]byte(sample))
+	// Multichannel is off on the rig, so this one shape stays a literal.
+	line := `{"sessions":{"9":{"session_id":"9","channels":{"0":{"remote_address":"ipv4:192.0.2.12:50312"},"1":{"remote_address":"ipv4:192.0.2.12:50311"},"2":{"remote_address":"ipv4:192.0.2.12:50311"}}}}}`
+	got, err := parse([]byte(line))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	// The address lives on the channel, not on the session — a multichannel
-	// client has one session and several endpoints (#183).
-	multi := got[0]
-	if len(multi.Addresses) != 2 {
-		t.Fatalf("got %d addresses, want 2: %+v", len(multi.Addresses), multi)
-	}
-	if multi.Addresses[0] != "ipv4:192.0.2.12:50311" {
-		t.Errorf("addresses not sorted: %+v", multi.Addresses)
+	want := []string{"ipv4:192.0.2.12:50311", "ipv4:192.0.2.12:50312"}
+	if len(got) != 1 || !reflect.DeepEqual(got[0].Addresses, want) {
+		t.Fatalf("got %+v, want addresses %v", got, want)
 	}
 }
 
@@ -87,8 +85,7 @@ func TestParse_MachineFallsBackToHostname(t *testing.T) {
 }
 
 func TestParse_SessionIDFallsBackToMapKey(t *testing.T) {
-	line := `{"sessions":{"777":{"username":"guest"}}}`
-	got, err := parse([]byte(line))
+	got, err := parse([]byte(`{"sessions":{"777":{"username":"guest"}}}`))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
@@ -97,16 +94,19 @@ func TestParse_SessionIDFallsBackToMapKey(t *testing.T) {
 	}
 }
 
-func TestParse_NoSessionsIsNotAnError(t *testing.T) {
-	// Samba running with nobody connected, and Samba not running at all.
-	for _, input := range []string{`{"sessions":{},"tcons":{},"open_files":{}}`, ``} {
-		got, err := parse([]byte(input))
-		if err != nil {
-			t.Fatalf("parse(%q): %v", input, err)
+func TestParse_EmptyOutputIsAnError(t *testing.T) {
+	for _, input := range []string{"", "\n"} {
+		if _, err := parse([]byte(input)); err == nil {
+			t.Fatalf("parse(%q): expected an error", input)
 		}
-		if len(got) != 0 {
-			t.Errorf("parse(%q) = %+v, want none", input, got)
-		}
+	}
+}
+
+func TestParse_MissingSessionsSectionIsAnError(t *testing.T) {
+	// The envelope `smbstatus -j -S` printed on the 25.10 rig: tcons only.
+	line := `{"timestamp": "2026-10-21T21:54:25.268541-0700", "version": "4.22.10-truenas", "smb_conf": "/etc/smb4.conf", "tcons": {}}`
+	if _, err := parse([]byte(line)); err == nil {
+		t.Fatal("expected an error when the sessions key is absent")
 	}
 }
 

@@ -1,43 +1,38 @@
 package placement
 
 import (
-	"encoding/json"
-	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/justo/spinwatch/src/probe/internal/mounttable"
 )
 
-// mountTableFromCapture builds the probe's mountpoint → dataset table out of
-// the same `zfs mount -j` output DiscoverDatasets parses, so these facts are
-// derived from a real mount table rather than a hand-written one.
+// mountTableFromCapture is the host's mount table as DiscoverDatasets reads
+// it, so these facts come from a real table rather than a hand-written one.
 func mountTableFromCapture(t *testing.T) map[string]string {
+	return mountTableFromRelease(t, "25.10.7")
+}
+
+func mountTableFromRelease(t *testing.T, release string) map[string]string {
 	t.Helper()
-	body, err := os.ReadFile(filepath.Join("..", "..", "test", "hostsim", "testdata", "zfs", "mount-j.json"))
+	mounts, err := mounttable.Read(filepath.Join("..", "..", "test", "hostsim", "testdata", "mountinfo", release+".txt"))
 	if err != nil {
 		t.Fatalf("read fixture: %v", err)
 	}
-	var mounted struct {
-		Datasets map[string]struct {
-			Filesystem string `json:"filesystem"`
-			Mountpoint string `json:"mountpoint"`
-		} `json:"datasets"`
-	}
-	if err := json.Unmarshal(body, &mounted); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	table := make(map[string]string, len(mounted.Datasets))
-	for _, dataset := range mounted.Datasets {
-		table[dataset.Mountpoint] = dataset.Filesystem
-	}
-	return table
+	return mounttable.Visible(mounts, "zfs")
 }
 
 // Both canonical mountpoints were cited from middleware source and never
 // observed (#281). A miss produces no fact and no log line, so the app's
 // highest-value advisory would simply never appear.
 func TestCanonicalMountFacts_Captured(t *testing.T) {
-	facts := canonicalMountFacts(mountTableFromCapture(t))
+	for _, release := range []string{"25.10.7", "27.0.0-RC.1"} {
+		t.Run(release, func(t *testing.T) { assertCanonicalFacts(t, canonicalMountFacts(mountTableFromRelease(t, release))) })
+	}
+}
 
+func assertCanonicalFacts(t *testing.T, facts []Fact) {
+	t.Helper()
 	want := []Fact{
 		{Kind: SystemDataset, Pool: "pool1", Dataset: "pool1/.system", Path: "/var/db/system", Source: SourceMountTable},
 		{Kind: AppData, Pool: "pool1", Dataset: "pool1/ix-apps", Path: "/mnt/.ix-apps", Source: SourceMountTable},

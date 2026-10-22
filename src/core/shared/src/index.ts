@@ -6,3 +6,4 @@ export * from './container';
 export * from './vdev';
 export * from './poolAccess';
 export * from './inspection';
+export * from './smb';

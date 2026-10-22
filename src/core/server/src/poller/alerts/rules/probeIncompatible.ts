@@ -15,10 +15,8 @@ type CompatCheck = {
 // missing or too-old host binary, a denied capability, an unmounted path (#33).
 //
 // This is the diagnosis probe_unreachable cannot make. Since #147 the probe runs
-// the *host's* zfs/zpool/blkid/hdparm/journalctl, so the host's install is part
-// of the contract, and the worst case is silent: an OpenZFS older than 2.3.0
-// makes `zfs mount -j` return nothing rather than fail, which looks exactly like
-// a NAS with no pools imported.
+// the *host's* zpool/blkid/hdparm/journalctl, so the host's install is part of
+// the contract, and a probe in diagnostic mode records nothing while looking up.
 //
 // Severity follows the probe's own grading. A `fail` means a core dependency is
 // gone and the probe is in diagnostic mode — it is up, but recording nothing.

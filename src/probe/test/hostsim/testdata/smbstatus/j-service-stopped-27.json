@@ -1,0 +1,7 @@
+{
+  "timestamp": "2026-10-21T22:10:05.606117-0700",
+  "version": "4.24.4-truenas",
+  "smb_conf": "/etc/smb4.conf",
+  "sessions": {},
+  "tcons": {}
+}

@@ -50,7 +50,6 @@ var (
 	timeoutSmartctl   = 10 * time.Second
 	timeoutHdparm     = 10 * time.Second
 	timeoutBlkid      = 60 * time.Second
-	timeoutZfsMount   = 15 * time.Second
 	timeoutZpool      = 15 * time.Second
 	timeoutJournalctl = 20 * time.Second
 	timeoutSmbstatus  = 10 * time.Second

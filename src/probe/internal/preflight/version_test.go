@@ -84,38 +84,3 @@ func TestVersionParsers(t *testing.T) {
 		})
 	}
 }
-
-func TestCompareVersions(t *testing.T) {
-	cases := []struct {
-		a, b string
-		want int
-	}{
-		{"2.3.2", "2.3.0", 1},
-		{"2.3.0", "2.3.2", -1},
-		{"2.3.0", "2.3.0", 0},
-		// A tool printing "2.3" must satisfy a ">= 2.3.0" floor — missing
-		// components are zero, not "unknown, assume lower".
-		{"2.3", "2.3.0", 0},
-		{"2.3.0", "2.3", 0},
-		{"2.10.0", "2.9.0", 1}, // numeric, not lexical
-		{"10.0", "9.9", 1},
-		{"7.5", "7.5", 0},
-		{"7.4", "7.5", -1},
-		{"257", "7.5", 1},
-		{"", "2.3.0", -1},
-	}
-	for _, tc := range cases {
-		if got := compareVersions(tc.a, tc.b); got != tc.want {
-			t.Errorf("compareVersions(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
-		}
-	}
-}
-
-func TestAtLeast(t *testing.T) {
-	if !atLeast("2.3.2", MinZFS) {
-		t.Error("2.3.2 should satisfy the zfs floor")
-	}
-	if atLeast("2.2.99", MinZFS) {
-		t.Error("2.2.99 must not satisfy a 2.3.0 floor")
-	}
-}

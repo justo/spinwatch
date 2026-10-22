@@ -24,15 +24,16 @@ import (
 // Versions the stub host reports. Zero values mean "the host does not provide
 // this binary", which the fake nsenter reports exactly as the real one does.
 type Versions struct {
-	ZFS          string // reported by both `zfs version` and `zpool version`
+	ZFS          string // the OpenZFS release `zpool version` reports
 	Blkid        string
 	Hdparm       string
 	Journalctl   string
 	OpenSeaChest string
+	Smbstatus    string
 	Smartctl     string // bundled, so not behind nsenter
 }
 
-// Default is a healthy, current host: everything present and above the floors.
+// Default is a healthy, current host with every tool present.
 func Default() Versions {
 	return Versions{
 		ZFS:          "2.3.2",
@@ -40,6 +41,7 @@ func Default() Versions {
 		Hdparm:       "9.65",
 		Journalctl:   "257",
 		OpenSeaChest: "4.10.0",
+		Smbstatus:    "4.22.10-truenas",
 		Smartctl:     "7.5",
 	}
 }
@@ -123,8 +125,7 @@ func Install(t *testing.T, opts Options) *Host {
 	// An empty version means the host lacks the tool, so the stub simply isn't
 	// written and the fake nsenter 127s on it.
 	if versions.ZFS != "" {
-		writeScript(t, filepath.Join(hostDir, "zfs"), zfsScript(host.ArgvLog, versions.ZFS))
-		writeScript(t, filepath.Join(hostDir, "zpool"), zfsScript(host.ArgvLog, versions.ZFS))
+		writeScript(t, filepath.Join(hostDir, "zpool"), zpoolScript(host.ArgvLog, versions.ZFS))
 	}
 	if versions.Blkid != "" {
 		writeScript(t, filepath.Join(hostDir, "blkid"), blkidScript(host.ArgvLog, versions.Blkid))
@@ -138,6 +139,10 @@ func Install(t *testing.T, opts Options) *Host {
 	if versions.OpenSeaChest != "" {
 		writeScript(t, filepath.Join(hostDir, "openSeaChest_PowerControl"),
 			openSeaChestScript(t, host.ArgvLog, versions.OpenSeaChest))
+	}
+
+	if versions.Smbstatus != "" {
+		writeScript(t, filepath.Join(hostDir, "smbstatus"), smbstatusScript(t, host.ArgvLog, versions.Smbstatus))
 	}
 
 	// smartctl is bundled in the real image, so it goes straight on PATH rather
@@ -219,22 +224,19 @@ func nsenterFixture(t *testing.T, name string) string {
 // result, not a deployment fault, and must not be reclassified as one.
 const KnownPool = "tank"
 
-// zfsScript stubs both zfs and zpool: `version` prints the two-line banner,
-// `mount -j` prints an empty dataset table, `status` answers only for
-// KnownPool, and anything else exits non-zero on the target's own terms.
+// zpoolScript stubs zpool: `version` prints the two-line banner, `status`
+// answers only for KnownPool, and anything else exits non-zero on the target's
+// own terms.
 //
 // The status output carries a full config block so the integration path
 // exercises the real vdev parser (#209) rather than just the `state:` line.
-func zfsScript(argvLog, version string) string {
+func zpoolScript(argvLog, version string) string {
 	return fmt.Sprintf(`#!/bin/sh
 echo "$(basename "$0") $*" >> %q
 case "$1" in
   version)
     echo "zfs-%s-1"
     echo "zfs-kmod-%s-1"
-    ;;
-  mount)
-    echo '{"output_version":{"command":"zfs mount","vers_major":0,"vers_minor":1},"datasets":{}}'
     ;;
   status)
     # `+"`zpool status -LP -t <pool>`"+` — the pool is the last argument, read
@@ -314,6 +316,25 @@ func openSeaChestScript(t *testing.T, argvLog, version string) string {
 echo "openSeaChest_PowerControl $*" >> %q
 case "$1" in
   --version) echo "openSeaChest_PowerControl Version: %s" ;;
+  *) cat %q ;;
+esac
+`, argvLog, version, fixture)
+}
+
+// Replays the 25.10 rig capture (testdata/smbstatus, #239): two sessions.
+func smbstatusScript(t *testing.T, argvLog, version string) string {
+	t.Helper()
+	fixture, err := filepath.Abs(filepath.Join("testdata", "smbstatus", "j-two-sessions-25.10.json"))
+	if err != nil {
+		t.Fatalf("resolving smbstatus fixture: %v", err)
+	}
+	if _, err := os.Stat(fixture); err != nil {
+		t.Fatalf("smbstatus fixture missing: %v", err)
+	}
+	return fmt.Sprintf(`#!/bin/sh
+echo "smbstatus $*" >> %q
+case "$1" in
+  --version) echo "Version %s" ;;
   *) cat %q ;;
 esac
 `, argvLog, version, fixture)
