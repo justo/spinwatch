@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/drives"
+	"github.com/justo/spinwatch/src/probe/internal/platform"
 	"github.com/justo/spinwatch/src/probe/internal/zfs"
 )
 
@@ -21,6 +22,8 @@ type Drive struct {
 	Model  string `json:"model"`
 	Serial string `json:"serial"`
 	State  string `json:"state"`
+	// Transport gates the state: a scsi drive is UNSUPPORTED and sent nothing (#356).
+	Transport drives.Transport `json:"transport"`
 	// TrueNAS' configured HDD Standby, verbatim from disk.query (#291).
 	HDDStandby string `json:"hdd_standby,omitempty"`
 	// EPC is nil until a background read has completed for this drive (#238):
@@ -65,6 +68,10 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 	if s.hddStandbyFn != nil {
 		standby = s.hddStandbyFn()
 	}
+	var identity map[string]platform.DiskIdentity
+	if s.identityFn != nil {
+		identity = s.identityFn()
+	}
 
 	readings := make([]*Drive, len(devices))
 	var pending sync.WaitGroup
@@ -72,26 +79,17 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 		pending.Add(1)
 		go func() {
 			defer pending.Done()
-			state, err := s.stateFn(device)
-			if err != nil {
-				s.log.Warn("state query failed", "device", device, "err", err)
+			drive, ok := s.readDrive(device)
+			if !ok {
 				return
 			}
-			info, err := s.inventoryFn(device)
-			if err != nil {
-				s.log.Warn("inventory query failed", "device", device, "err", err)
-				return
-			}
-			drive := &Drive{
-				Device: device,
-				Pool:   pools[device],
-				Model:  info.Model,
-				Serial: info.Serial,
-				State:  state,
-			}
+			drive.Pool = pools[device]
 			drive.HDDStandby = standby[device]
-			if timers, ok := s.epcCache.TimersFor(device, info.Serial, state, maxAge, s.epcTimersFn); ok {
-				drive.EPC = &timers
+			fallBackToPlatformIdentity(drive, identity)
+			if drive.Transport != drives.TransportSCSI {
+				if timers, ok := s.epcCache.TimersFor(device, drive.Serial, drive.State, maxAge, s.epcTimersFn); ok {
+					drive.EPC = &timers
+				}
 			}
 			readings[i] = drive
 		}()
@@ -105,6 +103,44 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, driveList)
+}
+
+// readDrive asks smartctl only for a drive whose transport it can speak to: a
+// scsi drive is UNSUPPORTED without a command being sent (#355, #356).
+func (s *Server) readDrive(device string) (*Drive, bool) {
+	transport := s.transportFn(device)
+	if transport == drives.TransportSCSI {
+		return &Drive{Device: device, State: drives.Unsupported, Transport: transport}, true
+	}
+	state, err := s.stateFn(device)
+	if err != nil {
+		s.log.Warn("state query failed", "device", device, "err", err)
+		return nil, false
+	}
+	info, err := s.inventoryFn(device)
+	if err != nil {
+		s.log.Warn("inventory query failed", "device", device, "err", err)
+		return nil, false
+	}
+	return &Drive{Device: device, Model: info.Model, Serial: info.Serial, State: state, Transport: transport}, true
+}
+
+// fallBackToPlatformIdentity fills whichever of model and serial smartctl left
+// empty — a sleeping drive answers no identity, a scsi one is never asked.
+func fallBackToPlatformIdentity(drive *Drive, identity map[string]platform.DiskIdentity) {
+	known, found := identity[drive.Device]
+	if !found {
+		known, found = identity["/dev/"+drives.KernelName(drive.Device)]
+	}
+	if !found {
+		return
+	}
+	if drive.Model == "" {
+		drive.Model = known.Model
+	}
+	if drive.Serial == "" {
+		drive.Serial = known.Serial
+	}
 }
 
 // handlePools reads health on demand — one `zpool status` per pool per request
@@ -141,7 +177,7 @@ func (s *Server) handlePools(w http.ResponseWriter, r *http.Request) {
 
 // handleSleep forces a drive into standby. Returns 204 on success, 400 for a
 // missing device parameter, 404 when the device is not one this probe manages,
-// and 500 when hdparm exits non-zero.
+// 409 when its transport is not ata, and 500 when hdparm exits non-zero.
 func (s *Server) handleSleep(w http.ResponseWriter, r *http.Request) {
 	device := r.URL.Query().Get("device")
 	if device == "" {
@@ -154,6 +190,11 @@ func (s *Server) handleSleep(w http.ResponseWriter, r *http.Request) {
 		// Not in the allowlist, or not a rotational pool device. Either way
 		// 404, which leaks nothing about which.
 		http.Error(w, "device not managed by this probe", http.StatusNotFound)
+		return
+	}
+	// hdparm -y is an ATA command; nothing else is known to be safe to send it.
+	if transport := s.transportFn(device); transport != drives.TransportATA {
+		http.Error(w, "standby is only sent to ata drives; "+device+" is "+string(transport), http.StatusConflict)
 		return
 	}
 

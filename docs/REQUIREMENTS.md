@@ -97,10 +97,11 @@ CHECK POWER MODE, which smartctl itself reports as SLEEP), and `UNSUPPORTED`.
 
 `transport` is `ata`, `scsi`, `nvme` or `unknown`, read from sysfs without sending
 the drive any command (#356): `ata` when `/sys/block/<dev>/device/vendor` is `ATA`
-or `vpd_pg89` exists, `nvme` for NVMe, `scsi` otherwise. Only `ata` drives have
-their power state read; a `scsi` drive (SAS, a RAID logical disk) reports
-`UNSUPPORTED` and is sent nothing — no smartctl, no openSeaChest — until real SAS
-support can be validated (#355). `model` and `serial` fall back to middleware's
+or `vpd_pg89` exists, `nvme` for NVMe, `scsi` for any other vendor, `unknown` when
+sysfs has no entry or no vendor. A `scsi` drive (SAS, a RAID logical disk) reports
+`UNSUPPORTED` and is sent nothing — no smartctl, no openSeaChest, no hdparm — until
+real SAS support can be validated (#355); every other transport is read as before.
+`POST /sleep` answers 409 for anything but `ata`. `model` and `serial` fall back to middleware's
 `disk.query` when smartctl gives none.
 
 `epc` is the drive's real Extended Power Conditions configuration, read via

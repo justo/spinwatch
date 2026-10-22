@@ -85,6 +85,20 @@ func InstallSysBlock(t *testing.T, handles map[string]string) {
 	t.Setenv("SPINWATCH_SYS_BLOCK", root)
 }
 
+// InstallSysfsCaptures builds a fake /sys/block from the captured entries in
+// testdata/sysfs, each under the kernel name given (sda → "scsi-virtio").
+func InstallSysfsCaptures(t *testing.T, kinds map[string]string) {
+	t.Helper()
+	root := t.TempDir()
+	for name, kind := range kinds {
+		src := filepath.Join("testdata", "sysfs", kind)
+		if err := os.CopyFS(filepath.Join(root, name), os.DirFS(src)); err != nil {
+			t.Fatalf("copying sysfs capture %s for %s: %v", kind, name, err)
+		}
+	}
+	t.Setenv("SPINWATCH_SYS_BLOCK", root)
+}
+
 // Install writes the fake host into a temp dir and prepends it to PATH for the
 // duration of the test. PATH is restored by t.Setenv.
 func Install(t *testing.T, opts Options) *Host {

@@ -795,9 +795,12 @@ components:
             How the drive is attached, read from sysfs without sending it any
             command (#356). `ata` when `/sys/block/<dev>/device/vendor` is `ATA`
             or `vpd_pg89` exists (a SATA drive, directly or behind a SAS HBA's
-            translation layer); `nvme` for NVMe; `scsi` for anything else (SAS,
-            or a RAID controller's logical disk); `unknown` when sysfs could
-            not be read. Only `ata` drives have their power state read.
+            translation layer); `nvme` for NVMe; `scsi` for any other vendor
+            (SAS, or a RAID controller's logical disk); `unknown` when sysfs has
+            no entry or no vendor for the device. Only a `scsi` drive goes
+            unread: `unknown` and `nvme` are read as `ata` always has been, so
+            classification never stops monitoring a drive without positive
+            evidence. `POST /sleep` refuses (409) anything but `ata`.
           example: ata
         state:
           type: string

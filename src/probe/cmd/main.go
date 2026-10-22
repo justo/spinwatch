@@ -164,6 +164,8 @@ func main() {
 		EPCTimers:  drives.ReadEPCTimers,
 		Pools:      discovered.Pools,
 		HDDStandby: discovered.HDDStandby,
+		Identity:   discovered.Identity,
+		Transport:  drives.Classify,
 		PoolNames:  poolNames,
 		PoolStatus: func(pool string) (zfs.PoolStatus, error) {
 			status, err := zpoolStatus.PoolStatus(pool)

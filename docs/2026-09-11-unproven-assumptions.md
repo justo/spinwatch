@@ -198,6 +198,14 @@ for ring overflow. Start/finish for all three, `pool` and `resilver_type` were c
 the rig 2026-10-18; the abort/pause classes and the overflow line are still unseen. Wrong in the silent direction: the follower records nothing
 and the `zpool status` poller quietly remains the only source.
 
+### 12. Transport classification behind an HBA — #355
+
+`drives.Classify` (#356) calls a drive `ata` when sysfs shows vendor `ATA` or a
+`vpd_pg89` page, both seen on libata (`testdata/sysfs/ata-ahci`). A SATA drive
+behind a SAS HBA's firmware SATL (mpt3sas) is unseen: if it shows neither, it
+reads `UNSUPPORTED` and its power state is never read again. Loud, not silent —
+the drive says so on the dashboard — but it is every drive on such an array.
+
 ## What this does not cover
 
 - **#247**: CI builds the images and never boots one, so nothing here is even

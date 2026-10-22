@@ -17,6 +17,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/drives"
 	"github.com/justo/spinwatch/src/probe/internal/events"
 	"github.com/justo/spinwatch/src/probe/internal/journal"
+	"github.com/justo/spinwatch/src/probe/internal/platform"
 	"github.com/justo/spinwatch/src/probe/internal/preflight"
 	"github.com/justo/spinwatch/src/probe/internal/server"
 	"github.com/justo/spinwatch/src/probe/internal/txg"
@@ -33,6 +34,16 @@ import (
 // to it. Everything is torn down when the test ends.
 func serveProbe(t *testing.T, report preflight.Report, allowlist []string) *http.Client {
 	t.Helper()
+	return serveProbeWith(t, report, func(cfg *server.Config) { cfg.Allowlist = allowlist })
+}
+
+func serveProbeWith(t *testing.T, report preflight.Report, configure func(*server.Config)) *http.Client {
+	t.Helper()
+	// Transport is read from sysfs; without a fixture tree the runner's own
+	// /sys/block would decide whether /dev/sda is even queried.
+	if os.Getenv("SPINWATCH_SYS_BLOCK") == "" {
+		t.Setenv("SPINWATCH_SYS_BLOCK", t.TempDir())
+	}
 
 	// Socket paths are capped near 108 bytes by the kernel; t.TempDir() with a
 	// long test name can exceed that, so use a short dir of our own.
@@ -43,7 +54,7 @@ func serveProbe(t *testing.T, report preflight.Report, allowlist []string) *http
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	socketPath := filepath.Join(dir, "p.sock")
 
-	srv := server.New(server.Config{
+	cfg := server.Config{
 		Buffer:      events.NewBuffer(10),
 		WatchPaths:  func() []string { return nil },
 		MountTable:  func() map[string]string { return nil },
@@ -52,7 +63,6 @@ func serveProbe(t *testing.T, report preflight.Report, allowlist []string) *http
 		Journal: func(from, to time.Time) ([]journal.Entry, error) {
 			return journal.Query(os.Getpid(), from, to)
 		},
-		Allowlist:  allowlist,
 		State:      drives.State,
 		Inventory:  drives.Inventory,
 		Standby:    drives.Standby,
@@ -61,7 +71,9 @@ func serveProbe(t *testing.T, report preflight.Report, allowlist []string) *http
 		PoolStatus: zfs.NewStatusReader().PoolStatus,
 		APIKey:     "", // auth is covered by unit tests
 		Log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
-	})
+	}
+	configure(&cfg)
+	srv := server.New(cfg)
 	srv.SetPreflight(report)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -442,5 +454,64 @@ func TestServer_OverSocket_EPCSkippedWithoutSGHandle(t *testing.T) {
 		if strings.Contains(line, "openSeaChest_PowerControl -d") {
 			t.Errorf("openSeaChest must not run without an sg handle; got %q", line)
 		}
+	}
+}
+
+// Transport end to end, from the captured sysfs entries (#356): the virtio-scsi
+// disk is UNSUPPORTED and smartctl never sees it, the libata disk is read as
+// before, and the scsi disk's serial comes from disk.query instead.
+func TestServer_OverSocket_SCSIDriveIsNeverQueried(t *testing.T) {
+	host := hostsim.Install(t, hostsim.Options{Versions: hostsim.Default()})
+	hostsim.InstallSysfsCaptures(t, map[string]string{"sda": "scsi-virtio", "sdo": "ata-ahci"})
+	client := serveProbeWith(t, preflight.Run(deps(nil)), func(cfg *server.Config) {
+		cfg.Allowlist = []string{"/dev/sda", "/dev/sdo"}
+		cfg.Identity = func() map[string]platform.DiskIdentity {
+			return map[string]platform.DiskIdentity{"/dev/sda": {Model: "QEMU_HARDDISK", Serial: "VDEV0001"}}
+		}
+	})
+
+	var drivesResp []struct {
+		Device    string `json:"device"`
+		Serial    string `json:"serial"`
+		State     string `json:"state"`
+		Transport string `json:"transport"`
+	}
+	if code := getJSON(t, client, "/drives", &drivesResp); code != http.StatusOK {
+		t.Fatalf("/drives = %d", code)
+	}
+	if len(drivesResp) != 2 {
+		t.Fatalf("got %d drives, want 2: %+v", len(drivesResp), drivesResp)
+	}
+	scsi, ata := drivesResp[0], drivesResp[1]
+	if scsi.Device != "/dev/sda" {
+		scsi, ata = ata, scsi
+	}
+	if scsi.State != "UNSUPPORTED" || scsi.Transport != "scsi" || scsi.Serial != "VDEV0001" {
+		t.Errorf("sda = %+v, want UNSUPPORTED / scsi / disk.query serial", scsi)
+	}
+	if ata.State != "ACTIVE" || ata.Transport != "ata" || ata.Serial != "SN-FAKE" {
+		t.Errorf("sdo = %+v, want the fake smartctl's answer on an ata transport", ata)
+	}
+
+	resp, err := client.Post("http://probe/sleep?device=/dev/sda", "", nil)
+	if err != nil {
+		t.Fatalf("POST /sleep: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict {
+		t.Errorf("POST /sleep on the scsi drive = %d, want 409", resp.StatusCode)
+	}
+
+	sawATA := false
+	for _, line := range host.Argv(t) {
+		if strings.HasSuffix(line, " /dev/sda") {
+			t.Errorf("nothing may be run against the scsi drive; got %q", line)
+		}
+		if strings.HasPrefix(line, "smartctl ") && strings.HasSuffix(line, " /dev/sdo") {
+			sawATA = true
+		}
+	}
+	if !sawATA {
+		t.Errorf("smartctl never ran against the ata drive; argv = %v", host.Argv(t))
 	}
 }

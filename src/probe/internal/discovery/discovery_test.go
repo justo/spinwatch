@@ -61,6 +61,23 @@ func TestRefresh_PublishesMembership(t *testing.T) {
 	}
 }
 
+func TestRefresh_PublishesIdentity(t *testing.T) {
+	src := newTestSource(t, func(context.Context) ([]platform.Disk, error) {
+		member := disk("sda", "pool1")
+		member.Serial, member.Model = "SERIAL123", "MODEL_X"
+		return []platform.Disk{member, disk("sdb", "pool1")}, nil
+	}, nil)
+	if err := src.Refresh(context.Background()); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if got := src.Identity()["/dev/sda"]; got.Serial != "SERIAL123" || got.Model != "MODEL_X" {
+		t.Errorf("identity[/dev/sda] = %+v, want SERIAL123 / MODEL_X", got)
+	}
+	if got, found := src.Identity()["/dev/sdb"]; found {
+		t.Errorf("identity[/dev/sdb] = %+v, want absent", got)
+	}
+}
+
 // middlewared restarts on every system update. Blanking discovery for it would
 // drop every drive the app knows (#231).
 func TestRefresh_FailureKeepsLastKnownGood(t *testing.T) {

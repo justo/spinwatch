@@ -19,6 +19,28 @@ type Disk struct {
 	// The HDD Standby setting as configured in TrueNAS: "ALWAYS ON" or a
 	// minute count. Intent, not what the drive does (#291).
 	HDDStandby string `json:"hddstandby"`
+	// Middleware's own identity read, which never touches the drive. `model`
+	// arrives null for some disks; a null leaves the string empty.
+	Serial string `json:"serial"`
+	Model  string `json:"model"`
+}
+
+// DiskIdentity is what disk.query knows about a drive without asking it.
+type DiskIdentity struct {
+	Model  string
+	Serial string
+}
+
+// IdentityByDevice maps /dev/<name> → model and serial, for every disk with
+// either: the fallback for a drive smartctl cannot or may not identify (#356).
+func IdentityByDevice(disks []Disk) map[string]DiskIdentity {
+	identity := make(map[string]DiskIdentity, len(disks))
+	for _, disk := range disks {
+		if disk.DevName != "" && (disk.Serial != "" || disk.Model != "") {
+			identity["/dev/"+disk.DevName] = DiskIdentity{Model: disk.Model, Serial: disk.Serial}
+		}
+	}
+	return identity
 }
 
 // Disks returns middleware's disk table.

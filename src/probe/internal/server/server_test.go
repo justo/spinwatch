@@ -37,9 +37,10 @@ func defaultOpts() Config {
 		Inventory: func(device string) (drives.DiskInfo, error) {
 			return drives.DiskInfo{Device: device, Model: "TestModel", Serial: "SN001"}, nil
 		},
-		Standby: func(string) error { return nil },
-		Pools:   func() map[string]string { return nil },
-		Log:     discardLog,
+		Standby:   func(string) error { return nil },
+		Pools:     func() map[string]string { return nil },
+		Transport: func(string) drives.Transport { return drives.TransportATA },
+		Log:       discardLog,
 	}
 }
 
