@@ -25,11 +25,6 @@ func blkidCmd(ctx context.Context) *exec.Cmd {
 	return hostCommand(ctx, "blkid", "-o", "export")
 }
 
-func zfsMountCmd(ctx context.Context) *exec.Cmd {
-	// Adding a dataset argument turns `zfs mount` from a listing into a mount.
-	return hostCommand(ctx, "zfs", "mount", "-j")
-}
-
 func zpoolStatusCmd(ctx context.Context, pool string) *exec.Cmd {
 	// -LP resolves vdev symlinks to full device nodes (/dev/sda1) instead of
 	// the partition UUIDs TrueNAS names them by; without it a faulted member
@@ -118,13 +113,6 @@ func Blkid() ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeoutBlkid)
 	defer cancel()
 	return runHost(ctx, "blkid", blkidCmd(ctx))
-}
-
-// ZfsMount returns the live mountpoint table as JSON.
-func ZfsMount() ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeoutZfsMount)
-	defer cancel()
-	return runHost(ctx, "zfs", zfsMountCmd(ctx))
 }
 
 // ZpoolStatus returns one pool's maintenance and health state. Output is

@@ -10,45 +10,6 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/hostcmd"
 )
 
-type versionSpec struct {
-	name     string
-	floor    string
-	critical bool
-	get      func() ([]byte, error)
-	parse    func([]byte) string
-	needs    string
-}
-
-// versionCheck grades a tool that must be present *and* recent enough.
-func versionCheck(spec versionSpec) Check {
-	check := Check{Name: spec.name, Required: ">=" + spec.floor}
-	out, err := invoke(spec.get)
-	if err != nil {
-		check.Status = failOrWarn(spec.critical)
-		check.Detail = unreachableDetail(spec.name, spec.needs, err)
-		return check
-	}
-
-	check.Found = spec.parse(out)
-	if check.Found == "" {
-		// Present and running, but the banner didn't parse. Refusing to boot
-		// over a reworded version string would be worse than running against an
-		// untested version, so this is always a warn.
-		check.Status = StatusWarn
-		check.Detail = fmt.Sprintf("%s is present but its version could not be read from %q — "+
-			"assuming it is usable; %s", spec.name, firstLine(out), spec.needs)
-		return check
-	}
-	if !atLeast(check.Found, spec.floor) {
-		check.Status = failOrWarn(spec.critical)
-		check.Detail = fmt.Sprintf("the host has %s %s but the probe needs >= %s — %s. Upgrade the host's %s",
-			spec.name, check.Found, spec.floor, spec.needs, spec.name)
-		return check
-	}
-	check.Status = StatusOK
-	return check
-}
-
 type presenceSpec struct {
 	name     string
 	critical bool
@@ -200,9 +161,4 @@ func unreachableDetail(name, needs string, err error) string {
 	default:
 		return fmt.Sprintf("%s could not be run (%v) — %s", name, err, needs)
 	}
-}
-
-func firstLine(out []byte) string {
-	line, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
-	return line
 }

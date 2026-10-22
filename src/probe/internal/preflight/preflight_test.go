@@ -23,7 +23,6 @@ func failing(err error) func() ([]byte, error) {
 // one thing at a time from here, so each case's diff is the thing under test.
 func healthyDeps() Deps {
 	return Deps{
-		ZfsVersion:          banner("zfs-2.3.2-1\nzfs-kmod-2.3.2-1\n"),
 		ZpoolVersion:        banner("zfs-2.3.2-1\nzfs-kmod-2.3.2-1\n"),
 		BlkidVersion:        banner("blkid from util-linux 2.41 (libblkid 2.41.0, 01-Jan-2026)\n"),
 		HdparmVersion:       banner("hdparm v9.65\n"),
@@ -69,15 +68,10 @@ func TestRun_Grading(t *testing.T) {
 		wantMsg string
 	}{
 		{
-			name:   "missing zfs is fatal",
-			break_: func(d *Deps) { d.ZfsVersion = failing(hostcmd.ErrHostBinaryNotFound) },
-			check:  "zfs", want: StatusFail, wantOK: false,
-			wantMsg: "the host does not provide zfs",
-		},
-		{
 			name:   "missing zpool is fatal",
 			break_: func(d *Deps) { d.ZpoolVersion = failing(hostcmd.ErrHostBinaryNotFound) },
 			check:  "zpool", want: StatusFail, wantOK: false,
+			wantMsg: "the host does not provide zpool",
 		},
 		{
 			// Superseded by disk.query (#231): the probe reads nothing from
@@ -88,12 +82,10 @@ func TestRun_Grading(t *testing.T) {
 			check:  "blkid", want: StatusWarn, wantOK: true,
 		},
 		{
-			// The reason this issue exists: an old-but-working zfs returns no
-			// error at all, so only a version floor catches it.
-			name:   "zfs below the floor is fatal",
-			break_: func(d *Deps) { d.ZfsVersion = banner("zfs-2.2.2-1\nzfs-kmod-2.2.2-1\n") },
-			check:  "zfs", want: StatusFail, wantOK: false,
-			wantMsg: "needs >= 2.3.0",
+			// The 2.3.0 floor existed only for `zfs mount -j`, which #234 removed.
+			name:   "zpool below the old floor passes",
+			break_: func(d *Deps) { d.ZpoolVersion = banner("zfs-2.2.2-1\nzfs-kmod-2.2.2-1\n") },
+			check:  "zpool", want: StatusOK, wantOK: true,
 		},
 		{
 			name:   "missing journalctl only warns",
@@ -111,12 +103,9 @@ func TestRun_Grading(t *testing.T) {
 			check:  "openseachest", want: StatusWarn, wantOK: true,
 		},
 		{
-			// An unparseable banner must not be read as "old". Refusing to boot
-			// because a vendor reworded a version string is the worse failure.
-			name:   "unreadable zfs banner warns rather than failing",
-			break_: func(d *Deps) { d.ZfsVersion = banner("ZFS: the next generation\n") },
-			check:  "zfs", want: StatusWarn, wantOK: true,
-			wantMsg: "could not be read",
+			name:   "unreadable zpool banner still passes",
+			break_: func(d *Deps) { d.ZpoolVersion = banner("ZFS: the next generation\n") },
+			check:  "zpool", want: StatusOK, wantOK: true,
 		},
 		{
 			name:   "fanotify denied is fatal",
@@ -153,16 +142,16 @@ func TestRun_Grading(t *testing.T) {
 }
 
 // not-found and denied are different diagnoses with different fixes, and the
-// message must not blur them — installing zfs does not fix a missing pid:host,
+// message must not blur them — installing zpool does not fix a missing pid:host,
 // and the namespace fault is global rather than about the one binary named.
 func TestRun_NotFoundVsDenied(t *testing.T) {
 	notFound := healthyDeps()
-	notFound.ZfsVersion = failing(fmt.Errorf("%w: the host must provide %q", hostcmd.ErrHostBinaryNotFound, "zfs"))
-	nf := checkByName(t, Run(notFound), "zfs")
+	notFound.ZpoolVersion = failing(fmt.Errorf("%w: the host must provide %q", hostcmd.ErrHostBinaryNotFound, "zpool"))
+	nf := checkByName(t, Run(notFound), "zpool")
 
 	denied := healthyDeps()
-	denied.ZfsVersion = failing(fmt.Errorf("%w: permission denied", hostcmd.ErrHostNamespace))
-	dn := checkByName(t, Run(denied), "zfs")
+	denied.ZpoolVersion = failing(fmt.Errorf("%w: permission denied", hostcmd.ErrHostNamespace))
+	dn := checkByName(t, Run(denied), "zpool")
 
 	if !strings.Contains(nf.Detail, "does not provide") {
 		t.Errorf("not-found detail should say the host lacks the tool, got %q", nf.Detail)
@@ -226,11 +215,11 @@ func TestRun_ZeroDepsDoesNotPanic(t *testing.T) {
 
 func TestReport_Failures(t *testing.T) {
 	d := healthyDeps()
-	d.ZfsVersion = failing(hostcmd.ErrHostBinaryNotFound)
 	d.ZpoolVersion = failing(hostcmd.ErrHostBinaryNotFound)
+	d.FanotifySupported = func() error { return syscall.EPERM }
 
 	got := Run(d).Failures()
-	want := map[string]bool{"zfs": true, "zpool": true}
+	want := map[string]bool{"zpool": true, "fanotify": true}
 	if len(got) != len(want) {
 		t.Fatalf("Failures() = %v, want exactly %v", got, want)
 	}
