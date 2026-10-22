@@ -83,13 +83,13 @@ describe('GET /causes/:source/:name', () => {
 
 	test('a journal cause is served from its attributions, with the captured line', async () => {
 		const a = app();
-		attribution(a.db, { source: 'journal', name: 'smartd', at: T, detail: 'smartd.service · scanning' });
+		attribution(a.db, { source: 'journal', name: 'zed', at: T, detail: 'zed.service · scrub_start' });
 
-		const body = (await (await get(a, '/causes/journal/smartd')).json()) as Body;
+		const body = (await (await get(a, '/causes/journal/zed')).json()) as Body;
 		expect(body.kind).toBe('attribution');
 		expect(body.operation).toBeNull();
 		expect(body.activity.instances).toBe(1);
-		expect(body.instances[0]!.detail).toBe('smartd.service · scanning');
+		expect(body.instances[0]!.detail).toBe('zed.service · scrub_start');
 		// An attribution window is not a run: it ends at the last event seen.
 		expect(body.instances[0]!.endedAt).toBe(T + 30);
 	});

@@ -17,8 +17,7 @@ var captureDir = filepath.Join("..", "..", "test", "hostsim", "testdata", "journ
 
 // A small captured-style batch of journalctl --output json lines. Real journald
 // records carry many more fields; parse only reads the ones we model.
-const sample = `{"__REALTIME_TIMESTAMP":"1718500000000000","_PID":"811","_COMM":"smartd","_SYSTEMD_UNIT":"smartd.service","MESSAGE":"Device: /dev/sda, opened"}
-{"__REALTIME_TIMESTAMP":"1718500001000000","_PID":"902","_COMM":"middlewared","_SYSTEMD_UNIT":"middlewared.service","MESSAGE":"disk.query"}
+const sample = `{"__REALTIME_TIMESTAMP":"1718500001000000","_PID":"902","_COMM":"middlewared","_SYSTEMD_UNIT":"middlewared.service","MESSAGE":"disk.query"}
 {"__REALTIME_TIMESTAMP":"1718500002000000","_PID":"55","_COMM":"zed","SYSLOG_IDENTIFIER":"zed","MESSAGE":"eid=42 class=scrub_start pool=tank"}
 {"__REALTIME_TIMESTAMP":"1718500003000000","_PID":"123","_COMM":"sshd","_SYSTEMD_UNIT":"ssh.service","MESSAGE":"Accepted publickey for root"}
 {"__REALTIME_TIMESTAMP":"1718500004000000","_PID":"4242","_COMM":"zpool","MESSAGE":"status -t tank"}
@@ -29,11 +28,11 @@ func TestParse_FiltersToDaemonsAndExcludesSelf(t *testing.T) {
 	// though zpool matches the daemon regex.
 	got := parse([]byte(sample), 4242)
 
-	if len(got) != 3 {
-		t.Fatalf("got %d entries, want 3 (smartd, middlewared, zed): %+v", len(got), got)
+	if len(got) != 2 {
+		t.Fatalf("got %d entries, want 2 (middlewared, zed): %+v", len(got), got)
 	}
 
-	wantComm := map[string]bool{"smartd": true, "middlewared": true, "zed": true}
+	wantComm := map[string]bool{"middlewared": true, "zed": true}
 	for _, e := range got {
 		if !wantComm[e.Comm] {
 			t.Errorf("unexpected entry comm %q", e.Comm)
@@ -44,27 +43,27 @@ func TestParse_FiltersToDaemonsAndExcludesSelf(t *testing.T) {
 func TestParse_TimestampAndFields(t *testing.T) {
 	got := parse([]byte(sample), 0)
 
-	var smart *Entry
+	var mw *Entry
 	for i := range got {
-		if got[i].Comm == "smartd" {
-			smart = &got[i]
+		if got[i].Comm == "middlewared" {
+			mw = &got[i]
 		}
 	}
-	if smart == nil {
-		t.Fatal("smartd entry not found")
+	if mw == nil {
+		t.Fatal("middlewared entry not found")
 	}
-	if want := time.UnixMicro(1718500000000000); !smart.At.Equal(want) {
-		t.Errorf("At = %v, want %v", smart.At, want)
+	if want := time.UnixMicro(1718500001000000); !mw.At.Equal(want) {
+		t.Errorf("At = %v, want %v", mw.At, want)
 	}
-	if smart.Unit != "smartd.service" || smart.PID != 811 {
-		t.Errorf("unexpected smartd fields: %+v", smart)
+	if mw.Unit != "middlewared.service" || mw.PID != 902 {
+		t.Errorf("unexpected middlewared fields: %+v", mw)
 	}
 }
 
 func TestParse_SelfExclusionByPID(t *testing.T) {
 	// With no self PID, the probe's own zpool line is kept.
-	if got := parse([]byte(sample), 0); len(got) != 4 {
-		t.Fatalf("got %d, want 4 when nothing is self-excluded", len(got))
+	if got := parse([]byte(sample), 0); len(got) != 3 {
+		t.Fatalf("got %d, want 3 when nothing is self-excluded", len(got))
 	}
 }
 
@@ -77,7 +76,6 @@ func TestParse_CommFallsBackToSyslogIdentifier(t *testing.T) {
 }
 
 func TestParse_CapturedSmartTestCron(t *testing.T) {
-	// On 25.04+ a SMART test is a cron job, so there is no smartd line (#228).
 	data, err := os.ReadFile(filepath.Join(captureDir, "smart-test-cron.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -111,7 +109,7 @@ func TestParse_MicronIsNotCron(t *testing.T) {
 
 func TestParse_BinaryMessageDecodesEmpty(t *testing.T) {
 	// journald stores non-UTF8 MESSAGE as an array of byte values.
-	line := `{"__REALTIME_TIMESTAMP":"1718500002000000","_COMM":"smartd","MESSAGE":[104,105]}`
+	line := `{"__REALTIME_TIMESTAMP":"1718500002000000","_COMM":"zed","MESSAGE":[104,105]}`
 	got := parse([]byte(line), 0)
 	if len(got) != 1 {
 		t.Fatalf("got %d, want 1", len(got))
