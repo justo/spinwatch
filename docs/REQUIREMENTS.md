@@ -87,11 +87,21 @@ All discovered drives with current power state and identity.
 
 ```json
 [
-  { "device": "/dev/sda", "pool": "tank", "model": "WDC WD40EFRX-68N32N0", "serial": "WD-ABC123", "state": "STANDBY" }
+  { "device": "/dev/sda", "pool": "tank", "model": "WDC WD40EFRX-68N32N0", "serial": "WD-ABC123", "state": "STANDBY", "transport": "ata" }
 ]
 ```
 
-`state` values: `ACTIVE`, `IDLE`, `IDLE_A`, `IDLE_B`, `IDLE_C`, `STANDBY`, `STANDBY_Y`, `SLEEP`.
+`state` values: `ACTIVE`, `IDLE`, `IDLE_A`, `IDLE_B`, `IDLE_C`, `STANDBY`, `STANDBY_Y`, `SLEEP`,
+`UNREADABLE` (present, power state could not be determined — including a failed
+CHECK POWER MODE, which smartctl itself reports as SLEEP), and `UNSUPPORTED`.
+
+`transport` is `ata`, `scsi`, `nvme` or `unknown`, read from sysfs without sending
+the drive any command (#356): `ata` when `/sys/block/<dev>/device/vendor` is `ATA`
+or `vpd_pg89` exists, `nvme` for NVMe, `scsi` otherwise. Only `ata` drives have
+their power state read; a `scsi` drive (SAS, a RAID logical disk) reports
+`UNSUPPORTED` and is sent nothing — no smartctl, no openSeaChest — until real SAS
+support can be validated (#355). `model` and `serial` fall back to middleware's
+`disk.query` when smartctl gives none.
 
 `epc` is the drive's real Extended Power Conditions configuration, read via
 openSeaChest (#238) and present only once a read has succeeded:

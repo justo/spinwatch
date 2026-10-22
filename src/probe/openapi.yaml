@@ -60,6 +60,13 @@ paths:
                   model: Seagate ST4000VN008
                   serial: ZA1XXXXX
                   state: STANDBY
+                  transport: ata
+                - device: /dev/sdc
+                  pool: tank
+                  model: SEAGATE ST4000NM0023
+                  serial: SERIAL123
+                  state: UNSUPPORTED
+                  transport: scsi
         "503":
           description: |
             The probe is in diagnostic mode (a failed host check, or no pool
@@ -770,15 +777,37 @@ components:
           example: tank
         model:
           type: string
-          description: Drive model string from smartctl.
+          description: >-
+            Drive model from smartctl, or from middleware's `disk.query` when
+            smartctl gives none (a sleeping drive, a non-ATA drive). Empty when
+            neither knows.
           example: WDC WD40EFRX-68N32N0
         serial:
           type: string
-          description: Drive serial number from smartctl.
+          description: >-
+            Drive serial, sourced like `model`. `disk.query` reads it from VPD,
+            which never wakes a drive.
           example: WD-ABC123
+        transport:
+          type: string
+          enum: [ata, scsi, nvme, unknown]
+          description: >-
+            How the drive is attached, read from sysfs without sending it any
+            command (#356). `ata` when `/sys/block/<dev>/device/vendor` is `ATA`
+            or `vpd_pg89` exists (a SATA drive, directly or behind a SAS HBA's
+            translation layer); `nvme` for NVMe; `scsi` for anything else (SAS,
+            or a RAID controller's logical disk); `unknown` when sysfs could
+            not be read. Only `ata` drives have their power state read.
+          example: ata
         state:
           type: string
-          description: Current power state reported by smartctl.
+          description: >-
+            Current power state. For an `ata` drive, what smartctl reports
+            (`ACTIVE`, `IDLE`, `IDLE_A`..`IDLE_C`, `STANDBY`, `STANDBY_Y`,
+            `SLEEP`), or `UNREADABLE` when it could not be determined — a failed
+            CHECK POWER MODE is `UNREADABLE`, never `SLEEP`. `UNSUPPORTED` for a
+            `scsi` drive: its power state is not read at all until #355 can be
+            validated, so no claim is made about it either way.
           example: ACTIVE
         epc:
           type: object
