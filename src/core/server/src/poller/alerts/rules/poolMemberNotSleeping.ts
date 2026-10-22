@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { monitoredPools } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
+import { unsupportedDiskIds } from '../unsupported';
 import { sleepCount, standbyLost } from './driveNeverSleeps';
 import { coveredSeconds } from './poolStoppedSleeping';
 import { probeIsRecording } from './probeUnreachable';
@@ -16,12 +17,13 @@ export const MIN_OBSERVED_SECONDS = 12 * 3600;
 export const MIN_PEER_NAPS = 2;
 const MIN_COVERAGE_SHARE = 0.5;
 
-type Member = { diskId: number; name: string; joinedAt: number };
+type Member = { diskId: number; name: string; joinedAt: number; unsupported: boolean };
 
 // Why the rule did or did not raise for one member, checked in the rule's order.
 export type PeerOutcome =
 	| 'raises'
 	| 'not_recording'
+	| 'unsupported'
 	| 'too_soon'
 	| 'under_observed'
 	| 'slept'
@@ -56,10 +58,11 @@ export function observePeers(ctx: AlertContext, all = false): PeerObservation[] 
     `)
 		.all() as { disk_id: number; name: string; pool: string; joined_at: number }[];
 
+	const unsupported = unsupportedDiskIds(ctx.db);
 	const byPool = new Map<string, Member[]>();
 	for (const r of rows) {
 		if (!monitored.has(r.pool)) continue;
-		const m = { diskId: r.disk_id, name: r.name, joinedAt: r.joined_at };
+		const m = { diskId: r.disk_id, name: r.name, joinedAt: r.joined_at, unsupported: unsupported.has(r.disk_id) };
 		const list = byPool.get(r.pool);
 		if (list) list.push(m);
 		else byPool.set(r.pool, [m]);
@@ -85,12 +88,13 @@ function observeMember(
 	let peers: PeerObservation['peers'] | null = null;
 	const countPeers = () => {
 		peers ??= members
-			.filter(p => p.diskId !== m.diskId)
+			.filter(p => p.diskId !== m.diskId && !p.unsupported)
 			.map(p => ({ diskId: p.diskId, name: p.name, naps: sleepCount(ctx.db, p.diskId, from, ctx.now) }));
 		return peers;
 	};
 	const outcome = ((): PeerOutcome => {
 		if (!recording) return 'not_recording';
+		if (m.unsupported) return 'unsupported';
 		if (ctx.now - from < MIN_OBSERVED_SECONDS) return 'too_soon';
 		if (coveredSeconds(ctx.db, from, ctx.now) < MIN_COVERAGE_SHARE * (ctx.now - from)) return 'under_observed';
 		// Not awake is not asleep: a drive read only as unreadable was never observed either way.

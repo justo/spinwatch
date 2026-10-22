@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { monitoredPools } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
+import { unsupportedDiskIds } from '../unsupported';
 import { probeIsRecording } from './probeUnreachable';
 
 // The outcome-based replacement for the retired wake-count rule (#131): alert
@@ -30,6 +31,7 @@ export type PoolSleepObservation = {
 	pool: string;
 	current: number | null; // pool share, the minimum over members; null = a member lacks history
 	baseline: number | null;
+	unsupported: number; // members whose power state is never read (#356); any voids both shares
 	raises: boolean;
 };
 
@@ -62,13 +64,17 @@ export function observePoolSleep(ctx: AlertContext, all = false): PoolSleepObser
 		)
 		.all() as { pool: string; disk_ids: string }[];
 
+	const unsupportedIds = unsupportedDiskIds(ctx.db);
 	const pools: PoolSleepObservation[] = [];
 	for (const p of rows) {
 		if (!monitored.has(p.pool)) continue;
 		const diskIds = p.disk_ids.split(',').map(Number);
+		// The pool sleeps only while every member does, so a member never read leaves
+		// that unknowable; the ATA members alone would report a pool asleep that is not.
+		const unsupported = diskIds.filter(id => unsupportedIds.has(id)).length;
 		// A member predating observation would skew the min, so one null voids the pool.
-		const current = minShare(ctx, diskIds, currentFrom, ctx.now, currentCovered);
-		const baseline = minShare(ctx, diskIds, baselineFrom, currentFrom, baselineCovered);
+		const current = unsupported > 0 ? null : minShare(ctx, diskIds, currentFrom, ctx.now, currentCovered);
+		const baseline = unsupported > 0 ? null : minShare(ctx, diskIds, baselineFrom, currentFrom, baselineCovered);
 		const raises =
 			recording &&
 			covered &&
@@ -76,7 +82,7 @@ export function observePoolSleep(ctx: AlertContext, all = false): PoolSleepObser
 			baseline !== null &&
 			baseline >= MIN_BASELINE_SHARE &&
 			current <= MAX_CURRENT_SHARE;
-		pools.push({ pool: p.pool, current, baseline, raises });
+		pools.push({ pool: p.pool, current, baseline, unsupported, raises });
 	}
 	return { recording, currentCovered, baselineCovered, covered, pools };
 }
