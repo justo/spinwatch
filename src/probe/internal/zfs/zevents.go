@@ -168,6 +168,8 @@ type ZeventSensor struct {
 	log      *slog.Logger
 	lastEID  uint64
 	lastAt   time.Time
+
+	onStateChange func(pool string)
 }
 
 func NewZeventSensor(store *ActivityStore, poolsFn func() []string, log *slog.Logger) *ZeventSensor {
@@ -220,6 +222,9 @@ func (s *ZeventSensor) record(event Zevent) {
 	s.lastEID = event.EID
 	if event.At.After(s.lastAt) {
 		s.lastAt = event.At
+	}
+	if event.Class == stateChangeClass && s.onStateChange != nil {
+		s.onStateChange(event.Pool)
 	}
 
 	kind, ok := zeventKind(event)

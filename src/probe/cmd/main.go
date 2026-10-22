@@ -90,10 +90,14 @@ func main() {
 	// command preflight just proved unavailable, so they would spin uselessly
 	// and flood the log with the failure already reported once, clearly.
 	if report.OK {
+		zevents := zfs.NewZeventSensor(zfsStore, poolNames, log)
+		kicker := zfs.NewStatusKicker(zpoolStatus, poolNames, log)
+		zevents.OnStateChange(kicker.Kick)
 		startSensors(ctx, log,
 			runner,
 			zfs.NewSensor(zfsStore, zpoolStatus, poolNames, log),
-			zfs.NewZeventSensor(zfsStore, poolNames, log),
+			zevents,
+			kicker,
 			txg.NewSensor(txgStore, poolNames, log),
 		)
 	}
