@@ -106,16 +106,18 @@ func (s *Server) handleJournal(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, found)
 }
 
-// handleSMB reports the SMB sessions Samba currently holds. Point-in-time and
-// unwindowed, unlike the other sensors: smbstatus has no history, so this
-// answers "who is connected now", sampled when a wake is detected (#239).
+// handleSMB reports who is connected now, unwindowed: smbstatus keeps no history (#239).
+// A failed sample is a 503, never []: a stopped Samba already answers with no sessions.
 func (s *Server) handleSMB(w http.ResponseWriter, r *http.Request) {
 	found := []smb.Session{}
 	if s.smbFn != nil {
 		sessions, err := s.smbFn()
 		if err != nil {
 			s.log.Warn("smbstatus query failed", "err", err)
-		} else if sessions != nil {
+			writeError(w, http.StatusServiceUnavailable, "smbstatus: "+err.Error())
+			return
+		}
+		if sessions != nil {
 			found = sessions
 		}
 	}

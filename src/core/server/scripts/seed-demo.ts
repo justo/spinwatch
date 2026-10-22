@@ -9,6 +9,7 @@
 // refuses to touch the production default path.
 import { existsSync, rmSync } from 'node:fs';
 import { openDb, registerDisk, insertState, insertWake, raiseAlert, flushIoSessions } from '../src/db/index';
+import { insertWakeSmbSample } from '../src/db/queries/smbSessions';
 import type { IoSession } from '../src/db/index';
 import type { IdentityFields } from '../src/db/identities';
 import { upsertConfig } from '../src/db/queries/config';
@@ -342,12 +343,22 @@ for (const [i, c] of cycles.entries()) {
 	}
 	const woken = Object.keys(parkLead).filter(d => present(d, c.sleep) && present(d, c.wake));
 	for (const d of woken) insertState(db, d, d === '/dev/sdf' ? 'ACTIVE' : 'IDLE_B', 'spinning', at);
-	insertWake(db, {
+	const { wakeEventId } = insertWake(db, {
 		pool: 'tank',
 		woken_at: at,
 		disks: woken.map(device => ({ device })),
 		attributions: [c.cause(at)],
 	});
+	// The smbd wake carries the clients Samba held at detection (#239).
+	if (c.wake === 9) {
+		insertWakeSmbSample(db, wakeEventId, {
+			sampledAt: at,
+			sessions: [
+				{ session_id: '3819052890', username: 'media', machine: '192.0.2.50', addresses: ['ipv4:192.0.2.50:49702'] },
+				{ session_id: '1174405120', username: 'backup', machine: '192.0.2.12', addresses: ['ipv4:192.0.2.12:50311'] },
+			],
+		});
+	}
 }
 // tank-4 (#286) parks before it leaves: the demo's probe is unreachable, so absence
 // is never judged here, and an ACTIVE tail would hold the pool awake to now.

@@ -571,8 +571,10 @@ paths:
         tick. A client that touched a file and disconnected before the sample does
         not appear, so treat it as best-effort enrichment rather than attribution.
 
-        An absent smbstatus, or a Samba that is not running, degrades to an empty
-        array rather than an error.
+        A stopped SMB service answers an empty array: smbstatus still prints its
+        envelope, with no sessions. A sample that fails (no smbstatus on the host,
+        a timeout, output that is not JSON) is a 503, so an empty array always
+        means nobody was connected.
       responses:
         "200":
           description: Array of SMB sessions (may be empty)
@@ -585,7 +587,7 @@ paths:
               example:
                 - session_id: "3819052890"
                   username: guest
-                  machine: listening-post
+                  machine: 192.0.2.11
                   addresses: ["ipv4:192.0.2.11:49702"]
         "401":
           description: Missing or invalid API key
@@ -593,6 +595,18 @@ paths:
             text/plain:
               schema:
                 type: string
+        "503":
+          description: |
+            The sample failed, and the body's `error` says why. Never means "nobody
+            connected". Also returned when the probe is in diagnostic mode.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                    example: "smbstatus: host binary not found"
 
   /journal/query:
     get:
@@ -1155,9 +1169,8 @@ components:
     SMBSession:
       type: object
       description: |
-        One SMB session, flattened from smbstatus' nested output. Both `machine`
-        and `addresses` are carried because either can be absent or useless: the
-        client address lives on the session's channels, not on the session itself.
+        One SMB session, flattened from smbstatus' nested output. The address with
+        its port lives on the session's channels, not on the session itself.
       properties:
         session_id:
           type: string
@@ -1169,8 +1182,10 @@ components:
           example: guest
         machine:
           type: string
-          description: Client machine name, falling back to the session hostname.
-          example: listening-post
+          description: |
+            Samba's remote_machine, falling back to the session hostname. A client on
+            port 445 sends no NetBIOS name, so this is its bare IP (captured, #239).
+          example: 192.0.2.11
         addresses:
           type: array
           description: |

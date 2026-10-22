@@ -97,6 +97,8 @@ describe('the consolidated baseline', () => {
 			'wake_attributions',
 			'wake_event_disks',
 			'wake_events',
+			'wake_smb_samples',
+			'wake_smb_sessions',
 		]);
 	});
 
