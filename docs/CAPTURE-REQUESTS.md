@@ -154,7 +154,8 @@ answer that.
 
 Also run `journalctl --since @<wake-300> --until @<wake+300> --output json --no-pager`
 (Unix seconds) and check it returns the same window: the probe now passes its bounds
-that way, and a journalctl that rejects `@` fails every query.
+that way, and a journalctl that rejects `@` fails every query — which the probe
+serves as an empty window, so nothing in core would show it.
 
 **Partly answered 2026-10-19 on the rig** (#228) — `test/hostsim/testdata/journalctl/`
 pins the record format (field names, microsecond `__REALTIME_TIMESTAMP`, the
