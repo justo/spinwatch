@@ -778,14 +778,15 @@ components:
         model:
           type: string
           description: >-
-            Drive model from smartctl, or from middleware's `disk.query` when
-            smartctl gives none (a sleeping drive, a non-ATA drive). Empty when
-            neither knows.
+            Drive model from smartctl. A `scsi` drive, which smartctl is never
+            run against, takes middleware's `disk.query` model instead (udev's
+            spelling, underscores for spaces). Empty when unknown — including a
+            sleeping ATA drive, whose identity is not mixed between sources.
           example: WDC WD40EFRX-68N32N0
         serial:
           type: string
           description: >-
-            Drive serial, sourced like `model`. `disk.query` reads it from VPD,
+            Drive serial, sourced like `model`; `disk.query` reads it from VPD,
             which never wakes a drive.
           example: WD-ABC123
         transport:

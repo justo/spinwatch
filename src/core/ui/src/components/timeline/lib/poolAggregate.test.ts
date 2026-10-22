@@ -47,6 +47,13 @@ describe('aggregatePoolSegments', () => {
 		expect(out[out.length - 1].endedAt).toBeNull();
 	});
 
+	it('never reads asleep while a member is unsupported (#356)', () => {
+		const ata = [seg(0, 100, 'standby'), seg(100, 200, 'active')];
+		const sas = [seg(0, 200, 'unsupported')];
+		const out = aggregatePoolSegments([{ segments: ata }, { segments: sas }], 200);
+		expect(out.map(s => s.state)).toEqual(['unsupported', 'active']);
+	});
+
 	it('is unknown only when every member is unknown/absent', () => {
 		const a = [seg(0, 100, 'unknown')];
 		const b = [seg(0, 100, 'unknown')];

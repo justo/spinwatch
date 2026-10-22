@@ -101,8 +101,9 @@ or `vpd_pg89` exists, `nvme` for NVMe, `scsi` for any other vendor, `unknown` wh
 sysfs has no entry or no vendor. A `scsi` drive (SAS, a RAID logical disk) reports
 `UNSUPPORTED` and is sent nothing — no smartctl, no openSeaChest, no hdparm — until
 real SAS support can be validated (#355); every other transport is read as before.
-`POST /sleep` answers 409 for anything but `ata`. `model` and `serial` fall back to middleware's
-`disk.query` when smartctl gives none.
+`POST /sleep` answers 409 for anything but `ata`. A `scsi` drive's `model` and `serial`
+come from middleware's `disk.query`, since smartctl is never run against it; ATA
+drives keep smartctl's identity only.
 
 `epc` is the drive's real Extended Power Conditions configuration, read via
 openSeaChest (#238) and present only once a read has succeeded:

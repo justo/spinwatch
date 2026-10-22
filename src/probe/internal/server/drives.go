@@ -85,8 +85,9 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 			}
 			drive.Pool = pools[device]
 			drive.HDDStandby = standby[device]
-			fallBackToPlatformIdentity(drive, identity)
-			if drive.Transport != drives.TransportSCSI {
+			if drive.Transport == drives.TransportSCSI {
+				fallBackToPlatformIdentity(drive, identity)
+			} else {
 				if timers, ok := s.epcCache.TimersFor(device, drive.Serial, drive.State, maxAge, s.epcTimersFn); ok {
 					drive.EPC = &timers
 				}
@@ -125,8 +126,9 @@ func (s *Server) readDrive(device string) (*Drive, bool) {
 	return &Drive{Device: device, Model: info.Model, Serial: info.Serial, State: state, Transport: transport}, true
 }
 
-// fallBackToPlatformIdentity fills whichever of model and serial smartctl left
-// empty — a sleeping drive answers no identity, a scsi one is never asked.
+// fallBackToPlatformIdentity names a scsi drive, which smartctl is never asked about.
+// ATA drives keep smartctl's identity alone: disk.query formats model differently
+// (udev underscores), so mixing sources would flip it between awake and asleep polls.
 func fallBackToPlatformIdentity(drive *Drive, identity map[string]platform.DiskIdentity) {
 	known, found := identity[drive.Device]
 	if !found {

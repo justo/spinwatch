@@ -72,7 +72,7 @@ func TestHandleDrives_NonSCSITransportsAreRead(t *testing.T) {
 	}
 }
 
-func TestHandleDrives_IdentityFallsBackToPlatform(t *testing.T) {
+func TestHandleDrives_PlatformIdentityNamesOnlySCSIDrives(t *testing.T) {
 	opts, _ := transportOpts(map[string]drives.Transport{
 		"/dev/sda": drives.TransportATA,
 		"/dev/sdb": drives.TransportATA,
@@ -95,8 +95,8 @@ func TestHandleDrives_IdentityFallsBackToPlatform(t *testing.T) {
 	if d := got["/dev/sda"]; d.Serial != "SMART123" || d.Model != "SMART MODEL" {
 		t.Errorf("sda = %+v, want smartctl's identity to win", d)
 	}
-	if d := got["/dev/sdb"]; d.Serial != "MW-B" || d.Model != "MW_MODEL" {
-		t.Errorf("sdb = %+v, want disk.query's identity", d)
+	if d := got["/dev/sdb"]; d.Serial != "" || d.Model != "" {
+		t.Errorf("sdb = %+v, want a sleeping ATA drive left as smartctl answered", d)
 	}
 	if d := got["/dev/sdc"]; d.Serial != "MW-C" || d.Model != "" {
 		t.Errorf("sdc = %+v, want disk.query's serial and no model", d)
