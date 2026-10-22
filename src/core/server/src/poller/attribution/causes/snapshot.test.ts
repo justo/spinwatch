@@ -77,4 +77,14 @@ describe('buildSnapshotAttributions', () => {
 		expect(attr!.confidence).toBe('low');
 		expect(attr!.detail).toBe('1 snapshot of tank/media · @auto-2026-06-09_12-00');
 	});
+
+	test('names the probe capped are not miscounted as the whole list', () => {
+		const names = Array.from({ length: 8 }, (_, i) => `auto-${i}`);
+		const [attr] = buildSnapshotAttributions(
+			[batch({ op: 'destroy', dataset: 'tank/ds', names, count: 50 })],
+			WAKE,
+			'tank',
+		);
+		expect(attr!.detail).toBe('50 snapshots under tank/ds · @auto-0, @auto-1, @auto-2 +5 or more');
+	});
 });

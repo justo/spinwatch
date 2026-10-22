@@ -5,6 +5,7 @@ import { ScheduleMatcher } from '../../../schedules/match';
 import { attributionActivity } from '../../../schedules/annotate';
 import type { StoredTask } from '../../../db/queries/scheduledTasks';
 import { selectPrimary } from '../stages/selectPrimary';
+import type { WakeAttribution } from '../../../db';
 
 // A real SMART-test cron run on the VM rig (#228), as the probe serves it: the
 // probe's own journal test derives this file from the raw capture.
@@ -48,6 +49,37 @@ describe('journal capture: SMART test as a cron job (25.10)', () => {
 	test('wins primary over the bare daemon lines of its own run', async () => {
 		const attrs = selectPrimary(buildJournalAttributions(await entries(), WAKE, 'tank'), { wakeAt: WAKE });
 		expect(attrs.find(a => a.is_primary)?.process_name).toBe(SMART_TEST_PROCESS);
+	});
+
+	test('leaves a same-second tie with a file cause to the file cause', async () => {
+		const file: WakeAttribution = {
+			process_name: 'rsync',
+			pool: 'tank',
+			source: 'file',
+			read_count: 3,
+			write_count: 0,
+			first_event_at: 1792379521,
+			last_event_at: 1792379521,
+			confidence: 'medium',
+			score: 0.8,
+		};
+		const attrs = selectPrimary([file, ...buildJournalAttributions(await entries(), WAKE, 'tank')], {
+			wakeAt: WAKE,
+		});
+		expect(attrs.find(a => a.is_primary)?.process_name).toBe('rsync');
+	});
+
+	test('folds only one cron run into the test when another job fires in the same minute', async () => {
+		const all = await entries();
+		const at = all.find(e => /cronjob\.run/.test(e.message))!.at;
+		const other: JournalEntry[] = [
+			{ ...all[1]!, pid: 9001 },
+			{ ...all[2]!, pid: 9002, at, message: '(root) CMD (midclt call cronjob.run 7 true > /dev/null 2> /dev/null)' },
+		];
+		// Without cron's own reload line, so any cron cause left is the other job's.
+		const attrs = buildJournalAttributions([...all.slice(1, 3), ...other, ...all.slice(3)], WAKE, 'tank');
+		expect(attrs.filter(a => a.process_name === SMART_TEST_PROCESS).map(a => a.pid)).toEqual([8538]);
+		expect(attrs.filter(a => a.process_name === 'cron')).toHaveLength(1);
 	});
 
 	test("folds the cron run that started it, keeping only cron's own reload as a cron cause", async () => {

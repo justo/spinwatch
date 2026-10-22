@@ -117,7 +117,7 @@ free on the rig rather than to schedule a wake for.
 |---|---|
 | Source | Either — the format is the kernel's; whether `/mnt/.ix-apps` is *populated* is not |
 | Wakes drives | **No** — a procfs read |
-| Run as | root (another process's `mountinfo` needs ptrace-read access) |
+| Run as | anyone: `/proc/<pid>/mountinfo` is world-readable |
 
 ```sh
 cat /proc/1/mountinfo
@@ -154,7 +154,8 @@ answer that.
 
 Also run `journalctl --since @<wake-300> --until @<wake+300> --output json --no-pager`
 (Unix seconds) and check it returns the same window: the probe now passes its bounds
-that way, and a journalctl that rejects `@` fails every query.
+that way, and a journalctl that rejects `@` fails every query — which the probe
+serves as an empty window, so nothing in core would show it.
 
 **Partly answered 2026-10-19 on the rig** (#228) — `test/hostsim/testdata/journalctl/`
 pins the record format (field names, microsecond `__REALTIME_TIMESTAMP`, the
