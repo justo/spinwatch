@@ -1,0 +1,66 @@
+{
+  "json_format_version": [
+    1,
+    0
+  ],
+  "smartctl": {
+    "version": [
+      7,
+      5
+    ],
+    "pre_release": false,
+    "svn_revision": "5714",
+    "platform_info": "x86_64-linux-6.18.52-production+truenas",
+    "build_info": "(local build)",
+    "argv": [
+      "smartctl",
+      "--json",
+      "--nocheck=standby",
+      "--device=sat",
+      "--info",
+      "/dev/sdo"
+    ],
+    "drive_database_version": {
+      "string": "7.5/5706"
+    },
+    "exit_status": 0
+  },
+  "local_time": {
+    "time_t": 1792643978,
+    "asctime": "Thu Oct 22 04:39:38 2026 UTC"
+  },
+  "device": {
+    "name": "/dev/sdo",
+    "info_name": "/dev/sdo [SAT]",
+    "type": "sat",
+    "protocol": "ATA"
+  },
+  "power_mode": {
+    "ata_value": 255,
+    "name": "ACTIVE or IDLE"
+  },
+  "model_name": "QEMU HARDDISK",
+  "serial_number": "SATA0001",
+  "firmware_version": "2.5+",
+  "user_capacity": {
+    "blocks": 8388608,
+    "bytes": 4294967296
+  },
+  "logical_block_size": 512,
+  "physical_block_size": 512,
+  "trim": {
+    "supported": true,
+    "deterministic": true,
+    "zeroed": false
+  },
+  "in_smartctl_database": false,
+  "ata_version": {
+    "string": "ATA/ATAPI-7, ATA/ATAPI-5 published, ANSI NCITS 340-2000",
+    "major_value": 240,
+    "minor_value": 22
+  },
+  "smart_support": {
+    "available": true,
+    "enabled": true
+  }
+}

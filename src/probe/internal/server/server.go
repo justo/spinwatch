@@ -73,11 +73,14 @@ type Config struct {
 
 	Pools      func() map[string]string
 	HDDStandby func() map[string]string
+	// Identity is disk.query's model and serial, used where smartctl gives none.
+	Identity   func() map[string]platform.DiskIdentity
 	PoolNames  func() []string
 	PoolStatus func(pool string) (zfs.PoolStatus, error)
 
-	// Rotational defaults to isRotational; injectable for tests.
+	// Rotational defaults to isRotational, Transport to drives.Classify.
 	Rotational func(string) bool
+	Transport  func(string) drives.Transport
 
 	// APIKey empty disables authentication on the TCP port; DebugPort empty
 	// disables the TCP port entirely.
@@ -117,9 +120,11 @@ type Server struct {
 	epcCache      *drives.EPCCache
 	poolsFn       func() map[string]string
 	hddStandbyFn  func() map[string]string
+	identityFn    func() map[string]platform.DiskIdentity
 	poolNamesFn   func() []string
 	poolStatusFn  func(pool string) (zfs.PoolStatus, error)
 	rotationalFn  func(string) bool
+	transportFn   func(string) drives.Transport
 	apiKey        string
 	debugPort     string
 	logLevel      *slog.LevelVar
@@ -145,6 +150,10 @@ func New(cfg Config) *Server {
 	if epcTimers == nil {
 		epcTimers = drives.ReadEPCTimers
 	}
+	transport := cfg.Transport
+	if transport == nil {
+		transport = drives.Classify
+	}
 	return &Server{
 		buf:           cfg.Buffer,
 		watchPathsFn:  cfg.WatchPaths,
@@ -163,9 +172,11 @@ func New(cfg Config) *Server {
 		epcCache:      drives.NewEPCCache(cfg.Log),
 		poolsFn:       cfg.Pools,
 		hddStandbyFn:  cfg.HDDStandby,
+		identityFn:    cfg.Identity,
 		poolNamesFn:   cfg.PoolNames,
 		poolStatusFn:  cfg.PoolStatus,
 		rotationalFn:  rotational,
+		transportFn:   transport,
 		apiKey:        cfg.APIKey,
 		debugPort:     cfg.DebugPort,
 		logLevel:      cfg.LogLevel,

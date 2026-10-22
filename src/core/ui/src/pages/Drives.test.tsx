@@ -37,6 +37,7 @@ describe('the State column', () => {
 			// #204. Absent from the UI's Tier union until this branch, which let the
 			// lookup table typecheck with no entry for it and render a bare dot.
 			disk({ id: 4, current_tier: 'unreadable' }),
+			disk({ id: 5, current_tier: 'unsupported' }),
 		]);
 
 		render(<Drives />);
@@ -45,6 +46,25 @@ describe('the State column', () => {
 		expect(screen.getByText('Low Power')).toBeInTheDocument();
 		expect(screen.getByText('Asleep')).toBeInTheDocument();
 		expect(screen.getByText('Unreadable')).toBeInTheDocument();
+		expect(screen.getByText('Not supported')).toBeInTheDocument();
+	});
+
+	// #356: a SAS drive's power state is never read, so it must not claim either.
+	test('a non-ATA drive reads as not supported, with the reason and the tracking issue', async () => {
+		vi.spyOn(api, 'getDisks').mockResolvedValue([
+			disk({ current_tier: 'unsupported', current_raw_state: 'UNSUPPORTED' }),
+		]);
+
+		render(<Drives />);
+
+		await waitFor(() => expect(screen.getByText('Not supported')).toBeInTheDocument());
+		expect(screen.getByText(/SAS\/Other · power state not supported yet/)).toBeInTheDocument();
+		expect(screen.getByRole('link', { name: '#355' })).toHaveAttribute(
+			'href',
+			'https://github.com/justo/spinwatch/issues/355',
+		);
+		expect(screen.queryByText('Asleep')).not.toBeInTheDocument();
+		expect(screen.queryByText('Spinning')).not.toBeInTheDocument();
 	});
 
 	// #286: the row kept rendering the last tier the drive was seen in, so a

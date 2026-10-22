@@ -355,6 +355,24 @@ wake (`src/core/server/src/poller/loop/index.ts`): one attribution window plus o
 poll interval. Run it on rows from before that change. The small gaps are followers,
 and how far they extend is the bound.
 
+## 14. Transport classification behind an HBA — #355
+
+| | |
+|---|---|
+| Source | **The array** — the rig has no HBA, so its libata capture says nothing about a firmware SATL |
+| Wakes drives | **No** — sysfs attributes the kernel cached at scan time |
+| Run as | anyone |
+
+```sh
+for d in /sys/block/sd*; do echo $d $(cat $d/device/vendor) $([ -e $d/device/vpd_pg89 ] && echo pg89); done
+```
+
+Settles the `ata` rule in `drives.Classify` (`internal/drives/transport.go`): a
+SATA drive behind the array's SAS HBA (mpt3sas) must print vendor `ATA` or
+`pg89`. One that prints neither reads `UNSUPPORTED` and loses power-state
+monitoring. Closes the marker on #355; send the full listing, since a SAS drive
+on the same HBA is the counter-example the rule needs.
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

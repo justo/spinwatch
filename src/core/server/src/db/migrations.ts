@@ -107,6 +107,31 @@ export const migrations: Migration[] = [
 		},
 	},
 	{
+		id: 7,
+		name: 'unsupported tier for non-ATA drives (#356)',
+		up(db) {
+			// SQLite cannot alter a CHECK, so the table is rebuilt. Nothing references disk_states.
+			const row = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='disk_states'").get() as {
+				sql: string;
+			} | null;
+			if (!row || row.sql.includes("'unsupported'")) return;
+			db.exec(`
+        CREATE TABLE disk_states_new (
+          id          INTEGER PRIMARY KEY,
+          disk_id     INTEGER NOT NULL REFERENCES disks(id) ON DELETE CASCADE,
+          raw_state   TEXT NOT NULL,
+          tier        TEXT NOT NULL CHECK(tier IN ('spinning', 'low_power', 'sleep', 'unreadable', 'unsupported')),
+          recorded_at INTEGER NOT NULL
+        );
+        INSERT INTO disk_states_new (id, disk_id, raw_state, tier, recorded_at)
+          SELECT id, disk_id, raw_state, tier, recorded_at FROM disk_states;
+        DROP TABLE disk_states;
+        ALTER TABLE disk_states_new RENAME TO disk_states;
+        CREATE INDEX IF NOT EXISTS idx_disk_states_lookup ON disk_states(disk_id, recorded_at DESC);
+      `);
+		},
+	},
+	{
 		id: 8,
 		name: 'SMB clients connected at wake detection (#239)',
 		up(db) {

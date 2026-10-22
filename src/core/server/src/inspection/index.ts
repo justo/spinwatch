@@ -10,6 +10,7 @@ import { getConfig } from '../db';
 import { loadScheduledTasks, type StoredTask } from '../db/queries/scheduledTasks';
 import { monitoredPools } from '../poller/alerts/monitoredPools';
 import type { AlertContext } from '../poller/alerts/types';
+import { unsupportedDiskIds } from '../poller/alerts/unsupported';
 import {
 	MIN_SLEEPS_BEFORE_BOOT,
 	observeStandbyLoss,
@@ -57,6 +58,7 @@ import { commandPools, displayName, displaySchedule } from '../schedules/match';
 const DAY = 86_400;
 const WAKE_WINDOW = 7 * DAY;
 const PAUSED = 'The probe is not recording, so this rule is paused.';
+const NOT_READ = 'Not an ATA drive, so SpinWatch does not read its power state yet.';
 
 type Member = { diskId: number; name: string; model: string | null; standby: string | null };
 type AlertRow = {
@@ -81,6 +83,7 @@ type Ctx = {
 	systemDataset: Set<string>;
 	tasks: StoredTask[];
 	covered24h: number;
+	unsupported: Set<number>;
 };
 
 type PoolData = { primaries: Scheduled<PrimaryRow>[]; wakes: number };
@@ -118,6 +121,7 @@ export function buildSleepInspection(db: Database, now = Math.floor(Date.now() /
 		systemDataset: busy.systemDataset,
 		tasks: loadScheduledTasks(db, now).filter(t => t.retiredAt === null),
 		covered24h: coveredSeconds(db, now - DAY, now),
+		unsupported: unsupportedDiskIds(db),
 	};
 
 	const rows = db
@@ -250,16 +254,22 @@ function poolSleepShare(ctx: Ctx, pool: string): InspectionCheck {
 	const obs = ctx.poolSleep.pools.find(p => p.pool === pool);
 	const current = obs?.current ?? null;
 	const baseline = obs?.baseline ?? null;
+	const unsupported = obs?.unsupported ?? 0;
+	const noShare = unsupported > 0 ? 'unknown' : 'not enough history';
 	const facts: InspectionFact[] = [
 		{ label: 'Observed, last 24h', value: pct(currentCovered / CURRENT_WINDOW_SECONDS) },
 		{ label: 'Observed, prior 6d', value: pct(baselineCovered / BASELINE_WINDOW_SECONDS) },
-		{ label: 'Pool asleep, last 24h', value: current === null ? 'not enough history' : `≤ ${pct(current)}` },
-		{ label: 'Pool asleep, prior 6d', value: baseline === null ? 'not enough history' : `≤ ${pct(baseline)}` },
+		{ label: 'Pool asleep, last 24h', value: current === null ? noShare : `≤ ${pct(current)}` },
+		{ label: 'Pool asleep, prior 6d', value: baseline === null ? noShare : `≤ ${pct(baseline)}` },
 	];
 	let verdict: InspectionCheck['verdict'] = 'unknown';
 	let summary = 'Needs a week of observation, with every member observed since before it.';
 	if (!ctx.recording) summary = PAUSED;
-	else if (obs?.raises) {
+	else if (unsupported > 0) {
+		summary = `${unsupported === 1 ? 'A member is' : `${unsupported} members are`} not ATA, so SpinWatch does not read ${
+			unsupported === 1 ? 'its' : 'their'
+		} power state and cannot tell when the whole pool is asleep.`;
+	} else if (obs?.raises) {
 		verdict = 'flag';
 		summary = `Slept ≤ ${pct(baseline!)} of the prior six days, ≤ ${pct(current!)} in the last 24h.`;
 	} else if (!covered) {
@@ -553,17 +563,19 @@ function diskSleep(ctx: Ctx, m: Member, data: DiskData): InspectionCheck {
 		input: 'Is it sleeping (state history)',
 		issues: [220],
 		status: 'shipped',
-		verdict: share === null || data.tier === 'unreadable' ? 'unknown' : 'info',
+		verdict: share === null || data.tier === 'unreadable' || data.tier === 'unsupported' ? 'unknown' : 'info',
 		summary:
-			data.tier === 'unreadable'
-				? `Its power state is unreadable right now; ${naps(count)} in 7d.`
-				: share === null
-					? `Not observed for a full 24h yet; ${naps(count)} so far.`
-					: data.lastSleep === null
-						? 'Never observed asleep.'
-						: `Asleep ${pct(share)} of the last 24h; ${naps(count)} in 7d.`,
+			data.tier === 'unsupported'
+				? NOT_READ
+				: data.tier === 'unreadable'
+					? `Its power state is unreadable right now; ${naps(count)} in 7d.`
+					: share === null
+						? `Not observed for a full 24h yet; ${naps(count)} so far.`
+						: data.lastSleep === null
+							? 'Never observed asleep.'
+							: `Asleep ${pct(share)} of the last 24h; ${naps(count)} in 7d.`,
 		facts: [
-			{ label: 'Asleep, last 24h', value: share === null ? 'unknown' : pct(share) },
+			{ label: 'Asleep, last 24h', value: share === null || data.tier === 'unsupported' ? 'unknown' : pct(share) },
 			{ label: 'Naps, 7d', value: String(count) },
 			{ label: 'Last asleep', value: ago(ctx.now, data.lastSleep) },
 		],
@@ -579,6 +591,7 @@ const RESTART_COPY: Record<StandbyLossReason, { verdict: InspectionCheck['verdic
 	no_restart_since_sleep: { verdict: 'ok', summary: 'No SpinWatch restart since it last slept.' },
 	never_slept: { verdict: 'info', summary: 'Never observed asleep, so a restart cannot be blamed.' },
 	unreadable: { verdict: 'unknown', summary: 'Its power state is unreadable right now.' },
+	unsupported: { verdict: 'unknown', summary: NOT_READ },
 	no_state: { verdict: 'unknown', summary: 'No power-state readings yet.' },
 	restart_too_recent: {
 		verdict: 'unknown',
@@ -632,6 +645,7 @@ function diskPeers(ctx: Ctx, pool: string, m: Member, members: Member[]): Inspec
 	const copy: Record<PeerObservation['outcome'], { verdict: InspectionCheck['verdict']; summary: string }> = {
 		raises: { verdict: 'flag', summary: `No standby in ${window} while a pool-mate slept ${times(best)}.` },
 		not_recording: { verdict: 'unknown', summary: PAUSED },
+		unsupported: { verdict: 'unknown', summary: NOT_READ },
 		too_soon: { verdict: 'unknown', summary: `Only ${window} in the pool — too soon to compare.` },
 		under_observed: { verdict: 'unknown', summary: `SpinWatch observed under half of the last ${window}.` },
 		slept: {
@@ -650,7 +664,10 @@ function diskPeers(ctx: Ctx, pool: string, m: Member, members: Member[]): Inspec
 }
 
 function diskAlwaysOn(ctx: Ctx, pool: string, m: Member, members: Member[]): InspectionCheck {
-	const mates = members.filter(p => p.diskId !== m.diskId && p.standby !== null).map(p => standbyLabel(p.standby!));
+	const mates = members
+		.filter(p => p.diskId !== m.diskId && p.standby !== null && !ctx.unsupported.has(p.diskId))
+		.map(p => standbyLabel(p.standby!));
+	const unsupported = ctx.unsupported.has(m.diskId);
 	const facts = [
 		{ label: 'HDD Standby', value: m.standby === null ? 'not reported' : standbyLabel(m.standby) },
 		...(mates.length > 0 ? [{ label: 'Pool-mates', value: [...new Set(mates)].join(', ') }] : []),
@@ -661,9 +678,10 @@ function diskAlwaysOn(ctx: Ctx, pool: string, m: Member, members: Member[]): Ins
 			input: 'HDD Standby set to Always On',
 			issues: [226],
 			status: 'shipped',
-			verdict: m.standby === null ? 'unknown' : m.standby === ALWAYS_ON ? 'flag' : 'ok',
-			summary:
-				m.standby === null
+			verdict: unsupported ? 'none' : m.standby === null ? 'unknown' : m.standby === ALWAYS_ON ? 'flag' : 'ok',
+			summary: unsupported
+				? `${NOT_READ} HDD Standby is not checked for it.`
+				: m.standby === null
 					? 'TrueNAS has not reported this drive’s HDD Standby (no platform key, or a probe predating #291).'
 					: m.standby === ALWAYS_ON
 						? 'TrueNAS is told never to spin this drive down.'

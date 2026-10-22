@@ -47,6 +47,8 @@ export function resolveTier(rawState: string, spec: DriveSpec): Tier {
 	// down — inflating asleep time and fabricating a wake when it recovers
 	// (#204).
 	if (key === 'UNREADABLE') return 'unreadable';
+	// Likewise for a non-ATA drive whose state the probe never reads (#356).
+	if (key === 'UNSUPPORTED') return 'unsupported';
 	// A stub with no states map inherits the base defaults; a researched entry
 	// uses only its own map (a missing key means 'sleep', so we don't invent
 	// tiers the drive doesn't support).

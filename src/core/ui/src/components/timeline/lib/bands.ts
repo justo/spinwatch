@@ -1,4 +1,4 @@
-import { POWER_STATE_BY_KEY, UNKNOWN_STATE } from '@spinwatch/shared';
+import { POWER_STATE_BY_KEY, UNKNOWN_STATE, isUnreadable, isUnsupported } from '@spinwatch/shared';
 import type { TimelineSegment, TimelinePowerState } from '@spinwatch/shared';
 import type { TimeWindow } from './timeWindow';
 
@@ -8,11 +8,15 @@ export interface Band {
 	state: TimelinePowerState;
 }
 
-// "Awake" = a known, non-asleep state that isn't the no-data fallback. Defined
+// "Awake" = a known, non-asleep state: not no-data, unreadable or unsupported. Defined
 // here rather than imported from the palette so `lib/` stays a leaf that never
 // reaches up into `tracks/`.
 const isAwakeState = (s: TimelinePowerState): boolean =>
-	s !== UNKNOWN_STATE && POWER_STATE_BY_KEY[s] !== undefined && POWER_STATE_BY_KEY[s].asleep !== true;
+	s !== UNKNOWN_STATE &&
+	!isUnreadable(s) &&
+	!isUnsupported(s) &&
+	POWER_STATE_BY_KEY[s] !== undefined &&
+	POWER_STATE_BY_KEY[s].asleep !== true;
 
 // Rasterize to integer pixel columns and run-length-encode, so the band count is
 // bounded by width (not data density) — a busy disk costs the same as a quiet one.

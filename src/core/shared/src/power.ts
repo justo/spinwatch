@@ -16,6 +16,9 @@ export type RawPowerState =
 	// like any other so it flows through the pipeline unchanged, but it is a
 	// statement about our knowledge, not about the drive.
 	| 'UNREADABLE'
+	// A non-ATA drive (SAS, a RAID logical disk) whose power state the probe
+	// does not read at all (#356). A known property of the drive, not a fault.
+	| 'UNSUPPORTED'
 	| 'UNKNOWN';
 
 // A drive's power band, as the UI speaks about it:
@@ -26,7 +29,12 @@ export type RawPowerState =
 // `unreadable` is not a power level. It is the honest answer when the probe
 // could not determine one, and exists so "we don't know" never has to be
 // reported as a level we do know (#204).
-export type Tier = 'spinning' | 'low_power' | 'sleep' | 'unreadable';
+//
+// `unsupported` is not a power level either: the probe never asked (#356).
+export type Tier = 'spinning' | 'low_power' | 'sleep' | 'unreadable' | 'unsupported';
+
+// How a drive is attached, from sysfs (#356). Only `ata` drives have a power state.
+export type Transport = 'ata' | 'scsi' | 'nvme' | 'unknown';
 
 export type PowerMgmt = 'apm' | 'epc' | 'both' | 'unknown';
 
@@ -69,6 +77,10 @@ export const POWER_STATES: PowerStateDef[] = [
 	// asleep *or* awake, and either claim would be the guess this state exists
 	// to stop making.
 	{ key: 'unreadable', label: 'UNREADABLE', brief: 'drive present · state could not be read', order: 0 },
+	// A non-ATA drive (#356). Like `unreadable`, never asleep and never awake;
+	// unlike it, nothing went wrong — SpinWatch does not read SAS power states
+	// until that can be validated (#355).
+	{ key: 'unsupported', label: 'NOT SUPPORTED', brief: 'SAS/Other · power state not read yet', order: 0 },
 	{ key: 'unknown', label: 'NO DATA', brief: 'monitoring agent offline', order: 0 },
 ];
 
@@ -78,10 +90,18 @@ export const UNKNOWN_STATE = 'unknown'; // the uncovered / no-data fallback key
 
 export const UNREADABLE_STATE = 'unreadable'; // present, but state could not be read
 
+export const UNSUPPORTED_STATE = 'unsupported'; // a non-ATA drive whose state is never read (#356)
+
 // isUnreadable reports whether a state means "we could not tell".
 //
 // Callers use this wherever a positive claim would otherwise be made from a
 // non-observation: firing a wake, counting asleep time, or colouring a band.
 export function isUnreadable(state: string | null | undefined): boolean {
 	return (state ?? '').toLowerCase() === UNREADABLE_STATE;
+}
+
+// isUnsupported reports whether a state means "never asked" (#356). Every
+// place that refuses a claim on isUnreadable must refuse it here too.
+export function isUnsupported(state: string | null | undefined): boolean {
+	return (state ?? '').toLowerCase() === UNSUPPORTED_STATE;
 }

@@ -17,6 +17,7 @@ export type StandbyLossReason =
 	| 'no_state'
 	| 'asleep_now'
 	| 'unreadable'
+	| 'unsupported'
 	| 'never_slept'
 	| 'no_restart_since_sleep'
 	| 'restart_too_recent'
@@ -120,6 +121,7 @@ export function standbyLossReason(db: Database, diskId: number, now: number): St
 	if (!latest) return 'no_state';
 	if (latest.tier === 'sleep') return 'asleep_now';
 	if (latest.tier === 'unreadable') return 'unreadable';
+	if (latest.tier === 'unsupported') return 'unsupported';
 	const lastSleep = db
 		.prepare("SELECT MAX(recorded_at) AS t FROM disk_states WHERE disk_id = ? AND tier = 'sleep'")
 		.get(diskId) as { t: number | null };

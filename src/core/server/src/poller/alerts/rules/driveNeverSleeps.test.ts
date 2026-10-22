@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'bun:test';
 import { openMemoryDb, registerDisk, insertState } from '../../../db';
 import type { AlertContext } from '../types';
-import { driveNeverSleepsRule } from './driveNeverSleeps';
+import { driveNeverSleepsRule, standbyLossReason } from './driveNeverSleeps';
 
 const NOW = Math.floor(Date.now() / 1000);
 const H = 3600;
@@ -147,5 +147,34 @@ describe('driveNeverSleepsRule', () => {
 		lostStandby(db, '/dev/sda', 'tank');
 		const stale = { db, config: { probe_last_contact: String(NOW - 3600) }, now: NOW };
 		expect(driveNeverSleepsRule.evaluate(stale)).toEqual([]);
+	});
+});
+
+describe('driveNeverSleepsRule — unsupported drives (#356)', () => {
+	function sas(db: Db, device: string, pool: string): number {
+		const id = registerDisk(db, { device, pool, serial: `SERIAL-${device}` });
+		insertState(db, device, 'UNSUPPORTED', 'unsupported', NOW - 10 * D);
+		return id;
+	}
+
+	test('an unsupported pool-mate turns a whole-pool alert into per-disk ones for the ATA members', () => {
+		const db = openMemoryDb();
+		restartedTwoDaysAgo(db);
+		const sda = lostStandby(db, '/dev/sda', 'tank');
+		const sdb = lostStandby(db, '/dev/sdb', 'tank');
+		sas(db, '/dev/sdc', 'tank');
+
+		const keys = driveNeverSleepsRule.evaluate(ctx(db)).map(d => d.key);
+		expect(keys.sort()).toEqual([`disk:${sda}`, `disk:${sdb}`].sort());
+	});
+
+	test('a drive whose latest reading is unsupported is never lost, whatever its history', () => {
+		const db = openMemoryDb();
+		restartedTwoDaysAgo(db);
+		const id = lostStandby(db, '/dev/sdc', 'tank');
+		insertState(db, '/dev/sdc', 'UNSUPPORTED', 'unsupported', NOW - 2 * D + 60);
+
+		expect(driveNeverSleepsRule.evaluate(ctx(db))).toEqual([]);
+		expect(standbyLossReason(db, id, NOW)).toBe('unsupported');
 	});
 });

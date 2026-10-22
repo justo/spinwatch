@@ -57,8 +57,9 @@ export default function Dashboard() {
 
 	// Absent drives are excluded from both halves: a drive that is not in the
 	// machine is neither asleep nor awake, and counting it inflates the
-	// denominator with hardware nobody can spin down (#286).
-	const attached = drives.filter(d => d.present !== false);
+	// denominator with hardware nobody can spin down (#286). A drive whose power
+	// state is never read (#356) is out for the same reason.
+	const attached = drives.filter(d => d.present !== false && d.current_tier !== 'unsupported');
 	const sleeping = attached.filter(d => d.current_tier === 'sleep').length;
 	const total = attached.length;
 	const win24 = useMemo(() => ({ start: now - 24 * HOUR, end: now }), [now]);

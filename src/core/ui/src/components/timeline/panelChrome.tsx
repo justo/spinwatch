@@ -1,6 +1,6 @@
 import type React from 'react';
-import { POWER_STATE_BY_KEY, UNKNOWN_STATE, type TimelinePowerState } from '@spinwatch/shared';
-import { isAwake } from './tracks/powerStatePalette';
+import { POWER_STATE_BY_KEY, type TimelinePowerState } from '@spinwatch/shared';
+import { isAwake, isUnevidenced } from './tracks/powerStatePalette';
 
 // Presentational pieces shared by the pool and drive timeline panels.
 
@@ -11,14 +11,13 @@ const stateLabel = (s: TimelinePowerState): string => (POWER_STATE_BY_KEY[s]?.la
 export function StatusStat({ state }: { state: TimelinePowerState }) {
 	// Spinning (not just the indeterminate ACTIVE reading) is what earns the warn
 	// colour here — a drive that is up is a drive that is not saving power.
-	const color =
-		state === UNKNOWN_STATE
-			? 'var(--fg-3)'
-			: isAwake(state)
-				? 'var(--warn)'
-				: state === 'sleep'
-					? '#9AADD0'
-					: 'var(--fg-1)';
+	const color = isUnevidenced(state)
+		? 'var(--fg-3)'
+		: isAwake(state)
+			? 'var(--warn)'
+			: state === 'sleep'
+				? '#9AADD0'
+				: 'var(--fg-1)';
 	return (
 		<span style={{ fontSize: 10, color: 'var(--fg-3)', whiteSpace: 'nowrap' }}>
 			status <b style={{ color, fontWeight: 600, textTransform: 'lowercase' }}>{stateLabel(state)}</b>

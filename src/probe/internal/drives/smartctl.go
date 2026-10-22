@@ -64,12 +64,20 @@ type smartctlInventoryJSON struct {
 // and answering.
 const Unreadable = "UNREADABLE"
 
+// Unsupported is a drive whose power state is deliberately not read: a SCSI
+// transport, which no command we send can be validated against yet (#355).
+const Unsupported = "UNSUPPORTED"
+
+// smartctl's ataCheckPowerMode returns -1 when the command itself failed.
+const powerModeCheckFailed = -1
+
 // State queries the drive's current power state without waking it, resolving in
 // this order:
 //
 //  1. power_mode.name from JSON (smartmontools >= 7.5), trusted whatever the
 //     exit code says — smartctl only reports a power mode for a device it
-//     actually opened and read.
+//     actually opened and read. The exception is ata_value -1: a CHECK POWER
+//     MODE that failed, which smartctl names SLEEP (#356).
 //  2. Exit bit 1 with parseable JSON and no error logged: genuinely STANDBY,
 //     the common case on every spun-down drive.
 //  3. Everything else — failed open, unparseable response, timed-out query, no
@@ -91,6 +99,11 @@ func State(device string) (string, error) {
 	var result smartctlStateJSON
 	jsonErr := json.Unmarshal(out, &result)
 	if jsonErr == nil && result.PowerMode != nil && result.PowerMode.Name != "" {
+		// A genuinely SLEEPing ATA drive fails the command the same way; TrueNAS
+		// never sends SLEEP (hdparm -Y), only STANDBY, so -1 is a failed read.
+		if result.PowerMode.AtaValue == powerModeCheckFailed {
+			return Unreadable, nil
+		}
 		return result.PowerMode.Name, nil
 	}
 

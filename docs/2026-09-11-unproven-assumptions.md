@@ -212,6 +212,14 @@ before they got an eid (`fm.c`), not events lost, so the follower measures the l
 from the eid gap instead. A test now fails if the follower maps
 a class no capture contains.
 
+### 12. Transport classification behind an HBA — #355
+
+`drives.Classify` (#356) calls a drive `ata` when sysfs shows vendor `ATA` or a
+`vpd_pg89` page, both seen on libata (`testdata/sysfs/ata-ahci`). A SATA drive
+behind a SAS HBA's firmware SATL (mpt3sas) is unseen: if it shows neither, it
+reads `UNSUPPORTED` and its power state is never read again. Loud, not silent —
+the drive says so on the dashboard — but it is every drive on such an array.
+
 ## What this does not cover
 
 - **#247**: CI builds the images and never boots one, so nothing here is even

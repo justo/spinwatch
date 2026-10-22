@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'bun:test';
 import { openMemoryDb, registerDisk, insertState } from '../../../db';
 import type { AlertContext } from '../types';
-import { poolStoppedSleepingRule } from './poolStoppedSleeping';
+import { observePoolSleep, poolStoppedSleepingRule } from './poolStoppedSleeping';
 
 const NOW = Math.floor(Date.now() / 1000);
 const H = 3600;
@@ -100,5 +100,30 @@ describe('poolStoppedSleepingRule', () => {
 		seedCollapsed(db, '/dev/sda');
 		const stale = { db, config: { probe_last_contact: String(NOW - 3600) }, now: NOW };
 		expect(poolStoppedSleepingRule.evaluate(stale)).toEqual([]);
+	});
+});
+
+describe('poolStoppedSleepingRule — unsupported drives (#356)', () => {
+	function sas(db: ReturnType<typeof openMemoryDb>, device: string): void {
+		registerDisk(db, { device, pool: 'tank', serial: `SERIAL-${device}` });
+		insertState(db, device, 'UNSUPPORTED', 'unsupported', NOW - 8 * D);
+	}
+
+	test('a pool with an unsupported member is never reported asleep, from its ATA members or otherwise', () => {
+		const db = openMemoryDb();
+		fullCoverage(db);
+		seedHealthy(db, '/dev/sda');
+		sas(db, '/dev/sdc');
+
+		const obs = observePoolSleep(ctx(db), true).pools.find(p => p.pool === 'tank')!;
+		expect(obs).toMatchObject({ current: null, baseline: null, unsupported: 1, raises: false });
+	});
+
+	test('nor raised as having stopped sleeping', () => {
+		const db = openMemoryDb();
+		fullCoverage(db);
+		seedCollapsed(db, '/dev/sda');
+		sas(db, '/dev/sdc');
+		expect(poolStoppedSleepingRule.evaluate(ctx(db))).toEqual([]);
 	});
 });
