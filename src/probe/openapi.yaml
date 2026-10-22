@@ -350,6 +350,65 @@ paths:
                   - $ref: "#/components/schemas/UnmetDependencies"
                   - $ref: "#/components/schemas/DiscoveryPending"
 
+  /zfs/snapshots:
+    get:
+      operationId: queryZFSSnapshots
+      summary: Query snapshot creations and destructions around a wake time
+      description: |
+        Snapshot create/destroy runs the zevent follower read from history_event
+        (#338), collapsed per pool and operation: a recursive snapshot or a
+        retention prune posts one event per dataset. Batches overlapping
+        ±window_seconds of woken_at are returned, newest first.
+      parameters:
+        - name: woken_at
+          in: query
+          required: true
+          description: Unix timestamp (seconds) of the wake to query around.
+          schema:
+            type: integer
+            format: int64
+          example: 1714900000
+        - name: window_seconds
+          in: query
+          required: false
+          description: Half-width of the query window in seconds (default 30, max 300).
+          schema:
+            type: integer
+            default: 30
+            minimum: 1
+            maximum: 300
+        - name: pool
+          in: query
+          required: false
+          description: Restrict to one pool. Omit to return batches for all pools.
+          schema:
+            type: string
+          example: tank
+      responses:
+        "200":
+          description: Array of snapshot batches (may be empty)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ZFSSnapshotBatch"
+        "400":
+          description: Missing or invalid query parameters
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: "invalid woken_at"
+        "503":
+          description: Diagnostic mode or discovery pending, as for /zfs/activity.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/UnmetDependencies"
+                  - $ref: "#/components/schemas/DiscoveryPending"
+
   /diskstats/query:
     get:
       operationId: queryDiskStats
@@ -938,6 +997,36 @@ components:
           description: Lifetime count of events evicted by buffer overflow.
           example: 0
 
+    ZFSSnapshotBatch:
+      type: object
+      required: [pool, op, dataset, names, count, start, end]
+      properties:
+        pool:
+          type: string
+          example: tank
+        op:
+          type: string
+          enum: [create, destroy]
+        dataset:
+          type: string
+          description: The deepest dataset holding every snapshot in the batch.
+          example: tank/media
+        names:
+          type: array
+          items:
+            type: string
+          description: Distinct snapshot names (after the @), at most 8.
+          example: ["auto-2026-05-03_12-00"]
+        count:
+          type: integer
+          description: Snapshots in the batch, including any beyond `names`.
+          example: 3
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
     ZFSActivity:
       type: object
       required:

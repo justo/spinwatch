@@ -272,6 +272,18 @@ export type ZfsActivity = {
 	at: string; // RFC3339
 };
 
+// One run of snapshot creations or destructions on a pool (#338), collapsed by
+// the probe: a recursive snapshot or a retention prune posts one zevent per dataset.
+export type ZfsSnapshotBatch = {
+	pool: string;
+	op: 'create' | 'destroy';
+	dataset: string; // deepest dataset holding every snapshot in the batch
+	names: string[]; // distinct snapshot names (after the @), capped
+	count: number;
+	start: string; // RFC3339
+	end: string; // RFC3339
+};
+
 // TxgSample is one committed ZFS transaction group that flushed dirty (pending-
 // write) data — evidence that a write flush, not an external poll, woke a drive.
 export type TxgSample = {
@@ -454,6 +466,25 @@ export class ProbeClient {
 		params.set('window_seconds', String(windowSeconds));
 		if (pool) params.set('pool', pool);
 		return this.getList<TxgSample>('/zfs/txgs', params, signal);
+	}
+
+	// A probe that predates the route answers 404, which reads as no snapshots.
+	async zfsSnapshots(
+		wokenAtUnix: number,
+		windowSeconds: number,
+		pool: string,
+		signal?: AbortSignal,
+	): Promise<ZfsSnapshotBatch[]> {
+		const params = new URLSearchParams();
+		params.set('woken_at', String(wokenAtUnix));
+		params.set('window_seconds', String(windowSeconds));
+		params.set('pool', pool);
+		try {
+			return await this.getList<ZfsSnapshotBatch>('/zfs/snapshots', params, signal);
+		} catch (e) {
+			if (e instanceof ProbeHttpError && e.status === 404) return [];
+			throw e;
+		}
 	}
 
 	// Host-wide, not pool-scoped. A device omitted from the answer had no pair of

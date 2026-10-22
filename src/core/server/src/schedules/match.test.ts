@@ -163,6 +163,24 @@ describe('ScheduleMatcher', () => {
 		expect(new ScheduleMatcher([rsync, everyMinute]).match(later)?.task_id).toBe(5);
 	});
 
+	test("the probe's snapshot zevents name their periodic snapshot task, prune included (#338)", () => {
+		const snapshot = task({
+			kind: 'snapshot',
+			datasets: ['tank/media'],
+			thresholdDays: null,
+			schedule: { minute: '00', hour: '*', dom: '*', month: '*', dow: '*' },
+		});
+		for (const process of ['ZFS snapshot', 'ZFS snapshot destroy']) {
+			const a = activity({ source: 'zfs', process, dataset: 'tank/media', operation: undefined });
+			expect(new ScheduleMatcher([snapshot]).match(a)?.kind).toBe('snapshot');
+		}
+		const elsewhere = activity({ source: 'zfs', process: 'ZFS snapshot', dataset: 'tank/other', operation: undefined });
+		expect(new ScheduleMatcher([snapshot]).match(elsewhere)).toBeNull();
+		const replication = task({ ...snapshot, kind: 'replication' });
+		const a = activity({ source: 'zfs', process: 'ZFS snapshot', dataset: 'tank/media', operation: undefined });
+		expect(new ScheduleMatcher([replication]).match(a)).toBeNull();
+	});
+
 	test('a task retired before the activity cannot have started it', () => {
 		const retired = task({ retiredAt: SUNDAY_MIDNIGHT_LA - 60 });
 		expect(new ScheduleMatcher([retired]).match(activity({}))).toBeNull();

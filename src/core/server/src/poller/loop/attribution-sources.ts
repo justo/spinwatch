@@ -5,6 +5,7 @@ import { buildAttributions } from '../attribution';
 import { buildZfsAttributions } from '../attribution/causes/zfs';
 import { buildTxgAttributions } from '../attribution/causes/txg';
 import { buildJournalAttributions } from '../attribution/causes/journal';
+import { buildSnapshotAttributions } from '../attribution/causes/snapshot';
 import { errString, unixSeconds, type Logger } from './util';
 
 // Each source is best-effort and independent: a probe endpoint that fails
@@ -97,6 +98,20 @@ export function fetchTxgAttributions(ctx: SourceContext): Promise<WakeAttributio
 		samples => buildTxgAttributions(samples, ctx.wakeAt, pool),
 		ctx,
 	);
+}
+
+// Kept off attribution health: it shares the zfs follower, and two sources
+// recording one counter would reset each other's failures (#338).
+export async function fetchSnapshotAttributions(ctx: SourceContext): Promise<WakeAttribution[]> {
+	if (!ctx.pool) return [];
+	try {
+		const batches = await ctx.probe.zfsSnapshots(unixSeconds(ctx.wakeAt), ctx.windowSeconds, ctx.pool, ctx.signal);
+		return buildSnapshotAttributions(batches, ctx.wakeAt, ctx.pool);
+	} catch (e) {
+		if (!ctx.signal.aborted)
+			ctx.log.warn('probe /zfs/snapshots failed; snapshot attribution skipped', { err: errString(e) });
+		return [];
+	}
 }
 
 // Host-wide rather than pool-scoped — journald has no notion of a pool — but

@@ -20,6 +20,9 @@ const PROCESSES: Record<string, readonly string[]> = {
 	cloud_backup: ['restic'],
 };
 
+// The probe's own snapshot zevents (causes/snapshot.ts), retention prune included.
+const SNAPSHOT_CAUSES = new Set(['zfs snapshot', 'zfs snapshot destroy']);
+
 export type Activity = {
 	startedAt: number; // epoch seconds
 	pool: string;
@@ -106,7 +109,12 @@ export function kindFits(task: StoredTask, a: Activity): boolean {
 			);
 		case 'snapshot':
 		case 'replication':
-			return onTaskData(task, a) && (a.source === 'txg' || names.some(n => PROCESSES[task.kind]!.includes(n)));
+			return (
+				onTaskData(task, a) &&
+				(a.source === 'txg' ||
+					names.some(n => PROCESSES[task.kind]!.includes(n)) ||
+					(task.kind === 'snapshot' && a.source === 'zfs' && names.some(n => SNAPSHOT_CAUSES.has(n))))
+			);
 		case 'rsync':
 		case 'cloudsync':
 		case 'cloud_backup':

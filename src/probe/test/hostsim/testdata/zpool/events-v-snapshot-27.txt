@@ -1,0 +1,239 @@
+TIME                           CLASS
+Oct 21 2026 22:14:16.538243588 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0xc54bbb1aaa417968
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_dsname = "pool1/sw338@manual1"
+        history_internal_str = " "
+        history_internal_name = "snapshot"
+        history_dsid = 0xa
+        history_txg = 0xe3
+        history_time = 0x6ad99ba8
+        time = 0x6ad99ba8 0x2014f204 
+        eid = 0x36
+
+Oct 21 2026 22:14:19.562238902 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0xc54bbb1aaa417968
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_dsname = "pool1/sw338@rec1"
+        history_internal_str = " "
+        history_internal_name = "snapshot"
+        history_dsid = 0xbb
+        history_txg = 0xe4
+        history_time = 0x6ad99bab
+        time = 0x6ad99bab 0x218315b6 
+        eid = 0x37
+
+Oct 21 2026 22:14:19.562238902 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0xc54bbb1aaa417968
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_dsname = "pool1/sw338/b@rec1"
+        history_internal_str = " "
+        history_internal_name = "snapshot"
+        history_dsid = 0xbd
+        history_txg = 0xe4
+        history_time = 0x6ad99bab
+        time = 0x6ad99bab 0x218315b6 
+        eid = 0x38
+
+Oct 21 2026 22:14:19.562238902 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0xc54bbb1aaa417968
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_dsname = "pool1/sw338/a@rec1"
+        history_internal_str = " "
+        history_internal_name = "snapshot"
+        history_dsid = 0xbf
+        history_txg = 0xe4
+        history_time = 0x6ad99bab
+        time = 0x6ad99bab 0x218315b6 
+        eid = 0x39
+
+Oct 21 2026 22:14:22.586234215 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0xc54bbb1aaa417968
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_dsname = "pool1/sw338@manual1"
+        history_internal_str = " "
+        history_internal_name = "destroy"
+        history_dsid = 0xa
+        history_txg = 0xe5
+        history_time = 0x6ad99bae
+        time = 0x6ad99bae 0x22f13967 
+        eid = 0x3a
+
+Oct 21 2026 22:14:25.606229535 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0xc54bbb1aaa417968
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_dsname = "pool1/sw338/a@rec1"
+        history_internal_str = " "
+        history_internal_name = "destroy"
+        history_dsid = 0xbf
+        history_txg = 0xe6
+        history_time = 0x6ad99bb1
+        time = 0x6ad99bb1 0x2422541f 
+        eid = 0x3b
+
+Oct 21 2026 22:14:25.606229535 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0xc54bbb1aaa417968
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_dsname = "pool1/sw338/b@rec1"
+        history_internal_str = " "
+        history_internal_name = "destroy"
+        history_dsid = 0xbd
+        history_txg = 0xe6
+        history_time = 0x6ad99bb1
+        time = 0x6ad99bb1 0x2422541f 
+        eid = 0x3c
+
+Oct 21 2026 22:14:25.606229535 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0xc54bbb1aaa417968
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_dsname = "pool1/sw338@rec1"
+        history_internal_str = " "
+        history_internal_name = "destroy"
+        history_dsid = 0xbb
+        history_txg = 0xe6
+        history_time = 0x6ad99bb1
+        time = 0x6ad99bb1 0x2422541f 
+        eid = 0x3d
+
+Oct 21 2026 22:14:28.790224601 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0xc54bbb1aaa417968
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_dsname = "pool1/sw338@mw1"
+        history_internal_str = " "
+        history_internal_name = "snapshot"
+        history_dsid = 0x12a
+        history_txg = 0xe7
+        history_time = 0x6ad99bb4
+        time = 0x6ad99bb4 0x2f19ded9 
+        eid = 0x3e
+
+Oct 21 2026 22:14:28.790224601 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0xc54bbb1aaa417968
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_dsname = "pool1/sw338/b@mw1"
+        history_internal_str = " "
+        history_internal_name = "snapshot"
+        history_dsid = 0x12c
+        history_txg = 0xe7
+        history_time = 0x6ad99bb4
+        time = 0x6ad99bb4 0x2f19ded9 
+        eid = 0x3f
+
+Oct 21 2026 22:14:28.790224601 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0xc54bbb1aaa417968
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_dsname = "pool1/sw338/a@mw1"
+        history_internal_str = " "
+        history_internal_name = "snapshot"
+        history_dsid = 0x12e
+        history_txg = 0xe7
+        history_time = 0x6ad99bb4
+        time = 0x6ad99bb4 0x2f19ded9 
+        eid = 0x40
+
+Oct 21 2026 22:14:31.998219629 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0xc54bbb1aaa417968
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_dsname = "pool1/sw338/b@mw1"
+        history_internal_str = " "
+        history_internal_name = "destroy"
+        history_dsid = 0x12c
+        history_txg = 0xe8
+        history_time = 0x6ad99bb7
+        time = 0x6ad99bb7 0x3b7f9f6d 
+        eid = 0x41
+
+Oct 21 2026 22:14:31.998219629 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0xc54bbb1aaa417968
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_dsname = "pool1/sw338/a@mw1"
+        history_internal_str = " "
+        history_internal_name = "destroy"
+        history_dsid = 0x12e
+        history_txg = 0xe8
+        history_time = 0x6ad99bb7
+        time = 0x6ad99bb7 0x3b7f9f6d 
+        eid = 0x42
+
+Oct 21 2026 22:14:31.998219629 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0xc54bbb1aaa417968
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_dsname = "pool1/sw338@mw1"
+        history_internal_str = " "
+        history_internal_name = "destroy"
+        history_dsid = 0x12a
+        history_txg = 0xe8
+        history_time = 0x6ad99bb7
+        time = 0x6ad99bb7 0x3b7f9f6d 
+        eid = 0x43
+

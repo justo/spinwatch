@@ -189,6 +189,14 @@ describe('failures', () => {
 		expect(String(err)).not.toContain('1-supersecret');
 	});
 
+	test('a probe predating /zfs/snapshots reads as no snapshots; any other failure still throws', async () => {
+		const { url } = serve(() => new Response('404 page not found', { status: 404 }));
+		expect(await new ProbeClient({ tcpUrl: url }).zfsSnapshots(1700000000, 30, 'tank')).toEqual([]);
+		server?.stop(true);
+		const busy = serve(() => new Response('discovery pending', { status: 503 }));
+		expect(new ProbeClient({ tcpUrl: busy.url }).zfsSnapshots(1700000000, 30, 'tank')).rejects.toThrow('status 503');
+	});
+
 	test('a slow endpoint aborts on the client timeout', async () => {
 		const { url } = serve(async () => {
 			await Bun.sleep(200);
