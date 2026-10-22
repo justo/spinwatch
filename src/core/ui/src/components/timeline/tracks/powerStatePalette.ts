@@ -130,7 +130,7 @@ export const isAwake = (s: TimelinePowerState): boolean =>
 	!isUnevidenced(s) && POWER_STATE_BY_KEY[s] !== undefined && !isAsleep(s);
 
 export interface WindowStats {
-	asleepPct: number; // % of *evidenced* time spent asleep (unknown excluded)
+	asleepPct: number | null; // % of *evidenced* time spent asleep (unknown excluded); null while an unsupported drive is in the window
 	wakes: number; // awake runs whose last evidenced state before them was asleep
 }
 
@@ -142,6 +142,7 @@ export function windowStats(segments: TimelineSegment[], window: TimeWindow, now
 	const ordered = [...segments].sort((a, b) => a.startedAt - b.startedAt);
 	let asleepMs = 0;
 	let unknownMs = 0;
+	let unsupported = false;
 	let wakes = 0;
 	// Looks back past unevidenced states, and before the window: a run already
 	// awake when the window opens, or resumed after a restart, is not a wake.
@@ -162,7 +163,10 @@ export function windowStats(segments: TimelineSegment[], window: TimeWindow, now
 		// awake — including it would silently assert "not asleep" from a
 		// non-observation, which is the guess this change exists to remove.
 		if (!evidenced) unknownMs += dur;
+		if (s.state === 'unsupported') unsupported = true;
 	}
+	// A drive whose state is never read could have been spinning, so no share can be claimed (#356).
+	if (unsupported) return { asleepPct: null, wakes };
 	const denom = Math.max(1, end - start - unknownMs);
 	return { asleepPct: Math.round((asleepMs / denom) * 100), wakes };
 }

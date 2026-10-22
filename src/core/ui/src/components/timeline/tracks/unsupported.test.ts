@@ -12,7 +12,7 @@ describe('unsupported is neither awake nor asleep (#356)', () => {
 		expect(POWER_STATE_BY_KEY[UNSUPPORTED_STATE]?.asleep).toBeUndefined();
 	});
 
-	it('leaves the asleep% denominator and fires no wake', () => {
+	it('claims no asleep share and fires no wake', () => {
 		const stats = windowStats(
 			[
 				{ startedAt: 0, endedAt: 2 * H, state: 'sleep' },
@@ -21,7 +21,7 @@ describe('unsupported is neither awake nor asleep (#356)', () => {
 			WINDOW,
 			4 * H,
 		);
-		expect(stats).toEqual({ asleepPct: 100, wakes: 0 });
+		expect(stats).toEqual({ asleepPct: null, wakes: 0 });
 	});
 
 	it('adds nothing to the fleet figure', () => {

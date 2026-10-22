@@ -47,7 +47,7 @@ export interface TimelinePanelHeaderProps {
 	model: string | null;
 	size: string | null;
 	currentState: TimelinePowerState;
-	asleepPct: number;
+	asleepPct: number | null;
 	wakes: number;
 	/** ZFS vdev state (#209). Null/absent/ONLINE renders nothing. */
 	vdevState?: string | null;
@@ -110,7 +110,7 @@ export function TimelinePanelHeader({
 				)}
 				<div className="dtp-stats">
 					<span style={{ fontSize: 10, color: 'var(--fg-3)' }}>
-						asleep <b style={{ color: 'var(--fg-1)', fontWeight: 600 }}>{asleepPct}%</b>
+						asleep <b style={{ color: 'var(--fg-1)', fontWeight: 600 }}>{asleepPct === null ? '—' : `${asleepPct}%`}</b>
 					</span>
 					<span style={{ fontSize: 10, color: 'var(--fg-3)' }}>
 						wakes <b style={{ color: wakes > 10 ? 'var(--warn)' : 'var(--fg-1)', fontWeight: 600 }}>{wakes}</b>
