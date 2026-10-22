@@ -220,3 +220,14 @@ describe('drive-level notes', () => {
 		expect(spec.notes).toContain('Fallback');
 	});
 });
+
+describe('resolveTier — no reading', () => {
+	const spec = matchSpec('WDC WD40EFRX-68N32N0');
+	test('UNREADABLE is its own tier, never sleep', () => {
+		expect(resolveTier('UNREADABLE', spec)).toBe('unreadable');
+	});
+	test('UNSUPPORTED (a non-ATA drive, #356) is its own tier, never sleep', () => {
+		expect(resolveTier('UNSUPPORTED', spec)).toBe('unsupported');
+		expect(resolveTier('UNSUPPORTED', matchSpec('SEAGATE ST4000NM0023'))).toBe('unsupported');
+	});
+});

@@ -6,7 +6,7 @@
 //   smartctl <  7.5: "ACTIVE" | "STANDBY"
 // Anything unrecognised normalises to "UNKNOWN".
 
-import type { RawPowerState } from '@spinwatch/shared';
+import { isUnreadable, isUnsupported, type RawPowerState } from '@spinwatch/shared';
 
 export type Transition = {
 	device: string;
@@ -25,6 +25,8 @@ const KNOWN_STATES = new Set<string>([
 	'STANDBY_Y',
 	'STANDBY_Z',
 	'SLEEP',
+	'UNREADABLE',
+	'UNSUPPORTED',
 	'UNKNOWN',
 ]);
 
@@ -39,6 +41,12 @@ export function normalizePowerMode(raw: string): RawPowerState {
 export function isSleep(state: string): boolean {
 	const upper = state.toUpperCase();
 	return upper.startsWith('STANDBY') || upper === 'SLEEP';
+}
+
+// hasNoReading reports a state that says nothing about whether the drive is
+// spinning, so it can neither end a sleep (a wake) nor count as awake (#204, #356).
+export function hasNoReading(state: string): boolean {
+	return isUnreadable(state) || isUnsupported(state);
 }
 
 // StateTracker does not poll itself — callers feed it observations from /drives

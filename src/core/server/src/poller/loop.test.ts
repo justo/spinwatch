@@ -221,6 +221,79 @@ describe('poller follower wakes', () => {
 	});
 });
 
+describe('poller drives with no power reading (#204, #356)', () => {
+	type D = { device: string; pool: string; model: string; serial: string; state: string; transport?: string };
+
+	async function run(drive: D, states: string[]) {
+		const db = openMemoryDb();
+		const handle = startPoller({
+			db,
+			stream: new EventStream(),
+			probe: {
+				describe: () => 'fake',
+				drives: async () => [drive],
+				health: async () => {},
+				info: async () => ({ watch_paths: [], monitored_devices: [] }),
+				eventsQuery: async () => [],
+				sleep: async () => {},
+			} as unknown as ProbeClient,
+			log: silent,
+			intervalOverrideSeconds: 1,
+		});
+		await handle.started;
+		for (const s of states) {
+			drive.state = s;
+			await new Promise(r => setTimeout(r, 1_100));
+		}
+		await handle.stop();
+		return db;
+	}
+
+	const sas = (state: string): D => ({
+		device: '/dev/sdc',
+		pool: 'tank',
+		model: 'SEAGATE ST4000NM0023',
+		serial: 'SERIAL123',
+		state,
+		transport: 'scsi',
+	});
+
+	const rows = (db: ReturnType<typeof openMemoryDb>) =>
+		db.prepare('SELECT raw_state, tier FROM disk_states ORDER BY id').all() as { raw_state: string; tier: string }[];
+
+	test('STANDBY → UNSUPPORTED is not a wake, and is recorded as unsupported', async () => {
+		const db = await run(sas('STANDBY'), ['UNSUPPORTED']);
+		expect(db.prepare('SELECT id FROM wake_events').all()).toHaveLength(0);
+		expect(rows(db).at(-1)).toEqual({ raw_state: 'UNSUPPORTED', tier: 'unsupported' });
+	});
+
+	test('UNSUPPORTED → ACTIVE is not a wake', async () => {
+		const db = await run(sas('UNSUPPORTED'), ['ACTIVE']);
+		expect(db.prepare('SELECT id FROM wake_events').all()).toHaveLength(0);
+		expect(rows(db).map(r => r.tier)).toEqual(['unsupported', 'spinning']);
+	});
+
+	test('STANDBY → UNREADABLE is not a wake, and keeps its own state rather than UNKNOWN', async () => {
+		const drive = { device: '/dev/sda', pool: 'tank', model: 'WD', serial: 'S-A', state: 'STANDBY' };
+		const db = await run(drive, ['UNREADABLE']);
+		expect(db.prepare('SELECT id FROM wake_events').all()).toHaveLength(0);
+		expect(rows(db).at(-1)).toEqual({ raw_state: 'UNREADABLE', tier: 'unreadable' });
+	});
+
+	test('an unsupported drive is still registered by serial and stamped present each tick', async () => {
+		const db = await run(sas('UNSUPPORTED'), ['UNSUPPORTED']);
+		const disk = db.prepare('SELECT serial, model, last_seen_at FROM disks').get() as {
+			serial: string;
+			model: string;
+			last_seen_at: number | null;
+		};
+		expect(disk.serial).toBe('SERIAL123');
+		expect(disk.model).toBe('SEAGATE ST4000NM0023');
+		expect(disk.last_seen_at).not.toBeNull();
+		expect(rows(db)).toEqual([{ raw_state: 'UNSUPPORTED', tier: 'unsupported' }]);
+	});
+});
+
 describe('poller platter evidence (#302)', () => {
 	function platterProbe(state: { current: string }, windows: unknown[]): ProbeClient {
 		return {
