@@ -24,7 +24,7 @@ The probe's entire contract with the host is ten surfaces:
 | `smartctl --json --info` | `internal/drives/smartctl.go` | owed |
 | `zpool status -LP -t` | `internal/zfs/poolstatus.go` | **have one** (#271), row closed |
 | `blkid -o export` | `internal/drives/pool.go` | **have one** (#271) |
-| `zfs mount -j` | `internal/drives/datasets.go` | **have one** (#271) |
+| `/proc/1/mountinfo` (was `zfs mount -j`, #234) | `internal/drives/datasets.go`, `internal/mounttable/` | **have one** (25.10.7 and 27.0.0-RC.1, #234) |
 | `journalctl --output json` | `internal/journal/journal.go` | owed |
 | `openSeaChest_PowerControl --showEPCSettings` | `internal/drives/epc.go` | **have one** (#270) |
 | sysfs, `/proc`, the txgs kstat | `sgmap.go`, `attribution/proc.go`, `txg/kstat.go` | **kstat + cgroup** (#271); sg layout owed by the array |
@@ -102,9 +102,10 @@ successful "ran, found no ZFS members" — deliberately distinct from an error, 
 therefore indistinguishable from a misread format. Every drive then reports an
 empty pool while looking healthy.
 
-`zfs mount -j` is worse, because it is JSON: a renamed key does not fail to
+`zfs mount -j` was worse, because it is JSON: a renamed key does not fail to
 unmarshal, it decodes to the zero value. The probe would start, log nothing
-unusual, discover no watch paths, and capture no events.
+unusual, discover no watch paths, and capture no events. Discovery reads the
+kernel's mount table instead since #234, pinned by captures from two releases.
 
 `parentDevice` exists twice — Go and TypeScript — kept in step by review, driven
 by no shared fixture, and covering device shapes we expect TrueNAS to present
@@ -117,8 +118,14 @@ never been checked against a journal window spanning a real wake, which is the
 only way to find out whether it is too narrow. Too narrow returns an empty list,
 which looks exactly like a quiet window.
 
-`journalctl --since/--until` is passed a local-time layout; if the host
-interprets it otherwise, every query silently misses its window.
+`journalctl --since/--until` is passed `@<epoch>` bounds, so the host's zone no
+longer matters; the zoneless local-time layout it replaced was read in the host's
+zone and missed by the UTC offset on any non-UTC NAS. The `@` form is from
+systemd.time(7) and has not run on TrueNAS; if it is rejected every query errors,
+which is loud.
+
+The field names are settled: `testdata/journalctl/` (2026-10-19, rig, #228)
+pins them. The filter and the `@<epoch>` bounds are not.
 
 ### 5. TrueNAS middleware response shapes — #279
 

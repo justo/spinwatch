@@ -699,14 +699,15 @@ paths:
               example:
                 ok: false
                 checks:
-                  - name: zfs
-                    required: ">=2.3.0"
-                    found: "2.2.2"
+                  - name: zpool
+                    required: present
+                    found: ""
                     status: fail
                     detail: >-
-                      the host has zfs 2.2.2 but the probe needs >= 2.3.0 —
-                      dataset discovery uses `zfs mount -j`, whose JSON output
-                      landed in OpenZFS 2.3.0. Upgrade the host's zfs
+                      the host does not provide zpool — pool health and
+                      scrub/resilver/trim state come from `zpool status`.
+                      Install it on the host (the probe image deliberately does
+                      not bundle it)
                   - name: journalctl
                     required: present
                     found: ""
@@ -1281,15 +1282,15 @@ components:
         name:
           type: string
           description: Dependency identifier.
-          example: zfs
+          example: zpool
         required:
           type: string
           description: What the probe needs.
-          example: ">=2.3.0"
+          example: present
         found:
           type: string
           description: What the host has. Empty means not found.
-          example: "2.2.2"
+          example: "2.3.9"
         status:
           type: string
           enum: [ok, warn, fail]
@@ -1301,9 +1302,9 @@ components:
           type: string
           description: Operator-facing message, including the remediation.
           example: >-
-            the host has zfs 2.2.2 but the probe needs >= 2.3.0 — dataset
-            discovery uses `zfs mount -j`, whose JSON output landed in OpenZFS
-            2.3.0. Upgrade the host's zfs
+            the host does not provide zpool — pool health and
+            scrub/resilver/trim state come from `zpool status`. Install it on
+            the host (the probe image deliberately does not bundle it)
 
     Diagnostics:
       type: object
