@@ -99,6 +99,21 @@ The issue tracker has the full list. These are the major pieces:
   chips sold after that lack it, notably the AMD processors in the HP MicroServer
   N40L/N54L. On those, the app exits at startup and says why.
 
+## Not supported
+
+- **TrueNAS CORE, or any OS other than TrueNAS SCALE.**
+- **TrueNAS releases older than 25.04.**
+- **SSDs and NVMe drives.** Only spinning drives are monitored.
+- **SAS drives and hardware RAID volumes.** SpinWatch can't read their power state yet
+  ([#355](https://github.com/justo/spinwatch/issues/355)).
+- **USB-attached drives.**
+- **More than one NAS per install.**
+- **Naming containers started outside TrueNAS Apps.** Their I/O is still attributed to
+  the process.
+- **Telling scheduled runs from manual ones** for scrub, snapshot, rsync, cron and cloud
+  backup jobs. TrueNAS only shows replication and cloud sync jobs to a read-only key.
+- **Changing power settings or spinning drives down.** SpinWatch only observes.
+
 ## Install
 
 The images are published to GHCR: `ghcr.io/justo/spinwatch/probe` and
