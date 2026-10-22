@@ -7,7 +7,7 @@
 // All endpoints are best-effort: callers should tolerate transient failures
 // and not crash the loop on a single error.
 
-import type { PoolAccess } from '@spinwatch/shared';
+import type { PoolAccess, Transport } from '@spinwatch/shared';
 
 export type Drive = {
 	device: string;
@@ -15,6 +15,8 @@ export type Drive = {
 	model: string;
 	serial: string;
 	state: string;
+	// Absent from a probe predating #356. Only `ata` drives have a power state.
+	transport?: Transport;
 	// TrueNAS' HDD Standby setting: "ALWAYS ON" or minutes as a string ("30").
 	// Configured intent, never evidence the drive sleeps.
 	hdd_standby?: string;

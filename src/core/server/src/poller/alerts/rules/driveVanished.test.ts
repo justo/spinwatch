@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { openMemoryDb, registerDisk, raiseAlert } from '../../../db';
+import { insertState, openMemoryDb, registerDisk, raiseAlert } from '../../../db';
 import type { AlertContext } from '../types';
 import { driveVanishedRule } from './driveVanished';
 
@@ -82,5 +82,17 @@ describe('driveVanishedRule', () => {
 			title: 't',
 		});
 		expect(driveVanishedRule.evaluate(ctx(db))).toEqual([]);
+	});
+});
+
+describe('driveVanishedRule — unsupported drives (#356)', () => {
+	test('presence still applies to a drive whose power state is never read', () => {
+		const db = openMemoryDb();
+		const id = registerDisk(db, { device: '/dev/sdc', pool: 'tank', serial: 'SERIAL123' });
+		insertState(db, '/dev/sdc', 'UNSUPPORTED', 'unsupported', NOW - 7200);
+		expect(driveVanishedRule.evaluate(ctx(db))).toEqual([]);
+
+		setLastSeen(db, id, NOW - 3600);
+		expect(driveVanishedRule.evaluate(ctx(db)).map(d => d.key)).toEqual([String(id)]);
 	});
 });

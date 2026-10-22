@@ -33,6 +33,8 @@ const RAW_MAP: Record<string, TimelinePowerState> = {
 	// not watching" — blaming the monitor for a drive that would not answer,
 	// and erasing the distinction this state exists to draw.
 	UNREADABLE: 'unreadable',
+	// A non-ATA drive (#356). Same reason: it was watched, so it must not hatch as NO DATA.
+	UNSUPPORTED: 'unsupported',
 };
 
 // Cap the open tail at the last sighting and hatch the rest. Clamped forward of

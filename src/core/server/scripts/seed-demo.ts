@@ -47,7 +47,7 @@ db.prepare('INSERT INTO daemon_sessions (started_at, last_seen_at) VALUES (?, ?)
 
 // `pool: null` is the "Unknown" bucket — a monitored drive with no pool, in
 // practice a DEVICES allowlist entry that did not resolve (#189).
-const disks: { device: string; label: string; pool: string | null; model: string }[] = [
+const disks: { device: string; label: string; pool: string | null; model: string; serial?: string }[] = [
 	{ device: '/dev/sda', label: 'tank-1', pool: 'tank', model: 'ST16000NM001G' },
 	{ device: '/dev/sdb', label: 'tank-2', pool: 'tank', model: 'ST16000NM001G' },
 	{ device: '/dev/sdc', label: 'tank-3', pool: 'tank', model: 'ST16000NM001G' },
@@ -57,10 +57,13 @@ const disks: { device: string; label: string; pool: string | null; model: string
 	// departure — so every surface still lists it, and `present` is the only
 	// thing that stops it being drawn as whatever state it was last seen in.
 	{ device: '/dev/sdf', label: 'tank-4', pool: 'tank', model: 'ST16000NM001G' },
+	// A native SAS drive (#356): the probe reads no power state from it, so the
+	// pool it sits in must never read as asleep.
+	{ device: '/dev/sdg', label: 'tank-5', pool: 'tank', model: 'SEAGATE ST4000NM0023', serial: 'SERIAL123' },
 ];
 // spare-1 left at TrueNAS' Always On default raises standby_disabled (#226).
 for (const d of disks) {
-	registerDisk(db, { ...d, serial: d.label, hdd_standby: d.label === 'spare-1' ? 'ALWAYS ON' : '30' });
+	registerDisk(db, { ...d, serial: d.serial ?? d.label, hdd_standby: d.label === 'spare-1' ? 'ALWAYS ON' : '30' });
 }
 
 // UNREADABLE (#204): the device would not answer, so the probe recorded that
@@ -77,7 +80,7 @@ for (let t = unreadableFrom; t < unreadableFrom + 4 * H; t += 30 * 60) {
 db.prepare(
 	"UPDATE disks SET vdev_state = 'FAULTED', vdev_note = 'too many errors', vdev_read = 86, vdev_cksum = 23 WHERE label = 'tank-3'",
 ).run();
-db.prepare("UPDATE disks SET vdev_state = 'ONLINE' WHERE label IN ('tank-1', 'tank-2', 'backup-1')").run();
+db.prepare("UPDATE disks SET vdev_state = 'ONLINE' WHERE label IN ('tank-1', 'tank-2', 'tank-5', 'backup-1')").run();
 db.prepare(`
   INSERT INTO config (key, value, updated_at) VALUES ('pool_health', ?, unixepoch())
   ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
@@ -96,6 +99,7 @@ db.prepare(`
 				{ device: '/dev/sda1', state: 'ONLINE', read: 0, write: 0, cksum: 0 },
 				{ device: '/dev/sdb1', state: 'ONLINE', read: 0, write: 0, cksum: 0 },
 				{ device: '/dev/sdc1', state: 'FAULTED', read: 86, write: 0, cksum: 23, note: 'too many errors' },
+				{ device: '/dev/sdg1', state: 'ONLINE', read: 0, write: 0, cksum: 0 },
 			],
 		},
 		backup: { health: 'ONLINE', status_text: '', errors_text: 'No known data errors', vdevs: [] },
@@ -130,6 +134,8 @@ db.prepare('UPDATE pool_memberships SET joined_at = ? WHERE left_at IS NULL').ru
 
 const st = (device: string, tier: 'spinning' | 'low_power' | 'sleep', raw: string, hoursAgo: number) =>
 	insertState(db, device, raw, tier, now - Math.round(hoursAgo * H));
+
+insertState(db, '/dev/sdg', 'UNSUPPORTED', 'unsupported', now - 24 * H);
 
 // backup-1: sleeps most of the day.
 st('/dev/sdd', 'spinning', 'IDLE_B', 24);

@@ -21,6 +21,8 @@ it is visibly a guess, and the code carries an `UNVALIDATED(#N)` marker.
 | `cgroup/` | `/proc/<pid>/cgroup` | the VM rig |
 | `nsenter/` | nsenter's two failure diagnostics | the VM rig |
 | `midclt/` | TrueNAS middleware responses | the VM rig |
+| `sysfs/` | `/sys/block/<dev>/device/{vendor,model,vpd_pg89}` | the VM rig, 25.10.7 and 27.0.0-RC.1 (#356) |
+| `smartctl/` | `smartctl --json --nocheck=standby --info` (bundled 7.5) | the VM rig, 25.10.7 and 27.0.0-RC.1 (#356) |
 | `journalctl/` | `journalctl --output json`, a SMART-test cron run | the VM rig, 2026-10-19 (#228) |
 | `smbstatus/` | `smbstatus -j` | the VM rigs, 2026-10-22, 25.10.7 and 27.0.0-RC.1 (#239) |
 

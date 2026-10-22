@@ -87,11 +87,23 @@ All discovered drives with current power state and identity.
 
 ```json
 [
-  { "device": "/dev/sda", "pool": "tank", "model": "WDC WD40EFRX-68N32N0", "serial": "WD-ABC123", "state": "STANDBY" }
+  { "device": "/dev/sda", "pool": "tank", "model": "WDC WD40EFRX-68N32N0", "serial": "WD-ABC123", "state": "STANDBY", "transport": "ata" }
 ]
 ```
 
-`state` values: `ACTIVE`, `IDLE`, `IDLE_A`, `IDLE_B`, `IDLE_C`, `STANDBY`, `STANDBY_Y`, `SLEEP`.
+`state` values: `ACTIVE`, `IDLE`, `IDLE_A`, `IDLE_B`, `IDLE_C`, `STANDBY`, `STANDBY_Y`, `SLEEP`,
+`UNREADABLE` (present, power state could not be determined — including a failed
+CHECK POWER MODE, which smartctl itself reports as SLEEP), and `UNSUPPORTED`.
+
+`transport` is `ata`, `scsi`, `nvme` or `unknown`, read from sysfs without sending
+the drive any command (#356): `ata` when `/sys/block/<dev>/device/vendor` is `ATA`
+or `vpd_pg89` exists, `nvme` for NVMe, `scsi` for any other vendor, `unknown` when
+sysfs has no entry or no vendor. A `scsi` drive (SAS, a RAID logical disk) reports
+`UNSUPPORTED` and is sent nothing — no smartctl, no openSeaChest, no hdparm — until
+real SAS support can be validated (#355); every other transport is read as before.
+`POST /sleep` answers 409 for anything but `ata`. A `scsi` drive's `model` and `serial`
+come from middleware's `disk.query`, since smartctl is never run against it; ATA
+drives keep smartctl's identity only.
 
 `epc` is the drive's real Extended Power Conditions configuration, read via
 openSeaChest (#238) and present only once a read has succeeded:

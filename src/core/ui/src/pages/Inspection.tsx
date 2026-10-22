@@ -32,7 +32,11 @@ const TIER: Record<string, string> = {
 	low_power: 'Low power',
 	sleep: 'Asleep',
 	unreadable: 'Unreadable',
+	unsupported: 'Not supported',
 };
+
+// A non-ATA drive (#356) has no power state, so no sleep check can pass or fail on it.
+const excluded = (disk: InspectionDisk): boolean => disk.tier === 'unsupported';
 
 function CheckRow({ check }: { check: InspectionCheck }) {
 	const v = VERDICT[check.verdict];
@@ -75,6 +79,23 @@ function CheckRow({ check }: { check: InspectionCheck }) {
 }
 
 function DiskSection({ disk }: { disk: InspectionDisk }) {
+	if (excluded(disk)) {
+		return (
+			<details className="sw-insp__disk" data-excluded="unsupported" open>
+				<summary>
+					<span className="sw-insp__diskname">{disk.name}</span>
+					{disk.model && <span className="sw-insp__model">{disk.model}</span>}
+					<span className="sw-insp__tier">{TIER.unsupported}</span>
+				</summary>
+				<div className="sw-insp__summary">
+					Power state not supported — excluded from sleep checks.{' '}
+					<a className="sw-insp__issue" href={`${ISSUE_URL}355`} target="_blank" rel="noreferrer">
+						#355
+					</a>
+				</div>
+			</details>
+		);
+	}
 	const flags = disk.checks.filter(c => c.verdict === 'flag').length;
 	return (
 		<details className="sw-insp__disk" open>
@@ -94,7 +115,9 @@ function DiskSection({ disk }: { disk: InspectionDisk }) {
 }
 
 function PoolCard({ pool }: { pool: InspectionPool }) {
-	const flags = [...pool.checks, ...pool.disks.flatMap(d => d.checks)].filter(c => c.verdict === 'flag').length;
+	const flags = [...pool.checks, ...pool.disks.filter(d => !excluded(d)).flatMap(d => d.checks)].filter(
+		c => c.verdict === 'flag',
+	).length;
 	return (
 		<Card
 			title={pool.pool ? `Pool · ${pool.pool}` : 'Drives with no pool'}

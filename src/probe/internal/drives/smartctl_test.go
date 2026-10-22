@@ -1,6 +1,7 @@
 package drives
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -290,5 +291,42 @@ func TestState_Timeout_IsUnreadableNotAnError(t *testing.T) {
 	}
 	if state != Unreadable {
 		t.Errorf("State() = %q, want %q", state, Unreadable)
+	}
+}
+
+func fakeSmartctlCapture(t *testing.T, name string, exitCode int) {
+	t.Helper()
+	fixture, err := filepath.Abs(filepath.Join("..", "..", "test", "hostsim", "testdata", "smartctl", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeFakeBinary(t, "smartctl", fmt.Sprintf("cat %q; exit %d", fixture, exitCode))
+}
+
+// --device=sat on a SCSI target (#356): CHECK POWER MODE fails, and smartctl
+// reports ata_value -1 named SLEEP, exit 2. That drive is not asleep.
+func TestState_FailedPowerCheckIsUnreadableNotSleep(t *testing.T) {
+	fakeSmartctlCapture(t, "info-sat-on-scsi-disk.json", 2)
+	state, err := State("/dev/sda")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if state != Unreadable {
+		t.Errorf("State() = %q, want %q", state, Unreadable)
+	}
+}
+
+func TestState_CapturedATAReadsItsPowerMode(t *testing.T) {
+	fakeSmartctlCapture(t, "info-sat-on-ata-disk.json", 0)
+	state, err := State("/dev/sdo")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if state != "ACTIVE or IDLE" {
+		t.Errorf("State() = %q, want %q", state, "ACTIVE or IDLE")
+	}
+	info, _ := Inventory("/dev/sdo")
+	if info.Serial != "SATA0001" || info.Model != "QEMU HARDDISK" {
+		t.Errorf("Inventory() = %+v, want the captured identity", info)
 	}
 }

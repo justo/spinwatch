@@ -11,8 +11,7 @@ import type { Database } from 'bun:sqlite';
 import type { EventStream } from '../../stream';
 import { ProbeHttpError } from '../probe-client';
 import type { ProbeClient, Drive, ProbeInfo } from '../probe-client';
-import { StateTracker, isSleep, type Transition } from '../state-machine';
-import { isUnreadable } from '@spinwatch/shared';
+import { StateTracker, hasNoReading, isSleep, type Transition } from '../state-machine';
 import { selectPrimary } from '../attribution';
 import { startSampler, readContinuousConfig, type SamplerHandle } from '../sampler';
 import { applyVdevState, openPoolMembers, vdevReadingsByDisk } from '../vdevState';
@@ -516,8 +515,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		//
 		// The cost is a genuinely missed wake when a drive sleeps, goes unreadable,
 		// and wakes while still unreadable. That is the right trade: a missing row
-		// is a gap, a fabricated one is a lie.
-		if (isSleep(transition.from) && !isUnreadable(transition.to)) {
+		// is a gap, a fabricated one is a lie. UNSUPPORTED is refused the same way (#356).
+		if (isSleep(transition.from) && !hasNoReading(transition.to)) {
 			return { device: transition.device, pool: drive.pool ?? null, diskId };
 		}
 		return null;
@@ -725,7 +724,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				d.pool === pool &&
 				!waking.has(d.device) &&
 				!isSleep(d.state) &&
-				!isUnreadable(d.state) &&
+				!hasNoReading(d.state) &&
 				leader.diskIds.includes(getDiskIdByDevice(db, d.device) ?? -1),
 		);
 		return peerAwake ? leader.id : null;

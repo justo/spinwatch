@@ -228,3 +228,41 @@ describe('buildSleepInspection', () => {
 		expect(find(checks, 'placement').alerts).toHaveLength(1);
 	});
 });
+
+describe('buildSleepInspection — unsupported drives (#356)', () => {
+	function sas(db: Db, device: string, pool: string, hddStandby: string | null = 'ALWAYS ON'): number {
+		const id = member(db, device, pool, hddStandby);
+		insertState(db, device, 'UNSUPPORTED', 'unsupported', NOW - 10 * D + 60);
+		return id;
+	}
+
+	test('a pool with an unsupported member is never reported asleep', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank');
+		sas(db, '/dev/sdc', 'tank');
+		naps(db, '/dev/sda', [30, 20, 10]);
+		const share = find(buildSleepInspection(db, NOW).pools[0]!.checks, 'pool_sleep_share');
+
+		expect(share.verdict).toBe('unknown');
+		expect(share.summary).toContain('not ATA');
+		expect(share.facts).toContainEqual({ label: 'Pool asleep, last 24h', value: 'unknown' });
+	});
+
+	test('the unsupported drive carries its tier and concludes nothing about sleep or HDD Standby', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank', 'ALWAYS ON');
+		const sdc = sas(db, '/dev/sdc', 'tank');
+		const disks = buildSleepInspection(db, NOW).pools[0]!.disks;
+		const disk = disks.find(d => d.disk_id === sdc)!;
+
+		expect(disk.tier).toBe('unsupported');
+		expect(find(disk.checks, 'sleep').verdict).toBe('unknown');
+		expect(find(disk.checks, 'restart').verdict).toBe('unknown');
+		expect(find(disk.checks, 'peers').verdict).toBe('unknown');
+		expect(find(disk.checks, 'always_on').verdict).toBe('none');
+
+		const ata = find(disks.find(d => d.disk_id !== sdc)!.checks, 'always_on');
+		expect(ata.verdict).toBe('flag');
+		expect(ata.facts.find(f => f.label === 'Pool-mates')).toBeUndefined();
+	});
+});

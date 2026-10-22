@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { openMemoryDb, registerDisk } from '../../../db';
+import { insertState, openMemoryDb, registerDisk } from '../../../db';
 import type { AlertContext } from '../types';
 import { standbyDisabledRule } from './standbyDisabled';
 
@@ -52,5 +52,31 @@ describe('standbyDisabledRule', () => {
 		const drafts = standbyDisabledRule.evaluate(ctx(db));
 		expect(drafts.map(d => d.key)).toEqual([`disk:${sdx}`]);
 		expect(drafts[0]!.detail).not.toContain('pool-mates');
+	});
+});
+
+describe('standbyDisabledRule — unsupported drives (#356)', () => {
+	function sas(db: Db, device: string, pool: string, hdd_standby: string | null): number {
+		const id = disk(db, device, pool, hdd_standby);
+		insertState(db, device, 'UNSUPPORTED', 'unsupported', NOW - 60);
+		return id;
+	}
+
+	test('an unsupported drive set to Always On raises nothing', () => {
+		const db = openMemoryDb();
+		sas(db, '/dev/sdc', 'tank', 'ALWAYS ON');
+		disk(db, '/dev/sda', 'tank', '30');
+		expect(standbyDisabledRule.evaluate(ctx(db))).toEqual([]);
+	});
+
+	test('it still counts as a member, so the ATA drives are named one by one, not as the whole pool', () => {
+		const db = openMemoryDb();
+		const sda = disk(db, '/dev/sda', 'tank', 'ALWAYS ON');
+		const sdb = disk(db, '/dev/sdb', 'tank', 'ALWAYS ON');
+		sas(db, '/dev/sdc', 'tank', '20');
+
+		const drafts = standbyDisabledRule.evaluate(ctx(db));
+		expect(drafts.map(d => d.key)).toEqual([`disk:${sda}`, `disk:${sdb}`]);
+		expect(drafts[0]!.detail).not.toContain('20 min');
 	});
 });

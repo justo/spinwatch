@@ -336,7 +336,10 @@ export function PoolTimelinePanel({
 					{isPool && (
 						<div className="dtp-stats">
 							<span style={{ fontSize: 10, color: 'var(--fg-3)' }}>
-								asleep <b style={{ color: 'var(--fg-1)', fontWeight: 600 }}>{stats.asleepPct}%</b>
+								asleep{' '}
+								<b style={{ color: 'var(--fg-1)', fontWeight: 600 }}>
+									{stats.asleepPct === null ? '—' : `${stats.asleepPct}%`}
+								</b>
 							</span>
 							<span style={{ fontSize: 10, color: 'var(--fg-3)' }}>
 								wakes{' '}
@@ -504,7 +507,10 @@ export function PoolTimelinePanel({
 														)}
 														<div className="dtp-stats">
 															<span style={{ fontSize: 9.5, color: 'var(--fg-3)' }}>
-																asleep <b style={{ color: 'var(--fg-1)', fontWeight: 600 }}>{dStat.asleepPct}%</b>
+																asleep{' '}
+																<b style={{ color: 'var(--fg-1)', fontWeight: 600 }}>
+																	{dStat.asleepPct === null ? '—' : `${dStat.asleepPct}%`}
+																</b>
 															</span>
 															<span style={{ fontSize: 9.5, color: 'var(--fg-3)' }}>
 																wakes{' '}

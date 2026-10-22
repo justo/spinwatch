@@ -7,7 +7,7 @@
 // "no data" when *every* member is. Priority comes from POWER_STATES.order (the
 // upstream source of truth — active 4 … unknown 0), never a hardcoded ranking, so
 // a new state level slots in without touching this file.
-import { POWER_STATE_BY_KEY, UNKNOWN_STATE } from '@spinwatch/shared';
+import { POWER_STATE_BY_KEY, UNKNOWN_STATE, UNSUPPORTED_STATE } from '@spinwatch/shared';
 import type { TimelinePowerState, TimelineSegment } from '@spinwatch/shared';
 
 const order = (s: TimelinePowerState): number => POWER_STATE_BY_KEY[s]?.order ?? 0;
@@ -68,14 +68,18 @@ export function aggregatePoolSegments(members: PoolMember[], now: number): Timel
 		const mid = (a + b) / 2;
 		let best: TimelinePowerState = UNKNOWN_STATE;
 		let bestPr = -1;
+		let anyUnsupported = false;
 		for (const m of members) {
 			const st = stateAt(m.segments, mid, horizon) ?? UNKNOWN_STATE;
+			if (st === UNSUPPORTED_STATE) anyUnsupported = true;
 			const pr = order(st);
 			if (pr > bestPr) {
 				bestPr = pr;
 				best = st;
 			}
 		}
+		// A member whose state is never read could be spinning, so the pool cannot be called asleep (#356).
+		if (anyUnsupported && POWER_STATE_BY_KEY[best]?.asleep) best = UNSUPPORTED_STATE;
 		raw.push({ startedAt: a, endedAt: b, state: best });
 	}
 

@@ -97,6 +97,24 @@ func TestHDDStandbyByDevice_Captured(t *testing.T) {
 	}
 }
 
+// `model` is null on the boot disk and the phantom floppy, which must decode
+// rather than fail the whole table — and with it discovery.
+func TestIdentityByDevice_Captured(t *testing.T) {
+	var disks []Disk
+	if err := json.Unmarshal(midcltCapture(t, "disk-query-pools.json"), &disks); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	identity := IdentityByDevice(disks)
+	if got := identity["/dev/sda"]; got.Serial != "VDEV0001" || got.Model != "QEMU_HARDDISK" {
+		t.Errorf("identity[/dev/sda] = %+v, want VDEV0001 / QEMU_HARDDISK", got)
+	}
+	for _, device := range []string{"/dev/vda", "/dev/fd0"} {
+		if got, found := identity[device]; found {
+			t.Errorf("identity[%q] = %+v, want absent — empty serial and null model", device, got)
+		}
+	}
+}
+
 // After `disk.update {"hddstandby": "30"}` on sdi: the minutes arrive as a
 // string. Typed as a number, this decode would fail and take discovery with it.
 func TestHDDStandbyByDevice_SetValueIsAString(t *testing.T) {

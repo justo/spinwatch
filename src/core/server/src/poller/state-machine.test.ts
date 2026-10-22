@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { StateTracker, normalizePowerMode, isSleep } from './state-machine';
+import { StateTracker, hasNoReading, normalizePowerMode, isSleep } from './state-machine';
 
 describe('normalizePowerMode', () => {
 	test('maps legacy "ACTIVE or IDLE" to ACTIVE', () => {
@@ -12,6 +12,20 @@ describe('normalizePowerMode', () => {
 	test('maps unrecognised strings to UNKNOWN', () => {
 		expect(normalizePowerMode('flying')).toBe('UNKNOWN');
 	});
+	test('keeps UNREADABLE and UNSUPPORTED rather than folding them into UNKNOWN', () => {
+		expect(normalizePowerMode('UNREADABLE')).toBe('UNREADABLE');
+		expect(normalizePowerMode('unsupported')).toBe('UNSUPPORTED');
+	});
+});
+
+describe('hasNoReading', () => {
+	test('UNREADABLE and UNSUPPORTED say nothing about the spindle', () => {
+		expect(hasNoReading('UNREADABLE')).toBe(true);
+		expect(hasNoReading('UNSUPPORTED')).toBe(true);
+	});
+	test('power states and UNKNOWN are not no-reading states', () => {
+		for (const s of ['ACTIVE', 'IDLE_C', 'STANDBY', 'SLEEP', 'UNKNOWN']) expect(hasNoReading(s)).toBe(false);
+	});
 });
 
 describe('isSleep', () => {
@@ -23,6 +37,9 @@ describe('isSleep', () => {
 	test('spinning states are not sleep', () => {
 		expect(isSleep('ACTIVE')).toBe(false);
 		expect(isSleep('IDLE_A')).toBe(false);
+	});
+	test('UNSUPPORTED is not sleep', () => {
+		expect(isSleep('UNSUPPORTED')).toBe(false);
 	});
 });
 

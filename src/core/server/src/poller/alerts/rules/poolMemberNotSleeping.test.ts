@@ -232,3 +232,35 @@ describe('poolMemberNotSleepingRule', () => {
 		expect(observePeers(paused, true).map(o => o.outcome)).toEqual(['not_recording', 'not_recording']);
 	});
 });
+
+describe('poolMemberNotSleepingRule — unsupported drives (#356)', () => {
+	function sas(db: Db, device: string, pool: string): number {
+		const id = member(db, device, pool);
+		insertState(db, device, 'UNSUPPORTED', 'unsupported', NOW - 10 * D + 60);
+		return id;
+	}
+
+	test('an unsupported member is never raised, however much its pool-mates sleep', () => {
+		const db = openMemoryDb();
+		observedSince(db, NOW - 10 * D);
+		const sdc = sas(db, '/dev/sdc', 'tank');
+		member(db, '/dev/sda', 'tank');
+		naps(db, '/dev/sda', [30, 20, 10, 5]);
+
+		expect(poolMemberNotSleepingRule.evaluate(ctx(db))).toEqual([]);
+		expect(observePeers(ctx(db), true).find(o => o.diskId === sdc)!.outcome).toBe('unsupported');
+	});
+
+	test('an unsupported pool-mate is not a peer to compare against', () => {
+		const db = openMemoryDb();
+		observedSince(db, NOW - 10 * D);
+		const sda = member(db, '/dev/sda', 'tank');
+		const sdb = member(db, '/dev/sdb', 'tank');
+		sas(db, '/dev/sdc', 'tank');
+		naps(db, '/dev/sdb', [30, 20, 10]);
+
+		const o = observePeers(ctx(db), true).find(p => p.diskId === sda)!;
+		expect(o.outcome).toBe('raises');
+		expect(o.peers.map(p => p.diskId)).toEqual([sdb]);
+	});
+});

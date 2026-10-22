@@ -217,3 +217,41 @@ describe('the consolidated baseline', () => {
 		).toThrow();
 	});
 });
+
+describe('migration 7: unsupported tier (#356)', () => {
+	const insert = (db: Database, tier: string, at: number) =>
+		db
+			.prepare('INSERT INTO disk_states (disk_id, raw_state, tier, recorded_at) VALUES (1, ?, ?, ?)')
+			.run('UNSUPPORTED', tier, at);
+
+	test("disk_states.tier accepts 'unsupported'", () => {
+		const db = openMemoryDb();
+		db.prepare('INSERT INTO disks (id, serial) VALUES (1, ?)').run('SERIAL123');
+		expect(() => insert(db, 'unsupported', 1)).not.toThrow();
+		expect(() => insert(db, 'bogus', 2)).toThrow();
+	});
+
+	test('rebuilds a pre-#356 table keeping its rows and index', () => {
+		const db = new Database(':memory:');
+		db.exec('PRAGMA foreign_keys = ON');
+		runMigrations(
+			db,
+			migrations.filter(m => m.id < 7),
+		);
+		db.prepare('INSERT INTO disks (id, serial) VALUES (1, ?)').run('SERIAL123');
+		db.prepare(
+			"INSERT INTO disk_states (id, disk_id, raw_state, tier, recorded_at) VALUES (9, 1, 'STANDBY', 'sleep', 5)",
+		).run();
+		expect(() => insert(db, 'unsupported', 6)).toThrow();
+
+		runMigrations(db);
+
+		expect(db.prepare('SELECT id, raw_state, tier, recorded_at FROM disk_states').all()).toEqual([
+			{ id: 9, raw_state: 'STANDBY', tier: 'sleep', recorded_at: 5 },
+		]);
+		expect(() => insert(db, 'unsupported', 6)).not.toThrow();
+		expect(objects(db, 'index')).toContain('idx_disk_states_lookup');
+		db.prepare('DELETE FROM disks WHERE id = 1').run();
+		expect(db.prepare('SELECT COUNT(*) AS n FROM disk_states').get()).toEqual({ n: 0 });
+	});
+});
