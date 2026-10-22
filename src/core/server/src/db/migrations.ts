@@ -107,7 +107,7 @@ export const migrations: Migration[] = [
 		},
 	},
 	{
-		id: 7,
+		id: 8,
 		name: 'SMB clients connected at wake detection (#239)',
 		up(db) {
 			// A sample row with no sessions is "nobody connected"; no sample row is "not known".
