@@ -167,8 +167,8 @@ func TestClassifyHostErr_NilAndMissingNsenter(t *testing.T) {
 // reviewed as such. (`zfs mount` in particular must never grow a dataset
 // argument: with one it mounts, without one it only lists.)
 func TestArgvContract(t *testing.T) {
-	since := time.Date(2026, 7, 13, 10, 0, 0, 0, time.Local)
-	until := time.Date(2026, 7, 13, 10, 5, 0, 0, time.Local)
+	since := time.Date(2026, 7, 13, 10, 0, 0, 0, time.UTC)
+	until := time.Date(2026, 7, 13, 10, 5, 0, 500, time.UTC)
 
 	cases := []struct {
 		name string
@@ -191,11 +191,6 @@ func TestArgvContract(t *testing.T) {
 			want: []string{"nsenter", "--target", "1", "--mount", "--", "blkid", "-o", "export"},
 		},
 		{
-			name: "zfs mount list (host)",
-			cmd:  zfsMountCmd(context.Background()),
-			want: []string{"nsenter", "--target", "1", "--mount", "--", "zfs", "mount", "-j"},
-		},
-		{
 			name: "zpool status (host)",
 			cmd:  zpoolStatusCmd(context.Background(), "tank"),
 			want: []string{"nsenter", "--target", "1", "--mount", "--", "zpool", "status", "-LP", "-t", "tank"},
@@ -211,8 +206,9 @@ func TestArgvContract(t *testing.T) {
 			want: []string{
 				"nsenter", "--target", "1", "--mount", "--",
 				"journalctl",
-				"--since", "2026-07-13 10:00:00",
-				"--until", "2026-07-13 10:05:00",
+				"--since", "@1783936800",
+				"--until", "@1783937101", // rounded up, so the last instant stays in
+
 				"--output", "json",
 				"--no-pager",
 			},
@@ -221,11 +217,6 @@ func TestArgvContract(t *testing.T) {
 		// Version probes. Each must print a banner and exit — in particular
 		// `blkid -V` must never become plain `blkid`, which raw-probes every
 		// block device and would put megabytes of reads on the startup path.
-		{
-			name: "zfs version (host)",
-			cmd:  zfsVersionCmd(context.Background()),
-			want: []string{"nsenter", "--target", "1", "--mount", "--", "zfs", "version"},
-		},
 		{
 			name: "zpool version (host)",
 			cmd:  zpoolVersionCmd(context.Background()),

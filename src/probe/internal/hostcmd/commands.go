@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"time"
 )
 
@@ -22,11 +23,6 @@ func hdparmStandbyCmd(ctx context.Context, device string) *exec.Cmd {
 
 func blkidCmd(ctx context.Context) *exec.Cmd {
 	return hostCommand(ctx, "blkid", "-o", "export")
-}
-
-func zfsMountCmd(ctx context.Context) *exec.Cmd {
-	// Adding a dataset argument turns `zfs mount` from a listing into a mount.
-	return hostCommand(ctx, "zfs", "mount", "-j")
 }
 
 func zpoolStatusCmd(ctx context.Context, pool string) *exec.Cmd {
@@ -49,13 +45,20 @@ func smbstatusCmd(ctx context.Context) *exec.Cmd {
 	return hostCommand(ctx, "smbstatus", "-j")
 }
 
+// Epoch bounds, because a zoneless local time is read in the host's zone, not
+// the container's, and a non-UTC NAS would query hours off its window.
+// UNVALIDATED(#278): `@<seconds>` per systemd.time(7), never run on TrueNAS. A
+// journalctl that rejects it errors every query, so the wrong answer is loud.
 func journalctlCmd(ctx context.Context, since, until time.Time) *exec.Cmd {
-	const journalctlTimeLayout = "2006-01-02 15:04:05"
+	end := until.Unix()
+	if until.After(time.Unix(end, 0)) {
+		end++
+	}
 	return hostCommand(
 		ctx,
 		"journalctl",
-		"--since", since.Format(journalctlTimeLayout),
-		"--until", until.Format(journalctlTimeLayout),
+		"--since", "@"+strconv.FormatInt(since.Unix(), 10),
+		"--until", "@"+strconv.FormatInt(end, 10),
 		"--output", "json",
 		"--no-pager",
 	)
@@ -110,13 +113,6 @@ func Blkid() ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeoutBlkid)
 	defer cancel()
 	return runHost(ctx, "blkid", blkidCmd(ctx))
-}
-
-// ZfsMount returns the live mountpoint table as JSON.
-func ZfsMount() ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeoutZfsMount)
-	defer cancel()
-	return runHost(ctx, "zfs", zfsMountCmd(ctx))
 }
 
 // ZpoolStatus returns one pool's maintenance and health state. Output is

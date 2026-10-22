@@ -41,9 +41,11 @@ Citations are in `docs/2026-08-28-truenas-platform-integration-research.md`.
 
 Two consequences:
 
-- **`zfs.resource.query` is 25.10+.** #234 replaces `zfs mount -j` with it, so N-1
-  support means keeping `zfs mount -j` as the 25.04 path — or dropping 25.04 under
-  the clause above. Decide it on #234; it is the first place the policy bites.
+- **`zfs.resource.query` is 25.10+**, and so is not how datasets are found.
+  Decided on #234: the probe reads the host's mount table (`/proc/1/mountinfo`),
+  the table `zfs mount` lists, which is the same on every release in the window.
+  A feature that wants dataset *properties* (#77) calls `zfs.resource.query` as
+  a capability, absent on 25.04.
 - **Never build on `127.0.0.1:6000`.** Present on both current trains, gone in 27.
   Only the nginx-fronted `wss://` endpoint spans all three and is reachable from a
   catalog app.
@@ -54,9 +56,9 @@ Two consequences:
 as absence, or read `core.get_methods` once at connect. The recorded capability set
 is what the code branches on, and #230 surfaces it on `/info` and `/diagnostics`.
 
-The exception is a host binary whose absence is silent: preflight demands OpenZFS
-≥ 2.3.0 because below it `zfs mount -j` returns nothing instead of failing. That
-floor retires with `zfs mount -j` (#234).
+Host binaries carry no version floor. The one there was — OpenZFS ≥ 2.3.0, because
+`zfs mount -j` below it returns nothing instead of failing — retired with
+`zfs mount -j` (#234).
 
 ## Knowledge base lifecycle
 

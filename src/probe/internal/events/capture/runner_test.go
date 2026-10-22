@@ -72,7 +72,7 @@ func TestSyncMountTableInstallsNewTable(t *testing.T) {
 	}
 }
 
-// An empty result may be a failed `zfs mount -j`, so it must not drop paths.
+// An empty result may be an unreadable mount table, so it must not drop paths.
 func TestSyncMountTableKeepsPathsWhenDiscoveryEmpty(t *testing.T) {
 	table := map[string]string{"/mnt/tank": "tank"}
 	for _, result := range []map[string]string{nil, {}} {

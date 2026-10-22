@@ -14,7 +14,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// mountSettle keeps a pool import's ~150 mounts to one `zfs mount -j`.
+// mountSettle keeps a pool import's ~150 mounts to one rediscovery.
 const mountSettle = 500 * time.Millisecond
 
 // watchMountinfo signals the returned channel once a burst of fsType mount

@@ -27,14 +27,16 @@ type Zevent struct {
 // its blank line, not at the next header, so a follower blocked on the ring
 // still emits the newest event.
 type zeventParser struct {
-	current *Zevent
-	indent  string
-	emit    func(Zevent)
-	dropped func(n int)
+	current     *Zevent
+	indent      string
+	emit        func(Zevent)
+	dropped     func(lost int)
+	lastEID     uint64
+	dropPending bool
 }
 
-// UNVALIDATED(#335): "dropped N events" is read from zpool_main.c, never
-// captured. If the wording differs, ring overflow goes unlogged.
+// zpool's N counts how often the reader lost its place in the ring (1 in
+// every capture), not events lost: those are the eid gap to the next event.
 const droppedPrefix = "dropped "
 
 func (p *zeventParser) line(line string) {
@@ -58,13 +60,7 @@ func (p *zeventParser) line(line string) {
 	case strings.HasPrefix(line, "TIME "):
 	case strings.HasPrefix(line, droppedPrefix):
 		p.flush()
-		fields := strings.Fields(line)
-		if len(fields) < 2 || p.dropped == nil {
-			return
-		}
-		if n, err := strconv.Atoi(fields[1]); err == nil {
-			p.dropped(n)
-		}
+		p.dropPending = true
 	default:
 		p.flush()
 		// The header's timestamp is host-local time with no zone; the `time`
@@ -106,15 +102,27 @@ func (p *zeventParser) detail(kv string) {
 }
 
 func (p *zeventParser) flush() {
-	if p.current != nil && p.emit != nil {
+	if p.current == nil {
+		return
+	}
+	if p.dropPending && p.dropped != nil {
+		// -1: no event before the drop in this run to measure the gap from.
+		lost := -1
+		if p.lastEID > 0 && p.current.EID > p.lastEID {
+			lost = int(p.current.EID - p.lastEID - 1)
+		}
+		p.dropped(lost)
+	}
+	p.dropPending = false
+	p.lastEID = p.current.EID
+	if p.emit != nil {
 		p.emit(*p.current)
 	}
 	p.current = nil
 }
 
-// Start/finish of all three, and `resilver_type`, are captured (events-v-*.txt).
-// UNVALIDATED(#335): abort/resume/paused/cancel/suspend are read from sys/fs/zfs.h.
-// If a name differs, that edge goes unrecorded and the span ends at the poller's last sample.
+// Every class here is captured on zfs 2.3.9 and 2.4.4 (events-v-*.txt). A resilver
+// has no abort class: a cancelled rebuild posts resilver_finish (#335).
 var zeventKinds = map[string]Kind{
 	"sysevent.fs.zfs.scrub_start":     Scrub,
 	"sysevent.fs.zfs.scrub_finish":    Scrub,
@@ -172,6 +180,8 @@ type ZeventSensor struct {
 	snaps    *SnapshotStore
 	lastEID  uint64
 	lastAt   time.Time
+
+	onStateChange func(pool string)
 }
 
 func NewZeventSensor(store *ActivityStore, poolsFn func() []string, log *slog.Logger) *ZeventSensor {
@@ -226,6 +236,9 @@ func (s *ZeventSensor) record(event Zevent) {
 		s.lastAt = event.At
 	}
 	s.observeSnapshot(event)
+	if event.Class == stateChangeClass && s.onStateChange != nil {
+		s.onStateChange(event.Pool)
+	}
 
 	kind, ok := zeventKind(event)
 	if !ok || event.At.IsZero() || !slices.Contains(s.poolsFn(), event.Pool) {
@@ -235,7 +248,11 @@ func (s *ZeventSensor) record(event Zevent) {
 	s.log.Debug("zfs activity from zevent", "pool", event.Pool, "kind", kind, "class", event.Class)
 }
 
-func (s *ZeventSensor) droppedEvents(n int) {
+func (s *ZeventSensor) droppedEvents(lost int) {
+	if lost == 0 {
+		s.log.Debug("zpool events follower lost its place in the ring but missed no event")
+		return
+	}
 	s.log.Warn("zpool events follower fell behind the kernel ring — events lost",
-		"dropped", n, "hint", "zfs_zevent_len_max bounds the ring (#227)")
+		"lost", lost, "hint", "zfs_zevent_len_max bounds the ring; -1 means the count is unknown (#227)")
 }

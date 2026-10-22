@@ -15,12 +15,13 @@ it is visibly a guess, and the code carries an `UNVALIDATED(#N)` marker.
 | `epc/` | `openSeaChest_PowerControl --showEPCSettings` | 3.4.0, live TrueNAS (#270) |
 | `zpool/` | `zpool status -LP -t`, `zpool events -v` | the VM rig (#271) |
 | `blkid/` | `blkid -o export` | the VM rig |
-| `zfs/` | `zfs mount -j` | the VM rig |
+| `mountinfo/` | `/proc/1/mountinfo`, with `zfs mount -j` beside it | the VM rig, 25.10.7 and 27.0.0-RC.1 (#234) |
 | `txgs/` | `/proc/spl/kstat/zfs/<pool>/txgs` | the VM rig |
 | `diskstats/` | `/proc/diskstats` | the VM rig |
 | `cgroup/` | `/proc/<pid>/cgroup` | the VM rig |
 | `nsenter/` | nsenter's two failure diagnostics | the VM rig |
 | `midclt/` | TrueNAS middleware responses | the VM rig |
+| `journalctl/` | `journalctl --output json`, a SMART-test cron run | the VM rig, 2026-10-19 (#228) |
 
 Everything marked "the VM rig" was captured on 2026-09-20 from a TrueNAS SCALE
 25.10.7 guest; each directory's own README says exactly what produced it.

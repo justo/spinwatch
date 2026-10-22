@@ -1,0 +1,79 @@
+[
+  {
+    "at": "2026-10-19T03:12:01.312299Z",
+    "unit": "cron.service",
+    "comm": "cron",
+    "pid": 2916,
+    "message": "(*system*middlewared) RELOAD (/etc/cron.d/middlewared)"
+  },
+  {
+    "at": "2026-10-19T03:12:01.314148Z",
+    "unit": "cron.service",
+    "comm": "cron",
+    "pid": 8533,
+    "message": "pam_unix(cron:session): session opened for user root(uid=0) by (uid=0)"
+  },
+  {
+    "at": "2026-10-19T03:12:01.314875Z",
+    "unit": "cron.service",
+    "comm": "cron",
+    "pid": 8534,
+    "message": "(root) CMD (PATH=\"/bin:/sbin:/usr/bin:/usr/sbin:/usr/local/bin:/usr/local/sbin:/root/bin\" midclt call cronjob.run 2 true \u003e /dev/null 2\u003e /dev/null)"
+  },
+  {
+    "at": "2026-10-19T03:12:01.434711Z",
+    "unit": "middlewared.service",
+    "comm": "asyncio_loop",
+    "pid": 1189,
+    "message": "pam_unix(middleware-unix:session): session opened for user root(uid=0) by (uid=0)"
+  },
+  {
+    "at": "2026-10-19T03:12:01.43851Z",
+    "unit": "middlewared.service",
+    "comm": "asyncio_loop",
+    "pid": 1189,
+    "message": "pam_unix(middleware-unix:session): session closed for user root"
+  },
+  {
+    "at": "2026-10-19T03:12:01.438977Z",
+    "unit": "middlewared.service",
+    "comm": "asyncio_loop",
+    "pid": 1189,
+    "message": "pam_unix(middleware-unix:session): session closed for user root"
+  },
+  {
+    "at": "2026-10-19T03:12:01.449044Z",
+    "unit": "middlewared.service",
+    "comm": "sudo",
+    "pid": 8538,
+    "message": "@cee:{\"sudo\":{\"accept\":{\"uuid\":\"6560acc52e-7f8c-4aa0-3837-af0a4a9f35\",\"server_time\":{\"seconds\":1792379521,\"nanoseconds\":448956682,\"iso8601\":\"20261019031201Z\",\"localtime\":\"Oct 18 20:12:01\"},\"submit_time\":{\"seconds\":1792379521,\"nanoseconds\":446955641,\"iso8601\":\"20261019031201Z\",\"localtime\":\"Oct 18 20:12:01\"},\"submituser\":\"root\",\"command\":\"/bin/sh\",\"runuser\":\"root\",\"runcwd\":\"/\",\"submithost\":\"truenas.local\",\"submitcwd\":\"/\",\"runuid\":0,\"columns\":80,\"lines\":24,\"runargv\":[\"sh\",\"-c\",\"midclt call disk.smart_test SHORT '[\\\"*\\\"]' \u003e /dev/null\"],\"runenv\":[\"LANG=C.UTF-8\",\"PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin\",\"TZ=America/Los_Angeles\",\"MAIL=/var/mail/root\",\"LOGNAME=root\",\"USER=root\",\"HOME=/root\",\"SHELL=/usr/bin/zsh\",\"TERM=unknown\",\"SUDO_COMMAND=/bin/sh -c midclt call disk.smart_test SHORT '[\\\"*\\\"]' \u003e /dev/null\",\"SUDO_USER=root\",\"SUDO_UID=0\",\"SUDO_GID=0\"]}}}"
+  },
+  {
+    "at": "2026-10-19T03:12:01.449377Z",
+    "unit": "middlewared.service",
+    "comm": "sudo",
+    "pid": 8538,
+    "message": "pam_unix(sudo:session): session opened for user root(uid=0) by (uid=0)"
+  },
+  {
+    "at": "2026-10-19T03:12:01.4517Z",
+    "unit": "middlewared.service",
+    "comm": "sudo",
+    "pid": 8538,
+    "message": "@cee:{\"sudo\":{\"accept\":{\"uuid\":\"85ef065b4b-1199-4181-fc50-5c77005430\",\"server_time\":{\"seconds\":1792379521,\"nanoseconds\":451630375,\"iso8601\":\"20261019031201Z\",\"localtime\":\"Oct 18 20:12:01\"},\"submit_time\":{\"seconds\":1792379521,\"nanoseconds\":446955641,\"iso8601\":\"20261019031201Z\",\"localtime\":\"Oct 18 20:12:01\"},\"submituser\":\"root\",\"command\":\"/bin/midclt\",\"runuser\":\"root\",\"runcwd\":\"/\",\"submithost\":\"truenas.local\",\"submitcwd\":\"/\",\"runuid\":0,\"columns\":80,\"lines\":24,\"runargv\":[\"/bin/midclt\",\"call\",\"disk.smart_test\",\"SHORT\",\"[\\\"*\\\"]\"],\"runenv\":[\"SUDO_GID=0\",\"MAIL=/var/mail/root\",\"USER=root\",\"HOME=/root\",\"SUDO_UID=0\",\"LOGNAME=root\",\"TERM=unknown\",\"PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin\",\"LANG=C.UTF-8\",\"SUDO_COMMAND=/bin/sh -c midclt call disk.smart_test SHORT '[\\\"*\\\"]' \u003e /dev/null\",\"SHELL=/usr/bin/zsh\",\"SUDO_USER=root\",\"PWD=/\",\"TZ=America/Los_Angeles\"]}}}"
+  },
+  {
+    "at": "2026-10-19T03:12:01.455856Z",
+    "unit": "cron.service",
+    "comm": "cron",
+    "pid": 8533,
+    "message": "pam_unix(cron:session): session closed for user root"
+  },
+  {
+    "at": "2026-10-19T03:12:01.723866Z",
+    "unit": "middlewared.service",
+    "comm": "sudo",
+    "pid": 8538,
+    "message": "pam_unix(sudo:session): session closed for user root"
+  }
+]
