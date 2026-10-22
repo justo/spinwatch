@@ -24,13 +24,13 @@ The probe's entire contract with the host is ten surfaces:
 | `smartctl --json --info` | `internal/drives/smartctl.go` | owed |
 | `zpool status -LP -t` | `internal/zfs/poolstatus.go` | **have one** (#271), row closed |
 | `blkid -o export` | `internal/drives/pool.go` | **have one** (#271) |
-| `zfs mount -j` | `internal/drives/datasets.go` | **have one** (#271) |
+| `/proc/1/mountinfo` (was `zfs mount -j`, #234) | `internal/drives/datasets.go`, `internal/mounttable/` | **have one** (25.10.7 and 27.0.0-RC.1, #234) |
 | `journalctl --output json` | `internal/journal/journal.go` | owed |
 | `openSeaChest_PowerControl --showEPCSettings` | `internal/drives/epc.go` | **have one** (#270) |
 | sysfs, `/proc`, the txgs kstat | `sgmap.go`, `attribution/proc.go`, `txg/kstat.go` | **kstat + cgroup** (#271); sg layout owed by the array |
 | `/proc/diskstats` | `internal/diskstats/diskstats.go` | **have one** (#271), unmarked — see below |
 | TrueNAS middleware JSON-RPC | `internal/platform/` | **four envelopes** (#271); `api_key.query` owed |
-| `zpool events -v` | `src/core/server/src/capture/zevents.ts`, `internal/zfs/zevents.go` | **have two** (#271, #335) — line shape and scan start/finish; abort/pause classes and overflow owed (#335) |
+| `zpool events -v` | `src/core/server/src/capture/zevents.ts`, `internal/zfs/zevents.go` | **have them** (#271, #335) — line shape, every scan class the follower maps, and ring overflow, on zfs 2.3.9 and 2.4.4; row closed |
 
 `/proc/diskstats` (#301) landed after this sweep and is the one row that carries
 no `UNVALIDATED` marker: its field offsets are documented kernel ABI, and
@@ -102,9 +102,10 @@ successful "ran, found no ZFS members" — deliberately distinct from an error, 
 therefore indistinguishable from a misread format. Every drive then reports an
 empty pool while looking healthy.
 
-`zfs mount -j` is worse, because it is JSON: a renamed key does not fail to
+`zfs mount -j` was worse, because it is JSON: a renamed key does not fail to
 unmarshal, it decodes to the zero value. The probe would start, log nothing
-unusual, discover no watch paths, and capture no events.
+unusual, discover no watch paths, and capture no events. Discovery reads the
+kernel's mount table instead since #234, pinned by captures from two releases.
 
 `parentDevice` exists twice — Go and TypeScript — kept in step by review, driven
 by no shared fixture, and covering device shapes we expect TrueNAS to present
@@ -117,8 +118,14 @@ never been checked against a journal window spanning a real wake, which is the
 only way to find out whether it is too narrow. Too narrow returns an empty list,
 which looks exactly like a quiet window.
 
-`journalctl --since/--until` is passed a local-time layout; if the host
-interprets it otherwise, every query silently misses its window.
+`journalctl --since/--until` is passed `@<epoch>` bounds, so the host's zone no
+longer matters; the zoneless local-time layout it replaced was read in the host's
+zone and missed by the UTC offset on any non-UTC NAS. The `@` form is from
+systemd.time(7) and has not run on TrueNAS; if it is rejected every query errors,
+which is loud.
+
+The field names are settled: `testdata/journalctl/` (2026-10-19, rig, #228)
+pins them. The filter and the `@<epoch>` bounds are not.
 
 ### 5. TrueNAS middleware response shapes — #279
 
@@ -192,11 +199,16 @@ drive — the second assumption is the one that would be silent.
 
 ### 11. Scan-event detail in the zevent stream — #335
 
-The probe's `zpool events -f -v` follower (#227) reads `pool` and `resilver_type`
-off `scrub_*`, `resilver_*` and `trim_*` events, and a `dropped N events` line
-for ring overflow. Start/finish for all three, `pool` and `resilver_type` were captured on
-the rig 2026-10-18; the abort/pause classes and the overflow line are still unseen. Wrong in the silent direction: the follower records nothing
-and the `zpool status` poller quietly remains the only source.
+**Closed 2026-10-22.** Every class the follower maps — scrub
+start/finish/paused/resume/abort, resilver start/finish, trim
+start/finish/suspend/resume/cancel — was captured on the rig on both zfs 2.3.9
+(25.10.7) and 2.4.4 (27.0.0-RC.1), with identical class sequences. A resilver has
+no abort class: a cancelled rebuild posts `resilver_finish`. Ring overflow was
+forced by stalling a reader on a full pipe and posting more events than the ring
+holds. It printed `dropped 1 events` when 588 and 774 events had been lost.
+zpool's N counts how often the reader lost its place, not events, so the follower
+measures the loss from the eid gap instead. A test now fails if the follower maps
+a class no capture contains.
 
 ## What this does not cover
 

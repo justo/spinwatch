@@ -1,5 +1,6 @@
 import { compileCron, describeCron, firedBefore, type CompiledCron } from './cron';
 import type { StoredTask } from '../db/queries/scheduledTasks';
+import { SMART_TEST_PROCESS, smartTestType } from './smartTest';
 
 // Matches observed activity to the scheduled task that started it (#236). See
 // the row in src/core/server/CLAUDE.md.
@@ -18,6 +19,9 @@ const PROCESSES: Record<string, readonly string[]> = {
 	cloudsync: ['rclone'],
 	cloud_backup: ['restic'],
 };
+
+// The probe's own snapshot zevents (causes/snapshot.ts), retention prune included.
+const SNAPSHOT_CAUSES = new Set(['zfs snapshot', 'zfs snapshot destroy']);
 
 export type Activity = {
 	startedAt: number; // epoch seconds
@@ -105,7 +109,12 @@ export function kindFits(task: StoredTask, a: Activity): boolean {
 			);
 		case 'snapshot':
 		case 'replication':
-			return onTaskData(task, a) && (a.source === 'txg' || names.some(n => PROCESSES[task.kind]!.includes(n)));
+			return (
+				onTaskData(task, a) &&
+				(a.source === 'txg' ||
+					names.some(n => PROCESSES[task.kind]!.includes(n)) ||
+					(task.kind === 'snapshot' && a.source === 'zfs' && names.some(n => SNAPSHOT_CAUSES.has(n))))
+			);
 		case 'rsync':
 		case 'cloudsync':
 		case 'cloud_backup':
@@ -113,6 +122,10 @@ export function kindFits(task: StoredTask, a: Activity): boolean {
 		case 'cron': {
 			const pools = commandPools(task.command);
 			if (pools.size > 0 && !pools.has(a.pool)) return false;
+			if (a.process === SMART_TEST_PROCESS) {
+				const type = smartTestType(a.rawProcess);
+				return type !== null && smartTestType(task.command) === type;
+			}
 			const invoked = commandProcesses(task.command);
 			return names.some(n => invoked.has(n));
 		}

@@ -57,8 +57,8 @@ func TestPreflight_AgainstRealExec_HealthyHost(t *testing.T) {
 	}
 
 	// Versions came back through real exec, not from a fixture.
-	if got := check(t, report, "zfs").Found; got != "2.3.2" {
-		t.Errorf("zfs version = %q, want 2.3.2", got)
+	if got := check(t, report, "zpool").Found; got != "2.3.2" {
+		t.Errorf("zpool version = %q, want 2.3.2", got)
 	}
 	if got := check(t, report, "blkid").Found; got != "2.41" {
 		t.Errorf("blkid version = %q, want 2.41", got)
@@ -72,7 +72,7 @@ func TestPreflight_AgainstRealExec_HealthyHost(t *testing.T) {
 	// blkid raw-probes every block device and must stay off the startup path.
 	argv := host.Argv(t)
 	want := map[string]bool{
-		"zfs version": false, "zpool version": false, "blkid -V": false,
+		"zpool version": false, "blkid -V": false,
 		"hdparm -V": false, "journalctl --version": false,
 		"openSeaChest_PowerControl --version": false,
 	}
@@ -90,30 +90,6 @@ func TestPreflight_AgainstRealExec_HealthyHost(t *testing.T) {
 		if line == "blkid" || strings.HasPrefix(line, "blkid -o") {
 			t.Errorf("preflight ran a device-probing blkid (%q) on the startup path", line)
 		}
-	}
-}
-
-// The failure this whole feature exists for: a host that works, but is too old.
-// Nothing errors — `zfs version` succeeds — so only the floor catches it.
-func TestPreflight_AgainstRealExec_OldZFSFails(t *testing.T) {
-	v := hostsim.Default()
-	v.ZFS = "2.2.2"
-	hostsim.Install(t, hostsim.Options{Versions: v})
-
-	report := preflight.Run(deps(nil))
-
-	if report.OK {
-		t.Fatal("a host below the OpenZFS floor must not pass")
-	}
-	c := check(t, report, "zfs")
-	if c.Status != preflight.StatusFail {
-		t.Errorf("zfs = %s, want fail", c.Status)
-	}
-	if c.Found != "2.2.2" {
-		t.Errorf("found = %q, want 2.2.2", c.Found)
-	}
-	if !strings.Contains(c.Detail, ">= "+preflight.MinZFS) {
-		t.Errorf("detail should name the floor, got %q", c.Detail)
 	}
 }
 
@@ -147,7 +123,7 @@ func TestPreflight_AgainstRealExec_MissingHostBinary(t *testing.T) {
 }
 
 // No pid:host / CAP_SYS_ADMIN. Every host command fails at once, and the
-// remediation must be the deploy profile — not "install zfs".
+// remediation must be the deploy profile — not "install zpool".
 func TestPreflight_AgainstRealExec_NamespaceDenied(t *testing.T) {
 	hostsim.Install(t, hostsim.Options{Versions: hostsim.Default(), NamespaceDenied: true})
 
@@ -156,7 +132,7 @@ func TestPreflight_AgainstRealExec_NamespaceDenied(t *testing.T) {
 	if report.OK {
 		t.Fatal("an unreachable host namespace must not pass")
 	}
-	for _, name := range []string{"zfs", "zpool", "blkid", "hdparm", "journalctl"} {
+	for _, name := range []string{"zpool", "blkid", "hdparm", "journalctl"} {
 		c := check(t, report, name)
 		if c.Status == preflight.StatusOK {
 			t.Errorf("%s should not pass when the namespace is unreachable", name)
@@ -169,7 +145,7 @@ func TestPreflight_AgainstRealExec_NamespaceDenied(t *testing.T) {
 		}
 	}
 
-	_, err := hostcmd.ZfsVersion()
+	_, err := hostcmd.ZpoolVersion()
 	if !errors.Is(err, hostcmd.ErrHostNamespace) {
 		t.Errorf("err = %v, want ErrHostNamespace", err)
 	}
@@ -180,7 +156,7 @@ func TestPreflight_AgainstRealExec_NamespaceDenied(t *testing.T) {
 func TestPreflight_AgainstRealExec_NoNsenterIsNotAHostFault(t *testing.T) {
 	hostsim.Install(t, hostsim.Options{Versions: hostsim.Default(), NoNsenter: true})
 
-	_, err := hostcmd.ZfsVersion()
+	_, err := hostcmd.ZpoolVersion()
 	if err == nil {
 		t.Fatal("expected an error with no nsenter on PATH")
 	}

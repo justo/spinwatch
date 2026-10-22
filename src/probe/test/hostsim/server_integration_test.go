@@ -166,11 +166,11 @@ func TestServer_OverSocket_HealthyHostServesNormally(t *testing.T) {
 	}
 }
 
-// The whole point of diagnostic mode, end to end: a host too old to run the
+// The whole point of diagnostic mode, end to end: a host that cannot run the
 // probe produces 503s that name the fault, not empty 200s.
-func TestServer_OverSocket_OldHostEntersDiagnosticMode(t *testing.T) {
+func TestServer_OverSocket_MissingZpoolEntersDiagnosticMode(t *testing.T) {
 	v := hostsim.Default()
-	v.ZFS = "2.2.2"
+	v.ZFS = ""
 	hostsim.Install(t, hostsim.Options{Versions: v})
 
 	report := preflight.Run(deps(nil))
@@ -225,20 +225,20 @@ func TestServer_OverSocket_OldHostEntersDiagnosticMode(t *testing.T) {
 	if diag.OK {
 		t.Error("report should be failing")
 	}
-	var sawZFS bool
+	var sawZpool bool
 	for _, c := range diag.Checks {
-		if c.Name == "zfs" {
-			sawZFS = true
-			if c.Found != "2.2.2" || c.Status != preflight.StatusFail {
-				t.Errorf("zfs check = %+v", c)
+		if c.Name == "zpool" {
+			sawZpool = true
+			if c.Status != preflight.StatusFail {
+				t.Errorf("zpool check = %+v", c)
 			}
 			if c.Detail == "" {
 				t.Error("detail is what the UI renders; it must survive the wire")
 			}
 		}
 	}
-	if !sawZFS {
-		t.Error("no zfs check in the served report")
+	if !sawZpool {
+		t.Error("no zpool check in the served report")
 	}
 }
 
@@ -272,7 +272,7 @@ func TestServer_OverSocket_NamespaceDeniedEntersDiagnosticMode(t *testing.T) {
 // exact JSON shape so a Go-side rename cannot silently break the TypeScript.
 func TestServer_OverSocket_DiagnosticsWireShape(t *testing.T) {
 	v := hostsim.Default()
-	v.ZFS = "2.2.2"
+	v.ZFS = ""
 	v.Journalctl = ""
 	hostsim.Install(t, hostsim.Options{Versions: v})
 

@@ -1,0 +1,35 @@
+Oct 21 2026 22:00:00.718738159 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_dsname = "pool2"
+        history_internal_str = "org.spinwatch:ow=v100"
+        history_internal_name = "set"
+        history_dsid = 0x36
+        history_txg = 0xf4
+        history_time = 0x6ad99850
+        time = 0x6ad99850 0x2ad712ef 
+        eid = 0x75
+
+dropped 1 events
+Oct 21 2026 22:00:00.742738294 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0x7ca07dacf41ac4e7
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_dsname = "pool2"
+        history_internal_str = "org.spinwatch:ow=v689"
+        history_internal_name = "set"
+        history_dsid = 0x36
+        history_txg = 0xf4
+        history_time = 0x6ad99850
+        time = 0x6ad99850 0x2c454976 
+        eid = 0x2c2
+

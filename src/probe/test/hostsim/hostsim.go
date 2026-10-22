@@ -24,7 +24,7 @@ import (
 // Versions the stub host reports. Zero values mean "the host does not provide
 // this binary", which the fake nsenter reports exactly as the real one does.
 type Versions struct {
-	ZFS          string // reported by both `zfs version` and `zpool version`
+	ZFS          string // the OpenZFS release `zpool version` reports
 	Blkid        string
 	Hdparm       string
 	Journalctl   string
@@ -33,7 +33,7 @@ type Versions struct {
 	Smartctl     string // bundled, so not behind nsenter
 }
 
-// Default is a healthy, current host: everything present and above the floors.
+// Default is a healthy, current host with every tool present.
 func Default() Versions {
 	return Versions{
 		ZFS:          "2.3.2",
@@ -111,8 +111,7 @@ func Install(t *testing.T, opts Options) *Host {
 	// An empty version means the host lacks the tool, so the stub simply isn't
 	// written and the fake nsenter 127s on it.
 	if versions.ZFS != "" {
-		writeScript(t, filepath.Join(hostDir, "zfs"), zfsScript(host.ArgvLog, versions.ZFS))
-		writeScript(t, filepath.Join(hostDir, "zpool"), zfsScript(host.ArgvLog, versions.ZFS))
+		writeScript(t, filepath.Join(hostDir, "zpool"), zpoolScript(host.ArgvLog, versions.ZFS))
 	}
 	if versions.Blkid != "" {
 		writeScript(t, filepath.Join(hostDir, "blkid"), blkidScript(host.ArgvLog, versions.Blkid))
@@ -211,22 +210,19 @@ func nsenterFixture(t *testing.T, name string) string {
 // result, not a deployment fault, and must not be reclassified as one.
 const KnownPool = "tank"
 
-// zfsScript stubs both zfs and zpool: `version` prints the two-line banner,
-// `mount -j` prints an empty dataset table, `status` answers only for
-// KnownPool, and anything else exits non-zero on the target's own terms.
+// zpoolScript stubs zpool: `version` prints the two-line banner, `status`
+// answers only for KnownPool, and anything else exits non-zero on the target's
+// own terms.
 //
 // The status output carries a full config block so the integration path
 // exercises the real vdev parser (#209) rather than just the `state:` line.
-func zfsScript(argvLog, version string) string {
+func zpoolScript(argvLog, version string) string {
 	return fmt.Sprintf(`#!/bin/sh
 echo "$(basename "$0") $*" >> %q
 case "$1" in
   version)
     echo "zfs-%s-1"
     echo "zfs-kmod-%s-1"
-    ;;
-  mount)
-    echo '{"output_version":{"command":"zfs mount","vers_major":0,"vers_minor":1},"datasets":{}}'
     ;;
   status)
     # `+"`zpool status -LP -t <pool>`"+` — the pool is the last argument, read

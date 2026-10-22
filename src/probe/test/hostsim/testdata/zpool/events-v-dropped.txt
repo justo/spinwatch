@@ -1,0 +1,33 @@
+Oct 21 2026 22:01:23.398499066 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool1"
+        pool_guid = 0x68363d2438eb4ed9
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "successful, restored 407 blocks"
+        history_internal_name = "L2ARC rebuild"
+        history_txg = 0x191
+        history_time = 0x6ad998a1
+        time = 0x6ad998a3 0x17c09cfa 
+        eid = 0x74
+
+dropped 1 events
+Oct 21 2026 22:06:38.313949157 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_dsname = "pool2"
+        history_internal_str = "org.spinwatch:ow=v701"
+        history_internal_name = "set"
+        history_dsid = 0x36
+        history_txg = 0xbe
+        history_time = 0x6ad999de
+        time = 0x6ad999de 0x12b67be5 
+        eid = 0x37b
+

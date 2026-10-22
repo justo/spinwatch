@@ -49,9 +49,11 @@ import { getAlert } from '../../db/queries/alerts';
 import { readConfig, type Config } from './config';
 import { CompatTracker } from './compat';
 import { PlatformCredentialSync } from './platform';
+import { createPoolStateWatch } from './poolStateWatch';
 import {
 	fetchFileAttributions,
 	fetchZfsAttributions,
+	fetchSnapshotAttributions,
 	fetchTxgAttributions,
 	fetchJournalAttributions,
 	type SourceContext,
@@ -134,6 +136,14 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	// of its devices' state until the app is restarted — the supported recovery
 	// for pool changes (#80/#81).
 	const abandonedPools = new Set<string>();
+
+	const watchPoolState = createPoolStateWatch(() => {
+		try {
+			runAlertRules(db, { stream, log });
+		} catch (e) {
+			log.warn('alert rule pass failed', { err: errString(e) });
+		}
+	});
 
 	// Coverage session for this poll-loop lifetime. Opened once the probe is
 	// reachable and we begin observing; the heartbeat keeps last_seen_at fresh so
@@ -402,6 +412,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				pools.map(p => p.name),
 				cfg.pollIntervalSeconds,
 			);
+			// After maintenance: pool_health's advice reads the open resilver span.
+			watchPoolState(pools);
 		} catch (e) {
 			if (!ac.signal.aborted && !poolsFetchWarned) {
 				poolsFetchWarned = true;
@@ -734,7 +746,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			log,
 			health: attributionHealth,
 		};
-		const [fileAttrs, zfsAttrs, txgAttrs, journalAttrs] = await Promise.all([
+		const [fileAttrs, zfsAttrs, txgAttrs, journalAttrs, snapshotAttrs] = await Promise.all([
 			cfg.fatraceEnabled
 				? fetchFileAttributions(ctx, watchPaths, {
 						highThresholdSeconds: cfg.attributionHighThresholdSeconds,
@@ -744,8 +756,9 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			fetchZfsAttributions(ctx),
 			fetchTxgAttributions(ctx),
 			fetchJournalAttributions(ctx),
+			fetchSnapshotAttributions(ctx),
 		]);
-		return selectPrimary([...fileAttrs, ...zfsAttrs, ...txgAttrs, ...journalAttrs], { wakeAt: now });
+		return selectPrimary([...fileAttrs, ...zfsAttrs, ...txgAttrs, ...journalAttrs, ...snapshotAttrs], { wakeAt: now });
 	};
 
 	const labelledMembers = (group: WakeMember[]) => {

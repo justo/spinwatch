@@ -2,7 +2,6 @@ package preflight
 
 import (
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -80,39 +79,4 @@ func firstVersionAfterMarker(out []byte, marker string) string {
 		return dottedVersion.FindString(rest)
 	}
 	return ""
-}
-
-// compareVersions returns -1, 0 or 1 for a < b, a == b, a > b. Missing and
-// unparseable components both count as zero, which keeps it total and makes
-// "2.3" equal "2.3.0" — tools are inconsistent about the trailing zero, and a
-// floor of ">= 2.3.0" must not reject a host reporting "2.3".
-func compareVersions(a, b string) int {
-	aParts, bParts := strings.Split(a, "."), strings.Split(b, ".")
-	for i := range max(len(aParts), len(bParts)) {
-		aComponent, bComponent := componentAt(aParts, i), componentAt(bParts, i)
-		if aComponent != bComponent {
-			if aComponent < bComponent {
-				return -1
-			}
-			return 1
-		}
-	}
-	return 0
-}
-
-func componentAt(parts []string, i int) int {
-	if i >= len(parts) {
-		return 0
-	}
-	n, err := strconv.Atoi(parts[i])
-	if err != nil {
-		return 0
-	}
-	return n
-}
-
-// atLeast reports whether got is a version >= floor. Callers must rule out an
-// empty got (unparseable banner) first — that is not a judgement this can make.
-func atLeast(got, floor string) bool {
-	return compareVersions(got, floor) >= 0
 }
