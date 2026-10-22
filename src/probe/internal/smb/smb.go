@@ -12,7 +12,10 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/hostcmd"
 )
 
-var errEmpty = errors.New("smbstatus printed nothing")
+var (
+	errEmpty      = errors.New("smbstatus printed nothing")
+	errNoSessions = errors.New("smbstatus output has no sessions section")
+)
 
 // Session is one SMB session, flattened from smbstatus' nested shape.
 type Session struct {
@@ -64,6 +67,10 @@ func parse(data []byte) ([]Session, error) {
 	var rep report
 	if err := json.Unmarshal(data, &rep); err != nil {
 		return nil, err
+	}
+	// A section flag (-L, -S) drops the key entirely; a stopped Samba keeps it as {}.
+	if rep.Sessions == nil {
+		return nil, errNoSessions
 	}
 
 	sessions := make([]Session, 0, len(rep.Sessions))

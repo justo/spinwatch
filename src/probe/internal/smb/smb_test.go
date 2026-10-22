@@ -98,6 +98,14 @@ func TestParse_EmptyOutputIsAnError(t *testing.T) {
 	}
 }
 
+func TestParse_MissingSessionsSectionIsAnError(t *testing.T) {
+	// The envelope `smbstatus -j -S` printed on the 25.10 rig: tcons only.
+	line := `{"timestamp": "2026-10-21T21:54:25.268541-0700", "version": "4.22.10-truenas", "smb_conf": "/etc/smb4.conf", "tcons": {}}`
+	if _, err := parse([]byte(line)); err == nil {
+		t.Fatal("expected an error when the sessions key is absent")
+	}
+}
+
 func TestParse_GarbageIsAnError(t *testing.T) {
 	// Distinct from "no sessions": an unreadable answer must not look like an
 	// idle server, or a broken smbstatus silently reads as "nobody connected".
