@@ -56,6 +56,24 @@ describe('CrosshairOverlay', () => {
 		expect(getByTestId('crosshair')).toHaveTextContent('ACTIVE');
 	});
 
+	it('shows the duration of the hovered segment', () => {
+		const segments: TimelineSegment[] = [{ startedAt: 10 * HOUR, endedAt: 10 * HOUR + 48 * 60_000, state: 'standby' }];
+		setHover('g', 10 * HOUR + 60_000);
+		const { getByTestId } = render(
+			<CrosshairOverlay group="g" window={win} width={240} segments={segments} now={win.end} />,
+		);
+		expect(getByTestId('crosshair-duration')).toHaveTextContent('48m');
+	});
+
+	it('measures an ongoing segment up to now', () => {
+		setHover('g', 12 * HOUR);
+		const segments: TimelineSegment[] = [{ startedAt: 10 * HOUR, endedAt: null, state: 'active' }];
+		const { getByTestId } = render(
+			<CrosshairOverlay group="g" window={win} width={240} segments={segments} now={13 * HOUR} />,
+		);
+		expect(getByTestId('crosshair-duration')).toHaveTextContent('3h');
+	});
+
 	it('falls back to NO DATA where no segment covers the cursor', () => {
 		setHover('g', 12 * HOUR);
 		const segments: TimelineSegment[] = [{ startedAt: 0, endedAt: 2 * HOUR, state: 'sleep' }];

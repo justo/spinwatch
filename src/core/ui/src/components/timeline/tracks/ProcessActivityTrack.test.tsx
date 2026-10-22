@@ -334,6 +334,81 @@ describe('ProcessActivityTrack', () => {
 		});
 	});
 
+	describe('wake-cause highlight', () => {
+		const renderGrouped = (data: TimelineBar[]) =>
+			render(
+				<TimelineInteractionProvider onEmit={vi.fn()}>
+					<ProcessActivityTrack
+						data={data}
+						scale={scale}
+						window={win}
+						now={100}
+						panelId="tank"
+						trackId="process"
+						group="g"
+					/>
+				</TimelineInteractionProvider>,
+			);
+		const marks = (c: HTMLElement) =>
+			[...c.querySelectorAll('[data-testid="process-bar"]')].map(b => b.getAttribute('data-highlight'));
+
+		beforeEach(() => useStore.getState().setCauseHighlight('g', null));
+
+		it('lights the hovered cause and dims the rest', () => {
+			useStore.getState().setCauseHighlight('g', { process: 'smbd', source: 'file' });
+			const { container } = renderGrouped([ev(1, 0, 20, { process: 'smbd' }), ev(2, 50, 70), txg(3, 90)]);
+			expect(marks(container)).toEqual(['lit', 'dim', 'dim']);
+		});
+
+		it('lights a cluster holding the hovered cause among others', () => {
+			useStore.getState().setCauseHighlight('g', { process: 'smbd', source: 'file' });
+			const { container } = renderGrouped([ev(1, 10, 11), ev(2, 12, 13, { process: 'smbd' })]);
+			const bar = container.querySelector('[data-testid="process-bar"]') as HTMLElement;
+			expect(bar.getAttribute('data-cluster')).toBe('2');
+			expect(bar.getAttribute('data-highlight')).toBe('lit');
+		});
+
+		it('matches a process-less cause by source and name', () => {
+			useStore.getState().setCauseHighlight('g', { process: 'ZFS txg sync', source: 'txg' });
+			const { container } = renderGrouped([ev(1, 0, 20, { process: 'ZFS txg sync' }), txg(2, 90)]);
+			expect(marks(container)).toEqual(['dim', 'lit']);
+		});
+
+		it('paints a lit waker orange and a lit non-waker blue', () => {
+			useStore.getState().setCauseHighlight('g', { process: 'smbd', source: 'file' });
+			const { container } = renderGrouped([
+				ev(1, 0, 20, { process: 'smbd', wokeDisk: true }),
+				ev(2, 50, 70, { process: 'smbd' }),
+			]);
+			const fills = [...container.querySelectorAll<HTMLElement>('[data-testid="process-bar"]')].map(
+				b => b.style.backgroundColor,
+			);
+			expect(fills).toEqual(['var(--tier-wake-dim)', 'var(--accent-dim)']);
+		});
+
+		it('marks only the lit wakers inside a cluster', () => {
+			useStore.getState().setCauseHighlight('g', { process: 'smbd', source: 'file' });
+			const { container } = renderGrouped([
+				ev(1, 10, 11, { wokeDisk: true }),
+				ev(2, 12, 13, { process: 'smbd', wokeDisk: true }),
+			]);
+			const bar = container.querySelector<HTMLElement>('[data-testid="process-bar"]')!;
+			expect(bar.style.backgroundColor).toBe('var(--accent-dim)');
+			expect(bar.querySelectorAll('[data-testid="wake-mark"]')).toHaveLength(1);
+		});
+
+		it('does not ring a lit bar like a selected one', () => {
+			useStore.getState().setCauseHighlight('g', { process: 'smbd', source: 'file' });
+			const { container } = renderGrouped([ev(1, 0, 20, { process: 'smbd' })]);
+			expect(container.querySelector<HTMLElement>('[data-testid="process-bar"]')!.style.boxShadow).toBe('');
+		});
+
+		it('marks nothing with no cause hovered', () => {
+			const { container } = renderGrouped([ev(1, 0, 20)]);
+			expect(marks(container)).toEqual([null]);
+		});
+	});
+
 	it('grows height with overlapping lanes', () => {
 		expect(processTrackHeight([ev(1, 0, 40)])).toBe(PROCESS_LANE_H);
 		expect(processTrackHeight([ev(1, 0, 40), ev(2, 10, 50)])).toBeGreaterThan(PROCESS_LANE_H);
