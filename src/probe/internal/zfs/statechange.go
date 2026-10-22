@@ -74,8 +74,14 @@ func (k *StatusKicker) Run(ctx context.Context) error {
 			return nil
 		case <-time.After(wait):
 		}
+		pools := k.take()
+		if len(pools) == 0 {
+			// A wake left over from a drained burst: re-arming the floor here
+			// would hold the next real kick for a gap nothing was read in.
+			continue
+		}
 		last = time.Now()
-		for _, pool := range k.take() {
+		for _, pool := range pools {
 			if _, err := k.refresh(pool); err != nil {
 				k.log.Warn("zpool status re-read after a vdev state change failed — the sampler's next tick will retry",
 					"pool", pool, "err", err)

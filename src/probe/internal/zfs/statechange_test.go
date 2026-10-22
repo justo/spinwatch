@@ -116,6 +116,23 @@ func TestStatusKicker_AKickDuringTheGapStillGetsItsRead(t *testing.T) {
 	}
 }
 
+func TestStatusKicker_AnEmptyPassDoesNotRearmTheGap(t *testing.T) {
+	shortenStateChangeTimers(t, 20*time.Millisecond, 400*time.Millisecond)
+	kicker, reads := startKicker(t, "tank")
+	kicker.Kick("tank")
+	time.Sleep(5 * time.Millisecond)
+	kicker.Kick("tank")
+	waitForReads(t, reads, 1)
+	// The second kick's wake outlives the read that drained it.
+	time.Sleep(450 * time.Millisecond)
+	start := time.Now()
+	kicker.Kick("tank")
+	waitForReads(t, reads, 2)
+	if elapsed := time.Since(start); elapsed > 150*time.Millisecond {
+		t.Fatalf("read %v after the kick, want the settle alone: an empty pass re-armed the gap", elapsed)
+	}
+}
+
 func TestZeventParser_CapturedStateChanges(t *testing.T) {
 	for _, fixture := range []string{"events-v-statechange.txt", "events-v-statechange-zfs-2.4.txt"} {
 		events, _ := parseZevents(t, readCapture(t, fixture))
