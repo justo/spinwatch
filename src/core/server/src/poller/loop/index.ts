@@ -49,6 +49,7 @@ import { getAlert } from '../../db/queries/alerts';
 import { readConfig, type Config } from './config';
 import { CompatTracker } from './compat';
 import { PlatformCredentialSync } from './platform';
+import { createPoolStateWatch } from './poolStateWatch';
 import {
 	fetchFileAttributions,
 	fetchZfsAttributions,
@@ -133,6 +134,14 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	// of its devices' state until the app is restarted — the supported recovery
 	// for pool changes (#80/#81).
 	const abandonedPools = new Set<string>();
+
+	const watchPoolState = createPoolStateWatch(() => {
+		try {
+			runAlertRules(db, { stream, log });
+		} catch (e) {
+			log.warn('alert rule pass failed', { err: errString(e) });
+		}
+	});
 
 	// Coverage session for this poll-loop lifetime. Opened once the probe is
 	// reachable and we begin observing; the heartbeat keeps last_seen_at fresh so
@@ -391,6 +400,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			// member zpool names by partition UUID resolves to no device path,
 			// and before #287 that left the failed drive reading ONLINE.
 			applyVdevState(db, vdevReadingsByDisk(pools, openPoolMembers(db)));
+			watchPoolState(pools);
 
 			// ZFS maintenance as spans (#210). Sampled here rather than in the
 			// continuous sampler, which is gated behind continuous_attribution_enabled

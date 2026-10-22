@@ -2,9 +2,11 @@ package zfs
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -111,5 +113,68 @@ func TestStatusKicker_AKickDuringTheGapStillGetsItsRead(t *testing.T) {
 	time.Sleep(150 * time.Millisecond)
 	if got := reads.seen(); len(got) != 2 {
 		t.Fatalf("reads = %v, want the two kicks in the gap coalesced", got)
+	}
+}
+
+func TestZeventParser_CapturedStateChanges(t *testing.T) {
+	events, _ := parseZevents(t, readCapture(t, "events-v-statechange.txt"))
+	var changes []Zevent
+	for _, event := range events {
+		if event.Class == stateChangeClass {
+			changes = append(changes, event)
+		}
+	}
+	// offline, online, offline -f, clear. `zpool online` of a faulted member
+	// leaves it FAULTED and posts nothing.
+	if len(changes) != 4 {
+		t.Fatalf("got %d statechange events, want 4", len(changes))
+	}
+	for _, event := range changes {
+		if event.Pool != "pool2" || event.At.IsZero() {
+			t.Errorf("statechange %#x = %+v, want pool2 at its kernel time", event.EID, event)
+		}
+	}
+}
+
+func TestZeventSensor_KicksOnceForEachCapturedStateChange(t *testing.T) {
+	defer func(saved time.Duration) { followBackoffMin = saved }(followBackoffMin)
+	followBackoffMin = time.Millisecond
+
+	capture := readCapture(t, "events-v-statechange.txt")
+	runs := make(chan struct{}, 2)
+	follow := func(ctx context.Context, onLine func(string)) error {
+		for _, line := range strings.Split(capture, "\n") {
+			onLine(line)
+		}
+		runs <- struct{}{}
+		if len(runs) == 1 {
+			return errors.New("zpool exited")
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	sensor, _ := newTestZeventSensor(follow, "pool2")
+	var mu sync.Mutex
+	var kicked []string
+	sensor.OnStateChange(func(pool string) { mu.Lock(); kicked = append(kicked, pool); mu.Unlock() })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error)
+	go func() { done <- sensor.Run(ctx) }()
+	deadline := time.After(5 * time.Second)
+	for len(runs) < 2 {
+		select {
+		case <-deadline:
+			t.Fatal("follower was not restarted")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	cancel()
+	<-done
+
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(kicked, []string{"pool2", "pool2", "pool2", "pool2"}) {
+		t.Fatalf("kicked %v, want pool2 once per statechange across a replayed ring", kicked)
 	}
 }
