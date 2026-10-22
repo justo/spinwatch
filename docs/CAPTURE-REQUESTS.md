@@ -117,7 +117,7 @@ free on the rig rather than to schedule a wake for.
 |---|---|
 | Source | Either — the format is the kernel's; whether `/mnt/.ix-apps` is *populated* is not |
 | Wakes drives | **No** — a procfs read |
-| Run as | root (another process's `mountinfo` needs ptrace-read access) |
+| Run as | anyone: `/proc/<pid>/mountinfo` is world-readable |
 
 ```sh
 cat /proc/1/mountinfo

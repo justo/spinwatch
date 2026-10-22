@@ -164,8 +164,7 @@ func TestClassifyHostErr_NilAndMissingNsenter(t *testing.T) {
 // is the package's safety contract made executable: the probe runs only these
 // command shapes — all read-only except hdparm -y — so any change to what the
 // probe can execute on the host must show up as a diff in this table and get
-// reviewed as such. (`zfs mount` in particular must never grow a dataset
-// argument: with one it mounts, without one it only lists.)
+// reviewed as such.
 func TestArgvContract(t *testing.T) {
 	since := time.Date(2026, 7, 13, 10, 0, 0, 0, time.UTC)
 	until := time.Date(2026, 7, 13, 10, 5, 0, 500, time.UTC)
