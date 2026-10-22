@@ -1,0 +1,554 @@
+Oct 21 2026 22:05:02.325949353 sysevent.fs.zfs.scrub_start
+        version = 0x0
+        class = "sysevent.fs.zfs.scrub_start"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6ad9997e 0x136d97a9 
+        eid = 0x95
+
+Oct 21 2026 22:05:02.325949353 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "func=1 mintxg=0 maxtxg=115"
+        history_internal_name = "scan setup"
+        history_txg = 0x73
+        history_time = 0x6ad9997e
+        time = 0x6ad9997e 0x136d97a9 
+        eid = 0x96
+
+Oct 21 2026 22:05:06.433949802 sysevent.fs.zfs.scrub_paused
+        version = 0x0
+        class = "sysevent.fs.zfs.scrub_paused"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6ad99982 0x19dd8c6a 
+        eid = 0x97
+
+Oct 21 2026 22:05:10.469950271 sysevent.fs.zfs.scrub_resume
+        version = 0x0
+        class = "sysevent.fs.zfs.scrub_resume"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6ad99986 0x1c02df3f 
+        eid = 0x98
+
+Oct 21 2026 22:05:14.561950728 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "errors=0"
+        history_internal_name = "scan cancelled"
+        history_txg = 0x7e
+        history_time = 0x6ad9998a
+        time = 0x6ad9998a 0x217eb008 
+        eid = 0x99
+
+Oct 21 2026 22:05:14.561950728 sysevent.fs.zfs.scrub_abort
+        version = 0x0
+        class = "sysevent.fs.zfs.scrub_abort"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6ad9998a 0x217eb008 
+        eid = 0x9a
+
+Oct 21 2026 22:05:34.709952360 sysevent.fs.zfs.trim_start
+        version = 0x0
+        class = "sysevent.fs.zfs.trim_start"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0xdb3c687f9a88087a
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/512b2cc1-de68-4d88-bf88-040164be74c4"
+        time = 0x6ad9999e 0x2a510368 
+        eid = 0x9b
+
+Oct 21 2026 22:05:34.709952360 sysevent.fs.zfs.trim_start
+        version = 0x0
+        class = "sysevent.fs.zfs.trim_start"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0xdd54f968d306e3fc
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/333a0750-6f87-4e5d-ae68-9eaef53a5032"
+        time = 0x6ad9999e 0x2a510368 
+        eid = 0x9c
+
+Oct 21 2026 22:05:34.709952360 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/512b2cc1-de68-4d88-bf88-040164be74c4 activated"
+        history_internal_name = "trim"
+        history_txg = 0x82
+        history_time = 0x6ad9999e
+        time = 0x6ad9999e 0x2a510368 
+        eid = 0x9d
+
+Oct 21 2026 22:05:34.709952360 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/333a0750-6f87-4e5d-ae68-9eaef53a5032 activated"
+        history_internal_name = "trim"
+        history_txg = 0x82
+        history_time = 0x6ad9999e
+        time = 0x6ad9999e 0x2a510368 
+        eid = 0x9e
+
+Oct 21 2026 22:05:38.737952156 sysevent.fs.zfs.trim_suspend
+        version = 0x0
+        class = "sysevent.fs.zfs.trim_suspend"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0xdb3c687f9a88087a
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/512b2cc1-de68-4d88-bf88-040164be74c4"
+        time = 0x6ad999a2 0x2bfc419c 
+        eid = 0x9f
+
+Oct 21 2026 22:05:38.737952156 sysevent.fs.zfs.trim_suspend
+        version = 0x0
+        class = "sysevent.fs.zfs.trim_suspend"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0xdd54f968d306e3fc
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/333a0750-6f87-4e5d-ae68-9eaef53a5032"
+        time = 0x6ad999a2 0x2bfc419c 
+        eid = 0xa0
+
+Oct 21 2026 22:05:38.741952156 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/512b2cc1-de68-4d88-bf88-040164be74c4 suspended"
+        history_internal_name = "trim"
+        history_txg = 0x89
+        history_time = 0x6ad999a2
+        time = 0x6ad999a2 0x2c394a9c 
+        eid = 0xa1
+
+Oct 21 2026 22:05:38.741952156 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/333a0750-6f87-4e5d-ae68-9eaef53a5032 suspended"
+        history_internal_name = "trim"
+        history_txg = 0x89
+        history_time = 0x6ad999a2
+        time = 0x6ad999a2 0x2c394a9c 
+        eid = 0xa2
+
+Oct 21 2026 22:05:42.777951954 sysevent.fs.zfs.trim_resume
+        version = 0x0
+        class = "sysevent.fs.zfs.trim_resume"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0xdb3c687f9a88087a
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/512b2cc1-de68-4d88-bf88-040164be74c4"
+        time = 0x6ad999a6 0x2e5e9ad2 
+        eid = 0xa3
+
+Oct 21 2026 22:05:42.777951954 sysevent.fs.zfs.trim_resume
+        version = 0x0
+        class = "sysevent.fs.zfs.trim_resume"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0xdd54f968d306e3fc
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/333a0750-6f87-4e5d-ae68-9eaef53a5032"
+        time = 0x6ad999a6 0x2e5e9ad2 
+        eid = 0xa4
+
+Oct 21 2026 22:05:42.781951954 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/512b2cc1-de68-4d88-bf88-040164be74c4 activated"
+        history_internal_name = "trim"
+        history_txg = 0x93
+        history_time = 0x6ad999a6
+        time = 0x6ad999a6 0x2e9ba3d2 
+        eid = 0xa5
+
+Oct 21 2026 22:05:42.781951954 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/333a0750-6f87-4e5d-ae68-9eaef53a5032 activated"
+        history_internal_name = "trim"
+        history_txg = 0x93
+        history_time = 0x6ad999a6
+        time = 0x6ad999a6 0x2e9ba3d2 
+        eid = 0xa6
+
+Oct 21 2026 22:05:46.805951752 sysevent.fs.zfs.trim_cancel
+        version = 0x0
+        class = "sysevent.fs.zfs.trim_cancel"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0xdb3c687f9a88087a
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/512b2cc1-de68-4d88-bf88-040164be74c4"
+        time = 0x6ad999aa 0x3009d908 
+        eid = 0xa7
+
+Oct 21 2026 22:05:46.805951752 sysevent.fs.zfs.trim_cancel
+        version = 0x0
+        class = "sysevent.fs.zfs.trim_cancel"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0xdd54f968d306e3fc
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-partuuid/333a0750-6f87-4e5d-ae68-9eaef53a5032"
+        time = 0x6ad999aa 0x3009d908 
+        eid = 0xa8
+
+Oct 21 2026 22:05:46.821951751 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/512b2cc1-de68-4d88-bf88-040164be74c4 canceled"
+        history_internal_name = "trim"
+        history_txg = 0x9d
+        history_time = 0x6ad999aa
+        time = 0x6ad999aa 0x30fdfd07 
+        eid = 0xa9
+
+Oct 21 2026 22:05:46.821951751 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-partuuid/333a0750-6f87-4e5d-ae68-9eaef53a5032 canceled"
+        history_internal_name = "trim"
+        history_txg = 0x9d
+        history_time = 0x6ad999aa
+        time = 0x6ad999aa 0x30fdfd07 
+        eid = 0xaa
+
+Oct 21 2026 22:05:50.909951546 sysevent.fs.zfs.vdev_attach
+        version = 0x0
+        class = "sysevent.fs.zfs.vdev_attach"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0x3f3dbfe59baa690a
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-id/ata-QEMU_HARDDISK_SATA0001"
+        time = 0x6ad999ae 0x363cc23a 
+        eid = 0xab
+
+Oct 21 2026 22:05:50.941951545 sysevent.fs.zfs.resilver_start
+        version = 0x0
+        class = "sysevent.fs.zfs.resilver_start"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        resilver_type = "healing"
+        time = 0x6ad999ae 0x38250a39 
+        eid = 0xac
+
+Oct 21 2026 22:05:50.941951545 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "func=2 mintxg=3 maxtxg=169"
+        history_internal_name = "scan setup"
+        history_txg = 0xa9
+        history_time = 0x6ad999ae
+        time = 0x6ad999ae 0x38250a39 
+        eid = 0xad
+
+Oct 21 2026 22:05:50.969951544 sysevent.fs.zfs.config_sync
+        version = 0x0
+        class = "sysevent.fs.zfs.config_sync"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6ad999ae 0x39d04938 
+        eid = 0xae
+
+Oct 21 2026 22:05:53.037951441 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "attach vdev=/dev/disk/by-id/ata-QEMU_HARDDISK_SATA0001 to vdev=/dev/disk/by-partuuid/512b2cc1-de68-4d88-bf88-040164be74c4"
+        history_internal_name = "vdev attach"
+        history_txg = 0xab
+        history_time = 0x6ad999ae
+        time = 0x6ad999b1 0x24317d1 
+        eid = 0xaf
+
+Oct 21 2026 22:05:59.205951129 sysevent.fs.zfs.vdev_remove
+        version = 0x0
+        class = "sysevent.fs.zfs.vdev_remove"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0x3f3dbfe59baa690a
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-id/ata-QEMU_HARDDISK_SATA0001"
+        time = 0x6ad999b7 0xc469099 
+        eid = 0xb0
+
+Oct 21 2026 22:05:59.225951128 sysevent.fs.zfs.config_sync
+        version = 0x0
+        class = "sysevent.fs.zfs.config_sync"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6ad999b7 0xd77bd98 
+        eid = 0xb1
+
+Oct 21 2026 22:06:01.277951024 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-id/ata-QEMU_HARDDISK_SATA0001"
+        history_internal_name = "detach"
+        history_txg = 0xb0
+        history_time = 0x6ad999b7
+        time = 0x6ad999b9 0x10913230 
+        eid = 0xb2
+
+Oct 21 2026 22:06:03.533950909 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "errors=0"
+        history_internal_name = "scan done"
+        history_txg = 0xb2
+        history_time = 0x6ad999bb
+        time = 0x6ad999bb 0x1fd371bd 
+        eid = 0xb3
+
+Oct 21 2026 22:06:03.533950909 sysevent.fs.zfs.resilver_finish
+        version = 0x0
+        class = "sysevent.fs.zfs.resilver_finish"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        resilver_type = "healing"
+        time = 0x6ad999bb 0x1fd371bd 
+        eid = 0xb4
+
+Oct 21 2026 22:06:09.353950619 sysevent.fs.zfs.resilver_start
+        version = 0x0
+        class = "sysevent.fs.zfs.resilver_start"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0x67051d507df27a01
+        vdev_state = "ONLINE" (0x7)
+        resilver_type = "sequential"
+        time = 0x6ad999c1 0x1518db9b 
+        eid = 0xb5
+
+Oct 21 2026 22:06:09.353950619 sysevent.fs.zfs.vdev_attach
+        version = 0x0
+        class = "sysevent.fs.zfs.vdev_attach"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0x328aada3d91048d7
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-id/ata-QEMU_HARDDISK_SATA0001"
+        time = 0x6ad999c1 0x1518db9b 
+        eid = 0xb6
+
+Oct 21 2026 22:06:09.361950618 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev_id=0 vdev_guid=7423371792337762817 started"
+        history_internal_name = "rebuild"
+        history_txg = 0xb4
+        history_time = 0x6ad999c1
+        time = 0x6ad999c1 0x1592ed9a 
+        eid = 0xb7
+
+Oct 21 2026 22:06:10.449950562 sysevent.fs.zfs.config_sync
+        version = 0x0
+        class = "sysevent.fs.zfs.config_sync"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6ad999c2 0x1ad1b362 
+        eid = 0xb8
+
+Oct 21 2026 22:06:14.633950349 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "attach vdev=/dev/disk/by-id/ata-QEMU_HARDDISK_SATA0001 to vdev=/dev/disk/by-partuuid/512b2cc1-de68-4d88-bf88-040164be74c4"
+        history_internal_name = "vdev attach"
+        history_txg = 0xb8
+        history_time = 0x6ad999c2
+        time = 0x6ad999c6 0x25c9508d 
+        eid = 0xb9
+
+Oct 21 2026 22:06:14.789950342 sysevent.fs.zfs.vdev_remove
+        version = 0x0
+        class = "sysevent.fs.zfs.vdev_remove"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0x328aada3d91048d7
+        vdev_state = "ONLINE" (0x7)
+        vdev_path = "/dev/disk/by-id/ata-QEMU_HARDDISK_SATA0001"
+        time = 0x6ad999c6 0x2f15af86 
+        eid = 0xba
+
+Oct 21 2026 22:06:14.793950342 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev_id=0 vdev_guid=7423371792337762817 canceled"
+        history_internal_name = "rebuild"
+        history_txg = 0xb9
+        history_time = 0x6ad999c6
+        time = 0x6ad999c6 0x2f52b886 
+        eid = 0xbb
+
+Oct 21 2026 22:06:14.793950342 sysevent.fs.zfs.resilver_finish
+        version = 0x0
+        class = "sysevent.fs.zfs.resilver_finish"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        vdev_guid = 0x67051d507df27a01
+        vdev_state = "ONLINE" (0x7)
+        resilver_type = "sequential"
+        time = 0x6ad999c6 0x2f52b886 
+        eid = 0xbc
+
+Oct 21 2026 22:06:14.821950341 sysevent.fs.zfs.config_sync
+        version = 0x0
+        class = "sysevent.fs.zfs.config_sync"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        time = 0x6ad999c6 0x30fdf785 
+        eid = 0xbd
+
+Oct 21 2026 22:06:19.829950088 sysevent.fs.zfs.history_event
+        version = 0x0
+        class = "sysevent.fs.zfs.history_event"
+        pool = "pool2"
+        pool_guid = 0xcb7879c132df3e59
+        pool_state = 0x0
+        pool_context = 0x0
+        history_hostname = "truenas"
+        history_internal_str = "vdev=/dev/disk/by-id/ata-QEMU_HARDDISK_SATA0001"
+        history_internal_name = "detach"
+        history_txg = 0xba
+        history_time = 0x6ad999c6
+        time = 0x6ad999cb 0x31780888 
+        eid = 0xbe
+

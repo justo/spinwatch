@@ -111,27 +111,27 @@ delete list, replaced by `disk.query` once #231 lands. It is not dead yet —
 `PARTUUID` aliasing was added to it in #287 — but this is a capture to take for
 free on the rig rather than to schedule a wake for.
 
-## 3. zfs mount — #277, #281
+## 3. Host mount table — #277, #281, #234
 
 | | |
 |---|---|
-| Source | Either — the key names are shape; whether `/mnt/.ix-apps` is *populated* is not |
-| Wakes drives | **No** — reads `/proc/self/mounts` |
-| Run as | root |
+| Source | Either — the format is the kernel's; whether `/mnt/.ix-apps` is *populated* is not |
+| Wakes drives | **No** — a procfs read |
+| Run as | root (another process's `mountinfo` needs ptrace-read access) |
 
 ```sh
-zfs mount -j
+cat /proc/1/mountinfo
 ```
 
-The most silent failure in the tree: it is JSON, so a key we have wrong does not
-fail to parse, it decodes to zero and the probe runs with no watch paths and no
-error.
+Dataset discovery reads the ZFS lines of PID 1's table directly since #234; it
+used to run `zfs mount -j`, which lists the same table.
 
-**Answered 2026-09-20** — `test/hostsim/testdata/zfs/mount-j.json`, taken with
-Docker apps enabled so it settles #281 in the same shot: `/var/db/system` is
-`<pool>/.system`, `/mnt/.ix-apps` is `<pool>/ix-apps`, and the Docker data-root
-is a dataset of its own one level inside it. Cross-release stability (25.04,
-26.0) is what remains.
+**Answered 2026-10-22** — `test/hostsim/testdata/mountinfo/`, from 25.10.7 and
+27.0.0-RC.1 with Docker apps enabled, each beside the `zfs mount -j` taken at the
+same moment; a test holds the table to reproducing every entry the command gave.
+It settles #281 on both: `/var/db/system` is `<pool>/.system`, `/mnt/.ix-apps` is
+`<pool>/ix-apps`, and the Docker data-root is a dataset of its own one level
+inside it. 25.04 is what remains.
 
 ## 4. journalctl — #278
 
@@ -152,9 +152,15 @@ the contents: the real question is whether `daemonRe` names the daemons that
 actually wake a parked drive here, and only a window with a known wake in it can
 answer that.
 
-Worth noting in passing whether the `--since` local-time layout landed the window
-where you expected. If the host reads it as UTC, every query the probe makes
-silently misses.
+Also run `journalctl --since @<wake-300> --until @<wake+300> --output json --no-pager`
+(Unix seconds) and check it returns the same window: the probe now passes its bounds
+that way, and a journalctl that rejects `@` fails every query.
+
+**Partly answered 2026-10-19 on the rig** (#228) — `test/hostsim/testdata/journalctl/`
+pins the record format (field names, microsecond `__REALTIME_TIMESTAMP`, the
+`@cee:` sudo message) and the 25.04+ SMART-test shape. The rig guest's
+`/etc/localtime` is `America/Los_Angeles`, which is why the probe moved to `@<epoch>`
+bounds — still to be run there. What wakes a real array is still owed.
 
 ## 5. sysfs, /proc, kstat — #280
 
@@ -328,30 +334,6 @@ Settles whether `pool_member_not_sleeping` can treat a pool-mate's naps as every
 member's opportunity (`src/core/server/src/poller/alerts/rules/poolMemberNotSleeping.ts`),
 mirrors especially. A member at zero beside peers in double figures is the false
 positive that rule would raise.
-
-## 12. zpool events scan detail — #335
-
-| | |
-|---|---|
-| Source | **The rig** — every class below can be induced |
-| Wakes drives | **No** on the rig; on the array a scrub or trim reads the whole pool |
-| Run as | root |
-
-```sh
-zpool scrub pool1; zpool wait -t scrub pool1
-zpool trim pool1; zpool wait -t trim pool1
-zpool replace -s pool2 <member> <spare>; zpool wait -t resilver pool2   # -s needs a mirror
-zpool events -v | grep -A12 -E 'scrub_|resilver_|trim_'
-```
-
-**Mostly answered 2026-10-18** on the rig: start/finish for scrub, trim and
-resilver, the `pool` key and `resilver_type` — `testdata/zpool/events-v-scrub-trim.txt`
-and `events-v-rebuild-resilver.txt`. Still owed: the abort/pause/cancel classes and
-the `dropped N events` wording.
-Lowering `zfs_zevent_len_max` at runtime did **not** shrink the ring (it held at
-144 events either way), and SIGSTOPping `zpool events -f` makes it exit 255 with
-`cannot get event: signal received` rather than drop — so overflow needs a
-module-load setting or real load, not a paused reader.
 
 ## 13. Pool members spinning up behind a peer — #349
 

@@ -13,7 +13,7 @@ import (
 
 // Rediscovery tuning: a late mark costs at most one wake's attribution, so the
 // interval buys idle cost, not speed (POLLPRI usually reports sooner). Only zfs
-// mounts can move a watch path — the table comes from `zfs mount -j`.
+// mounts can move a watch path — the table comes from the host's mountinfo.
 const (
 	defaultMountPollInterval = 30 * time.Second
 	defaultWatchedFSType     = "zfs"
@@ -154,7 +154,7 @@ func (r *Runner) syncMountTable() (added, removed []string) {
 	}
 	table := r.rediscover()
 	if len(table) == 0 {
-		// A failed `zfs mount -j` is indistinguishable from an empty table here;
+		// An unreadable mount table is indistinguishable from an empty one here;
 		// dropping the paths on a transient failure would end attribution.
 		r.log.Debug("mount change: no datasets discovered, keeping current watch paths")
 		return nil, nil

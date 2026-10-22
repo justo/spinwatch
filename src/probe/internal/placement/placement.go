@@ -87,15 +87,14 @@ type SystemDatasetConfig struct {
 // https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/middlewared/plugins/system_dataset/hierarchy.py#L86-L92
 //
 // The pre-Docker `ix-applications` (k3s) dataset is deliberately absent: it has
-// no canonical mountpoint, and the question is moot anyway because `zfs mount
-// -j` needs OpenZFS >= 2.3.0 (preflight.MinZFS), which no TrueNAS release
-// predating the Docker apps migration ships.
+// no canonical mountpoint, and no release in the support window predates the
+// Docker apps migration (docs/PLATFORM-SUPPORT.md).
 //
 // The Docker data-root is IX_APPS_MOUNT_PATH/docker, a dataset of its own, so
 // the socket that used to be asked for it is not needed (#232).
 //
-// UNVALIDATED(#281): all three paths are observed on 25.10.7 (testdata/zfs). Stability across 25.04
-// and 26.0 is still assumed, and a miss produces no fact and no log line — the
+// UNVALIDATED(#281): all three paths are observed on 25.10.7 and 27.0.0-RC.1
+// (testdata/mountinfo). Stability across 25.04 is still assumed, and a miss produces no fact and no log line — the
 // app's highest-value advisory simply never appears.
 var canonicalMounts = []struct {
 	mountpoint string
@@ -243,13 +242,9 @@ func (c *Collector) poolNames() []string {
 // canonicalMountFacts reports the live apps and system datasets, identified by
 // the mountpoint the host has them mounted at.
 //
-// mountTable is what `zfs mount -j` returned, and that command reads
-// /proc/self/mounts and reports each entry's *actual* mount path rather than
-// its `mountpoint` property — see the `argc == 0` branch of zfs_do_mount,
-// https://github.com/openzfs/zfs/blob/zfs-2.3.4/cmd/zfs/zfs_main.c#L7613 Two
-// consequences this relies on: the system dataset shows up despite being
-// `mountpoint=legacy` and mounted imperatively by middleware, and an unmounted
-// leftover does not show up at all.
+// mountTable is the host's mount table, which holds each dataset's *actual*
+// mount path rather than its `mountpoint` property: the system dataset shows up
+// despite being `mountpoint=legacy`, and an unmounted leftover does not at all.
 func canonicalMountFacts(mountTable map[string]string) []Fact {
 	datasetByMountpoint := make(map[string]string, len(mountTable))
 	for mountpoint, dataset := range mountTable {

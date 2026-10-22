@@ -4,7 +4,10 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/justo/spinwatch/src/probe/internal/mounttable"
 )
 
 // --- parseBlkidOutput ---
@@ -234,7 +237,67 @@ func TestResolveMemberPath_LiveLinkBeatsStalePairing(t *testing.T) {
 	}
 }
 
-// --- datasetsFromMount ---
+// --- datasetsFromMounts ---
+
+func mounts(t *testing.T, info string) []mounttable.Mount {
+	t.Helper()
+	parsed, err := mounttable.Parse(strings.NewReader(info))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parsed
+}
+
+func TestDatasetsFromMounts_Basic(t *testing.T) {
+	got := datasetsFromMounts(mounts(t, ""+
+		"29 1 0:26 / / ro - zfs syspool ro\n"+
+		"63 29 0:54 / /mnt/tank rw - zfs tank rw\n"+
+		"65 63 0:55 / /mnt/tank/data rw - zfs tank/data rw\n"+
+		"67 29 0:56 / /mnt/pool2 rw - zfs pool2 rw\n"+
+		"68 29 0:20 / /tmp rw - tmpfs tmpfs rw\n"),
+		map[string]bool{"tank": true, "pool2": true})
+
+	want := map[string]string{
+		"/mnt/tank":      "tank",
+		"/mnt/tank/data": "tank/data",
+		"/mnt/pool2":     "pool2",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// When two datasets share a mountpoint (e.g. after a pool migration), only the
+// one a path lookup reaches may appear.
+func TestDatasetsFromMounts_DuplicateMountpoint(t *testing.T) {
+	got := datasetsFromMounts(mounts(t, ""+
+		"63 35 0:54 / /mnt/.apps rw - zfs tank/apps rw\n"+
+		"64 63 0:55 / /mnt/.apps rw - zfs pool2/apps rw\n"),
+		map[string]bool{"tank": true, "pool2": true})
+
+	if len(got) != 1 || got["/mnt/.apps"] != "pool2/apps" {
+		t.Errorf("got %v, want {/mnt/.apps: pool2/apps}", got)
+	}
+}
+
+// `zfs mount` leaves out automounted snapshots, so watch paths must too.
+func TestDatasetsFromMounts_SnapshotSkipped(t *testing.T) {
+	got := datasetsFromMounts(mounts(t, ""+
+		"63 35 0:54 / /mnt/tank rw - zfs tank rw\n"+
+		"90 63 0:80 / /mnt/tank/.zfs/snapshot/daily rw - zfs tank@daily rw\n"),
+		map[string]bool{"tank": true})
+
+	if paths := mountpointsOf(got); len(paths) != 1 || paths[0] != "/mnt/tank" {
+		t.Errorf("got %v, want [/mnt/tank]", paths)
+	}
+}
+
+func TestDatasetsFromMounts_NoMatchingPools(t *testing.T) {
+	got := datasetsFromMounts(mounts(t, "63 35 0:54 / /mnt/tank rw - zfs tank rw\n"), map[string]bool{"pool2": true})
+	if len(got) != 0 {
+		t.Errorf("got %v, want empty", got)
+	}
+}
 
 func mountpointsOf(table map[string]string) []string {
 	paths := make([]string, 0, len(table))
@@ -242,77 +305,6 @@ func mountpointsOf(table map[string]string) []string {
 		paths = append(paths, mountpoint)
 	}
 	return paths
-}
-
-func TestDatasetsFromMount_Basic(t *testing.T) {
-	mounted := zfsMountOutput{
-		Datasets: map[string]zfsDataset{
-			"tank":      {Mountpoint: "/mnt/tank", Filesystem: "tank"},
-			"tank/data": {Mountpoint: "/mnt/tank/data", Filesystem: "tank/data"},
-			"pool2":     {Mountpoint: "/mnt/pool2", Filesystem: "pool2"},
-			"syspool":   {Mountpoint: "/", Filesystem: "syspool"},
-		},
-	}
-	monitored := map[string]bool{"tank": true, "pool2": true}
-	got := datasetsFromMount(mounted, monitored)
-
-	want := map[string]string{
-		"/mnt/tank":      "tank",
-		"/mnt/tank/data": "tank/data",
-		"/mnt/pool2":     "pool2",
-	}
-	if len(got) != len(want) {
-		t.Fatalf("got %d entries, want %d: %v", len(got), len(want), got)
-	}
-	for mountpoint, dataset := range want {
-		if got[mountpoint] != dataset {
-			t.Errorf("got[%q] = %q, want %q", mountpoint, got[mountpoint], dataset)
-		}
-	}
-}
-
-// When two datasets share a configured mountpoint (e.g. after a pool
-// migration), only the one actually mounted appears — `zfs mount -j` omits
-// unmounted datasets entirely.
-func TestDatasetsFromMount_DuplicateMountpoint(t *testing.T) {
-	// tank/apps is configured for /mnt/.apps but lost the mount to pool2/apps
-	// after migration, so it is absent from the output.
-	mounted := zfsMountOutput{
-		Datasets: map[string]zfsDataset{
-			"pool2/apps": {Mountpoint: "/mnt/.apps", Filesystem: "pool2/apps"},
-			"tank":       {Mountpoint: "/mnt/tank", Filesystem: "tank"},
-		},
-	}
-	got := datasetsFromMount(mounted, map[string]bool{"tank": true})
-
-	if len(got) != 1 || got["/mnt/tank"] != "tank" {
-		t.Errorf("got %v, want {/mnt/tank: tank}", got)
-	}
-}
-
-func TestDatasetsFromMount_EmptyMountpointSkipped(t *testing.T) {
-	mounted := zfsMountOutput{
-		Datasets: map[string]zfsDataset{
-			"tank":      {Mountpoint: "/mnt/tank", Filesystem: "tank"},
-			"tank/data": {Mountpoint: "", Filesystem: "tank/data"},
-		},
-	}
-	got := datasetsFromMount(mounted, map[string]bool{"tank": true})
-
-	if paths := mountpointsOf(got); len(paths) != 1 || paths[0] != "/mnt/tank" {
-		t.Errorf("got %v, want [/mnt/tank]", paths)
-	}
-}
-
-func TestDatasetsFromMount_NoMatchingPools(t *testing.T) {
-	mounted := zfsMountOutput{
-		Datasets: map[string]zfsDataset{
-			"tank": {Mountpoint: "/mnt/tank", Filesystem: "tank"},
-		},
-	}
-	if got := datasetsFromMount(mounted, map[string]bool{"pool2": true}); len(got) != 0 {
-		t.Errorf("got %v, want empty", got)
-	}
 }
 
 // --- parentDevice ---

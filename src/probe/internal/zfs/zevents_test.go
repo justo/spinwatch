@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -45,8 +46,6 @@ func TestZeventParser_CapturedLog(t *testing.T) {
 	}
 }
 
-// The dropped line is still a guess (#335); the captured shapes are pinned by
-// the TestZeventParser_Captured* tests.
 const scanZevents = `TIME                           CLASS
 Oct 01 2026 10:00:00.000000000 sysevent.fs.zfs.scrub_start
         class = "sysevent.fs.zfs.scrub_start"
@@ -61,7 +60,6 @@ Oct 01 2026 10:00:05.000000000 sysevent.fs.zfs.resilver_start
         time = 0x6a000005 0x0
         eid = 0x11
 
-dropped 7 events
 Oct 01 2026 10:00:09.000000000 sysevent.fs.zfs.trim_finish
         class = "sysevent.fs.zfs.trim_finish"
         pool = "pool2"
@@ -83,6 +81,19 @@ func TestZeventParser_CapturedScrubAndTrim(t *testing.T) {
 	}
 	if len(events) != 28 || counts[Scrub] != 2 || counts[Trim] != 12 {
 		t.Fatalf("%d events, kinds %v; want 28 events, 2 scrub and 12 trim (a pair per leaf)", len(events), counts)
+	}
+}
+
+func TestZeventParser_CapturedScrubAndTrimOnZFS24(t *testing.T) {
+	events, _ := parseZevents(t, readCapture(t, "events-v-scrub-trim-zfs-2.4.txt"))
+	var kinds []Kind
+	for _, event := range events {
+		if kind, ok := zeventKind(event); ok && event.Pool == "pool2" {
+			kinds = append(kinds, kind)
+		}
+	}
+	if want := []Kind{Scrub, Scrub, Trim, Trim, Trim, Trim}; !slices.Equal(kinds, want) {
+		t.Fatalf("kinds = %v, want %v (a start/finish pair per leaf of the mirror)", kinds, want)
 	}
 }
 
@@ -125,6 +136,75 @@ func TestZeventParser_CapturedHistoryOnlyKinds(t *testing.T) {
 	}
 }
 
+func TestZeventParser_CapturedInterruptions(t *testing.T) {
+	// Scrub start/pause/resume/cancel, trim start/suspend/resume/cancel per leaf, a
+	// healing resilver whose new leaf was detached, and a cancelled rebuild.
+	want := []Kind{
+		Scrub, Scrub, Scrub, Scrub,
+		Trim, Trim, Trim, Trim, Trim, Trim, Trim, Trim,
+		Resilver, Resilver,
+		Rebuild, Rebuild,
+	}
+	for _, fixture := range []string{"events-v-scan-interruptions.txt", "events-v-scan-interruptions-zfs-2.4.txt"} {
+		events, _ := parseZevents(t, readCapture(t, fixture))
+		var kinds []Kind
+		for _, event := range events {
+			if event.Pool != "pool2" || event.At.IsZero() {
+				t.Errorf("%s: event %d = %+v", fixture, event.EID, event)
+			}
+			if kind, ok := zeventKind(event); ok {
+				kinds = append(kinds, kind)
+			}
+		}
+		if !slices.Equal(kinds, want) {
+			t.Errorf("%s: kinds = %v, want %v", fixture, kinds, want)
+		}
+	}
+}
+
+func TestZeventKinds_EveryMappedClassIsCaptured(t *testing.T) {
+	fixtures, err := filepath.Glob(filepath.Join("..", "..", "test", "hostsim", "testdata", "zpool", "events-v*.txt"))
+	if err != nil || len(fixtures) == 0 {
+		t.Fatalf("no zpool events fixtures: %v", err)
+	}
+	seen := map[string]bool{}
+	for _, fixture := range fixtures {
+		events, _ := parseZevents(t, readCapture(t, filepath.Base(fixture)))
+		for _, event := range events {
+			seen[event.Class] = true
+		}
+	}
+	for class := range zeventKinds {
+		if !seen[class] {
+			t.Errorf("%s is mapped but no capture contains it", class)
+		}
+	}
+}
+
+func TestZeventParser_CapturedDroppedCountsTheEidGap(t *testing.T) {
+	cases := []struct {
+		fixture string
+		lost    int
+	}{
+		{"events-v-dropped.txt", 0x37b - 0x74 - 1},
+		{"events-v-dropped-zfs-2.4.txt", 0x2c2 - 0x75 - 1},
+	}
+	for _, tc := range cases {
+		events, lost := parseZevents(t, readCapture(t, tc.fixture))
+		if len(events) != 2 || !slices.Equal(lost, []int{tc.lost}) {
+			t.Errorf("%s: %d events, lost %v; want 2 events and [%d] — zpool printed \"dropped 1 events\"",
+				tc.fixture, len(events), lost, tc.lost)
+		}
+	}
+}
+
+func TestZeventParser_DroppedBeforeAnyEventIsUnknown(t *testing.T) {
+	_, lost := parseZevents(t, "dropped 1 events\n"+strings.SplitAfter(scanZevents, "TIME                           CLASS\n")[1])
+	if !slices.Equal(lost, []int{-1}) {
+		t.Fatalf("lost = %v, want [-1]", lost)
+	}
+}
+
 func TestZeventParser_EmbeddedNvlistKeysDoNotOverwriteTheEvents(t *testing.T) {
 	// The nested layout is a guess — no capture holds one — but any deeper
 	// indent is enough to tell the event's own keys from an embedded list's.
@@ -150,10 +230,7 @@ func TestZeventParser_EmbeddedNvlistKeysDoNotOverwriteTheEvents(t *testing.T) {
 }
 
 func TestZeventParser_ScanClasses(t *testing.T) {
-	events, dropped := parseZevents(t, scanZevents)
-	if len(dropped) != 1 || dropped[0] != 7 {
-		t.Fatalf("dropped = %v, want [7]", dropped)
-	}
+	events, _ := parseZevents(t, scanZevents)
 	want := []Kind{Scrub, Rebuild, Trim}
 	if len(events) != len(want) {
 		t.Fatalf("got %d events, want %d", len(events), len(want))
