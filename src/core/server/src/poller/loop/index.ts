@@ -57,6 +57,7 @@ import {
 	type SourceContext,
 } from './attribution-sources';
 import { classifyPlatter, fetchWakeDiskIo, kernelName, type WakeDiskIo } from './disk-io';
+import { attachSmbSample, sampleSmbSessions } from './smb-sessions';
 import {
 	defaultLogger,
 	errString,
@@ -629,6 +630,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	// that peer's event (see followedWake): one spin-up, one cause.
 	const handleWakes = async (members: WakeMember[], drives: Drive[], now: Date, cfg: Config) => {
 		const at = unixSeconds(now);
+		// Started first and never awaited here: the sample may only enrich a wake.
+		const smb = sampleSmbSessions({ probe, signal: ac.signal, log });
 
 		// Once for the tick: diskstats has no notion of a pool, so every group
 		// reads the same answer.
@@ -682,6 +685,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				log.warn('insertWake failed', { devices: group.map(m => m.device), err: errString(e) });
 				continue;
 			}
+			void attachSmbSample(db, wakeEventId, smb, log);
 
 			// `platter: idle` recurring on a 5-minute cadence is #229's signature.
 			log.info('drive woke', {

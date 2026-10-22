@@ -4,25 +4,28 @@
 package smb
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"sort"
 
 	"github.com/justo/spinwatch/src/probe/internal/hostcmd"
 )
 
+var errEmpty = errors.New("smbstatus printed nothing")
+
 // Session is one SMB session, flattened from smbstatus' nested shape.
 type Session struct {
 	SessionID string `json:"session_id"`
 	Username  string `json:"username,omitempty"`
-	// Machine is the client's NetBIOS-ish name; Addresses are its channel
-	// endpoints. Both are kept because either can be the empty or useless one.
+	// Machine is remote_machine, which a client on port 445 sets to its bare IP;
+	// Addresses are the channel endpoints, "ipv4:<ip>:<port>" or "ipv6:<ip>:<port>".
 	Machine   string   `json:"machine,omitempty"`
 	Addresses []string `json:"addresses,omitempty"`
 }
 
-// report is the subset of smbstatus -j we read, per truenas/samba TS-25.10.5
-// source3/utils/status_json.c. Sessions are an object keyed by session id, not
-// an array — the single most likely thing to get wrong here.
+// report is the subset of smbstatus -j we read; the shape is pinned by the
+// captures in testdata/smbstatus/. Sessions are an object keyed by session id.
 type report struct {
 	Sessions map[string]rawSession `json:"sessions"`
 }
@@ -35,15 +38,14 @@ type rawSession struct {
 	Channels      map[string]rawChannel `json:"channels"`
 }
 
-// rawChannel carries the client address. status_json.c puts it here and nowhere
-// else, so remote_machine alone cannot answer "which client" (#183).
+// rawChannel carries the client address with its port; a multichannel client
+// has one session and several of these (#183).
 type rawChannel struct {
 	RemoteAddress string `json:"remote_address"`
 }
 
-// Query samples the host's smbstatus. A missing binary or a Samba that is not
-// running is not an error worth failing a wake over — the caller logs and
-// carries on with no sessions.
+// Query samples the host's smbstatus. A stopped Samba still answers JSON with no
+// sessions; an error means the sample failed, never that nobody is connected.
 func Query() ([]Session, error) {
 	out, err := hostcmd.Smbstatus()
 	if err != nil {
@@ -53,11 +55,11 @@ func Query() ([]Session, error) {
 }
 
 // parse flattens the report. Unknown and missing fields are tolerated: this
-// runs against whatever Samba the host ships, and a shape we do not recognise
-// should cost the enrichment, never the wake.
+// runs against whatever Samba the host ships. Empty output is an error, since
+// every captured smbstatus -j, stopped service included, printed an envelope.
 func parse(data []byte) ([]Session, error) {
-	if len(data) == 0 {
-		return nil, nil
+	if len(bytes.TrimSpace(data)) == 0 {
+		return nil, errEmpty
 	}
 	var rep report
 	if err := json.Unmarshal(data, &rep); err != nil {

@@ -305,6 +305,7 @@ Base path `/api/`. Exposed on host port (default 7070).
 | GET | `/api/events` | Wake events, most recent first, primary attribution inlined |
 | GET | `/api/events/:id` | Single wake event |
 | GET | `/api/events/:id/attributions` | All attributions for a wake |
+| GET | `/api/events/:id/smb` | SMB clients Samba held when the wake was detected — point-in-time enrichment, `sampled: false` when no sample was taken (#239) |
 | GET | `/api/stats` | Tier counts, wake counts, top waker (7d) |
 | GET | `/api/daemon` | Poll-loop liveness (reads `daemon_status`) |
 | GET | `/api/compat` | Probe host-compatibility verdict + full check list (`ok: null` = no verdict yet) |

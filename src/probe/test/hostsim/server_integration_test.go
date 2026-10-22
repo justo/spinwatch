@@ -19,6 +19,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/journal"
 	"github.com/justo/spinwatch/src/probe/internal/preflight"
 	"github.com/justo/spinwatch/src/probe/internal/server"
+	"github.com/justo/spinwatch/src/probe/internal/smb"
 	"github.com/justo/spinwatch/src/probe/internal/txg"
 	"github.com/justo/spinwatch/src/probe/internal/zfs"
 	"github.com/justo/spinwatch/src/probe/test/hostsim"
@@ -52,6 +53,7 @@ func serveProbe(t *testing.T, report preflight.Report, allowlist []string) *http
 		Journal: func(from, to time.Time) ([]journal.Entry, error) {
 			return journal.Query(os.Getpid(), from, to)
 		},
+		SMB:        smb.Query,
 		Allowlist:  allowlist,
 		State:      drives.State,
 		Inventory:  drives.Inventory,
@@ -442,5 +444,34 @@ func TestServer_OverSocket_EPCSkippedWithoutSGHandle(t *testing.T) {
 		if strings.Contains(line, "openSeaChest_PowerControl -d") {
 			t.Errorf("openSeaChest must not run without an sg handle; got %q", line)
 		}
+	}
+}
+
+// The rig capture through the whole chain: nsenter, plain `-j`, parse, route.
+func TestServer_OverSocket_SMBSessionsFromSmbstatus(t *testing.T) {
+	host := hostsim.Install(t, hostsim.Options{Versions: hostsim.Default()})
+	client := serveProbe(t, preflight.Run(deps(nil)), []string{"/dev/sda"})
+
+	var sessions []smb.Session
+	if code := getJSON(t, client, "/smb/sessions", &sessions); code != http.StatusOK {
+		t.Fatalf("/smb/sessions = %d", code)
+	}
+	if len(sessions) != 2 || sessions[1].Addresses[0] != "ipv4:127.0.0.1:52578" {
+		t.Fatalf("got %+v, want the capture's two sessions", sessions)
+	}
+	if !slices.Contains(host.Argv(t), "smbstatus -j") {
+		t.Errorf("argv log has no plain `smbstatus -j`; got %v", host.Argv(t))
+	}
+}
+
+// No smbstatus on the host is a failed sample, never "nobody connected".
+func TestServer_OverSocket_SMBSessionsWithoutSmbstatus(t *testing.T) {
+	versions := hostsim.Default()
+	versions.Smbstatus = ""
+	hostsim.Install(t, hostsim.Options{Versions: versions})
+	client := serveProbe(t, preflight.Run(deps(nil)), []string{"/dev/sda"})
+
+	if code := getJSON(t, client, "/smb/sessions", nil); code != http.StatusServiceUnavailable {
+		t.Fatalf("/smb/sessions = %d, want 503", code)
 	}
 }

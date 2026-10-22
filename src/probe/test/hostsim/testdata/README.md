@@ -21,6 +21,7 @@ it is visibly a guess, and the code carries an `UNVALIDATED(#N)` marker.
 | `cgroup/` | `/proc/<pid>/cgroup` | the VM rig |
 | `nsenter/` | nsenter's two failure diagnostics | the VM rig |
 | `midclt/` | TrueNAS middleware responses | the VM rig |
+| `smbstatus/` | `smbstatus -j` | the VM rig, 25.10.7 and 27.0.0-RC.1 (#239) |
 
 Everything marked "the VM rig" was captured on 2026-09-20 from a TrueNAS SCALE
 25.10.7 guest; each directory's own README says exactly what produced it.
