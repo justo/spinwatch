@@ -11,6 +11,8 @@ const OP_LABEL: Record<ZfsSnapshotBatch['op'], string> = {
 };
 
 const DETAIL_NAMES = 3;
+// The probe's maxBatchNames: a batch holding this many may have dropped more.
+const PROBE_NAME_CAP = 8;
 
 function commonDataset(a: string, b: string): string {
 	const as = a.split('/');
@@ -36,11 +38,13 @@ export function buildSnapshotAttributions(
 		if (!(b.op in OP_LABEL)) continue;
 		const first = Math.floor(new Date(b.start).getTime() / 1000);
 		const last = Math.floor(new Date(b.end).getTime() / 1000);
+		const truncated = b.names.length >= PROBE_NAME_CAP && b.count > b.names.length;
 		const g = byOp.get(b.op);
 		if (!g) {
-			byOp.set(b.op, { first, last, count: b.count, dataset: b.dataset, names: [...b.names], truncated: false });
+			byOp.set(b.op, { first, last, count: b.count, dataset: b.dataset, names: [...b.names], truncated });
 			continue;
 		}
+		g.truncated ||= truncated;
 		g.first = Math.min(g.first, first);
 		g.last = Math.max(g.last, last);
 		g.count += b.count;
@@ -61,13 +65,14 @@ export function buildSnapshotAttributions(
 		last_event_at: g.last,
 		confidence: g.first <= wakeUnix ? ('high' as const) : ('low' as const),
 		dataset: g.dataset || null,
-		detail: snapshotDetail(g.count, g.dataset, g.names),
+		detail: snapshotDetail(g.count, g.dataset, g.names, g.truncated),
 	}));
 }
 
-function snapshotDetail(count: number, dataset: string, names: string[]): string {
+function snapshotDetail(count: number, dataset: string, names: string[], truncated: boolean): string {
 	const what = count === 1 ? `1 snapshot of ${dataset}` : `${count} snapshots under ${dataset}`;
 	const shown = names.slice(0, DETAIL_NAMES).map(n => `@${n}`);
-	const more = names.length > DETAIL_NAMES ? ` +${names.length - DETAIL_NAMES}` : '';
+	const hidden = names.length - DETAIL_NAMES;
+	const more = truncated ? ` +${Math.max(hidden, 0)} or more` : hidden > 0 ? ` +${hidden}` : '';
 	return `${what} · ${shown.join(', ')}${more}`;
 }
