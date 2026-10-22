@@ -95,9 +95,10 @@ both releases. On 27:
 - `children` is `null` rather than `[]` when not requested;
 - roles add `ZFS_RESOURCE_WRITE` as an alternative (no change for READONLY_ADMIN).
 
-The internal datasets are the ones #143's mount gap is about, so whether
-`exclude_internal_paths` hides them decides whether #234 can replace `zfs mount -j`
-for them. → noted on #234.
+**Tested 2026-10-22, same on both releases:** a `get_children` query on a pool hides
+`.system/*` and `ix-apps/*`, naming them by path returns them, the filter cannot be
+turned off, and `.system` datasets report `mountpoint: legacy` rather than their real
+mount path. `max_depth` is EINVAL on 25.10. Design consequences are on #234. → noted on #234.
 
 ### 3. The upgrade path: unverified
 
