@@ -21,8 +21,9 @@ test('hover on one panel syncs crosshair + highlight across the group', async ({
 	await gotoPreview(page);
 	await page.locator(G).scrollIntoViewIfNeeded();
 	await expect(page.locator(layers(G))).toHaveCount(2);
-	const box = (await page.locator(layers(G)).first().boundingBox())!;
-	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	// hover(), not mouse.move(): it fails naming whatever covers the panel. An open
+	// drawer from another preview card did, and the test read "0 crosshairs" (#255).
+	await page.locator(layers(G)).first().hover();
 	// crosshair + segment highlight appear on BOTH grouped panels (shared store view)
 	await expect(page.locator(`${G} [data-testid="crosshair"]`)).toHaveCount(2);
 	await expect(page.locator(`${G} [data-testid="power-highlight"]`)).toHaveCount(2);
