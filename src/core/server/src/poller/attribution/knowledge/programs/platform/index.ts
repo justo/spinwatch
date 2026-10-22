@@ -6,8 +6,8 @@
 //
 // What belongs here at all is decided by a caveat: the KB only sees processes
 // reaching `stages/enrich.ts`, i.e. doing file operations on a watched
-// mountpoint. Daemons that wake drives *below* the filesystem — smartd polling
-// over ioctl, zed reacting to pool events — never produce an attribution to
+// mountpoint. Daemons that wake drives *below* the filesystem — a scheduled SMART
+// test, zed reacting to pool events — never produce an attribution to
 // match, so an entry would be a signature that can never fire. Those arrive via
 // `causes/journal.ts`, which does not consult the KB (#180).
 

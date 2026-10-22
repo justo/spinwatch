@@ -107,7 +107,7 @@ One file per program in the group directory, added to that group's barrel.
 
 The KB only sees processes reaching `stages/enrich.ts` — those doing **file
 operations on a watched mountpoint**. Daemons waking drives below the filesystem
-(`smartd` over ioctl, `zed`) arrive via `causes/journal.ts`, which does not consult
+(a scheduled SMART test, `zed`) arrive via `causes/journal.ts`, which does not consult
 the KB. An entry for one is a signature that can never fire. See **#180**; guidance
 for non-matched causes is **#182**.
 

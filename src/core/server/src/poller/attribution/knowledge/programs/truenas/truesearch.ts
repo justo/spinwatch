@@ -22,6 +22,7 @@ export const truesearch: Program = {
 	],
 	signatures: [
 		{
+			id: 'cgroup-anchor',
 			cgroupPath: '/system.slice/truesearch.service',
 			process: 'truesearch',
 			verifiedIn: ['TS-27.0.0-RC.1'],
@@ -29,7 +30,7 @@ export const truesearch: Program = {
 				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/plugins/service_/services/truesearch.py#L11',
 			],
 		},
-		{ process: 'truesearch', commandLine: /^\/usr\/bin\/truesearch\b/, verifiedIn: ['TS-27.0.0-RC.1'] },
+		{ id: 'binary-argv', process: 'truesearch', commandLine: /^\/usr\/bin\/truesearch\b/, verifiedIn: ['TS-27.0.0-RC.1'] },
 	],
 	fixtures: {
 		match: [

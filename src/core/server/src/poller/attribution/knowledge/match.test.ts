@@ -148,10 +148,10 @@ describe('indexing', () => {
 	// name — that is the point of using the unit — so without its own tier it
 	// would land in the linear-scan bucket the registry test caps.
 	test('a literal cgroup path is anchored rather than left unanchored', () => {
-		const index = buildIndex([program({ id: 'unit', signatures: [{ cgroupPath: '/system.slice/smartd.service' }] })]);
-		expect(index.byCgroup.get('/system.slice/smartd.service')).toHaveLength(1);
+		const index = buildIndex([program({ id: 'unit', signatures: [{ cgroupPath: '/system.slice/zfs-zed.service' }] })]);
+		expect(index.byCgroup.get('/system.slice/zfs-zed.service')).toHaveLength(1);
 		expect(index.unanchored).toHaveLength(0);
-		expect(matchWith(index, toMatchInput({ cgroupPath: '/system.slice/smartd.service' }))?.programId).toBe('unit');
+		expect(matchWith(index, toMatchInput({ cgroupPath: '/system.slice/zfs-zed.service' }))?.programId).toBe('unit');
 	});
 
 	test('the process name still wins the anchor when both are literal', () => {
