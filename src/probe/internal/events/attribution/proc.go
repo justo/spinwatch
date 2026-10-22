@@ -174,7 +174,7 @@ func primaryCgroupPath(lines []string) string {
 // A `.service` leaf decides first: TrueNAS always runs docker.service, and
 // matching the substring ahead of it labelled that daemon a container (#280).
 //
-// UNVALIDATED(#280): podman, kubernetes and lxc remain unseen here.
+// UNVALIDATED(#280): podman and kubernetes remain unseen here; lxc is 27's libvirt-LXC.
 func detectRuntime(cgroupPath string) string {
 	if cgroupPath == "" {
 		return ""

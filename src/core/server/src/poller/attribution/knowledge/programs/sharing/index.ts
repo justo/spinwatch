@@ -9,6 +9,9 @@
 // service name — and neither comm is guessable from documentation, which is
 // what makes this group worth reading source for.
 
+// Not a wake source: 27's `truenas-discoveryd` (replacing avahi, nmbd and wsdd) holds
+// only sockets, checked on 27.0.0-RC.1, so it gets no entry.
+
 import type { Program } from '../../types';
 import { nfsd } from './nfsd';
 import { smbd } from './smbd';

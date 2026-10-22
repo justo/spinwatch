@@ -11,6 +11,9 @@
 // match, so an entry would be a signature that can never fire. Those arrive via
 // `causes/journal.ts`, which does not consult the KB (#180).
 
+// netdata, libvirtd and systemd-machined touch no pool mount on 27.0.0-RC.1; netdata
+// writes only to the system dataset, which placement (#225) reports, not the KB.
+
 import type { Program } from '../../types';
 import { rclone } from './rclone';
 import { restic } from './restic';

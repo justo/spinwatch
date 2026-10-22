@@ -26,7 +26,7 @@ func (s Secret) Reveal() string { return string(s) }
 
 func (s Secret) Empty() bool { return string(s) == "" }
 
-// Mechanism selects how the API key authenticates. SCRAM is 26.0+ and PLAIN is
+// Mechanism selects how the API key authenticates. SCRAM is 27+ and PLAIN is
 // everything before it, so no pinned value spans the support window and MechAuto
 // is the default. A compatibility choice, not a security one.
 type Mechanism string
@@ -38,7 +38,7 @@ const (
 )
 
 // Config reaches one middlewared. Host is a bare host or a full ws:// / wss://
-// URI — never 127.0.0.1:6000, which 26.0 removes.
+// URI — never 127.0.0.1:6000, which 27 removes.
 type Config struct {
 	Host          string
 	Username      string
