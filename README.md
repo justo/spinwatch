@@ -26,9 +26,10 @@ behind it. It only observes, and never changes power settings or spins drives do
 - Wakes with no file access behind them are attributed too:
   - **ZFS maintenance** (scrub, resilver, trim, and the rest), with exact start and
     finish times from the kernel zevent stream.
+  - **Snapshots** created or destroyed, including a periodic task's retention prune.
   - **Transaction group commits** that flushed dirty data.
   - **Host daemons** from the systemd journal (`middlewared`, `zettarepl`, `zed`, `smbd`,
-    cron).
+    cron), and scheduled SMART tests.
 - **Scheduled tasks** are named from TrueNAS's own registry (snapshot, replication,
   cloud sync, rsync, scrub, cron) and marked on the timeline. Where TrueNAS exposes it,
   the job feed also tells a scheduled run apart from one someone started by hand.
@@ -65,20 +66,15 @@ The issue tracker has the full list. These are the major pieces:
 - **Sleep advice** ([#220](https://github.com/justo/spinwatch/issues/220)): a per-pool
   report of why it isn't sleeping and what to change, in order of how much sleep each
   cause costs, with TrueNAS-specific remedies and a check that the fix worked.
-- **TrueNAS catalog app** ([#44](https://github.com/justo/spinwatch/issues/44)), together
-  with a smaller probe footprint: no `/mnt` mount
-  ([#249](https://github.com/justo/spinwatch/issues/249)), and no
+- **TrueNAS catalog app** ([#44](https://github.com/justo/spinwatch/issues/44)), with no
   `privileged: true` once the minimal profile is validated on hardware
   ([#148](https://github.com/justo/spinwatch/issues/148)).
-- **Unexplained-wake detection** ([#76](https://github.com/justo/spinwatch/issues/76)):
-  find recurring wakes that have no attributed cause.
 - **Notifications** for unexpected wakes
   ([#38](https://github.com/justo/spinwatch/issues/38)).
-- **More attribution sources:** the SMB client behind an `smbd` wake
-  ([#239](https://github.com/justo/spinwatch/issues/239),
-  [#183](https://github.com/justo/spinwatch/issues/183)), snapshot create/destroy from
-  zevents ([#338](https://github.com/justo/spinwatch/issues/338)), and confidence grades
-  and guidance for every cause in the knowledge base
+- **The SMB client behind an `smbd` wake**, shown on the wake
+  ([#183](https://github.com/justo/spinwatch/issues/183)). SpinWatch already records
+  which clients were connected.
+- **Confidence grades and guidance** for every cause in the knowledge base
   ([#172](https://github.com/justo/spinwatch/issues/172)).
 - **Export** wake history as CSV or JSON
   ([#39](https://github.com/justo/spinwatch/issues/39)), and a diagnostic bundle for bug
@@ -88,9 +84,9 @@ The issue tracker has the full list. These are the major pieces:
 
 ## Requirements
 
-- **TrueNAS SCALE 25.10 or 25.04.** Support follows the current stable release and the
-  one before it; 26.0 is designed in ahead of release. SpinWatch checks for the
-  capabilities it needs rather than matching version strings. See
+- **TrueNAS SCALE 25.10 or 25.04.** 27, due in December 2026, is supported ahead of its
+  release, and 25.04 stays supported after it. SpinWatch checks for the capabilities it
+  needs rather than matching version strings. See
   [`docs/PLATFORM-SUPPORT.md`](docs/PLATFORM-SUPPORT.md).
 - **A TrueNAS API key**, ideally for a user with the `READONLY_ADMIN` role. Drive
   discovery depends on it. The setup page walks you through creating one.
@@ -150,8 +146,8 @@ access. That privilege is confined to one of its two containers.
 - **One package runs external commands.** Every binary the probe runs goes through
   [`src/probe/internal/hostcmd`](src/probe/internal/hostcmd/commands.go), and a test
   fails CI if any other package imports `os/exec`. Those binaries are a bundled
-  `smartctl`, plus the host's `zfs`, `zpool`, `hdparm`, `blkid`, `journalctl`,
-  `smbstatus` and openSeaChest, all reached through `nsenter`. Argument lists are
+  `smartctl`, plus the host's `zpool`, `hdparm`, `blkid`, `journalctl`, `smbstatus` and
+  openSeaChest, all reached through `nsenter`. Argument lists are
   built from fixed parts and device names are validated first. No shell is involved.
 - **The probe isn't on the network.** `core` reaches it over a Unix socket on a shared
   volume. Its optional debug port binds to `127.0.0.1` only.
