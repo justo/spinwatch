@@ -3,7 +3,9 @@ import { parseEventLine } from './zevents';
 
 // The only capture in the repo is the probe's, so this reads across the trees
 // rather than keeping a second copy that can drift from it.
-const fixture = Bun.file(`${import.meta.dir}/../../../../probe/test/hostsim/testdata/zpool/events-v.txt`);
+const testdata = `${import.meta.dir}/../../../../probe/test/hostsim/testdata/zpool`;
+const fixture = Bun.file(`${testdata}/events-v.txt`);
+const droppedPath = `${testdata}/events-v-dropped.txt`;
 
 describe('parseEventLine against a captured zpool events -v log', () => {
 	it('reads one event per unindented line and nothing else', async () => {
@@ -34,5 +36,23 @@ describe('parseEventLine against a captured zpool events -v log', () => {
 		const detail = lines.find(line => line.includes('history_internal_str'));
 		expect(detail).toBeDefined();
 		expect(parseEventLine(detail as string)).toBeNull();
+	});
+
+	it('does not count the dropped-events notice as an event', async () => {
+		const lines = (await Bun.file(droppedPath).text()).split('\n');
+		expect(lines).toContain('dropped 1 events');
+		const events = lines.map(parseEventLine).filter(event => event !== null);
+		expect(events.map(event => event.class)).toEqual([
+			'sysevent.fs.zfs.history_event',
+			'sysevent.fs.zfs.history_event',
+		]);
+	});
+
+	it('counts the same as capture.sh', async () => {
+		const script = await Bun.file(`${import.meta.dir}/../../../../../tools/replace-capture/capture.sh`).text();
+		const program = script.match(/^ZEVENT_COUNT_AWK='(.*)'$/m)?.[1];
+		expect(program).toBeDefined();
+		const awk = Bun.spawnSync(['awk', program as string, droppedPath]);
+		expect(awk.stdout.toString().trim()).toBe('2');
 	});
 });

@@ -121,8 +121,9 @@ which looks exactly like a quiet window.
 `journalctl --since/--until` is passed `@<epoch>` bounds, so the host's zone no
 longer matters; the zoneless local-time layout it replaced was read in the host's
 zone and missed by the UTC offset on any non-UTC NAS. The `@` form is from
-systemd.time(7) and has not run on TrueNAS; if it is rejected every query errors,
-which is loud.
+systemd.time(7) and has not run on TrueNAS. If it is rejected every query errors,
+and the probe serves that as an empty window (a Warn in its log), so every
+journal cause disappears without a sign in core.
 
 The field names are settled: `testdata/journalctl/` (2026-10-19, rig, #228)
 pins them. The filter and the `@<epoch>` bounds are not.
@@ -206,8 +207,9 @@ start/finish/suspend/resume/cancel — was captured on the rig on both zfs 2.3.9
 no abort class: a cancelled rebuild posts `resilver_finish`. Ring overflow was
 forced by stalling a reader on a full pipe and posting more events than the ring
 holds. It printed `dropped 1 events` when 588 and 774 events had been lost.
-zpool's N counts how often the reader lost its place, not events, so the follower
-measures the loss from the eid gap instead. A test now fails if the follower maps
+zpool's N counts how often the reader lost its place, plus any ereports rate-limited
+before they got an eid (`fm.c`), not events lost, so the follower measures the loss
+from the eid gap instead. A test now fails if the follower maps
 a class no capture contains.
 
 ## What this does not cover

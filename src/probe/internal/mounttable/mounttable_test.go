@@ -53,6 +53,30 @@ func TestVisibleDropsADatasetCoveredByAnotherFilesystem(t *testing.T) {
 	}
 }
 
+// The lower dataset's children stay mounted on it, and are hidden with it.
+func TestVisibleDropsMountsUnderACoveredParent(t *testing.T) {
+	mounts := parse(t, ""+
+		"63 35 0:54 / /mnt/.ix-apps rw - zfs pool1/ix-apps rw\n"+
+		"64 63 0:55 / /mnt/.ix-apps/app_mounts/foo rw - zfs pool1/ix-apps/app_mounts/foo rw\n"+
+		"70 63 0:60 / /mnt/.ix-apps rw - zfs pool2/ix-apps rw\n"+
+		"71 70 0:61 / /mnt/.ix-apps/docker rw - zfs pool2/ix-apps/docker rw\n")
+	want := map[string]string{"/mnt/.ix-apps": "pool2/ix-apps", "/mnt/.ix-apps/docker": "pool2/ix-apps/docker"}
+	if got := Visible(mounts, "zfs"); !reflect.DeepEqual(got, want) {
+		t.Errorf("Visible = %v, want %v", got, want)
+	}
+}
+
+// A namespace root can name itself as parent; that must not read as a stack.
+func TestVisibleSelfParentedRootIsNotCovered(t *testing.T) {
+	mounts := parse(t, ""+
+		"29 29 0:26 / / ro - zfs boot-pool/ROOT rw\n"+
+		"63 29 0:54 / /mnt/pool1 rw - zfs pool1 rw\n")
+	want := map[string]string{"/": "boot-pool/ROOT", "/mnt/pool1": "pool1"}
+	if got := Visible(mounts, "zfs"); !reflect.DeepEqual(got, want) {
+		t.Errorf("Visible = %v, want %v", got, want)
+	}
+}
+
 // The rig's binfmt_misc is a real stack: systemd's autofs trigger with the
 // filesystem mounted on top of it at the same path.
 func TestVisibleOnACapturedStack(t *testing.T) {

@@ -80,12 +80,14 @@ json_escape() {
 }
 
 # Events in `zpool events -v` start at column 0; their detail lines are
-# indented, and the listing prints one TIME/CLASS header. Counting the
-# unindented non-header lines therefore counts events. The server applies the
-# same rule (src/core/server/src/capture/zevents.ts) — keep the two in step.
+# indented, and the listing prints one TIME/CLASS header and, on overflow or
+# rate-limiting, a `dropped N events` line. Counting the other unindented lines
+# therefore counts events. The server applies the same rule
+# (src/core/server/src/capture/zevents.ts, whose test runs this program).
+ZEVENT_COUNT_AWK='/^[^ \t]/ && !/^TIME/ && !/^dropped / { n++ } END { print n+0 }'
 count_zevents() {
   [[ -f "$1" ]] || { echo 0; return; }
-  awk '/^[^ \t]/ { if ($0 !~ /^TIME/) n++ } END { print n+0 }' "$1"
+  awk "$ZEVENT_COUNT_AWK" "$1"
 }
 
 # How full the kernel's event ring is. If used reaches limit, the follower fell
@@ -98,7 +100,7 @@ ring_used() {
   # abort write_status, killing the heartbeat for the rest of the run. Assigning
   # first rather than `| awk ... || echo 0`, which would print 0 twice.
   local n
-  n=$(host zpool events 2>/dev/null | awk '/^[^ \t]/ { if ($0 !~ /^TIME/) n++ } END { print n+0 }') || n=0
+  n=$(host zpool events 2>/dev/null | awk "$ZEVENT_COUNT_AWK") || n=0
   printf '%s' "${n:-0}"
 }
 
