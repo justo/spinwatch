@@ -73,21 +73,43 @@ func parseLine(line string) (Mount, bool) {
 	}, true
 }
 
-// Visible returns mountpoint → source for the fsType mounts nothing is
-// mounted on top of. Two filesystems mounted at one path are both listed, and
-// the one a path lookup reaches is the one with no mount stacked on it.
+// Visible returns mountpoint → source for the fsType mounts a path lookup
+// reaches: nothing is stacked on the mount or on any mount above it, since a
+// mount under a covered parent is as unreachable as the parent.
 func Visible(mounts []Mount, fsType string) map[string]string {
 	type place struct {
 		parent     int
 		mountpoint string
 	}
 	covered := make(map[place]bool, len(mounts))
+	byID := make(map[int]Mount, len(mounts))
 	for _, m := range mounts {
-		covered[place{m.Parent, m.Mountpoint}] = true
+		if m.Parent != m.ID {
+			covered[place{m.Parent, m.Mountpoint}] = true
+		}
+		byID[m.ID] = m
+	}
+	// attached: the dentry m sits on is reachable. A mount stacked on its
+	// parent's root covers that parent, so only the parent's own attachment counts.
+	attachedByID := make(map[int]bool, len(mounts))
+	var attached func(m Mount, depth int) bool
+	attached = func(m Mount, depth int) bool {
+		if ok, found := attachedByID[m.ID]; found {
+			return ok
+		}
+		ok := true
+		if parent, found := byID[m.Parent]; found && m.Parent != m.ID && depth < len(mounts) {
+			ok = attached(parent, depth+1)
+			if parent.Mountpoint != m.Mountpoint {
+				ok = ok && !covered[place{parent.ID, parent.Mountpoint}]
+			}
+		}
+		attachedByID[m.ID] = ok
+		return ok
 	}
 	table := make(map[string]string)
 	for _, m := range mounts {
-		if m.FSType == fsType && !covered[place{m.ID, m.Mountpoint}] {
+		if m.FSType == fsType && !covered[place{m.ID, m.Mountpoint}] && attached(m, 0) {
 			table[m.Mountpoint] = m.Source
 		}
 	}
