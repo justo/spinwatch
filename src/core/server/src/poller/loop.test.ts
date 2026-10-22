@@ -671,6 +671,7 @@ describe('poller wake attribution robustness', () => {
 			eventsQuery: async () => null,
 			zfsActivity: async () => null,
 			zfsTxgs: async () => null,
+			zfsSnapshots: async () => null,
 			journalEntries: async () => null,
 			sleep: async () => {},
 		} as unknown as ProbeClient;
@@ -696,6 +697,32 @@ describe('poller wake attribution robustness', () => {
 		const wakes = db.prepare('SELECT id, pool FROM wake_events').all() as { id: number; pool: string }[];
 		expect(wakes).toHaveLength(1);
 		expect(wakes[0]!.pool).toBe('tank');
+	});
+
+	test('a snapshot run in the window is recorded as a zfs cause of the wake (#338)', async () => {
+		const db = openMemoryDb();
+		const state = { current: 'STANDBY' };
+		const probe = {
+			...nullSensorProbe(state),
+			zfsSnapshots: async () => {
+				const at = new Date().toISOString();
+				return [
+					{ pool: 'tank', op: 'destroy', dataset: 'tank/media', names: ['auto-1'], count: 4, start: at, end: at },
+				];
+			},
+		} as unknown as ProbeClient;
+		const handle = startPoller({ db, stream: new EventStream(), probe, log: silent, intervalOverrideSeconds: 0.01 });
+		await handle.started;
+		state.current = 'ACTIVE';
+		await Bun.sleep(120);
+		await handle.stop();
+
+		const rows = db
+			.prepare("SELECT process_name, dataset, detail FROM wake_attributions WHERE source = 'zfs'")
+			.all() as { process_name: string; dataset: string; detail: string }[];
+		expect(rows).toEqual([
+			{ process_name: 'ZFS snapshot destroy', dataset: 'tank/media', detail: '4 snapshots under tank/media · @auto-1' },
+		]);
 	});
 
 	test('survives a throwing tick and keeps polling', async () => {

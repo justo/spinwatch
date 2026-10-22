@@ -53,6 +53,7 @@ import { createPoolStateWatch } from './poolStateWatch';
 import {
 	fetchFileAttributions,
 	fetchZfsAttributions,
+	fetchSnapshotAttributions,
 	fetchTxgAttributions,
 	fetchJournalAttributions,
 	type SourceContext,
@@ -741,7 +742,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			log,
 			health: attributionHealth,
 		};
-		const [fileAttrs, zfsAttrs, txgAttrs, journalAttrs] = await Promise.all([
+		const [fileAttrs, zfsAttrs, txgAttrs, journalAttrs, snapshotAttrs] = await Promise.all([
 			cfg.fatraceEnabled
 				? fetchFileAttributions(ctx, watchPaths, {
 						highThresholdSeconds: cfg.attributionHighThresholdSeconds,
@@ -751,8 +752,9 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			fetchZfsAttributions(ctx),
 			fetchTxgAttributions(ctx),
 			fetchJournalAttributions(ctx),
+			fetchSnapshotAttributions(ctx),
 		]);
-		return selectPrimary([...fileAttrs, ...zfsAttrs, ...txgAttrs, ...journalAttrs], { wakeAt: now });
+		return selectPrimary([...fileAttrs, ...zfsAttrs, ...txgAttrs, ...journalAttrs, ...snapshotAttrs], { wakeAt: now });
 	};
 
 	const labelledMembers = (group: WakeMember[]) => {
