@@ -104,33 +104,40 @@ func recordCapture(t *testing.T, fixture string, pools ...string) []SnapshotBatc
 	return store.Query("", time.Time{}, time.Now())
 }
 
+// 25.10.7 (zfs 2.3.9) and 27.0.0-RC.1 (zfs 2.4.4) post the same shape.
+var snapshotReleases = []string{"", "-27"}
+
 func TestSnapshotStore_CapturedManualAndMiddleware(t *testing.T) {
-	got := recordCapture(t, "events-v-snapshot.txt", "pool1")
-	if len(got) != 2 {
-		t.Fatalf("got %d batches, want one create and one destroy run: %+v", len(got), got)
-	}
-	for _, batch := range got {
-		if batch.Pool != "pool1" || batch.Dataset != "pool1/sw338" || batch.Count != 7 ||
-			!slices.Equal(batch.Names, []string{"manual1", "rec1", "mw1"}) {
-			t.Errorf("batch = %+v", batch)
+	for _, release := range snapshotReleases {
+		got := recordCapture(t, "events-v-snapshot"+release+".txt", "pool1")
+		if len(got) != 2 {
+			t.Fatalf("%s: got %d batches, want one create and one destroy run: %+v", release, len(got), got)
 		}
-	}
-	if got[0].Op != SnapshotDestroy || got[1].Op != SnapshotCreate {
-		t.Errorf("ops = %s, %s", got[0].Op, got[1].Op)
+		for _, batch := range got {
+			if batch.Pool != "pool1" || batch.Dataset != "pool1/sw338" || batch.Count != 7 ||
+				!slices.Equal(batch.Names, []string{"manual1", "rec1", "mw1"}) {
+				t.Errorf("%s: batch = %+v", release, batch)
+			}
+		}
+		if got[0].Op != SnapshotDestroy || got[1].Op != SnapshotCreate {
+			t.Errorf("%s: ops = %s, %s", release, got[0].Op, got[1].Op)
+		}
 	}
 }
 
 func TestSnapshotStore_CapturedScheduledTaskAndPrune(t *testing.T) {
-	got := recordCapture(t, "events-v-snapshot-task.txt", "pool1")
-	if len(got) != 2 {
-		t.Fatalf("got %+v", got)
-	}
-	create, prune := got[1], got[0]
-	if create.Op != SnapshotCreate || create.Count != 3 || len(create.Names) != 1 {
-		t.Errorf("create = %+v", create)
-	}
-	if prune.Op != SnapshotDestroy || prune.Count != 6 || len(prune.Names) != 2 || prune.Dataset != "pool1/sw338" {
-		t.Errorf("prune = %+v", prune)
+	for _, release := range snapshotReleases {
+		got := recordCapture(t, "events-v-snapshot-task"+release+".txt", "pool1")
+		if len(got) != 2 {
+			t.Fatalf("%s: got %+v", release, got)
+		}
+		create, prune := got[1], got[0]
+		if create.Op != SnapshotCreate || create.Count != 3 || len(create.Names) != 1 {
+			t.Errorf("%s: create = %+v", release, create)
+		}
+		if prune.Op != SnapshotDestroy || prune.Count != 6 || len(prune.Names) != 2 || prune.Dataset != "pool1/sw338" {
+			t.Errorf("%s: prune = %+v", release, prune)
+		}
 	}
 }
 
