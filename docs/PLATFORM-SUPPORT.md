@@ -11,8 +11,8 @@ scheduled for early December 2026), it becomes the target and 25.10 becomes N-1.
 real; the drop clause below applies to it first.
 
 27 is the release numbered 26 until its RC, so "26.0" in older docs, code comments and
-`verifiedIn` tags means 27. Its RC.1 was audited live against 25.10.7 in
-`docs/2026-10-21-truenas-27-compatibility-audit.md`.
+`verifiedIn` tags means 27. The work to support it, and the RC.1 audit against 25.10.7,
+live on epic #358.
 
 Where supporting N-1 causes a real complication we drop it — case by case, with
 the complication named on the ticket, not by default.
