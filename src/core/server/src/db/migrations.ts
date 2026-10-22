@@ -106,6 +106,28 @@ export const migrations: Migration[] = [
 			if (!columns.has('surface')) db.exec("ALTER TABLE alerts ADD COLUMN surface TEXT NOT NULL DEFAULT 'global'");
 		},
 	},
+	{
+		id: 8,
+		name: 'SMB clients connected at wake detection (#239)',
+		up(db) {
+			// A sample row with no sessions is "nobody connected"; no sample row is "not known".
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS wake_smb_samples (
+          wake_event_id INTEGER PRIMARY KEY REFERENCES wake_events(id) ON DELETE CASCADE,
+          sampled_at    INTEGER NOT NULL,
+          error         TEXT
+        );
+        CREATE TABLE IF NOT EXISTS wake_smb_sessions (
+          wake_event_id INTEGER NOT NULL REFERENCES wake_smb_samples(wake_event_id) ON DELETE CASCADE,
+          session_id    TEXT    NOT NULL,
+          username      TEXT    NOT NULL DEFAULT '',
+          machine       TEXT    NOT NULL DEFAULT '',
+          addresses     TEXT    NOT NULL DEFAULT '[]',
+          PRIMARY KEY (wake_event_id, session_id)
+        );
+      `);
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

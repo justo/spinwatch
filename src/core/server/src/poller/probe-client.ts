@@ -304,6 +304,15 @@ export type DiskStatsWindow = {
 	delta: DiskStatsDelta;
 };
 
+// One SMB session from the probe's `smbstatus -j` sample (#239). `machine` is
+// remote_machine, the bare IP for a client on port 445; addresses carry the port.
+export type SmbSession = {
+	session_id: string;
+	username?: string;
+	machine?: string;
+	addresses?: string[];
+};
+
 export type DiskStatsDelta = {
 	reads_completed: number;
 	sectors_read: number;
@@ -494,6 +503,12 @@ export class ProbeClient {
 		params.set('woken_at', String(wokenAtUnix));
 		params.set('window_seconds', String(windowSeconds));
 		return this.getList<DiskStatsWindow>('/diskstats/query', params, signal);
+	}
+
+	// Unwindowed: who is connected at the moment of the call. A 503 is a failed
+	// sample, distinct from an empty list.
+	async smbSessions(signal?: AbortSignal): Promise<SmbSession[]> {
+		return this.getList<SmbSession>('/smb/sessions', undefined, signal);
 	}
 
 	// journalEntries asks the probe for host-daemon journal lines in the wake

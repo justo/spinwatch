@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
 import { listWakeEvents, getWakeEvent, listAttributions } from '../../db/queries/events';
+import { getWakeSmbClients } from '../../db/queries/smbSessions';
 import { annotateAttributions, annotateWakes } from '../../schedules/annotate';
 
 type WakeRow = Parameters<typeof annotateWakes>[1][number];
@@ -23,6 +24,11 @@ export function eventsRoutes(db: Database) {
 	app.get('/events/:id/attributions', c =>
 		c.json(annotateAttributions(db, listAttributions(db, c.req.param('id')) as AttributionRow[])),
 	);
+
+	app.get('/events/:id/smb', c => {
+		if (!getWakeEvent(db, c.req.param('id'))) return c.json({ error: 'not found' }, 404);
+		return c.json(getWakeSmbClients(db, c.req.param('id')));
+	});
 
 	return app;
 }

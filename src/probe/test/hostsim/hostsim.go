@@ -29,6 +29,7 @@ type Versions struct {
 	Hdparm       string
 	Journalctl   string
 	OpenSeaChest string
+	Smbstatus    string
 	Smartctl     string // bundled, so not behind nsenter
 }
 
@@ -40,6 +41,7 @@ func Default() Versions {
 		Hdparm:       "9.65",
 		Journalctl:   "257",
 		OpenSeaChest: "4.10.0",
+		Smbstatus:    "4.22.10-truenas",
 		Smartctl:     "7.5",
 	}
 }
@@ -123,6 +125,10 @@ func Install(t *testing.T, opts Options) *Host {
 	if versions.OpenSeaChest != "" {
 		writeScript(t, filepath.Join(hostDir, "openSeaChest_PowerControl"),
 			openSeaChestScript(t, host.ArgvLog, versions.OpenSeaChest))
+	}
+
+	if versions.Smbstatus != "" {
+		writeScript(t, filepath.Join(hostDir, "smbstatus"), smbstatusScript(t, host.ArgvLog, versions.Smbstatus))
 	}
 
 	// smartctl is bundled in the real image, so it goes straight on PATH rather
@@ -296,6 +302,25 @@ func openSeaChestScript(t *testing.T, argvLog, version string) string {
 echo "openSeaChest_PowerControl $*" >> %q
 case "$1" in
   --version) echo "openSeaChest_PowerControl Version: %s" ;;
+  *) cat %q ;;
+esac
+`, argvLog, version, fixture)
+}
+
+// Replays the 25.10 rig capture (testdata/smbstatus, #239): two sessions.
+func smbstatusScript(t *testing.T, argvLog, version string) string {
+	t.Helper()
+	fixture, err := filepath.Abs(filepath.Join("testdata", "smbstatus", "j-two-sessions-25.10.json"))
+	if err != nil {
+		t.Fatalf("resolving smbstatus fixture: %v", err)
+	}
+	if _, err := os.Stat(fixture); err != nil {
+		t.Fatalf("smbstatus fixture missing: %v", err)
+	}
+	return fmt.Sprintf(`#!/bin/sh
+echo "smbstatus $*" >> %q
+case "$1" in
+  --version) echo "Version %s" ;;
   *) cat %q ;;
 esac
 `, argvLog, version, fixture)
