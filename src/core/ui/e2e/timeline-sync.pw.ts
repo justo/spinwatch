@@ -77,12 +77,14 @@ test('a drag drops the crosshair, which returns after release', async ({ page })
 test('30-panel group mounts only the visible panels', async ({ page }) => {
 	await gotoPreview(page);
 	await page.locator(S).scrollIntoViewIfNeeded();
-	await page.waitForTimeout(600);
-	const mounted = await page.locator(layers(S)).count();
-	const placeholders = await page.locator(`${S} div[aria-hidden="true"]`).count();
-	expect(mounted).toBeGreaterThan(0);
-	expect(mounted).toBeLessThan(30); // virtualized: cost scales with visible, not total
-	expect(mounted + placeholders).toBe(30);
+	// Retried as one block: a single count can land mid-swap under parallel workers.
+	await expect(async () => {
+		const mounted = await page.locator(layers(S)).count();
+		const placeholders = await page.locator(`${S} div[aria-hidden="true"]`).count();
+		expect(mounted).toBeGreaterThan(0);
+		expect(mounted).toBeLessThan(30); // virtualized: cost scales with visible, not total
+		expect(mounted + placeholders).toBe(30);
+	}).toPass({ timeout: 5_000 });
 });
 
 test('a drag or a wheel-zoom turns follow off on every panel (#188)', async ({ page }) => {
