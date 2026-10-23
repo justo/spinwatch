@@ -14,8 +14,8 @@ const COMPAT_REFRESH_MS = 10 * 60 * 1_000;
  * The check list comes from /diagnostics and changes rarely — on a probe
  * restart, or when discovery adds or withdraws `monitored_devices` (#231) — so
  * fetching it every tick would be pure waste. It is fetched when the verdict
- * changes (which both of those look like), when nothing is stored yet, or after
- * COMPAT_REFRESH_MS.
+ * changes (which both of those look like), when the platform state moves while
+ * the verdict is failing, when nothing is stored yet, or after COMPAT_REFRESH_MS.
  *
  * The four latches exist so a probe stuck in one state logs once rather than
  * once per tick, and each clears on recovery so a later relapse is logged again.
@@ -64,7 +64,9 @@ export class CompatTracker {
 			upsertConfig(this.db, { probe_compat_ok: ok ? '1' : '0', probe_discovery_pending: pending ? '1' : '0' });
 			this.recording = ok && !pending;
 
-			const signature = `${ok}:${info.compat.warn ?? false}`;
+			// While degraded the probe takes monitored_devices' remedy from the platform
+			// state (#353), so a state change can reword the report under an unchanged verdict.
+			const signature = `${ok}:${info.compat.warn ?? false}:${ok ? '' : (info.platform?.state ?? '')}`;
 			const stale = Date.now() - this.fetchedAt > COMPAT_REFRESH_MS;
 			if (signature !== this.signature || this.storedChecks() === undefined || stale) {
 				await this.refreshChecks(signature, ok);
