@@ -657,7 +657,7 @@ paths:
                   unit: cron.service
                   comm: cron
                   pid: 8534
-                  message: "(root) CMD (midclt call cronjob.run 2 true)"
+                  message: '(root) CMD (PATH="/bin:/sbin:/usr/bin:/usr/sbin:/usr/local/bin:/usr/local/sbin:/root/bin" midclt call cronjob.run 2 true > /dev/null 2> /dev/null)'
         "400":
           description: Missing or invalid query parameters
           content:

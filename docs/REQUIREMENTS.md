@@ -199,7 +199,7 @@ Query host-daemon activity from the systemd journal around a wake — `middlewar
 
 ```json
 [
-  { "at": "2026-05-03T12:00:00Z", "unit": "cron.service", "comm": "cron", "pid": 8534, "message": "(root) CMD (midclt call cronjob.run 2 true)" }
+  { "at": "2026-05-03T12:00:00Z", "unit": "cron.service", "comm": "cron", "pid": 8534, "message": "(root) CMD (PATH=\"/bin:/sbin:/usr/bin:/usr/sbin:/usr/local/bin:/usr/local/sbin:/root/bin\" midclt call cronjob.run 2 true > /dev/null 2> /dev/null)" }
 ]
 ```
 
