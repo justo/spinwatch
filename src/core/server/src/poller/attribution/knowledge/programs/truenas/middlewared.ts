@@ -60,9 +60,8 @@ export const middlewared: Program = {
 		// useful argv.
 		{ id: 'asyncio-loop-lineage', process: 'asyncio_loop', parentProcess: 'middlewared', verifiedIn: ['TS-25.10.5'] },
 		// 27 — renamed *and* argv overwritten, so the command line is the bare
-		// word. Anchored to beat the general bare-comm signature below on
-		// specificity, which keeps the audit trail precise about which shape
-		// was seen.
+		// word. Beats the bare-comm signature below on specificity, but ties
+		// `cgroup-anchor` inside the unit, where the id tie-break records that.
 		{
 			id: 'renamed-bare-argv',
 			process: 'middlewared',
