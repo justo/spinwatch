@@ -107,8 +107,8 @@ for (const vp of WIDTHS) {
 		test.setTimeout(240_000);
 		await page.setViewportSize({ width: vp.width, height: vp.height });
 		await stubData(page);
-		// A route that throws still leaves an empty .sw-content that overflows by
-		// nothing, so without this the assertions below pass on a white screen.
+		// A route that throws renders the boundary's fallback, which overflows by
+		// nothing; it never reaches pageerror, so look for the fallback too.
 		const crashes: string[] = [];
 		page.on('pageerror', e => crashes.push(e.message));
 		for (const route of ROUTES) {
@@ -116,6 +116,7 @@ for (const vp of WIDTHS) {
 			await page.goto(route, { waitUntil: 'domcontentloaded' });
 			await page.waitForSelector('.sw-content');
 			const o = await overflow(page);
+			crashes.push(...(await page.locator('.sw-render-error').allTextContents()));
 			expect(crashes, `${route} threw while rendering`).toEqual([]);
 			expect(o.doc, `${route} scrolls the document sideways`).toBeLessThanOrEqual(1);
 			expect(o.content, `${route} overflows the content column`).toBeLessThanOrEqual(1);
