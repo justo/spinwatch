@@ -50,6 +50,22 @@ Two consequences:
   Only the nginx-fronted `wss://` endpoint spans all three and is reachable from a
   catalog app.
 
+### The API key across an upgrade to 27
+
+A key created on 25.10 keeps working after an in-place upgrade to 27, and nobody has
+to touch anything (#353, validated twice on the rig with 27.0.0-RC.1's manual update file). The
+27 migration (`alembic/versions/27.0/…convert-api-keys.py`) derives the SCRAM material
+from the stored `$pbkdf2-sha512$500000$…` hash, so the key the probe holds still
+works, with the same id, user, role and `expiry`. After the upgrade both PLAIN and SCRAM authenticate with it,
+`auto` moves to SCRAM, and the probe reconnects by itself after the reboot.
+
+**The migration revokes any other hash**: a pbkdf2-sha256 key from before 25.04
+that was never used on 25.04 or 25.10, which rehash on login. The probe then
+reports `unauthenticated` ("Invalid API key"), the UI goes back to setup's "Key
+rejected" step, and TrueNAS raises its own `ApiKeyRevoked` alert naming the
+reason. The remedy is a new key. A key the probe has been using on 25.04+ was
+already rehashed, so this only reaches someone skipping those releases.
+
 ## Probe for what exists
 
 **Never branch on a release string.** Call the method and treat "method not found"
