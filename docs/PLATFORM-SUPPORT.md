@@ -29,7 +29,7 @@ install only, not upgrade or version selection.
 | JSON-RPC `/api/current` | ✅ | ✅ | ✅ |
 | Unix socket root auth | ✅ | ✅ | ✅ (refactored, same semantics) |
 | `zfs.resource.query` | ❌ new in 25.10 | ✅ | ✅ |
-| Loopback TCP site `:6000` | ✅ | ✅ | ❌ removed |
+| Loopback TCP site `:6000` | ✅ | ✅ | ❌ vendored (HexOS) only |
 | `virt.*` | ✅ | ✅ | ❌ renamed `container.*` |
 | `zpool.query` / `zpool.scrub` | ❌ | ❌ | ✅ new |
 | `disk.query` events | ❌ | ❌ | ✅ new |
@@ -46,7 +46,7 @@ Two consequences:
   the table `zfs mount` lists, which is the same on every release in the window.
   A feature that wants dataset *properties* (#77) calls `zfs.resource.query` as
   a capability, absent on 25.04.
-- **Never build on `127.0.0.1:6000`.** Present on both current trains, gone in 27.
+- **Never build on `127.0.0.1:6000`.** Present on both current trains; on 27 only a vendored system (HexOS) still opens it.
   Only the nginx-fronted `wss://` endpoint spans all three and is reachable from a
   catalog app.
 
