@@ -176,6 +176,7 @@ ls -l /sys/block/sda/device/scsi_generic/       # each monitored drive
 cat /proc/spl/kstat/zfs/<pool>/txgs | head -40
 cat /proc/self/mountinfo
 cat /proc/<pid>/cgroup                          # a TrueNAS app, and a middlewared child
+cat /proc/<pid>/cgroup                          # an Incus container's init, 25.04/25.10
 cat /proc/diskstats
 ```
 
@@ -198,7 +199,8 @@ found a live defect: `detectRuntime` matched the substring `docker` before
 checking for a systemd unit, so `docker.service` and `containerd.service` were
 reported as containers. Fixed. The sg-handle layout is confirmed on virtio-scsi
 but remains the array's question, since it is the HBA's; podman and kubernetes
-paths remain unseen. A libvirt-LXC container path was captured on 27.0.0-RC.1 (#352).
+paths remain unseen. A libvirt-LXC container path was captured on 27.0.0-RC.1 (#352);
+an Incus container's on 25.04/25.10 (`virt.instance`) has not been.
 
 ## 6. TrueNAS middleware — #279
 
