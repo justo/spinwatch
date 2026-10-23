@@ -60,10 +60,13 @@ works, with the same id, user, role and `expiry`. After the upgrade both PLAIN a
 `auto` moves to SCRAM, and the probe reconnects by itself after the reboot.
 
 **The migration revokes any other hash**: a pbkdf2-sha256 key from before 25.04
-that was never used on 25.04 or 25.10, which rehash on login. The probe then
-reports `unauthenticated` ("Invalid API key"), the UI goes back to setup's "Key
-rejected" step, and TrueNAS raises its own `ApiKeyRevoked` alert naming the
-reason. The remedy is a new key. A key the probe has been using on 25.04+ was
+that was never used on 25.04 or 25.10, which rehash on login. That migration path
+was read from source, not run. A revocation simulated with `api_key.revoke` on the
+rig showed what follows: on its next login the probe reports `unauthenticated`
+("Invalid API key"), the UI goes back to setup's "Key rejected" step, and TrueNAS
+raises its own `ApiKeyRevoked` alert naming the reason. A session already open
+stays connected until it reconnects, but an upgrade always reboots. The remedy is
+a new key. A key the probe has been using on 25.04+ was
 already rehashed, so this only reaches someone skipping those releases.
 
 ## Probe for what exists
