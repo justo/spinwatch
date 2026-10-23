@@ -52,7 +52,10 @@ export const webshare: Program = {
 		noMatch: [
 			{ process: 'truenas-file-ma' },
 			{ process: 'truenas-webshar' },
-			{ process: 'caddy', commandLine: 'caddy run --config /run/webshare-auth-caddy/caddy.json' },
+			{
+				process: 'caddy',
+				commandLine: '/usr/lib/truenas-file-manager/bin/caddy run --config /run/webshare-auth-caddy/caddy.json',
+			},
 			{ process: 'smbd', cgroupPath: '/system.slice/truenas-webshare-auth.service' },
 		],
 	},

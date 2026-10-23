@@ -12,7 +12,7 @@ export const truesearch: Program = {
 	advice:
 		'TrueNAS’ file indexer is scanning shares so they can be searched. It indexes SMB shares ' +
 		'when Spotlight search is enabled for SMB, and WebShare shares when WebShare search is ' +
-		'on. It rescans when it starts and during a nightly maintenance pass at 02:00, so a wake ' +
+		'on. It scans when it starts and runs a maintenance pass every night at 02:00, so a wake ' +
 		'at that hour is expected. If indexing is not worth the spin-ups, turning those search ' +
 		'options off removes the shares from its list.',
 	sources: [
