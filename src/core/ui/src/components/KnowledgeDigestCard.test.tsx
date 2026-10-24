@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { KnowledgeDigestCard } from './KnowledgeDigestCard';
 import { api } from '../api';
@@ -39,6 +39,32 @@ describe('KnowledgeDigestCard', () => {
 		const { container } = render(<KnowledgeDigestCard />);
 		await waitFor(() => expect(api.getKbDigest).toHaveBeenCalled());
 		expect(container).toBeEmptyDOMElement();
+	});
+
+	// #254: the card reads every bucket, so a body short of any of them used to
+	// throw during render and blank the whole dashboard.
+	test.each([
+		['an array', []],
+		['null', null],
+		[
+			'a digest from a server without guidanceUpdated',
+			{ ...digest({ lost: { identities: 1, events: 1 } }), guidanceUpdated: undefined },
+		],
+		['a bucket with a non-numeric count', digest({ identified: { identities: '3', events: 1 } as never })],
+	])('renders nothing when the endpoint answers with %s', async (_, body) => {
+		vi.spyOn(api, 'getKbDigest').mockResolvedValue(body as unknown as KbDigest);
+		// An uncaught render throw unmounts the root, which also leaves the card
+		// "empty" — the sibling is what tells the two apart.
+		render(
+			<>
+				<p>sibling</p>
+				<KnowledgeDigestCard />
+			</>,
+		);
+		await waitFor(() => expect(api.getKbDigest).toHaveBeenCalled());
+		await act(() => Promise.resolve());
+		expect(screen.getByText('sibling')).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument();
 	});
 
 	test('reports newly identified processes in events, not identities alone', async () => {
