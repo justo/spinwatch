@@ -11,6 +11,9 @@
 // The group stays so #174's per-group coverage stays honest about a group being
 // empty on purpose, and so an app that genuinely disguises itself has a home.
 
+// 27's libvirt-LXC containers (`container.*`) need no entry either: the probe reports
+// them by cgroup as runtime `lxc`, and what runs inside is arbitrary software.
+
 import type { Program } from '../../types';
 
 export const appsPrograms: Program[] = [];
