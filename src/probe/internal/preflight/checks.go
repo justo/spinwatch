@@ -115,18 +115,38 @@ func devicesCheck(deps Deps) (check Check, configured bool) {
 	return check, true
 }
 
+// DiscoveryCause is why discovery has no members, which decides the remedy the
+// monitored_devices check names.
+type DiscoveryCause int
+
+const (
+	DiscoveryEmpty      DiscoveryCause = iota // middlewared answered with no ZFS members
+	DiscoveryUnanswered                       // middlewared is not reachable yet
+	DiscoveryRejected                         // no key, or the key was rejected or lacks a role
+)
+
 // NoMonitoredDevicesCheck reports that pool discovery found no ZFS members and
 // no DEVICES allowlist supplied any. It cannot be part of Run because it is
 // only knowable *after* discovery, which itself only runs once preflight has
 // passed; callers append it with Report.Add.
-func NoMonitoredDevicesCheck(discoveryFailed bool) Check {
+func NoMonitoredDevicesCheck(cause DiscoveryCause) Check {
 	check := Check{
 		Name:     "monitored_devices",
 		Required: "at least one",
 		Found:    "none",
 		Status:   StatusFail,
 	}
-	if discoveryFailed {
+	switch cause {
+	case DiscoveryUnanswered:
+		// Not the key: a 25.10 key survives the upgrade to 27, but the first boot can
+		// leave the web server down for minutes (#353), and this text must not send
+		// the operator off to replace a working key.
+		check.Detail = "pool membership comes from middlewared (disk.query), which is not answering " +
+			"at the configured host, and no DEVICES allowlist is set. TrueNAS restarts middlewared on " +
+			"every system update and the probe reconnects on its own; if this persists, check that the " +
+			"TrueNAS web interface is up. Monitoring starts without a restart once it answers"
+		return check
+	case DiscoveryRejected:
 		check.Detail = "pool membership comes from middlewared (disk.query), which has not answered, " +
 			"and no DEVICES allowlist is set. Check the TrueNAS API key on the setup page, or set " +
 			"DEVICES; monitoring starts without a restart once either works"

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -68,7 +69,7 @@ func TestSuperviseDiscovery_DiagnosticUntilMembersAppear(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	base := preflight.Report{OK: true}
-	go superviseDiscovery(ctx, src, sink, base, 10*time.Millisecond, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	go superviseDiscovery(ctx, src, stateIs(platform.StateDisabled), sink, base, 10*time.Millisecond, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	failing := sink.await(t, 1)[0]
 	if failing.OK || len(failing.Failures()) != 1 || failing.Failures()[0] != "monitored_devices" {
@@ -99,11 +100,67 @@ func TestSuperviseDiscovery_SilentWhenMembersArriveInTime(t *testing.T) {
 	if err := src.Refresh(ctx); err != nil {
 		t.Fatal(err)
 	}
-	go superviseDiscovery(ctx, src, sink, preflight.Report{OK: true}, time.Hour, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	go superviseDiscovery(ctx, src, stateIs(platform.StateConnected), sink, preflight.Report{OK: true}, time.Hour, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	time.Sleep(100 * time.Millisecond)
 	if got := sink.snapshot(); len(got) != 0 {
 		t.Errorf("verdicts = %+v, want none", got)
+	}
+}
+
+func stateIs(s platform.State) func() platform.State { return func() platform.State { return s } }
+
+// After an upgrade the web server can stay down for minutes with a key that
+// still works (#353): the check must not send the operator to replace it, and
+// must change its advice once the key is actually rejected.
+func TestSuperviseDiscovery_DetailFollowsPlatformState(t *testing.T) {
+	var answering atomic.Bool
+	src := sourceAnswering(&answering)
+	var state atomic.Value
+	state.Store(platform.StateUnreachable)
+	sink := &recordedVerdicts{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go superviseDiscovery(ctx, src, func() platform.State { return state.Load().(platform.State) }, sink,
+		preflight.Report{OK: true}, 10*time.Millisecond, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	detail := func(r preflight.Report) string { return r.Checks[len(r.Checks)-1].Detail }
+	if d := detail(sink.await(t, 1)[0]); !strings.Contains(d, "not answering") || strings.Contains(d, "API key") {
+		t.Errorf("unreachable detail = %q, want middlewared not answering and no mention of the key", d)
+	}
+
+	state.Store(platform.StateConnecting)
+	time.Sleep(1500 * time.Millisecond)
+	if got := len(sink.snapshot()); got != 1 {
+		t.Errorf("%d verdicts after connecting, want the unreachable one unchanged", got)
+	}
+
+	state.Store(platform.StateUnauthenticated)
+	if d := detail(sink.await(t, 2)[1]); !strings.Contains(d, "API key") {
+		t.Errorf("rejected detail = %q, want it to name the API key", d)
+	}
+}
+
+func TestDiscoveryCause(t *testing.T) {
+	var answering atomic.Bool
+	src := sourceAnswering(&answering)
+	for state, want := range map[platform.State]preflight.DiscoveryCause{
+		platform.StateConnecting:      preflight.DiscoveryUnanswered,
+		platform.StateUnreachable:     preflight.DiscoveryUnanswered,
+		platform.StateUnauthenticated: preflight.DiscoveryRejected,
+		platform.StateDisabled:        preflight.DiscoveryRejected,
+		platform.StateConnected:       preflight.DiscoveryRejected,
+	} {
+		if got := discoveryCause(src, stateIs(state)); got != want {
+			t.Errorf("%s: cause = %v, want %v", state, got, want)
+		}
+	}
+	answering.Store(true)
+	if err := src.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := discoveryCause(src, stateIs(platform.StateUnreachable)); got != preflight.DiscoveryEmpty {
+		t.Errorf("after an answer: cause = %v, want DiscoveryEmpty", got)
 	}
 }
 
