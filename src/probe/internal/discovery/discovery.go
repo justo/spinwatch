@@ -1,5 +1,5 @@
 // Package discovery owns the pool topology the probe monitors and keeps it
-// current, from middleware's disk table rather than a startup blkid run (#231).
+// current, from middleware's disk table (#231).
 // See the `internal/discovery/` row in src/probe/CLAUDE.md.
 package discovery
 

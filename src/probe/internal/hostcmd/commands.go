@@ -21,10 +21,6 @@ func hdparmStandbyCmd(ctx context.Context, device string) *exec.Cmd {
 	return hostCommand(ctx, "hdparm", "-y", device)
 }
 
-func blkidCmd(ctx context.Context) *exec.Cmd {
-	return hostCommand(ctx, "blkid", "-o", "export")
-}
-
 func zpoolStatusCmd(ctx context.Context, pool string) *exec.Cmd {
 	// -LP resolves vdev symlinks to full device nodes (/dev/sda1) instead of
 	// the partition UUIDs TrueNAS names them by; without it a faulted member
@@ -105,14 +101,6 @@ func HdparmStandby(device string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeoutHdparm)
 	defer cancel()
 	return runHostCombined(ctx, "hdparm", hdparmStandbyCmd(ctx, device))
-}
-
-// Blkid enumerates block-device labels and filesystem types. It raw-probes
-// every block device, so it belongs on the startup path only.
-func Blkid() ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeoutBlkid)
-	defer cancel()
-	return runHost(ctx, "blkid", blkidCmd(ctx))
 }
 
 // ZpoolStatus returns one pool's maintenance and health state. Output is

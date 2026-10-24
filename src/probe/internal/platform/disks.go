@@ -5,8 +5,8 @@ import (
 	"errors"
 )
 
-// Disk is the part of disk.query this probe reads. Pool membership without the
-// raw block-device probing blkid needed for the same answer (#231).
+// Disk is the part of disk.query this probe reads: pool membership with no
+// block-device probing (#231).
 type Disk struct {
 	// The kernel name (`sda`), not a path: callers add the /dev/ prefix.
 	DevName string `json:"devname"`

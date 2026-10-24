@@ -12,7 +12,7 @@ import (
 const hostMountinfo = "/proc/1/mountinfo"
 
 // DiscoverDatasets returns the live mountpoint → dataset table for the given
-// pools (a DiscoverPools result), from the host's mount table. A dataset that
+// pools (device → pool, from discovery), from the host's mount table. A dataset that
 // is not mounted is absent, and of two mounted at one path only the one on top
 // is listed. Its keys are the watch paths, and the table is served on GET /info.
 func DiscoverDatasets(pools map[string]string) map[string]string {

@@ -185,11 +185,6 @@ func TestArgvContract(t *testing.T) {
 			want: []string{"nsenter", "--target", "1", "--mount", "--", "hdparm", "-y", "/dev/sda"},
 		},
 		{
-			name: "blkid export (host)",
-			cmd:  blkidCmd(context.Background()),
-			want: []string{"nsenter", "--target", "1", "--mount", "--", "blkid", "-o", "export"},
-		},
-		{
 			name: "zpool status (host)",
 			cmd:  zpoolStatusCmd(context.Background(), "tank"),
 			want: []string{"nsenter", "--target", "1", "--mount", "--", "zpool", "status", "-LP", "-t", "tank"},
@@ -213,18 +208,12 @@ func TestArgvContract(t *testing.T) {
 			},
 		},
 
-		// Version probes. Each must print a banner and exit — in particular
-		// `blkid -V` must never become plain `blkid`, which raw-probes every
-		// block device and would put megabytes of reads on the startup path.
+		// Version probes. Each must print a banner and exit without touching a
+		// device.
 		{
 			name: "zpool version (host)",
 			cmd:  zpoolVersionCmd(context.Background()),
 			want: []string{"nsenter", "--target", "1", "--mount", "--", "zpool", "version"},
-		},
-		{
-			name: "blkid version (host)",
-			cmd:  blkidVersionCmd(context.Background()),
-			want: []string{"nsenter", "--target", "1", "--mount", "--", "blkid", "-V"},
 		},
 		{
 			name: "hdparm version (host)",

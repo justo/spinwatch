@@ -58,8 +58,8 @@ type Runner struct {
 // mountpoint→dataset table; its keys are the fanotify watch paths.
 //
 // rediscover re-derives that table on every mount change — nil keeps it fixed
-// for the Runner's lifetime. It must not re-run pool discovery: blkid is a
-// startup-only cost (see cmd/main.go). Nil attributor disables attribution.
+// for the Runner's lifetime. It must not re-run pool discovery, which is
+// internal/discovery's own interval. Nil attributor disables attribution.
 func NewRunner(buf *events.Buffer, mountTable map[string]string, rediscover func() map[string]string, attributor *attribution.Attributor, log *slog.Logger) *Runner {
 	if attributor == nil {
 		attributor = attribution.NewAttributor(nil)

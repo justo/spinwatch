@@ -39,17 +39,15 @@ func withWaitLimit(cmd *exec.Cmd) *exec.Cmd {
 // Per-command limits (#212). One drive hanging on SCSI retries would otherwise
 // block its smartctl forever, stalling GET /drives and going stale for *every*
 // drive until drive_vanished fires for the whole pool. Each is generous against
-// a healthy call (milliseconds) and tight against the 30s poll interval; blkid
-// is the outlier because it raw-probes every block device, at startup only.
+// a healthy call (milliseconds) and tight against the 30s poll interval.
 // Vars, not consts, so tests can shorten them.
 //
 // UNVALIDATED(#284): every figure here was reasoned about, none measured. The
 // real latency distribution of these calls on a full array — a spinning-up
-// drive, blkid across every device — has never been recorded.
+// drive, a zpool status on a degraded pool — has never been recorded.
 var (
 	timeoutSmartctl   = 10 * time.Second
 	timeoutHdparm     = 10 * time.Second
-	timeoutBlkid      = 60 * time.Second
 	timeoutZpool      = 15 * time.Second
 	timeoutJournalctl = 20 * time.Second
 	timeoutSmbstatus  = 10 * time.Second

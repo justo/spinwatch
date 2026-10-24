@@ -1,7 +1,7 @@
 import type { Disk } from '../../../api';
 
 // A statement about our knowledge, not about the disk: with DEVICES unset the
-// monitored set *is* the blkid pool-member map, so this bucket is unreachable;
+// monitored set *is* the discovered pool-member map, so this bucket is unreachable;
 // with DEVICES set it almost always means an allowlist entry that did not
 // resolve to a pool member (#189). The disks are fully monitored either way —
 // only the pool-keyed readings are missing.

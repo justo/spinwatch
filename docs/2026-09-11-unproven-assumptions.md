@@ -23,7 +23,7 @@ The probe's entire contract with the host is ten surfaces:
 |---|---|---|
 | `smartctl --json --info` | `internal/drives/smartctl.go` | owed |
 | `zpool status -LP -t` | `internal/zfs/poolstatus.go` | **have one** (#271), row closed |
-| `blkid -o export` | `internal/drives/pool.go` | **have one** (#271) |
+| `blkid -o export` | retired in #241 — `disk.query` (#231) | was captured (#271) |
 | `/proc/1/mountinfo` (was `zfs mount -j`, #234) | `internal/drives/datasets.go`, `internal/mounttable/` | **have one** (25.10.7 and 27.0.0-RC.1, #234) |
 | `journalctl --output json` | `internal/journal/journal.go` | owed |
 | `openSeaChest_PowerControl --showEPCSettings` | `internal/drives/epc.go` | **have one** (#270) |
@@ -97,10 +97,10 @@ expansion currently reads as an idle pool.
 
 The two most silent failures in the tree.
 
-`parseBlkidOutput` returning an empty map is reported by `DiscoverPools` as a
-successful "ran, found no ZFS members" — deliberately distinct from an error, and
-therefore indistinguishable from a misread format. Every drive then reports an
-empty pool while looking healthy.
+`blkid` had this problem until #241 deleted it: an empty parse read as "ran,
+found no ZFS members", indistinguishable from a misread format. Its replacement,
+`disk.query`, refuses the same silence: guid-bearing rows with no pool named fail
+the refresh (`ErrPoolsExtraIgnored`) rather than reading as a NAS with no pools.
 
 `zfs mount -j` was worse, because it is JSON: a renamed key does not fail to
 unmarshal, it decodes to the zero value. The probe would start, log nothing
@@ -300,10 +300,12 @@ Neither is a parser disagreeing with a fixture. Both are what a capture is
 was.
 
 **The cache-leaf question the last session left open is closed**, and needed no
-fixture. `parseVdevs` does emit the cache device, and core drops it, because
-`blkid` gives a cache or spare partition no `LABEL` and so it never becomes a
+fixture. `parseVdevs` does emit the cache device, and core dropped it, because
+`blkid` gave a cache or spare partition no `LABEL` and so it never became a
 `pool_memberships` row. Log devices are labelled and resolve as the members they
-are.
+are. *Superseded since #231:* `disk.query` names cache and spare members with
+their pool (`testdata/midclt/disk-query-pools.json`), so an HDD spare or cache
+device is now a member; an SSD cache is still dropped by the rotational filter.
 
 ## How a row closes
 
