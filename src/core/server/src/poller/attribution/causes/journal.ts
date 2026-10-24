@@ -1,8 +1,8 @@
 // Journal cause classifier.
 //
 // Turns the probe's host-daemon journal entries into wake attributions. Some
-// wakes never touch a watched mountpoint as a userspace file op — SMART polling
-// (smartd), TrueNAS middleware disk polling (middlewared), ZFS event daemon
+// wakes never touch a watched mountpoint as a userspace file op — a SMART test
+// run by cron, TrueNAS middleware disk polling (middlewared), ZFS event daemon
 // notices (zed), SMB browsing (smbd) — yet they spin a parked drive up. journald
 // is where those leave a trace.
 //
