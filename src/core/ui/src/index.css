@@ -461,6 +461,19 @@ a:focus-visible {
 	font-size: 13px;
 }
 
+/* Route error boundary fallback (#254) */
+.sw-render-error {
+	margin: 12px 0;
+	padding: 8px 10px;
+	font-family: var(--font-mono);
+	font-size: 12px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	color: var(--alert);
+	background: var(--ink-2);
+	border-radius: 4px;
+}
+
 /* ── App shell ───────────────────────────────────────── */
 .sw-app {
 	display: grid;
