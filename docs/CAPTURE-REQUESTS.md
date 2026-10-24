@@ -84,32 +84,12 @@ best-behaved one on the dashboard.
 > admits a combined `ACTIVE`-or-`IDLE` spelling. One of them is wrong about real
 > hardware and the output of this command says which.
 
-## 2. blkid — #277
+## 2. blkid — retired
 
-| | |
-|---|---|
-| Source | Either — free on the rig, which is where this one should be run |
-| Wakes drives | **YES — raw-probes every block device** (on the array; the rig has no platters) |
-| Run as | root |
-
-```sh
-blkid -o export
-```
-
-One run on the rig, where it costs nothing; on the array, once, while it is
-already awake. This is why the probe only runs it at startup. Wanted: the full
-output including the non-ZFS devices — the EFI partition, swap, the boot pool —
-because the parser has to *ignore* those and nothing has ever proven it does.
-
-**Answered 2026-09-20** on the rig — `test/hostsim/testdata/blkid/export.txt`,
-whole output, EFI partition and boot pool included. It also settled something
-nobody had asked: cache and spare partitions carry **no `LABEL`**, only log and
-data members do, which is what keeps an L2ARC device out of `pool_memberships`.
-
-Worth knowing before spending array time on it: `parseBlkidOutput` is on #241's
-delete list, replaced by `disk.query` once #231 lands. It is not dead yet —
-`PARTUUID` aliasing was added to it in #287 — but this is a capture to take for
-free on the rig rather than to schedule a wake for.
+Captured on the rig 2026-09-20 and retired with the parser in #241: pool
+membership comes from `disk.query` (#231), whose capture is
+`test/hostsim/testdata/midclt/disk-query-pools.json`. The partition shapes
+`parentDevice` keys on (`sdX1`, `vdaN`) are also in `testdata/zpool`.
 
 ## 3. Host mount table — #277, #281, #234
 
@@ -233,7 +213,7 @@ Two trains matter (25.10 and 27) but one is enough to start.
 | Run as | root |
 
 ```sh
-zfs version; blkid -V; hdparm -V; journalctl --version
+zfs version; hdparm -V; journalctl --version
 openSeaChest_PowerControl --version
 # And the two failure paths the classifier keys on, from inside the probe container:
 nsenter --target 1 --mount -- nosuchbinary ; echo "exit=$?"
@@ -267,9 +247,8 @@ attribution weights in #283's other two markers are not a capture question.
 Not a capture, a measurement, and **the array's alone** — a sparse file answers
 in microseconds, so a rig timing is not a slow answer's floor, it is noise.
 Whenever any of the above is run there, `time` it. Every timeout, poll interval
-and backoff in the probe was reasoned about and none was measured; `blkid`
-across a full array and `openSeaChest --showEPCSettings` are the two whose real
-cost matters most.
+and backoff in the probe was reasoned about and none was measured;
+`openSeaChest --showEPCSettings` is the one whose real cost matters most.
 
 `disk.query` with `extra.pools` joins them: since #231 it runs every minute
 (`discovery.DefaultInterval`), so its cost is standing load on middlewared, and

@@ -239,7 +239,7 @@ func TestLive_Drives_State_ValidEnum(t *testing.T) {
 }
 
 // At least one drive must have a ZFS pool association (pool field non-empty).
-// This verifies that DiscoverPools() / zfs list is working.
+// This verifies that disk.query pool discovery is working.
 func TestLive_Drives_AtLeastOnePoolAssociation(t *testing.T) {
 	client := unixClient(t)
 	resp := get(t, client, "/drives")

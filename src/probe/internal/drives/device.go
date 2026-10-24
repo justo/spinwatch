@@ -11,14 +11,13 @@ var nvmeNamespace = regexp.MustCompile(`^(.*nvme\d+n\d+)(?:p\d+)?$`)
 // returned unchanged.
 //
 // NVMe needs the explicit case because /dev/nvme0n1 IS the disk, and stripping
-// its trailing digits yields /dev/nvme0n, which does not exist. That mattered
-// little while this only saw blkid output for rotational members, but the same
-// mapping now joins zpool vdevs to drives (#209), so the two callers must
-// agree.
+// its trailing digits yields /dev/nvme0n, which does not exist. The mapping
+// joins zpool vdevs to drives (#209), where a raw-disk pool names a namespace
+// with no partition suffix.
 //
 // Kept in step with parentDevice in src/core/server/src/poller/vdevState.ts.
 //
-// UNVALIDATED(#277): `sdX1` and `vdaN` are observed (testdata/blkid); the NVMe
+// UNVALIDATED(#277): `sdX1` and `vdaN` are observed (testdata/zpool); the NVMe
 // and mmcblk shapes are still the ones we expect TrueNAS to present. Must agree
 // with the TypeScript twin; neither side is driven by a shared fixture.
 func parentDevice(device string) string {

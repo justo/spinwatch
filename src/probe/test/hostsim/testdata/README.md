@@ -14,7 +14,6 @@ it is visibly a guess, and the code carries an `UNVALIDATED(#N)` marker.
 |---|---|---|
 | `epc/` | `openSeaChest_PowerControl --showEPCSettings` | 3.4.0, live TrueNAS (#270) |
 | `zpool/` | `zpool status -LP -t`, `zpool events -v` | the VM rig (#271) |
-| `blkid/` | `blkid -o export` | the VM rig |
 | `mountinfo/` | `/proc/1/mountinfo`, with `zfs mount -j` beside it | the VM rig, 25.10.7 and 27.0.0-RC.1 (#234) |
 | `txgs/` | `/proc/spl/kstat/zfs/<pool>/txgs` | the VM rig |
 | `diskstats/` | `/proc/diskstats` | the VM rig |

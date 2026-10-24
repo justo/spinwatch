@@ -40,13 +40,6 @@ func parseZFSVersion(out []byte) string {
 	return ""
 }
 
-// parseBlkidVersion reads `blkid -V`, e.g.
-// "blkid from util-linux 2.41 (libblkid 2.41.0, 01-Jan-2026)". The libblkid
-// version in parentheses is not the release identifier; util-linux's is.
-func parseBlkidVersion(out []byte) string {
-	return firstVersionAfterMarker(out, "util-linux")
-}
-
 // parseHdparmVersion reads `hdparm -V`, e.g. "hdparm v9.65".
 func parseHdparmVersion(out []byte) string {
 	return firstVersionAfterMarker(out, "hdparm")

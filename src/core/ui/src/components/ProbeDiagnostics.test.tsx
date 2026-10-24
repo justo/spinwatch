@@ -23,10 +23,10 @@ const journalctlMissing: CompatCheck = {
 	detail: 'the host does not provide journalctl',
 };
 
-const blkidOk: CompatCheck = {
-	name: 'blkid',
+const hdparmOk: CompatCheck = {
+	name: 'hdparm',
 	required: 'present',
-	found: '2.41',
+	found: '9.65',
 	status: 'ok',
 	detail: '',
 };
@@ -59,9 +59,9 @@ describe('ProbeDiagnostics', () => {
 	});
 
 	test('passing checks are summarised, not listed in full', () => {
-		render(<ProbeDiagnostics compat={compat([zfsTooOld, blkidOk])} />);
+		render(<ProbeDiagnostics compat={compat([zfsTooOld, hdparmOk])} />);
 		expect(screen.getByText('Passing (1)')).toBeTruthy();
-		expect(screen.getByText('blkid')).toBeTruthy();
+		expect(screen.getByText('hdparm')).toBeTruthy();
 	});
 
 	// A verdict with no detail must still say something useful — the operator

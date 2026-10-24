@@ -5,7 +5,7 @@
 | Phase | Focus | Status |
 |---|---|---|
 | 0 | Scaffold — repo, schema, Docker Compose | ✅ |
-| 1 | Probe — smartctl, fanotify, blkid/zfs pool discovery, HTTP API | ✅ |
+| 1 | Probe — smartctl, fanotify, pool discovery, HTTP API | ✅ |
 | 2 | Web — in-process poll loop, SQLite, wake attribution, REST/SSE | ✅ |
 | 3 | Frontend — drive cards, state timeline, SSE | ✅ |
 | 4 | Docker packaging + TrueNAS deployment | ✅ |

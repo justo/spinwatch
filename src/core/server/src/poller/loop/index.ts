@@ -589,7 +589,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 		// Before the compat gate, not after: the probe's credential route stays
 		// ungated in diagnostic mode because a missing credential is *why* the
-		// probe has nothing to report once blkid is gone (#241).
+		// probe has nothing to report: disk.query is its only discovery (#241).
 		await platform.reconcile(info);
 
 		// A probe that failed preflight serves 503 on every functional endpoint.

@@ -17,9 +17,9 @@ func partUUIDRoot() string {
 }
 
 // AliasesByPartUUID snapshots partition UUID → whole disk from udev's symlink
-// directory, which is what blkid's alias map used to provide (#287, #231).
+// directory (#287, #231).
 //
-// A readdir over symlinks, so unlike blkid it touches no device and can be
+// A readdir over symlinks, so it touches no device and can be
 // re-taken on every discovery pass. It still has to be a snapshot: the link
 // disappears with the drive, and a departed member is exactly when zpool falls
 // back to naming one by UUID.

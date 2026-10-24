@@ -55,7 +55,7 @@ Watch paths are derived automatically — not user-configurable:
 2. The host's mount table (`/proc/1/mountinfo`, the table `zfs mount` lists) gives every mounted dataset; those on a discovered pool are kept. Of two datasets mounted at one path only the one on top counts, and snapshot automounts are skipped.
 3. The probe watches all discovered mount points with fanotify.
 
-Pool membership is re-read on an interval (60 s, `UNVALIDATED(#284)`), so a disk that joins or leaves a pool while the app runs is picked up without a restart. `disk.query`'s pool extra walks every pool's topology, so its result is cached for the interval rather than read per poll tick. A failed refresh — middlewared restarts on every system update — keeps the last good layout and marks it `stale` on `/info`; it never empties discovery. (`blkid`, the previous source, raw-probes every block device and so could only run once at startup; it is dormant and goes in #241.)
+Pool membership is re-read on an interval (60 s, `UNVALIDATED(#284)`), so a disk that joins or leaves a pool while the app runs is picked up without a restart. `disk.query`'s pool extra walks every pool's topology, so its result is cached for the interval rather than read per poll tick. A failed refresh — middlewared restarts on every system update — keeps the last good layout and marks it `stale` on `/info`; it never empties discovery. (`blkid`, the previous source, raw-probes every block device and so could only run once at startup; #241 removed it, with no fallback.)
 
 Dataset mounts are re-derived on demand instead: the probe watches the ZFS lines of the host's `/proc/1/mountinfo` and re-reads them when they change, so a dataset mounted or unmounted while the app runs moves its fanotify mark without a restart. Detection is usually immediate (the kernel reports the change) and guaranteed within 30 s; a mount of any other filesystem — a container overlay, an NFS client — is ignored entirely. The cost of a late mark is bounded: accesses to a dataset in the gap go unattributed, so a wake in that window is recorded without attributions, which is already the fallback everywhere else.
 
@@ -299,12 +299,11 @@ Support is never established by reading a release string. Capability is detected
 
 ### Minimum supported host versions
 
-Since the probe runs the **host's** `zpool`, `blkid`, `hdparm`, `journalctl` and `openSeaChest_PowerControl` rather than bundling its own, the host's install is part of the probe's contract. Checked once at startup.
+Since the probe runs the **host's** `zpool`, `hdparm`, `journalctl` and `openSeaChest_PowerControl` rather than bundling its own, the host's install is part of the probe's contract. Checked once at startup.
 
 | Dependency | Source | Minimum | Unmet | Why |
 |---|---|---|---|---|
 | `zpool` | host | present | fail | Pool health and scrub/resilver/trim state come from `zpool status` |
-| `blkid` | host | present | warn | Dormant — pool membership now comes from `disk.query` (#231); removed in #241 |
 | `journalctl` | host | present | warn | Loses host-daemon wake attribution only |
 | `hdparm` | host | present | warn | Loses manual force-sleep only |
 | `openSeaChest_PowerControl` | host | present | warn | Loses real EPC power-timer readings only (#238) — stock Debian package, not a TrueNAS fork, so it could disappear |
