@@ -193,13 +193,13 @@ Query snapshot creations and destructions around a wake (#338), read by the zeve
 
 ### `GET /journal/query`
 
-Query host-daemon activity from the systemd journal around a wake — `smartd`, `middlewared`, `zettarepl`, `zed`, `smbd`, `zfs`/`zpool` — a wake source with no userspace file op. The probe's own PID is excluded. Queried on demand (not buffered); an unavailable journal degrades to an empty result. The probe reads the host journal by running the host's `journalctl` via `nsenter` into PID 1's mount namespace (the image itself has no systemd).
+Query host-daemon activity from the systemd journal around a wake — `middlewared`, `cron`, `zettarepl`, `zed`, `smbd`, `zfs`/`zpool` — a wake source with no userspace file op. The probe's own PID is excluded. Queried on demand (not buffered); an unavailable journal degrades to an empty result. The probe reads the host journal by running the host's `journalctl` via `nsenter` into PID 1's mount namespace (the image itself has no systemd).
 
 **Query params:** `woken_at` (unix timestamp, required) · `window_seconds` (default 30, capped at 300)
 
 ```json
 [
-  { "at": "2026-05-03T12:00:00Z", "unit": "smartd.service", "comm": "smartd", "pid": 811, "message": "Device: /dev/sda, opened" }
+  { "at": "2026-05-03T12:00:00Z", "unit": "cron.service", "comm": "cron", "pid": 8534, "message": "(root) CMD (PATH=\"/bin:/sbin:/usr/bin:/usr/sbin:/usr/local/bin:/usr/local/sbin:/root/bin\" midclt call cronjob.run 2 true > /dev/null 2> /dev/null)" }
 ]
 ```
 

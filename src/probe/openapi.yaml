@@ -621,7 +621,7 @@ paths:
       summary: Query host-daemon journal entries around a wake time
       description: |
         Returns systemd-journal entries from host daemons whose activity can wake a
-        parked drive (smartd, middlewared, zettarepl, zed, smbd, zfs/zpool) within
+        parked drive (middlewared, cron, zettarepl, zed, smbd, zfs/zpool) within
         ±window_seconds of woken_at, with the probe's own PID excluded. Queried
         on demand rather than buffered; an unavailable journal degrades to an empty
         result rather than an error.
@@ -654,10 +654,10 @@ paths:
                   $ref: "#/components/schemas/JournalEntry"
               example:
                 - at: "2024-05-05T03:14:02.123Z"
-                  unit: smartd.service
-                  comm: smartd
-                  pid: 811
-                  message: "Device: /dev/sda, opened"
+                  unit: cron.service
+                  comm: cron
+                  pid: 8534
+                  message: '(root) CMD (PATH="/bin:/sbin:/usr/bin:/usr/sbin:/usr/local/bin:/usr/local/sbin:/root/bin" midclt call cronjob.run 2 true > /dev/null 2> /dev/null)'
         "400":
           description: Missing or invalid query parameters
           content:
@@ -1245,12 +1245,12 @@ components:
           example: "2024-05-05T03:14:02.123Z"
         unit:
           type: string
-          description: systemd unit, e.g. "smartd.service" (may be empty).
-          example: smartd.service
+          description: systemd unit, e.g. "cron.service" (may be empty).
+          example: cron.service
         comm:
           type: string
           description: Process name; falls back to the syslog identifier.
-          example: smartd
+          example: cron
         pid:
           type: integer
           description: Process ID of the record's originator (0 if unknown).

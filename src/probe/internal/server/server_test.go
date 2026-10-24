@@ -1299,7 +1299,7 @@ func TestHandleJournal(t *testing.T) {
 	now := time.Now().Unix()
 	opts := defaultOpts()
 	opts.Journal = func(lo, hi time.Time) ([]journal.Entry, error) {
-		return []journal.Entry{{At: time.Unix(now, 0), Unit: "smartd.service", Comm: "smartd", PID: 811}}, nil
+		return []journal.Entry{{At: time.Unix(now, 0), Unit: "middlewared.service", Comm: "middlewared", PID: 811}}, nil
 	}
 	h := buildServer(opts).Handler()
 
@@ -1309,8 +1309,8 @@ func TestHandleJournal(t *testing.T) {
 	}
 	var entries []map[string]any
 	mustDecodeJSON(t, w, &entries)
-	if len(entries) != 1 || entries[0]["comm"] != "smartd" {
-		t.Errorf("got %v, want one smartd entry", entries)
+	if len(entries) != 1 || entries[0]["comm"] != "middlewared" {
+		t.Errorf("got %v, want one middlewared entry", entries)
 	}
 }
 
