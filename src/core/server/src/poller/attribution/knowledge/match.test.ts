@@ -3,9 +3,11 @@
 
 import { describe, test, expect } from 'bun:test';
 import { buildIndex, matchWith, Matcher } from './match';
-import { toMatchInput, type Program } from './types';
+import { toMatchInput, type Program, type Signature } from './types';
 
-function program(p: Partial<Program> & { id: string; signatures: Program['signatures'] }): Program {
+type LooseSignature = Omit<Signature, 'id'> & { id?: string };
+
+function program(p: Omit<Partial<Program>, 'signatures'> & { id: string; signatures: LooseSignature[] }): Program {
 	return {
 		label: p.id,
 		category: 'poller',
@@ -13,6 +15,7 @@ function program(p: Partial<Program> & { id: string; signatures: Program['signat
 		advice: '',
 		fixtures: { match: [], noMatch: [] },
 		...p,
+		signatures: p.signatures.map((s, i) => ({ ...s, id: s.id ?? `s${i}` })),
 	};
 }
 
@@ -91,10 +94,29 @@ describe('precedence', () => {
 		expect(result?.candidates).toEqual([]);
 	});
 
-	test('the winning signature index is reported', () => {
-		const multi = program({ id: 'm', signatures: [{ process: 'x' }, { process: 'x', runtime: 'docker' }] });
+	test('the winning signature id is reported', () => {
+		const multi = program({
+			id: 'm',
+			signatures: [
+				{ id: 'bare', process: 'x' },
+				{ id: 'docker', process: 'x', runtime: 'docker' },
+			],
+		});
 		const result = matchWith(buildIndex([multi]), toMatchInput({ process: 'x', runtime: 'docker' }));
-		expect(result?.signatureIndex).toBe(1);
+		expect(result?.signatureId).toBe('docker');
+	});
+
+	// #219: the id is what the audit trail stores, so it must not depend on position.
+	test('reordering signatures does not change which one is reported', () => {
+		const sigs: LooseSignature[] = [
+			{ id: 'zeta', process: 'x', userId: 0 },
+			{ id: 'alpha', process: 'x', runtime: 'docker' },
+		];
+		const input = toMatchInput({ process: 'x', userId: 0, runtime: 'docker' });
+		const forward = matchWith(buildIndex([program({ id: 'm', signatures: sigs })]), input);
+		const reversed = matchWith(buildIndex([program({ id: 'm', signatures: [...sigs].reverse() })]), input);
+		expect(forward?.signatureId).toBe('alpha');
+		expect(reversed?.signatureId).toBe('alpha');
 	});
 });
 
@@ -126,10 +148,10 @@ describe('indexing', () => {
 	// name — that is the point of using the unit — so without its own tier it
 	// would land in the linear-scan bucket the registry test caps.
 	test('a literal cgroup path is anchored rather than left unanchored', () => {
-		const index = buildIndex([program({ id: 'unit', signatures: [{ cgroupPath: '/system.slice/smartd.service' }] })]);
-		expect(index.byCgroup.get('/system.slice/smartd.service')).toHaveLength(1);
+		const index = buildIndex([program({ id: 'unit', signatures: [{ cgroupPath: '/system.slice/zfs-zed.service' }] })]);
+		expect(index.byCgroup.get('/system.slice/zfs-zed.service')).toHaveLength(1);
 		expect(index.unanchored).toHaveLength(0);
-		expect(matchWith(index, toMatchInput({ cgroupPath: '/system.slice/smartd.service' }))?.programId).toBe('unit');
+		expect(matchWith(index, toMatchInput({ cgroupPath: '/system.slice/zfs-zed.service' }))?.programId).toBe('unit');
 	});
 
 	test('the process name still wins the anchor when both are literal', () => {

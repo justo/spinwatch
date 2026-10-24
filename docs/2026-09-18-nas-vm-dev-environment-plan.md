@@ -1,6 +1,6 @@
 # Testing above the drive layer — the TrueNAS VM tier
 
-Status: proposal, for review.
+Status: proposal, for review. (26.0 here is the release since renumbered 27.)
 
 ## The problem
 

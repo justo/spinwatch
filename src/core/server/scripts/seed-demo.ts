@@ -17,6 +17,7 @@ import { createAdminAccount } from '../src/db/queries/adminAccount';
 import { savePlatformCredential } from '../src/db/queries/platformCredential';
 import { readRegistry, reconcileScheduledTasks } from '../src/db/queries/scheduledTasks';
 import { readJobs, upsertJobs } from '../src/db/queries/middlewareJobs';
+import { SMART_TEST_PROCESS } from '../src/schedules/smartTest';
 import { setKbState, KB_SIGNATURE_FINGERPRINT, KB_CONTENT_FINGERPRINT } from '../src/db/queries/kbState';
 import { runAlertRules } from '../src/poller/alerts/engine';
 import { upsertIdentity } from '../src/db/identities';
@@ -295,7 +296,7 @@ const hoursAgo = (h: number) => now - Math.round(h * H);
 const WAKE_PHP_1 = hoursAgo(7);
 const WAKE_PHP_2 = hoursAgo(4.2);
 const WAKE_SMBD = hoursAgo(9);
-const WAKE_SMARTD = hoursAgo(10.8);
+const WAKE_SMART_TEST = hoursAgo(10.8);
 const cycles: { sleep: number; wake: number; cause: (at: number) => Attribution }[] = [
 	{ sleep: 23.5, wake: 21.5, cause: at => sourceCause('txg', 'ZFS txg sync', at, 'txg 48190 · 12 KiB flushed') },
 	{ sleep: 21, wake: 20, cause: at => sourceCause('zfs', 'ZFS resilver', at, null) },
@@ -308,14 +309,10 @@ const cycles: { sleep: number; wake: number; cause: (at: number) => Attribution 
 	{
 		sleep: 11.6,
 		wake: 10.8,
-		cause: at =>
-			sourceCause(
-				'journal',
-				'smartd',
-				at,
-				'smartd.service · Device: /dev/sdb [SAT], SMART Usage Attribute: 194 changed',
-				'medium',
-			),
+		cause: at => ({
+			...sourceCause('journal', SMART_TEST_PROCESS, at, 'SMART short test · middlewared.service', 'medium'),
+			raw_process_name: 'disk.smart_test SHORT',
+		}),
 	},
 	{ sleep: 10.6, wake: 10, cause: at => fileCause(NFSD_IDENTITY.process, NFSD_IDENTITY, at, 'tank/shared') },
 	{ sleep: 9.8, wake: 9, cause: at => fileCause('smbd', SMBD_IDENTITY, at, 'tank/shared') },
@@ -441,7 +438,7 @@ kbAudit.run(
 	signatureFingerprint,
 	null,
 	'truenas-middlewared',
-	0,
+	'asyncio-loop-argv',
 	null,
 	834,
 );
@@ -452,7 +449,7 @@ kbAudit.run(
 	signatureFingerprint,
 	null,
 	'samba-smbd',
-	0,
+	'daemon',
 	null,
 	413,
 );
@@ -472,7 +469,7 @@ kbAudit.run(
 	signatureFingerprint,
 	'generic-file-access',
 	'truenas-middlewared',
-	3,
+	'cgroup-anchor',
 	JSON.stringify([{ id: 'truenas-middlewared', specificity: 2 }]),
 	62,
 );
@@ -576,7 +573,7 @@ flushIoSessions(db, [
 	}),
 	// A sidecar: the process name says "postgres" and nothing else, so the app
 	// it belongs to is the only thing that makes the row legible.
-	ses('postgres', 'ix-immich-pgvecto-1', 'tank', 'tank/db', WAKE_SMARTD + 120, WAKE_SMARTD + 600, {
+	ses('postgres', 'ix-immich-pgvecto-1', 'tank', 'tank/db', WAKE_SMART_TEST + 120, WAKE_SMART_TEST + 600, {
 		containerImage: 'ghcr.io/immich-app/postgres:18-vectorchord0.5.3',
 		composeProject: 'ix-immich',
 		composeService: 'pgvecto',

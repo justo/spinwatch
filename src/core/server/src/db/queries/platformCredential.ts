@@ -5,7 +5,7 @@ import type { Database } from 'bun:sqlite';
 // this is its own table and why the key is stored recoverably.
 
 // Mechanisms the probe accepts on PUT /platform/credential. `auto` is the only
-// value that connects across the whole support window — SCRAM is 26.0+, PLAIN
+// value that connects across the whole support window — SCRAM is 27+, PLAIN
 // is everything before it (#233).
 export const AUTH_MECHANISMS = ['auto', 'scram', 'plain'] as const;
 export type AuthMechanism = (typeof AUTH_MECHANISMS)[number];

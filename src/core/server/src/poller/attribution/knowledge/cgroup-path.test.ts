@@ -16,7 +16,7 @@ import type { ProbeEvent } from '../../probe-client';
 const WAKE = new Date('2026-08-09T12:00:00Z');
 const WAKE_UNIX = Math.floor(WAKE.getTime() / 1000);
 
-// The unit middlewared ships, as read at TS-25.10.5 and TS-26.0.0-BETA.2.
+// The unit middlewared ships, as read at TS-25.10.5, TS-26.0.0-BETA.2 and TS-27.0.0-RC.1.
 const MIDDLEWARED_CGROUP = '/system.slice/middlewared.service';
 
 function ev(p: Partial<ProbeEvent> = {}): ProbeEvent {

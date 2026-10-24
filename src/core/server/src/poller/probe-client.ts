@@ -326,10 +326,10 @@ export type DiskStatsDelta = {
 };
 
 // JournalEntry is one host-daemon journal record correlated to a wake window
-// (smartd, middlewared, zed, smbd, …) — a wake source with no userspace file op.
+// (cron, middlewared, zed, smbd, …) — a wake source with no userspace file op.
 export type JournalEntry = {
 	at: string; // RFC3339
-	unit: string; // systemd unit, e.g. "smartd.service"
+	unit: string; // systemd unit, e.g. "middlewared.service"
 	comm: string; // process name (falls back to syslog identifier)
 	pid: number;
 	message: string;

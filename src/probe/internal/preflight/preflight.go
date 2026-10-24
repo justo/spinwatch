@@ -76,7 +76,7 @@ func Run(deps Deps) Report {
 			name: "journalctl", critical: false,
 			get:   deps.JournalctlVersion,
 			parse: parseJournalctlVersion,
-			needs: "host-daemon wake attribution (smartd, middlewared, zed, …) reads the journal",
+			needs: "host-daemon wake attribution (middlewared, cron, zed, …) reads the journal",
 		}),
 		presenceCheck(presenceSpec{
 			name: "hdparm", critical: false,

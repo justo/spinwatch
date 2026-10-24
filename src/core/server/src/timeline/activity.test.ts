@@ -62,8 +62,8 @@ describe('queryActivity', () => {
 
 	test('draws a journal cause', () => {
 		const db = openMemoryDb();
-		wake(db, 1200, { source: 'journal', process_name: 'smartd' });
-		expect(queryActivity(db, window)).toMatchObject([{ type: 'wake', source: 'journal', process_name: 'smartd' }]);
+		wake(db, 1200, { source: 'journal', process_name: 'zed' });
+		expect(queryActivity(db, window)).toMatchObject([{ type: 'wake', source: 'journal', process_name: 'zed' }]);
 	});
 
 	// #169: continuous attribution off, so no session exists to carry the wake.

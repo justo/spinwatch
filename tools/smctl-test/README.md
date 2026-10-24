@@ -6,7 +6,7 @@ and that the `power_mode` JSON field appears in output for active drives.
 ## Why
 
 TrueNAS Scale ships **smartmontools 7.4.3** and has no planned upgrade. Even
-TrueNAS 26 Beta 1 (released 2026-04-07) is still on 7.4.3 — the TrueNAS fork
+TrueNAS 26 Beta 1 (released 2026-04-07, now numbered 27) is still on 7.4.3 — the TrueNAS fork
 backports two specific NVMe patches from upstream but does not upgrade. No public
 ticket or announcement about a 7.5 upgrade exists.
 
