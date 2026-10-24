@@ -20,10 +20,11 @@ func cgroupCapture(t *testing.T, name string) string {
 // daemon that starts it is /system.slice/docker.service (#280).
 func TestDetectRuntime_Captured(t *testing.T) {
 	cases := map[string]string{
-		"docker-container.txt":    "docker",
-		"dockerd-service.txt":     "systemd",
-		"containerd-service.txt":  "systemd",
-		"middlewared-service.txt": "systemd",
+		"docker-container.txt":      "docker",
+		"dockerd-service.txt":       "systemd",
+		"containerd-service.txt":    "systemd",
+		"middlewared-service.txt":   "systemd",
+		"libvirt-lxc-container.txt": "lxc",
 	}
 	for fixture, want := range cases {
 		path := cgroupCapture(t, fixture)

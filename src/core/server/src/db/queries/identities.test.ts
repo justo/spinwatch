@@ -194,7 +194,7 @@ describe('getIdentityAudit', () => {
 		kb_fingerprint?: string;
 		old_cause?: string | null;
 		new_cause?: string | null;
-		matched_signature?: number | null;
+		matched_signature?: string | null;
 		candidates?: string | null;
 		rows_affected?: number;
 	};
@@ -237,11 +237,11 @@ describe('getIdentityAudit', () => {
 		);
 
 		audit(db, { identity_id: id, at: NOW - 1000, old_cause: null, new_cause: 'a', run_id: runId });
-		audit(db, { identity_id: id, at: NOW - 10, old_cause: 'a', new_cause: 'b', matched_signature: 2 });
+		audit(db, { identity_id: id, at: NOW - 10, old_cause: 'a', new_cause: 'b', matched_signature: 'cgroup-anchor' });
 
 		const trail = getIdentityAudit(db, id);
 		expect(trail.map(t => t.new_cause)).toEqual(['b', 'a']);
-		expect(trail[0]!.matched_signature).toBe(2);
+		expect(trail[0]!.matched_signature).toBe('cgroup-anchor');
 		expect(trail[0]!.trigger).toBeNull();
 		expect(trail[1]!.trigger).toBe('boot');
 	});

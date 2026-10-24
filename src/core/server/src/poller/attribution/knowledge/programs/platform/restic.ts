@@ -30,23 +30,27 @@ export const restic: Program = {
 		// middlewared's invocation: `--json -r <type>:<url>/<path>`, optionally
 		// preceded by `--cache-dir`.
 		{
+			id: 'task-run',
 			process: 'restic',
 			commandLine: /--json\s+-r\s/,
-			verifiedIn: ['TS-25.10.5'],
+			verifiedIn: ['TS-25.10.5', 'TS-27.0.0-RC.1'],
 			source: [
 				'https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/middlewared/plugins/cloud_backup/restic.py#L32',
+				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/plugins/cloud_backup/restic.py#L31',
 			],
 		},
 		// Repository cache maintenance — same program, not a backup run.
 		{
+			id: 'cache-cleanup',
 			process: 'restic',
 			commandLine: /\bcache\b.*--cleanup/,
-			verifiedIn: ['TS-25.10.5'],
+			verifiedIn: ['TS-25.10.5', 'TS-27.0.0-RC.1'],
 			source: [
 				'https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/middlewared/plugins/cloud_backup/sync.py#L100',
+				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/plugins/cloud_backup/sync.py#L101',
 			],
 		},
-		{ process: 'restic' },
+		{ id: 'any', process: 'restic' },
 	],
 	fixtures: {
 		match: [

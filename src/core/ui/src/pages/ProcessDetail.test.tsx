@@ -191,7 +191,7 @@ describe('ProcessDetail', () => {
 						kb_fingerprint: 'fp2',
 						old_cause: null,
 						new_cause: 'truenas-middlewared',
-						matched_signature: 1,
+						matched_signature: 'cgroup-anchor',
 						candidates: [
 							{ id: 'truenas-middlewared', specificity: 3 },
 							{ id: 'generic-python', specificity: 1 },
@@ -205,7 +205,7 @@ describe('ProcessDetail', () => {
 		show();
 
 		await waitFor(() => expect(screen.getByText('unrecognised')).toBeInTheDocument());
-		expect(screen.getByText(/signature #1/)).toBeInTheDocument();
+		expect(screen.getByText(/signature cgroup-anchor/)).toBeInTheDocument();
 		expect(screen.getByText(/412 rows/)).toBeInTheDocument();
 		expect(screen.getByText(/generic-python \(1\)/)).toBeInTheDocument();
 	});

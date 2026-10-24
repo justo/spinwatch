@@ -211,7 +211,7 @@ func main() {
 	if len(allowlist) == 0 {
 		srv.SetReady(discoveredYet(discovered))
 		if report.OK {
-			go superviseDiscovery(ctx, discovered, srv, report, discoveryGrace, log)
+			go superviseDiscovery(ctx, discovered, func() platform.State { return middleware.Status().State }, srv, report, discoveryGrace, log)
 		}
 	}
 

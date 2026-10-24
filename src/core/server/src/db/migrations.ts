@@ -153,6 +153,19 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 9,
+		name: 'audit names the matched signature by id (#219)',
+		up(db) {
+			// The old positional values cannot be mapped to ids reliably, and pre-release audit history is disposable.
+			const columns = db.prepare('PRAGMA table_info(attribution_audit)').all() as { name: string; type: string }[];
+			if (columns.find(c => c.name === 'matched_signature')?.type === 'TEXT') return;
+			db.exec(`
+        ALTER TABLE attribution_audit DROP COLUMN matched_signature;
+        ALTER TABLE attribution_audit ADD COLUMN matched_signature TEXT;
+      `);
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,
