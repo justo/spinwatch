@@ -11,10 +11,8 @@ import (
 const maxCredentialBodyBytes = 64 << 10
 
 // handlePlatformCredential installs the TrueNAS API key core holds, without a
-// probe restart (#243). Write-only — there is no GET — and ungated in
-// diagnostic mode: disk.query is the only drive discovery (#241), so an
-// unconfigured platform is *why* the probe has nothing to report, so the route that fixes it must not sit
-// behind the failure.
+// probe restart (#243). Write-only, and ungated in diagnostic mode: without a
+// platform there is no discovery (#241), so the fix must not sit behind it.
 func (s *Server) handlePlatformCredential(w http.ResponseWriter, r *http.Request) {
 	if s.setCredential == nil {
 		writeError(w, http.StatusServiceUnavailable, "this probe has no platform transport")
