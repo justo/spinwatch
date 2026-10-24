@@ -21,8 +21,9 @@ test('hover on one panel syncs crosshair + highlight across the group', async ({
 	await gotoPreview(page);
 	await page.locator(G).scrollIntoViewIfNeeded();
 	await expect(page.locator(layers(G))).toHaveCount(2);
-	const box = (await page.locator(layers(G)).first().boundingBox())!;
-	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	// hover(), not mouse.move(): it fails naming whatever covers the panel. An open
+	// drawer from another preview card did, and the test read "0 crosshairs" (#255).
+	await page.locator(layers(G)).first().hover();
 	// crosshair + segment highlight appear on BOTH grouped panels (shared store view)
 	await expect(page.locator(`${G} [data-testid="crosshair"]`)).toHaveCount(2);
 	await expect(page.locator(`${G} [data-testid="power-highlight"]`)).toHaveCount(2);
@@ -76,12 +77,14 @@ test('a drag drops the crosshair, which returns after release', async ({ page })
 test('30-panel group mounts only the visible panels', async ({ page }) => {
 	await gotoPreview(page);
 	await page.locator(S).scrollIntoViewIfNeeded();
-	await page.waitForTimeout(600);
-	const mounted = await page.locator(layers(S)).count();
-	const placeholders = await page.locator(`${S} div[aria-hidden="true"]`).count();
-	expect(mounted).toBeGreaterThan(0);
-	expect(mounted).toBeLessThan(30); // virtualized: cost scales with visible, not total
-	expect(mounted + placeholders).toBe(30);
+	// Retried as one block: a single count can land mid-swap under parallel workers.
+	await expect(async () => {
+		const mounted = await page.locator(layers(S)).count();
+		const placeholders = await page.locator(`${S} div[aria-hidden="true"]`).count();
+		expect(mounted).toBeGreaterThan(0);
+		expect(mounted).toBeLessThan(30); // virtualized: cost scales with visible, not total
+		expect(mounted + placeholders).toBe(30);
+	}).toPass({ timeout: 5_000 });
 });
 
 test('a drag or a wheel-zoom turns follow off on every panel (#188)', async ({ page }) => {
