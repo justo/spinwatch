@@ -13,7 +13,6 @@ import (
 // no ZFS. A nil getter is treated as "unavailable" rather than panicking.
 type Deps struct {
 	ZpoolVersion        func() ([]byte, error)
-	BlkidVersion        func() ([]byte, error)
 	HdparmVersion       func() ([]byte, error)
 	JournalctlVersion   func() ([]byte, error)
 	OpenSeaChestVersion func() ([]byte, error)
@@ -34,7 +33,6 @@ type Deps struct {
 func HostDeps(devices []string, fanotifySupported func() error, pathExists func(string) bool) Deps {
 	return Deps{
 		ZpoolVersion:        hostcmd.ZpoolVersion,
-		BlkidVersion:        hostcmd.BlkidVersion,
 		HdparmVersion:       hostcmd.HdparmVersion,
 		JournalctlVersion:   hostcmd.JournalctlVersion,
 		OpenSeaChestVersion: hostcmd.OpenSeaChestVersion,
@@ -52,7 +50,6 @@ func HostDeps(devices []string, fanotifySupported func() error, pathExists func(
 // pool they're in, and when they wake — is impossible without it. The rest warn:
 //
 //	zpool         fail  pool health and maintenance state are built on it
-//	blkid         warn  superseded by disk.query (#231)
 //	fanotify      fail  no fanotify means no wake events at all
 //	journalctl    warn  loses daemon-wake attribution only
 //	hdparm        warn  loses manual force-sleep only
@@ -65,12 +62,6 @@ func Run(deps Deps) Report {
 			get:   deps.ZpoolVersion,
 			parse: parseZFSVersion,
 			needs: "pool health and scrub/resilver/trim state come from `zpool status`",
-		}),
-		presenceCheck(presenceSpec{
-			name: "blkid", critical: false,
-			get:   deps.BlkidVersion,
-			parse: parseBlkidVersion,
-			needs: "nothing the probe still reads — pool membership moved to disk.query (#231); the check goes with the binary in #241",
 		}),
 		presenceCheck(presenceSpec{
 			name: "journalctl", critical: false,

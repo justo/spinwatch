@@ -39,12 +39,6 @@ func TestVersionParsers(t *testing.T) {
 			want:  "2.4.0",
 		},
 		{
-			name:  "blkid — util-linux version, not libblkid",
-			parse: parseBlkidVersion,
-			out:   "blkid from util-linux 2.41 (libblkid 2.41.0, 01-Jan-2026)\n",
-			want:  "2.41",
-		},
-		{
 			name:  "hdparm",
 			parse: parseHdparmVersion,
 			out:   "hdparm v9.65\n",
@@ -70,7 +64,7 @@ func TestVersionParsers(t *testing.T) {
 		},
 		{
 			name:  "empty output",
-			parse: parseBlkidVersion,
+			parse: parseHdparmVersion,
 			out:   "",
 			want:  "",
 		},

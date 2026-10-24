@@ -25,7 +25,6 @@ import (
 // this binary", which the fake nsenter reports exactly as the real one does.
 type Versions struct {
 	ZFS          string // the OpenZFS release `zpool version` reports
-	Blkid        string
 	Hdparm       string
 	Journalctl   string
 	OpenSeaChest string
@@ -37,7 +36,6 @@ type Versions struct {
 func Default() Versions {
 	return Versions{
 		ZFS:          "2.3.2",
-		Blkid:        "2.41",
 		Hdparm:       "9.65",
 		Journalctl:   "257",
 		OpenSeaChest: "4.10.0",
@@ -126,9 +124,6 @@ func Install(t *testing.T, opts Options) *Host {
 	// written and the fake nsenter 127s on it.
 	if versions.ZFS != "" {
 		writeScript(t, filepath.Join(hostDir, "zpool"), zpoolScript(host.ArgvLog, versions.ZFS))
-	}
-	if versions.Blkid != "" {
-		writeScript(t, filepath.Join(hostDir, "blkid"), blkidScript(host.ArgvLog, versions.Blkid))
 	}
 	if versions.Hdparm != "" {
 		writeScript(t, filepath.Join(hostDir, "hdparm"), hdparmScript(host.ArgvLog, versions.Hdparm))
@@ -265,16 +260,6 @@ case "$1" in
     ;;
 esac
 `, argvLog, version, version, KnownPool)
-}
-
-func blkidScript(argvLog, version string) string {
-	return fmt.Sprintf(`#!/bin/sh
-echo "blkid $*" >> %q
-case "$1" in
-  -V) echo "blkid from util-linux %s (libblkid %s.0, 01-Jan-2026)" ;;
-  *)  ;;  # -o export with nothing to report: empty output, exit 0
-esac
-`, argvLog, version, version)
 }
 
 func hdparmScript(argvLog, version string) string {

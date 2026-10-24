@@ -172,7 +172,7 @@ func TestParsePoolStatus_CapturedSpareInUse(t *testing.T) {
 	}
 	// Five leaves under a four-wide raidz2, because the replaced member and
 	// its replacement are both present. Core's membership join sees one more
-	// device than the pool has members until the next DiscoverPools.
+	// device than the pool has members until the next discovery pass.
 	if len(got.Vdevs) != 8 {
 		t.Errorf("got %d vdevs, want 8 (5 raidz2 mid-replacement, 2 log, 1 cache)", len(got.Vdevs))
 	}

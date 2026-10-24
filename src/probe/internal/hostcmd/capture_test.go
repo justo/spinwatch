@@ -34,12 +34,12 @@ func exitErr(t *testing.T, code int) error {
 // host, or fix the probe's own deployment. Both are now read from output a real
 // nsenter produced rather than from memory of util-linux (#282).
 func TestClassifyHostErr_Captured(t *testing.T) {
-	missing := classifyHostErr("blkid", exitErr(t, 127), nsenterCapture(t, "missing-binary.txt"))
+	missing := classifyHostErr("hdparm", exitErr(t, 127), nsenterCapture(t, "missing-binary.txt"))
 	if !errors.Is(missing, ErrHostBinaryNotFound) {
 		t.Errorf("missing binary classified as %v, want ErrHostBinaryNotFound", missing)
 	}
 
-	denied := classifyHostErr("blkid", exitErr(t, 1), nsenterCapture(t, "no-namespace.txt"))
+	denied := classifyHostErr("hdparm", exitErr(t, 1), nsenterCapture(t, "no-namespace.txt"))
 	if !errors.Is(denied, ErrHostNamespace) {
 		t.Errorf("namespace denial classified as %v, want ErrHostNamespace", denied)
 	}

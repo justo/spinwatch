@@ -146,7 +146,7 @@ access. That privilege is confined to one of its two containers.
 - **One package runs external commands.** Every binary the probe runs goes through
   [`src/probe/internal/hostcmd`](src/probe/internal/hostcmd/commands.go), and a test
   fails CI if any other package imports `os/exec`. Those binaries are a bundled
-  `smartctl`, plus the host's `zpool`, `hdparm`, `blkid`, `journalctl`, `smbstatus` and
+  `smartctl`, plus the host's `zpool`, `hdparm`, `journalctl`, `smbstatus` and
   openSeaChest, all reached through `nsenter`. Argument lists are
   built from fixed parts and device names are validated first. No shell is involved.
 - **The probe isn't on the network.** `core` reaches it over a Unix socket on a shared

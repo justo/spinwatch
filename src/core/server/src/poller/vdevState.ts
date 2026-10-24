@@ -3,8 +3,8 @@ import type { PoolHealth } from './probe-client';
 
 // `zpool status` names members by partition; SpinWatch keys drives by whole
 // disk. This is the join, and it must agree with the probe's Go helper of the
-// same name (src/probe/internal/drives/device.go) — which normalises blkid
-// output the same way — or a vdev never finds its drive.
+// same name (src/probe/internal/drives/device.go) or a vdev never finds its
+// drive.
 //
 // UNVALIDATED(#283): the two implementations are kept in step by review, not by
 // a shared fixture list, and neither has seen this array's real device names.

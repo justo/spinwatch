@@ -6,10 +6,8 @@ import (
 )
 
 // Version probes for internal/preflight's startup compatibility checks. Each
-// prints a banner and exits without touching a device — note `blkid -V` rather
-// than plain blkid, which raw-probes every block device and must stay off the
-// startup path. smartctl has none: it is bundled and pinned by our Dockerfile,
-// so preflight does not check it.
+// prints a banner and exits without touching a device. smartctl has none: it is
+// bundled and pinned by our Dockerfile, so preflight does not check it.
 //
 // Output is combined because these tools disagree about whether a version
 // banner is stdout or stderr. Parsing lives in preflight, where it is
@@ -17,7 +15,6 @@ import (
 // non-fatal answer for the graded-warn tools.
 
 func zpoolVersionCmd(ctx context.Context) *exec.Cmd  { return hostCommand(ctx, "zpool", "version") }
-func blkidVersionCmd(ctx context.Context) *exec.Cmd  { return hostCommand(ctx, "blkid", "-V") }
 func hdparmVersionCmd(ctx context.Context) *exec.Cmd { return hostCommand(ctx, "hdparm", "-V") }
 func journalctlVersionCmd(ctx context.Context) *exec.Cmd {
 	return hostCommand(ctx, "journalctl", "--version")
@@ -35,8 +32,6 @@ func runVersion(name string, build func(context.Context) *exec.Cmd) ([]byte, err
 }
 
 func ZpoolVersion() ([]byte, error) { return runVersion("zpool", zpoolVersionCmd) }
-
-func BlkidVersion() ([]byte, error) { return runVersion("blkid", blkidVersionCmd) }
 
 func HdparmVersion() ([]byte, error) { return runVersion("hdparm", hdparmVersionCmd) }
 

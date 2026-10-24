@@ -20,41 +20,6 @@ func capture(t *testing.T, parts ...string) []byte {
 	return body
 }
 
-// The claim #277 carried: a ZFS member is TYPE=zfs_member with LABEL=<pool> on
-// the partition.
-func TestParseBlkidOutput_Captured(t *testing.T) {
-	poolByDevice, deviceByAlias := parseBlkidOutput(capture(t, "blkid", "export.txt"))
-
-	// Keys are whole disks: the partition is folded into its parent, which is
-	// the granularity a drive record exists at.
-	for disk, pool := range map[string]string{
-		"/dev/sda": "pool1", // raidz2 member
-		"/dev/sde": "pool1", // log — labelled like any member
-		"/dev/sdi": "pool2",
-		"/dev/vda": "boot-pool", // and the EFI partition beside it did not overwrite it
-	} {
-		if got := poolByDevice[disk]; got != pool {
-			t.Errorf("poolByDevice[%q] = %q, want %q", disk, got, pool)
-		}
-	}
-
-	// Cache and spare partitions carry no LABEL, so they resolve to no pool at
-	// all. That absence is load-bearing: it is what keeps an L2ARC device out
-	// of pool_memberships, and so out of core's vdev join.
-	for _, disk := range []string{"/dev/sdh", "/dev/sdf"} {
-		if pool, found := poolByDevice[disk]; found {
-			t.Errorf("poolByDevice[%q] = %q, want absent — cache and spare are unlabelled", disk, pool)
-		}
-	}
-
-	// PARTUUID aliasing (#287): zpool names a departed member by the UUID, and
-	// this is the only table that can map it back.
-	const sda1 = "/dev/disk/by-partuuid/d3be3a53-95c4-4005-b41e-85baca541bb2"
-	if got := deviceByAlias[sda1]; got != "/dev/sda" {
-		t.Errorf("deviceByAlias[sda1 PARTUUID] = %q, want /dev/sda", got)
-	}
-}
-
 // The same moment on each release: the host's mount table, and what
 // `zfs mount -j` listed from it. The table must reproduce every entry the
 // command gave; its only extras are second mount paths of a listed dataset.

@@ -15,7 +15,7 @@ type CompatCheck = {
 // missing or too-old host binary, a denied capability, an unmounted path (#33).
 //
 // This is the diagnosis probe_unreachable cannot make. Since #147 the probe runs
-// the *host's* zpool/blkid/hdparm/journalctl, so the host's install is part of
+// the *host's* zpool/hdparm/journalctl, so the host's install is part of
 // the contract, and a probe in diagnostic mode records nothing while looking up.
 //
 // Severity follows the probe's own grading. A `fail` means a core dependency is

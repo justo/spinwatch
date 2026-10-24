@@ -212,7 +212,7 @@ describe('GET /api/disks', () => {
 	test('reports an unresolved pool as null, not an empty string', async () => {
 		const { app, db } = makeApp();
 		// registerDisk stores `d.pool ?? ''` into a NOT NULL column, so a drive whose
-		// pool blkid could not resolve lands as ''. The API declares `pool: string |
+		// pool discovery could not resolve lands as ''. The API declares `pool: string |
 		// null` and consumers reach for `??`, which an empty string slips straight
 		// through — a blank pool name rather than the "unpooled" fallback.
 		registerDisk(db, { device: '/dev/sdz', pool: null, spec_id: 'generic' });

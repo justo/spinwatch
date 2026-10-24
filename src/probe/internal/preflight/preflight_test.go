@@ -24,7 +24,6 @@ func failing(err error) func() ([]byte, error) {
 func healthyDeps() Deps {
 	return Deps{
 		ZpoolVersion:        banner("zfs-2.3.2-1\nzfs-kmod-2.3.2-1\n"),
-		BlkidVersion:        banner("blkid from util-linux 2.41 (libblkid 2.41.0, 01-Jan-2026)\n"),
 		HdparmVersion:       banner("hdparm v9.65\n"),
 		JournalctlVersion:   banner("systemd 257 (257.2-1)\n"),
 		OpenSeaChestVersion: banner("openSeaChest_PowerControl Version: 4.10.0\n"),
@@ -72,14 +71,6 @@ func TestRun_Grading(t *testing.T) {
 			break_: func(d *Deps) { d.ZpoolVersion = failing(hostcmd.ErrHostBinaryNotFound) },
 			check:  "zpool", want: StatusFail, wantOK: false,
 			wantMsg: "the host does not provide zpool",
-		},
-		{
-			// Superseded by disk.query (#231): the probe reads nothing from
-			// blkid any more, so its absence costs nothing until #241 removes
-			// the check with the dependency.
-			name:   "missing blkid warns rather than failing",
-			break_: func(d *Deps) { d.BlkidVersion = failing(hostcmd.ErrHostBinaryNotFound) },
-			check:  "blkid", want: StatusWarn, wantOK: true,
 		},
 		{
 			// The 2.3.0 floor existed only for `zfs mount -j`, which #234 removed.

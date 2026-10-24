@@ -87,14 +87,14 @@ describe('System page', () => {
 			ok: true,
 			checks: [
 				{ name: 'zfs', required: '>=2.3.0', found: '2.3.2', status: 'ok', detail: '' },
-				{ name: 'blkid', required: 'present', found: '2.41', status: 'ok', detail: '' },
+				{ name: 'hdparm', required: 'present', found: '9.65', status: 'ok', detail: '' },
 			],
 		});
 		render(<System />);
 
 		await waitFor(() => expect(screen.getByText('Compatible')).toBeTruthy());
 		expect(screen.getByText('2.3.2')).toBeTruthy();
-		expect(screen.getByText('2.41')).toBeTruthy();
+		expect(screen.getByText('9.65')).toBeTruthy();
 	});
 
 	test('a warn-only report reads as degraded, not broken', async () => {

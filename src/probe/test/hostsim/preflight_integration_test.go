@@ -60,20 +60,16 @@ func TestPreflight_AgainstRealExec_HealthyHost(t *testing.T) {
 	if got := check(t, report, "zpool").Found; got != "2.3.2" {
 		t.Errorf("zpool version = %q, want 2.3.2", got)
 	}
-	if got := check(t, report, "blkid").Found; got != "2.41" {
-		t.Errorf("blkid version = %q, want 2.41", got)
-	}
 	if got := check(t, report, "journalctl").Found; got != "257" {
 		t.Errorf("journalctl version = %q, want 257", got)
 	}
 	// And the argv that reached the host is the argv the contract test pins —
 	// this is the half TestArgvContract cannot see, since it stops at *building*
-	// the command. In particular blkid must arrive as `-V`, never bare: bare
-	// blkid raw-probes every block device and must stay off the startup path.
+	// the command.
 	argv := host.Argv(t)
 	want := map[string]bool{
-		"zpool version": false, "blkid -V": false,
-		"hdparm -V": false, "journalctl --version": false,
+		"zpool version": false,
+		"hdparm -V":     false, "journalctl --version": false,
 		"openSeaChest_PowerControl --version": false,
 	}
 	for _, line := range argv {
@@ -84,11 +80,6 @@ func TestPreflight_AgainstRealExec_HealthyHost(t *testing.T) {
 	for cmd, seen := range want {
 		if !seen {
 			t.Errorf("host never received %q; got %v", cmd, argv)
-		}
-	}
-	for _, line := range argv {
-		if line == "blkid" || strings.HasPrefix(line, "blkid -o") {
-			t.Errorf("preflight ran a device-probing blkid (%q) on the startup path", line)
 		}
 	}
 }
@@ -132,7 +123,7 @@ func TestPreflight_AgainstRealExec_NamespaceDenied(t *testing.T) {
 	if report.OK {
 		t.Fatal("an unreachable host namespace must not pass")
 	}
-	for _, name := range []string{"zpool", "blkid", "hdparm", "journalctl"} {
+	for _, name := range []string{"zpool", "hdparm", "journalctl"} {
 		c := check(t, report, name)
 		if c.Status == preflight.StatusOK {
 			t.Errorf("%s should not pass when the namespace is unreachable", name)
