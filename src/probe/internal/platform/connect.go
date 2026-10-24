@@ -125,7 +125,7 @@ func (s *Supervisor) negotiate(ctx context.Context, conn Conn, cfg Config) (Mech
 		if transportShape(err) {
 			return "", fmt.Errorf("%w: auth.mechanism_choices: %w", ErrUnreachable, err)
 		}
-		// Absent before 26.0, and broken by a backend bug on 25.04.2–25.10.2.
+		// Raises before login from 25.04.2 through at least 25.10.7 (seen on the rig).
 		return MechPlain, nil
 	}
 	var choices []string

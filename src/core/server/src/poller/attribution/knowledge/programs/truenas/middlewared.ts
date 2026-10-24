@@ -9,12 +9,13 @@
 //         still names middlewared. fanotify reports the thread-group id, which
 //         is why we see the main thread and not one of the workers.
 //
-//   26.x  the rename moved to set_name('middlewared') plus
+//   27    the rename moved to set_name('middlewared') plus
 //         set_cmdline('middlewared'). comm becomes `middlewared`, and argv is
 //         *overwritten in place* — set_cmdline memmoves the new string over the
 //         original buffer and zero-fills the remainder, so
 //         /proc/<pid>/cmdline reads exactly `middlewared` and the original
-//         `/usr/bin/python3 /usr/local/bin/middlewared` is gone.
+//         `/usr/bin/python3 /usr/local/bin/middlewared` is gone. First read at
+//         TS-26.0.0-BETA.2, before the release was renumbered 27.
 //
 // Both trains also run a `loop_monitor` thread. It is deliberately not a
 // signature: it is not the main thread, so its comm lives at
@@ -41,16 +42,14 @@ export const middlewared: Program = {
 		'intervals are the settings worth looking at.',
 	sources: [
 		// set_name / set_cmdline — how the rename and the argv rewrite work.
-		'https://github.com/truenas/middleware/blob/TS-26.0.0-BETA.2/src/middlewared/middlewared/utils/prctl.py',
+		'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/utils/prctl.py',
 		// The shipped systemd unit — the cgroup anchor used below.
 		'https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/debian/middlewared.service',
 	],
-	// New signatures are appended, never inserted. `attribution_audit`
-	// stores `matched_signature` as a position in this array, so re-ordering
-	// silently rewrites what already-recorded audit rows say was matched.
 	signatures: [
 		// 25.x — the renamed asyncio thread, confirmed by the command line.
 		{
+			id: 'asyncio-loop-argv',
 			process: 'asyncio_loop',
 			commandLine: /middlewared/,
 			verifiedIn: ['TS-25.10.5'],
@@ -59,37 +58,45 @@ export const middlewared: Program = {
 		// 25.x — same, confirmed by lineage instead: middlewared forks worker
 		// processes that inherit the thread name without always carrying a
 		// useful argv.
-		{ process: 'asyncio_loop', parentProcess: 'middlewared', verifiedIn: ['TS-25.10.5'] },
-		// 26.x — renamed *and* argv overwritten, so the command line is the bare
-		// word. Anchored to beat the general bare-comm signature below on
-		// specificity, which keeps the audit trail precise about which shape
-		// was seen.
+		{ id: 'asyncio-loop-lineage', process: 'asyncio_loop', parentProcess: 'middlewared', verifiedIn: ['TS-25.10.5'] },
+		// 27 — renamed *and* argv overwritten, so the command line is the bare
+		// word. Beats the bare-comm signature below on specificity, but ties
+		// `cgroup-anchor` inside the unit, where the id tie-break records that.
 		{
+			id: 'renamed-bare-argv',
 			process: 'middlewared',
 			commandLine: /^middlewared$/,
-			verifiedIn: ['TS-26.0.0-BETA.2'],
-			source: ['https://github.com/truenas/middleware/blob/TS-26.0.0-BETA.2/src/middlewared/middlewared/main.py#L1964'],
+			verifiedIn: ['TS-26.0.0-BETA.2', 'TS-27.0.0-RC.1'],
+			source: [
+				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/main.py#L2002-L2003',
+			],
 		},
 		// Presenting under its own name with no argv corroboration — an
 		// already-enriched row, or a shape neither train produces exactly. This
-		// is what carried 26.x before it was recognised explicitly.
-		{ process: 'middlewared' },
+		// is what carried 27 before it was recognised explicitly.
+		{ id: 'own-name', process: 'middlewared' },
 		// 25.x only: without the rename the comm is just the interpreter, which
 		// the generic-name enricher would turn into "middlewared" by guesswork.
 		// Recognising it here yields a program id instead of a lucky basename.
-		// Cannot fire on 26.x, where argv no longer contains a path.
-		{ process: ['python', 'python3'], commandLine: /\bmiddlewared\b/, verifiedIn: ['TS-25.10.5'] },
+		// Cannot fire on 27, where argv no longer contains a path.
+		{
+			id: 'interpreter-argv',
+			process: ['python', 'python3'],
+			commandLine: /\bmiddlewared\b/,
+			verifiedIn: ['TS-25.10.5'],
+		},
 		// Catches the forked workers, which carry neither a useful comm nor argv.
 		// The comm list is load-bearing: a cgroup identifies a process *tree*, and
 		// middlewared spawns rsync, cloud-sync and zettarepl into its own — a bare
 		// { cgroupPath } would claim all of them.
 		{
+			id: 'cgroup-anchor',
 			cgroupPath: '/system.slice/middlewared.service',
 			process: ['asyncio_loop', 'middlewared', 'python', 'python3'],
-			verifiedIn: ['TS-25.10.5', 'TS-26.0.0-BETA.2'],
+			verifiedIn: ['TS-25.10.5', 'TS-26.0.0-BETA.2', 'TS-27.0.0-RC.1'],
 			source: [
 				'https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/debian/middlewared.service',
-				'https://github.com/truenas/middleware/blob/TS-26.0.0-BETA.2/src/middlewared/debian/middlewared.service',
+				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/debian/middlewared.service',
 			],
 		},
 	],
@@ -100,7 +107,8 @@ export const middlewared: Program = {
 			{ process: 'asyncio_loop', commandLine: 'middlewared' },
 			{ process: 'asyncio_loop', parentProcess: 'middlewared' },
 			{ process: 'python3', commandLine: '/usr/bin/python3 /usr/local/bin/middlewared' },
-			// 26.x shape — comm and argv both the bare word after set_cmdline.
+			// 27 shape — comm and argv both the bare word after set_cmdline,
+			// as observed live on 27.0.0-RC.1.
 			{ process: 'middlewared', commandLine: 'middlewared' },
 			{ process: 'middlewared', rawProcess: 'middlewared', commandLine: 'middlewared' },
 			// Either train, or a backfilled row whose process_name an enricher

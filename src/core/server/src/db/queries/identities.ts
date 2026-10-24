@@ -23,7 +23,7 @@ export type IdentityAuditEntry = {
 	kb_fingerprint: string;
 	old_cause: string | null;
 	new_cause: string | null;
-	matched_signature: number | null;
+	matched_signature: string | null;
 	// Programs that also matched, as [{id, specificity}], when more than one did.
 	// Parsed here rather than handed to the client as a JSON string.
 	candidates: { id: string; specificity: number }[];
@@ -86,7 +86,7 @@ export function getIdentityAudit(db: Database, id: number): IdentityAuditEntry[]
 		kb_fingerprint: String(r.kb_fingerprint),
 		old_cause: (r.old_cause as string | null) ?? null,
 		new_cause: (r.new_cause as string | null) ?? null,
-		matched_signature: r.matched_signature === null ? null : Number(r.matched_signature),
+		matched_signature: (r.matched_signature as string | null) ?? null,
 		candidates: parseCandidates(r.candidates),
 		rows_affected: Number(r.rows_affected),
 		trigger: (r.trigger as string | null) ?? null,

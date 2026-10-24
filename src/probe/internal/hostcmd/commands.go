@@ -146,7 +146,7 @@ func OpenSeaChestEPC(sgDevice string) ([]byte, error) {
 }
 
 // Journalctl returns newline-delimited JSON journal records in the window, one
-// object per line. It correlates drive wakes with host-daemon activity (smartd,
+// object per line. It correlates drive wakes with host-daemon activity (cron,
 // middlewared, zed, smbd, …) that touches a disk without any userspace file op,
 // and reading the journal never wakes a drive.
 //

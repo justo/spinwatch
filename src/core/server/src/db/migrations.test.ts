@@ -254,4 +254,27 @@ describe('migration 7: unsupported tier (#356)', () => {
 		db.prepare('DELETE FROM disks WHERE id = 1').run();
 		expect(db.prepare('SELECT COUNT(*) AS n FROM disk_states').get()).toEqual({ n: 0 });
 	});
+
+	test('retires positional matched_signature values and stores ids as TEXT (#219)', () => {
+		const db = new Database(':memory:');
+		runMigrations(
+			db,
+			migrations.filter(m => m.id < 9),
+		);
+		db.prepare(
+			`INSERT INTO attribution_audit (id, identity_id, at, kb_fingerprint, old_cause, new_cause, matched_signature)
+       VALUES (4, 1, 5, 'fp', NULL, 'truenas-middlewared', 3)`,
+		).run();
+
+		runMigrations(db);
+
+		const column = (db.prepare('PRAGMA table_info(attribution_audit)').all() as { name: string; type: string }[]).find(
+			c => c.name === 'matched_signature',
+		);
+		expect(column?.type).toBe('TEXT');
+		expect(db.prepare('SELECT id, new_cause, matched_signature FROM attribution_audit').all()).toEqual([
+			{ id: 4, new_cause: 'truenas-middlewared', matched_signature: null },
+		]);
+		expect(objects(db, 'index')).toContain('idx_attribution_audit_identity');
+	});
 });

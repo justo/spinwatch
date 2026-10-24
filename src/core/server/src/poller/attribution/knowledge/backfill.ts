@@ -106,7 +106,7 @@ export function rematchIdentities(
 					signatureFingerprint,
 					row.known_cause,
 					newCause,
-					match?.signatureIndex ?? null,
+					match?.signatureId ?? null,
 					serializeCandidates(match),
 					blastRadius(db, row.id),
 				);

@@ -191,7 +191,7 @@ describe('ProcessDetail', () => {
 						kb_fingerprint: 'fp2',
 						old_cause: null,
 						new_cause: 'truenas-middlewared',
-						matched_signature: 1,
+						matched_signature: 'cgroup-anchor',
 						candidates: [
 							{ id: 'truenas-middlewared', specificity: 3 },
 							{ id: 'generic-python', specificity: 1 },
@@ -205,7 +205,7 @@ describe('ProcessDetail', () => {
 		show();
 
 		await waitFor(() => expect(screen.getByText('unrecognised')).toBeInTheDocument());
-		expect(screen.getByText(/signature #1/)).toBeInTheDocument();
+		expect(screen.getByText(/signature cgroup-anchor/)).toBeInTheDocument();
 		expect(screen.getByText(/412 rows/)).toBeInTheDocument();
 		expect(screen.getByText(/generic-python \(1\)/)).toBeInTheDocument();
 	});
@@ -307,7 +307,7 @@ describe('ProcessDetail', () => {
 		vi.spyOn(api, 'getCause').mockResolvedValue(
 			cause({
 				source: 'journal',
-				name: 'smartd',
+				name: 'zed',
 				kind: 'attribution',
 				operation: null,
 				instances: [
@@ -318,16 +318,16 @@ describe('ProcessDetail', () => {
 						endedAt: 1_770_000_030,
 						wokeDisk: true,
 						confidence: 'medium',
-						detail: 'smartd.service · scanning',
+						detail: 'zed.service · scrub_start',
 					},
 				],
 			}),
 		);
-		show('/processes/journal:smartd');
+		show('/processes/journal:zed');
 
 		await waitFor(() => expect(screen.getByText('appearances')).toBeInTheDocument());
 		expect(screen.getByText(/window of a wake this was blamed for/)).toBeInTheDocument();
-		expect(screen.getByText('smartd.service · scanning')).toBeInTheDocument();
+		expect(screen.getByText('zed.service · scrub_start')).toBeInTheDocument();
 		expect(screen.getByText('medium')).toBeInTheDocument();
 	});
 

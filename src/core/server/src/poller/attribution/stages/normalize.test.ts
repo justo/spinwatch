@@ -15,7 +15,7 @@ describe('canonicalCgroupPath', () => {
 
 	test('strips the escape prefix the kernel adds across a cgroup namespace', () => {
 		expect(canonicalCgroupPath('/../../system.slice/middlewared.service')).toBe('/system.slice/middlewared.service');
-		expect(canonicalCgroupPath('/../system.slice/smartd.service')).toBe('/system.slice/smartd.service');
+		expect(canonicalCgroupPath('/../system.slice/smbd.service')).toBe('/system.slice/smbd.service');
 	});
 
 	test('strips an arbitrarily deep escape', () => {

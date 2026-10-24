@@ -152,7 +152,7 @@ describe('causeFromDatum', () => {
 	});
 
 	test('a cluster mixing causes, or a cause and a process, opens nothing', () => {
-		expect(causeFromDatum([txg(1, 50), txg(2, 80, { source: 'journal', name: 'smartd' })])).toBeNull();
+		expect(causeFromDatum([txg(1, 50), txg(2, 80, { source: 'journal', name: 'zed' })])).toBeNull();
 		expect(causeFromDatum([txg(1, 50), ev(2, 42)])).toBeNull();
 	});
 

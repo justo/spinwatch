@@ -43,7 +43,7 @@ function auditFor(db: Database, identityId: number) {
 		run_id: number | null;
 		old_cause: string | null;
 		new_cause: string | null;
-		matched_signature: number | null;
+		matched_signature: string | null;
 		candidates: string | null;
 		rows_affected: number;
 	}[];
@@ -78,7 +78,7 @@ describe('rematchIdentities', () => {
 		const [entry] = auditFor(db, id);
 		expect(entry!.old_cause).toBeNull();
 		expect(entry!.new_cause).toBe('truenas-middlewared');
-		expect(entry!.matched_signature).toBe(0);
+		expect(entry!.matched_signature).toBe('asyncio-loop-argv');
 	});
 
 	test('a second run over unchanged data is a no-op', () => {
