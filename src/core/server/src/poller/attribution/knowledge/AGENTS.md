@@ -14,11 +14,12 @@ git clone --depth 1 --filter=blob:none --branch TS-25.10.5 https://github.com/tr
 curl -sS https://raw.githubusercontent.com/truenas/linux/TS-25.10.5/fs/nfsd/nfssvc.c
 ```
 
-Current trains: **`TS-25.10.5`** (stable), **`TS-26.0.0-BETA.2`** (next). List with
+Current trains: **`TS-25.10.7`** (stable), **`TS-27.0.0-RC.1`** (next). List with
 `git ls-remote --tags <repo> | grep TS-`.
 
 Write entries only for trains **inside the support window** — current stable plus the
-one before it, today 25.10 and 25.04, with 26.0 designed in ahead of its release.
+one before it, today 25.10 and 25.04, with 27 designed in ahead of its release. 27 is
+the release numbered 26 until its RC, so a `TS-26.0.0-*` tag is a 27 pre-release.
 See `docs/PLATFORM-SUPPORT.md`.
 
 Never read a branch. `master` is unreleased, and `NAS-<ticket>-<version>` branches
@@ -66,7 +67,7 @@ One file per program in the group directory, added to that group's barrel.
 - **`verifiedIn` is required** on any signature carrying `source` — it is what makes
   "what needs re-checking after a release" answerable.
 - **Never gate matching on version.** The probe does not know the release. Multiple
-  shapes get multiple signatures; see `truenas/middlewared.ts` spanning 25.x/26.x.
+  shapes get multiple signatures; see `truenas/middlewared.ts` spanning 25.x/27.
 - **Anchor on a literal** (`process`, `containerName`, `cgroupPath`). A `RegExp`
   lands in the `unanchored` tier, scanned linearly and capped at 10 — spend those
   deliberately.
@@ -87,6 +88,9 @@ One file per program in the group directory, added to that group's barrel.
   checked that the unit's tree contains exactly one program, and say so in a comment
   when you go bare. Leaving a stranger in the tree unrecognised is correct here;
   naming its launcher belongs to the enricher chain, not the KB.
+- **Give every signature an `id`** — a kebab-case name for the shape, unique within
+  the program (`cgroup-anchor`, `task-run`). The audit trail stores it, so never
+  reuse a released id for a different shape; delete or reorder signatures freely.
 - **Ship fixtures both ways.** `match` and `noMatch` are graded automatically; a
   `noMatch` proves the signature is not over-broad.
 - **`displayName` collapses variants** onto one identity. Required when a name
@@ -94,12 +98,16 @@ One file per program in the group directory, added to that group's barrel.
   identity row per client, and at exactly 15 chars the generic-name enricher
   mangles it further.
 - **No citations is a valid state** and signals an inferred entry. Do not invent one.
+- **Some 27 daemons ship from repos that are not public and carry no `TS-` tag**
+  (`truenas_zfstierd`, `truesearch`, `truenas_s3`, `truenas-file-manager`). Cite the
+  middleware side at the tag (the service's `systemd_unit`), and give an identity
+  observed on a rig `verifiedIn` with no `source`.
 
 ## 4. What cannot go here
 
 The KB only sees processes reaching `stages/enrich.ts` — those doing **file
 operations on a watched mountpoint**. Daemons waking drives below the filesystem
-(`smartd` over ioctl, `zed`) arrive via `causes/journal.ts`, which does not consult
+(a scheduled SMART test, `zed`) arrive via `causes/journal.ts`, which does not consult
 the KB. An entry for one is a signature that can never fire. See **#180**; guidance
 for non-matched causes is **#182**.
 

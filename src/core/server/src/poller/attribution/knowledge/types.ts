@@ -27,6 +27,10 @@ export function sourceCitesPinnedRef(url: SourceUrl): boolean {
 // fields are not tested. A Program may declare several signatures (OR) for the
 // different shapes one program presents as.
 export type Signature = {
+	// Stable within its program; `attribution_audit.matched_signature` stores it,
+	// so a released id is never reused for a different shape (#219). Metadata:
+	// never tested, never fingerprinted, only the within-program tie-break.
+	id: string;
 	// Tested against both the enriched process name and the raw comm — at live
 	// match time these are the same, but a backfill sees a row where enrichment
 	// has already been applied.
@@ -132,7 +136,7 @@ export type Program = {
 // matched, so the audit trail can show what was beaten and by how much.
 export type Match = {
 	programId: string;
-	signatureIndex: number;
+	signatureId: string;
 	specificity: number;
 	candidates: MatchCandidate[];
 };

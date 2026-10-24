@@ -14,3 +14,8 @@ labels the daemon a container (#280).
 | `dockerd-service.txt` | the Docker daemon |
 | `containerd-service.txt` | `containerd-shim` under the containerd unit |
 | `middlewared-service.txt` | middleware, the control case that was always right |
+| `libvirt-lxc-container.txt` | a `container.*` (libvirt-LXC) container's init, TrueNAS 27.0.0-RC.1 |
+
+`libvirt-lxc-container.txt` is derived: the capture's controller pid and the
+container UUID were replaced with fictional values of the same length. The
+`libvirt_lxc` controller on the host shares that cgroup.

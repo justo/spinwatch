@@ -7,9 +7,10 @@
 //
 // Two fingerprints are derived from the registry, and the split matters:
 //
-//   signatureFingerprint — covers ids, priorities and signatures, i.e. anything
-//     that could change *which* program an event matches. A change here is what
-//     triggers a re-match of stored identities.
+//   signatureFingerprint — covers program ids, priorities and each signature's
+//     match keys (not its id, not its position), i.e. anything that could
+//     change *which* program an event matches. A change here is what triggers
+//     a re-match of stored identities.
 //
 //   contentFingerprint — covers labels, categories and advice prose. Editing
 //     what we *say* about a program never changes what matches, so it must not
@@ -73,8 +74,12 @@ function matchKeysOnly(sig: Signature): Record<string, unknown> {
 	return out;
 }
 
+// Signatures are sorted because the matcher no longer cares where one sits in its
+// array (#219), so reordering them must not trigger a backfill either.
 function computeSignatureFingerprint(list: Program[]): string {
-	return digest(list.map(p => `${p.id}|${p.priority ?? 0}|${stable(p.signatures.map(matchKeysOnly))}`));
+	return digest(
+		list.map(p => `${p.id}|${p.priority ?? 0}|[${p.signatures.map(matchKeysOnly).map(stable).sort().join(',')}]`),
+	);
 }
 
 // programContentHash is the per-program half of the content fingerprint. Stored

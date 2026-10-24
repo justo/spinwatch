@@ -5,7 +5,8 @@ ships — `truenas/middleware` at `TS-25.10.6` and `TS-26.0.0-BETA.3`,
 `truenas/scale-build` at `TS-25.10.6`, `truenas/zfs` at `TS-25.10.6`,
 `truenas/linux` at `TS-25.10.5` — not inferred from docs or forum posts. Line
 citations are pinned permalinks, same rule as the knowledge base
-(`knowledge/AGENTS.md`).
+(`knowledge/AGENTS.md`). The release called 26.0 here was renumbered 27 at its RC
+(`docs/PLATFORM-SUPPORT.md`).
 
 The question this answers: **SpinWatch infers almost everything from process
 names, paths and argv. What does the platform already know that we are

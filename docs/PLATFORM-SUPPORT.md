@@ -10,9 +10,9 @@ scheduled for early December 2026), it becomes the target and 25.10 becomes N-1.
 **25.04 stays supported as N-2** (decided 2026-10-22) for as long as it costs nothing
 real; the drop clause below applies to it first.
 
-27 is the release numbered 26 until its RC, so "26.0" in older docs, code comments and
-`verifiedIn` tags means 27. The work to support it, and the RC.1 audit against 25.10.7,
-live on epic #358.
+27 is the release numbered 26 until its RC, so "26.0" in dated docs and the
+`TS-26.0.0-*` tags in `verifiedIn` and citations mean 27. Those tags are real and
+stay. The work to support it, and the RC.1 audit against 25.10.7, live on epic #358.
 
 Where supporting N-1 causes a real complication we drop it — case by case, with
 the complication named on the ticket, not by default.
@@ -29,7 +29,7 @@ install only, not upgrade or version selection.
 | JSON-RPC `/api/current` | ✅ | ✅ | ✅ |
 | Unix socket root auth | ✅ | ✅ | ✅ (refactored, same semantics) |
 | `zfs.resource.query` | ❌ new in 25.10 | ✅ | ✅ |
-| Loopback TCP site `:6000` | ✅ | ✅ | ❌ removed |
+| Loopback TCP site `:6000` | ✅ | ✅ | ❌ vendored (HexOS) only |
 | `virt.*` | ✅ | ✅ | ❌ renamed `container.*` |
 | `zpool.query` / `zpool.scrub` | ❌ | ❌ | ✅ new |
 | `disk.query` events | ❌ | ❌ | ✅ new |
@@ -46,7 +46,7 @@ Two consequences:
   the table `zfs mount` lists, which is the same on every release in the window.
   A feature that wants dataset *properties* (#77) calls `zfs.resource.query` as
   a capability, absent on 25.04.
-- **Never build on `127.0.0.1:6000`.** Present on both current trains, gone in 27.
+- **Never build on `127.0.0.1:6000`.** Present on both current trains; on 27 only a vendored system (HexOS) still opens it.
   Only the nginx-fronted `wss://` endpoint spans all three and is reachable from a
   catalog app.
 

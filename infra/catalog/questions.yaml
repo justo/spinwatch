@@ -36,7 +36,7 @@ questions:
             Leave as host.docker.internal to reach middlewared on this system.
             The app pins it to the host gateway, so no network configuration is
             needed. Never 127.0.0.1:6000 — that listener is present on 25.04
-            and 25.10 but removed in 26.0.
+            and 25.10 but removed in 27.
           schema:
             type: string
             default: host.docker.internal
@@ -75,7 +75,7 @@ questions:
         - variable: auth_mechanism
           label: Authentication mechanism
           description: >-
-            auto negotiates SCRAM where the server offers it (26.0+) and PLAIN
+            auto negotiates SCRAM where the server offers it (27+) and PLAIN
             otherwise. No pinned value works across the whole support window, so
             change this only when the host above is a remote NAS.
           schema:
@@ -85,6 +85,6 @@ questions:
               - value: auto
                 description: Negotiate (recommended)
               - value: scram
-                description: Require SCRAM — 26.0 and newer only
+                description: Require SCRAM — 27 and newer only
               - value: plain
                 description: Require PLAIN
