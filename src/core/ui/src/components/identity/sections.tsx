@@ -290,7 +290,7 @@ export function Provenance({
 							<div className="sw-detail-audit-meta">
 								{fmtDatetime(a.at, hour12)}
 								{a.trigger && ` · ${a.trigger}`}
-								{a.matched_signature !== null && ` · signature #${a.matched_signature}`}
+								{a.matched_signature !== null && ` · signature ${a.matched_signature}`}
 								{a.rows_affected > 0 && ` · ${a.rows_affected.toLocaleString()} rows`}
 							</div>
 							{a.candidates.length > 1 && (

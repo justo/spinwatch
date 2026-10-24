@@ -17,12 +17,10 @@
 
 import type { Match, MatchCandidate, MatchInput, Program, Signature, StringMatch } from './types';
 
-// An entry in the index: the signature, which program owns it, its position in
-// that program's list (recorded for the audit trail), and its specificity.
+// An entry in the index: the signature, which program owns it, and its specificity.
 type Entry = {
 	program: Program;
 	signature: Signature;
-	index: number;
 	specificity: number;
 	// True when this signature tests path or op. Such a match is not cacheable.
 	usesEventFields: boolean;
@@ -78,11 +76,10 @@ export function buildIndex(programs: Program[]): KnowledgeIndex {
 
 	for (const program of programs) {
 		byId.set(program.id, program);
-		program.signatures.forEach((signature, index) => {
+		program.signatures.forEach(signature => {
 			const entry: Entry = {
 				program,
 				signature,
-				index,
 				specificity: specificityOf(signature),
 				usesEventFields: signature.path !== undefined || signature.op !== undefined,
 			};
@@ -171,8 +168,8 @@ function candidatesFor(index: KnowledgeIndex, input: MatchInput): Entry[] {
 // Precedence is by specificity — the signature that tested the most fields
 // wins, so `{process:'smbd', path:/\.DS_Store$/}` beats a bare `{process:'smbd'}`
 // without either program knowing the other exists. Ties break on explicit
-// `priority`, then on program id so the result never depends on registration
-// order (which matters once programs are contributed across many files).
+// `priority`, then on program id, then on signature id, so the result never
+// depends on registration order or on a signature's position in its array.
 export function matchWith(index: KnowledgeIndex, input: MatchInput): Match | null {
 	return resolve(candidatesFor(index, input), input);
 }
@@ -208,7 +205,7 @@ function resolve(candidates: Entry[], input: MatchInput): Match | null {
 
 	return {
 		programId: best.program.id,
-		signatureIndex: best.index,
+		signatureId: best.signature.id,
 		specificity: best.specificity,
 		candidates: candidateList,
 	};
@@ -219,7 +216,8 @@ function beats(a: Entry, b: Entry): boolean {
 	const ap = a.program.priority ?? 0;
 	const bp = b.program.priority ?? 0;
 	if (ap !== bp) return ap > bp;
-	return a.program.id < b.program.id;
+	if (a.program.id !== b.program.id) return a.program.id < b.program.id;
+	return a.signature.id < b.signature.id;
 }
 
 // ── Memoised matching ────────────────────────────────────────────────────────

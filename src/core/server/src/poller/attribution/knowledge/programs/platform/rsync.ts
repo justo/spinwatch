@@ -34,10 +34,11 @@ export const rsync: Program = {
 	sources: ['https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/middlewared/plugins/rsync.py'],
 	signatures: [
 		// Forked sender/receiver children of a transfer already under way.
-		{ process: 'rsync', parentProcess: 'rsync' },
+		{ id: 'forked-child', process: 'rsync', parentProcess: 'rsync' },
 		// Any rsync. No TrueNAS-specific flag survives the task's optional
 		// flag assembly, so there is nothing tighter to anchor to.
 		{
+			id: 'any',
 			process: 'rsync',
 			verifiedIn: ['TS-25.10.5', 'TS-27.0.0-RC.1'],
 			source: [

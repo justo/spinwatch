@@ -465,7 +465,7 @@ export type IdentityAuditEntry = {
 	kb_fingerprint: string;
 	old_cause: string | null;
 	new_cause: string | null;
-	matched_signature: number | null;
+	matched_signature: string | null; // signature id within new_cause's program
 	candidates: { id: string; specificity: number }[];
 	rows_affected: number;
 	trigger: string | null; // 'boot' | 'manual'
