@@ -157,7 +157,7 @@ process rather than an unidentified one.
 ### 7. Placement's canonical mountpoints — #281
 
 `/mnt/.ix-apps` and `/var/db/system` are cited from middleware source and assumed
-stable across 25.04, 25.10 and 26.0. A miss produces no fact and no log line, so
+stable across 25.04, 25.10 and 27. A miss produces no fact and no log line, so
 the app's highest-value advisory — this pool can never idle, by construction —
 simply never appears.
 
