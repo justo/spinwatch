@@ -20,8 +20,14 @@ export const webshare: Program = {
 		'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/etc_files/webshare/config.json.py',
 	],
 	signatures: [
-		{ process: 'truenas-file-ma', commandLine: /\btruenas-file-manager\b/, verifiedIn: ['TS-27.0.0-RC.1'] },
 		{
+			id: 'file-manager-argv',
+			process: 'truenas-file-ma',
+			commandLine: /\btruenas-file-manager\b/,
+			verifiedIn: ['TS-27.0.0-RC.1'],
+		},
+		{
+			id: 'cgroup-anchor',
 			cgroupPath: '/system.slice/truenas-webshare-auth.service',
 			process: ['truenas-webshar', 'truenas-file-ma'],
 			verifiedIn: ['TS-27.0.0-RC.1'],

@@ -55,6 +55,7 @@ export const smbd: Program = {
 		// Per-client child — the one doing the file IO. Prefix-matched because
 		// the address is baked into comm and truncated at 15 characters.
 		{
+			id: 'per-client-child',
 			process: /^smbd\[/,
 			verifiedIn: ['TS-25.10.5', 'TS-27.0.0-RC.1'],
 			source: [
@@ -64,6 +65,7 @@ export const smbd: Program = {
 		},
 		// Parent daemon and the two named helpers.
 		{
+			id: 'daemon',
 			process: ['smbd', 'smbd-notifyd', 'smbd-cleanupd'],
 			verifiedIn: ['TS-25.10.5', 'TS-27.0.0-RC.1'],
 			source: [
@@ -73,7 +75,7 @@ export const smbd: Program = {
 				'https://github.com/truenas/samba/blob/TS-27.0.0-RC.1/source3/smbd/server.c#L718',
 			],
 		},
-		{ process: 'smbd', containerName: /samba/i },
+		{ id: 'container', process: 'smbd', containerName: /samba/i },
 	],
 	fixtures: {
 		match: [

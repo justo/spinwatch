@@ -21,6 +21,7 @@ export const s3: Program = {
 	],
 	signatures: [
 		{
+			id: 'cgroup-anchor',
 			cgroupPath: '/system.slice/truenas_s3.service',
 			process: 's3d',
 			verifiedIn: ['TS-27.0.0-RC.1'],
@@ -28,7 +29,7 @@ export const s3: Program = {
 				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/plugins/service_/services/s3.py#L10',
 			],
 		},
-		{ process: 's3d', commandLine: /^\/usr\/bin\/s3d\b/, verifiedIn: ['TS-27.0.0-RC.1'] },
+		{ id: 'binary-argv', process: 's3d', commandLine: /^\/usr\/bin\/s3d\b/, verifiedIn: ['TS-27.0.0-RC.1'] },
 	],
 	fixtures: {
 		match: [

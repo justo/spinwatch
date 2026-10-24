@@ -37,6 +37,7 @@ export const nfsd: Program = {
 	],
 	signatures: [
 		{
+			id: 'kernel-thread',
 			process: 'nfsd',
 			verifiedIn: ['TS-25.10.5', 'TS-27.0.0-RC.1'],
 			source: [
