@@ -142,6 +142,8 @@ func main() {
 
 	registry := schedules.NewCollector(runner.MountTable, middleware.ScheduledTasks, log)
 
+	atime := zfs.NewAtimeCollector(runner.MountTable, poolNames, log)
+
 	jobStore := jobs.NewStore()
 	if err := middleware.WatchJobs(ctx, jobs.MethodNames(), jobStore.Apply, jobStore.MarkFed); err != nil {
 		log.Warn("middleware job feed not started", "err", err)
@@ -204,6 +206,7 @@ func main() {
 	srv.SetSchedules(registry.Registry)
 	srv.SetJobs(jobStore.Since)
 	srv.SetZFSSnapshots(snapshotStore.Query)
+	srv.SetZFSAtime(atime.Datasets)
 	srv.SetPlatform(middleware.Status, middleware.SetCredential, middleware.Validate)
 
 	// Never block on discovery before listening: a key installed from core's UI

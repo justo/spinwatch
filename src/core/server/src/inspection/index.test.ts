@@ -51,8 +51,41 @@ describe('buildSleepInspection', () => {
 			'knowledge',
 			'atime',
 		]);
-		expect(find(tank.checks, 'atime')).toMatchObject({ status: 'not_built', verdict: 'none' });
+		expect(find(tank.checks, 'atime')).toMatchObject({ status: 'shipped', verdict: 'unknown' });
 		expect(tank.disks.map(d => d.checks.length)).toEqual([7, 7]);
+	});
+
+	test('the atime check flags only behind read evidence, as the rule does', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank');
+		const facts = [
+			{ dataset: 'tank', atime: 'off', atime_source: 'local', relatime: 'on', relatime_source: 'default' },
+			{
+				dataset: 'tank/media',
+				atime: 'on',
+				atime_source: 'inherited',
+				atime_inherited_from: 'tank/share',
+				relatime: 'off',
+				relatime_source: 'local',
+			},
+		];
+		db.prepare("INSERT INTO config (key, value) VALUES ('dataset_atime', ?)").run(JSON.stringify(facts));
+		const atime = () => find(buildSleepInspection(db, NOW).pools[0]!.checks, 'atime');
+		expect(atime().verdict).toBe('info');
+
+		const wake = db.prepare("INSERT INTO wake_events (woken_at, pool) VALUES (?, 'tank')").run(NOW - H).lastInsertRowid;
+		db.prepare(
+			`INSERT INTO wake_attributions (wake_event_id, process_name, pool, write_count, read_count, first_event_at,
+                                      last_event_at, source, dataset, is_primary)
+       VALUES (?, 'plex', 'tank', 0, 12, ?, ?, 'file', 'tank/media', 1)`,
+		).run(wake, NOW - H - 5, NOW - H - 1);
+		expect(atime()).toMatchObject({ verdict: 'flag' });
+		expect(atime().facts).toEqual([
+			{
+				label: 'tank/media',
+				value: 'on, inherited from tank/share · relatime off · 1 read-driven wake · 0 read-heavy sessions',
+			},
+		]);
 	});
 
 	test('the peer check flags the member its pool-mate out-slept, as the rule does', () => {

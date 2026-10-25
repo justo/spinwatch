@@ -11,6 +11,7 @@ import { loadScheduledTasks, type StoredTask } from '../db/queries/scheduledTask
 import { monitoredPools } from '../poller/alerts/monitoredPools';
 import type { AlertContext } from '../poller/alerts/types';
 import { unsupportedDiskIds } from '../poller/alerts/unsupported';
+import { type AtimeObservations, observeAtime } from '../poller/alerts/rules/datasetAtime';
 import {
 	MIN_SLEEPS_BEFORE_BOOT,
 	observeStandbyLoss,
@@ -80,6 +81,7 @@ type Ctx = {
 	standby: { covered: boolean; reasons: Map<number, StandbyLossReason> };
 	peers: Map<number, PeerObservation>;
 	busy: BusyObservation[];
+	atime: AtimeObservations;
 	systemDataset: Set<string>;
 	tasks: StoredTask[];
 	covered24h: number;
@@ -118,6 +120,7 @@ export function buildSleepInspection(db: Database, now = Math.floor(Date.now() /
 		standby: { covered: standby.covered, reasons: new Map(standby.members.map(m => [m.diskId, m.reason])) },
 		peers: new Map(observePeers(actx, true).map(o => [o.diskId, o])),
 		busy: busy.identities,
+		atime: observeAtime(actx, true),
 		systemDataset: busy.systemDataset,
 		tasks: loadScheduledTasks(db, now).filter(t => t.retiredAt === null),
 		covered24h: coveredSeconds(db, now - DAY, now),
@@ -238,15 +241,62 @@ function poolChecks(ctx: Ctx, pool: string, members: Member[], data: PoolData): 
 		unexplainedWakes(data),
 		poolInitiator(ctx, pool),
 		poolKnowledge(data),
-		check({
-			id: 'atime',
-			input: 'atime, snapshot tasks',
-			issues: [77],
-			status: 'not_built',
-			verdict: 'none',
-			summary: 'atime is not read yet. Snapshot tasks are covered by the configured-task row above.',
-		}),
+		poolAtime(ctx, pool),
 	];
+}
+
+function poolAtime(ctx: Ctx, pool: string): InspectionCheck {
+	const datasets = ctx.atime.datasets.filter(d => d.pool === pool);
+	const on = datasets.filter(d => d.atime === 'on');
+	const facts = on.map(d => ({
+		label: d.dataset,
+		value: [
+			d.atime_source === 'inherited' && d.atime_inherited_from
+				? `on, inherited from ${d.atime_inherited_from}`
+				: `on, ${d.atime_source}`,
+			`relatime ${d.relatime}`,
+			`${d.readWakes} read-driven wake${d.readWakes === 1 ? '' : 's'}`,
+			`${d.readSessions} read-heavy session${d.readSessions === 1 ? '' : 's'}`,
+		].join(' · '),
+	}));
+	const base = { id: 'atime', input: 'atime', issues: [77], status: 'shipped' as const };
+	const raised = on.filter(d => d.raises);
+	let c: InspectionCheck;
+	if (!ctx.recording) c = check({ ...base, verdict: 'unknown', summary: PAUSED, facts });
+	else if (!ctx.atime.reported)
+		c = check({ ...base, verdict: 'unknown', summary: 'The probe has not reported atime.', facts });
+	else if (on.length > 0 && on.every(d => d.standsAside))
+		c = check({
+			...base,
+			verdict: 'info',
+			summary: 'This pool hosts the system dataset, so the atime check stands aside until that moves (#225).',
+			facts,
+		});
+	else if (raised.length > 0)
+		c = check({
+			...base,
+			verdict: 'flag',
+			summary: `atime is on for ${raised.map(d => d.dataset).join(', ')}, and reads there woke the pool or kept it busy in the last ${hours(WAKE_WINDOW)}.`,
+			facts,
+		});
+	else if (on.length > 0)
+		c = check({
+			...base,
+			verdict: 'info',
+			summary: `atime is on for ${on.length === 1 ? on[0]!.dataset : `${on.length} datasets`}, but no read-driven wake or read-heavy session in the last ${hours(WAKE_WINDOW)}, so there is nothing to advise.`,
+			facts,
+		});
+	else
+		c = check({
+			...base,
+			verdict: datasets.length > 0 ? 'ok' : 'none',
+			summary:
+				datasets.length > 0
+					? `atime is off on all ${datasets.length} mounted dataset${datasets.length === 1 ? '' : 's'}.`
+					: 'No mounted dataset on this pool was reported.',
+			facts,
+		});
+	return withAlerts(c, ctx, ['dataset_atime'], pool);
 }
 
 function poolSleepShare(ctx: Ctx, pool: string): InspectionCheck {

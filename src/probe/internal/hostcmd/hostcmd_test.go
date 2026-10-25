@@ -195,6 +195,15 @@ func TestArgvContract(t *testing.T) {
 			want: []string{"nsenter", "--target", "1", "--mount", "--", "zpool", "events", "-f", "-v"},
 		},
 		{
+			name: "zfs get atime (host)",
+			cmd:  zfsGetAtimeCmd(context.Background(), []string{"tank", "pool2"}),
+			want: []string{
+				"nsenter", "--target", "1", "--mount", "--",
+				"zfs", "get", "-H", "-p", "-r", "-t", "filesystem",
+				"-o", "name,property,value,source", "atime,relatime", "tank", "pool2",
+			},
+		},
+		{
 			name: "journalctl window (host)",
 			cmd:  journalctlCmd(context.Background(), since, until),
 			want: []string{

@@ -191,6 +191,17 @@ Query snapshot creations and destructions around a wake (#338), read by the zeve
 
 `op` values: `create`, `destroy`.
 
+### `GET /zfs/atime`
+
+`atime` and `relatime` for every mounted dataset on a monitored pool, with where each value comes from (#77). Read with the host's `zfs get -H -p -r -t filesystem -o name,property,value,source atime,relatime <pools…>` and cached for ten minutes. `*_source` is `local`, `default`, `inherited`, `received`, `temporary` or `none`; an inherited value names its dataset in `*_inherited_from`. `404` when the probe has no collector, `503` before the first successful read — never an empty list in either case.
+
+```json
+{ "datasets": [
+  { "dataset": "tank/media", "atime": "on", "atime_source": "inherited", "atime_inherited_from": "tank",
+    "relatime": "off", "relatime_source": "local" }
+] }
+```
+
 ### `GET /journal/query`
 
 Query host-daemon activity from the systemd journal around a wake — `middlewared`, `cron`, `zettarepl`, `zed`, `smbd`, `zfs`/`zpool` — a wake source with no userspace file op. The probe's own PID is excluded. Queried on demand (not buffered); an unavailable journal degrades to an empty result. The probe reads the host journal by running the host's `journalctl` via `nsenter` into PID 1's mount namespace (the image itself has no systemd).

@@ -1,5 +1,6 @@
 import type { PoolAccess } from '@spinwatch/shared';
 import { getDaemonStatus } from '../db/queries/daemon';
+import { upsertConfig } from '../db/queries/config';
 import { describe, test, expect } from 'bun:test';
 import { openMemoryDb, registerDisk, insertState } from '../db';
 import { EventStream } from '../stream';
@@ -718,6 +719,74 @@ describe('poller dataset attachments', () => {
 		);
 
 		expect(rows(db)[0]!.retired_at).toBeNull();
+	});
+});
+
+describe('poller dataset atime (#77)', () => {
+	function probeWithAtime(datasetAtime: () => Promise<unknown>): ProbeClient {
+		return {
+			describe: () => 'fake',
+			drives: async () => [{ device: '/dev/sda', pool: 'pool2', model: 'WD', state: 'ACTIVE', serial: 'S1' }],
+			health: async () => {},
+			info: async () => ({ watch_paths: [], monitored_devices: [], mount_table: {} }),
+			pools: async () => [],
+			datasetAtime,
+			eventsQuery: async () => [],
+			zfsActivity: async () => [],
+			zfsTxgs: async () => [],
+			journalEntries: async () => [],
+			sleep: async () => {},
+		} as unknown as ProbeClient;
+	}
+
+	async function runOneTick(db: ReturnType<typeof openMemoryDb>, probe: ProbeClient): Promise<void> {
+		const handle = startPoller({ db, stream: new EventStream(), probe, log: silent, intervalOverrideSeconds: 0.01 });
+		await handle.started;
+		await Bun.sleep(60);
+		await handle.stop();
+	}
+
+	const stored = (db: ReturnType<typeof openMemoryDb>) =>
+		(db.prepare("SELECT value FROM config WHERE key = 'dataset_atime'").get() as { value: string } | null)?.value;
+	const fact = {
+		dataset: 'pool2/media',
+		atime: 'on',
+		atime_source: 'local',
+		relatime: 'off',
+		relatime_source: 'local',
+	};
+
+	test('stamps what the probe read', async () => {
+		const db = openMemoryDb();
+		await runOneTick(
+			db,
+			probeWithAtime(async () => ({ datasets: [fact] })),
+		);
+		expect(JSON.parse(stored(db)!)).toEqual([fact]);
+	});
+
+	test('a probe with no such route deletes the stale key', async () => {
+		const db = openMemoryDb();
+		upsertConfig(db, { dataset_atime: JSON.stringify([fact]) });
+		await runOneTick(
+			db,
+			probeWithAtime(async () => {
+				throw new ProbeHttpError('probe /zfs/atime: status 404', 404);
+			}),
+		);
+		expect(stored(db)).toBeUndefined();
+	});
+
+	test('a probe that could not read this tick keeps the last answer', async () => {
+		const db = openMemoryDb();
+		upsertConfig(db, { dataset_atime: JSON.stringify([fact]) });
+		await runOneTick(
+			db,
+			probeWithAtime(async () => {
+				throw new ProbeHttpError('probe /zfs/atime: status 503', 503);
+			}),
+		);
+		expect(JSON.parse(stored(db)!)).toEqual([fact]);
 	});
 });
 

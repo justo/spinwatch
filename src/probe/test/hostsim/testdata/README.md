@@ -24,6 +24,7 @@ it is visibly a guess, and the code carries an `UNVALIDATED(#N)` marker.
 | `smartctl/` | `smartctl --json --nocheck=standby --info` (bundled 7.5) | the VM rig, 25.10.7 and 27.0.0-RC.1 (#356) |
 | `journalctl/` | `journalctl --output json`, a SMART-test cron run | the VM rig, 2026-10-19 (#228) |
 | `smbstatus/` | `smbstatus -j` | the VM rigs, 2026-10-22, 25.10.7 and 27.0.0-RC.1 (#239) |
+| `zfs/` | `zfs get -H -p -r -t filesystem -o name,property,value,source atime,relatime` | the VM rigs, 2026-10-25, 25.10.7 and 27.0.0-RC.1 (#77) |
 
 Everything marked "the VM rig" was captured on 2026-09-20 from a TrueNAS SCALE
 25.10.7 guest; each directory's own README says exactly what produced it.

@@ -8,7 +8,7 @@
 // it names which. Re-running recreates the target file from scratch, and it
 // refuses to touch the production default path.
 import { existsSync, rmSync } from 'node:fs';
-import { openDb, registerDisk, insertState, insertWake, raiseAlert, flushIoSessions } from '../src/db/index';
+import { openDb, registerDisk, insertState, insertWake, raiseAlert, flushIoSessions, getConfig } from '../src/db/index';
 import { insertWakeSmbSample } from '../src/db/queries/smbSessions';
 import type { IoSession } from '../src/db/index';
 import type { IdentityFields } from '../src/db/identities';
@@ -20,6 +20,7 @@ import { readJobs, upsertJobs } from '../src/db/queries/middlewareJobs';
 import { SMART_TEST_PROCESS } from '../src/schedules/smartTest';
 import { setKbState, KB_SIGNATURE_FINGERPRINT, KB_CONTENT_FINGERPRINT } from '../src/db/queries/kbState';
 import { runAlertRules } from '../src/poller/alerts/engine';
+import { datasetAtimeRule } from '../src/poller/alerts/rules/datasetAtime';
 import { upsertIdentity } from '../src/db/identities';
 import {
 	signatureFingerprint,
@@ -714,6 +715,29 @@ upsertJobs(
 		],
 	}),
 );
+
+// atime (#77): tank/shared has it on, and the smbd wake there was all reads.
+// Raised with fresh contact, since the backdate below pauses every recording rule.
+db.prepare(
+	"UPDATE wake_attributions SET read_count = 48, write_count = 0 WHERE process_name = 'smbd' AND dataset = 'tank/shared'",
+).run();
+upsertConfig(db, {
+	dataset_atime: JSON.stringify([
+		{ dataset: 'tank', atime: 'off', atime_source: 'local', relatime: 'on', relatime_source: 'default' },
+		{
+			dataset: 'tank/nextcloud',
+			atime: 'off',
+			atime_source: 'inherited',
+			atime_inherited_from: 'tank',
+			relatime: 'on',
+			relatime_source: 'default',
+		},
+		{ dataset: 'tank/shared', atime: 'on', atime_source: 'local', relatime: 'off', relatime_source: 'local' },
+	]),
+});
+for (const d of datasetAtimeRule.evaluate({ db, config: { ...getConfig(db), probe_last_contact: String(now) }, now })) {
+	raiseAlert(db, { ...d, key: `${datasetAtimeRule.id}:${d.key}`, rule: datasetAtimeRule.id });
+}
 
 // Backdate probe contact so the probe_unreachable rule trips, then run the
 // engine so the alert is raised the same way production would raise it (the
