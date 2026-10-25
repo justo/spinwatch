@@ -13,6 +13,9 @@
 import type { TxgSample } from '../../probe-client';
 import type { WakeAttribution } from '../../../db';
 
+export const TXG_ATTRIBUTION_LABEL = 'ZFS txg sync';
+export const TXG_GUIDANCE_ID = 'zfs-txg-sync';
+
 // buildTxgAttributions collapses the window's dirty txg syncs into one
 // attribution: they are the same cause (a write flush), differing only in how
 // much each wrote. A sync seen before the wake is a strong cause (high); one
@@ -38,7 +41,7 @@ export function buildTxgAttributions(samples: TxgSample[], wakeAt: Date, pool: s
 
 	return [
 		{
-			process_name: 'ZFS txg sync',
+			process_name: TXG_ATTRIBUTION_LABEL,
 			pid: null,
 			container_id: null,
 			container_name: null,

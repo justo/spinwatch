@@ -5,6 +5,7 @@ import { EventStream } from '../../stream';
 import { apiRoutes } from './index';
 import { recordMaintenance } from '../../poller/maintenance';
 import { zfsAttributionLabel } from '../../poller/attribution/causes/zfs';
+import type { GuidanceView as Guidance } from '../../poller/attribution/knowledge/registry';
 
 const T = 1_700_000_000;
 
@@ -102,6 +103,34 @@ describe('GET /causes/:source/:name', () => {
 	test('rejects a source that is not a non-file cause', async () => {
 		const a = app();
 		expect((await get(a, '/causes/file/middlewared')).status).toBe(400);
+	});
+
+	test('carries the guidance a static id names, in the shape an identity carries its program (#182)', async () => {
+		const a = app();
+		attribution(a.db, { source: 'txg', name: 'ZFS txg sync', at: T });
+		attribution(a.db, { source: 'journal', name: 'zed', at: T });
+
+		const txg = (await (await get(a, '/causes/txg/ZFS%20txg%20sync')).json()) as { guidance: Guidance | null };
+		expect(txg.guidance?.id).toBe('zfs-txg-sync');
+		expect(Object.keys(txg.guidance!).sort()).toEqual(
+			['advice', 'category', 'docs_url', 'expected', 'id', 'label', 'sources'].sort(),
+		);
+
+		const zed = (await (await get(a, '/causes/journal/zed')).json()) as { guidance: Guidance | null };
+		expect(zed.guidance).toBeNull();
+	});
+
+	test('guidance is served by cause key without a recorded instance', async () => {
+		const a = app();
+		const scrub = (await (await get(a, '/knowledge/guidance/zfs/ZFS%20scrub')).json()) as {
+			guidance: Guidance | null;
+		};
+		expect(scrub.guidance?.id).toBe('zfs-scrub');
+		expect(scrub.guidance?.expected).toBe(true);
+		expect(scrub.guidance?.sources.length).toBeGreaterThan(0);
+
+		const none = (await (await get(a, '/knowledge/guidance/journal/zed')).json()) as { guidance: Guidance | null };
+		expect(none.guidance).toBeNull();
 	});
 
 	test('a ZFS label with wakes but no watched spans falls back to its attributions', async () => {

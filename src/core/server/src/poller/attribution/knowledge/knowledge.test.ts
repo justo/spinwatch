@@ -12,10 +12,20 @@ import {
 	contentFingerprint,
 	programGroups,
 	groupOf,
+	guidance,
+	guidanceOnly,
+	guidanceById,
 	_internal,
 } from './registry';
 import { matchWith } from './match';
-import { toMatchInput, sourceCitesPinnedRef, SIGNATURE_MATCH_KEYS, type Program, type Signature } from './types';
+import {
+	toMatchInput,
+	sourceCitesPinnedRef,
+	SIGNATURE_MATCH_KEYS,
+	type Guidance,
+	type Program,
+	type Signature,
+} from './types';
 
 // The unanchored tier is scanned linearly for every event, so it is the one
 // thing that would turn a 500-program KB into a 500-rule scan. Keep it tiny.
@@ -229,7 +239,10 @@ describe('source citations', () => {
 	});
 
 	test('every citation in the registry pins its ref', () => {
-		const urls = programs.flatMap(p => [...(p.sources ?? []), ...p.signatures.flatMap(s => s.source ?? [])]);
+		const urls = [
+			...programs.flatMap(p => [...(p.sources ?? []), ...p.signatures.flatMap(s => s.source ?? [])]),
+			...guidanceOnly.flatMap(g => g.sources ?? []),
+		];
 		// Guard against the assertion passing vacuously if citations get dropped.
 		expect(urls.length).toBeGreaterThan(0);
 		for (const url of urls) {
@@ -245,6 +258,42 @@ describe('source citations', () => {
 		}
 	});
 });
+
+describe('guidance-only entries (#182)', () => {
+	test('share one id namespace with programs', () => {
+		const ids = guidance.map(g => g.id);
+		expect(new Set(ids).size).toBe(ids.length);
+		expect(guidance.length).toBe(programs.length + guidanceOnly.length);
+	});
+
+	test('are resolvable by id but never matchable', () => {
+		for (const g of guidanceOnly) {
+			expect(guidanceById(g.id)).toBe(g);
+			expect(knowledgeIndex.byId.has(g.id)).toBe(false);
+		}
+	});
+
+	test('do not feed the signature fingerprint, so adding one triggers no re-match', () => {
+		expect(signatureFingerprint).toBe(_internal.computeSignatureFingerprint(programs));
+		const extra: Guidance = { id: 'new-cause', label: 'New', category: 'system', expected: true, advice: 'a' };
+		const withExtra = [...guidance, extra];
+		expect(_internal.computeContentFingerprint(withExtra)).not.toBe(contentFingerprint);
+		expect(_internal.computeSignatureFingerprint(withExtra.filter(isProgram))).toBe(signatureFingerprint);
+	});
+
+	test('are covered by the content fingerprint', () => {
+		expect(contentFingerprint).toBe(_internal.computeContentFingerprint(guidance));
+		expect(contentFingerprint).not.toBe(_internal.computeContentFingerprint(programs));
+	});
+
+	test('each cite a pinned source', () => {
+		for (const g of guidanceOnly) expect(g.sources?.length ?? 0).toBeGreaterThan(0);
+	});
+});
+
+function isProgram(g: Guidance): g is Program {
+	return 'signatures' in g;
+}
 
 describe('program taxonomy', () => {
 	test('every program belongs to exactly one group', () => {

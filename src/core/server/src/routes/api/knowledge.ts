@@ -1,7 +1,14 @@
 import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
 import { getKbDigest, dismissKbDigest } from '../../db/queries/knowledge';
-import { programs, programById, signatureFingerprint } from '../../poller/attribution/knowledge/registry';
+import {
+	guidanceById,
+	guidanceView,
+	programs,
+	programById,
+	signatureFingerprint,
+} from '../../poller/attribution/knowledge/registry';
+import { causeGuidanceId } from '../../poller/attribution/causes/guidance';
 import { rematchIdentities } from '../../poller/attribution/knowledge/backfill';
 
 // Knowledge-base endpoints (#78).
@@ -17,28 +24,22 @@ export function knowledgeRoutes(db: Database) {
 	app.get('/knowledge/programs', c =>
 		c.json({
 			fingerprint: signatureFingerprint,
-			programs: programs.map(p => ({
-				id: p.id,
-				label: p.label,
-				category: p.category,
-				expected: p.expected,
-				advice: p.advice,
-				docs_url: p.docsUrl ?? null,
-			})),
+			programs: programs.map(guidanceView),
 		}),
 	);
 
 	app.get('/knowledge/programs/:id', c => {
 		const program = programById(c.req.param('id'));
 		if (!program) return c.json({ error: 'unknown program' }, 404);
-		return c.json({
-			id: program.id,
-			label: program.label,
-			category: program.category,
-			expected: program.expected,
-			advice: program.advice,
-			docs_url: program.docsUrl ?? null,
-		});
+		return c.json(guidanceView(program));
+	});
+
+	// A non-file cause's guidance (#182), keyed as its wake attributions are. Null
+	// rather than 404 for a cause with none, such as a journal daemon.
+	app.get('/knowledge/guidance/:source/:name', c => {
+		const id = causeGuidanceId(c.req.param('source'), c.req.param('name'));
+		const g = id ? guidanceById(id) : undefined;
+		return c.json({ guidance: g ? guidanceView(g) : null });
 	});
 
 	// What changed since the user last looked. Renders nothing when `empty`.

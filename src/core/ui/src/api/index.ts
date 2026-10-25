@@ -16,6 +16,7 @@ import type {
 	IdentityDetail,
 	IdentityInstance,
 	KbDigest,
+	KbGuidance,
 	KbProgram,
 	LogsPage,
 	Membership,
@@ -167,6 +168,8 @@ export const api = {
 	getIdentity: (id: number) => request<IdentityDetail>(`/api/identities/${id}`),
 	getCause: (source: CauseSource, name: string) =>
 		request<CauseDetail>(`/api/causes/${source}/${encodeURIComponent(name)}`),
+	getCauseGuidance: (source: CauseSource, name: string) =>
+		request<{ guidance: KbGuidance | null }>(`/api/knowledge/guidance/${source}/${encodeURIComponent(name)}`),
 	getIdentityInstances: (id: number, limit?: number) =>
 		request<IdentityInstance[]>(`/api/identities/${id}/instances${limit ? `?limit=${limit}` : ''}`),
 	getStats: () => request<Stats>('/api/stats'),

@@ -24,8 +24,8 @@ import { upsertIdentity } from '../src/db/identities';
 import {
 	signatureFingerprint,
 	contentFingerprint,
-	programs,
-	programContentHash,
+	guidance,
+	guidanceContentHash,
 } from '../src/poller/attribution/knowledge/registry';
 
 const PROD_PATH = '/data/spinwatch.db';
@@ -480,11 +480,11 @@ kbAudit.run(
 const kbContent = db.prepare(
 	'INSERT OR REPLACE INTO kb_program_content (program_id, content_hash, created_at, updated_at) VALUES (?, ?, ?, ?)',
 );
-for (const p of programs) {
+for (const p of guidance) {
 	// A stale hash on one program leaves the real boot-time content sync to
 	// detect the rewording itself, rather than faking the result.
 	const reworded = p.id === 'samba-smbd';
-	kbContent.run(p.id, reworded ? 'demo-stale-hash' : programContentHash(p), now - 40 * H, now - 40 * H);
+	kbContent.run(p.id, reworded ? 'demo-stale-hash' : guidanceContentHash(p), now - 40 * H, now - 40 * H);
 }
 
 // Present as an install already running this build, so the boot re-match is the

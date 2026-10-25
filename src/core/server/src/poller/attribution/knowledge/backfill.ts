@@ -20,7 +20,7 @@
 import type { Database } from 'bun:sqlite';
 import type { IdentityRow } from '../../../db/identities';
 import { getKbState, setKbState, KB_SIGNATURE_FINGERPRINT, KB_CONTENT_FINGERPRINT } from '../../../db/queries/kbState';
-import { knowledgeIndex, signatureFingerprint, contentFingerprint, programs, programContentHash } from './registry';
+import { knowledgeIndex, signatureFingerprint, contentFingerprint, guidance, guidanceContentHash } from './registry';
 import { Matcher } from './match';
 import type { Match } from './types';
 
@@ -179,8 +179,9 @@ export function contentChanged(db: Database): boolean {
 	return getKbState(db, KB_CONTENT_FINGERPRINT) !== contentFingerprint;
 }
 
-// syncProgramContent records each program's prose hash, stamping updated_at only
-// when the text actually moved. A program seen for the first time is created,
+// syncProgramContent records each guidance entry's prose hash (guidance-only
+// ones too, #182), stamping updated_at only when the text actually moved. An
+// entry seen for the first time is created,
 // not "updated" — a brand-new program is news about recognition, not about
 // revised guidance, and the digest counts those separately.
 //
@@ -194,8 +195,8 @@ export function syncProgramContent(db: Database, now: number): string[] {
 
 	const changed: string[] = [];
 	db.transaction(() => {
-		for (const p of programs) {
-			const hash = programContentHash(p);
+		for (const p of guidance) {
+			const hash = guidanceContentHash(p);
 			const existing = select.get(p.id) as { content_hash: string } | undefined;
 			if (!existing) {
 				insert.run(p.id, hash, now, now);

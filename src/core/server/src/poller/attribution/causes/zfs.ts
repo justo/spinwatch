@@ -11,25 +11,20 @@
 import type { ZfsActivity } from '../../probe-client';
 import type { WakeAttribution } from '../../../db';
 
-const KIND_LABEL: Record<string, string> = {
-	scrub: 'ZFS scrub',
-	resilver: 'ZFS resilver',
-	trim: 'ZFS trim',
+// A lookup, not a match (#182): the probe already said which operation ran.
+export const ZFS_KIND_GUIDANCE: Readonly<Record<string, string>> = {
+	scrub: 'zfs-scrub',
+	resilver: 'zfs-resilver',
+	rebuild: 'zfs-rebuild',
+	trim: 'zfs-trim',
+	initialize: 'zfs-initialize',
+	expand: 'zfs-expand',
 };
 
-// The probe passes zpool's own vocabulary through and gained three more kinds in
-// #210 (rebuild, initialize, expand). A missing entry used to mean an attribution
-// written with process_name: undefined, so the label falls back to the kind
-// itself — a wake explained by its raw name beats one explained by nothing.
-//
-// Exported because `maintenance_spans` has to find these rows back by name: a
-// span knows its kind, an attribution knows only the label written here, and the
-// join between them is what lets a resilver that spun the pool up highlight the
-// same way a process that did would (#210). Every entry above is `ZFS ${kind}`
-// and the fallback keeps that shape, so the reverse mapping is a prefix — pinned
-// by a test rather than left as a coincidence.
+// Persisted, and joined on by `maintenance_spans` (#210), so it is never derived
+// from a guidance label, which is prose and may be reworded.
 export function zfsAttributionLabel(kind: string): string {
-	return KIND_LABEL[kind] ?? `ZFS ${kind}`;
+	return `ZFS ${kind}`;
 }
 
 // buildZfsAttributions collapses activity samples by kind into one attribution
