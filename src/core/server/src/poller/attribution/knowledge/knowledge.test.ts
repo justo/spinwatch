@@ -244,6 +244,17 @@ describe('source citations', () => {
 			}
 		}
 	});
+
+	// No inferred entries (#175): a program is read from source or observed on a rig.
+	test('every program cites a source or names a release it was verified at', () => {
+		for (const p of programs) {
+			const evidence = [
+				...(p.sources ?? []),
+				...p.signatures.flatMap(s => [...(s.source ?? []), ...(s.verifiedIn ?? [])]),
+			];
+			expect({ program: p.id, evidence: evidence.length > 0 }).toEqual({ program: p.id, evidence: true });
+		}
+	});
 });
 
 describe('program taxonomy', () => {

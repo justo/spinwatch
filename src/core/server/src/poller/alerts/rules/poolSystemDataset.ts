@@ -10,7 +10,7 @@ import { probeIsRecording } from './probeUnreachable';
 // is why this is its own rule at its own severity rather than a row in
 // pool_appdata alongside the app-data findings.
 //
-// Severity tracks provenance (#175): `systemdataset.config` is TrueNAS stating
+// Severity tracks provenance (#225): `systemdataset.config` is TrueNAS stating
 // where it put the dataset, and gets critical. A mount-table match is the same
 // finding inferred, from a probe with no credential or one that could not reach
 // middlewared, and stays at the warn it has always had.
