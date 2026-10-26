@@ -39,7 +39,7 @@ const (
 // an inferred fact can only be as current as the mount table, while a
 // configuration read answers even when dataset discovery never landed, and is
 // the only one that can say whether the pool was chosen deliberately. Graded
-// by #175.
+// by #225.
 type Source string
 
 const (

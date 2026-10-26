@@ -245,15 +245,17 @@ describe('source citations', () => {
 		}
 	});
 
-	// No inferred entries (#175): a program is read from source or observed on a rig.
+	// Source and rig observation both carry full confidence; nothing is written from convention (#175).
 	test('every program cites a source or names a release it was verified at', () => {
-		for (const p of programs) {
-			const evidence = [
-				...(p.sources ?? []),
-				...p.signatures.flatMap(s => [...(s.source ?? []), ...(s.verifiedIn ?? [])]),
-			];
-			expect({ program: p.id, evidence: evidence.length > 0 }).toEqual({ program: p.id, evidence: true });
-		}
+		const unevidenced = programs
+			.filter(p => !p.sources?.length && !p.signatures.some(s => s.source?.length || s.verifiedIn?.length))
+			.map(p => p.id);
+		expect(unevidenced).toEqual([]);
+	});
+
+	test('every verifiedIn entry is a TS- release tag', () => {
+		const tags = programs.flatMap(p => p.signatures.flatMap(s => s.verifiedIn ?? []));
+		expect(tags.filter(t => !/^TS-\d[\w.-]*$/.test(t))).toEqual([]);
 	});
 });
 
