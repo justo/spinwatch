@@ -59,7 +59,7 @@ function lines(digest: KbDigest) {
 		out.push(
 			<Line key="guidance" tone="good">
 				<strong>{count(digest.guidanceUpdated.programs)}</strong>{' '}
-				{plural(digest.guidanceUpdated.programs, 'program', 'programs')}{' '}
+				{plural(digest.guidanceUpdated.programs, 'known cause', 'known causes')}{' '}
 				{digest.guidanceUpdated.programs === 1 ? 'has' : 'have'} updated guidance
 				{covers ? (
 					<>

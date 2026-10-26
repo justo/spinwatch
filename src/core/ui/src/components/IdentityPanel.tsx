@@ -112,10 +112,10 @@ function Body({ detail, hour12, session }: { detail: IdentityDetail; hour12: boo
 	);
 }
 
-// The maintenance variant (#210). No Recognition section — nothing to recognise,
-// though guidance by static id (#182) — and no Provenance, since a span is never re-attributed. What is
-// left is what a reader actually wants: which pool, which operation, when, and
-// for how long.
+// The maintenance variant (#210). No Recognition section — there is nothing to
+// recognise, so guidance comes by static id (#182) — and no Provenance, since a
+// span is never re-attributed. What is left is what a reader actually wants:
+// which pool, which operation, when, and for how long.
 function MaintenanceBody({ sel, hour12 }: { sel: MaintenanceSelection; hour12: boolean }) {
 	const guidance = useCauseGuidance('zfs', zfsCauseName(sel.operation));
 	const running = sel.endedAt === null;

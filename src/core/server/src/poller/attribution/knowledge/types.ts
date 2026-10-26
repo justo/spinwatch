@@ -111,7 +111,7 @@ export type Guidance = {
 	// how `asyncio_loop` becomes `middlewared`.
 	displayName?: string;
 	category: ProgramCategory;
-	// True when this touching a pool is normal and by design — used to keep
+	// True when touching a pool is normal and by design here — used to keep
 	// expected behaviour out of alarm-shaped UI.
 	expected: boolean;
 	advice: string;

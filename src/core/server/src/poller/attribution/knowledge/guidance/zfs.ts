@@ -40,7 +40,7 @@ export const zfsResilver: Guidance = {
 		'redundant until it does. It is not routine, so check the pool’s status for the device behind it. TrueNAS ' +
 		'raises resilver priority during a configurable window (18:00–09:00 every day by default), which finishes ' +
 		'it sooner at the expense of other I/O.',
-	sources: [`${MW}/resilver.py#L13-L16`, `${MW}/pool_operations.py#L43-L52`, `${ZFS}/man/man8/zpool-scrub.8#L44`],
+	sources: [`${MW}/resilver.py#L13-L16`, `${MW}/pool_operations.py#L28-L52`, `${ZFS}/man/man8/zpool-scrub.8#L44`],
 };
 
 export const zfsRebuild: Guidance = {

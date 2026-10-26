@@ -1,14 +1,8 @@
 import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
 import { getKbDigest, dismissKbDigest } from '../../db/queries/knowledge';
-import {
-	guidanceById,
-	guidanceView,
-	programs,
-	programById,
-	signatureFingerprint,
-} from '../../poller/attribution/knowledge/registry';
-import { causeGuidanceId } from '../../poller/attribution/causes/guidance';
+import { guidanceView, programs, programById, signatureFingerprint } from '../../poller/attribution/knowledge/registry';
+import { causeGuidance } from '../../poller/attribution/causes/guidance';
 import { rematchIdentities } from '../../poller/attribution/knowledge/backfill';
 
 // Knowledge-base endpoints (#78).
@@ -37,9 +31,7 @@ export function knowledgeRoutes(db: Database) {
 	// A non-file cause's guidance (#182), keyed as its wake attributions are. Null
 	// rather than 404 for a cause with none, such as a journal daemon.
 	app.get('/knowledge/guidance/:source/:name', c => {
-		const id = causeGuidanceId(c.req.param('source'), c.req.param('name'));
-		const g = id ? guidanceById(id) : undefined;
-		return c.json({ guidance: g ? guidanceView(g) : null });
+		return c.json({ guidance: causeGuidance(c.req.param('source'), c.req.param('name')) });
 	});
 
 	// What changed since the user last looked. Renders nothing when `empty`.

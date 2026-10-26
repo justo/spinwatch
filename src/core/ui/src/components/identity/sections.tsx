@@ -243,7 +243,7 @@ export function GuidanceBlock({ guidance }: { guidance: KbGuidance }) {
 				<span className="sw-detail-chip">{CATEGORY_LABEL[guidance.category] ?? guidance.category}</span>
 				{/* The field that stops "your NAS is doing its job" reading as a fault. */}
 				{guidance.expected && (
-					<span className="sw-detail-chip sw-detail-chip--expected" title="This touching a pool is by design">
+					<span className="sw-detail-chip sw-detail-chip--expected" title="Touching a pool is by design here">
 						EXPECTED
 					</span>
 				)}
