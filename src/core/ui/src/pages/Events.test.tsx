@@ -143,11 +143,12 @@ describe('Events', () => {
 		expect(lines[0]).toHaveTextContent('Scrub of tank· Sundays 00:00');
 	});
 
-	test('an smbd attribution shows the SMB clients sampled at that wake (#183)', async () => {
+	test('a wake with smbd attributions shows the SMB clients sampled at it once (#183)', async () => {
 		vi.spyOn(api, 'getEvents').mockResolvedValue([event({ id: 7, waker_process: 'smbd', identity_id: null })]);
 		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([
 			attribution({ process_name: 'smbd', raw_process_name: 'smbd[192.0.2.' }),
 			attribution({ id: 11, process_name: 'rclone', raw_process_name: 'rclone', is_primary: false }),
+			attribution({ id: 12, process_name: 'smbd[198.51.10', raw_process_name: null, is_primary: false }),
 		]);
 		const smb = vi.spyOn(api, 'getEventSmb').mockResolvedValue({
 			sampled: true,
@@ -170,6 +171,7 @@ describe('Events', () => {
 
 		await waitFor(() => expect(screen.getByTestId('smb-session')).toHaveTextContent('192.0.2.50 · alice · laptop1'));
 		expect(screen.getAllByTestId('smb-clients')).toHaveLength(1);
+		expect(smb).toHaveBeenCalledTimes(1);
 		expect(smb).toHaveBeenCalledWith(7, expect.anything());
 	});
 

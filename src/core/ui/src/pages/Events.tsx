@@ -126,7 +126,7 @@ function ScheduledLine({ m }: { m: ScheduledMatchDTO | null | undefined }) {
 	);
 }
 
-function AttrRow({ a, wake }: { a: WakeAttribution; wake: WakeEvent }) {
+function AttrRow({ a, smbWake }: { a: WakeAttribution; smbWake: WakeEvent | null }) {
 	const conf = a.confidence ?? 'unknown';
 	return (
 		<tr className="sw-attr-row" style={{ background: 'var(--ink-2)' }}>
@@ -153,7 +153,7 @@ function AttrRow({ a, wake }: { a: WakeAttribution; wake: WakeEvent }) {
 						{a.detail}
 					</div>
 				)}
-				{isSmbdAttribution(a) && <SmbClients eventId={wake.id} wokenAt={wake.woken_at} />}
+				{smbWake && <SmbClients eventId={smbWake.id} wokenAt={smbWake.woken_at} />}
 			</td>
 			<td style={{ fontSize: 12 }} data-label="Container" title={a.container_name ?? undefined}>
 				{containerIdentityLabel(containerFields(a)) ?? <span style={{ color: 'var(--color-muted)' }}>—</span>}
@@ -338,7 +338,9 @@ export default function Events() {
 														</td>
 													</tr>
 												) : (
-													attrs.map(a => <AttrRow key={a.id} a={a} wake={e} />)
+													attrs.map(a => (
+														<AttrRow key={a.id} a={a} smbWake={a.id === attrs.find(isSmbdAttribution)?.id ? e : null} />
+													))
 												))}
 										</Fragment>
 									);

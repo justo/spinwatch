@@ -2,7 +2,7 @@ import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import type { WakeSmbClients, WakeSmbSession } from '@spinwatch/shared';
 import { api } from '../api';
-import { SAMPLE_RETRY_MS, SmbClients, isSmbdAttribution } from './SmbClients';
+import { SAMPLE_RETRIES, SAMPLE_RETRY_MS, SmbClients, isSmbdAttribution } from './SmbClients';
 
 const NOW = 1_770_000_000;
 
@@ -37,6 +37,8 @@ describe('isSmbdAttribution', () => {
 		process_name,
 		raw_process_name,
 		source,
+		container_id: null,
+		container_name: null,
 	});
 
 	test('the collapsed identity and pre-collapse per-client comms', () => {
@@ -48,7 +50,11 @@ describe('isSmbdAttribution', () => {
 	test('not a lookalike or a non-file cause', () => {
 		expect(isSmbdAttribution(a('smbdiagnose'))).toBe(false);
 		expect(isSmbdAttribution(a('nfsd'))).toBe(false);
-		expect(isSmbdAttribution({ process_name: 'smbd', raw_process_name: null, source: 'journal' })).toBe(false);
+		expect(isSmbdAttribution({ ...a('smbd'), source: 'journal' })).toBe(false);
+	});
+
+	test('not a containerised smbd, whose clients the host sample cannot see', () => {
+		expect(isSmbdAttribution({ ...a('smbd'), container_id: 'abc123', container_name: 'samba-server' })).toBe(false);
 	});
 });
 
@@ -101,7 +107,7 @@ describe('SmbClients', () => {
 	});
 
 	test('an old wake with no sample is final and is not re-fetched', async () => {
-		vi.useFakeTimers({ toFake: ['setTimeout'] });
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		const get = vi.spyOn(api, 'getEventSmb').mockResolvedValue(UNSAMPLED);
 		render(<SmbClients eventId={1} wokenAt={NOW - 3600} />);
 
@@ -112,7 +118,7 @@ describe('SmbClients', () => {
 	});
 
 	test('a just-detected wake waits for its sample to attach', async () => {
-		vi.useFakeTimers({ toFake: ['setTimeout'] });
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		const get = vi
 			.spyOn(api, 'getEventSmb')
 			.mockResolvedValueOnce(UNSAMPLED)
@@ -124,6 +130,47 @@ describe('SmbClients', () => {
 		await act(async () => vi.advanceTimersByTime(SAMPLE_RETRY_MS));
 		expect(get).toHaveBeenCalledTimes(2);
 		expect(screen.getByTestId('smb-session')).toHaveTextContent('192.0.2.50 · alice · laptop1');
+	});
+
+	test('a failed retry keeps waiting rather than giving up', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		const get = vi
+			.spyOn(api, 'getEventSmb')
+			.mockResolvedValueOnce(UNSAMPLED)
+			.mockRejectedValueOnce(new Error('GET /api/events/1/smb: 502'))
+			.mockResolvedValueOnce(clients({ sessions: [session()] }));
+		render(<SmbClients eventId={1} wokenAt={NOW - 2} />);
+
+		await act(async () => {});
+		await act(async () => vi.advanceTimersByTime(SAMPLE_RETRY_MS));
+		expect(screen.getByTestId('smb-clients-status')).toHaveTextContent('not sampled yet');
+		await act(async () => vi.advanceTimersByTime(SAMPLE_RETRY_MS));
+		expect(get).toHaveBeenCalledTimes(3);
+		expect(screen.getByTestId('smb-session')).toHaveTextContent('192.0.2.50 · alice · laptop1');
+	});
+
+	test('polling stops after the retry budget even if the clocks disagree', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		const get = vi.spyOn(api, 'getEventSmb').mockResolvedValue(UNSAMPLED);
+		// A woken_at ahead of the browser clock: the age test alone would never expire.
+		render(<SmbClients eventId={1} wokenAt={NOW + 3600} />);
+
+		for (let i = 0; i <= SAMPLE_RETRIES + 2; i++) {
+			await act(async () => vi.advanceTimersByTime(SAMPLE_RETRY_MS));
+		}
+		expect(get).toHaveBeenCalledTimes(SAMPLE_RETRIES + 1);
+		expect(screen.getByTestId('smb-clients-status')).toHaveTextContent(/· not sampled$/);
+	});
+
+	test('unmounting cancels a pending retry', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		const get = vi.spyOn(api, 'getEventSmb').mockResolvedValue(UNSAMPLED);
+		const { unmount } = render(<SmbClients eventId={1} wokenAt={NOW - 2} />);
+
+		await act(async () => {});
+		unmount();
+		await act(async () => vi.advanceTimersByTime(SAMPLE_RETRY_MS * 3));
+		expect(get).toHaveBeenCalledTimes(1);
 	});
 
 	test('a request that fails says so', async () => {

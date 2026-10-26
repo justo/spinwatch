@@ -4,40 +4,60 @@ import { api, type WakeAttribution } from '../api';
 
 // The sample attaches after the wake row is stored, so a just-detected wake has none yet.
 // The probe call it waits on times out in 5s, so past this age a missing sample is final.
-export const SAMPLE_GRACE_SECONDS = 60;
+const SAMPLE_GRACE_SECONDS = 60;
 export const SAMPLE_RETRY_MS = 3_000;
+// Bounds polling by count too, since the age test reads the browser clock against the NAS's.
+export const SAMPLE_RETRIES = Math.ceil((SAMPLE_GRACE_SECONDS * 1000) / SAMPLE_RETRY_MS);
 
 const EVIDENCE_NOTE =
 	'Clients Samba held when the wake was detected. A connected client is not proof it caused the wake, ' +
 	'and one that disconnected before the sample is missing.';
 
 // Matches the collapsed `smbd` identity and per-client comms recorded before it (`smbd[192.0.2.`).
-export function isSmbdAttribution(a: Pick<WakeAttribution, 'source' | 'process_name' | 'raw_process_name'>): boolean {
-	if (a.source !== 'file') return false;
+// A containerised smbd is excluded: the probe samples the host's Samba, which knows none of its clients.
+export function isSmbdAttribution(
+	a: Pick<WakeAttribution, 'source' | 'process_name' | 'raw_process_name' | 'container_id' | 'container_name'>,
+): boolean {
+	if (a.source !== 'file' || a.container_id != null || a.container_name != null) return false;
 	return [a.process_name, a.raw_process_name].some(n => n != null && /^smbd(\[|$)/.test(n));
 }
 
-type State = { status: 'loading' } | { status: 'failed' } | { status: 'loaded'; data: WakeSmbClients };
+type State =
+	| { status: 'loading' }
+	| { status: 'failed' }
+	| { status: 'loaded'; data: WakeSmbClients; awaiting: boolean };
 
 function awaitingSample(data: WakeSmbClients, wokenAt: number): boolean {
 	return data.sampled_at === null && data.error === null && Date.now() / 1000 - wokenAt < SAMPLE_GRACE_SECONDS;
 }
 
-export function useWakeSmbClients(eventId: number, wokenAt: number): State {
+function useWakeSmbClients(eventId: number, wokenAt: number): State {
 	const [state, setState] = useState<State>({ status: 'loading' });
 	useEffect(() => {
 		const ctrl = new AbortController();
 		let timer: ReturnType<typeof setTimeout> | undefined;
+		let retries = 0;
+		let last: WakeSmbClients | null = null;
 		setState({ status: 'loading' });
+		const settle = (data: WakeSmbClients) => {
+			last = data;
+			const awaiting = awaitingSample(data, wokenAt) && retries < SAMPLE_RETRIES;
+			setState({ status: 'loaded', data, awaiting });
+			if (awaiting) {
+				retries++;
+				timer = setTimeout(load, SAMPLE_RETRY_MS);
+			}
+		};
 		const load = () =>
 			api.getEventSmb(eventId, ctrl.signal).then(
 				data => {
-					if (ctrl.signal.aborted) return;
-					setState({ status: 'loaded', data });
-					if (awaitingSample(data, wokenAt)) timer = setTimeout(load, SAMPLE_RETRY_MS);
+					if (!ctrl.signal.aborted) settle(data);
 				},
 				() => {
-					if (!ctrl.signal.aborted) setState({ status: 'failed' });
+					if (ctrl.signal.aborted) return;
+					// A failed retry keeps what already loaded and keeps waiting for the sample.
+					if (last) settle(last);
+					else setState({ status: 'failed' });
 				},
 			);
 		load();
@@ -63,7 +83,7 @@ function SessionLine({ s }: { s: WakeSmbSession }) {
 	);
 }
 
-function summary(state: State, wokenAt: number): { text: string; title?: string } | null {
+function summary(state: State): { text: string; title?: string } | null {
 	if (state.status === 'loading') return { text: 'loading…' };
 	if (state.status === 'failed') return { text: 'could not load' };
 	const { data } = state;
@@ -71,7 +91,7 @@ function summary(state: State, wokenAt: number): { text: string; title?: string 
 		return { text: 'sampling failed', title: data.error };
 	}
 	if (data.sampled_at === null) {
-		return awaitingSample(data, wokenAt)
+		return state.awaiting
 			? { text: 'not sampled yet' }
 			: { text: 'not sampled', title: 'No sample was taken for this wake.' };
 	}
@@ -81,7 +101,7 @@ function summary(state: State, wokenAt: number): { text: string; title?: string 
 
 export function SmbClients({ eventId, wokenAt }: { eventId: number; wokenAt: number }) {
 	const state = useWakeSmbClients(eventId, wokenAt);
-	const line = summary(state, wokenAt);
+	const line = summary(state);
 	return (
 		<div
 			data-testid="smb-clients"
