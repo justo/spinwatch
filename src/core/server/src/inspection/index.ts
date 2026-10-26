@@ -11,7 +11,7 @@ import { loadScheduledTasks, type StoredTask } from '../db/queries/scheduledTask
 import { monitoredPools } from '../poller/alerts/monitoredPools';
 import type { AlertContext } from '../poller/alerts/types';
 import { unsupportedDiskIds } from '../poller/alerts/unsupported';
-import { type AtimeObservations, observeAtime } from '../poller/alerts/rules/datasetAtime';
+import { type AtimeObservations, EVIDENCE_WINDOW_SECONDS, observeAtime } from '../poller/alerts/rules/datasetAtime';
 import {
 	MIN_SLEEPS_BEFORE_BOOT,
 	observeStandbyLoss,
@@ -276,14 +276,14 @@ function poolAtime(ctx: Ctx, pool: string): InspectionCheck {
 		c = check({
 			...base,
 			verdict: 'flag',
-			summary: `atime is on for ${raised.map(d => d.dataset).join(', ')}, and reads there woke the pool or kept it busy in the last ${hours(WAKE_WINDOW)}.`,
+			summary: `atime is on for ${raised.map(d => d.dataset).join(', ')}, and reads there woke the pool or kept it busy in the last ${hours(EVIDENCE_WINDOW_SECONDS)}.`,
 			facts,
 		});
 	else if (on.length > 0)
 		c = check({
 			...base,
 			verdict: 'info',
-			summary: `atime is on for ${on.length === 1 ? on[0]!.dataset : `${on.length} datasets`}, but no read-driven wake or read-heavy session in the last ${hours(WAKE_WINDOW)}, so there is nothing to advise.`,
+			summary: `atime is on for ${on.length === 1 ? on[0]!.dataset : `${on.length} datasets`}, but no read-driven wake or read-heavy session in the last ${hours(EVIDENCE_WINDOW_SECONDS)}, so there is nothing to advise.`,
 			facts,
 		});
 	else

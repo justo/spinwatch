@@ -411,7 +411,7 @@ export class ProbeClient {
 		return this.get<unknown>('/platform/schedules', undefined, signal);
 	}
 
-	// GET /zfs/atime (#77), validated by readDatasetAtime. 404 means this probe
+	// GET /zfs/atime (#77), stored raw and read back by readAtimeFacts. 404 means this probe
 	// cannot read it; 503 means it has not yet.
 	async datasetAtime(signal?: AbortSignal): Promise<unknown> {
 		return this.get<unknown>('/zfs/atime', undefined, signal);

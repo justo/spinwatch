@@ -170,3 +170,11 @@ func TestAtimeCollector_NeverReadIsNotOK(t *testing.T) {
 		t.Error("ok = true with no successful read")
 	}
 }
+
+func TestAtimeCollector_EmptyMountTableIsNotCached(t *testing.T) {
+	c, _ := newTestAtimeCollector(func([]string) (string, error) { return tankAtime, nil })
+	c.mountTableFn = func() map[string]string { return nil }
+	if got, ok := c.Datasets(); ok {
+		t.Fatalf("an empty mount table must not be served as a read, got %+v", got)
+	}
+}

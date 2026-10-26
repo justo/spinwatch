@@ -68,19 +68,20 @@ export function observeAtime(ctx: AlertContext, all = false): AtimeObservations 
 	if (!all && !recording) return { recording, reported: true, datasets: [] };
 	const monitored = monitoredPools(ctx.db);
 	const systemDataset = systemDatasetPools(ctx);
+	const reported = facts.filter(f => monitored.has(poolOf(f.dataset)));
+	// A default install has atime off everywhere: skip a 7-day io_sessions scan per pass.
+	const needsEvidence = all || reported.some(f => f.atime === 'on' && !systemDataset.has(poolOf(f.dataset)));
 	const from = ctx.now - EVIDENCE_WINDOW_SECONDS;
-	const wakes = readDrivenWakes(ctx.db, from);
-	const sessions = readDominatedSessions(ctx.db, from, ctx.now);
-	const datasets = facts
-		.filter(f => monitored.has(poolOf(f.dataset)))
-		.map(f => {
-			const pool = poolOf(f.dataset);
-			const readWakes = wakes.get(f.dataset) ?? 0;
-			const readSessions = sessions.get(f.dataset) ?? 0;
-			const standsAside = systemDataset.has(pool);
-			const raises = recording && f.atime === 'on' && !standsAside && readWakes + readSessions > 0;
-			return { ...f, pool, readWakes, readSessions, standsAside, raises };
-		});
+	const wakes = needsEvidence ? readDrivenWakes(ctx.db, from) : new Map<string, number>();
+	const sessions = needsEvidence ? readDominatedSessions(ctx.db, from, ctx.now) : new Map<string, number>();
+	const datasets = reported.map(f => {
+		const pool = poolOf(f.dataset);
+		const readWakes = wakes.get(f.dataset) ?? 0;
+		const readSessions = sessions.get(f.dataset) ?? 0;
+		const standsAside = systemDataset.has(pool);
+		const raises = recording && f.atime === 'on' && !standsAside && readWakes + readSessions > 0;
+		return { ...f, pool, readWakes, readSessions, standsAside, raises };
+	});
 	return { recording, reported: true, datasets };
 }
 

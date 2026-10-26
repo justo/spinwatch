@@ -98,6 +98,8 @@ func zfsGetAtime(pools []string) (string, error) {
 	return string(out), err
 }
 
+// UNVALIDATED(#284): the walk is assumed to be answered from ARC. If it reads a
+// parked member, the pool wakes every TTL with nothing attributed to the probe.
 const (
 	defaultAtimeTTL = 10 * time.Minute
 	atimeRetryFloor = 2 * time.Minute
@@ -162,8 +164,14 @@ func (c *AtimeCollector) collect() ([]DatasetAtime, error) {
 	if len(pools) == 0 {
 		return nil, fmt.Errorf("no monitored pools")
 	}
+	mountTable := c.mountTableFn()
+	if len(mountTable) == 0 {
+		// Discovery pending, not a pool with nothing mounted: caching this would
+		// clear every dataset_atime alert for a TTL.
+		return nil, fmt.Errorf("mount table not read yet")
+	}
 	mounted := map[string]bool{}
-	for _, dataset := range c.mountTableFn() {
+	for _, dataset := range mountTable {
 		mounted[dataset] = true
 	}
 	out, err := c.fetch(pools)
