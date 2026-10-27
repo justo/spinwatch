@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
 import { getIdentityDetail, getIdentityInstances } from '../../db/queries/identities';
-import { programById } from '../../poller/attribution/knowledge/registry';
+import { guidanceView, programById } from '../../poller/attribution/knowledge/registry';
 
 const DEFAULT_INSTANCES = 500;
 const MAX_INSTANCES = 2000;
@@ -30,17 +30,7 @@ export function identitiesRoutes(db: Database) {
 
 		return c.json({
 			identity: detail.identity,
-			program: program
-				? {
-						id: program.id,
-						label: program.label,
-						category: program.category,
-						expected: program.expected,
-						advice: program.advice,
-						docs_url: program.docsUrl ?? null,
-						sources: program.sources ?? [],
-					}
-				: null,
+			program: program ? guidanceView(program) : null,
 			// Set when the row carries a cause the registry no longer knows. The
 			// panel says so rather than silently showing an unrecognised identity,
 			// since the two states have very different causes.

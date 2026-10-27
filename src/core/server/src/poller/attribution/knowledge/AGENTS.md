@@ -108,8 +108,12 @@ One file per program in the group directory, added to that group's barrel.
 The KB only sees processes reaching `stages/enrich.ts` — those doing **file
 operations on a watched mountpoint**. Daemons waking drives below the filesystem
 (a scheduled SMART test, `zed`) arrive via `causes/journal.ts`, which does not consult
-the KB. An entry for one is a signature that can never fire. See **#180**; guidance
-for non-matched causes is **#182**.
+the KB. An entry for one is a signature that can never fire. See **#180**.
+
+**Causes the probe names outright** (ZFS maintenance, txg sync) are not programs
+either: there is nothing to recognise. Their advice is a guidance-only entry under
+`guidance/`, reached by a static id from `causes/zfs.ts` / `causes/txg.ts` (#182).
+Write those the same way — pinned `sources`, TrueNAS-aware advice — minus signatures.
 
 **Catalog apps do not belong here either** — not because they cannot match, but
 because they do not need to. Since #172 the probe reports each container's image

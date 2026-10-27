@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
 import { CAUSE_SOURCES, type CauseSource } from '@spinwatch/shared';
 import { getCauseDetail } from '../../db/queries/causes';
+import { causeGuidance } from '../../poller/attribution/causes/guidance';
 
 // Detail for a cause with no identity to key on (#210), which the identity
 // routes cannot serve.
@@ -27,7 +28,7 @@ export function causesRoutes(db: Database) {
 
 		const detail = getCauseDetail(db, source, name, limit);
 		if (!detail) return c.json({ error: 'not found' }, 404);
-		return c.json(detail);
+		return c.json({ ...detail, guidance: causeGuidance(source, name) });
 	});
 
 	return app;

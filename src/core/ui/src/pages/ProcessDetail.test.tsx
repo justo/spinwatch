@@ -302,6 +302,36 @@ describe('ProcessDetail', () => {
 		expect(screen.queryByText(/same verdict since it was first seen/)).not.toBeInTheDocument();
 	});
 
+	test('a cause carrying guidance renders it the way a recognised process does (#182)', async () => {
+		vi.spyOn(api, 'getCause').mockResolvedValue(
+			cause({
+				guidance: {
+					id: 'zfs-scrub',
+					label: 'ZFS scrub',
+					category: 'system',
+					expected: true,
+					advice: 'A scrub reads every allocated block.',
+					docs_url: null,
+					sources: ['https://github.com/truenas/zfs/blob/TS-25.10.7/man/man8/zpool-scrub.8#L44'],
+				},
+			}),
+		);
+		show('/processes/zfs:ZFS%20scrub');
+
+		await waitFor(() => expect(screen.getByText('GUIDANCE')).toBeInTheDocument());
+		expect(screen.getByText('A scrub reads every allocated block.')).toBeInTheDocument();
+		expect(screen.getByText('EXPECTED')).toBeInTheDocument();
+		expect(screen.getByText(/source/)).toHaveAttribute('href', expect.stringContaining('TS-25.10.7'));
+	});
+
+	test('a cause without guidance has no guidance card', async () => {
+		vi.spyOn(api, 'getCause').mockResolvedValue(cause({ guidance: null }));
+		show('/processes/zfs:ZFS%20scrub');
+
+		await waitFor(() => expect(screen.getByTestId('cause-stats')).toBeInTheDocument());
+		expect(screen.queryByText('GUIDANCE')).not.toBeInTheDocument();
+	});
+
 	test('an attribution-backed cause says its instances are wake windows, not runs', async () => {
 		// Nothing watches it between wakes, so "runs" would overstate this.
 		vi.spyOn(api, 'getCause').mockResolvedValue(

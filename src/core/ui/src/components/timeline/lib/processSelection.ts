@@ -1,5 +1,5 @@
 import { isCauseBar, isMaintenanceBar, isProcessBar } from '@spinwatch/shared';
-import type { TimelineBar, TimelineCauseEvent, TimelineMaintenanceEvent } from '@spinwatch/shared';
+import type { ScheduledMatch, TimelineBar, TimelineCauseEvent, TimelineMaintenanceEvent } from '@spinwatch/shared';
 
 // The maintenance span a click refers to, or null when it was not one.
 //
@@ -29,6 +29,8 @@ export interface CauseSpan {
 	/** Only for a single bar — a cluster's are many. */
 	detail: string | null;
 	confidence: TimelineCauseEvent['confidence'] | null;
+	/** Only when every bar in it started on the same scheduled task (#236). */
+	scheduled?: ScheduledMatch;
 }
 
 export function causeFromDatum(datum: unknown): CauseSpan | null {
@@ -38,6 +40,8 @@ export function causeFromDatum(datum: unknown): CauseSpan | null {
 	if (!first || causes.length !== bars.length) return null;
 	if (causes.some(c => c.source !== first.source || c.name !== first.name)) return null;
 	const single = causes.length === 1;
+	const task = first.scheduled;
+	const scheduled = task && causes.every(c => c.scheduled?.taskId === task.taskId) ? task : undefined;
 	return {
 		source: first.source,
 		name: first.name,
@@ -47,6 +51,7 @@ export function causeFromDatum(datum: unknown): CauseSpan | null {
 		endedAt: Math.max(...causes.map(c => c.endedAt ?? c.startedAt)),
 		detail: single ? first.detail : null,
 		confidence: single ? first.confidence : null,
+		scheduled,
 	};
 }
 

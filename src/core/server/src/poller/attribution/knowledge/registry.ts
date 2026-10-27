@@ -12,21 +12,27 @@
 //     change *which* program an event matches. A change here is what triggers
 //     a re-match of stored identities.
 //
-//   contentFingerprint — covers labels, categories and advice prose. Editing
-//     what we *say* about a program never changes what matches, so it must not
-//     trigger a backfill; it only drives the "updated guidance" side of the
-//     post-upgrade digest.
+//   contentFingerprint — covers labels, categories and advice prose of every
+//     Guidance entry, guidance-only ones included (#182). Editing what we *say*
+//     never changes what matches, so it must not trigger a backfill; it only
+//     drives the "updated guidance" side of the post-upgrade digest.
 
 import { createHash } from 'node:crypto';
-import { SIGNATURE_MATCH_KEYS, type Program, type Signature } from './types';
+import { SIGNATURE_MATCH_KEYS, type Guidance, type Program, type Signature } from './types';
 import { buildIndex, Matcher } from './match';
 import { allPrograms } from './programs';
+import { guidanceOnly } from './guidance';
 
 export { programGroups, groupOf, type ProgramGroup } from './programs';
+export { guidanceOnly };
 
 export const programs: Program[] = allPrograms;
 
+export const guidance: Guidance[] = [...programs, ...guidanceOnly];
+
 export const knowledgeIndex = buildIndex(programs);
+
+const guidanceIndex = new Map(guidance.map(g => [g.id, g]));
 
 // Shared memoised matcher for the live pipeline. A backfill builds its own so a
 // long batch run cannot evict the live working set.
@@ -34,6 +40,33 @@ export const matcher = new Matcher(knowledgeIndex);
 
 export function programById(id: string): Program | undefined {
 	return knowledgeIndex.byId.get(id);
+}
+
+export function guidanceById(id: string): Guidance | undefined {
+	return guidanceIndex.get(id);
+}
+
+// The one shape the API serves guidance in, whether a match or a static id found it.
+export type GuidanceView = {
+	id: string;
+	label: string;
+	category: string;
+	expected: boolean;
+	advice: string;
+	docs_url: string | null;
+	sources: string[];
+};
+
+export function guidanceView(g: Guidance): GuidanceView {
+	return {
+		id: g.id,
+		label: g.label,
+		category: g.category,
+		expected: g.expected,
+		advice: g.advice,
+		docs_url: g.docsUrl ?? null,
+		sources: g.sources ?? [],
+	};
 }
 
 // stable renders a value deterministically, including the RegExp and undefined
@@ -82,21 +115,21 @@ function computeSignatureFingerprint(list: Program[]): string {
 	);
 }
 
-// programContentHash is the per-program half of the content fingerprint. Stored
-// per program so the post-upgrade digest can say *which* programs got new
+// guidanceContentHash is the per-entry half of the content fingerprint. Stored
+// per entry so the post-upgrade digest can say *which* entries got new
 // guidance, not merely that something moved.
-export function programContentHash(p: Program): string {
+export function guidanceContentHash(g: Guidance): string {
 	return digest([
-		[p.id, p.label, p.displayName ?? '', p.category, String(p.expected), p.advice, p.docsUrl ?? ''].join('|'),
+		[g.id, g.label, g.displayName ?? '', g.category, String(g.expected), g.advice, g.docsUrl ?? ''].join('|'),
 	]);
 }
 
-function computeContentFingerprint(list: Program[]): string {
-	return digest(list.map(programContentHash));
+function computeContentFingerprint(list: Guidance[]): string {
+	return digest(list.map(guidanceContentHash));
 }
 
 export const signatureFingerprint = computeSignatureFingerprint(programs);
-export const contentFingerprint = computeContentFingerprint(programs);
+export const contentFingerprint = computeContentFingerprint(guidance);
 
 // Exported for tests, which need to fingerprint synthetic registries.
 export const _internal = { computeSignatureFingerprint, computeContentFingerprint, stable };

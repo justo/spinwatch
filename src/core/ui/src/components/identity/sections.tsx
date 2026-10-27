@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { DatasetAttachment, IdentityDetail } from '../../api';
+import type { DatasetAttachment, IdentityDetail, KbGuidance } from '../../api';
 import { fmtDatetime } from '../../hooks/useTimeFormat';
 import { fmtDur } from '../timeline/lib/format';
 import { containerIdentityLabel, systemdUnitLabel } from '@spinwatch/shared';
@@ -229,32 +229,41 @@ export function Recognition({ detail, heading = 'RECOGNITION' }: { detail: Ident
 
 	return (
 		<Section title={heading}>
+			<GuidanceBlock guidance={program} />
+		</Section>
+	);
+}
+
+// What we say about something once identified, however it was identified (#182).
+export function GuidanceBlock({ guidance }: { guidance: KbGuidance }) {
+	return (
+		<div data-testid="guidance">
 			<div className="sw-detail-chips">
-				<span className="sw-detail-label">{program.label}</span>
-				<span className="sw-detail-chip">{CATEGORY_LABEL[program.category] ?? program.category}</span>
+				<span className="sw-detail-label">{guidance.label}</span>
+				<span className="sw-detail-chip">{CATEGORY_LABEL[guidance.category] ?? guidance.category}</span>
 				{/* The field that stops "your NAS is doing its job" reading as a fault. */}
-				{program.expected && (
-					<span className="sw-detail-chip sw-detail-chip--expected" title="This program touching a pool is by design">
+				{guidance.expected && (
+					<span className="sw-detail-chip sw-detail-chip--expected" title="Touching a pool is by design here">
 						EXPECTED
 					</span>
 				)}
 			</div>
-			{program.advice && <p className="sw-detail-prose">{program.advice}</p>}
-			{(program.docs_url || program.sources.length > 0) && (
+			{guidance.advice && <p className="sw-detail-prose">{guidance.advice}</p>}
+			{(guidance.docs_url || guidance.sources.length > 0) && (
 				<div className="sw-detail-links">
-					{program.docs_url && (
-						<a href={program.docs_url} target="_blank" rel="noreferrer">
+					{guidance.docs_url && (
+						<a href={guidance.docs_url} target="_blank" rel="noreferrer">
 							documentation ↗
 						</a>
 					)}
-					{program.sources.map((s, i) => (
+					{guidance.sources.map((s, i) => (
 						<a key={s} href={s} target="_blank" rel="noreferrer">
-							source {program.sources.length > 1 ? i + 1 : ''}↗
+							source {guidance.sources.length > 1 ? i + 1 : ''}↗
 						</a>
 					))}
 				</div>
 			)}
-		</Section>
+		</div>
 	);
 }
 

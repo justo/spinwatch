@@ -138,6 +138,7 @@ function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
 				startedAt: span.startedAt,
 				endedAt: span.endedAt,
 				wokeDisk: !!span.wokeDisk,
+				scheduled: span.scheduled ?? null,
 			});
 			return;
 		}

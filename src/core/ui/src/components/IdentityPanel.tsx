@@ -9,7 +9,7 @@ import { maintenanceLabel, zfsCauseName } from '@spinwatch/shared';
 import { fmtDur } from './timeline/lib/format';
 import { Attachments, CommandLine, EMPTY, Field, Recognition, Section } from './identity/sections';
 import { causePath, processPath } from './identity/route';
-import { CAUSE_EXPLANATION } from './identity/CauseSections';
+import { CAUSE_EXPLANATION, CauseGuidance, useCauseGuidance } from './identity/CauseSections';
 
 // Identity detail panel (#171) — the surface for everything SpinWatch captures
 // about one process and everything the knowledge base knows about it.
@@ -113,10 +113,11 @@ function Body({ detail, hour12, session }: { detail: IdentityDetail; hour12: boo
 }
 
 // The maintenance variant (#210). No Recognition section — there is nothing to
-// recognise — and no Provenance, since a span is never re-attributed. What is
-// left is what a reader actually wants: which pool, which operation, when, and
-// for how long.
+// recognise, so guidance comes by static id (#182) — and no Provenance, since a
+// span is never re-attributed. What is left is what a reader actually wants:
+// which pool, which operation, when, and for how long.
 function MaintenanceBody({ sel, hour12 }: { sel: MaintenanceSelection; hour12: boolean }) {
+	const guidance = useCauseGuidance('zfs', zfsCauseName(sel.operation));
 	const running = sel.endedAt === null;
 	const end = sel.endedAt ?? Date.now();
 	return (
@@ -157,6 +158,8 @@ function MaintenanceBody({ sel, hour12 }: { sel: MaintenanceSelection; hour12: b
 				</Field>
 			</Section>
 
+			<CauseGuidance guidance={guidance} scheduled={sel.scheduled} heading="GUIDANCE" />
+
 			<Link
 				to={causePath('zfs', zfsCauseName(sel.operation))}
 				className="sw-detail-switch"
@@ -171,6 +174,7 @@ function MaintenanceBody({ sel, hour12 }: { sel: MaintenanceSelection; hour12: b
 
 // A wake cause with no process: what the bar knows, and the way to its page.
 function CauseBody({ sel, hour12 }: { sel: CauseSelection; hour12: boolean }) {
+	const guidance = useCauseGuidance(sel.source, sel.name);
 	return (
 		<>
 			<div className="sw-detail-note" data-testid="cause-note">
@@ -205,6 +209,7 @@ function CauseBody({ sel, hour12 }: { sel: CauseSelection; hour12: boolean }) {
 					Wakes too close together to draw apart are merged into one bar. Zoom in to separate them.
 				</div>
 			)}
+			<CauseGuidance guidance={guidance} scheduled={sel.scheduled} heading="GUIDANCE" />
 			<Link to={causePath(sel.source, sel.name)} className="sw-detail-switch" data-testid="open-cause-page">
 				Everything collected about {sel.name}
 				<span aria-hidden> →</span>
