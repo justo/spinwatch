@@ -17,6 +17,7 @@ import {
 import {
 	CauseActivity,
 	CauseExplanation,
+	CauseGuidance,
 	CauseInstances,
 	CauseSourceBadge,
 } from '../components/identity/CauseSections';
@@ -150,6 +151,12 @@ function CauseTemplate({ source, name }: { source: CauseDetail['source']; name: 
 			<Card title="WHAT THIS IS">
 				<CauseExplanation detail={detail} />
 			</Card>
+
+			{detail.guidance && (
+				<Card title="GUIDANCE">
+					<CauseGuidance guidance={detail.guidance} />
+				</Card>
+			)}
 
 			<Card title="ACTIVITY" meta="all retained history">
 				<CauseActivity detail={detail} hour12={hour12} />

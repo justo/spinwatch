@@ -1,4 +1,5 @@
 import type { StateCreator } from 'zustand';
+import type { ScheduledMatch } from '@spinwatch/shared';
 import type { CauseSpan, SessionSpan } from '../components/timeline/lib/processSelection';
 
 // What a timeline bar opens (#171). In the store rather than in the timeline
@@ -26,6 +27,7 @@ export type MaintenanceSelection = {
 	 * a round trip to re-read one boolean.
 	 */
 	wokeDisk: boolean;
+	scheduled?: ScheduledMatch | null;
 };
 
 // What a process-less cause bar opens: the bar is the whole fact, as for maintenance.

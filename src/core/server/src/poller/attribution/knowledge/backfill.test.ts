@@ -264,6 +264,27 @@ describe('fingerprint gating', () => {
 		expect((db.prepare('SELECT COUNT(*) AS n FROM kb_backfill_runs').get() as { n: number }).n).toBe(runsBefore);
 	});
 
+	test('a build that only adds guidance-only entries does not re-match (#182)', () => {
+		const db = openMemoryDb();
+		runKbBackfillOnBoot(db, NOOP_LOG, 500);
+		// The previous build had programs only: no rows for the cause guidance.
+		db.exec("DELETE FROM kb_program_content WHERE program_id IN ('zfs-scrub', 'zfs-txg-sync')");
+		const runsBefore = (db.prepare('SELECT COUNT(*) AS n FROM kb_backfill_runs').get() as { n: number }).n;
+
+		expect(runKbBackfillOnBoot(db, NOOP_LOG, 900)).toBeNull();
+
+		const rows = db
+			.prepare(
+				"SELECT created_at, updated_at FROM kb_program_content WHERE program_id IN ('zfs-scrub', 'zfs-txg-sync')",
+			)
+			.all() as { created_at: number; updated_at: number }[];
+		expect(rows).toEqual([
+			{ created_at: 900, updated_at: 900 },
+			{ created_at: 900, updated_at: 900 },
+		]);
+		expect((db.prepare('SELECT COUNT(*) AS n FROM kb_backfill_runs').get() as { n: number }).n).toBe(runsBefore);
+	});
+
 	test('boot runs the re-match and records both fingerprints', () => {
 		const db = openMemoryDb();
 		seedUnjudged(db, fields());

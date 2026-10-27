@@ -181,6 +181,24 @@ describe('guidance updates', () => {
 		expect(getKbDigest(db).guidanceUpdated.programs).toBe(0);
 	});
 
+	test('reworded guidance for a non-file cause counts the wakes it explains', () => {
+		const db = openMemoryDb();
+		reworded(db, 'zfs-scrub', 10, 300);
+		db.prepare("INSERT INTO wake_events (id, woken_at, pool) VALUES (1, 100, 'tank')").run();
+		const insert = db.prepare(
+			`INSERT INTO wake_attributions
+         (wake_event_id, process_name, pool, source, read_count, write_count,
+          first_event_at, last_event_at, confidence, is_primary)
+       VALUES (1, ?, 'tank', ?, 0, 0, 90, 95, 'high', 1)`,
+		);
+		insert.run('ZFS scrub', 'zfs');
+		insert.run('ZFS scrub', 'zfs');
+		insert.run('ZFS trim', 'zfs');
+		insert.run('ZFS txg sync', 'txg');
+
+		expect(getKbDigest(db).guidanceUpdated).toEqual({ programs: 1, events: 2 });
+	});
+
 	test('guidance alone is enough to render a digest', () => {
 		const db = openMemoryDb();
 		reworded(db, 'samba-smbd', 10, 300);

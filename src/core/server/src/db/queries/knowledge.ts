@@ -11,11 +11,13 @@
 //     a backfill run. Counted per identity *and* per affected row, because
 //     nobody thinks in identities.
 //
-//   guidance changed — programs whose prose moved without any signature moving,
-//     tracked in kb_program_content. No re-match happens for these at all.
+//   guidance changed — entries whose prose moved without any signature moving,
+//     tracked in kb_program_content, guidance-only ones included (#182). No
+//     re-match happens for these at all.
 
 import type { Database } from 'bun:sqlite';
 import { getDigestSeenAt, setKbState, KB_DIGEST_SEEN_AT } from './kbState';
+import { causesWithGuidance } from '../../poller/attribution/causes/guidance';
 
 export type DigestBucket = {
 	identities: number;
@@ -90,6 +92,15 @@ export function getKbDigest(db: Database): KbDigest {
 			)
 			.get(...guidancePrograms.map(p => p.program_id), ...guidancePrograms.map(p => p.program_id)) as { n: number };
 		guidanceEvents = Number(row.n);
+
+		const causes = guidancePrograms.flatMap(p => causesWithGuidance(p.program_id));
+		if (causes.length > 0) {
+			const where = causes.map(() => '(source = ? AND process_name = ?)').join(' OR ');
+			const causeRow = db
+				.prepare(`SELECT COUNT(*) AS n FROM wake_attributions WHERE identity_id IS NULL AND (${where})`)
+				.get(...causes.flatMap(c => [c.source, c.name])) as { n: number };
+			guidanceEvents += Number(causeRow.n);
+		}
 	}
 
 	const empty =

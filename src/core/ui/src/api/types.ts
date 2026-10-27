@@ -429,6 +429,10 @@ export type KbProgram = {
 	docs_url: string | null;
 };
 
+// What the server says about something once identified (#182): a matched
+// program, or a non-file cause found by a static id. One shape for both.
+export type KbGuidance = KbProgram & { sources: string[] };
+
 // ── Identity detail (#171) ──────────────────────────────────────────────────
 // One row of attribution_identities: the /proc facts SpinWatch captured about a
 // process, stored once and referenced by every session and wake it produced.
@@ -522,6 +526,8 @@ export type CauseDetail = {
 		lastActivityAt: number | null;
 	};
 	instances: CauseInstance[];
+	// Absent from a server predating #182.
+	guidance?: KbGuidance | null;
 };
 
 // A TrueNAS service or task configured against a dataset (#235). `retired_at`
@@ -542,7 +548,7 @@ export type IdentityDetail = {
 	identity: Identity;
 	// Resolved from the knowledge base at request time, never stored. Null both
 	// when nothing matched and when the stored id has left the registry.
-	program: (KbProgram & { sources: string[] }) | null;
+	program: KbGuidance | null;
 	// Set only in that second case: a cause we no longer recognise.
 	stale_cause: string | null;
 	audit: IdentityAuditEntry[];

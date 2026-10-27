@@ -1,6 +1,5 @@
-// Knowledge base types (#78). A Program is what we know about one piece of
-// software that touches a pool: how to recognise it, what to call it, and what
-// to tell the user. One file per program under ./programs.
+// Knowledge base types (#78). A Program is Guidance (what to call it, what to
+// tell the user) plus how to recognise it; ./guidance holds the rest (#182).
 //
 // The design rules these types encode — data not callbacks, pinned citations,
 // version-independent matching, the fingerprint allowlist — are set out in the
@@ -100,25 +99,31 @@ export type MatchInput = {
 // are filled with neutral defaults.
 export type MatchFixture = Partial<MatchInput>;
 
-export type Program = {
-	// Stable identifier. This is what gets persisted on an identity row, so it
-	// must never change once released — the label and advice can be edited
-	// freely, since those are rendered from code at read time.
+// What we say about something once identified (#182). A non-file cause reaches
+// its entry by a static id, never a match.
+export type Guidance = {
+	// Stable identifier. A program's is persisted on identity rows, so it must
+	// never change once released — the prose can be edited freely, since it is
+	// rendered from code at read time.
 	id: string;
 	label: string;
 	// Replaces the process name as the attribution's identity when set. This is
 	// how `asyncio_loop` becomes `middlewared`.
 	displayName?: string;
 	category: ProgramCategory;
-	// True when this program touching a pool is normal and by design — used to
-	// keep expected behaviour out of alarm-shaped UI.
+	// True when touching a pool is normal and by design here — used to keep
+	// expected behaviour out of alarm-shaped UI.
 	expected: boolean;
 	advice: string;
 	docsUrl?: string;
-	// General references for the program as a whole — the daemon's entry point,
-	// its systemd unit. Per-signature `source` cites the specific fact a shape
-	// was derived from; this cites the program. Both are metadata only.
+	// General references for the entry as a whole — a daemon's entry point, its
+	// systemd unit. Per-signature `source` cites the specific fact a shape was
+	// derived from; this cites the entry. Both are metadata only.
 	sources?: SourceUrl[];
+};
+
+// Guidance, plus the machinery for working out *which* guidance applies.
+export type Program = Guidance & {
 	// Tie-break only, when two programs match with equal specificity. Leave unset
 	// unless there is a genuine conflict; specificity resolves nearly everything.
 	priority?: number;

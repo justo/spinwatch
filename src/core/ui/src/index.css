@@ -3649,6 +3649,27 @@ a:focus-visible {
 	text-decoration: underline;
 }
 
+/* A #236 schedule match, set above the guidance it names. */
+.sw-detail-scheduled {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	align-items: center;
+	column-gap: 6px;
+	row-gap: 2px;
+	margin-bottom: 12px;
+	color: var(--tier-scheduled);
+	font-size: var(--t-md);
+}
+.sw-detail-scheduled-name {
+	color: var(--fg-1);
+	font-weight: 600;
+}
+.sw-detail-scheduled-when {
+	grid-column: 2;
+	color: var(--fg-3);
+	font-size: var(--t-sm);
+}
+
 /* ── Facts ── */
 .sw-detail-field {
 	display: flex;

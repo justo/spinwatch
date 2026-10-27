@@ -95,6 +95,7 @@ function openBar(session = span(), id = 1) {
 
 beforeEach(() => {
 	vi.restoreAllMocks();
+	vi.spyOn(api, 'getCauseGuidance').mockResolvedValue({ guidance: null });
 	useStore.getState().closeIdentity();
 });
 
@@ -267,6 +268,82 @@ describe('IdentityPanel', () => {
 		expect(screen.getByTestId('open-cause-page')).toHaveAttribute('href', '/processes/txg:ZFS%20txg%20sync');
 		expect(screen.getByTestId('detail-name-link')).toHaveTextContent('ZFS txg sync');
 		expect(getIdentity).not.toHaveBeenCalled();
+	});
+
+	describe('guidance for a process-less cause (#182)', () => {
+		const scrubGuidance = {
+			id: 'zfs-scrub',
+			label: 'ZFS scrub',
+			category: 'system',
+			expected: true,
+			advice: 'A scrub reads every allocated block in the pool.',
+			docs_url: null,
+			sources: [],
+		};
+		const scheduled = {
+			kind: 'scrub',
+			taskId: 1,
+			name: 'Scrub of tank',
+			schedule: 'Sundays 00:00, threshold 35 days',
+			firedAt: 1_770_000_000_000,
+		};
+
+		test('renders beneath the schedule match that names the run', async () => {
+			const spy = vi.spyOn(api, 'getCauseGuidance').mockResolvedValue({ guidance: scrubGuidance });
+			show();
+			useStore.getState().openMaintenance({
+				pool: 'tank',
+				operation: 'scrub',
+				startedAt: 1_770_000_000_000,
+				endedAt: 1_770_003_600_000,
+				wokeDisk: true,
+				scheduled,
+			});
+			await waitFor(() => expect(screen.getByTestId('guidance')).toBeInTheDocument());
+			expect(spy).toHaveBeenCalledWith('zfs', 'ZFS scrub');
+			const line = screen.getByTestId('cause-scheduled');
+			expect(line).toHaveTextContent('Scrub of tank');
+			expect(line).toHaveTextContent('Sundays 00:00, threshold 35 days');
+			// Platform name first, generic meaning after.
+			expect(line.compareDocumentPosition(screen.getByTestId('guidance'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+			expect(screen.getByText(scrubGuidance.advice)).toBeInTheDocument();
+		});
+
+		test('an unscheduled txg flush gets guidance with no platform line', async () => {
+			vi.spyOn(api, 'getCauseGuidance').mockResolvedValue({
+				guidance: { ...scrubGuidance, id: 'zfs-txg-sync', label: 'ZFS txg sync', advice: 'A flush.' },
+			});
+			show();
+			useStore.getState().openCause({
+				source: 'txg',
+				name: 'ZFS txg sync',
+				pool: 'tank',
+				count: 1,
+				startedAt: 1_770_000_000_000,
+				endedAt: 1_770_000_000_000,
+				detail: null,
+				confidence: 'high',
+			});
+			await waitFor(() => expect(screen.getByText('A flush.')).toBeInTheDocument());
+			expect(screen.queryByTestId('cause-scheduled')).not.toBeInTheDocument();
+		});
+
+		test('a cause with no guidance and no schedule renders no section', async () => {
+			vi.spyOn(api, 'getCauseGuidance').mockResolvedValue({ guidance: null });
+			show();
+			useStore.getState().openCause({
+				source: 'journal',
+				name: 'zed',
+				pool: 'tank',
+				count: 1,
+				startedAt: 1_770_000_000_000,
+				endedAt: 1_770_000_000_000,
+				detail: null,
+				confidence: 'medium',
+			});
+			await waitFor(() => expect(screen.getByTestId('cause-note')).toBeInTheDocument());
+			expect(screen.queryByText('GUIDANCE')).not.toBeInTheDocument();
+		});
 	});
 
 	test('the close control dismisses it', async () => {

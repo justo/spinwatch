@@ -1,6 +1,18 @@
-import type { CauseDetail, CauseInstance, CauseSource } from '../../api';
+import { useEffect, useState } from 'react';
+import type { ScheduledMatch } from '@spinwatch/shared';
+import { api, type CauseDetail, type CauseInstance, type CauseSource, type KbGuidance } from '../../api';
 import { fmtDatetime } from '../../hooks/useTimeFormat';
-import { DurationCell, EMPTY, Field, InstanceTableWrap, PoolTag, Section, StartedCell } from './sections';
+import { ClockIcon } from '../ui/ClockIcon';
+import {
+	DurationCell,
+	EMPTY,
+	Field,
+	GuidanceBlock,
+	InstanceTableWrap,
+	PoolTag,
+	Section,
+	StartedCell,
+} from './sections';
 
 // The process page's other template. A cause with no process has no facts and
 // no KB verdict, so it explains what the source is instead.
@@ -34,6 +46,54 @@ export function CauseExplanation({ detail, heading = null }: { detail: CauseDeta
 			)}
 		</Section>
 	);
+}
+
+// The platform's specific name above the KB's generic meaning (#235's layering):
+// a #236 schedule match first, when there is one, then the guidance.
+export function CauseGuidance({
+	guidance,
+	scheduled = null,
+	heading = null,
+}: {
+	guidance: KbGuidance | null;
+	scheduled?: ScheduledMatch | null;
+	heading?: string | null;
+}) {
+	if (!guidance && !scheduled) return null;
+	return (
+		<Section title={heading}>
+			{scheduled && (
+				<div
+					className="sw-detail-scheduled"
+					data-testid="cause-scheduled"
+					title="Started when this TrueNAS task was scheduled to run"
+				>
+					<ClockIcon size={11} />
+					<span className="sw-detail-scheduled-name">{scheduled.name}</span>
+					<span className="sw-detail-scheduled-when">{scheduled.schedule}</span>
+				</div>
+			)}
+			{guidance && <GuidanceBlock guidance={guidance} />}
+		</Section>
+	);
+}
+
+// Null until the server answers, and on any failure: guidance is an addition to
+// the panel, never a reason it cannot render.
+export function useCauseGuidance(source: CauseSource, name: string): KbGuidance | null {
+	const [guidance, setGuidance] = useState<KbGuidance | null>(null);
+	useEffect(() => {
+		let live = true;
+		setGuidance(null);
+		api.getCauseGuidance(source, name).then(
+			r => live && setGuidance(r.guidance),
+			() => {},
+		);
+		return () => {
+			live = false;
+		};
+	}, [source, name]);
+	return guidance;
 }
 
 export function CauseActivity({
