@@ -143,6 +143,52 @@ describe('Events', () => {
 		expect(lines[0]).toHaveTextContent('Scrub of tank· Sundays 00:00');
 	});
 
+	test('a wake with smbd attributions shows the SMB clients sampled at it once (#183)', async () => {
+		vi.spyOn(api, 'getEvents').mockResolvedValue([event({ id: 7, waker_process: 'smbd', identity_id: null })]);
+		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([
+			attribution({ process_name: 'smbd', raw_process_name: 'smbd[192.0.2.' }),
+			attribution({ id: 11, process_name: 'rclone', raw_process_name: 'rclone', is_primary: false }),
+			attribution({ id: 12, process_name: 'smbd[198.51.10', raw_process_name: null, is_primary: false }),
+		]);
+		const smb = vi.spyOn(api, 'getEventSmb').mockResolvedValue({
+			sampled: true,
+			sampled_at: 1_770_000_001,
+			error: null,
+			sessions: [
+				{
+					session_id: '1',
+					username: 'alice',
+					machine: 'laptop1',
+					addresses: ['ipv4:192.0.2.50:1'],
+					ips: ['192.0.2.50'],
+				},
+			],
+		});
+		show();
+
+		await waitFor(() => expect(screen.getByText('smbd')).toBeInTheDocument());
+		await userEvent.click(screen.getByText('smbd'));
+
+		await waitFor(() => expect(screen.getByTestId('smb-session')).toHaveTextContent('192.0.2.50 · alice · laptop1'));
+		expect(screen.getAllByTestId('smb-clients')).toHaveLength(1);
+		expect(smb).toHaveBeenCalledTimes(1);
+		expect(smb).toHaveBeenCalledWith(7, expect.anything());
+	});
+
+	test('a wake with no smbd attribution never asks for SMB clients', async () => {
+		vi.spyOn(api, 'getEvents').mockResolvedValue([event({ identity_id: null })]);
+		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([attribution()]);
+		const smb = vi.spyOn(api, 'getEventSmb');
+		show();
+
+		await waitFor(() => expect(screen.getByText('middlewared')).toBeInTheDocument());
+		await userEvent.click(screen.getByText('middlewared'));
+
+		await waitFor(() => expect(screen.getByText('← asyncio_loop')).toBeInTheDocument());
+		expect(screen.queryByTestId('smb-clients')).not.toBeInTheDocument();
+		expect(smb).not.toHaveBeenCalled();
+	});
+
 	test('the enrichment hint stays a hint rather than growing', async () => {
 		// The miniature version of what the process page does properly (#171) — it
 		// points there instead of accumulating fields of its own.

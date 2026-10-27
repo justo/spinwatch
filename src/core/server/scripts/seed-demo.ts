@@ -357,7 +357,7 @@ for (const [i, c] of cycles.entries()) {
 		insertWakeSmbSample(db, wakeEventId, {
 			sampledAt: at,
 			sessions: [
-				{ session_id: '3819052890', username: 'media', machine: '192.0.2.50', addresses: ['ipv4:192.0.2.50:49702'] },
+				{ session_id: '3819052890', username: 'alice', machine: 'laptop1', addresses: ['ipv4:192.0.2.50:49702'] },
 				{ session_id: '1174405120', username: 'backup', machine: '192.0.2.12', addresses: ['ipv4:192.0.2.12:50311'] },
 			],
 		});

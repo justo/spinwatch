@@ -7,6 +7,7 @@ import { Link } from 'react-router';
 import { useStore } from '../store';
 import { causePath, processPath } from '../components/identity/route';
 import { ClockIcon } from '../components/ui/ClockIcon';
+import { SmbClients, isSmbdAttribution } from '../components/SmbClients';
 
 // Both row shapes carry the container fields under the same snake_case names;
 // this is the adapter to the shared label helper (#172). The full container
@@ -125,7 +126,7 @@ function ScheduledLine({ m }: { m: ScheduledMatchDTO | null | undefined }) {
 	);
 }
 
-function AttrRow({ a }: { a: WakeAttribution }) {
+function AttrRow({ a, smbWake }: { a: WakeAttribution; smbWake: WakeEvent | null }) {
 	const conf = a.confidence ?? 'unknown';
 	return (
 		<tr className="sw-attr-row" style={{ background: 'var(--ink-2)' }}>
@@ -152,6 +153,7 @@ function AttrRow({ a }: { a: WakeAttribution }) {
 						{a.detail}
 					</div>
 				)}
+				{smbWake && <SmbClients eventId={smbWake.id} wokenAt={smbWake.woken_at} />}
 			</td>
 			<td style={{ fontSize: 12 }} data-label="Container" title={a.container_name ?? undefined}>
 				{containerIdentityLabel(containerFields(a)) ?? <span style={{ color: 'var(--color-muted)' }}>—</span>}
@@ -336,7 +338,9 @@ export default function Events() {
 														</td>
 													</tr>
 												) : (
-													attrs.map(a => <AttrRow key={a.id} a={a} />)
+													attrs.map(a => (
+														<AttrRow key={a.id} a={a} smbWake={a.id === attrs.find(isSmbdAttribution)?.id ? e : null} />
+													))
 												))}
 										</Fragment>
 									);

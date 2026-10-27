@@ -1,4 +1,4 @@
-import type { SleepInspection } from '@spinwatch/shared';
+import type { SleepInspection, WakeSmbClients } from '@spinwatch/shared';
 export * from './types';
 
 import type {
@@ -155,6 +155,7 @@ export const api = {
 		return request<WakeEvent[]>(`/api/events${q ? '?' + q : ''}`, { signal });
 	},
 	getEventAttributions: (id: number) => request<WakeAttribution[]>(`/api/events/${id}/attributions`),
+	getEventSmb: (id: number, signal?: AbortSignal) => request<WakeSmbClients>(`/api/events/${id}/smb`, { signal }),
 	getActivity: (params?: { pool?: string; from?: number; to?: number }, signal?: AbortSignal) => {
 		const q = new URLSearchParams(params as Record<string, string>).toString();
 		return request<ActivityItemDTO[]>(`/api/activity${q ? '?' + q : ''}`, { signal });
