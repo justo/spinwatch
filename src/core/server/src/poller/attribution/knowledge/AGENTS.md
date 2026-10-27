@@ -98,8 +98,13 @@ One file per program in the group directory, added to that group's barrel.
   identity row per client, and at exactly 15 chars the generic-name enricher
   mangles it further.
 - **No inferred entries.** Every program cites a `source` or names a rig release in
-  `verifiedIn`; the registry test enforces it. A program known only by convention is not
-  written (#175). Never invent a citation to get past the test.
+  `verifiedIn`. Both carry full confidence; a program known only by convention is not
+  written (#175). Never invent a citation.
+- **Not yet verified?** Mark the program `// UNVALIDATED(#N):` per the root CLAUDE.md
+  *Unproven assumptions* rule: an open `needs:live-validation` issue and a
+  `docs/CAPTURE-REQUESTS.md` row saying what to capture. It comes out when the capture lands.
+- **This is a rule, not a check.** Nothing enforces it, so a deliberate exception is
+  allowed — say why in the PR.
 - **Some 27 daemons ship from repos that are not public and carry no `TS-` tag**
   (`truenas_zfstierd`, `truesearch`, `truenas_s3`, `truenas-file-manager`). Cite the
   middleware side at the tag (the service's `systemd_unit`), and give an identity

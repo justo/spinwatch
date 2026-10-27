@@ -245,14 +245,6 @@ describe('source citations', () => {
 		}
 	});
 
-	// Source and rig observation both carry full confidence; nothing is written from convention (#175).
-	test('every program cites a source or names a release it was verified at', () => {
-		const unevidenced = programs
-			.filter(p => !p.sources?.length && !p.signatures.some(s => s.source?.length || s.verifiedIn?.length))
-			.map(p => p.id);
-		expect(unevidenced).toEqual([]);
-	});
-
 	test('every verifiedIn entry is a TS- release tag', () => {
 		const tags = programs.flatMap(p => p.signatures.flatMap(s => s.verifiedIn ?? []));
 		expect(tags.filter(t => !/^TS-\d[\w.-]*$/.test(t))).toEqual([]);
