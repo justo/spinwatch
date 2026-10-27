@@ -120,6 +120,26 @@ describe('buildSleepInspection', () => {
 			expect(atime(db2).facts.map(f => f.label)).toEqual(['tank/share', 'tank/share/a']);
 		});
 
+		test('datasets on by ZFS default are one finding, since ZFS reports every one as default', () => {
+			const db = setup();
+			member(db, '/dev/sda', 'tank');
+			const byDefault = { atime_source: 'default' };
+			report(db, [on('tank', byDefault), on('tank/a', byDefault), on('tank/b', byDefault)]);
+			expect(atime(db).summary).toStartWith(
+				'atime is on for tank, tank/a and tank/b. Nothing sets it on any of them; it is on by ZFS default. Reading',
+			);
+		});
+
+		test('children of a received value inherit it in their own sentence', () => {
+			const db = setup();
+			member(db, '/dev/sda', 'tank');
+			const inherit = { atime_source: 'inherited', atime_inherited_from: 'tank/backup' };
+			report(db, [on('tank/backup', { atime_source: 'received' }), on('tank/backup/a', inherit)]);
+			expect(atime(db).summary).toStartWith(
+				'atime is on for tank/backup; it arrived with a replication stream. tank/backup/a inherits it.',
+			);
+		});
+
 		test('relatime on is the softer line and a lower verdict', () => {
 			const db = setup();
 			member(db, '/dev/sda', 'tank');

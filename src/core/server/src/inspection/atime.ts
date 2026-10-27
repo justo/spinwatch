@@ -81,18 +81,26 @@ function names(list: string[]): string {
 	return `${list.slice(0, 2).join(', ')} and ${list.length - 2} others`;
 }
 
-// Where the value is set decides which dataset the operator changes, so
-// datasets inheriting one value are one finding.
-type Finding = { root: string; rootFact?: AtimeDataset; inheriting: AtimeDataset[]; relatime: string };
+// Where the value is set decides which dataset the operator changes, so datasets inheriting one value
+// are one finding — and so are `default` ones: ZFS reports a never-set property as default on every dataset.
+type Finding = {
+	root: string;
+	rootFact?: AtimeDataset;
+	defaults: AtimeDataset[];
+	inheriting: AtimeDataset[];
+	relatime: string;
+};
 
 function group(on: AtimeDataset[]): Finding[] {
 	const byKey = new Map<string, Finding>();
 	for (const d of on) {
 		const inherited = d.atime_source === 'inherited' && d.atime_inherited_from !== undefined;
-		const root = inherited ? d.atime_inherited_from! : d.dataset;
+		const byDefault = d.atime_source === 'default';
+		const root = inherited ? d.atime_inherited_from! : byDefault ? '' : d.dataset;
 		const key = `${root}\0${d.relatime}`;
-		const f = byKey.get(key) ?? { root, inheriting: [], relatime: d.relatime };
+		const f = byKey.get(key) ?? { root, defaults: [], inheriting: [], relatime: d.relatime };
 		if (inherited) f.inheriting.push(d);
+		else if (byDefault) f.defaults.push(d);
 		else f.rootFact = d;
 		byKey.set(key, f);
 	}
@@ -105,8 +113,6 @@ function sourceWording(d: AtimeFact): string {
 			return `atime is on for ${d.dataset}, set on this dataset.`;
 		case 'inherited':
 			return `atime is on for ${d.dataset}, inherited from a parent dataset.`;
-		case 'default':
-			return `atime is on for ${d.dataset}. Nothing sets it here; it is on by ZFS default.`;
 		case 'received':
 			return `atime is on for ${d.dataset}; it arrived with a replication stream.`;
 		case 'temporary':
@@ -118,11 +124,15 @@ function sourceWording(d: AtimeFact): string {
 
 function headline(f: Finding): string {
 	const children = f.inheriting.map(d => d.dataset);
-	if (f.rootFact) {
-		const own = sourceWording(f.rootFact);
-		return children.length === 0 ? own : `${own.slice(0, -1)}, and inherited by ${names(children)}.`;
+	if (f.defaults.length > 0) {
+		const where = f.defaults.length === 1 ? 'here' : 'on any of them';
+		return `atime is on for ${names(f.defaults.map(d => d.dataset))}. Nothing sets it ${where}; it is on by ZFS default.`;
 	}
-	return `atime is on for ${names(children)}, inherited from ${f.root}.`;
+	if (!f.rootFact) return `atime is on for ${names(children)}, inherited from ${f.root}.`;
+	if (children.length === 0) return sourceWording(f.rootFact);
+	if (f.rootFact.atime_source === 'local')
+		return `atime is on for ${f.rootFact.dataset}, set on this dataset, and inherited by ${names(children)}.`;
+	return `${sourceWording(f.rootFact)} ${names(children)} ${children.length === 1 ? 'inherits' : 'inherit'} it.`;
 }
 
 const MECHANISM_OFF =
@@ -131,7 +141,7 @@ const MECHANISM_RELATIME =
 	"relatime is on, so each file's access time is written at most once a day — but a scan that opens every file still writes once per file per day, and can wake the pool.";
 
 function finding(f: Finding, explain: boolean): string {
-	const members = [...(f.rootFact ? [f.rootFact] : []), ...f.inheriting];
+	const members = [...(f.rootFact ? [f.rootFact] : []), ...f.defaults, ...f.inheriting];
 	const woken = members.filter(d => d.readOnlyWakes > 0);
 	const n = woken.reduce((s, d) => s + d.readOnlyWakes, 0);
 	const parts = [headline(f)];

@@ -1,6 +1,7 @@
 package zfs
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -91,6 +92,8 @@ func ParseAtime(out string) ([]DatasetAtime, error) {
 	return result, nil
 }
 
+var errAtimeNotReady = errors.New("zfs atime: discovery pending")
+
 type atimeFetchFn func(pools []string) (string, error)
 
 func zfsGetAtime(pools []string) (string, error) {
@@ -141,12 +144,16 @@ func (c *AtimeCollector) Datasets() ([]DatasetAtime, bool) {
 	stale := !c.have || c.now().Sub(c.readAt) >= c.ttl
 	backingOff := !c.failedAt.IsZero() && c.now().Sub(c.failedAt) < atimeRetryFloor
 	if stale && !backingOff {
-		if got, err := c.collect(); err != nil {
+		got, err := c.collect()
+		switch {
+		case errors.Is(err, errAtimeNotReady):
+			// Discovery pending is not a failed read: look again on the next request, as placement does.
+		case err != nil:
 			c.failedAt = c.now()
 			if c.log != nil {
 				c.log.Warn("zfs atime read failed", "err", err)
 			}
-		} else {
+		default:
 			c.cached, c.have, c.readAt, c.failedAt = got, true, c.now(), time.Time{}
 		}
 	}
@@ -161,14 +168,10 @@ func (c *AtimeCollector) collect() ([]DatasetAtime, error) {
 		return nil, fmt.Errorf("atime collector not wired")
 	}
 	pools := c.poolNamesFn()
-	if len(pools) == 0 {
-		return nil, fmt.Errorf("no monitored pools")
-	}
 	mountTable := c.mountTableFn()
-	if len(mountTable) == 0 {
-		// Discovery pending, not a pool with nothing mounted: caching this would
-		// blank every atime finding for a TTL.
-		return nil, fmt.Errorf("mount table not read yet")
+	if len(pools) == 0 || len(mountTable) == 0 {
+		// Not a pool with nothing mounted: caching this would blank every atime finding for a TTL.
+		return nil, errAtimeNotReady
 	}
 	mounted := map[string]bool{}
 	for _, dataset := range mountTable {
