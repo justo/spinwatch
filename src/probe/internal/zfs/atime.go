@@ -167,7 +167,7 @@ func (c *AtimeCollector) collect() ([]DatasetAtime, error) {
 	mountTable := c.mountTableFn()
 	if len(mountTable) == 0 {
 		// Discovery pending, not a pool with nothing mounted: caching this would
-		// clear every dataset_atime alert for a TTL.
+		// blank every atime finding for a TTL.
 		return nil, fmt.Errorf("mount table not read yet")
 	}
 	mounted := map[string]bool{}

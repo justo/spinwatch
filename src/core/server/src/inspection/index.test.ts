@@ -55,37 +55,108 @@ describe('buildSleepInspection', () => {
 		expect(tank.disks.map(d => d.checks.length)).toEqual([7, 7]);
 	});
 
-	test('the atime check flags only behind read evidence, as the rule does', () => {
-		const db = setup();
-		member(db, '/dev/sda', 'tank');
-		const facts = [
-			{ dataset: 'tank', atime: 'off', atime_source: 'local', relatime: 'on', relatime_source: 'default' },
-			{
-				dataset: 'tank/media',
-				atime: 'on',
-				atime_source: 'inherited',
-				atime_inherited_from: 'tank/share',
-				relatime: 'off',
-				relatime_source: 'local',
-			},
-		];
-		db.prepare("INSERT INTO config (key, value) VALUES ('dataset_atime', ?)").run(JSON.stringify(facts));
-		const atime = () => find(buildSleepInspection(db, NOW).pools[0]!.checks, 'atime');
-		expect(atime().verdict).toBe('info');
+	describe('atime insight', () => {
+		type Fact = { dataset: string } & Record<string, string>;
+		const on = (dataset: string, o: Record<string, string> = {}): Fact => ({
+			dataset,
+			atime: 'on',
+			atime_source: 'local',
+			relatime: 'off',
+			relatime_source: 'local',
+			...o,
+		});
+		const report = (db: Db, facts: Fact[]) =>
+			db.prepare("INSERT INTO config (key, value) VALUES ('dataset_atime', ?)").run(JSON.stringify(facts));
+		const atime = (db: Db) => find(buildSleepInspection(db, NOW).pools[0]!.checks, 'atime');
+		function wake(db: Db, dataset: string, reads: number, writes: number, at = NOW - H) {
+			const id = db.prepare("INSERT INTO wake_events (woken_at, pool) VALUES (?, 'tank')").run(at).lastInsertRowid;
+			db.prepare(
+				`INSERT INTO wake_attributions (wake_event_id, process_name, pool, write_count, read_count, first_event_at,
+                                        last_event_at, source, dataset, is_primary)
+         VALUES (?, 'plex', 'tank', ?, ?, ?, ?, 'file', ?, 1)`,
+			).run(id, writes, reads, at - 5, at - 1, dataset);
+		}
 
-		const wake = db.prepare("INSERT INTO wake_events (woken_at, pool) VALUES (?, 'tank')").run(NOW - H).lastInsertRowid;
-		db.prepare(
-			`INSERT INTO wake_attributions (wake_event_id, process_name, pool, write_count, read_count, first_event_at,
-                                      last_event_at, source, dataset, is_primary)
-       VALUES (?, 'plex', 'tank', 0, 12, ?, ?, 'file', 'tank/media', 1)`,
-		).run(wake, NOW - H - 5, NOW - H - 1);
-		expect(atime()).toMatchObject({ verdict: 'flag' });
-		expect(atime().facts).toEqual([
-			{
-				label: 'tank/media',
-				value: 'on, inherited from tank/share · relatime off · 1 read-driven wake · 0 read-heavy sessions',
-			},
-		]);
+		test('unknown, never a finding, before the probe reports', () => {
+			const db = setup();
+			member(db, '/dev/sda', 'tank');
+			expect(atime(db)).toMatchObject({ status: 'shipped', verdict: 'unknown', facts: [] });
+			expect(atime(db).summary).toContain('not known');
+		});
+
+		test('atime off everywhere says so, with no finding', () => {
+			const db = setup();
+			member(db, '/dev/sda', 'tank');
+			report(db, [on('tank', { atime: 'off' }), on('tank/media', { atime: 'off', atime_source: 'inherited' })]);
+			expect(atime(db)).toMatchObject({ verdict: 'ok', summary: 'atime is off on all 2 mounted datasets.', facts: [] });
+		});
+
+		test('a local value is set on the dataset; relatime off flags without any read evidence', () => {
+			const db = setup();
+			member(db, '/dev/sda', 'tank');
+			report(db, [on('tank', { atime: 'off' }), on('tank/media')]);
+			const c = atime(db);
+			expect(c.verdict).toBe('flag');
+			expect(c.summary).toStartWith('atime is on for tank/media, set on this dataset. Reading a file also records');
+			expect(c.summary).not.toContain('wakes in the last 7 days');
+			expect(c.summary).toEndWith('TrueNAS creates pools with atime off.');
+		});
+
+		test('an inherited value names its parent, and datasets inheriting it are one finding', () => {
+			const db = setup();
+			member(db, '/dev/sda', 'tank');
+			const inherit = { atime_source: 'inherited', atime_inherited_from: 'tank/share' };
+			report(db, [on('tank/share/a', inherit), on('tank/share/b', inherit)]);
+			expect(atime(db).summary).toStartWith(
+				'atime is on for tank/share/a and tank/share/b, inherited from tank/share.',
+			);
+
+			const db2 = setup();
+			member(db2, '/dev/sda', 'tank');
+			report(db2, [on('tank/share'), on('tank/share/a', inherit)]);
+			expect(atime(db2).summary).toStartWith(
+				'atime is on for tank/share, set on this dataset, and inherited by tank/share/a.',
+			);
+			expect(atime(db2).facts.map(f => f.label)).toEqual(['tank/share', 'tank/share/a']);
+		});
+
+		test('relatime on is the softer line and a lower verdict', () => {
+			const db = setup();
+			member(db, '/dev/sda', 'tank');
+			report(db, [on('tank/media', { relatime: 'on' })]);
+			const c = atime(db);
+			expect(c.verdict).toBe('info');
+			expect(c.summary).toContain('at most once a day');
+			expect(c.summary).not.toContain('served from cache');
+		});
+
+		test('evidence counts only wakes that began with reads and no writes', () => {
+			const db = setup();
+			member(db, '/dev/sda', 'tank');
+			report(db, [on('tank/media')]);
+			wake(db, 'tank/media', 12, 0);
+			wake(db, 'tank/media', 30, 0, NOW - 2 * H);
+			wake(db, 'tank/media', 40, 1);
+			wake(db, 'tank/media', 9, 0, NOW - 8 * D);
+			const c = atime(db);
+			expect(c.summary).toContain('2 wakes in the last 7 days began with reads only on tank/media.');
+			expect(c.facts).toEqual([
+				{ label: 'tank/media', value: 'on, set here · relatime off · 2 read-only wakes in 7d' },
+			]);
+		});
+
+		test('a pool hosting the system dataset gets no finding', () => {
+			const db = setup();
+			member(db, '/dev/sda', 'tank');
+			db.prepare("INSERT INTO config (key, value) VALUES ('pool_placement', ?)").run(
+				JSON.stringify([{ kind: 'system_dataset', pool: 'tank', dataset: 'tank/.system', source: 'platform' }]),
+			);
+			report(db, [on('tank/media')]);
+			wake(db, 'tank/media', 12, 0);
+			const c = atime(db);
+			expect(c).toMatchObject({ verdict: 'info', facts: [] });
+			expect(c.summary).toContain('system dataset');
+		});
 	});
 
 	test('the peer check flags the member its pool-mate out-slept, as the rule does', () => {

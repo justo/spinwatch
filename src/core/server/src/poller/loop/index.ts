@@ -363,7 +363,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			}
 			if (!atimeFetchWarned) {
 				atimeFetchWarned = true;
-				log.warn('probe /zfs/atime failed; atime advisory inactive', { err: errString(e) });
+				log.warn('probe /zfs/atime failed; atime insight not refreshed', { err: errString(e) });
 			}
 		}
 	};
