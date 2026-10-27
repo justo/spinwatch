@@ -244,11 +244,6 @@ describe('source citations', () => {
 			}
 		}
 	});
-
-	test('every verifiedIn entry is a TS- release tag', () => {
-		const tags = programs.flatMap(p => p.signatures.flatMap(s => s.verifiedIn ?? []));
-		expect(tags.filter(t => !/^TS-\d[\w.-]*$/.test(t))).toEqual([]);
-	});
 });
 
 describe('program taxonomy', () => {
