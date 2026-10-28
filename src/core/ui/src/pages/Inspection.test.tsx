@@ -86,12 +86,15 @@ describe('Sleep inspection', () => {
 		expect(screen.getAllByText('1 flagged')).toHaveLength(2);
 	});
 
-	test('pools start open and drive sections start collapsed', async () => {
+	test('pools and drives start open, each check collapsed to its title and verdict', async () => {
 		vi.spyOn(api, 'getInspection').mockResolvedValue(inspection());
 		const { container } = render(<Inspection />);
 
 		await waitFor(() => expect(screen.getByText('Pool · tank')).toBeInTheDocument());
 		expect(container.querySelector('.sw-insp__pool')).toHaveAttribute('open');
-		expect(container.querySelector('.sw-insp__disk')).not.toHaveAttribute('open');
+		expect(container.querySelector('.sw-insp__disk')).toHaveAttribute('open');
+		const row = container.querySelector('[data-check="always_on"] > details');
+		expect(row).not.toHaveAttribute('open');
+		expect(row?.querySelector('summary')).toHaveTextContent('HDD Standby set to Always OnCosting sleep');
 	});
 });

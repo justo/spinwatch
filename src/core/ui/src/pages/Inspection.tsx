@@ -45,34 +45,40 @@ function CheckRow({ check }: { check: InspectionCheck }) {
 			className={`sw-insp__row sw-insp__row--${check.verdict}${check.status !== 'shipped' ? ' is-unbuilt' : ''}`}
 			data-check={check.id}
 		>
-			<div className="sw-insp__head">
-				<span className="sw-insp__input">{check.input}</span>
-				{check.issues.map(n => (
-					<a key={n} className="sw-insp__issue" href={`${ISSUE_URL}${n}`} target="_blank" rel="noreferrer">
-						#{n}
-					</a>
-				))}
-				{status && <span className="sw-insp__status">{status}</span>}
-				<span className="sw-insp__verdict">
-					<Badge tone={v.tone}>{v.label}</Badge>
-				</span>
-			</div>
-			<div className="sw-insp__summary">{check.summary}</div>
-			{check.facts.length > 0 && (
-				<dl className="sw-insp__facts">
-					{check.facts.map((f, i) => (
-						<div key={i} className="sw-insp__fact">
-							<dt>{f.label}</dt>
-							<dd>{f.value}</dd>
+			<details>
+				<summary className="sw-insp__head">
+					<span className="sw-insp__input">{check.input}</span>
+					{status && <span className="sw-insp__status">{status}</span>}
+					<span className="sw-insp__verdict">
+						<Badge tone={v.tone}>{v.label}</Badge>
+					</span>
+				</summary>
+				<div className="sw-insp__body">
+					<div className="sw-insp__summary">
+						{check.summary}{' '}
+						{check.issues.map(n => (
+							<a key={n} className="sw-insp__issue" href={`${ISSUE_URL}${n}`} target="_blank" rel="noreferrer">
+								#{n}
+							</a>
+						))}
+					</div>
+					{check.facts.length > 0 && (
+						<dl className="sw-insp__facts">
+							{check.facts.map((f, i) => (
+								<div key={i} className="sw-insp__fact">
+									<dt>{f.label}</dt>
+									<dd>{f.value}</dd>
+								</div>
+							))}
+						</dl>
+					)}
+					{check.alerts.map((a, i) => (
+						<div key={i} className="sw-insp__alert">
+							Alert active: {a.title}
 						</div>
 					))}
-				</dl>
-			)}
-			{check.alerts.map((a, i) => (
-				<div key={i} className="sw-insp__alert">
-					Alert active: {a.title}
 				</div>
-			))}
+			</details>
 		</li>
 	);
 }
@@ -80,7 +86,7 @@ function CheckRow({ check }: { check: InspectionCheck }) {
 function DiskSection({ disk }: { disk: InspectionDisk }) {
 	if (excluded(disk)) {
 		return (
-			<details className="sw-insp__disk" data-excluded="unsupported">
+			<details className="sw-insp__disk" data-excluded="unsupported" open>
 				<summary>
 					<span className="sw-insp__diskname">{disk.name}</span>
 					{disk.model && <span className="sw-insp__model">{disk.model}</span>}
@@ -97,7 +103,7 @@ function DiskSection({ disk }: { disk: InspectionDisk }) {
 	}
 	const flags = disk.checks.filter(c => c.verdict === 'flag').length;
 	return (
-		<details className="sw-insp__disk">
+		<details className="sw-insp__disk" open>
 			<summary>
 				<span className="sw-insp__diskname">{disk.name}</span>
 				{disk.model && <span className="sw-insp__model">{disk.model}</span>}
