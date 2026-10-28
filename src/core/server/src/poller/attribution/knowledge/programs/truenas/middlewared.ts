@@ -60,8 +60,7 @@ export const middlewared: Program = {
 		// useful argv.
 		{ id: 'asyncio-loop-lineage', process: 'asyncio_loop', parentProcess: 'middlewared', verifiedIn: ['TS-25.10.5'] },
 		// 27 — renamed *and* argv overwritten, so the command line is the bare
-		// word. Beats the bare-comm signature below on specificity, but ties
-		// `cgroup-anchor` inside the unit, where the id tie-break records that.
+		// word. Ties `cgroup-anchor` inside the unit; the id tie-break records that.
 		{
 			id: 'renamed-bare-argv',
 			process: 'middlewared',
@@ -71,10 +70,6 @@ export const middlewared: Program = {
 				'https://github.com/truenas/middleware/blob/TS-27.0.0-RC.1/src/middlewared/middlewared/main.py#L2002-L2003',
 			],
 		},
-		// Presenting under its own name with no argv corroboration — an
-		// already-enriched row, or a shape neither train produces exactly. This
-		// is what carried 27 before it was recognised explicitly.
-		{ id: 'own-name', process: 'middlewared' },
 		// 25.x only: without the rename the comm is just the interpreter, which
 		// the generic-name enricher would turn into "middlewared" by guesswork.
 		// Recognising it here yields a program id instead of a lucky basename.
@@ -111,10 +106,6 @@ export const middlewared: Program = {
 			// as observed live on 27.0.0-RC.1.
 			{ process: 'middlewared', commandLine: 'middlewared' },
 			{ process: 'middlewared', rawProcess: 'middlewared', commandLine: 'middlewared' },
-			// Either train, or a backfilled row whose process_name an enricher
-			// already rewrote.
-			{ process: 'middlewared', commandLine: '/usr/bin/python3 /usr/local/bin/middlewared' },
-			{ process: 'middlewared', rawProcess: 'asyncio_loop', commandLine: '' },
 			// Unit-anchored (#176). The first is the worker shape that neither
 			// 25.x signature can reach: a bare thread name, no argv, no lineage.
 			{ process: 'asyncio_loop', cgroupPath: '/system.slice/middlewared.service' },
