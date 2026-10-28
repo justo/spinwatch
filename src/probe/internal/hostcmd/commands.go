@@ -41,6 +41,11 @@ func smbstatusCmd(ctx context.Context) *exec.Cmd {
 	return hostCommand(ctx, "smbstatus", "-j")
 }
 
+func zfsGetAtimeCmd(ctx context.Context, pools []string) *exec.Cmd {
+	args := []string{"get", "-H", "-p", "-r", "-t", "filesystem", "-o", "name,property,value,source", "atime,relatime"}
+	return hostCommand(ctx, "zfs", append(args, pools...)...)
+}
+
 // Epoch bounds, because a zoneless local time is read in the host's zone, not
 // the container's, and a non-UTC NAS would query hours off its window.
 // UNVALIDATED(#278): `@<seconds>` per systemd.time(7), never run on TrueNAS. If
@@ -119,6 +124,23 @@ func ZpoolStatus(pool string) ([]byte, error) {
 // it is the one long-lived host command, and the caller owns restarts (#227).
 func ZpoolEventsFollow(ctx context.Context, onLine func(string)) error {
 	return followLines(ctx, "zpool", zpoolEventsFollowCmd, onLine)
+}
+
+// ZfsGetAtime reads atime and relatime with their source for every filesystem
+// under the given pools (#77). Stdout only: a dataset destroyed mid-walk is
+// reported on stderr and must not reach the parser as a row.
+func ZfsGetAtime(pools []string) ([]byte, error) {
+	if len(pools) == 0 {
+		return nil, errors.New("zfs get: no pools")
+	}
+	for _, pool := range pools {
+		if err := validatePool(pool); err != nil {
+			return nil, err
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeoutZpool)
+	defer cancel()
+	return runHost(ctx, "zfs", zfsGetAtimeCmd(ctx, pools))
 }
 
 // OpenSeaChestEPC reads a drive's real EPC timers via its SCSI generic handle

@@ -122,6 +122,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	let poolsFetchWarned = false;
 	let attachmentsFetchWarned = false;
 	let schedulesFetchWarned = false;
+	let atimeFetchWarned = false;
 	let jobsFetchWarned = false;
 	let jobsSyncedAt: number | null = null;
 	let jobsPrunedAt = 0;
@@ -339,6 +340,30 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			if (!schedulesFetchWarned) {
 				schedulesFetchWarned = true;
 				log.warn('probe /platform/schedules failed; scheduled-task naming inactive', { err: errString(e) });
+			}
+		}
+	};
+
+	// Stamped like pool_placement (#77). Only a 404 deletes the key: a probe that
+	// cannot read atime this tick has not shown that it changed.
+	const syncAtime = async () => {
+		try {
+			const payload = (await probe.datasetAtime(ac.signal)) as { datasets?: unknown } | null;
+			if (!Array.isArray(payload?.datasets)) throw new Error('malformed /zfs/atime payload');
+			upsertConfig(db, { dataset_atime: JSON.stringify(payload.datasets) });
+			atimeFetchWarned = false;
+		} catch (e) {
+			if (ac.signal.aborted) return;
+			if (e instanceof ProbeHttpError && e.status === 404) {
+				try {
+					db.prepare("DELETE FROM config WHERE key = 'dataset_atime'").run();
+				} catch (deleteErr) {
+					log.warn('failed to clear dataset atime', { err: errString(deleteErr) });
+				}
+			}
+			if (!atimeFetchWarned) {
+				atimeFetchWarned = true;
+				log.warn('probe /zfs/atime failed; atime insight not refreshed', { err: errString(e) });
 			}
 		}
 	};
@@ -629,6 +654,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		// After the wakes: naming is read-time, so a slow registry read costs only freshness.
 		await syncSchedules();
 		await syncJobs();
+		await syncAtime();
 	};
 
 	// Groups the tick's wake transitions into one event per pool. The grouping

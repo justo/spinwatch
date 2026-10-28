@@ -124,6 +124,7 @@ func Install(t *testing.T, opts Options) *Host {
 	// written and the fake nsenter 127s on it.
 	if versions.ZFS != "" {
 		writeScript(t, filepath.Join(hostDir, "zpool"), zpoolScript(host.ArgvLog, versions.ZFS))
+		writeScript(t, filepath.Join(hostDir, "zfs"), zfsScript(t, host.ArgvLog))
 	}
 	if versions.Hdparm != "" {
 		writeScript(t, filepath.Join(hostDir, "hdparm"), hdparmScript(host.ArgvLog, versions.Hdparm))
@@ -304,6 +305,25 @@ case "$1" in
   *) cat %q ;;
 esac
 `, argvLog, version, fixture)
+}
+
+// Replays the 25.10 rig capture of `zfs get … atime,relatime` (testdata/zfs, #77).
+func zfsScript(t *testing.T, argvLog string) string {
+	t.Helper()
+	fixture, err := filepath.Abs(filepath.Join("testdata", "zfs", "get-atime-25.10.7.txt"))
+	if err != nil {
+		t.Fatalf("resolving zfs fixture: %v", err)
+	}
+	if _, err := os.Stat(fixture); err != nil {
+		t.Fatalf("zfs fixture missing: %v", err)
+	}
+	return fmt.Sprintf(`#!/bin/sh
+echo "zfs $*" >> %q
+case "$1" in
+  get) cat %q ;;
+  *) echo "unsupported zfs command" >&2; exit 2 ;;
+esac
+`, argvLog, fixture)
 }
 
 // Replays the 25.10 rig capture (testdata/smbstatus, #239): two sessions.
