@@ -8,7 +8,6 @@ import type {
 	SleepInspection,
 } from '@spinwatch/shared';
 import { api } from '../api';
-import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 
 const ISSUE_URL = 'https://github.com/justo/spinwatch/issues/';
@@ -16,7 +15,7 @@ const ISSUE_URL = 'https://github.com/justo/spinwatch/issues/';
 const VERDICT: Record<InspectionVerdict, { label: string; tone: 'warn' | 'ok' | 'info' | 'neutral' }> = {
 	flag: { label: 'Costing sleep', tone: 'warn' },
 	ok: { label: 'Clear', tone: 'ok' },
-	info: { label: 'Data', tone: 'info' },
+	info: { label: 'Info', tone: 'info' },
 	unknown: { label: 'Unknown', tone: 'neutral' },
 	none: { label: 'Nothing', tone: 'neutral' },
 };
@@ -46,34 +45,40 @@ function CheckRow({ check }: { check: InspectionCheck }) {
 			className={`sw-insp__row sw-insp__row--${check.verdict}${check.status !== 'shipped' ? ' is-unbuilt' : ''}`}
 			data-check={check.id}
 		>
-			<div className="sw-insp__head">
-				<span className="sw-insp__input">{check.input}</span>
-				{check.issues.map(n => (
-					<a key={n} className="sw-insp__issue" href={`${ISSUE_URL}${n}`} target="_blank" rel="noreferrer">
-						#{n}
-					</a>
-				))}
-				{status && <span className="sw-insp__status">{status}</span>}
-				<span className="sw-insp__verdict">
-					<Badge tone={v.tone}>{v.label}</Badge>
-				</span>
-			</div>
-			<div className="sw-insp__summary">{check.summary}</div>
-			{check.facts.length > 0 && (
-				<dl className="sw-insp__facts">
-					{check.facts.map((f, i) => (
-						<div key={i} className="sw-insp__fact">
-							<dt>{f.label}</dt>
-							<dd>{f.value}</dd>
+			<details>
+				<summary className="sw-insp__head">
+					<span className="sw-insp__input">{check.input}</span>
+					{status && <span className="sw-insp__status">{status}</span>}
+					<span className="sw-insp__verdict">
+						<Badge tone={v.tone}>{v.label}</Badge>
+					</span>
+				</summary>
+				<div className="sw-insp__body">
+					<div className="sw-insp__summary">
+						{check.summary}{' '}
+						{check.issues.map(n => (
+							<a key={n} className="sw-insp__issue" href={`${ISSUE_URL}${n}`} target="_blank" rel="noreferrer">
+								#{n}
+							</a>
+						))}
+					</div>
+					{check.facts.length > 0 && (
+						<dl className="sw-insp__facts">
+							{check.facts.map((f, i) => (
+								<div key={i} className="sw-insp__fact">
+									<dt>{f.label}</dt>
+									<dd>{f.value}</dd>
+								</div>
+							))}
+						</dl>
+					)}
+					{check.alerts.map((a, i) => (
+						<div key={i} className="sw-insp__alert">
+							Alert active: {a.title}
 						</div>
 					))}
-				</dl>
-			)}
-			{check.alerts.map((a, i) => (
-				<div key={i} className="sw-insp__alert">
-					Alert active: {a.title}
 				</div>
-			))}
+			</details>
 		</li>
 	);
 }
@@ -119,21 +124,26 @@ function PoolCard({ pool }: { pool: InspectionPool }) {
 		c => c.verdict === 'flag',
 	).length;
 	return (
-		<Card
-			title={pool.pool ? `Pool · ${pool.pool}` : 'Drives with no pool'}
-			meta={<Badge tone={flags > 0 ? 'warn' : 'ok'}>{flags > 0 ? `${flags} flagged` : 'Nothing flagged'}</Badge>}
-		>
-			{pool.checks.length > 0 && (
-				<ul className="sw-insp__list">
-					{pool.checks.map(c => (
-						<CheckRow key={c.id} check={c} />
-					))}
-				</ul>
-			)}
-			{pool.disks.map(d => (
-				<DiskSection key={d.disk_id} disk={d} />
-			))}
-		</Card>
+		<details className="sw-card sw-insp__pool" open>
+			<summary className="sw-card__head">
+				<span className="eyebrow">{pool.pool ? `Pool · ${pool.pool}` : 'Drives with no pool'}</span>
+				<span className="sw-card__meta">
+					<Badge tone={flags > 0 ? 'warn' : 'ok'}>{flags > 0 ? `${flags} flagged` : 'Nothing flagged'}</Badge>
+				</span>
+			</summary>
+			<div className="sw-card__body">
+				{pool.checks.length > 0 && (
+					<ul className="sw-insp__list">
+						{pool.checks.map(c => (
+							<CheckRow key={c.id} check={c} />
+						))}
+					</ul>
+				)}
+				{pool.disks.map(d => (
+					<DiskSection key={d.disk_id} disk={d} />
+				))}
+			</div>
+		</details>
 	);
 }
 

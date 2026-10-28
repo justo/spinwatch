@@ -4208,6 +4208,49 @@ a:focus-visible {
 	font-family: var(--font-mono);
 	font-size: var(--t-sm);
 }
+.sw-insp__pool > summary,
+.sw-insp__disk > summary,
+.sw-insp__row > details > summary {
+	list-style: none;
+}
+.sw-insp__pool > summary::-webkit-details-marker,
+.sw-insp__disk > summary::-webkit-details-marker,
+.sw-insp__row > details > summary::-webkit-details-marker {
+	display: none;
+}
+.sw-insp__row > details > summary {
+	cursor: pointer;
+}
+.sw-insp__body {
+	margin-top: 4px;
+}
+.sw-insp__body .sw-insp__issue + .sw-insp__issue {
+	margin-left: 6px;
+}
+.sw-insp__pool > summary {
+	cursor: pointer;
+	justify-content: flex-start;
+	gap: 8px;
+}
+.sw-insp__pool > summary .sw-card__meta {
+	margin-left: auto;
+}
+.sw-insp__pool:not([open]) > summary {
+	border-bottom: none;
+}
+.sw-insp__pool > summary::before,
+.sw-insp__disk > summary::before,
+.sw-insp__row > details > summary::before {
+	content: "▸";
+	color: var(--fg-3);
+	font-size: 10px;
+	transition: transform 0.12s;
+}
+.sw-insp__pool[open] > summary::before,
+.sw-insp__disk[open] > summary::before,
+.sw-insp__row > details[open] > summary::before {
+	transform: rotate(90deg);
+}
 .sw-insp__diskname {
 	color: var(--fg-0);
 	font-weight: 500;
