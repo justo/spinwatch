@@ -56,7 +56,7 @@ describe('poolSystemDatasetRule', () => {
 		expect(poolSystemDatasetRule.evaluate(ctx(db))).toEqual([]);
 	});
 
-	// Severity tracks provenance (#175). A probe with no credential still infers
+	// Severity tracks provenance (#225). A probe with no credential still infers
 	// this from the mount table, and that stays the warn it has always been.
 	test('an inferred finding stays at warn and says it was inferred', () => {
 		const db = openMemoryDb();

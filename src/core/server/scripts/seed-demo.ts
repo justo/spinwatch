@@ -715,6 +715,34 @@ upsertJobs(
 	}),
 );
 
+// atime (#77): on for tank/shared and inherited by tank/shared/scans; the smbd wake there was all reads.
+db.prepare(
+	"UPDATE wake_attributions SET read_count = 48, write_count = 0 WHERE process_name = 'smbd' AND dataset = 'tank/shared'",
+).run();
+upsertConfig(db, {
+	dataset_atime: JSON.stringify([
+		{ dataset: 'tank', atime: 'off', atime_source: 'local', relatime: 'on', relatime_source: 'default' },
+		{
+			dataset: 'tank/nextcloud',
+			atime: 'off',
+			atime_source: 'inherited',
+			atime_inherited_from: 'tank',
+			relatime: 'on',
+			relatime_source: 'default',
+		},
+		{ dataset: 'tank/shared', atime: 'on', atime_source: 'local', relatime: 'off', relatime_source: 'local' },
+		{
+			dataset: 'tank/shared/scans',
+			atime: 'on',
+			atime_source: 'inherited',
+			atime_inherited_from: 'tank/shared',
+			relatime: 'off',
+			relatime_source: 'inherited',
+			relatime_inherited_from: 'tank/shared',
+		},
+	]),
+});
+
 // Backdate probe contact so the probe_unreachable rule trips, then run the
 // engine so the alert is raised the same way production would raise it (the
 // demo DB genuinely has no probe, so the alert is even honest).
