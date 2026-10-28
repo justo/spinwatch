@@ -10,7 +10,8 @@ export type InspectionStatus = 'shipped' | 'not_built' | 'not_planned';
 // none: nothing to show.
 export type InspectionVerdict = 'flag' | 'ok' | 'info' | 'unknown' | 'none';
 
-export type InspectionFact = { label: string; value: string };
+// group sets facts from different sources apart, so a reader never takes one column for the other.
+export type InspectionFact = { label: string; value: string; group?: string };
 
 export type InspectionCheck = {
 	id: string;

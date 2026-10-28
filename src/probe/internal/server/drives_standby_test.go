@@ -36,3 +36,18 @@ func TestHandleDrives_OmitsUnknownHDDStandby(t *testing.T) {
 		t.Errorf("body = %s, want no hdd_standby key when unknown", w.Body.String())
 	}
 }
+
+func TestHandleDrives_ServesConfiguredAdvPowerMgmt(t *testing.T) {
+	opts := defaultOpts()
+	opts.Allowlist = []string{"/dev/sda", "/dev/sdb"}
+	opts.AdvPowerMgmt = func() map[string]string { return map[string]string{"/dev/sda": "DISABLED"} }
+	w := doGet(t, buildServer(opts).Handler(), "/drives")
+	var list []Drive
+	mustDecodeJSON(t, w, &list)
+	for _, d := range list {
+		want := map[string]string{"/dev/sda": "DISABLED"}[d.Device]
+		if d.AdvPowerMgmt != want {
+			t.Errorf("%s adv_power_mgmt = %q, want %q", d.Device, d.AdvPowerMgmt, want)
+		}
+	}
+}

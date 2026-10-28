@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type {
 	InspectionCheck,
 	InspectionDisk,
+	InspectionFact,
 	InspectionPool,
 	InspectionStatus,
 	InspectionVerdict,
@@ -37,6 +38,36 @@ const TIER: Record<string, string> = {
 // A non-ATA drive (#356) has no power state, so no sleep check can pass or fail on it.
 const excluded = (disk: InspectionDisk): boolean => disk.tier === 'unsupported';
 
+function FactList({ facts }: { facts: InspectionFact[] }) {
+	return (
+		<dl className="sw-insp__facts">
+			{facts.map((f, i) => (
+				<div key={i} className="sw-insp__fact">
+					<dt>{f.label}</dt>
+					<dd>{f.value}</dd>
+				</div>
+			))}
+		</dl>
+	);
+}
+
+// Grouped facts come from different sources and render as separate labelled columns.
+function Facts({ facts }: { facts: InspectionFact[] }) {
+	if (facts.length === 0) return null;
+	if (!facts.some(f => f.group)) return <FactList facts={facts} />;
+	const groups = [...new Set(facts.map(f => f.group ?? ''))];
+	return (
+		<div className="sw-insp__groups">
+			{groups.map(g => (
+				<section key={g} className="sw-insp__group">
+					{g && <h4 className="sw-insp__group-title">{g}</h4>}
+					<FactList facts={facts.filter(f => (f.group ?? '') === g)} />
+				</section>
+			))}
+		</div>
+	);
+}
+
 function CheckRow({ check }: { check: InspectionCheck }) {
 	const v = VERDICT[check.verdict];
 	const status = STATUS[check.status];
@@ -62,16 +93,7 @@ function CheckRow({ check }: { check: InspectionCheck }) {
 							</a>
 						))}
 					</div>
-					{check.facts.length > 0 && (
-						<dl className="sw-insp__facts">
-							{check.facts.map((f, i) => (
-								<div key={i} className="sw-insp__fact">
-									<dt>{f.label}</dt>
-									<dd>{f.value}</dd>
-								</div>
-							))}
-						</dl>
-					)}
+					<Facts facts={check.facts} />
 					{check.alerts.map((a, i) => (
 						<div key={i} className="sw-insp__alert">
 							Alert active: {a.title}

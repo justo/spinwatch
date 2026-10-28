@@ -34,7 +34,8 @@ type Layout struct {
 	Aliases map[string]string // /dev/disk/by-partuuid/… → whole disk (#287)
 	// /dev/sda → configured HDD Standby. Kernel names only: an allowlist entry
 	// under /dev/disk/ gets no setting rather than a second resolver.
-	HDDStandby map[string]string
+	HDDStandby   map[string]string
+	AdvPowerMgmt map[string]string // /dev/sda → configured APM level (#20)
 	// /dev/sda → disk.query's model and serial, keyed by kernel name (#356).
 	Identity map[string]platform.DiskIdentity
 	Names    []string
@@ -120,6 +121,12 @@ func (s *Source) HDDStandby() map[string]string {
 	return s.layout.HDDStandby
 }
 
+func (s *Source) AdvPowerMgmt() map[string]string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.layout.AdvPowerMgmt
+}
+
 func (s *Source) Identity() map[string]platform.DiskIdentity {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -159,10 +166,11 @@ func (s *Source) Refresh(ctx context.Context) error {
 	changed := !maps.Equal(pools, s.Pools())
 
 	layout := Layout{
-		Pools:      pools,
-		HDDStandby: platform.HDDStandbyByDevice(disks),
-		Identity:   platform.IdentityByDevice(disks),
-		Names:      drives.PoolNames(pools),
+		Pools:        pools,
+		HDDStandby:   platform.HDDStandbyByDevice(disks),
+		AdvPowerMgmt: platform.AdvPowerMgmtByDevice(disks),
+		Identity:     platform.IdentityByDevice(disks),
+		Names:        drives.PoolNames(pools),
 	}
 	if aliases, err := s.aliases(); err == nil {
 		layout.Aliases = withAliases(s.Aliases(), aliases)

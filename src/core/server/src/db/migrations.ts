@@ -166,6 +166,15 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 10,
+		name: 'configured APM and reported EPC timers per disk (#20)',
+		up(db) {
+			const columns = new Set((db.prepare('PRAGMA table_info(disks)').all() as { name: string }[]).map(c => c.name));
+			if (!columns.has('adv_power_mgmt')) db.exec('ALTER TABLE disks ADD COLUMN adv_power_mgmt TEXT');
+			if (!columns.has('epc')) db.exec('ALTER TABLE disks ADD COLUMN epc TEXT');
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

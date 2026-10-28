@@ -520,6 +520,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				serial: drive.serial || null,
 				spec_id: matchSpec(drive.model).match,
 				hdd_standby: drive.hdd_standby || null,
+				adv_power_mgmt: drive.adv_power_mgmt || null,
+				epc: drive.epc ? JSON.stringify(drive.epc) : undefined,
 			});
 		} catch (e) {
 			log.warn('registerDisk failed', { device: drive.device, err: errString(e) });

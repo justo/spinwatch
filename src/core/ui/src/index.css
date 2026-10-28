@@ -4188,6 +4188,27 @@ a:focus-visible {
 	margin: 0;
 	color: var(--fg-1);
 }
+.sw-insp__groups {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+	gap: 8px 16px;
+	margin-top: 6px;
+}
+.sw-insp__group {
+	min-width: 0;
+	padding-left: 8px;
+	border-left: var(--border-1);
+}
+.sw-insp__group-title {
+	margin: 0;
+	font-size: var(--t-xs);
+	font-weight: 600;
+	color: var(--fg-2);
+}
+.sw-insp__group .sw-insp__facts {
+	flex-direction: column;
+	margin-top: 2px;
+}
 .sw-insp__alert {
 	margin-top: 6px;
 	font-size: var(--t-xs);

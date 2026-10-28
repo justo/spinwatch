@@ -46,6 +46,7 @@ import {
 	sleepShare,
 } from '../poller/alerts/rules/poolStoppedSleeping';
 import { probeIsRecording } from '../poller/alerts/rules/probeUnreachable';
+import type { EpcTimers } from '../poller/probe-client';
 import { ALWAYS_ON } from '../poller/alerts/rules/standbyDisabled';
 import { programById } from '../poller/attribution/knowledge/registry';
 import { classifyPlatter } from '../poller/loop/disk-io';
@@ -61,7 +62,14 @@ const WAKE_WINDOW = 7 * DAY;
 const PAUSED = 'The probe is not recording, so this rule is paused.';
 const NOT_READ = 'Not an ATA drive, so SpinWatch does not read its power state yet.';
 
-type Member = { diskId: number; name: string; model: string | null; standby: string | null };
+type Member = {
+	diskId: number;
+	name: string;
+	model: string | null;
+	standby: string | null;
+	apm: string | null;
+	epc: string | null;
+};
 type AlertRow = {
 	rule: string;
 	key: string;
@@ -130,17 +138,32 @@ export function buildSleepInspection(db: Database, now = Math.floor(Date.now() /
 	const rows = db
 		.prepare(`
       SELECT d.id AS disk_id, COALESCE(d.label, pm.device, 'disk ' || d.id) AS name, d.model AS model,
-             pm.pool AS pool, d.hdd_standby AS hdd_standby
+             pm.pool AS pool, d.hdd_standby AS hdd_standby, d.adv_power_mgmt AS apm, d.epc AS epc
         FROM disks d
         JOIN pool_memberships pm ON pm.disk_id = d.id AND pm.left_at IS NULL
        ORDER BY pm.pool = '', pm.pool, name
     `)
-		.all() as { disk_id: number; name: string; model: string | null; pool: string; hdd_standby: string | null }[];
+		.all() as {
+		disk_id: number;
+		name: string;
+		model: string | null;
+		pool: string;
+		hdd_standby: string | null;
+		apm: string | null;
+		epc: string | null;
+	}[];
 
 	const byPool = new Map<string, Member[]>();
 	for (const r of rows) {
 		if (r.pool !== '' && !monitored.has(r.pool)) continue;
-		const m = { diskId: r.disk_id, name: r.name, model: r.model, standby: r.hdd_standby };
+		const m = {
+			diskId: r.disk_id,
+			name: r.name,
+			model: r.model,
+			standby: r.hdd_standby,
+			apm: r.apm,
+			epc: r.epc,
+		};
 		const list = byPool.get(r.pool);
 		if (list) list.push(m);
 		else byPool.set(r.pool, [m]);
@@ -535,19 +558,59 @@ function diskChecks(ctx: Ctx, pool: string, m: Member, members: Member[], data: 
 			summary: 'Dropped from #226: the timeline already shows the IO that kept the drive awake.',
 		}),
 		diskPlatter(ctx, m),
-		check({
-			id: 'power_config',
-			input: 'Power configuration as reported',
-			issues: [20],
-			status: 'not_built',
-			verdict: 'info',
-			summary: 'Support panel only; concludes nothing. EPC timers from the drive are not ingested yet.',
-			facts: [
-				{ label: 'Configured in TrueNAS', value: m.standby === null ? 'not reported' : standbyLabel(m.standby) },
-				{ label: 'Reported by the drive', value: 'not ingested' },
-			],
-		}),
+		powerConfig(m),
 	];
+}
+
+const CONFIGURED = 'Configured in TrueNAS';
+const REPORTED = 'Reported by the drive';
+const NOT_EXPOSED = 'not exposed';
+const EPC_STATES = [
+	['idle_a', 'Idle A'],
+	['idle_b', 'Idle B'],
+	['idle_c', 'Idle C'],
+	['standby_y', 'Standby Y'],
+	['standby_z', 'Standby Z'],
+] as const;
+
+// States both columns and concludes nothing (#20). A zero or disabled EPC timer
+// reads "not exposed": a drive can keep its standby timer outside EPC (#226).
+function powerConfig(m: Member): InspectionCheck {
+	return check({
+		id: 'power_config',
+		input: 'Power configuration as reported',
+		issues: [20],
+		status: 'shipped',
+		verdict: 'info',
+		summary: 'Both sources side by side, with no verdict. A drive can sleep on a timer it does not expose here.',
+		facts: [
+			{ group: CONFIGURED, label: 'HDD Standby', value: m.standby === null ? 'not reported' : standbyLabel(m.standby) },
+			{ group: CONFIGURED, label: 'APM', value: m.apm === null ? 'not reported' : apmLabel(m.apm) },
+			...epcFacts(m.epc),
+		],
+	});
+}
+
+function apmLabel(value: string): string {
+	if (value === 'DISABLED') return 'Disabled';
+	return /^\d+$/.test(value) ? `Level ${value}` : value;
+}
+
+function epcFacts(raw: string | null): InspectionFact[] {
+	const fact = (label: string, value: string) => ({ group: REPORTED, label, value });
+	if (raw === null) return [fact('EPC timers', 'not read yet — read while the drive is spinning')];
+	const timers = JSON.parse(raw) as EpcTimers;
+	if (!timers.supported) return [fact('EPC timers', NOT_EXPOSED)];
+	const rows = EPC_STATES.flatMap(([key, label]) => {
+		const t = timers[key];
+		if (!t) return [];
+		return [fact(label, t.enabled && t.ms > 0 ? duration(t.ms) : NOT_EXPOSED)];
+	});
+	return rows.length > 0 ? rows : [fact('EPC timers', NOT_EXPOSED)];
+}
+
+function duration(ms: number): string {
+	return ms % 60_000 === 0 ? `${ms / 60_000} min` : `${ms / 1000} s`;
 }
 
 // No rule backs this row, so it reports and never flags.

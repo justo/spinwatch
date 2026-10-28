@@ -20,6 +20,22 @@ export type Drive = {
 	// TrueNAS' HDD Standby setting: "ALWAYS ON" or minutes as a string ("30").
 	// Configured intent, never evidence the drive sleeps.
 	hdd_standby?: string;
+	// TrueNAS' APM level: "DISABLED" or a level, verbatim. Configured intent.
+	adv_power_mgmt?: string;
+	// Absent until the probe has read the drive while spinning (#238).
+	epc?: EpcTimers;
+};
+
+export type EpcTimer = { enabled: boolean; ms: number };
+
+// A state absent from the object is one the drive does not report at all.
+export type EpcTimers = {
+	supported: boolean;
+	idle_a?: EpcTimer;
+	idle_b?: EpcTimer;
+	idle_c?: EpcTimer;
+	standby_y?: EpcTimer;
+	standby_z?: EpcTimer;
 };
 
 export type ProbeEvent = {

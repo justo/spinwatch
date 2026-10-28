@@ -26,6 +26,8 @@ type Drive struct {
 	Transport drives.Transport `json:"transport"`
 	// TrueNAS' configured HDD Standby, verbatim from disk.query (#291).
 	HDDStandby string `json:"hdd_standby,omitempty"`
+	// TrueNAS' configured APM level, verbatim from disk.query (#20).
+	AdvPowerMgmt string `json:"adv_power_mgmt,omitempty"`
 	// EPC is nil until a background read has completed for this drive (#238):
 	// the first poll that finds it spinning schedules the read, a later one
 	// serves the answer. Absent means "not known yet", never a guessed value.
@@ -68,6 +70,10 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 	if s.hddStandbyFn != nil {
 		standby = s.hddStandbyFn()
 	}
+	var advPower map[string]string
+	if s.advPowerFn != nil {
+		advPower = s.advPowerFn()
+	}
 	var identity map[string]platform.DiskIdentity
 	if s.identityFn != nil {
 		identity = s.identityFn()
@@ -85,6 +91,7 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 			}
 			drive.Pool = pools[device]
 			drive.HDDStandby = standby[device]
+			drive.AdvPowerMgmt = advPower[device]
 			if drive.Transport == drives.TransportSCSI {
 				fallBackToPlatformIdentity(drive, identity)
 			} else {
