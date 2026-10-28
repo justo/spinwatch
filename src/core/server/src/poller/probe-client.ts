@@ -199,7 +199,7 @@ export type PlacementFact = {
 	// How the probe established it: `platform` is TrueNAS' own configuration,
 	// anything else (including absent, from a probe predating #225) is inferred
 	// from the host mount table. Only the former can be graded as configuration
-	// rather than inference (#175).
+	// rather than inference (#225).
 	source?: string;
 	// Platform-sourced system_dataset only: whether the hosting pool was chosen
 	// rather than defaulted onto.
