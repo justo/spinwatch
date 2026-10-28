@@ -109,6 +109,7 @@ type Server struct {
 	zfsActivityFn func(pool string, from, to time.Time) []zfs.Activity
 	txgActivityFn func(pool string, from, to time.Time) []txg.Sample
 	snapshotsFn   func(pool string, from, to time.Time) []zfs.SnapshotBatch
+	atimeFn       func() ([]zfs.DatasetAtime, bool)
 	diskStatsFn   func(from, to time.Time) []diskstats.Window
 	journalFn     func(from, to time.Time) ([]journal.Entry, error)
 	smbFn         func() ([]smb.Session, error)
@@ -269,6 +270,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /zfs/activity", s.gated(s.handleZFSActivity))
 	mux.HandleFunc("GET /zfs/txgs", s.gated(s.handleZFSTxgs))
 	mux.HandleFunc("GET /zfs/snapshots", s.gated(s.handleZFSSnapshots))
+	mux.HandleFunc("GET /zfs/atime", s.gated(s.handleZFSAtime))
 	mux.HandleFunc("GET /diskstats/query", s.gated(s.handleDiskStats))
 	mux.HandleFunc("GET /journal/query", s.gated(s.handleJournal))
 	mux.HandleFunc("GET /smb/sessions", s.gated(s.handleSMB))

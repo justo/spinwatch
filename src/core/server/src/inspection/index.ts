@@ -51,6 +51,7 @@ import { programById } from '../poller/attribution/knowledge/registry';
 import { classifyPlatter } from '../poller/loop/disk-io';
 import { annotateAttributions, type Scheduled } from '../schedules/annotate';
 import { commandPools, displayName, displaySchedule } from '../schedules/match';
+import { type AtimeObservations, atimeCheck, observeAtime } from './atime';
 
 // The inputs listed on #220, in that table's order. Shipped checks render their
 // rule's own observe step, so a verdict here is the rule's, including why it stayed silent.
@@ -80,6 +81,7 @@ type Ctx = {
 	standby: { covered: boolean; reasons: Map<number, StandbyLossReason> };
 	peers: Map<number, PeerObservation>;
 	busy: BusyObservation[];
+	atime: AtimeObservations;
 	systemDataset: Set<string>;
 	tasks: StoredTask[];
 	covered24h: number;
@@ -118,6 +120,7 @@ export function buildSleepInspection(db: Database, now = Math.floor(Date.now() /
 		standby: { covered: standby.covered, reasons: new Map(standby.members.map(m => [m.diskId, m.reason])) },
 		peers: new Map(observePeers(actx, true).map(o => [o.diskId, o])),
 		busy: busy.identities,
+		atime: observeAtime(db, config.dataset_atime, now, monitored, busy.systemDataset),
 		systemDataset: busy.systemDataset,
 		tasks: loadScheduledTasks(db, now).filter(t => t.retiredAt === null),
 		covered24h: coveredSeconds(db, now - DAY, now),
@@ -238,14 +241,7 @@ function poolChecks(ctx: Ctx, pool: string, members: Member[], data: PoolData): 
 		unexplainedWakes(data),
 		poolInitiator(ctx, pool),
 		poolKnowledge(data),
-		check({
-			id: 'atime',
-			input: 'atime, snapshot tasks',
-			issues: [77],
-			status: 'not_built',
-			verdict: 'none',
-			summary: 'atime is not read yet. Snapshot tasks are covered by the configured-task row above.',
-		}),
+		atimeCheck(ctx.atime, pool, ctx.systemDataset),
 	];
 }
 

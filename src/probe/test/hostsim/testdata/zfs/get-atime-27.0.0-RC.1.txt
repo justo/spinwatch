@@ -1,0 +1,54 @@
+pool1	atime	off	local
+pool1	relatime	on	default
+pool1/.system	atime	off	inherited from pool1
+pool1/.system	relatime	on	default
+pool1/.system/configs-ae32c386e13840b2bf9c0083275e7941	atime	off	inherited from pool1
+pool1/.system/configs-ae32c386e13840b2bf9c0083275e7941	relatime	on	default
+pool1/.system/cores	atime	off	inherited from pool1
+pool1/.system/cores	relatime	on	default
+pool1/.system/netdata-ae32c386e13840b2bf9c0083275e7941	atime	off	inherited from pool1
+pool1/.system/netdata-ae32c386e13840b2bf9c0083275e7941	relatime	on	default
+pool1/.system/nfs	atime	off	inherited from pool1
+pool1/.system/nfs	relatime	on	default
+pool1/.system/samba4	atime	off	inherited from pool1
+pool1/.system/samba4	relatime	on	default
+pool1/.system/truenas_zfstierd	atime	off	local
+pool1/.system/truenas_zfstierd	relatime	on	default
+pool1/.system/truesearch	atime	off	inherited from pool1
+pool1/.system/truesearch	relatime	on	default
+pool1/.system/vm	atime	off	inherited from pool1
+pool1/.system/vm	relatime	on	default
+pool1/.system/webshare	atime	off	inherited from pool1
+pool1/.system/webshare	relatime	on	default
+pool1/foobar	atime	off	inherited from pool1
+pool1/foobar	relatime	on	default
+pool1/ix-apps	atime	off	local
+pool1/ix-apps	relatime	on	default
+pool1/ix-apps/app_configs	atime	off	local
+pool1/ix-apps/app_configs	relatime	on	default
+pool1/ix-apps/app_mounts	atime	off	local
+pool1/ix-apps/app_mounts	relatime	on	default
+pool1/ix-apps/app_mounts/syncthing	atime	off	local
+pool1/ix-apps/app_mounts/syncthing	relatime	on	default
+pool1/ix-apps/app_mounts/syncthing/config	atime	off	local
+pool1/ix-apps/app_mounts/syncthing/config	relatime	on	default
+pool1/ix-apps/docker	atime	off	local
+pool1/ix-apps/docker	relatime	on	default
+pool1/ix-apps/truenas_catalog	atime	off	local
+pool1/ix-apps/truenas_catalog	relatime	on	default
+pool1/sw77 space	atime	on	local
+pool1/sw77 space	relatime	on	default
+pool1/sw77inh	atime	off	inherited from pool1
+pool1/sw77inh	relatime	on	default
+pool1/sw77off	atime	off	local
+pool1/sw77off	relatime	on	default
+pool1/sw77on	atime	on	local
+pool1/sw77on	relatime	on	default
+pool1/sw77on/child	atime	on	inherited from pool1/sw77on
+pool1/sw77on/child	relatime	on	default
+pool1/sw77rel	atime	on	local
+pool1/sw77rel	relatime	on	local
+pool1/sw77strict	atime	on	local
+pool1/sw77strict	relatime	off	local
+pool2	atime	off	local
+pool2	relatime	on	default
