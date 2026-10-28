@@ -8,7 +8,6 @@ import type {
 	SleepInspection,
 } from '@spinwatch/shared';
 import { api } from '../api';
-import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 
 const ISSUE_URL = 'https://github.com/justo/spinwatch/issues/';
@@ -16,7 +15,7 @@ const ISSUE_URL = 'https://github.com/justo/spinwatch/issues/';
 const VERDICT: Record<InspectionVerdict, { label: string; tone: 'warn' | 'ok' | 'info' | 'neutral' }> = {
 	flag: { label: 'Costing sleep', tone: 'warn' },
 	ok: { label: 'Clear', tone: 'ok' },
-	info: { label: 'Data', tone: 'info' },
+	info: { label: 'Info', tone: 'info' },
 	unknown: { label: 'Unknown', tone: 'neutral' },
 	none: { label: 'Nothing', tone: 'neutral' },
 };
@@ -81,7 +80,7 @@ function CheckRow({ check }: { check: InspectionCheck }) {
 function DiskSection({ disk }: { disk: InspectionDisk }) {
 	if (excluded(disk)) {
 		return (
-			<details className="sw-insp__disk" data-excluded="unsupported" open>
+			<details className="sw-insp__disk" data-excluded="unsupported">
 				<summary>
 					<span className="sw-insp__diskname">{disk.name}</span>
 					{disk.model && <span className="sw-insp__model">{disk.model}</span>}
@@ -98,7 +97,7 @@ function DiskSection({ disk }: { disk: InspectionDisk }) {
 	}
 	const flags = disk.checks.filter(c => c.verdict === 'flag').length;
 	return (
-		<details className="sw-insp__disk" open>
+		<details className="sw-insp__disk">
 			<summary>
 				<span className="sw-insp__diskname">{disk.name}</span>
 				{disk.model && <span className="sw-insp__model">{disk.model}</span>}
@@ -119,21 +118,26 @@ function PoolCard({ pool }: { pool: InspectionPool }) {
 		c => c.verdict === 'flag',
 	).length;
 	return (
-		<Card
-			title={pool.pool ? `Pool · ${pool.pool}` : 'Drives with no pool'}
-			meta={<Badge tone={flags > 0 ? 'warn' : 'ok'}>{flags > 0 ? `${flags} flagged` : 'Nothing flagged'}</Badge>}
-		>
-			{pool.checks.length > 0 && (
-				<ul className="sw-insp__list">
-					{pool.checks.map(c => (
-						<CheckRow key={c.id} check={c} />
-					))}
-				</ul>
-			)}
-			{pool.disks.map(d => (
-				<DiskSection key={d.disk_id} disk={d} />
-			))}
-		</Card>
+		<details className="sw-card sw-insp__pool" open>
+			<summary className="sw-card__head">
+				<span className="eyebrow">{pool.pool ? `Pool · ${pool.pool}` : 'Drives with no pool'}</span>
+				<span className="sw-card__meta">
+					<Badge tone={flags > 0 ? 'warn' : 'ok'}>{flags > 0 ? `${flags} flagged` : 'Nothing flagged'}</Badge>
+				</span>
+			</summary>
+			<div className="sw-card__body">
+				{pool.checks.length > 0 && (
+					<ul className="sw-insp__list">
+						{pool.checks.map(c => (
+							<CheckRow key={c.id} check={c} />
+						))}
+					</ul>
+				)}
+				{pool.disks.map(d => (
+					<DiskSection key={d.disk_id} disk={d} />
+				))}
+			</div>
+		</details>
 	);
 }
 

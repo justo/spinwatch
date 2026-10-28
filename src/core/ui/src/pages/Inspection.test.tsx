@@ -85,4 +85,13 @@ describe('Sleep inspection', () => {
 		expect(screen.queryByText('SAS flag that must not count')).not.toBeInTheDocument();
 		expect(screen.getAllByText('1 flagged')).toHaveLength(2);
 	});
+
+	test('pools start open and drive sections start collapsed', async () => {
+		vi.spyOn(api, 'getInspection').mockResolvedValue(inspection());
+		const { container } = render(<Inspection />);
+
+		await waitFor(() => expect(screen.getByText('Pool · tank')).toBeInTheDocument());
+		expect(container.querySelector('.sw-insp__pool')).toHaveAttribute('open');
+		expect(container.querySelector('.sw-insp__disk')).not.toHaveAttribute('open');
+	});
 });
