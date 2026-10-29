@@ -37,6 +37,7 @@ import {
 	type WakeAttribution,
 } from '../../db';
 import { upsertConfig } from '../../db/queries/config';
+import { disabledPools } from '../../db/queries/poolMonitoring';
 import {
 	readSweep,
 	reconcileDatasetAttachments,
@@ -623,13 +624,15 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		// the frontend diagnostics view read instead.
 		if (!(await compat.record(info))) return;
 
+		const disabled = disabledPools(db);
 		let drives: Drive[];
 		try {
-			drives = await probe.drives(ac.signal, cfg.epcRecheckHours * 3600);
+			drives = await probe.drives(ac.signal, cfg.epcRecheckHours * 3600, [...disabled]);
 		} catch (e) {
 			if (!ac.signal.aborted) log.warn('probe /drives failed; skipping poll', { err: errString(e) });
 			return;
 		}
+		drives = drives.filter(d => !d.pool || !disabled.has(d.pool));
 
 		// Read before the writes below, not after: this stamps every transition
 		// and centres attributeWake's window, whose high-confidence band is

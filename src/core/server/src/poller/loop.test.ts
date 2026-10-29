@@ -1246,3 +1246,32 @@ describe('poller maintenance spans', () => {
 		]);
 	});
 });
+
+describe('poller and switched-off pools (#143)', () => {
+	test('asks the probe to skip them, and drops their drives if it does not', async () => {
+		const db = openMemoryDb();
+		db.prepare("INSERT INTO disabled_pools (pool) VALUES ('tank')").run();
+		const asked: string[][] = [];
+		const probe = {
+			...fakeProbe(),
+			// A probe predating exclude_pools answers with every drive regardless.
+			drives: async (_signal?: AbortSignal, _epc?: number, exclude: string[] = []) => {
+				asked.push(exclude);
+				return [
+					{ device: '/dev/sda', pool: 'tank', model: 'WD', state: 'ACTIVE', serial: 'S-A' },
+					{ device: '/dev/sdb', pool: 'pool2', model: 'WD', state: 'ACTIVE', serial: 'S-B' },
+				];
+			},
+		} as unknown as ProbeClient;
+
+		const handle = startPoller({ db, stream: new EventStream(), probe, log: silent });
+		await handle.started;
+		await handle.stop();
+
+		expect(asked[0]).toEqual(['tank']);
+		const devices = (db.prepare('SELECT device FROM pool_memberships').all() as { device: string }[]).map(
+			r => r.device,
+		);
+		expect(devices).toEqual(['/dev/sdb']);
+	});
+});

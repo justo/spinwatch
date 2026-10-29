@@ -70,6 +70,7 @@ On wake detection at time T:
 
 - Drives are discovered via middlewared's `disk.query` (ZFS pool membership) and optionally a static `DEVICES` allowlist. Discovery therefore needs the TrueNAS API key (`PUT /platform/credential`).
 - Non-rotational devices are excluded automatically.
+- A pool can be switched off on the Settings page (#143). Core stores it in `disabled_pools` and names it on every poll as `GET /drives?exclude_pools=<a,b>`, so the probe sends its drives nothing; core also drops them from the answer, for a probe that predates the parameter. A switched-off pool is out of `monitoredPools()` (so every pool-scoped alert), `/api/disks`, `drive_vanished` and the continuous sampler. Its members get an `UNMONITORED` state row at the moment it is switched off, so the gap draws as NO DATA rather than the last real state stretched across it. SSD-only pools are listed but can never be switched on.
 - The probe listens immediately and never waits on discovery. Until middlewared first answers, functional endpoints return `503 discovery pending` (and `/info` reports `discovery.pending`) rather than an empty result core would read as every drive vanishing. A `DEVICES` allowlist bypasses this gate.
 - If there are still no pool members 90 s after startup, a failing `monitored_devices` check puts the probe in [diagnostic mode](#diagnostic-mode). It is withdrawn when members appear, so a late key or a newly imported pool needs no restart.
 

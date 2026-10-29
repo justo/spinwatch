@@ -1,4 +1,4 @@
-import type { SleepInspection, WakeSmbClients } from '@spinwatch/shared';
+import type { PoolMonitoring, SleepInspection, WakeSmbClients } from '@spinwatch/shared';
 export * from './types';
 
 import type {
@@ -162,6 +162,13 @@ export const api = {
 		return request<ActivityItemDTO[]>(`/api/activity${q ? '?' + q : ''}`, { signal });
 	},
 	getPools: (signal?: AbortSignal) => request<PoolStatus[]>('/api/pools', { signal }),
+	getPoolMonitoring: () => request<PoolMonitoring[]>('/api/pools/monitoring'),
+	setPoolMonitored: (pool: string, monitored: boolean) =>
+		requestWithReason<PoolMonitoring>(`/api/pools/monitoring/${encodeURIComponent(pool)}`, {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ monitored }),
+		}),
 	getInspection: () => request<SleepInspection>('/api/inspection'),
 	getKbDigest: () => request<KbDigest>('/api/knowledge/digest'),
 	dismissKbDigest: () => request<{ ok: boolean }>('/api/knowledge/digest/dismiss', { method: 'POST' }),

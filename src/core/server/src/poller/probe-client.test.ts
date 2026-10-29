@@ -63,6 +63,14 @@ describe('reads', () => {
 		expect(seen[1]!.path).toBe('/drives');
 	});
 
+	test('names switched-off pools on /drives (#143)', async () => {
+		const { url, seen } = serve(() => json([]));
+
+		await new ProbeClient({ tcpUrl: url }).drives(undefined, 60, ['pool2', 'boot-pool']);
+
+		expect(seen[0]!.path).toBe('/drives?epc_max_age=60&exclude_pools=pool2%2Cboot-pool');
+	});
+
 	test('tolerates the empty body /health returns', async () => {
 		// A bare 200 with no body since #88. Parsing it as JSON would throw and
 		// turn a healthy probe into an unreachable one.
