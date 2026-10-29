@@ -28,11 +28,8 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 // dataset names, placement names both plus the Docker data-root, and
 // monitored_devices names the drives.
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
-	devices := []string{}
-	if s.poolsFn != nil {
-		devices, _ = s.resolveDevices()
-		slices.Sort(devices)
-	}
+	devices, _ := s.resolveDevices()
+	slices.Sort(devices)
 	watchPaths := s.watchPathsFn()
 	if watchPaths == nil {
 		watchPaths = []string{}
