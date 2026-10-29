@@ -22,23 +22,15 @@ type Deps struct {
 	// kernel or a seccomp policy can refuse fanotify regardless of what we
 	// grant ourselves, and only an attempt distinguishes the cases.
 	FanotifySupported func() error
-
-	// PathExists checks that the devices named in DEVICES exist on this host.
-	PathExists func(path string) bool
-
-	// Devices is the DEVICES allowlist as configured, empty when unset.
-	Devices []string
 }
 
-func HostDeps(devices []string, fanotifySupported func() error, pathExists func(string) bool) Deps {
+func HostDeps(fanotifySupported func() error) Deps {
 	return Deps{
 		ZpoolVersion:        hostcmd.ZpoolVersion,
 		HdparmVersion:       hostcmd.HdparmVersion,
 		JournalctlVersion:   hostcmd.JournalctlVersion,
 		OpenSeaChestVersion: hostcmd.OpenSeaChestVersion,
 		FanotifySupported:   fanotifySupported,
-		PathExists:          pathExists,
-		Devices:             devices,
 	}
 }
 
@@ -54,7 +46,6 @@ func HostDeps(devices []string, fanotifySupported func() error, pathExists func(
 //	journalctl    warn  loses daemon-wake attribution only
 //	hdparm        warn  loses manual force-sleep only
 //	openseachest  warn  loses real EPC power-timer readings only (#238)
-//	devices       warn  affects only the drives named in DEVICES
 func Run(deps Deps) Report {
 	checks := []Check{
 		presenceCheck(presenceSpec{
@@ -82,9 +73,6 @@ func Run(deps Deps) Report {
 			needs: "reading a drive's real EPC power-timer configuration (#238); without it timers show as unknown",
 		}),
 		fanotifyCheck(deps),
-	}
-	if check, configured := devicesCheck(deps); configured {
-		checks = append(checks, check)
 	}
 
 	report := Report{OK: true, Checks: checks}

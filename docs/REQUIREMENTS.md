@@ -68,9 +68,9 @@ On wake detection at time T:
 
 ### Drive discovery
 
-- Drives are discovered via middlewared's `disk.query` (ZFS pool membership) and optionally a static `DEVICES` allowlist. Discovery therefore needs the TrueNAS API key (`PUT /platform/credential`).
+- Drives are discovered via middlewared's `disk.query` (ZFS pool membership). Discovery therefore needs the TrueNAS API key (`PUT /platform/credential`).
 - Non-rotational devices are excluded automatically.
-- The probe listens immediately and never waits on discovery. Until middlewared first answers, functional endpoints return `503 discovery pending` (and `/info` reports `discovery.pending`) rather than an empty result core would read as every drive vanishing. A `DEVICES` allowlist bypasses this gate.
+- The probe listens immediately and never waits on discovery. Until middlewared first answers, functional endpoints return `503 discovery pending` (and `/info` reports `discovery.pending`) rather than an empty result core would read as every drive vanishing.
 - If there are still no pool members 90 s after startup, a failing `monitored_devices` check puts the probe in [diagnostic mode](#diagnostic-mode). It is withdrawn when members appear, so a late key or a newly imported pool needs no restart.
 
 ---
@@ -242,7 +242,7 @@ Authenticated. The bootstrap/capability handshake — what the core service need
 
 `platform` is the TrueNAS middleware transport's verdict. `state` is `disabled` (no credential — the pre-setup state, not an error), `connecting`, `connected`, `unreachable` or `unauthenticated`; the last two are never collapsed, because one is a transient reconnect and the other sends the operator to setup. `capabilities` lists the methods this NAS was observed to support, and is what a caller branches on — never a release string. `auth_mechanism` is what the API-key login negotiated — `plain` across the current support window, since SCRAM arrives in 27. It is reported so the connection is diagnosable; the choice is a compatibility one, since `middlewared` sits on the same host as the probe. The connection URI and the last error stay on `/diagnostics`. The whole block is **absent** on a probe with no transport, which is not the same as one reporting `disabled`. The key is never here, or anywhere else a read can reach.
 
-`discovery` is the pool-membership source's state. `pending` is true while functional endpoints answer `503 discovery pending` — membership has never been read and no `DEVICES` allowlist stands in; core treats that as "up, not recording" and raises no drive or probe alerts. `stale` is true when the last refresh failed and the last good layout is still being served, with the reason in `error`. `last_refresh` is absent until the first success. The whole block is absent on probes predating live discovery.
+`discovery` is the pool-membership source's state. `pending` is true while functional endpoints answer `503 discovery pending` — membership has never been read; core treats that as "up, not recording" and raises no drive or probe alerts. `stale` is true when the last refresh failed and the last good layout is still being served, with the reason in `error`. `last_refresh` is absent until the first success. The whole block is absent on probes predating live discovery.
 
 `compat` is the startup preflight verdict, and deliberately carries only booleans — host binary names, versions and command stderr live on `/diagnostics`, and the verdict is all a caller needs to decide whether to fetch that detail. `warn` marks a report that passes but is degraded, which is what tells a caller a passing verdict is still worth fetching in full. The whole block is absent on probes predating the preflight check — treat that as "no verdict", not as a failure.
 
@@ -319,7 +319,6 @@ Since the probe runs the **host's** `zpool`, `hdparm`, `journalctl` and `openSea
 | `hdparm` | host | present | warn | Loses manual force-sleep only |
 | `openSeaChest_PowerControl` | host | present | warn | Loses real EPC power-timer readings only (#238) — stock Debian package, not a TrueNAS fork, so it could disappear |
 | `fanotify` | host kernel | supported | fail | No fanotify means no wake events at all |
-| DEVICES entries | config | exist | warn | Affects only the drives named in `DEVICES` |
 
 There is no version floor. OpenZFS ≥ 2.3.0 was required while dataset discovery ran `zfs mount -j`, which below it returns nothing instead of failing; discovery reads the mount table directly since #234, so no tool left has a silent-when-old failure. The version a tool reports is still shown, as `found`.
 
@@ -361,7 +360,6 @@ Base path `/api/`. Exposed on host port (default 7070).
 |---|---|---|
 | `SOCKET_PATH` | `/run/spinwatch/probe.sock` | probe |
 | `EVENT_BUFFER_CAPACITY` | `10000` | probe |
-| `DEVICES` | — | probe — optional comma-separated device allowlist |
 | `DEBUG_PORT` | — | probe — serve full API on this TCP port |
 | `API_KEY` | — | probe — require this key on TCP port; `/health` exempt |
 | `PROBE_SOCKET` | `/run/spinwatch/probe.sock` | core — Unix socket path; if unset, poll loop is disabled |

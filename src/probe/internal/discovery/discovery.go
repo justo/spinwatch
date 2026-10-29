@@ -30,11 +30,9 @@ const (
 // Layout is one snapshot. Every map is published read-only — refresh replaces
 // them wholesale rather than mutating what a reader may be holding.
 type Layout struct {
-	Pools   map[string]string // /dev/sda → pool name
-	Aliases map[string]string // /dev/disk/by-partuuid/… → whole disk (#287)
-	// /dev/sda → configured HDD Standby. Kernel names only: an allowlist entry
-	// under /dev/disk/ gets no setting rather than a second resolver.
-	HDDStandby map[string]string
+	Pools      map[string]string // /dev/sda → pool name
+	Aliases    map[string]string // /dev/disk/by-partuuid/… → whole disk (#287)
+	HDDStandby map[string]string // /dev/sda → configured HDD Standby
 	// /dev/sda → disk.query's model and serial, keyed by kernel name (#356).
 	Identity map[string]platform.DiskIdentity
 	Names    []string
@@ -54,22 +52,20 @@ type Source struct {
 	layout Layout
 	status Status
 
-	disks     func(context.Context) ([]platform.Disk, error)
-	aliases   func() (map[string]string, error)
-	allowlist []string
-	onChange  func()
-	interval  time.Duration
-	retry     time.Duration
-	log       *slog.Logger
+	disks    func(context.Context) ([]platform.Disk, error)
+	aliases  func() (map[string]string, error)
+	onChange func()
+	interval time.Duration
+	retry    time.Duration
+	log      *slog.Logger
 
 	first chan struct{}
 	once  sync.Once
 }
 
 type Options struct {
-	Disks     func(context.Context) ([]platform.Disk, error)
-	Aliases   func() (map[string]string, error)
-	Allowlist []string
+	Disks   func(context.Context) ([]platform.Disk, error)
+	Aliases func() (map[string]string, error)
 	// OnChange fires after the monitored device set changes, so watch paths
 	// derived from it can be re-derived without waiting for a mount event.
 	OnChange func()
@@ -91,14 +87,13 @@ func New(opts Options) *Source {
 		opts.InitialRetry = initialRetry
 	}
 	return &Source{
-		disks:     opts.Disks,
-		aliases:   opts.Aliases,
-		allowlist: opts.Allowlist,
-		onChange:  opts.OnChange,
-		interval:  opts.Interval,
-		retry:     opts.InitialRetry,
-		log:       opts.Log,
-		first:     make(chan struct{}),
+		disks:    opts.Disks,
+		aliases:  opts.Aliases,
+		onChange: opts.OnChange,
+		interval: opts.Interval,
+		retry:    opts.InitialRetry,
+		log:      opts.Log,
+		first:    make(chan struct{}),
 	}
 }
 
@@ -155,7 +150,6 @@ func (s *Source) Refresh(ctx context.Context) error {
 		return err
 	}
 
-	drives.ResolveAllowlistPools(pools, s.allowlist)
 	changed := !maps.Equal(pools, s.Pools())
 
 	layout := Layout{

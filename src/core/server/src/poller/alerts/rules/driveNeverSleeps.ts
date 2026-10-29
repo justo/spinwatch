@@ -63,7 +63,7 @@ export const driveNeverSleepsRule: AlertRule = {
 		const obs = observeStandbyLoss(ctx);
 		if (!obs.recording || !obs.covered) return [];
 
-		// Group members by pool ('' = pool-less allowlist devices, kept per-disk).
+		// Group members by pool ('' = pool-less devices, kept per-disk).
 		const byPool = new Map<string, StandbyLossMember[]>();
 		for (const m of obs.members) {
 			const list = byPool.get(m.pool);

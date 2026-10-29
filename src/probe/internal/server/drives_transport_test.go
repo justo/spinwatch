@@ -12,9 +12,11 @@ import (
 func transportOpts(transports map[string]drives.Transport) (Config, *atomic.Int32) {
 	var smartctlCalls atomic.Int32
 	opts := defaultOpts()
+	devices := make([]string, 0, len(transports))
 	for device := range transports {
-		opts.Allowlist = append(opts.Allowlist, device)
+		devices = append(devices, device)
 	}
+	opts.Pools = poolsOf(devices...)
 	opts.Transport = func(device string) drives.Transport { return transports[device] }
 	opts.State = func(string) (string, error) { smartctlCalls.Add(1); return "ACTIVE", nil }
 	opts.Inventory = func(device string) (drives.DiskInfo, error) {
