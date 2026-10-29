@@ -23,7 +23,8 @@ export function poolsRoutes(db: Database) {
 		if (!row) return c.json({ error: `unknown pool: ${pool}` }, 404);
 		if (row.state === 'flash_only') return c.json({ error: `${pool} has no spinning drives to monitor` }, 409);
 		setPoolMonitored(db, pool, body.monitored, Math.floor(Date.now() / 1000));
-		return c.json(listPoolMonitoring(db).find(p => p.pool === pool));
+		// The whole list: a disabled pool that has since been exported drops out of it on re-enable.
+		return c.json(listPoolMonitoring(db));
 	});
 	return app;
 }

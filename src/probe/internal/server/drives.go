@@ -58,9 +58,8 @@ func epcMaxAge(r *http.Request) time.Duration {
 	return drives.ClampEPCMaxAge(time.Duration(seconds) * time.Second)
 }
 
-// excludedPools reads ?exclude_pools=a,b — pools the operator switched off in
-// core (#143). Like epc_max_age it rides each request, so the probe holds no
-// copy that would need pushing.
+// excludedPools reads ?exclude_pools=a,b: pools switched off in core (#143),
+// sent per request like epc_max_age so the probe holds no copy.
 func excludedPools(r *http.Request) map[string]bool {
 	excluded := map[string]bool{}
 	for _, pool := range strings.Split(r.URL.Query().Get("exclude_pools"), ",") {

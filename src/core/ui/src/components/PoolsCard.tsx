@@ -33,8 +33,7 @@ export function PoolsCard() {
 		setBusy(pool);
 		setError(null);
 		try {
-			const updated = await api.setPoolMonitored(pool, monitored);
-			setPools(prev => prev?.map(p => (p.pool === pool ? updated : p)) ?? prev);
+			setPools(await api.setPoolMonitored(pool, monitored));
 			// The drive list hides a switched-off pool, and the app loads it once.
 			useStore
 				.getState()

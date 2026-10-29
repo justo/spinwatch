@@ -632,7 +632,6 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			if (!ac.signal.aborted) log.warn('probe /drives failed; skipping poll', { err: errString(e) });
 			return;
 		}
-		drives = drives.filter(d => !d.pool || !disabled.has(d.pool));
 
 		// Read before the writes below, not after: this stamps every transition
 		// and centres attributeWake's window, whose high-confidence band is
@@ -643,6 +642,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 		await stampPoolState(cfg);
 		await syncAttachments();
+
+		// Re-read: a pool switched off during the awaits above must not get a state
+		// written after its UNMONITORED stamp. Also covers a probe ignoring exclude_pools.
+		const disabledNow = disabledPools(db);
+		drives = drives.filter(d => !d.pool || !disabledNow.has(d.pool));
 
 		// Forget devices that vanished between ticks so a re-appearance produces a
 		// fresh first-observation Transition rather than firing on stale state.

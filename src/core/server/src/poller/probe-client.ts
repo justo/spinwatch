@@ -374,9 +374,7 @@ export class ProbeClient {
 	// because the setting lives here, in the config table — the probe holds no
 	// copy, so a change takes effect on the next poll with nothing to push and
 	// no probe restart. Omitted, the probe takes its own default.
-	// excludePools are pools the operator switched off (#143): the probe sends
-	// their drives nothing. A probe predating the parameter ignores it, so the
-	// poll loop filters the answer too.
+	// excludePools (#143) rides the same way; an older probe ignores it.
 	async drives(signal?: AbortSignal, epcMaxAgeSeconds?: number, excludePools: string[] = []): Promise<Drive[]> {
 		const query = new URLSearchParams();
 		if (epcMaxAgeSeconds !== undefined) query.set('epc_max_age', String(epcMaxAgeSeconds));

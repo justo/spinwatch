@@ -60,12 +60,18 @@ describe('setPoolMonitored', () => {
 		]);
 	});
 
-	test('switching back on clears the flag and stamps nothing', () => {
+	test('switching back on clears the flag, stamps no state, and re-dates last_seen_at', () => {
 		const db = seeded();
 		setPoolMonitored(db, 'tank', false, 1000);
 		setPoolMonitored(db, 'tank', true, 2000);
 		expect(disabledPools(db).size).toBe(0);
 		expect((db.prepare('SELECT COUNT(*) AS n FROM disk_states').get() as { n: number }).n).toBe(2);
+		const seen = db
+			.prepare(
+				"SELECT d.last_seen_at AS at FROM disks d JOIN pool_memberships pm ON pm.disk_id = d.id WHERE pm.pool = 'tank'",
+			)
+			.all() as { at: number }[];
+		expect(seen.map(r => r.at)).toEqual([2000, 2000]);
 	});
 });
 
@@ -107,13 +113,14 @@ describe('/api/pools/monitoring', () => {
 
 	test('PUT switches a pool off and back on', async () => {
 		const { a, db } = app();
+		const stateOf = async (res: Response) =>
+			((await res.json()) as { pool: string; state: string }[]).find(p => p.pool === 'tank')?.state;
 		const off = await put(a, 'tank', { monitored: false });
 		expect(off.status).toBe(200);
-		expect(((await off.json()) as { state: string }).state).toBe('disabled');
+		expect(await stateOf(off)).toBe('disabled');
 		expect(disabledPools(db).has('tank')).toBe(true);
 
-		const on = await put(a, 'tank', { monitored: true });
-		expect(((await on.json()) as { state: string }).state).toBe('monitored');
+		expect(await stateOf(await put(a, 'tank', { monitored: true }))).toBe('monitored');
 	});
 
 	test('PUT refuses a flash-only pool, an unknown pool and a bad body', async () => {

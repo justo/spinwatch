@@ -26,7 +26,9 @@ describe('PoolsCard', () => {
 	});
 
 	test('switching a pool off saves it and shows the new state', async () => {
-		const set = vi.spyOn(api, 'setPoolMonitored').mockResolvedValue({ ...pools[2]!, state: 'disabled' });
+		const set = vi
+			.spyOn(api, 'setPoolMonitored')
+			.mockResolvedValue(pools.map(p => (p.pool === 'tank' ? { ...p, state: 'disabled' as const } : p)));
 		render(<PoolsCard />);
 		await userEvent.click(await screen.findByRole('switch', { name: 'Monitor tank' }));
 

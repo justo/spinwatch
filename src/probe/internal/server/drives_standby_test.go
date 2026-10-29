@@ -38,8 +38,6 @@ func TestHandleDrives_OmitsUnknownHDDStandby(t *testing.T) {
 	}
 }
 
-// A pool switched off in core (#143) is named on the request; its drives are
-// sent nothing, so no smartctl reaches them.
 func TestHandleDrives_ExcludedPoolsAreNotQueried(t *testing.T) {
 	opts := defaultOpts()
 	opts.Pools = func() map[string]string {

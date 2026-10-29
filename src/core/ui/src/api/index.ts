@@ -164,7 +164,7 @@ export const api = {
 	getPools: (signal?: AbortSignal) => request<PoolStatus[]>('/api/pools', { signal }),
 	getPoolMonitoring: () => request<PoolMonitoring[]>('/api/pools/monitoring'),
 	setPoolMonitored: (pool: string, monitored: boolean) =>
-		requestWithReason<PoolMonitoring>(`/api/pools/monitoring/${encodeURIComponent(pool)}`, {
+		requestWithReason<PoolMonitoring[]>(`/api/pools/monitoring/${encodeURIComponent(pool)}`, {
 			method: 'PUT',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ monitored }),

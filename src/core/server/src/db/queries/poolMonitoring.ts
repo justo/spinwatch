@@ -1,10 +1,10 @@
 import type { Database } from 'bun:sqlite';
-import type { PoolAccess, PoolMonitoring } from '@spinwatch/shared';
+import type { PoolMonitoring } from '@spinwatch/shared';
 import { listPoolStatus } from './pools';
+import { readPoolAccess } from './daemon';
 
-// Written for each member when its pool is switched off. Not a power state the
-// timeline knows, so the disabled span draws as NO DATA — "SpinWatch was not
-// watching" — instead of the last real state stretched across it.
+// Stamped on each member when its pool is switched off. The timeline knows no such
+// state, so the span draws as NO DATA rather than the last real state stretched over it.
 export const UNMONITORED_STATE = 'UNMONITORED';
 
 export function disabledPools(db: Database): Set<string> {
@@ -19,24 +19,12 @@ function memberCounts(db: Database): Map<string, number> {
 	return new Map(rows.map(r => [r.pool, r.n]));
 }
 
-function poolAccess(db: Database): Map<string, PoolAccess['status']> {
-	const row = db.prepare("SELECT value FROM config WHERE key = 'pool_access'").get() as { value: string } | null;
-	if (!row) return new Map();
-	try {
-		const parsed = JSON.parse(row.value) as PoolAccess[];
-		return new Map(parsed.map(a => [a.pool, a.status]));
-	} catch {
-		return new Map();
-	}
-}
-
-// Every pool any source names: the probe's /pools snapshot covers SSD pools,
-// which never register a membership, and a disabled pool stays listed so it can
-// be switched back on.
+// Every pool any source names: only the /pools snapshot sees SSD pools, and a
+// disabled pool stays listed so it can be switched back on.
 export function listPoolMonitoring(db: Database): PoolMonitoring[] {
 	const members = memberCounts(db);
 	const disabled = disabledPools(db);
-	const access = poolAccess(db);
+	const access = new Map((readPoolAccess(db) ?? []).map(a => [a.pool, a.status]));
 	const health = new Map(listPoolStatus(db).map(p => [p.name, p.health || null]));
 	const names = new Set([...members.keys(), ...disabled, ...health.keys(), ...access.keys()]);
 	return [...names]
@@ -48,13 +36,17 @@ export function listPoolMonitoring(db: Database): PoolMonitoring[] {
 		});
 }
 
-// Switching a pool off stamps UNMONITORED on each open member, so the gap is
-// recorded as one; switching it back on needs no stamp, since the poll loop
-// forgot the drives and records their next reading as a first observation.
+// Switching back on re-dates last_seen_at so the members get drive_vanished's
+// grace before their first poll, rather than reading as gone days ago.
 export function setPoolMonitored(db: Database, pool: string, monitored: boolean, now: number): void {
 	db.transaction(() => {
 		if (monitored) {
-			db.prepare('DELETE FROM disabled_pools WHERE pool = ?').run(pool);
+			const deleted = db.prepare('DELETE FROM disabled_pools WHERE pool = ?').run(pool);
+			if (deleted.changes > 0) {
+				db.prepare(
+					'UPDATE disks SET last_seen_at = ? WHERE id IN (SELECT disk_id FROM pool_memberships WHERE pool = ? AND left_at IS NULL)',
+				).run(now, pool);
+			}
 			return;
 		}
 		const inserted = db
