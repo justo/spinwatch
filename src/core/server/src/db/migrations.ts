@@ -166,6 +166,18 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 10,
+		name: 'pools the operator stopped monitoring (#143)',
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS disabled_pools (
+          pool        TEXT PRIMARY KEY,
+          disabled_at INTEGER NOT NULL DEFAULT (unixepoch())
+        );
+      `);
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

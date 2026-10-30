@@ -33,6 +33,14 @@ describe('driveVanishedRule', () => {
 		expect(drafts[0]!.context).toMatchObject({ pool: 'tank', device: '/dev/sda' });
 	});
 
+	test('a drive in a switched-off pool is not missing (#143)', () => {
+		const db = openMemoryDb();
+		const id = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'S-A' });
+		setLastSeen(db, id, NOW - 3600);
+		db.prepare("INSERT INTO disabled_pools (pool) VALUES ('tank')").run();
+		expect(driveVanishedRule.evaluate(ctx(db))).toEqual([]);
+	});
+
 	test('a brief absence within the grace window stays silent', () => {
 		const db = openMemoryDb();
 		const id = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'S-A' });

@@ -7,3 +7,4 @@ export * from './vdev';
 export * from './poolAccess';
 export * from './inspection';
 export * from './smb';
+export * from './poolMonitoring';

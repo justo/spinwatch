@@ -104,6 +104,8 @@ db.prepare(`
 			],
 		},
 		backup: { health: 'ONLINE', status_text: '', errors_text: 'No known data errors', vdevs: [] },
+		// All flash, so it registers no drive: Settings lists it as never monitored (#143).
+		'boot-pool': { health: 'ONLINE', status_text: '', errors_text: 'No known data errors', vdevs: [] },
 	}),
 );
 

@@ -41,6 +41,16 @@ paths:
             minimum: 300
             maximum: 2592000
             default: 21600
+        - name: exclude_pools
+          in: query
+          required: false
+          description: |
+            Comma-separated pools the operator switched off in core (#143).
+            Their drives are omitted and sent nothing. Like `epc_max_age`, the
+            caller owns the setting and sends it per request.
+          schema:
+            type: string
+            example: pool2,boot-pool
       responses:
         "200":
           description: Array of drives (may be empty)
