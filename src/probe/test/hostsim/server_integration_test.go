@@ -33,9 +33,9 @@ import (
 
 // serveProbe starts the real server on a Unix socket and returns a client bound
 // to it. Everything is torn down when the test ends.
-func serveProbe(t *testing.T, report preflight.Report, allowlist []string) *http.Client {
+func serveProbe(t *testing.T, report preflight.Report) *http.Client {
 	t.Helper()
-	return serveProbeWith(t, report, func(cfg *server.Config) { cfg.Allowlist = allowlist })
+	return serveProbeWith(t, report, func(*server.Config) {})
 }
 
 func serveProbeWith(t *testing.T, report preflight.Report, configure func(*server.Config)) *http.Client {
@@ -69,6 +69,7 @@ func serveProbeWith(t *testing.T, report preflight.Report, configure func(*serve
 		Inventory:  drives.Inventory,
 		Standby:    drives.Standby,
 		Pools:      func() map[string]string { return map[string]string{"/dev/sda": "tank"} },
+		Rotational: func(string) bool { return true },
 		PoolNames:  func() []string { return []string{"tank"} },
 		PoolStatus: zfs.NewStatusReader().PoolStatus,
 		APIKey:     "", // auth is covered by unit tests
@@ -133,11 +134,11 @@ func getJSON(t *testing.T, c *http.Client, path string, into any) int {
 // A probe whose host checks out serves normally, and says so on /info.
 func TestServer_OverSocket_HealthyHostServesNormally(t *testing.T) {
 	hostsim.Install(t, hostsim.Options{Versions: hostsim.Default()})
-	report := preflight.Run(deps(nil))
+	report := preflight.Run(deps())
 	if !report.OK {
 		t.Fatalf("fixture should be healthy: %v", report.Failures())
 	}
-	client := serveProbe(t, report, []string{"/dev/sda"})
+	client := serveProbe(t, report)
 
 	// Liveness is a bare 200 with no body since #88.
 	if code := getJSON(t, client, "/health", nil); code != http.StatusOK {
@@ -185,11 +186,11 @@ func TestServer_OverSocket_MissingZpoolEntersDiagnosticMode(t *testing.T) {
 	v.ZFS = ""
 	hostsim.Install(t, hostsim.Options{Versions: v})
 
-	report := preflight.Run(deps(nil))
+	report := preflight.Run(deps())
 	if report.OK {
 		t.Fatal("fixture should fail preflight")
 	}
-	client := serveProbe(t, report, []string{"/dev/sda"})
+	client := serveProbe(t, report)
 
 	// Liveness stays up; the verdict does not.
 	if code := getJSON(t, client, "/health", nil); code != http.StatusOK {
@@ -259,8 +260,8 @@ func TestServer_OverSocket_MissingZpoolEntersDiagnosticMode(t *testing.T) {
 func TestServer_OverSocket_NamespaceDeniedEntersDiagnosticMode(t *testing.T) {
 	hostsim.Install(t, hostsim.Options{Versions: hostsim.Default(), NamespaceDenied: true})
 
-	report := preflight.Run(deps(nil))
-	client := serveProbe(t, report, []string{"/dev/sda"})
+	report := preflight.Run(deps())
+	client := serveProbe(t, report)
 
 	if code := getJSON(t, client, "/drives", nil); code != http.StatusServiceUnavailable {
 		t.Errorf("/drives = %d, want 503", code)
@@ -288,7 +289,7 @@ func TestServer_OverSocket_DiagnosticsWireShape(t *testing.T) {
 	v.Journalctl = ""
 	hostsim.Install(t, hostsim.Options{Versions: v})
 
-	client := serveProbe(t, preflight.Run(deps(nil)), nil)
+	client := serveProbe(t, preflight.Run(deps()))
 
 	var raw map[string]any
 	getJSON(t, client, "/diagnostics", &raw)
@@ -327,11 +328,11 @@ func TestServer_OverSocket_DiagnosticsWireShape(t *testing.T) {
 // status func; this is the only place the two halves are proven to fit (#209).
 func TestPools_VdevsSurviveTheRealChain(t *testing.T) {
 	hostsim.Install(t, hostsim.Options{Versions: hostsim.Default()})
-	report := preflight.Run(deps(nil))
+	report := preflight.Run(deps())
 	if !report.OK {
 		t.Fatalf("fixture should be healthy: %v", report.Failures())
 	}
-	client := serveProbe(t, report, []string{"/dev/sda"})
+	client := serveProbe(t, report)
 
 	var pools []server.Pool
 	if code := getJSON(t, client, "/pools", &pools); code != http.StatusOK {
@@ -375,7 +376,7 @@ func TestPools_VdevsSurviveTheRealChain(t *testing.T) {
 func TestServer_OverSocket_EPCTimersFromOpenSeaChest(t *testing.T) {
 	host := hostsim.Install(t, hostsim.Options{Versions: hostsim.Default()})
 	hostsim.InstallSysBlock(t, map[string]string{"sda": "sg0"})
-	client := serveProbe(t, preflight.Run(deps(nil)), []string{"/dev/sda"})
+	client := serveProbe(t, preflight.Run(deps()))
 
 	type epcTimerJSON struct {
 		Enabled bool  `json:"enabled"`
@@ -440,7 +441,7 @@ func TestServer_OverSocket_EPCTimersFromOpenSeaChest(t *testing.T) {
 func TestServer_OverSocket_EPCSkippedWithoutSGHandle(t *testing.T) {
 	host := hostsim.Install(t, hostsim.Options{Versions: hostsim.Default()})
 	hostsim.InstallSysBlock(t, map[string]string{}) // no handles for anything
-	client := serveProbe(t, preflight.Run(deps(nil)), []string{"/dev/sda"})
+	client := serveProbe(t, preflight.Run(deps()))
 
 	for range 3 {
 		var drivesResp []struct {
@@ -462,7 +463,7 @@ func TestServer_OverSocket_EPCSkippedWithoutSGHandle(t *testing.T) {
 // The rig capture through the whole chain: nsenter, plain `-j`, parse, route.
 func TestServer_OverSocket_SMBSessionsFromSmbstatus(t *testing.T) {
 	host := hostsim.Install(t, hostsim.Options{Versions: hostsim.Default()})
-	client := serveProbe(t, preflight.Run(deps(nil)), []string{"/dev/sda"})
+	client := serveProbe(t, preflight.Run(deps()))
 
 	var sessions []smb.Session
 	if code := getJSON(t, client, "/smb/sessions", &sessions); code != http.StatusOK {
@@ -481,7 +482,7 @@ func TestServer_OverSocket_SMBSessionsWithoutSmbstatus(t *testing.T) {
 	versions := hostsim.Default()
 	versions.Smbstatus = ""
 	hostsim.Install(t, hostsim.Options{Versions: versions})
-	client := serveProbe(t, preflight.Run(deps(nil)), []string{"/dev/sda"})
+	client := serveProbe(t, preflight.Run(deps()))
 
 	if code := getJSON(t, client, "/smb/sessions", nil); code != http.StatusServiceUnavailable {
 		t.Fatalf("/smb/sessions = %d, want 503", code)
@@ -494,8 +495,8 @@ func TestServer_OverSocket_SMBSessionsWithoutSmbstatus(t *testing.T) {
 func TestServer_OverSocket_SCSIDriveIsNeverQueried(t *testing.T) {
 	host := hostsim.Install(t, hostsim.Options{Versions: hostsim.Default()})
 	hostsim.InstallSysfsCaptures(t, map[string]string{"sda": "scsi-virtio", "sdo": "ata-ahci"})
-	client := serveProbeWith(t, preflight.Run(deps(nil)), func(cfg *server.Config) {
-		cfg.Allowlist = []string{"/dev/sda", "/dev/sdo"}
+	client := serveProbeWith(t, preflight.Run(deps()), func(cfg *server.Config) {
+		cfg.Pools = func() map[string]string { return map[string]string{"/dev/sda": "tank", "/dev/sdo": "tank"} }
 		cfg.Identity = func() map[string]platform.DiskIdentity {
 			return map[string]platform.DiskIdentity{"/dev/sda": {Model: "QEMU_HARDDISK", Serial: "VDEV0001"}}
 		}

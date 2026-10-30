@@ -115,8 +115,8 @@ export function vdevReadingsByDisk(pools: PoolHealth[], members?: PoolMember[]):
 		}
 		// Only a leaf in trouble justifies overwriting a member's reading. A
 		// pool whose leaves are all ONLINE but whose members are registered
-		// under paths zpool does not use (an operator's /dev/disk/by-id
-		// allowlist) is an attribution gap, not a fault, and must not be
+		// under paths zpool does not use (a pre-#387 /dev/disk/by-id DEVICES
+		// entry) is an attribution gap, not a fault, and must not be
 		// reported as one.
 		if (!unplaceable.some(r => r.state !== 'ONLINE')) continue;
 		for (const device of orphaned) {

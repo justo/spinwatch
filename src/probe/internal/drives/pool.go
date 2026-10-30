@@ -1,7 +1,6 @@
 package drives
 
 import (
-	"log/slog"
 	"path/filepath"
 	"sort"
 )
@@ -21,48 +20,6 @@ func ResolveMemberPath(path string, aliases map[string]string) string {
 		return device
 	}
 	return path
-}
-
-// ResolveAllowlistPools extends pools in place so each allowlist entry is a key
-// mapping to the pool it belongs to.
-//
-// pools is keyed by kernel names (/dev/sda), but a DEVICES entry may be one of
-// the kernel's stable symlinks instead — /dev/disk/by-id/… is the recommended
-// form, because kernel names shuffle across reboots — and a symlink never
-// matches a kernel-name key. Without this, every drive named that way reports
-// an empty pool on GET /drives while looking otherwise healthy.
-//
-// The alias is added under the entry as configured, so the operator's chosen
-// name is what the API keeps reporting. Best effort: an entry that does not
-// resolve, or resolves to something discovery never saw, is left as-is.
-func ResolveAllowlistPools(pools map[string]string, allowlist []string) {
-	if len(pools) == 0 {
-		return
-	}
-	for _, entry := range allowlist {
-		if _, known := pools[entry]; known {
-			continue
-		}
-		resolved, err := filepath.EvalSymlinks(entry)
-		if err != nil {
-			slog.Debug("allowlist device did not resolve — pool association unavailable",
-				"device", entry, "err", err)
-			continue
-		}
-		// pools keys whole disks, but a by-id symlink may point at either the
-		// disk or one of its partitions.
-		pool, member := pools[resolved]
-		if !member {
-			pool, member = pools[parentDevice(resolved)]
-		}
-		if !member {
-			slog.Debug("allowlist device is not a known pool member",
-				"device", entry, "resolved", resolved)
-			continue
-		}
-		pools[entry] = pool
-		slog.Debug("resolved allowlist device to pool", "device", entry, "resolved", resolved, "pool", pool)
-	}
 }
 
 // PoolNames returns the distinct pool names in a device → pool map, sorted.

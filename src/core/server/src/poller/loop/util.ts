@@ -34,7 +34,7 @@ export function sleep(ms: number, signal: AbortSignal): Promise<void> {
 export const unixSeconds = (at: Date): number => Math.floor(at.getTime() / 1000);
 
 // Real pools key by name so every device in the pool is halted together;
-// pool-less (allowlist) devices key by their own path so abandoning one does
+// pool-less devices key by their own path so abandoning one does
 // not take the others down with it.
 export function poolKeyOf(pool: string | null | undefined, device: string): string {
 	return pool && pool.length > 0 ? pool : `dev:${device}`;
