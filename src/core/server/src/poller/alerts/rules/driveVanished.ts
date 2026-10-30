@@ -18,6 +18,7 @@ import { absenceCutoff } from '../../../presence';
 //     afterwards is truly missing.
 //   • Disks in a pool with an active topology_change alert are skipped — that
 //     pool's monitoring is deliberately halted, so its stamps age by design.
+//     So are disks in a pool the operator switched off (#143).
 export const driveVanishedRule: AlertRule = {
 	id: 'drive_vanished',
 	evaluate(ctx: AlertContext): RuleDraft[] {
@@ -37,6 +38,7 @@ export const driveVanishedRule: AlertRule = {
         JOIN pool_memberships pm ON pm.disk_id = d.id AND pm.left_at IS NULL
         WHERE d.last_seen_at IS NOT NULL
           AND d.last_seen_at < ?
+          AND pm.pool NOT IN (SELECT pool FROM disabled_pools)
           AND NOT EXISTS (
             SELECT 1 FROM alerts a
             WHERE a.rule = 'topology_change'

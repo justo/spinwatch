@@ -2,6 +2,7 @@ package server
 
 import (
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -34,5 +35,27 @@ func TestHandleDrives_OmitsUnknownHDDStandby(t *testing.T) {
 	w := doGet(t, buildServer(opts).Handler(), "/drives")
 	if strings.Contains(w.Body.String(), "hdd_standby") {
 		t.Errorf("body = %s, want no hdd_standby key when unknown", w.Body.String())
+	}
+}
+
+func TestHandleDrives_ExcludedPoolsAreNotQueried(t *testing.T) {
+	opts := defaultOpts()
+	opts.Pools = func() map[string]string {
+		return map[string]string{"/dev/sda": "tank", "/dev/sdb": "pool2", "/dev/sdc": "boot-pool"}
+	}
+	opts.Rotational = func(string) bool { return true }
+	var queried sync.Map
+	opts.State = func(device string) (string, error) { queried.Store(device, true); return "ACTIVE", nil }
+
+	w := doGet(t, buildServer(opts).Handler(), "/drives?exclude_pools=pool2,boot-pool")
+	var list []Drive
+	mustDecodeJSON(t, w, &list)
+	if len(list) != 1 || list[0].Device != "/dev/sda" {
+		t.Fatalf("drives = %+v, want only /dev/sda", list)
+	}
+	for _, device := range []string{"/dev/sdb", "/dev/sdc"} {
+		if _, ok := queried.Load(device); ok {
+			t.Errorf("%s was queried despite its pool being excluded", device)
+		}
 	}
 }

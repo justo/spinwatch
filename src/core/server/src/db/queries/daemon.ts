@@ -24,15 +24,16 @@ export function getDaemonStatus(db: Database): DaemonStatus {
 	const fatraceRow = db.prepare("SELECT value FROM config WHERE key='daemon_fatrace_paths'").get() as {
 		value: string;
 	} | null;
-	const accessRow = db.prepare("SELECT value FROM config WHERE key='pool_access'").get() as {
-		value: string;
-	} | null;
 	const lastSeenAt = pingRow?.last_ping ?? null;
 	const pingInterval = parseInt(pingIntervalRow?.value ?? '5');
 	const now = Math.floor(Date.now() / 1000);
 	const secondsAgo = lastSeenAt !== null ? now - lastSeenAt : null;
 	const online = secondsAgo !== null && secondsAgo < pingInterval * 3;
 	const fatrace_paths: string[] | null | undefined = fatraceRow ? JSON.parse(fatraceRow.value) : undefined;
-	const pool_access: PoolAccess[] | undefined = accessRow ? JSON.parse(accessRow.value) : undefined;
-	return { online, last_seen_at: lastSeenAt, seconds_ago: secondsAgo, fatrace_paths, pool_access };
+	return { online, last_seen_at: lastSeenAt, seconds_ago: secondsAgo, fatrace_paths, pool_access: readPoolAccess(db) };
+}
+
+export function readPoolAccess(db: Database): PoolAccess[] | undefined {
+	const row = db.prepare("SELECT value FROM config WHERE key='pool_access'").get() as { value: string } | null;
+	return row ? JSON.parse(row.value) : undefined;
 }

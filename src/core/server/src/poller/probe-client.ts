@@ -374,10 +374,12 @@ export class ProbeClient {
 	// because the setting lives here, in the config table — the probe holds no
 	// copy, so a change takes effect on the next poll with nothing to push and
 	// no probe restart. Omitted, the probe takes its own default.
-	async drives(signal?: AbortSignal, epcMaxAgeSeconds?: number): Promise<Drive[]> {
-		const query =
-			epcMaxAgeSeconds === undefined ? undefined : new URLSearchParams({ epc_max_age: String(epcMaxAgeSeconds) });
-		return this.getList<Drive>('/drives', query, signal);
+	// excludePools (#143) rides the same way; an older probe ignores it.
+	async drives(signal?: AbortSignal, epcMaxAgeSeconds?: number, excludePools: string[] = []): Promise<Drive[]> {
+		const query = new URLSearchParams();
+		if (epcMaxAgeSeconds !== undefined) query.set('epc_max_age', String(epcMaxAgeSeconds));
+		if (excludePools.length > 0) query.set('exclude_pools', excludePools.join(','));
+		return this.getList<Drive>('/drives', query.size > 0 ? query : undefined, signal);
 	}
 
 	// Pool health as zpool reports it (ONLINE, DEGRADED, …). Pools whose status

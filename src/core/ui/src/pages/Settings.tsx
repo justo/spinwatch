@@ -7,6 +7,7 @@ import { Toggle } from '../components/ui/Toggle';
 import { ApiKeysCard } from '../components/ApiKeysCard';
 import { PlatformCard } from '../components/PlatformCard';
 import { DatabaseCard } from '../components/DatabaseCard';
+import { PoolsCard } from '../components/PoolsCard';
 
 type Draft = {
 	poll_interval_seconds: number;
@@ -324,6 +325,7 @@ export default function Settings() {
 				{status === 'error' && <span className="sw-set-status sw-set-status--alert">Save failed</span>}
 			</div>
 
+			<PoolsCard />
 			<PlatformCard />
 			<ApiKeysCard />
 			<DatabaseCard />
