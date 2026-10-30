@@ -37,11 +37,21 @@ func defaultOpts() Config {
 		Inventory: func(device string) (drives.DiskInfo, error) {
 			return drives.DiskInfo{Device: device, Model: "TestModel", Serial: "SN001"}, nil
 		},
-		Standby:   func(string) error { return nil },
-		Pools:     func() map[string]string { return nil },
-		Transport: func(string) drives.Transport { return drives.TransportATA },
-		Log:       discardLog,
+		Standby:    func(string) error { return nil },
+		Pools:      func() map[string]string { return nil },
+		Rotational: func(string) bool { return true },
+		Transport:  func(string) drives.Transport { return drives.TransportATA },
+		Log:        discardLog,
 	}
+}
+
+// poolsOf places each device in pool "tank".
+func poolsOf(devices ...string) func() map[string]string {
+	pools := make(map[string]string, len(devices))
+	for _, device := range devices {
+		pools[device] = "tank"
+	}
+	return func() map[string]string { return pools }
 }
 
 func buildServer(opts Config) *Server {
@@ -194,7 +204,6 @@ func TestIsAllowedPath_EmptyWatchPaths(t *testing.T) {
 
 func TestHandleDrives_NoDevices_ReturnsEmptyArray(t *testing.T) {
 	opts := defaultOpts()
-	// Empty allowlist + empty pools → no devices.
 	opts.Pools = func() map[string]string { return map[string]string{} }
 	h := buildServer(opts).Handler()
 
@@ -213,9 +222,8 @@ func TestHandleDrives_NoDevices_ReturnsEmptyArray(t *testing.T) {
 	}
 }
 
-func TestHandleDrives_AllowlistDevices_Returned(t *testing.T) {
+func TestHandleDrives_PoolDevices_Returned(t *testing.T) {
 	opts := defaultOpts()
-	opts.Allowlist = []string{"/dev/sda"}
 	opts.Pools = func() map[string]string { return map[string]string{"/dev/sda": "tank"} }
 	h := buildServer(opts).Handler()
 
@@ -238,28 +246,7 @@ func TestHandleDrives_AllowlistDevices_Returned(t *testing.T) {
 	}
 }
 
-func TestHandleDrives_AllowlistIgnoresPools(t *testing.T) {
-	// Allowlist non-empty: only allowlist devices are queried, not pool devices.
-	opts := defaultOpts()
-	opts.Allowlist = []string{"/dev/sda"}
-	opts.Pools = func() map[string]string {
-		return map[string]string{"/dev/sdb": "otherpool"}
-	}
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, "/drives")
-	var driveList []Drive
-	mustDecodeJSON(t, w, &driveList)
-
-	if len(driveList) != 1 {
-		t.Fatalf("allowlist=sda: expected 1 drive, got %d: %v", len(driveList), driveList)
-	}
-	if driveList[0].Device != "/dev/sda" {
-		t.Errorf("wrong device returned: %q", driveList[0].Device)
-	}
-}
-
-func TestHandleDrives_NoPools_NoAllowlist_ReturnsEmpty(t *testing.T) {
+func TestHandleDrives_NoPools_ReturnsEmpty(t *testing.T) {
 	opts := defaultOpts()
 	opts.Pools = func() map[string]string { return nil }
 	h := buildServer(opts).Handler()
@@ -268,13 +255,13 @@ func TestHandleDrives_NoPools_NoAllowlist_ReturnsEmpty(t *testing.T) {
 	var driveList []Drive
 	mustDecodeJSON(t, w, &driveList)
 	if len(driveList) != 0 {
-		t.Errorf("no pools, no allowlist: expected empty, got %v", driveList)
+		t.Errorf("no pools: expected empty, got %v", driveList)
 	}
 }
 
 func TestHandleDrives_StateFnError_DeviceSkipped(t *testing.T) {
 	opts := defaultOpts()
-	opts.Allowlist = []string{"/dev/sda"}
+	opts.Pools = poolsOf("/dev/sda")
 	opts.State = func(string) (string, error) {
 		return "", io.ErrUnexpectedEOF
 	}
@@ -290,7 +277,7 @@ func TestHandleDrives_StateFnError_DeviceSkipped(t *testing.T) {
 
 func TestHandleDrives_InventoryFnError_DeviceSkipped(t *testing.T) {
 	opts := defaultOpts()
-	opts.Allowlist = []string{"/dev/sda"}
+	opts.Pools = poolsOf("/dev/sda")
 	opts.Inventory = func(string) (drives.DiskInfo, error) {
 		return drives.DiskInfo{}, io.ErrUnexpectedEOF
 	}
@@ -307,7 +294,7 @@ func TestHandleDrives_InventoryFnError_DeviceSkipped(t *testing.T) {
 func TestHandleDrives_PartialFailure_OtherDevicesIncluded(t *testing.T) {
 	// Two devices: one stateFn fails, one succeeds.
 	opts := defaultOpts()
-	opts.Allowlist = []string{"/dev/sda", "/dev/sdb"}
+	opts.Pools = poolsOf("/dev/sda", "/dev/sdb")
 	opts.State = func(device string) (string, error) {
 		if device == "/dev/sda" {
 			return "", io.ErrUnexpectedEOF
@@ -329,7 +316,6 @@ func TestHandleDrives_PartialFailure_OtherDevicesIncluded(t *testing.T) {
 
 func TestHandleDrives_MultipleDevices_AllReturned(t *testing.T) {
 	opts := defaultOpts()
-	opts.Allowlist = []string{"/dev/sda", "/dev/sdb", "/dev/sdc"}
 	opts.Pools = func() map[string]string {
 		return map[string]string{
 			"/dev/sda": "tank",
@@ -349,7 +335,6 @@ func TestHandleDrives_MultipleDevices_AllReturned(t *testing.T) {
 
 func TestHandleDrives_DriveFieldsPopulated(t *testing.T) {
 	opts := defaultOpts()
-	opts.Allowlist = []string{"/dev/sda"}
 	opts.Pools = func() map[string]string { return map[string]string{"/dev/sda": "mypool"} }
 	opts.State = func(string) (string, error) { return "STANDBY", nil }
 	opts.Inventory = func(device string) (drives.DiskInfo, error) {
@@ -378,27 +363,6 @@ func TestHandleDrives_DriveFieldsPopulated(t *testing.T) {
 		t.Errorf("State: got %q", d.State)
 	}
 }
-
-func TestHandleDrives_DeviceNotInPools_PoolFieldEmpty(t *testing.T) {
-	// Device in allowlist but not in pools map — Pool should be "".
-	opts := defaultOpts()
-	opts.Allowlist = []string{"/dev/sda"}
-	opts.Pools = func() map[string]string { return map[string]string{} }
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, "/drives")
-	var driveList []Drive
-	mustDecodeJSON(t, w, &driveList)
-
-	if len(driveList) != 1 {
-		t.Fatalf("expected 1 drive, got %d", len(driveList))
-	}
-	if driveList[0].Pool != "" {
-		t.Errorf("Pool should be empty for device not in pools, got %q", driveList[0].Pool)
-	}
-}
-
-// --- GET /pools ---
 
 func TestHandlePools_ReturnsHealthPerPool(t *testing.T) {
 	opts := defaultOpts()
@@ -798,9 +762,9 @@ func TestHandleSleep_EmptyDevice_Returns400(t *testing.T) {
 }
 
 func TestHandleSleep_UnknownDevice_Returns404(t *testing.T) {
-	// Allowlist set to /dev/sda; client asks for /dev/sdb.
+	// /dev/sda is managed; client asks for /dev/sdb.
 	opts := defaultOpts()
-	opts.Allowlist = []string{"/dev/sda"}
+	opts.Pools = poolsOf("/dev/sda")
 	called := false
 	opts.Standby = func(string) error { called = true; return nil }
 	h := buildServer(opts).Handler()
@@ -815,7 +779,7 @@ func TestHandleSleep_UnknownDevice_Returns404(t *testing.T) {
 }
 
 func TestHandleSleep_NonRotationalDevice_Returns404(t *testing.T) {
-	// No allowlist; pool device exists but rotationalFn says SSD → must be 404.
+	// Pool device exists but rotationalFn says SSD → must be 404.
 	opts := defaultOpts()
 	opts.Pools = func() map[string]string { return map[string]string{"/dev/sda": "flash"} }
 	opts.Rotational = func(string) bool { return false }
@@ -832,9 +796,8 @@ func TestHandleSleep_NonRotationalDevice_Returns404(t *testing.T) {
 	}
 }
 
-func TestHandleSleep_AllowlistedDevice_Returns204(t *testing.T) {
+func TestHandleSleep_ManagedDevice_Returns204(t *testing.T) {
 	opts := defaultOpts()
-	opts.Allowlist = []string{"/dev/sda"}
 	opts.Pools = func() map[string]string { return map[string]string{"/dev/sda": "tank"} }
 	var gotDevice string
 	opts.Standby = func(d string) error { gotDevice = d; return nil }
@@ -842,7 +805,7 @@ func TestHandleSleep_AllowlistedDevice_Returns204(t *testing.T) {
 
 	w := doPost(t, h, "/sleep?device=/dev/sda")
 	if w.Code != http.StatusNoContent {
-		t.Errorf("allowlisted device: status = %d, want 204 (body: %s)", w.Code, w.Body.String())
+		t.Errorf("managed device: status = %d, want 204 (body: %s)", w.Code, w.Body.String())
 	}
 	if gotDevice != "/dev/sda" {
 		t.Errorf("standbyFn called with %q, want /dev/sda", gotDevice)
@@ -850,7 +813,6 @@ func TestHandleSleep_AllowlistedDevice_Returns204(t *testing.T) {
 }
 
 func TestHandleSleep_RotationalDevice_Returns204(t *testing.T) {
-	// No allowlist; rotational pool device should be accepted.
 	opts := defaultOpts()
 	opts.Pools = func() map[string]string { return map[string]string{"/dev/sda": "tank"} }
 	opts.Rotational = func(string) bool { return true }
@@ -869,7 +831,7 @@ func TestHandleSleep_RotationalDevice_Returns204(t *testing.T) {
 
 func TestHandleSleep_StandbyFnError_Returns500WithBody(t *testing.T) {
 	opts := defaultOpts()
-	opts.Allowlist = []string{"/dev/sda"}
+	opts.Pools = poolsOf("/dev/sda")
 	opts.Standby = func(string) error { return io.ErrUnexpectedEOF }
 	h := buildServer(opts).Handler()
 
@@ -887,16 +849,16 @@ func TestHandleSleep_DeviceWithSpecialCharsInPath_StillValidated(t *testing.T) {
 	// decoded string against resolveDevices(). Confirms an arbitrary string
 	// can't bypass the membership check.
 	opts := defaultOpts()
-	opts.Allowlist = []string{"/dev/disk/by-id/wwn-0x5000c500abc"}
+	opts.Pools = poolsOf("/dev/sda")
 	var gotDevice string
 	opts.Standby = func(d string) error { gotDevice = d; return nil }
 	h := buildServer(opts).Handler()
 
-	w := doPost(t, h, "/sleep?device=%2Fdev%2Fdisk%2Fby-id%2Fwwn-0x5000c500abc")
+	w := doPost(t, h, "/sleep?device=%2Fdev%2Fsda")
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("encoded path: status = %d, want 204 (body: %s)", w.Code, w.Body.String())
 	}
-	if gotDevice != "/dev/disk/by-id/wwn-0x5000c500abc" {
+	if gotDevice != "/dev/sda" {
 		t.Errorf("URL decoding broken: got %q", gotDevice)
 	}
 }
@@ -914,7 +876,7 @@ func TestHandleSleep_GetMethod_Returns405(t *testing.T) {
 func TestAuthMiddleware_Sleep_RequiresToken(t *testing.T) {
 	opts := defaultOpts()
 	opts.APIKey = "secret123"
-	opts.Allowlist = []string{"/dev/sda"}
+	opts.Pools = poolsOf("/dev/sda")
 	s := buildServer(opts)
 	h := s.authMiddleware(s.Handler())
 
@@ -929,7 +891,7 @@ func TestAuthMiddleware_Sleep_RequiresToken(t *testing.T) {
 func TestAuthMiddleware_Sleep_ValidTokenAllowed(t *testing.T) {
 	opts := defaultOpts()
 	opts.APIKey = "secret123"
-	opts.Allowlist = []string{"/dev/sda"}
+	opts.Pools = poolsOf("/dev/sda")
 	called := false
 	opts.Standby = func(string) error { called = true; return nil }
 	s := buildServer(opts)
@@ -1388,9 +1350,10 @@ func TestHandleZFSTxgs_NilSlice_ReturnsEmptyArray(t *testing.T) {
 	}
 }
 
-func TestHandleInfo_MonitoredDevices_FromAllowlist(t *testing.T) {
+func TestHandleInfo_MonitoredDevices_RotationalPoolMembers(t *testing.T) {
 	opts := defaultOpts()
-	opts.Allowlist = []string{"/dev/sda", "/dev/sdb"}
+	opts.Pools = poolsOf("/dev/sda", "/dev/sdb", "/dev/nvme0n1")
+	opts.Rotational = func(device string) bool { return device != "/dev/nvme0n1" }
 	h := buildServer(opts).Handler()
 
 	w := doGet(t, h, "/info")
@@ -1408,21 +1371,6 @@ func TestHandleInfo_MonitoredDevices_FromAllowlist(t *testing.T) {
 	}
 }
 
-func TestHandleInfo_MonitoredDevices_EmptyAllowlist(t *testing.T) {
-	opts := defaultOpts()
-	opts.Allowlist = nil
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, "/info")
-	var body map[string]any
-	mustDecodeJSON(t, w, &body)
-
-	rawDevices, _ := body["monitored_devices"].([]any)
-	if len(rawDevices) != 0 {
-		t.Errorf("no allowlist: expected empty monitored_devices, got %v", rawDevices)
-	}
-}
-
 func TestHandleInfo_NilWatchPaths_ReturnsEmptyArray(t *testing.T) {
 	// watch_paths must be [] not null when watchPathsFn returns nil.
 	opts := defaultOpts()
@@ -1437,24 +1385,6 @@ func TestHandleInfo_NilWatchPaths_ReturnsEmptyArray(t *testing.T) {
 	mustDecodeJSON(t, w, &body)
 	if string(body["watch_paths"]) != "[]" {
 		t.Errorf("watch_paths with nil fn: got %s, want [] (not null)", body["watch_paths"])
-	}
-}
-
-// --- New / Handler construction ---
-
-func TestNew_EmptyAllowlist_StoresNoDevices(t *testing.T) {
-	s := buildServer(defaultOpts())
-	if len(s.allowlist) != 0 {
-		t.Errorf("empty allowlist: expected 0, got %d", len(s.allowlist))
-	}
-}
-
-func TestNew_DuplicateAllowlist_DeduplicatedByMap(t *testing.T) {
-	opts := defaultOpts()
-	opts.Allowlist = []string{"/dev/sda", "/dev/sda", "/dev/sdb"}
-	s := buildServer(opts)
-	if len(s.allowlist) != 2 {
-		t.Errorf("duplicate allowlist: expected 2 unique entries, got %d", len(s.allowlist))
 	}
 }
 
@@ -1641,7 +1571,6 @@ func TestIsRotationalSys_UsesBasenameOnly(t *testing.T) {
 // --- handleDrives rotational filtering ---
 
 func TestHandleDrives_RotationalFiltering_ExcludesSSD(t *testing.T) {
-	// Without allowlist, pool devices are filtered through rotationalFn.
 	opts := defaultOpts()
 	opts.Pools = func() map[string]string {
 		return map[string]string{
@@ -1701,29 +1630,5 @@ func TestHandleDrives_RotationalFiltering_AllHDD_AllReturned(t *testing.T) {
 
 	if len(driveList) != 3 {
 		t.Errorf("all-HDD pool: expected 3, got %d: %v", len(driveList), driveList)
-	}
-}
-
-func TestHandleDrives_AllowlistBypassesRotationalCheck(t *testing.T) {
-	// Allowlist takes precedence: rotationalFn is never called for allowlist devices.
-	called := false
-	opts := defaultOpts()
-	opts.Allowlist = []string{"/dev/sda"}
-	opts.Pools = func() map[string]string { return map[string]string{"/dev/sda": "tank"} }
-	opts.Rotational = func(string) bool {
-		called = true
-		return false // would exclude if called
-	}
-	h := buildServer(opts).Handler()
-
-	w := doGet(t, h, "/drives")
-	var driveList []Drive
-	mustDecodeJSON(t, w, &driveList)
-
-	if called {
-		t.Error("rotationalFn should not be called when allowlist is set")
-	}
-	if len(driveList) != 1 {
-		t.Errorf("allowlist bypass: expected 1 drive, got %d", len(driveList))
 	}
 }

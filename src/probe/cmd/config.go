@@ -3,10 +3,7 @@ package main
 import (
 	"os"
 	"strconv"
-	"strings"
 	"time"
-
-	"github.com/justo/spinwatch/src/probe/internal/hostcmd"
 )
 
 const (
@@ -28,28 +25,6 @@ func bufferCapacity() int {
 		}
 	}
 	return defaultBufferCapacity
-}
-
-// parseDevices splits the DEVICES allowlist. configured is every entry as
-// written, for preflight to report on; usable is the subset the probe can
-// actually hand to a host binary. A malformed entry is dropped rather than
-// fatal — a container crash-looping on a typo'd env var is harder to diagnose
-// than a probe that boots and shows you the typo.
-func parseDevices(devices string) (configured, usable []string) {
-	if devices == "" {
-		return nil, nil
-	}
-	for _, entry := range strings.Split(devices, ",") {
-		entry = strings.TrimSpace(entry)
-		if entry == "" {
-			continue
-		}
-		configured = append(configured, entry)
-		if err := hostcmd.ValidateDevice(entry); err == nil {
-			usable = append(usable, entry)
-		}
-	}
-	return configured, usable
 }
 
 // throttleWindow reads LOG_THROTTLE_WINDOW as a Go duration. Empty uses the

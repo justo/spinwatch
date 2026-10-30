@@ -35,7 +35,6 @@ func pollDrives(t *testing.T, h http.Handler, want func(Drive) bool) Drive {
 func epcOpts(t *testing.T, state string, read drives.EPCTimersFn) Config {
 	t.Helper()
 	opts := defaultOpts()
-	opts.Allowlist = []string{"/dev/sda"}
 	opts.Pools = func() map[string]string { return map[string]string{"/dev/sda": "mypool"} }
 	opts.State = func(string) (string, error) { return state, nil }
 	opts.EPCTimers = read

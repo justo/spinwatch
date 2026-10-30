@@ -15,18 +15,8 @@ import (
 // a fake host on PATH. Everything under internal/ stops at the exec boundary;
 // this is the only place the two halves are proven to fit.
 
-func deps(devices []string) preflight.Deps {
-	return depsWithPaths(devices, func(string) bool { return true })
-}
-
-// depsWithPaths lets a test control which paths exist, which is what the
-// devices check reads.
-func depsWithPaths(devices []string, exists func(string) bool) preflight.Deps {
-	return preflight.HostDeps(
-		devices,
-		func() error { return nil }, // fanotify: supported
-		exists,
-	)
+func deps() preflight.Deps {
+	return preflight.HostDeps(func() error { return nil }) // fanotify: supported
 }
 
 func check(t *testing.T, r preflight.Report, name string) preflight.Check {
@@ -45,7 +35,7 @@ func check(t *testing.T, r preflight.Report, name string) preflight.Check {
 func TestPreflight_AgainstRealExec_HealthyHost(t *testing.T) {
 	host := hostsim.Install(t, hostsim.Options{Versions: hostsim.Default()})
 
-	report := preflight.Run(deps(nil))
+	report := preflight.Run(deps())
 
 	if !report.OK {
 		t.Fatalf("healthy host should pass, failures: %v", report.Failures())
@@ -92,7 +82,7 @@ func TestPreflight_AgainstRealExec_MissingHostBinary(t *testing.T) {
 	v.Journalctl = "" // host doesn't ship it
 	hostsim.Install(t, hostsim.Options{Versions: v})
 
-	report := preflight.Run(deps(nil))
+	report := preflight.Run(deps())
 
 	// journalctl is peripheral: attribution degrades, monitoring continues.
 	if !report.OK {
@@ -118,7 +108,7 @@ func TestPreflight_AgainstRealExec_MissingHostBinary(t *testing.T) {
 func TestPreflight_AgainstRealExec_NamespaceDenied(t *testing.T) {
 	hostsim.Install(t, hostsim.Options{Versions: hostsim.Default(), NamespaceDenied: true})
 
-	report := preflight.Run(deps(nil))
+	report := preflight.Run(deps())
 
 	if report.OK {
 		t.Fatal("an unreachable host namespace must not pass")
@@ -188,29 +178,5 @@ func TestHostcmd_AgainstRealExec_TargetFailurePassesThrough(t *testing.T) {
 	// …and the target's message must survive for the caller to log.
 	if !strings.Contains(string(out), "no such pool") {
 		t.Errorf("output %q lost the target's own diagnostic", out)
-	}
-}
-
-// DEVICES entries that name nothing are invisible today — a Debug log and a
-// drive that never appears. Verified end to end through the real check.
-func TestPreflight_AgainstRealExec_BadDevicesWarn(t *testing.T) {
-	hostsim.Install(t, hostsim.Options{Versions: hostsim.Default()})
-
-	// Neither allowlisted path exists on this host.
-	exists := func(string) bool { return false }
-	report := preflight.Run(depsWithPaths([]string{"/dev/disk/by-id/ata-NOPE", "--flag"}, exists))
-
-	c := check(t, report, "devices")
-	if c.Status != preflight.StatusWarn {
-		t.Errorf("devices = %s, want warn", c.Status)
-	}
-	if !strings.Contains(c.Detail, "ata-NOPE") {
-		t.Errorf("detail should name the missing entry: %q", c.Detail)
-	}
-	if !strings.Contains(c.Detail, "--flag") {
-		t.Errorf("detail should name the malformed entry: %q", c.Detail)
-	}
-	if !report.OK {
-		t.Error("bad DEVICES entries must not stop the probe booting")
 	}
 }

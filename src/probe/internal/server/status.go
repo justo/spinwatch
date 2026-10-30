@@ -3,6 +3,7 @@ package server
 import (
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,10 +28,8 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 // dataset names, placement names both plus the Docker data-root, and
 // monitored_devices names the drives.
 func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
-	devices := make([]string, 0, len(s.allowlist))
-	for device := range s.allowlist {
-		devices = append(devices, device)
-	}
+	devices, _ := s.resolveDevices()
+	slices.Sort(devices)
 	watchPaths := s.watchPathsFn()
 	if watchPaths == nil {
 		watchPaths = []string{}

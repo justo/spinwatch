@@ -16,9 +16,7 @@ var devicePattern = regexp.MustCompile(`^/dev/[A-Za-z0-9][A-Za-z0-9_.:+-]*(?:/[A
 // as a flag.
 var poolPattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_.:-]*$`)
 
-// ValidateDevice is exported so a DEVICES allowlist can be rejected once at
-// startup; otherwise a malformed entry is caught here on every poll tick and
-// the drive it names simply never appears.
+// ValidateDevice gates every device path before it reaches a host binary.
 func ValidateDevice(device string) error {
 	if !devicePattern.MatchString(device) {
 		return fmt.Errorf("invalid device path %q", device)

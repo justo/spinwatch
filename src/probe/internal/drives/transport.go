@@ -23,8 +23,7 @@ func KernelName(device string) string {
 	return diskName(device, sysBlockRoot())
 }
 
-// A partition (a DEVICES entry may name one) has no /sys/block entry of its own,
-// so it takes its disk's.
+// A partition has no /sys/block entry of its own, so it takes its disk's.
 func diskName(device, sysBlock string) string {
 	if resolved, err := filepath.EvalSymlinks(device); err == nil {
 		device = resolved
