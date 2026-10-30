@@ -61,8 +61,6 @@ type Config struct {
 	// SMB samples Samba sessions at wake time; nil disables /smb/sessions.
 	SMB func() ([]smb.Session, error)
 
-	// Allowlist empty accepts any device discovered by Pools.
-	Allowlist []string
 	State     drives.StateFn
 	Inventory drives.InventoryFn
 	Standby   drives.StandbyFn
@@ -113,7 +111,6 @@ type Server struct {
 	diskStatsFn   func(from, to time.Time) []diskstats.Window
 	journalFn     func(from, to time.Time) ([]journal.Entry, error)
 	smbFn         func() ([]smb.Session, error)
-	allowlist     map[string]bool
 	stateFn       drives.StateFn
 	inventoryFn   drives.InventoryFn
 	standbyFn     drives.StandbyFn
@@ -139,10 +136,6 @@ type Server struct {
 }
 
 func New(cfg Config) *Server {
-	allowlist := make(map[string]bool, len(cfg.Allowlist))
-	for _, device := range cfg.Allowlist {
-		allowlist[device] = true
-	}
 	rotational := cfg.Rotational
 	if rotational == nil {
 		rotational = isRotational
@@ -165,7 +158,6 @@ func New(cfg Config) *Server {
 		diskStatsFn:   cfg.DiskStats,
 		journalFn:     cfg.Journal,
 		smbFn:         cfg.SMB,
-		allowlist:     allowlist,
 		stateFn:       cfg.State,
 		inventoryFn:   cfg.Inventory,
 		standbyFn:     cfg.Standby,
@@ -338,19 +330,10 @@ func shutdownOnCancel(ctx context.Context, srv *http.Server) {
 	srv.Shutdown(shutdownCtx) //nolint:errcheck
 }
 
-// resolveDevices returns the devices this probe manages plus the pool map,
-// applying the allowlist + rotational filter that gates every device-targeted
-// route. A non-empty allowlist is returned verbatim (operator-curated);
-// otherwise the rotational devices found in Pools are.
+// resolveDevices returns the devices this probe manages — the rotational pool
+// members — plus the pool map. It gates every device-targeted route.
 func (s *Server) resolveDevices() (devices []string, pools map[string]string) {
 	pools = s.poolsFn()
-	if len(s.allowlist) > 0 {
-		devices = make([]string, 0, len(s.allowlist))
-		for device := range s.allowlist {
-			devices = append(devices, device)
-		}
-		return devices, pools
-	}
 	devices = make([]string, 0, len(pools))
 	for device := range pools {
 		if s.rotationalFn(device) {

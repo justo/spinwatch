@@ -10,7 +10,7 @@ import (
 // (testdata/midclt/disk-query-hddstandby.json) — a string, not a number.
 func TestHandleDrives_ServesConfiguredHDDStandby(t *testing.T) {
 	opts := defaultOpts()
-	opts.Allowlist = []string{"/dev/sda", "/dev/sdb"}
+	opts.Pools = poolsOf("/dev/sda", "/dev/sdb")
 	opts.HDDStandby = func() map[string]string { return map[string]string{"/dev/sda": "30"} }
 	h := buildServer(opts).Handler()
 
@@ -31,7 +31,7 @@ func TestHandleDrives_ServesConfiguredHDDStandby(t *testing.T) {
 
 func TestHandleDrives_OmitsUnknownHDDStandby(t *testing.T) {
 	opts := defaultOpts()
-	opts.Allowlist = []string{"/dev/sda"}
+	opts.Pools = poolsOf("/dev/sda")
 	w := doGet(t, buildServer(opts).Handler(), "/drives")
 	if strings.Contains(w.Body.String(), "hdd_standby") {
 		t.Errorf("body = %s, want no hdd_standby key when unknown", w.Body.String())

@@ -46,8 +46,8 @@ const H = 3600;
 // Full daemon coverage across the window so state bars aren't 'nodata'.
 db.prepare('INSERT INTO daemon_sessions (started_at, last_seen_at) VALUES (?, ?)').run(now - 25 * H, now);
 
-// `pool: null` is the "Unknown" bucket — a monitored drive with no pool, in
-// practice a DEVICES allowlist entry that did not resolve (#189).
+// `pool: null` is the "Unknown" bucket — a disk registered with no pool, which
+// only a pre-#387 probe reading a DEVICES allowlist could report.
 const disks: { device: string; label: string; pool: string | null; model: string; serial?: string }[] = [
 	{ device: '/dev/sda', label: 'tank-1', pool: 'tank', model: 'ST16000NM001G' },
 	{ device: '/dev/sdb', label: 'tank-2', pool: 'tank', model: 'ST16000NM001G' },

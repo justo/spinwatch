@@ -204,8 +204,7 @@ func (s *Server) handleSleep(w http.ResponseWriter, r *http.Request) {
 
 	managed, _ := s.resolveDevices()
 	if !slices.Contains(managed, device) {
-		// Not in the allowlist, or not a rotational pool device. Either way
-		// 404, which leaks nothing about which.
+		// Not a rotational pool member.
 		http.Error(w, "device not managed by this probe", http.StatusNotFound)
 		return
 	}
