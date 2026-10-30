@@ -41,6 +41,16 @@ paths:
             minimum: 300
             maximum: 2592000
             default: 21600
+        - name: exclude_pools
+          in: query
+          required: false
+          description: |
+            Comma-separated pools the operator switched off in core (#143).
+            Their drives are omitted and sent nothing. Like `epc_max_age`, the
+            caller owns the setting and sends it per request.
+          schema:
+            type: string
+            example: pool2,boot-pool
       responses:
         "200":
           description: Array of drives (may be empty)
@@ -1299,7 +1309,7 @@ components:
           type: array
           items:
             type: string
-          description: Block devices in the allowlist (empty means all discovered devices).
+          description: The drives this probe manages — every rotational pool member.
           example:
             - /dev/sda
         pool_access:
@@ -1367,8 +1377,8 @@ components:
               type: boolean
               description: |
                 True while the functional endpoints answer 503 "discovery
-                pending": membership has never been read and no DEVICES
-                allowlist stands in for it. The probe is up but not recording.
+                pending": membership has never been read. The probe is up but
+                not recording.
         compat:
           type: object
           description: |

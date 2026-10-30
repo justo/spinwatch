@@ -40,8 +40,9 @@ export function queryDiskStates(
 	return rows;
 }
 
-// Active disks: those with an open pool membership (left_at IS NULL), each
-// annotated with its current state and recent wake counts.
+// Active disks: those with an open pool membership (left_at IS NULL) in a pool
+// that is not switched off (#143), each annotated with its current state and
+// recent wake counts.
 //
 // `pool` is NULLIF'd because the column is `NOT NULL DEFAULT ''` where '' means
 // "pool unknown" (registerDisk writes `d.pool ?? ''`). The browser API declares
@@ -63,6 +64,7 @@ export function listActiveDisks(db: Database, presenceCutoff: number | null): un
         WHERE wed.disk_id=d.id AND we.woken_at>=unixepoch('now','-7 days'))     AS wake_count_7d
     FROM disks d
     JOIN pool_memberships pm ON pm.disk_id=d.id AND pm.left_at IS NULL
+    WHERE pm.pool NOT IN (SELECT pool FROM disabled_pools)
   `)
 		.all() as { last_seen_at: number | null }[];
 	// `present` is derived, not stored: a membership stays open after a drive is

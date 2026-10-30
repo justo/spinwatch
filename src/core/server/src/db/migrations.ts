@@ -168,6 +168,18 @@ export const migrations: Migration[] = [
 	},
 	{
 		id: 10,
+		name: 'pools the operator stopped monitoring (#143)',
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS disabled_pools (
+          pool        TEXT PRIMARY KEY,
+          disabled_at INTEGER NOT NULL DEFAULT (unixepoch())
+        );
+      `);
+		},
+	},
+	{
+		id: 11,
 		name: 'configured APM and reported EPC timers per disk (#20)',
 		up(db) {
 			const columns = new Set((db.prepare('PRAGMA table_info(disks)').all() as { name: string }[]).map(c => c.name));

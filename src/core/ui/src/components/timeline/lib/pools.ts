@@ -1,10 +1,8 @@
 import type { Disk } from '../../../api';
 
-// A statement about our knowledge, not about the disk: with DEVICES unset the
-// monitored set *is* the discovered pool-member map, so this bucket is unreachable;
-// with DEVICES set it almost always means an allowlist entry that did not
-// resolve to a pool member (#189). The disks are fully monitored either way —
-// only the pool-keyed readings are missing.
+// A statement about our knowledge, not about the disk. A current probe reports
+// only pool members, so only a disk registered by a probe that still read the
+// DEVICES allowlist (removed in #387) lands here — kept so that history renders.
 export const POOL_UNKNOWN_LABEL = 'Unknown';
 
 // ZFS requires a pool name to begin with a letter (`poolPattern` in

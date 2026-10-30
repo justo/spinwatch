@@ -18,6 +18,7 @@ import { enrich } from './attribution/stages/enrich';
 import { group } from './attribution/stages/group';
 import { SessionTable, type PoolGroup } from './sessions';
 import { flushIoSessions, getConfig } from '../db';
+import { disabledPools } from '../db/queries/poolMonitoring';
 
 type Logger = {
 	info: (msg: string, fields?: Record<string, unknown>) => void;
@@ -180,7 +181,8 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 		}
 
 		const nowUnix = Math.floor(Date.now() / 1_000);
-		const groups = buildPoolGroups(result.events, opts.mountTable());
+		const disabled = disabledPools(db);
+		const groups = buildPoolGroups(result.events, opts.mountTable()).filter(g => !disabled.has(g.pool));
 		const dirty = table.ingest(groups, nowUnix);
 		if (dirty.length > 0) {
 			try {

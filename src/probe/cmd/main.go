@@ -41,7 +41,9 @@ func main() {
 	slog.SetDefault(log)
 	log.Info("probe starting")
 
-	configuredDevices, allowlist := parseDevices(os.Getenv("DEVICES"))
+	if os.Getenv("DEVICES") != "" {
+		log.Warn("DEVICES is no longer supported and is ignored — every rotational pool member is monitored (#387)")
+	}
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
@@ -50,7 +52,7 @@ func main() {
 	// missing the probe boots into diagnostic mode instead: no discovery, no
 	// sensors, functional endpoints 503. Half-running produces empty results
 	// indistinguishable from a genuinely idle NAS, which is what this prevents.
-	report := preflight.Run(preflight.HostDeps(configuredDevices, capture.Supported, pathExists))
+	report := preflight.Run(preflight.HostDeps(capture.Supported))
 
 	buf := events.NewBuffer(bufferCapacity())
 
@@ -64,10 +66,9 @@ func main() {
 
 	var runner *capture.Runner
 	discovered := discovery.New(discovery.Options{
-		Disks:     middleware.Disks,
-		Allowlist: allowlist,
-		OnChange:  func() { runner.Resync() },
-		Log:       log,
+		Disks:    middleware.Disks,
+		OnChange: func() { runner.Resync() },
+		Log:      log,
 	})
 	// Assigned before the source starts refreshing, so OnChange never races it.
 	// Empty until then: the first refresh fires OnChange, and Run marks from it.
@@ -165,7 +166,6 @@ func main() {
 			return journal.Query(selfPID, from, to)
 		},
 		SMB:          smb.Query,
-		Allowlist:    allowlist,
 		State:        drives.State,
 		Inventory:    drives.Inventory,
 		Standby:      drives.Standby,
@@ -212,11 +212,9 @@ func main() {
 
 	// Never block on discovery before listening: a key installed from core's UI
 	// reaches the probe over this socket, so waiting first can only time out.
-	if len(allowlist) == 0 {
-		srv.SetReady(discoveredYet(discovered))
-		if report.OK {
-			go superviseDiscovery(ctx, discovered, func() platform.State { return middleware.Status().State }, srv, report, discoveryGrace, log)
-		}
+	srv.SetReady(discoveredYet(discovered))
+	if report.OK {
+		go superviseDiscovery(ctx, discovered, func() platform.State { return middleware.Status().State }, srv, report, discoveryGrace, log)
 	}
 
 	if err := srv.ListenAndServe(ctx, envOr("SOCKET_PATH", "/run/spinwatch/probe.sock")); err != nil {
@@ -264,9 +262,4 @@ func appContainers(middleware *platform.Supervisor) containers.FetchFn {
 		}
 		return out, nil
 	}
-}
-
-func pathExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
 }

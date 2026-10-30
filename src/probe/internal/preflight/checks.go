@@ -3,8 +3,6 @@ package preflight
 import (
 	"errors"
 	"fmt"
-	"sort"
-	"strings"
 	"syscall"
 
 	"github.com/justo/spinwatch/src/probe/internal/hostcmd"
@@ -67,54 +65,6 @@ func fanotifyCheck(deps Deps) Check {
 	return check
 }
 
-// devicesCheck reports DEVICES entries the probe cannot use. Both kinds are
-// otherwise silent — a malformed entry is refused at the exec boundary once per
-// poll tick, an unresolvable one logs at Debug — so either way the drive just
-// never appears. Graded warn, never fail: a bad entry costs you the drives it
-// names, not the probe. configured is false when no allowlist is set.
-func devicesCheck(deps Deps) (check Check, configured bool) {
-	if len(deps.Devices) == 0 {
-		return Check{}, false
-	}
-	check = Check{
-		Name:     "devices",
-		Required: "every DEVICES entry is valid and exists",
-		Found:    fmt.Sprintf("%d configured", len(deps.Devices)),
-	}
-
-	var malformed, missing []string
-	for _, device := range deps.Devices {
-		if err := hostcmd.ValidateDevice(device); err != nil {
-			malformed = append(malformed, device)
-			continue
-		}
-		if deps.PathExists == nil || !deps.PathExists(device) {
-			missing = append(missing, device)
-		}
-	}
-	if len(malformed) == 0 && len(missing) == 0 {
-		check.Status = StatusOK
-		return check, true
-	}
-
-	sort.Strings(malformed)
-	sort.Strings(missing)
-	check.Status = StatusWarn
-	check.Found = fmt.Sprintf("%d of %d unusable", len(malformed)+len(missing), len(deps.Devices))
-
-	var reasons []string
-	if len(malformed) > 0 {
-		reasons = append(reasons, fmt.Sprintf("not usable device paths (expected /dev/… — e.g. /dev/sda "+
-			"or /dev/disk/by-id/…): %s", strings.Join(malformed, ", ")))
-	}
-	if len(missing) > 0 {
-		reasons = append(reasons, fmt.Sprintf("do not exist on this host: %s", strings.Join(missing, ", ")))
-	}
-	check.Detail = "these DEVICES entries will be silently absent from monitoring — " +
-		strings.Join(reasons, "; ") + ". Check for typos, or for by-id names that changed"
-	return check, true
-}
-
 // DiscoveryCause is why discovery has no members, which decides the remedy the
 // monitored_devices check names.
 type DiscoveryCause int
@@ -125,10 +75,9 @@ const (
 	DiscoveryRejected                         // no key, or the key was rejected or lacks a role
 )
 
-// NoMonitoredDevicesCheck reports that pool discovery found no ZFS members and
-// no DEVICES allowlist supplied any. It cannot be part of Run because it is
-// only knowable *after* discovery, which itself only runs once preflight has
-// passed; callers append it with Report.Add.
+// NoMonitoredDevicesCheck reports that pool discovery found no ZFS members. It
+// cannot be part of Run because it is only knowable *after* discovery, which
+// itself only runs once preflight has passed; callers append it with Report.Add.
 func NoMonitoredDevicesCheck(cause DiscoveryCause) Check {
 	check := Check{
 		Name:     "monitored_devices",
@@ -142,18 +91,17 @@ func NoMonitoredDevicesCheck(cause DiscoveryCause) Check {
 		// leave the web server down for minutes (#353), and this text must not send
 		// the operator off to replace a working key.
 		check.Detail = "pool membership comes from middlewared (disk.query), which is not answering " +
-			"at the configured host, and no DEVICES allowlist is set. TrueNAS restarts middlewared on " +
+			"at the configured host. TrueNAS restarts middlewared on " +
 			"every system update and the probe reconnects on its own; if this persists, check that the " +
 			"TrueNAS web interface is up. Monitoring starts without a restart once it answers"
 		return check
 	case DiscoveryRejected:
-		check.Detail = "pool membership comes from middlewared (disk.query), which has not answered, " +
-			"and no DEVICES allowlist is set. Check the TrueNAS API key on the setup page, or set " +
-			"DEVICES; monitoring starts without a restart once either works"
+		check.Detail = "pool membership comes from middlewared (disk.query), which has not answered. " +
+			"Check the TrueNAS API key on the setup page; monitoring starts without a restart once it works"
 		return check
 	}
-	check.Detail = "middlewared reports no ZFS member devices and no DEVICES allowlist is set. Import " +
-		"a pool, which is picked up without a restart, or set DEVICES to the drives you want monitored"
+	check.Detail = "middlewared reports no ZFS member devices. Import a pool, which is picked up " +
+		"without a restart"
 	return check
 }
 

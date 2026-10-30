@@ -81,6 +81,7 @@ describe('the consolidated baseline', () => {
 			'daemon_sessions',
 			'daemon_status',
 			'dataset_attachments',
+			'disabled_pools',
 			'disk_states',
 			'disks',
 			'io_sessions',

@@ -28,7 +28,6 @@ func healthyDeps() Deps {
 		JournalctlVersion:   banner("systemd 257 (257.2-1)\n"),
 		OpenSeaChestVersion: banner("openSeaChest_PowerControl Version: 4.10.0\n"),
 		FanotifySupported:   func() error { return nil },
-		PathExists:          func(string) bool { return true },
 	}
 }
 
@@ -155,40 +154,6 @@ func TestRun_NotFoundVsDenied(t *testing.T) {
 	}
 	if !strings.Contains(dn.Detail, "not just this one") {
 		t.Errorf("denied detail should say the fault is global, got %q", dn.Detail)
-	}
-}
-
-func TestRun_DevicesCheck(t *testing.T) {
-	// No allowlist: nothing to check, so no check is emitted at all.
-	if r := Run(healthyDeps()); func() bool {
-		for _, c := range r.Checks {
-			if c.Name == "devices" {
-				return true
-			}
-		}
-		return false
-	}() {
-		t.Error("no DEVICES set should emit no devices check")
-	}
-
-	// A typo'd entry: today this is a Debug log and an invisibly absent drive.
-	d := healthyDeps()
-	d.Devices = []string{"/dev/disk/by-id/ata-GOOD", "/dev/disk/by-id/ata-TYPO"}
-	d.PathExists = func(p string) bool { return p != "/dev/disk/by-id/ata-TYPO" }
-
-	r := Run(d)
-	c := checkByName(t, r, "devices")
-	if c.Status != StatusWarn {
-		t.Errorf("devices = %s, want warn", c.Status)
-	}
-	if !strings.Contains(c.Detail, "ata-TYPO") {
-		t.Errorf("detail should name the missing entry, got %q", c.Detail)
-	}
-	if strings.Contains(c.Detail, "ata-GOOD") {
-		t.Errorf("detail should not name entries that exist, got %q", c.Detail)
-	}
-	if !r.OK {
-		t.Error("a bad DEVICES entry must not stop the probe booting")
 	}
 }
 

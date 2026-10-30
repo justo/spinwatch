@@ -268,9 +268,8 @@ func TestArgvContract(t *testing.T) {
 func TestDeviceValidation(t *testing.T) {
 	valid := []string{
 		"/dev/sda", "/dev/nvme0n1", "/dev/sdaa", "/dev/sda1", "/dev/SDA",
-		// A DEVICES allowlist may legitimately use any of the kernel's stable
-		// names; rejecting these breaks smartctl polling and /sleep for every
-		// drive so configured.
+		// The gate is argv safety, not which names the probe manages: the
+		// kernel's stable names are safe device nodes too.
 		"/dev/disk/by-id/ata-ST4000VN008_ABC123",
 		"/dev/disk/by-id/wwn-0x5000c500abc",
 		"/dev/disk/by-path/pci-0000:00:17.0-ata-1",

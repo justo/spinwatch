@@ -60,11 +60,26 @@ func epcMaxAge(r *http.Request) time.Duration {
 	return drives.ClampEPCMaxAge(time.Duration(seconds) * time.Second)
 }
 
+// excludedPools reads ?exclude_pools=a,b: pools switched off in core (#143),
+// sent per request like epc_max_age so the probe holds no copy.
+func excludedPools(r *http.Request) map[string]bool {
+	excluded := map[string]bool{}
+	for _, pool := range strings.Split(r.URL.Query().Get("exclude_pools"), ",") {
+		if pool = strings.TrimSpace(pool); pool != "" {
+			excluded[pool] = true
+		}
+	}
+	return excluded
+}
+
 // handleDrives queries every managed device concurrently — one hung drive
 // otherwise serialises behind the rest — and omits any whose state or identity
-// could not be read.
+// could not be read. A drive in an excluded pool is sent nothing.
 func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 	devices, pools := s.resolveDevices()
+	if excluded := excludedPools(r); len(excluded) > 0 {
+		devices = slices.DeleteFunc(devices, func(device string) bool { return excluded[pools[device]] })
+	}
 	maxAge := epcMaxAge(r)
 	var standby map[string]string
 	if s.hddStandbyFn != nil {
@@ -196,8 +211,7 @@ func (s *Server) handleSleep(w http.ResponseWriter, r *http.Request) {
 
 	managed, _ := s.resolveDevices()
 	if !slices.Contains(managed, device) {
-		// Not in the allowlist, or not a rotational pool device. Either way
-		// 404, which leaks nothing about which.
+		// Not a rotational pool member.
 		http.Error(w, "device not managed by this probe", http.StatusNotFound)
 		return
 	}
