@@ -49,6 +49,7 @@ import { probeIsRecording } from '../poller/alerts/rules/probeUnreachable';
 import type { EpcTimers } from '../poller/probe-client';
 import { ALWAYS_ON } from '../poller/alerts/rules/standbyDisabled';
 import { programById } from '../poller/attribution/knowledge/registry';
+import { causeGuidance } from '../poller/attribution/causes/guidance';
 import { classifyPlatter } from '../poller/loop/disk-io';
 import { annotateAttributions, type Scheduled } from '../schedules/annotate';
 import { commandPools, displayName, displaySchedule } from '../schedules/match';
@@ -519,26 +520,29 @@ function poolKnowledge(data: PoolData): InspectionCheck {
 		else
 			causes.set(key, {
 				n: 1,
-				label: p.known_cause ? (programById(p.known_cause)?.label ?? p.known_cause) : null,
+				label: p.known_cause
+					? (programById(p.known_cause)?.label ?? p.known_cause)
+					: p.source !== 'file'
+						? (causeGuidance(p.source, p.process_name)?.label ?? null)
+						: null,
 				source: p.source,
 			});
 	}
 	const ranked = [...causes].sort((a, b) => b[1].n - a[1].n);
-	const files = ranked.filter(([, c]) => c.source === 'file');
-	const recognised = files.filter(([, c]) => c.label !== null).length;
+	const explained = ranked.filter(([, c]) => c.label !== null).length;
 	return check({
 		id: 'knowledge',
 		input: 'What a program is, and per-cause guidance',
-		issues: [172, 175, 180, 182],
-		status: 'not_built',
+		issues: [78, 180, 182],
+		status: 'shipped',
 		verdict: ranked.length === 0 ? 'none' : 'info',
 		summary:
 			ranked.length === 0
 				? 'No attributed wakes in 7d.'
-				: `${recognised} of ${files.length} waking programs are recognised by the knowledge base; non-file causes bypass it (#180). Per-cause guidance is not rendered yet.`,
+				: `${explained} of ${ranked.length} waking causes carry guidance from the knowledge base.`,
 		facts: ranked.slice(0, 8).map(([name, c]) => ({
 			label: `${name}${c.source !== 'file' ? ` (${c.source})` : ''}`,
-			value: `${c.n}× · ${c.label ?? (c.source === 'file' ? 'unrecognised' : 'not KB-matched')}`,
+			value: `${c.n}× · ${c.label ?? 'no guidance'}`,
 		})),
 	});
 }

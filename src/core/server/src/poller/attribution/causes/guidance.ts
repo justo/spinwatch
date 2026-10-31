@@ -1,6 +1,8 @@
 import { ZFS_KIND_GUIDANCE, zfsAttributionLabel } from './zfs';
 import { TXG_ATTRIBUTION_LABEL, TXG_GUIDANCE_ID } from './txg';
-import { guidanceById, guidanceView, type GuidanceView } from '../knowledge/registry';
+import { SNAPSHOT_OP_GUIDANCE, SNAPSHOT_OP_LABEL } from './snapshot';
+import { SMART_TEST_GUIDANCE_ID, SMART_TEST_PROCESS } from './journal';
+import { guidanceById, guidanceView, programs, type GuidanceView } from '../knowledge/registry';
 
 // Which guidance a non-file cause carries, keyed as `wake_attributions` records
 // it (#182). Resolved at read time, so stored rows need no guidance column.
@@ -13,6 +15,16 @@ const ENTRIES: [CauseKey, string][] = [
 		id,
 	]),
 	[{ source: 'txg', name: TXG_ATTRIBUTION_LABEL }, TXG_GUIDANCE_ID],
+	...(Object.keys(SNAPSHOT_OP_LABEL) as (keyof typeof SNAPSHOT_OP_LABEL)[]).map((op): [CauseKey, string] => [
+		{ source: 'zfs', name: SNAPSHOT_OP_LABEL[op] },
+		SNAPSHOT_OP_GUIDANCE[op],
+	]),
+	[{ source: 'journal', name: SMART_TEST_PROCESS }, SMART_TEST_GUIDANCE_ID],
+	// A daemon the KB recognises is recorded under its displayName (causes/journal.ts),
+	// so that name finds its program's guidance (#180).
+	...programs
+		.filter(p => p.displayName)
+		.map((p): [CauseKey, string] => [{ source: 'journal', name: p.displayName! }, p.id]),
 ];
 
 const keyOf = (k: CauseKey) => `${k.source}\0${k.name}`;

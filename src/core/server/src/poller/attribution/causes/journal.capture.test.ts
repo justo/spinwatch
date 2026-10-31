@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { buildJournalAttributions, SMART_TEST_PROCESS } from './journal';
+import { causeGuidanceId } from './guidance';
 import type { JournalEntry } from '../../probe-client';
 import { ScheduleMatcher } from '../../../schedules/match';
 import { attributionActivity } from '../../../schedules/annotate';
@@ -116,6 +117,31 @@ describe('journal capture: SMART test as a cron job (25.10)', () => {
 		const m = new ScheduleMatcher([long, other, weekly]).match(activity);
 		expect(m?.name).toBe('S.M.A.R.T. Test: Weekly');
 		expect(m?.task_id).toBe(2);
+	});
+});
+
+describe('journal capture: middlewared is named by the KB (#180)', () => {
+	test('its `asyncio_loop` lines are recorded as middlewared, keeping the comm', async () => {
+		const attrs = buildJournalAttributions(await entries(), WAKE, 'tank');
+		expect(attrs.map(a => a.process_name)).not.toContain('asyncio_loop');
+		const mw = attrs.find(a => a.process_name === 'middlewared')!;
+		expect(mw.raw_process_name).toBe('asyncio_loop');
+		expect(mw.enrichment_source).toBe('knowledge');
+		expect(mw.confidence).toBe('medium');
+		expect(causeGuidanceId('journal', mw.process_name)).toBe('truenas-middlewared');
+	});
+
+	test('matches a snapshot task the way a file-path middlewared does', async () => {
+		const mw = buildJournalAttributions(await entries(), WAKE, 'tank').find(a => a.process_name === 'middlewared')!;
+		const activity = attributionActivity({
+			...mw,
+			pool: mw.pool ?? null,
+			dataset: null,
+			raw_process_name: mw.raw_process_name ?? null,
+			source: 'journal',
+		});
+		const snapshots: StoredTask = { ...weekly, kind: 'snapshot', taskId: 5, name: 'Hourly', pool: 'tank', command: '' };
+		expect(new ScheduleMatcher([snapshots]).match(activity)?.task_id).toBe(5);
 	});
 });
 

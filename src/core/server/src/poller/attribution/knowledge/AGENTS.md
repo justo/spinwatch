@@ -112,15 +112,21 @@ One file per program in the group directory, added to that group's barrel.
 
 ## 4. What cannot go here
 
-The KB only sees processes reaching `stages/enrich.ts` — those doing **file
-operations on a watched mountpoint**. Daemons waking drives below the filesystem
-(a scheduled SMART test, `zed`) arrive via `causes/journal.ts`, which does not consult
-the KB. An entry for one is a signature that can never fire. See **#180**.
+The KB sees two inputs: processes reaching `stages/enrich.ts` — those doing **file
+operations on a watched mountpoint** — and the journal's daemon lines
+(`causes/journal.ts`, #180), matched by comm with the unit standing in for the
+cgroup. A journal line carries no argv or parent, so only `process` and
+`cgroupPath` signatures can fire there, and a recognised daemon is recorded under
+its `displayName` — that name is how its guidance is found, so a journal-facing
+program needs one. Write an entry for a daemon that only wakes drives below the
+filesystem (`zed`) only once a journal capture spanning a real wake shows it
+(`docs/CAPTURE-REQUESTS.md` §4, #278).
 
-**Causes the probe names outright** (ZFS maintenance, txg sync) are not programs
-either: there is nothing to recognise. Their advice is a guidance-only entry under
-`guidance/`, reached by a static id from `causes/zfs.ts` / `causes/txg.ts` (#182).
-Write those the same way — pinned `sources`, TrueNAS-aware advice — minus signatures.
+**Causes the probe names outright** (ZFS maintenance, txg sync, snapshot
+create/destroy, a SMART test) are not programs either: there is nothing to
+recognise. Their advice is a guidance-only entry under `guidance/`, reached by a
+static id through `causes/guidance.ts` (#182). Write those the same way — pinned
+`sources`, TrueNAS-aware advice — minus signatures.
 
 **Catalog apps do not belong here either** — not because they cannot match, but
 because they do not need to. Since #172 the probe reports each container's image
