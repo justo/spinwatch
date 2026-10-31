@@ -140,9 +140,9 @@ type Collector struct {
 
 const DefaultTTL = 10 * time.Minute
 
-// Per platform read. The collector holds its lock across them, and /info waits behind it. Call
-// returns at once when the transport is down, so the budget only bounds a
-// middlewared that answers slowly.
+// Shared by the platform reads, which run concurrently. The collector holds its
+// lock across them and /info waits behind it; Call returns at once when the
+// transport is down, so the budget only bounds a middlewared that answers slowly.
 const platformReadTimeout = 5 * time.Second
 
 func NewCollector(mountTableFn func() map[string]string, log *slog.Logger) *Collector {
@@ -154,24 +154,30 @@ func NewCollector(mountTableFn func() map[string]string, log *slog.Logger) *Coll
 	}
 }
 
+// SetPoolNames supplies the monitored pools every platform answer is tested
+// against.
+func (c *Collector) SetPoolNames(poolNames func() []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.poolNamesFn = poolNames
+}
+
 // SetSystemDataset attaches the authoritative source for the system dataset
-// (#225): the platform's own configuration, plus the monitored pool names to
-// test it against. Once attached it owns the SystemDataset kind outright — a
-// mount-table match that disagrees is a stale mount, not a second finding.
-func (c *Collector) SetSystemDataset(fn func(context.Context) (SystemDatasetConfig, error), poolNames func() []string) {
+// (#225): the platform's own configuration. Once attached it owns the
+// SystemDataset kind outright — a mount-table match that disagrees is a stale
+// mount, not a second finding.
+func (c *Collector) SetSystemDataset(fn func(context.Context) (SystemDatasetConfig, error)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.systemDatasetFn = fn
-	c.poolNamesFn = poolNames
 }
 
 // SetApps attaches docker.config (#345), which then owns the AppData and
 // DockerRoot kinds the way SetSystemDataset owns SystemDataset.
-func (c *Collector) SetApps(fn func(context.Context) (AppsConfig, error), poolNames func() []string) {
+func (c *Collector) SetApps(fn func(context.Context) (AppsConfig, error)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.appsFn = fn
-	c.poolNamesFn = poolNames
 }
 
 // Facts returns the current findings, recollecting once the cached set has aged
@@ -201,15 +207,26 @@ func (c *Collector) Facts() []Fact {
 // dataset discovery failing must not also hide the highest-value finding there
 // is (#225).
 func (c *Collector) collect() (facts []Fact, classified bool) {
+	var (
+		systemFact                   *Fact
+		appFacts                     []Fact
+		systemAnswered, appsAnswered bool
+		wg                           sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() { defer wg.Done(); systemFact, systemAnswered = c.systemDatasetFact() }()
+	go func() { defer wg.Done(); appFacts, appsAnswered = c.appsFacts() }()
+	wg.Wait()
+
 	platformFacts := []Fact{}
 	owned := map[Kind]bool{}
-	if systemFact, answered := c.systemDatasetFact(); answered {
+	if systemAnswered {
 		owned[SystemDataset] = true
 		if systemFact != nil {
 			platformFacts = append(platformFacts, *systemFact)
 		}
 	}
-	if appFacts, answered := c.appsFacts(); answered {
+	if appsAnswered {
 		owned[AppData], owned[DockerRoot] = true, true
 		platformFacts = append(platformFacts, appFacts...)
 	}

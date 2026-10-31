@@ -124,14 +124,15 @@ func main() {
 			Path:    cfg.Path,
 			PoolSet: cfg.PoolSet,
 		}, nil
-	}, poolNames)
+	})
 	placements.SetApps(func(ctx context.Context) (placement.AppsConfig, error) {
 		cfg, err := middleware.AppsConfig(ctx)
 		if err != nil {
 			return placement.AppsConfig{}, err
 		}
 		return placement.AppsConfig{Pool: cfg.Pool, Dataset: cfg.Dataset}, nil
-	}, poolNames)
+	})
+	placements.SetPoolNames(poolNames)
 
 	// Keyed off the same live mount table as placement, so a dataset mounted
 	// after startup is swept on the next collection (#235).
