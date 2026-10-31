@@ -72,6 +72,13 @@ type SystemDatasetConfig struct {
 	PoolSet bool
 }
 
+// AppsConfig is where TrueNAS keeps the apps dataset, from docker.config
+// (#345). A blank Pool is Apps never configured.
+type AppsConfig struct {
+	Pool    string
+	Dataset string
+}
+
 // Middleware pins the live apps and system datasets to these fixed,
 // pool-independent mountpoints, so the mountpoint identifies the dataset the
 // system is actually using — the *name* does not, because a pool can carry an
@@ -94,14 +101,20 @@ type SystemDatasetConfig struct {
 // the socket that used to be asked for it is not needed (#232).
 //
 // UNVALIDATED(#281): all three paths are observed on 25.10.7 and 27.0.0-RC.1
-// (testdata/mountinfo). Stability across 25.04 is still assumed, and a miss produces no fact and no log line — the
-// app's highest-value advisory simply never appears.
+// (testdata/mountinfo). Stability across 25.04 is still assumed. Since #225 and #345 these are only the fallback for a
+// platform that cannot answer, where a miss still produces no fact and no log line.
+const (
+	appsMount = "/mnt/.ix-apps"
+	// daemon.json.py#L21 at TS-25.10.5: data-root is IX_APPS_MOUNT_PATH/docker.
+	dockerRootMount = appsMount + "/docker"
+)
+
 var canonicalMounts = []struct {
 	mountpoint string
 	kind       Kind
 }{
-	{"/mnt/.ix-apps", AppData},
-	{"/mnt/.ix-apps/docker", DockerRoot},
+	{appsMount, AppData},
+	{dockerRootMount, DockerRoot},
 	{"/var/db/system", SystemDataset},
 }
 
@@ -114,6 +127,7 @@ var canonicalMounts = []struct {
 type Collector struct {
 	mountTableFn    func() map[string]string
 	systemDatasetFn func(context.Context) (SystemDatasetConfig, error)
+	appsFn          func(context.Context) (AppsConfig, error)
 	poolNamesFn     func() []string
 	ttl             time.Duration
 	now             func() time.Time
@@ -126,10 +140,10 @@ type Collector struct {
 
 const DefaultTTL = 10 * time.Minute
 
-// The collector holds its lock across this, and /info waits behind it. Call
-// returns at once when the transport is down, so the budget only bounds a
-// middlewared that answers slowly.
-const systemDatasetTimeout = 5 * time.Second
+// Shared by the platform reads, which run concurrently. The collector holds its
+// lock across them and /info waits behind it; Call returns at once when the
+// transport is down, so the budget only bounds a middlewared that answers slowly.
+const platformReadTimeout = 5 * time.Second
 
 func NewCollector(mountTableFn func() map[string]string, log *slog.Logger) *Collector {
 	return &Collector{
@@ -140,15 +154,30 @@ func NewCollector(mountTableFn func() map[string]string, log *slog.Logger) *Coll
 	}
 }
 
+// SetPoolNames supplies the monitored pools every platform answer is tested
+// against.
+func (c *Collector) SetPoolNames(poolNames func() []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.poolNamesFn = poolNames
+}
+
 // SetSystemDataset attaches the authoritative source for the system dataset
-// (#225): the platform's own configuration, plus the monitored pool names to
-// test it against. Once attached it owns the SystemDataset kind outright — a
-// mount-table match that disagrees is a stale mount, not a second finding.
-func (c *Collector) SetSystemDataset(fn func(context.Context) (SystemDatasetConfig, error), poolNames func() []string) {
+// (#225): the platform's own configuration. Once attached it owns the
+// SystemDataset kind outright — a mount-table match that disagrees is a stale
+// mount, not a second finding.
+func (c *Collector) SetSystemDataset(fn func(context.Context) (SystemDatasetConfig, error)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.systemDatasetFn = fn
-	c.poolNamesFn = poolNames
+}
+
+// SetApps attaches docker.config (#345), which then owns the AppData and
+// DockerRoot kinds the way SetSystemDataset owns SystemDataset.
+func (c *Collector) SetApps(fn func(context.Context) (AppsConfig, error)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.appsFn = fn
 }
 
 // Facts returns the current findings, recollecting once the cached set has aged
@@ -178,28 +207,43 @@ func (c *Collector) Facts() []Fact {
 // dataset discovery failing must not also hide the highest-value finding there
 // is (#225).
 func (c *Collector) collect() (facts []Fact, classified bool) {
-	systemFact, answered := c.systemDatasetFact()
+	var (
+		systemFact                   *Fact
+		appFacts                     []Fact
+		systemAnswered, appsAnswered bool
+		wg                           sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() { defer wg.Done(); systemFact, systemAnswered = c.systemDatasetFact() }()
+	go func() { defer wg.Done(); appFacts, appsAnswered = c.appsFacts() }()
+	wg.Wait()
+
+	platformFacts := []Fact{}
+	owned := map[Kind]bool{}
+	if systemAnswered {
+		owned[SystemDataset] = true
+		if systemFact != nil {
+			platformFacts = append(platformFacts, *systemFact)
+		}
+	}
+	if appsAnswered {
+		owned[AppData], owned[DockerRoot] = true, true
+		platformFacts = append(platformFacts, appFacts...)
+	}
 
 	var mountTable map[string]string
 	if c.mountTableFn != nil {
 		mountTable = c.mountTableFn()
 	}
 	if len(mountTable) == 0 {
-		if systemFact != nil {
-			return []Fact{*systemFact}, false
-		}
-		return []Fact{}, false
+		sortFacts(platformFacts)
+		return platformFacts, false
 	}
 
-	facts = canonicalMountFacts(mountTable)
 	// Only a platform that actually answered displaces the inferred fact; one
 	// that could not is a fallback, not a retraction.
-	if answered {
-		facts = slices.DeleteFunc(facts, func(f Fact) bool { return f.Kind == SystemDataset })
-		if systemFact != nil {
-			facts = append(facts, *systemFact)
-		}
-	}
+	facts = slices.DeleteFunc(canonicalMountFacts(mountTable), func(f Fact) bool { return owned[f.Kind] })
+	facts = append(facts, platformFacts...)
 	sortFacts(facts)
 	return facts, true
 }
@@ -212,7 +256,7 @@ func (c *Collector) systemDatasetFact() (fact *Fact, answered bool) {
 	if c.systemDatasetFn == nil {
 		return nil, false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), systemDatasetTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), platformReadTimeout)
 	defer cancel()
 	sys, err := c.systemDatasetFn(ctx)
 	if err != nil {
@@ -229,6 +273,29 @@ func (c *Collector) systemDatasetFact() (fact *Fact, answered bool) {
 		Path:    sys.Path,
 		Source:  SourcePlatform,
 		PoolSet: &sys.PoolSet,
+	}, true
+}
+
+// appsFacts reports the configured apps dataset and the Docker data-root
+// nested in it, under the same answered/could-not-ask split as
+// systemDatasetFact. No pool is Apps unconfigured: answered, nothing to report.
+func (c *Collector) appsFacts() (facts []Fact, answered bool) {
+	if c.appsFn == nil {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), platformReadTimeout)
+	defer cancel()
+	apps, err := c.appsFn(ctx)
+	if err != nil {
+		c.log.Debug("apps placement unavailable — falling back to the mount table", "err", err)
+		return nil, false
+	}
+	if apps.Pool == "" || apps.Dataset == "" || !slices.Contains(c.poolNames(), apps.Pool) {
+		return nil, true
+	}
+	return []Fact{
+		{Kind: AppData, Pool: apps.Pool, Dataset: apps.Dataset, Path: appsMount, Source: SourcePlatform},
+		{Kind: DockerRoot, Pool: apps.Pool, Dataset: apps.Dataset + "/docker", Path: dockerRootMount, Source: SourcePlatform},
 	}, true
 }
 

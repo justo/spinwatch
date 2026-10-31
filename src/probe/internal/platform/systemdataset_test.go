@@ -63,3 +63,27 @@ func TestSystemDataset_UnconfiguredTransportDoesNotBlock(t *testing.T) {
 		t.Errorf("err = %v, want ErrNotConfigured", err)
 	}
 }
+
+func TestAppsConfig_CallsDockerConfig(t *testing.T) {
+	conn := &fakeConn{call: func(_ context.Context, method string, _ ...any) (json.RawMessage, error) {
+		if method != "docker.config" {
+			t.Errorf("called %s", method)
+		}
+		return json.RawMessage(`{"pool": "pool2", "dataset": "pool2/ix-apps"}`), nil
+	}}
+
+	got, err := supervisorOn(t, conn).AppsConfig(context.Background())
+	if err != nil {
+		t.Fatalf("AppsConfig: %v", err)
+	}
+	if want := (AppsConfig{Pool: "pool2", Dataset: "pool2/ix-apps"}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestAppsConfig_UnconfiguredTransportDoesNotBlock(t *testing.T) {
+	s := newTestSupervisor(t, Config{}, nil)
+	if _, err := s.AppsConfig(context.Background()); !errors.Is(err, ErrNotConfigured) {
+		t.Errorf("err = %v, want ErrNotConfigured", err)
+	}
+}

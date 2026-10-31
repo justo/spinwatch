@@ -113,9 +113,8 @@ func main() {
 	startSensors(ctx, log, diskstats.NewSensor(diskStatsStore, func() []string { return nil }, log))
 
 	// Placement facts read the runner's live mount table, so they follow pool
-	// imports and exports without a restart. The system dataset is the one
-	// finding that does not go through the mount table at all: TrueNAS holds it
-	// as configuration, so it is asked rather than inferred (#225).
+	// imports and exports without a restart. The system dataset (#225) and the
+	// apps dataset (#345) are TrueNAS configuration, so they are asked first.
 	placements := placement.NewCollector(runner.MountTable, log)
 	placements.SetSystemDataset(func(ctx context.Context) (placement.SystemDatasetConfig, error) {
 		cfg, err := middleware.SystemDataset(ctx)
@@ -128,7 +127,15 @@ func main() {
 			Path:    cfg.Path,
 			PoolSet: cfg.PoolSet,
 		}, nil
-	}, poolNames)
+	})
+	placements.SetApps(func(ctx context.Context) (placement.AppsConfig, error) {
+		cfg, err := middleware.AppsConfig(ctx)
+		if err != nil {
+			return placement.AppsConfig{}, err
+		}
+		return placement.AppsConfig{Pool: cfg.Pool, Dataset: cfg.Dataset}, nil
+	})
+	placements.SetPoolNames(poolNames)
 
 	// Keyed off the same live mount table as placement, so a dataset mounted
 	// after startup is swept on the next collection (#235).
