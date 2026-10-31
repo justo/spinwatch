@@ -7,8 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -1498,73 +1496,6 @@ func TestAuthMiddleware_EventsQuery_RequiresToken(t *testing.T) {
 	w := authGet(t, h, eventsQueryURL(1000000, 30, "/data"), "", "")
 	if w.Code != http.StatusUnauthorized {
 		t.Errorf("/events/query without token: expected 401, got %d", w.Code)
-	}
-}
-
-// --- isRotationalSys ---
-
-// makeFakeSysBlock creates a fake /sys/block tree under a temp dir.
-// drives maps device name (e.g. "sda") to rotational value ("0" or "1").
-func makeFakeSysBlock(t *testing.T, drives map[string]string) string {
-	t.Helper()
-	root := t.TempDir()
-	for name, rota := range drives {
-		dir := filepath.Join(root, name, "queue")
-		if err := os.MkdirAll(dir, 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "rotational"), []byte(rota+"\n"), 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return root
-}
-
-func TestIsRotationalSys_HDD_ReturnsTrue(t *testing.T) {
-	root := makeFakeSysBlock(t, map[string]string{"sda": "1"})
-	if !isRotationalSys("/dev/sda", root) {
-		t.Error("sda rotational=1: expected true")
-	}
-}
-
-func TestIsRotationalSys_SSD_ReturnsFalse(t *testing.T) {
-	root := makeFakeSysBlock(t, map[string]string{"sdb": "0"})
-	if isRotationalSys("/dev/sdb", root) {
-		t.Error("sdb rotational=0: expected false")
-	}
-}
-
-func TestIsRotationalSys_FileNotFound_ReturnsTrueFailOpen(t *testing.T) {
-	// No entry at all — unreadable device → assume HDD.
-	root := t.TempDir()
-	if !isRotationalSys("/dev/sdc", root) {
-		t.Error("missing rotational file: expected true (fail-open)")
-	}
-}
-
-func TestIsRotationalSys_SysBlockMissing_ReturnsTrueFailOpen(t *testing.T) {
-	if !isRotationalSys("/dev/sda", "/nonexistent/sys/block") {
-		t.Error("missing sysBlock dir: expected true (fail-open)")
-	}
-}
-
-func TestIsRotationalSys_TrailingNewline_Handled(t *testing.T) {
-	// Kernel always writes "1\n" or "0\n"; TrimSpace must handle it.
-	root := makeFakeSysBlock(t, map[string]string{"sda": "1"})
-	if !isRotationalSys("/dev/sda", root) {
-		t.Error("rotational=1\\n: expected true")
-	}
-	root2 := makeFakeSysBlock(t, map[string]string{"sdb": "0"})
-	if isRotationalSys("/dev/sdb", root2) {
-		t.Error("rotational=0\\n: expected false")
-	}
-}
-
-func TestIsRotationalSys_UsesBasenameOnly(t *testing.T) {
-	// Full device path /dev/sda → basename sda used for lookup.
-	root := makeFakeSysBlock(t, map[string]string{"sda": "1"})
-	if !isRotationalSys("/dev/sda", root) {
-		t.Error("full path /dev/sda: expected true")
 	}
 }
 

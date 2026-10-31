@@ -93,3 +93,45 @@ func TestSyncMountTableWithoutRediscover(t *testing.T) {
 		t.Errorf("nil rediscover: added = %v, removed = %v, want no changes", added, removed)
 	}
 }
+
+func TestSetMonitorableFiltersWatchPathsNotMountTable(t *testing.T) {
+	table := map[string]string{"/mnt/tank": "tank", "/mnt/tank/media": "tank/media", "/mnt/apps": "apps"}
+	r := runnerWithRediscover(nil, table)
+	r.SetMonitorable(func() map[string]bool { return map[string]bool{"tank": true} })
+
+	if paths := r.WatchPaths(); !reflect.DeepEqual(paths, []string{"/mnt/tank", "/mnt/tank/media"}) {
+		t.Errorf("WatchPaths() = %v, want only the monitorable pool", paths)
+	}
+	if mt := r.MountTable(); len(mt) != 3 {
+		t.Errorf("MountTable() = %v, want every dataset kept for /info", mt)
+	}
+}
+
+func TestExcludePoolsRemovesPathsOnResync(t *testing.T) {
+	table := map[string]string{"/mnt/tank": "tank", "/mnt/pool2": "pool2"}
+	r := runnerWithRediscover(func() map[string]string { return table }, table)
+
+	r.ExcludePools(map[string]bool{"pool2": true})
+	select {
+	case <-r.resync:
+	default:
+		t.Fatal("ExcludePools with a new set did not request a resync")
+	}
+	added, removed := r.syncMountTable()
+	if added != nil || !reflect.DeepEqual(removed, []string{"/mnt/pool2"}) {
+		t.Errorf("added = %v, removed = %v, want /mnt/pool2 removed", added, removed)
+	}
+
+	r.ExcludePools(map[string]bool{"pool2": true})
+	select {
+	case <-r.resync:
+		t.Error("ExcludePools with the same set requested a resync")
+	default:
+	}
+
+	r.ExcludePools(nil)
+	<-r.resync
+	if added, _ := r.syncMountTable(); !reflect.DeepEqual(added, []string{"/mnt/pool2"}) {
+		t.Errorf("added = %v, want /mnt/pool2 watched again once switched back on", added)
+	}
+}

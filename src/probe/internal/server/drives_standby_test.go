@@ -1,6 +1,7 @@
 package server
 
 import (
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -72,5 +73,21 @@ func TestHandleDrives_ExcludedPoolsAreNotQueried(t *testing.T) {
 		if _, ok := queried.Load(device); ok {
 			t.Errorf("%s was queried despite its pool being excluded", device)
 		}
+	}
+}
+
+// Every request reports its set, an empty one included: no exclude_pools is
+// core switching every pool back on.
+func TestHandleDrives_ReportsExcludedPools(t *testing.T) {
+	opts := defaultOpts()
+	var got []map[string]bool
+	opts.ExcludedPools = func(pools map[string]bool) { got = append(got, pools) }
+	h := buildServer(opts).Handler()
+
+	doGet(t, h, "/drives?exclude_pools=pool2,boot-pool")
+	doGet(t, h, "/drives")
+	want := []map[string]bool{{"pool2": true, "boot-pool": true}, {}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ExcludedPools calls = %v, want %v", got, want)
 	}
 }
