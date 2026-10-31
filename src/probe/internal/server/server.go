@@ -77,9 +77,13 @@ type Config struct {
 	PoolNames  func() []string
 	PoolStatus func(pool string) (zfs.PoolStatus, error)
 
-	// Rotational defaults to isRotational, Transport to drives.Classify.
+	// Rotational defaults to drives.IsRotational, Transport to drives.Classify.
 	Rotational func(string) bool
 	Transport  func(string) drives.Transport
+
+	// ExcludedPools receives each /drives request's exclude_pools, so the
+	// watch paths follow core's switched-off set without a push (#390).
+	ExcludedPools func(map[string]bool)
 
 	// APIKey empty disables authentication on the TCP port; DebugPort empty
 	// disables the TCP port entirely.
@@ -125,6 +129,7 @@ type Server struct {
 	poolStatusFn  func(pool string) (zfs.PoolStatus, error)
 	rotationalFn  func(string) bool
 	transportFn   func(string) drives.Transport
+	excludedFn    func(map[string]bool)
 	apiKey        string
 	debugPort     string
 	logLevel      *slog.LevelVar
@@ -140,7 +145,7 @@ type Server struct {
 func New(cfg Config) *Server {
 	rotational := cfg.Rotational
 	if rotational == nil {
-		rotational = isRotational
+		rotational = drives.IsRotational
 	}
 	epcTimers := cfg.EPCTimers
 	if epcTimers == nil {
@@ -173,6 +178,7 @@ func New(cfg Config) *Server {
 		poolStatusFn:  cfg.PoolStatus,
 		rotationalFn:  rotational,
 		transportFn:   transport,
+		excludedFn:    cfg.ExcludedPools,
 		apiKey:        cfg.APIKey,
 		debugPort:     cfg.DebugPort,
 		logLevel:      cfg.LogLevel,

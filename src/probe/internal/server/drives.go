@@ -2,8 +2,6 @@ package server
 
 import (
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -77,7 +75,11 @@ func excludedPools(r *http.Request) map[string]bool {
 // could not be read. A drive in an excluded pool is sent nothing.
 func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 	devices, pools := s.resolveDevices()
-	if excluded := excludedPools(r); len(excluded) > 0 {
+	excluded := excludedPools(r)
+	if s.excludedFn != nil {
+		s.excludedFn(excluded)
+	}
+	if len(excluded) > 0 {
 		devices = slices.DeleteFunc(devices, func(device string) bool { return excluded[pools[device]] })
 	}
 	maxAge := epcMaxAge(r)
@@ -228,19 +230,4 @@ func (s *Server) handleSleep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// isRotational fails open: an unreadable /sys entry means assume HDD rather
-// than silently drop the drive.
-func isRotational(devicePath string) bool {
-	return isRotationalSys(devicePath, "/sys/block")
-}
-
-func isRotationalSys(devicePath, sysBlock string) bool {
-	name := filepath.Base(devicePath)
-	data, err := os.ReadFile(filepath.Join(sysBlock, name, "queue/rotational"))
-	if err != nil {
-		return true
-	}
-	return strings.TrimSpace(string(data)) == "1"
 }

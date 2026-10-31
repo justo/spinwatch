@@ -113,14 +113,7 @@ func (r *Runner) applyPaths(fd int, paths []string) {
 	}
 	marked := 0
 	for _, path := range paths {
-		err := unix.FanotifyMark(fd,
-			unix.FAN_MARK_ADD|unix.FAN_MARK_FILESYSTEM,
-			markEvents,
-			unix.AT_FDCWD, path,
-		)
-		if err != nil {
-			r.log.Warn("fanotify_mark failed", "path", path, "err", err)
-		} else {
+		if r.mark(fd, path) {
 			marked++
 		}
 	}
@@ -130,6 +123,29 @@ func (r *Runner) applyPaths(fd int, paths []string) {
 		r.log.Info("fanotify watching", "marked", marked, "path_count", len(paths))
 		r.log.Debug("fanotify watch paths", "paths", paths)
 	}
+}
+
+// mark adds one watch path. FAN_MARK_FILESYSTEM marks whatever filesystem the
+// path resolves to, so a path that is not the watched type in our namespace —
+// the container's own root, say — would watch the wrong thing and is skipped.
+func (r *Runner) mark(fd int, path string) bool {
+	var fs unix.Statfs_t
+	if err := unix.Statfs(path, &fs); err != nil {
+		r.log.Warn("fanotify_mark skipped: statfs failed", "path", path, "err", err)
+		return false
+	}
+	if int64(fs.Type) != r.watchedFSMagic {
+		r.log.Warn("fanotify_mark skipped: path is not "+r.watchedFSType+" in this container", "path", path, "fs_magic", fmt.Sprintf("%#x", fs.Type))
+		return false
+	}
+	if err := unix.FanotifyMark(fd,
+		unix.FAN_MARK_ADD|unix.FAN_MARK_FILESYSTEM,
+		markEvents, unix.AT_FDCWD, path,
+	); err != nil {
+		r.log.Warn("fanotify_mark failed", "path", path, "err", err)
+		return false
+	}
+	return true
 }
 
 // remarkPaths re-runs discovery after a mount change and moves the marks.
@@ -152,12 +168,7 @@ func (r *Runner) remarkPaths(fd int) {
 	}
 	marked := 0
 	for _, path := range added {
-		if err := unix.FanotifyMark(fd,
-			unix.FAN_MARK_ADD|unix.FAN_MARK_FILESYSTEM,
-			markEvents, unix.AT_FDCWD, path,
-		); err != nil {
-			r.log.Warn("fanotify_mark failed", "path", path, "err", err)
-		} else {
+		if r.mark(fd, path) {
 			marked++
 		}
 	}

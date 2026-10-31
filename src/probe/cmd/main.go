@@ -76,6 +76,9 @@ func main() {
 		func() map[string]string { return drives.DiscoverDatasets(discovered.Pools()) },
 		attribution.NewAttributor(containerResolver), log)
 	runner.SetOwnMounts(capture.OwnZFSMounts)
+	runner.SetMonitorable(func() map[string]bool {
+		return drives.MonitorablePools(discovered.Pools(), drives.IsRotational)
+	})
 	if report.OK {
 		startSensors(ctx, log, discovered)
 	}
@@ -165,17 +168,18 @@ func main() {
 		Journal: func(from, to time.Time) ([]journal.Entry, error) {
 			return journal.Query(selfPID, from, to)
 		},
-		SMB:          smb.Query,
-		State:        drives.State,
-		Inventory:    drives.Inventory,
-		Standby:      drives.Standby,
-		EPCTimers:    drives.ReadEPCTimers,
-		Pools:        discovered.Pools,
-		HDDStandby:   discovered.HDDStandby,
-		AdvPowerMgmt: discovered.AdvPowerMgmt,
-		Identity:     discovered.Identity,
-		Transport:    drives.Classify,
-		PoolNames:    poolNames,
+		SMB:           smb.Query,
+		State:         drives.State,
+		Inventory:     drives.Inventory,
+		Standby:       drives.Standby,
+		EPCTimers:     drives.ReadEPCTimers,
+		Pools:         discovered.Pools,
+		HDDStandby:    discovered.HDDStandby,
+		AdvPowerMgmt:  discovered.AdvPowerMgmt,
+		Identity:      discovered.Identity,
+		Transport:     drives.Classify,
+		ExcludedPools: runner.ExcludePools,
+		PoolNames:     poolNames,
 		PoolStatus: func(pool string) (zfs.PoolStatus, error) {
 			status, err := zpoolStatus.PoolStatus(pool)
 			if err != nil {

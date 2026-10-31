@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,6 +18,10 @@ import (
 const (
 	defaultMountPollInterval = 30 * time.Second
 	defaultWatchedFSType     = "zfs"
+
+	// ZFS_SUPER_MAGIC in OpenZFS (include/sys/fs/zfs.h); coreutils' stat -f
+	// names the same value "zfs".
+	defaultWatchedFSMagic = 0x2fc12fc1
 
 	// The host's table, not ours: our own never shows a dataset created after
 	// start, and those are exactly the ones to report as unwatched (#249).
@@ -33,13 +38,18 @@ type Runner struct {
 	// Mount-watch tuning; the mount tests lower the interval and use tmpfs.
 	mountPollInterval time.Duration
 	watchedFSType     string
+	watchedFSMagic    int64
 	mountinfoPath     string
 
 	// ownMounts reads the container's own mountpoint → dataset table; nil
 	// treats every host dataset as reachable.
 	ownMounts func() (map[string]string, error)
 
+	// monitorable lists the pools worth watching; nil watches every pool.
+	monitorable func() map[string]bool
+
 	mu           sync.RWMutex
+	excluded     map[string]bool
 	mountTable   map[string]string
 	currentPaths []string
 	access       []PoolAccess
@@ -71,6 +81,7 @@ func NewRunner(buf *events.Buffer, mountTable map[string]string, rediscover func
 		log:               log,
 		mountPollInterval: defaultMountPollInterval,
 		watchedFSType:     defaultWatchedFSType,
+		watchedFSMagic:    defaultWatchedFSMagic,
 		mountinfoPath:     defaultMountinfoPath,
 		resync:            make(chan struct{}, 1),
 	}
@@ -111,8 +122,36 @@ func (r *Runner) Access() []PoolAccess {
 	return slices.Clone(r.access)
 }
 
+// SetMonitorable limits the watch paths to the pools it returns (#390), so an
+// SSD pool's traffic cannot crowd a monitored pool's events out of the buffer.
+// Call it before Run; it is re-evaluated on every rediscovery.
+func (r *Runner) SetMonitorable(pools func() map[string]bool) {
+	r.monitorable = pools
+	r.setMountTable(r.MountTable())
+}
+
+// ExcludePools stops watching the pools switched off in core. The set arrives
+// per /drives request, so the latest one is the setting; a change remarks.
+func (r *Runner) ExcludePools(pools map[string]bool) {
+	r.mu.Lock()
+	changed := !maps.Equal(r.excluded, pools)
+	if changed {
+		r.excluded = maps.Clone(pools)
+	}
+	r.mu.Unlock()
+	if changed {
+		r.Resync()
+	}
+}
+
 func (r *Runner) setMountTable(table map[string]string) {
 	paths := sortedMountpoints(table)
+	if watched := r.watchedPools(); watched != nil {
+		paths = slices.DeleteFunc(paths, func(path string) bool {
+			pool, _, _ := strings.Cut(table[path], "/")
+			return !watched(pool)
+		})
+	}
 	var access []PoolAccess
 	// No table yet is discovery pending, not a NAS without pools; nil keeps
 	// pool_access off /info until there is something to compare.
@@ -130,6 +169,23 @@ func (r *Runner) setMountTable(table map[string]string) {
 	r.currentPaths = paths
 	r.access = access
 	r.mu.Unlock()
+}
+
+// watchedPools reports whether a pool's datasets are marked; nil marks every pool.
+func (r *Runner) watchedPools() func(pool string) bool {
+	r.mu.RLock()
+	excluded := r.excluded
+	r.mu.RUnlock()
+	if r.monitorable == nil && len(excluded) == 0 {
+		return nil
+	}
+	var monitorable map[string]bool
+	if r.monitorable != nil {
+		monitorable = r.monitorable()
+	}
+	return func(pool string) bool {
+		return (r.monitorable == nil || monitorable[pool]) && !excluded[pool]
+	}
 }
 
 func sortedMountpoints(table map[string]string) []string {
@@ -155,9 +211,12 @@ func (r *Runner) syncMountTable() (added, removed []string) {
 	table := r.rediscover()
 	if len(table) == 0 {
 		// An unreadable mount table is indistinguishable from an empty one here;
-		// dropping the paths on a transient failure would end attribution.
-		r.log.Debug("mount change: no datasets discovered, keeping current watch paths")
-		return nil, nil
+		// dropping the paths would end attribution. The last table is re-filtered
+		// instead, since an exclude_pools change is not resent once seen.
+		r.log.Debug("mount change: no datasets discovered, keeping current mount table")
+		if table = r.MountTable(); len(table) == 0 {
+			return nil, nil
+		}
 	}
 	previous := r.WatchPaths()
 	r.setMountTable(table)
