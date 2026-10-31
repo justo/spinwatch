@@ -195,8 +195,15 @@ midclt call auth.me
 midclt call api_key.query
 midclt call systemdataset.config
 midclt call pool.dataset.attachments '"tank/shared"'        # a dataset NAME, not its mountpoint
+midclt call pool.dataset.attachments '"tank/.system"'       # expected [ENOENT]: internal datasets are hidden (#401)
+midclt call pool.dataset.attachments '"tank/ix-apps"'       # likewise, with Apps on tank
 midclt call core.get_methods | head -c 2000
 ```
+
+The two internal-dataset calls settle `attachments.internalDataset`, which skips
+what middleware's `is_internal_dataset` hides — read from the 25.10 source, not
+seen answered. If either returns a list instead, those datasets are being
+skipped needlessly.
 
 `auth.me`'s `roles` came back ejson-wrapped as `{"$set": [...]}` and we only
 found that by being wrong about it once. The rest of the shape has had no such
@@ -258,6 +265,16 @@ still parked afterwards — `-n standby` answers without waking it:
 ```sh
 time midclt call disk.query '[]' '{"extra": {"pools": true}}' > /dev/null
 smartctl -n standby -i /dev/sdX; echo "exit=$?"    # 2 means still in standby
+```
+
+The attachment sweep's per-call timeout (15s) and whole budget (5m) in
+`internal/attachments` are guesses at what one `pool.dataset.attachments` call
+costs, which walks every registered delegate. Time one call, and a loop over the
+datasets the probe sweeps, on the array with its real share and app count:
+
+```sh
+time midclt call pool.dataset.attachments '"tank/shared"' > /dev/null
+time (for d in $(zfs list -H -o name -r tank | grep -v -e /.system -e /ix-apps); do midclt call pool.dataset.attachments "\"$d\"" > /dev/null; done)
 ```
 
 The `GET /zfs/atime` walk (#77, `zfs.defaultAtimeTTL`) runs every ten minutes and
