@@ -112,7 +112,8 @@ integration). The same rules apply to any epic:
   `Closes #N` means another session is on it — pick something else.
 - **Claim work by opening a draft PR early**, with `Closes #N` in the body. That is
   the lock, the link, and where the work lives. Merging it closes the issue and
-  moves the progress bar with no bookkeeping.
+  moves the progress bar with no bookkeeping. Mark it ready for review as soon as
+  you stop working on it — see [Draft PRs](#draft-prs).
 - **Never edit an epic's body to record progress.** Concurrent sessions
   read-modify-write it and silently clobber each other — the issues API has no
   optimistic concurrency on bodies. An epic body is a map: thesis, phase ordering,
@@ -193,6 +194,14 @@ Everywhere else — a `claude/*` branch, a branch you created, an open PR's own
 head branch — is normal work and needs no permission. That includes moving a PR
 you opened out of draft once its work is done: ready-for-review asks for a
 review, it does not merge.
+
+## Draft PRs
+
+**A PR is draft only while you are actively working on it** — for the user to look
+at mid-work — **or while it is incomplete.** When you stop working on a PR whose
+work is done, mark it ready for review in the same turn; don't leave it in draft
+and don't ask first. If you stop on an incomplete one, it stays draft, and the PR
+body says what is left.
 
 ## Unproven assumptions
 

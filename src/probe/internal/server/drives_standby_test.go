@@ -38,6 +38,21 @@ func TestHandleDrives_OmitsUnknownHDDStandby(t *testing.T) {
 	}
 }
 
+func TestHandleDrives_ServesConfiguredAdvPowerMgmt(t *testing.T) {
+	opts := defaultOpts()
+	opts.Pools = poolsOf("/dev/sda", "/dev/sdb")
+	opts.AdvPowerMgmt = func() map[string]string { return map[string]string{"/dev/sda": "DISABLED"} }
+	w := doGet(t, buildServer(opts).Handler(), "/drives")
+	var list []Drive
+	mustDecodeJSON(t, w, &list)
+	for _, d := range list {
+		want := map[string]string{"/dev/sda": "DISABLED"}[d.Device]
+		if d.AdvPowerMgmt != want {
+			t.Errorf("%s adv_power_mgmt = %q, want %q", d.Device, d.AdvPowerMgmt, want)
+		}
+	}
+}
+
 func TestHandleDrives_ExcludedPoolsAreNotQueried(t *testing.T) {
 	opts := defaultOpts()
 	opts.Pools = func() map[string]string {

@@ -8,9 +8,9 @@ const DEFAULTS = {
 	attributionHighThresholdSeconds: 2,
 	retentionDays: 0, // 0 = keep forever (no pruning)
 	fatraceEnabled: true,
-	// Hours, matching the probe's own default. Nothing but a boot or a
-	// disk.update moves a drive's EPC timers, so this is a staleness bound, not
-	// a sampling rate (#238).
+	// Hours, matching the probe's own default. EPC timers move rarely — at most
+	// a boot or a disk.update, and only on firmware that mirrors `hdparm -S`
+	// (#226) — so this is a staleness bound, not a sampling rate (#238).
 	epcRecheckHours: 6,
 } as const;
 

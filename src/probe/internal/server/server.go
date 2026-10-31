@@ -69,8 +69,9 @@ type Config struct {
 	// It is called from EPCCache's background goroutine, never from a handler.
 	EPCTimers drives.EPCTimersFn
 
-	Pools      func() map[string]string
-	HDDStandby func() map[string]string
+	Pools        func() map[string]string
+	HDDStandby   func() map[string]string
+	AdvPowerMgmt func() map[string]string
 	// Identity is disk.query's model and serial, used where smartctl gives none.
 	Identity   func() map[string]platform.DiskIdentity
 	PoolNames  func() []string
@@ -118,6 +119,7 @@ type Server struct {
 	epcCache      *drives.EPCCache
 	poolsFn       func() map[string]string
 	hddStandbyFn  func() map[string]string
+	advPowerFn    func() map[string]string
 	identityFn    func() map[string]platform.DiskIdentity
 	poolNamesFn   func() []string
 	poolStatusFn  func(pool string) (zfs.PoolStatus, error)
@@ -165,6 +167,7 @@ func New(cfg Config) *Server {
 		epcCache:      drives.NewEPCCache(cfg.Log),
 		poolsFn:       cfg.Pools,
 		hddStandbyFn:  cfg.HDDStandby,
+		advPowerFn:    cfg.AdvPowerMgmt,
 		identityFn:    cfg.Identity,
 		poolNamesFn:   cfg.PoolNames,
 		poolStatusFn:  cfg.PoolStatus,

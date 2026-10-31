@@ -30,9 +30,10 @@ const (
 // Layout is one snapshot. Every map is published read-only — refresh replaces
 // them wholesale rather than mutating what a reader may be holding.
 type Layout struct {
-	Pools      map[string]string // /dev/sda → pool name
-	Aliases    map[string]string // /dev/disk/by-partuuid/… → whole disk (#287)
-	HDDStandby map[string]string // /dev/sda → configured HDD Standby
+	Pools        map[string]string // /dev/sda → pool name
+	Aliases      map[string]string // /dev/disk/by-partuuid/… → whole disk (#287)
+	HDDStandby   map[string]string // /dev/sda → configured HDD Standby
+	AdvPowerMgmt map[string]string // /dev/sda → configured APM level (#20)
 	// /dev/sda → disk.query's model and serial, keyed by kernel name (#356).
 	Identity map[string]platform.DiskIdentity
 	Names    []string
@@ -115,6 +116,12 @@ func (s *Source) HDDStandby() map[string]string {
 	return s.layout.HDDStandby
 }
 
+func (s *Source) AdvPowerMgmt() map[string]string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.layout.AdvPowerMgmt
+}
+
 func (s *Source) Identity() map[string]platform.DiskIdentity {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -153,10 +160,11 @@ func (s *Source) Refresh(ctx context.Context) error {
 	changed := !maps.Equal(pools, s.Pools())
 
 	layout := Layout{
-		Pools:      pools,
-		HDDStandby: platform.HDDStandbyByDevice(disks),
-		Identity:   platform.IdentityByDevice(disks),
-		Names:      drives.PoolNames(pools),
+		Pools:        pools,
+		HDDStandby:   platform.HDDStandbyByDevice(disks),
+		AdvPowerMgmt: platform.AdvPowerMgmtByDevice(disks),
+		Identity:     platform.IdentityByDevice(disks),
+		Names:        drives.PoolNames(pools),
 	}
 	if aliases, err := s.aliases(); err == nil {
 		layout.Aliases = withAliases(s.Aliases(), aliases)

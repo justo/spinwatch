@@ -390,3 +390,74 @@ describe('buildSleepInspection — unsupported drives (#356)', () => {
 		expect(ata.facts.find(f => f.label === 'Pool-mates')).toBeUndefined();
 	});
 });
+
+describe('buildSleepInspection — power configuration (#20)', () => {
+	const powerConfig = (db: Db) => find(buildSleepInspection(db, NOW).pools[0]!.disks[0]!.checks, 'power_config');
+	const value = (c: ReturnType<typeof powerConfig>, label: string) => c.facts.find(f => f.label === label)?.value;
+
+	test('states both sources in separate groups and never concludes', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank');
+		registerDisk(db, {
+			device: '/dev/sda',
+			pool: 'tank',
+			serial: '/dev/sda',
+			adv_power_mgmt: '127',
+			epc: JSON.stringify({ supported: true, standby_z: { enabled: true, ms: 1_800_000 } }),
+		});
+		const c = powerConfig(db);
+
+		expect(c).toMatchObject({ status: 'shipped', verdict: 'info', alerts: [] });
+		expect(c.facts.filter(f => f.group === 'Configured in TrueNAS').map(f => f.label)).toEqual(['HDD Standby', 'APM']);
+		expect(value(c, 'HDD Standby')).toBe('30 min');
+		expect(value(c, 'APM')).toBe('Level 127');
+		expect(c.facts.filter(f => f.group === 'Reported by the drive')).toEqual([
+			{ group: 'Reported by the drive', label: 'Standby Z', value: '30 min' },
+		]);
+	});
+
+	// The #226 drive: legacy timer applied, every EPC Current zero and unstarred.
+	test('a zero or disabled timer reads "not exposed", never "disabled"', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank');
+		const off = { enabled: false, ms: 0 };
+		registerDisk(db, {
+			device: '/dev/sda',
+			pool: 'tank',
+			serial: '/dev/sda',
+			epc: JSON.stringify({ supported: true, idle_a: off, idle_b: { enabled: false, ms: 600_000 }, standby_z: off }),
+		});
+		const reported = powerConfig(db).facts.filter(f => f.group === 'Reported by the drive');
+
+		expect(reported.map(f => [f.label, f.value])).toEqual([
+			['Idle A', 'not exposed'],
+			['Idle B', 'not exposed'],
+			['Standby Z', 'not exposed'],
+		]);
+		expect(JSON.stringify(powerConfig(db)).toLowerCase()).not.toContain('disabled');
+	});
+
+	test('an unsupported drive and an unread one say so', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank', null);
+		expect(value(powerConfig(db), 'EPC timers')).toStartWith('not read yet');
+		expect(value(powerConfig(db), 'HDD Standby')).toBe('not reported');
+
+		registerDisk(db, {
+			device: '/dev/sda',
+			pool: 'tank',
+			serial: '/dev/sda',
+			epc: JSON.stringify({ supported: false }),
+		});
+		expect(value(powerConfig(db), 'EPC timers')).toBe('not exposed');
+	});
+
+	test('a poll without EPC keeps the last reading', () => {
+		const db = setup();
+		const id = member(db, '/dev/sda', 'tank');
+		const epc = JSON.stringify({ supported: false });
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: '/dev/sda', epc });
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: '/dev/sda' });
+		expect(db.prepare('SELECT epc FROM disks WHERE id = ?').get(id)).toEqual({ epc });
+	});
+});
