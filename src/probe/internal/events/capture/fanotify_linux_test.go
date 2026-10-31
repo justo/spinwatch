@@ -147,7 +147,7 @@ func TestRunRemarksOnMountChange(t *testing.T) {
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	r := NewRunner(events.NewBuffer(10), map[string]string{base: "tank"}, rediscover, nil, log)
-	r.mountPollInterval, r.watchedFSType, r.mountinfoPath = testPollInterval, testFSType, "/proc/self/mountinfo"
+	useTestMounts(r)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -199,7 +199,7 @@ func TestResyncMarksPathsDiscoveredAfterStart(t *testing.T) {
 	}
 	buf := events.NewBuffer(100)
 	r := NewRunner(buf, nil, rediscover, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	r.mountPollInterval, r.watchedFSType, r.mountinfoPath = testPollInterval, testFSType, "/proc/self/mountinfo"
+	useTestMounts(r)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -242,4 +242,67 @@ func waitForPath(t *testing.T, r *Runner, path string, want bool, when string) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatalf("watch paths %v: want %s present=%v %s", r.WatchPaths(), path, want, when)
+}
+
+func useTestMounts(r *Runner) {
+	r.mountPollInterval, r.watchedFSType, r.watchedFSMagic, r.mountinfoPath = testPollInterval, testFSType, unix.TMPFS_MAGIC, "/proc/self/mountinfo"
+}
+
+// The container's own root resolves under FAN_MARK_FILESYSTEM too, and would
+// watch the image rather than the pool (#390).
+func TestMarkSkipsPathOfAnotherFSType(t *testing.T) {
+	r := newTestRunner()
+	if r.mark(-1, "/proc") {
+		t.Error("mark(/proc) = true, want a non-zfs path skipped before fanotify_mark")
+	}
+	if r.mark(-1, filepath.Join(t.TempDir(), "missing")) {
+		t.Error("mark(missing path) = true, want false")
+	}
+}
+
+// A pool switched off in core is unmarked, not only dropped from WatchPaths.
+func TestExcludePoolsUnmarks(t *testing.T) {
+	if err := Supported(); err != nil {
+		t.Skipf("fanotify unavailable: %v", err)
+	}
+	dataset := t.TempDir()
+	if err := unix.Mount("tmpfs", dataset, "tmpfs", 0, ""); err != nil {
+		t.Skipf("cannot mount tmpfs (need CAP_SYS_ADMIN): %v", err)
+	}
+	table := map[string]string{dataset: "tank/dataset"}
+	buf := events.NewBuffer(100)
+	r := NewRunner(buf, table, func() map[string]string { return table }, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	useTestMounts(r)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { r.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done; unix.Unmount(dataset, 0) })
+
+	write := func() {
+		if err := os.WriteFile(filepath.Join(dataset, "f"), []byte("x"), 0o600); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		write()
+		if got, _ := buf.Drain(0, []string{dataset}); len(got) > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no event before exclusion: the path was never marked")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	r.ExcludePools(map[string]bool{"tank": true})
+	waitForPath(t, r, dataset, false, "after excluding its pool")
+	time.Sleep(300 * time.Millisecond)
+	_, since := buf.Drain(0, []string{dataset})
+	write()
+	time.Sleep(500 * time.Millisecond)
+	if got, _ := buf.Drain(since, []string{dataset}); len(got) > 0 {
+		t.Errorf("events after exclusion = %d, want none: the mark was not removed", len(got))
+	}
 }
