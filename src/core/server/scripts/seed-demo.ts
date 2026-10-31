@@ -135,6 +135,9 @@ const minuteOf = (t: number) => Math.floor(t / 60) * 60;
 const SCRUB_FIRED = minuteOf(now - 3 * H);
 const CLOUDSYNC_FIRED = minuteOf(now - 12 * H);
 const BACKUP_FIRED = minuteOf(now - 7 * H);
+// An hourly snapshot task: two of its runs below woke tank (#180).
+const SNAPSHOT_FIRED = minuteOf(now - 18 * H);
+const SMART_FIRED = minuteOf(now - 10.8 * H);
 // The same cloud sync, run by hand from the UI at no scheduled minute (#237).
 const CLOUDSYNC_BY_HAND = minuteOf(now - 2 * H) + 17;
 
@@ -322,6 +325,31 @@ const WAKE_SMART_TEST = hoursAgo(10.8);
 const cycles: { sleep: number; wake: number; cause: (at: number) => Attribution }[] = [
 	{ sleep: 23.5, wake: 21.5, cause: at => sourceCause('txg', 'ZFS txg sync', at, 'txg 48190 · 12 KiB flushed') },
 	{ sleep: 21, wake: 20, cause: at => sourceCause('zfs', 'ZFS resilver', at, null) },
+	{
+		sleep: 19.5,
+		wake: (now - SNAPSHOT_FIRED - 30) / H,
+		cause: at => ({
+			...sourceCause('zfs', 'ZFS snapshot', at, '1 snapshot of tank/shared · @auto-hourly'),
+			dataset: 'tank/shared',
+			last_event_at: at - 1,
+		}),
+	},
+	{
+		sleep: 16.8,
+		wake: (now - SNAPSHOT_FIRED - 2 * H - 30) / H,
+		// 25.x middlewared logs as asyncio_loop; the KB names it from its unit (#180).
+		cause: at => ({
+			...sourceCause(
+				'journal',
+				'middlewared',
+				at,
+				'middlewared.service · pam_unix(middleware-unix:session): session opened for user root',
+				'medium',
+			),
+			raw_process_name: 'asyncio_loop',
+			enrichment_source: 'knowledge',
+		}),
+	},
 	{ sleep: 13.8, wake: 13.2, cause: at => fileCause(UNKNOWN_TOOL_IDENTITY.process, UNKNOWN_TOOL_IDENTITY, at) },
 	{
 		sleep: 12.9,
@@ -330,7 +358,7 @@ const cycles: { sleep: number; wake: number; cause: (at: number) => Attribution 
 	},
 	{
 		sleep: 11.6,
-		wake: 10.8,
+		wake: (now - SMART_FIRED - 30) / H,
 		cause: at => ({
 			...sourceCause('journal', SMART_TEST_PROCESS, at, 'SMART short test · middlewared.service', 'medium'),
 			raw_process_name: 'disk.smart_test SHORT',
@@ -659,7 +687,7 @@ reconcileScheduledTasks(
 	db,
 	readRegistry({
 		timezone: 'UTC',
-		covered: ['scrub', 'cloudsync', 'cloud_backup'],
+		covered: ['scrub', 'cloudsync', 'cloud_backup', 'snapshot', 'cron'],
 		tasks: [
 			{
 				kind: 'scrub',
@@ -682,6 +710,20 @@ reconcileScheduledTasks(
 				name: 'Nightly B2 backup',
 				datasets: ['backup/snapshots'],
 				schedule: utcCron(BACKUP_FIRED),
+			},
+			{
+				kind: 'snapshot',
+				id: 4,
+				name: 'tank/shared - auto-hourly',
+				datasets: ['tank/shared'],
+				schedule: { ...utcCron(SNAPSHOT_FIRED), hour: '*' },
+			},
+			{
+				kind: 'cron',
+				id: 5,
+				name: 'S.M.A.R.T. Test: Daily',
+				command: 'midclt call disk.smart_test SHORT \'["*"]\'',
+				schedule: utcCron(SMART_FIRED),
 			},
 		],
 	})!,

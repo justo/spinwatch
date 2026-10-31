@@ -8,8 +8,7 @@
 // *arr apps from linuxserver to ghcr.io/home-operations mid-train, silently
 // breaking every one — across a ~383-app catalog that grows weekly.
 //
-// The group stays so #174's per-group coverage stays honest about a group being
-// empty on purpose, and so an app that genuinely disguises itself has a home.
+// The group stays so an app that genuinely disguises itself has a home.
 
 // 27's libvirt-LXC containers (`container.*`) need no entry either: the probe reports
 // them by cgroup as runtime `lxc`, and what runs inside is arbitrary software.

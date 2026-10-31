@@ -18,8 +18,12 @@
 import type { JournalEntry } from '../../probe-client';
 import type { WakeAttribution } from '../../../db';
 import { SMART_TEST_PROCESS, smartTestType } from '../../../schedules/smartTest';
+import { matcher, programById } from '../knowledge/registry';
+import { toMatchInput } from '../knowledge/types';
 
 export { SMART_TEST_PROCESS };
+
+export const SMART_TEST_GUIDANCE_ID = 'smart-test';
 
 // How far apart cron's `cronjob.run` line and the sudo it led to may be.
 const CRON_RUN_LINK_SECONDS = 60;
@@ -41,6 +45,7 @@ export function buildJournalAttributions(
 	// explanation — so the UI can show a real journal line, not just the daemon.
 	type Agg = {
 		name: string;
+		raw: string | null;
 		firstUnix: number;
 		lastUnix: number;
 		pid: number | null;
@@ -88,7 +93,8 @@ export function buildJournalAttributions(
 
 	for (const e of entries) {
 		const owner = smartTests.has(e.pid) ? e.pid : runOwner.get(e.pid);
-		const key = owner !== undefined ? `smart:${owner}` : daemonName(e);
+		const known = owner === undefined ? recognise(e) : null;
+		const key = known ? known.name : `smart:${owner}`;
 		const ts = unixOf(e);
 		const dist = Math.abs(ts - wakeUnix);
 		const g = byDaemon.get(key);
@@ -104,7 +110,8 @@ export function buildJournalAttributions(
 			}
 		} else {
 			byDaemon.set(key, {
-				name: owner !== undefined ? SMART_TEST_PROCESS : key,
+				name: known ? known.name : SMART_TEST_PROCESS,
+				raw: known?.raw ?? null,
 				firstUnix: ts,
 				lastUnix: ts,
 				pid: owner ?? (e.pid || null),
@@ -124,6 +131,7 @@ export function buildJournalAttributions(
 			// What sudo ran, so schedules/match.ts finds the cron job by its command
 			// and test type.
 			...(test ? { raw_process_name: `disk.smart_test ${test.type}` } : {}),
+			...(g.raw ? { raw_process_name: g.raw, enrichment_source: 'knowledge' } : {}),
 			pid: g.pid,
 			container_id: null,
 			container_name: null,
@@ -162,4 +170,16 @@ function daemonName(e: JournalEntry): string {
 	if (e.comm) return e.comm;
 	if (e.unit) return e.unit.replace(/\.service$/, '');
 	return 'unknown';
+}
+
+// recognise names a daemon the way the file pipeline does (#180): on 25.x
+// middlewared logs as `asyncio_loop`, which only its unit identifies. The unit
+// stands in for the cgroup, assuming no `Slice=` as knowledge/AGENTS.md does.
+function recognise(e: JournalEntry): { name: string; raw: string | null } {
+	const name = daemonName(e);
+	if (!e.comm) return { name, raw: null };
+	const cgroupPath = e.unit.endsWith('.service') ? `/system.slice/${e.unit}` : '';
+	const match = matcher.match(toMatchInput({ process: e.comm, rawProcess: e.comm, cgroupPath }));
+	const displayName = match ? programById(match.programId)?.displayName : undefined;
+	return displayName && displayName !== e.comm ? { name: displayName, raw: e.comm } : { name, raw: null };
 }
