@@ -195,6 +195,15 @@ head branch — is normal work and needs no permission. That includes moving a P
 you opened out of draft once its work is done: ready-for-review asks for a
 review, it does not merge.
 
+## Opening PRs
+
+**Being asked to work on something is being asked for its PR.** When the user asks
+you to work on an issue, a feature or a fix, opening the PR is part of that work —
+don't stop at a pushed branch and ask whether to open one. Open it as a draft early
+to claim the work (see [Long-running epics](#long-running-epics-and-concurrent-sessions)),
+or ready for review once it is done. Opening a PR asks for review; merging stays the
+user's (see [Never merge](#never-merge-leave-develop-alone)).
+
 ## Draft PRs
 
 **A PR is draft only while you are actively working on it** — for the user to look
