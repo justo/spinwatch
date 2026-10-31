@@ -76,4 +76,52 @@ describe('buildJournalAttributions', () => {
 		const attrs = buildJournalAttributions([e], WAKE, 'tank');
 		expect(attrs[0]?.process_name).toBe('zfs-zed');
 	});
+
+	describe('names a daemon the KB recognises (#180)', () => {
+		test('one shape per name: 25.x asyncio_loop and 27 middlewared collapse into one cause', () => {
+			const attrs = buildJournalAttributions(
+				[
+					entry('asyncio_loop', -6, { unit: 'middlewared.service' }),
+					entry('middlewared', -4, { unit: 'middlewared.service' }),
+				],
+				WAKE,
+				'tank',
+			);
+			expect(attrs.map(a => [a.process_name, a.raw_process_name])).toEqual([['middlewared', 'asyncio_loop']]);
+		});
+
+		test('a comm that already is the display name keeps no raw name', () => {
+			const [a] = buildJournalAttributions([entry('middlewared', -4)], WAKE, 'tank');
+			expect(a!.process_name).toBe('middlewared');
+			expect(a!.raw_process_name).toBeUndefined();
+			expect(a!.enrichment_source).toBeUndefined();
+		});
+
+		test('collapses per-client smbd children onto smbd', () => {
+			const [a] = buildJournalAttributions([entry('smbd[192.168.1.', -4, { unit: 'smbd.service' })], WAKE, 'tank');
+			expect(a!.process_name).toBe('smbd');
+			expect(a!.raw_process_name).toBe('smbd[192.168.1.');
+		});
+
+		test('asyncio_loop outside middlewared.service is not middlewared', () => {
+			for (const unit of ['', 'other.service', 'session-3.scope']) {
+				const [a] = buildJournalAttributions([entry('asyncio_loop', -4, { unit })], WAKE, 'tank');
+				expect(a!.process_name).toBe('asyncio_loop');
+			}
+		});
+
+		test('recognition does not raise confidence', () => {
+			const [before] = buildJournalAttributions(
+				[entry('asyncio_loop', -4, { unit: 'middlewared.service' })],
+				WAKE,
+				'tank',
+			);
+			const [after] = buildJournalAttributions(
+				[entry('asyncio_loop', 4, { unit: 'middlewared.service' })],
+				WAKE,
+				'tank',
+			);
+			expect([before!.confidence, after!.confidence]).toEqual(['medium', 'low']);
+		});
+	});
 });

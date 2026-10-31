@@ -55,6 +55,28 @@ describe('buildSleepInspection', () => {
 		expect(tank.disks.map(d => d.checks.length)).toEqual([7, 7]);
 	});
 
+	test('the knowledge row names the guidance each waking cause carries (#180)', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank');
+		const primary = (name: string, source: string, at: number) => {
+			const id = db.prepare("INSERT INTO wake_events (woken_at, pool) VALUES (?, 'tank')").run(at).lastInsertRowid;
+			db.prepare(
+				`INSERT INTO wake_attributions (wake_event_id, process_name, pool, write_count, read_count, first_event_at,
+                                        last_event_at, source, is_primary)
+         VALUES (?, ?, 'tank', 0, 0, ?, ?, ?, 1)`,
+			).run(id, name, at - 5, at - 1, source);
+		};
+		primary('ZFS snapshot', 'zfs', NOW - 3 * H);
+		primary('middlewared', 'journal', NOW - 2 * H);
+		primary('zed', 'journal', NOW - H);
+		const c = find(buildSleepInspection(db, NOW).pools[0]!.checks, 'knowledge');
+		expect(c).toMatchObject({
+			status: 'shipped',
+			summary: '2 of 3 waking causes carry guidance from the knowledge base.',
+		});
+		expect(c.facts.map(f => f.value)).toEqual(['1× · ZFS snapshot', '1× · TrueNAS middlewared', '1× · no guidance']);
+	});
+
 	describe('atime insight', () => {
 		type Fact = { dataset: string } & Record<string, string>;
 		const on = (dataset: string, o: Record<string, string> = {}): Fact => ({

@@ -5,9 +5,14 @@ import type { WakeAttribution } from '../../../db';
 // Source 'zfs' so the cause page and schedule matcher treat them like the other
 // kernel-side causes; there are no maintenance spans of these kinds to join.
 
-const OP_LABEL: Record<ZfsSnapshotBatch['op'], string> = {
+export const SNAPSHOT_OP_LABEL: Record<ZfsSnapshotBatch['op'], string> = {
 	create: 'ZFS snapshot',
 	destroy: 'ZFS snapshot destroy',
+};
+
+export const SNAPSHOT_OP_GUIDANCE: Record<ZfsSnapshotBatch['op'], string> = {
+	create: 'zfs-snapshot',
+	destroy: 'zfs-snapshot-destroy',
 };
 
 const DETAIL_NAMES = 3;
@@ -35,7 +40,7 @@ export function buildSnapshotAttributions(
 	type Agg = { first: number; last: number; count: number; dataset: string; names: string[]; truncated: boolean };
 	const byOp = new Map<ZfsSnapshotBatch['op'], Agg>();
 	for (const b of batches) {
-		if (!(b.op in OP_LABEL)) continue;
+		if (!(b.op in SNAPSHOT_OP_LABEL)) continue;
 		const first = Math.floor(new Date(b.start).getTime() / 1000);
 		const last = Math.floor(new Date(b.end).getTime() / 1000);
 		const truncated = b.names.length >= PROBE_NAME_CAP && b.count > b.names.length;
@@ -53,7 +58,7 @@ export function buildSnapshotAttributions(
 	}
 
 	return [...byOp].map(([op, g]) => ({
-		process_name: OP_LABEL[op],
+		process_name: SNAPSHOT_OP_LABEL[op],
 		pid: null,
 		container_id: null,
 		container_name: null,
