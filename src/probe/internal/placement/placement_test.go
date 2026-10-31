@@ -364,3 +364,88 @@ func TestSystemDataset_BlankPoolYieldsNothing(t *testing.T) {
 		t.Errorf("facts = %+v, want none", facts)
 	}
 }
+
+// --- The apps dataset read from platform configuration (#345) ---
+
+func staticApps(cfg AppsConfig) func(context.Context) (AppsConfig, error) {
+	return func(context.Context) (AppsConfig, error) { return cfg, nil }
+}
+
+func TestApps_PlatformAnswerReplacesBothInferredKinds(t *testing.T) {
+	c := NewCollector(truenasTable, testLog())
+	c.SetApps(staticApps(AppsConfig{Pool: "pool2", Dataset: "pool2/ix-apps"}), monitored("pool2"))
+
+	facts := c.Facts()
+	if len(facts) != 3 {
+		t.Fatalf("facts = %+v, want one each of app_data, docker_root and system_dataset", facts)
+	}
+	want := map[Kind]Fact{
+		AppData:    {Kind: AppData, Pool: "pool2", Dataset: "pool2/ix-apps", Path: "/mnt/.ix-apps", Source: SourcePlatform},
+		DockerRoot: {Kind: DockerRoot, Pool: "pool2", Dataset: "pool2/ix-apps/docker", Path: "/mnt/.ix-apps/docker", Source: SourcePlatform},
+	}
+	for kind, w := range want {
+		if got, _ := factFor(facts, kind); got != w {
+			t.Errorf("%s = %+v, want %+v", kind, got, w)
+		}
+	}
+	if sys, _ := factFor(facts, SystemDataset); sys.Source != SourceMountTable {
+		t.Errorf("system dataset = %+v, want it still inferred — only the apps kinds were asked", sys)
+	}
+}
+
+// Only one dataset can be mounted at /mnt/.ix-apps, so a mount table naming
+// another pool is behind the configuration, not a second finding.
+func TestApps_DisagreeingMountTableIsDropped(t *testing.T) {
+	c := NewCollector(truenasTable, testLog())
+	c.SetApps(staticApps(AppsConfig{Pool: "pool1", Dataset: "pool1/ix-apps"}), monitored("pool1", "pool2"))
+
+	for _, f := range c.Facts() {
+		if (f.Kind == AppData || f.Kind == DockerRoot) && f.Pool != "pool1" {
+			t.Errorf("stale inferred fact survived: %+v", f)
+		}
+	}
+}
+
+func TestApps_UnconfiguredIsAConfirmedClear(t *testing.T) {
+	c := NewCollector(truenasTable, testLog())
+	c.SetApps(staticApps(AppsConfig{}), monitored("pool2"))
+
+	facts := c.Facts()
+	for _, kind := range []Kind{AppData, DockerRoot} {
+		if f, found := factFor(facts, kind); found {
+			t.Errorf("%s = %+v, want none with Apps unconfigured", kind, f)
+		}
+	}
+}
+
+func TestApps_UnmonitoredPoolYieldsNothing(t *testing.T) {
+	c := NewCollector(truenasTable, testLog())
+	c.SetApps(staticApps(AppsConfig{Pool: "ssd", Dataset: "ssd/ix-apps"}), monitored("pool2"))
+
+	if f, found := factFor(c.Facts(), AppData); found {
+		t.Errorf("app_data = %+v, want none for an unmonitored pool", f)
+	}
+}
+
+func TestApps_UnreachablePlatformFallsBackToTheMountTable(t *testing.T) {
+	c := NewCollector(truenasTable, testLog())
+	c.SetApps(func(context.Context) (AppsConfig, error) {
+		return AppsConfig{}, errors.New("platform unreachable")
+	}, monitored("pool2"))
+
+	for _, kind := range []Kind{AppData, DockerRoot} {
+		f, found := factFor(c.Facts(), kind)
+		if !found || f.Source != SourceMountTable {
+			t.Errorf("%s = %+v, want the inferred fallback", kind, f)
+		}
+	}
+}
+
+func TestApps_AnsweredWithoutAMountTable(t *testing.T) {
+	c := NewCollector(func() map[string]string { return nil }, testLog())
+	c.SetApps(staticApps(AppsConfig{Pool: "pool2", Dataset: "pool2/ix-apps"}), monitored("pool2"))
+
+	if docker, found := factFor(c.Facts(), DockerRoot); !found || docker.Source != SourcePlatform {
+		t.Errorf("docker_root = %+v, want the platform answer without a mount table", docker)
+	}
+}

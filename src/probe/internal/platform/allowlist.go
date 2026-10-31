@@ -34,6 +34,8 @@ var allowlist = []Method{
 	{"disk.query", "DISK_READ", "pool membership (#231); configured HDD Standby (#291)", true},
 	{"app.query", "APPS_READ", "container identity, replacing docker.sock (#232)", false},
 	{"systemdataset.config", "POOL_READ", "system dataset on a monitored pool (#225)", false},
+	// DockerService's role_prefix: plugins/docker/update.py#L44 at TS-25.10.5.
+	{"docker.config", "DOCKER_READ", "apps dataset and Docker data-root on a monitored pool (#345)", false},
 	{"pool.dataset.attachments", "DATASET_READ", "what uses this dataset (#235)", false},
 	{"pool.scrub.query", "POOL_SCRUB_READ", "scheduled-task registry (#236)", false},
 	{"cronjob.query", "SYSTEM_CRON_READ", "scheduled-task registry (#236)", false},
