@@ -49,15 +49,15 @@ db.prepare('INSERT INTO daemon_sessions (started_at, last_seen_at) VALUES (?, ?)
 // `pool: null` is the "Unknown" bucket — a disk registered with no pool, which
 // only a pre-#387 probe reading a DEVICES allowlist could report.
 const disks: { device: string; label: string; pool: string | null; model: string; serial?: string }[] = [
-	{ device: '/dev/sda', label: 'tank-1', pool: 'tank', model: 'ST16000NM001G' },
-	{ device: '/dev/sdb', label: 'tank-2', pool: 'tank', model: 'ST16000NM001G' },
-	{ device: '/dev/sdc', label: 'tank-3', pool: 'tank', model: 'ST16000NM001G' },
-	{ device: '/dev/sdd', label: 'backup-1', pool: 'backup', model: 'WDC WD80EFAX' },
-	{ device: '/dev/sde', label: 'spare-1', pool: null, model: 'WDC WD80EFAX' },
+	{ device: '/dev/sda', label: 'tank-1', pool: 'tank', model: 'ST16000NM001G-2KK103' },
+	{ device: '/dev/sdb', label: 'tank-2', pool: 'tank', model: 'ST16000NM001G-2KK103' },
+	{ device: '/dev/sdc', label: 'tank-3', pool: 'tank', model: 'ST16000NM001G-2KK103' },
+	{ device: '/dev/sdd', label: 'backup-1', pool: 'backup', model: 'HGST HDN726060ALE614' },
+	{ device: '/dev/sde', label: 'spare-1', pool: null, model: 'WDC WD80EFAX-68KNBN0' },
 	// Pulled mid-window (#286). Its membership stays open — nothing closes one on
 	// departure — so every surface still lists it, and `present` is the only
 	// thing that stops it being drawn as whatever state it was last seen in.
-	{ device: '/dev/sdf', label: 'tank-4', pool: 'tank', model: 'ST16000NM001G' },
+	{ device: '/dev/sdf', label: 'tank-4', pool: 'tank', model: 'ST16000NM001G-2KK103' },
 	// A native SAS drive (#356): the probe reads no power state from it, so the
 	// pool it sits in must never read as asleep.
 	{ device: '/dev/sdg', label: 'tank-5', pool: 'tank', model: 'SEAGATE ST4000NM0023', serial: 'SERIAL123' },
@@ -164,12 +164,12 @@ const st = (device: string, tier: 'spinning' | 'low_power' | 'sleep', raw: strin
 insertState(db, '/dev/sdg', 'UNSUPPORTED', 'unsupported', now - 24 * H);
 
 // backup-1: sleeps most of the day.
-st('/dev/sdd', 'spinning', 'IDLE_B', 24);
-st('/dev/sdd', 'sleep', 'STANDBY_Z', 20);
-insertState(db, '/dev/sdd', 'IDLE_B', 'spinning', BACKUP_FIRED + 25);
-st('/dev/sdd', 'sleep', 'STANDBY_Z', 5);
-st('/dev/sdd', 'spinning', 'IDLE_B', 3);
-st('/dev/sdd', 'sleep', 'STANDBY_Z', 2);
+st('/dev/sdd', 'spinning', 'IDLE', 24);
+st('/dev/sdd', 'sleep', 'STANDBY', 20);
+insertState(db, '/dev/sdd', 'IDLE', 'spinning', BACKUP_FIRED + 25);
+st('/dev/sdd', 'sleep', 'STANDBY', 5);
+st('/dev/sdd', 'spinning', 'IDLE', 3);
+st('/dev/sdd', 'sleep', 'STANDBY', 2);
 // spare-1: no pool, so no activity or wake attribution can exist for it — but its
 // power history is recorded like any other drive, which is the whole reason the
 // Unknown bucket renders instead of dropping the disk.

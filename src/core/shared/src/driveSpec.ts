@@ -42,3 +42,27 @@ export type DiscoveredProfile = {
 	smartctl_version: string;
 	submitted_at?: string; // ISO 8601; stamped when packaged for submission
 };
+
+// Where a profile row's tier came from. 'fallback' is a state the drive's map
+// omits, so resolveTier fell through to its default (#396); 'probe' is a state
+// the probe reports about itself rather than a power level.
+export type ProfileStateSource = 'researched' | 'base' | 'fallback' | 'probe';
+
+export type ProfileState = {
+	state: RawPowerState;
+	tier: Tier;
+	source: ProfileStateSource;
+	note?: string;
+};
+
+// What hdddb knows about one drive model, as the browser API ships it.
+export type DriveProfile = {
+	name: string;
+	match: string;
+	generic: boolean;
+	researched: boolean;
+	power_mgmt: PowerMgmt;
+	notes: string | null;
+	states: ProfileState[];
+	variant: DriveVariant | null;
+};
