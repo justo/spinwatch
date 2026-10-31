@@ -59,6 +59,28 @@ func TestSystemDataset_Captured(t *testing.T) {
 	}
 }
 
+// 27 renamed the registry mirror fields beside these two; neither release
+// moved pool or dataset, and an unconfigured Apps nulls both (#345).
+func TestAppsConfig_Captured(t *testing.T) {
+	for _, tc := range []struct {
+		file string
+		want AppsConfig
+	}{
+		{"docker-config-25.10.json", AppsConfig{Pool: "pool1", Dataset: "pool1/ix-apps"}},
+		{"docker-config-27.json", AppsConfig{Pool: "pool1", Dataset: "pool1/ix-apps"}},
+		{"docker-config-unset-25.10.json", AppsConfig{}},
+		{"docker-config-unset-27.json", AppsConfig{}},
+	} {
+		var cfg AppsConfig
+		if err := json.Unmarshal(midcltCapture(t, tc.file), &cfg); err != nil {
+			t.Fatalf("%s: unmarshal: %v", tc.file, err)
+		}
+		if cfg != tc.want {
+			t.Errorf("%s = %+v, want %+v", tc.file, cfg, tc.want)
+		}
+	}
+}
+
 // The delegate entry shape was inferred, and an entry that will not decode
 // yields no names — which core reads as the operator having deleted their
 // shares (#279).

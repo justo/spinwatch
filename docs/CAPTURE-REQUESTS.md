@@ -194,6 +194,7 @@ an Incus container's on 25.04/25.10 (`virt.instance`) has not been.
 midclt call auth.me
 midclt call api_key.query
 midclt call systemdataset.config
+midclt call docker.config                                    # answered 2026-10-31, both trains (#345)
 midclt call pool.dataset.attachments '"tank/shared"'        # a dataset NAME, not its mountpoint
 midclt call core.get_methods | head -c 2000
 ```

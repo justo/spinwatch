@@ -10,6 +10,8 @@ absent field is what these pin, never a value.
 |---|---|---|
 | `auth-me.json` | `auth.me` | `privilege.roles` really is ejson-wrapped as `{"$set": [...]}` — the one part of this shape already known to have been wrong |
 | `systemdataset-config.json` | `systemdataset.config` | the four field names, and `pool_set` true when a pool was chosen |
+| `docker-config-{25.10,27}.json` | `docker.config` | `pool` and `dataset` (`<pool>/ix-apps`) on 25.10.7 and 27.0.0-RC.1; 27 renamed the registry-mirror fields beside them (#345). Three catalog apps installed (Syncthing, it-tools, Uptime Kuma) |
+| `docker-config-unset-{25.10,27}.json` | the same, after `docker.update {"pool": null}` | an Apps service with no pool nulls **both** `pool` and `dataset` — the confirmed clear, not a missing answer (#345) |
 | `pool-scrub-query.json` | `pool.scrub.query` | `pool_name` beside the numeric `pool`; `schedule` is a plain cron object (`dow` "7" = Sunday) (#236) |
 | `pool-snapshottask-query.json` | `pool.snapshottask.query` | `dataset`, and `begin`/`end` on the schedule (#236) |
 | `replication-query.json` | `replication.query` | an automatic replication carries `schedule: null` and fires with `periodic_snapshot_tasks[].schedule` (#236) |
