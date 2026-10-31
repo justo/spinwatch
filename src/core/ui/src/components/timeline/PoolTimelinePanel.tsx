@@ -3,6 +3,7 @@ import { UNKNOWN_STATE, vdevSeverity, vdevTooltip } from '@spinwatch/shared';
 import type { TimelineProcessEvent } from '@spinwatch/shared';
 import type { Disk } from '../../api';
 import { DiskAlertIcon } from './DiskAlertIcon';
+import { DriveProfileButton } from './DriveProfileButton';
 import { useStore } from '../../store';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { PoolCaret, StatusStat, TrackRow } from './panelChrome';
@@ -80,6 +81,9 @@ const EMPTY_ACTIVITY: TimelineProcessEvent[] = [];
 // The history-store key for a drive. Serial is the canonical id; fall back to the
 // device path for drives the probe couldn't read a serial from.
 const driveKeyOf = (d: Disk): string => d.serial ?? d.device;
+
+// The hdddb family name; the raw model string when hdddb has no entry for it.
+const driveName = (d: Disk): string | null => (d.profile.generic ? d.model : d.profile.name);
 
 // A POOL rendered in the refined timeline style: aggregated PROCESSES · ACTIVITY ·
 // POWER across the whole pool, with the panel header / range chrome. Clicking the
@@ -500,11 +504,20 @@ export function PoolTimelinePanel({
 																{m.drive.vdev_state}
 															</span>
 														)}
-														{m.drive.model && (
-															<span style={{ fontSize: 9, color: 'var(--fg-3)', letterSpacing: '0.02em' }}>
-																{m.drive.model}
+														{driveName(m.drive) && (
+															<span
+																data-testid="pool-drive-model"
+																title={m.drive.model ?? undefined}
+																style={{ fontSize: 9, color: 'var(--fg-3)', letterSpacing: '0.02em' }}
+															>
+																{driveName(m.drive)}
 															</span>
 														)}
+														<DriveProfileButton
+															profile={m.drive.profile}
+															model={m.drive.model}
+															currentState={m.drive.current_raw_state}
+														/>
 														<div className="dtp-stats">
 															<span style={{ fontSize: 9.5, color: 'var(--fg-3)' }}>
 																asleep{' '}

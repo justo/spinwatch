@@ -27,6 +27,16 @@ const DISKS = [
 		vdev_read: null,
 		vdev_write: null,
 		vdev_cksum: null,
+		profile: {
+			name: 'Generic / Unknown Drive',
+			match: '.*',
+			generic: true,
+			researched: false,
+			power_mgmt: 'unknown',
+			notes: null,
+			states: [],
+			variant: null,
+		},
 	},
 ];
 

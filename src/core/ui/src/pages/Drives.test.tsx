@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import Drives from './Drives';
 import { api } from '../api';
 import type { Disk } from '../api';
+import { GENERIC_PROFILE } from '../test/profileFixture';
 
 function disk(p: Partial<Disk> = {}): Disk {
 	return {
@@ -20,6 +21,7 @@ function disk(p: Partial<Disk> = {}): Disk {
 		present: true,
 		wake_count_today: 3,
 		wake_count_7d: 9,
+		profile: GENERIC_PROFILE,
 		...p,
 	};
 }
