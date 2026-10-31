@@ -1,4 +1,4 @@
-import type { CauseSource, PoolAccess } from '@spinwatch/shared';
+import type { CauseSource, DriveProfile, PoolAccess } from '@spinwatch/shared';
 
 // Wire types for the browser API. Mirrors what src/core/server/src/routes/api
 // serves; the request layer that fetches them is in ./index.ts.
@@ -43,6 +43,8 @@ export type Disk = {
 	present: boolean;
 	wake_count_today: number;
 	wake_count_7d: number;
+	// Absent from a server that predates it.
+	profile?: DriveProfile;
 };
 
 export type DiskState = {

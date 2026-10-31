@@ -8,12 +8,21 @@
 // Public API (signatures unchanged from old inline version):
 //   matchSpec(model)            → DriveSpec
 //   resolveTier(state, spec)    → Tier
-//   resolveVariant(model, spec) → DriveVariant | null  (new)
+//   resolveVariant(model, spec) → DriveVariant | null
+//   describeDrive(model)        → DriveProfile  (browser API: what hdddb knows)
 
-import type { DriveSpec, DriveVariant, RawPowerState, Tier } from '@spinwatch/shared';
+import type {
+	DriveProfile,
+	DriveSpec,
+	DriveVariant,
+	ProfileState,
+	ProfileStateSource,
+	RawPowerState,
+	Tier,
+} from '@spinwatch/shared';
 import { BASE_STATES, HDDDB } from '../data/generated/hdddb';
 
-export type { DriveSpec, DriveVariant, Tier };
+export type { DriveProfile, DriveSpec, DriveVariant, Tier };
 
 // Compile regexes once at module load. HDDDB must have 'generic' last.
 const compiled = HDDDB.map(spec => ({
@@ -68,4 +77,38 @@ export function resolveVariant(model: string | null | undefined, spec: DriveSpec
 function normalizeStateKey(raw: string): string {
 	const up = raw.trim().toUpperCase();
 	return up === 'ACTIVE OR IDLE' ? 'ACTIVE' : up;
+}
+
+const PROFILE_STATES: RawPowerState[] = [
+	'ACTIVE',
+	'IDLE',
+	'IDLE_A',
+	'IDLE_B',
+	'IDLE_C',
+	'STANDBY',
+	'STANDBY_Y',
+	'STANDBY_Z',
+	'SLEEP',
+];
+
+// Tiers come from resolveTier itself so the profile cannot drift from what the
+// poller records.
+export function describeDrive(model: string | null | undefined): DriveProfile {
+	const spec = matchSpec(model);
+	const own = spec.states;
+	const states: ProfileState[] = PROFILE_STATES.map(state => {
+		const entry = own ? own[state] : BASE_STATES[state];
+		const source: ProfileStateSource = own ? (entry ? 'researched' : 'fallback') : 'base';
+		return { state, tier: resolveTier(state, spec), source, ...(entry?.note ? { note: entry.note } : {}) };
+	});
+	return {
+		name: spec.name,
+		match: spec.match,
+		generic: spec === GENERIC_ENTRY.spec,
+		researched: own !== undefined,
+		power_mgmt: spec.power_mgmt ?? 'unknown',
+		notes: spec.notes?.trim() || null,
+		states,
+		variant: resolveVariant(model, spec),
+	};
 }

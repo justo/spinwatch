@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'bun:test';
 import { openMemoryDb, registerDisk } from '../index';
-import { listActiveDisks } from './disks';
+import { getDiskById, listActiveDisks } from './disks';
+import type { DriveProfile } from '@spinwatch/shared';
 
 const NOW = Math.floor(Date.now() / 1000);
 
@@ -54,5 +55,21 @@ describe('listActiveDisks presence', () => {
 
 		const byPresence = Object.fromEntries(list(db, NOW - 150).map(d => [d.serial, d.present]));
 		expect(byPresence).toEqual({ OLD123: false, NEW456: true });
+	});
+});
+
+describe('disk profile', () => {
+	test('each listed disk carries what hdddb knows about its model', () => {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123', model: 'ST16000NM001G-2KK103' });
+		const [disk] = listActiveDisks(db, null) as { profile: DriveProfile }[];
+		expect(disk.profile.name).toBe('Seagate Exos X16');
+		expect(disk.profile.power_mgmt).toBe('epc');
+	});
+
+	test('a disk with no model gets the generic profile', () => {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' });
+		expect(getDiskById(db, 1, null)).toMatchObject({ profile: { generic: true } });
 	});
 });
