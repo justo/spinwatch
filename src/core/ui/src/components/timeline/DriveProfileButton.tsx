@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type SyntheticEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { DriveProfile, PowerMgmt, ProfileState } from '@spinwatch/shared';
 import { useEscape } from './hooks/useEscape';
@@ -22,10 +22,25 @@ const SOURCE_LABEL: Record<ProfileState['source'], string> = {
 	researched: 'researched',
 	base: 'ATA default',
 	fallback: 'not listed · defaulted',
+	probe: 'set by probe',
 };
 
 const POPOVER_WIDTH = 360;
-const MIN_VISIBLE_HEIGHT = 420;
+const MIN_ROOM_BELOW = 320;
+
+type Placement = { left: number; maxHeight: number; top?: number; bottom?: number };
+
+function place(r: DOMRect): Placement {
+	const left = Math.max(8, Math.min(r.left, window.innerWidth - POPOVER_WIDTH - 8));
+	const below = window.innerHeight - r.bottom - 12;
+	const above = r.top - 12;
+	if (below >= MIN_ROOM_BELOW || below >= above) return { left, top: r.bottom + 4, maxHeight: below };
+	return { left, bottom: window.innerHeight - r.top + 4, maxHeight: above };
+}
+
+// The portal is still a React child of the timeline surface, whose React
+// pointer handlers would otherwise track the crosshair under the popover.
+const stop = (e: SyntheticEvent) => e.stopPropagation();
 
 function entryKind(p: DriveProfile): string {
 	if (p.generic) return 'no match · generic fallback';
@@ -81,27 +96,60 @@ export function DriveProfileButton({
 	currentState: string | null;
 }) {
 	const [open, setOpen] = useState(false);
-	const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+	const [pos, setPos] = useState<Placement | null>(null);
 	const [copied, setCopied] = useState(false);
+	const [showText, setShowText] = useState(false);
 	const btn = useRef<HTMLButtonElement>(null);
-	useEscape(open, () => setOpen(false));
+	const dialog = useRef<HTMLDivElement>(null);
+
+	const close = () => {
+		setOpen(false);
+		btn.current?.focus();
+	};
+	useEscape(open, close);
 
 	// Portalled and fixed: the disk rows sit inside the timeline's clipped surface.
 	useLayoutEffect(() => {
-		if (!open || !btn.current) return;
-		const r = btn.current.getBoundingClientRect();
-		const left = Math.max(8, Math.min(r.left, window.innerWidth - POPOVER_WIDTH - 8));
-		setPos({ top: Math.max(8, Math.min(r.bottom + 4, window.innerHeight - MIN_VISIBLE_HEIGHT)), left });
+		if (!open) return;
+		const update = () => {
+			if (btn.current) setPos(place(btn.current.getBoundingClientRect()));
+		};
+		update();
+		window.addEventListener('resize', update);
+		window.addEventListener('scroll', update, true);
+		return () => {
+			window.removeEventListener('resize', update);
+			window.removeEventListener('scroll', update, true);
+		};
 	}, [open]);
+
+	// Focus leaves the surface, or its keydown listener pans the timeline behind the dialog.
+	const placed = pos !== null;
+	useEffect(() => {
+		if (open && placed) dialog.current?.focus();
+	}, [open, placed]);
+
+	const trapTab = (e: KeyboardEvent<HTMLDivElement>) => {
+		if (e.key !== 'Tab' || !dialog.current) return;
+		e.preventDefault();
+		const items = [...dialog.current.querySelectorAll<HTMLElement>('button')];
+		if (items.length === 0) return;
+		const i = items.indexOf(document.activeElement as HTMLElement);
+		const next = e.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : (i + 1) % items.length;
+		items[next]?.focus();
+	};
 
 	const watts = profile.variant?.wattage;
 	const hasWatts = watts && Object.keys(watts).length > 0;
 
+	// Clipboard access is unavailable over plain HTTP on a non-localhost origin,
+	// which is how a NAS app is usually reached; offer the text to select instead.
+	const canCopy = typeof navigator !== 'undefined' && !!navigator.clipboard;
 	const copy = () => {
-		navigator.clipboard
-			?.writeText(profileSummary(profile, model))
-			.then(() => setCopied(true))
-			.catch(() => {});
+		navigator.clipboard.writeText(profileSummary(profile, model)).then(
+			() => setCopied(true),
+			() => {},
+		);
 	};
 
 	return (
@@ -116,6 +164,7 @@ export function DriveProfileButton({
 				title="Drive database details"
 				onClick={() => {
 					setCopied(false);
+					setShowText(false);
 					setOpen(o => !o);
 				}}
 				style={{
@@ -132,19 +181,25 @@ export function DriveProfileButton({
 			{open &&
 				pos &&
 				createPortal(
-					<>
-						<div style={{ position: 'fixed', inset: 0, zIndex: 59 }} onClick={() => setOpen(false)} />
+					<div onPointerDown={stop} onPointerMove={stop} onPointerUp={stop} onWheel={stop} onKeyDown={stop}>
+						<div style={{ position: 'fixed', inset: 0, zIndex: 59 }} onClick={close} />
 						<div
+							ref={dialog}
 							role="dialog"
+							aria-modal="true"
 							aria-label={`${profile.name} — drive database`}
 							data-testid="drive-profile-popover"
+							tabIndex={-1}
+							onKeyDown={trapTab}
 							style={{
 								position: 'fixed',
 								top: pos.top,
+								bottom: pos.bottom,
 								left: pos.left,
 								width: POPOVER_WIDTH,
 								maxWidth: 'calc(100vw - 16px)',
-								maxHeight: 'calc(100vh - 24px)',
+								maxHeight: pos.maxHeight,
+								outline: 'none',
 								overflowY: 'auto',
 								zIndex: 60,
 								background: 'var(--ink-1)',
@@ -192,7 +247,10 @@ export function DriveProfileButton({
 													key={s.state}
 													data-testid={`profile-state-${s.state}`}
 													title={s.note}
-													style={{ background: current ? 'var(--ink-2)' : undefined }}
+													style={{
+														background: current ? 'var(--ink-2)' : undefined,
+														borderTop: s.state === 'UNKNOWN' ? '1px solid var(--ink-3)' : undefined,
+													}}
 												>
 													<td style={{ padding: '2px 4px', fontWeight: current ? 700 : 400, whiteSpace: 'nowrap' }}>
 														{current ? '● ' : ''}
@@ -246,6 +304,13 @@ export function DriveProfileButton({
 								</div>
 							)}
 
+							{currentState === 'UNSUPPORTED' && (
+								<div style={{ fontSize: 10, color: 'var(--fg-2)', lineHeight: 1.4 }}>
+									The probe does not read this drive's power state (non-ATA), so the power-level rows above do not apply
+									to it.
+								</div>
+							)}
+
 							{profile.states.some(s => s.source === 'fallback') && (
 								<div style={{ fontSize: 10, color: 'var(--warn)', lineHeight: 1.4 }}>
 									States marked “not listed” are missing from this drive's entry and currently default to asleep. If
@@ -253,18 +318,27 @@ export function DriveProfileButton({
 								</div>
 							)}
 
+							{showText && (
+								<pre
+									data-testid="drive-profile-text"
+									style={{ margin: 0, fontSize: 10, whiteSpace: 'pre-wrap', userSelect: 'all', color: 'var(--fg-2)' }}
+								>
+									{profileSummary(profile, model)}
+								</pre>
+							)}
+
 							<div style={{ display: 'flex', justifyContent: 'flex-end' }}>
 								<button
 									type="button"
 									className="dtp-chip"
-									onClick={copy}
+									onClick={canCopy ? copy : () => setShowText(v => !v)}
 									style={{ padding: '3px 8px', color: copied ? 'var(--accent)' : 'var(--fg-2)' }}
 								>
-									{copied ? 'copied' : 'copy details'}
+									{canCopy ? (copied ? 'copied' : 'copy details') : showText ? 'hide text' : 'details as text'}
 								</button>
 							</div>
 						</div>
-					</>,
+					</div>,
 					document.body,
 				)}
 		</span>

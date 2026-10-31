@@ -43,8 +43,7 @@ export type Disk = {
 	present: boolean;
 	wake_count_today: number;
 	wake_count_7d: number;
-	// Absent from a server that predates it.
-	profile?: DriveProfile;
+	profile: DriveProfile;
 };
 
 export type DiskState = {

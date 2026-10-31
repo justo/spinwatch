@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { describeDrive, matchSpec, resolveTier } from './index';
+import { describeDrive } from './index';
 
 const tierOf = (model: string, state: string) => describeDrive(model).states.find(s => s.state === state);
 
@@ -25,7 +25,7 @@ describe('describeDrive', () => {
 		const p = describeDrive('GB1000EAFJL');
 		expect(p.researched).toBe(false);
 		expect(p.power_mgmt).toBe('unknown');
-		expect(p.states.every(s => s.source === 'base')).toBe(true);
+		expect(p.states.slice(0, 9).every(s => s.source === 'base')).toBe(true);
 		expect(tierOf('GB1000EAFJL', 'IDLE_C')?.tier).toBe('low_power');
 	});
 
@@ -40,10 +40,13 @@ describe('describeDrive', () => {
 		expect(v?.wattage?.STANDBY).toBe(0.8);
 	});
 
-	test('every tier agrees with resolveTier', () => {
-		for (const model of ['ST16000NM001G-2KK103', 'HGST HDN724040ALE614', 'GB1000EAFJL', 'nothing']) {
-			const spec = matchSpec(model);
-			for (const s of describeDrive(model).states) expect(s.tier).toBe(resolveTier(s.state, spec));
-		}
+	test('the states the probe reports about itself are listed with their tiers', () => {
+		expect(tierOf('GB1000EAFJL', 'UNKNOWN')).toMatchObject({ tier: 'sleep', source: 'fallback' });
+		expect(tierOf('GB1000EAFJL', 'UNREADABLE')).toMatchObject({ tier: 'unreadable', source: 'probe' });
+		expect(tierOf('SEAGATE ST4000NM0023', 'UNSUPPORTED')).toMatchObject({ tier: 'unsupported', source: 'probe' });
+	});
+
+	test('a model is described once', () => {
+		expect(describeDrive('ST16000NM001G-2KK103')).toBe(describeDrive('ST16000NM001G-2KK103'));
 	});
 });

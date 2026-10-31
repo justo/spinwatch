@@ -83,7 +83,7 @@ const EMPTY_ACTIVITY: TimelineProcessEvent[] = [];
 const driveKeyOf = (d: Disk): string => d.serial ?? d.device;
 
 // The hdddb family name; the raw model string when hdddb has no entry for it.
-const driveName = (d: Disk): string | null => (d.profile && !d.profile.generic ? d.profile.name : d.model);
+const driveName = (d: Disk): string | null => (d.profile.generic ? d.model : d.profile.name);
 
 // A POOL rendered in the refined timeline style: aggregated PROCESSES · ACTIVITY ·
 // POWER across the whole pool, with the panel header / range chrome. Clicking the
@@ -513,13 +513,11 @@ export function PoolTimelinePanel({
 																{driveName(m.drive)}
 															</span>
 														)}
-														{m.drive.profile && (
-															<DriveProfileButton
-																profile={m.drive.profile}
-																model={m.drive.model}
-																currentState={m.drive.current_raw_state}
-															/>
-														)}
+														<DriveProfileButton
+															profile={m.drive.profile}
+															model={m.drive.model}
+															currentState={m.drive.current_raw_state}
+														/>
 														<div className="dtp-stats">
 															<span style={{ fontSize: 9.5, color: 'var(--fg-3)' }}>
 																asleep{' '}

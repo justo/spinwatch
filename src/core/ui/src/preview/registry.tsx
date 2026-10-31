@@ -5,7 +5,13 @@
 // is visible side-by-side. Add an entry per component as you bring it onto the
 // design system — this is preview scaffolding, not production wiring.
 import { useEffect, useLayoutEffect, type ReactNode } from 'react';
-import type { TimelineSegment, TimelineProcessEvent, TimelineBar, TimelineMaintenanceEvent } from '@spinwatch/shared';
+import type {
+	DriveProfile,
+	TimelineSegment,
+	TimelineProcessEvent,
+	TimelineBar,
+	TimelineMaintenanceEvent,
+} from '@spinwatch/shared';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -402,6 +408,21 @@ function DriveTimelineDensePreview() {
 // A pool rendered in the refined multi-track style: aggregated PROCESSES · ACTIVITY
 // · POWER over the whole pool, header click expands into a thin POWER bar per disk.
 const POOL_GROUP = 'preview-pool';
+const PREVIEW_PROFILE: DriveProfile = {
+	name: 'Western Digital Red Pro',
+	match: 'WDC WD[0-9]+FFBX-.*',
+	generic: false,
+	researched: true,
+	power_mgmt: 'epc',
+	notes: 'EPC drive; idle sub-states keep full RPM.',
+	states: [
+		{ state: 'ACTIVE', tier: 'spinning', source: 'researched' },
+		{ state: 'IDLE_B', tier: 'spinning', source: 'researched' },
+		{ state: 'IDLE_C', tier: 'low_power', source: 'researched' },
+		{ state: 'STANDBY_Z', tier: 'sleep', source: 'researched' },
+	],
+	variant: null,
+};
 const POOL_DRIVES: Disk[] = [
 	{
 		id: 1,
@@ -418,6 +439,7 @@ const POOL_DRIVES: Disk[] = [
 		present: true,
 		wake_count_today: 0,
 		wake_count_7d: 0,
+		profile: PREVIEW_PROFILE,
 	},
 	{
 		id: 2,
@@ -434,6 +456,7 @@ const POOL_DRIVES: Disk[] = [
 		present: true,
 		wake_count_today: 0,
 		wake_count_7d: 0,
+		profile: PREVIEW_PROFILE,
 	},
 ];
 

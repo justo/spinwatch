@@ -164,12 +164,12 @@ const st = (device: string, tier: 'spinning' | 'low_power' | 'sleep', raw: strin
 insertState(db, '/dev/sdg', 'UNSUPPORTED', 'unsupported', now - 24 * H);
 
 // backup-1: sleeps most of the day.
-st('/dev/sdd', 'spinning', 'IDLE_B', 24);
-st('/dev/sdd', 'sleep', 'STANDBY_Z', 20);
-insertState(db, '/dev/sdd', 'IDLE_B', 'spinning', BACKUP_FIRED + 25);
-st('/dev/sdd', 'sleep', 'STANDBY_Z', 5);
-st('/dev/sdd', 'spinning', 'IDLE_B', 3);
-st('/dev/sdd', 'sleep', 'STANDBY_Z', 2);
+st('/dev/sdd', 'spinning', 'IDLE', 24);
+st('/dev/sdd', 'sleep', 'STANDBY', 20);
+insertState(db, '/dev/sdd', 'IDLE', 'spinning', BACKUP_FIRED + 25);
+st('/dev/sdd', 'sleep', 'STANDBY', 5);
+st('/dev/sdd', 'spinning', 'IDLE', 3);
+st('/dev/sdd', 'sleep', 'STANDBY', 2);
 // spare-1: no pool, so no activity or wake attribution can exist for it — but its
 // power history is recorded like any other drive, which is the whole reason the
 // Unknown bucket renders instead of dropping the disk.

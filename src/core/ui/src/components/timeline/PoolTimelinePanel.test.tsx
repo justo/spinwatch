@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import type { TimelineSegment, TimelineProcessEvent } from '@spinwatch/shared';
 import type { Disk } from '../../api';
+import { GENERIC_PROFILE } from '../../test/profileFixture';
 import { useStore } from '../../store';
 import { HOUR } from './lib/timeWindow';
 import { POOL_UNKNOWN_KEY, POOL_UNKNOWN_LABEL } from './lib/pools';
@@ -16,7 +17,7 @@ const seg = (startedAt: number, endedAt: number | null, state: string): Timeline
 });
 
 const disk = (id: number, device: string, serial: string, pool: string | null, present = true): Disk =>
-	({ id, device, serial, pool, label: device, model: 'WDC WD4003FFBX', present }) as Disk;
+	({ id, device, serial, pool, label: device, model: 'WDC WD4003FFBX', present, profile: GENERIC_PROFILE }) as Disk;
 
 function seed(serial: string, segments: TimelineSegment[]) {
 	useStore.setState(s => ({ history: { ...s.history, [serial]: { segments } } }));

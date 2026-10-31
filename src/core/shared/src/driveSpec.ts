@@ -43,9 +43,10 @@ export type DiscoveredProfile = {
 	submitted_at?: string; // ISO 8601; stamped when packaged for submission
 };
 
-// Where a profile row's tier came from. 'fallback' is a state the drive's own
-// researched map omits, so resolveTier fell through to its default (#396).
-export type ProfileStateSource = 'researched' | 'base' | 'fallback';
+// Where a profile row's tier came from. 'fallback' is a state the drive's map
+// omits, so resolveTier fell through to its default (#396); 'probe' is a state
+// the probe reports about itself rather than a power level.
+export type ProfileStateSource = 'researched' | 'base' | 'fallback' | 'probe';
 
 export type ProfileState = {
 	state: RawPowerState;

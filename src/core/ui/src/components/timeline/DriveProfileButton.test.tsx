@@ -46,3 +46,55 @@ test('the copied summary carries the mapping and its sources', () => {
 	expect(text).toContain('IDLE_A → sleep [fallback]');
 	expect(text).toContain('STANDBY → sleep [researched] 0.8 W');
 });
+
+test('without clipboard access the details are offered as selectable text', () => {
+	const clip = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+	Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+	try {
+		render(<DriveProfileButton profile={profile} model="HGST HDN726060ALE614" currentState={null} />);
+		fireEvent.click(screen.getByTestId('drive-profile-button'));
+		fireEvent.click(screen.getByText('details as text'));
+		expect(screen.getByTestId('drive-profile-text').textContent).toContain('IDLE_A → sleep [fallback]');
+	} finally {
+		if (clip) Object.defineProperty(navigator, 'clipboard', clip);
+		else Reflect.deleteProperty(navigator, 'clipboard');
+	}
+});
+
+test('focus moves into the dialog and returns to the button on close', () => {
+	render(<DriveProfileButton profile={profile} model={null} currentState={null} />);
+	const button = screen.getByTestId('drive-profile-button');
+	fireEvent.click(button);
+	expect(document.activeElement).toBe(screen.getByTestId('drive-profile-popover'));
+	fireEvent.keyDown(document, { key: 'Escape' });
+	expect(document.activeElement).toBe(button);
+});
+
+test('pointer movement over the popover does not reach the timeline behind it', () => {
+	const moves: number[] = [];
+	render(
+		<div onPointerMove={() => moves.push(1)}>
+			<DriveProfileButton profile={profile} model={null} currentState={null} />
+		</div>,
+	);
+	fireEvent.click(screen.getByTestId('drive-profile-button'));
+	fireEvent.pointerMove(screen.getByTestId('drive-profile-popover'));
+	expect(moves).toHaveLength(0);
+});
+
+test('opens above the button when there is more room there', () => {
+	render(<DriveProfileButton profile={profile} model={null} currentState={null} />);
+	const button = screen.getByTestId('drive-profile-button');
+	button.getBoundingClientRect = () => ({ top: 700, bottom: 712, left: 20, right: 31 }) as DOMRect;
+	Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true });
+	fireEvent.click(button);
+	const pop = screen.getByTestId('drive-profile-popover');
+	expect(pop.style.bottom).toBe('72px');
+	expect(pop.style.top).toBe('');
+});
+
+test('a non-ATA drive says the power-level rows do not apply', () => {
+	render(<DriveProfileButton profile={profile} model={null} currentState="UNSUPPORTED" />);
+	fireEvent.click(screen.getByTestId('drive-profile-button'));
+	expect(screen.getByTestId('drive-profile-popover').textContent).toContain('do not apply');
+});

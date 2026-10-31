@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import type { Disk } from '../../api';
+import { GENERIC_PROFILE } from '../../test/profileFixture';
 import { PoolTimelinePanel } from './PoolTimelinePanel';
 
 const disk = (over: Partial<Disk> = {}): Disk =>
@@ -17,6 +18,7 @@ const disk = (over: Partial<Disk> = {}): Disk =>
 		last_state_change: null,
 		wake_count_today: 0,
 		wake_count_7d: 0,
+		profile: GENERIC_PROFILE,
 		...over,
 	}) as Disk;
 
