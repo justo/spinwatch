@@ -70,6 +70,9 @@ export function registerDisk(
 		spec_id?: string | null;
 		// Undefined leaves the stored value alone; null records that the probe sent none.
 		hdd_standby?: string | null;
+		adv_power_mgmt?: string | null;
+		// The probe's EPC object as JSON. Undefined (not yet read) keeps the last one.
+		epc?: string;
 	},
 ): number {
 	return db.transaction(() => {
@@ -113,6 +116,12 @@ export function registerDisk(
 		}
 		if (d.hdd_standby !== undefined) {
 			db.prepare('UPDATE disks SET hdd_standby = ? WHERE id = ?').run(d.hdd_standby, diskId);
+		}
+		if (d.adv_power_mgmt !== undefined) {
+			db.prepare('UPDATE disks SET adv_power_mgmt = ? WHERE id = ?').run(d.adv_power_mgmt, diskId);
+		}
+		if (d.epc !== undefined) {
+			db.prepare('UPDATE disks SET epc = ? WHERE id = ? AND epc IS NOT ?').run(d.epc, diskId, d.epc);
 		}
 
 		const pool = d.pool ?? '';

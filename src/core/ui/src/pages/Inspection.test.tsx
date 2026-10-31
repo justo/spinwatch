@@ -97,4 +97,28 @@ describe('Sleep inspection', () => {
 		expect(row).not.toHaveAttribute('open');
 		expect(row?.querySelector('summary')).toHaveTextContent('HDD Standby set to Always OnCosting sleep');
 	});
+
+	// #20: what TrueNAS was told and what the drive reports must never read as one list.
+	test('grouped facts render as separate labelled columns', async () => {
+		const data = inspection();
+		data.pools[0].disks[0].checks.push(
+			check({
+				id: 'power_config',
+				verdict: 'info',
+				facts: [
+					{ group: 'Configured in TrueNAS', label: 'APM', value: 'Level 1' },
+					{ group: 'Reported by the drive', label: 'Standby Z', value: 'not exposed' },
+				],
+			}),
+		);
+		vi.spyOn(api, 'getInspection').mockResolvedValue(data);
+		const { container } = render(<Inspection />);
+
+		await waitFor(() => expect(screen.getByText('Reported by the drive')).toBeInTheDocument());
+		const groups = container.querySelectorAll('[data-check="power_config"] .sw-insp__group');
+		expect([...groups].map(g => g.textContent)).toEqual([
+			'Configured in TrueNASAPMLevel 1',
+			'Reported by the driveStandby Znot exposed',
+		]);
+	});
 });

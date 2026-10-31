@@ -130,3 +130,31 @@ func TestHDDStandbyByDevice_SetValueIsAString(t *testing.T) {
 		t.Errorf("standby[/dev/sdj] = %q, want ALWAYS ON", standby["/dev/sdj"])
 	}
 }
+
+func TestAdvPowerMgmtByDevice_Captured(t *testing.T) {
+	var disks []Disk
+	if err := json.Unmarshal(midcltCapture(t, "disk-query-hddstandby.json"), &disks); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if got := AdvPowerMgmtByDevice(disks)["/dev/sdi"]; got != "DISABLED" {
+		t.Errorf("apm[/dev/sdi] = %q, want DISABLED", got)
+	}
+}
+
+// Only "DISABLED" is captured, so a set level must decode as either shape
+// rather than fail the table.
+func TestAdvPowerMgmt_LevelDecodesAsStringOrNumber(t *testing.T) {
+	for _, raw := range []string{`"127"`, `127`, `null`} {
+		var disks []Disk
+		if err := json.Unmarshal([]byte(`[{"devname":"sda","advpowermgmt":`+raw+`}]`), &disks); err != nil {
+			t.Fatalf("%s: unmarshal: %v", raw, err)
+		}
+		want := "127"
+		if raw == "null" {
+			want = ""
+		}
+		if got := AdvPowerMgmtByDevice(disks)["/dev/sda"]; got != want {
+			t.Errorf("%s: apm = %q, want %q", raw, got, want)
+		}
+	}
+}

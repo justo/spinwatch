@@ -897,6 +897,20 @@ components:
             `scsi` drive: its power state is not read at all until #355 can be
             validated, so no claim is made about it either way.
           example: ACTIVE
+        hdd_standby:
+          type: string
+          description: >-
+            TrueNAS' configured HDD Standby, verbatim from `disk.query`:
+            `ALWAYS ON` or minutes as a string. Configured intent, never
+            evidence the drive sleeps. Omitted when middleware reports none.
+          example: "30"
+        adv_power_mgmt:
+          type: string
+          description: >-
+            TrueNAS' configured Advanced Power Management level, verbatim from
+            `disk.query`: `DISABLED` or a level. Configured intent, like
+            `hdd_standby`. Omitted when middleware reports none.
+          example: DISABLED
         epc:
           type: object
           description: >-

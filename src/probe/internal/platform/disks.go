@@ -1,7 +1,9 @@
 package platform
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 )
 
@@ -19,6 +21,8 @@ type Disk struct {
 	// The HDD Standby setting as configured in TrueNAS: "ALWAYS ON" or a
 	// minute count. Intent, not what the drive does (#291).
 	HDDStandby string `json:"hddstandby"`
+	// Configured APM level: "DISABLED" or a level. Intent, like HDDStandby (#20).
+	AdvPowerMgmt looseString `json:"advpowermgmt"`
 	// Middleware's own identity read, which never touches the drive. `model`
 	// arrives null for some disks; a null leaves the string empty.
 	Serial string `json:"serial"`
@@ -87,11 +91,43 @@ func PoolsByDevice(disks []Disk) (map[string]string, error) {
 // HDDStandbyByDevice maps /dev/<name> → configured HDD Standby, for every disk
 // middleware reports one for.
 func HDDStandbyByDevice(disks []Disk) map[string]string {
-	standby := make(map[string]string, len(disks))
+	return byDevice(disks, func(d Disk) string { return d.HDDStandby })
+}
+
+// AdvPowerMgmtByDevice maps /dev/<name> → configured APM level.
+func AdvPowerMgmtByDevice(disks []Disk) map[string]string {
+	return byDevice(disks, func(d Disk) string { return string(d.AdvPowerMgmt) })
+}
+
+func byDevice(disks []Disk, value func(Disk) string) map[string]string {
+	out := make(map[string]string, len(disks))
 	for _, disk := range disks {
-		if disk.DevName != "" && disk.HDDStandby != "" {
-			standby["/dev/"+disk.DevName] = disk.HDDStandby
+		if v := value(disk); disk.DevName != "" && v != "" {
+			out["/dev/"+disk.DevName] = v
 		}
 	}
-	return standby
+	return out
+}
+
+// looseString accepts a JSON string or number. Only "DISABLED" has been
+// captured for advpowermgmt, and a level arriving as a number must not fail
+// the whole disk.query decode — and with it discovery.
+type looseString string
+
+func (s *looseString) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(data, []byte("null")) {
+		*s = ""
+		return nil
+	}
+	var str string
+	if err := json.Unmarshal(data, &str); err == nil {
+		*s = looseString(str)
+		return nil
+	}
+	var n json.Number
+	if err := json.Unmarshal(data, &n); err != nil {
+		return err
+	}
+	*s = looseString(n)
+	return nil
 }

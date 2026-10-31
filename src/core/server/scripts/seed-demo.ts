@@ -63,8 +63,28 @@ const disks: { device: string; label: string; pool: string | null; model: string
 	{ device: '/dev/sdg', label: 'tank-5', pool: 'tank', model: 'SEAGATE ST4000NM0023', serial: 'SERIAL123' },
 ];
 // spare-1 left at TrueNAS' Always On default raises standby_disabled (#226).
+// EPC as the probe reports it (#20): tank-1 mirrors its 30 min into Standby Z,
+// tank-2 is the #226 drive that keeps it outside EPC, the WDs expose no EPC,
+// and spare-1 has not been read yet.
+const off = { enabled: false, ms: 0 };
+const epc: Record<string, object> = {
+	'tank-1': {
+		supported: true,
+		idle_a: { enabled: true, ms: 2000 },
+		idle_b: { enabled: true, ms: 600_000 },
+		standby_z: { enabled: true, ms: 1_800_000 },
+	},
+	'tank-2': { supported: true, idle_a: off, idle_b: off, idle_c: off, standby_y: off, standby_z: off },
+	'backup-1': { supported: false },
+};
 for (const d of disks) {
-	registerDisk(db, { ...d, serial: d.serial ?? d.label, hdd_standby: d.label === 'spare-1' ? 'ALWAYS ON' : '30' });
+	registerDisk(db, {
+		...d,
+		serial: d.serial ?? d.label,
+		hdd_standby: d.label === 'spare-1' ? 'ALWAYS ON' : '30',
+		adv_power_mgmt: d.label === 'spare-1' ? 'DISABLED' : '1',
+		epc: epc[d.label] ? JSON.stringify(epc[d.label]) : undefined,
+	});
 }
 
 // UNREADABLE (#204): the device would not answer, so the probe recorded that
