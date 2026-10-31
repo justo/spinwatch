@@ -211,9 +211,12 @@ func (r *Runner) syncMountTable() (added, removed []string) {
 	table := r.rediscover()
 	if len(table) == 0 {
 		// An unreadable mount table is indistinguishable from an empty one here;
-		// dropping the paths on a transient failure would end attribution.
-		r.log.Debug("mount change: no datasets discovered, keeping current watch paths")
-		return nil, nil
+		// dropping the paths would end attribution. The last table is re-filtered
+		// instead, since an exclude_pools change is not resent once seen.
+		r.log.Debug("mount change: no datasets discovered, keeping current mount table")
+		if table = r.MountTable(); len(table) == 0 {
+			return nil, nil
+		}
 	}
 	previous := r.WatchPaths()
 	r.setMountTable(table)

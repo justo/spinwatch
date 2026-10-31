@@ -87,6 +87,22 @@ func TestSyncMountTableKeepsPathsWhenDiscoveryEmpty(t *testing.T) {
 	}
 }
 
+// Core sends an unchanged set without a resync, so one landing on an empty
+// rediscovery must still apply or the pool stays as it was.
+func TestExcludePoolsAppliesWhenDiscoveryEmpty(t *testing.T) {
+	table := map[string]string{"/mnt/tank": "tank", "/mnt/pool2": "pool2"}
+	r := runnerWithRediscover(func() map[string]string { return nil }, table)
+
+	r.ExcludePools(map[string]bool{"pool2": true})
+	if _, removed := r.syncMountTable(); !reflect.DeepEqual(removed, []string{"/mnt/pool2"}) {
+		t.Errorf("removed = %v, want /mnt/pool2 excluded despite empty discovery", removed)
+	}
+	r.ExcludePools(nil)
+	if added, _ := r.syncMountTable(); !reflect.DeepEqual(added, []string{"/mnt/pool2"}) {
+		t.Errorf("added = %v, want /mnt/pool2 watched again despite empty discovery", added)
+	}
+}
+
 func TestSyncMountTableWithoutRediscover(t *testing.T) {
 	r := runnerWithRediscover(nil, map[string]string{"/mnt/tank": "tank"})
 	if added, removed := r.syncMountTable(); added != nil || removed != nil {
