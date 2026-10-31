@@ -36,11 +36,8 @@ export function matchSpec(model: string | null | undefined): DriveSpec {
 // resolveTier normalises 'ACTIVE or IDLE' → 'ACTIVE' before lookup so it is
 // safe to call with either pre- or post-normalised state strings.
 //
-// Stub entries (seeded from upstream) carry only name + match and have no
-// states map, so a lookup on them would otherwise resolve every state to
-// 'sleep' — reporting a spinning drive as spun-down. Fall through to the
-// generic entry's full state map before defaulting, so a stub behaves like the
-// generic fallback until it is researched.
+// A state an entry does not list (a stub lists none) takes the ATA base tier;
+// one the base does not name either resolves to 'unreadable', never 'sleep'.
 export function resolveTier(rawState: string, spec: DriveSpec): Tier {
 	return resolveTierEntry(rawState, spec).tier;
 }
@@ -60,12 +57,14 @@ export function resolveTierEntry(
 	if (key === 'UNREADABLE') return { tier: 'unreadable', source: 'probe' };
 	// Likewise for a non-ATA drive whose state the probe never reads (#356).
 	if (key === 'UNSUPPORTED') return { tier: 'unsupported', source: 'probe' };
-	// A stub with no states map inherits the base defaults; a researched entry
-	// uses only its own map (a missing key means 'sleep', so we don't invent
-	// tiers the drive doesn't support).
-	const entry = (spec.states ?? BASE_STATES)[key];
-	if (!entry) return { tier: 'sleep', source: 'fallback' };
-	return { tier: entry.tier, source: spec.states ? 'researched' : 'base', ...(entry.note ? { note: entry.note } : {}) };
+	const own = spec.states?.[key];
+	if (own) return { tier: own.tier, source: 'researched', ...(own.note ? { note: own.note } : {}) };
+	// A state the drive's own entry omits still means what ATA says it means:
+	// defaulting it to 'sleep' counted spinning drives as asleep (#396).
+	const base = BASE_STATES[key];
+	if (base) return { tier: base.tier, source: spec.states ? 'fallback' : 'base' };
+	// UNKNOWN, or anything else that names no power level, is not a reading of one.
+	return { tier: 'unreadable', source: 'probe' };
 }
 
 // resolveVariant returns the first DriveVariant whose match regex matches model,

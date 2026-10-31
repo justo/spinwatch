@@ -21,8 +21,8 @@ const TIER_LABEL: Record<ProfileState['tier'], { text: string; color: string }> 
 const SOURCE_LABEL: Record<ProfileState['source'], string> = {
 	researched: 'researched',
 	base: 'ATA default',
-	fallback: 'not listed · defaulted',
-	probe: 'set by probe',
+	fallback: 'not in entry · ATA default',
+	probe: 'not a power level',
 };
 
 const POPOVER_WIDTH = 360;
@@ -313,8 +313,8 @@ export function DriveProfileButton({
 
 							{profile.states.some(s => s.source === 'fallback') && (
 								<div style={{ fontSize: 10, color: 'var(--warn)', lineHeight: 1.4 }}>
-									States marked “not listed” are missing from this drive's entry and currently default to asleep. If
-									this drive reports one, its alerts will count it as asleep.
+									States marked “not in entry” are missing from this drive's database entry, so they use the ATA
+									default. The entry may be incomplete.
 								</div>
 							)}
 

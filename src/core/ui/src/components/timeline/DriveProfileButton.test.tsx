@@ -13,7 +13,7 @@ const profile: DriveProfile = {
 	states: [
 		{ state: 'ACTIVE', tier: 'spinning', source: 'researched' },
 		{ state: 'IDLE', tier: 'spinning', source: 'researched', note: 'Heads may be parked.' },
-		{ state: 'IDLE_A', tier: 'sleep', source: 'fallback' },
+		{ state: 'IDLE_A', tier: 'spinning', source: 'fallback' },
 		{ state: 'STANDBY', tier: 'sleep', source: 'researched' },
 	],
 	variant: { match: 'x', rpm: 7200, source: 'datasheet', wattage: { ACTIVE: 6.2, STANDBY: 0.8 } },
@@ -29,7 +29,7 @@ test('opens a popover with power management, the state mapping and notes', () =>
 	expect(pop.textContent).toContain('APM-only drive');
 	expect(pop.textContent).toContain('Heads may be parked.');
 	expect(screen.getByTestId('profile-state-IDLE').textContent).toContain('●');
-	expect(screen.getByTestId('profile-state-IDLE_A').textContent).toContain('not listed');
+	expect(screen.getByTestId('profile-state-IDLE_A').textContent).toContain('not in entry');
 	expect(screen.getByTestId('profile-state-STANDBY').textContent).toContain('0.8 W');
 });
 
@@ -43,7 +43,7 @@ test('Escape closes it', () => {
 test('the copied summary carries the mapping and its sources', () => {
 	const text = profileSummary(profile, 'HGST HDN726060ALE614');
 	expect(text).toContain('power management: APM');
-	expect(text).toContain('IDLE_A → sleep [fallback]');
+	expect(text).toContain('IDLE_A → spinning [fallback]');
 	expect(text).toContain('STANDBY → sleep [researched] 0.8 W');
 });
 
@@ -54,7 +54,7 @@ test('without clipboard access the details are offered as selectable text', () =
 		render(<DriveProfileButton profile={profile} model="HGST HDN726060ALE614" currentState={null} />);
 		fireEvent.click(screen.getByTestId('drive-profile-button'));
 		fireEvent.click(screen.getByText('details as text'));
-		expect(screen.getByTestId('drive-profile-text').textContent).toContain('IDLE_A → sleep [fallback]');
+		expect(screen.getByTestId('drive-profile-text').textContent).toContain('IDLE_A → spinning [fallback]');
 	} finally {
 		if (clip) Object.defineProperty(navigator, 'clipboard', clip);
 		else Reflect.deleteProperty(navigator, 'clipboard');
