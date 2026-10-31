@@ -63,8 +63,8 @@ describe('disk profile', () => {
 		const db = openMemoryDb();
 		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123', model: 'ST16000NM001G-2KK103' });
 		const [disk] = listActiveDisks(db, null) as { profile: DriveProfile }[];
-		expect(disk.profile.name).toBe('Seagate Exos X16');
-		expect(disk.profile.power_mgmt).toBe('epc');
+		expect(disk?.profile.name).toBe('Seagate Exos X16');
+		expect(disk?.profile.power_mgmt).toBe('epc');
 	});
 
 	test('a disk with no model gets the generic profile', () => {
