@@ -41,7 +41,7 @@ describe('describeDrive', () => {
 	});
 
 	test('the states the probe reports about itself are listed with their tiers', () => {
-		expect(tierOf('GB1000EAFJL', 'UNKNOWN')).toMatchObject({ tier: 'unreadable', source: 'probe' });
+		expect(tierOf('GB1000EAFJL', 'UNKNOWN')).toMatchObject({ tier: 'unreadable', source: 'unrecognised' });
 		expect(tierOf('GB1000EAFJL', 'UNREADABLE')).toMatchObject({ tier: 'unreadable', source: 'probe' });
 		expect(tierOf('SEAGATE ST4000NM0023', 'UNSUPPORTED')).toMatchObject({ tier: 'unsupported', source: 'probe' });
 	});

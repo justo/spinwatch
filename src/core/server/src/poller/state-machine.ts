@@ -45,8 +45,9 @@ export function isSleep(state: string): boolean {
 
 // hasNoReading reports a state that says nothing about whether the drive is
 // spinning, so it can neither end a sleep (a wake) nor count as awake (#204, #356).
+// UNKNOWN is output we could not interpret, which hdddb tiers unreadable (#396).
 export function hasNoReading(state: string): boolean {
-	return isUnreadable(state) || isUnsupported(state);
+	return isUnreadable(state) || isUnsupported(state) || state.toUpperCase() === 'UNKNOWN';
 }
 
 // StateTracker does not poll itself — callers feed it observations from /drives

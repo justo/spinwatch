@@ -49,22 +49,14 @@ export function resolveTierEntry(
 	spec: DriveSpec,
 ): { tier: Tier; source: ProfileStateSource; note?: string } {
 	const key = normalizeStateKey(rawState) as RawPowerState;
-	// Before any lookup: UNREADABLE is not a power level, so no drive's state
-	// map can describe it. Without this it would fall through to the `'sleep'`
-	// default below and a drive we could not read would be counted as spun
-	// down — inflating asleep time and fabricating a wake when it recovers
-	// (#204).
+	// Ahead of the entry's own map: these name no power level, so no entry may tier them (#204, #356).
 	if (key === 'UNREADABLE') return { tier: 'unreadable', source: 'probe' };
-	// Likewise for a non-ATA drive whose state the probe never reads (#356).
 	if (key === 'UNSUPPORTED') return { tier: 'unsupported', source: 'probe' };
 	const own = spec.states?.[key];
 	if (own) return { tier: own.tier, source: 'researched', ...(own.note ? { note: own.note } : {}) };
-	// A state the drive's own entry omits still means what ATA says it means:
-	// defaulting it to 'sleep' counted spinning drives as asleep (#396).
 	const base = BASE_STATES[key];
 	if (base) return { tier: base.tier, source: spec.states ? 'fallback' : 'base' };
-	// UNKNOWN, or anything else that names no power level, is not a reading of one.
-	return { tier: 'unreadable', source: 'probe' };
+	return { tier: 'unreadable', source: 'unrecognised' };
 }
 
 // resolveVariant returns the first DriveVariant whose match regex matches model,

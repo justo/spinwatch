@@ -98,3 +98,13 @@ test('a non-ATA drive says the power-level rows do not apply', () => {
 	fireEvent.click(screen.getByTestId('drive-profile-button'));
 	expect(screen.getByTestId('drive-profile-popover').textContent).toContain('do not apply');
 });
+
+test('warns about an incomplete entry only when the drive reports a state it omits', () => {
+	const { unmount } = render(<DriveProfileButton profile={profile} model={null} currentState="IDLE" />);
+	fireEvent.click(screen.getByTestId('drive-profile-button'));
+	expect(screen.queryByTestId('profile-incomplete')).toBeNull();
+	unmount();
+	render(<DriveProfileButton profile={profile} model={null} currentState="IDLE_A" />);
+	fireEvent.click(screen.getByTestId('drive-profile-button'));
+	expect(screen.getByTestId('profile-incomplete').textContent).toContain('IDLE_A');
+});

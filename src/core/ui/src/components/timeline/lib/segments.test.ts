@@ -159,6 +159,10 @@ describe('unreadable raw states (#204)', () => {
 		expect(rawToTimelineState('UNSUPPORTED')).toBe('unsupported');
 	});
 
+	it('maps raw UNKNOWN (#396) to unreadable, matching its hdddb tier', () => {
+		expect(rawToTimelineState('UNKNOWN')).toBe('unreadable');
+	});
+
 	it('still falls back for a genuinely unrecognised state', () => {
 		expect(rawToTimelineState('SOMETHING_NEW')).toBe(UNKNOWN_STATE);
 	});
