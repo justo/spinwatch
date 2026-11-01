@@ -249,6 +249,14 @@ describe('loadTimelineWindow', () => {
 		expect(store.getState().history['SER-A']).toBeDefined();
 		expect(store.getState().platterIoByDrive).toEqual({});
 	});
+
+	test('a platter body of the wrong shape still paints the power bars', async () => {
+		getPlatterIo.mockResolvedValue([]);
+		const store = makeStore();
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		expect(store.getState().history['SER-A']).toBeDefined();
+		expect(store.getState().platterIoByDrive).toEqual({});
+	});
 });
 
 describe('applyLiveState', () => {

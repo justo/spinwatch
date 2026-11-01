@@ -311,8 +311,11 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 					api.getCoverage({ from, to }, signal),
 					Promise.all(pools.map(p => api.getActivity({ pool: p, from, to }, signal))),
 					Promise.all(drives.map(d => api.getDiskStates(d.id, { from, to }, signal))),
-					// Enrichment only: a failure here must not cost the power bars.
-					api.getPlatterIo({ from, to }, signal).catch(() => null),
+					// Enrichment only: a failure or an unexpected body must not cost the power bars.
+					api
+						.getPlatterIo({ from, to }, signal)
+						.then(r => (Array.isArray(r?.disks) ? r : null))
+						.catch(() => null),
 				]);
 			} catch {
 				// Aborted by a newer load, or the API is unreachable. Nothing to paint —
