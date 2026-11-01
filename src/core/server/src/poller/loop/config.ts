@@ -12,6 +12,8 @@ const DEFAULTS = {
 	// a boot or a disk.update, and only on firmware that mirrors `hdparm -S`
 	// (#226) — so this is a staleness bound, not a sampling rate (#238).
 	epcRecheckHours: 6,
+	// Dense — a row per drive per minute — so 0 does not mean "forever" here.
+	platterIoRetentionDays: 30,
 } as const;
 
 export type Config = {
@@ -22,6 +24,7 @@ export type Config = {
 	retentionDays: number;
 	fatraceEnabled: boolean;
 	epcRecheckHours: number;
+	platterIoRetentionDays: number;
 };
 
 export function readConfig(db: Database): Config {
@@ -37,6 +40,7 @@ export function readConfig(db: Database): Config {
 		retentionDays: parseIntOr(raw.retention_days, DEFAULTS.retentionDays),
 		fatraceEnabled: raw.fatrace_enabled !== 'false',
 		epcRecheckHours: parseIntOr(raw.epc_recheck_hours, DEFAULTS.epcRecheckHours),
+		platterIoRetentionDays: parseIntOr(raw.platter_io_retention_days, DEFAULTS.platterIoRetentionDays),
 	};
 }
 

@@ -1,0 +1,93 @@
+import type { Database } from 'bun:sqlite';
+import type { PlatterIoResponse, PlatterIoSeries } from '@spinwatch/shared';
+
+// See the `src/poller/loop/platter-io.ts` row in src/core/server/CLAUDE.md.
+export const PLATTER_BUCKET_SECONDS = 60;
+
+// Steps per drive the timeline is served. A lane is a few hundred CSS pixels of
+// 3px columns, so more would only be summed again in the browser.
+export const PLATTER_MAX_STEPS = 360;
+
+export type PlatterIoBucket = {
+	bucket_start: number;
+	disk_id: number;
+	reset: boolean;
+	reads: number;
+	writes: number;
+	sectors_read: number;
+	sectors_written: number;
+	io_ticks: number;
+	sampled_from: number;
+	sampled_to: number;
+};
+
+// A bucket already recorded is kept: a restart re-asking the probe for it sees
+// a store that has since moved on, never a better answer.
+export function insertPlatterIo(db: Database, buckets: PlatterIoBucket[]): number {
+	if (buckets.length === 0) return 0;
+	const stmt = db.prepare(`
+    INSERT OR IGNORE INTO platter_io
+      (bucket_start, disk_id, reset, reads, writes, sectors_read, sectors_written, io_ticks, sampled_from, sampled_to)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+	return db.transaction(() => {
+		let written = 0;
+		for (const b of buckets) {
+			// A reset bucket's counts were never measured, so none are stored.
+			const n = b.reset ? 0 : 1;
+			written += stmt.run(
+				b.bucket_start,
+				b.disk_id,
+				b.reset ? 1 : 0,
+				b.reads * n,
+				b.writes * n,
+				b.sectors_read * n,
+				b.sectors_written * n,
+				b.io_ticks * n,
+				b.sampled_from,
+				b.sampled_to,
+			).changes;
+		}
+		return written;
+	})();
+}
+
+export function latestPlatterBucket(db: Database): number | null {
+	const row = db.prepare('SELECT MAX(bucket_start) AS at FROM platter_io').get() as { at: number | null };
+	return row.at;
+}
+
+export function prunePlatterIo(db: Database, retentionDays: number, now = Math.floor(Date.now() / 1000)): number {
+	if (!Number.isFinite(retentionDays) || retentionDays <= 0) return 0;
+	const cutoff = now - retentionDays * 86_400;
+	return Number(db.prepare('DELETE FROM platter_io WHERE bucket_start < ?').run(cutoff).changes);
+}
+
+export function platterStepSeconds(from: number, to: number): number {
+	const perStep = Math.max(0, to - from) / PLATTER_MAX_STEPS;
+	return Math.max(1, Math.ceil(perStep / PLATTER_BUCKET_SECONDS)) * PLATTER_BUCKET_SECONDS;
+}
+
+export function queryPlatterIo(db: Database, range: { from: number; to: number }): PlatterIoResponse {
+	const step = platterStepSeconds(range.from, range.to);
+	const start = Math.floor(range.from / step) * step;
+	const rows = db
+		.prepare(
+			`SELECT disk_id, (bucket_start / ?1) * ?1 AS at,
+              SUM(reads) AS reads, SUM(writes) AS writes,
+              SUM(sectors_read) AS sectors_read, SUM(sectors_written) AS sectors_written,
+              SUM(reset = 0) AS measured, SUM(reset) AS reset
+         FROM platter_io
+        WHERE bucket_start >= ?2 AND bucket_start < ?3
+        GROUP BY disk_id, at
+        ORDER BY disk_id, at`,
+		)
+		.all(step, start, range.to) as ({ disk_id: number } & PlatterIoSeries['steps'][number])[];
+
+	const disks: PlatterIoSeries[] = [];
+	for (const { disk_id, ...s } of rows) {
+		const last = disks[disks.length - 1];
+		if (last?.disk_id === disk_id) last.steps.push(s);
+		else disks.push({ disk_id, steps: [s] });
+	}
+	return { bucket_seconds: PLATTER_BUCKET_SECONDS, step_seconds: step, disks };
+}

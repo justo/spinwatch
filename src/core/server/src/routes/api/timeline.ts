@@ -5,8 +5,9 @@ import { queryMaintenanceSpans } from '../../poller/maintenance';
 import { withRange, type RangeVars } from '../middleware/range';
 import { annotateMaintenance } from '../../schedules/annotate';
 import { queryActivity } from '../../timeline/activity';
+import { queryPlatterIo } from '../../db/queries/platterIo';
 
-// Timeline tracks. All four take the same [from, to] window supplied by
+// Timeline tracks. All five take the same [from, to] window supplied by
 // withRange, defaulting to the last 24h.
 export function timelineRoutes(db: Database) {
 	const app = new Hono<{ Variables: RangeVars }>();
@@ -14,6 +15,7 @@ export function timelineRoutes(db: Database) {
 	app.use('/memberships', withRange);
 	app.use('/activity', withRange);
 	app.use('/zfs/maintenance', withRange);
+	app.use('/platter-io', withRange);
 
 	// Anything outside a session is real downtime, which the timeline renders as
 	// a gap rather than extending the last known state across it.
@@ -44,6 +46,10 @@ export function timelineRoutes(db: Database) {
 		const pool = c.req.query('pool') ?? null;
 		return c.json(queryActivity(db, { pool, from, to }));
 	});
+
+	// Every drive's completed platter I/O (#402), host-wide like /coverage: diskstats
+	// knows drives, not pools. A step a drive is absent from was not sampled.
+	app.get('/platter-io', c => c.json(queryPlatterIo(db, c.get('range'))));
 
 	return app;
 }
