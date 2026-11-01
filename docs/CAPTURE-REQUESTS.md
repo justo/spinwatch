@@ -194,9 +194,15 @@ an Incus container's on 25.04/25.10 (`virt.instance`) has not been.
 midclt call auth.me
 midclt call api_key.query
 midclt call systemdataset.config
-midclt call pool.dataset.attachments '"tank/shared"'        # a dataset NAME, not its mountpoint
+midclt call pool.dataset.attachments '"tank/ix-apps"'       # expected [ENOENT], with Apps on tank (#401)
 midclt call core.get_methods | head -c 2000
 ```
+
+The `ix-apps` call settles the rest of `attachments.internalDataset`, which skips
+what middleware's `is_internal_dataset` hides. `.system` and a plain dataset name
+were confirmed on a live NAS (#405); `ix-apps`, `ix-applications` and `.ix-virt`
+are still read from the 25.10 source. If `ix-apps` returns a list instead, it is
+being skipped needlessly.
 
 `auth.me`'s `roles` came back ejson-wrapped as `{"$set": [...]}` and we only
 found that by being wrong about it once. The rest of the shape has had no such
