@@ -566,6 +566,10 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 
 		log.info('state change', { device: transition.device, from: transition.from, to: transition.to, tier });
+		// UNKNOWN never ends a sleep, so a spelling we do not recognise would drop wakes silently.
+		if (transition.to === 'UNKNOWN') {
+			log.warn('unrecognised power state', { device: transition.device, raw: drive.state, model: drive.model });
+		}
 		stream.emit('state', {
 			disk_id: diskId,
 			device: transition.device,

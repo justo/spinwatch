@@ -195,7 +195,9 @@ export const migrations: Migration[] = [
 			// A tier is derived from raw_state and the drive's model alone, so history can be re-derived.
 			const update = db.prepare('UPDATE disk_states SET tier = ? WHERE disk_id = ? AND raw_state = ? AND tier <> ?');
 			const pairs = db
-				.prepare('SELECT DISTINCT s.disk_id, d.model, s.raw_state FROM disk_states s JOIN disks d ON d.id = s.disk_id')
+				.prepare(
+					"SELECT DISTINCT s.disk_id, d.model, s.raw_state FROM disk_states s JOIN disks d ON d.id = s.disk_id WHERE s.raw_state <> 'UNMONITORED'",
+				)
 				.all() as { disk_id: number; model: string | null; raw_state: string }[];
 			for (const p of pairs) {
 				const tier = resolveTier(p.raw_state, matchSpec(p.model));

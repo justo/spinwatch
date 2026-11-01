@@ -95,11 +95,8 @@ describe('resolveTier — HGST Deskstar NAS (APM)', () => {
 
 	test('a state this drive map omits takes the ATA default, never sleep (#396)', () => {
 		expect(resolveTier('IDLE_A', spec)).toBe('spinning');
+		expect(resolveTier('IDLE_C', spec)).toBe('low_power');
 		expect(resolveTier('STANDBY_Z', spec)).toBe('sleep');
-	});
-
-	test('IDLE_C is listed, so an APM drive never gains low_power', () => {
-		expect(resolveTier('IDLE_C', spec)).toBe('spinning');
 	});
 });
 

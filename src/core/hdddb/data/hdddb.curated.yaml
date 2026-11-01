@@ -15,8 +15,9 @@
 #               power_mgmt / states / notes / variants; `match` (the drive regex)
 #               always comes from upstream. Regexes are not maintained by hand.
 #               An overlay's own map wins; a state it omits falls back to `base`
-#               at lookup time. List a state explicitly when `base`'s tier is
-#               wrong for the family (e.g. IDLE_C on an APM-only drive).
+#               at lookup time. List a state explicitly only from evidence that
+#               `base`'s tier is wrong for the family; an omitted state a drive
+#               actually reports is flagged in the UI as a gap in the entry.
 #   generic   — the always-last catch-all (`.*`) for models that match no
 #               upstream family. It is just a named stub: it inherits `base`.
 
@@ -73,9 +74,6 @@ overlays:
       IDLE:
         tier: spinning
         note: "APM idle — heads may be parked by APM but spindle runs at full RPM. No low_power tier is reachable on this model."
-      IDLE_C:
-        tier: spinning
-        note: "EPC state; an APM-only drive should never report it. Listed so it cannot take the base low_power tier."
       STANDBY: { tier: sleep }
       SLEEP: { tier: sleep }
     notes: >

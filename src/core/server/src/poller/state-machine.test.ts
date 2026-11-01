@@ -24,6 +24,10 @@ describe('hasNoReading', () => {
 		expect(hasNoReading('UNSUPPORTED')).toBe(true);
 		expect(hasNoReading('UNKNOWN')).toBe(true);
 	});
+	test('raw text the poller would normalise to UNKNOWN is no reading either', () => {
+		expect(hasNoReading('something smartctl never said')).toBe(true);
+		expect(hasNoReading('ACTIVE or IDLE')).toBe(false);
+	});
 	test('power states are not no-reading states', () => {
 		for (const s of ['ACTIVE', 'IDLE_C', 'STANDBY', 'SLEEP']) expect(hasNoReading(s)).toBe(false);
 	});
