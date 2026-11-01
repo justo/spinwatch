@@ -161,11 +161,11 @@ func (s *Server) handleAttachments(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "attachments unavailable", http.StatusNotFound)
 		return
 	}
-	sweep, ok := s.attachmentsFn()
-	if !ok {
-		// No sweep has ever completed and this one could not either. Distinct
-		// from the 404: the route exists, it just has no answer yet.
-		http.Error(w, "attachments not swept yet", http.StatusServiceUnavailable)
+	sweep, err := s.attachmentsFn()
+	if err != nil {
+		// No sweep has answered yet. Distinct from the 404: the route exists. The
+		// body is the error text, which core reads to tell pending from failed.
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}
 	if sweep.Datasets == nil {

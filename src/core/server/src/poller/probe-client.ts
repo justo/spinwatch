@@ -234,6 +234,9 @@ export type ProbeDatasetAttachments = {
 	// retires by absence, and an exported pool leaves a smaller mount table
 	// rather than an empty one, so `datasets` alone cannot bound that absence.
 	swept?: string[];
+	// Unix seconds the probe swept at. Its cache outlives an outage, so this, not
+	// the time core fetched it, is how fresh the answer is (#401).
+	swept_at?: number;
 };
 
 // The bootstrap/capability handshake from GET /info (#88). Everything here used
@@ -362,6 +365,7 @@ export class ProbeHttpError extends Error {
 	constructor(
 		message: string,
 		readonly status: number,
+		readonly body = '',
 	) {
 		super(message);
 		this.name = 'ProbeHttpError';
@@ -639,7 +643,11 @@ export class ProbeClient {
 			const resp = await fetch(url, init);
 			if (!resp.ok) {
 				const body = await resp.text().catch(() => '');
-				throw new ProbeHttpError(`probe ${path}: status ${resp.status}${body ? ` — ${body.trim()}` : ''}`, resp.status);
+				throw new ProbeHttpError(
+					`probe ${path}: status ${resp.status}${body ? ` — ${body.trim()}` : ''}`,
+					resp.status,
+					body.trim(),
+				);
 			}
 			return resp;
 		} finally {
