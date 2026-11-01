@@ -161,8 +161,12 @@ export const api = {
 		const q = new URLSearchParams(params as Record<string, string>).toString();
 		return request<ActivityItemDTO[]>(`/api/activity${q ? '?' + q : ''}`, { signal });
 	},
-	getPlatterIo: (params: { from: number; to: number }, signal?: AbortSignal) => {
-		const q = new URLSearchParams({ from: String(params.from), to: String(params.to) }).toString();
+	getPlatterIo: (params: { from: number; to: number; span: number }, signal?: AbortSignal) => {
+		const q = new URLSearchParams({
+			from: String(params.from),
+			to: String(params.to),
+			span: String(params.span),
+		}).toString();
 		return request<PlatterIoResponse>(`/api/platter-io?${q}`, { signal });
 	},
 	getPools: (signal?: AbortSignal) => request<PoolStatus[]>('/api/pools', { signal }),

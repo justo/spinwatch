@@ -1,6 +1,7 @@
 package server
 
 import (
+	"log/slog"
 	"net/http"
 
 	"github.com/justo/spinwatch/src/probe/internal/diskstats"
@@ -77,7 +78,12 @@ func (s *Server) handleDiskStats(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	s.log.Debug("diskstats query", "window_seconds", windowSeconds, "devices", len(windows))
+	// Core's per-minute timeline recorder would otherwise drown the per-wake query.
+	level := slog.LevelInfo
+	if query.Get("purpose") == "timeline" {
+		level = slog.LevelDebug
+	}
+	s.log.Log(r.Context(), level, "diskstats query", "window_seconds", windowSeconds, "devices", len(windows))
 	writeJSON(w, windows)
 }
 

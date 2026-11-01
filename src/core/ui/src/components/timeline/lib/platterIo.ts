@@ -1,4 +1,4 @@
-import type { PlatterIoStep } from '@spinwatch/shared';
+import type { PlatterIoResponse, PlatterIoStep } from '@spinwatch/shared';
 import type { TimeWindow } from './timeWindow';
 
 // One drive's platter I/O as the lane reads it, in epoch ms (#402).
@@ -14,14 +14,18 @@ export interface PlatterIoPoint {
 
 export interface PlatterIoData {
 	stepMs: number;
+	bucketMs: number;
+	recordedTo: number | null; // epoch ms the newest recorded bucket ends, any drive
 	points: PlatterIoPoint[];
 }
 
-export const EMPTY_PLATTER_IO: PlatterIoData = { stepMs: 60_000, points: [] };
+export const EMPTY_PLATTER_IO: PlatterIoData = { stepMs: 60_000, bucketMs: 60_000, recordedTo: null, points: [] };
 
-export function toPlatterIoData(stepSeconds: number, steps: PlatterIoStep[]): PlatterIoData {
+export function toPlatterIoData(res: Omit<PlatterIoResponse, 'disks'>, steps: PlatterIoStep[]): PlatterIoData {
 	return {
-		stepMs: stepSeconds * 1000,
+		stepMs: res.step_seconds * 1000,
+		bucketMs: res.bucket_seconds * 1000,
+		recordedTo: typeof res.recorded_to === 'number' ? res.recorded_to * 1000 : null,
 		points: steps.map(s => ({
 			at: s.at * 1000,
 			reads: s.reads,
@@ -34,8 +38,14 @@ export function toPlatterIoData(stepSeconds: number, steps: PlatterIoStep[]): Pl
 	};
 }
 
-// A run of columns the lane paints as one block: measured (idle or busy beneath
-// the bars) or not sampled. A reset alone is not a measurement.
+// Below this share of a column measured, it is drawn as not sampled: idle is a
+// claim, and a column mostly unmeasured cannot make it.
+export const MEASURED_COVERAGE = 0.5;
+
+// The recorder trails the clock by a bucket, its settle delay and a poll; a gap
+// that young is pending, not missing. Older, it is a recorder that stopped.
+export const PENDING_MS = 5 * 60_000;
+
 export interface PlatterRun {
 	x: number;
 	w: number;
@@ -60,7 +70,8 @@ export interface PlatterLayout {
 const SECTOR_BYTES = 512;
 
 // Columns of `bucketPx`, like the sparkline, so the mark count is bounded by
-// width. Nothing is painted past `now`. Pure → unit-tested without a DOM.
+// width. Each step's counts and coverage are spread by time overlap, so a step
+// straddling the window edge gives the visible columns only their share.
 export function platterLayout(
 	data: PlatterIoData,
 	window: TimeWindow,
@@ -73,23 +84,33 @@ export function platterLayout(
 	const span = window.end - window.start;
 	if (span <= 0) return { runs: [], bars: [] };
 	const colW = w / cols;
-	const colOf = (t: number) => Math.floor(((t - window.start) / span) * cols);
+	const colMs = span / cols;
+	const recordedTo = data.recordedTo;
+	const pending = recordedTo !== null && now - recordedTo <= PENDING_MS;
+	const paintEnd = Math.min(window.end, now, pending ? recordedTo : now);
+	if (paintEnd <= window.start) return { runs: [], bars: [] };
+	const lastCol = Math.min(cols - 1, Math.ceil((paintEnd - window.start) / colMs) - 1);
 
-	const measured = new Array<number>(cols).fill(0);
+	const covered = new Array<number>(cols).fill(0);
 	const reads = new Array<number>(cols).fill(0);
 	const writes = new Array<number>(cols).fill(0);
 	const sr = new Array<number>(cols).fill(0);
 	const sw = new Array<number>(cols).fill(0);
 
 	for (const p of data.points) {
-		const end = p.at + data.stepMs;
-		if (end <= window.start || p.at >= window.end) continue;
-		const c0 = Math.max(0, colOf(p.at));
-		const c1 = Math.min(cols - 1, colOf(Math.min(end, window.end) - 1));
+		// At the live edge a step is only as long as what has been recorded of it.
+		const end = recordedTo === null ? p.at + data.stepMs : Math.min(p.at + data.stepMs, Math.max(p.at, recordedTo));
+		const stepLen = end - p.at;
+		if (stepLen <= 0 || end <= window.start || p.at >= paintEnd) continue;
+		const coverage = Math.min(1, (p.measured * data.bucketMs) / stepLen);
+		const c0 = Math.max(0, Math.floor((p.at - window.start) / colMs));
+		const c1 = Math.min(lastCol, Math.floor((end - 1 - window.start) / colMs));
 		for (let c = c0; c <= c1; c++) {
-			measured[c] += p.measured;
-			// A step wider than a column is spread across the columns it covers.
-			const share = 1 / (c1 - c0 + 1);
+			const colStart = window.start + c * colMs;
+			const overlap = Math.min(colStart + colMs, end) - Math.max(colStart, p.at);
+			if (overlap <= 0) continue;
+			const share = overlap / stepLen;
+			covered[c] += overlap * coverage;
 			reads[c] += p.reads * share;
 			writes[c] += p.writes * share;
 			sr[c] += p.sectorsRead * share;
@@ -97,25 +118,29 @@ export function platterLayout(
 		}
 	}
 
-	const lastCol = Math.min(cols - 1, colOf(now));
 	const weight = (c: number) => sr[c]! + sw[c]! + reads[c]! + writes[c]!;
 	let max = 0;
 	for (let c = 0; c <= lastCol; c++) max = Math.max(max, weight(c));
 
+	const endX = ((paintEnd - window.start) / span) * w;
 	const runs: PlatterRun[] = [];
 	const bars: PlatterBar[] = [];
 	for (let c = 0; c <= lastCol; c++) {
-		const isMeasured = measured[c]! > 0;
+		const colStart = window.start + c * colMs;
+		const colSpan = Math.min(colStart + colMs, paintEnd) - colStart;
+		const measured = covered[c]! / colSpan >= MEASURED_COVERAGE;
+		const x = c * colW;
+		const cw = c === lastCol ? endX - x : colW;
 		const prev = runs[runs.length - 1];
-		if (prev && prev.measured === isMeasured) prev.w += colW;
-		else runs.push({ x: c * colW, w: colW, measured: isMeasured });
+		if (prev && prev.measured === measured) prev.w += cw;
+		else runs.push({ x, w: cw, measured });
 
 		const wt = weight(c);
-		if (!isMeasured || wt <= 0) continue;
+		if (wt <= 0) continue;
 		const sectors = sr[c]! + sw[c]!;
 		bars.push({
-			x: c * colW,
-			w: colW,
+			x,
+			w: cw,
 			// Floored so a single completed request is never invisible.
 			h: Math.max(0.25, Math.log1p(wt) / Math.log1p(max)),
 			writeShare: sectors > 0 ? sw[c]! / sectors : writes[c]! / (reads[c]! + writes[c]!),

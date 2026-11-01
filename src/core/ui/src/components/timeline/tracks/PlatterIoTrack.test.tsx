@@ -19,7 +19,12 @@ const point = (at: number, writes: number) => ({
 
 describe('PlatterIoTrack', () => {
 	it('tells busy, idle and unsampled apart', () => {
-		const data = { stepMs: MIN, points: [point(0, 0), point(MIN, 0), point(2 * MIN, 12)] };
+		const data = {
+			stepMs: MIN,
+			bucketMs: MIN,
+			recordedTo: null,
+			points: [point(0, 0), point(MIN, 0), point(2 * MIN, 12)],
+		};
 		const { getAllByTestId } = render(
 			<PlatterIoTrack data={data} scale={scale} window={win} now={win.end} panelId="SERIAL123" trackId="platter" />,
 		);
@@ -27,6 +32,6 @@ describe('PlatterIoTrack', () => {
 		expect(runs).toEqual(['1', '0']);
 		const bars = getAllByTestId('platter-bar');
 		expect(bars).toHaveLength(1);
-		expect(bars[0]!.getAttribute('title')).toBe('Platter: 0 reads · 12 writes · 48 KB');
+		expect(bars[0]!.getAttribute('title')).toBe('Platter: 0 reads · 12 writes · 48.0 KB');
 	});
 });

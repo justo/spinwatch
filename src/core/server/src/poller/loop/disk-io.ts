@@ -44,21 +44,26 @@ export async function fetchWakeDiskIo(ctx: {
 
 	const out = new Map<string, WakeDiskIo>();
 	for (const w of windows) {
-		const from = unixSeconds(new Date(w.from));
-		const to = unixSeconds(new Date(w.to));
-		if (!Number.isFinite(from) || !Number.isFinite(to)) continue;
-		out.set(w.device, {
-			reads: w.delta.reads_completed,
-			writes: w.delta.writes_completed,
-			sectors_read: w.delta.sectors_read,
-			sectors_written: w.delta.sectors_written,
-			io_ticks: w.delta.io_ticks,
-			reset: Boolean(w.delta.reset),
-			from,
-			to,
-		});
+		const io = readDiskStatsWindow(w);
+		if (io) out.set(w.device, io);
 	}
 	return out;
+}
+
+export function readDiskStatsWindow(w: DiskStatsWindow): WakeDiskIo | null {
+	const from = unixSeconds(new Date(w.from));
+	const to = unixSeconds(new Date(w.to));
+	if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
+	return {
+		reads: w.delta.reads_completed,
+		writes: w.delta.writes_completed,
+		sectors_read: w.delta.sectors_read,
+		sectors_written: w.delta.sectors_written,
+		io_ticks: w.delta.io_ticks,
+		reset: Boolean(w.delta.reset),
+		from,
+		to,
+	};
 }
 
 // `idle` grades work completed up to wake *detection*, the window ending at the

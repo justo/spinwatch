@@ -49,7 +49,10 @@ export function timelineRoutes(db: Database) {
 
 	// Every drive's completed platter I/O (#402), host-wide like /coverage: diskstats
 	// knows drives, not pools. A step a drive is absent from was not sampled.
-	app.get('/platter-io', c => c.json(queryPlatterIo(db, c.get('range'))));
+	app.get('/platter-io', c => {
+		const span = parseInt(c.req.query('span') ?? '', 10);
+		return c.json(queryPlatterIo(db, { ...c.get('range'), span: Number.isFinite(span) ? span : undefined }));
+	});
 
 	return app;
 }

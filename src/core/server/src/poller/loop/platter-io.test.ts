@@ -102,6 +102,14 @@ describe('platter I/O recorder', () => {
 		expect(new Set(s.rows().map(r => r.disk_id))).toEqual(new Set([s.diskId]));
 	});
 
+	test('a tick with no mapped drives asks nothing and keeps its place', async () => {
+		const s = setup((from, to) => [win('sda', from, to)]);
+		expect(await s.record(new Map(), T0 + 20)).toBe(0);
+		expect(s.calls).toEqual([]);
+		await s.record(s.devices, T0 + 20);
+		expect(s.rows()).toHaveLength(PLATTER_BACKFILL_BUCKETS);
+	});
+
 	test('backfills no further than the probe remembers', async () => {
 		const s = setup((from, to) => [win('sda', from, to)]);
 		await s.record(s.devices, T0 + 20);

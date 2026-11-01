@@ -56,19 +56,29 @@ export function latestPlatterBucket(db: Database): number | null {
 	return row.at;
 }
 
+export const PLATTER_RETENTION_DEFAULT_DAYS = 30;
+
+// Dense data, so 0 (or junk from a PATCH) falls back to the default, never "forever".
+export function clampPlatterRetentionDays(days: number): number {
+	if (!Number.isFinite(days) || days < 1) return PLATTER_RETENTION_DEFAULT_DAYS;
+	return Math.min(365, Math.floor(days));
+}
+
 export function prunePlatterIo(db: Database, retentionDays: number, now = Math.floor(Date.now() / 1000)): number {
-	if (!Number.isFinite(retentionDays) || retentionDays <= 0) return 0;
-	const cutoff = now - retentionDays * 86_400;
+	const cutoff = now - clampPlatterRetentionDays(retentionDays) * 86_400;
 	return Number(db.prepare('DELETE FROM platter_io WHERE bucket_start < ?').run(cutoff).changes);
 }
 
-export function platterStepSeconds(from: number, to: number): number {
-	const perStep = Math.max(0, to - from) / PLATTER_MAX_STEPS;
+export function platterStepSeconds(spanSeconds: number): number {
+	const perStep = Math.max(0, spanSeconds) / PLATTER_MAX_STEPS;
 	return Math.max(1, Math.ceil(perStep / PLATTER_BUCKET_SECONDS)) * PLATTER_BUCKET_SECONDS;
 }
 
-export function queryPlatterIo(db: Database, range: { from: number; to: number }): PlatterIoResponse {
-	const step = platterStepSeconds(range.from, range.to);
+// `span` is the visible window, which sets the resolution; the range around it is
+// overscan. The range still caps the step, so a wide fetch cannot ask for minutes.
+export function queryPlatterIo(db: Database, range: { from: number; to: number; span?: number }): PlatterIoResponse {
+	const span = range.span && range.span > 0 ? range.span : range.to - range.from;
+	const step = Math.max(platterStepSeconds(span), platterStepSeconds((range.to - range.from) / 3));
 	const start = Math.floor(range.from / step) * step;
 	const rows = db
 		.prepare(
@@ -89,5 +99,7 @@ export function queryPlatterIo(db: Database, range: { from: number; to: number }
 		if (last?.disk_id === disk_id) last.steps.push(s);
 		else disks.push({ disk_id, steps: [s] });
 	}
-	return { bucket_seconds: PLATTER_BUCKET_SECONDS, step_seconds: step, disks };
+	const latest = latestPlatterBucket(db);
+	const recorded_to = latest === null ? null : latest + PLATTER_BUCKET_SECONDS;
+	return { bucket_seconds: PLATTER_BUCKET_SECONDS, step_seconds: step, recorded_to, disks };
 }

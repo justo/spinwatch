@@ -418,12 +418,8 @@ for (const [i, c] of cycles.entries()) {
 // is never judged here, and an ACTIVE tail would hold the pool awake to now.
 db.prepare('UPDATE disks SET last_seen_at = ? WHERE serial = ?').run(hoursAgo(8), 'tank-4');
 
-// ── Platter I/O (#402) ───────────────────────────────────────────────────────
-// Derived from each drive's power history so the lane agrees with the band above
-// it. The cases it must show: spare-1 spinning 1.5h with a measured zero (idle,
-// not missing); backup-1 busy 3h→2h ago with no activity bar (busy, unattributed);
-// a probe restart 15h ago (no data, then one reset bucket on tank-1); tank-4 after
-// it was pulled (no data); tank-5, whose power is unreadable but whose platter is not.
+// Platter I/O (#402), derived from each drive's power history. Cases: spare-1 idle
+// while spinning, backup-1 busy unattributed, a probe-restart gap, tank-4 pulled.
 {
 	const B = PLATTER_BUCKET_SECONDS;
 	const gapFrom = minuteOf(hoursAgo(15.5));

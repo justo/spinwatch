@@ -134,6 +134,13 @@ describe('GET /platter-io (#402)', () => {
 		]);
 	});
 
+	test('takes its resolution from span, not from the range around it', async () => {
+		const wide = await get(app(), `/platter-io?from=${T - 86_400}&to=${T}`);
+		expect(((await wide.json()) as PlatterIoResponse).step_seconds).toBe(240);
+		const zoomed = await get(app(), `/platter-io?from=${T - 7200}&to=${T}&span=3600`);
+		expect(((await zoomed.json()) as PlatterIoResponse).step_seconds).toBe(60);
+	});
+
 	test('a window with nothing recorded serves no drives', async () => {
 		const res = await get(app(), `/platter-io?from=${T}&to=${T + 60}`);
 		expect(((await res.json()) as PlatterIoResponse).disks).toEqual([]);

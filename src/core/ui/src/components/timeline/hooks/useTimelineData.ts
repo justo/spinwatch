@@ -48,6 +48,9 @@ export function useTimelineData(drives: Disk[], group: string, activePreset = '2
 	// fresh up to live time without moving the view window — the panel paints only
 	// what falls inside [viewStart, viewEnd], so off-screen segments don't show.
 	const end = follow ? tick : Math.max(viewEnd ?? fallback.end, tick);
+	// What is on screen, which the platter lane's resolution follows (#402).
+	const visStart = follow ? start : (viewStart ?? fallback.start);
+	const visEnd = follow ? tick : (viewEnd ?? fallback.end);
 
 	// Joined to a string so the effect does not refire on array identity churn.
 	const fingerprint = drives
@@ -70,9 +73,9 @@ export function useTimelineData(drives: Disk[], group: string, activePreset = '2
 	);
 
 	useEffect(() => {
-		const timer = setTimeout(() => load(refs, { start, end }), LOAD_DEBOUNCE_MS);
+		const timer = setTimeout(() => load(refs, { start, end }, { start: visStart, end: visEnd }), LOAD_DEBOUNCE_MS);
 		return () => clearTimeout(timer);
-	}, [refs, start, end, tick, load]);
+	}, [refs, start, end, visStart, visEnd, tick, load]);
 
 	// Keyed off `dataAsOf`, not a timer, so each step lands with the bars it belongs to.
 	useEffect(() => {

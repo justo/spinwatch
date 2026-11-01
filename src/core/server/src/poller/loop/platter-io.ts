@@ -9,7 +9,8 @@ import {
 	type PlatterIoBucket,
 } from '../../db/queries/platterIo';
 import type { DiskStatsWindow, ProbeClient } from '../probe-client';
-import { errString, unixSeconds, type Logger } from './util';
+import { readDiskStatsWindow } from './disk-io';
+import { errString, type Logger } from './util';
 
 // Past one probe sample (5s) after the bucket closes, so the sample that brackets
 // its end exists; asked any earlier, the query would end on an older sample.
@@ -33,6 +34,8 @@ export function createPlatterRecorder(ctx: {
 	let warned = false;
 
 	return async (devices, nowUnix) => {
+		// Asked with nothing to map, every bucket would be skipped for good.
+		if (devices.size === 0) return 0;
 		const end = Math.floor((nowUnix - SETTLE_SECONDS) / BUCKET) * BUCKET;
 		const horizon = end - PLATTER_BACKFILL_BUCKETS * BUCKET;
 		if (cursor === null) {
@@ -45,7 +48,7 @@ export function createPlatterRecorder(ctx: {
 		while (cursor + BUCKET <= end && !ctx.signal.aborted) {
 			let windows: DiskStatsWindow[];
 			try {
-				windows = await ctx.probe.diskStats(cursor + BUCKET / 2, BUCKET / 2, ctx.signal);
+				windows = await ctx.probe.diskStats(cursor + BUCKET / 2, BUCKET / 2, ctx.signal, 'timeline');
 			} catch (e) {
 				if (!ctx.signal.aborted && !warned) {
 					warned = true;
@@ -67,22 +70,10 @@ export function toBuckets(bucketStart: number, windows: DiskStatsWindow[], devic
 	const out: PlatterIoBucket[] = [];
 	for (const w of windows) {
 		const diskId = devices.get(w.device);
-		if (diskId === undefined) continue;
-		const from = unixSeconds(new Date(w.from));
-		const to = unixSeconds(new Date(w.to));
-		if (!Number.isFinite(from) || !Number.isFinite(to)) continue;
-		out.push({
-			bucket_start: bucketStart,
-			disk_id: diskId,
-			reset: Boolean(w.delta.reset),
-			reads: w.delta.reads_completed,
-			writes: w.delta.writes_completed,
-			sectors_read: w.delta.sectors_read,
-			sectors_written: w.delta.sectors_written,
-			io_ticks: w.delta.io_ticks,
-			sampled_from: from,
-			sampled_to: to,
-		});
+		const io = diskId === undefined ? null : readDiskStatsWindow(w);
+		if (diskId === undefined || !io) continue;
+		const { from, to, ...counts } = io;
+		out.push({ bucket_start: bucketStart, disk_id: diskId, ...counts, sampled_from: from, sampled_to: to });
 	}
 	return out;
 }

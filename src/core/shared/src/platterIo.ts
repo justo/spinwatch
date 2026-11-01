@@ -1,6 +1,4 @@
-// Completed platter I/O per drive across a timeline window (#402), from
-// GET /api/platter-io. Recorded continuously from /proc/diskstats in one-minute
-// buckets and served summed into `step_seconds` steps. A step with no entry was
+// Platter I/O per drive from GET /api/platter-io (#402). A step with no entry was
 // not sampled, which is not the same as a step whose drive did nothing.
 export type PlatterIoStep = {
 	at: number; // unix seconds, start of the step
@@ -8,11 +6,8 @@ export type PlatterIoStep = {
 	writes: number;
 	sectors_read: number; // 512-byte units, as the kernel counts them
 	sectors_written: number;
-	// Buckets in the step whose counters were read across it. Zero I/O with
-	// `measured > 0` is a drive provably idle; one with only `reset` buckets is
-	// not known either way.
-	measured: number;
-	reset: number; // buckets whose counters went backwards — a reboot or a reused name
+	measured: number; // buckets in the step read across; zero I/O over these is provably idle
+	reset: number; // buckets whose counters went backwards — not measured
 };
 
 export type PlatterIoSeries = {
@@ -22,6 +17,7 @@ export type PlatterIoSeries = {
 
 export type PlatterIoResponse = {
 	bucket_seconds: number; // recording resolution
-	step_seconds: number; // a multiple of bucket_seconds, chosen for the window's width
+	step_seconds: number; // a multiple of bucket_seconds, chosen for the visible span
+	recorded_to: number | null; // unix seconds the newest recorded bucket ends, any drive
 	disks: PlatterIoSeries[];
 };

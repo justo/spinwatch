@@ -2,6 +2,7 @@ import { describe, test, expect } from 'bun:test';
 import { openMemoryDb, registerDisk } from '..';
 import {
 	PLATTER_BUCKET_SECONDS as B,
+	clampPlatterRetentionDays,
 	insertPlatterIo,
 	platterStepSeconds,
 	prunePlatterIo,
@@ -52,10 +53,12 @@ describe('platter_io storage', () => {
 		expect(rows.map(r => r.bucket_start)).toEqual([now - 86_400]);
 	});
 
-	test('a retention of 0 prunes nothing rather than everything', () => {
+	test('a retention of 0 is the default, never forever', () => {
 		const { db, a } = setup();
-		insertPlatterIo(db, [bucket(a, T0)]);
-		expect(prunePlatterIo(db, 0, T0 + 400 * 86_400)).toBe(0);
+		insertPlatterIo(db, [bucket(a, T0), bucket(a, T0 + 10 * 86_400)]);
+		expect(clampPlatterRetentionDays(0)).toBe(30);
+		expect(clampPlatterRetentionDays(9999)).toBe(365);
+		expect(prunePlatterIo(db, 0, T0 + 31 * 86_400)).toBe(1);
 	});
 });
 
@@ -78,7 +81,7 @@ describe('queryPlatterIo', () => {
 
 	test('sums a wide window into coarser steps, keeping resets out of measured', () => {
 		const { db, a, b } = setup();
-		const step = platterStepSeconds(T0, T0 + 86_400);
+		const step = platterStepSeconds(86_400);
 		expect(step).toBe(240);
 		insertPlatterIo(db, [
 			bucket(a, T0, { writes: 1 }),
@@ -103,6 +106,23 @@ describe('queryPlatterIo', () => {
 		expect(totals(a)).toEqual({ writes: 3, measured: 2, reset: 1 });
 		expect(totals(b)).toEqual({ writes: 0, measured: 1, reset: 0 });
 		expect(byDisk[a]!.every(s => s.at % step === 0 && s.at >= stepStart)).toBe(true);
+	});
+
+	test('the visible span sets the resolution, not the range around it', () => {
+		const { db, a } = setup();
+		insertPlatterIo(db, [bucket(a, T0), bucket(a, T0 + B)]);
+		const res = queryPlatterIo(db, { from: T0 - 3600, to: T0 + 3600, span: 3600 });
+		expect(res.step_seconds).toBe(60);
+		expect(res.disks[0]!.steps).toHaveLength(2);
+		expect(res.recorded_to).toBe(T0 + 2 * B);
+	});
+
+	test('a wide range still caps the step count around a narrow span', () => {
+		const { db } = setup();
+		expect(queryPlatterIo(db, { from: T0 - 30 * 86_400, to: T0, span: 3600 }).step_seconds).toBe(
+			platterStepSeconds((30 * 86_400) / 3),
+		);
+		expect(queryPlatterIo(db, { from: T0, to: T0 + 60 }).recorded_to).toBeNull();
 	});
 
 	test('a drive with nothing recorded in the window is absent, not zero', () => {

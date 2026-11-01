@@ -55,19 +55,22 @@ beforeEach(() => {
 	getCoverage.mockResolvedValue([coverage(0, 100)]);
 	getActivity.mockResolvedValue([]);
 	getDiskStates.mockResolvedValue([state(0, 'ACTIVE')]);
-	getPlatterIo.mockResolvedValue({ bucket_seconds: 60, step_seconds: 60, disks: [] });
+	getPlatterIo.mockResolvedValue({ bucket_seconds: 60, step_seconds: 60, recorded_to: null, disks: [] });
 });
 
 describe('loadTimelineWindow', () => {
 	test('commits every drive in a single store update', async () => {
 		const store = makeStore();
 		let commits = 0;
-		store.subscribe(() => commits++);
+		store.subscribe((next, prev) => {
+			if (next.history !== prev.history) commits++;
+		});
 
 		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
 
 		// The whole point of batching: all three drives' bars repaint together
-		// rather than popping in one at a time as separate fetches resolve.
+		// rather than popping in one at a time as separate fetches resolve. The
+		// platter lane commits on its own, so it can never hold these back.
 		expect(commits).toBe(1);
 		expect(Object.keys(store.getState().history).sort()).toEqual(['SER-A', 'SER-B', 'SER-C']);
 	});
@@ -222,6 +225,7 @@ describe('loadTimelineWindow', () => {
 		getPlatterIo.mockResolvedValue({
 			bucket_seconds: 60,
 			step_seconds: 120,
+			recorded_to: 600,
 			disks: [
 				{
 					disk_id: 2,
@@ -236,10 +240,34 @@ describe('loadTimelineWindow', () => {
 		const byDrive = store.getState().platterIoByDrive;
 		expect(byDrive['SER-B']).toEqual({
 			stepMs: 120_000,
+			bucketMs: 60_000,
+			recordedTo: 600_000,
 			points: [{ at: 60_000, reads: 1, writes: 2, sectorsRead: 8, sectorsWritten: 16, measured: 2, reset: 0 }],
 		});
 		// Nothing recorded in the window is an empty lane, not a stale one.
-		expect(byDrive['SER-A']).toEqual({ stepMs: 120_000, points: [] });
+		expect(byDrive['SER-A']).toEqual({ stepMs: 120_000, bucketMs: 60_000, recordedTo: 600_000, points: [] });
+	});
+
+	test('asks for the platter lane at the resolution of what is on screen', async () => {
+		const store = makeStore();
+		// Fetching a week to now, looking at one hour of it.
+		await store
+			.getState()
+			.loadTimelineWindow(DRIVES, { start: 0, end: 7 * 86_400_000 }, { start: 3_600_000, end: 7_200_000 });
+		expect(getPlatterIo).toHaveBeenCalledWith({ from: 1800, to: 9000, span: 3600 }, expect.anything());
+	});
+
+	test('a slow platter read neither delays nor holds back the power bars', async () => {
+		let resolvePlatter!: (v: unknown) => void;
+		getPlatterIo.mockReturnValue(new Promise(r => (resolvePlatter = r)));
+		const store = makeStore();
+		const done = store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		await vi.waitFor(() => expect(store.getState().history['SER-A']).toBeDefined());
+		expect(store.getState().platterIoByDrive).toEqual({});
+
+		resolvePlatter({ bucket_seconds: 60, step_seconds: 60, recorded_to: null, disks: [] });
+		await done;
+		expect(store.getState().platterIoByDrive['SER-A']).toBeDefined();
 	});
 
 	test('a failed platter read still paints the power bars', async () => {

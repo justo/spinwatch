@@ -24,6 +24,7 @@ import type { TimeWindow } from '../components/timeline/lib/timeWindow';
 import type { NowMarkerStyle } from '../components/timeline/NowMarker';
 import type { CauseKey } from '../components/timeline/lib/causeMatch';
 import { toPlatterIoData, type PlatterIoData } from '../components/timeline/lib/platterIo';
+import { OVERSCAN } from '../components/timeline/hooks/useTimeScale';
 
 export type TrackConfig = {
 	showSparkline: boolean;
@@ -234,13 +235,41 @@ export type TimelineSlice = {
 	 * drive at a time. `dataAsOf` is stamped from the clock at commit time — see the
 	 * note there for why it deliberately isn't the caller's tick.
 	 */
-	loadTimelineWindow: (drives: TimelineDriveRef[], window: TimeWindow) => Promise<void>;
+	loadTimelineWindow: (drives: TimelineDriveRef[], window: TimeWindow, view?: TimeWindow) => Promise<void>;
 	/** Fold a live SSE state change into a drive's history (see appendLiveSegment). */
 	applyLiveState: (key: string, at: number, rawState: string) => void;
 	/** The Wake Causes row under the cursor, per group: its bars light, the rest dim. */
 	causeHighlight: Record<string, CauseKey | null>;
 	setCauseHighlight: (group: string, key: CauseKey | null) => void;
 };
+
+// The visible window sets the resolution; the request covers the panels' overscan.
+// Null on any failure or an unexpected body, which costs only the platter lane.
+async function loadPlatter(
+	drives: TimelineDriveRef[],
+	view: TimeWindow,
+	signal: AbortSignal,
+): Promise<Record<string, PlatterIoData> | null> {
+	const span = view.end - view.start;
+	const margin = span * OVERSCAN;
+	try {
+		const res: PlatterIoResponse = await api.getPlatterIo(
+			{
+				from: Math.floor((view.start - margin) / 1000),
+				to: Math.ceil((view.end + margin) / 1000),
+				span: Math.ceil(span / 1000),
+			},
+			signal,
+		);
+		if (!Array.isArray(res?.disks)) return null;
+		const byId = new Map(res.disks.map(d => [d.disk_id, d.steps]));
+		const out: Record<string, PlatterIoData> = {};
+		for (const d of drives) out[d.key] = toPlatterIoData(res, byId.get(d.id) ?? []);
+		return out;
+	} catch {
+		return null;
+	}
+}
 
 export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSlice> = set => {
 	// Request sequencing for the timeline loader. A load fires on every window
@@ -287,7 +316,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 				return { views: { ...state.views, [group]: { ...v, start: at - span, end: at } } };
 			}),
 
-		loadTimelineWindow: async (drives, window) => {
+		loadTimelineWindow: async (drives, window, view = window) => {
 			if (drives.length === 0) return;
 			const gen = ++seq;
 			inflight?.abort();
@@ -305,17 +334,18 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 			let coverage: Coverage[];
 			let activity: ActivityItemDTO[][];
 			let states: DiskState[][];
-			let platter: PlatterIoResponse | null;
+			// Its own request and commit: the slowest query here, and only enrichment.
+			const platterDone = loadPlatter(drives, view, signal).then(platterIoByDrive => {
+				if (platterIoByDrive && gen === seq) {
+					set(state => ({ platterIoByDrive: { ...state.platterIoByDrive, ...platterIoByDrive } }));
+				}
+			});
+
 			try {
-				[coverage, activity, states, platter] = await Promise.all([
+				[coverage, activity, states] = await Promise.all([
 					api.getCoverage({ from, to }, signal),
 					Promise.all(pools.map(p => api.getActivity({ pool: p, from, to }, signal))),
 					Promise.all(drives.map(d => api.getDiskStates(d.id, { from, to }, signal))),
-					// Enrichment only: a failure or an unexpected body must not cost the power bars.
-					api
-						.getPlatterIo({ from, to }, signal)
-						.then(r => (Array.isArray(r?.disks) ? r : null))
-						.catch(() => null),
 				]);
 			} catch {
 				// Aborted by a newer load, or the API is unreachable. Nothing to paint —
@@ -323,6 +353,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 				// transient failure doesn't freeze the now-marker. The data then reads as
 				// what it is: stale, with the no-data hatch widening behind the marker.
 				if (gen === seq) set(state => ({ dataAsOf: Math.max(state.dataAsOf, Date.now()) }));
+				await platterDone;
 				return;
 			}
 			if (gen !== seq) return; // a newer load owns the view
@@ -338,12 +369,6 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 				activityByPool[p] = (activity[i] ?? []).map(toTimelineBar);
 			});
 
-			const platterIoByDrive: TimelineSlice['platterIoByDrive'] = {};
-			if (platter) {
-				const byId = new Map(platter.disks.map(d => [d.disk_id, d.steps]));
-				for (const d of drives) platterIoByDrive[d.key] = toPlatterIoData(platter.step_seconds, byId.get(d.id) ?? []);
-			}
-
 			// One commit for the whole page: every panel's bars and the now-marker move
 			// together, which is the whole point of batching the fan-out.
 			//
@@ -357,9 +382,9 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 			set(state => ({
 				history: { ...state.history, ...history },
 				activityByPool: { ...state.activityByPool, ...activityByPool },
-				platterIoByDrive: { ...state.platterIoByDrive, ...platterIoByDrive },
 				dataAsOf: Math.max(state.dataAsOf, Date.now()),
 			}));
+			await platterDone;
 		},
 
 		applyLiveState: (key, at, rawState) =>
