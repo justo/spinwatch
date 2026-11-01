@@ -19,12 +19,17 @@ describe('normalizePowerMode', () => {
 });
 
 describe('hasNoReading', () => {
-	test('UNREADABLE and UNSUPPORTED say nothing about the spindle', () => {
+	test('UNREADABLE, UNSUPPORTED and UNKNOWN say nothing about the spindle', () => {
 		expect(hasNoReading('UNREADABLE')).toBe(true);
 		expect(hasNoReading('UNSUPPORTED')).toBe(true);
+		expect(hasNoReading('UNKNOWN')).toBe(true);
 	});
-	test('power states and UNKNOWN are not no-reading states', () => {
-		for (const s of ['ACTIVE', 'IDLE_C', 'STANDBY', 'SLEEP', 'UNKNOWN']) expect(hasNoReading(s)).toBe(false);
+	test('raw text the poller would normalise to UNKNOWN is no reading either', () => {
+		expect(hasNoReading('something smartctl never said')).toBe(true);
+		expect(hasNoReading('ACTIVE or IDLE')).toBe(false);
+	});
+	test('power states are not no-reading states', () => {
+		for (const s of ['ACTIVE', 'IDLE_C', 'STANDBY', 'SLEEP']) expect(hasNoReading(s)).toBe(false);
 	});
 });
 

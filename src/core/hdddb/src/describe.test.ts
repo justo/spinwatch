@@ -14,10 +14,10 @@ describe('describeDrive', () => {
 		expect(tierOf('ST16000NM001G-2KK103', 'IDLE_A')?.note).toContain('Load_Cycle_Count');
 	});
 
-	test('a state missing from a researched map is marked fallback (#396)', () => {
+	test('a state missing from a researched map takes the ATA default, marked fallback (#396)', () => {
 		const row = tierOf('HGST HDN726060ALE614', 'IDLE_A');
 		expect(row?.source).toBe('fallback');
-		expect(row?.tier).toBe('sleep');
+		expect(row?.tier).toBe('spinning');
 		expect(tierOf('HGST HDN726060ALE614', 'IDLE')?.source).toBe('researched');
 	});
 
@@ -41,7 +41,7 @@ describe('describeDrive', () => {
 	});
 
 	test('the states the probe reports about itself are listed with their tiers', () => {
-		expect(tierOf('GB1000EAFJL', 'UNKNOWN')).toMatchObject({ tier: 'sleep', source: 'fallback' });
+		expect(tierOf('GB1000EAFJL', 'UNKNOWN')).toMatchObject({ tier: 'unreadable', source: 'unrecognised' });
 		expect(tierOf('GB1000EAFJL', 'UNREADABLE')).toMatchObject({ tier: 'unreadable', source: 'probe' });
 		expect(tierOf('SEAGATE ST4000NM0023', 'UNSUPPORTED')).toMatchObject({ tier: 'unsupported', source: 'probe' });
 	});

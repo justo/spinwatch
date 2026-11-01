@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { matchSpec, resolveTier, resolveVariant } from './index';
+import type { RawPowerState } from '@spinwatch/shared';
+import { HDDDB } from '../data/generated/hdddb';
 
 // Model strings below are realistic (family + firmware suffix) because upstream
 // drivedb.h regexes typically anchor on the trailing "-.*" firmware segment.
@@ -91,17 +93,18 @@ describe('resolveTier — HGST Deskstar NAS (APM)', () => {
 		expect(resolveTier('STANDBY', spec)).toBe('sleep');
 	});
 
-	test('state absent from this drive map → sleep, not invented from generic', () => {
-		// APM Deskstar has no IDLE_C; a researched entry must not borrow generic's
-		// low_power tier for a state it does not support.
-		expect(resolveTier('IDLE_C', spec)).toBe('sleep');
+	test('a state this drive map omits takes the ATA default, never sleep (#396)', () => {
+		expect(resolveTier('IDLE_A', spec)).toBe('spinning');
+		expect(resolveTier('IDLE_C', spec)).toBe('low_power');
+		expect(resolveTier('STANDBY_Z', spec)).toBe('sleep');
 	});
 });
 
 describe('resolveTier — fallback', () => {
-	test('unrecognised state string → sleep', () => {
+	test('a state naming no power level → unreadable, not sleep', () => {
 		const spec = matchSpec('ST16000NM001G-2KK103');
-		expect(resolveTier('UNKNOWN_STATE', spec)).toBe('sleep');
+		expect(resolveTier('UNKNOWN', spec)).toBe('unreadable');
+		expect(resolveTier('UNKNOWN_STATE', spec)).toBe('unreadable');
 	});
 });
 
@@ -122,8 +125,8 @@ describe('resolveTier — stub entry (no states) inherits base', () => {
 		expect(resolveTier('STANDBY', stub)).toBe('sleep');
 	});
 
-	test('genuinely unknown state still → sleep', () => {
-		expect(resolveTier('NONSENSE', stub)).toBe('sleep');
+	test('a state naming no power level → unreadable', () => {
+		expect(resolveTier('NONSENSE', stub)).toBe('unreadable');
 	});
 });
 
@@ -230,4 +233,26 @@ describe('resolveTier — no reading', () => {
 		expect(resolveTier('UNSUPPORTED', spec)).toBe('unsupported');
 		expect(resolveTier('UNSUPPORTED', matchSpec('SEAGATE ST4000NM0023'))).toBe('unsupported');
 	});
+});
+
+describe('every researched overlay, every raw state (#396)', () => {
+	const overlays = HDDDB.filter(spec => spec.states !== undefined);
+	const spinning: RawPowerState[] = ['ACTIVE', 'IDLE', 'IDLE_A', 'IDLE_B'];
+
+	test('there are overlays to check', () => {
+		expect(overlays.length).toBeGreaterThan(0);
+	});
+
+	for (const spec of overlays) {
+		test(`${spec.name}: no full-RPM state resolves to sleep`, () => {
+			for (const state of spinning) expect(resolveTier(state, spec)).toBe('spinning');
+			expect(resolveTier('IDLE_C', spec)).not.toBe('sleep');
+		});
+
+		test(`${spec.name}: no-reading states keep their own tiers`, () => {
+			expect(resolveTier('UNKNOWN', spec)).toBe('unreadable');
+			expect(resolveTier('UNREADABLE', spec)).toBe('unreadable');
+			expect(resolveTier('UNSUPPORTED', spec)).toBe('unsupported');
+		});
+	}
 });
