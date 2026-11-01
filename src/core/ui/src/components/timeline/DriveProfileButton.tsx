@@ -21,8 +21,9 @@ const TIER_LABEL: Record<ProfileState['tier'], { text: string; color: string }> 
 const SOURCE_LABEL: Record<ProfileState['source'], string> = {
 	researched: 'researched',
 	base: 'ATA default',
-	fallback: 'not listed · defaulted',
-	probe: 'set by probe',
+	fallback: 'not in entry',
+	probe: 'not a power level',
+	unrecognised: 'unrecognised reading',
 };
 
 const POPOVER_WIDTH = 360;
@@ -139,6 +140,9 @@ export function DriveProfileButton({
 		items[next]?.focus();
 	};
 
+	// An omitted state is often deliberate (an APM drive has no IDLE_A); one the
+	// drive is actually reporting is evidence the entry is incomplete.
+	const currentFallback = profile.states.find(s => s.state === currentState && s.source === 'fallback');
 	const watts = profile.variant?.wattage;
 	const hasWatts = watts && Object.keys(watts).length > 0;
 
@@ -261,14 +265,21 @@ export function DriveProfileButton({
 													<td
 														style={{
 															padding: '2px 4px',
-															color: s.source === 'fallback' ? 'var(--warn)' : 'var(--fg-3)',
+															color: current && s.source === 'fallback' ? 'var(--warn)' : 'var(--fg-3)',
 															fontSize: 9.5,
 														}}
 													>
 														{SOURCE_LABEL[s.source]}
 													</td>
 													{hasWatts && (
-														<td style={{ padding: '2px 4px', textAlign: 'right', color: 'var(--fg-2)' }}>
+														<td
+															style={{
+																padding: '2px 4px',
+																textAlign: 'right',
+																color: 'var(--fg-2)',
+																whiteSpace: 'nowrap',
+															}}
+														>
 															{w !== undefined ? `${w} W` : ''}
 														</td>
 													)}
@@ -311,10 +322,10 @@ export function DriveProfileButton({
 								</div>
 							)}
 
-							{profile.states.some(s => s.source === 'fallback') && (
-								<div style={{ fontSize: 10, color: 'var(--warn)', lineHeight: 1.4 }}>
-									States marked “not listed” are missing from this drive's entry and currently default to asleep. If
-									this drive reports one, its alerts will count it as asleep.
+							{currentFallback && (
+								<div data-testid="profile-incomplete" style={{ fontSize: 10, color: 'var(--warn)', lineHeight: 1.4 }}>
+									This drive is reporting {currentFallback.state}, which its database entry does not list, so it uses
+									the ATA default. The entry may be incomplete — worth reporting with “copy details”.
 								</div>
 							)}
 

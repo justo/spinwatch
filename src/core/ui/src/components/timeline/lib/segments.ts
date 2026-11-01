@@ -35,6 +35,8 @@ const RAW_MAP: Record<string, TimelinePowerState> = {
 	UNREADABLE: 'unreadable',
 	// A non-ATA drive (#356). Same reason: it was watched, so it must not hatch as NO DATA.
 	UNSUPPORTED: 'unsupported',
+	// Output the poller could not interpret, which hdddb tiers unreadable (#396).
+	UNKNOWN: 'unreadable',
 };
 
 // Cap the open tail at the last sighting and hatch the rest. Clamped forward of

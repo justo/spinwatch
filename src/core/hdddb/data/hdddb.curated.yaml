@@ -4,7 +4,8 @@
 #
 #   base      — the default state→tier map (ATA-spec defaults). Every drive
 #               WITHOUT its own researched `states` inherits this at lookup time:
-#               every un-overlaid upstream stub, plus the `generic` catch-all.
+#               every un-overlaid upstream stub, plus the `generic` catch-all —
+#               and a researched drive inherits it for any state it omits.
 #               This is the one place the base values are defined.
 #   overlays  — researched, family-specific power data. Keyed by `name_match`, a
 #               case-insensitive regex tested against the upstream family `name`
@@ -13,13 +14,14 @@
 #               `name_match` matches an upstream entry contributes its
 #               power_mgmt / states / notes / variants; `match` (the drive regex)
 #               always comes from upstream. Regexes are not maintained by hand.
-#               Overlays deliberately do NOT inherit `base` — a researched entry
-#               fully specifies its own map, so we never invent a tier the drive
-#               doesn't support (e.g. an APM drive must not gain low_power).
+#               An overlay's own map wins; a state it omits falls back to `base`
+#               at lookup time. List a state explicitly only from evidence that
+#               `base`'s tier is wrong for the family; an omitted state a drive
+#               actually reports is flagged in the UI as a gap in the entry.
 #   generic   — the always-last catch-all (`.*`) for models that match no
 #               upstream family. It is just a named stub: it inherits `base`.
 
-# Default state→tier map. Inherited by any drive without its own `states`.
+# Default state→tier map. Inherited for every state a drive's own `states` omits.
 base:
   ACTIVE: { tier: spinning }
   IDLE: { tier: spinning }

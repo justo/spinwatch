@@ -1,6 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
+import { matchSpec, resolveTier } from '@spinwatch/hdddb';
 
 // Ordered, idempotent migrations applied on boot, each id recorded in
 // `schema_migrations` so it never runs twice.
@@ -185,6 +186,23 @@ export const migrations: Migration[] = [
 			const columns = new Set((db.prepare('PRAGMA table_info(disks)').all() as { name: string }[]).map(c => c.name));
 			if (!columns.has('adv_power_mgmt')) db.exec('ALTER TABLE disks ADD COLUMN adv_power_mgmt TEXT');
 			if (!columns.has('epc')) db.exec('ALTER TABLE disks ADD COLUMN epc TEXT');
+		},
+	},
+	{
+		id: 12,
+		name: 'recompute disk_states tiers after the unlisted-state fix (#396)',
+		up(db) {
+			// A tier is derived from raw_state and the drive's model alone, so history can be re-derived.
+			const update = db.prepare('UPDATE disk_states SET tier = ? WHERE disk_id = ? AND raw_state = ? AND tier <> ?');
+			const pairs = db
+				.prepare(
+					"SELECT DISTINCT s.disk_id, d.model, s.raw_state FROM disk_states s JOIN disks d ON d.id = s.disk_id WHERE s.raw_state <> 'UNMONITORED'",
+				)
+				.all() as { disk_id: number; model: string | null; raw_state: string }[];
+			for (const p of pairs) {
+				const tier = resolveTier(p.raw_state, matchSpec(p.model));
+				update.run(tier, p.disk_id, p.raw_state, tier);
+			}
 		},
 	},
 ];

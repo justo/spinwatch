@@ -279,3 +279,25 @@ describe('migration 7: unsupported tier (#356)', () => {
 		expect(objects(db, 'index')).toContain('idx_attribution_audit_identity');
 	});
 });
+
+describe('migration 12: recompute tiers (#396)', () => {
+	const retier = migrations.find(m => m.id === 12)!;
+
+	test('rows stored under the old sleep default take the tier resolveTier gives now', () => {
+		const db = openMemoryDb();
+		db.prepare('INSERT INTO disks (id, serial, model) VALUES (1, ?, ?)').run('SERIAL123', 'ST16000NM001G-2KK103');
+		const insert = db.prepare('INSERT INTO disk_states (disk_id, raw_state, tier, recorded_at) VALUES (1, ?, ?, ?)');
+		insert.run('IDLE', 'sleep', 1);
+		insert.run('UNKNOWN', 'sleep', 2);
+		insert.run('STANDBY_Z', 'sleep', 3);
+		insert.run('UNMONITORED', 'unreadable', 4);
+		retier.up(db);
+		const tiers = db.prepare('SELECT raw_state, tier FROM disk_states ORDER BY recorded_at').all();
+		expect(tiers).toEqual([
+			{ raw_state: 'IDLE', tier: 'spinning' },
+			{ raw_state: 'UNKNOWN', tier: 'unreadable' },
+			{ raw_state: 'STANDBY_Z', tier: 'sleep' },
+			{ raw_state: 'UNMONITORED', tier: 'unreadable' },
+		]);
+	});
+});
