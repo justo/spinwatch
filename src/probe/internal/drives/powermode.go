@@ -9,18 +9,6 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/hostcmd"
 )
 
-// Unreadable is reported when the drive is present but its power mode could not
-// be determined (#204/#211/#212). Every alternative is a lie: STANDBY renders a
-// dead drive as the best-behaved one on the dashboard, ACTIVE is the same
-// mistake pointing the other way, and dropping it from /drives raises
-// drive_vanished ("check power and cabling") for hardware that is plugged in
-// and answering.
-const Unreadable = "UNREADABLE"
-
-// Unsupported is a drive whose power state is deliberately not read: a SCSI
-// transport, which no command we send can be validated against yet (#355).
-const Unsupported = "UNSUPPORTED"
-
 // ActiveOrIdle is 0xff, the only reading that says the drive is fully awake.
 const ActiveOrIdle = "ACTIVE or IDLE"
 
@@ -199,11 +187,9 @@ func NewPowerModeReader(sgio SGIOFn, wait time.Duration) *PowerModeReader {
 	return &PowerModeReader{sgio: sgio, wait: wait, pending: map[string]bool{}}
 }
 
-// Read reports the drive's power state without waking it. Every failure to get
-// an answer is Unreadable; only an invalid device path is an error.
-//
-// The ioctl cannot be cancelled, so a drive that outlasts the wait is left to
-// finish on its own and is not sent another command until it does.
+// Read reports the drive's power state without waking it; any failure to get an
+// answer is Unreadable. The ioctl cannot be cancelled, so a drive that outlasts
+// the wait is sent nothing more until it returns.
 func (r *PowerModeReader) Read(device string) (PowerReading, error) {
 	if err := hostcmd.ValidateDevice(device); err != nil {
 		return PowerReading{}, err

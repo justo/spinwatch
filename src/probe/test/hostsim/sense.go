@@ -43,11 +43,9 @@ func ParseStatusReturns(body []byte) ([]StatusReturn, error) {
 
 var sgRawField = regexp.MustCompile(`\b(extend|error|count|lba|device|status)=(0x[0-9a-fA-F]+|\d+)`)
 
-// StatusReturnSense builds the sense bytes SG_IO hands back for a reply sg_raw
-// printed. sg_raw decodes the descriptor rather than dumping it, so the capture
-// pins field values and the layout here is SAT's (descriptor 09h, descriptor
-// format, Recovered Error, ASC/ASCQ 00h/1Dh as the capture's header reads).
-// A field the text leaves out is zero.
+// StatusReturnSense builds the sense bytes SG_IO returns for a reply sg_raw printed.
+// sg_raw prints fields, not bytes: the capture pins values, the layout is SAT's
+// descriptor 09h under the capture's header. A field the text omits is zero.
 func StatusReturnSense(sgRaw string) ([]byte, error) {
 	if strings.Contains(sgRaw, "Fixed format") ||
 		(strings.Contains(sgRaw, "Sense key:") && !strings.Contains(sgRaw, "Sense key: Recovered Error")) {

@@ -26,6 +26,18 @@ type smartctlInventoryJSON struct {
 	SerialNumber string `json:"serial_number"`
 }
 
+// Unreadable is reported when the drive is present but its power mode could not
+// be determined (#204/#211/#212). Every alternative is a lie: STANDBY renders a
+// dead drive as the best-behaved one on the dashboard, ACTIVE is the same
+// mistake pointing the other way, and dropping it from /drives raises
+// drive_vanished ("check power and cabling") for hardware that is plugged in
+// and answering.
+const Unreadable = "UNREADABLE"
+
+// Unsupported is a drive whose power state is deliberately not read: a SCSI
+// transport, which no command we send can be validated against yet (#355).
+const Unsupported = "UNSUPPORTED"
+
 func parseDiskInfo(device string, out []byte) DiskInfo {
 	var result smartctlInventoryJSON
 	json.Unmarshal(out, &result) //nolint:errcheck

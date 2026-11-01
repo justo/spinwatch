@@ -139,10 +139,9 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, driveList)
 }
 
-// readDrive sends an ATA drive one command per tick, CHECK POWER MODE, and
-// takes its identity from the cache (#407). A scsi drive is UNSUPPORTED without
-// a command being sent (#355, #356). platformSerial is disk.query's serial for
-// the device, which tells the cache a different drive now sits behind it.
+// readDrive sends an ATA drive one command per tick, CHECK POWER MODE, with
+// identity from the cache (#407); platformSerial tells the cache of a swap. A
+// scsi drive is UNSUPPORTED without a command being sent (#355, #356).
 func (s *Server) readDrive(device, platformSerial string) (*Drive, bool) {
 	transport := s.transportFn(device)
 	if transport == drives.TransportSCSI {

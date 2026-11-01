@@ -17,11 +17,13 @@ it never produces a bug report. Every row is marked in the code with
 
 ## The shape of the problem
 
-The probe's entire contract with the host is ten surfaces:
+The probe's entire contract with the host is eleven surfaces (the eleventh,
+CHECK POWER MODE, added by #407):
 
 | Surface | Read by | Capture |
 |---|---|---|
-| `smartctl --json --info` | `internal/drives/smartctl.go` | owed |
+| `smartctl --json --info` (identity only since #407) | `internal/drives/smartctl.go` | owed |
+| SG_IO CHECK POWER MODE, ATA Status Return sense (#407) | `internal/drives/powermode.go` | **have them** for 0xff, 0x81–0x83, 0x00; 0x01, 0x80, 0x40/0x41 and fixed-format sense owed |
 | `zpool status -LP -t` | `internal/zfs/poolstatus.go` | **have one** (#271), row closed |
 | `blkid -o export` | retired in #241 — `disk.query` (#231) | was captured (#271) |
 | `/proc/1/mountinfo` (was `zfs mount -j`, #234) | `internal/drives/datasets.go`, `internal/mounttable/` | **have one** (25.10.7 and 27.0.0-RC.1, #234) |
@@ -220,6 +222,22 @@ behind a SAS HBA's firmware SATL (mpt3sas) is unseen: if it shows neither, it
 reads `UNSUPPORTED` and its power state is never read again. Loud, not silent —
 the drive says so on the dashboard — but it is every drive on such an array.
 
+### 13. CHECK POWER MODE bytes and sense shapes not yet seen — #407
+
+The probe decodes the CHECK POWER MODE count byte itself (`drives.PowerModeName`),
+using smartctl 7.5's names for the ACS table. Live captures from an HGST and a
+Seagate cover 0xff, 0x81, 0x82, 0x83 and 0x00. Four rows come from the table
+alone: 0x01 STANDBY_Y, 0x80 IDLE, and the obsolete NV-cache pair 0x40/0x41. A
+wrong name there is stored as a drive's history and tiered by hdddb under that
+name. A byte outside the table reads `UNKNOWN 0x<hex>` and is never tiered.
+
+The sense data was captured only in **descriptor** format. `parseStatusReturn`
+also reads **fixed**-format registers the way smartctl does (SAT-3 12.2.2.7).
+That matters because recent libata (Linux 6.11) honours the D_SENSE bit for
+CK_COND replies, so a SATL that answers in fixed format is plausible. If the offsets are wrong, the
+state is wrong, silently. A fixed-format shape that does not match reads
+`UNREADABLE`, which is loud.
+
 ## What this does not cover
 
 - **#247**: CI builds the images and never boots one, so nothing here is even
@@ -306,6 +324,15 @@ fixture. `parseVdevs` does emit the cache device, and core dropped it, because
 are. *Superseded since #231:* `disk.query` names cache and spare members with
 their pool (`testdata/midclt/disk-query-pools.json`), so an HDD spare or cache
 device is now a member; an SSD cache is still dropped by the rotational filter.
+
+**2026-11-01 — the power state no longer comes from smartctl (#407).** A live
+NAS showed the probe's own per-tick `smartctl --info` keeping an HGST pool awake:
+its IDENTIFY DEVICE restarts that model's idle timer. The probe now sends one
+SG_IO CHECK POWER MODE per drive per tick and decodes it itself, and smartctl
+reads identity only, from a cache. The same captures settle part of row 1: 0xff
+is real on both vendors, and smartctl names it `ACTIVE or IDLE`. So
+`spinningStates`' `ACTIVEORIDLE` was right, and that is the spelling the probe
+now emits. They also add row 13.
 
 ## How a row closes
 

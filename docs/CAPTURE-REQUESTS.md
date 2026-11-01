@@ -69,8 +69,10 @@ done
 
 Wanted: **at least one drive spinning and one in standby**, in the same run. The
 standby one is the load-bearing case — it tells us whether `power_mode.name` is
-reported at all, whether identity survives the early exit (`Inventory` runs every
-poll and #60 compares serials), and what the exact state spelling is.
+reported at all, whether identity survives the early exit (identity is read once
+at first sight, perhaps asleep, and #60 compares serials), and what the exact state
+spelling is. Since #407 the poll's power state comes from CHECK POWER MODE (§15),
+not from this command.
 
 A third case worth having if it is ever easy: the output for a device that is
 **not there** (`smartctl --json --nocheck=standby --device=sat --info /dev/sdz`).
@@ -368,6 +370,38 @@ SATA drive behind the array's SAS HBA (mpt3sas) must print vendor `ATA` or
 `pg89`. One that prints neither reads `UNSUPPORTED` and loses power-state
 monitoring. Closes the marker on #355; send the full listing, since a SAS drive
 on the same HBA is the counter-example the rule needs.
+
+## 15. CHECK POWER MODE bytes not yet seen — #407
+
+| | |
+|---|---|
+| Source | **The array** — QEMU answers 0xff whatever happens |
+| Wakes drives | **Forcing a state does**: `--transitionPower` moves the drive, and `standby_y` spins it down. The read itself (`sg_raw` CHECK POWER MODE) wakes nothing |
+| Run as | root |
+
+```sh
+# Force the state, then read the byte straight away: forced states did not hold long.
+openSeaChest_PowerControl -d /dev/sgN --transitionPower standby_y
+sg_raw /dev/sdX 85 06 20 00 00 00 00 00 00 00 00 00 00 00 e5 00
+```
+
+Settles the `UNVALIDATED(#407)` rows of `drives.powerModeNames`
+(`internal/drives/powermode.go`). Send sg_raw's whole output each time, and
+smartctl's `power_mode` read at the same moment if the drive holds the state:
+
+- **0x01 STANDBY_Y** needs an EPC drive whose `--showEPCSettings` table has a
+  Standby Y row. The IronWolf Pro 18TB does not: it lists Idle A/B/C and Standby Z only.
+- **0x80 IDLE** needs a non-EPC model that reports plain idle separately. The
+  HGST Deskstar NAS 4TB does not: after IDLE IMMEDIATE (`e1` in place of `e5`)
+  it still answered 0xff, four times at 0.25s intervals.
+- **0x40 / 0x41** (NV-cache power mode, obsolete since ACS-3) need a drive old
+  enough to have it. They are the least likely to ever appear.
+- **Fixed-format sense**: any drive or HBA where sg_raw prints `Fixed format`
+  rather than `Descriptor format` for this command. That shape is read the way
+  smartctl reads it, and has never been seen.
+
+The captured bytes and their provenance are in
+`src/probe/test/hostsim/testdata/sgraw/`. #407 stays open until these land.
 
 ## What happens to a sample
 

@@ -23,8 +23,9 @@ paths:
       summary: List all monitored drives
       description: |
         Returns every drive in the watch list with its current power state and
-        identity. Drives are queried concurrently; any drive whose state or
-        inventory cannot be read is silently omitted.
+        identity. Drives are queried concurrently. An ATA drive is sent one
+        command per request, CHECK POWER MODE; its identity comes from a cache
+        (#407). A drive is omitted only when its device path is invalid.
       parameters:
         - name: epc_max_age
           in: query
@@ -862,10 +863,14 @@ components:
         model:
           type: string
           description: >-
-            Drive model from smartctl. A `scsi` drive, which smartctl is never
-            run against, takes middleware's `disk.query` model instead (udev's
-            spelling, underscores for spaces). Empty when unknown — including a
-            sleeping ATA drive, whose identity is not mixed between sources.
+            Drive model from smartctl, read once at first sight and then only
+            when `disk.query` reports a different serial for the device, or
+            daily while the drive reads `ACTIVE or IDLE` (#407). A `scsi` drive,
+            which smartctl is never run against, takes middleware's
+            `disk.query` model instead (udev's spelling, underscores for
+            spaces). Empty when unknown — including an ATA drive first seen
+            asleep, until it is seen spinning; identity is never mixed between
+            sources.
           example: WDC WD40EFRX-68N32N0
         serial:
           type: string
@@ -890,13 +895,40 @@ components:
         state:
           type: string
           description: >-
-            Current power state. For an `ata` drive, what smartctl reports
-            (`ACTIVE`, `IDLE`, `IDLE_A`..`IDLE_C`, `STANDBY`, `STANDBY_Y`,
-            `SLEEP`), or `UNREADABLE` when it could not be determined — a failed
-            CHECK POWER MODE is `UNREADABLE`, never `SLEEP`. `UNSUPPORTED` for a
-            `scsi` drive: its power state is not read at all until #355 can be
-            validated, so no claim is made about it either way.
-          example: ACTIVE
+            Current power state. For an `ata` drive, the CHECK POWER MODE count
+            byte (sent as SG_IO ATA PASS-THROUGH(16)) decoded by the ACS table
+            with smartctl 7.5's names: `ACTIVE or IDLE` (0xff), `IDLE` (0x80),
+            `IDLE_A`..`IDLE_C` (0x81–0x83), `STANDBY` (0x00), `STANDBY_Y`
+            (0x01), `ACTIVE_NV_DOWN` / `ACTIVE_NV_UP` (0x40/0x41). Any other
+            byte is `UNKNOWN 0x<hex>` and names no power level. `UNREADABLE`
+            when the command failed, timed out or returned no registers.
+            `UNSUPPORTED` for a `scsi` drive: its power state is not read at all
+            until #355 can be validated, so no claim is made about it either
+            way.
+          example: ACTIVE or IDLE
+        ata_status:
+          type: object
+          description: >-
+            The raw ATA registers of the CHECK POWER MODE reply behind `state`
+            (#407). `count` is the power-mode byte; the rest is served
+            uninterpreted, since its meaning varies by model (a Seagate's `lba`
+            moves with its idle state). Omitted when the drive gave no reply.
+          required: [error, count, lba, device, status]
+          properties:
+            error:
+              type: integer
+            count:
+              type: integer
+              example: 129
+            lba:
+              type: integer
+              example: 130
+            device:
+              type: integer
+              example: 64
+            status:
+              type: integer
+              example: 80
         hdd_standby:
           type: string
           description: >-

@@ -66,9 +66,8 @@ func journalctlCmd(ctx context.Context, since, until time.Time) *exec.Cmd {
 }
 
 // SmartctlInfo returns smartctl's raw JSON identity output for one device, plus
-// its exit code. --nocheck=standby never spins up a sleeping drive, but on an
-// awake one --info sends IDENTIFY DEVICE, which restarts some drives' idle
-// timers, so drives.IdentityCache calls it rarely and never per tick (#407).
+// its exit code. On an awake drive --info sends IDENTIFY DEVICE, which restarts
+// some drives' idle timers, so it is never run per tick (#407).
 //
 // A non-zero exitCode is not a failure: smartctl encodes drive state in its
 // exit status (bit 1 = standby), so callers interpret it themselves — see

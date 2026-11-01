@@ -35,16 +35,21 @@ import (
 
 const defaultSocket = "/run/spinwatch/probe.sock"
 
-// knownStates are the only values smartctl emits for power mode.
+// knownStates are what /drives reports: the CHECK POWER MODE table's names
+// (#407), plus the two the probe itself assigns. An UNKNOWN byte fails here on
+// purpose, since a live drive sending one is worth hearing about.
 var knownStates = map[string]bool{
-	"ACTIVE":  true,
-	"IDLE":    true,
-	"IDLE_A":  true,
-	"IDLE_B":  true,
-	"IDLE_C":  true,
-	"STANDBY": true,
-	"SLEEP":   true,
-	"UNKNOWN": true,
+	"ACTIVE or IDLE": true,
+	"IDLE":           true,
+	"IDLE_A":         true,
+	"IDLE_B":         true,
+	"IDLE_C":         true,
+	"STANDBY":        true,
+	"STANDBY_Y":      true,
+	"ACTIVE_NV_DOWN": true,
+	"ACTIVE_NV_UP":   true,
+	"UNREADABLE":     true,
+	"UNSUPPORTED":    true,
 }
 
 func socketPath() string {
@@ -233,7 +238,7 @@ func TestLive_Drives_State_ValidEnum(t *testing.T) {
 	decodeJSON(t, resp, &drives)
 	for _, d := range drives {
 		if !knownStates[d.State] {
-			t.Errorf("drive %s: state %q is not a known smartctl power mode", d.Device, d.State)
+			t.Errorf("drive %s: state %q is not a power state the probe reports", d.Device, d.State)
 		}
 	}
 }
