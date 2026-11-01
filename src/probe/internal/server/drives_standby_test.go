@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/justo/spinwatch/src/probe/internal/drives"
 )
 
 // The value is passed through verbatim; "30" is the shape disk.query returns
@@ -61,7 +63,10 @@ func TestHandleDrives_ExcludedPoolsAreNotQueried(t *testing.T) {
 	}
 	opts.Rotational = func(string) bool { return true }
 	var queried sync.Map
-	opts.State = func(device string) (string, error) { queried.Store(device, true); return "ACTIVE", nil }
+	opts.State = func(device string) (drives.PowerReading, error) {
+		queried.Store(device, true)
+		return drives.PowerReading{State: "ACTIVE"}, nil
+	}
 
 	w := doGet(t, buildServer(opts).Handler(), "/drives?exclude_pools=pool2,boot-pool")
 	var list []Drive

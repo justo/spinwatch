@@ -36,7 +36,7 @@ func epcOpts(t *testing.T, state string, read drives.EPCTimersFn) Config {
 	t.Helper()
 	opts := defaultOpts()
 	opts.Pools = func() map[string]string { return map[string]string{"/dev/sda": "mypool"} }
-	opts.State = func(string) (string, error) { return state, nil }
+	opts.State = func(string) (drives.PowerReading, error) { return drives.PowerReading{State: state}, nil }
 	opts.EPCTimers = read
 	return opts
 }

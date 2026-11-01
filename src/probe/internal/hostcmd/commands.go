@@ -65,14 +65,15 @@ func journalctlCmd(ctx context.Context, since, until time.Time) *exec.Cmd {
 	)
 }
 
-// SmartctlInfo returns smartctl's raw JSON identity/power-state output for one
-// device, plus its exit code. --nocheck=standby answers from cached registers
-// and never spins up a sleeping drive.
+// SmartctlInfo returns smartctl's raw JSON identity output for one device, plus
+// its exit code. --nocheck=standby never spins up a sleeping drive, but on an
+// awake one --info sends IDENTIFY DEVICE, which restarts some drives' idle
+// timers, so drives.IdentityCache calls it rarely and never per tick (#407).
 //
 // A non-zero exitCode is not a failure: smartctl encodes drive state in its
 // exit status (bit 1 = standby), so callers interpret it themselves — see
-// drives.State and drives.Inventory. A non-nil err means the binary could not
-// be run at all, and exitCode is then 0.
+// drives.Inventory. A non-nil err means the binary could not be run at all,
+// and exitCode is then 0.
 func SmartctlInfo(device string) (out []byte, exitCode int, err error) {
 	if err := ValidateDevice(device); err != nil {
 		return nil, 0, err

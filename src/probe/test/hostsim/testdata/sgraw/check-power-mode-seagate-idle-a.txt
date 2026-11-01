@@ -1,0 +1,7 @@
+SCSI Status: Check Condition
+
+Sense Information:
+Descriptor format, current; Sense key: Recovered Error
+Additional sense: ATA pass through information available
+  Descriptor type: ATA Status Return: extend=0 error=0x0
+        count=0x81 lba=0x000082 device=0x40 status=0x50

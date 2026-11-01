@@ -31,7 +31,7 @@ func defaultOpts() Config {
 		Buffer:     events.NewBuffer(100),
 		WatchPaths: func() []string { return nil },
 		MountTable: func() map[string]string { return nil },
-		State:      func(string) (string, error) { return "ACTIVE", nil },
+		State:      func(string) (drives.PowerReading, error) { return drives.PowerReading{State: "ACTIVE"}, nil },
 		Inventory: func(device string) (drives.DiskInfo, error) {
 			return drives.DiskInfo{Device: device, Model: "TestModel", Serial: "SN001"}, nil
 		},
@@ -260,8 +260,8 @@ func TestHandleDrives_NoPools_ReturnsEmpty(t *testing.T) {
 func TestHandleDrives_StateFnError_DeviceSkipped(t *testing.T) {
 	opts := defaultOpts()
 	opts.Pools = poolsOf("/dev/sda")
-	opts.State = func(string) (string, error) {
-		return "", io.ErrUnexpectedEOF
+	opts.State = func(string) (drives.PowerReading, error) {
+		return drives.PowerReading{}, io.ErrUnexpectedEOF
 	}
 	h := buildServer(opts).Handler()
 
@@ -273,7 +273,9 @@ func TestHandleDrives_StateFnError_DeviceSkipped(t *testing.T) {
 	}
 }
 
-func TestHandleDrives_InventoryFnError_DeviceSkipped(t *testing.T) {
+// A drive whose power state was read stays listed when its identity read fails:
+// dropping it would raise drive_vanished for hardware that is answering.
+func TestHandleDrives_InventoryFnError_KeepsDriveWithoutIdentity(t *testing.T) {
 	opts := defaultOpts()
 	opts.Pools = poolsOf("/dev/sda")
 	opts.Inventory = func(string) (drives.DiskInfo, error) {
@@ -284,8 +286,8 @@ func TestHandleDrives_InventoryFnError_DeviceSkipped(t *testing.T) {
 	w := doGet(t, h, "/drives")
 	var driveList []Drive
 	mustDecodeJSON(t, w, &driveList)
-	if len(driveList) != 0 {
-		t.Errorf("inventoryFn error: device should be skipped, got %v", driveList)
+	if len(driveList) != 1 || driveList[0].State != "ACTIVE" || driveList[0].Serial != "" {
+		t.Errorf("inventoryFn error: got %+v, want the drive with its state and no identity", driveList)
 	}
 }
 
@@ -293,11 +295,11 @@ func TestHandleDrives_PartialFailure_OtherDevicesIncluded(t *testing.T) {
 	// Two devices: one stateFn fails, one succeeds.
 	opts := defaultOpts()
 	opts.Pools = poolsOf("/dev/sda", "/dev/sdb")
-	opts.State = func(device string) (string, error) {
+	opts.State = func(device string) (drives.PowerReading, error) {
 		if device == "/dev/sda" {
-			return "", io.ErrUnexpectedEOF
+			return drives.PowerReading{}, io.ErrUnexpectedEOF
 		}
-		return "ACTIVE", nil
+		return drives.PowerReading{State: "ACTIVE"}, nil
 	}
 	h := buildServer(opts).Handler()
 
@@ -334,7 +336,7 @@ func TestHandleDrives_MultipleDevices_AllReturned(t *testing.T) {
 func TestHandleDrives_DriveFieldsPopulated(t *testing.T) {
 	opts := defaultOpts()
 	opts.Pools = func() map[string]string { return map[string]string{"/dev/sda": "mypool"} }
-	opts.State = func(string) (string, error) { return "STANDBY", nil }
+	opts.State = func(string) (drives.PowerReading, error) { return drives.PowerReading{State: "STANDBY"}, nil }
 	opts.Inventory = func(device string) (drives.DiskInfo, error) {
 		return drives.DiskInfo{Device: device, Model: "My Model", Serial: "SERIAL123"}, nil
 	}

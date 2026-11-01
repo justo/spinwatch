@@ -63,6 +63,38 @@ func TestNoExecOutsideHostcmd(t *testing.T) {
 	}
 }
 
+// SG_IO sends the drive a command with no binary in between, so it bypasses the
+// os/exec check above. It is allowed in exactly one file, which sends exactly one
+// command (#407); anything else that issues an ioctl must be added here on purpose.
+func TestDriveIoctlOnlyInSGIO(t *testing.T) {
+	root := moduleRoot(t)
+	allowed := filepath.Join("internal", "drives", "sgio_linux.go")
+	var violations []string
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		body, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, path)
+		if rel != allowed && (strings.Contains(string(body), "SYS_IOCTL") || strings.Contains(string(body), "unix.Ioctl")) {
+			violations = append(violations, rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walking module: %v", err)
+	}
+	if len(violations) > 0 {
+		t.Errorf("drive ioctls belong in %s only:\n  %s", allowed, strings.Join(violations, "\n  "))
+	}
+	if body, err := os.ReadFile(filepath.Join(root, allowed)); err != nil || !strings.Contains(string(body), "SYS_IOCTL") {
+		t.Errorf("%s no longer issues the ioctl; move this exception with it (err %v)", allowed, err)
+	}
+}
+
 // moduleRoot walks up from the test's working directory to the directory
 // containing go.mod.
 func moduleRoot(t *testing.T) string {

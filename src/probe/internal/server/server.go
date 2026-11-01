@@ -61,6 +61,8 @@ type Config struct {
 	// SMB samples Samba sessions at wake time; nil disables /smb/sessions.
 	SMB func() ([]smb.Session, error)
 
+	// State reads one drive's power mode each tick; Inventory its identity,
+	// through the server's IdentityCache, never per tick (#407).
 	State     drives.StateFn
 	Inventory drives.InventoryFn
 	Standby   drives.StandbyFn
@@ -118,6 +120,7 @@ type Server struct {
 	smbFn         func() ([]smb.Session, error)
 	stateFn       drives.StateFn
 	inventoryFn   drives.InventoryFn
+	identity      *drives.IdentityCache
 	standbyFn     drives.StandbyFn
 	epcTimersFn   drives.EPCTimersFn
 	epcCache      *drives.EPCCache
@@ -167,6 +170,7 @@ func New(cfg Config) *Server {
 		smbFn:         cfg.SMB,
 		stateFn:       cfg.State,
 		inventoryFn:   cfg.Inventory,
+		identity:      drives.NewIdentityCache(),
 		standbyFn:     cfg.Standby,
 		epcTimersFn:   epcTimers,
 		epcCache:      drives.NewEPCCache(cfg.Log),

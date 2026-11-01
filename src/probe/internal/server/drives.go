@@ -1,6 +1,9 @@
 package server
 
 import (
+	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -20,6 +23,9 @@ type Drive struct {
 	Model  string `json:"model"`
 	Serial string `json:"serial"`
 	State  string `json:"state"`
+	// ATAStatus is the raw CHECK POWER MODE reply behind State, absent when the
+	// drive did not answer one (#407).
+	ATAStatus *drives.ATAStatus `json:"ata_status,omitempty"`
 	// Transport gates the state: a scsi drive is UNSUPPORTED and sent nothing (#356).
 	Transport drives.Transport `json:"transport"`
 	// TrueNAS' configured HDD Standby, verbatim from disk.query (#291).
@@ -102,7 +108,8 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 		pending.Add(1)
 		go func() {
 			defer pending.Done()
-			drive, ok := s.readDrive(device)
+			known, haveKnown := platformIdentity(device, identity)
+			drive, ok := s.readDrive(device, known.Serial)
 			if !ok {
 				return
 			}
@@ -110,7 +117,9 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 			drive.HDDStandby = standby[device]
 			drive.AdvPowerMgmt = advPower[device]
 			if drive.Transport == drives.TransportSCSI {
-				fallBackToPlatformIdentity(drive, identity)
+				if haveKnown {
+					fallBackToPlatformIdentity(drive, known)
+				}
 			} else {
 				if timers, ok := s.epcCache.TimersFor(device, drive.Serial, drive.State, maxAge, s.epcTimersFn); ok {
 					drive.EPC = &timers
@@ -130,37 +139,50 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, driveList)
 }
 
-// readDrive asks smartctl only for a drive whose transport it can speak to: a
-// scsi drive is UNSUPPORTED without a command being sent (#355, #356).
-func (s *Server) readDrive(device string) (*Drive, bool) {
+// readDrive sends an ATA drive one command per tick, CHECK POWER MODE, and
+// takes its identity from the cache (#407). A scsi drive is UNSUPPORTED without
+// a command being sent (#355, #356). platformSerial is disk.query's serial for
+// the device, which tells the cache a different drive now sits behind it.
+func (s *Server) readDrive(device, platformSerial string) (*Drive, bool) {
 	transport := s.transportFn(device)
 	if transport == drives.TransportSCSI {
 		return &Drive{Device: device, State: drives.Unsupported, Transport: transport}, true
 	}
-	state, err := s.stateFn(device)
+	reading, err := s.stateFn(device)
 	if err != nil {
 		s.log.Warn("state query failed", "device", device, "err", err)
 		return nil, false
 	}
-	info, err := s.inventoryFn(device)
-	if err != nil {
-		s.log.Warn("inventory query failed", "device", device, "err", err)
-		return nil, false
+	if reading.Err != nil {
+		level := slog.LevelDebug
+		if errors.Is(reading.Err, drives.ErrPassThroughDenied) {
+			level = slog.LevelWarn
+		}
+		s.log.Log(context.Background(), level, "power mode unreadable", "device", device, "err", reading.Err)
 	}
-	return &Drive{Device: device, Model: info.Model, Serial: info.Serial, State: state, Transport: transport}, true
+	info := s.identity.Identity(device, reading.State, platformSerial, s.inventoryFn)
+	return &Drive{
+		Device:    device,
+		Model:     info.Model,
+		Serial:    info.Serial,
+		State:     reading.State,
+		ATAStatus: reading.Registers,
+		Transport: transport,
+	}, true
+}
+
+func platformIdentity(device string, identity map[string]platform.DiskIdentity) (platform.DiskIdentity, bool) {
+	known, found := identity[device]
+	if !found {
+		known, found = identity["/dev/"+drives.KernelName(device)]
+	}
+	return known, found
 }
 
 // fallBackToPlatformIdentity names a scsi drive, which smartctl is never asked about.
 // ATA drives keep smartctl's identity alone: disk.query formats model differently
 // (udev underscores), so mixing sources would flip it between awake and asleep polls.
-func fallBackToPlatformIdentity(drive *Drive, identity map[string]platform.DiskIdentity) {
-	known, found := identity[drive.Device]
-	if !found {
-		known, found = identity["/dev/"+drives.KernelName(drive.Device)]
-	}
-	if !found {
-		return
-	}
+func fallBackToPlatformIdentity(drive *Drive, known platform.DiskIdentity) {
 	if drive.Model == "" {
 		drive.Model = known.Model
 	}

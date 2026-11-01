@@ -10,7 +10,7 @@ import (
 )
 
 func transportOpts(transports map[string]drives.Transport) (Config, *atomic.Int32) {
-	var smartctlCalls atomic.Int32
+	var driveCommands atomic.Int32
 	opts := defaultOpts()
 	devices := make([]string, 0, len(transports))
 	for device := range transports {
@@ -18,12 +18,15 @@ func transportOpts(transports map[string]drives.Transport) (Config, *atomic.Int3
 	}
 	opts.Pools = poolsOf(devices...)
 	opts.Transport = func(device string) drives.Transport { return transports[device] }
-	opts.State = func(string) (string, error) { smartctlCalls.Add(1); return "ACTIVE", nil }
+	opts.State = func(string) (drives.PowerReading, error) {
+		driveCommands.Add(1)
+		return drives.PowerReading{State: "ACTIVE"}, nil
+	}
 	opts.Inventory = func(device string) (drives.DiskInfo, error) {
-		smartctlCalls.Add(1)
+		driveCommands.Add(1)
 		return drives.DiskInfo{Device: device, Model: "TestModel", Serial: "SN001"}, nil
 	}
-	return opts, &smartctlCalls
+	return opts, &driveCommands
 }
 
 func drivesByDevice(t *testing.T, opts Config) map[string]Drive {
@@ -48,7 +51,7 @@ func TestHandleDrives_SCSIIsUnsupportedAndNeverQueried(t *testing.T) {
 		t.Errorf("drive = %+v, want UNSUPPORTED / scsi", got)
 	}
 	if n := calls.Load(); n != 0 {
-		t.Errorf("smartctl ran %d times for a scsi drive, want 0", n)
+		t.Errorf("%d commands sent to a scsi drive, want 0", n)
 	}
 }
 
@@ -70,7 +73,7 @@ func TestHandleDrives_NonSCSITransportsAreRead(t *testing.T) {
 		}
 	}
 	if n := calls.Load(); n != 6 {
-		t.Errorf("smartctl ran %d times, want 6 (state + inventory per drive)", n)
+		t.Errorf("%d drive commands, want 6 (power mode + first-sight identity per drive)", n)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -65,7 +66,7 @@ func serveProbeWith(t *testing.T, report preflight.Report, configure func(*serve
 			return journal.Query(os.Getpid(), from, to)
 		},
 		SMB:        smb.Query,
-		State:      drives.State,
+		State:      replayPowerMode(t, "hgst", "running", nil),
 		Inventory:  drives.Inventory,
 		Standby:    drives.Standby,
 		Pools:      func() map[string]string { return map[string]string{"/dev/sda": "tank"} },
@@ -113,6 +114,39 @@ func serveProbeWith(t *testing.T, report preflight.Report, configure func(*serve
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("probe socket never came up")
+	return nil
+}
+
+// replayPowerMode answers every CHECK POWER MODE with one captured reply from
+// testdata/sgraw. The register values are the capture's; sg_raw printed fields,
+// not bytes, so the sense bytes around them are built to SAT's layout.
+func replayPowerMode(t *testing.T, drive, how string, sent *atomic.Int32) drives.StateFn {
+	t.Helper()
+	body, err := os.ReadFile(filepath.Join("testdata", "sgraw", "status-return-fields.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	replies, err := hostsim.ParseStatusReturns(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, reply := range replies {
+		if reply.Drive != drive || reply.How != how {
+			continue
+		}
+		sense, err := hostsim.StatusReturnSense(reply.Fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader := drives.NewPowerModeReader(func(string, []byte) (drives.SGIOResult, error) {
+			if sent != nil {
+				sent.Add(1)
+			}
+			return drives.SGIOResult{Status: 0x02, DriverStatus: 0x08, Sense: sense}, nil
+		}, time.Second)
+		return reader.Read
+	}
+	t.Fatalf("no captured reply for %s %q", drive, how)
 	return nil
 }
 
@@ -171,8 +205,8 @@ func TestServer_OverSocket_HealthyHostServesNormally(t *testing.T) {
 	if len(drivesResp) != 1 {
 		t.Fatalf("got %d drives, want 1", len(drivesResp))
 	}
-	if drivesResp[0].State != "ACTIVE" || drivesResp[0].Model != "FAKE-MODEL" {
-		t.Errorf("drive = %+v, want the fake smartctl's answer", drivesResp[0])
+	if drivesResp[0].State != "ACTIVE or IDLE" || drivesResp[0].Model != "FAKE-MODEL" {
+		t.Errorf("drive = %+v, want the captured power mode and the fake smartctl's identity", drivesResp[0])
 	}
 	if drivesResp[0].Pool != "tank" {
 		t.Errorf("pool = %q, want tank", drivesResp[0].Pool)
@@ -521,8 +555,8 @@ func TestServer_OverSocket_SCSIDriveIsNeverQueried(t *testing.T) {
 	if scsi.State != "UNSUPPORTED" || scsi.Transport != "scsi" || scsi.Serial != "VDEV0001" {
 		t.Errorf("sda = %+v, want UNSUPPORTED / scsi / disk.query serial", scsi)
 	}
-	if ata.State != "ACTIVE" || ata.Transport != "ata" || ata.Serial != "SN-FAKE" {
-		t.Errorf("sdo = %+v, want the fake smartctl's answer on an ata transport", ata)
+	if ata.State != "ACTIVE or IDLE" || ata.Transport != "ata" || ata.Serial != "SN-FAKE" {
+		t.Errorf("sdo = %+v, want the captured power mode and smartctl's identity on an ata transport", ata)
 	}
 
 	resp, err := client.Post("http://probe/sleep?device=/dev/sda", "", nil)
@@ -545,5 +579,47 @@ func TestServer_OverSocket_SCSIDriveIsNeverQueried(t *testing.T) {
 	}
 	if !sawATA {
 		t.Errorf("smartctl never ran against the ata drive; argv = %v", host.Argv(t))
+	}
+}
+
+// #407 end to end: over many ticks an ATA drive gets one CHECK POWER MODE each,
+// and smartctl --info (IDENTIFY DEVICE) only at first sight.
+func TestServer_OverSocket_OneDriveCommandPerTick(t *testing.T) {
+	for _, tc := range []struct{ drive, how, want string }{
+		{"hgst", "running", "ACTIVE or IDLE"},
+		{"seagate", "idle", "IDLE_A"},
+		{"hgst", "hdparm -y", "STANDBY"},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			host := hostsim.Install(t, hostsim.Options{Versions: hostsim.Default()})
+			var sent atomic.Int32
+			client := serveProbeWith(t, preflight.Run(deps()), func(cfg *server.Config) {
+				cfg.State = replayPowerMode(t, tc.drive, tc.how, &sent)
+			})
+			const ticks = 5
+			for range ticks {
+				var drivesResp []struct {
+					State string `json:"state"`
+				}
+				if code := getJSON(t, client, "/drives", &drivesResp); code != http.StatusOK {
+					t.Fatalf("/drives = %d", code)
+				}
+				if len(drivesResp) != 1 || drivesResp[0].State != tc.want {
+					t.Fatalf("drives = %+v, want %s", drivesResp, tc.want)
+				}
+			}
+			if got := sent.Load(); got != ticks {
+				t.Errorf("CHECK POWER MODE sent %d times, want %d", got, ticks)
+			}
+			identify := 0
+			for _, line := range host.Argv(t) {
+				if strings.HasPrefix(line, "smartctl ") && strings.Contains(line, "--info") {
+					identify++
+				}
+			}
+			if identify != 1 {
+				t.Errorf("smartctl --info ran %d times over %d ticks, want 1", identify, ticks)
+			}
+		})
 	}
 }

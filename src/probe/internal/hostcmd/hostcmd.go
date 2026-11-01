@@ -2,7 +2,9 @@
 // binaries; boundary_test.go fails the build if any other imports os/exec, so
 // the privileged probe's whole command surface is auditable from one place —
 // commands.go lists every command, version.go every version probe, and each
-// runs a fixed argv template pinned by TestArgvContract.
+// runs a fixed argv template pinned by TestArgvContract. The two exceptions,
+// fanotify and the SG_IO CHECK POWER MODE in drives/sgio_linux.go, are syscalls
+// rather than binaries; boundary_test.go pins the second to its one file.
 //
 // Why each binary comes from the host or the image, and how the two deployment
 // faults are classified, is in the `internal/hostcmd` row of

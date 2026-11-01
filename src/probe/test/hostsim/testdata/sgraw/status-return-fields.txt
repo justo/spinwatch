@@ -1,0 +1,10 @@
+# One CHECK POWER MODE reply per line: drive | how it got there | smartctl at the same moment | sg_raw's ATA Status Return fields
+hgst    | running                                   | 255 ACTIVE or IDLE | count=0xff lba=0x000000 device=0x0 status=0x50
+hgst    | IDLE IMMEDIATE (e1), polled every 0.25s   | -                  | count=0xff lba=0x000000 device=0x0 status=0x50
+hgst    | hdparm -y                                 | 0 STANDBY          | count=0x0 lba=0x000000 device=0x0 status=0x50
+seagate | running                                   | 255 ACTIVE or IDLE | count=0xff lba=0x000081 device=0x40 status=0x50
+seagate | idle                                      | 129 IDLE_A         | count=0x81 lba=0x000082 device=0x40 status=0x50
+seagate | --transitionPower idle_b                  | -                  | count=0x82 lba=0x000082 device=0x40 status=0x50
+seagate | --transitionPower idle_c                  | -                  | count=0x83 lba=0x000083 device=0x40 status=0x50
+seagate | 0.25s after the idle_c reading            | -                  | count=0xff lba=0x0000ff device=0x40 status=0x50
+seagate | --transitionPower standby_z               | 0 STANDBY          | count=0x0 lba=0x000000 device=0x40 status=0x50
