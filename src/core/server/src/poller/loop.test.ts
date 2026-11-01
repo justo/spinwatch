@@ -281,6 +281,13 @@ describe('poller drives with no power reading (#204, #356)', () => {
 		expect(rows(db).at(-1)).toEqual({ raw_state: 'UNREADABLE', tier: 'unreadable' });
 	});
 
+	test('STANDBY → UNKNOWN is not a wake, and is tiered unreadable (#396)', async () => {
+		const drive = { device: '/dev/sda', pool: 'tank', model: 'WD', serial: 'S-A', state: 'STANDBY' };
+		const db = await run(drive, ['something smartctl never said']);
+		expect(db.prepare('SELECT id FROM wake_events').all()).toHaveLength(0);
+		expect(rows(db).at(-1)).toEqual({ raw_state: 'UNKNOWN', tier: 'unreadable' });
+	});
+
 	test('an unsupported drive is still registered by serial and stamped present each tick', async () => {
 		const db = await run(sas('UNSUPPORTED'), ['UNSUPPORTED']);
 		const disk = db.prepare('SELECT serial, model, last_seen_at FROM disks').get() as {
@@ -755,6 +762,62 @@ describe('poller dataset attachments', () => {
 		);
 
 		expect(rows(db)[0]!.retired_at).toBeNull();
+	});
+
+	const syncStamp = (db: ReturnType<typeof openMemoryDb>) =>
+		JSON.parse(
+			(db.prepare("SELECT value FROM config WHERE key = 'attachments_sync'").get() as { value: string }).value,
+		);
+
+	test('a sweep stamps what it covered, for the inspection row (#401)', async () => {
+		const db = openMemoryDb();
+		await runOneTick(
+			db,
+			probeWithAttachments(async () => ({ datasets: [], swept: ['pool2/a'] })),
+		);
+
+		expect(syncStamp(db)).toMatchObject({ swept: ['pool2/a'], error: null });
+		expect(syncStamp(db).ok_at).toBeNumber();
+	});
+
+	// The probe serves its cached sweep while every call fails, so the time core
+	// fetched it says nothing about how fresh it is.
+	test('the stamp carries when the probe swept, not when core asked', async () => {
+		const db = openMemoryDb();
+		await runOneTick(
+			db,
+			probeWithAttachments(async () => ({ datasets: [], swept: ['pool2/a'], swept_at: 1_700_000_000 })),
+		);
+
+		expect(syncStamp(db).ok_at).toBe(1_700_000_000);
+	});
+
+	test("the probe's first sweep still running is not stamped as a failure", async () => {
+		const db = openMemoryDb();
+		await runOneTick(
+			db,
+			probeWithAttachments(async () => {
+				throw new ProbeHttpError(
+					'probe /platform/attachments: status 503 — attachments sweep pending',
+					503,
+					'attachments sweep pending',
+				);
+			}),
+		);
+
+		expect(db.prepare("SELECT 1 FROM config WHERE key = 'attachments_sync'").get()).toBeNull();
+	});
+
+	test('a probe that has never swept stamps the failure and no sweep', async () => {
+		const db = openMemoryDb();
+		await runOneTick(
+			db,
+			probeWithAttachments(async () => {
+				throw new ProbeHttpError('probe /platform/attachments: status 503', 503);
+			}),
+		);
+
+		expect(syncStamp(db)).toMatchObject({ ok_at: null, error: 'probe /platform/attachments: status 503' });
 	});
 
 	test('a transport failure leaves them open too', async () => {

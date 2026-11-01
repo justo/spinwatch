@@ -5,6 +5,7 @@ import { createConnectionSlice, type ConnectionSlice } from './connectionSlice';
 import { createTimelineSlice, type TimelineSlice } from './timelineSlice';
 import { api } from '../api';
 import type { Disk } from '../api';
+import { GENERIC_PROFILE } from '../test/profileFixture';
 
 vi.mock('../api', () => ({ api: { getDisks: vi.fn(), getPools: vi.fn() } }));
 
@@ -32,6 +33,7 @@ const minimalDisk = (overrides: Partial<Disk> & { id: number }): Disk => ({
 	last_state_change: null,
 	wake_count_today: 0,
 	wake_count_7d: 0,
+	profile: GENERIC_PROFILE,
 	...overrides,
 });
 

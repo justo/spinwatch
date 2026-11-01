@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { upsertConfig } from './config';
 
 // What TrueNAS says uses each dataset (#235). Rows are time-bounded rather than
 // replaced, so a wake from before a rename still resolves to what was
@@ -27,7 +28,16 @@ export type AttachmentSnapshot = {
 export type AttachmentSweep = {
 	snapshots: AttachmentSnapshot[];
 	swept: string[];
+	// When the probe swept; null from a probe too old to say.
+	sweptAt?: number | null;
 };
+
+// The probe re-sweeps every 10 minutes (its DefaultTTL); an answer older than
+// twice that is a cache served through a failing sweep, not a reading.
+export const ATTACHMENTS_STALE_SECONDS = 2 * 600;
+
+// The probe's 503 body while its first sweep is still running: not a failure.
+export const ATTACHMENTS_PENDING = 'attachments sweep pending';
 
 type Row = {
 	dataset: string;
@@ -54,7 +64,7 @@ function toAttachment(row: Row): DatasetAttachment {
 // The probe is a separate process on its own release cycle, so this validates
 // rather than casts.
 export function readSweep(raw: unknown): AttachmentSweep {
-	if (!raw || typeof raw !== 'object') return { snapshots: [], swept: [] };
+	if (!raw || typeof raw !== 'object') return { snapshots: [], swept: [], sweptAt: null };
 	const payload = raw as Record<string, unknown>;
 	const snapshots = readSnapshots(payload.datasets);
 	// A probe that does not report its coverage can only be taken at its word
@@ -63,7 +73,8 @@ export function readSweep(raw: unknown): AttachmentSweep {
 	const swept = Array.isArray(payload.swept)
 		? payload.swept.filter((d): d is string => typeof d === 'string' && d !== '')
 		: snapshots.map(s => s.dataset);
-	return { snapshots, swept: [...new Set([...swept, ...snapshots.map(s => s.dataset)])] };
+	const sweptAt = typeof payload.swept_at === 'number' && payload.swept_at > 0 ? payload.swept_at : null;
+	return { snapshots, swept: [...new Set([...swept, ...snapshots.map(s => s.dataset)])], sweptAt };
 }
 
 function readSnapshots(raw: unknown): AttachmentSnapshot[] {
@@ -93,10 +104,8 @@ function namesKey(names: string[]): string {
 	return JSON.stringify([...names].sort());
 }
 
-// Only a *complete* sweep may be passed: retiring is driven by absence, so a
-// partial one retires everything it did not reach. `swept` bounds that absence
-// to the datasets actually looked at — a dataset missing from it was not
-// examined (an exported pool, an unmounted dataset) and keeps its rows.
+// Retiring is driven by absence, bounded to `swept`: a dataset missing from it
+// was not answered for (exported, unmounted, or its call failed) and keeps its rows.
 export function reconcileDatasetAttachments(db: Database, sweep: AttachmentSweep, nowUnix: number): void {
 	const seen = new Set<string>();
 	const covered = new Set(sweep.swept);
@@ -133,6 +142,60 @@ export function reconcileDatasetAttachments(db: Database, sweep: AttachmentSweep
 			retire.run(nowUnix, row.id);
 		}
 	})();
+}
+
+// Whether the stored rows were ever confirmed (#401): without it a pool whose
+// attachments could not be read is indistinguishable from one with none.
+export type AttachmentSync = {
+	ok_at: number | null;
+	swept: string[];
+	failed_at: number | null;
+	error: string | null;
+};
+
+const SYNC_KEY = 'attachments_sync';
+
+export function readAttachmentSync(raw: string | undefined): AttachmentSync | null {
+	if (!raw) return null;
+	try {
+		const v = JSON.parse(raw) as Record<string, unknown>;
+		if (!v || typeof v !== 'object') return null;
+		return {
+			ok_at: typeof v.ok_at === 'number' ? v.ok_at : null,
+			swept: Array.isArray(v.swept) ? v.swept.filter((d): d is string => typeof d === 'string') : [],
+			failed_at: typeof v.failed_at === 'number' ? v.failed_at : null,
+			error: typeof v.error === 'string' ? v.error : null,
+		};
+	} catch {
+		return null;
+	}
+}
+
+function currentSync(db: Database): AttachmentSync | null {
+	const row = db.prepare('SELECT value FROM config WHERE key = ?').get(SYNC_KEY) as { value: string } | null;
+	return readAttachmentSync(row?.value);
+}
+
+export function stampAttachmentSweep(db: Database, sweep: { at: number; swept: string[] }): void {
+	const sync: AttachmentSync = { ok_at: sweep.at, swept: [...sweep.swept].sort(), failed_at: null, error: null };
+	upsertConfig(db, { [SYNC_KEY]: JSON.stringify(sync) });
+}
+
+// A structural failure (no such route) also forgets the last good sweep, as
+// retireAllDatasetAttachments forgets the rows; a transient one keeps it.
+export function stampAttachmentFailure(
+	db: Database,
+	failure: { at: number; error: string },
+	structural: boolean,
+): void {
+	const prev = structural ? null : currentSync(db);
+	const sync: AttachmentSync = {
+		ok_at: prev?.ok_at ?? null,
+		swept: prev?.swept ?? [],
+		failed_at: failure.at,
+		error: failure.error,
+	};
+	upsertConfig(db, { [SYNC_KEY]: JSON.stringify(sync) });
 }
 
 // For a probe that cannot report at all: leaving rows open would keep the panel

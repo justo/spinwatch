@@ -103,7 +103,7 @@ type Server struct {
 	poolAccessFn  func() []capture.PoolAccess
 	placementFn   func() []placement.Fact
 	discoveryFn   func() DiscoveryStatus
-	attachmentsFn func() (attachments.Sweep, bool)
+	attachmentsFn func() (attachments.Sweep, error)
 	schedulesFn   func() (platform.TaskRegistry, bool)
 	jobsFn        func(since time.Time) ([]jobs.Job, bool)
 	platformFn    func() platform.Status
@@ -214,7 +214,7 @@ func (s *Server) SetDiscovery(status func() DiscoveryStatus) {
 // Optional; without a collector the route 404s rather than serving an empty
 // list, which core reads as "nothing is configured" and retires stored rows on.
 // A collector that has nothing to serve yet answers 503 for the same reason.
-func (s *Server) SetAttachments(facts func() (attachments.Sweep, bool)) {
+func (s *Server) SetAttachments(facts func() (attachments.Sweep, error)) {
 	s.attachmentsFn = facts
 }
 

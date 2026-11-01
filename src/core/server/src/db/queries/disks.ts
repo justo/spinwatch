@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import type { DiskStateRow } from '../index';
 import { isPresent } from '../../presence';
+import { describeDrive } from '@spinwatch/hdddb';
 
 // queryDiskStates returns a disk's state rows newest-first. When `from` is set,
 // it also returns the single most recent transition *before* the window as a
@@ -66,10 +67,10 @@ export function listActiveDisks(db: Database, presenceCutoff: number | null): un
     JOIN pool_memberships pm ON pm.disk_id=d.id AND pm.left_at IS NULL
     WHERE pm.pool NOT IN (SELECT pool FROM disabled_pools)
   `)
-		.all() as { last_seen_at: number | null }[];
+		.all() as { last_seen_at: number | null; model: string | null }[];
 	// `present` is derived, not stored: a membership stays open after a drive is
 	// pulled (#60), so it cannot answer whether the probe still sees the disk.
-	return rows.map(r => ({ ...r, present: isPresent(r.last_seen_at, presenceCutoff) }));
+	return rows.map(r => ({ ...r, present: isPresent(r.last_seen_at, presenceCutoff), profile: describeDrive(r.model) }));
 }
 
 // A single disk with its current device path and pool (NULL if not active).
@@ -84,8 +85,10 @@ export function getDiskById(db: Database, id: string | number, presenceCutoff: n
     LEFT JOIN pool_memberships pm ON pm.disk_id=d.id AND pm.left_at IS NULL
     WHERE d.id=?
   `)
-		.get(id) as { last_seen_at: number | null } | null;
-	return row ? { ...row, present: isPresent(row.last_seen_at, presenceCutoff) } : null;
+		.get(id) as { last_seen_at: number | null; model: string | null } | null;
+	return row
+		? { ...row, present: isPresent(row.last_seen_at, presenceCutoff), profile: describeDrive(row.model) }
+		: null;
 }
 
 // The device path for a disk's active pool membership, or null if it has none.

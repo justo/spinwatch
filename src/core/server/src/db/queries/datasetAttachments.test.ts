@@ -2,9 +2,12 @@ import { describe, expect, test } from 'bun:test';
 import { openMemoryDb } from '../index';
 import {
 	getDatasetAttachments,
+	readAttachmentSync,
 	readSweep,
 	reconcileDatasetAttachments,
 	retireAllDatasetAttachments,
+	stampAttachmentFailure,
+	stampAttachmentSweep,
 	type AttachmentSnapshot,
 	type AttachmentSweep,
 } from './datasetAttachments';
@@ -120,6 +123,24 @@ describe('reconcileDatasetAttachments', () => {
 		expect(getDatasetAttachments(db, ['pool2/shared'])[0]!.retired_at).toBe(T0 + 600);
 	});
 
+	// A partial sweep (#401): the probe leaves a dataset whose call failed out of
+	// swept and serves the rest. Only what it answered for may retire.
+	test('a partial sweep retires only within what it swept', () => {
+		const db = openMemoryDb();
+		const both: AttachmentSweep = {
+			snapshots: [
+				{ dataset: 'pool2/a', path: '/mnt/pool2/a', attachments: [smb(['A'])] },
+				{ dataset: 'pool2/b', path: '/mnt/pool2/b', attachments: [smb(['B'])] },
+			],
+			swept: ['pool2/a', 'pool2/b'],
+		};
+		reconcileDatasetAttachments(db, both, T0);
+		reconcileDatasetAttachments(db, { snapshots: [], swept: ['pool2/a'] }, T0 + 600);
+
+		expect(getDatasetAttachments(db, ['pool2/a'])[0]!.retired_at).toBe(T0 + 600);
+		expect(getDatasetAttachments(db, ['pool2/b'])[0]!.retired_at).toBeNull();
+	});
+
 	test('retireAll closes every open row and keeps the history', () => {
 		const db = openMemoryDb();
 		reconcileDatasetAttachments(db, snapshot([smb(['Shared'])]), T0);
@@ -143,6 +164,7 @@ describe('readSweep', () => {
 					},
 				],
 				swept: ['pool2/shared', 'pool2/backups'],
+				swept_at: T0,
 			}),
 		).toEqual({
 			snapshots: [
@@ -153,7 +175,13 @@ describe('readSweep', () => {
 				},
 			],
 			swept: ['pool2/shared', 'pool2/backups'],
+			sweptAt: T0,
 		});
+	});
+
+	test('a probe that does not say when it swept reads as unknown, not now', () => {
+		expect(readSweep({ datasets: [], swept: [] }).sweptAt).toBeNull();
+		expect(readSweep({ datasets: [], swept: [], swept_at: 'soon' }).sweptAt).toBeNull();
 	});
 
 	test('drops entries that name nothing', () => {
@@ -164,9 +192,9 @@ describe('readSweep', () => {
 	});
 
 	test('malformed input is ignored, not thrown on', () => {
-		expect(readSweep(undefined)).toEqual({ snapshots: [], swept: [] });
-		expect(readSweep('nope')).toEqual({ snapshots: [], swept: [] });
-		expect(readSweep({ datasets: 'no', swept: 'no' })).toEqual({ snapshots: [], swept: [] });
+		expect(readSweep(undefined)).toEqual({ snapshots: [], swept: [], sweptAt: null });
+		expect(readSweep('nope')).toEqual({ snapshots: [], swept: [], sweptAt: null });
+		expect(readSweep({ datasets: 'no', swept: 'no' })).toEqual({ snapshots: [], swept: [], sweptAt: null });
 		expect(
 			readSweep({ datasets: [null, 7, { dataset: '' }, { dataset: 'p', attachments: 'no' }], swept: [8, ''] })
 				.snapshots,
@@ -188,5 +216,41 @@ describe('readSweep', () => {
 		expect(
 			readSweep({ datasets: [{ dataset: 'p', attachments: [{ type: 'App', names: ['immich'] }] }] }).swept,
 		).toEqual(['p']);
+	});
+});
+
+describe('attachment sync stamp (#401)', () => {
+	const sync = (db: ReturnType<typeof openMemoryDb>) =>
+		readAttachmentSync(
+			(db.prepare("SELECT value FROM config WHERE key = 'attachments_sync'").get() as { value: string } | null)?.value,
+		);
+
+	test('a sweep records what it covered and clears a failure', () => {
+		const db = openMemoryDb();
+		stampAttachmentFailure(db, { at: T0, error: 'status 503' }, false);
+		stampAttachmentSweep(db, { at: T0 + 60, swept: ['pool2/b', 'pool2/a'] });
+
+		expect(sync(db)).toEqual({ ok_at: T0 + 60, swept: ['pool2/a', 'pool2/b'], failed_at: null, error: null });
+	});
+
+	test('a transient failure keeps the last good sweep beside it', () => {
+		const db = openMemoryDb();
+		stampAttachmentSweep(db, { at: T0, swept: ['pool2/a'] });
+		stampAttachmentFailure(db, { at: T0 + 60, error: 'status 503' }, false);
+
+		expect(sync(db)).toEqual({ ok_at: T0, swept: ['pool2/a'], failed_at: T0 + 60, error: 'status 503' });
+	});
+
+	test('a structural failure forgets it', () => {
+		const db = openMemoryDb();
+		stampAttachmentSweep(db, { at: T0, swept: ['pool2/a'] });
+		stampAttachmentFailure(db, { at: T0 + 60, error: 'status 404' }, true);
+
+		expect(sync(db)).toMatchObject({ ok_at: null, swept: [] });
+	});
+
+	test('garbage reads as no stamp', () => {
+		expect(readAttachmentSync('not json')).toBeNull();
+		expect(readAttachmentSync(undefined)).toBeNull();
 	});
 });

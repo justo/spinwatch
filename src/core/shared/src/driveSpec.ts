@@ -42,3 +42,27 @@ export type DiscoveredProfile = {
 	smartctl_version: string;
 	submitted_at?: string; // ISO 8601; stamped when packaged for submission
 };
+
+// Where a profile row's tier came from. 'fallback' is a state a researched entry
+// omits, which takes the ATA base tier; 'probe' is UNREADABLE or UNSUPPORTED;
+// 'unrecognised' is UNKNOWN or any other string the base does not name.
+export type ProfileStateSource = 'researched' | 'base' | 'fallback' | 'probe' | 'unrecognised';
+
+export type ProfileState = {
+	state: RawPowerState;
+	tier: Tier;
+	source: ProfileStateSource;
+	note?: string;
+};
+
+// What hdddb knows about one drive model, as the browser API ships it.
+export type DriveProfile = {
+	name: string;
+	match: string;
+	generic: boolean;
+	researched: boolean;
+	power_mgmt: PowerMgmt;
+	notes: string | null;
+	states: ProfileState[];
+	variant: DriveVariant | null;
+};
