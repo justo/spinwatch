@@ -59,9 +59,8 @@ type Collector struct {
 
 const (
 	DefaultTTL = 10 * time.Minute
-	// UNVALIDATED(#284): both picked, not measured. Each call walks every
-	// delegate; if one call routinely outlasts callTimeout every sweep reports
-	// that dataset failed, and a sweep outlasting budget leaves its tail to the next.
+	// One call measured 0.37s on a live NAS, so callTimeout has wide headroom.
+	// UNVALIDATED(#284): budget assumes that rate holds over a whole sweep; if not, its tail waits for the next.
 	defaultCallTimeout = 15 * time.Second
 	defaultBudget      = 5 * time.Minute
 	// A sweep in which nothing could be read fails the same way every time, and
@@ -220,8 +219,8 @@ func sweepable(mountTable map[string]string) map[string]string {
 }
 
 // Mirrors middleware's is_internal_dataset, which hides these from attachments' lookup (#401).
-// UNVALIDATED(#279): read from 25.10 source, not a live answer; if wrong, those
-// datasets go unswept and their attachments are never reported.
+// .system answered [ENOENT] on a live NAS. UNVALIDATED(#279): the rest are from 25.10
+// source; if wrong, those datasets go unswept and their attachments are never reported.
 func internalDataset(name string) bool {
 	pool, _, _ := strings.Cut(name, "/")
 	if pool == "boot-pool" || pool == "freenas-boot" {

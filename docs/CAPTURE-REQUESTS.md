@@ -194,16 +194,15 @@ an Incus container's on 25.04/25.10 (`virt.instance`) has not been.
 midclt call auth.me
 midclt call api_key.query
 midclt call systemdataset.config
-midclt call pool.dataset.attachments '"tank/shared"'        # a dataset NAME, not its mountpoint
-midclt call pool.dataset.attachments '"tank/.system"'       # expected [ENOENT]: internal datasets are hidden (#401)
-midclt call pool.dataset.attachments '"tank/ix-apps"'       # likewise, with Apps on tank
+midclt call pool.dataset.attachments '"tank/ix-apps"'       # expected [ENOENT], with Apps on tank (#401)
 midclt call core.get_methods | head -c 2000
 ```
 
-The two internal-dataset calls settle `attachments.internalDataset`, which skips
-what middleware's `is_internal_dataset` hides — read from the 25.10 source, not
-seen answered. If either returns a list instead, those datasets are being
-skipped needlessly.
+The `ix-apps` call settles the rest of `attachments.internalDataset`, which skips
+what middleware's `is_internal_dataset` hides. `.system` and a plain dataset name
+were confirmed on a live NAS (#405); `ix-apps`, `ix-applications` and `.ix-virt`
+are still read from the 25.10 source. If `ix-apps` returns a list instead, it is
+being skipped needlessly.
 
 `auth.me`'s `roles` came back ejson-wrapped as `{"$set": [...]}` and we only
 found that by being wrong about it once. The rest of the shape has had no such
@@ -267,13 +266,12 @@ time midclt call disk.query '[]' '{"extra": {"pools": true}}' > /dev/null
 smartctl -n standby -i /dev/sdX; echo "exit=$?"    # 2 means still in standby
 ```
 
-The attachment sweep's per-call timeout (15s) and whole budget (5m) in
-`internal/attachments` are guesses at what one `pool.dataset.attachments` call
-costs, which walks every registered delegate. Time one call, and a loop over the
-datasets the probe sweeps, on the array with its real share and app count:
+The attachment sweep's whole budget (5m) in `internal/attachments` assumes one
+`pool.dataset.attachments` call stays cheap across a sweep. One call measured
+0.37s through `midclt` on a live NAS with 566 filesystems (#405), which settles the
+15s per-call timeout; the loop over the swept datasets has not been timed:
 
 ```sh
-time midclt call pool.dataset.attachments '"tank/shared"' > /dev/null
 time (for d in $(zfs list -H -o name -r tank | grep -v -e /.system -e /ix-apps); do midclt call pool.dataset.attachments "\"$d\"" > /dev/null; done)
 ```
 
