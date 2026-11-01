@@ -106,6 +106,8 @@ const hours = (s: number) => (s >= DAY * 2 ? `${Math.round(s / DAY)}d` : `${Math
 const times = (n: number) => `${n} time${n === 1 ? '' : 's'}`;
 const naps = (n: number) => `${n} nap${n === 1 ? '' : 's'}`;
 const ago = (now: number, t: number | null) => (t === null ? 'never observed' : `${hours(now - t)} ago`);
+const since = (now: number, t: number) =>
+	now - t < 3600 ? `${Math.max(1, Math.round((now - t) / 60))}m ago` : ago(now, t);
 
 function check(c: Omit<InspectionCheck, 'facts' | 'alerts'> & { facts?: InspectionFact[] }): InspectionCheck {
 	return { facts: [], alerts: [], ...c };
@@ -471,7 +473,7 @@ function attachmentsRead(
 	if (sync?.failed_at != null && (sync.ok_at === null || sync.failed_at >= sync.ok_at)) {
 		facts.push({
 			label: 'Attachments · last read failed',
-			value: `${ago(ctx.now, sync.failed_at)}: ${sync.error ?? 'unknown error'}`,
+			value: `${since(ctx.now, sync.failed_at)}: ${sync.error ?? 'unknown error'}`,
 		});
 	}
 	const unread = (reason: string) => ({
@@ -484,7 +486,7 @@ function attachmentsRead(
 	if (sync?.ok_at == null) return unread('the probe has not completed a sweep');
 	const swept = sync.swept.filter(d => onPool(pool, d)).length;
 	if (swept === 0) return unread('no dataset on this pool was read');
-	facts.push({ label: 'Attachments · datasets read', value: `${swept}, ${ago(ctx.now, sync.ok_at)}` });
+	facts.push({ label: 'Attachments · datasets read', value: `${swept}, ${since(ctx.now, sync.ok_at)}` });
 	return { known: true, phrase: `and ${stored} share/app attachment${stored === 1 ? '' : 's'} on this pool`, facts };
 }
 

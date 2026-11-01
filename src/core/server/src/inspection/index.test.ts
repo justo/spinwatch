@@ -374,7 +374,7 @@ describe('buildSleepInspection', () => {
 
 			expect(c.verdict).toBe('none');
 			expect(c.summary).toStartWith('0 scheduled tasks and 0 share/app attachments on this pool;');
-			expect(c.facts).toContainEqual({ label: 'Attachments · datasets read', value: '2, 0h ago' });
+			expect(c.facts).toContainEqual({ label: 'Attachments · datasets read', value: '2, 1m ago' });
 		});
 	});
 
