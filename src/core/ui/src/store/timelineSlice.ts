@@ -16,16 +16,19 @@ import type {
 	TimelineCauseEvent,
 	TimelineMaintenanceEvent,
 	ScheduledMatch,
+	PlatterIoResponse,
 } from '@spinwatch/shared';
 import { CAUSE_SOURCES } from '@spinwatch/shared';
 import { appendLiveSegment, buildSegments, rawToTimelineState } from '../components/timeline/lib/segments';
 import type { TimeWindow } from '../components/timeline/lib/timeWindow';
 import type { NowMarkerStyle } from '../components/timeline/NowMarker';
 import type { CauseKey } from '../components/timeline/lib/causeMatch';
+import { toPlatterIoData, type PlatterIoData } from '../components/timeline/lib/platterIo';
 
 export type TrackConfig = {
 	showSparkline: boolean;
 	showProcessEvents: boolean;
+	showPlatterIo: boolean;
 	/** How the live instant is drawn — see NowMarker. */
 	nowMarkerStyle: NowMarkerStyle;
 };
@@ -35,6 +38,7 @@ export type TrackConfig = {
 const defaultTrackConfig: TrackConfig = {
 	showSparkline: false,
 	showProcessEvents: true,
+	showPlatterIo: true,
 	nowMarkerStyle: 'line',
 };
 
@@ -210,6 +214,8 @@ export type TimelineSlice = {
 	// Bars for the activity lane, per pool, as /activity serves them: sessions,
 	// maintenance spans and every wake cause neither carries.
 	activityByPool: Record<string, TimelineBar[]>;
+	// Per drive, keyed like `history` (#402).
+	platterIoByDrive: Record<string, PlatterIoData>;
 	/**
 	 * The instant the timeline data currently in the store describes. Panels render
 	 * their now-marker here rather than at a free-running `Date.now()`.
@@ -262,6 +268,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 		setCauseHighlight: (group, key) => set(state => ({ causeHighlight: { ...state.causeHighlight, [group]: key } })),
 		history: {},
 		activityByPool: {},
+		platterIoByDrive: {},
 		dataAsOf: Date.now(),
 
 		setView: (group, patch) =>
@@ -298,11 +305,14 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 			let coverage: Coverage[];
 			let activity: ActivityItemDTO[][];
 			let states: DiskState[][];
+			let platter: PlatterIoResponse | null;
 			try {
-				[coverage, activity, states] = await Promise.all([
+				[coverage, activity, states, platter] = await Promise.all([
 					api.getCoverage({ from, to }, signal),
 					Promise.all(pools.map(p => api.getActivity({ pool: p, from, to }, signal))),
 					Promise.all(drives.map(d => api.getDiskStates(d.id, { from, to }, signal))),
+					// Enrichment only: a failure here must not cost the power bars.
+					api.getPlatterIo({ from, to }, signal).catch(() => null),
 				]);
 			} catch {
 				// Aborted by a newer load, or the API is unreachable. Nothing to paint —
@@ -325,6 +335,12 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 				activityByPool[p] = (activity[i] ?? []).map(toTimelineBar);
 			});
 
+			const platterIoByDrive: TimelineSlice['platterIoByDrive'] = {};
+			if (platter) {
+				const byId = new Map(platter.disks.map(d => [d.disk_id, d.steps]));
+				for (const d of drives) platterIoByDrive[d.key] = toPlatterIoData(platter.step_seconds, byId.get(d.id) ?? []);
+			}
+
 			// One commit for the whole page: every panel's bars and the now-marker move
 			// together, which is the whole point of batching the fan-out.
 			//
@@ -338,6 +354,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 			set(state => ({
 				history: { ...state.history, ...history },
 				activityByPool: { ...state.activityByPool, ...activityByPool },
+				platterIoByDrive: { ...state.platterIoByDrive, ...platterIoByDrive },
 				dataAsOf: Math.max(state.dataAsOf, Date.now()),
 			}));
 		},

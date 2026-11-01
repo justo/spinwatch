@@ -14,6 +14,8 @@ import { PowerStateTrack, POWER_TRACK_HEIGHT } from './tracks/PowerStateTrack';
 import { ActivitySparklineTrack, SPARKLINE_HEIGHT } from './tracks/ActivitySparklineTrack';
 import { ProcessActivityTrack, processTrackHeight } from './tracks/ProcessActivityTrack';
 import { TimeAxisTrack, TIME_AXIS_HEIGHT } from './tracks/TimeAxisTrack';
+import { PlatterIoTrack, PLATTER_TRACK_HEIGHT } from './tracks/PlatterIoTrack';
+import { EMPTY_PLATTER_IO } from './lib/platterIo';
 import { CrosshairOverlay } from './CrosshairOverlay';
 import { NowMarker } from './NowMarker';
 import { ProcessHoverProvider } from './ProcessHoverContext';
@@ -114,6 +116,7 @@ export function PoolTimelinePanel({
 	// data loads (stable across hover/zoom); the view edges are primitives so a hover
 	// re-renders only the crosshair, not the stack.
 	const historyMap = useStore(s => s.history);
+	const platterMap = useStore(s => s.platterIoByDrive);
 	const activity = useStore(s => s.activityByPool[pool]) ?? EMPTY_ACTIVITY;
 	const tracks = useStore(s => s.tracks);
 	const setView = useStore(s => s.setView);
@@ -125,8 +128,14 @@ export function PoolTimelinePanel({
 
 	// Per-member history + the folded pool aggregate.
 	const members = useMemo(
-		() => drives.map(d => ({ drive: d, key: driveKeyOf(d), hist: historyMap[driveKeyOf(d)] })),
-		[drives, historyMap],
+		() =>
+			drives.map(d => ({
+				drive: d,
+				key: driveKeyOf(d),
+				hist: historyMap[driveKeyOf(d)],
+				platter: platterMap[driveKeyOf(d)] ?? EMPTY_PLATTER_IO,
+			})),
+		[drives, historyMap, platterMap],
 	);
 	// Empty for a non-pool card: there is no aggregate, and an empty list is what
 	// the crosshair readout and the stats below read as "nothing to say" rather
@@ -534,6 +543,19 @@ export function PoolTimelinePanel({
 															group={group}
 														/>
 													</TrackRow>
+													{tracks.showPlatterIo && (
+														<TrackRow id={`platter:${m.key}`} height={PLATTER_TRACK_HEIGHT} offsetPx={offsetPx}>
+															<PlatterIoTrack
+																data={m.platter}
+																scale={scale}
+																window={paintWindow}
+																now={now}
+																panelId={pool}
+																trackId={`platter:${m.key}`}
+																group={group}
+															/>
+														</TrackRow>
+													)}
 												</div>
 											);
 										})}

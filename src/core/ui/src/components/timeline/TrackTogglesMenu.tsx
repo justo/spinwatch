@@ -6,7 +6,10 @@ import type { NowMarkerStyle } from './NowMarker';
 // Boolean track-visibility rows. `nowMarkerStyle` is not one of these — it picks
 // between two presentations rather than turning something off — so it renders as
 // its own segmented row below.
-const ITEMS: { key: 'showProcessEvents'; label: string }[] = [{ key: 'showProcessEvents', label: 'process' }];
+const ITEMS: { key: 'showProcessEvents' | 'showPlatterIo'; label: string }[] = [
+	{ key: 'showProcessEvents', label: 'process' },
+	{ key: 'showPlatterIo', label: 'platter i/o' },
+];
 
 const MARKER_STYLES: { key: NowMarkerStyle; label: string }[] = [
 	{ key: 'line', label: 'line' },
@@ -33,8 +36,7 @@ function GearIcon() {
 
 // Per-panel track-visibility control. The config is global + persisted (one place
 // in the store), so toggling here mirrors across every timeline panel — the gear
-// just puts the control where you're looking. Power + axis are always on; only the
-// process track is toggleable.
+// just puts the control where you're looking. Power + axis are always on.
 export function TrackTogglesMenu() {
 	const [open, setOpen] = useState(false);
 	useEscape(open, () => setOpen(false));
