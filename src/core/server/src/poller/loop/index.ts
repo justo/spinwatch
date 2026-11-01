@@ -42,6 +42,8 @@ import {
 	readSweep,
 	reconcileDatasetAttachments,
 	retireAllDatasetAttachments,
+	stampAttachmentFailure,
+	stampAttachmentSweep,
 } from '../../db/queries/datasetAttachments';
 import { readRegistry, reconcileScheduledTasks, retireAllScheduledTasks } from '../../db/queries/scheduledTasks';
 import { pruneJobs, readJobs, upsertJobs } from '../../db/queries/middlewareJobs';
@@ -305,13 +307,22 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const syncAttachments = async () => {
 		try {
 			const payload = await probe.datasetAttachments(ac.signal);
-			reconcileDatasetAttachments(db, readSweep(payload), unixSeconds(new Date()));
+			const sweep = readSweep(payload);
+			const now = unixSeconds(new Date());
+			reconcileDatasetAttachments(db, sweep, now);
+			stampAttachmentSweep(db, { at: now, swept: sweep.swept });
 			attachmentsFetchWarned = false;
 		} catch (e) {
 			if (ac.signal.aborted) return;
+			const now = unixSeconds(new Date());
+			try {
+				stampAttachmentFailure(db, { at: now, error: errString(e) }, e instanceof ProbeHttpError && e.status === 404);
+			} catch (stampErr) {
+				log.warn('failed to stamp dataset attachment failure', { err: errString(stampErr) });
+			}
 			if (e instanceof ProbeHttpError && e.status === 404) {
 				try {
-					retireAllDatasetAttachments(db, unixSeconds(new Date()));
+					retireAllDatasetAttachments(db, now);
 				} catch (retireErr) {
 					log.warn('failed to retire dataset attachments', { err: errString(retireErr) });
 				}

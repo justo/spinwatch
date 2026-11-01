@@ -707,6 +707,34 @@ describe('poller dataset attachments', () => {
 		expect(rows(db)[0]!.retired_at).toBeNull();
 	});
 
+	const syncStamp = (db: ReturnType<typeof openMemoryDb>) =>
+		JSON.parse(
+			(db.prepare("SELECT value FROM config WHERE key = 'attachments_sync'").get() as { value: string }).value,
+		);
+
+	test('a sweep stamps what it covered, for the inspection row (#401)', async () => {
+		const db = openMemoryDb();
+		await runOneTick(
+			db,
+			probeWithAttachments(async () => ({ datasets: [], swept: ['pool2/a'] })),
+		);
+
+		expect(syncStamp(db)).toMatchObject({ swept: ['pool2/a'], error: null });
+		expect(syncStamp(db).ok_at).toBeNumber();
+	});
+
+	test('a probe that has never swept stamps the failure and no sweep', async () => {
+		const db = openMemoryDb();
+		await runOneTick(
+			db,
+			probeWithAttachments(async () => {
+				throw new ProbeHttpError('probe /platform/attachments: status 503', 503);
+			}),
+		);
+
+		expect(syncStamp(db)).toMatchObject({ ok_at: null, error: 'probe /platform/attachments: status 503' });
+	});
+
 	test('a transport failure leaves them open too', async () => {
 		const db = openMemoryDb();
 		storedRow(db);

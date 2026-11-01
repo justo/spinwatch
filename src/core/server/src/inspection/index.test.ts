@@ -340,6 +340,44 @@ describe('buildSleepInspection', () => {
 		expect(c.summary).toStartWith('0 scheduled tasks');
 	});
 
+	describe('configured row: attachments read or not (#401)', () => {
+		const stamp = (db: Db, sync: object) =>
+			db.prepare("INSERT INTO config (key, value) VALUES ('attachments_sync', ?)").run(JSON.stringify(sync));
+
+		test('with no completed sweep it says so instead of counting zero', () => {
+			const db = setup();
+			member(db, '/dev/sda', 'tank');
+			stamp(db, { ok_at: null, swept: [], failed_at: NOW - 60, error: 'probe /platform/attachments: status 503' });
+			const c = find(buildSleepInspection(db, NOW).pools[0]!.checks, 'configured');
+
+			expect(c.verdict).toBe('unknown');
+			expect(c.summary).toContain('share/app attachments could not be read (the probe has not completed a sweep)');
+			expect(c.summary).not.toContain('0 share/app');
+			expect(c.facts.map(f => f.label)).toContain('Attachments · last read failed');
+		});
+
+		test('a sweep that read none of this pool is not a zero for it', () => {
+			const db = setup();
+			member(db, '/dev/sda', 'tank');
+			stamp(db, { ok_at: NOW - 60, swept: ['tank2/data'], failed_at: null, error: null });
+			const c = find(buildSleepInspection(db, NOW).pools[0]!.checks, 'configured');
+
+			expect(c.verdict).toBe('unknown');
+			expect(c.summary).toContain('no dataset on this pool was read');
+		});
+
+		test('a sweep that read this pool makes zero a measurement', () => {
+			const db = setup();
+			member(db, '/dev/sda', 'tank');
+			stamp(db, { ok_at: NOW - 60, swept: ['tank', 'tank/share1'], failed_at: null, error: null });
+			const c = find(buildSleepInspection(db, NOW).pools[0]!.checks, 'configured');
+
+			expect(c.verdict).toBe('none');
+			expect(c.summary).toStartWith('0 scheduled tasks and 0 share/app attachments on this pool;');
+			expect(c.facts).toContainEqual({ label: 'Attachments · datasets read', value: '2, 0h ago' });
+		});
+	});
+
 	test('an unreadable pool-mate is unknown on the peer row, not asleep', () => {
 		const db = setup();
 		const sda = registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: '/dev/sda', hdd_standby: '30' });

@@ -7,6 +7,7 @@ import type {
 	SleepInspection,
 } from '@spinwatch/shared';
 import { getConfig } from '../db';
+import { readAttachmentSync } from '../db/queries/datasetAttachments';
 import { loadScheduledTasks, type StoredTask } from '../db/queries/scheduledTasks';
 import { monitoredPools } from '../poller/alerts/monitoredPools';
 import type { AlertContext } from '../poller/alerts/types';
@@ -440,22 +441,51 @@ function poolConfigured(ctx: Ctx, pool: string, data: PoolData): InspectionCheck
 		if (a.scheduled) named.set(a.scheduled.name, (named.get(a.scheduled.name) ?? 0) + 1);
 	}
 	const namedCount = [...named.values()].reduce((s, n) => s + n, 0);
+	const read = attachmentsRead(ctx, pool, attachments.length);
 
 	return check({
 		id: 'configured',
 		input: 'Which configured task, share or app',
 		issues: [236, 235],
 		status: 'shipped',
-		verdict: tasks.length + attachments.length + namedCount > 0 ? 'info' : 'none',
-		summary: `${tasks.length} scheduled task${tasks.length === 1 ? '' : 's'} and ${attachments.length} share/app attachment${
-			attachments.length === 1 ? '' : 's'
-		} on this pool; ${namedCount} of ${data.primaries.length} attributed wakes in 7d started when a task was due.`,
+		verdict: tasks.length + attachments.length + namedCount > 0 ? 'info' : read.known ? 'none' : 'unknown',
+		summary: `${tasks.length} scheduled task${tasks.length === 1 ? '' : 's'} ${read.phrase}; ${namedCount} of ${data.primaries.length} attributed wakes in 7d started when a task was due.`,
 		facts: [
 			...tasks.map(t => ({ label: `Task · ${displayName(t)}`, value: displaySchedule(t) })),
 			...attachments.map(a => ({ label: `${a.type} · ${parseNames(a.names)}`, value: a.dataset })),
 			...[...named].map(([name, n]) => ({ label: `Woke it · ${name}`, value: `${n}× in 7d` })),
+			...read.facts,
 		],
 	});
+}
+
+// "0 attachments" is a measurement only when a sweep answered for a dataset on
+// this pool (#401); otherwise the count is of whatever was stored before.
+function attachmentsRead(
+	ctx: Ctx,
+	pool: string,
+	stored: number,
+): { known: boolean; phrase: string; facts: InspectionFact[] } {
+	const sync = readAttachmentSync(ctx.config.attachments_sync);
+	const facts: InspectionFact[] = [];
+	if (sync?.failed_at != null && (sync.ok_at === null || sync.failed_at >= sync.ok_at)) {
+		facts.push({
+			label: 'Attachments · last read failed',
+			value: `${ago(ctx.now, sync.failed_at)}: ${sync.error ?? 'unknown error'}`,
+		});
+	}
+	const unread = (reason: string) => ({
+		known: false,
+		phrase: `on this pool; share/app attachments could not be read (${reason})${
+			stored > 0 ? `, ${stored} kept from an earlier read` : ''
+		}`,
+		facts,
+	});
+	if (sync?.ok_at == null) return unread('the probe has not completed a sweep');
+	const swept = sync.swept.filter(d => onPool(pool, d)).length;
+	if (swept === 0) return unread('no dataset on this pool was read');
+	facts.push({ label: 'Attachments · datasets read', value: `${swept}, ${ago(ctx.now, sync.ok_at)}` });
+	return { known: true, phrase: `and ${stored} share/app attachment${stored === 1 ? '' : 's'} on this pool`, facts };
 }
 
 function parseNames(raw: string): string {
