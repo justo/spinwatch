@@ -77,7 +77,7 @@ func (s *Server) handleDiskStats(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	s.log.Info("diskstats query", "window_seconds", windowSeconds, "devices", len(windows))
+	s.log.Debug("diskstats query", "window_seconds", windowSeconds, "devices", len(windows))
 	writeJSON(w, windows)
 }
 
