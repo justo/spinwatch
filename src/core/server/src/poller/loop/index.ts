@@ -39,6 +39,7 @@ import {
 import { upsertConfig } from '../../db/queries/config';
 import { disabledPools } from '../../db/queries/poolMonitoring';
 import {
+	ATTACHMENTS_PENDING,
 	readSweep,
 	reconcileDatasetAttachments,
 	retireAllDatasetAttachments,
@@ -310,10 +311,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			const sweep = readSweep(payload);
 			const now = unixSeconds(new Date());
 			reconcileDatasetAttachments(db, sweep, now);
-			stampAttachmentSweep(db, { at: now, swept: sweep.swept });
+			stampAttachmentSweep(db, { at: sweep.sweptAt ?? now, swept: sweep.swept });
 			attachmentsFetchWarned = false;
 		} catch (e) {
 			if (ac.signal.aborted) return;
+			if (e instanceof ProbeHttpError && e.status === 503 && e.body === ATTACHMENTS_PENDING) return;
 			const now = unixSeconds(new Date());
 			try {
 				stampAttachmentFailure(db, { at: now, error: errString(e) }, e instanceof ProbeHttpError && e.status === 404);

@@ -366,6 +366,18 @@ describe('buildSleepInspection', () => {
 			expect(c.summary).toContain('no dataset on this pool was read');
 		});
 
+		// The probe keeps serving its last good sweep through an outage; core
+		// stamps when that sweep ran, so its age is the outage.
+		test('a sweep older than the probe would leave it is read as a failure', () => {
+			const db = setup();
+			member(db, '/dev/sda', 'tank');
+			stamp(db, { ok_at: NOW - 3 * H, swept: ['tank'], failed_at: null, error: null });
+			const c = find(buildSleepInspection(db, NOW).pools[0]!.checks, 'configured');
+
+			expect(c.verdict).toBe('unknown');
+			expect(c.summary).toContain("could not be read (the probe's last successful sweep was 3h ago)");
+		});
+
 		test('a sweep that read this pool makes zero a measurement', () => {
 			const db = setup();
 			member(db, '/dev/sda', 'tank');

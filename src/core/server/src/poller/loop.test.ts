@@ -723,6 +723,34 @@ describe('poller dataset attachments', () => {
 		expect(syncStamp(db).ok_at).toBeNumber();
 	});
 
+	// The probe serves its cached sweep while every call fails, so the time core
+	// fetched it says nothing about how fresh it is.
+	test('the stamp carries when the probe swept, not when core asked', async () => {
+		const db = openMemoryDb();
+		await runOneTick(
+			db,
+			probeWithAttachments(async () => ({ datasets: [], swept: ['pool2/a'], swept_at: 1_700_000_000 })),
+		);
+
+		expect(syncStamp(db).ok_at).toBe(1_700_000_000);
+	});
+
+	test("the probe's first sweep still running is not stamped as a failure", async () => {
+		const db = openMemoryDb();
+		await runOneTick(
+			db,
+			probeWithAttachments(async () => {
+				throw new ProbeHttpError(
+					'probe /platform/attachments: status 503 — attachments sweep pending',
+					503,
+					'attachments sweep pending',
+				);
+			}),
+		);
+
+		expect(db.prepare("SELECT 1 FROM config WHERE key = 'attachments_sync'").get()).toBeNull();
+	});
+
 	test('a probe that has never swept stamps the failure and no sweep', async () => {
 		const db = openMemoryDb();
 		await runOneTick(

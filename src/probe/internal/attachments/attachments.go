@@ -4,6 +4,7 @@ package attachments
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -32,7 +33,16 @@ type Fact struct {
 type Sweep struct {
 	Datasets []Fact   `json:"datasets"`
 	Swept    []string `json:"swept"`
+	// Unix seconds. The cache outlives an outage, so core needs this to tell a
+	// fresh answer from the last good one served while every call fails.
+	SweptAt int64 `json:"swept_at"`
 }
+
+var (
+	// The first sweep is still running: not a failure, and core must not record one.
+	ErrPending = errors.New("attachments sweep pending")
+	ErrNoSweep = errors.New("no attachment sweep has succeeded")
+)
 
 type FetchFn func(ctx context.Context, dataset string) ([]Attachment, error)
 
@@ -51,6 +61,8 @@ type Collector struct {
 	cached      *Sweep
 	cachedAt    time.Time
 	abandonedAt time.Time
+	failedOnce  bool
+	lastFailed  map[string]bool
 	sweeping    bool
 	inflight    sync.WaitGroup
 	reported    string
@@ -59,8 +71,7 @@ type Collector struct {
 
 const (
 	DefaultTTL = 10 * time.Minute
-	// One call measured 0.37s on a live NAS, so callTimeout has wide headroom.
-	// UNVALIDATED(#284): budget assumes that rate holds over a whole sweep; if not, its tail waits for the next.
+	// Measured on a live NAS (#405): one call 0.37s, a pool's whole sweep 6.3s.
 	defaultCallTimeout = 15 * time.Second
 	defaultBudget      = 5 * time.Minute
 	// A sweep in which nothing could be read fails the same way every time, and
@@ -86,20 +97,42 @@ func NewCollector(mountTableFn func() map[string]string, fetch FetchFn, log *slo
 }
 
 // Facts serves the last sweep and starts the next in the background once it is
-// stale — a sweep outlasts core's request timeout. false means no sweep has ever
-// answered, which core must not read as "nothing is configured".
-func (c *Collector) Facts() (Sweep, bool) {
+// stale — a sweep outlasts core's request timeout. An error means no sweep has
+// ever answered, which core must not read as "nothing is configured".
+func (c *Collector) Facts() (Sweep, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.stale() && !c.backingOff() && !c.sweeping {
 		c.sweeping = true
 		c.inflight.Add(1)
-		go c.sweep(c.cached)
+		go c.sweep(c.history())
 	}
-	if c.cached == nil {
-		return Sweep{}, false
+	if c.cached != nil {
+		return c.cached.clone(), nil
 	}
-	return c.cached.clone(), true
+	if c.failedOnce {
+		return Sweep{}, ErrNoSweep
+	}
+	return Sweep{}, ErrPending
+}
+
+// history is what the last sweeps said about each dataset, for ordering the next.
+type history struct {
+	answered map[string]bool
+	failed   map[string]bool
+}
+
+func (c *Collector) history() history {
+	h := history{answered: map[string]bool{}, failed: map[string]bool{}}
+	if c.cached != nil {
+		for _, d := range c.cached.Swept {
+			h.answered[d] = true
+		}
+	}
+	for d := range c.lastFailed {
+		h.failed[d] = true
+	}
+	return h
 }
 
 func (c *Collector) stale() bool {
@@ -110,22 +143,32 @@ func (c *Collector) backingOff() bool {
 	return !c.abandonedAt.IsZero() && c.now().Sub(c.abandonedAt) < retryFloor
 }
 
-func (c *Collector) sweep(prev *Sweep) {
+func (c *Collector) sweep(h history) {
 	defer c.inflight.Done()
-	r := c.collect(prev)
+	r := c.collect(h)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.sweeping = false
 	c.report(r)
+	if r.attempted == 0 && r.unreached == 0 && !r.ok {
+		// Nothing to ask yet (discovery pending): retried on the next request, no floor.
+		return
+	}
+	c.lastFailed = map[string]bool{}
+	for d := range r.failed {
+		c.lastFailed[d] = true
+	}
 	if r.ok {
-		c.cached = &r.sweep
 		c.cachedAt = c.now()
+		r.sweep.SweptAt = c.cachedAt.Unix()
+		c.cached = &r.sweep
 		c.abandonedAt = time.Time{}
 		return
 	}
 	// An abandoned sweep leaves the stale answer standing: a middlewared restart
 	// must not blank the panel.
+	c.failedOnce = true
 	c.abandonedAt = c.now()
 }
 
@@ -133,7 +176,7 @@ func (c *Collector) sweep(prev *Sweep) {
 // a slice of names, so copying only the outer one leaves a caller able to write
 // through into what every later request serves.
 func (s Sweep) clone() Sweep {
-	out := Sweep{Datasets: append([]Fact(nil), s.Datasets...), Swept: append([]string(nil), s.Swept...)}
+	out := Sweep{Datasets: append([]Fact(nil), s.Datasets...), Swept: append([]string(nil), s.Swept...), SweptAt: s.SweptAt}
 	for i, f := range out.Datasets {
 		attached := append([]Attachment(nil), f.Attachments...)
 		for j, a := range attached {
@@ -155,7 +198,7 @@ type result struct {
 
 // A failed dataset is left out of Swept and the rest is served, so core keeps
 // its stored rows. ok=false is an answer the caller must not cache.
-func (c *Collector) collect(prev *Sweep) result {
+func (c *Collector) collect(h history) result {
 	if c.fetch == nil || c.mountTableFn == nil {
 		return result{reason: "no transport"}
 	}
@@ -172,7 +215,7 @@ func (c *Collector) collect(prev *Sweep) result {
 	defer cancel()
 
 	r := result{failed: map[string]error{}, sweep: Sweep{Datasets: []Fact{}, Swept: []string{}}}
-	for i, dataset := range order(paths, prev) {
+	for i, dataset := range order(paths, h) {
 		if ctx.Err() != nil {
 			r.unreached = len(paths) - i
 			break
@@ -234,22 +277,26 @@ func internalDataset(name string) bool {
 	return false
 }
 
-// Datasets the previous sweep did not answer for go first, so a sweep that
-// keeps hitting its budget still covers every dataset over successive runs.
-func order(paths map[string]string, prev *Sweep) []string {
-	answered := map[string]bool{}
-	if prev != nil {
-		for _, d := range prev.Swept {
-			answered[d] = true
+// Never-asked and over-budget datasets first, then answered ones, then those
+// that failed last time — a failure may hang to callTimeout, and failures first
+// would spend the budget before anything else is read.
+func order(paths map[string]string, h history) []string {
+	tier := func(d string) int {
+		switch {
+		case h.failed[d]:
+			return 2
+		case h.answered[d]:
+			return 1
 		}
+		return 0
 	}
 	out := make([]string, 0, len(paths))
 	for d := range paths {
 		out = append(out, d)
 	}
 	sort.Slice(out, func(i, j int) bool {
-		if answered[out[i]] != answered[out[j]] {
-			return !answered[out[i]]
+		if ti, tj := tier(out[i]), tier(out[j]); ti != tj {
+			return ti < tj
 		}
 		return out[i] < out[j]
 	})
@@ -280,7 +327,7 @@ func (c *Collector) report(r result) {
 	for _, d := range failed {
 		fmt.Fprintf(&sig, "%s\x1f%v\x1e", d, r.failed[d])
 	}
-	fmt.Fprintf(&sig, "%d", r.unreached)
+	fmt.Fprintf(&sig, "over_budget=%t", r.unreached > 0)
 
 	level := slog.LevelWarn
 	if sig.String() == c.reported && c.now().Sub(c.reportedAt) < rewarnEvery {

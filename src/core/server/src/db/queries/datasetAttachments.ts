@@ -28,7 +28,16 @@ export type AttachmentSnapshot = {
 export type AttachmentSweep = {
 	snapshots: AttachmentSnapshot[];
 	swept: string[];
+	// When the probe swept; null from a probe too old to say.
+	sweptAt?: number | null;
 };
+
+// The probe re-sweeps every 10 minutes (its DefaultTTL); an answer older than
+// twice that is a cache served through a failing sweep, not a reading.
+export const ATTACHMENTS_STALE_SECONDS = 2 * 600;
+
+// The probe's 503 body while its first sweep is still running: not a failure.
+export const ATTACHMENTS_PENDING = 'attachments sweep pending';
 
 type Row = {
 	dataset: string;
@@ -55,7 +64,7 @@ function toAttachment(row: Row): DatasetAttachment {
 // The probe is a separate process on its own release cycle, so this validates
 // rather than casts.
 export function readSweep(raw: unknown): AttachmentSweep {
-	if (!raw || typeof raw !== 'object') return { snapshots: [], swept: [] };
+	if (!raw || typeof raw !== 'object') return { snapshots: [], swept: [], sweptAt: null };
 	const payload = raw as Record<string, unknown>;
 	const snapshots = readSnapshots(payload.datasets);
 	// A probe that does not report its coverage can only be taken at its word
@@ -64,7 +73,8 @@ export function readSweep(raw: unknown): AttachmentSweep {
 	const swept = Array.isArray(payload.swept)
 		? payload.swept.filter((d): d is string => typeof d === 'string' && d !== '')
 		: snapshots.map(s => s.dataset);
-	return { snapshots, swept: [...new Set([...swept, ...snapshots.map(s => s.dataset)])] };
+	const sweptAt = typeof payload.swept_at === 'number' && payload.swept_at > 0 ? payload.swept_at : null;
+	return { snapshots, swept: [...new Set([...swept, ...snapshots.map(s => s.dataset)])], sweptAt };
 }
 
 function readSnapshots(raw: unknown): AttachmentSnapshot[] {

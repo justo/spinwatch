@@ -266,15 +266,6 @@ time midclt call disk.query '[]' '{"extra": {"pools": true}}' > /dev/null
 smartctl -n standby -i /dev/sdX; echo "exit=$?"    # 2 means still in standby
 ```
 
-The attachment sweep's whole budget (5m) in `internal/attachments` assumes one
-`pool.dataset.attachments` call stays cheap across a sweep. One call measured
-0.37s through `midclt` on a live NAS with 566 filesystems (#405), which settles the
-15s per-call timeout; the loop over the swept datasets has not been timed:
-
-```sh
-time (for d in $(zfs list -H -o name -r tank | grep -v -e /.system -e /ix-apps); do midclt call pool.dataset.attachments "\"$d\"" > /dev/null; done)
-```
-
 The `GET /zfs/atime` walk (#77, `zfs.defaultAtimeTTL`) runs every ten minutes and
 makes the same assumption: the rig's `/proc/diskstats` showed no reads, but on
 sparse files. Same test, a pool parked, on the array:

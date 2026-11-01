@@ -7,7 +7,7 @@ import type {
 	SleepInspection,
 } from '@spinwatch/shared';
 import { getConfig } from '../db';
-import { readAttachmentSync } from '../db/queries/datasetAttachments';
+import { ATTACHMENTS_STALE_SECONDS, readAttachmentSync } from '../db/queries/datasetAttachments';
 import { loadScheduledTasks, type StoredTask } from '../db/queries/scheduledTasks';
 import { monitoredPools } from '../poller/alerts/monitoredPools';
 import type { AlertContext } from '../poller/alerts/types';
@@ -470,7 +470,7 @@ function attachmentsRead(
 ): { known: boolean; phrase: string; facts: InspectionFact[] } {
 	const sync = readAttachmentSync(ctx.config.attachments_sync);
 	const facts: InspectionFact[] = [];
-	if (sync?.failed_at != null && (sync.ok_at === null || sync.failed_at >= sync.ok_at)) {
+	if (sync?.failed_at != null) {
 		facts.push({
 			label: 'Attachments · last read failed',
 			value: `${since(ctx.now, sync.failed_at)}: ${sync.error ?? 'unknown error'}`,
@@ -484,6 +484,8 @@ function attachmentsRead(
 		facts,
 	});
 	if (sync?.ok_at == null) return unread('the probe has not completed a sweep');
+	if (ctx.now - sync.ok_at > ATTACHMENTS_STALE_SECONDS)
+		return unread(`the probe's last successful sweep was ${since(ctx.now, sync.ok_at)}`);
 	const swept = sync.swept.filter(d => onPool(pool, d)).length;
 	if (swept === 0) return unread('no dataset on this pool was read');
 	facts.push({ label: 'Attachments · datasets read', value: `${swept}, ${since(ctx.now, sync.ok_at)}` });

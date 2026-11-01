@@ -164,6 +164,7 @@ describe('readSweep', () => {
 					},
 				],
 				swept: ['pool2/shared', 'pool2/backups'],
+				swept_at: T0,
 			}),
 		).toEqual({
 			snapshots: [
@@ -174,7 +175,13 @@ describe('readSweep', () => {
 				},
 			],
 			swept: ['pool2/shared', 'pool2/backups'],
+			sweptAt: T0,
 		});
+	});
+
+	test('a probe that does not say when it swept reads as unknown, not now', () => {
+		expect(readSweep({ datasets: [], swept: [] }).sweptAt).toBeNull();
+		expect(readSweep({ datasets: [], swept: [], swept_at: 'soon' }).sweptAt).toBeNull();
 	});
 
 	test('drops entries that name nothing', () => {
@@ -185,9 +192,9 @@ describe('readSweep', () => {
 	});
 
 	test('malformed input is ignored, not thrown on', () => {
-		expect(readSweep(undefined)).toEqual({ snapshots: [], swept: [] });
-		expect(readSweep('nope')).toEqual({ snapshots: [], swept: [] });
-		expect(readSweep({ datasets: 'no', swept: 'no' })).toEqual({ snapshots: [], swept: [] });
+		expect(readSweep(undefined)).toEqual({ snapshots: [], swept: [], sweptAt: null });
+		expect(readSweep('nope')).toEqual({ snapshots: [], swept: [], sweptAt: null });
+		expect(readSweep({ datasets: 'no', swept: 'no' })).toEqual({ snapshots: [], swept: [], sweptAt: null });
 		expect(
 			readSweep({ datasets: [null, 7, { dataset: '' }, { dataset: 'p', attachments: 'no' }], swept: [8, ''] })
 				.snapshots,

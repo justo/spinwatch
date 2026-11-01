@@ -155,40 +155,101 @@ func TestFacts_ASlowCallTimesOutAloneAndTheSweepContinues(t *testing.T) {
 	}
 }
 
+// Answers after d, or fails when ctx ends first.
+func after(d time.Duration, asked *[]string) FetchFn {
+	return func(ctx context.Context, dataset string) ([]Attachment, error) {
+		*asked = append(*asked, dataset)
+		select {
+		case <-time.After(d):
+			return nil, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
 // Datasets past the budget are not failures — they were not asked — and the
 // next sweep starts with them, so a sweep too long for its budget still covers
 // everything over successive runs.
 func TestFacts_DatasetsPastTheBudgetGoFirstNextTime(t *testing.T) {
 	now := time.Now()
 	var asked []string
-	c := NewCollector(mountTable, func(ctx context.Context, dataset string) ([]Attachment, error) {
-		asked = append(asked, dataset)
+	c := NewCollector(mountTable, after(60*time.Millisecond, &asked), testLog())
+	c.now = func() time.Time { return now }
+	c.budget = 90 * time.Millisecond
+	c.callTimeout = time.Second
+
+	sweep, ok := settle(c)
+	if !ok || len(sweep.Swept) != 1 || sweep.Swept[0] != "pool2" {
+		t.Fatalf("swept = %v, want the budget to stop the sweep after its first dataset", sweep.Swept)
+	}
+
+	now = now.Add(DefaultTTL)
+	asked = nil
+	sweep, _ = settle(c)
+	if len(asked) == 0 || asked[0] != "pool2/shared" || len(sweep.Swept) != 1 || sweep.Swept[0] != "pool2/shared" {
+		t.Errorf("asked = %v, swept = %v; want the dataset the last sweep never reached asked first", asked, sweep.Swept)
+	}
+}
+
+// A failure can hang to callTimeout; asked first, a few of them spend the whole
+// budget and nothing is ever read, so the route 503s forever.
+func TestFacts_DatasetsThatFailedLastTimeGoLast(t *testing.T) {
+	now := time.Now()
+	table := func() map[string]string {
+		return map[string]string{"/mnt/pool2/a1": "pool2/a1", "/mnt/pool2/a2": "pool2/a2", "/mnt/pool2/z": "pool2/z"}
+	}
+	c := NewCollector(table, func(ctx context.Context, dataset string) ([]Attachment, error) {
+		if dataset == "pool2/z" {
+			return nil, nil
+		}
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}, testLog())
 	c.now = func() time.Time { return now }
-	c.budget = 10 * time.Millisecond
-	c.callTimeout = time.Second
+	c.callTimeout = 100 * time.Millisecond
+	c.budget = 150 * time.Millisecond
 
 	if _, ok := settle(c); ok {
-		t.Fatal("a sweep that read nothing must not be served")
+		t.Fatal("the first sweep spends its budget on hanging datasets and reads nothing")
 	}
-	if len(asked) != 1 || asked[0] != "pool2" {
-		t.Fatalf("asked = %v, want the budget to end the sweep on its first dataset", asked)
+	if _, err := c.Facts(); !errors.Is(err, ErrNoSweep) {
+		t.Errorf("err = %v, want ErrNoSweep once a sweep has failed", err)
 	}
 
-	c.fetch = byDataset(nil)
-	c.budget = time.Minute
 	now = now.Add(retryFloor)
-	asked = nil
 	sweep, ok := settle(c)
-	if !ok || len(sweep.Swept) != 2 {
-		t.Fatalf("swept = %v, want both once the budget allows", sweep.Swept)
+	if !ok || len(sweep.Swept) != 1 || sweep.Swept[0] != "pool2/z" {
+		t.Errorf("swept = %v, ok = %v; want the healthy dataset read ahead of the one that failed", sweep.Swept, ok)
 	}
+}
 
-	prev := &Sweep{Swept: []string{"pool2"}}
-	if got := order(sweepable(mountTable()), prev); got[0] != "pool2/shared" {
-		t.Errorf("order = %v, want the dataset the last sweep missed first", got)
+func TestFacts_StampsWhenItSwept(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	c := NewCollector(mountTable, byDataset(nil), testLog())
+	c.now = func() time.Time { return now }
+
+	settle(c)
+	now = now.Add(time.Minute)
+	if sweep, err := c.Facts(); err != nil || sweep.SweptAt != 1_700_000_000 {
+		t.Errorf("swept_at = %d, err = %v; want when the sweep ran, not when it was served", sweep.SweptAt, err)
+	}
+}
+
+// No mount table yet is discovery pending, not a failed sweep: core must not
+// stamp it as one, and it is retried on the next request without the floor.
+func TestFacts_NoMountTableIsPendingWithoutTheFloor(t *testing.T) {
+	var table map[string]string
+	c := NewCollector(func() map[string]string { return table }, byDataset(nil), testLog())
+
+	settle(c)
+	if _, err := c.Facts(); !errors.Is(err, ErrPending) {
+		t.Errorf("err = %v, want ErrPending", err)
+	}
+	c.inflight.Wait()
+	table = mountTable()
+	if _, ok := settle(c); !ok {
+		t.Error("a mount table arriving must be swept on the next request")
 	}
 }
 
@@ -230,12 +291,12 @@ func TestFacts_DoesNotBlockOnASweep(t *testing.T) {
 		return nil, nil
 	}, testLog())
 
-	if _, ok := c.Facts(); ok {
-		t.Error("no sweep has finished, so there is nothing to serve")
+	if _, err := c.Facts(); !errors.Is(err, ErrPending) {
+		t.Errorf("err = %v, want ErrPending while the first sweep runs", err)
 	}
 	close(release)
 	c.inflight.Wait()
-	if _, ok := c.Facts(); !ok {
+	if _, err := c.Facts(); err != nil {
 		t.Error("the finished background sweep must be served")
 	}
 }
