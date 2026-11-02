@@ -36,7 +36,8 @@ paths:
             this setting — the caller owns it and sends it per request — so a
             change takes effect on the next poll rather than on restart.
             Absent, empty or unparseable takes the default; out-of-range values
-            are clamped.
+            are clamped. A drive with an HDD Standby timer is re-read no sooner
+            than twice that timer, whatever this asks (#416).
           schema:
             type: integer
             minimum: 300
@@ -951,9 +952,11 @@ components:
           description: >-
             Real Extended Power Conditions timers read via openSeaChest (#238),
             validated against openSeaChest 3.4.0 output (#270). The read runs in
-            the background — the first poll that finds the drive spinning
-            schedules it, a later one carries the answer — with the staleness
-            bound supplied per request by `epc_max_age`. Omitted whenever the
+            the background — the first poll that finds the drive at 0xff
+            (`ACTIVE or IDLE`) schedules it, a later one carries the answer —
+            with the staleness bound supplied per request by `epc_max_age`,
+            never re-read sooner than twice the drive's `hdd_standby` (#416),
+            and given up after three failed reads in a row. Omitted whenever the
             timers are unknown: no successful read yet, openSeaChest absent, or
             a table shape this probe refused rather than guess at.
           properties:
