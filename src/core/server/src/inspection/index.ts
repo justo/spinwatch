@@ -55,6 +55,7 @@ import { classifyPlatter } from '../poller/loop/disk-io';
 import { annotateAttributions, type Scheduled } from '../schedules/annotate';
 import { commandPools, displayName, displaySchedule } from '../schedules/match';
 import { type AtimeObservations, atimeCheck, observeAtime } from './atime';
+import { observeTimerReset, type TimerResetObservation, timerResetCheck } from './timerReset';
 
 // The inputs listed on #220, in that table's order. Shipped checks render their
 // rule's own observe step, so a verdict here is the rule's, including why it stayed silent.
@@ -96,6 +97,7 @@ type Ctx = {
 	tasks: StoredTask[];
 	covered24h: number;
 	unsupported: Set<number>;
+	timerReset: Map<number, TimerResetObservation>;
 };
 
 type PoolData = { primaries: Scheduled<PrimaryRow>[]; wakes: number };
@@ -137,6 +139,7 @@ export function buildSleepInspection(db: Database, now = Math.floor(Date.now() /
 		tasks: loadScheduledTasks(db, now).filter(t => t.retiredAt === null),
 		covered24h: coveredSeconds(db, now - DAY, now),
 		unsupported: unsupportedDiskIds(db),
+		timerReset: new Map(),
 	};
 
 	const rows = db
@@ -172,6 +175,17 @@ export function buildSleepInspection(db: Database, now = Math.floor(Date.now() /
 		if (list) list.push(m);
 		else byPool.set(r.pool, [m]);
 	}
+
+	ctx.timerReset = observeTimerReset(
+		db,
+		config,
+		[...byPool.values()].flat().map(m => ({
+			diskId: m.diskId,
+			standby: m.standby,
+			unsupported: ctx.unsupported.has(m.diskId),
+		})),
+		now,
+	);
 
 	const pools: InspectionPool[] = [...byPool].map(([pool, members]) => ({
 		pool,
@@ -587,14 +601,7 @@ function diskChecks(ctx: Ctx, pool: string, m: Member, members: Member[], data: 
 		diskRestart(ctx, pool, m, data),
 		diskPeers(ctx, pool, m, members),
 		diskAlwaysOn(ctx, pool, m, members),
-		check({
-			id: 'quiet_gap',
-			input: 'The quiet gap the drive never got',
-			issues: [226],
-			status: 'not_planned',
-			verdict: 'none',
-			summary: 'Dropped from #226: the timeline already shows the IO that kept the drive awake.',
-		}),
+		timerResetCheck(ctx.timerReset.get(m.diskId)!, ctx.now),
 		diskPlatter(ctx, m),
 		powerConfig(m),
 	];
