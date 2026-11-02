@@ -205,6 +205,30 @@ export const migrations: Migration[] = [
 			}
 		},
 	},
+	{
+		id: 13,
+		name: 'platter I/O per drive per minute (#402)',
+		up(db) {
+			// No row is "not sampled"; a row of zeroes is a measured idle minute.
+			// Keyed time-first: the timeline reads every drive across a window.
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS platter_io (
+          bucket_start    INTEGER NOT NULL,
+          disk_id         INTEGER NOT NULL REFERENCES disks(id) ON DELETE CASCADE,
+          reset           INTEGER NOT NULL DEFAULT 0,
+          reads           INTEGER NOT NULL DEFAULT 0,
+          writes          INTEGER NOT NULL DEFAULT 0,
+          sectors_read    INTEGER NOT NULL DEFAULT 0,
+          sectors_written INTEGER NOT NULL DEFAULT 0,
+          io_ticks        INTEGER NOT NULL DEFAULT 0,
+          sampled_from    INTEGER NOT NULL,
+          sampled_to      INTEGER NOT NULL,
+          PRIMARY KEY (bucket_start, disk_id)
+        ) WITHOUT ROWID;
+        INSERT OR IGNORE INTO config (key, value) VALUES ('platter_io_retention_days', '30');
+      `);
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

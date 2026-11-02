@@ -414,6 +414,56 @@ describe('poller platter evidence (#302)', () => {
 	});
 });
 
+describe('poller continuous platter I/O (#402)', () => {
+	test('records a drive that never wakes, keyed off its kernel name', async () => {
+		const db = openMemoryDb();
+		const probe = {
+			describe: () => 'fake',
+			drives: async () => [
+				{ device: '/dev/sda', pool: 'tank', model: 'WD', state: 'ACTIVE', serial: 'SERIAL123' },
+				{
+					device: '/dev/disk/by-id/ata-FAKEMODEL_SERIAL456',
+					pool: 'tank',
+					model: 'WD',
+					state: 'ACTIVE',
+					serial: 'SERIAL456',
+				},
+			],
+			health: async () => {},
+			info: async () => ({ watch_paths: [], monitored_devices: [] }),
+			eventsQuery: async () => [],
+			diskStats: async (at: number, window: number) =>
+				['sda', 'ata-FAKEMODEL_SERIAL456'].map(device => ({
+					device,
+					from: new Date((at - window) * 1000).toISOString(),
+					to: new Date((at + window) * 1000).toISOString(),
+					delta: {
+						reads_completed: 0,
+						sectors_read: 0,
+						writes_completed: 3,
+						sectors_written: 24,
+						io_ticks: 1,
+						reset: false,
+					},
+				})),
+			sleep: async () => {},
+		} as unknown as ProbeClient;
+
+		const handle = startPoller({ db, stream: new EventStream(), probe, log: silent, intervalOverrideSeconds: 60 });
+		await handle.started;
+		await handle.stop();
+
+		const rows = db
+			.prepare(
+				'SELECT d.serial, COUNT(*) AS n, SUM(p.writes) AS writes FROM platter_io p JOIN disks d ON d.id = p.disk_id GROUP BY d.serial',
+			)
+			.all() as { serial: string; n: number; writes: number }[];
+		expect(rows).toHaveLength(1);
+		expect(rows[0]!.serial).toBe('SERIAL123');
+		expect(rows[0]!.writes).toBe(rows[0]!.n * 3);
+	});
+});
+
 describe('alert engine decoupled from probe readiness (#124)', () => {
 	// A probe that never answers: the loop stays in its startup wait forever,
 	// but the alerts schedule must still evaluate rules.

@@ -4,10 +4,12 @@ import { PowerStateTrack, POWER_TRACK_HEIGHT, type PowerTrackData } from './Powe
 import { ActivitySparklineTrack, SPARKLINE_HEIGHT } from './ActivitySparklineTrack';
 import { ProcessActivityTrack, processTrackHeight } from './ProcessActivityTrack';
 import { TimeAxisTrack, TIME_AXIS_HEIGHT } from './TimeAxisTrack';
+import { PlatterIoTrack, PLATTER_TRACK_HEIGHT } from './PlatterIoTrack';
+import { EMPTY_PLATTER_IO, type PlatterIoData } from '../lib/platterIo';
 
 // Ordered, top-to-bottom track stack. Adding a track = append its definition here
 // (plus a TrackConfig toggleKey for toggleable ones); the panel/store/other tracks
-// don't change. Power + axis are always visible; sparkline + process are toggleable.
+// don't change. Power + axis are always visible; the rest are toggleable.
 
 const EMPTY_POWER: PowerTrackData = { segments: [] };
 // Stable empty reference: a selector returning a fresh `[]` each call makes
@@ -41,6 +43,15 @@ const processTrack: TrackDefinition<TimelineBar[]> = {
 	Component: ProcessActivityTrack,
 };
 
+const platterTrack: TrackDefinition<PlatterIoData> = {
+	id: 'platter',
+	label: 'PLATTER',
+	toggleKey: 'showPlatterIo',
+	height: PLATTER_TRACK_HEIGHT,
+	select: (state, { serial }) => state.platterIoByDrive[serial] ?? EMPTY_PLATTER_IO,
+	Component: PlatterIoTrack,
+};
+
 const axisTrack: TrackDefinition<null> = {
 	id: 'axis',
 	label: '',
@@ -54,6 +65,7 @@ const axisTrack: TrackDefinition<null> = {
 // so the registry holds them uniformly. Each definition stays internally typed.
 export const TIMELINE_TRACKS: TrackDefinition[] = [
 	powerTrack as unknown as TrackDefinition,
+	platterTrack as unknown as TrackDefinition,
 	sparklineTrack as unknown as TrackDefinition,
 	processTrack as unknown as TrackDefinition,
 	axisTrack as unknown as TrackDefinition,

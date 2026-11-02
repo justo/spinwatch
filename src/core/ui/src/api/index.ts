@@ -1,4 +1,4 @@
-import type { PoolMonitoring, SleepInspection, WakeSmbClients } from '@spinwatch/shared';
+import type { PlatterIoResponse, PoolMonitoring, SleepInspection, WakeSmbClients } from '@spinwatch/shared';
 export * from './types';
 
 import type {
@@ -160,6 +160,14 @@ export const api = {
 	getActivity: (params?: { pool?: string; from?: number; to?: number }, signal?: AbortSignal) => {
 		const q = new URLSearchParams(params as Record<string, string>).toString();
 		return request<ActivityItemDTO[]>(`/api/activity${q ? '?' + q : ''}`, { signal });
+	},
+	getPlatterIo: (params: { from: number; to: number; span: number }, signal?: AbortSignal) => {
+		const q = new URLSearchParams({
+			from: String(params.from),
+			to: String(params.to),
+			span: String(params.span),
+		}).toString();
+		return request<PlatterIoResponse>(`/api/platter-io?${q}`, { signal });
 	},
 	getPools: (signal?: AbortSignal) => request<PoolStatus[]>('/api/pools', { signal }),
 	getPoolMonitoring: () => request<PoolMonitoring[]>('/api/pools/monitoring'),

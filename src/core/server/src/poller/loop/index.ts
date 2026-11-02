@@ -62,6 +62,8 @@ import {
 	type SourceContext,
 } from './attribution-sources';
 import { classifyPlatter, fetchWakeDiskIo, kernelName, type WakeDiskIo } from './disk-io';
+import { createPlatterRecorder } from './platter-io';
+import { prunePlatterIo } from '../../db/queries/platterIo';
 import { attachSmbSample, sampleSmbSessions } from './smb-sessions';
 import {
 	defaultLogger,
@@ -116,6 +118,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	// Consecutive-failure counters for the probe's attribution endpoints,
 	// stamped to config for the attribution_failing rule (#124).
 	const attributionHealth = createAttributionHealth(db);
+	const recordPlatter = createPlatterRecorder({ db, probe, signal: ac.signal, log });
 
 	let pollTimer: ReturnType<typeof setTimeout> | null = null;
 	let pingTimer: ReturnType<typeof setInterval> | null = null;
@@ -256,6 +259,15 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				}
 			} catch (e) {
 				log.warn('io_sessions prune failed', { err: errString(e) });
+			}
+			try {
+				const { platterIoRetentionDays } = readConfig(db);
+				const buckets = prunePlatterIo(db, platterIoRetentionDays);
+				if (buckets > 0) {
+					log.info('pruned expired platter_io', { retention_days: platterIoRetentionDays, platter_io: buckets });
+				}
+			} catch (e) {
+				log.warn('platter_io prune failed', { err: errString(e) });
 			}
 		};
 		prune();
@@ -677,10 +689,28 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		const wakeMembers = drives.map(drive => observeDrive(drive, now)).filter(m => m !== null);
 		if (wakeMembers.length > 0) await handleWakes(wakeMembers, drives, now, cfg);
 
+		await recordPlatterIo(drives);
+
 		// After the wakes: naming is read-time, so a slow registry read costs only freshness.
 		await syncSchedules();
 		await syncJobs();
 		await syncAtime();
+	};
+
+	// After the wakes, so a backfill after downtime never delays one. Never throws.
+	const recordPlatterIo = async (drives: Drive[]) => {
+		const devices = new Map<string, number>();
+		for (const d of drives) {
+			if (abandonedPools.has(poolKeyOf(d.pool, d.device))) continue;
+			const name = kernelName(d.device);
+			const diskId = name ? getDiskIdByDevice(db, d.device) : null;
+			if (diskId !== null) devices.set(name, diskId);
+		}
+		try {
+			await recordPlatter(devices, unixSeconds(new Date()));
+		} catch (e) {
+			log.warn('platter I/O write failed', { err: errString(e) });
+		}
 	};
 
 	// Groups the tick's wake transitions into one event per pool. The grouping

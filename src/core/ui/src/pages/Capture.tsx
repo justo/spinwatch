@@ -3,6 +3,7 @@ import { Badge } from '../components/ui/Badge';
 import { StatPill } from '../components/ui/StatPill';
 import { useCapture } from '../hooks/useCapture';
 import type { CaptureRun, ProgressSample } from '../api';
+import { bytes } from '../lib/bytes';
 
 const STATE_TONE = { running: 'ok', stale: 'warn', stopped: 'neutral' } as const;
 const STATE_LABEL = { running: 'Running', stale: 'Stalled', stopped: 'Stopped' } as const;
@@ -14,12 +15,6 @@ function duration(seconds: number): string {
 	const h = Math.floor(m / 60);
 	if (h < 48) return `${h}h ${m % 60}m`;
 	return `${Math.floor(h / 24)}d ${h % 24}h`;
-}
-
-function bytes(n: number): string {
-	if (n < 1024) return `${n} B`;
-	if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-	return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function when(unix: number): string {
