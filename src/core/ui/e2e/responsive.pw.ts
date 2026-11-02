@@ -10,7 +10,7 @@ const WIDTHS = [
 	{ name: '768 (tablet)', width: 768, height: 900 },
 ];
 
-const ROUTES = ['/', '/drives', '/timeline', '/events', '/inspection', '/settings', '/system', '/probe/logs'];
+const ROUTES = ['/', '/drives', '/timeline', '/events', '/inspection', '/settings', '/system', '/logs'];
 
 const DISKS = [
 	{

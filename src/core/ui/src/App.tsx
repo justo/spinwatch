@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, lazy, Suspense, type ReactNode } from 'react';
 import { api } from './api';
-import { BrowserRouter, Routes, Route, useLocation } from 'react-router';
+import { BrowserRouter, Navigate, Routes, Route, useLocation } from 'react-router';
 import { Tooltip } from 'react-tooltip';
 import { TimeFormatProvider } from './hooks/useTimeFormat';
 import { AuthProvider, useAuth } from './hooks/useAuth';
@@ -176,7 +176,9 @@ function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
 									<Route path="/inspection" element={<Inspection />} />
 									<Route path="/settings" element={<Settings />} />
 									<Route path="/system" element={<System />} />
-									<Route path="/probe/logs" element={<Logs />} />
+									<Route path="/logs" element={<Logs />} />
+									{/* Probe-only until core logged there too (#34); kept for old links. */}
+									<Route path="/probe/logs" element={<Navigate to="/logs" replace />} />
 									<Route path="/capture" element={<Capture />} />
 									{/* Unlisted routes — reachable by URL, not in nav */}
 									<Route path="/events" element={<Events />} />

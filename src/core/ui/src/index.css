@@ -1706,7 +1706,7 @@ a:focus-visible {
 	opacity: 0.4;
 }
 
-/* ── Probe · Logs ────────────────────────────────────── */
+/* ── Logs ───────────────────────────────────────────── */
 .prb-error {
 	color: var(--alert);
 	padding: 12px 0;
@@ -1833,7 +1833,7 @@ a:focus-visible {
 }
 .prb-log-entry {
 	display: grid;
-	grid-template-columns: 104px 46px 1fr;
+	grid-template-columns: 104px 40px 46px 1fr;
 	gap: 0 10px;
 	padding: 1px 12px;
 	cursor: pointer;
@@ -1869,6 +1869,26 @@ a:focus-visible {
 .prb-log-lvl {
 	font-weight: 500;
 	letter-spacing: 0.06em;
+}
+.prb-log-src {
+	font-size: 9px;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	white-space: nowrap;
+	align-self: center;
+	justify-self: start;
+	padding: 0 4px;
+	border-radius: var(--r-sm);
+	line-height: 1.5;
+	border: var(--border-1);
+}
+.prb-log-src--core {
+	color: var(--fg-1);
+	border-color: var(--ink-4);
+	background: var(--ink-3);
+}
+.prb-log-src--probe {
+	color: var(--fg-3);
 }
 .prb-lvl-debug {
 	color: var(--fg-3);
@@ -1907,7 +1927,7 @@ a:focus-visible {
 	color: var(--fg-3);
 }
 .prb-log-detail {
-	grid-column: 3 / -1;
+	grid-column: 4 / -1;
 	margin: 6px 0 0;
 	display: flex;
 	flex-direction: column;
@@ -2978,7 +2998,7 @@ a:focus-visible {
 	   after a fixed timestamp and level column, and wraps rather than
 	   ellipsing away the part that says what happened. */
 	.prb-log-entry {
-		grid-template-columns: auto 1fr;
+		grid-template-columns: auto auto 1fr;
 		gap: 0 8px;
 		padding: 4px 10px;
 	}

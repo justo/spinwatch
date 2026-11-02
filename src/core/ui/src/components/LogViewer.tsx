@@ -1,9 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
-import type { ProbeLog } from '../api';
+import type { LogLine, LogService } from '../api';
 
 export const LEVEL_CHIPS = ['ALL', 'ERROR', 'WARN', 'INFO', 'DEBUG'] as const;
 export type LevelChip = (typeof LEVEL_CHIPS)[number];
+
+export const SOURCE_CHIPS = ['BOTH', 'CORE', 'PROBE'] as const;
+export type SourceChip = (typeof SOURCE_CHIPS)[number];
+
+export function sourceOf(chip: SourceChip): LogService | undefined {
+	return chip === 'BOTH' ? undefined : (chip.toLowerCase() as LogService);
+}
 
 function fmtLogTime(t: number): string {
 	const d = new Date(t);
@@ -23,7 +30,7 @@ function fmtAttrValFull(v: unknown): string {
 	return String(v);
 }
 
-function LogEntry({ item }: { item: ProbeLog }) {
+function LogEntry({ item }: { item: LogLine }) {
 	const [expanded, setExpanded] = useState(false);
 	const lvl = item.level.toLowerCase();
 	const attrs = item.attrs ? Object.entries(item.attrs) : [];
@@ -42,6 +49,7 @@ function LogEntry({ item }: { item: ProbeLog }) {
 			aria-expanded={expanded}
 		>
 			<span className="prb-log-ts">{fmtLogTime(item.time)}</span>
+			<span className={`prb-log-src prb-log-src--${item.source}`}>{item.source}</span>
 			<span className={`prb-log-lvl prb-lvl-${lvl}`}>{item.level.toUpperCase()}</span>
 			<span className={`prb-log-msg prb-log-msg--${lvl}`}>
 				{item.msg}
@@ -60,6 +68,10 @@ function LogEntry({ item }: { item: ProbeLog }) {
 					<div className="prb-log-detail-row">
 						<dt className="prb-log-detail-key">time</dt>
 						<dd className="prb-log-detail-val">{new Date(item.time).toISOString()}</dd>
+					</div>
+					<div className="prb-log-detail-row">
+						<dt className="prb-log-detail-key">source</dt>
+						<dd className="prb-log-detail-val">{item.source}</dd>
 					</div>
 					<div className="prb-log-detail-row">
 						<dt className="prb-log-detail-key">level</dt>
@@ -82,13 +94,15 @@ function LogEntry({ item }: { item: ProbeLog }) {
 }
 
 interface LogViewerProps {
-	entries: ProbeLog[];
-	// Level chip and search are owned by the page: they drive the server-side
+	entries: LogLine[];
+	// Level, source and search are owned by the page: they drive the server-side
 	// fetch (full rotated history), so the entries handed in are already the
 	// authoritative filtered set — this component just renders them.
 	filter: LevelChip;
+	source: SourceChip;
 	search: string;
 	onFilterChange: (chip: LevelChip) => void;
+	onSourceChange: (chip: SourceChip) => void;
 	onSearchChange: (search: string) => void;
 	paused: boolean;
 	onTogglePause: () => void;
@@ -98,8 +112,10 @@ interface LogViewerProps {
 export function LogViewer({
 	entries,
 	filter,
+	source,
 	search,
 	onFilterChange,
+	onSourceChange,
 	onSearchChange,
 	paused,
 	onTogglePause,
@@ -139,6 +155,18 @@ export function LogViewer({
 						</button>
 					))}
 				</div>
+				<div className="prb-chips" role="group" aria-label="Source">
+					{SOURCE_CHIPS.map(src => (
+						<button
+							key={src}
+							className={`prb-chip prb-chip--src${source === src ? ' is-on' : ''}`}
+							aria-pressed={source === src}
+							onClick={() => onSourceChange(src)}
+						>
+							{src}
+						</button>
+					))}
+				</div>
 				<input
 					className="prb-search"
 					type="text"
@@ -167,7 +195,7 @@ export function LogViewer({
 					<button className="sw-btn sw-btn--ghost prb-ctrl-btn" onClick={onClear}>
 						clear
 					</button>
-					<a className="sw-btn sw-btn--ghost prb-ctrl-btn" href={api.logsDownloadUrl} download>
+					<a className="sw-btn sw-btn--ghost prb-ctrl-btn" href={api.logsDownloadUrl(sourceOf(source))} download>
 						↓ download
 					</a>
 				</div>
@@ -182,6 +210,7 @@ export function LogViewer({
 
 			<footer className="prb-log-foot">
 				<span className="eyebrow">{entries.length} lines</span>
+				{source !== 'BOTH' && <span className="eyebrow prb-foot-dim">source: {source}</span>}
 				{filter !== 'ALL' && <span className="eyebrow prb-foot-dim">level: {filter}</span>}
 				{search && <span className="eyebrow prb-foot-dim">"{search}"</span>}
 			</footer>

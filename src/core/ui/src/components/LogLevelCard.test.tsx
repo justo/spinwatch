@@ -1,0 +1,83 @@
+import { describe, test, expect, vi, beforeEach } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { LogLevels } from '@spinwatch/shared';
+import { LogLevelCard, levelHelp } from './LogLevelCard';
+import { api } from '../api';
+
+const fresh: LogLevels = {
+	core: { stored: null, current: 'info' },
+	probe: { stored: null, current: 'info' },
+};
+
+beforeEach(() => {
+	vi.restoreAllMocks();
+	vi.spyOn(api, 'getLogLevels').mockResolvedValue(fresh);
+});
+
+function pressed(group: string): string | null {
+	const buttons = within(screen.getByRole('group', { name: group })).getAllByRole('button');
+	return buttons.find(b => b.getAttribute('aria-pressed') === 'true')?.textContent ?? null;
+}
+
+describe('LogLevelCard', () => {
+	test('shows each service at its running level when nothing is stored', async () => {
+		render(<LogLevelCard />);
+		await screen.findByRole('group', { name: 'Core log level' });
+		expect(pressed('Core log level')).toBe('info');
+		expect(pressed('Probe log level')).toBe('info');
+		expect(screen.getAllByText(/from the container's LOG_LEVEL/)).toHaveLength(2);
+	});
+
+	test('choosing a probe level saves it and shows the result', async () => {
+		const set = vi.spyOn(api, 'setLogLevel').mockResolvedValue({
+			core: fresh.core,
+			probe: { stored: 'debug', current: 'debug' },
+			delivered: true,
+		});
+		render(<LogLevelCard />);
+		const group = await screen.findByRole('group', { name: 'Probe log level' });
+		await userEvent.click(within(group).getByRole('button', { name: 'debug' }));
+
+		expect(set).toHaveBeenCalledWith('probe', 'debug');
+		await waitFor(() => expect(pressed('Probe log level')).toBe('debug'));
+		expect(pressed('Core log level')).toBe('info');
+		expect(screen.getByText(/Running at debug\. Overrides/)).toBeInTheDocument();
+	});
+
+	test('a level the probe did not take yet says it is waiting', async () => {
+		vi.spyOn(api, 'setLogLevel').mockResolvedValue({
+			core: fresh.core,
+			probe: { stored: 'warn', current: 'info' },
+			delivered: false,
+		});
+		render(<LogLevelCard />);
+		const group = await screen.findByRole('group', { name: 'Probe log level' });
+		await userEvent.click(within(group).getByRole('button', { name: 'warn' }));
+		expect(await screen.findByText(/Saved as warn; waiting for the probe/)).toBeInTheDocument();
+		expect(pressed('Probe log level')).toBe('warn');
+	});
+
+	test('a refused save is shown, not swallowed', async () => {
+		vi.spyOn(api, 'setLogLevel').mockRejectedValue(new Error('level must be one of: debug, info, warn, error'));
+		render(<LogLevelCard />);
+		const group = await screen.findByRole('group', { name: 'Core log level' });
+		await userEvent.click(within(group).getByRole('button', { name: 'error' }));
+		expect(await screen.findByText(/level must be one of/)).toBeInTheDocument();
+	});
+});
+
+describe('LogLevelCard against a server without the route', () => {
+	test('an unexpected body is a load error, not a crash', async () => {
+		vi.spyOn(api, 'getLogLevels').mockResolvedValue([] as unknown as LogLevels);
+		render(<LogLevelCard />);
+		expect(await screen.findByText('Could not load log levels')).toBeInTheDocument();
+	});
+});
+
+describe('levelHelp', () => {
+	test('an unreachable probe with a stored level says it will get it later', () => {
+		const levels: LogLevels = { ...fresh, probe: { stored: 'debug', current: null } };
+		expect(levelHelp('probe', levels, false)).toMatch(/not answering, and gets it when it is back/);
+	});
+});
