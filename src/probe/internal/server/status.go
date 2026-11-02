@@ -60,6 +60,11 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		"placement":         facts,
 		"power_poll":        PowerPollMethod,
 	}
+	// Core replays its stored level whenever this differs (#400), so a restart
+	// that came back on LOG_LEVEL is corrected on the next tick.
+	if s.logLevel != nil {
+		body["log_level"] = LevelName(s.logLevel.Level())
+	}
 	// Absent when this probe cannot compare, which is not "everything reached".
 	if s.poolAccessFn != nil {
 		if access := s.poolAccessFn(); access != nil {
@@ -140,6 +145,12 @@ func (s *Server) handleLogLevel(w http.ResponseWriter, r *http.Request) {
 	s.logLevel.Set(level)
 	s.log.Info("log level changed", "level", level)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// LevelName is ParseLevel's inverse, lowercase; a level between the four named
+// ones keeps slog's own spelling (e.g. "info+2").
+func LevelName(level slog.Level) string {
+	return strings.ToLower(level.String())
 }
 
 // ParseLevel maps a level name (case-insensitive) to a slog.Level. ok is false
