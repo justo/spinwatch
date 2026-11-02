@@ -33,7 +33,7 @@ type Drive struct {
 	// TrueNAS' configured APM level, verbatim from disk.query (#20).
 	AdvPowerMgmt string `json:"adv_power_mgmt,omitempty"`
 	// EPC is nil until a background read has completed for this drive (#238):
-	// the first poll that finds it spinning schedules the read, a later one
+	// the first poll that finds it at 0xff schedules the read, a later one
 	// serves the answer. Absent means "not known yet", never a guessed value.
 	EPC *drives.EPCTimers `json:"epc,omitempty"`
 }
@@ -109,7 +109,7 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 		pending.Add(1)
 		go func() {
 			defer pending.Done()
-			drive, ok := s.readDrive(device, identity, maxAge)
+			drive, ok := s.readDrive(device, identity, maxAge, platform.StandbyTimer(standby[device]))
 			if !ok {
 				return
 			}
@@ -130,9 +130,10 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, driveList)
 }
 
-// readDrive sends an ATA drive one command, CHECK POWER MODE, with identity from
-// the ATA cache (#407). A scsi drive is UNSUPPORTED and sent nothing (#355, #356).
-func (s *Server) readDrive(device string, identity map[string]platform.DiskIdentity, maxAge time.Duration) (*Drive, bool) {
+// readDrive sends an ATA drive one command, CHECK POWER MODE, with identity and
+// EPC timers from caches (#407, #416). A scsi drive is UNSUPPORTED and sent
+// nothing (#355, #356).
+func (s *Server) readDrive(device string, identity map[string]platform.DiskIdentity, maxAge, standby time.Duration) (*Drive, bool) {
 	name := drives.KernelName(device)
 	known, haveKnown := platformIdentity(device, name, identity)
 	transport := s.transportFn(name)
@@ -165,7 +166,8 @@ func (s *Server) readDrive(device string, identity map[string]platform.DiskIdent
 		ATAStatus: reading.Registers,
 		Transport: transport,
 	}
-	if timers, ok := s.epcCache.TimersFor(device, drive.Serial, reading.Spinning, maxAge, s.epcTimersFn); ok {
+	epc := drives.EPCQuery{Device: device, Serial: drive.Serial, Awake: reading.Awake, Standby: standby, MaxAge: maxAge}
+	if timers, ok := s.epcCache.TimersFor(epc, s.epcTimersFn); ok {
 		drive.EPC = &timers
 	}
 	return drive, true

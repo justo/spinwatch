@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 )
 
 // disk.query on the rig (#271): 16 rows for 14 vdev files, a boot disk and a
@@ -128,6 +129,20 @@ func TestHDDStandbyByDevice_SetValueIsAString(t *testing.T) {
 	}
 	if standby["/dev/sdj"] != "ALWAYS ON" {
 		t.Errorf("standby[/dev/sdj] = %q, want ALWAYS ON", standby["/dev/sdj"])
+	}
+	if got := StandbyTimer(standby["/dev/sdi"]); got != 30*time.Minute {
+		t.Errorf("StandbyTimer(%q) = %v, want 30m", standby["/dev/sdi"], got)
+	}
+	if got := StandbyTimer(standby["/dev/sdj"]); got != 0 {
+		t.Errorf("StandbyTimer(%q) = %v, want 0", standby["/dev/sdj"], got)
+	}
+}
+
+func TestStandbyTimer_NoTimerUnlessAPositiveMinuteCount(t *testing.T) {
+	for _, setting := range []string{"", "ALWAYS ON", "0", "-5", "30m", "1.5"} {
+		if got := StandbyTimer(setting); got != 0 {
+			t.Errorf("StandbyTimer(%q) = %v, want 0", setting, got)
+		}
 	}
 }
 

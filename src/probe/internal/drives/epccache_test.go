@@ -23,34 +23,57 @@ func countingRead(calls *int, timers EPCTimers, err error) EPCTimersFn {
 	}
 }
 
-func TestEPCCache_ReadsOnlyWhenSpinning(t *testing.T) {
+// awakeQuery is a 0xff poll of one drive with no standby timer known.
+func awakeQuery() EPCQuery {
+	return EPCQuery{Device: "/dev/sda", Serial: "SERIAL1", Awake: true, MaxAge: DefaultEPCMaxAge}
+}
+
+var errTransient = errors.New("openSeaChest_PowerControl timed out")
+
+// The gate is the decode table's own flag, so the readings here come from it:
+// IDLE_B and IDLE_C unload heads or slow the platters, and a read there lifts
+// the drive out of the state being watched (#416).
+func TestEPCCache_ReadsOnlyAt0xff(t *testing.T) {
+	notAwake := map[string]PowerReading{
+		"UNREADABLE": unreadable(errTransient),
+	}
+	for _, count := range []byte{0x80, 0x81, 0x82, 0x83, 0x00, 0x01, 0x40, 0x41, 0x7f} {
+		mode := decodePowerMode(count)
+		notAwake[mode.name] = PowerReading{State: mode.name, Awake: mode.awake}
+	}
+	for state, reading := range notAwake {
+		t.Run(state, func(t *testing.T) {
+			now := time.Now()
+			c := newTestCache(&now)
+			calls := 0
+			q := awakeQuery()
+			q.Awake = reading.Awake
+			for range 3 {
+				c.TimersFor(q, countingRead(&calls, EPCTimers{Supported: true}, nil))
+				now = now.Add(MaxEPCMaxAge)
+			}
+			if calls != 0 {
+				t.Errorf("openSeaChest ran %d times against a drive in %s", calls, state)
+			}
+		})
+	}
+
 	now := time.Now()
 	c := newTestCache(&now)
 	calls := 0
-	ms := int64(1800000)
-	read := countingRead(&calls, EPCTimers{Supported: true, StandbyZ: &EPCTimer{Enabled: true, Ms: ms}}, nil)
-
-	if _, ok := c.TimersFor("/dev/sda", "SERIAL1", false, DefaultEPCMaxAge, read); ok {
-		t.Error("expected no timers for a drive in STANDBY")
-	}
-	if calls != 0 {
-		t.Errorf("read must not be attempted for a sleeping drive, got %d calls", calls)
-	}
-
-	// The first spinning poll schedules the read and answers from cache
-	// (empty); the next poll serves it.
-	if _, ok := c.TimersFor("/dev/sda", "SERIAL1", true, DefaultEPCMaxAge, read); ok {
+	mode := decodePowerMode(0xff)
+	q := awakeQuery()
+	q.Awake = mode.awake
+	read := countingRead(&calls, EPCTimers{Supported: true, StandbyZ: &EPCTimer{Enabled: true, Ms: 1800000}}, nil)
+	if _, ok := c.TimersFor(q, read); ok {
 		t.Error("the poll that schedules a read must not wait for it")
 	}
-	timers, ok := c.TimersFor("/dev/sda", "SERIAL1", true, DefaultEPCMaxAge, read)
-	if !ok {
-		t.Fatal("expected timers once the scheduled read completed")
-	}
-	if timers.StandbyZ == nil || timers.StandbyZ.Ms != 1800000 {
-		t.Errorf("StandbyZ = %+v, want 1800000ms", timers.StandbyZ)
+	timers, ok := c.TimersFor(q, read)
+	if !ok || timers.StandbyZ == nil || timers.StandbyZ.Ms != 1800000 {
+		t.Errorf("timers = %+v ok=%v, want StandbyZ 1800000ms once read", timers, ok)
 	}
 	if calls != 1 {
-		t.Errorf("expected exactly one read, got %d", calls)
+		t.Errorf("expected exactly one read at 0xff, got %d", calls)
 	}
 }
 
@@ -71,13 +94,13 @@ func TestEPCCache_ReadHappensInBackground(t *testing.T) {
 	}
 	read := func(string) (EPCTimers, error) { return EPCTimers{Supported: true}, nil }
 
-	if _, ok := c.TimersFor("/dev/sda", "SERIAL1", true, DefaultEPCMaxAge, read); ok {
+	if _, ok := c.TimersFor(awakeQuery(), read); ok {
 		t.Error("TimersFor must not block on the read it schedules")
 	}
 	close(release)
 	<-done
 
-	if _, ok := c.TimersFor("/dev/sda", "SERIAL1", true, DefaultEPCMaxAge, read); !ok {
+	if _, ok := c.TimersFor(awakeQuery(), read); !ok {
 		t.Error("expected the completed background read to be served")
 	}
 }
@@ -93,7 +116,7 @@ func TestEPCCache_OneReadInFlightPerDrive(t *testing.T) {
 	read := countingRead(&calls, EPCTimers{Supported: true}, nil)
 
 	for range 5 {
-		c.TimersFor("/dev/sda", "SERIAL1", true, DefaultEPCMaxAge, read)
+		c.TimersFor(awakeQuery(), read)
 	}
 	if len(pending) != 1 {
 		t.Errorf("scheduled %d reads while one was in flight, want 1", len(pending))
@@ -106,9 +129,10 @@ func TestEPCCache_CachesSuccessBySerial(t *testing.T) {
 	calls := 0
 	read := countingRead(&calls, EPCTimers{Supported: true}, nil)
 
-	c.TimersFor("/dev/sda", "SERIAL1", true, DefaultEPCMaxAge, read)
-	c.TimersFor("/dev/sda", "SERIAL1", true, DefaultEPCMaxAge, read)
-	if _, ok := c.TimersFor("/dev/sdb", "SERIAL1", false, DefaultEPCMaxAge, read); !ok {
+	c.TimersFor(awakeQuery(), read)
+	c.TimersFor(awakeQuery(), read)
+	renamed := EPCQuery{Device: "/dev/sdb", Serial: "SERIAL1", MaxAge: DefaultEPCMaxAge}
+	if _, ok := c.TimersFor(renamed, read); !ok {
 		t.Error("a renamed device with the same serial must still be served from cache")
 	}
 
@@ -124,31 +148,49 @@ func TestEPCCache_RefreshesAfterTTL(t *testing.T) {
 	now := time.Now()
 	c := newTestCache(&now)
 	calls := 0
-	first, second := int64(1000), int64(2000)
 	read := func(string) (EPCTimers, error) {
 		calls++
-		if calls == 1 {
-			return EPCTimers{Supported: true, StandbyZ: &EPCTimer{Enabled: true, Ms: first}}, nil
-		}
-		return EPCTimers{Supported: true, StandbyZ: &EPCTimer{Enabled: true, Ms: second}}, nil
+		return EPCTimers{Supported: true, StandbyZ: &EPCTimer{Enabled: true, Ms: int64(calls) * 1000}}, nil
 	}
 
-	c.TimersFor("/dev/sda", "SERIAL1", true, DefaultEPCMaxAge, read)
+	c.TimersFor(awakeQuery(), read)
 	now = now.Add(DefaultEPCMaxAge - time.Minute)
-	if _, ok := c.TimersFor("/dev/sda", "SERIAL1", true, DefaultEPCMaxAge, read); !ok || calls != 1 {
+	if _, ok := c.TimersFor(awakeQuery(), read); !ok || calls != 1 {
 		t.Errorf("a fresh reading must not be re-read: ok=%v calls=%d", ok, calls)
 	}
 
 	now = now.Add(2 * time.Minute)
-	timers, ok := c.TimersFor("/dev/sda", "SERIAL1", true, DefaultEPCMaxAge, read)
-	if !ok {
+	if _, ok := c.TimersFor(awakeQuery(), read); !ok {
 		t.Fatal("the stale reading must still be served while its refresh runs")
 	}
 	if calls != 2 {
 		t.Errorf("expected a refresh past the TTL, got %d calls", calls)
 	}
-	if timers, _ = c.TimersFor("/dev/sda", "SERIAL1", true, DefaultEPCMaxAge, read); timers.StandbyZ == nil || timers.StandbyZ.Ms != 2000 {
-		t.Errorf("StandbyZMs = %v, want the refreshed 2000", timers.StandbyZ)
+	if timers, _ := c.TimersFor(awakeQuery(), read); timers.StandbyZ == nil || timers.StandbyZ.Ms != 2000 {
+		t.Errorf("StandbyZ = %v, want the refreshed 2000", timers.StandbyZ)
+	}
+}
+
+// A caller's short max age must not space two reads closer than the drive's
+// standby timer allows, or a timer-resetting drive is held awake by refreshes.
+func TestEPCCache_RefreshNeverSoonerThanTheReadGap(t *testing.T) {
+	now := time.Now()
+	c := newTestCache(&now)
+	calls := 0
+	read := countingRead(&calls, EPCTimers{Supported: true}, nil)
+	q := awakeQuery()
+	q.Standby, q.MaxAge = 2*time.Hour, time.Hour
+
+	c.TimersFor(q, read)
+	now = now.Add(readGap(q.Standby) - time.Second)
+	c.TimersFor(q, read)
+	if calls != 1 {
+		t.Fatalf("re-read %v after the last read, inside twice a %v standby timer", readGap(q.Standby)-time.Second, q.Standby)
+	}
+	now = now.Add(time.Second)
+	c.TimersFor(q, read)
+	if calls != 2 {
+		t.Errorf("expected a refresh once the read gap passed, got %d calls", calls)
 	}
 }
 
@@ -164,8 +206,8 @@ func TestEPCCache_PermanentFailureIsNotRetried(t *testing.T) {
 			read := countingRead(&calls, EPCTimers{}, fmt.Errorf("wrapped: %w", err))
 
 			for range 3 {
-				c.TimersFor("/dev/nvme0n1", "SERIAL1", true, DefaultEPCMaxAge, read)
-				now = now.Add(epcRetryCeiling * 10)
+				c.TimersFor(awakeQuery(), read)
+				now = now.Add(MaxEPCMaxAge)
 			}
 			if calls != 1 {
 				t.Errorf("expected one attempt for a settled failure, got %d", calls)
@@ -174,39 +216,131 @@ func TestEPCCache_PermanentFailureIsNotRetried(t *testing.T) {
 	}
 }
 
-// A missing host binary, a timeout or a busy drive can clear, so those stay
-// retryable — but on a backoff, not once per poll tick.
-func TestEPCCache_TransientFailureBacksOff(t *testing.T) {
+// A transient failure is retried no sooner than twice the drive's standby timer
+// and never sooner than the floor; with no timer known, a full refresh interval.
+func TestEPCCache_RetrySpacing(t *testing.T) {
+	cases := []struct {
+		name    string
+		standby time.Duration
+		maxAge  time.Duration
+		want    time.Duration
+	}{
+		{"short timer takes the floor", 10 * time.Minute, DefaultEPCMaxAge, epcRetryFloor},
+		{"30 min timer", 30 * time.Minute, DefaultEPCMaxAge, time.Hour},
+		{"long timer", 2 * time.Hour, DefaultEPCMaxAge, 4 * time.Hour},
+		{"timer beyond max age", 5 * time.Hour, DefaultEPCMaxAge, 10 * time.Hour},
+		{"unknown takes the max age", 0, DefaultEPCMaxAge, DefaultEPCMaxAge},
+		{"unknown never under the floor", 0, MinEPCMaxAge, epcRetryFloor},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Now()
+			c := newTestCache(&now)
+			calls := 0
+			read := countingRead(&calls, EPCTimers{}, errTransient)
+			q := awakeQuery()
+			q.Standby, q.MaxAge = tc.standby, tc.maxAge
+
+			c.TimersFor(q, read)
+			start := now
+			for now = start.Add(30 * time.Second); now.Before(start.Add(tc.want)); now = now.Add(30 * time.Second) {
+				c.TimersFor(q, read)
+			}
+			now = start.Add(tc.want - time.Second)
+			c.TimersFor(q, read)
+			if calls != 1 {
+				t.Fatalf("retried %d times within %v of a failure", calls-1, tc.want)
+			}
+			if tc.want < tc.standby {
+				t.Fatalf("case spaces retries %v, under the %v standby timer", tc.want, tc.standby)
+			}
+			now = start.Add(tc.want)
+			c.TimersFor(q, read)
+			if calls != 2 {
+				t.Errorf("expected a retry at %v, got %d calls", tc.want, calls)
+			}
+		})
+	}
+}
+
+// A retry that comes due while the drive is not at 0xff waits for a 0xff tick.
+func TestEPCCache_RetryWaitsForAwake(t *testing.T) {
 	now := time.Now()
 	c := newTestCache(&now)
 	calls := 0
-	read := countingRead(&calls, EPCTimers{}, errors.New("openSeaChest_PowerControl not found"))
+	read := countingRead(&calls, EPCTimers{}, errTransient)
+	q := awakeQuery()
 
-	c.TimersFor("/dev/sda", "SERIAL1", true, DefaultEPCMaxAge, read)
-	for range 20 { // twenty poll ticks inside the first backoff window
-		now = now.Add(time.Second)
-		c.TimersFor("/dev/sda", "SERIAL1", true, DefaultEPCMaxAge, read)
-	}
+	c.TimersFor(q, read)
+	now = now.Add(retryAfter(q))
+	q.Awake = false
+	c.TimersFor(q, read)
 	if calls != 1 {
-		t.Errorf("expected the backoff to hold the poll path off, got %d calls", calls)
+		t.Fatalf("retried a drive not at 0xff: %d calls", calls)
+	}
+	q.Awake = true
+	c.TimersFor(q, read)
+	if calls != 2 {
+		t.Errorf("expected the retry on the next 0xff tick, got %d calls", calls)
+	}
+}
+
+func TestEPCCache_GivesUpAfterConsecutiveFailures(t *testing.T) {
+	now := time.Now()
+	c := newTestCache(&now)
+	calls := 0
+	read := countingRead(&calls, EPCTimers{}, errTransient)
+	q := awakeQuery()
+
+	for range epcMaxFailures + 5 {
+		c.TimersFor(q, read)
+		now = now.Add(MaxEPCMaxAge)
+	}
+	if calls != epcMaxFailures {
+		t.Errorf("attempted %d reads, want %d and then none", calls, epcMaxFailures)
+	}
+}
+
+// Only consecutive failures count, and a drive that has given up still serves
+// the last reading it had.
+func TestEPCCache_SuccessResetsTheFailureCount(t *testing.T) {
+	now := time.Now()
+	c := newTestCache(&now)
+	calls := 0
+	var fail bool
+	read := func(string) (EPCTimers, error) {
+		calls++
+		if fail {
+			return EPCTimers{}, errTransient
+		}
+		return EPCTimers{Supported: true}, nil
+	}
+	q := awakeQuery()
+	poll := func() {
+		c.TimersFor(q, read)
+		now = now.Add(MaxEPCMaxAge)
 	}
 
-	now = now.Add(epcRetryFloor)
-	c.TimersFor("/dev/sda", "SERIAL1", true, DefaultEPCMaxAge, read)
-	if calls != 2 {
-		t.Errorf("expected a retry once the backoff elapsed, got %d calls", calls)
+	fail = true
+	for range epcMaxFailures - 1 {
+		poll()
 	}
-
-	// …and the window widens rather than staying at the floor.
-	now = now.Add(epcRetryFloor)
-	c.TimersFor("/dev/sda", "SERIAL1", true, DefaultEPCMaxAge, read)
-	if calls != 2 {
-		t.Errorf("expected the second backoff to be longer than the first, got %d calls", calls)
+	fail = false
+	poll()
+	fail = true
+	for range epcMaxFailures - 1 {
+		poll()
 	}
-	now = now.Add(epcRetryCeiling)
-	c.TimersFor("/dev/sda", "SERIAL1", true, DefaultEPCMaxAge, read)
-	if calls != 3 {
-		t.Errorf("expected a retry after the widened backoff, got %d calls", calls)
+	if want := 2*epcMaxFailures - 1; calls != want {
+		t.Fatalf("attempted %d reads, want %d: a success must reset the count", calls, want)
+	}
+	poll()
+	poll()
+	if want := 2 * epcMaxFailures; calls != want {
+		t.Errorf("attempted %d reads, want %d: the run reaching %d must retire the drive", calls, want, epcMaxFailures)
+	}
+	if _, ok := c.TimersFor(q, read); !ok {
+		t.Error("a retired drive must keep serving its last good reading")
 	}
 }
 
@@ -214,9 +348,10 @@ func TestEPCCache_NoSerialNeverReads(t *testing.T) {
 	now := time.Now()
 	c := newTestCache(&now)
 	calls := 0
-	read := countingRead(&calls, EPCTimers{}, nil)
+	q := awakeQuery()
+	q.Serial = ""
 
-	if _, ok := c.TimersFor("/dev/sda", "", true, DefaultEPCMaxAge, read); ok {
+	if _, ok := c.TimersFor(q, countingRead(&calls, EPCTimers{}, nil)); ok {
 		t.Error("expected no timers with an empty serial")
 	}
 	if calls != 0 {
@@ -231,18 +366,18 @@ func TestEPCCache_ShorterMaxAgeRetiresAnOlderReading(t *testing.T) {
 	now := time.Now()
 	c := newTestCache(&now)
 	calls := 0
-	read := func(string) (EPCTimers, error) {
-		calls++
-		return EPCTimers{Supported: true}, nil
-	}
+	read := countingRead(&calls, EPCTimers{Supported: true}, nil)
+	q := awakeQuery()
 
-	c.TimersFor("/dev/sda", "SERIAL1", true, 6*time.Hour, read)
+	q.MaxAge = 6 * time.Hour
+	c.TimersFor(q, read)
 	now = now.Add(time.Hour)
-	if _, ok := c.TimersFor("/dev/sda", "SERIAL1", true, 6*time.Hour, read); !ok || calls != 1 {
+	if _, ok := c.TimersFor(q, read); !ok || calls != 1 {
 		t.Fatalf("still fresh under the old window: ok=%v calls=%d", ok, calls)
 	}
 
-	if _, ok := c.TimersFor("/dev/sda", "SERIAL1", true, 30*time.Minute, read); !ok {
+	q.MaxAge = 30 * time.Minute
+	if _, ok := c.TimersFor(q, read); !ok {
 		t.Error("the stale reading must still be served while its refresh runs")
 	}
 	if calls != 2 {

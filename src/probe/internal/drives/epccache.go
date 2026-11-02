@@ -19,17 +19,18 @@ const (
 	DefaultEPCMaxAge = 6 * time.Hour
 
 	// MinEPCMaxAge / MaxEPCMaxAge clamp what a caller may ask for. The floor is
-	// not a fork-rate guard — the spinning gate and the retry backoff are — it
-	// is the point below which a re-read tells the user nothing new, since
-	// nothing but disk.update moves these timers.
+	// not a fork-rate guard — the awake gate and the read spacing are — it is
+	// the point below which a re-read tells the user nothing new, since nothing
+	// but disk.update moves these timers.
 	MinEPCMaxAge = 5 * time.Minute
 	MaxEPCMaxAge = 30 * 24 * time.Hour
 
-	// A failed read backs off instead of retrying per tick: GET /drives is the
-	// poll endpoint, so a host with no openSeaChest would otherwise fork one
-	// process per drive per tick forever.
-	epcRetryFloor   = time.Minute
-	epcRetryCeiling = 30 * time.Minute
+	// epcRetryFloor is the least time between a failed read and the next attempt,
+	// whatever the drive's standby timer says.
+	epcRetryFloor = time.Hour
+	// epcMaxFailures transient failures in a row retire a drive until the probe
+	// restarts; a success resets the count. Why three: src/probe/CLAUDE.md.
+	epcMaxFailures = 3
 )
 
 // ClampEPCMaxAge folds an out-of-range or absent request onto the supported
@@ -41,19 +42,58 @@ func ClampEPCMaxAge(d time.Duration) time.Duration {
 	return min(max(d, MinEPCMaxAge), MaxEPCMaxAge)
 }
 
-// epcEntry is one drive's cache slot: the last good reading, when it was taken,
-// and when the next attempt is allowed after a failure. Staleness is measured
-// against readAt rather than stored as an expiry, so shortening the configured
-// window retires a reading that is already older than it — an expiry computed
-// under the old setting would outlive the setting that produced it.
+// EPCQuery is one drive's poll, as far as its EPC timers are concerned.
+type EPCQuery struct {
+	Device, Serial string
+	// Awake is PowerReading.Awake: a read starts only on a 0xff tick.
+	Awake bool
+	// Standby is the drive's configured HDD Standby, 0 when unknown or ALWAYS ON.
+	Standby time.Duration
+	// MaxAge is the caller's freshness bound, clamped by ClampEPCMaxAge.
+	MaxAge time.Duration
+}
+
+// readGap is the least time between two reads of a drive with a standby timer.
+// Twice the timer leaves a drive whose timer a read restarted a whole period to
+// sleep in before the next read may start, so reads alone cannot keep it awake.
+func readGap(standby time.Duration) time.Duration { return 2 * standby }
+
+// refreshAfter is how old a good reading gets before it is re-read.
+func refreshAfter(q EPCQuery) time.Duration { return max(q.MaxAge, readGap(q.Standby)) }
+
+// retryAfter is how long a transient failure holds the next attempt off. With no
+// timer known there is nothing to space against, so it waits a full refresh.
+func retryAfter(q EPCQuery) time.Duration {
+	if q.Standby <= 0 {
+		return max(q.MaxAge, epcRetryFloor)
+	}
+	return max(readGap(q.Standby), epcRetryFloor)
+}
+
+// epcEntry is one drive's cache slot. Times are stored as when things happened,
+// never as expiries, so a changed max age or standby timer applies at once.
 type epcEntry struct {
 	timers    EPCTimers
 	known     bool
 	readAt    time.Time
-	nextTry   time.Time
-	backoff   time.Duration
+	failedAt  time.Time
+	failures  int
 	permanent bool
 	inflight  bool
+}
+
+// due must be called with c.mu held.
+func (e *epcEntry) due(now time.Time, q EPCQuery) bool {
+	switch {
+	case e.inflight || e.permanent || e.failures >= epcMaxFailures:
+		return false
+	case e.failures > 0:
+		return now.Sub(e.failedAt) >= retryAfter(q)
+	case !e.known:
+		return true
+	default:
+		return now.Sub(e.readAt) >= refreshAfter(q)
+	}
 }
 
 // EPCCache holds each drive's EPC timers, keyed by serial (stable across
@@ -81,26 +121,18 @@ func NewEPCCache(log *slog.Logger) *EPCCache {
 	}
 }
 
-// TimersFor answers from cache and never blocks. When the cached reading is
-// older than maxAge it schedules one background read — only while the drive is
-// spinning (#238), so it is never the reason a standby drive
-// wakes. A stale reading keeps being served while its refresh runs: last
-// known beats nothing.
-//
-// maxAge is the caller's, not the cache's: the web service holds the user's
-// setting and sends it per request, so a change takes effect on the next poll
-// with nothing to push to the probe and no restart (#238).
-func (c *EPCCache) TimersFor(device, serial string, spinning bool, maxAge time.Duration, read EPCTimersFn) (EPCTimers, bool) {
-	if serial == "" || read == nil {
+// TimersFor answers from cache and never blocks. When a read is due and the drive
+// reads 0xff it schedules one in the background; a stale reading keeps being
+// served meanwhile, since last known beats nothing.
+func (c *EPCCache) TimersFor(q EPCQuery, read EPCTimersFn) (EPCTimers, bool) {
+	if q.Serial == "" || read == nil {
 		return EPCTimers{}, false
 	}
-	maxAge = ClampEPCMaxAge(maxAge)
+	q.MaxAge = ClampEPCMaxAge(q.MaxAge)
 
 	c.mu.Lock()
-	entry := c.entry(serial)
-	now := c.now()
-	stale := !entry.known || now.Sub(entry.readAt) >= maxAge
-	start := stale && !entry.inflight && !entry.permanent && !now.Before(entry.nextTry) && spinning
+	entry := c.entry(q.Serial)
+	start := q.Awake && entry.due(c.now(), q)
 	if start {
 		entry.inflight = true
 	}
@@ -108,7 +140,7 @@ func (c *EPCCache) TimersFor(device, serial string, spinning bool, maxAge time.D
 	c.mu.Unlock()
 
 	if start {
-		c.spawn(func() { c.refresh(device, serial, read) })
+		c.spawn(func() { c.refresh(q.Device, q.Serial, read) })
 	}
 	return timers, known
 }
@@ -121,25 +153,25 @@ func (c *EPCCache) refresh(device, serial string, read EPCTimersFn) {
 	entry := c.entry(serial)
 	entry.inflight = false
 
-	if err != nil {
-		// An NVMe drive and an output shape we cannot parse are settled facts
-		// about this device, not conditions that clear on a retry. Everything
-		// else — a missing host binary the admin may yet install, a timeout, a
-		// busy drive — backs off and stays retryable.
-		if errors.Is(err, errNoSGHandle) || errors.Is(err, errEPCUnparsed) {
-			entry.permanent = true
-			c.log.Debug("EPC timers unavailable for this drive; not retrying", "device", device, "err", err)
+	switch {
+	case err == nil:
+		entry.timers, entry.known = timers, true
+		entry.readAt = c.now()
+		entry.failures, entry.failedAt = 0, time.Time{}
+	// An NVMe drive and an output shape we cannot parse are settled facts about
+	// this device; nothing else is, so it is retried while the drive allows.
+	case errors.Is(err, errNoSGHandle) || errors.Is(err, errEPCUnparsed):
+		entry.permanent = true
+		c.log.Debug("EPC timers unavailable for this drive; not retrying", "device", device, "err", err)
+	default:
+		entry.failures++
+		entry.failedAt = c.now()
+		if entry.failures >= epcMaxFailures {
+			c.log.Warn("EPC timers unread; not retrying until the probe restarts", "device", device, "failures", entry.failures, "err", err)
 			return
 		}
-		entry.backoff = min(max(entry.backoff*2, epcRetryFloor), epcRetryCeiling)
-		entry.nextTry = c.now().Add(entry.backoff)
-		c.log.Debug("EPC read failed; backing off", "device", device, "retry_in", entry.backoff, "err", err)
-		return
+		c.log.Debug("EPC read failed", "device", device, "failures", entry.failures, "err", err)
 	}
-
-	entry.timers, entry.known = timers, true
-	entry.readAt = c.now()
-	entry.backoff, entry.nextTry = 0, time.Time{}
 }
 
 // entry must be called with c.mu held.

@@ -59,7 +59,7 @@ func (a *ATA) Read(device, kernelName, platformSerial string) (ATAReading, error
 	if err != nil {
 		return ATAReading{}, err
 	}
-	identity := a.identity.Identity(device, platformSerial, power.State == ActiveOrIdle)
+	identity := a.identity.Identity(device, platformSerial, power.Awake)
 	return ATAReading{PowerReading: power, Identity: identity}, nil
 }
 

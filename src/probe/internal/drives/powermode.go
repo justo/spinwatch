@@ -21,29 +21,31 @@ const Unsupported = "UNSUPPORTED"
 // ActiveOrIdle is 0xff, the only reading that says the drive is fully awake.
 const ActiveOrIdle = "ACTIVE or IDLE"
 
+// awake is 0xff's alone: the one state in which the probe sends a drive anything
+// beyond CHECK POWER MODE, identity and EPC reads alike (#408, #416).
 type powerMode struct {
-	name     string
-	spinning bool
+	name  string
+	awake bool
 }
 
 // smartctl 7.5's names for the CHECK POWER MODE count byte (ataprint.cpp,
 // ataPrintMain), so the raw_state core stores is the same whichever tool read it.
 var powerModes = map[byte]powerMode{
 	0xff: {ActiveOrIdle, true},
-	0x81: {"IDLE_A", true},
-	0x82: {"IDLE_B", true},
-	0x83: {"IDLE_C", true},
+	0x81: {"IDLE_A", false},
+	0x82: {"IDLE_B", false},
+	0x83: {"IDLE_C", false},
 	0x00: {"STANDBY", false},
 	// UNVALIDATED(#415): never read off a drive, only from the ACS table. A drive that sends one
-	// still decodes, but a wrong name or spinning flag here would be stored as that drive's history.
+	// still decodes, but a wrong name here would be stored as that drive's history.
 	0x01: {"STANDBY_Y", false},
-	0x80: {"IDLE", true},
+	0x80: {"IDLE", false},
 	0x40: {"ACTIVE_NV_DOWN", false},
 	0x41: {"ACTIVE_NV_UP", false},
 }
 
 // decodePowerMode names a count byte. A byte outside the ACS table keeps its hex
-// and is never spinning, so it can neither be tiered nor gate a drive command.
+// and is never awake, so it can neither be tiered nor let a drive command through.
 func decodePowerMode(count byte) powerMode {
 	if mode, ok := powerModes[count]; ok {
 		return mode
@@ -62,12 +64,11 @@ type ATAStatus struct {
 	Status byte   `json:"status"`
 }
 
-// PowerReading is one tick's power state. Spinning means the platters turn, at
-// full or reduced speed; Registers is nil unless the drive answered; Err says why
-// State is Unreadable.
+// PowerReading is one tick's power state. Awake gates every command beyond this
+// one; Registers is nil unless the drive answered; Err says why State is Unreadable.
 type PowerReading struct {
 	State     string
-	Spinning  bool
+	Awake     bool
 	Registers *ATAStatus
 	Err       error
 }
@@ -189,7 +190,7 @@ func decodeReading(res SGIOResult) PowerReading {
 		return unreadable(err)
 	}
 	mode := decodePowerMode(regs.Count)
-	return PowerReading{State: mode.name, Spinning: mode.spinning, Registers: &regs}
+	return PowerReading{State: mode.name, Awake: mode.awake, Registers: &regs}
 }
 
 // DefaultPowerModeWait sits under core's 5s /drives budget, so a slow drive reads

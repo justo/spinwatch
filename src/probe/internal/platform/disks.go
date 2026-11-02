@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
+	"time"
 )
 
 // Disk is the part of disk.query this probe reads: pool membership with no
@@ -92,6 +94,16 @@ func PoolsByDevice(disks []Disk) (map[string]string, error) {
 // middleware reports one for.
 func HDDStandbyByDevice(disks []Disk) map[string]string {
 	return byDevice(disks, func(d Disk) string { return d.HDDStandby })
+}
+
+// StandbyTimer reads an HDD Standby setting as a duration: 0 for ALWAYS ON, an
+// empty setting, or anything that is not a positive minute count.
+func StandbyTimer(setting string) time.Duration {
+	minutes, err := strconv.Atoi(setting)
+	if err != nil || minutes <= 0 {
+		return 0
+	}
+	return time.Duration(minutes) * time.Minute
 }
 
 // AdvPowerMgmtByDevice maps /dev/<name> → configured APM level.

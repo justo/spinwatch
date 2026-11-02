@@ -97,7 +97,7 @@ func TestHandleDrives_EPCOmittedForSleepingDrive(t *testing.T) {
 		var list []Drive
 		mustDecodeJSON(t, doGet(t, h, "/drives"), &list)
 		if list[0].EPC != nil {
-			t.Fatal("epc must be absent for a drive that has never been seen spinning")
+			t.Fatal("epc must be absent for a drive that has never read 0xff")
 		}
 	}
 	select {
