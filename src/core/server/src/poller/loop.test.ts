@@ -8,7 +8,7 @@ import { startPoller } from './loop';
 import { ProbeHttpError } from './probe-client';
 import type { ProbeClient } from './probe-client';
 
-const silent = { info() {}, warn() {}, error() {} };
+const silent = { debug() {}, info() {}, warn() {}, error() {} };
 
 // Minimal structural ProbeClient: enough for the loop to reach `started`.
 function fakeProbe(): ProbeClient {
@@ -78,6 +78,7 @@ describe('poller topology safety', () => {
 		const db = openMemoryDb();
 		const errors: { msg: string; fields?: Record<string, unknown> }[] = [];
 		const log = {
+			debug() {},
 			info() {},
 			warn() {},
 			error: (msg: string, fields?: Record<string, unknown>) => {
@@ -1235,6 +1236,7 @@ describe('poller discovery pending (#231)', () => {
 		});
 		const logged: unknown[] = [];
 		const log = {
+			debug() {},
 			info: (msg: string, fields?: unknown) => {
 				if (msg === 'probe watch paths') logged.push(fields);
 			},

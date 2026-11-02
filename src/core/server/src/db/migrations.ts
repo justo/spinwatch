@@ -248,6 +248,20 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 15,
+		name: 'runtime log levels (#400)',
+		up(db) {
+			// No row: the service's own LOG_LEVEL applies.
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS log_levels (
+          service    TEXT    PRIMARY KEY CHECK (service IN ('core', 'probe')),
+          level      TEXT    NOT NULL CHECK (level IN ('debug', 'info', 'warn', 'error')),
+          updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+        );
+      `);
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

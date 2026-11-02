@@ -52,6 +52,8 @@ import { getAlert } from '../../db/queries/alerts';
 import { readConfig, type Config } from './config';
 import { CompatTracker } from './compat';
 import { PlatformCredentialSync } from './platform';
+import { ProbeLogLevelSync } from './logLevel';
+import { failureLatch } from '../../log';
 import { createPoolStateWatch } from './poolStateWatch';
 import {
 	fetchFileAttributions,
@@ -118,6 +120,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const tracker = new StateTracker();
 	const compat = new CompatTracker(db, probe, log, ac.signal);
 	const platform = new PlatformCredentialSync(db, probe, log, ac.signal);
+	const probeLogLevel = new ProbeLogLevelSync(db, probe, log, ac.signal);
 	// Consecutive-failure counters for the probe's attribution endpoints,
 	// stamped to config for the attribution_failing rule (#124).
 	const attributionHealth = createAttributionHealth(db);
@@ -128,12 +131,16 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	let pruneTimer: ReturnType<typeof setInterval> | null = null;
 	let alertsTimer: ReturnType<typeof setTimeout> | null = null;
 
-	// One-shot guard so an older probe without GET /pools doesn't warn every tick.
-	let poolsFetchWarned = false;
-	let attachmentsFetchWarned = false;
-	let schedulesFetchWarned = false;
-	let atimeFetchWarned = false;
-	let jobsFetchWarned = false;
+	// Retried every tick, so a repeat goes to debug rather than warning per tick.
+	const latch = (route: string, impact: string) =>
+		failureLatch(log, { failing: `probe ${route} failed; ${impact}`, recovered: `probe ${route} answering again` });
+	const infoFetch = latch('/info', 'skipping poll');
+	const drivesFetch = latch('/drives', 'skipping poll');
+	const poolsFetch = latch('/pools', 'pool-health alerts inactive');
+	const attachmentsFetch = latch('/platform/attachments', 'dataset attachments inactive');
+	const schedulesFetch = latch('/platform/schedules', 'scheduled-task naming inactive');
+	const atimeFetch = latch('/zfs/atime', 'atime insight not refreshed');
+	const jobsFetch = latch('/platform/jobs', 'job initiators inactive');
 	let jobsSyncedAt: number | null = null;
 	let jobsPrunedAt = 0;
 	let stopped = false;
@@ -342,7 +349,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			const now = unixSeconds(new Date());
 			reconcileDatasetAttachments(db, sweep, now);
 			stampAttachmentSweep(db, { at: sweep.sweptAt ?? now, swept: sweep.swept });
-			attachmentsFetchWarned = false;
+			attachmentsFetch.ok();
 		} catch (e) {
 			if (ac.signal.aborted) return;
 			if (e instanceof ProbeHttpError && e.status === 503 && e.body === ATTACHMENTS_PENDING) return;
@@ -359,10 +366,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 					log.warn('failed to retire dataset attachments', { err: errString(retireErr) });
 				}
 			}
-			if (!attachmentsFetchWarned) {
-				attachmentsFetchWarned = true;
-				log.warn('probe /platform/attachments failed; dataset attachments inactive', { err: errString(e) });
-			}
+			attachmentsFetch.fail(e);
 		}
 	};
 
@@ -371,7 +375,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		try {
 			const registry = readRegistry(await probe.scheduledTasks(ac.signal));
 			if (registry) reconcileScheduledTasks(db, registry, unixSeconds(new Date()));
-			schedulesFetchWarned = false;
+			schedulesFetch.ok();
 		} catch (e) {
 			if (ac.signal.aborted) return;
 			if (e instanceof ProbeHttpError && e.status === 404) {
@@ -381,10 +385,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 					log.warn('failed to retire scheduled tasks', { err: errString(retireErr) });
 				}
 			}
-			if (!schedulesFetchWarned) {
-				schedulesFetchWarned = true;
-				log.warn('probe /platform/schedules failed; scheduled-task naming inactive', { err: errString(e) });
-			}
+			schedulesFetch.fail(e);
 		}
 	};
 
@@ -395,7 +396,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			const payload = (await probe.datasetAtime(ac.signal)) as { datasets?: unknown } | null;
 			if (!Array.isArray(payload?.datasets)) throw new Error('malformed /zfs/atime payload');
 			upsertConfig(db, { dataset_atime: JSON.stringify(payload.datasets) });
-			atimeFetchWarned = false;
+			atimeFetch.ok();
 		} catch (e) {
 			if (ac.signal.aborted) return;
 			if (e instanceof ProbeHttpError && e.status === 404) {
@@ -405,10 +406,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 					log.warn('failed to clear dataset atime', { err: errString(deleteErr) });
 				}
 			}
-			if (!atimeFetchWarned) {
-				atimeFetchWarned = true;
-				log.warn('probe /zfs/atime failed; atime insight not refreshed', { err: errString(e) });
-			}
+			atimeFetch.fail(e);
 		}
 	};
 
@@ -424,18 +422,14 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				jobsPrunedAt = now;
 			}
 			jobsSyncedAt = now;
-			jobsFetchWarned = false;
+			jobsFetch.ok();
 		} catch (e) {
 			if (ac.signal.aborted) return;
-			if (!jobsFetchWarned) {
-				jobsFetchWarned = true;
-				log.warn('probe /platform/jobs failed; job initiators inactive', { err: errString(e) });
-			}
+			jobsFetch.fail(e);
 		}
 	};
 
-	// Best-effort: a probe predating GET /pools 404s here every tick, so warn
-	// only once.
+	// Best-effort: a probe predating GET /pools 404s here every tick.
 	const stampPoolState = async (cfg: Config) => {
 		try {
 			const pools = await probe.pools(ac.signal);
@@ -483,10 +477,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			// After maintenance: pool_health's advice reads the open resilver span.
 			watchPoolState(pools);
 		} catch (e) {
-			if (!ac.signal.aborted && !poolsFetchWarned) {
-				poolsFetchWarned = true;
-				log.warn('probe /pools failed; pool-health alerts inactive', { err: errString(e) });
-			}
+			if (!ac.signal.aborted) poolsFetch.fail(e);
 		}
 	};
 
@@ -653,9 +644,10 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		try {
 			info = await probe.info(ac.signal);
 		} catch (e) {
-			if (!ac.signal.aborted) log.warn('probe /info failed; skipping poll', { err: errString(e) });
+			if (!ac.signal.aborted) infoFetch.fail(e);
 			return;
 		}
+		infoFetch.ok();
 
 		stampProbeContact();
 		stampPowerPoll(info);
@@ -667,6 +659,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		// ungated in diagnostic mode because a missing credential is *why* the
 		// probe has nothing to report: disk.query is its only discovery (#241).
 		await platform.reconcile(info);
+		// Ungated on the probe too: diagnostic mode is when debug lines matter most.
+		await probeLogLevel.reconcile(info);
 
 		// A probe that failed preflight serves 503 on every functional endpoint.
 		// Polling them anyway would log a failure per endpoint per tick and record
@@ -679,9 +673,10 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		try {
 			drives = await probe.drives(ac.signal, cfg.epcRecheckHours * 3600, [...disabled]);
 		} catch (e) {
-			if (!ac.signal.aborted) log.warn('probe /drives failed; skipping poll', { err: errString(e) });
+			if (!ac.signal.aborted) drivesFetch.fail(e);
 			return;
 		}
+		drivesFetch.ok();
 
 		try {
 			recordPowerPoll(db, unixSeconds(new Date()), pollIntervalSec() + PLATTER_BUCKET_SECONDS);

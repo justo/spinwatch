@@ -10,6 +10,7 @@ import {
 	createLoginRateLimiter,
 	setupRequired,
 } from '../auth';
+import { log } from '../log';
 
 // Rate-limit key: the client's socket address. The web port is exposed
 // directly (no trusted reverse proxy), so we don't honour spoofable
@@ -41,6 +42,7 @@ export function authRoutes(cfg: AuthConfig) {
 		const key = clientKey(c);
 		const gate = loginLimiter.check(key);
 		if (!gate.allowed) {
+			log.warn('login rate-limited', { client: key, retry_after_s: gate.retryAfterSeconds });
 			c.header('Retry-After', String(gate.retryAfterSeconds));
 			return c.json({ error: 'too many login attempts, try again later' }, 429);
 		}
@@ -57,6 +59,7 @@ export function authRoutes(cfg: AuthConfig) {
 		const ok = await verifyCredentials(cfg, username, password);
 		if (!ok) {
 			loginLimiter.recordFailure(key);
+			log.warn('login failed', { username, client: key });
 			return c.json({ error: 'invalid credentials' }, 401);
 		}
 		loginLimiter.reset(key);

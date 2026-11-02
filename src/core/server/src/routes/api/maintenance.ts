@@ -18,6 +18,7 @@ import { unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AuthVars } from '../../auth';
+import { log } from '../../log';
 import {
 	backupDatabase,
 	importDatabase,
@@ -89,7 +90,7 @@ function principalOf(c: Context<{ Variables: AuthVars }>): string {
 }
 
 function audit(operation: string, c: Context, detail: Record<string, unknown> = {}): void {
-	console.warn(`⚠  database maintenance: ${operation} by "${principalOf(c)}"`, detail);
+	log.warn('database maintenance', { operation, principal: principalOf(c), ...detail });
 }
 
 function tempPath(suffix: string): string {
@@ -124,7 +125,7 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 		try {
 			onDatabaseReplaced?.();
 		} catch (err) {
-			console.error('post-maintenance poller notification failed:', err);
+			log.error('post-maintenance poller notification failed', { err });
 		}
 	}
 
@@ -224,7 +225,7 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 				backedUpTo: result.backup?.path ?? null,
 			});
 		} catch (err) {
-			console.error(`database import failed for "${principalOf(c)}":`, err);
+			log.error('database import failed', { principal: principalOf(c), err });
 			// Only the payload's own faults are the caller's to see. Anything else —
 			// a failed safety copy, a full disk — is ours, and its message can name
 			// internal paths, so it stays in the log.

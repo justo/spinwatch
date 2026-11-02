@@ -14,15 +14,20 @@ import { probeClientFromEnv } from './poller/probe-client';
 import { startPoller, type PollerHandle } from './poller/loop';
 import { readConfig } from './poller/loop/config';
 import { runKbBackfillOnBoot } from './poller/attribution/knowledge/backfill';
+import { configureLogging, log } from './log';
+import { applyStoredCoreLevel } from './logLevels';
 
+configureLogging();
 const db = openDb(process.env.DB_PATH ?? '/data/spinwatch.db');
+// A level saved in Settings outranks LOG_LEVEL (#400).
+applyStoredCoreLevel(db);
 const stream = new EventStream();
 
 // Re-match stored identities when the knowledge base has changed since the last
 // boot (#78). A no-op on almost every start — the KB only moves when a new build
 // is deployed — and bounded by identity count, not history size, so it stays
 // inline rather than needing to be backgrounded.
-runKbBackfillOnBoot(db, { info: (msg, fields) => console.log(msg, fields ?? '') });
+runKbBackfillOnBoot(db, log);
 
 const probe = probeClientFromEnv();
 // Hoisted so the API can notify the loop when database maintenance replaces the
@@ -44,9 +49,9 @@ if (probe) {
 	process.on('SIGTERM', shutdown);
 	process.on('SIGINT', shutdown);
 	poller = handle;
-	console.log(`spinwatch-core poller wired to probe: ${probe.describe()}`);
+	log.info('poller wired to probe', { transport: probe.describe() });
 } else {
-	console.warn('PROBE_SOCKET / PROBE_TCP_URL not set — poll loop disabled (read-only mode)');
+	log.warn('PROBE_SOCKET / PROBE_TCP_URL not set; poll loop disabled (read-only mode)');
 }
 
 // Before the app exists: AUTH_RESET, then the first-boot admin seed (#243).
@@ -77,7 +82,10 @@ app.route(
 		stream,
 		probe,
 		auth,
-		() => poller?.renewSession(),
+		() => {
+			poller?.renewSession();
+			applyStoredCoreLevel(db);
+		},
 		() => poller?.pollIntervalSeconds() ?? readConfig(db).pollIntervalSeconds,
 	),
 );
@@ -88,6 +96,6 @@ app.use('*', serveStatic({ root: './public' }));
 app.get('*', () => new Response(Bun.file('./public/index.html')));
 
 const port = parseInt(process.env.PORT ?? '3000');
-console.log(`spinwatch-core listening on :${port}`);
+log.info('spinwatch-core listening', { port });
 
 export default { port, fetch: app.fetch };

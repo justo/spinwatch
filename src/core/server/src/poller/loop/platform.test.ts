@@ -4,7 +4,7 @@ import { savePlatformCredential, deletePlatformCredential } from '../../db/queri
 import { PlatformCredentialSync } from './platform';
 import type { ProbeClient, ProbeInfo, ProbePlatformCredential, ProbePlatformSummary } from '../probe-client';
 
-const silent = { info() {}, warn() {}, error() {} };
+const silent = { debug() {}, info() {}, warn() {}, error() {} };
 
 const VALID = { host: 'host.docker.internal', username: 'spinwatch', apiKey: '1-abcdef' };
 

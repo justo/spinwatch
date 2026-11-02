@@ -1,21 +1,8 @@
 import type { ProbeClient } from '../probe-client';
 import type { WakeAttribution } from '../../db';
+import { log as defaultLogger, errString, type Logger } from '../../log';
 
-export type Logger = {
-	info: (msg: string, fields?: Record<string, unknown>) => void;
-	warn: (msg: string, fields?: Record<string, unknown>) => void;
-	error: (msg: string, fields?: Record<string, unknown>) => void;
-};
-
-export const defaultLogger: Logger = {
-	info: (msg, fields) => console.log(JSON.stringify({ level: 'info', msg, ...fields })),
-	warn: (msg, fields) => console.log(JSON.stringify({ level: 'warn', msg, ...fields })),
-	error: (msg, fields) => console.log(JSON.stringify({ level: 'error', msg, ...fields })),
-};
-
-export function errString(e: unknown): string {
-	return e instanceof Error ? e.message : String(e);
-}
+export { defaultLogger, errString, type Logger };
 
 export function sleep(ms: number, signal: AbortSignal): Promise<void> {
 	return new Promise(resolve => {
