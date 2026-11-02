@@ -2,7 +2,9 @@
 // binaries; boundary_test.go fails the build if any other imports os/exec, so
 // the privileged probe's whole command surface is auditable from one place —
 // commands.go lists every command, version.go every version probe, and each
-// runs a fixed argv template pinned by TestArgvContract.
+// runs a fixed argv template pinned by TestArgvContract. The two exceptions,
+// fanotify and the SG_IO CHECK POWER MODE in drives/sgio_linux.go, are syscalls
+// rather than binaries; boundary_test.go pins the second to its one file.
 //
 // Why each binary comes from the host or the image, and how the two deployment
 // faults are classified, is in the `internal/hostcmd` row of
@@ -11,7 +13,6 @@ package hostcmd
 
 import (
 	"context"
-	"os"
 	"os/exec"
 	"time"
 )
@@ -57,17 +58,6 @@ var (
 	// is slower than a SMART round trip.
 	timeoutOpenSeaChest = 20 * time.Second
 )
-
-// SPINWATCH_SMARTCTL_TIMEOUT lets packages above this one exercise the timeout
-// path without importing os/exec, which boundary_test.go forbids.
-func smartctlTimeout() time.Duration {
-	if override := os.Getenv("SPINWATCH_SMARTCTL_TIMEOUT"); override != "" {
-		if parsed, err := time.ParseDuration(override); err == nil && parsed > 0 {
-			return parsed
-		}
-	}
-	return timeoutSmartctl
-}
 
 // runHost captures stdout only; use it where stdout is parsed.
 func runHost(ctx context.Context, name string, cmd *exec.Cmd) ([]byte, error) {

@@ -42,12 +42,12 @@ func diskName(device, sysBlock string) string {
 
 // Classify reads sysfs only — attributes the kernel cached at scan time — so it
 // sends the drive nothing and is cheap enough to run per poll tick uncached.
-func Classify(device string) Transport {
-	return classifySys(device, sysBlockRoot())
+// kernelName is the disk's /sys/block name (KernelName).
+func Classify(kernelName string) Transport {
+	return classifyName(kernelName, sysBlockRoot())
 }
 
-func classifySys(device, sysBlock string) Transport {
-	name := diskName(device, sysBlock)
+func classifyName(name, sysBlock string) Transport {
 	if strings.HasPrefix(name, "nvme") {
 		return TransportNVMe
 	}

@@ -11,6 +11,16 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/mounttable"
 )
 
+func fixtureDir(t *testing.T, parts ...string) ([]string, error) {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(append([]string{"..", "..", "test", "hostsim", "testdata"}, parts...)...))
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names, err
+}
+
 func capture(t *testing.T, parts ...string) []byte {
 	t.Helper()
 	body, err := os.ReadFile(filepath.Join(append([]string{"..", "..", "test", "hostsim", "testdata"}, parts...)...))

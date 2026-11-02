@@ -22,6 +22,7 @@ it is visibly a guess, and the code carries an `UNVALIDATED(#N)` marker.
 | `midclt/` | TrueNAS middleware responses | the VM rig |
 | `sysfs/` | `/sys/block/<dev>/device/{vendor,model,vpd_pg89}` | the VM rig, 25.10.7 and 27.0.0-RC.1 (#356) |
 | `smartctl/` | `smartctl --json --nocheck=standby --info` (bundled 7.5) | the VM rig, 25.10.7 and 27.0.0-RC.1 (#356) |
+| `sgraw/` | `sg_raw` CHECK POWER MODE via ATA PASS-THROUGH(16), decoded sense fields | live TrueNAS 25.10, HGST and Seagate drives (#407) |
 | `journalctl/` | `journalctl --output json`, a SMART-test cron run | the VM rig, 2026-10-19 (#228) |
 | `smbstatus/` | `smbstatus -j` | the VM rigs, 2026-10-22, 25.10.7 and 27.0.0-RC.1 (#239) |
 | `zfs/` | `zfs get -H -p -r -t filesystem -o name,property,value,source atime,relatime` | the VM rigs, 2026-10-25, 25.10.7 and 27.0.0-RC.1 (#77) |

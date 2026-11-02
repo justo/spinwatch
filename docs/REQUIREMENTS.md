@@ -88,13 +88,28 @@ All discovered drives with current power state and identity.
 
 ```json
 [
-  { "device": "/dev/sda", "pool": "tank", "model": "WDC WD40EFRX-68N32N0", "serial": "WD-ABC123", "state": "STANDBY", "transport": "ata" }
+  { "device": "/dev/sda", "pool": "tank", "model": "WDC WD40EFRX-68N32N0", "serial": "WD-ABC123", "state": "STANDBY", "transport": "ata",
+    "ata_status": { "error": 0, "count": 0, "lba": 0, "device": 0, "status": 80 } }
 ]
 ```
 
-`state` values: `ACTIVE`, `IDLE`, `IDLE_A`, `IDLE_B`, `IDLE_C`, `STANDBY`, `STANDBY_Y`, `SLEEP`,
-`UNREADABLE` (present, power state could not be determined — including a failed
-CHECK POWER MODE, which smartctl itself reports as SLEEP), and `UNSUPPORTED`.
+An ATA drive is sent **one command per request**: CHECK POWER MODE, as an SG_IO
+ATA PASS-THROUGH(16) with CK_COND (#407). The `smartctl --info` the probe used to
+run per tick sends IDENTIFY DEVICE, which restarts some drives' idle timers so they
+never reach standby. Identity (`model`, `serial`) comes from a cache. `smartctl --info` runs in the
+background, and only on a request where the drive reads `ACTIVE or IDLE`: the first
+one, the first after `disk.query` reports a different serial for the device (a
+swap under the same `sdX`), and at most daily after that. A drive not yet seen at
+0xff has no identity, and a read's result appears on the next request.
+
+`state` is the CHECK POWER MODE count byte decoded by the ACS table with smartctl
+7.5's names, so stored states match what smartctl reported: `ACTIVE or IDLE`
+(0xff, which core stores as `ACTIVE`), `IDLE` (0x80), `IDLE_A`/`IDLE_B`/`IDLE_C`
+(0x81–0x83), `STANDBY` (0x00), `STANDBY_Y` (0x01), `ACTIVE_NV_DOWN`/`ACTIVE_NV_UP`
+(0x40/0x41). Any other byte is `UNKNOWN 0x<hex>`, which names no power level.
+`UNREADABLE` means present but undetermined: the command failed, returned no
+registers, or did not answer within 3s. `UNSUPPORTED` is described below. `ata_status` holds the
+reply's raw registers, uninterpreted, and is absent when there was no reply.
 
 `transport` is `ata`, `scsi`, `nvme` or `unknown`, read from sysfs without sending
 the drive any command (#356): `ata` when `/sys/block/<dev>/device/vendor` is `ATA`

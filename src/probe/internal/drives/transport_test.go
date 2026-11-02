@@ -122,3 +122,7 @@ func TestClassify_FollowsByIDLink(t *testing.T) {
 		t.Errorf("classify(by-id link) = %q, want scsi", got)
 	}
 }
+
+func classifySys(device, sysBlock string) Transport {
+	return classifyName(diskName(device, sysBlock), sysBlock)
+}

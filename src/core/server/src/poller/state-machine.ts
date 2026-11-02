@@ -1,10 +1,6 @@
-// Per-device power-state tracking.
-//
-// Raw state strings come from `smartctl -j -n standby -i`:
-//   smartctl >= 7.5: "ACTIVE or IDLE" | "IDLE" | "IDLE_A" | "IDLE_B" | "IDLE_C"
-//                    | "STANDBY_Y" | "STANDBY_Z" | "STANDBY" | "SLEEP"
-//   smartctl <  7.5: "ACTIVE" | "STANDBY"
-// Anything unrecognised normalises to "UNKNOWN".
+// Per-device power-state tracking. Raw states are the probe's CHECK POWER MODE
+// decode, named as smartctl 7.5 names them (#407); "ACTIVE or IDLE" folds to
+// ACTIVE, and anything unrecognised, including the probe's "UNKNOWN 0x..", to UNKNOWN.
 
 import { isUnreadable, isUnsupported, type RawPowerState } from '@spinwatch/shared';
 
