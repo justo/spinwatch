@@ -421,7 +421,7 @@ describe('timer reset row (#409)', () => {
 				verdict: 'unknown',
 				summary: 'The probe is not recording, so this rule is paused.',
 			});
-			expect(fact(check(db, { recording: false }, 2), 'Longest quiet, spinning (under the bar)')).toStartWith('45 min');
+			expect(fact(check(db, { recording: false }, 2), 'Longest quiet, spinning')).toStartWith('45 min');
 		});
 
 		test('a drive SpinWatch reads no power state from is unknown', () => {

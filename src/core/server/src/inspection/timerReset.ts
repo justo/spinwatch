@@ -239,7 +239,7 @@ export function timerResetCheck(o: TimerResetObservation, now: number): Inspecti
 	if (o.standbyChangedAt !== null) facts.push({ label: 'HDD Standby changed', value: ago(now, o.standbyChangedAt) });
 	const s = o.longestQuiet;
 	if (s) {
-		const label = o.outcome === 'raises' ? 'Longest quiet, spinning' : 'Longest quiet, spinning (under the bar)';
+		const label = o.qualifying.length > 0 ? 'Longest quiet, spinning' : 'Longest quiet, spinning (under the bar)';
 		facts.push({ label, value: stretchFact(now, s) }, { label: 'Ended by', value: ENDED_COPY[s.endedBy] });
 		if (s.lowPower) facts.push({ label: 'Power state', value: 'spinning and reduced-RPM idle, awake throughout' });
 	}
