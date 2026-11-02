@@ -48,6 +48,11 @@ func ReadEPCTimers(device string) (EPCTimers, error) {
 	}
 	out, err := hostcmd.OpenSeaChestEPC(sg)
 	if err != nil {
+		// A drive without EPC makes openSeaChest exit 4 (testdata/epc/unsupported.txt):
+		// that is the drive's answer, not a failed read.
+		if epcUnsupported.Match(out) {
+			return EPCTimers{Supported: false}, nil
+		}
 		return EPCTimers{}, err
 	}
 	timers, ok := parseEPCSettings(out)

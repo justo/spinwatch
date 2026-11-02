@@ -32,10 +32,9 @@ type Drive struct {
 	HDDStandby string `json:"hdd_standby,omitempty"`
 	// TrueNAS' configured APM level, verbatim from disk.query (#20).
 	AdvPowerMgmt string `json:"adv_power_mgmt,omitempty"`
-	// EPC is nil until a background read has completed for this drive (#238):
-	// the first poll that finds it at 0xff schedules the read, a later one
-	// serves the answer. Absent means "not known yet", never a guessed value.
-	EPC *drives.EPCTimers `json:"epc,omitempty"`
+	// EPC is absent until a background read completes (#238), and present with
+	// status "retired" and no timers once reads have given up (#416).
+	EPC *drives.EPCReading `json:"epc,omitempty"`
 }
 
 // Pool is the response element for GET /pools. The vdev list is what lets a
@@ -167,8 +166,8 @@ func (s *Server) readDrive(device string, identity map[string]platform.DiskIdent
 		Transport: transport,
 	}
 	epc := drives.EPCQuery{Device: device, Serial: drive.Serial, Awake: reading.Awake, Standby: standby, MaxAge: maxAge}
-	if timers, ok := s.epcCache.TimersFor(epc, s.epcTimersFn); ok {
-		drive.EPC = &timers
+	if reading, ok := s.epcCache.TimersFor(epc, s.epcTimersFn); ok {
+		drive.EPC = &reading
 	}
 	return drive, true
 }

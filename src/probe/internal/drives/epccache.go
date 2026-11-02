@@ -25,13 +25,32 @@ const (
 	MinEPCMaxAge = 5 * time.Minute
 	MaxEPCMaxAge = 30 * 24 * time.Hour
 
-	// epcRetryFloor is the least time between a failed read and the next attempt,
-	// whatever the drive's standby timer says.
+	// epcRetryFloor bounds every retry, whatever the standby timer says.
+	// UNVALIDATED(#422): picked, not measured; too short and retries hold a drive awake, silently.
 	epcRetryFloor = time.Hour
 	// epcMaxFailures transient failures in a row retire a drive until the probe
 	// restarts; a success resets the count. Why three: src/probe/CLAUDE.md.
 	epcMaxFailures = 3
 )
+
+// EPCStatus says whether the cache is still reading a drive's timers.
+type EPCStatus string
+
+const (
+	EPCStatusOK EPCStatus = "ok"
+	// EPCStatusRetired: epcMaxFailures reads failed in a row and none will be
+	// tried again until the probe restarts.
+	EPCStatusRetired EPCStatus = "retired"
+)
+
+// EPCReading is what GET /drives serves as `epc`. Timers is nil, and its fields
+// absent, for a retired drive with no reading young enough to serve.
+type EPCReading struct {
+	Status EPCStatus `json:"status"`
+	// ReadAt is when the timers were read, in Unix seconds; 0 with no timers.
+	ReadAt int64 `json:"read_at,omitempty"`
+	*EPCTimers
+}
 
 // ClampEPCMaxAge folds an out-of-range or absent request onto the supported
 // window. Zero means "not asked for" and takes the default.
@@ -53,22 +72,10 @@ type EPCQuery struct {
 	MaxAge time.Duration
 }
 
-// readGap is the least time between two reads of a drive with a standby timer.
-// Twice the timer leaves a drive whose timer a read restarted a whole period to
-// sleep in before the next read may start, so reads alone cannot keep it awake.
+// readGap is the least time between two reads of a drive with a standby timer:
+// one whose timer a read restarted still gets a whole period to sleep in.
+// UNVALIDATED(#422): 2× is a margin, not a measurement; too small and reads hold the drive awake, silently.
 func readGap(standby time.Duration) time.Duration { return 2 * standby }
-
-// refreshAfter is how old a good reading gets before it is re-read.
-func refreshAfter(q EPCQuery) time.Duration { return max(q.MaxAge, readGap(q.Standby)) }
-
-// retryAfter is how long a transient failure holds the next attempt off. With no
-// timer known there is nothing to space against, so it waits a full refresh.
-func retryAfter(q EPCQuery) time.Duration {
-	if q.Standby <= 0 {
-		return max(q.MaxAge, epcRetryFloor)
-	}
-	return max(readGap(q.Standby), epcRetryFloor)
-}
 
 // epcEntry is one drive's cache slot. Times are stored as when things happened,
 // never as expiries, so a changed max age or standby timer applies at once.
@@ -82,18 +89,55 @@ type epcEntry struct {
 	inflight  bool
 }
 
-// due must be called with c.mu held.
+func (e *epcEntry) retired() bool { return e.failures >= epcMaxFailures }
+
+// standby is the longer of TrueNAS' timer and the drive's own enabled Standby Z,
+// which firmware may keep without TrueNAS mirroring it there.
+func (e *epcEntry) standby(q EPCQuery) time.Duration {
+	if z := e.timers.StandbyZ; e.known && z != nil && z.Enabled {
+		return max(q.Standby, time.Duration(z.Ms)*time.Millisecond)
+	}
+	return q.Standby
+}
+
+// due must be called with c.mu held. With no timer known a retry waits a whole
+// refresh interval, since there is nothing to space it against.
 func (e *epcEntry) due(now time.Time, q EPCQuery) bool {
+	gap := readGap(e.standby(q))
 	switch {
-	case e.inflight || e.permanent || e.failures >= epcMaxFailures:
+	case e.inflight || e.permanent || e.retired():
 		return false
+	case e.failures > 0 && gap == 0:
+		return now.Sub(e.failedAt) >= max(q.MaxAge, epcRetryFloor)
 	case e.failures > 0:
-		return now.Sub(e.failedAt) >= retryAfter(q)
+		return now.Sub(e.failedAt) >= max(gap, epcRetryFloor)
 	case !e.known:
 		return true
 	default:
-		return now.Sub(e.readAt) >= refreshAfter(q)
+		return now.Sub(e.readAt) >= max(q.MaxAge, gap)
 	}
+}
+
+// serve must be called with c.mu held. A retired drive's reading is dropped once
+// older than maxAge, since nothing will refresh it.
+func (e *epcEntry) serve(now time.Time, maxAge time.Duration) (EPCReading, bool) {
+	reading := EPCReading{Status: EPCStatusOK}
+	if e.retired() {
+		reading.Status = EPCStatusRetired
+	}
+	if e.known && (!e.retired() || now.Sub(e.readAt) < maxAge) {
+		timers := e.timers
+		reading.EPCTimers, reading.ReadAt = &timers, e.readAt.Unix()
+		return reading, true
+	}
+	return reading, e.retired()
+}
+
+// EPCCacheConfig wires an EPCCache. A zero field takes the production default.
+type EPCCacheConfig struct {
+	Log   *slog.Logger
+	Now   func() time.Time // time.Now
+	Spawn func(func())     // a goroutine: reads stay off the request path
 }
 
 // EPCCache holds each drive's EPC timers, keyed by serial (stable across
@@ -109,43 +153,46 @@ type EPCCache struct {
 	spawn func(func())
 }
 
-func NewEPCCache(log *slog.Logger) *EPCCache {
-	if log == nil {
-		log = slog.New(slog.NewTextHandler(io.Discard, nil))
+func NewEPCCache(cfg EPCCacheConfig) *EPCCache {
+	if cfg.Log == nil {
+		cfg.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	return &EPCCache{
-		byID:  make(map[string]*epcEntry),
-		log:   log,
-		now:   time.Now,
-		spawn: func(f func()) { go f() },
+	if cfg.Now == nil {
+		cfg.Now = time.Now
 	}
+	if cfg.Spawn == nil {
+		cfg.Spawn = func(f func()) { go f() }
+	}
+	return &EPCCache{byID: make(map[string]*epcEntry), log: cfg.Log, now: cfg.Now, spawn: cfg.Spawn}
 }
 
 // TimersFor answers from cache and never blocks. When a read is due and the drive
 // reads 0xff it schedules one in the background; a stale reading keeps being
 // served meanwhile, since last known beats nothing.
-func (c *EPCCache) TimersFor(q EPCQuery, read EPCTimersFn) (EPCTimers, bool) {
+func (c *EPCCache) TimersFor(q EPCQuery, read EPCTimersFn) (EPCReading, bool) {
 	if q.Serial == "" || read == nil {
-		return EPCTimers{}, false
+		return EPCReading{}, false
 	}
 	q.MaxAge = ClampEPCMaxAge(q.MaxAge)
 
 	c.mu.Lock()
 	entry := c.entry(q.Serial)
-	start := q.Awake && entry.due(c.now(), q)
+	now := c.now()
+	start := q.Awake && entry.due(now, q)
 	if start {
 		entry.inflight = true
 	}
-	timers, known := entry.timers, entry.known
+	reading, ok := entry.serve(now, q.MaxAge)
 	c.mu.Unlock()
 
 	if start {
 		c.spawn(func() { c.refresh(q.Device, q.Serial, read) })
 	}
-	return timers, known
+	return reading, ok
 }
 
 func (c *EPCCache) refresh(device, serial string, read EPCTimersFn) {
+	c.log.Debug("EPC read starting", "device", device)
 	timers, err := read(device)
 
 	c.mu.Lock()
@@ -158,6 +205,8 @@ func (c *EPCCache) refresh(device, serial string, read EPCTimersFn) {
 		entry.timers, entry.known = timers, true
 		entry.readAt = c.now()
 		entry.failures, entry.failedAt = 0, time.Time{}
+		// A drive without EPC will not grow it, so that answer is never re-asked.
+		entry.permanent = !timers.Supported
 	// An NVMe drive and an output shape we cannot parse are settled facts about
 	// this device; nothing else is, so it is retried while the drive allows.
 	case errors.Is(err, errNoSGHandle) || errors.Is(err, errEPCUnparsed):
@@ -166,7 +215,7 @@ func (c *EPCCache) refresh(device, serial string, read EPCTimersFn) {
 	default:
 		entry.failures++
 		entry.failedAt = c.now()
-		if entry.failures >= epcMaxFailures {
+		if entry.retired() {
 			c.log.Warn("EPC timers unread; not retrying until the probe restarts", "device", device, "failures", entry.failures, "err", err)
 			return
 		}

@@ -1,6 +1,7 @@
 package drives
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -10,10 +11,10 @@ import (
 // newTestCache runs reads synchronously and on a clock the test owns, so the
 // scheduling rules below are asserted rather than raced against.
 func newTestCache(now *time.Time) *EPCCache {
-	c := NewEPCCache(nil)
-	c.now = func() time.Time { return *now }
-	c.spawn = func(f func()) { f() }
-	return c
+	return NewEPCCache(EPCCacheConfig{
+		Now:   func() time.Time { return *now },
+		Spawn: func(f func()) { f() },
+	})
 }
 
 func countingRead(calls *int, timers EPCTimers, err error) EPCTimersFn {
@@ -81,17 +82,18 @@ func TestEPCCache_ReadsOnlyAt0xff(t *testing.T) {
 // tick that schedules it, and serves the value on a later one.
 func TestEPCCache_ReadHappensInBackground(t *testing.T) {
 	now := time.Now()
-	c := NewEPCCache(nil)
-	c.now = func() time.Time { return now }
 	release := make(chan struct{})
 	done := make(chan struct{})
-	c.spawn = func(f func()) {
-		go func() {
-			<-release
-			f()
-			close(done)
-		}()
-	}
+	c := NewEPCCache(EPCCacheConfig{
+		Now: func() time.Time { return now },
+		Spawn: func(f func()) {
+			go func() {
+				<-release
+				f()
+				close(done)
+			}()
+		},
+	})
 	read := func(string) (EPCTimers, error) { return EPCTimers{Supported: true}, nil }
 
 	if _, ok := c.TimersFor(awakeQuery(), read); ok {
@@ -108,10 +110,11 @@ func TestEPCCache_ReadHappensInBackground(t *testing.T) {
 // One read in flight per drive, however many polls arrive meanwhile.
 func TestEPCCache_OneReadInFlightPerDrive(t *testing.T) {
 	now := time.Now()
-	c := NewEPCCache(nil)
-	c.now = func() time.Time { return now }
 	var pending []func()
-	c.spawn = func(f func()) { pending = append(pending, f) }
+	c := NewEPCCache(EPCCacheConfig{
+		Now:   func() time.Time { return now },
+		Spawn: func(f func()) { pending = append(pending, f) },
+	})
 	calls := 0
 	read := countingRead(&calls, EPCTimers{Supported: true}, nil)
 
@@ -251,8 +254,8 @@ func TestEPCCache_RetrySpacing(t *testing.T) {
 			if calls != 1 {
 				t.Fatalf("retried %d times within %v of a failure", calls-1, tc.want)
 			}
-			if tc.want < tc.standby {
-				t.Fatalf("case spaces retries %v, under the %v standby timer", tc.want, tc.standby)
+			if tc.want < readGap(tc.standby) {
+				t.Fatalf("case spaces retries %v, under the %v read gap", tc.want, readGap(tc.standby))
 			}
 			now = start.Add(tc.want)
 			c.TimersFor(q, read)
@@ -263,7 +266,6 @@ func TestEPCCache_RetrySpacing(t *testing.T) {
 	}
 }
 
-// A retry that comes due while the drive is not at 0xff waits for a 0xff tick.
 func TestEPCCache_RetryWaitsForAwake(t *testing.T) {
 	now := time.Now()
 	c := newTestCache(&now)
@@ -272,7 +274,7 @@ func TestEPCCache_RetryWaitsForAwake(t *testing.T) {
 	q := awakeQuery()
 
 	c.TimersFor(q, read)
-	now = now.Add(retryAfter(q))
+	now = now.Add(q.MaxAge)
 	q.Awake = false
 	c.TimersFor(q, read)
 	if calls != 1 {
@@ -339,8 +341,124 @@ func TestEPCCache_SuccessResetsTheFailureCount(t *testing.T) {
 	if want := 2 * epcMaxFailures; calls != want {
 		t.Errorf("attempted %d reads, want %d: the run reaching %d must retire the drive", calls, want, epcMaxFailures)
 	}
-	if _, ok := c.TimersFor(q, read); !ok {
-		t.Error("a retired drive must keep serving its last good reading")
+}
+
+// Core has to tell a drive the cache gave up on from one never read, and judge
+// how old a retired drive's last reading is, since nothing will refresh it.
+func TestEPCCache_RetiredIsServedAsSuch(t *testing.T) {
+	now := time.Now()
+	c := newTestCache(&now)
+	fail := false
+	read := func(string) (EPCTimers, error) {
+		if fail {
+			return EPCTimers{}, errTransient
+		}
+		return EPCTimers{Supported: true}, nil
+	}
+	q := awakeQuery()
+	readAt := now
+
+	c.TimersFor(q, read)
+	fail = true
+	for range epcMaxFailures {
+		now = now.Add(q.MaxAge)
+		c.TimersFor(q, read)
+	}
+
+	long := q
+	long.MaxAge = MaxEPCMaxAge
+	got, ok := c.TimersFor(long, read)
+	if !ok || got.Status != EPCStatusRetired || got.EPCTimers == nil || got.ReadAt != readAt.Unix() {
+		t.Errorf("got %+v ok=%v, want the last reading, retired, with its read_at", got, ok)
+	}
+	got, ok = c.TimersFor(q, read)
+	if !ok || got.Status != EPCStatusRetired || got.EPCTimers != nil || got.ReadAt != 0 {
+		t.Errorf("got %+v ok=%v, want retired with the reading dropped once older than max age", got, ok)
+	}
+}
+
+func TestEPCCache_RetiredWithNoReadingIsStillServed(t *testing.T) {
+	now := time.Now()
+	c := newTestCache(&now)
+	read := countingRead(new(int), EPCTimers{}, errTransient)
+	for range epcMaxFailures {
+		c.TimersFor(awakeQuery(), read)
+		now = now.Add(DefaultEPCMaxAge)
+	}
+	got, ok := c.TimersFor(awakeQuery(), read)
+	if !ok || got.Status != EPCStatusRetired || got.EPCTimers != nil {
+		t.Errorf("got %+v ok=%v, want status retired and no timers", got, ok)
+	}
+}
+
+func TestEPCReading_JSON(t *testing.T) {
+	for _, tc := range []struct {
+		reading EPCReading
+		want    string
+	}{
+		{EPCReading{Status: EPCStatusRetired}, `{"status":"retired"}`},
+		{EPCReading{Status: EPCStatusOK, ReadAt: 1700000000, EPCTimers: &EPCTimers{Supported: false}},
+			`{"status":"ok","read_at":1700000000,"supported":false}`},
+	} {
+		got, err := json.Marshal(tc.reading)
+		if err != nil || string(got) != tc.want {
+			t.Errorf("json = %s (%v), want %s", got, err, tc.want)
+		}
+	}
+}
+
+// openSeaChest's "not supported" is the drive's answer, and a drive does not
+// grow EPC, so it is served and never asked again.
+func TestEPCCache_UnsupportedIsSettled(t *testing.T) {
+	now := time.Now()
+	c := newTestCache(&now)
+	calls := 0
+	read := countingRead(&calls, EPCTimers{Supported: false}, nil)
+	for range 3 {
+		c.TimersFor(awakeQuery(), read)
+		now = now.Add(MaxEPCMaxAge)
+	}
+	got, ok := c.TimersFor(awakeQuery(), read)
+	if !ok || got.Status != EPCStatusOK || got.EPCTimers == nil || got.Supported {
+		t.Errorf("got %+v ok=%v, want supported=false served", got, ok)
+	}
+	if calls != 1 {
+		t.Errorf("asked an EPC-less drive %d times, want once", calls)
+	}
+}
+
+// TrueNAS does not mirror every drive's own timer, so with HDD Standby ALWAYS ON
+// the drive's enabled Standby Z still spaces the reads.
+func TestEPCCache_DriveStandbyZSpacesReads(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		z       EPCTimer
+		wantGap time.Duration
+	}{
+		{"enabled Standby Z", EPCTimer{Enabled: true, Ms: (2 * time.Hour).Milliseconds()}, 4 * time.Hour},
+		{"disabled Standby Z is no timer", EPCTimer{Enabled: false, Ms: (2 * time.Hour).Milliseconds()}, time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Now()
+			c := newTestCache(&now)
+			calls := 0
+			read := countingRead(&calls, EPCTimers{Supported: true, StandbyZ: &tc.z}, nil)
+			q := awakeQuery()
+			q.Standby, q.MaxAge = 0, time.Hour
+
+			c.TimersFor(q, read)
+			start := now
+			now = start.Add(tc.wantGap - time.Second)
+			c.TimersFor(q, read)
+			if calls != 1 {
+				t.Fatalf("re-read %v after the last read, want none before %v", tc.wantGap-time.Second, tc.wantGap)
+			}
+			now = start.Add(tc.wantGap)
+			c.TimersFor(q, read)
+			if calls != 2 {
+				t.Errorf("expected a refresh at %v, got %d calls", tc.wantGap, calls)
+			}
+		})
 	}
 }
 

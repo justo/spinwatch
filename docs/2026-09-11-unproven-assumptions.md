@@ -231,6 +231,17 @@ One HGST was measured doing so (#407). A model that sleeps later would be flagge
 having its timer reset when nothing is resetting it. That is loud: a false finding
 with a stated cause, not silence.
 
+### 15. EPC read spacing never holds a drive awake — #422
+
+`EPCCache` (`src/probe/internal/drives/epccache.go`) never reads a drive's EPC
+timers twice within twice its standby timer (`readGap`). That timer is the larger of
+TrueNAS' HDD Standby and the drive's enabled Standby Z. A retry is never sooner
+than an hour (`epcRetryFloor`). Both are margins picked by construction: a read
+that restarts the idle timer still leaves the drive a full period to sleep in. If
+the timer a drive actually honours is longer than both reported values, the reads
+hold it awake. That is **silent**: the drive simply never sleeps and nothing flags
+it, so it ranks above the loud rows here.
+
 ## What this does not cover
 
 - **#247**: CI builds the images and never boots one, so nothing here is even
