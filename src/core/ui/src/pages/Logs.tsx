@@ -26,12 +26,8 @@ export default function Logs() {
 		return () => clearTimeout(id);
 	}, [search]);
 
-	// Fetch logs (oldest → newest so the freshest line sits at the bottom).
-	//  • ALL + BOTH + empty search = live tail: newest N lines of core and probe.
-	//  • A level or source chip or a search term drives a server-side query across
-	//    the full rotated history, so rare WARN/ERROR lines and old matches are
-	//    reachable instead of being filtered out of the loaded window. The server
-	//    result is authoritative — no client-side refinement on top (#96).
+	// Every filter is a server query over the whole rotated history, and its result
+	// is shown as-is: refining a loaded window client-side hid old matches (#96).
 	useEffect(() => {
 		let active = true;
 		const needle = debouncedSearch.trim();

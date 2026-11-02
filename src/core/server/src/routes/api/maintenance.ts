@@ -207,8 +207,9 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 				return { backup, imported };
 			});
 			if (!result) return c.json(BUSY, 409);
-			notifyReplaced();
 
+			// Before the notify: it applies the backup's stored core level, which may
+			// filter this line out.
 			audit('import', c, {
 				sourceBytes: file.size,
 				schema: result.imported.migrationId,
@@ -216,6 +217,7 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 				rows: result.imported.rowsCopied,
 				backup: result.backup?.path ?? 'none (in-memory db)',
 			});
+			notifyReplaced();
 
 			return c.json({
 				ok: true,
@@ -246,6 +248,8 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 			return { backup, reset };
 		});
 		if (!result) return c.json(BUSY, 409);
+		// After the notify, unlike import: a reset clears any stored level, so the
+		// logger is back on LOG_LEVEL by the time this is written.
 		notifyReplaced();
 
 		audit('reset', c, {

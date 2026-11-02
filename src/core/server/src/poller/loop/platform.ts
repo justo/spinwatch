@@ -2,7 +2,7 @@ import type { Database } from 'bun:sqlite';
 import type { ProbeClient, ProbeInfo, ProbePlatformSummary } from '../probe-client';
 import { getPlatformCredential, type PlatformCredential } from '../../db/queries/platformCredential';
 import { upsertConfig } from '../../db/queries/config';
-import { errString, type Logger } from './util';
+import { errString, failureLatch, type FailureLatch, type Logger } from '../../log';
 
 /**
  * Keeps the probe holding the TrueNAS credential core stores (#242), and
@@ -22,14 +22,19 @@ export class PlatformCredentialSync {
 	// tick re-install the key.
 	private pushedRevision: number | null = null;
 	private warnedNoTransport = false;
-	private warnedPushFailed = false;
+	private pushLatch: FailureLatch;
 
 	constructor(
 		private db: Database,
 		private probe: ProbeClient,
 		private log: Logger,
 		private signal: AbortSignal,
-	) {}
+	) {
+		this.pushLatch = failureLatch(log, {
+			failing: 'could not install the platform credential on the probe',
+			recovered: 'probe accepted the platform credential again',
+		});
+	}
 
 	async reconcile(info: ProbeInfo): Promise<void> {
 		try {
@@ -88,7 +93,7 @@ export class PlatformCredentialSync {
 				this.signal,
 			);
 			this.pushedRevision = stored.revision;
-			this.warnedPushFailed = false;
+			this.pushLatch.ok();
 			// Host and username only. The key is the one field that never reaches a
 			// log line, here or anywhere else.
 			this.log.info('installed the platform credential on the probe', {
@@ -97,13 +102,8 @@ export class PlatformCredentialSync {
 			});
 		} catch (e) {
 			if (this.signal.aborted) return;
-			// The revision is deliberately not advanced, so the next tick retries;
-			// the latch is what keeps a probe that never accepts it from warning at
-			// poll cadence forever.
-			if (!this.warnedPushFailed) {
-				this.warnedPushFailed = true;
-				this.log.warn('could not install the platform credential on the probe', { err: errString(e) });
-			}
+			// The revision is deliberately not advanced, so the next tick retries.
+			this.pushLatch.fail(e);
 		}
 	}
 

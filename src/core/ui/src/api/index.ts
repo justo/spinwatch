@@ -269,6 +269,8 @@ export const api = {
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ level }),
 		}),
+	clearLogLevel: (service: LogService) =>
+		requestWithReason<LogLevelSaveResult>(`/api/log-levels/${service}`, { method: 'DELETE' }),
 
 	// ── Replacement capture ──────────────────────────────────────────────────
 	getCapture: () => request<CaptureStatus>('/api/capture'),

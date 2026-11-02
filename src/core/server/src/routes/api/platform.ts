@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
 import type { ProbeClient, ProbePlatformCredential, ProbePlatformVerdict } from '../../poller/probe-client';
 import { getPlatformStatus } from '../../db/queries/platform';
-import { log } from '../../log';
+import { errString, log } from '../../log';
 import {
 	savePlatformCredential,
 	deletePlatformCredential,
@@ -117,9 +117,11 @@ async function push(probe: ProbeClient, body: ProbePlatformCredential): Promise<
 		await probe.putPlatformCredential(body);
 		return { delivered: true };
 	} catch (e) {
-		const probeError = e instanceof Error ? e.message : String(e);
-		// Host only: the request carried the key.
-		log.warn('could not install the platform credential on the probe', { host: body.host, err: probeError });
+		const probeError = errString(e);
+		// Host only: the request carried the key. An empty host is the clear.
+		if (body.host)
+			log.warn('could not install the platform credential on the probe', { host: body.host, err: probeError });
+		else log.warn('could not clear the platform credential on the probe', { err: probeError });
 		return { delivered: false, probe_error: probeError };
 	}
 }

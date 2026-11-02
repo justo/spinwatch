@@ -15,7 +15,7 @@ import { startPoller, type PollerHandle } from './poller/loop';
 import { readConfig } from './poller/loop/config';
 import { runKbBackfillOnBoot } from './poller/attribution/knowledge/backfill';
 import { configureLogging, log } from './log';
-import { applyStoredCoreLevel } from './logLevels';
+import { afterDatabaseReplaced, applyStoredCoreLevel } from './logLevels';
 
 configureLogging();
 const db = openDb(process.env.DB_PATH ?? '/data/spinwatch.db');
@@ -82,10 +82,7 @@ app.route(
 		stream,
 		probe,
 		auth,
-		() => {
-			poller?.renewSession();
-			applyStoredCoreLevel(db);
-		},
+		afterDatabaseReplaced(db, () => poller?.renewSession()),
 		() => poller?.pollIntervalSeconds() ?? readConfig(db).pollIntervalSeconds,
 	),
 );

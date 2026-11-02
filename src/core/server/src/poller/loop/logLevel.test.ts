@@ -22,10 +22,11 @@ function recordingLog() {
 	return { lines, log: { debug: at('debug'), info: at('info'), warn: at('warn'), error: at('error') } };
 }
 
-const info = (log_level?: string): ProbeInfo => ({
+const info = (log_level?: string, log_level_boot?: string): ProbeInfo => ({
 	watch_paths: [],
 	monitored_devices: [],
 	...(log_level === undefined ? {} : { log_level }),
+	...(log_level_boot === undefined ? {} : { log_level_boot }),
 });
 
 function setup() {
@@ -37,11 +38,40 @@ function setup() {
 }
 
 describe('replaying the stored probe log level', () => {
-	test('leaves the probe alone while nothing is stored', async () => {
+	test('leaves the probe alone while nothing is stored and it runs at its own LOG_LEVEL', async () => {
 		const { sync, pushes } = setup();
+		await sync.reconcile(info('info', 'info'));
 		await sync.reconcile(info('info'));
 		await sync.reconcile(info());
 		expect(pushes).toEqual([]);
+	});
+
+	test('with nothing stored, a probe off its boot level is put back on it', async () => {
+		const { sync, pushes } = setup();
+		// A cleared setting, or a reset that dropped the row.
+		await sync.reconcile(info('debug', 'warn'));
+		await sync.reconcile(info('warn', 'warn'));
+		expect(pushes).toEqual(['warn']);
+	});
+
+	test('the stored level wins over the boot level', async () => {
+		const { db, sync, pushes } = setup();
+		setStoredLogLevel(db, 'probe', 'debug');
+		await sync.reconcile(info('warn', 'warn'));
+		expect(pushes).toEqual(['debug']);
+	});
+
+	test('a failure that clears without a push of ours still says it recovered', async () => {
+		const { db, sync, fail, lines } = setup();
+		setStoredLogLevel(db, 'probe', 'debug');
+		fail('probe /loglevel: status 503');
+		await sync.reconcile(info('info'));
+		// Someone else set it; the probe now matches without our push landing.
+		await sync.reconcile(info('debug'));
+		fail(null);
+		await sync.reconcile(info('info'));
+		expect(lines.filter(([level]) => level === 'warn')).toHaveLength(1);
+		expect(lines.map(([, msg]) => msg)).toContain('probe accepted its log level again');
 	});
 
 	test('pushes when the probe reports a different level', async () => {

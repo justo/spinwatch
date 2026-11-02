@@ -53,7 +53,7 @@ import { readConfig, type Config } from './config';
 import { CompatTracker } from './compat';
 import { PlatformCredentialSync } from './platform';
 import { ProbeLogLevelSync } from './logLevel';
-import { failureLatch } from '../../log';
+import { errString, failureLatch, log as defaultLogger, type Logger } from '../../log';
 import { createPoolStateWatch } from './poolStateWatch';
 import {
 	fetchFileAttributions,
@@ -68,18 +68,17 @@ import { createPlatterRecorder } from './platter-io';
 import { clampPlatterRetentionDays, PLATTER_BUCKET_SECONDS, prunePlatterIo } from '../../db/queries/platterIo';
 import { POWER_POLL_SINCE_KEY, prunePowerPolls, recordPowerPoll } from '../../db/queries/powerPolls';
 import { attachSmbSample, sampleSmbSessions } from './smb-sessions';
-import {
-	defaultLogger,
-	errString,
-	poolKeyOf,
-	sleep,
-	unixSeconds,
-	waitForProbe,
-	wakeStreamPayload,
-	type Logger,
-} from './util';
+import { poolKeyOf, sleep, unixSeconds, waitForProbe, wakeStreamPayload } from './util';
 
-export type { Logger };
+// The probe's 503 bodies for a first read still running: not yet, not failed.
+const PROBE_NOT_READY = new Set([
+	ATTACHMENTS_PENDING,
+	'schedules not read yet',
+	'jobs not read yet',
+	'atime not read yet',
+]);
+export const probeNotReady = (e: unknown): boolean =>
+	e instanceof ProbeHttpError && e.status === 503 && PROBE_NOT_READY.has(e.body);
 
 // Retention is measured in days, so a finer cadence would only add churn.
 const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1_000;
@@ -352,7 +351,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			attachmentsFetch.ok();
 		} catch (e) {
 			if (ac.signal.aborted) return;
-			if (e instanceof ProbeHttpError && e.status === 503 && e.body === ATTACHMENTS_PENDING) return;
+			if (probeNotReady(e)) return;
 			const now = unixSeconds(new Date());
 			try {
 				stampAttachmentFailure(db, { at: now, error: errString(e) }, e instanceof ProbeHttpError && e.status === 404);
@@ -377,7 +376,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			if (registry) reconcileScheduledTasks(db, registry, unixSeconds(new Date()));
 			schedulesFetch.ok();
 		} catch (e) {
-			if (ac.signal.aborted) return;
+			if (ac.signal.aborted || probeNotReady(e)) return;
 			if (e instanceof ProbeHttpError && e.status === 404) {
 				try {
 					retireAllScheduledTasks(db, unixSeconds(new Date()));
@@ -398,7 +397,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			upsertConfig(db, { dataset_atime: JSON.stringify(payload.datasets) });
 			atimeFetch.ok();
 		} catch (e) {
-			if (ac.signal.aborted) return;
+			if (ac.signal.aborted || probeNotReady(e)) return;
 			if (e instanceof ProbeHttpError && e.status === 404) {
 				try {
 					db.prepare("DELETE FROM config WHERE key = 'dataset_atime'").run();
@@ -424,7 +423,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			jobsSyncedAt = now;
 			jobsFetch.ok();
 		} catch (e) {
-			if (ac.signal.aborted) return;
+			if (ac.signal.aborted || probeNotReady(e)) return;
 			jobsFetch.fail(e);
 		}
 	};
@@ -476,6 +475,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			);
 			// After maintenance: pool_health's advice reads the open resilver span.
 			watchPoolState(pools);
+			poolsFetch.ok();
 		} catch (e) {
 			if (!ac.signal.aborted) poolsFetch.fail(e);
 		}
@@ -691,8 +691,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		// long an unrelated call took to time out.
 		const now = new Date();
 
+		// With no credential the platform routes can only 503, so they are not asked.
+		const platformDisabled = info.platform?.state === 'disabled';
+
 		await stampPoolState(cfg);
-		await syncAttachments();
+		if (!platformDisabled) await syncAttachments();
 
 		// Re-read: a pool switched off during the awaits above must not get a state
 		// written after its UNMONITORED stamp. Also covers a probe ignoring exclude_pools.
@@ -712,8 +715,10 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		await recordPlatterIo(drives);
 
 		// After the wakes: naming is read-time, so a slow registry read costs only freshness.
-		await syncSchedules();
-		await syncJobs();
+		if (!platformDisabled) {
+			await syncSchedules();
+			await syncJobs();
+		}
 		await syncAtime();
 	};
 

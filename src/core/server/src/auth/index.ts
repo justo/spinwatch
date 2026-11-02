@@ -238,7 +238,8 @@ export async function authenticate(c: Context, cfg: AuthConfig): Promise<string 
 // In-memory only — fine for a single-instance homelab service.
 export type LoginRateLimiter = {
 	check(key: string): { allowed: boolean; retryAfterSeconds: number };
-	recordFailure(key: string): void;
+	/** True on the failure that locks the key out, once per window. */
+	recordFailure(key: string): boolean;
 	reset(key: string): void;
 };
 
@@ -264,9 +265,13 @@ export function createLoginRateLimiter({
 		},
 		recordFailure(key) {
 			const now = Date.now();
-			const b = buckets.get(key);
-			if (!b || now >= b.resetAt) buckets.set(key, { count: 1, resetAt: now + windowMs });
-			else b.count++;
+			let b = buckets.get(key);
+			if (!b || now >= b.resetAt) {
+				b = { count: 0, resetAt: now + windowMs };
+				buckets.set(key, b);
+			}
+			b.count++;
+			return b.count === maxAttempts;
 		},
 		reset(key) {
 			buckets.delete(key);

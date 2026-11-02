@@ -42,7 +42,6 @@ export function authRoutes(cfg: AuthConfig) {
 		const key = clientKey(c);
 		const gate = loginLimiter.check(key);
 		if (!gate.allowed) {
-			log.warn('login rate-limited', { client: key, retry_after_s: gate.retryAfterSeconds });
 			c.header('Retry-After', String(gate.retryAfterSeconds));
 			return c.json({ error: 'too many login attempts, try again later' }, 429);
 		}
@@ -58,8 +57,9 @@ export function authRoutes(cfg: AuthConfig) {
 		if (!username || !password) return c.json({ error: 'username and password required' }, 400);
 		const ok = await verifyCredentials(cfg, username, password);
 		if (!ok) {
-			loginLimiter.recordFailure(key);
-			log.warn('login failed', { username, client: key });
+			// No username: a password pasted into that field would land in the log.
+			if (loginLimiter.recordFailure(key)) log.warn('login locked out after repeated failures', { client: key });
+			else log.info('login failed', { client: key });
 			return c.json({ error: 'invalid credentials' }, 401);
 		}
 		loginLimiter.reset(key);

@@ -10,6 +10,11 @@ export function getStoredLogLevel(db: Database, service: LogService): LogLevelNa
 	return row ? parseLogLevel(row.level) : null;
 }
 
+// True when a row was removed.
+export function clearStoredLogLevel(db: Database, service: LogService): boolean {
+	return db.prepare('DELETE FROM log_levels WHERE service = ?').run(service).changes > 0;
+}
+
 export function setStoredLogLevel(db: Database, service: LogService, level: LogLevelName): void {
 	db.prepare(
 		`INSERT INTO log_levels (service, level, updated_at) VALUES (?, ?, unixepoch())

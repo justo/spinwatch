@@ -266,8 +266,10 @@ export type ProbeInfo = {
 	pool_access?: PoolAccess[];
 	// The per-tick power command; absent on a probe predating #414's light poll.
 	power_poll?: string;
-	// The probe's running log level (#400); absent on a probe predating it.
+	// The probe's running log level and the one LOG_LEVEL gave it (#400); absent
+	// on a probe predating each.
 	log_level?: string;
+	log_level_boot?: string;
 };
 
 // Event-buffer counters from GET /metrics (#88). Nothing in the poll loop reads

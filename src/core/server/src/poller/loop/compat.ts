@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import type { ProbeInfo, CompatCheck, ProbeClient } from '../probe-client';
 import { upsertConfig } from '../../db/queries/config';
-import { errString, type Logger } from './util';
+import { errString, type Logger } from '../../log';
 
 // How long a fetched preflight report is trusted before being re-fetched. A
 // change to the report normally shows up as a changed verdict — this is only the

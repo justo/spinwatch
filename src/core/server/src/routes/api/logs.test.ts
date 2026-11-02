@@ -6,23 +6,30 @@ import { join } from 'path';
 import type { LogLevelSaveResult, LogLevels, LogsPage } from '@spinwatch/shared';
 import { openMemoryDb } from '../../db';
 import { getStoredLogLevel, setStoredLogLevel } from '../../db/queries/logLevels';
-import { CoreLogger, bootLogLevel, log } from '../../log';
-import { applyStoredCoreLevel } from '../../logLevels';
+import { CoreLogger, log } from '../../log';
+import { afterDatabaseReplaced, applyStoredCoreLevel } from '../../logLevels';
 import type { ProbeClient } from '../../poller/probe-client';
-import { logsRoutes } from './logs';
+import { clampLimit, logsRoutes } from './logs';
 
-type FakeProbe = { level: string | undefined; failing: boolean; pushes: string[] };
+type FakeProbe = { level: string; boot: string; failing: boolean; reports: boolean; pushes: string[] };
 
-function makeApp(opts: { probe?: 'none' | 'ok' | 'failing' } = {}) {
+function makeApp(opts: { probe?: 'none' | 'ok' | 'failing' | 'old' } = {}) {
 	const db = openMemoryDb();
-	const state: FakeProbe = { level: 'info', failing: opts.probe === 'failing', pushes: [] };
+	const state: FakeProbe = {
+		level: 'info',
+		boot: 'warn',
+		failing: opts.probe === 'failing',
+		reports: opts.probe !== 'old',
+		pushes: [],
+	};
 	const probe =
 		opts.probe === 'none'
 			? null
 			: ({
 					info: async () => {
 						if (state.failing) throw new Error('probe /info: connect ENOENT');
-						return { watch_paths: [], monitored_devices: [], log_level: state.level };
+						const base = { watch_paths: [], monitored_devices: [] };
+						return state.reports ? { ...base, log_level: state.level, log_level_boot: state.boot } : base;
 					},
 					setLogLevel: async (level: string) => {
 						if (state.failing) throw new Error('probe /loglevel: connect ENOENT');
@@ -42,24 +49,33 @@ const put = (service: string, body: unknown) =>
 		body: JSON.stringify(body),
 	});
 
+const del = (service: string) => new Request(`http://x/api/log-levels/${service}`, { method: 'DELETE' });
+
+async function levels(app: Hono): Promise<LogLevels> {
+	return (await (await app.fetch(new Request('http://x/api/log-levels'))).json()) as LogLevels;
+}
+
 describe('log levels', () => {
 	const original = log.getLevel();
 	afterEach(() => log.setLevel(original));
 
-	test('GET reports nothing stored, core at its boot level and the probe at what /info says', async () => {
+	test('GET reports nothing stored, each service at its running and boot level', async () => {
 		const { app } = makeApp();
-		const body = (await (await app.fetch(new Request('http://x/api/log-levels'))).json()) as LogLevels;
-		expect(body).toEqual({
-			core: { stored: null, current: log.getLevel() },
-			probe: { stored: null, current: 'info' },
+		expect(await levels(app)).toEqual({
+			core: { stored: null, current: log.getLevel(), boot: log.bootLevel, report: 'ok' },
+			probe: { stored: null, current: 'info', boot: 'warn', report: 'ok' },
 		});
 	});
 
-	test('an unreachable probe reads as an unknown current level, not an error', async () => {
-		const { app } = makeApp({ probe: 'failing' });
-		const resp = await app.fetch(new Request('http://x/api/log-levels'));
-		expect(resp.status).toBe(200);
-		expect(((await resp.json()) as LogLevels).probe.current).toBeNull();
+	test('a probe that does not answer and one too old to say are told apart', async () => {
+		expect((await levels(makeApp({ probe: 'failing' }).app)).probe).toEqual({
+			stored: null,
+			current: null,
+			boot: null,
+			report: 'unreachable',
+		});
+		expect((await levels(makeApp({ probe: 'old' }).app)).probe.report).toBe('unreported');
+		expect((await levels(makeApp({ probe: 'none' }).app)).probe.report).toBe('unreachable');
 	});
 
 	test('PUT core stores it and applies it to the running logger at once', async () => {
@@ -67,7 +83,7 @@ describe('log levels', () => {
 		const resp = await app.fetch(put('core', { level: 'debug' }));
 		expect(resp.status).toBe(200);
 		const body = (await resp.json()) as LogLevelSaveResult;
-		expect(body.core).toEqual({ stored: 'debug', current: 'debug' });
+		expect(body.core).toMatchObject({ stored: 'debug', current: 'debug' });
 		expect(body.delivered).toBe(true);
 		expect(log.getLevel()).toBe('debug');
 		expect(getStoredLogLevel(db, 'core')).toBe('debug');
@@ -96,22 +112,86 @@ describe('log levels', () => {
 		expect((await app.fetch(put('probe', { level: 'verbose' }))).status).toBe(400);
 		expect((await app.fetch(put('probe', {}))).status).toBe(400);
 		expect((await app.fetch(put('ui', { level: 'debug' }))).status).toBe(404);
+		expect((await app.fetch(del('ui'))).status).toBe(404);
 		expect(getStoredLogLevel(db, 'probe')).toBeNull();
 	});
 
-	test('a stored core level outranks LOG_LEVEL at boot, and its absence falls back to it', () => {
+	test('DELETE core forgets the level and returns the logger to its LOG_LEVEL', async () => {
+		const { app, db } = makeApp();
+		await app.fetch(put('core', { level: 'debug' }));
+		const body = (await (await app.fetch(del('core'))).json()) as LogLevelSaveResult;
+		expect(getStoredLogLevel(db, 'core')).toBeNull();
+		expect(log.getLevel()).toBe(log.bootLevel);
+		expect(body).toMatchObject({ delivered: true, core: { stored: null, current: log.bootLevel } });
+	});
+
+	test("DELETE probe pushes the probe's own boot level back", async () => {
+		const { app, db, state } = makeApp();
+		await app.fetch(put('probe', { level: 'debug' }));
+		const body = (await (await app.fetch(del('probe'))).json()) as LogLevelSaveResult;
+		expect(getStoredLogLevel(db, 'probe')).toBeNull();
+		expect(state.pushes).toEqual(['debug', 'warn']);
+		expect(body).toMatchObject({ delivered: true, probe: { stored: null, current: 'warn', boot: 'warn' } });
+	});
+
+	test('DELETE probe sends nothing when the probe already runs at its boot level', async () => {
+		const { app, state } = makeApp();
+		state.level = 'warn';
+		const body = (await (await app.fetch(del('probe'))).json()) as LogLevelSaveResult;
+		expect(state.pushes).toEqual([]);
+		expect(body.delivered).toBe(true);
+	});
+
+	test('DELETE probe with no probe to tell is stored but not delivered', async () => {
+		for (const probe of ['none', 'old', 'failing'] as const) {
+			const { app, db } = makeApp({ probe });
+			setStoredLogLevel(db, 'probe', 'debug');
+			const body = (await (await app.fetch(del('probe'))).json()) as LogLevelSaveResult;
+			expect(body.delivered).toBe(false);
+			expect(getStoredLogLevel(db, 'probe')).toBeNull();
+		}
+	});
+
+	test("a stored core level outranks LOG_LEVEL at boot, and its absence falls back to the logger's own boot level", () => {
 		const db = openMemoryDb();
-		const logger = new CoreLogger('info');
+		const logger = new CoreLogger('warn', []);
 		setStoredLogLevel(db, 'core', 'error');
 		applyStoredCoreLevel(db, logger);
 		expect(logger.getLevel()).toBe('error');
 
 		db.prepare('DELETE FROM log_levels').run();
 		applyStoredCoreLevel(db, logger);
-		expect(logger.getLevel()).toBe(bootLogLevel());
+		expect(logger.getLevel()).toBe('warn');
 	});
 });
 
+describe('afterDatabaseReplaced', () => {
+	test('re-reads the core level even when renewing the poller throws', () => {
+		const db = openMemoryDb();
+		const logger = new CoreLogger('info', []);
+		setStoredLogLevel(db, 'core', 'debug');
+		const hook = afterDatabaseReplaced(
+			db,
+			() => {
+				throw new Error('no session to renew');
+			},
+			logger,
+		);
+		expect(hook).toThrow('no session to renew');
+		expect(logger.getLevel()).toBe('debug');
+	});
+});
+
+describe('clampLimit', () => {
+	test('keeps a page between one line and the maximum, defaulting junk', () => {
+		expect(clampLimit('-5')).toBe(1);
+		expect(clampLimit('0')).toBe(1);
+		expect(clampLimit('99999')).toBe(5000);
+		expect(clampLimit('abc')).toBe(100);
+		expect(clampLimit(undefined)).toBe(100);
+		expect(clampLimit('250')).toBe(250);
+	});
+});
 describe('GET /api/logs', () => {
 	let dir: string;
 	const origLogDir = process.env.LOG_DIR;
@@ -154,6 +234,12 @@ describe('GET /api/logs', () => {
 		const rest = await page(`?limit=3&cursor=${first.next_cursor}`);
 		expect([...first.entries, ...rest.entries].map(e => e.msg)).toEqual(['c4', 'p3', 'c2', 'p1']);
 		expect(rest.has_more).toBe(false);
+	});
+
+	test('a negative limit returns one line, not the whole history', async () => {
+		const body = await page('?limit=-1');
+		expect(body.entries.map(e => e.msg)).toEqual(['c4']);
+		expect(body.has_more).toBe(true);
 	});
 
 	test('an unknown source is a 400', async () => {

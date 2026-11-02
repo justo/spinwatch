@@ -3,7 +3,8 @@
 // src/core/server/CLAUDE.md.
 
 import type { DiskStatsWindow, ProbeClient } from '../probe-client';
-import { errString, unixSeconds, type Logger } from './util';
+import { errString, type Logger } from '../../log';
+import { unixSeconds } from './util';
 
 export type WakeDiskIo = {
 	reads: number;

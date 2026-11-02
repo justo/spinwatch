@@ -2,14 +2,17 @@ import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import { mkdtempSync, writeFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import type { LogService } from '@spinwatch/shared';
 import {
 	cursorBefore,
 	decodeCursor,
 	logDownloadStream,
+	parseLine,
+	matchesSearch,
+	rawFilterFor,
 	readLogEntries,
 	type LogCursor,
 	type LogQuery,
-	type LogSource,
 } from './logs';
 
 function line(time: string, level: string, msg: string, attrs: Record<string, unknown> = {}): string {
@@ -20,7 +23,7 @@ function write(file: string, lines: string[]) {
 	writeFileSync(join(dir, file), lines.join('\n') + '\n');
 }
 
-const BOTH: LogSource[] = ['core', 'probe'];
+const BOTH: LogService[] = ['core', 'probe'];
 
 function query(over: Partial<LogQuery> = {}): LogQuery {
 	return { limit: 500, cursor: null, sources: BOTH, level: null, ...over };
@@ -176,6 +179,95 @@ describe('readLogEntries search filter', () => {
 		const res = await readLogEntries(dir, query({ search: 'nonexistent' }));
 		expect(res.entries).toHaveLength(0);
 	});
+});
+
+describe('a torn write', () => {
+	test('a half-written newest line is skipped and does not stall its source in the merge', async () => {
+		write('probe.log', [line(at(1), 'INFO', 'p1'), line(at(3), 'INFO', 'p3')]);
+		writeFileSync(
+			join(dir, 'probe.log'),
+			`${line(at(1), 'INFO', 'p1')}\n${line(at(3), 'INFO', 'p3')}\n{"time":"${at(5)}","lev`,
+			{
+				flag: 'w',
+			},
+		);
+		write('core.log', [line(at(2), 'INFO', 'c2'), line(at(4), 'INFO', 'c4')]);
+		const page = await readLogEntries(dir, query());
+		expect(page.entries.map(e => e.msg)).toEqual(['c4', 'p3', 'c2', 'p1']);
+	});
+});
+
+describe('the raw prefilter', () => {
+	const lines = [
+		line(at(1), 'WARN', 'probe /pools failed', { err: 'timeout on /dev/sdb' }),
+		line(at(2), 'INFO', 'sweep', { datasets: ['tank/a', 'tank/b'], nested: { pool: 'Tank', n: 3 } }),
+		'{"time":"2026-06-25T04:00:03.000Z","level":"INFO","msg":"big","bytes":1e+06}',
+		line(at(4), 'INFO', 'say "quoted" <here> & there'),
+		'{"time":"2026-06-25T04:00:05.000Z","msg":"no level at all"}',
+		line(at(6), 'error', 'lower-case level'),
+	];
+	const needles = [
+		'sdb',
+		'TANK',
+		'tank/a","tank/b',
+		'"pool":"tank"',
+		'1000000',
+		'"quoted"',
+		'<here>',
+		'level',
+		'nothing',
+	];
+
+	test('never rejects a line the parsed filter would keep', () => {
+		for (const raw of lines) {
+			const entry = parseLine(raw, 'core')!;
+			for (const level of [null, 'INFO', 'WARN', 'ERROR']) {
+				for (const needle of [null, ...needles.map(n => n.toLowerCase())]) {
+					const kept = (!level || entry.level === level) && (!needle || matchesSearch(entry, needle));
+					if (kept)
+						expect({ raw, level, needle, raw_ok: rawFilterFor(level, needle)(raw) }).toMatchObject({ raw_ok: true });
+				}
+			}
+		}
+	});
+});
+
+describe('a filter over the full rotated history', () => {
+	// ~5 MiB per file, four files a source: what a long-running install holds.
+	function fill(file: string, hour: number, marker: string) {
+		const pad = 'x'.repeat(150);
+		const rows: string[] = [];
+		for (let i = 0; i < 26_000; i++) {
+			const t = `2026-06-25T${String(hour).padStart(2, '0')}:${String(Math.floor(i / 600) % 60).padStart(2, '0')}:${String(Math.floor(i / 10) % 60).padStart(2, '0')}.${String(i % 1000).padStart(3, '0')}Z`;
+			rows.push(line(t, i === 13_000 ? 'WARN' : 'INFO', i === 13_000 ? marker : 'poll complete', { pad, i }));
+		}
+		write(file, rows);
+	}
+
+	test('finds the rare lines without holding the event loop for more than a file at a time', async () => {
+		let hour = 0;
+		for (const source of ['core', 'probe'] as const) {
+			for (const suffix of ['.3', '.2', '.1', '']) fill(`${source}.log${suffix}`, hour++, `needle-${source}${suffix}`);
+		}
+
+		let last = performance.now();
+		let worstStall = 0;
+		const ticker = setInterval(() => {
+			const now = performance.now();
+			worstStall = Math.max(worstStall, now - last);
+			last = now;
+		}, 1);
+		const started = performance.now();
+		const warns = await readLogEntries(dir, query({ level: 'warn' }));
+		const found = await readLogEntries(dir, query({ search: 'needle-probe.2' }));
+		const elapsed = performance.now() - started;
+		clearInterval(ticker);
+
+		expect(warns.entries).toHaveLength(8);
+		expect(found.entries.map(e => e.msg)).toEqual(['needle-probe.2']);
+		expect(worstStall).toBeLessThan(250);
+		expect(elapsed).toBeLessThan(5_000);
+	}, 60_000);
 });
 
 describe('download', () => {

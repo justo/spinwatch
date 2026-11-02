@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import {
@@ -107,6 +107,65 @@ describe('line shape', () => {
 		}
 		expect(good.records()[0]!.msg).toBe('still here');
 	});
+
+	test('a sink that recovers and fails again is reported again', () => {
+		let failing = true;
+		const logger = new CoreLogger('info', [
+			{
+				write: () => {
+					if (failing) throw new Error('disk full');
+				},
+			},
+		]);
+		const reports: string[] = [];
+		const stderr = process.stderr.write;
+		process.stderr.write = ((s: string) => reports.push(s) > 0) as typeof process.stderr.write;
+		try {
+			logger.info('a');
+			logger.info('b');
+			failing = false;
+			logger.info('c');
+			failing = true;
+			logger.info('d');
+		} finally {
+			process.stderr.write = stderr;
+		}
+		expect(reports).toHaveLength(2);
+	});
+});
+
+describe('changing level', () => {
+	test('the change is logged at whichever level is more verbose, never filtered by itself', () => {
+		const sink = capture();
+		const logger = new CoreLogger('error', [sink], () => FIXED);
+		logger.changeLevel('debug', { because: 'test' });
+		logger.changeLevel('error');
+		expect(sink.records()).toEqual([
+			expect.objectContaining({ msg: 'core log level changed', from: 'error', to: 'debug', because: 'test' }),
+			expect.objectContaining({ msg: 'core log level changed', from: 'debug', to: 'error' }),
+		]);
+		expect(logger.getLevel()).toBe('error');
+	});
+
+	test('a change to the current level says nothing', () => {
+		const sink = capture();
+		new CoreLogger('info', [sink]).changeLevel('info');
+		expect(sink.lines).toEqual([]);
+	});
+
+	test('the boot level belongs to each logger, not the module', () => {
+		const a = new CoreLogger();
+		const b = new CoreLogger('error');
+		const stdout = process.stdout.write;
+		process.stdout.write = (() => true) as typeof process.stdout.write;
+		try {
+			configureLogging({ LOG_LEVEL: 'debug' }, a);
+		} finally {
+			process.stdout.write = stdout;
+		}
+		expect(a.bootLevel).toBe('debug');
+		expect(b.bootLevel).toBe('error');
+	});
 });
 
 describe('rotation', () => {
@@ -135,6 +194,43 @@ describe('rotation', () => {
 		file.write('abc\n');
 		file.close();
 		expect(readFileSync(`${path}.1`, 'utf8')).toBe('12345678\nabc\n');
+	});
+
+	test('a log file deleted under it never sends a line to a descriptor someone else now holds', () => {
+		const path = join(dir, 'core.log');
+		const victimPath = join(dir, 'victim');
+		const file = new RotatingFile(path, 20, 2);
+		file.write('before\n');
+		rmSync(path);
+		// Crosses maxBytes: the rename of the deleted file fails mid-rotation.
+		file.write('crossing-the-limit\n');
+		const victim = openSync(victimPath, 'w');
+		try {
+			file.write('after\n');
+		} finally {
+			closeSync(victim);
+			file.close();
+		}
+		expect(readFileSync(victimPath, 'utf8')).toBe('');
+		expect(readFileSync(path, 'utf8')).toBe('after\n');
+	});
+
+	test('a file that cannot be reopened drops lines, then picks up again once it can', () => {
+		const logDir = join(dir, 'logs');
+		mkdirSync(logDir);
+		const path = join(logDir, 'core.log');
+		let now = 0;
+		const file = new RotatingFile(path, 10, 1, () => now);
+		rmSync(logDir, { recursive: true });
+		expect(() => file.write('rotates-into-nothing\n')).not.toThrow();
+		expect(() => file.write('dropped\n')).not.toThrow();
+
+		mkdirSync(logDir);
+		file.write('still-waiting\n');
+		now += 30_000;
+		file.write('back\n');
+		file.close();
+		expect(readFileSync(path, 'utf8')).toBe('back\n');
 	});
 
 	test('configureLogging writes core.log in LOG_DIR at the LOG_LEVEL given', () => {

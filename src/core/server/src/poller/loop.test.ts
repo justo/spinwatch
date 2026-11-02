@@ -7,6 +7,7 @@ import { EventStream } from '../stream';
 import { startPoller } from './loop';
 import { ProbeHttpError } from './probe-client';
 import type { ProbeClient } from './probe-client';
+import type { Logger } from '../log';
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
 
@@ -1444,5 +1445,112 @@ describe('poller power-poll coverage', () => {
 		db.prepare("INSERT INTO config (key, value) VALUES ('power_poll_since', '123')").run();
 		await run(db, probe({}));
 		expect(since(db)).toBeUndefined();
+	});
+});
+
+describe('poll loop logging (#34, #400)', () => {
+	function recordingLog() {
+		const lines: Array<{ level: string; msg: string }> = [];
+		const at = (level: string) => (msg: string) => void lines.push({ level, msg });
+		return { lines, log: { debug: at('debug'), info: at('info'), warn: at('warn'), error: at('error') } };
+	}
+
+	const notReady = (route: string, body: string) => async () => {
+		throw new ProbeHttpError(`probe ${route}: status 503 — ${body}`, 503, body);
+	};
+
+	function fakeProbe(over: Record<string, unknown>, calls: string[] = []): ProbeClient {
+		const record =
+			(name: string, fn: (...args: unknown[]) => Promise<unknown>) =>
+			(...args: unknown[]) => {
+				calls.push(name);
+				return fn(...args);
+			};
+		const base: Record<string, (...args: unknown[]) => Promise<unknown>> = {
+			health: async () => {},
+			info: async () => ({
+				watch_paths: [],
+				monitored_devices: [],
+				compat: { ok: true, warn: false },
+				platform: { state: 'disabled', key_configured: false, capabilities: [] },
+			}),
+			diagnostics: async () => ({ ok: true, checks: [] }),
+			drives: async () => [],
+			pools: async () => [],
+			datasetAttachments: notReady('/platform/attachments', 'no attachment sweep has succeeded'),
+			scheduledTasks: notReady('/platform/schedules', 'schedules not read yet'),
+			middlewareJobs: notReady('/platform/jobs', 'jobs not read yet'),
+			datasetAtime: notReady('/zfs/atime', 'atime not read yet'),
+			diskStats: async () => [],
+			eventsQuery: async () => [],
+			eventsDrain: async () => ({ events: [], next_seq: 0, dropped: 0 }),
+			zfsActivity: async () => [],
+			zfsTxgs: async () => [],
+			zfsSnapshots: async () => [],
+			journalEntries: async () => [],
+			setLogLevel: async () => {},
+			sleep: async () => {},
+		};
+		const merged = { ...base, ...over } as Record<string, (...args: unknown[]) => Promise<unknown>>;
+		return {
+			describe: () => 'fake',
+			...Object.fromEntries(Object.entries(merged).map(([name, fn]) => [name, record(name, fn)])),
+		} as unknown as ProbeClient;
+	}
+
+	async function runTicks(db: ReturnType<typeof openMemoryDb>, probe: ProbeClient, log: Logger, ms = 120) {
+		const handle = startPoller({ db, stream: new EventStream(), probe, log, intervalOverrideSeconds: 0.01 });
+		await handle.started;
+		await Bun.sleep(ms);
+		await handle.stop();
+	}
+
+	test('an install with no TrueNAS credential logs no warnings, tick after tick', async () => {
+		const db = openMemoryDb();
+		const { lines, log } = recordingLog();
+		const calls: string[] = [];
+		await runTicks(db, fakeProbe({}, calls), log);
+
+		expect(lines.filter(l => l.level === 'warn' || l.level === 'error').map(l => l.msg)).toEqual([]);
+		expect(calls).not.toContain('datasetAttachments');
+		expect(calls).not.toContain('scheduledTasks');
+		expect(calls).not.toContain('middlewareJobs');
+		expect(calls).toContain('datasetAtime');
+	});
+
+	test('/pools failing, recovering and failing again warns each time it starts failing', async () => {
+		const db = openMemoryDb();
+		const { lines, log } = recordingLog();
+		const script = ['fail', 'ok', 'fail'];
+		const pools = async () => {
+			if (script.shift() === 'fail') throw new Error('probe /pools: status 500');
+			return [];
+		};
+		await runTicks(db, fakeProbe({ pools }), log);
+
+		const about = lines.filter(l => l.msg.startsWith('probe /pools'));
+		expect(about.map(l => `${l.level}:${l.msg}`)).toEqual([
+			'warn:probe /pools failed; pool-health alerts inactive',
+			'info:probe /pools answering again',
+			'warn:probe /pools failed; pool-health alerts inactive',
+			'info:probe /pools answering again',
+		]);
+	});
+
+	test('the probe log level is replayed in diagnostic mode, before the compat gate', async () => {
+		const db = openMemoryDb();
+		db.prepare("INSERT INTO log_levels (service, level) VALUES ('probe', 'debug')").run();
+		const calls: string[] = [];
+		const info = async () => ({
+			watch_paths: [],
+			monitored_devices: [],
+			compat: { ok: false, warn: false },
+			log_level: 'info',
+			log_level_boot: 'info',
+		});
+		await runTicks(db, fakeProbe({ info }, calls), silent, 40);
+
+		expect(calls).toContain('setLogLevel');
+		expect(calls).not.toContain('drives');
 	});
 });

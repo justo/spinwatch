@@ -10,8 +10,7 @@ import {
 } from '../../db/queries/platterIo';
 import type { DiskStatsWindow, ProbeClient } from '../probe-client';
 import { readDiskStatsWindow } from './disk-io';
-import { failureLatch } from '../../log';
-import type { Logger } from './util';
+import { failureLatch, type Logger } from '../../log';
 
 // Past one probe sample (5s) after the bucket closes, so the sample that brackets
 // its end exists; asked any earlier, the query would end on an older sample.
@@ -32,7 +31,7 @@ export function createPlatterRecorder(ctx: {
 	log: Logger;
 }): PlatterRecorder {
 	let cursor: number | null = null;
-	const fetch = failureLatch(ctx.log, {
+	const diskStatsFetch = failureLatch(ctx.log, {
 		failing: 'probe /diskstats/query failed; platter I/O not recorded',
 		recovered: 'probe /diskstats/query answering again',
 	});
@@ -54,10 +53,10 @@ export function createPlatterRecorder(ctx: {
 			try {
 				windows = await ctx.probe.diskStats(cursor + BUCKET / 2, BUCKET / 2, ctx.signal, 'timeline');
 			} catch (e) {
-				if (!ctx.signal.aborted) fetch.fail(e);
+				if (!ctx.signal.aborted) diskStatsFetch.fail(e);
 				break;
 			}
-			fetch.ok();
+			diskStatsFetch.ok();
 			written += insertPlatterIo(ctx.db, toBuckets(cursor, windows, devices));
 			cursor += BUCKET;
 		}

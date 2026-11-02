@@ -1,4 +1,4 @@
-import { describe, test, expect } from 'bun:test';
+import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import { Hono } from 'hono';
 import { openMemoryDb } from '../../db';
 import { initAuth, authMiddleware, type AuthConfig } from '../../auth';
@@ -9,6 +9,9 @@ import { apiRoutes } from '.';
 import { readCapped } from './maintenance';
 import { EventStream } from '../../stream';
 import { registerDisk } from '../../db';
+import { setStoredLogLevel } from '../../db/queries/logLevels';
+import { log } from '../../log';
+import { afterDatabaseReplaced } from '../../logLevels';
 
 const CREDS = { AUTH_USERNAME: 'admin', AUTH_PASSWORD: 'hunter22', AUTH_SECRET: 'test-secret' };
 
@@ -275,6 +278,76 @@ describe('database maintenance — the poll loop is told the database changed', 
 		const cookie = await sessionCookie(app);
 		await call(app, cookie, 'import', { body: upload(new TextEncoder().encode('not a database')) });
 		expect(replaced.count).toBe(0);
+	});
+});
+
+describe('database maintenance — the core log level follows the database (#400)', () => {
+	function upload(bytes: Uint8Array): FormData {
+		const form = new FormData();
+		form.set('file', new File([bytes], 'backup.db', { type: 'application/vnd.sqlite3' }));
+		return form;
+	}
+
+	// The shared logger, as index.ts wires it: the audit line and the level
+	// change go through the same one, which is where the ordering matters.
+	async function wiredApp() {
+		const db = openMemoryDb();
+		await bootstrapAdminAccount(db, CREDS as unknown as NodeJS.ProcessEnv, { log: () => {}, warn: () => {} });
+		const cfg = await initAuth(CREDS as unknown as NodeJS.ProcessEnv, { loadAccount: () => getAdminAccount(db) });
+		const app = new Hono();
+		app.route('/api/auth', authRoutes(cfg));
+		app.use('/api/*', authMiddleware(cfg));
+		app.route(
+			'/api',
+			apiRoutes(
+				db,
+				new EventStream(),
+				null,
+				cfg,
+				afterDatabaseReplaced(db, () => {}),
+			),
+		);
+		return { app, db };
+	}
+
+	const lines: Record<string, unknown>[] = [];
+	const original = { level: log.getLevel(), boot: log.bootLevel };
+	beforeEach(() => {
+		lines.length = 0;
+		log.setSinks([{ write: line => void lines.push(JSON.parse(line) as Record<string, unknown>) }]);
+		log.setLevel('info');
+		log.bootLevel = 'info';
+	});
+	afterEach(() => {
+		log.setSinks([]);
+		log.setLevel(original.level);
+		log.bootLevel = original.boot;
+	});
+
+	test("an import applies the backup's core level, and its audit line is written before that hides it", async () => {
+		const { app, db } = await wiredApp();
+		const cookie = await sessionCookie(app);
+		setStoredLogLevel(db, 'core', 'error');
+		const snapshot = new Uint8Array(await (await call(app, cookie, 'export')).arrayBuffer());
+		db.prepare('DELETE FROM log_levels').run();
+
+		expect((await call(app, cookie, 'import', { body: upload(snapshot) })).status).toBe(200);
+
+		expect(log.getLevel()).toBe('error');
+		expect(lines).toContainEqual(expect.objectContaining({ msg: 'database maintenance', operation: 'import' }));
+		expect(lines).toContainEqual(expect.objectContaining({ msg: 'core log level changed', to: 'error' }));
+	});
+
+	test('a reset drops the stored level, returns to LOG_LEVEL, and is audited', async () => {
+		const { app, db } = await wiredApp();
+		const cookie = await sessionCookie(app);
+		setStoredLogLevel(db, 'core', 'error');
+		log.setLevel('error');
+
+		expect((await call(app, cookie, 'reset')).status).toBe(200);
+
+		expect(log.getLevel()).toBe('info');
+		expect(lines).toContainEqual(expect.objectContaining({ msg: 'database maintenance', operation: 'reset' }));
 	});
 });
 
