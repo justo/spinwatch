@@ -1,4 +1,4 @@
-import type { PlatterIoResponse, PlatterIoStep } from '@spinwatch/shared';
+import { PENDING_MS, type PlatterIoResponse, type PlatterIoStep } from '@spinwatch/shared';
 import type { TimeWindow } from './timeWindow';
 
 // One drive's platter I/O as the lane reads it, in epoch ms (#402).
@@ -41,10 +41,6 @@ export function toPlatterIoData(res: Omit<PlatterIoResponse, 'disks'>, steps: Pl
 // Below this share of a column measured, it is drawn as not sampled: idle is a
 // claim, and a column mostly unmeasured cannot make it.
 export const MEASURED_COVERAGE = 0.5;
-
-// The recorder trails the clock by a bucket, its settle delay and a poll; a gap
-// that young is pending, not missing. Older, it is a recorder that stopped.
-export const PENDING_MS = 5 * 60_000;
 
 export interface PlatterRun {
 	x: number;

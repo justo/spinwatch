@@ -213,7 +213,7 @@ function peerPhrase(peerCount: number, naps: number[]): string {
 	return `${naps.length} of ${peerCount} pool-mates slept ${times}`;
 }
 
-function joinList(items: string[]): string {
+export function joinList(items: string[]): string {
 	if (items.length <= 1) return items.join('');
 	return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }

@@ -109,3 +109,20 @@ export function listDevices(db: Database): unknown[] {
   `)
 		.all();
 }
+
+export type TierReading = { at: number; tier: string };
+
+// The transition log over (from, to), led by the reading in force at `from`.
+export function tierHistory(db: Database, diskId: number, from: number, to: number): TierReading[] {
+	const carry = db
+		.prepare(
+			'SELECT recorded_at AS at, tier FROM disk_states WHERE disk_id = ? AND recorded_at <= ? ORDER BY recorded_at DESC LIMIT 1',
+		)
+		.get(diskId, from) as TierReading | null;
+	const rows = db
+		.prepare(
+			'SELECT recorded_at AS at, tier FROM disk_states WHERE disk_id = ? AND recorded_at > ? AND recorded_at < ? ORDER BY recorded_at',
+		)
+		.all(diskId, from, to) as TierReading[];
+	return carry ? [carry, ...rows] : rows;
+}

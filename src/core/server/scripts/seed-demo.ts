@@ -46,6 +46,9 @@ const H = 3600;
 
 // Full daemon coverage across the window so state bars aren't 'nodata'.
 db.prepare('INSERT INTO daemon_sessions (started_at, last_seen_at) VALUES (?, ?)').run(now - 25 * H, now);
+// Every tick read /drives, on a probe already sending only CHECK POWER MODE (#409).
+db.prepare('INSERT INTO power_poll_spans (started_at, last_at) VALUES (?, ?)').run(now - 25 * H, now);
+db.prepare("INSERT INTO config (key, value) VALUES ('power_poll_since', ?)").run(String(now - 48 * H));
 
 // `pool: null` is the "Unknown" bucket — a disk registered with no pool, which
 // only a pre-#387 probe reading a DEVICES allowlist could report.
@@ -158,6 +161,7 @@ db.prepare(
 // registerDisk stamps joined_at = now; backdate memberships to before the window
 // so the 24h state history isn't clamped out as pre-membership 'nodata'.
 db.prepare('UPDATE pool_memberships SET joined_at = ? WHERE left_at IS NULL').run(now - 25 * H);
+db.prepare('UPDATE disks SET hdd_standby_changed_at = NULL').run();
 
 const st = (device: string, tier: 'spinning' | 'low_power' | 'sleep', raw: string, hoursAgo: number) =>
 	insertState(db, device, raw, tier, now - Math.round(hoursAgo * H));
@@ -418,12 +422,13 @@ for (const [i, c] of cycles.entries()) {
 // is never judged here, and an ACTIVE tail would hold the pool awake to now.
 db.prepare('UPDATE disks SET last_seen_at = ? WHERE serial = ?').run(hoursAgo(8), 'tank-4');
 
-// Platter I/O (#402), derived from each drive's power history. Cases: spare-1 idle
-// while spinning, backup-1 busy unattributed, a probe-restart gap, tank-4 pulled.
+// Platter I/O (#402) from each drive's power history, noise keyed on minutes before now so
+// every run draws the same: spare-1 idle while spinning, backup-1 busy unattributed and idle
+// awake for hours before parking (#409 flags it), a probe-restart gap, tank-4 pulled.
 {
 	const B = PLATTER_BUCKET_SECONDS;
 	const gapFrom = minuteOf(hoursAgo(15.5));
-	const gapTo = minuteOf(hoursAgo(14.9));
+	const gapTo = minuteOf(hoursAgo(15.2));
 	const noise = (seed: number) => {
 		const x = Math.sin(seed * 12.9898) * 43758.5453;
 		return x - Math.floor(x);
@@ -450,7 +455,7 @@ db.prepare('UPDATE disks SET last_seen_at = ? WHERE serial = ?').run(hoursAgo(8)
 		for (let t = minuteOf(now - 24 * H); t < minuteOf(now) - B; t += B) {
 			if (t >= gapFrom && t < gapTo) continue;
 			if (device === '/dev/sdf' && t > hoursAgo(8)) continue;
-			const n = noise(disk_id * 100_003 + t / B);
+			const n = noise(disk_id * 100_003 + (minuteOf(now) - t) / B);
 			let reads = 0;
 			let writes = 0;
 			// tank-2's unreadable stretch: the platter still answers, so it follows its peers.
@@ -470,7 +475,7 @@ db.prepare('UPDATE disks SET last_seen_at = ? WHERE serial = ?').run(hoursAgo(8)
 				else if (sinceWake < 12 * 60) {
 					reads = 60 + Math.round(n * 200);
 					writes = Math.round(n * 80);
-				} else if (n > 0.8) writes = 1 + Math.round(n * 4);
+				} else if (n > 0.8 || ((minuteOf(now) - t) / B) % 20 === 0) writes = 1 + Math.round(n * 4);
 			}
 			const reset = device === '/dev/sda' && t === gapTo;
 			rows.push({
