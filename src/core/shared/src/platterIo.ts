@@ -21,3 +21,7 @@ export type PlatterIoResponse = {
 	recorded_to: number | null; // unix seconds the newest recorded bucket ends, any drive
 	disks: PlatterIoSeries[];
 };
+
+// The recorder trails the clock by a bucket, its settle delay and a poll; a gap
+// that young is pending, not missing. Older, it is a recorder that stopped.
+export const PENDING_MS = 5 * 60_000;

@@ -38,6 +38,8 @@ export function apiRoutes(
 	probe?: ProbeClient | null,
 	auth?: AuthConfig,
 	onDatabaseReplaced?: () => void,
+	// The poller's effective interval; absent, readers fall back to the stored setting.
+	pollIntervalSeconds?: () => number,
 ) {
 	const app = new Hono();
 
@@ -62,7 +64,7 @@ export function apiRoutes(
 	app.route('/', maintenanceRoutes(db, onDatabaseReplaced));
 	app.route('/', platformRoutes(db, probe));
 	app.route('/', captureRoutes());
-	app.route('/', inspectionRoutes(db));
+	app.route('/', inspectionRoutes(db, pollIntervalSeconds));
 
 	return app;
 }

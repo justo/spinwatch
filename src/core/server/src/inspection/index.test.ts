@@ -12,6 +12,7 @@ type Db = ReturnType<typeof openMemoryDb>;
 function member(db: Db, device: string, pool: string, hddStandby: string | null = '30'): number {
 	const id = registerDisk(db, { device, pool, serial: device, hdd_standby: hddStandby });
 	db.prepare('UPDATE pool_memberships SET joined_at = ? WHERE disk_id = ?').run(NOW - 10 * D, id);
+	db.prepare('UPDATE disks SET hdd_standby_changed_at = NULL WHERE id = ?').run(id);
 	insertState(db, device, 'ACTIVE', 'spinning', NOW - 10 * D);
 	return id;
 }
@@ -27,6 +28,7 @@ function setup(): Db {
 	const db = openMemoryDb();
 	db.prepare('INSERT INTO daemon_sessions (started_at, last_seen_at) VALUES (?, ?)').run(NOW - 10 * D, NOW);
 	db.prepare("INSERT INTO config (key, value) VALUES ('probe_last_contact', ?)").run(String(NOW - 10));
+	db.prepare('INSERT INTO power_poll_spans (started_at, last_at) VALUES (?, ?)').run(NOW - 10 * D, NOW);
 	return db;
 }
 

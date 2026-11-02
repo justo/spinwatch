@@ -229,6 +229,25 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 14,
+		name: 'HDD Standby change time, power-poll coverage (#409)',
+		up(db) {
+			// NULL changed_at: unchanged since before SpinWatch recorded it. A span is a run
+			// of successful /drives ticks; daemon_sessions' heartbeat runs through outages.
+			const columns = new Set((db.prepare('PRAGMA table_info(disks)').all() as { name: string }[]).map(c => c.name));
+			if (!columns.has('hdd_standby_changed_at'))
+				db.exec('ALTER TABLE disks ADD COLUMN hdd_standby_changed_at INTEGER');
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS power_poll_spans (
+          id         INTEGER PRIMARY KEY,
+          started_at INTEGER NOT NULL,
+          last_at    INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_power_poll_spans_last ON power_poll_spans(last_at);
+      `);
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

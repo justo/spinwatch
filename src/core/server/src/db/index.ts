@@ -115,6 +115,11 @@ export function registerDisk(
       `).run(d.model ?? null, d.spec_id ?? null, d.label ?? null, diskId);
 		}
 		if (d.hdd_standby !== undefined) {
+			// A null from the probe is "not reported", not a new timer, so it never stamps.
+			db.prepare(
+				`UPDATE disks SET hdd_standby_changed_at = unixepoch()
+          WHERE id = ? AND ? IS NOT NULL AND hdd_standby IS NOT ?`,
+			).run(diskId, d.hdd_standby, d.hdd_standby);
 			db.prepare('UPDATE disks SET hdd_standby = ? WHERE id = ?').run(d.hdd_standby, diskId);
 		}
 		if (d.adv_power_mgmt !== undefined) {

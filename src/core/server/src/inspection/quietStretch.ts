@@ -1,15 +1,12 @@
 // Quiet, awake stretches of one drive (#409), from its platter minutes, its
-// power-state transitions and SpinWatch's own uptime. Pure, so every edge is a
-// unit test; the DB adapters are in `timerReset.ts`.
+// power-state transitions and the spans SpinWatch was reading power state.
+// Pure; the loaders are `platterMinutes`, `tierHistory` and `powerPollSpans`.
 
-import { PLATTER_BUCKET_SECONDS as MINUTE } from '../db/queries/platterIo';
+import type { TierReading } from '../db/queries/disks';
+import { PLATTER_BUCKET_SECONDS as MINUTE, type PlatterMinute } from '../db/queries/platterIo';
 
+export type { PlatterMinute, TierReading };
 export type Interval = { from: number; to: number };
-
-// One `platter_io` row. `from`/`to` are the probe samples that bracketed it.
-export type PlatterMinute = Interval & { start: number; activity: 'idle' | 'io' | 'reset' };
-
-export type TierReading = { at: number; tier: string };
 
 // What one minute was. Gaps say nothing about the drive, so they never decide a
 // verdict either way.
@@ -19,6 +16,8 @@ export type Gap = 'unsampled' | 'reset' | 'unobserved' | 'state_unknown';
 export type QuietStretch = Interval & {
 	seconds: number;
 	lowPower: boolean;
+	// Began on the window's first minute, so it may have begun earlier.
+	truncated: boolean;
 	endedBy: Exclude<MinuteKind, 'quiet'> | 'window';
 };
 
@@ -30,6 +29,7 @@ export type StretchScan = {
 	stretches: QuietStretch[];
 	unresolved: Unresolved[];
 	minutes: Record<MinuteKind, number>;
+	measured: number;
 };
 
 const AWAKE = new Set(['spinning', 'low_power']);
@@ -48,13 +48,14 @@ export function scanQuietStretches(input: {
 		stretches: [],
 		unresolved: [],
 		minutes: { quiet: 0, io: 0, asleep: 0, unsampled: 0, reset: 0, unobserved: 0, state_unknown: 0 },
+		measured: 0,
 	};
 	let bi = 0;
 	let si = 0;
 	let oi = 0;
 	let tier: string | null = null;
-	let open: (QuietStretch & { last: PlatterMinute }) | null = null;
-	let run: { from: number; to: number; gaps: Set<Gap> } | null = null;
+	let open = null as (QuietStretch & { last: PlatterMinute }) | null;
+	let run = null as { from: number; to: number; gaps: Set<Gap> } | null;
 
 	const close = (endedBy: QuietStretch['endedBy']) => {
 		if (!open) return;
@@ -72,8 +73,9 @@ export function scanQuietStretches(input: {
 	const first = Math.ceil(window.from / MINUTE) * MINUTE;
 	for (let start = first; start + MINUTE <= window.to; start += MINUTE) {
 		while (bi < minutes.length && minutes[bi]!.start < start) bi++;
-		const bucket = minutes[bi]?.start === start ? minutes[bi]! : null;
+		const bucket = minutes[bi]?.start === start ? minutes[bi]! : covering(minutes[bi - 1], minutes[bi], start);
 		const span = bucket ?? { from: start, to: start + MINUTE };
+		if (bucket && bucket.activity !== 'reset') scan.measured++;
 
 		while (si < states.length && states[si]!.at <= span.from) tier = states[si++]!.tier;
 		const tiers = [tier ?? 'none'];
@@ -92,7 +94,9 @@ export function scanQuietStretches(input: {
 		else kind = 'quiet';
 		scan.minutes[kind]++;
 
-		if (kind === 'quiet' && bucket) {
+		if (kind === 'quiet' && bucket && open?.last === bucket) {
+			open.lowPower ||= tiers.includes('low_power');
+		} else if (kind === 'quiet' && bucket) {
 			// Adjacent buckets share their boundary sample; when they do not, I/O
 			// between the two samples was never measured.
 			if (open && open.last.to !== bucket.from) {
@@ -109,6 +113,7 @@ export function scanQuietStretches(input: {
 					to: bucket.to,
 					seconds: 0,
 					lowPower: tiers.includes('low_power'),
+					truncated: start === first,
 					endedBy: 'window',
 					last: bucket,
 				};
@@ -125,6 +130,12 @@ export function scanQuietStretches(input: {
 	close('window');
 	closeRun();
 	return scan;
+}
+
+// A row missing after a sampler stall: the next row's bracket starts on the last
+// one's closing sample, so it measured this minute too.
+function covering(prev: PlatterMinute | undefined, next: PlatterMinute | undefined, start: number) {
+	return prev && next && next.from === prev.to && next.from <= start ? next : null;
 }
 
 // "Longer than T": a stretch exactly at the threshold does not qualify.

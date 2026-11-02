@@ -93,6 +93,28 @@ describe('scanQuietStretches', () => {
 		expect(s.unresolved[0]!.gaps).toEqual(['unsampled']);
 	});
 
+	test('a missing row the next one bridges from the last closing sample is measured, not a gap', () => {
+		const b = minutes('q'.repeat(10)).filter(x => x.start !== W0 + 4 * M);
+		b[4] = { ...b[4]!, from: W0 + 4 * M };
+		const s = scan('', { buckets: b, window: { from: W0, to: W0 + 10 * M } });
+		expect(shape(s)).toEqual([{ from: 0, minutes: 10, endedBy: 'window' }]);
+		expect(s.minutes.quiet).toBe(10);
+		expect(s.measured).toBe(10);
+		expect(s.unresolved).toEqual([]);
+	});
+
+	test('a missing row the next one does not bridge stays unsampled', () => {
+		const b = minutes('q'.repeat(10)).filter(x => x.start !== W0 + 4 * M);
+		const s = scan('', { buckets: b, window: { from: W0, to: W0 + 10 * M } });
+		expect(s.minutes.unsampled).toBe(1);
+		expect(s.measured).toBe(9);
+	});
+
+	test('only a stretch starting on the window’s first minute is marked as possibly older', () => {
+		const s = scan('qqqiqqq');
+		expect(s.stretches.map(x => x.truncated)).toEqual([true, false]);
+	});
+
 	test('the stretch is timed by the samples that bracketed it, not the bucket grid', () => {
 		const b = minutes('q'.repeat(3)).map(x => ({ ...x, from: x.from - 2, to: x.to - 2 }));
 		const s = scan('', { buckets: b, window: { from: W0, to: W0 + 3 * M } });

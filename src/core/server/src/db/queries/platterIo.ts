@@ -56,6 +56,55 @@ export function latestPlatterBucket(db: Database): number | null {
 	return row.at;
 }
 
+// The end of the newest recorded bucket: where the recorder has got to.
+export function platterRecordedTo(db: Database): number | null {
+	const latest = latestPlatterBucket(db);
+	return latest === null ? null : latest + PLATTER_BUCKET_SECONDS;
+}
+
+// One `platter_io` row as a stretch reads it. `from`/`to` are the probe samples
+// that bracketed it.
+export type PlatterMinute = { start: number; from: number; to: number; activity: 'idle' | 'io' | 'reset' };
+
+// A range of the primary key, so rows arrive in time order with no sort step.
+export const PLATTER_MINUTES_SQL = `
+  SELECT bucket_start, disk_id, reset, reads + writes + sectors_read + sectors_written + io_ticks AS work,
+         sampled_from, sampled_to
+    FROM platter_io WHERE bucket_start >= ? AND bucket_start < ? ORDER BY bucket_start`;
+
+// Every asked-for drive's minutes from one scan; each drive's list comes out sorted.
+// `io_ticks` counts too: time the device was busy is not a quiet minute.
+export function platterMinutes(
+	db: Database,
+	window: { from: number; to: number },
+	diskIds: Set<number>,
+): Map<number, PlatterMinute[]> {
+	const out = new Map<number, PlatterMinute[]>();
+	if (diskIds.size === 0) return out;
+	// Streamed, so a week of a large pool is never held as one result array.
+	const rows = db.prepare(PLATTER_MINUTES_SQL).iterate(window.from, window.to) as Iterable<{
+		bucket_start: number;
+		disk_id: number;
+		reset: number;
+		work: number;
+		sampled_from: number;
+		sampled_to: number;
+	}>;
+	for (const r of rows) {
+		if (!diskIds.has(r.disk_id)) continue;
+		const minute: PlatterMinute = {
+			start: r.bucket_start,
+			from: r.sampled_from,
+			to: r.sampled_to,
+			activity: r.reset ? 'reset' : r.work > 0 ? 'io' : 'idle',
+		};
+		const list = out.get(r.disk_id);
+		if (list) list.push(minute);
+		else out.set(r.disk_id, [minute]);
+	}
+	return out;
+}
+
 export const PLATTER_RETENTION_DEFAULT_DAYS = 30;
 
 // Dense data, so 0 (or junk from a PATCH) falls back to the default, never "forever".
@@ -99,7 +148,6 @@ export function queryPlatterIo(db: Database, range: { from: number; to: number; 
 		if (last?.disk_id === disk_id) last.steps.push(s);
 		else disks.push({ disk_id, steps: [s] });
 	}
-	const latest = latestPlatterBucket(db);
-	const recorded_to = latest === null ? null : latest + PLATTER_BUCKET_SECONDS;
+	const recorded_to = platterRecordedTo(db);
 	return { bucket_seconds: PLATTER_BUCKET_SECONDS, step_seconds: step, recorded_to, disks };
 }

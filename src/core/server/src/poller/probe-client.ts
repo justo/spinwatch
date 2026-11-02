@@ -264,6 +264,8 @@ export type ProbeInfo = {
 	discovery?: { last_refresh?: string; stale: boolean; error?: string; pending?: boolean };
 	// Absent when the probe cannot compare the host's datasets with its own.
 	pool_access?: PoolAccess[];
+	// The per-tick power command; absent on a probe predating #414's light poll.
+	power_poll?: string;
 };
 
 // Event-buffer counters from GET /metrics (#88). Nothing in the poll loop reads

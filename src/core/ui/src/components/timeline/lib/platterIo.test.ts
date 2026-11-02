@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest';
-import { PENDING_MS, platterLayout, type PlatterIoData, type PlatterIoPoint } from './platterIo';
+import { PENDING_MS } from '@spinwatch/shared';
+import { platterLayout, type PlatterIoData, type PlatterIoPoint } from './platterIo';
 
 const MIN = 60_000;
 const WINDOW = { start: 0, end: 100 * MIN };

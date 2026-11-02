@@ -21,6 +21,10 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+// PowerPollMethod names the one command each tick sends a drive (#414). Core keys
+// "is this history from before #414" on when it first sees this value (#409).
+const PowerPollMethod = "check_power_mode"
+
 // handleInfo serves the bootstrap handshake: what the probe is watching, how to
 // map its paths onto datasets, and whether it passed preflight.
 //
@@ -54,6 +58,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		"mount_table":       mountTable,
 		"monitored_devices": devices,
 		"placement":         facts,
+		"power_poll":        PowerPollMethod,
 	}
 	// Absent when this probe cannot compare, which is not "everything reached".
 	if s.poolAccessFn != nil {

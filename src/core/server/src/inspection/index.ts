@@ -55,6 +55,10 @@ import { classifyPlatter } from '../poller/loop/disk-io';
 import { annotateAttributions, type Scheduled } from '../schedules/annotate';
 import { commandPools, displayName, displaySchedule } from '../schedules/match';
 import { type AtimeObservations, atimeCheck, observeAtime } from './atime';
+import { NOT_READ, PAUSED } from './copy';
+import { POWER_POLL_SINCE_KEY } from '../db/queries/powerPolls';
+import { readConfig } from '../poller/loop/config';
+import { parseIntOr } from '../presence';
 import { observeTimerReset, type TimerResetObservation, timerResetCheck } from './timerReset';
 
 // The inputs listed on #220, in that table's order. Shipped checks render their
@@ -62,14 +66,13 @@ import { observeTimerReset, type TimerResetObservation, timerResetCheck } from '
 
 const DAY = 86_400;
 const WAKE_WINDOW = 7 * DAY;
-const PAUSED = 'The probe is not recording, so this rule is paused.';
-const NOT_READ = 'Not an ATA drive, so SpinWatch does not read its power state yet.';
 
 type Member = {
 	diskId: number;
 	name: string;
 	model: string | null;
 	standby: string | null;
+	standbyChangedAt: number | null;
 	apm: string | null;
 	epc: string | null;
 };
@@ -115,37 +118,29 @@ function check(c: Omit<InspectionCheck, 'facts' | 'alerts'> & { facts?: Inspecti
 	return { facts: [], alerts: [], ...c };
 }
 
-export function buildSleepInspection(db: Database, now = Math.floor(Date.now() / 1000)): SleepInspection {
+export type InspectionOptions = {
+	// The poller's effective interval, which honours POLL_INTERVAL_SECONDS.
+	pollIntervalSeconds?: number;
+};
+
+export function buildSleepInspection(
+	db: Database,
+	now = Math.floor(Date.now() / 1000),
+	opts: InspectionOptions = {},
+): SleepInspection {
 	const config = getConfig(db);
 	const actx: AlertContext = { db, config, now };
 	const monitored = monitoredPools(db);
 	const standby = observeStandbyLoss(actx, true);
 	const busy = observeBusy(actx, true);
-
-	const ctx: Ctx = {
-		db,
-		now,
-		config,
-		recording: probeIsRecording(actx),
-		alerts: db
-			.prepare('SELECT rule, key, title, severity, pool, disk_id FROM alerts WHERE cleared_at IS NULL')
-			.all() as AlertRow[],
-		poolSleep: observePoolSleep(actx, true),
-		standby: { covered: standby.covered, reasons: new Map(standby.members.map(m => [m.diskId, m.reason])) },
-		peers: new Map(observePeers(actx, true).map(o => [o.diskId, o])),
-		busy: busy.identities,
-		atime: observeAtime(db, config.dataset_atime, now, monitored, busy.systemDataset),
-		systemDataset: busy.systemDataset,
-		tasks: loadScheduledTasks(db, now).filter(t => t.retiredAt === null),
-		covered24h: coveredSeconds(db, now - DAY, now),
-		unsupported: unsupportedDiskIds(db),
-		timerReset: new Map(),
-	};
+	const recording = probeIsRecording(actx);
+	const unsupported = unsupportedDiskIds(db);
 
 	const rows = db
 		.prepare(`
       SELECT d.id AS disk_id, COALESCE(d.label, pm.device, 'disk ' || d.id) AS name, d.model AS model,
-             pm.pool AS pool, d.hdd_standby AS hdd_standby, d.adv_power_mgmt AS apm, d.epc AS epc
+             pm.pool AS pool, d.hdd_standby AS hdd_standby, d.hdd_standby_changed_at AS standby_changed_at,
+             d.adv_power_mgmt AS apm, d.epc AS epc
         FROM disks d
         JOIN pool_memberships pm ON pm.disk_id = d.id AND pm.left_at IS NULL
        ORDER BY pm.pool = '', pm.pool, name
@@ -156,6 +151,7 @@ export function buildSleepInspection(db: Database, now = Math.floor(Date.now() /
 		model: string | null;
 		pool: string;
 		hdd_standby: string | null;
+		standby_changed_at: number | null;
 		apm: string | null;
 		epc: string | null;
 	}[];
@@ -168,6 +164,7 @@ export function buildSleepInspection(db: Database, now = Math.floor(Date.now() /
 			name: r.name,
 			model: r.model,
 			standby: r.hdd_standby,
+			standbyChangedAt: r.standby_changed_at,
 			apm: r.apm,
 			epc: r.epc,
 		};
@@ -176,16 +173,36 @@ export function buildSleepInspection(db: Database, now = Math.floor(Date.now() /
 		else byPool.set(r.pool, [m]);
 	}
 
-	ctx.timerReset = observeTimerReset(
+	const timerReset = observeTimerReset(
 		db,
-		config,
-		[...byPool.values()].flat().map(m => ({
-			diskId: m.diskId,
-			standby: m.standby,
-			unsupported: ctx.unsupported.has(m.diskId),
-		})),
+		[...byPool.values()].flat().map(m => ({ ...m, unsupported: unsupported.has(m.diskId) })),
 		now,
+		{
+			pollIntervalSeconds: opts.pollIntervalSeconds ?? readConfig(db).pollIntervalSeconds,
+			recording,
+			powerPollSince: parseIntOr(config[POWER_POLL_SINCE_KEY], 0) || null,
+		},
 	);
+
+	const ctx: Ctx = {
+		db,
+		now,
+		config,
+		recording,
+		alerts: db
+			.prepare('SELECT rule, key, title, severity, pool, disk_id FROM alerts WHERE cleared_at IS NULL')
+			.all() as AlertRow[],
+		poolSleep: observePoolSleep(actx, true),
+		standby: { covered: standby.covered, reasons: new Map(standby.members.map(m => [m.diskId, m.reason])) },
+		peers: new Map(observePeers(actx, true).map(o => [o.diskId, o])),
+		busy: busy.identities,
+		atime: observeAtime(db, config.dataset_atime, now, monitored, busy.systemDataset),
+		systemDataset: busy.systemDataset,
+		tasks: loadScheduledTasks(db, now).filter(t => t.retiredAt === null),
+		covered24h: coveredSeconds(db, now - DAY, now),
+		unsupported,
+		timerReset,
+	};
 
 	const pools: InspectionPool[] = [...byPool].map(([pool, members]) => ({
 		pool,
