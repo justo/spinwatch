@@ -82,15 +82,15 @@ func NewEPCCache(log *slog.Logger) *EPCCache {
 }
 
 // TimersFor answers from cache and never blocks. When the cached reading is
-// older than maxAge it schedules one background read — only while state reports
-// the drive already spinning (#238), so it is never the reason a standby drive
+// older than maxAge it schedules one background read — only while the drive is
+// spinning (#238), so it is never the reason a standby drive
 // wakes. A stale reading keeps being served while its refresh runs: last
 // known beats nothing.
 //
 // maxAge is the caller's, not the cache's: the web service holds the user's
 // setting and sends it per request, so a change takes effect on the next poll
 // with nothing to push to the probe and no restart (#238).
-func (c *EPCCache) TimersFor(device, serial, state string, maxAge time.Duration, read EPCTimersFn) (EPCTimers, bool) {
+func (c *EPCCache) TimersFor(device, serial string, spinning bool, maxAge time.Duration, read EPCTimersFn) (EPCTimers, bool) {
 	if serial == "" || read == nil {
 		return EPCTimers{}, false
 	}
@@ -100,7 +100,7 @@ func (c *EPCCache) TimersFor(device, serial, state string, maxAge time.Duration,
 	entry := c.entry(serial)
 	now := c.now()
 	stale := !entry.known || now.Sub(entry.readAt) >= maxAge
-	start := stale && !entry.inflight && !entry.permanent && !now.Before(entry.nextTry) && isSpinning(state)
+	start := stale && !entry.inflight && !entry.permanent && !now.Before(entry.nextTry) && spinning
 	if start {
 		entry.inflight = true
 	}

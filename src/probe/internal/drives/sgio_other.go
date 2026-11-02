@@ -4,7 +4,7 @@ package drives
 
 import "errors"
 
-// SGIO exists only on Linux; elsewhere every drive reads UNREADABLE.
-func SGIO(string, []byte) (SGIOResult, error) {
+// checkPowerMode exists only on Linux; elsewhere every drive reads UNREADABLE.
+func checkPowerMode(string) (SGIOResult, error) {
 	return SGIOResult{}, errors.New("SG_IO is Linux-only")
 }

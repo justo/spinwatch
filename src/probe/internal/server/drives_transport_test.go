@@ -17,15 +17,14 @@ func transportOpts(transports map[string]drives.Transport) (Config, *atomic.Int3
 		devices = append(devices, device)
 	}
 	opts.Pools = poolsOf(devices...)
-	opts.Transport = func(device string) drives.Transport { return transports[device] }
-	opts.State = func(string) (drives.PowerReading, error) {
+	opts.Transport = func(kernelName string) drives.Transport { return transports["/dev/"+kernelName] }
+	opts.ATA = testATA(func(device string) (drives.SGIOResult, error) {
 		driveCommands.Add(1)
-		return drives.PowerReading{State: "ACTIVE"}, nil
-	}
-	opts.Inventory = func(device string) (drives.DiskInfo, error) {
+		return reply(0xff)(device)
+	}, func(device string) (drives.DiskInfo, error) {
 		driveCommands.Add(1)
-		return drives.DiskInfo{Device: device, Model: "TestModel", Serial: "SN001"}, nil
-	}
+		return sn001(device)
+	})
 	return opts, &driveCommands
 }
 
@@ -68,8 +67,8 @@ func TestHandleDrives_NonSCSITransportsAreRead(t *testing.T) {
 		"/dev/sdb":     drives.TransportUnknown,
 		"/dev/nvme0n1": drives.TransportNVMe,
 	} {
-		if got[device].State != "ACTIVE" || got[device].Transport != transport {
-			t.Errorf("%s = %+v, want ACTIVE / %s", device, got[device], transport)
+		if got[device].State != drives.ActiveOrIdle || got[device].Transport != transport {
+			t.Errorf("%s = %+v, want ACTIVE or IDLE / %s", device, got[device], transport)
 		}
 	}
 	if n := calls.Load(); n != 6 {
@@ -83,12 +82,15 @@ func TestHandleDrives_PlatformIdentityNamesOnlySCSIDrives(t *testing.T) {
 		"/dev/sdb": drives.TransportATA,
 		"/dev/sdc": drives.TransportSCSI,
 	})
-	opts.Inventory = func(device string) (drives.DiskInfo, error) {
-		if device == "/dev/sda" {
-			return drives.DiskInfo{Device: device, Model: "SMART MODEL", Serial: "SMART123"}, nil
+	asleep := func(device string) byte {
+		if device == "/dev/sdb" {
+			return 0x00
 		}
-		return drives.DiskInfo{Device: device}, nil // asleep: smartctl answers no identity
+		return 0xff
 	}
+	opts.ATA = testATA(replyBy(asleep), func(device string) (drives.DiskInfo, error) {
+		return drives.DiskInfo{Device: device, Model: "SMART MODEL", Serial: "SMART123"}, nil
+	})
 	opts.Identity = func() map[string]platform.DiskIdentity {
 		return map[string]platform.DiskIdentity{
 			"/dev/sda": {Model: "MW_MODEL", Serial: "MW-A"},
@@ -101,7 +103,7 @@ func TestHandleDrives_PlatformIdentityNamesOnlySCSIDrives(t *testing.T) {
 		t.Errorf("sda = %+v, want smartctl's identity to win", d)
 	}
 	if d := got["/dev/sdb"]; d.Serial != "" || d.Model != "" {
-		t.Errorf("sdb = %+v, want a sleeping ATA drive left as smartctl answered", d)
+		t.Errorf("sdb = %+v, want a sleeping ATA drive unread and without disk.query's identity", d)
 	}
 	if d := got["/dev/sdc"]; d.Serial != "MW-C" || d.Model != "" {
 		t.Errorf("sdc = %+v, want disk.query's serial and no model", d)

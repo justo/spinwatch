@@ -63,9 +63,8 @@ func TestNoExecOutsideHostcmd(t *testing.T) {
 	}
 }
 
-// SG_IO sends the drive a command with no binary in between, so it bypasses the
-// os/exec check above. It is allowed in exactly one file, which sends exactly one
-// command (#407); anything else that issues an ioctl must be added here on purpose.
+// SG_IO sends the drive a command with no binary in between, so the os/exec check
+// cannot see it. It is allowed in one file, which can send only CHECK POWER MODE (#407).
 func TestDriveIoctlOnlyInSGIO(t *testing.T) {
 	root := moduleRoot(t)
 	allowed := filepath.Join("internal", "drives", "sgio_linux.go")
@@ -90,8 +89,24 @@ func TestDriveIoctlOnlyInSGIO(t *testing.T) {
 	if len(violations) > 0 {
 		t.Errorf("drive ioctls belong in %s only:\n  %s", allowed, strings.Join(violations, "\n  "))
 	}
-	if body, err := os.ReadFile(filepath.Join(root, allowed)); err != nil || !strings.Contains(string(body), "SYS_IOCTL") {
-		t.Errorf("%s no longer issues the ioctl; move this exception with it (err %v)", allowed, err)
+	body, err := os.ReadFile(filepath.Join(root, allowed))
+	if err != nil {
+		t.Fatalf("%s: %v; move this exception with the ioctl", allowed, err)
+	}
+	// One ioctl, one command, and no way for a caller to pass another.
+	src := string(body)
+	for _, pin := range []struct {
+		text  string
+		count int
+	}{
+		{"SYS_IOCTL", 1},
+		{"[16]byte{", 1},
+		{"[16]byte{0x85, 0x06, 0x20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xe5, 0}", 1},
+		{"func checkPowerMode(device string) (SGIOResult, error)", 1},
+	} {
+		if got := strings.Count(src, pin.text); got != pin.count {
+			t.Errorf("%s: %q appears %d times, want %d", allowed, pin.text, got, pin.count)
+		}
 	}
 }
 

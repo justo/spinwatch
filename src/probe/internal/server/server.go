@@ -61,11 +61,9 @@ type Config struct {
 	// SMB samples Samba sessions at wake time; nil disables /smb/sessions.
 	SMB func() ([]smb.Session, error)
 
-	// State reads one drive's power mode each tick; Inventory its identity,
-	// through the server's IdentityCache, never per tick (#407).
-	State     drives.StateFn
-	Inventory drives.InventoryFn
-	Standby   drives.StandbyFn
+	// ATA polls every non-scsi drive (#407). Required.
+	ATA     *drives.ATA
+	Standby drives.StandbyFn
 
 	// EPCTimers defaults to drives.ReadEPCTimers when nil, matching Rotational.
 	// It is called from EPCCache's background goroutine, never from a handler.
@@ -79,7 +77,8 @@ type Config struct {
 	PoolNames  func() []string
 	PoolStatus func(pool string) (zfs.PoolStatus, error)
 
-	// Rotational defaults to drives.IsRotational, Transport to drives.Classify.
+	// Rotational defaults to drives.IsRotational, Transport to drives.Classify;
+	// Transport takes a kernel name (drives.KernelName).
 	Rotational func(string) bool
 	Transport  func(string) drives.Transport
 
@@ -118,9 +117,7 @@ type Server struct {
 	diskStatsFn   func(from, to time.Time) []diskstats.Window
 	journalFn     func(from, to time.Time) ([]journal.Entry, error)
 	smbFn         func() ([]smb.Session, error)
-	stateFn       drives.StateFn
-	inventoryFn   drives.InventoryFn
-	identity      *drives.IdentityCache
+	ata           *drives.ATA
 	standbyFn     drives.StandbyFn
 	epcTimersFn   drives.EPCTimersFn
 	epcCache      *drives.EPCCache
@@ -168,9 +165,7 @@ func New(cfg Config) *Server {
 		diskStatsFn:   cfg.DiskStats,
 		journalFn:     cfg.Journal,
 		smbFn:         cfg.SMB,
-		stateFn:       cfg.State,
-		inventoryFn:   cfg.Inventory,
-		identity:      drives.NewIdentityCache(),
+		ata:           cfg.ATA,
 		standbyFn:     cfg.Standby,
 		epcTimersFn:   epcTimers,
 		epcCache:      drives.NewEPCCache(cfg.Log),

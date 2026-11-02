@@ -9,32 +9,46 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/hostcmd"
 )
 
+// Unreadable: present, power mode undetermined (#204/#211/#212). STANDBY would
+// show a dead drive as the best-behaved one, ACTIVE the reverse, and dropping it
+// from /drives raises drive_vanished for hardware that is plugged in and answering.
+const Unreadable = "UNREADABLE"
+
+// Unsupported is a drive whose power state is deliberately not read: a SCSI
+// transport, which no command we send can be validated against yet (#355).
+const Unsupported = "UNSUPPORTED"
+
 // ActiveOrIdle is 0xff, the only reading that says the drive is fully awake.
 const ActiveOrIdle = "ACTIVE or IDLE"
 
-// smartctl 7.5's names for the CHECK POWER MODE count byte (ataprint.cpp,
-// ataPrintMain), so the raw_state core stores is the same whichever tool read it.
-var powerModeNames = map[byte]string{
-	0xff: ActiveOrIdle,
-	0x81: "IDLE_A",
-	0x82: "IDLE_B",
-	0x83: "IDLE_C",
-	0x00: "STANDBY",
-	// UNVALIDATED(#407): never read off a drive, only from the ACS table. A drive that sends one
-	// still decodes, but a wrong name here would be stored as that drive's history.
-	0x01: "STANDBY_Y",
-	0x80: "IDLE",
-	0x40: "ACTIVE_NV_DOWN",
-	0x41: "ACTIVE_NV_UP",
+type powerMode struct {
+	name     string
+	spinning bool
 }
 
-// PowerModeName decodes a CHECK POWER MODE count byte. A byte outside the ACS
-// table keeps its hex, so it can never be mistaken for, or tiered as, a known state.
-func PowerModeName(count byte) string {
-	if name, ok := powerModeNames[count]; ok {
-		return name
+// smartctl 7.5's names for the CHECK POWER MODE count byte (ataprint.cpp,
+// ataPrintMain), so the raw_state core stores is the same whichever tool read it.
+var powerModes = map[byte]powerMode{
+	0xff: {ActiveOrIdle, true},
+	0x81: {"IDLE_A", true},
+	0x82: {"IDLE_B", true},
+	0x83: {"IDLE_C", true},
+	0x00: {"STANDBY", false},
+	// UNVALIDATED(#415): never read off a drive, only from the ACS table. A drive that sends one
+	// still decodes, but a wrong name or spinning flag here would be stored as that drive's history.
+	0x01: {"STANDBY_Y", false},
+	0x80: {"IDLE", true},
+	0x40: {"ACTIVE_NV_DOWN", false},
+	0x41: {"ACTIVE_NV_UP", false},
+}
+
+// decodePowerMode names a count byte. A byte outside the ACS table keeps its hex
+// and is never spinning, so it can neither be tiered nor gate a drive command.
+func decodePowerMode(count byte) powerMode {
+	if mode, ok := powerModes[count]; ok {
+		return mode
 	}
-	return fmt.Sprintf("UNKNOWN 0x%02x", count)
+	return powerMode{name: fmt.Sprintf("UNKNOWN 0x%02x", count)}
 }
 
 // ATAStatus is the register set a CK_COND pass-through hands back. Count is the
@@ -48,13 +62,17 @@ type ATAStatus struct {
 	Status byte   `json:"status"`
 }
 
-// PowerReading is one tick's power state. Registers is nil unless the drive
-// answered; Err says why State is Unreadable.
+// PowerReading is one tick's power state. Spinning means the platters turn, at
+// full or reduced speed; Registers is nil unless the drive answered; Err says why
+// State is Unreadable.
 type PowerReading struct {
 	State     string
+	Spinning  bool
 	Registers *ATAStatus
 	Err       error
 }
+
+func unreadable(err error) PowerReading { return PowerReading{State: Unreadable, Err: err} }
 
 // SGIOResult is what the kernel returns from one SG_IO: SCSI status, transport
 // status, and the sense bytes it wrote.
@@ -65,13 +83,9 @@ type SGIOResult struct {
 	Sense        []byte
 }
 
-// SGIOFn sends one no-data SCSI command; SGIO is the real one.
-type SGIOFn func(device string, cdb []byte) (SGIOResult, error)
-
-// ATA PASS-THROUGH(16), non-data protocol, CK_COND set so the registers come
-// back as sense data, carrying CHECK POWER MODE (E5h). Byte for byte what #407
-// validated with sg_raw.
-var checkPowerModeCDB = [16]byte{0x85, 0x06, 0x20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xe5, 0}
+// PassThroughFn sends CHECK POWER MODE to a /dev/<kernel name> path; the real one
+// is checkPowerMode, whose command is fixed.
+type PassThroughFn func(device string) (SGIOResult, error)
 
 const (
 	scsiCheckCondition = 0x02
@@ -90,7 +104,7 @@ var (
 	ErrPassThroughDenied = errors.New("SG_IO refused: the probe needs CAP_SYS_RAWIO and /dev access")
 
 	errPassThroughTimeout = errors.New("CHECK POWER MODE timed out")
-	errPassThroughPending = errors.New("an earlier CHECK POWER MODE on this drive has not returned")
+	errPassThroughPending = errors.New("an earlier CHECK POWER MODE on this drive timed out and has not returned")
 	errTransport          = errors.New("pass-through failed in transport")
 	errNoCheckCondition   = errors.New("pass-through returned no CHECK CONDITION, so no registers")
 	errNoStatusReturn     = errors.New("sense data carries no ATA Status Return")
@@ -130,8 +144,9 @@ func parseStatusReturn(res SGIOResult) (ATAStatus, error) {
 		// smartctl's workaround for SATLs that set a bogus sense key on a good return.
 		keyOK = key == senseKeyNoSense || key == senseKeyRecovered || regs.Status&(ataBSY|ataDRDY|ataERR) == ataDRDY
 	case 0x70, 0x71:
-		// UNVALIDATED(#407): fixed-format registers (SAT-3 12.2.2.7) are uncaptured. Misread
+		// UNVALIDATED(#415): fixed-format registers (SAT-3 12.2.2.7) are uncaptured. Misread
 		// offsets would serve a wrong power state; a shape not matched here reads UNREADABLE.
+		// As in smartctl: no descriptor type marks these bytes, so ASC/ASCQ must, and no key workaround.
 		if len(sense) < 14 || sense[12] != 0x00 || sense[13] != 0x1d || sense[4] == 0 {
 			return ATAStatus{}, errNoStatusReturn
 		}
@@ -168,70 +183,80 @@ func findDescriptor(sense []byte, want byte) []byte {
 	return nil
 }
 
-// DefaultPowerModeWait matches the smartctl limit it replaces (#212), so a hung
-// drive reads UNREADABLE on the same schedule as before (#211).
-const DefaultPowerModeWait = 10 * time.Second
-
-// PowerModeReader issues CHECK POWER MODE, the one command each ATA drive gets
-// per tick (#407). The IDENTIFY that smartctl --info adds restarts some drives'
-// idle timers; CHECK POWER MODE alone was shown not to.
-type PowerModeReader struct {
-	sgio SGIOFn
-	wait time.Duration
-
-	mu      sync.Mutex
-	pending map[string]bool
+func decodeReading(res SGIOResult) PowerReading {
+	regs, err := parseStatusReturn(res)
+	if err != nil {
+		return unreadable(err)
+	}
+	mode := decodePowerMode(regs.Count)
+	return PowerReading{State: mode.name, Spinning: mode.spinning, Registers: &regs}
 }
 
-func NewPowerModeReader(sgio SGIOFn, wait time.Duration) *PowerModeReader {
-	return &PowerModeReader{sgio: sgio, wait: wait, pending: map[string]bool{}}
+// DefaultPowerModeWait sits under core's 5s /drives budget, so a slow drive reads
+// UNREADABLE inside it instead of costing every drive that tick.
+const DefaultPowerModeWait = 3 * time.Second
+
+// powerCall is one CHECK POWER MODE in flight, shared by every Read that
+// overlaps it. abandoned is guarded by powerModeReader.mu.
+type powerCall struct {
+	done      chan struct{}
+	res       SGIOResult
+	err       error
+	abandoned bool
 }
 
-// Read reports the drive's power state without waking it; any failure to get an
-// answer is Unreadable. The ioctl cannot be cancelled, so a drive that outlasts
-// the wait is sent nothing more until it returns.
-func (r *PowerModeReader) Read(device string) (PowerReading, error) {
+type powerModeReader struct {
+	passThrough PassThroughFn
+	wait        time.Duration
+
+	mu    sync.Mutex
+	calls map[string]*powerCall
+}
+
+func newPowerModeReader(passThrough PassThroughFn, wait time.Duration) *powerModeReader {
+	return &powerModeReader{passThrough: passThrough, wait: wait, calls: map[string]*powerCall{}}
+}
+
+// Read reports the power state without waking the drive; any failure is Unreadable.
+// Overlapping reads share one command, and since the ioctl cannot be cancelled, a
+// drive a caller gave up on is sent nothing more until it returns.
+func (r *powerModeReader) Read(device string) (PowerReading, error) {
 	if err := hostcmd.ValidateDevice(device); err != nil {
 		return PowerReading{}, err
 	}
 	r.mu.Lock()
-	if r.pending[device] {
+	call := r.calls[device]
+	if call != nil && call.abandoned {
 		r.mu.Unlock()
-		return PowerReading{State: Unreadable, Err: errPassThroughPending}, nil
+		return unreadable(errPassThroughPending), nil
 	}
-	r.pending[device] = true
+	if call == nil {
+		call = &powerCall{done: make(chan struct{})}
+		r.calls[device] = call
+		go r.run(device, call)
+	}
 	r.mu.Unlock()
-
-	type answer struct {
-		res SGIOResult
-		err error
-	}
-	done := make(chan answer, 1)
-	go func() {
-		res, err := r.sgio(device, checkPowerModeCDB[:])
-		r.mu.Lock()
-		delete(r.pending, device)
-		r.mu.Unlock()
-		done <- answer{res, err}
-	}()
 
 	timer := time.NewTimer(r.wait)
 	defer timer.Stop()
 	select {
-	case got := <-done:
-		if got.err != nil {
-			return PowerReading{State: Unreadable, Err: got.err}, nil
+	case <-call.done:
+		if call.err != nil {
+			return unreadable(call.err), nil
 		}
-		return decodeReading(got.res), nil
+		return decodeReading(call.res), nil
 	case <-timer.C:
-		return PowerReading{State: Unreadable, Err: errPassThroughTimeout}, nil
+		r.mu.Lock()
+		call.abandoned = true
+		r.mu.Unlock()
+		return unreadable(errPassThroughTimeout), nil
 	}
 }
 
-func decodeReading(res SGIOResult) PowerReading {
-	regs, err := parseStatusReturn(res)
-	if err != nil {
-		return PowerReading{State: Unreadable, Err: err}
-	}
-	return PowerReading{State: PowerModeName(regs.Count), Registers: &regs}
+func (r *powerModeReader) run(device string, call *powerCall) {
+	call.res, call.err = r.passThrough(device)
+	r.mu.Lock()
+	delete(r.calls, device)
+	r.mu.Unlock()
+	close(call.done)
 }

@@ -9,6 +9,11 @@ sg_raw /dev/sdX 85 06 20 00 00 00 00 00 00 00 00 00 00 00 e5 00
 
 That is the probe's own command byte for byte (`checkPowerModeCDB`), with CK_COND
 set so the drive's registers come back as an ATA Status Return sense descriptor.
+Every field line here was copied verbatim from the operator's sg_raw output, and
+each was preceded by `Descriptor type: ATA Status Return: extend=0 error=0x0`.
+The record of that is
+[#407's provenance comment](https://github.com/justo/spinwatch/issues/407#issuecomment-6566490200).
+
 Two models answered:
 
 - **hgst**: HGST SATA drives, Deskstar NAS 4TB and Ultrastar HC310. They have
@@ -19,14 +24,24 @@ Two models answered:
   on it. States other than its own idle were forced with
   `openSeaChest_PowerControl --transitionPower <state>`.
 
-| File | What it is |
-|---|---|
-| `check-power-mode-seagate-idle-a.txt` | sg_raw's whole output for one reply, verbatim. The header lines (descriptor format, Recovered Error, "ATA pass through information available") were the same for both vendors |
-| `status-return-fields.txt` | Every captured reply: the `count= lba= device= status=` line exactly as sg_raw printed it, and smartctl 7.5's `power_mode` read at the same moment where one was taken. `-` means smartctl was not run, or the drive left the state first |
+One file per captured reply, named `<drive>-<count byte>-<condition>.txt`:
 
-**sg_raw prints decoded fields, not bytes.** These files pin the register
-values. The tests build the sense bytes from them using SAT's descriptor layout
-(`hostsim.StatusReturnSense`), and say so. Neither file is a byte dump.
+| File | Condition | smartctl 7.5 at the same moment |
+|---|---|---|
+| `hgst-ff-running.txt` | running | `255 ACTIVE or IDLE` |
+| `hgst-ff-after-idle-immediate.txt` | IDLE IMMEDIATE, then read four times at 0.25s | not read |
+| `hgst-00-after-hdparm-y.txt` | `hdparm -y` | `0 STANDBY` |
+| `seagate-ff-running.txt` | running | `255 ACTIVE or IDLE` |
+| `seagate-81-idle-a.txt` | idle on its own; **sg_raw's whole output**, verbatim | `129 IDLE_A` |
+| `seagate-82-after-idle-b.txt` | `--transitionPower idle_b` | not read: the drive left the state first |
+| `seagate-83-after-idle-c.txt` | `--transitionPower idle_c` | not read |
+| `seagate-ff-after-idle-c.txt` | 0.25s after the IDLE_C reading | not read |
+| `seagate-00-after-standby-z.txt` | `--transitionPower standby_z` | `0 STANDBY` |
 
-No serials or device names appear. Never captured, so still `UNVALIDATED(#407)`
+**sg_raw prints decoded fields, not bytes.** These files pin register values.
+The tests build the sense bytes around them to SAT's descriptor layout
+(`hostsim.StatusReturnSense`), and say so. None of them is a byte dump; a raw
+hex capture is owed by #415.
+
+No serials or device names appear. Never captured, so still `UNVALIDATED(#415)`
 in `drives/powermode.go`: 0x01, 0x80, 0x40 and 0x41, and fixed-format sense.

@@ -1,51 +1,17 @@
 package hostsim
 
 import (
-	"bufio"
-	"bytes"
 	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
 )
 
-// StatusReturn is one captured CHECK POWER MODE reply, a line of
-// testdata/sgraw/status-return-fields.txt.
-type StatusReturn struct {
-	Drive    string
-	How      string
-	Smartctl string // smartctl's ata_value and name at the same moment, "-" when not read
-	Fields   string // sg_raw's `count= lba= device= status=` line, verbatim
-}
-
-// ParseStatusReturns reads status-return-fields.txt.
-func ParseStatusReturns(body []byte) ([]StatusReturn, error) {
-	var out []StatusReturn
-	scanner := bufio.NewScanner(bytes.NewReader(body))
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		cols := strings.Split(line, "|")
-		if len(cols) != 4 {
-			return nil, fmt.Errorf("want 4 columns: %q", line)
-		}
-		out = append(out, StatusReturn{
-			Drive:    strings.TrimSpace(cols[0]),
-			How:      strings.TrimSpace(cols[1]),
-			Smartctl: strings.TrimSpace(cols[2]),
-			Fields:   strings.TrimSpace(cols[3]),
-		})
-	}
-	return out, scanner.Err()
-}
-
 var sgRawField = regexp.MustCompile(`\b(extend|error|count|lba|device|status)=(0x[0-9a-fA-F]+|\d+)`)
 
-// StatusReturnSense builds the sense bytes SG_IO returns for a reply sg_raw printed.
-// sg_raw prints fields, not bytes: the capture pins values, the layout is SAT's
-// descriptor 09h under the capture's header. A field the text omits is zero.
+// StatusReturnSense builds the sense bytes SG_IO returns for a reply sg_raw printed
+// (testdata/sgraw). sg_raw prints fields, not bytes: the capture pins values, the
+// layout is SAT's descriptor 09h under the capture's header. An omitted field is zero.
 func StatusReturnSense(sgRaw string) ([]byte, error) {
 	if strings.Contains(sgRaw, "Fixed format") ||
 		(strings.Contains(sgRaw, "Sense key:") && !strings.Contains(sgRaw, "Sense key: Recovered Error")) {
@@ -71,4 +37,11 @@ func StatusReturnSense(sgRaw string) ([]byte, error) {
 	}
 	header := []byte{0x72, 0x01, 0x00, 0x1d, 0, 0, 0, byte(len(descriptor))}
 	return append(header, descriptor...), nil
+}
+
+// PowerModeReply is a whole CK_COND reply carrying one captured register line:
+// CHECK CONDITION, with sense data, as SG_IO hands it back.
+func PowerModeReply(sgRaw string) (status byte, driverStatus uint16, sense []byte, err error) {
+	sense, err = StatusReturnSense(sgRaw)
+	return 0x02, 0x08, sense, err
 }

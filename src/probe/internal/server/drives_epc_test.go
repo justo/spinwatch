@@ -32,18 +32,18 @@ func pollDrives(t *testing.T, h http.Handler, want func(Drive) bool) Drive {
 	return last
 }
 
-func epcOpts(t *testing.T, state string, read drives.EPCTimersFn) Config {
+func epcOpts(t *testing.T, count byte, read drives.EPCTimersFn) Config {
 	t.Helper()
 	opts := defaultOpts()
 	opts.Pools = func() map[string]string { return map[string]string{"/dev/sda": "mypool"} }
-	opts.State = func(string) (drives.PowerReading, error) { return drives.PowerReading{State: state}, nil }
+	opts.ATA = testATA(reply(count), sn001)
 	opts.EPCTimers = read
 	return opts
 }
 
 func TestHandleDrives_EPCServedOnceRead(t *testing.T) {
 	ms := int64(1800000)
-	h := buildServer(epcOpts(t, "ACTIVE", func(string) (drives.EPCTimers, error) {
+	h := buildServer(epcOpts(t, 0xff, func(string) (drives.EPCTimers, error) {
 		return drives.EPCTimers{Supported: true, StandbyZ: &drives.EPCTimer{Enabled: true, Ms: ms}}, nil
 	})).Handler()
 
@@ -61,7 +61,7 @@ func TestHandleDrives_EPCServedOnceRead(t *testing.T) {
 func TestHandleDrives_EPCNeverBlocksTheResponse(t *testing.T) {
 	blocked := make(chan struct{})
 	t.Cleanup(func() { close(blocked) })
-	h := buildServer(epcOpts(t, "ACTIVE", func(string) (drives.EPCTimers, error) {
+	h := buildServer(epcOpts(t, 0xff, func(string) (drives.EPCTimers, error) {
 		<-blocked
 		return drives.EPCTimers{}, nil
 	})).Handler()
@@ -78,8 +78,8 @@ func TestHandleDrives_EPCNeverBlocksTheResponse(t *testing.T) {
 		if d.EPC != nil {
 			t.Error("epc must be absent while its read is still running")
 		}
-		if d.State != "ACTIVE" {
-			t.Errorf("state = %q, want ACTIVE", d.State)
+		if d.State != drives.ActiveOrIdle {
+			t.Errorf("state = %q, want ACTIVE or IDLE", d.State)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("GET /drives blocked on the EPC read")
@@ -88,7 +88,7 @@ func TestHandleDrives_EPCNeverBlocksTheResponse(t *testing.T) {
 
 func TestHandleDrives_EPCOmittedForSleepingDrive(t *testing.T) {
 	reads := make(chan string, 1)
-	h := buildServer(epcOpts(t, "STANDBY", func(device string) (drives.EPCTimers, error) {
+	h := buildServer(epcOpts(t, 0x00, func(device string) (drives.EPCTimers, error) {
 		reads <- device
 		return drives.EPCTimers{}, nil
 	})).Handler()
@@ -111,7 +111,7 @@ func TestHandleDrives_EPCOmittedForSleepingDrive(t *testing.T) {
 // the user's setting without the probe holding a copy or being restarted.
 func TestHandleDrives_EPCMaxAgeComesFromTheQuery(t *testing.T) {
 	reads := make(chan struct{}, 8)
-	h := buildServer(epcOpts(t, "ACTIVE", func(string) (drives.EPCTimers, error) {
+	h := buildServer(epcOpts(t, 0xff, func(string) (drives.EPCTimers, error) {
 		reads <- struct{}{}
 		return drives.EPCTimers{Supported: true}, nil
 	})).Handler()

@@ -176,8 +176,7 @@ func main() {
 			return journal.Query(selfPID, from, to)
 		},
 		SMB:           smb.Query,
-		State:         drives.NewPowerModeReader(drives.SGIO, drives.DefaultPowerModeWait).Read,
-		Inventory:     drives.Inventory,
+		ATA:           drives.NewATA(drives.ATAConfig{Log: log}),
 		Standby:       drives.Standby,
 		EPCTimers:     drives.ReadEPCTimers,
 		Pools:         discovered.Pools,

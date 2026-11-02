@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/placement"
 	"github.com/justo/spinwatch/src/probe/internal/txg"
 	"github.com/justo/spinwatch/src/probe/internal/zfs"
+	"github.com/justo/spinwatch/src/probe/test/hostsim"
 )
 
 // --- test helpers ---
@@ -31,16 +34,34 @@ func defaultOpts() Config {
 		Buffer:     events.NewBuffer(100),
 		WatchPaths: func() []string { return nil },
 		MountTable: func() map[string]string { return nil },
-		State:      func(string) (drives.PowerReading, error) { return drives.PowerReading{State: "ACTIVE"}, nil },
-		Inventory: func(device string) (drives.DiskInfo, error) {
-			return drives.DiskInfo{Device: device, Model: "TestModel", Serial: "SN001"}, nil
-		},
+		ATA:        testATA(reply(0xff), sn001),
 		Standby:    func(string) error { return nil },
 		Pools:      func() map[string]string { return nil },
 		Rotational: func(string) bool { return true },
 		Transport:  func(string) drives.Transport { return drives.TransportATA },
 		Log:        discardLog,
 	}
+}
+
+// reply answers every CHECK POWER MODE with count, in the captured replies' shape.
+func reply(count byte) drives.PassThroughFn {
+	return replyBy(func(string) byte { return count })
+}
+
+func replyBy(count func(device string) byte) drives.PassThroughFn {
+	return func(device string) (drives.SGIOResult, error) {
+		status, driver, sense, err := hostsim.PowerModeReply(fmt.Sprintf("count=0x%02x device=0x40 status=0x50", count(device)))
+		return drives.SGIOResult{Status: status, DriverStatus: driver, Sense: sense}, err
+	}
+}
+
+// testATA runs identity reads inline, so the response that triggers one carries it.
+func testATA(passThrough drives.PassThroughFn, inventory drives.InventoryFn) *drives.ATA {
+	return drives.NewATA(drives.ATAConfig{PassThrough: passThrough, Inventory: inventory, Spawn: func(f func()) { f() }})
+}
+
+func sn001(device string) (drives.DiskInfo, error) {
+	return drives.DiskInfo{Device: device, Model: "TestModel", Serial: "SN001"}, nil
 }
 
 // poolsOf places each device in pool "tank".
@@ -239,8 +260,8 @@ func TestHandleDrives_PoolDevices_Returned(t *testing.T) {
 	if d.Pool != "tank" {
 		t.Errorf("Pool: got %q, want tank", d.Pool)
 	}
-	if d.State != "ACTIVE" {
-		t.Errorf("State: got %q, want ACTIVE", d.State)
+	if d.State != drives.ActiveOrIdle {
+		t.Errorf("State: got %q, want ACTIVE or IDLE", d.State)
 	}
 }
 
@@ -257,19 +278,20 @@ func TestHandleDrives_NoPools_ReturnsEmpty(t *testing.T) {
 	}
 }
 
-func TestHandleDrives_StateFnError_DeviceSkipped(t *testing.T) {
+func TestHandleDrives_InvalidDevicePath_DeviceSkipped(t *testing.T) {
 	opts := defaultOpts()
-	opts.Pools = poolsOf("/dev/sda")
-	opts.State = func(string) (drives.PowerReading, error) {
-		return drives.PowerReading{}, io.ErrUnexpectedEOF
-	}
+	opts.Pools = poolsOf("/dev/sd a")
+	opts.ATA = testATA(func(string) (drives.SGIOResult, error) {
+		t.Error("an invalid path must not reach the pass-through")
+		return drives.SGIOResult{}, nil
+	}, sn001)
 	h := buildServer(opts).Handler()
 
 	w := doGet(t, h, "/drives")
 	var driveList []Drive
 	mustDecodeJSON(t, w, &driveList)
 	if len(driveList) != 0 {
-		t.Errorf("stateFn error: device should be skipped, got %v", driveList)
+		t.Errorf("invalid path: device should be skipped, got %v", driveList)
 	}
 }
 
@@ -278,29 +300,22 @@ func TestHandleDrives_StateFnError_DeviceSkipped(t *testing.T) {
 func TestHandleDrives_InventoryFnError_KeepsDriveWithoutIdentity(t *testing.T) {
 	opts := defaultOpts()
 	opts.Pools = poolsOf("/dev/sda")
-	opts.Inventory = func(string) (drives.DiskInfo, error) {
+	opts.ATA = testATA(reply(0xff), func(string) (drives.DiskInfo, error) {
 		return drives.DiskInfo{}, io.ErrUnexpectedEOF
-	}
+	})
 	h := buildServer(opts).Handler()
 
 	w := doGet(t, h, "/drives")
 	var driveList []Drive
 	mustDecodeJSON(t, w, &driveList)
-	if len(driveList) != 1 || driveList[0].State != "ACTIVE" || driveList[0].Serial != "" {
+	if len(driveList) != 1 || driveList[0].State != drives.ActiveOrIdle || driveList[0].Serial != "" {
 		t.Errorf("inventoryFn error: got %+v, want the drive with its state and no identity", driveList)
 	}
 }
 
 func TestHandleDrives_PartialFailure_OtherDevicesIncluded(t *testing.T) {
-	// Two devices: one stateFn fails, one succeeds.
 	opts := defaultOpts()
-	opts.Pools = poolsOf("/dev/sda", "/dev/sdb")
-	opts.State = func(device string) (drives.PowerReading, error) {
-		if device == "/dev/sda" {
-			return drives.PowerReading{}, io.ErrUnexpectedEOF
-		}
-		return drives.PowerReading{State: "ACTIVE"}, nil
-	}
+	opts.Pools = poolsOf("/dev/sd a", "/dev/sdb")
 	h := buildServer(opts).Handler()
 
 	w := doGet(t, h, "/drives")
@@ -336,12 +351,15 @@ func TestHandleDrives_MultipleDevices_AllReturned(t *testing.T) {
 func TestHandleDrives_DriveFieldsPopulated(t *testing.T) {
 	opts := defaultOpts()
 	opts.Pools = func() map[string]string { return map[string]string{"/dev/sda": "mypool"} }
-	opts.State = func(string) (drives.PowerReading, error) { return drives.PowerReading{State: "STANDBY"}, nil }
-	opts.Inventory = func(device string) (drives.DiskInfo, error) {
+	var count atomic.Uint32
+	count.Store(0xff)
+	opts.ATA = testATA(replyBy(func(string) byte { return byte(count.Load()) }), func(device string) (drives.DiskInfo, error) {
 		return drives.DiskInfo{Device: device, Model: "My Model", Serial: "SERIAL123"}, nil
-	}
+	})
 	h := buildServer(opts).Handler()
 
+	doGet(t, h, "/drives")
+	count.Store(0x00)
 	w := doGet(t, h, "/drives")
 	var driveList []Drive
 	mustDecodeJSON(t, w, &driveList)

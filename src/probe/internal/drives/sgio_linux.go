@@ -10,6 +10,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/justo/spinwatch/src/probe/internal/hostcmd"
 )
 
 // <scsi/sg.h>; x/sys/unix carries neither the request nor the header.
@@ -21,8 +23,12 @@ const (
 
 // smartctl's own SG_IO timeout for a SAT command. Ours must never be the reason
 // the kernel aborts a command and runs error handling against a spinning-up
-// drive; PowerModeReader bounds how long the probe waits instead.
+// drive; powerModeReader bounds how long the probe waits instead.
 const sgTimeout = 60 * time.Second
+
+// ATA PASS-THROUGH(16), non-data, CK_COND set so the registers come back as
+// sense data, carrying CHECK POWER MODE (E5h): what #407 validated with sg_raw.
+var checkPowerModeCDB = [16]byte{0x85, 0x06, 0x20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xe5, 0}
 
 type sgIOHdr struct {
 	InterfaceID    int32
@@ -49,18 +55,20 @@ type sgIOHdr struct {
 	Info           uint32
 }
 
-// SGIO sends one no-data command to the whole disk behind device. It is the
-// probe's one drive command outside hostcmd, a documented exception beside
-// fanotify's (see the internal/hostcmd row of src/probe/CLAUDE.md).
-func SGIO(device string, cdb []byte) (SGIOResult, error) {
-	path := "/dev/" + KernelName(device)
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+// checkPowerMode sends CHECK POWER MODE, and nothing else, to a whole-disk
+// /dev/<kernel name> path. It is the probe's one drive command outside hostcmd,
+// a documented exception beside fanotify's (the internal/hostcmd row).
+func checkPowerMode(device string) (SGIOResult, error) {
+	if err := hostcmd.ValidateDevice(device); err != nil {
+		return SGIOResult{}, err
+	}
+	fd, err := unix.Open(device, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return SGIOResult{}, wrapErrno("open "+path, err)
+		return SGIOResult{}, wrapErrno("open "+device, err)
 	}
 	defer unix.Close(fd)
 
-	cmd := append([]byte(nil), cdb...)
+	cmd := checkPowerModeCDB
 	sense := make([]byte, senseBufSize)
 	hdr := sgIOHdr{
 		InterfaceID:    'S',
@@ -72,10 +80,10 @@ func SGIO(device string, cdb []byte) (SGIOResult, error) {
 		Timeout:        uint32(sgTimeout.Milliseconds()),
 	}
 	_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(fd), sgIO, uintptr(unsafe.Pointer(&hdr)))
-	runtime.KeepAlive(cmd)
+	runtime.KeepAlive(&cmd)
 	runtime.KeepAlive(sense)
 	if errno != 0 {
-		return SGIOResult{}, wrapErrno("SG_IO on "+path, errno)
+		return SGIOResult{}, wrapErrno("SG_IO on "+device, errno)
 	}
 	return SGIOResult{
 		Status:       hdr.Status,

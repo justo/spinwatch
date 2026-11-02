@@ -63,10 +63,10 @@ func TestHandleDrives_ExcludedPoolsAreNotQueried(t *testing.T) {
 	}
 	opts.Rotational = func(string) bool { return true }
 	var queried sync.Map
-	opts.State = func(device string) (drives.PowerReading, error) {
+	opts.ATA = testATA(func(device string) (drives.SGIOResult, error) {
 		queried.Store(device, true)
-		return drives.PowerReading{State: "ACTIVE"}, nil
-	}
+		return reply(0xff)(device)
+	}, sn001)
 
 	w := doGet(t, buildServer(opts).Handler(), "/drives?exclude_pools=pool2,boot-pool")
 	var list []Drive

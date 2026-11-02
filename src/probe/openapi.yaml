@@ -863,14 +863,15 @@ components:
         model:
           type: string
           description: >-
-            Drive model from smartctl, read once at first sight and then only
-            when `disk.query` reports a different serial for the device, or
-            daily while the drive reads `ACTIVE or IDLE` (#407). A `scsi` drive,
-            which smartctl is never run against, takes middleware's
-            `disk.query` model instead (udev's spelling, underscores for
-            spaces). Empty when unknown — including an ATA drive first seen
-            asleep, until it is seen spinning; identity is never mixed between
-            sources.
+            Drive model from smartctl, cached (#407). It is read in the
+            background, and only on a poll where the drive reads `ACTIVE or
+            IDLE`: the first such poll, again after `disk.query` reports a
+            different serial for the device, and at most daily after that. So
+            it appears on the poll after the read. A `scsi` drive, which
+            smartctl is never run against, takes middleware's `disk.query`
+            model instead (udev's spelling, underscores for spaces). Empty when
+            unknown — including an ATA drive not yet seen at 0xff; identity is
+            never mixed between sources.
           example: WDC WD40EFRX-68N32N0
         serial:
           type: string
@@ -901,7 +902,9 @@ components:
             `IDLE_A`..`IDLE_C` (0x81–0x83), `STANDBY` (0x00), `STANDBY_Y`
             (0x01), `ACTIVE_NV_DOWN` / `ACTIVE_NV_UP` (0x40/0x41). Any other
             byte is `UNKNOWN 0x<hex>` and names no power level. `UNREADABLE`
-            when the command failed, timed out or returned no registers.
+            when the command failed, returned no registers, or did not answer
+            within 3s (under a 5s client budget, so one slow drive never costs
+            the whole response).
             `UNSUPPORTED` for a `scsi` drive: its power state is not read at all
             until #355 can be validated, so no claim is made about it either
             way.

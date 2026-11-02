@@ -77,7 +77,7 @@ func SmartctlInfo(device string) (out []byte, exitCode int, err error) {
 	if err := ValidateDevice(device); err != nil {
 		return nil, 0, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), smartctlTimeout())
+	ctx, cancel := context.WithTimeout(context.Background(), timeoutSmartctl)
 	defer cancel()
 	out, err = smartctlInfoCmd(ctx, device).Output()
 	if err != nil {

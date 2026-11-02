@@ -39,7 +39,7 @@ var errEPCUnparsed = errors.New("openSeaChest output matched no known EPC settin
 
 // ReadEPCTimers reads device's real EPC timers via openSeaChest. On-demand
 // only, off the request path: EPCCache calls this in the background and only
-// for a drive already observed spinning (see isSpinning), so the read is never
+// for a drive already observed spinning (PowerReading.Spinning), so the read is never
 // the reason a standby drive wakes and never delays GET /drives.
 func ReadEPCTimers(device string) (EPCTimers, error) {
 	sg, err := sgDeviceFor(device)
@@ -57,29 +57,8 @@ func ReadEPCTimers(device string) (EPCTimers, error) {
 	return timers, nil
 }
 
-// spinningStates are the smartctl power modes whose platters are turning
-// (the `state` values in docs/REQUIREMENTS.md, "GET /drives"). The gate is an
-// allowlist, not a STANDBY/SLEEP denylist: a mode a future smartctl invents,
-// Unreadable, and "" all have to read as "not spinning", because a false
-// negative costs a timer we never read while a false positive costs the one
-// thing #238 forbids — being the reason a sleeping drive spins up.
-//
-// UNVALIDATED(#275): the spellings smartctl actually emits for power_mode.name
-// have never been read off this array. A missing one silently retires EPC for
-// that drive; a wrong one added here spins a sleeping drive up.
-var spinningStates = map[string]bool{
-	"ACTIVE":       true,
-	"ACTIVEORIDLE": true,
-	"IDLE":         true,
-	"IDLEA":        true,
-	"IDLEB":        true,
-	"IDLEC":        true,
-}
-
-func isSpinning(state string) bool { return spinningStates[foldLabel(state)] }
-
-// foldLabel upper-cases and drops the separators openSeaChest and smartctl
-// disagree about, so "Idle_A", "idle a" and "IDLE-A" are one key.
+// foldLabel upper-cases and drops separators, so openSeaChest's "Idle A",
+// "Idle_A" and "IDLE-A" are one key.
 func foldLabel(s string) string {
 	return strings.ToUpper(strings.NewReplacer("_", "", " ", "", "-", "").Replace(s))
 }

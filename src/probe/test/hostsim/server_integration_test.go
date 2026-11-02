@@ -66,8 +66,7 @@ func serveProbeWith(t *testing.T, report preflight.Report, configure func(*serve
 			return journal.Query(os.Getpid(), from, to)
 		},
 		SMB:        smb.Query,
-		State:      replayPowerMode(t, "hgst", "running", nil),
-		Inventory:  drives.Inventory,
+		ATA:        ataReplaying(replayPowerMode(t, "hgst-ff-running.txt", nil), 0),
 		Standby:    drives.Standby,
 		Pools:      func() map[string]string { return map[string]string{"/dev/sda": "tank"} },
 		Rotational: func(string) bool { return true },
@@ -120,34 +119,39 @@ func serveProbeWith(t *testing.T, report preflight.Report, configure func(*serve
 // replayPowerMode answers every CHECK POWER MODE with one captured reply from
 // testdata/sgraw. The register values are the capture's; sg_raw printed fields,
 // not bytes, so the sense bytes around them are built to SAT's layout.
-func replayPowerMode(t *testing.T, drive, how string, sent *atomic.Int32) drives.StateFn {
+func replayPowerMode(t *testing.T, file string, sent *atomic.Int32) drives.PassThroughFn {
 	t.Helper()
-	body, err := os.ReadFile(filepath.Join("testdata", "sgraw", "status-return-fields.txt"))
+	body, err := os.ReadFile(filepath.Join("testdata", "sgraw", file))
 	if err != nil {
 		t.Fatal(err)
 	}
-	replies, err := hostsim.ParseStatusReturns(body)
+	status, driver, sense, err := hostsim.PowerModeReply(string(body))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, reply := range replies {
-		if reply.Drive != drive || reply.How != how {
-			continue
+	return func(string) (drives.SGIOResult, error) {
+		if sent != nil {
+			sent.Add(1)
 		}
-		sense, err := hostsim.StatusReturnSense(reply.Fields)
-		if err != nil {
-			t.Fatal(err)
-		}
-		reader := drives.NewPowerModeReader(func(string, []byte) (drives.SGIOResult, error) {
-			if sent != nil {
-				sent.Add(1)
-			}
-			return drives.SGIOResult{Status: 0x02, DriverStatus: 0x08, Sense: sense}, nil
-		}, time.Second)
-		return reader.Read
+		return drives.SGIOResult{Status: status, DriverStatus: driver, Sense: sense}, nil
 	}
-	t.Fatalf("no captured reply for %s %q", drive, how)
-	return nil
+}
+
+// ataReplaying is the production ATA with the ioctl replaced; identity runs the
+// fake smartctl on PATH, inline so a test sees its result on the same response.
+func ataReplaying(passThrough drives.PassThroughFn, wait time.Duration) *drives.ATA {
+	return drives.NewATA(drives.ATAConfig{PassThrough: passThrough, Wait: wait, Spawn: func(f func()) { f() }})
+}
+
+func identifyCount(t *testing.T, host *hostsim.Host) int {
+	t.Helper()
+	n := 0
+	for _, line := range host.Argv(t) {
+		if strings.HasPrefix(line, "smartctl ") && strings.Contains(line, "--info") {
+			n++
+		}
+	}
+	return n
 }
 
 func getJSON(t *testing.T, c *http.Client, path string, into any) int {
@@ -583,42 +587,80 @@ func TestServer_OverSocket_SCSIDriveIsNeverQueried(t *testing.T) {
 }
 
 // #407 end to end: over many ticks an ATA drive gets one CHECK POWER MODE each,
-// and smartctl --info (IDENTIFY DEVICE) only at first sight.
+// and smartctl --info (IDENTIFY DEVICE) only on the first tick it reads 0xff.
 func TestServer_OverSocket_OneDriveCommandPerTick(t *testing.T) {
-	for _, tc := range []struct{ drive, how, want string }{
-		{"hgst", "running", "ACTIVE or IDLE"},
-		{"seagate", "idle", "IDLE_A"},
-		{"hgst", "hdparm -y", "STANDBY"},
+	for _, tc := range []struct {
+		file, want string
+		identify   int
+	}{
+		{"hgst-ff-running.txt", "ACTIVE or IDLE", 1},
+		{"seagate-81-idle-a.txt", "IDLE_A", 0},
+		{"seagate-83-after-idle-c.txt", "IDLE_C", 0},
+		{"hgst-00-after-hdparm-y.txt", "STANDBY", 0},
 	} {
-		t.Run(tc.want, func(t *testing.T) {
+		t.Run(tc.file, func(t *testing.T) {
 			host := hostsim.Install(t, hostsim.Options{Versions: hostsim.Default()})
 			var sent atomic.Int32
 			client := serveProbeWith(t, preflight.Run(deps()), func(cfg *server.Config) {
-				cfg.State = replayPowerMode(t, tc.drive, tc.how, &sent)
+				cfg.ATA = ataReplaying(replayPowerMode(t, tc.file, &sent), 0)
 			})
 			const ticks = 5
 			for range ticks {
 				var drivesResp []struct {
-					State string `json:"state"`
+					State     string           `json:"state"`
+					ATAStatus *json.RawMessage `json:"ata_status"`
 				}
 				if code := getJSON(t, client, "/drives", &drivesResp); code != http.StatusOK {
 					t.Fatalf("/drives = %d", code)
 				}
-				if len(drivesResp) != 1 || drivesResp[0].State != tc.want {
-					t.Fatalf("drives = %+v, want %s", drivesResp, tc.want)
+				if len(drivesResp) != 1 || drivesResp[0].State != tc.want || drivesResp[0].ATAStatus == nil {
+					t.Fatalf("drives = %+v, want %s with its registers", drivesResp, tc.want)
 				}
 			}
 			if got := sent.Load(); got != ticks {
 				t.Errorf("CHECK POWER MODE sent %d times, want %d", got, ticks)
 			}
-			identify := 0
-			for _, line := range host.Argv(t) {
-				if strings.HasPrefix(line, "smartctl ") && strings.Contains(line, "--info") {
-					identify++
+			if got := identifyCount(t, host); got != tc.identify {
+				t.Errorf("smartctl --info ran %d times over %d ticks, want %d", got, ticks, tc.identify)
+			}
+		})
+	}
+}
+
+// A drive that does not answer, and a probe the kernel refuses, both list the
+// drive UNREADABLE with no registers, and neither is sent smartctl.
+func TestServer_OverSocket_UnansweredPowerModeIsUnreadable(t *testing.T) {
+	stuck := make(chan struct{})
+	t.Cleanup(func() { close(stuck) })
+	for name, passThrough := range map[string]drives.PassThroughFn{
+		"timed out": func(string) (drives.SGIOResult, error) {
+			<-stuck
+			return drives.SGIOResult{}, nil
+		},
+		"denied": func(string) (drives.SGIOResult, error) {
+			return drives.SGIOResult{}, drives.ErrPassThroughDenied
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			host := hostsim.Install(t, hostsim.Options{Versions: hostsim.Default()})
+			client := serveProbeWith(t, preflight.Run(deps()), func(cfg *server.Config) {
+				cfg.ATA = ataReplaying(passThrough, 50*time.Millisecond)
+			})
+			for range 3 {
+				var drivesResp []struct {
+					Device    string           `json:"device"`
+					State     string           `json:"state"`
+					ATAStatus *json.RawMessage `json:"ata_status"`
+				}
+				if code := getJSON(t, client, "/drives", &drivesResp); code != http.StatusOK {
+					t.Fatalf("/drives = %d", code)
+				}
+				if len(drivesResp) != 1 || drivesResp[0].State != "UNREADABLE" || drivesResp[0].ATAStatus != nil {
+					t.Fatalf("drives = %+v, want the drive listed UNREADABLE with no ata_status", drivesResp)
 				}
 			}
-			if identify != 1 {
-				t.Errorf("smartctl --info ran %d times over %d ticks, want 1", identify, ticks)
+			if got := identifyCount(t, host); got != 0 {
+				t.Errorf("smartctl --info ran %d times for an unreadable drive, want 0", got)
 			}
 		})
 	}
