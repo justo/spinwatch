@@ -370,3 +370,13 @@ func TestInfo_WarnOnlyReportIsVisible(t *testing.T) {
 		t.Errorf("/drives = %d, want 200 — warnings do not gate", w.Code)
 	}
 }
+
+func TestInfo_AdvertisesPowerPollMethod(t *testing.T) {
+	var body struct {
+		PowerPoll string `json:"power_poll"`
+	}
+	mustDecodeJSON(t, doGet(t, buildServer(defaultOpts()).Handler(), "/info"), &body)
+	if body.PowerPoll != "check_power_mode" {
+		t.Errorf("power_poll = %q, want check_power_mode", body.PowerPoll)
+	}
+}

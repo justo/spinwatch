@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'bun:test';
 import { openMemoryDb, registerDisk, insertState } from '../db';
+import { insertPlatterIo } from '../db/queries/platterIo';
 import { buildSleepInspection } from '.';
 
 const NOW = Math.floor(Date.now() / 1000);
@@ -11,6 +12,7 @@ type Db = ReturnType<typeof openMemoryDb>;
 function member(db: Db, device: string, pool: string, hddStandby: string | null = '30'): number {
 	const id = registerDisk(db, { device, pool, serial: device, hdd_standby: hddStandby });
 	db.prepare('UPDATE pool_memberships SET joined_at = ? WHERE disk_id = ?').run(NOW - 10 * D, id);
+	db.prepare('UPDATE disks SET hdd_standby_changed_at = NULL WHERE id = ?').run(id);
 	insertState(db, device, 'ACTIVE', 'spinning', NOW - 10 * D);
 	return id;
 }
@@ -26,6 +28,7 @@ function setup(): Db {
 	const db = openMemoryDb();
 	db.prepare('INSERT INTO daemon_sessions (started_at, last_seen_at) VALUES (?, ?)').run(NOW - 10 * D, NOW);
 	db.prepare("INSERT INTO config (key, value) VALUES ('probe_last_contact', ?)").run(String(NOW - 10));
+	db.prepare('INSERT INTO power_poll_spans (started_at, last_at) VALUES (?, ?)').run(NOW - 10 * D, NOW);
 	return db;
 }
 
@@ -53,6 +56,43 @@ describe('buildSleepInspection', () => {
 		]);
 		expect(find(tank.checks, 'atime')).toMatchObject({ status: 'shipped', verdict: 'unknown' });
 		expect(tank.disks.map(d => d.checks.length)).toEqual([7, 7]);
+		expect(tank.disks[0]!.checks.map(c => c.id)).toEqual([
+			'sleep',
+			'restart',
+			'peers',
+			'always_on',
+			'timer_reset',
+			'temp_poll',
+			'power_config',
+		]);
+	});
+
+	test('the timer-reset row judges each member from its own platter minutes (#409)', () => {
+		const db = setup();
+		const quiet = member(db, '/dev/sda', 'tank');
+		const busy = member(db, '/dev/sdb', 'tank');
+		const alwaysOn = member(db, '/dev/sdc', 'tank', 'ALWAYS ON');
+		const rows = [];
+		for (let t = Math.ceil((NOW - D) / 60) * 60; t + 60 <= NOW; t += 60) {
+			for (const id of [quiet, busy, alwaysOn]) {
+				const reads = id === busy && (t / 60) % 5 === 0 ? 4 : 0;
+				rows.push({
+					bucket_start: t,
+					disk_id: id,
+					reset: false,
+					reads,
+					writes: 0,
+					sectors_read: reads * 8,
+					sectors_written: 0,
+					io_ticks: 0,
+					sampled_from: t,
+					sampled_to: t + 60,
+				});
+			}
+		}
+		insertPlatterIo(db, rows);
+		const verdicts = buildSleepInspection(db, NOW).pools[0]!.disks.map(d => find(d.checks, 'timer_reset').verdict);
+		expect(verdicts).toEqual(['flag', 'none', 'none']);
 	});
 
 	test('the knowledge row names the guidance each waking cause carries (#180)', () => {

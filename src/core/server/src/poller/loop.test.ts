@@ -1388,3 +1388,59 @@ describe('poller and switched-off pools (#143)', () => {
 		expect(devices).toEqual(['/dev/sdb']);
 	});
 });
+
+// The timer-reset row (#409) reads power state only where a tick actually read it.
+describe('poller power-poll coverage', () => {
+	function probe(info: Record<string, unknown>, drivesFail = false): ProbeClient {
+		return {
+			describe: () => 'fake',
+			drives: async () => {
+				if (drivesFail) throw new Error('drives unavailable');
+				return [{ device: '/dev/sda', pool: 'pool2', model: 'WD', state: 'ACTIVE', serial: 'S1' }];
+			},
+			health: async () => {},
+			info: async () => ({ watch_paths: [], monitored_devices: [], mount_table: {}, ...info }),
+			pools: async () => [],
+			eventsQuery: async () => [],
+			zfsActivity: async () => [],
+			zfsTxgs: async () => [],
+			journalEntries: async () => [],
+			sleep: async () => {},
+		} as unknown as ProbeClient;
+	}
+
+	async function run(db: ReturnType<typeof openMemoryDb>, p: ProbeClient): Promise<void> {
+		const handle = startPoller({ db, stream: new EventStream(), probe: p, log: silent, intervalOverrideSeconds: 0.01 });
+		await handle.started;
+		await Bun.sleep(60);
+		await handle.stop();
+	}
+
+	const spans = (db: ReturnType<typeof openMemoryDb>) =>
+		(db.prepare('SELECT COUNT(*) AS n FROM power_poll_spans').get() as { n: number }).n;
+	const since = (db: ReturnType<typeof openMemoryDb>) =>
+		(db.prepare("SELECT value FROM config WHERE key = 'power_poll_since'").get() as { value: string } | null)?.value;
+
+	test('a tick that read /drives records coverage, and the light poll is dated once', async () => {
+		const db = openMemoryDb();
+		await run(db, probe({ power_poll: 'check_power_mode' }));
+		expect(spans(db)).toBe(1);
+		const first = since(db);
+		expect(Number(first)).toBeGreaterThan(0);
+		await run(db, probe({ power_poll: 'check_power_mode' }));
+		expect(since(db)).toBe(first);
+	});
+
+	test('a tick whose /drives failed records none, though the heartbeat runs', async () => {
+		const db = openMemoryDb();
+		await run(db, probe({ power_poll: 'check_power_mode' }, true));
+		expect(spans(db)).toBe(0);
+	});
+
+	test('a probe that stops advertising the light poll clears its date', async () => {
+		const db = openMemoryDb();
+		db.prepare("INSERT INTO config (key, value) VALUES ('power_poll_since', '123')").run();
+		await run(db, probe({}));
+		expect(since(db)).toBeUndefined();
+	});
+});

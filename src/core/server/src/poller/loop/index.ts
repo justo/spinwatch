@@ -63,7 +63,8 @@ import {
 } from './attribution-sources';
 import { classifyPlatter, fetchWakeDiskIo, kernelName, type WakeDiskIo } from './disk-io';
 import { createPlatterRecorder } from './platter-io';
-import { prunePlatterIo } from '../../db/queries/platterIo';
+import { clampPlatterRetentionDays, PLATTER_BUCKET_SECONDS, prunePlatterIo } from '../../db/queries/platterIo';
+import { POWER_POLL_SINCE_KEY, prunePowerPolls, recordPowerPoll } from '../../db/queries/powerPolls';
 import { attachSmbSample, sampleSmbSessions } from './smb-sessions';
 import {
 	defaultLogger,
@@ -105,6 +106,8 @@ export type PollerHandle = {
 	// gap) or that an import has replaced with unrelated history (the heartbeat
 	// then drags a months-old session's coverage into the present).
 	renewSession: () => void;
+	// The interval ticks are scheduled on, honouring POLL_INTERVAL_SECONDS.
+	pollIntervalSeconds: () => number;
 };
 
 export function startPoller(opts: PollerOptions): PollerHandle {
@@ -263,6 +266,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			try {
 				const { platterIoRetentionDays } = readConfig(db);
 				const buckets = prunePlatterIo(db, platterIoRetentionDays);
+				prunePowerPolls(db, unixSeconds(new Date()) - clampPlatterRetentionDays(platterIoRetentionDays) * 86_400);
 				if (buckets > 0) {
 					log.info('pruned expired platter_io', { retention_days: platterIoRetentionDays, platter_io: buckets });
 				}
@@ -297,6 +301,20 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			}
 		} catch (e) {
 			log.warn('failed to stamp placement facts', { err: errString(e) });
+		}
+	};
+
+	// Dated once, so the inspection can tell history from before #414's light poll.
+	// Absent again means a downgraded probe, and the next upgrade re-dates it.
+	const stampPowerPoll = (info: ProbeInfo) => {
+		try {
+			if (info.power_poll === 'check_power_mode') {
+				db.prepare('INSERT OR IGNORE INTO config (key, value) VALUES (?, unixepoch())').run(POWER_POLL_SINCE_KEY);
+			} else {
+				db.prepare('DELETE FROM config WHERE key = ?').run(POWER_POLL_SINCE_KEY);
+			}
+		} catch (e) {
+			log.warn('failed to stamp power-poll method', { err: errString(e) });
 		}
 	};
 
@@ -640,6 +658,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 
 		stampProbeContact();
+		stampPowerPoll(info);
 		stampPlacement(info);
 		stampPoolAccess(info);
 		refreshWatchPaths(info);
@@ -662,6 +681,12 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		} catch (e) {
 			if (!ac.signal.aborted) log.warn('probe /drives failed; skipping poll', { err: errString(e) });
 			return;
+		}
+
+		try {
+			recordPowerPoll(db, unixSeconds(new Date()), pollIntervalSec() + PLATTER_BUCKET_SECONDS);
+		} catch (e) {
+			log.warn('power-poll coverage write failed', { err: errString(e) });
 		}
 
 		// Read before the writes below, not after: this stamps every transition
@@ -966,7 +991,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 	};
 
-	return { stop, started, renewSession };
+	return { stop, started, renewSession, pollIntervalSeconds: pollIntervalSec };
 }
 
 export { sleep };

@@ -12,6 +12,7 @@ import { getOrCreateSessionSecret } from './db/queries/authState';
 import { EventStream } from './stream';
 import { probeClientFromEnv } from './poller/probe-client';
 import { startPoller, type PollerHandle } from './poller/loop';
+import { readConfig } from './poller/loop/config';
 import { runKbBackfillOnBoot } from './poller/attribution/knowledge/backfill';
 
 const db = openDb(process.env.DB_PATH ?? '/data/spinwatch.db');
@@ -71,7 +72,14 @@ app.route('/api/setup', setupRoutes(db, auth));
 app.use('/api/*', authMiddleware(auth));
 app.route(
 	'/api',
-	apiRoutes(db, stream, probe, auth, () => poller?.renewSession()),
+	apiRoutes(
+		db,
+		stream,
+		probe,
+		auth,
+		() => poller?.renewSession(),
+		() => poller?.pollIntervalSeconds() ?? readConfig(db).pollIntervalSeconds,
+	),
 );
 // Static SPA assets stay public so the login page itself can load; the app
 // gates its own data behind /api/auth/status.
