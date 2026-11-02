@@ -49,17 +49,17 @@ export async function saveLogLevel(
 	let delivered = true;
 	if (service === 'core') {
 		logger.setLevel(level);
-		logger.info('core log level changed', { level });
+		logger.info('core log level changed', { to: level });
 	} else {
 		delivered = false;
 		if (probe) {
 			try {
 				await probe.setLogLevel(level, AbortSignal.timeout(PROBE_CALL_TIMEOUT_MS));
 				delivered = true;
-				logger.info('set the probe log level', { level, via: 'settings' });
+				logger.info('set the probe log level', { to: level, via: 'settings' });
 			} catch (e) {
 				logger.warn('stored the probe log level but could not set it yet; the poll loop will retry', {
-					level,
+					to: level,
 					err: errString(e),
 				});
 			}

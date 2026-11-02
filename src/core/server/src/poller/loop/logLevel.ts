@@ -50,10 +50,10 @@ export class ProbeLogLevelSync {
 			await this.probe.setLogLevel(level, this.signal);
 			this.pushed = level;
 			this.latch.ok();
-			this.log.info('set the probe log level', { level, was: reported ?? 'unreported' });
+			this.log.info('set the probe log level', { to: level, was: reported ?? 'unreported' });
 		} catch (e) {
 			if (this.signal.aborted) return;
-			this.latch.fail(e, { level });
+			this.latch.fail(e, { to: level });
 		}
 	}
 }

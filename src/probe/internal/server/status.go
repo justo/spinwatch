@@ -143,7 +143,9 @@ func (s *Server) handleLogLevel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logLevel.Set(level)
-	s.log.Info("log level changed", "level", level)
+	// Not "level": the JSON handler would emit a second level key, and a reader
+	// taking the last one files this Info line under the new level.
+	s.log.Info("log level changed", "to", LevelName(level))
 	w.WriteHeader(http.StatusNoContent)
 }
 
