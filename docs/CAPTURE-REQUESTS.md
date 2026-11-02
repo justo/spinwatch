@@ -47,42 +47,14 @@ its README says which source it came from.
 - **Everything here is read-only.** Nothing below changes a setting, and nothing
   needs a write-scoped API key.
 
-## 1. smartctl — #275
+## 1. smartctl — retired (#407)
 
-The signal the whole app is built on.
-
-| | |
-|---|---|
-| Source | **The array only** — every answer here is a value a platter reports |
-| Wakes drives | **No** — `-n standby` answers from cached registers, which is the point |
-| Run as | root |
-
-```sh
-# For each monitored drive, and record the exit code — smartctl encodes drive
-# state there and we need to see the two cases agree.
-for d in /dev/sda /dev/sdb /dev/sdc; do
-  echo "=== $d"
-  smartctl --json --nocheck=standby --device=sat --info "$d"
-  echo "exit=$?"
-done
-```
-
-Wanted: **at least one drive spinning and one in standby**, in the same run. The
-standby one is the load-bearing case — it tells us whether `power_mode.name` is
-reported at all, whether identity survives the early exit (`Inventory` runs every
-poll and #60 compares serials), and what the exact state spelling is.
-
-A third case worth having if it is ever easy: the output for a device that is
-**not there** (`smartctl --json --nocheck=standby --device=sat --info /dev/sdz`).
-It exits with the same bit set as a standby drive, and the only thing separating
-them is a message severity. Getting that wrong renders a dead drive as the
-best-behaved one on the dashboard.
-
-> This capture settles a disagreement already visible in the repo:
-> `docs/REQUIREMENTS.md`, `test/live/live_test.go`'s `knownStates` and
-> `drives.spinningStates` list three different vocabularies, and only the last
-> admits a combined `ACTIVE`-or-`IDLE` spelling. One of them is wrong about real
-> hardware and the output of this command says which.
+The power state no longer comes from smartctl: the probe sends CHECK POWER MODE
+itself and decodes the byte (§15), so smartctl's vocabulary and exit-code
+contract no longer decide anything. Captures from two vendors settled the
+spelling (0xff is `ACTIVE or IDLE`), and the `UNVALIDATED(#275)` marker it carried
+is gone. smartctl reads only identity, whose JSON shape the rig captured
+(`testdata/smartctl/`, #356).
 
 ## 2. blkid — retired
 
@@ -368,6 +340,41 @@ SATA drive behind the array's SAS HBA (mpt3sas) must print vendor `ATA` or
 `pg89`. One that prints neither reads `UNSUPPORTED` and loses power-state
 monitoring. Closes the marker on #355; send the full listing, since a SAS drive
 on the same HBA is the counter-example the rule needs.
+
+## 15. CHECK POWER MODE bytes not yet seen — #415
+
+| | |
+|---|---|
+| Source | **The array** — QEMU answers 0xff whatever happens |
+| Wakes drives | **Forcing a state does**: `--transitionPower` moves the drive, and `standby_y` spins it down. The read itself (`sg_raw` CHECK POWER MODE) wakes nothing |
+| Run as | root |
+
+```sh
+# Force the state, then read the byte straight away: forced states did not hold long.
+openSeaChest_PowerControl -d /dev/sgN --transitionPower standby_y
+sg_raw -R /dev/sdX 85 06 20 00 00 00 00 00 00 00 00 00 00 00 e5 00
+```
+
+`-R` opens the device read-only, as the probe does. Settles the
+`UNVALIDATED(#415)` rows of `drives.powerModes`
+(`internal/drives/powermode.go`). Send sg_raw's whole output each time, and
+smartctl's `power_mode` read at the same moment if the drive holds the state:
+
+- **0x01 STANDBY_Y** needs an EPC drive whose `--showEPCSettings` table has a
+  Standby Y row. The IronWolf Pro 18TB does not: it lists Idle A/B/C and Standby Z only.
+- **0x80 IDLE** needs a non-EPC model that reports plain idle separately. The
+  HGST Deskstar NAS 4TB does not: after IDLE IMMEDIATE (`e1` in place of `e5`)
+  it still answered 0xff, four times at 0.25s intervals.
+- **0x40 / 0x41** (NV-cache power mode, obsolete since ACS-3) need a drive old
+  enough to have it. They are the least likely to ever appear.
+- **Fixed-format sense**: any drive or HBA where sg_raw prints `Fixed format`
+  rather than `Descriptor format` for this command. That shape is read the way
+  smartctl reads it, and has never been seen.
+- **A raw hex dump** of any reply (`sg_raw -R -vvv`), so one fixture pins the
+  sense bytes themselves rather than the fields sg_raw decodes from them.
+
+The captured replies and their provenance are in
+`src/probe/test/hostsim/testdata/sgraw/`. #415 stays open until these land.
 
 ## What happens to a sample
 

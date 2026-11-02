@@ -18,8 +18,7 @@ var errNoSGHandle = errors.New("no scsi_generic handle")
 var errDeviceGone = errors.New("device not present in sysfs")
 
 // sysBlockRoot is overridable only so test/hostsim can drive the real read
-// path against a fixture tree, the same role SPINWATCH_SMARTCTL_TIMEOUT plays
-// for hostcmd. Unset in production.
+// path against a fixture tree. Unset in production.
 func sysBlockRoot() string {
 	if root := os.Getenv("SPINWATCH_SYS_BLOCK"); root != "" {
 		return root

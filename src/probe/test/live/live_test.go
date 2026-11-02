@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -35,16 +36,21 @@ import (
 
 const defaultSocket = "/run/spinwatch/probe.sock"
 
-// knownStates are the only values smartctl emits for power mode.
+// knownStates are what /drives reports: the CHECK POWER MODE table's names
+// (#407), plus the two the probe itself assigns. An UNKNOWN byte fails here on
+// purpose, since a live drive sending one is worth hearing about.
 var knownStates = map[string]bool{
-	"ACTIVE":  true,
-	"IDLE":    true,
-	"IDLE_A":  true,
-	"IDLE_B":  true,
-	"IDLE_C":  true,
-	"STANDBY": true,
-	"SLEEP":   true,
-	"UNKNOWN": true,
+	"ACTIVE or IDLE": true,
+	"IDLE":           true,
+	"IDLE_A":         true,
+	"IDLE_B":         true,
+	"IDLE_C":         true,
+	"STANDBY":        true,
+	"STANDBY_Y":      true,
+	"ACTIVE_NV_DOWN": true,
+	"ACTIVE_NV_UP":   true,
+	"UNREADABLE":     true,
+	"UNSUPPORTED":    true,
 }
 
 func socketPath() string {
@@ -105,11 +111,26 @@ type metricsBody struct {
 
 // drive response shape.
 type driveBody struct {
-	Device string `json:"device"`
-	Pool   string `json:"pool"`
-	Model  string `json:"model"`
-	Serial string `json:"serial"`
-	State  string `json:"state"`
+	Device    string `json:"device"`
+	Pool      string `json:"pool"`
+	Model     string `json:"model"`
+	Serial    string `json:"serial"`
+	State     string `json:"state"`
+	Transport string `json:"transport"`
+	ATAStatus *struct {
+		Count int `json:"count"`
+	} `json:"ata_status"`
+}
+
+func drivesByDevice(t *testing.T, client *http.Client) map[string]driveBody {
+	t.Helper()
+	var drives []driveBody
+	decodeJSON(t, get(t, client, "/drives"), &drives)
+	byDevice := make(map[string]driveBody, len(drives))
+	for _, d := range drives {
+		byDevice[d.Device] = d
+	}
+	return byDevice
 }
 
 // event shape (mirrors events.Event JSON output).
@@ -208,13 +229,16 @@ func TestLive_Drives_NonEmpty(t *testing.T) {
 	t.Logf("found %d drive(s)", len(drives))
 }
 
-// Every drive must have a non-empty serial and model (smartctl parsed correctly).
+// An ATA drive reading 0xff has its identity by the next poll; one in any other
+// state may have none yet, since identity is read only at 0xff (#407).
 func TestLive_Drives_SerialAndModel_NonEmpty(t *testing.T) {
 	client := unixClient(t)
-	resp := get(t, client, "/drives")
-	var drives []driveBody
-	decodeJSON(t, resp, &drives)
-	for _, d := range drives {
+	drivesByDevice(t, client)
+	for _, d := range drivesByDevice(t, client) {
+		if d.Transport == "ata" && d.State != "ACTIVE or IDLE" {
+			t.Logf("drive %s: %s, identity not required yet", d.Device, d.State)
+			continue
+		}
 		if d.Serial == "" {
 			t.Errorf("drive %s: serial is empty", d.Device)
 		}
@@ -233,8 +257,49 @@ func TestLive_Drives_State_ValidEnum(t *testing.T) {
 	decodeJSON(t, resp, &drives)
 	for _, d := range drives {
 		if !knownStates[d.State] {
-			t.Errorf("drive %s: state %q is not a known smartctl power mode", d.Device, d.State)
+			t.Errorf("drive %s: state %q is not a power state the probe reports", d.Device, d.State)
 		}
+	}
+}
+
+// The probe decodes CHECK POWER MODE's registers itself; smartctl reads the same
+// byte. Agreeing at the same moment pins the sense offsets to real bytes (#407).
+// smartctl --info sends IDENTIFY to an awake drive, so this restarts its idle timer.
+func TestLive_Drives_PowerModeMatchesSmartctl(t *testing.T) {
+	smartctl, err := exec.LookPath("smartctl")
+	if err != nil {
+		t.Skip("smartctl not on PATH")
+	}
+	client := unixClient(t)
+	compared := 0
+	for device, before := range drivesByDevice(t, client) {
+		if before.ATAStatus == nil {
+			continue
+		}
+		out, _ := exec.Command(smartctl, "--json", "--nocheck=standby", "--device=sat", "--info", device).Output()
+		var parsed struct {
+			PowerMode *struct {
+				AtaValue int    `json:"ata_value"`
+				Name     string `json:"name"`
+			} `json:"power_mode"`
+		}
+		if err := json.Unmarshal(out, &parsed); err != nil || parsed.PowerMode == nil {
+			t.Logf("%s: smartctl reported no power_mode", device)
+			continue
+		}
+		after := drivesByDevice(t, client)[device]
+		if after.ATAStatus == nil || after.ATAStatus.Count != before.ATAStatus.Count {
+			t.Logf("%s: the drive changed state during the comparison; skipped", device)
+			continue
+		}
+		if parsed.PowerMode.AtaValue != before.ATAStatus.Count {
+			t.Errorf("%s: probe count %d (%s), smartctl ata_value %d (%s)",
+				device, before.ATAStatus.Count, before.State, parsed.PowerMode.AtaValue, parsed.PowerMode.Name)
+		}
+		compared++
+	}
+	if compared == 0 {
+		t.Skip("no ATA drive held its state long enough to compare")
 	}
 }
 

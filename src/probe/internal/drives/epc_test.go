@@ -134,18 +134,3 @@ func TestParseEPCSettings_StopsAtEndOfTable(t *testing.T) {
 	}
 	timerOf(t, timers.IdleA, true, 100)
 }
-
-func TestIsSpinning(t *testing.T) {
-	for _, spinning := range []string{"ACTIVE", "ACTIVE_OR_IDLE", "IDLE", "IDLE_A", "IDLE_B", "IDLE_C"} {
-		if !isSpinning(spinning) {
-			t.Errorf("%q should read as spinning", spinning)
-		}
-	}
-	// An allowlist, so anything unrecognised is "not spinning": a false negative
-	// costs one unread timer, a false positive wakes a sleeping drive.
-	for _, asleep := range []string{"STANDBY", "STANDBY_Y", "STANDBY_Z", "SLEEP", "Unreadable", "", "NEW_MODE"} {
-		if isSpinning(asleep) {
-			t.Errorf("%q must not read as spinning", asleep)
-		}
-	}
-}
