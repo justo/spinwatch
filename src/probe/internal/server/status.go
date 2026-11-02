@@ -64,6 +64,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	// that came back on LOG_LEVEL is corrected on the next tick.
 	if s.logLevel != nil {
 		body["log_level"] = LevelName(s.logLevel.Level())
+		body["log_level_boot"] = LevelName(s.logLevelBoot)
 	}
 	// Absent when this probe cannot compare, which is not "everything reached".
 	if s.poolAccessFn != nil {

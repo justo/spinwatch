@@ -969,6 +969,26 @@ func TestInfo_ReportsTheCurrentLogLevel(t *testing.T) {
 	}
 }
 
+func TestInfo_ReportsTheBootLogLevelAfterAChange(t *testing.T) {
+	lv := new(slog.LevelVar)
+	lv.Set(slog.LevelWarn)
+	opts := defaultOpts()
+	opts.LogLevel = lv
+	h := buildServer(opts).Handler()
+
+	if w := doPost(t, h, "/loglevel?level=debug"); w.Code != http.StatusNoContent {
+		t.Fatalf("POST /loglevel = %d, want 204", w.Code)
+	}
+	var body struct {
+		LogLevel     string `json:"log_level"`
+		LogLevelBoot string `json:"log_level_boot"`
+	}
+	mustDecodeJSON(t, doGet(t, h, "/info"), &body)
+	if body.LogLevel != "debug" || body.LogLevelBoot != "warn" {
+		t.Errorf("log_level = %q, log_level_boot = %q; want debug, warn", body.LogLevel, body.LogLevelBoot)
+	}
+}
+
 func TestInfo_OmitsLogLevelWhenNotAdjustable(t *testing.T) {
 	var body map[string]any
 	mustDecodeJSON(t, doGet(t, buildServer(defaultOpts()).Handler(), "/info"), &body)
