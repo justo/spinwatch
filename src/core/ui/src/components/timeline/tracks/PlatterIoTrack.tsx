@@ -4,6 +4,10 @@ import { NODATA_HATCH } from './powerStatePalette';
 import { bytes } from '../../../lib/bytes';
 import type { TrackRenderProps } from './TrackDefinition';
 
+// Passthrough commands (power checks, SMART, temperature) never reach /proc/diskstats (#407).
+const MEASURED_TITLE =
+	'No data read or written. Commands that move no data, such as power checks or temperature reads, do not show here.';
+
 export const PLATTER_TRACK_HEIGHT = 12;
 
 // /proc/diskstats, nothing attributed (#402): bars are completed I/O, a flat fill a
@@ -29,7 +33,7 @@ function PlatterIoTrackImpl({ data, scale, window, now }: TrackRenderProps<Platt
 					key={`r${i}`}
 					data-testid="platter-run"
 					data-measured={r.measured ? '1' : '0'}
-					title={r.measured ? 'Platter measured' : 'Platter I/O not sampled'}
+					title={r.measured ? MEASURED_TITLE : 'Platter I/O not sampled'}
 					style={{
 						position: 'absolute',
 						left: r.x,
