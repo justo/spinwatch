@@ -122,10 +122,11 @@ come from middleware's `disk.query`, since smartctl is never run against it; ATA
 drives keep smartctl's identity only.
 
 `epc` is the drive's real Extended Power Conditions configuration, read via
-openSeaChest (#238) and present only once a read has succeeded:
+openSeaChest (#238) and present once a read has succeeded or the probe has given
+up reading it:
 
 ```json
-{ "epc": { "supported": true,
+{ "epc": { "status": "ok", "read_at": 1700000000, "supported": true,
            "idle_a":    { "enabled": true,  "ms": 100 },
            "idle_c":    { "enabled": false, "ms": 0 },
            "standby_z": { "enabled": true,  "ms": 1800000 } } }
@@ -134,13 +135,13 @@ openSeaChest (#238) and present only once a read has succeeded:
 Each state is present only if the drive reports it — no drive reports all five —
 and `enabled` is openSeaChest's `*` marker, so a reported-but-off timer
 (`enabled: false`) is a different answer from an absent one. `supported` is
-false for a drive that answers "EPC Settings not supported", which is a finding
-rather than a failed read.
+false for a drive that answers "EPC Settings not supported" (openSeaChest exits
+4 there), which is a finding rather than a failed read, and is never asked again.
+`read_at` is when the timers were read, in Unix seconds.
 
 Each timer is omitted when the drive does not report it, and the whole object
-is omitted while the timers are unknown — the drive has not been observed
-spinning yet, openSeaChest is absent, or its output could not be read
-unambiguously. Unknown is always reported as absence; a timer is never guessed
+is omitted while the timers are unknown — the drive has not read `0xff` on a
+poll yet, or its output could not be read unambiguously. Unknown is always reported as absence; a timer is never guessed
 at, since a guessed value would reach an operator as a fact. Note that a timer
 read back here is **reported configuration, not a sleep verdict** — see
 `docs/CONTEXT.md`, *Reading a timer back tells you very little*. The read runs
@@ -151,6 +152,18 @@ these timers while the probe is running and how often that happens is a property
 of the system, not of the probe. The web service holds the user's setting (the
 `epc_recheck_hours` config key, on the Settings page) and sends it every poll, so
 a change takes effect on the next tick with nothing to push and no restart.
+
+The read never holds a drive awake (#416). It goes only to a drive that read `0xff`
+(`ACTIVE or IDLE`) on that poll, never in EPC idle (`IDLE_A`–`IDLE_C`), standby, or
+an unreadable or unknown state, since openSeaChest lifts a drive out of those. Two
+reads of a drive are never closer than **twice its standby timer** (the longer of
+`hdd_standby` and the drive's enabled Standby Z), whatever `epc_max_age` asks. A
+failed read is retried no sooner than that, nor sooner than an hour; with no timer
+known, after a full `epc_max_age`. Three failures in a row **give up until the probe
+restarts**: `status` becomes `retired`, and the last timers keep being served with
+their `read_at` until they are older than `epc_max_age`, then `epc` is just
+`{ "status": "retired" }`. A failure that cannot clear (no SCSI generic handle,
+unreadable output) is never retried and leaves `epc` absent.
 
 ### `GET /events/query`
 

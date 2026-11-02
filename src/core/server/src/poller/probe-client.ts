@@ -22,15 +22,19 @@ export type Drive = {
 	hdd_standby?: string;
 	// TrueNAS' APM level: "DISABLED" or a level, verbatim. Configured intent.
 	adv_power_mgmt?: string;
-	// Absent until the probe has read the drive while spinning (#238).
+	// Absent until the probe has read the drive while active (#238, #416).
 	epc?: EpcTimers;
 };
 
 export type EpcTimer = { enabled: boolean; ms: number };
 
 // A state absent from the object is one the drive does not report at all.
+// `retired`: the probe stopped reading after repeated failures until it restarts,
+// and then carries no timers once its last reading aged out (#416).
 export type EpcTimers = {
-	supported: boolean;
+	status?: 'ok' | 'retired';
+	read_at?: number;
+	supported?: boolean;
 	idle_a?: EpcTimer;
 	idle_b?: EpcTimer;
 	idle_c?: EpcTimer;
