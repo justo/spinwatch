@@ -54,7 +54,7 @@ Wait for it: `curl -sf http://localhost:5173/` returns 200.
     bun run scripts/design/app-screenshot.ts / /drives /timeline )
 ```
 
-Routes map to `/` (dashboard), `/drives`, `/timeline`, `/settings`, `/probe/logs`.
+Routes map to `/` (dashboard), `/drives`, `/timeline`, `/settings`, `/logs`.
 Output PNGs land in `SW_SHOT_DIR` (one per route, named by slug and viewport width).
 
 For a responsive change, shoot the same routes at more than one width —
