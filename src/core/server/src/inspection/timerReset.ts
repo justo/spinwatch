@@ -181,7 +181,7 @@ const GAP_COPY: Record<Gap, string> = {
 };
 const ENDED_COPY: Record<QuietStretch['endedBy'], string> = {
 	io: 'platter I/O',
-	asleep: 'the drive going to sleep, late',
+	asleep: 'the drive going to sleep',
 	unsampled: 'a gap in platter data',
 	reset: 'platter counters resetting',
 	unobserved: 'SpinWatch stopping',
@@ -212,7 +212,7 @@ export function timerResetCheck(o: TimerResetObservation, now: number): Inspecti
 	};
 	const threshold = o.thresholdSeconds === null ? null : duration(o.thresholdSeconds);
 	const facts: InspectionFact[] = [];
-	if (o.timerSeconds !== null) {
+	if (o.timerSeconds !== null && o.outcome !== 'unsupported') {
 		facts.push(
 			{ label: 'HDD Standby', value: duration(o.timerSeconds) },
 			{ label: 'Flags past', value: `${threshold} (the timer plus one ${duration(o.pollSeconds)} poll)` },

@@ -125,7 +125,7 @@ describe('timer reset row (#409)', () => {
 		insertState(db, '/dev/sda', 'STANDBY', 'sleep', NOW - 15 * M + 10);
 		const c = check(db);
 		expect(c.verdict).toBe('flag');
-		expect(fact(c, 'Ended by')).toBe('the drive going to sleep, late');
+		expect(fact(c, 'Ended by')).toBe('the drive going to sleep');
 	});
 
 	test('reduced-RPM idle counts as awake, and the row says so', () => {
@@ -257,7 +257,7 @@ describe('timer reset row (#409)', () => {
 			const id = drive(db, '/dev/sda');
 			platter(db, id, day('q'.repeat(60)));
 			const o = observeTimerReset(db, {}, [{ diskId: id, standby: '30', unsupported: true }], NOW).get(id)!;
-			expect(timerResetCheck(o, NOW)).toMatchObject({ verdict: 'unknown' });
+			expect(timerResetCheck(o, NOW)).toMatchObject({ verdict: 'unknown', facts: [] });
 			expect(o.scan).toBeNull();
 		});
 	});

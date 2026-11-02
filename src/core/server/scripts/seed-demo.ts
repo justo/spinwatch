@@ -420,10 +420,12 @@ db.prepare('UPDATE disks SET last_seen_at = ? WHERE serial = ?').run(hoursAgo(8)
 
 // Platter I/O (#402), derived from each drive's power history. Cases: spare-1 idle
 // while spinning, backup-1 busy unattributed, a probe-restart gap, tank-4 pulled.
+// backup-1 also idles awake for hours before it parks, which the timer-reset row
+// flags (#409); the gap stays shorter than tank's 30 min timer so tank-1 does not.
 {
 	const B = PLATTER_BUCKET_SECONDS;
 	const gapFrom = minuteOf(hoursAgo(15.5));
-	const gapTo = minuteOf(hoursAgo(14.9));
+	const gapTo = minuteOf(hoursAgo(15.2));
 	const noise = (seed: number) => {
 		const x = Math.sin(seed * 12.9898) * 43758.5453;
 		return x - Math.floor(x);
