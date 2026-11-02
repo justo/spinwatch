@@ -1,5 +1,7 @@
 import { describe, test, expect } from 'bun:test';
-import { openMemoryDb } from '../../db';
+import type { PlatterIoResponse } from '@spinwatch/shared';
+import { openMemoryDb, registerDisk } from '../../db';
+import { insertPlatterIo } from '../../db/queries/platterIo';
 import { EventStream } from '../../stream';
 import { apiRoutes } from './index';
 import { recordMaintenance } from '../../poller/maintenance';
@@ -98,5 +100,49 @@ describe('GET /zfs/maintenance', () => {
 		// No auth config is mounted here, so this refuses rather than running —
 		// which is still proof the route exists and is not shadowed.
 		expect((await a.api.request('http://x/maintenance/export', { method: 'POST' })).status).not.toBe(404);
+	});
+});
+
+describe('GET /platter-io (#402)', () => {
+	test('serves each drive’s platter I/O over the window', async () => {
+		const a = app();
+		const diskId = registerDisk(a.db, { device: '/dev/sda', pool: 'pool2', serial: 'SERIAL123' });
+		insertPlatterIo(a.db, [
+			{
+				bucket_start: T - 20,
+				disk_id: diskId,
+				reset: false,
+				reads: 0,
+				writes: 7,
+				sectors_read: 0,
+				sectors_written: 56,
+				io_ticks: 4,
+				sampled_from: T - 20,
+				sampled_to: T + 40,
+			},
+		]);
+		const res = await get(a, `/platter-io?from=${T - 3600}&to=${T + 60}`);
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as PlatterIoResponse;
+		expect(body.bucket_seconds).toBe(60);
+		expect(body.step_seconds).toBe(60);
+		expect(body.disks).toEqual([
+			{
+				disk_id: diskId,
+				steps: [{ at: T - 20, reads: 0, writes: 7, sectors_read: 0, sectors_written: 56, measured: 1, reset: 0 }],
+			},
+		]);
+	});
+
+	test('takes its resolution from span, not from the range around it', async () => {
+		const wide = await get(app(), `/platter-io?from=${T - 86_400}&to=${T}`);
+		expect(((await wide.json()) as PlatterIoResponse).step_seconds).toBe(240);
+		const zoomed = await get(app(), `/platter-io?from=${T - 7200}&to=${T}&span=3600`);
+		expect(((await zoomed.json()) as PlatterIoResponse).step_seconds).toBe(60);
+	});
+
+	test('a window with nothing recorded serves no drives', async () => {
+		const res = await get(app(), `/platter-io?from=${T}&to=${T + 60}`);
+		expect(((await res.json()) as PlatterIoResponse).disks).toEqual([]);
 	});
 });

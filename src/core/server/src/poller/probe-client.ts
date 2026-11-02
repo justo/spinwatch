@@ -528,10 +528,17 @@ export class ProbeClient {
 
 	// Host-wide, not pool-scoped. A device omitted from the answer had no pair of
 	// samples bracketing the window — distinct from one that did no I/O.
-	async diskStats(wokenAtUnix: number, windowSeconds: number, signal?: AbortSignal): Promise<DiskStatsWindow[]> {
+	// `purpose: 'timeline'` marks the per-minute recorder's call, which the probe logs at Debug.
+	async diskStats(
+		wokenAtUnix: number,
+		windowSeconds: number,
+		signal?: AbortSignal,
+		purpose?: 'timeline',
+	): Promise<DiskStatsWindow[]> {
 		const params = new URLSearchParams();
 		params.set('woken_at', String(wokenAtUnix));
 		params.set('window_seconds', String(windowSeconds));
+		if (purpose) params.set('purpose', purpose);
 		return this.getList<DiskStatsWindow>('/diskstats/query', params, signal);
 	}
 

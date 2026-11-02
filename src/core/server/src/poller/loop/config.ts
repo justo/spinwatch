@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { getConfig } from '../../db';
+import { clampPlatterRetentionDays, PLATTER_RETENTION_DEFAULT_DAYS } from '../../db/queries/platterIo';
 
 const DEFAULTS = {
 	pollIntervalSeconds: 30,
@@ -12,6 +13,7 @@ const DEFAULTS = {
 	// a boot or a disk.update, and only on firmware that mirrors `hdparm -S`
 	// (#226) — so this is a staleness bound, not a sampling rate (#238).
 	epcRecheckHours: 6,
+	platterIoRetentionDays: PLATTER_RETENTION_DEFAULT_DAYS,
 } as const;
 
 export type Config = {
@@ -22,6 +24,7 @@ export type Config = {
 	retentionDays: number;
 	fatraceEnabled: boolean;
 	epcRecheckHours: number;
+	platterIoRetentionDays: number;
 };
 
 export function readConfig(db: Database): Config {
@@ -37,6 +40,9 @@ export function readConfig(db: Database): Config {
 		retentionDays: parseIntOr(raw.retention_days, DEFAULTS.retentionDays),
 		fatraceEnabled: raw.fatrace_enabled !== 'false',
 		epcRecheckHours: parseIntOr(raw.epc_recheck_hours, DEFAULTS.epcRecheckHours),
+		platterIoRetentionDays: clampPlatterRetentionDays(
+			parseIntOr(raw.platter_io_retention_days, DEFAULTS.platterIoRetentionDays),
+		),
 	};
 }
 

@@ -10,6 +10,7 @@
 import { existsSync, rmSync } from 'node:fs';
 import { openDb, registerDisk, insertState, insertWake, raiseAlert, flushIoSessions } from '../src/db/index';
 import { insertWakeSmbSample } from '../src/db/queries/smbSessions';
+import { PLATTER_BUCKET_SECONDS, insertPlatterIo, type PlatterIoBucket } from '../src/db/queries/platterIo';
 import type { IoSession } from '../src/db/index';
 import type { IdentityFields } from '../src/db/identities';
 import { upsertConfig } from '../src/db/queries/config';
@@ -416,6 +417,78 @@ for (const [i, c] of cycles.entries()) {
 // tank-4 (#286) parks before it leaves: the demo's probe is unreachable, so absence
 // is never judged here, and an ACTIVE tail would hold the pool awake to now.
 db.prepare('UPDATE disks SET last_seen_at = ? WHERE serial = ?').run(hoursAgo(8), 'tank-4');
+
+// Platter I/O (#402), derived from each drive's power history. Cases: spare-1 idle
+// while spinning, backup-1 busy unattributed, a probe-restart gap, tank-4 pulled.
+{
+	const B = PLATTER_BUCKET_SECONDS;
+	const gapFrom = minuteOf(hoursAgo(15.5));
+	const gapTo = minuteOf(hoursAgo(14.9));
+	const noise = (seed: number) => {
+		const x = Math.sin(seed * 12.9898) * 43758.5453;
+		return x - Math.floor(x);
+	};
+	const tankWakes = (
+		db.prepare("SELECT woken_at FROM wake_events WHERE pool = 'tank'").all() as { woken_at: number }[]
+	).map(w => w.woken_at);
+	const members = db.prepare('SELECT disk_id, device FROM pool_memberships WHERE left_at IS NULL').all() as {
+		disk_id: number;
+		device: string;
+	}[];
+	const tiersOf = (diskId: number) =>
+		db.prepare('SELECT tier, recorded_at FROM disk_states WHERE disk_id = ? ORDER BY recorded_at').all(diskId) as {
+			tier: string;
+			recorded_at: number;
+		}[];
+	const tierAt = (tiers: { tier: string; recorded_at: number }[], t: number) =>
+		tiers.findLast(s => s.recorded_at <= t)?.tier ?? 'unknown';
+	const tank1 = tiersOf(members.find(m => m.device === '/dev/sda')!.disk_id);
+
+	const rows: PlatterIoBucket[] = [];
+	for (const { disk_id, device } of members) {
+		const tiers = tiersOf(disk_id);
+		for (let t = minuteOf(now - 24 * H); t < minuteOf(now) - B; t += B) {
+			if (t >= gapFrom && t < gapTo) continue;
+			if (device === '/dev/sdf' && t > hoursAgo(8)) continue;
+			const n = noise(disk_id * 100_003 + t / B);
+			let reads = 0;
+			let writes = 0;
+			// tank-2's unreadable stretch: the platter still answers, so it follows its peers.
+			const tier = tierAt(tiers, t) === 'unreadable' ? tierAt(tank1, t) : tierAt(tiers, t);
+			const awake = tier !== 'sleep' && tier !== 'low_power';
+			if (device === '/dev/sdg') {
+				reads = Math.round(n * 40);
+				writes = n > 0.6 ? Math.round(n * 30) : 0;
+			} else if (awake && device === '/dev/sde') {
+				// Spinning with nothing to do: the drive ignoring its timer.
+			} else if (awake && device === '/dev/sdd') {
+				if (t >= BACKUP_FIRED && t < BACKUP_FIRED + 40 * 60) writes = 800 + Math.round(n * 400);
+				else if (t >= hoursAgo(3) && t < hoursAgo(2)) reads = 2 + Math.round(n * 6);
+			} else if (awake) {
+				const sinceWake = Math.min(...tankWakes.map(w => (t >= w ? t - w : Infinity)));
+				if (t >= SCRUB_FIRED + 40) reads = 1500 + Math.round(n * 500);
+				else if (sinceWake < 12 * 60) {
+					reads = 60 + Math.round(n * 200);
+					writes = Math.round(n * 80);
+				} else if (n > 0.8) writes = 1 + Math.round(n * 4);
+			}
+			const reset = device === '/dev/sda' && t === gapTo;
+			rows.push({
+				bucket_start: t,
+				disk_id,
+				reset,
+				reads,
+				writes,
+				sectors_read: reads * 256,
+				sectors_written: writes * 64,
+				io_ticks: Math.min(60_000, (reads + writes) * 8),
+				sampled_from: t - 2,
+				sampled_to: t + B - 2,
+			});
+		}
+	}
+	insertPlatterIo(db, rows);
+}
 
 // ── Knowledge-base digest (#78) ──────────────────────────────────────────────
 // A completed re-match run with a few transitions, so the post-upgrade digest

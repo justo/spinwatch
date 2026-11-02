@@ -20,6 +20,7 @@ type Draft = {
 	continuous_sample_interval_seconds: number;
 	session_gap_seconds: number;
 	continuous_retention_days: number;
+	platter_io_retention_days: number;
 };
 
 function parseDraft(cfg: Record<string, string>): Draft {
@@ -34,6 +35,7 @@ function parseDraft(cfg: Record<string, string>): Draft {
 		continuous_sample_interval_seconds: parseInt(cfg.continuous_sample_interval_seconds ?? '10'),
 		session_gap_seconds: parseInt(cfg.session_gap_seconds ?? '120'),
 		continuous_retention_days: parseInt(cfg.continuous_retention_days ?? '7'),
+		platter_io_retention_days: parseInt(cfg.platter_io_retention_days ?? '30'),
 	};
 }
 
@@ -70,6 +72,7 @@ export default function Settings() {
 				continuous_sample_interval_seconds: String(draft.continuous_sample_interval_seconds),
 				session_gap_seconds: String(draft.session_gap_seconds),
 				continuous_retention_days: String(draft.continuous_retention_days),
+				platter_io_retention_days: String(draft.platter_io_retention_days),
 			});
 			setSaved(draft);
 			setStatus('saved');
@@ -307,6 +310,30 @@ export default function Settings() {
 							onChange={e => {
 								const n = parseInt(e.target.value);
 								set('retention_days', Number.isNaN(n) ? 0 : n);
+							}}
+						/>
+						<span className="sw-unit">days</span>
+					</div>
+				</div>
+
+				<div className="sw-set-row">
+					<div>
+						<div className="sw-set-label">Platter I/O Retention</div>
+						<div className="sw-set-help">
+							How long to keep each drive's per-minute disk I/O — dense, a row per drive per minute
+						</div>
+					</div>
+					<div className="sw-set-control">
+						<input
+							type="number"
+							min={1}
+							max={365}
+							step={1}
+							className="sw-input"
+							value={draft.platter_io_retention_days}
+							onChange={e => {
+								const n = parseInt(e.target.value);
+								set('platter_io_retention_days', Number.isNaN(n) || n < 1 ? 1 : n);
 							}}
 						/>
 						<span className="sw-unit">days</span>
