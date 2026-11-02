@@ -10,7 +10,7 @@ const RAW_MAP: Record<string, TimelinePowerState> = {
 	IDLE_A: 'idle',
 	IDLE_B: 'idle',
 	// IDLE_C is reduced-RPM idle: the platters are still turning, which is why
-	// the probe lists it in `spinningStates` (epc.go) and hdddb tiers it
+	// the probe marks 0x83 spinning (drives/powermode.go) and hdddb tiers it
 	// low_power rather than sleep. It sat in `standby` — an asleep:true state —
 	// so it inflated asleep% and fired a wake on IDLE_C → spinning, where
 	// nothing ever spun up.

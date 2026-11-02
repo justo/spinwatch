@@ -96,19 +96,19 @@ All discovered drives with current power state and identity.
 An ATA drive is sent **one command per request**: CHECK POWER MODE, as an SG_IO
 ATA PASS-THROUGH(16) with CK_COND (#407). The `smartctl --info` the probe used to
 run per tick sends IDENTIFY DEVICE, which restarts some drives' idle timers so they
-never reach standby. Identity (`model`, `serial`) comes from a cache, read with
-`smartctl --info` at first sight, when `disk.query` reports a different serial for
-the device (a swap under the same `sdX`), and otherwise at most daily while the
-drive reads `ACTIVE or IDLE`. A drive first seen asleep has no identity until it is
-seen spinning.
+never reach standby. Identity (`model`, `serial`) comes from a cache. `smartctl --info` runs in the
+background, and only on a request where the drive reads `ACTIVE or IDLE`: the first
+one, the first after `disk.query` reports a different serial for the device (a
+swap under the same `sdX`), and at most daily after that. A drive not yet seen at
+0xff has no identity, and a read's result appears on the next request.
 
 `state` is the CHECK POWER MODE count byte decoded by the ACS table with smartctl
 7.5's names, so stored states match what smartctl reported: `ACTIVE or IDLE`
 (0xff, which core stores as `ACTIVE`), `IDLE` (0x80), `IDLE_A`/`IDLE_B`/`IDLE_C`
 (0x81–0x83), `STANDBY` (0x00), `STANDBY_Y` (0x01), `ACTIVE_NV_DOWN`/`ACTIVE_NV_UP`
 (0x40/0x41). Any other byte is `UNKNOWN 0x<hex>`, which names no power level.
-`UNREADABLE` means present but undetermined: the command failed, timed out or
-returned no registers. `UNSUPPORTED` is described below. `ata_status` holds the
+`UNREADABLE` means present but undetermined: the command failed, returned no
+registers, or did not answer within 3s. `UNSUPPORTED` is described below. `ata_status` holds the
 reply's raw registers, uninterpreted, and is absent when there was no reply.
 
 `transport` is `ata`, `scsi`, `nvme` or `unknown`, read from sysfs without sending
