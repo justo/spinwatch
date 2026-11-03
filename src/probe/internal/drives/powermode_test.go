@@ -15,10 +15,10 @@ import (
 func TestDecodePowerMode_ACSTableWithSmartctlNames(t *testing.T) {
 	for count, want := range map[byte]powerMode{
 		0xff: {"ACTIVE or IDLE", true},
-		0x80: {"IDLE", true},
-		0x81: {"IDLE_A", true},
-		0x82: {"IDLE_B", true},
-		0x83: {"IDLE_C", true},
+		0x80: {"IDLE", false},
+		0x81: {"IDLE_A", false},
+		0x82: {"IDLE_B", false},
+		0x83: {"IDLE_C", false},
 		0x00: {"STANDBY", false},
 		0x01: {"STANDBY_Y", false},
 		0x40: {"ACTIVE_NV_DOWN", false},
@@ -30,13 +30,12 @@ func TestDecodePowerMode_ACSTableWithSmartctlNames(t *testing.T) {
 	}
 }
 
-// Spinning gates EPC's openSeaChest read, so it must hold for exactly the bytes
-// whose platters turn and for nothing a drive might invent.
-func TestDecodePowerMode_SpinningExactlyForTurningPlatters(t *testing.T) {
+// Awake lets identity and EPC reads through, so it must hold for 0xff and for
+// nothing else a drive might send, EPC idle included (#416).
+func TestDecodePowerMode_AwakeOnlyAt0xff(t *testing.T) {
 	for b := 0; b < 256; b++ {
-		want := b == 0xff || (b >= 0x80 && b <= 0x83)
-		if got := decodePowerMode(byte(b)).spinning; got != want {
-			t.Errorf("spinning(0x%02x) = %v, want %v", b, got, want)
+		if got := decodePowerMode(byte(b)).awake; got != (b == 0xff) {
+			t.Errorf("awake(0x%02x) = %v, want %v", b, got, b == 0xff)
 		}
 	}
 }
@@ -162,8 +161,8 @@ func TestParseStatusReturn_Refusals(t *testing.T) {
 			if !errors.Is(err, tc.want) {
 				t.Errorf("err = %v, want %v", err, tc.want)
 			}
-			if got := decodeReading(tc.res); got.State != Unreadable || got.Registers != nil || got.Spinning {
-				t.Errorf("reading = %+v, want UNREADABLE, not spinning, no registers", got)
+			if got := decodeReading(tc.res); got.State != Unreadable || got.Registers != nil || got.Awake {
+				t.Errorf("reading = %+v, want UNREADABLE, not awake, no registers", got)
 			}
 		})
 	}
@@ -209,7 +208,7 @@ func TestPowerModeReader_ReadsAndDecodes(t *testing.T) {
 		return goodReply(device)
 	}, time.Second)
 	got, err := reader.Read("/dev/sda")
-	if err != nil || got.State != ActiveOrIdle || !got.Spinning || got.Registers == nil {
+	if err != nil || got.State != ActiveOrIdle || !got.Awake || got.Registers == nil {
 		t.Fatalf("Read = %+v, %v", got, err)
 	}
 	if len(devices) != 1 || devices[0] != "/dev/sda" {

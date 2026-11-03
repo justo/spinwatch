@@ -400,6 +400,30 @@ having its timer reset when nothing is resetting it. Afterwards, put back the
 timer TrueNAS sets (`hdparm -S 241` for 30 min). Re-saving the same value in the UI
 does not reapply it (#226).
 
+## 17. EPC reads spaced at 2× standby never hold a drive awake — #422
+
+| | |
+|---|---|
+| Source | **The array**: an **EPC-capable** drive. One that answers "EPC Settings not supported" cannot test this, and #407's HGSTs may be such drives |
+| Wakes drives | **Yes, on purpose**: the test waits for the drive to sleep, and the next read wakes it. Run it on a drive that is already awake |
+| Run as | root, with SpinWatch **running** |
+
+```sh
+# 1. In TrueNAS, set HDD Standby on the drive (S minutes, e.g. 30).
+# 2. In SpinWatch's settings, set epc_recheck_hours to 1 (its minimum).
+# 3. Raise the probe's log level to debug (POST /loglevel?level=debug) so each
+#    EPC read is logged ("EPC read starting", with the device).
+# 4. Stop anything else that polls the drive (netdata, smartd), then log its state.
+while sleep 30; do echo "$(date +%s) $(sg_raw -R /dev/sdX 85 06 20 00 00 00 00 00 00 00 00 00 00 00 e5 00 2>&1 | grep -o 'count=0x[0-9a-f]*')"; done
+```
+
+Send the loop's log, plus the probe's log lines for that drive, over at least
+two read gaps (2 × S, never under 1h). Settles `UNVALIDATED(#422)` on `readGap`
+and `epcRetryFloor` (`src/probe/internal/drives/epccache.go`): the first
+`count=0x0` should come within S plus one 30 s poll of the last openSeaChest run
+before it. A drive that stays at 0xff across a whole gap, with no other I/O, is
+being held awake by the reads, and the factor has to grow.
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

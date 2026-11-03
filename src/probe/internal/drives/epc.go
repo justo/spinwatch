@@ -39,7 +39,7 @@ var errEPCUnparsed = errors.New("openSeaChest output matched no known EPC settin
 
 // ReadEPCTimers reads device's real EPC timers via openSeaChest. On-demand
 // only, off the request path: EPCCache calls this in the background and only
-// for a drive already observed spinning (PowerReading.Spinning), so the read is never
+// for a drive that read 0xff this tick (PowerReading.Awake), so the read is never
 // the reason a standby drive wakes and never delays GET /drives.
 func ReadEPCTimers(device string) (EPCTimers, error) {
 	sg, err := sgDeviceFor(device)
@@ -48,6 +48,11 @@ func ReadEPCTimers(device string) (EPCTimers, error) {
 	}
 	out, err := hostcmd.OpenSeaChestEPC(sg)
 	if err != nil {
+		// A drive without EPC makes openSeaChest exit 4 (testdata/epc/unsupported.txt):
+		// that is the drive's answer, not a failed read.
+		if epcUnsupported.Match(out) {
+			return EPCTimers{Supported: false}, nil
+		}
 		return EPCTimers{}, err
 	}
 	timers, ok := parseEPCSettings(out)

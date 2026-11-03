@@ -564,6 +564,34 @@ describe('buildSleepInspection — power configuration (#20)', () => {
 		expect(value(powerConfig(db), 'EPC timers')).toBe('not exposed');
 	});
 
+	test('a drive the probe gave up reading says so, with its last timers while it has them', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank');
+		const gaveUp = 'EPC read gave up after repeated failures; restart the probe to retry';
+		registerDisk(db, {
+			device: '/dev/sda',
+			pool: 'tank',
+			serial: '/dev/sda',
+			epc: JSON.stringify({ status: 'retired' }),
+		});
+		expect(value(powerConfig(db), 'EPC read')).toBe(gaveUp);
+		expect(value(powerConfig(db), 'EPC timers')).toBeUndefined();
+
+		registerDisk(db, {
+			device: '/dev/sda',
+			pool: 'tank',
+			serial: '/dev/sda',
+			epc: JSON.stringify({
+				status: 'retired',
+				read_at: 1_700_000_000,
+				supported: true,
+				standby_z: { enabled: true, ms: 1_800_000 },
+			}),
+		});
+		expect(value(powerConfig(db), 'EPC read')).toBe(gaveUp);
+		expect(value(powerConfig(db), 'Standby Z')).toBe('30 min');
+	});
+
 	test('a poll without EPC keeps the last reading', () => {
 		const db = setup();
 		const id = member(db, '/dev/sda', 'tank');

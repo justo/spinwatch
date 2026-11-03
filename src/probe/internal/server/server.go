@@ -68,6 +68,8 @@ type Config struct {
 	// EPCTimers defaults to drives.ReadEPCTimers when nil, matching Rotational.
 	// It is called from EPCCache's background goroutine, never from a handler.
 	EPCTimers drives.EPCTimersFn
+	// EPCCache is built with production defaults when nil; tests pass one on their own clock.
+	EPCCache *drives.EPCCache
 
 	Pools        func() map[string]string
 	HDDStandby   func() map[string]string
@@ -152,6 +154,10 @@ func New(cfg Config) *Server {
 	if epcTimers == nil {
 		epcTimers = drives.ReadEPCTimers
 	}
+	epcCache := cfg.EPCCache
+	if epcCache == nil {
+		epcCache = drives.NewEPCCache(drives.EPCCacheConfig{Log: cfg.Log})
+	}
 	transport := cfg.Transport
 	if transport == nil {
 		transport = drives.Classify
@@ -175,7 +181,7 @@ func New(cfg Config) *Server {
 		ata:           cfg.ATA,
 		standbyFn:     cfg.Standby,
 		epcTimersFn:   epcTimers,
-		epcCache:      drives.NewEPCCache(cfg.Log),
+		epcCache:      epcCache,
 		poolsFn:       cfg.Pools,
 		hddStandbyFn:  cfg.HDDStandby,
 		advPowerFn:    cfg.AdvPowerMgmt,
