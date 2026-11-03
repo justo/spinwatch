@@ -266,6 +266,9 @@ export type ProbeInfo = {
 	pool_access?: PoolAccess[];
 	// The per-tick power command; absent on a probe predating #414's light poll.
 	power_poll?: string;
+	// The probe's running log level and the one LOG_LEVEL gave it (#400).
+	log_level: string;
+	log_level_boot: string;
 };
 
 // Event-buffer counters from GET /metrics (#88). Nothing in the poll loop reads
@@ -557,6 +560,10 @@ export class ProbeClient {
 		params.set('woken_at', String(wokenAtUnix));
 		params.set('window_seconds', String(windowSeconds));
 		return this.getList<JournalEntry>('/journal/query', params, signal);
+	}
+
+	async setLogLevel(level: string, signal?: AbortSignal): Promise<void> {
+		await this.post('/loglevel', new URLSearchParams({ level }), signal);
 	}
 
 	async sleep(device: string, signal?: AbortSignal): Promise<void> {

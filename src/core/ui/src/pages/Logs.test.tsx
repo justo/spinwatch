@@ -5,7 +5,7 @@ import Logs from './Logs';
 // Mock the API so we can assert exactly what the page asks the server for.
 const { getLogs } = vi.hoisted(() => ({ getLogs: vi.fn() }));
 vi.mock('../api', () => ({
-	api: { getLogs, logsDownloadUrl: '/api/probe/logs/download' },
+	api: { getLogs, logsDownloadUrl: (s?: string) => `/api/logs/download${s ? `?source=${s}` : ''}` },
 }));
 
 beforeEach(() => {
@@ -47,5 +47,37 @@ describe('Logs fetch wiring', () => {
 			target: { value: '/dev/sdb' },
 		});
 		await waitFor(() => expect(getLogs).toHaveBeenCalledWith({ limit: 2000, level: 'ERROR', search: '/dev/sdb' }));
+	});
+
+	test('a source chip narrows the server query and the download to that service', async () => {
+		render(<Logs />);
+		await waitFor(() => expect(getLogs).toHaveBeenCalled());
+
+		fireEvent.click(screen.getByRole('button', { name: 'CORE' }));
+		await waitFor(() => expect(getLogs).toHaveBeenCalledWith({ limit: 2000, source: 'core' }));
+		expect(screen.getByText(/download/).closest('a')).toHaveAttribute('href', '/api/logs/download?source=core');
+
+		fireEvent.click(screen.getByRole('button', { name: 'BOTH' }));
+		await waitFor(() => expect(getLogs).toHaveBeenLastCalledWith({ limit: 2000 }));
+		expect(screen.getByText(/download/).closest('a')).toHaveAttribute('href', '/api/logs/download');
+	});
+});
+
+describe('Logs rendering', () => {
+	test('tags each line with the service that wrote it, oldest at the top', async () => {
+		getLogs.mockResolvedValue({
+			entries: [
+				{ time: 2_000, level: 'WARN', msg: 'probe /pools failed', source: 'core' },
+				{ time: 1_000, level: 'INFO', msg: 'probe listening', source: 'probe' },
+			],
+			has_more: false,
+			next_cursor: null,
+		});
+		const { container } = render(<Logs />);
+		await screen.findByText('probe /pools failed');
+
+		const rows = [...container.querySelectorAll('.prb-log-entry')];
+		expect(rows.map(r => r.querySelector('.prb-log-src')?.textContent)).toEqual(['probe', 'core']);
+		expect(rows[1]!.querySelector('.prb-log-src')).toHaveClass('prb-log-src--core');
 	});
 });

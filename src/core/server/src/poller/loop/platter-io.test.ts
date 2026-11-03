@@ -4,7 +4,7 @@ import { PLATTER_BUCKET_SECONDS as B } from '../../db/queries/platterIo';
 import type { DiskStatsWindow, ProbeClient } from '../probe-client';
 import { createPlatterRecorder, PLATTER_BACKFILL_BUCKETS } from './platter-io';
 
-const silent = { info() {}, warn() {}, error() {} };
+const silent = { debug() {}, info() {}, warn() {}, error() {} };
 
 // A minute boundary, so bucket arithmetic below reads plainly.
 const T0 = 1_789_700_400;

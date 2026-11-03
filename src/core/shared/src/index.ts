@@ -9,3 +9,4 @@ export * from './inspection';
 export * from './smb';
 export * from './poolMonitoring';
 export * from './platterIo';
+export * from './logging';

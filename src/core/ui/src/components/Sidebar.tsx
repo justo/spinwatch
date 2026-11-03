@@ -43,9 +43,8 @@ const MAIN_NAV: NavEntry[] = [
 	{ to: '/events', label: 'Events', icon: 'events' },
 	{ to: '/settings', label: 'Settings', icon: 'settings' },
 	{ to: '/system', label: 'System', icon: 'system' },
+	{ to: '/logs', label: 'Logs', icon: 'logs' },
 ];
-
-const PROBE_NAV: NavEntry[] = [{ to: '/probe/logs', label: 'Logs', icon: 'logs' }];
 
 // Shown only once a capture exists on disk (tools/replace-capture/capture.sh).
 // A permanent entry for a one-off hardware operation would be dead weight in
@@ -165,14 +164,15 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 					<NavItem key={item.to} {...item} onNavigate={onNavigate} />
 				))}
 
-				<div className="sw-probe-label">
-					<span className={'sw-live-dot' + (online ? '' : ' is-offline')} />
-					Probe
-				</div>
-				{PROBE_NAV.map(item => (
-					<NavItem key={item.to} {...item} onNavigate={onNavigate} />
-				))}
-				{capture?.configured && <NavItem {...CAPTURE_NAV} onNavigate={onNavigate} />}
+				{capture?.configured && (
+					<>
+						<div className="sw-probe-label">
+							<span className={'sw-live-dot' + (online ? '' : ' is-offline')} />
+							Probe
+						</div>
+						<NavItem {...CAPTURE_NAV} onNavigate={onNavigate} />
+					</>
+				)}
 
 				<div className="sw-probe-label">Dev</div>
 				{DEBUG_NAV.map(item => (
@@ -200,7 +200,7 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 						spinwatch {sysInfo.app_version} ({sysInfo.app_commit})
 					</div>
 				)}
-				<NavLink to="/probe/logs" className="sw-probe-link" onClick={onNavigate}>
+				<NavLink to="/logs" className="sw-probe-link" onClick={onNavigate}>
 					<span className={'sw-live-dot' + (online ? '' : ' is-offline')} />
 					probe
 				</NavLink>

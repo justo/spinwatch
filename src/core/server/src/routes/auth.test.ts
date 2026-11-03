@@ -6,6 +6,7 @@ import { openMemoryDb } from '../db';
 import { getAdminAccount } from '../db/queries/adminAccount';
 import { authRoutes } from './auth';
 import { setupRoutes } from './setup';
+import { log } from '../log';
 
 const quiet = { log: () => {}, warn: () => {} };
 
@@ -180,6 +181,22 @@ describe('auth enabled', () => {
 		const limited = await bad();
 		expect(limited.status).toBe(429);
 		expect(limited.headers.get('retry-after')).toBeTruthy();
+	});
+
+	test('a lockout warns once per window and never logs the username field', async () => {
+		const app = await makeApp(CREDS);
+		const lines: Array<Record<string, unknown>> = [];
+		log.setSinks([{ write: line => void lines.push(JSON.parse(line) as Record<string, unknown>) }]);
+		try {
+			const pasted = 'my-password-pasted-here';
+			for (let i = 0; i < 20; i++) await app.fetch(jsonPost('/api/auth/login', { username: pasted, password: 'nope' }));
+			expect(lines.filter(l => l.level === 'WARN').map(l => l.msg)).toEqual([
+				'login locked out after repeated failures',
+			]);
+			expect(JSON.stringify(lines)).not.toContain(pasted);
+		} finally {
+			log.setSinks([]);
+		}
 	});
 
 	test('logout clears the cookie', async () => {

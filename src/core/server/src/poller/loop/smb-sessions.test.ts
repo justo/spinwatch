@@ -7,7 +7,7 @@ import type { ProbeClient, SmbSession } from '../probe-client';
 import { startPoller } from '.';
 import { attachSmbSample, sampleSmbSessions } from './smb-sessions';
 
-const silent = { info() {}, warn() {}, error() {} };
+const silent = { debug() {}, info() {}, warn() {}, error() {} };
 
 // What the probe serves for testdata/smbstatus/j-two-sessions-25.10.json.
 const captured: SmbSession[] = [
