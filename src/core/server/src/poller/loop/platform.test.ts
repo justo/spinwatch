@@ -4,7 +4,7 @@ import { savePlatformCredential, deletePlatformCredential } from '../../db/queri
 import { PlatformCredentialSync } from './platform';
 import type { ProbeClient, ProbeInfo, ProbePlatformCredential, ProbePlatformSummary } from '../probe-client';
 
-const silent = { info() {}, warn() {}, error() {} };
+const silent = { debug() {}, info() {}, warn() {}, error() {} };
 
 const VALID = { host: 'host.docker.internal', username: 'spinwatch', apiKey: '1-abcdef' };
 
@@ -28,7 +28,7 @@ function recordingProbe(): Recorder {
 }
 
 function info(platform?: Partial<ProbePlatformSummary> | null): ProbeInfo {
-	const base: ProbeInfo = { watch_paths: [], monitored_devices: [] };
+	const base: ProbeInfo = { watch_paths: [], monitored_devices: [], log_level: 'info', log_level_boot: 'info' };
 	if (platform === null) return base;
 	return {
 		...base,

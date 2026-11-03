@@ -4,7 +4,8 @@
 import type { Database } from 'bun:sqlite';
 import { insertWakeSmbSample, type SmbSample } from '../../db/queries/smbSessions';
 import type { ProbeClient } from '../probe-client';
-import { errString, unixSeconds, type Logger } from './util';
+import { errString, type Logger } from '../../log';
+import { unixSeconds } from './util';
 
 // Never rejects, so a caller can start it before the wake is stored and attach
 // the result afterwards without the sample ever gating the insert.

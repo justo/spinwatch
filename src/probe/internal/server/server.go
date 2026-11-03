@@ -133,6 +133,7 @@ type Server struct {
 	apiKey        string
 	debugPort     string
 	logLevel      *slog.LevelVar
+	logLevelBoot  slog.Level
 	log           *slog.Logger
 
 	// nil when preflight never ran: "not evaluated, serve normally", which is not
@@ -154,6 +155,12 @@ func New(cfg Config) *Server {
 	transport := cfg.Transport
 	if transport == nil {
 		transport = drives.Classify
+	}
+	// Taken before anything can call POST /loglevel: what LOG_LEVEL gave the
+	// process, which core restores when a stored level is cleared (#400).
+	var logLevelBoot slog.Level
+	if cfg.LogLevel != nil {
+		logLevelBoot = cfg.LogLevel.Level()
 	}
 	return &Server{
 		buf:           cfg.Buffer,
@@ -181,6 +188,7 @@ func New(cfg Config) *Server {
 		apiKey:        cfg.APIKey,
 		debugPort:     cfg.DebugPort,
 		logLevel:      cfg.LogLevel,
+		logLevelBoot:  logLevelBoot,
 		log:           cfg.Log,
 	}
 }

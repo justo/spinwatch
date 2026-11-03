@@ -3,6 +3,7 @@ import type { EventStream } from '../../stream';
 import { getConfig, raiseAlert, clearAlert } from '../../db';
 import { getAlert, getAlertByKey, activeAlertsForRule } from '../../db/queries/alerts';
 import { rules as defaultRules } from './rules';
+import { errString } from '../../log';
 import type { AlertRule, AlertContext } from './types';
 
 type Logger = { warn: (msg: string, fields?: Record<string, unknown>) => void };
@@ -47,7 +48,7 @@ export function runAlertRules(db: Database, opts: RunAlertsOptions = {}): { rais
 			// A broken rule must not take down the pass (or the poll loop).
 			opts.log?.warn('alert rule evaluation failed', {
 				rule: rule.id,
-				err: e instanceof Error ? e.message : String(e),
+				err: errString(e),
 			});
 			continue;
 		}

@@ -8,6 +8,7 @@ import { ApiKeysCard } from '../components/ApiKeysCard';
 import { PlatformCard } from '../components/PlatformCard';
 import { DatabaseCard } from '../components/DatabaseCard';
 import { PoolsCard } from '../components/PoolsCard';
+import { LogLevelCard } from '../components/LogLevelCard';
 
 type Draft = {
 	poll_interval_seconds: number;
@@ -354,6 +355,7 @@ export default function Settings() {
 
 			<PoolsCard />
 			<PlatformCard />
+			<LogLevelCard />
 			<ApiKeysCard />
 			<DatabaseCard />
 		</div>

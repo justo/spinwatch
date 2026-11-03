@@ -13,7 +13,7 @@ const SCREENS: Record<string, ScreenMeta> = {
 	'/inspection': { title: 'Sleep inspection', subtitle: 'What could keep a pool awake' },
 	'/settings': { title: 'Settings', subtitle: 'Power & polling' },
 	'/system': { title: 'System', subtitle: 'Host, poll loop & probe compatibility' },
-	'/probe/logs': { title: 'Probe · Logs', subtitle: 'Live probe log' },
+	'/logs': { title: 'Logs', subtitle: 'Core and probe, live' },
 	'/events': { title: 'Events', subtitle: 'Wake events' },
 	'/debug': { title: 'Debug', subtitle: 'Raw inspector' },
 };

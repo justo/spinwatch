@@ -251,13 +251,14 @@ Because it is the one route reachable without credentials (over TCP when `DEBUG_
 Authenticated. The bootstrap/capability handshake — what the core service needs to start attributing.
 
 ```json
-{ "watch_paths": ["/mnt/tank"], "mount_table": {"/mnt/tank": "tank"}, "monitored_devices": ["/dev/sda"], "placement": [{ "kind": "system_dataset", "pool": "tank", "dataset": "tank/.system", "path": "/var/db/system" }], "power_poll": "check_power_mode", "platform": { "state": "connected", "key_configured": true, "auth_mechanism": "plain", "capabilities": ["app.query", "disk.query"] }, "discovery": { "last_refresh": "2026-01-01T00:00:00Z", "stale": false, "pending": false }, "compat": { "ok": true, "warn": false } }
+{ "watch_paths": ["/mnt/tank"], "mount_table": {"/mnt/tank": "tank"}, "monitored_devices": ["/dev/sda"], "placement": [{ "kind": "system_dataset", "pool": "tank", "dataset": "tank/.system", "path": "/var/db/system" }], "power_poll": "check_power_mode", "log_level": "info", "log_level_boot": "info", "platform": { "state": "connected", "key_configured": true, "auth_mechanism": "plain", "capabilities": ["app.query", "disk.query"] }, "discovery": { "last_refresh": "2026-01-01T00:00:00Z", "stale": false, "pending": false }, "compat": { "ok": true, "warn": false } }
 ```
 
 `placement` lists data on a monitored pool that is written continuously by construction, and so guarantees the pool will not stay asleep: `docker_root` (the Docker daemon's data-root), `system_dataset` and `app_data`. All three come out of the mount table, identified by the **mountpoint** the host has them mounted at — `/mnt/.ix-apps/docker`, `/var/db/system` and `/mnt/.ix-apps`, the paths TrueNAS middleware pins the live datasets to — never by dataset name. A pool can carry an `ix-apps` or `.system` left behind by a migration, a replication target or an imported foreign pool; those sit at the inherited default path and are deliberately not reported, since they are not keeping the pool awake. The whole set is cached for ten minutes, since what it describes changes about as often as the NAS is reconfigured. Consumers must treat an unrecognised `kind` as a finding they have no specific copy for, not as an error, and a missing `path` as a finding with no mountpoint to show — `kind`, `pool` and `dataset` are the fields a consumer may rely on. The array is always present — an **absent** `placement` key means a probe that predates the collector and cannot report, which is not the same as an empty array meaning it looked and found nothing.
 
 `power_poll` names the one command each poll tick sends a drive: `check_power_mode` since #414. It is absent on a probe that still read power state with `smartctl --info`, whose IDENTIFY restarted some models' idle timers (#407), and core dates the first answer carrying it so the Sleep inspection can say which history predates the light poll (#409).
 
+`log_level` is the level the probe is logging at now (`debug`, `info`, `warn` or `error`), and `log_level_boot` the one its `LOG_LEVEL` gave it at startup. Core compares `log_level` with the level stored in Settings — or, with none stored, with `log_level_boot` — and re-sends `POST /loglevel` when they differ. That is how a probe restart that came back on its `LOG_LEVEL` gets corrected, and how clearing the setting returns the probe to its own default.
 `platform` is the TrueNAS middleware transport's verdict. `state` is `disabled` (no credential — the pre-setup state, not an error), `connecting`, `connected`, `unreachable` or `unauthenticated`; the last two are never collapsed, because one is a transient reconnect and the other sends the operator to setup. `capabilities` lists the methods this NAS was observed to support, and is what a caller branches on — never a release string. `auth_mechanism` is what the API-key login negotiated — `plain` across the current support window, since SCRAM arrives in 27. It is reported so the connection is diagnosable; the choice is a compatibility one, since `middlewared` sits on the same host as the probe. The connection URI and the last error stay on `/diagnostics`. The whole block is **absent** on a probe with no transport, which is not the same as one reporting `disabled`. The key is never here, or anywhere else a read can reach.
 
 `discovery` is the pool-membership source's state. `pending` is true while functional endpoints answer `503 discovery pending` — membership has never been read; core treats that as "up, not recording" and raises no drive or probe alerts. `stale` is true when the last refresh failed and the last good layout is still being served, with the reason in `error`. `last_refresh` is absent until the first success. The whole block is absent on probes predating live discovery.
@@ -369,6 +370,12 @@ Base path `/api/`. Exposed on host port (default 7070).
 | GET | `/api/platform` | TrueNAS credential shape + the probe's platform verdict. Never carries the API key (#242) |
 | PUT | `/api/platform/credential` | Store the TrueNAS API key and install it on the probe. Write-only; `delivered: false` means stored but not yet taken by the probe, which the poll loop retries |
 | DELETE | `/api/platform/credential` | Forget the stored credential, and clear it on the probe with an all-empty `PUT` |
+| GET | `/api/logs` | Core and probe log lines merged newest-first, each tagged `source`. `source` (`core`, `probe`, `all`), `level` and `search` filter over the whole rotated history; `cursor` takes the previous page's `next_cursor`. `before` (exclusive Unix ms) is still accepted |
+| GET | `/api/logs/download` | Raw log files. One `source` is its files verbatim; both are merged oldest-first with `"source"` added to each line |
+| GET | `/api/probe/logs` | `/api/logs?source=probe`, kept for older callers; `/api/probe/logs/download` likewise |
+| GET | `/api/log-levels` | Per service (`core`, `probe`): the level saved in Settings (`stored`, null when the container's `LOG_LEVEL` applies) the level it runs at now (`current`), the one its `LOG_LEVEL` gave it (`boot`), and `applied`: whether `current` is the stored level, or `boot` when none is stored. `current` and `boot` are null for a probe whose `/info` cannot be read |
+| PUT | `/api/log-levels/:service` | `{ "level": "debug" }`. Stores it and applies it: core at once, the probe by `POST /loglevel`. `delivered: false` means stored but not yet taken by the probe, which the poll loop retries |
+| DELETE | `/api/log-levels/:service` | Forget the stored level and return the service to its container's `LOG_LEVEL` (the probe's from its `/info` `log_level_boot`). Same `delivered` meaning as PUT |
 
 ---
 
@@ -387,4 +394,5 @@ Base path `/api/`. Exposed on host port (default 7070).
 | `DB_PATH` | `/data/spinwatch.db` | core |
 | `PORT` | `3000` | core |
 | `SPINWATCH_PORT` | `7070` | compose — host-facing port |
-| `LOG_LEVEL` | `info` | probe |
+| `LOG_LEVEL` | `info` | probe, core — boot default; a level saved in Settings overrides it (#400) |
+| `LOG_DIR` | — | probe, core — where `probe.log` and `core.log` are written; core reads both for the Logs page |
