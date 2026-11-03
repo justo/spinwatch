@@ -6,7 +6,8 @@ import { buildZfsAttributions } from '../attribution/causes/zfs';
 import { buildTxgAttributions } from '../attribution/causes/txg';
 import { buildJournalAttributions } from '../attribution/causes/journal';
 import { buildSnapshotAttributions } from '../attribution/causes/snapshot';
-import { errString, unixSeconds, type Logger } from './util';
+import { errString, type Logger } from '../../log';
+import { unixSeconds } from './util';
 
 // Each source is best-effort and independent: a probe endpoint that fails
 // contributes nothing rather than failing the wake, and records the failure so

@@ -13,6 +13,7 @@
 import type { Context, Next } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import type { AdminAccount } from '../db/queries/adminAccount';
+import { log } from '../log';
 
 export const SESSION_COOKIE = 'sw_session';
 const DEFAULT_SESSION_TTL_DAYS = 30;
@@ -63,7 +64,7 @@ export function resolveSessionTtlSeconds(raw: string | undefined): number {
 	const days = parseFloat((raw ?? '').trim());
 	if (!Number.isFinite(days) || days <= 0) {
 		if ((raw ?? '').trim())
-			console.warn(`⚠  ignoring invalid AUTH_SESSION_TTL_DAYS="${raw}" — using ${DEFAULT_SESSION_TTL_DAYS} days`);
+			log.warn('ignoring invalid AUTH_SESSION_TTL_DAYS', { value: raw, using_days: DEFAULT_SESSION_TTL_DAYS });
 		return DEFAULT_SESSION_TTL_DAYS * 24 * 60 * 60;
 	}
 	return Math.round(Math.min(days, MAX_SESSION_TTL_DAYS) * 24 * 60 * 60);
@@ -98,7 +99,7 @@ export async function initAuth(
 			secretRaw = loadPersistedSecret().trim();
 			secretSource = 'database';
 		} catch (err) {
-			console.warn(`⚠  could not load the persisted session secret: ${err}`);
+			log.warn('could not load the persisted session secret', { err });
 		}
 	}
 	if (!secretRaw) {
@@ -112,12 +113,14 @@ export async function initAuth(
 
 	const existing = account();
 	if (existing) {
-		console.log(
-			`auth enabled (user "${existing.username}"${apiToken ? ' + API token' : ''}); ` +
-				`sessions last ${Math.round(sessionTtlSeconds / 86400)}d, signing secret from ${secretSource}`,
-		);
+		log.info('auth enabled', {
+			user: existing.username,
+			api_token: apiToken !== null,
+			session_days: Math.round(sessionTtlSeconds / 86400),
+			secret_source: secretSource,
+		});
 	} else {
-		console.log('no admin account yet — every route but first-run setup is closed (#243)');
+		log.info('no admin account yet; every route but first-run setup is closed');
 	}
 
 	return { account, apiToken, secret, sessionTtlSeconds, cookieSecure };
@@ -235,7 +238,8 @@ export async function authenticate(c: Context, cfg: AuthConfig): Promise<string 
 // In-memory only — fine for a single-instance homelab service.
 export type LoginRateLimiter = {
 	check(key: string): { allowed: boolean; retryAfterSeconds: number };
-	recordFailure(key: string): void;
+	/** True on the failure that locks the key out, once per window. */
+	recordFailure(key: string): boolean;
 	reset(key: string): void;
 };
 
@@ -261,9 +265,13 @@ export function createLoginRateLimiter({
 		},
 		recordFailure(key) {
 			const now = Date.now();
-			const b = buckets.get(key);
-			if (!b || now >= b.resetAt) buckets.set(key, { count: 1, resetAt: now + windowMs });
-			else b.count++;
+			let b = buckets.get(key);
+			if (!b || now >= b.resetAt) {
+				b = { count: 0, resetAt: now + windowMs };
+				buckets.set(key, b);
+			}
+			b.count++;
+			return b.count === maxAttempts;
 		},
 		reset(key) {
 			buckets.delete(key);

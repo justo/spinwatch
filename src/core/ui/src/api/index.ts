@@ -1,4 +1,13 @@
-import type { PlatterIoResponse, PoolMonitoring, SleepInspection, WakeSmbClients } from '@spinwatch/shared';
+import type {
+	LogLevelName,
+	LogLevels,
+	LogLevelSaveResult,
+	LogService,
+	PlatterIoResponse,
+	PoolMonitoring,
+	SleepInspection,
+	WakeSmbClients,
+} from '@spinwatch/shared';
 export * from './types';
 
 import type {
@@ -241,16 +250,27 @@ export const api = {
 		}),
 	deletePlatformCredential: () =>
 		requestWithReason<PlatformClearResult>('/api/platform/credential', { method: 'DELETE' }),
-	getLogs: (params?: { limit?: number; before?: number; level?: string; search?: string }) => {
+	// Core and probe lines merged newest-first (#34); `source` narrows to one.
+	getLogs: (params?: { limit?: number; cursor?: string; level?: string; search?: string; source?: LogService }) => {
 		const q = new URLSearchParams();
 		if (params?.limit !== undefined) q.set('limit', String(params.limit));
-		if (params?.before !== undefined) q.set('before', String(params.before));
+		if (params?.cursor) q.set('cursor', params.cursor);
 		if (params?.level) q.set('level', params.level);
 		if (params?.search) q.set('search', params.search);
+		if (params?.source) q.set('source', params.source);
 		const qs = q.toString();
-		return request<LogsPage>(`/api/probe/logs${qs ? '?' + qs : ''}`);
+		return request<LogsPage>(`/api/logs${qs ? '?' + qs : ''}`);
 	},
-	logsDownloadUrl: '/api/probe/logs/download',
+	logsDownloadUrl: (source?: LogService) => `/api/logs/download${source ? `?source=${source}` : ''}`,
+	getLogLevels: () => request<LogLevels>('/api/log-levels'),
+	setLogLevel: (service: LogService, level: LogLevelName) =>
+		requestWithReason<LogLevelSaveResult>(`/api/log-levels/${service}`, {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ level }),
+		}),
+	clearLogLevel: (service: LogService) =>
+		requestWithReason<LogLevelSaveResult>(`/api/log-levels/${service}`, { method: 'DELETE' }),
 
 	// ── Replacement capture ──────────────────────────────────────────────────
 	getCapture: () => request<CaptureStatus>('/api/capture'),

@@ -2,7 +2,7 @@ import { describe, test, expect } from 'bun:test';
 import { classifyPlatter, fetchWakeDiskIo, kernelName, type WakeDiskIo } from './disk-io';
 import type { DiskStatsWindow, ProbeClient } from '../probe-client';
 
-const silent = { info() {}, warn() {}, error() {} };
+const silent = { debug() {}, info() {}, warn() {}, error() {} };
 
 function window(device: string, delta: Partial<DiskStatsWindow['delta']>): DiskStatsWindow {
 	return {

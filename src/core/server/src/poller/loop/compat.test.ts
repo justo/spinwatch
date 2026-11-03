@@ -3,7 +3,7 @@ import { openMemoryDb } from '../../db';
 import { CompatTracker } from './compat';
 import type { PlatformState, ProbeClient, ProbeInfo } from '../probe-client';
 
-const silent = { info() {}, warn() {}, error() {} };
+const silent = { debug() {}, info() {}, warn() {}, error() {} };
 
 describe('CompatTracker', () => {
 	test('a platform state change while degraded re-fetches the reworded report (#353)', async () => {
@@ -24,6 +24,8 @@ describe('CompatTracker', () => {
 			({
 				watch_paths: [],
 				monitored_devices: [],
+				log_level: 'info',
+				log_level_boot: 'info',
 				compat: { ok: false },
 				platform: { state, key_configured: true, capabilities: [] },
 			}) as ProbeInfo;

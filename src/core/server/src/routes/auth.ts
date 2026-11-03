@@ -10,6 +10,7 @@ import {
 	createLoginRateLimiter,
 	setupRequired,
 } from '../auth';
+import { log } from '../log';
 
 // Rate-limit key: the client's socket address. The web port is exposed
 // directly (no trusted reverse proxy), so we don't honour spoofable
@@ -56,7 +57,9 @@ export function authRoutes(cfg: AuthConfig) {
 		if (!username || !password) return c.json({ error: 'username and password required' }, 400);
 		const ok = await verifyCredentials(cfg, username, password);
 		if (!ok) {
-			loginLimiter.recordFailure(key);
+			// No username: a password pasted into that field would land in the log.
+			if (loginLimiter.recordFailure(key)) log.warn('login locked out after repeated failures', { client: key });
+			else log.info('login failed', { client: key });
 			return c.json({ error: 'invalid credentials' }, 401);
 		}
 		loginLimiter.reset(key);

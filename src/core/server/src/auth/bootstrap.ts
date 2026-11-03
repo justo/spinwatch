@@ -7,18 +7,19 @@ import {
 	insertAdminAccount,
 } from '../db/queries/adminAccount';
 import { deletePlatformCredential } from '../db/queries/platformCredential';
+import { log as coreLog } from '../log';
 
 export type BootstrapLogger = { log: (msg: string) => void; warn: (msg: string) => void };
 
 export type BootstrapResult = { reset: boolean; seeded: boolean };
 
-const consoleLogger: BootstrapLogger = { log: m => console.log(m), warn: m => console.warn(m) };
+const defaultLogger: BootstrapLogger = { log: m => coreLog.info(m), warn: m => coreLog.warn(m) };
 
 // Runs before the app is built, so initAuth sees the result (#243).
 export async function bootstrapAdminAccount(
 	db: Database,
 	env: NodeJS.ProcessEnv = process.env,
-	log: BootstrapLogger = consoleLogger,
+	log: BootstrapLogger = defaultLogger,
 ): Promise<BootstrapResult> {
 	const reset = applyAuthReset(db, env, log);
 	const seeded = await seedFromEnv(db, env, log);
@@ -34,7 +35,7 @@ function applyAuthReset(db: Database, env: NodeJS.ProcessEnv, log: BootstrapLogg
 	const hadAccount = deleteAdminAccount(db);
 	const hadKey = deletePlatformCredential(db);
 	log.warn(
-		`⚠  AUTH_RESET is set — deleted ${hadAccount ? 'the admin account' : 'no admin account'} and ` +
+		`AUTH_RESET is set — deleted ${hadAccount ? 'the admin account' : 'no admin account'} and ` +
 			`${hadKey ? 'the TrueNAS API key' : 'no TrueNAS API key'}. This instance is back at first-run setup. ` +
 			'Unset AUTH_RESET, or it fires again on every restart.',
 	);
@@ -57,7 +58,7 @@ async function seedFromEnv(db: Database, env: NodeJS.ProcessEnv, log: BootstrapL
 	} catch (e) {
 		// Never fatal: setup is still reachable, so a mistyped seed is not an outage.
 		const why = e instanceof AdminAccountError ? e.message : String(e);
-		log.warn(`⚠  could not seed the admin account from the environment: ${why}`);
+		log.warn(`could not seed the admin account from the environment: ${why}`);
 		return false;
 	}
 	log.log(`seeded the admin account "${username}" from the environment; first-run setup starts at the TrueNAS key`);

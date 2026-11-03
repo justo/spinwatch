@@ -88,6 +88,7 @@ describe('the consolidated baseline', () => {
 			'kb_backfill_runs',
 			'kb_program_content',
 			'kb_state',
+			'log_levels',
 			'maintenance_spans',
 			'middleware_jobs',
 			'platform_credential',

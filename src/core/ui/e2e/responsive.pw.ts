@@ -10,7 +10,7 @@ const WIDTHS = [
 	{ name: '768 (tablet)', width: 768, height: 900 },
 ];
 
-const ROUTES = ['/', '/drives', '/timeline', '/events', '/inspection', '/settings', '/system', '/probe/logs'];
+const ROUTES = ['/', '/drives', '/timeline', '/events', '/inspection', '/settings', '/system', '/logs'];
 
 const DISKS = [
 	{
@@ -133,6 +133,13 @@ for (const vp of WIDTHS) {
 		}
 	});
 }
+
+test('the old probe-only Logs URL lands on the merged Logs page', async ({ page }) => {
+	await stubData(page);
+	await page.goto('/probe/logs', { waitUntil: 'domcontentloaded' });
+	await expect(page).toHaveURL(/\/logs$/);
+	await expect(page.getByRole('group', { name: 'Source' })).toBeVisible();
+});
 
 test('dense tables stack into labelled cards on a phone', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 780 });

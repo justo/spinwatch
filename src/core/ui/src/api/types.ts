@@ -390,17 +390,7 @@ export type AlertsResponse = {
 	counts: { total: number; unacked: number };
 };
 
-export type ProbeLog = {
-	time: number;
-	level: string; // "DEBUG" | "INFO" | "WARN" | "ERROR"
-	msg: string;
-	attrs?: Record<string, unknown>;
-};
-
-export type LogsPage = {
-	entries: ProbeLog[];
-	has_more: boolean;
-};
+export type { LogLine, LogsPage, LogService, LogLevelName, LogLevels, LogLevelSaveResult } from '@spinwatch/shared';
 
 // Post-upgrade knowledge-base digest (#78). `empty` is the render gate: on the
 // overwhelming majority of loads nothing changed and the card stays hidden.

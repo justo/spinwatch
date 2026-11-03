@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import type { ProbeLog } from '../api';
+import type { LogLine } from '../api';
 import { StatPill } from '../components/ui/StatPill';
-import { LogViewer, type LevelChip } from '../components/LogViewer';
+import { LogViewer, sourceOf, type LevelChip, type SourceChip } from '../components/LogViewer';
 
 const POLL_MS = 10_000;
 const POLL_SECONDS = POLL_MS / 1000;
@@ -10,8 +10,9 @@ const WINDOW = 2000;
 const SEARCH_DEBOUNCE_MS = 250;
 
 export default function Logs() {
-	const [entries, setEntries] = useState<ProbeLog[]>([]);
+	const [entries, setEntries] = useState<LogLine[]>([]);
 	const [filter, setFilter] = useState<LevelChip>('ALL');
+	const [source, setSource] = useState<SourceChip>('BOTH');
 	const [search, setSearch] = useState('');
 	const [debouncedSearch, setDebouncedSearch] = useState('');
 	const [paused, setPaused] = useState(false);
@@ -25,21 +26,18 @@ export default function Logs() {
 		return () => clearTimeout(id);
 	}, [search]);
 
-	// Fetch logs (oldest → newest so the freshest line sits at the bottom).
-	//  • ALL + empty search = live tail: newest N lines, no filter.
-	//  • A level chip or search term drives a server-side query across the full
-	//    rotated history, so rare WARN/ERROR lines and old matches are reachable
-	//    instead of being filtered out of the loaded window. The server result is
-	//    authoritative — no client-side refinement on top, so search never reports
-	//    a false "no matches" for entries that exist deeper in history.
+	// Every filter is a server query over the whole rotated history, and its result
+	// is shown as-is: refining a loaded window client-side hid old matches (#96).
 	useEffect(() => {
 		let active = true;
 		const needle = debouncedSearch.trim();
+		const only = sourceOf(source);
 		const load = () =>
 			api
 				.getLogs({
 					limit: WINDOW,
 					...(filter !== 'ALL' ? { level: filter } : {}),
+					...(only ? { source: only } : {}),
 					...(needle ? { search: needle } : {}),
 				})
 				.then(page => {
@@ -66,7 +64,7 @@ export default function Logs() {
 			active = false;
 			clearInterval(id);
 		};
-	}, [filter, debouncedSearch, paused]);
+	}, [filter, source, debouncedSearch, paused]);
 
 	// Countdown to the next poll.
 	useEffect(() => {
@@ -92,8 +90,10 @@ export default function Logs() {
 			<LogViewer
 				entries={entries}
 				filter={filter}
+				source={source}
 				search={search}
 				onFilterChange={setFilter}
+				onSourceChange={setSource}
 				onSearchChange={setSearch}
 				paused={paused}
 				onTogglePause={() => setPaused(p => !p)}

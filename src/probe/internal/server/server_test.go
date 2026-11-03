@@ -945,6 +945,67 @@ func TestHandleLogLevel_ValidLevel_SetsAndReturns204(t *testing.T) {
 	}
 }
 
+func TestInfo_ReportsTheCurrentLogLevel(t *testing.T) {
+	lv := new(slog.LevelVar)
+	opts := defaultOpts()
+	opts.LogLevel = lv
+	h := buildServer(opts).Handler()
+
+	read := func() string {
+		var body struct {
+			LogLevel string `json:"log_level"`
+		}
+		mustDecodeJSON(t, doGet(t, h, "/info"), &body)
+		return body.LogLevel
+	}
+	if got := read(); got != "info" {
+		t.Fatalf("log_level = %q, want info", got)
+	}
+	if w := doPost(t, h, "/loglevel?level=warn"); w.Code != http.StatusNoContent {
+		t.Fatalf("POST /loglevel = %d, want 204", w.Code)
+	}
+	if got := read(); got != "warn" {
+		t.Errorf("log_level after POST = %q, want warn", got)
+	}
+}
+
+func TestInfo_ReportsTheBootLogLevelAfterAChange(t *testing.T) {
+	lv := new(slog.LevelVar)
+	lv.Set(slog.LevelWarn)
+	opts := defaultOpts()
+	opts.LogLevel = lv
+	h := buildServer(opts).Handler()
+
+	if w := doPost(t, h, "/loglevel?level=debug"); w.Code != http.StatusNoContent {
+		t.Fatalf("POST /loglevel = %d, want 204", w.Code)
+	}
+	var body struct {
+		LogLevel     string `json:"log_level"`
+		LogLevelBoot string `json:"log_level_boot"`
+	}
+	mustDecodeJSON(t, doGet(t, h, "/info"), &body)
+	if body.LogLevel != "debug" || body.LogLevelBoot != "warn" {
+		t.Errorf("log_level = %q, log_level_boot = %q; want debug, warn", body.LogLevel, body.LogLevelBoot)
+	}
+}
+
+func TestInfo_OmitsLogLevelWhenNotAdjustable(t *testing.T) {
+	var body map[string]any
+	mustDecodeJSON(t, doGet(t, buildServer(defaultOpts()).Handler(), "/info"), &body)
+	if _, present := body["log_level"]; present {
+		t.Errorf("log_level = %v, want absent without a LevelVar", body["log_level"])
+	}
+}
+
+func TestLevelName_RoundTripsParseLevel(t *testing.T) {
+	for _, name := range []string{"debug", "info", "warn", "error"} {
+		level, _ := ParseLevel(name)
+		if got := LevelName(level); got != name {
+			t.Errorf("LevelName(ParseLevel(%q)) = %q", name, got)
+		}
+	}
+}
+
 func TestHandleLogLevel_MissingLevel_Returns400(t *testing.T) {
 	opts := defaultOpts()
 	opts.LogLevel = new(slog.LevelVar)
