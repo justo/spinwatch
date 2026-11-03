@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
 	LOG_LEVEL_NAMES,
-	targetLogLevel,
 	type LogLevelName,
 	type LogLevels,
 	type LogService,
@@ -23,31 +22,14 @@ const ROWS: Array<{ service: LogService; label: string; help: string }> = [
 const DEFAULT = 'default';
 type Choice = LogLevelName | typeof DEFAULT;
 
-const REFRESH_WHILE_WAITING_MS = 5_000;
-
-// Running somewhere other than where Settings says. Only a probe can lag.
-export function isWaiting(level: ServiceLogLevel): boolean {
-	const target = targetLogLevel(level);
-	return level.report === 'ok' && target !== null && level.current !== target;
-}
-
-export function levelHelp(level: ServiceLogLevel): string {
-	const { stored, current, boot } = level;
-	const env = boot ? `the container's LOG_LEVEL (${boot})` : "the container's LOG_LEVEL";
-	if (level.report === 'unreachable') {
+export function levelHelp({ stored, current, boot, applied }: ServiceLogLevel): string {
+	if (current === null)
+		return stored ? `Saved as ${stored}; the probe is not answering.` : 'The probe is not answering.';
+	const env = `the container's LOG_LEVEL (${boot})`;
+	if (!applied) {
 		return stored
-			? `Saved as ${stored}; the probe is not answering, and gets it when it is back.`
-			: 'The probe is not answering, so its level is unknown.';
-	}
-	if (level.report === 'unreported') {
-		return stored
-			? `Saved as ${stored} and sent; this probe is too old to report its level back.`
-			: 'This probe is too old to report its level; update it to set one from here.';
-	}
-	if (isWaiting(level)) {
-		return stored
-			? `Saved as ${stored}; waiting for the probe to take it (running at ${current}).`
-			: `Back to ${env}; waiting for the probe to take it (running at ${current}).`;
+			? `Saved as ${stored}; not applied yet (running at ${current}).`
+			: `Back to ${env}; not applied yet (running at ${current}).`;
 	}
 	return stored ? `Running at ${current}. Overrides ${env}.` : `Running at ${current}, from ${env}.`;
 }
@@ -59,25 +41,16 @@ export function LogLevelCard() {
 	const [busy, setBusy] = useState<LogService | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
-	// An older server answers this route with something else entirely, and
-	// Settings must not white-screen on it.
-	const load = () =>
-		api.getLogLevels().then(body => {
-			if (!body?.core || !body?.probe) throw new Error('unexpected response');
-			setLevels(body);
-		});
-
+	// Settings must not white-screen on a malformed body.
 	useEffect(() => {
-		load().catch(() => setError('Could not load log levels'));
+		api
+			.getLogLevels()
+			.then(body => {
+				if (!body?.core || !body?.probe) throw new Error('unexpected response');
+				setLevels(body);
+			})
+			.catch(() => setError('Could not load log levels'));
 	}, []);
-
-	// The poll loop delivers what the PUT could not; re-read until it has.
-	const waiting = levels !== null && ROWS.some(({ service }) => isWaiting(levels[service]));
-	useEffect(() => {
-		if (!waiting) return;
-		const id = setInterval(() => load().catch(() => {}), REFRESH_WHILE_WAITING_MS);
-		return () => clearInterval(id);
-	}, [waiting]);
 
 	async function choose(service: LogService, choice: Choice) {
 		setBusy(service);

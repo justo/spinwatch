@@ -11,25 +11,18 @@ import { afterDatabaseReplaced, applyStoredCoreLevel } from '../../logLevels';
 import type { ProbeClient } from '../../poller/probe-client';
 import { clampLimit, logsRoutes } from './logs';
 
-type FakeProbe = { level: string; boot: string; failing: boolean; reports: boolean; pushes: string[] };
+type FakeProbe = { level: string; boot: string; failing: boolean; pushes: string[] };
 
-function makeApp(opts: { probe?: 'none' | 'ok' | 'failing' | 'old' } = {}) {
+function makeApp(opts: { probe?: 'none' | 'ok' | 'failing' } = {}) {
 	const db = openMemoryDb();
-	const state: FakeProbe = {
-		level: 'info',
-		boot: 'warn',
-		failing: opts.probe === 'failing',
-		reports: opts.probe !== 'old',
-		pushes: [],
-	};
+	const state: FakeProbe = { level: 'info', boot: 'warn', failing: opts.probe === 'failing', pushes: [] };
 	const probe =
 		opts.probe === 'none'
 			? null
 			: ({
 					info: async () => {
 						if (state.failing) throw new Error('probe /info: connect ENOENT');
-						const base = { watch_paths: [], monitored_devices: [] };
-						return state.reports ? { ...base, log_level: state.level, log_level_boot: state.boot } : base;
+						return { watch_paths: [], monitored_devices: [], log_level: state.level, log_level_boot: state.boot };
 					},
 					setLogLevel: async (level: string) => {
 						if (state.failing) throw new Error('probe /loglevel: connect ENOENT');
@@ -59,23 +52,25 @@ describe('log levels', () => {
 	const original = log.getLevel();
 	afterEach(() => log.setLevel(original));
 
-	test('GET reports nothing stored, each service at its running and boot level', async () => {
-		const { app } = makeApp();
+	test('GET reports each service at its running and boot level, and whether that is where it should be', async () => {
+		const { app, state } = makeApp();
 		expect(await levels(app)).toEqual({
-			core: { stored: null, current: log.getLevel(), boot: log.bootLevel, report: 'ok' },
-			probe: { stored: null, current: 'info', boot: 'warn', report: 'ok' },
+			core: { stored: null, current: log.getLevel(), boot: log.bootLevel, applied: log.getLevel() === log.bootLevel },
+			probe: { stored: null, current: 'info', boot: 'warn', applied: false },
 		});
+		state.level = 'warn';
+		expect((await levels(app)).probe.applied).toBe(true);
 	});
 
-	test('a probe that does not answer and one too old to say are told apart', async () => {
-		expect((await levels(makeApp({ probe: 'failing' }).app)).probe).toEqual({
-			stored: null,
-			current: null,
-			boot: null,
-			report: 'unreachable',
-		});
-		expect((await levels(makeApp({ probe: 'old' }).app)).probe.report).toBe('unreported');
-		expect((await levels(makeApp({ probe: 'none' }).app)).probe.report).toBe('unreachable');
+	test('a probe whose /info cannot be read has no level and is not applied', async () => {
+		for (const probe of ['failing', 'none'] as const) {
+			expect((await levels(makeApp({ probe }).app)).probe).toEqual({
+				stored: null,
+				current: null,
+				boot: null,
+				applied: false,
+			});
+		}
 	});
 
 	test('PUT core stores it and applies it to the running logger at once', async () => {
@@ -143,7 +138,7 @@ describe('log levels', () => {
 	});
 
 	test('DELETE probe with no probe to tell is stored but not delivered', async () => {
-		for (const probe of ['none', 'old', 'failing'] as const) {
+		for (const probe of ['none', 'failing'] as const) {
 			const { app, db } = makeApp({ probe });
 			setStoredLogLevel(db, 'probe', 'debug');
 			const body = (await (await app.fetch(del('probe'))).json()) as LogLevelSaveResult;

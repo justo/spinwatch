@@ -7,8 +7,6 @@ import { failureLatch, parseLogLevel, type FailureLatch, type Logger } from '../
 // Keeps the probe at the level Settings says (#400), the PlatformCredentialSync
 // pattern. See the `poller/loop/logLevel.ts` row in src/core/server/CLAUDE.md.
 export class ProbeLogLevelSync {
-	// Only consulted for a probe that does not report its level.
-	private pushed: LogLevelName | null = null;
 	private latch: FailureLatch;
 
 	constructor(
@@ -33,28 +31,22 @@ export class ProbeLogLevelSync {
 		}
 		// Nothing stored means the probe's own LOG_LEVEL, which it reports.
 		const target = stored ?? parseLogLevel(info.log_level_boot);
-		if (!target) {
-			this.pushed = null;
-			return;
-		}
-		const reported = info.log_level === undefined ? undefined : parseLogLevel(info.log_level);
+		if (!target) return;
+		const reported = parseLogLevel(info.log_level);
 		if (reported === target) {
-			this.pushed = target;
 			this.latch.ok();
 			return;
 		}
-		if (reported === undefined && this.pushed === target) return;
-		await this.push(target, reported ?? null, stored === null);
+		await this.push(target, reported, stored === null);
 	}
 
 	private async push(level: LogLevelName, reported: LogLevelName | null, toBoot: boolean): Promise<void> {
 		try {
 			await this.probe.setLogLevel(level, this.signal);
-			this.pushed = level;
 			this.latch.ok();
 			this.log.info('set the probe log level', {
 				to: level,
-				was: reported ?? 'unreported',
+				was: reported,
 				because: toBoot ? 'no level stored; restoring its LOG_LEVEL' : 'stored in Settings',
 			});
 		} catch (e) {

@@ -24,6 +24,8 @@ describe('CompatTracker', () => {
 			({
 				watch_paths: [],
 				monitored_devices: [],
+				log_level: 'info',
+				log_level_boot: 'info',
 				compat: { ok: false },
 				platform: { state, key_configured: true, capabilities: [] },
 			}) as ProbeInfo;

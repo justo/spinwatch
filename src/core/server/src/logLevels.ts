@@ -29,24 +29,21 @@ export function afterDatabaseReplaced(db: Database, renewSession: () => void, lo
 	};
 }
 
-type ProbeReport = Omit<ServiceLogLevel, 'stored'>;
+type Running = { current: LogLevelName | null; boot: LogLevelName | null };
 
-async function probeReport(probe: ProbeClient | null | undefined): Promise<ProbeReport> {
-	if (!probe) return { current: null, boot: null, report: 'unreachable' };
+// Both null when /info cannot be read.
+async function probeRunning(probe: ProbeClient | null | undefined): Promise<Running> {
+	if (!probe) return { current: null, boot: null };
 	try {
 		const info = await probe.info(AbortSignal.timeout(PROBE_CALL_TIMEOUT_MS));
-		if (info.log_level === undefined) return { current: null, boot: null, report: 'unreported' };
-		return { current: parseLogLevel(info.log_level), boot: parseLogLevel(info.log_level_boot), report: 'ok' };
+		return { current: parseLogLevel(info.log_level), boot: parseLogLevel(info.log_level_boot) };
 	} catch {
-		return { current: null, boot: null, report: 'unreachable' };
+		return { current: null, boot: null };
 	}
 }
 
-function levelsOf(db: Database, logger: CoreLogger, probe: ProbeReport): LogLevels {
-	return {
-		core: { stored: getStoredLogLevel(db, 'core'), current: logger.getLevel(), boot: logger.bootLevel, report: 'ok' },
-		probe: { stored: getStoredLogLevel(db, 'probe'), ...probe },
-	};
+function serviceLevel(stored: LogLevelName | null, { current, boot }: Running): ServiceLogLevel {
+	return { stored, current, boot, applied: current !== null && current === (stored ?? boot) };
 }
 
 export async function readLogLevels(
@@ -54,7 +51,10 @@ export async function readLogLevels(
 	probe: ProbeClient | null | undefined,
 	logger: CoreLogger = log,
 ): Promise<LogLevels> {
-	return levelsOf(db, logger, await probeReport(probe));
+	return {
+		core: serviceLevel(getStoredLogLevel(db, 'core'), { current: logger.getLevel(), boot: logger.bootLevel }),
+		probe: serviceLevel(getStoredLogLevel(db, 'probe'), await probeRunning(probe)),
+	};
 }
 
 async function pushToProbe(
@@ -87,8 +87,8 @@ export async function saveLogLevel(
 	return { ...(await readLogLevels(db, probe, logger)), delivered };
 }
 
-// Back to the container's LOG_LEVEL. The probe's comes from its /info; one that
-// cannot say is restored by the poll loop once it can.
+// Back to the container's LOG_LEVEL. The probe's comes from its /info; a probe
+// that does not answer is restored by the poll loop once it does.
 export async function clearLogLevel(
 	db: Database,
 	probe: ProbeClient | null | undefined,
@@ -100,7 +100,7 @@ export async function clearLogLevel(
 		logger.changeLevel(logger.bootLevel, { because: 'cleared in Settings; back to LOG_LEVEL' });
 		return { ...(await readLogLevels(db, probe, logger)), delivered: true };
 	}
-	const before = await probeReport(probe);
+	const before = await probeRunning(probe);
 	const delivered = before.current !== null && before.current === before.boot;
 	const pushed = delivered || (await pushToProbe(probe, before.boot, logger));
 	return { ...(await readLogLevels(db, probe, logger)), delivered: pushed };

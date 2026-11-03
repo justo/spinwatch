@@ -22,11 +22,11 @@ function recordingLog() {
 	return { lines, log: { debug: at('debug'), info: at('info'), warn: at('warn'), error: at('error') } };
 }
 
-const info = (log_level?: string, log_level_boot?: string): ProbeInfo => ({
+const info = (log_level: string, log_level_boot = 'info'): ProbeInfo => ({
 	watch_paths: [],
 	monitored_devices: [],
-	...(log_level === undefined ? {} : { log_level }),
-	...(log_level_boot === undefined ? {} : { log_level_boot }),
+	log_level,
+	log_level_boot,
 });
 
 function setup() {
@@ -40,9 +40,8 @@ function setup() {
 describe('replaying the stored probe log level', () => {
 	test('leaves the probe alone while nothing is stored and it runs at its own LOG_LEVEL', async () => {
 		const { sync, pushes } = setup();
-		await sync.reconcile(info('info', 'info'));
+		await sync.reconcile(info('warn', 'warn'));
 		await sync.reconcile(info('info'));
-		await sync.reconcile(info());
 		expect(pushes).toEqual([]);
 	});
 
@@ -107,17 +106,6 @@ describe('replaying the stored probe log level', () => {
 		setStoredLogLevel(db, 'probe', 'error');
 		await sync.reconcile(info('debug'));
 		expect(pushes).toEqual(['debug', 'error']);
-	});
-
-	test('a probe that does not report its level gets one push per stored value, not one per tick', async () => {
-		const { db, sync, pushes } = setup();
-		setStoredLogLevel(db, 'probe', 'debug');
-		await sync.reconcile(info());
-		await sync.reconcile(info());
-		setStoredLogLevel(db, 'probe', 'info');
-		await sync.reconcile(info());
-		await sync.reconcile(info());
-		expect(pushes).toEqual(['debug', 'info']);
 	});
 
 	test('a failing push retries each tick, warns once, and says when it lands', async () => {
