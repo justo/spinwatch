@@ -68,6 +68,12 @@ type Options struct {
 	// in /usr/bin, so merely omitting the stub would find that one instead and
 	// the test would silently exercise the opposite scenario.
 	NoNsenter bool
+
+	// EPCCapture names the testdata/epc file openSeaChest replays for
+	// --showEPCSettings ("" is no-standby-y.txt), exiting EPCExit after it:
+	// unsupported.txt was captured with exit 4.
+	EPCCapture string
+	EPCExit    int
 }
 
 // InstallSysBlock writes a fake /sys/block tree mapping kernel device names to
@@ -134,7 +140,7 @@ func Install(t *testing.T, opts Options) *Host {
 	}
 	if versions.OpenSeaChest != "" {
 		writeScript(t, filepath.Join(hostDir, "openSeaChest_PowerControl"),
-			openSeaChestScript(t, host.ArgvLog, versions.OpenSeaChest))
+			openSeaChestScript(t, host.ArgvLog, versions.OpenSeaChest, opts.EPCCapture, opts.EPCExit))
 	}
 
 	if versions.Smbstatus != "" {
@@ -289,9 +295,12 @@ esac
 // The fake replays a real openSeaChest capture (testdata/epc, #270) rather than
 // echoing a shape we invented. The invented one matched the parser and nothing
 // else, so this test could only ever prove the parser agreed with its author.
-func openSeaChestScript(t *testing.T, argvLog, version string) string {
+func openSeaChestScript(t *testing.T, argvLog, version, capture string, exit int) string {
 	t.Helper()
-	fixture, err := filepath.Abs(filepath.Join("testdata", "epc", "no-standby-y.txt"))
+	if capture == "" {
+		capture = "no-standby-y.txt"
+	}
+	fixture, err := filepath.Abs(filepath.Join("testdata", "epc", capture))
 	if err != nil {
 		t.Fatalf("resolving EPC fixture: %v", err)
 	}
@@ -302,9 +311,9 @@ func openSeaChestScript(t *testing.T, argvLog, version string) string {
 echo "openSeaChest_PowerControl $*" >> %q
 case "$1" in
   --version) echo "openSeaChest_PowerControl Version: %s" ;;
-  *) cat %q ;;
+  *) cat %q; exit %d ;;
 esac
-`, argvLog, version, fixture)
+`, argvLog, version, fixture, exit)
 }
 
 // Replays the 25.10 rig capture of `zfs get … atime,relatime` (testdata/zfs, #77).

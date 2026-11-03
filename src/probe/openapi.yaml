@@ -36,7 +36,10 @@ paths:
             this setting — the caller owns it and sends it per request — so a
             change takes effect on the next poll rather than on restart.
             Absent, empty or unparseable takes the default; out-of-range values
-            are clamped.
+            are clamped. A drive with an HDD Standby timer is re-read no sooner
+            than twice that timer, whatever this asks, and a drive whose reads
+            have failed three times in a row is not read again until the probe
+            restarts (#416).
           schema:
             type: integer
             minimum: 300
@@ -951,18 +954,36 @@ components:
           description: >-
             Real Extended Power Conditions timers read via openSeaChest (#238),
             validated against openSeaChest 3.4.0 output (#270). The read runs in
-            the background — the first poll that finds the drive spinning
-            schedules it, a later one carries the answer — with the staleness
-            bound supplied per request by `epc_max_age`. Omitted whenever the
-            timers are unknown: no successful read yet, openSeaChest absent, or
-            a table shape this probe refused rather than guess at.
+            the background — the first poll that finds the drive at 0xff
+            (`ACTIVE or IDLE`) schedules it, a later one carries the answer —
+            with the staleness bound supplied per request by `epc_max_age`,
+            never re-read sooner than twice the drive's standby timer (#416),
+            and given up after three failed reads in a row until the probe
+            restarts. Omitted whenever the timers are unknown and reads have not
+            given up: no successful read yet, or a table shape this probe
+            refused rather than guess at.
+          required:
+            - status
           properties:
+            status:
+              type: string
+              enum: [ok, retired]
+              description: >-
+                `retired` once three reads in a row have failed: none is tried
+                again until the probe restarts. The last timers are still served
+                until older than `epc_max_age`, then the object carries only this.
+            read_at:
+              type: integer
+              format: int64
+              description: >-
+                When the timers were read, in Unix seconds. Absent with no timers.
             supported:
               type: boolean
               description: >-
                 False when the drive answers "EPC Settings not supported" — an
                 SSD, typically. That is an answer about the drive, not a failed
-                read, so the object is present with no timers.
+                read, so the object is present with no timers, and the drive is
+                never asked again. Absent on a retired drive with no timers.
             idle_a: { $ref: "#/components/schemas/EPCTimer" }
             idle_b: { $ref: "#/components/schemas/EPCTimer" }
             idle_c: { $ref: "#/components/schemas/EPCTimer" }

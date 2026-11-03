@@ -55,7 +55,7 @@ the NAS for each, and which of them wake a drive.
 `drives.spinningStates` was an allowlist of smartctl spellings whose platters turn,
 and three places in the repo disagreed about the vocabulary. #407 removed the
 question rather than answering it: the probe decodes the CHECK POWER MODE byte
-itself, the spinning flag lives on each row of that table, and live captures from
+itself, the awake flag lives on each row of that table, and live captures from
 two vendors confirmed 0xff reads `ACTIVE or IDLE`. The allowlist and its marker
 are gone; what the table still guesses is row 13.
 
@@ -210,8 +210,9 @@ using smartctl 7.5's names for the ACS table. Live captures from an HGST and a
 Seagate cover 0xff, 0x81, 0x82, 0x83 and 0x00. Four rows come from the table
 alone: 0x01 STANDBY_Y, 0x80 IDLE, and the obsolete NV-cache pair 0x40/0x41. A
 wrong name there is stored as a drive's history and tiered by hdddb under that
-name, and a wrong spinning flag decides whether EPC's openSeaChest read runs. A
-byte outside the table reads `UNKNOWN 0x<hex>`, is never spinning and is never tiered.
+name. None of them can let a command through: since #416 only 0xff, which is
+captured, is awake. A byte outside the table reads `UNKNOWN 0x<hex>`, is never
+awake and is never tiered.
 
 The sense data was captured only in **descriptor** format. `parseStatusReturn`
 also reads **fixed**-format registers the way smartctl does (SAT-3 12.2.2.7).
@@ -229,6 +230,17 @@ sampling, not firmware: it assumes a drive with no commands reaches standby on t
 One HGST was measured doing so (#407). A model that sleeps later would be flagged as
 having its timer reset when nothing is resetting it. That is loud: a false finding
 with a stated cause, not silence.
+
+### 15. EPC read spacing never holds a drive awake — #422
+
+`EPCCache` (`src/probe/internal/drives/epccache.go`) never reads a drive's EPC
+timers twice within twice its standby timer (`readGap`). That timer is the larger of
+TrueNAS' HDD Standby and the drive's enabled Standby Z. A retry is never sooner
+than an hour (`epcRetryFloor`). Both are margins picked by construction: a read
+that restarts the idle timer still leaves the drive a full period to sleep in. If
+the timer a drive actually honours is longer than both reported values, the reads
+hold it awake. That is **silent**: the drive simply never sleeps and nothing flags
+it, so it ranks above the loud rows here.
 
 ## What this does not cover
 

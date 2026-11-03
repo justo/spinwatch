@@ -627,6 +627,7 @@ function diskChecks(ctx: Ctx, pool: string, m: Member, members: Member[], data: 
 const CONFIGURED = 'Configured in TrueNAS';
 const REPORTED = 'Reported by the drive';
 const NOT_EXPOSED = 'not exposed';
+const EPC_GAVE_UP = 'EPC read gave up after repeated failures; restart the probe to retry';
 const EPC_STATES = [
 	['idle_a', 'Idle A'],
 	['idle_b', 'Idle B'],
@@ -660,15 +661,17 @@ function apmLabel(value: string): string {
 
 function epcFacts(raw: string | null): InspectionFact[] {
 	const fact = (label: string, value: string) => ({ group: REPORTED, label, value });
-	if (raw === null) return [fact('EPC timers', 'not read yet — read while the drive is spinning')];
+	if (raw === null) return [fact('EPC timers', 'not read yet — read while the drive is active')];
 	const timers = JSON.parse(raw) as EpcTimers;
+	const gaveUp = timers.status === 'retired' ? [fact('EPC read', EPC_GAVE_UP)] : [];
+	if (timers.supported === undefined && gaveUp.length > 0) return gaveUp;
 	if (!timers.supported) return [fact('EPC timers', NOT_EXPOSED)];
 	const rows = EPC_STATES.flatMap(([key, label]) => {
 		const t = timers[key];
 		if (!t) return [];
 		return [fact(label, t.enabled && t.ms > 0 ? duration(t.ms) : NOT_EXPOSED)];
 	});
-	return rows.length > 0 ? rows : [fact('EPC timers', NOT_EXPOSED)];
+	return [...gaveUp, ...(rows.length > 0 ? rows : [fact('EPC timers', NOT_EXPOSED)])];
 }
 
 function duration(ms: number): string {

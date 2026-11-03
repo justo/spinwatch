@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -97,7 +98,7 @@ func TestHandleDrives_EPCOmittedForSleepingDrive(t *testing.T) {
 		var list []Drive
 		mustDecodeJSON(t, doGet(t, h, "/drives"), &list)
 		if list[0].EPC != nil {
-			t.Fatal("epc must be absent for a drive that has never been seen spinning")
+			t.Fatal("epc must be absent for a drive that has never read 0xff")
 		}
 	}
 	select {
@@ -137,6 +138,51 @@ func TestHandleDrives_EPCMaxAgeComesFromTheQuery(t *testing.T) {
 	case <-reads:
 		t.Error("epc_max_age=0 must take the default, not force a re-read")
 	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// disk.query's hddstandby reaches the cache: a 30 min timer holds re-reads off for
+// 2 × 30 min even when the caller asks for 5 (#416). ALWAYS ON is the control.
+func TestHandleDrives_EPCReadsSpacedByHDDStandby(t *testing.T) {
+	for _, tc := range []struct {
+		standby string
+		gap     time.Duration
+	}{
+		{"30", time.Hour},
+		{"ALWAYS ON", 5 * time.Minute},
+	} {
+		t.Run(tc.standby, func(t *testing.T) {
+			var clock atomic.Int64
+			start := time.Now()
+			clock.Store(start.UnixNano())
+			var reads atomic.Int32
+			opts := epcOpts(t, 0xff, func(string) (drives.EPCTimers, error) {
+				reads.Add(1)
+				return drives.EPCTimers{Supported: true}, nil
+			})
+			opts.HDDStandby = func() map[string]string { return map[string]string{"/dev/sda": tc.standby} }
+			opts.EPCCache = drives.NewEPCCache(drives.EPCCacheConfig{
+				Now:   func() time.Time { return time.Unix(0, clock.Load()) },
+				Spawn: func(f func()) { f() },
+			})
+			h := buildServer(opts).Handler()
+			poll := func(at time.Duration) int32 {
+				clock.Store(start.Add(at).UnixNano())
+				var list []Drive
+				mustDecodeJSON(t, doGet(t, h, "/drives?epc_max_age=300"), &list)
+				return reads.Load()
+			}
+
+			poll(0)
+			for _, at := range []time.Duration{tc.gap / 2, tc.gap - time.Second} {
+				if got := poll(at); got != 1 {
+					t.Fatalf("re-read %v after the first read with hdd_standby %q, want none before %v", at, tc.standby, tc.gap)
+				}
+			}
+			if got := poll(tc.gap); got != 2 {
+				t.Errorf("reads = %d at %v, want the re-read due then", got, tc.gap)
+			}
+		})
 	}
 }
 

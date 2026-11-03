@@ -474,6 +474,49 @@ func TestServer_OverSocket_EPCTimersFromOpenSeaChest(t *testing.T) {
 	}
 }
 
+// A drive without EPC makes openSeaChest exit 4 with one prose line (the
+// captured unsupported.txt). That is the drive's answer: served as supported
+// false, and never asked again, rather than retried as a failed read.
+func TestServer_OverSocket_EPCUnsupportedIsAnAnswer(t *testing.T) {
+	host := hostsim.Install(t, hostsim.Options{Versions: hostsim.Default(), EPCCapture: "unsupported.txt", EPCExit: 4})
+	hostsim.InstallSysBlock(t, map[string]string{"sda": "sg0"})
+	client := serveProbe(t, preflight.Run(deps()))
+
+	type epcJSON struct {
+		Status    string `json:"status"`
+		ReadAt    int64  `json:"read_at"`
+		Supported *bool  `json:"supported"`
+	}
+	var epc *epcJSON
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && epc == nil {
+		var drivesResp []struct {
+			EPC *epcJSON `json:"epc"`
+		}
+		if code := getJSON(t, client, "/drives", &drivesResp); code != http.StatusOK || len(drivesResp) != 1 {
+			t.Fatalf("/drives = %d with %d drives", code, len(drivesResp))
+		}
+		epc = drivesResp[0].EPC
+		time.Sleep(10 * time.Millisecond)
+	}
+	if epc == nil {
+		t.Fatal("epc never arrived on /drives for a drive that answered not supported")
+	}
+	if epc.Supported == nil || *epc.Supported || epc.Status != "ok" || epc.ReadAt == 0 {
+		t.Errorf("epc = %+v, want status ok, supported false, a read_at", epc)
+	}
+
+	runs := 0
+	for _, line := range host.Argv(t) {
+		if strings.Contains(line, "--showEPCSettings") {
+			runs++
+		}
+	}
+	if runs != 1 {
+		t.Errorf("openSeaChest ran %d times, want once", runs)
+	}
+}
+
 // An NVMe drive has no scsi_generic handle: the read fails at the sysfs
 // lookup, so openSeaChest is never run at all.
 func TestServer_OverSocket_EPCSkippedWithoutSGHandle(t *testing.T) {
