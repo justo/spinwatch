@@ -69,6 +69,12 @@ export function scopesOverlap(a: ChangeMarkerScope, b: ChangeMarkerScope): boole
 	return a.pool !== null && a.pool === b.pool;
 }
 
+// Whether a marker is about this drive: its own, its pool's, or the whole system's.
+export function affectsDrive(scope: ChangeMarkerScope, diskId: number, pool: string | null): boolean {
+	if (scope.type === 'drive') return scope.disk_id === diskId;
+	return scope.type === 'system' || scope.pool === pool;
+}
+
 // The nearest overlapping change on each side, ignoring any within SAME_CHANGE_SECONDS.
 export function neighbours(
 	at: number,

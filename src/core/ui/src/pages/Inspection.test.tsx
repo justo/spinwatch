@@ -42,6 +42,7 @@ function inspection(): SleepInspection {
 								alerts: [{ title: 'Set never to spin down', severity: 'warn' }],
 							}),
 						],
+						changes: [],
 					},
 				],
 			},
@@ -75,6 +76,7 @@ describe('Sleep inspection', () => {
 			model: 'MODEL-SAS',
 			tier: 'unsupported',
 			checks: [check({ id: 'always_on', verdict: 'flag', summary: 'SAS flag that must not count' })],
+			changes: [],
 		});
 		vi.spyOn(api, 'getInspection').mockResolvedValue(data);
 		render(<Inspection />);

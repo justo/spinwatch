@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+	affectsDrive,
 	clipIntervals,
 	compareSubject,
 	DAY,
@@ -260,5 +261,16 @@ describe('compareSubject', () => {
 		expect(pool.before.unattributed).toBe(1);
 		expect(d2.before.wakes).toBe(2);
 		expect(d2.causes.map(c => c.process)).toEqual(['b']);
+	});
+});
+
+describe('affectsDrive', () => {
+	test('a drive marker is about that drive alone; a pool or system marker about every member', () => {
+		const drive = { type: 'drive' as const, disk_id: 1, pool: 'tank' };
+		expect(affectsDrive(drive, 1, 'tank')).toBe(true);
+		expect(affectsDrive(drive, 2, 'tank')).toBe(false);
+		expect(affectsDrive({ type: 'pool', pool: 'tank' }, 2, 'tank')).toBe(true);
+		expect(affectsDrive({ type: 'pool', pool: 'tank' }, 3, 'backup')).toBe(false);
+		expect(affectsDrive({ type: 'system' }, 3, null)).toBe(true);
 	});
 });
