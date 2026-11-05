@@ -41,13 +41,14 @@ type Event struct {
 // Buffer is a fixed-capacity circular sliding event window. All methods are
 // safe for concurrent use.
 type Buffer struct {
-	mu       sync.RWMutex
-	events   []Event
-	capacity int
-	head     int
-	count    int
-	nextSeq  uint64 // sequence to assign to the next added event (1-based)
-	dropped  uint64 // events overwritten before any consumer drained them
+	mu        sync.RWMutex
+	events    []Event
+	capacity  int
+	head      int
+	count     int
+	nextSeq   uint64 // sequence to assign to the next added event (1-based)
+	drainedTo uint64 // highest seq a Drain has passed; 0 until the first one
+	dropped   uint64 // events overwritten before any consumer drained them
 }
 
 func NewBuffer(capacity int) *Buffer {
@@ -61,10 +62,9 @@ func (b *Buffer) Add(event Event) {
 	defer b.mu.Unlock()
 	event.Seq = b.nextSeq
 	b.nextSeq++
-	if b.count == b.capacity {
-		// Whether the evicted event was drained is the consumer's concern; this
-		// overflow count is the correctness signal that draining is not keeping
-		// up with capture.
+	// The ring is also the wake-query window, so it is full in steady state:
+	// only an eviction a drainer never read is a loss (#435).
+	if b.count == b.capacity && b.drainedTo > 0 && b.events[b.head].Seq > b.drainedTo {
 		b.dropped++
 	}
 	b.events[b.head] = event
@@ -74,8 +74,8 @@ func (b *Buffer) Add(event Event) {
 	}
 }
 
-// Dropped returns the lifetime overflow-eviction count. A rising value under
-// continuous draining means the drain cadence is not keeping up with capture.
+// Dropped counts events evicted before a Drain reached them, once anything has
+// drained. A rising value means the drain cadence is not keeping up with capture.
 func (b *Buffer) Dropped() uint64 {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
@@ -89,8 +89,9 @@ func (b *Buffer) Dropped() uint64 {
 // the buffer holds, including those the path filter rejected, so the caller
 // never re-scans them. Always returns a non-nil slice.
 func (b *Buffer) Drain(sinceSeq uint64, pathPrefixes []string) (drained []Event, nextSeq uint64) {
-	b.mu.RLock()
-	defer b.mu.RUnlock()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	defer func() { b.drainedTo = max(b.drainedTo, nextSeq) }()
 	drained = make([]Event, 0)
 	nextSeq = sinceSeq
 	for offset := range b.count { // oldest → newest
