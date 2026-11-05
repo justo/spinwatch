@@ -4353,6 +4353,7 @@ a:focus-visible {
 }
 .sw-cmk-item {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
 	gap: 12px;
@@ -4365,6 +4366,7 @@ a:focus-visible {
 }
 .sw-cmk-link {
 	display: flex;
+	flex: 1 1 240px;
 	flex-direction: column;
 	gap: 2px;
 	min-width: 0;

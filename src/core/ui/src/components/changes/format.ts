@@ -71,7 +71,9 @@ export const COVERAGE_COPY: Record<ChangeComparison['coverage'], string> = {
 	none: 'No observation recorded',
 };
 
-export const kindLabel = (m: ChangeMarker) => CHANGE_MARKER_KINDS[m.kind] ?? m.kind;
+// Null for an operator marker, whose source badge already says it.
+export const kindLabel = (m: ChangeMarker): string | null =>
+	m.kind === 'operator' ? null : (CHANGE_MARKER_KINDS[m.kind] ?? m.kind);
 export const sourceLabel = (m: ChangeMarker) => CHANGE_MARKER_SOURCES[m.source] ?? m.source;
 
 export function scopeLabel(scope: ChangeMarkerScope, driveName?: (id: number) => string | undefined): string {

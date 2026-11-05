@@ -99,7 +99,8 @@ export default function ChangeMarkers() {
 									<Link to={`/markers/${m.id}`} className="sw-cmk-link" aria-current={m.id === selectedId || undefined}>
 										<span className="sw-cmk-label">{m.label}</span>
 										<span className="sw-cmk-sub">
-											{fmtDatetime(m.at, hour12)} · {scopeLabel(m.scope, driveName)} · {kindLabel(m)}
+											{fmtDatetime(m.at, hour12)} · {scopeLabel(m.scope, driveName)}
+											{kindLabel(m) && ` · ${kindLabel(m)}`}
 										</span>
 									</Link>
 									<span className="sw-cmk-side">

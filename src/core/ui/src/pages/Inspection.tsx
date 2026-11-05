@@ -150,12 +150,12 @@ function DiskSection({ disk }: { disk: InspectionDisk }) {
 				{disk.tier && <span className="sw-insp__tier">{TIER[disk.tier] ?? disk.tier}</span>}
 				{flags > 0 && <Badge tone="warn">{flags} flagged</Badge>}
 			</summary>
+			<DiskChanges disk={disk} />
 			<ul className="sw-insp__list">
 				{disk.checks.map(c => (
 					<CheckRow key={c.id} check={c} />
 				))}
 			</ul>
-			<DiskChanges disk={disk} />
 		</details>
 	);
 }

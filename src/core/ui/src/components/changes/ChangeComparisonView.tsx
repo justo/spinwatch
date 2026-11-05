@@ -30,6 +30,8 @@ function Delta({ before, after, trend }: { before: string; after: string; trend:
 
 const observed = (s: ComparisonSide) => span(s.covered_seconds);
 const gap = (s: ComparisonSide) => s.to - s.from - s.covered_seconds;
+// Under a few polls of silence is the edge of the data, not a gap worth naming.
+const NOTABLE_GAP_SECONDS = 600;
 
 function SubjectRow({ s, selected, onSelect }: { s: ComparisonSubject; selected: boolean; onSelect: () => void }) {
 	const gaps = gap(s.before) + gap(s.after);
@@ -40,7 +42,15 @@ function SubjectRow({ s, selected, onSelect }: { s: ComparisonSubject; selected:
 					{s.kind === 'pool' ? `Pool ${s.name}` : s.name}
 				</button>
 			</td>
-			<td className="sw-table__num" data-col="asleep">
+			<td
+				className="sw-table__num"
+				data-col="asleep"
+				title={
+					s.before.asleep_share === null || s.after.asleep_share === null
+						? 'Unknown where a member’s power state could not be read'
+						: undefined
+				}
+			>
 				<Delta
 					before={pct(s.before.asleep_share)}
 					after={pct(s.after.asleep_share)}
@@ -56,7 +66,7 @@ function SubjectRow({ s, selected, onSelect }: { s: ComparisonSubject; selected:
 			</td>
 			<td className="sw-table__num sw-fg-3" data-col="observed">
 				{observed(s.before)} · {observed(s.after)}
-				{gaps > 0 && <span className="sw-cmp__gap"> ({span(gaps)} unobserved, left out)</span>}
+				{gaps >= NOTABLE_GAP_SECONDS && <span className="sw-cmp__gap"> ({span(gaps)} unobserved, left out)</span>}
 			</td>
 		</tr>
 	);
@@ -113,7 +123,7 @@ export function ChangeComparisonView({ comparison: c }: { comparison: ChangeComp
 				<div className="sw-cmp__title">{c.marker.label}</div>
 				<div className="sw-cmp__meta">
 					<span>{fmtDatetime(c.marker.at, hour12)}</span>
-					<span>{kindLabel(c.marker)}</span>
+					{kindLabel(c.marker) && <span>{kindLabel(c.marker)}</span>}
 					<Badge tone={c.marker.source === 'operator' ? 'info' : 'neutral'}>{sourceLabel(c.marker)}</Badge>
 				</div>
 			</header>
