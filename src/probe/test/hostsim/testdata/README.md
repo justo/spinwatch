@@ -19,7 +19,7 @@ it is visibly a guess, and the code carries an `UNVALIDATED(#N)` marker.
 | `diskstats/` | `/proc/diskstats` | the VM rig |
 | `cgroup/` | `/proc/<pid>/cgroup` | the VM rig |
 | `nsenter/` | nsenter's two failure diagnostics | the VM rig |
-| `midclt/` | TrueNAS middleware responses | the VM rig |
+| `midclt/` | TrueNAS middleware responses | the VM rig; `remedy-*` on the VM rigs, 2026-11-04, 25.10.7 and 27.0.0-RC.1 (#429) |
 | `sysfs/` | `/sys/block/<dev>/device/{vendor,model,vpd_pg89}` | the VM rig, 25.10.7 and 27.0.0-RC.1 (#356) |
 | `smartctl/` | `smartctl --json --nocheck=standby --info` (bundled 7.5) | the VM rig, 25.10.7 and 27.0.0-RC.1 (#356) |
 | `sgraw/` | `sg_raw` CHECK POWER MODE via ATA PASS-THROUGH(16), decoded sense fields | live TrueNAS 25.10, HGST and Seagate drives (#407) |
