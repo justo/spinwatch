@@ -37,7 +37,12 @@ const variant = (pool: string, kind: string) => {
 				],
 			},
 		],
-		undo: { id: 'undo', title: 'Undo', kind: 'steps', steps: [{ text: 'Reload', value: 'modprobe drivetemp' }] },
+		undo: {
+			id: 'undo',
+			title: 'Undo',
+			kind: 'steps',
+			steps: [{ text: 'Load the temperature driver again (or reboot)', value: 'sudo modprobe drivetemp' }],
+		},
 	};
 };
 
@@ -50,6 +55,7 @@ export const REMEDY = {
 	evidence: [
 		{
 			kind: 'timer_reset',
+			cause: null,
 			disk_id: 4,
 			disk: 'backup-1',
 			pool: 'backup',

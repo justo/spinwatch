@@ -119,11 +119,12 @@ export function RemedyCard({ remedy }: { remedy: RemedyView }) {
 						<h3 className="sw-remedy__section-title">Why it is offered</h3>
 						<ul className="sw-remedy__evidence">
 							{remedy.evidence.map(e => (
-								<li key={`${e.kind}:${e.disk_id}`}>
+								<li key={`${e.kind}:${e.cause ?? ''}:${e.disk_id}`}>
 									<span className="sw-remedy__drive">
 										{e.disk}
 										{e.pool && <span className="sw-remedy__dim"> · {e.pool}</span>}
 										{e.model && <span className="sw-remedy__dim"> · {e.model}</span>}
+										{e.cause && <span className="sw-remedy__dim"> · {e.cause.replace(/_/g, ' ')}</span>}
 									</span>
 									<span className="sw-remedy__text">{e.summary}</span>
 								</li>

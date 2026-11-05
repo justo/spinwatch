@@ -13,10 +13,10 @@ const variant = (host: ScriptHost): RemedyVariant => ({
 		},
 		{
 			id: 'install',
-			title: '1. Save the script on the NAS (as root, in System › Shell)',
+			title: '1. Save the script on the NAS (in System › Shell; the commands use sudo)',
 			kind: 'code',
 			language: 'sh',
-			content: `mkdir -p ${host.path.replace(/\/[^/]+$/, '')}\n`,
+			content: `sudo mkdir -p ${host.path.replace(/\/[^/]+$/, '')}\n`,
 		},
 		{
 			id: 'init',
@@ -41,8 +41,8 @@ const variant = (host: ScriptHost): RemedyVariant => ({
 		title: 'Undo',
 		kind: 'steps',
 		steps: [
-			{ text: 'Delete the cron job.' },
-			{ text: 'Load the temperature driver again, as root (or reboot)', value: 'modprobe drivetemp' },
+			{ text: 'Delete the cron job described “SpinWatch:truenas-spindown lets HDDs spin down (NAS-137887)”.' },
+			{ text: 'Load the temperature driver again (or reboot)', value: 'sudo modprobe drivetemp' },
 		],
 	},
 });
@@ -57,6 +57,7 @@ export function remedyFixture(p: Partial<RemedyView> = {}): RemedyView {
 		evidence: [
 			{
 				kind: 'timer_reset',
+				cause: null,
 				disk_id: 4,
 				disk: 'backup-1',
 				pool: 'backup',
@@ -75,7 +76,7 @@ export function remedyFixture(p: Partial<RemedyView> = {}): RemedyView {
 				variant({
 					pool: 'fast',
 					kind: 'ssd',
-					reason: 'fast has no spinning drive.',
+					reason: 'SpinWatch sees no spinning drive in fast, so reading the script there should wake nothing.',
 					path: '/mnt/fast/spinwatch/spindown.sh',
 				}),
 				variant({

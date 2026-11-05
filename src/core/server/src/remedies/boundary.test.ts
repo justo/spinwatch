@@ -25,19 +25,43 @@ function files(dir: string): string[] {
 	});
 }
 
-const imports = (src: string) => [...src.matchAll(/(?:from|import)\s*\(?\s*'([^']+)'/g)].map(m => m[1]!);
+const imports = (src: string) =>
+	[...src.matchAll(/(?:from|import|require)\s*\(?\s*['"`]([^'"`]+)['"`]/g)].map(m => m[1]!);
+
+// Each import or re-export statement with whether it brings in types only.
+const statements = (src: string) =>
+	[...src.matchAll(/^(?:import|export)\s+(type\s+)?[^;]*?from\s*['"]([^'"]+)['"]/gms)].map(m => ({
+		typeOnly: m[1] !== undefined,
+		spec: m[2]!,
+	}));
 
 describe('remedies boundary', () => {
-	test('remedy definitions are pure: no database, probe, network, process or filesystem', () => {
-		const banned = [/^bun:sqlite$/, /\/db(\/|$)/, /probe-client/, /^node:/, /^(fs|child_process|net|http|https)$/];
+	test('remedy definitions import only shared types, each other, or types from elsewhere', () => {
 		const offenders: string[] = [];
 		for (const f of files(REMEDIES)) {
 			const rel = relative(REMEDIES, f);
 			if (READ_SIDE.has(rel)) continue;
 			const src = readFileSync(f, 'utf8');
-			for (const i of imports(src)) if (banned.some(b => b.test(i))) offenders.push(`${rel} imports ${i}`);
-			for (const call of ['Bun.spawn', 'Bun.write', 'fetch(', 'Date.now(']) {
-				if (src.includes(call)) offenders.push(`${rel} calls ${call}`);
+			for (const { typeOnly, spec } of statements(src)) {
+				const inside = spec.startsWith('.') && resolve(dirname(f), spec).startsWith(REMEDIES);
+				if (spec === '@spinwatch/shared' || inside || typeOnly) continue;
+				offenders.push(`${rel} imports ${spec}`);
+			}
+			for (const i of imports(src)) {
+				if (/^(bun:|node:)|^(fs|child_process|net|http|https|os|path)$/.test(i)) offenders.push(`${rel} imports ${i}`);
+			}
+		}
+		expect(offenders).toEqual([]);
+	});
+
+	test('remedy definitions are pure: no process, clock, network, filesystem or runtime APIs', () => {
+		const offenders: string[] = [];
+		for (const f of files(REMEDIES)) {
+			const rel = relative(REMEDIES, f);
+			if (READ_SIDE.has(rel)) continue;
+			const src = readFileSync(f, 'utf8');
+			for (const call of ['Bun.', 'require(', 'process.', 'fetch(', 'Date.now(', 'new Date', 'globalThis']) {
+				if (src.includes(call)) offenders.push(`${rel} uses ${call}`);
 			}
 		}
 		expect(offenders).toEqual([]);

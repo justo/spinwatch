@@ -1,6 +1,10 @@
+import { Database } from 'bun:sqlite';
 import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { SystemChanges } from '@spinwatch/shared';
-import { insertState, openMemoryDb, registerDisk } from '../db';
+import { insertState, openDb, openMemoryDb, registerDisk } from '../db';
 import { upsertConfig } from '../db/queries/config';
 import { insertPlatterIo } from '../db/queries/platterIo';
 import { setPoolMonitored } from '../db/queries/poolMonitoring';
@@ -103,7 +107,7 @@ describe('gatherEvidence', () => {
 });
 
 describe('hostPools', () => {
-	test('SSD-only pools first, then pools whose drives are all Always On; never the boot pool', () => {
+	test('Always On pools first (positive evidence), then pools with no spinning drive seen; never the boot pool', () => {
 		const db = openMemoryDb();
 		poolStatus(db, ['boot-pool', 'fast', 'tank', 'pool2', 'mixed']);
 		drive(db, '/dev/sda', 'tank');
@@ -111,9 +115,9 @@ describe('hostPools', () => {
 		drive(db, '/dev/sdc', 'pool2', 'ALWAYS ON');
 		drive(db, '/dev/sdd', 'mixed', 'ALWAYS ON');
 		drive(db, '/dev/sde', 'mixed', '30');
-		expect(hostPools(db)).toEqual([
-			{ pool: 'fast', kind: 'ssd' },
+		expect(hostPools(db, NOW)).toEqual([
 			{ pool: 'pool2', kind: 'always_on' },
+			{ pool: 'fast', kind: 'ssd' },
 		]);
 	});
 
@@ -123,7 +127,7 @@ describe('hostPools', () => {
 		drive(db, '/dev/sda', 'boot-pool', 'ALWAYS ON');
 		drive(db, '/dev/sdb', 'freenas-boot', 'ALWAYS ON');
 		drive(db, '/dev/sdc', 'tank', 'ALWAYS ON');
-		expect(hostPools(db)).toEqual([{ pool: 'tank', kind: 'always_on' }]);
+		expect(hostPools(db, NOW)).toEqual([{ pool: 'tank', kind: 'always_on' }]);
 	});
 
 	test('an HDD pool switched off in Settings is not offered: SpinWatch cannot say it stays awake', () => {
@@ -131,11 +135,61 @@ describe('hostPools', () => {
 		poolStatus(db, ['pool2']);
 		drive(db, '/dev/sdb', 'pool2', 'ALWAYS ON');
 		setPoolMonitored(db, 'pool2', false, NOW);
-		expect(hostPools(db)).toEqual([]);
+		expect(hostPools(db, NOW)).toEqual([]);
+	});
+
+	test('a pool that is not ONLINE or DEGRADED is never a host', () => {
+		const db = openMemoryDb();
+		upsertConfig(db, {
+			pool_status: JSON.stringify({
+				fast: { health: 'UNAVAIL' },
+				pool2: { health: 'FAULTED' },
+				pool3: { health: 'DEGRADED' },
+				pool4: { health: '' },
+			}),
+		});
+		drive(db, '/dev/sdb', 'pool2', 'ALWAYS ON');
+		expect(hostPools(db, NOW)).toEqual([{ pool: 'pool3', kind: 'ssd' }]);
+	});
+
+	test('an Always On pool is not a host when a member spins down on its own or was read asleep', () => {
+		const cases: [string, (db: Db, id: number) => void][] = [
+			[
+				'enabled EPC Standby Z',
+				(db, id) =>
+					db
+						.prepare('UPDATE disks SET epc = ? WHERE id = ?')
+						.run(JSON.stringify({ supported: true, standby_z: { enabled: true, ms: 1_800_000 } }), id),
+			],
+			['APM 127', (db, id) => db.prepare('UPDATE disks SET adv_power_mgmt = ? WHERE id = ?').run('127', id)],
+			['a sleep reading this week', db => insertState(db, '/dev/sdc', 'STANDBY', 'sleep', NOW - 3 * 86_400)],
+		];
+		for (const [name, apply] of cases) {
+			const db = openMemoryDb();
+			poolStatus(db, ['pool2']);
+			drive(db, '/dev/sdb', 'pool2', 'ALWAYS ON');
+			const id = drive(db, '/dev/sdc', 'pool2', 'ALWAYS ON');
+			apply(db, id);
+			expect([name, hostPools(db, NOW)]).toEqual([name, []]);
+		}
+	});
+
+	test('a disabled EPC timer, APM 128+ and a sleep reading older than a week keep an Always On host', () => {
+		const db = openMemoryDb();
+		poolStatus(db, ['pool2']);
+		const id = drive(db, '/dev/sdb', 'pool2', 'ALWAYS ON');
+		db.prepare('UPDATE disks SET epc = ?, adv_power_mgmt = ? WHERE id = ?').run(
+			JSON.stringify({ supported: true, standby_z: { enabled: false, ms: 0 } }),
+			'254',
+			id,
+		);
+		insertState(db, '/dev/sdb', 'STANDBY', 'sleep', NOW - 8 * 86_400);
+		insertState(db, '/dev/sdb', 'ACTIVE', 'spinning', NOW - 8 * 86_400 + 60);
+		expect(hostPools(db, NOW)).toEqual([{ pool: 'pool2', kind: 'always_on' }]);
 	});
 
 	test('nothing known: no hosts', () => {
-		expect(hostPools(openMemoryDb())).toEqual([]);
+		expect(hostPools(openMemoryDb(), NOW)).toEqual([]);
 	});
 });
 
@@ -145,6 +199,40 @@ describe('remedyInputs', () => {
 		expect(remedyInputs(db, NOW).version).toBeNull();
 		upsertConfig(db, { [TRUENAS_VERSION_KEY]: '25.10.7' });
 		expect(remedyInputs(db, NOW).version).toBe('25.10.7');
+	});
+
+	test('runs against a read-only database: the read side never writes', () => {
+		const dir = mkdtempSync(join(tmpdir(), 'remedies-ro-'));
+		try {
+			const path = join(dir, 'spinwatch.db');
+			const rw = openDb(path);
+			recording(rw);
+			poolStatus(rw, ['tank', 'fast']);
+			quiet(rw, drive(rw, '/dev/sda', 'tank'));
+			upsertConfig(rw, { [TRUENAS_VERSION_KEY]: '25.10.7' });
+			rw.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+			rw.close();
+			const ro = new Database(path, { readonly: true });
+			const inputs = remedyInputs(ro, NOW, 30);
+			ro.close();
+			expect(inputs.enabled).toBe(true);
+			expect(inputs.evidence.length).toBeGreaterThan(0);
+			expect(inputs.context.hostPools).toEqual([{ pool: 'fast', kind: 'ssd' }]);
+		} finally {
+			rmSync(dir, { recursive: true });
+		}
+	});
+
+	test('PATCH /api/config cannot set the TrueNAS release', async () => {
+		const db = openMemoryDb();
+		const app = apiRoutes(db, new EventStream());
+		const res = await app.request('/config', {
+			method: 'PATCH',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ [TRUENAS_VERSION_KEY]: '25.10.7', retention_days: '30' }),
+		});
+		expect(res.status).toBe(400);
+		expect(remedyInputs(db, NOW).version).toBeNull();
 	});
 
 	test('with the kill switch off it reads nothing else', () => {

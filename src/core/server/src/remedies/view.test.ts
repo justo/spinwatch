@@ -11,6 +11,7 @@ const flagged: TimerResetEvidence = {
 	model: 'HGST HDN726060ALE614',
 	outcome: 'raises',
 	qualifyingSeconds: 7200,
+	driveTimerSeconds: null,
 	summary: 'Spinning with no platter I/O for 2h, past its 30 min standby timer.',
 };
 const tolerant: TimerResetEvidence = { ...flagged, diskId: 1, disk: 'tank-1', outcome: 'slept', summary: '' };
@@ -43,6 +44,7 @@ describe('buildSystemChanges', () => {
 		expect(r.evidence).toEqual([
 			{
 				kind: 'timer_reset',
+				cause: null,
 				disk_id: 4,
 				disk: 'backup-1',
 				pool: 'backup',

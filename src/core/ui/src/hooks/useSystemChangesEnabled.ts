@@ -23,7 +23,8 @@ function load() {
 	api
 		.getConfig()
 		.then(cfg => setSystemChangesEnabled(systemChangesEnabled(cfg)))
-		.catch(() => {})
+		// The switch defaults on, so an unreadable config shows the section rather than hiding it until a reload.
+		.catch(() => setSystemChangesEnabled(true))
 		.finally(() => {
 			loading = false;
 		});
@@ -42,4 +43,8 @@ export function resetSystemChangesEnabledForTests(): void {
 	enabled = null;
 	loading = false;
 	listeners.clear();
+}
+
+export function systemChangesEnabledForTests(): boolean | null {
+	return enabled;
 }

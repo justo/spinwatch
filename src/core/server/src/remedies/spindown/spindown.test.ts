@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RemedyArtefact, RemedyDiyPlan } from '@spinwatch/shared';
@@ -9,6 +9,18 @@ import { spindown, spindownApplies } from './index';
 import { spindownStatus } from './status';
 import { command, PLACEHOLDER_POOL, planSpindown } from './plan';
 import { ENTRY_DESCRIPTION, SPINDOWN_SCRIPT, shQuote } from './script';
+
+// The web shell is not root, so the install runs through sudo; the stubs run it
+// as the test user and decide whether the pool reads as mounted.
+function stubEnv(root: string, mounted: 0 | 1): Record<string, string> {
+	const bin = join(root, '.bin');
+	mkdirSync(bin);
+	writeFileSync(join(bin, 'sudo'), '#!/bin/sh\nexec "$@"\n');
+	writeFileSync(join(bin, 'mountpoint'), `#!/bin/sh\nexit ${mounted}\n`);
+	chmodSync(join(bin, 'sudo'), 0o755);
+	chmodSync(join(bin, 'mountpoint'), 0o755);
+	return { ...process.env, PATH: `${bin}:${process.env.PATH}` } as Record<string, string>;
+}
 
 const TESTDATA = join(import.meta.dir, 'testdata');
 
@@ -48,11 +60,16 @@ const VARIANTS: Record<string, HostPool[]> = {
 };
 
 const base = { diskId: 1, disk: 'tank-1', pool: 'tank', model: 'HGST HDN726060ALE614', summary: '' };
-const timer = (outcome: TimerResetOutcome, qualifyingSeconds: number | null = null): TimerResetEvidence => ({
+const timer = (
+	outcome: TimerResetOutcome,
+	qualifyingSeconds: number | null = null,
+	driveTimerSeconds: number | null = null,
+): TimerResetEvidence => ({
 	...base,
 	kind: 'timer_reset',
 	outcome,
 	qualifyingSeconds,
+	driveTimerSeconds,
 });
 const cause = (c: string, count = 3): WakeCauseEvidence => ({
 	...base,
@@ -155,7 +172,7 @@ describe('plan', () => {
 				const v = planSpindown({ hostPools: [{ pool, kind: 'ssd' }], mountRoot: root }).variants[0]!;
 				const install = v.artefacts.find(a => a.id === 'install')!;
 				if (install.kind !== 'code') throw new Error('install is not code');
-				const r = Bun.spawnSync(['sh', '-c', install.content]);
+				const r = Bun.spawnSync(['sh', '-c', install.content], { env: stubEnv(root, 0) });
 				expect(r.stderr.toString()).toBe('');
 				expect(r.exitCode).toBe(0);
 				expect(readFileSync(v.host.path, 'utf8')).toBe(SPINDOWN_SCRIPT);
@@ -167,6 +184,34 @@ describe('plan', () => {
 		});
 	}
 
+	test('the install command writes nothing when the pool is not mounted', () => {
+		const root = mkdtempSync(join(tmpdir(), 'spindown-mnt-'));
+		try {
+			const v = planSpindown({ hostPools: [], mountRoot: root }).variants[0]!;
+			const install = v.artefacts.find(a => a.id === 'install')!;
+			if (install.kind !== 'code') throw new Error('install is not code');
+			const r = Bun.spawnSync(['sh', '-c', install.content], { env: stubEnv(root, 1) });
+			expect(r.exitCode).toBe(0);
+			expect(r.stdout.toString()).toContain('is not mounted; nothing was written.');
+			expect(existsSync(v.host.path)).toBe(false);
+		} finally {
+			rmSync(root, { recursive: true });
+		}
+	});
+
+	test('every root command the operator types says sudo', () => {
+		const v = planSpindown({ hostPools: VARIANTS.ssd! }).variants[0]!;
+		const install = v.artefacts.find(a => a.id === 'install')!;
+		if (install.kind !== 'code') throw new Error('install is not code');
+		for (const verb of ['mkdir', 'tee', 'chmod']) expect(install.content).toContain(`sudo ${verb} `);
+		const verify = v.artefacts.find(a => a.id === 'verify')!;
+		if (verify.kind !== 'steps') throw new Error('verify is not steps');
+		expect(verify.steps.map(s => s.value)).toContain(`sudo ${command(v.host)}`);
+		expect(verify.steps.map(s => s.value)).toContain('sudo journalctl -t spindown');
+		if (v.undo.kind !== 'steps') throw new Error('undo is not steps');
+		expect(v.undo.steps.map(s => s.value)).toContain('sudo modprobe drivetemp');
+	});
+
 	test('shQuote survives a single quote', () => {
 		const r = Bun.spawnSync(['sh', '-c', `printf %s ${shQuote("a'b c")}`]);
 		expect(r.stdout.toString()).toBe("a'b c");
@@ -177,6 +222,8 @@ describe('applies', () => {
 	const cases: [string, Evidence[], number][] = [
 		['nothing observed', [], 0],
 		['a #409 flag', [timer('raises', 7200)], 1],
+		['a #409 flag on a drive whose own EPC timer outlasts the stretch', [timer('raises', 7200, 10_800)], 0],
+		['a #409 flag on a drive whose own EPC timer is shorter than the stretch', [timer('raises', 7200, 1800)], 1],
 		['a stretch past the bar measured before the probe stopped recording', [timer('not_recording', 7200)], 1],
 		['a paused rule with no stretch past the bar', [timer('not_recording', null)], 0],
 		['a model that tolerates the reads and slept on time', [timer('slept')], 0],

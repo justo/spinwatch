@@ -89,7 +89,7 @@ describe('RemedyCard', () => {
 		const { container } = show(remedyFixture());
 		const undo = container.querySelector('.sw-remedy__undo') as HTMLDetailsElement;
 		expect(undo.open).toBe(false);
-		expect(within(undo).getByText('modprobe drivetemp')).toBeInTheDocument();
+		expect(within(undo).getByText('sudo modprobe drivetemp')).toBeInTheDocument();
 	});
 
 	test('not offered: no script, no steps and no managed path, only the reason', () => {

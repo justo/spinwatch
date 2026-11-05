@@ -28,6 +28,8 @@ export type RemedyVersionView = {
 
 export type RemedyEvidenceView = {
 	kind: 'timer_reset' | 'wake_cause';
+	// The #404 cause for a wake_cause, null for a timer reset.
+	cause: string | null;
 	disk_id: number;
 	disk: string;
 	pool: string;

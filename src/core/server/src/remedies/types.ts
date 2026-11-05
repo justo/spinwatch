@@ -19,6 +19,8 @@ export type TimerResetEvidence = DriveRef & {
 	outcome: TimerResetOutcome;
 	// The longest stretch past the bar, measured even while the rule is paused.
 	qualifyingSeconds: number | null;
+	// The drive's own EPC Standby Z in seconds, when enabled.
+	driveTimerSeconds: number | null;
 	summary: string;
 };
 
