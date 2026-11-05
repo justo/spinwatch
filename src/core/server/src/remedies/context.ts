@@ -54,7 +54,9 @@ export function hostPools(db: Database): HostPool[] {
 		.filter(p => p.state === 'flash_only' && !BOOT_POOLS.has(p.pool))
 		.map((p): HostPool => ({ pool: p.pool, kind: 'ssd' }));
 	const alwaysOn = [...monitoredMembers(db)]
-		.filter(([pool, ms]) => pool !== '' && ms.length > 0 && ms.every(m => m.standby === ALWAYS_ON))
+		.filter(
+			([pool, ms]) => pool !== '' && !BOOT_POOLS.has(pool) && ms.length > 0 && ms.every(m => m.standby === ALWAYS_ON),
+		)
 		.map(([pool]): HostPool => ({ pool, kind: 'always_on' }));
 	return [...ssd, ...alwaysOn];
 }

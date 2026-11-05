@@ -5,8 +5,8 @@ import { upsertConfig } from '../db/queries/config';
 import { insertPlatterIo } from '../db/queries/platterIo';
 import { setPoolMonitored } from '../db/queries/poolMonitoring';
 import { buildSleepInspection } from '../inspection';
-import { EventStream } from '../stream';
 import { apiRoutes } from '../routes/api';
+import { EventStream } from '../stream';
 import { gatherEvidence, hostPools, remedyInputs, TRUENAS_VERSION_KEY } from './context';
 
 type Db = ReturnType<typeof openMemoryDb>;
@@ -115,6 +115,15 @@ describe('hostPools', () => {
 			{ pool: 'fast', kind: 'ssd' },
 			{ pool: 'pool2', kind: 'always_on' },
 		]);
+	});
+
+	test('rotational boot pools are not hosts even when all drives are Always On', () => {
+		const db = openMemoryDb();
+		poolStatus(db, ['boot-pool', 'freenas-boot', 'tank']);
+		drive(db, '/dev/sda', 'boot-pool', 'ALWAYS ON');
+		drive(db, '/dev/sdb', 'freenas-boot', 'ALWAYS ON');
+		drive(db, '/dev/sdc', 'tank', 'ALWAYS ON');
+		expect(hostPools(db)).toEqual([{ pool: 'tank', kind: 'always_on' }]);
 	});
 
 	test('an HDD pool switched off in Settings is not offered: SpinWatch cannot say it stays awake', () => {
