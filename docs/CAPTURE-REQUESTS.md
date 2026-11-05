@@ -424,6 +424,27 @@ and `epcRetryFloor` (`src/probe/internal/drives/epccache.go`): the first
 before it. A drive that stays at 0xff across a whole gap, with no other I/O, is
 being held awake by the reads, and the factor has to grow.
 
+## 18. Remedy status facts — #429
+
+| | |
+|---|---|
+| Source | Either: the rig answers both |
+| Wakes drives | **No**: a sysfs stat and a middleware read |
+| Run as | root on the host, then inside the probe container |
+
+```sh
+midclt call system.info | jq .version                          # the release string remedies gate on
+test -d /sys/module/drivetemp && echo loaded || echo unloaded  # on the host
+docker exec <probe container> sh -c 'test -d /sys/module/drivetemp && echo loaded || echo unloaded'
+modprobe -r drivetemp   # then both of the last two again; modprobe drivetemp to restore
+```
+
+Settles `UNVALIDATED(#429)` in `internal/platform/tagged.go` (that `system.info`
+names the release in `version`, which core's `releaseOf` reads as `25.10`) and in
+`internal/kmod/kmod.go` (that the probe container's `/sys/module` is the host's).
+If the container disagrees with the host, every NAS reads as having the
+spin-down remedy applied.
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.
