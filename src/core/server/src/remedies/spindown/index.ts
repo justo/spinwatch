@@ -1,5 +1,6 @@
 import type { Evidence, Remedy } from '../types';
 import { planSpindown } from './plan';
+import { spindownStatus } from './status';
 
 // The causes #404 will name for the two middleware behaviours this stops.
 export const SPINDOWN_CAUSES = new Set(['temperature_read', 'smart_alert']);
@@ -39,9 +40,5 @@ export const spindown: Remedy = {
 	applies: spindownApplies,
 	notOffered: 'No drive shows its idle timer being reset, so there is nothing for this to fix.',
 	plan: planSpindown,
-	status: () => ({
-		state: 'unknown',
-		summary: 'SpinWatch does not detect yet whether this is in effect (#427).',
-		facts: [],
-	}),
+	status: spindownStatus,
 };
