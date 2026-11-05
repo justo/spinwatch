@@ -23,6 +23,7 @@ import Logs from './pages/Logs';
 import Capture from './pages/Capture';
 import ProcessDetail from './pages/ProcessDetail';
 import Inspection from './pages/Inspection';
+import SystemChanges from './pages/SystemChanges';
 import { ProbeDiagnostics, ProbeDiagnosticsBanner, useProbeCompat } from './components/ProbeDiagnostics';
 import { PlatformExpiryBanner } from './components/PlatformExpiryBanner';
 import type { PlatformStatus } from './api';
@@ -174,6 +175,7 @@ function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
 									<Route path="/drives" element={<Drives />} />
 									<Route path="/timeline" element={<Timeline />} />
 									<Route path="/inspection" element={<Inspection />} />
+									<Route path="/changes" element={<SystemChanges />} />
 									<Route path="/settings" element={<Settings />} />
 									<Route path="/system" element={<System />} />
 									<Route path="/logs" element={<Logs />} />

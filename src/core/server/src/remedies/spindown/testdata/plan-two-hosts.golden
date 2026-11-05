@@ -1,0 +1,213 @@
+intro: Save the script on a pool that never sleeps, then add two TrueNAS entries that run it: one at boot, one hourly. It takes no arguments.
+
+#### host ssd fast at /mnt/fast/spinwatch/spindown.sh
+fast has no spinning drive, so reading the script there wakes nothing.
+
+==== script: The script ====
+#!/bin/sh
+# Lets HDDs spin down on TrueNAS 25.10 (NAS-137887).
+# Run it at Post Init and hourly from cron; it needs no arguments.
+# Sunday 02:00-03:59 is left unblocked so the SMART alert check still runs weekly.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+# Stop the 5-min temperature reads (no disk temps). Retried: it fails while a reader holds the sensor open.
+if [ -d /sys/module/drivetemp ]; then
+  for _ in 1 2 3 4 5; do
+    modprobe -r drivetemp 2>/dev/null && break
+    sleep 2
+  done
+  if [ -d /sys/module/drivetemp ]; then
+    logger -t spindown "drivetemp still loaded"
+  else
+    logger -t spindown "drivetemp unloaded"
+  fi
+fi
+
+dow=$(date +%u); hour=$(date +%H)
+if [ "$dow" = 7 ] && { [ "$hour" = 02 ] || [ "$hour" = 03 ]; }; then
+  logger -t spindown "weekly window: SMART alert check left unblocked"
+  exit 0
+fi
+
+# ~67 min lock; hourly runs overlap, so the 90-min smartctl -x never runs outside the window.
+if timeout 30 midclt call alert.block_source SMART 4000 >/dev/null 2>&1; then
+  logger -t spindown "SMART alert source blocked for 4000s"
+else
+  logger -t spindown "could not block SMART alert source"
+fi
+
+==== install: 1. Save the script on the NAS (as root, in System › Shell) ====
+mkdir -p /mnt/fast/spinwatch
+cat > /mnt/fast/spinwatch/spindown.sh <<'SPINWATCH_EOF'
+#!/bin/sh
+# Lets HDDs spin down on TrueNAS 25.10 (NAS-137887).
+# Run it at Post Init and hourly from cron; it needs no arguments.
+# Sunday 02:00-03:59 is left unblocked so the SMART alert check still runs weekly.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+# Stop the 5-min temperature reads (no disk temps). Retried: it fails while a reader holds the sensor open.
+if [ -d /sys/module/drivetemp ]; then
+  for _ in 1 2 3 4 5; do
+    modprobe -r drivetemp 2>/dev/null && break
+    sleep 2
+  done
+  if [ -d /sys/module/drivetemp ]; then
+    logger -t spindown "drivetemp still loaded"
+  else
+    logger -t spindown "drivetemp unloaded"
+  fi
+fi
+
+dow=$(date +%u); hour=$(date +%H)
+if [ "$dow" = 7 ] && { [ "$hour" = 02 ] || [ "$hour" = 03 ]; }; then
+  logger -t spindown "weekly window: SMART alert check left unblocked"
+  exit 0
+fi
+
+# ~67 min lock; hourly runs overlap, so the 90-min smartctl -x never runs outside the window.
+if timeout 30 midclt call alert.block_source SMART 4000 >/dev/null 2>&1; then
+  logger -t spindown "SMART alert source blocked for 4000s"
+else
+  logger -t spindown "could not block SMART alert source"
+fi
+SPINWATCH_EOF
+chmod 755 /mnt/fast/spinwatch/spindown.sh
+
+==== init: 2. Run it at boot ====
+1. Open System › Advanced Settings › Init/Shutdown Scripts and click Add.
+2. Description → SpinWatch:truenas-spindown lets HDDs spin down (NAS-137887)
+3. Type → Command
+4. Command → /bin/sh /mnt/fast/spinwatch/spindown.sh
+5. When → Post Init
+6. Enabled → checked
+7. Timeout: the default 10 seconds is too short for the worst case → 60
+8. Save.
+
+==== cron: 3. Run it every hour ====
+1. Open System › Advanced Settings › Cron Jobs and click Add.
+2. Description → SpinWatch:truenas-spindown lets HDDs spin down (NAS-137887)
+3. Command → /bin/sh /mnt/fast/spinwatch/spindown.sh
+4. Run As User → root
+5. Schedule: Hourly → 0 * * * *
+6. Hide Standard Output → checked
+7. Hide Standard Error → checked
+8. Enabled → checked
+9. Save.
+
+==== verify: 4. Run it once now and check it worked ====
+1. Run it now rather than waiting for the hour, as root → /bin/sh /mnt/fast/spinwatch/spindown.sh
+2. Each run logs what it did → journalctl -t spindown
+3. The temperature driver should be gone: this prints “unloaded” → test -d /sys/module/drivetemp && echo loaded || echo unloaded
+
+==== undo: Undo ====
+1. Delete the Init/Shutdown script described “SpinWatch:truenas-spindown lets HDDs spin down (NAS-137887)”.
+2. Delete the cron job described “SpinWatch:truenas-spindown lets HDDs spin down (NAS-137887)”.
+3. Load the temperature driver again, as root (or reboot) → modprobe drivetemp
+4. Remove the script file → rm /mnt/fast/spinwatch/spindown.sh
+5. The SMART alert block lapses by itself within about 67 minutes; nothing to undo there.
+
+#### host always_on pool2 at /mnt/pool2/spinwatch/spindown.sh
+Every drive in pool2 has HDD Standby set to Always On, so it never sleeps.
+
+==== script: The script ====
+#!/bin/sh
+# Lets HDDs spin down on TrueNAS 25.10 (NAS-137887).
+# Run it at Post Init and hourly from cron; it needs no arguments.
+# Sunday 02:00-03:59 is left unblocked so the SMART alert check still runs weekly.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+# Stop the 5-min temperature reads (no disk temps). Retried: it fails while a reader holds the sensor open.
+if [ -d /sys/module/drivetemp ]; then
+  for _ in 1 2 3 4 5; do
+    modprobe -r drivetemp 2>/dev/null && break
+    sleep 2
+  done
+  if [ -d /sys/module/drivetemp ]; then
+    logger -t spindown "drivetemp still loaded"
+  else
+    logger -t spindown "drivetemp unloaded"
+  fi
+fi
+
+dow=$(date +%u); hour=$(date +%H)
+if [ "$dow" = 7 ] && { [ "$hour" = 02 ] || [ "$hour" = 03 ]; }; then
+  logger -t spindown "weekly window: SMART alert check left unblocked"
+  exit 0
+fi
+
+# ~67 min lock; hourly runs overlap, so the 90-min smartctl -x never runs outside the window.
+if timeout 30 midclt call alert.block_source SMART 4000 >/dev/null 2>&1; then
+  logger -t spindown "SMART alert source blocked for 4000s"
+else
+  logger -t spindown "could not block SMART alert source"
+fi
+
+==== install: 1. Save the script on the NAS (as root, in System › Shell) ====
+mkdir -p /mnt/pool2/spinwatch
+cat > /mnt/pool2/spinwatch/spindown.sh <<'SPINWATCH_EOF'
+#!/bin/sh
+# Lets HDDs spin down on TrueNAS 25.10 (NAS-137887).
+# Run it at Post Init and hourly from cron; it needs no arguments.
+# Sunday 02:00-03:59 is left unblocked so the SMART alert check still runs weekly.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+# Stop the 5-min temperature reads (no disk temps). Retried: it fails while a reader holds the sensor open.
+if [ -d /sys/module/drivetemp ]; then
+  for _ in 1 2 3 4 5; do
+    modprobe -r drivetemp 2>/dev/null && break
+    sleep 2
+  done
+  if [ -d /sys/module/drivetemp ]; then
+    logger -t spindown "drivetemp still loaded"
+  else
+    logger -t spindown "drivetemp unloaded"
+  fi
+fi
+
+dow=$(date +%u); hour=$(date +%H)
+if [ "$dow" = 7 ] && { [ "$hour" = 02 ] || [ "$hour" = 03 ]; }; then
+  logger -t spindown "weekly window: SMART alert check left unblocked"
+  exit 0
+fi
+
+# ~67 min lock; hourly runs overlap, so the 90-min smartctl -x never runs outside the window.
+if timeout 30 midclt call alert.block_source SMART 4000 >/dev/null 2>&1; then
+  logger -t spindown "SMART alert source blocked for 4000s"
+else
+  logger -t spindown "could not block SMART alert source"
+fi
+SPINWATCH_EOF
+chmod 755 /mnt/pool2/spinwatch/spindown.sh
+
+==== init: 2. Run it at boot ====
+1. Open System › Advanced Settings › Init/Shutdown Scripts and click Add.
+2. Description → SpinWatch:truenas-spindown lets HDDs spin down (NAS-137887)
+3. Type → Command
+4. Command → /bin/sh /mnt/pool2/spinwatch/spindown.sh
+5. When → Post Init
+6. Enabled → checked
+7. Timeout: the default 10 seconds is too short for the worst case → 60
+8. Save.
+
+==== cron: 3. Run it every hour ====
+1. Open System › Advanced Settings › Cron Jobs and click Add.
+2. Description → SpinWatch:truenas-spindown lets HDDs spin down (NAS-137887)
+3. Command → /bin/sh /mnt/pool2/spinwatch/spindown.sh
+4. Run As User → root
+5. Schedule: Hourly → 0 * * * *
+6. Hide Standard Output → checked
+7. Hide Standard Error → checked
+8. Enabled → checked
+9. Save.
+
+==== verify: 4. Run it once now and check it worked ====
+1. Run it now rather than waiting for the hour, as root → /bin/sh /mnt/pool2/spinwatch/spindown.sh
+2. Each run logs what it did → journalctl -t spindown
+3. The temperature driver should be gone: this prints “unloaded” → test -d /sys/module/drivetemp && echo loaded || echo unloaded
+
+==== undo: Undo ====
+1. Delete the Init/Shutdown script described “SpinWatch:truenas-spindown lets HDDs spin down (NAS-137887)”.
+2. Delete the cron job described “SpinWatch:truenas-spindown lets HDDs spin down (NAS-137887)”.
+3. Load the temperature driver again, as root (or reboot) → modprobe drivetemp
+4. Remove the script file → rm /mnt/pool2/spinwatch/spindown.sh
+5. The SMART alert block lapses by itself within about 67 minutes; nothing to undo there.

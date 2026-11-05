@@ -6,6 +6,7 @@ import type {
 	PlatterIoResponse,
 	PoolMonitoring,
 	SleepInspection,
+	SystemChanges,
 	WakeSmbClients,
 } from '@spinwatch/shared';
 export * from './types';
@@ -187,6 +188,7 @@ export const api = {
 			body: JSON.stringify({ monitored }),
 		}),
 	getInspection: () => request<SleepInspection>('/api/inspection'),
+	getRemedies: () => request<SystemChanges>('/api/remedies'),
 	getKbDigest: () => request<KbDigest>('/api/knowledge/digest'),
 	dismissKbDigest: () => request<{ ok: boolean }>('/api/knowledge/digest/dismiss', { method: 'POST' }),
 	getKbPrograms: () => request<{ fingerprint: string; programs: KbProgram[] }>('/api/knowledge/programs'),

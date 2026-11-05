@@ -3,12 +3,14 @@ import { useDaemonStatus } from '../hooks/useDaemonStatus';
 import { useSystemInfo } from '../hooks/useSystemInfo';
 import { useAuth } from '../hooks/useAuth';
 import { useCapture } from '../hooks/useCapture';
+import { useSystemChangesEnabled } from '../hooks/useSystemChangesEnabled';
 
 type IconName =
 	| 'dashboard'
 	| 'drives'
 	| 'timeline'
 	| 'inspection'
+	| 'changes'
 	| 'events'
 	| 'settings'
 	| 'system'
@@ -46,6 +48,9 @@ const MAIN_NAV: NavEntry[] = [
 	{ to: '/logs', label: 'Logs', icon: 'logs' },
 ];
 
+// Beside Sleep inspection, whose findings are its evidence; hidden by the Settings kill switch.
+const CHANGES_NAV: NavEntry = { to: '/changes', label: 'System changes', icon: 'changes' };
+
 // Shown only once a capture exists on disk (tools/replace-capture/capture.sh).
 // A permanent entry for a one-off hardware operation would be dead weight in
 // every install that never runs one; the page stays reachable by URL either way.
@@ -81,6 +86,9 @@ function NavIcon({ name }: { name: IconName }) {
 					<circle cx="11" cy="11" r="6" />
 					<line x1="15.5" y1="15.5" x2="21" y2="21" />
 				</>
+			)}
+			{name === 'changes' && (
+				<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z" />
 			)}
 			{/* A wake is a spin-up: the bolt reads as "something woke a drive", and
 			    stays distinct from the log page's document. */}
@@ -147,6 +155,7 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 	const { status: authStatus, logout } = useAuth();
 	// Polled slowly here: the sidebar only needs to know whether the entry exists.
 	const capture = useCapture(60_000);
+	const changes = useSystemChangesEnabled();
 	const showSignOut = authStatus?.authenticated ?? false;
 
 	return (
@@ -160,9 +169,11 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 			</div>
 
 			<nav className="sw-nav">
-				{MAIN_NAV.map(item => (
-					<NavItem key={item.to} {...item} onNavigate={onNavigate} />
-				))}
+				{(changes === true ? MAIN_NAV.flatMap(e => (e.to === '/inspection' ? [e, CHANGES_NAV] : [e])) : MAIN_NAV).map(
+					item => (
+						<NavItem key={item.to} {...item} onNavigate={onNavigate} />
+					),
+				)}
 
 				{capture?.configured && (
 					<>

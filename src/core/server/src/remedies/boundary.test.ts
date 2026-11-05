@@ -1,0 +1,60 @@
+import { describe, expect, test } from 'bun:test';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+
+// The remedies are walled off (#425): one directory directs system changes, its
+// definitions are pure, and only the files named here may reach into it.
+const SRC = join(import.meta.dir, '..');
+const REMEDIES = import.meta.dir;
+
+// The one file in remedies/ that reads anything, and it only reads the database.
+const READ_SIDE = new Set(['context.ts']);
+
+// Everything outside remedies/ allowed to import it.
+const IMPORTERS = new Set(['routes/api/remedies.ts']);
+
+function files(dir: string): string[] {
+	return readdirSync(dir).flatMap(name => {
+		const p = join(dir, name);
+		if (statSync(p).isDirectory()) return name === 'testdata' ? [] : files(p);
+		return p.endsWith('.ts') && !p.endsWith('.test.ts') ? [p] : [];
+	});
+}
+
+const imports = (src: string) => [...src.matchAll(/(?:from|import)\s*\(?\s*'([^']+)'/g)].map(m => m[1]!);
+
+describe('remedies boundary', () => {
+	test('remedy definitions are pure: no database, probe, network, process or filesystem', () => {
+		const banned = [/^bun:sqlite$/, /\/db(\/|$)/, /probe-client/, /^node:/, /^(fs|child_process|net|http|https)$/];
+		const offenders: string[] = [];
+		for (const f of files(REMEDIES)) {
+			const rel = relative(REMEDIES, f);
+			if (READ_SIDE.has(rel)) continue;
+			const src = readFileSync(f, 'utf8');
+			for (const i of imports(src)) if (banned.some(b => b.test(i))) offenders.push(`${rel} imports ${i}`);
+			for (const call of ['Bun.spawn', 'Bun.write', 'fetch(', 'Date.now(']) {
+				if (src.includes(call)) offenders.push(`${rel} calls ${call}`);
+			}
+		}
+		expect(offenders).toEqual([]);
+	});
+
+	test('the read side never writes', () => {
+		for (const name of READ_SIDE) {
+			const src = readFileSync(join(REMEDIES, name), 'utf8');
+			expect(src).not.toMatch(/\b(INSERT|UPDATE|DELETE|REPLACE)\b/);
+			expect(src).not.toMatch(/upsertConfig|\.run\(/);
+			expect(imports(src).filter(i => /probe-client|^node:/.test(i))).toEqual([]);
+		}
+	});
+
+	test('only the listed files import the remedies', () => {
+		const importers = files(SRC)
+			.filter(f => !f.startsWith(REMEDIES))
+			.filter(f =>
+				imports(readFileSync(f, 'utf8')).some(i => i.startsWith('.') && resolve(dirname(f), i).startsWith(REMEDIES)),
+			)
+			.map(f => relative(SRC, f));
+		expect(importers.sort()).toEqual([...IMPORTERS].sort());
+	});
+});

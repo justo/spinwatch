@@ -24,6 +24,7 @@ import { maintenanceRoutes } from './maintenance';
 import { platformRoutes } from './platform';
 import { captureRoutes } from './capture';
 import { inspectionRoutes } from './inspection';
+import { remedyRoutes } from './remedies';
 
 // Browser-facing REST + SSE. Composes the per-domain route modules onto one
 // router; mounted at /api by index.ts. Each module owns its endpoints and pulls
@@ -65,6 +66,7 @@ export function apiRoutes(
 	app.route('/', platformRoutes(db, probe));
 	app.route('/', captureRoutes());
 	app.route('/', inspectionRoutes(db, pollIntervalSeconds));
+	app.route('/', remedyRoutes(db, pollIntervalSeconds));
 
 	return app;
 }

@@ -1,0 +1,186 @@
+import { useState } from 'react';
+import { Link } from 'react-router';
+import type { RemedyArtefact, RemedyState, RemedyView } from '@spinwatch/shared';
+import { Badge } from './ui/Badge';
+import { CopyButton } from './CopyButton';
+
+const STATE: Record<RemedyState, { label: string; tone: 'ok' | 'warn' | 'alert' | 'info' | 'neutral' }> = {
+	not_applied: { label: 'Not applied', tone: 'neutral' },
+	applied_by_hand: { label: 'Applied by hand', tone: 'ok' },
+	applied_by_spinwatch: { label: 'Applied by SpinWatch', tone: 'ok' },
+	partial: { label: 'Partly in effect', tone: 'warn' },
+	lapsed: { label: 'Lapsed', tone: 'alert' },
+	drifted: { label: 'Drifted', tone: 'warn' },
+	unknown: { label: 'Status unknown', tone: 'neutral' },
+};
+
+function Artefact({ artefact }: { artefact: RemedyArtefact }) {
+	if (artefact.kind === 'code') {
+		return (
+			<section className="sw-remedy__artefact" data-artefact={artefact.id}>
+				<header className="sw-remedy__artefact-head">
+					<h4>{artefact.title}</h4>
+					<CopyButton text={artefact.content} />
+				</header>
+				<pre className="sw-remedy__code">
+					<code>{artefact.content}</code>
+				</pre>
+			</section>
+		);
+	}
+	return (
+		<section className="sw-remedy__artefact" data-artefact={artefact.id}>
+			<header className="sw-remedy__artefact-head">
+				<h4>{artefact.title}</h4>
+			</header>
+			<ol className="sw-remedy__steps">
+				{artefact.steps.map((s, i) => (
+					<li key={i}>
+						<span className="sw-remedy__step-text">{s.text}</span>
+						{s.value !== undefined && (
+							<span className="sw-remedy__step-value">
+								<code>{s.value}</code>
+								<CopyButton text={s.value} />
+							</span>
+						)}
+					</li>
+				))}
+			</ol>
+		</section>
+	);
+}
+
+function DoItYourself({ remedy }: { remedy: RemedyView }) {
+	const [index, setIndex] = useState(0);
+	const diy = remedy.diy!;
+	const variant = diy.variants[Math.min(index, diy.variants.length - 1)]!;
+	return (
+		<div className="sw-remedy__path" data-path="diy">
+			<h3 className="sw-remedy__path-title">Do it yourself</h3>
+			<p className="sw-remedy__text">{diy.intro}</p>
+			<div className="sw-remedy__host">
+				{diy.variants.length > 1 ? (
+					<label>
+						<span className="sw-remedy__label">Save the script on</span>
+						<select className="sw-input" value={index} onChange={e => setIndex(Number(e.target.value))}>
+							{diy.variants.map((v, i) => (
+								<option key={v.host.path} value={i}>
+									{v.host.pool}
+								</option>
+							))}
+						</select>
+					</label>
+				) : (
+					<span className="sw-remedy__label">Script location</span>
+				)}
+				<code className="sw-remedy__path-value">{variant.host.path}</code>
+				<p className={`sw-remedy__text${variant.host.kind === 'placeholder' ? ' sw-remedy__text--warn' : ''}`}>
+					{variant.host.reason}
+				</p>
+			</div>
+			{variant.artefacts.map(a => (
+				<Artefact key={`${variant.host.path}:${a.id}`} artefact={a} />
+			))}
+			<details className="sw-remedy__undo">
+				<summary>Undo</summary>
+				<Artefact artefact={variant.undo} />
+			</details>
+		</div>
+	);
+}
+
+export function RemedyCard({ remedy }: { remedy: RemedyView }) {
+	const state = STATE[remedy.status.state];
+	return (
+		<article className={`sw-card sw-remedy${remedy.offered ? ' is-offered' : ''}`} data-remedy={remedy.id}>
+			<header className="sw-card__head">
+				<span className="eyebrow">{remedy.title}</span>
+				<span className="sw-card__meta sw-remedy__badges">
+					<Badge tone={remedy.offered ? 'warn' : 'neutral'}>{remedy.offered ? 'Offered' : 'Not offered'}</Badge>
+					<Badge tone={state.tone}>{state.label}</Badge>
+				</span>
+			</header>
+			<div className="sw-card__body">
+				<p className="sw-remedy__text">{remedy.summary}</p>
+
+				{!remedy.offered && <p className="sw-remedy__text sw-remedy__text--dim">{remedy.not_offered}</p>}
+
+				{remedy.evidence.length > 0 && (
+					<section className="sw-remedy__section" data-section="why">
+						<h3 className="sw-remedy__section-title">Why it is offered</h3>
+						<ul className="sw-remedy__evidence">
+							{remedy.evidence.map(e => (
+								<li key={`${e.kind}:${e.disk_id}`}>
+									<span className="sw-remedy__drive">
+										{e.disk}
+										{e.pool && <span className="sw-remedy__dim"> · {e.pool}</span>}
+										{e.model && <span className="sw-remedy__dim"> · {e.model}</span>}
+									</span>
+									<span className="sw-remedy__text">{e.summary}</span>
+								</li>
+							))}
+						</ul>
+						<Link className="sw-remedy__more" to="/inspection">
+							See the Sleep inspection
+						</Link>
+					</section>
+				)}
+
+				{remedy.offered && (
+					<div className="sw-remedy__cols">
+						<section className="sw-remedy__section" data-section="changes">
+							<h3 className="sw-remedy__section-title">What it changes</h3>
+							<ul className="sw-remedy__list">
+								{remedy.changes.map(c => (
+									<li key={c}>{c}</li>
+								))}
+							</ul>
+						</section>
+						<section className="sw-remedy__section" data-section="costs">
+							<h3 className="sw-remedy__section-title">What it costs</h3>
+							<ul className="sw-remedy__list sw-remedy__list--costs">
+								{remedy.costs.map(c => (
+									<li key={c}>{c}</li>
+								))}
+							</ul>
+						</section>
+					</div>
+				)}
+
+				<p className="sw-remedy__text sw-remedy__text--dim" data-section="status">
+					{remedy.status.summary}
+				</p>
+
+				{remedy.version.note && (
+					<p className="sw-remedy__text sw-remedy__text--warn" data-section="version">
+						{remedy.version.note}
+					</p>
+				)}
+
+				{remedy.diy && <DoItYourself remedy={remedy} />}
+
+				{remedy.offered && (
+					<div className="sw-remedy__path" data-path="managed">
+						<h3 className="sw-remedy__path-title">Let SpinWatch manage it</h3>
+						<button type="button" className="sw-btn sw-btn--secondary" disabled={!remedy.managed.available}>
+							Preview the change
+						</button>
+						{!remedy.managed.available && (
+							<p className="sw-remedy__text sw-remedy__text--dim">{remedy.managed.reason}</p>
+						)}
+					</div>
+				)}
+
+				{remedy.links.length > 0 && (
+					<p className="sw-remedy__links">
+						{remedy.links.map(l => (
+							<a key={l.url} href={l.url} target="_blank" rel="noreferrer">
+								{l.label}
+							</a>
+						))}
+					</p>
+				)}
+			</div>
+		</article>
+	);
+}
