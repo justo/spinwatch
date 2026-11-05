@@ -64,10 +64,10 @@ test('the long script scrolls inside its box, never the page, on a phone', async
 
 test('switched off: no nav entry, and the page points to Settings', async ({ page }) => {
 	await stub(page, false);
-	await page.goto('/inspection', { waitUntil: 'domcontentloaded' });
+	await page.goto('/changes', { waitUntil: 'domcontentloaded' });
+	// The disabled page only renders once the config has resolved, so the nav check below is not vacuous.
+	await expect(page.locator('[data-state="disabled"]')).toContainText('switched off');
 	await expect(page.getByRole('link', { name: 'Sleep inspection' })).toBeVisible();
 	await expect(page.getByRole('link', { name: 'System changes' })).toHaveCount(0);
-	await page.goto('/changes', { waitUntil: 'domcontentloaded' });
-	await expect(page.locator('[data-state="disabled"]')).toContainText('switched off');
 	await expect(page.locator(card)).toHaveCount(0);
 });

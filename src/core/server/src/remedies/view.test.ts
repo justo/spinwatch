@@ -44,6 +44,7 @@ describe('buildSystemChanges', () => {
 		expect(r.evidence).toEqual([
 			{
 				kind: 'timer_reset',
+				cause: null,
 				disk_id: 4,
 				disk: 'backup-1',
 				pool: 'backup',

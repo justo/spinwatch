@@ -5,7 +5,11 @@ import SystemChanges from './SystemChanges';
 import { Sidebar } from '../components/Sidebar';
 import { api } from '../api';
 import { remedyFixture } from '../test/remedyFixture';
-import { resetSystemChangesEnabledForTests, setSystemChangesEnabled } from '../hooks/useSystemChangesEnabled';
+import {
+	resetSystemChangesEnabledForTests,
+	setSystemChangesEnabled,
+	systemChangesEnabledForTests as useSystemChangesEnabledValue,
+} from '../hooks/useSystemChangesEnabled';
 
 vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ status: null, logout: () => {} }) }));
 
@@ -80,11 +84,20 @@ describe('kill switch in the nav', () => {
 		expect(screen.queryByRole('link', { name: 'System changes' })).not.toBeInTheDocument();
 	});
 
-	test('a stored false hides it from the first render', async () => {
+	test('a stored false hides it once the config has resolved', async () => {
 		const get = vi.spyOn(api, 'getConfig').mockResolvedValue({ system_changes_enabled: 'false' });
 		nav();
 		await waitFor(() => expect(get).toHaveBeenCalled());
-		await screen.findByRole('link', { name: 'Sleep inspection' });
+		await act(async () => {
+			await get.mock.results[0]!.value;
+		});
+		expect(useSystemChangesEnabledValue()).toBe(false);
 		expect(screen.queryByRole('link', { name: 'System changes' })).not.toBeInTheDocument();
+	});
+
+	test('an unreadable config shows the section rather than hiding it until a reload', async () => {
+		vi.spyOn(api, 'getConfig').mockRejectedValue(new Error('500'));
+		nav();
+		await screen.findByRole('link', { name: 'System changes' });
 	});
 });

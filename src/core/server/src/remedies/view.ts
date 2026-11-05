@@ -14,7 +14,15 @@ export type ViewInputs = {
 export const MANAGED_PATH_BUILT = false;
 
 function evidenceView(e: Evidence): RemedyEvidenceView {
-	return { kind: e.kind, disk_id: e.diskId, disk: e.disk, pool: e.pool, model: e.model, summary: e.summary };
+	return {
+		kind: e.kind,
+		cause: e.kind === 'wake_cause' ? e.cause : null,
+		disk_id: e.diskId,
+		disk: e.disk,
+		pool: e.pool,
+		model: e.model,
+		summary: e.summary,
+	};
 }
 
 function versionView(r: Remedy, nas: string | null, gate: VersionGate): RemedyVersionView {

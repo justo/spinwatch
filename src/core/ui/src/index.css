@@ -4510,6 +4510,14 @@ a:focus-visible {
 	gap: 6px;
 	max-width: 100%;
 }
+.sw-visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	white-space: nowrap;
+}
 .sw-copy {
 	padding: 2px 8px;
 	font-size: var(--t-xs);

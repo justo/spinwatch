@@ -13,6 +13,7 @@ import type { ViewInputs } from './view';
 // nothing in `remedies/` outside this file touches it.
 
 // The NAS's TrueNAS release, read from the middleware by the probe (#427); absent means unknown.
+// PATCH /api/config refuses it (PROBE_OWNED_CONFIG_KEYS), since #430 will gate on it.
 export const TRUENAS_VERSION_KEY = 'truenas_version';
 
 // Never under /mnt, so never a place to save a script.
