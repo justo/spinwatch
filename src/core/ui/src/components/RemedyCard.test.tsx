@@ -126,4 +126,38 @@ describe('RemedyCard', () => {
 		show(remedyFixture());
 		expect(screen.getByText('Status unknown')).toBeInTheDocument();
 	});
+
+	test('shows a recorded status with the facts it was judged on', () => {
+		const { container } = show(
+			remedyFixture({
+				status: {
+					state: 'lapsed',
+					summary: 'It was in effect, but the temperature driver is loaded again.',
+					facts: [
+						{ label: 'Temperature driver (drivetemp)', value: 'loaded' },
+						{ label: 'Cron job', value: '1 in place' },
+					],
+				},
+			}),
+		);
+		expect(screen.getByText('Lapsed')).toBeInTheDocument();
+		const status = container.querySelector('[data-section="status"]') as HTMLElement;
+		expect(status).toHaveAttribute('data-state', 'lapsed');
+		expect(within(status).getByText('Temperature driver (drivetemp)')).toBeInTheDocument();
+		expect(within(status).getByText('loaded')).toBeInTheDocument();
+		expect(within(status).getByText(/loaded again/)).toBeInTheDocument();
+	});
+
+	for (const [state, label] of [
+		['not_applied', 'Not applied'],
+		['applied_by_hand', 'Applied by hand'],
+		['applied_by_spinwatch', 'Applied by SpinWatch'],
+		['partial', 'Partly in effect'],
+		['drifted', 'Drifted'],
+	] as const) {
+		test(`labels ${state}`, () => {
+			show(remedyFixture({ status: { state, summary: 's', facts: [] } }));
+			expect(screen.getByText(label)).toBeInTheDocument();
+		});
+	}
 });

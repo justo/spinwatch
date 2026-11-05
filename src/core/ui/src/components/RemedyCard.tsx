@@ -89,6 +89,15 @@ function DoItYourself({ remedy }: { remedy: RemedyView }) {
 	);
 }
 
+// A fix that is or was in effect stays on the page after its evidence goes away.
+export const ACTIVE_STATES = new Set<RemedyState>([
+	'applied_by_hand',
+	'applied_by_spinwatch',
+	'partial',
+	'lapsed',
+	'drifted',
+]);
+
 export function RemedyCard({ remedy }: { remedy: RemedyView }) {
 	const state = STATE[remedy.status.state];
 	return (
@@ -147,9 +156,19 @@ export function RemedyCard({ remedy }: { remedy: RemedyView }) {
 					</div>
 				)}
 
-				<p className="sw-remedy__text sw-remedy__text--dim" data-section="status">
-					{remedy.status.summary}
-				</p>
+				<section className="sw-remedy__status" data-section="status" data-state={remedy.status.state}>
+					<p className="sw-remedy__text">{remedy.status.summary}</p>
+					{remedy.status.facts.length > 0 && (
+						<dl className="sw-remedy__facts">
+							{remedy.status.facts.map(f => (
+								<div key={f.label}>
+									<dt>{f.label}</dt>
+									<dd>{f.value}</dd>
+								</div>
+							))}
+						</dl>
+					)}
+				</section>
 
 				{remedy.version.note && (
 					<p className="sw-remedy__text sw-remedy__text--warn" data-section="version">
