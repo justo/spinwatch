@@ -24,3 +24,22 @@ absent field is what these pin, never a value.
 
 `auth.me` here is the root session `midclt` uses, not the probe's
 `READONLY_ADMIN` key: the envelope is the same, the role list is not.
+
+## Managed-remedy captures (#429)
+
+Captured 2026-11-04 on both VM rigs, TrueNAS SCALE 25.10.7 and 27.0.0-RC.1, for
+the NAS-137887 remedy (#424, #425). Each file is a list of steps,
+`{via, method, params, result | error}`: `via` says whether the call went through
+`midclt` as root or over `wss://…/api/current` as an API key whose user held only
+the named role. `result` is what middleware returned (`midclt` prints a bool as
+Python `True`; it is stored as JSON `true`). `error` is the JSON-RPC error object
+verbatim except `data.trace`, cut to its `class` (25.10 also sends `frames`, 27 does
+not; both send `formatted` and `repr`). From job records, `exception` and `exc_info`
+were dropped where set, and the throwaway test user and its session id were replaced
+by `swremedy` and a placeholder UUID.
+
+| File | Calls | What it pins |
+|---|---|---|
+| `remedy-initshutdownscript-{25.10,27}.json` | create → query by `comment` → delete → query | `COMMAND`/`POSTINIT`/`timeout` echo back as sent; `script` comes back `""`; `comment` (max 255) is the tag field and is filterable |
+| `remedy-cronjob-{25.10,27}.json` | create ×2 → query by `description` → `cronjob.run` → `core.get_jobs` → delete ×2 → query | the two schedules as stored (`dow` `"1-6"` and `"0"`); `description` is the tag field; `stdout`/`stderr` `true` means **hidden**; `cronjob.run` returns a job id and the job's `result` is `null`. 25.10's last step: deleting a missing id returns `true` |
+| `remedy-rpc-{25.10,27}.json` | the same methods over the API, as a `READONLY_ADMIN` key and as a `SYSTEM_CRON_WRITE` key | `READONLY_ADMIN` queries both and gets `-32001`/`EACCES` on every write and on `run`; validation is `-32602`/`EINVAL` with `data.extra` as `[field, message, errno]`; `cronjob.run` of a missing id returns a job id and only the job fails (`ENOENT`); a missing id's `cronjob.delete` is `true` on 25.10 and `-32602` (`reason` `[ENOENT]`, class `InstanceNotFound`) on 27, while `initshutdownscript.delete` is `true` on both; a job run by a key carries `credentials.type` `API_KEY` |
