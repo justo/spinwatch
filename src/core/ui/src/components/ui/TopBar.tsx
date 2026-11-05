@@ -15,6 +15,7 @@ const SCREENS: Record<string, ScreenMeta> = {
 	'/system': { title: 'System', subtitle: 'Host, poll loop & probe compatibility' },
 	'/logs': { title: 'Logs', subtitle: 'Core and probe, live' },
 	'/events': { title: 'Events', subtitle: 'Wake events' },
+	'/markers': { title: 'Change markers', subtitle: 'Before and after each change' },
 	'/debug': { title: 'Debug', subtitle: 'Raw inspector' },
 };
 
@@ -23,6 +24,7 @@ const SCREENS: Record<string, ScreenMeta> = {
 const DETAIL_PREFIX = '/processes/';
 
 function detailScreen(pathname: string): ScreenMeta | undefined {
+	if (pathname.startsWith('/markers/')) return SCREENS['/markers'];
 	if (!pathname.startsWith(DETAIL_PREFIX)) return undefined;
 	const id = pathname.slice(DETAIL_PREFIX.length);
 	return { title: 'Processes', subtitle: /^\d+$/.test(id) ? 'Process detail' : 'Cause detail' };

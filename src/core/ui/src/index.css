@@ -4301,3 +4301,224 @@ a:focus-visible {
 	color: var(--fg-3);
 	font-size: var(--t-xs);
 }
+
+/* ── Change markers (#428) ───────────────────────────── */
+.sw-sr {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+.sw-cmk {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+.sw-cmk-form {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: 12px;
+}
+.sw-cmk-field {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	min-width: 0;
+}
+.sw-cmk-field:first-child {
+	flex: 1 1 260px;
+}
+.sw-input.sw-cmk-input {
+	width: 100%;
+	box-sizing: border-box;
+	text-align: left;
+	min-height: 30px;
+}
+.sw-cmk-actions {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+.sw-cmk-error {
+	color: var(--alert);
+	font-size: var(--t-sm);
+}
+.sw-cmk-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.sw-cmk-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 8px 14px;
+	border-bottom: 1px dashed var(--ink-3);
+}
+.sw-cmk-item.is-selected {
+	background: var(--ink-2);
+	box-shadow: inset 2px 0 0 var(--info);
+}
+.sw-cmk-link {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+	color: inherit;
+	text-decoration: none;
+}
+.sw-cmk-link:hover .sw-cmk-label {
+	color: var(--accent);
+}
+.sw-cmk-label {
+	color: var(--fg-1);
+	font-size: var(--t-md);
+	overflow-wrap: anywhere;
+}
+.sw-cmk-sub {
+	color: var(--fg-3);
+	font-size: var(--t-xs);
+	font-family: var(--font-mono);
+	overflow-wrap: anywhere;
+}
+.sw-cmk-side {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-shrink: 0;
+}
+.sw-cmk-flag {
+	position: absolute;
+	top: 0;
+	left: 2px;
+	max-width: 160px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	padding: 0 4px;
+	border-radius: var(--r-sm);
+	background: color-mix(in oklab, var(--info) 22%, var(--ink-1));
+	color: var(--fg-0);
+	font: 500 9px / 14px var(--font-mono);
+	text-decoration: none;
+}
+.sw-cmk-flag:hover,
+.sw-cmk-flag:focus-visible {
+	background: var(--info-2);
+	max-width: none;
+	z-index: 4;
+}
+
+.sw-cmp {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+.sw-cmp__head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+}
+.sw-cmp__title {
+	color: var(--fg-0);
+	font-size: var(--t-lg);
+	font-family: var(--font-display);
+	overflow-wrap: anywhere;
+}
+.sw-cmp__meta {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	color: var(--fg-3);
+	font-size: var(--t-xs);
+	font-family: var(--font-mono);
+}
+.sw-cmp__window,
+.sw-cmp__none {
+	margin: 0;
+	color: var(--fg-2);
+	font-size: var(--t-sm);
+	line-height: 1.5;
+}
+.sw-cmp__warn {
+	margin: 0;
+	padding: 6px 10px;
+	border-left: 2px solid var(--warn);
+	background: color-mix(in oklab, var(--warn) 8%, var(--ink-1));
+	color: var(--fg-1);
+	font-size: var(--t-sm);
+}
+.sw-cmp__row--drive .sw-cmp__subject {
+	padding-left: 14px;
+	color: var(--fg-2);
+}
+.sw-cmp__row.is-selected td {
+	background: var(--ink-2);
+}
+.sw-cmp__subject {
+	background: none;
+	border: 0;
+	padding: 0;
+	color: var(--fg-0);
+	font: inherit;
+	cursor: pointer;
+	text-align: left;
+}
+.sw-cmp__subject:hover {
+	color: var(--accent);
+}
+.sw-cmp__delta {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 6px;
+	font-family: var(--font-mono);
+}
+.sw-cmp__before {
+	color: var(--fg-3);
+}
+.sw-cmp__arrow {
+	color: var(--fg-4);
+}
+.sw-cmp__after {
+	color: var(--fg-0);
+	font-weight: 600;
+}
+.sw-cmp__delta--better .sw-cmp__after {
+	color: var(--ok);
+}
+.sw-cmp__delta--worse .sw-cmp__after {
+	color: var(--alert);
+}
+.sw-cmp__gap {
+	color: var(--warn);
+}
+
+.sw-insp__changes {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 6px 14px;
+	padding: 8px 0 4px;
+	font-size: var(--t-sm);
+}
+.sw-insp__changes-title {
+	color: var(--fg-3);
+	font-size: var(--t-xs);
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+}
+.sw-insp__change {
+	color: var(--accent);
+	text-decoration: none;
+	overflow-wrap: anywhere;
+}
+.sw-insp__change:hover {
+	color: var(--accent-bright);
+}

@@ -19,6 +19,9 @@ import { PlatterIoTrack, PLATTER_TRACK_HEIGHT } from './tracks/PlatterIoTrack';
 import { EMPTY_PLATTER_IO } from './lib/platterIo';
 import { CrosshairOverlay } from './CrosshairOverlay';
 import { NowMarker } from './NowMarker';
+import { ChangeMarkerLines } from './ChangeMarkerLines';
+import { markerOnPool } from '../changes/format';
+import type { ChangeMarker } from '@spinwatch/shared';
 import { ProcessHoverProvider } from './ProcessHoverContext';
 import { ZoomDropdown } from './ZoomDropdown';
 import { TrackTogglesMenu } from './TrackTogglesMenu';
@@ -79,6 +82,7 @@ export interface PoolTimelinePanelProps {
 // Stable empty references so narrow store selectors don't return a fresh array
 // every render (which makes useStore re-render forever).
 const EMPTY_ACTIVITY: TimelineProcessEvent[] = [];
+const EMPTY_MARKERS: ChangeMarker[] = [];
 
 // The history-store key for a drive. Serial is the canonical id; fall back to the
 // device path for drives the probe couldn't read a serial from.
@@ -123,6 +127,7 @@ export function PoolTimelinePanel({
 	const platterMap = useStore(s => s.platterIoByDrive);
 	const activity = useStore(s => s.activityByPool[pool]) ?? EMPTY_ACTIVITY;
 	const tracks = useStore(s => s.tracks);
+	const allMarkers = useStore(s => s.changeMarkers) ?? EMPTY_MARKERS;
 	const setView = useStore(s => s.setView);
 	const { window, preset, follow, onPreset, onJumpNow, onToggleFollow, onPan, onZoom } = useGroupWindow(
 		group,
@@ -155,6 +160,11 @@ export function PoolTimelinePanel({
 		[isPool, members, now],
 	);
 	const aggData = useMemo(() => ({ segments: aggSegments }), [aggSegments]);
+	const markers = useMemo(() => {
+		const ids = drives.map(d => d.id);
+		const mine = allMarkers.filter(m => markerOnPool(m, pool, ids));
+		return mine.length > 0 ? mine : EMPTY_MARKERS;
+	}, [allMarkers, drives, pool]);
 
 	// NB: the view window is only moved by explicit user actions (preset, zoom, pan,
 	// jump-to-now) — or by follow mode, which the user turned on and any pan or zoom
@@ -597,6 +607,7 @@ export function PoolTimelinePanel({
 										pointerEvents: 'none',
 									}}
 								>
+									<ChangeMarkerLines markers={markers} window={paintWindow} width={scale.width} />
 									<NowMarker window={paintWindow} width={scale.width} now={now} style={tracks.nowMarkerStyle} />
 								</div>
 							</div>

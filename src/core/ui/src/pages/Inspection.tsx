@@ -8,8 +8,10 @@ import type {
 	InspectionVerdict,
 	SleepInspection,
 } from '@spinwatch/shared';
+import { Link } from 'react-router';
 import { api } from '../api';
 import { Badge } from '../components/ui/Badge';
+import { fmtDatetime, useTimeFormat } from '../hooks/useTimeFormat';
 
 const ISSUE_URL = 'https://github.com/justo/spinwatch/issues/';
 
@@ -105,6 +107,22 @@ function CheckRow({ check }: { check: InspectionCheck }) {
 	);
 }
 
+// Recent changes touching this drive, each opening its before/after (#428).
+function DiskChanges({ disk }: { disk: InspectionDisk }) {
+	const { hour12 } = useTimeFormat();
+	if (disk.changes.length === 0) return null;
+	return (
+		<div className="sw-insp__changes">
+			<span className="sw-insp__changes-title">Before / after</span>
+			{disk.changes.map(c => (
+				<Link key={c.marker_id} className="sw-insp__change" to={`/markers/${c.marker_id}`}>
+					{c.label} <span className="sw-fg-3">· {fmtDatetime(c.at, hour12)}</span>
+				</Link>
+			))}
+		</div>
+	);
+}
+
 function DiskSection({ disk }: { disk: InspectionDisk }) {
 	if (excluded(disk)) {
 		return (
@@ -137,6 +155,7 @@ function DiskSection({ disk }: { disk: InspectionDisk }) {
 					<CheckRow key={c.id} check={c} />
 				))}
 			</ul>
+			<DiskChanges disk={disk} />
 		</details>
 	);
 }

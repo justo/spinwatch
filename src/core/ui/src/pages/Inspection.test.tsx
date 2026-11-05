@@ -1,5 +1,6 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import type { InspectionCheck, SleepInspection } from '@spinwatch/shared';
 import Inspection from './Inspection';
 import { api } from '../api';
@@ -86,6 +87,19 @@ describe('Sleep inspection', () => {
 		expect(screen.getByText(/excluded from sleep checks/)).toBeInTheDocument();
 		expect(screen.queryByText('SAS flag that must not count')).not.toBeInTheDocument();
 		expect(screen.getAllByText('1 flagged')).toHaveLength(2);
+	});
+
+	test('a drive links to the before/after of each recent change (#428)', async () => {
+		const data = inspection();
+		data.pools[0].disks[0].changes = [{ marker_id: 7, at: 1_769_000_000, label: 'HDD Standby 10 min → 30 min' }];
+		vi.spyOn(api, 'getInspection').mockResolvedValue(data);
+		render(
+			<MemoryRouter>
+				<Inspection />
+			</MemoryRouter>,
+		);
+		const link = await screen.findByRole('link', { name: /HDD Standby 10 min → 30 min/ });
+		expect(link).toHaveAttribute('href', '/markers/7');
 	});
 
 	test('pools and drives start open, each check collapsed to its title and verdict', async () => {
