@@ -160,4 +160,22 @@ describe('RemedyCard', () => {
 			expect(screen.getByText(label)).toBeInTheDocument();
 		});
 	}
+
+	test('an active fix whose evidence went away does not read as not offered', () => {
+		show(
+			remedyFixture({
+				offered: false,
+				not_offered: 'No drive shows its idle timer being reset.',
+				evidence: [],
+				status: { state: 'applied_by_hand', summary: 'In effect.', facts: [] },
+			}),
+		);
+		expect(screen.queryByText('No drive shows its idle timer being reset.')).toBeNull();
+	});
+
+	test('a state this bundle does not know reads as unknown instead of breaking the page', () => {
+		const status = { state: 'from_a_newer_server', summary: 's', facts: [] } as unknown as RemedyView['status'];
+		show(remedyFixture({ status }));
+		expect(screen.getByText('Status unknown')).toBeInTheDocument();
+	});
 });

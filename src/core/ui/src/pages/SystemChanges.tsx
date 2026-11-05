@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import type { SystemChanges as SystemChangesData } from '@spinwatch/shared';
+import { ACTIVE_STATES, type SystemChanges as SystemChangesData } from '@spinwatch/shared';
 import { api } from '../api';
-import { ACTIVE_STATES, RemedyCard } from '../components/RemedyCard';
+import { RemedyCard } from '../components/RemedyCard';
 
 // System changes (#425): fixes SpinWatch offers on evidence. Monitoring stays
 // read-only; this page only ever shows steps for the operator to take.

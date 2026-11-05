@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { openMemoryDb } from '../../db';
+import { getConfig, openMemoryDb } from '../../db';
 import { upsertConfig } from '../../db/queries/config';
 import { readRemedyStatuses, writeRemedyStatus } from '../../db/queries/remedyStatus';
 import { log } from '../../log';
 import { readTaggedEntries } from '../../remedies/facts';
+import { LAPSE_GRACE_SECONDS } from '../../remedies/spindown/status';
 import { REMEDY_TAG_PREFIX } from '../../remedies/tag';
 import { ProbeHttpError, type ProbeInfo } from '../probe-client';
 import { RemedyStatusSync, TAGGED_EVERY_SECONDS, TAGGED_STALE_SECONDS } from './remedy-status';
@@ -172,13 +173,56 @@ describe('RemedyStatusSync', () => {
 		const db = openMemoryDb();
 		const sync = new RemedyStatusSync(db, fakeProbe(() => payload).probe, log);
 		await sync.tick(info(false), NOW, false);
-		const lapsedAt = NOW + 2 * 3600;
+		const reloadedAt = NOW + 2 * 3600;
+		await sync.tick(info(true), reloadedAt, false);
+		expect(state(db)).toBe('applied_by_hand');
+		const lapsedAt = reloadedAt + LAPSE_GRACE_SECONDS + 1;
 		await sync.tick(info(true), lapsedAt, false);
 		await sync.tick(info(true), lapsedAt + 600, false);
 		const row = readRemedyStatuses(db).get('truenas-spindown')!;
 		expect(row.view.state).toBe('lapsed');
 		expect(row.stateSince).toBe(lapsedAt);
-		expect(row.history.inEffectAt).toBe(NOW);
+		expect(row.history).toEqual({ inEffectAt: NOW, completeAt: lapsedAt + 600, loadedSeenAt: reloadedAt });
+	});
+
+	test('re-enabling the kill switch asks at once, not after the rest of the interval', async () => {
+		const db = openMemoryDb();
+		const { probe, asked } = fakeProbe(() => payload);
+		const sync = new RemedyStatusSync(db, probe, log);
+		await sync.tick(info(false), NOW, false);
+		upsertConfig(db, { system_changes_enabled: 'false' });
+		await sync.tick(info(false), NOW + 30, false);
+		upsertConfig(db, { system_changes_enabled: 'true' });
+		await sync.tick(info(false), NOW + 60, false);
+		expect(asked).toHaveLength(2);
+	});
+
+	test('re-enabling the platform asks at once', async () => {
+		const db = openMemoryDb();
+		const { probe, asked } = fakeProbe(() => payload);
+		const sync = new RemedyStatusSync(db, probe, log);
+		await sync.tick(info(false), NOW, false);
+		await sync.tick(info(false), NOW + 30, true);
+		await sync.tick(info(false), NOW + 60, false);
+		expect(asked).toHaveLength(2);
+	});
+
+	test('a release it does not target leaves an unexplained missing driver unknown', async () => {
+		const db = openMemoryDb();
+		const empty = { version: '24.10.2', init_scripts: [], cron_jobs: [] };
+		await new RemedyStatusSync(db, fakeProbe(() => empty).probe, log).tick(info(false), NOW, false);
+		expect(state(db)).toBe('unknown');
+	});
+
+	test('an answer without a release clears the stored one', async () => {
+		const db = openMemoryDb();
+		upsertConfig(db, { truenas_version: '25.10.7' });
+		await new RemedyStatusSync(db, fakeProbe(() => ({ ...payload, version: null })).probe, log).tick(
+			info(false),
+			NOW,
+			false,
+		);
+		expect(getConfig(db).truenas_version).toBeUndefined();
 	});
 });
 
@@ -186,7 +230,7 @@ describe('remedy_status', () => {
 	test('state_since moves only when the state does', () => {
 		const db = openMemoryDb();
 		const view = (s: 'lapsed' | 'partial') => ({ state: s, summary: 'x', facts: [] });
-		const h = { inEffectAt: null, completeAt: null };
+		const h = { inEffectAt: null, completeAt: null, loadedSeenAt: null };
 		writeRemedyStatus(db, 'truenas-spindown', view('partial'), h, 100);
 		writeRemedyStatus(db, 'truenas-spindown', view('partial'), h, 200);
 		expect(readRemedyStatuses(db).get('truenas-spindown')!.stateSince).toBe(100);
@@ -195,10 +239,18 @@ describe('remedy_status', () => {
 		expect([row.stateSince, row.checkedAt]).toEqual([300, 300]);
 	});
 
+	test('a state this build does not know reads as never checked', () => {
+		const db = openMemoryDb();
+		db.prepare(
+			"INSERT INTO remedy_status VALUES ('truenas-spindown', 'retired_state', 's', '[]', 1, NULL, NULL, NULL, 1)",
+		).run();
+		expect(readRemedyStatuses(db).size).toBe(0);
+	});
+
 	test('unparseable stored facts read as none', () => {
 		const db = openMemoryDb();
 		db.prepare(
-			"INSERT INTO remedy_status VALUES ('truenas-spindown', 'partial', 's', 'not json', 1, NULL, NULL, 1)",
+			"INSERT INTO remedy_status VALUES ('truenas-spindown', 'partial', 's', 'not json', 1, NULL, NULL, NULL, 1)",
 		).run();
 		expect(readRemedyStatuses(db).get('truenas-spindown')!.view.facts).toEqual([]);
 	});

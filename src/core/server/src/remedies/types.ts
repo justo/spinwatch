@@ -81,8 +81,12 @@ export type RemedyFacts = {
 	managed?: { initIds: number[]; cronIds: number[] };
 	// #404's command trace; absent until it exists.
 	trace?: { smartAlertOutsideWindowAt: number | null };
-	// What earlier passes saw, so a fix can be said to have lapsed.
-	history: { inEffectAt: number | null; completeAt: number | null };
+	// Whether this NAS runs a release the remedy targets: only there does an absent
+	// driver mean someone removed it, rather than a release that never loads it.
+	targeted: boolean;
+	// What earlier passes saw, so a fix can be said to have lapsed. `loadedSeenAt` is
+	// when the driver was first seen loaded again after being in effect.
+	history: { inEffectAt: number | null; completeAt: number | null; loadedSeenAt: number | null };
 };
 
 export type RemedyStatus = RemedyStatusView & {

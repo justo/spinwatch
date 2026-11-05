@@ -1,11 +1,11 @@
 import type { Database } from 'bun:sqlite';
-import type { RemedyId, RemedyState, RemedyStatusView } from '@spinwatch/shared';
+import { isRemedyState, type RemedyId, type RemedyStatusView } from '@spinwatch/shared';
 
 // The poll loop's last verdict per remedy (#427), with the history a lapse is judged on.
 export type StoredRemedyStatus = {
 	view: RemedyStatusView;
 	stateSince: number;
-	history: { inEffectAt: number | null; completeAt: number | null };
+	history: { inEffectAt: number | null; completeAt: number | null; loadedSeenAt: number | null };
 	checkedAt: number;
 };
 
@@ -17,6 +17,7 @@ type Row = {
 	state_since: number;
 	in_effect_at: number | null;
 	complete_at: number | null;
+	loaded_seen_at: number | null;
 	checked_at: number;
 };
 
@@ -30,17 +31,20 @@ function parseFacts(raw: string): RemedyStatusView['facts'] {
 }
 
 export function readRemedyStatuses(db: Database): Map<RemedyId, StoredRemedyStatus> {
-	const rows = db.prepare('SELECT * FROM remedy_status').all() as Row[];
+	const rows = db.query('SELECT * FROM remedy_status').all() as Row[];
+	// A state this build does not know (a downgrade, a hand edit) reads as never checked.
 	return new Map(
-		rows.map(r => [
-			r.remedy_id as RemedyId,
-			{
-				view: { state: r.state as RemedyState, summary: r.summary, facts: parseFacts(r.facts) },
-				stateSince: r.state_since,
-				history: { inEffectAt: r.in_effect_at, completeAt: r.complete_at },
-				checkedAt: r.checked_at,
-			},
-		]),
+		rows
+			.filter(r => isRemedyState(r.state))
+			.map(r => [
+				r.remedy_id as RemedyId,
+				{
+					view: { state: r.state as RemedyStatusView['state'], summary: r.summary, facts: parseFacts(r.facts) },
+					stateSince: r.state_since,
+					history: { inEffectAt: r.in_effect_at, completeAt: r.complete_at, loadedSeenAt: r.loaded_seen_at },
+					checkedAt: r.checked_at,
+				},
+			]),
 	);
 }
 
@@ -52,9 +56,9 @@ export function writeRemedyStatus(
 	history: StoredRemedyStatus['history'],
 	now: number,
 ): void {
-	db.prepare(`
-    INSERT INTO remedy_status (remedy_id, state, summary, facts, state_since, in_effect_at, complete_at, checked_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	db.query(`
+    INSERT INTO remedy_status (remedy_id, state, summary, facts, state_since, in_effect_at, complete_at, loaded_seen_at, checked_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(remedy_id) DO UPDATE SET
       state_since  = CASE WHEN remedy_status.state = excluded.state THEN remedy_status.state_since ELSE excluded.state_since END,
       state        = excluded.state,
@@ -62,6 +66,17 @@ export function writeRemedyStatus(
       facts        = excluded.facts,
       in_effect_at = excluded.in_effect_at,
       complete_at  = excluded.complete_at,
+      loaded_seen_at = excluded.loaded_seen_at,
       checked_at   = excluded.checked_at
-  `).run(id, view.state, view.summary, JSON.stringify(view.facts), now, history.inEffectAt, history.completeAt, now);
+  `).run(
+		id,
+		view.state,
+		view.summary,
+		JSON.stringify(view.facts),
+		now,
+		history.inEffectAt,
+		history.completeAt,
+		history.loadedSeenAt,
+		now,
+	);
 }

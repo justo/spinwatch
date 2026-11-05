@@ -4,6 +4,7 @@ import { openMemoryDb } from '../../../db';
 import { writeRemedyStatus } from '../../../db/queries/remedyStatus';
 import { runAlertRules } from '../engine';
 import type { AlertContext } from '../types';
+import { TAGGED_STALE_SECONDS } from '../../loop/remedy-status';
 import { remedyLapsedRule } from './remedyLapsed';
 
 const NOW = Math.floor(Date.now() / 1000);
@@ -17,7 +18,7 @@ function status(db: Db, state: RemedyState, at = NOW - 600, id = 'truenas-spindo
 		db,
 		id as 'truenas-spindown',
 		{ state, summary: 'It was in effect, but the temperature driver is loaded again.', facts: [] },
-		{ inEffectAt: NOW - 9000, completeAt: NOW - 9000 },
+		{ inEffectAt: NOW - 9000, completeAt: NOW - 9000, loadedSeenAt: NOW - 9000 },
 		at,
 	);
 }
@@ -67,6 +68,18 @@ describe('remedyLapsedRule', () => {
 		const db = openMemoryDb();
 		status(db, 'lapsed');
 		expect(remedyLapsedRule.evaluate(ctx(db, { probe_last_contact: String(NOW - 3600) }))).toEqual([]);
+	});
+
+	test('silent in diagnostic mode: the probe answers but records nothing', () => {
+		const db = openMemoryDb();
+		status(db, 'lapsed');
+		expect(remedyLapsedRule.evaluate(ctx(db, { ...fresh, probe_compat_ok: '0' }))).toEqual([]);
+	});
+
+	test('a verdict the loop stopped renewing raises nothing', () => {
+		const db = openMemoryDb();
+		status(db, 'lapsed', NOW - TAGGED_STALE_SECONDS - 1);
+		expect(remedyLapsedRule.evaluate(ctx(db))).toEqual([]);
 	});
 
 	test('a row for a remedy this build no longer knows raises nothing', () => {

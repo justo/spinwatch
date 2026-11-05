@@ -37,12 +37,17 @@ const facts = (o: Partial<RemedyFacts> = {}): RemedyFacts => ({
 	initScripts: [init()],
 	cronJobs: [cron()],
 	history: EMPTY_HISTORY,
+	targeted: true,
 	...o,
 });
 const state = (o: Partial<RemedyFacts> = {}) => spindownStatus(facts(o)).state;
 
-const RECENT = { inEffectAt: NOW - 600, completeAt: NOW - 600 };
-const OLD = { inEffectAt: NOW - LAPSE_GRACE_SECONDS - 60, completeAt: NOW - LAPSE_GRACE_SECONDS - 60 };
+const RECENT = { inEffectAt: NOW - 600, completeAt: NOW - 600, loadedSeenAt: NOW - 600 };
+const OLD = {
+	inEffectAt: NOW - LAPSE_GRACE_SECONDS - 60,
+	completeAt: NOW - LAPSE_GRACE_SECONDS - 60,
+	loadedSeenAt: NOW - LAPSE_GRACE_SECONDS - 60,
+};
 
 describe('spindownStatus: one case per row of the decision', () => {
 	const cases: [string, Partial<RemedyFacts>, RemedyState][] = [
@@ -51,11 +56,35 @@ describe('spindownStatus: one case per row of the decision', () => {
 		['unloaded, both entries in place', {}, 'applied_by_hand'],
 		['unloaded, entries unreadable', { initScripts: null, cronJobs: null }, 'applied_by_hand'],
 		['unloaded, no entries: recognised from its effect', { initScripts: [], cronJobs: [] }, 'applied_by_hand'],
+		[
+			'unloaded, no entries, on a release it does not target: not anyone’s doing',
+			{ initScripts: [], cronJobs: [], targeted: false },
+			'unknown',
+		],
+		[
+			'unloaded, no entries, untargeted but it was in effect',
+			{ initScripts: [], cronJobs: [], targeted: false, history: OLD },
+			'applied_by_hand',
+		],
+		[
+			'unloaded, both entries disabled: the same as none',
+			{ initScripts: [init({ enabled: false })], cronJobs: [cron({ enabled: false })] },
+			'applied_by_hand',
+		],
+		[
+			'unloaded, a disabled and an intact copy of each: complete',
+			{ initScripts: [init({ enabled: false }), init({ id: 2 })], cronJobs: [cron(), cron({ id: 4, enabled: false })] },
+			'applied_by_hand',
+		],
 		['unloaded, only the init script', { cronJobs: [] }, 'partial'],
 		['unloaded, only the cron job', { initScripts: [] }, 'partial'],
 		['unloaded, cron job disabled', { cronJobs: [cron({ enabled: false })] }, 'partial'],
 		['unloaded, init moved off Post Init', { initScripts: [init({ when: 'PREINIT' })] }, 'partial'],
-		['unloaded, cron job gone after it was complete', { cronJobs: [], history: OLD }, 'lapsed'],
+		[
+			'unloaded, cron job gone after it was complete: still in effect (an undo midway)',
+			{ cronJobs: [], history: OLD },
+			'partial',
+		],
 		[
 			'unloaded, but SMART alert runs still reach drives (#404)',
 			{ trace: { smartAlertOutsideWindowAt: NOW - 600 } },
@@ -82,6 +111,26 @@ describe('spindownStatus: one case per row of the decision', () => {
 		['loaded, both entries, never in effect: not run yet', { drivetempLoaded: true }, 'partial'],
 		['loaded again within the grace, both entries', { drivetempLoaded: true, history: RECENT }, 'applied_by_hand'],
 		['loaded again past the grace, both entries', { drivetempLoaded: true, history: OLD }, 'lapsed'],
+		[
+			'loaded again, first seen just now after a long gap: the grace starts here',
+			{ drivetempLoaded: true, history: { ...OLD, loadedSeenAt: null } },
+			'applied_by_hand',
+		],
+		[
+			'loaded again, exactly at the grace',
+			{ drivetempLoaded: true, history: { ...OLD, loadedSeenAt: NOW - LAPSE_GRACE_SECONDS } },
+			'applied_by_hand',
+		],
+		[
+			'loaded again, one second past the grace',
+			{ drivetempLoaded: true, history: { ...OLD, loadedSeenAt: NOW - LAPSE_GRACE_SECONDS - 1 } },
+			'lapsed',
+		],
+		[
+			'complete once but never in effect, now loaded: not run yet, not a lapse',
+			{ drivetempLoaded: true, history: { inEffectAt: null, completeAt: NOW - 60, loadedSeenAt: null } },
+			'partial',
+		],
 		[
 			'loaded again within the grace with an entry gone',
 			{ drivetempLoaded: true, cronJobs: [], history: RECENT },
@@ -144,7 +193,7 @@ describe('spindownStatus: invariants over every combination of facts', () => {
 	const drivers = [true, false, null] as const;
 	const inits: (InitScriptFact[] | null)[] = [null, [], [init()], [init({ enabled: false })], [init({ comment: 'x' })]];
 	const crons: (CronJobFact[] | null)[] = [null, [], [cron()], [cron({ enabled: false })]];
-	const histories = [EMPTY_HISTORY, RECENT, OLD, { inEffectAt: null, completeAt: NOW - 60 }];
+	const histories = [EMPTY_HISTORY, RECENT, OLD, { inEffectAt: null, completeAt: NOW - 60, loadedSeenAt: null }];
 	const manageds = [undefined, { initIds: [1], cronIds: [3] }];
 	const traces = [undefined, { smartAlertOutsideWindowAt: NOW - 60 }, { smartAlertOutsideWindowAt: null }];
 
@@ -155,9 +204,10 @@ describe('spindownStatus: invariants over every combination of facts', () => {
 				for (const history of histories)
 					for (const managed of manageds)
 						for (const trace of traces)
-							all.push(facts({ drivetempLoaded, initScripts, cronJobs, history, managed, trace }));
+							for (const targeted of [true, false])
+								all.push(facts({ drivetempLoaded, initScripts, cronJobs, history, managed, trace, targeted }));
 
-	test(`covers ${all.length} combinations`, () => expect(all.length).toBe(3 * 5 * 4 * 4 * 2 * 3));
+	test(`covers ${all.length} combinations`, () => expect(all.length).toBe(3 * 5 * 4 * 4 * 2 * 3 * 2));
 
 	test('an unreadable driver is always unknown, never a guess', () => {
 		for (const f of all.filter(f => f.drivetempLoaded === null)) expect(spindownStatus(f).state).toBe('unknown');
@@ -176,7 +226,7 @@ describe('spindownStatus: invariants over every combination of facts', () => {
 	});
 
 	test('a loaded driver is never called applied once past the grace', () => {
-		for (const f of all.filter(f => f.drivetempLoaded === true && f.history.inEffectAt !== NOW - 600)) {
+		for (const f of all.filter(f => f.drivetempLoaded === true && f.history.loadedSeenAt !== NOW - 600)) {
 			expect(['applied_by_hand', 'applied_by_spinwatch']).not.toContain(spindownStatus(f).state);
 		}
 	});
@@ -232,13 +282,46 @@ describe('transitions through history', () => {
 		).toEqual(['applied_by_hand', 'applied_by_hand', 'applied_by_hand', 'applied_by_hand']);
 	});
 
-	test('the cron job is deleted while the driver stays unloaded: the block stopped renewing', () => {
+	test('the cron job is deleted while the driver stays unloaded: still in effect, but incomplete', () => {
 		expect(
 			run([
 				[NOW, {}],
 				[NOW + 3600, { cronJobs: [] }],
 			]),
-		).toEqual(['applied_by_hand', 'lapsed']);
+		).toEqual(['applied_by_hand', 'partial']);
+	});
+
+	test('undo in the order the steps give never reads as a lapse', () => {
+		expect(
+			run([
+				[NOW, {}],
+				[NOW + 60, { initScripts: [] }],
+				[NOW + 120, { initScripts: [], cronJobs: [] }],
+				[NOW + 180, { drivetempLoaded: true, initScripts: [], cronJobs: [] }],
+			]),
+		).toEqual(['applied_by_hand', 'partial', 'applied_by_hand', 'not_applied']);
+	});
+
+	test('a boot loads the driver and core was down for hours: the grace runs from the first sight', () => {
+		expect(
+			run([
+				[NOW, {}],
+				[NOW + 6 * 3600, { drivetempLoaded: true }],
+				[NOW + 6 * 3600 + 1800, {}],
+			]),
+		).toEqual(['applied_by_hand', 'applied_by_hand', 'applied_by_hand']);
+	});
+
+	test('a reload that persists past the grace from its first sight lapses, and the clock resets once unloaded', () => {
+		expect(
+			run([
+				[NOW, {}],
+				[NOW + 600, { drivetempLoaded: true }],
+				[NOW + 600 + LAPSE_GRACE_SECONDS + 1, { drivetempLoaded: true }],
+				[NOW + 99_000, {}],
+				[NOW + 99_600, { drivetempLoaded: true }],
+			]),
+		).toEqual(['applied_by_hand', 'applied_by_hand', 'lapsed', 'applied_by_hand', 'applied_by_hand']);
 	});
 
 	test('a full undo is not a lapse, and re-applying later starts clean', () => {

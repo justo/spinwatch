@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { systemChangesEnabled } from '@spinwatch/shared';
 import { getConfig } from '../../db';
-import { upsertConfig } from '../../db/queries/config';
+import { deleteConfig, upsertConfig } from '../../db/queries/config';
 import { readRemedyStatuses, writeRemedyStatus } from '../../db/queries/remedyStatus';
 import { failureLatch, type FailureLatch, type Logger } from '../../log';
 import { TRUENAS_VERSION_KEY } from '../../remedies/context';
@@ -9,6 +9,7 @@ import { readTaggedEntries, type TaggedEntries } from '../../remedies/facts';
 import { EMPTY_HISTORY, nextHistory } from '../../remedies/history';
 import { REMEDIES } from '../../remedies/registry';
 import { REMEDY_TAG_PREFIX } from '../../remedies/tag';
+import { versionGate } from '../../remedies/version';
 import type { Remedy, RemedyFacts } from '../../remedies/types';
 import { ProbeHttpError, type ProbeClient, type ProbeInfo } from '../probe-client';
 
@@ -24,9 +25,11 @@ export type Observed = Pick<RemedyFacts, 'drivetempLoaded' | 'initScripts' | 'cr
 // Read-only: it records what it sees and never changes the NAS, whatever the verdict.
 export function recordRemedyStatuses(db: Database, observed: Observed, now: number, remedies: Remedy[] = REMEDIES) {
 	const stored = readRemedyStatuses(db);
+	const version = getConfig(db)[TRUENAS_VERSION_KEY];
 	for (const r of remedies) {
 		const history = stored.get(r.id)?.history ?? EMPTY_HISTORY;
-		const s = r.status({ ...observed, now, history });
+		const targeted = versionGate(r.targets, version) === 'targeted';
+		const s = r.status({ ...observed, now, history, targeted });
 		writeRemedyStatus(
 			db,
 			r.id,
@@ -57,9 +60,15 @@ export class RemedyStatusSync {
 
 	// The kill switch stops the reads too: a hidden section asks the NAS nothing.
 	async tick(info: ProbeInfo, now: number, platformDisabled: boolean): Promise<void> {
-		if (!systemChangesEnabled(getConfig(this.db))) return;
-		if (platformDisabled) this.tagged = null;
-		else if (now - this.askedAt >= TAGGED_EVERY_SECONDS) await this.readTagged(now);
+		// Re-enabling either switch asks at once rather than after the remaining interval.
+		if (!systemChangesEnabled(getConfig(this.db))) {
+			this.askedAt = Number.NEGATIVE_INFINITY;
+			return;
+		}
+		if (platformDisabled) {
+			this.tagged = null;
+			this.askedAt = Number.NEGATIVE_INFINITY;
+		} else if (now - this.askedAt >= TAGGED_EVERY_SECONDS) await this.readTagged(now);
 
 		const fresh = this.tagged && now - this.tagged.at <= TAGGED_STALE_SECONDS ? this.tagged.entries : null;
 		recordRemedyStatuses(
@@ -80,7 +89,9 @@ export class RemedyStatusSync {
 			const entries = readTaggedEntries(await this.probe.taggedEntries(REMEDY_TAG_PREFIX, this.signal));
 			if (!entries) throw new Error('malformed /platform/tagged payload');
 			this.tagged = { entries, at: now };
+			// An unreadable release clears the stored one: a stale release would keep the version gate open.
 			if (entries.version) upsertConfig(this.db, { [TRUENAS_VERSION_KEY]: entries.version });
+			else deleteConfig(this.db, TRUENAS_VERSION_KEY);
 			this.latch.ok();
 		} catch (e) {
 			if (this.signal?.aborted) return;

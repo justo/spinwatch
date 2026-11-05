@@ -1,24 +1,24 @@
-import type { RemedyState } from '@spinwatch/shared';
+import type { RemedyId, RemedyState } from '@spinwatch/shared';
 import { taggedRemedy } from '../tag';
 import type { CronJobFact, InitScriptFact, RemedyFacts, RemedyStatus } from '../types';
 
-// The hourly run puts a reloaded driver back within the hour; a quarter on top
-// covers the run itself and one poll. Past it, an unload that stopped is a lapse.
+// UNVALIDATED(#439): that the hourly run unloads a reloaded driver within the hour,
+// timed from when the reload is first seen. Too short raises false lapse alerts; too long misses real ones.
 export const LAPSE_GRACE_SECONDS = 75 * 60;
 // How recent a SMART alert run outside the weekly window must be to count (#404).
 export const SMART_RECENT_SECONDS = 2 * 3600;
 
-const ID = 'truenas-spindown';
+const ID: RemedyId = 'truenas-spindown';
 
 type Completeness = 'complete' | 'incomplete' | 'none' | 'unknown';
 
 const initIntact = (e: InitScriptFact) => e.enabled && e.when === 'POSTINIT';
 const cronIntact = (e: CronJobFact) => e.enabled;
 
-function count(list: { enabled: boolean }[] | null, intact: (e: never) => boolean): string {
+function count<T>(list: T[] | null, intact: (e: T) => boolean): string {
 	if (list === null) return 'could not be read';
 	if (list.length === 0) return 'none';
-	const ok = list.filter(e => intact(e as never)).length;
+	const ok = list.filter(intact).length;
 	return ok === list.length ? `${ok} in place` : `${ok} in place, ${list.length - ok} disabled or changed`;
 }
 
@@ -36,12 +36,13 @@ export function spindownStatus(f: RemedyFacts): RemedyStatus {
 		{ label: 'Cron job', value: count(cron, cronIntact) },
 	];
 
+	// Disabled entries do nothing, so only intact ones count: both disabled is the same as none.
 	const completeness: Completeness =
 		init === null || cron === null
 			? 'unknown'
 			: init.some(initIntact) && cron.some(cronIntact)
 				? 'complete'
-				: init.length + cron.length === 0
+				: !init.some(initIntact) && !cron.some(cronIntact)
 					? 'none'
 					: 'incomplete';
 	const complete = completeness === 'complete';
@@ -90,19 +91,27 @@ export function spindownStatus(f: RemedyFacts): RemedyStatus {
 				true,
 			);
 		}
+		// Still in effect while the driver stays unloaded: an entry gone mid-undo is not a lapse.
 		if (completeness === 'incomplete') {
-			return wasComplete
-				? done(
-						'lapsed',
-						'One of its two entries was removed or disabled, so the SMART alert block stops renewing or the driver comes back at the next boot.',
-						true,
-					)
-				: done('partial', 'The temperature driver is unloaded, but only one of the two entries is in place.', true);
+			return done(
+				'partial',
+				wasComplete
+					? 'Still in effect, but one of its two entries was removed or disabled: the SMART alert block stops renewing, or the driver comes back at the next boot.'
+					: 'The temperature driver is unloaded, but only one of the two entries is in place.',
+				true,
+			);
 		}
 		if (completeness === 'none') {
+			if (!f.targeted && !wasInEffect) {
+				return done(
+					'unknown',
+					'The temperature driver is not loaded, but this NAS does not run a release this was verified on, so its absence may not be anyone’s doing.',
+					null,
+				);
+			}
 			return done(
 				applied,
-				'In effect: the temperature driver is not loaded. No tagged entry keeps it so, so it may come back at the next boot.',
+				'In effect: the temperature driver is not loaded. No intact tagged entry keeps it so, so it may come back at the next boot.',
 				true,
 			);
 		}
@@ -118,11 +127,13 @@ export function spindownStatus(f: RemedyFacts): RemedyStatus {
 	if (completeness === 'none') {
 		return done('not_applied', 'Not applied: the temperature driver is loaded and no tagged entry exists.', false);
 	}
-	const since = f.history.inEffectAt;
-	if (since !== null && f.now - since <= LAPSE_GRACE_SECONDS && completeness === 'complete') {
+	// Timed from the first sight of the reload, so a gap in observation (the NAS off,
+	// core down, a boot before Post Init ran) is never read as an hour already gone.
+	const reloadedAt = f.history.loadedSeenAt ?? f.now;
+	if (wasInEffect && f.now - reloadedAt <= LAPSE_GRACE_SECONDS && completeness === 'complete') {
 		return done(
 			applied,
-			`The temperature driver is loaded again (unloaded ${minutes(f.now - since)} ago); the next hourly run should unload it.`,
+			`The temperature driver is loaded again (seen ${minutes(f.now - reloadedAt)} ago); the next hourly run should unload it.`,
 			false,
 		);
 	}

@@ -46,8 +46,7 @@ var allowlist = []Method{
 	{"rsynctask.query", "SNAPSHOT_TASK_READ", "scheduled-task registry (#236)", false},
 	{"replication.query", "REPLICATION_TASK_READ", "scheduled-task registry (#236)", false},
 	{"system.info", roleReadonlyAdmin, "the timezone cron schedules fire in (#236); the release remedies gate on (#427)", false},
-	// No _READ role was captured for it; a READONLY_ADMIN key was, on the rig (#429).
-	{"initshutdownscript.query", roleReadonlyAdmin, "SpinWatch-tagged init scripts, for remedy status (#427)", false},
+	{"initshutdownscript.query", "SYSTEM_CRON_READ", "SpinWatch-tagged init scripts, for remedy status (#427)", false},
 	{"audit.query", "SYSTEM_AUDIT_READ", "attribute a wake to an audited API call", false},
 	{"api_key.query", "API_KEY_READ", "warn before our own key expires (#243)", false},
 	{"zfs.resource.query", "ZFS_RESOURCE_READ", "dataset mounts, 25.10+ (#234)", false},

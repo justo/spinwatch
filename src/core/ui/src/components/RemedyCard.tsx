@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import type { RemedyArtefact, RemedyState, RemedyView } from '@spinwatch/shared';
+import { ACTIVE_STATES, type RemedyArtefact, type RemedyState, type RemedyView } from '@spinwatch/shared';
 import { Badge } from './ui/Badge';
 import { CopyButton } from './CopyButton';
 
@@ -89,17 +89,9 @@ function DoItYourself({ remedy }: { remedy: RemedyView }) {
 	);
 }
 
-// A fix that is or was in effect stays on the page after its evidence goes away.
-export const ACTIVE_STATES = new Set<RemedyState>([
-	'applied_by_hand',
-	'applied_by_spinwatch',
-	'partial',
-	'lapsed',
-	'drifted',
-]);
-
 export function RemedyCard({ remedy }: { remedy: RemedyView }) {
-	const state = STATE[remedy.status.state];
+	// A state from a newer server than this bundle reads as unknown rather than breaking the page.
+	const state = STATE[remedy.status.state] ?? STATE.unknown;
 	return (
 		<article className={`sw-card sw-remedy${remedy.offered ? ' is-offered' : ''}`} data-remedy={remedy.id}>
 			<header className="sw-card__head">
@@ -112,7 +104,9 @@ export function RemedyCard({ remedy }: { remedy: RemedyView }) {
 			<div className="sw-card__body">
 				<p className="sw-remedy__text">{remedy.summary}</p>
 
-				{!remedy.offered && <p className="sw-remedy__text sw-remedy__text--dim">{remedy.not_offered}</p>}
+				{!remedy.offered && !ACTIVE_STATES.has(remedy.status.state) && (
+					<p className="sw-remedy__text sw-remedy__text--dim">{remedy.not_offered}</p>
+				)}
 
 				{remedy.evidence.length > 0 && (
 					<section className="sw-remedy__section" data-section="why">

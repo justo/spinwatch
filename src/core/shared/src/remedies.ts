@@ -2,15 +2,30 @@
 
 export type RemedyId = 'truenas-spindown';
 
-// Filled in by status detection (#427); until then every remedy reads `unknown`.
-export type RemedyState =
-	| 'not_applied'
-	| 'applied_by_hand'
-	| 'applied_by_spinwatch'
-	| 'partial'
-	| 'lapsed'
-	| 'drifted'
-	| 'unknown';
+export const REMEDY_STATES = [
+	'not_applied',
+	'applied_by_hand',
+	'applied_by_spinwatch',
+	'partial',
+	'lapsed',
+	'drifted',
+	'unknown',
+] as const;
+export type RemedyState = (typeof REMEDY_STATES)[number];
+
+export function isRemedyState(v: unknown): v is RemedyState {
+	return typeof v === 'string' && (REMEDY_STATES as readonly string[]).includes(v);
+}
+
+// A fix that is or was in effect keeps its card, steps and undo, evidence or not:
+// applying it is what makes the evidence go away.
+export const ACTIVE_STATES: ReadonlySet<RemedyState> = new Set<RemedyState>([
+	'applied_by_hand',
+	'applied_by_spinwatch',
+	'partial',
+	'lapsed',
+	'drifted',
+]);
 
 export type RemedyStatusView = { state: RemedyState; summary: string; facts: { label: string; value: string }[] };
 
@@ -71,7 +86,7 @@ export type RemedyView = {
 	links: RemedyLink[];
 	version: RemedyVersionView;
 	status: RemedyStatusView;
-	// Rendered only for an offered remedy: a script is never handed out without evidence.
+	// Rendered for an offered remedy, or one in ACTIVE_STATES so its undo stays reachable.
 	diy: RemedyDiyPlan | null;
 	managed: { available: boolean; reason: string };
 };

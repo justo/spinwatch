@@ -276,6 +276,7 @@ export const migrations: Migration[] = [
           state_since  INTEGER NOT NULL,
           in_effect_at INTEGER,
           complete_at  INTEGER,
+          loaded_seen_at INTEGER,
           checked_at   INTEGER NOT NULL
         );
       `);

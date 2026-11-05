@@ -1,12 +1,12 @@
-import type {
-	RemedyEvidenceView,
-	RemedyId,
-	RemedyState,
-	RemedyStatusView,
-	RemedyView,
-	RemedyVersionView,
-	SystemChanges,
-	VersionGate,
+import {
+	ACTIVE_STATES,
+	type RemedyEvidenceView,
+	type RemedyId,
+	type RemedyStatusView,
+	type RemedyView,
+	type RemedyVersionView,
+	type SystemChanges,
+	type VersionGate,
 } from '@spinwatch/shared';
 import { REMEDIES } from './registry';
 import type { Evidence, Remedy, RemedyContext } from './types';
@@ -26,16 +26,6 @@ export const NOT_CHECKED: RemedyStatusView = {
 	summary: 'SpinWatch has not checked whether this is in effect yet.',
 	facts: [],
 };
-
-// A fix that is or was in effect keeps its card, steps and undo, evidence or not:
-// applying it is what makes the evidence go away.
-export const ACTIVE_STATES = new Set<RemedyState>([
-	'applied_by_hand',
-	'applied_by_spinwatch',
-	'partial',
-	'lapsed',
-	'drifted',
-]);
 
 // The managed path lands with #430; until then no gate can open it.
 export const MANAGED_PATH_BUILT = false;
