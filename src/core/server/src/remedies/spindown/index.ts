@@ -10,6 +10,10 @@ export const SPINDOWN_CAUSES = new Set(['temperature_read', 'smart_alert']);
 export function spindownApplies(evidence: Evidence[]): Evidence[] {
 	return evidence.filter(e => {
 		if (e.kind === 'timer_reset') {
+			// A drive whose own timer outlasts the stretch was waiting on it, not being reset.
+			if (e.driveTimerSeconds !== null && e.qualifyingSeconds !== null && e.driveTimerSeconds >= e.qualifyingSeconds) {
+				return false;
+			}
 			return e.outcome === 'raises' || (e.outcome === 'not_recording' && e.qualifyingSeconds !== null);
 		}
 		return SPINDOWN_CAUSES.has(e.cause) && e.count > 0;

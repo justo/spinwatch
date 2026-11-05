@@ -151,7 +151,7 @@ function timerSeconds(standby: string | null): number | null {
 	return standby !== null && /^\d+$/.test(standby) && Number(standby) > 0 ? Number(standby) * 60 : null;
 }
 
-function driveTimer(raw: string | null): TimerResetObservation['driveTimer'] {
+export function driveTimer(raw: string | null): TimerResetObservation['driveTimer'] {
 	if (raw === null) return null;
 	try {
 		const z = (JSON.parse(raw) as EpcTimers).standby_z;

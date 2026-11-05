@@ -3,7 +3,7 @@ import { systemChangesEnabled } from '@spinwatch/shared';
 import { getConfig } from '../db';
 import { listPoolMonitoring } from '../db/queries/poolMonitoring';
 import { monitoredMembers, observeMembersTimerReset } from '../inspection';
-import { elapsed, type TimerResetObservation } from '../inspection/timerReset';
+import { driveTimer, elapsed, type TimerResetObservation, timerResetCheck } from '../inspection/timerReset';
 import { ALWAYS_ON } from '../poller/alerts/rules/standbyDisabled';
 import { probeIsRecordingAt } from '../presence';
 import type { HostPool, TimerResetEvidence } from './types';
@@ -18,11 +18,18 @@ export const TRUENAS_VERSION_KEY = 'truenas_version';
 // Never under /mnt, so never a place to save a script.
 const BOOT_POOLS = new Set(['boot-pool', 'freenas-boot']);
 
-function evidenceSummary(o: TimerResetObservation): string {
+// Healthy enough that a Post Init entry can read a script from it.
+const USABLE_HEALTH = new Set(['ONLINE', 'DEGRADED']);
+const SLEEP_LOOKBACK_SECONDS = 7 * 86400;
+
+// A raised row's own summary, so the offer carries the inspection's alternative
+// explanations (a drive timer that differs, reduced-RPM idle) rather than a re-derived lead.
+function evidenceSummary(o: TimerResetObservation, now: number): string {
 	const s = o.longestQuiet;
 	if (o.qualifying.length === 0 || !s || o.timerSeconds === null) return '';
+	if (o.outcome === 'raises') return timerResetCheck(o, now).summary;
 	const lead = `Spinning with no platter I/O for ${s.truncated ? 'at least ' : ''}${elapsed(s.seconds)}, past its ${elapsed(o.timerSeconds)} standby timer`;
-	return o.outcome === 'not_recording' ? `${lead}, measured before the probe stopped recording.` : `${lead}.`;
+	return `${lead}, measured before the probe stopped recording.`;
 }
 
 export function gatherEvidence(db: Database, now: number, pollIntervalSeconds?: number): TimerResetEvidence[] {
@@ -42,23 +49,59 @@ export function gatherEvidence(db: Database, now: number, pollIntervalSeconds?: 
 				model: m.model,
 				outcome: o.outcome,
 				qualifyingSeconds: o.qualifying.length > 0 ? (o.longestQuiet?.seconds ?? null) : null,
-				summary: evidenceSummary(o),
+				driveTimerSeconds: typeof o.driveTimer === 'number' ? o.driveTimer : null,
+				summary: evidenceSummary(o, now),
 			},
 		];
 	});
 }
 
-// SSD-only pools first (nothing there spins), then HDD pools set never to sleep.
-export function hostPools(db: Database): HostPool[] {
-	const ssd = listPoolMonitoring(db)
-		.filter(p => p.state === 'flash_only' && !BOOT_POOLS.has(p.pool))
-		.map((p): HostPool => ({ pool: p.pool, kind: 'ssd' }));
-	const alwaysOn = [...monitoredMembers(db)]
-		.filter(
-			([pool, ms]) => pool !== '' && !BOOT_POOLS.has(pool) && ms.length > 0 && ms.every(m => m.standby === ALWAYS_ON),
+// APM 1–127 lets the firmware spin a drive down whatever TrueNAS's HDD Standby says.
+function apmSpinsDown(apm: string | null): boolean {
+	return apm !== null && /^\d+$/.test(apm) && Number(apm) >= 1 && Number(apm) <= 127;
+}
+
+function sleptRecently(db: Database, diskIds: number[], now: number): Set<number> {
+	if (diskIds.length === 0) return new Set();
+	const rows = db
+		.query(
+			`SELECT DISTINCT disk_id FROM disk_states
+       WHERE tier = 'sleep' AND recorded_at >= ? AND disk_id IN (${diskIds.map(() => '?').join(',')})`,
+		)
+		.all(now - SLEEP_LOOKBACK_SECONDS, ...diskIds) as { disk_id: number }[];
+	return new Set(rows.map(r => r.disk_id));
+}
+
+// Pools that never sleep, so reading the script there wakes nothing. An Always On
+// pool is positive evidence (every member set so, none spinning down on its own
+// EPC or APM timer, none read asleep in a week); a pool where SpinWatch sees no
+// spinning drive is only an absence of evidence, so it ranks after them.
+export function hostPools(db: Database, now: number): HostPool[] {
+	const pools = listPoolMonitoring(db);
+	const usable = new Set(
+		pools.filter(p => !BOOT_POOLS.has(p.pool) && USABLE_HEALTH.has(p.health ?? '')).map(p => p.pool),
+	);
+	const members = [...monitoredMembers(db)].filter(([pool, ms]) => usable.has(pool) && ms.length > 0);
+	const slept = sleptRecently(
+		db,
+		members.flatMap(([, ms]) => ms.map(m => m.diskId)),
+		now,
+	);
+	const alwaysOn = members
+		.filter(([, ms]) =>
+			ms.every(
+				m =>
+					m.standby === ALWAYS_ON &&
+					typeof driveTimer(m.epc) !== 'number' &&
+					!apmSpinsDown(m.apm) &&
+					!slept.has(m.diskId),
+			),
 		)
 		.map(([pool]): HostPool => ({ pool, kind: 'always_on' }));
-	return [...ssd, ...alwaysOn];
+	const ssd = pools
+		.filter(p => p.state === 'flash_only' && usable.has(p.pool))
+		.map((p): HostPool => ({ pool: p.pool, kind: 'ssd' }));
+	return [...alwaysOn, ...ssd];
 }
 
 export function remedyInputs(db: Database, now: number, pollIntervalSeconds?: number): ViewInputs {
@@ -69,7 +112,7 @@ export function remedyInputs(db: Database, now: number, pollIntervalSeconds?: nu
 	return {
 		enabled: true,
 		evidence: gatherEvidence(db, now, pollIntervalSeconds),
-		context: { hostPools: hostPools(db) },
+		context: { hostPools: hostPools(db, now) },
 		version: config[TRUENAS_VERSION_KEY] || null,
 	};
 }

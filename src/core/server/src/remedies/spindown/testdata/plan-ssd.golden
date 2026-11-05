@@ -1,7 +1,7 @@
 intro: Save the script on a pool that never sleeps, then add two TrueNAS entries that run it: one at boot, one hourly. It takes no arguments.
 
 #### host ssd fast at /mnt/fast/spinwatch/spindown.sh
-fast has no spinning drive, so reading the script there wakes nothing.
+SpinWatch sees no spinning drive in fast, so reading the script there should wake nothing.
 
 ==== script: The script ====
 #!/bin/sh
@@ -36,9 +36,10 @@ else
   logger -t spindown "could not block SMART alert source"
 fi
 
-==== install: 1. Save the script on the NAS (as root, in System › Shell) ====
-mkdir -p /mnt/fast/spinwatch
-cat > /mnt/fast/spinwatch/spindown.sh <<'SPINWATCH_EOF'
+==== install: 1. Save the script on the NAS (in System › Shell; the commands use sudo) ====
+if mountpoint -q /mnt/fast; then
+sudo mkdir -p /mnt/fast/spinwatch
+sudo tee /mnt/fast/spinwatch/spindown.sh >/dev/null <<'SPINWATCH_EOF'
 #!/bin/sh
 # Lets HDDs spin down on TrueNAS 25.10 (NAS-137887).
 # Run it at Post Init and hourly from cron; it needs no arguments.
@@ -71,7 +72,10 @@ else
   logger -t spindown "could not block SMART alert source"
 fi
 SPINWATCH_EOF
-chmod 755 /mnt/fast/spinwatch/spindown.sh
+sudo chmod 755 /mnt/fast/spinwatch/spindown.sh
+else
+echo '/mnt/fast is not mounted; nothing was written.'
+fi
 
 ==== init: 2. Run it at boot ====
 1. Open System › Advanced Settings › Init/Shutdown Scripts and click Add.
@@ -95,13 +99,13 @@ chmod 755 /mnt/fast/spinwatch/spindown.sh
 9. Save.
 
 ==== verify: 4. Run it once now and check it worked ====
-1. Run it now rather than waiting for the hour, as root → /bin/sh /mnt/fast/spinwatch/spindown.sh
-2. Each run logs what it did → journalctl -t spindown
+1. Run it now rather than waiting for the hour → sudo /bin/sh /mnt/fast/spinwatch/spindown.sh
+2. Each run logs what it did → sudo journalctl -t spindown
 3. The temperature driver should be gone: this prints “unloaded” → test -d /sys/module/drivetemp && echo loaded || echo unloaded
 
 ==== undo: Undo ====
 1. Delete the Init/Shutdown script described “SpinWatch:truenas-spindown lets HDDs spin down (NAS-137887)”.
 2. Delete the cron job described “SpinWatch:truenas-spindown lets HDDs spin down (NAS-137887)”.
-3. Load the temperature driver again, as root (or reboot) → modprobe drivetemp
-4. Remove the script file → rm /mnt/fast/spinwatch/spindown.sh
+3. Load the temperature driver again (or reboot) → sudo modprobe drivetemp
+4. Remove the script file → sudo rm /mnt/fast/spinwatch/spindown.sh
 5. The SMART alert block lapses by itself within about 67 minutes; nothing to undo there.
