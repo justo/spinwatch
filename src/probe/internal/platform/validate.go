@@ -2,8 +2,10 @@ package platform
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // The code is what the setup form branches on; the message is what it shows.
@@ -18,6 +20,7 @@ const (
 )
 
 type Verdict struct {
+	HostID    string      `json:"host_id,omitempty"`
 	OK        bool        `json:"ok"`
 	Code      VerdictCode `json:"code"`
 	Message   string      `json:"message"`
@@ -38,11 +41,22 @@ func (s *Supervisor) Validate(ctx context.Context, cfg Config) Verdict {
 	}
 	defer conn.Close()
 
+	// UNVALIDATED(#439): system.host_id is stable and readable with READONLY_ADMIN;
+	// an unavailable identity blocks managed changes, but never read-only monitoring.
+	identityCtx, cancel := context.WithTimeout(ctx, detectTimeout)
+	defer cancel()
+	var hostID string
+	if raw, err := conn.CallRawContext(identityCtx, "system.host_id"); err == nil {
+		if json.Unmarshal(raw, &hostID) != nil {
+			hostID = ""
+		}
+	}
+	hostID = strings.TrimSpace(hostID)
 	facts := s.inspect(ctx, conn, cfg)
 	if facts.priv == nil {
 		// The key already authenticated; losing auth.me costs the advisory only.
 		s.log.Warn("platform: could not read auth.me for the candidate key")
-		return Verdict{OK: true, Code: VerdictOK, Message: "connected and authenticated", Key: facts.key}
+		return Verdict{OK: true, Code: VerdictOK, Message: "connected and authenticated", Key: facts.key, HostID: hostID}
 	}
 
 	if !facts.priv.Usable() {
@@ -54,6 +68,7 @@ func (s *Supervisor) Validate(ctx context.Context, cfg Config) Verdict {
 		}
 	}
 	return Verdict{
+		HostID:    hostID,
 		OK:        true,
 		Code:      VerdictOK,
 		Message:   "connected and authenticated",

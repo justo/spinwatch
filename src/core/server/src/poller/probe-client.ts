@@ -179,6 +179,7 @@ const REMEDY_ACTION_TIMEOUT_MS = 150_000;
 
 // What POST /platform/credential/validate says about a candidate key (#243).
 export type ProbePlatformVerdict = {
+	host_id?: string;
 	ok: boolean;
 	code: 'ok' | 'invalid' | 'unreachable' | 'auth_failed' | 'missing_role';
 	message: string;

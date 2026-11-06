@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect, stubAuth } from './fixtures';
 import { REMEDY } from './remedies';
+import { managedSpindown } from '../../server/src/remedies/spindown/managed';
 
 // The managed path (#430) end to end in a real browser, against a stubbed API
 // that changes as the server's would: key saved, preview, typed apply, undo.
@@ -8,33 +9,14 @@ import { REMEDY } from './remedies';
 const KEY = { configured: true, username: 'swremedy', updated_at: 1 };
 const PREVIEW = {
 	fingerprint: 'sha256:abc',
-	plan: {
-		remedy: 'truenas-spindown',
-		init_scripts: [
-			{
-				command: 'modprobe -r drivetemp',
-				when: 'POSTINIT',
-				timeout: 60,
-				comment: 'SpinWatch:truenas-spindown managed: boot',
-			},
-		],
-		cron_jobs: [
-			{
-				command: '{ modprobe -r drivetemp; midclt call alert.block_source SMART 4000; }',
-				description: 'SpinWatch:truenas-spindown managed: hourly',
-				user: 'root',
-				schedule: { minute: '0', hour: '*', dom: '*', month: '*', dow: '1-6' },
-			},
-		],
-		run_after_apply: [0],
-	},
+	plan: managedSpindown(),
 };
 const result = (o: Record<string, unknown>) => ({
 	ok: true,
 	code: 'ok',
 	message: 'applied',
 	init_ids: [1],
-	cron_ids: [3],
+	cron_ids: [3, 4],
 	created: [],
 	kept: [],
 	deleted: [],
@@ -60,7 +42,7 @@ async function stub(page: Page, state: State) {
 							available: state.key,
 							reason: state.key ? '' : 'Needs a TrueNAS API key with the SYSTEM_CRON_WRITE role, entered below.',
 							key: state.key ? KEY : { configured: false },
-							recorded: state.recorded ? { init_ids: [1], cron_ids: [3], applied_at: 1 } : null,
+							recorded: state.recorded ? { init_ids: [1], cron_ids: [3, 4], applied_at: 1 } : null,
 							can_undo: state.recorded && state.key,
 						},
 					},
@@ -105,13 +87,13 @@ test('enter a key, preview, type apply, apply, then undo', async ({ page, consol
 	await expect(m.locator('[data-warning="root"]')).toBeVisible();
 
 	await m.getByRole('button', { name: 'Preview the change' }).click();
-	await expect(m.locator('[data-section="preview"] tbody tr')).toHaveCount(2);
+	await expect(m.locator('[data-section="preview"] tbody tr')).toHaveCount(3);
 	const apply = m.getByRole('button', { name: 'Apply' });
 	await expect(apply).toBeDisabled();
 	await m.getByLabel('Type apply to confirm').fill('apply');
 	await apply.click();
 	await expect(m.getByRole('status')).toContainText('applied');
-	await expect(m.getByText(/SpinWatch created 2 TrueNAS entries/)).toBeVisible();
+	await expect(m.getByText(/SpinWatch created 3 TrueNAS entries/)).toBeVisible();
 
 	await m.getByRole('button', { name: 'Undo' }).click();
 	await m.getByLabel('Type undo to confirm').fill('undo');

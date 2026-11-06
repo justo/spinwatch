@@ -1,0 +1,127 @@
+import { describe, expect, test } from 'bun:test';
+import { openMemoryDb } from '../db';
+import { upsertConfig } from '../db/queries/config';
+import { savePlatformCredential } from '../db/queries/platformCredential';
+import { getRemedyManaged } from '../db/queries/remedyManaged';
+import { getRemedyWriteKey } from '../db/queries/remedyWriteKey';
+import { REMEDIES } from '../remedies/registry';
+import type { ProbePlatformVerdict, ProbeRemedyRequest } from '../poller/probe-client';
+import { applyManaged, undoManaged, previewManaged, saveValidatedWriteKey, refused } from './actions';
+
+function setup() {
+	const db = openMemoryDb();
+	const connect = (host: string) => savePlatformCredential(db, { host, username: 'reader', apiKey: 'demo-read-key' });
+	connect('mynas');
+	upsertConfig(db, { truenas_version: '25.10.7' });
+	const sent: ProbeRemedyRequest[] = [];
+	let validated = 0;
+	const probe = {
+		hostId: 'aaa',
+		async validatePlatformCredential(): Promise<ProbePlatformVerdict> {
+			return { ok: true, code: 'ok', message: 'connected', host_id: probe.hostId };
+		},
+		async validateRemedyCredential() {
+			validated++;
+			return { ...refused('ok', 'connected'), ok: true };
+		},
+		async remedyAction(req: ProbeRemedyRequest) {
+			sent.push(req);
+			return {
+				...refused('ok', 'done'),
+				ok: true,
+				init_ids: req.action === 'apply' ? [1] : [],
+				cron_ids: req.action === 'apply' ? [3, 4] : [],
+			};
+		},
+	};
+	const r = REMEDIES[0]!;
+	return {
+		db,
+		probe,
+		sent,
+		connect,
+		validated: () => validated,
+		save: () => saveValidatedWriteKey(db, probe, { username: 'writer', apiKey: 'demo-write-key' }, 100),
+		apply: () => applyManaged(db, probe, r, previewManaged(r)!.fingerprint, 100),
+		undo: () => undoManaged(db, probe, r, 200),
+	};
+}
+
+describe('managed actions are bound to the NAS identity', () => {
+	test('a different NAS receives neither the old write key nor its recorded IDs', async () => {
+		const t = setup();
+		await t.save();
+		await t.apply();
+		t.connect('othernas');
+		t.probe.hostId = 'bbb';
+		expect((await t.apply()).code).toBe('unavailable');
+		expect((await t.undo()).code).toBe('unavailable');
+		expect(t.sent).toHaveLength(1);
+		expect(getRemedyManaged(t.db, 'truenas-spindown', 'aaa')?.cronIds).toEqual([3, 4]);
+		await t.save();
+		await t.apply();
+		expect(t.sent.at(-1)?.recorded).toEqual({ init_ids: [], cron_ids: [] });
+		expect(getRemedyManaged(t.db, 'truenas-spindown', 'aaa')?.cronIds).toEqual([3, 4]);
+		expect(getRemedyManaged(t.db, 'truenas-spindown', 'bbb')?.cronIds).toEqual([3, 4]);
+		await t.undo();
+		expect(getRemedyManaged(t.db, 'truenas-spindown', 'aaa')?.cronIds).toEqual([3, 4]);
+		expect(getRemedyManaged(t.db, 'truenas-spindown', 'bbb')).toBeNull();
+	});
+	test('the same NAS at a new address retains its undo records', async () => {
+		const t = setup();
+		await t.save();
+		await t.apply();
+		t.connect('nas-alias');
+		expect((await t.undo()).ok).toBe(true);
+		expect(t.sent.at(-1)).toMatchObject({
+			action: 'undo',
+			credential: { host: 'nas-alias' },
+			recorded: { init_ids: [1], cron_ids: [3, 4] },
+		});
+	});
+	test('a different identity at the same address is refused too', async () => {
+		const t = setup();
+		await t.save();
+		t.probe.hostId = 'bbb';
+		expect((await t.apply()).code).toBe('unavailable');
+		expect(t.sent).toHaveLength(0);
+	});
+	test('an unknown identity blocks saving and sending the write key', async () => {
+		const t = setup();
+		t.probe.hostId = '';
+		expect((await t.save()).ok).toBe(false);
+		expect(t.validated()).toBe(0);
+		expect(getRemedyWriteKey(t.db)).toBeNull();
+		t.probe.hostId = 'aaa';
+		await t.save();
+		t.probe.hostId = '';
+		expect((await t.apply()).code).toBe('unavailable');
+		expect(t.sent).toHaveLength(0);
+	});
+	test('a connection change during identity validation sends no write key', async () => {
+		const t = setup();
+		await t.save();
+		t.probe.validatePlatformCredential = async () => {
+			t.connect('othernas');
+			return { ok: true, code: 'ok', message: 'connected', host_id: 'aaa' };
+		};
+		expect((await t.apply()).code).toBe('unavailable');
+		expect(t.sent).toHaveLength(0);
+	});
+	test('a connection change during candidate validation saves no binding', async () => {
+		const t = setup();
+		t.probe.validateRemedyCredential = async () => {
+			t.connect('othernas');
+			return { ...refused('ok', 'connected'), ok: true };
+		};
+		expect((await t.save()).ok).toBe(false);
+		expect(getRemedyWriteKey(t.db)).toBeNull();
+	});
+	test('legacy unbound keys require entering the key again', async () => {
+		const t = setup();
+		await t.save();
+		t.db.query('UPDATE remedy_write_credential SET host_id = NULL').run();
+		expect((await t.apply()).code).toBe('unavailable');
+		expect(t.sent).toHaveLength(0);
+	});
+});

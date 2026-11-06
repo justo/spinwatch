@@ -7,7 +7,6 @@ import {
 	getRemedyWriteKeyInfo,
 	normaliseRemedyWriteKey,
 	RemedyWriteKeyError,
-	saveRemedyWriteKey,
 } from '../../db/queries/remedyWriteKey';
 import { getAdminAccount } from '../../db/queries/adminAccount';
 import { log } from '../../log';
@@ -18,7 +17,7 @@ import {
 	refused,
 	type RemedyProbe,
 	undoManaged,
-	validateWriteKey,
+	saveValidatedWriteKey,
 } from '../../remedyActions/actions';
 import { remedyInputs } from '../../remedies/context';
 import { buildSystemChanges } from '../../remedies/view';
@@ -50,9 +49,8 @@ export function remedyRoutes(db: Database, pollIntervalSeconds?: () => number, p
 			if (e instanceof RemedyWriteKeyError) return c.json({ error: e.message }, 400);
 			throw e;
 		}
-		const verdict = await validateWriteKey(db, probe, key);
+		const verdict = await saveValidatedWriteKey(db, probe, key, now());
 		if (!verdict.ok) return c.json({ error: verdict.message, code: verdict.code }, 400);
-		saveRemedyWriteKey(db, key, now());
 		log.info('remedy write key saved', { actor: getAdminAccount(db)?.username ?? null, username: key.username });
 		return c.json(getRemedyWriteKeyInfo(db));
 	});

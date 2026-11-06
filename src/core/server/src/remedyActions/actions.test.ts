@@ -36,6 +36,10 @@ function fakeProbe() {
 	const probe = {
 		next: result(),
 		verdict: result({ message: 'connected' }),
+		hostId: 'aaa',
+		async validatePlatformCredential(_cred: ProbeRemedyCredential) {
+			return { ok: true, code: 'ok' as const, message: 'connected', host_id: probe.hostId };
+		},
 		async remedyAction(body: ProbeRemedyRequest) {
 			sent.push(body);
 			return probe.next;
@@ -241,6 +245,7 @@ describe('undo', () => {
 		expect(((await (await t.undo()).json()) as RemedyActionResult).code).toBe('unavailable');
 		expect(t.sent).toHaveLength(1);
 		const fresh = setup();
+		await fresh.saveKey();
 		expect(((await (await fresh.undo()).json()) as RemedyActionResult).message).toContain('no entries');
 	});
 });

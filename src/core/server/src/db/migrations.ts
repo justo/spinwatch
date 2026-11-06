@@ -355,6 +355,29 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 19,
+		name: 'bind managed remedies to their NAS',
+		up(db) {
+			db.exec(`
+        ALTER TABLE remedy_write_credential ADD COLUMN host_id TEXT;
+        ALTER TABLE remedy_managed RENAME TO remedy_managed_unbound;
+        CREATE TABLE remedy_managed (
+          remedy_id TEXT NOT NULL,
+          host_id TEXT NOT NULL,
+          init_ids TEXT NOT NULL,
+          cron_ids TEXT NOT NULL,
+          plan TEXT NOT NULL,
+          fingerprint TEXT NOT NULL,
+          applied_at INTEGER NOT NULL,
+          PRIMARY KEY (remedy_id, host_id)
+        );
+        INSERT INTO remedy_managed SELECT remedy_id, '', init_ids, cron_ids, plan, fingerprint, applied_at
+          FROM remedy_managed_unbound;
+        DROP TABLE remedy_managed_unbound;
+      `);
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

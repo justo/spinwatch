@@ -1,11 +1,12 @@
 import type { Database } from 'bun:sqlite';
-import type { ManagedPreview, RemedyActionResult, RemedyId } from '@spinwatch/shared';
+import { systemChangesEnabled, type ManagedPreview, type RemedyActionResult, type RemedyId } from '@spinwatch/shared';
 import { getConfig } from '../db';
 import { getAdminAccount } from '../db/queries/adminAccount';
 import { upsertConfig } from '../db/queries/config';
-import { getPlatformCredential } from '../db/queries/platformCredential';
+import { getPlatformCredential, type PlatformCredential } from '../db/queries/platformCredential';
 import { ENTRIES_CHANGED_KEY, getRemedyManaged, recordRemedyManaged } from '../db/queries/remedyManaged';
-import { getRemedyWriteKey } from '../db/queries/remedyWriteKey';
+import { getRemedyWriteKey, saveRemedyWriteKey } from '../db/queries/remedyWriteKey';
+import { REMEDY_HOST_ID_KEY, REMEDY_HOST_REVISION_KEY } from '../db/queries/remedyTarget';
 import { errString, log } from '../log';
 import type { ProbeClient, ProbeRemedyCredential } from '../poller/probe-client';
 import { managedFacts, TRUENAS_VERSION_KEY } from '../remedies/context';
@@ -17,7 +18,7 @@ import { planFingerprint } from './fingerprint';
 
 // The managed path (#430). See the `src/remedyActions/` row in src/core/server/CLAUDE.md.
 
-export type RemedyProbe = Pick<ProbeClient, 'remedyAction' | 'validateRemedyCredential'>;
+export type RemedyProbe = Pick<ProbeClient, 'remedyAction' | 'validateRemedyCredential' | 'validatePlatformCredential'>;
 
 const EMPTY = { init_ids: [], cron_ids: [], created: [], kept: [], deleted: [], refused: [], runs: [] };
 export const refused = (code: RemedyActionResult['code'], message: string): RemedyActionResult => ({
@@ -36,15 +37,7 @@ export function previewManaged(r: Remedy): ManagedPreview | null {
 	return plan ? { plan, fingerprint: planFingerprint(plan) } : null;
 }
 
-// The write key with the read credential's host: one NAS, so one address.
-function credential(db: Database): ProbeRemedyCredential | null {
-	const key = getRemedyWriteKey(db);
-	return key ? lend(db, key) : null;
-}
-
-function lend(db: Database, key: { username: string; apiKey: string }): ProbeRemedyCredential | null {
-	const platform = getPlatformCredential(db);
-	if (!platform) return null;
+function lend(platform: PlatformCredential, key: { username: string; apiKey: string }): ProbeRemedyCredential {
 	return {
 		host: platform.host,
 		username: key.username,
@@ -52,6 +45,22 @@ function lend(db: Database, key: { username: string; apiKey: string }): ProbeRem
 		tls_skip_verify: platform.tlsSkipVerify,
 		auth_mechanism: platform.mechanism,
 	};
+}
+
+// Identify the destination with its read key before sending any stored write key.
+async function readTarget(db: Database, probe: RemedyProbe) {
+	const platform = getPlatformCredential(db);
+	if (!platform) throw new Error('Connect SpinWatch to TrueNAS first (Settings › TrueNAS).');
+	const identity = await probe.validatePlatformCredential(lend(platform, platform));
+	const hostId = identity.host_id?.trim().toLowerCase();
+	if (!identity.ok || !hostId || !/^[0-9a-f]+$/.test(hostId)) {
+		throw new Error('Could not verify this NAS using system.host_id. Check the read key and probe version.');
+	}
+	if (getPlatformCredential(db)?.revision !== platform.revision) {
+		throw new Error('The TrueNAS connection changed during validation. Try again.');
+	}
+	upsertConfig(db, { [REMEDY_HOST_ID_KEY]: hostId, [REMEDY_HOST_REVISION_KEY]: String(platform.revision) });
+	return { platform, hostId };
 }
 
 function audit(db: Database, action: string, id: RemedyId, res: RemedyActionResult) {
@@ -75,14 +84,45 @@ async function send(
 	probe: RemedyProbe,
 	r: Remedy,
 	action: 'apply' | 'undo',
-	body: Omit<Parameters<RemedyProbe['remedyAction']>[0], 'action' | 'credential'>,
+	body: Omit<Parameters<RemedyProbe['remedyAction']>[0], 'action' | 'credential'> | null,
 	now: number,
 ): Promise<RemedyActionResult> {
-	const cred = credential(db);
-	if (!cred) return refused('unavailable', 'Needs SpinWatch connected to TrueNAS and a write key.');
+	const key = getRemedyWriteKey(db);
+	if (!key?.hostId) return refused('unavailable', 'Re-enter the write key to bind it to this NAS.');
+	let target: Awaited<ReturnType<typeof readTarget>>;
+	try {
+		target = await readTarget(db, probe);
+	} catch (e) {
+		return refused('unavailable', errString(e));
+	}
+	if (key.hostId !== target.hostId) {
+		return refused(
+			'unavailable',
+			'The stored write key belongs to a different NAS. Delete it and enter a key for this NAS.',
+		);
+	}
+	const currentKey = getRemedyWriteKey(db);
+	if (action === 'apply' && !systemChangesEnabled(getConfig(db))) {
+		return refused('unavailable', 'System changes is switched off.');
+	}
+	if (currentKey?.apiKey !== key.apiKey || currentKey.username !== key.username || currentKey.hostId !== key.hostId) {
+		return refused('unavailable', 'The write key changed during validation. Try again.');
+	}
+	const prior = getRemedyManaged(db, r.id, target.hostId);
+	if (action === 'undo') {
+		if (!prior) return refused('unavailable', 'SpinWatch has no entries of its own recorded for this NAS.');
+		body = {
+			plan: prior.plan,
+			plan_fingerprint: prior.fingerprint,
+			recorded: { init_ids: prior.initIds, cron_ids: prior.cronIds },
+		};
+	} else {
+		if (!body) return refused('invalid', 'No managed plan was supplied.');
+		body = { ...body, recorded: { init_ids: prior?.initIds ?? [], cron_ids: prior?.cronIds ?? [] } };
+	}
 	let res: RemedyActionResult;
 	try {
-		res = await probe.remedyAction({ action, credential: cred, ...body });
+		res = await probe.remedyAction({ action, credential: lend(target.platform, key), ...body });
 	} catch (e) {
 		// No answer means no ids to record: what was created, if anything, the next
 		// tagged read shows, and a second apply keeps it rather than duplicating it.
@@ -91,11 +131,16 @@ async function send(
 	// Only outcomes that changed something carry the ids that are ours now. Recording
 	// any other (a drift refusal answers no ids) would forget entries that are still there.
 	if (RECORDED_OUTCOMES.has(res.code)) {
-		const prior = getRemedyManaged(db, r.id);
 		recordRemedyManaged(
 			db,
 			r.id,
-			{ initIds: res.init_ids, cronIds: res.cron_ids, plan: body.plan, fingerprint: body.plan_fingerprint },
+			{
+				hostId: target.hostId,
+				initIds: res.init_ids,
+				cronIds: res.cron_ids,
+				plan: body.plan,
+				fingerprint: body.plan_fingerprint,
+			},
 			action === 'apply' ? now : (prior?.appliedAt ?? now),
 		);
 		upsertConfig(db, { [ENTRIES_CHANGED_KEY]: String(now) });
@@ -136,16 +181,7 @@ export async function undoManaged(
 	r: Remedy,
 	now: number,
 ): Promise<RemedyActionResult> {
-	const stored = getRemedyManaged(db, r.id);
-	if (!stored) return refused('unavailable', 'SpinWatch has no entries of its own to remove for this one.');
-	return send(
-		db,
-		probe,
-		r,
-		'undo',
-		{ plan: stored.plan, plan_fingerprint: stored.fingerprint, recorded: recordedOf(db, r) },
-		now,
-	);
+	return send(db, probe, r, 'undo', null, now);
 }
 
 function recordedOf(db: Database, r: Remedy) {
@@ -153,15 +189,22 @@ function recordedOf(db: Database, r: Remedy) {
 	return { init_ids: m?.initIds ?? [], cron_ids: m?.cronIds ?? [] };
 }
 
-export async function validateWriteKey(
+export async function saveValidatedWriteKey(
 	db: Database,
 	probe: RemedyProbe,
 	key: { username: string; apiKey: string },
+	now: number,
 ): Promise<RemedyActionResult> {
-	const cred = lend(db, key);
-	if (!cred) return refused('unavailable', 'Connect SpinWatch to TrueNAS first (Settings › TrueNAS).');
 	try {
-		return await probe.validateRemedyCredential(cred);
+		const target = await readTarget(db, probe);
+		const result = await probe.validateRemedyCredential(lend(target.platform, key));
+		if (!result.ok) return result;
+		if (!systemChangesEnabled(getConfig(db))) return refused('unavailable', 'System changes is switched off.');
+		if (getPlatformCredential(db)?.revision !== target.platform.revision) {
+			return refused('unavailable', 'The TrueNAS connection changed during validation. Try again.');
+		}
+		saveRemedyWriteKey(db, { ...key, hostId: target.hostId }, now);
+		return result;
 	} catch (e) {
 		return refused('unreachable', `The probe did not answer: ${errString(e)}`);
 	}
