@@ -309,10 +309,40 @@ describe('change markers for the before/after (#428)', () => {
 	});
 });
 
+describe('what the card is told', () => {
+	const view = (db: ReturnType<typeof openMemoryDb>) => readRemedyStatuses(db).get('truenas-spindown')!.view;
+
+	test('confirmed only with both tagged entries; unloaded with none is in effect but unattributed', async () => {
+		const db = openMemoryDb();
+		await new RemedyStatusSync(db, fakeProbe(() => payload).probe, log).tick(info(false), NOW, false, 90);
+		expect(view(db)).toMatchObject({ state: 'applied_by_hand', in_effect: true, confirmed: true });
+
+		const other = openMemoryDb();
+		upsertConfig(other, { truenas_version: '25.10.7' });
+		const none = { ...payload, init_scripts: [], cron_jobs: [] };
+		await new RemedyStatusSync(other, fakeProbe(() => none).probe, log).tick(info(false), NOW, false, 90);
+		expect(view(other)).toMatchObject({ state: 'applied_by_hand', in_effect: true, confirmed: false });
+	});
+
+	test('a reload inside the grace is applied but not in effect', async () => {
+		const db = openMemoryDb();
+		const sync = new RemedyStatusSync(db, fakeProbe(() => payload).probe, log);
+		await sync.tick(info(false), NOW, false, 90);
+		await sync.tick(info(true), NOW + 30, false, 90);
+		expect(view(db)).toMatchObject({ state: 'applied_by_hand', in_effect: false, confirmed: true });
+	});
+});
+
 describe('remedy_status', () => {
 	test('state_since moves only when the state does', () => {
 		const db = openMemoryDb();
-		const view = (s: 'lapsed' | 'partial') => ({ state: s, summary: 'x', facts: [] });
+		const view = (s: 'lapsed' | 'partial') => ({
+			state: s,
+			summary: 'x',
+			facts: [],
+			in_effect: null,
+			confirmed: false,
+		});
 		const h = { inEffectAt: null, completeAt: null, loadedSeenAt: null };
 		writeRemedyStatus(db, 'truenas-spindown', view('partial'), h, 100);
 		writeRemedyStatus(db, 'truenas-spindown', view('partial'), h, 200);
@@ -325,7 +355,7 @@ describe('remedy_status', () => {
 	test('a state this build does not know reads as never checked', () => {
 		const db = openMemoryDb();
 		db.prepare(
-			"INSERT INTO remedy_status VALUES ('truenas-spindown', 'retired_state', 's', '[]', 1, NULL, NULL, NULL, 1)",
+			"INSERT INTO remedy_status VALUES ('truenas-spindown', 'retired_state', 's', '[]', 1, NULL, NULL, NULL, NULL, 0, 1)",
 		).run();
 		expect(readRemedyStatuses(db).size).toBe(0);
 	});
@@ -333,7 +363,7 @@ describe('remedy_status', () => {
 	test('unparseable stored facts read as none', () => {
 		const db = openMemoryDb();
 		db.prepare(
-			"INSERT INTO remedy_status VALUES ('truenas-spindown', 'partial', 's', 'not json', 1, NULL, NULL, NULL, 1)",
+			"INSERT INTO remedy_status VALUES ('truenas-spindown', 'partial', 's', 'not json', 1, NULL, NULL, NULL, NULL, 0, 1)",
 		).run();
 		expect(readRemedyStatuses(db).get('truenas-spindown')!.view.facts).toEqual([]);
 	});

@@ -90,7 +90,7 @@ export type RemedyFacts = {
 	history: { inEffectAt: number | null; completeAt: number | null; loadedSeenAt: number | null };
 };
 
-export type RemedyStatus = RemedyStatusView & {
+export type RemedyStatus = Omit<RemedyStatusView, 'in_effect' | 'confirmed'> & {
 	// What this pass observed, folded into history by the recorder.
 	inEffect: boolean | null;
 	complete: boolean;

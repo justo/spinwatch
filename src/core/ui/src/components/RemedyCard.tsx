@@ -90,9 +90,18 @@ function DoItYourself({ remedy }: { remedy: RemedyView }) {
 	);
 }
 
-export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyView; onChanged?: () => void }) {
+// An applied fix is named as ours only when both tagged entries are in place;
+// otherwise the driver is unloaded by something SpinWatch cannot attribute.
+function badgeFor(s: RemedyView['status']): (typeof STATE)[RemedyState] {
+	const applied = s.state === 'applied_by_hand' || s.state === 'applied_by_spinwatch';
+	if (applied && s.in_effect === false) return { label: 'Awaiting hourly run', tone: 'info' };
+	if (applied && !s.confirmed) return { label: 'Temperature checks disabled', tone: 'ok' };
 	// A state from a newer server than this bundle reads as unknown rather than breaking the page.
-	const state = STATE[remedy.status.state] ?? STATE.unknown;
+	return STATE[s.state] ?? STATE.unknown;
+}
+
+export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyView; onChanged?: () => void }) {
+	const state = badgeFor(remedy.status);
 	return (
 		<article className={`sw-card sw-remedy${remedy.offered ? ' is-offered' : ''}`} data-remedy={remedy.id}>
 			<header className="sw-card__head">
