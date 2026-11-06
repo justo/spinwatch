@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import type {
+	InspectionChange,
 	InspectionCheck,
 	InspectionDisk,
 	InspectionFact,
@@ -60,12 +61,15 @@ import { POWER_POLL_SINCE_KEY } from '../db/queries/powerPolls';
 import { readConfig } from '../poller/loop/config';
 import { parseIntOr } from '../presence';
 import { observeTimerReset, type TimerResetObservation, timerResetCheck } from './timerReset';
+import { listMarkers } from '../db/queries/changeMarkers';
+import { affectsDrive } from '../changes/comparison';
 
 // The inputs listed on #220, in that table's order. Shipped checks render their
 // rule's own observe step, so a verdict here is the rule's, including why it stayed silent.
 
 const DAY = 86_400;
 const WAKE_WINDOW = 7 * DAY;
+const CHANGES_WINDOW = 30 * DAY;
 
 type Member = {
 	diskId: number;
@@ -204,6 +208,13 @@ export function buildSleepInspection(
 		timerReset,
 	};
 
+	const markers = listMarkers(db, now - CHANGES_WINDOW, now);
+	const changesFor = (diskId: number, pool: string): InspectionChange[] =>
+		markers
+			.filter(m => affectsDrive(m.scope, diskId, pool || null))
+			.reverse()
+			.map(m => ({ marker_id: m.id, at: m.at, label: m.label }));
+
 	const pools: InspectionPool[] = [...byPool].map(([pool, members]) => ({
 		pool,
 		checks: pool === '' ? [] : poolChecks(ctx, pool, members, poolData(ctx, pool)),
@@ -215,6 +226,7 @@ export function buildSleepInspection(
 				model: m.model,
 				tier: data.tier,
 				checks: diskChecks(ctx, pool, m, members, data),
+				changes: changesFor(m.diskId, pool),
 			};
 		}),
 	}));

@@ -9,6 +9,7 @@ type IconName =
 	| 'drives'
 	| 'timeline'
 	| 'inspection'
+	| 'markers'
 	| 'events'
 	| 'settings'
 	| 'system'
@@ -41,6 +42,7 @@ const MAIN_NAV: NavEntry[] = [
 	// than a picture. It had no entry at all, so the page was reachable only by
 	// drilling in from a drive or by typing the URL.
 	{ to: '/events', label: 'Events', icon: 'events' },
+	{ to: '/markers', label: 'Change markers', icon: 'markers' },
 	{ to: '/settings', label: 'Settings', icon: 'settings' },
 	{ to: '/system', label: 'System', icon: 'system' },
 	{ to: '/logs', label: 'Logs', icon: 'logs' },
@@ -84,6 +86,14 @@ function NavIcon({ name }: { name: IconName }) {
 			)}
 			{/* A wake is a spin-up: the bolt reads as "something woke a drive", and
 			    stays distinct from the log page's document. */}
+			{/* A flag planted on a line: a moment marked, with history either side. */}
+			{name === 'markers' && (
+				<>
+					<line x1="3" y1="20" x2="21" y2="20" />
+					<line x1="8" y1="20" x2="8" y2="4" />
+					<path d="M8 4h9l-2 3 2 3H8" />
+				</>
+			)}
 			{name === 'events' && <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />}
 			{name === 'settings' && (
 				<>
