@@ -17,7 +17,8 @@ import type { Database } from 'bun:sqlite';
 import { unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AuthVars } from '../../auth';
+import { type AuthVars, createLoginRateLimiter } from '../../auth';
+import { getAdminAccount } from '../../db/queries/adminAccount';
 import { log } from '../../log';
 import {
 	backupDatabase,
@@ -118,6 +119,28 @@ const BUSY = { error: 'another database maintenance operation is already running
 // `onDatabaseReplaced` lets the poll loop drop state it cached from the old
 // database. Optional so tests and probe-less deployments can mount these routes.
 export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void) {
+	// An export is the whole history of the NAS, so a session or token alone is not
+	// enough: the admin's password is asked again, with login's lockout.
+	const passwordLimiter = createLoginRateLimiter();
+	async function checkPassword(c: Context<{ Variables: AuthVars }>): Promise<Response | null> {
+		const key = principalOf(c);
+		const gate = passwordLimiter.check(key);
+		if (!gate.allowed) {
+			c.header('Retry-After', String(gate.retryAfterSeconds));
+			return c.json({ error: 'too many wrong passwords; try again later' }, 429);
+		}
+		const body = (await c.req.json().catch(() => null)) as { password?: unknown } | null;
+		const account = getAdminAccount(db);
+		const password = typeof body?.password === 'string' ? body.password : '';
+		if (account && password && (await Bun.password.verify(password, account.passwordHash))) {
+			passwordLimiter.reset(key);
+			return null;
+		}
+		if (passwordLimiter.recordFailure(key))
+			log.warn('database export locked out after wrong passwords', { principal: key });
+		return c.json({ error: 'wrong password' }, 403);
+	}
+
 	const app = new Hono<{ Variables: AuthVars }>();
 
 	// By the time this runs the import or reset has already committed, so a failure
@@ -135,6 +158,8 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 	app.post('/maintenance/export', async c => {
 		const blocked = requireConfirmation(c, 'export');
 		if (blocked) return blocked;
+		const denied = await checkPassword(c);
+		if (denied) return denied;
 
 		const path = tempPath('export');
 		let result: { bytes: number; body: ArrayBuffer } | null;

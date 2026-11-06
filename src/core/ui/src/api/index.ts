@@ -342,7 +342,11 @@ export const api = {
 	// server/src/routes/api/maintenance.ts for why these are not plain GETs and
 	// why the header exists (it is the CSRF control for cookie-authenticated
 	// callers, so it must be sent on all three).
-	exportDatabase: () => maintenanceRequest('export', '/api/maintenance/export').then(res => res.blob()),
+	exportDatabase: (password: string) =>
+		maintenanceRequest('export', '/api/maintenance/export', {
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ password }),
+		}).then(res => res.blob()),
 
 	importDatabase: (file: File) => {
 		const body = new FormData();

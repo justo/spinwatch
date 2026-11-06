@@ -173,6 +173,10 @@ so they do not survive in free pages. API-key hashes stay in, since an import re
   custom header cannot be attached cross-origin without a CORS preflight this
   server never answers, which is what closes the CSRF path that ambient cookie
   auth would otherwise leave open on a state-changing POST.
+- **The admin password, again, for an export.** The body is `{"password": "…"}`;
+  a wrong or missing one is **403**, and five in a window lock the caller out
+  with **429** and `Retry-After`, as login does. A session cookie or an API token
+  alone can no longer walk off with the whole history of the NAS.
 - **One at a time.** Concurrent calls get **409** — two interleaved imports would
   merge two payloads into one database.
 - **A safety copy first.** Import and reset snapshot the current database to

@@ -59,6 +59,7 @@ async function sessionCookie(app: Hono): Promise<string> {
 
 // Authenticated call carrying the confirmation header maintenance requires.
 function call(app: Hono, cookie: string, op: 'export' | 'import' | 'reset', init: RequestInit = {}) {
+	if (op === 'export' && init.body === undefined) init = { ...init, body: JSON.stringify({ password: 'hunter22' }) };
 	return app.fetch(
 		req(`/api/maintenance/${op}`, {
 			method: 'POST',
@@ -435,5 +436,24 @@ describe('database maintenance — upload ceiling', () => {
 
 	test('treats an absent body as empty rather than an error', async () => {
 		expect(await readCapped(null, 10)).toEqual(new Uint8Array());
+	});
+});
+
+describe('database export — password', () => {
+	test('refused without the admin password, or with a wrong one', async () => {
+		const { app } = await makeApp();
+		const cookie = await sessionCookie(app);
+		expect((await call(app, cookie, 'export', { body: '{}' })).status).toBe(403);
+		expect((await call(app, cookie, 'export', { body: JSON.stringify({ password: 'nope' }) })).status).toBe(403);
+		expect((await call(app, cookie, 'export')).status).toBe(200);
+	});
+
+	test('locks out after five wrong passwords, even with the right one next', async () => {
+		const { app } = await makeApp();
+		const cookie = await sessionCookie(app);
+		for (let i = 0; i < 5; i++) await call(app, cookie, 'export', { body: JSON.stringify({ password: 'nope' }) });
+		const res = await call(app, cookie, 'export');
+		expect(res.status).toBe(429);
+		expect(res.headers.get('Retry-After')).not.toBeNull();
 	});
 });

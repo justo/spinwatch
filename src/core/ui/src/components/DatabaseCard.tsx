@@ -22,6 +22,7 @@ export function DatabaseCard() {
 	const [error, setError] = useState<string | null>(null);
 	const [note, setNote] = useState<string | null>(null);
 	const [file, setFile] = useState<File | null>(null);
+	const [password, setPassword] = useState('');
 	const fileInput = useRef<HTMLInputElement>(null);
 
 	function openModal(op: Operation) {
@@ -36,6 +37,7 @@ export function DatabaseCard() {
 		setOpen(null);
 		setError(null);
 		setFile(null);
+		setPassword('');
 		if (fileInput.current) fileInput.current.value = '';
 	}
 
@@ -55,7 +57,8 @@ export function DatabaseCard() {
 
 	function confirmExport() {
 		return run(async () => {
-			const blob = await api.exportDatabase();
+			const blob = await api.exportDatabase(password);
+			setPassword('');
 			// Hand the snapshot to the browser as a download.
 			const url = URL.createObjectURL(blob);
 			const a = document.createElement('a');
@@ -102,8 +105,8 @@ export function DatabaseCard() {
 					<div>
 						<div className="sw-set-label">Export database</div>
 						<div className="sw-set-help">
-							Download a snapshot — drives, history, settings and API-key hashes. TrueNAS keys, the admin password and
-							the session secret are left out. Treat the file as private.
+							Download a snapshot of drives, history and settings. It asks for the admin password, and leaves out the
+							TrueNAS keys, the admin password and the session secret.
 						</div>
 					</div>
 					<div className="sw-set-control">
@@ -150,16 +153,33 @@ export function DatabaseCard() {
 				open={open === 'export'}
 				title="Export database?"
 				confirmLabel="Export"
+				confirmDisabled={!password}
 				busy={busy}
 				busyLabel="Preparing…"
 				onConfirm={confirmExport}
 				onCancel={closeModal}
 			>
 				<p>
-					This downloads a complete copy of the SpinWatch database, including API key hashes and the session-signing
-					secret.
+					This downloads a copy of the SpinWatch database: drives, history, settings and the hashes of SpinWatch API
+					tokens. Anyone who has the file can read everything this server has recorded, so store it somewhere you trust.
 				</p>
-				<p>Anyone who has the file can read everything this server has recorded. Store it somewhere you trust.</p>
+				<p data-note="no-secrets">
+					<strong>It does not contain secrets or the admin password.</strong> The TrueNAS API keys, the admin password
+					hash and the session secret are left out. After restoring it on a new install, enter the TrueNAS keys again.
+				</p>
+				<label className="sw-db-password">
+					<span>Admin password</span>
+					<input
+						className="sw-input sw-platform-input"
+						type="password"
+						autoComplete="current-password"
+						value={password}
+						onChange={e => {
+							setPassword(e.target.value);
+							setError(null);
+						}}
+					/>
+				</label>
 				{error && <div className="sw-modal__error">{error}</div>}
 			</Modal>
 
