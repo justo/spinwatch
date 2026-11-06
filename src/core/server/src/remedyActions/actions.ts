@@ -27,6 +27,8 @@ export const refused = (code: RemedyActionResult['code'], message: string): Reme
 	...EMPTY,
 });
 
+const RECORDED_OUTCOMES = new Set<RemedyActionResult['code']>(['ok', 'partial', 'run_failed', 'undo_incomplete']);
+
 export const findRemedy = (id: string): Remedy | undefined => REMEDIES.find(r => r.id === id);
 
 export function previewManaged(r: Remedy): ManagedPreview | null {
@@ -86,7 +88,9 @@ async function send(
 		// tagged read shows, and a second apply keeps it rather than duplicating it.
 		res = refused('unreachable', `The probe did not answer: ${errString(e)}`);
 	}
-	if (!['busy', 'invalid', 'fingerprint_mismatch', 'auth_failed', 'missing_role', 'unreachable'].includes(res.code)) {
+	// Only outcomes that changed something carry the ids that are ours now. Recording
+	// any other (a drift refusal answers no ids) would forget entries that are still there.
+	if (RECORDED_OUTCOMES.has(res.code)) {
 		const prior = getRemedyManaged(db, r.id);
 		recordRemedyManaged(
 			db,

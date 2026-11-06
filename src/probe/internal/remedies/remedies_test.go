@@ -212,6 +212,18 @@ func TestUndoTrustsTheReReadNotDelete(t *testing.T) {
 	}
 }
 
+func TestUndoThatCannotConfirmKeepsWhatItDidNotDelete(t *testing.T) {
+	f := newFake()
+	r := runner(f)
+	applied := r.Run(context.Background(), request("apply", spindownPlan(), Recorded{}))
+	f.failOn["cronjob.delete"] = 2
+	f.failOn["initshutdownscript.query"] = 3 // the confirming re-read (1: apply, 2: undo's read)
+	res := r.Run(context.Background(), request("undo", spindownPlan(), Recorded{InitIDs: applied.InitIDs, CronIDs: applied.CronIDs}))
+	if res.Code != CodeUndoIncomplete || len(res.InitIDs) != 0 || len(res.CronIDs) != 1 {
+		t.Fatalf("%+v", res)
+	}
+}
+
 func TestUndoOfAlreadyGoneEntriesIsClean(t *testing.T) {
 	f := newFake()
 	res := runner(f).Run(context.Background(), request("undo", spindownPlan(), Recorded{InitIDs: []int{5}, CronIDs: []int{6, 7}}))

@@ -218,6 +218,7 @@ export const api = {
 	applyRemedy: (id: RemedyId, fingerprint: string) =>
 		remedyAction(`/api/remedies/${id}/apply`, 'remedy-apply', { fingerprint, confirm: 'apply' }),
 	undoRemedy: (id: RemedyId) => remedyAction(`/api/remedies/${id}/undo`, 'remedy-undo', { confirm: 'undo' }),
+	getRemedyWriteKey: () => request<RemedyWriteKeyInfo>('/api/remedies/write-key'),
 	saveRemedyWriteKey: (username: string, apiKey: string) =>
 		requestWithReason<RemedyWriteKeyInfo>('/api/remedies/write-key', {
 			method: 'PUT',

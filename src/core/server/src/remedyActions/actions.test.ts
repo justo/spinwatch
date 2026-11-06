@@ -184,6 +184,17 @@ describe('apply', () => {
 		expect(lines.some(l => l.includes('remedy action failed'))).toBe(true);
 	});
 
+	test('a drift refusal or a failed read keeps what was recorded', async () => {
+		const t = setup();
+		await t.saveKey();
+		await t.apply();
+		for (const code of ['drift', 'failed'] as const) {
+			t.probe.next = result({ ok: false, code, init_ids: [], cron_ids: [] });
+			await t.apply();
+			expect(getRemedyManaged(t.db, 'truenas-spindown')).toMatchObject({ initIds: [1], cronIds: [3, 4] });
+		}
+	});
+
 	test('a probe that does not answer records nothing and says so', async () => {
 		const t = setup();
 		await t.saveKey();

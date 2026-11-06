@@ -236,7 +236,9 @@ func (r *Runner) apply(ctx context.Context, s session, p Plan, res Result) Resul
 		}
 	}
 	if len(res.Refused) > 0 {
-		return fail(res, CodeDrift, "SpinWatch-tagged entries already exist and differ from the plan; nothing was changed")
+		return fail(res, CodeDrift,
+			"SpinWatch-tagged entries already exist and differ from the plan, so nothing was changed. "+
+				"Remove them in TrueNAS (or follow the do-it-yourself undo) and apply again.")
 	}
 
 	// Everything kept is recorded before anything is created, so a create that
@@ -381,13 +383,13 @@ func (r *Runner) undo(ctx context.Context, s session, p Plan, rec Recorded, res 
 		res.Deleted = append(res.Deleted, EntryRef{Kind: "cron_job", ID: e.ID})
 	}
 
-	leftInit, err := s.initsByID(ctx, rec.InitIDs)
-	if err != nil {
-		return fail(res, CodeUndoIncomplete, "deleted, but could not confirm: "+err.Error())
-	}
-	leftCron, err := s.cronsByID(ctx, rec.CronIDs)
-	if err != nil {
-		return fail(res, CodeUndoIncomplete, "deleted, but could not confirm: "+err.Error())
+	leftInit, errI := s.initsByID(ctx, rec.InitIDs)
+	leftCron, errC := s.cronsByID(ctx, rec.CronIDs)
+	if errI != nil || errC != nil {
+		// Unconfirmed, so everything recorded and not deleted is still counted as ours.
+		res.InitIDs = notDeleted(rec.InitIDs, res.Deleted, "init_script")
+		res.CronIDs = notDeleted(rec.CronIDs, res.Deleted, "cron_job")
+		return fail(res, CodeUndoIncomplete, "deleted, but could not confirm what is left")
 	}
 	for _, e := range leftInit {
 		if HasTag(e.Comment, tag) {
@@ -407,4 +409,14 @@ func (r *Runner) undo(ctx context.Context, s session, p Plan, rec Recorded, res 
 		res.Message = "undone; entries whose tag was edited away were left alone"
 	}
 	return res
+}
+
+func notDeleted(ids []int, deleted []EntryRef, kind string) []int {
+	out := []int{}
+	for _, id := range ids {
+		if !slices.ContainsFunc(deleted, func(d EntryRef) bool { return d.Kind == kind && d.ID == id }) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
