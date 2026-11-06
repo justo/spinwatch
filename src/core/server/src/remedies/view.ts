@@ -36,6 +36,8 @@ export const NOT_CHECKED: RemedyStatusView = {
 	state: 'unknown',
 	summary: 'SpinWatch has not checked whether this is in effect yet.',
 	facts: [],
+	in_effect: null,
+	confirmed: false,
 };
 
 function evidenceView(e: Evidence): RemedyEvidenceView {

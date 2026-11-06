@@ -70,7 +70,13 @@ export const REMEDY = {
 	],
 	links: [{ label: 'NAS-137887 (upstream bug)', url: 'https://ixsystems.atlassian.net/browse/NAS-137887' }],
 	version: { targets: ['25.10'], verified_in: 'TS-25.10.7', nas: '25.10.7', gate: 'targeted', note: null },
-	status: { state: 'unknown', summary: 'SpinWatch does not detect yet whether this is in effect (#427).', facts: [] },
+	status: {
+		state: 'unknown',
+		summary: 'SpinWatch does not detect yet whether this is in effect (#427).',
+		facts: [],
+		in_effect: null,
+		confirmed: false,
+	},
 	diy: {
 		intro: 'Save the script on a pool that never sleeps.',
 		variants: [variant('fast', 'ssd'), variant('pool2', 'always_on')],
