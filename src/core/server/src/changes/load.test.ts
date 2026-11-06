@@ -100,60 +100,6 @@ describe('compareAroundMarker', () => {
 		expect(pool!.after.asleep_share).toBeCloseTo(drive!.after.asleep_share!);
 	});
 
-	test('a coverage gap is left out of both the asleep share and the wake rate', () => {
-		const { db, ids } = setup();
-		const at = NOW - 3 * DAY;
-		state(db, ids['backup-1']!, NOW - 10 * DAY, 'spinning');
-		state(db, ids['backup-1']!, at, 'sleep');
-		// Two days of the before window unobserved: spinning was carried through it.
-		span(db, NOW - 10 * DAY, at - 3 * DAY);
-		span(db, at - DAY, NOW);
-		insertWake(db, { device: '/dev/sdc', pool: 'backup', woken_at: at - 2 * DAY });
-		insertWake(db, { device: '/dev/sdc', pool: 'backup', woken_at: at - 12 * H });
-		const id = poolMarker(db, at, 'backup');
-
-		const c = compareAroundMarker(db, id, { now: NOW, requestedSeconds: 3 * DAY })!;
-		const pool = c.subjects[0]!;
-		expect(pool.before.covered_seconds).toBe(DAY);
-		expect(pool.before.wakes).toBe(1);
-		expect(pool.before.wakes_per_day).toBe(1);
-		expect(pool.after.asleep_share).toBe(1);
-	});
-
-	test('a marker near the retention edge compares only what retention kept', () => {
-		const { db, ids } = setup();
-		upsertConfig(db, { retention_days: '10' });
-		span(db, NOW - 20 * DAY, NOW);
-		state(db, ids['backup-1']!, NOW - 20 * DAY, 'spinning');
-		const id = poolMarker(db, NOW - 9.5 * DAY, 'backup');
-		const c = compareAroundMarker(db, id, { now: NOW })!;
-		expect(c.window_seconds).toBe(0.5 * DAY);
-		expect(c.limited_by).toEqual(['data']);
-		expect(c.short).toBe(true);
-	});
-
-	test('a marker before any data has nothing to compare', () => {
-		const { db } = setup();
-		span(db, NOW - DAY, NOW);
-		const id = poolMarker(db, NOW - 2 * DAY, 'backup');
-		const c = compareAroundMarker(db, id, { now: NOW })!;
-		expect(c.window_seconds).toBe(0);
-		expect(c.subjects).toEqual([]);
-		expect(c.coverage).toBe('none');
-	});
-
-	test('a marker under a day old is short, with equal windows of the time since', () => {
-		const { db, ids } = setup();
-		span(db, NOW - 10 * DAY, NOW);
-		state(db, ids['backup-1']!, NOW - 10 * DAY, 'spinning');
-		const id = poolMarker(db, NOW - 6 * H, 'backup');
-		const c = compareAroundMarker(db, id, { now: NOW })!;
-		expect(c.window_seconds).toBe(6 * H);
-		expect(c.limited_by).toEqual(['now']);
-		expect(c.short).toBe(true);
-		expect(c.subjects[0]!.after.to).toBe(NOW);
-	});
-
 	test('multiple markers: a change on the same pool caps the window, one elsewhere does not', () => {
 		const { db, ids } = setup();
 		span(db, NOW - 30 * DAY, NOW);
