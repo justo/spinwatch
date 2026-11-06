@@ -150,7 +150,7 @@ describe('RemedyCard', () => {
 
 	for (const [state, label] of [
 		['not_applied', 'Not applied'],
-		['applied_by_hand', 'Applied by hand'],
+		['applied_by_hand', 'Temperature checks disabled'],
 		['applied_by_spinwatch', 'Applied by SpinWatch'],
 		['partial', 'Partly in effect'],
 		['drifted', 'Drifted'],
@@ -160,6 +160,20 @@ describe('RemedyCard', () => {
 			expect(screen.getByText(label)).toBeInTheDocument();
 		});
 	}
+
+	test('does not label temperature checks disabled while the driver is loaded within grace', () => {
+		show(
+			remedyFixture({
+				status: {
+					state: 'applied_by_hand',
+					summary: 'The temperature driver is loaded again; the next hourly run should unload it.',
+					facts: [{ label: 'Temperature driver (drivetemp)', value: 'loaded' }],
+				},
+			}),
+		);
+		expect(screen.getByText('Awaiting hourly run')).toBeInTheDocument();
+		expect(screen.queryByText('Temperature checks disabled')).toBeNull();
+	});
 
 	test('an active fix whose evidence went away does not read as not offered', () => {
 		show(

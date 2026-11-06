@@ -111,15 +111,15 @@ export function spindownStatus(f: RemedyFacts): RemedyStatus {
 		if (completeness === 'none') {
 			return done(
 				applied,
-				'In effect: the temperature driver is not loaded. No intact tagged entry keeps it so, so it may come back at the next boot.',
+				'The drivetemp driver is unloaded. SpinWatch has not verified the full workaround or whether this persists after a reboot.',
 				true,
 			);
 		}
 		return done(
 			applied,
 			completeness === 'unknown'
-				? 'In effect: the temperature driver is not loaded. SpinWatch could not read the TrueNAS entries.'
-				: 'In effect: the temperature driver is not loaded, and both entries are in place.',
+				? 'The drivetemp driver is unloaded. SpinWatch could not read the TrueNAS entries, so it has not verified the full workaround or whether this persists after a reboot.'
+				: 'The drivetemp driver is unloaded, and both tagged entries are in place. SpinWatch has not verified that SMART alert checks are blocked.',
 			true,
 		);
 	}

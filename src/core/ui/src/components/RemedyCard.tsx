@@ -6,7 +6,7 @@ import { CopyButton } from './CopyButton';
 
 const STATE: Record<RemedyState, { label: string; tone: 'ok' | 'warn' | 'alert' | 'info' | 'neutral' }> = {
 	not_applied: { label: 'Not applied', tone: 'neutral' },
-	applied_by_hand: { label: 'Applied by hand', tone: 'ok' },
+	applied_by_hand: { label: 'Temperature checks disabled', tone: 'ok' },
 	applied_by_spinwatch: { label: 'Applied by SpinWatch', tone: 'ok' },
 	partial: { label: 'Partly in effect', tone: 'warn' },
 	lapsed: { label: 'Lapsed', tone: 'alert' },
@@ -91,7 +91,11 @@ function DoItYourself({ remedy }: { remedy: RemedyView }) {
 
 export function RemedyCard({ remedy }: { remedy: RemedyView }) {
 	// A state from a newer server than this bundle reads as unknown rather than breaking the page.
-	const state = STATE[remedy.status.state] ?? STATE.unknown;
+	const state =
+		remedy.status.state === 'applied_by_hand' &&
+		remedy.status.facts.some(f => f.label === 'Temperature driver (drivetemp)' && f.value === 'loaded')
+			? { label: 'Awaiting hourly run', tone: 'info' as const }
+			: (STATE[remedy.status.state] ?? STATE.unknown);
 	return (
 		<article className={`sw-card sw-remedy${remedy.offered ? ' is-offered' : ''}`} data-remedy={remedy.id}>
 			<header className="sw-card__head">
