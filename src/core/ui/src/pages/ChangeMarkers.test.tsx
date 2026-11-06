@@ -1,0 +1,83 @@
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import type { ChangeMarker } from '@spinwatch/shared';
+import ChangeMarkers from './ChangeMarkers';
+import { api } from '../api';
+import { improvementComparison, FIXTURE_AT } from '../components/changes/fixtures';
+import { fromLocalInput, toLocalInput } from '../components/changes/ChangeMarkerForm';
+
+const marker = (p: Partial<ChangeMarker>): ChangeMarker => ({
+	id: 1,
+	at: FIXTURE_AT,
+	kind: 'hdd_standby_changed',
+	source: 'detected',
+	scope: { type: 'drive', disk_id: 4, pool: 'backup' },
+	label: 'HDD Standby 10 min → 30 min',
+	detail: null,
+	created_at: FIXTURE_AT,
+	...p,
+});
+
+function page(path = '/markers') {
+	return render(
+		<MemoryRouter initialEntries={[path]}>
+			<Routes>
+				<Route path="/markers" element={<ChangeMarkers />} />
+				<Route path="/markers/:id" element={<ChangeMarkers />} />
+			</Routes>
+		</MemoryRouter>,
+	);
+}
+
+beforeEach(() => {
+	vi.restoreAllMocks();
+});
+
+describe('Change markers page', () => {
+	test('lists markers newest first, with their source, and only an operator marker can be deleted', async () => {
+		vi.spyOn(api, 'getChangeMarkers').mockResolvedValue([
+			marker({}),
+			marker({ id: 2, at: FIXTURE_AT + 100, kind: 'operator', source: 'operator', label: 'Moved a dataset' }),
+		]);
+		page();
+		await waitFor(() => expect(screen.getByText('Moved a dataset')).toBeInTheDocument());
+		const labels = [...document.querySelectorAll('.sw-cmk-label')].map(e => e.textContent);
+		expect(labels).toEqual(['Moved a dataset', 'HDD Standby 10 min → 30 min']);
+		expect(screen.getByText('detected')).toBeInTheDocument();
+		expect(screen.getAllByRole('button', { name: /Delete marker/ })).toHaveLength(1);
+	});
+
+	test('opens the before/after for the marker in the URL', async () => {
+		vi.spyOn(api, 'getChangeMarkers').mockResolvedValue([marker({ id: 2 })]);
+		const cmp = vi.spyOn(api, 'getChangeComparison').mockResolvedValue(improvementComparison());
+		page('/markers/2');
+		await waitFor(() => expect(screen.getByTestId('change-comparison')).toBeInTheDocument());
+		expect(cmp).toHaveBeenCalledWith(2, undefined, expect.anything());
+	});
+
+	test('marks a change and opens it', async () => {
+		vi.spyOn(api, 'getChangeMarkers').mockResolvedValue([]);
+		vi.spyOn(api, 'getChangeComparison').mockResolvedValue(improvementComparison());
+		const create = vi
+			.spyOn(api, 'createChangeMarker')
+			.mockResolvedValue(marker({ id: 9, kind: 'operator', source: 'operator' }));
+		page();
+		await waitFor(() => expect(screen.getByText(/No changes yet/)).toBeInTheDocument());
+		fireEvent.change(screen.getByPlaceholderText(/Moved the app dataset/), { target: { value: ' Swapped a cable ' } });
+		fireEvent.change(screen.getByLabelText('When'), { target: { value: toLocalInput(FIXTURE_AT) } });
+		fireEvent.click(screen.getByRole('button', { name: 'Add marker' }));
+		await waitFor(() => expect(create).toHaveBeenCalled());
+		expect(create.mock.calls[0]![0]).toEqual({
+			at: Math.floor(FIXTURE_AT / 60) * 60,
+			label: 'Swapped a cable',
+			scope: { type: 'system' },
+		});
+		await waitFor(() => expect(screen.getByTestId('change-comparison')).toBeInTheDocument());
+	});
+
+	test('the time field round-trips local time to the minute', () => {
+		expect(fromLocalInput(toLocalInput(FIXTURE_AT))).toBe(Math.floor(FIXTURE_AT / 60) * 60);
+		expect(fromLocalInput('')).toBeNull();
+	});
+});

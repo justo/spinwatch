@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'bun:test';
 import { openMemoryDb, registerDisk, insertState } from '../db';
 import { insertPlatterIo } from '../db/queries/platterIo';
+import { recordMarker } from '../db/queries/changeMarkers';
 import { buildSleepInspection } from '.';
 
 const NOW = Math.floor(Date.now() / 1000);
@@ -35,6 +36,23 @@ function setup(): Db {
 const find = <T extends { id: string }>(checks: T[], id: string): T => checks.find(c => c.id === id)!;
 
 describe('buildSleepInspection', () => {
+	test('links each drive to the recent changes that touched it, newest first (#428)', () => {
+		const db = setup();
+		const a = member(db, '/dev/sda', 'tank');
+		const b = member(db, '/dev/sdb', 'tank');
+		const mark = (at: number, scope: Parameters<typeof recordMarker>[1]['scope'], label: string) =>
+			recordMarker(db, { at, kind: 'operator', source: 'operator', scope, label });
+		mark(NOW - 40 * D, { type: 'system' }, 'too old');
+		const pool = mark(NOW - 5 * D, { type: 'pool', pool: 'tank' }, 'pool change');
+		const drive = mark(NOW - D, { type: 'drive', disk_id: b, pool: 'tank' }, 'drive change');
+		mark(NOW - D, { type: 'pool', pool: 'backup' }, 'elsewhere');
+
+		const [da, db_] = buildSleepInspection(db, NOW).pools[0]!.disks;
+		expect(da!.disk_id).toBe(a);
+		expect(da!.changes).toEqual([{ marker_id: pool!, at: NOW - 5 * D, label: 'pool change' }]);
+		expect(db_!.changes.map(c => c.marker_id)).toEqual([drive!, pool!]);
+	});
+
 	test('reports every input for every pool and drive, built or not', () => {
 		const db = setup();
 		member(db, '/dev/sda', 'tank');

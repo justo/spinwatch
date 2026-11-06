@@ -8,7 +8,16 @@
 // it names which. Re-running recreates the target file from scratch, and it
 // refuses to touch the production default path.
 import { existsSync, rmSync } from 'node:fs';
-import { openDb, registerDisk, insertState, insertWake, raiseAlert, flushIoSessions } from '../src/db/index';
+import {
+	openDb,
+	registerDisk,
+	insertState,
+	insertWake,
+	raiseAlert,
+	flushIoSessions,
+	getDiskIdByDevice,
+} from '../src/db/index';
+import { recordMarker, standbyMarkerLabel } from '../src/db/queries/changeMarkers';
 import { insertWakeSmbSample } from '../src/db/queries/smbSessions';
 import { PLATTER_BUCKET_SECONDS, insertPlatterIo, type PlatterIoBucket } from '../src/db/queries/platterIo';
 import type { IoSession } from '../src/db/index';
@@ -177,6 +186,67 @@ insertState(db, '/dev/sdd', 'IDLE', 'spinning', BACKUP_FIRED + 25);
 st('/dev/sdd', 'sleep', 'STANDBY', 5);
 st('/dev/sdd', 'spinning', 'IDLE', 3);
 st('/dev/sdd', 'sleep', 'STANDBY', 2);
+
+// Before/after (#428): two weeks of backup-1 around two changes. Up to 7 days ago it
+// woke ~12 times a day to temperature reads; after the operator's marker, ~3 times
+// for its nightly backup. HDD Standby changed 10 days ago, which caps the operator
+// marker's "before" at 3 days, and power polling stopped for ~10h eight days ago,
+// a gap the comparison must exclude rather than count as awake.
+const DAY = 24 * H;
+const diskIdOf = (device: string) => getDiskIdByDevice(db, device)!;
+const WORKAROUND_AT = now - 7 * DAY;
+db.prepare("UPDATE pool_memberships SET joined_at = ? WHERE pool = 'backup'").run(now - 15 * DAY);
+db.prepare('INSERT INTO power_poll_spans (started_at, last_at) VALUES (?, ?)').run(now - 14 * DAY, now - 8.6 * DAY);
+db.prepare('INSERT INTO power_poll_spans (started_at, last_at) VALUES (?, ?)').run(now - 8.2 * DAY, now - 25 * H);
+const backupWake = (at: number, process: string) =>
+	insertWake(db, {
+		device: '/dev/sdd',
+		pool: 'backup',
+		woken_at: at,
+		attributions: [
+			{
+				process_name: process,
+				pool: 'backup',
+				read_count: 4,
+				write_count: 0,
+				first_event_at: at - 3,
+				last_event_at: at - 1,
+				confidence: 'high',
+				is_primary: true,
+			},
+		],
+	});
+for (let t = minuteOf(now - 14 * DAY); t < now - 25 * H; t += 2 * H) {
+	const before = t < WORKAROUND_AT;
+	const slot = Math.round((t - (now - 14 * DAY)) / (2 * H));
+	if (!before && slot % 4 !== 0) continue;
+	const at = t + (slot % 5) * 7 * 60;
+	insertState(db, '/dev/sdd', 'IDLE', 'spinning', at);
+	insertState(db, '/dev/sdd', 'STANDBY', 'sleep', at + (before ? 85 : 35) * 60);
+	backupWake(at, before ? (slot % 3 === 0 ? 'smartctl' : 'middlewared') : slot % 12 === 0 ? 'restic' : 'smbd');
+}
+recordMarker(db, {
+	at: now - 10 * DAY,
+	kind: 'hdd_standby_changed',
+	source: 'detected',
+	scope: { type: 'drive', disk_id: diskIdOf('/dev/sdd'), pool: 'backup' },
+	label: standbyMarkerLabel('10', '30'),
+});
+recordMarker(db, {
+	at: WORKAROUND_AT,
+	kind: 'operator',
+	source: 'operator',
+	scope: { type: 'pool', pool: 'backup' },
+	label: 'Stopped drive temperature polling',
+});
+// Six hours old: a short comparison, and a marker line inside the timeline's 24h view.
+recordMarker(db, {
+	at: minuteOf(now - 6 * H),
+	kind: 'operator',
+	source: 'operator',
+	scope: { type: 'pool', pool: 'tank' },
+	label: 'Moved an app dataset onto tank',
+});
 // spare-1: no pool, so no activity or wake attribution can exist for it — but its
 // power history is recorded like any other drive, which is the whole reason the
 // Unknown bucket renders instead of dropping the disk.
