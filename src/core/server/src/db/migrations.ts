@@ -359,8 +359,13 @@ export const migrations: Migration[] = [
 		id: 19,
 		name: 'bind managed remedies to their NAS',
 		up(db) {
+			const columns = (table: string) =>
+				(db.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(c => c.name);
+			if (!columns('remedy_write_credential').includes('host_id')) {
+				db.exec('ALTER TABLE remedy_write_credential ADD COLUMN host_id TEXT');
+			}
+			if (columns('remedy_managed').includes('host_id')) return;
 			db.exec(`
-        ALTER TABLE remedy_write_credential ADD COLUMN host_id TEXT;
         ALTER TABLE remedy_managed RENAME TO remedy_managed_unbound;
         CREATE TABLE remedy_managed (
           remedy_id TEXT NOT NULL,

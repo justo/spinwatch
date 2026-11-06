@@ -9,6 +9,15 @@ import { getRemedyManaged } from './remedyManaged';
 import { getRemedyWriteKey } from './remedyWriteKey';
 
 describe('NAS identity persistence', () => {
+	test('replaying migration history preserves existing identity bindings', () => {
+		const db = openMemoryDb();
+		db.query("INSERT INTO remedy_write_credential VALUES (1, 'writer', 'demo-key', 1, 'aaa')").run();
+		db.query("INSERT INTO remedy_managed VALUES ('truenas-spindown', 'aaa', '[1]', '[3]', '{}', 'fp', 1)").run();
+		db.query('DELETE FROM schema_migrations WHERE id > 1').run();
+		runMigrations(db);
+		expect(getRemedyWriteKey(db)?.hostId).toBe('aaa');
+		expect(getRemedyManaged(db, 'truenas-spindown', 'aaa')?.initIds).toEqual([1]);
+	});
 	test('migration preserves legacy records without assigning them to an unverified NAS', () => {
 		const db = new Database(':memory:');
 		runMigrations(
