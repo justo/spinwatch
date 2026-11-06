@@ -40,11 +40,22 @@ function recordRemedyMarker(db: Database, r: Remedy, prev: RemedyHistory, s: Rem
 	});
 }
 
-export function recordRemedyStatuses(db: Database, observed: Observed, now: number, remedies: Remedy[] = REMEDIES) {
+export function recordRemedyStatuses(
+	db: Database,
+	observed: Observed,
+	now: number,
+	maxObservationGapSeconds: number,
+	remedies: Remedy[] = REMEDIES,
+) {
 	const stored = readRemedyStatuses(db);
 	const version = getConfig(db)[TRUENAS_VERSION_KEY];
 	for (const r of remedies) {
-		const history = stored.get(r.id)?.history ?? EMPTY_HISTORY;
+		const previous = stored.get(r.id);
+		let history = previous?.history ?? EMPTY_HISTORY;
+		// A recovery and a second reload may both have happened while observation stopped.
+		if (previous && now - previous.checkedAt > maxObservationGapSeconds) {
+			history = { ...history, loadedSeenAt: null };
+		}
 		const targeted = versionGate(r.targets, version) === 'targeted';
 		const s = r.status({ ...observed, now, history, targeted });
 		recordRemedyMarker(db, r, history, s, now);
@@ -77,7 +88,7 @@ export class RemedyStatusSync {
 	}
 
 	// The kill switch stops the reads too: a hidden section asks the NAS nothing.
-	async tick(info: ProbeInfo, now: number, platformDisabled: boolean): Promise<void> {
+	async tick(info: ProbeInfo, now: number, platformDisabled: boolean, maxObservationGapSeconds: number): Promise<void> {
 		// Re-enabling either switch asks at once rather than after the remaining interval.
 		if (!systemChangesEnabled(getConfig(this.db))) {
 			this.askedAt = Number.NEGATIVE_INFINITY;
@@ -97,6 +108,7 @@ export class RemedyStatusSync {
 				cronJobs: fresh?.cronJobs ?? null,
 			},
 			now,
+			maxObservationGapSeconds,
 			this.remedies,
 		);
 	}

@@ -12,6 +12,7 @@ import { ProbeHttpError, type ProbeInfo } from '../probe-client';
 import { RemedyStatusSync, TAGGED_EVERY_SECONDS, TAGGED_STALE_SECONDS } from './remedy-status';
 
 const NOW = 1_800_000_000;
+const MAX_GAP = 90;
 const TAG = 'SpinWatch:truenas-spindown lets HDDs spin down (NAS-137887)';
 const MIDCLT = join(import.meta.dir, '../../../../../probe/test/hostsim/testdata/midclt');
 
@@ -96,7 +97,7 @@ describe('RemedyStatusSync', () => {
 	test('asks with the one tag prefix, records the verdict and stamps the release', async () => {
 		const db = openMemoryDb();
 		const { probe, asked } = fakeProbe(() => payload);
-		await new RemedyStatusSync(db, probe, log).tick(info(false), NOW, false);
+		await new RemedyStatusSync(db, probe, log).tick(info(false), NOW, false, MAX_GAP);
 		expect(asked).toEqual([REMEDY_TAG_PREFIX]);
 		expect(state(db)).toBe('applied_by_hand');
 		expect(
@@ -108,24 +109,24 @@ describe('RemedyStatusSync', () => {
 		const db = openMemoryDb();
 		const { probe, asked } = fakeProbe(() => payload);
 		const sync = new RemedyStatusSync(db, probe, log);
-		await sync.tick(info(false), NOW, false);
-		await sync.tick(info(true), NOW + 30, false);
+		await sync.tick(info(false), NOW, false, MAX_GAP);
+		await sync.tick(info(true), NOW + 30, false, MAX_GAP);
 		expect(asked).toHaveLength(1);
 		expect(state(db)).toBe('applied_by_hand');
-		await sync.tick(info(true), NOW + TAGGED_EVERY_SECONDS, false);
+		await sync.tick(info(true), NOW + TAGGED_EVERY_SECONDS, false, MAX_GAP);
 		expect(asked).toHaveLength(2);
 	});
 
 	test('no /info field is unknown, never unloaded', async () => {
 		const db = openMemoryDb();
-		await new RemedyStatusSync(db, fakeProbe(() => payload).probe, log).tick(info(undefined), NOW, false);
+		await new RemedyStatusSync(db, fakeProbe(() => payload).probe, log).tick(info(undefined), NOW, false, MAX_GAP);
 		expect(state(db)).toBe('unknown');
 	});
 
 	test('with no credential the entries are not asked and read as unknown', async () => {
 		const db = openMemoryDb();
 		const { probe, asked } = fakeProbe(() => payload);
-		await new RemedyStatusSync(db, probe, log).tick(info(true), NOW, true);
+		await new RemedyStatusSync(db, probe, log).tick(info(true), NOW, true, MAX_GAP);
 		expect(asked).toEqual([]);
 		expect(readRemedyStatuses(db).get('truenas-spindown')!.view.facts[1]!.value).toBe('could not be read');
 	});
@@ -138,11 +139,11 @@ describe('RemedyStatusSync', () => {
 			return payload;
 		});
 		const sync = new RemedyStatusSync(db, probe, log);
-		await sync.tick(info(false), NOW, false);
+		await sync.tick(info(false), NOW, false, MAX_GAP);
 		fail = true;
-		await sync.tick(info(false), NOW + TAGGED_EVERY_SECONDS, false);
+		await sync.tick(info(false), NOW + TAGGED_EVERY_SECONDS, false, MAX_GAP);
 		expect(readRemedyStatuses(db).get('truenas-spindown')!.view.facts[2]!.value).toBe('1 in place');
-		await sync.tick(info(false), NOW + TAGGED_STALE_SECONDS + 1, false);
+		await sync.tick(info(false), NOW + TAGGED_STALE_SECONDS + 1, false, MAX_GAP);
 		expect(readRemedyStatuses(db).get('truenas-spindown')!.view.facts[2]!.value).toBe('could not be read');
 	});
 
@@ -154,9 +155,9 @@ describe('RemedyStatusSync', () => {
 			return payload;
 		});
 		const sync = new RemedyStatusSync(db, probe, log);
-		await sync.tick(info(false), NOW, false);
+		await sync.tick(info(false), NOW, false, MAX_GAP);
 		missing = true;
-		await sync.tick(info(false), NOW + TAGGED_EVERY_SECONDS, false);
+		await sync.tick(info(false), NOW + TAGGED_EVERY_SECONDS, false, MAX_GAP);
 		expect(readRemedyStatuses(db).get('truenas-spindown')!.view.facts[2]!.value).toBe('could not be read');
 	});
 
@@ -164,7 +165,7 @@ describe('RemedyStatusSync', () => {
 		const db = openMemoryDb();
 		upsertConfig(db, { system_changes_enabled: 'false' });
 		const { probe, asked } = fakeProbe(() => payload);
-		await new RemedyStatusSync(db, probe, log).tick(info(false), NOW, false);
+		await new RemedyStatusSync(db, probe, log).tick(info(false), NOW, false, MAX_GAP);
 		expect(asked).toEqual([]);
 		expect(readRemedyStatuses(db).size).toBe(0);
 	});
@@ -172,28 +173,31 @@ describe('RemedyStatusSync', () => {
 	test('a lapse is recorded across ticks, dated from when it began', async () => {
 		const db = openMemoryDb();
 		const sync = new RemedyStatusSync(db, fakeProbe(() => payload).probe, log);
-		await sync.tick(info(false), NOW, false);
+		await sync.tick(info(false), NOW, false, MAX_GAP);
 		const reloadedAt = NOW + 2 * 3600;
-		await sync.tick(info(true), reloadedAt, false);
+		await sync.tick(info(true), reloadedAt, false, MAX_GAP);
 		expect(state(db)).toBe('applied_by_hand');
 		const lapsedAt = reloadedAt + LAPSE_GRACE_SECONDS + 1;
-		await sync.tick(info(true), lapsedAt, false);
-		await sync.tick(info(true), lapsedAt + 600, false);
+		for (let at = reloadedAt + 30; at < lapsedAt; at += 30) {
+			await sync.tick(info(true), at, false, MAX_GAP);
+		}
+		await sync.tick(info(true), lapsedAt, false, MAX_GAP);
+		await sync.tick(info(true), lapsedAt + 30, false, MAX_GAP);
 		const row = readRemedyStatuses(db).get('truenas-spindown')!;
 		expect(row.view.state).toBe('lapsed');
 		expect(row.stateSince).toBe(lapsedAt);
-		expect(row.history).toEqual({ inEffectAt: NOW, completeAt: lapsedAt + 600, loadedSeenAt: reloadedAt });
+		expect(row.history).toEqual({ inEffectAt: NOW, completeAt: lapsedAt + 30, loadedSeenAt: reloadedAt });
 	});
 
 	test('re-enabling the kill switch asks at once, not after the rest of the interval', async () => {
 		const db = openMemoryDb();
 		const { probe, asked } = fakeProbe(() => payload);
 		const sync = new RemedyStatusSync(db, probe, log);
-		await sync.tick(info(false), NOW, false);
+		await sync.tick(info(false), NOW, false, MAX_GAP);
 		upsertConfig(db, { system_changes_enabled: 'false' });
-		await sync.tick(info(false), NOW + 30, false);
+		await sync.tick(info(false), NOW + 30, false, MAX_GAP);
 		upsertConfig(db, { system_changes_enabled: 'true' });
-		await sync.tick(info(false), NOW + 60, false);
+		await sync.tick(info(false), NOW + 60, false, MAX_GAP);
 		expect(asked).toHaveLength(2);
 	});
 
@@ -201,16 +205,55 @@ describe('RemedyStatusSync', () => {
 		const db = openMemoryDb();
 		const { probe, asked } = fakeProbe(() => payload);
 		const sync = new RemedyStatusSync(db, probe, log);
-		await sync.tick(info(false), NOW, false);
-		await sync.tick(info(false), NOW + 30, true);
-		await sync.tick(info(false), NOW + 60, false);
+		await sync.tick(info(false), NOW, false, MAX_GAP);
+		await sync.tick(info(false), NOW + 30, true, MAX_GAP);
+		await sync.tick(info(false), NOW + 60, false, MAX_GAP);
 		expect(asked).toHaveLength(2);
+	});
+
+	test('a restart after a polling gap restarts grace but preserves prior effect and markers', async () => {
+		const db = openMemoryDb();
+		const { probe } = fakeProbe(() => payload);
+		const sync = new RemedyStatusSync(db, probe, log);
+		await sync.tick(info(false), NOW, false, MAX_GAP);
+		await sync.tick(info(true), NOW + 30, false, MAX_GAP);
+		const resumedAt = NOW + 2 * 3600;
+		await new RemedyStatusSync(db, probe, log).tick(info(true), resumedAt, false, MAX_GAP);
+		const row = readRemedyStatuses(db).get('truenas-spindown')!;
+		expect(row.view.state).toBe('applied_by_hand');
+		expect(row.history.inEffectAt).toBe(NOW);
+		expect(row.history.loadedSeenAt).toBe(resumedAt);
+		expect(db.query('SELECT kind FROM change_markers').all()).toEqual([{ kind: 'remedy_entered' }]);
+	});
+
+	test('continuous observations at a longer configured interval still lapse', async () => {
+		const db = openMemoryDb();
+		const sync = new RemedyStatusSync(db, fakeProbe(() => payload).probe, log);
+		await sync.tick(info(false), NOW, false, 360);
+		for (let offset = 300; offset <= LAPSE_GRACE_SECONDS + 600; offset += 300) {
+			await sync.tick(info(true), NOW + offset, false, 360);
+		}
+		expect(state(db)).toBe('lapsed');
+		expect(readRemedyStatuses(db).get('truenas-spindown')!.history.loadedSeenAt).toBe(NOW + 300);
+	});
+
+	test('an untargeted missing driver without readable entries creates no applied marker', async () => {
+		const db = openMemoryDb();
+		const sync = new RemedyStatusSync(
+			db,
+			fakeProbe(() => ({ version: '27.0', init_scripts: null, cron_jobs: null })).probe,
+			log,
+		);
+		await sync.tick(info(false), NOW, false, MAX_GAP);
+		expect(state(db)).toBe('unknown');
+		expect(readRemedyStatuses(db).get('truenas-spindown')!.history.inEffectAt).toBeNull();
+		expect(db.query('SELECT kind FROM change_markers').all()).toEqual([]);
 	});
 
 	test('a release it does not target leaves an unexplained missing driver unknown', async () => {
 		const db = openMemoryDb();
 		const empty = { version: '24.10.2', init_scripts: [], cron_jobs: [] };
-		await new RemedyStatusSync(db, fakeProbe(() => empty).probe, log).tick(info(false), NOW, false);
+		await new RemedyStatusSync(db, fakeProbe(() => empty).probe, log).tick(info(false), NOW, false, MAX_GAP);
 		expect(state(db)).toBe('unknown');
 	});
 
@@ -221,6 +264,7 @@ describe('RemedyStatusSync', () => {
 			info(false),
 			NOW,
 			false,
+			MAX_GAP,
 		);
 		expect(getConfig(db).truenas_version).toBeUndefined();
 	});
@@ -233,8 +277,8 @@ describe('change markers for the before/after (#428)', () => {
 	test('marks the fix coming into effect and being undone, once each', async () => {
 		const db = openMemoryDb();
 		const sync = new RemedyStatusSync(db, fakeProbe(() => payload).probe, log);
-		await sync.tick(info(false), NOW, false);
-		await sync.tick(info(false), NOW + 30, false);
+		await sync.tick(info(false), NOW, false, MAX_GAP);
+		await sync.tick(info(false), NOW + 30, false, MAX_GAP);
 		expect(markers(db)).toEqual([
 			{
 				kind: 'remedy_entered',
@@ -245,19 +289,22 @@ describe('change markers for the before/after (#428)', () => {
 		]);
 		const undone = { ...payload, init_scripts: [], cron_jobs: [] };
 		const later = new RemedyStatusSync(db, fakeProbe(() => undone).probe, log);
-		await later.tick(info(true), NOW + 600, false);
-		await later.tick(info(true), NOW + 630, false);
+		await later.tick(info(true), NOW + 600, false, MAX_GAP);
+		await later.tick(info(true), NOW + 630, false, MAX_GAP);
 		expect(markers(db).map(m => (m as { kind: string }).kind)).toEqual(['remedy_entered', 'remedy_left']);
 	});
 
 	test('a lapse and its recovery mark nothing new', async () => {
 		const db = openMemoryDb();
 		const sync = new RemedyStatusSync(db, fakeProbe(() => payload).probe, log);
-		await sync.tick(info(false), NOW, false);
-		await sync.tick(info(true), NOW + 3600, false);
-		await sync.tick(info(true), NOW + 3600 + LAPSE_GRACE_SECONDS + 1, false);
+		await sync.tick(info(false), NOW, false, MAX_GAP);
+		await sync.tick(info(true), NOW + 3600, false, MAX_GAP);
+		for (let at = NOW + 3630; at < NOW + 3600 + LAPSE_GRACE_SECONDS + 1; at += 30) {
+			await sync.tick(info(true), at, false, MAX_GAP);
+		}
+		await sync.tick(info(true), NOW + 3600 + LAPSE_GRACE_SECONDS + 1, false, MAX_GAP);
 		expect(state(db)).toBe('lapsed');
-		await sync.tick(info(false), NOW + 99_000, false);
+		await sync.tick(info(false), NOW + 99_000, false, MAX_GAP);
 		expect(markers(db)).toHaveLength(1);
 	});
 });
