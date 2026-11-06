@@ -962,7 +962,7 @@ upsertConfig(db, {
 // spins with no platter I/O past its timer above, which is what offers the remedy.
 upsertConfig(db, { truenas_version: '25.10.7' });
 // What the poll loop records (#427): the driver still loaded and no tagged entry, so not applied yet.
-recordRemedyStatuses(db, { drivetempLoaded: true, initScripts: [], cronJobs: [] }, now);
+recordRemedyStatuses(db, { drivetempLoaded: true, initScripts: [], cronJobs: [] }, now, 30 + 60);
 
 // Backdate probe contact so the probe_unreachable rule trips, then run the
 // engine so the alert is raised the same way production would raise it (the

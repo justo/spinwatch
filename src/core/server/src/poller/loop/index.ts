@@ -723,7 +723,12 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}
 		await syncAtime();
 		// Last: it only reads, and a slow middleware read costs status freshness alone.
-		await remedyStatus.tick(info, unixSeconds(new Date()), platformDisabled);
+		await remedyStatus.tick(
+			info,
+			unixSeconds(new Date()),
+			platformDisabled,
+			pollIntervalSec() + PLATTER_BUCKET_SECONDS,
+		);
 	};
 
 	// After the wakes, so a backfill after downtime never delays one. Never throws.

@@ -275,12 +275,12 @@ describe('status with SpinWatch-created entries', () => {
 				schedule: { minute: '0', hour: '*', dom: '*', month: '*', dow: '*' },
 			})),
 		});
-		recordRemedyStatuses(t.db, entries(true), 100);
+		recordRemedyStatuses(t.db, entries(true), 100, 90);
 		expect(readRemedyStatuses(t.db).get('truenas-spindown')?.view.state).toBe('applied_by_spinwatch');
 		expect(t.db.query('SELECT kind, source FROM change_markers').all()).toEqual([
 			{ kind: 'remedy_entered', source: 'applied' },
 		]);
-		recordRemedyStatuses(t.db, entries(false), 200);
+		recordRemedyStatuses(t.db, entries(false), 200, 90);
 		expect(readRemedyStatuses(t.db).get('truenas-spindown')?.view.state).toBe('drifted');
 	});
 });

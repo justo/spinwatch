@@ -11,6 +11,6 @@ export function nextHistory(prev: RemedyHistory, s: RemedyStatus, now: number): 
 	return {
 		inEffectAt: s.inEffect === true ? now : prev.inEffectAt,
 		completeAt: s.complete ? now : prev.completeAt,
-		loadedSeenAt: s.inEffect === false ? (prev.loadedSeenAt ?? now) : s.inEffect === true ? null : prev.loadedSeenAt,
+		loadedSeenAt: s.inEffect === false ? (prev.loadedSeenAt ?? now) : null,
 	};
 }
