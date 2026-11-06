@@ -49,7 +49,51 @@ export type VersionTarget = { release: string; verifiedIn: string };
 
 export type RemedyPlan = RemedyDiyPlan;
 
-export type RemedyFacts = Record<string, never>;
+// The captured shapes (testdata/midclt/remedy-*.json), already narrowed by the
+// probe to entries whose tag field starts with REMEDY_TAG_PREFIX.
+export type InitScriptFact = {
+	id: number;
+	type: string;
+	command: string;
+	when: string;
+	enabled: boolean;
+	timeout: number;
+	comment: string;
+};
+export type CronJobFact = {
+	id: number;
+	command: string;
+	description: string;
+	user: string;
+	enabled: boolean;
+	stdoutHidden: boolean;
+	stderrHidden: boolean;
+	schedule: { minute: string; hour: string; dom: string; month: string; dow: string };
+};
+
+// What the read-only side knows. Null is "could not read", never "none".
+export type RemedyFacts = {
+	now: number;
+	drivetempLoaded: boolean | null;
+	initScripts: InitScriptFact[] | null;
+	cronJobs: CronJobFact[] | null;
+	// Ids of the entries SpinWatch itself created (#430); absent until then.
+	managed?: { initIds: number[]; cronIds: number[] };
+	// #404's command trace; absent until it exists.
+	trace?: { smartAlertOutsideWindowAt: number | null };
+	// Whether this NAS runs a release the remedy targets: only there does an absent
+	// driver mean someone removed it, rather than a release that never loads it.
+	targeted: boolean;
+	// What earlier passes saw, so a fix can be said to have lapsed. `loadedSeenAt` is
+	// when the driver was first seen loaded again after being in effect.
+	history: { inEffectAt: number | null; completeAt: number | null; loadedSeenAt: number | null };
+};
+
+export type RemedyStatus = Omit<RemedyStatusView, 'in_effect' | 'confirmed'> & {
+	// What this pass observed, folded into history by the recorder.
+	inEffect: boolean | null;
+	complete: boolean;
+};
 
 // A remedy is data plus pure functions: nothing here reads the database, the
 // probe or the clock. `context.ts` gathers the inputs; `view.ts` assembles the page.
@@ -65,7 +109,7 @@ export type Remedy = {
 	applies(evidence: Evidence[]): Evidence[];
 	notOffered: string;
 	plan(context: RemedyContext): RemedyPlan;
-	status(facts: RemedyFacts): RemedyStatusView;
+	status(facts: RemedyFacts): RemedyStatus;
 };
 
 export type { RemedyArtefact, ScriptHost };

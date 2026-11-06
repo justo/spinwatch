@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { REMEDIES } from './registry';
 import type { TimerResetEvidence } from './types';
-import { buildSystemChanges, MANAGED_PATH_BUILT, type ViewInputs } from './view';
+import { buildSystemChanges, MANAGED_PATH_BUILT, NOT_CHECKED, type ViewInputs } from './view';
 
 const flagged: TimerResetEvidence = {
 	kind: 'timer_reset',
@@ -67,9 +67,45 @@ describe('buildSystemChanges', () => {
 		expect(spindown({ evidence: [] }).offered).toBe(false);
 	});
 
-	test('status reads unknown until detection lands', () => {
-		expect(spindown().status.state).toBe('unknown');
+	test('never checked reads unknown, saying so', () => {
+		expect(spindown().status).toEqual(NOT_CHECKED);
 	});
+
+	test('serves the recorded status', () => {
+		const recorded = {
+			state: 'lapsed' as const,
+			summary: 'It was in effect.',
+			facts: [{ label: 'a', value: 'b' }],
+			in_effect: null,
+			confirmed: false,
+		};
+		expect(spindown({ statuses: new Map([['truenas-spindown', recorded]]) }).status).toEqual(recorded);
+	});
+
+	for (const state of ['applied_by_hand', 'applied_by_spinwatch', 'partial', 'lapsed', 'drifted'] as const) {
+		test(`${state} keeps the steps and undo once the evidence is gone`, () => {
+			const r = spindown({
+				evidence: [tolerant],
+				statuses: new Map([
+					['truenas-spindown', { state, summary: 's', facts: [], in_effect: null, confirmed: false }],
+				]),
+			});
+			expect(r.offered).toBe(false);
+			expect(r.diy).not.toBeNull();
+		});
+	}
+
+	for (const state of ['not_applied', 'unknown'] as const) {
+		test(`${state} with no evidence renders no script`, () => {
+			const r = spindown({
+				evidence: [tolerant],
+				statuses: new Map([
+					['truenas-spindown', { state, summary: 's', facts: [], in_effect: null, confirmed: false }],
+				]),
+			});
+			expect(r.diy).toBeNull();
+		});
+	}
 });
 
 describe('version gating', () => {

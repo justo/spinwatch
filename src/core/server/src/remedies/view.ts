@@ -1,4 +1,13 @@
-import type { RemedyEvidenceView, RemedyView, RemedyVersionView, SystemChanges, VersionGate } from '@spinwatch/shared';
+import {
+	ACTIVE_STATES,
+	type RemedyEvidenceView,
+	type RemedyId,
+	type RemedyStatusView,
+	type RemedyView,
+	type RemedyVersionView,
+	type SystemChanges,
+	type VersionGate,
+} from '@spinwatch/shared';
 import { REMEDIES } from './registry';
 import type { Evidence, Remedy, RemedyContext } from './types';
 import { versionGate } from './version';
@@ -8,6 +17,16 @@ export type ViewInputs = {
 	evidence: Evidence[];
 	context: RemedyContext;
 	version: string | null;
+	// The poll loop's last verdict per remedy (#427); absent means never checked.
+	statuses?: Map<RemedyId, RemedyStatusView>;
+};
+
+export const NOT_CHECKED: RemedyStatusView = {
+	state: 'unknown',
+	summary: 'SpinWatch has not checked whether this is in effect yet.',
+	facts: [],
+	in_effect: null,
+	confirmed: false,
 };
 
 // The managed path lands with #430; until then no gate can open it.
@@ -59,6 +78,7 @@ export function remedyView(r: Remedy, inputs: ViewInputs): RemedyView {
 	const why = r.applies(inputs.evidence);
 	const offered = why.length > 0;
 	const gate = versionGate(r.targets, inputs.version);
+	const status = inputs.statuses?.get(r.id) ?? NOT_CHECKED;
 	return {
 		id: r.id,
 		title: r.title,
@@ -70,8 +90,8 @@ export function remedyView(r: Remedy, inputs: ViewInputs): RemedyView {
 		costs: r.costs,
 		links: r.links,
 		version: versionView(r, inputs.version, gate),
-		status: r.status({}),
-		diy: offered ? r.plan(inputs.context) : null,
+		status,
+		diy: offered || ACTIVE_STATES.has(status.state) ? r.plan(inputs.context) : null,
 		managed: managed(r, gate, inputs.version),
 	};
 }

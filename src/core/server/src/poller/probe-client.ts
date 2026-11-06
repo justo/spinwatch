@@ -273,6 +273,8 @@ export type ProbeInfo = {
 	// The probe's running log level and the one LOG_LEVEL gave it (#400).
 	log_level: string;
 	log_level_boot: string;
+	// Whether the SATA temperature driver is loaded (#427); absent when unreadable.
+	drivetemp_loaded?: boolean;
 };
 
 // Event-buffer counters from GET /metrics (#88). Nothing in the poll loop reads
@@ -434,6 +436,12 @@ export class ProbeClient {
 	// behind a ten-minute cache, and /info is what stamps probe contact (#235).
 	async datasetAttachments(signal?: AbortSignal): Promise<ProbeDatasetAttachments> {
 		return this.get<ProbeDatasetAttachments>('/platform/attachments', undefined, signal);
+	}
+
+	// GET /platform/tagged (#427): init scripts and cron jobs whose tag starts with
+	// prefix. Validated by readTaggedEntries rather than typed here.
+	async taggedEntries(prefix: string, signal?: AbortSignal): Promise<unknown> {
+		return this.get<unknown>('/platform/tagged', new URLSearchParams({ prefix }), signal);
 	}
 
 	// GET /platform/schedules (#236). Same 404/503 contract as attachments;

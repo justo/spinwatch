@@ -11,7 +11,11 @@ const REMEDIES = import.meta.dir;
 const READ_SIDE = new Set(['context.ts']);
 
 // Everything outside remedies/ allowed to import it.
-const IMPORTERS = new Set(['routes/api/remedies.ts']);
+const IMPORTERS = new Set([
+	'routes/api/remedies.ts',
+	'poller/loop/remedy-status.ts',
+	'poller/alerts/rules/remedyLapsed.ts',
+]);
 
 function files(dir: string): string[] {
 	return readdirSync(dir).flatMap(name => {

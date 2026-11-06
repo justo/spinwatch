@@ -424,6 +424,40 @@ and `epcRetryFloor` (`src/probe/internal/drives/epccache.go`): the first
 before it. A drive that stays at 0xff across a whole gap, with no other I/O, is
 being held awake by the reads, and the factor has to grow.
 
+## 18. Remedy status facts — #439
+
+| | |
+|---|---|
+| Source | Either: the rig answers both |
+| Wakes drives | **No**: a sysfs stat and a middleware read |
+| Run as | root on the host, then inside the probe container |
+
+```sh
+midclt call system.info | jq .version                          # the release string remedies gate on
+test -d /sys/module/drivetemp && echo loaded || echo unloaded  # on the host
+docker exec <probe container> sh -c 'test -d /sys/module/drivetemp && echo loaded || echo unloaded'
+modprobe -r drivetemp   # then both of the last two again; modprobe drivetemp to restore
+```
+
+Settles `UNVALIDATED(#439)` in `internal/platform/tagged.go` (that `system.info`
+names the release in `version`, which core's `releaseOf` reads as `25.10`) and in
+`internal/kmod/kmod.go` (that the probe container's `/sys/module` is the host's).
+If the container disagrees with the host, every NAS reads as having the
+spin-down remedy applied.
+
+The lapse grace (`LAPSE_GRACE_SECONDS` in core's `remedies/spindown/status.ts`,
+also `UNVALIDATED(#439)`) assumes the hourly run unloads a reloaded driver within
+the hour, and that a boot's Post Init runs before the grace matters. On the rig,
+with the remedy applied, reboot and compare:
+
+```sh
+journalctl -b -u ix-postinit -o short-iso | tail -3   # when Post Init finished
+journalctl -b -t spindown -o short-iso | head -3      # the first run's log line
+```
+
+against the core app's first `remedy status` row after the boot. Running it
+reboots the guest; on the array it would spin every drive up.
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

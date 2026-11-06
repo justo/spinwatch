@@ -44,6 +44,24 @@ describe('System changes page', () => {
 		expect(container.querySelector('[data-artefact]')).toBeNull();
 	});
 
+	test('a fix in effect stays on the page after its evidence goes away', async () => {
+		vi.spyOn(api, 'getRemedies').mockResolvedValue({
+			enabled: true,
+			remedies: [
+				remedyFixture({
+					offered: false,
+					not_offered: 'No drive.',
+					evidence: [],
+					status: { state: 'applied_by_hand', summary: 'In effect.', facts: [], in_effect: null, confirmed: false },
+				}),
+			],
+		});
+		const { container } = page();
+		await waitFor(() => expect(container.querySelector('[data-remedy]')).not.toBeNull());
+		expect(container.querySelector('details.sw-remedies__watching')).toBeNull();
+		expect(screen.queryByText(/Nothing is offered/)).not.toBeInTheDocument();
+	});
+
 	test('switched off in Settings: points there and renders no remedy', async () => {
 		vi.spyOn(api, 'getRemedies').mockResolvedValue({ enabled: false, remedies: [] });
 		const { container } = page();

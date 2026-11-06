@@ -309,6 +309,28 @@ export const migrations: Migration[] = [
 			}
 		},
 	},
+	{
+		id: 17,
+		name: 'remedy status (#427)',
+		up(db) {
+			// One row per remedy: the poll loop's last verdict and the history a lapse needs.
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS remedy_status (
+          remedy_id    TEXT    PRIMARY KEY,
+          state        TEXT    NOT NULL,
+          summary      TEXT    NOT NULL,
+          facts        TEXT    NOT NULL,
+          state_since  INTEGER NOT NULL,
+          in_effect_at INTEGER,
+          complete_at  INTEGER,
+          loaded_seen_at INTEGER,
+          in_effect    INTEGER,
+          confirmed    INTEGER NOT NULL DEFAULT 0,
+          checked_at   INTEGER NOT NULL
+        );
+      `);
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

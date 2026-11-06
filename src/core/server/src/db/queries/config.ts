@@ -15,3 +15,7 @@ export function upsertConfig(db: Database, entries: Record<string, string>): voi
 export function updateDeviceLabel(db: Database, id: string | number, label: string): void {
 	db.prepare('UPDATE disks SET label=? WHERE id=?').run(label, id);
 }
+
+export function deleteConfig(db: Database, key: string): void {
+	db.query('DELETE FROM config WHERE key = ?').run(key);
+}

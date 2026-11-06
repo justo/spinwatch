@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import type { RemedyArtefact, RemedyState, RemedyView } from '@spinwatch/shared';
+import { ACTIVE_STATES, type RemedyArtefact, type RemedyState, type RemedyView } from '@spinwatch/shared';
 import { Badge } from './ui/Badge';
 import { CopyButton } from './CopyButton';
 
@@ -89,8 +89,18 @@ function DoItYourself({ remedy }: { remedy: RemedyView }) {
 	);
 }
 
+// An applied fix is named as ours only when both tagged entries are in place;
+// otherwise the driver is unloaded by something SpinWatch cannot attribute.
+function badgeFor(s: RemedyView['status']): (typeof STATE)[RemedyState] {
+	const applied = s.state === 'applied_by_hand' || s.state === 'applied_by_spinwatch';
+	if (applied && s.in_effect === false) return { label: 'Awaiting hourly run', tone: 'info' };
+	if (applied && !s.confirmed) return { label: 'Temperature checks disabled', tone: 'ok' };
+	// A state from a newer server than this bundle reads as unknown rather than breaking the page.
+	return STATE[s.state] ?? STATE.unknown;
+}
+
 export function RemedyCard({ remedy }: { remedy: RemedyView }) {
-	const state = STATE[remedy.status.state];
+	const state = badgeFor(remedy.status);
 	return (
 		<article className={`sw-card sw-remedy${remedy.offered ? ' is-offered' : ''}`} data-remedy={remedy.id}>
 			<header className="sw-card__head">
@@ -103,7 +113,9 @@ export function RemedyCard({ remedy }: { remedy: RemedyView }) {
 			<div className="sw-card__body">
 				<p className="sw-remedy__text">{remedy.summary}</p>
 
-				{!remedy.offered && <p className="sw-remedy__text sw-remedy__text--dim">{remedy.not_offered}</p>}
+				{!remedy.offered && !ACTIVE_STATES.has(remedy.status.state) && (
+					<p className="sw-remedy__text sw-remedy__text--dim">{remedy.not_offered}</p>
+				)}
 
 				{remedy.evidence.length > 0 && (
 					<section className="sw-remedy__section" data-section="why">
@@ -148,9 +160,19 @@ export function RemedyCard({ remedy }: { remedy: RemedyView }) {
 					</div>
 				)}
 
-				<p className="sw-remedy__text sw-remedy__text--dim" data-section="status">
-					{remedy.status.summary}
-				</p>
+				<section className="sw-remedy__status" data-section="status" data-state={remedy.status.state}>
+					<p className="sw-remedy__text">{remedy.status.summary}</p>
+					{remedy.status.facts.length > 0 && (
+						<dl className="sw-remedy__facts">
+							{remedy.status.facts.map(f => (
+								<div key={f.label}>
+									<dt>{f.label}</dt>
+									<dd>{f.value}</dd>
+								</div>
+							))}
+						</dl>
+					)}
+				</section>
 
 				{remedy.version.note && (
 					<p className="sw-remedy__text sw-remedy__text--warn" data-section="version">

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/justo/spinwatch/src/probe/internal/attachments"
 	"github.com/justo/spinwatch/src/probe/internal/placement"
+	"github.com/justo/spinwatch/src/probe/internal/platform"
 	"github.com/justo/spinwatch/src/probe/internal/preflight"
 )
 
@@ -70,6 +72,13 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 	if s.poolAccessFn != nil {
 		if access := s.poolAccessFn(); access != nil {
 			body["pool_access"] = access
+		}
+	}
+	// One sysfs stat, so it rides the handshake core reads every tick (#427).
+	// Absent when unreadable, which core reads as unknown, never as unloaded.
+	if s.drivetempFn != nil {
+		if loaded, err := s.drivetempFn(); err == nil {
+			body["drivetemp_loaded"] = loaded
 		}
 	}
 	// Verdicts only. /diagnostics carries the platform's last_error, which can
@@ -213,6 +222,26 @@ func (s *Server) handleSchedules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, registry)
+}
+
+// ?prefix=<tag prefix>. A transport that cannot answer is a 503, never an empty
+// list: core would read an empty list as "the entries were removed".
+func (s *Server) handleTagged(w http.ResponseWriter, r *http.Request) {
+	if s.taggedFn == nil {
+		http.Error(w, "tagged entries unavailable", http.StatusNotFound)
+		return
+	}
+	entries, err := s.taggedFn(r.Context(), r.URL.Query().Get("prefix"))
+	switch {
+	case errors.Is(err, platform.ErrBadPrefix):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	case err != nil:
+		s.log.Debug("tagged entries not read", "err", err)
+		http.Error(w, "tagged entries not readable", http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, entries)
 }
 
 // ?since=<unix seconds>, defaulting to the last hour.

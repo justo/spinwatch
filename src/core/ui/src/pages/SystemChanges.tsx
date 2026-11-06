@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import type { SystemChanges as SystemChangesData } from '@spinwatch/shared';
+import { ACTIVE_STATES, type SystemChanges as SystemChangesData } from '@spinwatch/shared';
 import { api } from '../api';
 import { RemedyCard } from '../components/RemedyCard';
 
@@ -31,8 +31,9 @@ export default function SystemChanges() {
 		);
 	}
 	const remedies = Array.isArray(data.remedies) ? data.remedies : [];
-	const offered = remedies.filter(r => r.offered);
-	const rest = remedies.filter(r => !r.offered);
+	const shown = (r: (typeof remedies)[number]) => r.offered || ACTIVE_STATES.has(r.status.state);
+	const offered = remedies.filter(shown);
+	const rest = remedies.filter(r => !shown(r));
 	return (
 		<div className="sw-remedies">
 			<p className="sw-sysnote">

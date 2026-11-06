@@ -2,6 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { systemChangesEnabled } from '@spinwatch/shared';
 import { getConfig } from '../db';
 import { listPoolMonitoring } from '../db/queries/poolMonitoring';
+import { readRemedyStatuses } from '../db/queries/remedyStatus';
 import { monitoredMembers, observeMembersTimerReset } from '../inspection';
 import { driveTimer, elapsed, type TimerResetObservation, timerResetCheck } from '../inspection/timerReset';
 import { ALWAYS_ON } from '../poller/alerts/rules/standbyDisabled';
@@ -115,5 +116,6 @@ export function remedyInputs(db: Database, now: number, pollIntervalSeconds?: nu
 		evidence: gatherEvidence(db, now, pollIntervalSeconds),
 		context: { hostPools: hostPools(db, now) },
 		version: config[TRUENAS_VERSION_KEY] || null,
+		statuses: new Map([...readRemedyStatuses(db)].map(([id, s]) => [id, s.view])),
 	};
 }
