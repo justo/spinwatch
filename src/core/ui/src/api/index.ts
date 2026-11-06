@@ -9,6 +9,7 @@ import type {
 	PlatterIoResponse,
 	PoolMonitoring,
 	SleepInspection,
+	SystemChanges,
 	WakeSmbClients,
 } from '@spinwatch/shared';
 export * from './types';
@@ -190,6 +191,7 @@ export const api = {
 			body: JSON.stringify({ monitored }),
 		}),
 	getInspection: () => request<SleepInspection>('/api/inspection'),
+	getRemedies: () => request<SystemChanges>('/api/remedies'),
 	// Change markers and the before/after around one (#428).
 	getChangeMarkers: (params: { from?: number; to?: number } = {}, signal?: AbortSignal) => {
 		const q = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();

@@ -10,4 +10,5 @@ export * from './smb';
 export * from './poolMonitoring';
 export * from './platterIo';
 export * from './logging';
+export * from './remedies';
 export * from './changes';

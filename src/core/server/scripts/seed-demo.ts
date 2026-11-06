@@ -139,6 +139,8 @@ db.prepare(`
 		backup: { health: 'ONLINE', status_text: '', errors_text: 'No known data errors', vdevs: [] },
 		// All flash, so it registers no drive: Settings lists it as never monitored (#143).
 		'boot-pool': { health: 'ONLINE', status_text: '', errors_text: 'No known data errors', vdevs: [] },
+		// An SSD pool: where System changes (#426) suggests saving the spin-down script.
+		fast: { health: 'ONLINE', status_text: '', errors_text: 'No known data errors', vdevs: [] },
 	}),
 );
 
@@ -954,6 +956,10 @@ upsertConfig(db, {
 		},
 	]),
 });
+
+// The release the System changes card gates on (#426). backup-1, an HGST, already
+// spins with no platter I/O past its timer above, which is what offers the remedy.
+upsertConfig(db, { truenas_version: '25.10.7' });
 
 // Backdate probe contact so the probe_unreachable rule trips, then run the
 // engine so the alert is raised the same way production would raise it (the

@@ -1,0 +1,129 @@
+import { describe, test, expect, vi, beforeEach } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import type { RemedyView } from '@spinwatch/shared';
+import { RemedyCard } from './RemedyCard';
+import { remedyFixture } from '../test/remedyFixture';
+
+function show(remedy: RemedyView) {
+	return render(
+		<MemoryRouter>
+			<RemedyCard remedy={remedy} />
+		</MemoryRouter>,
+	);
+}
+
+let writeText: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+	writeText = vi.fn(() => Promise.resolve());
+	Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+	Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
+});
+
+describe('RemedyCard', () => {
+	test('says why it is offered, what it changes and what it costs', () => {
+		const { container } = show(remedyFixture());
+		expect(screen.getByText('Offered')).toBeInTheDocument();
+		const why = container.querySelector('[data-section="why"]') as HTMLElement;
+		expect(within(why).getByText(/backup-1/)).toBeInTheDocument();
+		expect(within(why).getByText(/past its 30 min standby timer/)).toBeInTheDocument();
+		expect(within(why).getByRole('link', { name: 'See the Sleep inspection' })).toHaveAttribute('href', '/inspection');
+		expect(screen.getByText(/Unloads the drivetemp/)).toBeInTheDocument();
+		expect(screen.getByText('No SATA disk temperatures in TrueNAS.')).toBeInTheDocument();
+		expect(screen.getByRole('link', { name: 'NAS-137887 (upstream bug)' })).toHaveAttribute(
+			'href',
+			'https://ixsystems.atlassian.net/browse/NAS-137887',
+		);
+	});
+
+	test('copies the script exactly as served', async () => {
+		const { container } = show(remedyFixture());
+		const script = container.querySelector('[data-artefact="script"]') as HTMLElement;
+		await userEvent.click(within(script).getByRole('button', { name: /^Copy/ }));
+		expect(writeText).toHaveBeenCalledWith('#!/bin/sh\nlogger -t spindown "ran"\n');
+		expect(await within(script).findByText('Copied')).toBeInTheDocument();
+	});
+
+	test('copies a single step value, such as the init command', async () => {
+		const { container } = show(remedyFixture());
+		const init = container.querySelector('[data-artefact="init"]') as HTMLElement;
+		const row = within(init).getByText('/bin/sh /mnt/fast/spinwatch/spindown.sh').closest('li') as HTMLElement;
+		await userEvent.click(within(row).getByRole('button'));
+		expect(writeText).toHaveBeenCalledWith('/bin/sh /mnt/fast/spinwatch/spindown.sh');
+		expect(within(init).getByText('60')).toBeInTheDocument();
+	});
+
+	test('a failed copy says so instead of claiming success', async () => {
+		writeText.mockImplementation(() => Promise.reject(new Error('denied')));
+		const { container } = show(remedyFixture());
+		const script = container.querySelector('[data-artefact="script"]') as HTMLElement;
+		await userEvent.click(within(script).getByRole('button', { name: /^Copy/ }));
+		expect(await within(script).findByText('Select and copy')).toBeInTheDocument();
+	});
+
+	test('picking another pool re-renders every path for it', async () => {
+		const { container } = show(remedyFixture());
+		expect(screen.getByText('/mnt/fast/spinwatch/spindown.sh')).toBeInTheDocument();
+		await userEvent.selectOptions(screen.getByRole('combobox'), 'pool2');
+		expect(screen.getByText('/mnt/pool2/spinwatch/spindown.sh')).toBeInTheDocument();
+		expect(container.textContent).not.toContain('/mnt/fast/');
+	});
+
+	test('a single host needs no picker', () => {
+		const r = remedyFixture();
+		r.diy!.variants = r.diy!.variants.slice(0, 1);
+		show(r);
+		expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+		expect(screen.getByText('Script location')).toBeInTheDocument();
+	});
+
+	test('the managed path shows, disabled, with its reason', () => {
+		const { container } = show(remedyFixture());
+		const managed = container.querySelector('[data-path="managed"]') as HTMLElement;
+		expect(within(managed).getByRole('button', { name: 'Preview the change' })).toBeDisabled();
+		expect(within(managed).getByText(/Coming/)).toBeInTheDocument();
+	});
+
+	test('undo sits behind a disclosure and carries the reload command', () => {
+		const { container } = show(remedyFixture());
+		const undo = container.querySelector('.sw-remedy__undo') as HTMLDetailsElement;
+		expect(undo.open).toBe(false);
+		expect(within(undo).getByText('sudo modprobe drivetemp')).toBeInTheDocument();
+	});
+
+	test('not offered: no script, no steps and no managed path, only the reason', () => {
+		const { container } = show(
+			remedyFixture({
+				offered: false,
+				not_offered: 'No drive shows its idle timer being reset.',
+				evidence: [],
+				diy: null,
+			}),
+		);
+		expect(screen.getByText('Not offered')).toBeInTheDocument();
+		expect(screen.getByText('No drive shows its idle timer being reset.')).toBeInTheDocument();
+		expect(container.querySelector('[data-artefact]')).toBeNull();
+		expect(container.querySelector('[data-path]')).toBeNull();
+		expect(container.querySelector('[data-section="why"]')).toBeNull();
+	});
+
+	test('a version note is shown when the release is not the one targeted', () => {
+		const r = remedyFixture({
+			version: {
+				targets: ['25.10'],
+				verified_in: 'TS-25.10.7',
+				nas: '26.0.0',
+				gate: 'untargeted',
+				note: 'Verified on TrueNAS 25.10 (TS-25.10.7); this NAS runs 26.0.0.',
+			},
+		});
+		const { container } = show(r);
+		expect(container.querySelector('[data-section="version"]')).toHaveTextContent('this NAS runs 26.0.0');
+	});
+
+	test('names the status', () => {
+		show(remedyFixture());
+		expect(screen.getByText('Status unknown')).toBeInTheDocument();
+	});
+});

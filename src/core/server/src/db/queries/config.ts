@@ -1,5 +1,9 @@
 import type { Database } from 'bun:sqlite';
 
+// Keys only the poll loop writes, refused on PATCH /api/config: the managed
+// remedy path (#430) gates on the TrueNAS release, so a client must not set it.
+export const PROBE_OWNED_CONFIG_KEYS = new Set(['truenas_version']);
+
 export function upsertConfig(db: Database, entries: Record<string, string>): void {
 	const stmt = db.prepare(
 		'INSERT INTO config (key,value,updated_at) VALUES (?,?,unixepoch()) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at',
