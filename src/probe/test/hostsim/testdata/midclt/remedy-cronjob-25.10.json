@@ -1,0 +1,217 @@
+[
+  {
+    "via": "midclt (root, unix socket)",
+    "method": "cronjob.create",
+    "params": [
+      {
+        "command": "modprobe -r drivetemp; midclt call alert.block_source SMART 4000",
+        "user": "root",
+        "description": "spinwatch:remedy=nas-137887",
+        "schedule": {
+          "minute": "0",
+          "hour": "*",
+          "dom": "*",
+          "month": "*",
+          "dow": "1-6"
+        },
+        "stdout": true,
+        "stderr": true,
+        "enabled": true
+      }
+    ],
+    "result": {
+      "enabled": true,
+      "stderr": true,
+      "stdout": true,
+      "schedule": {
+        "minute": "0",
+        "hour": "*",
+        "dom": "*",
+        "month": "*",
+        "dow": "1-6"
+      },
+      "command": "modprobe -r drivetemp; midclt call alert.block_source SMART 4000",
+      "description": "spinwatch:remedy=nas-137887",
+      "user": "root",
+      "id": 3
+    }
+  },
+  {
+    "via": "midclt (root, unix socket)",
+    "method": "cronjob.create",
+    "params": [
+      {
+        "command": "modprobe -r drivetemp; midclt call alert.block_source SMART 4000",
+        "user": "root",
+        "description": "spinwatch:remedy=nas-137887",
+        "schedule": {
+          "minute": "0",
+          "hour": "0,1,4-23",
+          "dom": "*",
+          "month": "*",
+          "dow": "0"
+        },
+        "stdout": true,
+        "stderr": true,
+        "enabled": true
+      }
+    ],
+    "result": {
+      "enabled": true,
+      "stderr": true,
+      "stdout": true,
+      "schedule": {
+        "minute": "0",
+        "hour": "0,1,4-23",
+        "dom": "*",
+        "month": "*",
+        "dow": "0"
+      },
+      "command": "modprobe -r drivetemp; midclt call alert.block_source SMART 4000",
+      "description": "spinwatch:remedy=nas-137887",
+      "user": "root",
+      "id": 4
+    }
+  },
+  {
+    "via": "midclt (root, unix socket)",
+    "method": "cronjob.query",
+    "params": [
+      [
+        [
+          "description",
+          "=",
+          "spinwatch:remedy=nas-137887"
+        ]
+      ]
+    ],
+    "result": [
+      {
+        "enabled": true,
+        "stderr": true,
+        "stdout": true,
+        "schedule": {
+          "minute": "0",
+          "hour": "*",
+          "dom": "*",
+          "month": "*",
+          "dow": "1-6"
+        },
+        "command": "modprobe -r drivetemp; midclt call alert.block_source SMART 4000",
+        "description": "spinwatch:remedy=nas-137887",
+        "user": "root",
+        "id": 3
+      },
+      {
+        "enabled": true,
+        "stderr": true,
+        "stdout": true,
+        "schedule": {
+          "minute": "0",
+          "hour": "0,1,4-23",
+          "dom": "*",
+          "month": "*",
+          "dow": "0"
+        },
+        "command": "modprobe -r drivetemp; midclt call alert.block_source SMART 4000",
+        "description": "spinwatch:remedy=nas-137887",
+        "user": "root",
+        "id": 4
+      }
+    ]
+  },
+  {
+    "via": "midclt (root, unix socket)",
+    "method": "cronjob.run",
+    "params": [
+      3
+    ],
+    "result": 123
+  },
+  {
+    "via": "midclt (root, unix socket)",
+    "method": "core.get_jobs",
+    "params": [
+      [
+        [
+          "id",
+          "=",
+          123
+        ]
+      ]
+    ],
+    "result": [
+      {
+        "id": 123,
+        "message_ids": [
+          "6066591f-f628-4e3e-8722-76a34f24314f"
+        ],
+        "method": "cronjob.run",
+        "arguments": [
+          3
+        ],
+        "transient": false,
+        "description": null,
+        "abortable": false,
+        "logs_path": "/var/log/jobs/123.log",
+        "logs_excerpt": "",
+        "progress": {
+          "percent": 100,
+          "description": "Execution of Cron Task complete.",
+          "extra": null
+        },
+        "result": null,
+        "result_encoding_error": null,
+        "error": null,
+        "exception": null,
+        "exc_info": null,
+        "state": "SUCCESS",
+        "time_started": {
+          "$date": 1793836255000
+        },
+        "time_finished": {
+          "$date": 1793836256000
+        },
+        "credentials": null
+      }
+    ]
+  },
+  {
+    "via": "midclt (root, unix socket)",
+    "method": "cronjob.delete",
+    "params": [
+      3
+    ],
+    "result": true
+  },
+  {
+    "via": "midclt (root, unix socket)",
+    "method": "cronjob.delete",
+    "params": [
+      4
+    ],
+    "result": true
+  },
+  {
+    "via": "midclt (root, unix socket)",
+    "method": "cronjob.query",
+    "params": [
+      [
+        [
+          "description",
+          "=",
+          "spinwatch:remedy=nas-137887"
+        ]
+      ]
+    ],
+    "result": []
+  },
+  {
+    "via": "midclt (root, unix socket)",
+    "method": "cronjob.delete",
+    "params": [
+      3
+    ],
+    "result": true
+  }
+]
