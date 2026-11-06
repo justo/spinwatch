@@ -137,6 +137,8 @@ describe('RemedyCard', () => {
 						{ label: 'Temperature driver (drivetemp)', value: 'loaded' },
 						{ label: 'Cron job', value: '1 in place' },
 					],
+					in_effect: false,
+					confirmed: true,
 				},
 			}),
 		);
@@ -150,30 +152,30 @@ describe('RemedyCard', () => {
 
 	for (const [state, label] of [
 		['not_applied', 'Not applied'],
-		['applied_by_hand', 'Temperature checks disabled'],
+		['applied_by_hand', 'Applied by hand'],
 		['applied_by_spinwatch', 'Applied by SpinWatch'],
 		['partial', 'Partly in effect'],
 		['drifted', 'Drifted'],
 	] as const) {
 		test(`labels ${state}`, () => {
-			show(remedyFixture({ status: { state, summary: 's', facts: [] } }));
+			show(remedyFixture({ status: { state, summary: 's', facts: [], in_effect: true, confirmed: true } }));
 			expect(screen.getByText(label)).toBeInTheDocument();
 		});
 	}
 
-	test('does not label temperature checks disabled while the driver is loaded within grace', () => {
-		show(
-			remedyFixture({
-				status: {
-					state: 'applied_by_hand',
-					summary: 'The temperature driver is loaded again; the next hourly run should unload it.',
-					facts: [{ label: 'Temperature driver (drivetemp)', value: 'loaded' }],
-				},
-			}),
-		);
-		expect(screen.getByText('Awaiting hourly run')).toBeInTheDocument();
-		expect(screen.queryByText('Temperature checks disabled')).toBeNull();
-	});
+	for (const state of ['applied_by_hand', 'applied_by_spinwatch'] as const) {
+		test(`${state} without both entries in place says only what was seen`, () => {
+			show(remedyFixture({ status: { state, summary: 's', facts: [], in_effect: true, confirmed: false } }));
+			expect(screen.getByText('Temperature checks disabled')).toBeInTheDocument();
+			expect(screen.queryByText(/Applied by/)).toBeNull();
+		});
+
+		test(`${state} with the driver loaded again waits for the hourly run`, () => {
+			show(remedyFixture({ status: { state, summary: 's', facts: [], in_effect: false, confirmed: true } }));
+			expect(screen.getByText('Awaiting hourly run')).toBeInTheDocument();
+			expect(screen.queryByText(/Applied by|Temperature checks disabled/)).toBeNull();
+		});
+	}
 
 	test('an active fix whose evidence went away does not read as not offered', () => {
 		show(
@@ -181,7 +183,7 @@ describe('RemedyCard', () => {
 				offered: false,
 				not_offered: 'No drive shows its idle timer being reset.',
 				evidence: [],
-				status: { state: 'applied_by_hand', summary: 'In effect.', facts: [] },
+				status: { state: 'applied_by_hand', summary: 'In effect.', facts: [], in_effect: null, confirmed: false },
 			}),
 		);
 		expect(screen.queryByText('No drive shows its idle timer being reset.')).toBeNull();

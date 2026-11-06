@@ -25,6 +25,8 @@ export const NOT_CHECKED: RemedyStatusView = {
 	state: 'unknown',
 	summary: 'SpinWatch has not checked whether this is in effect yet.',
 	facts: [],
+	in_effect: null,
+	confirmed: false,
 };
 
 // The managed path lands with #430; until then no gate can open it.

@@ -17,7 +17,13 @@ function status(db: Db, state: RemedyState, at = NOW - 600, id = 'truenas-spindo
 	writeRemedyStatus(
 		db,
 		id as 'truenas-spindown',
-		{ state, summary: 'It was in effect, but the temperature driver is loaded again.', facts: [] },
+		{
+			state,
+			summary: 'It was in effect, but the temperature driver is loaded again.',
+			facts: [],
+			in_effect: null,
+			confirmed: false,
+		},
 		{ inEffectAt: NOW - 9000, completeAt: NOW - 9000, loadedSeenAt: NOW - 9000 },
 		at,
 	);

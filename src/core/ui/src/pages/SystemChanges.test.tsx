@@ -52,7 +52,7 @@ describe('System changes page', () => {
 					offered: false,
 					not_offered: 'No drive.',
 					evidence: [],
-					status: { state: 'applied_by_hand', summary: 'In effect.', facts: [] },
+					status: { state: 'applied_by_hand', summary: 'In effect.', facts: [], in_effect: null, confirmed: false },
 				}),
 			],
 		});

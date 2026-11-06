@@ -27,7 +27,15 @@ export const ACTIVE_STATES: ReadonlySet<RemedyState> = new Set<RemedyState>([
 	'drifted',
 ]);
 
-export type RemedyStatusView = { state: RemedyState; summary: string; facts: { label: string; value: string }[] };
+export type RemedyStatusView = {
+	state: RemedyState;
+	summary: string;
+	facts: { label: string; value: string }[];
+	// Whether the fix is doing its job now: false while a reload waits for the hourly run.
+	in_effect: boolean | null;
+	// Both tagged entries are in place, so the effect is this fix's and not something else's.
+	confirmed: boolean;
+};
 
 // targeted: this NAS runs a release the remedy declares. untargeted: it runs
 // another. unknown: SpinWatch could not read the release.

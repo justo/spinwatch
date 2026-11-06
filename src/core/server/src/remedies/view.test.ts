@@ -72,7 +72,13 @@ describe('buildSystemChanges', () => {
 	});
 
 	test('serves the recorded status', () => {
-		const recorded = { state: 'lapsed' as const, summary: 'It was in effect.', facts: [{ label: 'a', value: 'b' }] };
+		const recorded = {
+			state: 'lapsed' as const,
+			summary: 'It was in effect.',
+			facts: [{ label: 'a', value: 'b' }],
+			in_effect: null,
+			confirmed: false,
+		};
 		expect(spindown({ statuses: new Map([['truenas-spindown', recorded]]) }).status).toEqual(recorded);
 	});
 
@@ -80,7 +86,9 @@ describe('buildSystemChanges', () => {
 		test(`${state} keeps the steps and undo once the evidence is gone`, () => {
 			const r = spindown({
 				evidence: [tolerant],
-				statuses: new Map([['truenas-spindown', { state, summary: 's', facts: [] }]]),
+				statuses: new Map([
+					['truenas-spindown', { state, summary: 's', facts: [], in_effect: null, confirmed: false }],
+				]),
 			});
 			expect(r.offered).toBe(false);
 			expect(r.diy).not.toBeNull();
@@ -91,7 +99,9 @@ describe('buildSystemChanges', () => {
 		test(`${state} with no evidence renders no script`, () => {
 			const r = spindown({
 				evidence: [tolerant],
-				statuses: new Map([['truenas-spindown', { state, summary: 's', facts: [] }]]),
+				statuses: new Map([
+					['truenas-spindown', { state, summary: 's', facts: [], in_effect: null, confirmed: false }],
+				]),
 			});
 			expect(r.diy).toBeNull();
 		});

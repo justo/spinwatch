@@ -62,7 +62,7 @@ export function recordRemedyStatuses(
 		writeRemedyStatus(
 			db,
 			r.id,
-			{ state: s.state, summary: s.summary, facts: s.facts },
+			{ state: s.state, summary: s.summary, facts: s.facts, in_effect: s.inEffect, confirmed: s.complete },
 			nextHistory(history, s, now),
 			now,
 		);

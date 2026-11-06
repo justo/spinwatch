@@ -324,6 +324,8 @@ export const migrations: Migration[] = [
           in_effect_at INTEGER,
           complete_at  INTEGER,
           loaded_seen_at INTEGER,
+          in_effect    INTEGER,
+          confirmed    INTEGER NOT NULL DEFAULT 0,
           checked_at   INTEGER NOT NULL
         );
       `);
