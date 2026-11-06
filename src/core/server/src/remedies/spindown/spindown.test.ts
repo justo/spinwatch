@@ -6,6 +6,7 @@ import type { RemedyArtefact, RemedyDiyPlan } from '@spinwatch/shared';
 import type { TimerResetOutcome } from '../../inspection/timerReset';
 import type { Evidence, HostPool, TimerResetEvidence, WakeCauseEvidence } from '../types';
 import { spindown, spindownApplies } from './index';
+import { spindownStatus } from './status';
 import { command, PLACEHOLDER_POOL, planSpindown } from './plan';
 import { ENTRY_DESCRIPTION, SPINDOWN_SCRIPT, shQuote } from './script';
 
@@ -276,7 +277,7 @@ describe('definition', () => {
 		expect(spindown.links.map(l => l.url)).toContain('https://ixsystems.atlassian.net/browse/NAS-137887');
 	});
 
-	test('status reads unknown until #427', () => {
-		expect(spindown.status({}).state).toBe('unknown');
+	test('status is the pure spindownStatus', () => {
+		expect(spindown.status).toBe(spindownStatus);
 	});
 });

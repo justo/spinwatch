@@ -36,7 +36,6 @@ fi
 `;
 
 // The directory and file name a SpinWatch-rendered install uses on the host pool.
-// #427 recognises a hand-made entry by this path, so it never changes.
 export const SCRIPT_DIR = 'spinwatch';
 export const SCRIPT_NAME = 'spindown.sh';
 

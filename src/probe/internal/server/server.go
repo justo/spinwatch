@@ -109,6 +109,8 @@ type Server struct {
 	attachmentsFn func() (attachments.Sweep, error)
 	schedulesFn   func() (platform.TaskRegistry, bool)
 	jobsFn        func(since time.Time) ([]jobs.Job, bool)
+	taggedFn      func(ctx context.Context, prefix string) (platform.TaggedEntries, error)
+	drivetempFn   func() (bool, error)
 	platformFn    func() platform.Status
 	setCredential func(platform.Config) error
 	validateCred  func(context.Context, platform.Config) platform.Verdict
@@ -243,6 +245,17 @@ func (s *Server) SetJobs(since func(time.Time) ([]jobs.Job, bool)) {
 	s.jobsFn = since
 }
 
+// SetTagged serves GET /platform/tagged (#427): init scripts and cron jobs whose
+// tag field starts with core's prefix, read live. Without it the route 404s.
+func (s *Server) SetTagged(read func(ctx context.Context, prefix string) (platform.TaggedEntries, error)) {
+	s.taggedFn = read
+}
+
+// SetDrivetemp puts whether the drivetemp module is loaded on /info (#427).
+func (s *Server) SetDrivetemp(loaded func() (bool, error)) {
+	s.drivetempFn = loaded
+}
+
 // SetPlatform attaches the middleware transport (#230). Optional: without one
 // the platform block is omitted entirely, which is not the same as a transport
 // reporting "disabled".
@@ -293,6 +306,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /platform/attachments", s.gated(s.handleAttachments))
 	mux.HandleFunc("GET /platform/schedules", s.gated(s.handleSchedules))
 	mux.HandleFunc("GET /platform/jobs", s.gated(s.handleJobs))
+	mux.HandleFunc("GET /platform/tagged", s.gated(s.handleTagged))
 	mux.HandleFunc("PUT /platform/credential", s.handlePlatformCredential)
 	mux.HandleFunc("POST /platform/credential/validate", s.handlePlatformValidate)
 	mux.HandleFunc("GET /health", s.handleHealth)

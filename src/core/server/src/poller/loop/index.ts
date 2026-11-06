@@ -52,6 +52,7 @@ import { getAlert } from '../../db/queries/alerts';
 import { readConfig, type Config } from './config';
 import { CompatTracker } from './compat';
 import { PlatformCredentialSync } from './platform';
+import { RemedyStatusSync } from './remedy-status';
 import { ProbeLogLevelSync } from './logLevel';
 import { errString, failureLatch, log as defaultLogger, type Logger } from '../../log';
 import { createPoolStateWatch } from './poolStateWatch';
@@ -120,6 +121,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const compat = new CompatTracker(db, probe, log, ac.signal);
 	const platform = new PlatformCredentialSync(db, probe, log, ac.signal);
 	const probeLogLevel = new ProbeLogLevelSync(db, probe, log, ac.signal);
+	const remedyStatus = new RemedyStatusSync(db, probe, log, ac.signal);
 	// Consecutive-failure counters for the probe's attribution endpoints,
 	// stamped to config for the attribution_failing rule (#124).
 	const attributionHealth = createAttributionHealth(db);
@@ -720,6 +722,13 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			await syncJobs();
 		}
 		await syncAtime();
+		// Last: it only reads, and a slow middleware read costs status freshness alone.
+		await remedyStatus.tick(
+			info,
+			unixSeconds(new Date()),
+			platformDisabled,
+			pollIntervalSec() + PLATTER_BUCKET_SECONDS,
+		);
 	};
 
 	// After the wakes, so a backfill after downtime never delays one. Never throws.

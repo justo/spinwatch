@@ -96,6 +96,7 @@ describe('the consolidated baseline', () => {
 			'platter_io',
 			'pool_memberships',
 			'power_poll_spans',
+			'remedy_status',
 			'scheduled_tasks',
 			'schema_migrations',
 			'vdev_state_history',

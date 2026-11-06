@@ -126,4 +126,72 @@ describe('RemedyCard', () => {
 		show(remedyFixture());
 		expect(screen.getByText('Status unknown')).toBeInTheDocument();
 	});
+
+	test('shows a recorded status with the facts it was judged on', () => {
+		const { container } = show(
+			remedyFixture({
+				status: {
+					state: 'lapsed',
+					summary: 'It was in effect, but the temperature driver is loaded again.',
+					facts: [
+						{ label: 'Temperature driver (drivetemp)', value: 'loaded' },
+						{ label: 'Cron job', value: '1 in place' },
+					],
+					in_effect: false,
+					confirmed: true,
+				},
+			}),
+		);
+		expect(screen.getByText('Lapsed')).toBeInTheDocument();
+		const status = container.querySelector('[data-section="status"]') as HTMLElement;
+		expect(status).toHaveAttribute('data-state', 'lapsed');
+		expect(within(status).getByText('Temperature driver (drivetemp)')).toBeInTheDocument();
+		expect(within(status).getByText('loaded')).toBeInTheDocument();
+		expect(within(status).getByText(/loaded again/)).toBeInTheDocument();
+	});
+
+	for (const [state, label] of [
+		['not_applied', 'Not applied'],
+		['applied_by_hand', 'Applied by hand'],
+		['applied_by_spinwatch', 'Applied by SpinWatch'],
+		['partial', 'Partly in effect'],
+		['drifted', 'Drifted'],
+	] as const) {
+		test(`labels ${state}`, () => {
+			show(remedyFixture({ status: { state, summary: 's', facts: [], in_effect: true, confirmed: true } }));
+			expect(screen.getByText(label)).toBeInTheDocument();
+		});
+	}
+
+	for (const state of ['applied_by_hand', 'applied_by_spinwatch'] as const) {
+		test(`${state} without both entries in place says only what was seen`, () => {
+			show(remedyFixture({ status: { state, summary: 's', facts: [], in_effect: true, confirmed: false } }));
+			expect(screen.getByText('Temperature checks disabled')).toBeInTheDocument();
+			expect(screen.queryByText(/Applied by/)).toBeNull();
+		});
+
+		test(`${state} with the driver loaded again waits for the hourly run`, () => {
+			show(remedyFixture({ status: { state, summary: 's', facts: [], in_effect: false, confirmed: true } }));
+			expect(screen.getByText('Awaiting hourly run')).toBeInTheDocument();
+			expect(screen.queryByText(/Applied by|Temperature checks disabled/)).toBeNull();
+		});
+	}
+
+	test('an active fix whose evidence went away does not read as not offered', () => {
+		show(
+			remedyFixture({
+				offered: false,
+				not_offered: 'No drive shows its idle timer being reset.',
+				evidence: [],
+				status: { state: 'applied_by_hand', summary: 'In effect.', facts: [], in_effect: null, confirmed: false },
+			}),
+		);
+		expect(screen.queryByText('No drive shows its idle timer being reset.')).toBeNull();
+	});
+
+	test('a state this bundle does not know reads as unknown instead of breaking the page', () => {
+		const status = { state: 'from_a_newer_server', summary: 's', facts: [] } as unknown as RemedyView['status'];
+		show(remedyFixture({ status }));
+		expect(screen.getByText('Status unknown')).toBeInTheDocument();
+	});
 });
