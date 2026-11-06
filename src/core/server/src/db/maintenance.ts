@@ -20,7 +20,14 @@ import { migrations, runMigrations } from './migrations';
 // What an import must not take from the payload, for the reason in the header.
 // `admin_account` is here so the operator running the restore stays signed in
 // as themselves rather than as the backup's author.
-const IMPORT_PRESERVED = new Set(['auth_state', 'admin_account', 'platform_credential', 'schema_migrations']);
+const IMPORT_PRESERVED = new Set([
+	'auth_state',
+	'admin_account',
+	'platform_credential',
+	'remedy_write_credential',
+	'remedy_managed',
+	'schema_migrations',
+]);
 
 // A reset is "start over", so both credentials go with it and the app returns
 // to first-run setup (#243). `auth_state` still survives: it is the signing

@@ -6,6 +6,10 @@ import type {
 	PlatterIoResponse,
 	PoolMonitoring,
 	SleepInspection,
+	ManagedPreview,
+	RemedyActionResult,
+	RemedyId,
+	RemedyWriteKeyInfo,
 	SystemChanges,
 	WakeSmbClients,
 } from '@spinwatch/shared';
@@ -66,6 +70,23 @@ async function requestWithReason<T>(path: string, init?: RequestInit): Promise<T
 	}
 	if (!res.ok) throw await reasonFromResponse(res, path);
 	return res.json();
+}
+
+// An action's refusals are results too (they carry a code and message), so the
+// body is read whatever the status; only a body that is not one throws.
+async function remedyAction(path: string, op: string, body: unknown): Promise<RemedyActionResult> {
+	const res = await fetch(path, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json', 'X-SpinWatch-Confirm': op },
+		body: JSON.stringify(body),
+	});
+	if (res.status === 401) {
+		window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+		throw new Error('Your session expired — sign in again.');
+	}
+	const json = (await res.json().catch(() => null)) as RemedyActionResult | { error?: string } | null;
+	if (json && 'code' in json) return json;
+	throw new Error((json && 'error' in json && json.error) || `${path}: ${res.status}`);
 }
 
 async function reasonFromResponse(res: Response, path: string): Promise<Error> {
@@ -189,6 +210,22 @@ export const api = {
 		}),
 	getInspection: () => request<SleepInspection>('/api/inspection'),
 	getRemedies: () => request<SystemChanges>('/api/remedies'),
+	// The managed path (#430). Writes carry the confirm header the server requires.
+	getRemedyPreview: (id: RemedyId) => request<ManagedPreview>(`/api/remedies/${id}/preview`),
+	applyRemedy: (id: RemedyId, fingerprint: string) =>
+		remedyAction(`/api/remedies/${id}/apply`, 'remedy-apply', { fingerprint, confirm: 'apply' }),
+	undoRemedy: (id: RemedyId) => remedyAction(`/api/remedies/${id}/undo`, 'remedy-undo', { confirm: 'undo' }),
+	saveRemedyWriteKey: (username: string, apiKey: string) =>
+		requestWithReason<RemedyWriteKeyInfo>('/api/remedies/write-key', {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json', 'X-SpinWatch-Confirm': 'remedy-write-key' },
+			body: JSON.stringify({ username, api_key: apiKey }),
+		}),
+	deleteRemedyWriteKey: () =>
+		requestWithReason<RemedyWriteKeyInfo>('/api/remedies/write-key', {
+			method: 'DELETE',
+			headers: { 'X-SpinWatch-Confirm': 'remedy-write-key' },
+		}),
 	getKbDigest: () => request<KbDigest>('/api/knowledge/digest'),
 	dismissKbDigest: () => request<{ ok: boolean }>('/api/knowledge/digest/dismiss', { method: 'POST' }),
 	getKbPrograms: () => request<{ fingerprint: string; programs: KbProgram[] }>('/api/knowledge/programs'),

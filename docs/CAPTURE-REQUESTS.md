@@ -458,6 +458,20 @@ journalctl -b -t spindown -o short-iso | head -3      # the first run's log line
 against the core app's first `remedy status` row after the boot. Running it
 reboots the guest; on the array it would spin every drive up.
 
+The managed entries (`MANAGED_CRON_COMMAND` in core's `remedies/spindown/managed.ts`,
+also `UNVALIDATED(#439)`) assume the braced cron command runs as root from cron and
+unloads the driver. On the rig only, with a `SYSTEM_CRON_WRITE` key stored, apply
+from System changes, then:
+
+```sh
+test -d /sys/module/drivetemp && echo loaded || echo unloaded   # expect unloaded
+midclt call core.get_jobs '[["method","=","cronjob.run"]]' | jq '.[-1] | {state, error}'
+```
+
+then reboot, check again, undo from System changes, and confirm
+`midclt call cronjob.query '[["description","^","SpinWatch:"]]'` is `[]`. It
+reboots the guest; on the array it would spin every drive up.
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

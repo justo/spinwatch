@@ -39,6 +39,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/placement"
 	"github.com/justo/spinwatch/src/probe/internal/platform"
 	"github.com/justo/spinwatch/src/probe/internal/preflight"
+	"github.com/justo/spinwatch/src/probe/internal/remedies"
 	"github.com/justo/spinwatch/src/probe/internal/smb"
 	"github.com/justo/spinwatch/src/probe/internal/txg"
 	"github.com/justo/spinwatch/src/probe/internal/zfs"
@@ -111,6 +112,7 @@ type Server struct {
 	jobsFn        func(since time.Time) ([]jobs.Job, bool)
 	taggedFn      func(ctx context.Context, prefix string) (platform.TaggedEntries, error)
 	drivetempFn   func() (bool, error)
+	remedies      *remedies.Runner
 	platformFn    func() platform.Status
 	setCredential func(platform.Config) error
 	validateCred  func(context.Context, platform.Config) platform.Verdict
@@ -251,6 +253,10 @@ func (s *Server) SetTagged(read func(ctx context.Context, prefix string) (platfo
 	s.taggedFn = read
 }
 
+// SetRemedies serves POST /remedies/action and /remedies/credential/validate
+// (#430): the only routes that change the NAS, each with a key lent for that request.
+func (s *Server) SetRemedies(r *remedies.Runner) { s.remedies = r }
+
 // SetDrivetemp puts whether the drivetemp module is loaded on /info (#427).
 func (s *Server) SetDrivetemp(loaded func() (bool, error)) {
 	s.drivetempFn = loaded
@@ -307,6 +313,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /platform/schedules", s.gated(s.handleSchedules))
 	mux.HandleFunc("GET /platform/jobs", s.gated(s.handleJobs))
 	mux.HandleFunc("GET /platform/tagged", s.gated(s.handleTagged))
+	mux.HandleFunc("POST /remedies/action", s.handleRemedyAction)
+	mux.HandleFunc("POST /remedies/credential/validate", s.handleRemedyValidate)
 	mux.HandleFunc("PUT /platform/credential", s.handlePlatformCredential)
 	mux.HandleFunc("POST /platform/credential/validate", s.handlePlatformValidate)
 	mux.HandleFunc("GET /health", s.handleHealth)

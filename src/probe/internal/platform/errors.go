@@ -93,3 +93,9 @@ func scrub(msg string, key Secret) string {
 	}
 	return strings.ReplaceAll(msg, key.Reveal(), secretMask)
 }
+
+// Classify is classify for a caller holding its own session (OpenSession).
+func Classify(phase string, err error) error { return classify(phase, err) }
+
+// Scrub is scrub for a caller reporting its own session's errors.
+func Scrub(msg string, key Secret) string { return scrub(msg, key) }

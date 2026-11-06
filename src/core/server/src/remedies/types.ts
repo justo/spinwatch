@@ -1,4 +1,5 @@
 import type {
+	ManagedPlan,
 	RemedyArtefact,
 	RemedyDiyPlan,
 	RemedyId,
@@ -110,6 +111,8 @@ export type Remedy = {
 	notOffered: string;
 	plan(context: RemedyContext): RemedyPlan;
 	status(facts: RemedyFacts): RemedyStatus;
+	// The entries the managed path creates (#430); absent means DIY only.
+	managedPlan?(): ManagedPlan;
 };
 
 export type { RemedyArtefact, ScriptHost };

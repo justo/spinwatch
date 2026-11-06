@@ -87,7 +87,13 @@ export function remedyFixture(p: Partial<RemedyView> = {}): RemedyView {
 				}),
 			],
 		},
-		managed: { available: false, reason: 'Coming: SpinWatch applying and undoing this for you (#430).' },
+		managed: {
+			available: false,
+			reason: 'Needs a TrueNAS API key with the SYSTEM_CRON_WRITE role, entered below.',
+			key: { configured: false },
+			recorded: null,
+			can_undo: false,
+		},
 		...p,
 	};
 }

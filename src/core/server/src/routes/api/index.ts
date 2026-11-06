@@ -66,7 +66,7 @@ export function apiRoutes(
 	app.route('/', platformRoutes(db, probe));
 	app.route('/', captureRoutes());
 	app.route('/', inspectionRoutes(db, pollIntervalSeconds));
-	app.route('/', remedyRoutes(db, pollIntervalSeconds));
+	app.route('/', remedyRoutes(db, pollIntervalSeconds, probe));
 
 	return app;
 }

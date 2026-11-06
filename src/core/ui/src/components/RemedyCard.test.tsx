@@ -82,7 +82,7 @@ describe('RemedyCard', () => {
 		const { container } = show(remedyFixture());
 		const managed = container.querySelector('[data-path="managed"]') as HTMLElement;
 		expect(within(managed).getByRole('button', { name: 'Preview the change' })).toBeDisabled();
-		expect(within(managed).getByText(/Coming/)).toBeInTheDocument();
+		expect(within(managed).getByText(/SYSTEM_CRON_WRITE role, entered below/)).toBeInTheDocument();
 	});
 
 	test('undo sits behind a disclosure and carries the reload command', () => {

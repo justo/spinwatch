@@ -282,6 +282,30 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 17,
+		name: 'managed remedies (#430)',
+		up(db) {
+			// The SYSTEM_CRON_WRITE key and the entries it created. Both survive an import
+			// and clear on reset, like platform_credential (db/maintenance.ts).
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS remedy_write_credential (
+          id         INTEGER PRIMARY KEY CHECK (id = 1),
+          username   TEXT    NOT NULL,
+          api_key    TEXT    NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS remedy_managed (
+          remedy_id   TEXT    PRIMARY KEY,
+          init_ids    TEXT    NOT NULL,
+          cron_ids    TEXT    NOT NULL,
+          plan        TEXT    NOT NULL,
+          fingerprint TEXT    NOT NULL,
+          applied_at  INTEGER NOT NULL
+        );
+      `);
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

@@ -2,6 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { systemChangesEnabled } from '@spinwatch/shared';
 import { getConfig } from '../../db';
 import { deleteConfig, upsertConfig } from '../../db/queries/config';
+import { ENTRIES_CHANGED_KEY, listRemedyManagedIds } from '../../db/queries/remedyManaged';
 import { readRemedyStatuses, writeRemedyStatus } from '../../db/queries/remedyStatus';
 import { failureLatch, type FailureLatch, type Logger } from '../../log';
 import { TRUENAS_VERSION_KEY } from '../../remedies/context';
@@ -25,11 +26,12 @@ export type Observed = Pick<RemedyFacts, 'drivetempLoaded' | 'initScripts' | 'cr
 // Read-only: it records what it sees and never changes the NAS, whatever the verdict.
 export function recordRemedyStatuses(db: Database, observed: Observed, now: number, remedies: Remedy[] = REMEDIES) {
 	const stored = readRemedyStatuses(db);
+	const managed = listRemedyManagedIds(db);
 	const version = getConfig(db)[TRUENAS_VERSION_KEY];
 	for (const r of remedies) {
 		const history = stored.get(r.id)?.history ?? EMPTY_HISTORY;
 		const targeted = versionGate(r.targets, version) === 'targeted';
-		const s = r.status({ ...observed, now, history, targeted });
+		const s = r.status({ ...observed, now, history, targeted, managed: managed.get(r.id) });
 		writeRemedyStatus(
 			db,
 			r.id,
@@ -68,7 +70,7 @@ export class RemedyStatusSync {
 		if (platformDisabled) {
 			this.tagged = null;
 			this.askedAt = Number.NEGATIVE_INFINITY;
-		} else if (now - this.askedAt >= TAGGED_EVERY_SECONDS) await this.readTagged(now);
+		} else if (now - this.askedAt >= TAGGED_EVERY_SECONDS || this.entriesChangedSince()) await this.readTagged(now);
 
 		const fresh = this.tagged && now - this.tagged.at <= TAGGED_STALE_SECONDS ? this.tagged.entries : null;
 		recordRemedyStatuses(
@@ -81,6 +83,13 @@ export class RemedyStatusSync {
 			now,
 			this.remedies,
 		);
+	}
+
+	// An apply or undo just changed the entries; reading them on the next tick keeps
+	// SpinWatch's own fresh entries from reading as drifted against a stale list.
+	private entriesChangedSince(): boolean {
+		const at = Number(getConfig(this.db)[ENTRIES_CHANGED_KEY]);
+		return Number.isFinite(at) && at >= this.askedAt;
 	}
 
 	private async readTagged(now: number) {

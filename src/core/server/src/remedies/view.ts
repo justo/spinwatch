@@ -2,6 +2,8 @@ import {
 	ACTIVE_STATES,
 	type RemedyEvidenceView,
 	type RemedyId,
+	type RemedyManagedView,
+	type RemedyWriteKeyInfo,
 	type RemedyStatusView,
 	type RemedyView,
 	type RemedyVersionView,
@@ -19,16 +21,22 @@ export type ViewInputs = {
 	version: string | null;
 	// The poll loop's last verdict per remedy (#427); absent means never checked.
 	statuses?: Map<RemedyId, RemedyStatusView>;
+	managed?: ManagedFacts;
 };
+
+export type ManagedFacts = {
+	key: RemedyWriteKeyInfo;
+	platformConfigured: boolean;
+	recorded: Map<RemedyId, NonNullable<RemedyManagedView['recorded']>>;
+};
+
+const NO_MANAGED_FACTS: ManagedFacts = { key: { configured: false }, platformConfigured: false, recorded: new Map() };
 
 export const NOT_CHECKED: RemedyStatusView = {
 	state: 'unknown',
 	summary: 'SpinWatch has not checked whether this is in effect yet.',
 	facts: [],
 };
-
-// The managed path lands with #430; until then no gate can open it.
-export const MANAGED_PATH_BUILT = false;
 
 function evidenceView(e: Evidence): RemedyEvidenceView {
 	return {
@@ -54,22 +62,30 @@ function versionView(r: Remedy, nas: string | null, gate: VersionGate): RemedyVe
 	return { targets, verified_in: verified, nas, gate, note };
 }
 
-function managed(r: Remedy, gate: VersionGate, nas: string | null): RemedyView['managed'] {
-	if (gate === 'untargeted') {
-		return {
-			available: false,
-			reason: `Not offered on TrueNAS ${nas}: it targets ${r.targets.map(t => t.release).join(', ')}.`,
-		};
-	}
-	if (!MANAGED_PATH_BUILT) {
-		return {
-			available: false,
-			reason: 'Coming: SpinWatch applying and undoing this for you, with a preview and your confirmation (#430).',
-		};
-	}
-	if (gate === 'unknown')
-		return { available: false, reason: 'Needs the NAS’s TrueNAS release, which SpinWatch could not read.' };
-	return { available: true, reason: '' };
+// Why the managed path cannot apply right now, or null when it can. The action
+// routes ask the same question before anything reaches the probe.
+export function managedBlocker(r: Remedy, gate: VersionGate, nas: string | null, facts: ManagedFacts): string | null {
+	if (!r.managedPlan) return 'SpinWatch cannot manage this one; follow the steps yourself.';
+	if (gate === 'untargeted')
+		return `Not offered on TrueNAS ${nas}: it targets ${r.targets.map(t => t.release).join(', ')}.`;
+	if (gate === 'unknown') return 'Needs the NAS’s TrueNAS release, which SpinWatch could not read.';
+	if (!facts.platformConfigured) return 'Needs SpinWatch connected to TrueNAS (Settings › TrueNAS).';
+	if (!facts.key.configured) return 'Needs a TrueNAS API key with the SYSTEM_CRON_WRITE role, entered below.';
+	return null;
+}
+
+// Undo needs only the key and something recorded: never the version gate, so a
+// fix stays removable after a TrueNAS upgrade.
+function managed(r: Remedy, gate: VersionGate, nas: string | null, facts: ManagedFacts): RemedyManagedView {
+	const blocker = managedBlocker(r, gate, nas, facts);
+	const recorded = facts.recorded.get(r.id) ?? null;
+	return {
+		available: blocker === null,
+		reason: blocker ?? '',
+		key: facts.key,
+		recorded,
+		can_undo: recorded !== null && facts.key.configured && facts.platformConfigured,
+	};
 }
 
 export function remedyView(r: Remedy, inputs: ViewInputs): RemedyView {
@@ -90,7 +106,7 @@ export function remedyView(r: Remedy, inputs: ViewInputs): RemedyView {
 		version: versionView(r, inputs.version, gate),
 		status,
 		diy: offered || ACTIVE_STATES.has(status.state) ? r.plan(inputs.context) : null,
-		managed: managed(r, gate, inputs.version),
+		managed: managed(r, gate, inputs.version, inputs.managed ?? NO_MANAGED_FACTS),
 	};
 }
 
