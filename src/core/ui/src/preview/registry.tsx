@@ -27,6 +27,8 @@ import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
 import { HOUR } from '../components/timeline/lib/timeWindow';
 import { useStore } from '../store';
+import { ChangeComparisonView } from '../components/changes/ChangeComparisonView';
+import { improvementComparison } from '../components/changes/fixtures';
 import type { Disk, Alert } from '../api';
 
 // Deterministic 24h history exercising every power state, for the panel preview.
@@ -471,6 +473,18 @@ function PoolTimelinePanelPreview({ open }: { open: boolean }) {
 				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B },
 			},
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
+			changeMarkers: [
+				{
+					id: 1,
+					at: Math.floor((DTP_NOW - 6 * HOUR) / 1000),
+					kind: 'operator',
+					source: 'operator',
+					scope: { type: 'pool', pool: 'tank' },
+					label: 'Moved an app dataset onto tank',
+					detail: null,
+					created_at: Math.floor(DTP_NOW / 1000),
+				},
+			],
 			views: {
 				...s.views,
 				[POOL_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null, follow: false },
@@ -830,6 +844,26 @@ export const registry: PreviewEntry[] = [
 		key: 'pool-expanded',
 		label: 'Pool timeline · expanded (per-disk drill-down)',
 		node: <PoolTimelinePanelPreview open={true} />,
+	},
+	{
+		key: 'change-comparison',
+		label: 'Change marker · before/after (clear improvement, capped by a neighbouring change)',
+		node: (
+			<div style={{ width: 760 }}>
+				<ChangeComparisonView comparison={improvementComparison()} />
+			</div>
+		),
+	},
+	{
+		key: 'change-comparison-short',
+		label: 'Change marker · before/after (under a day old)',
+		node: (
+			<div style={{ width: 760 }}>
+				<ChangeComparisonView
+					comparison={{ ...improvementComparison(), short: true, window_seconds: 6 * 3600, limited_by: ['now'] }}
+				/>
+			</div>
+		),
 	},
 	{
 		key: 'database',

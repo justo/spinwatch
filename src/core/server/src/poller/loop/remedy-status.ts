@@ -2,15 +2,16 @@ import type { Database } from 'bun:sqlite';
 import { systemChangesEnabled } from '@spinwatch/shared';
 import { getConfig } from '../../db';
 import { deleteConfig, upsertConfig } from '../../db/queries/config';
+import { recordMarker } from '../../db/queries/changeMarkers';
 import { readRemedyStatuses, writeRemedyStatus } from '../../db/queries/remedyStatus';
 import { failureLatch, type FailureLatch, type Logger } from '../../log';
 import { TRUENAS_VERSION_KEY } from '../../remedies/context';
 import { readTaggedEntries, type TaggedEntries } from '../../remedies/facts';
-import { EMPTY_HISTORY, nextHistory } from '../../remedies/history';
+import { EMPTY_HISTORY, nextHistory, type RemedyHistory } from '../../remedies/history';
 import { REMEDIES } from '../../remedies/registry';
 import { REMEDY_TAG_PREFIX } from '../../remedies/tag';
 import { versionGate } from '../../remedies/version';
-import type { Remedy, RemedyFacts } from '../../remedies/types';
+import type { Remedy, RemedyFacts, RemedyStatus } from '../../remedies/types';
 import { ProbeHttpError, type ProbeClient, type ProbeInfo } from '../probe-client';
 
 // See the `poller/loop/remedy-status.ts` row in src/core/server/CLAUDE.md.
@@ -23,6 +24,22 @@ export const TAGGED_STALE_SECONDS = 900;
 export type Observed = Pick<RemedyFacts, 'drivetempLoaded' | 'initScripts' | 'cronJobs'>;
 
 // Read-only: it records what it sees and never changes the NAS, whatever the verdict.
+// A fix coming into effect, or undone after it was, is a change the before/after (#428)
+// can be read around. A lapse is not marked: the fix was meant to be in effect throughout.
+function recordRemedyMarker(db: Database, r: Remedy, prev: RemedyHistory, s: RemedyStatus, now: number) {
+	const entered = prev.inEffectAt === null && s.inEffect === true;
+	const left = prev.inEffectAt !== null && s.state === 'not_applied';
+	if (!entered && !left) return;
+	recordMarker(db, {
+		at: now,
+		kind: entered ? 'remedy_entered' : 'remedy_left',
+		source: 'detected',
+		scope: { type: 'system' },
+		label: `${r.title}: ${entered ? 'in effect' : 'removed'}`,
+		ref: `${r.id}:${entered ? 'entered' : 'left'}:${now}`,
+	});
+}
+
 export function recordRemedyStatuses(db: Database, observed: Observed, now: number, remedies: Remedy[] = REMEDIES) {
 	const stored = readRemedyStatuses(db);
 	const version = getConfig(db)[TRUENAS_VERSION_KEY];
@@ -30,6 +47,7 @@ export function recordRemedyStatuses(db: Database, observed: Observed, now: numb
 		const history = stored.get(r.id)?.history ?? EMPTY_HISTORY;
 		const targeted = versionGate(r.targets, version) === 'targeted';
 		const s = r.status({ ...observed, now, history, targeted });
+		recordRemedyMarker(db, r, history, s, now);
 		writeRemedyStatus(
 			db,
 			r.id,

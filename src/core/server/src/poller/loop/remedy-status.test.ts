@@ -226,6 +226,42 @@ describe('RemedyStatusSync', () => {
 	});
 });
 
+describe('change markers for the before/after (#428)', () => {
+	const markers = (db: ReturnType<typeof openMemoryDb>) =>
+		db.query('SELECT kind, source, scope, label FROM change_markers ORDER BY at').all();
+
+	test('marks the fix coming into effect and being undone, once each', async () => {
+		const db = openMemoryDb();
+		const sync = new RemedyStatusSync(db, fakeProbe(() => payload).probe, log);
+		await sync.tick(info(false), NOW, false);
+		await sync.tick(info(false), NOW + 30, false);
+		expect(markers(db)).toEqual([
+			{
+				kind: 'remedy_entered',
+				source: 'detected',
+				scope: 'system',
+				label: 'TrueNAS 25.10 spin-down workaround: in effect',
+			},
+		]);
+		const undone = { ...payload, init_scripts: [], cron_jobs: [] };
+		const later = new RemedyStatusSync(db, fakeProbe(() => undone).probe, log);
+		await later.tick(info(true), NOW + 600, false);
+		await later.tick(info(true), NOW + 630, false);
+		expect(markers(db).map(m => (m as { kind: string }).kind)).toEqual(['remedy_entered', 'remedy_left']);
+	});
+
+	test('a lapse and its recovery mark nothing new', async () => {
+		const db = openMemoryDb();
+		const sync = new RemedyStatusSync(db, fakeProbe(() => payload).probe, log);
+		await sync.tick(info(false), NOW, false);
+		await sync.tick(info(true), NOW + 3600, false);
+		await sync.tick(info(true), NOW + 3600 + LAPSE_GRACE_SECONDS + 1, false);
+		expect(state(db)).toBe('lapsed');
+		await sync.tick(info(false), NOW + 99_000, false);
+		expect(markers(db)).toHaveLength(1);
+	});
+});
+
 describe('remedy_status', () => {
 	test('state_since moves only when the state does', () => {
 		const db = openMemoryDb();
