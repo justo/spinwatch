@@ -519,3 +519,26 @@ func TestBuffer_ConcurrentCountAndCapacity(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// After a probe restart core still holds the old process's cursor.
+func TestBuffer_DrainFromAStaleCursorResumesFromNow(t *testing.T) {
+	b := events.NewBuffer(3)
+	now := time.Now()
+	for range 2 {
+		b.Add(makeEvent("/data/file", now))
+	}
+	drained, next := b.Drain(5000, nil)
+	if len(drained) != 0 || next != 2 {
+		t.Fatalf("stale cursor: drained %d, next %d; want 0, 2", len(drained), next)
+	}
+	b.Add(makeEvent("/data/file", now))
+	if drained, _ := b.Drain(next, nil); len(drained) != 1 {
+		t.Fatalf("an event after the resume was not drained: %d", len(drained))
+	}
+	for range 4 {
+		b.Add(makeEvent("/data/file", now))
+	}
+	if b.Dropped() != 1 {
+		t.Errorf("Dropped() = %d after a stale cursor, want 1 (seq 4 was never drained)", b.Dropped())
+	}
+}

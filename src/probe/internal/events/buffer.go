@@ -92,6 +92,11 @@ func (b *Buffer) Drain(sinceSeq uint64, pathPrefixes []string) (drained []Event,
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	defer func() { b.drainedTo = max(b.drainedTo, nextSeq) }()
+	// A cursor this buffer never issued is a previous process's: resume from now,
+	// as core's priming does, rather than wait for seqs to catch up to it.
+	if sinceSeq >= b.nextSeq {
+		sinceSeq = b.nextSeq - 1
+	}
 	drained = make([]Event, 0)
 	nextSeq = sinceSeq
 	for offset := range b.count { // oldest → newest
