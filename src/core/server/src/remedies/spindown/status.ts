@@ -84,6 +84,13 @@ export function spindownStatus(f: RemedyFacts): RemedyStatus {
 	const wasComplete = f.history.completeAt !== null;
 
 	if (!f.drivetempLoaded) {
+		if (!f.targeted && !wasInEffect && (completeness === 'none' || completeness === 'unknown')) {
+			return done(
+				'unknown',
+				'The temperature driver is not loaded, but this NAS does not run a release this was verified on, so its absence may not be anyone’s doing.',
+				null,
+			);
+		}
 		if (smartUnblocked) {
 			return done(
 				'partial',
@@ -102,13 +109,6 @@ export function spindownStatus(f: RemedyFacts): RemedyStatus {
 			);
 		}
 		if (completeness === 'none') {
-			if (!f.targeted && !wasInEffect) {
-				return done(
-					'unknown',
-					'The temperature driver is not loaded, but this NAS does not run a release this was verified on, so its absence may not be anyone’s doing.',
-					null,
-				);
-			}
 			return done(
 				applied,
 				'In effect: the temperature driver is not loaded. No intact tagged entry keeps it so, so it may come back at the next boot.',

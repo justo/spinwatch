@@ -55,6 +55,17 @@ describe('spindownStatus: one case per row of the decision', () => {
 		['driver unreadable, even with both entries and history', { drivetempLoaded: null, history: OLD }, 'unknown'],
 		['unloaded, both entries in place', {}, 'applied_by_hand'],
 		['unloaded, entries unreadable', { initScripts: null, cronJobs: null }, 'applied_by_hand'],
+		[
+			'unloaded, unreadable entries on an untargeted release',
+			{ initScripts: null, cronJobs: null, targeted: false },
+			'unknown',
+		],
+		['unloaded, one unreadable list on an untargeted release', { initScripts: null, targeted: false }, 'unknown'],
+		[
+			'unloaded, unreadable entries but previously in effect',
+			{ initScripts: null, cronJobs: null, targeted: false, history: OLD },
+			'applied_by_hand',
+		],
 		['unloaded, no entries: recognised from its effect', { initScripts: [], cronJobs: [] }, 'applied_by_hand'],
 		[
 			'unloaded, no entries, on a release it does not target: not anyone’s doing',
@@ -322,6 +333,17 @@ describe('transitions through history', () => {
 				[NOW + 99_600, { drivetempLoaded: true }],
 			]),
 		).toEqual(['applied_by_hand', 'applied_by_hand', 'lapsed', 'applied_by_hand', 'applied_by_hand']);
+	});
+
+	test('an unreadable driver restarts the reload grace without forgetting the remedy was in effect', () => {
+		expect(
+			run([
+				[NOW, {}],
+				[NOW + 30, { drivetempLoaded: true }],
+				[NOW + 60, { drivetempLoaded: null }],
+				[NOW + LAPSE_GRACE_SECONDS + 31, { drivetempLoaded: true }],
+			]),
+		).toEqual(['applied_by_hand', 'applied_by_hand', 'unknown', 'applied_by_hand']);
 	});
 
 	test('a full undo is not a lapse, and re-applying later starts clean', () => {
