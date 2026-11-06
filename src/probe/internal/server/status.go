@@ -152,10 +152,14 @@ func (s *Server) handleLogLevel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid level: must be debug, info, warn, or error", http.StatusBadRequest)
 		return
 	}
+	from := s.logLevel.Level()
+	if level < from {
+		s.logLevel.Set(level)
+	}
+	// At the more verbose of the two levels, as core does, so the change is never
+	// filtered by itself (#435). Not "level": a second level key misfiles the line.
+	s.log.Log(r.Context(), min(from, level), "log level changed", "from", LevelName(from), "to", LevelName(level))
 	s.logLevel.Set(level)
-	// Not "level": the JSON handler would emit a second level key, and a reader
-	// taking the last one files this Info line under the new level.
-	s.log.Info("log level changed", "to", LevelName(level))
 	w.WriteHeader(http.StatusNoContent)
 }
 
