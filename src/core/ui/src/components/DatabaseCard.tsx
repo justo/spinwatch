@@ -102,8 +102,8 @@ export function DatabaseCard() {
 					<div>
 						<div className="sw-set-label">Export database</div>
 						<div className="sw-set-help">
-							Download a complete snapshot — drives, history, settings and API keys. Treat the file as a credential: it
-							contains everything the server knows.
+							Download a snapshot — drives, history, settings and API-key hashes. TrueNAS keys, the admin password and the
+							session secret are left out. Treat the file as private.
 						</div>
 					</div>
 					<div className="sw-set-control">

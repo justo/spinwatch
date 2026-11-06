@@ -46,3 +46,25 @@ func TestRemedyRoutes(t *testing.T) {
 		t.Fatalf("the key came back in the response: %s", w.Body)
 	}
 }
+
+func TestRemedyRoutesRefusedOnUnauthenticatedTCP(t *testing.T) {
+	s := buildServer(defaultOpts()) // no apiKey
+	reached := 0
+	s.SetRemedies(remedies.NewRunner(func(context.Context, platform.Config) (platform.Conn, error) {
+		reached++
+		return nil, errors.New("not dialled in this test")
+	}, slog.New(slog.NewTextHandler(io.Discard, nil))))
+	tcp := s.authMiddleware(s.guardCredentialRoute(s.Handler()))
+	for _, path := range []string{"/remedies/action", "/remedies/credential/validate"} {
+		w := postJSON(tcp, path, credBody)
+		if w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "topsecretvalue") {
+			t.Fatalf("%s over TCP without API_KEY: %d %s", path, w.Code, w.Body)
+		}
+	}
+	if reached != 0 {
+		t.Fatal("a remedy request over unauthenticated TCP reached the runner")
+	}
+	if w := postJSON(s.Handler(), "/remedies/credential/validate", credBody); w.Code != http.StatusOK || reached != 1 {
+		t.Fatalf("socket: %d, reached %d", w.Code, reached)
+	}
+}

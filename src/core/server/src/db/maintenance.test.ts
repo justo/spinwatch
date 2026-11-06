@@ -1,11 +1,12 @@
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import { Database } from 'bun:sqlite';
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, registerDisk } from '.';
 import {
 	backupDatabase,
+	exportTo,
 	importDatabase,
 	inspectBackupFile,
 	looksLikeSqlite,
@@ -363,6 +364,36 @@ describe('the remedy write key and its recorded entries (#430)', () => {
 		resetDatabase(db);
 		expect(getRemedyWriteKey(db)).toBeNull();
 		expect(getRemedyManaged(db, 'truenas-spindown')).toBeNull();
+	});
+});
+
+describe('an export leaves out what an import never reads', () => {
+	test('no credential, signing secret or admin hash, not even in free pages, and it still imports', () => {
+		const db = openAt();
+		insertAdminAccount(db, 'admin', 'argon-hash-must-not-leave');
+		savePlatformCredential(db, { host: 'mynas', username: 'spinwatch', apiKey: '1-readkeymustnotleave' });
+		saveRemedyWriteKey(db, { username: 'swremedy', apiKey: '1-writekeymustnotleave' }, 1);
+		db.run("INSERT OR REPLACE INTO auth_state (key, value) VALUES ('session_secret', 'signing-secret-must-not-leave')");
+		registerDisk(db, { device: '/dev/sda', serial: 'SERIAL123', model: 'MODEL-A', pool: 'tank' });
+
+		const path = join(dir, 'export.db');
+		exportTo(db, path);
+		const raw = readFileSync(path).toString('latin1');
+		for (const secret of [
+			'argon-hash-must-not-leave',
+			'1-readkeymustnotleave',
+			'1-writekeymustnotleave',
+			'signing-secret-must-not-leave',
+		]) {
+			expect(raw.includes(secret)).toBe(false);
+		}
+		const copy = new Database(path, { readonly: true });
+		expect((copy.query('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
+		copy.close();
+
+		const fresh = openAt('fresh.db');
+		importDatabase(fresh, path);
+		expect((fresh.query('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
 	});
 });
 

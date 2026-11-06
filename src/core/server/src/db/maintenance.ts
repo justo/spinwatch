@@ -29,6 +29,10 @@ const IMPORT_PRESERVED = new Set([
 	'schema_migrations',
 ]);
 
+// An export leaves out every table an import refuses to read: keys, the signing
+// secret and the admin's hash could only leak from a file nothing restores them from.
+export const EXPORT_OMITTED = [...IMPORT_PRESERVED].filter(t => t !== 'schema_migrations');
+
 // A reset is "start over", so both credentials go with it and the app returns
 // to first-run setup (#243). `auth_state` still survives: it is the signing
 // secret core mints itself, not something an operator supplied.
@@ -79,6 +83,23 @@ function columnsOf(db: Database, schema: string, table: string): string[] {
 export function snapshotTo(db: Database, destPath: string): number {
 	if (existsSync(destPath)) unlinkSync(destPath);
 	db.exec(`VACUUM INTO ${JSON.stringify(destPath)}`);
+	return statSync(destPath).size;
+}
+
+// The downloadable copy. The VACUUM after the deletes rebuilds the file, so the
+// removed rows leave nothing behind in free pages.
+export function exportTo(db: Database, destPath: string): number {
+	snapshotTo(db, destPath);
+	const copy = new Database(destPath);
+	try {
+		const present = new Set(
+			(copy.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map(r => r.name),
+		);
+		for (const t of EXPORT_OMITTED) if (present.has(t)) copy.run(`DELETE FROM ${t}`);
+		copy.run('VACUUM');
+	} finally {
+		copy.close();
+	}
 	return statSync(destPath).size;
 }
 

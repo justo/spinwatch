@@ -155,7 +155,15 @@ to revoke.
 **Settings → Database** exposes three whole-database operations, backed by
 `POST /api/maintenance/{export,import,reset}`. They require authentication like
 the rest of `/api`, and carry three further controls the rest of the API does
-not — because an export now hands out the TrueNAS key along with everything else.
+not, because an export holds everything else the server knows.
+
+An export **leaves out** every table an import refuses to read: both TrueNAS keys
+(`platform_credential`, and #430's root-equivalent `remedy_write_credential`), the
+session-signing secret (`auth_state`), the admin's password hash (`admin_account`)
+and the managed-remedy record. An import keeps the live copies of all of these
+anyway, so a backup loses nothing by not carrying them, and a leaked backup cannot
+hand out a key or a signing secret. The copy is vacuumed after the rows are deleted,
+so they do not survive in free pages. API-key hashes stay in, since an import restores them.
 
 - **POST only, including export.** The session cookie is `SameSite=Lax`, which
   still rides top-level GET navigations, so a GET export could be triggered by a
