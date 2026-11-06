@@ -282,7 +282,7 @@ export type ProbeInfo = {
 export type ProbeMetrics = {
 	event_buffer_size: number;
 	event_buffer_capacity: number;
-	dropped_events: number; // lifetime buffer-overflow count
+	dropped_events: number; // events evicted before any drain read them
 };
 
 // DrainResult is the envelope returned by /events/drain: the events newer than

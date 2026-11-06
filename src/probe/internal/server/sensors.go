@@ -32,7 +32,7 @@ func (s *Server) handleZFSActivity(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	s.log.Info("zfs activity query", "pool", query.Get("pool"),
+	s.log.Debug("zfs activity query", "pool", query.Get("pool"),
 		"window_seconds", windowSeconds, "found", len(activity))
 	writeJSON(w, activity)
 }
