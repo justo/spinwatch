@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { matchSpec, resolveTier } from '@spinwatch/hdddb';
+import { recordMarker, standbyMarkerLabel } from './queries/changeMarkers';
 
 // Ordered, idempotent migrations applied on boot, each id recorded in
 // `schema_migrations` so it never runs twice.
@@ -264,6 +265,52 @@ export const migrations: Migration[] = [
 	},
 	{
 		id: 16,
+		name: 'change markers (#428)',
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS change_markers (
+          id         INTEGER PRIMARY KEY,
+          at         INTEGER NOT NULL,
+          kind       TEXT    NOT NULL,
+          source     TEXT    NOT NULL CHECK (source IN ('detected', 'applied', 'operator')),
+          scope      TEXT    NOT NULL CHECK (scope IN ('system', 'pool', 'drive')),
+          pool       TEXT,
+          disk_id    INTEGER REFERENCES disks(id) ON DELETE CASCADE,
+          label      TEXT    NOT NULL,
+          detail     TEXT,
+          ref        TEXT,
+          created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+          CHECK ((scope = 'system' AND pool IS NULL AND disk_id IS NULL)
+              OR (scope = 'pool' AND pool IS NOT NULL AND disk_id IS NULL)
+              OR (scope = 'drive' AND disk_id IS NOT NULL))
+        );
+        CREATE INDEX IF NOT EXISTS idx_change_markers_at ON change_markers(at);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_change_markers_ref ON change_markers(kind, ref) WHERE ref IS NOT NULL;
+      `);
+			// The old value is gone, and a stamp within a minute of the row's creation is a first report.
+			const stamped = db
+				.prepare(
+					`SELECT d.id, d.hdd_standby, d.hdd_standby_changed_at AS at,
+                  (SELECT NULLIF(pool, '') FROM pool_memberships WHERE disk_id = d.id ORDER BY joined_at DESC LIMIT 1) AS pool
+             FROM disks d
+            WHERE d.hdd_standby_changed_at IS NOT NULL AND d.hdd_standby IS NOT NULL
+              AND d.hdd_standby_changed_at - d.created_at > 60`,
+				)
+				.all() as { id: number; hdd_standby: string; at: number; pool: string | null }[];
+			for (const d of stamped) {
+				recordMarker(db, {
+					at: d.at,
+					kind: 'hdd_standby_changed',
+					source: 'detected',
+					scope: { type: 'drive', disk_id: d.id, pool: d.pool },
+					label: standbyMarkerLabel(null, d.hdd_standby),
+					ref: `${d.id}:${d.at}`,
+				});
+			}
+		},
+	},
+	{
+		id: 17,
 		name: 'remedy status (#427)',
 		up(db) {
 			// One row per remedy: the poll loop's last verdict and the history a lapse needs.
@@ -283,7 +330,7 @@ export const migrations: Migration[] = [
 		},
 	},
 	{
-		id: 17,
+		id: 18,
 		name: 'managed remedies (#430)',
 		up(db) {
 			// The SYSTEM_CRON_WRITE key and the entries it created. Both survive an import

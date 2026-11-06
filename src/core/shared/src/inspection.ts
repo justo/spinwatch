@@ -24,12 +24,16 @@ export type InspectionCheck = {
 	alerts: { title: string; severity: string }[];
 };
 
+// A recent change marker touching the drive, linking to its before/after (#428).
+export type InspectionChange = { marker_id: number; at: number; label: string };
+
 export type InspectionDisk = {
 	disk_id: number;
 	name: string;
 	model: string | null;
 	tier: string | null;
 	checks: InspectionCheck[];
+	changes: InspectionChange[];
 };
 
 export type InspectionPool = {

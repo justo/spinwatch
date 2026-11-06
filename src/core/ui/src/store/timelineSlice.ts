@@ -17,6 +17,7 @@ import type {
 	TimelineMaintenanceEvent,
 	ScheduledMatch,
 	PlatterIoResponse,
+	ChangeMarker,
 } from '@spinwatch/shared';
 import { CAUSE_SOURCES } from '@spinwatch/shared';
 import { appendLiveSegment, buildSegments, rawToTimelineState } from '../components/timeline/lib/segments';
@@ -217,6 +218,8 @@ export type TimelineSlice = {
 	activityByPool: Record<string, TimelineBar[]>;
 	// Per drive, keyed like `history` (#402).
 	platterIoByDrive: Record<string, PlatterIoData>;
+	// Every change marker in the loaded window (#428); panels pick their own.
+	changeMarkers: ChangeMarker[];
 	/**
 	 * The instant the timeline data currently in the store describes. Panels render
 	 * their now-marker here rather than at a free-running `Date.now()`.
@@ -298,6 +301,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 		history: {},
 		activityByPool: {},
 		platterIoByDrive: {},
+		changeMarkers: [],
 		dataAsOf: Date.now(),
 
 		setView: (group, patch) =>
@@ -341,6 +345,14 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 				}
 			});
 
+			// Enrichment like the platter lane: a failure costs only the marker lines.
+			const markersDone = Promise.resolve()
+				.then(() => api.getChangeMarkers({ from, to }, signal))
+				.then(changeMarkers => {
+					if (Array.isArray(changeMarkers) && gen === seq) set({ changeMarkers });
+				})
+				.catch(() => {});
+
 			try {
 				[coverage, activity, states] = await Promise.all([
 					api.getCoverage({ from, to }, signal),
@@ -353,7 +365,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 				// transient failure doesn't freeze the now-marker. The data then reads as
 				// what it is: stale, with the no-data hatch widening behind the marker.
 				if (gen === seq) set(state => ({ dataAsOf: Math.max(state.dataAsOf, Date.now()) }));
-				await platterDone;
+				await Promise.all([platterDone, markersDone]);
 				return;
 			}
 			if (gen !== seq) return; // a newer load owns the view
@@ -384,7 +396,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 				activityByPool: { ...state.activityByPool, ...activityByPool },
 				dataAsOf: Math.max(state.dataAsOf, Date.now()),
 			}));
-			await platterDone;
+			await Promise.all([platterDone, markersDone]);
 		},
 
 		applyLiveState: (key, at, rawState) =>

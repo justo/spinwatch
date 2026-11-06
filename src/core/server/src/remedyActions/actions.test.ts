@@ -266,6 +266,9 @@ describe('status with SpinWatch-created entries', () => {
 		});
 		recordRemedyStatuses(t.db, entries(true), 100);
 		expect(readRemedyStatuses(t.db).get('truenas-spindown')?.view.state).toBe('applied_by_spinwatch');
+		expect(t.db.query('SELECT kind, source FROM change_markers').all()).toEqual([
+			{ kind: 'remedy_entered', source: 'applied' },
+		]);
 		recordRemedyStatuses(t.db, entries(false), 200);
 		expect(readRemedyStatuses(t.db).get('truenas-spindown')?.view.state).toBe('drifted');
 	});

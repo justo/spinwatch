@@ -1,4 +1,7 @@
 import type {
+	ChangeComparison,
+	ChangeMarker,
+	NewOperatorMarker,
 	LogLevelName,
 	LogLevels,
 	LogLevelSaveResult,
@@ -226,6 +229,24 @@ export const api = {
 			method: 'DELETE',
 			headers: { 'X-SpinWatch-Confirm': 'remedy-write-key' },
 		}),
+	// Change markers and the before/after around one (#428).
+	getChangeMarkers: (params: { from?: number; to?: number } = {}, signal?: AbortSignal) => {
+		const q = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
+		return request<ChangeMarker[]>(`/api/change-markers${q ? '?' + q : ''}`, { signal });
+	},
+	createChangeMarker: (body: NewOperatorMarker) =>
+		requestWithReason<ChangeMarker>('/api/change-markers', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(body),
+		}),
+	deleteChangeMarker: async (id: number) => {
+		const res = await fetch(`/api/change-markers/${id}`, { method: 'DELETE' });
+		if (res.status === 401) window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+		if (!res.ok) throw await reasonFromResponse(res, `/api/change-markers/${id}`);
+	},
+	getChangeComparison: (id: number, days?: number, signal?: AbortSignal) =>
+		request<ChangeComparison>(`/api/change-markers/${id}/comparison${days ? `?days=${days}` : ''}`, { signal }),
 	getKbDigest: () => request<KbDigest>('/api/knowledge/digest'),
 	dismissKbDigest: () => request<{ ok: boolean }>('/api/knowledge/digest/dismiss', { method: 'POST' }),
 	getKbPrograms: () => request<{ fingerprint: string; programs: KbProgram[] }>('/api/knowledge/programs'),

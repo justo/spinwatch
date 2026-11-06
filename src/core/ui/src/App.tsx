@@ -24,6 +24,7 @@ import Capture from './pages/Capture';
 import ProcessDetail from './pages/ProcessDetail';
 import Inspection from './pages/Inspection';
 import SystemChanges from './pages/SystemChanges';
+import ChangeMarkers from './pages/ChangeMarkers';
 import { ProbeDiagnostics, ProbeDiagnosticsBanner, useProbeCompat } from './components/ProbeDiagnostics';
 import { PlatformExpiryBanner } from './components/PlatformExpiryBanner';
 import type { PlatformStatus } from './api';
@@ -184,6 +185,8 @@ function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
 									<Route path="/capture" element={<Capture />} />
 									{/* Unlisted routes — reachable by URL, not in nav */}
 									<Route path="/events" element={<Events />} />
+									<Route path="/markers" element={<ChangeMarkers />} />
+									<Route path="/markers/:id" element={<ChangeMarkers />} />
 									<Route path="/processes/:id" element={<ProcessDetail />} />
 									<Route path="/debug" element={<Debug />} />
 									{Preview && (
