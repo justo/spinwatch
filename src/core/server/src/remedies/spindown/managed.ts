@@ -4,9 +4,8 @@ import { remedyTag } from '../tag';
 const ID = 'truenas-spindown';
 const tagged = (what: string) => `${remedyTag(ID)} managed: ${what} (NAS-137887)`;
 
-// Braced so the cron's hide-output redirects cover both commands (#429).
-// UNVALIDATED(#439): that this runs as root from cron and unloads the driver. Wrong, and
-// the job still reads SUCCESS; status then shows the driver loaded and the fix `partial`.
+// Braced so the cron's hide-output redirects cover both commands (#429). Run on the
+// 25.10.7 rig from cron and at Post Init across a reboot, it unloaded the driver (#440).
 export const MANAGED_CRON_COMMAND =
 	'{ PATH=/usr/sbin:/usr/bin:/sbin:/bin; modprobe -r drivetemp; midclt call alert.block_source SMART 4000; }';
 
