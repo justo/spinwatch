@@ -434,20 +434,48 @@ func TestBuffer_DroppedStartsZero(t *testing.T) {
 	}
 }
 
-func TestBuffer_DroppedCountsOverflowEvictions(t *testing.T) {
+func TestBuffer_DroppedCountsUndrainedEvictions(t *testing.T) {
 	b := events.NewBuffer(3)
 	now := time.Now()
 	for range 3 {
-		b.Add(makeEvent("/data/file", now)) // fills, no eviction yet
+		b.Add(makeEvent("/data/file", now))
 	}
+	b.Drain(0, nil)                     // reads seq 1..3
+	b.Add(makeEvent("/data/file", now)) // evicts drained seq 1
 	if b.Dropped() != 0 {
-		t.Errorf("Dropped() = %d before overflow, want 0", b.Dropped())
+		t.Fatalf("Dropped() = %d after evicting a drained event, want 0", b.Dropped())
 	}
 	for range 4 {
-		b.Add(makeEvent("/data/file", now)) // each evicts one
+		b.Add(makeEvent("/data/file", now)) // evicts 2, 3 (drained), then 4, 5 (not)
 	}
-	if b.Dropped() != 4 {
-		t.Errorf("Dropped() = %d, want 4", b.Dropped())
+	if b.Dropped() != 2 {
+		t.Errorf("Dropped() = %d, want 2", b.Dropped())
+	}
+}
+
+// The ring is full in steady state, so without a drainer an eviction is not a loss.
+func TestBuffer_DroppedIgnoresEvictionsWithNoDrainer(t *testing.T) {
+	b := events.NewBuffer(3)
+	now := time.Now()
+	for range 10 {
+		b.Add(makeEvent("/data/file", now))
+	}
+	if b.Dropped() != 0 {
+		t.Errorf("Dropped() = %d with no drainer, want 0", b.Dropped())
+	}
+}
+
+func TestBuffer_DrainKeepingPaceDropsNothing(t *testing.T) {
+	b := events.NewBuffer(3)
+	now := time.Now()
+	var cursor uint64
+	for range 20 {
+		b.Add(makeEvent("/data/file", now))
+		b.Add(makeEvent("/other/file", now))
+		_, cursor = b.Drain(cursor, []string{"/data"})
+	}
+	if b.Dropped() != 0 {
+		t.Errorf("Dropped() = %d while draining every 2 adds into a 3-slot ring, want 0", b.Dropped())
 	}
 }
 
@@ -490,4 +518,27 @@ func TestBuffer_ConcurrentCountAndCapacity(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// After a probe restart core still holds the old process's cursor.
+func TestBuffer_DrainFromAStaleCursorResumesFromNow(t *testing.T) {
+	b := events.NewBuffer(3)
+	now := time.Now()
+	for range 2 {
+		b.Add(makeEvent("/data/file", now))
+	}
+	drained, next := b.Drain(5000, nil)
+	if len(drained) != 0 || next != 2 {
+		t.Fatalf("stale cursor: drained %d, next %d; want 0, 2", len(drained), next)
+	}
+	b.Add(makeEvent("/data/file", now))
+	if drained, _ := b.Drain(next, nil); len(drained) != 1 {
+		t.Fatalf("an event after the resume was not drained: %d", len(drained))
+	}
+	for range 4 {
+		b.Add(makeEvent("/data/file", now))
+	}
+	if b.Dropped() != 1 {
+		t.Errorf("Dropped() = %d after a stale cursor, want 1 (seq 4 was never drained)", b.Dropped())
+	}
 }

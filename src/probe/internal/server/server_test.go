@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -942,6 +943,31 @@ func TestHandleLogLevel_ValidLevel_SetsAndReturns204(t *testing.T) {
 	}
 	if lv.Level() != slog.LevelDebug {
 		t.Errorf("level = %v, want debug", lv.Level())
+	}
+}
+
+func TestHandleLogLevel_RecordsAMoveToAQuieterLevel(t *testing.T) {
+	lv := new(slog.LevelVar)
+	var out bytes.Buffer
+	opts := defaultOpts()
+	opts.LogLevel = lv
+	opts.Log = slog.New(slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: lv}))
+	h := buildServer(opts).Handler()
+
+	if w := doPost(t, h, "/loglevel?level=warn"); w.Code != http.StatusNoContent {
+		t.Fatalf("POST /loglevel = %d, want 204", w.Code)
+	}
+	if !strings.Contains(out.String(), `"msg":"log level changed","from":"info","to":"warn"`) {
+		t.Errorf("no record of the change at the new level; log = %q", out.String())
+	}
+	if lv.Level() != slog.LevelWarn {
+		t.Errorf("level = %v, want warn", lv.Level())
+	}
+
+	out.Reset()
+	doPost(t, h, "/loglevel?level=error")
+	if !strings.Contains(out.String(), `"level":"WARN","msg":"log level changed","from":"warn","to":"error"`) {
+		t.Errorf("warn → error not recorded at warn; log = %q", out.String())
 	}
 }
 
