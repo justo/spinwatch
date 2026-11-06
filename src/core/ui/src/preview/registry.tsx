@@ -18,6 +18,8 @@ import { Card } from '../components/ui/Card';
 import { StatPill } from '../components/ui/StatPill';
 import { AlertList } from '../components/AlertList';
 import { DatabaseCard } from '../components/DatabaseCard';
+import { RemedyCard } from '../components/RemedyCard';
+import { remedyFixture } from '../test/remedyFixture';
 import { IdentityPanel } from '../components/IdentityPanel';
 import { AuthProvider } from '../hooks/useAuth';
 import { DriveTimelinePanel } from '../components/timeline/DriveTimelinePanel';
@@ -867,5 +869,24 @@ export const registry: PreviewEntry[] = [
 		key: 'database',
 		label: 'Settings · database',
 		node: <DatabasePreview />,
+	},
+	{
+		key: 'remedy-offered',
+		label: 'System changes · remedy offered on evidence',
+		node: <RemedyCard remedy={remedyFixture()} />,
+	},
+	{
+		key: 'remedy-not-offered',
+		label: 'System changes · remedy not offered',
+		node: (
+			<RemedyCard
+				remedy={remedyFixture({
+					offered: false,
+					not_offered: 'No drive shows its idle timer being reset.',
+					evidence: [],
+					diy: null,
+				})}
+			/>
+		),
 	},
 ];

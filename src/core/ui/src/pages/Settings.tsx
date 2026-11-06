@@ -9,6 +9,8 @@ import { PlatformCard } from '../components/PlatformCard';
 import { DatabaseCard } from '../components/DatabaseCard';
 import { PoolsCard } from '../components/PoolsCard';
 import { LogLevelCard } from '../components/LogLevelCard';
+import { SYSTEM_CHANGES_KEY, systemChangesEnabled } from '@spinwatch/shared';
+import { setSystemChangesEnabled } from '../hooks/useSystemChangesEnabled';
 
 type Draft = {
 	poll_interval_seconds: number;
@@ -22,6 +24,7 @@ type Draft = {
 	session_gap_seconds: number;
 	continuous_retention_days: number;
 	platter_io_retention_days: number;
+	system_changes_enabled: boolean;
 };
 
 function parseDraft(cfg: Record<string, string>): Draft {
@@ -37,6 +40,7 @@ function parseDraft(cfg: Record<string, string>): Draft {
 		session_gap_seconds: parseInt(cfg.session_gap_seconds ?? '120'),
 		continuous_retention_days: parseInt(cfg.continuous_retention_days ?? '7'),
 		platter_io_retention_days: parseInt(cfg.platter_io_retention_days ?? '30'),
+		system_changes_enabled: systemChangesEnabled(cfg),
 	};
 }
 
@@ -74,8 +78,10 @@ export default function Settings() {
 				session_gap_seconds: String(draft.session_gap_seconds),
 				continuous_retention_days: String(draft.continuous_retention_days),
 				platter_io_retention_days: String(draft.platter_io_retention_days),
+				[SYSTEM_CHANGES_KEY]: String(draft.system_changes_enabled),
 			});
 			setSaved(draft);
+			setSystemChangesEnabled(draft.system_changes_enabled);
 			setStatus('saved');
 			setTimeout(() => setStatus('idle'), 2500);
 		} catch {
@@ -338,6 +344,25 @@ export default function Settings() {
 							}}
 						/>
 						<span className="sw-unit">days</span>
+					</div>
+				</div>
+			</Card>
+
+			<Card title="System changes">
+				<div className="sw-set-row">
+					<div>
+						<div className="sw-set-label">Show System changes</div>
+						<div className="sw-set-help">
+							Fixes for the NAS that SpinWatch offers when it has measured the problem they solve. Switched off, the
+							page and its menu entry are hidden.
+						</div>
+					</div>
+					<div className="sw-set-control">
+						<Toggle
+							checked={draft.system_changes_enabled}
+							onChange={v => set('system_changes_enabled', v)}
+							label="Show System changes"
+						/>
 					</div>
 				</div>
 			</Card>
