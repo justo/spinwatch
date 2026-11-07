@@ -26,6 +26,7 @@ import {
 	InvalidBackupError,
 	looksLikeSqlite,
 	resetDatabase,
+	exportTo,
 	snapshotTo,
 } from '../../db/maintenance';
 
@@ -129,8 +130,8 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 		}
 	}
 
-	// The response body contains everything the DB holds — API-key hashes and the
-	// session-signing secret included — so it is never cached.
+	// Never cached. Credentials, the signing secret and the admin's hash are left out
+	// (EXPORT_OMITTED); API-key hashes stay, since an import restores them.
 	app.post('/maintenance/export', async c => {
 		const blocked = requireConfirmation(c, 'export');
 		if (blocked) return blocked;
@@ -139,7 +140,7 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 		let result: { bytes: number; body: ArrayBuffer } | null;
 		try {
 			result = await exclusive(async () => {
-				const bytes = snapshotTo(db, path);
+				const bytes = exportTo(db, path);
 				return { bytes, body: await Bun.file(path).arrayBuffer() };
 			});
 		} finally {

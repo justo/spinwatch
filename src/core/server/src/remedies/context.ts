@@ -2,13 +2,17 @@ import type { Database } from 'bun:sqlite';
 import { systemChangesEnabled } from '@spinwatch/shared';
 import { getConfig } from '../db';
 import { listPoolMonitoring } from '../db/queries/poolMonitoring';
+import { getPlatformCredentialInfo } from '../db/queries/platformCredential';
+import { getRemedyManaged } from '../db/queries/remedyManaged';
 import { readRemedyStatuses } from '../db/queries/remedyStatus';
+import { getRemedyWriteKeyInfo } from '../db/queries/remedyWriteKey';
 import { monitoredMembers, observeMembersTimerReset } from '../inspection';
 import { driveTimer, elapsed, type TimerResetObservation, timerResetCheck } from '../inspection/timerReset';
 import { ALWAYS_ON } from '../poller/alerts/rules/standbyDisabled';
 import { probeIsRecordingAt } from '../presence';
+import { REMEDIES } from './registry';
 import type { HostPool, TimerResetEvidence } from './types';
-import type { ViewInputs } from './view';
+import type { ManagedFacts, ViewInputs } from './view';
 
 // The read side of the remedies: everything here only reads the database, and
 // nothing in `remedies/` outside this file touches it.
@@ -117,5 +121,16 @@ export function remedyInputs(db: Database, now: number, pollIntervalSeconds?: nu
 		context: { hostPools: hostPools(db, now) },
 		version: config[TRUENAS_VERSION_KEY] || null,
 		statuses: new Map([...readRemedyStatuses(db)].map(([id, s]) => [id, s.view])),
+		managed: managedFacts(db),
 	};
+}
+
+export function managedFacts(db: Database): ManagedFacts {
+	const recorded = new Map(
+		REMEDIES.flatMap(r => {
+			const m = getRemedyManaged(db, r.id);
+			return m ? [[r.id, { init_ids: m.initIds, cron_ids: m.cronIds, applied_at: m.appliedAt }] as const] : [];
+		}),
+	);
+	return { key: getRemedyWriteKeyInfo(db), platformConfigured: getPlatformCredentialInfo(db) !== null, recorded };
 }

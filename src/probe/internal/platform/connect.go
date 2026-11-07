@@ -43,28 +43,8 @@ func Dial(ctx context.Context, uri string, opts *truenas.Options) (Conn, error) 
 }
 
 func (s *Supervisor) connect(ctx context.Context, cfg Config) (Conn, Mechanism, map[string]Capability, error) {
-	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
-	conn, err := s.dial(dialCtx, cfg.URI(), &truenas.Options{
-		InsecureSkipVerify: cfg.TLSSkipVerify,
-		// Never true: this is what makes middlewared refuse a private method
-		// on the session before it runs.
-		PrivateMethods: false,
-		Logger:         s.log,
-	})
-	cancel()
+	conn, mech, err := s.authenticate(ctx, cfg)
 	if err != nil {
-		return nil, "", nil, fmt.Errorf("%w: dial %s: %w", ErrUnreachable, cfg.URI(), err)
-	}
-
-	negCtx, cancel := context.WithTimeout(ctx, detectTimeout)
-	mech, err := s.negotiate(negCtx, conn, cfg)
-	cancel()
-	if err != nil {
-		conn.Close()
-		return nil, "", nil, err
-	}
-	if err := s.login(ctx, conn, cfg, mech); err != nil {
-		conn.Close()
 		return nil, "", nil, err
 	}
 
@@ -80,6 +60,44 @@ func (s *Supervisor) connect(ctx context.Context, cfg Config) (Conn, Mechanism, 
 		s.log.Debug("platform: capability detection unavailable", "err", err)
 	}
 	return conn, mech, caps, nil
+}
+
+// OpenSession dials and logs cfg in on a connection of its own, which the caller
+// closes. Only #430's lent write key uses it: nothing here keeps cfg or the conn.
+func (s *Supervisor) OpenSession(ctx context.Context, cfg Config) (Conn, error) {
+	if err := cfg.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: %s", ErrNotConfigured, scrub(err.Error(), cfg.Key))
+	}
+	conn, _, err := s.authenticate(ctx, cfg)
+	return conn, err
+}
+
+func (s *Supervisor) authenticate(ctx context.Context, cfg Config) (Conn, Mechanism, error) {
+	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
+	conn, err := s.dial(dialCtx, cfg.URI(), &truenas.Options{
+		InsecureSkipVerify: cfg.TLSSkipVerify,
+		// Never true: this is what makes middlewared refuse a private method
+		// on the session before it runs.
+		PrivateMethods: false,
+		Logger:         s.log,
+	})
+	cancel()
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: dial %s: %w", ErrUnreachable, cfg.URI(), err)
+	}
+
+	negCtx, cancel := context.WithTimeout(ctx, detectTimeout)
+	mech, err := s.negotiate(negCtx, conn, cfg)
+	cancel()
+	if err != nil {
+		conn.Close()
+		return nil, "", err
+	}
+	if err := s.login(ctx, conn, cfg, mech); err != nil {
+		conn.Close()
+		return nil, "", err
+	}
+	return conn, mech, nil
 }
 
 // sessionFacts is what the connection can tell us about the credential itself,

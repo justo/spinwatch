@@ -7,7 +7,7 @@
 // All endpoints are best-effort: callers should tolerate transient failures
 // and not crash the loop on a single error.
 
-import type { PoolAccess, Transport } from '@spinwatch/shared';
+import type { ManagedPlan, PoolAccess, RemedyActionResult, Transport } from '@spinwatch/shared';
 
 export type Drive = {
 	device: string;
@@ -163,8 +163,24 @@ export type ProbePlatformCredential = {
 	auth_mechanism: string;
 };
 
+// The write key lent for one remedy action (#430), in the probe's wire shape.
+export type ProbeRemedyCredential = ProbePlatformCredential;
+
+export type ProbeRemedyRequest = {
+	action: 'apply' | 'undo';
+	plan: ManagedPlan;
+	plan_fingerprint: string;
+	credential: ProbeRemedyCredential;
+	recorded: { init_ids: number[]; cron_ids: number[] };
+};
+
+// Login, the creates, and up to a minute waiting on the first cron run.
+const REMEDY_ACTION_TIMEOUT_MS = 150_000;
+
 // What POST /platform/credential/validate says about a candidate key (#243).
 export type ProbePlatformVerdict = {
+	host_id?: string;
+	version?: string;
 	ok: boolean;
 	code: 'ok' | 'invalid' | 'unreachable' | 'auth_failed' | 'missing_role';
 	message: string;
@@ -589,6 +605,35 @@ export class ProbeClient {
 		await this.put('/platform/credential', cred, signal);
 	}
 
+	// The managed path (#430): the write key rides this one request and nowhere
+	// else. The probe answers 200 for every outcome it reached, 409 when busy.
+	async remedyAction(body: ProbeRemedyRequest, signal?: AbortSignal): Promise<RemedyActionResult> {
+		try {
+			const resp = await this.request('/remedies/action', {
+				method: 'POST',
+				signal,
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(body),
+				timeoutMs: REMEDY_ACTION_TIMEOUT_MS,
+			});
+			return (await resp.json()) as RemedyActionResult;
+		} catch (e) {
+			if (e instanceof ProbeHttpError && e.status === 409) return JSON.parse(e.body) as RemedyActionResult;
+			throw e;
+		}
+	}
+
+	async validateRemedyCredential(cred: ProbeRemedyCredential, signal?: AbortSignal): Promise<RemedyActionResult> {
+		const resp = await this.request('/remedies/credential/validate', {
+			method: 'POST',
+			signal,
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(cred),
+			timeoutMs: REMEDY_ACTION_TIMEOUT_MS,
+		});
+		return (await resp.json()) as RemedyActionResult;
+	}
+
 	// Answers for a candidate key without installing it (#243).
 	async validatePlatformCredential(cred: ProbePlatformCredential, signal?: AbortSignal): Promise<ProbePlatformVerdict> {
 		const resp = await this.request('/platform/credential/validate', {
@@ -648,13 +693,14 @@ export class ProbeClient {
 			signal?: AbortSignal;
 			headers?: Record<string, string>;
 			body?: string;
+			timeoutMs?: number;
 		},
 	): Promise<Response> {
 		const q = opts.query?.toString() ? `?${opts.query.toString()}` : '';
 		const url = this.socket ? `http://unix${path}${q}` : `${this.tcpUrl}${path}${q}`;
 
 		const ac = new AbortController();
-		const timer = setTimeout(() => ac.abort(), this.timeoutMs);
+		const timer = setTimeout(() => ac.abort(), opts.timeoutMs ?? this.timeoutMs);
 		opts.signal?.addEventListener('abort', () => ac.abort(), { once: true });
 
 		try {

@@ -1,3 +1,4 @@
+import { managedSpindown } from './managed';
 import type { Evidence, Remedy } from '../types';
 import { planSpindown } from './plan';
 import { spindownStatus } from './status';
@@ -45,4 +46,5 @@ export const spindown: Remedy = {
 	notOffered: 'No drive shows its idle timer being reset, so there is nothing for this to fix.',
 	plan: planSpindown,
 	status: spindownStatus,
+	managedPlan: managedSpindown,
 };

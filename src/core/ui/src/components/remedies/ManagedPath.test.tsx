@@ -1,0 +1,176 @@
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ManagedPreview, RemedyActionResult, RemedyView } from '@spinwatch/shared';
+import { ManagedPath } from './ManagedPath';
+import { ROOT_WARNING } from './WriteKeyControls';
+import { remedyFixture } from '../../test/remedyFixture';
+import { api } from '../../api';
+
+const KEYED: RemedyView['managed'] = {
+	available: true,
+	reason: '',
+	key: { configured: true, username: 'swremedy', updated_at: 1 },
+	recorded: null,
+	can_undo: false,
+};
+
+const PREVIEW: ManagedPreview = {
+	fingerprint: 'sha256:abc',
+	plan: {
+		remedy: 'truenas-spindown',
+		init_scripts: [
+			{
+				command: 'modprobe -r drivetemp',
+				when: 'POSTINIT',
+				timeout: 60,
+				comment: 'SpinWatch:truenas-spindown managed: boot',
+			},
+		],
+		cron_jobs: [
+			{
+				command: '{ modprobe -r drivetemp; midclt call alert.block_source SMART 4000; }',
+				description: 'SpinWatch:truenas-spindown managed: hourly',
+				user: 'root',
+				schedule: { minute: '0', hour: '*', dom: '*', month: '*', dow: '1-6' },
+			},
+		],
+		run_after_apply: [0],
+	},
+};
+
+const result = (o: Partial<RemedyActionResult> = {}): RemedyActionResult => ({
+	ok: true,
+	code: 'ok',
+	message: 'applied',
+	init_ids: [1],
+	cron_ids: [3],
+	created: [],
+	kept: [],
+	deleted: [],
+	refused: [],
+	runs: [],
+	...o,
+});
+
+function show(managed: Partial<RemedyView['managed']> = {}) {
+	const onChanged = vi.fn();
+	const view = render(
+		<ManagedPath remedy={remedyFixture({ managed: { ...KEYED, ...managed } })} onChanged={onChanged} />,
+	);
+	return { ...view, onChanged };
+}
+
+beforeEach(() => vi.restoreAllMocks());
+
+describe('the write key', () => {
+	test('warns about root before a key is saved, and while one is stored', () => {
+		const { container, unmount } = show({ key: { configured: false }, available: false });
+		expect(container.querySelector('[data-warning="root"]')).toHaveTextContent(ROOT_WARNING);
+		expect(screen.getByLabelText(/API key/)).toHaveAttribute('type', 'password');
+		unmount();
+		const stored = show();
+		expect(stored.container.querySelector('[data-warning="root"]')).toHaveTextContent('as root on your NAS');
+		expect(screen.getByText(/swremedy/)).toBeInTheDocument();
+	});
+
+	test('saving says what the probe said when the key is refused', async () => {
+		vi.spyOn(api, 'saveRemedyWriteKey').mockRejectedValue(new Error('the key’s user lacks SYSTEM_CRON_WRITE'));
+		const { onChanged } = show({ key: { configured: false }, available: false });
+		await userEvent.type(screen.getByLabelText(/TrueNAS user/), 'swremedy');
+		await userEvent.type(screen.getByLabelText(/API key/), '7-secret');
+		await userEvent.click(screen.getByRole('button', { name: 'Check and save' }));
+		expect(await screen.findByRole('alert')).toHaveTextContent('lacks SYSTEM_CRON_WRITE');
+		expect(onChanged).not.toHaveBeenCalled();
+	});
+
+	test('delete asks once, then removes it', async () => {
+		const del = vi.spyOn(api, 'deleteRemedyWriteKey').mockResolvedValue({ configured: false });
+		const { onChanged } = show();
+		await userEvent.click(screen.getByRole('button', { name: 'Delete key' }));
+		expect(del).not.toHaveBeenCalled();
+		await userEvent.click(screen.getByRole('button', { name: 'Delete it now' }));
+		expect(del).toHaveBeenCalledOnce();
+		await waitFor(() => expect(onChanged).toHaveBeenCalled());
+	});
+});
+
+describe('apply', () => {
+	test('shows every entry exactly before anything can be applied', async () => {
+		vi.spyOn(api, 'getRemedyPreview').mockResolvedValue(PREVIEW);
+		const { container } = show();
+		await userEvent.click(screen.getByRole('button', { name: 'Preview the change' }));
+		const table = (await screen.findByRole('table')) as HTMLElement;
+		expect(within(table).getByText('modprobe -r drivetemp')).toBeInTheDocument();
+		expect(within(table).getByText('0 * * * 1-6')).toBeInTheDocument();
+		expect(within(table).getByText(PREVIEW.plan.cron_jobs[0]!.command)).toBeInTheDocument();
+		expect(container.querySelectorAll('tbody tr')).toHaveLength(2);
+	});
+
+	test('needs the word typed exactly, then sends the previewed fingerprint', async () => {
+		vi.spyOn(api, 'getRemedyPreview').mockResolvedValue(PREVIEW);
+		const apply = vi.spyOn(api, 'applyRemedy').mockResolvedValue(result());
+		const { onChanged } = show();
+		await userEvent.click(screen.getByRole('button', { name: 'Preview the change' }));
+		const button = await screen.findByRole('button', { name: 'Apply' });
+		expect(button).toBeDisabled();
+		await userEvent.type(screen.getByLabelText('Type apply to confirm'), 'Apply');
+		expect(button).toBeDisabled();
+		await userEvent.clear(screen.getByLabelText('Type apply to confirm'));
+		await userEvent.type(screen.getByLabelText('Type apply to confirm'), 'apply');
+		await userEvent.click(button);
+		expect(apply).toHaveBeenCalledWith('truenas-spindown', 'sha256:abc');
+		expect(await screen.findByRole('status')).toHaveTextContent('applied');
+		expect(onChanged).toHaveBeenCalled();
+	});
+
+	test('a refused apply says why and names the entries in the way', async () => {
+		vi.spyOn(api, 'getRemedyPreview').mockResolvedValue(PREVIEW);
+		vi.spyOn(api, 'applyRemedy').mockResolvedValue(
+			result({
+				ok: false,
+				code: 'drift',
+				message: 'SpinWatch-tagged entries already exist and differ from the plan; nothing was changed',
+				refused: [{ kind: 'cron_job', id: 7, reason: 'tagged but differs from the plan' }],
+			}),
+		);
+		show();
+		await userEvent.click(screen.getByRole('button', { name: 'Preview the change' }));
+		await userEvent.type(await screen.findByLabelText('Type apply to confirm'), 'apply');
+		await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+		const status = await screen.findByRole('status');
+		expect(status).toHaveAttribute('data-outcome', 'drift');
+		expect(status).toHaveTextContent('Cron job 7: tagged but differs from the plan');
+	});
+
+	test('unavailable says why, and offers no preview', () => {
+		show({ available: false, reason: 'Needs the NAS’s TrueNAS release, which SpinWatch could not read.' });
+		expect(screen.getByRole('button', { name: 'Preview the change' })).toBeDisabled();
+		expect(screen.getByText(/could not read/)).toBeInTheDocument();
+	});
+});
+
+describe('undo', () => {
+	const recorded = { init_ids: [1], cron_ids: [3, 4], applied_at: 1 };
+
+	test('offered for recorded entries, behind a typed confirm', async () => {
+		const undo = vi
+			.spyOn(api, 'undoRemedy')
+			.mockResolvedValue(result({ message: 'undone', init_ids: [], cron_ids: [] }));
+		show({ recorded, can_undo: true });
+		expect(screen.getByText(/created 3 TrueNAS entries/)).toBeInTheDocument();
+		await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+		const confirm = screen.getAllByRole('button', { name: 'Undo' }).at(-1)!;
+		expect(confirm).toBeDisabled();
+		await userEvent.type(screen.getByLabelText('Type undo to confirm'), 'undo');
+		await userEvent.click(confirm);
+		expect(undo).toHaveBeenCalledWith('truenas-spindown');
+		expect(await screen.findByRole('status')).toHaveTextContent('undone');
+	});
+
+	test('without a key, says undo needs one', () => {
+		show({ recorded, can_undo: false, key: { configured: false }, available: false });
+		expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+		expect(screen.getByText(/Undo needs a write key/)).toBeInTheDocument();
+	});
+});

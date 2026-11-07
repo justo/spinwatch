@@ -9,6 +9,7 @@ import { PlatformCard } from '../components/PlatformCard';
 import { DatabaseCard } from '../components/DatabaseCard';
 import { PoolsCard } from '../components/PoolsCard';
 import { LogLevelCard } from '../components/LogLevelCard';
+import { StoredWriteKey } from '../components/remedies/StoredWriteKey';
 import { SYSTEM_CHANGES_KEY, systemChangesEnabled } from '@spinwatch/shared';
 import { setSystemChangesEnabled } from '../hooks/useSystemChangesEnabled';
 
@@ -365,6 +366,7 @@ export default function Settings() {
 						/>
 					</div>
 				</div>
+				<StoredWriteKey />
 			</Card>
 
 			<div className="sw-set-actions">
