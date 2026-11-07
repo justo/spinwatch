@@ -60,7 +60,7 @@ async function readTarget(db: Database, probe: RemedyProbe) {
 		throw new Error('The TrueNAS connection changed during validation. Try again.');
 	}
 	upsertConfig(db, { [REMEDY_HOST_ID_KEY]: hostId, [REMEDY_HOST_REVISION_KEY]: String(platform.revision) });
-	return { platform, hostId };
+	return { platform, hostId, version: identity.version?.trim() || null };
 }
 
 function audit(db: Database, action: string, id: RemedyId, res: RemedyActionResult) {
@@ -100,6 +100,10 @@ async function send(
 			'unavailable',
 			'The stored write key belongs to a different NAS. Delete it and enter a key for this NAS.',
 		);
+	}
+	if (action === 'apply') {
+		const blocker = managedBlocker(r, versionGate(r.targets, target.version), target.version, managedFacts(db));
+		if (blocker) return refused('unavailable', blocker);
 	}
 	const currentKey = getRemedyWriteKey(db);
 	if (action === 'apply' && !systemChangesEnabled(getConfig(db))) {

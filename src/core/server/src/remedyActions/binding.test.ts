@@ -17,8 +17,9 @@ function setup() {
 	let validated = 0;
 	const probe = {
 		hostId: 'aaa',
+		version: '25.10.7' as string | undefined,
 		async validatePlatformCredential(): Promise<ProbePlatformVerdict> {
-			return { ok: true, code: 'ok', message: 'connected', host_id: probe.hostId };
+			return { ok: true, code: 'ok', message: 'connected', host_id: probe.hostId, version: probe.version };
 		},
 		async validateRemedyCredential() {
 			validated++;
@@ -48,6 +49,38 @@ function setup() {
 }
 
 describe('managed actions are bound to the NAS identity', () => {
+	test('a previous NAS release cannot authorize writes to an untargeted destination', async () => {
+		const t = setup();
+		await t.save();
+		t.connect('othernas');
+		t.probe.hostId = 'bbb';
+		t.probe.version = '27.0.0';
+		await t.save();
+		expect((await t.apply()).message).toContain('Not offered on TrueNAS 27.0.0');
+		expect(t.sent).toHaveLength(0);
+	});
+
+	test('an upgraded NAS cannot use its cached targeted release', async () => {
+		const t = setup();
+		await t.save();
+		t.probe.version = '27.0.0';
+		expect((await t.apply()).code).toBe('unavailable');
+		expect(t.sent).toHaveLength(0);
+	});
+
+	test('an unreadable live release blocks apply but never strands undo', async () => {
+		const t = setup();
+		await t.save();
+		await t.apply();
+		for (const version of [undefined, '', 'nightly']) {
+			t.probe.version = version;
+			expect((await t.apply()).code).toBe('unavailable');
+		}
+		expect(t.sent).toHaveLength(1);
+		expect((await t.undo()).ok).toBe(true);
+		expect(t.sent.at(-1)?.action).toBe('undo');
+	});
+
 	test('a different NAS receives neither the old write key nor its recorded IDs', async () => {
 		const t = setup();
 		await t.save();

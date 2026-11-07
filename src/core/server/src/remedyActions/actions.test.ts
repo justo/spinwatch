@@ -38,7 +38,7 @@ function fakeProbe() {
 		verdict: result({ message: 'connected' }),
 		hostId: 'aaa',
 		async validatePlatformCredential(_cred: ProbeRemedyCredential) {
-			return { ok: true, code: 'ok' as const, message: 'connected', host_id: probe.hostId };
+			return { ok: true, code: 'ok' as const, message: 'connected', host_id: probe.hostId, version: '25.10.7' };
 		},
 		async remedyAction(body: ProbeRemedyRequest) {
 			sent.push(body);
