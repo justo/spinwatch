@@ -16,34 +16,36 @@ export function setupRoutes(db: Database, cfg: AuthConfig) {
 		}
 
 		const key = clientKey(c);
-		const gate = limiter.check(key);
+		const gate = limiter.reserve(key);
 		if (!gate.allowed) {
 			c.header('Retry-After', String(gate.retryAfterSeconds));
 			return c.json({ error: 'too many attempts, try again later' }, 429);
 		}
 
-		let body: { username?: string; password?: string };
+		let created = false;
 		try {
-			body = await c.req.json();
-		} catch {
-			return c.json({ error: 'invalid request body' }, 400);
-		}
-
-		let account;
-		try {
-			account = await createAdminAccount(db, body.username ?? '', body.password ?? '');
-		} catch (e) {
-			if (e instanceof AdminAccountError) {
-				limiter.recordFailure(key);
-				return c.json({ error: e.message }, 400);
+			let body: { username?: string; password?: string };
+			try {
+				body = await c.req.json();
+			} catch {
+				return c.json({ error: 'invalid request body' }, 400);
 			}
-			throw e;
-		}
 
-		// Signed straight in: retyping what they just chose adds no security.
-		limiter.reset(key);
-		setSessionCookie(c, cfg, await signSession(cfg, account.username));
-		return c.json({ ok: true, user: account.username }, 201);
+			let account;
+			try {
+				account = await createAdminAccount(db, body.username ?? '', body.password ?? '');
+			} catch (e) {
+				if (e instanceof AdminAccountError) return c.json({ error: e.message }, 400);
+				throw e;
+			}
+
+			// Signed straight in: retyping what they just chose adds no security.
+			created = true;
+			setSessionCookie(c, cfg, await signSession(cfg, account.username));
+			return c.json({ ok: true, user: account.username }, 201);
+		} finally {
+			gate.finish(created);
+		}
 	});
 
 	return app;
