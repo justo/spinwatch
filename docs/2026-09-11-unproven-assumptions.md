@@ -121,6 +121,11 @@ Each failure is a feature switching itself off quietly: no expiry warning (#243'
 whole purpose), attachments retired by core as though the operator deleted their
 shares, the system-dataset finding gone, every capability marked unavailable.
 
+Settled on the rigs (2026-11-07, both trains, over the probe's own key):
+`api_key.query`'s `expires_at` is `{"$date": ms}` or null, and `.system`, `ix-apps`
+and `.ix-virt` are hidden from `pool.dataset.attachments`. Left: `ix-applications`,
+which only a pre-25.04 migration has.
+
 ### 6. sysfs, `/proc` and the txgs kstat — #280
 
 `/sys/block/<dev>/device/scsi_generic/` and taking its first entry come from a
