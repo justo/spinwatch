@@ -104,16 +104,12 @@ the contents: the real question is whether `daemonRe` names the daemons that
 actually wake a parked drive here, and only a window with a known wake in it can
 answer that.
 
-Also run `journalctl --since @<wake-300> --until @<wake+300> --output json --no-pager`
-(Unix seconds) and check it returns the same window: the probe now passes its bounds
-that way, and a journalctl that rejects `@` fails every query — which the probe
-serves as an empty window, so nothing in core would show it.
-
 **Partly answered 2026-10-19 on the rig** (#228) — `test/hostsim/testdata/journalctl/`
 pins the record format (field names, microsecond `__REALTIME_TIMESTAMP`, the
 `@cee:` sudo message) and the 25.04+ SMART-test shape. The rig guest's
 `/etc/localtime` is `America/Los_Angeles`, which is why the probe moved to `@<epoch>`
-bounds — still to be run there. What wakes a real array is still owed.
+bounds; those were run on both rigs on 2026-11-07 and returned the same records as
+local-time bounds. What wakes a real array is still owed.
 
 ## 5. sysfs, /proc, kstat — #280
 

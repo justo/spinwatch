@@ -103,13 +103,12 @@ which looks exactly like a quiet window.
 
 `journalctl --since/--until` is passed `@<epoch>` bounds, so the host's zone no
 longer matters; the zoneless local-time layout it replaced was read in the host's
-zone and missed by the UTC offset on any non-UTC NAS. The `@` form is from
-systemd.time(7) and has not run on TrueNAS. If it is rejected every query errors,
-and the probe serves that as an empty window (a Warn in its log), so every
-journal cause disappears without a sign in core.
+zone and missed by the UTC offset on any non-UTC NAS. The `@` form was run on
+both rigs (non-UTC guests) on 2026-11-07 and returned exactly the records the
+local-time bounds did; an unparsable value exits 1.
 
 The field names are settled: `testdata/journalctl/` (2026-10-19, rig, #228)
-pins them. The filter and the `@<epoch>` bounds are not.
+pins them, and the `@<epoch>` bounds are settled with them. The filter is not.
 
 ### 5. TrueNAS middleware response shapes — #279
 

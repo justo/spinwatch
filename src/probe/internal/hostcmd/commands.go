@@ -48,8 +48,8 @@ func zfsGetAtimeCmd(ctx context.Context, pools []string) *exec.Cmd {
 
 // Epoch bounds, because a zoneless local time is read in the host's zone, not
 // the container's, and a non-UTC NAS would query hours off its window.
-// UNVALIDATED(#278): `@<seconds>` per systemd.time(7), never run on TrueNAS. If
-// rejected, handleJournal serves every window empty: journal causes vanish silently.
+// `@<seconds>` returns the same records as local-time bounds on 25.10.7 and
+// 27.0.0-RC.1 (testdata/journalctl/README.md).
 func journalctlCmd(ctx context.Context, since, until time.Time) *exec.Cmd {
 	end := until.Unix()
 	if until.After(time.Unix(end, 0)) {
