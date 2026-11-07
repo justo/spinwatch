@@ -1,11 +1,12 @@
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import { Database } from 'bun:sqlite';
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, registerDisk } from '.';
 import {
 	backupDatabase,
+	exportTo,
 	importDatabase,
 	inspectBackupFile,
 	looksLikeSqlite,
@@ -15,6 +16,8 @@ import {
 } from './maintenance';
 import { getPlatformCredential, savePlatformCredential } from './queries/platformCredential';
 import { insertAdminAccount, getAdminAccount } from './queries/adminAccount';
+import { getRemedyManaged, recordRemedyManaged } from './queries/remedyManaged';
+import { getRemedyWriteKey, saveRemedyWriteKey } from './queries/remedyWriteKey';
 
 let dir: string;
 
@@ -331,6 +334,81 @@ describe('the platform credential is preserved like auth_state (#242)', () => {
 		resetDatabase(db);
 
 		expect(getPlatformCredential(db)).toBeNull();
+	});
+});
+
+describe('the remedy write key and its recorded entries (#430)', () => {
+	const plan = { remedy: 'truenas-spindown' as const, init_scripts: [], cron_jobs: [], run_after_apply: [] };
+
+	test('an import cannot plant a write key, and keeps the live one and its entries', () => {
+		const db = openAt();
+		const payload = join(dir, 'hostile.db');
+		snapshotTo(db, payload);
+		const hostile = new Database(payload);
+		saveRemedyWriteKey(hostile, { hostId: 'aaa', username: 'root', apiKey: '1-plantedkey' }, 1);
+		recordRemedyManaged(
+			hostile,
+			'truenas-spindown',
+			{ hostId: 'aaa', initIds: [99], cronIds: [], plan, fingerprint: 'x' },
+			1,
+		);
+		hostile.close();
+
+		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: '1-livewritekey' }, 2);
+		recordRemedyManaged(
+			db,
+			'truenas-spindown',
+			{ hostId: 'aaa', initIds: [1], cronIds: [3], plan, fingerprint: 'y' },
+			2,
+		);
+		importDatabase(db, payload);
+
+		expect(getRemedyWriteKey(db)).toMatchObject({ apiKey: '1-livewritekey' });
+		expect(getRemedyManaged(db, 'truenas-spindown', 'aaa')).toMatchObject({ initIds: [1], cronIds: [3] });
+	});
+
+	test('a reset clears both', () => {
+		const db = openAt();
+		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: '1-livewritekey' }, 2);
+		recordRemedyManaged(
+			db,
+			'truenas-spindown',
+			{ hostId: 'aaa', initIds: [1], cronIds: [3], plan, fingerprint: 'y' },
+			2,
+		);
+		resetDatabase(db);
+		expect(getRemedyWriteKey(db)).toBeNull();
+		expect(getRemedyManaged(db, 'truenas-spindown', 'aaa')).toBeNull();
+	});
+});
+
+describe('an export leaves out what an import never reads', () => {
+	test('no credential, signing secret or admin hash, not even in free pages, and it still imports', () => {
+		const db = openAt();
+		insertAdminAccount(db, 'admin', 'argon-hash-must-not-leave');
+		savePlatformCredential(db, { host: 'mynas', username: 'spinwatch', apiKey: '1-readkeymustnotleave' });
+		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: '1-writekeymustnotleave' }, 1);
+		db.run("INSERT OR REPLACE INTO auth_state (key, value) VALUES ('session_secret', 'signing-secret-must-not-leave')");
+		registerDisk(db, { device: '/dev/sda', serial: 'SERIAL123', model: 'MODEL-A', pool: 'tank' });
+
+		const path = join(dir, 'export.db');
+		exportTo(db, path);
+		const raw = readFileSync(path).toString('latin1');
+		for (const secret of [
+			'argon-hash-must-not-leave',
+			'1-readkeymustnotleave',
+			'1-writekeymustnotleave',
+			'signing-secret-must-not-leave',
+		]) {
+			expect(raw.includes(secret)).toBe(false);
+		}
+		const copy = new Database(path, { readonly: true });
+		expect((copy.query('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
+		copy.close();
+
+		const fresh = openAt('fresh.db');
+		importDatabase(fresh, path);
+		expect((fresh.query('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
 	});
 });
 

@@ -1,0 +1,32 @@
+{
+  "plan": {
+    "remedy": "truenas-spindown",
+    "init_scripts": [
+      {
+        "command": "modprobe -r drivetemp",
+        "when": "POSTINIT",
+        "timeout": 60,
+        "comment": "SpinWatch:truenas-spindown <test & vector>"
+      }
+    ],
+    "cron_jobs": [
+      {
+        "command": "{ modprobe -r drivetemp; midclt call alert.block_source SMART 4000; }",
+        "description": "SpinWatch:truenas-spindown hourly",
+        "user": "root",
+        "schedule": {
+          "minute": "0",
+          "hour": "*",
+          "dom": "*",
+          "month": "*",
+          "dow": "1-6"
+        }
+      }
+    ],
+    "run_after_apply": [
+      0
+    ]
+  },
+  "canonical": "{\"remedy\":\"truenas-spindown\",\"init_scripts\":[{\"command\":\"modprobe -r drivetemp\",\"when\":\"POSTINIT\",\"timeout\":60,\"comment\":\"SpinWatch:truenas-spindown <test & vector>\"}],\"cron_jobs\":[{\"command\":\"{ modprobe -r drivetemp; midclt call alert.block_source SMART 4000; }\",\"description\":\"SpinWatch:truenas-spindown hourly\",\"user\":\"root\",\"schedule\":{\"minute\":\"0\",\"hour\":\"*\",\"dom\":\"*\",\"month\":\"*\",\"dow\":\"1-6\"}}],\"run_after_apply\":[0]}",
+  "fingerprint": "sha256:795e7b6377b0df24e30082bca8e49c7ae102cf8922e2ca6bf7eb597109d17267"
+}

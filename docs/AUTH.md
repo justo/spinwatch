@@ -103,6 +103,21 @@ before it dies rather than after. SpinWatch reads the expiry from the NAS with
 and simply has no expiry to warn about. A key created without an expiry — the
 default — shows nothing.
 
+## Managed remedy write keys
+
+A managed remedy needs a separate SYSTEM_CRON_WRITE key. Before saving or using
+that key, SpinWatch authenticates with the read credential and asks
+`system.host_id` for the destination's identity. Write keys and recorded entry
+IDs are bound to that identity, so changing an address cannot send a stored
+write key or another NAS's entry IDs to a different system. The identity read
+requires READONLY_ADMIN; an unavailable identity blocks managed changes without
+blocking monitoring.
+
+Records for different NAS identities stay separate. Changing only the address
+of the same NAS retains its records. Keys stored before identity binding must
+be entered again; old records without an identity remain unbound and cannot be
+used for automatic undo.
+
 ## Recovering a lost password
 
 There is no email reset and no second factor, so there is one escape hatch.
@@ -155,7 +170,15 @@ to revoke.
 **Settings → Database** exposes three whole-database operations, backed by
 `POST /api/maintenance/{export,import,reset}`. They require authentication like
 the rest of `/api`, and carry three further controls the rest of the API does
-not — because an export now hands out the TrueNAS key along with everything else.
+not, because an export holds everything else the server knows.
+
+An export **leaves out** every table an import refuses to read: both TrueNAS keys
+(`platform_credential`, and #430's root-equivalent `remedy_write_credential`), the
+session-signing secret (`auth_state`), the admin's password hash (`admin_account`)
+and the managed-remedy record. An import keeps the live copies of all of these
+anyway, so a backup loses nothing by not carrying them, and a leaked backup cannot
+hand out a key or a signing secret. The copy is vacuumed after the rows are deleted,
+so they do not survive in free pages. API-key hashes stay in, since an import restores them.
 
 - **POST only, including export.** The session cookie is `SameSite=Lax`, which
   still rides top-level GET navigations, so a GET export could be triggered by a
@@ -192,9 +215,9 @@ account and the TrueNAS key go with the data and the app returns to first-run
 setup. Use `AUTH_RESET` if you only want to recover a lost password; reset is for
 starting over.
 
-An **exported snapshot contains everything**: API-key hashes, the signing secret,
-the admin password hash, **and the TrueNAS API key**. Treat the file as a
-credential — anyone holding it holds read access to your NAS.
+An **exported snapshot omits** the signing secret, admin password hash, TrueNAS
+read and write keys, and managed remedy records. Internal safety backups remain
+complete and stay on the data volume.
 
 Imports are validated before the live database is touched: SQLite magic bytes,
 `PRAGMA integrity_check`, and a schema check. A backup from an **older**

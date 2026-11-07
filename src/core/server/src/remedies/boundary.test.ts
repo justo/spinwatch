@@ -15,6 +15,7 @@ const IMPORTERS = new Set([
 	'routes/api/remedies.ts',
 	'poller/loop/remedy-status.ts',
 	'poller/alerts/rules/remedyLapsed.ts',
+	'remedyActions/actions.ts',
 ]);
 
 function files(dir: string): string[] {

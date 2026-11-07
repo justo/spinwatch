@@ -81,6 +81,68 @@ export type RemedyDiyPlan = { intro: string; variants: RemedyVariant[] };
 
 export type RemedyLink = { label: string; url: string };
 
+// The managed path (#430). Field order is the fingerprint's canonical form,
+// shared with the probe (src/probe/internal/remedies/testdata/fingerprint.json).
+export type ManagedInitScript = {
+	command: string;
+	when: 'PREINIT' | 'POSTINIT' | 'SHUTDOWN';
+	timeout: number;
+	comment: string;
+};
+export type ManagedCronJob = {
+	command: string;
+	description: string;
+	user: 'root';
+	schedule: { minute: string; hour: string; dom: string; month: string; dow: string };
+};
+export type ManagedPlan = {
+	remedy: RemedyId;
+	init_scripts: ManagedInitScript[];
+	cron_jobs: ManagedCronJob[];
+	run_after_apply: number[];
+};
+export type ManagedPreview = { plan: ManagedPlan; fingerprint: string };
+
+export type RemedyActionCode =
+	| 'ok'
+	| 'invalid'
+	| 'fingerprint_mismatch'
+	| 'busy'
+	| 'unreachable'
+	| 'auth_failed'
+	| 'missing_role'
+	| 'drift'
+	| 'partial'
+	| 'run_failed'
+	| 'undo_incomplete'
+	| 'failed'
+	| 'unavailable';
+export type RemedyEntryRef = { kind: 'init_script' | 'cron_job'; id: number; reason?: string };
+export type RemedyActionResult = {
+	ok: boolean;
+	code: RemedyActionCode;
+	message: string;
+	init_ids: number[];
+	cron_ids: number[];
+	created: RemedyEntryRef[];
+	kept: RemedyEntryRef[];
+	deleted: RemedyEntryRef[];
+	refused: RemedyEntryRef[];
+	runs: { cron_id: number; job_id: number; state: string; error?: string }[];
+};
+
+// The SYSTEM_CRON_WRITE key: never the key itself, on any route.
+export type RemedyWriteKeyInfo = { configured: false } | { configured: true; username: string; updated_at: number };
+
+export type RemedyManagedView = {
+	available: boolean;
+	reason: string;
+	key: RemedyWriteKeyInfo;
+	// The entries SpinWatch created and may undo; null when it created none.
+	recorded: { init_ids: number[]; cron_ids: number[]; applied_at: number } | null;
+	can_undo: boolean;
+};
+
 export type RemedyView = {
 	id: RemedyId;
 	title: string;
@@ -96,7 +158,7 @@ export type RemedyView = {
 	status: RemedyStatusView;
 	// Rendered for an offered remedy, or one in ACTIVE_STATES so its undo stays reachable.
 	diy: RemedyDiyPlan | null;
-	managed: { available: boolean; reason: string };
+	managed: RemedyManagedView;
 };
 
 export type SystemChanges = { enabled: boolean; remedies: RemedyView[] };

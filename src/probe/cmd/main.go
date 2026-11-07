@@ -22,6 +22,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/placement"
 	"github.com/justo/spinwatch/src/probe/internal/platform"
 	"github.com/justo/spinwatch/src/probe/internal/preflight"
+	"github.com/justo/spinwatch/src/probe/internal/remedies"
 	"github.com/justo/spinwatch/src/probe/internal/schedules"
 	"github.com/justo/spinwatch/src/probe/internal/server"
 	"github.com/justo/spinwatch/src/probe/internal/smb"
@@ -221,6 +222,7 @@ func main() {
 	srv.SetZFSAtime(atime.Datasets)
 	srv.SetPlatform(middleware.Status, middleware.SetCredential, middleware.Validate)
 	srv.SetTagged(middleware.TaggedEntries)
+	srv.SetRemedies(remedies.NewRunner(middleware.OpenSession, log))
 	srv.SetDrivetemp(kmod.Drivetemp)
 
 	// Never block on discovery before listening: a key installed from core's UI

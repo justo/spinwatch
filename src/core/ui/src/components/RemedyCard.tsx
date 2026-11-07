@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { ManagedPath } from './remedies/ManagedPath';
 import { ACTIVE_STATES, type RemedyArtefact, type RemedyState, type RemedyView } from '@spinwatch/shared';
 import { Badge } from './ui/Badge';
 import { CopyButton } from './CopyButton';
@@ -99,7 +100,7 @@ function badgeFor(s: RemedyView['status']): (typeof STATE)[RemedyState] {
 	return STATE[s.state] ?? STATE.unknown;
 }
 
-export function RemedyCard({ remedy }: { remedy: RemedyView }) {
+export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyView; onChanged?: () => void }) {
 	const state = badgeFor(remedy.status);
 	return (
 		<article className={`sw-card sw-remedy${remedy.offered ? ' is-offered' : ''}`} data-remedy={remedy.id}>
@@ -182,16 +183,8 @@ export function RemedyCard({ remedy }: { remedy: RemedyView }) {
 
 				{remedy.diy && <DoItYourself remedy={remedy} />}
 
-				{remedy.offered && (
-					<div className="sw-remedy__path" data-path="managed">
-						<h3 className="sw-remedy__path-title">Let SpinWatch manage it</h3>
-						<button type="button" className="sw-btn sw-btn--secondary" disabled={!remedy.managed.available}>
-							Preview the change
-						</button>
-						{!remedy.managed.available && (
-							<p className="sw-remedy__text sw-remedy__text--dim">{remedy.managed.reason}</p>
-						)}
-					</div>
+				{(remedy.offered || ACTIVE_STATES.has(remedy.status.state) || remedy.managed.recorded) && (
+					<ManagedPath remedy={remedy} onChanged={onChanged} />
 				)}
 
 				{remedy.links.length > 0 && (

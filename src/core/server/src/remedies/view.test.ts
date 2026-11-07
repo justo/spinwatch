@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { REMEDIES } from './registry';
 import type { TimerResetEvidence } from './types';
-import { buildSystemChanges, MANAGED_PATH_BUILT, NOT_CHECKED, type ViewInputs } from './view';
+import { buildSystemChanges, type ManagedFacts, NOT_CHECKED, type ViewInputs } from './view';
 
 const flagged: TimerResetEvidence = {
 	kind: 'timer_reset',
@@ -124,7 +124,10 @@ describe('version gating', () => {
 		expect(r.version.gate).toBe('untargeted');
 		expect(r.version.note).toContain('this NAS runs 26.0.0');
 		expect(r.diy).not.toBeNull();
-		expect(r.managed).toEqual({ available: false, reason: expect.stringContaining('Not offered on TrueNAS 26.0.0') });
+		expect(r.managed).toMatchObject({
+			available: false,
+			reason: expect.stringContaining('Not offered on TrueNAS 26.0.0'),
+		});
 	});
 
 	test('an unreadable release is unknown, not assumed', () => {
@@ -133,11 +136,32 @@ describe('version gating', () => {
 		expect(r.version.note).toContain('could not read');
 	});
 
-	test('the managed path is disabled everywhere until #430', () => {
-		expect(MANAGED_PATH_BUILT).toBe(false);
-		for (const version of ['25.10.7', '26.0.0', null]) {
-			expect(spindown({ version }).managed.available).toBe(false);
-		}
-		expect(spindown().managed.reason).toContain('#430');
+	test('the managed path needs a targeted release, a TrueNAS connection and a write key', () => {
+		const ready: ManagedFacts = {
+			key: { configured: true, username: 'swremedy', updated_at: 1 },
+			platformConfigured: true,
+			recorded: new Map(),
+		};
+		expect(spindown({ managed: ready }).managed).toMatchObject({ available: true, reason: '', can_undo: false });
+		expect(spindown({ managed: ready, version: null }).managed.reason).toContain('could not read');
+		expect(spindown({ managed: { ...ready, platformConfigured: false } }).managed.reason).toContain(
+			'connected to TrueNAS',
+		);
+		expect(spindown({ managed: { ...ready, key: { configured: false } } }).managed.reason).toContain(
+			'SYSTEM_CRON_WRITE',
+		);
+		expect(spindown().managed.available).toBe(false);
+	});
+
+	test('undo stays possible on another release, but never without a key', () => {
+		const recorded = new Map([['truenas-spindown' as const, { init_ids: [1], cron_ids: [3, 4], applied_at: 5 }]]);
+		const facts: ManagedFacts = {
+			key: { configured: true, username: 'swremedy', updated_at: 1 },
+			platformConfigured: true,
+			recorded,
+		};
+		const moved = spindown({ managed: facts, version: '26.0.0' }).managed;
+		expect([moved.available, moved.can_undo]).toEqual([false, true]);
+		expect(spindown({ managed: { ...facts, key: { configured: false } } }).managed.can_undo).toBe(false);
 	});
 });

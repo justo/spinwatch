@@ -331,6 +331,58 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 18,
+		name: 'managed remedies (#430)',
+		up(db) {
+			// The SYSTEM_CRON_WRITE key and the entries it created. Both survive an import
+			// and clear on reset, like platform_credential (db/maintenance.ts).
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS remedy_write_credential (
+          id         INTEGER PRIMARY KEY CHECK (id = 1),
+          username   TEXT    NOT NULL,
+          api_key    TEXT    NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS remedy_managed (
+          remedy_id   TEXT    PRIMARY KEY,
+          init_ids    TEXT    NOT NULL,
+          cron_ids    TEXT    NOT NULL,
+          plan        TEXT    NOT NULL,
+          fingerprint TEXT    NOT NULL,
+          applied_at  INTEGER NOT NULL
+        );
+      `);
+		},
+	},
+	{
+		id: 19,
+		name: 'bind managed remedies to their NAS',
+		up(db) {
+			const columns = (table: string) =>
+				(db.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(c => c.name);
+			if (!columns('remedy_write_credential').includes('host_id')) {
+				db.exec('ALTER TABLE remedy_write_credential ADD COLUMN host_id TEXT');
+			}
+			if (columns('remedy_managed').includes('host_id')) return;
+			db.exec(`
+        ALTER TABLE remedy_managed RENAME TO remedy_managed_unbound;
+        CREATE TABLE remedy_managed (
+          remedy_id TEXT NOT NULL,
+          host_id TEXT NOT NULL,
+          init_ids TEXT NOT NULL,
+          cron_ids TEXT NOT NULL,
+          plan TEXT NOT NULL,
+          fingerprint TEXT NOT NULL,
+          applied_at INTEGER NOT NULL,
+          PRIMARY KEY (remedy_id, host_id)
+        );
+        INSERT INTO remedy_managed SELECT remedy_id, '', init_ids, cron_ids, plan, fingerprint, applied_at
+          FROM remedy_managed_unbound;
+        DROP TABLE remedy_managed_unbound;
+      `);
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

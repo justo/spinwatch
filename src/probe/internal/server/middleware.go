@@ -37,6 +37,12 @@ func (s *Server) guardCredentialRoute(next http.Handler) http.Handler {
 				"the platform credential can only be set over the Unix socket, or with API_KEY configured")
 			return
 		}
+		// A remedy request carries a root-equivalent key and makes the probe dial the host it names.
+		if s.apiKey == "" && strings.HasPrefix(r.URL.Path, "/remedies/") {
+			writeError(w, http.StatusForbidden,
+				"remedy actions are served only over the Unix socket, or with API_KEY configured")
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
 }

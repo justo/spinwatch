@@ -2,6 +2,8 @@ import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
 import type { ProbeClient, ProbePlatformCredential, ProbePlatformVerdict } from '../../poller/probe-client';
 import { getPlatformStatus } from '../../db/queries/platform';
+import { upsertConfig } from '../../db/queries/config';
+import { REMEDY_HOST_ID_KEY, REMEDY_HOST_REVISION_KEY } from '../../db/queries/remedyTarget';
 import { errString, log } from '../../log';
 import {
 	savePlatformCredential,
@@ -57,6 +59,11 @@ export function platformRoutes(db: Database, probe?: ProbeClient | null) {
 		} catch (e) {
 			if (e instanceof PlatformCredentialError) return c.json({ error: e.message }, 400);
 			throw e;
+		}
+
+		const hostId = verdict?.host_id?.trim().toLowerCase();
+		if (hostId && /^[0-9a-f]+$/.test(hostId)) {
+			upsertConfig(db, { [REMEDY_HOST_ID_KEY]: hostId, [REMEDY_HOST_REVISION_KEY]: String(credential.revision) });
 		}
 
 		// Saved either way: the poll loop replays the credential every tick, so a
