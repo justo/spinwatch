@@ -7,41 +7,47 @@ SpinWatch correlates wakes with file access, processes, apps and system activity
 Monitoring is read-only; optional controls and remedies can change the NAS when
 you request them.
 
-## What it does
+## What it watches
 
-- **Live power state** for each drive, including EPC idle and standby states where
-  available, with model-specific drive profiles. Drives and pool membership are
-  discovered from TrueNAS; choose which pools to monitor in Settings.
-- **Wake attribution** linking transitions to processes, files, containers, apps,
-  scheduled tasks, ZFS maintenance, snapshots, transaction group commits and host
-  daemons, with connected-client snapshots for SMB wakes. Some wakes remain
-  unexplained. Container names come from TrueNAS Apps; other containers are
-  attributed to their processes.
-- **Continuous activity tracking** showing what keeps drives awake, with platter
-  I/O recorded alongside power state.
-- **Sleep inspection and alerts** for drives that never sleep, changes in sleep
-  behavior, busy pools, standby settings, apps or system datasets on monitored
-  pools, and possible idle-timer resets. Also reports pool and probe health.
-- **Cause explanations** describing recognized programs, why they access disks,
-  and possible remedies, with source references.
-- **Interactive timelines** for pools and drives, plus event history, process
-  details, logs and an authenticated REST API with live updates.
-- **Change markers** comparing sleep share, wake frequency and causes before and
-  after a change. HDD Standby changes are recorded automatically; add your own
-  markers for other changes.
-- **Database backup and restore** from Settings, with configurable history
-  retention. Exports require the admin password and exclude TrueNAS credentials
-  and login secrets.
+SpinWatch discovers drives and pool membership from TrueNAS and follows disk
+replacements. Choose which pools to monitor in Settings.
 
-Planned work is tracked in [GitHub issues](https://github.com/justo/spinwatch/issues).
+- **Drive power state:** active, idle and standby, including EPC states such as
+  `IDLE_A/B/C` and `STANDBY_Y` where available. Model-specific drive profiles help
+  explain what those states mean.
+- **File and app activity:** which process accessed which file, and the TrueNAS
+  app or container it belongs to. Containers outside TrueNAS Apps are attributed
+  to their processes.
+- **ZFS and system activity:** scrubs, resilvers, trim, snapshot creation and
+  deletion, transaction group flushes, host daemons and SMART tests. Scheduled
+  work is matched to the configured TrueNAS task where possible.
+- **SMB connections and disk I/O:** the clients connected when an SMB wake was
+  detected, and whether the drive actually read or wrote data. A connected client
+  is context, not proof it caused the wake.
+
+## What it reports
+
+Pool and drive timelines put power state, wakes, process activity and scheduled
+work on the same axis. Wake attribution ranks nearby activity on the affected
+pool; some wakes remain unexplained. Continuous activity tracking also shows
+what keeps a pool busy between wakes.
+
+**Sleep inspection** brings together observed sleep, standby settings, apps and
+system datasets on the pool, and differences between pool members. It can flag a
+drive that stays awake past its standby timer despite no platter I/O — a sign
+that something may be resetting its timer.
+
+Recognized causes come with explanations of what the program does, why it touches
+disks and possible remedies, with source references. **Change markers** compare
+sleep share, wake frequency and causes before and after a change. HDD Standby
+changes are recorded automatically; add your own markers for other changes.
 
 ## System patches
 
 The **Patches** page addresses observed sleep problems with manual instructions
-or a managed apply path. Managed changes use
-a separate TrueNAS API key with `SYSTEM_CRON_WRITE` and show the commands before typed
-confirmation. SpinWatch can remove the jobs it created and reports when a fix
-changes or lapses.
+or a managed apply path. Managed changes use a separate TrueNAS API key with
+`SYSTEM_CRON_WRITE` and show the commands before typed confirmation. SpinWatch can
+remove the jobs it created and reports when a fix changes or lapses.
 
 The current remedy targets **TrueNAS 25.10**: it installs persistent boot and
 hourly jobs to stop temperature polling and reduce SMART health-alert checks to
@@ -51,6 +57,20 @@ Hiding Patches in Settings does not remove installed jobs.
 
 Separate **Sleep** controls can put an ATA drive or a pool's drives into standby
 after confirmation, without changing their standby timers.
+
+## Planned
+
+- **Sleep advice:** prioritize changes by how much sleep each cause costs
+  ([#220](https://github.com/justo/spinwatch/issues/220)).
+- **TrueNAS catalog installation**
+  ([#44](https://github.com/justo/spinwatch/issues/44)).
+- **External notifications** for unexpected wakes and alerts
+  ([#38](https://github.com/justo/spinwatch/issues/38)).
+- **CSV/JSON event export** ([#39](https://github.com/justo/spinwatch/issues/39)) and
+  a **diagnostic report** for troubleshooting
+  ([#154](https://github.com/justo/spinwatch/issues/154)).
+
+The [issue tracker](https://github.com/justo/spinwatch/issues) has the full roadmap.
 
 ## Supported
 
@@ -95,6 +115,21 @@ Optional environment settings, including the port and password reset, are in
 [`.env.example`](.env.example). See [authentication](docs/AUTH.md) for account
 and API access.
 
+## Architecture
+
+Two containers keep privileged host access separate from the web app and history:
+
+```text
+┌───────────────────────────────┐   Unix socket    ┌───────────────────────────────┐
+│ probe · Go · privileged       │                  │ core · Bun · unprivileged     │
+│                               │                  │                               │
+│ Drive state and disk I/O      │◀────────────────▶│ Wake attribution              │
+│ File access and processes     │                  │ Inspection and timelines      │
+│ ZFS and system activity       │                  │ SQLite history                │
+│ TrueNAS API and patch actions │                  │ Web UI and patch controls     │
+└───────────────────────────────┘                  └───────────────────────────────┘
+```
+
 ## Security
 
 - **The probe is privileged; core is not.** The probe needs host process and device
@@ -103,12 +138,13 @@ and API access.
 - **Power polling uses a direct ATA CHECK POWER MODE command.** Identity is cached;
   external commands run through the probe's
   [host-command boundary](src/probe/internal/hostcmd/commands.go).
-- **Core connects to the probe over a Unix socket.** The compose file also exposes
-  a probe debug port on host loopback only.
+- **The probe debug port is limited to host loopback** in the compose file.
 - **Monitoring uses a read-only TrueNAS key** and a middleware-method allowlist.
   Managed remedies use a separate stored write key, which can run commands as
   root. It is lent to the probe for confirmed actions and can be deleted in Settings.
-- **History stays on the NAS.** There is no telemetry.
+- **History stays on the NAS.** There is no telemetry. Settings provides database
+  backup and restore; exports require the admin password and exclude TrueNAS
+  credentials and login secrets.
 
 See the [probe API and host contract](docs/REQUIREMENTS.md) for architecture and
 privilege details.
