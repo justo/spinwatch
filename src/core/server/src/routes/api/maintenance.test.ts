@@ -4,6 +4,7 @@ import { openMemoryDb } from '../../db';
 import { initAuth, authMiddleware, type AuthConfig } from '../../auth';
 import { bootstrapAdminAccount } from '../../auth/bootstrap';
 import { getAdminAccount } from '../../db/queries/adminAccount';
+import { verifyApiKey } from '../../db/queries/apiKeys';
 import { authRoutes } from '../auth';
 import { apiRoutes } from '.';
 import { readCapped } from './maintenance';
@@ -22,6 +23,7 @@ async function makeApp(env: Record<string, string> = CREDS) {
 	const db = openMemoryDb();
 	await bootstrapAdminAccount(db, env as NodeJS.ProcessEnv, { log: () => {}, warn: () => {} });
 	const cfg: AuthConfig = await initAuth(env as NodeJS.ProcessEnv, { loadAccount: () => getAdminAccount(db) });
+	cfg.verifyApiKey = token => verifyApiKey(db, token);
 	const replaced: { count: number } = { count: 0 };
 	const app = new Hono();
 	app.route('/api/auth', authRoutes(cfg));
@@ -59,6 +61,7 @@ async function sessionCookie(app: Hono): Promise<string> {
 
 // Authenticated call carrying the confirmation header maintenance requires.
 function call(app: Hono, cookie: string, op: 'export' | 'import' | 'reset', init: RequestInit = {}) {
+	if (op === 'export' && init.body === undefined) init = { ...init, body: JSON.stringify({ password: 'hunter22' }) };
 	return app.fetch(
 		req(`/api/maintenance/${op}`, {
 			method: 'POST',
@@ -435,5 +438,78 @@ describe('database maintenance — upload ceiling', () => {
 
 	test('treats an absent body as empty rather than an error', async () => {
 		expect(await readCapped(null, 10)).toEqual(new Uint8Array());
+	});
+});
+
+describe('database export — password', () => {
+	test('parallel wrong passwords cannot exceed the five-attempt budget', async () => {
+		const { app } = await makeApp();
+		const cookie = await sessionCookie(app);
+		const responses = await Promise.all(
+			Array.from({ length: 10 }, () => call(app, cookie, 'export', { body: JSON.stringify({ password: 'nope' }) })),
+		);
+		expect(responses.filter(r => r.status === 403)).toHaveLength(5);
+		expect(responses.filter(r => r.status === 429)).toHaveLength(5);
+		for (const res of responses.filter(r => r.status === 429)) expect(res.headers.get('Retry-After')).toBeTruthy();
+		expect((await call(app, cookie, 'export')).status).toBe(429);
+	});
+
+	test('minting another API key cannot escape an account export lockout', async () => {
+		const { app } = await makeApp({ ...CREDS, API_TOKEN: 'demo-api-token' });
+		const cookie = await sessionCookie(app);
+		const mint = async (name: string, token: string) => {
+			const res = await app.fetch(
+				req('/api/keys', {
+					method: 'POST',
+					headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+					body: JSON.stringify({ name }),
+				}),
+			);
+			expect(res.status).toBe(201);
+			return ((await res.json()) as { token: string }).token;
+		};
+		const first = await mint('demo-first', 'demo-api-token');
+		for (let i = 0; i < 5; i++) {
+			const res = await call(app, '', 'export', {
+				headers: { Authorization: `Bearer ${first}` },
+				body: JSON.stringify({ password: 'nope' }),
+			});
+			expect(res.status).toBe(403);
+		}
+		const replacement = await mint('demo-replacement', first);
+		for (const token of [first, replacement, 'demo-api-token']) {
+			const res = await call(app, '', 'export', { headers: { Authorization: `Bearer ${token}` } });
+			expect(res.status).toBe(429);
+			expect(res.headers.get('Retry-After')).toBeTruthy();
+		}
+		expect((await call(app, cookie, 'export')).status).toBe(429);
+		expect(
+			(
+				await app.fetch(
+					req('/api/auth/login', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ username: 'admin', password: 'hunter22' }),
+					}),
+				)
+			).status,
+		).toBe(200);
+	});
+
+	test('refused without the admin password, or with a wrong one', async () => {
+		const { app } = await makeApp();
+		const cookie = await sessionCookie(app);
+		expect((await call(app, cookie, 'export', { body: '{}' })).status).toBe(403);
+		expect((await call(app, cookie, 'export', { body: JSON.stringify({ password: 'nope' }) })).status).toBe(403);
+		expect((await call(app, cookie, 'export')).status).toBe(200);
+	});
+
+	test('locks out after five wrong passwords, even with the right one next', async () => {
+		const { app } = await makeApp();
+		const cookie = await sessionCookie(app);
+		for (let i = 0; i < 5; i++) await call(app, cookie, 'export', { body: JSON.stringify({ password: 'nope' }) });
+		const res = await call(app, cookie, 'export');
+		expect(res.status).toBe(429);
+		expect(res.headers.get('Retry-After')).not.toBeNull();
 	});
 });

@@ -183,6 +183,37 @@ describe('auth enabled', () => {
 		expect(limited.headers.get('retry-after')).toBeTruthy();
 	});
 
+	test('parallel bad logins cannot exceed the five-attempt budget', async () => {
+		const app = await makeApp(CREDS);
+		const responses = await Promise.all(
+			Array.from({ length: 10 }, () => app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'nope' }))),
+		);
+		expect(responses.filter(r => r.status === 401)).toHaveLength(5);
+		expect(responses.filter(r => r.status === 429)).toHaveLength(5);
+		for (const res of responses.filter(r => r.status === 429)) expect(res.headers.get('Retry-After')).toBeTruthy();
+		expect((await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'hunter22' }))).status).toBe(
+			429,
+		);
+	});
+
+	test('a locked-out client cannot spoof its address or lock out another client', async () => {
+		const app = await makeApp(CREDS);
+		const client = (address: string) => ({ server: { requestIP: () => ({ address, family: 'IPv4', port: 12345 }) } });
+		for (let i = 0; i < 5; i++) {
+			await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'nope' }), client('192.0.2.1'));
+		}
+		const spoofed = await app.fetch(
+			jsonPost('/api/auth/login', { username: 'admin', password: 'hunter22' }, { 'X-Forwarded-For': '192.0.2.2' }),
+			client('192.0.2.1'),
+		);
+		expect(spoofed.status).toBe(429);
+		const other = await app.fetch(
+			jsonPost('/api/auth/login', { username: 'admin', password: 'hunter22' }),
+			client('192.0.2.2'),
+		);
+		expect(other.status).toBe(200);
+	});
+
 	test('a lockout warns once per window and never logs the username field', async () => {
 		const app = await makeApp(CREDS);
 		const lines: Array<Record<string, unknown>> = [];

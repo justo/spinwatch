@@ -76,7 +76,7 @@ orchestrator can check liveness without credentials, and the bundle because the
 SPA has to load in order to render its own login and setup pages. Everything
 under `/api/*` except `/api/auth/*` and `/api/setup/*` requires authentication.
 
-Repeated failed logins are rate-limited per origin; the same limiter covers the
+Repeated failed logins are rate-limited per client socket address; the same limiter covers the
 setup endpoints.
 
 ## The TrueNAS API key
@@ -188,6 +188,13 @@ so they do not survive in free pages. API-key hashes stay in, since an import re
   custom header cannot be attached cross-origin without a CORS preflight this
   server never answers, which is what closes the CSRF path that ambient cookie
   auth would otherwise leave open on a state-changing POST.
+- **The admin password, again, for an export.** The body is `{"password": "…"}`;
+  a wrong or missing one is **403**, and five in a window lock exports out
+  with **429** and `Retry-After`. All sessions and API tokens share the admin
+  account's export limit, so minting another key does not reset it. Pending
+  password checks count toward the limit too, on both export and login. Login
+  keeps its separate limit per client address. A session cookie or an API token
+  alone can no longer walk off with the whole history of the NAS.
 - **One at a time.** Concurrent calls get **409** — two interleaved imports would
   merge two payloads into one database.
 - **A safety copy first.** Import and reset snapshot the current database to

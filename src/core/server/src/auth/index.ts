@@ -233,14 +233,11 @@ export async function authenticate(c: Context, cfg: AuthConfig): Promise<string 
 	return sub && sub === account.username ? sub : null;
 }
 
-// Fixed-window brute-force limiter for the login endpoint, keyed by client.
-// Failed attempts count toward the limit; a successful login resets the bucket.
-// In-memory only — fine for a single-instance homelab service.
+// Pending checks consume slots too, so concurrent requests cannot outrun the limit.
 export type LoginRateLimiter = {
-	check(key: string): { allowed: boolean; retryAfterSeconds: number };
-	/** True on the failure that locks the key out, once per window. */
-	recordFailure(key: string): boolean;
-	reset(key: string): void;
+	reserve(
+		key: string,
+	): { allowed: false; retryAfterSeconds: number } | { allowed: true; finish(success: boolean): boolean };
 };
 
 export function createLoginRateLimiter({
@@ -250,31 +247,39 @@ export function createLoginRateLimiter({
 	maxAttempts?: number;
 	windowMs?: number;
 } = {}): LoginRateLimiter {
-	const buckets = new Map<string, { count: number; resetAt: number }>();
+	const buckets = new Map<string, { failures: number; pending: number; resetAt: number }>();
 	return {
-		check(key) {
-			const b = buckets.get(key);
-			if (!b || Date.now() >= b.resetAt) {
-				buckets.delete(key);
-				return { allowed: true, retryAfterSeconds: 0 };
-			}
-			if (b.count >= maxAttempts) {
-				return { allowed: false, retryAfterSeconds: Math.ceil((b.resetAt - Date.now()) / 1000) };
-			}
-			return { allowed: true, retryAfterSeconds: 0 };
-		},
-		recordFailure(key) {
+		reserve(key) {
 			const now = Date.now();
 			let b = buckets.get(key);
 			if (!b || now >= b.resetAt) {
-				b = { count: 0, resetAt: now + windowMs };
+				b = { failures: 0, pending: 0, resetAt: now + windowMs };
 				buckets.set(key, b);
 			}
-			b.count++;
-			return b.count === maxAttempts;
-		},
-		reset(key) {
-			buckets.delete(key);
+			if (b.failures + b.pending >= maxAttempts) {
+				return { allowed: false, retryAfterSeconds: Math.ceil((b.resetAt - now) / 1000) };
+			}
+			const bucket = b;
+			bucket.pending++;
+			let finished = false;
+			return {
+				allowed: true,
+				// True only on the failure that completes a lockout.
+				finish(success) {
+					if (finished) return false;
+					finished = true;
+					bucket.pending--;
+					// A late result must not reset or charge a newer window.
+					if (buckets.get(key) !== bucket || Date.now() >= bucket.resetAt) return false;
+					if (success) {
+						bucket.failures = 0;
+						if (bucket.pending === 0) buckets.delete(key);
+						return false;
+					}
+					bucket.failures++;
+					return bucket.failures === maxAttempts;
+				},
+			};
 		},
 	};
 }

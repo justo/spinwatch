@@ -40,32 +40,35 @@ export function authRoutes(cfg: AuthConfig) {
 		if (setupRequired(cfg)) return c.json({ error: 'this instance has no admin account yet' }, 409);
 
 		const key = clientKey(c);
-		const gate = loginLimiter.check(key);
+		const gate = loginLimiter.reserve(key);
 		if (!gate.allowed) {
 			c.header('Retry-After', String(gate.retryAfterSeconds));
 			return c.json({ error: 'too many login attempts, try again later' }, 429);
 		}
 
-		let body: { username?: string; password?: string };
+		let authenticated = false;
 		try {
-			body = await c.req.json();
-		} catch {
-			return c.json({ error: 'invalid request body' }, 400);
+			let body: { username?: string; password?: string };
+			try {
+				body = await c.req.json();
+			} catch {
+				return c.json({ error: 'invalid request body' }, 400);
+			}
+			const username = (body.username ?? '').trim();
+			const password = body.password ?? '';
+			if (!username || !password) return c.json({ error: 'username and password required' }, 400);
+			authenticated = await verifyCredentials(cfg, username, password);
+			if (!authenticated) {
+				log.info('login failed', { client: key });
+				return c.json({ error: 'invalid credentials' }, 401);
+			}
+			const token = await signSession(cfg, username);
+			setSessionCookie(c, cfg, token);
+			return c.json({ ok: true, user: username });
+		} finally {
+			// No username: a password pasted into that field must not reach the log.
+			if (gate.finish(authenticated)) log.warn('login locked out after repeated failures', { client: key });
 		}
-		const username = (body.username ?? '').trim();
-		const password = body.password ?? '';
-		if (!username || !password) return c.json({ error: 'username and password required' }, 400);
-		const ok = await verifyCredentials(cfg, username, password);
-		if (!ok) {
-			// No username: a password pasted into that field would land in the log.
-			if (loginLimiter.recordFailure(key)) log.warn('login locked out after repeated failures', { client: key });
-			else log.info('login failed', { client: key });
-			return c.json({ error: 'invalid credentials' }, 401);
-		}
-		loginLimiter.reset(key);
-		const token = await signSession(cfg, username);
-		setSessionCookie(c, cfg, token);
-		return c.json({ ok: true, user: username });
 	});
 
 	app.post('/logout', c => {

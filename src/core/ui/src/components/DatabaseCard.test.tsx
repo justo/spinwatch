@@ -109,9 +109,12 @@ describe('DatabaseCard — confirming runs the operation', () => {
 
 		await renderCard();
 		await userEvent.click(screen.getByRole('button', { name: 'Export' }));
+		expect(confirmButton('Export')).toBeDisabled();
+		expect(screen.getByText(/does not contain secrets or the admin password/)).toBeTruthy();
+		await userEvent.type(screen.getByLabelText('Admin password'), 'hunter22');
 		await userEvent.click(confirmButton('Export'));
 
-		await waitFor(() => expect(api.exportDatabase).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(api.exportDatabase).toHaveBeenCalledWith('hunter22'));
 		expect(URL.createObjectURL).toHaveBeenCalledWith(blob);
 		await waitFor(() => expect(screen.getByText('Backup downloaded.')).toBeTruthy());
 
