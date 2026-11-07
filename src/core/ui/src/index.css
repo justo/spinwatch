@@ -90,6 +90,18 @@
 	--shadow-menu: 0 8px 24px rgb(0 0 0 / 0.6);
 	--shadow-modal: 0 16px 40px rgb(0 0 0 / 0.7);
 
+	/* ── Panel head wash (design system) ── */
+	--panel-head-bg: radial-gradient(
+		ellipse 100% 200% at 50% -50%,
+		color-mix(in oklab, var(--accent) 9%, var(--ink-0)) 0%,
+		var(--ink-0) 65%
+	);
+	--panel-head-bg-sub: radial-gradient(
+		ellipse 100% 200% at 50% -50%,
+		color-mix(in oklab, var(--accent) 8%, var(--ink-1)) 0%,
+		var(--ink-0) 70%
+	);
+
 	/* ── Type stacks ── */
 	--font-mono: "JetBrains Mono", "SF Mono", "Menlo", "Consolas", monospace;
 	--font-display: "Space Grotesk", "Inter", "Helvetica Neue", sans-serif;
@@ -658,7 +670,7 @@ a:focus-visible {
 	justify-content: space-between;
 	padding: 14px 20px;
 	border-bottom: var(--border-1);
-	background: var(--ink-0);
+	background: var(--panel-head-bg);
 }
 .sw-topbar-lead {
 	display: flex;
@@ -787,6 +799,7 @@ a:focus-visible {
 	padding: 8px 14px;
 	border-bottom: var(--border-1);
 	height: 32px;
+	background: var(--panel-head-bg-sub);
 }
 .sw-card__meta {
 	font-family: var(--font-mono);
@@ -1744,7 +1757,7 @@ a:focus-visible {
 	flex-wrap: wrap;
 	padding: 8px 12px;
 	border-bottom: var(--border-1);
-	background: var(--ink-0);
+	background: var(--panel-head-bg-sub);
 }
 .prb-log-ctrl-right {
 	margin-left: auto;
@@ -2612,7 +2625,7 @@ a:focus-visible {
 	align-items: center;
 	gap: 10px;
 	padding: 9px var(--sp-3);
-	background: var(--ink-0);
+	background: var(--panel-head-bg-sub);
 	border-bottom: var(--border-1);
 	cursor: pointer;
 	user-select: none;
@@ -3509,7 +3522,7 @@ a:focus-visible {
 	gap: var(--sp-3);
 	padding: 14px 16px;
 	border-bottom: 1px solid var(--ink-4);
-	background: var(--ink-2);
+	background: var(--panel-head-bg-sub);
 }
 .sw-drawer-title {
 	display: flex;
