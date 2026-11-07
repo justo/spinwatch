@@ -1,3 +1,6 @@
+import { useEffect, useState } from 'react';
+import type { PoolMonitoringState } from '@spinwatch/shared';
+import { api } from '../api';
 import { Card } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { CompatCheckList, useProbeCompat } from '../components/ProbeDiagnostics';
@@ -36,6 +39,14 @@ export default function System() {
 	const info = useSystemInfo();
 	const daemon = useDaemonStatus();
 	const compat = useProbeCompat();
+	const [monitoring, setMonitoring] = useState<Record<string, PoolMonitoringState>>({});
+
+	useEffect(() => {
+		api
+			.getPoolMonitoring()
+			.then(list => setMonitoring(Object.fromEntries(list.map(p => [p.pool, p.state]))))
+			.catch(() => {});
+	}, []);
 
 	const pollTone = daemon?.online ? 'ok' : 'alert';
 	const pollLabel = daemon?.online ? 'Running' : 'Stopped';
@@ -52,7 +63,7 @@ export default function System() {
 	}
 
 	const pools = daemon?.pool_access;
-	const poolSummary = pools ? poolAccessSummary(pools) : null;
+	const poolSummary = pools ? poolAccessSummary(pools, monitoring) : null;
 
 	return (
 		<div className="sw-sysgrid">
@@ -93,7 +104,7 @@ export default function System() {
 							SpinWatch sees only the pools added to its storage in the TrueNAS app settings. Wakes on the rest are
 							still recorded, but cannot say which file or process caused them.
 						</p>
-						<PoolAccessList pools={pools} />
+						<PoolAccessList pools={pools} monitoring={monitoring} />
 					</>
 				)}
 			</Card>

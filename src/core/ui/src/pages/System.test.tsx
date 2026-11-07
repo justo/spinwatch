@@ -10,7 +10,9 @@ afterEach(() => {
 function stubApi(
 	compat: Awaited<ReturnType<typeof api.getProbeCompat>>,
 	pool_access?: Awaited<ReturnType<typeof api.getDaemonStatus>>['pool_access'],
+	monitoring: Awaited<ReturnType<typeof api.getPoolMonitoring>> = [],
 ) {
+	vi.spyOn(api, 'getPoolMonitoring').mockResolvedValue(monitoring);
 	vi.spyOn(api, 'getSystemInfo').mockResolvedValue({
 		hostname: 'nas-01',
 		os_version: 'TrueNAS SCALE 24.10',
@@ -61,6 +63,29 @@ describe('System page', () => {
 		expect(screen.queryByText('tank/.system/nfs')).toBeNull();
 		expect(screen.getByText('Cannot be watched')).toBeTruthy();
 		expect(screen.queryByText('boot-pool/ROOT')).toBeNull();
+	});
+
+	test('does not call an unmonitored pool watched', async () => {
+		stubApi(
+			{ ok: true, checks: [] },
+			[
+				{ pool: 'flash', status: 'watched', unwatched: [] },
+				{ pool: 'pool2', status: 'not_added', unwatched: [] },
+				{ pool: 'tank', status: 'watched', unwatched: [] },
+			],
+			[
+				{ pool: 'flash', state: 'flash_only', drives: 0, health: 'ONLINE', access: 'watched' },
+				{ pool: 'pool2', state: 'disabled', drives: 2, health: 'ONLINE', access: 'not_added' },
+				{ pool: 'tank', state: 'monitored', drives: 2, health: 'ONLINE', access: 'watched' },
+			],
+		);
+		render(<System />);
+
+		await waitFor(() => expect(screen.getAllByText('Not monitored')).toHaveLength(2));
+		expect(screen.getByText(/SSD pools are never monitored/)).toBeTruthy();
+		expect(screen.getByText(/switched off for this pool/)).toBeTruthy();
+		expect(screen.getAllByText('Watched')).toHaveLength(1);
+		expect(screen.getByText('All watched')).toBeTruthy();
 	});
 
 	test('says so when the probe has not reported pool access', async () => {
