@@ -21,7 +21,7 @@ on:
         type: boolean
         default: true
 
-run-name: "Dev images: ${{ inputs.ref }} (${{ inputs.move_dev_tag && 'dev tag' || 'one-off sha' }})"
+run-name: "Dev images: ${{ inputs.ref }} (${{ inputs.move_dev_tag && 'tag: dev' || format('sha: {0}', inputs.ref) }})"
 
 permissions:
   contents: read
