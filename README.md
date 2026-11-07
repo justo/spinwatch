@@ -35,10 +35,10 @@ you request them.
 
 Planned work is tracked in [GitHub issues](https://github.com/justo/spinwatch/issues).
 
-## Sleep remedies
+## System patches
 
-Remedies (currently under **System changes** in the app) address observed sleep
-problems, with manual instructions or a managed apply path. Managed changes use
+The **Patches** page addresses observed sleep problems with manual instructions
+or a managed apply path. Managed changes use
 a separate TrueNAS API key with `SYSTEM_CRON_WRITE` and show the commands before typed
 confirmation. SpinWatch can remove the jobs it created and reports when a fix
 changes or lapses.
@@ -47,7 +47,7 @@ The current remedy targets **TrueNAS 25.10**: it installs persistent boot and
 hourly jobs to stop temperature polling and reduce SMART health-alert checks to
 a weekly window. The tradeoffs are **no SATA disk temperatures in TrueNAS** and
 **weekly SMART health alerts**. Review the evidence and tradeoffs before applying.
-Hiding System changes in Settings does not remove installed jobs.
+Hiding Patches in Settings does not remove installed jobs.
 
 Separate **Sleep** controls can put an ATA drive or a pool's drives into standby
 after confirmation, without changing their standby timers.
