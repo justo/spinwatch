@@ -35,13 +35,13 @@ you request them.
 
 Planned work is tracked in [GitHub issues](https://github.com/justo/spinwatch/issues).
 
-## System changes
+## Sleep remedies
 
-The **System changes** page offers remedies based on observed problems, with
-manual instructions or a managed apply path. Managed changes use a separate
-TrueNAS API key with `SYSTEM_CRON_WRITE` and show the commands before typed
-confirmation.
-SpinWatch can remove the jobs it created and reports when a fix changes or lapses.
+Remedies (currently under **System changes** in the app) address observed sleep
+problems, with manual instructions or a managed apply path. Managed changes use
+a separate TrueNAS API key with `SYSTEM_CRON_WRITE` and show the commands before typed
+confirmation. SpinWatch can remove the jobs it created and reports when a fix
+changes or lapses.
 
 The current remedy targets **TrueNAS 25.10**: it installs persistent boot and
 hourly jobs to stop temperature polling and reduce SMART health-alert checks to
@@ -66,11 +66,6 @@ after confirmation, without changing their standby timers.
 - **An x86-64-v2 CPU.** Some older processors, including those in the HP
   MicroServer N40L/N54L, lack the required instructions.
 
-## Not verified
-
-- **SATA drives behind an HBA in IT/passthrough mode.** Expected to work; unverified
-  on physical hardware ([#355](https://github.com/justo/spinwatch/issues/355)).
-
 ## Not supported
 
 - **TrueNAS CORE, other operating systems, or releases older than 25.04.**
@@ -79,6 +74,11 @@ after confirmation, without changing their standby timers.
   ([#355](https://github.com/justo/spinwatch/issues/355)).
 - **Distinguishing scheduled from manual runs** for scrub, snapshot, rsync, cron
   and cloud backup jobs.
+
+## Not verified
+
+- **SATA drives behind an HBA in IT/passthrough mode.** Expected to work; unverified
+  on physical hardware ([#355](https://github.com/justo/spinwatch/issues/355)).
 
 ## Install
 
