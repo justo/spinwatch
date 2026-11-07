@@ -123,22 +123,23 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 	// enough: the admin's password is asked again, with login's lockout.
 	const passwordLimiter = createLoginRateLimiter();
 	async function checkPassword(c: Context<{ Variables: AuthVars }>): Promise<Response | null> {
-		const key = principalOf(c);
-		const gate = passwordLimiter.check(key);
+		// Every session and token verifies the same single admin account.
+		const gate = passwordLimiter.reserve('admin:1');
 		if (!gate.allowed) {
 			c.header('Retry-After', String(gate.retryAfterSeconds));
 			return c.json({ error: 'too many wrong passwords; try again later' }, 429);
 		}
-		const body = (await c.req.json().catch(() => null)) as { password?: unknown } | null;
-		const account = getAdminAccount(db);
-		const password = typeof body?.password === 'string' ? body.password : '';
-		if (account && password && (await Bun.password.verify(password, account.passwordHash))) {
-			passwordLimiter.reset(key);
-			return null;
+		let authenticated = false;
+		try {
+			const body = (await c.req.json().catch(() => null)) as { password?: unknown } | null;
+			const account = getAdminAccount(db);
+			const password = typeof body?.password === 'string' ? body.password : '';
+			authenticated = Boolean(account && password && (await Bun.password.verify(password, account.passwordHash)));
+			return authenticated ? null : c.json({ error: 'wrong password' }, 403);
+		} finally {
+			if (gate.finish(authenticated))
+				log.warn('database export locked out after wrong passwords', { principal: principalOf(c) });
 		}
-		if (passwordLimiter.recordFailure(key))
-			log.warn('database export locked out after wrong passwords', { principal: key });
-		return c.json({ error: 'wrong password' }, 403);
 	}
 
 	const app = new Hono<{ Variables: AuthVars }>();
