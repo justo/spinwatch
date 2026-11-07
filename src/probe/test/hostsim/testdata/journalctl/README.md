@@ -16,3 +16,12 @@ attribution test reads it, so core is tested on what the probe actually sends.
 
 It spans no drive wake (the rig's drives never park), so it settles the record
 format and this shape, not whether `daemonRe` covers what wakes a real array.
+
+## `@<epoch>` bounds (#278)
+
+Run on both rigs on 2026-11-07, 25.10.7 (systemd 254) and 27.0.0-RC.1 (systemd 257),
+each guest on `America/Los_Angeles`: `journalctl --since @<t-120> --until @<t>
+--output json --no-pager` exited 0 and returned the same records, by `__CURSOR`,
+as the same window given as zoneless local time. The window itself is not kept: it
+is the capture session's own records. `at-epoch-invalid.txt` is what both printed,
+verbatim, for `--since @notanumber`, with the exit code appended.

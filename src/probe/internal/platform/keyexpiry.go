@@ -43,11 +43,8 @@ func keyID(key Secret) (int, bool) {
 
 // apiKeyEntry decodes the one row we asked for. `expires_at` arrives through
 // middleware's ejson codec, so it needs the same treatment as `roles` on
-// auth.me — see timestamp.
-//
-// UNVALIDATED(#279): no api_key.query row has been read off a live NAS. A key
-// whose expiry we cannot decode simply never warns — the exact failure #243
-// exists to prevent.
+// auth.me — see timestamp. Rows with and without an expiry are captured from both
+// rigs (testdata/midclt/api-key-query-*).
 type apiKeyEntry struct {
 	ExpiresAt timestamp `json:"expires_at"`
 	Revoked   bool      `json:"revoked"`

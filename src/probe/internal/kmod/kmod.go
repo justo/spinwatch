@@ -35,6 +35,6 @@ func Loaded(root, name string) (bool, error) {
 }
 
 // Drivetemp reports the SATA temperature driver the spin-down remedy unloads.
-// UNVALIDATED(#439): that the probe container's /sys/module is the host's. Wrong,
-// and the driver reads unloaded on every NAS, which reads as the remedy applied.
+// The container's /sys/module is the host's: it followed modprobe -r and back on
+// both rigs (testdata/kmod).
 func Drivetemp() (bool, error) { return Loaded(SysModule, "drivetemp") }
