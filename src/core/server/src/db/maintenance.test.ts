@@ -345,25 +345,40 @@ describe('the remedy write key and its recorded entries (#430)', () => {
 		const payload = join(dir, 'hostile.db');
 		snapshotTo(db, payload);
 		const hostile = new Database(payload);
-		saveRemedyWriteKey(hostile, { username: 'root', apiKey: '1-plantedkey' }, 1);
-		recordRemedyManaged(hostile, 'truenas-spindown', { initIds: [99], cronIds: [], plan, fingerprint: 'x' }, 1);
+		saveRemedyWriteKey(hostile, { hostId: 'aaa', username: 'root', apiKey: '1-plantedkey' }, 1);
+		recordRemedyManaged(
+			hostile,
+			'truenas-spindown',
+			{ hostId: 'aaa', initIds: [99], cronIds: [], plan, fingerprint: 'x' },
+			1,
+		);
 		hostile.close();
 
-		saveRemedyWriteKey(db, { username: 'swremedy', apiKey: '1-livewritekey' }, 2);
-		recordRemedyManaged(db, 'truenas-spindown', { initIds: [1], cronIds: [3], plan, fingerprint: 'y' }, 2);
+		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: '1-livewritekey' }, 2);
+		recordRemedyManaged(
+			db,
+			'truenas-spindown',
+			{ hostId: 'aaa', initIds: [1], cronIds: [3], plan, fingerprint: 'y' },
+			2,
+		);
 		importDatabase(db, payload);
 
 		expect(getRemedyWriteKey(db)).toMatchObject({ apiKey: '1-livewritekey' });
-		expect(getRemedyManaged(db, 'truenas-spindown')).toMatchObject({ initIds: [1], cronIds: [3] });
+		expect(getRemedyManaged(db, 'truenas-spindown', 'aaa')).toMatchObject({ initIds: [1], cronIds: [3] });
 	});
 
 	test('a reset clears both', () => {
 		const db = openAt();
-		saveRemedyWriteKey(db, { username: 'swremedy', apiKey: '1-livewritekey' }, 2);
-		recordRemedyManaged(db, 'truenas-spindown', { initIds: [1], cronIds: [3], plan, fingerprint: 'y' }, 2);
+		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: '1-livewritekey' }, 2);
+		recordRemedyManaged(
+			db,
+			'truenas-spindown',
+			{ hostId: 'aaa', initIds: [1], cronIds: [3], plan, fingerprint: 'y' },
+			2,
+		);
 		resetDatabase(db);
 		expect(getRemedyWriteKey(db)).toBeNull();
-		expect(getRemedyManaged(db, 'truenas-spindown')).toBeNull();
+		expect(getRemedyManaged(db, 'truenas-spindown', 'aaa')).toBeNull();
 	});
 });
 
@@ -372,7 +387,7 @@ describe('an export leaves out what an import never reads', () => {
 		const db = openAt();
 		insertAdminAccount(db, 'admin', 'argon-hash-must-not-leave');
 		savePlatformCredential(db, { host: 'mynas', username: 'spinwatch', apiKey: '1-readkeymustnotleave' });
-		saveRemedyWriteKey(db, { username: 'swremedy', apiKey: '1-writekeymustnotleave' }, 1);
+		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: '1-writekeymustnotleave' }, 1);
 		db.run("INSERT OR REPLACE INTO auth_state (key, value) VALUES ('session_secret', 'signing-secret-must-not-leave')");
 		registerDisk(db, { device: '/dev/sda', serial: 'SERIAL123', model: 'MODEL-A', pool: 'tank' });
 

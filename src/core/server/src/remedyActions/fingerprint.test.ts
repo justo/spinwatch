@@ -31,7 +31,7 @@ describe('plan fingerprint', () => {
 	test('any change to what is applied moves it', () => {
 		const base = planFingerprint(managedSpindown());
 		const p = managedSpindown();
-		p.cron_jobs[1]!.schedule.hour = '*';
+		p.cron_jobs[1]!.schedule.minute = '17';
 		expect(planFingerprint(p)).not.toBe(base);
 	});
 

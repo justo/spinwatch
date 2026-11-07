@@ -426,6 +426,12 @@ being held awake by the reads, and the factor has to grow.
 
 ## 18. Remedy status facts — #439
 
+Also capture `midclt call system.host_id` on the supported releases, before and
+after a reboot/upgrade, and verify it is readable with READONLY_ADMIN. It must
+stay stable for write keys and managed entry IDs to stay bound to their NAS.
+This is a middleware read and does not wake drives. An unavailable ID disables
+managed changes; it does not disable monitoring.
+
 | | |
 |---|---|
 | Source | Either: the rig answers both |

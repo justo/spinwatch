@@ -5,17 +5,17 @@ import type { RemedyWriteKeyInfo } from '@spinwatch/shared';
 // recoverably because core lends it to the probe per action. `getRemedyWriteKey`
 // is the one reader that sees it, and its only caller is the action sender.
 
-export type RemedyWriteKey = { username: string; apiKey: string; updatedAt: number };
+export type RemedyWriteKey = { username: string; apiKey: string; updatedAt: number; hostId: string | null };
 
 export class RemedyWriteKeyError extends Error {}
 
-type Row = { username: string; api_key: string; updated_at: number };
+type Row = { username: string; api_key: string; updated_at: number; host_id: string | null };
 
 export function getRemedyWriteKey(db: Database): RemedyWriteKey | null {
 	const row = db
-		.query('SELECT username, api_key, updated_at FROM remedy_write_credential WHERE id = 1')
+		.query('SELECT username, api_key, updated_at, host_id FROM remedy_write_credential WHERE id = 1')
 		.get() as Row | null;
-	return row ? { username: row.username, apiKey: row.api_key, updatedAt: row.updated_at } : null;
+	return row ? { username: row.username, apiKey: row.api_key, updatedAt: row.updated_at, hostId: row.host_id } : null;
 }
 
 export function getRemedyWriteKeyInfo(db: Database): RemedyWriteKeyInfo {
@@ -37,11 +37,15 @@ export function normaliseRemedyWriteKey(input: { username?: unknown; api_key?: u
 	return { username, apiKey };
 }
 
-export function saveRemedyWriteKey(db: Database, key: { username: string; apiKey: string }, now: number): void {
+export function saveRemedyWriteKey(
+	db: Database,
+	key: { username: string; apiKey: string; hostId: string },
+	now: number,
+): void {
 	db.query(
-		`INSERT INTO remedy_write_credential (id, username, api_key, updated_at) VALUES (1, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET username = excluded.username, api_key = excluded.api_key, updated_at = excluded.updated_at`,
-	).run(key.username, key.apiKey, now);
+		`INSERT INTO remedy_write_credential (id, username, api_key, host_id, updated_at) VALUES (1, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET username = excluded.username, api_key = excluded.api_key, host_id = excluded.host_id, updated_at = excluded.updated_at`,
+	).run(key.username, key.apiKey, key.hostId, now);
 }
 
 export function deleteRemedyWriteKey(db: Database): boolean {

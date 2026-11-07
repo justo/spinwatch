@@ -1,24 +1,12 @@
 import { useState } from 'react';
 import type { ManagedPreview, RemedyActionResult, RemedyView } from '@spinwatch/shared';
 import { api } from '../../api';
+import { DeleteWriteKey, RootWarning } from './WriteKeyControls';
 
 // The managed path (#430): SpinWatch makes the TrueNAS entries itself, after the
 // operator has seen them exactly and typed a confirmation.
 
-export const ROOT_WARNING =
-	'A key with the SYSTEM_CRON_WRITE role can create and run any command as root on your NAS. ' +
-	'SpinWatch stores it, lends it to the probe only for a change you confirm here, and uses it for nothing else. ' +
-	'Delete it when you no longer want SpinWatch to make changes.';
-
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-function RootWarning() {
-	return (
-		<p className="sw-remedy__text sw-remedy__text--warn" role="note" data-warning="root">
-			{ROOT_WARNING}
-		</p>
-	);
-}
 
 function WriteKey({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => void }) {
 	const key = remedy.managed.key;
@@ -26,7 +14,6 @@ function WriteKey({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => 
 	const [apiKey, setApiKey] = useState('');
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const [confirmDelete, setConfirmDelete] = useState(false);
 
 	const save = async () => {
 		setBusy(true);
@@ -34,19 +21,6 @@ function WriteKey({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => 
 		try {
 			await api.saveRemedyWriteKey(username, apiKey);
 			setApiKey('');
-			onChanged();
-		} catch (e) {
-			setError(errorText(e));
-		} finally {
-			setBusy(false);
-		}
-	};
-	const remove = async () => {
-		setBusy(true);
-		setError(null);
-		try {
-			await api.deleteRemedyWriteKey();
-			setConfirmDelete(false);
 			onChanged();
 		} catch (e) {
 			setError(errorText(e));
@@ -63,20 +37,7 @@ function WriteKey({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => 
 					<span className="sw-remedy__text">
 						A write key for <code>{key.username}</code> is stored.
 					</span>
-					{confirmDelete ? (
-						<>
-							<button type="button" className="sw-btn sw-btn--danger" onClick={remove} disabled={busy}>
-								Delete it now
-							</button>
-							<button type="button" className="sw-btn sw-btn--ghost" onClick={() => setConfirmDelete(false)}>
-								Keep it
-							</button>
-						</>
-					) : (
-						<button type="button" className="sw-btn sw-btn--secondary" onClick={() => setConfirmDelete(true)}>
-							Delete key
-						</button>
-					)}
+					<DeleteWriteKey onDeleted={onChanged} onError={setError} />
 				</div>
 			) : (
 				<form

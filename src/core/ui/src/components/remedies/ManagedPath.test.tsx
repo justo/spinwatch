@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ManagedPreview, RemedyActionResult, RemedyView } from '@spinwatch/shared';
-import { ManagedPath, ROOT_WARNING } from './ManagedPath';
+import { ManagedPath } from './ManagedPath';
+import { ROOT_WARNING } from './WriteKeyControls';
 import { remedyFixture } from '../../test/remedyFixture';
 import { api } from '../../api';
 
