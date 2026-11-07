@@ -448,8 +448,8 @@ managed changes; it does not disable monitoring.
 `testdata/midclt/system-info-*.json`), and the probe container's `/sys/module`
 followed `modprobe -r drivetemp` and back exactly as the host's did
 (`testdata/kmod/`). `system.host_id` answered the `READONLY_ADMIN` key on both
-(`testdata/midclt/system-host-id-*.json`); whether it survives a reboot is what is
-left of the first paragraph.
+(`testdata/midclt/system-host-id-*.json`) and came back unchanged after a reboot of
+each guest.
 
 The lapse grace (`LAPSE_GRACE_SECONDS` in core's `remedies/spindown/status.ts`,
 also `UNVALIDATED(#439)`) assumes the hourly run unloads a reloaded driver within
@@ -463,6 +463,12 @@ journalctl -b -t spindown -o short-iso | head -3      # the first run's log line
 
 against the core app's first `remedy status` row after the boot. Running it
 reboots the guest; on the array it would spin every drive up.
+
+**Boot half answered 2026-11-07 on both rigs**, the remedy entered by hand: Post Init
+logged `drivetemp unloaded` 41 s (27.0.0-RC.1) and 68 s (25.10.7) after boot, and the
+SpinWatch containers started 4 s and 10 s after that, so a boot never shows core a
+loaded driver. **Left:** the hourly half, a reload seen mid-uptime and unloaded by the
+next cron run, which takes an hour to watch.
 
 ## What happens to a sample
 
