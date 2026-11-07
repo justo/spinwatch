@@ -1,4 +1,4 @@
-import { remedyTag } from '../tag';
+import { remedyTag } from '@spinwatch/shared';
 
 // #424's script, byte for byte: verified against TS-25.10.7 and on the owner's NAS.
 // `testdata/spindown.sh.golden` is the reference copy; edit both or neither.

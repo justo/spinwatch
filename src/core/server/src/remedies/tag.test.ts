@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { ENTRY_DESCRIPTION } from './spindown/script';
-import { REMEDY_TAG_PREFIX, remedyTag, taggedRemedy } from './tag';
+import { REMEDY_TAG_PREFIX, remedyTag, taggedRemedy } from '@spinwatch/shared';
 
 describe('remedy tags', () => {
 	test('a tag is the prefix and the remedy id', () => {
