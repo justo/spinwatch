@@ -4,6 +4,7 @@ import { useSystemInfo } from '../hooks/useSystemInfo';
 import { useAuth } from '../hooks/useAuth';
 import { useCapture } from '../hooks/useCapture';
 import { useSystemChangesEnabled } from '../hooks/useSystemChangesEnabled';
+import spinwatchIcon from '../assets/spinwatch-icon.svg';
 
 type IconName =
 	| 'dashboard'
@@ -171,11 +172,14 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 	return (
 		<aside id="sw-nav" aria-label="Main" inert={inert} className={'sw-sidebar' + (open ? ' is-open' : '')}>
 			<div className="sw-brand">
-				<div className="sw-wordmark">
-					<span>spin</span>
-					<span className="sw-wordmark-accent">watch</span>
+				<img className="sw-brand-icon" src={spinwatchIcon} alt="" width={30} height={30} />
+				<div>
+					<div className="sw-wordmark">
+						<span>spin</span>
+						<span className="sw-wordmark-accent">watch</span>
+					</div>
+					<div className="sw-tagline">disk sleep monitor</div>
 				</div>
-				<div className="sw-tagline">disk sleep monitor</div>
 			</div>
 
 			<nav className="sw-nav">
