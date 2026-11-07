@@ -5,9 +5,10 @@
 
 import type { Program } from '../../types';
 import { middlewared } from './middlewared';
+import { zettarepl } from './zettarepl';
 import { s3 } from './s3';
 import { truesearch } from './truesearch';
 import { webshare } from './webshare';
 import { zfstierd } from './zfstierd';
 
-export const truenasPrograms: Program[] = [middlewared, zfstierd, truesearch, s3, webshare];
+export const truenasPrograms: Program[] = [middlewared, zettarepl, zfstierd, truesearch, s3, webshare];
