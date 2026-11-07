@@ -47,6 +47,16 @@ export const middlewared: Program = {
 		'https://github.com/truenas/middleware/blob/TS-25.10.5/src/middlewared/debian/middlewared.service',
 	],
 	signatures: [
+		// 25.x ZFS/datastore workers set this title via setproctitle; Linux
+		// truncates comm to 15 bytes. Keep the service guard so an unrelated
+		// process with the same short name is not claimed.
+		{
+			id: 'worker-title',
+			process: 'middlewared (wo',
+			cgroupPath: '/system.slice/middlewared.service',
+			verifiedIn: ['TS-25.10.7'],
+			source: ['https://github.com/truenas/middleware/blob/TS-25.10.7/src/middlewared/middlewared/worker.py#L142'],
+		},
 		// 25.x — the renamed asyncio thread, confirmed by the command line.
 		{
 			id: 'asyncio-loop-argv',
@@ -97,6 +107,7 @@ export const middlewared: Program = {
 	],
 	fixtures: {
 		match: [
+			{ process: 'middlewared (wo', cgroupPath: '/system.slice/middlewared.service' },
 			// 25.x shapes.
 			{ process: 'asyncio_loop', commandLine: '/usr/bin/python3 /usr/local/bin/middlewared' },
 			{ process: 'asyncio_loop', commandLine: 'middlewared' },
@@ -112,6 +123,9 @@ export const middlewared: Program = {
 			{ process: 'python3', commandLine: '', cgroupPath: '/system.slice/middlewared.service' },
 		],
 		noMatch: [
+			{ process: 'middlewared (wo' },
+			{ process: 'middlewared (wo', cgroupPath: '/system.slice/other.service' },
+			{ process: 'middlewared (ze', cgroupPath: '/system.slice/middlewared.service' },
 			// Some other asyncio service — the whole reason a bare comm match is unsafe.
 			{ process: 'asyncio_loop', commandLine: '/usr/bin/python3 /app/myapp.py' },
 			{ process: 'asyncio_loop', commandLine: '', parentProcess: 'supervisord' },
