@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ManagedPlan } from '@spinwatch/shared';
-import { managedSpindown } from '../remedies/spindown/managed';
+import { type ManagedPlan, managedSpindown } from '@spinwatch/shared';
 import { canonicalPlan, planFingerprint } from './fingerprint';
 
 const VECTOR = join(import.meta.dir, '../../../../probe/internal/remedies/testdata/fingerprint.json');

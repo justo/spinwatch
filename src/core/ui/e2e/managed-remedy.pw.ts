@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect, stubAuth } from './fixtures';
 import { REMEDY } from './remedies';
-import { managedSpindown } from '../../server/src/remedies/spindown/managed';
+import { managedSpindown } from '@spinwatch/shared';
 
 // The managed path (#430) end to end in a real browser, against a stubbed API
 // that changes as the server's would: key saved, preview, typed apply, undo.

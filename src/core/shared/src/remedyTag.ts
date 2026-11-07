@@ -1,4 +1,4 @@
-import type { RemedyId } from '@spinwatch/shared';
+import type { RemedyId } from './remedies';
 
 // Leads an entry's init-script `comment` (max 255) or cron `description`. The DIY
 // steps, detection (#427) and the managed path (#430) all share this one definition.

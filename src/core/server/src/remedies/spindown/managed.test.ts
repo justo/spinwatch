@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MANAGED_CRON_COMMAND, MANAGED_INIT_COMMAND, managedSpindown } from './managed';
+import { MANAGED_CRON_COMMAND, MANAGED_INIT_COMMAND, managedSpindown } from '@spinwatch/shared';
 
 function run(
 	command: string,

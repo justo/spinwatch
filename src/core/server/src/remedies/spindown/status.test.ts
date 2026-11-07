@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import type { RemedyState } from '@spinwatch/shared';
+import { type RemedyState, remedyTag } from '@spinwatch/shared';
 import { EMPTY_HISTORY, nextHistory } from '../history';
-import { remedyTag } from '../tag';
 import type { CronJobFact, InitScriptFact, RemedyFacts } from '../types';
 import { LAPSE_GRACE_SECONDS, SMART_RECENT_SECONDS, spindownStatus } from './status';
 

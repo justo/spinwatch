@@ -1,5 +1,4 @@
-import type { RemedyId, RemedyState } from '@spinwatch/shared';
-import { taggedRemedy } from '../tag';
+import { type RemedyId, type RemedyState, taggedRemedy } from '@spinwatch/shared';
 import type { CronJobFact, InitScriptFact, RemedyFacts, RemedyStatus } from '../types';
 
 // UNVALIDATED(#439): that the hourly run unloads a reloaded driver within the hour,

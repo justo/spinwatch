@@ -1,4 +1,4 @@
-import { managedSpindown } from './managed';
+import { managedSpindown } from '@spinwatch/shared';
 import type { Evidence, Remedy } from '../types';
 import { planSpindown } from './plan';
 import { spindownStatus } from './status';
