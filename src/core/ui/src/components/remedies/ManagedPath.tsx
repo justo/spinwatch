@@ -37,7 +37,7 @@ function WriteKey({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => 
 					<span className="sw-remedy__text">
 						A write key for <code>{key.username}</code> is stored.
 					</span>
-					<DeleteWriteKey onDeleted={() => onChanged()} onError={setError} />
+					<DeleteWriteKey onDeleted={onChanged} onError={setError} />
 				</div>
 			) : (
 				<form

@@ -112,6 +112,18 @@ describe('managed actions are bound to the NAS identity', () => {
 			recorded: { init_ids: [1], cron_ids: [3, 4] },
 		});
 	});
+	test('a reapply at a new address sends the IDs recorded for the same NAS', async () => {
+		const t = setup();
+		await t.save();
+		await t.apply();
+		t.connect('nas-alias');
+		expect((await t.apply()).ok).toBe(true);
+		expect(t.sent.at(-1)).toMatchObject({
+			action: 'apply',
+			credential: { host: 'nas-alias' },
+			recorded: { init_ids: [1], cron_ids: [3, 4] },
+		});
+	});
 	test('a different identity at the same address is refused too', async () => {
 		const t = setup();
 		await t.save();
