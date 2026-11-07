@@ -78,6 +78,42 @@ describe('buildJournalAttributions', () => {
 	});
 
 	describe('names a daemon the KB recognises (#180)', () => {
+		test('groups a truncated middleware worker with the main daemon and preserves its raw name', () => {
+			const attrs = buildJournalAttributions(
+				[
+					entry('middlewared (wo', -6, { unit: 'middlewared.service', message: 'Snapshot taken' }),
+					entry('asyncio_loop', -4, { unit: 'middlewared.service' }),
+				],
+				WAKE,
+				'tank',
+			);
+			expect(attrs).toHaveLength(1);
+			expect(attrs[0]).toMatchObject({
+				process_name: 'middlewared',
+				raw_process_name: 'middlewared (wo',
+				enrichment_source: 'knowledge',
+				first_event_at: WAKE_UNIX - 6,
+				last_event_at: WAKE_UNIX - 4,
+				confidence: 'medium',
+			});
+		});
+
+		test('keeps replication workers distinct from middlewared across release names', () => {
+			const attrs = buildJournalAttributions(
+				[
+					entry('middlewared (wo', -6, { unit: 'middlewared.service' }),
+					entry('middlewared (ze', -5, { unit: '' }),
+					entry('mw-zettarepl', -4, { unit: '' }),
+				],
+				WAKE,
+				'tank',
+			);
+			expect(attrs.map(a => [a.process_name, a.raw_process_name])).toEqual([
+				['middlewared', 'middlewared (wo'],
+				['zettarepl', 'middlewared (ze'],
+			]);
+		});
+
 		test('one shape per name: 25.x asyncio_loop and 27 middlewared collapse into one cause', () => {
 			const attrs = buildJournalAttributions(
 				[
