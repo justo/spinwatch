@@ -1,0 +1,80 @@
+[
+  {
+    "via": "wss API key, READONLY_ADMIN",
+    "method": "pool.dataset.attachments",
+    "params": [
+      "pool1/.system"
+    ],
+    "error": {
+      "code": -32602,
+      "message": "Invalid params",
+      "data": {
+        "error": 22,
+        "errname": "EINVAL",
+        "reason": "[ENOENT] None: PoolDataset pool1/.system does not exist",
+        "trace": {
+          "class": "InstanceNotFound"
+        },
+        "extra": [
+          [
+            null,
+            "PoolDataset pool1/.system does not exist",
+            2
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "via": "wss API key, READONLY_ADMIN",
+    "method": "pool.dataset.attachments",
+    "params": [
+      "pool1/ix-apps"
+    ],
+    "error": {
+      "code": -32602,
+      "message": "Invalid params",
+      "data": {
+        "error": 22,
+        "errname": "EINVAL",
+        "reason": "[ENOENT] None: PoolDataset pool1/ix-apps does not exist",
+        "trace": {
+          "class": "InstanceNotFound"
+        },
+        "extra": [
+          [
+            null,
+            "PoolDataset pool1/ix-apps does not exist",
+            2
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "via": "wss API key, READONLY_ADMIN",
+    "method": "pool.dataset.attachments",
+    "params": [
+      "pool1/ix-apps/app_configs"
+    ],
+    "error": {
+      "code": -32602,
+      "message": "Invalid params",
+      "data": {
+        "error": 22,
+        "errname": "EINVAL",
+        "reason": "[ENOENT] None: PoolDataset pool1/ix-apps/app_configs does not exist",
+        "trace": {
+          "class": "InstanceNotFound"
+        },
+        "extra": [
+          [
+            null,
+            "PoolDataset pool1/ix-apps/app_configs does not exist",
+            2
+          ]
+        ]
+      }
+    }
+  }
+]

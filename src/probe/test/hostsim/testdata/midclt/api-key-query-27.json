@@ -1,0 +1,38 @@
+[
+  {
+    "id": 1,
+    "name": "spinwatch-probe",
+    "username": "spinwatch",
+    "user_identifier": 75,
+    "iterations": 500000,
+    "salt": "********",
+    "stored_key": "********",
+    "server_key": "********",
+    "created_at": {
+      "$date": 1792602541000
+    },
+    "expires_at": null,
+    "local": true,
+    "revoked": false,
+    "revoked_reason": null
+  },
+  {
+    "id": 5,
+    "name": "sw-expiry-capture",
+    "username": "spinwatch",
+    "user_identifier": 75,
+    "iterations": 500000,
+    "salt": "********",
+    "stored_key": "********",
+    "server_key": "********",
+    "created_at": {
+      "$date": 1794024060000
+    },
+    "expires_at": {
+      "$date": 1796616058000
+    },
+    "local": true,
+    "revoked": false,
+    "revoked_reason": null
+  }
+]

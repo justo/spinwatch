@@ -43,3 +43,16 @@ by `swremedy` and a placeholder UUID.
 | `remedy-initshutdownscript-{25.10,27}.json` | create → query by `comment` → delete → query | `COMMAND`/`POSTINIT`/`timeout` echo back as sent; `script` comes back `""`; `comment` (max 255) is the tag field and is filterable |
 | `remedy-cronjob-{25.10,27}.json` | create ×2 → query by `description` → `cronjob.run` → `core.get_jobs` → delete ×2 → query | the two schedules as stored (`dow` `"1-6"` and `"0"`); `description` is the tag field; `stdout`/`stderr` `true` means **hidden**; `cronjob.run` returns a job id and the job's `result` is `null`. 25.10's last step: deleting a missing id returns `true` |
 | `remedy-rpc-{25.10,27}.json` | the same methods over the API, as a `READONLY_ADMIN` key and as a `SYSTEM_CRON_WRITE` key | `READONLY_ADMIN` queries both and gets `-32001`/`EACCES` on every write and on `run`; validation is `-32602`/`EINVAL` with `data.extra` as `[field, message, errno]`; `cronjob.run` of a missing id returns a job id and only the job fails (`ENOENT`); a missing id's `cronjob.delete` is `true` on 25.10 and `-32602` (`reason` `[ENOENT]`, class `InstanceNotFound`) on 27, while `initshutdownscript.delete` is `true` on both; a job run by a key carries `credentials.type` `API_KEY` |
+
+## Rig captures over the probe's own key (#279, #439)
+
+Captured 2026-11-07 on both VM rigs, 25.10.7 and 27.0.0-RC.1, over
+`wss://…/api/current` as the probe's `READONLY_ADMIN` key, not `midclt`.
+
+| File | Call | What it pins |
+|---|---|---|
+| `api-key-query-{25.10,27}.json` | `api_key.query` | the probe's key with `expires_at: null` beside one created with an expiry 30 days out, `{"$date": ms}`; 27 adds the SCRAM fields, every secret masked as `********` (#279) |
+| `dataset-attachments-internal-{25.10,27}.json` | `pool.dataset.attachments` on `.system`, `ix-apps`, an `ix-apps` child and (25.10, Incus configured) `.ix-virt` | each is `-32602` with reason `[ENOENT] … does not exist`: middleware hides them, so the sweep must not ask. Steps as in the remedy captures, trace cut to its `class` (#279) |
+| `system-info-{25.10,27}.json` | `system.info` | `version` is the bare release, `25.10.7` / `27.0.0-RC.1` (#439) |
+| `system-host-id-{25.10,27}.json` | `system.host_id` | a bare 64-character hex string, readable by `READONLY_ADMIN` (#439) |
+| `{rsynctask,cloudsync}-query-{25.10,27}.json` | `rsynctask.query`, `cloudsync.query` | the description field is `desc` for rsync and `description` for cloud sync, beside `path`, `enabled` and a plain cron `schedule`; 27 adds `dataset` and `relative_path`; credentials come back expanded with every secret `********` (#323) |

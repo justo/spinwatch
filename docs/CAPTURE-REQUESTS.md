@@ -104,16 +104,12 @@ the contents: the real question is whether `daemonRe` names the daemons that
 actually wake a parked drive here, and only a window with a known wake in it can
 answer that.
 
-Also run `journalctl --since @<wake-300> --until @<wake+300> --output json --no-pager`
-(Unix seconds) and check it returns the same window: the probe now passes its bounds
-that way, and a journalctl that rejects `@` fails every query — which the probe
-serves as an empty window, so nothing in core would show it.
-
 **Partly answered 2026-10-19 on the rig** (#228) — `test/hostsim/testdata/journalctl/`
 pins the record format (field names, microsecond `__REALTIME_TIMESTAMP`, the
 `@cee:` sudo message) and the 25.04+ SMART-test shape. The rig guest's
 `/etc/localtime` is `America/Los_Angeles`, which is why the probe moved to `@<epoch>`
-bounds — still to be run there. What wakes a real array is still owed.
+bounds; those were run on both rigs on 2026-11-07 and returned the same records as
+local-time bounds. What wakes a real array is still owed.
 
 ## 5. sysfs, /proc, kstat — #280
 
@@ -172,9 +168,13 @@ midclt call core.get_methods | head -c 2000
 
 The `ix-apps` call settles the rest of `attachments.internalDataset`, which skips
 what middleware's `is_internal_dataset` hides. `.system` and a plain dataset name
-were confirmed on a live NAS (#405); `ix-apps`, `ix-applications` and `.ix-virt`
-are still read from the 25.10 source. If `ix-apps` returns a list instead, it is
-being skipped needlessly.
+were confirmed on a live NAS (#405). **Answered 2026-11-07 on both rigs** for
+`ix-apps` (and a child of it) and, on 25.10 with Incus configured, `.ix-virt`: each
+is `[ENOENT]` to the `READONLY_ADMIN` key (`testdata/midclt/dataset-attachments-internal-*`).
+`ix-applications` exists only on a system migrated from before 25.04 and is still
+read from source. `api_key.query` is answered the same day: a row with and without
+an expiry, `expires_at` ejson `{"$date": ms}` on both trains
+(`testdata/midclt/api-key-query-*`).
 
 `auth.me`'s `roles` came back ejson-wrapped as `{"$set": [...]}` and we only
 found that by being wrong about it once. The rest of the shape has had no such
@@ -278,6 +278,17 @@ sqlite3 /data/spinwatch.db "SELECT pool, kind, started_at FROM maintenance_spans
 
 Settles `MATCH_LAG_SECONDS` (the largest delay seen, with margin) and the
 per-kind process list in `src/core/server/src/schedules/match.ts`.
+
+**Answered 2026-11-07 on both rigs** except for cloud backup. Each kind was scheduled
+for one minute and sampled from `/proc` at 20 ms: the first process of every kind
+started 0–2.6 s after the minute (scrub span, cron's command, `zfs send`/`zfs recv`
+under `middlewared (ze` / `mw-zettarepl`, `rclone` in `middlewared.service`, the
+`rsync` client in `middlewared.service` and its server in the SSH session), and
+SpinWatch stored `rsync` sessions on both pools. A scheduled cloud sync is cron
+running `midclt call cloudsync.sync <id>`. The rsync and cloud sync rows are
+`testdata/midclt/{rsynctask,cloudsync}-query-{25.10,27}.json`. **Left:** restic's process
+name and the cloud backup row; the guest cannot reach Docker Hub for an S3 server,
+and the `rclone serve s3` stand-in synced but the samples were lost.
 
 ## 11. Pool members napping in step — #331
 
@@ -432,24 +443,13 @@ stay stable for write keys and managed entry IDs to stay bound to their NAS.
 This is a middleware read and does not wake drives. An unavailable ID disables
 managed changes; it does not disable monitoring.
 
-| | |
-|---|---|
-| Source | Either: the rig answers both |
-| Wakes drives | **No**: a sysfs stat and a middleware read |
-| Run as | root on the host, then inside the probe container |
-
-```sh
-midclt call system.info | jq .version                          # the release string remedies gate on
-test -d /sys/module/drivetemp && echo loaded || echo unloaded  # on the host
-docker exec <probe container> sh -c 'test -d /sys/module/drivetemp && echo loaded || echo unloaded'
-modprobe -r drivetemp   # then both of the last two again; modprobe drivetemp to restore
-```
-
-Settles `UNVALIDATED(#439)` in `internal/platform/tagged.go` (that `system.info`
-names the release in `version`, which core's `releaseOf` reads as `25.10`) and in
-`internal/kmod/kmod.go` (that the probe container's `/sys/module` is the host's).
-If the container disagrees with the host, every NAS reads as having the
-spin-down remedy applied.
+**Answered 2026-11-07 on both rigs** for the release string and `/sys/module`:
+`system.info`'s `version` is the bare release (`25.10.7`, `27.0.0-RC.1`;
+`testdata/midclt/system-info-*.json`), and the probe container's `/sys/module`
+followed `modprobe -r drivetemp` and back exactly as the host's did
+(`testdata/kmod/`). `system.host_id` answered the `READONLY_ADMIN` key on both
+(`testdata/midclt/system-host-id-*.json`) and came back unchanged after a reboot of
+each guest.
 
 The lapse grace (`LAPSE_GRACE_SECONDS` in core's `remedies/spindown/status.ts`,
 also `UNVALIDATED(#439)`) assumes the hourly run unloads a reloaded driver within
@@ -463,6 +463,12 @@ journalctl -b -t spindown -o short-iso | head -3      # the first run's log line
 
 against the core app's first `remedy status` row after the boot. Running it
 reboots the guest; on the array it would spin every drive up.
+
+**Boot half answered 2026-11-07 on both rigs**, the remedy entered by hand: Post Init
+logged `drivetemp unloaded` 41 s (27.0.0-RC.1) and 68 s (25.10.7) after boot, and the
+SpinWatch containers started 4 s and 10 s after that, so a boot never shows core a
+loaded driver. **Left:** the hourly half, a reload seen mid-uptime and unloaded by the
+next cron run, which takes an hour to watch.
 
 ## What happens to a sample
 

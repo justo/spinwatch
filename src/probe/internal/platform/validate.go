@@ -42,7 +42,7 @@ func (s *Supervisor) Validate(ctx context.Context, cfg Config) Verdict {
 	}
 	defer conn.Close()
 
-	// UNVALIDATED(#439): system.host_id is stable and readable with READONLY_ADMIN;
+	// system.host_id is readable with READONLY_ADMIN and survived a reboot on both rigs (#439);
 	// an unavailable identity blocks managed changes, but never read-only monitoring.
 	identityCtx, cancel := context.WithTimeout(ctx, detectTimeout)
 	defer cancel()
