@@ -279,6 +279,17 @@ sqlite3 /data/spinwatch.db "SELECT pool, kind, started_at FROM maintenance_spans
 Settles `MATCH_LAG_SECONDS` (the largest delay seen, with margin) and the
 per-kind process list in `src/core/server/src/schedules/match.ts`.
 
+**Answered 2026-11-07 on both rigs** except for cloud backup. Each kind was scheduled
+for one minute and sampled from `/proc` at 20 ms: the first process of every kind
+started 0–2.6 s after the minute (scrub span, cron's command, `zfs send`/`zfs recv`
+under `middlewared (ze` / `mw-zettarepl`, `rclone` in `middlewared.service`, the
+`rsync` client in `middlewared.service` and its server in the SSH session), and
+SpinWatch stored `rsync` sessions on both pools. A scheduled cloud sync is cron
+running `midclt call cloudsync.sync <id>`. The rsync and cloud sync rows are
+`testdata/midclt/{rsynctask,cloudsync}-query-25.10.json`. **Left:** restic's process
+name and the cloud backup row; the guest cannot reach Docker Hub for an S3 server,
+and the `rclone serve s3` stand-in synced but the samples were lost.
+
 ## 11. Pool members napping in step — #331
 
 | | |

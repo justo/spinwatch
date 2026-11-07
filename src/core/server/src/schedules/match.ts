@@ -5,13 +5,13 @@ import { SMART_TEST_PROCESS, smartTestType } from './smartTest';
 // Matches observed activity to the scheduled task that started it (#236). See
 // the row in src/core/server/CLAUDE.md.
 
-// UNVALIDATED(#323): how long after its cron minute a task's first activity is
-// observed. Too short and real scheduled runs read as unscheduled; too long and
-// unrelated work starting just after a schedule is mislabelled as that task.
+// Every kind's first process started 0–3 s after its cron minute on both rigs (#323);
+// the rest is margin for a spin-up and a slow remote's listing before local reads.
 export const MATCH_LAG_SECONDS = 300;
 
-// UNVALIDATED(#323): the process each task kind's I/O is attributed to. A wrong
-// name means that kind never matches, and nothing reports the miss.
+// The comm each kind runs under, sampled on both rigs: zettarepl's `zfs send`/`recv`,
+// rsync's client and server, cloud sync's rclone (#323). UNVALIDATED(#323): restic,
+// never seen running; a wrong name means cloud backups never match, silently.
 const PROCESSES: Record<string, readonly string[]> = {
 	snapshot: ['middlewared', 'zettarepl'],
 	replication: ['middlewared', 'zettarepl', 'zfs'],
