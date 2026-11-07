@@ -1,26 +1,41 @@
 import type React from 'react';
 import { POWER_STATE_BY_KEY, type TimelinePowerState } from '@spinwatch/shared';
-import { isAwake, isUnevidenced } from './tracks/powerStatePalette';
+import { isAsleep, isUnevidenced } from './tracks/powerStatePalette';
 
 // Presentational pieces shared by the pool and drive timeline panels.
 
 const stateLabel = (s: TimelinePowerState): string => (POWER_STATE_BY_KEY[s]?.label ?? s).toLowerCase();
 
-// "status <state>" — the muted inline stat shared by the pool header and each
-// drill-down disk row (matches the design's DiskStatus/StatePill).
+type GlyphKind = 'awake' | 'lowpower' | 'asleep' | 'nodata';
+
+// idle_c is the one spun-up level that is not full speed — the design's "low power".
+const glyphKind = (s: TimelinePowerState): GlyphKind =>
+	isUnevidenced(s) || !POWER_STATE_BY_KEY[s]
+		? 'nodata'
+		: isAsleep(s)
+			? 'asleep'
+			: s === 'idle_c'
+				? 'lowpower'
+				: 'awake';
+
+const GLYPH: Record<Exclude<GlyphKind, 'nodata'>, string> = { awake: '●', lowpower: '◑', asleep: '○' };
+
+// "status" lead-in kept from the app; glyph + colour are the design system's state label.
 export function StatusStat({ state }: { state: TimelinePowerState }) {
-	// Spinning (not just the indeterminate ACTIVE reading) is what earns the warn
-	// colour here — a drive that is up is a drive that is not saving power.
-	const color = isUnevidenced(state)
-		? 'var(--fg-3)'
-		: isAwake(state)
-			? 'var(--warn)'
-			: state === 'sleep'
-				? '#9AADD0'
-				: 'var(--fg-1)';
+	const kind = glyphKind(state);
 	return (
-		<span style={{ fontSize: 10, color: 'var(--fg-3)', whiteSpace: 'nowrap' }}>
-			status <b style={{ color, fontWeight: 600, textTransform: 'lowercase' }}>{stateLabel(state)}</b>
+		<span className="sw-status-stat" data-state={kind}>
+			status
+			<span className="sw-state">
+				{kind === 'nodata' ? (
+					<span className="sw-state__ring" aria-hidden />
+				) : (
+					<span className="sw-state__mark" aria-hidden>
+						{GLYPH[kind]}
+					</span>
+				)}
+				{stateLabel(state)}
+			</span>
 		</span>
 	);
 }
