@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { systemChangesEnabled } from '@spinwatch/shared';
+import { REMEDY_TAG_PREFIX, systemChangesEnabled } from '@spinwatch/shared';
 import { getConfig } from '../../db';
 import { deleteConfig, upsertConfig } from '../../db/queries/config';
 import { ENTRIES_CHANGED_KEY, listRemedyManagedIds } from '../../db/queries/remedyManaged';
@@ -10,7 +10,6 @@ import { TRUENAS_VERSION_KEY } from '../../remedies/context';
 import { readTaggedEntries, type TaggedEntries } from '../../remedies/facts';
 import { EMPTY_HISTORY, nextHistory, type RemedyHistory } from '../../remedies/history';
 import { REMEDIES } from '../../remedies/registry';
-import { REMEDY_TAG_PREFIX } from '../../remedies/tag';
 import { versionGate } from '../../remedies/version';
 import type { Remedy, RemedyFacts, RemedyStatus } from '../../remedies/types';
 import { ProbeHttpError, type ProbeClient, type ProbeInfo } from '../probe-client';

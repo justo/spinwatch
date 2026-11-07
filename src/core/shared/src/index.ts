@@ -12,3 +12,5 @@ export * from './platterIo';
 export * from './logging';
 export * from './remedies';
 export * from './changes';
+export * from './remedyTag';
+export * from './managedSpindown';

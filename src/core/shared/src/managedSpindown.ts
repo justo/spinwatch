@@ -1,5 +1,5 @@
-import type { ManagedCronJob, ManagedPlan } from '@spinwatch/shared';
-import { remedyTag } from '../tag';
+import type { ManagedCronJob, ManagedPlan } from './remedies';
+import { remedyTag } from './remedyTag';
 
 const ID = 'truenas-spindown';
 const tagged = (what: string) => `${remedyTag(ID)} managed: ${what} (NAS-137887)`;

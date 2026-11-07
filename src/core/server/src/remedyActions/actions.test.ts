@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { RemedyActionResult } from '@spinwatch/shared';
+import { managedSpindown, type RemedyActionResult, remedyTag } from '@spinwatch/shared';
 import { getConfig, openMemoryDb } from '../db';
 import { upsertConfig } from '../db/queries/config';
 import { savePlatformCredential } from '../db/queries/platformCredential';
@@ -9,8 +9,6 @@ import { log } from '../log';
 import type { ProbeRemedyCredential, ProbeRemedyRequest } from '../poller/probe-client';
 import { recordRemedyStatuses } from '../poller/loop/remedy-status';
 import { remedyRoutes } from '../routes/api/remedies';
-import { managedSpindown } from '../remedies/spindown/managed';
-import { remedyTag } from '../remedies/tag';
 import { planFingerprint } from './fingerprint';
 
 const KEY = '7-writekeysecretvalue';

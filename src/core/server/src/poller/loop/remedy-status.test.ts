@@ -7,7 +7,7 @@ import { readRemedyStatuses, writeRemedyStatus } from '../../db/queries/remedySt
 import { log } from '../../log';
 import { readTaggedEntries } from '../../remedies/facts';
 import { LAPSE_GRACE_SECONDS } from '../../remedies/spindown/status';
-import { REMEDY_TAG_PREFIX } from '../../remedies/tag';
+import { REMEDY_TAG_PREFIX } from '@spinwatch/shared';
 import { ProbeHttpError, type ProbeInfo } from '../probe-client';
 import { RemedyStatusSync, TAGGED_EVERY_SECONDS, TAGGED_STALE_SECONDS } from './remedy-status';
 
