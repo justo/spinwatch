@@ -11,6 +11,7 @@ import {
 	type VersionGate,
 } from '@spinwatch/shared';
 import { REMEDIES } from './registry';
+import { managedBlocker } from './policy';
 import type { Evidence, Remedy, RemedyContext } from './types';
 import { versionGate } from './version';
 
@@ -62,18 +63,6 @@ function versionView(r: Remedy, nas: string | null, gate: VersionGate): RemedyVe
 				? `Verified on TrueNAS ${targets.join(', ')} (${verified}); this NAS runs ${nas}. Check the upstream bug before using it on another release.`
 				: `SpinWatch could not read this NAS’s TrueNAS release. This was verified on ${targets.join(', ')} (${verified}).`;
 	return { targets, verified_in: verified, nas, gate, note };
-}
-
-// Why the managed path cannot apply right now, or null when it can. The action
-// routes ask the same question before anything reaches the probe.
-export function managedBlocker(r: Remedy, gate: VersionGate, nas: string | null, facts: ManagedFacts): string | null {
-	if (!r.managedPlan) return 'SpinWatch cannot manage this one; follow the steps yourself.';
-	if (gate === 'untargeted')
-		return `Not offered on TrueNAS ${nas}: it targets ${r.targets.map(t => t.release).join(', ')}.`;
-	if (gate === 'unknown') return 'Needs the NAS’s TrueNAS release, which SpinWatch could not read.';
-	if (!facts.platformConfigured) return 'Needs SpinWatch connected to TrueNAS (Settings › TrueNAS).';
-	if (!facts.key.configured) return 'Needs a TrueNAS API key with the SYSTEM_CRON_WRITE role, entered below.';
-	return null;
 }
 
 // Undo needs only the key and something recorded: never the version gate, so a

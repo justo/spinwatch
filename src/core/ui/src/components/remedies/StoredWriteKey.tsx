@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { RemedyWriteKeyInfo } from '@spinwatch/shared';
 import { api } from '../../api';
-import { ROOT_WARNING } from './ManagedPath';
+import { DeleteWriteKey, ROOT_WARNING } from './WriteKeyControls';
 
 // On Settings, so a stored write key stays visible and deletable with System
 // changes switched off, when its own page is hidden (#430).
 export function StoredWriteKey() {
 	const [key, setKey] = useState<RemedyWriteKeyInfo | null>(null);
-	const [confirm, setConfirm] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
@@ -22,14 +21,7 @@ export function StoredWriteKey() {
 	}, []);
 
 	if (!key?.configured) return null;
-	const remove = async () => {
-		setError(null);
-		try {
-			setKey(await api.deleteRemedyWriteKey());
-		} catch (e) {
-			setError(e instanceof Error ? e.message : String(e));
-		}
-	};
+
 	return (
 		<div className="sw-set-row" data-section="stored-write-key">
 			<div>
@@ -44,20 +36,7 @@ export function StoredWriteKey() {
 				)}
 			</div>
 			<div className="sw-set-control">
-				{confirm ? (
-					<>
-						<button type="button" className="sw-btn sw-btn--danger" onClick={() => void remove()}>
-							Delete it now
-						</button>
-						<button type="button" className="sw-btn sw-btn--ghost" onClick={() => setConfirm(false)}>
-							Keep it
-						</button>
-					</>
-				) : (
-					<button type="button" className="sw-btn sw-btn--secondary" onClick={() => setConfirm(true)}>
-						Delete key
-					</button>
-				)}
+				<DeleteWriteKey onDeleted={setKey} onError={setError} />
 			</div>
 		</div>
 	);

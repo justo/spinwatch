@@ -13,7 +13,7 @@ import { managedFacts, TRUENAS_VERSION_KEY } from '../remedies/context';
 import { REMEDIES } from '../remedies/registry';
 import type { Remedy } from '../remedies/types';
 import { versionGate } from '../remedies/version';
-import { managedBlocker } from '../remedies/view';
+import { managedBlocker } from '../remedies/policy';
 import { planFingerprint } from './fingerprint';
 
 // The managed path (#430). See the `src/remedyActions/` row in src/core/server/CLAUDE.md.
@@ -84,7 +84,7 @@ async function send(
 	probe: RemedyProbe,
 	r: Remedy,
 	action: 'apply' | 'undo',
-	body: Omit<Parameters<RemedyProbe['remedyAction']>[0], 'action' | 'credential'> | null,
+	body: Omit<Parameters<RemedyProbe['remedyAction']>[0], 'action' | 'credential' | 'recorded'> | null,
 	now: number,
 ): Promise<RemedyActionResult> {
 	const key = getRemedyWriteKey(db);
@@ -113,20 +113,19 @@ async function send(
 		return refused('unavailable', 'The write key changed during validation. Try again.');
 	}
 	const prior = getRemedyManaged(db, r.id, target.hostId);
+	const recorded = { init_ids: prior?.initIds ?? [], cron_ids: prior?.cronIds ?? [] };
 	if (action === 'undo') {
 		if (!prior) return refused('unavailable', 'SpinWatch has no entries of its own recorded for this NAS.');
 		body = {
 			plan: prior.plan,
 			plan_fingerprint: prior.fingerprint,
-			recorded: { init_ids: prior.initIds, cron_ids: prior.cronIds },
 		};
 	} else {
 		if (!body) return refused('invalid', 'No managed plan was supplied.');
-		body = { ...body, recorded: { init_ids: prior?.initIds ?? [], cron_ids: prior?.cronIds ?? [] } };
 	}
 	let res: RemedyActionResult;
 	try {
-		res = await probe.remedyAction({ action, credential: lend(target.platform, key), ...body });
+		res = await probe.remedyAction({ action, credential: lend(target.platform, key), ...body, recorded });
 	} catch (e) {
 		// No answer means no ids to record: what was created, if anything, the next
 		// tagged read shows, and a second apply keeps it rather than duplicating it.
@@ -167,14 +166,7 @@ export async function applyManaged(
 	if (preview.fingerprint !== confirmedFingerprint) {
 		return refused('fingerprint_mismatch', 'The plan changed since you previewed it. Preview it again.');
 	}
-	return send(
-		db,
-		probe,
-		r,
-		'apply',
-		{ plan: preview.plan, plan_fingerprint: preview.fingerprint, recorded: recordedOf(db, r) },
-		now,
-	);
+	return send(db, probe, r, 'apply', { plan: preview.plan, plan_fingerprint: preview.fingerprint }, now);
 }
 
 // Undo sends the plan stored at apply time, so a later change to the plan never
@@ -186,11 +178,6 @@ export async function undoManaged(
 	now: number,
 ): Promise<RemedyActionResult> {
 	return send(db, probe, r, 'undo', null, now);
-}
-
-function recordedOf(db: Database, r: Remedy) {
-	const m = getRemedyManaged(db, r.id);
-	return { init_ids: m?.initIds ?? [], cron_ids: m?.cronIds ?? [] };
 }
 
 export async function saveValidatedWriteKey(
