@@ -1,0 +1,42 @@
+[
+  {
+    "id": 2,
+    "path": "/mnt/pool1/foobar/data",
+    "dataset": "pool1/foobar",
+    "relative_path": "data",
+    "user": "root",
+    "mode": "SSH",
+    "remotehost": null,
+    "remoteport": null,
+    "remotemodule": null,
+    "ssh_credentials": {
+      "id": 2,
+      "name": "sw-cap-ssh",
+      "type": "SSH_CREDENTIALS",
+      "attributes": "********"
+    },
+    "remotepath": "/mnt/pool2/capdest/rsync",
+    "direction": "PUSH",
+    "desc": "sw-cap rsync",
+    "schedule": {
+      "minute": "0",
+      "hour": "0",
+      "dom": "1",
+      "month": "1",
+      "dow": "*"
+    },
+    "recursive": true,
+    "times": true,
+    "compress": true,
+    "archive": false,
+    "delete": false,
+    "quiet": false,
+    "preserveperm": false,
+    "preserveattr": false,
+    "delayupdates": true,
+    "extra": [],
+    "enabled": true,
+    "locked": false,
+    "job": null
+  }
+]

@@ -286,7 +286,7 @@ under `middlewared (ze` / `mw-zettarepl`, `rclone` in `middlewared.service`, the
 `rsync` client in `middlewared.service` and its server in the SSH session), and
 SpinWatch stored `rsync` sessions on both pools. A scheduled cloud sync is cron
 running `midclt call cloudsync.sync <id>`. The rsync and cloud sync rows are
-`testdata/midclt/{rsynctask,cloudsync}-query-25.10.json`. **Left:** restic's process
+`testdata/midclt/{rsynctask,cloudsync}-query-{25.10,27}.json`. **Left:** restic's process
 name and the cloud backup row; the guest cannot reach Docker Hub for an S3 server,
 and the `rclone serve s3` stand-in synced but the samples were lost.
 

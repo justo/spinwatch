@@ -171,11 +171,13 @@ func TestScheduledTasks_DecodesTheCapturedRegistry(t *testing.T) {
 	}
 }
 
-// rsync and cloud sync rows as the READONLY_ADMIN key reads them on 25.10.7 (#323).
+// rsync and cloud sync rows as the READONLY_ADMIN key reads them on 25.10.7 and 27.0.0-RC.1 (#323).
 func TestScheduledTasks_DecodesTheCapturedPathTasks(t *testing.T) {
 	for _, c := range []struct{ kind, field, fixture string }{
 		{TaskRsync, "desc", "rsynctask-query-25.10.json"},
 		{TaskCloudSync, "description", "cloudsync-query-25.10.json"},
+		{TaskRsync, "desc", "rsynctask-query-27.json"},
+		{TaskCloudSync, "description", "cloudsync-query-27.json"},
 	} {
 		kind := c.kind
 		got, err := decodePathTasks(kind, c.field)(midcltCapture(t, c.fixture))
