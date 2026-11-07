@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { test, expect, stubAuth } from './fixtures';
 import { REMEDIES_OFF, REMEDIES_ON, SCRIPT } from './remedies';
 
-// System changes (#426) on the real route: the clipboard, the native select and
+// Patches (#426) on the real route: the clipboard, the native select and
 // the kill switch's effect on the nav are what happy-dom cannot prove.
 
 async function stub(page: Page, on: boolean) {
@@ -19,7 +19,7 @@ const card = '[data-remedy="truenas-spindown"]';
 test('the nav leads to the page and the card renders both paths', async ({ page, consoleErrors }) => {
 	await stub(page, true);
 	await page.goto('/inspection', { waitUntil: 'domcontentloaded' });
-	await page.getByRole('link', { name: 'System changes' }).click();
+	await page.getByRole('link', { name: 'Patches' }).click();
 	await expect(page).toHaveURL(/\/changes$/);
 	await expect(page.locator(card)).toBeVisible();
 	await expect(page.locator(`${card} [data-path="diy"]`)).toBeVisible();
@@ -68,6 +68,6 @@ test('switched off: no nav entry, and the page points to Settings', async ({ pag
 	// The disabled page only renders once the config has resolved, so the nav check below is not vacuous.
 	await expect(page.locator('[data-state="disabled"]')).toContainText('switched off');
 	await expect(page.getByRole('link', { name: 'Sleep inspection' })).toBeVisible();
-	await expect(page.getByRole('link', { name: 'System changes' })).toHaveCount(0);
+	await expect(page.getByRole('link', { name: 'Patches' })).toHaveCount(0);
 	await expect(page.locator(card)).toHaveCount(0);
 });

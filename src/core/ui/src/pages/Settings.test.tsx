@@ -11,7 +11,7 @@ beforeEach(() => {
 	resetSystemChangesEnabledForTests();
 });
 
-describe('Settings: System changes kill switch', () => {
+describe('Settings: Patches kill switch', () => {
 	test('switching it off saves the key and hides the section at once', async () => {
 		vi.spyOn(api, 'getConfig').mockResolvedValue({});
 		const patch = vi.spyOn(api, 'patchConfig').mockResolvedValue(undefined as never);
@@ -21,7 +21,7 @@ describe('Settings: System changes kill switch', () => {
 				<Settings />
 			</TimeFormatProvider>,
 		);
-		const toggle = await screen.findByRole('switch', { name: 'Show System changes' });
+		const toggle = await screen.findByRole('switch', { name: 'Show Patches' });
 		expect(toggle).toHaveAttribute('aria-checked', 'true');
 		await waitFor(() => expect(shared.result.current).toBe(true));
 
@@ -40,6 +40,6 @@ describe('Settings: System changes kill switch', () => {
 				<Settings />
 			</TimeFormatProvider>,
 		);
-		expect(await screen.findByRole('switch', { name: 'Show System changes' })).toHaveAttribute('aria-checked', 'false');
+		expect(await screen.findByRole('switch', { name: 'Show Patches' })).toHaveAttribute('aria-checked', 'false');
 	});
 });

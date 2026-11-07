@@ -52,7 +52,7 @@ const MAIN_NAV: NavEntry[] = [
 ];
 
 // Beside Sleep inspection, whose findings are its evidence; hidden by the Settings kill switch.
-const CHANGES_NAV: NavEntry = { to: '/changes', label: 'System changes', icon: 'changes' };
+const CHANGES_NAV: NavEntry = { to: '/changes', label: 'Patches', icon: 'changes' };
 
 // Shown only once a capture exists on disk (tools/replace-capture/capture.sh).
 // A permanent entry for a one-off hardware operation would be dead weight in
