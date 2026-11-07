@@ -15,7 +15,8 @@ you request them.
 - **Wake attribution** linking transitions to processes, files, containers, apps,
   scheduled tasks, ZFS maintenance, snapshots, transaction group commits and host
   daemons, with connected-client snapshots for SMB wakes. Some wakes remain
-  unexplained.
+  unexplained. Container names come from TrueNAS Apps; other containers are
+  attributed to their processes.
 - **Continuous activity tracking** showing what keeps drives awake, with platter
   I/O recorded alongside power state.
 - **Sleep inspection and alerts** for drives that never sleep, changes in sleep
@@ -51,10 +52,15 @@ Hiding System changes in Settings does not remove installed jobs.
 Separate **Sleep** controls can put an ATA drive or a pool's drives into standby
 after confirmation, without changing their standby timers.
 
-## Requirements
+## Supported
 
 - **TrueNAS SCALE 25.04 or 25.10**, with support prepared for 27. See
   [platform support](docs/PLATFORM-SUPPORT.md).
+- **Direct-attached SATA HDDs**, including EPC power states where available.
+- **One NAS per installation**, with multiple pools and drives.
+
+## Requirements
+
 - **A TrueNAS API key**, preferably for a user with the `READONLY_ADMIN` role.
   First-run setup guides you through creating one.
 - **An x86-64-v2 CPU.** Some older processors, including those in the HP
@@ -67,15 +73,10 @@ after confirmation, without changing their standby timers.
 
 ## Not supported
 
-- **TrueNAS CORE or other operating systems.**
-- **TrueNAS releases older than 25.04.**
-- **SSDs and NVMe drives.**
+- **TrueNAS CORE, other operating systems, or releases older than 25.04.**
+- **SSDs, NVMe, USB-attached drives and hardware RAID volumes.**
 - **Native SAS drives.** Support is deferred
   ([#355](https://github.com/justo/spinwatch/issues/355)).
-- **Hardware RAID volumes.**
-- **USB-attached drives.**
-- **More than one NAS per install.**
-- **Naming containers outside TrueNAS Apps.**
 - **Distinguishing scheduled from manual runs** for scrub, snapshot, rsync, cron
   and cloud backup jobs.
 
