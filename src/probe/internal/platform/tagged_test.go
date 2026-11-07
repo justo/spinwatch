@@ -33,6 +33,7 @@ func readonlyAnswers(t *testing.T, release string) map[string]json.RawMessage {
 	if out["initshutdownscript.query"] == nil || out["cronjob.query"] == nil {
 		t.Fatalf("capture %s lacks a READONLY_ADMIN query of both methods", release)
 	}
+	out["system.info"] = midcltCapture(t, "system-info-"+release+".json")
 	return out
 }
 
@@ -49,17 +50,18 @@ func taggedConn(answers map[string]json.RawMessage, errs map[string]error, calls
 		if err, ok := errs[method]; ok {
 			return nil, err
 		}
-		if method == "system.info" {
-			return json.RawMessage(`{"version": "25.10.7", "hostname": "mynas"}`), nil
-		}
 		if a, ok := answers[method]; ok {
 			return a, nil
+		}
+		if method == "system.info" {
+			return json.RawMessage(`{"version": "25.10.7", "hostname": "mynas"}`), nil
 		}
 		return json.RawMessage(`[]`), nil
 	}}
 }
 
 func TestTaggedEntries_DecodesTheCapturedShapes(t *testing.T) {
+	versions := map[string]string{"25.10": "25.10.7", "27": "27.0.0-RC.1"}
 	for _, release := range []string{"25.10", "27"} {
 		t.Run(release, func(t *testing.T) {
 			got, err := supervisorOn(t, taggedConn(readonlyAnswers(t, release), nil, nil)).
@@ -87,8 +89,8 @@ func TestTaggedEntries_DecodesTheCapturedShapes(t *testing.T) {
 			if got.CronJobs[0].Schedule.Dow != "1-6" || got.CronJobs[1].Schedule.Hour != "0,1,4-23" {
 				t.Errorf("schedules = %+v / %+v", got.CronJobs[0].Schedule, got.CronJobs[1].Schedule)
 			}
-			if got.Version != "25.10.7" {
-				t.Errorf("version = %q", got.Version)
+			if got.Version != versions[release] {
+				t.Errorf("version = %q, want %q", got.Version, versions[release])
 			}
 		})
 	}

@@ -1,0 +1,5 @@
+before: host=loaded container=loaded info=True
+after modprobe -r: host=unloaded container=unloaded info=False
+after modprobe: host=loaded container=loaded info=True
+478 475 0:90 / /sys rw,nosuid,nodev,noexec,relatime - sysfs sysfs rw
+479 478 0:44 / /sys/fs/cgroup rw,nosuid,nodev,noexec,relatime - cgroup2 cgroup rw

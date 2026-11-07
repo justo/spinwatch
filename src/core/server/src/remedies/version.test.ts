@@ -12,6 +12,8 @@ describe('releaseOf', () => {
 		['25.4.2', '25.04'],
 		['26.0.0-BETA.3', '26.00'],
 		['TS-27.0.0-RC.1', '27.00'],
+		// system.info's `version`, as captured on the rigs (#439).
+		['27.0.0-RC.1', '27.00'],
 		['24.10.2', '24.10'],
 		['', null],
 		[null, null],

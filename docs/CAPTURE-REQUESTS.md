@@ -428,24 +428,13 @@ stay stable for write keys and managed entry IDs to stay bound to their NAS.
 This is a middleware read and does not wake drives. An unavailable ID disables
 managed changes; it does not disable monitoring.
 
-| | |
-|---|---|
-| Source | Either: the rig answers both |
-| Wakes drives | **No**: a sysfs stat and a middleware read |
-| Run as | root on the host, then inside the probe container |
-
-```sh
-midclt call system.info | jq .version                          # the release string remedies gate on
-test -d /sys/module/drivetemp && echo loaded || echo unloaded  # on the host
-docker exec <probe container> sh -c 'test -d /sys/module/drivetemp && echo loaded || echo unloaded'
-modprobe -r drivetemp   # then both of the last two again; modprobe drivetemp to restore
-```
-
-Settles `UNVALIDATED(#439)` in `internal/platform/tagged.go` (that `system.info`
-names the release in `version`, which core's `releaseOf` reads as `25.10`) and in
-`internal/kmod/kmod.go` (that the probe container's `/sys/module` is the host's).
-If the container disagrees with the host, every NAS reads as having the
-spin-down remedy applied.
+**Answered 2026-11-07 on both rigs** for the release string and `/sys/module`:
+`system.info`'s `version` is the bare release (`25.10.7`, `27.0.0-RC.1`;
+`testdata/midclt/system-info-*.json`), and the probe container's `/sys/module`
+followed `modprobe -r drivetemp` and back exactly as the host's did
+(`testdata/kmod/`). `system.host_id` answered the `READONLY_ADMIN` key on both
+(`testdata/midclt/system-host-id-*.json`); whether it survives a reboot is what is
+left of the first paragraph.
 
 The lapse grace (`LAPSE_GRACE_SECONDS` in core's `remedies/spindown/status.ts`,
 also `UNVALIDATED(#439)`) assumes the hourly run unloads a reloaded driver within

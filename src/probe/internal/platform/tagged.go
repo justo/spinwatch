@@ -73,8 +73,7 @@ func (s *Supervisor) TaggedEntries(ctx context.Context, prefix string) (TaggedEn
 	}
 	var out TaggedEntries
 
-	// UNVALIDATED(#439): that system.info names the release in `version`. Wrong,
-	// and every remedy's release reads unknown, which leaves gating closed.
+	// `version` is the bare release, `25.10.7` or `27.0.0-RC.1` (testdata/midclt/system-info-*).
 	var info struct {
 		Version string `json:"version"`
 	}
