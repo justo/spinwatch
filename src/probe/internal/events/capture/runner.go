@@ -51,10 +51,14 @@ type Runner struct {
 	mu           sync.RWMutex
 	excluded     map[string]bool
 	mountTable   map[string]string
+	byDataset    map[string]string
 	currentPaths []string
 	access       []PoolAccess
 
 	resync chan struct{}
+
+	// hostPaths is only touched by processEvents on the Run goroutine.
+	hostPaths *hostPaths
 
 	// Coalescing state — only touched by processEvents on the Run goroutine,
 	// so no locking is needed.
@@ -84,6 +88,7 @@ func NewRunner(buf *events.Buffer, mountTable map[string]string, rediscover func
 		watchedFSMagic:    defaultWatchedFSMagic,
 		mountinfoPath:     defaultMountinfoPath,
 		resync:            make(chan struct{}, 1),
+		hostPaths:         newHostPaths(),
 	}
 	r.setMountTable(mountTable)
 	return r
@@ -166,6 +171,7 @@ func (r *Runner) setMountTable(table map[string]string) {
 	}
 	r.mu.Lock()
 	r.mountTable = table
+	r.byDataset = hostMountpoints(table)
 	r.currentPaths = paths
 	r.access = access
 	r.mu.Unlock()

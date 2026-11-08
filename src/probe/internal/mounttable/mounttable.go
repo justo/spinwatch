@@ -16,6 +16,7 @@ import (
 type Mount struct {
 	ID         int
 	Parent     int
+	Root       string // the directory of the filesystem mounted here; "/" for all of it
 	Mountpoint string
 	FSType     string
 	Source     string
@@ -67,6 +68,7 @@ func parseLine(line string) (Mount, bool) {
 	return Mount{
 		ID:         id,
 		Parent:     parent,
+		Root:       unescape(fields[3]),
 		Mountpoint: unescape(fields[4]),
 		FSType:     after[0],
 		Source:     unescape(after[1]),

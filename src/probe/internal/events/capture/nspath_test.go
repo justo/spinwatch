@@ -1,0 +1,151 @@
+package capture
+
+import (
+	"errors"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/justo/spinwatch/src/probe/internal/mounttable"
+)
+
+func mountinfoCapture(t *testing.T, name string) []mounttable.Mount {
+	t.Helper()
+	mounts, err := mounttable.Read(filepath.Join("..", "..", "..", "test", "hostsim", "testdata", "mountinfo", name))
+	if err != nil {
+		t.Fatalf("read capture: %v", err)
+	}
+	return mounts
+}
+
+type fakeClock struct{ at time.Time }
+
+func (c *fakeClock) now() time.Time { return c.at }
+
+// newCaptureHostPaths serves the container capture for pid 4242 and the host
+// capture for pid 1; any other pid has exited.
+func newCaptureHostPaths(t *testing.T) (*hostPaths, map[string]string, *int, *fakeClock) {
+	t.Helper()
+	container := mountinfoCapture(t, "25.10.7-container.txt")
+	host := mountinfoCapture(t, "25.10.7.txt")
+	reads := 0
+	clock := &fakeClock{at: time.Unix(1_800_000_000, 0)}
+	h := &hostPaths{
+		readMounts: func(pid int) ([]mounttable.Mount, error) {
+			reads++
+			switch pid {
+			case 4242:
+				return container, nil
+			case 1:
+				return host, nil
+			}
+			return nil, errors.New("no such process")
+		},
+		now:     clock.now,
+		byMount: make(map[uint64]mountRef),
+	}
+	return h, hostMountpoints(mounttable.Visible(host, "zfs")), &reads, clock
+}
+
+func TestTranslatePlacesContainerPathsOnTheHost(t *testing.T) {
+	cases := []struct {
+		name  string
+		mntID uint64
+		raw   string
+		want  string
+	}{
+		{"dataset bound whole", 746, "/x/privtest-ctr.txt", "/mnt/pool1/privtest-ctr.txt"},
+		{"child dataset under the bind", 747, "/x/foobar/a.txt", "/mnt/pool1/foobar/a.txt"},
+		{"subdirectory bound", 748, "/y/b.txt", "/mnt/pool1/sw454dir/b.txt"},
+		{"the mountpoint itself", 746, "/x", "/mnt/pool1"},
+		{"docker's own file bind", 749, "/etc/resolv.conf",
+			"/mnt/.ix-apps/docker/containers/53bff304ba96e2c4a7f540e9bc134a83d0fd52823a86c27820b0402810fe8393/resolv.conf"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, byDataset, _, _ := newCaptureHostPaths(t)
+			got, ok := h.translate(4242, tc.mntID, tc.raw, byDataset, "zfs")
+			if !ok || got != tc.want {
+				t.Errorf("translate(%q) = %q, %v; want %q", tc.raw, got, ok, tc.want)
+			}
+		})
+	}
+}
+
+func TestTranslateLeavesHostPathsAlone(t *testing.T) {
+	h, byDataset, _, _ := newCaptureHostPaths(t)
+	got, ok := h.translate(1, 63, "/mnt/pool1/privtest-host.txt", byDataset, "zfs")
+	if !ok || got != "/mnt/pool1/privtest-host.txt" {
+		t.Errorf("host path = %q, %v; want it unchanged", got, ok)
+	}
+}
+
+func TestTranslateServesAKnownMountAfterTheWriterExits(t *testing.T) {
+	h, byDataset, _, _ := newCaptureHostPaths(t)
+	h.translate(4242, 746, "/x/first.txt", byDataset, "zfs")
+	got, ok := h.translate(9999, 746, "/x/second.txt", byDataset, "zfs")
+	if !ok || got != "/mnt/pool1/second.txt" {
+		t.Errorf("exited writer on a seen mount = %q, %v; want /mnt/pool1/second.txt", got, ok)
+	}
+}
+
+func TestTranslateKeepsTheRawPathWhenItCannotPlaceIt(t *testing.T) {
+	cases := []struct {
+		name  string
+		pid   int
+		mntID uint64
+		raw   string
+	}{
+		{"writer exited before its mount was seen", 9999, 746, "/x/a.txt"},
+		{"another pid namespace", 0, 746, "/x/a.txt"},
+		{"not a zfs mount", 4242, 740, "/dev/null"},
+		{"mount id not in the writer's table", 4242, 1, "/x/a.txt"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h, byDataset, _, _ := newCaptureHostPaths(t)
+			if got, ok := h.translate(tc.pid, tc.mntID, tc.raw, byDataset, "zfs"); ok || got != tc.raw {
+				t.Errorf("translate = %q, %v; want %q unplaced", got, ok, tc.raw)
+			}
+		})
+	}
+}
+
+func TestTranslateNeedsTheDatasetMountedOnTheHost(t *testing.T) {
+	h, byDataset, _, _ := newCaptureHostPaths(t)
+	delete(byDataset, "pool1")
+	if got, ok := h.translate(4242, 746, "/x/a.txt", byDataset, "zfs"); ok || got != "/x/a.txt" {
+		t.Errorf("translate = %q, %v; want the raw path while pool1 is unmounted", got, ok)
+	}
+}
+
+// Mount ids are reused, so a cached entry is re-read once it is old or no
+// longer fits the path it is asked about.
+func TestTranslateRereadsAStaleOrMismatchedMount(t *testing.T) {
+	h, byDataset, reads, clock := newCaptureHostPaths(t)
+	h.translate(4242, 746, "/x/a.txt", byDataset, "zfs")
+	h.translate(4242, 746, "/x/b.txt", byDataset, "zfs")
+	if *reads != 1 {
+		t.Fatalf("reads = %d after two events on one mount, want 1", *reads)
+	}
+	clock.at = clock.at.Add(mountRefTTL + time.Second)
+	h.translate(4242, 746, "/x/c.txt", byDataset, "zfs")
+	if *reads != 2 {
+		t.Errorf("reads = %d after the entry aged out, want 2", *reads)
+	}
+	h.byMount[746] = mountRef{mountpoint: "/elsewhere", root: "/", source: "pool1", seen: clock.at}
+	if got, _ := h.translate(4242, 746, "/x/d.txt", byDataset, "zfs"); got != "/mnt/pool1/d.txt" {
+		t.Errorf("mismatched entry = %q, want it re-read to /mnt/pool1/d.txt", got)
+	}
+}
+
+func TestHostMountpointsPrefersTheShortestPath(t *testing.T) {
+	got := hostMountpoints(map[string]string{
+		"/var/db/system/cores":      "pool1/.system/cores",
+		"/var/lib/systemd/coredump": "pool1/.system/cores",
+		"/mnt/pool1":                "pool1",
+	})
+	if got["pool1/.system/cores"] != "/var/db/system/cores" || got["pool1"] != "/mnt/pool1" {
+		t.Errorf("hostMountpoints = %v", got)
+	}
+}
