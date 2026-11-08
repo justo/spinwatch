@@ -88,7 +88,7 @@ func (a *Attributor) Attribute(pid int) ProcessAttribution {
 	if cached, ok := a.cache.get(pid); ok && !a.renamed(pid, cached) {
 		if cached.ContainerID != "" && cached.ContainerName == "" {
 			a.resolveContainer(&cached)
-			a.cache.put(pid, cached)
+			a.cache.update(pid, cached)
 		}
 		return cached
 	}

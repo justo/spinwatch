@@ -57,3 +57,13 @@ func (c *pidCache) put(pid int, attr ProcessAttribution) {
 	}
 	c.entries[pid] = cacheEntry{attr: attr, at: c.now()}
 }
+
+// update swaps an entry's attribution without restarting its TTL, so a hit that
+// fills in a late container name cannot keep a pid's entry alive indefinitely.
+func (c *pidCache) update(pid int, attr ProcessAttribution) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if entry, ok := c.entries[pid]; ok {
+		c.entries[pid] = cacheEntry{attr: attr, at: entry.at}
+	}
+}

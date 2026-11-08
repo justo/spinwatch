@@ -230,3 +230,23 @@ func TestAttribute_NamesAContainerTheRegistryLearnsLater(t *testing.T) {
 		t.Errorf("resolver asked %d times, want 2: a named entry is not re-resolved", reads)
 	}
 }
+
+func TestAttribute_AnUnnamedContainerHitDoesNotExtendTheTTL(t *testing.T) {
+	root := t.TempDir()
+	writeProc(t, root, 4242, map[string]string{
+		"comm":    "worker\n",
+		"cmdline": "worker\x00",
+		"cgroup":  "0::/docker/abc123def456abc123def456\n",
+	})
+	a := newAttributor(&mockResolver{onResolve: func(string) ContainerInfo { return ContainerInfo{} }}, root)
+	now := time.Unix(0, 0)
+	a.cache.now = func() time.Time { return now }
+	a.Attribute(4242)
+	now = now.Add(pidCacheTTL / 2)
+	a.Attribute(4242)
+	writeProc(t, root, 4242, map[string]string{"comm": "worker\n", "cmdline": "worker\x00--reused\x00"})
+	now = now.Add(pidCacheTTL/2 + time.Second)
+	if got := a.Attribute(4242).CommandLine; got != "worker --reused" {
+		t.Errorf("CommandLine = %q, want the entry to expire on its original TTL", got)
+	}
+}
