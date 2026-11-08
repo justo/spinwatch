@@ -67,7 +67,7 @@ func TestClassifyHostErr(t *testing.T) {
 			stderr:  "nsenter: cannot open /proc/1/ns/mnt: Permission denied",
 			code:    1,
 			want:    ErrHostNamespace,
-			wantMsg: "pid:host and CAP_SYS_ADMIN",
+			wantMsg: "CAP_SYS_PTRACE and apparmor:unconfined",
 		},
 		{
 			name:    "namespace unreachable — no such process",

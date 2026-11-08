@@ -66,9 +66,7 @@ The issue tracker has the full list. These are the major pieces:
 - **Sleep advice** ([#220](https://github.com/justo/spinwatch/issues/220)): a per-pool
   report of why it isn't sleeping and what to change, in order of how much sleep each
   cause costs, with TrueNAS-specific remedies and a check that the fix worked.
-- **TrueNAS catalog app** ([#44](https://github.com/justo/spinwatch/issues/44)), with no
-  `privileged: true` once the minimal profile is validated on hardware
-  ([#148](https://github.com/justo/spinwatch/issues/148)).
+- **TrueNAS catalog app** ([#44](https://github.com/justo/spinwatch/issues/44)).
 - **Notifications** for unexpected wakes
   ([#38](https://github.com/justo/spinwatch/issues/38)).
 - **The SMB client behind an `smbd` wake**, shown on the wake
@@ -139,8 +137,9 @@ access. That privilege is confined to one of its two containers.
 
 - **`probe` is privileged, `core` is not.** The probe uses fanotify (`CAP_SYS_ADMIN`),
   ATA pass-through (`CAP_SYS_RAWIO`), the host PID namespace, `/dev`, and `/mnt`
-  read-only. It currently also runs with `privileged: true`, which
-  [#148](https://github.com/justo/spinwatch/issues/148) aims to remove. The `core`
+  read-only. Running host tools through `nsenter` also needs `CAP_SYS_PTRACE` and an
+  unconfined AppArmor label. It does not run `privileged`
+  ([#148](https://github.com/justo/spinwatch/issues/148)). The `core`
   container has no added capabilities and no host mounts. It doesn't mount the Docker
   socket either: apps are named from TrueNAS's app registry.
 - **One package runs external commands.** Every binary the probe runs goes through
