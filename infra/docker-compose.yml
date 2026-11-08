@@ -25,6 +25,7 @@ services:
       - SYS_PTRACE
     security_opt:
       - apparmor:unconfined
+      - no-new-privileges:true
     pid: host
     # Without this /proc/<pid>/cgroup is namespace-relative and unit-anchored
     # attribution silently stops matching (#176).
