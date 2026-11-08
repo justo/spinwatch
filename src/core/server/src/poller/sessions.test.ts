@@ -40,6 +40,14 @@ const GAP = 120;
 const SAMPLE = 10;
 
 describe('SessionTable', () => {
+	test('keeps one session per dataset, each extended by its own IO (#423)', () => {
+		const t = new SessionTable(GAP, SAMPLE);
+		t.ingest([pg({ firstUnix: 1000, lastUnix: 1000 }), pg({ dataset: 'tank', firstUnix: 1000, lastUnix: 1000 })], 1000);
+		const dirty = t.ingest([pg({ firstUnix: 1030, lastUnix: 1030, readCount: 3 })], 1030);
+		expect(t.openCount()).toBe(2);
+		expect(dirty.map(s => [s.dataset, s.read_count, s.ended_at])).toEqual([['tank/shared', 4, 1030]]);
+	});
+
 	test('opens a new session on first activity', () => {
 		const t = new SessionTable(GAP, SAMPLE);
 		const dirty = t.ingest([pg({ firstUnix: 1000, lastUnix: 1000 })], 1000);

@@ -15,6 +15,7 @@ function wake(db: DB, at: number, attr: Partial<WakeAttribution>) {
 			{
 				process_name: 'jellyfin',
 				pool: 'tank',
+				dataset: 'tank/shared',
 				source: 'file',
 				read_count: 1,
 				write_count: 1,

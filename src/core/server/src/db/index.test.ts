@@ -400,6 +400,7 @@ describe('io_sessions helpers (#84)', () => {
 					{
 						process_name: 'jellyfin',
 						pool: 'tank',
+						dataset: 'tank/shared',
 						source: 'file',
 						read_count: 1,
 						write_count: 1,
@@ -418,6 +419,20 @@ describe('io_sessions helpers (#84)', () => {
 			wake(db, 1200);
 			flushIoSessions(db, [session({ started_at: 1100, ended_at: 1400 })]);
 			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(1);
+		});
+
+		test('leaves the same process on another dataset alone (#423)', () => {
+			const db = openMemoryDb();
+			wake(db, 1200);
+			flushIoSessions(db, [
+				session({ started_at: 1100, ended_at: 1400 }),
+				session({ dataset: 'tank', started_at: 1100, ended_at: 1400 }),
+			]);
+			const rows = queryIoSessions(db, { from: 1000, to: 2000 });
+			expect(rows.map(r => [r.dataset, r.woke_disk])).toEqual([
+				['tank/shared', 1],
+				['tank', 0],
+			]);
 		});
 
 		test('leaves a same-identity session at an unrelated time alone', () => {
