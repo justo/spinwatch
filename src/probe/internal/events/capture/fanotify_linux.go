@@ -231,15 +231,36 @@ func (r *Runner) hostPath(eventFD, pid int, raw string, byDataset map[string]str
 	if len(byDataset) == 0 {
 		return raw
 	}
-	var stx unix.Statx_t
-	if err := unix.Statx(eventFD, "", unix.AT_EMPTY_PATH, unix.STATX_MNT_ID, &stx); err != nil || stx.Mask&unix.STATX_MNT_ID == 0 {
+	mnt, ok := mountOf(eventFD)
+	if !ok {
 		return raw
 	}
-	path, ok := r.hostPaths.translate(pid, stx.Mnt_id, raw, byDataset, r.watchedFSType)
+	path, ok := r.hostPaths.translate(pid, mnt, raw, byDataset, r.watchedFSType)
 	if !ok {
-		r.log.Debug("event path not placed on the host", "path", raw, "pid", pid, "mnt_id", stx.Mnt_id)
+		r.log.Debug("event path not placed on the host", "path", raw, "pid", pid, "mnt_id", mnt.key.id)
 	}
 	return path
+}
+
+// mountOf must run before fd is closed: the legacy id is read from it lazily.
+func mountOf(fd int) (eventMount, bool) {
+	legacy := func() (uint64, bool) { return statxMountID(fd, unix.STATX_MNT_ID) }
+	if id, ok := statxMountID(fd, unix.STATX_MNT_ID_UNIQUE); ok {
+		return eventMount{key: mountKey{id: id, unique: true}, legacy: legacy}, true
+	}
+	id, ok := legacy()
+	if !ok {
+		return eventMount{}, false
+	}
+	return eventMount{key: mountKey{id: id}, legacy: func() (uint64, bool) { return id, true }}, true
+}
+
+func statxMountID(fd, mask int) (uint64, bool) {
+	var stx unix.Statx_t
+	if err := unix.Statx(fd, "", unix.AT_EMPTY_PATH, mask, &stx); err != nil || stx.Mask&uint32(mask) == 0 {
+		return 0, false
+	}
+	return stx.Mnt_id, true
 }
 
 // isRepeat coalesces consecutive duplicates before attribution: sequential

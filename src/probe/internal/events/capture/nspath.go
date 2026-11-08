@@ -15,7 +15,20 @@ import (
 type hostPaths struct {
 	readMounts func(pid int) ([]mounttable.Mount, error)
 	now        func() time.Time
-	byMount    map[uint64]mountRef
+	byMount    map[mountKey]mountRef
+}
+
+// mountKey is the unique mount id where the kernel has one (6.8+), which is
+// never reused; the mountinfo id is reused lowest-free as soon as a mount goes.
+type mountKey struct {
+	id     uint64
+	unique bool
+}
+
+// eventMount carries the cache key and the mountinfo id, read only on a miss.
+type eventMount struct {
+	key    mountKey
+	legacy func() (uint64, bool)
 }
 
 type mountRef struct {
@@ -25,8 +38,8 @@ type mountRef struct {
 	seen       time.Time
 }
 
-// Mount ids are reused once a mount is gone, so an entry is trusted only this
-// long, and only while the raw path still sits under its mountpoint.
+// A legacy mount id is reused once its mount is gone, so its entry is trusted
+// only this long; any entry only while the raw path still sits under it.
 const (
 	mountRefTTL     = 10 * time.Minute
 	mountRefMaxSize = 4096
@@ -38,20 +51,28 @@ func newHostPaths() *hostPaths {
 			return mounttable.Read(fmt.Sprintf("/proc/%d/mountinfo", pid))
 		},
 		now:     time.Now,
-		byMount: make(map[uint64]mountRef),
+		byMount: make(map[mountKey]mountRef),
 	}
 }
 
 // translate returns raw unchanged, with ok false, when the mount cannot be
 // placed: the writer gone before its mount was seen, or a source the host has
 // not mounted.
-func (h *hostPaths) translate(pid int, mntID uint64, raw string, hostMountpoint map[string]string, fsType string) (string, bool) {
-	ref, found := h.byMount[mntID]
-	if !found || h.now().Sub(ref.seen) > mountRefTTL || !under(raw, ref.mountpoint) {
-		ref, found = h.lookup(pid, mntID, fsType)
+func (h *hostPaths) translate(pid int, mnt eventMount, raw string, hostMountpoint map[string]string, fsType string) (string, bool) {
+	ref, found := h.byMount[mnt.key]
+	if !found || (!mnt.key.unique && h.now().Sub(ref.seen) > mountRefTTL) || !under(raw, ref.mountpoint) {
+		id, ok := mnt.legacy()
+		if !ok {
+			return raw, false
+		}
+		ref, found = h.lookup(pid, id, fsType)
 		if !found || !under(raw, ref.mountpoint) {
 			return raw, false
 		}
+		if len(h.byMount) >= mountRefMaxSize {
+			clear(h.byMount)
+		}
+		h.byMount[mnt.key] = ref
 	}
 	base, mounted := hostMountpoint[ref.source]
 	if !mounted {
@@ -75,12 +96,7 @@ func (h *hostPaths) lookup(pid int, mntID uint64, fsType string) (mountRef, bool
 		if m.FSType != fsType {
 			return mountRef{}, false
 		}
-		if len(h.byMount) >= mountRefMaxSize {
-			clear(h.byMount)
-		}
-		ref := mountRef{mountpoint: m.Mountpoint, root: m.Root, source: m.Source, seen: h.now()}
-		h.byMount[mntID] = ref
-		return ref, true
+		return mountRef{mountpoint: m.Mountpoint, root: m.Root, source: m.Source, seen: h.now()}, true
 	}
 	return mountRef{}, false
 }
