@@ -13,6 +13,7 @@ import { registerDisk } from '../../db';
 import { setStoredLogLevel } from '../../db/queries/logLevels';
 import { log } from '../../log';
 import { afterDatabaseReplaced } from '../../logLevels';
+import { dataEpoch } from '../../timeline/epoch';
 
 const CREDS = { AUTH_USERNAME: 'admin', AUTH_PASSWORD: 'hunter22', AUTH_SECRET: 'test-secret' };
 
@@ -256,8 +257,10 @@ describe('database maintenance — the poll loop is told the database changed', 
 	test('reset notifies', async () => {
 		const { app, replaced } = await makeApp();
 		const cookie = await sessionCookie(app);
+		const before = dataEpoch();
 		await call(app, cookie, 'reset');
 		expect(replaced.count).toBe(1);
+		expect(dataEpoch()).not.toBe(before);
 	});
 
 	test('import notifies', async () => {
@@ -265,22 +268,28 @@ describe('database maintenance — the poll loop is told the database changed', 
 		const cookie = await sessionCookie(app);
 		const snapshot = new Uint8Array(await (await call(app, cookie, 'export')).arrayBuffer());
 
+		const before = dataEpoch();
 		await call(app, cookie, 'import', { body: upload(snapshot) });
 		expect(replaced.count).toBe(1);
+		expect(dataEpoch()).not.toBe(before);
 	});
 
 	test('export does not notify — it changes nothing', async () => {
 		const { app, replaced } = await makeApp();
 		const cookie = await sessionCookie(app);
+		const before = dataEpoch();
 		await call(app, cookie, 'export');
 		expect(replaced.count).toBe(0);
+		expect(dataEpoch()).toBe(before);
 	});
 
 	test('a rejected import does not notify', async () => {
 		const { app, replaced } = await makeApp();
 		const cookie = await sessionCookie(app);
+		const before = dataEpoch();
 		await call(app, cookie, 'import', { body: upload(new TextEncoder().encode('not a database')) });
 		expect(replaced.count).toBe(0);
+		expect(dataEpoch()).toBe(before);
 	});
 });
 

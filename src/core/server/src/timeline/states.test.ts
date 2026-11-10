@@ -1,0 +1,115 @@
+import { describe, test, expect } from 'bun:test';
+import { openMemoryDb, registerDisk, insertState } from '../db';
+import { queryStateTiles, STATE_CODES, TILE_ROW_CAP } from './states';
+
+const TILE = 3600;
+const T0 = 1_700_000_000 - (1_700_000_000 % TILE);
+const code = (key: string) => STATE_CODES.indexOf(key);
+
+function setup() {
+	const db = openMemoryDb();
+	registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+	const id = (db.prepare("SELECT disk_id FROM pool_memberships WHERE device = '/dev/sda'").get() as { disk_id: number })
+		.disk_id;
+	const at = (raw: string, ts: number) => insertState(db, '/dev/sda', raw, 'spinning', ts);
+	const tiles = (count = 3, from = T0) =>
+		queryStateTiles(db, { diskIds: [id], from, to: from + count * TILE, tile: TILE });
+	const disk = (t: ReturnType<typeof tiles>[number]) => t.disks[id]!;
+	return { db, id, at, tiles, disk };
+}
+
+describe('queryStateTiles', () => {
+	test('a tile inside a long sleep has no rows and starts from a row long before', () => {
+		const { at, tiles, disk } = setup();
+		at('STANDBY', T0 - 30 * 86_400);
+		const [a, b] = tiles(2);
+		expect(disk(a!)).toEqual({ start: code('standby'), t: [], s: [], truncated: false });
+		expect(disk(b!).start).toBe(code('standby'));
+	});
+
+	test('a drive with no earlier row starts null', () => {
+		const { at, tiles, disk } = setup();
+		at('ACTIVE', T0 + 10);
+		const [a, b] = tiles(2);
+		expect(disk(a!)).toEqual({ start: null, t: [10], s: [code('active')], truncated: false });
+		expect(disk(b!).start).toBe(code('active'));
+	});
+
+	test("each tile's start is the previous tile's last state", () => {
+		const { at, tiles, disk } = setup();
+		at('ACTIVE', T0 - 5);
+		at('STANDBY', T0 + 100);
+		at('ACTIVE', T0 + TILE + 50);
+		at('STANDBY', T0 + TILE + 60);
+		const out = tiles(3);
+		for (let i = 1; i < out.length; i++) {
+			const prev = disk(out[i - 1]!);
+			expect(disk(out[i]!).start).toBe(prev.s.at(-1) ?? prev.start);
+		}
+		expect(disk(out[1]!).t).toEqual([50, 60]);
+	});
+
+	test('raw modes that draw alike collapse, including against start', () => {
+		const { at, tiles, disk } = setup();
+		at('IDLE_A', T0 - 1);
+		for (let i = 0; i < 50; i++) at(i % 2 ? 'IDLE_A' : 'IDLE_B', T0 + i * 30);
+		at('STANDBY_Y', T0 + 2000);
+		at('STANDBY_Z', T0 + 2030);
+		expect(disk(tiles(1)[0]!)).toEqual({ start: code('idle'), t: [2000], s: [code('standby')], truncated: false });
+	});
+
+	test('rows in the same second keep insertion order', () => {
+		const { at, tiles, disk } = setup();
+		at('ACTIVE', T0 + 5);
+		at('STANDBY', T0 + 5);
+		expect(disk(tiles(1)[0]!).s).toEqual([code('active'), code('standby')]);
+	});
+
+	test('an unmapped raw state is unknown, not dropped', () => {
+		const { at, tiles, disk } = setup();
+		at('ACTIVE', T0 + 1);
+		at('UNMONITORED', T0 + 2);
+		at('ACTIVE', T0 + 3);
+		at('constructor', T0 + 4);
+		expect(disk(tiles(1)[0]!).s).toEqual([code('active'), code('unknown'), code('active'), code('unknown')]);
+	});
+
+	test('a capped tile keeps its oldest rows and the next tile still starts true', () => {
+		const { at, tiles, disk } = setup();
+		const big = TILE_ROW_CAP + 10;
+		for (let i = 0; i < big; i++) at(i % 2 ? 'ACTIVE' : 'STANDBY', T0 + Math.floor((i * (TILE - 1)) / big));
+		const [a, b] = tiles(2);
+		expect(disk(a!).truncated).toBe(true);
+		expect(disk(a!).t).toHaveLength(TILE_ROW_CAP);
+		expect(disk(a!).t[0]).toBe(0);
+		expect(disk(b!).start).toBe((big - 1) % 2 ? code('active') : code('standby'));
+		expect(disk(b!).truncated).toBe(false);
+	});
+
+	test('coverage is clipped to each tile, an open session to its last heartbeat', () => {
+		const { db, tiles } = setup();
+		db.prepare('INSERT INTO daemon_sessions (started_at, last_seen_at, ended_at) VALUES (?, ?, ?)').run(
+			T0 - 50,
+			T0 + 200,
+			T0 + 200,
+		);
+		db.prepare('INSERT INTO daemon_sessions (started_at, last_seen_at, ended_at) VALUES (?, ?, NULL)').run(
+			T0 + 1000,
+			T0 + TILE + 30,
+		);
+		const [a, b, c] = tiles(3);
+		expect(a!.coverage).toEqual([
+			[0, 200],
+			[1000, TILE],
+		]);
+		expect(b!.coverage).toEqual([[0, 30]]);
+		expect(c!.coverage).toEqual([]);
+	});
+
+	test('rows outside the run never leak in', () => {
+		const { at, tiles, disk } = setup();
+		at('ACTIVE', T0 + 2 * TILE);
+		const [a] = tiles(2);
+		expect(disk(a!)).toEqual({ start: null, t: [], s: [], truncated: false });
+	});
+});

@@ -49,7 +49,7 @@ export function apiRoutes(
 
 	app.route('/', disksRoutes(db));
 	app.route('/', poolsRoutes(db));
-	app.route('/', timelineRoutes(db));
+	app.route('/', timelineRoutes(db, pollIntervalSeconds));
 	app.route('/', eventsRoutes(db));
 	app.route('/', statsRoutes(db));
 	app.route('/', configRoutes(db));
