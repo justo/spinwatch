@@ -3,6 +3,7 @@ package capture
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -58,7 +59,7 @@ func newHostPaths() *hostPaths {
 // translate returns raw unchanged, with ok false, when the mount cannot be
 // placed: the writer gone before its mount was seen, or a source the host has
 // not mounted.
-func (h *hostPaths) translate(pid int, mnt eventMount, raw string, hostMountpoint map[string]string, fsType string) (string, bool) {
+func (h *hostPaths) translate(pid int, mnt eventMount, raw string, hostMountpoint map[string][]mounttable.Mount, fsType string) (string, bool) {
 	ref, found := h.byMount[mnt.key]
 	if !found || (!mnt.key.unique && h.now().Sub(ref.seen) > mountRefTTL) || !under(raw, ref.mountpoint) {
 		id, ok := mnt.legacy()
@@ -74,11 +75,13 @@ func (h *hostPaths) translate(pid int, mnt eventMount, raw string, hostMountpoin
 		}
 		h.byMount[mnt.key] = ref
 	}
-	base, mounted := hostMountpoint[ref.source]
-	if !mounted {
-		return raw, false
+	file := path.Join(ref.root, strings.TrimPrefix(raw, ref.mountpoint))
+	for _, host := range hostMountpoint[ref.source] {
+		if under(file, host.Root) {
+			return path.Join(host.Mountpoint, strings.TrimPrefix(file, host.Root)), true
+		}
 	}
-	return path.Join(base, ref.root, strings.TrimPrefix(raw, ref.mountpoint)), true
+	return raw, false
 }
 
 func (h *hostPaths) lookup(pid int, mntID uint64, fsType string) (mountRef, bool) {
@@ -105,14 +108,20 @@ func under(p, mountpoint string) bool {
 	return mountpoint == "/" || p == mountpoint || strings.HasPrefix(p, mountpoint+"/")
 }
 
-// hostMountpoints inverts mountpoint → dataset. A dataset mounted twice keeps
-// its shortest path, the lexically first on a tie, so the choice is stable.
-func hostMountpoints(table map[string]string) map[string]string {
-	byDataset := make(map[string]string, len(table))
-	for mountpoint, dataset := range table {
-		current, seen := byDataset[dataset]
-		if !seen || len(mountpoint) < len(current) || (len(mountpoint) == len(current) && mountpoint < current) {
-			byDataset[dataset] = mountpoint
+// Keep all watched roots: the shortest alias may cover only part of a dataset.
+func hostMountpoints(mounts []mounttable.Mount, table map[string]string, paths []string, fsType string) map[string][]mounttable.Mount {
+	visible := mounttable.VisibleMounts(mounts, fsType)
+	paths = slices.Clone(paths)
+	slices.SortFunc(paths, func(a, b string) int {
+		if len(a) != len(b) {
+			return len(a) - len(b)
+		}
+		return strings.Compare(a, b)
+	})
+	byDataset := make(map[string][]mounttable.Mount)
+	for _, mountpoint := range paths {
+		if m, ok := visible[mountpoint]; ok && m.Source == table[mountpoint] {
+			byDataset[m.Source] = append(byDataset[m.Source], m)
 		}
 	}
 	return byDataset

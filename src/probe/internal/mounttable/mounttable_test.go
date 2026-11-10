@@ -92,3 +92,14 @@ func TestVisibleOnACapturedStack(t *testing.T) {
 		t.Errorf("binfmt_misc at %s = %q, want binfmt_misc", path, got)
 	}
 }
+
+func TestVisibleMountsPreservesTheTopRoot(t *testing.T) {
+	mounts := parse(t, ""+
+		"63 35 0:54 / /mnt/pool1 rw - zfs pool1 rw\n"+
+		"80 35 0:54 /other /mnt/a rw - zfs pool1 rw\n"+
+		"81 80 0:54 /my\\040files /mnt/a rw - zfs pool1 rw\n")
+	got := VisibleMounts(mounts, "zfs")
+	if len(got) != 2 || got["/mnt/a"].ID != 81 || got["/mnt/a"].Root != "/my files" {
+		t.Errorf("VisibleMounts = %v, want the visible subdirectory root", got)
+	}
+}

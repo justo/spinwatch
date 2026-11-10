@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/justo/spinwatch/src/probe/internal/events"
+	"github.com/justo/spinwatch/src/probe/internal/mounttable"
 	"golang.org/x/sys/unix"
 )
 
@@ -227,7 +228,7 @@ func (r *Runner) processEvents(data []byte) {
 
 // hostPath places raw in the host's namespace (#454). The mount id comes from
 // the event fd, so a mount already seen still resolves after its writer exits.
-func (r *Runner) hostPath(eventFD, pid int, raw string, byDataset map[string]string) string {
+func (r *Runner) hostPath(eventFD, pid int, raw string, byDataset map[string][]mounttable.Mount) string {
 	if len(byDataset) == 0 {
 		return raw
 	}

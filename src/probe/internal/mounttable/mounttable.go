@@ -79,6 +79,15 @@ func parseLine(line string) (Mount, bool) {
 // reaches: nothing is stacked on the mount or on any mount above it, since a
 // mount under a covered parent is as unreachable as the parent.
 func Visible(mounts []Mount, fsType string) map[string]string {
+	table := make(map[string]string)
+	for mountpoint, m := range VisibleMounts(mounts, fsType) {
+		table[mountpoint] = m.Source
+	}
+	return table
+}
+
+// VisibleMounts retains the root and identity of each reachable mount.
+func VisibleMounts(mounts []Mount, fsType string) map[string]Mount {
 	type place struct {
 		parent     int
 		mountpoint string
@@ -109,10 +118,10 @@ func Visible(mounts []Mount, fsType string) map[string]string {
 		attachedByID[m.ID] = ok
 		return ok
 	}
-	table := make(map[string]string)
+	table := make(map[string]Mount)
 	for _, m := range mounts {
 		if m.FSType == fsType && !covered[place{m.ID, m.Mountpoint}] && attached(m, 0) {
-			table[m.Mountpoint] = m.Source
+			table[m.Mountpoint] = m
 		}
 	}
 	return table

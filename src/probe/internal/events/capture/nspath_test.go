@@ -32,7 +32,7 @@ func (c *fakeClock) now() time.Time { return c.at }
 
 // newCaptureHostPaths serves the container capture for pid 4242 and the host
 // capture for pid 1; any other pid has exited.
-func newCaptureHostPaths(t *testing.T) (*hostPaths, map[string]string, *int, *fakeClock) {
+func newCaptureHostPaths(t *testing.T) (*hostPaths, map[string][]mounttable.Mount, *int, *fakeClock) {
 	t.Helper()
 	container := mountinfoCapture(t, "25.10.7-container.txt")
 	host := mountinfoCapture(t, "25.10.7.txt")
@@ -52,7 +52,8 @@ func newCaptureHostPaths(t *testing.T) (*hostPaths, map[string]string, *int, *fa
 		now:     clock.now,
 		byMount: make(map[mountKey]mountRef),
 	}
-	return h, hostMountpoints(mounttable.Visible(host, "zfs")), &reads, clock
+	table := mounttable.Visible(host, "zfs")
+	return h, hostMountpoints(host, table, sortedMountpoints(table), "zfs"), &reads, clock
 }
 
 func TestTranslatePlacesContainerPathsOnTheHost(t *testing.T) {
@@ -148,12 +149,10 @@ func TestTranslateRereadsAStaleOrMismatchedMount(t *testing.T) {
 }
 
 func TestHostMountpointsPrefersTheShortestPath(t *testing.T) {
-	got := hostMountpoints(map[string]string{
-		"/var/db/system/cores":      "pool1/.system/cores",
-		"/var/lib/systemd/coredump": "pool1/.system/cores",
-		"/mnt/pool1":                "pool1",
-	})
-	if got["pool1/.system/cores"] != "/var/db/system/cores" || got["pool1"] != "/mnt/pool1" {
+	host := mountinfoCapture(t, "25.10.7.txt")
+	table := mounttable.Visible(host, "zfs")
+	got := hostMountpoints(host, table, sortedMountpoints(table), "zfs")
+	if got["pool1/.system/cores"][0].Mountpoint != "/var/db/system/cores" || got["pool1"][0].Mountpoint != "/mnt/pool1" {
 		t.Errorf("hostMountpoints = %v", got)
 	}
 }
