@@ -285,6 +285,25 @@ describe('GET /api/disks/:id/states', () => {
 		expect(rows[0]!.raw_state).toBe('ACTIVE');
 		expect(rows[0]!.recorded_at).toBe(1000);
 	});
+
+	test('a window with more than 200 transitions comes back whole', async () => {
+		const { app, db } = makeApp();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		const diskId = (
+			db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sda') as {
+				disk_id: number;
+			}
+		).disk_id;
+		insertState(db, '/dev/sda', 'IDLE_A', 'spinning', 1000);
+		for (let i = 0; i < 300; i++) {
+			insertState(db, '/dev/sda', i % 2 ? 'IDLE_A' : 'STANDBY', i % 2 ? 'spinning' : 'sleep', 5000 + i * 10);
+		}
+		const rows = (await (await get(app, `/api/disks/${diskId}/states?from=5000&to=9000`)).json()) as Array<{
+			recorded_at: number;
+		}>;
+		expect(rows).toHaveLength(301);
+		expect(rows.at(-2)!.recorded_at).toBe(5000);
+	});
 });
 
 describe('GET /api/coverage', () => {

@@ -12,7 +12,9 @@ export function queryDiskStates(
 	diskId: number,
 	opts: { from?: number; to?: number; limit?: number },
 ): DiskStateRow[] {
-	const limit = Math.min(opts.limit ?? 200, 1000);
+	// A window is returned whole: truncating it left the anchor's state painted
+	// across every dropped row, flipping the whole timeline band on a pan.
+	const limit = opts.limit !== undefined ? Math.min(opts.limit, 1000) : opts.from !== undefined ? null : 200;
 
 	let q = 'SELECT id, disk_id, raw_state, tier, recorded_at FROM disk_states WHERE disk_id = ?';
 	const params: number[] = [diskId];
@@ -24,7 +26,8 @@ export function queryDiskStates(
 		q += ' AND recorded_at <= ?';
 		params.push(opts.to);
 	}
-	q += ` ORDER BY recorded_at DESC LIMIT ${limit}`;
+	q += ' ORDER BY recorded_at DESC';
+	if (limit !== null) q += ` LIMIT ${limit}`;
 	const rows = db.prepare(q).all(...params) as DiskStateRow[];
 
 	if (opts.from !== undefined) {

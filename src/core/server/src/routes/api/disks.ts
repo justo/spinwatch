@@ -24,7 +24,7 @@ export function disksRoutes(db: Database) {
 		const rows = queryDiskStates(db, parseInt(c.req.param('id'), 10), {
 			from: num(from),
 			to: num(to),
-			limit: num(limit) ?? 200,
+			limit: num(limit),
 		});
 		return c.json(rows);
 	});
