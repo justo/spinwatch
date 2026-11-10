@@ -100,7 +100,9 @@ A state row is kept as two columns, not an object: a `Float64Array` of times and
 a `Uint8Array` of state codes. About 9 bytes per row against roughly 250 for an
 object plus its built segment. Segments are derived per visible tile at draw time.
 
-Estimates for 30 days at 20 drives (assumed rates, not measured; see #461):
+Estimates for 30 days at 20 drives. These are working figures, not
+measurements, and no capture is planned: the design targets the busy rate and
+must stay usable at the worst case.
 
 | Rate | Rows | As objects | As columns |
 |---|---|---|---|
@@ -109,8 +111,21 @@ Estimates for 30 days at 20 drives (assumed rates, not measured; see #461):
 | Every 30s poll (worst case) | 1.7M | ~400 MB | ~15 MB |
 
 At these sizes raw rows at every zoom are affordable, so **no summary levels for
-now**. If measured rates make the worst case real, a coarse level (time-in-state
-per bucket) slots in as another series without changing the store.
+now**. If profiling on a real system shows otherwise, a coarse level
+(time-in-state per bucket) slots in as another series without changing the store.
+
+**Working numbers** for caps, budgets and tests:
+
+| Quantity | Figure | Why |
+|---|---|---|
+| Design rate (states) | 200 transitions/drive/day | Busy, idle-mode flapping |
+| Worst case (states) | 2,880/drive/day | A change on every 30s poll |
+| Rows per drive per tile | ~50 typical, 720 worst | 6h tiles |
+| Per-tile row cap | 5,000 | Never hit at 30s polls; still bounds a 5s poll interval |
+| Activity bars | 2,000/pool/day | Busy pool with continuous attribution |
+| Drives / pools | 20 / 4 | |
+| Tile memory budget | 2M state rows (~18 MB) | Holds a worst-case 30-day view at 20 drives |
+| Benchmark | 30 days, 20 drives, design rate: segments for the view in <16 ms | One frame |
 
 ## Transport: streamed NDJSON over `fetch`
 
