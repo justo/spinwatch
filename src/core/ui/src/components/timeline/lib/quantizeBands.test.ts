@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { quantizeBands } from './bands';
+import { quantizeBands as quantizeSeries, seriesFromSegments } from './stateSeries';
 import type { TimelineSegment } from '@spinwatch/shared';
+import type { TimeWindow } from './timeWindow';
+
+const quantizeBands = (segments: TimelineSegment[], window: TimeWindow, width: number, now: number) =>
+	quantizeSeries(seriesFromSegments(segments), window, width, now);
 
 const seg = (startedAt: number, endedAt: number | null, state: TimelineSegment['state']): TimelineSegment => ({
 	startedAt,

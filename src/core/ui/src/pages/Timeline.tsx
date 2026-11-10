@@ -7,7 +7,7 @@ import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
 import { useTimelineData } from '../components/timeline/hooks/useTimelineData';
 import { poolSections } from '../components/timeline/lib/pools';
-import { fleetAsleepPct } from '../components/timeline/tracks/powerStatePalette';
+import { EMPTY_SERIES, fleetAsleepPct } from '../components/timeline/lib/stateSeries';
 import { HOUR } from '../components/timeline/lib/timeWindow';
 import { StatPill } from '../components/ui/StatPill';
 
@@ -16,7 +16,7 @@ const TIMELINE_GROUP = 'timeline';
 export default function Timeline() {
 	const drives = useStore(useShallow(selectDrives));
 	const poolStatus = useStore(selectPoolStatus);
-	const historyMap = useStore(s => s.history);
+	const seriesMap = useStore(s => s.stateSeries);
 	const [stats, setStats] = useState<Stats | null>(null);
 
 	const sections = useMemo(() => poolSections(drives), [drives]);
@@ -40,11 +40,11 @@ export default function Timeline() {
 	const asleep24h = useMemo(
 		() =>
 			fleetAsleepPct(
-				drives.map(d => historyMap[d.serial ?? d.device]?.segments ?? []),
+				drives.map(d => seriesMap[d.serial ?? d.device] ?? EMPTY_SERIES),
 				win24,
 				now,
 			),
-		[drives, historyMap, win24, now],
+		[drives, seriesMap, win24, now],
 	);
 	// Attached drives only. A pulled drive keeps its open membership (#60), so
 	// counting rows here advertised hardware the machine no longer has (#286).

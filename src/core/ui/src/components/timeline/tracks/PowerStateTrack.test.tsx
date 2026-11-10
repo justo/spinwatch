@@ -3,6 +3,7 @@ import { render, fireEvent } from '@testing-library/react';
 import type { TimelineSegment, TimelineProcessEvent } from '@spinwatch/shared';
 import { makeScale } from '../lib/timeWindow';
 import { PowerStateTrack, type PowerTrackData } from './PowerStateTrack';
+import { seriesFromSegments } from '../lib/stateSeries';
 import { ProcessHoverProvider, useProcessHover } from '../ProcessHoverContext';
 import { useStore } from '../../../store';
 
@@ -17,7 +18,7 @@ const scale = makeScale(win, 100);
 
 describe('PowerStateTrack', () => {
 	it('renders one band per pixel-quantized run', () => {
-		const data: PowerTrackData = { segments: [seg(0, 50, 'active'), seg(50, 100, 'sleep')] };
+		const data: PowerTrackData = seriesFromSegments([seg(0, 50, 'active'), seg(50, 100, 'sleep')]);
 		const { container } = render(
 			<PowerStateTrack data={data} scale={scale} window={win} now={100} panelId="sda" trackId="power" />,
 		);
@@ -28,7 +29,11 @@ describe('PowerStateTrack', () => {
 	// without the rescue pass it vanishes entirely — the failure the wake markers
 	// used to paper over.
 	it('still paints a sub-pixel spin-up rather than dropping it', () => {
-		const data: PowerTrackData = { segments: [seg(0, 40, 'sleep'), seg(40, 40.2, 'active'), seg(40.2, 100, 'sleep')] };
+		const data: PowerTrackData = seriesFromSegments([
+			seg(0, 40, 'sleep'),
+			seg(40, 40.2, 'active'),
+			seg(40.2, 100, 'sleep'),
+		]);
 		const { container } = render(
 			<PowerStateTrack data={data} scale={scale} window={win} now={100} panelId="sda" trackId="power" />,
 		);
@@ -39,7 +44,7 @@ describe('PowerStateTrack', () => {
 	// Bands must tile the track exactly: any gap is a hole in the recording, and
 	// any overlap shifts a boundary off the device-pixel grid it is snapped to.
 	it('tiles adjacent bands edge to edge with no gap', () => {
-		const data: PowerTrackData = { segments: [seg(0, 50, 'active'), seg(50, 100, 'sleep')] };
+		const data: PowerTrackData = seriesFromSegments([seg(0, 50, 'active'), seg(50, 100, 'sleep')]);
 		const { container } = render(
 			<PowerStateTrack data={data} scale={scale} window={win} now={100} panelId="sda" trackId="power" />,
 		);
@@ -52,7 +57,7 @@ describe('PowerStateTrack', () => {
 	});
 
 	it('paints a single unknown band when there is no data', () => {
-		const data: PowerTrackData = { segments: [] };
+		const data: PowerTrackData = seriesFromSegments([]);
 		const { container } = render(
 			<PowerStateTrack data={data} scale={scale} window={win} now={100} panelId="sda" trackId="power" />,
 		);
@@ -62,7 +67,7 @@ describe('PowerStateTrack', () => {
 	});
 
 	it('spotlights the hovered process span by scrimming the rest', () => {
-		const data: PowerTrackData = { segments: [seg(0, 100, 'active')] };
+		const data: PowerTrackData = seriesFromSegments([seg(0, 100, 'active')]);
 		const proc: TimelineProcessEvent = {
 			id: 1,
 			pool: 'tank',
@@ -99,7 +104,7 @@ describe('PowerStateTrack', () => {
 	});
 
 	describe('crosshair highlight (useTimelineHover consumer)', () => {
-		const data: PowerTrackData = { segments: [seg(0, 50, 'active'), seg(50, 100, 'sleep')] };
+		const data: PowerTrackData = seriesFromSegments([seg(0, 50, 'active'), seg(50, 100, 'sleep')]);
 		const setView = (patch: Record<string, unknown>) =>
 			useStore.setState(s => ({
 				views: {

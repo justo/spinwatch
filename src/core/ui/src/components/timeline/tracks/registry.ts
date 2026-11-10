@@ -1,4 +1,5 @@
 import type { TimelineBar } from '@spinwatch/shared';
+import { EMPTY_SERIES } from '../lib/stateSeries';
 import type { TrackDefinition } from './TrackDefinition';
 import { PowerStateTrack, POWER_TRACK_HEIGHT, type PowerTrackData } from './PowerStateTrack';
 import { ActivitySparklineTrack, SPARKLINE_HEIGHT } from './ActivitySparklineTrack';
@@ -11,7 +12,6 @@ import { EMPTY_PLATTER_IO, type PlatterIoData } from '../lib/platterIo';
 // (plus a TrackConfig toggleKey for toggleable ones); the panel/store/other tracks
 // don't change. Power + axis are always visible; the rest are toggleable.
 
-const EMPTY_POWER: PowerTrackData = { segments: [] };
 // Stable empty reference: a selector returning a fresh `[]` each call makes
 // useStore re-render forever (new identity every render). Share one constant.
 const EMPTY_ACTIVITY: TimelineBar[] = [];
@@ -21,7 +21,7 @@ const powerTrack: TrackDefinition<PowerTrackData> = {
 	label: 'POWER',
 	alwaysVisible: true,
 	height: POWER_TRACK_HEIGHT,
-	select: (state, { serial }) => state.history[serial] ?? EMPTY_POWER,
+	select: (state, { serial }) => state.stateSeries[serial] ?? EMPTY_SERIES,
 	Component: PowerStateTrack,
 };
 

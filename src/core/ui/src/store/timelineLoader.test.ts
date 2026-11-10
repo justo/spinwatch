@@ -1,38 +1,43 @@
 import { describe, test, expect, beforeEach, vi } from 'vitest';
 import { create } from 'zustand';
-import { createTimelineSlice, type TimelineSlice, type TimelineDriveRef } from './timelineSlice';
-import type { Coverage, DiskState } from '../api';
+import type { TimelineStatesResponse } from '@spinwatch/shared';
+import { createTimelineSlice, TILE_SECONDS, type TimelineSlice, type TimelineDriveRef } from './timelineSlice';
+import { seriesToSegments, stateAt } from '../components/timeline/lib/stateSeries';
 
-const getCoverage = vi.fn();
 const getActivity = vi.fn();
-const getDiskStates = vi.fn();
+const getStateTiles = vi.fn();
 const getPlatterIo = vi.fn();
 
 vi.mock('../api', () => ({
 	api: {
-		getCoverage: (...a: unknown[]) => getCoverage(...a),
 		getActivity: (...a: unknown[]) => getActivity(...a),
-		getDiskStates: (...a: unknown[]) => getDiskStates(...a),
+		getStateTiles: (...a: unknown[]) => getStateTiles(...a),
 		getPlatterIo: (...a: unknown[]) => getPlatterIo(...a),
 	},
 }));
 
 const makeStore = () => create<TimelineSlice>()((...a) => createTimelineSlice(...a));
 
-const state = (recorded_at: number, raw_state: string): DiskState => ({
-	id: 0,
-	disk_id: 1,
-	raw_state,
-	tier: 'spinning',
-	recorded_at,
-});
-const coverage = (started_at: number, effective_end: number): Coverage => ({
-	id: 0,
-	started_at,
-	last_seen_at: effective_end,
-	ended_at: null,
-	effective_end,
-});
+// What #462 serves for a request: every tile fully covered, every disk holding
+// `held` throughout, the whole run live. The code table is deliberately not the
+// client's order, so a test passes only if codes are mapped through it.
+const STATES = ['standby', 'active', 'unknown', 'idle'];
+function tilesFor(
+	q: { disks: number[]; from: number; to: number; tile: number },
+	held = 'active',
+): TimelineStatesResponse {
+	const tiles = [];
+	for (let from = q.from; from < q.to; from += q.tile) {
+		tiles.push({
+			from,
+			coverage: [[0, q.tile]] as [number, number][],
+			disks: Object.fromEntries(
+				q.disks.map(id => [String(id), { start: STATES.indexOf(held), t: [], s: [], truncated: false }]),
+			),
+		});
+	}
+	return { epoch: 'e:0', now: 0, settled_to: -1, tile: q.tile, states: STATES, tiles };
+}
 
 const DRIVES: TimelineDriveRef[] = [
 	{ id: 1, key: 'SER-A', pool: 'tank', absentSince: null },
@@ -52,9 +57,8 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	clock = 0;
 	vi.spyOn(Date, 'now').mockImplementation(() => clock);
-	getCoverage.mockResolvedValue([coverage(0, 100)]);
 	getActivity.mockResolvedValue([]);
-	getDiskStates.mockResolvedValue([state(0, 'ACTIVE')]);
+	getStateTiles.mockImplementation(async q => tilesFor(q));
 	getPlatterIo.mockResolvedValue({ bucket_seconds: 60, step_seconds: 60, recorded_to: null, disks: [] });
 });
 
@@ -63,7 +67,7 @@ describe('loadTimelineWindow', () => {
 		const store = makeStore();
 		let commits = 0;
 		store.subscribe((next, prev) => {
-			if (next.history !== prev.history) commits++;
+			if (next.stateSeries !== prev.stateSeries) commits++;
 		});
 
 		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
@@ -72,16 +76,58 @@ describe('loadTimelineWindow', () => {
 		// rather than popping in one at a time as separate fetches resolve. The
 		// platter lane commits on its own, so it can never hold these back.
 		expect(commits).toBe(1);
-		expect(Object.keys(store.getState().history).sort()).toEqual(['SER-A', 'SER-B', 'SER-C']);
+		expect(Object.keys(store.getState().stateSeries).sort()).toEqual(['SER-A', 'SER-B', 'SER-C']);
 	});
 
-	test('fetches coverage once and activity once per pool, not once per drive', async () => {
+	test('fetches states once for every drive and activity once per pool, not once per drive', async () => {
 		const store = makeStore();
 		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
 
-		expect(getCoverage).toHaveBeenCalledTimes(1);
+		expect(getStateTiles).toHaveBeenCalledTimes(1);
+		expect(getStateTiles).toHaveBeenCalledWith(
+			{ disks: [1, 2, 3], from: 0, to: TILE_SECONDS, tile: TILE_SECONDS },
+			expect.anything(),
+		);
 		expect(getActivity).toHaveBeenCalledTimes(2); // tank, pool2 — not 3 drives
-		expect(getDiskStates).toHaveBeenCalledTimes(3);
+	});
+
+	test('asks for tile-aligned runs of at most 32 tiles', async () => {
+		const store = makeStore();
+		const start = 5 * TILE_SECONDS * 1000 + 123;
+		await store.getState().loadTimelineWindow(DRIVES, { start, end: start + 40 * TILE_SECONDS * 1000 });
+		const calls = getStateTiles.mock.calls.map(c => c[0] as { from: number; to: number });
+		expect(calls).toEqual([
+			expect.objectContaining({ from: 5 * TILE_SECONDS, to: 37 * TILE_SECONDS }),
+			expect.objectContaining({ from: 37 * TILE_SECONDS, to: 46 * TILE_SECONDS }),
+		]);
+		expect(stateAt(store.getState().stateSeries['SER-A']!, start + 39 * TILE_SECONDS * 1000, Infinity)).toBe('active');
+	});
+
+	test('reads codes through the answer’s own state table', async () => {
+		getStateTiles.mockImplementation(async q => tilesFor(q, 'idle'));
+		const store = makeStore();
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 50_000, 100_000)).toBe('idle');
+	});
+
+	test('a state index outside the answer’s table reads unknown, never active', async () => {
+		getStateTiles.mockImplementation(async q => {
+			const r = tilesFor(q);
+			for (const t of r.tiles) for (const d of Object.values(t.disks)) d.start = 99;
+			return r;
+		});
+		const store = makeStore();
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 50_000, 100_000)).toBeNull();
+	});
+
+	test('a malformed answer paints nothing and still advances the clock', async () => {
+		getStateTiles.mockResolvedValue([]);
+		const store = makeStore();
+		tickClockTo(7_000);
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		expect(store.getState().stateSeries).toEqual({});
+		expect(store.getState().dataAsOf).toBe(7_000);
 	});
 
 	test('maps each kind /activity serves to its bar', async () => {
@@ -169,11 +215,12 @@ describe('loadTimelineWindow', () => {
 
 	test('a superseded load cannot clobber the newer one it lost the race to', async () => {
 		const store = makeStore();
-		let releaseSlow!: (v: DiskState[]) => void;
-		getDiskStates.mockReturnValueOnce(
-			new Promise<DiskState[]>(res => {
-				releaseSlow = res;
-			}),
+		let releaseSlow!: () => void;
+		getStateTiles.mockImplementationOnce(
+			q =>
+				new Promise<TimelineStatesResponse>(res => {
+					releaseSlow = () => res(tilesFor(q, 'standby'));
+				}),
 		);
 
 		// Slow first load (the window the user already left), fast second load.
@@ -184,22 +231,22 @@ describe('loadTimelineWindow', () => {
 		expect(store.getState().dataAsOf).toBe(2_000);
 
 		tickClockTo(3_000);
-		releaseSlow([state(0, 'STANDBY_Z')]);
+		releaseSlow();
 		await slow;
 
 		expect(store.getState().dataAsOf).toBe(2_000);
-		expect(store.getState().history['SER-A'].segments[0].state).toBe('active');
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 0, 3_000)).toBe('active');
 	});
 
 	test('a failed load still advances the clock so the marker does not freeze', async () => {
 		const store = makeStore();
-		getCoverage.mockRejectedValueOnce(new Error('unreachable'));
+		getStateTiles.mockRejectedValueOnce(new Error('unreachable'));
 
 		tickClockTo(9_000);
 		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
 
 		expect(store.getState().dataAsOf).toBe(9_000);
-		expect(store.getState().history).toEqual({});
+		expect(store.getState().stateSeries).toEqual({});
 	});
 
 	test('asks for no activity on behalf of a pool-less drive', async () => {
@@ -210,15 +257,15 @@ describe('loadTimelineWindow', () => {
 		await store.getState().loadTimelineWindow([{ id: 9, key: 'SER-Z', pool: null, absentSince: null }], WINDOW);
 
 		expect(getActivity).not.toHaveBeenCalled();
-		expect(getDiskStates).toHaveBeenCalledTimes(1); // its power history still loads
-		expect(store.getState().history['SER-Z']).toBeDefined();
+		expect(getStateTiles).toHaveBeenCalledTimes(1); // its power history still loads
+		expect(store.getState().stateSeries['SER-Z']).toBeDefined();
 		expect(store.getState().activityByPool).toEqual({});
 	});
 
 	test('no drives — no requests', async () => {
 		const store = makeStore();
 		await store.getState().loadTimelineWindow([], WINDOW);
-		expect(getCoverage).not.toHaveBeenCalled();
+		expect(getStateTiles).not.toHaveBeenCalled();
 	});
 
 	test('keys platter I/O by drive, in ms, once for every drive (#402)', async () => {
@@ -262,7 +309,7 @@ describe('loadTimelineWindow', () => {
 		getPlatterIo.mockReturnValue(new Promise(r => (resolvePlatter = r)));
 		const store = makeStore();
 		const done = store.getState().loadTimelineWindow(DRIVES, WINDOW);
-		await vi.waitFor(() => expect(store.getState().history['SER-A']).toBeDefined());
+		await vi.waitFor(() => expect(store.getState().stateSeries['SER-A']).toBeDefined());
 		expect(store.getState().platterIoByDrive).toEqual({});
 
 		resolvePlatter({ bucket_seconds: 60, step_seconds: 60, recorded_to: null, disks: [] });
@@ -274,7 +321,7 @@ describe('loadTimelineWindow', () => {
 		getPlatterIo.mockRejectedValue(new Error('500'));
 		const store = makeStore();
 		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
-		expect(store.getState().history['SER-A']).toBeDefined();
+		expect(store.getState().stateSeries['SER-A']).toBeDefined();
 		expect(store.getState().platterIoByDrive).toEqual({});
 	});
 
@@ -282,7 +329,7 @@ describe('loadTimelineWindow', () => {
 		getPlatterIo.mockResolvedValue([]);
 		const store = makeStore();
 		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
-		expect(store.getState().history['SER-A']).toBeDefined();
+		expect(store.getState().stateSeries['SER-A']).toBeDefined();
 		expect(store.getState().platterIoByDrive).toEqual({});
 	});
 });
@@ -298,7 +345,7 @@ describe('applyLiveState', () => {
 
 		expect(commits).toBe(1);
 		expect(store.getState().dataAsOf).toBe(150_000);
-		expect(store.getState().history['SER-A'].segments).toEqual([
+		expect(seriesToSegments(store.getState().stateSeries['SER-A']!)).toEqual([
 			{ startedAt: 0, endedAt: 150_000, state: 'active' },
 			{ startedAt: 150_000, endedAt: null, state: 'standby' },
 		]);
@@ -308,7 +355,7 @@ describe('applyLiveState', () => {
 		const store = makeStore();
 		const before = store.getState().dataAsOf;
 		store.getState().applyLiveState('SER-NOPE', 150_000, 'ACTIVE');
-		expect(store.getState().history).toEqual({});
+		expect(store.getState().stateSeries).toEqual({});
 		expect(store.getState().dataAsOf).toBe(before);
 	});
 });

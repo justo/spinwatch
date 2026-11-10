@@ -23,6 +23,7 @@ import { remedyFixture } from '../test/remedyFixture';
 import { IdentityPanel } from '../components/IdentityPanel';
 import { AuthProvider } from '../hooks/useAuth';
 import { DriveTimelinePanel } from '../components/timeline/DriveTimelinePanel';
+import { seriesFromSegments } from '../components/timeline/lib/stateSeries';
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
 import { HOUR } from '../components/timeline/lib/timeWindow';
@@ -114,7 +115,7 @@ function DriveTimelinePanelPreview() {
 	// Seed the fixture + group view before first paint so the panel renders bands.
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
-			history: { ...s.history, [DTP_SERIAL]: { segments: DTP_SEGMENTS } },
+			stateSeries: { ...s.stateSeries, [DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS) },
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
 			views: {
 				...s.views,
@@ -195,10 +196,10 @@ const DTP_COMPARE_WINDOW = { start: DTP_NOW - 24 * HOUR, end: DTP_NOW };
 function DriveTimelineGroupPreview() {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
-			history: {
-				...s.history,
-				[DTP_SERIAL]: { segments: DTP_SEGMENTS },
-				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B },
+			stateSeries: {
+				...s.stateSeries,
+				[DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS),
+				[DTP_SERIAL_B]: seriesFromSegments(DTP_SEGMENTS_B),
 			},
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY, pool2: DTP_ACTIVITY_B },
 			views: {
@@ -257,9 +258,9 @@ const stressDrives = Array.from({ length: STRESS_N }, (_, i) => ({
 function DriveTimelineStressPreview() {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
-			history: {
-				...s.history,
-				...Object.fromEntries(stressDrives.map(d => [d.serial, { segments: d.segments }])),
+			stateSeries: {
+				...s.stateSeries,
+				...Object.fromEntries(stressDrives.map(d => [d.serial, seriesFromSegments(d.segments)])),
 			},
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY, pool2: DTP_ACTIVITY_B },
 			views: {
@@ -384,7 +385,7 @@ const DTP_DENSE_SEGMENTS: TimelineSegment[] = (() => {
 function DriveTimelineDensePreview() {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
-			history: { ...s.history, [DENSE_SERIAL]: { segments: DTP_DENSE_SEGMENTS } },
+			stateSeries: { ...s.stateSeries, [DENSE_SERIAL]: seriesFromSegments(DTP_DENSE_SEGMENTS) },
 			activityByPool: { ...s.activityByPool, [DENSE_POOL]: DTP_DENSE_ACTIVITY },
 			views: {
 				...s.views,
@@ -467,10 +468,10 @@ const POOL_DRIVES: Disk[] = [
 function PoolTimelinePanelPreview({ open }: { open: boolean }) {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
-			history: {
-				...s.history,
-				[DTP_SERIAL]: { segments: DTP_SEGMENTS },
-				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B },
+			stateSeries: {
+				...s.stateSeries,
+				[DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS),
+				[DTP_SERIAL_B]: seriesFromSegments(DTP_SEGMENTS_B),
 			},
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
 			changeMarkers: [
@@ -530,10 +531,10 @@ const VDEV_CASES = [
 function VdevStatePreview() {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
-			history: {
-				...s.history,
-				[DTP_SERIAL]: { segments: DTP_SEGMENTS },
-				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B },
+			stateSeries: {
+				...s.stateSeries,
+				[DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS),
+				[DTP_SERIAL_B]: seriesFromSegments(DTP_SEGMENTS_B),
 			},
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
 			views: {
@@ -582,10 +583,10 @@ const VDEV_POOL_DRIVES: Disk[] = POOL_DRIVES.map((d, i) =>
 function VdevPoolPreview() {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
-			history: {
-				...s.history,
-				[DTP_SERIAL]: { segments: DTP_SEGMENTS },
-				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B },
+			stateSeries: {
+				...s.stateSeries,
+				[DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS),
+				[DTP_SERIAL_B]: seriesFromSegments(DTP_SEGMENTS_B),
 			},
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
 			views: {
@@ -644,7 +645,7 @@ const MAINT_BARS: TimelineBar[] = [maint(1, 20, 14, 'resilver', true), maint(2, 
 function MaintenanceTrackPreview() {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
-			history: { ...s.history, [DTP_SERIAL]: { segments: DTP_SEGMENTS } },
+			stateSeries: { ...s.stateSeries, [DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS) },
 			activityByPool: { ...s.activityByPool, tank: MAINT_BARS },
 			views: {
 				...s.views,
