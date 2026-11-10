@@ -56,8 +56,7 @@ function DoItYourself({ remedy }: { remedy: RemedyView }) {
 	const diy = remedy.diy!;
 	const variant = diy.variants[Math.min(index, diy.variants.length - 1)]!;
 	return (
-		<div className="sw-remedy__path" data-path="diy">
-			<h3 className="sw-remedy__path-title">Do it yourself</h3>
+		<>
 			<p className="sw-remedy__text">{diy.intro}</p>
 			<div className="sw-remedy__host">
 				{diy.variants.length > 1 ? (
@@ -86,6 +85,65 @@ function DoItYourself({ remedy }: { remedy: RemedyView }) {
 				<summary>Undo</summary>
 				<Artefact artefact={variant.undo} />
 			</details>
+		</>
+	);
+}
+
+type PathId = 'diy' | 'managed';
+const PATH_TITLE: Record<PathId, string> = { diy: 'Do it yourself', managed: 'SpinWatch managed' };
+
+function Paths({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => void }) {
+	const s = remedy.status.state;
+	const paths: PathId[] = [];
+	if (remedy.diy) paths.push('diy');
+	if (remedy.offered || ACTIVE_STATES.has(s) || remedy.managed.recorded) paths.push('managed');
+	const ours = s === 'applied_by_spinwatch' || remedy.managed.recorded !== null;
+	const [picked, setPicked] = useState<PathId>(ours ? 'managed' : 'diy');
+	if (paths.length === 0) return null;
+	const current = paths.includes(picked) ? picked : paths[0]!;
+	const panel = (p: PathId) =>
+		p === 'diy' ? <DoItYourself remedy={remedy} /> : <ManagedPath remedy={remedy} onChanged={onChanged} />;
+
+	if (paths.length === 1) {
+		return (
+			<div className="sw-remedy__path" data-path={current}>
+				<h3 className="sw-remedy__path-title">{PATH_TITLE[current]}</h3>
+				{panel(current)}
+			</div>
+		);
+	}
+	// Both panels stay mounted so a typed key or a chosen pool survives switching tabs.
+	return (
+		<div className="sw-remedy__paths">
+			<div className="sw-tabs sw-remedy__tabs" role="tablist" aria-label="How to apply it">
+				{paths.map(p => (
+					<button
+						key={p}
+						type="button"
+						role="tab"
+						id={`${remedy.id}-tab-${p}`}
+						aria-controls={`${remedy.id}-panel-${p}`}
+						aria-selected={p === current}
+						className={`sw-tab${p === current ? ' sw-tab--on' : ''}`}
+						onClick={() => setPicked(p)}
+					>
+						{PATH_TITLE[p]}
+					</button>
+				))}
+			</div>
+			{paths.map(p => (
+				<div
+					key={p}
+					role="tabpanel"
+					id={`${remedy.id}-panel-${p}`}
+					aria-labelledby={`${remedy.id}-tab-${p}`}
+					className="sw-remedy__path"
+					data-path={p}
+					hidden={p !== current}
+				>
+					{panel(p)}
+				</div>
+			))}
 		</div>
 	);
 }
@@ -181,11 +239,7 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 					</p>
 				)}
 
-				{remedy.diy && <DoItYourself remedy={remedy} />}
-
-				{(remedy.offered || ACTIVE_STATES.has(remedy.status.state) || remedy.managed.recorded) && (
-					<ManagedPath remedy={remedy} onChanged={onChanged} />
-				)}
+				<Paths remedy={remedy} onChanged={onChanged} />
 
 				{remedy.links.length > 0 && (
 					<p className="sw-remedy__links">

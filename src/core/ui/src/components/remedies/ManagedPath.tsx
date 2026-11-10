@@ -214,8 +214,7 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 	};
 
 	return (
-		<div className="sw-remedy__path" data-path="managed">
-			<h3 className="sw-remedy__path-title">Let SpinWatch manage it</h3>
+		<div className="sw-remedy__managed">
 			<WriteKey remedy={remedy} onChanged={onChanged} />
 
 			{m.recorded && (

@@ -506,6 +506,9 @@ a:focus-visible {
 .sw-content {
 	flex: 1;
 	overflow: auto;
+	/* Containing block for absolute descendants (e.g. .sw-visually-hidden), which
+	   otherwise escape this scroller and stretch the document. */
+	position: relative;
 	padding: 20px;
 }
 
@@ -4804,7 +4807,23 @@ a:focus-visible {
 	gap: 10px;
 	min-width: 0;
 }
-.sw-remedy__path[data-path="managed"] {
+.sw-remedy__path[hidden] {
+	display: none;
+}
+.sw-remedy__paths {
+	padding-top: 4px;
+}
+.sw-remedy__paths .sw-remedy__path {
+	border-top: 0;
+}
+.sw-remedy__tabs {
+	margin: 0 -14px 0;
+	padding: 0 14px;
+}
+.sw-remedy__managed {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
 	align-items: flex-start;
 }
 .sw-remedy__host {
