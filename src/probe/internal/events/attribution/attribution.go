@@ -85,12 +85,24 @@ func (a *Attributor) Attribute(pid int) ProcessAttribution {
 	if pid <= 0 {
 		return ProcessAttribution{}
 	}
-	if cached, ok := a.cache.get(pid); ok {
+	if cached, ok := a.cache.get(pid); ok && !a.renamed(pid, cached) {
+		if cached.ContainerID != "" && cached.ContainerName == "" {
+			a.resolveContainer(&cached)
+			a.cache.update(pid, cached)
+		}
 		return cached
 	}
 	attr := a.read(pid)
 	a.cache.put(pid, attr)
 	return attr
+}
+
+// renamed reports a comm that moved since the entry was cached: an exec (a
+// container's runc:[2:INIT] becoming its program, an entrypoint's `exec`) or a
+// self-rename. An exited process reads "" and keeps the entry it left.
+func (a *Attributor) renamed(pid int, cached ProcessAttribution) bool {
+	comm := a.proc.comm(pid)
+	return comm != "" && comm != cached.Name
 }
 
 func (a *Attributor) read(pid int) ProcessAttribution {
@@ -110,13 +122,19 @@ func (a *Attributor) read(pid int) ProcessAttribution {
 	attr.Runtime = detectRuntime(attr.CgroupPath)
 	attr.ContainerID = containerIDFromLines(lines)
 	if attr.ContainerID != "" {
-		info := a.resolver.Resolve(attr.ContainerID)
-		attr.ContainerName = info.Name
-		attr.ContainerImage = info.Image
-		attr.ComposeProject = info.Project
-		attr.ComposeService = info.Service
+		a.resolveContainer(&attr)
 	}
 	return attr
+}
+
+// resolveContainer is a snapshot lookup, cheap enough to retry on every cache
+// hit until the app registry names a container it first missed.
+func (a *Attributor) resolveContainer(attr *ProcessAttribution) {
+	info := a.resolver.Resolve(attr.ContainerID)
+	attr.ContainerName = info.Name
+	attr.ContainerImage = info.Image
+	attr.ComposeProject = info.Project
+	attr.ComposeService = info.Service
 }
 
 var (
