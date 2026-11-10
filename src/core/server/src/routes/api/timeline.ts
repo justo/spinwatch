@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
-import { queryMemberships, getSessions } from '../../db/queries/timeline';
+import { queryMemberships } from '../../db/queries/timeline';
 import { queryMaintenanceSpans } from '../../poller/maintenance';
 import { withRange, type RangeVars } from '../middleware/range';
 import { annotateMaintenance } from '../../schedules/annotate';
@@ -38,22 +38,14 @@ function parseStatesQuery(
 	return { ok: { diskIds, from, to, tile } };
 }
 
-// Timeline tracks. All five take the same [from, to] window supplied by
-// withRange, defaulting to the last 24h.
+// Timeline tracks. The windowed ones take the same [from, to] window supplied by
+// withRange, defaulting to the last 24h; /timeline/states takes tile-aligned bounds.
 export function timelineRoutes(db: Database, pollIntervalSeconds?: () => number) {
 	const app = new Hono<{ Variables: RangeVars }>();
-	app.use('/coverage', withRange);
 	app.use('/memberships', withRange);
 	app.use('/activity', withRange);
 	app.use('/zfs/maintenance', withRange);
 	app.use('/platter-io', withRange);
-
-	// Anything outside a session is real downtime, which the timeline renders as
-	// a gap rather than extending the last known state across it.
-	app.get('/coverage', c => {
-		const { from, to } = c.get('range');
-		return c.json(getSessions(db, from, to));
-	});
 
 	// Attributes each disk's state segments to the pool it was actually in at
 	// that time (#61).
@@ -78,7 +70,7 @@ export function timelineRoutes(db: Database, pollIntervalSeconds?: () => number)
 		return c.json(queryActivity(db, { pool, from, to }));
 	});
 
-	// Every drive's completed platter I/O (#402), host-wide like /coverage: diskstats
+	// Every drive's completed platter I/O (#402), host-wide: diskstats
 	// knows drives, not pools. A step a drive is absent from was not sampled.
 	app.get('/platter-io', c => {
 		const span = parseInt(c.req.query('span') ?? '', 10);

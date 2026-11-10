@@ -366,7 +366,7 @@ Base path `/api/`. Exposed on host port (default 7070).
 |---|---|---|
 | GET | `/api/disks` | Active disks with current state + stats |
 | GET | `/api/disks/:id` | Single disk |
-| GET | `/api/disks/:id/states` | Power state history |
+| GET | `/api/timeline/states` | Power state history as tiles (`disks`, `from`, `to`, `tile`; #462) |
 | GET | `/api/events` | Wake events, most recent first, primary attribution inlined |
 | GET | `/api/events/:id` | Single wake event |
 | GET | `/api/events/:id/attributions` | All attributions for a wake |
