@@ -68,8 +68,7 @@ A state row is kept as two columns, not an object: a `Float64Array` of times and
 a `Uint8Array` of state codes. About 9 bytes per row against roughly 250 for an
 object plus its built segment. Segments are derived per visible tile at draw time.
 
-Estimates for 30 days at 20 drives (assumed rates, not measured — see the
-#461):
+Estimates for 30 days at 20 drives (assumed rates, not measured; see #461):
 
 | Rate | Rows | As objects | As columns |
 |---|---|---|---|
