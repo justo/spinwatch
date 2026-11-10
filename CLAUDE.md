@@ -60,7 +60,7 @@ Shortcuts: `task lint` runs probe vet + ui eslint; `task test` runs all suites.
 Two containers:
 
 ```
-probe  (privileged)     CAP_SYS_ADMIN + CAP_SYS_RAWIO + pid:host + /dev + /mnt
+probe  (privileged)     CAP_SYS_ADMIN + CAP_SYS_RAWIO + CAP_SYS_PTRACE + apparmor:unconfined + pid:host + /dev + /mnt
 core   (unprivileged)   poll loop + SQLite + REST/SSE + UI static files
 ```
 

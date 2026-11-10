@@ -44,6 +44,13 @@ func TestClassifyHostErr_Captured(t *testing.T) {
 		t.Errorf("namespace denial classified as %v, want ErrHostNamespace", denied)
 	}
 
+	// Dropping privileged without SYS_PTRACE and apparmor:unconfined fails at
+	// setns rather than at open (#148).
+	reassoc := classifyHostErr("hdparm", exitErr(t, 1), nsenterCapture(t, "no-ptrace.txt"))
+	if !errors.Is(reassoc, ErrHostNamespace) {
+		t.Errorf("setns denial classified as %v, want ErrHostNamespace", reassoc)
+	}
+
 	// A target that failed on its own terms is neither: the probe must not tell
 	// the operator to fix a deployment that is fine.
 	plain := classifyHostErr("zpool", exitErr(t, 1), []byte("cannot open 'pool9': no such pool"))

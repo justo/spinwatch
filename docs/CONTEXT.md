@@ -46,8 +46,7 @@ smartctl -j -n standby -d sat -i /dev/sdX
   parked.
 
 **Requires `SYS_RAWIO`** inside Docker. Without it, CHECK POWER MODE returns −1 ("SLEEP")
-even for active drives. Production compose uses `privileged: true` (a superset of
-`SYS_RAWIO`).
+even for active drives. Production compose adds it with `cap_add`.
 
 ### ATA CHECK POWER MODE states (opcode 0xE5)
 
