@@ -90,7 +90,7 @@ export function timelineRoutes(db: Database, pollIntervalSeconds?: () => number)
 			settled_to: now - poll - SETTLE_MARGIN_SECONDS,
 			tile: parsed.ok.tile,
 			states: STATE_CODES,
-			tiles: queryStateTiles(db, parsed.ok),
+			tiles: queryStateTiles(db, parsed.ok, { now, graceSeconds: 2 * poll }),
 		};
 		return c.json(body);
 	});

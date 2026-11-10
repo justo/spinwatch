@@ -400,11 +400,20 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 			// pool here (see TimelineDriveRef).
 			const pools = [...new Set(drives.map(d => d.pool).filter((p): p is string => p !== null))];
 
-			// Held one overscan margin to the left too: the panels paint it, and a pan
-			// back in time is the likeliest next move.
-			const range = { start: Math.max(0, window.start - (view.end - view.start) * OVERSCAN), end: window.end };
-			loaded = { drives, range };
-			cache.register('loader', [...new Set(drives.map(d => d.id))], range, view);
+			// The window plus an overscan margin each side (the panels paint it), and
+			// each drive's live tile on its own: the status readouts read `now` whatever
+			// the view (#473). Tiles between the two are never asked for and read unknown.
+			const now = Date.now();
+			const ids = [...new Set(drives.map(d => d.id))];
+			const margin = (view.end - view.start) * OVERSCAN;
+			const range = {
+				start: Math.max(0, window.start - margin),
+				end: Math.min(window.end + margin, Math.max(window.end, now)),
+			};
+			cache.register('loader', ids, range, view);
+			// `now + 1`: on a tile boundary, `now` is the first instant of the next tile.
+			cache.register('loader-live', ids, { start: Math.max(0, now - 1), end: now + 1 });
+			loaded = { drives, range: { start: range.start, end: Math.max(window.end, now + 1) } };
 			// Its own request and commit: the slowest query here, and only enrichment.
 			const platterDone = loadPlatter(drives, view, signal).then(platterIoByDrive => {
 				if (platterIoByDrive && gen === seq) {
