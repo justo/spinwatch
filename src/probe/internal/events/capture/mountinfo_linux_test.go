@@ -23,7 +23,7 @@ const (
 
 // --- digest ---
 
-func TestMountinfoDigestOnlyTracksWatchedFSType(t *testing.T) {
+func TestMountinfoDigestTracksWatchedFilesystemsAndNestedMounts(t *testing.T) {
 	const (
 		tank    = "36 25 0:32 / /mnt/tank rw,relatime shared:1 - zfs tank rw,xattr,posixacl"
 		shared  = "37 25 0:33 / /mnt/tank/shared rw,relatime shared:2 - zfs tank/shared rw,xattr,posixacl"
@@ -41,15 +41,15 @@ func TestMountinfoDigestOnlyTracksWatchedFSType(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer f.Close()
-		return mountinfoDigest(f, make([]byte, 32*1024), "zfs")
+		return mountinfoDigest(f, "zfs")
 	}
 
 	base := digest(tank, overlay)
 	if got := digest(tank, overlay, nfs); got != base {
-		t.Error("an NFS mount changed the digest; only ZFS lines should count")
+		t.Error("an NFS mount changed the digest; unrelated mounts should not count")
 	}
 	if got := digest(tank); got != base {
-		t.Error("dropping the overlay line changed the digest; only ZFS lines should count")
+		t.Error("dropping the overlay line changed the digest; unrelated mounts should not count")
 	}
 	if got := digest(tank, shared, overlay); got == base {
 		t.Error("mounting a dataset did not change the digest")
@@ -57,6 +57,18 @@ func TestMountinfoDigestOnlyTracksWatchedFSType(t *testing.T) {
 	if got := digest(overlay); got == base {
 		t.Error("unmounting every dataset did not change the digest")
 	}
+	for _, nested := range []string{
+		"88 36 0:88 / /mnt/tank/covered rw - tmpfs tmpfs rw",
+		"88 36 0:88 / /mnt/tank rw - tmpfs tmpfs rw",
+	} {
+		if got := digest(tank, overlay, nested); got == base {
+			t.Error("a covering mount did not change the digest")
+		}
+	}
+	if got := digest(tank, "88 25 0:88 / /mnt/tankard rw - tmpfs tmpfs rw"); got != base {
+		t.Error("a path prefix collision changed the digest")
+	}
+
 }
 
 func TestIsFSType(t *testing.T) {

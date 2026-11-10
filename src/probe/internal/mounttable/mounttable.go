@@ -16,6 +16,7 @@ import (
 type Mount struct {
 	ID         int
 	Parent     int
+	Root       string // the directory of the filesystem mounted here; "/" for all of it
 	Mountpoint string
 	FSType     string
 	Source     string
@@ -67,6 +68,7 @@ func parseLine(line string) (Mount, bool) {
 	return Mount{
 		ID:         id,
 		Parent:     parent,
+		Root:       unescape(fields[3]),
 		Mountpoint: unescape(fields[4]),
 		FSType:     after[0],
 		Source:     unescape(after[1]),
@@ -77,6 +79,16 @@ func parseLine(line string) (Mount, bool) {
 // reaches: nothing is stacked on the mount or on any mount above it, since a
 // mount under a covered parent is as unreachable as the parent.
 func Visible(mounts []Mount, fsType string) map[string]string {
+	table := make(map[string]string)
+	for mountpoint, m := range VisibleMounts(mounts, fsType) {
+		table[mountpoint] = m.Source
+	}
+	return table
+}
+
+// VisibleMounts retains the root and identity of each reachable mount.
+// An empty fsType includes every filesystem type.
+func VisibleMounts(mounts []Mount, fsType string) map[string]Mount {
 	type place struct {
 		parent     int
 		mountpoint string
@@ -107,10 +119,10 @@ func Visible(mounts []Mount, fsType string) map[string]string {
 		attachedByID[m.ID] = ok
 		return ok
 	}
-	table := make(map[string]string)
+	table := make(map[string]Mount)
 	for _, m := range mounts {
-		if m.FSType == fsType && !covered[place{m.ID, m.Mountpoint}] && attached(m, 0) {
-			table[m.Mountpoint] = m.Source
+		if (fsType == "" || m.FSType == fsType) && !covered[place{m.ID, m.Mountpoint}] && attached(m, 0) {
+			table[m.Mountpoint] = m
 		}
 	}
 	return table
