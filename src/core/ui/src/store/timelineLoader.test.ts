@@ -91,16 +91,57 @@ describe('loadTimelineWindow', () => {
 		expect(getActivity).toHaveBeenCalledTimes(2); // tank, pool2 — not 3 drives
 	});
 
-	test('asks for tile-aligned runs of at most 32 tiles', async () => {
+	test('asks for tile-aligned runs of at most 8 tiles, newest first, each tile once', async () => {
 		const store = makeStore();
 		const start = 5 * TILE_SECONDS * 1000 + 123;
 		await store.getState().loadTimelineWindow(DRIVES, { start, end: start + 40 * TILE_SECONDS * 1000 });
-		const calls = getStateTiles.mock.calls.map(c => c[0] as { from: number; to: number });
-		expect(calls).toEqual([
-			expect.objectContaining({ from: 5 * TILE_SECONDS, to: 37 * TILE_SECONDS }),
-			expect.objectContaining({ from: 37 * TILE_SECONDS, to: 46 * TILE_SECONDS }),
-		]);
+		const runs = getStateTiles.mock.calls.map(c => c[0] as { from: number; to: number });
+		expect(runs[0]).toMatchObject({ to: 46 * TILE_SECONDS });
+		const tiles = runs.flatMap(r => {
+			expect((r.to - r.from) / TILE_SECONDS).toBeLessThanOrEqual(8);
+			return Array.from({ length: (r.to - r.from) / TILE_SECONDS }, (_, i) => r.from / TILE_SECONDS + i);
+		});
+		// The window's 41 tiles, plus an overscan margin to the left (clamped at 0).
+		expect(tiles.sort((x, y) => x - y)).toEqual(Array.from({ length: 46 }, (_, i) => i));
 		expect(stateAt(store.getState().stateSeries['SER-A']!, start + 39 * TILE_SECONDS * 1000, Infinity)).toBe('active');
+	});
+
+	test('a pan across tiles already held asks for nothing', async () => {
+		const store = makeStore();
+		getStateTiles.mockImplementation(async q => ({ ...tilesFor(q), settled_to: 1e12 }));
+		await store.getState().loadTimelineWindow(DRIVES, { start: 0, end: 4 * TILE_SECONDS * 1000 });
+		const before = getStateTiles.mock.calls.length;
+		await store.getState().loadTimelineWindow(DRIVES, { start: TILE_SECONDS * 1000, end: 3 * TILE_SECONDS * 1000 });
+		expect(getStateTiles.mock.calls.length).toBe(before);
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 2 * TILE_SECONDS * 1000, Infinity)).toBe('active');
+	});
+
+	test('tiles landing mid-load commit once per frame, every drive together, newest first', async () => {
+		const store = makeStore();
+		const pending: (() => void)[] = [];
+		getStateTiles.mockImplementation(
+			q => new Promise<TimelineStatesResponse>(res => pending.push(() => res(tilesFor(q)))),
+		);
+		const end = 20 * TILE_SECONDS * 1000;
+		const load = store.getState().loadTimelineWindow(DRIVES, { start: 0, end });
+		let commits = 0;
+		store.subscribe((next, prev) => {
+			if (next.stateSeries !== prev.stateSeries) commits++;
+		});
+		expect(pending).toHaveLength(2);
+		pending.splice(0).forEach(release => release());
+		await vi.waitFor(() => expect(commits).toBe(1));
+		for (const key of ['SER-A', 'SER-B', 'SER-C']) {
+			const series = store.getState().stateSeries[key]!;
+			expect(stateAt(series, end - 1000, end)).toBe('active');
+			expect(stateAt(series, 1000, end) ?? 'unknown').toBe('unknown');
+		}
+		while (pending.length > 0) {
+			pending.splice(0).forEach(release => release());
+			await new Promise(r => setTimeout(r, 0));
+		}
+		await load;
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 1000, end)).toBe('active');
 	});
 
 	test('reads codes through the answer’s own state table', async () => {
@@ -126,7 +167,7 @@ describe('loadTimelineWindow', () => {
 		const store = makeStore();
 		tickClockTo(7_000);
 		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
-		expect(store.getState().stateSeries).toEqual({});
+		expect(Object.values(store.getState().stateSeries).every(s => s.n === 0)).toBe(true);
 		expect(store.getState().dataAsOf).toBe(7_000);
 	});
 
@@ -213,29 +254,26 @@ describe('loadTimelineWindow', () => {
 		expect(store.getState().dataAsOf).toBe(5_000_000);
 	});
 
-	test('a superseded load cannot clobber the newer one it lost the race to', async () => {
+	test('a superseded load commits nothing; the newer one commits the tile both waited for', async () => {
 		const store = makeStore();
-		let releaseSlow!: () => void;
+		let release!: () => void;
 		getStateTiles.mockImplementationOnce(
 			q =>
 				new Promise<TimelineStatesResponse>(res => {
-					releaseSlow = () => res(tilesFor(q, 'standby'));
+					release = () => res(tilesFor(q, 'standby'));
 				}),
 		);
-
-		// Slow first load (the window the user already left), fast second load.
 		tickClockTo(1_000);
-		const slow = store.getState().loadTimelineWindow([DRIVES[0]], WINDOW);
+		const first = store.getState().loadTimelineWindow([DRIVES[0]!], WINDOW);
 		tickClockTo(2_000);
-		await store.getState().loadTimelineWindow([DRIVES[0]], WINDOW);
-		expect(store.getState().dataAsOf).toBe(2_000);
-
+		const second = store.getState().loadTimelineWindow([DRIVES[0]!], WINDOW);
+		// The tile is in flight for the first load, so the second does not ask again.
+		expect(getStateTiles).toHaveBeenCalledTimes(1);
 		tickClockTo(3_000);
-		releaseSlow();
-		await slow;
-
-		expect(store.getState().dataAsOf).toBe(2_000);
-		expect(stateAt(store.getState().stateSeries['SER-A']!, 0, 3_000)).toBe('active');
+		release();
+		await Promise.all([first, second]);
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 0, 3_000)).toBe('standby');
+		expect(store.getState().dataAsOf).toBe(3_000);
 	});
 
 	test('a failed load still advances the clock so the marker does not freeze', async () => {
@@ -246,7 +284,7 @@ describe('loadTimelineWindow', () => {
 		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
 
 		expect(store.getState().dataAsOf).toBe(9_000);
-		expect(store.getState().stateSeries).toEqual({});
+		expect(Object.values(store.getState().stateSeries).every(s => s.n === 0)).toBe(true);
 	});
 
 	test('asks for no activity on behalf of a pool-less drive', async () => {
@@ -347,7 +385,8 @@ describe('applyLiveState', () => {
 		expect(store.getState().dataAsOf).toBe(150_000);
 		expect(seriesToSegments(store.getState().stateSeries['SER-A']!)).toEqual([
 			{ startedAt: 0, endedAt: 150_000, state: 'active' },
-			{ startedAt: 150_000, endedAt: null, state: 'standby' },
+			{ startedAt: 150_000, endedAt: TILE_SECONDS * 1000, state: 'standby' },
+			{ startedAt: TILE_SECONDS * 1000, endedAt: null, state: 'unknown' },
 		]);
 	});
 
