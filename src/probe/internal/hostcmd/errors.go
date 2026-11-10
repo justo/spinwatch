@@ -66,8 +66,8 @@ func classifyHostErr(name string, err error, stderr []byte) error {
 		return err
 	}
 	switch {
-	case strings.Contains(detail, "/proc/1/ns"):
-		return fmt.Errorf("%w (probe needs pid:host and CAP_SYS_ADMIN; all host commands will fail): %s",
+	case strings.Contains(detail, "/proc/1/ns"), strings.Contains(detail, "reassociate to namespace"):
+		return fmt.Errorf("%w (probe needs pid:host, CAP_SYS_ADMIN, CAP_SYS_PTRACE and apparmor:unconfined; all host commands will fail): %s",
 			ErrHostNamespace, detail)
 	case strings.Contains(detail, "failed to execute"), exitErr.ExitCode() == 127:
 		return fmt.Errorf("%w: the host must provide %q: %s", ErrHostBinaryNotFound, name, detail)

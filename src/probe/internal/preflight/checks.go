@@ -121,8 +121,8 @@ func invoke(get func() ([]byte, error)) ([]byte, error) {
 func unreachableDetail(name, needs string, err error) string {
 	switch {
 	case errors.Is(err, hostcmd.ErrHostNamespace):
-		return fmt.Sprintf("cannot reach the host to run %s — the probe needs pid: host and "+
-			"CAP_SYS_ADMIN. Every host command is failing, not just this one", name)
+		return fmt.Sprintf("cannot reach the host to run %s — the probe needs pid: host, "+
+			"CAP_SYS_ADMIN, CAP_SYS_PTRACE and apparmor:unconfined. Every host command is failing, not just this one", name)
 	case errors.Is(err, hostcmd.ErrHostBinaryNotFound):
 		return fmt.Sprintf("the host does not provide %s — %s. Install it on the host "+
 			"(the probe image deliberately does not bundle it)", name, needs)
