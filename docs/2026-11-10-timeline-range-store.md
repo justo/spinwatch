@@ -43,6 +43,38 @@ touches the tail. Tiles give arbitrary coverage with trivial range arithmetic:
 missing work is a set difference, in-flight dedupe is a key lookup, eviction is
 per tile.
 
+**What a tile holds** (per drive, for states):
+
+- `start`: the state in force at the tile's first instant — the last row before
+  it, however long ago. A tile in the middle of a long sleep has no rows and
+  `start: STANDBY`, and draws as Standby throughout.
+- `t` / `s`: the transitions inside the tile, oldest first.
+- `known_to`: how far through the tile the rows are complete. The tile end for a
+  settled tile; the server's newest data for the live tile; the last row returned
+  for a capped read.
+
+**Every tile carries its own `start`.** The alternative — one per contiguous run,
+later tiles inheriting the previous tile's last state — breaks three things:
+streaming sends in-view tiles newest first, so a tile would arrive before the one
+it inherits from and could not paint; evicting a middle tile would orphan the
+next; and "inherit from the left" is the bug that started this. The cost is one
+time and one code per drive per tile (~25 KB for 30 days at 20 drives), and the
+server gets it free while streaming consecutive tiles — only a request's first
+tile needs the indexed lookup.
+
+**Drawing rules** — these are what keep the flip from recurring:
+
+1. A tile's `start` covers only that tile, up to its first row.
+2. A state is drawn up to the next row or `known_to`, never past it. Beyond
+   `known_to` is "not known yet", drawn as pending.
+3. A capped read cuts the newest rows (oldest-first order), so what is held is
+   complete from the tile start; `known_to` stops at the last row and the rest is
+   fetched, never painted.
+4. A missing tile draws as loading, never as its neighbour's state continued.
+5. Neighbouring tiles cross-check: a tile's `start` must equal the previous
+   tile's last state. A mismatch (an import mid-session, say) discards and
+   refetches both rather than drawing either.
+
 **`ensure(series, range)`** computes the missing tiles for the visible window
 plus overscan, coalesces adjacent missing tiles into one request, and batches
 all drives into it. A tile already in flight is not requested twice.
@@ -86,7 +118,7 @@ One request per `ensure` batch, answered as newline-delimited JSON, one line per
 tile carrying every drive's columns:
 
 ```
-{"tile":1762732800,"series":{"states:12":{"t":[…],"s":[…]},"states:13":{…}}}
+{"tile":1762732800,"series":{"states:12":{"start":[1762700000,3],"t":[…],"s":[…],"known_to":1762754400},"states:13":{…}}}
 ```
 
 - Server streams from SQLite with `.iterate()` and writes each tile when it is
@@ -105,9 +137,9 @@ tile carrying every drive's columns:
 
 ## Constraints carried from closed issues
 
-- **#61** — a window must know the state in force at its start. The carry-in
-  becomes an explicit field per request (`state_at_from`), never a row mixed into
-  a possibly truncated list.
+- **#61** — a window must know the state in force at its start. Every tile
+  carries its own `start` (see Model), never a row mixed into a possibly
+  truncated list.
 - **#139** — one request per batch, not per drive; a failing series costs only
   its own slice.
 - **#186** — no drive-by-drive pop-in, superseded requests are aborted, and
