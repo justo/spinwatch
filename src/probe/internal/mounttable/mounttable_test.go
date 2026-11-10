@@ -23,8 +23,8 @@ func TestParseUnescapesPathsAndSkipsGarbage(t *testing.T) {
 		"garbage\n"+
 		"x 25 0:34 / /dev rw - devtmpfs udev rw\n")
 	want := []Mount{
-		{ID: 36, Parent: 25, Mountpoint: "/mnt/pool1", FSType: "zfs", Source: "pool1"},
-		{ID: 37, Parent: 36, Mountpoint: "/mnt/pool1/my files", FSType: "zfs", Source: "pool1/my files"},
+		{ID: 36, Parent: 25, Root: "/", Mountpoint: "/mnt/pool1", FSType: "zfs", Source: "pool1"},
+		{ID: 37, Parent: 36, Root: "/", Mountpoint: "/mnt/pool1/my files", FSType: "zfs", Source: "pool1/my files"},
 	}
 	if !reflect.DeepEqual(mounts, want) {
 		t.Errorf("Parse = %+v, want %+v", mounts, want)
@@ -90,5 +90,16 @@ func TestVisibleOnACapturedStack(t *testing.T) {
 	}
 	if got := Visible(mounts, "binfmt_misc")[path]; got != "binfmt_misc" {
 		t.Errorf("binfmt_misc at %s = %q, want binfmt_misc", path, got)
+	}
+}
+
+func TestVisibleMountsPreservesTheTopRoot(t *testing.T) {
+	mounts := parse(t, ""+
+		"63 35 0:54 / /mnt/pool1 rw - zfs pool1 rw\n"+
+		"80 35 0:54 /other /mnt/a rw - zfs pool1 rw\n"+
+		"81 80 0:54 /my\\040files /mnt/a rw - zfs pool1 rw\n")
+	got := VisibleMounts(mounts, "zfs")
+	if len(got) != 2 || got["/mnt/a"].ID != 81 || got["/mnt/a"].Root != "/my files" {
+		t.Errorf("VisibleMounts = %v, want the visible subdirectory root", got)
 	}
 }

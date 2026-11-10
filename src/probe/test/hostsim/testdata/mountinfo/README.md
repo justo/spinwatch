@@ -8,6 +8,14 @@ apps enabled so `/mnt/.ix-apps` and its children are present:
 | `25.10.7.txt` | TrueNAS 25.10.7 | 2.3.9 |
 | `27.0.0-RC.1.txt` | TrueNAS 27.0.0-RC.1 | 2.4.4 |
 | `25.10.7-stacked.txt` | TrueNAS 25.10.7, a second rig from the same image | 2.3.9 |
+| `25.10.7-container.txt` | TrueNAS 25.10.7: `/proc/self/mountinfo` **inside a container**, 2026-11-08 (#454) | 2.3.9 |
+
+`25.10.7-container.txt` is `docker run --rm -v /mnt/pool1:/x -v /mnt/pool1/sw454dir:/y:ro <image> cat /proc/self/mountinfo`
+on the same guest as `25.10.7.txt`. It pins what fanotify path translation reads:
+a whole-dataset bind (`/ /x`), a subdirectory bind (`/sw454dir /y`), the child
+dataset `pool1/foobar` carried under the first bind, and Docker's own
+`/etc/resolv.conf` file binds out of `pool1/ix-apps/docker`. Mount ids are the
+container's, and they match nothing in the host capture.
 
 Each `<release>-zfs-mount-j.json` beside it is `zfs mount -j` from the same guest a
 moment later, with nothing mounted in between. Dataset discovery used to parse
