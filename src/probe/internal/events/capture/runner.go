@@ -53,7 +53,7 @@ type Runner struct {
 	excluded     map[string]bool
 	mountTable   map[string]string
 	hostMounts   []mounttable.Mount
-	byDataset    map[string][]mounttable.Mount
+	byDataset    map[string][]hostMount
 	currentPaths []string
 	access       []PoolAccess
 

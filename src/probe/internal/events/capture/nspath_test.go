@@ -3,8 +3,8 @@ package capture
 import (
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
-	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/mounttable"
 )
@@ -26,18 +26,13 @@ func uniqueMount(unique, legacy uint64) eventMount {
 	return eventMount{key: mountKey{id: unique, unique: true}, legacy: func() (uint64, bool) { return legacy, true }}
 }
 
-type fakeClock struct{ at time.Time }
-
-func (c *fakeClock) now() time.Time { return c.at }
-
 // newCaptureHostPaths serves the container capture for pid 4242 and the host
 // capture for pid 1; any other pid has exited.
-func newCaptureHostPaths(t *testing.T) (*hostPaths, map[string][]mounttable.Mount, *int, *fakeClock) {
+func newCaptureHostPaths(t *testing.T) (*hostPaths, map[string][]hostMount, *int) {
 	t.Helper()
 	container := mountinfoCapture(t, "25.10.7-container.txt")
 	host := mountinfoCapture(t, "25.10.7.txt")
 	reads := 0
-	clock := &fakeClock{at: time.Unix(1_800_000_000, 0)}
 	h := &hostPaths{
 		readMounts: func(pid int) ([]mounttable.Mount, error) {
 			reads++
@@ -49,11 +44,10 @@ func newCaptureHostPaths(t *testing.T) (*hostPaths, map[string][]mounttable.Moun
 			}
 			return nil, errors.New("no such process")
 		},
-		now:     clock.now,
 		byMount: make(map[mountKey]mountRef),
 	}
 	table := mounttable.Visible(host, "zfs")
-	return h, hostMountpoints(host, table, sortedMountpoints(table), "zfs"), &reads, clock
+	return h, hostMountpoints(host, table, sortedMountpoints(table), "zfs"), &reads
 }
 
 func TestTranslatePlacesContainerPathsOnTheHost(t *testing.T) {
@@ -72,7 +66,7 @@ func TestTranslatePlacesContainerPathsOnTheHost(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			h, byDataset, _, _ := newCaptureHostPaths(t)
+			h, byDataset, _ := newCaptureHostPaths(t)
 			got, ok := h.translate(4242, legacyMount(tc.mntID), tc.raw, byDataset, "zfs")
 			if !ok || got != tc.want {
 				t.Errorf("translate(%q) = %q, %v; want %q", tc.raw, got, ok, tc.want)
@@ -82,7 +76,7 @@ func TestTranslatePlacesContainerPathsOnTheHost(t *testing.T) {
 }
 
 func TestTranslateLeavesHostPathsAlone(t *testing.T) {
-	h, byDataset, _, _ := newCaptureHostPaths(t)
+	h, byDataset, _ := newCaptureHostPaths(t)
 	got, ok := h.translate(1, legacyMount(63), "/mnt/pool1/privtest-host.txt", byDataset, "zfs")
 	if !ok || got != "/mnt/pool1/privtest-host.txt" {
 		t.Errorf("host path = %q, %v; want it unchanged", got, ok)
@@ -90,9 +84,9 @@ func TestTranslateLeavesHostPathsAlone(t *testing.T) {
 }
 
 func TestTranslateServesAKnownMountAfterTheWriterExits(t *testing.T) {
-	h, byDataset, _, _ := newCaptureHostPaths(t)
-	h.translate(4242, legacyMount(746), "/x/first.txt", byDataset, "zfs")
-	got, ok := h.translate(9999, legacyMount(746), "/x/second.txt", byDataset, "zfs")
+	h, byDataset, _ := newCaptureHostPaths(t)
+	h.translate(4242, uniqueMount(1000, 746), "/x/first.txt", byDataset, "zfs")
+	got, ok := h.translate(9999, uniqueMount(1000, 746), "/x/second.txt", byDataset, "zfs")
 	if !ok || got != "/mnt/pool1/second.txt" {
 		t.Errorf("exited writer on a seen mount = %q, %v; want /mnt/pool1/second.txt", got, ok)
 	}
@@ -112,7 +106,7 @@ func TestTranslateKeepsTheRawPathWhenItCannotPlaceIt(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			h, byDataset, _, _ := newCaptureHostPaths(t)
+			h, byDataset, _ := newCaptureHostPaths(t)
 			if got, ok := h.translate(tc.pid, legacyMount(tc.mntID), tc.raw, byDataset, "zfs"); ok || got != tc.raw {
 				t.Errorf("translate = %q, %v; want %q unplaced", got, ok, tc.raw)
 			}
@@ -121,30 +115,28 @@ func TestTranslateKeepsTheRawPathWhenItCannotPlaceIt(t *testing.T) {
 }
 
 func TestTranslateNeedsTheDatasetMountedOnTheHost(t *testing.T) {
-	h, byDataset, _, _ := newCaptureHostPaths(t)
+	h, byDataset, _ := newCaptureHostPaths(t)
 	delete(byDataset, "pool1")
 	if got, ok := h.translate(4242, legacyMount(746), "/x/a.txt", byDataset, "zfs"); ok || got != "/x/a.txt" {
 		t.Errorf("translate = %q, %v; want the raw path while pool1 is unmounted", got, ok)
 	}
 }
 
-// Mount ids are reused, so a cached entry is re-read once it is old or no
-// longer fits the path it is asked about.
-func TestTranslateRereadsAStaleOrMismatchedMount(t *testing.T) {
-	h, byDataset, reads, clock := newCaptureHostPaths(t)
-	h.translate(4242, legacyMount(746), "/x/a.txt", byDataset, "zfs")
-	h.translate(4242, legacyMount(746), "/x/b.txt", byDataset, "zfs")
+// Even unique mount entries must be refreshed when their path no longer fits.
+func TestTranslateRereadsAMismatchedMount(t *testing.T) {
+	h, byDataset, reads := newCaptureHostPaths(t)
+	mnt := uniqueMount(1000, 746)
+	h.translate(4242, mnt, "/x/a.txt", byDataset, "zfs")
+	h.translate(4242, mnt, "/x/b.txt", byDataset, "zfs")
 	if *reads != 1 {
-		t.Fatalf("reads = %d after two events on one mount, want 1", *reads)
+		t.Fatalf("reads = %d, want 1", *reads)
 	}
-	clock.at = clock.at.Add(mountRefTTL + time.Second)
-	h.translate(4242, legacyMount(746), "/x/c.txt", byDataset, "zfs")
+	h.byMount[mnt.key] = mountRef{mountpoint: "/elsewhere", root: "/", source: "pool1"}
+	if got, _ := h.translate(4242, mnt, "/x/d.txt", byDataset, "zfs"); got != "/mnt/pool1/d.txt" {
+		t.Errorf("mismatched entry = %q", got)
+	}
 	if *reads != 2 {
-		t.Errorf("reads = %d after the entry aged out, want 2", *reads)
-	}
-	h.byMount[mountKey{id: 746}] = mountRef{mountpoint: "/elsewhere", root: "/", source: "pool1", seen: clock.at}
-	if got, _ := h.translate(4242, legacyMount(746), "/x/d.txt", byDataset, "zfs"); got != "/mnt/pool1/d.txt" {
-		t.Errorf("mismatched entry = %q, want it re-read to /mnt/pool1/d.txt", got)
+		t.Errorf("reads = %d, want 2", *reads)
 	}
 }
 
@@ -157,17 +149,88 @@ func TestHostMountpointsPrefersTheShortestPath(t *testing.T) {
 	}
 }
 
-// A unique id is never reused, so its entry needs no TTL; a reused legacy id
+// A unique id is never reused; a reused legacy id
 // under a new unique id is read afresh.
-func TestTranslateTrustsAUniqueIDPastTheTTL(t *testing.T) {
-	h, byDataset, reads, clock := newCaptureHostPaths(t)
+func TestTranslateCachesUniqueIDs(t *testing.T) {
+	h, byDataset, reads := newCaptureHostPaths(t)
 	h.translate(4242, uniqueMount(1<<31+5, 746), "/x/a.txt", byDataset, "zfs")
-	clock.at = clock.at.Add(mountRefTTL + time.Second)
 	if got, ok := h.translate(9999, uniqueMount(1<<31+5, 746), "/x/b.txt", byDataset, "zfs"); !ok || got != "/mnt/pool1/b.txt" {
-		t.Errorf("unique id past the TTL = %q, %v; want /mnt/pool1/b.txt", got, ok)
+		t.Errorf("cached unique id = %q, %v; want /mnt/pool1/b.txt", got, ok)
 	}
 	h.translate(4242, uniqueMount(1<<31+9, 746), "/x/c.txt", byDataset, "zfs")
 	if *reads != 2 {
 		t.Errorf("reads = %d, want 2: one per unique id", *reads)
+	}
+}
+
+func TestTranslateDoesNotReuseLegacyMountIdentity(t *testing.T) {
+	h, byDataset, _ := newCaptureHostPaths(t)
+	h.translate(4242, legacyMount(746), "/x/first.txt", byDataset, "zfs")
+	h.readMounts = func(int) ([]mounttable.Mount, error) {
+		return []mounttable.Mount{{ID: 746, Mountpoint: "/x", Root: "/sw454dir", Source: "pool1", FSType: "zfs"}}, nil
+	}
+	got, ok := h.translate(4243, legacyMount(746), "/x/second.txt", byDataset, "zfs")
+	if !ok || got != "/mnt/pool1/sw454dir/second.txt" {
+		t.Fatalf("reused legacy mount translated to %q, %v", got, ok)
+	}
+}
+
+func TestTranslateAvoidsHostPathsCoveredByNestedMounts(t *testing.T) {
+	for _, tc := range []struct{ name, fsType, source, root string }{
+		{"other dataset", "zfs", "other", "/"},
+		{"other filesystem", "tmpfs", "tmpfs", "/"},
+		{"same dataset different root", "zfs", "pool1", "/other"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mounts, err := mounttable.Parse(strings.NewReader(
+				"63 35 0:54 / /mnt/pool1 rw - zfs pool1 rw\n" +
+					"80 35 0:54 / /srv rw - zfs pool1 rw\n" +
+					"81 80 0:99 " + tc.root + " /srv/sw454dir rw - " + tc.fsType + " " + tc.source + " rw\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			table := mounttable.Visible(mounts, "zfs")
+			h, _, _ := newCaptureHostPaths(t)
+			byDataset := hostMountpoints(mounts, table, []string{"/srv", "/mnt/pool1"}, "zfs")
+			got, ok := h.translate(4242, legacyMount(748), "/y/file.txt", byDataset, "zfs")
+			if !ok || got != "/mnt/pool1/sw454dir/file.txt" {
+				t.Fatalf("covered alias translated to %q, %v", got, ok)
+			}
+			onlyCovered := hostMountpoints(mounts, table, []string{"/srv"}, "zfs")
+			if got, ok := h.translate(4242, legacyMount(748), "/y/file.txt", onlyCovered, "zfs"); ok || got != "/y/file.txt" {
+				t.Fatalf("no reachable alias translated to %q, %v", got, ok)
+			}
+			// Component boundaries matter: this sibling is not covered.
+			got, ok = h.translate(4242, legacyMount(746), "/x/sw454directory/file.txt", byDataset, "zfs")
+			if !ok || got != "/srv/sw454directory/file.txt" {
+				t.Fatalf("sibling translated to %q, %v", got, ok)
+			}
+		})
+	}
+}
+
+func TestTranslateAllowsNestedMountOfTheSameFile(t *testing.T) {
+	mounts, err := mounttable.Parse(strings.NewReader(
+		"63 35 0:54 / /mnt/pool1 rw - zfs pool1 rw\n" +
+			"80 35 0:54 / /srv rw - zfs pool1 rw\n" +
+			"81 80 0:54 /sw454dir /srv/sw454dir rw - zfs pool1 rw\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := mounttable.Visible(mounts, "zfs")
+	h, _, _ := newCaptureHostPaths(t)
+	byDataset := hostMountpoints(mounts, table, []string{"/srv", "/mnt/pool1"}, "zfs")
+	got, ok := h.translate(4242, legacyMount(748), "/y/file.txt", byDataset, "zfs")
+	if !ok || got != "/srv/sw454dir/file.txt" {
+		t.Fatalf("same-file nested mount translated to %q, %v", got, ok)
+	}
+}
+
+func TestTranslateDoesNotTrustLegacyMountAfterWriterExits(t *testing.T) {
+	h, byDataset, _ := newCaptureHostPaths(t)
+	h.translate(4242, legacyMount(746), "/x/first.txt", byDataset, "zfs")
+	got, ok := h.translate(9999, legacyMount(746), "/x/second.txt", byDataset, "zfs")
+	if ok || got != "/x/second.txt" {
+		t.Fatalf("unverifiable legacy mount translated to %q, %v", got, ok)
 	}
 }

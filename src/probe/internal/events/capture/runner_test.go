@@ -203,7 +203,7 @@ func TestTranslateUsesWatchedHostMountRoots(t *testing.T) {
 				}
 				return own, nil
 			})
-			h, _, _, _ := newCaptureHostPaths(t)
+			h, _, _ := newCaptureHostPaths(t)
 			got, ok := h.translate(tc.pid, uniqueMount(1000, tc.mntID), tc.raw, r.byDataset, "zfs")
 			if got != tc.want || ok != tc.placed {
 				t.Fatalf("translate(%q) = %q, %v; want %q, %v", tc.raw, got, ok, tc.want, tc.placed)

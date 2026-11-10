@@ -87,6 +87,7 @@ func Visible(mounts []Mount, fsType string) map[string]string {
 }
 
 // VisibleMounts retains the root and identity of each reachable mount.
+// An empty fsType includes every filesystem type.
 func VisibleMounts(mounts []Mount, fsType string) map[string]Mount {
 	type place struct {
 		parent     int
@@ -120,7 +121,7 @@ func VisibleMounts(mounts []Mount, fsType string) map[string]Mount {
 	}
 	table := make(map[string]Mount)
 	for _, m := range mounts {
-		if m.FSType == fsType && !covered[place{m.ID, m.Mountpoint}] && attached(m, 0) {
+		if (fsType == "" || m.FSType == fsType) && !covered[place{m.ID, m.Mountpoint}] && attached(m, 0) {
 			table[m.Mountpoint] = m
 		}
 	}
