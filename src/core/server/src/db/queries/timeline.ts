@@ -33,6 +33,7 @@ export const sessionCarries = (a: string, s: string) => `
       ${a}.is_primary = 1
       AND ${a}.process_name = ${s}.process_name
       AND ${a}.pool = ${s}.pool
+      AND COALESCE(${a}.dataset, '') = COALESCE(${s}.dataset, '')
       AND COALESCE(${a}.container_id, '') = ${s}.container_id
       AND ${a}.last_event_at >= ${s}.started_at
       AND ${a}.first_event_at <= ${s}.ended_at`;

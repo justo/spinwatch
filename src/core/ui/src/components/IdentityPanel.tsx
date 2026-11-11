@@ -38,7 +38,7 @@ function Instance({ session, hour12 }: { session: SessionSpan; hour12: boolean }
 				</div>
 				<div>
 					<b>{fmtDur(session.activeSeconds * 1000)}</b>
-					<span>active</span>
+					<span>{session.count > 1 ? 'cumulative active' : 'active'}</span>
 				</div>
 				<div>
 					<b>{session.readCount.toLocaleString()}</b>
@@ -52,7 +52,8 @@ function Instance({ session, hour12 }: { session: SessionSpan; hour12: boolean }
 			{session.count > 1 && (
 				<div className="sw-detail-field-note">
 					Instances too close together to draw apart are merged into one bar; these figures cover all {session.count}.
-					Zoom in to separate them.
+					Zoom in to separate them. Active time is summed across instances; simultaneous activity on different datasets
+					counts once per dataset.
 				</div>
 			)}
 			<Field label="started">{fmtDatetime(Math.floor(session.startedAt / 1000), hour12)}</Field>

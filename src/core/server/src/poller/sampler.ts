@@ -50,7 +50,7 @@ export function readContinuousConfig(db: Database): ContinuousConfig {
 	};
 }
 
-// buildPoolGroups turns a drain batch into per-(identity, pool) activity groups,
+// buildPoolGroups turns a drain batch into per-(identity, dataset) activity groups,
 // reusing the attribution pipeline's wake-agnostic core. Events whose path
 // doesn't resolve to a pool (outside any ZFS mount) are dropped — they can't be
 // attributed to a pool. The pool is the first segment of the dataset: ZFS
@@ -61,17 +61,18 @@ export function buildPoolGroups(events: ProbeEvent[], mountTable: Record<string,
 	const ctx: PipelineContext = { wakeAt: EPOCH, windowSeconds: 0, pool: null, mountTable };
 	const enriched = enrich(normalize(events, ctx), ctx);
 
-	const byPool = new Map<string, EnrichedEvent[]>();
+	// Bucketed by dataset because `group` keeps one dataset per identity (#423).
+	const byDataset = new Map<string, EnrichedEvent[]>();
 	for (const e of enriched) {
-		const pool = e.dataset ? e.dataset.split('/')[0]! : null;
-		if (!pool) continue;
-		const list = byPool.get(pool);
+		if (!e.dataset) continue;
+		const list = byDataset.get(e.dataset);
 		if (list) list.push(e);
-		else byPool.set(pool, [e]);
+		else byDataset.set(e.dataset, [e]);
 	}
 
 	const out: PoolGroup[] = [];
-	for (const [pool, evs] of byPool) {
+	for (const [dataset, evs] of byDataset) {
+		const pool = dataset.split('/')[0]!;
 		for (const g of group(evs, ctx)) out.push({ ...g, pool });
 	}
 	return out;

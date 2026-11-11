@@ -8,9 +8,10 @@
 // an idle one. Only the rows that changed are returned for flushing, so an idle
 // tick touches no DB.
 //
-// Identity is process_name + container + pool — deliberately not pid (smbd
-// forks / transcoder workers would shatter one logical service into many rows)
-// and not per-dataset (a process touching N datasets in a pool is one session).
+// Identity is process_name + container + pool + dataset — deliberately not pid
+// (smbd forks / transcoder workers would shatter one logical service into many
+// rows). Per dataset since #423: one session per pool named only the first
+// dataset it saw and credited every other dataset's IO to it.
 
 import type { AttributionGroup } from './attribution/pipeline';
 import type { IoSession } from '../db';
@@ -20,8 +21,14 @@ import type { IoSession } from '../db';
 // normalize→enrich→group core produces, plus the pool the dataset resolved to.
 export type PoolGroup = AttributionGroup & { pool: string };
 
-function identityKey(g: { process_name: string; container_id: string; container_name: string; pool: string }): string {
-	return `${g.process_name}\x1f${g.container_id}\x1f${g.container_name}\x1f${g.pool}`;
+function identityKey(g: {
+	process_name: string;
+	container_id: string;
+	container_name: string;
+	pool: string;
+	dataset: string | null;
+}): string {
+	return `${g.process_name}\x1f${g.container_id}\x1f${g.container_name}\x1f${g.pool}\x1f${g.dataset ?? ''}`;
 }
 
 export class SessionTable {
@@ -59,7 +66,6 @@ export class SessionTable {
 				existing.write_count += g.writeCount;
 				existing.sample_count += 1;
 				existing.active_seconds += this.activeContribution(g);
-				if (existing.dataset === null) existing.dataset = g.dataset;
 				dirty.push(existing);
 				continue;
 			}

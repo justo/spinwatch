@@ -146,6 +146,16 @@ describe('IdentityPanel', () => {
 		expect(screen.getByTestId('detail-scope')).toHaveTextContent('INSTANCE');
 	});
 
+	test('labels a cluster’s activity as cumulative rather than elapsed active time', async () => {
+		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
+		show();
+		openBar(span({ count: 2, dataset: null, activeSeconds: 18 }));
+
+		await waitFor(() => expect(screen.getByText('cumulative active')).toBeInTheDocument());
+		expect(screen.getByTestId('instance-stats')).toHaveTextContent('18s');
+		expect(screen.getByText(/simultaneous activity on different datasets counts once per dataset/)).toBeInTheDocument();
+	});
+
 	test("carries none of the cumulative history — that is the page's job", async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
