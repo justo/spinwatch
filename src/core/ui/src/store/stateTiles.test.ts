@@ -1,7 +1,7 @@
 import { describe, test, expect, vi } from 'vitest';
 import type { TimelineStatesResponse } from '@spinwatch/shared';
 import { TileCache, type TileQuery } from './stateTiles';
-import { stateAt } from '../components/timeline/lib/stateSeries';
+import { segmentAt, stateAt } from '../components/timeline/lib/stateSeries';
 
 const TILE = 3600;
 const H = TILE * 1000;
@@ -183,8 +183,7 @@ describe('settled and live tiles', () => {
 		await cache.pump();
 		const live = cache.series(1, { start: 0, end: H });
 		expect(stateAt(live, H / 2, H / 2)).toBe('standby');
-		expect(live.t[live.n - 1]).toBe(H);
-		expect(live.s[live.n - 1]).not.toBe(live.s[0]);
+		expect(segmentAt(live, H / 2, H / 2)?.endedAt).toBeNull();
 	});
 });
 

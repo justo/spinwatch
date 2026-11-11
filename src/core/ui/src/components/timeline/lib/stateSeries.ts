@@ -148,6 +148,7 @@ export function clipCoverage(series: StateSeries, intervals: readonly (readonly 
 		const tc = i < series.n ? series.t[i]! : Infinity;
 		const te = nextEdge();
 		const at = Math.min(tc, te);
+		if (at === Infinity) break;
 		while (i < series.n && series.t[i] === at) held = series.s[i++]!;
 		while (k < spans.length && nextEdge() === at) {
 			covered = !edgeIsEnd;
@@ -202,11 +203,15 @@ export function seriesFromTiles(run: TileRun): StateSeries {
 		if (tile.t.length > 0) lastChange = Math.max(lastChange, tile.t[tile.t.length - 1]!);
 		if (tile.truncated && tile.t.length > 0) b.push(tile.t[tile.t.length - 1]! + 1, UNKNOWN);
 	});
-	if (!run.open) b.push(run.from + run.tiles.length * run.tileMs, UNKNOWN);
+	const end = run.from + run.tiles.length * run.tileMs;
+	if (!run.open) b.push(end, UNKNOWN);
 	const series = b.build();
 	// Clamped forward of the last observed change, never of a synthetic tile start.
 	const capped = run.absentSince == null ? series : capAbsence(series, Math.max(run.absentSince, lastChange));
-	return clipCoverage(capped, run.coverage);
+	// A live tile's coverage runs to its future end (#473); there it means "still
+	// watching", so the last run stays open to `now` rather than ending at the tile.
+	const coverage = run.open ? run.coverage.map(([a, z]) => [a, z >= end ? Infinity : z] as const) : run.coverage;
+	return clipCoverage(capped, coverage);
 }
 
 export interface WindowStats {
