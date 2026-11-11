@@ -208,7 +208,7 @@ describe('ProcessActivityTrack', () => {
 			expect(bar.dataset.scheduled).toBe('');
 			expect(bar.dataset.tier).toBe('scheduled');
 			expect(bar.querySelector('[data-testid="clock-icon"]')).not.toBeNull();
-			expect(bar.title).toContain('Scheduled: Offsite nightly (daily 02:30)');
+			expect(bar.getAttribute('aria-label')).toContain('Scheduled: Offsite nightly (daily 02:30)');
 		});
 
 		it('names the task and its schedule in the tooltip', () => {
