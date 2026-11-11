@@ -16,12 +16,20 @@ export interface StateTilesQuery {
 	tile: number;
 }
 
+// A monitor whose heartbeat is this recent is still watching: its open session
+// covers through the tile, or the state at `now` would always read unknown, the
+// heartbeat being a few seconds behind any reader.
+export interface Liveness {
+	now: number;
+	graceSeconds: number;
+}
+
 type Row = { raw_state: string; recorded_at: number };
 
 // One ordered scan per disk across the whole run. Each tile's `start` is the state
 // the scan holds on entering it, so only the first tile pays the carry-in lookup,
 // and rows past a tile's cap still advance it: the next tile's `start` stays true.
-export function queryStateTiles(db: Database, q: StateTilesQuery): StatesTile[] {
+export function queryStateTiles(db: Database, q: StateTilesQuery, live?: Liveness): StatesTile[] {
 	const count = (q.to - q.from) / q.tile;
 	const tiles: StatesTile[] = Array.from({ length: count }, (_, i) => ({
 		from: q.from + i * q.tile,
@@ -67,9 +75,12 @@ export function queryStateTiles(db: Database, q: StateTilesQuery): StatesTile[] 
 	}
 
 	for (const session of getSessions(db, q.from, q.to)) {
+		const watching =
+			live !== undefined && session.ended_at === null && live.now - session.last_seen_at <= live.graceSeconds;
+		const end = watching ? Infinity : session.effective_end;
 		for (const tile of tiles) {
 			const a = Math.max(session.started_at, tile.from);
-			const b = Math.min(session.effective_end, tile.from + q.tile);
+			const b = Math.min(end, tile.from + q.tile);
 			if (b > a) tile.coverage.push([a - tile.from, b - tile.from]);
 		}
 	}

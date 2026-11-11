@@ -79,11 +79,8 @@ describe('assembly · a drive that is no longer there (#286)', () => {
 	});
 
 	it('leaves a drive that is still reported untouched', () => {
-		expect(fromRows([[0, 'ACTIVE']], ALWAYS)).toEqual([seg(0, 3_600_000, 'active'), seg(3_600_000, null, 'unknown')]);
-		expect(fromRows([[0, 'ACTIVE']], [[0, 7200]], null)).toEqual([
-			seg(0, 7_200_000, 'active'),
-			seg(7_200_000, null, 'unknown'),
-		]);
+		expect(fromRows([[0, 'ACTIVE']], ALWAYS)).toEqual([seg(0, null, 'active')]);
+		expect(fromRows([[0, 'ACTIVE']], [[0, 7200]], null)).toEqual([seg(0, null, 'active')]);
 	});
 
 	it('a sighting older than the last change leaves that change no width', () => {
@@ -113,7 +110,7 @@ describe('assembly', () => {
 				],
 				[[0, 7200]],
 			),
-		).toEqual([seg(0, 50_000, 'active'), seg(50_000, 7_200_000, 'standby'), seg(7_200_000, null, 'unknown')]);
+		).toEqual([seg(0, 50_000, 'active'), seg(50_000, null, 'standby')]);
 	});
 	it('marks an uncovered stretch unknown', () => {
 		expect(fromRows([[0, 'ACTIVE']], [[0, 40]])).toEqual([seg(0, 40_000, 'active'), seg(40_000, null, 'unknown')]);
@@ -128,7 +125,7 @@ describe('assembly', () => {
 				],
 				[[0, 7200]],
 			),
-		).toEqual([seg(0, 7_200_000, 'idle'), seg(7_200_000, null, 'unknown')]);
+		).toEqual([seg(0, null, 'idle')]);
 	});
 });
 

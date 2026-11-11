@@ -385,8 +385,7 @@ describe('applyLiveState', () => {
 		expect(store.getState().dataAsOf).toBe(150_000);
 		expect(seriesToSegments(store.getState().stateSeries['SER-A']!)).toEqual([
 			{ startedAt: 0, endedAt: 150_000, state: 'active' },
-			{ startedAt: 150_000, endedAt: TILE_SECONDS * 1000, state: 'standby' },
-			{ startedAt: TILE_SECONDS * 1000, endedAt: null, state: 'unknown' },
+			{ startedAt: 150_000, endedAt: null, state: 'standby' },
 		]);
 	});
 
@@ -424,5 +423,35 @@ describe('a range of its own (#467)', () => {
 		expect(stateAt(last24h!, 9.5 * DAY, 10 * DAY)).toBe('standby');
 		// The loader's own window is untouched.
 		expect(stateAt(store.getState().stateSeries['SER-A']!, 2.5 * DAY, 10 * DAY)).toBe('active');
+	});
+});
+
+describe('fetching the view, not everything to now (#473)', () => {
+	const DAY = 86_400_000;
+
+	test('a view a month back asks for its own range and the live tile, nothing between', async () => {
+		getStateTiles.mockImplementation(async q => ({ ...tilesFor(q), settled_to: 29 * 86_400 }));
+		tickClockTo(30 * DAY);
+		const store = makeStore();
+		const view = { start: 2 * DAY, end: 3 * DAY };
+		await store.getState().loadTimelineWindow(DRIVES, view);
+
+		expect(getActivity).toHaveBeenCalledWith(
+			expect.objectContaining({ from: (2 * DAY) / 1000, to: (3 * DAY) / 1000 }),
+			expect.anything(),
+		);
+		const tiles = getStateTiles.mock.calls.flatMap(c => {
+			const q = c[0] as { from: number; to: number; tile: number };
+			return Array.from({ length: (q.to - q.from) / q.tile }, (_, i) => (q.from + i * q.tile) * 1000);
+		});
+		expect(tiles.filter(t => t >= 4 * DAY && t < 29 * DAY)).toEqual([]);
+		expect(Math.min(...tiles)).toBe(1.5 * DAY);
+		// `now` sits on a tile boundary: the live tile is the one it opens.
+		expect(Math.max(...tiles)).toBe(30 * DAY);
+		// The status readouts read now, whatever the view.
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 30 * DAY, 30 * DAY)).toBe('active');
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 30 * DAY - 1000, 30 * DAY)).toBe('active');
+		// The view itself is drawn from its own tiles.
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 2.5 * DAY, 30 * DAY)).toBe('active');
 	});
 });

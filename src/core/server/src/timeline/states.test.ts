@@ -112,4 +112,27 @@ describe('queryStateTiles', () => {
 		const [a] = tiles(2);
 		expect(disk(a!)).toEqual({ start: null, t: [], s: [], truncated: false });
 	});
+
+	test('an open session with a fresh heartbeat covers through the tile; a stale one stops at it', () => {
+		const { db, id } = setup();
+		db.prepare('INSERT INTO daemon_sessions (started_at, last_seen_at, ended_at) VALUES (?, ?, NULL)').run(
+			T0 + 100,
+			T0 + 500,
+		);
+		const q = { diskIds: [id], from: T0, to: T0 + TILE, tile: TILE };
+		expect(queryStateTiles(db, q, { now: T0 + 520, graceSeconds: 60 })[0]!.coverage).toEqual([[100, TILE]]);
+		expect(queryStateTiles(db, q, { now: T0 + 600, graceSeconds: 60 })[0]!.coverage).toEqual([[100, 500]]);
+		expect(queryStateTiles(db, q)[0]!.coverage).toEqual([[100, 500]]);
+	});
+
+	test('a closed session never extends, however recent', () => {
+		const { db, id } = setup();
+		db.prepare('INSERT INTO daemon_sessions (started_at, last_seen_at, ended_at) VALUES (?, ?, ?)').run(
+			T0 + 100,
+			T0 + 500,
+			T0 + 500,
+		);
+		const q = { diskIds: [id], from: T0, to: T0 + TILE, tile: TILE };
+		expect(queryStateTiles(db, q, { now: T0 + 501, graceSeconds: 60 })[0]!.coverage).toEqual([[100, 500]]);
+	});
 });
