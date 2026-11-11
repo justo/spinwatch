@@ -260,6 +260,20 @@ describe('seriesFromTiles: the drawing rules', () => {
 		expect(stateAt(run([tile('active')], true), 150, 1000)).toBe('active');
 	});
 
+	test('a live tile covered to its end draws nothing past now, and its run stays open', () => {
+		const s = seriesFromTiles({ from: 0, tileMs: 600, tiles: [tile('standby')], coverage: [[0, 600]], open: true });
+		const now = 100;
+		expect(stateAt(s, now, now)).toBe('standby');
+		expect(known(stateAt(s, 200, now))).toBe(UNKNOWN_STATE);
+		expect(windowStats(s, { start: 200, end: 300 }, now).asleepPct).toBeNull();
+		expect(segmentAt(s, 50, now)?.endedAt).toBeNull();
+	});
+
+	test('a stale heartbeat still ends coverage inside a live tile', () => {
+		const s = seriesFromTiles({ from: 0, tileMs: 600, tiles: [tile('standby')], coverage: [[0, 80]], open: true });
+		expect(known(stateAt(s, 90, 100))).toBe(UNKNOWN_STATE);
+	});
+
 	test('nothing is drawn outside coverage', () => {
 		const s = seriesFromTiles({ from: 0, tileMs: 100, tiles: [tile('active')], coverage: [[20, 60]], open: true });
 		expect(known(stateAt(s, 10, 1000))).toBe(UNKNOWN_STATE);
