@@ -1,0 +1,18 @@
+# Drive power data
+
+`data/hdddb.upstream.yaml` supplies model patterns from smartmontools.
+`data/hdddb.curated.yaml` supplies power data researched for those families.
+Both published specifications and observations on real drives can establish a
+mapping. They use the same data model and are treated equally by SpinWatch.
+
+Document the supporting specification or capture, its scope, and the reasoning
+in the pull request. Corrections follow the same process; git history preserves
+the evidence without citation or confirmation fields in each database entry.
+Do not generalise a single model's observation to a family without evidence.
+
+A state omitted from an entry inherits the generic ATA defaults. These are
+estimates, unverified for that model, and the drive details panel labels them
+accordingly. Unknown power bytes never receive a power level.
+
+After editing data, run `bun scripts/build.ts` and `bun test` here, then format
+the generated output with the workspace's pinned Biome.
