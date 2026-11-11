@@ -29,14 +29,14 @@ test('opens a popover with power management, the state mapping and notes', () =>
 	expect(pop.textContent).toContain('APM-only drive');
 	expect(pop.textContent).toContain('Heads may be parked.');
 	expect(screen.getByTestId('profile-state-IDLE').textContent).toContain('●');
-	expect(screen.getByTestId('profile-state-IDLE_A').textContent).toContain('not in entry');
+	expect(screen.getByTestId('profile-state-IDLE_A').textContent).toContain('unverified default');
 	expect(screen.getByTestId('profile-state-STANDBY').textContent).toContain('0.8 W');
 });
 
 test('Escape closes it', () => {
 	render(<DriveProfileButton profile={profile} model={null} currentState={null} />);
 	fireEvent.click(screen.getByTestId('drive-profile-button'));
-	fireEvent.keyDown(document, { key: 'Escape' });
+	fireEvent.keyDown(screen.getByTestId('drive-profile-popover'), { key: 'Escape' });
 	expect(screen.queryByTestId('drive-profile-popover')).toBeNull();
 });
 
@@ -66,7 +66,7 @@ test('focus moves into the dialog and returns to the button on close', () => {
 	const button = screen.getByTestId('drive-profile-button');
 	fireEvent.click(button);
 	expect(document.activeElement).toBe(screen.getByTestId('drive-profile-popover'));
-	fireEvent.keyDown(document, { key: 'Escape' });
+	fireEvent.keyDown(screen.getByTestId('drive-profile-popover'), { key: 'Escape' });
 	expect(document.activeElement).toBe(button);
 });
 
@@ -107,4 +107,34 @@ test('warns about an incomplete entry only when the drive reports a state it omi
 	render(<DriveProfileButton profile={profile} model={null} currentState="IDLE_A" />);
 	fireEvent.click(screen.getByTestId('drive-profile-button'));
 	expect(screen.getByTestId('profile-incomplete').textContent).toContain('IDLE_A');
+});
+
+test('model-specific rows have no evidence badges, and generic rows warn for the current state', () => {
+	const inherited: DriveProfile = {
+		...profile,
+		researched: false,
+		generic: true,
+		states: [{ state: 'ACTIVE', tier: 'spinning', source: 'base' }],
+	};
+	const { unmount } = render(<DriveProfileButton profile={profile} model={null} currentState="ACTIVE" />);
+	fireEvent.click(screen.getByTestId('drive-profile-button'));
+	expect(screen.getByTestId('profile-state-ACTIVE').textContent).not.toContain('researched');
+	expect(screen.queryByTestId('profile-incomplete')).toBeNull();
+	unmount();
+	render(<DriveProfileButton profile={inherited} model={null} currentState="ACTIVE" />);
+	fireEvent.click(screen.getByTestId('drive-profile-button'));
+	expect(screen.getByTestId('profile-state-ACTIVE').textContent).toContain('unverified default');
+	expect(screen.getByTestId('profile-incomplete').textContent).toContain('unverified for this model');
+});
+
+test('shows an unknown byte without a power level', () => {
+	render(
+		<DriveProfileButton
+			profile={{ ...profile, states: [{ state: 'UNKNOWN', tier: 'unreadable', source: 'unrecognised' }] }}
+			model={null}
+			currentState="UNKNOWN 0x7f"
+		/>,
+	);
+	fireEvent.click(screen.getByTestId('drive-profile-button'));
+	expect(screen.getByTestId('profile-state-UNKNOWN 0x7f').textContent).toContain('unreadable');
 });

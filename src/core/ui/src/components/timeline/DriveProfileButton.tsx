@@ -19,9 +19,9 @@ const TIER_LABEL: Record<ProfileState['tier'], { text: string; color: string }> 
 };
 
 const SOURCE_LABEL: Record<ProfileState['source'], string> = {
-	researched: 'researched',
-	base: 'ATA default',
-	fallback: 'not in entry',
+	researched: '',
+	base: 'unverified default',
+	fallback: 'unverified default',
 	probe: 'not a power level',
 	unrecognised: 'unrecognised reading',
 };
@@ -45,17 +45,18 @@ const stop = (e: SyntheticEvent) => e.stopPropagation();
 
 function entryKind(p: DriveProfile): string {
 	if (p.generic) return 'no match · generic fallback';
-	if (p.researched) return 'researched entry';
-	return 'smartmontools entry · ATA defaults';
+	if (p.researched) return 'model-specific entry';
+	return 'smartmontools entry · unverified defaults';
 }
 
-export function profileSummary(p: DriveProfile, model: string | null): string {
+export function profileSummary(p: DriveProfile, model: string | null, currentState?: string | null): string {
 	const lines = [
 		`model: ${model ?? '—'}`,
 		`hdddb entry: ${p.name} (${entryKind(p)})`,
 		`match: ${p.match}`,
 		`power management: ${POWER_MGMT_LABEL[p.power_mgmt]}`,
 	];
+	if (currentState) lines.push(`current reading: ${currentState}`);
 	if (p.variant?.rpm) lines.push(`rpm: ${p.variant.rpm}`);
 	for (const s of p.states) {
 		const w = p.variant?.wattage?.[s.state];
@@ -131,6 +132,10 @@ export function DriveProfileButton({
 	}, [open, placed]);
 
 	const trapTab = (e: KeyboardEvent<HTMLDivElement>) => {
+		if (e.key === 'Escape') {
+			close();
+			return;
+		}
 		if (e.key !== 'Tab' || !dialog.current) return;
 		e.preventDefault();
 		const items = [...dialog.current.querySelectorAll<HTMLElement>('button')];
@@ -142,7 +147,14 @@ export function DriveProfileButton({
 
 	// An omitted state is often deliberate (an APM drive has no IDLE_A); one the
 	// drive is actually reporting is evidence the entry is incomplete.
-	const currentFallback = profile.states.find(s => s.state === currentState && s.source === 'fallback');
+	const currentFallback = profile.states.find(
+		s => s.state === currentState && (s.source === 'fallback' || s.source === 'base'),
+	);
+	const shownStates = profile.states.map(s =>
+		s.state === 'UNKNOWN' && currentState?.startsWith('UNKNOWN 0x')
+			? { ...s, state: currentState as ProfileState['state'] }
+			: s,
+	);
 	const watts = profile.variant?.wattage;
 	const hasWatts = watts && Object.keys(watts).length > 0;
 
@@ -150,7 +162,7 @@ export function DriveProfileButton({
 	// which is how a NAS app is usually reached; offer the text to select instead.
 	const canCopy = typeof navigator !== 'undefined' && !!navigator.clipboard;
 	const copy = () => {
-		navigator.clipboard.writeText(profileSummary(profile, model)).then(
+		navigator.clipboard.writeText(profileSummary(profile, model, currentState)).then(
 			() => setCopied(true),
 			() => {},
 		);
@@ -242,7 +254,7 @@ export function DriveProfileButton({
 								<div style={sectionLabel}>POWER STATES → SPINWATCH TIER</div>
 								<table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 10.5 }}>
 									<tbody>
-										{profile.states.map(s => {
+										{shownStates.map(s => {
 											const current = currentState === s.state;
 											const tier = TIER_LABEL[s.tier];
 											const w = watts?.[s.state];
@@ -265,7 +277,7 @@ export function DriveProfileButton({
 													<td
 														style={{
 															padding: '2px 4px',
-															color: current && s.source === 'fallback' ? 'var(--warn)' : 'var(--fg-3)',
+															color: s.source === 'fallback' || s.source === 'base' ? 'var(--warn)' : 'var(--fg-3)',
 															fontSize: 9.5,
 														}}
 													>
@@ -324,8 +336,8 @@ export function DriveProfileButton({
 
 							{currentFallback && (
 								<div data-testid="profile-incomplete" style={{ fontSize: 10, color: 'var(--warn)', lineHeight: 1.4 }}>
-									This drive is reporting {currentFallback.state}, which its database entry does not list, so it uses
-									the ATA default. The entry may be incomplete — worth reporting with “copy details”.
+									The mapping for {currentFallback.state} is an inherited ATA default, unverified for this model. It is
+									an estimate; specifications or observations can improve this entry.
 								</div>
 							)}
 
@@ -334,7 +346,7 @@ export function DriveProfileButton({
 									data-testid="drive-profile-text"
 									style={{ margin: 0, fontSize: 10, whiteSpace: 'pre-wrap', userSelect: 'all', color: 'var(--fg-2)' }}
 								>
-									{profileSummary(profile, model)}
+									{profileSummary(profile, model, currentState)}
 								</pre>
 							)}
 

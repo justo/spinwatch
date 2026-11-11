@@ -11,7 +11,7 @@ import type { Database } from 'bun:sqlite';
 import type { EventStream } from '../../stream';
 import { ProbeHttpError } from '../probe-client';
 import type { ProbeClient, Drive, ProbeInfo } from '../probe-client';
-import { StateTracker, hasNoReading, isSleep, type Transition } from '../state-machine';
+import { StateTracker, type Transition } from '../state-machine';
 import { selectPrimary } from '../attribution';
 import { startSampler, readContinuousConfig, type SamplerHandle } from '../sampler';
 import { applyVdevState, openPoolMembers, vdevReadingsByDisk } from '../vdevState';
@@ -580,7 +580,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		// The cost is a genuinely missed wake when a drive sleeps, goes unreadable,
 		// and wakes while still unreadable. That is the right trade: a missing row
 		// is a gap, a fabricated one is a lie. UNSUPPORTED is refused the same way (#356).
-		if (isSleep(transition.from) && !hasNoReading(transition.to)) {
+		const spec = matchSpec(drive.model);
+		if (
+			resolveTier(transition.from, spec) === 'sleep' &&
+			['spinning', 'low_power'].includes(resolveTier(transition.to, spec))
+		) {
 			return { device: transition.device, pool: drive.pool ?? null, diskId };
 		}
 		return null;
@@ -603,7 +607,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 		log.info('state change', { device: transition.device, from: transition.from, to: transition.to, tier });
 		// UNKNOWN never ends a sleep, so a spelling we do not recognise would drop wakes silently.
-		if (transition.to === 'UNKNOWN') {
+		if (transition.to.startsWith('UNKNOWN')) {
 			log.warn('unrecognised power state', { device: transition.device, raw: drive.state, model: drive.model });
 		}
 		stream.emit('state', {
@@ -839,8 +843,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			d =>
 				d.pool === pool &&
 				!waking.has(d.device) &&
-				!isSleep(d.state) &&
-				!hasNoReading(d.state) &&
+				['spinning', 'low_power'].includes(resolveTier(d.state, matchSpec(d.model))) &&
 				leader.diskIds.includes(getDiskIdByDevice(db, d.device) ?? -1),
 		);
 		return peerAwake ? leader.id : null;

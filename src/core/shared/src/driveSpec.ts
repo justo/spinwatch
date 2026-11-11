@@ -43,6 +43,7 @@ export type DiscoveredProfile = {
 	submitted_at?: string; // ISO 8601; stamped when packaged for submission
 };
 
+// 'researched' includes specifications and observations; evidence lives in PRs.
 // Where a profile row's tier came from. 'fallback' is a state a researched entry
 // omits, which takes the ATA base tier; 'probe' is UNREADABLE or UNSUPPORTED;
 // 'unrecognised' is UNKNOWN or any other string the base does not name.

@@ -40,6 +40,11 @@ function fromRows(rows: [number, string][], coverage: [number, number][], absent
 const ALWAYS: [number, number][] = [[0, 3600]];
 
 describe('rawToTimelineState', () => {
+	it('keeps disabled monitoring as NO DATA despite its stored unreadable tier', () => {
+		expect(rawToTimelineState('UNMONITORED', 'unreadable')).toBe(UNKNOWN_STATE);
+		expect(rawToTimelineState('UNREADABLE', 'unreadable')).toBe('unreadable');
+		expect(rawToTimelineState('UNKNOWN 0x7f', 'unreadable')).toBe('unreadable');
+	});
 	it('maps raw power modes to drawn states', () => {
 		expect(rawToTimelineState('ACTIVE')).toBe('active');
 		expect(rawToTimelineState('IDLE_B')).toBe('idle');

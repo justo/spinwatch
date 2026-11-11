@@ -256,3 +256,44 @@ describe('every researched overlay, every raw state (#396)', () => {
 		});
 	}
 });
+
+describe('unknown states cannot be assigned power levels by a curated entry', () => {
+	test('unknown and invalid keys are refused ahead of model data', () => {
+		const spec = {
+			name: 'Example drive',
+			match: '.*',
+			states: { UNKNOWN: { tier: 'sleep' as const }, 'UNKNOWN 0x7f': { tier: 'sleep' as const } },
+		};
+		expect(resolveTier('UNKNOWN', spec)).toBe('unreadable');
+		expect(resolveTier('UNKNOWN 0x7f', spec)).toBe('unreadable');
+		expect(resolveTier('constructor', spec)).toBe('unreadable');
+	});
+});
+
+describe('timeline and hdddb sleep verdicts agree', () => {
+	test('every default and curated state uses the resolved tier', async () => {
+		const { DEFAULT_POWER_TIERS, POWER_STATE_BY_KEY, rawToTimelineState } = await import('@spinwatch/shared');
+		const { HDDDB } = await import('../data/generated/hdddb');
+		for (const spec of HDDDB) {
+			for (const state of [
+				...Object.keys(DEFAULT_POWER_TIERS),
+				'UNKNOWN',
+				'UNREADABLE',
+				'UNSUPPORTED',
+				'UNKNOWN 0x7f',
+			]) {
+				const tier = resolveTier(state, spec);
+				expect(!!POWER_STATE_BY_KEY[rawToTimelineState(state, tier)]?.asleep).toBe(tier === 'sleep');
+			}
+		}
+	});
+	test('model overrides control sleep, including both directions of disagreement', async () => {
+		const { POWER_STATE_BY_KEY, rawToTimelineState } = await import('@spinwatch/shared');
+		for (const tier of ['sleep', 'spinning', 'low_power'] as const) {
+			const spec = { name: 'Example model', match: 'EXAMPLE', states: { IDLE_C: { tier }, STANDBY_Y: { tier } } };
+			for (const raw of ['IDLE_C', 'STANDBY_Y']) {
+				expect(!!POWER_STATE_BY_KEY[rawToTimelineState(raw, resolveTier(raw, spec))]?.asleep).toBe(tier === 'sleep');
+			}
+		}
+	});
+});
