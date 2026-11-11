@@ -72,11 +72,17 @@ async function stub(page: Page, state: State) {
 
 const managed = '[data-remedy="truenas-spindown"] [data-path="managed"]';
 
+// The card opens on "Do it yourself" (#458); the managed path is the other tab.
+async function openManaged(page: Page) {
+	await page.goto('/changes', { waitUntil: 'domcontentloaded' });
+	await page.getByRole('tab', { name: 'SpinWatch managed' }).click();
+	return page.locator(managed);
+}
+
 test('enter a key, preview, type apply, apply, then undo', async ({ page, consoleErrors }) => {
 	const state: State = { key: false, recorded: false };
 	const calls = await stub(page, state);
-	await page.goto('/changes', { waitUntil: 'domcontentloaded' });
-	const m = page.locator(managed);
+	const m = await openManaged(page);
 
 	await expect(m.locator('[data-warning="root"]')).toContainText('as root on your NAS');
 	await expect(m.getByRole('button', { name: 'Preview the change' })).toBeDisabled();
@@ -124,8 +130,7 @@ test('a refused apply shows why, and delete key takes the managed path away', as
 		}),
 	};
 	await stub(page, state);
-	await page.goto('/changes', { waitUntil: 'domcontentloaded' });
-	const m = page.locator(managed);
+	const m = await openManaged(page);
 	await m.getByRole('button', { name: 'Preview the change' }).click();
 	await m.getByLabel('Type apply to confirm').fill('apply');
 	await m.getByRole('button', { name: 'Apply' }).click();
@@ -141,8 +146,7 @@ test('a refused apply shows why, and delete key takes the managed path away', as
 test('the preview table never scrolls the page sideways on a phone', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await stub(page, { key: true, recorded: false });
-	await page.goto('/changes', { waitUntil: 'domcontentloaded' });
-	const m = page.locator(managed);
+	const m = await openManaged(page);
 	await m.getByRole('button', { name: 'Preview the change' }).click();
 	await expect(m.locator('[data-section="preview"]')).toBeVisible();
 	const overflow = await page.evaluate(() => {
