@@ -10,6 +10,13 @@ in the pull request. Corrections follow the same process; git history preserves
 the evidence without citation or confirmation fields in each database entry.
 Do not generalise a single model's observation to a family without evidence.
 
+Keep wattage and RPM scoped to the model numbers covered by the source, using
+anchored variant patterns. Preserve the source's distinction between idle,
+read/write workload, and EPC sub-states. An omitted feature is unknown, not
+unsupported; a published timer value does not establish that its timer is enabled.
+Document conflicts or missing specifications rather than borrowing values from
+a similar capacity, branding, or enclosure label.
+
 A state omitted from an entry inherits the generic ATA defaults. These are
 estimates, unverified for that model, and the drive details panel labels them
 accordingly. Unknown power bytes never receive a power level.
