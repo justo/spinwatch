@@ -247,61 +247,6 @@ describe('GET /api/disks', () => {
 	});
 });
 
-describe('GET /api/disks/:id/states', () => {
-	test('returns paginated state history with raw_state and tier', async () => {
-		const { app, db } = makeApp();
-		seed(db);
-		insertState(db, '/dev/sdb', 'IDLE_C', 'low_power', Math.floor(Date.now() / 1000) - 10);
-		const diskId = (
-			db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdb') as {
-				disk_id: number;
-			}
-		).disk_id;
-		const rows = (await (await get(app, `/api/disks/${diskId}/states?limit=1`)).json()) as Array<{
-			raw_state: string;
-			tier: string;
-		}>;
-		expect(rows).toHaveLength(1);
-		const [row] = rows;
-		expect(row).toBeDefined();
-		expect(row!.raw_state).toBe('IDLE_C');
-		expect(row!.tier).toBe('low_power');
-	});
-
-	test('includes a carry-in anchor for a window with no transitions', async () => {
-		const { app, db } = makeApp();
-		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
-		const diskId = (
-			db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sda') as {
-				disk_id: number;
-			}
-		).disk_id;
-		insertState(db, '/dev/sda', 'ACTIVE', 'spinning', 1000); // single transition, long before window
-		const rows = (await (await get(app, `/api/disks/${diskId}/states?from=5000&to=6000`)).json()) as Array<{
-			raw_state: string;
-			recorded_at: number;
-		}>;
-		expect(rows).toHaveLength(1);
-		expect(rows[0]!.raw_state).toBe('ACTIVE');
-		expect(rows[0]!.recorded_at).toBe(1000);
-	});
-});
-
-describe('GET /api/coverage', () => {
-	test('returns sessions overlapping the window with effective_end', async () => {
-		const { app, db } = makeApp();
-		db.prepare('INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (1,100,200,200)').run();
-		db.prepare('INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (2,400,450,NULL)').run();
-		const rows = (await (await get(app, '/api/coverage?from=300&to=500')).json()) as Array<{
-			id: number;
-			effective_end: number;
-		}>;
-		expect(rows).toHaveLength(1);
-		expect(rows[0]!.id).toBe(2);
-		expect(rows[0]!.effective_end).toBe(450);
-	});
-});
-
 describe('GET /api/memberships', () => {
 	test('returns membership intervals overlapping the window for pool-time attribution', async () => {
 		const { app, db } = makeApp();

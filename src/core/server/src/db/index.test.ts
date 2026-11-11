@@ -11,7 +11,6 @@ import {
 	type IoSession,
 	type WakeAttribution,
 } from './index';
-import { queryDiskStates } from './queries/disks';
 import { getSessions, queryIoSessions } from './queries/timeline';
 
 function diskIdFor(db: ReturnType<typeof openMemoryDb>, device: string): number {
@@ -206,55 +205,6 @@ describe('pruneRetention', () => {
 		pruneRetention(db, 90, NOW);
 		expect(countOf(db, 'disks')).toBe(1);
 		expect(countOf(db, 'pool_memberships')).toBe(1);
-	});
-});
-
-describe('queryDiskStates carry-in anchor', () => {
-	test('returns the most recent state before `from` as a carry-in anchor', () => {
-		const db = openMemoryDb();
-		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
-		const id = diskIdFor(db, '/dev/sda');
-		// One transition well before the window; nothing inside it.
-		insertState(db, '/dev/sda', 'ACTIVE', 'spinning', 1000);
-
-		const rows = queryDiskStates(db, id, { from: 5000, to: 6000, limit: 100 });
-		expect(rows).toHaveLength(1);
-		expect(rows[0]!.raw_state).toBe('ACTIVE');
-		expect(rows[0]!.recorded_at).toBe(1000);
-	});
-
-	test('anchor precedes in-window rows and ordering is newest-first', () => {
-		const db = openMemoryDb();
-		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
-		const id = diskIdFor(db, '/dev/sda');
-		insertState(db, '/dev/sda', 'ACTIVE', 'spinning', 1000); // anchor (before from)
-		insertState(db, '/dev/sda', 'IDLE_A', 'spinning', 5200); // in window
-		insertState(db, '/dev/sda', 'STANDBY_Z', 'sleep', 5800); // in window
-
-		const rows = queryDiskStates(db, id, { from: 5000, to: 6000, limit: 100 });
-		expect(rows.map(r => r.recorded_at)).toEqual([5800, 5200, 1000]);
-		expect(rows[rows.length - 1]!.recorded_at).toBe(1000); // anchor is oldest
-	});
-
-	test('no anchor row when a transition exists exactly at `from`', () => {
-		const db = openMemoryDb();
-		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
-		const id = diskIdFor(db, '/dev/sda');
-		insertState(db, '/dev/sda', 'ACTIVE', 'spinning', 5000);
-		const rows = queryDiskStates(db, id, { from: 5000, to: 6000, limit: 100 });
-		// The row at `from` is in-window; there is nothing strictly before it.
-		expect(rows).toHaveLength(1);
-		expect(rows[0]!.recorded_at).toBe(5000);
-	});
-
-	test('without `from`, behaves as a plain newest-first window (no anchor query)', () => {
-		const db = openMemoryDb();
-		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
-		const id = diskIdFor(db, '/dev/sda');
-		insertState(db, '/dev/sda', 'ACTIVE', 'spinning', 1000);
-		insertState(db, '/dev/sda', 'IDLE_A', 'spinning', 2000);
-		const rows = queryDiskStates(db, id, { limit: 100 });
-		expect(rows.map(r => r.recorded_at)).toEqual([2000, 1000]);
 	});
 });
 

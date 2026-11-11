@@ -398,3 +398,31 @@ describe('applyLiveState', () => {
 		expect(store.getState().dataAsOf).toBe(before);
 	});
 });
+
+describe('a range of its own (#467)', () => {
+	const DAY = 86_400_000;
+	// Drive A sleeps for its whole last day and was awake a week before.
+	function history(q: { disks: number[]; from: number; to: number; tile: number }) {
+		const r = tilesFor(q);
+		for (const t of r.tiles) {
+			const held = t.from * 1000 >= 9 * DAY ? 'standby' : 'active';
+			for (const d of Object.values(t.disks)) d.start = STATES.indexOf(held);
+		}
+		return { ...r, settled_to: 1e12 };
+	}
+
+	test('reads the last 24h while the loader holds a window a week back', async () => {
+		getStateTiles.mockImplementation(async q => history(q));
+		const store = makeStore();
+		await store.getState().loadTimelineWindow([DRIVES[0]!], { start: 2 * DAY, end: 3 * DAY });
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 2.5 * DAY, 10 * DAY)).toBe('active');
+
+		const before = store.getState().tileVersion;
+		store.getState().watchSeries('stat', [DRIVES[0]!], { start: 9 * DAY, end: 10 * DAY });
+		await vi.waitFor(() => expect(store.getState().tileVersion).toBeGreaterThan(before));
+		const [last24h] = store.getState().readSeries([DRIVES[0]!], { start: 9 * DAY, end: 10 * DAY });
+		expect(stateAt(last24h!, 9.5 * DAY, 10 * DAY)).toBe('standby');
+		// The loader's own window is untouched.
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 2.5 * DAY, 10 * DAY)).toBe('active');
+	});
+});
