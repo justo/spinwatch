@@ -267,6 +267,21 @@ describe('seriesFromTiles: the drawing rules', () => {
 		expect(known(stateAt(s, 70, 1000))).toBe(UNKNOWN_STATE);
 	});
 
+	test('a pulled drive stays unknown past a later tile that reopens its last state', () => {
+		const s = seriesFromTiles({
+			from: 0,
+			tileMs: 100,
+			tiles: [tile('standby'), null, tile('standby')],
+			coverage: [[0, 10_000]],
+			open: false,
+			absentSince: 50,
+		});
+		expect(stateAt(s, 40, 1000)).toBe('standby');
+		expect(known(stateAt(s, 250, 1000))).toBe(UNKNOWN_STATE);
+		expect(windowStats(s, { start: 0, end: 300 }, 1000).asleepPct).toBe(100);
+		expect(fleetAsleepPct([s], { start: 50, end: 300 }, 1000)).toBeNull();
+	});
+
 	test('the flip: a busy week back reads its own states, not the state before the window', () => {
 		// Before #462 a window over 200 changes lost its oldest rows and the carry-in
 		// anchor painted across them. Every tile now knows its own start.
