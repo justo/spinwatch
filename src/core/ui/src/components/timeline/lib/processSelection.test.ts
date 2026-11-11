@@ -104,6 +104,14 @@ describe('sessionFromDatum', () => {
 		});
 	});
 
+	test('retains cumulative dataset activity when dataset spans overlap', () => {
+		const span = sessionFromDatum([
+			run(1, { dataset: 'tank', startedAt: 1000, endedAt: 10000, activeSeconds: 9 }),
+			run(2, { dataset: 'tank/shared', startedAt: 1000, endedAt: 10000, activeSeconds: 9 }),
+		]);
+		expect(span).toMatchObject({ count: 2, dataset: null, activeSeconds: 18, startedAt: 1000, endedAt: 10000 });
+	});
+
 	test('an open run leaves the cluster open-ended', () => {
 		const span = sessionFromDatum([run(1, { endedAt: 2000 }), run(2, { endedAt: null, open: true })]);
 		expect(span?.endedAt).toBeNull();

@@ -77,7 +77,7 @@ export type EnrichedEvent = NormalizedEvent & {
 	knownCause: string | null;
 };
 
-// Every event sharing one identity within the wake window, aggregated (#56).
+// Every event sharing one identity and dataset within the wake window, aggregated (#56).
 export type AttributionGroup = {
 	process_name: string;
 	rawProcess: string;
