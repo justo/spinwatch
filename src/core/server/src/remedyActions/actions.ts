@@ -47,6 +47,15 @@ function lend(platform: PlatformCredential, key: { username: string; apiKey: str
 	};
 }
 
+// PLAIN puts the key itself on the wire, so the write key never follows a
+// connection pinned to it: `auto` takes SCRAM wherever the NAS offers it.
+function lendWriteKey(platform: PlatformCredential, key: { username: string; apiKey: string }): ProbeRemedyCredential {
+	return { ...lend(platform, key), auth_mechanism: platform.mechanism === 'plain' ? 'auto' : platform.mechanism };
+}
+
+const UNENCRYPTED = /^\s*(ws|http):\/\//i;
+const NEEDS_TLS = 'The write key is only sent over TLS. Change the TrueNAS address to wss:// (Settings › TrueNAS).';
+
 // Identify the destination with its read key before sending any stored write key.
 async function readTarget(db: Database, probe: RemedyProbe) {
 	const platform = getPlatformCredential(db);
@@ -101,6 +110,7 @@ async function send(
 			'The stored write key belongs to a different NAS. Delete it and enter a key for this NAS.',
 		);
 	}
+	if (UNENCRYPTED.test(target.platform.host)) return refused('unavailable', NEEDS_TLS);
 	if (action === 'apply') {
 		const blocker = managedBlocker(r, versionGate(r.targets, target.version), target.version, managedFacts(db));
 		if (blocker) return refused('unavailable', blocker);
@@ -125,7 +135,7 @@ async function send(
 	}
 	let res: RemedyActionResult;
 	try {
-		res = await probe.remedyAction({ action, credential: lend(target.platform, key), ...body, recorded });
+		res = await probe.remedyAction({ action, credential: lendWriteKey(target.platform, key), ...body, recorded });
 	} catch (e) {
 		// No answer means no ids to record: what was created, if anything, the next
 		// tagged read shows, and a second apply keeps it rather than duplicating it.
@@ -188,7 +198,8 @@ export async function saveValidatedWriteKey(
 ): Promise<RemedyActionResult> {
 	try {
 		const target = await readTarget(db, probe);
-		const result = await probe.validateRemedyCredential(lend(target.platform, key));
+		if (UNENCRYPTED.test(target.platform.host)) return refused('unavailable', NEEDS_TLS);
+		const result = await probe.validateRemedyCredential(lendWriteKey(target.platform, key));
 		if (!result.ok) return result;
 		if (!systemChangesEnabled(getConfig(db))) return refused('unavailable', 'System changes is switched off.');
 		if (getPlatformCredential(db)?.revision !== target.platform.revision) {

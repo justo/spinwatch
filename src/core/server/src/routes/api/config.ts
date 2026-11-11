@@ -2,12 +2,12 @@ import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
 import { getConfig } from '../../db';
 import { listDevices } from '../../db/queries/disks';
-import { PROBE_OWNED_CONFIG_KEYS, upsertConfig, updateDeviceLabel } from '../../db/queries/config';
+import { PROBE_OWNED_CONFIG_KEYS, servedConfig, upsertConfig, updateDeviceLabel } from '../../db/queries/config';
 
 export function configRoutes(db: Database) {
 	const app = new Hono();
 
-	app.get('/config', c => c.json(getConfig(db)));
+	app.get('/config', c => c.json(servedConfig(getConfig(db))));
 
 	app.patch('/config', async c => {
 		const body = await c.req.json<Record<string, string>>();

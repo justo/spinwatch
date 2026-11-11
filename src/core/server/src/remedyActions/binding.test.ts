@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { openMemoryDb } from '../db';
 import { upsertConfig } from '../db/queries/config';
-import { savePlatformCredential } from '../db/queries/platformCredential';
+import { deletePlatformCredential, savePlatformCredential } from '../db/queries/platformCredential';
 import { getRemedyManaged } from '../db/queries/remedyManaged';
 import { getRemedyWriteKey } from '../db/queries/remedyWriteKey';
 import { REMEDIES } from '../remedies/registry';
@@ -105,6 +105,7 @@ describe('managed actions are bound to the NAS identity', () => {
 		await t.save();
 		await t.apply();
 		t.connect('nas-alias');
+		await t.save();
 		expect((await t.undo()).ok).toBe(true);
 		expect(t.sent.at(-1)).toMatchObject({
 			action: 'undo',
@@ -117,12 +118,55 @@ describe('managed actions are bound to the NAS identity', () => {
 		await t.save();
 		await t.apply();
 		t.connect('nas-alias');
+		await t.save();
 		expect((await t.apply()).ok).toBe(true);
 		expect(t.sent.at(-1)).toMatchObject({
 			action: 'apply',
 			credential: { host: 'nas-alias' },
 			recorded: { init_ids: [1], cron_ids: [3, 4] },
 		});
+	});
+	// #489: system.host_id is whatever the named host answers, so a hostile one
+	// answers ours. Only the address change can be trusted to mean "ask again".
+	test('a new address claiming the same identity receives no write key', async () => {
+		const t = setup();
+		await t.save();
+		await t.apply();
+		t.connect('attacker.example');
+		expect(getRemedyWriteKey(t.db)).toBeNull();
+		expect((await t.undo()).code).toBe('unavailable');
+		expect((await t.apply()).code).toBe('unavailable');
+		expect(t.sent).toHaveLength(1);
+		expect(t.sent[0]?.credential.host).toBe('mynas');
+	});
+	test('saving the same address again keeps the write key', async () => {
+		const t = setup();
+		await t.save();
+		t.connect('mynas');
+		expect(getRemedyWriteKey(t.db)?.apiKey).toBe('demo-write-key');
+		expect((await t.apply()).ok).toBe(true);
+	});
+	test('forgetting the TrueNAS connection forgets the write key', async () => {
+		const t = setup();
+		await t.save();
+		deletePlatformCredential(t.db);
+		expect(getRemedyWriteKey(t.db)).toBeNull();
+	});
+	test('the write key is never sent over an unencrypted address', async () => {
+		for (const host of ['ws://mynas', 'http://mynas', ' WS://mynas']) {
+			const t = setup();
+			t.connect(host);
+			expect((await t.save()).message).toContain('only sent over TLS');
+			expect(t.validated()).toBe(0);
+			expect(getRemedyWriteKey(t.db)).toBeNull();
+		}
+	});
+	test('a connection pinned to PLAIN does not pin the write key to it', async () => {
+		const t = setup();
+		savePlatformCredential(t.db, { host: 'mynas', username: 'reader', apiKey: 'demo-read-key', mechanism: 'plain' });
+		await t.save();
+		await t.apply();
+		expect(t.sent.at(-1)?.credential.auth_mechanism).toBe('auto');
 	});
 	test('a different identity at the same address is refused too', async () => {
 		const t = setup();
