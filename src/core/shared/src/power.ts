@@ -137,6 +137,8 @@ export function normalizeRawPowerState(raw: string): RawPowerState {
 
 // The stored tier is also the alert verdict; raw text only refines its label.
 export function rawToTimelineState(raw: string, tier?: Tier): TimelinePowerState {
+	// Monitoring was switched off; the stored unreadable tier is not a drive-read failure.
+	if (raw === 'UNMONITORED') return UNKNOWN_STATE;
 	const state = normalizeRawPowerState(raw);
 	if (state === 'UNSUPPORTED') return UNSUPPORTED_STATE;
 	if (state === 'UNREADABLE' || state.startsWith('UNKNOWN')) {

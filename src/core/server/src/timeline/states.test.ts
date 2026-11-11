@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'bun:test';
 import { defaultPowerTier, type Tier } from '@spinwatch/shared';
 import { openMemoryDb, registerDisk, insertState } from '../db';
+import { setPoolMonitored } from '../db/queries/poolMonitoring';
 import { queryStateTiles, STATE_CODES, TILE_ROW_CAP } from './states';
 
 const TILE = 3600;
@@ -70,7 +71,7 @@ describe('queryStateTiles', () => {
 	test('an unmapped raw state is unreadable, not dropped', () => {
 		const { at, tiles, disk } = setup();
 		at('ACTIVE', T0 + 1);
-		at('UNMONITORED', T0 + 2);
+		at('UNRECOGNISED', T0 + 2);
 		at('ACTIVE', T0 + 3);
 		at('constructor', T0 + 4);
 		expect(disk(tiles(1)[0]!).s).toEqual([code('active'), code('unreadable'), code('active'), code('unreadable')]);
@@ -149,6 +150,23 @@ test('carry-in and changes respect model-specific tiers rather than generic raw-
 		start: code('idle'),
 		t: [10, 20, 30],
 		s: [code('idle_c'), code('standby'), code('unreadable')],
+		truncated: false,
+	});
+});
+
+test('switching monitoring off and on leaves NO DATA until the next observed state', () => {
+	const { db, at, tiles, disk } = setup();
+	at('ACTIVE', T0 - 1);
+	setPoolMonitored(db, 'tank', false, T0 + 10);
+	setPoolMonitored(db, 'tank', true, T0 + TILE + 10);
+	at('STANDBY', T0 + TILE + 20);
+	at('UNREADABLE', T0 + TILE + 30, 'unreadable');
+	const [first, second] = tiles(2);
+	expect(disk(first!)).toEqual({ start: code('active'), t: [10], s: [code('unknown')], truncated: false });
+	expect(disk(second!)).toEqual({
+		start: code('unknown'),
+		t: [20, 30],
+		s: [code('standby'), code('unreadable')],
 		truncated: false,
 	});
 });

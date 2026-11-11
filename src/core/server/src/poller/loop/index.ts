@@ -11,7 +11,7 @@ import type { Database } from 'bun:sqlite';
 import type { EventStream } from '../../stream';
 import { ProbeHttpError } from '../probe-client';
 import type { ProbeClient, Drive, ProbeInfo } from '../probe-client';
-import { StateTracker, hasNoReading, isSleep, type Transition } from '../state-machine';
+import { StateTracker, type Transition } from '../state-machine';
 import { selectPrimary } from '../attribution';
 import { startSampler, readContinuousConfig, type SamplerHandle } from '../sampler';
 import { applyVdevState, openPoolMembers, vdevReadingsByDisk } from '../vdevState';
@@ -843,8 +843,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			d =>
 				d.pool === pool &&
 				!waking.has(d.device) &&
-				!isSleep(d.state) &&
-				!hasNoReading(d.state) &&
+				['spinning', 'low_power'].includes(resolveTier(d.state, matchSpec(d.model))) &&
 				leader.diskIds.includes(getDiskIdByDevice(db, d.device) ?? -1),
 		);
 		return peerAwake ? leader.id : null;
