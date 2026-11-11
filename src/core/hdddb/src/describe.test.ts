@@ -10,7 +10,7 @@ describe('describeDrive', () => {
 		expect(p.researched).toBe(true);
 		expect(p.generic).toBe(false);
 		expect(p.power_mgmt).toBe('epc');
-		expect(p.notes).toContain('EPC only');
+		expect(p.notes).toContain('PowerChoice EPC');
 		expect(tierOf('ST16000NM001G-2KK103', 'IDLE_A')?.note).toContain('Load_Cycle_Count');
 	});
 

@@ -47,8 +47,8 @@ describe('curated overlay applied to upstream families', () => {
 		expect(spec.states?.['IDLE_C']?.tier).toBe('low_power');
 	});
 
-	test('WD Gold family is power_mgmt: both', () => {
-		expect(matchSpec('WDC WD121KRYZ-01W0RB0').power_mgmt).toBe('both');
+	test('WD Gold does not inherit enterprise APM/EPC claims without model evidence', () => {
+		expect(matchSpec('WDC WD121KRYZ-01W0RB0').power_mgmt).toBe('unknown');
 	});
 });
 
@@ -151,8 +151,8 @@ describe('generic catch-all is a stateless stub that inherits base', () => {
 
 describe('a bare upstream stub (no matching overlay) resolves like generic', () => {
 	test('an un-overlaid HDD family still resolves ACTIVE → spinning', () => {
-		// Toshiba enterprise families have no curated overlay yet.
-		const spec = matchSpec('TOSHIBA MG09ACA18TE');
+		// This older Toshiba enterprise generation has no curated overlay.
+		const spec = matchSpec('TOSHIBA MG08ACA16TE');
 		expect(spec.states).toBeUndefined();
 		expect(resolveTier('ACTIVE', spec)).toBe('spinning');
 		expect(resolveTier('STANDBY', spec)).toBe('sleep');
@@ -161,8 +161,8 @@ describe('a bare upstream stub (no matching overlay) resolves like generic', () 
 
 describe('resolveVariant', () => {
 	test('returns null for a spec with no variants', () => {
-		const spec = matchSpec('ST16000NM001G-2KK103'); // Exos — no variants
-		expect(resolveVariant('ST16000NM001G-2KK103', spec)).toBeNull();
+		const spec = matchSpec('TOSHIBA MG08ACA16TE');
+		expect(resolveVariant('TOSHIBA MG08ACA16TE', spec)).toBeNull();
 	});
 
 	test('returns null for null or undefined model', () => {
@@ -213,9 +213,9 @@ describe('drive-level notes', () => {
 		expect(spec.notes).toContain('EPC');
 	});
 
-	test('WD Red Pro has no drive-level notes', () => {
+	test('WD Red Pro explains unspecified advanced capabilities', () => {
 		const spec = matchSpec('WDC WD4003FFBX-68MU3N0');
-		expect(spec.notes).toBeUndefined();
+		expect(spec.notes).toContain('does not establish APM/EPC');
 	});
 
 	test('generic has drive-level notes', () => {

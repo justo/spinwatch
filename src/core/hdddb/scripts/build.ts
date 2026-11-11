@@ -2,10 +2,10 @@
 // power-state overlays in data/hdddb.curated.yaml (human-owned) and emits
 // data/generated/hdddb.ts.
 //
-// For each upstream entry, the first curated overlay whose `name_match` regex
-// matches the entry's `name` contributes power_mgmt / states / notes / variants;
-// `match` always comes from upstream. The curated `generic` entry (match: '.*')
-// is appended last as the fallback.
+// For each upstream family, overlays contribute power_mgmt / states / notes /
+// variants. Optional model_match scopes intersect the upstream regex. Scoped
+// entries precede the original family stub; the first matching overlay wins.
+// The curated `generic` entry (match: '.*') is appended last as the fallback.
 //
 // Run: bun scripts/build.ts  (from src/core/hdddb/)
 
@@ -112,22 +112,35 @@ const compiledOverlays = overlays.map((o, i) => {
 	const nm = o.name_match;
 	assert(typeof nm === 'string', `overlay[${i}]: missing name_match`);
 	try {
+		if (o.model_match !== undefined) {
+			assert(typeof o.model_match === 'string', `overlay[${i}]: model_match must be string`);
+			new RegExp(o.model_match, 'i');
+		}
 		return { re: new RegExp(nm, 'i'), overlay: o, matched: 0 };
 	} catch {
-		throw new Error(`overlay[${i}]: name_match regex is invalid: ${nm}`);
+		throw new Error(`overlay[${i}]: invalid name_match or model_match regex`);
 	}
 });
 
 // ─── Merge: overlay power data onto each upstream entry ────────────────────────
 
-const merged: Raw[] = upstream.map(entry => {
+const merged: Raw[] = upstream.flatMap(entry => {
 	const name = entry.name as string;
-	const hit = compiledOverlays.find(c => c.re.test(name));
-	if (!hit) return { name, match: entry.match };
-	hit.matched++;
-	const out: Raw = { name, match: entry.match };
-	for (const f of OVERLAY_FIELDS) if (hit.overlay[f] !== undefined) out[f] = hit.overlay[f];
-	return out;
+	const entries: Raw[] = [];
+	for (const hit of compiledOverlays.filter(c => c.re.test(name))) {
+		hit.matched++;
+		// A model scope narrows the upstream regex; it cannot add a drive to a family.
+		// Keep the original stub after scoped entries so neighbouring models still
+		// match their upstream family without borrowing undocumented power data.
+		const match =
+			hit.overlay.model_match === undefined ? entry.match : `^(?=(?:${entry.match}))(?:${hit.overlay.model_match})$`;
+		const out: Raw = { name, match };
+		for (const f of OVERLAY_FIELDS) if (hit.overlay[f] !== undefined) out[f] = hit.overlay[f];
+		entries.push(out);
+		if (hit.overlay.model_match === undefined) return entries;
+	}
+	entries.push({ name, match: entry.match });
+	return entries;
 });
 
 // Generic catch-all, always last, always match '.*'. A named stub with no

@@ -21,5 +21,11 @@ A state omitted from an entry inherits the generic ATA defaults. These are
 estimates, unverified for that model, and the drive details panel labels them
 accordingly. Unknown power bytes never receive a power level.
 
+For a specification covering only part of an upstream family, use `model_match`
+to scope the overlay. The build intersects that scope with the upstream pattern
+and retains a family stub for other models. Put narrower overlays first; the
+first matching overlay wins for a model. This does not add fields to the runtime
+data model or replace upstream family matching.
+
 After editing data, run `bun scripts/build.ts` and `bun test` here, then format
 the generated output with the workspace's pinned Biome.
