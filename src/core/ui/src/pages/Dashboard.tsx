@@ -10,7 +10,7 @@ import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
 import { useTimelineData } from '../components/timeline/hooks/useTimelineData';
 import { poolSections } from '../components/timeline/lib/pools';
-import { fleetAsleepPct } from '../components/timeline/tracks/powerStatePalette';
+import { EMPTY_SERIES, fleetAsleepPct } from '../components/timeline/lib/stateSeries';
 import { HOUR } from '../components/timeline/lib/timeWindow';
 import { WakeCausesCard } from '../components/WakeCausesCard';
 import { AlertList } from '../components/AlertList';
@@ -21,7 +21,7 @@ const DASHBOARD_GROUP = 'dashboard';
 export default function Dashboard() {
 	const drives = useStore(useShallow(selectDrives));
 	const poolStatus = useStore(selectPoolStatus);
-	const historyMap = useStore(s => s.history);
+	const seriesMap = useStore(s => s.stateSeries);
 	const alertCounts = useStore(useShallow(selectAlertCounts));
 	const daemon = useDaemonStatus();
 	const [stats, setStats] = useState<Stats | null>(null);
@@ -66,11 +66,11 @@ export default function Dashboard() {
 	const asleep24h = useMemo(
 		() =>
 			fleetAsleepPct(
-				drives.map(d => historyMap[d.serial ?? d.device]?.segments ?? []),
+				drives.map(d => seriesMap[d.serial ?? d.device] ?? EMPTY_SERIES),
 				win24,
 				now,
 			),
-		[drives, historyMap, win24, now],
+		[drives, seriesMap, win24, now],
 	);
 	const online = daemon?.online ?? false;
 

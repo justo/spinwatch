@@ -9,8 +9,8 @@ import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { PoolCaret, StatusStat, TrackRow } from './panelChrome';
 import { makeScale, overscanWindow } from './lib/timeWindow';
 import { fmtDateTime, fmtDur } from './lib/format';
-import { aggregatePoolSegments, stateAt } from './lib/poolAggregate';
-import { windowStats, paletteFor, isAwake } from './tracks/powerStatePalette';
+import { EMPTY_SERIES, foldPool, stateAt, windowStats } from './lib/stateSeries';
+import { paletteFor, isAwake } from './tracks/powerStatePalette';
 import { PowerStateTrack, POWER_TRACK_HEIGHT } from './tracks/PowerStateTrack';
 import { ActivitySparklineTrack, SPARKLINE_HEIGHT } from './tracks/ActivitySparklineTrack';
 import { ProcessActivityTrack, processTrackHeight } from './tracks/ProcessActivityTrack';
@@ -120,10 +120,10 @@ export function PoolTimelinePanel({
 	// a collapsed Unknown card would have nothing in its body but the time axis.
 	const [open, setOpen] = useState(defaultOpen || !isPool);
 
-	// Narrow store subscriptions. `history`/`activityByPool[pool]` change only when
+	// Narrow store subscriptions. `stateSeries`/`activityByPool[pool]` change only when
 	// data loads (stable across hover/zoom); the view edges are primitives so a hover
 	// re-renders only the crosshair, not the stack.
-	const historyMap = useStore(s => s.history);
+	const seriesMap = useStore(s => s.stateSeries);
 	const platterMap = useStore(s => s.platterIoByDrive);
 	const activity = useStore(s => s.activityByPool[pool]) ?? EMPTY_ACTIVITY;
 	const tracks = useStore(s => s.tracks);
@@ -141,25 +141,15 @@ export function PoolTimelinePanel({
 			drives.map(d => ({
 				drive: d,
 				key: driveKeyOf(d),
-				hist: historyMap[driveKeyOf(d)],
+				series: seriesMap[driveKeyOf(d)] ?? EMPTY_SERIES,
 				platter: platterMap[driveKeyOf(d)] ?? EMPTY_PLATTER_IO,
 			})),
-		[drives, historyMap, platterMap],
+		[drives, seriesMap, platterMap],
 	);
 	// Empty for a non-pool card: there is no aggregate, and an empty list is what
 	// the crosshair readout and the stats below read as "nothing to say" rather
 	// than inventing a fleet state across unrelated disks.
-	const aggSegments = useMemo(
-		() =>
-			isPool
-				? aggregatePoolSegments(
-						members.map(m => ({ segments: m.hist?.segments ?? [] })),
-						now,
-					)
-				: [],
-		[isPool, members, now],
-	);
-	const aggData = useMemo(() => ({ segments: aggSegments }), [aggSegments]);
+	const aggSeries = useMemo(() => (isPool ? foldPool(members.map(m => m.series)) : EMPTY_SERIES), [isPool, members]);
 	const markers = useMemo(() => {
 		const ids = drives.map(d => d.id);
 		const mine = allMarkers.filter(m => markerOnPool(m, pool, ids));
@@ -191,8 +181,8 @@ export function PoolTimelinePanel({
 	const missingCount = drives.filter(d => d.present === false).length;
 	const attachedCount = drives.length - missingCount;
 
-	const stats = useMemo(() => windowStats(aggSegments, window, now), [aggSegments, window, now]);
-	const curState = useMemo(() => stateAt(aggSegments, now, now) ?? UNKNOWN_STATE, [aggSegments, now]);
+	const stats = useMemo(() => windowStats(aggSeries, window, now), [aggSeries, window, now]);
+	const curState = useMemo(() => stateAt(aggSeries, now, now) ?? UNKNOWN_STATE, [aggSeries, now]);
 	const isLive = follow || isAtLive(window, now);
 	const diskIds = useMemo(() => drives.map(d => d.id), [drives]);
 
@@ -445,7 +435,7 @@ export function PoolTimelinePanel({
 								{isPool && (
 									<TrackRow id="power" height={POWER_TRACK_HEIGHT} offsetPx={offsetPx}>
 										<PowerStateTrack
-											data={aggData}
+											data={aggSeries}
 											scale={scale}
 											window={paintWindow}
 											now={now}
@@ -470,9 +460,8 @@ export function PoolTimelinePanel({
 										}}
 									>
 										{members.map((m, i) => {
-											const segs = m.hist?.segments ?? [];
-											const dStat = windowStats(segs, window, now);
-											const dState = stateAt(segs, now, now) ?? UNKNOWN_STATE;
+											const dStat = windowStats(m.series, window, now);
+											const dState = stateAt(m.series, now, now) ?? UNKNOWN_STATE;
 											return (
 												<div
 													key={m.key}
@@ -557,7 +546,7 @@ export function PoolTimelinePanel({
 													<TrackRow id={`disk:${m.key}`} height={14} offsetPx={offsetPx}>
 														<PowerStateTrack
 															severity={vdevSeverity(m.drive.vdev_state)}
-															data={{ segments: segs }}
+															data={m.series}
 															scale={scale}
 															window={paintWindow}
 															now={now}
@@ -611,7 +600,7 @@ export function PoolTimelinePanel({
 									<NowMarker window={paintWindow} width={scale.width} now={now} style={tracks.nowMarkerStyle} />
 								</div>
 							</div>
-							<CrosshairOverlay group={group} window={window} width={trackWidth} segments={aggSegments} now={now} />
+							<CrosshairOverlay group={group} window={window} width={trackWidth} series={aggSeries} now={now} />
 						</div>
 					</div>
 				</div>

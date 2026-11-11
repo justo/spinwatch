@@ -1,7 +1,6 @@
 import { memo, useMemo } from 'react';
 import { UNKNOWN_STATE } from '@spinwatch/shared';
-import type { TimelineSegment } from '@spinwatch/shared';
-import { quantizeBands } from '../lib/bands';
+import { quantizeBands, segmentAt, type StateSeries } from '../lib/stateSeries';
 import { useDevicePixelRatio } from '../hooks/useDevicePixelRatio';
 import { paletteFor, NODATA_HATCH } from './powerStatePalette';
 import { useProcessHover } from '../ProcessHoverContext';
@@ -9,9 +8,7 @@ import { useTimelineHover } from '../hooks/useTimelineHover';
 import type { TrackRenderProps } from './TrackDefinition';
 import type { TimeScale, TimeWindow } from './TrackDefinition';
 
-export interface PowerTrackData {
-	segments: TimelineSegment[];
-}
+export type PowerTrackData = StateSeries;
 
 export const POWER_TRACK_HEIGHT = 26;
 
@@ -39,10 +36,7 @@ function PowerStateTrackImpl({
 	// controller, or panning would shift the whole track back off it.)
 	const dpr = useDevicePixelRatio();
 	const deviceW = Math.max(1, Math.round(scale.width * dpr));
-	const bands = useMemo(
-		() => quantizeBands(data.segments, window, deviceW, now),
-		[data.segments, window, deviceW, now],
-	);
+	const bands = useMemo(() => quantizeBands(data, window, deviceW, now), [data, window, deviceW, now]);
 	const liveEdge = now >= window.end - 1000;
 
 	return (
@@ -84,7 +78,7 @@ function PowerStateTrackImpl({
           A separate leaf so the memoized bands never re-render on hover. */}
 			{group && (
 				<PowerCrosshairHighlight
-					segments={data.segments}
+					series={data}
 					scale={scale}
 					window={window}
 					now={now}
@@ -158,7 +152,7 @@ function PowerDimOverlay({ scale, window, now }: { scale: TimeScale; window: Tim
 // panel the cursor is physically in (`isCursorInPanel`) and brightest on this very
 // track (`isCursorHere`), so secondary panels read as secondary.
 function PowerCrosshairHighlight({
-	segments,
+	series,
 	scale,
 	window,
 	now,
@@ -166,7 +160,7 @@ function PowerCrosshairHighlight({
 	panelId,
 	trackId,
 }: {
-	segments: TimelineSegment[];
+	series: StateSeries;
 	scale: TimeScale;
 	window: TimeWindow;
 	now: number;
@@ -177,7 +171,7 @@ function PowerCrosshairHighlight({
 	const { time, isCursorHere, isCursorInPanel } = useTimelineHover(group, panelId, trackId);
 	if (time === null || time < window.start || time > window.end) return null;
 
-	const seg = segments.find(s => time >= s.startedAt && time < (s.endedAt ?? now + 1));
+	const seg = segmentAt(series, time, now);
 	if (!seg) return null;
 
 	const left = scale.xOf(seg.startedAt);

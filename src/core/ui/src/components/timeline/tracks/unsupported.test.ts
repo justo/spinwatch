@@ -1,6 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import { UNSUPPORTED_STATE, UNREADABLE_STATE, POWER_STATE_BY_KEY } from '@spinwatch/shared';
-import { paletteFor, isAwake, isAsleep, windowStats, fleetAsleepPct, FALLBACK_STYLE } from './powerStatePalette';
+import { paletteFor, isAwake, isAsleep, FALLBACK_STYLE } from './powerStatePalette';
+import { seriesFromSegments, windowStats as seriesStats, fleetAsleepPct as seriesFleet } from '../lib/stateSeries';
+import type { TimelineSegment as Seg } from '@spinwatch/shared';
+import type { TimeWindow } from '../lib/timeWindow';
+
+const windowStats = (segments: Seg[], window: TimeWindow, now: number) =>
+	seriesStats(seriesFromSegments(segments), window, now);
+const fleetAsleepPct = (lists: Seg[][], window: TimeWindow, now: number) =>
+	seriesFleet(lists.map(seriesFromSegments), window, now);
 
 const H = 3_600_000;
 const WINDOW = { start: 0, end: 4 * H };

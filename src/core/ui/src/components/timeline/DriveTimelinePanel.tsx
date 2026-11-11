@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { UNKNOWN_STATE, vdevSeverity } from '@spinwatch/shared';
 import type { TimelinePowerState, VdevSeverity } from '@spinwatch/shared';
-import { useStore, selectHistory, selectTracks, type RootState } from '../../store';
+import { useStore, selectSeries, selectTracks, type RootState } from '../../store';
 import { makeScale, overscanWindow, type TimeScale, type TimeWindow } from './lib/timeWindow';
-import { windowStats } from './tracks/powerStatePalette';
+import { EMPTY_SERIES, stateAt, windowStats } from './lib/stateSeries';
 import { TIMELINE_TRACKS } from './tracks/registry';
 import type { TrackDefinition, TrackSelectCtx } from './tracks/TrackDefinition';
 import { TimelinePanelHeader } from './TimelinePanelHeader';
@@ -130,17 +130,6 @@ function TrackContentRow({
 	);
 }
 
-function currentStateAt(
-	segments: { startedAt: number; endedAt: number | null; state: string }[],
-	now: number,
-): TimelinePowerState {
-	for (const s of segments) {
-		const end = s.endedAt ?? now + 1; // ongoing is inclusive of now
-		if (now >= s.startedAt && now < end) return s.state;
-	}
-	return UNKNOWN_STATE;
-}
-
 // The panel: header + toolbar + range strip + a registry-driven track stack that
 // all share one [window]→pixel scale. The window lives in the group's shared view
 // state, so wheel-zoom, drag-pan, presets and the crosshair all round-trip through
@@ -164,7 +153,7 @@ export function DriveTimelinePanel({
 	// How loudly this drive's ZFS state should read. Derived once and threaded
 	// to the header and every track, so the panel speaks with one voice (#209).
 	const severity = vdevSeverity(vdevState);
-	const history = useStore(selectHistory(serial));
+	const series = useStore(selectSeries(serial)) ?? EMPTY_SERIES;
 	const tracks = useStore(selectTracks);
 	const setView = useStore(s => s.setView);
 	const setTrackConfig = useStore(s => s.setTrackConfig);
@@ -174,10 +163,7 @@ export function DriveTimelinePanel({
 		now,
 	);
 
-	// Memoized so an undefined history doesn't hand a fresh [] to the stats
-	// useMemos every render (which would defeat their memoization).
-	const segments = useMemo(() => history?.segments ?? [], [history]);
-	const isEmpty = segments.length === 0;
+	const isEmpty = series.n === 0;
 
 	const [stackRef, stackWidth] = useResizeWidth<HTMLDivElement>();
 	// Virtualization boundary: an off-screen panel collapses to a fixed-height
@@ -217,8 +203,8 @@ export function DriveTimelinePanel({
 	const { scale, offsetPx } = useTimeScale(window, trackWidth, dpr);
 	const paintWindow = useMemo(() => overscanWindow(window, offsetPx / trackWidth), [window, offsetPx, trackWidth]);
 	const ctx = useMemo<TrackSelectCtx>(() => ({ serial, pool }), [serial, pool]);
-	const stats = useMemo(() => windowStats(segments, window, now), [segments, window, now]);
-	const currentState = useMemo(() => currentStateAt(segments, now), [segments, now]);
+	const stats = useMemo(() => windowStats(series, window, now), [series, window, now]);
+	const currentState: TimelinePowerState = stateAt(series, now, now) ?? UNKNOWN_STATE;
 
 	// Drag feedback goes through the controller so every grouped panel slides, not
 	// just this one; the controller fans the offset out to all registered layers.
@@ -385,7 +371,7 @@ export function DriveTimelinePanel({
 										/>
 									))}
 								</div>
-								<CrosshairOverlay group={group} window={window} width={trackWidth} segments={segments} now={now} />
+								<CrosshairOverlay group={group} window={window} width={trackWidth} series={series} now={now} />
 							</div>
 						</div>
 					)}
