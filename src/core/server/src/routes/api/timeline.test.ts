@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import type { PlatterIoResponse } from '@spinwatch/shared';
+import type { PlatterIoResponse, TimelineStatesResponse } from '@spinwatch/shared';
 import { openMemoryDb, registerDisk } from '../../db';
 import { insertPlatterIo } from '../../db/queries/platterIo';
 import { EventStream } from '../../stream';
@@ -145,4 +145,55 @@ describe('GET /platter-io (#402)', () => {
 		const res = await get(app(), `/platter-io?from=${T}&to=${T + 60}`);
 		expect(((await res.json()) as PlatterIoResponse).disks).toEqual([]);
 	});
+});
+
+describe('GET /timeline/states', () => {
+	const TILE = 3600;
+	const F = T - (T % TILE);
+	const states = (a: ReturnType<typeof app>, q: string) => get(a, `/timeline/states?${q}`);
+
+	test('serves tiles with the code table, epoch and a settled horizon behind now', async () => {
+		const a = app();
+		registerDisk(a.db, { device: '/dev/sda', pool: 'tank' });
+		const res = await states(a, `disks=1&from=${F}&to=${F + 2 * TILE}&tile=${TILE}`);
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as TimelineStatesResponse;
+		expect(body.tiles.map(t => t.from)).toEqual([F, F + TILE]);
+		expect(body.states).toContain('standby');
+		expect(body.tile).toBe(TILE);
+		expect(body.epoch).toMatch(/^[0-9a-f]{8}:\d+$/);
+		expect(body.settled_to).toBe(body.now - 30 - 300);
+	});
+
+	test('an unknown disk starts null with no rows', async () => {
+		const a = app();
+		const body = (await (
+			await states(a, `disks=99&from=${F}&to=${F + TILE}&tile=${TILE}`)
+		).json()) as TimelineStatesResponse;
+		expect(body.tiles[0]!.disks['99']).toEqual({ start: null, t: [], s: [], truncated: false });
+	});
+
+	for (const [why, q] of [
+		['missing disks', `from=${F}&to=${F + TILE}&tile=${TILE}`],
+		['a non-numeric disk', `disks=1,x&from=${F}&to=${F + TILE}&tile=${TILE}`],
+		['disk 0', `disks=0&from=${F}&to=${F + TILE}&tile=${TILE}`],
+		[
+			'too many disks',
+			`disks=${Array.from({ length: 65 }, (_, i) => i + 1).join(',')}&from=${F}&to=${F + TILE}&tile=${TILE}`,
+		],
+		['a tile under 5 minutes', `disks=1&from=${F}&to=${F + 240}&tile=240`],
+		['a tile not in whole minutes', `disks=1&from=0&to=301&tile=301`],
+		['a negative from', `disks=1&from=-3600&to=0&tile=${TILE}`],
+		['a misaligned from', `disks=1&from=${F + 1}&to=${F + TILE}&tile=${TILE}`],
+		['to before from', `disks=1&from=${F}&to=${F}&tile=${TILE}`],
+		['more than 32 tiles', `disks=1&from=${F}&to=${F + 33 * TILE}&tile=${TILE}`],
+		['a float', `disks=1&from=${F}.5&to=${F + TILE}&tile=${TILE}`],
+		['an integer past 2^53', `disks=1&from=99999999999999999999&to=${F + TILE}&tile=${TILE}`],
+	] as const) {
+		test(`400 for ${why}`, async () => {
+			const res = await states(app(), q);
+			expect(res.status).toBe(400);
+			expect(((await res.json()) as { error: string }).error).toMatch(/^invalid /);
+		});
+	}
 });

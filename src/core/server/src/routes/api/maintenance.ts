@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import { type AuthVars, createLoginRateLimiter } from '../../auth';
 import { getAdminAccount } from '../../db/queries/adminAccount';
 import { log } from '../../log';
+import { bumpDataEpoch } from '../../timeline/epoch';
 import {
 	backupDatabase,
 	importDatabase,
@@ -147,6 +148,7 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 	// By the time this runs the import or reset has already committed, so a failure
 	// here must not fail the request.
 	function notifyReplaced(): void {
+		bumpDataEpoch();
 		try {
 			onDatabaseReplaced?.();
 		} catch (err) {
