@@ -7,6 +7,7 @@ import { useStore } from '../../store';
 import { HOUR } from './lib/timeWindow';
 import { POOL_UNKNOWN_KEY, POOL_UNKNOWN_LABEL } from './lib/pools';
 import { PoolTimelinePanel } from './PoolTimelinePanel';
+import { seriesFromSegments } from './lib/stateSeries';
 
 const NOW = 1_000 * HOUR;
 
@@ -20,13 +21,13 @@ const disk = (id: number, device: string, serial: string, pool: string | null, p
 	({ id, device, serial, pool, label: device, model: 'WDC WD4003FFBX', present, profile: GENERIC_PROFILE }) as Disk;
 
 function seed(serial: string, segments: TimelineSegment[]) {
-	useStore.setState(s => ({ history: { ...s.history, [serial]: { segments } } }));
+	useStore.setState(s => ({ stateSeries: { ...s.stateSeries, [serial]: seriesFromSegments(segments) } }));
 }
 
 describe('PoolTimelinePanel', () => {
 	beforeEach(() => {
 		localStorage.clear();
-		useStore.setState({ history: {}, views: {}, activityByPool: {} });
+		useStore.setState({ stateSeries: {}, views: {}, activityByPool: {} });
 	});
 
 	const base = { group: 'g', now: NOW, activePreset: '24h' };

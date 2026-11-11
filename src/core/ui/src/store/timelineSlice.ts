@@ -3,14 +3,11 @@ import {
 	api,
 	type ActivityItemDTO,
 	type ActivitySession,
-	type Coverage,
-	type DiskState,
 	type MaintenanceSpanDTO,
 	type ScheduledMatchDTO,
 	type WakeActivityDTO,
 } from '../api';
 import type {
-	TimelineSegment,
 	TimelineProcessEvent,
 	TimelineBar,
 	TimelineCauseEvent,
@@ -18,9 +15,17 @@ import type {
 	ScheduledMatch,
 	PlatterIoResponse,
 	ChangeMarker,
+	TimelineStatesResponse,
 } from '@spinwatch/shared';
-import { CAUSE_SOURCES } from '@spinwatch/shared';
-import { appendLiveSegment, buildSegments, rawToTimelineState } from '../components/timeline/lib/segments';
+import { CAUSE_SOURCES, rawToTimelineState } from '@spinwatch/shared';
+import {
+	UNKNOWN,
+	appendChange,
+	codeOf,
+	seriesFromTiles,
+	type DiskTile,
+	type StateSeries,
+} from '../components/timeline/lib/stateSeries';
 import type { TimeWindow } from '../components/timeline/lib/timeWindow';
 import type { NowMarkerStyle } from '../components/timeline/NowMarker';
 import type { CauseKey } from '../components/timeline/lib/causeMatch';
@@ -212,7 +217,8 @@ export type TimelineSlice = {
 	 * sits at `at`, span unchanged. A no-op for a group that is not following.
 	 */
 	advanceFollow: (group: string, at: number) => void;
-	history: Record<string, { segments: TimelineSegment[] }>;
+	// Per drive, keyed by serial (or device): power history over the loaded window (#463).
+	stateSeries: Record<string, StateSeries>;
 	// Bars for the activity lane, per pool, as /activity serves them: sessions,
 	// maintenance spans and every wake cause neither carries.
 	activityByPool: Record<string, TimelineBar[]>;
@@ -274,6 +280,88 @@ async function loadPlatter(
 	}
 }
 
+// Tile size and per-request limits for GET /api/timeline/states (#462).
+export const TILE_SECONDS = 6 * 3600;
+const TILES_PER_REQUEST = 32;
+const DISKS_PER_REQUEST = 64;
+
+const chunk = <T>(xs: T[], size: number): T[][] =>
+	Array.from({ length: Math.ceil(xs.length / size) }, (_, i) => xs.slice(i * size, (i + 1) * size));
+
+// Every drive's power history for the tile-aligned run covering `window`, each tile
+// opening on its own start (#460's drawing rules), so a window holding any number
+// of changes reads true end to end. Throws on a failed or malformed answer.
+async function loadStates(
+	drives: TimelineDriveRef[],
+	window: TimeWindow,
+	signal: AbortSignal,
+): Promise<Record<string, StateSeries>> {
+	const first = Math.floor(window.start / 1000 / TILE_SECONDS);
+	const last = Math.max(first + 1, Math.ceil(window.end / 1000 / TILE_SECONDS));
+	const starts = Array.from({ length: last - first }, (_, i) => (first + i) * TILE_SECONDS);
+	const runs = chunk(starts, TILES_PER_REQUEST);
+	const groups = chunk(drives, DISKS_PER_REQUEST);
+	const answers = await Promise.all(
+		runs.flatMap(run =>
+			groups.map(group =>
+				api.getStateTiles(
+					{ disks: group.map(d => d.id), from: run[0]!, to: run[run.length - 1]! + TILE_SECONDS, tile: TILE_SECONDS },
+					signal,
+				),
+			),
+		),
+	);
+
+	const tiles = new Map<number, (DiskTile | null)[]>(drives.map(d => [d.id, starts.map(() => null)]));
+	const coverage: [number, number][] = [];
+	const seenCoverage = new Set<number>();
+	let settledTo = Infinity;
+	for (const answer of answers) {
+		if (!isStatesResponse(answer)) throw new Error('malformed state tiles');
+		const codes = answer.states.map(codeOf);
+		// An index outside the table must read unknown: a typed array stores
+		// `undefined` as 0, which is `active`.
+		const code = (i: number) => codes[i] ?? UNKNOWN;
+		settledTo = Math.min(settledTo, answer.settled_to);
+		for (const tile of answer.tiles) {
+			const index = (tile.from - starts[0]!) / TILE_SECONDS;
+			if (!Number.isInteger(index)) continue;
+			if (!seenCoverage.has(tile.from)) {
+				seenCoverage.add(tile.from);
+				for (const [a, b] of tile.coverage) coverage.push([(tile.from + a) * 1000, (tile.from + b) * 1000]);
+			}
+			for (const [id, disk] of Object.entries(tile.disks)) {
+				const row = tiles.get(Number(id));
+				if (!row || index < 0 || index >= row.length) continue;
+				row[index] = {
+					start: disk.start === null ? null : code(disk.start),
+					t: disk.t.map(t => (tile.from + t) * 1000),
+					s: disk.s.map(code),
+					truncated: disk.truncated,
+				};
+			}
+		}
+	}
+	const end = starts[starts.length - 1]! + TILE_SECONDS;
+	const out: Record<string, StateSeries> = {};
+	for (const d of drives) {
+		out[d.key] = seriesFromTiles({
+			from: starts[0]! * 1000,
+			tileMs: TILE_SECONDS * 1000,
+			tiles: tiles.get(d.id)!,
+			coverage,
+			open: end > settledTo,
+			absentSince: d.absentSince,
+		});
+	}
+	return out;
+}
+
+function isStatesResponse(x: unknown): x is TimelineStatesResponse {
+	const r = x as TimelineStatesResponse | null;
+	return !!r && Array.isArray(r.tiles) && Array.isArray(r.states) && typeof r.settled_to === 'number';
+}
+
 export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSlice> = set => {
 	// Request sequencing for the timeline loader. A load fires on every window
 	// commit (each pan, each wheel-zoom step) and on every clock tick, so several
@@ -298,7 +386,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 		views: {},
 		causeHighlight: {},
 		setCauseHighlight: (group, key) => set(state => ({ causeHighlight: { ...state.causeHighlight, [group]: key } })),
-		history: {},
+		stateSeries: {},
 		activityByPool: {},
 		platterIoByDrive: {},
 		changeMarkers: [],
@@ -330,14 +418,12 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 
 			const from = Math.floor(window.start / 1000);
 			const to = Math.ceil(window.end / 1000);
-			// Coverage is global and activity is per pool — fetching either once per
-			// drive would be the same answer N times over.
-			// Pool-less drives contribute no pool here (see TimelineDriveRef).
+			// Activity is per pool, not per drive (#139). Pool-less drives contribute no
+			// pool here (see TimelineDriveRef).
 			const pools = [...new Set(drives.map(d => d.pool).filter((p): p is string => p !== null))];
 
-			let coverage: Coverage[];
 			let activity: ActivityItemDTO[][];
-			let states: DiskState[][];
+			let stateSeries: TimelineSlice['stateSeries'];
 			// Its own request and commit: the slowest query here, and only enrichment.
 			const platterDone = loadPlatter(drives, view, signal).then(platterIoByDrive => {
 				if (platterIoByDrive && gen === seq) {
@@ -354,10 +440,9 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 				.catch(() => {});
 
 			try {
-				[coverage, activity, states] = await Promise.all([
-					api.getCoverage({ from, to }, signal),
+				[activity, stateSeries] = await Promise.all([
 					Promise.all(pools.map(p => api.getActivity({ pool: p, from, to }, signal))),
-					Promise.all(drives.map(d => api.getDiskStates(d.id, { from, to }, signal))),
+					loadStates(drives, window, signal),
 				]);
 			} catch {
 				// Aborted by a newer load, or the API is unreachable. Nothing to paint —
@@ -370,12 +455,6 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 			}
 			if (gen !== seq) return; // a newer load owns the view
 
-			const history: TimelineSlice['history'] = {};
-			drives.forEach((d, i) => {
-				const r = states[i];
-				if (!r) return;
-				history[d.key] = { segments: buildSegments(r, coverage, window.end, d.absentSince) };
-			});
 			const activityByPool: TimelineSlice['activityByPool'] = {};
 			pools.forEach((p, i) => {
 				activityByPool[p] = (activity[i] ?? []).map(toTimelineBar);
@@ -392,7 +471,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 			// commit. Stamping at commit time is what actually means "as of when this
 			// data arrived", for every trigger.
 			set(state => ({
-				history: { ...state.history, ...history },
+				stateSeries: { ...state.stateSeries, ...stateSeries },
 				activityByPool: { ...state.activityByPool, ...activityByPool },
 				dataAsOf: Math.max(state.dataAsOf, Date.now()),
 			}));
@@ -401,14 +480,14 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 
 		applyLiveState: (key, at, rawState) =>
 			set(state => {
-				const prev = state.history[key];
+				const prev = state.stateSeries[key];
 				// Nothing loaded for this drive yet — there is no tail to extend, and the
 				// pending load will bring the real history in a moment.
 				if (!prev) return state;
-				const segments = appendLiveSegment(prev.segments, at, rawToTimelineState(rawState));
-				if (segments === prev.segments) return state;
+				const next = appendChange(prev, at, rawToTimelineState(rawState));
+				if (next === prev) return state;
 				return {
-					history: { ...state.history, [key]: { ...prev, segments } },
+					stateSeries: { ...state.stateSeries, [key]: next },
 					// We now have evidence up to `at`, so the marker earns its step forward
 					// in the same commit that extends the bar.
 					dataAsOf: Math.max(state.dataAsOf, at),

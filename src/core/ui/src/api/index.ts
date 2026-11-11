@@ -15,6 +15,7 @@ import type {
 	RemedyWriteKeyInfo,
 	SystemChanges,
 	WakeSmbClients,
+	TimelineStatesResponse,
 } from '@spinwatch/shared';
 export * from './types';
 
@@ -23,11 +24,9 @@ import type {
 	AlertsResponse,
 	ApiKey,
 	CaptureStatus,
-	Coverage,
 	CreatedApiKey,
 	DaemonStatus,
 	Disk,
-	DiskState,
 	CauseDetail,
 	CauseSource,
 	IdentityDetail,
@@ -173,13 +172,14 @@ export const api = {
 	// The four timeline reads take an optional AbortSignal: the loader fires a fresh
 	// batch on every window commit (each pan/zoom) and every clock tick, and aborts
 	// the superseded one rather than leaving it to land out of order.
-	getDiskStates: (id: number, params?: { from?: number; to?: number; limit?: number }, signal?: AbortSignal) => {
-		const q = new URLSearchParams(params as Record<string, string>).toString();
-		return request<DiskState[]>(`/api/disks/${id}/states${q ? '?' + q : ''}`, { signal });
-	},
-	getCoverage: (params?: { from?: number; to?: number }, signal?: AbortSignal) => {
-		const q = new URLSearchParams(params as Record<string, string>).toString();
-		return request<Coverage[]>(`/api/coverage${q ? '?' + q : ''}`, { signal });
+	getStateTiles: (params: { disks: number[]; from: number; to: number; tile: number }, signal?: AbortSignal) => {
+		const q = new URLSearchParams({
+			disks: params.disks.join(','),
+			from: String(params.from),
+			to: String(params.to),
+			tile: String(params.tile),
+		});
+		return request<TimelineStatesResponse>(`/api/timeline/states?${q}`, { signal });
 	},
 	getMemberships: (params?: { from?: number; to?: number }) => {
 		const q = new URLSearchParams(params as Record<string, string>).toString();

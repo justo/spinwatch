@@ -4,6 +4,7 @@ import type { TimelineSegment } from '@spinwatch/shared';
 import { useStore, selectView } from '../../store';
 import { HOUR, DAY } from './lib/timeWindow';
 import { DriveTimelinePanel } from './DriveTimelinePanel';
+import { seriesFromSegments } from './lib/stateSeries';
 
 const NOW = 1_000 * HOUR;
 
@@ -14,13 +15,13 @@ const seg = (startedAt: number, endedAt: number | null, state: string): Timeline
 });
 
 function seed(serial: string, segments: TimelineSegment[]) {
-	useStore.setState(s => ({ history: { ...s.history, [serial]: { segments } } }));
+	useStore.setState(s => ({ stateSeries: { ...s.stateSeries, [serial]: seriesFromSegments(segments) } }));
 }
 
 describe('DriveTimelinePanel', () => {
 	beforeEach(() => {
 		localStorage.clear();
-		useStore.setState({ history: {}, views: {}, activityByPool: {} });
+		useStore.setState({ stateSeries: {}, views: {}, activityByPool: {} });
 	});
 
 	const props = { dev: '/dev/sda', pool: 'tank', model: 'WDC WD4003FFBX', size: '3.6T', now: NOW, activePreset: '24h' };
