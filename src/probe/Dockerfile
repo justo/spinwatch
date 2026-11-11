@@ -5,7 +5,7 @@
 FROM --platform=linux/amd64 alpine:edge AS smctl-builder
 RUN apk add --no-cache smartmontools
 
-FROM --platform=linux/amd64 golang:alpine AS builder
+FROM --platform=linux/amd64 golang:1.26.11-alpine AS builder
 WORKDIR /build
 COPY src/probe/go.mod src/probe/go.sum ./
 RUN go mod download
