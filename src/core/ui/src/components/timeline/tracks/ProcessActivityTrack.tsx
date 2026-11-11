@@ -229,7 +229,7 @@ export function ProcessActivityTrack({
 						data-highlight={hot ? 'lit' : dim ? 'dim' : undefined}
 						data-tier={scheduled ? 'scheduled' : maint ? 'maintenance' : bar.woke ? 'wake' : 'process'}
 						data-open={bar.open ? '' : undefined}
-						title={
+						aria-label={
 							(scheduled && !cluster ? `Scheduled: ${scheduled.name} (${scheduled.schedule}) · ` : '') +
 							(cluster ? clusterNoun(bar) : barName(first)) +
 							(bar.woke ? ' · woke disk' : '')
