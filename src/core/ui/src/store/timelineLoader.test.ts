@@ -379,7 +379,7 @@ describe('applyLiveState', () => {
 
 		let commits = 0;
 		store.subscribe(() => commits++);
-		store.getState().applyLiveState('SER-A', 150_000, 'STANDBY_Z');
+		store.getState().applyLiveState('SER-A', 150_000, 'STANDBY_Z', 'sleep');
 
 		expect(commits).toBe(1);
 		expect(store.getState().dataAsOf).toBe(150_000);
@@ -389,10 +389,17 @@ describe('applyLiveState', () => {
 		]);
 	});
 
+	test('a live model-specific tier wins over the generic raw-state mapping', async () => {
+		const store = makeStore();
+		await store.getState().loadTimelineWindow([DRIVES[0]], WINDOW);
+		store.getState().applyLiveState('SER-A', 150_000, 'IDLE_C', 'sleep');
+		expect(seriesToSegments(store.getState().stateSeries['SER-A']!).at(-1)?.state).toBe('standby');
+	});
+
 	test('ignores a drive with no history loaded yet', () => {
 		const store = makeStore();
 		const before = store.getState().dataAsOf;
-		store.getState().applyLiveState('SER-NOPE', 150_000, 'ACTIVE');
+		store.getState().applyLiveState('SER-NOPE', 150_000, 'ACTIVE', 'spinning');
 		expect(store.getState().stateSeries).toEqual({});
 		expect(store.getState().dataAsOf).toBe(before);
 	});

@@ -105,3 +105,12 @@ describe('StateTracker.swappedSerial', () => {
 		expect(t.swappedSerial('/dev/sdb', 'SERIAL_B')).toBe(false);
 	});
 });
+
+test('unknown CHECK POWER MODE bytes survive tracking and remain no reading', () => {
+	expect(normalizePowerMode(' unknown 0x7F ')).toBe('UNKNOWN 0x7f');
+	expect(hasNoReading('UNKNOWN 0x7f')).toBe(true);
+	const tracker = new StateTracker();
+	tracker.observe('/dev/sda', 'STANDBY', new Date(0));
+	expect(tracker.observe('/dev/sda', 'UNKNOWN 0x7f', new Date(1000))?.to).toBe('UNKNOWN 0x7f');
+	expect(tracker.observe('/dev/sda', 'UNKNOWN 0x7e', new Date(2000))?.from).toBe('UNKNOWN 0x7f');
+});

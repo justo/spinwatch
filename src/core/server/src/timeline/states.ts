@@ -1,13 +1,13 @@
 import type { Database } from 'bun:sqlite';
 import { POWER_STATES, rawToTimelineState } from '@spinwatch/shared';
-import type { StatesTile, StatesTileDisk } from '@spinwatch/shared';
+import type { StatesTile, StatesTileDisk, Tier } from '@spinwatch/shared';
 import { getSessions } from '../db/queries/timeline';
 
 export const TILE_ROW_CAP = 5000;
 
 export const STATE_CODES: string[] = POWER_STATES.map(s => s.key);
 const CODE = new Map(STATE_CODES.map((k, i) => [k, i]));
-const codeOf = (raw: string): number => CODE.get(rawToTimelineState(raw))!;
+const codeOf = (row: Row): number => CODE.get(rawToTimelineState(row.raw_state, row.tier))!;
 
 export interface StateTilesQuery {
 	diskIds: number[];
@@ -24,7 +24,7 @@ export interface Liveness {
 	graceSeconds: number;
 }
 
-type Row = { raw_state: string; recorded_at: number };
+type Row = { raw_state: string; tier: Tier; recorded_at: number };
 
 // One ordered scan per disk across the whole run. Each tile's `start` is the state
 // the scan holds on entering it, so only the first tile pays the carry-in lookup,
@@ -38,15 +38,15 @@ export function queryStateTiles(db: Database, q: StateTilesQuery, live?: Livenes
 	}));
 
 	const carryIn = db.prepare(
-		'SELECT raw_state FROM disk_states WHERE disk_id = ? AND recorded_at < ? ORDER BY recorded_at DESC, id DESC LIMIT 1',
+		'SELECT raw_state, tier FROM disk_states WHERE disk_id = ? AND recorded_at < ? ORDER BY recorded_at DESC, id DESC LIMIT 1',
 	);
 	const rows = db.prepare(
-		'SELECT raw_state, recorded_at FROM disk_states WHERE disk_id = ? AND recorded_at >= ? AND recorded_at < ? ORDER BY recorded_at, id',
+		'SELECT raw_state, tier, recorded_at FROM disk_states WHERE disk_id = ? AND recorded_at >= ? AND recorded_at < ? ORDER BY recorded_at, id',
 	);
 
 	for (const diskId of q.diskIds) {
-		const anchor = carryIn.get(diskId, q.from) as Pick<Row, 'raw_state'> | null;
-		let held: number | null = anchor ? codeOf(anchor.raw_state) : null;
+		const anchor = carryIn.get(diskId, q.from) as Row | null;
+		let held: number | null = anchor ? codeOf(anchor) : null;
 		let index = 0;
 		let cur: StatesTileDisk = { start: held, t: [], s: [], truncated: false };
 		tiles[0]!.disks[diskId] = cur;
@@ -58,7 +58,7 @@ export function queryStateTiles(db: Database, q: StateTilesQuery, live?: Livenes
 				cur = { start: held, t: [], s: [], truncated: false };
 				tiles[index]!.disks[diskId] = cur;
 			}
-			const code = codeOf(row.raw_state);
+			const code = codeOf(row);
 			if (code === held) continue;
 			held = code;
 			if (cur.t.length >= TILE_ROW_CAP) {

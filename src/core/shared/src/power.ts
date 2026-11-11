@@ -19,7 +19,8 @@ export type RawPowerState =
 	// A non-ATA drive (SAS, a RAID logical disk) whose power state the probe
 	// does not read at all (#356). A known property of the drive, not a fault.
 	| 'UNSUPPORTED'
-	| 'UNKNOWN';
+	| 'UNKNOWN'
+	| `UNKNOWN 0x${string}`;
 
 // A drive's power band, as the UI speaks about it:
 //   spinning   = full RPM (ACTIVE / IDLE_A / IDLE_B)
@@ -106,45 +107,53 @@ export function isUnsupported(state: string | null | undefined): boolean {
 	return (state ?? '').toLowerCase() === UNSUPPORTED_STATE;
 }
 
-// Values MUST be POWER_STATES keys. Extend this map (and the registry) as the
-// probe resolves finer levels — no other code changes.
-const RAW_MAP: Record<string, TimelinePowerState> = {
-	ACTIVE: 'active',
-	IDLE: 'idle',
-	IDLE_A: 'idle',
-	IDLE_B: 'idle',
-	// IDLE_C is reduced-RPM idle: the platters are still turning, which is why
-	// the probe marks 0x83 spinning (drives/powermode.go) and hdddb tiers it
-	// low_power rather than sleep. It sat in `standby` — an asleep:true state —
-	// so it inflated asleep% and fired a wake on IDLE_C → spinning, where
-	// nothing ever spun up.
-	IDLE_C: 'idle_c',
-	// STANDBY, STANDBY_Y and STANDBY_Z are one physical condition: motor off,
-	// platters stopped, a spin-up required to leave. Splitting STANDBY_Z out
-	// coloured that condition by firmware verbosity — a non-EPC drive reporting
-	// bare STANDBY drew a different band than an EPC drive in STANDBY_Z.
-	STANDBY: 'standby',
-	STANDBY_Y: 'standby',
-	STANDBY_Z: 'standby',
-	// `sleep` is ATA SLEEP alone: no EPC timer reaches it (epc.go reads five,
-	// none for sleep), only an explicit command, and leaving it needs a bus
-	// reset. Kept separate because it is the one power state that costs more
-	// than a spin-up to exit.
+// Generic estimates only: a model's curated mapping takes precedence.
+export const DEFAULT_POWER_TIERS = {
+	ACTIVE: 'spinning',
+	IDLE: 'spinning',
+	IDLE_A: 'spinning',
+	IDLE_B: 'spinning',
+	IDLE_C: 'low_power',
+	STANDBY: 'sleep',
+	STANDBY_Y: 'sleep',
+	STANDBY_Z: 'sleep',
 	SLEEP: 'sleep',
-	// Present, but the probe could not read a power mode (#204). This entry is
-	// load-bearing: without it the fallback below collapses UNREADABLE into
-	// `unknown`, which is drawn as the NO DATA hatch and means "SpinWatch was
-	// not watching" — blaming the monitor for a drive that would not answer,
-	// and erasing the distinction this state exists to draw.
-	UNREADABLE: 'unreadable',
-	// A non-ATA drive (#356). Same reason: it was watched, so it must not hatch as NO DATA.
-	UNSUPPORTED: 'unsupported',
-	// Output the poller could not interpret, which hdddb tiers unreadable (#396).
-	UNKNOWN: 'unreadable',
-};
+} as const satisfies Partial<Record<RawPowerState, Tier>>;
 
-// The drawn state for a stored raw mode. The server collapses state history with
-// it (#462), so two raw modes that draw alike never cost a row on the wire.
-export function rawToTimelineState(raw: string): TimelinePowerState {
-	return Object.hasOwn(RAW_MAP, raw) ? RAW_MAP[raw]! : UNKNOWN_STATE;
+export function defaultPowerTier(raw: string): Tier | undefined {
+	return Object.hasOwn(DEFAULT_POWER_TIERS, raw)
+		? DEFAULT_POWER_TIERS[raw as keyof typeof DEFAULT_POWER_TIERS]
+		: undefined;
+}
+
+export function normalizeRawPowerState(raw: string): RawPowerState {
+	const upper = raw.trim().toUpperCase();
+	if (upper === 'ACTIVE OR IDLE') return 'ACTIVE';
+	if (defaultPowerTier(upper) || ['UNREADABLE', 'UNSUPPORTED', 'UNKNOWN'].includes(upper))
+		return upper as RawPowerState;
+	const hex = /^UNKNOWN 0X([0-9A-F]{2})$/.exec(upper);
+	return hex ? `UNKNOWN 0x${hex[1]!.toLowerCase()}` : 'UNKNOWN';
+}
+
+// The stored tier is also the alert verdict; raw text only refines its label.
+export function rawToTimelineState(raw: string, tier?: Tier): TimelinePowerState {
+	const state = normalizeRawPowerState(raw);
+	if (state === 'UNSUPPORTED') return UNSUPPORTED_STATE;
+	if (state === 'UNREADABLE' || state.startsWith('UNKNOWN')) {
+		return state === 'UNKNOWN' && raw !== 'UNKNOWN' && tier === undefined ? UNKNOWN_STATE : UNREADABLE_STATE;
+	}
+	switch (tier ?? defaultPowerTier(state)) {
+		case 'spinning':
+			return state === 'ACTIVE' ? 'active' : 'idle';
+		case 'low_power':
+			return 'idle_c';
+		case 'sleep':
+			return state === 'SLEEP' ? 'sleep' : 'standby';
+		case 'unsupported':
+			return UNSUPPORTED_STATE;
+		case 'unreadable':
+			return UNREADABLE_STATE;
+		default:
+			return UNKNOWN_STATE;
+	}
 }

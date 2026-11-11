@@ -580,7 +580,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		// The cost is a genuinely missed wake when a drive sleeps, goes unreadable,
 		// and wakes while still unreadable. That is the right trade: a missing row
 		// is a gap, a fabricated one is a lie. UNSUPPORTED is refused the same way (#356).
-		if (isSleep(transition.from) && !hasNoReading(transition.to)) {
+		const spec = matchSpec(drive.model);
+		if (
+			resolveTier(transition.from, spec) === 'sleep' &&
+			['spinning', 'low_power'].includes(resolveTier(transition.to, spec))
+		) {
 			return { device: transition.device, pool: drive.pool ?? null, diskId };
 		}
 		return null;
@@ -603,7 +607,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 		log.info('state change', { device: transition.device, from: transition.from, to: transition.to, tier });
 		// UNKNOWN never ends a sleep, so a spelling we do not recognise would drop wakes silently.
-		if (transition.to === 'UNKNOWN') {
+		if (transition.to.startsWith('UNKNOWN')) {
 			log.warn('unrecognised power state', { device: transition.device, raw: drive.state, model: drive.model });
 		}
 		stream.emit('state', {

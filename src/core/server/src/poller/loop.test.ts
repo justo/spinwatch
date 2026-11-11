@@ -290,6 +290,13 @@ describe('poller drives with no power reading (#204, #356)', () => {
 		expect(rows(db).at(-1)).toEqual({ raw_state: 'UNKNOWN', tier: 'unreadable' });
 	});
 
+	test('unknown bytes are persisted without inventing a wake', async () => {
+		const drive = { device: '/dev/sda', pool: 'tank', model: 'WD', serial: 'SERIAL123', state: 'STANDBY' };
+		const db = await run(drive, ['UNKNOWN 0x7f']);
+		expect(db.prepare('SELECT id FROM wake_events').all()).toHaveLength(0);
+		expect(rows(db).at(-1)).toEqual({ raw_state: 'UNKNOWN 0x7f', tier: 'unreadable' });
+	});
+
 	test('an unsupported drive is still registered by serial and stamped present each tick', async () => {
 		const db = await run(sas('UNSUPPORTED'), ['UNSUPPORTED']);
 		const disk = db.prepare('SELECT serial, model, last_seen_at FROM disks').get() as {

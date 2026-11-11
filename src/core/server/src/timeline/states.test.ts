@@ -1,4 +1,5 @@
 import { describe, test, expect } from 'bun:test';
+import { defaultPowerTier, type Tier } from '@spinwatch/shared';
 import { openMemoryDb, registerDisk, insertState } from '../db';
 import { queryStateTiles, STATE_CODES, TILE_ROW_CAP } from './states';
 
@@ -11,7 +12,8 @@ function setup() {
 	registerDisk(db, { device: '/dev/sda', pool: 'tank' });
 	const id = (db.prepare("SELECT disk_id FROM pool_memberships WHERE device = '/dev/sda'").get() as { disk_id: number })
 		.disk_id;
-	const at = (raw: string, ts: number) => insertState(db, '/dev/sda', raw, 'spinning', ts);
+	const at = (raw: string, ts: number, tier: Tier = defaultPowerTier(raw) ?? 'unreadable') =>
+		insertState(db, '/dev/sda', raw, tier, ts);
 	const tiles = (count = 3, from = T0) =>
 		queryStateTiles(db, { diskIds: [id], from, to: from + count * TILE, tile: TILE });
 	const disk = (t: ReturnType<typeof tiles>[number]) => t.disks[id]!;
@@ -65,13 +67,13 @@ describe('queryStateTiles', () => {
 		expect(disk(tiles(1)[0]!).s).toEqual([code('active'), code('standby')]);
 	});
 
-	test('an unmapped raw state is unknown, not dropped', () => {
+	test('an unmapped raw state is unreadable, not dropped', () => {
 		const { at, tiles, disk } = setup();
 		at('ACTIVE', T0 + 1);
 		at('UNMONITORED', T0 + 2);
 		at('ACTIVE', T0 + 3);
 		at('constructor', T0 + 4);
-		expect(disk(tiles(1)[0]!).s).toEqual([code('active'), code('unknown'), code('active'), code('unknown')]);
+		expect(disk(tiles(1)[0]!).s).toEqual([code('active'), code('unreadable'), code('active'), code('unreadable')]);
 	});
 
 	test('a capped tile keeps its oldest rows and the next tile still starts true', () => {
@@ -134,5 +136,19 @@ describe('queryStateTiles', () => {
 		);
 		const q = { diskIds: [id], from: T0, to: T0 + TILE, tile: TILE };
 		expect(queryStateTiles(db, q, { now: T0 + 501, graceSeconds: 60 })[0]!.coverage).toEqual([[100, 500]]);
+	});
+});
+
+test('carry-in and changes respect model-specific tiers rather than generic raw-state assumptions', () => {
+	const { at, tiles, disk } = setup();
+	at('IDLE_C', T0 - 1, 'spinning');
+	at('STANDBY_Y', T0 + 10, 'low_power');
+	at('IDLE_C', T0 + 20, 'sleep');
+	at('UNKNOWN 0x7f', T0 + 30, 'unreadable');
+	expect(disk(tiles(1)[0]!)).toEqual({
+		start: code('idle'),
+		t: [10, 20, 30],
+		s: [code('idle_c'), code('standby'), code('unreadable')],
+		truncated: false,
 	});
 });
