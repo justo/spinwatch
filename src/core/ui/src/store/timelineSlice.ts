@@ -212,6 +212,13 @@ export type TimelineSlice = {
 	advanceFollow: (group: string, at: number) => void;
 	// Per drive, keyed by serial (or device): power history over the loaded window (#463).
 	stateSeries: Record<string, StateSeries>;
+	/** Moves with every commit of tile data, so readers of their own range re-read. */
+	tileVersion: number;
+	/** Hold `range` for `owner` in the tile cache and fetch what is missing (#467). */
+	watchSeries: (owner: string, drives: TimelineDriveRef[], range: TimeWindow) => void;
+	unwatchSeries: (owner: string) => void;
+	/** Each drive's history over `range` from what the cache holds; unknown where it holds nothing. */
+	readSeries: (drives: TimelineDriveRef[], range: TimeWindow) => StateSeries[];
 	// Bars for the activity lane, per pool, as /activity serves them: sessions,
 	// maintenance spans and every wake cause neither carries.
 	activityByPool: Record<string, TimelineBar[]>;
@@ -323,6 +330,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 		const live = takeFrame();
 		set(state => ({
 			stateSeries: { ...state.stateSeries, ...assemble() },
+			tileVersion: state.tileVersion + 1,
 			...(live ? { dataAsOf: Math.max(state.dataAsOf, Date.now()) } : {}),
 		}));
 	};
@@ -350,6 +358,13 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 		causeHighlight: {},
 		setCauseHighlight: (group, key) => set(state => ({ causeHighlight: { ...state.causeHighlight, [group]: key } })),
 		stateSeries: {},
+		tileVersion: 0,
+		watchSeries: (owner, drives, range) => {
+			cache.register(owner, [...new Set(drives.map(d => d.id))], { start: Math.max(0, range.start), end: range.end });
+			void cache.pump();
+		},
+		unwatchSeries: owner => cache.unregister(owner),
+		readSeries: (drives, range) => drives.map(d => cache.series(d.id, range, d.absentSince)),
 		activityByPool: {},
 		platterIoByDrive: {},
 		changeMarkers: [],
@@ -435,6 +450,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 			takeFrame();
 			set(state => ({
 				stateSeries: { ...state.stateSeries, ...assemble() },
+				tileVersion: state.tileVersion + 1,
 				activityByPool: landed ? { ...state.activityByPool, ...activityByPool } : state.activityByPool,
 				dataAsOf: Math.max(state.dataAsOf, Date.now()),
 			}));
@@ -449,6 +465,7 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 			takeFrame();
 			set(state => ({
 				stateSeries: { ...state.stateSeries, ...assemble() },
+				tileVersion: state.tileVersion + 1,
 				// Evidence up to `at`: the marker steps in the commit that extends the bar.
 				dataAsOf: Math.max(state.dataAsOf, at),
 			}));

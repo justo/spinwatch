@@ -340,14 +340,6 @@ export function insertWake(
 // One coverage session per poll-loop lifetime lets the timeline tell "drive
 // held a single state for hours" apart from "the daemon was down" (#61).
 
-export type DiskStateRow = {
-	id: number;
-	disk_id: number;
-	raw_state: string;
-	tier: Tier;
-	recorded_at: number;
-};
-
 export type SessionRow = {
 	id: number;
 	started_at: number;
