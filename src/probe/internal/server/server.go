@@ -4,8 +4,8 @@
 //
 // The socket is created 0600 and is otherwise unprotected — filesystem
 // permissions are its access control. An optional TCP debug port serves the
-// same API, and when apiKey is set it requires Authorization: Bearer <key> or
-// X-API-Key: <key>.
+// same API behind Authorization: Bearer <key> or X-API-Key: <key>; without an
+// API key the port is never opened (#480).
 //
 // /health is the only route exempt from authentication, and is exactly a
 // liveness ping: an unauthenticated caller learns that the process is up and
@@ -89,8 +89,8 @@ type Config struct {
 	// watch paths follow core's switched-off set without a push (#390).
 	ExcludedPools func(map[string]bool)
 
-	// APIKey empty disables authentication on the TCP port; DebugPort empty
-	// disables the TCP port entirely.
+	// DebugPort empty disables the TCP port; so does an empty APIKey, since the
+	// port is never served without one (#480).
 	APIKey    string
 	DebugPort string
 
@@ -340,8 +340,14 @@ func (s *Server) ListenAndServe(ctx context.Context, socketPath string) error {
 	}
 
 	socketServer := &http.Server{Handler: s.Handler()}
-	if s.debugPort != "" {
-		s.serveDebugPort(ctx)
+	if debugServer := s.newDebugServer(); debugServer != nil {
+		go func() {
+			s.log.Info("debug server listening", "port", s.debugPort)
+			if err := debugServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				s.log.Warn("debug server error", "err", err)
+			}
+		}()
+		go shutdownOnCancel(ctx, debugServer)
 	}
 	go shutdownOnCancel(ctx, socketServer)
 
@@ -353,18 +359,18 @@ func (s *Server) ListenAndServe(ctx context.Context, socketPath string) error {
 	return nil
 }
 
-func (s *Server) serveDebugPort(ctx context.Context) {
-	debugServer := &http.Server{
-		Addr:    "0.0.0.0:" + s.debugPort,
-		Handler: s.authMiddleware(s.guardCredentialRoute(s.Handler())),
+// newDebugServer is nil unless both DEBUG_PORT and API_KEY are set. A port with
+// no key is refused rather than served open: it carries the NAS's file
+// activity and POST /sleep (#480).
+func (s *Server) newDebugServer() *http.Server {
+	if s.debugPort == "" {
+		return nil
 	}
-	go func() {
-		s.log.Info("debug server listening", "port", s.debugPort)
-		if err := debugServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			s.log.Warn("debug server error", "err", err)
-		}
-	}()
-	go shutdownOnCancel(ctx, debugServer)
+	if s.apiKey == "" {
+		s.log.Error("DEBUG_PORT is set without API_KEY; the TCP listener was not started", "port", s.debugPort)
+		return nil
+	}
+	return &http.Server{Addr: "0.0.0.0:" + s.debugPort, Handler: s.authMiddleware(s.Handler())}
 }
 
 func shutdownOnCancel(ctx context.Context, srv *http.Server) {

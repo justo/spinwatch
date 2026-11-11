@@ -1,23 +1,24 @@
 package server
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"net/http"
 	"strings"
 )
 
-// authMiddleware enforces API key authentication when s.apiKey is set,
-// accepting Authorization: Bearer <key> or X-API-Key: <key>. /health is always
-// exempt so liveness probes work without credentials.
+// authMiddleware guards the TCP listener: every route but /health needs the API
+// key, as Authorization: Bearer <key> or X-API-Key: <key>. With no key
+// configured nothing passes, so the listener can never serve the API open
+// (#480); the Unix socket does not go through this, 0600 being its control.
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.apiKey == "" || r.URL.Path == "/health" {
+		if r.URL.Path == "/health" {
 			next.ServeHTTP(w, r)
 			return
 		}
-		authorization := r.Header.Get("Authorization")
-		bearer, isBearer := strings.CutPrefix(authorization, "Bearer ")
-		if (isBearer && bearer == s.apiKey) || r.Header.Get("X-API-Key") == s.apiKey {
+		bearer, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if s.keyMatches(bearer) || s.keyMatches(r.Header.Get("X-API-Key")) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -25,26 +26,11 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-// guardCredentialRoute refuses the credential route on the TCP listener when no
-// API key is set. authMiddleware waves everything through in that case, which
-// is tolerable for reads and for /sleep, but this route accepts a credential
-// and can repoint the transport at another host — it must never be open. The
-// Unix socket does not go through this: 0600 permissions are its control.
-func (s *Server) guardCredentialRoute(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.apiKey == "" && strings.HasPrefix(r.URL.Path, "/platform/credential") {
-			writeError(w, http.StatusForbidden,
-				"the platform credential can only be set over the Unix socket, or with API_KEY configured")
-			return
-		}
-		// A remedy request carries a root-equivalent key and makes the probe dial the host it names.
-		if s.apiKey == "" && strings.HasPrefix(r.URL.Path, "/remedies/") {
-			writeError(w, http.StatusForbidden,
-				"remedy actions are served only over the Unix socket, or with API_KEY configured")
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
+func (s *Server) keyMatches(presented string) bool {
+	if s.apiKey == "" || presented == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(presented), []byte(s.apiKey)) == 1
 }
 
 // gated 503s a functional endpoint in diagnostic mode or while pool membership

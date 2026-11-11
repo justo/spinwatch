@@ -7,8 +7,12 @@ import (
 	"unicode"
 )
 
+// TagPrefix leads the comment or description of every entry SpinWatch creates:
+// core's REMEDY_TAG_PREFIX and the tag internal/remedies writes.
+const TagPrefix = "SpinWatch:"
+
 // ErrBadPrefix rejects a tag prefix the query filter should never carry.
-var ErrBadPrefix = errors.New("tag prefix must be 1-64 printable characters")
+var ErrBadPrefix = errors.New(`tag prefix must start with "` + TagPrefix + `" and be at most 64 printable characters`)
 
 const maxTagPrefix = 64
 
@@ -58,8 +62,10 @@ type TaggedEntries struct {
 	CronJobs    []CronJob    `json:"cron_jobs"`
 }
 
+// The caller chooses the rest, never the lead: any other prefix would return
+// someone else's cron command (#498).
 func validPrefix(prefix string) bool {
-	if prefix == "" || len(prefix) > maxTagPrefix {
+	if !strings.HasPrefix(prefix, TagPrefix) || len(prefix) > maxTagPrefix {
 		return false
 	}
 	return strings.IndexFunc(prefix, func(r rune) bool { return !unicode.IsPrint(r) }) == -1
