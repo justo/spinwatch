@@ -86,6 +86,7 @@ export interface SessionSpan {
 	startedAt: number;
 	/** null = at least one session in the bar is still open. */
 	endedAt: number | null;
+	/** Sum of per-session estimates; simultaneous activity on different datasets overlaps. */
 	activeSeconds: number;
 	readCount: number;
 	writeCount: number;

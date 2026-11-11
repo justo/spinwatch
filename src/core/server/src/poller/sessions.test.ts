@@ -48,6 +48,21 @@ describe('SessionTable', () => {
 		expect(dirty.map(s => [s.dataset, s.read_count, s.ended_at])).toEqual([['tank/shared', 4, 1030]]);
 	});
 
+	test('alternating datasets can fragment a continuous pool run into one session per access', () => {
+		const t = new SessionTable(GAP, SAMPLE);
+		let opened = 0;
+		for (let i = 0; i < 960; i++) {
+			const at = 1000 + i * 90;
+			const dirty = t.ingest([pg({ dataset: i % 2 ? 'tank/shared' : 'tank', firstUnix: at, lastUnix: at })], at);
+			for (const s of dirty) {
+				if (s.id === null) {
+					s.id = ++opened;
+				}
+			}
+		}
+		expect(opened).toBe(960);
+	});
+
 	test('opens a new session on first activity', () => {
 		const t = new SessionTable(GAP, SAMPLE);
 		const dirty = t.ingest([pg({ firstUnix: 1000, lastUnix: 1000 })], 1000);
