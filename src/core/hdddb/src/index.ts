@@ -13,7 +13,8 @@
 //   describeDrive(model)        → DriveProfile  (browser API: what hdddb knows)
 
 import type { DriveProfile, DriveSpec, DriveVariant, ProfileStateSource, RawPowerState, Tier } from '@spinwatch/shared';
-import { BASE_STATES, HDDDB } from '../data/generated/hdddb';
+import { defaultPowerTier, normalizeRawPowerState } from '@spinwatch/shared';
+import { HDDDB } from '../data/generated/hdddb';
 
 export type { DriveProfile, DriveSpec, DriveVariant, Tier };
 
@@ -36,8 +37,7 @@ export function matchSpec(model: string | null | undefined): DriveSpec {
 // resolveTier normalises 'ACTIVE or IDLE' → 'ACTIVE' before lookup so it is
 // safe to call with either pre- or post-normalised state strings.
 //
-// A state an entry does not list (a stub lists none) takes the ATA base tier;
-// one the base does not name either resolves to 'unreadable', never 'sleep'.
+// Omitted states inherit generic estimates, marked as such in the profile.
 export function resolveTier(rawState: string, spec: DriveSpec): Tier {
 	return resolveTierEntry(rawState, spec).tier;
 }
@@ -48,14 +48,15 @@ export function resolveTierEntry(
 	rawState: string,
 	spec: DriveSpec,
 ): { tier: Tier; source: ProfileStateSource; note?: string } {
-	const key = normalizeStateKey(rawState) as RawPowerState;
+	const key = normalizeRawPowerState(rawState);
+	if (key.startsWith('UNKNOWN')) return { tier: 'unreadable', source: 'unrecognised' };
 	// Ahead of the entry's own map: these name no power level, so no entry may tier them (#204, #356).
 	if (key === 'UNREADABLE') return { tier: 'unreadable', source: 'probe' };
 	if (key === 'UNSUPPORTED') return { tier: 'unsupported', source: 'probe' };
-	const own = spec.states?.[key];
+	const own = Object.hasOwn(spec.states ?? {}, key) ? spec.states?.[key] : undefined;
 	if (own) return { tier: own.tier, source: 'researched', ...(own.note ? { note: own.note } : {}) };
-	const base = BASE_STATES[key];
-	if (base) return { tier: base.tier, source: spec.states ? 'fallback' : 'base' };
+	const base = defaultPowerTier(key);
+	if (base) return { tier: base, source: spec.states ? 'fallback' : 'base' };
 	return { tier: 'unreadable', source: 'unrecognised' };
 }
 
@@ -66,11 +67,6 @@ export function resolveVariant(model: string | null | undefined, spec: DriveSpec
 	const entry = compiled.find(e => e.spec.match === spec.match);
 	if (!entry?.variants) return null;
 	return entry.variants.find(v => v.re.test(model))?.variant ?? null;
-}
-
-function normalizeStateKey(raw: string): string {
-	const up = raw.trim().toUpperCase();
-	return up === 'ACTIVE OR IDLE' ? 'ACTIVE' : up;
 }
 
 const PROFILE_STATES: RawPowerState[] = [

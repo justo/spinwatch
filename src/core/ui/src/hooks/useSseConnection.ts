@@ -36,7 +36,7 @@ export function useSseConnection(): void {
 			// bar it belongs to move in the same commit.
 			const drive = useStore.getState().drives[d.disk_id];
 			if (drive) {
-				useStore.getState().applyLiveState(drive.serial ?? drive.device, d.recorded_at * 1000, d.raw_state);
+				useStore.getState().applyLiveState(drive.serial ?? drive.device, d.recorded_at * 1000, d.raw_state, d.tier);
 			}
 		};
 

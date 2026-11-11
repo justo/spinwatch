@@ -32,7 +32,6 @@ const VALID_STATES = new Set([
 	'STANDBY_Y',
 	'STANDBY_Z',
 	'SLEEP',
-	'UNKNOWN',
 ]);
 
 type Raw = Record<string, unknown>;
@@ -104,16 +103,10 @@ assert(Array.isArray(upstream) && upstream.length > 0, 'hdddb.upstream.yaml must
 
 // ─── Load curated overlays + generic fallback ─────────────────────────────────
 
-const curated = parse(readFileSync(CURATED_PATH, 'utf8')) as { base?: Raw; overlays?: Raw[]; generic?: Raw };
+const curated = parse(readFileSync(CURATED_PATH, 'utf8')) as { overlays?: Raw[]; generic?: Raw };
 const overlays = curated.overlays ?? [];
 assert(Array.isArray(overlays), 'hdddb.curated.yaml: overlays must be an array');
-assert(typeof curated.base === 'object' && curated.base !== null, 'hdddb.curated.yaml: missing base state map');
 assert(typeof curated.generic === 'object' && curated.generic !== null, 'hdddb.curated.yaml: missing generic entry');
-
-// base is the default state→tier map: all of it for drives without researched
-// `states` (bare upstream stubs, generic), and every omitted state for the rest.
-const base = curated.base as Raw;
-validateStatesMap(base, 'base');
 
 const compiledOverlays = overlays.map((o, i) => {
 	const nm = o.name_match;
@@ -138,9 +131,9 @@ const merged: Raw[] = upstream.map(entry => {
 });
 
 // Generic catch-all, always last, always match '.*'. A named stub with no
-// `states` of its own — it inherits base at lookup time like any stub.
+// `states` of its own — it inherits generic defaults at lookup time like any stub.
 const generic: Raw = { ...curated.generic, match: '.*' };
-assert(generic.states === undefined, 'generic must not define its own states — it inherits base');
+assert(generic.states === undefined, 'generic must not define its own states — it inherits generic defaults');
 merged.push(generic);
 
 // ─── Validate ─────────────────────────────────────────────────────────────────
@@ -166,9 +159,6 @@ const banner = [
 	'',
 ].join('\n');
 
-// BASE_STATES backs every state a DriveSpec's own `states` omits (a stub omits all).
-const baseExport = `export const BASE_STATES: NonNullable<DriveSpec['states']> = ${JSON.stringify(base, null, 2)}\n\n`;
-
-writeFileSync(OUT_PATH, `${banner}${baseExport}export const HDDDB: DriveSpec[] = ${JSON.stringify(merged, null, 2)}\n`);
+writeFileSync(OUT_PATH, `${banner}export const HDDDB: DriveSpec[] = ${JSON.stringify(merged, null, 2)}\n`);
 const overlaid = merged.filter(e => e.states !== undefined).length;
 console.log(`hdddb: wrote ${merged.length} entries (${overlaid} with power data) → data/generated/hdddb.ts`);

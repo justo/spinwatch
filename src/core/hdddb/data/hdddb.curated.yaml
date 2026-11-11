@@ -1,12 +1,9 @@
 # Human-owned power-state data for SpinWatch's drive database.
 #
-# The sync (scripts/sync-upstream.ts) never touches this file. It has three parts:
+# The sync (scripts/sync-upstream.ts) never touches this file. It has two parts:
 #
-#   base      — the default state→tier map (ATA-spec defaults). Every drive
-#               WITHOUT its own researched `states` inherits this at lookup time:
-#               every un-overlaid upstream stub, plus the `generic` catch-all —
-#               and a researched drive inherits it for any state it omits.
-#               This is the one place the base values are defined.
+# Generic defaults live in @spinwatch/shared DEFAULT_POWER_TIERS.
+#
 #   overlays  — researched, family-specific power data. Keyed by `name_match`, a
 #               case-insensitive regex tested against the upstream family `name`
 #               so one overlay can blanket a whole family (e.g. every
@@ -14,24 +11,12 @@
 #               `name_match` matches an upstream entry contributes its
 #               power_mgmt / states / notes / variants; `match` (the drive regex)
 #               always comes from upstream. Regexes are not maintained by hand.
-#               An overlay's own map wins; a state it omits falls back to `base`
-#               at lookup time. List a state explicitly only from evidence that
-#               `base`'s tier is wrong for the family; an omitted state a drive
+#               An overlay's own map wins; a state it omits inherits generic defaults
+#               at lookup time. List a state explicitly when supported by specifications
+#               or observations; an omitted state a drive
 #               actually reports is flagged in the UI as a gap in the entry.
 #   generic   — the always-last catch-all (`.*`) for models that match no
-#               upstream family. It is just a named stub: it inherits `base`.
-
-# Default state→tier map. Inherited for every state a drive's own `states` omits.
-base:
-  ACTIVE: { tier: spinning }
-  IDLE: { tier: spinning }
-  IDLE_A: { tier: spinning }
-  IDLE_B: { tier: spinning }
-  IDLE_C: { tier: low_power }
-  STANDBY_Y: { tier: sleep }
-  STANDBY: { tier: sleep }
-  STANDBY_Z: { tier: sleep }
-  SLEEP: { tier: sleep }
+#               upstream family. It is just a named stub: it inherits generic defaults.
 
 overlays:
   - name_match: '^Seagate Exos'
@@ -118,7 +103,7 @@ overlays:
       SLEEP: { tier: sleep }
 
 # Catch-all for models matching no upstream family. A named stub — no `states`
-# of its own, so it inherits `base` like any un-researched drive.
+# of its own, so it inherits generic defaults like any un-researched drive.
 generic:
   name: Generic / Unknown Drive
   power_mgmt: unknown

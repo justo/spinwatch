@@ -1,8 +1,14 @@
 // Per-device power-state tracking. Raw states are the probe's CHECK POWER MODE
 // decode, named as smartctl 7.5 names them (#407); "ACTIVE or IDLE" folds to
-// ACTIVE, and anything unrecognised, including the probe's "UNKNOWN 0x..", to UNKNOWN.
+// ACTIVE. Unknown CHECK POWER MODE bytes retain their hex.
 
-import { isUnreadable, isUnsupported, type RawPowerState } from '@spinwatch/shared';
+import {
+	isUnreadable,
+	isUnsupported,
+	normalizeRawPowerState,
+	defaultPowerTier,
+	type RawPowerState,
+} from '@spinwatch/shared';
 
 export type Transition = {
 	device: string;
@@ -11,32 +17,12 @@ export type Transition = {
 	at: Date;
 };
 
-const KNOWN_STATES = new Set<string>([
-	'ACTIVE',
-	'IDLE',
-	'IDLE_A',
-	'IDLE_B',
-	'IDLE_C',
-	'STANDBY',
-	'STANDBY_Y',
-	'STANDBY_Z',
-	'SLEEP',
-	'UNREADABLE',
-	'UNSUPPORTED',
-	'UNKNOWN',
-]);
-
-export function normalizePowerMode(raw: string): RawPowerState {
-	const upper = raw.trim().toUpperCase();
-	if (upper === 'ACTIVE OR IDLE') return 'ACTIVE'; // legacy ACS-2 spelling
-	if (KNOWN_STATES.has(upper)) return upper as RawPowerState;
-	return 'UNKNOWN';
-}
+export const normalizePowerMode = normalizeRawPowerState;
 
 // isSleep reports whether a normalised state means the drive is fully spun down.
 export function isSleep(state: string): boolean {
 	const upper = state.toUpperCase();
-	return upper.startsWith('STANDBY') || upper === 'SLEEP';
+	return defaultPowerTier(upper) === 'sleep';
 }
 
 // hasNoReading reports a state that says nothing about whether the drive is
@@ -45,7 +31,7 @@ export function isSleep(state: string): boolean {
 // Takes raw or normalised strings: followedWake hands it the probe's own text.
 export function hasNoReading(state: string): boolean {
 	const s = normalizePowerMode(state);
-	return isUnreadable(s) || isUnsupported(s) || s === 'UNKNOWN';
+	return isUnreadable(s) || isUnsupported(s) || s.startsWith('UNKNOWN');
 }
 
 // StateTracker does not poll itself — callers feed it observations from /drives

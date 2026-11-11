@@ -8,6 +8,7 @@ import {
 	type WakeActivityDTO,
 } from '../api';
 import type {
+	Tier,
 	TimelineProcessEvent,
 	TimelineBar,
 	TimelineCauseEvent,
@@ -246,7 +247,7 @@ export type TimelineSlice = {
 	 */
 	loadTimelineWindow: (drives: TimelineDriveRef[], window: TimeWindow, view?: TimeWindow) => Promise<void>;
 	/** Fold a live SSE state change into a drive's history (see appendLiveSegment). */
-	applyLiveState: (key: string, at: number, rawState: string) => void;
+	applyLiveState: (key: string, at: number, rawState: string, tier: Tier) => void;
 	/** The Wake Causes row under the cursor, per group: its bars light, the rest dim. */
 	causeHighlight: Record<string, CauseKey | null>;
 	setCauseHighlight: (group: string, key: CauseKey | null) => void;
@@ -466,11 +467,11 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 			await Promise.all([platterDone, markersDone]);
 		},
 
-		applyLiveState: (key, at, rawState) => {
+		applyLiveState: (key, at, rawState, tier) => {
 			// Nothing loaded for this drive yet: no live tile to extend, and the pending
 			// load brings the real history in a moment.
 			const drive = loaded?.drives.find(d => d.key === key);
-			if (!drive || !cache.applyLive(drive.id, at, rawToTimelineState(rawState))) return;
+			if (!drive || !cache.applyLive(drive.id, at, rawToTimelineState(rawState, tier))) return;
 			takeFrame();
 			set(state => ({
 				stateSeries: { ...state.stateSeries, ...assemble() },
