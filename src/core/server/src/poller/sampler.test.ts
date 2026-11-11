@@ -43,14 +43,20 @@ describe('buildPoolGroups', () => {
 		expect(rsync.pool).toBe('pool2');
 	});
 
-	test('a process touching N datasets in one pool is one group (dataset is metadata)', () => {
+	// #423: one group per pool named the first dataset and credited the rest to it.
+	test('a process touching N datasets in one pool is one group per dataset', () => {
 		const groups = buildPoolGroups(
-			[ev({ path: '/mnt/tank/shared/a.dat', process: 'smbd' }), ev({ path: '/mnt/tank/file', process: 'smbd' })],
+			[
+				ev({ path: '/mnt/tank/shared/a.dat', process: 'smbd' }),
+				ev({ path: '/mnt/tank/file', process: 'smbd' }),
+				ev({ path: '/mnt/tank/shared/b.dat', process: 'smbd' }),
+			],
 			MOUNT_TABLE,
 		);
-		expect(groups.length).toBe(1);
-		expect(groups[0]!.pool).toBe('tank');
-		expect(groups[0]!.readCount).toBe(2);
+		expect(groups.map(g => [g.pool, g.dataset, g.readCount])).toEqual([
+			['tank', 'tank/shared', 2],
+			['tank', 'tank', 1],
+		]);
 	});
 
 	test('events outside any ZFS mount are dropped (no pool)', () => {

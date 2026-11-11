@@ -1,6 +1,6 @@
 // Stage 3 — group.
 //
-// Collapses events sharing one identity into a single AttributionGroup, tallying
+// Collapses events sharing one identity and dataset into an AttributionGroup, tallying
 // reads and writes and tracking the first/last time that identity was seen in
 // the window. Insertion order is preserved so the output is deterministic.
 
@@ -16,7 +16,7 @@ export function group(events: EnrichedEvent[], _ctx: PipelineContext): Attributi
 
 		// Keyed on cgroupPath because persistence hashes it — without it two units
 		// merge into one group carrying whichever cgroup arrived first.
-		const key = `${process}\x1f${containerId}\x1f${containerName}\x1f${cgroupPath}`;
+		const key = `${process}\x1f${containerId}\x1f${containerName}\x1f${cgroupPath}\x1f${e.dataset ?? ''}`;
 
 		const existing = groups.get(key);
 		if (existing) {
@@ -24,7 +24,6 @@ export function group(events: EnrichedEvent[], _ctx: PipelineContext): Attributi
 			else existing.writeCount++;
 			if (e.atUnix < existing.firstUnix) existing.firstUnix = e.atUnix;
 			if (e.atUnix > existing.lastUnix) existing.lastUnix = e.atUnix;
-			if (existing.dataset === null) existing.dataset = e.dataset;
 		} else {
 			groups.set(key, {
 				process_name: process,
