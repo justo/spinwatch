@@ -124,13 +124,13 @@ export function appendChange(series: StateSeries, at: number, state: TimelinePow
 	return b.build();
 }
 
-// A pulled drive (#286): its last state is capped at the last sighting, clamped
-// forward of that state's own start, and nothing is known after.
-export function capAbsence(series: StateSeries, absentSince: number | null | undefined): StateSeries {
-	if (absentSince == null || series.n === 0) return series;
-	const b = new SeriesBuilder(series.n + 1);
-	b.pushSeries(series);
-	b.push(Math.max(absentSince, series.t[series.n - 1]!), UNKNOWN);
+// A pulled drive (#286): nothing is known from `at` on. Everything after it is
+// dropped, so a later tile boundary cannot re-open the last state.
+export function capAbsence(series: StateSeries, at: number): StateSeries {
+	const keep = countBefore(series, at, false);
+	const b = new SeriesBuilder(keep + 1);
+	b.pushSeries(series, keep);
+	b.push(at, UNKNOWN);
 	return b.build();
 }
 
@@ -193,15 +193,20 @@ export interface TileRun {
 // state carried across.
 export function seriesFromTiles(run: TileRun): StateSeries {
 	const b = new SeriesBuilder(64);
+	let lastChange = Number.NEGATIVE_INFINITY;
 	run.tiles.forEach((tile, k) => {
 		const from = run.from + k * run.tileMs;
 		if (!tile) return b.push(from, UNKNOWN);
 		b.push(from, tile.start ?? UNKNOWN);
 		for (let i = 0; i < tile.t.length; i++) b.push(tile.t[i]!, tile.s[i]!);
+		if (tile.t.length > 0) lastChange = Math.max(lastChange, tile.t[tile.t.length - 1]!);
 		if (tile.truncated && tile.t.length > 0) b.push(tile.t[tile.t.length - 1]! + 1, UNKNOWN);
 	});
 	if (!run.open) b.push(run.from + run.tiles.length * run.tileMs, UNKNOWN);
-	return clipCoverage(capAbsence(b.build(), run.absentSince), run.coverage);
+	const series = b.build();
+	// Clamped forward of the last observed change, never of a synthetic tile start.
+	const capped = run.absentSince == null ? series : capAbsence(series, Math.max(run.absentSince, lastChange));
+	return clipCoverage(capped, run.coverage);
 }
 
 export interface WindowStats {
