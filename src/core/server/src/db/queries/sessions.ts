@@ -13,22 +13,22 @@ export type SessionStore = {
 export function sessionStore(db: Database): SessionStore {
 	return {
 		create(expiresAt) {
-			db.prepare('DELETE FROM sessions WHERE expires_at < unixepoch()').run();
+			db.query('DELETE FROM sessions WHERE expires_at < unixepoch()').run();
 			const id = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
-			db.prepare('INSERT INTO sessions (id_hash, expires_at) VALUES (?, ?)').run(hashToken(id), expiresAt);
+			db.query('INSERT INTO sessions (id_hash, expires_at) VALUES (?, ?)').run(hashToken(id), expiresAt);
 			return id;
 		},
 		exists(id) {
 			return (
-				db.prepare('SELECT 1 FROM sessions WHERE id_hash = ? AND expires_at >= unixepoch()').get(hashToken(id)) !== null
+				db.query('SELECT 1 FROM sessions WHERE id_hash = ? AND expires_at >= unixepoch()').get(hashToken(id)) !== null
 			);
 		},
 		end(id) {
-			db.prepare('DELETE FROM sessions WHERE id_hash = ?').run(hashToken(id));
+			db.query('DELETE FROM sessions WHERE id_hash = ?').run(hashToken(id));
 		},
 	};
 }
 
 export function endAllSessions(db: Database): void {
-	db.prepare('DELETE FROM sessions').run();
+	db.query('DELETE FROM sessions').run();
 }

@@ -191,8 +191,12 @@ same hostname. Rows are deleted by:
 - **Changing the password** (Settings → Account: current password, then the new
   one twice). It deletes every row and hands this browser a fresh cookie, so it is
   the way to sign out every other device. It needs a browser session (an API token
-  cannot change it), it shares one lockout of five wrong passwords per 15
-  minutes, and the new password follows setup's rules.
+  cannot change it), and the new password follows setup's rules. Five wrong
+  current passwords lock **that session** out of it for 15 minutes; the lockout
+  is per session so that someone holding a copied cookie cannot lock the owner
+  out of the change that evicts them. API keys survive it: anyone who held a
+  session could have minted one, so after a suspected leak check **Settings → API
+  Access** for keys you don't recognise and revoke them.
 - `AUTH_RESET` and a database **reset**.
 - **Expiry.** An expired row is refused, and the next sign-in prunes it.
 

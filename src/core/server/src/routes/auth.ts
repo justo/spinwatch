@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono';
 import type { Database } from 'bun:sqlite';
 import { AdminAccountError, MAX_PASSWORD_LENGTH, changeAdminPassword } from '../db/queries/adminAccount';
+import { hashToken } from '../db/queries/apiKeys';
 import { getConnInfo } from 'hono/bun';
 import { getCookie } from 'hono/cookie';
 import {
@@ -67,7 +68,10 @@ export function authRoutes(cfg: AuthConfig, db?: Database) {
 			if (!username || !password) return c.json({ error: 'username and password required' }, 400);
 			// Setup refuses longer, so it cannot match, and argon2 on it is wasted work.
 			if (password.length > MAX_PASSWORD_LENGTH) return c.json({ error: 'invalid credentials' }, 401);
+			const hashBefore = cfg.account()?.passwordHash;
 			authenticated = await verifyCredentials(cfg, username, password);
+			// A password change during the verify must not leave this login a session.
+			if (authenticated && cfg.account()?.passwordHash !== hashBefore) authenticated = false;
 			if (!authenticated) {
 				log.info('login failed', { client: key });
 				return c.json({ error: 'invalid credentials' }, 401);
@@ -90,8 +94,10 @@ export function authRoutes(cfg: AuthConfig, db?: Database) {
 
 	// Session-only: a token must not be able to take the account over.
 	app.post('/password', async c => {
-		if (!db || !(await authenticateSession(c, cfg))) return c.json({ error: 'unauthorized' }, 401);
-		const gate = passwordLimiter.reserve('admin:1');
+		const cookie = getCookie(c, SESSION_COOKIE);
+		if (!db || !cookie || !(await authenticateSession(c, cfg))) return c.json({ error: 'unauthorized' }, 401);
+		// Per session, so a stolen cookie cannot lock the owner out of the one change that evicts it.
+		const gate = passwordLimiter.reserve(`session:${hashToken(cookie)}`);
 		if (!gate.allowed) {
 			c.header('Retry-After', String(gate.retryAfterSeconds));
 			return c.json({ error: 'too many wrong passwords; try again later' }, 429);

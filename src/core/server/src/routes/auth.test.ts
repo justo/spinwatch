@@ -1,9 +1,9 @@
-import { describe, test, expect } from 'bun:test';
+import { describe, test, expect, spyOn } from 'bun:test';
 import { Hono } from 'hono';
 import { initAuth, authMiddleware } from '../auth';
 import { bootstrapAdminAccount } from '../auth/bootstrap';
 import { openMemoryDb } from '../db';
-import { getAdminAccount } from '../db/queries/adminAccount';
+import { changeAdminPassword, getAdminAccount } from '../db/queries/adminAccount';
 import { sessionStore } from '../db/queries/sessions';
 import { authRoutes } from './auth';
 import { setupRoutes } from './setup';
@@ -402,6 +402,55 @@ describe('changing the password (#492)', () => {
 		const body = { current: 'hunter22', next: 'correct horse' };
 		expect((await app.fetch(change(null, body, { Authorization: 'Bearer tok' }))).status).toBe(401);
 		expect((await app.fetch(change(null, body))).status).toBe(401);
+	});
+
+	test('five wrong current passwords lock that session out, and only that session', async () => {
+		const app = await makeApp(CREDS);
+		const mine = cookieOf(await login(app));
+		const stolen = cookieOf(await login(app));
+		const wrong = { current: 'wrong', next: 'correct horse' };
+		for (let i = 0; i < 5; i++) expect((await app.fetch(change(stolen, wrong))).status).toBe(403);
+		const locked = await app.fetch(change(stolen, wrong));
+		expect(locked.status).toBe(429);
+		expect(Number(locked.headers.get('retry-after'))).toBeGreaterThan(0);
+
+		expect((await app.fetch(change(mine, { current: 'hunter22', next: 'correct horse' }))).status).toBe(200);
+		expect((await statusOf(app, stolen)).authenticated).toBe(false);
+	});
+
+	test('the right current password with a refused new one resets the count', async () => {
+		const app = await makeApp(CREDS);
+		const mine = cookieOf(await login(app));
+		const wrong = { current: 'wrong', next: 'correct horse' };
+		for (let i = 0; i < 4; i++) expect((await app.fetch(change(mine, wrong))).status).toBe(403);
+		expect((await app.fetch(change(mine, { current: 'hunter22', next: 'short' }))).status).toBe(400);
+		for (let i = 0; i < 5; i++) expect((await app.fetch(change(mine, wrong))).status).toBe(403);
+		expect((await app.fetch(change(mine, wrong))).status).toBe(429);
+	});
+});
+
+describe('a sign-in racing a password change (#492)', () => {
+	test('gets no session when the password changes during its verify', async () => {
+		const db = openMemoryDb();
+		await bootstrapAdminAccount(db, CREDS as NodeJS.ProcessEnv, quiet);
+		const cfg = await initAuth(CREDS as NodeJS.ProcessEnv, {
+			loadAccount: () => getAdminAccount(db),
+			sessions: sessionStore(db),
+		});
+		const app = new Hono();
+		app.route('/api/auth', authRoutes(cfg, db));
+		const verify = spyOn(Bun.password, 'verify').mockImplementationOnce(async () => {
+			await changeAdminPassword(db, 'correct horse');
+			return true;
+		});
+		try {
+			const res = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'hunter22' }));
+			expect(res.status).toBe(401);
+			expect(res.headers.get('set-cookie')).toBeNull();
+			expect((db.query('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n).toBe(0);
+		} finally {
+			verify.mockRestore();
+		}
 	});
 });
 
