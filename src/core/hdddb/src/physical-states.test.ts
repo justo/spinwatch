@@ -264,7 +264,7 @@ test('MN NAS models get exact numeric data without inheriting enterprise EPC cla
 	}
 	expect(describeDrive('TOSHIBA MN08ACA16Textra').researched).toBe(false);
 	expect(describeDrive('TOSHIBA MN08ADA800').researched).toBe(false);
-	expect(describeDrive('TOSHIBA MG07ACA14TE').researched).toBe(false);
+	expect(matchSpec('TOSHIBA MG07ACA14TE').power_mgmt).toBe('unknown');
 });
 
 test('Enterprise NAS branding does not erase model-generation differences', () => {
@@ -702,5 +702,68 @@ test('Gold power measurements do not inherit Ultrastar capability or claim confi
 		expect(describeDrive(model).generic).toBe(true);
 	}
 	expect(resolveVariant('WDC WD201KRYZ-example', matchSpec('WDC WD201KRYZ-example'))).toBeNull();
-	expect(resolveVariant('WDC WD141KRYZ-example', matchSpec('WDC WD141KRYZ-example'))).toBeNull();
+});
+
+test('older Gold models keep their own measurements and unverified capability', () => {
+	for (const [model, idle, active] of [
+		['141KRYZ', 5.5, 6],
+		['8004FRYZ', 7.4, 8.8],
+		['6003FRYZ', 5.9, 7],
+		['4003FRYZ', 5.9, 7],
+	] as const) {
+		const full = `WDC WD${model}-example`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(v?.rpm).toBe(7200);
+		expect(v?.wattage).toEqual({ IDLE: idle, IDLE_A: idle, ACTIVE: active });
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveTierEntry('IDLE_A', spec).source).toBe('base');
+	}
+	for (const model of ['6002FRYZ', '8002FRYZ', '8003FRYZ', '4002FYYZ']) {
+		const full = `WDC WD${model}-example`;
+		expect(resolveVariant(full, matchSpec(full))).toBeNull();
+	}
+});
+
+test('MG07, MG08-D and MG10F power tables are scoped by interface and sector format', () => {
+	for (const [stem, endings, idle, active] of [
+		['MG07ACA14T', ['A', 'AY', 'E', 'EY'], 4.53, 8.09],
+		['MG07ACA12T', ['A', 'AY', 'E', 'EY'], 4.25, 7.83],
+		['MG08ADA800', ['A', 'AY', 'E', 'EY'], 5.61, 9.29],
+		['MG08ADA600', ['A', 'AY', 'E', 'EY'], 4.9, 8.5],
+		['MG08ADA400', ['A', 'AY', 'E', 'EY', 'N', 'NY'], 4.07, 7.76],
+		['MG10AFA22T', ['E', 'EY'], 4.35, 8.38],
+	] as const)
+		for (const ending of endings) {
+			const full = `TOSHIBA ${stem}${ending}`,
+				spec = matchSpec(full),
+				v = resolveVariant(full, spec);
+			expect(v?.rpm).toBe(7200);
+			expect(v?.wattage).toEqual({ IDLE: idle, IDLE_A: idle, ACTIVE: active });
+			expect(spec.power_mgmt).toBe('unknown');
+			expect(resolveTierEntry('IDLE', spec).source).toBe('researched');
+			expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+		}
+	for (const model of ['MG07ACA14TN', 'MG08ADA800N', 'MG08ADA600N', 'MG10AFA22TA', 'MG10AFA22TAY']) {
+		const full = `TOSHIBA ${model}`;
+		expect(resolveVariant(full, matchSpec(full))).toBeNull();
+	}
+	for (const model of ['MG07ACP14TE', 'MG08ADP800E', 'MG08SDA800E', 'MG10SFA22TE', 'MG10AFP22TE', 'MG10AFA20TE']) {
+		expect(describeDrive(`TOSHIBA ${model}`).generic).toBe(true);
+	}
+});
+
+test('older 6TB IronWolf keeps agreed stopped power while conflicting workload estimates stay absent', () => {
+	const full = 'ST6000VN0041-example',
+		spec = matchSpec(full),
+		v = resolveVariant(full, spec);
+	expect(spec.name).toBe('Seagate IronWolf');
+	expect(v?.rpm).toBe(7200);
+	expect(v?.wattage).toEqual({ STANDBY: 0.6, SLEEP: 0.6 });
+	expect(spec.power_mgmt).toBe('unknown');
+	expect(spec.notes).toContain('disagree');
+	expect(resolveTierEntry('IDLE', spec).source).toBe('researched');
+	expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+	expect(resolveVariant('ST6000VN0033-example', matchSpec('ST6000VN0033-example'))?.wattage?.IDLE).toBe(7.2);
+	expect(describeDrive('ST7000VN0002-example').generic).toBe(true);
 });

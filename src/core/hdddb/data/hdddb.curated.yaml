@@ -1417,6 +1417,26 @@ overlays:
         source: datasheet
         wattage: { IDLE: 5.5, IDLE_A: 5.5, ACTIVE: 8.4 }
   - name_match: ^Western Digital Gold$
+    model_match: WDC WD(141KRYZ|8004FRYZ|[46]003FRYZ)-.+
+    power_mgmt: unknown
+    notes: These exact older Gold models have published 7200 RPM and model-specific power figures. Idle watts refer to Idle_A;
+      operating watts use an 8KB QD1 workload at 40 IOPS. APM/EPC capability and advanced-state spindle behaviour are not
+      established. State mappings remain unverified; standby and sleep watts are not inferred. Keep the older 8004FRYZ power block
+      separate from 8005FRYZ, and do not transfer Ultrastar capabilities.
+    variants:
+      - match: ^WDC WD141KRYZ-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.5, IDLE_A: 5.5, ACTIVE: 6 }
+      - match: ^WDC WD8004FRYZ-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 7.4, IDLE_A: 7.4, ACTIVE: 8.8 }
+      - match: ^WDC WD[46]003FRYZ-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.9, IDLE_A: 5.9, ACTIVE: 7 }
+  - name_match: ^Western Digital Gold$
     model_match: WDC WD(261KRYZ|241KRYZ|221KRYZ|1[68]1KRYZ|121KRYZ|102KRYZ|8005FRYZ|[12]005FBYZ)-.+
     power_mgmt: unknown
     notes: These exact Gold models have published 7200 RPM and model-specific power figures. Idle watts refer to Idle_A; operating
@@ -1910,6 +1930,77 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 7.76, ACTIVE: 10.09, STANDBY: 0.96, STANDBY_Z: 0.96, SLEEP: 0.96 }
+  - name_match: ^Toshiba MG07ACA
+    model_match: TOSHIBA MG07ACA1[24]T[AE]Y?
+    power_mgmt: unknown
+    states:
+      IDLE: { tier: spinning }
+    notes: These exact SATA models have published 7200 RPM, active-idle and read/write power figures. Idle watts refer to active idle;
+      operating watts use the stated 4KB Q1 read/write workload. APM/EPC capability, deeper idle spindle behaviour and
+      standby/sleep watts are not established. An Idle-A power label does not by itself establish EPC command support. Unlisted
+      capacities, sector formats, security variants and SAS models do not inherit these measurements.
+    variants:
+      - match: ^TOSHIBA MG07ACA14T[AE]Y?$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.53, IDLE_A: 4.53, ACTIVE: 8.09 }
+      - match: ^TOSHIBA MG07ACA12T[AE]Y?$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.25, IDLE_A: 4.25, ACTIVE: 7.83 }
+  - name_match: ^Toshiba MG08ADA
+    model_match: TOSHIBA MG08ADA([68]00[AE]|400[AEN])Y?
+    power_mgmt: unknown
+    states:
+      IDLE: { tier: spinning }
+    notes: These exact SATA models have published 7200 RPM, active-idle and read/write power figures. Idle watts refer to active idle;
+      operating watts use the stated 4KB Q1 read/write workload. APM/EPC capability, deeper idle spindle behaviour and
+      standby/sleep watts are not established. An Idle-A power label does not by itself establish EPC command support. Unlisted
+      capacities, sector formats, security variants and SAS models do not inherit these measurements.
+    variants:
+      - match: ^TOSHIBA MG08ADA800[AE]Y?$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.61, IDLE_A: 5.61, ACTIVE: 9.29 }
+      - match: ^TOSHIBA MG08ADA600[AE]Y?$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.9, IDLE_A: 4.9, ACTIVE: 8.5 }
+      - match: ^TOSHIBA MG08ADA400[AEN]Y?$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.07, IDLE_A: 4.07, ACTIVE: 7.76 }
+  - name_match: ^Toshiba MG10AFA
+    model_match: TOSHIBA MG10AFA22TEY?
+    power_mgmt: unknown
+    states:
+      IDLE: { tier: spinning }
+    notes: These exact SATA 22TB standard/SIE models run at 7200 RPM. Idle watts refer to Idle-A; operating watts use a 4KB Q1
+      read/write workload. APM/EPC support, deeper idle spindle behaviour and standby/sleep watts are not established. These
+      convertible 512e/4Kn E/EY models do not supply data for unlisted A/AY variants or SAS drives with different power values.
+    variants:
+      - match: ^TOSHIBA MG10AFA22TEY?$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.35, IDLE_A: 4.35, ACTIVE: 8.38 }
+  - name_match: ^Seagate IronWolf$
+    model_match: ST6000VN0041-.+
+    power_mgmt: unknown
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      STANDBY: { tier: sleep }
+      SLEEP: { tier: sleep }
+    notes: "This exact older 6TB model runs at 7200 RPM and documents basic ATA power modes: idle rotates the spindle; standby and
+      sleep stop it. Sleep exit requires a reset, while disk access can leave standby. APM and AAM are explicitly unsupported; EPC
+      is not established. Idle and operating estimates are omitted because the exact-model catalog and shared 6-8TB manual table
+      disagree. Both sources agree on 0.6 W standby/sleep. Do not borrow the distinct ST6000VN0033 or newer 5400 RPM VN001/VN006
+      power blocks."
+    variants:
+      - match: ^ST6000VN0041-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { STANDBY: 0.6, SLEEP: 0.6 }
 generic:
   name: Generic / Unknown Drive
   power_mgmt: unknown
