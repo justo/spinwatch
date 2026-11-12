@@ -1370,6 +1370,92 @@ overlays:
       - match: ^WDC  ?WUH721414ALE6L4$
         rpm: 7200
         source: datasheet
+  - name_match: ^Western Digital Ultrastar DC HC570$
+    model_match: (?:(WDC  ?)?WUH722222ALE6L4)
+    power_mgmt: both
+    states:
+      IDLE_A: { tier: spinning, note: Full spindle speed with reduced electronics. }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle still rotates at 7200 RPM. }
+      IDLE_C: { tier: low_power, note: "Heads unloaded; spindle rotates at reduced speed, typically 6300 RPM." }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Heads unloaded and spindle stopped. Media access can restart the spindle. }
+      SLEEP: { tier: sleep, note: Spindle stopped; leaving sleep requires a software or hardware reset. }
+      STANDBY_Y: { tier: low_power, note: "Heads unloaded; spindle still rotates at reduced speed, typically 6300 RPM." }
+    notes: "APM and EPC are alternatives: enabling APM disables EPC. APM levels 128-191 allow parked heads at full RPM; 1-127 allow
+      reduced-RPM idle; 192-254 restrict deeper idle. A coarse active/idle report with EPC disabled can hide reduced-RPM idle, so
+      its full-speed tier remains an unverified estimate. Typical return to active: B 1.5 s, C/Y 4 s, Z 15 s; maximum 30 s. CHECK
+      POWER MODE leaves EPC timers running; media access stops them until completion and background work can pause them. Published
+      idle watts use Idle_A. Current settings and standby/sleep watts are not inferred. Operating watts are random 50/50
+      read/write at 4KB QD4 and maximum IOPS, rather than a sequential-transfer average. Unlisted model generations, security and
+      pin configurations do not inherit this profile."
+    variants:
+      - match: ^(WDC  ?)?WUH722222ALE6L4$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.7, IDLE_A: 5.7, ACTIVE: 9.3 }
+  - name_match: ^Western Digital Ultrastar DC HC580$
+    model_match: (?:(WDC  ?)?WUH72242[24]ALE6L[14])
+    power_mgmt: both
+    states:
+      IDLE_A: { tier: spinning, note: Full spindle speed with reduced electronics. }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle still rotates at 7200 RPM. }
+      IDLE_C: { tier: low_power, note: "Heads unloaded; spindle rotates at reduced speed, typically 6300 RPM." }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Heads unloaded and spindle stopped. Media access can restart the spindle. }
+      SLEEP: { tier: sleep, note: Spindle stopped; leaving sleep requires a software or hardware reset. }
+      STANDBY_Y: { tier: low_power, note: "Heads unloaded; spindle still rotates at reduced speed, typically 6300 RPM." }
+    notes: "APM and EPC are alternatives: enabling APM disables EPC. APM levels 128-191 allow parked heads at full RPM; 1-127 allow
+      reduced-RPM idle; 192-254 restrict deeper idle. A coarse active/idle report with EPC disabled can hide reduced-RPM idle, so
+      its full-speed tier remains an unverified estimate. Typical return to active: B 1.5 s, C/Y 4 s, Z 15 s; maximum 30 s. CHECK
+      POWER MODE leaves EPC timers running; media access stops them until completion and background work can pause them. Published
+      idle watts use Idle_A. Current settings and standby/sleep watts are not inferred. Operating watts are random 50/50
+      read/write at 4KB QD4 and maximum IOPS, rather than a sequential-transfer average. Unlisted model generations, security and
+      pin configurations do not inherit this profile."
+    variants:
+      - match: ^(WDC  ?)?WUH72242[24]ALE6L[14]$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.5, IDLE_A: 5.5, ACTIVE: 8.4 }
+  - name_match: ^Western Digital Gold$
+    model_match: WDC WD(261KRYZ|241KRYZ|221KRYZ|1[68]1KRYZ|121KRYZ|102KRYZ|8005FRYZ|[12]005FBYZ)-.+
+    power_mgmt: unknown
+    notes: These exact Gold models have published 7200 RPM and model-specific power figures. Idle watts refer to Idle_A; operating
+      watts are random 50/50 read/write at 8KB QD1 and 40 IOPS. These measurements do not establish APM/EPC support or physical
+      spindle behaviour in advanced power conditions. State mappings remain unverified. Standby and sleep watts are not inferred,
+      and related Ultrastar models do not supply missing capabilities or measurements.
+    variants:
+      - match: ^WDC WD261KRYZ-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.6, IDLE_A: 5.6, ACTIVE: 6.7 }
+      - match: ^WDC WD241KRYZ-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.5, IDLE_A: 5.5, ACTIVE: 6.8 }
+      - match: ^WDC WD221KRYZ-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.7, IDLE_A: 5.7, ACTIVE: 7.1 }
+      - match: ^WDC WD1[68]1KRYZ-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.6, IDLE_A: 5.6, ACTIVE: 6.5 }
+      - match: ^WDC WD121KRYZ-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5, IDLE_A: 5, ACTIVE: 6.9 }
+      - match: ^WDC WD102KRYZ-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 8, IDLE_A: 8, ACTIVE: 9.2 }
+      - match: ^WDC WD8005FRYZ-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 6.7, IDLE_A: 6.7, ACTIVE: 8 }
+      - match: ^WDC WD[12]005FBYZ-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.9, IDLE_A: 5.9, ACTIVE: 8.1 }
   - name_match: ^Western Digital (Red Pro|Gold)$|Ultrastar DC HC
     power_mgmt: unknown
     notes: Advanced power-state support has not been established for this exact model. Family or platform similarity alone does not
@@ -1738,6 +1824,92 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 5.74, ACTIVE: 9.07 }
+  - name_match: ^Seagate Exos X12$
+    model_match: ST12000NM00[01]7-.+
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A:
+        {
+          tier: spinning,
+          note: Full spindle speed with reduced electronics. Transitions to head-unloaded modes contribute to Load_Cycle_Count.
+        }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full speed. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: These exact SATA models support PowerChoice EPC. A/B retain full spindle speed, C reduces speed and Z stops the motor; Y is
+      reserved. Published default timers are A 100 ms, B 2 min, C 4 min and Z 15 min; current enabled settings must be read from
+      the drive. Standby-to-ready is 20 seconds typical, 30 seconds maximum under normal conditions. Idle and Idle_A are separate
+      published measurements. A combined active-workload average and sleep watts are not inferred. Other interfaces, host-managed
+      SMR and unlisted security variants do not inherit these figures.
+    variants:
+      - match: ^ST12000NM00[01]7-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.06, IDLE_A: 4.92, IDLE_B: 3.21, IDLE_C: 2.43, STANDBY: 0.86, STANDBY_Z: 0.86 }
+  - name_match: ^Seagate Exos X14$
+    model_match: ST(14000NM0(01|25)8|12000NM0(00|24)8|10000NM0(47|56)8)-.+
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A:
+        {
+          tier: spinning,
+          note: Full spindle speed with reduced electronics. Transitions to head-unloaded modes contribute to Load_Cycle_Count.
+        }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full speed. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: These exact SATA models support PowerChoice EPC. A/B retain full spindle speed, C reduces speed and Z stops the motor; Y is
+      reserved. Published default timers are A 100 ms, B 2 min, C 4 min and Z 15 min; current enabled settings must be read from
+      the drive. Standby-to-ready is 20 seconds typical, 30 seconds maximum under normal conditions. Idle and Idle_A are separate
+      published measurements. A combined active-workload average and sleep watts are not inferred. Other interfaces, host-managed
+      SMR and unlisted security variants do not inherit these figures.
+    variants:
+      - match: ^ST14000NM0(01|25)8-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5, IDLE_A: 4.99, IDLE_B: 3.27, IDLE_C: 2.54, STANDBY: 1.19, STANDBY_Z: 1.19 }
+      - match: ^ST12000NM0(00|24)8-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.91, IDLE_A: 4.92, IDLE_B: 3.23, IDLE_C: 2.5, STANDBY: 1.11, STANDBY_Z: 1.11 }
+      - match: ^ST10000NM0(47|56)8-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.87, IDLE_A: 4.91, IDLE_B: 3.3, IDLE_C: 2.57, STANDBY: 1.18, STANDBY_Z: 1.18 }
+  - name_match: ^Seagate IronWolf$
+    model_match: ST10000VN000-.+
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A:
+        {
+          tier: spinning,
+          note: Full spindle speed with reduced electronics. Transitions to head-unloaded modes contribute to Load_Cycle_Count.
+        }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full speed. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: This exact five-disk 10TB ordinary IronWolf model supports PowerChoice EPC. A/B retain full RPM, C reduces speed and Z
+      stops the spindle; Y is reserved. Published default timers are A 100 ms, B 2 min, C 4 min and Z 15 min; read the drive logs
+      for current settings. Standby-to-ready is 23 seconds typical, 30 seconds maximum under normal conditions. Operating watts
+      use an IDEMA three-stream workload. Do not borrow the older VN0004/VN0008 helium power blocks or advanced-condition
+      wattages.
+    variants:
+      - match: ^ST10000VN000-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 7.76, ACTIVE: 10.09, STANDBY: 0.96, STANDBY_Z: 0.96, SLEEP: 0.96 }
 generic:
   name: Generic / Unknown Drive
   power_mgmt: unknown

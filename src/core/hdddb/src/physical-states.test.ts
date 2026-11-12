@@ -594,3 +594,113 @@ test('newer 5400 RPM IronWolf models do not inherit 5900/7200 RPM watts or turn 
 	expect(resolveVariant('ST6000VN001-example', matchSpec('ST6000VN001-example'))?.wattage?.IDLE).toBe(3.4);
 	expect(resolveVariant('ST4000VN008-example', matchSpec('ST4000VN008-example'))?.rpm).toBe(5900);
 });
+
+test('Exos X12 and X14 use capacity-specific SATA figures and exclude unlisted security and SMR variants', () => {
+	for (const [model, family, idle, c, z] of [
+		['ST12000NM0007', 'Seagate Exos X12', 5.06, 2.43, 0.86],
+		['ST12000NM0017', 'Seagate Exos X12', 5.06, 2.43, 0.86],
+		['ST14000NM0018', 'Seagate Exos X14', 5, 2.54, 1.19],
+		['ST14000NM0258', 'Seagate Exos X14', 5, 2.54, 1.19],
+		['ST12000NM0248', 'Seagate Exos X14', 4.91, 2.5, 1.11],
+		['ST12000NM0008', 'Seagate Exos X14', 4.91, 2.5, 1.11],
+		['ST10000NM0478', 'Seagate Exos X14', 4.87, 2.57, 1.18],
+		['ST10000NM0568', 'Seagate Exos X14', 4.87, 2.57, 1.18],
+	] as const) {
+		const full = `${model}-example`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(spec.name).toBe(family);
+		expect(spec.power_mgmt).toBe('epc');
+		expect(v?.wattage).toMatchObject({ IDLE: idle, IDLE_C: c, STANDBY: z });
+		expect(v?.wattage?.ACTIVE).toBeUndefined();
+		expect(v?.wattage?.SLEEP).toBeUndefined();
+		expect(resolveTierEntry('IDLE_B', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
+	}
+	for (const model of [
+		'ST14000NM0428-example',
+		'ST12000NM0538-example',
+		'ST12000NM0027-example',
+		'ST12000NM0117',
+		'ST10000NM0008-example',
+	]) {
+		expect(describeDrive(model).researched).toBe(false);
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+	}
+});
+
+test('the five-disk ordinary IronWolf 10TB uses its own published EPC profile', () => {
+	const full = 'ST10000VN000-example',
+		spec = matchSpec(full),
+		v = resolveVariant(full, spec);
+	expect(spec.name).toBe('Seagate IronWolf');
+	expect(spec.power_mgmt).toBe('epc');
+	expect(v?.wattage).toEqual({ IDLE: 7.76, ACTIVE: 10.09, STANDBY: 0.96, STANDBY_Z: 0.96, SLEEP: 0.96 });
+	expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+	expect(resolveVariant('ST10000VN0004-example', matchSpec('ST10000VN0004-example'))?.wattage?.IDLE).toBe(4.83);
+});
+
+test('HC570 and HC580 retain precise reduced-RPM meanings while APM makes coarse idle ambiguous', () => {
+	for (const [model, idle, active] of [
+		['WUH722222ALE6L4', 5.7, 9.3],
+		['WUH722424ALE6L1', 5.5, 8.4],
+		['WUH722424ALE6L4', 5.5, 8.4],
+		['WUH722422ALE6L1', 5.5, 8.4],
+		['WUH722422ALE6L4', 5.5, 8.4],
+	] as const)
+		for (const prefix of ['', 'WDC ', 'WDC  ']) {
+			const full = `${prefix}${model}`,
+				spec = matchSpec(full),
+				v = resolveVariant(full, spec);
+			expect(spec.power_mgmt).toBe('both');
+			expect(v?.rpm).toBe(7200);
+			expect(v?.wattage).toEqual({ IDLE: idle, IDLE_A: idle, ACTIVE: active });
+			expect(resolveTierEntry('IDLE_B', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+			expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+			expect(resolveTierEntry('STANDBY_Y', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+			expect(resolveTierEntry('STANDBY', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+			expect(resolveTierEntry('ACTIVE or IDLE', spec).source).toBe('fallback');
+			expect(spec.notes).toContain('maximum 30 s');
+		}
+	for (const model of ['WUH722222BLE6L4', 'WUH722222ALN6L4', 'WUH722424ALE604', 'WUH722424AL5204']) {
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+		expect(describeDrive(model).researched).toBe(false);
+	}
+	expect(describeDrive('WUH722222ALE6L1').generic).toBe(true);
+});
+
+test('Gold power measurements do not inherit Ultrastar capability or claim confidence for generic state mappings', () => {
+	for (const [model, idle, active] of [
+		['261KRYZ', 5.6, 6.7],
+		['241KRYZ', 5.5, 6.8],
+		['221KRYZ', 5.7, 7.1],
+		['181KRYZ', 5.6, 6.5],
+		['161KRYZ', 5.6, 6.5],
+		['121KRYZ', 5, 6.9],
+		['102KRYZ', 8, 9.2],
+		['8005FRYZ', 6.7, 8],
+		['2005FBYZ', 5.9, 8.1],
+		['1005FBYZ', 5.9, 8.1],
+	] as const) {
+		const full = `WDC WD${model}-example`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(spec.name).toBe('Western Digital Gold');
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(v?.rpm).toBe(7200);
+		expect(v?.wattage).toEqual({ IDLE: idle, IDLE_A: idle, ACTIVE: active });
+		expect(resolveTierEntry('IDLE_A', spec).source).toBe('base');
+		expect(resolveTierEntry('IDLE_C', spec).source).toBe('base');
+	}
+	for (const model of [
+		'WDC WD242KRYZ-example',
+		'WDC WD203KRYZ-example',
+		'WDC WD6004FRYZ-example',
+		'WDC WD4004FRYZ-example',
+	]) {
+		expect(describeDrive(model).generic).toBe(true);
+	}
+	expect(resolveVariant('WDC WD201KRYZ-example', matchSpec('WDC WD201KRYZ-example'))).toBeNull();
+	expect(resolveVariant('WDC WD141KRYZ-example', matchSpec('WDC WD141KRYZ-example'))).toBeNull();
+});
