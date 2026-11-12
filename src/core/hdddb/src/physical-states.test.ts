@@ -850,3 +850,47 @@ test('MG10-D uses separate SATA 512e and 512n power blocks', () => {
 		expect(describeDrive(`TOSHIBA ${model}`).generic).toBe(true);
 	}
 });
+
+test('Exos 7E10 SATA profiles keep capacity and sector-format power blocks separate', () => {
+	for (const [capacity, suffixes, watts] of [
+		['10000', ['002', '006', '017', '019', '021', '023', '025'], [7.82, 7.85, 6.12, 3.68, 0.83]],
+		['8000', ['002', '006', '017', '019', '021', '023', '025'], [6.84, 6.99, 6.12, 3.39, 0.87]],
+		['6000', ['004', '008', '019', '021', '023', '025', '027'], [5.86, 5.94, 4.49, 1.81, 0.8]],
+		['4000', ['004', '010', '022', '024', '026', '028'], [5.07, 5.12, 3.84, 1.74, 0.85]],
+		['2000', ['004', '010', '017', '019'], [5.07, 5.12, 3.84, 1.74, 0.85]],
+		['6000', ['000'], [5.86, 5.94, 4.49, 1.81, 0.8]],
+		['4000', ['000', '006', '012', '018'], [5.89, 6.01, 4.58, 1.89, 0.82]],
+		['2000', ['000', '006'], [4.94, 5.03, 3.82, 1.72, 0.81]],
+	] as const)
+		for (const suffix of suffixes) {
+			const full = `ST${capacity}NM${suffix}B-example`,
+				spec = matchSpec(full),
+				v = resolveVariant(full, spec);
+			const [idle, a, b, c, standby] = watts;
+			expect(spec.name).toBe('Seagate Exos 7E10');
+			expect(spec.power_mgmt).toBe('epc');
+			expect(v?.rpm).toBe(7200);
+			expect(v?.wattage).toEqual({ IDLE: idle, IDLE_A: a, IDLE_B: b, IDLE_C: c, STANDBY: standby, STANDBY_Z: standby });
+			expect(resolveTierEntry('IDLE_B', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+			expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+			expect(resolveTierEntry('STANDBY_Z', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+			expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
+		}
+	for (const model of [
+		'ST10000NM018B-example',
+		'ST8000NM000B-example',
+		'ST6000NM002B-example',
+		'ST2000NM012B-example',
+	]) {
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+		expect(describeDrive(model).researched).toBe(false);
+	}
+	for (const model of [
+		'ST10000NM014B-example',
+		'ST6000NM016B-example',
+		'ST4000NM030B-example',
+		'ST2000MN012B-example',
+	]) {
+		expect(describeDrive(model).generic).toBe(true);
+	}
+});

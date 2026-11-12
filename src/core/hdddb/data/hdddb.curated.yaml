@@ -2103,6 +2103,84 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 2.93, ACTIVE: 6.26 }
+  - name_match: ^Seagate Exos 7E10$
+    model_match: (?:ST10000NM0(02|06|17|19|21|23|25)B-.+)|(?:ST8000NM0(02|06|17|19|21|23|25)B-.+)|(?:ST6000NM0(04|08|19|21|23|25|27)B-.+)|(?:ST4000NM0(04|10|22|24|26|28)B-.+)|(?:ST2000NM0(04|10|17|19)B-.+)
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A:
+        {
+          tier: spinning,
+          note: Full spindle speed with reduced electronics. Transitions to head-unloaded modes contribute to Load_Cycle_Count.
+        }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full speed. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: These exact SATA 512e/4Kn models support PowerChoice EPC. A/B retain full spindle speed, C reduces RPM and Z stops the
+      motor; Y is reserved. Factory timer values are A 100 ms, B 2 min, C 4 min and Z 15 min; read the drive Power Conditions log
+      for current enabled settings. Standby-to-ready is 23 seconds typical and 30 seconds maximum under normal conditions. Idle
+      and Idle_A are separate published measurements at 35 degrees C; background SMART activity can raise idle power. The
+      512-native and 512e/4Kn power blocks differ at 2TB and 4TB. A combined active-workload average and sleep watts are not
+      inferred. Unlisted interfaces and security variants retain unverified defaults.
+    variants:
+      - match: ^ST10000NM0(02|06|17|19|21|23|25)B-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 7.82, IDLE_A: 7.85, IDLE_B: 6.12, IDLE_C: 3.68, STANDBY: 0.83, STANDBY_Z: 0.83 }
+      - match: ^ST8000NM0(02|06|17|19|21|23|25)B-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 6.84, IDLE_A: 6.99, IDLE_B: 6.12, IDLE_C: 3.39, STANDBY: 0.87, STANDBY_Z: 0.87 }
+      - match: ^ST6000NM0(04|08|19|21|23|25|27)B-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.86, IDLE_A: 5.94, IDLE_B: 4.49, IDLE_C: 1.81, STANDBY: 0.8, STANDBY_Z: 0.8 }
+      - match: ^ST4000NM0(04|10|22|24|26|28)B-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.07, IDLE_A: 5.12, IDLE_B: 3.84, IDLE_C: 1.74, STANDBY: 0.85, STANDBY_Z: 0.85 }
+      - match: ^ST2000NM0(04|10|17|19)B-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.07, IDLE_A: 5.12, IDLE_B: 3.84, IDLE_C: 1.74, STANDBY: 0.85, STANDBY_Z: 0.85 }
+  - name_match: ^Seagate Exos 7E10$
+    model_match: (?:ST6000NM000B-.+)|(?:ST4000NM0(00|06|12|18)B-.+)|(?:ST2000NM00[06]B-.+)
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A:
+        {
+          tier: spinning,
+          note: Full spindle speed with reduced electronics. Transitions to head-unloaded modes contribute to Load_Cycle_Count.
+        }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full speed. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: These exact SATA 512-native models support PowerChoice EPC. A/B retain full spindle speed, C reduces RPM and Z stops the
+      motor; Y is reserved. Factory timer values are A 100 ms, B 2 min, C 4 min and Z 15 min; read the drive Power Conditions log
+      for current enabled settings. Standby-to-ready is 23 seconds typical and 30 seconds maximum under normal conditions. Idle
+      and Idle_A are separate published measurements at 35 degrees C; background SMART activity can raise idle power. The
+      512-native and 512e/4Kn power blocks differ at 2TB and 4TB. A combined active-workload average and sleep watts are not
+      inferred. Unlisted interfaces and security variants retain unverified defaults.
+    variants:
+      - match: ^ST6000NM000B-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.86, IDLE_A: 5.94, IDLE_B: 4.49, IDLE_C: 1.81, STANDBY: 0.8, STANDBY_Z: 0.8 }
+      - match: ^ST4000NM0(00|06|12|18)B-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.89, IDLE_A: 6.01, IDLE_B: 4.58, IDLE_C: 1.89, STANDBY: 0.82, STANDBY_Z: 0.82 }
+      - match: ^ST2000NM00[06]B-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.94, IDLE_A: 5.03, IDLE_B: 3.82, IDLE_C: 1.72, STANDBY: 0.81, STANDBY_Z: 0.81 }
 generic:
   name: Generic / Unknown Drive
   power_mgmt: unknown
