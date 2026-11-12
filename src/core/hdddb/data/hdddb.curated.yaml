@@ -2300,6 +2300,89 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { IDLE_A: 5, ACTIVE: 6.8 }
+  - name_match: ^Seagate BarraCuda Pro$
+    model_match: ST(12000DM0007|10000DM0004|8000DM0004)-.+
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A:
+        {
+          tier: spinning,
+          note: Full spindle speed with reduced electronics. Transitions to head-unloaded modes contribute to Load_Cycle_Count.
+        }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full speed. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: These exact helium BarraCuda Pro models support PowerChoice EPC. A/B retain full spindle speed, C reduces RPM and Z stops
+      the motor; Y is reserved. Factory timers are A 100 ms, B 2 min, C 4 min and Z 15 min; current enabled settings must be read
+      from the drive. Normal standby-to-ready is 20 seconds typical and 30 seconds maximum. Idle and Idle_A are separate
+      measurements. No combined active-workload average or sleep watts are inferred. The 8TB DM0004 and DM005 designs do not share
+      a power block; newer DM001 generations are different models.
+    variants:
+      - match: ^ST12000DM0007-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.83, IDLE_A: 4.82, IDLE_B: 3.1, IDLE_C: 2.36, STANDBY: 0.84, STANDBY_Z: 0.84 }
+      - match: ^ST(10000|8000)DM0004-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.42, IDLE_A: 4.36, IDLE_B: 2.98, IDLE_C: 2.34, STANDBY: 0.8, STANDBY_Z: 0.8 }
+  - name_match: ^Seagate BarraCuda Pro$
+    model_match: ST4000DM006-.+
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A:
+        {
+          tier: spinning,
+          note: Full spindle speed with reduced electronics. Transitions to head-unloaded modes contribute to Load_Cycle_Count.
+        }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full speed. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: "This exact v6 4TB BarraCuda Pro model supports PowerChoice EPC: A/B keep full RPM, C reduces speed and Z stops the motor;
+      Y is reserved. Factory A is 100 ms and B 2 min. C and Z are supported but their timers are not enabled by default, so the
+      helium models' 4/15-minute defaults are not substituted. Read the current settings from the drive. Sleep watts and a
+      combined active average are not inferred."
+    variants:
+      - match: ^ST4000DM006-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.45, IDLE_A: 5.7, IDLE_B: 4.63, IDLE_C: 3.13, STANDBY: 0.63, STANDBY_Z: 0.63 }
+  - name_match: ^Seagate BarraCuda Pro$
+    model_match: ST2000DM009-.+
+    power_mgmt: unknown
+    notes: This exact 7200 RPM 2TB model has a published numeric idle-condition table, but the same v6 manual limits its PowerChoice
+      support statement to 4/6/8TB. Numeric Idle_A/B/C rows do not establish EPC command support or advanced-state spindle
+      behaviour. State mappings remain unverified, and sleep watts are not inferred from standby.
+    variants:
+      - match: ^ST2000DM009-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.64, IDLE_A: 4.61, IDLE_B: 3.7, IDLE_C: 2.64, STANDBY: 0.82 }
+  - name_match: ^Seagate BarraCuda Pro$
+    model_match: ST(8000DM005|6000DM004)-.+
+    power_mgmt: unknown
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      STANDBY: { tier: sleep }
+      SLEEP: { tier: sleep }
+    notes: Manufacturer Gen 1 and v6 manuals reuse these exact 7200 RPM model numbers but publish different idle and standby figures.
+      A single power block is therefore not assigned. Basic idle keeps the spindle rotating; standby and sleep stop it. The v6
+      manual establishes PowerChoice for that generation, while the Gen 1 manual documents basic modes. EPC support and precise
+      advanced-state mappings are left unverified until the generation is established. Do not borrow the different helium 8TB
+      DM0004 profile.
+    variants:
+      - match: ^ST(8000DM005|6000DM004)-.+$
+        rpm: 7200
+        source: datasheet
 generic:
   name: Generic / Unknown Drive
   power_mgmt: unknown

@@ -955,3 +955,50 @@ test('helium power reference tables do not leak across capacities or confuse Idl
 		expect(describeDrive(model).researched).toBe(false);
 	}
 });
+
+test('BarraCuda Pro helium and v6 profiles keep distinct power blocks and timer defaults', () => {
+	for (const [model, idle, a, b, c, standby] of [
+		['ST12000DM0007', 4.83, 4.82, 3.1, 2.36, 0.84],
+		['ST10000DM0004', 4.42, 4.36, 2.98, 2.34, 0.8],
+		['ST8000DM0004', 4.42, 4.36, 2.98, 2.34, 0.8],
+		['ST4000DM006', 5.45, 5.7, 4.63, 3.13, 0.63],
+	] as const) {
+		const full = `${model}-example`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(spec.name).toBe('Seagate BarraCuda Pro');
+		expect(spec.power_mgmt).toBe('epc');
+		expect(v?.rpm).toBe(7200);
+		expect(v?.wattage).toEqual({ IDLE: idle, IDLE_A: a, IDLE_B: b, IDLE_C: c, STANDBY: standby, STANDBY_Z: standby });
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
+	}
+	expect(matchSpec('ST4000DM006-example').notes).toContain('not enabled by default');
+	expect(matchSpec('ST12000DM0007-example').notes).toContain('C 4 min and Z 15 min');
+});
+
+test('BarraCuda Pro numeric rows and reused generation names do not establish undocumented EPC support', () => {
+	const two = 'ST2000DM009-example',
+		twoSpec = matchSpec(two);
+	expect(twoSpec.power_mgmt).toBe('unknown');
+	expect(resolveVariant(two, twoSpec)?.wattage).toEqual({
+		IDLE: 4.64,
+		IDLE_A: 4.61,
+		IDLE_B: 3.7,
+		IDLE_C: 2.64,
+		STANDBY: 0.82,
+	});
+	expect(resolveTierEntry('IDLE_C', twoSpec).source).toBe('base');
+	for (const model of ['ST8000DM005-example', 'ST6000DM004-example']) {
+		const spec = matchSpec(model),
+			v = resolveVariant(model, spec);
+		expect(v?.rpm).toBe(7200);
+		expect(v?.wattage).toBeUndefined();
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+		expect(resolveTierEntry('STANDBY', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+	}
+	for (const model of ['ST8000DM008-example', 'ST6000DM006-example', 'ST4000DM008-example', 'ST2000DM012-example']) {
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+	}
+});
