@@ -52,7 +52,7 @@ describe('api keys — query layer', () => {
 		expect(key.last_used_at).toBeNull();
 
 		expect(listApiKeys(db)).toHaveLength(1);
-		expect(verifyApiKey(db, token)).toBe('key:ci');
+		expect(verifyApiKey(db, token)).toEqual({ principal: 'key:ci', access: 'read' });
 		expect(verifyApiKey(db, 'sw_bogus')).toBeNull();
 		expect(verifyApiKey(db, 'not-even-a-token')).toBeNull();
 
@@ -91,6 +91,54 @@ describe('api keys — auth', () => {
 		deleteApiKey(db, key.id);
 		const res = await app.fetch(req('/api/config', { headers: { authorization: `Bearer ${token}` } }));
 		expect(res.status).toBe(401);
+	});
+});
+
+describe('api keys — access (#496)', () => {
+	test('a key is read-only unless minted with write access, and the listing says which', async () => {
+		const { app } = await makeApp();
+		const cookie = await sessionCookie(app);
+		const mint = async (body: unknown) =>
+			(await (
+				await app.fetch(
+					req('/api/keys', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json', cookie },
+						body: JSON.stringify(body),
+					}),
+				)
+			).json()) as { token: string; access: string };
+		const reader = await mint({ name: 'dash' });
+		const writer = await mint({ name: 'ops', access: 'write' });
+		expect(reader.access).toBe('read');
+		expect(writer.access).toBe('write');
+
+		const patch = (token: string) =>
+			app.fetch(
+				req('/api/config', {
+					method: 'PATCH',
+					headers: { authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+					body: JSON.stringify({ poll_interval_seconds: '60' }),
+				}),
+			);
+		expect((await patch(reader.token)).status).toBe(403);
+		expect((await patch(writer.token)).status).toBe(200);
+
+		const list = (await (await app.fetch(req('/api/keys', { headers: { cookie } }))).json()) as { access: string }[];
+		expect(list.map(k => k.access).sort()).toEqual(['read', 'write']);
+	});
+
+	test('an unknown access is refused', async () => {
+		const { app } = await makeApp();
+		const cookie = await sessionCookie(app);
+		const res = await app.fetch(
+			req('/api/keys', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json', cookie },
+				body: JSON.stringify({ name: 'x', access: 'admin' }),
+			}),
+		);
+		expect(res.status).toBe(400);
 	});
 });
 

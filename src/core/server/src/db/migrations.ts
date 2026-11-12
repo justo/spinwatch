@@ -383,6 +383,18 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		// Existing keys become read-only, by decision on #496.
+		id: 20,
+		name: 'api key access',
+		up(db) {
+			const columns = (db.query('PRAGMA table_info(api_keys)').all() as { name: string }[]).map(c => c.name);
+			if (columns.includes('access')) return;
+			db.exec(
+				"ALTER TABLE api_keys ADD COLUMN access TEXT NOT NULL DEFAULT 'read' CHECK (access IN ('read', 'write'))",
+			);
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,
