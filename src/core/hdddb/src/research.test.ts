@@ -13,17 +13,22 @@ describe('researched model boundaries', () => {
 		['ST16000NM001G-example', 'Seagate Exos X16'],
 		['ST18000NM000J-example', 'Seagate Exos X18'],
 		['ST20000NM007D-example', 'Seagate Exos X20/X22'],
+		['ST22000NM001E-example', 'Seagate Exos X20/X22'],
+		['ST10000VE0008-example', 'Seagate SkyHawk AI'],
 		['WDC  WUS721010ALE6L4', 'Western Digital Ultrastar DC HC330'],
 		['WDC WUH721414ALE6L4', 'Western Digital Ultrastar DC HC530'],
 		['ST8000NM000A-example', 'Seagate Exos 7E8'],
 		['ST18000NT001-example', 'Seagate IronWolf Pro'],
 		['ST20000NE000-example', 'Seagate IronWolf Pro'],
+		['ST8000NE001-example', 'Seagate IronWolf Pro'],
 		['ST4000VN008-example', 'Seagate IronWolf'],
+		['ST8000VN004-example', 'Seagate IronWolf'],
 		['ST2000VX015-example', 'Seagate SkyHawk'],
 		['ST1000DM010-example', 'Seagate BarraCuda 3.5 (CMR)'],
 		['ST8000DM004-example', 'Seagate BarraCuda 3.5 (SMR)'],
 		['TOSHIBA HDWG51J', 'Toshiba N300/MN NAS HDD'],
 		['TOSHIBA HDWG51JUZSVA', 'Toshiba N300/MN NAS HDD'],
+		['TOSHIBA MN08ACA16T', 'Toshiba N300/MN NAS HDD'],
 		['TOSHIBA HDWR51JUZSVA', 'Toshiba X300'],
 		['TOSHIBA MG09ACA18TEY', 'Toshiba MG09ACA... Enterprise Capacity HDD'],
 		['MG09ACA12TA', 'Toshiba MG09ACA... Enterprise Capacity HDD'],
@@ -38,14 +43,15 @@ describe('researched model boundaries', () => {
 	test.each([
 		['WDC WD80EMAZ-example', 'Western Digital Ultrastar (He10/12)'],
 		['WDC WD120EMFZ-example', 'Western Digital Red (CMR)'],
-		['ST8000VN004-example', 'Seagate IronWolf'],
+		['ST8000VN002-example', 'Seagate IronWolf'],
 		['ST3000VN008-example', 'Seagate IronWolf'],
 		['ST4000VN007-example', 'Seagate IronWolf'],
-		['ST8000NE001-example', 'Seagate IronWolf Pro'],
+		['ST8000NE0008-example', 'Seagate IronWolf Pro'],
 		['ST8000NM001A-example', 'Seagate Exos 7E8'],
 		['ST8000AS0003-example', 'Seagate Exos 5E8'],
-		['ST22000NM001E-example', 'Seagate Exos X20/X22'],
-		['TOSHIBA MN08ACA16T', 'Toshiba N300/MN NAS HDD'],
+		['ST22000NM000E-example', 'Seagate Exos X20/X22'],
+		['ST8000VE001-example', 'Seagate SkyHawk AI'],
+		['TOSHIBA MN10ADA600S', 'Toshiba N300/MN NAS HDD'],
 		['HGST HUS728T8TALE6L4', 'HGST Ultrastar HC310/320'],
 	])('%s keeps its family without borrowing neighbouring specifications', (model, name) => {
 		expect(matchSpec(model).name).toBe(name);
@@ -70,11 +76,8 @@ test('CMR and SMR Red models use their own tables; legacy and modern overlays bo
 	expect(variant('WDC WD40EFAX-example')?.rpm).toBeUndefined();
 });
 
-test('Toshiba capacity groups retain SATA values and omit unpublished standby power', () => {
+test('MG11 capacity groups retain SATA values and omit unpublished standby power', () => {
 	for (const [model, watts] of [
-		['MG09ACA18TE', 4.16],
-		['MG09ACA14TE', 3.77],
-		['MG09ACA12TE', 3.3],
 		['MG11ACA24TE', 4.35],
 		['MG11ACA18TE', 4.16],
 		['MG11ACA16TE', 3.66],

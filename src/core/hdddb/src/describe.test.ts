@@ -37,7 +37,8 @@ describe('describeDrive', () => {
 	test('a matching variant is attached', () => {
 		const v = describeDrive('HGST HDN726060ALE614').variant;
 		expect(v?.rpm).toBe(7200);
-		expect(v?.wattage?.STANDBY).toBe(0.8);
+		expect(v?.wattage?.IDLE).toBe(7.3);
+		expect(v?.wattage?.STANDBY).toBeUndefined();
 	});
 
 	test('the states the probe reports about itself are listed with their tiers', () => {

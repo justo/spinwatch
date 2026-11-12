@@ -1,0 +1,409 @@
+import { expect, test } from 'bun:test';
+import { describeDrive, matchSpec, resolveTierEntry, resolveVariant } from './index';
+
+test('IDLE_C means different physical spindle behaviour on documented generations', () => {
+	for (const model of [
+		'Hitachi HUA723030ALA640',
+		'HUA723020ALA641',
+		'Hitachi HDS723030ALA640',
+		'HGST HUS724040ALE640',
+		'HUS724020ALE641',
+	]) {
+		const spec = matchSpec(model);
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+		expect(resolveTierEntry('STANDBY_Y', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		expect(resolveTierEntry('STANDBY_Z', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+		expect(resolveTierEntry('IDLE_A', spec).source).toBe('fallback');
+	}
+	for (const model of ['ST16000NM001G-example', 'HGST HUS726T6TALE6L4', 'WDC WUH721818ALE6L4']) {
+		expect(resolveTierEntry('IDLE_C', matchSpec(model))).toMatchObject({ tier: 'low_power', source: 'researched' });
+	}
+});
+
+test('coarse readings do not inherit confidence from precise Ultrastar power-condition mappings', () => {
+	for (const model of ['HGST HUS724040ALE640', 'HGST HUS726T6TALE6L4', 'WDC WUH721818ALE6L4']) {
+		const spec = matchSpec(model);
+		for (const state of ['ACTIVE', 'ACTIVE or IDLE', 'IDLE']) {
+			expect(resolveTierEntry(state, spec)).toMatchObject({ tier: 'spinning', source: 'fallback' });
+		}
+		expect(resolveTierEntry('IDLE_C', spec).source).toBe('researched');
+	}
+	for (const model of ['HUA723030ALA640', 'HGST HUS724040ALE640']) {
+		expect(resolveTierEntry('STANDBY', matchSpec(model)).source).toBe('fallback');
+		expect(resolveTierEntry('STANDBY_Z', matchSpec(model)).source).toBe('researched');
+	}
+	for (const model of ['HGST HUS724040ALA640', 'HGST HUS724045ALE640']) {
+		expect(describeDrive(model).researched).toBe(false);
+	}
+});
+
+test('a shared legacy manual does not spread mappings to unlisted Deskstar models', () => {
+	for (const model of ['Hitachi HDS723020BLA642', 'Hitachi HDS723015BLA642', 'Hitachi HDS723030BLE640']) {
+		expect(matchSpec(model).name).toBe('Hitachi Deskstar 7K3000');
+		expect(describeDrive(model).researched).toBe(false);
+	}
+});
+
+test('MG09 published idle wattage does not claim an undocumented spindle speed or sleep wattage', () => {
+	for (const [model, a, b, c, z] of [
+		['MG09ACA18TE', 4.16, 3.01, 2.54, 0.43],
+		['MG09ACA14TE', 3.77, 2.81, 2.39, 0.41],
+		['MG09ACA12TE', 3.3, 2.6, 2.23, 0.41],
+	] as const) {
+		const full = `TOSHIBA ${model}`;
+		const spec = matchSpec(full);
+		const variant = resolveVariant(full, spec);
+		expect(variant?.wattage).toMatchObject({ IDLE_A: a, IDLE_B: b, IDLE_C: c, STANDBY: z });
+		expect(variant?.wattage?.SLEEP).toBeUndefined();
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+		expect(resolveTierEntry('STANDBY', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+	}
+});
+
+test('MG08 uses the SATA idle row and does not inherit unestablished mode capabilities', () => {
+	const model = 'TOSHIBA MG08ACA16TEY';
+	const spec = matchSpec(model);
+	expect(resolveVariant(model, spec)?.wattage).toEqual({ IDLE: 4, IDLE_A: 4 });
+	expect(spec.power_mgmt).toBe('unknown');
+	expect(resolveTierEntry('IDLE_A', spec).source).toBe('fallback');
+	expect(resolveVariant('TOSHIBA MG08SCA16TE', matchSpec('TOSHIBA MG08SCA16TE'))).toBeNull();
+});
+
+test('Deskstar generations use exact model suffixes and their own idle values', () => {
+	for (const [model, watts] of [
+		['HDN724040ALE640', 6.9],
+		['HDN726040ALE614', 7.3],
+		['HDN726060ALE614', 7.3],
+		['HDN728080ALE604', 5.1],
+	] as const) {
+		const full = `HGST ${model}`;
+		const v = resolveVariant(full, matchSpec(full));
+		expect(v?.wattage?.IDLE).toBe(watts);
+		expect(v?.wattage?.ACTIVE).toBeUndefined();
+		expect(v?.wattage?.STANDBY).toBeUndefined();
+	}
+	expect(resolveVariant('HGST HDN724040ALE614', matchSpec('HGST HDN724040ALE614'))).toBeNull();
+	expect(describeDrive('HGST HDN726040ALE614').power_mgmt).toBe('unknown');
+});
+
+test('ordinary IronWolf EPC support is scoped to the documented model', () => {
+	const spec = matchSpec('ST8000VN004-example');
+	expect(spec.power_mgmt).toBe('epc');
+	expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+	expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
+	expect(resolveVariant('ST8000VN004-example', spec)?.wattage).toMatchObject({ IDLE: 7.16, IDLE_A: 7.2, IDLE_B: 6.02 });
+	expect(matchSpec('ST8000VN0022-example').power_mgmt).toBe('unknown');
+	expect(describeDrive('ST6000VN001-example').power_mgmt).toBe('unknown');
+});
+
+test('per-model IronWolf figures do not leak through shared capacity tables', () => {
+	for (const [model, rpm, idle] of [
+		['ST3000VN007', 5900, 4.8],
+		['ST4000VN008', 5900, 3.95],
+		['ST6000VN0033', 7200, 7.2],
+		['ST8000VN0022', 7200, 7.6],
+	] as const) {
+		const full = `${model}-example`;
+		const variant = resolveVariant(full, matchSpec(full));
+		expect(variant?.rpm).toBe(rpm);
+		expect(variant?.wattage?.IDLE).toBe(idle);
+	}
+	const catalogOnly = describeDrive('ST6000VN001-example');
+	expect(catalogOnly.variant?.rpm).toBe(5400);
+	expect(catalogOnly.variant?.wattage?.IDLE).toBeUndefined();
+	expect(catalogOnly.variant?.wattage?.STANDBY).toBe(0.25);
+	expect(catalogOnly.states.find(s => s.state === 'IDLE_C')?.source).toBe('fallback');
+});
+
+test('regular IronWolf EPC generations keep their own power tables', () => {
+	for (const [model, idle, b, z] of [
+		['ST16000VN001', 5.24, 3.46, 1.28],
+		['ST14000VN0008', 5.07, 3.24, 1.17],
+		['ST12000VN0008', 5.07, 3.24, 1.17],
+		['ST10000VN0008', 5.07, 3.24, 1.17],
+		['ST12000VN0007', 4.83, 3.1, 0.84],
+		['ST10000VN0004', 4.83, 3.1, 0.84],
+	] as const) {
+		const full = `${model}-example`;
+		const spec = matchSpec(full);
+		expect(spec.power_mgmt).toBe('epc');
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		expect(resolveVariant(full, spec)?.wattage).toMatchObject({ IDLE: idle, IDLE_B: b, STANDBY: z });
+		expect(resolveVariant(full, spec)?.wattage?.SLEEP).toBeUndefined();
+	}
+});
+
+test('X22 SATA and documented SkyHawk AI models do not lend power data to their neighbours', () => {
+	for (const [model, idle, c, z] of [
+		['ST22000NM001E', 5.74, 2.83, 0.93],
+		['ST20000NM004E', 5.74, 2.83, 0.93],
+		['ST14000VE0008', 5.07, 2.52, 1.17],
+	] as const) {
+		const full = `${model}-example`;
+		const spec = matchSpec(full);
+		expect(spec.power_mgmt).toBe('epc');
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
+		expect(resolveVariant(full, spec)?.wattage).toMatchObject({ IDLE: idle, IDLE_C: c, STANDBY: z });
+		expect(resolveVariant(full, spec)?.wattage?.SLEEP).toBeUndefined();
+	}
+	for (const model of [
+		'ST22000NM000E',
+		'ST22000NM004E',
+		'ST20000NM001E',
+		'ST16000NM001E',
+		'ST8000VE001',
+		'ST10000VE0004',
+	]) {
+		expect(describeDrive(`${model}-example`).researched).toBe(false);
+		expect(resolveVariant(`${model}-example`, matchSpec(`${model}-example`))).toBeNull();
+	}
+});
+
+test('SkyHawk AI keeps contradictory standby estimates absent and explicit sleep watts model-specific', () => {
+	for (const model of ['ST10000VE0008-example', 'ST12000VE0008-example']) {
+		const spec = matchSpec(model);
+		expect(spec.power_mgmt).toBe('epc');
+		expect(resolveTierEntry('STANDBY_Z', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+		expect(resolveVariant(model, spec)?.wattage).toEqual({ IDLE: 5.07, IDLE_A: 4.88, IDLE_B: 3.24, IDLE_C: 2.52 });
+	}
+	const model = 'ST16000VE000-example';
+	const spec = matchSpec(model);
+	expect(spec.power_mgmt).toBe('epc');
+	expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+	expect(resolveVariant(model, spec)?.wattage).toEqual({
+		IDLE: 5.07,
+		ACTIVE: 6.71,
+		STANDBY: 1.05,
+		STANDBY_Z: 1.05,
+		SLEEP: 1.05,
+	});
+});
+
+test('X24 capacity tables retain safe values without copying inconsistent totals or expanding upstream scope', () => {
+	for (const [model, idle, c] of [
+		['ST24000NM001H', 6.22, 2.91],
+		['ST20000NM002H', 6.22, 2.91],
+		['ST16000NM001H', 5.57, 2.82],
+		['ST12000NM002H', 5.4, 2.88],
+	] as const) {
+		const full = `${model}-example`,
+			spec = matchSpec(full);
+		expect(spec.power_mgmt).toBe('epc');
+		expect(resolveVariant(full, spec)?.wattage).toMatchObject({ IDLE: idle, IDLE_C: c });
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
+	}
+	const watts = (model: string) => resolveVariant(model, matchSpec(model))?.wattage;
+	expect(watts('ST12000NM001H-example')?.IDLE_A).toBeUndefined();
+	expect(watts('ST12000NM001H-example')?.STANDBY).toBe(1.18);
+	expect(watts('ST16000NM001H-example')?.STANDBY).toBeUndefined();
+	expect(watts('ST24000NM001H-example')?.STANDBY).toBe(1.09);
+	expect(describeDrive('ST10000NM021H-example').generic).toBe(true);
+});
+
+test('pre-IronWolf NAS HDD profiles preserve shared model-number power ambiguities', () => {
+	for (const model of ['ST2000VN000', 'ST3000VN000', 'ST4000VN000', 'ST4000VN003', 'ST6000VN0021', 'ST8000VN0002']) {
+		const full = `${model}-example`,
+			spec = matchSpec(full);
+		expect(spec.name).toBe('Seagate NAS HDD');
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveTierEntry('IDLE', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+		expect(resolveTierEntry('STANDBY', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+	}
+	const watts = (model: string) => resolveVariant(model, matchSpec(model))?.wattage;
+	for (const model of ['ST3000VN000', 'ST4000VN000']) {
+		expect(watts(`${model}-example`)).toBeUndefined();
+	}
+	expect(watts('ST2000VN000-example')).toEqual({ IDLE: 3.56, STANDBY: 0.5, SLEEP: 0.5 });
+	expect(watts('ST4000VN003-example')).toEqual({ IDLE: 3.2, STANDBY: 0.25, SLEEP: 0.25 });
+	expect(watts('ST8000VN0002-example')).toEqual({ STANDBY: 0.6, SLEEP: 0.6 });
+	expect(describeDrive('ST4000VN0002-example').researched).toBe(false);
+	expect(describeDrive('ST8000VN0012-example').researched).toBe(false);
+});
+
+test('small IronWolf Pro capacities use their documented EPC power blocks', () => {
+	for (const [model, idle, c, z] of [
+		['ST8000NE001', 7.06, 3.53, 0.86],
+		['ST6000NE000', 7.06, 3.53, 0.86],
+		['ST4000NE001', 5.43, 1.89, 0.98],
+		['ST2000NE001', 4.48, 1.76, 1.01],
+	] as const) {
+		const full = `${model}-example`,
+			spec = matchSpec(full);
+		expect(spec.power_mgmt).toBe('epc');
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
+		expect(resolveVariant(full, spec)?.wattage).toMatchObject({ IDLE: idle, IDLE_C: c, STANDBY: z });
+		expect(resolveVariant(full, spec)?.wattage?.SLEEP).toBeUndefined();
+	}
+});
+
+test('MN NAS models get exact numeric data without inheriting enterprise EPC claims', () => {
+	for (const [model, idle] of [
+		['MN04ACA400', 5.2],
+		['MN06ACA600', 5.59],
+		['MN06ACA800', 6.33],
+		['MN06ACA10T', 7.15],
+		['MN07ACA12T', 4.28],
+		['MN07ACA14T', 4.54],
+		['MN08ACA14T', 4.03],
+		['MN08ACA16T', 4.03],
+	] as const) {
+		const full = `TOSHIBA ${model}`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(v?.rpm).toBe(7200);
+		expect(v?.wattage?.IDLE).toBe(idle);
+		expect(v?.wattage?.STANDBY).toBeUndefined();
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveTierEntry('IDLE', spec).source).toBe('researched');
+		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+	}
+	expect(describeDrive('TOSHIBA MN08ACA16Textra').researched).toBe(false);
+	expect(describeDrive('TOSHIBA MN08ADA800').researched).toBe(false);
+	expect(describeDrive('TOSHIBA MG07ACA14TE').researched).toBe(false);
+});
+
+test('Enterprise NAS branding does not erase model-generation differences', () => {
+	const epc = matchSpec('ST8000NE0001-example');
+	expect(epc.name).toBe('Seagate Enterprise NAS HDD');
+	expect(epc.power_mgmt).toBe('epc');
+	expect(epc.notes).toContain('C 10 min');
+	expect(resolveTierEntry('IDLE_C', epc)).toMatchObject({ tier: 'low_power', source: 'researched' });
+	expect(resolveVariant('ST8000NE0001-example', epc)?.wattage).toMatchObject({
+		IDLE: 8.63,
+		IDLE_C: 4.08,
+		STANDBY: 0.71,
+	});
+	for (const [model, idle] of [
+		['ST5000VN0001', 7.2],
+		['ST6000VN0011', 7.2],
+		['ST4000VN0011', 5.9],
+		['ST3000VN0001', 5.9],
+		['ST2000VN0011', 3.7],
+	] as const) {
+		const full = `${model}-example`,
+			spec = matchSpec(full);
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveVariant(full, spec)?.wattage?.IDLE).toBe(idle);
+		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+	}
+	const ambiguous = describeDrive('ST6000VN0001-example');
+	expect(ambiguous.power_mgmt).toBe('unknown');
+	expect(ambiguous.variant?.wattage).toBeUndefined();
+	expect(ambiguous.variant?.rpm).toBe(7200);
+	expect(describeDrive('ST8000NE0011-example').researched).toBe(false);
+});
+
+test('v6 IronWolf Pro does not infer feature support from the 2TB numeric idle table', () => {
+	for (const [model, idle, c, z] of [
+		['ST8000NE0021', 8.63, 4.08, 0.71],
+		['ST4000NE0025', 5.45, 3.13, 0.63],
+	] as const) {
+		const full = `${model}-example`,
+			spec = matchSpec(full);
+		expect(spec.power_mgmt).toBe('epc');
+		expect(spec.notes).toContain('not enabled by default');
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		expect(resolveVariant(full, spec)?.wattage).toMatchObject({ IDLE: idle, IDLE_C: c, STANDBY: z });
+	}
+	const model = 'ST2000NE0025-example',
+		spec = matchSpec(model);
+	expect(spec.power_mgmt).toBe('unknown');
+	expect(resolveVariant(model, spec)?.wattage?.IDLE_C).toBe(2.64);
+	expect(resolveTierEntry('IDLE_C', spec).source).toBe('base');
+	expect(describeDrive('ST6000NE0021-example').generic).toBe(true);
+	expect(describeDrive('ST2000NE0035-example').generic).toBe(true);
+});
+
+test('helium IronWolf Pro suffixes keep their own power blocks', () => {
+	for (const [model, idle, b, c, z] of [
+		['ST10000NE0004', 4.42, 2.98, 2.34, 0.8],
+		['ST8000NE0004', 4.42, 2.98, 2.34, 0.8],
+		['ST18000NE000', 5.24, 3.46, 2.7, 1.28],
+		['ST16000NE000', 5.07, 3.25, 2.35, 1.05],
+		['ST14000NE0008', 5.07, 3.25, 2.35, 1.05],
+		['ST12000NE0008', 5.07, 3.25, 2.35, 1.05],
+		['ST10000NE0008', 5.07, 3.24, 2.52, 1.17],
+	] as const) {
+		const full = `${model}-example`,
+			spec = matchSpec(full);
+		expect(spec.power_mgmt).toBe('epc');
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		expect(resolveVariant(full, spec)?.wattage).toMatchObject({ IDLE: idle, IDLE_B: b, IDLE_C: c, STANDBY: z });
+		expect(resolveVariant(full, spec)?.wattage?.SLEEP).toBeUndefined();
+	}
+	expect(describeDrive('ST8000NE0008-example').researched).toBe(false);
+});
+
+test('current NT models use the corrected manual timer scope without borrowing a 24TB suffix', () => {
+	for (const model of ['ST24000NT002', 'ST20000NT001', 'ST16000NT001', 'ST12000NT001']) {
+		const full = `${model}-example`,
+			spec = matchSpec(full);
+		expect(spec.power_mgmt).toBe('epc');
+		expect(spec.notes).toContain('C 10 min');
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+	}
+	const full = 'ST24000NT002-example',
+		spec = matchSpec(full);
+	expect(resolveVariant(full, spec)?.wattage).toMatchObject({ IDLE: 6.19, IDLE_B: 4.03, IDLE_C: 3, STANDBY: 1.16 });
+	expect(describeDrive('ST24000NT001-example').researched).toBe(false);
+});
+
+test('Synology Plus NAS drives do not inherit IronWolf EPC or replacement-model data', () => {
+	for (const [model, rpm, idle] of [
+		['HAT3300-2T', 5400, 2.8],
+		['HAT3300-4T', 5400, 3.96],
+		['HAT3300-6T', 5400, 3.4],
+		['HAT3300-12T', 7200, 5.07],
+	] as const) {
+		const full = `Synology ${model}`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(spec.name).toBe('Seagate IronWolf');
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(v?.rpm).toBe(rpm);
+		expect(v?.wattage?.IDLE).toBe(idle);
+		expect(v?.wattage?.STANDBY).toBeUndefined();
+		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+	}
+	for (const model of ['Synology HAT3300-8T', 'Synology HAT3310-12T', 'Synology HAT3320-8T']) {
+		expect(describeDrive(model).researched).toBe(false);
+	}
+});
+
+test('recent HAMR profiles retain the strict upstream suffix and their longer wake note', () => {
+	for (const model of ['ST32000NT000', 'ST30000NT011', 'ST28000NT000', 'ST24000NT031']) {
+		const full = `${model}-XXX103`,
+			spec = matchSpec(full);
+		expect(spec.name).toBe('Seagate IronWolf Pro (HAMR)');
+		expect(spec.power_mgmt).toBe('epc');
+		expect(spec.notes).toContain('60 seconds maximum');
+		expect(spec.notes).toContain('C 10 min');
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		expect(resolveVariant(full, spec)?.wattage).toMatchObject({ IDLE: 6.64, IDLE_B: 4.08, IDLE_C: 3.1, STANDBY: 1.2 });
+	}
+	expect(describeDrive('ST32000NT000-XXX104').researched).toBe(false);
+	expect(describeDrive('ST24000NT031-example').researched).toBe(false);
+});
+
+test('20/22TB NT values stay capacity-specific without borrowing the shared 24TB measurement block', () => {
+	for (const [model, idle, active] of [
+		['ST20000NT001', 5.7, 7.7],
+		['ST22000NT001', 6, 7.9],
+	] as const) {
+		const full = `${model}-example`,
+			spec = matchSpec(full);
+		expect(resolveVariant(full, spec)?.wattage).toEqual({
+			IDLE: idle,
+			ACTIVE: active,
+			STANDBY: 1.2,
+			STANDBY_Z: 1.2,
+			SLEEP: 1.2,
+		});
+		expect(spec.notes).toContain(model === 'ST20000NT001' ? 'C 10 min' : 'C: 4 min');
+	}
+});

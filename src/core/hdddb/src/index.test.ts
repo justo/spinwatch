@@ -19,7 +19,7 @@ describe('matchSpec', () => {
 
 	test('matches HGST Deskstar NAS by model string', () => {
 		expect(matchSpec('HGST HDN726060ALE614').name).toBe('HGST Deskstar NAS');
-		expect(matchSpec('HGST HDN724040ALE614').name).toBe('HGST Deskstar NAS');
+		expect(matchSpec('HGST HDN724040ALE640').name).toBe('HGST Deskstar NAS');
 	});
 
 	test('matches WD Red Pro by model string', () => {
@@ -85,7 +85,7 @@ describe('resolveTier — HGST Deskstar NAS (APM)', () => {
 		expect(resolveTier('ACTIVE or IDLE', spec)).toBe('spinning');
 	});
 
-	test('IDLE → spinning (APM drives have no low_power tier)', () => {
+	test('plain IDLE → spinning; APM capability alone does not prove a deeper state', () => {
 		expect(resolveTier('IDLE', spec)).toBe('spinning');
 	});
 
@@ -152,7 +152,7 @@ describe('generic catch-all is a stateless stub that inherits base', () => {
 describe('a bare upstream stub (no matching overlay) resolves like generic', () => {
 	test('an un-overlaid HDD family still resolves ACTIVE → spinning', () => {
 		// This older Toshiba enterprise generation has no curated overlay.
-		const spec = matchSpec('TOSHIBA MG08ACA16TE');
+		const spec = matchSpec('TOSHIBA MG06ACA10TE');
 		expect(spec.states).toBeUndefined();
 		expect(resolveTier('ACTIVE', spec)).toBe('spinning');
 		expect(resolveTier('STANDBY', spec)).toBe('sleep');
@@ -161,32 +161,32 @@ describe('a bare upstream stub (no matching overlay) resolves like generic', () 
 
 describe('resolveVariant', () => {
 	test('returns null for a spec with no variants', () => {
-		const spec = matchSpec('TOSHIBA MG08ACA16TE');
-		expect(resolveVariant('TOSHIBA MG08ACA16TE', spec)).toBeNull();
+		const spec = matchSpec('TOSHIBA MG06ACA10TE');
+		expect(resolveVariant('TOSHIBA MG06ACA10TE', spec)).toBeNull();
 	});
 
 	test('returns null for null or undefined model', () => {
-		const spec = matchSpec('HGST HDN724040ALE614');
+		const spec = matchSpec('HGST HDN724040ALE640');
 		expect(resolveVariant(null, spec)).toBeNull();
 		expect(resolveVariant(undefined, spec)).toBeNull();
 	});
 
-	test('returns matching variant for HGST HDN724040ALE614', () => {
-		const spec = matchSpec('HGST HDN724040ALE614');
-		const variant = resolveVariant('HGST HDN724040ALE614', spec);
+	test('returns matching variant for HGST HDN724040ALE640', () => {
+		const spec = matchSpec('HGST HDN724040ALE640');
+		const variant = resolveVariant('HGST HDN724040ALE640', spec);
 		expect(variant).not.toBeNull();
 		expect(variant?.rpm).toBe(7200);
 		expect(variant?.source).toBe('datasheet');
-		expect(variant?.wattage?.['ACTIVE']).toBe(5.4);
-		expect(variant?.wattage?.['IDLE']).toBe(4.1);
-		expect(variant?.wattage?.['STANDBY']).toBe(0.7);
+		expect(variant?.wattage?.['ACTIVE']).toBeUndefined();
+		expect(variant?.wattage?.['IDLE']).toBe(6.9);
+		expect(variant?.wattage?.['STANDBY']).toBeUndefined();
 	});
 
 	test('returns different variant for HGST HDN726060ALE614', () => {
 		const spec = matchSpec('HGST HDN726060ALE614');
 		const variant = resolveVariant('HGST HDN726060ALE614', spec);
 		expect(variant).not.toBeNull();
-		expect(variant?.wattage?.['ACTIVE']).toBe(6.2);
+		expect(variant?.wattage?.['IDLE']).toBe(7.3);
 	});
 });
 
