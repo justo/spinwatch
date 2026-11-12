@@ -767,3 +767,86 @@ test('older 6TB IronWolf keeps agreed stopped power while conflicting workload e
 	expect(resolveVariant('ST6000VN0033-example', matchSpec('ST6000VN0033-example'))?.wattage?.IDLE).toBe(7.2);
 	expect(describeDrive('ST7000VN0002-example').generic).toBe(true);
 });
+
+test('MG04 low-power idle and MG05 maximum read power do not become typical operating estimates', () => {
+	for (const capacity of ['200', '300', '400', '500', '600'])
+		for (const ending of ['A', 'E']) {
+			const full = `TOSHIBA MG04ACA${capacity}${ending}`,
+				spec = matchSpec(full),
+				v = resolveVariant(full, spec);
+			expect(v?.rpm).toBe(7200);
+			expect(v?.wattage).toBeUndefined();
+			expect(spec.notes).toContain('6.0 W');
+			expect(resolveTierEntry('IDLE', spec).source).toBe('base');
+		}
+	for (const capacity of ['100', '200', '400']) {
+		const full = `TOSHIBA MG04ACA${capacity}N`,
+			spec = matchSpec(full);
+		expect(resolveVariant(full, spec)?.wattage).toEqual({ IDLE: 7.5, ACTIVE: 11.3 });
+		expect(spec.power_mgmt).toBe('unknown');
+	}
+	for (const ending of ['A', 'E']) {
+		const full = `TOSHIBA MG05ACA800${ending}`,
+			spec = matchSpec(full);
+		expect(resolveVariant(full, spec)?.wattage).toEqual({ IDLE: 6.2, IDLE_A: 6.2 });
+		expect(spec.notes).toContain('maximum');
+		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+	}
+	for (const model of ['MG04ACA100A', 'MG04ACA100E', 'MG04ACA600N', 'MG04ACA400NY']) {
+		const full = `TOSHIBA ${model}`;
+		expect(resolveVariant(full, matchSpec(full))).toBeNull();
+	}
+});
+
+test('MG06 standard and EY models retain capacity-specific power without extending to AY variants', () => {
+	for (const [stem, idle, active] of [
+		['10T', 7.3, 10],
+		['800', 6.4, 9.1],
+		['600', 5.6, 8.3],
+	] as const) {
+		for (const ending of ['A', 'E', 'EY']) {
+			const full = `TOSHIBA MG06ACA${stem}${ending}`,
+				spec = matchSpec(full);
+			expect(resolveVariant(full, spec)?.wattage).toEqual({ IDLE: idle, IDLE_A: idle, ACTIVE: active });
+			expect(spec.power_mgmt).toBe('unknown');
+			expect(resolveTierEntry('IDLE', spec).source).toBe('researched');
+			expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+		}
+		const full = `TOSHIBA MG06ACA${stem}AY`;
+		expect(resolveVariant(full, matchSpec(full))).toBeNull();
+	}
+});
+
+test('MG10-D uses separate SATA 512e and 512n power blocks', () => {
+	for (const [suffix, idle, active] of [
+		['10TE', 5.74, 9.63],
+		['800E', 4.92, 8.74],
+		['600E', 4.14, 7.97],
+		['400E', 3.49, 7.29],
+		['200E', 2.88, 6.57],
+		['400N', 4.21, 7.96],
+		['200N', 3.47, 7.17],
+		['100N', 2.93, 6.26],
+	] as const) {
+		const full = `TOSHIBA MG10ADA${suffix}`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(v?.rpm).toBe(7200);
+		expect(v?.wattage).toEqual({ IDLE: idle, ACTIVE: active });
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveTierEntry('IDLE', spec).source).toBe('researched');
+		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+	}
+	for (const suffix of ['100E', '800N', '600N', '10TN']) {
+		const full = `TOSHIBA MG10ADA${suffix}`;
+		expect(resolveVariant(full, matchSpec(full))).toBeNull();
+	}
+	for (const model of ['MG10ADA10TEY', 'MG10ADA400NY']) {
+		const full = `TOSHIBA ${model}`;
+		expect(resolveVariant(full, matchSpec(full))).toBeNull();
+		expect(describeDrive(full).researched).toBe(false);
+	}
+	for (const model of ['MG10ADP800E', 'MG10SDA800E']) {
+		expect(describeDrive(`TOSHIBA ${model}`).generic).toBe(true);
+	}
+});

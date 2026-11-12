@@ -150,9 +150,8 @@ describe('generic catch-all is a stateless stub that inherits base', () => {
 });
 
 describe('a bare upstream stub (no matching overlay) resolves like generic', () => {
-	test('an un-overlaid HDD family still resolves ACTIVE → spinning', () => {
-		// This older Toshiba enterprise generation has no curated overlay.
-		const spec = matchSpec('TOSHIBA MG06ACA10TE');
+	test('an undocumented model still resolves ACTIVE → spinning', () => {
+		const spec = matchSpec('TOSHIBA MG06ACA10TAY');
 		expect(spec.states).toBeUndefined();
 		expect(resolveTier('ACTIVE', spec)).toBe('spinning');
 		expect(resolveTier('STANDBY', spec)).toBe('sleep');
@@ -161,8 +160,8 @@ describe('a bare upstream stub (no matching overlay) resolves like generic', () 
 
 describe('resolveVariant', () => {
 	test('returns null for a spec with no variants', () => {
-		const spec = matchSpec('TOSHIBA MG06ACA10TE');
-		expect(resolveVariant('TOSHIBA MG06ACA10TE', spec)).toBeNull();
+		const spec = matchSpec('TOSHIBA MG06ACA10TAY');
+		expect(resolveVariant('TOSHIBA MG06ACA10TAY', spec)).toBeNull();
 	});
 
 	test('returns null for null or undefined model', () => {

@@ -2001,6 +2001,108 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { STANDBY: 0.6, SLEEP: 0.6 }
+  - name_match: ^Toshiba MG04ACA
+    model_match: TOSHIBA MG04ACA[2-6]00[AE]
+    power_mgmt: unknown
+    notes: These exact SATA 512e/4Kn models run at 7200 RPM. Their published 6.0 W figure is low-power idle, not a normal active-idle
+      estimate. Its physical spindle behaviour and corresponding EPC condition ID are not established, so it is not assigned to a
+      generic or advanced idle state. The 11.3 W read/write figure is not established as a typical workload average. APM/EPC
+      capability and state mappings remain unverified; no stopped-spindle watts are inferred. The 512-native N models have a
+      separate active-idle power block.
+    variants:
+      - match: ^TOSHIBA MG04ACA[2-6]00[AE]$
+        rpm: 7200
+        source: datasheet
+  - name_match: ^Toshiba MG04ACA
+    model_match: TOSHIBA MG04ACA[124]00N
+    power_mgmt: unknown
+    states:
+      IDLE: { tier: spinning }
+    notes: These exact SATA 512-native models run at 7200 RPM. Active idle is 7.5 W and typical read/write power is 11.3 W. The
+      different 6.0 W low-power-idle value of 512e/4Kn MG04 models is not substituted for active idle here. APM/EPC support,
+      deeper idle behaviour and standby/sleep watts are not established. Unlisted capacities and security variants retain
+      unverified defaults.
+    variants:
+      - match: ^TOSHIBA MG04ACA[124]00N$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 7.5, ACTIVE: 11.3 }
+  - name_match: ^Toshiba MG05ACA
+    model_match: TOSHIBA MG05ACA800[AE]
+    power_mgmt: unknown
+    states:
+      IDLE: { tier: spinning }
+    notes: These exact SATA 8TB 512e/4Kn models run at 7200 RPM and publish 6.20 W typical active idle, labelled Idle-A. The 11.4 W
+      random-read figure at 4KB QD16 is a maximum, so it is not used as a typical ACTIVE estimate. APM/EPC support, deeper idle
+      spindle behaviour and standby/sleep watts are not established. Do not inherit another MG generation's power or capabilities.
+    variants:
+      - match: ^TOSHIBA MG05ACA800[AE]$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 6.2, IDLE_A: 6.2 }
+  - name_match: ^Toshiba MG06ACA
+    model_match: TOSHIBA MG06ACA(10T|[68]00)([AE]|EY)
+    power_mgmt: unknown
+    states:
+      IDLE: { tier: spinning }
+    notes: These exact SATA models run at 7200 RPM. Idle watts refer to active Idle-A; operating watts are typical random read/write
+      at 4KB Q1, with separate values for 6/8/10TB. APM/EPC capability, deeper idle spindle behaviour and standby/sleep watts
+      remain unestablished. Standard A/E and SIE EY models are documented; unlisted AY variants do not inherit these data.
+    variants:
+      - match: ^TOSHIBA MG06ACA10T([AE]|EY)$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 7.3, IDLE_A: 7.3, ACTIVE: 10 }
+      - match: ^TOSHIBA MG06ACA800([AE]|EY)$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 6.4, IDLE_A: 6.4, ACTIVE: 9.1 }
+      - match: ^TOSHIBA MG06ACA600([AE]|EY)$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.6, IDLE_A: 5.6, ACTIVE: 8.3 }
+  - name_match: ^Toshiba MG10ADA
+    model_match: TOSHIBA MG10ADA((10T|[2468]00)E|[124]00N)
+    power_mgmt: unknown
+    states:
+      IDLE: { tier: spinning }
+    notes: "These exact SATA models run at 7200 RPM. Active-idle and typical 4KB Q1 read/write power differ by capacity and sector
+      format: 512-native N models use a different power block from convertible 512e/4Kn E models. APM/EPC support,
+      advanced-condition spindle behaviour and standby/sleep watts are not established. Do not transfer values from SAS models,
+      another MG generation or unlisted capacity/format combinations."
+    variants:
+      - match: ^TOSHIBA MG10ADA10TE$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.74, ACTIVE: 9.63 }
+      - match: ^TOSHIBA MG10ADA800E$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.92, ACTIVE: 8.74 }
+      - match: ^TOSHIBA MG10ADA600E$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.14, ACTIVE: 7.97 }
+      - match: ^TOSHIBA MG10ADA400E$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 3.49, ACTIVE: 7.29 }
+      - match: ^TOSHIBA MG10ADA200E$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 2.88, ACTIVE: 6.57 }
+      - match: ^TOSHIBA MG10ADA400N$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.21, ACTIVE: 7.96 }
+      - match: ^TOSHIBA MG10ADA200N$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 3.47, ACTIVE: 7.17 }
+      - match: ^TOSHIBA MG10ADA100N$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 2.93, ACTIVE: 6.26 }
 generic:
   name: Generic / Unknown Drive
   power_mgmt: unknown
