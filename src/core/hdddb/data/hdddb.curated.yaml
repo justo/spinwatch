@@ -1503,6 +1503,48 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 5.2, IDLE_A: 5, IDLE_B: 3.3, IDLE_C: 2.8, STANDBY_Y: 2.8, STANDBY_Z: 0.7, STANDBY: 0.7, SLEEP: 0.7, ACTIVE: 6.9 }
+  - name_match: ^Western Digital Red Pro$
+    model_match: (?:WDC WD[56]001FFWX-.+)|(?:WDC WD[34]001FFSX-.+)|(?:WDC WD2001FFSX-.+)|(?:WDC WD6002FFWX-.+)|(?:WDC
+      WD4002FFWX-.+)|(?:WDC WD101KFBX-.+)
+    power_mgmt: unknown
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      STANDBY: { tier: sleep }
+      SLEEP: { tier: sleep }
+    notes: Older Red Pro model numbers use separate read/write, idle, standby and sleep power columns. Physical 7200 RPM is documented
+      for the original 2/3/4TB FFSX and 5/6TB FFWX models. The later WD6002FFWX, WD4002FFWX and WD101KFBX sources specify only a
+      performance class, so their exact RPM is left unknown. WD101KFBX is distinct from WD102KFBX; FFWX models do not borrow newer
+      FFBX power figures. The Power Management heading does not establish APM/EPC capability or advanced-state meanings.
+    variants:
+      - match: ^WDC WD[56]001FFWX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 10.6, IDLE: 7.4, STANDBY: 1.6, SLEEP: 1.6 }
+      - match: ^WDC WD[34]001FFSX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.6, IDLE: 6.5, STANDBY: 0.6, SLEEP: 0.6 }
+      - match: ^WDC WD2001FFSX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.5, IDLE: 4.9, STANDBY: 0.4, SLEEP: 0.4 }
+      - match: ^WDC WD6002FFWX-.+$
+        source: datasheet
+        wattage: { ACTIVE: 9.1, IDLE: 7.1, STANDBY: 1, SLEEP: 1 }
+      - match: ^WDC WD4002FFWX-.+$
+        source: datasheet
+        wattage: { ACTIVE: 9.1, IDLE: 5.8, STANDBY: 1, SLEEP: 1 }
+      - match: ^WDC WD101KFBX-.+$
+        source: datasheet
+        wattage: { ACTIVE: 5.7, IDLE: 2.8, STANDBY: 0.5, SLEEP: 0.5 }
+  - name_match: ^Western Digital Red Pro$
+    model_match: WDC WD8001FFWX-.+
+    power_mgmt: unknown
+    notes: "Manufacturer revisions publish conflicting power blocks for this exact model: read/write, idle and standby/sleep are
+      7.2/5.1/1.0 W in the older sheet and 8.3/5.2/0.7 W in the later sheet. Performance-class labels also differ. A single power
+      or physical RPM estimate is therefore not assigned; neither the newer WD8003FFBX nor nearby Red models establish this
+      drive's data. APM/EPC capability and state mappings remain unverified."
   - name_match: ^Western Digital (Red Pro|Gold)$|Ultrastar DC HC
     power_mgmt: unknown
     notes: Advanced power-state support has not been established for this exact model. Family or platform similarity alone does not

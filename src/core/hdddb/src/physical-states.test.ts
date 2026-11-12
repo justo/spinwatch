@@ -1040,3 +1040,39 @@ test('older Red Plus models use their own columns and the documented physical RP
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 	}
 });
+
+test('older Red Pro revisions keep original power columns and distinguish physical RPM from class', () => {
+	for (const [model, rpm, active, idle, stopped] of [
+		['WD6001FFWX', 7200, 10.6, 7.4, 1.6],
+		['WD5001FFWX', 7200, 10.6, 7.4, 1.6],
+		['WD4001FFSX', 7200, 8.6, 6.5, 0.6],
+		['WD3001FFSX', 7200, 8.6, 6.5, 0.6],
+		['WD2001FFSX', 7200, 6.5, 4.9, 0.4],
+		['WD6002FFWX', undefined, 9.1, 7.1, 1],
+		['WD4002FFWX', undefined, 9.1, 5.8, 1],
+		['WD101KFBX', undefined, 5.7, 2.8, 0.5],
+	] as const) {
+		const full = `WDC ${model}-example`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(spec.name).toBe('Western Digital Red Pro');
+		expect(v?.rpm).toBe(rpm);
+		expect(v?.wattage).toEqual({ ACTIVE: active, IDLE: idle, STANDBY: stopped, SLEEP: stopped });
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveTierEntry('IDLE_B', spec).source).toBe('fallback');
+	}
+	const ambiguous = 'WDC WD8001FFWX-example',
+		spec = matchSpec(ambiguous);
+	expect(resolveVariant(ambiguous, spec)).toBeNull();
+	expect(describeDrive(ambiguous).researched).toBe(false);
+	expect(spec.notes).toContain('conflicting power blocks');
+	expect(resolveTierEntry('IDLE', spec).source).toBe('base');
+	for (const [model, idle] of [
+		['WD8003FFBX', 4.6],
+		['WD102KFBX', 4.6],
+		['WD6003FFBX', 3.7],
+	] as const) {
+		const full = `WDC ${model}-example`;
+		expect(resolveVariant(full, matchSpec(full))?.wattage?.IDLE).toBe(idle);
+	}
+});
