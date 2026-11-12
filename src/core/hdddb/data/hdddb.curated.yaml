@@ -1476,6 +1476,43 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 5.9, IDLE_A: 5.9, ACTIVE: 8.1 }
+  - name_match: ^HGST Ultrastar DC HC520 [(]He12[)]$
+    model_match: HGST HUH721212AL[EN]60[04]
+    power_mgmt: both
+    states:
+      IDLE_A:
+        {
+          tier: spinning,
+          note: Full spindle speed with reduced electronics. Transitions to head-unloaded modes contribute to Load_Cycle_Count.
+        }
+      IDLE_B:
+        {
+          tier: spinning,
+          note: Heads unloaded; spindle remains at full speed. The manual calls this low-power idle; the name does not mean reduced RPM.
+        }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at 6300 RPM. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP:
+        {
+          tier: sleep,
+          note: Spindle stopped. Leaving sleep requires a reset; stopped-spindle standby can resume on a media-access command.
+        }
+      STANDBY_Y: { tier: low_power, note: Heads unloaded; spindle still rotates at 6300 RPM. This is not stopped-spindle standby. }
+    notes: APM and EPC are mutually exclusive. APM levels 1-63 allow reduced-RPM idle after 10 min; 64-127 allow it after 10-73 min.
+      Levels 128-191 allow head unloading at full RPM; 192-254 restrict deeper idle. These APM delays are not EPC factory timers.
+      A coarse active/idle report with EPC disabled can hide reduced-RPM idle, so full-speed mappings remain unverified. Precise
+      Idle_B retains 7200 RPM; Idle_C and Standby_Y use the same reduced-RPM mode, typically 6300 RPM. Standby_Z and sleep stop
+      the spindle; sleep exit requires a reset. Typical recovery is B 1 s, C/Y 4 s and Z 15 s, maximum 30 s. Current settings must
+      be read from the drive. CHECK POWER MODE leaves EPC timers running; media-access commands stop them, and background activity
+      can pause them. Reference watts distinguish normal Idle_0 from Idle_A. Operating watts are random 8KB QD1 at 40 IOPS, with
+      write cache disabled and a 40-degree-C drive enclosure. The 12TB table is not substituted for He10/He8, SAS or white-label
+      models. Unlisted security suffixes do not inherit these figures.
+    variants:
+      - match: ^HGST HUH721212AL[EN]60[04]$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.2, IDLE_A: 5, IDLE_B: 3.3, IDLE_C: 2.8, STANDBY_Y: 2.8, STANDBY_Z: 0.7, STANDBY: 0.7, SLEEP: 0.7, ACTIVE: 6.9 }
   - name_match: ^Western Digital (Red Pro|Gold)$|Ultrastar DC HC
     power_mgmt: unknown
     notes: Advanced power-state support has not been established for this exact model. Family or platform similarity alone does not
@@ -2181,6 +2218,88 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 4.94, IDLE_A: 5.03, IDLE_B: 3.82, IDLE_C: 1.72, STANDBY: 0.81, STANDBY_Z: 0.81 }
+  - name_match: ^HGST Ultrastar He8$
+    model_match: HGST HUH7280(60|80)AL[EN]60[014]
+    power_mgmt: both
+    states:
+      IDLE_A:
+        {
+          tier: spinning,
+          note: Full spindle speed with reduced electronics. Transitions to head-unloaded modes contribute to Load_Cycle_Count.
+        }
+      IDLE_B:
+        {
+          tier: spinning,
+          note: Heads unloaded; spindle remains at full speed. The manual calls this low-power idle; the name does not mean reduced RPM.
+        }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at 6300 RPM. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP:
+        {
+          tier: sleep,
+          note: Spindle stopped. Leaving sleep requires a reset; stopped-spindle standby can resume on a media-access command.
+        }
+      STANDBY_Y: { tier: low_power, note: Heads unloaded; spindle still rotates at 6300 RPM. This is not stopped-spindle standby. }
+    notes: APM and EPC are mutually exclusive. APM levels 1-63 allow reduced-RPM idle after 10 min; 64-127 allow it after 10-73 min.
+      Levels 128-191 allow head unloading at full RPM; 192-254 restrict deeper idle. These APM delays are not EPC factory timers.
+      A coarse active/idle report with EPC disabled can hide reduced-RPM idle, so full-speed mappings remain unverified. Precise
+      Idle_B retains 7200 RPM; Idle_C and Standby_Y use the same reduced-RPM mode, typically 6300 RPM. Standby_Z and sleep stop
+      the spindle; sleep exit requires a reset. Typical recovery is B 1 s, C/Y 4 s and Z 12-15 s, maximum 30 s. Current settings
+      must be read from the drive. CHECK POWER MODE leaves EPC timers running; media-access commands stop them, and background
+      activity can pause them. The 8TB reference watts distinguish normal Idle_0 from Idle_A; operating watts use random
+      read/write at 8KB QD1 and 40 IOPS, with write cache disabled and a 40-degree-C drive enclosure. The 8TB power table is not
+      assigned to 6TB models. Pin and security suffixes outside this profile do not inherit its data.
+    variants:
+      - match: ^HGST HUH728080AL[EN]60[014]$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.3, IDLE_A: 5.1, IDLE_B: 3.7, IDLE_C: 3.1, STANDBY_Y: 3.1, STANDBY_Z: 1, STANDBY: 1, SLEEP: 1, ACTIVE: 7.4 }
+      - match: ^HGST HUH728060AL[EN]60[014]$
+        rpm: 7200
+        source: datasheet
+  - name_match: ^HGST Ultrastar He10$
+    model_match: HGST HUH7210(08|10)AL[EN]60[014]
+    power_mgmt: both
+    states:
+      IDLE_A:
+        {
+          tier: spinning,
+          note: Full spindle speed with reduced electronics. Transitions to head-unloaded modes contribute to Load_Cycle_Count.
+        }
+      IDLE_B:
+        {
+          tier: spinning,
+          note: Heads unloaded; spindle remains at full speed. The manual calls this low-power idle; the name does not mean reduced RPM.
+        }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at 6300 RPM. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP:
+        {
+          tier: sleep,
+          note: Spindle stopped. Leaving sleep requires a reset; stopped-spindle standby can resume on a media-access command.
+        }
+      STANDBY_Y: { tier: low_power, note: Heads unloaded; spindle still rotates at 6300 RPM. This is not stopped-spindle standby. }
+    notes: APM and EPC are mutually exclusive. APM levels 1-63 allow reduced-RPM idle after 10 min; 64-127 allow it after 10-73 min.
+      Levels 128-191 allow head unloading at full RPM; 192-254 restrict deeper idle. These APM delays are not EPC factory timers.
+      A coarse active/idle report with EPC disabled can hide reduced-RPM idle, so full-speed mappings remain unverified. Precise
+      Idle_B retains 7200 RPM; Idle_C and Standby_Y use the same reduced-RPM mode, typically 6300 RPM. Standby_Z and sleep stop
+      the spindle; sleep exit requires a reset. Typical recovery is B 1 s, C/Y 4 s and Z 15 s, maximum 30 s. Current settings must
+      be read from the drive. CHECK POWER MODE leaves EPC timers running; media-access commands stop them, and background activity
+      can pause them. The 10TB reference watts distinguish normal Idle_0 from Idle_A and use a 40-degree-C drive enclosure with
+      write cache disabled; its operating average is random 8KB QD1 at 40 IOPS. The 8TB catalog supplies Idle_A and 8KB QD1
+      operating watts only; normal Idle_0, deeper-condition and stopped-spindle watts are not borrowed from 10TB. White-label
+      models do not inherit this profile.
+    variants:
+      - match: ^HGST HUH721010AL[EN]60[014]$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.2, IDLE_A: 5, IDLE_B: 3.5, IDLE_C: 2.9, STANDBY_Y: 2.9, STANDBY_Z: 0.8, STANDBY: 0.8, SLEEP: 0.8, ACTIVE: 6.8 }
+      - match: ^HGST HUH721008AL[EN]60[014]$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE_A: 5, ACTIVE: 6.8 }
 generic:
   name: Generic / Unknown Drive
   power_mgmt: unknown

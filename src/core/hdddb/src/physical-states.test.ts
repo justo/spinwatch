@@ -894,3 +894,64 @@ test('Exos 7E10 SATA profiles keep capacity and sector-format power blocks separ
 		expect(describeDrive(model).generic).toBe(true);
 	}
 });
+
+test('He8, He10 and He12 distinguish parked full-RPM heads from reduced-RPM idle', () => {
+	for (const [stem, endings] of [
+		['HUH728080', ['0', '1', '4']],
+		['HUH728060', ['0', '1', '4']],
+		['HUH721010', ['0', '1', '4']],
+		['HUH721008', ['0', '1', '4']],
+		['HUH721212', ['0', '4']],
+	] as const)
+		for (const format of ['E', 'N'])
+			for (const ending of endings) {
+				const full = `HGST ${stem}AL${format}60${ending}`,
+					spec = matchSpec(full);
+				expect(spec.power_mgmt).toBe('both');
+				expect(resolveVariant(full, spec)?.rpm).toBe(7200);
+				expect(resolveTierEntry('IDLE_B', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+				expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+				expect(resolveTierEntry('STANDBY_Y', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+				expect(resolveTierEntry('STANDBY_Z', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+				expect(resolveTierEntry('SLEEP', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+				expect(resolveTierEntry('STANDBY', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+				expect(resolveTierEntry('ACTIVE or IDLE', spec).source).toBe('fallback');
+				expect(resolveTierEntry('IDLE', spec).source).toBe('fallback');
+				expect(spec.notes).toContain('64-127 allow it after 10-73 min');
+			}
+});
+
+test('helium power reference tables do not leak across capacities or confuse Idle_0 and Idle_A', () => {
+	for (const [model, idle, a, b, c, stopped, active] of [
+		['HGST HUH728080ALE604', 5.3, 5.1, 3.7, 3.1, 1, 7.4],
+		['HGST HUH721010ALE604', 5.2, 5, 3.5, 2.9, 0.8, 6.8],
+		['HGST HUH721212ALN604', 5.2, 5, 3.3, 2.8, 0.7, 6.9],
+	] as const) {
+		const v = resolveVariant(model, matchSpec(model));
+		expect(v?.wattage).toEqual({
+			IDLE: idle,
+			IDLE_A: a,
+			IDLE_B: b,
+			IDLE_C: c,
+			STANDBY_Y: c,
+			STANDBY_Z: stopped,
+			STANDBY: stopped,
+			SLEEP: stopped,
+			ACTIVE: active,
+		});
+	}
+	expect(resolveVariant('HGST HUH728060ALE604', matchSpec('HGST HUH728060ALE604'))?.wattage).toBeUndefined();
+	expect(resolveVariant('HGST HUH721008ALE604', matchSpec('HGST HUH721008ALE604'))?.wattage).toEqual({
+		IDLE_A: 5,
+		ACTIVE: 6.8,
+	});
+	for (const model of [
+		'HGST HUH721212ALE601',
+		'HGST HUH728080ALE606',
+		'HGST HUH721010AL5204',
+		'WDC WD100EMAZ-example',
+	]) {
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+		expect(describeDrive(model).researched).toBe(false);
+	}
+});
