@@ -11,6 +11,7 @@ import {
 	setupRequired,
 } from '../auth';
 import { log } from '../log';
+import { MAX_PASSWORD_LENGTH } from '../db/queries/adminAccount';
 
 // Rate-limit key: the client's socket address. The web port is exposed
 // directly (no trusted reverse proxy), so we don't honour spoofable
@@ -57,6 +58,8 @@ export function authRoutes(cfg: AuthConfig) {
 			const username = (body.username ?? '').trim();
 			const password = body.password ?? '';
 			if (!username || !password) return c.json({ error: 'username and password required' }, 400);
+			// Setup refuses longer, so it cannot match, and argon2 on it is wasted work.
+			if (password.length > MAX_PASSWORD_LENGTH) return c.json({ error: 'invalid credentials' }, 401);
 			authenticated = await verifyCredentials(cfg, username, password);
 			if (!authenticated) {
 				log.info('login failed', { client: key });

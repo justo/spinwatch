@@ -165,6 +165,36 @@ Changing `AUTH_SECRET`, wiping the database, changing the username, or running a
 the way to kick a session out early, since there is no server-side session store
 to revoke.
 
+## Browser protections
+
+Applied to every request by `src/routes/middleware/hardening.ts` (#491).
+
+- **Writes from another origin are refused (403).** The session cookie is
+  `SameSite=Lax`, which stops a cross-*site* page but not another app on the same
+  NAS: a different port on the same host is the same site, and its pages could
+  otherwise send writes that carry the cookie. A `POST`, `PUT`, `PATCH` or
+  `DELETE` under `/api` is refused when the browser's `Sec-Fetch-Site` is anything
+  but `same-origin`, or, without that header, when `Origin` names a host other
+  than the one requested (or `X-Forwarded-Host`). A client that sends no `Origin`
+  at all — `curl`, a script with a token — is not affected.
+- **A request body must be JSON (415 otherwise),** so no write can ride a
+  request a browser sends without a CORS preflight. Bodiless writes need no
+  `Content-Type`. The database import is the exception: it is multipart.
+- **Bodies are capped at 64 KB (413),** except the import, which keeps its own
+  256 MB cap. Login refuses a password longer than setup accepts before hashing it.
+- **Response headers.** A `Content-Security-Policy` allowing scripts from the app
+  only (inline styles are allowed because the tooltip library injects its
+  stylesheet; fonts come from Google Fonts), `frame-ancestors 'none'` and
+  `X-Frame-Options: DENY` against clickjacking, `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on `/api`.
+- **Errors say nothing about their cause.** An unexpected 500 answers
+  `internal error` and logs the detail; the server never serves Bun's development
+  error page.
+
+**Not done:** the `Host` header is not validated, so a DNS-rebinding page could
+reach the unauthenticated endpoints (login, and setup on an unclaimed instance)
+through a visitor's browser. Undecided; tracked on #504.
+
 ## Database maintenance (export / import / reset)
 
 **Settings → Database** exposes three whole-database operations, backed by
