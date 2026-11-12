@@ -336,7 +336,7 @@ test('helium IronWolf Pro suffixes keep their own power blocks', () => {
 		expect(resolveVariant(full, spec)?.wattage).toMatchObject({ IDLE: idle, IDLE_B: b, IDLE_C: c, STANDBY: z });
 		expect(resolveVariant(full, spec)?.wattage?.SLEEP).toBeUndefined();
 	}
-	expect(describeDrive('ST8000NE0008-example').researched).toBe(false);
+	expect(describeDrive('ST10000NE000-example').researched).toBe(false);
 });
 
 test('current NT models use the corrected manual timer scope without borrowing a 24TB suffix', () => {
@@ -405,5 +405,89 @@ test('20/22TB NT values stay capacity-specific without borrowing the shared 24TB
 			SLEEP: 1.2,
 		});
 		expect(spec.notes).toContain(model === 'ST20000NT001' ? 'C 10 min' : 'C: 4 min');
+	}
+});
+
+test('the later 6TB Pro suffix has its own EPC block while the catalog-only 8TB keeps default confidence', () => {
+	const six = 'ST6000NE0023-example',
+		spec = matchSpec(six);
+	expect(spec.power_mgmt).toBe('epc');
+	expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+	expect(resolveVariant(six, spec)?.wattage).toMatchObject({ IDLE: 7.52, IDLE_C: 4.49 });
+	expect(resolveVariant(six, spec)?.wattage?.STANDBY).toBeUndefined();
+	expect(describeDrive('ST6000NE0021-example').generic).toBe(true);
+	const eight = 'ST8000NE0008-example',
+		eightSpec = matchSpec(eight);
+	expect(eightSpec.power_mgmt).toBe('unknown');
+	expect(resolveVariant(eight, eightSpec)?.wattage).toEqual({ IDLE: 4.4, ACTIVE: 7.4, STANDBY: 0.8, SLEEP: 0.8 });
+	expect(resolveTierEntry('IDLE_C', eightSpec).source).toBe('base');
+});
+
+test('N300 detailed standby rows stay separate from sleep, OEM aliases and neighbouring generations', () => {
+	for (const [model, idle, standby] of [
+		['HDWG62C', 4.35, 0.61],
+		['HDWG62A', 4.41, 0.66],
+		['HDWG71A', 5.74, 0.58],
+		['HDWG780', 5.74, 0.58],
+		['HDWG480', 5.61, 0.41],
+		['HDWN180', 6.2, 1],
+		['HDWG760', 4.92, 0.57],
+		['HDWN160', 6.7, 1],
+		['HDWG740', 4.14, 0.57],
+		['HDWG440', 4.04, 0.46],
+	] as const) {
+		const full = `TOSHIBA ${model}`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(v?.wattage).toMatchObject({ IDLE: idle, IDLE_A: idle, STANDBY: standby });
+		expect(v?.wattage?.SLEEP).toBeUndefined();
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveTierEntry('IDLE_A', spec).source).toBe('fallback');
+	}
+	expect(resolveVariant('TOSHIBA HDWG740UZSVC', matchSpec('TOSHIBA HDWG740UZSVC'))?.wattage?.STANDBY).toBe(0.57);
+	expect(resolveVariant('TOSHIBA HDWG740UZSVA', matchSpec('TOSHIBA HDWG740UZSVA'))).toBeNull();
+	expect(describeDrive('TOSHIBA HDWG51A').generic).toBe(true);
+	expect(resolveVariant('TOSHIBA MN08ACA16T', matchSpec('TOSHIBA MN08ACA16T'))?.wattage?.STANDBY).toBeUndefined();
+});
+
+test('HC560 generation B distinguishes full and reduced RPM without trusting coarse idle reports', () => {
+	for (const model of ['WUH722020BLE6L1', 'WDC WUH722020BLE6L4', 'WDC  WUH722020BLE6L4']) {
+		const spec = matchSpec(model);
+		expect(spec.name).toBe('Western Digital Ultrastar DC HC560');
+		expect(spec.power_mgmt).toBe('both');
+		expect(resolveVariant(model, spec)?.wattage).toEqual({ IDLE: 5.8, IDLE_A: 5.8, ACTIVE: 6.9 });
+		for (const state of ['IDLE_A', 'IDLE_B']) {
+			expect(resolveTierEntry(state, spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+		}
+		for (const state of ['IDLE_C', 'STANDBY_Y']) {
+			expect(resolveTierEntry(state, spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		}
+		for (const state of ['STANDBY', 'STANDBY_Z', 'SLEEP']) {
+			expect(resolveTierEntry(state, spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+		}
+		for (const state of ['ACTIVE', 'IDLE', 'ACTIVE or IDLE']) {
+			expect(resolveTierEntry(state, spec).source).toBe('fallback');
+		}
+		expect(spec.notes).toContain('maximum 30 s');
+	}
+});
+
+test('HC560 research does not cross generations, interfaces, pin configurations or white-label models', () => {
+	const earlier = 'WDC WUH722020ALE6L4',
+		spec = matchSpec(earlier);
+	expect(resolveVariant(earlier, spec)?.wattage).toEqual({ IDLE: 6.1, IDLE_A: 6.1, ACTIVE: 7 });
+	expect(spec.power_mgmt).toBe('unknown');
+	expect(resolveTierEntry('IDLE_C', spec).source).toBe('base');
+	for (const model of [
+		'WDC WD200EDGZ-example',
+		'WUH722020BLE604',
+		'WUH722020BLE6L0',
+		'WUH722020BLN6L4',
+		'WUH722020BL5204',
+	]) {
+		const unscoped = matchSpec(model);
+		expect(unscoped.power_mgmt).toBe('unknown');
+		expect(resolveVariant(model, unscoped)).toBeNull();
+		expect(describeDrive(model).researched).toBe(false);
 	}
 });

@@ -417,6 +417,43 @@ overlays:
         source: datasheet
         wattage: { IDLE: 5.45, IDLE_A: 5.7, IDLE_B: 4.63, IDLE_C: 3.13, STANDBY: 0.63, STANDBY_Z: 0.63 }
   - name_match: ^Seagate IronWolf Pro$
+    model_match: ST6000NE0023-.+
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A:
+        {
+          tier: spinning,
+          note: Full spindle speed with reduced electronics. Transitions to head-unloaded modes contribute to Load_Cycle_Count.
+        }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full speed. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: This exact 6TB v6 model supports PowerChoice EPC. A/B retain full spindle speed, C reduces speed and Z stops the motor; Y
+      is reserved. Published default timers are A 100 ms and B 2 min; C/Z are supported but not enabled by default. Read the drive
+      logs for current settings. Published standby figures disagree (1.66 W in the manual versus 0.6 W in the model catalog), so
+      no single standby estimate is assigned. Do not borrow the older NE0021 model's data just because capacity matches. Sleep and
+      active-workload watts are not inferred.
+    variants:
+      - match: ^ST6000NE0023-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 7.52, IDLE_A: 7.8, IDLE_B: 6.33, IDLE_C: 4.49 }
+  - name_match: ^Seagate IronWolf Pro$
+    model_match: ST8000NE0008-.+
+    power_mgmt: unknown
+    notes: This exact 8TB NE0008 model has published 7200 RPM and model-specific operating, idle, standby and sleep figures. APM/EPC
+      support and advanced-state spindle behaviour are not established by this catalog; Pro branding and neighbouring NE models do
+      not establish those capabilities. State mappings remain unverified until supported by a matching manual or observation.
+    variants:
+      - match: ^ST8000NE0008-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.4, ACTIVE: 7.4, STANDBY: 0.8, SLEEP: 0.8 }
+  - name_match: ^Seagate IronWolf Pro$
     model_match: ST2000NE0025-.+
     power_mgmt: unknown
     notes: The ST2000NE0025 power table publishes idle-condition wattages, but the same manual limits its PowerChoice support
@@ -1000,6 +1037,38 @@ overlays:
       - match: ^(WDC  ?)?WUH72181[68]ALE6[0L][14]$
         rpm: 7200
         source: datasheet
+  - name_match: ^Western Digital Ultrastar DC HC560$
+    model_match: (?:(WDC  ?)?WUH722020BLE6L[14])
+    power_mgmt: both
+    states:
+      IDLE_A: { tier: spinning, note: Full spindle speed with reduced electronics. }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle still rotates at 7200 RPM. }
+      IDLE_C: { tier: low_power, note: "Heads unloaded; spindle rotates at reduced speed, typically 6300 RPM." }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Heads unloaded and spindle stopped. Media access can restart the spindle. }
+      SLEEP: { tier: sleep, note: Spindle stopped; leaving sleep requires a software or hardware reset. }
+      STANDBY_Y: { tier: low_power, note: "Heads unloaded; spindle still rotates at reduced speed, typically 6300 RPM." }
+    notes: "APM and EPC are alternatives: enabling APM disables EPC. APM levels 128-191 allow parked heads at full RPM; 1-127 allow
+      reduced-RPM idle; 192-254 restrict deeper idle. A coarse active/idle report with EPC disabled can hide reduced-RPM idle, so
+      its full-speed tier remains an unverified estimate. Typical return to active: B 1.5 s, C/Y 4 s, Z 15 s; maximum 30 s. CHECK
+      POWER MODE leaves EPC timers running; media access stops them until completion and background work can pause them. Published
+      idle watts use Idle_A. Current settings and standby/sleep watts are not inferred."
+    variants:
+      - match: ^(WDC  ?)?WUH722020BLE6L[14]$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.8, IDLE_A: 5.8, ACTIVE: 6.9 }
+  - name_match: ^Western Digital Ultrastar DC HC560$
+    model_match: (?:(WDC  ?)?WUH722020ALE6L[14])
+    power_mgmt: unknown
+    notes: These earlier generation-code A models have their own operating and Idle_A power figures. The generation-code B manual does
+      not establish APM/EPC support or physical state mappings for these models. Standby and sleep power are unpublished in the
+      data sheet.
+    variants:
+      - match: ^(WDC  ?)?WUH722020ALE6L[14]$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 6.1, IDLE_A: 6.1, ACTIVE: 7 }
   - name_match: ^Western Digital (Ultrastar \(He10/12\)|Red \(CMR\))$
     power_mgmt: unknown
     notes: This upstream family includes white-label models. OEM specifications and power-management behaviour can differ from retail
@@ -1191,37 +1260,37 @@ overlays:
     notes: Advanced power-state support has not been established for this exact model. Family or platform similarity alone does not
       establish APM/EPC support.
   - name_match: ^Toshiba N300/MN NAS HDD$
-    model_match: (?:TOSHIBA HDWG62A(?:UZSVA)?)|(?:TOSHIBA HDWG51J(?:UZSVA)?)|(?:TOSHIBA HDWG51G(?:UZSVA)?)|(?:TOSHIBA
-      HDWG31G(?:UZSVA)?)|(?:TOSHIBA HDWG51E(?:UZSVA)?)|(?:TOSHIBA HDWG31E(?:UZSVA)?)|(?:TOSHIBA HDWG21E(?:UZSVA)?)|(?:TOSHIBA
-      HDWG51C(?:UZSVA)?)|(?:TOSHIBA HDWG21C(?:UZSVA)?)|(?:TOSHIBA HDWG11A(?:UZSVA)?)|(?:TOSHIBA HDWG480(?:UZSVA)?)|(?:TOSHIBA
-      HDWG180(?:UZSVA)?)|(?:TOSHIBA HDWG460(?:UZSVA)?)|(?:TOSHIBA HDWG160(?:UZSVA)?)|(?:TOSHIBA HDWG440(?:UZSVA)?)|(?:TOSHIBA
-      HDWQ140(?:UZSVA)?)
+    model_match: TOSHIBA
+      (?:(?:HDWG(?:62[AC]|51[CEGJ]|31[EG]|21[CE]|[17]1A|1[68]0|4[468]0|7[68]0)|HDWN1[68]0|HDWQ140)(?:UZSVA)?|HDWG740(?:UZSVC)?)
     power_mgmt: unknown
     states:
       IDLE: { tier: spinning }
-    notes: N300 active-idle wattage at 7200 RPM. Standby/sleep wattage and APM/EPC support are not published in this specification. MN
-      OEM models do not inherit N300 measurements.
+    notes: These exact N300 models have published 7200 RPM active-idle figures. Where listed, operating watts use 80% random
+      read/write and 20% performance idle, and standby watts are model-specific. The sheet names Idle-A as active idle; a wattage
+      row alone does not establish EPC command support. APM/EPC capabilities and advanced-state spindle behaviour remain
+      unestablished. Sleep watts are not inferred from standby, and absent operating/standby rows stay empty. Older HDWN and newer
+      HDWG designs at the same capacity use different figures. MN OEM models do not inherit N300 measurements.
     variants:
       - match: ^TOSHIBA HDWG62A(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.41 }
+        wattage: { IDLE: 4.41, IDLE_A: 4.41, ACTIVE: 8.02, STANDBY: 0.66 }
       - match: ^TOSHIBA HDWG51J(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.14 }
+        wattage: { IDLE: 4.14, IDLE_A: 4.14, ACTIVE: 7.48, STANDBY: 0.42 }
       - match: ^TOSHIBA HDWG51G(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.14 }
+        wattage: { IDLE: 4.14, IDLE_A: 4.14, ACTIVE: 7.48, STANDBY: 0.42 }
       - match: ^TOSHIBA HDWG31G(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.03 }
+        wattage: { IDLE: 4.03, IDLE_A: 4.03, ACTIVE: 6.91, STANDBY: 0.44 }
       - match: ^TOSHIBA HDWG51E(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 3.77 }
+        wattage: { IDLE: 3.77, IDLE_A: 3.77, ACTIVE: 7.38, STANDBY: 0.41 }
       - match: ^TOSHIBA HDWG31E(?:UZSVA)?$
         rpm: 7200
         source: datasheet
@@ -1229,43 +1298,71 @@ overlays:
       - match: ^TOSHIBA HDWG21E(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.54 }
+        wattage: { IDLE: 4.54, IDLE_A: 4.54, ACTIVE: 6.77, STANDBY: 0.62 }
       - match: ^TOSHIBA HDWG51C(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 3.3 }
+        wattage: { IDLE: 3.3, IDLE_A: 3.3, ACTIVE: 6.85, STANDBY: 0.41 }
       - match: ^TOSHIBA HDWG21C(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.28 }
+        wattage: { IDLE: 4.28, IDLE_A: 4.28, ACTIVE: 6.49, STANDBY: 0.62 }
       - match: ^TOSHIBA HDWG11A(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 7.22 }
+        wattage: { IDLE: 7.22, IDLE_A: 7.22, ACTIVE: 9.48, STANDBY: 0.67 }
       - match: ^TOSHIBA HDWG480(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.61 }
+        wattage: { IDLE: 5.61, IDLE_A: 5.61, ACTIVE: 8.41, STANDBY: 0.41 }
       - match: ^TOSHIBA HDWG180(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 6.33 }
+        wattage: { IDLE: 6.33, IDLE_A: 6.33, ACTIVE: 8.61, STANDBY: 0.65 }
       - match: ^TOSHIBA HDWG460(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.93 }
+        wattage: { IDLE: 4.93, IDLE_A: 4.93, ACTIVE: 7.72, STANDBY: 0.43 }
       - match: ^TOSHIBA HDWG160(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.59 }
+        wattage: { IDLE: 5.59, IDLE_A: 5.59, ACTIVE: 7.88, STANDBY: 0.68 }
       - match: ^TOSHIBA HDWG440(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.04 }
+        wattage: { IDLE: 4.04, IDLE_A: 4.04, ACTIVE: 6.84, STANDBY: 0.46 }
       - match: ^TOSHIBA HDWQ140(?:UZSVA)?$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 5.2 }
+      - match: ^TOSHIBA HDWG62C(?:UZSVA)?$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.35, IDLE_A: 4.35, ACTIVE: 8.02, STANDBY: 0.61 }
+      - match: ^TOSHIBA HDWG71A(?:UZSVA)?$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.74, IDLE_A: 5.74, ACTIVE: 9.07, STANDBY: 0.58 }
+      - match: ^TOSHIBA HDWG780(?:UZSVA)?$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.74, IDLE_A: 5.74, ACTIVE: 9.07, STANDBY: 0.58 }
+      - match: ^TOSHIBA HDWN180(?:UZSVA)?$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 6.2, IDLE_A: 6.2, ACTIVE: 9.2, STANDBY: 1 }
+      - match: ^TOSHIBA HDWG760(?:UZSVA)?$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.92, IDLE_A: 4.92, ACTIVE: 8.19, STANDBY: 0.57 }
+      - match: ^TOSHIBA HDWN160(?:UZSVA)?$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 6.7, IDLE_A: 6.7, ACTIVE: 10.1, STANDBY: 1 }
+      - match: ^TOSHIBA HDWG740(?:UZSVC)?$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.14, IDLE_A: 4.14, ACTIVE: 7.43, STANDBY: 0.57 }
   - name_match: ^Toshiba N300/MN NAS HDD$
     model_match: TOSHIBA (MN04ACA400|MN06ACA600|MN06ACA800|MN06ACA10T|MN07ACA12T|MN07ACA14T|MN08ACA14T|MN08ACA16T)
     power_mgmt: unknown

@@ -46,7 +46,7 @@ describe('researched model boundaries', () => {
 		['ST8000VN002-example', 'Seagate IronWolf'],
 		['ST3000VN008-example', 'Seagate IronWolf'],
 		['ST4000VN007-example', 'Seagate IronWolf'],
-		['ST8000NE0008-example', 'Seagate IronWolf Pro'],
+		['ST10000NE000-example', 'Seagate IronWolf Pro'],
 		['ST8000NM001A-example', 'Seagate Exos 7E8'],
 		['ST8000AS0003-example', 'Seagate Exos 5E8'],
 		['ST22000NM000E-example', 'Seagate Exos X20/X22'],
