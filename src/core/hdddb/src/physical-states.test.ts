@@ -1269,3 +1269,57 @@ test('HC330 and HC530 power tables preserve Idle_0 versus Idle_A and coarse-read
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 	}
 });
+
+test('Enterprise Capacity v4 and v6 standard tables stay separate from encrypted-model power', () => {
+	for (const [models, idle, a, b, c, standby] of [
+		[['ST6000NM0004', 'ST6000NM0024', 'ST6000NM0124', 'ST5000NM0084', 'ST5000NM0124'], 8, 7.85, 6.97, 4.43, 0.67],
+		[['ST4000NM0004', 'ST4000NM0024', 'ST4000NM0124'], 5.23, 4.99, 4.4, 2.97, 0.68],
+		[['ST2000NM0004', 'ST2000NM0024'], 3.71, 3.6, 3.19, 2.37, 0.69],
+		[['ST8000NM0006', 'ST8000NM0016', 'ST10000NM0006', 'ST10000NM0016'], 4.42, 4.36, 2.98, 2.34, 0.8],
+	] as const) {
+		for (const model of models) {
+			const spec = matchSpec(`${model}-example`),
+				v = resolveVariant(`${model}-example`, spec);
+			expect(spec.name).toBe('Seagate Enterprise Capacity 3.5 HDD');
+			expect(spec.power_mgmt).toBe('epc');
+			expect(v?.rpm).toBe(7200);
+			expect(v?.wattage).toEqual({ IDLE: idle, IDLE_A: a, IDLE_B: b, IDLE_C: c, STANDBY: standby, STANDBY_Z: standby });
+			expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+			expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
+			expect(spec.notes).toContain(model.endsWith('4') ? 'A 2 min, B 4 min, C 10 min' : 'A 1 s, B 2 min, C 4 min');
+		}
+	}
+	for (const model of [
+		'ST6000NM0044',
+		'ST6000NM0064',
+		'ST6000NM0084',
+		'ST4000NM0044',
+		'ST4000NM0064',
+		'ST2000NM0044',
+		'ST2000NM0064',
+		'ST8000NM0046',
+		'ST8000NM0056',
+		'ST10000NM0046',
+		'ST10000NM0056',
+	]) {
+		const spec = matchSpec(`${model}-example`),
+			v = resolveVariant(`${model}-example`, spec);
+		expect(spec.power_mgmt).toBe('epc');
+		expect(v?.rpm).toBe(7200);
+		expect(v?.wattage).toBeUndefined();
+		expect(spec.notes).toContain('extra controller power');
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+	}
+	for (const model of [
+		'ST6000NM0094-example',
+		'ST6000NM0034-example',
+		'ST8000NM0004-example',
+		'ST10000NM0026-example',
+		'ST8000NM0055-example',
+		'ST1000NM0008-example',
+		'ST4000NM0124extra-example',
+		'ST4000NM0124',
+	]) {
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+	}
+});

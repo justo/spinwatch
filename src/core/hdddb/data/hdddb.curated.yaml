@@ -2655,6 +2655,106 @@ overlays:
       - match: ^WDC WD80EFZX-.+$
         rpm: 5640
         source: datasheet
+  - name_match: ^Seagate Enterprise Capacity 3.5 HDD$
+    model_match: ST([246]000NM00[02]4|[456]000NM0124|5000NM0084)-.+
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A: { tier: spinning, note: Full spindle speed with reduced electronics. }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full 7200 RPM. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: These exact v4 SATA standard models support PowerChoice EPC. A/B retain full spindle speed, C reduces speed, and Z stops
+      the spindle; Y is reserved. Factory timers do not establish current enabled settings. Media-access commands exit power
+      saving; CHECK POWER MODE reports the current condition. Idle and Idle_A are separate measurements. Sleep watts and a
+      combined active-workload average are not inferred. Published default timers are A 2 min, B 4 min, C 10 min and Z 15 min.
+      Standby-to-ready is 23 seconds typical, 30 seconds maximum. Reference power is measured at 25-degree-C ambient and 6 Gb/s;
+      SMART offline work can temporarily raise idle power. The 5/6TB, 4TB and 2TB tables differ. SED/FIPS, SAS, other generations
+      and unlisted suffixes do not inherit these watts.
+    variants:
+      - match: ^ST(6000NM00[02]4|[56]000NM0124|5000NM0084)-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 8, IDLE_A: 7.85, IDLE_B: 6.97, IDLE_C: 4.43, STANDBY: 0.67, STANDBY_Z: 0.67 }
+      - match: ^ST4000NM0(0[02]|12)4-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.23, IDLE_A: 4.99, IDLE_B: 4.4, IDLE_C: 2.97, STANDBY: 0.68, STANDBY_Z: 0.68 }
+      - match: ^ST2000NM00[02]4-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 3.71, IDLE_A: 3.6, IDLE_B: 3.19, IDLE_C: 2.37, STANDBY: 0.69, STANDBY_Z: 0.69 }
+  - name_match: ^Seagate Enterprise Capacity 3.5 HDD$
+    model_match: ST([246]000NM00[46]4|6000NM0084)-.+
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A: { tier: spinning, note: Full spindle speed with reduced electronics. }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full 7200 RPM. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: These listed v4 SATA SED/FIPS models support PowerChoice EPC. A/B retain full spindle speed, C reduces speed, and Z stops
+      the spindle; Y is reserved. Factory timers do not establish current enabled settings. Media-access commands exit power
+      saving; CHECK POWER MODE reports the current condition. Idle and Idle_A are separate measurements. Sleep watts and a
+      combined active-workload average are not inferred. Published default timers are A 2 min, B 4 min, C 10 min and Z 15 min. The
+      manual specifies extra controller power for encryption, so the standard-model power tables are not copied or adjusted into
+      per-state estimates for these drives. Other security codes and SAS remain outside this profile.
+    variants:
+      - match: ^ST([246]000NM00[46]4|6000NM0084)-.+$
+        rpm: 7200
+        source: datasheet
+  - name_match: ^Seagate Enterprise Capacity 3.5 HDD$
+    model_match: ST(8|10)000NM00[01]6-.+
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A: { tier: spinning, note: Full spindle speed with reduced electronics. }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full 7200 RPM. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: These exact v6 SATA standard models support PowerChoice EPC. A/B retain full spindle speed, C reduces speed, and Z stops
+      the spindle; Y is reserved. Factory timers do not establish current enabled settings. Media-access commands exit power
+      saving; CHECK POWER MODE reports the current condition. Idle and Idle_A are separate measurements. Sleep watts and a
+      combined active-workload average are not inferred. Published default timers are A 1 s, B 2 min, C 4 min and Z 15 min; these
+      differ from v4. Standby-to-ready is 20 seconds typical, 30 seconds maximum. The 8/10TB models share one reference table at
+      25-degree-C ambient and 6 Gb/s; SMART offline work can temporarily raise idle power. SED, SAS, other generations and
+      unlisted suffixes do not inherit these watts.
+    variants:
+      - match: ^ST(8|10)000NM00[01]6-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.42, IDLE_A: 4.36, IDLE_B: 2.98, IDLE_C: 2.34, STANDBY: 0.8, STANDBY_Z: 0.8 }
+  - name_match: ^Seagate Enterprise Capacity 3.5 HDD$
+    model_match: ST(8|10)000NM00[45]6-.+
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A: { tier: spinning, note: Full spindle speed with reduced electronics. }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full 7200 RPM. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: These listed v6 SATA self-encrypting models support PowerChoice EPC. A/B retain full spindle speed, C reduces speed, and Z
+      stops the spindle; Y is reserved. Factory timers do not establish current enabled settings. Media-access commands exit power
+      saving; CHECK POWER MODE reports the current condition. Idle and Idle_A are separate measurements. Sleep watts and a
+      combined active-workload average are not inferred. Published default timers are A 1 s, B 2 min, C 4 min and Z 15 min. The
+      manual specifies extra controller power for encryption, so standard-model watts are not copied or adjusted into per-state
+      estimates. Other generations and interfaces remain outside this profile.
+    variants:
+      - match: ^ST(8|10)000NM00[45]6-.+$
+        rpm: 7200
+        source: datasheet
 generic:
   name: Generic / Unknown Drive
   power_mgmt: unknown
