@@ -1185,3 +1185,87 @@ test('original Red NAS models fill exact gaps while conflicting EFZX watts remai
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 	}
 });
+
+test('HC555 capacity tables remain scoped to documented upstream SATA models', () => {
+	for (const [capacity, idle, b, c, stopped, active] of [
+		['20', 5.3, 3.6, 3, 1.1, 6.4],
+		['18', 5.3, 3.6, 3, 1.1, 6.4],
+		['16', 5.1, 3.7, 3.1, 1.2, 6.2],
+		['14', 4.8, 3.4, 3, 1.2, 5.8],
+		['12', 4.6, 3.4, 2.9, 1.2, 5.7],
+	] as const) {
+		for (const pin of ['0', 'L']) {
+			for (const security of ['0', '4']) {
+				for (const prefix of ['', 'WDC ', 'WDC  ']) {
+					const model = `${prefix}WUH7220${capacity}CLE6${pin}${security}`,
+						spec = matchSpec(model),
+						v = resolveVariant(model, spec);
+					expect(spec.name).toBe('Western Digital Ultrastar DC HC555');
+					expect(spec.power_mgmt).toBe('both');
+					expect(v?.rpm).toBe(7200);
+					expect(v?.wattage).toEqual({
+						IDLE: idle,
+						IDLE_A: idle,
+						IDLE_B: b,
+						IDLE_C: c,
+						STANDBY_Y: c,
+						STANDBY_Z: stopped,
+						STANDBY: stopped,
+						SLEEP: stopped,
+						ACTIVE: active,
+					});
+					expect(resolveTierEntry('IDLE', spec).source).toBe('fallback');
+					expect(resolveTierEntry('STANDBY_Y', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+					expect(resolveTierEntry('STANDBY_Z', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+				}
+			}
+		}
+	}
+	for (const model of [
+		'WUH722010CLE6L4',
+		'WUH722020CLE6L1',
+		'WUH722020CLE601',
+		'WUH722020CLN6L4',
+		'WUH722020CL5204',
+		'WUH722020CLE6L4extra',
+	]) {
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+	}
+});
+
+test('HC330 and HC530 power tables preserve Idle_0 versus Idle_A and coarse-reading warnings', () => {
+	for (const model of ['WUS721010ALE6L1', 'WDC  WUS721010ALE6L4']) {
+		const spec = matchSpec(model);
+		expect(resolveVariant(model, spec)?.wattage).toEqual({
+			IDLE: 8,
+			IDLE_A: 8,
+			IDLE_B: 6.4,
+			IDLE_C: 4.7,
+			STANDBY_Y: 4.7,
+			STANDBY_Z: 0.7,
+			STANDBY: 0.7,
+			SLEEP: 0.7,
+			ACTIVE: 9.2,
+		});
+		expect(resolveTierEntry('ACTIVE', spec).source).toBe('fallback');
+	}
+	for (const prefix of ['WDC ', 'WDC  ']) {
+		const model = `${prefix}WUH721414ALE6L4`,
+			spec = matchSpec(model);
+		expect(resolveVariant(model, spec)?.wattage).toEqual({
+			IDLE: 5.4,
+			IDLE_A: 5.5,
+			IDLE_B: 3.5,
+			IDLE_C: 3,
+			STANDBY_Y: 3,
+			STANDBY_Z: 1.1,
+			STANDBY: 1.1,
+			SLEEP: 1.1,
+			ACTIVE: 6,
+		});
+		expect(resolveTierEntry('IDLE', spec).source).toBe('fallback');
+	}
+	for (const model of ['WDC WUS721010ALE6L4', 'WUS721010ALE604', 'WDC WUH721414ALE604', 'WDC WUH721414ALE6L1']) {
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+	}
+});

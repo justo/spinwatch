@@ -1369,11 +1369,15 @@ overlays:
       reduced-RPM idle; 192-254 restrict deeper idle. These settings do not prove that the spindle has stopped. CHECK POWER MODE
       leaves EPC timers running. Media-access commands stop them until completion; background work can pause them. With EPC
       disabled, a coarse active/idle report can hide reduced-RPM idle selected by APM; its full-speed tier remains an unverified
-      estimate."
+      estimate. The 10TB SATA reference power table uses random 50/50 read/write 8KB QD1 at 40 IOPS, write cache disabled and a
+      40-degree-C drive enclosure. Normal Idle_0 and Idle_A have equal published watts but remain separate conditions. Precise C/Y
+      watts describe reduced-RPM rotation, while Z/sleep watts describe a stopped spindle. Numeric power does not establish full
+      RPM from a coarse ACTIVE/IDLE reading. SAS and unlisted suffixes do not inherit this table."
     variants:
       - match: ^(WDC  )?WUS721010ALE6L[14]$
         rpm: 7200
         source: datasheet
+        wattage: { IDLE: 8, IDLE_A: 8, IDLE_B: 6.4, IDLE_C: 4.7, STANDBY_Y: 4.7, STANDBY_Z: 0.7, STANDBY: 0.7, SLEEP: 0.7, ACTIVE: 9.2 }
   - name_match: ^Western Digital Ultrastar DC HC530$
     model_match: (?:WDC  ?WUH721414ALE6L4)
     power_mgmt: both
@@ -1401,11 +1405,15 @@ overlays:
       reduced-RPM idle; 192-254 restrict deeper idle. These settings do not prove that the spindle has stopped. CHECK POWER MODE
       leaves EPC timers running. Media-access commands stop them until completion; background work can pause them. With EPC
       disabled, a coarse active/idle report can hide reduced-RPM idle selected by APM; its full-speed tier remains an unverified
-      estimate."
+      estimate. This exact 14TB SATA model has separate reference measurements for normal Idle_0 and Idle_A: their watts differ.
+      Operating watts use random 8KB QD1 at 40 IOPS, write cache disabled and a 40-degree-C drive enclosure. Precise C/Y remain
+      reduced-RPM rotation, while Z/sleep stop the spindle. The published power averages do not remove coarse ACTIVE/IDLE
+      ambiguity. Unlisted power-disable/security suffixes and SAS do not inherit these figures."
     variants:
       - match: ^WDC  ?WUH721414ALE6L4$
         rpm: 7200
         source: datasheet
+        wattage: { IDLE: 5.4, IDLE_A: 5.5, IDLE_B: 3.5, IDLE_C: 3, STANDBY_Y: 3, STANDBY_Z: 1.1, STANDBY: 1.1, SLEEP: 1.1, ACTIVE: 6 }
   - name_match: ^Western Digital Ultrastar DC HC570$
     model_match: (?:(WDC  ?)?WUH722222ALE6L4)
     power_mgmt: both
@@ -1591,6 +1599,77 @@ overlays:
       7.2/5.1/1.0 W in the older sheet and 8.3/5.2/0.7 W in the later sheet. Performance-class labels also differ. A single power
       or physical RPM estimate is therefore not assigned; neither the newer WD8003FFBX nor nearby Red models establish this
       drive's data. APM/EPC capability and state mappings remain unverified."
+  - name_match: ^Western Digital Ultrastar DC HC555$
+    model_match: (WDC  ?)?WUH7220(1[2468]|20)CLE6[0L][04]
+    power_mgmt: both
+    states:
+      IDLE_A:
+        {
+          tier: spinning,
+          note: Full spindle speed with reduced electronics. Transitions to head-unloaded modes contribute to Load_Cycle_Count.
+        }
+      IDLE_B:
+        {
+          tier: spinning,
+          note: Heads unloaded; spindle remains at full speed. The manual calls this low-power idle; the name does not mean reduced RPM.
+        }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at 6300 RPM. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP:
+        {
+          tier: sleep,
+          note: Spindle stopped. Leaving sleep requires a reset; stopped-spindle standby can resume on a media-access command.
+        }
+      STANDBY_Y: { tier: low_power, note: Heads unloaded; spindle still rotates at 6300 RPM. This is not stopped-spindle standby. }
+    notes: These exact HC555 SATA models support mutually exclusive APM and EPC. B parks heads at full 7200 RPM; C/Y retain
+      reduced-speed rotation, typically 6300 RPM; Z and sleep stop the spindle. Sleep exit needs a reset. Typical recovery is B
+      1.5 s, C/Y 4 s and Z 15 s, maximum 30 s. APM levels 1-63 permit reduced-RPM idle after 10 min, 64-127 use 10-73 min, 128-191
+      allow head unloading at full RPM, and 192-254 restrict deeper idle. These are APM delays, not EPC factory timers or current
+      settings. CHECK POWER MODE leaves EPC timers running; media commands stop them, and background work can pause them. Coarse
+      ACTIVE/IDLE can hide APM reduced-RPM idle and remains unverified. Capacity-specific power uses random 50/50 read/write 8KB
+      QD1 at 40 IOPS with write cache disabled and a 40-degree-C drive temperature; 18/20TB share one block, while 12/14/16TB
+      differ. Only the listed CLE ISE/base and pin configurations receive this profile; SED suffixes, CLN and SAS models outside
+      upstream matching remain unverified.
+    variants:
+      - match: ^(WDC  ?)?WUH7220(18|20)CLE6[0L][04]$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.3, IDLE_A: 5.3, IDLE_B: 3.6, IDLE_C: 3, STANDBY_Y: 3, STANDBY_Z: 1.1, STANDBY: 1.1, SLEEP: 1.1, ACTIVE: 6.4 }
+      - match: ^(WDC  ?)?WUH722016CLE6[0L][04]$
+        rpm: 7200
+        source: datasheet
+        wattage:
+          {
+            IDLE: 5.1,
+            IDLE_A: 5.1,
+            IDLE_B: 3.7,
+            IDLE_C: 3.1,
+            STANDBY_Y: 3.1,
+            STANDBY_Z: 1.2,
+            STANDBY: 1.2,
+            SLEEP: 1.2,
+            ACTIVE: 6.2
+          }
+      - match: ^(WDC  ?)?WUH722014CLE6[0L][04]$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.8, IDLE_A: 4.8, IDLE_B: 3.4, IDLE_C: 3, STANDBY_Y: 3, STANDBY_Z: 1.2, STANDBY: 1.2, SLEEP: 1.2, ACTIVE: 5.8 }
+      - match: ^(WDC  ?)?WUH722012CLE6[0L][04]$
+        rpm: 7200
+        source: datasheet
+        wattage:
+          {
+            IDLE: 4.6,
+            IDLE_A: 4.6,
+            IDLE_B: 3.4,
+            IDLE_C: 2.9,
+            STANDBY_Y: 2.9,
+            STANDBY_Z: 1.2,
+            STANDBY: 1.2,
+            SLEEP: 1.2,
+            ACTIVE: 5.7
+          }
   - name_match: ^Western Digital (Red Pro|Gold)$|Ultrastar DC HC
     power_mgmt: unknown
     notes: Advanced power-state support has not been established for this exact model. Family or platform similarity alone does not
