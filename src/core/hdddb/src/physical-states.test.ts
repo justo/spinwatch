@@ -1011,7 +1011,6 @@ test('older Red Plus models use their own columns and the documented physical RP
 		['WD101EFAX', 7200, 8.4, 4.6, 0.5],
 		['WD80EFBX', 7200, 8.8, 5.3, 0.8],
 		['WD80EFAX', 7200, 8.8, 5.3, 0.8],
-		['WD80EFZX', 5640, 6.2, 4.1, 0.4],
 		['WD40EFZX', 5400, 4.8, 3.1, 0.4],
 		['WD30EFZX', 5400, 4.8, 3.1, 0.4],
 		['WD20EFZX', 5400, 4.8, 3.1, 0.4],
@@ -1158,5 +1157,31 @@ test('HC320 has its own power table and precise rotating standby while coarse id
 		'HGST HUS728T8TAL5204',
 	]) {
 		expect(resolveVariant(other, matchSpec(other))).toBeNull();
+	}
+});
+
+test('original Red NAS models fill exact gaps while conflicting EFZX watts remain absent', () => {
+	for (const [model, name, active, idle, stopped] of [
+		['WD50EFRX', 'Western Digital Red Plus', 5.3, 3.4, 0.4],
+		['WD7500BFCX', 'Western Digital Red (CMR)', 1.4, 0.6, 0.2],
+	] as const) {
+		const full = `WDC ${model}-example`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(spec.name).toBe(name);
+		expect(v?.rpm).toBeUndefined();
+		expect(v?.wattage).toEqual({ ACTIVE: active, IDLE: idle, STANDBY: stopped, SLEEP: stopped });
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+	}
+	const conflict = 'WDC WD80EFZX-example',
+		spec = matchSpec(conflict);
+	expect(resolveVariant(conflict, spec)?.rpm).toBe(5640);
+	expect(resolveVariant(conflict, spec)?.wattage).toBeUndefined();
+	expect(spec.notes).toContain('conflicting manufacturer power tables');
+	const neighbour = 'WDC WD80EFZZ-example';
+	expect(resolveVariant(neighbour, matchSpec(neighbour))?.wattage?.IDLE).toBe(4.1);
+	for (const model of ['WDC WD80EZZX-example', 'WDC WD120EMFZ-example', 'WDC WD7500BFCX']) {
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 	}
 });

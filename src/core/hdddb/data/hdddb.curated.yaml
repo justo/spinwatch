@@ -1211,6 +1211,22 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 6.1, IDLE_A: 6.1, ACTIVE: 7 }
+  - name_match: ^Western Digital Red [(]CMR[)]$
+    model_match: WDC WD7500BFCX-.+
+    power_mgmt: unknown
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      STANDBY: { tier: sleep }
+      SLEEP: { tier: sleep }
+    notes: This exact 750GB 2.5-inch mobile NAS model has published read/write, idle, standby and sleep averages. Its 5400 RPM Class
+      label is not treated as an exact physical spindle-speed measurement. APM/EPC capability and advanced-state meanings are
+      unspecified. The upstream family also contains white-label and other capacities; they do not inherit this model-specific
+      power table.
+    variants:
+      - match: ^WDC WD7500BFCX-.+$
+        source: datasheet
+        wattage: { ACTIVE: 1.4, IDLE: 0.6, STANDBY: 0.2, SLEEP: 0.2 }
   - name_match: ^Western Digital (Ultrastar \(He10/12\)|Red \(CMR\))$
     power_mgmt: unknown
     notes: This upstream family includes white-label models. OEM specifications and power-management behaviour can differ from retail
@@ -1298,7 +1314,7 @@ overlays:
         source: datasheet
         wattage: { ACTIVE: 7.8, IDLE: 6, STANDBY: 1.4, SLEEP: 1.4 }
   - name_match: ^Western Digital Red Plus$
-    model_match: (?:WDC WD100EFAX-.+)|(?:WDC WD60EFRX-.+)|(?:WDC WD40EFRX-.+)|(?:WDC WD30EFRX-.+)|(?:WDC WD20EFRX-.+)
+    model_match: (?:WDC WD100EFAX-.+)|(?:WDC WD60EFRX-.+)|(?:WDC WD40EFRX-.+)|(?:WDC WD30EFRX-.+)|(?:WDC WD20EFRX-.+)|(?:WDC WD50EFRX-.+)
     power_mgmt: unknown
     states:
       ACTIVE: { tier: spinning }
@@ -1323,6 +1339,9 @@ overlays:
       - match: ^WDC WD20EFRX-.+$
         source: datasheet
         wattage: { ACTIVE: 4.1, IDLE: 2.7, STANDBY: 0.4, SLEEP: 0.4 }
+      - match: ^WDC WD50EFRX-.+$
+        source: datasheet
+        wattage: { ACTIVE: 5.3, IDLE: 3.4, STANDBY: 0.4, SLEEP: 0.4 }
   - name_match: ^Western Digital Ultrastar DC HC330$
     model_match: (?:(WDC  )?WUS721010ALE6L[14])
     power_mgmt: both
@@ -2443,8 +2462,8 @@ overlays:
         rpm: 7200
         source: datasheet
   - name_match: ^Western Digital Red Plus$
-    model_match: (?:WDC WD140EF[GF]X-.+)|(?:WDC WD101EFAX-.+)|(?:WDC WD80EFBX-.+)|(?:WDC WD80EFZX-.+)|(?:WDC WD[234]0EFZX-.+)|(?:WDC
-      WD30EFPX-.+)|(?:WDC WD10JFCX-.+)|(?:WDC WD120EFAX-.+)|(?:WDC WD80EFAX-.+)|(?:WDC WD10EFRX-.+)
+    model_match: (?:WDC WD140EF[GF]X-.+)|(?:WDC WD101EFAX-.+)|(?:WDC WD80EFBX-.+)|(?:WDC WD[234]0EFZX-.+)|(?:WDC WD30EFPX-.+)|(?:WDC
+      WD10JFCX-.+)|(?:WDC WD120EFAX-.+)|(?:WDC WD80EFAX-.+)|(?:WDC WD10EFRX-.+)
     power_mgmt: unknown
     states:
       ACTIVE: { tier: spinning }
@@ -2469,10 +2488,6 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { ACTIVE: 8.8, IDLE: 5.3, STANDBY: 0.8, SLEEP: 0.8 }
-      - match: ^WDC WD80EFZX-.+$
-        rpm: 5640
-        source: datasheet
-        wattage: { ACTIVE: 6.2, IDLE: 4.1, STANDBY: 0.4, SLEEP: 0.4 }
       - match: ^WDC WD[234]0EFZX-.+$
         rpm: 5400
         source: datasheet
@@ -2544,6 +2559,23 @@ overlays:
             SLEEP: 0.6,
             ACTIVE: 8.8
           }
+  - name_match: ^Western Digital Red Plus$
+    model_match: WDC WD80EFZX-.+
+    power_mgmt: unknown
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      STANDBY: { tier: sleep }
+      SLEEP: { tier: sleep }
+    notes: "This model has conflicting manufacturer power tables: read/write, idle and standby/sleep are 6.4/5.2/0.7 W in older Red
+      sheets versus 6.2/4.1/0.4 W in a later Red Plus sheet. A single wattage estimate is not assigned. The later sheet explicitly
+      lists physical 5640 RPM; the older 5400 RPM Class label is not an exact speed measurement. APM/EPC support and
+      advanced-state meanings remain unverified. Do not substitute WD80EFZZ figures simply because the later sheet groups their
+      specifications."
+    variants:
+      - match: ^WDC WD80EFZX-.+$
+        rpm: 5640
+        source: datasheet
 generic:
   name: Generic / Unknown Drive
   power_mgmt: unknown
