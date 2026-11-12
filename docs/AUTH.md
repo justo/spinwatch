@@ -118,6 +118,25 @@ of the same NAS retains its records. Keys stored before identity binding must
 be entered again; old records without an identity remain unbound and cannot be
 used for automatic undo.
 
+## Keys at rest (#497)
+
+Both TrueNAS keys are stored recoverably in the database on purpose: core has to
+replay them to the probe. Whoever can read the data volume can read them, and
+encrypting them with a secret kept beside them would change nothing. What
+SpinWatch does guarantee is that **deleting** or **replacing** a key in the app
+removes it from the data volume:
+
+- The row is zeroed where it lay (`secure_delete`), and the WAL is truncated so no
+  older copy of the page survives in it.
+- Safety backups never carry a credential, and any older backup that does is
+  scrubbed at boot and whenever a key is deleted or replaced.
+- The database, its WAL, the backups and `core.log` are created owner-only
+  (`0600`), and existing ones are tightened at boot.
+
+`AUTH_RESET` and **Forget** go through the same path. None of this revokes the
+key in TrueNAS. **Revoke it there too**: that is the only
+step that really ends a key that may have been copied.
+
 ## Recovering a lost password
 
 There is no email reset and no second factor, so there is one escape hatch.
@@ -223,8 +242,10 @@ setup. Use `AUTH_RESET` if you only want to recover a lost password; reset is fo
 starting over.
 
 An **exported snapshot omits** the signing secret, admin password hash, TrueNAS
-read and write keys, and managed remedy records. Internal safety backups remain
-complete and stay on the data volume.
+read and write keys, and managed remedy records. The internal safety backups
+leave out the same tables (#497), so restoring one **by hand** after a bad reset
+means entering the TrueNAS keys and the admin account again; an import through the
+app keeps the live ones anyway.
 
 Imports are validated before the live database is touched: SQLite magic bytes,
 `PRAGMA integrity_check`, and a schema check. A backup from an **older**

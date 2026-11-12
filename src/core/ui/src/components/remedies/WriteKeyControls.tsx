@@ -5,7 +5,8 @@ import { api } from '../../api';
 export const ROOT_WARNING =
 	'A key with the SYSTEM_CRON_WRITE role can create and run any command as root on your NAS. ' +
 	'SpinWatch stores it, lends it to the probe only for a change you confirm here, and uses it for nothing else. ' +
-	'Delete it when you no longer want SpinWatch to make changes.';
+	'Delete it when you no longer want SpinWatch to make changes, and revoke it in TrueNAS too: ' +
+	'deleting it here removes only SpinWatch’s copy.';
 
 export function RootWarning() {
 	return (

@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import { Database } from 'bun:sqlite';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, registerDisk } from '.';
@@ -14,10 +14,10 @@ import {
 	resetDatabase,
 	snapshotTo,
 } from './maintenance';
-import { getPlatformCredential, savePlatformCredential } from './queries/platformCredential';
+import { deletePlatformCredential, getPlatformCredential, savePlatformCredential } from './queries/platformCredential';
 import { insertAdminAccount, getAdminAccount } from './queries/adminAccount';
 import { getRemedyManaged, recordRemedyManaged } from './queries/remedyManaged';
-import { getRemedyWriteKey, saveRemedyWriteKey } from './queries/remedyWriteKey';
+import { deleteRemedyWriteKey, getRemedyWriteKey, saveRemedyWriteKey } from './queries/remedyWriteKey';
 
 let dir: string;
 
@@ -434,5 +434,67 @@ describe('the admin account (#243)', () => {
 		importDatabase(db, payload);
 
 		expect(getAdminAccount(db)?.username).toBe('admin');
+	});
+});
+
+describe('a deleted key leaves no copy behind (#497)', () => {
+	const READ_KEY = '1-readkeythatmustgo';
+	const WRITE_KEY = '1-writekeythatmustgo';
+	const onDisk = (path: string) =>
+		[path, `${path}-wal`]
+			.filter(p => existsSync(p))
+			.map(p => readFileSync(p).toString('latin1'))
+			.join('');
+
+	test('a safety backup carries no credential', () => {
+		const db = openAt();
+		savePlatformCredential(db, { host: 'mynas', username: 'spinwatch', apiKey: READ_KEY });
+		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: WRITE_KEY }, 1);
+		insertAdminAccount(db, 'admin', 'argon-hash');
+		registerDisk(db, { serial: 'SERIAL123', model: 'Demo Drive', device: '/dev/sdb', pool: 'mypool' });
+
+		const info = backupDatabase(db, 'pre-reset')!;
+		const raw = readFileSync(info.path).toString('latin1');
+		for (const secret of [READ_KEY, WRITE_KEY, 'argon-hash']) expect(raw.includes(secret)).toBe(false);
+		const copy = new Database(info.path, { readonly: true });
+		expect((copy.query('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
+		copy.close();
+	});
+
+	test('deleting a key scrubs it from a backup taken the old way, whole', () => {
+		const db = openAt();
+		savePlatformCredential(db, { host: 'mynas', username: 'spinwatch', apiKey: READ_KEY });
+		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: WRITE_KEY }, 1);
+		mkdirSync(join(dir, 'backups'), { recursive: true });
+		const old = join(dir, 'backups', 'spinwatch-2026-01-01T00-00-00-000Z-pre-import.db');
+		snapshotTo(db, old);
+		expect(readFileSync(old).toString('latin1').includes(WRITE_KEY)).toBe(true);
+
+		deleteRemedyWriteKey(db);
+		expect(readFileSync(old).toString('latin1').includes(WRITE_KEY)).toBe(false);
+		deletePlatformCredential(db);
+		expect(readFileSync(old).toString('latin1').includes(READ_KEY)).toBe(false);
+	});
+
+	test('a deleted key is gone from the live file and its WAL, not just unlinked', () => {
+		const db = openAt();
+		registerDisk(db, { serial: 'SERIAL123', model: 'Demo Drive', device: '/dev/sdb', pool: 'mypool' });
+		savePlatformCredential(db, { host: 'mynas', username: 'spinwatch', apiKey: READ_KEY });
+		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: WRITE_KEY }, 1);
+		db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+		expect(onDisk(db.filename).includes(WRITE_KEY)).toBe(true);
+
+		deleteRemedyWriteKey(db);
+		deletePlatformCredential(db);
+		const raw = onDisk(db.filename);
+		expect(raw.includes(WRITE_KEY)).toBe(false);
+		expect(raw.includes(READ_KEY)).toBe(false);
+	});
+
+	test('a replaced key is gone too', () => {
+		const db = openAt();
+		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: WRITE_KEY }, 1);
+		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: '1-thenewone' }, 2);
+		expect(onDisk(db.filename).includes(WRITE_KEY)).toBe(false);
 	});
 });

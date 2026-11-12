@@ -173,6 +173,12 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 						<div className="sw-set-help sw-platform-stored">
 							<code>{status.credential.username}</code> at <code>{status.credential.host}</code> · saved{' '}
 							{fmtDatetime(status.credential.updatedAt, hour12)}
+							{confirmClear && (
+								<>
+									<br />
+									Forgetting removes SpinWatch’s copy only. Revoke the key in TrueNAS as well to end it.
+								</>
+							)}
 						</div>
 					</div>
 					<div className="sw-set-control">

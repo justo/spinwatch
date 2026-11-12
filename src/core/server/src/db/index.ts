@@ -37,6 +37,9 @@ export function openDb(path: string): Database {
 	const db = new Database(path, { create: true });
 	db.exec('PRAGMA journal_mode = WAL');
 	db.exec('PRAGMA foreign_keys = ON');
+	// FAST zeroes a deleted row within its page at no extra I/O, which is where a
+	// deleted key lives (#497); ON would also rewrite every freed page on a prune.
+	db.exec('PRAGMA secure_delete = FAST');
 	runMigrations(db);
 	return db;
 }

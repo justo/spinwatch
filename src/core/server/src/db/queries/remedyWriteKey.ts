@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { forgetCredential } from '../scrub';
 import type { RemedyWriteKeyInfo } from '@spinwatch/shared';
 
 // The SYSTEM_CRON_WRITE key for the managed path (#430): root-equivalent, stored
@@ -46,8 +47,12 @@ export function saveRemedyWriteKey(
 		`INSERT INTO remedy_write_credential (id, username, api_key, host_id, updated_at) VALUES (1, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET username = excluded.username, api_key = excluded.api_key, host_id = excluded.host_id, updated_at = excluded.updated_at`,
 	).run(key.username, key.apiKey, key.hostId, now);
+	// A replaced key is a deleted one.
+	forgetCredential(db);
 }
 
 export function deleteRemedyWriteKey(db: Database): boolean {
-	return db.query('DELETE FROM remedy_write_credential WHERE id = 1').run().changes > 0;
+	const removed = db.query('DELETE FROM remedy_write_credential WHERE id = 1').run().changes > 0;
+	if (removed) forgetCredential(db);
+	return removed;
 }

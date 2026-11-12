@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { serveStatic } from 'hono/bun';
 import { openDb } from './db';
+import { scrubBackups, tightenDataFiles } from './db/scrub';
 import { apiRoutes } from './routes/api';
 import { authRoutes } from './routes/auth';
 import { initAuth, authMiddleware } from './auth';
@@ -17,8 +18,15 @@ import { runKbBackfillOnBoot } from './poller/attribution/knowledge/backfill';
 import { configureLogging, log } from './log';
 import { afterDatabaseReplaced, applyStoredCoreLevel } from './logLevels';
 
+// Everything core writes (database, WAL, backups, export temp files, core.log)
+// is owner-only: the database holds both TrueNAS keys (#497).
+process.umask(0o077);
 configureLogging();
 const db = openDb(process.env.DB_PATH ?? '/data/spinwatch.db');
+tightenDataFiles(db);
+// Backups taken before #497 still carry credentials.
+const scrubbed = scrubBackups(db);
+if (scrubbed > 0) log.info('removed credentials from older safety backups', { backups: scrubbed });
 // A level saved in Settings outranks LOG_LEVEL (#400).
 applyStoredCoreLevel(db);
 const stream = new EventStream();
