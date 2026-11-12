@@ -1089,7 +1089,7 @@ overlays:
         source: datasheet
         wattage: { IDLE: 3.2, STANDBY: 0.6, SLEEP: 0.6 }
   - name_match: ^HGST Ultrastar HC310/320$
-    model_match: (?:HGST HUS726T[46]TAL[AE]6L[14])
+    model_match: HGST HUS726T(6TALE|4TAL[AE])6L[14]
     power_mgmt: both
     states:
       IDLE_A:
@@ -1115,13 +1115,36 @@ overlays:
       reduced-RPM idle; 192-254 restrict deeper idle. These settings do not prove that the spindle has stopped. CHECK POWER MODE
       leaves EPC timers running. Media-access commands stop them until completion; background work can pause them. With EPC
       disabled, a coarse active/idle report can hide reduced-RPM idle selected by APM; its full-speed tier remains an unverified
-      estimate."
+      estimate. Reference power separates 6TB/4TB 4k-sector designs from 4TB 512n models; do not substitute one table for another.
+      Idle_0 is separate from Idle_A even where their published watts agree. Operating watts use random 8KB QD1 at 40 IOPS, write
+      cache disabled, 40-degree-C enclosure and a 6Gb/s SATA link. Published watts do not remove the ambiguity of coarse
+      ACTIVE/IDLE readings. Only listed model numbers receive these data; 6TB ALA, HC320 and SAS are excluded."
     variants:
-      - match: ^HGST HUS726T[46]TAL[AE]6L[14]$
+      - match: ^HGST HUS726T6TALE6L[14]$
         rpm: 7200
         source: datasheet
+        wattage: { IDLE: 5.9, IDLE_A: 5.9, IDLE_B: 4.7, IDLE_C: 3.6, STANDBY_Y: 3.6, STANDBY_Z: 0.6, STANDBY: 0.6, SLEEP: 0.6, ACTIVE: 7 }
+      - match: ^HGST HUS726T4TALE6L[14]$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.9, IDLE_A: 4.9, IDLE_B: 3.9, IDLE_C: 3, STANDBY_Y: 3, STANDBY_Z: 0.6, STANDBY: 0.6, SLEEP: 0.6, ACTIVE: 6.1 }
+      - match: ^HGST HUS726T4TALA6L[14]$
+        rpm: 7200
+        source: datasheet
+        wattage:
+          {
+            IDLE: 5.2,
+            IDLE_A: 5.2,
+            IDLE_B: 4.2,
+            IDLE_C: 3.2,
+            STANDBY_Y: 3.2,
+            STANDBY_Z: 0.6,
+            STANDBY: 0.6,
+            SLEEP: 0.6,
+            ACTIVE: 6.6
+          }
   - name_match: ^Western Digital Ultrastar DC HC550$
-    model_match: (?:(WDC  ?)?WUH72181[68]ALE6[0L][14])
+    model_match: (WDC  ?)?WUH72181[68]ALE6L[14]
     power_mgmt: both
     states:
       IDLE_A:
@@ -1147,11 +1170,15 @@ overlays:
       reduced-RPM idle; 192-254 restrict deeper idle. These settings do not prove that the spindle has stopped. CHECK POWER MODE
       leaves EPC timers running. Media-access commands stop them until completion; background work can pause them. With EPC
       disabled, a coarse active/idle report can hide reduced-RPM idle selected by APM; its full-speed tier remains an unverified
-      estimate."
+      estimate. The documented 16/18TB ALE6L1/L4 SATA models share this reference power table: random 50/50 read/write 8KB QD1 at
+      39 IOPS, write cache disabled, 40-degree-C enclosure and 6Gb/s link. Idle_0 and Idle_A have equal published watts but are
+      separate conditions. Precise C/Y remain rotating at reduced RPM; generic ACTIVE/IDLE confidence remains unverified. Unlisted
+      power-disable/security suffixes and SAS models do not inherit these figures."
     variants:
-      - match: ^(WDC  ?)?WUH72181[68]ALE6[0L][14]$
+      - match: ^(WDC  ?)?WUH72181[68]ALE6L[14]$
         rpm: 7200
         source: datasheet
+        wattage: { IDLE: 5.6, IDLE_A: 5.6, IDLE_B: 3.6, IDLE_C: 3, STANDBY_Y: 3, STANDBY_Z: 1.1, STANDBY: 1.1, SLEEP: 1.1, ACTIVE: 6.5 }
   - name_match: ^Western Digital Ultrastar DC HC560$
     model_match: (?:(WDC  ?)?WUH722020BLE6L[14])
     power_mgmt: both
@@ -2470,6 +2497,53 @@ overlays:
         source: datasheet
         wattage: { ACTIVE: 3.3, IDLE: 2.3, STANDBY: 0.4, SLEEP: 0.4 }
         rpm: 5400
+  - name_match: ^HGST Ultrastar HC310/320$
+    model_match: HGST HUS728T8TALE6L4
+    power_mgmt: both
+    states:
+      IDLE_A:
+        {
+          tier: spinning,
+          note: Full spindle speed with reduced electronics. Transitions to head-unloaded modes contribute to Load_Cycle_Count.
+        }
+      IDLE_B:
+        {
+          tier: spinning,
+          note: Heads unloaded; spindle remains at full speed. The manual calls this low-power idle; the name does not mean reduced RPM.
+        }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at 6300 RPM. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP:
+        {
+          tier: sleep,
+          note: Spindle stopped. Leaving sleep requires a reset; stopped-spindle standby can resume on a media-access command.
+        }
+      STANDBY_Y: { tier: low_power, note: Heads unloaded; spindle still rotates at 6300 RPM. This is not stopped-spindle standby. }
+    notes: This exact 8TB HC320 SATA model supports mutually exclusive APM and EPC. B parks heads at full 7200 RPM; C/Y reduce spindle
+      speed to about 6300 RPM; Z and sleep stop the motor. Sleep exit requires a reset. Typical recovery is B 1 s, C/Y 4 s and Z
+      15 s, maximum 30 s. APM levels 1-63 allow reduced-RPM idle after 10 min; 64-127 use 10-73 min, while 128-191 allow head
+      unloading at full RPM and 192-254 restrict deeper idle. These are APM delays, not EPC factory timers or current settings.
+      Coarse ACTIVE/IDLE remains unverified because EPC-disabled idle can include APM reduced-RPM idle. CHECK POWER MODE leaves
+      EPC timers running; media commands stop them and background work can pause them. Reference watts are specific to HC320, with
+      random 8KB QD1 at 40 IOPS, write cache disabled and a 40-degree-C enclosure. Do not borrow HC310 or SAS measurements. Other
+      security and sector-format suffixes remain unverified.
+    variants:
+      - match: ^HGST HUS728T8TALE6L4$
+        rpm: 7200
+        source: datasheet
+        wattage:
+          {
+            IDLE: 7.4,
+            IDLE_A: 7.4,
+            IDLE_B: 6.1,
+            IDLE_C: 4.5,
+            STANDBY_Y: 4.5,
+            STANDBY_Z: 0.6,
+            STANDBY: 0.6,
+            SLEEP: 0.6,
+            ACTIVE: 8.8
+          }
 generic:
   name: Generic / Unknown Drive
   power_mgmt: unknown

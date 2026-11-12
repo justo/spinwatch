@@ -1076,3 +1076,87 @@ test('older Red Pro revisions keep original power columns and distinguish physic
 		expect(resolveVariant(full, matchSpec(full))?.wattage?.IDLE).toBe(idle);
 	}
 });
+
+test('HC310 reference watts separate capacity and sector design without trusting coarse idle', () => {
+	for (const [suffix, idle, b, c, active] of [
+		['6TALE', 5.9, 4.7, 3.6, 7],
+		['4TALE', 4.9, 3.9, 3, 6.1],
+		['4TALA', 5.2, 4.2, 3.2, 6.6],
+	] as const) {
+		for (const security of ['1', '4']) {
+			const model = `HGST HUS726T${suffix}6L${security}`,
+				spec = matchSpec(model);
+			expect(resolveVariant(model, spec)?.wattage).toEqual({
+				IDLE: idle,
+				IDLE_A: idle,
+				IDLE_B: b,
+				IDLE_C: c,
+				STANDBY_Y: c,
+				STANDBY_Z: 0.6,
+				STANDBY: 0.6,
+				SLEEP: 0.6,
+				ACTIVE: active,
+			});
+			expect(resolveTierEntry('IDLE', spec).source).toBe('fallback');
+			expect(resolveTierEntry('STANDBY_Y', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		}
+	}
+	for (const model of ['HGST HUS726T6TALA6L4', 'HGST HUS726T2TALA6L4', 'HGST HUS726T4TALE6L0']) {
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+	}
+});
+
+test('HC550 reference watts apply only to documented SATA cover models', () => {
+	for (const prefix of ['', 'WDC ', 'WDC  ']) {
+		for (const capacity of ['16', '18']) {
+			for (const security of ['1', '4']) {
+				const model = `${prefix}WUH7218${capacity}ALE6L${security}`,
+					spec = matchSpec(model);
+				expect(resolveVariant(model, spec)?.wattage).toEqual({
+					IDLE: 5.6,
+					IDLE_A: 5.6,
+					IDLE_B: 3.6,
+					IDLE_C: 3,
+					STANDBY_Y: 3,
+					STANDBY_Z: 1.1,
+					STANDBY: 1.1,
+					SLEEP: 1.1,
+					ACTIVE: 6.5,
+				});
+				expect(resolveTierEntry('ACTIVE', spec).source).toBe('fallback');
+				expect(resolveTierEntry('STANDBY_Y', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+			}
+		}
+	}
+	for (const model of ['WUH721818ALE601', 'WUH721818ALE6L0', 'WUH721818ALE6L6', 'WUH721818ALN6L4', 'WUH721818AL5204']) {
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+	}
+});
+
+test('HC320 has its own power table and precise rotating standby while coarse idle remains unverified', () => {
+	const model = 'HGST HUS728T8TALE6L4',
+		spec = matchSpec(model);
+	expect(spec.power_mgmt).toBe('both');
+	expect(resolveVariant(model, spec)?.wattage).toEqual({
+		IDLE: 7.4,
+		IDLE_A: 7.4,
+		IDLE_B: 6.1,
+		IDLE_C: 4.5,
+		STANDBY_Y: 4.5,
+		STANDBY_Z: 0.6,
+		STANDBY: 0.6,
+		SLEEP: 0.6,
+		ACTIVE: 8.8,
+	});
+	expect(resolveTierEntry('IDLE', spec).source).toBe('fallback');
+	expect(resolveTierEntry('STANDBY_Y', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+	expect(spec.notes).toContain('not EPC factory timers');
+	for (const other of [
+		'HGST HUS728T8TALE6L1',
+		'HGST HUS728T8TALA6L4',
+		'HGST HUS728T8TALN6L4',
+		'HGST HUS728T8TAL5204',
+	]) {
+		expect(resolveVariant(other, matchSpec(other))).toBeNull();
+	}
+});

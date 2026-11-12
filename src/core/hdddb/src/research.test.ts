@@ -18,6 +18,7 @@ describe('researched model boundaries', () => {
 		['WDC  WUS721010ALE6L4', 'Western Digital Ultrastar DC HC330'],
 		['WDC WUH721414ALE6L4', 'Western Digital Ultrastar DC HC530'],
 		['ST8000NM000A-example', 'Seagate Exos 7E8'],
+		['HGST HUS728T8TALE6L4', 'HGST Ultrastar HC310/320'],
 		['ST18000NT001-example', 'Seagate IronWolf Pro'],
 		['ST20000NE000-example', 'Seagate IronWolf Pro'],
 		['ST8000NE001-example', 'Seagate IronWolf Pro'],
@@ -52,7 +53,7 @@ describe('researched model boundaries', () => {
 		['ST22000NM000E-example', 'Seagate Exos X20/X22'],
 		['ST8000VE001-example', 'Seagate SkyHawk AI'],
 		['TOSHIBA HDWG740EZSTC', 'Toshiba N300/MN NAS HDD'],
-		['HGST HUS728T8TALE6L4', 'HGST Ultrastar HC310/320'],
+		['HGST HUS728T8TALE6L1', 'HGST Ultrastar HC310/320'],
 	])('%s keeps its family without borrowing neighbouring specifications', (model, name) => {
 		expect(matchSpec(model).name).toBe(name);
 		expect(describeDrive(model).researched).toBe(false);
