@@ -73,7 +73,8 @@ bun run src/index.ts   # needs DB_PATH; PROBE_SOCKET must be set or poll loop is
 | `AUTH_RESET` | — | `1` deletes the admin account **and** the TrueNAS key on boot, returning to first-run setup. Read every boot — unset it afterwards |
 | `AUTH_SECRET` | DB-persisted | HMAC secret for session cookies. Unset → generated once and stored in `auth_state` (survives restarts/redeploys); random-per-boot only when there's no DB |
 | `AUTH_SESSION_TTL_DAYS` | `30` | Session cookie lifetime in days (clamped 1–365) |
-| `API_TOKEN` | — | Static bearer token (`Authorization: Bearer` / `X-API-Key`) for scripts |
+| `API_TOKEN` | — | Static bearer token (`Authorization: Bearer` / `X-API-Key`) for scripts. Read-only unless `API_TOKEN_ACCESS=write` |
+| `API_TOKEN_ACCESS` | `read` | `write` lets `API_TOKEN` send writes; the session-only routes stay closed to it (#496) |
 | `AUTH_COOKIE_SECURE` | `false` | Set `true` to mark the session cookie Secure (HTTPS) |
 
 The TrueNAS platform credential is **not** an env var on this side — it is entered
@@ -86,4 +87,7 @@ and `src/routes/auth.ts` (`/api/auth/status`·`/login`·`/logout`). The middlewa
 guards `/api/*`; auth routes, `/api/setup/*` and static SPA assets stay public. Besides the static
 `API_TOKEN`, DB-backed keys minted from the Settings page also authenticate:
 `index.ts` wires `auth.verifyApiKey` to `db/queries/apiKeys`, and `routes/api/keys.ts`
-(behind the guard) manages them. See `docs/AUTH.md`.
+(behind the guard, session-only) manages them. A token is read-only unless minted with write access
+(`api_keys.access`, migration 20; keys that predate it are read-only), and `tokenRefusal` in
+`src/auth/index.ts` keeps every token off token management, database maintenance, the TrueNAS read
+key and the remedy write side whatever its access (#496). See `docs/AUTH.md`.

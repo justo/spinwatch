@@ -463,46 +463,21 @@ describe('database export — password', () => {
 		expect((await call(app, cookie, 'export')).status).toBe(429);
 	});
 
-	test('minting another API key cannot escape an account export lockout', async () => {
-		const { app } = await makeApp({ ...CREDS, API_TOKEN: 'demo-api-token' });
-		const cookie = await sessionCookie(app);
-		const mint = async (name: string, token: string) => {
-			const res = await app.fetch(
-				req('/api/keys', {
-					method: 'POST',
-					headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-					body: JSON.stringify({ name }),
-				}),
-			);
-			expect(res.status).toBe(201);
-			return ((await res.json()) as { token: string }).token;
-		};
-		const first = await mint('demo-first', 'demo-api-token');
-		for (let i = 0; i < 5; i++) {
-			const res = await call(app, '', 'export', {
-				headers: { Authorization: `Bearer ${first}` },
-				body: JSON.stringify({ password: 'nope' }),
-			});
-			expect(res.status).toBe(403);
-		}
-		const replacement = await mint('demo-replacement', first);
-		for (const token of [first, replacement, 'demo-api-token']) {
-			const res = await call(app, '', 'export', { headers: { Authorization: `Bearer ${token}` } });
-			expect(res.status).toBe(429);
-			expect(res.headers.get('Retry-After')).toBeTruthy();
-		}
-		expect((await call(app, cookie, 'export')).status).toBe(429);
-		expect(
-			(
-				await app.fetch(
-					req('/api/auth/login', {
-						method: 'POST',
-						headers: { 'Content-Type': 'application/json' },
-						body: JSON.stringify({ username: 'admin', password: 'hunter22' }),
-					}),
-				)
-			).status,
-		).toBe(200);
+	test('an API token reaches neither the export nor key minting, whatever its access (#496)', async () => {
+		const { app } = await makeApp({ ...CREDS, API_TOKEN: 'demo-api-token', API_TOKEN_ACCESS: 'write' });
+		const mint = await app.fetch(
+			req('/api/keys', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer demo-api-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ name: 'demo' }),
+			}),
+		);
+		expect(mint.status).toBe(403);
+		const res = await call(app, '', 'export', {
+			headers: { Authorization: 'Bearer demo-api-token' },
+			body: JSON.stringify({ password: 'hunter22' }),
+		});
+		expect(res.status).toBe(403);
 	});
 
 	test('refused without the admin password, or with a wrong one', async () => {

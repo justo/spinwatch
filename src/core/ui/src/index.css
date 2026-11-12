@@ -1597,6 +1597,27 @@ a:focus-visible {
 	line-height: 1.5;
 	margin-bottom: 10px;
 }
+.sw-key-access {
+	font-family: var(--font-mono);
+	font-size: 10px;
+	padding: 1px 6px;
+	border-radius: 3px;
+	border: 1px solid var(--ink-3);
+	color: var(--fg-3);
+	margin-left: 6px;
+}
+.sw-key-access--write {
+	color: var(--warn);
+	border-color: currentColor;
+}
+.sw-key-write {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: var(--t-xs);
+	color: var(--fg-2);
+	white-space: nowrap;
+}
 .sw-db-row {
 	display: grid;
 	grid-template-columns: 1fr auto;
