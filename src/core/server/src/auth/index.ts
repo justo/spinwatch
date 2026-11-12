@@ -255,6 +255,7 @@ export type LoginRateLimiter = {
 	reserve(
 		key: string,
 	): { allowed: false; retryAfterSeconds: number } | { allowed: true; finish(success: boolean): boolean };
+	tracked(): number;
 };
 
 export function createLoginRateLimiter({
@@ -265,9 +266,16 @@ export function createLoginRateLimiter({
 	windowMs?: number;
 } = {}): LoginRateLimiter {
 	const buckets = new Map<string, { failures: number; pending: number; resetAt: number }>();
+	let sweptAt = 0;
 	return {
+		tracked: () => buckets.size,
 		reserve(key) {
 			const now = Date.now();
+			// One entry per address that ever failed would otherwise live forever.
+			if (now - sweptAt >= Math.min(windowMs, 60_000)) {
+				sweptAt = now;
+				for (const [k, v] of buckets) if (now >= v.resetAt && v.pending === 0) buckets.delete(k);
+			}
 			let b = buckets.get(key);
 			if (!b || now >= b.resetAt) {
 				b = { failures: 0, pending: 0, resetAt: now + windowMs };

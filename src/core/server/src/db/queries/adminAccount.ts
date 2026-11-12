@@ -9,7 +9,7 @@ export type AdminAccount = { username: string; passwordHash: string; createdAt: 
 export class AdminAccountError extends Error {}
 
 const MIN_PASSWORD_LENGTH = 8;
-const MAX_PASSWORD_LENGTH = 1024;
+export const MAX_PASSWORD_LENGTH = 1024;
 const MAX_USERNAME_LENGTH = 64;
 
 type Row = { username: string; password_hash: string; created_at: number; updated_at: number };
