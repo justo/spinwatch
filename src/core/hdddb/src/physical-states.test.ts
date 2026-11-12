@@ -1002,3 +1002,41 @@ test('BarraCuda Pro numeric rows and reused generation names do not establish un
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 	}
 });
+
+test('older Red Plus models use their own columns and the documented physical RPM', () => {
+	for (const [model, rpm, active, idle, stopped] of [
+		['WD140EFGX', 7200, 6.5, 3, 0.8],
+		['WD140EFFX', 7200, 6.5, 3, 0.8],
+		['WD120EFAX', 7200, 6.3, 2.9, 0.6],
+		['WD101EFAX', 7200, 8.4, 4.6, 0.5],
+		['WD80EFBX', 7200, 8.8, 5.3, 0.8],
+		['WD80EFAX', 7200, 8.8, 5.3, 0.8],
+		['WD80EFZX', 5640, 6.2, 4.1, 0.4],
+		['WD40EFZX', 5400, 4.8, 3.1, 0.4],
+		['WD30EFZX', 5400, 4.8, 3.1, 0.4],
+		['WD20EFZX', 5400, 4.8, 3.1, 0.4],
+		['WD30EFPX', 5400, 4.7, 3.1, 0.3],
+		['WD10EFRX', 5400, 3.3, 2.3, 0.4],
+		['WD10JFCX', 5400, 1.4, 0.6, 0.2],
+	] as const) {
+		const full = `WDC ${model}-example`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(spec.name).toBe('Western Digital Red Plus');
+		expect(v?.rpm).toBe(rpm);
+		expect(v?.wattage).toEqual({ ACTIVE: active, IDLE: idle, STANDBY: stopped, SLEEP: stopped });
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+	}
+	const older = 'WDC WD100EFAX-example';
+	expect(resolveVariant(older, matchSpec(older))).toMatchObject({ wattage: { ACTIVE: 5.7, IDLE: 2.8 } });
+	expect(resolveVariant(older, matchSpec(older))?.rpm).toBeUndefined();
+	for (const model of [
+		'WDC WD140EFBX-example',
+		'WDC WD80EFPZ-example',
+		'WDC WD10JFCX',
+		'prefix WDC WD140EFFX-example',
+	]) {
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+	}
+});

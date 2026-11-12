@@ -1271,8 +1271,7 @@ overlays:
         source: datasheet
         wattage: { ACTIVE: 7.8, IDLE: 6, STANDBY: 1.4, SLEEP: 1.4 }
   - name_match: ^Western Digital Red Plus$
-    model_match: (?:WDC WD120EFAX-.+)|(?:WDC WD100EFAX-.+)|(?:WDC WD80EFAX-.+)|(?:WDC WD60EFRX-.+)|(?:WDC WD40EFRX-.+)|(?:WDC
-      WD30EFRX-.+)|(?:WDC WD20EFRX-.+)|(?:WDC WD10EFRX-.+)
+    model_match: (?:WDC WD100EFAX-.+)|(?:WDC WD60EFRX-.+)|(?:WDC WD40EFRX-.+)|(?:WDC WD30EFRX-.+)|(?:WDC WD20EFRX-.+)
     power_mgmt: unknown
     states:
       ACTIVE: { tier: spinning }
@@ -1282,15 +1281,9 @@ overlays:
     notes: Legacy WD Red CMR models, now matched by the upstream Red Plus family. The 5400 RPM Class designation is not used as an
       exact spindle speed. APM/EPC support is unspecified.
     variants:
-      - match: ^WDC WD120EFAX-.+$
-        source: datasheet
-        wattage: { ACTIVE: 6.3, IDLE: 2.9, STANDBY: 0.6, SLEEP: 0.6 }
       - match: ^WDC WD100EFAX-.+$
         source: datasheet
         wattage: { ACTIVE: 5.7, IDLE: 2.8, STANDBY: 0.5, SLEEP: 0.5 }
-      - match: ^WDC WD80EFAX-.+$
-        source: datasheet
-        wattage: { ACTIVE: 8.8, IDLE: 5.3, STANDBY: 0.8, SLEEP: 0.8 }
       - match: ^WDC WD60EFRX-.+$
         source: datasheet
         wattage: { ACTIVE: 5.3, IDLE: 3.4, STANDBY: 0.4, SLEEP: 0.4 }
@@ -1303,9 +1296,6 @@ overlays:
       - match: ^WDC WD20EFRX-.+$
         source: datasheet
         wattage: { ACTIVE: 4.1, IDLE: 2.7, STANDBY: 0.4, SLEEP: 0.4 }
-      - match: ^WDC WD10EFRX-.+$
-        source: datasheet
-        wattage: { ACTIVE: 3.3, IDLE: 2.3, STANDBY: 0.4, SLEEP: 0.4 }
   - name_match: ^Western Digital Ultrastar DC HC330$
     model_match: (?:(WDC  )?WUS721010ALE6L[14])
     power_mgmt: both
@@ -2383,6 +2373,61 @@ overlays:
       - match: ^ST(8000DM005|6000DM004)-.+$
         rpm: 7200
         source: datasheet
+  - name_match: ^Western Digital Red Plus$
+    model_match: (?:WDC WD140EF[GF]X-.+)|(?:WDC WD101EFAX-.+)|(?:WDC WD80EFBX-.+)|(?:WDC WD80EFZX-.+)|(?:WDC WD[234]0EFZX-.+)|(?:WDC
+      WD30EFPX-.+)|(?:WDC WD10JFCX-.+)|(?:WDC WD120EFAX-.+)|(?:WDC WD80EFAX-.+)|(?:WDC WD10EFRX-.+)
+    power_mgmt: unknown
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      STANDBY: { tier: sleep }
+      SLEEP: { tier: sleep }
+    notes: These exact CMR Red Plus models have published physical RPM and per-model read/write, idle, standby and sleep averages at
+      room temperature. WD140EFFX, WD120EFAX, WD101EFAX and WD80EFAX physically run at 7200 RPM although IDENTIFY DEVICE may
+      report the older 5400 performance-class designation. The distinct WD100EFAX is not WD101EFAX and does not inherit its RPM or
+      power block. The 2.5-inch WD10JFCX uses its own much lower power figures. APM/EPC capability and advanced-state meanings
+      remain unverified.
+    variants:
+      - match: ^WDC WD140EF[GF]X-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.5, IDLE: 3, STANDBY: 0.8, SLEEP: 0.8 }
+      - match: ^WDC WD101EFAX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.4, IDLE: 4.6, STANDBY: 0.5, SLEEP: 0.5 }
+      - match: ^WDC WD80EFBX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.8, IDLE: 5.3, STANDBY: 0.8, SLEEP: 0.8 }
+      - match: ^WDC WD80EFZX-.+$
+        rpm: 5640
+        source: datasheet
+        wattage: { ACTIVE: 6.2, IDLE: 4.1, STANDBY: 0.4, SLEEP: 0.4 }
+      - match: ^WDC WD[234]0EFZX-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 4.8, IDLE: 3.1, STANDBY: 0.4, SLEEP: 0.4 }
+      - match: ^WDC WD30EFPX-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 4.7, IDLE: 3.1, STANDBY: 0.3, SLEEP: 0.3 }
+      - match: ^WDC WD10JFCX-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 1.4, IDLE: 0.6, STANDBY: 0.2, SLEEP: 0.2 }
+      - match: ^WDC WD120EFAX-.+$
+        source: datasheet
+        wattage: { ACTIVE: 6.3, IDLE: 2.9, STANDBY: 0.6, SLEEP: 0.6 }
+        rpm: 7200
+      - match: ^WDC WD80EFAX-.+$
+        source: datasheet
+        wattage: { ACTIVE: 8.8, IDLE: 5.3, STANDBY: 0.8, SLEEP: 0.8 }
+        rpm: 7200
+      - match: ^WDC WD10EFRX-.+$
+        source: datasheet
+        wattage: { ACTIVE: 3.3, IDLE: 2.3, STANDBY: 0.4, SLEEP: 0.4 }
+        rpm: 5400
 generic:
   name: Generic / Unknown Drive
   power_mgmt: unknown
