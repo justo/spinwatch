@@ -266,6 +266,95 @@ overlays:
         source: datasheet
         wattage: { IDLE: 5.7, ACTIVE: 7.7, STANDBY: 1.2, STANDBY_Z: 1.2, SLEEP: 1.2 }
   - name_match: ^Seagate IronWolf Pro$
+    model_match: ST(10000|[2468]000)NT001-.+
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A:
+        {
+          tier: spinning,
+          note: Full spindle speed with reduced electronics. Transitions to head-unloaded modes contribute to Load_Cycle_Count.
+        }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full speed. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: These exact 2/4/6/8/10TB NT001 models support PowerChoice EPC, including the 2TB model. A/B retain full RPM, C reduces
+      speed and Z stops the spindle; Y is reserved. Published default timers are A 100 ms, B 2 min, C 4 min and Z 15 min; current
+      enabled settings must be read from the drive. Standby-to-ready is 23 seconds typical and 30 seconds maximum under normal
+      conditions. Use each capacity row rather than neighbouring NE-generation figures. The 2TB idle specifications disagree (3.8
+      W in the manual versus 5.5 W in the catalog), so no single idle estimate is assigned to that model. Advanced-condition
+      wattages are not inferred.
+    variants:
+      - match: ^ST(10000|8000)NT001-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 7.8, ACTIVE: 10.1, STANDBY: 1, STANDBY_Z: 1, SLEEP: 1 }
+      - match: ^ST6000NT001-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 7.1, ACTIVE: 9.3, STANDBY: 1, STANDBY_Z: 1, SLEEP: 1 }
+      - match: ^ST4000NT001-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.5, ACTIVE: 8.7, STANDBY: 1, STANDBY_Z: 1, SLEEP: 1 }
+      - match: ^ST2000NT001-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.7, STANDBY: 1, STANDBY_Z: 1, SLEEP: 1 }
+  - name_match: ^Seagate IronWolf Pro$
+    model_match: ST10000NE000-.+
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A:
+        {
+          tier: spinning,
+          note: Full spindle speed with reduced electronics. Transitions to head-unloaded modes contribute to Load_Cycle_Count.
+        }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full speed. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: This five-disk 10TB model supports PowerChoice EPC. A/B retain full RPM, C reduces speed and Z stops the spindle; Y is
+      reserved. Published default timers are A 100 ms, B 2 min, C 4 min and Z 15 min; read the drive logs for current settings.
+      Standby-to-ready is 23 seconds typical, 30 seconds maximum under normal conditions. Operating watts use an IDEMA
+      three-stream workload. Advanced-condition watts are not inferred from the distinct NE0004/NE0008 designs.
+    variants:
+      - match: ^ST10000NE000-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 7.76, ACTIVE: 10.09, STANDBY: 0.96, STANDBY_Z: 0.96, SLEEP: 0.96 }
+  - name_match: ^Seagate IronWolf Pro$
+    model_match: ST12000NE0007-.+
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A:
+        {
+          tier: spinning,
+          note: Full spindle speed with reduced electronics. Transitions to head-unloaded modes contribute to Load_Cycle_Count.
+        }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full speed. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: This exact 12TB NE0007 model supports PowerChoice EPC. A/B retain full RPM, C reduces speed and Z stops the spindle; Y is
+      reserved. Published default timers are A 100 ms, B 2 min, C 4 min and Z 15 min; read the drive logs for current settings.
+      Standby-to-ready is 20 seconds typical, 30 seconds maximum under normal conditions. The eight-disk power block is not
+      substituted for neighbouring 10TB or NE0008 models. A combined active-workload average and sleep watts are not inferred.
+    variants:
+      - match: ^ST12000NE0007-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.12, IDLE_A: 5.11, IDLE_B: 3.4, IDLE_C: 2.63, STANDBY: 1.05, STANDBY_Z: 1.05 }
+  - name_match: ^Seagate IronWolf Pro$
     model_match: ST22000NT001-.+
     power_mgmt: epc
     states:
@@ -692,20 +781,46 @@ overlays:
   - name_match: ^Seagate IronWolf$
     model_match: ST6000VN001-.+
     power_mgmt: unknown
-    notes: ST6000VN001 is a 5400 RPM design. Its three internal idle modes keep the spindle rotating; internal low-power idle parks
-      heads and is specified at 3.4 W, but that figure is not assigned to every generic IDLE reading. APM and AAM are explicitly
-      unsupported. EPC support is not established, and internal idle names are not EPC state IDs. Standby and sleep stop the
-      spindle. Do not borrow 7200 RPM ST6000VN0033 data.
+    notes: ST6000VN001 is a 5400 RPM design. Its model-specific catalog gives a nominal 3.4 W idle average; a newer shared 6/8TB table
+      is not substituted for that exact-model value. Internal low-power idle parks the heads while keeping the spindle rotating;
+      internal idle names do not establish EPC state IDs. APM and AAM are explicitly unsupported. EPC support is not established.
+      Standby and sleep stop the spindle. Do not borrow 7200 RPM ST6000VN0033 data.
     variants:
       - match: ^ST6000VN001-.+$
         rpm: 5400
         source: datasheet
-        wattage: { ACTIVE: 5.3, STANDBY: 0.25, SLEEP: 0.25 }
+        wattage: { ACTIVE: 5.3, STANDBY: 0.25, SLEEP: 0.25, IDLE: 3.4 }
     states:
       ACTIVE: { tier: spinning }
       IDLE: { tier: spinning }
       STANDBY: { tier: sleep }
       SLEEP: { tier: sleep }
+  - name_match: ^Seagate IronWolf$
+    model_match: ST(8000VN002|6000VN006|[34]000VN006|2000VN003|1000VN008)-.+
+    power_mgmt: unknown
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      STANDBY: { tier: sleep }
+      SLEEP: { tier: sleep }
+    notes: These exact 5400 RPM models document basic ATA power modes. All three internal idle modes keep the spindle rotating;
+      internal low-power idle parks the heads and is not EPC IDLE_C. Standby and sleep stop the motor; leaving sleep requires a
+      reset. APM/EPC capability is not established here. Published idle watts use the manufacturer's SATA link power-management
+      test setting and can vary with the host/link configuration. Operating power uses the specified seek/read/write/idle
+      workload. Neighbouring 5900/7200 RPM models do not inherit these values.
+    variants:
+      - match: ^ST(8000VN002|6000VN006)-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { IDLE: 4, ACTIVE: 5.3, STANDBY: 0.25, SLEEP: 0.25 }
+      - match: ^ST[34]000VN006-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { IDLE: 3.2, ACTIVE: 3.7, STANDBY: 0.25, SLEEP: 0.25 }
+      - match: ^ST(2000VN003|1000VN008)-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { IDLE: 2.8, ACTIVE: 3.1, STANDBY: 0.25, SLEEP: 0.25 }
   - name_match: ^Seagate SkyHawk AI$
     model_match: ST(1[24]000VE0008|10000VE0008|16000VE000)-.+
     power_mgmt: epc
@@ -1598,6 +1713,31 @@ overlays:
       - match: ^(Hitachi |HGST )?HUS7240[234]0ALE64[01]$
         rpm: 7200
         source: datasheet
+  - name_match: ^Toshiba N300/MN NAS HDD$
+    model_match: TOSHIBA MN10ADA(?:400E|[68]00|10T)S
+    power_mgmt: unknown
+    states:
+      IDLE: { tier: spinning }
+    notes: These exact MN10ADA bulk models have published 7200 RPM, active-idle and operating watts. The sheet lists them alongside
+      N300 retail part numbers, but their unlisted standby/sleep watts and APM/EPC capability are not borrowed from neighbouring
+      HDWG or enterprise MG models. Active-idle power does not establish advanced power-condition support or spindle behaviour.
+    variants:
+      - match: ^TOSHIBA MN10ADA400ES$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.14, ACTIVE: 7.43 }
+      - match: ^TOSHIBA MN10ADA600S$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.92, ACTIVE: 8.19 }
+      - match: ^TOSHIBA MN10ADA800S$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.74, ACTIVE: 9.07 }
+      - match: ^TOSHIBA MN10ADA10TS$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.74, ACTIVE: 9.07 }
 generic:
   name: Generic / Unknown Drive
   power_mgmt: unknown

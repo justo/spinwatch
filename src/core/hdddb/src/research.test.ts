@@ -43,15 +43,15 @@ describe('researched model boundaries', () => {
 	test.each([
 		['WDC WD80EMAZ-example', 'Western Digital Ultrastar (He10/12)'],
 		['WDC WD120EMFZ-example', 'Western Digital Red (CMR)'],
-		['ST8000VN002-example', 'Seagate IronWolf'],
+		['ST8000VN007-example', 'Seagate IronWolf'],
 		['ST3000VN008-example', 'Seagate IronWolf'],
 		['ST4000VN007-example', 'Seagate IronWolf'],
-		['ST10000NE000-example', 'Seagate IronWolf Pro'],
+		['ST12000NT002-example', 'Seagate IronWolf Pro'],
 		['ST8000NM001A-example', 'Seagate Exos 7E8'],
 		['ST8000AS0003-example', 'Seagate Exos 5E8'],
 		['ST22000NM000E-example', 'Seagate Exos X20/X22'],
 		['ST8000VE001-example', 'Seagate SkyHawk AI'],
-		['TOSHIBA MN10ADA600S', 'Toshiba N300/MN NAS HDD'],
+		['TOSHIBA HDWG740EZSTC', 'Toshiba N300/MN NAS HDD'],
 		['HGST HUS728T8TALE6L4', 'HGST Ultrastar HC310/320'],
 	])('%s keeps its family without borrowing neighbouring specifications', (model, name) => {
 		expect(matchSpec(model).name).toBe(name);

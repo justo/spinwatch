@@ -111,7 +111,7 @@ test('per-model IronWolf figures do not leak through shared capacity tables', ()
 	}
 	const catalogOnly = describeDrive('ST6000VN001-example');
 	expect(catalogOnly.variant?.rpm).toBe(5400);
-	expect(catalogOnly.variant?.wattage?.IDLE).toBeUndefined();
+	expect(catalogOnly.variant?.wattage?.IDLE).toBe(3.4);
 	expect(catalogOnly.variant?.wattage?.STANDBY).toBe(0.25);
 	expect(catalogOnly.states.find(s => s.state === 'IDLE_C')?.source).toBe('fallback');
 });
@@ -336,7 +336,7 @@ test('helium IronWolf Pro suffixes keep their own power blocks', () => {
 		expect(resolveVariant(full, spec)?.wattage).toMatchObject({ IDLE: idle, IDLE_B: b, IDLE_C: c, STANDBY: z });
 		expect(resolveVariant(full, spec)?.wattage?.SLEEP).toBeUndefined();
 	}
-	expect(describeDrive('ST10000NE000-example').researched).toBe(false);
+	expect(resolveVariant('ST10000NE000-example', matchSpec('ST10000NE000-example'))?.wattage?.IDLE).toBe(7.76);
 });
 
 test('current NT models use the corrected manual timer scope without borrowing a 24TB suffix', () => {
@@ -490,4 +490,107 @@ test('HC560 research does not cross generations, interfaces, pin configurations 
 		expect(resolveVariant(model, unscoped)).toBeNull();
 		expect(describeDrive(model).researched).toBe(false);
 	}
+});
+
+test('dedicated 10TB and 12TB Pro designs use their own power blocks and recovery times', () => {
+	for (const [model, idle, standby, wake] of [
+		['ST10000NE000-example', 7.76, 0.96, '23 seconds typical'],
+		['ST12000NE0007-example', 5.12, 1.05, '20 seconds typical'],
+	] as const) {
+		const spec = matchSpec(model),
+			v = resolveVariant(model, spec);
+		expect(spec.power_mgmt).toBe('epc');
+		expect(v?.wattage).toMatchObject({ IDLE: idle, STANDBY: standby, STANDBY_Z: standby });
+		expect(spec.notes).toContain(wake);
+		expect(resolveTierEntry('IDLE_B', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
+	}
+	const ten = 'ST10000NE000-example',
+		twelve = 'ST12000NE0007-example';
+	expect(resolveVariant(ten, matchSpec(ten))?.wattage).toEqual({
+		IDLE: 7.76,
+		ACTIVE: 10.09,
+		STANDBY: 0.96,
+		STANDBY_Z: 0.96,
+		SLEEP: 0.96,
+	});
+	expect(resolveVariant(twelve, matchSpec(twelve))?.wattage).toEqual({
+		IDLE: 5.12,
+		IDLE_A: 5.11,
+		IDLE_B: 3.4,
+		IDLE_C: 2.63,
+		STANDBY: 1.05,
+		STANDBY_Z: 1.05,
+	});
+	const older = 'ST10000NE0004-example';
+	expect(resolveVariant(older, matchSpec(older))?.wattage?.IDLE).toBe(4.42);
+	expect(describeDrive('ST10000NE000').generic).toBe(true);
+});
+
+test('MN10 bulk NAS figures are explicitly published rather than inherited from retail or MG models', () => {
+	for (const [suffix, idle, active] of [
+		['400ES', 4.14, 7.43],
+		['600S', 4.92, 8.19],
+		['800S', 5.74, 9.07],
+		['10TS', 5.74, 9.07],
+	] as const) {
+		const model = `TOSHIBA MN10ADA${suffix}`,
+			spec = matchSpec(model),
+			v = resolveVariant(model, spec);
+		expect(spec.name).toBe('Toshiba N300/MN NAS HDD');
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(v?.rpm).toBe(7200);
+		expect(v?.wattage).toEqual({ IDLE: idle, ACTIVE: active });
+		expect(resolveTierEntry('IDLE', spec).source).toBe('researched');
+		expect(resolveTierEntry('STANDBY', spec).source).toBe('fallback');
+		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+	}
+	for (const model of ['TOSHIBA MN10ADA400E', 'TOSHIBA MN10ADA600', 'TOSHIBA MN11ACA22TS']) {
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+	}
+});
+
+test('small NT001 Pro models include EPC at 2TB without borrowing the v6 support exception', () => {
+	for (const [capacity, idle, active] of [
+		[10000, 7.8, 10.1],
+		[8000, 7.8, 10.1],
+		[6000, 7.1, 9.3],
+		[4000, 5.5, 8.7],
+		[2000, undefined, 6.7],
+	] as const) {
+		const model = `ST${capacity}NT001-example`,
+			spec = matchSpec(model),
+			v = resolveVariant(model, spec);
+		expect(spec.power_mgmt).toBe('epc');
+		expect(v?.wattage?.IDLE).toBe(idle);
+		expect(v?.wattage).toMatchObject({ ACTIVE: active, STANDBY: 1, STANDBY_Z: 1, SLEEP: 1 });
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		expect(spec.notes).toContain('C 4 min');
+	}
+	expect(matchSpec('ST2000NE0025-example').power_mgmt).toBe('unknown');
+	expect(resolveVariant('ST12000NT002-example', matchSpec('ST12000NT002-example'))).toBeNull();
+});
+
+test('newer 5400 RPM IronWolf models do not inherit 5900/7200 RPM watts or turn internal idle names into EPC', () => {
+	for (const [model, idle, active] of [
+		['ST8000VN002', 4, 5.3],
+		['ST6000VN006', 4, 5.3],
+		['ST4000VN006', 3.2, 3.7],
+		['ST3000VN006', 3.2, 3.7],
+		['ST2000VN003', 2.8, 3.1],
+		['ST1000VN008', 2.8, 3.1],
+	] as const) {
+		const full = `${model}-example`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(v?.rpm).toBe(5400);
+		expect(v?.wattage).toEqual({ IDLE: idle, ACTIVE: active, STANDBY: 0.25, SLEEP: 0.25 });
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveTierEntry('IDLE', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+	}
+	expect(resolveVariant('ST8000VN0022-example', matchSpec('ST8000VN0022-example'))?.rpm).toBe(7200);
+	expect(resolveVariant('ST6000VN001-example', matchSpec('ST6000VN001-example'))?.wattage?.IDLE).toBe(3.4);
+	expect(resolveVariant('ST4000VN008-example', matchSpec('ST4000VN008-example'))?.rpm).toBe(5900);
 });
