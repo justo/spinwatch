@@ -160,10 +160,31 @@ A login is meant to stick — this is a homelab dashboard, not a bank.
   deployment with neither (no DB at all) falls back to a random per-boot secret
   that logs everyone out on restart.
 
-Changing `AUTH_SECRET`, wiping the database, changing the username, or running an
-`AUTH_RESET` invalidates outstanding sessions — that (plus the logout button) is
-the way to kick a session out early, since there is no server-side session store
-to revoke.
+### Ending sessions (#492)
+
+There is no session store. Instead, every cookie carries a **session generation**,
+a counter kept in `auth_state`, and a cookie whose generation is not the current
+one is refused. Bumping it ends every outstanding session at once, including a
+copy of the cookie taken from another app on the same hostname. These bump it:
+
+- **Signing out** (the sidebar, or **Sign out everywhere** under Settings →
+  Account). With one counter, signing out ends **every** session on every device,
+  not only this browser's. Only a valid session can do it, so a stray request
+  cannot sign the admin out.
+- **Changing the password** (Settings → Account: current password, then the new
+  one twice). It ends every other session and hands this browser a fresh cookie.
+  It needs a browser session (an API token cannot change it), it shares one
+  lockout of five wrong passwords per 15 minutes, and the new password follows
+  setup's rules.
+- `AUTH_RESET` and a database **reset**, so re-creating the same username does not
+  bring back old cookies.
+
+Cookies issued before this existed carry no generation and read as generation 0,
+so an upgrade signs nobody out; the first sign-out ends them. The counter lives
+in `auth_state`, so an import keeps it.
+
+Changing `AUTH_SECRET`, wiping the database or changing the username still
+invalidates sessions too. API tokens are not sessions: revoke those in Settings.
 
 ## Database maintenance (export / import / reset)
 

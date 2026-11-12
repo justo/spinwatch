@@ -6,6 +6,9 @@ import { api } from '../api';
 import { TimeFormatProvider } from '../hooks/useTimeFormat';
 import { resetSystemChangesEnabledForTests, useSystemChangesEnabled } from '../hooks/useSystemChangesEnabled';
 
+// Needs the auth context; covered on its own in AccountCard.test.tsx.
+vi.mock('../components/AccountCard', () => ({ AccountCard: () => null }));
+
 beforeEach(() => {
 	vi.restoreAllMocks();
 	resetSystemChangesEnabledForTests();

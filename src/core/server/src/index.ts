@@ -71,7 +71,7 @@ const app = new Hono();
 app.get('/health', c => c.text('ok'));
 // Auth and setup endpoints are public; everything else under /api requires a
 // session or API token.
-app.route('/api/auth', authRoutes(auth));
+app.route('/api/auth', authRoutes(auth, db));
 // Public until the instance is claimed, and 409 afterwards.
 app.route('/api/setup', setupRoutes(db, auth));
 app.use('/api/*', authMiddleware(auth));

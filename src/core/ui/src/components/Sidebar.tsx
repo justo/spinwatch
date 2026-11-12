@@ -210,6 +210,7 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 					<button
 						type="button"
 						className="sw-btn sw-btn--ghost sw-signout"
+						title="Ends every session on every device"
 						onClick={() => {
 							logout();
 							onNavigate?.();

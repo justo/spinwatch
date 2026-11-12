@@ -17,7 +17,7 @@ async function makeApp(env: Record<string, string | undefined>) {
 	await bootstrapAdminAccount(db, env as NodeJS.ProcessEnv, quiet);
 	const cfg = await initAuth(env as NodeJS.ProcessEnv, { loadAccount: () => getAdminAccount(db) });
 	const app = new Hono();
-	app.route('/api/auth', authRoutes(cfg));
+	app.route('/api/auth', authRoutes(cfg, db));
 	app.route('/api/setup', setupRoutes(db, cfg));
 	app.use('/api/*', authMiddleware(cfg));
 	app.get('/api/secret', c => c.json({ ok: true }));
@@ -294,5 +294,114 @@ describe('API token', () => {
 		const app = await makeApp(env);
 		const res = await app.fetch(req('/api/secret', { headers: { authorization: 'Bearer wrong' } }));
 		expect(res.status).toBe(401);
+	});
+});
+
+describe('ending sessions (#492)', () => {
+	async function login(app: Hono, password = 'hunter22'): Promise<string> {
+		const res = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password }));
+		expect(res.status).toBe(200);
+		return (res.headers.get('set-cookie') ?? '').split(';')[0]!;
+	}
+
+	test('a copy of the cookie taken before logout no longer authenticates', async () => {
+		const app = await makeApp(CREDS);
+		const cookie = await login(app);
+		const copy = cookie;
+		await app.fetch(req('/api/auth/logout', { method: 'POST', headers: { cookie } }));
+		expect((await statusOf(app, copy)).authenticated).toBe(false);
+	});
+
+	test('logout signs out every session, not only this browser', async () => {
+		const app = await makeApp(CREDS);
+		const phone = await login(app);
+		const laptop = await login(app);
+		await app.fetch(req('/api/auth/logout', { method: 'POST', headers: { cookie: phone } }));
+		expect((await statusOf(app, laptop)).authenticated).toBe(false);
+	});
+
+	test('a logout without a valid session ends nothing', async () => {
+		const app = await makeApp(CREDS);
+		const cookie = await login(app);
+		await app.fetch(req('/api/auth/logout', { method: 'POST' }));
+		expect((await statusOf(app, cookie)).authenticated).toBe(true);
+	});
+
+	test('a cookie issued before the counter existed still works until the next logout', async () => {
+		const db = openMemoryDb();
+		await bootstrapAdminAccount(db, CREDS as NodeJS.ProcessEnv, quiet);
+		const cfg = await initAuth(CREDS as NodeJS.ProcessEnv, { loadAccount: () => getAdminAccount(db) });
+		const body = Buffer.from(JSON.stringify({ sub: 'admin', exp: Math.floor(Date.now() / 1000) + 3600 })).toString(
+			'base64url',
+		);
+		const sig = Buffer.from(await crypto.subtle.sign('HMAC', cfg.secret, new TextEncoder().encode(body))).toString(
+			'base64url',
+		);
+		const app = new Hono();
+		app.route('/api/auth', authRoutes(cfg, db));
+		const cookie = `sw_session=${body}.${sig}`;
+		expect((await statusOf(app, cookie)).authenticated).toBe(true);
+		await app.fetch(req('/api/auth/logout', { method: 'POST', headers: { cookie } }));
+		expect((await statusOf(app, cookie)).authenticated).toBe(false);
+	});
+});
+
+describe('changing the password (#492)', () => {
+	const change = (cookie: string | null, body: unknown, headers: Record<string, string> = {}) =>
+		jsonPost('/api/auth/password', body, cookie ? { cookie, ...headers } : headers);
+
+	async function login(app: Hono, password = 'hunter22'): Promise<Response> {
+		return app.fetch(jsonPost('/api/auth/login', { username: 'admin', password }));
+	}
+	const cookieOf = (res: Response) => (res.headers.get('set-cookie') ?? '').split(';')[0]!;
+
+	test('needs the current password, then ends every other session and keeps this one', async () => {
+		const app = await makeApp(CREDS);
+		const mine = cookieOf(await login(app));
+		const other = cookieOf(await login(app));
+
+		expect((await app.fetch(change(mine, { current: 'wrong', next: 'correct horse' }))).status).toBe(403);
+		expect((await statusOf(app, other)).authenticated).toBe(true);
+
+		const res = await app.fetch(change(mine, { current: 'hunter22', next: 'correct horse' }));
+		expect(res.status).toBe(200);
+		expect((await statusOf(app, other)).authenticated).toBe(false);
+		expect((await statusOf(app, mine)).authenticated).toBe(false);
+		expect((await statusOf(app, cookieOf(res))).authenticated).toBe(true);
+
+		expect((await login(app, 'hunter22')).status).toBe(401);
+		expect((await login(app, 'correct horse')).status).toBe(200);
+	});
+
+	test('a new password setup would refuse is refused, and nothing changes', async () => {
+		const app = await makeApp(CREDS);
+		const mine = cookieOf(await login(app));
+		const res = await app.fetch(change(mine, { current: 'hunter22', next: 'short' }));
+		expect(res.status).toBe(400);
+		expect((await statusOf(app, mine)).authenticated).toBe(true);
+		expect((await login(app, 'hunter22')).status).toBe(200);
+	});
+
+	test('an API token cannot change it, nor can nobody', async () => {
+		const app = await makeApp({ ...CREDS, API_TOKEN: 'tok' });
+		const body = { current: 'hunter22', next: 'correct horse' };
+		expect((await app.fetch(change(null, body, { Authorization: 'Bearer tok' }))).status).toBe(401);
+		expect((await app.fetch(change(null, body))).status).toBe(401);
+	});
+});
+
+describe('the counter outlives the account (#492)', () => {
+	test('a cookie from before AUTH_RESET stays dead when the same username is set up again', async () => {
+		const db = openMemoryDb();
+		await bootstrapAdminAccount(db, CREDS as NodeJS.ProcessEnv, quiet);
+		const cfg = await initAuth(CREDS as NodeJS.ProcessEnv, { loadAccount: () => getAdminAccount(db) });
+		const app = new Hono();
+		app.route('/api/auth', authRoutes(cfg, db));
+		const res = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'hunter22' }));
+		const old = (res.headers.get('set-cookie') ?? '').split(';')[0]!;
+
+		await bootstrapAdminAccount(db, { ...CREDS, AUTH_RESET: '1' } as NodeJS.ProcessEnv, quiet);
+		expect(getAdminAccount(db)?.username).toBe('admin');
+		expect((await statusOf(app, old)).authenticated).toBe(false);
 	});
 });

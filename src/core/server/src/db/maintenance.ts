@@ -16,6 +16,7 @@ import { Database } from 'bun:sqlite';
 import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { migrations, runMigrations } from './migrations';
+import { endAllSessions } from './queries/adminAccount';
 
 // What an import must not take from the payload, for the reason in the header.
 // `admin_account` is here so the operator running the restore stays signed in
@@ -215,6 +216,8 @@ export function resetDatabase(db: Database): ResetResult {
 		// Rebuilds from migration 1, which re-seeds the config defaults.
 		db.exec('DELETE FROM schema_migrations');
 		runMigrations(db);
+		// The account is gone, so its sessions go too, even if setup reuses the name.
+		endAllSessions(db);
 	} finally {
 		db.exec('PRAGMA foreign_keys = ON');
 	}

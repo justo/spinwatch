@@ -141,7 +141,8 @@ export async function verifyCredentials(cfg: AuthConfig, username: string, passw
 	return userOk && passOk;
 }
 
-type SessionPayload = { sub: string; exp: number };
+// `gen` is absent from cookies issued before #492; those read as generation 0.
+type SessionPayload = { sub: string; exp: number; gen?: number };
 
 async function sign(cfg: AuthConfig, data: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
 	const sig = await crypto.subtle.sign('HMAC', cfg.secret, data);
@@ -153,6 +154,7 @@ export async function signSession(cfg: AuthConfig, username: string): Promise<st
 	const payload: SessionPayload = {
 		sub: username,
 		exp: Math.floor(Date.now() / 1000) + cfg.sessionTtlSeconds,
+		gen: cfg.account()?.sessionGeneration ?? 0,
 	};
 	const body = b64urlEncode(enc.encode(JSON.stringify(payload)));
 	const sig = b64urlEncode(await sign(cfg, enc.encode(body)));
@@ -161,6 +163,10 @@ export async function signSession(cfg: AuthConfig, username: string): Promise<st
 
 // Returns the username, or null when the token is invalid or expired.
 export async function verifySession(cfg: AuthConfig, token: string): Promise<string | null> {
+	return (await readSession(cfg, token))?.sub ?? null;
+}
+
+async function readSession(cfg: AuthConfig, token: string): Promise<{ sub: string; gen: number } | null> {
 	const dot = token.indexOf('.');
 	if (dot < 0) return null;
 	const body = token.slice(0, dot);
@@ -184,7 +190,8 @@ export async function verifySession(cfg: AuthConfig, token: string): Promise<str
 	try {
 		const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf-8')) as SessionPayload;
 		if (typeof payload.exp !== 'number' || payload.exp < Math.floor(Date.now() / 1000)) return null;
-		return typeof payload.sub === 'string' ? payload.sub : null;
+		if (typeof payload.sub !== 'string') return null;
+		return { sub: payload.sub, gen: typeof payload.gen === 'number' ? payload.gen : 0 };
 	} catch {
 		return null;
 	}
@@ -225,12 +232,20 @@ export async function authenticate(c: Context, cfg: AuthConfig): Promise<string 
 		const principal = cfg.verifyApiKey(token);
 		if (principal) return principal;
 	}
+	return authenticateSession(c, cfg);
+}
+
+// The cookie alone, ignoring any bearer token: for routes a token must never reach.
+export async function authenticateSession(c: Context, cfg: AuthConfig): Promise<string | null> {
+	const account = cfg.account();
+	if (!account) return null;
 	const cookie = getCookie(c, SESSION_COOKIE);
 	if (!cookie) return null;
-	const sub = await verifySession(cfg, cookie);
-	// There is no session store to revoke, so a cookie naming an account that no
-	// longer exists under that name is what makes AUTH_RESET and a rename bite.
-	return sub && sub === account.username ? sub : null;
+	const session = await readSession(cfg, cookie);
+	// A rename or AUTH_RESET changes the name; logout and a password change bump
+	// the generation (#492). Either ends every outstanding cookie.
+	if (!session || session.sub !== account.username || session.gen !== account.sessionGeneration) return null;
+	return session.sub;
 }
 
 // Pending checks consume slots too, so concurrent requests cannot outrun the limit.

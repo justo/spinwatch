@@ -154,6 +154,12 @@ export const auth = {
 			body: JSON.stringify({ username, password }),
 		}),
 	logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+	changePassword: (current: string, next: string) =>
+		requestWithReason<{ ok: boolean }>('/api/auth/password', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ current, next }),
+		}),
 };
 
 // One pool's ZFS state (#209), from GET /api/pools. Distinct from the per-drive

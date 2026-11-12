@@ -1,4 +1,11 @@
 import { Hono, type Context } from 'hono';
+import type { Database } from 'bun:sqlite';
+import {
+	AdminAccountError,
+	MAX_PASSWORD_LENGTH,
+	changeAdminPassword,
+	endAllSessions,
+} from '../db/queries/adminAccount';
 import { getConnInfo } from 'hono/bun';
 import {
 	type AuthConfig,
@@ -7,6 +14,7 @@ import {
 	setSessionCookie,
 	clearSessionCookie,
 	authenticate,
+	authenticateSession,
 	createLoginRateLimiter,
 	setupRequired,
 } from '../auth';
@@ -25,9 +33,11 @@ function clientKey(c: Context): string {
 }
 
 // Unprotected auth endpoints. Mounted at /api/auth, BEFORE the auth middleware.
-export function authRoutes(cfg: AuthConfig) {
+// `db` is absent only in tests that never sign out or change the password.
+export function authRoutes(cfg: AuthConfig, db?: Database) {
 	const app = new Hono();
 	const loginLimiter = createLoginRateLimiter();
+	const passwordLimiter = createLoginRateLimiter();
 
 	// What the frontend loads first: setup, login, or the app.
 	app.get('/status', async c => {
@@ -71,9 +81,45 @@ export function authRoutes(cfg: AuthConfig) {
 		}
 	});
 
-	app.post('/logout', c => {
+	// One counter and no session store, so signing out ends every session (#492).
+	// Only a valid session can do it, or any page could sign the admin out.
+	app.post('/logout', async c => {
+		if (db && (await authenticateSession(c, cfg))) endAllSessions(db);
 		clearSessionCookie(c);
 		return c.json({ ok: true });
+	});
+
+	// Session-only: a token must not be able to take the account over.
+	app.post('/password', async c => {
+		if (!db || !(await authenticateSession(c, cfg))) return c.json({ error: 'unauthorized' }, 401);
+		const gate = passwordLimiter.reserve('admin:1');
+		if (!gate.allowed) {
+			c.header('Retry-After', String(gate.retryAfterSeconds));
+			return c.json({ error: 'too many wrong passwords; try again later' }, 429);
+		}
+		let authenticated = false;
+		try {
+			const body = (await c.req.json().catch(() => null)) as { current?: unknown; next?: unknown } | null;
+			const current = typeof body?.current === 'string' ? body.current : '';
+			const next = typeof body?.next === 'string' ? body.next : '';
+			const account = cfg.account();
+			if (!account || !current || current.length > MAX_PASSWORD_LENGTH) {
+				return c.json({ error: 'wrong password' }, 403);
+			}
+			authenticated = await Bun.password.verify(current, account.passwordHash);
+			if (!authenticated) return c.json({ error: 'wrong password' }, 403);
+			try {
+				await changeAdminPassword(db, next);
+			} catch (err) {
+				if (err instanceof AdminAccountError) return c.json({ error: err.message }, 400);
+				throw err;
+			}
+			log.info('admin password changed; every other session ended');
+			setSessionCookie(c, cfg, await signSession(cfg, account.username));
+			return c.json({ ok: true });
+		} finally {
+			if (gate.finish(authenticated)) log.warn('password change locked out after wrong passwords');
+		}
 	});
 
 	return app;

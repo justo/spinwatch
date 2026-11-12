@@ -5,6 +5,7 @@ import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Toggle } from '../components/ui/Toggle';
 import { ApiKeysCard } from '../components/ApiKeysCard';
+import { AccountCard } from '../components/AccountCard';
 import { PlatformCard } from '../components/PlatformCard';
 import { DatabaseCard } from '../components/DatabaseCard';
 import { PoolsCard } from '../components/PoolsCard';
@@ -383,6 +384,7 @@ export default function Settings() {
 			<PoolsCard />
 			<PlatformCard />
 			<LogLevelCard />
+			<AccountCard />
 			<ApiKeysCard />
 			<DatabaseCard />
 		</div>
