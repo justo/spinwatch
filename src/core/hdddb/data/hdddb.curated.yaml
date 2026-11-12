@@ -23,28 +23,33 @@ overlays:
       SLEEP: { tier: sleep }
     notes: "PowerChoice EPC supports IDLE_A/B/C and STANDBY_Z. Published timer values are A: 100 ms, B: 2 min, C: 4 min, Z: 15 min;
       these values do not establish which timers are enabled. STANDBY_Y is reserved in these manuals. Check the drive Power
-      Conditions log for current settings."
+      Conditions log for current settings. Published watts apply only to the listed non-SED models. SED/FIPS models retain
+      researched RPM and state meanings but no wattage estimate because encryption adds controller power; standard-model figures
+      are not copied or arithmetically adjusted."
     variants:
-      - match: ^ST18000NM00[01]J-.+$
+      - match: ^ST18000NM000J-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 5.26, IDLE_A: 5.28, IDLE_B: 3.49, IDLE_C: 2.73, STANDBY: 1.31, STANDBY_Z: 1.31 }
-      - match: ^ST16000NM00[01]J-.+$
+      - match: ^ST16000NM000J-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 5.08, IDLE_A: 5.07, IDLE_B: 3.45, IDLE_C: 2.71, STANDBY: 1.16, STANDBY_Z: 1.16 }
-      - match: ^ST14000NM00[01]J-.+$
+      - match: ^ST14000NM000J-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 4.91, IDLE_A: 4.89, IDLE_B: 3.44, IDLE_C: 2.73, STANDBY: 1.23, STANDBY_Z: 1.23 }
-      - match: ^ST12000NM00[01]J-.+$
+      - match: ^ST12000NM000J-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 4.64, IDLE_A: 4.63, IDLE_B: 3.25, IDLE_C: 2.57, STANDBY: 1.19, STANDBY_Z: 1.19 }
-      - match: ^ST10000NM0(18|20)G-.+$
+      - match: ^ST10000NM018G-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 4.36, IDLE_A: 4.34, IDLE_B: 3.08, IDLE_C: 2.46, STANDBY: 1.16, STANDBY_Z: 1.16 }
+      - match: ^ST(1[2468]000NM001J|10000NM020G)-.+$
+        rpm: 7200
+        source: datasheet
   - name_match: ^Seagate Exos X20/X22$
     model_match: (?:ST(20000NM00[07]D|18000NM00[34]D)-.+)
     power_mgmt: epc
@@ -63,12 +68,17 @@ overlays:
       SLEEP: { tier: sleep }
     notes: "PowerChoice EPC supports IDLE_A/B/C and STANDBY_Z. Published timer values are A: 100 ms, B: 2 min, C: 4 min, Z: 15 min;
       these values do not establish which timers are enabled. STANDBY_Y is reserved in these manuals. Check the drive Power
-      Conditions log for current settings."
+      Conditions log for current settings. Published watts apply only to the listed non-SED models. SED/FIPS models retain
+      researched RPM and state meanings but no wattage estimate because encryption adds controller power; standard-model figures
+      are not copied or arithmetically adjusted."
     variants:
-      - match: ^ST(20000NM00[07]D|18000NM00[34]D)-.+$
+      - match: ^ST(20000NM007D|18000NM003D)-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 5.57, IDLE_A: 5.613, IDLE_B: 3.552, IDLE_C: 2.766, STANDBY: 0.905, STANDBY_Z: 0.905 }
+      - match: ^ST(20000NM000D|18000NM004D)-.+$
+        rpm: 7200
+        source: datasheet
   - name_match: ^Seagate Exos X20/X22$
     model_match: ST(22000NM001E|20000NM004E)-.+
     power_mgmt: epc
@@ -113,20 +123,25 @@ overlays:
       these values do not establish which timers are enabled. STANDBY_Y is reserved in these manuals. Check the drive Power
       Conditions log for current settings. Power figures differ by capacity. The published 12TB IDLE_A and 16TB standby watt
       totals disagree with the same rows' supply currents, so those estimates are omitted. Sleep watts are not inferred from
-      standby."
+      standby. Published watts apply only to the listed non-SED models. SED/FIPS models retain researched RPM and state meanings
+      but no wattage estimate because encryption adds controller power; standard-model figures are not copied or arithmetically
+      adjusted."
     variants:
-      - match: ^ST(20|24)000NM00[12]H-.+$
+      - match: ^ST(20|24)000NM002H-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 6.22, IDLE_A: 6.25, IDLE_B: 3.89, IDLE_C: 2.91, STANDBY: 1.09, STANDBY_Z: 1.09 }
-      - match: ^ST16000NM00[12]H-.+$
+      - match: ^ST16000NM002H-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 5.57, IDLE_A: 5.59, IDLE_B: 3.75, IDLE_C: 2.82 }
-      - match: ^ST12000NM00[12]H-.+$
+      - match: ^ST12000NM002H-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 5.4, IDLE_B: 3.78, IDLE_C: 2.88, STANDBY: 1.18, STANDBY_Z: 1.18 }
+      - match: ^ST(12|16|20|24)000NM001H-.+$
+        rpm: 7200
+        source: datasheet
   - name_match: ^Seagate Exos X16$
     model_match: (?:ST1[46]000NM00[13]G-.+)|(?:ST12000NM00[13]G-.+)|(?:ST10000NM00[13]G-.+)
     power_mgmt: epc
@@ -145,20 +160,25 @@ overlays:
       SLEEP: { tier: sleep }
     notes: "PowerChoice EPC supports IDLE_A/B/C and STANDBY_Z. Published timer values are A: 100 ms, B: 2 min, C: 4 min, Z: 15 min;
       these values do not establish which timers are enabled. STANDBY_Y is reserved in these manuals. Check the drive Power
-      Conditions log for current settings."
+      Conditions log for current settings. Published watts apply only to the listed non-SED models. SED/FIPS models retain
+      researched RPM and state meanings but no wattage estimate because encryption adds controller power; standard-model figures
+      are not copied or arithmetically adjusted."
     variants:
-      - match: ^ST1[46]000NM00[13]G-.+$
+      - match: ^ST1[46]000NM001G-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 5.09, IDLE_A: 5.07, IDLE_B: 3.24, IDLE_C: 2.47, STANDBY: 1.06, STANDBY_Z: 1.06 }
-      - match: ^ST12000NM00[13]G-.+$
+      - match: ^ST12000NM001G-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 4.81, IDLE_A: 4.8, IDLE_B: 3.33, IDLE_C: 2.42, STANDBY: 0.97, STANDBY_Z: 0.97 }
-      - match: ^ST10000NM00[13]G-.+$
+      - match: ^ST10000NM001G-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 4.79, IDLE_A: 4.74, IDLE_B: 3.02, IDLE_C: 2.29, STANDBY: 0.93, STANDBY_Z: 0.93 }
+      - match: ^ST1[0246]000NM003G-.+$
+        rpm: 7200
+        source: datasheet
   - name_match: ^Seagate Exos 7E8$
     model_match: (?:ST8000NM0(00|04|08|12)A-.+)|(?:ST6000NM0(21|23|25|27)A-.+)|(?:ST4000NM0(02|10|12)A-.+)|(?:ST2000NM0(01|10)A-.+)
     power_mgmt: epc
@@ -177,24 +197,29 @@ overlays:
       SLEEP: { tier: sleep }
     notes: "PowerChoice EPC supports IDLE_A/B/C and STANDBY_Z. Published timer values are A: 100 ms, B: 2 min, C: 4 min, Z: 15 min;
       these values do not establish which timers are enabled. STANDBY_Y is reserved in these manuals. Check the drive Power
-      Conditions log for current settings."
+      Conditions log for current settings. Published watts apply only to the listed non-SED models. SED/FIPS models retain
+      researched RPM and state meanings but no wattage estimate because encryption adds controller power; standard-model figures
+      are not copied or arithmetically adjusted."
     variants:
-      - match: ^ST8000NM0(00|04|08|12)A-.+$
+      - match: ^ST8000NM0(00|12)A-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 7.64, IDLE_A: 7.57, IDLE_B: 6.27, IDLE_C: 3.67, STANDBY: 0.92, STANDBY_Z: 0.92 }
-      - match: ^ST6000NM0(21|23|25|27)A-.+$
+      - match: ^ST6000NM0(21|27)A-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 6.44, IDLE_A: 6.45, IDLE_B: 5.42, IDLE_C: 3.31, STANDBY: 0.95, STANDBY_Z: 0.95 }
-      - match: ^ST4000NM0(02|10|12)A-.+$
+      - match: ^ST4000NM002A-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 5.26, IDLE_A: 5.32, IDLE_B: 4.4, IDLE_C: 1.67, STANDBY: 0.82, STANDBY_Z: 0.82 }
-      - match: ^ST2000NM0(01|10)A-.+$
+      - match: ^ST2000NM001A-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 4.54, IDLE_A: 4.56, IDLE_B: 3.77, IDLE_C: 1.6, STANDBY: 0.87, STANDBY_Z: 0.87 }
+      - match: ^ST(8000NM0(04|08)A|6000NM0(23|25)A|4000NM0(10|12)A|2000NM010A)-.+$
+        rpm: 7200
+        source: datasheet
   - name_match: ^Seagate IronWolf Pro$
     model_match: (?:ST20000NE000-.+)|(?:ST18000NT001-.+)|(?:ST14000NT001-.+)
     power_mgmt: epc
@@ -2084,20 +2109,25 @@ overlays:
       reserved. Published default timers are A 100 ms, B 2 min, C 4 min and Z 15 min; current enabled settings must be read from
       the drive. Standby-to-ready is 20 seconds typical, 30 seconds maximum under normal conditions. Idle and Idle_A are separate
       published measurements. A combined active-workload average and sleep watts are not inferred. Other interfaces, host-managed
-      SMR and unlisted security variants do not inherit these figures.
+      SMR and unlisted security variants do not inherit these figures. Published watts apply only to the listed non-SED models.
+      SED/FIPS models retain researched RPM and state meanings but no wattage estimate because encryption adds controller power;
+      standard-model figures are not copied or arithmetically adjusted.
     variants:
-      - match: ^ST14000NM0(01|25)8-.+$
+      - match: ^ST14000NM0018-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 5, IDLE_A: 4.99, IDLE_B: 3.27, IDLE_C: 2.54, STANDBY: 1.19, STANDBY_Z: 1.19 }
-      - match: ^ST12000NM0(00|24)8-.+$
+      - match: ^ST12000NM0008-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 4.91, IDLE_A: 4.92, IDLE_B: 3.23, IDLE_C: 2.5, STANDBY: 1.11, STANDBY_Z: 1.11 }
-      - match: ^ST10000NM0(47|56)8-.+$
+      - match: ^ST10000NM0478-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 4.87, IDLE_A: 4.91, IDLE_B: 3.3, IDLE_C: 2.57, STANDBY: 1.18, STANDBY_Z: 1.18 }
+      - match: ^ST(14000NM0258|12000NM0248|10000NM0568)-.+$
+        rpm: 7200
+        source: datasheet
   - name_match: ^Seagate IronWolf$
     model_match: ST10000VN000-.+
     power_mgmt: epc
@@ -2318,28 +2348,33 @@ overlays:
       for current enabled settings. Standby-to-ready is 23 seconds typical and 30 seconds maximum under normal conditions. Idle
       and Idle_A are separate published measurements at 35 degrees C; background SMART activity can raise idle power. The
       512-native and 512e/4Kn power blocks differ at 2TB and 4TB. A combined active-workload average and sleep watts are not
-      inferred. Unlisted interfaces and security variants retain unverified defaults.
+      inferred. Unlisted interfaces and security variants retain unverified defaults. Published watts apply only to the listed
+      non-SED models. SED/FIPS models retain researched RPM and state meanings but no wattage estimate because encryption adds
+      controller power; standard-model figures are not copied or arithmetically adjusted.
     variants:
-      - match: ^ST10000NM0(02|06|17|19|21|23|25)B-.+$
+      - match: ^ST10000NM0(02|17|23|25)B-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 7.82, IDLE_A: 7.85, IDLE_B: 6.12, IDLE_C: 3.68, STANDBY: 0.83, STANDBY_Z: 0.83 }
-      - match: ^ST8000NM0(02|06|17|19|21|23|25)B-.+$
+      - match: ^ST8000NM0(02|17|23|25)B-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 6.84, IDLE_A: 6.99, IDLE_B: 6.12, IDLE_C: 3.39, STANDBY: 0.87, STANDBY_Z: 0.87 }
-      - match: ^ST6000NM0(04|08|19|21|23|25|27)B-.+$
+      - match: ^ST6000NM0(04|19|25|27)B-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 5.86, IDLE_A: 5.94, IDLE_B: 4.49, IDLE_C: 1.81, STANDBY: 0.8, STANDBY_Z: 0.8 }
-      - match: ^ST4000NM0(04|10|22|24|26|28)B-.+$
+      - match: ^ST4000NM0(04|22|24)B-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 5.07, IDLE_A: 5.12, IDLE_B: 3.84, IDLE_C: 1.74, STANDBY: 0.85, STANDBY_Z: 0.85 }
-      - match: ^ST2000NM0(04|10|17|19)B-.+$
+      - match: ^ST2000NM0(04|17)B-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 5.07, IDLE_A: 5.12, IDLE_B: 3.84, IDLE_C: 1.74, STANDBY: 0.85, STANDBY_Z: 0.85 }
+      - match: ^ST((8|10)000NM0(06|19|21)B|6000NM0(08|21|23)B|4000NM0(10|26|28)B|2000NM0(10|19)B)-.+$
+        rpm: 7200
+        source: datasheet
   - name_match: ^Seagate Exos 7E10$
     model_match: (?:ST6000NM000B-.+)|(?:ST4000NM0(00|06|12|18)B-.+)|(?:ST2000NM00[06]B-.+)
     power_mgmt: epc
@@ -2361,20 +2396,25 @@ overlays:
       for current enabled settings. Standby-to-ready is 23 seconds typical and 30 seconds maximum under normal conditions. Idle
       and Idle_A are separate published measurements at 35 degrees C; background SMART activity can raise idle power. The
       512-native and 512e/4Kn power blocks differ at 2TB and 4TB. A combined active-workload average and sleep watts are not
-      inferred. Unlisted interfaces and security variants retain unverified defaults.
+      inferred. Unlisted interfaces and security variants retain unverified defaults. Published watts apply only to the listed
+      non-SED models. SED/FIPS models retain researched RPM and state meanings but no wattage estimate because encryption adds
+      controller power; standard-model figures are not copied or arithmetically adjusted.
     variants:
       - match: ^ST6000NM000B-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 5.86, IDLE_A: 5.94, IDLE_B: 4.49, IDLE_C: 1.81, STANDBY: 0.8, STANDBY_Z: 0.8 }
-      - match: ^ST4000NM0(00|06|12|18)B-.+$
+      - match: ^ST4000NM0(00|18)B-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 5.89, IDLE_A: 6.01, IDLE_B: 4.58, IDLE_C: 1.89, STANDBY: 0.82, STANDBY_Z: 0.82 }
-      - match: ^ST2000NM00[06]B-.+$
+      - match: ^ST2000NM000B-.+$
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 4.94, IDLE_A: 5.03, IDLE_B: 3.82, IDLE_C: 1.72, STANDBY: 0.81, STANDBY_Z: 0.81 }
+      - match: ^ST(4000NM0(06|12)B|2000NM006B)-.+$
+        rpm: 7200
+        source: datasheet
   - name_match: ^HGST Ultrastar He8$
     model_match: HGST HUH7280(60|80)AL[EN]60[014]
     power_mgmt: both

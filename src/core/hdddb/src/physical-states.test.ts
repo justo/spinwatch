@@ -183,9 +183,9 @@ test('SkyHawk AI keeps contradictory standby estimates absent and explicit sleep
 
 test('X24 capacity tables retain safe values without copying inconsistent totals or expanding upstream scope', () => {
 	for (const [model, idle, c] of [
-		['ST24000NM001H', 6.22, 2.91],
+		['ST24000NM002H', 6.22, 2.91],
 		['ST20000NM002H', 6.22, 2.91],
-		['ST16000NM001H', 5.57, 2.82],
+		['ST16000NM002H', 5.57, 2.82],
 		['ST12000NM002H', 5.4, 2.88],
 	] as const) {
 		const full = `${model}-example`,
@@ -196,10 +196,10 @@ test('X24 capacity tables retain safe values without copying inconsistent totals
 		expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
 	}
 	const watts = (model: string) => resolveVariant(model, matchSpec(model))?.wattage;
-	expect(watts('ST12000NM001H-example')?.IDLE_A).toBeUndefined();
-	expect(watts('ST12000NM001H-example')?.STANDBY).toBe(1.18);
-	expect(watts('ST16000NM001H-example')?.STANDBY).toBeUndefined();
-	expect(watts('ST24000NM001H-example')?.STANDBY).toBe(1.09);
+	expect(watts('ST12000NM002H-example')?.IDLE_A).toBeUndefined();
+	expect(watts('ST12000NM002H-example')?.STANDBY).toBe(1.18);
+	expect(watts('ST16000NM002H-example')?.STANDBY).toBeUndefined();
+	expect(watts('ST24000NM002H-example')?.STANDBY).toBe(1.09);
 	expect(describeDrive('ST10000NM021H-example').generic).toBe(true);
 });
 
@@ -600,11 +600,8 @@ test('Exos X12 and X14 use capacity-specific SATA figures and exclude unlisted s
 		['ST12000NM0007', 'Seagate Exos X12', 5.06, 2.43, 0.86],
 		['ST12000NM0017', 'Seagate Exos X12', 5.06, 2.43, 0.86],
 		['ST14000NM0018', 'Seagate Exos X14', 5, 2.54, 1.19],
-		['ST14000NM0258', 'Seagate Exos X14', 5, 2.54, 1.19],
-		['ST12000NM0248', 'Seagate Exos X14', 4.91, 2.5, 1.11],
 		['ST12000NM0008', 'Seagate Exos X14', 4.91, 2.5, 1.11],
 		['ST10000NM0478', 'Seagate Exos X14', 4.87, 2.57, 1.18],
-		['ST10000NM0568', 'Seagate Exos X14', 4.87, 2.57, 1.18],
 	] as const) {
 		const full = `${model}-example`,
 			spec = matchSpec(full),
@@ -853,14 +850,14 @@ test('MG10-D uses separate SATA 512e and 512n power blocks', () => {
 
 test('Exos 7E10 SATA profiles keep capacity and sector-format power blocks separate', () => {
 	for (const [capacity, suffixes, watts] of [
-		['10000', ['002', '006', '017', '019', '021', '023', '025'], [7.82, 7.85, 6.12, 3.68, 0.83]],
-		['8000', ['002', '006', '017', '019', '021', '023', '025'], [6.84, 6.99, 6.12, 3.39, 0.87]],
-		['6000', ['004', '008', '019', '021', '023', '025', '027'], [5.86, 5.94, 4.49, 1.81, 0.8]],
-		['4000', ['004', '010', '022', '024', '026', '028'], [5.07, 5.12, 3.84, 1.74, 0.85]],
-		['2000', ['004', '010', '017', '019'], [5.07, 5.12, 3.84, 1.74, 0.85]],
+		['10000', ['002', '017', '023', '025'], [7.82, 7.85, 6.12, 3.68, 0.83]],
+		['8000', ['002', '017', '023', '025'], [6.84, 6.99, 6.12, 3.39, 0.87]],
+		['6000', ['004', '019', '025', '027'], [5.86, 5.94, 4.49, 1.81, 0.8]],
+		['4000', ['004', '022', '024'], [5.07, 5.12, 3.84, 1.74, 0.85]],
+		['2000', ['004', '017'], [5.07, 5.12, 3.84, 1.74, 0.85]],
 		['6000', ['000'], [5.86, 5.94, 4.49, 1.81, 0.8]],
-		['4000', ['000', '006', '012', '018'], [5.89, 6.01, 4.58, 1.89, 0.82]],
-		['2000', ['000', '006'], [4.94, 5.03, 3.82, 1.72, 0.81]],
+		['4000', ['000', '018'], [5.89, 6.01, 4.58, 1.89, 0.82]],
+		['2000', ['000'], [4.94, 5.03, 3.82, 1.72, 0.81]],
 	] as const)
 		for (const suffix of suffixes) {
 			const full = `ST${capacity}NM${suffix}B-example`,
@@ -1321,5 +1318,86 @@ test('Enterprise Capacity v4 and v6 standard tables stay separate from encrypted
 		'ST4000NM0124',
 	]) {
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+	}
+});
+
+test('Exos SED and FIPS variants retain researched states without borrowing standard-model watts', () => {
+	for (const model of [
+		'ST18000NM001J',
+		'ST16000NM001J',
+		'ST14000NM001J',
+		'ST12000NM001J',
+		'ST10000NM020G',
+		'ST20000NM000D',
+		'ST18000NM004D',
+		'ST24000NM001H',
+		'ST20000NM001H',
+		'ST16000NM001H',
+		'ST12000NM001H',
+		'ST16000NM003G',
+		'ST14000NM003G',
+		'ST12000NM003G',
+		'ST10000NM003G',
+		'ST8000NM004A',
+		'ST8000NM008A',
+		'ST6000NM025A',
+		'ST4000NM010A',
+		'ST4000NM012A',
+		'ST2000NM010A',
+		'ST14000NM0258',
+		'ST12000NM0248',
+		'ST10000NM0568',
+		'ST10000NM006B',
+		'ST10000NM019B',
+		'ST10000NM021B',
+		'ST8000NM006B',
+		'ST8000NM019B',
+		'ST8000NM021B',
+		'ST6000NM008B',
+		'ST6000NM021B',
+		'ST6000NM023B',
+		'ST4000NM010B',
+		'ST4000NM026B',
+		'ST4000NM028B',
+		'ST2000NM010B',
+		'ST2000NM019B',
+		'ST4000NM006B',
+		'ST4000NM012B',
+		'ST2000NM006B',
+	]) {
+		const full = `${model}-example`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(spec.power_mgmt).toBe('epc');
+		expect(v?.rpm).toBe(7200);
+		expect(v?.wattage).toBeUndefined();
+		expect(spec.notes).toContain('encryption adds controller power');
+		expect(resolveTierEntry('IDLE_B', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		expect(resolveTierEntry('STANDBY_Z', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+	}
+	for (const [model, idle] of [
+		['ST18000NM000J', 5.26],
+		['ST16000NM000J', 5.08],
+		['ST14000NM000J', 4.91],
+		['ST12000NM000J', 4.64],
+		['ST10000NM018G', 4.36],
+		['ST20000NM007D', 5.57],
+		['ST18000NM003D', 5.57],
+		['ST16000NM001G', 5.09],
+		['ST14000NM001G', 5.09],
+		['ST12000NM001G', 4.81],
+		['ST10000NM001G', 4.79],
+		['ST8000NM000A', 7.64],
+		['ST8000NM012A', 7.64],
+		['ST6000NM021A', 6.44],
+		['ST4000NM002A', 5.26],
+		['ST2000NM001A', 4.54],
+	] as const) {
+		const full = `${model}-example`;
+		expect(resolveVariant(full, matchSpec(full))?.wattage?.IDLE).toBe(idle);
+	}
+	for (const model of ['ST6000NM023A-example', 'ST6000NM027A-example']) {
+		expect(describeDrive(model).generic).toBe(true);
 	}
 });
