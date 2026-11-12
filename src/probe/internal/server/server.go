@@ -2,8 +2,8 @@
 // route; see the `internal/server/server.go` row in src/probe/CLAUDE.md for
 // what each carries.
 //
-// The socket is created 0600 and is otherwise unprotected — filesystem
-// permissions are its access control. An optional TCP debug port serves the
+// The socket is created 0600 (0660 to SOCKET_GID's group, for a non-root core)
+// and is otherwise unprotected — filesystem permissions are its access control. An optional TCP debug port serves the
 // same API, and when apiKey is set it requires Authorization: Bearer <key> or
 // X-API-Key: <key>.
 //
@@ -94,6 +94,10 @@ type Config struct {
 	APIKey    string
 	DebugPort string
 
+	// SocketGID, when positive, hands the socket to that group at 0660 so a
+	// non-root core can connect (#481). Otherwise it is owner-only, 0600.
+	SocketGID int
+
 	// LogLevel is the handler level shared with the logger, adjusted at runtime
 	// by POST /loglevel. nil disables that route.
 	LogLevel *slog.LevelVar
@@ -138,6 +142,7 @@ type Server struct {
 	excludedFn    func(map[string]bool)
 	apiKey        string
 	debugPort     string
+	socketGID     int
 	logLevel      *slog.LevelVar
 	logLevelBoot  slog.Level
 	log           *slog.Logger
@@ -197,6 +202,7 @@ func New(cfg Config) *Server {
 		excludedFn:    cfg.ExcludedPools,
 		apiKey:        cfg.APIKey,
 		debugPort:     cfg.DebugPort,
+		socketGID:     cfg.SocketGID,
 		logLevel:      cfg.LogLevel,
 		logLevelBoot:  logLevelBoot,
 		log:           cfg.Log,
@@ -334,7 +340,15 @@ func (s *Server) ListenAndServe(ctx context.Context, socketPath string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Chmod(socketPath, 0o600); err != nil {
+	mode := os.FileMode(0o600)
+	if s.socketGID > 0 {
+		if err := os.Chown(socketPath, -1, s.socketGID); err != nil {
+			listener.Close()
+			return err
+		}
+		mode = 0o660
+	}
+	if err := os.Chmod(socketPath, mode); err != nil {
 		listener.Close()
 		return err
 	}

@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -202,6 +204,7 @@ func main() {
 		},
 		APIKey:    os.Getenv("API_KEY"),
 		DebugPort: os.Getenv("DEBUG_PORT"),
+		SocketGID: socketGID(log),
 		LogLevel:  logLevel,
 		Log:       log,
 	})
@@ -277,4 +280,19 @@ func appContainers(middleware *platform.Supervisor) containers.FetchFn {
 		}
 		return out, nil
 	}
+}
+
+// socketGID reads SOCKET_GID; anything but a positive integer keeps the socket
+// owner-only.
+func socketGID(log *slog.Logger) int {
+	raw := strings.TrimSpace(os.Getenv("SOCKET_GID"))
+	if raw == "" {
+		return 0
+	}
+	gid, err := strconv.Atoi(raw)
+	if err != nil || gid <= 0 {
+		log.Warn("ignoring SOCKET_GID; the socket stays owner-only", "value", raw)
+		return 0
+	}
+	return gid
 }

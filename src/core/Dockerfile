@@ -57,6 +57,11 @@ ENV SPINWATCH_VERSION=$SPINWATCH_VERSION
 ENV SPINWATCH_COMMIT=$SPINWATCH_COMMIT
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s CMD wget -qO- http://localhost:3000/health || exit 1
+# su-exec drops entrypoint.sh from root to the apps user (568) once /data is
+# owned by it; see #481 and infra/docker-compose.yml for the capabilities.
+RUN apk add --no-cache su-exec && mkdir -p /data/tmp && chown -R 568:568 /data
+ENV TMPDIR=/data/tmp HOME=/data/tmp BUN_RUNTIME_TRANSPILER_CACHE_PATH=0
 COPY --chmod=755 src/core/cpu-check.sh /usr/local/bin/cpu-check
-ENTRYPOINT ["/usr/local/bin/cpu-check"]
+COPY --chmod=755 src/core/entrypoint.sh /usr/local/bin/entrypoint
+ENTRYPOINT ["/usr/local/bin/entrypoint"]
 CMD ["bun", "run", "server/src/index.ts"]

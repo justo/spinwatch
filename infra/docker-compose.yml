@@ -47,6 +47,8 @@ services:
       - "127.0.0.1:7072:7072"
     environment:
       SOCKET_PATH: /run/spinwatch/probe.sock
+      # Core runs as the apps user (568), so the socket is group 568, 0660 (#481).
+      SOCKET_GID: "568"
       DEBUG_PORT: "7072"
       API_KEY: ${API_KEY:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -85,6 +87,21 @@ services:
   core:
     image: ghcr.io/justo/spinwatch/core${SPINWATCH_PACKAGE_SUFFIX:-}:${SPINWATCH_TAG:-latest}
     pull_policy: always
+    # The server runs as 568 (#481). The entrypoint starts as root only to take
+    # over files a root-run core left on the volumes, then drops to 568; CHOWN,
+    # SETUID and SETGID are for that step and are gone once it has. Nothing else
+    # is writable but /data and the log volume.
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
     ports:
       - "${SPINWATCH_PORT:-7070}:3000"
     volumes:
