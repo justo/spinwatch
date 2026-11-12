@@ -50,9 +50,10 @@ and changing them later does nothing. The database is the source of truth.
 Two independent ways to authenticate:
 
 1. **Browser session** — the login page (`POST /api/auth/login`) checks the
-   username/password and sets an `sw_session` cookie. The cookie is a *stateless*
-   HMAC-signed token (`base64url(payload).base64url(signature)`), so there is no
-   server-side session store. `EventSource` (the SSE stream) can't send custom
+   username/password and sets an `sw_session` cookie. The cookie is an
+   HMAC-signed token (`base64url(payload).base64url(signature)`) naming a row in
+   the `sessions` table, so each sign-in can be ended on its own (see
+   [Ending sessions](#ending-sessions-492)). `EventSource` (the SSE stream) can't send custom
    headers, so cookie auth is what makes the live stream work. See
    [Session lifetime](#session-lifetime) for how long a login lasts.
 2. **API token** — sent as `Authorization: Bearer <token>` or
@@ -180,26 +181,24 @@ A login is meant to stick — this is a homelab dashboard, not a bank.
 
 ### Ending sessions (#492)
 
-There is no session store. Instead, every cookie carries a **session generation**,
-a counter kept in `auth_state`, and a cookie whose generation is not the current
-one is refused. Bumping it ends every outstanding session at once, including a
-copy of the cookie taken from another app on the same hostname. These bump it:
+Each sign-in creates a row in the `sessions` table, and the cookie carries that
+row's random id; only a SHA-256 hash of the id is stored. A cookie whose row is
+gone is refused, which covers a copy of the cookie taken by another app on the
+same hostname. Rows are deleted by:
 
-- **Signing out** (the sidebar, or **Sign out everywhere** under Settings →
-  Account). With one counter, signing out ends **every** session on every device,
-  not only this browser's. Only a valid session can do it, so a stray request
-  cannot sign the admin out.
+- **Signing out**, which deletes this browser's row only. Other devices stay
+  signed in. A forged or expired cookie deletes nothing.
 - **Changing the password** (Settings → Account: current password, then the new
-  one twice). It ends every other session and hands this browser a fresh cookie.
-  It needs a browser session (an API token cannot change it), it shares one
-  lockout of five wrong passwords per 15 minutes, and the new password follows
-  setup's rules.
-- `AUTH_RESET` and a database **reset**, so re-creating the same username does not
-  bring back old cookies.
+  one twice). It deletes every row and hands this browser a fresh cookie, so it is
+  the way to sign out every other device. It needs a browser session (an API token
+  cannot change it), it shares one lockout of five wrong passwords per 15
+  minutes, and the new password follows setup's rules.
+- `AUTH_RESET` and a database **reset**.
+- **Expiry.** An expired row is refused, and the next sign-in prunes it.
 
-Cookies issued before this existed carry no generation and read as generation 0,
-so an upgrade signs nobody out; the first sign-out ends them. The counter lives
-in `auth_state`, so an import keeps it.
+Cookies issued before the table existed carry no session id and are refused, so
+the upgrade that adds it signs everyone out once. Sessions are never exported and
+an import keeps the live ones, like `admin_account`.
 
 Changing `AUTH_SECRET`, wiping the database or changing the username still
 invalidates sessions too. API tokens are not sessions: revoke those in Settings.
@@ -243,8 +242,8 @@ not, because an export holds everything else the server knows.
 
 An export **leaves out** every table an import refuses to read: both TrueNAS keys
 (`platform_credential`, and #430's root-equivalent `remedy_write_credential`), the
-session-signing secret (`auth_state`), the admin's password hash (`admin_account`)
-and the managed-remedy record. An import keeps the live copies of all of these
+session-signing secret (`auth_state`), the admin's password hash (`admin_account`),
+the browser sessions (`sessions`) and the managed-remedy record. An import keeps the live copies of all of these
 anyway, so a backup loses nothing by not carrying them, and a leaked backup cannot
 hand out a key or a signing secret. The copy is vacuumed after the rows are deleted,
 so they do not survive in free pages. API-key hashes stay in, since an import restores them.

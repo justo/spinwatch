@@ -4,10 +4,8 @@ import { useAuth } from '../hooks/useAuth';
 import { Card } from './ui/Card';
 import { Button } from './ui/Button';
 
-// Change password, and the one place that says what signing out does: there is
-// no session store, so it ends every session at once (#492).
 export function AccountCard() {
-	const { status, logout } = useAuth();
+	const { status } = useAuth();
 	const [current, setCurrent] = useState('');
 	const [next, setNext] = useState('');
 	const [confirm, setConfirm] = useState('');
@@ -57,8 +55,8 @@ export function AccountCard() {
 	return (
 		<Card title="Account">
 			<p className="sw-db-intro">
-				Signed in as <strong>{status?.user ?? '…'}</strong>. Signing out, or changing the password, ends every session
-				on every device, including copies of the sign-in cookie. API tokens are not affected.
+				Signed in as <strong>{status?.user ?? '…'}</strong>. Changing the password signs out every other session,
+				including copies of the sign-in cookie. API tokens are not affected.
 			</p>
 			<div className="sw-account-form">
 				{field('Current password', current, setCurrent, 'current-password')}
@@ -68,9 +66,6 @@ export function AccountCard() {
 			<div className="sw-key-form">
 				<Button variant="primary" onClick={submit} disabled={!ready}>
 					{busy ? 'Changing…' : 'Change password'}
-				</Button>
-				<Button variant="secondary" onClick={() => logout()}>
-					Sign out everywhere
 				</Button>
 				{mismatch && <span className="sw-set-status sw-set-status--alert">The new passwords do not match</span>}
 				{error && <span className="sw-set-status sw-set-status--alert">{error}</span>}

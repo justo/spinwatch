@@ -1,8 +1,8 @@
 // Access control for the web service — see docs/AUTH.md for the full model.
 //
-// Two ways in: a browser session (a stateless HMAC cookie, so there is no
-// session store and changing the signing secret logs everyone out) and a bearer
-// token, either the static API_TOKEN or a DB-backed key minted from Settings.
+// Two ways in: a browser session (an HMAC-signed cookie naming a row in the
+// `sessions` table, so signing out ends only that browser) and a bearer token,
+// either the static API_TOKEN or a DB-backed key minted from Settings.
 //
 // Auth is mandatory (#243). The admin account lives in the database, so until
 // one exists every route but setup is closed — a bearer token cannot reach the
@@ -14,6 +14,7 @@ import type { Context, Next } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import type { AdminAccount } from '../db/queries/adminAccount';
 import type { TokenAccess } from '../db/queries/apiKeys';
+import type { SessionStore } from '../db/queries/sessions';
 import { log } from '../log';
 
 export const SESSION_COOKIE = 'sw_session';
@@ -34,6 +35,8 @@ export type AuthConfig = {
 	// null otherwise. Wired in by index.ts (which owns the DB); left unset in unit
 	// tests and when there is no DB, in which case only API_TOKEN/cookies apply.
 	verifyApiKey?: (token: string) => { principal: string; access: TokenAccess } | null;
+	// Unset only without a DB (most unit tests), where a cookie cannot be revoked.
+	sessions?: SessionStore;
 };
 
 export type Principal = { name: string; kind: 'session' | 'token'; access: TokenAccess };
@@ -83,11 +86,12 @@ export type InitAuthOptions = {
 	// Defaults to "none", which puts a DB-less server (and most unit tests) in
 	// the pre-setup state.
 	loadAccount?: () => AdminAccount | null;
+	sessions?: SessionStore;
 };
 
 export async function initAuth(
 	env: NodeJS.ProcessEnv = process.env,
-	{ loadPersistedSecret, loadAccount }: InitAuthOptions = {},
+	{ loadPersistedSecret, loadAccount, sessions }: InitAuthOptions = {},
 ): Promise<AuthConfig> {
 	const apiToken = (env.API_TOKEN ?? '').trim() || null;
 	const apiTokenAccess: TokenAccess = (env.API_TOKEN_ACCESS ?? '').trim().toLowerCase() === 'write' ? 'write' : 'read';
@@ -129,7 +133,7 @@ export async function initAuth(
 		log.info('no admin account yet; every route but first-run setup is closed');
 	}
 
-	return { account, apiToken, apiTokenAccess, secret, sessionTtlSeconds, cookieSecure };
+	return { account, apiToken, apiTokenAccess, secret, sessionTtlSeconds, cookieSecure, sessions };
 }
 
 // While this holds, nothing but /api/setup/* and the SPA bundle is reachable.
@@ -147,8 +151,7 @@ export async function verifyCredentials(cfg: AuthConfig, username: string, passw
 	return userOk && passOk;
 }
 
-// `gen` is absent from cookies issued before #492; those read as generation 0.
-type SessionPayload = { sub: string; exp: number; gen?: number };
+type SessionPayload = { sub: string; exp: number; sid?: string };
 
 async function sign(cfg: AuthConfig, data: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
 	const sig = await crypto.subtle.sign('HMAC', cfg.secret, data);
@@ -157,22 +160,29 @@ async function sign(cfg: AuthConfig, data: Uint8Array<ArrayBuffer>): Promise<Uin
 
 // base64url(payload).base64url(hmac)
 export async function signSession(cfg: AuthConfig, username: string): Promise<string> {
-	const payload: SessionPayload = {
-		sub: username,
-		exp: Math.floor(Date.now() / 1000) + cfg.sessionTtlSeconds,
-		gen: cfg.account()?.sessionGeneration ?? 0,
-	};
+	const exp = Math.floor(Date.now() / 1000) + cfg.sessionTtlSeconds;
+	const payload: SessionPayload = { sub: username, exp, sid: cfg.sessions?.create(exp) };
 	const body = b64urlEncode(enc.encode(JSON.stringify(payload)));
 	const sig = b64urlEncode(await sign(cfg, enc.encode(body)));
 	return `${body}.${sig}`;
 }
 
 // Returns the username, or null when the token is invalid or expired.
+// With a store, a cookie with no session id (issued before #492) is refused.
 export async function verifySession(cfg: AuthConfig, token: string): Promise<string | null> {
-	return (await readSession(cfg, token))?.sub ?? null;
+	const session = await readSession(cfg, token);
+	if (!session) return null;
+	if (cfg.sessions && !(session.sid && cfg.sessions.exists(session.sid))) return null;
+	return session.sub;
 }
 
-async function readSession(cfg: AuthConfig, token: string): Promise<{ sub: string; gen: number } | null> {
+// Ends this cookie's session alone. A forged or expired cookie ends nothing.
+export async function endSession(cfg: AuthConfig, token: string): Promise<void> {
+	const sid = (await readSession(cfg, token))?.sid;
+	if (sid) cfg.sessions?.end(sid);
+}
+
+async function readSession(cfg: AuthConfig, token: string): Promise<{ sub: string; sid?: string } | null> {
 	const dot = token.indexOf('.');
 	if (dot < 0) return null;
 	const body = token.slice(0, dot);
@@ -197,7 +207,7 @@ async function readSession(cfg: AuthConfig, token: string): Promise<{ sub: strin
 		const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf-8')) as SessionPayload;
 		if (typeof payload.exp !== 'number' || payload.exp < Math.floor(Date.now() / 1000)) return null;
 		if (typeof payload.sub !== 'string') return null;
-		return { sub: payload.sub, gen: typeof payload.gen === 'number' ? payload.gen : 0 };
+		return { sub: payload.sub, sid: typeof payload.sid === 'string' ? payload.sid : undefined };
 	} catch {
 		return null;
 	}
@@ -257,11 +267,8 @@ export async function authenticateSession(c: Context, cfg: AuthConfig): Promise<
 async function sessionUser(c: Context, cfg: AuthConfig, account: AdminAccount): Promise<string | null> {
 	const cookie = getCookie(c, SESSION_COOKIE);
 	if (!cookie) return null;
-	const session = await readSession(cfg, cookie);
-	// A rename or AUTH_RESET changes the name; logout and a password change bump
-	// the generation (#492). Either ends every outstanding cookie.
-	if (!session || session.sub !== account.username || session.gen !== account.sessionGeneration) return null;
-	return session.sub;
+	const sub = await verifySession(cfg, cookie);
+	return sub && sub === account.username ? sub : null;
 }
 
 // Pending checks consume slots too, so concurrent requests cannot outrun the limit.

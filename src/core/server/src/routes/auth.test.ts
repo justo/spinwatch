@@ -4,6 +4,7 @@ import { initAuth, authMiddleware } from '../auth';
 import { bootstrapAdminAccount } from '../auth/bootstrap';
 import { openMemoryDb } from '../db';
 import { getAdminAccount } from '../db/queries/adminAccount';
+import { sessionStore } from '../db/queries/sessions';
 import { authRoutes } from './auth';
 import { setupRoutes } from './setup';
 import { log } from '../log';
@@ -15,7 +16,10 @@ const quiet = { log: () => {}, warn: () => {} };
 async function makeApp(env: Record<string, string | undefined>) {
 	const db = openMemoryDb();
 	await bootstrapAdminAccount(db, env as NodeJS.ProcessEnv, quiet);
-	const cfg = await initAuth(env as NodeJS.ProcessEnv, { loadAccount: () => getAdminAccount(db) });
+	const cfg = await initAuth(env as NodeJS.ProcessEnv, {
+		loadAccount: () => getAdminAccount(db),
+		sessions: sessionStore(db),
+	});
 	const app = new Hono();
 	app.route('/api/auth', authRoutes(cfg, db));
 	app.route('/api/setup', setupRoutes(db, cfg));
@@ -322,12 +326,13 @@ describe('ending sessions (#492)', () => {
 		expect((await statusOf(app, copy)).authenticated).toBe(false);
 	});
 
-	test('logout signs out every session, not only this browser', async () => {
+	test('logout ends only that session', async () => {
 		const app = await makeApp(CREDS);
 		const phone = await login(app);
 		const laptop = await login(app);
 		await app.fetch(req('/api/auth/logout', { method: 'POST', headers: { cookie: phone } }));
-		expect((await statusOf(app, laptop)).authenticated).toBe(false);
+		expect((await statusOf(app, phone)).authenticated).toBe(false);
+		expect((await statusOf(app, laptop)).authenticated).toBe(true);
 	});
 
 	test('a logout without a valid session ends nothing', async () => {
@@ -337,10 +342,13 @@ describe('ending sessions (#492)', () => {
 		expect((await statusOf(app, cookie)).authenticated).toBe(true);
 	});
 
-	test('a cookie issued before the counter existed still works until the next logout', async () => {
+	test('a signed cookie with no session id, from before the store, is refused', async () => {
 		const db = openMemoryDb();
 		await bootstrapAdminAccount(db, CREDS as NodeJS.ProcessEnv, quiet);
-		const cfg = await initAuth(CREDS as NodeJS.ProcessEnv, { loadAccount: () => getAdminAccount(db) });
+		const cfg = await initAuth(CREDS as NodeJS.ProcessEnv, {
+			loadAccount: () => getAdminAccount(db),
+			sessions: sessionStore(db),
+		});
 		const body = Buffer.from(JSON.stringify({ sub: 'admin', exp: Math.floor(Date.now() / 1000) + 3600 })).toString(
 			'base64url',
 		);
@@ -349,10 +357,7 @@ describe('ending sessions (#492)', () => {
 		);
 		const app = new Hono();
 		app.route('/api/auth', authRoutes(cfg, db));
-		const cookie = `sw_session=${body}.${sig}`;
-		expect((await statusOf(app, cookie)).authenticated).toBe(true);
-		await app.fetch(req('/api/auth/logout', { method: 'POST', headers: { cookie } }));
-		expect((await statusOf(app, cookie)).authenticated).toBe(false);
+		expect((await statusOf(app, `sw_session=${body}.${sig}`)).authenticated).toBe(false);
 	});
 });
 
@@ -400,11 +405,14 @@ describe('changing the password (#492)', () => {
 	});
 });
 
-describe('the counter outlives the account (#492)', () => {
+describe('AUTH_RESET ends every session (#492)', () => {
 	test('a cookie from before AUTH_RESET stays dead when the same username is set up again', async () => {
 		const db = openMemoryDb();
 		await bootstrapAdminAccount(db, CREDS as NodeJS.ProcessEnv, quiet);
-		const cfg = await initAuth(CREDS as NodeJS.ProcessEnv, { loadAccount: () => getAdminAccount(db) });
+		const cfg = await initAuth(CREDS as NodeJS.ProcessEnv, {
+			loadAccount: () => getAdminAccount(db),
+			sessions: sessionStore(db),
+		});
 		const app = new Hono();
 		app.route('/api/auth', authRoutes(cfg, db));
 		const res = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'hunter22' }));

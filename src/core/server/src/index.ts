@@ -11,6 +11,7 @@ import { setupRoutes } from './routes/setup';
 import { getAdminAccount } from './db/queries/adminAccount';
 import { verifyApiKey } from './db/queries/apiKeys';
 import { getOrCreateSessionSecret } from './db/queries/authState';
+import { sessionStore } from './db/queries/sessions';
 import { EventStream } from './stream';
 import { probeClientFromEnv } from './poller/probe-client';
 import { startPoller, type PollerHandle } from './poller/loop';
@@ -64,6 +65,7 @@ await bootstrapAdminAccount(db, process.env);
 const auth = await initAuth(process.env, {
 	loadPersistedSecret: () => getOrCreateSessionSecret(db),
 	loadAccount: () => getAdminAccount(db),
+	sessions: sessionStore(db),
 });
 // Accept DB-backed API keys (minted from Settings) in addition to the static
 // API_TOKEN. Neither reaches the app before an admin exists (#243).

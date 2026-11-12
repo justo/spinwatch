@@ -1,12 +1,8 @@
 import { Hono, type Context } from 'hono';
 import type { Database } from 'bun:sqlite';
-import {
-	AdminAccountError,
-	MAX_PASSWORD_LENGTH,
-	changeAdminPassword,
-	endAllSessions,
-} from '../db/queries/adminAccount';
+import { AdminAccountError, MAX_PASSWORD_LENGTH, changeAdminPassword } from '../db/queries/adminAccount';
 import { getConnInfo } from 'hono/bun';
+import { getCookie } from 'hono/cookie';
 import {
 	type AuthConfig,
 	verifyCredentials,
@@ -15,6 +11,8 @@ import {
 	clearSessionCookie,
 	authenticate,
 	authenticateSession,
+	endSession,
+	SESSION_COOKIE,
 	createLoginRateLimiter,
 	setupRequired,
 } from '../auth';
@@ -83,10 +81,9 @@ export function authRoutes(cfg: AuthConfig, db?: Database) {
 		}
 	});
 
-	// One counter and no session store, so signing out ends every session (#492).
-	// Only a valid session can do it, or any page could sign the admin out.
 	app.post('/logout', async c => {
-		if (db && (await authenticateSession(c, cfg))) endAllSessions(db);
+		const cookie = getCookie(c, SESSION_COOKIE);
+		if (cookie) await endSession(cfg, cookie);
 		clearSessionCookie(c);
 		return c.json({ ok: true });
 	});

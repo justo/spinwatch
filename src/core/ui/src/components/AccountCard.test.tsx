@@ -2,9 +2,9 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { vi, beforeEach, describe, test, expect } from 'vitest';
 import { AccountCard } from './AccountCard';
 
-const { changePassword, logout } = vi.hoisted(() => ({ changePassword: vi.fn(), logout: vi.fn() }));
+const { changePassword } = vi.hoisted(() => ({ changePassword: vi.fn() }));
 vi.mock('../api', () => ({ auth: { changePassword } }));
-vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ status: { user: 'admin' }, logout }) }));
+vi.mock('../hooks/useAuth', () => ({ useAuth: () => ({ status: { user: 'admin' } }) }));
 
 function fill(current: string, next: string, again: string) {
 	fireEvent.change(screen.getByLabelText('Current password'), { target: { value: current } });
@@ -14,13 +14,13 @@ function fill(current: string, next: string, again: string) {
 
 beforeEach(() => {
 	changePassword.mockReset().mockResolvedValue({ ok: true });
-	logout.mockReset().mockResolvedValue(undefined);
 });
 
 describe('AccountCard (#492)', () => {
-	test('says that signing out ends every session', () => {
+	test('says that a new password signs out every other session, and offers no sign-out of its own', () => {
 		render(<AccountCard />);
-		expect(screen.getByText(/ends every session/)).toBeInTheDocument();
+		expect(screen.getByText(/signs out every other session/)).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: /sign out/i })).toBeNull();
 	});
 
 	test('will not submit until the new passwords match', () => {
@@ -45,11 +45,5 @@ describe('AccountCard (#492)', () => {
 		fill('bad', 'new-password', 'new-password');
 		fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
 		expect(await screen.findByText('wrong password')).toBeInTheDocument();
-	});
-
-	test('sign out everywhere calls logout', () => {
-		render(<AccountCard />);
-		fireEvent.click(screen.getByRole('button', { name: 'Sign out everywhere' }));
-		expect(logout).toHaveBeenCalled();
 	});
 });

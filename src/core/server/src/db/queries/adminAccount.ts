@@ -1,41 +1,23 @@
 import type { Database } from 'bun:sqlite';
+import { endAllSessions } from './sessions';
 
 // The single SpinWatch admin (#243). See the `db/queries/adminAccount.ts` row in
 // src/core/server/CLAUDE.md for why the environment only seeds it.
 
-export type AdminAccount = {
-	username: string;
-	passwordHash: string;
-	createdAt: number;
-	updatedAt: number;
-	// Carried in every session cookie; bumping it ends every outstanding session
-	// (#492). Kept in `auth_state`, so it outlives AUTH_RESET and a reset: a
-	// counter on this row would restart at 0 and revive old cookies.
-	sessionGeneration: number;
-};
+export type AdminAccount = { username: string; passwordHash: string; createdAt: number; updatedAt: number };
 
 // The message is rendered verbatim in the setup form.
 export class AdminAccountError extends Error {}
-
-export const SESSION_GENERATION_KEY = 'session_generation';
 
 const MIN_PASSWORD_LENGTH = 8;
 export const MAX_PASSWORD_LENGTH = 1024;
 const MAX_USERNAME_LENGTH = 64;
 
-type Row = {
-	username: string;
-	password_hash: string;
-	created_at: number;
-	updated_at: number;
-	session_generation: string | null;
-};
+type Row = { username: string; password_hash: string; created_at: number; updated_at: number };
 
 export function getAdminAccount(db: Database): AdminAccount | null {
 	const row = db
-		.prepare(`SELECT username, password_hash, created_at, updated_at,
-			 (SELECT value FROM auth_state WHERE key = '${SESSION_GENERATION_KEY}') AS session_generation
-			 FROM admin_account WHERE id = 1`)
+		.prepare('SELECT username, password_hash, created_at, updated_at FROM admin_account WHERE id = 1')
 		.get() as Row | null;
 	if (!row) return null;
 	return {
@@ -43,7 +25,6 @@ export function getAdminAccount(db: Database): AdminAccount | null {
 		passwordHash: row.password_hash,
 		createdAt: row.created_at,
 		updatedAt: row.updated_at,
-		sessionGeneration: Number(row.session_generation ?? 0),
 	};
 }
 
@@ -97,13 +78,6 @@ export function insertAdminAccount(db: Database, username: string, passwordHash:
 export function deleteAdminAccount(db: Database): boolean {
 	endAllSessions(db);
 	return db.prepare('DELETE FROM admin_account WHERE id = 1').run().changes > 0;
-}
-
-export function endAllSessions(db: Database): void {
-	db.prepare(
-		`INSERT INTO auth_state (key, value, updated_at) VALUES ('${SESSION_GENERATION_KEY}', '1', unixepoch())
-		 ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1, updated_at = unixepoch()`,
-	).run();
 }
 
 // A new password ends every session, including the one that changed it; the
