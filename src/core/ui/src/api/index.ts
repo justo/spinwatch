@@ -291,11 +291,11 @@ export const api = {
 	},
 	ackAlert: (id: number) => request<{ ok: boolean }>(`/api/alerts/${id}/ack`, { method: 'POST' }),
 	getApiKeys: () => request<ApiKey[]>('/api/keys'),
-	createApiKey: (name: string) =>
+	createApiKey: (name: string, access: 'read' | 'write' = 'read') =>
 		request<CreatedApiKey>('/api/keys', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ name }),
+			body: JSON.stringify({ name, access }),
 		}),
 	deleteApiKey: (id: number) => request<{ ok: boolean }>(`/api/keys/${id}`, { method: 'DELETE' }),
 	getSystemInfo: () => request<SystemInfo>('/api/system'),

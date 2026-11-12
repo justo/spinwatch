@@ -67,6 +67,8 @@ export function authRoutes(cfg: AuthConfig, db?: Database) {
 			const username = (body.username ?? '').trim();
 			const password = body.password ?? '';
 			if (!username || !password) return c.json({ error: 'username and password required' }, 400);
+			// Setup refuses longer, so it cannot match, and argon2 on it is wasted work.
+			if (password.length > MAX_PASSWORD_LENGTH) return c.json({ error: 'invalid credentials' }, 401);
 			authenticated = await verifyCredentials(cfg, username, password);
 			if (!authenticated) {
 				log.info('login failed', { client: key });

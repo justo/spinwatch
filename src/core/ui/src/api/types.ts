@@ -560,6 +560,8 @@ export type SystemInfo = {
 export type ApiKey = {
 	id: number;
 	name: string;
+	// 'read' is GET only (#496).
+	access: 'read' | 'write';
 	prefix: string;
 	created_at: number;
 	last_used_at: number | null;
