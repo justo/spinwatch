@@ -1401,3 +1401,100 @@ test('Exos SED and FIPS variants retain researched states without borrowing stan
 		expect(describeDrive(model).generic).toBe(true);
 	}
 });
+
+test('Exos M keeps its inconsistent normal-idle total absent and scopes the shared ISE table', () => {
+	for (const model of ['ST24000NM001K', 'ST28000NM003K', 'ST30000NM004K', 'ST32000NM004K']) {
+		const full = `${model}-3XX133`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(spec.name).toBe('Seagate Exos M');
+		expect(spec.power_mgmt).toBe('epc');
+		expect(v?.rpm).toBe(7200);
+		expect(v?.wattage).toEqual({ IDLE_A: 6.696, IDLE_B: 4.125, IDLE_C: 3.136, STANDBY: 1.196, STANDBY_Z: 1.196 });
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
+		expect(spec.notes).toContain('C 10 min');
+	}
+	for (const full of [
+		'ST32000NM003K-3XX133',
+		'ST36000NM003K-3XX133',
+		'ST30000NM004K-example',
+		'ST30000NM004K-3XX133extra',
+	]) {
+		expect(resolveVariant(full, matchSpec(full))).toBeNull();
+	}
+});
+
+test('Constellation ES.3 uses its documented EPC generation without deriving watts from rail currents', () => {
+	for (const capacity of ['1', '2', '3', '4']) {
+		for (const security of ['3', '5']) {
+			const full = `ST${capacity}000NM00${security}3-example`,
+				spec = matchSpec(full),
+				v = resolveVariant(full, spec);
+			expect(spec.name).toBe('Seagate Constellation ES.3');
+			expect(spec.power_mgmt).toBe('epc');
+			expect(v?.rpm).toBe(7200);
+			expect(v?.wattage).toBeUndefined();
+			expect(spec.notes).toContain('A 2 min, B 4 min, C 10 min');
+			expect(resolveTierEntry('IDLE_B', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+			expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+			expect(resolveTierEntry('STANDBY_Z', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+			expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
+		}
+	}
+	for (const full of [
+		'ST4000NM0073-example',
+		'ST4000NM0023-example',
+		'ST4000NM0033',
+		'MB4000GCWCV',
+		'ST4000NM0033extra-example',
+	]) {
+		expect(resolveVariant(full, matchSpec(full))).toBeNull();
+	}
+});
+
+test('7K6000 uses format-specific tables and retains rotating Y with unverified coarse idle', () => {
+	for (const [capacities, formats, idle, a, b, c, active] of [
+		[['60', '50', '40'], ['E', 'N'], 7.3, 7.1, 5.8, 4.6, 9.1],
+		[['20'], ['E', 'N'], 4.6, 4.5, 3.7, 3.1, 6.3],
+		[['40'], ['A'], 7.1, 7, 5.8, 4.6, 8.8],
+		[['20'], ['A'], 4.6, 4.5, 3.7, 3.1, 6.2],
+	] as const) {
+		for (const capacity of capacities) {
+			for (const format of formats) {
+				for (const security of ['0', '1', '4']) {
+					const full = `HGST HUS7260${capacity}AL${format}61${security}`,
+						spec = matchSpec(full),
+						v = resolveVariant(full, spec);
+					expect(spec.name).toBe('HGST Ultrastar 7K6000');
+					expect(spec.power_mgmt).toBe('both');
+					expect(v?.rpm).toBe(7200);
+					expect(v?.wattage).toEqual({
+						IDLE: idle,
+						IDLE_A: a,
+						IDLE_B: b,
+						IDLE_C: c,
+						STANDBY_Y: c,
+						STANDBY_Z: 1,
+						STANDBY: 1,
+						SLEEP: 1,
+						ACTIVE: active,
+					});
+					expect(resolveTierEntry('IDLE', spec).source).toBe('fallback');
+					expect(resolveTierEntry('STANDBY_Y', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+					expect(resolveTierEntry('STANDBY_Z', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+				}
+			}
+		}
+	}
+	for (const full of [
+		'HGST HUS726060ALA610',
+		'HGST HUS726040ALA616',
+		'HGST HUS726040ALE612',
+		'HGST HUS726040AL4210',
+		'HUS726040ALE610',
+		'HGST HUS726040ALE610extra',
+	]) {
+		expect(resolveVariant(full, matchSpec(full))).toBeNull();
+	}
+});

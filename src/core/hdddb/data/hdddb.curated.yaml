@@ -2795,6 +2795,111 @@ overlays:
       - match: ^ST(8|10)000NM00[45]6-.+$
         rpm: 7200
         source: datasheet
+  - name_match: ^Seagate Exos M$
+    model_match: ST(24000NM001|28000NM003|30000NM004|32000NM004)K-3..133
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A: { tier: spinning, note: Full spindle speed with reduced electronics. }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full 7200 RPM. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: These exact 24/28/30/32TB ISE SATA models support PowerChoice EPC. A/B retain full spindle speed, C reduces speed and Z
+      stops the spindle; Y is reserved. Published default timers are A 100 ms, B 2 min, C 10 min and Z 15 min; current enabled
+      settings must be read from the drive. Standby-to-ready is 30 seconds typical and 60 seconds maximum under normal conditions,
+      longer than many earlier Exos models. All four capacities share one reference power table at 35-degree-C ambient and 6 Gb/s.
+      The normal idle watt total disagrees with its supply currents, so generic IDLE watts are omitted without calculating a
+      replacement. Idle_A/B/C and standby have their own published rows. Background SMART work can raise idle power. Sleep watts
+      and a combined active-workload average are not inferred. Other model codes, security variants and upstream-unrecognised
+      part-number suffixes remain outside this profile.
+    variants:
+      - match: ^ST(24000NM001|28000NM003|30000NM004|32000NM004)K-3..133$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE_A: 6.696, IDLE_B: 4.125, IDLE_C: 3.136, STANDBY: 1.196, STANDBY_Z: 1.196 }
+  - name_match: ^Seagate Constellation ES.3$
+    model_match: ST[1234]000NM00[35]3-.+
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A: { tier: spinning, note: Full spindle speed with reduced electronics. }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full 7200 RPM. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: These exact 1-4TB SATA standard and self-encrypting models support PowerChoice EPC. A/B retain full spindle speed, C
+      reduces speed and Z stops the spindle; Y is reserved. Factory timers are A 2 min, B 4 min, C 10 min and Z 15 min, distinct
+      from current enabled settings and newer Exos defaults. Standby and sleep stop the spindle, but sleep requires a hardware or
+      software reset to exit. Read/write/seek activity restarts the legacy standby timer; media access exits power saving. The
+      manual supplies per-rail current tables rather than watt totals, so this profile does not invent per-state watts. The SED
+      controller also draws extra power, so standard-model measurements do not establish encrypted-model watts. Unlisted FIPS, SAS
+      and OEM model identifiers retain unverified defaults.
+    variants:
+      - match: ^ST[1234]000NM00[35]3-.+$
+        rpm: 7200
+        source: datasheet
+  - name_match: ^HGST Ultrastar 7K6000$
+    model_match: HGST HUS7260[2456]0AL[EN]61[014]
+    power_mgmt: both
+    states:
+      IDLE_A: { tier: spinning, note: Active idle at full spindle speed. }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full 7200 RPM. }
+      IDLE_C: { tier: low_power, note: "Heads unloaded; spindle rotates at reduced speed, typically 6300 RPM." }
+      STANDBY: { tier: sleep }
+      STANDBY_Y: { tier: low_power, note: "Heads unloaded; spindle still rotates at reduced speed, typically 6300 RPM." }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: These exact SATA models support mutually exclusive APM and EPC. A/B retain full 7200 RPM; C/Y retain reduced-speed
+      rotation, typically 6300 RPM; Z and sleep stop the spindle. APM can select reduced-RPM idle with EPC disabled, so coarse
+      ACTIVE/IDLE retains an unverified full-speed estimate. CHECK POWER MODE distinguishes rotating Y from stopped Z when EPC is
+      enabled; its EPC-disabled coarse idle report does not identify the internal condition. Recovery is 1 s typical from unloaded
+      full-speed idle and 4 s from reduced-RPM idle, with a 30 s maximum. Published power uses a 40-degree-C drive enclosure,
+      write cache disabled and active SATA PHY; operating watts use random read/write 8KB QD1 at 40 IOPS. Normal Idle_0 and Idle_A
+      are separate conditions. Factory/saved/current timer settings are not assumed to match. These 512e/4Kn models use separate
+      4/5/6TB and 2TB blocks. Native-512 models and unlisted suffixes do not inherit these tables.
+    variants:
+      - match: ^HGST HUS7260[456]0AL[EN]61[014]$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 7.3, IDLE_A: 7.1, IDLE_B: 5.8, IDLE_C: 4.6, STANDBY_Y: 4.6, STANDBY_Z: 1, STANDBY: 1, SLEEP: 1, ACTIVE: 9.1 }
+      - match: ^HGST HUS726020AL[EN]61[014]$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.6, IDLE_A: 4.5, IDLE_B: 3.7, IDLE_C: 3.1, STANDBY_Y: 3.1, STANDBY_Z: 1, STANDBY: 1, SLEEP: 1, ACTIVE: 6.3 }
+  - name_match: ^HGST Ultrastar 7K6000$
+    model_match: HGST HUS7260[24]0ALA61[014]
+    power_mgmt: both
+    states:
+      IDLE_A: { tier: spinning, note: Active idle at full spindle speed. }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full 7200 RPM. }
+      IDLE_C: { tier: low_power, note: "Heads unloaded; spindle rotates at reduced speed, typically 6300 RPM." }
+      STANDBY: { tier: sleep }
+      STANDBY_Y: { tier: low_power, note: "Heads unloaded; spindle still rotates at reduced speed, typically 6300 RPM." }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: These exact SATA models support mutually exclusive APM and EPC. A/B retain full 7200 RPM; C/Y retain reduced-speed
+      rotation, typically 6300 RPM; Z and sleep stop the spindle. APM can select reduced-RPM idle with EPC disabled, so coarse
+      ACTIVE/IDLE retains an unverified full-speed estimate. CHECK POWER MODE distinguishes rotating Y from stopped Z when EPC is
+      enabled; its EPC-disabled coarse idle report does not identify the internal condition. Recovery is 1 s typical from unloaded
+      full-speed idle and 4 s from reduced-RPM idle, with a 30 s maximum. Published power uses a 40-degree-C drive enclosure,
+      write cache disabled and active SATA PHY; operating watts use random read/write 8KB QD1 at 40 IOPS. Normal Idle_0 and Idle_A
+      are separate conditions. Factory/saved/current timer settings are not assumed to match. These native-512 models use their
+      own 4TB and 2TB power blocks. The documented security suffix 6 is outside upstream matching. Do not borrow 512e/4Kn
+      operating or idle figures.
+    variants:
+      - match: ^HGST HUS726040ALA61[014]$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 7.1, IDLE_A: 7, IDLE_B: 5.8, IDLE_C: 4.6, STANDBY_Y: 4.6, STANDBY_Z: 1, STANDBY: 1, SLEEP: 1, ACTIVE: 8.8 }
+      - match: ^HGST HUS726020ALA61[014]$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.6, IDLE_A: 4.5, IDLE_B: 3.7, IDLE_C: 3.1, STANDBY_Y: 3.1, STANDBY_Z: 1, STANDBY: 1, SLEEP: 1, ACTIVE: 6.2 }
 generic:
   name: Generic / Unknown Drive
   power_mgmt: unknown
