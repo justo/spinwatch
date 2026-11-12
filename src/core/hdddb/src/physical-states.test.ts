@@ -174,8 +174,6 @@ test('consumer desktop tables exclude unlisted OEM, surveillance and newer-model
 		'TOSHIBA DT02ABA600V',
 		'TOSHIBA DT02ACA200V',
 		'TOSHIBA DT02ACA400',
-		'TOSHIBA HDWR51G',
-		'TOSHIBA HDWR160',
 		'TOSHIBA HDWE160UZSVA',
 		'TOSHIBA HDWE160extra',
 		'WDC WD6002FZWX-example',
@@ -262,16 +260,11 @@ test('newer Black model has RPM only; desktop tables exclude laptops, white-labe
 		'WDC WD10SPSX-example',
 		'WDC WD5000LPLX-example',
 		'WDC WD80EMAZ-example',
-		'WDC WD120EAGZ-example',
-		'WDC WD100EAGZ-example',
-		'WDC WD80EAAZ-example',
 		'WDC WD80EAZZ',
 		'prefix WDC WD80EAZZ-example',
 	]) {
 		expect(resolveVariant(other, matchSpec(other))).toBeNull();
 	}
-	// An earlier upstream legacy pattern captures this modern Blue model first.
-	expect(matchSpec('WDC WD80EAAZ-example').name).toBe('Western Digital Caviar WDxxxAA');
 });
 
 test('Blue catalog revisions with conflicting watts retain RPM without selecting an arbitrary power table', () => {
@@ -314,7 +307,7 @@ test.each([
 );
 
 test('P300 research does not widen the upstream matcher or claim undocumented packaging/model equivalence', () => {
-	for (const model of ['TOSHIBA HDWD320UZSVA', 'TOSHIBA HDWD260extra', 'TOSHIBA HDWD260UZSVC']) {
+	for (const model of ['TOSHIBA HDWD340UZSVA', 'TOSHIBA HDWD260extra', 'TOSHIBA HDWD260UZSVC']) {
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 	}
 });
@@ -375,13 +368,7 @@ test('7200 RPM SMR BarraCuda does not equate internal low-power idle with EPC ID
 	expect(resolveVariant(model, spec)?.wattage).toEqual({ ACTIVE: 5.1, STANDBY: 0.3, SLEEP: 0.3 });
 	expect(resolveTierEntry('IDLE', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
 	expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
-	for (const other of [
-		'ST1000DM014-example',
-		'ST4000DX001-example',
-		'ST8000DX005-example',
-		'ST2000LX001-example',
-		'ST2000DM008',
-	]) {
+	for (const other of ['ST4000DX001-example', 'ST8000DX005-example', 'ST2000LX001-example', 'ST2000DM008']) {
 		expect(resolveVariant(other, matchSpec(other))).toBeNull();
 	}
 });
@@ -831,7 +818,7 @@ test('N300 detailed standby rows stay separate from sleep, OEM aliases and neigh
 	}
 	expect(resolveVariant('TOSHIBA HDWG740UZSVC', matchSpec('TOSHIBA HDWG740UZSVC'))?.wattage?.STANDBY).toBe(0.57);
 	expect(resolveVariant('TOSHIBA HDWG740UZSVA', matchSpec('TOSHIBA HDWG740UZSVA'))).toBeNull();
-	expect(describeDrive('TOSHIBA HDWG51A').generic).toBe(true);
+	expect(describeDrive('TOSHIBA HDWG51BUZSVA').generic).toBe(true);
 	expect(resolveVariant('TOSHIBA MN08ACA16T', matchSpec('TOSHIBA MN08ACA16T'))?.wattage?.STANDBY).toBeUndefined();
 });
 
@@ -935,7 +922,7 @@ test('MN10 bulk NAS figures are explicitly published rather than inherited from 
 		expect(resolveTierEntry('STANDBY', spec).source).toBe('fallback');
 		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
 	}
-	for (const model of ['TOSHIBA MN10ADA400E', 'TOSHIBA MN10ADA600', 'TOSHIBA MN11ACA22TS']) {
+	for (const model of ['TOSHIBA MN10ADA400E', 'TOSHIBA MN10ADA600', 'TOSHIBA MN11ACA22T']) {
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 	}
 });
@@ -1063,7 +1050,7 @@ test('HC570 and HC580 retain precise reduced-RPM meanings while APM makes coarse
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 		expect(describeDrive(model).researched).toBe(false);
 	}
-	expect(describeDrive('WUH722222ALE6L1').generic).toBe(true);
+	expect(describeDrive('WUH722222ALE6L2').generic).toBe(true);
 });
 
 test('Gold power measurements do not inherit Ultrastar capability or claim confidence for generic state mappings', () => {
@@ -1089,12 +1076,7 @@ test('Gold power measurements do not inherit Ultrastar capability or claim confi
 		expect(resolveTierEntry('IDLE_A', spec).source).toBe('base');
 		expect(resolveTierEntry('IDLE_C', spec).source).toBe('base');
 	}
-	for (const model of [
-		'WDC WD242KRYZ-example',
-		'WDC WD203KRYZ-example',
-		'WDC WD6004FRYZ-example',
-		'WDC WD4004FRYZ-example',
-	]) {
+	for (const model of ['WDC WD6004FRYZ-example', 'WDC WD4004FRYZ-example']) {
 		expect(describeDrive(model).generic).toBe(true);
 	}
 	expect(resolveVariant('WDC WD201KRYZ-example', matchSpec('WDC WD201KRYZ-example'))).toBeNull();
@@ -1389,7 +1371,7 @@ test('BarraCuda Pro numeric rows and reused generation names do not establish un
 		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
 		expect(resolveTierEntry('STANDBY', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
 	}
-	for (const model of ['ST8000DM008-example', 'ST6000DM006-example', 'ST4000DM008-example', 'ST2000DM012-example']) {
+	for (const model of ['ST8000DM009-example', 'ST6000DM007-example', 'ST4000DM009-example', 'ST2000DM013-example']) {
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 	}
 });
@@ -1789,9 +1771,8 @@ test('Exos SED and FIPS variants retain researched states without borrowing stan
 		const full = `${model}-example`;
 		expect(resolveVariant(full, matchSpec(full))?.wattage?.IDLE).toBe(idle);
 	}
-	for (const model of ['ST6000NM023A-example', 'ST6000NM027A-example']) {
-		expect(describeDrive(model).generic).toBe(true);
-	}
+	expect(resolveVariant('ST6000NM023A-example', matchSpec('ST6000NM023A-example'))?.wattage).toBeUndefined();
+	expect(resolveVariant('ST6000NM027A-example', matchSpec('ST6000NM027A-example'))?.wattage?.IDLE).toBe(6.44);
 });
 
 test('Exos M keeps its inconsistent normal-idle total absent and scopes the shared ISE table', () => {

@@ -1,8 +1,8 @@
-import type { DriveSpec, DriveVariant } from '@spinwatch/shared';
+import type { DriveVariant } from '@spinwatch/shared';
 import { isDeepStrictEqual } from 'node:util';
 
-export type Overlay = Omit<DriveSpec, 'name' | 'match'> & { name_match: string; model_match?: string };
-type Upstream = Pick<DriveSpec, 'name' | 'match'>;
+import { mergeFamilies, type FamilyMatch, type Overlay } from './merge';
+export type { Overlay } from './merge';
 type Group = { overlay: Overlay; variant: DriveVariant };
 type Model = {
 	model: string;
@@ -128,28 +128,15 @@ function canonicalModel(base: string): string {
 	return model;
 }
 
-export function countResearchCoverage(upstream: Upstream[], overlays: Overlay[]) {
+export function countResearchCoverage(upstream: FamilyMatch[], overlays: Overlay[], matches: FamilyMatch[] = []) {
 	const groups = overlays
 		.flatMap(overlay => (overlay.variants ?? []).map(variant => ({ overlay, variant })))
 		.filter(hasData);
-	// Preserve build.ts ordering: scoped intersections, then the original stub.
-	// A scopeless overlay consumes the family and prevents subsequent overlays.
-	const entries = upstream.flatMap(entry => {
-		const matches: { name: string; overlay?: Overlay; re: RegExp }[] = [];
-		for (const overlay of overlays.filter(candidate => new RegExp(candidate.name_match, 'i').test(entry.name))) {
-			matches.push({
-				name: entry.name,
-				overlay,
-				re: new RegExp(
-					overlay.model_match === undefined ? entry.match : `^(?=(?:${entry.match}))(?:${overlay.model_match})$`,
-					'i',
-				),
-			});
-			if (overlay.model_match === undefined) return matches;
-		}
-		matches.push({ name: entry.name, re: new RegExp(entry.match, 'i') });
-		return matches;
-	});
+	const entries = mergeFamilies(upstream, overlays, matches).map(({ spec, overlay }) => ({
+		name: spec.name,
+		overlay,
+		re: new RegExp(spec.match, 'i'),
+	}));
 	const models = new Map<string, Model>();
 	const reachable = new Set<Group>();
 	const unsupportedPatterns: { pattern: string; reason: string }[] = [];

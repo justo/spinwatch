@@ -109,24 +109,46 @@ capture extracts, mutation scripts, logs and session tally history stay outside 
 
 ## Matching and remaining uncertainty
 
-The curated model scope intersects upstream and cannot widen its regex. Existing
-[matching issue #511](https://github.com/justo/spinwatch/issues/511) is the place
-for upstream coverage/order gaps; this source record does not change matching.
-Examples encountered during research:
+The curated `matches` list now addresses the documented gaps from
+[issue #511](https://github.com/justo/spinwatch/issues/511). It precedes upstream
+without rewriting the imported YAML. Overlays still intersect each selected
+family regex; unlisted models preserve upstream order and defaults. The build
+and portable tally use the same merge function. Matching tests cover exact
+identifiers, supported prefix/packaging forms and neighbouring interface,
+security and generation exclusions. Remove a local correction only after an
+upstream refresh provides the same recognition and precedence.
 
-- WD80EAAZ is captured first by the old `WDC WD...?AA(-.*)?` Caviar pattern.
-  Its documented Blue profile is unreachable through the later Blue entry.
-- WD100EAGZ/WD120EAGZ, newer X300 HDWR51G/51E/51C/51A/62A/62C and several
-  current BarraCuda Pro identifiers lie outside the pinned family patterns.
-- HDWR160 and HDWG460, WD11PURZ, ST6000NM023A/ST6000NM027A demonstrate why
-  catalog-listed model codes cannot simply be counted as reachable coverage.
-- HDWD320 and ST1000DM014 are documented recent desktop models but are not
-  recognized by their expected upstream family patterns in this checkout.
+- WD Blue WD80EAAZ now precedes the legacy Caviar prefix collision; WD100EAGZ
+  and WD120EAGZ receive their separate March 2025 catalog rows. Numeric power
+  does not establish APM/EPC or precise state mappings.
+- Detailed X300 tables now apply to HDWR62C/62A/51G/51E/51C/51A/71A/780/760/740/160,
+  including their documented UZSVA part numbers. Operating, Idle-A and standby
+  remain separate; no generic IDLE, sleep or capability claim is added. The
+  detailed PDF supplies a coherent workload table where older HTML/US platform
+  rows differ; those values are not averaged or transferred across model codes.
+- HDWD320 uses its own P300 SMR 7200 RPM row, distinct from 5400 RPM HDWD220.
+  ST1000DM014 uses the shared exact-model table in 100817550 Rev N alongside
+  ST2000DM008; internal low-power idle is still not generic IDLE or EPC IDLE_C.
+- Previously unreachable HDWG460, WD11PURZ and Exos ST6000NM023A/027A profiles
+  become reachable. The Exos SED code keeps RPM/state information without
+  non-SED watts. HDWG51A gets its own detailed N300 row, not HDWG71A's table.
 
-These exclusions do not mean the manufacturer data is wrong. Fix matching
-separately, then attach the correct exact-model evidence. Do not introduce
-unreachable variants to increase a tally. Unresolved revision conflicts need
-an applicability discriminator or real observation, with reasoning in the PR.
+Additional primary-source decisions for the NAS and Pro matching additions:
+
+| Scope | Source and interpretation |
+| --- | --- |
+| ST18000VN000 | [202994800 Rev A, December 2021](https://www.seagate.com/content/dam/seagate/migrated-assets/www-content/product-content/ironwolf/en-us/docs/202994800a.pdf), pp.5, 10, 12–13: 7200 RPM; normal idle and distinct EPC rows; A/B full RPM, C reduced and Z stopped. No single combined active workload or sleep watts inferred. Factory timers do not establish enabled settings. |
+| MN09ACA18T/16T/14T/12T | [MN09 manual Rev 01, September 2023](https://toshiba.semicon-storage.com/content/dam/toshiba-ss-v3/master/en/storage/product/internal-specialty/cHDD-MN09-Product-Manual_r1.pdf), p.1: 18/16 TB share the merged 7.48 W operating / 4.14 W active-idle columns; 14 TB uses 7.38/3.77 and 12 TB 6.85/3.30. All 7200 RPM. Active-idle labels and supported ATA command names alone do not establish precise report mappings or APM/EPC. |
+| MN11ACA22TS | [N300 EMEA April 2026](https://www.toshiba-storage.com/wp/wp-content/uploads/2024/11/TOSHIBA_Datasheet_N300_EN_2026-04_accessible.pdf), p.2, explicitly identifies this bulk code with 7200 RPM and 7.62 W operating / 4.35 W active idle. Do not substitute HDWG62C operating watts or invent a suffixless MN11 alias. |
+| HDN721010ALE604 | [Deskstar NAS R6, June 2017](https://documents.westerndigital.com/content/dam/doc-library/en_us/assets/public/western-digital/product/hgst/deskstar-nas/data-sheet-deskstar-nas-internal-drive-kit.pdf), p.2: exact 10 TB code, 7200 RPM and 5.1 W average idle. No transferred owner observation, active/standby watts or APM capability. |
+| Gold WD242/203/202/142/122/103KRYZ | [January 2025 brief](https://documents.westerndigital.com/content/dam/doc-library/en_us/assets/public/western-digital/product/internal-drives/wd-gold/product-brief-wd-gold-hdd.pdf), pp.2–3: separate 7200 RPM model rows. Neither capacity nor branding supplies missing capabilities. Normal/Idle-A catalog values remain separate from unverified physical-state maps. |
+| HC570 WUH722222ALE6L1 | [Rev 1.3, February 2024](https://documents.westerndigital.com/content/dam/doc-library/en_us/assets/public/western-digital/product/data-center-drives/ultrastar-dc-hc500-series/product-manual-ultrastar-dc-hc570-sata-oem-spec.pdf) explicitly covers L1 and L4 on its cover; table 12 and the operating-mode sections apply to both. Security, interface and OEM ALE604 codes retain separate scopes. Coarse idle remains ambiguous despite precise C/Y reduced-RPM data. |
+| BarraCuda Pro Gen.10 ST8000DM008/6000DM006/4000DM008/2000DM012 | [100844557 Rev B, April 2020](https://www.seagate.com/www-content/product-content/barracuda-fam/barracuda-new/en-us/docs/100844557b.pdf), pp.5, 10–12, 15–16, 27: exact standard SATA codes, 7200 RPM and EPC A/B full RPM, C reduced, Z stopped. Separate power rows for 8/6, 4 and 2 TB. The 2 TB normal-idle watts conflict with printed supply currents, so omit that point estimate; retain named advanced rows. No sleep watts or mixed active average inferred. |
+| BarraCuda Pro Gen.2 ST14000DM001/12000DM001/10000DM001 | [100835983 Rev B, April 2020](https://www.seagate.com/content/dam/seagate/migrated-assets/www-content/product-content/barracuda-fam/barracuda-new/en-us/docs/100835983b.pdf), pp.5, 12, 14–16: all three exact models share a 7200 RPM EPC generation and reference table. Sleep is independently 1.35 W versus 1.17 W standby. Read/write workload rows are not averaged into ACTIVE. Older DM0004/DM0007 profiles remain distinct. |
+
+Unresolved revision conflicts still need an applicability discriminator or real
+observation, with reasoning in the PR. Manufacturer data never substitutes for
+a captured hardware-output fixture.
 
 ## Source index
 

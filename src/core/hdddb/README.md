@@ -1,7 +1,8 @@
 # Drive power data
 
 `data/hdddb.upstream.yaml` supplies model patterns from smartmontools.
-`data/hdddb.curated.yaml` supplies power data researched for those families.
+`data/hdddb.curated.yaml` supplies researched power data and explicit local model
+matching corrections for those families.
 Both published specifications and observations on real drives can establish a
 mapping. They use the same data model and are treated equally by SpinWatch.
 
@@ -25,7 +26,20 @@ For a specification covering only part of an upstream family, use `model_match`
 to scope the overlay. The build intersects that scope with the upstream pattern
 and retains a family stub for other models. Put narrower overlays first; the
 first matching overlay wins for a model. This does not add fields to the runtime
-data model or replace upstream family matching.
+data model.
+
+When a documented model is missing or captured by an earlier upstream pattern,
+add a narrow `matches` entry (`name` and anchored `match` only) in the curated
+file. These entries precede upstream, then receive overlays with the same scope
+intersection and first-match rules. Unlisted models keep upstream order. A local
+entry must name an existing upstream family; a rename fails the build so it cannot
+silently lose its power data. Keep vendor prefixes, interface/security codes and
+packaging suffixes explicit. Do not hand-edit the machine-owned upstream file.
+
+The generator and coverage report share this merge logic. Once an upstream sync
+recognizes the model with correct precedence, remove the redundant local rule
+and rerun the matching tests. Local data does not supply upstream SMART presets
+or pretend to be a hardware capture; any upstream submission needs its own review.
 
 After editing data, run `bun scripts/build.ts` and `bun test` here, then format
 the generated output with the workspace's pinned Biome.
@@ -56,7 +70,7 @@ another hand-edited progress document.
   tails and documented Toshiba packaging aliases are deduplicated; sector-format,
   security and power-interface codes remain distinct.
 - A **model group** is a reachable curated variant pattern with real data. Its
-  model codes must survive upstream matching and overlay/variant precedence.
+  model codes must survive family matching and overlay/variant precedence.
   A notes/source-tag-only variant is excluded unless its overlay establishes
   real capability or physical-state information.
 - **Minimum-complete** requires physical RPM, known APM/EPC capability, normal
@@ -69,7 +83,7 @@ another hand-edited progress document.
 
 Enumeration supports finite literals, alternatives, character ranges and optional
 groups, plus explicitly recognized part-number tails. A representative tail must
-still match the upstream/overlay intersection; it does not prove that every
+still match the selected family/overlay intersection; it does not prove that every
 firmware or part-number variation has been researched. Unsupported expressions
 and shadowed profiles are reported and cause a nonzero exit so an incomplete
 tally is visible. Unreachable candidates are reported and excluded. Model/group

@@ -1,17 +1,10 @@
-// Merges data/hdddb.upstream.yaml (machine-owned, name + match) with the
-// power-state overlays in data/hdddb.curated.yaml (human-owned) and emits
-// data/generated/hdddb.ts.
-//
-// For each upstream family, overlays contribute power_mgmt / states / notes /
-// variants. Optional model_match scopes intersect the upstream regex. Scoped
-// entries precede the original family stub; the first matching overlay wins.
-// The curated `generic` entry (match: '.*') is appended last as the fallback.
-//
-// Run: bun scripts/build.ts  (from src/core/hdddb/)
+// Merge upstream families and human-owned matching/power corrections.
+// Run: bun scripts/build.ts (from src/core/hdddb/)
 
 import { mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { resolve } from 'path';
 import { parse } from 'yaml';
+import { mergeFamilies, type FamilyMatch, type Overlay } from './lib/merge';
 
 const ROOT = resolve(import.meta.dir, '..');
 const UPSTREAM_PATH = resolve(ROOT, 'data/hdddb.upstream.yaml');
@@ -39,10 +32,6 @@ type Raw = Record<string, unknown>;
 function assert(cond: boolean, msg: string): asserts cond {
 	if (!cond) throw new Error(msg);
 }
-
-// Fields an overlay contributes to an upstream entry. `name`/`match` are never
-// overlaid — those always come from upstream.
-const OVERLAY_FIELDS = ['power_mgmt', 'states', 'notes', 'variants'] as const;
 
 function validateStatesMap(states: Raw, ctx: string): void {
 	assert(typeof states === 'object', `${ctx}: states must be an object`);
@@ -98,12 +87,16 @@ function validateEntry(e: Raw, i: number): void {
 
 // ─── Load upstream stubs ──────────────────────────────────────────────────────
 
-const upstream = parse(readFileSync(UPSTREAM_PATH, 'utf8')) as Raw[];
+const upstream = parse(readFileSync(UPSTREAM_PATH, 'utf8')) as FamilyMatch[];
 assert(Array.isArray(upstream) && upstream.length > 0, 'hdddb.upstream.yaml must be a non-empty array');
 
 // ─── Load curated overlays + generic fallback ─────────────────────────────────
 
-const curated = parse(readFileSync(CURATED_PATH, 'utf8')) as { overlays?: Raw[]; generic?: Raw };
+const curated = parse(readFileSync(CURATED_PATH, 'utf8')) as {
+	overlays?: Overlay[];
+	matches?: FamilyMatch[];
+	generic?: Raw;
+};
 const overlays = curated.overlays ?? [];
 assert(Array.isArray(overlays), 'hdddb.curated.yaml: overlays must be an array');
 assert(typeof curated.generic === 'object' && curated.generic !== null, 'hdddb.curated.yaml: missing generic entry');
@@ -116,32 +109,16 @@ const compiledOverlays = overlays.map((o, i) => {
 			assert(typeof o.model_match === 'string', `overlay[${i}]: model_match must be string`);
 			new RegExp(o.model_match, 'i');
 		}
-		return { re: new RegExp(nm, 'i'), overlay: o, matched: 0 };
+		return { re: new RegExp(nm, 'i'), overlay: o };
 	} catch {
 		throw new Error(`overlay[${i}]: invalid name_match or model_match regex`);
 	}
 });
 
-// ─── Merge: overlay power data onto each upstream entry ────────────────────────
-
-const merged: Raw[] = upstream.flatMap(entry => {
-	const name = entry.name as string;
-	const entries: Raw[] = [];
-	for (const hit of compiledOverlays.filter(c => c.re.test(name))) {
-		hit.matched++;
-		// A model scope narrows the upstream regex; it cannot add a drive to a family.
-		// Keep the original stub after scoped entries so neighbouring models still
-		// match their upstream family without borrowing undocumented power data.
-		const match =
-			hit.overlay.model_match === undefined ? entry.match : `^(?=(?:${entry.match}))(?:${hit.overlay.model_match})$`;
-		const out: Raw = { name, match };
-		for (const f of OVERLAY_FIELDS) if (hit.overlay[f] !== undefined) out[f] = hit.overlay[f];
-		entries.push(out);
-		if (hit.overlay.model_match === undefined) return entries;
-	}
-	entries.push({ name, match: entry.match });
-	return entries;
-});
+const matches = curated.matches ?? [];
+assert(Array.isArray(matches), 'hdddb.curated.yaml: matches must be an array');
+const entries = mergeFamilies(upstream, overlays, matches);
+const merged: Raw[] = entries.map(entry => ({ ...entry.spec }));
 
 // Generic catch-all, always last, always match '.*'. A named stub with no
 // `states` of its own — it inherits generic defaults at lookup time like any stub.
@@ -157,7 +134,7 @@ for (const [i, entry] of merged.entries()) validateEntry(entry, i);
 // A curated overlay that matches no upstream family is dead — usually an
 // upstream rename stranded it. Warn (non-fatal) so it gets noticed.
 for (const [i, c] of compiledOverlays.entries()) {
-	if (c.matched === 0)
+	if (!entries.some(entry => entry.overlay === c.overlay))
 		console.warn(`⚠ overlay[${i}] name_match=${JSON.stringify(c.overlay.name_match)} matched no upstream family`);
 }
 

@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parse } from 'yaml';
+import type { FamilyMatch } from './lib/merge';
 import { countResearchCoverage, type Overlay } from './lib/research-coverage';
 
 const args = process.argv.slice(2);
@@ -17,8 +18,11 @@ const upstream = parse(readFileSync(resolve(root, 'data/hdddb.upstream.yaml'), '
 	name: string;
 	match: string;
 }[];
-const { overlays } = parse(readFileSync(resolve(root, 'data/hdddb.curated.yaml'), 'utf8')) as { overlays: Overlay[] };
-const report = countResearchCoverage(upstream, overlays);
+const { overlays, matches } = parse(readFileSync(resolve(root, 'data/hdddb.curated.yaml'), 'utf8')) as {
+	overlays: Overlay[];
+	matches?: FamilyMatch[];
+};
+const report = countResearchCoverage(upstream, overlays, matches);
 
 if (args.includes('--json')) console.log(JSON.stringify(report, null, 2));
 else {

@@ -30,6 +30,10 @@ test('coverage respects upstream ordering, exact scopes and deduplicated family 
 	expect(report.models.map(model => model.model)).toEqual(['WD2AA', 'WD3AA']);
 	expect(report.families).toMatchObject({ total: 2, withData: 1 });
 	expect(report.diagnostics.unreachable).toEqual(['WDC WD1AA-example', 'WDC WD4AA-example']);
+	const corrected = countResearchCoverage(upstream, overlays, [{ name: 'Desktop', match: '^WDC WD[14]AA-.+$' }]);
+	expect(corrected.models.map(model => model.model)).toEqual(['WD1AA', 'WD2AA', 'WD3AA', 'WD4AA']);
+	expect(corrected.diagnostics.unreachable).toEqual([]);
+	expect(corrected.families.total).toBe(2);
 });
 
 test('equivalent vendor, packaging and firmware aliases count once while security codes remain distinct', () => {
@@ -147,8 +151,8 @@ test('finite optional groups, escaped punctuation and literal characters are enu
 test('all counted inputs agree with the compiled runtime lookup', () => {
 	const root = resolve(import.meta.dir, '../..');
 	const upstream = parse(readFileSync(resolve(root, 'data/hdddb.upstream.yaml'), 'utf8'));
-	const { overlays } = parse(readFileSync(resolve(root, 'data/hdddb.curated.yaml'), 'utf8'));
-	const report = countResearchCoverage(upstream, overlays);
+	const { overlays, matches } = parse(readFileSync(resolve(root, 'data/hdddb.curated.yaml'), 'utf8'));
+	const report = countResearchCoverage(upstream, overlays, matches);
 	expect(report.diagnostics.unsupportedPatterns).toEqual([]);
 	expect(report.diagnostics.shadowed).toEqual([]);
 	for (const model of report.models) {
