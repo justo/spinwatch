@@ -30,7 +30,6 @@ describe('researched model boundaries', () => {
 		['TOSHIBA HDWG51J', 'Toshiba N300/MN NAS HDD'],
 		['TOSHIBA HDWG51JUZSVA', 'Toshiba N300/MN NAS HDD'],
 		['TOSHIBA MN08ACA16T', 'Toshiba N300/MN NAS HDD'],
-		['TOSHIBA HDWR51JUZSVA', 'Toshiba X300'],
 		['TOSHIBA MG09ACA18TEY', 'Toshiba MG09ACA... Enterprise Capacity HDD'],
 		['MG09ACA12TA', 'Toshiba MG09ACA... Enterprise Capacity HDD'],
 		['TOSHIBA MG10ACA20TE', 'Toshiba MG10ACA... Enterprise Capacity HDD'],
@@ -49,7 +48,6 @@ describe('researched model boundaries', () => {
 		['ST4000VN007-example', 'Seagate IronWolf'],
 		['ST12000NT002-example', 'Seagate IronWolf Pro'],
 		['ST8000NM001A-example', 'Seagate Exos 7E8'],
-		['ST8000AS0003-example', 'Seagate Exos 5E8'],
 		['ST22000NM000E-example', 'Seagate Exos X20/X22'],
 		['ST8000VE001-example', 'Seagate SkyHawk AI'],
 		['TOSHIBA HDWG740EZSTC', 'Toshiba N300/MN NAS HDD'],
@@ -86,6 +84,15 @@ test('MG11 capacity groups retain SATA values and omit unpublished standby power
 		expect(variant(`TOSHIBA ${model}`)?.wattage?.IDLE).toBe(watts);
 		expect(variant(`TOSHIBA ${model}`)?.wattage?.STANDBY).toBeUndefined();
 	}
+});
+
+test('X300 catalog data does not establish coarse physical-state confidence', () => {
+	const model = 'TOSHIBA HDWR51JUZSVA';
+	const spec = matchSpec(model);
+	expect(spec.name).toBe('Toshiba X300');
+	expect(variant(model)).toMatchObject({ rpm: 7200, wattage: { ACTIVE: 7.48, IDLE_A: 4.14, STANDBY: 0.42 } });
+	expect(resolveTierEntry('IDLE', spec).source).toBe('base');
+	expect(describeDrive(model).researched).toBe(false);
 });
 
 test('documented Ultrastar STANDBY_Y still rotates; timeline uses the model tier', async () => {

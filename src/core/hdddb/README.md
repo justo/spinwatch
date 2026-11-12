@@ -29,3 +29,48 @@ data model or replace upstream family matching.
 
 After editing data, run `bun scripts/build.ts` and `bun test` here, then format
 the generated output with the workspace's pinned Biome.
+
+## Research records and coverage
+
+The [research source record](../../../docs/2026-11-12-hdddb-research.md) preserves
+manufacturer document revisions, exact-model boundaries and unresolved source
+conflicts. Add evidence and reasoning to the PR for each change; useful findings
+can also be retained in a dated research document. Runtime entries need no new
+citation fields. Temporary downloads, extracts, logs and session snapshots stay
+outside the repository.
+
+Run the tally from this directory:
+
+```sh
+bun scripts/coverage.ts
+bun scripts/coverage.ts --json > /tmp/hdddb-coverage.json
+```
+
+The command reads source YAML directly, needs no build or network, and writes
+only to stdout. JSON includes individual model inputs, family totals and
+diagnostics. Capture counts in a PR description when useful; do not maintain
+another hand-edited progress document.
+
+- An **individual model** is a distinct manufacturer model code with some real
+  RPM, watts, command capability or physical-state data. Prefixes, part/firmware
+  tails and documented Toshiba packaging aliases are deduplicated; sector-format,
+  security and power-interface codes remain distinct.
+- A **model group** is a reachable curated variant pattern with real data. Its
+  model codes must survive upstream matching and overlay/variant precedence.
+  A notes/source-tag-only variant is excluded unless its overlay establishes
+  real capability or physical-state information.
+- **Minimum-complete** requires physical RPM, known APM/EPC capability, normal
+  IDLE and STANDBY watts, and own ACTIVE/IDLE/STANDBY/SLEEP mappings. Other real
+  profiles are **partial**. This does not imply that every optional measurement,
+  firmware behavior or current setting is known.
+- **Family reach** counts distinct upstream HDD family names with some researched
+  models. It does not establish exhaustive model coverage, US availability, age
+  or market share. There is no reliable denominator for all individual models.
+
+Enumeration supports finite literals, alternatives, character ranges and optional
+groups, plus explicitly recognized part-number tails. A representative tail must
+still match the upstream/overlay intersection; it does not prove that every
+firmware or part-number variation has been researched. Unsupported expressions
+and shadowed profiles are reported and cause a nonzero exit so an incomplete
+tally is visible. Unreachable candidates are reported and excluded. Model/group
+counts are therefore a reproducible research estimate, not a product inventory.

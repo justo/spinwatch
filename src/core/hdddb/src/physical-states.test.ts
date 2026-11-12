@@ -1,6 +1,391 @@
 import { expect, test } from 'bun:test';
 import { describeDrive, matchSpec, resolveTierEntry, resolveVariant } from './index';
 
+test.each(['ST16000DM001', 'ST20000DM001', 'ST24000DM001'])(
+	'%s consumer BarraCuda keeps rotating idle distinct from stopped standby and sleep',
+	code => {
+		const model = `${code}-3YX103`;
+		const spec = matchSpec(model);
+		expect(spec.name).toBe('Seagate BarraCuda 3.5 (CMR+HAMR)');
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveVariant(model, spec)?.rpm).toBe(7200);
+		expect(resolveVariant(model, spec)?.wattage).toEqual({ ACTIVE: 8.958, STANDBY: 1.22, SLEEP: 1.22 });
+		expect(resolveTierEntry('IDLE', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+		for (const state of ['STANDBY', 'SLEEP'])
+			expect(resolveTierEntry(state, spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+	},
+);
+
+test('consumer BarraCuda scopes preserve upstream suffixes and exclude undocumented capacities/generations', () => {
+	for (const model of [
+		'ST16000DM001-example',
+		'ST16000DM001',
+		'ST16000DM001-3YX133',
+		'ST16000DM000-3YX103',
+		'ST22000DM001-3YX103',
+		'ST26000DM001-3YX103',
+		'ST28000DM000-3YX103',
+	])
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+});
+
+test('4TB CMR BarraCuda has documented power modes without a guessed RPM or generic idle wattage', () => {
+	const model = 'ST4000DM005-example';
+	const spec = matchSpec(model);
+	expect(spec.name).toBe('Seagate BarraCuda 3.5 (CMR)');
+	expect(resolveVariant(model, spec)?.rpm).toBeUndefined();
+	expect(resolveVariant(model, spec)?.wattage).toEqual({ ACTIVE: 5, STANDBY: 0.25, SLEEP: 0.25 });
+	expect(resolveTierEntry('IDLE', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+	expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+});
+
+test('small SMR BarraCudas gain explicit physical RPM without treating low-power idle as generic idle or reduced RPM', () => {
+	for (const code of ['ST8000DM004', 'ST6000DM003', 'ST4000DM004', 'ST3000DM007', 'ST2000DM005']) {
+		const model = `${code}-example`;
+		const spec = matchSpec(model);
+		expect(resolveVariant(model, spec)?.rpm).toBe(5400);
+		expect(resolveVariant(model, spec)?.wattage?.IDLE).toBeUndefined();
+		expect(resolveTierEntry('IDLE', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+	}
+});
+
+test('older desktop BarraCuda SED power is not copied from standard models or arithmetically adjusted', () => {
+	const sed = 'ST3000DM009-example';
+	const spec = matchSpec(sed);
+	expect(resolveVariant(sed, spec)?.rpm).toBe(7200);
+	expect(resolveVariant(sed, spec)?.wattage).toBeUndefined();
+	expect(resolveTierEntry('IDLE', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+	for (const code of ['ST3000DM008', 'ST1000DM010', 'ST500DM009']) {
+		const model = `${code}-example`;
+		const value = resolveVariant(model, matchSpec(model));
+		expect(value?.wattage?.ACTIVE).toBeGreaterThan(0);
+		expect(value?.wattage?.IDLE).toBeUndefined();
+	}
+	for (const code of ['ST2000DM006', 'ST2000DM007']) {
+		const model = `${code}-example`;
+		expect(resolveVariant(model, matchSpec(model))?.wattage).toBeUndefined();
+	}
+});
+
+test.each([
+	['WD6001FZWX', 10.6, 7.6, 1.6],
+	['WD5001FZWX', 10.6, 7.6, 1.6],
+	['WD4004FZWX', 9.1, 5.8, 1],
+	['WD3003FZEX', 9.5, 8.1, 1.3],
+] as const)(
+	'%s older Black desktop has its own watts without inheriting a newer generation profile',
+	(code, active, idle, stopped) => {
+		const model = `WDC ${code}-example`;
+		const spec = matchSpec(model);
+		expect(spec.name).toBe('Western Digital Black');
+		expect(resolveVariant(model, spec)?.wattage).toEqual({
+			ACTIVE: active,
+			IDLE: idle,
+			STANDBY: stopped,
+			SLEEP: stopped,
+		});
+		expect(resolveVariant(model, spec)?.rpm).toBeUndefined();
+		expect(spec.states).toBeUndefined();
+	},
+);
+
+test.each([
+	['HDWR51J', 7.48, 4.14, 0.42],
+	['HDWR31G', 6.91, 4.03, 0.44],
+	['HDWR31E', 6.91, 4.03, undefined],
+	['HDWR21E', 6.77, 4.54, 0.62],
+	['HDWR21C', 6.77, 4.54, 0.62],
+	['HDWR11A', 9.48, 7.22, 0.67],
+	['HDWR480', 8.41, 5.61, 0.41],
+	['HDWR180', 9.48, 7.22, 0.67],
+	['HDWR460', 7.72, 4.93, 0.43],
+	['HDWR440', 6.81, 4, 0.46],
+] as const)(
+	'%s X300 keeps active idle and standby separate without assigning coarse-state confidence',
+	(code, active, idleA, standby) => {
+		for (const model of [`TOSHIBA ${code}`, `TOSHIBA ${code}UZSVA`]) {
+			const spec = matchSpec(model);
+			const value = resolveVariant(model, spec);
+			expect(spec.name).toBe('Toshiba X300');
+			expect(value?.rpm).toBe(7200);
+			expect(value?.wattage?.ACTIVE).toBe(active);
+			expect(value?.wattage?.IDLE_A).toBe(idleA);
+			expect(value?.wattage?.STANDBY).toBe(standby);
+			expect(value?.wattage?.IDLE).toBeUndefined();
+			expect(value?.wattage?.SLEEP).toBeUndefined();
+			expect(spec.states).toBeUndefined();
+		}
+	},
+);
+
+test.each(['HDWE150', 'HDWE160', 'HDWF180'])(
+	'%s older X300 US desktop codes and documented retail aliases share their own power table',
+	code => {
+		for (const suffix of ['', 'XZSTA', 'EZSTA']) {
+			const model = `TOSHIBA ${code}${suffix}`;
+			const spec = matchSpec(model);
+			expect(spec.name).toBe('Toshiba X300');
+			expect(resolveVariant(model, spec)?.rpm).toBe(7200);
+			expect(resolveVariant(model, spec)?.wattage).toEqual({ ACTIVE: 11.3 });
+			expect(spec.states).toBeUndefined();
+		}
+	},
+);
+
+test('older 4TB X300 does not substitute low-power or active-idle measurements for generic IDLE', () => {
+	const model = 'TOSHIBA HDWE140';
+	const spec = matchSpec(model);
+	expect(resolveVariant(model, spec)?.rpm).toBe(7200);
+	expect(resolveVariant(model, spec)?.wattage).toEqual({ ACTIVE: 11.3 });
+	expect(spec.states).toBeUndefined();
+});
+
+test.each([
+	['DT02ABA600', 5400, 4.46, 0.21],
+	['DT02ABA400', 5400, 4.11, 0.21],
+	['DT02ABA200', 5400, 4.14, 0.31],
+	['DT02ACA200', 7200, 5.21, 0.32],
+] as const)(
+	'%s consumer/OEM DT02 desktop model uses its own generation and capacity table',
+	(code, rpm, active, standby) => {
+		const model = `TOSHIBA ${code}`;
+		const spec = matchSpec(model);
+		expect(spec.name).toBe('Toshiba 3.5" DT02 series Desktop HDD');
+		expect(resolveVariant(model, spec)?.rpm).toBe(rpm);
+		expect(resolveVariant(model, spec)?.wattage).toEqual({ ACTIVE: active, STANDBY: standby });
+		expect(spec.states).toBeUndefined();
+	},
+);
+
+test('500GB P300 speed is documented for the base code and US/bulk part numbers without borrowing larger-model watts', () => {
+	for (const suffix of ['', 'UZSVA', 'XZSTA']) {
+		const model = `TOSHIBA HDWD105${suffix}`;
+		const spec = matchSpec(model);
+		expect(spec.name).toBe('Toshiba P300 (CMR)');
+		expect(resolveVariant(model, spec)?.rpm).toBe(7200);
+		expect(resolveVariant(model, spec)?.wattage).toBeUndefined();
+	}
+});
+
+test('consumer desktop tables exclude unlisted OEM, surveillance and newer-model aliases', () => {
+	for (const model of [
+		'TOSHIBA DT02ABA600V',
+		'TOSHIBA DT02ACA200V',
+		'TOSHIBA DT02ACA400',
+		'TOSHIBA HDWR51G',
+		'TOSHIBA HDWR160',
+		'TOSHIBA HDWE160UZSVA',
+		'TOSHIBA HDWE160extra',
+		'WDC WD6002FZWX-example',
+	])
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+});
+
+test.each([
+	['WD80EAZZ', 5640, 6.2, 4.1, 0.4],
+	['WD60EZAX', 5400, 4.7, 3.1, 0.3],
+	['WD40EZAX', 5400, 4.7, 3.1, 0.3],
+	['WD30EZAX', 5400, 4.7, 3.1, 0.3],
+	['WD60EZAZ', 5400, 4.8, 3.1, 0.6],
+	['WD40EZAZ', 5400, 4.8, 3.1, 0.6],
+	['WD30EZAZ', 5400, 4.8, 3.1, 0.6],
+	['WD20EARZ', 5400, 4, 2.4, 0.3],
+	['WD10EARZ', 5400, 4, 2.4, 0.3],
+	['WD20EZBX', 7200, 5.6, 3.7, 0.4],
+	['WD20EZAZ', 5400, 4.1, 2.3, 0.6],
+	['WD10EZRZ', 5400, 3.3, 2.5, 0.4],
+	['WD5000AZRZ', 5400, 3.3, 2.5, 0.4],
+	['WD10EZEX', 7200, 6.8, 6.1, 1.2],
+	['WD60EZRZ', undefined, 5.3, 3.4, 0.4],
+	['WD50EZRZ', undefined, 5.3, 3.4, 0.4],
+	['WD30EZRZ', undefined, 4.1, 3, 0.4],
+	['WD20EZRZ', undefined, 4.1, 3, 0.4],
+] as const)(
+	'%s desktop Blue keeps its own model table without claiming advanced-state research',
+	(code, rpm, active, idle, stopped) => {
+		const model = `WDC ${code}-example`;
+		const spec = matchSpec(model);
+		expect(spec.name).toMatch(/^Western Digital Blue \((CMR|SMR)\)$/);
+		expect(resolveVariant(model, spec)?.rpm).toBe(rpm);
+		expect(resolveVariant(model, spec)?.wattage).toEqual({
+			ACTIVE: active,
+			IDLE: idle,
+			STANDBY: stopped,
+			SLEEP: stopped,
+		});
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(spec.states).toBeUndefined();
+	},
+);
+
+test.each([
+	['WD101FZBX', 8.4, 4.6, 0.5],
+	['WD8002FZBX', 6.9, 6.5, 0.3],
+	['WD6004FZBX', 6.9, 6.5, 0.3],
+	['WD8001FZBX', 8.2, 4.6, 0.45],
+	['WD8002FZWX', 8.7, 7.9, 0.29],
+	['WD6004FZWX', 8.7, 7.9, 0.29],
+	['WD6003FZBX', 9.1, 7.1, 1],
+	['WD4006FZBX', 5.8, 5.4, 0.3],
+	['WD4005FZBX', 9.1, 5.8, 1],
+	['WD2003FZEX', 9.5, 8.1, 1.3],
+	['WD1003FZEX', 6.8, 6.1, 0.8],
+	['WD5003AZEX', 6.8, 6.1, 0.8],
+] as const)(
+	'%s desktop Black does not borrow neighbouring generation or model-code watts',
+	(code, active, idle, stopped) => {
+		const model = `WDC ${code}-example`;
+		const spec = matchSpec(model);
+		expect(spec.name).toBe(code === 'WD5003AZEX' ? 'Western Digital Caviar Black' : 'Western Digital Black');
+		expect(resolveVariant(model, spec)?.rpm).toBe(7200);
+		expect(resolveVariant(model, spec)?.wattage).toEqual({
+			ACTIVE: active,
+			IDLE: idle,
+			STANDBY: stopped,
+			SLEEP: stopped,
+		});
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(spec.states).toBeUndefined();
+	},
+);
+
+test('newer Black model has RPM only; desktop tables exclude laptops, white-labels and unlisted models', () => {
+	const model = 'WDC WD102FZBX-example';
+	const spec = matchSpec(model);
+	expect(spec.name).toBe('Western Digital Black');
+	expect(resolveVariant(model, spec)?.rpm).toBe(7200);
+	expect(resolveVariant(model, spec)?.wattage).toBeUndefined();
+	for (const other of [
+		'WDC WD10SPZX-example',
+		'WDC WD10SPSX-example',
+		'WDC WD5000LPLX-example',
+		'WDC WD80EMAZ-example',
+		'WDC WD120EAGZ-example',
+		'WDC WD100EAGZ-example',
+		'WDC WD80EAAZ-example',
+		'WDC WD80EAZZ',
+		'prefix WDC WD80EAZZ-example',
+	]) {
+		expect(resolveVariant(other, matchSpec(other))).toBeNull();
+	}
+	// An earlier upstream legacy pattern captures this modern Blue model first.
+	expect(matchSpec('WDC WD80EAAZ-example').name).toBe('Western Digital Caviar WDxxxAA');
+});
+
+test('Blue catalog revisions with conflicting watts retain RPM without selecting an arbitrary power table', () => {
+	const model = 'WDC WD5000AZLX-example';
+	const spec = matchSpec(model);
+	expect(spec.name).toBe('Western Digital Blue (CMR)');
+	expect(resolveVariant(model, spec)?.rpm).toBe(7200);
+	expect(resolveVariant(model, spec)?.wattage).toBeUndefined();
+	expect(spec.states).toBeUndefined();
+});
+
+test('4TB Blue catalog revisions retain agreeing stopped-state watts without selecting conflicting active/idle estimates', () => {
+	const model = 'WDC WD40EZRZ-example';
+	const spec = matchSpec(model);
+	expect(spec.name).toBe('Western Digital Blue (CMR)');
+	expect(resolveVariant(model, spec)?.rpm).toBeUndefined();
+	expect(resolveVariant(model, spec)?.wattage).toEqual({ STANDBY: 0.4, SLEEP: 0.4 });
+	expect(spec.states).toBeUndefined();
+});
+
+test.each([
+	['HDWD130', 'CMR', 7200, 7.3, 5.2, 1],
+	['HDWD120', 'CMR', 7200, 6.7, 4.4, 1],
+	['HDWD110', 'CMR', 7200, 6.4, 3.7, 1],
+	['HDWD260', 'SMR', 5400, 4.46, 2.68, 0.21],
+	['HDWD240', 'SMR', 5400, 4.11, 2.32, 0.21],
+	['HDWD220', 'SMR', 5400, 4.14, 2.11, 0.31],
+] as const)(
+	'%s P300 keeps active-idle separate from generic idle and unpublished sleep power',
+	(code, kind, rpm, active, idleA, standby) => {
+		for (const model of [`TOSHIBA ${code}`, `TOSHIBA ${code}UZSVA`]) {
+			const spec = matchSpec(model);
+			expect(spec.name).toBe(`Toshiba P300 (${kind})`);
+			expect(resolveVariant(model, spec)?.rpm).toBe(rpm);
+			expect(resolveVariant(model, spec)?.wattage).toEqual({ ACTIVE: active, IDLE_A: idleA, STANDBY: standby });
+			expect(spec.power_mgmt).toBe('unknown');
+			expect(spec.states).toBeUndefined();
+		}
+	},
+);
+
+test('P300 research does not widen the upstream matcher or claim undocumented packaging/model equivalence', () => {
+	for (const model of ['TOSHIBA HDWD320UZSVA', 'TOSHIBA HDWD260extra', 'TOSHIBA HDWD260UZSVC']) {
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+	}
+});
+
+test.each([
+	['ST8000DX001', 6.84, 6.99, 6.12, 3.39, 0.87],
+	['ST4000DX005', 5.07, 5.12, 3.84, 1.74, 0.85],
+] as const)(
+	'%s FireCuda HDD uses detailed EPC measurements without inheriting SSHD data',
+	(code, idle, a, b, c, standby) => {
+		const model = `${code}-example`;
+		const spec = matchSpec(model);
+		expect(spec.name).toBe('Seagate FireCuda 3.5');
+		expect(spec.power_mgmt).toBe('epc');
+		expect(resolveVariant(model, spec)?.rpm).toBe(7200);
+		expect(resolveVariant(model, spec)?.wattage).toEqual({
+			IDLE: idle,
+			IDLE_A: a,
+			IDLE_B: b,
+			IDLE_C: c,
+			STANDBY: standby,
+			STANDBY_Z: standby,
+		});
+		for (const state of ['IDLE_A', 'IDLE_B'])
+			expect(resolveTierEntry(state, spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		expect(resolveTierEntry('STANDBY_Z', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+		for (const state of ['ACTIVE', 'IDLE', 'STANDBY', 'STANDBY_Y', 'SLEEP'])
+			expect(resolveTierEntry(state, spec).source).toBe('fallback');
+	},
+);
+
+test.each([
+	['ST2000DX002', 6.7, 0.75],
+	['ST1000DX002', 5.9, 0.63],
+] as const)(
+	'%s FireCuda SSHD has its own physical modes without assuming unconditional idle watts or EPC',
+	(code, active, stopped) => {
+		const model = `${code}-example`;
+		const spec = matchSpec(model);
+		expect(spec.name).toBe('Seagate FireCuda 3.5 SSHD');
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveVariant(model, spec)?.rpm).toBe(7200);
+		expect(resolveVariant(model, spec)?.wattage).toEqual({ ACTIVE: active, STANDBY: stopped, SLEEP: stopped });
+		expect(resolveTierEntry('IDLE', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+		for (const state of ['STANDBY', 'SLEEP'])
+			expect(resolveTierEntry(state, spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+	},
+);
+
+test('7200 RPM SMR BarraCuda does not equate internal low-power idle with EPC IDLE_C or generic idle watts', () => {
+	const model = 'ST2000DM008-example';
+	const spec = matchSpec(model);
+	expect(spec.name).toBe('Seagate BarraCuda 3.5 (SMR)');
+	expect(spec.power_mgmt).toBe('unknown');
+	expect(resolveVariant(model, spec)?.rpm).toBe(7200);
+	expect(resolveVariant(model, spec)?.wattage).toEqual({ ACTIVE: 5.1, STANDBY: 0.3, SLEEP: 0.3 });
+	expect(resolveTierEntry('IDLE', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+	expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+	for (const other of [
+		'ST1000DM014-example',
+		'ST4000DX001-example',
+		'ST8000DX005-example',
+		'ST2000LX001-example',
+		'ST2000DM008',
+	]) {
+		expect(resolveVariant(other, matchSpec(other))).toBeNull();
+	}
+});
+
 test('IDLE_C means different physical spindle behaviour on documented generations', () => {
 	for (const model of [
 		'Hitachi HUA723030ALA640',
@@ -455,7 +840,17 @@ test('HC560 generation B distinguishes full and reduced RPM without trusting coa
 		const spec = matchSpec(model);
 		expect(spec.name).toBe('Western Digital Ultrastar DC HC560');
 		expect(spec.power_mgmt).toBe('both');
-		expect(resolveVariant(model, spec)?.wattage).toEqual({ IDLE: 5.8, IDLE_A: 5.8, ACTIVE: 6.9 });
+		expect(resolveVariant(model, spec)?.wattage).toEqual({
+			IDLE: 5.8,
+			IDLE_A: 5.8,
+			IDLE_B: 3.8,
+			IDLE_C: 3.3,
+			STANDBY_Y: 3.3,
+			STANDBY_Z: 1.3,
+			STANDBY: 1.3,
+			SLEEP: 1.3,
+			ACTIVE: 6.9,
+		});
 		for (const state of ['IDLE_A', 'IDLE_B']) {
 			expect(resolveTierEntry(state, spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
 		}
@@ -475,16 +870,10 @@ test('HC560 generation B distinguishes full and reduced RPM without trusting coa
 test('HC560 research does not cross generations, interfaces, pin configurations or white-label models', () => {
 	const earlier = 'WDC WUH722020ALE6L4',
 		spec = matchSpec(earlier);
-	expect(resolveVariant(earlier, spec)?.wattage).toEqual({ IDLE: 6.1, IDLE_A: 6.1, ACTIVE: 7 });
+	expect(resolveVariant(earlier, spec)?.wattage).toEqual({ IDLE_A: 6.1, ACTIVE: 7 });
 	expect(spec.power_mgmt).toBe('unknown');
 	expect(resolveTierEntry('IDLE_C', spec).source).toBe('base');
-	for (const model of [
-		'WDC WD200EDGZ-example',
-		'WUH722020BLE604',
-		'WUH722020BLE6L0',
-		'WUH722020BLN6L4',
-		'WUH722020BL5204',
-	]) {
+	for (const model of ['WDC WD200EDGZ-example', 'WUH722020BLE6L0', 'WUH722020BLN6L4', 'WUH722020BL5204']) {
 		const unscoped = matchSpec(model);
 		expect(unscoped.power_mgmt).toBe('unknown');
 		expect(resolveVariant(model, unscoped)).toBeNull();
@@ -639,12 +1028,12 @@ test('the five-disk ordinary IronWolf 10TB uses its own published EPC profile', 
 });
 
 test('HC570 and HC580 retain precise reduced-RPM meanings while APM makes coarse idle ambiguous', () => {
-	for (const [model, idle, active] of [
-		['WUH722222ALE6L4', 5.7, 9.3],
-		['WUH722424ALE6L1', 5.5, 8.4],
-		['WUH722424ALE6L4', 5.5, 8.4],
-		['WUH722422ALE6L1', 5.5, 8.4],
-		['WUH722422ALE6L4', 5.5, 8.4],
+	for (const [model, idle, active, b, c, standby] of [
+		['WUH722222ALE6L4', 5.7, 9.3, 3.8, 3.3, 1.3],
+		['WUH722424ALE6L1', 5.5, 8.4, 3.7, 3.2, 1.2],
+		['WUH722424ALE6L4', 5.5, 8.4, 3.7, 3.2, 1.2],
+		['WUH722422ALE6L1', 5.5, 8.4, 3.7, 3.2, 1.2],
+		['WUH722422ALE6L4', 5.5, 8.4, 3.7, 3.2, 1.2],
 	] as const)
 		for (const prefix of ['', 'WDC ', 'WDC  ']) {
 			const full = `${prefix}${model}`,
@@ -652,7 +1041,17 @@ test('HC570 and HC580 retain precise reduced-RPM meanings while APM makes coarse
 				v = resolveVariant(full, spec);
 			expect(spec.power_mgmt).toBe('both');
 			expect(v?.rpm).toBe(7200);
-			expect(v?.wattage).toEqual({ IDLE: idle, IDLE_A: idle, ACTIVE: active });
+			expect(v?.wattage).toEqual({
+				IDLE: idle,
+				IDLE_A: idle,
+				IDLE_B: b,
+				IDLE_C: c,
+				STANDBY_Y: c,
+				STANDBY_Z: standby,
+				STANDBY: standby,
+				SLEEP: standby,
+				ACTIVE: active,
+			});
 			expect(resolveTierEntry('IDLE_B', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
 			expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
 			expect(resolveTierEntry('STANDBY_Y', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
@@ -942,12 +1341,7 @@ test('helium power reference tables do not leak across capacities or confuse Idl
 		IDLE_A: 5,
 		ACTIVE: 6.8,
 	});
-	for (const model of [
-		'HGST HUH721212ALE601',
-		'HGST HUH728080ALE606',
-		'HGST HUH721010AL5204',
-		'WDC WD100EMAZ-example',
-	]) {
+	for (const model of ['HGST HUH728080ALE606', 'HGST HUH721010AL5204', 'WDC WD100EMAZ-example']) {
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 		expect(describeDrive(model).researched).toBe(false);
 	}
@@ -1124,7 +1518,7 @@ test('HC550 reference watts apply only to documented SATA cover models', () => {
 			}
 		}
 	}
-	for (const model of ['WUH721818ALE601', 'WUH721818ALE6L0', 'WUH721818ALE6L6', 'WUH721818ALN6L4', 'WUH721818AL5204']) {
+	for (const model of ['WUH721818ALE6L0', 'WUH721818ALE6L6', 'WUH721818ALN6L4', 'WUH721818AL5204']) {
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 	}
 });
@@ -1262,7 +1656,7 @@ test('HC330 and HC530 power tables preserve Idle_0 versus Idle_A and coarse-read
 		});
 		expect(resolveTierEntry('IDLE', spec).source).toBe('fallback');
 	}
-	for (const model of ['WDC WUS721010ALE6L4', 'WUS721010ALE604', 'WDC WUH721414ALE604', 'WDC WUH721414ALE6L1']) {
+	for (const model of ['WDC WUS721010ALE6L4', 'WUS721010ALE604', 'WDC WUH721414ALE6L1']) {
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 	}
 });
@@ -1312,8 +1706,6 @@ test('Enterprise Capacity v4 and v6 standard tables stay separate from encrypted
 		'ST6000NM0034-example',
 		'ST8000NM0004-example',
 		'ST10000NM0026-example',
-		'ST8000NM0055-example',
-		'ST1000NM0008-example',
 		'ST4000NM0124extra-example',
 		'ST4000NM0124',
 	]) {
@@ -1496,5 +1888,463 @@ test('7K6000 uses format-specific tables and retains rotating Y with unverified 
 		'HGST HUS726040ALE610extra',
 	]) {
 		expect(resolveVariant(full, matchSpec(full))).toBeNull();
+	}
+});
+
+test('Enterprise Capacity v5 uses corrected standard watts without borrowing them for SED or PowerBalance', () => {
+	for (const model of ['ST8000NM0045', 'ST8000NM0055', 'ST6000NM0055', 'ST6000NM0065']) {
+		const full = `${model}-example`,
+			spec = matchSpec(full);
+		expect(spec.power_mgmt).toBe('epc');
+		expect(resolveVariant(full, spec)?.wattage).toEqual({
+			IDLE: 8.15,
+			IDLE_A: 7.57,
+			IDLE_B: 6.42,
+			IDLE_C: 5.21,
+			STANDBY: 0.68,
+			STANDBY_Z: 0.68,
+		});
+		expect(spec.notes).toContain('A 1 s, B 2 min, C 4 min');
+	}
+	for (const model of [
+		'ST8000NM0105',
+		'ST8000NM0115',
+		'ST8000NM0145',
+		'ST8000NM0155',
+		'ST6000NM0155',
+		'ST6000NM0165',
+		'ST8000NM0165',
+	]) {
+		const full = `${model}-example`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(spec.power_mgmt).toBe('epc');
+		expect(v?.rpm).toBe(7200);
+		expect(v?.wattage).toBeUndefined();
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
+	}
+	for (const full of ['ST8000NM0065-example', 'ST6000NM0075-example', 'ST8000NM0045extra-example', 'ST8000NM0045']) {
+		expect(resolveVariant(full, matchSpec(full))).toBeNull();
+	}
+});
+
+test('He6 data-sheet idle means Idle_A without inheriting later helium-drive capabilities', () => {
+	for (const security of ['0', '1']) {
+		const full = `HGST HUS726060ALA64${security}`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(spec.name).toBe('HGST Ultrastar He6');
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(v?.rpm).toBe(7200);
+		expect(v?.wattage).toEqual({ ACTIVE: 7, IDLE_A: 5 });
+		expect(resolveTierEntry('IDLE_C', spec).source).not.toBe('researched');
+	}
+	for (const full of ['HGST HUS726060ALS640', 'HGST HUS726060ALA644', 'HUS726060ALA640', 'HGST HUS726060ALA640extra']) {
+		expect(resolveVariant(full, matchSpec(full))).toBeNull();
+	}
+});
+
+test('MG03 maximum power and unnamed low-power idle stay separate from MD04 typical operating power', () => {
+	for (const capacity of ['1', '2', '3', '4']) {
+		const full = `TOSHIBA MG03ACA${capacity}00`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(v?.rpm).toBe(7200);
+		expect(v?.wattage).toBeUndefined();
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveTierEntry('IDLE_C', spec).source).not.toBe('researched');
+		expect(resolveVariant(`${full}Y`, matchSpec(`${full}Y`))).toBeNull();
+	}
+	for (const model of [
+		'MD04ACA200',
+		'MD04ACA200N',
+		'MD04ACA300',
+		'MD04ACA300N',
+		'MD04ACA400',
+		'MD04ACA400N',
+		'MD04ACA500',
+		'MD04ACA600',
+	]) {
+		const full = `TOSHIBA ${model}`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(v?.rpm).toBe(7200);
+		expect(v?.wattage).toEqual({ ACTIVE: 11.3 });
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveTierEntry('IDLE_C', spec).source).not.toBe('researched');
+	}
+	for (const full of [
+		'TOSHIBA MD04ACA50D',
+		'TOSHIBA MD04ACA500N',
+		'TOSHIBA MD04ACA600N',
+		'TOSHIBA MG03ACA500',
+		'TOSHIBA MD04ACA400extra',
+	]) {
+		expect(resolveVariant(full, matchSpec(full))).toBeNull();
+	}
+});
+
+test('air-filled Enterprise Capacity v5 keeps capacity-specific standard watts and its own EPC defaults', () => {
+	for (const [models, idle, a, b, c, standby] of [
+		[['ST6000NM0115', 'ST6000NM0125'], 6.26, 6.21, 5.23, 3.41, 0.55],
+		[['ST4000NM0085', 'ST4000NM0115'], 5.45, 5.7, 4.63, 3.13, 0.63],
+		[['ST2000NM0105', 'ST2000NM0125'], 4.25, 4.22, 3.57, 2.56, 0.74],
+	] as const) {
+		for (const model of models) {
+			const full = `${model}-example`,
+				spec = matchSpec(full),
+				v = resolveVariant(full, spec);
+			expect(spec.name).toBe('Seagate Enterprise Capacity 3.5 HDD');
+			expect(spec.power_mgmt).toBe('epc');
+			expect(v?.rpm).toBe(7200);
+			expect(v?.wattage).toEqual({ IDLE: idle, IDLE_A: a, IDLE_B: b, IDLE_C: c, STANDBY: standby, STANDBY_Z: standby });
+			expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+			expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
+			expect(spec.notes).toContain('A 100 ms, B 2 min, C 4 min');
+		}
+	}
+	for (const model of [
+		'ST6000NM0185',
+		'ST6000NM0265',
+		'ST4000NM0055',
+		'ST4000NM0225',
+		'ST4000NM0245',
+		'ST6000NM0215',
+	]) {
+		const full = `${model}-example`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(spec.power_mgmt).toBe('epc');
+		expect(v?.rpm).toBe(7200);
+		expect(v?.wattage).toBeUndefined();
+		expect(resolveTierEntry('STANDBY_Z', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+	}
+	for (const full of [
+		'ST6000NM0175-example',
+		'ST6000NM0275-example',
+		'ST2000NM0075-example',
+		'ST4000NM0185-example',
+		'ST4000NM0115extra-example',
+		'ST4000NM0115',
+	]) {
+		expect(resolveVariant(full, matchSpec(full))).toBeNull();
+	}
+});
+
+test('native-512 Enterprise Capacity v5.1 and Exos 7E2 use their corrected shared table and longer C timer', () => {
+	for (const model of ['ST1000NM0008', 'ST2000NM0008']) {
+		const full = `${model}-example`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(spec.name).toBe('Seagate Enterprise Capacity 3.5 HDD');
+		expect(spec.power_mgmt).toBe('epc');
+		expect(v?.rpm).toBe(7200);
+		expect(v?.wattage).toEqual({ IDLE: 4.64, IDLE_A: 4.74, IDLE_B: 3.8, IDLE_C: 2.73, STANDBY: 0.82, STANDBY_Z: 0.82 });
+		expect(spec.notes).toContain('A 100 ms, B 2 min, C 10 min');
+		expect(spec.notes).toContain('17 seconds maximum');
+		expect(resolveTierEntry('IDLE_B', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
+	}
+	for (const full of [
+		'ST1000NM0018-example',
+		'ST2000NM0018-example',
+		'ST3000NM0008-example',
+		'ST1000NM0008extra-example',
+		'ST1000NM0008',
+	]) {
+		expect(resolveVariant(full, matchSpec(full))).toBeNull();
+	}
+});
+
+test('Archive generations and Exos 5E8 keep unnamed idle, upper bounds and EPC capability distinct', () => {
+	for (const [model, power, watts] of [
+		['ST8000AS0003', 'epc', { ACTIVE: 5.3, STANDBY: 0.4, STANDBY_Z: 0.4, SLEEP: 0.4 }],
+		['ST8000AS0002', 'epc', { ACTIVE: 7.5, IDLE: 5 }],
+		['ST6000AS0002', 'epc', { ACTIVE: 7.5, IDLE: 5 }],
+		['ST5000AS0011', 'unknown', { ACTIVE: 5.5, IDLE: 3.5 }],
+	] as const) {
+		const full = `${model}-example`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(spec.power_mgmt).toBe(power);
+		expect(v?.rpm).toBeUndefined();
+		expect(v?.wattage).toEqual(watts);
+		if (power === 'epc') {
+			expect(spec.notes).toContain('C timer is undefined');
+			expect(spec.notes).toContain('Z timer is disabled');
+			expect(resolveTierEntry('IDLE_B', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+			expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+			expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
+		} else {
+			expect(resolveTierEntry('IDLE_C', spec).source).not.toBe('researched');
+		}
+	}
+	for (const full of [
+		'ST8000AS0012-example',
+		'ST6000AS0012-example',
+		'ST5000AS0111-example',
+		'ST6000AS0003-example',
+		'ST8000AS0003extra-example',
+		'ST8000AS0003',
+	]) {
+		expect(resolveVariant(full, matchSpec(full))).toBeNull();
+	}
+});
+
+test('WD Re and Se use exact model tables without promoting unknown power management or same-capacity aliases', () => {
+	for (const [family, models, active, idle] of [
+		['Re', ['WD4000FYYZ', 'WD3000FYYZ'], 11.9, 8.1],
+		['Re', ['WD2000FYYZ'], 9.1, 6.2],
+		['Re', ['WD2004FBYZ', 'WD1004FBYZ'], 8.1, 5.9],
+		['Se', ['WD6001F9YZ', 'WD5001F9YZ'], 10.6, 7.5],
+		['Se', ['WD4000F9YZ', 'WD3000F9YZ'], 9.5, 8.1],
+		['Se', ['WD2000F9YZ'], 7.3, 5.9],
+		['Se', ['WD1002F9YZ'], 7.1, 4.6],
+	] as const) {
+		for (const model of models) {
+			const full = `WDC ${model}-example`,
+				spec = matchSpec(full),
+				v = resolveVariant(full, spec);
+			expect(spec.name).toBe(`Western Digital ${family}`);
+			expect(spec.power_mgmt).toBe('unknown');
+			expect(v?.rpm).toBe(7200);
+			expect(v?.wattage).toEqual({ ACTIVE: active, IDLE: idle });
+			expect(resolveTierEntry('IDLE_C', spec).source).not.toBe('researched');
+			expect(resolveTierEntry('STANDBY_Z', spec).source).not.toBe('researched');
+		}
+	}
+	for (const full of [
+		'WDC WD4000FDYZ-example',
+		'WDC WD2000FYYX-example',
+		'WDC WD4002FYYZ-example',
+		'WDC WD1003FBYZ-example',
+		'WDC WD6001FYYZ-example',
+		'WD4000FYYZ-example',
+		'WDC WD4000FYYZextra-example',
+		'WDC WD4000FYYZ',
+	]) {
+		expect(resolveVariant(full, matchSpec(full))).toBeNull();
+	}
+});
+
+test('HA210 keeps rotating Y, its recovery-current distinction and its own native-512 power block', () => {
+	for (const prefix of ['HGST', 'Hitachi']) {
+		for (const capacity of ['1', '2']) {
+			const model = `${prefix} HUS722T${capacity}TALA604`,
+				spec = matchSpec(model),
+				v = resolveVariant(model, spec);
+			expect(spec.name).toBe('Hitachi/HGST Ultrastar 7K2');
+			expect(spec.power_mgmt).toBe('both');
+			expect(v?.rpm).toBe(7200);
+			expect(v?.wattage).toEqual({
+				ACTIVE: 8.1,
+				IDLE: 5.9,
+				IDLE_A: 5.2,
+				IDLE_B: 5,
+				IDLE_C: 2.8,
+				STANDBY_Y: 2.8,
+				STANDBY: 1.5,
+				STANDBY_Z: 1.5,
+			});
+			expect(resolveTierEntry('IDLE', spec).source).toBe('fallback');
+			expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+			expect(resolveTierEntry('STANDBY_Y', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+			expect(resolveTierEntry('IDLE_C', spec).note).toContain('maximum user-mode power');
+			expect(resolveTierEntry('STANDBY_Y', spec).note).toContain('full spin-up power');
+		}
+	}
+	for (const model of [
+		'HGST HUS722T2TALA601',
+		'HGST HUS722T3TALA604',
+		'HUS722T2TALA604',
+		'HGST HUS722T2TALA604extra',
+	]) {
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+	}
+});
+
+test('MegaScale has full-speed Idle_C, reduced-speed Y and unsupported Idle_A across its documented generations', () => {
+	for (const code of ['ALE640', 'BLE640', 'BLE641']) {
+		const model = `HGST HMS5C4040${code}`,
+			spec = matchSpec(model),
+			v = resolveVariant(model, spec);
+		expect(spec.name).toBe('HGST MegaScale 4000');
+		expect(spec.power_mgmt).toBe('both');
+		expect(v?.rpm).toBe(5700);
+		expect(v?.wattage).toEqual({
+			ACTIVE: 6.2,
+			IDLE: 4.9,
+			IDLE_B: 4.9,
+			IDLE_C: 4,
+			STANDBY_Y: 3.3,
+			STANDBY: 1,
+			STANDBY_Z: 1,
+			SLEEP: 1,
+		});
+		expect(resolveTierEntry('IDLE_A', spec).source).toBe('fallback');
+		expect(resolveTierEntry('IDLE', spec).source).toBe('fallback');
+		expect(resolveTierEntry('STANDBY', spec).source).toBe('fallback');
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+		expect(resolveTierEntry('STANDBY_Y', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		expect(resolveTierEntry('STANDBY_Z', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+		expect(spec.notes).toContain('4920 RPM');
+	}
+	for (const model of [
+		'HGST HMS5C4040ALE641',
+		'HGST HMS5C4040BLE644',
+		'HMS5C4040BLE640',
+		'HGST HMS5C4040BLE640extra',
+	]) {
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+	}
+});
+
+test('Constellation CS and Terascale share family recognition but retain distinct RPM and catalog watts', () => {
+	for (const [models, rpm, active, idle] of [
+		[['ST3000NC002', 'ST3000NC000', 'ST2000NC001', 'ST2000NC000', 'ST1000NC001', 'ST1000NC000'], 7200, 8, 5.53],
+		[['ST4000NC001', 'ST4000NC000'], 5900, 6.49, 4.59],
+	] as const) {
+		for (const model of models) {
+			for (const suffix of ['', '-example']) {
+				const full = model + suffix,
+					spec = matchSpec(full),
+					v = resolveVariant(full, spec);
+				expect(spec.name).toBe('Seagate Constellation CS');
+				expect(spec.power_mgmt).toBe('epc');
+				expect(v?.rpm).toBe(rpm);
+				expect(v?.wattage).toEqual({ ACTIVE: active, IDLE: idle, STANDBY: 0.77, STANDBY_Z: 0.77, SLEEP: 0.77 });
+				expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+				expect(resolveTierEntry('STANDBY_Z', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+				expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
+				expect(spec.notes).toContain('A 2 min, B 4 min, C 10 min');
+			}
+		}
+	}
+	for (const model of [
+		'ST3000NC001-example',
+		'ST2000NC002-example',
+		'ST4000NC002-example',
+		'ST3000NC002extra',
+		'ST3000NC002-',
+	]) {
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+	}
+});
+
+test('Desktop HDD.15 preserves researched basic states without choosing between conflicting hardware power blocks', () => {
+	const model = 'ST4000DM000-example',
+		spec = matchSpec(model),
+		v = resolveVariant(model, spec);
+	expect(spec.name).toBe('Seagate Desktop HDD.15');
+	expect(spec.power_mgmt).toBe('unknown');
+	expect(v).not.toBeNull();
+	expect(v?.rpm).toBeUndefined();
+	expect(v?.wattage).toBeUndefined();
+	expect(spec.notes).toContain('APM is unsupported');
+	expect(spec.notes).toContain('5.6/4.0/0.5/0.5');
+	expect(spec.notes).toContain('5.5/3.2/0.25/0.25');
+	expect(resolveTierEntry('IDLE', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+	expect(resolveTierEntry('STANDBY', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+	expect(resolveTierEntry('SLEEP', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+	expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+	for (const full of ['ST4000DM001-example', 'ST6000DM001-example', 'ST4000DM000extra-example', 'ST4000DM000']) {
+		expect(resolveVariant(full, matchSpec(full))).toBeNull();
+	}
+});
+
+test('Exos recertified catalog models use only their explicit RPM and Idle_A reference within upstream suffix limits', () => {
+	for (const model of [
+		'ST16000NM002C',
+		'ST20000NM002C',
+		'ST22000NM000C',
+		'ST24000NM000C',
+		'ST26000NM000C',
+		'ST28000NM000C',
+	]) {
+		const full = `${model}-3XX103`,
+			spec = matchSpec(full),
+			v = resolveVariant(full, spec);
+		expect(spec.name).toBe('Seagate Exos Recertified (HAMR)');
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(v?.rpm).toBe(7200);
+		expect(v?.wattage).toEqual({ IDLE_A: 7.2 });
+		expect(spec.notes).toContain('maximum random-read');
+		expect(resolveTierEntry('IDLE_A', spec).source).not.toBe('researched');
+		expect(resolveTierEntry('IDLE_C', spec).source).not.toBe('researched');
+	}
+	for (const full of [
+		'ST16000NM000C-3XX103',
+		'ST20000NM000C-3XX103',
+		'ST28000NM002C-3XX103',
+		'ST20000NM004C-3XX103',
+		'ST16000NM002C-example',
+		'ST16000NM002C-XXX103',
+		'ST16000NM002C-3XX103extra',
+		'ST16000NM002C',
+	]) {
+		expect(resolveVariant(full, matchSpec(full))).toBeNull();
+	}
+});
+
+test('manufacturer-listed OEM Ultrastar codes gain RPM without borrowing legacy-pin power tables or state meanings', () => {
+	for (const [family, codes] of [
+		['HC550', ['WUH721816ALE601', 'WUH721816ALE604', 'WUH721818ALE601', 'WUH721818ALE604']],
+		['HC560', ['WUH722020BLE601', 'WUH722020BLE604']],
+		['HC570', ['WUH722222ALE604']],
+	] as const) {
+		for (const code of codes) {
+			for (const prefix of ['', 'WDC ', 'WDC  ']) {
+				const model = prefix + code,
+					spec = matchSpec(model),
+					v = resolveVariant(model, spec);
+				expect(spec.name).toBe(`Western Digital Ultrastar DC ${family}`);
+				expect(spec.power_mgmt).toBe('unknown');
+				expect(v?.rpm).toBe(7200);
+				expect(v?.wattage).toBeUndefined();
+				expect(spec.notes).toContain('Power Disable');
+				expect(resolveTierEntry('IDLE_C', spec).source).not.toBe('researched');
+				expect(resolveTierEntry('STANDBY_Y', spec).source).not.toBe('researched');
+			}
+		}
+	}
+	for (const model of ['WDC WUH721414ALE604', 'WDC  WUH721414ALE604', 'HGST HUH721212ALE601', 'HGST HUH721212ALN601']) {
+		const spec = matchSpec(model),
+			v = resolveVariant(model, spec);
+		expect(v?.rpm).toBe(7200);
+		expect(v?.wattage).toBeUndefined();
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveTierEntry('IDLE_C', spec).source).not.toBe('researched');
+	}
+	for (const model of [
+		'WUH721816ALE600',
+		'WUH721816ALE601extra',
+		'WUH722020ALE604',
+		'WUH722222ALE601',
+		'WUH721414ALE604',
+		'WDC WUH721414ALE601',
+		'WUH722424ALE604',
+		'HUH721212ALE601',
+	]) {
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+	}
+});
+
+test('catalog-only HC560-A idle remains Idle_A while OEM normal-idle measurements retain their own rows', () => {
+	for (const model of ['WUH722020ALE6L1', 'WUH722020ALE6L4']) {
+		const v = resolveVariant(model, matchSpec(model));
+		expect(v?.wattage?.IDLE_A).toBe(6.1);
+		expect(v?.wattage?.IDLE).toBeUndefined();
+	}
+	for (const [model, idle] of [
+		['WUH722020BLE6L4', 5.8],
+		['WUH722222ALE6L4', 5.7],
+		['WUH722424ALE6L4', 5.5],
+		['WUH722422ALE6L4', 5.5],
+		['WUH721818ALE6L4', 5.6],
+	] as const) {
+		expect(resolveVariant(model, matchSpec(model))?.wattage?.IDLE).toBe(idle);
+		expect(resolveTierEntry('IDLE', matchSpec(model)).source).toBe('fallback');
 	}
 });

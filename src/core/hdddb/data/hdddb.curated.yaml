@@ -910,13 +910,15 @@ overlays:
       manual read/write workload average.
     variants:
       - match: ^ST(8000DM004|6000DM003)-.+$
+        rpm: 5400
         source: datasheet
         wattage: { ACTIVE: 5.3, STANDBY: 0.25, SLEEP: 0.25 }
       - match: ^ST(4000DM004|3000DM007|2000DM005)-.+$
+        rpm: 5400
         source: datasheet
         wattage: { ACTIVE: 3.7, STANDBY: 0.25, SLEEP: 0.25 }
   - name_match: ^Seagate BarraCuda 3.5 \(CMR\)$
-    model_match: (?:ST(3000DM008|3000DM009)-.+)|(?:ST(1000DM010|500DM009)-.+)|(?:ST2000DM00[67]-.+)
+    model_match: (?:ST3000DM008-.+)|(?:ST(1000DM010|500DM009)-.+)|(?:ST2000DM00[67]-.+)
     power_mgmt: unknown
     states:
       ACTIVE: { tier: spinning }
@@ -924,16 +926,18 @@ overlays:
       STANDBY: { tier: sleep }
       SLEEP: { tier: sleep }
     notes: Basic ATA power modes; idle spins, standby and sleep stop the spindle. Active wattage is the manual operating workload
-      average. The 3-disk power table is not assigned to the 2TB models.
+      average. Performance-idle and Idle2 measurements have a separate link-power-management condition and are not assigned
+      to generic IDLE. The 3-disk power table is not assigned to the 2TB models. The SED 3TB model has additional controller
+      power draw and does not inherit standard-model watts.
     variants:
-      - match: ^ST(3000DM008|3000DM009)-.+$
+      - match: ^ST3000DM008-.+$
         rpm: 7200
         source: datasheet
-        wattage: { ACTIVE: 8, IDLE: 5.4, STANDBY: 0.75, SLEEP: 0.75 }
+        wattage: { ACTIVE: 8, STANDBY: 0.75, SLEEP: 0.75 }
       - match: ^ST(1000DM010|500DM009)-.+$
         rpm: 7200
         source: datasheet
-        wattage: { ACTIVE: 5.3, IDLE: 4.6, STANDBY: 0.94, SLEEP: 0.94 }
+        wattage: { ACTIVE: 5.3, STANDBY: 0.94, SLEEP: 0.94 }
       - match: ^ST2000DM00[67]-.+$
         rpm: 7200
         source: datasheet
@@ -1218,24 +1222,39 @@ overlays:
     notes: "APM and EPC are alternatives: enabling APM disables EPC. APM levels 128-191 allow parked heads at full RPM; 1-127 allow
       reduced-RPM idle; 192-254 restrict deeper idle. A coarse active/idle report with EPC disabled can hide reduced-RPM idle, so
       its full-speed tier remains an unverified estimate. Typical return to active: B 1.5 s, C/Y 4 s, Z 15 s; maximum 30 s. CHECK
-      POWER MODE leaves EPC timers running; media access stops them until completion and background work can pause them. Published
-      idle watts use Idle_A. Current settings and standby/sleep watts are not inferred."
+      POWER MODE leaves EPC timers running; media access stops them until completion and background work can pause them. Current
+      enabled settings are not inferred. The OEM power table supplies separate normal Idle_0, Idle_A, deeper idle, standby and
+      sleep rows at a 40-degree-C drive temperature and 6 Gb/s SATA. Normal idle and Idle_A are distinct conditions even where
+      their watts coincide. These reference watts do not promote coarse ACTIVE/IDLE physical-state confidence. The retained
+      operating reference uses the catalog random 50/50 read/write workload at 8KB QD1 and 40 IOPS; other workload rows are not
+      averaged into it. Generation-A and power-disable OEM codes do not inherit this table."
     variants:
       - match: ^(WDC  ?)?WUH722020BLE6L[14]$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.8, IDLE_A: 5.8, ACTIVE: 6.9 }
+        wattage:
+          {
+            IDLE: 5.8,
+            IDLE_A: 5.8,
+            IDLE_B: 3.8,
+            IDLE_C: 3.3,
+            STANDBY_Y: 3.3,
+            STANDBY_Z: 1.3,
+            STANDBY: 1.3,
+            SLEEP: 1.3,
+            ACTIVE: 6.9
+          }
   - name_match: ^Western Digital Ultrastar DC HC560$
     model_match: (?:(WDC  ?)?WUH722020ALE6L[14])
     power_mgmt: unknown
     notes: These earlier generation-code A models have their own operating and Idle_A power figures. The generation-code B manual does
       not establish APM/EPC support or physical state mappings for these models. Standby and sleep power are unpublished in the
-      data sheet.
+      data sheet. The catalog idle figure specifically means Idle_A and is not assigned to generic IDLE.
     variants:
       - match: ^(WDC  ?)?WUH722020ALE6L[14]$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 6.1, IDLE_A: 6.1, ACTIVE: 7 }
+        wattage: { IDLE_A: 6.1, ACTIVE: 7 }
   - name_match: ^Western Digital Red [(]CMR[)]$
     model_match: WDC WD7500BFCX-.+
     power_mgmt: unknown
@@ -1453,15 +1472,28 @@ overlays:
     notes: "APM and EPC are alternatives: enabling APM disables EPC. APM levels 128-191 allow parked heads at full RPM; 1-127 allow
       reduced-RPM idle; 192-254 restrict deeper idle. A coarse active/idle report with EPC disabled can hide reduced-RPM idle, so
       its full-speed tier remains an unverified estimate. Typical return to active: B 1.5 s, C/Y 4 s, Z 15 s; maximum 30 s. CHECK
-      POWER MODE leaves EPC timers running; media access stops them until completion and background work can pause them. Published
-      idle watts use Idle_A. Current settings and standby/sleep watts are not inferred. Operating watts are random 50/50
-      read/write at 4KB QD4 and maximum IOPS, rather than a sequential-transfer average. Unlisted model generations, security and
-      pin configurations do not inherit this profile."
+      POWER MODE leaves EPC timers running; media access stops them until completion and background work can pause them. Current
+      enabled settings are not inferred. Operating watts are random 50/50 read/write at 4KB QD4 and maximum IOPS, rather than a
+      sequential-transfer average. Unlisted model generations, security and pin configurations do not inherit this profile. The
+      OEM power table supplies separate normal Idle_0, Idle_A, deeper idle, standby and sleep rows at a 40-degree-C drive
+      temperature and 6 Gb/s SATA. Normal idle and Idle_A are distinct conditions even where their watts coincide. These reference
+      watts do not promote coarse ACTIVE/IDLE physical-state confidence."
     variants:
       - match: ^(WDC  ?)?WUH722222ALE6L4$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.7, IDLE_A: 5.7, ACTIVE: 9.3 }
+        wattage:
+          {
+            IDLE: 5.7,
+            IDLE_A: 5.7,
+            IDLE_B: 3.8,
+            IDLE_C: 3.3,
+            STANDBY_Y: 3.3,
+            STANDBY_Z: 1.3,
+            STANDBY: 1.3,
+            SLEEP: 1.3,
+            ACTIVE: 9.3
+          }
   - name_match: ^Western Digital Ultrastar DC HC580$
     model_match: (?:(WDC  ?)?WUH72242[24]ALE6L[14])
     power_mgmt: both
@@ -1476,15 +1508,28 @@ overlays:
     notes: "APM and EPC are alternatives: enabling APM disables EPC. APM levels 128-191 allow parked heads at full RPM; 1-127 allow
       reduced-RPM idle; 192-254 restrict deeper idle. A coarse active/idle report with EPC disabled can hide reduced-RPM idle, so
       its full-speed tier remains an unverified estimate. Typical return to active: B 1.5 s, C/Y 4 s, Z 15 s; maximum 30 s. CHECK
-      POWER MODE leaves EPC timers running; media access stops them until completion and background work can pause them. Published
-      idle watts use Idle_A. Current settings and standby/sleep watts are not inferred. Operating watts are random 50/50
-      read/write at 4KB QD4 and maximum IOPS, rather than a sequential-transfer average. Unlisted model generations, security and
-      pin configurations do not inherit this profile."
+      POWER MODE leaves EPC timers running; media access stops them until completion and background work can pause them. Current
+      enabled settings are not inferred. Operating watts are random 50/50 read/write at 4KB QD4 and maximum IOPS, rather than a
+      sequential-transfer average. Unlisted model generations, security and pin configurations do not inherit this profile. The
+      OEM power table supplies separate normal Idle_0, Idle_A, deeper idle, standby and sleep rows at a 40-degree-C drive
+      temperature and 6 Gb/s SATA. Normal idle and Idle_A are distinct conditions even where their watts coincide. These reference
+      watts do not promote coarse ACTIVE/IDLE physical-state confidence."
     variants:
       - match: ^(WDC  ?)?WUH72242[24]ALE6L[14]$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.5, IDLE_A: 5.5, ACTIVE: 8.4 }
+        wattage:
+          {
+            IDLE: 5.5,
+            IDLE_A: 5.5,
+            IDLE_B: 3.7,
+            IDLE_C: 3.2,
+            STANDBY_Y: 3.2,
+            STANDBY_Z: 1.2,
+            STANDBY: 1.2,
+            SLEEP: 1.2,
+            ACTIVE: 8.4
+          }
   - name_match: ^Western Digital Gold$
     model_match: WDC WD(141KRYZ|8004FRYZ|[46]003FRYZ)-.+
     power_mgmt: unknown
@@ -1695,6 +1740,68 @@ overlays:
             SLEEP: 1.2,
             ACTIVE: 5.7
           }
+  - name_match: ^Western Digital Ultrastar DC HC550$
+    model_match: (WDC  ?)?WUH72181[68]ALE60[14]
+    power_mgmt: unknown
+    notes: These exact 16/18TB SATA SE and SED model numbers are listed in the manufacturer storage-platform compatibility matrix.
+      They have nominal physical 7200 RPM. The commercial data sheet explicitly associates its measured power blocks with
+      different legacy-pin model codes; no wattage block is copied to these OEM configurations. These are documented Power Disable
+      pin-3 configurations. The corresponding legacy-pin OEM manuals do not establish their precise APM/EPC state mappings, so
+      those mappings and per-state watts are not inherited. Model-number confirmation and physical RPM do not prove current
+      power-management settings.
+    variants:
+      - match: ^(WDC  ?)?WUH72181[68]ALE60[14]$
+        rpm: 7200
+        source: datasheet
+  - name_match: ^Western Digital Ultrastar DC HC560$
+    model_match: (WDC  ?)?WUH722020BLE60[14]
+    power_mgmt: unknown
+    notes: These exact generation-B 20TB SATA SE and SED model numbers are listed in the manufacturer platform user guide. Nominal
+      physical spindle speed is 7200 RPM. The commercial power-table footnotes name BLE6L1/L4 rather than these OEM codes; neither
+      their watts nor the earlier generation-A table is copied. These are documented Power Disable pin-3 configurations. The
+      corresponding legacy-pin OEM manuals do not establish their precise APM/EPC state mappings, so those mappings and per-state
+      watts are not inherited. Model-number confirmation and physical RPM do not prove current power-management settings.
+    variants:
+      - match: ^(WDC  ?)?WUH722020BLE60[14]$
+        rpm: 7200
+        source: datasheet
+  - name_match: ^Western Digital Ultrastar DC HC570$
+    model_match: (WDC  ?)?WUH722222ALE604
+    power_mgmt: unknown
+    notes: This exact 22TB SATA SE model is listed in the manufacturer storage-platform compatibility matrix and has nominal physical
+      7200 RPM. The catalog power table and detailed OEM manual list different legacy-pin model codes. No equivalent power block
+      is assumed from family or capacity alone. These are documented Power Disable pin-3 configurations. The corresponding
+      legacy-pin OEM manuals do not establish their precise APM/EPC state mappings, so those mappings and per-state watts are not
+      inherited. Model-number confirmation and physical RPM do not prove current power-management settings.
+    variants:
+      - match: ^(WDC  ?)?WUH722222ALE604$
+        rpm: 7200
+        source: datasheet
+  - name_match: ^Western Digital Ultrastar DC HC530$
+    model_match: WDC  ?WUH721414ALE604
+    power_mgmt: unknown
+    notes: This exact 14TB 512e SATA SE model is listed in the manufacturer storage-platform compatibility matrix and has nominal
+      physical 7200 RPM. It is distinct from the ALE6L4 model with a documented full power table. The required upstream WDC prefix
+      is retained; 4Kn and unlisted security model codes are not added by this profile. These are documented Power Disable pin-3
+      configurations. The corresponding legacy-pin OEM manuals do not establish their precise APM/EPC state mappings, so those
+      mappings and per-state watts are not inherited. Model-number confirmation and physical RPM do not prove current
+      power-management settings.
+    variants:
+      - match: ^WDC  ?WUH721414ALE604$
+        rpm: 7200
+        source: datasheet
+  - name_match: ^HGST Ultrastar DC HC520 [(]He12[)]$
+    model_match: HGST HUH721212AL[EN]601
+    power_mgmt: unknown
+    notes: These exact 12TB 512e and 4Kn SATA SED model numbers are explicitly listed in the manufacturer storage-platform
+      compatibility matrix and have nominal physical 7200 RPM. The earlier SATA OEM manual covers different security codes, while
+      the commercial data-sheet decoder describes SED primarily for SAS. That does not override the later explicit SATA inventory,
+      and it does not establish encrypted-model watts or APM/EPC behavior. Only confirmed model identity and RPM are supplied
+      here; standard/ISE power tables and precise state mappings are not inherited.
+    variants:
+      - match: ^HGST HUH721212AL[EN]601$
+        rpm: 7200
+        source: datasheet
   - name_match: ^Western Digital (Red Pro|Gold)$|Ultrastar DC HC
     power_mgmt: unknown
     notes: Advanced power-state support has not been established for this exact model. Family or platform similarity alone does not
@@ -1846,63 +1953,81 @@ overlays:
         source: datasheet
         wattage: { IDLE: 4.03, ACTIVE: 6.91 }
   - name_match: ^Toshiba X300$
-    model_match: (?:TOSHIBA HDWR51J(?:UZSVA)?)|(?:TOSHIBA HDWR31G(?:UZSVA)?)|(?:TOSHIBA HDWR31E(?:UZSVA)?)|(?:TOSHIBA
-      HDWR21E(?:UZSVA)?)|(?:TOSHIBA HDWR21C(?:UZSVA)?)|(?:TOSHIBA HDWR11A(?:UZSVA)?)|(?:TOSHIBA HDWR480(?:UZSVA)?)|(?:TOSHIBA
-      HDWR180(?:UZSVA)?)|(?:TOSHIBA HDWR460(?:UZSVA)?)|(?:TOSHIBA HDWR160(?:UZSVA)?)|(?:TOSHIBA HDWR440(?:UZSVA)?)|(?:TOSHIBA
-      HDWE140(?:UZSVA)?)
+    model_match: TOSHIBA (HDWR51J|HDWR31G|HDWR31E|HDWR21E|HDWR21C|HDWR11A|HDWR480|HDWR180|HDWR460|HDWR440)(UZSVA)?
     power_mgmt: unknown
-    states:
-      IDLE: { tier: spinning }
-    notes: X300 active-idle wattage at 7200 RPM. Standby/sleep wattage and APM/EPC support are not published in this specification.
+    notes: These exact 3.5-inch X300 desktop models have published 7200 RPM and model-specific operating and active-idle
+      watts. The detailed specification identifies active idle as Idle-A; those measurements are not generic IDLE watts.
+      Published stopped-standby watts are kept separate from idle, and sleep watts are not inferred. Operating power uses
+      80 percent random read/write and 20 percent performance idle. APM/EPC capability and detailed spindle-state mappings
+      remain unverified, including coarse IDLE. The older 14TB HDWR31E has no standby figure in the read specifications;
+      the HDWR51E table is not substituted for it. Newer model generations outside upstream matching do not extend this
+      scope. Base codes and documented UZSVA part numbers share data.
     variants:
-      - match: ^TOSHIBA HDWR51J(?:UZSVA)?$
+      - match: ^TOSHIBA HDWR51J(UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.14 }
-      - match: ^TOSHIBA HDWR31G(?:UZSVA)?$
+        wattage: { ACTIVE: 7.48, IDLE_A: 4.14, STANDBY: 0.42 }
+      - match: ^TOSHIBA HDWR31G(UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.03 }
-      - match: ^TOSHIBA HDWR31E(?:UZSVA)?$
+        wattage: { ACTIVE: 6.91, IDLE_A: 4.03, STANDBY: 0.44 }
+      - match: ^TOSHIBA HDWR31E(UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.03 }
-      - match: ^TOSHIBA HDWR21E(?:UZSVA)?$
+        wattage: { ACTIVE: 6.91, IDLE_A: 4.03 }
+      - match: ^TOSHIBA HDWR21E(UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.54 }
-      - match: ^TOSHIBA HDWR21C(?:UZSVA)?$
+        wattage: { ACTIVE: 6.77, IDLE_A: 4.54, STANDBY: 0.62 }
+      - match: ^TOSHIBA HDWR21C(UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.54 }
-      - match: ^TOSHIBA HDWR11A(?:UZSVA)?$
+        wattage: { ACTIVE: 6.77, IDLE_A: 4.54, STANDBY: 0.62 }
+      - match: ^TOSHIBA HDWR11A(UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 7.22 }
-      - match: ^TOSHIBA HDWR480(?:UZSVA)?$
+        wattage: { ACTIVE: 9.48, IDLE_A: 7.22, STANDBY: 0.67 }
+      - match: ^TOSHIBA HDWR480(UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.61 }
-      - match: ^TOSHIBA HDWR180(?:UZSVA)?$
+        wattage: { ACTIVE: 8.41, IDLE_A: 5.61, STANDBY: 0.41 }
+      - match: ^TOSHIBA HDWR180(UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 7.22 }
-      - match: ^TOSHIBA HDWR460(?:UZSVA)?$
+        wattage: { ACTIVE: 9.48, IDLE_A: 7.22, STANDBY: 0.67 }
+      - match: ^TOSHIBA HDWR460(UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.93 }
-      - match: ^TOSHIBA HDWR160(?:UZSVA)?$
+        wattage: { ACTIVE: 7.72, IDLE_A: 4.93, STANDBY: 0.43 }
+      - match: ^TOSHIBA HDWR440(UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 7.22 }
-      - match: ^TOSHIBA HDWR440(?:UZSVA)?$
+        wattage: { ACTIVE: 6.81, IDLE_A: 4, STANDBY: 0.46 }
+  - name_match: ^Toshiba X300$
+    model_match: TOSHIBA HDWE140(UZSVA|XZSTA|EZSTA)?
+    power_mgmt: unknown
+    notes: This exact older 4TB 3.5-inch X300 desktop model has published physical 7200 RPM and typical read/write power.
+      Its active-idle and low-power-idle catalog measurements describe different internal conditions, so no generic IDLE
+      or EPC idle-condition watts are assigned. Standby/sleep watts, APM/EPC support and physical state mappings remain
+      unverified. The newer HDWR440 and HDWR740 power tables are not copied to this model.
+    variants:
+      - match: ^TOSHIBA HDWE140(UZSVA|XZSTA|EZSTA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4 }
-      - match: ^TOSHIBA HDWE140(?:UZSVA)?$
+        wattage: { ACTIVE: 11.3 }
+  - name_match: ^Toshiba X300$
+    model_match: TOSHIBA (HDWE1[56]0|HDWF180)([EX]ZSTA)?
+    power_mgmt: unknown
+    notes: These exact older 5/6/8TB 3.5-inch X300 desktop models have documented physical 7200 RPM and a common typical
+      read/write power figure. Published 6 W low-power idle is not identified as an EPC condition or generic IDLE reading,
+      so it is not assigned there. Standby/sleep watts, APM/EPC capability and physical state mappings remain unverified.
+      Base identifiers and documented US/European retail part numbers share data; uncertain bulk-code spellings are not
+      inferred from similarly named parts. Newer HDWR generations do not borrow this older power block.
+    variants:
+      - match: ^TOSHIBA (HDWE1[56]0|HDWF180)([EX]ZSTA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 7.5 }
+        wattage: { ACTIVE: 11.3 }
   - name_match: ^Toshiba MG09ACA
     model_match: (?:(TOSHIBA )?MG09ACA1[68]T[AE]Y?)|(?:(TOSHIBA )?MG09ACA14T[AE]Y?)|(?:(TOSHIBA )?MG09ACA1[02]T[AE]Y?)
     power_mgmt: unknown
@@ -2900,6 +3025,727 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 4.6, IDLE_A: 4.5, IDLE_B: 3.7, IDLE_C: 3.1, STANDBY_Y: 3.1, STANDBY_Z: 1, STANDBY: 1, SLEEP: 1, ACTIVE: 6.2 }
+  - name_match: ^Seagate Enterprise Capacity 3.5 HDD$
+    model_match: ST(8000NM0(04|05|10|11|14|15|16)5|6000NM0(05|06|15|16)5)-.+
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A: { tier: spinning, note: Full spindle speed with reduced electronics. }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full 7200 RPM. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: These exact v5 SATA models support PowerChoice EPC. A/B retain full spindle speed, C reduces RPM and Z stops the spindle; Y
+      is reserved. Published default timers are A 1 s, B 2 min, C 4 min and Z 15 min; current enabled settings must be read from
+      the drive. Standby-to-ready is 23 seconds typical and 30 seconds maximum. The ordinary standard 6/8TB models share reference
+      idle and standby tables at 25-degree-C ambient and 6 Gb/s. Idle_C uses the corrected later-revision power figure. Offline
+      SMART work can raise idle power. SED/FIPS models have extra encryption-controller power, so they retain researched RPM/state
+      meanings without copied standard-model watts. ST8000NM0165 is a distinct PowerBalance configuration; it retains RPM/state
+      data without assuming the ordinary models' power block. Sleep watts and a combined active-workload average are not inferred.
+      Other generations and interfaces do not inherit these figures.
+    variants:
+      - match: ^ST(8000NM00[45]5|6000NM00[56]5)-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 8.15, IDLE_A: 7.57, IDLE_B: 6.42, IDLE_C: 5.21, STANDBY: 0.68, STANDBY_Z: 0.68 }
+      - match: ^ST(8000NM0(10|11|14|15)5|6000NM01[56]5)-.+$
+        rpm: 7200
+        source: datasheet
+      - match: ^ST8000NM0165-.+$
+        rpm: 7200
+        source: datasheet
+  - name_match: ^HGST Ultrastar He6$
+    model_match: HGST HUS726060ALA64[01]
+    power_mgmt: unknown
+    notes: These exact 6TB native-512 SATA models have published 7200 RPM and operating reference watts. The advertised idle figure
+      explicitly uses Idle_A, so it is not copied to generic IDLE. Operating watts use random read/write 8KB QD1. The data sheet
+      does not establish APM/EPC capability, precise spindle-state mappings or standby/sleep watts. SAS uses different power
+      figures; He8 and later helium-drive power-management behaviour is not inherited.
+    variants:
+      - match: ^HGST HUS726060ALA64[01]$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7, IDLE_A: 5 }
+  - name_match: ^Toshiba 3[.]5" MG03ACA
+    model_match: TOSHIBA MG03ACA[1234]00
+    power_mgmt: unknown
+    notes: These exact SATA standard models run at 7200 RPM. The published 6.0 W typical figure is low-power idle; its physical
+      spindle behaviour and corresponding EPC condition ID are not established, so it is not assigned to generic or advanced idle.
+      The 11.3 W read/write figure is a maximum and is not used as a typical ACTIVE estimate. Enhanced Power Condition State
+      Technology in the overview does not establish ATA EPC/APM support or enabled settings. Standby/sleep watts and precise state
+      meanings remain unverified. Unlisted Y/security variants do not inherit this profile.
+    variants:
+      - match: ^TOSHIBA MG03ACA[1234]00$
+        rpm: 7200
+        source: datasheet
+  - name_match: ^Toshiba MD04ACA
+    model_match: TOSHIBA MD04ACA([234]00N?|[56]00)
+    power_mgmt: unknown
+    notes: These exact 2-6TB SATA 512e and native-512 models have published 7200 RPM and 11.3 W typical read/write power. This is a
+      typical operating reference, unlike the similarly numbered maximum in the MG03 specification. The separate 6.0 W
+      low-power-idle figure does not identify a physical spindle state or EPC condition, so no generic or advanced idle wattage is
+      assigned. APM/EPC support, state mappings and standby/sleep watts remain unverified. The documented MD04ACA50D is outside
+      upstream matching; unlisted N/security variants receive no borrowed data.
+    variants:
+      - match: ^TOSHIBA MD04ACA([234]00N?|[56]00)$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 11.3 }
+  - name_match: ^Seagate Enterprise Capacity 3.5 HDD$
+    model_match: ST(6000NM0(11|12|18|21|26)5|4000NM0(05|08|11|22|24)5|2000NM01[02]5)-.+
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A: { tier: spinning, note: Full spindle speed with reduced electronics. }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full 7200 RPM. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: These exact air-filled 2/4/6TB v5 SATA models support PowerChoice EPC; the ordinary models are also documented as Exos 7E8.
+      A/B retain full spindle speed, C reduces RPM and Z stops the spindle; Y is reserved. Published default timers are A 100 ms,
+      B 2 min, C 4 min and Z 15 min, distinct from the larger v5 models and from current enabled settings. Standby-to-ready is 23
+      seconds typical and 30 seconds maximum. Standard-model reference tables differ by capacity and use 25-degree-C ambient at 6
+      Gb/s; the 6TB table incorporates the later revision correction. Offline SMART activity can raise idle power. Encryption adds
+      controller power, so SED/FIPS models keep researched RPM/state meanings without copied standard-model watts. The separate
+      ST6000NM0215 PowerBalance configuration also retains RPM/state data without borrowed watts. No combined active-workload
+      average or sleep watts are inferred. Documented suffix-7 models fall outside upstream matching and receive no profile.
+    variants:
+      - match: ^ST6000NM01[12]5-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 6.26, IDLE_A: 6.21, IDLE_B: 5.23, IDLE_C: 3.41, STANDBY: 0.55, STANDBY_Z: 0.55 }
+      - match: ^ST4000NM0(08|11)5-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.45, IDLE_A: 5.7, IDLE_B: 4.63, IDLE_C: 3.13, STANDBY: 0.63, STANDBY_Z: 0.63 }
+      - match: ^ST2000NM01[02]5-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.25, IDLE_A: 4.22, IDLE_B: 3.57, IDLE_C: 2.56, STANDBY: 0.74, STANDBY_Z: 0.74 }
+      - match: ^ST(6000NM0(18|26)5|4000NM0(05|22|24)5)-.+$
+        rpm: 7200
+        source: datasheet
+      - match: ^ST6000NM0215-.+$
+        rpm: 7200
+        source: datasheet
+  - name_match: ^Seagate Enterprise Capacity 3.5 HDD$
+    model_match: ST[12]000NM0008-.+
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A: { tier: spinning, note: Full spindle speed with reduced electronics. }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full 7200 RPM. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: These exact 1/2TB native-512 standard SATA models are documented as Enterprise Capacity v5.1 and Exos 7E2. PowerChoice EPC
+      keeps A/B at full spindle speed, reduces RPM in C and stops the spindle in Z; Y is reserved. Published default timers are A
+      100 ms, B 2 min, C 10 min and Z 15 min. These are not current enabled settings, and the C timer differs from the larger v5
+      drives. Standby-to-ready is 17 seconds maximum. Both capacities share one reference power table at 25-degree-C ambient and 6
+      Gb/s; advanced-idle watts use the corrected later revision. Normal idle and Idle_A have separate published rows. Offline
+      SMART work can raise idle power. Separate read/write workloads do not establish a combined active average, and sleep watts
+      are not inferred. The documented NM0018 ISE models are outside upstream matching; other capacities, interfaces and unlisted
+      model codes do not inherit these figures.
+    variants:
+      - match: ^ST[12]000NM0008-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 4.64, IDLE_A: 4.74, IDLE_B: 3.8, IDLE_C: 2.73, STANDBY: 0.82, STANDBY_Z: 0.82 }
+  - name_match: ^Seagate Exos 5E8$
+    model_match: ST8000AS0003-.+
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A: { tier: spinning, note: Full spindle speed with reduced electronics. }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full speed. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: This exact 8TB drive-managed SMR model supports PowerChoice EPC. A/B retain full spindle speed, C reduces speed and Z stops
+      the spindle; Y is reserved. Factory defaults are A 1 s and B 5 min; the C timer is undefined and the Z timer is disabled.
+      These defaults do not establish current enabled settings. Standby-to-ready is 15 seconds typical. Reference power uses
+      25-degree-C ambient with DIPM enabled; operating watts follow the IDEMA three-stream workload. The 3.7 W idle figure is
+      explicitly low-power idle in the manual without a named EPC condition, so it is not assigned to generic IDLE or Idle_C.
+      Standby and sleep each have an explicit 0.4 W row. Neither the manual nor data sheet establishes exact physical RPM here.
+      Earlier Archive models and their power tables do not inherit this profile.
+    variants:
+      - match: ^ST8000AS0003-.+$
+        source: datasheet
+        wattage: { ACTIVE: 5.3, STANDBY: 0.4, STANDBY_Z: 0.4, SLEEP: 0.4 }
+  - name_match: ^Seagate Archive HDD [(]SMR[)]$
+    model_match: ST[68]000AS0002-.+
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A: { tier: spinning, note: Full spindle speed with reduced electronics. }
+      IDLE_B: { tier: spinning, note: Heads unloaded; spindle remains at full speed. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: These exact 6/8TB v2 standard drive-managed SMR models support PowerChoice EPC. A/B retain full spindle speed, C reduces
+      speed and Z stops the spindle; Y is reserved. Factory defaults are A 1 s and B 5 min; the C timer is undefined and the Z
+      timer is disabled. Current enabled settings must be read from the drive. Standby-to-ready is 20 seconds typical and 25
+      seconds maximum. The data sheet publishes common operating and average-idle watts; offline SMART work can raise idle power.
+      Standby and sleep are specified only as less than 1 W, which is not a typical point estimate. The manual gives per-rail
+      currents at 35-degree-C ambient, without per-state watt totals; advanced-condition watts are not calculated from those
+      currents. Exact physical RPM remains unestablished by these sources. SED codes, the 5TB generation and Exos 5E8 do not
+      inherit these figures.
+    variants:
+      - match: ^ST[68]000AS0002-.+$
+        source: datasheet
+        wattage: { ACTIVE: 7.5, IDLE: 5 }
+  - name_match: ^Seagate Archive HDD [(]SMR[)]$
+    model_match: ST5000AS0011-.+
+    power_mgmt: unknown
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      STANDBY: { tier: sleep }
+      SLEEP: { tier: sleep }
+    notes: This exact standard 5TB drive-managed SMR model has its own operating and average-idle power figures. It is a different
+      generation from the 6/8TB v2 drives. The data sheet does not list PowerChoice for this model; that does not establish the
+      absence of APM or EPC, so capability remains unknown and no advanced-state mapping is inherited. Standby and sleep are
+      specified only as less than 0.75 W, not typical point estimates. Offline SMART work can raise idle power. Exact physical RPM
+      is not established by this source. Unlisted SED and other capacity/model codes remain outside the profile.
+    variants:
+      - match: ^ST5000AS0011-.+$
+        source: datasheet
+        wattage: { ACTIVE: 5.5, IDLE: 3.5 }
+  - name_match: ^Western Digital Re$
+    model_match: WDC WD([234]000FYYZ|[12]004FBYZ)-.+
+    power_mgmt: unknown
+    notes: "These exact 1-4TB native-512 SATA models have published physical 7200 RPM and separate average power tables. ACTIVE uses
+      the published random read/write workload; sequential read and write have different figures and are not averaged into it. The
+      two 2TB model codes are not interchangeable: WD2000FYYZ has different idle and operating watts from WD2004FBYZ. APM/EPC
+      support, enabled timers, precise spindle-state mappings and standby/sleep power are not established by the data sheet. Other
+      Re generations, SAS/4Kn codes and unlisted model codes do not inherit these figures."
+    variants:
+      - match: ^WDC WD[34]000FYYZ-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 11.9, IDLE: 8.1 }
+      - match: ^WDC WD2000FYYZ-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 9.1, IDLE: 6.2 }
+      - match: ^WDC WD[12]004FBYZ-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.1, IDLE: 5.9 }
+  - name_match: ^Western Digital Se$
+    model_match: WDC WD([56]001|[234]000|1002)F9YZ-.+
+    power_mgmt: unknown
+    notes: These exact 1-6TB SATA datacenter models have published physical 7200 RPM and capacity-specific average power. ACTIVE uses
+      the random read/write row; sequential read/write can be lower and do not establish a combined mixed-workload estimate. The
+      5/6TB generation has different watts from the 3/4TB drives, while 1TB and 2TB each use their own table. Same-capacity Re
+      models have separate power figures. APM/EPC support, enabled timers, precise spindle-state mappings and standby/sleep watts
+      remain unverified by these sheets. Neither a family name nor capacity alone selects the applicable power profile.
+    variants:
+      - match: ^WDC WD[56]001F9YZ-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 10.6, IDLE: 7.5 }
+      - match: ^WDC WD[34]000F9YZ-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 9.5, IDLE: 8.1 }
+      - match: ^WDC WD2000F9YZ-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.3, IDLE: 5.9 }
+      - match: ^WDC WD1002F9YZ-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.1, IDLE: 4.6 }
+  - name_match: ^Hitachi/HGST Ultrastar 7K2$
+    model_match: (Hitachi|HGST) HUS722T[12]TALA604
+    power_mgmt: both
+    states:
+      IDLE_A: { tier: spinning, note: Heads float over the media; recovery under 10 ms. }
+      IDLE_B: { tier: spinning, note: Heads parked; recovery under 650 ms. }
+      IDLE_C: { tier: low_power, note: Heads parked; reduced spindle speed. Recovery current is limited to maximum user-mode power. }
+      STANDBY_Y: { tier: low_power, note: Heads parked; reduced spindle speed. Recovery may use full spin-up power. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: These exact 1/2TB native-512 SATA models are also named Ultrastar DC HA210. They support mutually exclusive APM and EPC;
+      published shipping defaults do not establish current configuration. C and Y both retain reduced-speed rotation and share
+      reference watts, but C recovery current is limited to maximum user-mode power while Y may use full spin-up power. Their
+      recovery is 3-15 seconds; the Power Conditions log gives the drive-specific value. Timers run after host activity completes
+      and continue during background work, but transitions wait for that work to finish. Reported coarse ACTIVE/IDLE remains
+      unverified across power-management configurations. The manual supplies a common 25-degree-C reference table; advanced-state
+      watts use DIPM off. ACTIVE uses average random read/write, distinct from lower sequential values. Sleep watts and an exact
+      reduced RPM are not published here. Other model suffixes and related WD Re models do not inherit this profile.
+    variants:
+      - match: ^(Hitachi|HGST) HUS722T[12]TALA604$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.1, IDLE: 5.9, IDLE_A: 5.2, IDLE_B: 5, IDLE_C: 2.8, STANDBY_Y: 2.8, STANDBY: 1.5, STANDBY_Z: 1.5 }
+  - name_match: ^HGST MegaScale 4000$
+    model_match: HGST HMS5C4040(ALE640|BLE64[01])
+    power_mgmt: both
+    states:
+      IDLE_B: { tier: spinning, note: Active idle at the normal 5700 RPM spindle speed. }
+      IDLE_C: { tier: spinning, note: Low-power idle unloads the heads while retaining full 5700 RPM. }
+      STANDBY_Y: { tier: low_power, note: "Heads unloaded; spindle rotates at reduced speed, typically 4920 RPM." }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: "These exact 4TB MegaScale 4000 and DC 4000.B SATA models have physical 5700 RPM established by their OEM manuals, beyond
+      the CoolSpin marketing label. APM and EPC are mutually exclusive. This EPC generation has no supported Idle_A: B means
+      active idle, C means unloaded full-speed idle and Y means reduced-speed rotation, typically 4920 RPM; Z and sleep stop the
+      spindle. C must not inherit the reduced-RPM meaning used by newer Ultrastar models. APM can also select low-RPM idle. The
+      manual lists coarse CHECK POWER MODE results, so ACTIVE/IDLE/STANDBY retains unverified estimates. Recovery is 1 second
+      typical from unloaded full-speed idle, 4 seconds from low-RPM idle and 15 seconds from standby, each with a 30-second
+      maximum. Background work pauses EPC timers. Factory, saved and current settings are distinct. Both generation manuals
+      publish the same reference power block; ACTIVE uses random read/write at 40 IOPS with 16-block transfers. Unlisted ALE641
+      and other model codes receive no borrowed data."
+    variants:
+      - match: ^HGST HMS5C4040(ALE640|BLE64[01])$
+        rpm: 5700
+        source: datasheet
+        wattage: { ACTIVE: 6.2, IDLE: 4.9, IDLE_B: 4.9, IDLE_C: 4, STANDBY_Y: 3.3, STANDBY: 1, STANDBY_Z: 1, SLEEP: 1 }
+  - name_match: ^Seagate Constellation CS$
+    model_match: ST(3000NC00[02]|[12]000NC00[01])(?:-.+)?
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A: { tier: spinning, note: Reduced electronics; normal spindle speed. }
+      IDLE_B: { tier: spinning, note: Heads unloaded; normal spindle speed. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: "These exact 1-3TB SATA standard and Instant Secure Erase models support PowerChoice EPC at 7200 RPM. A/B retain normal
+      spindle speed, C reduces RPM and Z stops the spindle; Y is reserved. Factory timers are A 2 min, B 4 min, C 10 min and Z 15
+      min; current enabled settings must be read from the drive. Standby-to-ready maxima differ by capacity: 3TB 15 seconds, 2TB
+      10 seconds and 1TB 7 seconds. Sleep stops the spindle and requires a reset to exit; standby resumes on media access.
+      Read/write/seek resets the legacy standby timer. The data sheet explicitly publishes one common operating/idle/standby/sleep
+      power block for all six models. The manual gives per-rail currents instead of advanced-state watt totals, so A/B/C watts are
+      not calculated. The 4TB Terascale models share this upstream family name but have different RPM and watts."
+    variants:
+      - match: ^ST(3000NC00[02]|[12]000NC00[01])(?:-.+)?$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8, IDLE: 5.53, STANDBY: 0.77, STANDBY_Z: 0.77, SLEEP: 0.77 }
+  - name_match: ^Seagate Constellation CS$
+    model_match: ST4000NC00[01](?:-.+)?
+    power_mgmt: epc
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      IDLE_A: { tier: spinning, note: Reduced electronics; normal spindle speed. }
+      IDLE_B: { tier: spinning, note: Heads unloaded; normal spindle speed. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; spindle runs at reduced speed. }
+      STANDBY: { tier: sleep }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep }
+    notes: These exact 4TB standard and Instant Secure Erase models are marketed as Terascale HDD but matched upstream under
+      Constellation CS. Their physical speed is 5900 RPM, distinct from the 7200 RPM 1-3TB CS drives. PowerChoice EPC keeps A/B at
+      normal speed, reduces RPM in C and stops the spindle in Z; Y is reserved. Factory timers are A 2 min, B 4 min, C 10 min and
+      Z 15 min, separate from current settings. Standby-to-ready is 17 seconds maximum. Sleep needs a reset to exit; media access
+      resumes stopped standby. The data sheet supplies common operating/idle/standby/sleep watts for these two exact models. The
+      manual publishes per-rail advanced-state currents rather than watt totals, so no A/B/C watts are calculated. Background
+      SMART work may raise idle power. Related CS and desktop-model watts are not borrowed.
+    variants:
+      - match: ^ST4000NC00[01](?:-.+)?$
+        rpm: 5900
+        source: datasheet
+        wattage: { ACTIVE: 6.49, IDLE: 4.59, STANDBY: 0.77, STANDBY_Z: 0.77, SLEEP: 0.77 }
+  - name_match: ^Seagate Desktop HDD.15$
+    model_match: ST4000DM000-.+
+    power_mgmt: unknown
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      STANDBY: { tier: sleep }
+      SLEEP: { tier: sleep }
+    notes: "This exact 4TB model has documented rotating active/idle and stopped-spindle standby/sleep modes. Sleep requires a
+      hardware or software reset; stopped standby resumes on media access. Read/write/seek restarts the legacy standby timer. The
+      manual explicitly says APM is unsupported; EPC capability and advanced-state meanings are not established here. Manufacturer
+      manuals publish different power blocks for the same base model: operating/idle/standby/sleep 5.6/4.0/0.5/0.5 W in the
+      earlier generation-15 manual versus 5.5/3.2/0.25/0.25 W in the later manual. The retained idle footnote also describes a
+      separate 5 W condition. No single wattage block is assigned without identifying the applicable hardware/firmware revision.
+      Exact physical RPM is not published by these sources and is not inferred from latency or retailer listings. Other Desktop
+      HDD.15 capacity/model codes retain unverified defaults."
+    variants:
+      - match: ^ST4000DM000-.+$
+        source: datasheet
+  - name_match: ^Seagate Exos Recertified [(]HAMR[)]$
+    model_match: ST((16|20)000NM002|(22|24|26|28)000NM000)C-3..103
+    power_mgmt: unknown
+    notes: These exact 16/20/22/24/26/28TB SATA recertified model numbers have manufacturer-published physical 7200 RPM and average
+      Idle_A power. The catalog does not establish generic idle watts or a detailed spindle-state map. Its 10.5 W operating figure
+      is a maximum random-read 4KB QD16 workload, not a typical ACTIVE estimate, so it is not assigned there. PowerChoice and
+      PowerBalance are advertised, but APM/EPC capabilities and enabled settings remain unverified without a model-specific
+      command reference. Standby/sleep watts are unpublished. These recertified identifiers are not mapped back to an assumed
+      original Exos generation or its power table. Only catalog-listed model codes that also satisfy the existing upstream
+      part-number suffix are covered; undocumented codes and suffixes retain defaults.
+    variants:
+      - match: ^ST((16|20)000NM002|(22|24|26|28)000NM000)C-3..103$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE_A: 7.2 }
+  - name_match: ^Western Digital Blue [(](CMR|SMR)[)]$
+    model_match: WDC (WD80EAZZ|WD[346]0EZAX|WD[346]0EZAZ|WD[12]0EARZ|WD20EZBX|WD20EZAZ|WD(10EZRZ|5000AZRZ)|WD10EZEX|WD[56]0EZRZ|WD[23]0EZRZ)-.+
+    power_mgmt: unknown
+    notes: These exact 3.5-inch Blue desktop models use model-specific average read/write, idle and standby/sleep watts.
+      Physical RPM is taken only from explicit RPM specifications; the older EZRZ-only performance-class figures are not
+      promoted to physical spindle speeds. The 2TB lineup includes both 5400 and 7200 RPM models. APM/EPC capability and
+      detailed physical state mappings are not established by the product
+      brief, so those defaults remain unverified. No Mobile, Scorpio, external white-label or undocumented capacity/model
+      code inherits these figures.
+    variants:
+      - match: ^WDC WD80EAZZ-.+$
+        rpm: 5640
+        source: datasheet
+        wattage: { ACTIVE: 6.2, IDLE: 4.1, STANDBY: 0.4, SLEEP: 0.4 }
+      - match: ^WDC WD[346]0EZAX-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 4.7, IDLE: 3.1, STANDBY: 0.3, SLEEP: 0.3 }
+      - match: ^WDC WD[346]0EZAZ-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 4.8, IDLE: 3.1, STANDBY: 0.6, SLEEP: 0.6 }
+      - match: ^WDC WD[12]0EARZ-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 4, IDLE: 2.4, STANDBY: 0.3, SLEEP: 0.3 }
+      - match: ^WDC WD20EZBX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 5.6, IDLE: 3.7, STANDBY: 0.4, SLEEP: 0.4 }
+      - match: ^WDC WD20EZAZ-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 4.1, IDLE: 2.3, STANDBY: 0.6, SLEEP: 0.6 }
+      - match: ^WDC WD(10EZRZ|5000AZRZ)-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 3.3, IDLE: 2.5, STANDBY: 0.4, SLEEP: 0.4 }
+      - match: ^WDC WD10EZEX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.8, IDLE: 6.1, STANDBY: 1.2, SLEEP: 1.2 }
+      - match: ^WDC WD[56]0EZRZ-.+$
+        source: datasheet
+        wattage: { ACTIVE: 5.3, IDLE: 3.4, STANDBY: 0.4, SLEEP: 0.4 }
+      - match: ^WDC WD[23]0EZRZ-.+$
+        source: datasheet
+        wattage: { ACTIVE: 4.1, IDLE: 3, STANDBY: 0.4, SLEEP: 0.4 }
+  - name_match: ^Western Digital Blue [(]CMR[)]$
+    model_match: WDC WD40EZRZ-.+
+    power_mgmt: unknown
+    notes: This exact 4TB 3.5-inch Blue desktop model has matching standby/sleep watts across the read catalog revisions.
+      Those revisions disagree on read/write and idle watts for the same base code, so no unconditional active/idle
+      estimate is assigned without establishing the hardware revision. A performance-class label is not promoted to
+      physical RPM. APM/EPC capability and detailed physical-state mappings remain unverified.
+    variants:
+      - match: ^WDC WD40EZRZ-.+$
+        source: datasheet
+        wattage: { STANDBY: 0.4, SLEEP: 0.4 }
+  - name_match: ^Western Digital Blue [(]CMR[)]$
+    model_match: WDC WD5000AZLX-.+
+    power_mgmt: unknown
+    notes: This exact 500GB 3.5-inch Blue desktop model is specified as 7200 RPM. Manufacturer catalog revisions give
+      conflicting average read/write, idle and standby/sleep figures for this same base model. No single wattage table
+      is assigned without identifying the applicable hardware revision. APM/EPC capability and physical state mappings
+      remain unverified; the neighbouring AZRZ and WD10EZEX power tables are not borrowed.
+    variants:
+      - match: ^WDC WD5000AZLX-.+$
+        rpm: 7200
+        source: datasheet
+  - name_match: ^Western Digital Black$
+    model_match: WDC (WD101FZBX|WD(8002|6004)FZBX|WD8001FZBX|WD(8002|6004)FZWX|WD6003FZBX|WD4006FZBX|WD4005FZBX|WD2003FZEX|WD1003FZEX)-.+
+    power_mgmt: unknown
+    notes: These exact 3.5-inch Black desktop models use their own average read/write, idle and standby/sleep power tables.
+      All listed models are specified as 7200 RPM. Similar FZBX/FZWX codes and successive 4/6/8TB generations have different
+      watts and are not interchangeable. APM/EPC capability and detailed state meanings remain unverified; no physical
+      state map is inferred from the catalog power rows. Black Mobile, Scorpio and other model codes retain defaults.
+    variants:
+      - match: ^WDC WD101FZBX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.4, IDLE: 4.6, STANDBY: 0.5, SLEEP: 0.5 }
+      - match: ^WDC WD(8002|6004)FZBX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.9, IDLE: 6.5, STANDBY: 0.3, SLEEP: 0.3 }
+      - match: ^WDC WD8001FZBX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.2, IDLE: 4.6, STANDBY: 0.45, SLEEP: 0.45 }
+      - match: ^WDC WD(8002|6004)FZWX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.7, IDLE: 7.9, STANDBY: 0.29, SLEEP: 0.29 }
+      - match: ^WDC WD6003FZBX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 9.1, IDLE: 7.1, STANDBY: 1, SLEEP: 1 }
+      - match: ^WDC WD4006FZBX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 5.8, IDLE: 5.4, STANDBY: 0.3, SLEEP: 0.3 }
+      - match: ^WDC WD4005FZBX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 9.1, IDLE: 5.8, STANDBY: 1, SLEEP: 1 }
+      - match: ^WDC WD2003FZEX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 9.5, IDLE: 8.1, STANDBY: 1.3, SLEEP: 1.3 }
+      - match: ^WDC WD1003FZEX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.8, IDLE: 6.1, STANDBY: 0.8, SLEEP: 0.8 }
+  - name_match: ^Western Digital Caviar Black$
+    model_match: WDC WD5003AZEX-.+
+    power_mgmt: unknown
+    notes: This exact 500GB 3.5-inch Black model is matched upstream under the Caviar Black family name. It has published
+      physical 7200 RPM and average read/write, idle and standby/sleep watts. APM/EPC capability and physical state
+      mappings remain unverified. Other Caviar Black model codes do not inherit this table.
+    variants:
+      - match: ^WDC WD5003AZEX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.8, IDLE: 6.1, STANDBY: 0.8, SLEEP: 0.8 }
+  - name_match: ^Western Digital Black$
+    model_match: WDC WD102FZBX-.+
+    power_mgmt: unknown
+    notes: This exact newer 10TB 3.5-inch Black model is specified as 7200 RPM. It is absent from the older power table, so
+      WD101FZBX watts and power-management capabilities are not copied to it.
+    variants:
+      - match: ^WDC WD102FZBX-.+$
+        rpm: 7200
+        source: datasheet
+  - name_match: ^Toshiba P300 [(]CMR[)]$
+    model_match: TOSHIBA HDWD(130|120|110)(UZSVA)?
+    power_mgmt: unknown
+    notes: These exact 3.5-inch P300 desktop models have published physical RPM, operating power, active-idle power and
+      standby watts. The detailed table identifies active idle as Idle-A; its wattage is not copied to generic IDLE. No
+      advanced spindle-state mapping or APM/EPC capability is established, and sleep watts are not published. Operating
+      measurements use 80 percent random read/write and 20 percent performance idle; HDWD1xx uses 40 IOPS and 16-block
+      transfers. Base identifiers and the documented UZSVA part numbers share data; other packaging/model codes retain
+      defaults. Different capacities and CMR/SMR generations do not borrow each other's power tables.
+    variants:
+      - match: ^TOSHIBA HDWD130(UZSVA)?$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.3, IDLE_A: 5.2, STANDBY: 1 }
+      - match: ^TOSHIBA HDWD120(UZSVA)?$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.7, IDLE_A: 4.4, STANDBY: 1 }
+      - match: ^TOSHIBA HDWD110(UZSVA)?$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.4, IDLE_A: 3.7, STANDBY: 1 }
+  - name_match: ^Toshiba P300 [(]SMR[)]$
+    model_match: TOSHIBA HDWD(260|240|220)(UZSVA)?
+    power_mgmt: unknown
+    notes: These exact 3.5-inch P300 desktop models have published physical RPM, operating power, active-idle power and
+      standby watts. The detailed table identifies active idle as Idle-A; its wattage is not copied to generic IDLE. No
+      advanced spindle-state mapping or APM/EPC capability is established, and sleep watts are not published. Operating
+      measurements use 80 percent random read/write and 20 percent performance idle; HDWD1xx uses 40 IOPS and 16-block
+      transfers. Base identifiers and the documented UZSVA part numbers share data; other packaging/model codes retain
+      defaults. Different capacities and CMR/SMR generations do not borrow each other's power tables.
+    variants:
+      - match: ^TOSHIBA HDWD260(UZSVA)?$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 4.46, IDLE_A: 2.68, STANDBY: 0.21 }
+      - match: ^TOSHIBA HDWD240(UZSVA)?$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 4.11, IDLE_A: 2.32, STANDBY: 0.21 }
+      - match: ^TOSHIBA HDWD220(UZSVA)?$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 4.14, IDLE_A: 2.11, STANDBY: 0.31 }
+  - name_match: ^Seagate FireCuda 3.5$
+    model_match: ST(8000DX001|4000DX005)-.+
+    power_mgmt: epc
+    states:
+      IDLE_A: { tier: spinning, note: Reduced electronics; spindle remains at full speed. }
+      IDLE_B: { tier: spinning, note: Heads unloaded; disks spin at full 7200 RPM. }
+      IDLE_C: { tier: low_power, note: Heads unloaded; disks spin at reduced RPM. }
+      STANDBY_Z: { tier: sleep, note: Heads unloaded; motor stopped. }
+    notes: These exact 4/8TB 3.5-inch FireCuda HDDs support PowerChoice EPC. A/B retain full speed, C reduces RPM and Z stops
+      the motor; Y is reserved. Factory timer values are A 100 ms, B 2 min, C 4 min and Z 15 min, separate from current
+      enabled settings. Standby-to-ready is 23 seconds typical and 30 seconds maximum. Detailed manual measurements use
+      nominal voltage at 35-degree-C ambient temperature; normal idle and advanced A/B/C watts remain separate. The brief
+      advertises different aggregate idle and standby figures, so those are not substituted for the detailed table. No
+      single ACTIVE wattage is chosen from four different read/write workloads, and unpublished sleep watts are omitted.
+      Coarse physical state mappings retain defaults. These drives do not share data with the older 1/2TB hybrid SSHDs.
+    variants:
+      - match: ^ST8000DX001-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 6.84, IDLE_A: 6.99, IDLE_B: 6.12, IDLE_C: 3.39, STANDBY: 0.87, STANDBY_Z: 0.87 }
+      - match: ^ST4000DX005-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.07, IDLE_A: 5.12, IDLE_B: 3.84, IDLE_C: 1.74, STANDBY: 0.85, STANDBY_Z: 0.85 }
+  - name_match: ^Seagate FireCuda 3.5 SSHD$
+    model_match: ST[12]000DX002-.+
+    power_mgmt: unknown
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      STANDBY: { tier: sleep }
+      SLEEP: { tier: sleep }
+    notes: These exact 1/2TB 3.5-inch hybrid FireCuda models run at 7200 RPM. Idle retains rotation; standby/sleep park the
+      heads and stop the spindle. Sleep requires a hardware or software reset; media access resumes stopped standby.
+      Operating watts use 40 percent random seeks, 40 percent read/write and 20 percent idle at 25-degree-C ambient.
+      The Idle2 table carries a separate 5 W link-power-management condition, so no unconditional generic idle wattage is
+      assigned. APM/EPC support and advanced-state meanings remain unverified. Laptop LX models and newer 4/8TB HDDs
+      do not inherit this hybrid power table.
+    variants:
+      - match: ^ST2000DX002-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.7, STANDBY: 0.75, SLEEP: 0.75 }
+      - match: ^ST1000DX002-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 5.9, STANDBY: 0.63, SLEEP: 0.63 }
+  - name_match: ^Seagate BarraCuda 3.5 [(]SMR[)]$
+    model_match: ST2000DM008-.+
+    power_mgmt: unknown
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      STANDBY: { tier: sleep }
+      SLEEP: { tier: sleep }
+    notes: This exact 2TB 3.5-inch SMR desktop model has a documented 7200 RPM spindle. Performance, active and low-power
+      internal idle all retain rotation; low-power idle is not evidence of EPC IDLE_C. The published 3.9 W applies only
+      to low-power idle, so no generic IDLE or advanced EPC idle watts are assigned. Read/write watts are measured with
+      three 64-sector operations per 100 ms at 25-degree-C ambient and DIPM enabled. Standby/sleep stop the spindle; sleep
+      needs a reset and media access resumes stopped standby. APM/EPC capability remains unverified. The manual's
+      ST1000DM014 model is outside current upstream matching and does not extend this scope.
+    variants:
+      - match: ^ST2000DM008-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 5.1, STANDBY: 0.3, SLEEP: 0.3 }
+  - name_match: ^Seagate BarraCuda 3.5 [(]CMR[)]$
+    model_match: ST3000DM009-.+
+    power_mgmt: unknown
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      STANDBY: { tier: sleep }
+      SLEEP: { tier: sleep }
+    notes: This exact 3TB self-encrypting desktop model has a documented 7200 RPM spindle and basic rotating active/idle
+      and stopped standby/sleep modes. Its encryption controller adds power draw; the standard-model watt table does not
+      apply and no numeric adjustment is guessed. APM/EPC capability and advanced-state meanings remain unverified.
+    variants:
+      - match: ^ST3000DM009-.+$
+        rpm: 7200
+        source: datasheet
+  - name_match: ^Seagate BarraCuda 3.5 [(]CMR[)]$
+    model_match: ST4000DM005-.+
+    power_mgmt: unknown
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      STANDBY: { tier: sleep }
+      SLEEP: { tier: sleep }
+    notes: This exact 4TB 3.5-inch consumer desktop model keeps rotating through all three internal idle modes; standby
+      and sleep stop the spindle. Sleep needs a hardware/software reset, and disk access resumes stopped standby. The
+      manual publishes read/write power at 25-degree-C ambient with three 64-sector operations per 100 ms. Its 3.2 W
+      reference is specifically low-power idle, not generic IDLE or EPC IDLE_C. Physical RPM is not published in the read
+      manual and is not inferred from latency or transfer speed. APM/EPC capability remains unverified.
+    variants:
+      - match: ^ST4000DM005-.+$
+        source: datasheet
+        wattage: { ACTIVE: 5, STANDBY: 0.25, SLEEP: 0.25 }
+  - name_match: ^Seagate BarraCuda 3.5 [(]CMR[+]HAMR[)]$
+    model_match: ST(16|20|24)000DM001-3Y.103
+    power_mgmt: unknown
+    states:
+      ACTIVE: { tier: spinning }
+      IDLE: { tier: spinning }
+      STANDBY: { tier: sleep }
+      SLEEP: { tier: sleep }
+    notes: These exact 16/20/24TB consumer desktop BarraCuda models have published physical 7200 RPM and common detailed
+      read/write, standby and sleep watts. Performance, active and low-power internal idle all keep the spindle rotating.
+      The 6.18 W manual measurement is low-power idle, not generic IDLE or EPC IDLE_C, and is not assigned there. Power
+      measurements use nominal voltage, 25-degree-C ambient and DIPM enabled; read/write uses three 64-sector operations
+      per 100 ms. Standby-to-ready is 30 seconds typical and 60 seconds maximum. Sleep requires a hardware/software reset;
+      disk access resumes stopped standby. APM is explicitly unsupported; EPC capability remains unverified. Only listed
+      model codes with the current upstream part-number suffix qualify. Other capacities, HAMR generations and recertified
+      models retain their own defaults rather than borrowing this power table.
+    variants:
+      - match: ^ST(16|20|24)000DM001-3Y.103$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.958, STANDBY: 1.22, SLEEP: 1.22 }
+  - name_match: ^Western Digital Black$
+    model_match: WDC WD((6001|5001|4004)FZWX|3003FZEX)-.+
+    power_mgmt: unknown
+    notes: These exact older 3.5-inch Black desktop models have their own published average read/write, idle and combined
+      standby/sleep power tables. The performance-class label alone is not promoted to an exact physical RPM measurement.
+      APM/EPC capability and physical state mappings remain unverified. Newer FZBX generations and undocumented capacity
+      combinations do not borrow these figures.
+    variants:
+      - match: ^WDC WD(6001|5001)FZWX-.+$
+        source: datasheet
+        wattage: { ACTIVE: 10.6, IDLE: 7.6, STANDBY: 1.6, SLEEP: 1.6 }
+      - match: ^WDC WD4004FZWX-.+$
+        source: datasheet
+        wattage: { ACTIVE: 9.1, IDLE: 5.8, STANDBY: 1, SLEEP: 1 }
+      - match: ^WDC WD3003FZEX-.+$
+        source: datasheet
+        wattage: { ACTIVE: 9.5, IDLE: 8.1, STANDBY: 1.3, SLEEP: 1.3 }
+  - name_match: ^Toshiba 3.5" DT02 series Desktop HDD$
+    model_match: TOSHIBA DT02A(BA[246]|CA2)00
+    power_mgmt: unknown
+    notes: These exact consumer/OEM 3.5-inch desktop SATA SMR models have independently documented physical RPM, operating
+      power and standby watts. The older ABA models run at 5400 RPM; the newer 2TB ACA model runs at 7200 RPM. Operating
+      measurements use 80 percent random read/write and 20 percent performance idle. Published active-idle watts are not
+      tied to a specific ATA/EPC report by these manuals, so generic IDLE and advanced idle watts remain unassigned.
+      APM/EPC capability, sleep watts and physical-state mappings remain unverified. Similar P300 or surveillance-V
+      identifiers do not establish power-table equivalence; no trailing model variants inherit this scope.
+    variants:
+      - match: ^TOSHIBA DT02ABA600$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 4.46, STANDBY: 0.21 }
+      - match: ^TOSHIBA DT02ABA400$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 4.11, STANDBY: 0.21 }
+      - match: ^TOSHIBA DT02ABA200$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 4.14, STANDBY: 0.31 }
+      - match: ^TOSHIBA DT02ACA200$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 5.21, STANDBY: 0.32 }
+  - name_match: ^Toshiba P300 [(]CMR[)]$
+    model_match: TOSHIBA HDWD105(UZSVA|XZSTA)?
+    power_mgmt: unknown
+    notes: This exact 500GB 3.5-inch P300 desktop model is documented as 7200 RPM in the manufacturer's US support table.
+      Base identifiers and the listed bulk/US retail part numbers share this speed. Other P300 capacities' power tables,
+      APM/EPC capabilities and physical-state mappings are not copied.
+    variants:
+      - match: ^TOSHIBA HDWD105(UZSVA|XZSTA)?$
+        rpm: 7200
+        source: datasheet
 generic:
   name: Generic / Unknown Drive
   power_mgmt: unknown
