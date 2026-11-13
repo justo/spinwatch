@@ -1656,6 +1656,12 @@ a:focus-visible {
 	background: color-mix(in oklab, var(--alert) 12%, transparent);
 	border-color: var(--alert);
 }
+.sw-account-form {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+	gap: 12px;
+	margin-bottom: 12px;
+}
 .sw-db-password {
 	display: flex;
 	flex-direction: column;

@@ -395,6 +395,20 @@ export const migrations: Migration[] = [
 			);
 		},
 	},
+	{
+		// Cookies issued before this carry no session id, so everyone signs in once (#492).
+		id: 21,
+		name: 'sessions',
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS sessions (
+          id_hash TEXT PRIMARY KEY,
+          expires_at INTEGER NOT NULL,
+          created_at INTEGER NOT NULL DEFAULT (unixepoch())
+        )
+      `);
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,
