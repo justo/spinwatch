@@ -20,15 +20,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: arduino/setup-task@v2
-        with:
-          version: 3.x
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
       - uses: actions/setup-go@v6
         with:
           go-version-file: src/probe/go.mod
           cache-dependency-path: src/probe/go.sum
+
+      - name: Install Task
+        run: |
+          go install github.com/go-task/task/v3/cmd/task@v3.54.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       - name: gofmt
         working-directory: src/probe
@@ -55,10 +55,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: arduino/setup-task@v2
+      - uses: actions/setup-go@v6
         with:
-          version: 3.x
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          go-version-file: src/probe/go.mod
+          cache: false
+
+      - name: Install Task
+        run: |
+          go install github.com/go-task/task/v3/cmd/task@v3.54.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       - uses: oven-sh/setup-bun@v2
         with:

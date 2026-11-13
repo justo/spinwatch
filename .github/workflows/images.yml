@@ -172,6 +172,10 @@ jobs:
           # layers into the release scope would evict what a release reuses.
           cache-from: type=gha,scope=${{ matrix.name }}${{ inputs.package_suffix }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}${{ inputs.package_suffix }}
+          # Attached to the pushed image as attestation manifests (#482): what built
+          # it from which commit, and what it contains.
+          provenance: mode=max
+          sbom: true
 
       - name: Summary
         if: inputs.push
