@@ -43,6 +43,8 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 	const [error, setError] = useState<string | null>(null);
 	const [notice, setNotice] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null);
 	const [confirmClear, setConfirmClear] = useState(false);
+	const [confirmHost, setConfirmHost] = useState(false);
+	const [writeKeyStored, setWriteKeyStored] = useState(false);
 	const [settling, setSettling] = useState(false);
 	// Held apart from the probe's own report, which only catches up next tick.
 	const [saved, setSaved] = useState<PlatformPrivilege | undefined>(undefined);
@@ -72,6 +74,11 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 			.getPlatformStatus()
 			.then(apply)
 			.catch(() => setError('Failed to load platform status'));
+		// First-run setup has no write key and may not serve the route yet.
+		api
+			.getRemedyWriteKey()
+			.then(key => mounted.current && setWriteKeyStored(key.configured))
+			.catch(() => {});
 	}
 	useEffect(load, []);
 
@@ -98,8 +105,16 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 		if (status) onCredentialChange?.(status.credential !== null);
 	}, [status, onCredentialChange]);
 
+	// The server deletes the write key on a new address (#489); say so first.
+	function requestSave() {
+		if (dropsWriteKey && !confirmHost) setConfirmHost(true);
+		else void save();
+	}
+
 	async function save() {
 		if (busy) return;
+		const dropped = dropsWriteKey;
+		setConfirmHost(false);
 		setBusy(true);
 		setError(null);
 		setNotice(null);
@@ -113,14 +128,14 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 			});
 			// Saved either way — the poll loop replays it, so a probe that is down
 			// right now picks it up on its own.
-			setNotice(
-				result.delivered
-					? { tone: 'ok', text: 'Key saved and installed on the probe.' }
-					: {
-							tone: 'ok',
-							text: `Key saved. The probe has not taken it yet${result.probe_error ? ` — ${result.probe_error}` : ''}.`,
-						},
-			);
+			const text = result.delivered
+				? 'Key saved and installed on the probe.'
+				: `Key saved. The probe has not taken it yet${result.probe_error ? ` — ${result.probe_error}` : ''}.`;
+			setNotice({
+				tone: 'ok',
+				text: dropped ? `${text} The write key was deleted. Enter it again under System changes.` : text,
+			});
+			if (dropped) setWriteKeyStored(false);
 			setSaved(result.privilege);
 			setSavedKey(result.key);
 			setForm(f => ({ ...f, api_key: '' }));
@@ -141,6 +156,7 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 			setSaved(undefined);
 			setSavedKey(undefined);
 			setForm(EMPTY_FORM);
+			setWriteKeyStored(false);
 			// Unlike a save, nothing replays a clear: core's copy is already gone, so
 			// a probe that missed this keeps authenticating until it restarts.
 			setNotice(
@@ -161,6 +177,8 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 	const expiry = keyExpiry(savedKey ?? status?.probe?.key);
 	const probeState = status?.probe ? describe(status.probe.state) : null;
 	const canSave = form.host.trim() !== '' && form.username.trim() !== '' && form.api_key !== '' && !busy;
+	const stored = status?.credential;
+	const dropsWriteKey = writeKeyStored && !!stored && form.host.trim() !== stored.host;
 
 	return (
 		<Card title="TrueNAS Platform">
@@ -173,6 +191,7 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 						<div className="sw-set-help sw-platform-stored">
 							<code>{status.credential.username}</code> at <code>{status.credential.host}</code> · saved{' '}
 							{fmtDatetime(status.credential.updatedAt, hour12)}
+							{confirmClear && writeKeyStored && ' · Forgetting it also deletes the stored write key.'}
 						</div>
 					</div>
 					<div className="sw-set-control">
@@ -245,7 +264,7 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 						value={form.api_key}
 						placeholder="1-…"
 						onChange={e => setForm(f => ({ ...f, api_key: e.target.value }))}
-						onKeyDown={e => e.key === 'Enter' && canSave && save()}
+						onKeyDown={e => e.key === 'Enter' && canSave && requestSave()}
 					/>
 				</label>
 
@@ -266,10 +285,31 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 					</div>
 				</div>
 
+				{confirmHost && dropsWriteKey && (
+					<div className="sw-platform-advisory" role="alertdialog" aria-label="Changing the TrueNAS address">
+						<div className="sw-platform-advisory-text">
+							Changing the TrueNAS address <strong>deletes the stored write key</strong>. That key is root on the NAS,
+							so SpinWatch only ever sends it to the address it was entered for. You will need to enter it again under
+							System changes, and until you do an applied fix cannot be undone from here.
+						</div>
+					</div>
+				)}
+
 				<div className="sw-platform-actions">
-					<Button variant="primary" onClick={save} disabled={!canSave}>
-						{busy ? 'Testing…' : status?.credential ? 'Replace and test' : 'Save and test'}
-					</Button>
+					{confirmHost && dropsWriteKey ? (
+						<>
+							<Button variant="primary" onClick={save} disabled={!canSave}>
+								Change address and delete write key
+							</Button>
+							<Button variant="ghost" onClick={() => setConfirmHost(false)}>
+								Cancel
+							</Button>
+						</>
+					) : (
+						<Button variant="primary" onClick={requestSave} disabled={!canSave}>
+							{busy ? 'Testing…' : status?.credential ? 'Replace and test' : 'Save and test'}
+						</Button>
+					)}
 					{notice && <span className={`sw-set-status sw-set-status--${notice.tone}`}>{notice.text}</span>}
 					{error && <span className="sw-set-status sw-set-status--alert">{error}</span>}
 				</div>

@@ -3,12 +3,15 @@ import { vi, beforeEach, describe, test, expect } from 'vitest';
 import { PlatformCard } from './PlatformCard';
 import type { PlatformStatus } from '../api';
 
-const { getPlatformStatus, savePlatformCredential, deletePlatformCredential } = vi.hoisted(() => ({
+const { getPlatformStatus, savePlatformCredential, deletePlatformCredential, getRemedyWriteKey } = vi.hoisted(() => ({
 	getPlatformStatus: vi.fn(),
 	savePlatformCredential: vi.fn(),
 	deletePlatformCredential: vi.fn(),
+	getRemedyWriteKey: vi.fn(),
 }));
-vi.mock('../api', () => ({ api: { getPlatformStatus, savePlatformCredential, deletePlatformCredential } }));
+vi.mock('../api', () => ({
+	api: { getPlatformStatus, savePlatformCredential, deletePlatformCredential, getRemedyWriteKey },
+}));
 
 const CREDENTIAL = {
 	configured: true as const,
@@ -29,6 +32,7 @@ beforeEach(() => {
 	getPlatformStatus.mockReset().mockResolvedValue(UNCONFIGURED);
 	savePlatformCredential.mockReset().mockResolvedValue({ ok: true, credential: CREDENTIAL, delivered: true });
 	deletePlatformCredential.mockReset().mockResolvedValue({ ok: true, delivered: true });
+	getRemedyWriteKey.mockReset().mockResolvedValue({ configured: false });
 });
 
 function fill(fields: { host?: string; user?: string; key?: string }) {
@@ -379,5 +383,60 @@ describe('connection state after a save (#243)', () => {
 
 		await waitFor(() => expect(getPlatformStatus.mock.calls.length).toBeGreaterThan(1));
 		expect(getPlatformStatus.mock.calls.length).toBeLessThan(14);
+	});
+});
+
+describe('changing the address with a write key stored (#489)', () => {
+	const CONNECTED: PlatformStatus = {
+		credential: CREDENTIAL,
+		probe: { state: 'connected', key_configured: true, capabilities: [] },
+	};
+	const WRITE_KEY = { configured: true as const, username: 'writer', updated_at: 1_700_000_000 };
+
+	test('a new address asks before saving, and says the write key goes', async () => {
+		getPlatformStatus.mockResolvedValue(CONNECTED);
+		getRemedyWriteKey.mockResolvedValue(WRITE_KEY);
+		render(<PlatformCard />);
+		await screen.findByText('Connected');
+		await waitFor(() => expect(getRemedyWriteKey).toHaveBeenCalled());
+		fill({ host: 'mynas', key: 'demo-read-key' });
+		fireEvent.click(screen.getByRole('button', { name: 'Replace and test' }));
+		expect(await screen.findByRole('alertdialog')).toHaveTextContent('deletes the stored write key');
+		expect(savePlatformCredential).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByRole('button', { name: 'Change address and delete write key' }));
+		await waitFor(() => expect(savePlatformCredential).toHaveBeenCalledTimes(1));
+		expect(await screen.findByText(/The write key was deleted/)).toBeInTheDocument();
+	});
+
+	test('cancelling saves nothing', async () => {
+		getPlatformStatus.mockResolvedValue(CONNECTED);
+		getRemedyWriteKey.mockResolvedValue(WRITE_KEY);
+		render(<PlatformCard />);
+		await screen.findByText('Connected');
+		await waitFor(() => expect(getRemedyWriteKey).toHaveBeenCalled());
+		fill({ host: 'mynas', key: 'demo-read-key' });
+		fireEvent.click(screen.getByRole('button', { name: 'Replace and test' }));
+		fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+		expect(screen.queryByRole('alertdialog')).toBeNull();
+		expect(savePlatformCredential).not.toHaveBeenCalled();
+	});
+
+	test('the same address, or no write key, saves without asking', async () => {
+		getPlatformStatus.mockResolvedValue(CONNECTED);
+		getRemedyWriteKey.mockResolvedValue(WRITE_KEY);
+		const { unmount } = render(<PlatformCard />);
+		await screen.findByText('Connected');
+		await waitFor(() => expect(getRemedyWriteKey).toHaveBeenCalled());
+		fill({ key: 'demo-read-key' });
+		fireEvent.click(screen.getByRole('button', { name: 'Replace and test' }));
+		await waitFor(() => expect(savePlatformCredential).toHaveBeenCalledTimes(1));
+		unmount();
+
+		getRemedyWriteKey.mockResolvedValue({ configured: false });
+		render(<PlatformCard />);
+		await screen.findByText('Connected');
+		fill({ host: 'mynas', key: 'demo-read-key' });
+		fireEvent.click(screen.getByRole('button', { name: 'Replace and test' }));
+		await waitFor(() => expect(savePlatformCredential).toHaveBeenCalledTimes(2));
 	});
 });
