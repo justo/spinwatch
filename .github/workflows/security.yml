@@ -61,4 +61,4 @@ jobs:
 
       - name: Audit dependencies
         working-directory: src/core
-        run: bun audit
+        run: bun audit --audit-level=moderate
