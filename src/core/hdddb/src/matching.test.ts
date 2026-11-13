@@ -1,0 +1,155 @@
+import { expect, test } from 'bun:test';
+import { describeDrive, matchSpec, resolveTierEntry, resolveVariant } from './index';
+
+test.each([
+	['ST18000VN000-example', 'Seagate IronWolf', 7200, 5.26],
+	['TOSHIBA MN09ACA18T', 'Toshiba N300/MN NAS HDD', 7200, 4.14],
+	['TOSHIBA MN09ACA16T', 'Toshiba N300/MN NAS HDD', 7200, 4.14],
+	['TOSHIBA MN09ACA14T', 'Toshiba N300/MN NAS HDD', 7200, 3.77],
+	['TOSHIBA MN09ACA12T', 'Toshiba N300/MN NAS HDD', 7200, 3.3],
+	['TOSHIBA MN11ACA22TS', 'Toshiba N300/MN NAS HDD', 7200, 4.35],
+	['HGST HDN721010ALE604', 'HGST Deskstar NAS', 7200, 5.1],
+	['WDC WD242KRYZ-example', 'Western Digital Gold', 7200, 5.6],
+	['WDC WD203KRYZ-example', 'Western Digital Gold', 7200, 5.3],
+	['WDC WD202KRYZ-example', 'Western Digital Gold', 7200, 5.8],
+	['WDC WD142KRYZ-example', 'Western Digital Gold', 7200, 5.6],
+	['WDC WD122KRYZ-example', 'Western Digital Gold', 7200, 8.4],
+	['WDC WD103KRYZ-example', 'Western Digital Gold', 7200, 8.3],
+	['WUH722222ALE6L1', 'Western Digital Ultrastar DC HC570', 7200, 5.7],
+	['WDC WUH722222ALE6L1', 'Western Digital Ultrastar DC HC570', 7200, 5.7],
+	['WDC  WUH722222ALE6L1', 'Western Digital Ultrastar DC HC570', 7200, 5.7],
+	['WDC WD80EAAZ-example', 'Western Digital Blue (CMR)', 5640, 3.4],
+	['WDC WD100EAGZ-example', 'Western Digital Blue (CMR)', 7200, 6.1],
+	['WDC WD120EAGZ-example', 'Western Digital Blue (CMR)', 7200, 6.1],
+	['TOSHIBA HDWG460UZSVA', 'Toshiba N300/MN NAS HDD', 7200, 4.93],
+	['TOSHIBA HDWG51A', 'Toshiba N300/MN NAS HDD', 7200, 3.3],
+	['ST1000DM014-example', 'Seagate BarraCuda 3.5 (SMR)', 7200, undefined],
+] as const)('%s reaches its own documented family and power table', (model, family, rpm, idle) => {
+	const spec = matchSpec(model);
+	const variant = resolveVariant(model, spec);
+	expect(spec.name).toBe(family);
+	expect(variant?.rpm).toBe(rpm);
+	expect(variant?.wattage?.IDLE).toBe(idle);
+	expect(describeDrive(model).generic).toBe(false);
+});
+
+test.each([
+	['62C', 8.02, 4.35, 0.61],
+	['62A', 8.02, 4.41, 0.66],
+	['51G', 7.48, 4.14, 0.42],
+	['51E', 7.38, 3.77, 0.41],
+	['51C', 6.85, 3.3, 0.41],
+	['51A', 6.85, 3.3, 0.41],
+	['71A', 9.07, 5.74, 0.58],
+	['780', 9.07, 5.74, 0.58],
+	['760', 8.19, 4.92, 0.57],
+	['740', 7.43, 4.14, 0.57],
+	['160', 9.48, 7.22, 0.67],
+] as const)(
+	'X300 HDWR%s keeps its own detailed power row and unverified state mappings',
+	(code, active, idleA, standby) => {
+		for (const suffix of ['', 'UZSVA']) {
+			const model = `TOSHIBA HDWR${code}${suffix}`,
+				spec = matchSpec(model);
+			expect(spec.name).toBe('Toshiba X300');
+			expect(resolveVariant(model, spec)?.wattage).toEqual({ ACTIVE: active, IDLE_A: idleA, STANDBY: standby });
+			expect(spec.power_mgmt).toBe('unknown');
+			expect(resolveTierEntry('IDLE', spec).source).toBe('base');
+		}
+	},
+);
+
+test('new P300 SMR uses its own 7200 RPM generation without inheriting command capability', () => {
+	for (const suffix of ['', 'UZSVA']) {
+		const model = `TOSHIBA HDWD320${suffix}`,
+			spec = matchSpec(model);
+		expect(spec.name).toBe('Toshiba P300 (SMR)');
+		expect(resolveVariant(model, spec)).toMatchObject({
+			rpm: 7200,
+			wattage: { ACTIVE: 5.21, IDLE_A: 2.92, STANDBY: 0.32 },
+		});
+		expect(resolveVariant(model, spec)?.wattage?.IDLE).toBeUndefined();
+		expect(spec.states).toBeUndefined();
+	}
+});
+
+test('local recognition does not promote catalog-only physical-state confidence', () => {
+	for (const model of [
+		'WDC WD80EAAZ-example',
+		'WDC WD100EAGZ-example',
+		'WDC WD242KRYZ-example',
+		'TOSHIBA MN09ACA18T',
+		'TOSHIBA MN11ACA22TS',
+	]) {
+		const spec = matchSpec(model);
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveTierEntry('IDLE', spec).source).toBe('base');
+		expect(resolveTierEntry('IDLE_C', spec).source).toBe('base');
+	}
+	const hc570 = matchSpec('WUH722222ALE6L1');
+	expect(resolveTierEntry('IDLE_C', hc570)).toMatchObject({ tier: 'low_power', source: 'researched' });
+	expect(resolveTierEntry('STANDBY_Y', hc570)).toMatchObject({ tier: 'low_power', source: 'researched' });
+	expect(resolveTierEntry('ACTIVE or IDLE', hc570).source).toBe('fallback');
+});
+
+test.each([
+	['ST8000DM008', 7.06, 7, 5.86, 3.53, 0.93, undefined],
+	['ST6000DM006', 7.06, 7, 5.86, 3.53, 0.93, undefined],
+	['ST4000DM008', 5.43, 5.48, 4.56, 1.89, 0.98, undefined],
+	['ST2000DM012', undefined, 4.59, 3.83, 1.82, 1.06, undefined],
+	['ST14000DM001', 5.07, 4.88, 3.24, 2.52, 1.17, 1.35],
+	['ST12000DM001', 5.07, 4.88, 3.24, 2.52, 1.17, 1.35],
+	['ST10000DM001', 5.07, 4.88, 3.24, 2.52, 1.17, 1.35],
+] as const)(
+	'BarraCuda Pro %s uses its documented generation and EPC behavior',
+	(code, idle, a, b, c, standby, sleep) => {
+		const model = `${code}-example`,
+			spec = matchSpec(model),
+			watts = resolveVariant(model, spec)?.wattage;
+		expect(spec.name).toBe('Seagate BarraCuda Pro');
+		expect(spec.power_mgmt).toBe('epc');
+		expect(watts).toMatchObject({ IDLE_A: a, IDLE_B: b, IDLE_C: c, STANDBY: standby, STANDBY_Z: standby });
+		expect(watts?.IDLE).toBe(idle);
+		expect(watts?.SLEEP).toBe(sleep);
+		expect(watts?.ACTIVE).toBeUndefined();
+		expect(resolveTierEntry('IDLE_B', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+	},
+);
+
+test('local patterns preserve model, interface, security, prefix and packaging boundaries', () => {
+	for (const model of [
+		'ST18000VN001-example',
+		'ST18000VN000',
+		'prefix ST18000VN000-example',
+		'TOSHIBA MN09ACA18TS',
+		'TOSHIBA MN09SCA18T',
+		'TOSHIBA MN11ACA22T',
+		'TOSHIBA MN11ACA22TSextra',
+		'HGST HDN721010ALE601',
+		'HGST HDN721010AL5204',
+		'HGST HDN721010ALE604extra',
+		'WD242KRYZ-example',
+		'WDC WD242KRYZ',
+		'WDC WD243KRYZ-example',
+		'WD80EAAZ-example',
+		'WDC WD100EAGZ',
+		'prefix WDC WD100EAGZ-example',
+		'WDC WD140EAGZ-example',
+		'WUH722222ALE6L2',
+		'WUH722222ALN6L1',
+		'WUH722222ALE601',
+		'WUH722222AL5201',
+		'WUH722222ALE6L1extra',
+		'TOSHIBA HDWR51H',
+		'TOSHIBA HDWR62AUZSVB',
+		'TOSHIBA HDWR62Aextra',
+		'TOSHIBA HDWD320UZSVC',
+		'ST8000DM009-example',
+		'ST6000DM007-example',
+		'ST4000DM009-example',
+		'ST2000DM013-example',
+		'ST14000DM002-example',
+	])
+		expect(resolveVariant(model, matchSpec(model))).toBeNull();
+});
