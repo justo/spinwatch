@@ -259,9 +259,16 @@ export async function resolvePrincipal(c: Context, cfg: AuthConfig): Promise<Pri
 }
 
 // The cookie alone, ignoring any bearer token: for routes a token must never reach.
-export async function authenticateSession(c: Context, cfg: AuthConfig): Promise<string | null> {
+export async function authenticateSession(
+	c: Context,
+	cfg: AuthConfig,
+): Promise<{ username: string; id: string } | null> {
 	const account = cfg.account();
-	return account ? sessionUser(c, cfg, account) : null;
+	const cookie = getCookie(c, SESSION_COOKIE);
+	if (!account || !cookie) return null;
+	const session = await readSession(cfg, cookie);
+	if (!session?.sid || session.sub !== account.username || !cfg.sessions?.exists(session.sid)) return null;
+	return { username: session.sub, id: session.sid };
 }
 
 async function sessionUser(c: Context, cfg: AuthConfig, account: AdminAccount): Promise<string | null> {

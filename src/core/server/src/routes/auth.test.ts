@@ -427,6 +427,67 @@ describe('changing the password (#492)', () => {
 		for (let i = 0; i < 5; i++) expect((await app.fetch(change(mine, wrong))).status).toBe(403);
 		expect((await app.fetch(change(mine, wrong))).status).toBe(429);
 	});
+
+	test('equivalent cookie encodings share the password lockout', async () => {
+		const app = await makeApp(CREDS);
+		const mine = cookieOf(await login(app));
+		const wrong = { current: 'wrong', next: 'correct horse' };
+		for (let i = 0; i < 5; i++) {
+			const variant = mine + '='.repeat(i);
+			expect((await statusOf(app, variant)).authenticated).toBe(true);
+			expect((await app.fetch(change(variant, wrong))).status).toBe(403);
+		}
+		for (let i = 0; i < 10; i++) {
+			expect((await app.fetch(change(mine + '='.repeat(i), wrong))).status).toBe(429);
+		}
+	});
+
+	for (const stage of ['verify', 'hash'] as const) {
+		for (const revocation of ['logout', 'password change'] as const) {
+			test(`refuses a password change revoked by ${revocation} during ${stage}`, async () => {
+				const app = await makeApp(CREDS);
+				const mine = cookieOf(await login(app));
+				const other = cookieOf(await login(app));
+				let surviving = other;
+				const revoke = async () => {
+					if (revocation === 'logout') {
+						expect(
+							(await app.fetch(req('/api/auth/logout', { method: 'POST', headers: { cookie: mine } }))).status,
+						).toBe(200);
+					} else {
+						const res = await app.fetch(change(other, { current: 'hunter22', next: 'owner-password' }));
+						expect(res.status).toBe(200);
+						surviving = cookieOf(res);
+					}
+				};
+				const realVerify = Bun.password.verify.bind(Bun.password);
+				const realHash = Bun.password.hash.bind(Bun.password);
+				const spy =
+					stage === 'verify'
+						? spyOn(Bun.password, 'verify').mockImplementationOnce(async (...args) => {
+								const result = await realVerify(...args);
+								await revoke();
+								return result;
+							})
+						: spyOn(Bun.password, 'hash').mockImplementationOnce(async (...args) => {
+								const result = await realHash(...args);
+								await revoke();
+								return result;
+							});
+				try {
+					const res = await app.fetch(change(mine, { current: 'hunter22', next: 'stale-password' }));
+					expect(res.status).toBe(401);
+					expect(res.headers.get('set-cookie')).toBeNull();
+					expect((await statusOf(app, mine)).authenticated).toBe(false);
+					expect((await statusOf(app, surviving)).authenticated).toBe(true);
+					expect((await login(app, 'stale-password')).status).toBe(401);
+					expect((await login(app, revocation === 'logout' ? 'hunter22' : 'owner-password')).status).toBe(200);
+				} finally {
+					spy.mockRestore();
+				}
+			});
+		}
+	}
 });
 
 describe('a sign-in racing a password change (#492)', () => {
@@ -440,7 +501,11 @@ describe('a sign-in racing a password change (#492)', () => {
 		const app = new Hono();
 		app.route('/api/auth', authRoutes(cfg, db));
 		const verify = spyOn(Bun.password, 'verify').mockImplementationOnce(async () => {
-			await changeAdminPassword(db, 'correct horse');
+			const sessionId = sessionStore(db).create(Math.floor(Date.now() / 1000) + 3600);
+			changeAdminPassword(db, await Bun.password.hash('correct horse'), {
+				passwordHash: getAdminAccount(db)!.passwordHash,
+				sessionId,
+			});
 			return true;
 		});
 		try {

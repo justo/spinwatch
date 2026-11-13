@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { endAllSessions } from './sessions';
+import { hashToken } from './apiKeys';
 
 // The single SpinWatch admin (#243). See the `db/queries/adminAccount.ts` row in
 // src/core/server/CLAUDE.md for why the environment only seeds it.
@@ -82,10 +83,21 @@ export function deleteAdminAccount(db: Database): boolean {
 
 // A new password ends every session, including the one that changed it; the
 // route issues that browser a fresh cookie.
-export async function changeAdminPassword(db: Database, password: string): Promise<void> {
-	const hash = await Bun.password.hash(validatePassword(password));
-	db.transaction(() => {
-		db.prepare('UPDATE admin_account SET password_hash = ?, updated_at = unixepoch() WHERE id = 1').run(hash);
+export function changeAdminPassword(
+	db: Database,
+	passwordHash: string,
+	expected: { passwordHash: string; sessionId: string },
+): boolean {
+	return db.transaction(() => {
+		const changed = db
+			.query(`
+			UPDATE admin_account SET password_hash = ?, updated_at = unixepoch()
+			WHERE id = 1 AND password_hash = ?
+			AND EXISTS (SELECT 1 FROM sessions WHERE id_hash = ? AND expires_at >= unixepoch())
+		`)
+			.run(passwordHash, expected.passwordHash, hashToken(expected.sessionId)).changes;
+		if (changed === 0) return false;
 		endAllSessions(db);
+		return true;
 	})();
 }

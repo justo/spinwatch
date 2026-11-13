@@ -1,7 +1,11 @@
 import { Hono, type Context } from 'hono';
 import type { Database } from 'bun:sqlite';
-import { AdminAccountError, MAX_PASSWORD_LENGTH, changeAdminPassword } from '../db/queries/adminAccount';
-import { hashToken } from '../db/queries/apiKeys';
+import {
+	AdminAccountError,
+	MAX_PASSWORD_LENGTH,
+	changeAdminPassword,
+	validatePassword,
+} from '../db/queries/adminAccount';
 import { getConnInfo } from 'hono/bun';
 import { getCookie } from 'hono/cookie';
 import {
@@ -94,10 +98,10 @@ export function authRoutes(cfg: AuthConfig, db?: Database) {
 
 	// Session-only: a token must not be able to take the account over.
 	app.post('/password', async c => {
-		const cookie = getCookie(c, SESSION_COOKIE);
-		if (!db || !cookie || !(await authenticateSession(c, cfg))) return c.json({ error: 'unauthorized' }, 401);
+		const session = await authenticateSession(c, cfg);
+		if (!db || !session) return c.json({ error: 'unauthorized' }, 401);
 		// Per session, so a stolen cookie cannot lock the owner out of the one change that evicts it.
-		const gate = passwordLimiter.reserve(`session:${hashToken(cookie)}`);
+		const gate = passwordLimiter.reserve(`session:${session.id}`);
 		if (!gate.allowed) {
 			c.header('Retry-After', String(gate.retryAfterSeconds));
 			return c.json({ error: 'too many wrong passwords; try again later' }, 429);
@@ -114,7 +118,11 @@ export function authRoutes(cfg: AuthConfig, db?: Database) {
 			authenticated = await Bun.password.verify(current, account.passwordHash);
 			if (!authenticated) return c.json({ error: 'wrong password' }, 403);
 			try {
-				await changeAdminPassword(db, next);
+				const hash = await Bun.password.hash(validatePassword(next));
+				// Recheck after hashing, then create the replacement session row before yielding again.
+				if (!changeAdminPassword(db, hash, { passwordHash: account.passwordHash, sessionId: session.id })) {
+					return c.json({ error: 'Your account or session changed; sign in again.' }, 401);
+				}
 			} catch (err) {
 				if (err instanceof AdminAccountError) return c.json({ error: err.message }, 400);
 				throw err;
