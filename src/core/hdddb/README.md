@@ -1,7 +1,8 @@
 # Drive power data
 
 `data/hdddb.upstream.yaml` supplies model patterns from smartmontools.
-`data/hdddb.curated.yaml` supplies power data researched for those families.
+`data/hdddb.curated.yaml` supplies researched power data and explicit local model
+matching corrections for those families.
 Both published specifications and observations on real drives can establish a
 mapping. They use the same data model and are treated equally by SpinWatch.
 
@@ -10,9 +11,86 @@ in the pull request. Corrections follow the same process; git history preserves
 the evidence without citation or confirmation fields in each database entry.
 Do not generalise a single model's observation to a family without evidence.
 
+Keep wattage and RPM scoped to the model numbers covered by the source, using
+anchored variant patterns. Preserve the source's distinction between idle,
+read/write workload, and EPC sub-states. An omitted feature is unknown, not
+unsupported; a published timer value does not establish that its timer is enabled.
+Document conflicts or missing specifications rather than borrowing values from
+a similar capacity, branding, or enclosure label.
+
 A state omitted from an entry inherits the generic ATA defaults. These are
 estimates, unverified for that model, and the drive details panel labels them
 accordingly. Unknown power bytes never receive a power level.
 
+For a specification covering only part of an upstream family, use `model_match`
+to scope the overlay. The build intersects that scope with the upstream pattern
+and retains a family stub for other models. Put narrower overlays first; the
+first matching overlay wins for a model. This does not add fields to the runtime
+data model.
+
+Overlays that share a `states` map or `notes` text reference the first copy with a
+YAML anchor (`&name` / `*name`) rather than repeating it; edit the anchored copy to
+change every overlay that uses it. The build warns when a scoped overlay can never
+be selected — its `model_match` misses the family pattern or an earlier rule
+shadows it.
+
+When a documented model is missing or captured by an earlier upstream pattern,
+add a narrow `matches` entry (`name` and anchored `match` only) in the curated
+file. These entries precede upstream, then receive overlays with the same scope
+intersection and first-match rules. Unlisted models keep upstream order. A local
+entry must name an existing upstream family; a rename fails the build so it cannot
+silently lose its power data. Keep vendor prefixes, interface/security codes and
+packaging suffixes explicit. Do not hand-edit the machine-owned upstream file.
+
+The generator and coverage report share this merge logic. Once an upstream sync
+recognizes the model with correct precedence, remove the redundant local rule
+and rerun the matching tests. Local data does not supply upstream SMART presets
+or pretend to be a hardware capture; any upstream submission needs its own review.
+
 After editing data, run `bun scripts/build.ts` and `bun test` here, then format
 the generated output with the workspace's pinned Biome.
+
+## Research records and coverage
+
+The [research source record](../../../docs/2026-11-12-hdddb-research.md) preserves
+manufacturer document revisions, exact-model boundaries and unresolved source
+conflicts. Add evidence and reasoning to the PR for each change; useful findings
+can also be retained in a dated research document. Runtime entries need no new
+citation fields. Temporary downloads, extracts, logs and session snapshots stay
+outside the repository.
+
+Run the tally from this directory:
+
+```sh
+bun scripts/coverage.ts
+bun scripts/coverage.ts --json > /tmp/hdddb-coverage.json
+```
+
+The command reads source YAML directly, needs no build or network, and writes
+only to stdout. JSON includes individual model inputs, family totals and
+diagnostics. Capture counts in a PR description when useful; do not maintain
+another hand-edited progress document.
+
+- An **individual model** is a distinct manufacturer model code with some real
+  RPM, watts, command capability or physical-state data. Prefixes, part/firmware
+  tails and documented Toshiba packaging aliases are deduplicated; sector-format,
+  security and power-interface codes remain distinct.
+- A **model group** is a reachable curated variant pattern with real data. Its
+  model codes must survive family matching and overlay/variant precedence.
+  A notes/source-tag-only variant is excluded unless its overlay establishes
+  real capability or physical-state information.
+- **Minimum-complete** requires physical RPM, known APM/EPC capability, normal
+  IDLE and STANDBY watts, and own ACTIVE/IDLE/STANDBY/SLEEP mappings. Other real
+  profiles are **partial**. This does not imply that every optional measurement,
+  firmware behavior or current setting is known.
+- **Family reach** counts distinct upstream HDD family names with some researched
+  models. It does not establish exhaustive model coverage, US availability, age
+  or market share. There is no reliable denominator for all individual models.
+
+Enumeration supports finite literals, alternatives, character ranges and optional
+groups, plus explicitly recognized part-number tails. A representative tail must
+still match the selected family/overlay intersection; it does not prove that every
+firmware or part-number variation has been researched. Unsupported expressions
+and shadowed profiles are reported and cause a nonzero exit so an incomplete
+tally is visible. Unreachable candidates are reported and excluded. Model/group
+counts are therefore a reproducible research estimate, not a product inventory.
