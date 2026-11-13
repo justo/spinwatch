@@ -225,15 +225,13 @@ CK_COND replies, so a SATL that answers in fixed format is plausible. If the off
 state is wrong, silently. A fixed-format shape that does not match reads
 `UNREADABLE`, which is loud.
 
-### 14. A drive sleeps within one poll of its standby timer — #419
+### 14. Standby timing tolerance — #419 (resolved)
 
-The Sleep inspection's timer-reset row (`src/core/server/src/inspection/timerReset.ts`)
-flags a drive that stayed spinning through measured-zero platter I/O for longer than
-HDD Standby plus one poll interval and a minute. The margin covers SpinWatch's own
-sampling, not firmware: it assumes a drive with no commands reaches standby on time.
-One HGST was measured doing so (#407). A model that sleeps later would be flagged as
-having its timer reset when nothing is resetting it. That is loud: a false finding
-with a stated cause, not silence.
+The timer-reset row uses HDD Standby plus a deliberately generous ten-minute
+grace period, one poll interval and a minute for sampling. This is an advisory
+tolerance, not a claim that all firmware sleeps by that deadline. The row reports
+observed wakefulness and possible command resets; EPC Standby Z does not verify
+the legacy timer. Per-model timing captures are no longer required.
 
 ### 15. EPC read spacing never holds a drive awake — #422
 

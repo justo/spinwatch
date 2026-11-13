@@ -387,30 +387,6 @@ smartctl's `power_mode` read at the same moment if the drive holds the state:
 The captured replies and their provenance are in
 `src/probe/test/hostsim/testdata/sgraw/`. #415 stays open until these land.
 
-## 16. Time from last command to standby — #419
-
-| | |
-|---|---|
-| Source | **The array** — the rig's drives never sleep |
-| Wakes drives | **Yes, on purpose**: the test spins the drive down and the last read spins it up. Run it on a drive that is already awake |
-| Run as | root |
-
-```sh
-# Stop SpinWatch and anything else that polls the drive (netdata, smartd) first.
-hdparm -S 60 /dev/sdX            # 5 min; 120 = 10 min, 241 = 30 min
-date +%s; dd if=/dev/sdX of=/dev/null bs=4k count=1 iflag=direct   # the last command
-while sleep 10; do echo "$(date +%s) $(sg_raw -R /dev/sdX 85 06 20 00 00 00 00 00 00 00 00 00 00 00 e5 00 2>&1 | grep -o 'count=0x[0-9a-f]*')"; done
-```
-
-The loop polls with CHECK POWER MODE, which #407 showed does not reset an HGST's
-timer. Send the whole log for a Seagate and a WD, at two timer values each.
-Settles the margin in the timer-reset row (`UNVALIDATED(#419)` in
-`src/core/server/src/inspection/timerReset.ts`): the first `count=0x0` should
-come within one 30 s poll of T after the `dd`. A drive later than that flags as
-having its timer reset when nothing is resetting it. Afterwards, put back the
-timer TrueNAS sets (`hdparm -S 241` for 30 min). Re-saving the same value in the UI
-does not reapply it (#226).
-
 ## 17. EPC reads spaced at 2× standby never hold a drive awake — #422
 
 | | |
