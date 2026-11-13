@@ -1,27 +1,40 @@
 # Security
 
-Please don't open a public issue for a security problem. Use **Security →
-Report a vulnerability** on this repo instead. Leave out real pool names,
-hostnames, serials and paths.
+## Reporting a security problem
 
-Only the latest release gets fixes.
+Please report security problems privately through this repository's
+**Security → Report a vulnerability** page. If that option is unavailable,
+open an issue asking for a private reporting channel, without including
+the security problem's details.
 
-## Not a vulnerability on its own
+Include the affected version, how to reproduce the problem, and its likely
+impact. Remove API keys and personal information from examples and logs.
 
-- The `probe` container has host-level access. It needs it; the README's
-  Security section lists what it gets.
-- Anyone who can read the data volume or set the env vars can read the stored
-  TrueNAS keys and reset the admin account.
-- Whoever reaches a fresh install first claims it (see [`docs/AUTH.md`](docs/AUTH.md)).
-- Plain HTTP unless you put a TLS proxy in front.
+For ordinary bugs and questions, use GitHub Issues.
 
-## Running it safely
+## Supported versions
 
-- Keep it on your LAN, not the internet.
-- Behind HTTPS, set `AUTH_COOKIE_SECURE=true`.
-- Use a `READONLY_ADMIN` key, never full admin.
-- A `SYSTEM_CRON_WRITE` key is root on the NAS. Only store one if you use a
-  managed remedy, and revoke it in TrueNAS when you remove it here.
-- Only import database backups you made.
+Security fixes are provided in the latest release. Older releases do not
+receive backported fixes.
 
-Threat model and findings: [`docs/2026-11-11-security-review.md`](docs/2026-11-11-security-review.md).
+## Running SpinWatch safely
+
+SpinWatch is intended for a trusted home or NAS network. Do not expose it
+directly to the internet. For remote access, use a VPN or an authenticated
+HTTPS proxy.
+
+- Complete initial account setup before making the app accessible to
+  other users.
+- When serving over HTTPS, set `AUTH_COOKIE_SECURE=true`.
+- Use a dedicated TrueNAS account with a `READONLY_ADMIN` API key for
+  monitoring.
+- Only configure a `SYSTEM_CRON_WRITE` key if you use managed remedies.
+  This key can execute commands as root on the NAS.
+- Removing a key from SpinWatch does not revoke it in TrueNAS. Revoke it
+  there if you no longer need it or suspect exposure.
+- Protect SpinWatch's data volume and backups: they contain sensitive
+  activity history and may contain stored credentials.
+- Only import database backups you trust.
+
+The probe requires extensive host access to monitor the NAS.
+Only install images and updates you trust.
