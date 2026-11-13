@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	tagPrefix      = "SpinWatch:"
+	tagPrefix      = platform.TagPrefix
 	maxComment     = 255
 	maxCommand     = 1024
 	maxEntries     = 8

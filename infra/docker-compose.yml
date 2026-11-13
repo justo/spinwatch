@@ -43,12 +43,10 @@ services:
       # TEMPORARY (replacement capture) — shared with core, which reads it at
       # /capture. See tools/replace-capture/README.md.
       - spinwatch-capture:/capture
-    ports:
-      - "127.0.0.1:7072:7072"
+    # No port: core reaches the probe over the Unix socket. For a TCP debug port,
+    # see docs/PROBE-STANDALONE.md — it needs DEBUG_PORT and API_KEY together (#480).
     environment:
       SOCKET_PATH: /run/spinwatch/probe.sock
-      DEBUG_PORT: "7072"
-      API_KEY: ${API_KEY:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_DIR: /var/log/spinwatch
       # TrueNAS platform API (#230/#242). Normally installed from SpinWatch's

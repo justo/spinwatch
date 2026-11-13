@@ -47,17 +47,17 @@ func TestRemedyRoutes(t *testing.T) {
 	}
 }
 
-func TestRemedyRoutesRefusedOnUnauthenticatedTCP(t *testing.T) {
+func TestRemedyRoutesRefusedOnTCPWithoutAKey(t *testing.T) {
 	s := buildServer(defaultOpts()) // no apiKey
 	reached := 0
 	s.SetRemedies(remedies.NewRunner(func(context.Context, platform.Config) (platform.Conn, error) {
 		reached++
 		return nil, errors.New("not dialled in this test")
 	}, slog.New(slog.NewTextHandler(io.Discard, nil))))
-	tcp := s.authMiddleware(s.guardCredentialRoute(s.Handler()))
+	tcp := s.authMiddleware(s.Handler())
 	for _, path := range []string{"/remedies/action", "/remedies/credential/validate"} {
 		w := postJSON(tcp, path, credBody)
-		if w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "topsecretvalue") {
+		if w.Code != http.StatusUnauthorized || strings.Contains(w.Body.String(), "topsecretvalue") {
 			t.Fatalf("%s over TCP without API_KEY: %d %s", path, w.Code, w.Body)
 		}
 	}
