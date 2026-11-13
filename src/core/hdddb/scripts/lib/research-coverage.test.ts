@@ -1,9 +1,7 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { parse } from 'yaml';
 import { matchSpec, resolveVariant } from '../../src';
-import { countResearchCoverage, type Overlay } from './research-coverage';
+import { loadSources } from './load';
+import { countResearchCoverage, type Overlay, unreachableOverlays } from './research-coverage';
 
 const watts = { IDLE: 4, STANDBY: 0.5 };
 const ownStates = {
@@ -149,9 +147,7 @@ test('finite optional groups, escaped punctuation and literal characters are enu
 });
 
 test('all counted inputs agree with the compiled runtime lookup', () => {
-	const root = resolve(import.meta.dir, '../..');
-	const upstream = parse(readFileSync(resolve(root, 'data/hdddb.upstream.yaml'), 'utf8'));
-	const { overlays, matches } = parse(readFileSync(resolve(root, 'data/hdddb.curated.yaml'), 'utf8'));
+	const { upstream, overlays, matches } = loadSources();
 	const report = countResearchCoverage(upstream, overlays, matches);
 	expect(report.diagnostics.unsupportedPatterns).toEqual([]);
 	expect(report.diagnostics.shadowed).toEqual([]);
@@ -163,4 +159,24 @@ test('all counted inputs agree with the compiled runtime lookup', () => {
 		expect(variant?.rpm ?? null).toBe(model.rpm);
 		expect(variant?.wattage ?? null).toEqual(model.wattage);
 	}
+});
+
+test('scoped overlays disjoint from their family or fully shadowed are unreachable', () => {
+	const upstream = [{ name: 'Desktop', match: '^DRIVE[12]-.+$' }];
+	const reached = unreachableOverlays(upstream, [{ name_match: '^Desktop$', model_match: 'DRIVE1-.+' }]);
+	expect(reached).toEqual([]);
+	const disjoint = unreachableOverlays(upstream, [{ name_match: '^Desktop$', model_match: 'DRIVE3-.+' }]);
+	expect(disjoint.map(hit => hit.reason)).toEqual(['no sampled model selects it']);
+	const shadowed = unreachableOverlays(upstream, [
+		{ name_match: '^Desktop$', model_match: 'DRIVE[12]-.+' },
+		{ name_match: '^Desktop$', model_match: 'DRIVE2-.+' },
+	]);
+	expect(shadowed.map(hit => hit.index)).toEqual([1]);
+	const unsampled = unreachableOverlays(upstream, [{ name_match: '^Desktop$', model_match: 'DRIVE\\d-.+' }]);
+	expect(unsampled.map(hit => hit.reason)).toEqual(['model_match cannot be sampled']);
+});
+
+test('every scoped overlay in the curated data is reachable', () => {
+	const { upstream, overlays, matches } = loadSources();
+	expect(unreachableOverlays(upstream, overlays, matches).map(hit => hit.overlay.name_match)).toEqual([]);
 });

@@ -1,27 +1,19 @@
 // Read-only research tally from source YAML; no generated database or network needed.
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { parse } from 'yaml';
-import type { FamilyMatch } from './lib/merge';
-import { countResearchCoverage, type Overlay } from './lib/research-coverage';
+import { loadSources } from './lib/load';
+import { countResearchCoverage } from './lib/research-coverage';
 
+const USAGE =
+	'Usage: bun scripts/coverage.ts [--json]\nPrint researched model coverage from the checked-out YAML files.';
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
-	console.log(
-		'Usage: bun scripts/coverage.ts [--json]\nPrint researched model coverage from the checked-out YAML files.',
-	);
+	console.log(USAGE);
 	process.exit(0);
 }
-if (args.some(arg => arg !== '--json')) throw Error('Usage: bun scripts/coverage.ts [--json]');
-const root = resolve(import.meta.dir, '..');
-const upstream = parse(readFileSync(resolve(root, 'data/hdddb.upstream.yaml'), 'utf8')) as {
-	name: string;
-	match: string;
-}[];
-const { overlays, matches } = parse(readFileSync(resolve(root, 'data/hdddb.curated.yaml'), 'utf8')) as {
-	overlays: Overlay[];
-	matches?: FamilyMatch[];
-};
+if (args.some(arg => arg !== '--json')) {
+	console.error(USAGE);
+	process.exit(2);
+}
+const { upstream, overlays, matches } = loadSources();
 const report = countResearchCoverage(upstream, overlays, matches);
 
 if (args.includes('--json')) console.log(JSON.stringify(report, null, 2));

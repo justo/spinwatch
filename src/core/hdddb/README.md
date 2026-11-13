@@ -28,6 +28,12 @@ and retains a family stub for other models. Put narrower overlays first; the
 first matching overlay wins for a model. This does not add fields to the runtime
 data model.
 
+Overlays that share a `states` map or `notes` text reference the first copy with a
+YAML anchor (`&name` / `*name`) rather than repeating it; edit the anchored copy to
+change every overlay that uses it. The build warns when a scoped overlay can never
+be selected — its `model_match` misses the family pattern or an earlier rule
+shadows it.
+
 When a documented model is missing or captured by an earlier upstream pattern,
 add a narrow `matches` entry (`name` and anchored `match` only) in the curated
 file. These entries precede upstream, then receive overlays with the same scope

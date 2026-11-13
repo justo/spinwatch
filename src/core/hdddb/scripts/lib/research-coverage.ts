@@ -33,7 +33,8 @@ const complete = ({ overlay, variant }: Group) =>
 // This deliberately supports only the finite syntax used by curated model
 // identifiers: literals, alternatives, character ranges and optional groups.
 // Unsupported regexes are reported, never silently treated as zero models.
-function expandFinite(pattern: string): string[] {
+// `wildcards` samples `.`, `.+` and `.*` as one character, for reachability probes only.
+function expandFinite(pattern: string, wildcards = false): string[] {
 	let position = 0;
 	function bounded(values: string[]): string[] {
 		if (values.length > 10000) throw Error('Expansion exceeds 10,000 identifiers');
@@ -75,6 +76,9 @@ function expandFinite(pattern: string): string[] {
 				const literal = pattern[position++];
 				if (!literal || /[A-Za-z0-9]/.test(literal)) throw Error('Unsupported escape');
 				choices = [literal];
+			} else if (wildcards && token === '.') {
+				if ('+*'.includes(pattern[position] ?? '')) position++;
+				choices = ['0'];
 			} else {
 				if ('.*+?{}^$'.includes(token)) throw Error(`Unsupported token ${token}`);
 				choices = [token];
@@ -128,15 +132,44 @@ function canonicalModel(base: string): string {
 	return model;
 }
 
-export function countResearchCoverage(upstream: FamilyMatch[], overlays: Overlay[], matches: FamilyMatch[] = []) {
-	const groups = overlays
-		.flatMap(overlay => (overlay.variants ?? []).map(variant => ({ overlay, variant })))
-		.filter(hasData);
-	const entries = mergeFamilies(upstream, overlays, matches).map(({ spec, overlay }) => ({
+function compiledEntries(upstream: FamilyMatch[], overlays: Overlay[], matches: FamilyMatch[]) {
+	return mergeFamilies(upstream, overlays, matches).map(({ spec, overlay }) => ({
 		name: spec.name,
 		overlay,
 		re: new RegExp(spec.match, 'i'),
 	}));
+}
+
+function tryExpand(expand: () => string[]): string[] {
+	try {
+		return expand();
+	} catch {
+		return [];
+	}
+}
+
+// A scoped overlay no sampled model reaches: its model_match is disjoint from the family
+// regex, or an earlier rule shadows every model it names.
+export function unreachableOverlays(upstream: FamilyMatch[], overlays: Overlay[], matches: FamilyMatch[] = []) {
+	const entries = compiledEntries(upstream, overlays, matches);
+	return overlays.flatMap((overlay, index) => {
+		if (overlay.model_match === undefined) return [];
+		const scope = overlay.model_match;
+		const candidates = [
+			...tryExpand(() => expandFinite(scope, true)),
+			...(overlay.variants ?? []).flatMap(variant => tryExpand(() => inputsFor(variant.match).map(i => i.input))),
+		];
+		if (!candidates.length) return [{ index, overlay, reason: 'model_match cannot be sampled' }];
+		const reached = candidates.some(input => entries.find(entry => entry.re.test(input))?.overlay === overlay);
+		return reached ? [] : [{ index, overlay, reason: 'no sampled model selects it' }];
+	});
+}
+
+export function countResearchCoverage(upstream: FamilyMatch[], overlays: Overlay[], matches: FamilyMatch[] = []) {
+	const groups = overlays
+		.flatMap(overlay => (overlay.variants ?? []).map(variant => ({ overlay, variant })))
+		.filter(hasData);
+	const entries = compiledEntries(upstream, overlays, matches);
 	const models = new Map<string, Model>();
 	const reachable = new Set<Group>();
 	const unsupportedPatterns: { pattern: string; reason: string }[] = [];
