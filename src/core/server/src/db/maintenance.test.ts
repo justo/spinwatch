@@ -18,6 +18,7 @@ import { getPlatformCredential, savePlatformCredential } from './queries/platfor
 import { insertAdminAccount, getAdminAccount } from './queries/adminAccount';
 import { getRemedyManaged, recordRemedyManaged } from './queries/remedyManaged';
 import { getRemedyWriteKey, saveRemedyWriteKey } from './queries/remedyWriteKey';
+import { sessionStore } from './queries/sessions';
 
 let dir: string;
 
@@ -434,5 +435,41 @@ describe('the admin account (#243)', () => {
 		importDatabase(db, payload);
 
 		expect(getAdminAccount(db)?.username).toBe('admin');
+	});
+});
+
+describe('browser sessions (#492)', () => {
+	const future = () => Math.floor(Date.now() / 1000) + 3600;
+
+	test('an import keeps the live sessions and plants none from the file', () => {
+		const db = openAt();
+		const payload = join(dir, 'other-sessions.db');
+		snapshotTo(db, payload);
+		const donor = new Database(payload);
+		const planted = sessionStore(donor).create(future());
+		donor.close();
+
+		const mine = sessionStore(db).create(future());
+		importDatabase(db, payload);
+
+		expect(sessionStore(db).exists(mine)).toBe(true);
+		expect(sessionStore(db).exists(planted)).toBe(false);
+	});
+
+	test('an export carries no session', () => {
+		const db = openAt();
+		sessionStore(db).create(future());
+		const path = join(dir, 'export.db');
+		exportTo(db, path);
+		const copy = new Database(path, { readonly: true });
+		expect((copy.query('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n).toBe(0);
+		copy.close();
+	});
+
+	test('a reset ends every session', () => {
+		const db = openAt();
+		const id = sessionStore(db).create(future());
+		resetDatabase(db);
+		expect(sessionStore(db).exists(id)).toBe(false);
 	});
 });
