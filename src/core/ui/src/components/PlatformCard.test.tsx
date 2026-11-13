@@ -393,7 +393,7 @@ describe('changing the address with a write key stored (#489)', () => {
 	};
 	const WRITE_KEY = { configured: true as const, username: 'writer', updated_at: 1_700_000_000 };
 
-	test('a new address asks before saving, and says the write key goes', async () => {
+	test('a new address asks before saving, and says the write key pauses', async () => {
 		getPlatformStatus.mockResolvedValue(CONNECTED);
 		getRemedyWriteKey.mockResolvedValue(WRITE_KEY);
 		render(<PlatformCard />);
@@ -401,11 +401,11 @@ describe('changing the address with a write key stored (#489)', () => {
 		await waitFor(() => expect(getRemedyWriteKey).toHaveBeenCalled());
 		fill({ host: 'mynas', key: 'demo-read-key' });
 		fireEvent.click(screen.getByRole('button', { name: 'Replace and test' }));
-		expect(await screen.findByRole('alertdialog')).toHaveTextContent('deletes the stored write key');
+		expect(await screen.findByRole('alertdialog')).toHaveTextContent('pauses the write key');
 		expect(savePlatformCredential).not.toHaveBeenCalled();
-		fireEvent.click(screen.getByRole('button', { name: 'Change address and delete write key' }));
+		fireEvent.click(screen.getByRole('button', { name: 'Change address' }));
 		await waitFor(() => expect(savePlatformCredential).toHaveBeenCalledTimes(1));
-		expect(await screen.findByText(/The write key was deleted/)).toBeInTheDocument();
+		expect(await screen.findByText(/The write key is paused/)).toBeInTheDocument();
 	});
 
 	test('cancelling saves nothing', async () => {
@@ -421,7 +421,7 @@ describe('changing the address with a write key stored (#489)', () => {
 		expect(savePlatformCredential).not.toHaveBeenCalled();
 	});
 
-	test('the same address, or no write key, saves without asking', async () => {
+	test('the same address, or no active write key, saves without asking', async () => {
 		getPlatformStatus.mockResolvedValue(CONNECTED);
 		getRemedyWriteKey.mockResolvedValue(WRITE_KEY);
 		const { unmount } = render(<PlatformCard />);
@@ -432,7 +432,7 @@ describe('changing the address with a write key stored (#489)', () => {
 		await waitFor(() => expect(savePlatformCredential).toHaveBeenCalledTimes(1));
 		unmount();
 
-		getRemedyWriteKey.mockResolvedValue({ configured: false });
+		getRemedyWriteKey.mockResolvedValue({ ...WRITE_KEY, paused_for: 'oldnas' });
 		render(<PlatformCard />);
 		await screen.findByText('Connected');
 		fill({ host: 'mynas', key: 'demo-read-key' });

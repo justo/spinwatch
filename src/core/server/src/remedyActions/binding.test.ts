@@ -3,7 +3,7 @@ import { openMemoryDb } from '../db';
 import { upsertConfig } from '../db/queries/config';
 import { deletePlatformCredential, savePlatformCredential } from '../db/queries/platformCredential';
 import { getRemedyManaged } from '../db/queries/remedyManaged';
-import { getRemedyWriteKey } from '../db/queries/remedyWriteKey';
+import { getRemedyWriteKey, getRemedyWriteKeyInfo } from '../db/queries/remedyWriteKey';
 import { REMEDIES } from '../remedies/registry';
 import type { ProbePlatformVerdict, ProbeRemedyRequest } from '../poller/probe-client';
 import { applyManaged, undoManaged, previewManaged, saveValidatedWriteKey, refused } from './actions';
@@ -127,17 +127,35 @@ describe('managed actions are bound to the NAS identity', () => {
 		});
 	});
 	// #489: system.host_id is whatever the named host answers, so a hostile one
-	// answers ours. Only the address change can be trusted to mean "ask again".
+	// answers ours. The key goes only to the address it was entered for.
 	test('a new address claiming the same identity receives no write key', async () => {
 		const t = setup();
 		await t.save();
 		await t.apply();
 		t.connect('attacker.example');
-		expect(getRemedyWriteKey(t.db)).toBeNull();
-		expect((await t.undo()).code).toBe('unavailable');
+		expect(getRemedyWriteKeyInfo(t.db)).toMatchObject({ configured: true, paused_for: 'mynas' });
+		expect((await t.undo()).message).toContain('paused');
 		expect((await t.apply()).code).toBe('unavailable');
 		expect(t.sent).toHaveLength(1);
 		expect(t.sent[0]?.credential.host).toBe('mynas');
+	});
+	test('switching back to the original address resumes the write key', async () => {
+		const t = setup();
+		await t.save();
+		await t.apply();
+		t.connect('attacker.example');
+		t.connect('mynas');
+		expect(getRemedyWriteKeyInfo(t.db)).toEqual({ configured: true, username: 'writer', updated_at: 100 });
+		expect((await t.undo()).ok).toBe(true);
+		expect(t.sent.every(req => req.credential.host === 'mynas')).toBe(true);
+	});
+	test('a key stored with no address is lent to nothing', async () => {
+		const t = setup();
+		await t.save();
+		t.db.query('UPDATE remedy_write_credential SET address = NULL').run();
+		expect(getRemedyWriteKeyInfo(t.db)).toMatchObject({ paused_for: '' });
+		expect((await t.apply()).code).toBe('unavailable');
+		expect(t.sent).toHaveLength(0);
 	});
 	test('saving the same address again keeps the write key', async () => {
 		const t = setup();

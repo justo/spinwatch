@@ -127,9 +127,10 @@ default — shows nothing.
 A managed remedy needs a separate SYSTEM_CRON_WRITE key. That key is root on the
 NAS, so it only ever travels to the address it was entered for:
 
-- **Changing the TrueNAS address, or forgetting the connection, deletes the
-  stored write key.** Enter it again for the new address. Saving the same
-  address again (a new read key, say) keeps it.
+- **It is lent only to the address it was entered for.** Change the TrueNAS
+  address and the key is paused: still stored, sent nowhere. Switching back
+  resumes it; entering it again binds it to the new address.
+- Forgetting the connection deletes it.
 - It is never sent over `ws://` or `http://`, and never with PLAIN where the NAS
   offers SCRAM, whatever the connection's own mechanism is set to.
 
@@ -143,7 +144,7 @@ identity blocks managed changes without blocking monitoring.
 
 Records for different NAS identities stay separate. Changing only the address
 of the same NAS retains its records, and they are usable again once the key is
-re-entered. Keys stored before identity binding must be entered again; old
+entered for that address. Keys stored before identity binding must be entered again; old
 records without an identity remain unbound and cannot be used for automatic
 undo.
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { RemedyWriteKeyInfo } from '@spinwatch/shared';
 import { api } from '../../api';
-import { DeleteWriteKey, ROOT_WARNING } from './WriteKeyControls';
+import { DeleteWriteKey, PausedNote, ROOT_WARNING } from './WriteKeyControls';
 
 // On Settings, so a stored write key stays visible and deletable with System
 // changes switched off, when its own page is hidden (#430).
@@ -27,7 +27,8 @@ export function StoredWriteKey() {
 			<div>
 				<div className="sw-set-label">Write key for managed fixes</div>
 				<div className="sw-set-help">
-					A key for <code>{key.username}</code> is stored. {ROOT_WARNING}
+					A key for <code>{key.username}</code> is stored.{' '}
+					{key.paused_for !== undefined && <PausedNote address={key.paused_for} />} {ROOT_WARNING}
 				</div>
 				{error && (
 					<div className="sw-set-help" role="alert">

@@ -13,7 +13,7 @@ import { managedFacts, TRUENAS_VERSION_KEY } from '../remedies/context';
 import { REMEDIES } from '../remedies/registry';
 import type { Remedy } from '../remedies/types';
 import { versionGate } from '../remedies/version';
-import { managedBlocker } from '../remedies/policy';
+import { managedBlocker, pausedMessage } from '../remedies/policy';
 import { planFingerprint } from './fingerprint';
 
 // The managed path (#430). See the `src/remedyActions/` row in src/core/server/CLAUDE.md.
@@ -104,6 +104,8 @@ async function send(
 	} catch (e) {
 		return refused('unavailable', errString(e));
 	}
+	// Compared with the address about to be dialled, not a second read of it (#489).
+	if (key.address !== target.platform.host) return refused('unavailable', pausedMessage(key.address ?? ''));
 	if (key.hostId !== target.hostId) {
 		return refused(
 			'unavailable',
@@ -119,7 +121,12 @@ async function send(
 	if (action === 'apply' && !systemChangesEnabled(getConfig(db))) {
 		return refused('unavailable', 'System changes is switched off.');
 	}
-	if (currentKey?.apiKey !== key.apiKey || currentKey.username !== key.username || currentKey.hostId !== key.hostId) {
+	if (
+		currentKey?.apiKey !== key.apiKey ||
+		currentKey.username !== key.username ||
+		currentKey.hostId !== key.hostId ||
+		currentKey.address !== key.address
+	) {
 		return refused('unavailable', 'The write key changed during validation. Try again.');
 	}
 	const prior = getRemedyManaged(db, r.id, target.hostId);
@@ -205,7 +212,7 @@ export async function saveValidatedWriteKey(
 		if (getPlatformCredential(db)?.revision !== target.platform.revision) {
 			return refused('unavailable', 'The TrueNAS connection changed during validation. Try again.');
 		}
-		saveRemedyWriteKey(db, { ...key, hostId: target.hostId }, now);
+		saveRemedyWriteKey(db, { ...key, hostId: target.hostId, address: target.platform.host }, now);
 		return result;
 	} catch (e) {
 		return refused('unreachable', `The probe did not answer: ${errString(e)}`);

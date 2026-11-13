@@ -409,6 +409,21 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		// A stored key is taken to belong to the address in use at upgrade (#489).
+		id: 22,
+		name: 'bind the write key to its address',
+		up(db) {
+			const columns = (db.query('PRAGMA table_info(remedy_write_credential)').all() as { name: string }[]).map(
+				c => c.name,
+			);
+			if (columns.includes('address')) return;
+			db.exec(`
+        ALTER TABLE remedy_write_credential ADD COLUMN address TEXT;
+        UPDATE remedy_write_credential SET address = (SELECT host FROM platform_credential WHERE id = 1);
+      `);
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

@@ -107,10 +107,6 @@ export function savePlatformCredential(db: Database, input: PlatformCredentialIn
 	// Defaults on, because TrueNAS ships a self-signed certificate.
 	const tlsSkipVerify = input.tlsSkipVerify ?? true;
 
-	// The write key goes wherever this address points, and a host can claim any
-	// identity (#489): a new address means the operator enters that key again.
-	if (getPlatformCredential(db)?.host !== host) deleteRemedyWriteKey(db);
-
 	db.prepare(
 		`INSERT INTO platform_credential (id, host, username, api_key, tls_skip_verify, auth_mechanism, updated_at, revision)
 		 VALUES (1, ?, ?, ?, ?, ?, unixepoch(), 1)
