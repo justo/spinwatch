@@ -46,6 +46,21 @@ View logs:
 docker compose -f docker-compose.probe.yml logs -f
 ```
 
+## A debug port on a full install
+
+The full app (`infra/docker-compose.yml`) publishes no probe port: `core` reaches the
+probe over a Unix socket. To reach the probe's API directly on a full install, add
+these to the `probe` service and redeploy. The probe does not open the port unless
+both variables are set, and every route but `/health` needs the key.
+
+```yaml
+    ports:
+      - "127.0.0.1:7072:7072"
+    environment:
+      DEBUG_PORT: "7072"
+      API_KEY: choose-a-long-random-value
+```
+
 ## Environment variables
 
 | Variable | Default | Purpose |

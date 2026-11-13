@@ -65,7 +65,7 @@ func TestTaggedEntries_DecodesTheCapturedShapes(t *testing.T) {
 	for _, release := range []string{"25.10", "27"} {
 		t.Run(release, func(t *testing.T) {
 			got, err := supervisorOn(t, taggedConn(readonlyAnswers(t, release), nil, nil)).
-				TaggedEntries(context.Background(), "spinwatch:")
+				TaggedEntries(context.Background(), "SpinWatch:")
 			if err != nil {
 				t.Fatalf("TaggedEntries: %v", err)
 			}
@@ -93,6 +93,22 @@ func TestTaggedEntries_DecodesTheCapturedShapes(t *testing.T) {
 				t.Errorf("version = %q, want %q", got.Version, versions[release])
 			}
 		})
+	}
+}
+
+func TestTaggedEntries_RefusesAnyPrefixThatIsNotOurs(t *testing.T) {
+	for _, prefix := range []string{"", "a", "S", "spinwatch:", "SpinWatch", " SpinWatch:", "SpinWatch:" + strings.Repeat("x", 64), "SpinWatch:\n"} {
+		var calls []taggedCall
+		_, err := supervisorOn(t, taggedConn(nil, nil, &calls)).TaggedEntries(context.Background(), prefix)
+		if !errors.Is(err, ErrBadPrefix) {
+			t.Errorf("prefix %q: err = %v, want ErrBadPrefix", prefix, err)
+		}
+		if len(calls) != 0 {
+			t.Errorf("prefix %q reached middleware: %+v", prefix, calls)
+		}
+	}
+	if _, err := supervisorOn(t, taggedConn(nil, nil, nil)).TaggedEntries(context.Background(), "SpinWatch:truenas-spindown"); err != nil {
+		t.Errorf("a remedy's own tag was refused: %v", err)
 	}
 }
 

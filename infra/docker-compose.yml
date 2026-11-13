@@ -43,12 +43,10 @@ services:
       # TEMPORARY (replacement capture) — shared with core, which reads it at
       # /capture. See tools/replace-capture/README.md.
       - spinwatch-capture:/capture
-    ports:
-      - "127.0.0.1:7072:7072"
+    # No port: core reaches the probe over the Unix socket. For a TCP debug port,
+    # see docs/PROBE-STANDALONE.md — it needs DEBUG_PORT and API_KEY together (#480).
     environment:
       SOCKET_PATH: /run/spinwatch/probe.sock
-      DEBUG_PORT: "7072"
-      API_KEY: ${API_KEY:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_DIR: /var/log/spinwatch
       # TrueNAS platform API (#230/#242). Normally installed from SpinWatch's
@@ -112,10 +110,12 @@ services:
       # Optional: pin the cookie-signing secret (one is otherwise generated and
       # persisted in the DB, so logins already survive restarts/redeploys),
       # session lifetime in days (default 30), a static bearer token for
-      # scripts/API clients, and the HTTPS cookie flag.
+      # scripts/API clients (read-only unless API_TOKEN_ACCESS=write), and the
+      # HTTPS cookie flag.
       AUTH_SECRET: ${AUTH_SECRET:-}
       AUTH_SESSION_TTL_DAYS: ${AUTH_SESSION_TTL_DAYS:-}
       API_TOKEN: ${API_TOKEN:-}
+      API_TOKEN_ACCESS: ${API_TOKEN_ACCESS:-}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
     depends_on:
       - probe

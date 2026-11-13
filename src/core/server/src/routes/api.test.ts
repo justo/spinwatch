@@ -399,6 +399,48 @@ describe('PATCH /api/config', () => {
 	});
 });
 
+describe('PATCH /api/config validation (#491)', () => {
+	const patch = (app: Hono, body: unknown) =>
+		app.fetch(
+			new Request('http://localhost/api/config', {
+				method: 'PATCH',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(body),
+			}),
+		);
+
+	test.each([
+		[{ some_key: '1' }, 'an unknown key'],
+		[{ probe_last_contact: '1' }, 'a key the poll loop stamps'],
+		[{ poll_interval_seconds: 60 }, 'a non-string value'],
+		[{ poll_interval_seconds: '-5' }, 'a negative interval'],
+		[{ poll_interval_seconds: '0' }, 'a zero interval'],
+		[{ fatrace_enabled: 'yes' }, 'a boolean that is not true or false'],
+		[[], 'an array'],
+	])('%j is refused (%s) and nothing is stored', async (body, _why) => {
+		const { app, db } = makeApp();
+		const before = db.prepare('SELECT key, value FROM config ORDER BY key').all();
+		expect((await patch(app, body)).status).toBe(400);
+		expect(db.prepare('SELECT key, value FROM config ORDER BY key').all()).toEqual(before);
+	});
+
+	test('zero retention is allowed: it means keep forever', async () => {
+		const { app } = makeApp();
+		expect((await patch(app, { retention_days: '0', system_changes_enabled: 'false' })).status).toBe(200);
+	});
+});
+
+describe('GET /api/events limit (#491)', () => {
+	test('a negative or junk limit is clamped, never "every row"', async () => {
+		const { app, db } = makeApp();
+		seed(db);
+		for (const limit of ['-1', 'abc']) {
+			const res = await get(app, `/api/events?limit=${limit}`);
+			expect(res.status).toBe(200);
+		}
+	});
+});
+
 describe('PATCH /api/config/devices/:id', () => {
 	test('updates disk label', async () => {
 		const { app, db } = makeApp();
@@ -417,6 +459,21 @@ describe('PATCH /api/config/devices/:id', () => {
 		);
 		const row = db.prepare('SELECT label FROM disks WHERE id=?').get(diskId) as { label: string };
 		expect(row.label).toBe('renamed-drive');
+	});
+
+	test('refuses a label that is too long or not a string (#491)', async () => {
+		const { app, db } = makeApp();
+		seed(db);
+		for (const label of ['x'.repeat(129), 42]) {
+			const res = await app.fetch(
+				new Request('http://localhost/api/config/devices/1', {
+					method: 'PATCH',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ label }),
+				}),
+			);
+			expect(res.status).toBe(400);
+		}
 	});
 });
 

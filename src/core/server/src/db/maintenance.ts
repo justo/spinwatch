@@ -23,6 +23,7 @@ import { migrations, runMigrations } from './migrations';
 const IMPORT_PRESERVED = new Set([
 	'auth_state',
 	'admin_account',
+	'sessions',
 	'platform_credential',
 	'remedy_write_credential',
 	'remedy_managed',
