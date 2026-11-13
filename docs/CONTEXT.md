@@ -91,7 +91,7 @@ TrueNAS host, so no new image dependency. `smartctl -l gplog,0x08` reads the sam
 Power Conditions log as hex descriptors and is a usable second opinion; `-l epc` is not a
 valid flag.
 
-The probe container ships smartmontools 7.5 (Alpine 3.24, pinned by digest; the build fails if the version moves) — full EPC sub-state
+The probe container ships smartmontools 7.5 (Alpine 3.24; the build fails if the version moves) — full EPC sub-state
 granularity is available regardless of what TrueNAS ships.
 
 #### Reading a timer back tells you very little
