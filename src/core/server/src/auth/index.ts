@@ -170,10 +170,14 @@ export async function signSession(cfg: AuthConfig, username: string): Promise<st
 // Returns the username, or null when the token is invalid or expired.
 // With a store, a cookie with no session id (issued before #492) is refused.
 export async function verifySession(cfg: AuthConfig, token: string): Promise<string | null> {
+	return (await liveSession(cfg, token))?.sub ?? null;
+}
+
+async function liveSession(cfg: AuthConfig, token: string): Promise<{ sub: string; sid?: string } | null> {
 	const session = await readSession(cfg, token);
 	if (!session) return null;
 	if (cfg.sessions && !(session.sid && cfg.sessions.exists(session.sid))) return null;
-	return session.sub;
+	return session;
 }
 
 // Ends this cookie's session alone. A forged or expired cookie ends nothing.
@@ -266,8 +270,8 @@ export async function authenticateSession(
 	const account = cfg.account();
 	const cookie = getCookie(c, SESSION_COOKIE);
 	if (!account || !cookie) return null;
-	const session = await readSession(cfg, cookie);
-	if (!session?.sid || session.sub !== account.username || !cfg.sessions?.exists(session.sid)) return null;
+	const session = await liveSession(cfg, cookie);
+	if (!cfg.sessions || !session?.sid || session.sub !== account.username) return null;
 	return { username: session.sub, id: session.sid };
 }
 

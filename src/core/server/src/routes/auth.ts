@@ -6,6 +6,7 @@ import {
 	changeAdminPassword,
 	validatePassword,
 } from '../db/queries/adminAccount';
+import { hashToken } from '../db/queries/apiKeys';
 import { getConnInfo } from 'hono/bun';
 import { getCookie } from 'hono/cookie';
 import {
@@ -101,7 +102,7 @@ export function authRoutes(cfg: AuthConfig, db?: Database) {
 		const session = await authenticateSession(c, cfg);
 		if (!db || !session) return c.json({ error: 'unauthorized' }, 401);
 		// Per session, so a stolen cookie cannot lock the owner out of the one change that evicts it.
-		const gate = passwordLimiter.reserve(`session:${session.id}`);
+		const gate = passwordLimiter.reserve(`session:${hashToken(session.id)}`);
 		if (!gate.allowed) {
 			c.header('Retry-After', String(gate.retryAfterSeconds));
 			return c.json({ error: 'too many wrong passwords; try again later' }, 429);
@@ -121,7 +122,7 @@ export function authRoutes(cfg: AuthConfig, db?: Database) {
 				const hash = await Bun.password.hash(validatePassword(next));
 				// Recheck after hashing, then create the replacement session row before yielding again.
 				if (!changeAdminPassword(db, hash, { passwordHash: account.passwordHash, sessionId: session.id })) {
-					return c.json({ error: 'Your account or session changed; sign in again.' }, 401);
+					return c.json({ error: 'account or session changed; sign in again' }, 401);
 				}
 			} catch (err) {
 				if (err instanceof AdminAccountError) return c.json({ error: err.message }, 400);
