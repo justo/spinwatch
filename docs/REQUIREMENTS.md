@@ -80,7 +80,7 @@ On wake detection at time T:
 
 Served over Unix socket at `/run/spinwatch/probe.sock`. All responses `application/json`, except `GET /health`, which has no body.
 
-If `DEBUG_PORT` is set, the full API is also served over TCP on that port — authenticated with an API key (`Authorization: Bearer <key>` or `X-API-Key: <key>`). `/health` is always exempt from auth.
+If `DEBUG_PORT` and `API_KEY` are both set, the full API is also served over TCP on that port — authenticated with that key (`Authorization: Bearer <key>` or `X-API-Key: <key>`). `/health` is always exempt from auth. With `DEBUG_PORT` set and no `API_KEY` the port is not opened, and the probe logs why (#480).
 
 ### `GET /drives`
 
@@ -257,7 +257,7 @@ Liveness only: a bare `200` with an **empty body**. Always unauthenticated — s
 
 It answers `200` even when the probe cannot do its job. An orchestrator that restarted on a failing liveness check here would kill the one process able to explain the fault.
 
-Because it is the one route reachable without credentials (over TCP when `DEBUG_PORT` is set), what it discloses is exactly "the process is up". Everything the endpoint used to return moved behind auth: watch paths, mount table, monitored devices and the preflight verdict to `/info`, and the buffer counters to `/metrics`.
+Because it is the one route reachable without credentials (over TCP when the debug port is open), what it discloses is exactly "the process is up". Everything the endpoint used to return moved behind auth: watch paths, mount table, monitored devices and the preflight verdict to `/info`, and the buffer counters to `/metrics`.
 
 ### `GET /info`
 
@@ -318,7 +318,7 @@ Authenticated. Installs the TrueNAS API key so a key entered in setup applies wi
 { "host": "host.docker.internal", "username": "spinwatch", "api_key": "…", "tls_skip_verify": true, "auth_mechanism": "auto" }
 ```
 
-`204` on success. `400` names the missing or malformed JSON field and never echoes the request. `503` means this probe has no platform transport at all. `403` means the request arrived on the `DEBUG_PORT` TCP listener with no `API_KEY` set: every other route is open in that configuration, but this one accepts a credential and can repoint the transport at another host, so it is refused. The Unix socket is unaffected — 0600 file permissions are its control.
+`204` on success. `400` names the missing or malformed JSON field and never echoes the request. `503` means this probe has no platform transport at all. On the TCP listener it needs the API key like every other route. The Unix socket is unaffected — 0600 file permissions are its control.
 
 The key must be scoped to `READONLY_ADMIN`. Only `host`, `username` and `api_key` are required; `tls_skip_verify` defaults to true (TrueNAS ships a self-signed certificate) and `auth_mechanism` to `auto`. An entirely empty body clears the credential; a partly filled one is rejected. The route is **write-only** — there is no `GET`, and no read anywhere returns the key — and it is served in diagnostic mode, since an unconfigured platform is itself a reason the probe has nothing to report.
 
@@ -398,8 +398,8 @@ Base path `/api/`. Exposed on host port (default 7070).
 |---|---|---|
 | `SOCKET_PATH` | `/run/spinwatch/probe.sock` | probe |
 | `EVENT_BUFFER_CAPACITY` | `10000` | probe |
-| `DEBUG_PORT` | — | probe — serve full API on this TCP port |
-| `API_KEY` | — | probe — require this key on TCP port; `/health` exempt |
+| `DEBUG_PORT` | — | probe — serve full API on this TCP port; ignored without `API_KEY` |
+| `API_KEY` | — | probe — the key the TCP port requires; `/health` exempt |
 | `PROBE_SOCKET` | `/run/spinwatch/probe.sock` | core — Unix socket path; if unset, poll loop is disabled |
 | `PROBE_TCP_URL` | — | core — alternative to `PROBE_SOCKET` (e.g. `http://probe:7072`) |
 | `PROBE_API_KEY` | — | core — `X-API-Key` value for `PROBE_TCP_URL` requests |
