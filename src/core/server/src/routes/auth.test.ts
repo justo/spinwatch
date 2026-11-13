@@ -21,6 +21,8 @@ async function makeApp(env: Record<string, string | undefined>) {
 	app.route('/api/setup', setupRoutes(db, cfg));
 	app.use('/api/*', authMiddleware(cfg));
 	app.get('/api/secret', c => c.json({ ok: true }));
+	app.post('/api/secret', c => c.json({ ok: true }));
+	app.put('/api/platform/credential', c => c.json({ ok: true }));
 	return app;
 }
 
@@ -150,6 +152,14 @@ describe('auth enabled', () => {
 		const app = await makeApp(CREDS);
 		const res = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'nope' }));
 		expect(res.status).toBe(401);
+	});
+
+	test('a password longer than setup allows is refused without hashing it (#491)', async () => {
+		const app = await makeApp(CREDS);
+		const started = performance.now();
+		const res = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'x'.repeat(5000) }));
+		expect(res.status).toBe(401);
+		expect(performance.now() - started).toBeLessThan(50);
 	});
 
 	test('login sets a cookie that unlocks protected routes', async () => {
@@ -294,5 +304,20 @@ describe('API token', () => {
 		const app = await makeApp(env);
 		const res = await app.fetch(req('/api/secret', { headers: { authorization: 'Bearer wrong' } }));
 		expect(res.status).toBe(401);
+	});
+});
+
+describe('API token access (#496)', () => {
+	const bearer = (method: string, path: string, token: string) =>
+		req(path, { method, headers: { Authorization: `Bearer ${token}` } });
+
+	test('API_TOKEN is read-only unless API_TOKEN_ACCESS=write', async () => {
+		const reader = await makeApp({ ...CREDS, API_TOKEN: 'tok' });
+		expect((await reader.fetch(bearer('GET', '/api/secret', 'tok'))).status).toBe(200);
+		expect((await reader.fetch(bearer('POST', '/api/secret', 'tok'))).status).toBe(403);
+
+		const writer = await makeApp({ ...CREDS, API_TOKEN: 'tok', API_TOKEN_ACCESS: 'write' });
+		expect((await writer.fetch(bearer('POST', '/api/secret', 'tok'))).status).toBe(200);
+		expect((await writer.fetch(bearer('PUT', '/api/platform/credential', 'tok'))).status).toBe(403);
 	});
 });

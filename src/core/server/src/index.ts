@@ -2,6 +2,8 @@ import { Hono } from 'hono';
 import { serveStatic } from 'hono/bun';
 import { openDb } from './db';
 import { apiRoutes } from './routes/api';
+import { apiErrorHandler } from './routes/middleware/errors';
+import { apiBodyLimit, originGuard, securityHeaders } from './routes/middleware/hardening';
 import { authRoutes } from './routes/auth';
 import { initAuth, authMiddleware } from './auth';
 import { bootstrapAdminAccount } from './auth/bootstrap';
@@ -68,7 +70,12 @@ const auth = await initAuth(process.env, {
 auth.verifyApiKey = token => verifyApiKey(db, token);
 
 const app = new Hono();
+app.onError(apiErrorHandler);
+app.use('*', securityHeaders());
 app.get('/health', c => c.text('ok'));
+// Ahead of the auth and setup routes, which take writes too.
+app.use('/api/*', originGuard());
+app.use('/api/*', apiBodyLimit());
 // Auth and setup endpoints are public; everything else under /api requires a
 // session or API token.
 app.route('/api/auth', authRoutes(auth));
@@ -95,4 +102,5 @@ app.get('*', () => new Response(Bun.file('./public/index.html')));
 const port = parseInt(process.env.PORT ?? '3000');
 log.info('spinwatch-core listening', { port });
 
-export default { port, fetch: app.fetch };
+// development: false keeps Bun's own error page, with source paths, off the wire.
+export default { port, fetch: app.fetch, development: false };

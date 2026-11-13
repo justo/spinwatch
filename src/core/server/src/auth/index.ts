@@ -13,6 +13,7 @@
 import type { Context, Next } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import type { AdminAccount } from '../db/queries/adminAccount';
+import type { TokenAccess } from '../db/queries/apiKeys';
 import { log } from '../log';
 
 export const SESSION_COOKIE = 'sw_session';
@@ -24,14 +25,18 @@ export type AuthConfig = {
 	// while the server is already running, and AUTH_RESET deletes it.
 	account: () => AdminAccount | null;
 	apiToken: string | null;
+	// API_TOKEN_ACCESS=write grants the static token writes; read-only otherwise (#496).
+	apiTokenAccess: TokenAccess;
 	secret: CryptoKey;
 	sessionTtlSeconds: number;
 	cookieSecure: boolean;
 	// Optional DB-backed API-key verifier. Returns a principal string on a match,
 	// null otherwise. Wired in by index.ts (which owns the DB); left unset in unit
 	// tests and when there is no DB, in which case only API_TOKEN/cookies apply.
-	verifyApiKey?: (token: string) => string | null;
+	verifyApiKey?: (token: string) => { principal: string; access: TokenAccess } | null;
 };
+
+export type Principal = { name: string; kind: 'session' | 'token'; access: TokenAccess };
 
 const enc = new TextEncoder();
 
@@ -85,6 +90,7 @@ export async function initAuth(
 	{ loadPersistedSecret, loadAccount }: InitAuthOptions = {},
 ): Promise<AuthConfig> {
 	const apiToken = (env.API_TOKEN ?? '').trim() || null;
+	const apiTokenAccess: TokenAccess = (env.API_TOKEN_ACCESS ?? '').trim().toLowerCase() === 'write' ? 'write' : 'read';
 	const account = loadAccount ?? (() => null);
 
 	// Stable signing secret keeps sessions valid across restarts, container
@@ -115,7 +121,7 @@ export async function initAuth(
 	if (existing) {
 		log.info('auth enabled', {
 			user: existing.username,
-			api_token: apiToken !== null,
+			api_token: apiToken === null ? 'none' : apiTokenAccess,
 			session_days: Math.round(sessionTtlSeconds / 86400),
 			secret_source: secretSource,
 		});
@@ -123,7 +129,7 @@ export async function initAuth(
 		log.info('no admin account yet; every route but first-run setup is closed');
 	}
 
-	return { account, apiToken, secret, sessionTtlSeconds, cookieSecure };
+	return { account, apiToken, apiTokenAccess, secret, sessionTtlSeconds, cookieSecure };
 }
 
 // While this holds, nothing but /api/setup/* and the SPA bundle is reachable.
@@ -215,16 +221,27 @@ function bearerToken(c: Context): string | null {
 // A bearer/API-key token wins over the session cookie: the static API_TOKEN
 // first, then any DB-backed key.
 export async function authenticate(c: Context, cfg: AuthConfig): Promise<string | null> {
+	return (await resolvePrincipal(c, cfg))?.name ?? null;
+}
+
+export async function resolvePrincipal(c: Context, cfg: AuthConfig): Promise<Principal | null> {
 	// A token must not reach the app before an admin exists — that is the hole
 	// first-run setup closes.
 	const account = cfg.account();
 	if (!account) return null;
 	const token = bearerToken(c);
-	if (token && cfg.apiToken && timingSafeEqual(token, cfg.apiToken)) return 'api-token';
-	if (token && cfg.verifyApiKey) {
-		const principal = cfg.verifyApiKey(token);
-		if (principal) return principal;
+	if (token && cfg.apiToken && timingSafeEqual(token, cfg.apiToken)) {
+		return { name: 'api-token', kind: 'token', access: cfg.apiTokenAccess };
 	}
+	if (token && cfg.verifyApiKey) {
+		const key = cfg.verifyApiKey(token);
+		if (key) return { name: key.principal, kind: 'token', access: key.access };
+	}
+	const name = await sessionUser(c, cfg, account);
+	return name ? { name, kind: 'session', access: 'write' } : null;
+}
+
+async function sessionUser(c: Context, cfg: AuthConfig, account: AdminAccount): Promise<string | null> {
 	const cookie = getCookie(c, SESSION_COOKIE);
 	if (!cookie) return null;
 	const sub = await verifySession(cfg, cookie);
@@ -238,6 +255,7 @@ export type LoginRateLimiter = {
 	reserve(
 		key: string,
 	): { allowed: false; retryAfterSeconds: number } | { allowed: true; finish(success: boolean): boolean };
+	tracked(): number;
 };
 
 export function createLoginRateLimiter({
@@ -248,9 +266,16 @@ export function createLoginRateLimiter({
 	windowMs?: number;
 } = {}): LoginRateLimiter {
 	const buckets = new Map<string, { failures: number; pending: number; resetAt: number }>();
+	let sweptAt = 0;
 	return {
+		tracked: () => buckets.size,
 		reserve(key) {
 			const now = Date.now();
+			// One entry per address that ever failed would otherwise live forever.
+			if (now - sweptAt >= Math.min(windowMs, 60_000)) {
+				sweptAt = now;
+				for (const [k, v] of buckets) if (now >= v.resetAt && v.pending === 0) buckets.delete(k);
+			}
 			let b = buckets.get(key);
 			if (!b || now >= b.resetAt) {
 				b = { failures: 0, pending: 0, resetAt: now + windowMs };
@@ -289,13 +314,34 @@ export function createLoginRateLimiter({
 // auth is on.
 export type AuthVars = { principal?: string };
 
+// Whatever a token's access, these stay with a signed-in browser: the TrueNAS
+// keys and remedy actions, database maintenance, and minting tokens (#496).
+const SESSION_ONLY_PATHS = ['/api/keys', '/api/maintenance/'];
+const SESSION_ONLY_WRITES = ['/api/platform/credential', '/api/remedies/'];
+const READ_METHODS = new Set(['GET', 'HEAD']);
+
+const under = (path: string, prefixes: string[]) =>
+	prefixes.some(p => path === p || path.startsWith(p.endsWith('/') ? p : `${p}/`));
+
+// Null when the principal may make this request, else why not.
+export function tokenRefusal(p: Principal, method: string, path: string): string | null {
+	if (p.kind === 'session') return null;
+	if (under(path, SESSION_ONLY_PATHS)) return 'this needs a signed-in browser session, not an API token';
+	if (READ_METHODS.has(method)) return null;
+	if (under(path, SESSION_ONLY_WRITES)) return 'this needs a signed-in browser session, not an API token';
+	if (p.access !== 'write') return 'this API token is read-only';
+	return null;
+}
+
 // Login, status and setup endpoints must be mounted BEFORE this.
 export function authMiddleware(cfg: AuthConfig) {
 	return async (c: Context<{ Variables: AuthVars }>, next: Next) => {
 		if (setupRequired(cfg)) return c.json({ error: 'setup required', setup_required: true }, 401);
-		const user = await authenticate(c, cfg);
-		if (!user) return c.json({ error: 'unauthorized' }, 401);
-		c.set('principal', user);
+		const principal = await resolvePrincipal(c, cfg);
+		if (!principal) return c.json({ error: 'unauthorized' }, 401);
+		const refused = tokenRefusal(principal, c.req.method, c.req.path);
+		if (refused) return c.json({ error: refused }, 403);
+		c.set('principal', principal.name);
 		return next();
 	};
 }
