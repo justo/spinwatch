@@ -5,13 +5,13 @@ info:
   description: |
     API served by spinwatch-probe over a Unix socket
     (`/run/spinwatch/probe.sock`). Mostly read-only, plus a few control
-    endpoints (`POST /sleep`, `POST /loglevel`). When `DEBUG_PORT` is set, all
-    routes are also available over TCP on that port for local development and
-    testing.
+    endpoints (`POST /sleep`, `POST /loglevel`). When `DEBUG_PORT` and `API_KEY`
+    are both set, all routes are also available over TCP on that port, behind
+    that key, for local development and testing.
 
 servers:
   - url: http://localhost:{port}
-    description: TCP debug port (requires DEBUG_PORT env var)
+    description: TCP debug port (requires the DEBUG_PORT and API_KEY env vars)
     variables:
       port:
         default: "8080"
@@ -704,7 +704,7 @@ paths:
         explain the fault.
 
         This is the only route exempt from API-key auth, so it is also the only
-        route reachable without credentials over TCP when DEBUG_PORT is set.
+        route reachable without credentials over TCP when the debug port is open.
         What it discloses is exactly "the process is up": watch paths, mount
         table, device names and the preflight verdict are on GET /info, and the
         buffer counters are on GET /metrics.

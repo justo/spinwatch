@@ -149,7 +149,8 @@ access. That privilege is confined to one of its two containers.
   openSeaChest, all reached through `nsenter`. Argument lists are
   built from fixed parts and device names are validated first. No shell is involved.
 - **The probe isn't on the network.** `core` reaches it over a Unix socket on a shared
-  volume. Its optional debug port binds to `127.0.0.1` only.
+  volume, and the app publishes no probe port. The probe has an optional TCP debug port,
+  which it refuses to open without an API key.
 - **Read-only access to TrueNAS.** A `READONLY_ADMIN` key can't change anything, and the
   probe allowlists the middleware methods it calls on top of that. The key is never
   logged, and the API never returns it.
