@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:tls';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -64,14 +64,33 @@ describe('resolveCookieSecure', () => {
 });
 
 describe('serveCore', () => {
-	test('serves the configured certificate', async () => {
+	test('swaps to a renewed certificate and ignores a half-written one', async () => {
+		copyFileSync(file('one.crt'), file('live.crt'));
+		copyFileSync(file('one.key'), file('live.key'));
 		const port = 20000 + Math.floor(Math.random() * 20000);
-		const scheme = await serveCore({
+		const server = await serveCore({
 			port,
 			fetch: () => new Response('ok'),
-			tls: { certFile: file('one.crt'), keyFile: file('one.key') },
+			tls: { certFile: file('live.crt'), keyFile: file('live.key') },
+			reloadIntervalMs: 25,
 		});
-		expect(scheme).toBe('https');
-		expect(await servedCN(port)).toBe('one');
+		try {
+			expect(server.scheme).toBe('https');
+			expect(await servedCN(port)).toBe('one');
+
+			copyFileSync(file('two.crt'), file('live.crt'));
+			await Bun.sleep(100);
+			expect(await servedCN(port)).toBe('one');
+
+			copyFileSync(file('two.key'), file('live.key'));
+			await Bun.sleep(100);
+			expect(await servedCN(port)).toBe('two');
+
+			writeFileSync(file('live.crt'), 'not a certificate');
+			await Bun.sleep(100);
+			expect(await servedCN(port)).toBe('two');
+		} finally {
+			server.stop();
+		}
 	});
 });
