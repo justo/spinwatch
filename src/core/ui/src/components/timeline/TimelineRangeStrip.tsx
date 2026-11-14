@@ -26,7 +26,7 @@ export function TimelineRangeStrip({ window, now, follow, onToggleFollow }: Time
 				<span style={{ color: 'var(--ink-4)' }}>
 					<ArrowIcon size={9} />
 				</span>{' '}
-				{atLive ? 'now' : fmtDateTime(window.end, hour12)}
+				{atLive ? <b className="dtp-rangestrip__now">now</b> : fmtDateTime(window.end, hour12)}
 			</span>
 			<span style={{ color: 'var(--ink-4)' }}>·</span>
 			<span>{fmtDur(window.end - window.start)} window</span>
