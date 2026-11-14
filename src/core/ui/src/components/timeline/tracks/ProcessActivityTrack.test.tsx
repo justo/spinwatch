@@ -202,12 +202,12 @@ describe('ProcessActivityTrack', () => {
 			firedAt: 0,
 		};
 
-		it('puts it in the scheduled tier, said by colour and label rather than a glyph', () => {
+		it('puts it in the scheduled tier with a clock before the name', () => {
 			const { container } = renderTrack([ev(1, 0, 40, { process: 'rclone', scheduled })]);
 			const bar = container.querySelector<HTMLElement>('[data-testid="process-bar"]')!;
 			expect(bar.dataset.scheduled).toBe('');
 			expect(bar.dataset.tier).toBe('scheduled');
-			expect(bar.querySelector('[data-testid="clock-icon"]')).toBeNull();
+			expect(bar.querySelector('[data-testid="clock-icon"]')).not.toBeNull();
 			expect(bar.getAttribute('aria-label')).toContain('Scheduled: Offsite nightly (daily 02:30)');
 		});
 

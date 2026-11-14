@@ -33,15 +33,17 @@ import { ArrowIcon } from '../../ui/ArrowIcon';
 
 export const PROCESS_LANE_H = 13;
 export const PROCESS_LANE_GAP = 2;
-// What is painted is slimmer than the lane it lives in: a solid 7px pill, or a 9px
+// What is painted is slimmer than the lane it lives in: a solid 9px pill, or a 9px
 // dot for a run too short to be one. The lane stays 13px so a hover target keeps
 // its size — the transparent `hit` child pads the painted shape back out to it.
-const PILL_H = 7;
+const PILL_H = 9;
 const DOT_D = 9;
 
 // Tooltip geometry, needed up front to keep it inside the viewport on a phone.
 const TIP_W = 220;
 const TIP_MARGIN = 8;
+// Below this width a scheduled bar has no room for its clock glyph.
+const CLOCK_MIN_W = 14;
 // Below this width a cluster has no room for its count, so the striped fill alone
 // carries the "several sessions" reading.
 const COUNT_LABEL_MIN_W = 26;
@@ -329,6 +331,22 @@ export function ProcessActivityTrack({
 								}}
 							/>
 						))}
+						{scheduled && !cluster && !dot && bar.w >= CLOCK_MIN_W && (
+							<span
+								style={{
+									position: 'absolute',
+									left: 2,
+									top: 0,
+									bottom: 0,
+									display: 'flex',
+									alignItems: 'center',
+									color: 'var(--ink-0)',
+									pointerEvents: 'none',
+								}}
+							>
+								<ClockIcon size={7} />
+							</span>
+						)}
 						{cluster && bar.w >= COUNT_LABEL_MIN_W && (
 							<span
 								style={{
