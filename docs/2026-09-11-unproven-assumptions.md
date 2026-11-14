@@ -225,13 +225,16 @@ CK_COND replies, so a SATL that answers in fixed format is plausible. If the off
 state is wrong, silently. A fixed-format shape that does not match reads
 `UNREADABLE`, which is loud.
 
-### 14. Standby timing tolerance — #419 (resolved)
+### 14. A drive sleeps within the grace after its standby timer — #419
 
-The timer-reset row uses HDD Standby plus a deliberately generous ten-minute
-grace period, one poll interval and a minute for sampling. This is an advisory
-tolerance, not a claim that all firmware sleeps by that deadline. The row reports
-observed wakefulness and possible command resets; EPC Standby Z does not verify
-the legacy timer. Per-model timing captures are no longer required.
+The Sleep inspection's timer-reset row (`src/core/server/src/inspection/timerReset.ts`)
+flags a drive that stayed spinning through measured-zero platter I/O for longer than
+HDD Standby plus a grace (T/3, clamped to 5–20 min), one poll interval and a minute.
+The grace covers firmware that sleeps late: one HGST pool reached standby ~5 min after
+a 30 min timer (#419). Seagate and WD are unmeasured. A model that sleeps later than
+the grace would be flagged as having its timer reset when nothing is resetting it.
+That is loud: a false finding with a stated cause, not silence. EPC Standby Z is
+configuration context only and gates neither the row nor a remedy offer.
 
 ### 15. EPC read spacing never holds a drive awake — #422
 

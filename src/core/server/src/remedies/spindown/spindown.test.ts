@@ -60,16 +60,11 @@ const VARIANTS: Record<string, HostPool[]> = {
 };
 
 const base = { diskId: 1, disk: 'tank-1', pool: 'tank', model: 'HGST HDN726060ALE614', summary: '' };
-const timer = (
-	outcome: TimerResetOutcome,
-	qualifyingSeconds: number | null = null,
-	driveTimerSeconds: number | null = null,
-): TimerResetEvidence => ({
+const timer = (outcome: TimerResetOutcome, qualifyingSeconds: number | null = null): TimerResetEvidence => ({
 	...base,
 	kind: 'timer_reset',
 	outcome,
 	qualifyingSeconds,
-	driveTimerSeconds,
 });
 const cause = (c: string, count = 3): WakeCauseEvidence => ({
 	...base,
@@ -222,8 +217,6 @@ describe('applies', () => {
 	const cases: [string, Evidence[], number][] = [
 		['nothing observed', [], 0],
 		['a #409 flag', [timer('raises', 7200)], 1],
-		['a #409 flag on a drive whose own EPC timer outlasts the stretch', [timer('raises', 7200, 10_800)], 0],
-		['a #409 flag on a drive whose own EPC timer is shorter than the stretch', [timer('raises', 7200, 1800)], 1],
 		['a stretch past the bar measured before the probe stopped recording', [timer('not_recording', 7200)], 1],
 		['a paused rule with no stretch past the bar', [timer('not_recording', null)], 0],
 		['a model that tolerates the reads and slept on time', [timer('slept')], 0],

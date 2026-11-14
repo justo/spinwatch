@@ -174,6 +174,25 @@ describe('timer reset row (#409)', () => {
 		});
 	}
 
+	test('a 30-minute drive sleeping after 43 minutes is just past the bar and flags', () => {
+		const db = setup();
+		const id = drive(db, '/dev/sda');
+		platter(db, id, day(`i${'q'.repeat(60)}`));
+		insertState(db, '/dev/sda', 'STANDBY', 'sleep', NOW - 17 * M);
+		expect(check(db).verdict).toBe('flag');
+	});
+
+	test('the grace scales with the timer, clamped to 5–20 min', () => {
+		const db = setup();
+		platter(db, drive(db, '/dev/sda', '5'), day(`i${'q'.repeat(13)}i`));
+		const short = check(db);
+		expect(fact(short, 'Flags past')).toBe('11 min 30 s (the timer, 5 min grace, one 30 s poll and one minute)');
+		expect(short.verdict).toBe('flag');
+		const long = setup();
+		platter(long, drive(long, '/dev/sda', '120'), day(`i${'q'.repeat(60)}i`));
+		expect(fact(check(long), 'Flags past')).toBe('2h 21m (the timer, 20 min grace, one 30 s poll and one minute)');
+	});
+
 	test('a drive that slept late still flags, and says sleep ended the stretch', () => {
 		const db = setup();
 		const id = drive(db, '/dev/sda');

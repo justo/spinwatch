@@ -34,7 +34,7 @@ function evidenceSummary(o: TimerResetObservation, now: number): string {
 	const s = o.longestQuiet;
 	if (o.qualifying.length === 0 || !s || o.timerSeconds === null) return '';
 	if (o.outcome === 'raises') return timerResetCheck(o, now).summary;
-	const lead = `Spinning with no platter I/O for ${s.truncated ? 'at least ' : ''}${elapsed(s.seconds)}, past its ${elapsed(o.timerSeconds)} standby timer`;
+	const lead = `Spinning with no platter I/O for ${s.truncated ? 'at least ' : ''}${elapsed(s.seconds)}, beyond the expected standby window for its ${elapsed(o.timerSeconds)} timer`;
 	return `${lead}, measured before the probe stopped recording.`;
 }
 
@@ -55,7 +55,6 @@ export function gatherEvidence(db: Database, now: number, pollIntervalSeconds?: 
 				model: m.model,
 				outcome: o.outcome,
 				qualifyingSeconds: o.qualifying.length > 0 ? (o.longestQuiet?.seconds ?? null) : null,
-				driveTimerSeconds: typeof o.driveTimer === 'number' ? o.driveTimer : null,
 				summary: evidenceSummary(o, now),
 			},
 		];

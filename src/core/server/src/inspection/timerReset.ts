@@ -21,8 +21,11 @@ import {
 // See the `src/inspection/timerReset.ts` row in src/core/server/CLAUDE.md.
 
 export const TIMER_RESET_WINDOW_SECONDS = 86_400;
-// A tolerance for this advisory (#419), not a measured firmware deadline.
-const STANDBY_GRACE_SECONDS = 10 * 60;
+// UNVALIDATED(#419): that firmware sleeps within T plus this grace (one HGST pool slept ~5 min late
+// at T=30 min). A model later than that flags as having its timer reset when nothing is resetting it.
+function graceSeconds(timer: number): number {
+	return Math.round(Math.min(Math.max(timer / 3, 5 * 60), 20 * 60));
+}
 
 export type TimerResetOutcome =
 	| 'raises'
@@ -93,7 +96,7 @@ export function observeTimerReset(
 	const out = new Map<number, TimerResetObservation>();
 	for (const m of members) {
 		const timer = timerSeconds(m.standby);
-		const threshold = timer === null ? null : timer + STANDBY_GRACE_SECONDS + pollSeconds + PLATTER_BUCKET_SECONDS;
+		const threshold = timer === null ? null : timer + graceSeconds(timer) + pollSeconds + PLATTER_BUCKET_SECONDS;
 		const changed = m.standbyChangedAt !== null && m.standbyChangedAt > outer.from;
 		const window = { from: changed ? m.standbyChangedAt! : outer.from, to };
 		const base: TimerResetObservation = {
@@ -223,7 +226,7 @@ export function timerResetCheck(o: TimerResetObservation, now: number): Inspecti
 	const threshold = o.thresholdSeconds === null ? '' : elapsed(o.thresholdSeconds);
 	const facts: InspectionFact[] = [];
 	const applies = !['unsupported', 'always_on', 'no_standby'].includes(o.outcome);
-	if (applies && o.standby !== null) {
+	if (applies && o.standby !== null && o.timerSeconds !== null) {
 		facts.push({ label: 'HDD Standby', value: standbyLabel(o.standby) });
 		if (o.driveTimer !== null) {
 			facts.push({
@@ -233,7 +236,7 @@ export function timerResetCheck(o: TimerResetObservation, now: number): Inspecti
 		}
 		facts.push({
 			label: 'Flags past',
-			value: `${threshold} (the timer, ${elapsed(STANDBY_GRACE_SECONDS)} grace, one ${elapsed(o.pollSeconds)} poll and one minute)`,
+			value: `${threshold} (the timer, ${elapsed(graceSeconds(o.timerSeconds))} grace, one ${elapsed(o.pollSeconds)} poll and one minute)`,
 		});
 	}
 	if (o.standbyChangedAt !== null) facts.push({ label: 'HDD Standby changed', value: ago(now, o.standbyChangedAt) });
