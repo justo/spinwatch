@@ -16,16 +16,16 @@ in that list. Set:
 
 Compose mounts the directory read-only at `/certs` and points `TLS_CERT_FILE` and
 `TLS_KEY_FILE` at the pair. The whole directory is mounted, not just the two
-files: a renewal that replaces a file would never reach a single-file mount.
+files: a renewal that replaces a file would never reach a single-file mount,
+even after a restart.
 Every certificate in it is readable by `core`.
 
 The certificate must name the hostname you browse to. Check its SAN list in
 TrueNAS. A wildcard (`*.example.com`) covers any one-level name.
 
-When the files change, `core` checks them within a minute and swaps the new pair
-in without restarting. A pair whose key does not match its certificate (half
-written) is ignored until it does. Open live-update streams keep the old
-certificate until they reconnect.
+The pair is read when `core` starts. **After TrueNAS renews the certificate,
+restart the app** to serve the new one. A key that does not match its
+certificate stops `core` from starting, naming both files.
 
 With HTTPS on, the session cookie is marked `Secure` unless `AUTH_COOKIE_SECURE`
 says otherwise.

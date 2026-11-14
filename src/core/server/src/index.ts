@@ -106,5 +106,5 @@ app.use('*', serveStatic({ root: './public' }));
 app.get('*', () => new Response(Bun.file('./public/index.html')));
 
 const port = parseInt(process.env.PORT ?? '3000');
-const server = await serveCore({ port, fetch: (req, srv) => app.fetch(req, srv), tls });
-log.info('spinwatch-core listening', { port, scheme: server.scheme });
+const scheme = await serveCore({ port, fetch: (req, srv) => app.fetch(req, srv), tls });
+log.info('spinwatch-core listening', { port, scheme });
