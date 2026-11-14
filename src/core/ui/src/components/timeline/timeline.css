@@ -148,8 +148,8 @@ body.dtp-dragging {
 	padding: 2px 7px;
 }
 .dtp-live[data-on] {
-	color: var(--ok);
-	border-color: color-mix(in oklab, var(--ok) 45%, var(--ink-4));
+	color: var(--accent);
+	border-color: color-mix(in oklab, var(--accent) 55%, var(--ink-4));
 }
 .dtp-live__dot {
 	width: 6px;
@@ -159,8 +159,8 @@ body.dtp-dragging {
 	border: 1px solid currentColor;
 }
 .dtp-live__dot[data-pulse] {
-	background: var(--ok);
-	border-color: var(--ok);
+	background: var(--accent);
+	border-color: var(--accent);
 	animation: dtp-pulse 2s ease-in-out infinite;
 }
 
@@ -198,7 +198,7 @@ body.dtp-dragging {
 	justify-content: center;
 	flex-shrink: 0;
 	padding: 0;
-	border: 1px solid transparent;
+	border: 1px solid var(--ink-4);
 	border-radius: 3px;
 	background: transparent;
 	color: var(--fg-3);
@@ -277,4 +277,9 @@ body.dtp-dragging {
 	.sw-sleepbtn__no {
 		transition: none;
 	}
+}
+
+.dtp-rangestrip__now {
+	color: var(--fg-0);
+	font-weight: 700;
 }
