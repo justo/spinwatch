@@ -9,7 +9,7 @@ export const TIME_AXIS_HEIGHT = 22;
 // Always-visible scale track. Ticks come from the shared axisTicks (the source of
 // truth for positions + major flags); the component only formats the labels: a
 // clock at sub-day steps (with a day sub-label at local midnight) or a date above.
-function TimeAxisTrackImpl({ scale, window }: TrackRenderProps<null>) {
+function TimeAxisTrackImpl({ scale, window, now }: TrackRenderProps<null>) {
 	const { hour12 } = useTimeFormat();
 	const { start, end } = window;
 	const span = end - start;
@@ -17,12 +17,15 @@ function TimeAxisTrackImpl({ scale, window }: TrackRenderProps<null>) {
 	const ticks = useMemo(() => axisTicks(start, end, target), [start, end, target]);
 	const subDay = chooseStep(span, target) < DAY;
 	const xOf = (t: number) => ((t - start) / span) * scale.width;
+	const nowX = xOf(now);
+	const showNow = nowX >= 0 && nowX <= scale.width;
 
 	return (
 		<div style={{ position: 'relative', width: scale.width, height: TIME_AXIS_HEIGHT }}>
 			{ticks.map((tk, i) => {
 				const x = xOf(tk.t);
 				if (x < 0 || x > scale.width) return null;
+				if (showNow && x > nowX - 60 && x < nowX + 20) return null;
 				const d = new Date(tk.t);
 				const localMidnight = d.getHours() === 0 && d.getMinutes() === 0;
 				const label = subDay ? fmtClock(tk.t, hour12) : fmtDay(tk.t);
@@ -80,6 +83,25 @@ function TimeAxisTrackImpl({ scale, window }: TrackRenderProps<null>) {
 					</div>
 				);
 			})}
+			{showNow && (
+				<span
+					data-testid="axis-now"
+					style={{
+						position: 'absolute',
+						left: nowX,
+						top: 7,
+						transform: 'translateX(-100%)',
+						fontFamily: 'var(--font-mono)',
+						fontSize: 9,
+						fontWeight: 500,
+						color: 'var(--fg-1)',
+						letterSpacing: '0.08em',
+						whiteSpace: 'nowrap',
+					}}
+				>
+					NOW
+				</span>
+			)}
 		</div>
 	);
 }

@@ -3310,9 +3310,22 @@ a:focus-visible {
 }
 
 .sw-signout {
-	width: 100%;
-	margin-bottom: var(--sp-2);
-	text-align: left;
+	font-size: 10px;
+	padding: 2px 6px;
+}
+.sw-status-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	margin-top: 10px;
+}
+.sw-status-row .sw-probe-link {
+	margin-top: 0;
+	white-space: nowrap;
+}
+.sw-signout {
+	white-space: nowrap;
 }
 
 /* ── Probe diagnostics (#33) ──────────────────────────
@@ -3446,7 +3459,7 @@ a:focus-visible {
 	display: flex;
 	flex-direction: column;
 	gap: 16px;
-	max-width: 900px;
+	max-width: 960px;
 }
 .sw-sysfield {
 	display: flex;
@@ -4173,6 +4186,9 @@ a:focus-visible {
 	text-align: right;
 }
 
+.sw-capture-empty {
+	max-width: none;
+}
 .sw-capture-empty p {
 	margin: 0 0 10px;
 }
@@ -4184,8 +4200,9 @@ a:focus-visible {
 	margin: 8px 0;
 	padding: 10px 12px;
 	border-radius: 6px;
-	background: var(--ink-2);
-	color: var(--fg-2);
+	background: var(--ink-0);
+	border: var(--border-1);
+	color: var(--fg-1);
 	font-size: var(--t-xs);
 	line-height: 1.7;
 	overflow-x: auto;
