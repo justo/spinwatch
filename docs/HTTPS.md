@@ -1,0 +1,65 @@
+# HTTPS and a dedicated IP
+
+`core` serves HTTPS itself when it is given a certificate and key. There is no
+proxy container. Tracked in #520.
+
+## Use a certificate TrueNAS already manages
+
+TrueNAS writes each certificate under **Credentials → Certificates** to
+`/etc/certificates/<identifier>.crt` and `.key`. The identifier is the name shown
+in that list. Set:
+
+| Variable | Value |
+|---|---|
+| `SPINWATCH_CERT_DIR` | `/etc/certificates` |
+| `SPINWATCH_CERT_NAME` | the certificate's identifier |
+
+Compose mounts the directory read-only at `/certs` and points `TLS_CERT_FILE` and
+`TLS_KEY_FILE` at the pair. The whole directory is mounted, not just the two
+files: a renewal that replaces a file would never reach a single-file mount.
+Every certificate in it is readable by `core`.
+
+The certificate must name the hostname you browse to. Check its SAN list in
+TrueNAS. A wildcard (`*.example.com`) covers any one-level name.
+
+When the files change, `core` checks them within a minute and swaps the new pair
+in without restarting. A pair whose key does not match its certificate (half
+written) is ignored until it does. Open live-update streams keep the old
+certificate until they reconnect.
+
+With HTTPS on, the session cookie is marked `Secure` unless `AUTH_COOKIE_SECURE`
+says otherwise.
+
+### Custom App
+
+The values are compose variables. With the Custom App YAML that `include`s the
+compose file, add an env file to the include:
+
+```yaml
+include:
+  - path:
+      - /mnt/<pool>/spinwatch/docker-compose.yml
+    env_file:
+      - /mnt/<pool>/spinwatch/spinwatch.env
+name: spinwatch
+```
+
+```bash
+# /mnt/<pool>/spinwatch/spinwatch.env
+SPINWATCH_CERT_DIR=/etc/certificates
+SPINWATCH_CERT_NAME=mycert
+```
+
+## Answer on 443 from its own IP
+
+The TrueNAS web UI listens on 80 and 443 on every address by default. To give
+SpinWatch the standard port:
+
+1. **Network → Interfaces →** the LAN interface → add an alias (a free address on
+   the same subnet).
+2. **System → General → GUI → Web Interface IPv4 Address:** choose only the NAS's
+   main address, so the UI stops listening on the alias.
+3. Set `SPINWATCH_HOST_IP` to the alias and `SPINWATCH_PORT=443`.
+4. Point a DNS name the certificate covers at the alias.
+
+`SPINWATCH_HOST_IP` defaults to `0.0.0.0`, all IPv4 addresses.

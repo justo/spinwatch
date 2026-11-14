@@ -25,7 +25,7 @@ HTTPS proxy.
 
 - Complete initial account setup before making the app accessible to
   other users.
-- When serving over HTTPS, set `AUTH_COOKIE_SECURE=true`.
+- To serve HTTPS, give core a certificate (`docs/HTTPS.md`); the cookie is then `Secure`. Behind your own HTTPS proxy, set `AUTH_COOKIE_SECURE=true`.
 - Use a dedicated TrueNAS account with a `READONLY_ADMIN` API key for
   monitoring.
 - Only configure a `SYSTEM_CRON_WRITE` key if you use managed remedies.
