@@ -408,6 +408,7 @@ function barName(bar: TimelineBar): string {
 }
 
 function clusterNoun(bar: ProcessBar): string {
+	if (bar.items.every(isMaintenanceBar)) return `${bar.items.length} runs`;
 	const causes = bar.items.filter(isCauseBar).length;
 	const noun = causes === bar.items.length ? 'wakes' : causes === 0 ? 'sessions' : 'items';
 	return `${bar.items.length} ${noun}`;
@@ -444,6 +445,10 @@ function ProcessTip({
 	}, [tip, tipRef]);
 	const cluster = bar.items.length > 1;
 	const end = bar.endedAt ?? now;
+	const maintRuns = useMemo(
+		() => (cluster ? bar.items.filter(isMaintenanceBar).sort((a, b) => a.startedAt - b.startedAt) : []),
+		[cluster, bar.items],
+	);
 	const summary = useMemo(() => (cluster ? summarizeCluster(bar.items) : null), [cluster, bar.items]);
 	const single = cluster ? null : bar.items[0];
 	const singleMaint = single && isMaintenanceBar(single) ? single : null;
@@ -511,6 +516,18 @@ function ProcessTip({
 						))}
 						{summary.processes.length > TIP_PROCESS_LIMIT && (
 							<div style={{ color: 'var(--fg-3)' }}>+{summary.processes.length - TIP_PROCESS_LIMIT} more</div>
+						)}
+						{/* Maintenance runs share a handful of names, so each is listed by when it ran. */}
+						{maintRuns.slice(0, TIP_PROCESS_LIMIT).map(m => (
+							<div key={m.id} data-testid="maintenance-run" style={{ display: 'flex', gap: 8 }}>
+								<span style={{ flex: 1, color: m.wokeDisk ? 'var(--tier-wake)' : 'var(--ok)' }}>{barName(m)}</span>
+								<span style={{ color: 'var(--fg-3)' }}>
+									{fmtClock(m.startedAt, hour12)} · {fmtDur((m.endedAt ?? now) - m.startedAt)}
+								</span>
+							</div>
+						))}
+						{maintRuns.length > TIP_PROCESS_LIMIT && (
+							<div style={{ color: 'var(--fg-3)' }}>+{maintRuns.length - TIP_PROCESS_LIMIT} more</div>
 						)}
 					</div>
 				</>
