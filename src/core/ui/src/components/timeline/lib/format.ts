@@ -1,4 +1,4 @@
-import { MIN } from './timeWindow';
+import { MIN, PRESETS } from './timeWindow';
 
 // Epoch-ms time formatting for axis ticks, the range strip, and tooltips. Labels
 // render in the viewer's local zone; the 12/24h choice comes from useTimeFormat.
@@ -27,4 +27,9 @@ export function fmtDur(ms: number | null): string {
 	const d = Math.floor(h / 24);
 	const hh = h % 24;
 	return hh ? `${d}d ${hh}h` : `${d}d`;
+}
+
+// A preset span is named the way the zoom control names it (24h, not 1d).
+export function spanLabel(span: number): string {
+	return PRESETS.find(p => Math.abs(p.span - span) < 60_000)?.key ?? fmtDur(span);
 }
