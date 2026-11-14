@@ -50,8 +50,21 @@ jobs:
         run: task probe:test
 
   core:
-    name: core (server / ui / hdddb)
+    name: core (${{ matrix.component }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - component: format
+            tasks: fmt:check
+          - component: hdddb
+            tasks: hdddb:build hdddb:test
+          # server imports the generated hdddb table, which is gitignored
+          - component: server
+            tasks: hdddb:build server:build server:test
+          - component: ui
+            tasks: ui:lint ui:build ui:test
     steps:
       - uses: actions/checkout@v7
 
@@ -73,32 +86,13 @@ jobs:
         working-directory: src/core
         run: bun install --frozen-lockfile
 
-      - name: Format check
-        run: task fmt:check
-
-      # hdddb: generate, then build + test
-      - name: hdddb build
-        run: task hdddb:build
-
-      - name: hdddb test
-        run: task hdddb:test
-
-      # server: type-check + test
-      - name: server build
-        run: task server:build
-
-      - name: server test
-        run: task server:test
-
-      # ui: lint + build + test
-      - name: ui lint
-        run: task ui:lint
-
-      - name: ui build
-        run: task ui:build
-
-      - name: ui test
-        run: task ui:test
+      - name: ${{ matrix.tasks }}
+        run: |
+          for t in ${{ matrix.tasks }}; do
+            echo "::group::task $t"
+            task "$t"
+            echo "::endgroup::"
+          done
 
   validation:
     name: validation markers
