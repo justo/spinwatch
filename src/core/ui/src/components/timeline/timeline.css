@@ -94,6 +94,8 @@ body.dtp-dragging {
 	display: flex;
 	align-items: center;
 	gap: 12px;
+	padding-left: 12px;
+	border-left: 1px solid var(--ink-3);
 }
 
 @media (max-width: 768px) {
@@ -104,6 +106,8 @@ body.dtp-dragging {
 	.dtp-rangestrip__right,
 	.dtp-stats {
 		margin-left: 0;
+		padding-left: 0;
+		border-left: none;
 		width: 100%;
 		justify-content: flex-end;
 	}

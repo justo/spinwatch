@@ -219,12 +219,11 @@ export default function Events() {
 
 	return (
 		<div>
-			<div className="page-header">
-				<span className="page-title">Wake Events</span>
-				<span className="header-meta">{events.length} events</span>
-			</div>
-
-			<div className="page-content">
+			<section className="sw-card">
+				<header className="sw-card__head">
+					<span className="eyebrow">Wake events</span>
+					<span className="sw-card__meta">{events.length} events</span>
+				</header>
 				{loading ? (
 					<div className="loading">Loading…</div>
 				) : events.length === 0 ? (
@@ -349,7 +348,7 @@ export default function Events() {
 						</table>
 					</div>
 				)}
-			</div>
+			</section>
 		</div>
 	);
 }

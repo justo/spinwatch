@@ -27,7 +27,16 @@ function stubApi(
 		pool_access,
 	});
 	vi.spyOn(api, 'getProbeCompat').mockResolvedValue(compat);
+	vi.spyOn(api, 'getConfig').mockResolvedValue({ poll_interval_seconds: '45', ping_interval_seconds: '5' });
 }
+
+describe('System poll loop', () => {
+	test('shows the configured poll and ping intervals', async () => {
+		stubApi({ ok: true, checks: [] });
+		render(<System />);
+		expect(await screen.findByText('45s · ping 5s')).toBeInTheDocument();
+	});
+});
 
 describe('System page', () => {
 	test('lists every pool with what SpinWatch was given', async () => {
