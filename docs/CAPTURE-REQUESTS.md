@@ -404,12 +404,13 @@ while sleep 10; do echo "$(date +%s) $(sg_raw -R /dev/sdX 85 06 20 00 00 00 00 0
 
 The loop polls with CHECK POWER MODE, which #407 showed does not reset an HGST's
 timer. Send the whole log for a Seagate and a WD, at two timer values each.
-Settles the margin in the timer-reset row (`UNVALIDATED(#419)` in
-`src/core/server/src/inspection/timerReset.ts`): the first `count=0x0` should
-come within one 30 s poll of T after the `dd`. A drive later than that flags as
-having its timer reset when nothing is resetting it. Afterwards, put back the
-timer TrueNAS sets (`hdparm -S 241` for 30 min). Re-saving the same value in the UI
-does not reapply it (#226).
+Settles the grace in the timer-reset row (`UNVALIDATED(#419)` in
+`src/core/server/src/inspection/timerReset.ts`): T/3 clamped to 5–20 min, from one
+HGST pool that slept ~5 min late at T=30. The first `count=0x0` should come within
+that grace of T after the `dd`; a drive later than that flags as having its timer
+reset when nothing is resetting it. Afterwards, put back the timer TrueNAS sets
+(`hdparm -S 241` for 30 min). Re-saving the same value in the UI does not reapply
+it (#226).
 
 ## 17. EPC reads spaced at 2× standby never hold a drive awake — #422
 
