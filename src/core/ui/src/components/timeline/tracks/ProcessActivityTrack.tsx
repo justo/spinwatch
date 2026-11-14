@@ -238,13 +238,11 @@ export function ProcessActivityTrack({
 				const scheduled = barScheduled(bar);
 				const tintScheduled = scheduled && !hot;
 				const tintMaint = maint && !hot;
-				const woke = hot ? hot.wake || hot.marks.length > 0 : bar.woke;
 				const marks = hot ? hot.marks : bar.wakeMarks;
 				// A cluster that is not all wakes keeps the process fill and marks only
 				// its wakers orange, so the wake covers the session rather than the run.
 				const wakeFill = hot ? hot.wake : bar.woke && bar.wakeMarks.length === 0;
-				// A run too short to be a pill is a dot: filled when it woke the disk,
-				// hollow when it ran against a disk that was already awake.
+				// A run too short to be a pill is a dot.
 				const dot = !cluster && bar.w <= MIN_BAR_PX + 0.5;
 				const shapeH = PILL_H;
 				const shapeW = dot ? DOT_D : bar.w;
@@ -329,19 +327,6 @@ export function ProcessActivityTrack({
 							aria-hidden
 							style={{ position: 'absolute', top: -pad, bottom: -pad, left: dot ? -pad : 0, right: dot ? -pad : 0 }}
 						/>
-						{dot && !woke && (
-							<span
-								aria-hidden
-								data-testid="dot-hollow"
-								style={{
-									position: 'absolute',
-									inset: 2,
-									borderRadius: '50%',
-									background: 'var(--ink-1)',
-									pointerEvents: 'none',
-								}}
-							/>
-						)}
 						{marks.map(m => (
 							<span
 								key={m.x}
