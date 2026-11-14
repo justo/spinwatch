@@ -924,7 +924,7 @@ a:focus-visible {
 	font-weight: 500;
 	letter-spacing: 0.08em;
 	text-transform: uppercase;
-	padding: 3px 8px;
+	padding: 4px 8px 2px;
 	border-radius: var(--r-sm);
 	border: 1px solid;
 }
@@ -2541,7 +2541,8 @@ a:focus-visible {
 }
 .sw-wake-src {
 	margin-left: 6px;
-	padding: 0 5px;
+	padding: 2px 5px 1px;
+	line-height: 1;
 	border: 1px solid var(--ink-4);
 	border-radius: var(--r-sm);
 	background: var(--ink-0);
@@ -2657,7 +2658,8 @@ a:focus-visible {
 }
 .sw-alert__ack {
 	flex-shrink: 0;
-	padding: 1px 6px;
+	padding: 3px 6px 1px;
+	line-height: 1;
 	font-size: 9px;
 	letter-spacing: 0.1em;
 	text-transform: uppercase;
@@ -5049,7 +5051,9 @@ a:focus-visible {
 	font-weight: 600;
 	letter-spacing: 0.08em;
 	line-height: 1;
-	padding: 3px 6px;
+	/* Caps sit high in the line box (the room below is for descenders), so the
+	   top padding is bigger than the bottom to centre the ink, not the box. */
+	padding: 4px 6px 2px;
 	border: 1px solid;
 	border-radius: var(--r-sm);
 	white-space: nowrap;
