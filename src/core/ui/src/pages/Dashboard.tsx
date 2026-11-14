@@ -79,7 +79,7 @@ export default function Dashboard() {
 				<StatPill
 					label="WAKE EVENTS · 24H"
 					value={String(stats?.wakes_24h ?? 0)}
-					tone={(stats?.wakes_24h ?? 0) > 100 ? 'warn' : undefined}
+					tone={(stats?.wakes_24h ?? 0) > 0 ? 'warn' : undefined}
 				/>
 				<StatPill label="WAKE EVENTS · 7D" value={String(stats?.wakes_7d ?? 0)} />
 			</div>

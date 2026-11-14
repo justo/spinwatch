@@ -2539,7 +2539,17 @@ a:focus-visible {
 	color: var(--ink-4);
 	margin-left: 7px;
 }
-.sw-wake-peak {
+.sw-wake-src {
+	margin-left: 6px;
+	padding: 0 5px;
+	border: 1px solid var(--ink-4);
+	border-radius: var(--r-sm);
+	background: var(--ink-0);
+	color: var(--fg-2);
+	font-size: 9px;
+	letter-spacing: 0.06em;
+}
+.sw-table td.sw-wake-peak {
 	font-family: var(--font-mono);
 	font-size: 10px;
 	color: var(--fg-3);
@@ -2638,11 +2648,19 @@ a:focus-visible {
 .sw-alert.is-acked {
 	opacity: 0.55;
 }
+.sw-alert__side {
+	flex-shrink: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 4px;
+}
 .sw-alert__ack {
 	flex-shrink: 0;
-	align-self: flex-start;
 	padding: 1px 6px;
-	font-size: 10px;
+	font-size: 9px;
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
 	color: var(--fg-3);
 	background: transparent;
 	border: var(--border-1);
@@ -3528,9 +3546,9 @@ a:focus-visible {
    Shown after an upgrade that identified something new. Deliberately quiet:
    it appears rarely, says what changed, and is dismissed for good. */
 .sw-kbdigest__intro {
-	margin: 0 0 10px;
-	color: var(--fg-2);
-	font-size: 13px;
+	margin: 0 0 8px;
+	color: var(--fg-3);
+	font-size: 11px;
 }
 .sw-kbdigest__lines {
 	list-style: none;
@@ -3544,13 +3562,16 @@ a:focus-visible {
 	display: flex;
 	align-items: baseline;
 	gap: 9px;
-	font-size: 13px;
-	line-height: 1.5;
+	font-size: 12px;
+	line-height: 1.6;
 	color: var(--fg-1);
 }
 .sw-kbdigest__line strong {
-	color: var(--accent);
+	color: var(--fg-0);
 	font-variant-numeric: tabular-nums;
+}
+.sw-kbdigest__line strong.sw-kbdigest__events {
+	color: var(--accent);
 }
 .sw-kbdigest__dot {
 	flex: none;
