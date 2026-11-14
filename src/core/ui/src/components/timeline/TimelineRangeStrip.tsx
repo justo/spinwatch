@@ -1,4 +1,4 @@
-import { fmtDateTime, fmtDur } from './lib/format';
+import { fmtDateTime, spanLabel } from './lib/format';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import type { TimeWindow } from './lib/timeWindow';
 import { isAtLive } from './hooks/useGroupWindow';
@@ -29,7 +29,7 @@ export function TimelineRangeStrip({ window, now, follow, onToggleFollow }: Time
 				{atLive ? <b className="dtp-rangestrip__now">now</b> : fmtDateTime(window.end, hour12)}
 			</span>
 			<span style={{ color: 'var(--ink-4)' }}>·</span>
-			<span>{fmtDur(window.end - window.start)} window</span>
+			<span>{spanLabel(window.end - window.start)} window</span>
 			<div className="dtp-rangestrip__right">
 				{isHistory && (
 					<span

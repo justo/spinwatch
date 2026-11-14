@@ -8,7 +8,7 @@ import { useStore } from '../../store';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { PoolCaret, StatusStat, TrackRow } from './panelChrome';
 import { makeScale, overscanWindow } from './lib/timeWindow';
-import { fmtDateTime, fmtDur } from './lib/format';
+import { fmtDateTime, spanLabel } from './lib/format';
 import { EMPTY_SERIES, foldPool, stateAt, windowStats } from './lib/stateSeries';
 import { paletteFor, isAwake } from './tracks/powerStatePalette';
 import { PowerStateTrack, POWER_TRACK_HEIGHT } from './tracks/PowerStateTrack';
@@ -372,7 +372,7 @@ export function PoolTimelinePanel({
 					{isLive ? 'now' : fmtDateTime(window.end, hour12)}
 				</span>
 				<span style={{ color: 'var(--ink-4)' }}>·</span>
-				<span>{fmtDur(window.end - window.start)} window</span>
+				<span>{spanLabel(window.end - window.start)} window</span>
 				<div className="dtp-rangestrip__right">
 					<LiveFollowButton follow={follow} window={window} now={now} onToggle={onToggleFollow} />
 					<ZoomDropdown value={preset} onChange={onPreset} />
