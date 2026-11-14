@@ -144,9 +144,9 @@ identity blocks managed changes without blocking monitoring.
 
 Records for different NAS identities stay separate. Changing only the address
 of the same NAS retains its records, and they are usable again once the key is
-entered for that address. Keys stored before identity binding must be entered again; old
-records without an identity remain unbound and cannot be used for automatic
-undo.
+entered for that address. Keys stored before identity or address binding must
+be entered again; old records without an identity remain unbound and cannot be
+used for automatic undo.
 
 ## Recovering a lost password
 

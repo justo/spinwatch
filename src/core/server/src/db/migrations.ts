@@ -410,7 +410,7 @@ export const migrations: Migration[] = [
 		},
 	},
 	{
-		// A stored key is taken to belong to the address in use at upgrade (#489).
+		// The current address may have changed since entry; legacy keys stay paused (#489).
 		id: 22,
 		name: 'bind the write key to its address',
 		up(db) {
@@ -420,7 +420,6 @@ export const migrations: Migration[] = [
 			if (columns.includes('address')) return;
 			db.exec(`
         ALTER TABLE remedy_write_credential ADD COLUMN address TEXT;
-        UPDATE remedy_write_credential SET address = (SELECT host FROM platform_credential WHERE id = 1);
       `);
 		},
 	},

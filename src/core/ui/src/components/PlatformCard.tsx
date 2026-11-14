@@ -36,7 +36,13 @@ function describe(state: PlatformState) {
 
 const EMPTY_FORM = { host: 'host.docker.internal', username: '', api_key: '', tls_skip_verify: true };
 
-export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (configured: boolean) => void } = {}) {
+export function PlatformCard({
+	onCredentialChange,
+	onConnectionChange,
+}: {
+	onCredentialChange?: (configured: boolean) => void;
+	onConnectionChange?: () => void;
+} = {}) {
 	const { hour12 } = useTimeFormat();
 	const [status, setStatus] = useState<PlatformStatus | null>(null);
 	const [form, setForm] = useState(EMPTY_FORM);
@@ -127,6 +133,7 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 				tls_skip_verify: form.tls_skip_verify,
 				auth_mechanism: 'auto',
 			});
+			onConnectionChange?.();
 			// Saved either way — the poll loop replays it, so a probe that is down
 			// right now picks it up on its own.
 			const text = result.delivered
@@ -157,6 +164,7 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 		setNotice(null);
 		try {
 			const result = await api.deletePlatformCredential();
+			onConnectionChange?.();
 			setSaved(undefined);
 			setSavedKey(undefined);
 			setForm(EMPTY_FORM);

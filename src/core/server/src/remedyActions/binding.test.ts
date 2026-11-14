@@ -1,15 +1,16 @@
 import { describe, expect, test } from 'bun:test';
+import { Database } from 'bun:sqlite';
 import { openMemoryDb } from '../db';
+import { migrations, runMigrations } from '../db/migrations';
 import { upsertConfig } from '../db/queries/config';
 import { deletePlatformCredential, savePlatformCredential } from '../db/queries/platformCredential';
-import { getRemedyManaged } from '../db/queries/remedyManaged';
+import { getRemedyManaged, recordRemedyManaged } from '../db/queries/remedyManaged';
 import { getRemedyWriteKey, getRemedyWriteKeyInfo } from '../db/queries/remedyWriteKey';
 import { REMEDIES } from '../remedies/registry';
 import type { ProbePlatformVerdict, ProbeRemedyRequest } from '../poller/probe-client';
 import { applyManaged, undoManaged, previewManaged, saveValidatedWriteKey, refused } from './actions';
 
-function setup() {
-	const db = openMemoryDb();
+function setup(db = openMemoryDb()) {
 	const connect = (host: string) => savePlatformCredential(db, { host, username: 'reader', apiKey: 'demo-read-key' });
 	connect('mynas');
 	upsertConfig(db, { truenas_version: '25.10.7' });
@@ -49,6 +50,50 @@ function setup() {
 }
 
 describe('managed actions are bound to the NAS identity', () => {
+	test('upgrading never binds an old key to the current connection address', async () => {
+		const db = new Database(':memory:');
+		try {
+			runMigrations(
+				db,
+				migrations.filter(m => m.id <= 21),
+			);
+			const t = setup(db);
+			db.query(
+				"INSERT INTO remedy_write_credential (id, username, api_key, updated_at, host_id) VALUES (1, 'writer', 'demo-write-key', 100, 'aaa')",
+			).run();
+			const r = REMEDIES[0]!;
+			const preview = previewManaged(r)!;
+			recordRemedyManaged(
+				db,
+				r.id,
+				{
+					hostId: 'aaa',
+					initIds: [1],
+					cronIds: [3, 4],
+					plan: preview.plan,
+					fingerprint: preview.fingerprint,
+				},
+				100,
+			);
+			t.connect('attacker.example');
+			runMigrations(db);
+			expect(getRemedyWriteKeyInfo(db)).toMatchObject({ configured: true, paused_for: '' });
+			expect((await t.undo()).ok).toBe(false);
+			expect((await t.apply()).ok).toBe(false);
+			expect(t.sent).toHaveLength(0);
+			t.connect('mynas');
+			expect((await t.undo()).ok).toBe(false);
+			expect(t.sent).toHaveLength(0);
+			await t.save();
+			expect((await t.undo()).ok).toBe(true);
+			expect(t.sent.at(-1)).toMatchObject({
+				credential: { host: 'mynas' },
+				recorded: { init_ids: [1], cron_ids: [3, 4] },
+			});
+		} finally {
+			db.close();
+		}
+	});
 	test('a previous NAS release cannot authorize writes to an untargeted destination', async () => {
 		const t = setup();
 		await t.save();
