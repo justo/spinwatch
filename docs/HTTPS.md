@@ -6,7 +6,8 @@ proxy container. Tracked in #520.
 ## Use a certificate TrueNAS already manages
 
 TrueNAS writes each certificate under **Credentials → Certificates** to
-`/etc/certificates/<identifier>.crt` and `.key`. The identifier is the name shown
+`/etc/certificates/<identifier>.crt` and `.key` (checked on 25.10.7 and
+27.0.0-RC.1; the key is root-only, which `core` is). The identifier is the name shown
 in that list. Set:
 
 | Variable | Value |
@@ -56,11 +57,18 @@ SPINWATCH_CERT_NAME=mycert
 The TrueNAS web UI listens on 80 and 443 on every address by default. To give
 SpinWatch the standard port:
 
-1. **Network → Interfaces →** the LAN interface → add an alias (a free address on
-   the same subnet).
+1. **Network → Interfaces →** the LAN interface: turn **DHCP off**, keep the
+   NAS's current address as a static alias, and add a second free address on the
+   same subnet. TrueNAS ignores aliases on a DHCP interface, and the GUI setting
+   below offers only static addresses. Set the default gateway and a nameserver
+   under **Network → Global Configuration** first, and test the change when asked:
+   TrueNAS rolls it back if you cannot reach it.
 2. **System → General → GUI → Web Interface IPv4 Address:** choose only the NAS's
    main address, so the UI stops listening on the alias.
-3. Set `SPINWATCH_HOST_IP` to the alias and `SPINWATCH_PORT=443`.
+3. Set `SPINWATCH_HOST_IP` to the alias and `SPINWATCH_PORT=443`, and redeploy.
+   Do this **after** step 2: started while the UI still held 443, the container
+   fails to bind, and a plain restart afterwards brings it up with no port at
+   all. Recreate it (redeploy the app) if that happened.
 4. Point a DNS name the certificate covers at the alias.
 
 `SPINWATCH_HOST_IP` defaults to `0.0.0.0`, all IPv4 addresses.

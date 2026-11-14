@@ -126,8 +126,8 @@ services:
       # Unset follows TLS_CERT_FILE; set true when HTTPS ends at your own proxy.
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-}
       # HTTPS (#520): the identifier of a certificate in SPINWATCH_CERT_DIR.
-      TLS_CERT_FILE: ${SPINWATCH_CERT_NAME:+/certs/${SPINWATCH_CERT_NAME}.crt}
-      TLS_KEY_FILE: ${SPINWATCH_CERT_NAME:+/certs/${SPINWATCH_CERT_NAME}.key}
+      TLS_CERT_FILE: ${SPINWATCH_CERT_NAME:+/certs/${SPINWATCH_CERT_NAME:-}.crt}
+      TLS_KEY_FILE: ${SPINWATCH_CERT_NAME:+/certs/${SPINWATCH_CERT_NAME:-}.key}
     depends_on:
       - probe
     healthcheck:

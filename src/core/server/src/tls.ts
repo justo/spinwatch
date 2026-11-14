@@ -27,7 +27,7 @@ export async function readTlsPair(files: TlsFiles): Promise<TlsPair> {
 		throw new Error(`${files.keyFile} is not the private key for ${files.certFile}`);
 	}
 	const fingerprint = createHash('sha256').update(cert).update('\0').update(key).digest('hex');
-	return { cert, key, fingerprint, subject: x509.subject, validTo: x509.validTo };
+	return { cert, key, fingerprint, subject: x509.subject.replaceAll('\n', ', '), validTo: x509.validTo };
 }
 
 export type ServeOptions = {
