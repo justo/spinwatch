@@ -33,11 +33,11 @@ import { ArrowIcon } from '../../ui/ArrowIcon';
 
 export const PROCESS_LANE_H = 13;
 export const PROCESS_LANE_GAP = 2;
-// What is painted is slimmer than the lane it lives in: a solid 9px pill, or a 9px
+// What is painted is slimmer than the lane it lives in: a solid 10px pill, or a 10px
 // dot for a run too short to be one. The lane stays 13px so a hover target keeps
 // its size — the transparent `hit` child pads the painted shape back out to it.
-const PILL_H = 9;
-const DOT_D = 9;
+const PILL_H = 10;
+const DOT_D = PILL_H;
 
 // Tooltip geometry, needed up front to keep it inside the viewport on a phone.
 const TIP_W = 220;
@@ -223,10 +223,12 @@ export function ProcessActivityTrack({
 				// A run too short to be a pill is a dot: filled when it woke the disk,
 				// hollow when it ran against a disk that was already awake.
 				const dot = !cluster && bar.w <= MIN_BAR_PX + 0.5;
-				const shapeH = cluster ? PROCESS_LANE_H : dot ? DOT_D : PILL_H;
+				const shapeH = PILL_H;
 				const shapeW = dot ? DOT_D : bar.w;
-				const shapeX = dot ? bar.x + (bar.w - DOT_D) / 2 : bar.x;
-				const pad = (PROCESS_LANE_H - shapeH) / 2;
+				// Whole pixels: a fractional left snaps the dot and its hollow centre differently,
+				// which reads as an off-centre ring.
+				const shapeX = dot ? Math.round(bar.x + (bar.w - DOT_D) / 2) : bar.x;
+				const pad = Math.round((PROCESS_LANE_H - shapeH) / 2);
 				return (
 					<div
 						key={bar.key}
@@ -294,7 +296,7 @@ export function ProcessActivityTrack({
 							boxShadow: selected ? '0 0 0 1.5px var(--fg-0)' : undefined,
 							opacity: dim ? 0.2 : undefined,
 							transition: 'opacity 120ms',
-							borderRadius: cluster ? PROCESS_LANE_H / 2 : shapeH / 2,
+							borderRadius: shapeH / 2,
 							cursor: 'pointer',
 						}}
 					>
@@ -308,7 +310,7 @@ export function ProcessActivityTrack({
 								data-testid="dot-hollow"
 								style={{
 									position: 'absolute',
-									inset: 1.5,
+									inset: 2,
 									borderRadius: '50%',
 									background: 'var(--ink-1)',
 									pointerEvents: 'none',
@@ -356,7 +358,7 @@ export function ProcessActivityTrack({
 									alignItems: 'center',
 									justifyContent: 'center',
 									fontFamily: 'var(--font-mono)',
-									fontSize: 8.5,
+									fontSize: 8,
 									fontWeight: 600,
 									color: 'var(--ink-0)',
 									pointerEvents: 'none',
