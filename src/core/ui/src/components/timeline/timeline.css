@@ -283,3 +283,9 @@ body.dtp-dragging {
 	color: var(--fg-0);
 	font-weight: 700;
 }
+
+@media (hover: hover) {
+	.dtp-procbar:hover {
+		filter: brightness(1.25);
+	}
+}

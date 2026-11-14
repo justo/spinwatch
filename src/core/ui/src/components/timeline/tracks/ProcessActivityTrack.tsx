@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+	type PointerEvent as ReactPointerEvent,
+	type RefObject,
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
 	containerIdentityLabel,
@@ -89,7 +98,18 @@ export function processTrackHeight(data: TimelineBar[], now = Date.now()): numbe
 interface Tip {
 	bar: ProcessBar;
 	left: number;
+	/** The bar's viewport top and bottom: the tip sits above it, or below when there is no room. */
 	top: number;
+	bottom: number;
+}
+
+const TIP_GAP = 6;
+
+// Centred on the cursor rather than the bar, so a bar wider than the screen still
+// opens its tip where the user is looking.
+function tipLeft(clientX: number): number {
+	const maxLeft = document.documentElement.clientWidth - TIP_W - TIP_MARGIN;
+	return Math.max(TIP_MARGIN, Math.min(clientX - TIP_W / 2, maxLeft));
 }
 
 // Windowed process-activity track: IO sessions lane-packed into bars, with runs too
@@ -145,6 +165,7 @@ export function ProcessActivityTrack({
 		return out;
 	}, [bars, highlight, scale, now]);
 	const [tip, setTip] = useState<Tip | null>(null);
+	const tipRef = useRef<HTMLDivElement>(null);
 
 	const close = useCallback(() => {
 		setHovered(null);
@@ -152,7 +173,7 @@ export function ProcessActivityTrack({
 	}, [setHovered]);
 
 	const show = useCallback(
-		(bar: ProcessBar, target: Element) => {
+		(bar: ProcessBar, target: Element, clientX: number) => {
 			const r = target.getBoundingClientRect();
 			// Spotlighting the power track is a single-session affair; a cluster spans
 			// too much time for the scrim to mean anything.
@@ -161,10 +182,7 @@ export function ProcessActivityTrack({
 			// rather than something one drive did.
 			const only = bar.items.length === 1 ? bar.items[0] : null;
 			setHovered(only && isProcessBar(only) ? only : null);
-			// Keep the tooltip on screen — a bar near the right edge (or any bar on a
-			// phone) would otherwise open past the viewport.
-			const maxLeft = document.documentElement.clientWidth - TIP_W - TIP_MARGIN;
-			setTip({ bar, left: Math.max(TIP_MARGIN, Math.min(r.left, maxLeft)), top: r.bottom + 4 });
+			setTip({ bar, left: tipLeft(clientX), top: r.top, bottom: r.bottom });
 		},
 		[setHovered],
 	);
@@ -181,14 +199,19 @@ export function ProcessActivityTrack({
 	}, [tip, close]);
 
 	const onEnter = (bar: ProcessBar) => (e: ReactPointerEvent) => {
-		if (e.pointerType !== 'touch') show(bar, e.currentTarget);
+		if (e.pointerType !== 'touch') show(bar, e.currentTarget, e.clientX);
+	};
+	// Follows the cursor along the bar by writing the DOM directly: a state update
+	// here would re-render every bar in the track per mouse move.
+	const onMove = (e: ReactPointerEvent) => {
+		if (e.pointerType !== 'touch' && tipRef.current) tipRef.current.style.left = `${tipLeft(e.clientX)}px`;
 	};
 	const onLeave = (e: ReactPointerEvent) => {
 		if (e.pointerType !== 'touch') close();
 	};
 	// Touch gets its tooltip on press; mouse already has one from pointerenter.
 	const onDown = (bar: ProcessBar) => (e: ReactPointerEvent) => {
-		if (e.pointerType === 'touch') show(bar, e.currentTarget);
+		if (e.pointerType === 'touch') show(bar, e.currentTarget, e.clientX);
 	};
 
 	return (
@@ -233,6 +256,7 @@ export function ProcessActivityTrack({
 					<div
 						key={bar.key}
 						data-testid="process-bar"
+						className="dtp-procbar"
 						data-process={!cluster && isProcessBar(first) ? first.process : undefined}
 						data-maintenance={isMaintenanceBar(first) ? first.operation : undefined}
 						data-cause={cause ? cause.source : undefined}
@@ -249,6 +273,7 @@ export function ProcessActivityTrack({
 							(bar.woke ? ' · woke disk' : '')
 						}
 						onPointerEnter={onEnter(bar)}
+						onPointerMove={onMove}
 						onPointerLeave={onLeave}
 						onPointerDown={onDown(bar)}
 						onClick={() => emit({ trackId, panelId, datum, kind: 'click' })}
@@ -295,7 +320,7 @@ export function ProcessActivityTrack({
 							// that size a rim colour alone is a single pixel nobody will spot.
 							boxShadow: selected ? '0 0 0 1.5px var(--fg-0)' : undefined,
 							opacity: dim ? 0.2 : undefined,
-							transition: 'opacity 120ms',
+							transition: 'opacity 120ms, filter 120ms',
 							borderRadius: shapeH / 2,
 							cursor: 'pointer',
 						}}
@@ -371,7 +396,7 @@ export function ProcessActivityTrack({
 				);
 			})}
 
-			{tip && createPortal(<ProcessTip tip={tip} now={now} hour12={hour12} />, document.body)}
+			{tip && createPortal(<ProcessTip tip={tip} tipRef={tipRef} now={now} hour12={hour12} />, document.body)}
 		</div>
 	);
 }
@@ -398,8 +423,25 @@ function barScheduled(bar: ProcessBar) {
 // The bar-anchored readout. A single session shows what it was; a cluster shows how
 // many and which processes dominated it — the detail a merged bar gives up has to
 // come back somewhere.
-function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boolean }) {
+function ProcessTip({
+	tip,
+	tipRef,
+	now,
+	hour12,
+}: {
+	tip: Tip;
+	tipRef: RefObject<HTMLDivElement | null>;
+	now: number;
+	hour12: boolean;
+}) {
 	const { bar } = tip;
+	// Above the bar unless that would run off the top of the viewport.
+	useLayoutEffect(() => {
+		const el = tipRef.current;
+		if (!el) return;
+		const above = tip.top - TIP_GAP - el.offsetHeight;
+		el.style.top = `${above >= TIP_MARGIN ? above : tip.bottom + TIP_GAP}px`;
+	}, [tip, tipRef]);
 	const cluster = bar.items.length > 1;
 	const end = bar.endedAt ?? now;
 	const summary = useMemo(() => (cluster ? summarizeCluster(bar.items) : null), [cluster, bar.items]);
@@ -411,12 +453,13 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 
 	return (
 		<div
+			ref={tipRef}
 			data-testid="process-tooltip"
 			role="tooltip"
 			style={{
 				position: 'fixed',
 				left: tip.left,
-				top: tip.top,
+				top: tip.bottom + TIP_GAP,
 				zIndex: 50,
 				width: TIP_W,
 				pointerEvents: 'none',
