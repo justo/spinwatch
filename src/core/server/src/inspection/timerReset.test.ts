@@ -90,14 +90,16 @@ describe('timer reset row (#409)', () => {
 		platter(db, id, day(`i${'q'.repeat(45)}i${'q'.repeat(9)}`));
 		const c = check(db);
 		expect(c).toMatchObject({ id: 'timer_reset', status: 'shipped', verdict: 'flag', issues: [409] });
-		expect(c.summary).toStartWith('Spinning with no platter I/O for 45 min, past its 30 min standby timer.');
-		expect(c.summary).toContain('reset its idle timer without moving data');
+		expect(c.summary).toStartWith(
+			'Spinning with no platter I/O for 45 min, beyond the expected standby window for its 30 min timer.',
+		);
+		expect(c.summary).toContain('Commands may be resetting its idle timer without moving data');
 		expect(c.summary).toContain('temperature or SMART polling');
 		expect(c.summary).toContain('a daily identity read and a 6-hourly EPC read');
 		expect(c.summary).toContain('#416');
 		expect(c.summary).toEndWith('SpinWatch’s per-tick poll is a single CHECK POWER MODE (#414).');
 		expect(fact(c, 'HDD Standby')).toBe('30 min');
-		expect(fact(c, 'Flags past')).toBe('31 min 30 s (the timer, one 30 s poll and one minute)');
+		expect(fact(c, 'Flags past')).toBe('41 min 30 s (the timer, 10 min grace, one 30 s poll and one minute)');
 		expect(fact(c, 'Longest quiet, spinning')).toBe('45 min, from 55 min ago to 10 min ago');
 		expect(fact(c, 'Ended by')).toBe('platter I/O');
 		expect(fact(c, 'Platter measured')).toBe('100% of the window');
@@ -106,10 +108,10 @@ describe('timer reset row (#409)', () => {
 	test('a stretch still running at the last measured minute reaches now', () => {
 		const db = setup();
 		const id = drive(db, '/dev/sda');
-		platter(db, id, day(`i${'q'.repeat(40)}`));
+		platter(db, id, day(`i${'q'.repeat(42)}`));
 		const c = check(db);
 		expect(c.verdict).toBe('flag');
-		expect(fact(c, 'Longest quiet, spinning')).toBe('40 min, from 40 min ago to now');
+		expect(fact(c, 'Longest quiet, spinning')).toBe('42 min, from 42 min ago to now');
 		expect(fact(c, 'Ended by')).toContain('still quiet');
 	});
 
@@ -125,23 +127,23 @@ describe('timer reset row (#409)', () => {
 	test('counts every stretch past the bar and reports the longest', () => {
 		const db = setup();
 		const id = drive(db, '/dev/sda');
-		platter(db, id, day(`i${'q'.repeat(35)}i${'q'.repeat(60)}i${'q'.repeat(40)}i`));
+		platter(db, id, day(`i${'q'.repeat(45)}i${'q'.repeat(60)}i${'q'.repeat(42)}i`));
 		const c = check(db);
 		expect(fact(c, 'Stretches past the bar')).toBe('3');
 		expect(fact(c, 'Longest quiet, spinning')).toStartWith('1h, ');
 	});
 
-	test('a quiet stretch under the bar is not a finding: the I/O explains the wakefulness', () => {
+	test('a quiet stretch under the buffered threshold is not a finding', () => {
 		const db = setup();
 		const id = drive(db, '/dev/sda');
 		platter(db, id, day(`i${'q'.repeat(31)}i`));
 		const c = check(db);
 		expect(c.verdict).toBe('none');
 		expect(c.summary).toBe(
-			'Did not sleep in the last 24h, but platter I/O broke every quiet stretch before 31 min 30 s (longest 31 min), so the I/O explains it.',
+			'Did not sleep in the last 24h, but no measured quiet, spinning stretch exceeded 41 min 30 s (longest 31 min).',
 		);
 		expect(fact(c, 'Longest quiet, spinning (under the bar)')).toBe('31 min, from 32 min ago to 1 min ago');
-		platter(db, drive(db, '/dev/sdb'), day(`i${'q'.repeat(32)}i`));
+		platter(db, drive(db, '/dev/sdb'), day(`i${'q'.repeat(42)}i`));
 		expect(check(db, {}, 2).verdict).toBe('flag');
 	});
 
@@ -156,8 +158,39 @@ describe('timer reset row (#409)', () => {
 		insertState(db, '/dev/sda', 'STANDBY', 'sleep', lastIo + 30 * M + 30 + 25);
 		const c = check(db);
 		expect(c.verdict).toBe('none');
-		expect(c.summary).toBe('Slept in the last 24h, and no quiet, spinning stretch outlasted 31 min 30 s.');
+		expect(c.summary).toBe('Slept in the last 24h, and no quiet, spinning stretch outlasted 41 min 30 s.');
 		expect(fact(c, 'Ended by')).toBe('the drive going to sleep');
+	});
+
+	for (const minutes of [35, 40]) {
+		test(`a 30-minute drive sleeping after ${minutes} minutes is within the grace period`, () => {
+			const db = setup();
+			const id = drive(db, '/dev/sda');
+			platter(db, id, day(`i${'q'.repeat(60)}`));
+			insertState(db, '/dev/sda', 'STANDBY', 'sleep', NOW - (60 - minutes) * M);
+			const c = check(db);
+			expect(c.verdict).toBe('none');
+			expect(fact(c, 'Ended by')).toBe('the drive going to sleep');
+		});
+	}
+
+	test('a 30-minute drive sleeping after 43 minutes is just past the bar and flags', () => {
+		const db = setup();
+		const id = drive(db, '/dev/sda');
+		platter(db, id, day(`i${'q'.repeat(60)}`));
+		insertState(db, '/dev/sda', 'STANDBY', 'sleep', NOW - 17 * M);
+		expect(check(db).verdict).toBe('flag');
+	});
+
+	test('the grace scales with the timer, clamped to 5–20 min', () => {
+		const db = setup();
+		platter(db, drive(db, '/dev/sda', '5'), day(`i${'q'.repeat(13)}i`));
+		const short = check(db);
+		expect(fact(short, 'Flags past')).toBe('11 min 30 s (the timer, 5 min grace, one 30 s poll and one minute)');
+		expect(short.verdict).toBe('flag');
+		const long = setup();
+		platter(long, drive(long, '/dev/sda', '120'), day(`i${'q'.repeat(60)}i`));
+		expect(fact(check(long), 'Flags past')).toBe('2h 21m (the timer, 20 min grace, one 30 s poll and one minute)');
 	});
 
 	test('a drive that slept late still flags, and says sleep ended the stretch', () => {
@@ -182,14 +215,14 @@ describe('timer reset row (#409)', () => {
 		expect(fact(c, 'Power state')).toBe('spinning and reduced-RPM idle, awake throughout');
 	});
 
-	test('the margin is the poll interval it is given, plus a minute', () => {
+	test('the margin includes ten minutes of grace, the effective poll interval and a minute', () => {
 		const db = setup();
 		const id = drive(db, '/dev/sda');
-		platter(db, id, day(`i${'q'.repeat(33)}i`));
+		platter(db, id, day(`i${'q'.repeat(42)}i`));
 		expect(check(db).verdict).toBe('flag');
 		const slow = check(db, { pollIntervalSeconds: 120 });
 		expect(slow.verdict).toBe('none');
-		expect(fact(slow, 'Flags past')).toBe('33 min (the timer, one 2 min poll and one minute)');
+		expect(fact(slow, 'Flags past')).toBe('43 min (the timer, 10 min grace, one 2 min poll and one minute)');
 	});
 
 	test('busy device time counts as I/O even with no completed request', () => {
@@ -207,18 +240,22 @@ describe('timer reset row (#409)', () => {
 			return check(db);
 		};
 
-		test('disabled: says so instead of blaming commands', () => {
+		test('disabled: preserves candidates without inferring that HDD Standby is disabled', () => {
 			const c = quiet({ supported: true, standby_z: { enabled: false, ms: 0 } });
 			expect(c.verdict).toBe('flag');
-			expect(c.summary).toContain('The drive reports its standby timer as disabled');
-			expect(c.summary).not.toContain('Candidates');
+			expect(c.summary).toContain('The drive reports EPC Standby Z disabled; it may still honour HDD Standby.');
+			expect(c.summary).toContain('Candidates');
+			expect(c.summary).not.toContain('may never have taken');
 			expect(fact(c, 'Drive reports (EPC Standby Z)')).toBe('disabled');
 		});
 
 		test('a different value: names it', () => {
 			const c = quiet({ supported: true, standby_z: { enabled: true, ms: 3_600_000 } });
-			expect(c.summary).toContain('The drive reports its standby timer as 1h, not the 30 min TrueNAS set.');
-			expect(c.summary).not.toContain('Candidates');
+			expect(c.summary).toContain(
+				'The drive reports EPC Standby Z as 1h; this does not verify the 30 min HDD Standby timer.',
+			);
+			expect(c.summary).toContain('Candidates');
+			expect(c.summary).not.toContain('may never have taken');
 		});
 
 		test('the same value: the candidates stand', () => {
@@ -273,7 +310,7 @@ describe('timer reset row (#409)', () => {
 			const c = check(db);
 			expect(c.verdict).toBe('unknown');
 			expect(c.summary).toBe(
-				'HDD Standby changed to 30 min 10 min ago. Nothing is judged until one 31 min 30 s has passed under the new value.',
+				'HDD Standby changed to 30 min 10 min ago. Nothing is judged until one 41 min 30 s has passed under the new value.',
 			);
 			expect(fact(c, 'HDD Standby changed')).toBe('10 min ago');
 		});
@@ -294,30 +331,30 @@ describe('timer reset row (#409)', () => {
 		test('an unsampled minute inside a long quiet run is unknown, never a finding', () => {
 			const db = setup();
 			const id = drive(db, '/dev/sda');
-			platter(db, id, day(`i${'q'.repeat(20)}.${'q'.repeat(20)}i`));
+			platter(db, id, day(`i${'q'.repeat(25)}.${'q'.repeat(25)}i`));
 			const c = check(db);
 			expect(c.verdict).toBe('unknown');
 			expect(c.summary).toBe(
-				'Cannot rule it out: 41 min with no measured I/O and no sleep also had minutes with no platter sample, long enough to hide a stretch past 31 min 30 s.',
+				'Cannot rule it out: 51 min with no measured I/O and no sleep also had minutes with no platter sample, long enough to hide a stretch past 41 min 30 s.',
 			);
-			expect(fact(c, 'Could not be measured')).toBe('41 min from 42 min ago: minutes with no platter sample');
+			expect(fact(c, 'Could not be measured')).toBe('51 min from 52 min ago: minutes with no platter sample');
 		});
 
 		test('a sampler stall that the next row bridges is still measured', () => {
 			const db = setup();
 			const id = drive(db, '/dev/sda');
-			const bridged = NOW - 22 * M;
-			platter(db, id, day(`i${'q'.repeat(20)}.${'q'.repeat(20)}i`), NOW, r =>
+			const bridged = NOW - 27 * M;
+			platter(db, id, day(`i${'q'.repeat(25)}.${'q'.repeat(25)}i`), NOW, r =>
 				r.bucket_start === bridged + M ? { ...r, sampled_from: bridged } : r,
 			);
 			const c = check(db);
 			expect(c.verdict).toBe('flag');
-			expect(fact(c, 'Longest quiet, spinning')).toStartWith('41 min,');
+			expect(fact(c, 'Longest quiet, spinning')).toStartWith('51 min,');
 		});
 
 		test('a reset bucket inside a long quiet run is unknown', () => {
 			const db = setup();
-			platter(db, drive(db, '/dev/sda'), day(`i${'q'.repeat(20)}r${'q'.repeat(20)}i`));
+			platter(db, drive(db, '/dev/sda'), day(`i${'q'.repeat(25)}r${'q'.repeat(25)}i`));
 			expect(check(db).summary).toContain('platter counters that reset');
 		});
 
@@ -347,7 +384,7 @@ describe('timer reset row (#409)', () => {
 		test('an unreadable power state is a gap, not awake', () => {
 			const db = setup();
 			const id = drive(db, '/dev/sda');
-			platter(db, id, day(`i${'q'.repeat(40)}i`));
+			platter(db, id, day(`i${'q'.repeat(50)}i`));
 			insertState(db, '/dev/sda', 'UNREADABLE', 'unreadable', NOW - 20 * M);
 			insertState(db, '/dev/sda', 'ACTIVE', 'spinning', NOW - 18 * M);
 			const c = check(db);
