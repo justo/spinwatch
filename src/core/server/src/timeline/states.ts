@@ -74,11 +74,17 @@ export function queryStateTiles(db: Database, q: StateTilesQuery, live?: Livenes
 		}
 	}
 
+	// A tile that has not begun holds no history: a carried state there is a forecast (#524).
+	const begun = live === undefined ? tiles : tiles.filter(tile => tile.from <= live.now);
+	for (const tile of tiles.slice(begun.length)) {
+		for (const diskId of q.diskIds) tile.disks[diskId] = { start: null, t: [], s: [], truncated: false };
+	}
+
 	for (const session of getSessions(db, q.from, q.to)) {
 		const watching =
 			live !== undefined && session.ended_at === null && live.now - session.last_seen_at <= live.graceSeconds;
 		const end = watching ? Infinity : session.effective_end;
-		for (const tile of tiles) {
+		for (const tile of begun) {
 			const a = Math.max(session.started_at, tile.from);
 			const b = Math.min(end, tile.from + q.tile);
 			if (b > a) tile.coverage.push([a - tile.from, b - tile.from]);
