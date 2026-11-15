@@ -96,7 +96,7 @@ export function CauseActivity({
 	hour12: boolean;
 	heading?: string | null;
 }) {
-	const { activity, kind } = detail;
+	const { activity } = detail;
 	return (
 		<Section title={heading}>
 			<div className="sw-detail-stats" data-testid="cause-stats">

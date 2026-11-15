@@ -296,7 +296,7 @@ describe('ProcessDetail', () => {
 		await waitFor(() => expect(screen.getByTestId('cause-stats')).toBeInTheDocument());
 		expect(spy).toHaveBeenCalledWith('zfs', 'ZFS scrub');
 		expect(screen.getByText(/runs inside the kernel/)).toBeInTheDocument();
-		expect(screen.getByText('runs recorded')).toBeInTheDocument();
+		expect(screen.getByText('events recorded')).toBeInTheDocument();
 		expect(screen.getByText('WOKE')).toBeInTheDocument();
 		expect(screen.queryByText('COMMAND LINE')).not.toBeInTheDocument();
 		expect(screen.queryByText(/same verdict since it was first seen/)).not.toBeInTheDocument();
