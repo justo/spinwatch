@@ -120,11 +120,14 @@ export class TileCache {
 	// A drive's history over `range` from whatever is held. A tile not held is
 	// unknown: never a neighbour's state carried across.
 	series(disk: number, range: TimeWindow, absentSince?: number | null): StateSeries {
-		const first = this.tileFrom(range.start);
-		const last = Math.max(first + this.tile, this.tileFrom(range.end - 1) + this.tile);
+		const used = this.opts.now();
+		// Nothing past the live tile is history: the server answers a future tile with
+		// the carried state, and drawn, that paints bars ahead of the now-marker.
+		const liveFrom = this.tileFrom(used);
+		const first = Math.min(this.tileFrom(range.start), liveFrom);
+		const last = Math.min(Math.max(first, this.tileFrom(range.end - 1)), liveFrom) + this.tile;
 		const tiles: (DiskTile | null)[] = [];
 		const coverage: [number, number][] = [];
-		const used = this.opts.now();
 		for (let from = first; from < last; from += this.tile) {
 			const tile = this.tiles.get(from);
 			const held = tile?.disks.get(disk) ?? null;
@@ -202,7 +205,7 @@ export class TileCache {
 		const now = this.opts.now();
 		const byTile = new Map<number, { disks: Set<number>; visible: boolean }>();
 		for (const need of this.needs.values()) {
-			const last = this.tileFrom(need.range.end - 1);
+			const last = Math.min(this.tileFrom(need.range.end - 1), this.tileFrom(now));
 			for (let from = this.tileFrom(need.range.start); from <= last; from += this.tile) {
 				const visible = from * 1000 < need.visible.end && (from + this.tile) * 1000 > need.visible.start;
 				for (const disk of need.disks) {
