@@ -49,7 +49,7 @@ function fakeServer() {
 
 function setup(over: Partial<ConstructorParameters<typeof TileCache>[0]> = {}) {
 	const server = fakeServer();
-	let clock = 1_000_000;
+	let clock = 1000 * H + 1_000_000;
 	const changes: { live: boolean }[] = [];
 	const warn = vi.fn();
 	const cache = new TileCache({
