@@ -83,10 +83,17 @@ services:
   core:
     image: ghcr.io/justo/spinwatch/core${SPINWATCH_PACKAGE_SUFFIX:-}:${SPINWATCH_TAG:-latest}
     pull_policy: always
+    # SPINWATCH_HOST_IP binds the port to one NAS address, e.g. an alias that
+    # leaves 443 free of the TrueNAS UI. See docs/HTTPS.md.
     ports:
-      - "${SPINWATCH_PORT:-7070}:3000"
+      - target: 3000
+        published: "${SPINWATCH_PORT:-7070}"
+        host_ip: ${SPINWATCH_HOST_IP:-0.0.0.0}
     volumes:
       - spinwatch-db:/data
+      # A directory, not the two files: a file bind pins the inode, so a
+      # renewal written by rename would never reach the container.
+      - ${SPINWATCH_CERT_DIR:-spinwatch-certs}:/certs:ro
       - spinwatch-sockets:/run/spinwatch
       - spinwatch-logs:/var/log/spinwatch
       # TEMPORARY (replacement capture) — written by probe, read-only here.
@@ -116,11 +123,15 @@ services:
       AUTH_SESSION_TTL_DAYS: ${AUTH_SESSION_TTL_DAYS:-}
       API_TOKEN: ${API_TOKEN:-}
       API_TOKEN_ACCESS: ${API_TOKEN_ACCESS:-}
-      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+      # Unset follows TLS_CERT_FILE; set true when HTTPS ends at your own proxy.
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-}
+      # HTTPS (#520): the identifier of a certificate in SPINWATCH_CERT_DIR.
+      TLS_CERT_FILE: ${SPINWATCH_CERT_NAME:+/certs/${SPINWATCH_CERT_NAME:-}.crt}
+      TLS_KEY_FILE: ${SPINWATCH_CERT_NAME:+/certs/${SPINWATCH_CERT_NAME:-}.key}
     depends_on:
       - probe
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      test: ["CMD", "bun", "server/src/healthcheck.ts"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -128,6 +139,8 @@ services:
 
 volumes:
   spinwatch-db:
+  # Empty stand-in for SPINWATCH_CERT_DIR, so the mount needs no host path.
+  spinwatch-certs:
   # TEMPORARY (replacement capture). A named volume rather than a bind: nothing
   # outside the two containers needs it, and it survives a redeploy.
   spinwatch-capture:

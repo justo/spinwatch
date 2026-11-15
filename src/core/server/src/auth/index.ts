@@ -87,11 +87,21 @@ export type InitAuthOptions = {
 	// the pre-setup state.
 	loadAccount?: () => AdminAccount | null;
 	sessions?: SessionStore;
+	// Core is serving HTTPS itself, which makes Secure the default cookie.
+	tls?: boolean;
 };
+
+// Explicit true/false wins; unset follows whether core terminates TLS.
+export function resolveCookieSecure(raw: string | undefined, tls: boolean): boolean {
+	const v = (raw ?? '').trim().toLowerCase();
+	if (v === 'true') return true;
+	if (v === 'false') return false;
+	return tls;
+}
 
 export async function initAuth(
 	env: NodeJS.ProcessEnv = process.env,
-	{ loadPersistedSecret, loadAccount, sessions }: InitAuthOptions = {},
+	{ loadPersistedSecret, loadAccount, sessions, tls = false }: InitAuthOptions = {},
 ): Promise<AuthConfig> {
 	const apiToken = (env.API_TOKEN ?? '').trim() || null;
 	const apiTokenAccess: TokenAccess = (env.API_TOKEN_ACCESS ?? '').trim().toLowerCase() === 'write' ? 'write' : 'read';
@@ -119,7 +129,7 @@ export async function initAuth(
 	const secret = await importHmacKey(secretRaw);
 
 	const sessionTtlSeconds = resolveSessionTtlSeconds(env.AUTH_SESSION_TTL_DAYS);
-	const cookieSecure = (env.AUTH_COOKIE_SECURE ?? '').toLowerCase() === 'true';
+	const cookieSecure = resolveCookieSecure(env.AUTH_COOKIE_SECURE, tls);
 
 	const existing = account();
 	if (existing) {

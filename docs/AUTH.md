@@ -330,7 +330,7 @@ TrueNAS app installs expose env config:
 | `AUTH_SESSION_TTL_DAYS` | How long a login lasts, in days (default `30`, max `365`) |
 | `API_TOKEN` | Static bearer token for scripts/automation. Read-only unless `API_TOKEN_ACCESS=write` |
 | `API_TOKEN_ACCESS` | `write` lets `API_TOKEN` send writes. It never reaches the session-only routes ([What a token may do](#what-a-token-may-do-496)) |
-| `AUTH_COOKIE_SECURE` | `true` to mark the cookie `Secure` (serve over HTTPS) |
+| `AUTH_COOKIE_SECURE` | `true`/`false` to force the cookie's `Secure` flag; unset follows whether core serves HTTPS itself (`docs/HTTPS.md`) |
 
 Locally, copy `.env.example` → `.env.local` and fill these in. A good
 `AUTH_SECRET` / `API_TOKEN`:

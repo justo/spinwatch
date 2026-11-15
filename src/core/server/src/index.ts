@@ -18,9 +18,12 @@ import { startPoller, type PollerHandle } from './poller/loop';
 import { readConfig } from './poller/loop/config';
 import { runKbBackfillOnBoot } from './poller/attribution/knowledge/backfill';
 import { configureLogging, log } from './log';
+import { serveCore, tlsFilesFromEnv } from './tls';
 import { afterDatabaseReplaced, applyStoredCoreLevel } from './logLevels';
 
 configureLogging();
+// Read before anything else so a half-set pair fails the boot, not the first request.
+const tls = tlsFilesFromEnv();
 const db = openDb(process.env.DB_PATH ?? '/data/spinwatch.db');
 // A level saved in Settings outranks LOG_LEVEL (#400).
 applyStoredCoreLevel(db);
@@ -66,6 +69,7 @@ const auth = await initAuth(process.env, {
 	loadPersistedSecret: () => getOrCreateSessionSecret(db),
 	loadAccount: () => getAdminAccount(db),
 	sessions: sessionStore(db),
+	tls: tls !== null,
 });
 // Accept DB-backed API keys (minted from Settings) in addition to the static
 // API_TOKEN. Neither reaches the app before an admin exists (#243).
@@ -102,7 +106,5 @@ app.use('*', serveStatic({ root: './public' }));
 app.get('*', () => new Response(Bun.file('./public/index.html')));
 
 const port = parseInt(process.env.PORT ?? '3000');
-log.info('spinwatch-core listening', { port });
-
-// development: false keeps Bun's own error page, with source paths, off the wire.
-export default { port, fetch: app.fetch, development: false };
+const server = await serveCore({ port, fetch: (req, srv) => app.fetch(req, srv), tls });
+log.info('spinwatch-core listening', { port, scheme: server.scheme });
