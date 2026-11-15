@@ -1,14 +1,19 @@
 name: CI
 
-# Pull requests only. There is deliberately no `push` trigger:
-#
-#   • `main` is moved solely by the Release workflow's fast-forward push, which
-#     uses GITHUB_TOKEN and therefore triggers nothing — a `push: [main]` entry
-#     would read as a live gate while never once running.
-#   • every commit that reaches `develop` arrives through a PR, so it has already
-#     been checked here.
+# Manual only, to save Actions minutes: run it from the Actions tab, and
+# Release calls it as a gate before anything is built.
 on:
-  pull_request:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit to check. Blank = the branch selected above.
+        type: string
+        default: ""
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -19,6 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: actions/setup-go@v6
         with:
@@ -27,8 +34,10 @@ jobs:
 
       - name: Install Task
         run: |
-          go install github.com/go-task/task/v3/cmd/task@v3.54.0
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL https://github.com/go-task/task/releases/download/v3.54.0/task_linux_amd64.tar.gz \
+            | tar -xz -C "$HOME/.local/bin" task
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: gofmt
         working-directory: src/probe
@@ -50,20 +59,32 @@ jobs:
         run: task probe:test
 
   core:
-    name: core (server / ui / hdddb)
+    name: core (${{ matrix.component }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - component: format
+            tasks: fmt:check
+          - component: hdddb
+            tasks: hdddb:build hdddb:test
+          # server imports the generated hdddb table, which is gitignored
+          - component: server
+            tasks: hdddb:build server:build server:test
+          - component: ui
+            tasks: ui:lint ui:build ui:test
     steps:
       - uses: actions/checkout@v7
-
-      - uses: actions/setup-go@v6
         with:
-          go-version-file: src/probe/go.mod
-          cache: false
+          ref: ${{ inputs.ref }}
 
       - name: Install Task
         run: |
-          go install github.com/go-task/task/v3/cmd/task@v3.54.0
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL https://github.com/go-task/task/releases/download/v3.54.0/task_linux_amd64.tar.gz \
+            | tar -xz -C "$HOME/.local/bin" task
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -73,38 +94,21 @@ jobs:
         working-directory: src/core
         run: bun install --frozen-lockfile
 
-      - name: Format check
-        run: task fmt:check
-
-      # hdddb: generate, then build + test
-      - name: hdddb build
-        run: task hdddb:build
-
-      - name: hdddb test
-        run: task hdddb:test
-
-      # server: type-check + test
-      - name: server build
-        run: task server:build
-
-      - name: server test
-        run: task server:test
-
-      # ui: lint + build + test
-      - name: ui lint
-        run: task ui:lint
-
-      - name: ui build
-        run: task ui:build
-
-      - name: ui test
-        run: task ui:test
+      - name: ${{ matrix.tasks }}
+        run: |
+          for t in ${{ matrix.tasks }}; do
+            echo "::group::task $t"
+            task "$t"
+            echo "::endgroup::"
+          done
 
   validation:
     name: validation markers
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       # An UNVALIDATED(#N) marker naming a closed issue means somebody proved
       # the claim and left the marker — and its fallback path — behind (#272).

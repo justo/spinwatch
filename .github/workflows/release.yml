@@ -2,7 +2,7 @@ name: Release
 
 # The one path to a published image. Run it from the Actions tab.
 #
-#   resolve → build → promote → publish → tag
+#   resolve → ci + security → build → promote → publish → tag
 #
 # Leave `version` blank for an ordinary release: whatever is on develop becomes
 # `latest`. Do this as often as you like — every PR, or every third.
@@ -115,11 +115,29 @@ jobs:
             git log --oneline FETCH_HEAD..HEAD | sed 's/^/- /'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Build both images without pushing. This is the gate: if either Dockerfile
-  # fails, the run stops here and main never moves.
+  ci:
+    name: CI
+    needs: resolve
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.resolve.outputs.sha }}
+    permissions:
+      contents: read
+
+  security:
+    name: Security
+    needs: resolve
+    uses: ./.github/workflows/security.yml
+    with:
+      ref: ${{ needs.resolve.outputs.sha }}
+    permissions:
+      contents: read
+
+  # Build both images without pushing. This, with CI and Security, is the gate:
+  # if any fails, the run stops here and main never moves.
   build:
     name: Build
-    needs: resolve
+    needs: [resolve, ci, security]
     uses: ./.github/workflows/images.yml
     with:
       ref: ${{ needs.resolve.outputs.sha }}

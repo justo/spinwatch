@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import type { TimelineBar, TimelineCauseEvent, TimelineProcessEvent } from '@spinwatch/shared';
+import type {
+	TimelineBar,
+	TimelineCauseEvent,
+	TimelineMaintenanceEvent,
+	TimelineProcessEvent,
+} from '@spinwatch/shared';
 import { makeScale } from '../lib/timeWindow';
 import { ProcessActivityTrack, processTrackHeight, PROCESS_LANE_H, PROCESS_LANE_GAP } from './ProcessActivityTrack';
 import { MAX_PROCESS_LANES } from '../lib/processLayout';
@@ -95,6 +100,27 @@ describe('ProcessActivityTrack', () => {
 		const tip = screen.getByTestId('process-tooltip');
 		expect(tip).toHaveTextContent('2 sessions');
 		expect(tip).toHaveTextContent('middlewared (asyncio_loop)');
+	});
+
+	it('lists each run in a maintenance cluster', () => {
+		const run = (id: number, at: number, operation: string): TimelineMaintenanceEvent => ({
+			kind: 'maintenance',
+			id,
+			pool: 'tank',
+			operation,
+			startedAt: at,
+			endedAt: at + 4,
+			open: false,
+		});
+		const { container } = renderTrack([run(1, 0, 'scrub'), run(2, 5, 'resilver')]);
+		const bar = container.querySelector('[data-testid="process-bar"]')!;
+		fireEvent.pointerEnter(bar, { pointerType: 'mouse' });
+		const tip = screen.getByTestId('process-tooltip');
+		expect(tip).toHaveTextContent('2 runs');
+		expect(screen.getAllByTestId('maintenance-run').map(r => r.textContent)).toEqual([
+			expect.stringContaining('ZFS scrub'),
+			expect.stringContaining('ZFS resilver'),
+		]);
 	});
 
 	it('marks a live session open and a finished one closed', () => {
