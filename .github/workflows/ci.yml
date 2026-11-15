@@ -1,14 +1,19 @@
 name: CI
 
-# Pull requests only. There is deliberately no `push` trigger:
-#
-#   • `main` is moved solely by the Release workflow's fast-forward push, which
-#     uses GITHUB_TOKEN and therefore triggers nothing — a `push: [main]` entry
-#     would read as a live gate while never once running.
-#   • every commit that reaches `develop` arrives through a PR, so it has already
-#     been checked here.
+# Manual only, to save Actions minutes: run it from the Actions tab, and
+# Release calls it as a gate before anything is built.
 on:
-  pull_request:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit to check. Blank = the branch selected above.
+        type: string
+        default: ""
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -19,6 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: actions/setup-go@v6
         with:
@@ -69,6 +76,8 @@ jobs:
             tasks: ui:lint ui:build ui:test
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Install Task
         run: |
@@ -98,6 +107,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       # An UNVALIDATED(#N) marker naming a closed issue means somebody proved
       # the claim and left the marker — and its fallback path — behind (#272).
