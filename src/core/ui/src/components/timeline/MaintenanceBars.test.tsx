@@ -189,7 +189,7 @@ describe('the detail panel renders a maintenance layout', () => {
 		useStore.getState().closeIdentity();
 	});
 
-	// A run is one instance of an operation that has a history of its own (#210).
+	// A run is one event of an operation that has a history of its own (#210).
 	it('links on to everything collected about the operation', async () => {
 		useStore
 			.getState()

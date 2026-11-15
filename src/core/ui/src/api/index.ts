@@ -30,7 +30,7 @@ import type {
 	CauseDetail,
 	CauseSource,
 	IdentityDetail,
-	IdentityInstance,
+	IdentityEvent,
 	KbDigest,
 	KbGuidance,
 	KbProgram,
@@ -129,7 +129,7 @@ async function maintenanceRequest(operation: string, path: string, init: Request
 }
 
 export type AuthStatus = {
-	// True until the instance has an admin account. Auth is mandatory (#243), so
+	// True until the event has an admin account. Auth is mandatory (#243), so
 	// this is the only state in which anything is reachable without a session.
 	setup_required: boolean;
 	authenticated: boolean;
@@ -262,8 +262,8 @@ export const api = {
 		request<CauseDetail>(`/api/causes/${source}/${encodeURIComponent(name)}`),
 	getCauseGuidance: (source: CauseSource, name: string) =>
 		request<{ guidance: KbGuidance | null }>(`/api/knowledge/guidance/${source}/${encodeURIComponent(name)}`),
-	getIdentityInstances: (id: number, limit?: number) =>
-		request<IdentityInstance[]>(`/api/identities/${id}/instances${limit ? `?limit=${limit}` : ''}`),
+	getIdentityEvents: (id: number, limit?: number) =>
+		request<IdentityEvent[]>(`/api/identities/${id}/events${limit ? `?limit=${limit}` : ''}`),
 	getStats: () => request<Stats>('/api/stats'),
 	getWakeCauses: (params: { from: number; to: number }, signal?: AbortSignal) => {
 		const q = new URLSearchParams(params as unknown as Record<string, string>).toString();
