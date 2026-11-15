@@ -129,7 +129,7 @@ async function maintenanceRequest(operation: string, path: string, init: Request
 }
 
 export type AuthStatus = {
-	// True until the event has an admin account. Auth is mandatory (#243), so
+	// True until the instance has an admin account. Auth is mandatory (#243), so
 	// this is the only state in which anything is reachable without a session.
 	setup_required: boolean;
 	authenticated: boolean;
