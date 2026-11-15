@@ -355,7 +355,7 @@ describe('ProcessDetail', () => {
 		);
 		show('/processes/journal:zed');
 
-		await waitFor(() => expect(screen.getByText('appearances')).toBeInTheDocument());
+		await waitFor(() => expect(screen.getByText(/^4 events/)).toBeInTheDocument());
 		expect(screen.getByText(/window of a wake this was blamed for/)).toBeInTheDocument();
 		expect(screen.getByText('zed.service · scrub_start')).toBeInTheDocument();
 		expect(screen.getByText('medium')).toBeInTheDocument();

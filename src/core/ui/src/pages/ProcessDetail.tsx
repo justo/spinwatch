@@ -140,10 +140,7 @@ function CauseTemplate({ source, name }: { source: CauseDetail['source']; name: 
 			}
 			meta={
 				<>
-					{detail.activity.events.toLocaleString()}{' '}
-					{detail.kind === 'maintenance'
-						? `run${detail.activity.events === 1 ? '' : 's'}`
-						: `appearance${detail.activity.events === 1 ? '' : 's'}`}
+					{detail.activity.events.toLocaleString()} event{detail.activity.events === 1 ? '' : 's'}
 					{detail.activity.pools.length > 0 && ` · ${detail.activity.pools.join(', ')}`}
 				</>
 			}
