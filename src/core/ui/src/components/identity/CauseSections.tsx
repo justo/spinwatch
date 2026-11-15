@@ -102,7 +102,7 @@ export function CauseActivity({
 			<div className="sw-detail-stats" data-testid="cause-stats">
 				<div>
 					<b>{activity.events.toLocaleString()}</b>
-					<span>{kind === 'maintenance' ? 'runs recorded' : 'appearances'}</span>
+					<span>events recorded</span>
 				</div>
 				<div>
 					<b>{activity.wakes.toLocaleString()}</b>
