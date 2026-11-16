@@ -49,6 +49,9 @@ export async function serveCore(opts: ServeOptions): Promise<CoreServer> {
 			fetch: opts.fetch,
 			// Keeps Bun's error page, with source paths, off the wire.
 			development: false,
+			// Bun's defaults (10 s idle, 128 MB body) cut the 30 s-ping SSE stream and the 256 MB backup import.
+			idleTimeout: 255,
+			maxRequestBodySize: 300 * 1024 * 1024,
 			...(pair ? { tls: { cert: pair.cert, key: pair.key } } : {}),
 		});
 

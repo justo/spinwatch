@@ -18,7 +18,7 @@ export function keysRoutes(db: Database) {
 		} catch {
 			return c.json({ error: 'invalid request body' }, 400);
 		}
-		const name = (body.name ?? '').trim();
+		const name = typeof body?.name === 'string' ? body.name.trim() : '';
 		if (!name) return c.json({ error: 'name required' }, 400);
 		if (name.length > 100) return c.json({ error: 'name too long' }, 400);
 		if (body.access !== undefined && body.access !== 'read' && body.access !== 'write') {
