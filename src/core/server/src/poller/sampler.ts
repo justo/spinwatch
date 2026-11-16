@@ -136,6 +136,15 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 	};
 
 	const tick = async () => {
+		try {
+			await step();
+		} catch (e) {
+			log.error('continuous sampler tick failed', { err: errString(e) });
+			schedule(5_000);
+		}
+	};
+
+	const step = async () => {
 		if (stopped) return;
 		const cfg = readContinuousConfig(db);
 

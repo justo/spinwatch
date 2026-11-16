@@ -723,7 +723,8 @@ export class ProbeClient {
 					body.trim(),
 				);
 			}
-			return resp;
+			// Read the body under the same timer: clearing it at headers lets a stalled body hang the poll loop.
+			return new Response(await resp.arrayBuffer(), { status: resp.status, headers: resp.headers });
 		} finally {
 			clearTimeout(timer);
 		}

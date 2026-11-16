@@ -6,14 +6,16 @@ export const PROBE_OWNED_CONFIG_KEYS = new Set(['truenas_version', 'remedy_host_
 
 // What PATCH /api/config accepts: the Settings form's keys and nothing else.
 // Everything the poll loop stamps into `config` is off limits to a client (#491).
-type Rule = { kind: 'int'; min: number } | { kind: 'bool' };
+// `max` on the interval keys keeps seconds*1000 under setTimeout's 2^31-1 ms ceiling,
+// past which Bun fires the timer after 1 ms.
+type Rule = { kind: 'int'; min: number; max?: number } | { kind: 'bool' };
 const OPERATOR_CONFIG_KEYS: Record<string, Rule> = {
-	poll_interval_seconds: { kind: 'int', min: 1 },
-	ping_interval_seconds: { kind: 'int', min: 1 },
+	poll_interval_seconds: { kind: 'int', min: 1, max: 86_400 },
+	ping_interval_seconds: { kind: 'int', min: 1, max: 86_400 },
 	epc_recheck_hours: { kind: 'int', min: 1 },
 	attribution_window_seconds: { kind: 'int', min: 1 },
 	attribution_high_threshold_seconds: { kind: 'int', min: 0 },
-	continuous_sample_interval_seconds: { kind: 'int', min: 1 },
+	continuous_sample_interval_seconds: { kind: 'int', min: 1, max: 86_400 },
 	session_gap_seconds: { kind: 'int', min: 1 },
 	retention_days: { kind: 'int', min: 0 },
 	continuous_retention_days: { kind: 'int', min: 0 },
@@ -31,8 +33,11 @@ export function validateConfigPatch(body: unknown): string | null {
 		if (!rule) return `not a setting: ${key}`;
 		if (typeof value !== 'string') return `${key}: expected a string`;
 		if (rule.kind === 'bool' && value !== 'true' && value !== 'false') return `${key}: expected "true" or "false"`;
-		if (rule.kind === 'int' && (!/^\d{1,9}$/.test(value) || Number(value) < rule.min)) {
-			return `${key}: expected a whole number of at least ${rule.min}`;
+		if (
+			rule.kind === 'int' &&
+			(!/^\d{1,9}$/.test(value) || Number(value) < rule.min || Number(value) > (rule.max ?? Infinity))
+		) {
+			return `${key}: expected a whole number of at least ${rule.min}${rule.max ? ` and at most ${rule.max}` : ''}`;
 		}
 	}
 	return null;

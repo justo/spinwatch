@@ -36,9 +36,9 @@ export function platformRoutes(db: Database, probe?: ProbeClient | null) {
 		}
 
 		const candidate: ProbePlatformCredential = {
-			host: (body.host ?? '').trim(),
-			username: (body.username ?? '').trim(),
-			api_key: body.api_key ?? '',
+			host: typeof body?.host === 'string' ? body.host.trim() : '',
+			username: typeof body?.username === 'string' ? body.username.trim() : '',
+			api_key: typeof body?.api_key === 'string' ? body.api_key : '',
 			tls_skip_verify: body.tls_skip_verify ?? true,
 			auth_mechanism: body.auth_mechanism ?? 'auto',
 		};
