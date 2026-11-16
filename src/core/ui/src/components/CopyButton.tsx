@@ -4,7 +4,7 @@ type State = 'idle' | 'copied' | 'failed';
 
 // The clipboard API needs a secure context, which a NAS served over plain HTTP is not;
 // it can also reject in one, so either way the textarea fallback is tried.
-async function copy(text: string): Promise<void> {
+export async function copy(text: string): Promise<void> {
 	if (navigator.clipboard && window.isSecureContext) {
 		try {
 			await navigator.clipboard.writeText(text);
