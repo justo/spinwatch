@@ -30,7 +30,7 @@ import type {
 	CauseDetail,
 	CauseSource,
 	IdentityDetail,
-	IdentityInstance,
+	IdentityEvent,
 	KbDigest,
 	KbGuidance,
 	KbProgram,
@@ -262,8 +262,8 @@ export const api = {
 		request<CauseDetail>(`/api/causes/${source}/${encodeURIComponent(name)}`),
 	getCauseGuidance: (source: CauseSource, name: string) =>
 		request<{ guidance: KbGuidance | null }>(`/api/knowledge/guidance/${source}/${encodeURIComponent(name)}`),
-	getIdentityInstances: (id: number, limit?: number) =>
-		request<IdentityInstance[]>(`/api/identities/${id}/instances${limit ? `?limit=${limit}` : ''}`),
+	getIdentityEvents: (id: number, limit?: number) =>
+		request<IdentityEvent[]>(`/api/identities/${id}/events${limit ? `?limit=${limit}` : ''}`),
 	getStats: () => request<Stats>('/api/stats'),
 	getWakeCauses: (params: { from: number; to: number }, signal?: AbortSignal) => {
 		const q = new URLSearchParams(params as unknown as Record<string, string>).toString();

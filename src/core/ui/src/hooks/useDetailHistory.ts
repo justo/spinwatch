@@ -4,7 +4,7 @@ import { useStore } from '../store';
 import type { DetailState } from '../store/identitySlice';
 
 // Opening and closing the panel are history entries, so Back dismisses it. The
-// selection rides in `location.state`: a clicked instance's figures come off a
+// selection rides in `location.state`: a clicked event's figures come off a
 // bar a fresh page load would not have, so a URL could not carry it.
 
 // Panel steps since the page under them; closing rewinds all of them at once.

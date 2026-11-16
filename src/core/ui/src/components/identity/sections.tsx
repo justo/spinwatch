@@ -5,7 +5,7 @@ import { fmtDur } from '../timeline/lib/format';
 import { containerIdentityLabel, systemdUnitLabel } from '@spinwatch/shared';
 
 // What both identity surfaces render — the slide-in, which shows one detected
-// instance, and the process page behind it — so a field means the same thing in
+// event, and the process page behind it — so a field means the same thing in
 // both places.
 
 // Categories are a UI grouping, so they get UI words rather than the raw token.
@@ -88,10 +88,10 @@ export function CommandLine({ value }: { value: string }) {
 	);
 }
 
-// Shared by every instance table (a process's own runs, a cause's) so the same
+// Shared by every event table (a process's own runs, a cause's) so the same
 // cell reads the same way — and behaves the same on a still-running row —
 // wherever it appears.
-export function InstanceTableWrap({ children }: { children: ReactNode }) {
+export function EventTableWrap({ children }: { children: ReactNode }) {
 	return (
 		<div className="sw-table-wrap">
 			<table className="sw-table sw-table--stack">{children}</table>
@@ -330,7 +330,7 @@ export function LifetimeActivity({
 			<div className="sw-detail-stats">
 				<div>
 					<b>{activity.sessions.toLocaleString()}</b>
-					<span>instances</span>
+					<span>events</span>
 				</div>
 				<div>
 					<b>{activity.wakes.toLocaleString()}</b>
