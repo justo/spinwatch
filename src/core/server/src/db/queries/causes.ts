@@ -10,7 +10,7 @@ export type { CauseSource };
 
 // A maintenance span is an interval the probe watched; every other source is a
 // wake window, whose `endedAt` is the last event seen rather than an ending.
-export type CauseInstance = {
+export type CauseEvent = {
 	id: number;
 	pool: string | null;
 	startedAt: number;
@@ -21,7 +21,7 @@ export type CauseInstance = {
 };
 
 export type CauseActivity = {
-	instances: number;
+	events: number;
 	wakes: number;
 	pools: string[];
 	firstActivityAt: number | null;
@@ -31,12 +31,12 @@ export type CauseActivity = {
 export type CauseDetail = {
 	source: CauseSource;
 	name: string;
-	/** 'maintenance' when the instances are watched spans, 'attribution' when they are wake windows. */
+	/** 'maintenance' when the events are watched spans, 'attribution' when they are wake windows. */
 	kind: 'maintenance' | 'attribution';
 	/** The ZFS operation behind the label, for a maintenance cause; null otherwise. */
 	operation: string | null;
 	activity: CauseActivity;
-	instances: CauseInstance[];
+	events: CauseEvent[];
 };
 
 const MAINTENANCE_PREFIX = 'ZFS ';
@@ -49,7 +49,7 @@ export function maintenanceKindOf(source: string, name: string): string | null {
 
 // Wakes come from the attributions either way: a span records that something
 // ran, not that it woke a disk.
-function attributionActivity(db: Database, source: string, name: string): Omit<CauseActivity, 'instances'> {
+function attributionActivity(db: Database, source: string, name: string): Omit<CauseActivity, 'events'> {
 	const row = db
 		.prepare(
 			`SELECT COUNT(DISTINCT CASE WHEN is_primary = 1 THEN wake_event_id END) AS wakes,
@@ -78,7 +78,7 @@ function attributionActivity(db: Database, source: string, name: string): Omit<C
 	};
 }
 
-function maintenanceInstances(db: Database, kind: string, limit: number): CauseInstance[] {
+function maintenanceEvents(db: Database, kind: string, limit: number): CauseEvent[] {
 	const rows = db
 		.prepare(
 			`SELECT m.id, m.pool, m.started_at, m.ended_at,
@@ -101,7 +101,7 @@ function maintenanceInstances(db: Database, kind: string, limit: number): CauseI
 	}));
 }
 
-function attributionInstances(db: Database, source: string, name: string, limit: number): CauseInstance[] {
+function attributionEvents(db: Database, source: string, name: string, limit: number): CauseEvent[] {
 	const rows = db
 		.prepare(
 			`SELECT id, pool, first_event_at, last_event_at, is_primary, confidence, detail
@@ -152,7 +152,7 @@ export function getCauseDetail(db: Database, source: CauseSource, name: string, 
 	const kind = spanCount > 0 ? maintenanceKindOf(source, name) : null;
 
 	const activity = attributionActivity(db, source, name);
-	const instances = kind ? maintenanceInstances(db, kind, limit) : attributionInstances(db, source, name, limit);
+	const events = kind ? maintenanceEvents(db, kind, limit) : attributionEvents(db, source, name, limit);
 
 	if (spanCount === 0 && attributionCount === 0) return null;
 
@@ -183,11 +183,11 @@ export function getCauseDetail(db: Database, source: CauseSource, name: string, 
 		operation: kind,
 		activity: {
 			...activity,
-			instances: kind ? spanCount : attributionCount,
+			events: kind ? spanCount : attributionCount,
 			pools: [...new Set([...activity.pools, ...spanPools])].sort(),
 			firstActivityAt: outer(activity.firstActivityAt, spanBounds.first_at ?? null, Math.min),
 			lastActivityAt: outer(activity.lastActivityAt, spanBounds.last_at ?? null, Math.max),
 		},
-		instances,
+		events,
 	};
 }

@@ -178,7 +178,7 @@ export function getIdentityDetail(db: Database, id: number): IdentityDetail | nu
 }
 
 // One continuous run of IO. `endedAt` is null while it is still going.
-export type IdentityInstance = {
+export type IdentityEvent = {
 	id: number;
 	pool: string;
 	dataset: string | null;
@@ -191,7 +191,7 @@ export type IdentityInstance = {
 };
 
 // Newest first, bounded: a year-old daemon has tens of thousands.
-export function getIdentityInstances(db: Database, id: number, limit: number): IdentityInstance[] {
+export function getIdentityEvents(db: Database, id: number, limit: number): IdentityEvent[] {
 	const rows = db
 		.prepare(
 			`SELECT s.id, s.pool, s.dataset, s.started_at, s.ended_at, s.open,

@@ -136,14 +136,14 @@ describe('IdentityPanel', () => {
 		await waitFor(() => expect(opener).toHaveFocus());
 	});
 
-	test('leads with the instance that was clicked', async () => {
+	test('leads with the event that was clicked', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
 		openBar(span({ readCount: 18, writeCount: 2 }));
 
-		await waitFor(() => expect(screen.getByTestId('instance-stats')).toBeInTheDocument());
+		await waitFor(() => expect(screen.getByTestId('event-stats')).toBeInTheDocument());
 		expect(screen.getByText('18')).toBeInTheDocument();
-		expect(screen.getByTestId('detail-scope')).toHaveTextContent('INSTANCE');
+		expect(screen.getByTestId('detail-scope')).toHaveTextContent('EVENT');
 	});
 
 	test('labels a cluster’s activity as cumulative rather than elapsed active time', async () => {
@@ -152,7 +152,7 @@ describe('IdentityPanel', () => {
 		openBar(span({ count: 2, dataset: null, activeSeconds: 18 }));
 
 		await waitFor(() => expect(screen.getByText('cumulative active')).toBeInTheDocument());
-		expect(screen.getByTestId('instance-stats')).toHaveTextContent('18s');
+		expect(screen.getByTestId('event-stats')).toHaveTextContent('18s');
 		expect(screen.getByText(/simultaneous activity on different datasets counts once per dataset/)).toBeInTheDocument();
 	});
 
@@ -161,7 +161,7 @@ describe('IdentityPanel', () => {
 		show();
 		openBar();
 
-		await waitFor(() => expect(screen.getByTestId('instance-stats')).toBeInTheDocument());
+		await waitFor(() => expect(screen.getByTestId('event-stats')).toBeInTheDocument());
 		expect(screen.queryByText('across all retained history')).not.toBeInTheDocument();
 		expect(screen.queryByText(/same verdict since it was first seen/)).not.toBeInTheDocument();
 		expect(screen.queryByText('/mnt/tank/apps')).not.toBeInTheDocument();
@@ -194,7 +194,7 @@ describe('IdentityPanel', () => {
 
 		await waitFor(() => expect(screen.getByTestId('open-process-page')).toBeInTheDocument());
 		expect(screen.getByTestId('open-process-page')).toHaveAttribute('href', '/processes/1');
-		expect(screen.getByTestId('open-process-page')).toHaveTextContent('12 instances');
+		expect(screen.getByTestId('open-process-page')).toHaveTextContent('12 events');
 	});
 
 	test('renders the recognition verdict and the command line', async () => {
@@ -225,25 +225,25 @@ describe('IdentityPanel', () => {
 		await waitFor(() => expect(screen.queryByTestId('identity-comm')).not.toBeInTheDocument());
 	});
 
-	test('a still-running instance says so instead of inventing an end', async () => {
+	test('a still-running event says so instead of inventing an end', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
 		openBar(span({ endedAt: null, wokeDisk: true }));
 
 		await waitFor(() => expect(screen.getByText('still running')).toBeInTheDocument());
-		expect(screen.getByTestId('instance-woke')).toBeInTheDocument();
+		expect(screen.getByTestId('event-woke')).toBeInTheDocument();
 	});
 
-	test('a clustered bar says how many instances it covers', async () => {
+	test('a clustered bar says how many events it covers', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
 		openBar(span({ count: 3 }));
 
-		await waitFor(() => expect(screen.getByText(/THIS BAR · 3 INSTANCES/)).toBeInTheDocument());
+		await waitFor(() => expect(screen.getByText(/THIS BAR · 3 EVENTS/)).toBeInTheDocument());
 		expect(screen.getByText(/these figures cover all 3/)).toBeInTheDocument();
 	});
 
-	test('a maintenance run is labelled an instance too — it has a page behind it', async () => {
+	test('a maintenance run is labelled an event too — it has a page behind it', async () => {
 		show();
 		useStore.getState().openMaintenance({
 			pool: 'tank',
@@ -253,7 +253,7 @@ describe('IdentityPanel', () => {
 			wokeDisk: false,
 		});
 		await waitFor(() => expect(screen.getByTestId('maintenance-note')).toBeInTheDocument());
-		expect(screen.getByTestId('detail-scope')).toHaveTextContent('INSTANCE');
+		expect(screen.getByTestId('detail-scope')).toHaveTextContent('EVENT');
 		expect(screen.getByTestId('open-cause-page')).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');
 		// The name goes to the same place, for a maintenance run as for a process.
 		expect(screen.getByTestId('detail-name-link')).toHaveAttribute('href', '/processes/zfs:ZFS%20scrub');

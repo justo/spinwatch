@@ -65,7 +65,7 @@ describe('useDetailHistory', () => {
 		await waitFor(() => expect(detail()).toBeNull());
 	});
 
-	test('Forward redoes it with the instance intact', async () => {
+	test('Forward redoes it with the event intact', async () => {
 		mount();
 		openBar(7);
 		await waitFor(() => expect(detail()).not.toBeNull());
@@ -79,7 +79,7 @@ describe('useDetailHistory', () => {
 		expect(sel?.kind === 'identity' ? sel.session?.readCount : null).toBe(18);
 	});
 
-	test('Back steps through each instance the panel showed', async () => {
+	test('Back steps through each event the panel showed', async () => {
 		mount();
 		openBar(1);
 		await waitFor(() => expect(detail()).toMatchObject({ id: 1 }));

@@ -3984,7 +3984,7 @@ a:focus-visible {
 	border: 0;
 }
 
-/* Where the instances actually fell. */
+/* Where the events actually fell. */
 .sw-strip {
 	margin-top: 12px;
 }

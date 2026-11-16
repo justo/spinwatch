@@ -1,13 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { api, type CauseDetail, type IdentityDetail, type IdentityInstance } from '../api';
+import { api, type CauseDetail, type IdentityDetail, type IdentityEvent } from '../api';
 import { Card } from '../components/ui/Card';
 import { useTimeFormat } from '../hooks/useTimeFormat';
 import {
 	Attachments,
 	DurationCell,
 	Facts,
-	InstanceTableWrap,
+	EventTableWrap,
 	LifetimeActivity,
 	PoolTag,
 	Provenance,
@@ -18,10 +18,10 @@ import {
 	CauseActivity,
 	CauseExplanation,
 	CauseGuidance,
-	CauseInstances,
+	CauseEvents,
 	CauseSourceBadge,
 } from '../components/identity/CauseSections';
-import { InstanceStrip } from '../components/identity/InstanceStrip';
+import { EventStrip } from '../components/identity/EventStrip';
 import { parseDetailId } from '../components/identity/route';
 import { fmtDur } from '../components/timeline/lib/format';
 
@@ -51,17 +51,17 @@ const Failed = ({ what }: { what: string }) => (
 	</Page>
 );
 
-function Instances({ instances, hour12 }: { instances: IdentityInstance[]; hour12: boolean }) {
-	if (instances.length === 0) {
+function Events({ events, hour12 }: { events: IdentityEvent[]; hour12: boolean }) {
+	if (events.length === 0) {
 		return (
 			<p className="sw-detail-prose sw-detail-empty">
-				No instances recorded. Wakes attributed to this process are counted above; continuous attribution has to be on
-				for individual runs to be recorded.
+				No events recorded. Wakes attributed to this process are counted above; continuous attribution has to be on for
+				individual runs to be recorded.
 			</p>
 		);
 	}
 	return (
-		<InstanceTableWrap>
+		<EventTableWrap>
 			<thead>
 				<tr>
 					<th>Started</th>
@@ -74,14 +74,14 @@ function Instances({ instances, hour12 }: { instances: IdentityInstance[]; hour1
 				</tr>
 			</thead>
 			<tbody>
-				{instances.map(i => (
+				{events.map(i => (
 					<tr key={i.id}>
 						<td className="sw-mono" data-label="Started">
 							<StartedCell
 								startedAt={i.startedAt}
 								hour12={hour12}
 								woke={i.wokeDisk}
-								wokeTitle="This instance spun the pool up"
+								wokeTitle="This event spun the pool up"
 							/>
 						</td>
 						<td className="sw-mono" data-label="Duration">
@@ -105,7 +105,7 @@ function Instances({ instances, hour12 }: { instances: IdentityInstance[]; hour1
 					</tr>
 				))}
 			</tbody>
-		</InstanceTableWrap>
+		</EventTableWrap>
 	);
 }
 
@@ -140,10 +140,7 @@ function CauseTemplate({ source, name }: { source: CauseDetail['source']; name: 
 			}
 			meta={
 				<>
-					{detail.activity.instances.toLocaleString()}{' '}
-					{detail.kind === 'maintenance'
-						? `run${detail.activity.instances === 1 ? '' : 's'}`
-						: `appearance${detail.activity.instances === 1 ? '' : 's'}`}
+					{detail.activity.events.toLocaleString()} event{detail.activity.events === 1 ? '' : 's'}
 					{detail.activity.pools.length > 0 && ` · ${detail.activity.pools.join(', ')}`}
 				</>
 			}
@@ -160,15 +157,15 @@ function CauseTemplate({ source, name }: { source: CauseDetail['source']; name: 
 
 			<Card title="ACTIVITY" meta="all retained history">
 				<CauseActivity detail={detail} hour12={hour12} />
-				<InstanceStrip instances={detail.instances} hour12={hour12} />
+				<EventStrip events={detail.events} hour12={hour12} />
 			</Card>
 
 			<Card
-				title="INSTANCES"
-				meta={detail.instances.length > 0 ? `${detail.instances.length} most recent` : undefined}
-				flush={detail.instances.length > 0}
+				title="EVENTS"
+				meta={detail.events.length > 0 ? `${detail.events.length} most recent` : undefined}
+				flush={detail.events.length > 0}
 			>
-				<CauseInstances detail={detail} hour12={hour12} />
+				<CauseEvents detail={detail} hour12={hour12} />
 			</Card>
 		</Page>
 	);
@@ -177,21 +174,21 @@ function CauseTemplate({ source, name }: { source: CauseDetail['source']; name: 
 function ProcessTemplate({ id, siblings }: { id: number; siblings: number }) {
 	const { hour12 } = useTimeFormat();
 	const [detail, setDetail] = useState<IdentityDetail | null>(null);
-	const [instances, setInstances] = useState<IdentityInstance[]>([]);
+	const [events, setEvents] = useState<IdentityEvent[]>([]);
 	const [failed, setFailed] = useState(false);
 
 	useEffect(() => {
 		let live = true;
 		setDetail(null);
-		setInstances([]);
+		setEvents([]);
 		setFailed(false);
 		api.getIdentity(id).then(
 			d => live && setDetail(d),
 			() => live && setFailed(true),
 		);
 		// Its own request: the header should not wait on the unbounded list.
-		api.getIdentityInstances(id).then(
-			rows => live && setInstances(rows),
+		api.getIdentityEvents(id).then(
+			rows => live && setEvents(rows),
 			() => {},
 		);
 		return () => {
@@ -211,7 +208,7 @@ function ProcessTemplate({ id, siblings }: { id: number; siblings: number }) {
 			meta={
 				<>
 					{comm && <span className="sw-mono">{comm} · </span>}
-					{detail.activity.sessions.toLocaleString()} instance{detail.activity.sessions === 1 ? '' : 's'}
+					{detail.activity.sessions.toLocaleString()} event{detail.activity.sessions === 1 ? '' : 's'}
 					{detail.activity.pools.length > 0 && ` · ${detail.activity.pools.join(', ')}`}
 				</>
 			}
@@ -235,15 +232,15 @@ function ProcessTemplate({ id, siblings }: { id: number; siblings: number }) {
 
 			<Card title="ACTIVITY" meta="all retained history">
 				<LifetimeActivity detail={detail} hour12={hour12} heading={null} />
-				<InstanceStrip instances={instances} hour12={hour12} />
+				<EventStrip events={events} hour12={hour12} />
 			</Card>
 
 			<Card
-				title="INSTANCES"
-				meta={instances.length > 0 ? `${instances.length} most recent` : undefined}
-				flush={instances.length > 0}
+				title="EVENTS"
+				meta={events.length > 0 ? `${events.length} most recent` : undefined}
+				flush={events.length > 0}
 			>
-				<Instances instances={instances} hour12={hour12} />
+				<Events events={events} hour12={hour12} />
 			</Card>
 
 			<Card title="FACTS">
