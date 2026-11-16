@@ -918,7 +918,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 			// First tick runs immediately so initial state is recorded without
 			// waiting a full interval.
-			await tick();
+			try {
+				await tick();
+			} catch (e) {
+				log.error('first poll tick failed; the loop will retry', { err: errString(e) });
+			}
 
 			// Open the coverage session now that we are observing; the first-tick
 			// state rows above sit inside its window.

@@ -1043,6 +1043,7 @@ describe('poller wake attribution robustness', () => {
 			describe: () => 'fake',
 			drives: async () => {
 				driveCalls++;
+				if (state.current === 'BROKEN') return [null] as never;
 				return [{ device: '/dev/sda', pool: 'tank', model: 'WD', state: state.current, serial: 'S1' }];
 			},
 			// /health is a bare 200 with no body (#88).
@@ -1055,8 +1056,7 @@ describe('poller wake attribution robustness', () => {
 			pools: async () => [],
 			eventsQuery: async () => [],
 			zfsActivity: async () => [],
-			// Malformed payload: a member is null, so the txg classifier throws while
-			// attributing the wake — a throw the per-source try/catch does not cover.
+			// A malformed payload only costs that source, not the wake or the tick.
 			zfsTxgs: async () => [null],
 			journalEntries: async () => [],
 			sleep: async () => {},
@@ -1071,11 +1071,13 @@ describe('poller wake attribution robustness', () => {
 		});
 		await handle.started;
 
-		// Park the drive, then spin it up so the next tick attributes a wake and throws.
 		state.current = 'STANDBY';
 		await Bun.sleep(60);
 		state.current = 'ACTIVE';
 		await Bun.sleep(60);
+		state.current = 'BROKEN';
+		await Bun.sleep(60);
+		state.current = 'ACTIVE';
 
 		const afterThrow = driveCalls;
 		await Bun.sleep(120);

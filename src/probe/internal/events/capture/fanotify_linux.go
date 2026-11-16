@@ -197,6 +197,9 @@ func (r *Runner) processEvents(data []byte) {
 
 		eventFD := int(meta.Fd)
 		if eventFD < 0 {
+			if meta.Mask&unix.FAN_Q_OVERFLOW != 0 {
+				r.log.Warn("fanotify queue overflowed; events were lost")
+			}
 			continue
 		}
 

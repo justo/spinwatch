@@ -46,7 +46,7 @@ export function readContinuousConfig(db: Database): ContinuousConfig {
 		enabled: raw.continuous_attribution_enabled === 'true',
 		sampleIntervalSeconds: parseIntOr(raw.continuous_sample_interval_seconds, DEFAULTS.sampleIntervalSeconds),
 		sessionGapSeconds: parseIntOr(raw.session_gap_seconds, DEFAULTS.sessionGapSeconds),
-		retentionDays: parseIntOr(raw.continuous_retention_days, DEFAULTS.retentionDays),
+		retentionDays: parseNonNegIntOr(raw.continuous_retention_days, DEFAULTS.retentionDays),
 	};
 }
 
@@ -228,6 +228,13 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 			finalizeLive();
 		},
 	};
+}
+
+// 0 is a real setting here ("keep forever"), unlike the interval keys.
+function parseNonNegIntOr(v: string | undefined, fallback: number): number {
+	if (!v) return fallback;
+	const n = parseInt(v, 10);
+	return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
 
 function parseIntOr(v: string | undefined, fallback: number): number {
