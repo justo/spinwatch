@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, registerDisk } from '.';
 import {
+	InvalidBackupError,
 	backupDatabase,
 	exportTo,
 	importDatabase,
@@ -18,6 +19,7 @@ import { getPlatformCredential, savePlatformCredential } from './queries/platfor
 import { insertAdminAccount, getAdminAccount } from './queries/adminAccount';
 import { getRemedyManaged, recordRemedyManaged } from './queries/remedyManaged';
 import { getRemedyWriteKey, saveRemedyWriteKey } from './queries/remedyWriteKey';
+import { createApiKey, deleteApiKey, verifyApiKey } from './queries/apiKeys';
 import { sessionStore } from './queries/sessions';
 
 let dir: string;
@@ -435,6 +437,85 @@ describe('the admin account (#243)', () => {
 		importDatabase(db, payload);
 
 		expect(getAdminAccount(db)?.username).toBe('admin');
+	});
+});
+
+describe('an import keeps the live API keys (#490)', () => {
+	test.each(['read', 'write'] as const)(
+		'an import rejects planted %s tokens and keeps the live access level',
+		access => {
+			const db = openAt();
+			const payload = join(dir, 'planted.db');
+			snapshotTo(db, payload);
+			const hostile = new Database(payload);
+			const planted = createApiKey(hostile, 'planted', access).token;
+			hostile.close();
+
+			const live = createApiKey(db, 'mine', access).token;
+			importDatabase(db, payload);
+
+			expect(verifyApiKey(db, planted)).toBeNull();
+			expect(verifyApiKey(db, live)).toEqual({ principal: 'key:mine', access });
+		},
+	);
+
+	test('a key revoked after a backup was taken stays revoked when it is restored', () => {
+		const db = openAt();
+		const { key, token } = createApiKey(db, 'leaked');
+		const payload = join(dir, 'older.db');
+		snapshotTo(db, payload);
+		deleteApiKey(db, key.id);
+
+		importDatabase(db, payload);
+
+		expect(verifyApiKey(db, token)).toBeNull();
+	});
+
+	test('an export carries no key hashes', () => {
+		const db = openAt();
+		createApiKey(db, 'mine');
+		const path = join(dir, 'export.db');
+		exportTo(db, path);
+		const copy = new Database(path, { readonly: true });
+		expect((copy.query('SELECT COUNT(*) AS n FROM api_keys').get() as { n: number }).n).toBe(0);
+		copy.close();
+	});
+});
+
+describe('a payload may hold only plain tables (#490)', () => {
+	function payloadWith(sql: string[]): string {
+		const db = openAt();
+		const payload = join(dir, 'shaped.db');
+		snapshotTo(db, payload);
+		db.close();
+		const p = new Database(payload);
+		for (const s of sql) p.exec(s);
+		p.close();
+		return payload;
+	}
+
+	test('a view standing in for a table is refused before anything is touched', () => {
+		const payload = payloadWith([
+			'DROP TABLE change_markers',
+			'CREATE VIEW change_markers AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT x AS id FROM c',
+		]);
+		const inspected = inspectBackupFile(payload);
+		expect(inspected.ok).toBe(false);
+
+		const db = openAt('live.db');
+		registerDisk(db, { serial: 'SERIAL123', model: 'Demo Drive', device: '/dev/sdb', pool: 'mypool' });
+		expect(() => importDatabase(db, payload)).toThrow(InvalidBackupError);
+		expect((db.query('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
+	});
+
+	test('a trigger is refused, so none of the payload runs during its migration', () => {
+		const payload = payloadWith(['CREATE TRIGGER t AFTER INSERT ON change_markers BEGIN SELECT 1; END']);
+		expect(inspectBackupFile(payload).ok).toBe(false);
+	});
+
+	test('a virtual table is refused', () => {
+		const payload = payloadWith(['CREATE VIRTUAL TABLE v USING fts5(x)']);
+		expect(inspectBackupFile(payload).ok).toBe(false);
 	});
 });
 
