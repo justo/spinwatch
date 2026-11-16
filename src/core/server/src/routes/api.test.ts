@@ -385,6 +385,18 @@ describe('PATCH /api/config', () => {
 		const config = (await (await get(app, '/api/config')).json()) as Record<string, string>;
 		expect(config.poll_interval_seconds).toBe('60');
 	});
+
+	// #489: whoever can read the bound NAS identity can run a host that claims it.
+	test('never serves the NAS identity the write key is bound to', async () => {
+		const { app, db } = makeApp();
+		db.query(
+			"INSERT INTO config (key, value) VALUES ('remedy_host_id', 'aaa111'), ('remedy_host_revision', '1')",
+		).run();
+		const config = (await (await get(app, '/api/config')).json()) as Record<string, string>;
+		expect(config.remedy_host_id).toBeUndefined();
+		expect(config.remedy_host_revision).toBeUndefined();
+		expect(config.poll_interval_seconds).toBeDefined();
+	});
 });
 
 describe('PATCH /api/config validation (#491)', () => {

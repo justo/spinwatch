@@ -9,9 +9,26 @@ import { getRemedyManaged } from './remedyManaged';
 import { getRemedyWriteKey } from './remedyWriteKey';
 
 describe('NAS identity persistence', () => {
+	test.each(['mynas', null])('address migration leaves a legacy key paused with connection %s', host => {
+		const db = new Database(':memory:');
+		try {
+			runMigrations(
+				db,
+				migrations.filter(m => m.id <= 21),
+			);
+			if (host) savePlatformCredential(db, { host, username: 'reader', apiKey: 'demo-read-key' });
+			db.query("INSERT INTO remedy_write_credential VALUES (1, 'writer', 'demo-key', 1, 'aaa')").run();
+			runMigrations(db);
+			expect(getRemedyWriteKey(db)).toMatchObject({ apiKey: 'demo-key', hostId: 'aaa', address: null });
+		} finally {
+			db.close();
+		}
+	});
 	test('replaying migration history preserves existing identity bindings', () => {
 		const db = openMemoryDb();
-		db.query("INSERT INTO remedy_write_credential VALUES (1, 'writer', 'demo-key', 1, 'aaa')").run();
+		db.query(
+			"INSERT INTO remedy_write_credential (id, username, api_key, updated_at, host_id) VALUES (1, 'writer', 'demo-key', 1, 'aaa')",
+		).run();
 		db.query("INSERT INTO remedy_managed VALUES ('truenas-spindown', 'aaa', '[1]', '[3]', '{}', 'fp', 1)").run();
 		db.query('DELETE FROM schema_migrations WHERE id > 1').run();
 		runMigrations(db);

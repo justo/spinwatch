@@ -409,6 +409,20 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		// The current address may have changed since entry; legacy keys stay paused (#489).
+		id: 22,
+		name: 'bind the write key to its address',
+		up(db) {
+			const columns = (db.query('PRAGMA table_info(remedy_write_credential)').all() as { name: string }[]).map(
+				c => c.name,
+			);
+			if (columns.includes('address')) return;
+			db.exec(`
+        ALTER TABLE remedy_write_credential ADD COLUMN address TEXT;
+      `);
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

@@ -5,6 +5,7 @@ import { listDevices } from '../../db/queries/disks';
 import {
 	MAX_DEVICE_LABEL_LENGTH,
 	PROBE_OWNED_CONFIG_KEYS,
+	servedConfig,
 	upsertConfig,
 	updateDeviceLabel,
 	validateConfigPatch,
@@ -13,7 +14,7 @@ import {
 export function configRoutes(db: Database) {
 	const app = new Hono();
 
-	app.get('/config', c => c.json(getConfig(db)));
+	app.get('/config', c => c.json(servedConfig(getConfig(db))));
 
 	app.patch('/config', async c => {
 		const body = await c.req.json().catch(() => null);

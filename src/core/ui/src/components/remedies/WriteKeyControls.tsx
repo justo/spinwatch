@@ -15,6 +15,21 @@ export function RootWarning() {
 	);
 }
 
+// Stored, but lent to nothing while the TrueNAS address differs from its own (#489).
+export function PausedNote({ address }: { address: string }) {
+	return (
+		<strong data-note="write-key-paused">
+			{address ? (
+				<>
+					Paused: it was entered for <code>{address}</code>.
+				</>
+			) : (
+				'Paused: enter it again.'
+			)}
+		</strong>
+	);
+}
+
 export function DeleteWriteKey({
 	onDeleted,
 	onError,
