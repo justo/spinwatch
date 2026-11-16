@@ -47,7 +47,7 @@ function mapEvent(r: Record<string, unknown>) {
 }
 
 // Wake events, newest-first, optionally filtered to a disk and/or time window.
-// `limit` is clamped to 500.
+// `limit` is clamped to 1–500; junk reads as the default 50.
 export function listWakeEvents(
 	db: Database,
 	opts: { disk_id?: string; from?: string; to?: string; limit?: string },
@@ -67,7 +67,10 @@ export function listWakeEvents(
 		q += ' AND we.woken_at<=?';
 		params.push(opts.to);
 	}
-	q += ` ORDER BY we.woken_at DESC LIMIT ${Math.min(parseInt(opts.limit ?? '50'), 500)}`;
+	// SQLite reads a negative LIMIT as none.
+	const asked = parseInt(opts.limit ?? '50', 10);
+	const limit = Number.isFinite(asked) ? Math.max(1, Math.min(asked, 500)) : 50;
+	q += ` ORDER BY we.woken_at DESC LIMIT ${limit}`;
 	return (db.prepare(q).all(...params) as Record<string, unknown>[]).map(mapEvent);
 }
 

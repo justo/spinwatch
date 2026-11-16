@@ -74,18 +74,20 @@ export function AlertList() {
 						<div className="sw-alert__title">{a.title}</div>
 						{a.detail != null && <div className="sw-alert__det">{a.detail}</div>}
 					</div>
-					{a.acked_at === null && (
-						<button
-							className="sw-alert__ack"
-							title="Acknowledge"
-							onClick={() => {
-								api.ackAlert(a.id).catch(() => {});
-							}}
-						>
-							ack
-						</button>
-					)}
-					<div className="sw-alert__ts">{ago(a.raised_at)}</div>
+					<div className="sw-alert__side">
+						<div className="sw-alert__ts">{ago(a.raised_at)}</div>
+						{a.acked_at === null && (
+							<button
+								className="sw-alert__ack"
+								title="Acknowledge"
+								onClick={() => {
+									api.ackAlert(a.id).catch(() => {});
+								}}
+							>
+								ack
+							</button>
+						)}
+					</div>
 				</div>
 			))}
 		</div>

@@ -83,6 +83,29 @@ Many bundle files are abandoned; the manifest self-flags them
 against a design file, run `bun run scripts/design/link.ts <card|path>` and confirm
 the exact file with whoever owns the design.
 
+## The design system artifact (claude.ai)
+
+The design system now lives as a claude.ai Artifact of type "Design System", kept
+in files under `project/`. Edit it with the Artifact tool (`read` files by path,
+`publish` with `url` + `root`), not by re-pulling a share link. How its page works:
+
+- **Overview** shows only the cover (`components/Cover/preview.html`), `README.md`
+  and every other `*.md` outside `components/` and `archived/`. Keep `README.md` to
+  a title and a link; long docs go under `archived/` (Files view only).
+- **Live designs are cards:** `components/<Comp>/preview.html`, line 1
+  `<!-- @dsCard group="…" width=… height=… -->` (`page` for a full-screen
+  showcase). No iframes; relative `../../<path>` scripts and styles load.
+- **Previews only run when `components/bundle.js` exists.** Without it every
+  card is static ("Previews can't run: components/bundle.js is missing"). The old
+  `_ds_bundle.js` at the root is not read. The index (`design-system.json`)
+  `libraries` must list `react` and `react-dom` 18, so React is loaded before the
+  bundle; a card must not load its own React on top.
+- **The interactive app** is `ui_kits/spinwatch-v2/` (open `index.html`), embedded
+  as the `components/SpinWatchApp` card. Both load `app.jsx`, so kit edits show in
+  both. `.jsx` files publish with `contentType: "text/plain"`.
+- Publish only the files you changed; re-read `design-system.json` right before
+  and send it last, bumping `lastChange`.
+
 ## Browser / environment
 
 The loop needs Chromium and renders the design previews from `file://`.

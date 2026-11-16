@@ -20,6 +20,7 @@ import { insertAdminAccount, getAdminAccount } from './queries/adminAccount';
 import { getRemedyManaged, recordRemedyManaged } from './queries/remedyManaged';
 import { getRemedyWriteKey, saveRemedyWriteKey } from './queries/remedyWriteKey';
 import { createApiKey, deleteApiKey, verifyApiKey } from './queries/apiKeys';
+import { sessionStore } from './queries/sessions';
 
 let dir: string;
 
@@ -440,20 +441,23 @@ describe('the admin account (#243)', () => {
 });
 
 describe('an import keeps the live API keys (#490)', () => {
-	test('a token planted in a payload authenticates nothing, and the live one survives', () => {
-		const db = openAt();
-		const payload = join(dir, 'planted.db');
-		snapshotTo(db, payload);
-		const hostile = new Database(payload);
-		const planted = createApiKey(hostile, 'planted').token;
-		hostile.close();
+	test.each(['read', 'write'] as const)(
+		'an import rejects planted %s tokens and keeps the live access level',
+		access => {
+			const db = openAt();
+			const payload = join(dir, 'planted.db');
+			snapshotTo(db, payload);
+			const hostile = new Database(payload);
+			const planted = createApiKey(hostile, 'planted', access).token;
+			hostile.close();
 
-		const live = createApiKey(db, 'mine').token;
-		importDatabase(db, payload);
+			const live = createApiKey(db, 'mine', access).token;
+			importDatabase(db, payload);
 
-		expect(verifyApiKey(db, planted)).toBeNull();
-		expect(verifyApiKey(db, live)).toBe('key:mine');
-	});
+			expect(verifyApiKey(db, planted)).toBeNull();
+			expect(verifyApiKey(db, live)).toEqual({ principal: 'key:mine', access });
+		},
+	);
 
 	test('a key revoked after a backup was taken stays revoked when it is restored', () => {
 		const db = openAt();
@@ -512,5 +516,41 @@ describe('a payload may hold only plain tables (#490)', () => {
 	test('a virtual table is refused', () => {
 		const payload = payloadWith(['CREATE VIRTUAL TABLE v USING fts5(x)']);
 		expect(inspectBackupFile(payload).ok).toBe(false);
+	});
+});
+
+describe('browser sessions (#492)', () => {
+	const future = () => Math.floor(Date.now() / 1000) + 3600;
+
+	test('an import keeps the live sessions and plants none from the file', () => {
+		const db = openAt();
+		const payload = join(dir, 'other-sessions.db');
+		snapshotTo(db, payload);
+		const donor = new Database(payload);
+		const planted = sessionStore(donor).create(future());
+		donor.close();
+
+		const mine = sessionStore(db).create(future());
+		importDatabase(db, payload);
+
+		expect(sessionStore(db).exists(mine)).toBe(true);
+		expect(sessionStore(db).exists(planted)).toBe(false);
+	});
+
+	test('an export carries no session', () => {
+		const db = openAt();
+		sessionStore(db).create(future());
+		const path = join(dir, 'export.db');
+		exportTo(db, path);
+		const copy = new Database(path, { readonly: true });
+		expect((copy.query('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n).toBe(0);
+		copy.close();
+	});
+
+	test('a reset ends every session', () => {
+		const db = openAt();
+		const id = sessionStore(db).create(future());
+		resetDatabase(db);
+		expect(sessionStore(db).exists(id)).toBe(false);
 	});
 });

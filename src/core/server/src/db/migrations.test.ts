@@ -101,6 +101,7 @@ describe('the consolidated baseline', () => {
 			'remedy_write_credential',
 			'scheduled_tasks',
 			'schema_migrations',
+			'sessions',
 			'vdev_state_history',
 			'wake_attributions',
 			'wake_event_disks',

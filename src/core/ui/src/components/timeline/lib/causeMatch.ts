@@ -7,7 +7,7 @@ export interface CauseKey {
 	source: AttributionSource;
 }
 
-// Whether a bar is an instance of a cause. Names line up with the server's own
+// Whether a bar is an event of a cause. Names line up with the server's own
 // joins: a session shares its attribution's `process_name`, and a ZFS cause is
 // `'ZFS ' || kind` of the span it came from (see `src/timeline/activity.ts`).
 export function barMatchesCause(bar: TimelineBar, key: CauseKey): boolean {

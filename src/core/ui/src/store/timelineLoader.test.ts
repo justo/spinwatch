@@ -94,6 +94,7 @@ describe('loadTimelineWindow', () => {
 	test('asks for tile-aligned runs of at most 8 tiles, newest first, each tile once', async () => {
 		const store = makeStore();
 		const start = 5 * TILE_SECONDS * 1000 + 123;
+		tickClockTo(start + 40 * TILE_SECONDS * 1000);
 		await store.getState().loadTimelineWindow(DRIVES, { start, end: start + 40 * TILE_SECONDS * 1000 });
 		const runs = getStateTiles.mock.calls.map(c => c[0] as { from: number; to: number });
 		expect(runs[0]).toMatchObject({ to: 46 * TILE_SECONDS });
@@ -106,9 +107,22 @@ describe('loadTimelineWindow', () => {
 		expect(stateAt(store.getState().stateSeries['SER-A']!, start + 39 * TILE_SECONDS * 1000, Infinity)).toBe('active');
 	});
 
+	test('a window reaching past now asks for, and draws, nothing after the live tile (#524)', async () => {
+		const store = makeStore();
+		const now = 2.5 * TILE_SECONDS * 1000;
+		tickClockTo(now);
+		await store.getState().loadTimelineWindow(DRIVES, { start: 0, end: 6 * TILE_SECONDS * 1000 });
+		const runs = getStateTiles.mock.calls.map(c => c[0] as { to: number });
+		expect(Math.max(...runs.map(r => r.to))).toBe(3 * TILE_SECONDS);
+		const series = store.getState().stateSeries['SER-A']!;
+		expect(seriesToSegments(series).at(-1)).toMatchObject({ state: 'active', endedAt: null });
+		expect(stateAt(series, 4 * TILE_SECONDS * 1000, now)).toBeNull();
+	});
+
 	test('a pan across tiles already held asks for nothing', async () => {
 		const store = makeStore();
 		getStateTiles.mockImplementation(async q => ({ ...tilesFor(q), settled_to: 1e12 }));
+		tickClockTo(4 * TILE_SECONDS * 1000 - 1);
 		await store.getState().loadTimelineWindow(DRIVES, { start: 0, end: 4 * TILE_SECONDS * 1000 });
 		const before = getStateTiles.mock.calls.length;
 		await store.getState().loadTimelineWindow(DRIVES, { start: TILE_SECONDS * 1000, end: 3 * TILE_SECONDS * 1000 });
@@ -123,6 +137,7 @@ describe('loadTimelineWindow', () => {
 			q => new Promise<TimelineStatesResponse>(res => pending.push(() => res(tilesFor(q)))),
 		);
 		const end = 20 * TILE_SECONDS * 1000;
+		tickClockTo(end - 1);
 		const load = store.getState().loadTimelineWindow(DRIVES, { start: 0, end });
 		let commits = 0;
 		store.subscribe((next, prev) => {
@@ -419,6 +434,7 @@ describe('a range of its own (#467)', () => {
 
 	test('reads the last 24h while the loader holds a window a week back', async () => {
 		getStateTiles.mockImplementation(async q => history(q));
+		tickClockTo(10 * DAY - 1);
 		const store = makeStore();
 		await store.getState().loadTimelineWindow([DRIVES[0]!], { start: 2 * DAY, end: 3 * DAY });
 		expect(stateAt(store.getState().stateSeries['SER-A']!, 2.5 * DAY, 10 * DAY)).toBe('active');

@@ -21,7 +21,7 @@ function identity(db: Database): number {
 	return Number((db.prepare('SELECT id FROM attribution_identities').get() as { id: number }).id);
 }
 
-function instance(db: Database, id: number, startedAt: number, o: Partial<{ open: number; reads: number }> = {}) {
+function event(db: Database, id: number, startedAt: number, o: Partial<{ open: number; reads: number }> = {}) {
 	db.prepare(
 		`INSERT INTO io_sessions
        (process_name, pool, dataset, started_at, ended_at, read_count, write_count, active_seconds, open, identity_id)
@@ -29,50 +29,50 @@ function instance(db: Database, id: number, startedAt: number, o: Partial<{ open
 	).run(startedAt, startedAt + 60, o.reads ?? 5, o.open ?? 0, id);
 }
 
-type Instance = { id: number; startedAt: number; endedAt: number | null; readCount: number; wokeDisk: boolean };
+type EventRow = { id: number; startedAt: number; endedAt: number | null; readCount: number; wokeDisk: boolean };
 
-describe('GET /identities/:id/instances', () => {
-	test('serves the detected instances newest first', async () => {
+describe('GET /identities/:id/events', () => {
+	test('serves the detected events newest first', async () => {
 		const a = app();
 		const id = identity(a.db);
-		instance(a.db, id, T);
-		instance(a.db, id, T + 3600, { reads: 9 });
+		event(a.db, id, T);
+		event(a.db, id, T + 3600, { reads: 9 });
 
-		const body = (await (await get(a, `/identities/${id}/instances`)).json()) as Instance[];
+		const body = (await (await get(a, `/identities/${id}/events`)).json()) as EventRow[];
 		expect(body.map(i => i.startedAt)).toEqual([T + 3600, T]);
 		expect(body[0]!.readCount).toBe(9);
 		expect(body[0]!.endedAt).toBe(T + 3660);
 		expect(body[0]!.wokeDisk).toBe(false);
 	});
 
-	test('an instance still running has no end rather than a stale one', async () => {
+	test('an event still running has no end rather than a stale one', async () => {
 		// `ended_at` on an open row is the last sample, not an ending.
 		const a = app();
 		const id = identity(a.db);
-		instance(a.db, id, T, { open: 1 });
+		event(a.db, id, T, { open: 1 });
 
-		const body = (await (await get(a, `/identities/${id}/instances`)).json()) as Instance[];
+		const body = (await (await get(a, `/identities/${id}/events`)).json()) as EventRow[];
 		expect(body[0]!.endedAt).toBeNull();
 	});
 
 	test('limit is honoured and clamped', async () => {
 		const a = app();
 		const id = identity(a.db);
-		for (let i = 0; i < 5; i++) instance(a.db, id, T + i * 600);
+		for (let i = 0; i < 5; i++) event(a.db, id, T + i * 600);
 
-		expect((await (await get(a, `/identities/${id}/instances?limit=2`)).json()) as Instance[]).toHaveLength(2);
+		expect((await (await get(a, `/identities/${id}/events?limit=2`)).json()) as EventRow[]).toHaveLength(2);
 		// Nonsense asks fall back to the default rather than 400-ing a page load.
-		expect((await (await get(a, `/identities/${id}/instances?limit=abc`)).json()) as Instance[]).toHaveLength(5);
+		expect((await (await get(a, `/identities/${id}/events?limit=abc`)).json()) as EventRow[]).toHaveLength(5);
 	});
 
-	test('an id with no instances is an empty list, not a 404', async () => {
+	test('an id with no events is an empty list, not a 404', async () => {
 		const a = app();
 		const id = identity(a.db);
-		expect(await (await get(a, `/identities/${id}/instances`)).json()).toEqual([]);
+		expect(await (await get(a, `/identities/${id}/events`)).json()).toEqual([]);
 	});
 
 	test('400s on a non-numeric id', async () => {
 		const a = app();
-		expect((await get(a, '/identities/abc/instances')).status).toBe(400);
+		expect((await get(a, '/identities/abc/events')).status).toBe(400);
 	});
 });

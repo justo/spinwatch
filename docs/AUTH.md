@@ -50,9 +50,10 @@ and changing them later does nothing. The database is the source of truth.
 Two independent ways to authenticate:
 
 1. **Browser session** — the login page (`POST /api/auth/login`) checks the
-   username/password and sets an `sw_session` cookie. The cookie is a *stateless*
-   HMAC-signed token (`base64url(payload).base64url(signature)`), so there is no
-   server-side session store. `EventSource` (the SSE stream) can't send custom
+   username/password and sets an `sw_session` cookie. The cookie is an
+   HMAC-signed token (`base64url(payload).base64url(signature)`) naming a row in
+   the `sessions` table, so each sign-in can be ended on its own (see
+   [Ending sessions](#ending-sessions-492)). `EventSource` (the SSE stream) can't send custom
    headers, so cookie auth is what makes the live stream work. See
    [Session lifetime](#session-lifetime) for how long a login lasts.
 2. **API token** — sent as `Authorization: Bearer <token>` or
@@ -67,6 +68,24 @@ Two independent ways to authenticate:
 
 Neither can be used before setup completes: a token is not a way past the
 first-run flow.
+
+### What a token may do (#496)
+
+A token is **read-only** by default: `GET` and the SSE stream. A key created with
+**Allow writes** checked, or `API_TOKEN` with `API_TOKEN_ACCESS=write`, may also
+send writes (spin a drive down, acknowledge an alert, add a change marker, change
+settings). Keys made before this existed are read-only.
+
+Whatever its access, **no token** reaches these. They need a signed-in browser:
+
+- token management (`/api/keys`, read or write)
+- database export, import and reset (`/api/maintenance/*`)
+- the TrueNAS read key (`PUT`/`DELETE /api/platform/credential`)
+- the remedy write key, apply and undo (any write under `/api/remedies/`)
+
+A refused request is **403** with the reason. The rule is one function,
+`tokenRefusal` in `src/core/server/src/auth/index.ts`, applied by the auth
+middleware.
 
 Passwords are hashed with argon2 (`Bun.password`). API tokens are compared by
 hash/constant-time equality, never logged.
@@ -160,10 +179,66 @@ A login is meant to stick — this is a homelab dashboard, not a bank.
   deployment with neither (no DB at all) falls back to a random per-boot secret
   that logs everyone out on restart.
 
-Changing `AUTH_SECRET`, wiping the database, changing the username, or running an
-`AUTH_RESET` invalidates outstanding sessions — that (plus the logout button) is
-the way to kick a session out early, since there is no server-side session store
-to revoke.
+### Ending sessions (#492)
+
+Each sign-in creates a row in the `sessions` table, and the cookie carries that
+row's random id; only a SHA-256 hash of the id is stored. A cookie whose row is
+gone is refused, which covers a copy of the cookie taken by another app on the
+same hostname. Rows are deleted by:
+
+- **Signing out**, which deletes this browser's row only. Other devices stay
+  signed in. A forged or expired cookie deletes nothing.
+- **Changing the password** (Settings → Account: current password, then the new
+  one twice). It deletes every row and hands this browser a fresh cookie, so it is
+  the way to sign out every other device. It needs a browser session (an API token
+  cannot change it), and the new password follows setup's rules. A change is
+  refused if its session ends or the password changes while it is in progress.
+  Five wrong current passwords lock **that session** out of it for 15 minutes;
+  the lockout is keyed by the verified session id, regardless of cookie encoding.
+  Separate sessions have separate lockouts so that someone holding a copied
+  cookie cannot lock the owner out of the change that evicts them from another
+  session. API keys survive it: anyone who held a
+  session could have minted one, so after a suspected leak check **Settings → API
+  Access** for keys you don't recognise and revoke them.
+- `AUTH_RESET` and a database **reset**.
+- **Expiry.** An expired row is refused, and the next sign-in prunes it.
+
+Cookies issued before the table existed carry no session id and are refused, so
+the upgrade that adds it signs everyone out once. Sessions are never exported and
+an import keeps the live ones, like `admin_account`.
+
+Changing `AUTH_SECRET`, wiping the database or changing the username still
+invalidates sessions too. API tokens are not sessions: revoke those in Settings.
+
+## Browser protections
+
+Applied to every request by `src/routes/middleware/hardening.ts` (#491).
+
+- **Writes from another origin are refused (403).** The session cookie is
+  `SameSite=Lax`, which stops a cross-*site* page but not another app on the same
+  NAS: a different port on the same host is the same site, and its pages could
+  otherwise send writes that carry the cookie. A `POST`, `PUT`, `PATCH` or
+  `DELETE` under `/api` is refused when the browser's `Sec-Fetch-Site` is anything
+  but `same-origin`, or, without that header, when `Origin` names a host other
+  than the one requested (or `X-Forwarded-Host`). A client that sends no `Origin`
+  at all — `curl`, a script with a token — is not affected.
+- **A request body must be JSON (415 otherwise),** so no write can ride a
+  request a browser sends without a CORS preflight. Bodiless writes need no
+  `Content-Type`. The database import is the exception: it is multipart.
+- **Bodies are capped at 64 KB (413),** except the import, which keeps its own
+  256 MB cap. Login refuses a password longer than setup accepts before hashing it.
+- **Response headers.** A `Content-Security-Policy` allowing scripts from the app
+  only (inline styles are allowed because the tooltip library injects its
+  stylesheet; fonts come from Google Fonts), `frame-ancestors 'none'` and
+  `X-Frame-Options: DENY` against clickjacking, `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on `/api`.
+- **Errors say nothing about their cause.** An unexpected 500 answers
+  `internal error` and logs the detail; the server never serves Bun's development
+  error page.
+
+**Not done:** the `Host` header is not validated, so a DNS-rebinding page could
+reach the unauthenticated endpoints (login, and setup on an unclaimed instance)
+through a visitor's browser. Undecided; tracked on #504.
 
 ## Database maintenance (export / import / reset)
 
@@ -175,7 +250,8 @@ not, because an export holds everything else the server knows.
 An export **leaves out** every table an import refuses to read: both TrueNAS keys
 (`platform_credential`, and #430's root-equivalent `remedy_write_credential`), the
 session-signing secret (`auth_state`), the admin's password hash (`admin_account`),
-the API-key hashes (`api_keys`) and the managed-remedy record. An import keeps the live copies of all of these
+the API-key hashes (`api_keys`), the browser sessions (`sessions`) and the
+managed-remedy record. An import keeps the live copies of all of these
 anyway, so a backup loses nothing by not carrying them, and a leaked backup cannot
 hand out a key or a signing secret. The copy is vacuumed after the rows are deleted,
 so they do not survive in free pages.
@@ -206,7 +282,7 @@ so they do not survive in free pages.
 ### What survives, and why
 
 An **import** never takes the credential tables from the payload: `auth_state`
-(the HMAC secret that signs session cookies), `admin_account`, `api_keys`,
+(the HMAC secret that signs session cookies), `admin_account`, `api_keys`, `sessions`,
 `platform_credential`, `remedy_write_credential` and `remedy_managed`. Two
 reasons, one of them a security property:
 
@@ -239,10 +315,12 @@ SpinWatch is migrated forward automatically; one from a **newer** build is
 refused, since its schema may carry columns this build would silently drop.
 
 ```bash
-# Scripted export against a running server.
-curl -X POST -H "Authorization: Bearer $SPINWATCH_API_TOKEN" \
-     -H 'X-SpinWatch-Confirm: export' \
-     -o backup.db http://localhost:7070/api/maintenance/export
+# Scripted export against a running server. A token cannot export (#496), so
+# sign in for a session cookie first; the export asks for the password again.
+curl -c jar -H 'Content-Type: application/json' \
+     -d '{"username":"admin","password":"…"}' http://localhost:7070/api/auth/login
+curl -b jar -X POST -H 'X-SpinWatch-Confirm: export' -H 'Content-Type: application/json' \
+     -d '{"password":"…"}' -o backup.db http://localhost:7070/api/maintenance/export
 ```
 
 ## Configuration (TrueNAS / Docker)
@@ -258,8 +336,9 @@ TrueNAS app installs expose env config:
 | `AUTH_RESET` | `1` deletes the admin account **and** the TrueNAS key on boot, returning to setup. Unset it afterwards |
 | `AUTH_SECRET` | Cookie-signing secret. Optional — when unset, one is generated on first boot and persisted in the DB, so sessions already survive restarts and redeploys. Set it to pin the value (e.g. to share it across instances or to force a global logout by changing it) |
 | `AUTH_SESSION_TTL_DAYS` | How long a login lasts, in days (default `30`, max `365`) |
-| `API_TOKEN` | Static bearer token for scripts/automation |
-| `AUTH_COOKIE_SECURE` | `true` to mark the cookie `Secure` (serve over HTTPS) |
+| `API_TOKEN` | Static bearer token for scripts/automation. Read-only unless `API_TOKEN_ACCESS=write` |
+| `API_TOKEN_ACCESS` | `write` lets `API_TOKEN` send writes. It never reaches the session-only routes ([What a token may do](#what-a-token-may-do-496)) |
+| `AUTH_COOKIE_SECURE` | `true`/`false` to force the cookie's `Secure` flag; unset follows whether core serves HTTPS itself (`docs/HTTPS.md`) |
 
 Locally, copy `.env.example` → `.env.local` and fill these in. A good
 `AUTH_SECRET` / `API_TOKEN`:
@@ -284,7 +363,7 @@ or `.env.local`, and curls a path:
 
 ```bash
 scripts/dev/api.sh /api/disks
-scripts/dev/api.sh -X POST /api/control/sleep/3
+scripts/dev/api.sh -X POST /api/control/sleep/3   # needs a token with write access
 ```
 
 Notes:

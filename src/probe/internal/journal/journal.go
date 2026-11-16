@@ -34,7 +34,7 @@ import (
 // UNVALIDATED(#278): the rest of the list is the daemon names we expected
 // TrueNAS to run, never checked against a journal spanning a real wake. Too
 // narrow costs the only evidence a non-file wake leaves.
-var daemonRe = regexp.MustCompile(`(?i)middlewared|zettarepl|smbd|zed|zfs|zpool|scrub|resilver|replication|\bcron|midclt`)
+var daemonRe = regexp.MustCompile(`(?i)middlewared|zettarepl|smbd|\bzed\b|zfs|zpool|scrub|resilver|replication|\bcron|midclt`)
 
 // Entry is one journal record selected by the daemon filter.
 type Entry struct {

@@ -43,12 +43,10 @@ services:
       # TEMPORARY (replacement capture) — shared with core, which reads it at
       # /capture. See tools/replace-capture/README.md.
       - spinwatch-capture:/capture
-    ports:
-      - "127.0.0.1:7072:7072"
+    # No port: core reaches the probe over the Unix socket. For a TCP debug port,
+    # see docs/PROBE-STANDALONE.md — it needs DEBUG_PORT and API_KEY together (#480).
     environment:
       SOCKET_PATH: /run/spinwatch/probe.sock
-      DEBUG_PORT: "7072"
-      API_KEY: ${API_KEY:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       LOG_DIR: /var/log/spinwatch
       # TrueNAS platform API (#230/#242). Normally installed from SpinWatch's
@@ -85,10 +83,17 @@ services:
   core:
     image: ghcr.io/justo/spinwatch/core${SPINWATCH_PACKAGE_SUFFIX:-}:${SPINWATCH_TAG:-latest}
     pull_policy: always
+    # SPINWATCH_HOST_IP binds the port to one NAS address, e.g. an alias that
+    # leaves 443 free of the TrueNAS UI. See docs/HTTPS.md.
     ports:
-      - "${SPINWATCH_PORT:-7070}:3000"
+      - target: 3000
+        published: "${SPINWATCH_PORT:-7070}"
+        host_ip: ${SPINWATCH_HOST_IP:-0.0.0.0}
     volumes:
       - spinwatch-db:/data
+      # A directory, not the two files: a file bind pins the inode, so a
+      # renewal written by rename would never reach the container.
+      - ${SPINWATCH_CERT_DIR:-spinwatch-certs}:/certs:ro
       - spinwatch-sockets:/run/spinwatch
       - spinwatch-logs:/var/log/spinwatch
       # TEMPORARY (replacement capture) — written by probe, read-only here.
@@ -112,15 +117,21 @@ services:
       # Optional: pin the cookie-signing secret (one is otherwise generated and
       # persisted in the DB, so logins already survive restarts/redeploys),
       # session lifetime in days (default 30), a static bearer token for
-      # scripts/API clients, and the HTTPS cookie flag.
+      # scripts/API clients (read-only unless API_TOKEN_ACCESS=write), and the
+      # HTTPS cookie flag.
       AUTH_SECRET: ${AUTH_SECRET:-}
       AUTH_SESSION_TTL_DAYS: ${AUTH_SESSION_TTL_DAYS:-}
       API_TOKEN: ${API_TOKEN:-}
-      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+      API_TOKEN_ACCESS: ${API_TOKEN_ACCESS:-}
+      # Unset follows TLS_CERT_FILE; set true when HTTPS ends at your own proxy.
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-}
+      # HTTPS (#520): the identifier of a certificate in SPINWATCH_CERT_DIR.
+      TLS_CERT_FILE: ${SPINWATCH_CERT_NAME:+/certs/${SPINWATCH_CERT_NAME:-}.crt}
+      TLS_KEY_FILE: ${SPINWATCH_CERT_NAME:+/certs/${SPINWATCH_CERT_NAME:-}.key}
     depends_on:
       - probe
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      test: ["CMD", "bun", "server/src/healthcheck.ts"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -128,6 +139,8 @@ services:
 
 volumes:
   spinwatch-db:
+  # Empty stand-in for SPINWATCH_CERT_DIR, so the mount needs no host path.
+  spinwatch-certs:
   # TEMPORARY (replacement capture). A named volume rather than a bind: nothing
   # outside the two containers needs it, and it survives a redeploy.
   spinwatch-capture:

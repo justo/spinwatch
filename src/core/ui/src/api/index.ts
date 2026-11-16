@@ -30,7 +30,7 @@ import type {
 	CauseDetail,
 	CauseSource,
 	IdentityDetail,
-	IdentityInstance,
+	IdentityEvent,
 	KbDigest,
 	KbGuidance,
 	KbProgram,
@@ -154,6 +154,12 @@ export const auth = {
 			body: JSON.stringify({ username, password }),
 		}),
 	logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+	changePassword: (current: string, next: string) =>
+		requestWithReason<{ ok: boolean }>('/api/auth/password', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ current, next }),
+		}),
 };
 
 // One pool's ZFS state (#209), from GET /api/pools. Distinct from the per-drive
@@ -256,8 +262,8 @@ export const api = {
 		request<CauseDetail>(`/api/causes/${source}/${encodeURIComponent(name)}`),
 	getCauseGuidance: (source: CauseSource, name: string) =>
 		request<{ guidance: KbGuidance | null }>(`/api/knowledge/guidance/${source}/${encodeURIComponent(name)}`),
-	getIdentityInstances: (id: number, limit?: number) =>
-		request<IdentityInstance[]>(`/api/identities/${id}/instances${limit ? `?limit=${limit}` : ''}`),
+	getIdentityEvents: (id: number, limit?: number) =>
+		request<IdentityEvent[]>(`/api/identities/${id}/events${limit ? `?limit=${limit}` : ''}`),
 	getStats: () => request<Stats>('/api/stats'),
 	getWakeCauses: (params: { from: number; to: number }, signal?: AbortSignal) => {
 		const q = new URLSearchParams(params as unknown as Record<string, string>).toString();
@@ -285,11 +291,11 @@ export const api = {
 	},
 	ackAlert: (id: number) => request<{ ok: boolean }>(`/api/alerts/${id}/ack`, { method: 'POST' }),
 	getApiKeys: () => request<ApiKey[]>('/api/keys'),
-	createApiKey: (name: string) =>
+	createApiKey: (name: string, access: 'read' | 'write' = 'read') =>
 		request<CreatedApiKey>('/api/keys', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ name }),
+			body: JSON.stringify({ name, access }),
 		}),
 	deleteApiKey: (id: number) => request<{ ok: boolean }>(`/api/keys/${id}`, { method: 'DELETE' }),
 	getSystemInfo: () => request<SystemInfo>('/api/system'),
