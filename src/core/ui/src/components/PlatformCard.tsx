@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { RemedyWriteKeyInfo } from '@spinwatch/shared';
 import { api, type PlatformKey, type PlatformPrivilege, type PlatformState, type PlatformStatus } from '../api';
 import { keyExpiry, expiryPhrase } from '../lib/platformKey';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
@@ -35,7 +36,13 @@ function describe(state: PlatformState) {
 
 const EMPTY_FORM = { host: 'host.docker.internal', username: '', api_key: '', tls_skip_verify: true };
 
-export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (configured: boolean) => void } = {}) {
+export function PlatformCard({
+	onCredentialChange,
+	onConnectionChange,
+}: {
+	onCredentialChange?: (configured: boolean) => void;
+	onConnectionChange?: () => void;
+} = {}) {
 	const { hour12 } = useTimeFormat();
 	const [status, setStatus] = useState<PlatformStatus | null>(null);
 	const [form, setForm] = useState(EMPTY_FORM);
@@ -43,6 +50,8 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 	const [error, setError] = useState<string | null>(null);
 	const [notice, setNotice] = useState<{ text: string; tone: 'ok' | 'warn' } | null>(null);
 	const [confirmClear, setConfirmClear] = useState(false);
+	const [confirmHost, setConfirmHost] = useState(false);
+	const [writeKey, setWriteKey] = useState<RemedyWriteKeyInfo>({ configured: false });
 	const [settling, setSettling] = useState(false);
 	// Held apart from the probe's own report, which only catches up next tick.
 	const [saved, setSaved] = useState<PlatformPrivilege | undefined>(undefined);
@@ -72,6 +81,11 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 			.getPlatformStatus()
 			.then(apply)
 			.catch(() => setError('Failed to load platform status'));
+		// First-run setup has no write key and may not serve the route yet.
+		api
+			.getRemedyWriteKey()
+			.then(key => mounted.current && setWriteKey(key))
+			.catch(() => {});
 	}
 	useEffect(load, []);
 
@@ -98,8 +112,16 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 		if (status) onCredentialChange?.(status.credential !== null);
 	}, [status, onCredentialChange]);
 
+	// The server stops lending the write key at a new address (#489); say so first.
+	function requestSave() {
+		if (pausesWriteKey && !confirmHost) setConfirmHost(true);
+		else void save();
+	}
+
 	async function save() {
 		if (busy) return;
+		const paused = pausesWriteKey;
+		setConfirmHost(false);
 		setBusy(true);
 		setError(null);
 		setNotice(null);
@@ -111,19 +133,23 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 				tls_skip_verify: form.tls_skip_verify,
 				auth_mechanism: 'auto',
 			});
+			onConnectionChange?.();
 			// Saved either way — the poll loop replays it, so a probe that is down
 			// right now picks it up on its own.
-			setNotice(
-				result.delivered
-					? { tone: 'ok', text: 'Key saved and installed on the probe.' }
-					: {
-							tone: 'ok',
-							text: `Key saved. The probe has not taken it yet${result.probe_error ? ` — ${result.probe_error}` : ''}.`,
-						},
-			);
+			const text = result.delivered
+				? 'Key saved and installed on the probe.'
+				: `Key saved. The probe has not taken it yet${result.probe_error ? ` — ${result.probe_error}` : ''}.`;
+			setNotice({
+				tone: 'ok',
+				text: paused ? `${text} The write key is paused.` : text,
+			});
 			setSaved(result.privilege);
 			setSavedKey(result.key);
 			setForm(f => ({ ...f, api_key: '' }));
+			api
+				.getRemedyWriteKey()
+				.then(key => mounted.current && setWriteKey(key))
+				.catch(() => {});
 			await settle();
 		} catch (e) {
 			setError(e instanceof Error ? e.message : 'Failed to save the key');
@@ -138,9 +164,11 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 		setNotice(null);
 		try {
 			const result = await api.deletePlatformCredential();
+			onConnectionChange?.();
 			setSaved(undefined);
 			setSavedKey(undefined);
 			setForm(EMPTY_FORM);
+			setWriteKey({ configured: false });
 			// Unlike a save, nothing replays a clear: core's copy is already gone, so
 			// a probe that missed this keeps authenticating until it restarts.
 			setNotice(
@@ -161,6 +189,9 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 	const expiry = keyExpiry(savedKey ?? status?.probe?.key);
 	const probeState = status?.probe ? describe(status.probe.state) : null;
 	const canSave = form.host.trim() !== '' && form.username.trim() !== '' && form.api_key !== '' && !busy;
+	const stored = status?.credential;
+	const writeKeyActive = writeKey.configured && writeKey.paused_for === undefined;
+	const pausesWriteKey = writeKeyActive && !!stored && form.host.trim() !== stored.host;
 
 	return (
 		<Card title="TrueNAS Platform">
@@ -173,6 +204,7 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 						<div className="sw-set-help sw-platform-stored">
 							<code>{status.credential.username}</code> at <code>{status.credential.host}</code> · saved{' '}
 							{fmtDatetime(status.credential.updatedAt, hour12)}
+							{confirmClear && writeKey.configured && ' · This also deletes the write key.'}
 							{confirmClear && (
 								<>
 									<br />
@@ -251,7 +283,7 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 						value={form.api_key}
 						placeholder="1-…"
 						onChange={e => setForm(f => ({ ...f, api_key: e.target.value }))}
-						onKeyDown={e => e.key === 'Enter' && canSave && save()}
+						onKeyDown={e => e.key === 'Enter' && canSave && requestSave()}
 					/>
 				</label>
 
@@ -272,10 +304,30 @@ export function PlatformCard({ onCredentialChange }: { onCredentialChange?: (con
 					</div>
 				</div>
 
+				{confirmHost && pausesWriteKey && (
+					<div className="sw-platform-advisory" role="alertdialog" aria-label="Changing the TrueNAS address">
+						<div className="sw-platform-advisory-text">
+							This <strong>pauses the write key</strong>. Switch back to resume it, or enter it again for the new
+							address.
+						</div>
+					</div>
+				)}
+
 				<div className="sw-platform-actions">
-					<Button variant="primary" onClick={save} disabled={!canSave}>
-						{busy ? 'Testing…' : status?.credential ? 'Replace and test' : 'Save and test'}
-					</Button>
+					{confirmHost && pausesWriteKey ? (
+						<>
+							<Button variant="primary" onClick={save} disabled={!canSave}>
+								Change address
+							</Button>
+							<Button variant="ghost" onClick={() => setConfirmHost(false)}>
+								Cancel
+							</Button>
+						</>
+					) : (
+						<Button variant="primary" onClick={requestSave} disabled={!canSave}>
+							{busy ? 'Testing…' : status?.credential ? 'Replace and test' : 'Save and test'}
+						</Button>
+					)}
 					{notice && <span className={`sw-set-status sw-set-status--${notice.tone}`}>{notice.text}</span>}
 					{error && <span className="sw-set-status sw-set-status--alert">{error}</span>}
 				</div>

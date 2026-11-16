@@ -7,8 +7,8 @@ import { causeGuidance } from '../../poller/attribution/causes/guidance';
 // Detail for a cause with no identity to key on (#210), which the identity
 // routes cannot serve.
 
-const DEFAULT_INSTANCES = 500;
-const MAX_INSTANCES = 2000;
+const DEFAULT_EVENTS = 500;
+const MAX_EVENTS = 2000;
 
 export function causesRoutes(db: Database) {
 	const app = new Hono();
@@ -24,7 +24,7 @@ export function causesRoutes(db: Database) {
 		if (name === '') return c.json({ error: 'bad name' }, 400);
 
 		const asked = Number.parseInt(c.req.query('limit') ?? '', 10);
-		const limit = Number.isFinite(asked) ? Math.min(Math.max(asked, 1), MAX_INSTANCES) : DEFAULT_INSTANCES;
+		const limit = Number.isFinite(asked) ? Math.min(Math.max(asked, 1), MAX_EVENTS) : DEFAULT_EVENTS;
 
 		const detail = getCauseDetail(db, source, name, limit);
 		if (!detail) return c.json({ error: 'not found' }, 404);

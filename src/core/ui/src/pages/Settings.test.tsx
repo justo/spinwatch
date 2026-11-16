@@ -1,10 +1,13 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { render, renderHook, screen, waitFor } from '@testing-library/react';
+import { render, renderHook, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Settings from './Settings';
 import { api } from '../api';
 import { TimeFormatProvider } from '../hooks/useTimeFormat';
 import { resetSystemChangesEnabledForTests, useSystemChangesEnabled } from '../hooks/useSystemChangesEnabled';
+
+// Needs the auth context; covered on its own in AccountCard.test.tsx.
+vi.mock('../components/AccountCard', () => ({ AccountCard: () => null }));
 
 beforeEach(() => {
 	vi.restoreAllMocks();
@@ -41,5 +44,75 @@ describe('Settings: System changes kill switch', () => {
 			</TimeFormatProvider>,
 		);
 		expect(await screen.findByRole('switch', { name: 'Show System changes' })).toHaveAttribute('aria-checked', 'false');
+	});
+});
+
+describe('Settings: stored write key follows connection changes', () => {
+	const credential = {
+		configured: true as const,
+		host: 'host.docker.internal',
+		username: 'reader',
+		tlsSkipVerify: true,
+		mechanism: 'auto' as const,
+		updatedAt: 1,
+		revision: 1,
+	};
+	const connected = { credential, probe: { state: 'connected' as const, key_configured: true, capabilities: [] } };
+	const key = { configured: true as const, username: 'writer', updated_at: 1 };
+
+	test('changing the address pauses the row and switching back resumes it', async () => {
+		vi.spyOn(api, 'getConfig').mockResolvedValue({});
+		const status = vi.spyOn(api, 'getPlatformStatus').mockResolvedValue(connected);
+		const getKey = vi.spyOn(api, 'getRemedyWriteKey').mockResolvedValue(key);
+		vi.spyOn(api, 'savePlatformCredential').mockImplementation(async input => {
+			const next = { ...credential, host: input.host };
+			status.mockResolvedValue({ ...connected, credential: next });
+			getKey.mockResolvedValue(input.host === credential.host ? key : { ...key, paused_for: credential.host });
+			return { ok: true, credential: next, delivered: true };
+		});
+		render(
+			<TimeFormatProvider>
+				<Settings />
+			</TimeFormatProvider>,
+		);
+		await screen.findByText('writer');
+		await screen.findByText('Connected');
+		fireEvent.change(screen.getByPlaceholderText('host.docker.internal'), { target: { value: 'other-nas' } });
+		fireEvent.change(screen.getByPlaceholderText('1-…'), { target: { value: 'demo-read-key' } });
+		fireEvent.click(screen.getByRole('button', { name: 'Replace and test' }));
+		fireEvent.click(await screen.findByRole('button', { name: 'Change address' }));
+		await waitFor(() =>
+			expect(document.querySelector('[data-section="stored-write-key"]')).toHaveTextContent(
+				'Paused: it was entered for host.docker.internal.',
+			),
+		);
+		await screen.findByRole('button', { name: 'Replace and test' });
+		fireEvent.change(screen.getByPlaceholderText('host.docker.internal'), { target: { value: credential.host } });
+		fireEvent.change(screen.getByPlaceholderText('1-…'), { target: { value: 'demo-read-key' } });
+		fireEvent.click(screen.getByRole('button', { name: 'Replace and test' }));
+		await waitFor(() =>
+			expect(document.querySelector('[data-section="stored-write-key"]')).not.toHaveTextContent('Paused:'),
+		);
+	});
+
+	test('forgetting the connection removes the deleted key row', async () => {
+		vi.spyOn(api, 'getConfig').mockResolvedValue({});
+		const status = vi.spyOn(api, 'getPlatformStatus').mockResolvedValue(connected);
+		const getKey = vi.spyOn(api, 'getRemedyWriteKey').mockResolvedValue(key);
+		vi.spyOn(api, 'deletePlatformCredential').mockImplementation(async () => {
+			getKey.mockResolvedValue({ configured: false });
+			status.mockResolvedValue({ credential: null, probe: connected.probe });
+			return { ok: true, delivered: true };
+		});
+		render(
+			<TimeFormatProvider>
+				<Settings />
+			</TimeFormatProvider>,
+		);
+		await screen.findByText('writer');
+		await screen.findByText('Connected');
+		fireEvent.click(screen.getByRole('button', { name: 'Forget' }));
+		fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+		await waitFor(() => expect(document.querySelector('[data-section="stored-write-key"]')).toBeNull());
 	});
 });

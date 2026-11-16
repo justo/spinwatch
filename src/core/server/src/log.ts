@@ -1,4 +1,4 @@
-import { closeSync, fchmodSync, fstatSync, openSync, renameSync, rmSync, writeSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, renameSync, rmSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { LOG_LEVEL_NAMES, type LogLevelName } from '@spinwatch/shared';
 
@@ -47,13 +47,7 @@ export class RotatingFile implements LogSink {
 		private backups = LOG_FILE_BACKUPS,
 		private now: () => number = Date.now,
 	) {
-		this.fd = openSync(path, 'a', 0o600);
-		// A core.log created before #497 is 0644; the mode only applies on creation.
-		try {
-			fchmodSync(this.fd, 0o600);
-		} catch {
-			// A file someone else owns stays as it is.
-		}
+		this.fd = openSync(path, 'a', 0o644);
 		this.size = fstatSync(this.fd).size;
 	}
 
@@ -95,7 +89,7 @@ export class RotatingFile implements LogSink {
 	private reopen(): boolean {
 		if (this.now() < this.retryAt) return false;
 		try {
-			this.fd = openSync(this.path, 'a', 0o600);
+			this.fd = openSync(this.path, 'a', 0o644);
 			this.size = fstatSync(this.fd).size;
 			return true;
 		} catch {

@@ -2,10 +2,14 @@
 # The --platform pins below are intentional: TrueNAS (CORE and SCALE) is
 # amd64-only, so images must be amd64 even when built on an arm64 host.
 
-FROM --platform=linux/amd64 alpine:edge AS smctl-builder
-RUN apk add --no-cache smartmontools
+# Bases track a minor tag so patch fixes arrive on each release build (#482).
+# smartctl must be >= 7.5 (power_mode.name), which every stable Alpine
+# since 3.22 ships, so the image no longer needs edge. The build fails if the
+# version moves, so a release can cite it: smartmontools 7.5.
+FROM --platform=linux/amd64 alpine:3.24 AS smctl-builder
+RUN apk add --no-cache 'smartmontools~7.5' && smartctl --version | head -1 | grep -q '^smartctl 7\.5 '
 
-FROM --platform=linux/amd64 golang:1.26.11-alpine AS builder
+FROM --platform=linux/amd64 golang:1.26-alpine3.24 AS builder
 WORKDIR /build
 COPY src/probe/go.mod src/probe/go.sum ./
 RUN go mod download
@@ -13,7 +17,8 @@ COPY src/probe/ .
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     go build -trimpath -ldflags="-s -w" -o /probe ./cmd
 
-FROM --platform=linux/amd64 alpine:edge
+FROM --platform=linux/amd64 alpine:3.24
+LABEL org.opencontainers.image.description="SpinWatch probe; bundles smartmontools 7.5"
 # util-linux provides nsenter — the bridge to host binaries. zfs/zpool/hdparm/
 # journalctl are NOT installed, and are run as the HOST's binaries via
 # `nsenter --target 1 --mount` (see internal/hostcmd). zfs/zpool in particular

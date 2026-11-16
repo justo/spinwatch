@@ -2,7 +2,7 @@ name: Release
 
 # The one path to a published image. Run it from the Actions tab.
 #
-#   resolve → build → promote → publish → tag
+#   resolve → ci + security → build → promote → publish → tag
 #
 # Leave `version` blank for an ordinary release: whatever is on develop becomes
 # `latest`. Do this as often as you like — every PR, or every third.
@@ -52,6 +52,7 @@ jobs:
       - name: Check fast-forward
         env:
           VERSION: ${{ inputs.version }}
+          REF: ${{ inputs.ref }}
         run: |
           set -euo pipefail
           if [ -n "$VERSION" ] && ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
@@ -63,13 +64,13 @@ jobs:
           # direct push at the time it happens. Say so, and show the divergence.
           git fetch --no-tags origin main
           if ! git merge-base --is-ancestor FETCH_HEAD HEAD; then
-            echo "main has commit(s) that ${{ inputs.ref }} does not:"
+            echo "main has commit(s) that $REF does not:"
             git log --oneline HEAD..FETCH_HEAD | sed 's/^/    /'
             echo
             echo "The Release workflow only ever fast-forwards main, so this almost"
             echo "always means something was pushed to main directly. Merge main into"
-            echo "${{ inputs.ref }}, push, then re-run this workflow."
-            echo "::error::main is not an ancestor of ${{ inputs.ref }} — see the log above."
+            echo "$REF, push, then re-run this workflow."
+            echo "::error::main is not an ancestor of $REF — see the log above."
             exit 1
           fi
 
@@ -80,6 +81,7 @@ jobs:
         if: inputs.version != ''
         env:
           VERSION: ${{ inputs.version }}
+          REF: ${{ inputs.ref }}
         run: |
           set -euo pipefail
           if [ "$(cat VERSION)" = "$VERSION" ]; then
@@ -90,7 +92,7 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -qam "release: v$VERSION"
-          git push origin "HEAD:${{ inputs.ref }}"
+          git push origin "HEAD:$REF"
 
       # Pin the commit *after* any bump, and once only. Every later job builds
       # and publishes this exact SHA, so a merge landing on develop mid-run
@@ -113,11 +115,29 @@ jobs:
             git log --oneline FETCH_HEAD..HEAD | sed 's/^/- /'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Build both images without pushing. This is the gate: if either Dockerfile
-  # fails, the run stops here and main never moves.
+  ci:
+    name: CI
+    needs: resolve
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.resolve.outputs.sha }}
+    permissions:
+      contents: read
+
+  security:
+    name: Security
+    needs: resolve
+    uses: ./.github/workflows/security.yml
+    with:
+      ref: ${{ needs.resolve.outputs.sha }}
+    permissions:
+      contents: read
+
+  # Build both images without pushing. This, with CI and Security, is the gate:
+  # if any fails, the run stops here and main never moves.
   build:
     name: Build
-    needs: resolve
+    needs: [resolve, ci, security]
     uses: ./.github/workflows/images.yml
     with:
       ref: ${{ needs.resolve.outputs.sha }}

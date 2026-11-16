@@ -106,7 +106,7 @@ export function DatabaseCard() {
 						<div className="sw-set-label">Export database</div>
 						<div className="sw-set-help">
 							Download a snapshot of drives, history and settings. It asks for the admin password, and leaves out the
-							TrueNAS keys, the admin password and the session secret.
+							TrueNAS keys, API tokens, the admin password and the session secret.
 						</div>
 					</div>
 					<div className="sw-set-control">
@@ -160,12 +160,13 @@ export function DatabaseCard() {
 				onCancel={closeModal}
 			>
 				<p>
-					This downloads a copy of the SpinWatch database: drives, history, settings and the hashes of SpinWatch API
-					tokens. Anyone who has the file can read everything this server has recorded, so store it somewhere you trust.
+					This downloads a copy of the SpinWatch database: drives, history and settings. Anyone who has the file can
+					read everything this server has recorded, so store it somewhere you trust.
 				</p>
 				<p data-note="no-secrets">
-					<strong>It does not contain secrets or the admin password.</strong> The TrueNAS API keys, the admin password
-					hash and the session secret are left out. After restoring it on a new install, enter the TrueNAS keys again.
+					<strong>It does not contain secrets or the admin password.</strong> The TrueNAS API keys, SpinWatch API
+					tokens, the admin password hash and the session secret are left out. After restoring it on a new install,
+					enter the TrueNAS keys again and create new API tokens.
 				</p>
 				<label className="sw-db-password">
 					<span>Admin password</span>
@@ -195,8 +196,8 @@ export function DatabaseCard() {
 				onCancel={closeModal}
 			>
 				<p>
-					<strong>This replaces every record in the database.</strong> Drives, history, alerts, settings and API keys
-					are all overwritten by the contents of the file you choose.
+					<strong>This replaces every record in the database.</strong> Drives, history, alerts and settings are all
+					overwritten by the contents of the file you choose. Your API tokens, TrueNAS keys and sign-in are kept.
 				</p>
 				<p>
 					A backup of the current database is saved on the server first. Your login stays valid — the session-signing

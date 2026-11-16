@@ -13,17 +13,18 @@
 // reset runs to completion without the poll loop interleaving.
 
 import { Database } from 'bun:sqlite';
-import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { migrations, runMigrations } from './migrations';
-import { stripCredentials } from './scrub';
+import { prepareDatabaseFile } from './files';
 
-// What an import must not take from the payload, for the reason in the header.
-// `admin_account` is here so the operator running the restore stays signed in
-// as themselves rather than as the backup's author.
+// Preserve live credentials: a backup must not plant a known token or revive a
+// revoked one (#490), and the restoring operator must stay signed in.
 const IMPORT_PRESERVED = new Set([
 	'auth_state',
 	'admin_account',
+	'api_keys',
+	'sessions',
 	'platform_credential',
 	'remedy_write_credential',
 	'remedy_managed',
@@ -83,6 +84,7 @@ function columnsOf(db: Database, schema: string, table: string): string[] {
 // races the WAL and can yield a torn image that only fails later, on restore.
 export function snapshotTo(db: Database, destPath: string): number {
 	if (existsSync(destPath)) unlinkSync(destPath);
+	prepareDatabaseFile(destPath);
 	db.exec(`VACUUM INTO ${JSON.stringify(destPath)}`);
 	return statSync(destPath).size;
 }
@@ -104,8 +106,7 @@ export function exportTo(db: Database, destPath: string): number {
 	return statSync(destPath).size;
 }
 
-// Safety copy into `backups/` next to the live DB, without credentials, pruned
-// to KEEP_BACKUPS.
+// Safety copy into `backups/` next to the live DB, pruned to KEEP_BACKUPS.
 //
 // Failure here is deliberately fatal to the caller: if we cannot take a backup,
 // we do not proceed with the thing the backup exists to undo.
@@ -114,18 +115,15 @@ export function backupDatabase(db: Database, reason: string): BackupInfo | null 
 	if (!dir) return null;
 
 	const backupDir = join(dir, 'backups');
-	mkdirSync(backupDir, { recursive: true });
+	mkdirSync(backupDir, { recursive: true, mode: 0o700 });
+	chmodSync(backupDir, 0o700);
 
 	// Timestamp before reason so a lexicographic sort is a chronological one.
 	// Reason-first sorted every `pre-import` ahead of every `pre-reset` regardless
 	// of age, and the prune below deleted the copy it had just written.
 	const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 	const path = join(backupDir, `spinwatch-${stamp}-${reason}.db`);
-	snapshotTo(db, path);
-	// No credential, so deleting a key in SpinWatch does delete it (#497). An
-	// import keeps the live ones anyway; restoring one by hand means entering them again.
-	stripCredentials(path, true);
-	const bytes = statSync(path).size;
+	const bytes = snapshotTo(db, path);
 
 	// Only our own auto-backups — an operator's file parked here is left alone.
 	const mine = readdirSync(backupDir)
@@ -181,6 +179,18 @@ export function inspectBackupFile(path: string): InspectResult {
 				ok: false,
 				reason: `backup is from a newer SpinWatch (schema ${migrationId}, this build supports ${known}) — upgrade before restoring`,
 			};
+		}
+
+		// The copy reads payload tables by name, so a view under a table's name would
+		// run its query on the live server's thread, and a trigger would fire during
+		// the payload's migration. SpinWatch's schema has neither (#490).
+		const foreign = db
+			.prepare(
+				"SELECT type, name FROM sqlite_master WHERE type IN ('view', 'trigger') OR (type = 'table' AND sql LIKE 'CREATE VIRTUAL%') LIMIT 1",
+			)
+			.get() as { type: string; name: string } | null;
+		if (foreign) {
+			return { ok: false, reason: `not a SpinWatch database (unexpected ${foreign.type} "${foreign.name}")` };
 		}
 
 		const tables = (

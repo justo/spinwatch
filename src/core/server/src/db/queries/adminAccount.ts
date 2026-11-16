@@ -1,4 +1,6 @@
 import type { Database } from 'bun:sqlite';
+import { endAllSessions } from './sessions';
+import { hashToken } from './apiKeys';
 
 // The single SpinWatch admin (#243). See the `db/queries/adminAccount.ts` row in
 // src/core/server/CLAUDE.md for why the environment only seeds it.
@@ -9,7 +11,7 @@ export type AdminAccount = { username: string; passwordHash: string; createdAt: 
 export class AdminAccountError extends Error {}
 
 const MIN_PASSWORD_LENGTH = 8;
-const MAX_PASSWORD_LENGTH = 1024;
+export const MAX_PASSWORD_LENGTH = 1024;
 const MAX_USERNAME_LENGTH = 64;
 
 type Row = { username: string; password_hash: string; created_at: number; updated_at: number };
@@ -75,5 +77,27 @@ export function insertAdminAccount(db: Database, username: string, passwordHash:
 }
 
 export function deleteAdminAccount(db: Database): boolean {
+	endAllSessions(db);
 	return db.prepare('DELETE FROM admin_account WHERE id = 1').run().changes > 0;
+}
+
+// A new password ends every session, including the one that changed it; the
+// route issues that browser a fresh cookie.
+export function changeAdminPassword(
+	db: Database,
+	passwordHash: string,
+	expected: { passwordHash: string; sessionId: string },
+): boolean {
+	return db.transaction(() => {
+		const changed = db
+			.query(`
+			UPDATE admin_account SET password_hash = ?, updated_at = unixepoch()
+			WHERE id = 1 AND password_hash = ?
+			AND EXISTS (SELECT 1 FROM sessions WHERE id_hash = ? AND expires_at >= unixepoch())
+		`)
+			.run(passwordHash, expected.passwordHash, hashToken(expected.sessionId)).changes;
+		if (changed === 0) return false;
+		endAllSessions(db);
+		return true;
+	})();
 }

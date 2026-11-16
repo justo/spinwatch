@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite';
 import type { Tier } from '@spinwatch/hdddb';
 import type { AlertSeverity, AlertSurface } from '@spinwatch/shared';
 import { runMigrations } from './migrations';
+import { prepareDatabaseFile, restrictBackupDirectory } from './files';
 import { upsertIdentity, type IdentityFields } from './identities';
 import { recordStandbyChange } from './queries/changeMarkers';
 
@@ -34,12 +35,11 @@ export type WakeAttribution = {
 };
 
 export function openDb(path: string): Database {
+	prepareDatabaseFile(path);
+	restrictBackupDirectory(path);
 	const db = new Database(path, { create: true });
 	db.exec('PRAGMA journal_mode = WAL');
 	db.exec('PRAGMA foreign_keys = ON');
-	// FAST zeroes a deleted row within its page at no extra I/O, which is where a
-	// deleted key lives (#497); ON would also rewrite every freed page on a prune.
-	db.exec('PRAGMA secure_delete = FAST');
 	runMigrations(db);
 	return db;
 }

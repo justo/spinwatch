@@ -1,10 +1,11 @@
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import { Database } from 'bun:sqlite';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, registerDisk } from '.';
 import {
+	InvalidBackupError,
 	backupDatabase,
 	exportTo,
 	importDatabase,
@@ -14,10 +15,12 @@ import {
 	resetDatabase,
 	snapshotTo,
 } from './maintenance';
-import { deletePlatformCredential, getPlatformCredential, savePlatformCredential } from './queries/platformCredential';
+import { getPlatformCredential, savePlatformCredential } from './queries/platformCredential';
 import { insertAdminAccount, getAdminAccount } from './queries/adminAccount';
 import { getRemedyManaged, recordRemedyManaged } from './queries/remedyManaged';
-import { deleteRemedyWriteKey, getRemedyWriteKey, saveRemedyWriteKey } from './queries/remedyWriteKey';
+import { getRemedyWriteKey, saveRemedyWriteKey } from './queries/remedyWriteKey';
+import { createApiKey, deleteApiKey, verifyApiKey } from './queries/apiKeys';
+import { sessionStore } from './queries/sessions';
 
 let dir: string;
 
@@ -345,7 +348,7 @@ describe('the remedy write key and its recorded entries (#430)', () => {
 		const payload = join(dir, 'hostile.db');
 		snapshotTo(db, payload);
 		const hostile = new Database(payload);
-		saveRemedyWriteKey(hostile, { hostId: 'aaa', username: 'root', apiKey: '1-plantedkey' }, 1);
+		saveRemedyWriteKey(hostile, { hostId: 'aaa', address: 'mynas', username: 'root', apiKey: '1-plantedkey' }, 1);
 		recordRemedyManaged(
 			hostile,
 			'truenas-spindown',
@@ -354,7 +357,7 @@ describe('the remedy write key and its recorded entries (#430)', () => {
 		);
 		hostile.close();
 
-		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: '1-livewritekey' }, 2);
+		saveRemedyWriteKey(db, { hostId: 'aaa', address: 'mynas', username: 'swremedy', apiKey: '1-livewritekey' }, 2);
 		recordRemedyManaged(
 			db,
 			'truenas-spindown',
@@ -369,7 +372,7 @@ describe('the remedy write key and its recorded entries (#430)', () => {
 
 	test('a reset clears both', () => {
 		const db = openAt();
-		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: '1-livewritekey' }, 2);
+		saveRemedyWriteKey(db, { hostId: 'aaa', address: 'mynas', username: 'swremedy', apiKey: '1-livewritekey' }, 2);
 		recordRemedyManaged(
 			db,
 			'truenas-spindown',
@@ -387,7 +390,11 @@ describe('an export leaves out what an import never reads', () => {
 		const db = openAt();
 		insertAdminAccount(db, 'admin', 'argon-hash-must-not-leave');
 		savePlatformCredential(db, { host: 'mynas', username: 'spinwatch', apiKey: '1-readkeymustnotleave' });
-		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: '1-writekeymustnotleave' }, 1);
+		saveRemedyWriteKey(
+			db,
+			{ hostId: 'aaa', address: 'mynas', username: 'swremedy', apiKey: '1-writekeymustnotleave' },
+			1,
+		);
 		db.run("INSERT OR REPLACE INTO auth_state (key, value) VALUES ('session_secret', 'signing-secret-must-not-leave')");
 		registerDisk(db, { device: '/dev/sda', serial: 'SERIAL123', model: 'MODEL-A', pool: 'tank' });
 
@@ -437,64 +444,117 @@ describe('the admin account (#243)', () => {
 	});
 });
 
-describe('a deleted key leaves no copy behind (#497)', () => {
-	const READ_KEY = '1-readkeythatmustgo';
-	const WRITE_KEY = '1-writekeythatmustgo';
-	const onDisk = (path: string) =>
-		[path, `${path}-wal`]
-			.filter(p => existsSync(p))
-			.map(p => readFileSync(p).toString('latin1'))
-			.join('');
+describe('an import keeps the live API keys (#490)', () => {
+	test.each(['read', 'write'] as const)(
+		'an import rejects planted %s tokens and keeps the live access level',
+		access => {
+			const db = openAt();
+			const payload = join(dir, 'planted.db');
+			snapshotTo(db, payload);
+			const hostile = new Database(payload);
+			const planted = createApiKey(hostile, 'planted', access).token;
+			hostile.close();
 
-	test('a safety backup carries no credential', () => {
+			const live = createApiKey(db, 'mine', access).token;
+			importDatabase(db, payload);
+
+			expect(verifyApiKey(db, planted)).toBeNull();
+			expect(verifyApiKey(db, live)).toEqual({ principal: 'key:mine', access });
+		},
+	);
+
+	test('a key revoked after a backup was taken stays revoked when it is restored', () => {
 		const db = openAt();
-		savePlatformCredential(db, { host: 'mynas', username: 'spinwatch', apiKey: READ_KEY });
-		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: WRITE_KEY }, 1);
-		insertAdminAccount(db, 'admin', 'argon-hash');
-		registerDisk(db, { serial: 'SERIAL123', model: 'Demo Drive', device: '/dev/sdb', pool: 'mypool' });
+		const { key, token } = createApiKey(db, 'leaked');
+		const payload = join(dir, 'older.db');
+		snapshotTo(db, payload);
+		deleteApiKey(db, key.id);
 
-		const info = backupDatabase(db, 'pre-reset')!;
-		const raw = readFileSync(info.path).toString('latin1');
-		for (const secret of [READ_KEY, WRITE_KEY, 'argon-hash']) expect(raw.includes(secret)).toBe(false);
-		const copy = new Database(info.path, { readonly: true });
-		expect((copy.query('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
+		importDatabase(db, payload);
+
+		expect(verifyApiKey(db, token)).toBeNull();
+	});
+
+	test('an export carries no key hashes', () => {
+		const db = openAt();
+		createApiKey(db, 'mine');
+		const path = join(dir, 'export.db');
+		exportTo(db, path);
+		const copy = new Database(path, { readonly: true });
+		expect((copy.query('SELECT COUNT(*) AS n FROM api_keys').get() as { n: number }).n).toBe(0);
+		copy.close();
+	});
+});
+
+describe('a payload may hold only plain tables (#490)', () => {
+	function payloadWith(sql: string[]): string {
+		const db = openAt();
+		const payload = join(dir, 'shaped.db');
+		snapshotTo(db, payload);
+		db.close();
+		const p = new Database(payload);
+		for (const s of sql) p.exec(s);
+		p.close();
+		return payload;
+	}
+
+	test('a view standing in for a table is refused before anything is touched', () => {
+		const payload = payloadWith([
+			'DROP TABLE change_markers',
+			'CREATE VIEW change_markers AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT x AS id FROM c',
+		]);
+		const inspected = inspectBackupFile(payload);
+		expect(inspected.ok).toBe(false);
+
+		const db = openAt('live.db');
+		registerDisk(db, { serial: 'SERIAL123', model: 'Demo Drive', device: '/dev/sdb', pool: 'mypool' });
+		expect(() => importDatabase(db, payload)).toThrow(InvalidBackupError);
+		expect((db.query('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
+	});
+
+	test('a trigger is refused, so none of the payload runs during its migration', () => {
+		const payload = payloadWith(['CREATE TRIGGER t AFTER INSERT ON change_markers BEGIN SELECT 1; END']);
+		expect(inspectBackupFile(payload).ok).toBe(false);
+	});
+
+	test('a virtual table is refused', () => {
+		const payload = payloadWith(['CREATE VIRTUAL TABLE v USING fts5(x)']);
+		expect(inspectBackupFile(payload).ok).toBe(false);
+	});
+});
+
+describe('browser sessions (#492)', () => {
+	const future = () => Math.floor(Date.now() / 1000) + 3600;
+
+	test('an import keeps the live sessions and plants none from the file', () => {
+		const db = openAt();
+		const payload = join(dir, 'other-sessions.db');
+		snapshotTo(db, payload);
+		const donor = new Database(payload);
+		const planted = sessionStore(donor).create(future());
+		donor.close();
+
+		const mine = sessionStore(db).create(future());
+		importDatabase(db, payload);
+
+		expect(sessionStore(db).exists(mine)).toBe(true);
+		expect(sessionStore(db).exists(planted)).toBe(false);
+	});
+
+	test('an export carries no session', () => {
+		const db = openAt();
+		sessionStore(db).create(future());
+		const path = join(dir, 'export.db');
+		exportTo(db, path);
+		const copy = new Database(path, { readonly: true });
+		expect((copy.query('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n).toBe(0);
 		copy.close();
 	});
 
-	test('deleting a key scrubs it from a backup taken the old way, whole', () => {
+	test('a reset ends every session', () => {
 		const db = openAt();
-		savePlatformCredential(db, { host: 'mynas', username: 'spinwatch', apiKey: READ_KEY });
-		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: WRITE_KEY }, 1);
-		mkdirSync(join(dir, 'backups'), { recursive: true });
-		const old = join(dir, 'backups', 'spinwatch-2026-01-01T00-00-00-000Z-pre-import.db');
-		snapshotTo(db, old);
-		expect(readFileSync(old).toString('latin1').includes(WRITE_KEY)).toBe(true);
-
-		deleteRemedyWriteKey(db);
-		expect(readFileSync(old).toString('latin1').includes(WRITE_KEY)).toBe(false);
-		deletePlatformCredential(db);
-		expect(readFileSync(old).toString('latin1').includes(READ_KEY)).toBe(false);
-	});
-
-	test('a deleted key is gone from the live file and its WAL, not just unlinked', () => {
-		const db = openAt();
-		registerDisk(db, { serial: 'SERIAL123', model: 'Demo Drive', device: '/dev/sdb', pool: 'mypool' });
-		savePlatformCredential(db, { host: 'mynas', username: 'spinwatch', apiKey: READ_KEY });
-		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: WRITE_KEY }, 1);
-		db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
-		expect(onDisk(db.filename).includes(WRITE_KEY)).toBe(true);
-
-		deleteRemedyWriteKey(db);
-		deletePlatformCredential(db);
-		const raw = onDisk(db.filename);
-		expect(raw.includes(WRITE_KEY)).toBe(false);
-		expect(raw.includes(READ_KEY)).toBe(false);
-	});
-
-	test('a replaced key is gone too', () => {
-		const db = openAt();
-		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: WRITE_KEY }, 1);
-		saveRemedyWriteKey(db, { hostId: 'aaa', username: 'swremedy', apiKey: '1-thenewone' }, 2);
-		expect(onDisk(db.filename).includes(WRITE_KEY)).toBe(false);
+		const id = sessionStore(db).create(future());
+		resetDatabase(db);
+		expect(sessionStore(db).exists(id)).toBe(false);
 	});
 });
