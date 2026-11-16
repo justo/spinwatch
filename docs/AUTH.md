@@ -151,7 +151,8 @@ used for automatic undo.
 ## Credentials on disk (#497)
 
 SpinWatch keeps its database in a private application volume. The live database,
-SQLite sidecars, and newly created snapshots use owner-only permissions (`0600`);
+SQLite sidecars, uploaded database files, and new snapshots use owner-only
+permissions (`0600`);
 the internal backups directory is owner-only (`0700`). Log permissions are unchanged.
 
 Internal safety backups remain complete recovery points, including credentials,

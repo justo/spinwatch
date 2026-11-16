@@ -17,6 +17,7 @@ import { type AuthVars, createLoginRateLimiter } from '../../auth';
 import { getAdminAccount } from '../../db/queries/adminAccount';
 import { log } from '../../log';
 import { bumpDataEpoch } from '../../timeline/epoch';
+import { prepareDatabaseFile } from '../../db/files';
 import {
 	backupDatabase,
 	importDatabase,
@@ -219,6 +220,7 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 
 		const path = tempPath('import');
 		try {
+			prepareDatabaseFile(path);
 			await Bun.write(path, bytes);
 
 			const result = await exclusive(async () => {
