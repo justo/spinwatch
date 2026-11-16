@@ -411,6 +411,17 @@ export type KbDigest = {
 	empty: boolean;
 };
 
+// Power tiers a newer drive database reclassified in stored history (#512).
+export type TierNoticeDisk = {
+	diskId: number;
+	label: string | null;
+	device: string | null;
+	model: string | null;
+	changes: { rawState: string; from: string; to: string; readings: number }[];
+};
+
+export type TierNotice = { since: number; empty: boolean; disks: TierNoticeDisk[] };
+
 export type KbProgram = {
 	id: string;
 	label: string;
