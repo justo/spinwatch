@@ -478,7 +478,7 @@ export type IdentityActivity = {
 
 // One continuous run of IO — what a timeline bar is. Epoch seconds, as
 // everywhere here; `endedAt` is null while it is still going.
-export type IdentityInstance = {
+export type IdentityEvent = {
 	id: number;
 	pool: string;
 	dataset: string | null;
@@ -493,7 +493,7 @@ export type IdentityInstance = {
 // A cause with no process behind it (#210). Same page, different template.
 export type { CauseSource };
 
-export type CauseInstance = {
+export type CauseEvent = {
 	id: number;
 	pool: string | null;
 	startedAt: number;
@@ -510,13 +510,13 @@ export type CauseDetail = {
 	kind: 'maintenance' | 'attribution';
 	operation: string | null;
 	activity: {
-		instances: number;
+		events: number;
 		wakes: number;
 		pools: string[];
 		firstActivityAt: number | null;
 		lastActivityAt: number | null;
 	};
-	instances: CauseInstance[];
+	events: CauseEvent[];
 	// Absent from a server predating #182.
 	guidance?: KbGuidance | null;
 };
@@ -560,6 +560,8 @@ export type SystemInfo = {
 export type ApiKey = {
 	id: number;
 	name: string;
+	// 'read' is GET only (#496).
+	access: 'read' | 'write';
 	prefix: string;
 	created_at: number;
 	last_used_at: number | null;

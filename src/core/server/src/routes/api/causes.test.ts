@@ -37,8 +37,8 @@ function attribution(
 type Body = {
 	kind: string;
 	operation: string | null;
-	activity: { instances: number; wakes: number; pools: string[] };
-	instances: {
+	activity: { events: number; wakes: number; pools: string[] };
+	events: {
 		pool: string | null;
 		startedAt: number;
 		endedAt: number | null;
@@ -57,9 +57,9 @@ describe('GET /causes/:source/:name', () => {
 		).json()) as Body;
 		expect(body.kind).toBe('maintenance');
 		expect(body.operation).toBe('scrub');
-		expect(body.activity.instances).toBe(1);
+		expect(body.activity.events).toBe(1);
 		expect(body.activity.pools).toEqual(['pool2']);
-		expect(body.instances[0]!.endedAt).toBeNull(); // still running
+		expect(body.events[0]!.endedAt).toBeNull(); // still running
 	});
 
 	test('a scrub that woke nothing still has a page', async () => {
@@ -89,10 +89,10 @@ describe('GET /causes/:source/:name', () => {
 		const body = (await (await get(a, '/causes/journal/zed')).json()) as Body;
 		expect(body.kind).toBe('attribution');
 		expect(body.operation).toBeNull();
-		expect(body.activity.instances).toBe(1);
-		expect(body.instances[0]!.detail).toBe('zed.service · scrub_start');
+		expect(body.activity.events).toBe(1);
+		expect(body.events[0]!.detail).toBe('zed.service · scrub_start');
 		// An attribution window is not a run: it ends at the last event seen.
-		expect(body.instances[0]!.endedAt).toBe(T + 30);
+		expect(body.events[0]!.endedAt).toBe(T + 30);
 	});
 
 	test('a name nothing was ever recorded under is a 404, not a page of zeroes', async () => {
@@ -120,7 +120,7 @@ describe('GET /causes/:source/:name', () => {
 		expect(zed.guidance).toBeNull();
 	});
 
-	test('guidance is served by cause key without a recorded instance', async () => {
+	test('guidance is served by cause key without a recorded event', async () => {
 		const a = app();
 		const scrub = (await (await get(a, '/knowledge/guidance/zfs/ZFS%20scrub')).json()) as {
 			guidance: Guidance | null;
@@ -140,7 +140,7 @@ describe('GET /causes/:source/:name', () => {
 
 		const body = (await (await get(a, '/causes/zfs/ZFS%20scrub')).json()) as Body;
 		expect(body.kind).toBe('attribution');
-		expect(body.activity.instances).toBe(1);
-		expect(body.instances).toHaveLength(1);
+		expect(body.activity.events).toBe(1);
+		expect(body.events).toHaveLength(1);
 	});
 });

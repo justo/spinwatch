@@ -35,10 +35,22 @@ export function platformRoutes(db: Database, probe?: ProbeClient | null) {
 			return c.json({ error: 'invalid request body' }, 400);
 		}
 
+		if (!body || typeof body !== 'object' || Array.isArray(body)) {
+			return c.json({ error: 'invalid request body' }, 400);
+		}
+		for (const key of ['host', 'username', 'api_key', 'auth_mechanism'] as const) {
+			if (body[key] !== undefined && typeof body[key] !== 'string') {
+				return c.json({ error: `${key} must be a string` }, 400);
+			}
+		}
+		if (body.tls_skip_verify !== undefined && typeof body.tls_skip_verify !== 'boolean') {
+			return c.json({ error: 'tls_skip_verify must be a boolean' }, 400);
+		}
+
 		const candidate: ProbePlatformCredential = {
-			host: (body.host ?? '').trim(),
-			username: (body.username ?? '').trim(),
-			api_key: body.api_key ?? '',
+			host: typeof body?.host === 'string' ? body.host.trim() : '',
+			username: typeof body?.username === 'string' ? body.username.trim() : '',
+			api_key: typeof body?.api_key === 'string' ? body.api_key : '',
 			tls_skip_verify: body.tls_skip_verify ?? true,
 			auth_mechanism: body.auth_mechanism ?? 'auto',
 		};
@@ -50,9 +62,9 @@ export function platformRoutes(db: Database, probe?: ProbeClient | null) {
 		let credential;
 		try {
 			credential = savePlatformCredential(db, {
-				host: body.host ?? '',
-				username: body.username ?? '',
-				apiKey: body.api_key ?? '',
+				host: candidate.host,
+				username: candidate.username,
+				apiKey: candidate.api_key,
 				tlsSkipVerify: body.tls_skip_verify,
 				mechanism: body.auth_mechanism,
 			});

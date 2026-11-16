@@ -35,10 +35,11 @@ export default function Drives() {
 	const [loading, setLoading] = useState(true);
 
 	useEffect(() => {
-		api.getDisks().then(d => {
-			setDisks(d);
-			setLoading(false);
-		});
+		api
+			.getDisks()
+			.then(setDisks)
+			.catch(() => {})
+			.finally(() => setLoading(false));
 	}, []);
 
 	if (loading) return <div className="loading">Loading…</div>;

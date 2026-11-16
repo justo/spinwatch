@@ -7,9 +7,22 @@ export function useSseConnection(): void {
 		useStore.getState().setConnectionStatus('connecting');
 		const es = new EventSource('/api/stream');
 
+		let opened = false;
 		const onOpen = () => {
 			useStore.getState().setConnectionStatus('connected');
 			useStore.getState().setConnectionError(null);
+			// A reconnect may have missed state or alert events; reload what they carried.
+			if (opened) {
+				useStore
+					.getState()
+					.loadDrives()
+					.catch(() => {});
+				useStore
+					.getState()
+					.loadAlerts()
+					.catch(() => {});
+			}
+			opened = true;
 		};
 
 		const onState = (e: MessageEvent) => {

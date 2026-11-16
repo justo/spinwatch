@@ -13,7 +13,7 @@ import { managedFacts, TRUENAS_VERSION_KEY } from '../remedies/context';
 import { REMEDIES } from '../remedies/registry';
 import type { Remedy } from '../remedies/types';
 import { versionGate } from '../remedies/version';
-import { managedBlocker } from '../remedies/policy';
+import { managedBlocker, pausedMessage } from '../remedies/policy';
 import { planFingerprint } from './fingerprint';
 
 // The managed path (#430). See the `src/remedyActions/` row in src/core/server/CLAUDE.md.
@@ -46,6 +46,15 @@ function lend(platform: PlatformCredential, key: { username: string; apiKey: str
 		auth_mechanism: platform.mechanism,
 	};
 }
+
+// PLAIN puts the key itself on the wire, so the write key never follows a
+// connection pinned to it: `auto` takes SCRAM wherever the NAS offers it.
+function lendWriteKey(platform: PlatformCredential, key: { username: string; apiKey: string }): ProbeRemedyCredential {
+	return { ...lend(platform, key), auth_mechanism: platform.mechanism === 'plain' ? 'auto' : platform.mechanism };
+}
+
+const UNENCRYPTED = /^\s*(ws|http):\/\//i;
+const NEEDS_TLS = 'The write key is only sent over TLS. Change the TrueNAS address to wss:// (Settings › TrueNAS).';
 
 // Identify the destination with its read key before sending any stored write key.
 async function readTarget(db: Database, probe: RemedyProbe) {
@@ -95,12 +104,15 @@ async function send(
 	} catch (e) {
 		return refused('unavailable', errString(e));
 	}
+	// Compared with the address about to be dialled, not a second read of it (#489).
+	if (key.address !== target.platform.host) return refused('unavailable', pausedMessage(key.address ?? ''));
 	if (key.hostId !== target.hostId) {
 		return refused(
 			'unavailable',
 			'The stored write key belongs to a different NAS. Delete it and enter a key for this NAS.',
 		);
 	}
+	if (UNENCRYPTED.test(target.platform.host)) return refused('unavailable', NEEDS_TLS);
 	if (action === 'apply') {
 		const blocker = managedBlocker(r, versionGate(r.targets, target.version), target.version, managedFacts(db));
 		if (blocker) return refused('unavailable', blocker);
@@ -109,7 +121,12 @@ async function send(
 	if (action === 'apply' && !systemChangesEnabled(getConfig(db))) {
 		return refused('unavailable', 'System changes is switched off.');
 	}
-	if (currentKey?.apiKey !== key.apiKey || currentKey.username !== key.username || currentKey.hostId !== key.hostId) {
+	if (
+		currentKey?.apiKey !== key.apiKey ||
+		currentKey.username !== key.username ||
+		currentKey.hostId !== key.hostId ||
+		currentKey.address !== key.address
+	) {
 		return refused('unavailable', 'The write key changed during validation. Try again.');
 	}
 	const prior = getRemedyManaged(db, r.id, target.hostId);
@@ -125,7 +142,7 @@ async function send(
 	}
 	let res: RemedyActionResult;
 	try {
-		res = await probe.remedyAction({ action, credential: lend(target.platform, key), ...body, recorded });
+		res = await probe.remedyAction({ action, credential: lendWriteKey(target.platform, key), ...body, recorded });
 	} catch (e) {
 		// No answer means no ids to record: what was created, if anything, the next
 		// tagged read shows, and a second apply keeps it rather than duplicating it.
@@ -188,13 +205,14 @@ export async function saveValidatedWriteKey(
 ): Promise<RemedyActionResult> {
 	try {
 		const target = await readTarget(db, probe);
-		const result = await probe.validateRemedyCredential(lend(target.platform, key));
+		if (UNENCRYPTED.test(target.platform.host)) return refused('unavailable', NEEDS_TLS);
+		const result = await probe.validateRemedyCredential(lendWriteKey(target.platform, key));
 		if (!result.ok) return result;
 		if (!systemChangesEnabled(getConfig(db))) return refused('unavailable', 'System changes is switched off.');
 		if (getPlatformCredential(db)?.revision !== target.platform.revision) {
 			return refused('unavailable', 'The TrueNAS connection changed during validation. Try again.');
 		}
-		saveRemedyWriteKey(db, { ...key, hostId: target.hostId }, now);
+		saveRemedyWriteKey(db, { ...key, hostId: target.hostId, address: target.platform.host }, now);
 		return result;
 	} catch (e) {
 		return refused('unreachable', `The probe did not answer: ${errString(e)}`);

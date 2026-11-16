@@ -37,7 +37,8 @@ function lines(digest: KbDigest) {
 				<strong>{count(digest.identified.identities)}</strong>{' '}
 				{plural(digest.identified.identities, 'process', 'processes')} previously unknown{' '}
 				{digest.identified.identities === 1 ? 'is' : 'are'} now identified, covering{' '}
-				<strong>{count(digest.identified.events)}</strong> {plural(digest.identified.events, 'event', 'events')}.
+				<strong className="sw-kbdigest__events">{count(digest.identified.events)}</strong>{' '}
+				{plural(digest.identified.events, 'event', 'events')}.
 			</Line>,
 		);
 	}
@@ -47,7 +48,8 @@ function lines(digest: KbDigest) {
 			<Line key="reattributed" tone="good">
 				<strong>{count(digest.reattributed.identities)}</strong>{' '}
 				{plural(digest.reattributed.identities, 'process', 'processes')} matched a more specific program, covering{' '}
-				<strong>{count(digest.reattributed.events)}</strong> {plural(digest.reattributed.events, 'event', 'events')}.
+				<strong className="sw-kbdigest__events">{count(digest.reattributed.events)}</strong>{' '}
+				{plural(digest.reattributed.events, 'event', 'events')}.
 			</Line>,
 		);
 	}
@@ -63,7 +65,7 @@ function lines(digest: KbDigest) {
 				{digest.guidanceUpdated.programs === 1 ? 'has' : 'have'} updated guidance
 				{covers ? (
 					<>
-						, affecting <strong>{count(digest.guidanceUpdated.events)}</strong>{' '}
+						, affecting <strong className="sw-kbdigest__events">{count(digest.guidanceUpdated.events)}</strong>{' '}
 						{plural(digest.guidanceUpdated.events, 'event', 'events')}.
 					</>
 				) : (
@@ -96,7 +98,7 @@ export function KnowledgeDigestCard() {
 	const title = digest.initialImport ? 'Known causes identified' : "What's new in known causes";
 	const intro = digest.initialImport
 		? 'SpinWatch now recognises common causes of drive activity and has labelled your history.'
-		: 'Since you last looked:';
+		: 'Since you last looked';
 
 	return (
 		<Card
@@ -104,7 +106,7 @@ export function KnowledgeDigestCard() {
 			accent
 			meta={
 				<Button variant="ghost" onClick={dismiss} aria-label="Dismiss">
-					Dismiss
+					dismiss
 				</Button>
 			}
 		>

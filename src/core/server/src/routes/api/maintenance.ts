@@ -1,9 +1,5 @@
 // Database maintenance endpoints: export, import and reset the whole database.
 //
-// These deliberately do NOT require auth to be configured. SpinWatch runs open
-// when the operator sets no credentials (docs/AUTH.md), and gating one corner
-// of /api while the rest answers freely protects nothing.
-//
 // The controls below defend against accidents and hostile pages, not against
 // the operator: POST only (a SameSite=Lax cookie still rides a top-level GET),
 // a confirmation header no cross-origin request can set without a preflight
@@ -156,8 +152,8 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 		}
 	}
 
-	// Never cached. Credentials, the signing secret and the admin's hash are left out
-	// (EXPORT_OMITTED); API-key hashes stay, since an import restores them.
+	// Never cached. Credential tables, including API-key hashes, are left out
+	// (EXPORT_OMITTED), matching what an import preserves.
 	app.post('/maintenance/export', async c => {
 		const blocked = requireConfirmation(c, 'export');
 		if (blocked) return blocked;

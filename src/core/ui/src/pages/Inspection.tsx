@@ -217,7 +217,7 @@ export default function Inspection() {
 						<span>Observed {Math.round(data.coverage_24h * 100)}% of the last 24h</span>
 						{!data.recording && <Badge tone="alert">Probe not recording</Badge>}
 						<button type="button" className="sw-btn sw-btn--ghost" onClick={load}>
-							Refresh
+							↻ refresh
 						</button>
 					</div>
 				)}

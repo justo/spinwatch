@@ -383,6 +383,46 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		// Existing keys become read-only, by decision on #496.
+		id: 20,
+		name: 'api key access',
+		up(db) {
+			const columns = (db.query('PRAGMA table_info(api_keys)').all() as { name: string }[]).map(c => c.name);
+			if (columns.includes('access')) return;
+			db.exec(
+				"ALTER TABLE api_keys ADD COLUMN access TEXT NOT NULL DEFAULT 'read' CHECK (access IN ('read', 'write'))",
+			);
+		},
+	},
+	{
+		// Cookies issued before this carry no session id, so everyone signs in once (#492).
+		id: 21,
+		name: 'sessions',
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS sessions (
+          id_hash TEXT PRIMARY KEY,
+          expires_at INTEGER NOT NULL,
+          created_at INTEGER NOT NULL DEFAULT (unixepoch())
+        )
+      `);
+		},
+	},
+	{
+		// The current address may have changed since entry; legacy keys stay paused (#489).
+		id: 22,
+		name: 'bind the write key to its address',
+		up(db) {
+			const columns = (db.query('PRAGMA table_info(remedy_write_credential)').all() as { name: string }[]).map(
+				c => c.name,
+			);
+			if (columns.includes('address')) return;
+			db.exec(`
+        ALTER TABLE remedy_write_credential ADD COLUMN address TEXT;
+      `);
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

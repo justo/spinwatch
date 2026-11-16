@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Card } from '../components/ui/Card';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 
 type Row = Record<string, unknown>;
@@ -149,7 +150,7 @@ export default function Debug() {
 				<span className="page-title">Debug</span>
 				<div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
 					{ts && <span className="header-meta">as of {ts}</span>}
-					<button onClick={refresh} disabled={loading} style={{ fontSize: '0.8rem', padding: '3px 10px' }}>
+					<button type="button" className="sw-btn sw-btn--secondary" onClick={refresh} disabled={loading}>
 						{loading ? 'Loading…' : 'Refresh'}
 					</button>
 				</div>
@@ -159,7 +160,11 @@ export default function Debug() {
 				{!data ? (
 					<div className="loading">Loading…</div>
 				) : (
-					TABLE_ORDER.map(name => <DbTable key={name} name={name} rows={data[name] ?? []} />)
+					<Card title="Raw tables" meta={`${TABLE_ORDER.length} tables`}>
+						{TABLE_ORDER.map(name => (
+							<DbTable key={name} name={name} rows={data[name] ?? []} />
+						))}
+					</Card>
 				)}
 			</div>
 		</div>

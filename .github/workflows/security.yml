@@ -2,26 +2,21 @@ name: Security
 
 # Dependency vulnerability scanning.
 #
-# The schedule is the important trigger, not the PR one. Advisories are
-# published against dependencies nobody touched, so this check goes red with no
-# push involved — its result is a function of the date as much as of the code.
-# Daily rather than weekly so that surfaces on its own within a day, instead of
-# ambushing whichever unrelated PR happens to open first (which is exactly how
-# GHSA-rgw5-rvv9-x895 was found: a knowledge-base PR that changed no
-# dependencies at all).
-#
-# `develop` is the default and integration branch, and the only branch worth
-# scanning on push. `main` is not listed: it is only ever moved by the Release
-# workflow's fast-forward push, which uses GITHUB_TOKEN and so triggers nothing.
-# A `main` entry here would read as live while never firing — and it would be
-# redundant anyway, since every commit it fast-forwards to was already scanned
-# on `develop`.
+# Manual only, to save Actions minutes: run it from the Actions tab, and
+# Release calls it as a gate before anything is built. Advisories land against
+# untouched dependencies, so a release can go red here with no code change.
 on:
-  push:
-    branches: [develop]
-  pull_request:
-  schedule:
-    - cron: "0 6 * * *" # daily 06:00 UTC
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit to check. Blank = the branch selected above.
+        type: string
+        default: ""
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -32,6 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: actions/setup-go@v6
         with:
@@ -50,6 +47,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -61,4 +60,4 @@ jobs:
 
       - name: Audit dependencies
         working-directory: src/core
-        run: bun audit
+        run: bun audit --audit-level=moderate

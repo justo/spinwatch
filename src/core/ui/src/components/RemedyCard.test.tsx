@@ -27,7 +27,7 @@ describe('RemedyCard', () => {
 		expect(screen.getByText('Offered')).toBeInTheDocument();
 		const why = container.querySelector('[data-section="why"]') as HTMLElement;
 		expect(within(why).getByText(/backup-1/)).toBeInTheDocument();
-		expect(within(why).getByText(/past its 30 min standby timer/)).toBeInTheDocument();
+		expect(within(why).getByText(/beyond the expected standby window for its 30 min timer/)).toBeInTheDocument();
 		expect(within(why).getByRole('link', { name: 'See the Sleep inspection' })).toHaveAttribute('href', '/inspection');
 		expect(screen.getByText(/Unloads the drivetemp/)).toBeInTheDocument();
 		expect(screen.getByText('No SATA disk temperatures in TrueNAS.')).toBeInTheDocument();

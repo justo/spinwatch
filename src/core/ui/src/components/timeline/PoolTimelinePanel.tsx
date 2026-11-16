@@ -8,7 +8,7 @@ import { useStore } from '../../store';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { PoolCaret, StatusStat, TrackRow } from './panelChrome';
 import { makeScale, overscanWindow } from './lib/timeWindow';
-import { fmtDateTime, fmtDur } from './lib/format';
+import { fmtDateTime, spanLabel } from './lib/format';
 import { EMPTY_SERIES, foldPool, stateAt, windowStats } from './lib/stateSeries';
 import { paletteFor, isAwake } from './tracks/powerStatePalette';
 import { PowerStateTrack, POWER_TRACK_HEIGHT } from './tracks/PowerStateTrack';
@@ -285,7 +285,7 @@ export function PoolTimelinePanel({
 			style={{
 				background: 'var(--ink-1)',
 				border: 'var(--border-1)',
-				borderTop: `2px solid ${isLive ? 'var(--accent)' : 'var(--accent-dim)'}`,
+				borderLeft: `3px solid ${poolSeverity === 'normal' ? (isLive ? 'var(--accent)' : 'var(--accent-dim)') : poolSeverity === 'critical' ? 'var(--alert)' : 'var(--warn)'}`,
 				borderRadius: 'var(--r-md)',
 				overflow: 'hidden',
 				fontFamily: 'var(--font-mono)',
@@ -329,17 +329,12 @@ export function PoolTimelinePanel({
 						<span
 							data-testid="pool-vdev-pill"
 							title={statusText ? `zpool: ${health} — ${statusText}` : `zpool: ${health}`}
-							style={{
-								fontSize: 9,
-								fontWeight: 700,
-								letterSpacing: '0.08em',
-								color: poolSeverity === 'critical' ? 'var(--alert)' : 'var(--warn)',
-							}}
+							className={'sw-vdev-chip sw-vdev-chip--' + (poolSeverity === 'critical' ? 'alert' : 'warn')}
 						>
 							{health}
 						</span>
 					)}
-					<span style={{ fontSize: 10, color: 'var(--fg-3)', letterSpacing: '0.02em' }}>
+					<span className="sw-pool-meta">
 						{attachedCount} disk{attachedCount !== 1 ? 's' : ''}
 						{missingCount > 0 && ` · ${missingCount} missing`}
 					</span>
@@ -377,7 +372,7 @@ export function PoolTimelinePanel({
 					{isLive ? 'now' : fmtDateTime(window.end, hour12)}
 				</span>
 				<span style={{ color: 'var(--ink-4)' }}>·</span>
-				<span>{fmtDur(window.end - window.start)} window</span>
+				<span>{spanLabel(window.end - window.start)} window</span>
 				<div className="dtp-rangestrip__right">
 					<LiveFollowButton follow={follow} window={window} now={now} onToggle={onToggleFollow} />
 					<ZoomDropdown value={preset} onChange={onPreset} />
@@ -501,13 +496,10 @@ export function PoolTimelinePanel({
 																	write: m.drive.vdev_write,
 																	cksum: m.drive.vdev_cksum,
 																})}
-																style={{
-																	fontSize: 9,
-																	fontWeight: 700,
-																	letterSpacing: '0.08em',
-																	color:
-																		vdevSeverity(m.drive.vdev_state) === 'critical' ? 'var(--alert)' : 'var(--warn)',
-																}}
+																className={
+																	'sw-vdev-chip sw-vdev-chip--' +
+																	(vdevSeverity(m.drive.vdev_state) === 'critical' ? 'alert' : 'warn')
+																}
 															>
 																{m.drive.vdev_state}
 															</span>

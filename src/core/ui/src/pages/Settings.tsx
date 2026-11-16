@@ -5,6 +5,7 @@ import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Toggle } from '../components/ui/Toggle';
 import { ApiKeysCard } from '../components/ApiKeysCard';
+import { AccountCard } from '../components/AccountCard';
 import { PlatformCard } from '../components/PlatformCard';
 import { DatabaseCard } from '../components/DatabaseCard';
 import { PoolsCard } from '../components/PoolsCard';
@@ -49,6 +50,7 @@ export default function Settings() {
 	const [saved, setSaved] = useState<Draft | null>(null);
 	const [draft, setDraft] = useState<Draft | null>(null);
 	const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+	const [connectionRevision, setConnectionRevision] = useState(0);
 
 	useEffect(() => {
 		api.getConfig().then(cfg => {
@@ -105,7 +107,7 @@ export default function Settings() {
 			<Card title="Display">
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">Time Format</div>
+						<div className="sw-set-label">Time format</div>
 						<div className="sw-set-help">Applies to graphs, event timestamps, and debug tables</div>
 					</div>
 					<div className="sw-set-control">
@@ -122,7 +124,7 @@ export default function Settings() {
 			<Card title="Polling">
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">Poll Interval</div>
+						<div className="sw-set-label">Poll interval</div>
 						<div className="sw-set-help">How often to query each drive's power state</div>
 					</div>
 					<div className="sw-set-control">
@@ -141,7 +143,7 @@ export default function Settings() {
 
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">Heartbeat Interval</div>
+						<div className="sw-set-label">Heartbeat interval</div>
 						<div className="sw-set-help">
 							How often the poll loop stamps a liveness heartbeat for the sidebar indicator
 						</div>
@@ -162,7 +164,7 @@ export default function Settings() {
 
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">EPC Timer Recheck</div>
+						<div className="sw-set-label">EPC timer recheck</div>
 						<div className="sw-set-help">
 							How long a drive's power-timer reading stays good before it is read again. Only a reboot or a TrueNAS disk
 							change moves these, so raising it costs nothing; the re-read runs in the background and never wakes a
@@ -197,7 +199,7 @@ export default function Settings() {
 
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">Attribution Window</div>
+						<div className="sw-set-label">Attribution window</div>
 						<div className="sw-set-help">Time window around a wake to search for writes</div>
 					</div>
 					<div className="sw-set-control">
@@ -235,7 +237,7 @@ export default function Settings() {
 
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">Sample Interval</div>
+						<div className="sw-set-label">Sample interval</div>
 						<div className="sw-set-help">How often to drain new IO events into activity sessions</div>
 					</div>
 					<div className="sw-set-control">
@@ -255,7 +257,7 @@ export default function Settings() {
 
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">Session Gap</div>
+						<div className="sw-set-label">Session gap</div>
 						<div className="sw-set-help">
 							Idle gap that ends a session; activity within the gap extends one session, a longer pause starts a new one
 						</div>
@@ -277,7 +279,7 @@ export default function Settings() {
 
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">Session Retention</div>
+						<div className="sw-set-label">Session retention</div>
 						<div className="sw-set-help">
 							How long to keep activity sessions — kept short, this data is dense (0 = keep forever)
 						</div>
@@ -304,7 +306,7 @@ export default function Settings() {
 			<Card title="Data">
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">Retention Period</div>
+						<div className="sw-set-label">Retention period</div>
 						<div className="sw-set-help">How long to keep state history and wake events (0 = keep forever)</div>
 					</div>
 					<div className="sw-set-control">
@@ -326,7 +328,7 @@ export default function Settings() {
 
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">Platter I/O Retention</div>
+						<div className="sw-set-label">Platter I/O retention</div>
 						<div className="sw-set-help">
 							How long to keep each drive's per-minute disk I/O — dense, a row per drive per minute
 						</div>
@@ -366,7 +368,7 @@ export default function Settings() {
 						/>
 					</div>
 				</div>
-				<StoredWriteKey />
+				<StoredWriteKey key={connectionRevision} />
 			</Card>
 
 			<div className="sw-set-actions">
@@ -381,8 +383,9 @@ export default function Settings() {
 			</div>
 
 			<PoolsCard />
-			<PlatformCard />
+			<PlatformCard onConnectionChange={() => setConnectionRevision(revision => revision + 1)} />
 			<LogLevelCard />
+			<AccountCard />
 			<ApiKeysCard />
 			<DatabaseCard />
 		</div>

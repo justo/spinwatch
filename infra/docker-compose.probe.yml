@@ -45,7 +45,8 @@ services:
     environment:
       SOCKET_PATH: /run/spinwatch/probe.sock
       DEBUG_PORT: "7072"
-      API_KEY: ${API_KEY:-}
+      # Required: the probe will not open the port without a key (#480).
+      API_KEY: ${API_KEY:?set API_KEY; the probe does not serve TCP without one}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     restart: unless-stopped
 
