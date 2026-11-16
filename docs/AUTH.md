@@ -124,16 +124,27 @@ default — shows nothing.
 
 ## Managed remedy write keys
 
-A managed remedy needs a separate SYSTEM_CRON_WRITE key. Before saving or using
-that key, SpinWatch authenticates with the read credential and asks
-`system.host_id` for the destination's identity. Write keys and recorded entry
-IDs are bound to that identity, so changing an address cannot send a stored
-write key or another NAS's entry IDs to a different system. The identity read
-requires READONLY_ADMIN; an unavailable identity blocks managed changes without
-blocking monitoring.
+A managed remedy needs a separate SYSTEM_CRON_WRITE key. That key is root on the
+NAS, so it only ever travels to the address it was entered for:
+
+- **It is lent only to the address it was entered for.** Change the TrueNAS
+  address and the key is paused: still stored, sent nowhere. Switching back
+  resumes it; entering it again binds it to the new address.
+- Forgetting the connection deletes it.
+- It is never sent over `ws://` or `http://`, and never with PLAIN where the NAS
+  offers SCRAM, whatever the connection's own mechanism is set to.
+
+Before saving or using the key, SpinWatch also authenticates with the read
+credential and asks `system.host_id` for the destination's identity. Write keys
+and recorded entry IDs are bound to it, so another NAS's entry IDs are never
+sent to this one. The identity is what the named host answers, which is why it
+is a guard against mistakes and the address rule above is the guard against a
+hostile host (#489). The identity read requires READONLY_ADMIN; an unavailable
+identity blocks managed changes without blocking monitoring.
 
 Records for different NAS identities stay separate. Changing only the address
-of the same NAS retains its records. Keys stored before identity binding must
+of the same NAS retains its records, and they are usable again once the key is
+entered for that address. Keys stored before identity or address binding must
 be entered again; old records without an identity remain unbound and cannot be
 used for automatic undo.
 

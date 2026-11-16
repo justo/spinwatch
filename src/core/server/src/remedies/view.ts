@@ -75,7 +75,8 @@ function managed(r: Remedy, gate: VersionGate, nas: string | null, facts: Manage
 		reason: blocker ?? '',
 		key: facts.key,
 		recorded,
-		can_undo: recorded !== null && facts.key.configured && facts.platformConfigured,
+		can_undo:
+			recorded !== null && facts.key.configured && facts.key.paused_for === undefined && facts.platformConfigured,
 	};
 }
 

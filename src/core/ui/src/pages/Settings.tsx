@@ -50,6 +50,7 @@ export default function Settings() {
 	const [saved, setSaved] = useState<Draft | null>(null);
 	const [draft, setDraft] = useState<Draft | null>(null);
 	const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+	const [connectionRevision, setConnectionRevision] = useState(0);
 
 	useEffect(() => {
 		api.getConfig().then(cfg => {
@@ -367,7 +368,7 @@ export default function Settings() {
 						/>
 					</div>
 				</div>
-				<StoredWriteKey />
+				<StoredWriteKey key={connectionRevision} />
 			</Card>
 
 			<div className="sw-set-actions">
@@ -382,7 +383,7 @@ export default function Settings() {
 			</div>
 
 			<PoolsCard />
-			<PlatformCard />
+			<PlatformCard onConnectionChange={() => setConnectionRevision(revision => revision + 1)} />
 			<LogLevelCard />
 			<AccountCard />
 			<ApiKeysCard />
