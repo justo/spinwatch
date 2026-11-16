@@ -44,7 +44,10 @@ export function readContinuousConfig(db: Database): ContinuousConfig {
 	const raw = getConfig(db);
 	return {
 		enabled: raw.continuous_attribution_enabled === 'true',
-		sampleIntervalSeconds: parseIntOr(raw.continuous_sample_interval_seconds, DEFAULTS.sampleIntervalSeconds),
+		sampleIntervalSeconds: Math.min(
+			parseIntOr(raw.continuous_sample_interval_seconds, DEFAULTS.sampleIntervalSeconds),
+			86_400,
+		),
 		sessionGapSeconds: parseIntOr(raw.session_gap_seconds, DEFAULTS.sessionGapSeconds),
 		retentionDays: parseNonNegIntOr(raw.continuous_retention_days, DEFAULTS.retentionDays),
 	};
