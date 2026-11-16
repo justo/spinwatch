@@ -33,7 +33,11 @@ export function setupRoutes(db: Database, cfg: AuthConfig) {
 
 			let account;
 			try {
-				account = await createAdminAccount(db, body.username ?? '', body.password ?? '');
+				account = await createAdminAccount(
+					db,
+					typeof body?.username === 'string' ? body.username : '',
+					typeof body?.password === 'string' ? body.password : '',
+				);
 			} catch (e) {
 				if (e instanceof AdminAccountError) return c.json({ error: e.message }, 400);
 				throw e;

@@ -89,11 +89,7 @@ function ProcessLink({
 	children: ReactNode;
 }) {
 	const to =
-		identityId !== null
-			? processPath(identityId)
-			: source && source !== 'file' && name
-				? causePath(source, name)
-				: null;
+		identityId != null ? processPath(identityId) : source && source !== 'file' && name ? causePath(source, name) : null;
 	if (to === null) return <>{children}</>;
 	return (
 		<Link
@@ -191,10 +187,13 @@ export default function Events() {
 	const [attrCache, setAttrCache] = useState<Record<number, WakeAttribution[]>>({});
 
 	useEffect(() => {
-		api.getEvents({ limit: 200 }).then(e => {
-			setEvents(e);
-			setLoading(false);
-		});
+		api
+			.getEvents({ limit: 200 })
+			.then(e =>
+				setEvents(prev => [...prev.filter(w => !e.some(x => x.id === w.id)), ...e].sort((a, b) => b.id - a.id)),
+			)
+			.catch(() => {})
+			.finally(() => setLoading(false));
 	}, []);
 
 	useEffect(() => {
@@ -213,7 +212,10 @@ export default function Events() {
 			return next;
 		});
 		if (!attrCache[id]) {
-			api.getEventAttributions(id).then(rows => setAttrCache(prev => ({ ...prev, [id]: rows })));
+			api.getEventAttributions(id).then(
+				rows => setAttrCache(prev => ({ ...prev, [id]: rows })),
+				() => setAttrCache(prev => ({ ...prev, [id]: [] })),
+			);
 		}
 	}
 

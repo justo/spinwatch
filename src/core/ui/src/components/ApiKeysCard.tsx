@@ -3,6 +3,7 @@ import { api, type ApiKey } from '../api';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { Card } from './ui/Card';
 import { Button } from './ui/Button';
+import { copy as copyText } from './CopyButton';
 
 // Settings card for DB-backed API tokens: list existing keys (name + prefix,
 // created / last-used), revoke them, and generate new ones. A freshly created
@@ -60,7 +61,7 @@ export function ApiKeysCard() {
 	async function copy() {
 		if (!fresh) return;
 		try {
-			await navigator.clipboard?.writeText(fresh.token);
+			await copyText(fresh.token);
 			setCopied(true);
 		} catch {
 			setCopied(false);

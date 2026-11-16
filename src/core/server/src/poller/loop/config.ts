@@ -30,8 +30,8 @@ export type Config = {
 export function readConfig(db: Database): Config {
 	const raw = getConfig(db);
 	return {
-		pollIntervalSeconds: parseIntOr(raw.poll_interval_seconds, DEFAULTS.pollIntervalSeconds),
-		pingIntervalSeconds: parseIntOr(raw.ping_interval_seconds, DEFAULTS.pingIntervalSeconds),
+		pollIntervalSeconds: Math.min(parseIntOr(raw.poll_interval_seconds, DEFAULTS.pollIntervalSeconds), 86_400),
+		pingIntervalSeconds: Math.min(parseIntOr(raw.ping_interval_seconds, DEFAULTS.pingIntervalSeconds), 86_400),
 		attributionWindowSeconds: parseIntOr(raw.attribution_window_seconds, DEFAULTS.attributionWindowSeconds),
 		attributionHighThresholdSeconds: parseIntOr(
 			raw.attribution_high_threshold_seconds,

@@ -350,7 +350,11 @@ export const createTimelineSlice: StateCreator<TimelineSlice, [], [], TimelineSl
 		setTrackConfig: config => {
 			set(state => {
 				const merged: TrackConfig = { ...state.tracks, ...config };
-				localStorage.setItem('spinwatch:tracks', JSON.stringify(merged));
+				try {
+					localStorage.setItem('spinwatch:tracks', JSON.stringify(merged));
+				} catch {
+					// storage blocked: the toggle still applies for this session
+				}
 				return { tracks: merged };
 			});
 		},
