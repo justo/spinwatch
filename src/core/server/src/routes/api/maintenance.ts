@@ -152,8 +152,8 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 		}
 	}
 
-	// Never cached. Credentials, the signing secret and the admin's hash are left out
-	// (EXPORT_OMITTED); API-key hashes stay, since an import restores them.
+	// Never cached. Credential tables, including API-key hashes, are left out
+	// (EXPORT_OMITTED), matching what an import preserves.
 	app.post('/maintenance/export', async c => {
 		const blocked = requireConfirmation(c, 'export');
 		if (blocked) return blocked;

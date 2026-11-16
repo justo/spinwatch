@@ -1,10 +1,11 @@
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import { Hono } from 'hono';
+import { Database } from 'bun:sqlite';
 import { openMemoryDb } from '../../db';
 import { initAuth, authMiddleware, type AuthConfig } from '../../auth';
 import { bootstrapAdminAccount } from '../../auth/bootstrap';
 import { getAdminAccount } from '../../db/queries/adminAccount';
-import { verifyApiKey } from '../../db/queries/apiKeys';
+import { createApiKey, deleteApiKey, verifyApiKey } from '../../db/queries/apiKeys';
 import { authRoutes } from '../auth';
 import { apiRoutes } from '.';
 import { readCapped } from './maintenance';
@@ -176,6 +177,57 @@ describe('database maintenance — import', () => {
 
 		const serials = (db.prepare('SELECT serial FROM disks').all() as { serial: string }[]).map(r => r.serial);
 		expect(serials).toEqual(['SERIAL123']);
+	});
+
+	test('an import ignores planted and revoked tokens while existing integrations keep working', async () => {
+		const { app, db } = await makeApp();
+		const cookie = await sessionCookie(app);
+		const revoked = createApiKey(db, 'revoked', 'write');
+		const payload = Database.deserialize(db.serialize());
+		const planted = createApiKey(payload, 'planted', 'write').token;
+		const bytes = new Uint8Array(payload.serialize());
+		payload.close();
+		deleteApiKey(db, revoked.key.id);
+		const live = createApiKey(db, 'live', 'read').token;
+
+		const res = await call(app, cookie, 'import', { body: upload(bytes) });
+		expect(res.status).toBe(200);
+		for (const [token, status] of [
+			[planted, 401],
+			[revoked.token, 401],
+			[live, 200],
+		] as const) {
+			const response = await app.fetch(req('/api/config', { headers: { Authorization: `Bearer ${token}` } }));
+			expect(response.status).toBe(status);
+		}
+		expect((await app.fetch(req('/api/config', { headers: { cookie } }))).status).toBe(200);
+	});
+
+	test.each([
+		[
+			'view',
+			'DROP TABLE change_markers; CREATE VIEW change_markers AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT x AS id FROM c',
+		],
+		['trigger', 'CREATE TRIGGER t AFTER INSERT ON change_markers BEGIN SELECT 1; END'],
+		['virtual table', 'CREATE VIRTUAL TABLE v USING fts5(x)'],
+	])('rejects a payload with a %s before changing live data', async (_kind, sql) => {
+		const { app, db, replaced } = await makeApp();
+		const cookie = await sessionCookie(app);
+		registerDisk(db, { serial: 'SERIAL123', model: 'Demo Drive', device: '/dev/sdb', pool: 'mypool' });
+		const payload = openMemoryDb();
+		payload.exec(sql);
+		const bytes = new Uint8Array(payload.serialize());
+		payload.close();
+		const before = dataEpoch();
+
+		const res = await call(app, cookie, 'import', { body: upload(bytes) });
+		expect(res.status).toBe(400);
+		expect((await body(res)).error).toContain('unexpected');
+		expect((db.query('SELECT serial FROM disks').all() as { serial: string }[]).map(r => r.serial)).toEqual([
+			'SERIAL123',
+		]);
+		expect(replaced.count).toBe(0);
+		expect(dataEpoch()).toBe(before);
 	});
 
 	test('preserves the session-signing secret, so a crafted backup cannot plant one', async () => {
