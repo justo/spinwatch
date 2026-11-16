@@ -230,7 +230,7 @@ describe('applies', () => {
 		['#404 naming the temperature read', [cause('temperature_read')], 1],
 		['#404 naming the SMART alert', [cause('smart_alert')], 1],
 		['#404 naming another cause', [cause('rsync')], 0],
-		['#404 with no instances', [cause('temperature_read', 0)], 0],
+		['#404 with no events', [cause('temperature_read', 0)], 0],
 		['one flagged drive among tolerant peers', [timer('slept'), timer('raises', 4000), timer('io_explains')], 1],
 	];
 	for (const [name, evidence, n] of cases) {

@@ -128,6 +128,19 @@ describe('queryStateTiles', () => {
 		expect(queryStateTiles(db, q)[0]!.coverage).toEqual([[100, 500]]);
 	});
 
+	test('a tile that starts after now is empty: no carried state, no coverage (#524)', () => {
+		const { db, id, at } = setup();
+		at('ACTIVE', T0 + 10);
+		db.run('INSERT INTO daemon_sessions (started_at, last_seen_at, ended_at) VALUES (?, ?, NULL)', [T0, T0 + 500]);
+		const q = { diskIds: [id], from: T0, to: T0 + 3 * TILE, tile: TILE };
+		const [live, next, later] = queryStateTiles(db, q, { now: T0 + 520, graceSeconds: 60 });
+		expect(live!.coverage).toEqual([[0, TILE]]);
+		for (const tile of [next!, later!]) {
+			expect(tile.coverage).toEqual([]);
+			expect(tile.disks[id]).toEqual({ start: null, t: [], s: [], truncated: false });
+		}
+	});
+
 	test('a closed session never extends, however recent', () => {
 		const { db, id } = setup();
 		db.prepare('INSERT INTO daemon_sessions (started_at, last_seen_at, ended_at) VALUES (?, ?, ?)').run(

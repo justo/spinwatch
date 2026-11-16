@@ -68,8 +68,8 @@ export function authRoutes(cfg: AuthConfig, db?: Database) {
 			} catch {
 				return c.json({ error: 'invalid request body' }, 400);
 			}
-			const username = (body.username ?? '').trim();
-			const password = body.password ?? '';
+			const username = typeof body?.username === 'string' ? body.username.trim() : '';
+			const password = typeof body?.password === 'string' ? body.password : '';
 			if (!username || !password) return c.json({ error: 'username and password required' }, 400);
 			// Setup refuses longer, so it cannot match, and argon2 on it is wasted work.
 			if (password.length > MAX_PASSWORD_LENGTH) return c.json({ error: 'invalid credentials' }, 401);

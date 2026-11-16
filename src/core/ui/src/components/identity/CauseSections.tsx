@@ -1,18 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { ScheduledMatch } from '@spinwatch/shared';
-import { api, type CauseDetail, type CauseInstance, type CauseSource, type KbGuidance } from '../../api';
+import { api, type CauseDetail, type CauseEvent, type CauseSource, type KbGuidance } from '../../api';
 import { fmtDatetime } from '../../hooks/useTimeFormat';
 import { ClockIcon } from '../ui/ClockIcon';
-import {
-	DurationCell,
-	EMPTY,
-	Field,
-	GuidanceBlock,
-	InstanceTableWrap,
-	PoolTag,
-	Section,
-	StartedCell,
-} from './sections';
+import { DurationCell, EMPTY, Field, GuidanceBlock, EventTableWrap, PoolTag, Section, StartedCell } from './sections';
 
 // The process page's other template. A cause with no process has no facts and
 // no KB verdict, so it explains what the source is instead.
@@ -40,7 +31,7 @@ export function CauseExplanation({ detail, heading = null }: { detail: CauseDeta
 			<p className="sw-detail-prose">{CAUSE_EXPLANATION[detail.source]}</p>
 			{detail.kind === 'attribution' && (
 				<div className="sw-detail-field-note">
-					Each instance below is the window of a wake this was blamed for, not a run of its own — nothing watches this
+					Each event below is the window of a wake this was blamed for, not a run of its own — nothing watches this
 					cause between wakes.
 				</div>
 			)}
@@ -105,13 +96,13 @@ export function CauseActivity({
 	hour12: boolean;
 	heading?: string | null;
 }) {
-	const { activity, kind } = detail;
+	const { activity } = detail;
 	return (
 		<Section title={heading}>
 			<div className="sw-detail-stats" data-testid="cause-stats">
 				<div>
-					<b>{activity.instances.toLocaleString()}</b>
-					<span>{kind === 'maintenance' ? 'runs recorded' : 'appearances'}</span>
+					<b>{activity.events.toLocaleString()}</b>
+					<span>events recorded</span>
 				</div>
 				<div>
 					<b>{activity.wakes.toLocaleString()}</b>
@@ -136,14 +127,14 @@ export function CauseActivity({
 	);
 }
 
-export function CauseInstances({ detail, hour12 }: { detail: CauseDetail; hour12: boolean }) {
-	const rows = detail.instances;
+export function CauseEvents({ detail, hour12 }: { detail: CauseDetail; hour12: boolean }) {
+	const rows = detail.events;
 	if (rows.length === 0) {
 		return <p className="sw-detail-prose sw-detail-empty">Nothing recorded under this name yet.</p>;
 	}
 
 	return (
-		<InstanceTableWrap>
+		<EventTableWrap>
 			<thead>
 				<tr>
 					<th>Started</th>
@@ -154,7 +145,7 @@ export function CauseInstances({ detail, hour12 }: { detail: CauseDetail; hour12
 				</tr>
 			</thead>
 			<tbody>
-				{rows.map((i: CauseInstance) => (
+				{rows.map((i: CauseEvent) => (
 					<tr key={i.id}>
 						<td className="sw-mono" data-label="Started">
 							<StartedCell
@@ -179,6 +170,6 @@ export function CauseInstances({ detail, hour12 }: { detail: CauseDetail; hour12
 					</tr>
 				))}
 			</tbody>
-		</InstanceTableWrap>
+		</EventTableWrap>
 	);
 }

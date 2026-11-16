@@ -17,12 +17,12 @@ import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:f
 import { dirname, join } from 'node:path';
 import { migrations, runMigrations } from './migrations';
 
-// What an import must not take from the payload, for the reason in the header.
-// `admin_account` is here so the operator running the restore stays signed in
-// as themselves rather than as the backup's author.
+// Preserve live credentials: a backup must not plant a known token or revive a
+// revoked one (#490), and the restoring operator must stay signed in.
 const IMPORT_PRESERVED = new Set([
 	'auth_state',
 	'admin_account',
+	'api_keys',
 	'sessions',
 	'platform_credential',
 	'remedy_write_credential',
@@ -176,6 +176,18 @@ export function inspectBackupFile(path: string): InspectResult {
 				ok: false,
 				reason: `backup is from a newer SpinWatch (schema ${migrationId}, this build supports ${known}) — upgrade before restoring`,
 			};
+		}
+
+		// The copy reads payload tables by name, so a view under a table's name would
+		// run its query on the live server's thread, and a trigger would fire during
+		// the payload's migration. SpinWatch's schema has neither (#490).
+		const foreign = db
+			.prepare(
+				"SELECT type, name FROM sqlite_master WHERE type IN ('view', 'trigger') OR (type = 'table' AND sql LIKE 'CREATE VIRTUAL%') LIMIT 1",
+			)
+			.get() as { type: string; name: string } | null;
+		if (foreign) {
+			return { ok: false, reason: `not a SpinWatch database (unexpected ${foreign.type} "${foreign.name}")` };
 		}
 
 		const tables = (

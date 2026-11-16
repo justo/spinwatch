@@ -33,12 +33,30 @@ behind it. It only observes, and never changes power settings or spins drives do
 - **Scheduled tasks** are named from TrueNAS's own registry (snapshot, replication,
   cloud sync, rsync, scrub, cron) and marked on the timeline. Where TrueNAS exposes it,
   the job feed also tells a scheduled run apart from one someone started by hand.
-- Per wake, it records whether the platter actually did any I/O (from `/proc/diskstats`).
+- Per wake, it records whether the platter actually did any I/O (from `/proc/diskstats`),
+  and which SMB clients were connected.
+- Platter I/O is also recorded minute by minute, so a quiet stretch reads as measured
+  idle rather than missing data.
 - A **knowledge base** turns raw process names into a readable explanation: what the
   program is, why it touches disks, and whether that can be avoided. Its entries cite
   TrueNAS source.
 - **Continuous IO attribution** (on by default) also logs what keeps drives *awake*, not
   just what woke them.
+
+**Sleep inspection**
+- One page per pool and drive listing every input SpinWatch checks: standby settings,
+  where the apps and system datasets live, `atime`, and what woke it.
+- Flags a drive that stayed spinning through a long stretch with no platter I/O, which
+  means something is resetting its idle timer without moving data.
+- Before/after comparison around a change, such as a new HDD Standby setting or a fix
+  you applied: sleep share and wakes per day on each side.
+
+**System changes**
+- When the evidence calls for one, SpinWatch offers a fix. Today that is the TrueNAS
+  25.10 spin-down workaround. You get the exact steps to apply it yourself, or, with a
+  separate write key you choose to provide, SpinWatch applies and undoes it for you.
+- It keeps checking that an applied fix is still in effect, and alerts if it lapses.
+- Can be switched off entirely in Settings.
 
 **Alerts**
 - A drive or pool that never sleeps, or that stopped sleeping after a restart.
@@ -52,12 +70,19 @@ behind it. It only observes, and never changes power settings or spins drives do
   banner warns before the TrueNAS API key expires.
 
 **Interface and API**
-- Dashboard, Drives, Events and System pages, plus per-process detail pages.
+- Dashboard, Drives, Events, Sleep inspection, System changes, Logs and Settings
+  pages, plus per-process detail pages.
 - Pool and drive timelines on one shared axis, with pan, zoom and a live "follow" mode.
   They show power state, wake markers, process sessions, maintenance spans, scheduled
   tasks and vdev health.
 - A REST API covering everything the UI shows, with live updates over SSE. Login is
-  required; scripts can use API keys.
+  required; scripts can use API keys, read-only unless minted with write access.
+- **HTTPS** using a certificate TrueNAS already manages: point SpinWatch at it and it
+  serves that certificate, picking up renewals by itself. It can also bind to a
+  dedicated IP, so it answers on the standard port 443 alongside the TrueNAS UI. See
+  [`docs/HTTPS.md`](docs/HTTPS.md).
+- Logs from both containers in one searchable page, with the log level set at runtime.
+- Database export, import and reset from Settings. Exports leave out every credential.
 
 ## Planned
 
@@ -69,11 +94,6 @@ The issue tracker has the full list. These are the major pieces:
 - **TrueNAS catalog app** ([#44](https://github.com/justo/spinwatch/issues/44)).
 - **Notifications** for unexpected wakes
   ([#38](https://github.com/justo/spinwatch/issues/38)).
-- **The SMB client behind an `smbd` wake**, shown on the wake
-  ([#183](https://github.com/justo/spinwatch/issues/183)). SpinWatch already records
-  which clients were connected.
-- **Confidence grades and guidance** for every cause in the knowledge base
-  ([#172](https://github.com/justo/spinwatch/issues/172)).
 - **Export** wake history as CSV or JSON
   ([#39](https://github.com/justo/spinwatch/issues/39)), and a diagnostic bundle for bug
   reports ([#154](https://github.com/justo/spinwatch/issues/154)).
@@ -106,7 +126,8 @@ The issue tracker has the full list. These are the major pieces:
   the process.
 - **Telling scheduled runs from manual ones** for scrub, snapshot, rsync, cron and cloud
   backup jobs. TrueNAS only shows replication and cloud sync jobs to a read-only key.
-- **Changing power settings or spinning drives down.** SpinWatch only observes.
+- **Changing power settings or spinning drives down.** SpinWatch only observes, apart
+  from the opt-in fixes under System changes, which run only when you apply them.
 
 ## Install
 
@@ -115,13 +136,13 @@ The images are published to GHCR: `ghcr.io/justo/spinwatch/probe` and
 
 1. In TrueNAS, go to **Apps → Discover Apps → ⋮ → Install via YAML**, and paste in
    [`infra/docker-compose.yml`](infra/docker-compose.yml).
-2. Open `http://<your-nas>:7070`. A fresh install opens on a setup page: create the
-   admin account, then paste in the TrueNAS API key.
+2. Open `http://<your-nas>:7070` (or `https://` once HTTPS is on). A fresh install opens
+   on a setup page: create the admin account, then paste in the TrueNAS API key.
 
 Optional settings go in the compose environment and are listed in
-[`.env.example`](.env.example): the port (`SPINWATCH_PORT`), first-boot account seeds
-for headless installs, and `AUTH_RESET` if you forget the password. See
-[`docs/AUTH.md`](docs/AUTH.md).
+[`.env.example`](.env.example): the port (`SPINWATCH_PORT`), HTTPS and a dedicated IP
+([`docs/HTTPS.md`](docs/HTTPS.md)), first-boot account seeds for headless installs, and
+`AUTH_RESET` if you forget the password. See [`docs/AUTH.md`](docs/AUTH.md).
 
 **To update**, redeploy the app. The compose file sets `pull_policy: always`, so a
 redeploy pulls `latest`. **To pin or roll back**, set `SPINWATCH_TAG` to a `sha-<short>`
@@ -140,8 +161,9 @@ access. That privilege is confined to one of its two containers.
   read-only. Running host tools through `nsenter` also needs `CAP_SYS_PTRACE` and an
   unconfined AppArmor label. It does not run `privileged`
   ([#148](https://github.com/justo/spinwatch/issues/148)). The `core`
-  container has no added capabilities and no host mounts. It doesn't mount the Docker
-  socket either: apps are named from TrueNAS's app registry.
+  container has no added capabilities. Its only host mounts are read-only:
+  `/etc/hostname`, `/etc/os-release`, and the certificate directory when HTTPS is on.
+  It doesn't mount the Docker socket either: apps are named from TrueNAS's app registry.
 - **One package runs external commands.** Every binary the probe runs goes through
   [`src/probe/internal/hostcmd`](src/probe/internal/hostcmd/commands.go), and a test
   fails CI if any other package imports `os/exec`. Those binaries are a bundled
@@ -154,6 +176,10 @@ access. That privilege is confined to one of its two containers.
 - **Read-only access to TrueNAS.** A `READONLY_ADMIN` key can't change anything, and the
   probe allowlists the middleware methods it calls on top of that. The key is never
   logged, and the API never returns it.
+- **Write access is opt-in and separate.** Applying a fix from System changes needs a
+  second key, with the `SYSTEM_CRON_WRITE` role, that you enter only if you want that.
+  It is lent to the probe per action, can be deleted at any time, and the managed path
+  is off unless the release is one the fix targets. See [`SECURITY.md`](SECURITY.md).
 - **Nothing leaves the NAS.** History is kept in SQLite on a local volume. There is no
   telemetry, and no outbound connection except to TrueNAS's own API.
 
@@ -163,13 +189,13 @@ access. That privilege is confined to one of its two containers.
 ┌──────────────────────────────────────┐        ┌──────────────────────────────────────┐
 │ probe  (Go, privileged)              │        │ core  (TypeScript/Bun, unprivileged) │
 │                                      │        │                                      │
-│ CAP_SYS_ADMIN + CAP_SYS_RAWIO        │        │ no capabilities, no host mounts      │
+│ CAP_SYS_ADMIN + CAP_SYS_RAWIO        │        │ no added caps, read-only host files  │
 │ pid:host  /dev  /mnt (read-only)     │        │                                      │
 │                                      │        │ • Poll loop: detects transitions,    │
 │ • fanotify file access               │        │   queries probe, attributes wakes    │
 │ • smartctl power state, diskstats    │◀───────│ • Knowledge base + alert engine      │
 │ • zpool status + zevent stream       │        │ • SQLite: all persistence            │
-│ • systemd journal                    │        │ • REST + SSE + UI on :7070           │
+│ • systemd journal                    │        │ • REST + SSE + UI on :7070 (HTTPS)   │
 │ • TrueNAS API (read-only key)        │        │                                      │
 └──────────────────────────────────────┘        └──────────────────────────────────────┘
 ```

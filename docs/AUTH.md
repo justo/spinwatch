@@ -261,10 +261,11 @@ not, because an export holds everything else the server knows.
 An export **leaves out** every table an import refuses to read: both TrueNAS keys
 (`platform_credential`, and #430's root-equivalent `remedy_write_credential`), the
 session-signing secret (`auth_state`), the admin's password hash (`admin_account`),
-the browser sessions (`sessions`) and the managed-remedy record. An import keeps the live copies of all of these
+the API-key hashes (`api_keys`), the browser sessions (`sessions`) and the
+managed-remedy record. An import keeps the live copies of all of these
 anyway, so a backup loses nothing by not carrying them, and a leaked backup cannot
 hand out a key or a signing secret. The copy is vacuumed after the rows are deleted,
-so they do not survive in free pages. API-key hashes stay in, since an import restores them.
+so they do not survive in free pages.
 
 - **POST only, including export.** The session cookie is `SameSite=Lax`, which
   still rides top-level GET navigations, so a GET export could be triggered by a
@@ -291,17 +292,24 @@ so they do not survive in free pages. API-key hashes stay in, since an import re
 
 ### What survives, and why
 
-An **import** never takes three tables from the payload: `auth_state` (the HMAC
-secret that signs session cookies), `admin_account`, and `platform_credential`.
-Two reasons, one of them a security property:
+An **import** never takes the credential tables from the payload: `auth_state`
+(the HMAC secret that signs session cookies), `admin_account`, `api_keys`, `sessions`,
+`platform_credential`, `remedy_write_credential` and `remedy_managed`. Two
+reasons, one of them a security property:
 
 1. A crafted "backup" could otherwise plant a signing secret its author already
-   knows, an admin password they chose, or a middleware host they control.
+   knows, an admin password they chose, an API token whose hash they inserted, or
+   a middleware host they control. An honest old backup would also revive an API
+   key revoked since it was taken (#490).
 2. The operator performing the restore stays logged in as themselves, so they
    can actually verify the result.
 
-Everything else is replaced, including `api_keys` — a restored backup brings back
-the keys that existed when it was taken.
+Everything else is replaced. API keys are **not** restored: restoring onto a fresh
+install means minting them again in Settings.
+
+A payload must hold plain tables only. A view, a trigger or a virtual table is
+refused before anything is touched (#490): the copy reads tables by name, so a
+view under a table's name would run its own query on the server's only thread.
 
 A **reset** is the other way round: it keeps only `auth_state`, so the admin
 account and the TrueNAS key go with the data and the app returns to first-run
@@ -341,7 +349,7 @@ TrueNAS app installs expose env config:
 | `AUTH_SESSION_TTL_DAYS` | How long a login lasts, in days (default `30`, max `365`) |
 | `API_TOKEN` | Static bearer token for scripts/automation. Read-only unless `API_TOKEN_ACCESS=write` |
 | `API_TOKEN_ACCESS` | `write` lets `API_TOKEN` send writes. It never reaches the session-only routes ([What a token may do](#what-a-token-may-do-496)) |
-| `AUTH_COOKIE_SECURE` | `true` to mark the cookie `Secure` (serve over HTTPS) |
+| `AUTH_COOKIE_SECURE` | `true`/`false` to force the cookie's `Secure` flag; unset follows whether core serves HTTPS itself (`docs/HTTPS.md`) |
 
 Locally, copy `.env.example` → `.env.local` and fill these in. A good
 `AUTH_SECRET` / `API_TOKEN`:

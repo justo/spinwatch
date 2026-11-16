@@ -1,32 +1,32 @@
 import { useResizeWidth } from '../timeline/hooks/useResizeWidth';
 import { fmtDateTime, fmtDur } from '../timeline/lib/format';
 
-// The intersection of both instance shapes; nothing else is drawn.
-type StripInstance = { id: number; startedAt: number; endedAt: number | null; wokeDisk: boolean };
+// The intersection of both event shapes; nothing else is drawn.
+type StripEvent = { id: number; startedAt: number; endedAt: number | null; wokeDisk: boolean };
 
 // Below this a mark is unhoverable, so the strip shows distribution, not
 // duration.
 const MIN_MARK_PX = 2;
 const HEIGHT = 34;
 
-export function InstanceStrip({ instances, hour12 }: { instances: StripInstance[]; hour12: boolean }) {
+export function EventStrip({ events, hour12 }: { events: StripEvent[]; hour12: boolean }) {
 	const [ref, width] = useResizeWidth<HTMLDivElement>(720);
 
-	if (instances.length === 0) return null;
+	if (events.length === 0) return null;
 
 	const nowMs = Date.now();
-	const startsMs = instances.map(i => i.startedAt * 1000);
-	const endsMs = instances.map(i => (i.endedAt === null ? nowMs : i.endedAt * 1000));
+	const startsMs = events.map(i => i.startedAt * 1000);
+	const endsMs = events.map(i => (i.endedAt === null ? nowMs : i.endedAt * 1000));
 	const from = Math.min(...startsMs);
 	const to = Math.max(...endsMs, nowMs);
 	const span = Math.max(1, to - from);
 	const x = (t: number) => ((t - from) / span) * width;
 
 	return (
-		<div className="sw-strip" ref={ref} data-testid="instance-strip">
-			<svg width={width} height={HEIGHT} role="img" aria-label={`${instances.length} instances over time`}>
+		<div className="sw-strip" ref={ref} data-testid="event-strip">
+			<svg width={width} height={HEIGHT} role="img" aria-label={`${events.length} events over time`}>
 				<line x1={0} y1={HEIGHT / 2} x2={width} y2={HEIGHT / 2} className="sw-strip-axis" />
-				{instances.map((inst, n) => {
+				{events.map((inst, n) => {
 					const left = x(startsMs[n]!);
 					const w = Math.max(MIN_MARK_PX, x(endsMs[n]!) - left);
 					return (
