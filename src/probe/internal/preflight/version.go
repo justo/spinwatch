@@ -51,14 +51,11 @@ func parseJournalctlVersion(out []byte) string {
 	return firstVersionAfterMarker(out, "systemd")
 }
 
-// parseOpenSeaChestVersion is a best-effort scan for the first dotted-numeric
-// run, unanchored.
-//
-// UNVALIDATED(#282): written when no real banner existed. #270's capture shows
-// one ("openSeaChest_PowerControl Version: 3.4.0-6_2_0"), so this can now be
-// anchored like the others. Only cosmetic if wrong: a presence check, not a floor.
+// parseOpenSeaChestVersion reads "openSeaChest_PowerControl Version: 3.4.0-6_2_0".
+// The banner's copyright line ("2014-2024") comes first, so an unanchored scan
+// reported "2014" (#282).
 func parseOpenSeaChestVersion(out []byte) string {
-	return dottedVersion.FindString(string(out))
+	return firstVersionAfterMarker(out, "PowerControl Version:")
 }
 
 // firstVersionAfterMarker anchors on marker rather than on field position, so a

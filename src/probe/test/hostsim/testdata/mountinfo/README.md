@@ -1,10 +1,11 @@
 # `/proc/1/mountinfo`
 
-Captured from the VM rigs on 2026-10-22 (#234), as root on the guest, with Docker
+Captured from the VM rigs on 2026-10-22 (#234) and 2026-11-17 (#486), as root on the guest, with Docker
 apps enabled so `/mnt/.ix-apps` and its children are present:
 
 | File | Release | OpenZFS |
 |---|---|---|
+| `25.04.2.6.txt` | TrueNAS 25.04.2.6, 2026-11-17 (#486) | 2.3.0 |
 | `25.10.7.txt` | TrueNAS 25.10.7 | 2.3.9 |
 | `27.0.0-RC.1.txt` | TrueNAS 27.0.0-RC.1 | 2.4.4 |
 | `25.10.7-stacked.txt` | TrueNAS 25.10.7, a second rig from the same image | 2.3.9 |
