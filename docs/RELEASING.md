@@ -6,9 +6,9 @@ whatever is on `develop` to `main` and publishes it.
 
 There are two kinds, and they are the same workflow:
 
-- **Ordinary** — leave `version` blank. Moves `latest`. Do this as often as you
-  like; it only means "`latest` now points here."
-- **Versioned** — set `version` to e.g. `0.2.0`. Everything above, plus a
+- **Ordinary** — leave `version` blank. Moves `edge`. Do this as often as you
+  like; it only means "`edge` now points here."
+- **Versioned** — set `version` to e.g. `0.2.0`. Moves `latest` instead, plus a
   version-bump commit, a version tag on both images, a git tag, and a draft
   GitHub Release. Its notes must already be in [`CHANGELOG.md`](../CHANGELOG.md)
   — see [Release notes](#release-notes).
@@ -23,7 +23,7 @@ release an older commit. Then:
 | `resolve` | Checks the ref fast-forwards `main`; if versioned, checks the notes exist and the tag does not, and bumps `VERSION`; pins the SHA | Nothing published; a bump commit may be on `develop` |
 | `build` | Builds both images and [boots them](#boot-check), **pushing nothing** | `main` untouched, nothing published |
 | `promote` | Fast-forwards `main` to that SHA | `main` untouched |
-| `publish` | Pushes `latest` + `sha-<short>` (+ semver tags) | `main` moved but images did not — re-run |
+| `publish` | Pushes `sha-<short>` plus `edge`, or `X.Y.Z` (and `latest` unless a pre-release) | `main` moved but images did not — re-run |
 | `tag` | Versioned only: pushes `vX.Y.Z` and drafts the release | Images are out; tag by hand or re-run |
 
 The ordering is the point: a broken build stops the run before `main` moves, so
@@ -36,8 +36,8 @@ Set `version` to bare semver — `0.2.0`, not `v0.2.0`; the workflow rejects the
 `v` prefix so the tag and the file can't drift apart.
 
 A version with a suffix — `0.2.0-rc.1` — is a pre-release: the same run, and
-the GitHub Release is marked as one. `latest` still moves, as it does for any
-release.
+the GitHub Release is marked as one. It does not move `latest`, which is only
+ever a stable release.
 
 What it does differently:
 
@@ -47,7 +47,7 @@ What it does differently:
    all name the same thing.
 2. Bakes that exact version into the core image, so the UI shows `0.2.0` rather
    than a commit SHA.
-3. Adds a `0.2.0` tag to both images, alongside `latest`.
+3. Tags both images `0.2.0` and moves `latest` to them; `edge` stays put.
 4. Pushes the `v0.2.0` git tag, then opens a **draft** GitHub Release whose body
    is the `0.2.0` section of `CHANGELOG.md`.
 
@@ -106,19 +106,22 @@ Tags per image:
 
 | Tag | Moves? | When | Use |
 | --- | --- | --- | --- |
-| `latest` | Yes | Every release | What the NAS tracks by default |
+| `latest` | Yes | Stable versioned releases | What the NAS tracks by default |
+| `edge` | Yes | Ordinary releases | Following `develop` between versions |
 | `sha-<short>` | No | Every release | Pinning and rollback |
 | `X.Y.Z` | No | Versioned releases | Pinning to a known version |
 
-`latest` is the only tag that moves, and moving it is the entire mechanism by
-which a redeploy picks up a release. There are deliberately no `X.Y` / `X` tags:
+`latest` and `edge` are the only tags that move, and moving them is the entire
+mechanism by which a redeploy picks up a release: set `SPINWATCH_TAG=edge` to
+follow every release, or leave it unset for stable ones. A pre-release moves
+neither. There are deliberately no `X.Y` / `X` tags:
 those exist so a deployment can follow a version line without naming a version,
 and nothing here needs that — a catalog install pins an exact version.
 
 [`images.yml`](../.github/workflows/images.yml) does the building, but does not
 decide when to publish — it has no push trigger, and `release.yml` calls it. A
 `git push` to `main` therefore publishes nothing; the Release workflow is the
-only path to `latest`. You can also dispatch `images.yml` directly to build a
+only path to `latest` and `edge`. You can also dispatch `images.yml` directly to build a
 branch and check the Dockerfiles still work, which publishes nothing.
 
 Releases run one at a time (a `concurrency` group that queues rather than
@@ -194,7 +197,7 @@ The same pair runs a branch build on a test host: dispatch **Actions → Build
 dev images** with the branch, then set `SPINWATCH_PACKAGE_SUFFIX=-dev` and
 `SPINWATCH_TAG=dev`. `dev` moves to every dispatch, whichever branch it built, so
 a redeploy picks up the latest one; set a `sha-<short>` from the run summary
-instead to pin. `-dev` packages never carry `latest` or a version, so the tag is
+instead to pin. `-dev` packages never carry `latest`, `edge` or a version, so the tag is
 required there.
 
 **Caveat: the database only moves forward.** Migrations are forward-only, so an

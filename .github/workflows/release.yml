@@ -5,9 +5,10 @@ name: Release
 #   resolve → ci + security → build → promote → publish → tag
 #
 # Leave `version` blank for an ordinary release: whatever is on develop becomes
-# `latest`. Do this as often as you like — every PR, or every third.
+# `edge`. Do this as often as you like — every PR, or every third.
 #
-# Set `version` to cut a real release. That additionally writes a version-bump
+# Set `version` to cut a real release, which moves `latest` (a pre-release such
+# as 0.2.0-rc.1 does not). That additionally writes a version-bump
 # commit to develop, bakes the version into the image, adds a version tag, and
 # drafts a GitHub Release from that version's CHANGELOG.md section — which must
 # already be on develop.
@@ -22,7 +23,7 @@ on:
         type: string
         default: develop
       version:
-        description: "Version for a real release, e.g. 0.2.0. Blank = ordinary `latest` release."
+        description: "Version for a real release, e.g. 0.2.0. Blank = ordinary `edge` release."
         type: string
         default: ""
 
@@ -188,7 +189,8 @@ jobs:
     with:
       ref: ${{ needs.resolve.outputs.sha }}
       push: true
-      latest: true
+      latest: ${{ inputs.version != '' && !contains(inputs.version, '-') }}
+      edge: ${{ inputs.version == '' }}
       version: ${{ inputs.version }}
     permissions:
       contents: read
