@@ -1,0 +1,77 @@
+[
+  {
+    "via": "wss API key, READONLY_ADMIN",
+    "method": "pool.dataset.attachments",
+    "params": [
+      "pool1/ix-applications"
+    ],
+    "error": {
+      "code": -32602,
+      "message": "Invalid params",
+      "data": {
+        "error": 22,
+        "errname": "EINVAL",
+        "reason": "[ENOENT] None: PoolDataset pool1/ix-applications does not exist",
+        "trace": {
+          "class": "InstanceNotFound"
+        },
+        "extra": [
+          [
+            null,
+            "PoolDataset pool1/ix-applications does not exist",
+            2
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "via": "wss API key, READONLY_ADMIN",
+    "method": "pool.dataset.attachments",
+    "params": [
+      "pool1/ix-applications/releases"
+    ],
+    "error": {
+      "code": -32602,
+      "message": "Invalid params",
+      "data": {
+        "error": 22,
+        "errname": "EINVAL",
+        "reason": "[ENOENT] None: PoolDataset pool1/ix-applications/releases does not exist",
+        "trace": {
+          "class": "InstanceNotFound"
+        },
+        "extra": [
+          [
+            null,
+            "PoolDataset pool1/ix-applications/releases does not exist",
+            2
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "via": "wss API key, READONLY_ADMIN",
+    "method": "pool.dataset.attachments",
+    "params": [
+      "pool1/foobar"
+    ],
+    "result": [
+      {
+        "type": "SMB Share",
+        "service": "cifs",
+        "attachments": [
+          "foobar"
+        ]
+      },
+      {
+        "type": "Snapshot Task",
+        "service": null,
+        "attachments": [
+          "pool1/foobar"
+        ]
+      }
+    ]
+  }
+]

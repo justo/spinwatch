@@ -171,8 +171,9 @@ what middleware's `is_internal_dataset` hides. `.system` and a plain dataset nam
 were confirmed on a live NAS (#405). **Answered 2026-11-07 on both rigs** for
 `ix-apps` (and a child of it) and, on 25.10 with Incus configured, `.ix-virt`: each
 is `[ENOENT]` to the `READONLY_ADMIN` key (`testdata/midclt/dataset-attachments-internal-*`).
-`ix-applications` exists only on a system migrated from before 25.04 and is still
-read from source. `api_key.query` is answered the same day: a row with and without
+`ix-applications`, which exists only on a system migrated from before 25.04, is
+answered 2026-11-17 on both rigs: recreated with `zfs create`, it and its child
+are `[ENOENT]` too (`testdata/midclt/dataset-attachments-ix-applications-*`). `api_key.query` is answered the same day: a row with and without
 an expiry, `expires_at` ejson `{"$date": ms}` on both trains
 (`testdata/midclt/api-key-query-*`).
 

@@ -262,8 +262,8 @@ func sweepable(mountTable map[string]string) map[string]string {
 }
 
 // Mirrors middleware's is_internal_dataset, which hides these from attachments' lookup (#401).
-// .system, ix-apps and .ix-virt answered [ENOENT] on the rigs (testdata/midclt/dataset-attachments-internal-*).
-// UNVALIDATED(#279): ix-applications, a pre-25.04 leftover, is from source; if wrong it goes unswept.
+// .system, ix-apps, ix-applications and .ix-virt answered [ENOENT] on the rigs
+// (testdata/midclt/dataset-attachments-{internal,ix-applications}-*).
 func internalDataset(name string) bool {
 	pool, _, _ := strings.Cut(name, "/")
 	if pool == "boot-pool" || pool == "freenas-boot" {

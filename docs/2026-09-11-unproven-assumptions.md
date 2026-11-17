@@ -123,8 +123,8 @@ shares, the system-dataset finding gone, every capability marked unavailable.
 
 Settled on the rigs (2026-11-07, both trains, over the probe's own key):
 `api_key.query`'s `expires_at` is `{"$date": ms}` or null, and `.system`, `ix-apps`
-and `.ix-virt` are hidden from `pool.dataset.attachments`. Left: `ix-applications`,
-which only a pre-25.04 migration has.
+and `.ix-virt` are hidden from `pool.dataset.attachments`; `ix-applications`, which
+only a pre-25.04 migration has, followed on 2026-11-17.
 
 ### 6. sysfs, `/proc` and the txgs kstat — #280
 
