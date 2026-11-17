@@ -136,7 +136,8 @@ The core service reports it via `/api/system`
 | --- | --- | --- |
 | Versioned release | `0.2.0` | Exactly this release |
 | Ordinary release | `0.2.0+abc1234` | 0.2.0 plus unreleased commits |
-| `task infra:deploy` | `0.0.0-dev` / `dev` | Local build, from `deploy.sh` |
+| Dev image, `task infra:deploy` | `0.2.0+abc1234` | Whatever `VERSION` reads on that branch, plus the commit |
+| Anything else that passes no version | `0.0.0-dev` | The image's own fallback |
 
 `SPINWATCH_COMMIT` carries the short SHA alongside, matching the image's
 `sha-<short>` tag — that pairing is the precise handle regardless of version.
