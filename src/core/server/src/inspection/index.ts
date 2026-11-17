@@ -22,6 +22,7 @@ import {
 import {
 	dedupePlacement,
 	describeDataset,
+	joinRemedies,
 	placementCopy,
 	readPlacementFacts,
 } from '../poller/alerts/rules/placementFacts';
@@ -35,6 +36,7 @@ import {
 	MIN_PEER_NAPS,
 	observePeers,
 	type PeerObservation,
+	settingSentence,
 	standbyLabel,
 } from '../poller/alerts/rules/poolMemberNotSleeping';
 import {
@@ -64,8 +66,8 @@ import { observeTimerReset, type TimerResetObservation, timerResetCheck } from '
 import { listMarkers } from '../db/queries/changeMarkers';
 import { affectsDrive } from '../changes/comparison';
 
-// The inputs listed on #220, in that table's order. Shipped checks render their
-// rule's own observe step, so a verdict here is the rule's, including why it stayed silent.
+// The inputs listed on #220. Shipped checks render their rule's own observe step,
+// so a verdict here is the rule's, including why it stayed silent.
 
 const DAY = 86_400;
 const WAKE_WINDOW = 7 * DAY;
@@ -121,6 +123,20 @@ const since = (now: number, t: number) =>
 
 function check(c: Omit<InspectionCheck, 'facts' | 'alerts'> & { facts?: InspectionFact[] }): InspectionCheck {
 	return { facts: [], alerts: [], ...c };
+}
+
+const HDD_STANDBY_SCREEN = 'Storage → Disks → Edit → HDD Standby';
+const RESTART_REMEDY = `TrueNAS reapplies the standby timer only at boot or when the HDD Standby value changes. Change that value (${HDD_STANDBY_SCREEN}), or reboot, to restore it.`;
+
+// Flagged rows lead (#533). Placement is first by rule, since nothing else matters
+// until the data moves (#220); then by measured cost; the rest keep the listed order.
+export function flaggedFirst(checks: InspectionCheck[]): InspectionCheck[] {
+	const rank = (c: InspectionCheck) =>
+		c.verdict !== 'flag' ? 3 : c.id === 'placement' ? 0 : c.cost !== undefined ? 1 : 2;
+	return checks
+		.map((c, i) => ({ c, i }))
+		.sort((a, b) => rank(a.c) - rank(b.c) || (b.c.cost ?? 0) - (a.c.cost ?? 0) || a.i - b.i)
+		.map(x => x.c);
 }
 
 export type InspectionOptions = {
@@ -320,7 +336,7 @@ function poolData(ctx: Ctx, pool: string): PoolData {
 }
 
 function poolChecks(ctx: Ctx, pool: string, members: Member[], data: PoolData): InspectionCheck[] {
-	return [
+	return flaggedFirst([
 		poolSleepShare(ctx, pool),
 		poolRestart(ctx, pool, members),
 		poolBusy(ctx, pool),
@@ -330,7 +346,7 @@ function poolChecks(ctx: Ctx, pool: string, members: Member[], data: PoolData): 
 		poolInitiator(ctx, pool),
 		poolKnowledge(data),
 		atimeCheck(ctx.atime, pool, ctx.systemDataset),
-	];
+	]);
 }
 
 function poolSleepShare(ctx: Ctx, pool: string): InspectionCheck {
@@ -379,6 +395,7 @@ function poolSleepShare(ctx: Ctx, pool: string): InspectionCheck {
 			verdict,
 			summary,
 			facts,
+			...(verdict === 'flag' ? { cost: baseline! - current! } : {}),
 		}),
 		ctx,
 		['pool_stopped_sleeping'],
@@ -407,6 +424,7 @@ function poolRestart(ctx: Ctx, pool: string, members: Member[]): InspectionCheck
 				: lost > 0
 					? `${lost} of ${members.length} members affected — see the drive rows.`
 					: 'No member lost standby across a restart.',
+			...(all ? { remedy: { text: RESTART_REMEDY } } : {}),
 		});
 	return withAlerts(c, ctx, ['drive_never_sleeps'], pool);
 }
@@ -437,6 +455,8 @@ function poolBusy(ctx: Ctx, pool: string): InspectionCheck {
 			verdict: 'flag',
 			summary: `${top.identity} had IO ${pct(top.share)} of the last ${hours(BUSY_WINDOW)} — the pool cannot sleep while it does.`,
 			facts,
+			cost: top.share,
+			remedy: { text: `Move this workload to an SSD pool, or stop it, to let ${pool} sleep.` },
 		});
 	else
 		c = check({
@@ -478,6 +498,9 @@ function poolPlacement(ctx: Ctx, pool: string): InspectionCheck {
 							? 'The probe has not reported placement facts.'
 							: 'No system dataset, Docker data-root or apps dataset here.',
 				facts: factRows,
+				...(facts.length > 0
+					? { remedy: { text: `Consider ${joinRemedies(facts.map(f => placementCopy(f.kind).remedy))}.` } }
+					: {}),
 			});
 	return withAlerts(c, ctx, ['pool_appdata:placement:', 'pool_system_dataset'], pool);
 }
@@ -643,15 +666,22 @@ function poolKnowledge(data: PoolData): InspectionCheck {
 }
 
 function diskChecks(ctx: Ctx, pool: string, m: Member, members: Member[], data: DiskData): InspectionCheck[] {
-	return [
+	const timerReset = timerResetCheck(ctx.timerReset.get(m.diskId)!, ctx.now);
+	if (timerReset.verdict === 'flag' && ctx.config.system_changes_enabled !== 'false')
+		timerReset.remedy = {
+			text: 'TrueNAS temperature and SMART polling can reset the timer. See whether a fix is offered:',
+			to: '/changes',
+			link: 'System changes',
+		};
+	return flaggedFirst([
 		diskSleep(ctx, m, data),
 		diskRestart(ctx, pool, m, data),
 		diskPeers(ctx, pool, m, members),
 		diskAlwaysOn(ctx, pool, m, members),
-		timerResetCheck(ctx.timerReset.get(m.diskId)!, ctx.now),
+		timerReset,
 		diskPlatter(ctx, m),
 		powerConfig(m),
-	];
+	]);
 }
 
 const CONFIGURED = 'Configured in TrueNAS';
@@ -776,7 +806,13 @@ function diskRestart(ctx: Ctx, pool: string, m: Member, data: DiskData): Inspect
 			summary: 'Looks like standby was lost at a restart, but SpinWatch observed under half of the last 3 days.',
 			facts,
 		});
-	else c = check({ ...base, ...RESTART_COPY[reason], facts });
+	else
+		c = check({
+			...base,
+			...RESTART_COPY[reason],
+			facts,
+			...(reason === 'lost' ? { remedy: { text: RESTART_REMEDY } } : {}),
+		});
 	return withAlerts(c, ctx, ['drive_never_sleeps'], pool, m.diskId);
 }
 
@@ -814,7 +850,24 @@ function diskPeers(ctx: Ctx, pool: string, m: Member, members: Member[]): Inspec
 			summary: `No standby in ${window}, but no pool-mate slept ${MIN_PEER_NAPS}+ times either.`,
 		},
 	};
-	return withAlerts(check({ ...base, ...copy[o.outcome], facts }), ctx, ['pool_member_not_sleeping'], pool, m.diskId);
+	const remedy =
+		o.outcome === 'raises'
+			? {
+					remedy: {
+						text: `${settingSentence(
+							m.standby,
+							members.filter(p => p.diskId !== m.diskId).map(p => p.standby),
+						)} The setting is at ${HDD_STANDBY_SCREEN}.`,
+					},
+				}
+			: {};
+	return withAlerts(
+		check({ ...base, ...copy[o.outcome], facts, ...remedy }),
+		ctx,
+		['pool_member_not_sleeping'],
+		pool,
+		m.diskId,
+	);
 }
 
 function diskAlwaysOn(ctx: Ctx, pool: string, m: Member, members: Member[]): InspectionCheck {
@@ -841,6 +894,9 @@ function diskAlwaysOn(ctx: Ctx, pool: string, m: Member, members: Member[]): Ins
 						? 'TrueNAS is told never to spin this drive down.'
 						: `Configured to spin down after ${standbyLabel(m.standby)} of quiet. Whether the drive honours it is not readable.`,
 			facts,
+			...(!unsupported && m.standby === ALWAYS_ON
+				? { remedy: { text: `Set a standby time on the drive to let it sleep (${HDD_STANDBY_SCREEN}).` } }
+				: {}),
 		}),
 		ctx,
 		['standby_disabled'],
@@ -849,8 +905,8 @@ function diskAlwaysOn(ctx: Ctx, pool: string, m: Member, members: Member[]): Ins
 	);
 }
 
-// #229's hypothesised signature is a wake whose platter did no work; shown as
-// data only, since the issue forbids advice before a live test.
+// A wake whose platter did no work was a command, not data (#229, confirmed).
+// Counts only, until the command behind each is named (#530).
 function diskPlatter(ctx: Ctx, m: Member): InspectionCheck {
 	const rows = ctx.db
 		.prepare(`
@@ -889,14 +945,14 @@ function diskPlatter(ctx: Ctx, m: Member): InspectionCheck {
 	}
 	return check({
 		id: 'temp_poll',
-		input: 'The 5-minute temperature poll',
-		issues: [229],
+		input: 'Wakes that moved no data',
+		issues: [530],
 		status: 'not_built',
 		verdict: rows.length === 0 ? 'none' : 'info',
 		summary:
 			rows.length === 0
 				? 'No wakes in 7d.'
-				: `${idle} of ${rows.length} wakes in 7d moved no data on the platter — a command, not a file access. Evidence only; no advice until #229 is tested live.`,
+				: `${idle} of ${rows.length} wakes in 7d moved no data on the platter — a command, not a file access. Which command is not named yet.`,
 		facts: [
 			{ label: 'Wakes, 7d', value: String(rows.length) },
 			{ label: 'Platter idle', value: String(idle) },
