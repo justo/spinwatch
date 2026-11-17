@@ -104,7 +104,7 @@ describe('write key', () => {
 		expect(t.validated).toEqual([]);
 	});
 
-	test('delete removes it at once, even with System changes off, and leaves no trace', async () => {
+	test('delete removes it at once, even with Patches off, and leaves no trace', async () => {
 		const t = setup();
 		await t.saveKey();
 		upsertConfig(t.db, { system_changes_enabled: 'false' });

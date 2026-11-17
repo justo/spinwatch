@@ -25,7 +25,7 @@ const page = () =>
 		</MemoryRouter>,
 	);
 
-describe('System changes page', () => {
+describe('Patches page', () => {
 	test('shows an offered remedy as a card', async () => {
 		vi.spyOn(api, 'getRemedies').mockResolvedValue({ enabled: true, remedies: [remedyFixture()] });
 		const { container } = page();
@@ -88,18 +88,18 @@ describe('kill switch in the nav', () => {
 	test('the entry appears beside Sleep inspection when on', async () => {
 		vi.spyOn(api, 'getConfig').mockResolvedValue({});
 		nav();
-		const link = await screen.findByRole('link', { name: 'System changes' });
+		const link = await screen.findByRole('link', { name: 'Patches' });
 		expect(link).toHaveAttribute('href', '/changes');
 		const labels = screen.getAllByRole('link').map(a => a.textContent);
-		expect(labels.indexOf('System changes')).toBe(labels.indexOf('Sleep inspection') + 1);
+		expect(labels.indexOf('Patches')).toBe(labels.indexOf('Sleep inspection') + 1);
 	});
 
 	test('the entry is absent when switched off, and leaves the moment Settings saves', async () => {
 		vi.spyOn(api, 'getConfig').mockResolvedValue({ system_changes_enabled: 'true' });
 		nav();
-		await screen.findByRole('link', { name: 'System changes' });
+		await screen.findByRole('link', { name: 'Patches' });
 		act(() => setSystemChangesEnabled(false));
-		expect(screen.queryByRole('link', { name: 'System changes' })).not.toBeInTheDocument();
+		expect(screen.queryByRole('link', { name: 'Patches' })).not.toBeInTheDocument();
 	});
 
 	test('a stored false hides it once the config has resolved', async () => {
@@ -110,12 +110,12 @@ describe('kill switch in the nav', () => {
 			await get.mock.results[0]!.value;
 		});
 		expect(useSystemChangesEnabledValue()).toBe(false);
-		expect(screen.queryByRole('link', { name: 'System changes' })).not.toBeInTheDocument();
+		expect(screen.queryByRole('link', { name: 'Patches' })).not.toBeInTheDocument();
 	});
 
 	test('an unreadable config shows the section rather than hiding it until a reload', async () => {
 		vi.spyOn(api, 'getConfig').mockRejectedValue(new Error('500'));
 		nav();
-		await screen.findByRole('link', { name: 'System changes' });
+		await screen.findByRole('link', { name: 'Patches' });
 	});
 });

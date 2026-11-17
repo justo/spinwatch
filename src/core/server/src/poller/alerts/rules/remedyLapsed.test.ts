@@ -38,11 +38,11 @@ describe('remedyLapsedRule', () => {
 		expect(drafts[0]).toMatchObject({
 			key: 'truenas-spindown',
 			severity: 'warn',
-			title: 'System change lapsed: TrueNAS 25.10 spin-down workaround',
+			title: 'Patch lapsed: TrueNAS 25.10 spin-down workaround',
 			context: { remedy: 'truenas-spindown', since: NOW - 600 },
 		});
 		expect(drafts[0]!.detail).toContain('the temperature driver is loaded again');
-		expect(drafts[0]!.detail).toContain('System changes');
+		expect(drafts[0]!.detail).toContain('Patches');
 	});
 
 	for (const s of [

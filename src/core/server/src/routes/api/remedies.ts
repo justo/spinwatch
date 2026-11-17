@@ -22,7 +22,7 @@ import {
 import { remedyInputs } from '../../remedies/context';
 import { buildSystemChanges } from '../../remedies/view';
 
-// System changes (#426). GET is read-only; every write needs the confirm header,
+// Patches (#426). GET is read-only; every write needs the confirm header,
 // which no cross-origin request can set without a preflight (the maintenance
 // routes' CSRF control), naming the operation.
 const CONFIRM_HEADER = 'x-spinwatch-confirm';
@@ -40,7 +40,7 @@ export function remedyRoutes(db: Database, pollIntervalSeconds?: () => number, p
 
 	app.put('/remedies/write-key', async c => {
 		if (!confirmed(c, 'remedy-write-key')) return c.json({ error: 'missing confirmation header' }, 400);
-		if (!enabled()) return c.json({ error: 'System changes is switched off' }, 409);
+		if (!enabled()) return c.json({ error: 'Patches are switched off' }, 409);
 		if (!probe) return c.json({ error: 'no probe configured' }, 503);
 		let key: { username: string; apiKey: string };
 		try {
@@ -55,7 +55,7 @@ export function remedyRoutes(db: Database, pollIntervalSeconds?: () => number, p
 		return c.json(getRemedyWriteKeyInfo(db));
 	});
 
-	// Works with System changes off too: removing a root-equivalent key is never blocked.
+	// Works with Patches off too: removing a root-equivalent key is never blocked.
 	app.delete('/remedies/write-key', c => {
 		if (!confirmed(c, 'remedy-write-key')) return c.json({ error: 'missing confirmation header' }, 400);
 		const removed = deleteRemedyWriteKey(db);
@@ -74,7 +74,7 @@ export function remedyRoutes(db: Database, pollIntervalSeconds?: () => number, p
 		if (!confirmed(c, 'remedy-apply')) return c.json({ error: 'missing confirmation header' }, 400);
 		const r = findRemedy(c.req.param('id'));
 		if (!r) return c.json({ error: 'unknown remedy' }, 404);
-		if (!enabled()) return c.json(refused('unavailable', 'System changes is switched off.'), 409);
+		if (!enabled()) return c.json(refused('unavailable', 'Patches are switched off.'), 409);
 		if (!probe) return c.json(refused('unavailable', 'No probe is configured.'), 503);
 		const body = (await c.req.json().catch(() => ({}))) as { fingerprint?: unknown; confirm?: unknown };
 		if (body.confirm !== 'apply' || typeof body.fingerprint !== 'string') {
