@@ -32,7 +32,7 @@ done
 HOST="${POSITIONAL[0]:-${SPINWATCH_HOST:?'set SPINWATCH_HOST in .env.local'}}"
 REMOTE_DIR="${SPINWATCH_REMOTE_DIR:?'set SPINWATCH_REMOTE_DIR in .env.local'}"
 
-export SPINWATCH_VERSION="${SPINWATCH_VERSION:-0.0.1}"
+export SPINWATCH_VERSION="${SPINWATCH_VERSION:-0.0.0-dev}"
 export SPINWATCH_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo dev)"
 
 if $PROD; then

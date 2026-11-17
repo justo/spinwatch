@@ -154,6 +154,27 @@ jobs:
             type=raw,value=dev,enable=${{ inputs.package_suffix == '-dev' && inputs.dev_tag }}
             type=semver,pattern={{version}},value=${{ inputs.version }},enable=${{ inputs.version != '' }}
 
+      # Loaded into the runner's docker so it can be started — the attested
+      # build below cannot be. Same builder, so that build reuses these layers.
+      - name: Build ${{ matrix.name }} image for the boot check
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          load: true
+          tags: spinwatch-${{ matrix.name }}:bootcheck
+          build-args: |
+            ${{ matrix.build-args }}
+            ${{ matrix.name == 'core' && format('SPINWATCH_VERSION={0}', steps.id.outputs.version) || '' }}
+            ${{ matrix.name == 'core' && format('SPINWATCH_COMMIT={0}', steps.id.outputs.short) || '' }}
+          cache-from: type=gha,scope=${{ matrix.name }}${{ inputs.package_suffix }}
+          provenance: false
+          sbom: false
+
+      # Before anything is pushed, on every path that builds (#247).
+      - name: Boot check
+        run: scripts/boot-check.sh ${{ matrix.name }} spinwatch-${{ matrix.name }}:bootcheck
+
       - name: Build ${{ matrix.name }} image
         uses: docker/build-push-action@v7
         with:

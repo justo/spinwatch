@@ -9,7 +9,9 @@ There are two kinds, and they are the same workflow:
 - **Ordinary** — leave `version` blank. Moves `latest`. Do this as often as you
   like; it only means "`latest` now points here."
 - **Versioned** — set `version` to e.g. `0.2.0`. Everything above, plus a
-  version-bump commit, semver tags, a git tag, and a draft GitHub Release.
+  version-bump commit, a version tag on both images, a git tag, and a draft
+  GitHub Release. Its notes must already be in [`CHANGELOG.md`](../CHANGELOG.md)
+  — see [Release notes](#release-notes).
 
 ## Cutting a release
 
@@ -18,8 +20,8 @@ release an older commit. Then:
 
 | Job | What it does | If it fails |
 | --- | --- | --- |
-| `resolve` | Checks the ref fast-forwards `main`, bumps `VERSION` if versioned, pins the SHA | Nothing published; a bump commit may be on `develop` |
-| `build` | Builds both images, **pushing nothing** | `main` untouched, nothing published |
+| `resolve` | Checks the ref fast-forwards `main`; if versioned, checks the notes exist and the tag does not, and bumps `VERSION`; pins the SHA | Nothing published; a bump commit may be on `develop` |
+| `build` | Builds both images and [boots them](#boot-check), **pushing nothing** | `main` untouched, nothing published |
 | `promote` | Fast-forwards `main` to that SHA | `main` untouched |
 | `publish` | Pushes `latest` + `sha-<short>` (+ semver tags) | `main` moved but images did not — re-run |
 | `tag` | Versioned only: pushes `vX.Y.Z` and drafts the release | Images are out; tag by hand or re-run |
@@ -33,6 +35,10 @@ bump, so a merge landing on `develop` mid-run cannot change what gets released.
 Set `version` to bare semver — `0.2.0`, not `v0.2.0`; the workflow rejects the
 `v` prefix so the tag and the file can't drift apart.
 
+A version with a suffix — `0.2.0-rc.1` — is a pre-release: the same run, and
+the GitHub Release is marked as one. `latest` still moves, as it does for any
+release.
+
 What it does differently:
 
 1. Writes the version to [`VERSION`](../VERSION) and commits `release: v0.2.0`
@@ -41,13 +47,36 @@ What it does differently:
    all name the same thing.
 2. Bakes that exact version into the core image, so the UI shows `0.2.0` rather
    than a commit SHA.
-3. Adds `0.2.0`, `0.2` and `0` tags to both images, alongside `latest`.
-4. Pushes the `v0.2.0` git tag, then opens a **draft** GitHub Release seeded with
-   `--generate-notes` (the PRs merged since the last tag).
+3. Adds a `0.2.0` tag to both images, alongside `latest`.
+4. Pushes the `v0.2.0` git tag, then opens a **draft** GitHub Release whose body
+   is the `0.2.0` section of `CHANGELOG.md`.
 
-**The release body is the changelog** — this repo keeps no changelog file. Edit
-the draft, then publish it. Nothing downstream depends on you publishing it; the
-images are already out. Publishing is the announcement, not the mechanism.
+Review the draft, then publish it. Nothing downstream depends on you publishing
+it; the images are already out. Publishing is the announcement, not the
+mechanism.
+
+### Release notes
+
+[`CHANGELOG.md`](../CHANGELOG.md) is the changelog, and the GitHub Release is a
+copy of one section of it. Notes are written **once per release, not per PR**:
+before running the workflow, a pull request to `develop` adds a section headed
+`## 0.2.0 — <date>`. `resolve` refuses a version with no section, so a release
+cannot go out without notes, and they are reviewed like any other change.
+
+Drafting the section is the **`release-notes` skill** (`/release-notes 0.2.0`):
+it reads what merged since the last tag and writes for someone running
+SpinWatch, not for someone reading the diff. `scripts/changelog-section.sh
+0.2.0` prints a section, which is exactly what the workflow publishes.
+
+### Boot check
+
+Every image build — release or dev — starts what it built before anything is
+pushed ([`scripts/boot-check.sh`](../scripts/boot-check.sh)): `core` must answer
+`/health` on an empty database, and `probe` must serve `/health` on its socket.
+The probe gets no privileges on a runner, so that is its diagnostic mode: it
+proves the binary and entrypoint start, not that it can read a drive. That part
+is the rig rehearsal (#484). Run it locally with
+`scripts/boot-check.sh core <image>`.
 
 ### If `resolve` fails the fast-forward check
 
@@ -107,7 +136,7 @@ The core service reports it via `/api/system`
 | --- | --- | --- |
 | Versioned release | `0.2.0` | Exactly this release |
 | Ordinary release | `0.2.0+abc1234` | 0.2.0 plus unreleased commits |
-| `task infra:deploy` | `0.0.1` / `dev` | Local build, from `deploy.sh` |
+| `task infra:deploy` | `0.0.0-dev` / `dev` | Local build, from `deploy.sh` |
 
 `SPINWATCH_COMMIT` carries the short SHA alongside, matching the image's
 `sha-<short>` tag — that pairing is the precise handle regardless of version.
