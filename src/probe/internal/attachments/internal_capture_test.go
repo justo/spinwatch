@@ -8,15 +8,21 @@ import (
 	"testing"
 )
 
-// Every dataset middleware answered [ENOENT] for on the rigs is one we skip.
+// Every dataset middleware answered [ENOENT] for on the rigs is one we skip, and
+// one it answered is one we ask about.
 func TestInternalDataset_CoversWhatMiddlewareHides(t *testing.T) {
+	var fixtures []string
 	for _, release := range []string{"25.10", "27"} {
-		body, err := os.ReadFile(filepath.Join("..", "..", "test", "hostsim", "testdata", "midclt", "dataset-attachments-internal-"+release+".json"))
+		fixtures = append(fixtures, "dataset-attachments-internal-"+release, "dataset-attachments-ix-applications-"+release)
+	}
+	for _, release := range fixtures {
+		body, err := os.ReadFile(filepath.Join("..", "..", "test", "hostsim", "testdata", "midclt", release+".json"))
 		if err != nil {
 			t.Fatalf("read fixture: %v", err)
 		}
 		var steps []struct {
-			Params []string `json:"params"`
+			Params []string        `json:"params"`
+			Result json.RawMessage `json:"result"`
 			Error  struct {
 				Data struct {
 					Reason string `json:"reason"`
@@ -27,6 +33,12 @@ func TestInternalDataset_CoversWhatMiddlewareHides(t *testing.T) {
 			t.Fatalf("%s: unmarshal: %v", release, err)
 		}
 		for _, s := range steps {
+			if s.Result != nil {
+				if internalDataset(s.Params[0]) {
+					t.Errorf("%s: %s answered but would be skipped", release, s.Params[0])
+				}
+				continue
+			}
 			if !strings.HasPrefix(s.Error.Data.Reason, "[ENOENT]") {
 				t.Errorf("%s: %s answered %q, want [ENOENT]", release, s.Params[0], s.Error.Data.Reason)
 			}

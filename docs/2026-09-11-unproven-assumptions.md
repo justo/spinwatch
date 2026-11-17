@@ -110,7 +110,7 @@ local-time bounds did; an unparsable value exits 1.
 The field names are settled: `testdata/journalctl/` (2026-10-19, rig, #228)
 pins them, and the `@<epoch>` bounds are settled with them. The filter is not.
 
-### 5. TrueNAS middleware response shapes — #279
+### 5. TrueNAS middleware response shapes — #279, retired
 
 Modelled from middleware source. The `roles` ejson `{"$set": […]}` wrapper is
 this having already been got wrong once — decoding it as a plain `[]string`
@@ -123,8 +123,10 @@ shares, the system-dataset finding gone, every capability marked unavailable.
 
 Settled on the rigs (2026-11-07, both trains, over the probe's own key):
 `api_key.query`'s `expires_at` is `{"$date": ms}` or null, and `.system`, `ix-apps`
-and `.ix-virt` are hidden from `pool.dataset.attachments`. Left: `ix-applications`,
-which only a pre-25.04 migration has.
+and `.ix-virt` are hidden from `pool.dataset.attachments`; `ix-applications`, which
+only a pre-25.04 migration has, followed on 2026-11-17, with `core.get_methods` on all
+three trains: a map keyed by name, filtered to the key's roles, and missing itself on
+25.04 (recorded on #279).
 
 ### 6. sysfs, `/proc` and the txgs kstat — #280
 
