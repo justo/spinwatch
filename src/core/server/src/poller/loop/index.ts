@@ -11,7 +11,7 @@ import type { Database } from 'bun:sqlite';
 import type { EventStream } from '../../stream';
 import { ProbeHttpError } from '../probe-client';
 import type { ProbeClient, Drive, ProbeInfo } from '../probe-client';
-import { StateTracker, hasNoReading, isSleep, type Transition } from '../state-machine';
+import { StateTracker, type Transition } from '../state-machine';
 import { selectPrimary } from '../attribution';
 import { startSampler, readContinuousConfig, type SamplerHandle } from '../sampler';
 import { applyVdevState, openPoolMembers, vdevReadingsByDisk } from '../vdevState';
@@ -52,6 +52,7 @@ import { getAlert } from '../../db/queries/alerts';
 import { readConfig, type Config } from './config';
 import { CompatTracker } from './compat';
 import { PlatformCredentialSync } from './platform';
+import { RemedyStatusSync } from './remedy-status';
 import { ProbeLogLevelSync } from './logLevel';
 import { errString, failureLatch, log as defaultLogger, type Logger } from '../../log';
 import { createPoolStateWatch } from './poolStateWatch';
@@ -120,6 +121,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const compat = new CompatTracker(db, probe, log, ac.signal);
 	const platform = new PlatformCredentialSync(db, probe, log, ac.signal);
 	const probeLogLevel = new ProbeLogLevelSync(db, probe, log, ac.signal);
+	const remedyStatus = new RemedyStatusSync(db, probe, log, ac.signal);
 	// Consecutive-failure counters for the probe's attribution endpoints,
 	// stamped to config for the attribution_failing rule (#124).
 	const attributionHealth = createAttributionHealth(db);
@@ -578,7 +580,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		// The cost is a genuinely missed wake when a drive sleeps, goes unreadable,
 		// and wakes while still unreadable. That is the right trade: a missing row
 		// is a gap, a fabricated one is a lie. UNSUPPORTED is refused the same way (#356).
-		if (isSleep(transition.from) && !hasNoReading(transition.to)) {
+		const spec = matchSpec(drive.model);
+		if (
+			resolveTier(transition.from, spec) === 'sleep' &&
+			['spinning', 'low_power'].includes(resolveTier(transition.to, spec))
+		) {
 			return { device: transition.device, pool: drive.pool ?? null, diskId };
 		}
 		return null;
@@ -601,7 +607,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 		log.info('state change', { device: transition.device, from: transition.from, to: transition.to, tier });
 		// UNKNOWN never ends a sleep, so a spelling we do not recognise would drop wakes silently.
-		if (transition.to === 'UNKNOWN') {
+		if (transition.to.startsWith('UNKNOWN')) {
 			log.warn('unrecognised power state', { device: transition.device, raw: drive.state, model: drive.model });
 		}
 		stream.emit('state', {
@@ -720,6 +726,13 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			await syncJobs();
 		}
 		await syncAtime();
+		// Last: it only reads, and a slow middleware read costs status freshness alone.
+		await remedyStatus.tick(
+			info,
+			unixSeconds(new Date()),
+			platformDisabled,
+			pollIntervalSec() + PLATTER_BUCKET_SECONDS,
+		);
 	};
 
 	// After the wakes, so a backfill after downtime never delays one. Never throws.
@@ -830,8 +843,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			d =>
 				d.pool === pool &&
 				!waking.has(d.device) &&
-				!isSleep(d.state) &&
-				!hasNoReading(d.state) &&
+				['spinning', 'low_power'].includes(resolveTier(d.state, matchSpec(d.model))) &&
 				leader.diskIds.includes(getDiskIdByDevice(db, d.device) ?? -1),
 		);
 		return peerAwake ? leader.id : null;
@@ -906,7 +918,11 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 
 			// First tick runs immediately so initial state is recorded without
 			// waiting a full interval.
-			await tick();
+			try {
+				await tick();
+			} catch (e) {
+				log.error('first poll tick failed; the loop will retry', { err: errString(e) });
+			}
 
 			// Open the coverage session now that we are observing; the first-tick
 			// state rows above sit inside its window.

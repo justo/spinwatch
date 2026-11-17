@@ -1,7 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { POWER_STATES } from '@spinwatch/shared';
 import type { TimelineSegment } from '@spinwatch/shared';
-import { paletteFor, FALLBACK_STYLE, windowStats } from './powerStatePalette';
+import { paletteFor, FALLBACK_STYLE } from './powerStatePalette';
+import { seriesFromSegments, windowStats as seriesStats } from '../lib/stateSeries';
+import type { TimelineSegment as Seg } from '@spinwatch/shared';
+import type { TimeWindow } from '../lib/timeWindow';
+
+const windowStats = (segments: Seg[], window: TimeWindow, now: number) =>
+	seriesStats(seriesFromSegments(segments), window, now);
 
 const seg = (startedAt: number, endedAt: number | null, state: string): TimelineSegment => ({
 	startedAt,

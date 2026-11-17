@@ -4,6 +4,7 @@ import type { TimelineSegment } from '@spinwatch/shared';
 import { useStore, selectView } from '../../store';
 import { HOUR } from './lib/timeWindow';
 import { DriveTimelinePanel } from './DriveTimelinePanel';
+import { seriesFromSegments } from './lib/stateSeries';
 import {
 	TimelineGroupProvider,
 	useGroupController,
@@ -19,7 +20,7 @@ const seg = (startedAt: number, endedAt: number | null, state: string): Timeline
 });
 
 function seed(serial: string, segments: TimelineSegment[]) {
-	useStore.setState(s => ({ history: { ...s.history, [serial]: { segments } } }));
+	useStore.setState(s => ({ stateSeries: { ...s.stateSeries, [serial]: seriesFromSegments(segments) } }));
 }
 
 const props = { dev: '/dev/sda', pool: 'tank', now: NOW, activePreset: '24h' as const };
@@ -37,7 +38,7 @@ const nextFrame = () => act(() => new Promise<void>(r => requestAnimationFrame((
 describe('Timeline group sync', () => {
 	beforeEach(() => {
 		localStorage.clear();
-		useStore.setState({ history: {}, views: {}, activityByPool: {} });
+		useStore.setState({ stateSeries: {}, views: {}, activityByPool: {} });
 	});
 
 	it('panels in one group share a single committed window', () => {

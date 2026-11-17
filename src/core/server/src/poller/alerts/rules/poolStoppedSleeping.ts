@@ -147,14 +147,17 @@ export function sleepShare(db: Database, diskId: number, from: number, to: numbe
 // SpinWatch was actually observing. effective session end = ended_at (graceful
 // stop) or last_seen_at (hard kill).
 export function coveredSeconds(db: Database, from: number, to: number): number {
+	return daemonSessionIntervals(db, from, to).reduce((sum, s) => sum + (s.to - s.from), 0);
+}
+
+// The daemon_sessions behind coveredSeconds, clipped to [from, to), in start order.
+export function daemonSessionIntervals(db: Database, from: number, to: number): { from: number; to: number }[] {
 	const rows = db
 		.prepare(
-			'SELECT started_at, COALESCE(ended_at, last_seen_at) AS eff_end FROM daemon_sessions WHERE COALESCE(ended_at, last_seen_at) > ? AND started_at < ?',
+			'SELECT started_at, COALESCE(ended_at, last_seen_at) AS eff_end FROM daemon_sessions WHERE COALESCE(ended_at, last_seen_at) > ? AND started_at < ? ORDER BY started_at',
 		)
 		.all(from, to) as { started_at: number; eff_end: number }[];
-	let sum = 0;
-	for (const r of rows) {
-		sum += Math.max(0, Math.min(r.eff_end, to) - Math.max(r.started_at, from));
-	}
-	return sum;
+	return rows
+		.map(r => ({ from: Math.max(r.started_at, from), to: Math.min(r.eff_end, to) }))
+		.filter(s => s.to > s.from);
 }

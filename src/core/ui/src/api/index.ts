@@ -1,4 +1,7 @@
 import type {
+	ChangeComparison,
+	ChangeMarker,
+	NewOperatorMarker,
 	LogLevelName,
 	LogLevels,
 	LogLevelSaveResult,
@@ -6,7 +9,13 @@ import type {
 	PlatterIoResponse,
 	PoolMonitoring,
 	SleepInspection,
+	ManagedPreview,
+	RemedyActionResult,
+	RemedyId,
+	RemedyWriteKeyInfo,
+	SystemChanges,
 	WakeSmbClients,
+	TimelineStatesResponse,
 } from '@spinwatch/shared';
 export * from './types';
 
@@ -15,15 +24,13 @@ import type {
 	AlertsResponse,
 	ApiKey,
 	CaptureStatus,
-	Coverage,
 	CreatedApiKey,
 	DaemonStatus,
 	Disk,
-	DiskState,
 	CauseDetail,
 	CauseSource,
 	IdentityDetail,
-	IdentityInstance,
+	IdentityEvent,
 	KbDigest,
 	KbGuidance,
 	KbProgram,
@@ -35,6 +42,7 @@ import type {
 	ProbeCompat,
 	Stats,
 	SystemInfo,
+	TierNotice,
 	WakeAttribution,
 	WakeCause,
 	WakeEvent,
@@ -65,6 +73,23 @@ async function requestWithReason<T>(path: string, init?: RequestInit): Promise<T
 	}
 	if (!res.ok) throw await reasonFromResponse(res, path);
 	return res.json();
+}
+
+// An action's refusals are results too (they carry a code and message), so the
+// body is read whatever the status; only a body that is not one throws.
+async function remedyAction(path: string, op: string, body: unknown): Promise<RemedyActionResult> {
+	const res = await fetch(path, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json', 'X-SpinWatch-Confirm': op },
+		body: JSON.stringify(body),
+	});
+	if (res.status === 401) {
+		window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+		throw new Error('Your session expired — sign in again.');
+	}
+	const json = (await res.json().catch(() => null)) as RemedyActionResult | { error?: string } | null;
+	if (json && 'code' in json) return json;
+	throw new Error((json && 'error' in json && json.error) || `${path}: ${res.status}`);
 }
 
 async function reasonFromResponse(res: Response, path: string): Promise<Error> {
@@ -130,6 +155,12 @@ export const auth = {
 			body: JSON.stringify({ username, password }),
 		}),
 	logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+	changePassword: (current: string, next: string) =>
+		requestWithReason<{ ok: boolean }>('/api/auth/password', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ current, next }),
+		}),
 };
 
 // One pool's ZFS state (#209), from GET /api/pools. Distinct from the per-drive
@@ -148,13 +179,14 @@ export const api = {
 	// The four timeline reads take an optional AbortSignal: the loader fires a fresh
 	// batch on every window commit (each pan/zoom) and every clock tick, and aborts
 	// the superseded one rather than leaving it to land out of order.
-	getDiskStates: (id: number, params?: { from?: number; to?: number; limit?: number }, signal?: AbortSignal) => {
-		const q = new URLSearchParams(params as Record<string, string>).toString();
-		return request<DiskState[]>(`/api/disks/${id}/states${q ? '?' + q : ''}`, { signal });
-	},
-	getCoverage: (params?: { from?: number; to?: number }, signal?: AbortSignal) => {
-		const q = new URLSearchParams(params as Record<string, string>).toString();
-		return request<Coverage[]>(`/api/coverage${q ? '?' + q : ''}`, { signal });
+	getStateTiles: (params: { disks: number[]; from: number; to: number; tile: number }, signal?: AbortSignal) => {
+		const q = new URLSearchParams({
+			disks: params.disks.join(','),
+			from: String(params.from),
+			to: String(params.to),
+			tile: String(params.tile),
+		});
+		return request<TimelineStatesResponse>(`/api/timeline/states?${q}`, { signal });
 	},
 	getMemberships: (params?: { from?: number; to?: number }) => {
 		const q = new URLSearchParams(params as Record<string, string>).toString();
@@ -187,16 +219,54 @@ export const api = {
 			body: JSON.stringify({ monitored }),
 		}),
 	getInspection: () => request<SleepInspection>('/api/inspection'),
+	getRemedies: () => request<SystemChanges>('/api/remedies'),
+	// The managed path (#430). Writes carry the confirm header the server requires.
+	getRemedyPreview: (id: RemedyId) => request<ManagedPreview>(`/api/remedies/${id}/preview`),
+	applyRemedy: (id: RemedyId, fingerprint: string) =>
+		remedyAction(`/api/remedies/${id}/apply`, 'remedy-apply', { fingerprint, confirm: 'apply' }),
+	undoRemedy: (id: RemedyId) => remedyAction(`/api/remedies/${id}/undo`, 'remedy-undo', { confirm: 'undo' }),
+	getRemedyWriteKey: () => request<RemedyWriteKeyInfo>('/api/remedies/write-key'),
+	saveRemedyWriteKey: (username: string, apiKey: string) =>
+		requestWithReason<RemedyWriteKeyInfo>('/api/remedies/write-key', {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json', 'X-SpinWatch-Confirm': 'remedy-write-key' },
+			body: JSON.stringify({ username, api_key: apiKey }),
+		}),
+	deleteRemedyWriteKey: () =>
+		requestWithReason<RemedyWriteKeyInfo>('/api/remedies/write-key', {
+			method: 'DELETE',
+			headers: { 'X-SpinWatch-Confirm': 'remedy-write-key' },
+		}),
+	// Change markers and the before/after around one (#428).
+	getChangeMarkers: (params: { from?: number; to?: number } = {}, signal?: AbortSignal) => {
+		const q = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString();
+		return request<ChangeMarker[]>(`/api/change-markers${q ? '?' + q : ''}`, { signal });
+	},
+	createChangeMarker: (body: NewOperatorMarker) =>
+		requestWithReason<ChangeMarker>('/api/change-markers', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(body),
+		}),
+	deleteChangeMarker: async (id: number) => {
+		const res = await fetch(`/api/change-markers/${id}`, { method: 'DELETE' });
+		if (res.status === 401) window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+		if (!res.ok) throw await reasonFromResponse(res, `/api/change-markers/${id}`);
+	},
+	getChangeComparison: (id: number, days?: number, signal?: AbortSignal) =>
+		request<ChangeComparison>(`/api/change-markers/${id}/comparison${days ? `?days=${days}` : ''}`, { signal }),
 	getKbDigest: () => request<KbDigest>('/api/knowledge/digest'),
 	dismissKbDigest: () => request<{ ok: boolean }>('/api/knowledge/digest/dismiss', { method: 'POST' }),
+	getTierNotice: () => request<TierNotice>('/api/drive-database/tier-changes'),
+	dismissTierNotice: () => request<{ ok: boolean }>('/api/drive-database/tier-changes/dismiss', { method: 'POST' }),
 	getKbPrograms: () => request<{ fingerprint: string; programs: KbProgram[] }>('/api/knowledge/programs'),
 	getIdentity: (id: number) => request<IdentityDetail>(`/api/identities/${id}`),
 	getCause: (source: CauseSource, name: string) =>
 		request<CauseDetail>(`/api/causes/${source}/${encodeURIComponent(name)}`),
 	getCauseGuidance: (source: CauseSource, name: string) =>
 		request<{ guidance: KbGuidance | null }>(`/api/knowledge/guidance/${source}/${encodeURIComponent(name)}`),
-	getIdentityInstances: (id: number, limit?: number) =>
-		request<IdentityInstance[]>(`/api/identities/${id}/instances${limit ? `?limit=${limit}` : ''}`),
+	getIdentityEvents: (id: number, limit?: number) =>
+		request<IdentityEvent[]>(`/api/identities/${id}/events${limit ? `?limit=${limit}` : ''}`),
 	getStats: () => request<Stats>('/api/stats'),
 	getWakeCauses: (params: { from: number; to: number }, signal?: AbortSignal) => {
 		const q = new URLSearchParams(params as unknown as Record<string, string>).toString();
@@ -224,11 +294,11 @@ export const api = {
 	},
 	ackAlert: (id: number) => request<{ ok: boolean }>(`/api/alerts/${id}/ack`, { method: 'POST' }),
 	getApiKeys: () => request<ApiKey[]>('/api/keys'),
-	createApiKey: (name: string) =>
+	createApiKey: (name: string, access: 'read' | 'write' = 'read') =>
 		request<CreatedApiKey>('/api/keys', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ name }),
+			body: JSON.stringify({ name, access }),
 		}),
 	deleteApiKey: (id: number) => request<{ ok: boolean }>(`/api/keys/${id}`, { method: 'DELETE' }),
 	getSystemInfo: () => request<SystemInfo>('/api/system'),
@@ -281,7 +351,11 @@ export const api = {
 	// server/src/routes/api/maintenance.ts for why these are not plain GETs and
 	// why the header exists (it is the CSRF control for cookie-authenticated
 	// callers, so it must be sent on all three).
-	exportDatabase: () => maintenanceRequest('export', '/api/maintenance/export').then(res => res.blob()),
+	exportDatabase: (password: string) =>
+		maintenanceRequest('export', '/api/maintenance/export', {
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ password }),
+		}).then(res => res.blob()),
 
 	importDatabase: (file: File) => {
 		const body = new FormData();

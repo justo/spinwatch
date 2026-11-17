@@ -1,4 +1,4 @@
-import type { PoolAccess } from '@spinwatch/shared';
+import type { PoolAccess, PoolMonitoringState } from '@spinwatch/shared';
 import { Badge } from './ui/Badge';
 
 type Tone = 'ok' | 'warn' | 'alert' | 'neutral';
@@ -23,6 +23,17 @@ function hint(access: PoolAccess): string | null {
 	}
 }
 
+// A pool SpinWatch does not record has nothing to watch, whatever it was given.
+const UNMONITORED = { tone: 'neutral', row: 'neutral', label: 'Not monitored' } as const;
+
+function unmonitoredHint(state: PoolMonitoringState | undefined): string | null {
+	if (state === 'flash_only') return 'No spinning drives — SSD pools are never monitored.';
+	if (state === 'disabled') return 'Monitoring is switched off for this pool in Settings.';
+	return null;
+}
+
+type Monitoring = Record<string, PoolMonitoringState>;
+
 type Unwatched = PoolAccess['unwatched'][number];
 
 // Folds each dataset into its nearest listed ancestor: the system dataset alone
@@ -44,18 +55,21 @@ export function topLevelDatasets(unwatched: Unwatched[]): { dataset: Unwatched; 
 
 // Counts what needs the operator, for the card's badge. An `unavailable` pool
 // (the boot pool) is a fact, not something they can fix.
-export function poolAccessSummary(pools: PoolAccess[]): { tone: Tone; label: string } {
-	const attention = pools.filter(p => p.status === 'not_added' || p.status === 'partial').length;
+export function poolAccessSummary(pools: PoolAccess[], monitoring: Monitoring = {}): { tone: Tone; label: string } {
+	const attention = pools.filter(
+		p => unmonitoredHint(monitoring[p.pool]) === null && (p.status === 'not_added' || p.status === 'partial'),
+	).length;
 	if (attention === 0) return { tone: 'ok', label: 'All watched' };
 	return { tone: 'warn', label: `${attention} need${attention === 1 ? 's' : ''} attention` };
 }
 
-export function PoolAccessList({ pools }: { pools: PoolAccess[] }) {
+export function PoolAccessList({ pools, monitoring = {} }: { pools: PoolAccess[]; monitoring?: Monitoring }) {
 	return (
 		<section className="sw-compat__group">
 			{pools.map(access => {
-				const status = STATUS[access.status];
-				const note = hint(access);
+				const off = access.status !== 'unavailable' ? unmonitoredHint(monitoring[access.pool]) : null;
+				const status = off ? UNMONITORED : STATUS[access.status];
+				const note = off ?? hint(access);
 				return (
 					<div key={access.pool} className={'sw-compat__row sw-compat__row--' + status.row}>
 						<div className="sw-poolaccess__head">
@@ -63,7 +77,7 @@ export function PoolAccessList({ pools }: { pools: PoolAccess[] }) {
 							<Badge tone={status.tone}>{status.label}</Badge>
 						</div>
 						{note && <div className="sw-compat__detail">{note}</div>}
-						{access.unwatched.length > 0 && (access.status === 'watched' || access.status === 'partial') && (
+						{!off && access.unwatched.length > 0 && (access.status === 'watched' || access.status === 'partial') && (
 							<ul className="sw-poolaccess__datasets">
 								{topLevelDatasets(access.unwatched).map(({ dataset: d, nested }) => (
 									<li key={d.dataset}>

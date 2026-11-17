@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { deleteRemedyWriteKey } from './remedyWriteKey';
 
 // The TrueNAS API key core holds on the probe's behalf (#242). See the
 // `db/queries/platformCredential.ts` row in src/core/server/CLAUDE.md for why
@@ -120,6 +121,7 @@ export function savePlatformCredential(db: Database, input: PlatformCredentialIn
 	).run(host, username, apiKey, tlsSkipVerify ? 1 : 0, mechanism);
 
 	const info = getPlatformCredentialInfo(db);
+	db.query("DELETE FROM config WHERE key IN ('remedy_host_id', 'remedy_host_revision')").run();
 	if (!info) throw new Error('platform credential vanished immediately after write');
 	return info;
 }
@@ -127,5 +129,7 @@ export function savePlatformCredential(db: Database, input: PlatformCredentialIn
 // Forgets core's copy only. Clearing the probe's is the route's job — see
 // clearOnProbe in routes/api/platform.ts.
 export function deletePlatformCredential(db: Database): boolean {
+	deleteRemedyWriteKey(db);
+	db.query("DELETE FROM config WHERE key IN ('remedy_host_id', 'remedy_host_revision')").run();
 	return db.prepare('DELETE FROM platform_credential WHERE id = 1').run().changes > 0;
 }

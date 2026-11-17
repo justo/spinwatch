@@ -70,10 +70,19 @@ func (rw *RotatingWriter) Close() error {
 // rotate shifts the backups up by one (path.2 → path.3, path.1 → path.2,
 // path → path.1), drops the oldest, and opens a fresh path. The shifts are
 // best-effort: a backup that does not exist yet is not an error.
-func (rw *RotatingWriter) rotate() error {
+func (rw *RotatingWriter) rotate() (err error) {
 	if err := rw.file.Close(); err != nil {
 		return fmt.Errorf("logfile rotate close: %w", err)
 	}
+	// A failure below must not leave rw.file closed, or every later Write fails.
+	defer func() {
+		if err == nil {
+			return
+		}
+		if f, openErr := os.OpenFile(rw.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, logFileMode); openErr == nil {
+			rw.file = f
+		}
+	}()
 
 	_ = os.Remove(fmt.Sprintf("%s.%d", rw.path, rw.maxBackups))
 	for backup := rw.maxBackups - 1; backup >= 1; backup-- {

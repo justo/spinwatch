@@ -9,6 +9,20 @@ import (
 	truenas "github.com/truenas/api-client-go"
 )
 
+// The methods allowlisted on READONLY_ADMIN itself rather than a _READ role, pinned
+// so the exemption below cannot quietly widen.
+func TestAllowlistReadonlyAdminMethodsArePinned(t *testing.T) {
+	var got []string
+	for _, m := range Methods() {
+		if m.Role == roleReadonlyAdmin {
+			got = append(got, m.Name)
+		}
+	}
+	if strings.Join(got, ",") != "system.info" {
+		t.Errorf("methods on %s = %v, want only system.info", roleReadonlyAdmin, got)
+	}
+}
+
 // READONLY_ADMIN is every role ending in _READ; a private method has no public
 // role at all, so this is where one would fail too.
 func TestAllowlistRolesAreReadOnly(t *testing.T) {

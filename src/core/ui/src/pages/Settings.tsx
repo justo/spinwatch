@@ -5,10 +5,14 @@ import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Toggle } from '../components/ui/Toggle';
 import { ApiKeysCard } from '../components/ApiKeysCard';
+import { AccountCard } from '../components/AccountCard';
 import { PlatformCard } from '../components/PlatformCard';
 import { DatabaseCard } from '../components/DatabaseCard';
 import { PoolsCard } from '../components/PoolsCard';
 import { LogLevelCard } from '../components/LogLevelCard';
+import { StoredWriteKey } from '../components/remedies/StoredWriteKey';
+import { SYSTEM_CHANGES_KEY, systemChangesEnabled } from '@spinwatch/shared';
+import { setSystemChangesEnabled } from '../hooks/useSystemChangesEnabled';
 
 type Draft = {
 	poll_interval_seconds: number;
@@ -22,6 +26,7 @@ type Draft = {
 	session_gap_seconds: number;
 	continuous_retention_days: number;
 	platter_io_retention_days: number;
+	system_changes_enabled: boolean;
 };
 
 function parseDraft(cfg: Record<string, string>): Draft {
@@ -37,6 +42,7 @@ function parseDraft(cfg: Record<string, string>): Draft {
 		session_gap_seconds: parseInt(cfg.session_gap_seconds ?? '120'),
 		continuous_retention_days: parseInt(cfg.continuous_retention_days ?? '7'),
 		platter_io_retention_days: parseInt(cfg.platter_io_retention_days ?? '30'),
+		system_changes_enabled: systemChangesEnabled(cfg),
 	};
 }
 
@@ -44,6 +50,7 @@ export default function Settings() {
 	const [saved, setSaved] = useState<Draft | null>(null);
 	const [draft, setDraft] = useState<Draft | null>(null);
 	const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+	const [connectionRevision, setConnectionRevision] = useState(0);
 
 	useEffect(() => {
 		api.getConfig().then(cfg => {
@@ -74,8 +81,10 @@ export default function Settings() {
 				session_gap_seconds: String(draft.session_gap_seconds),
 				continuous_retention_days: String(draft.continuous_retention_days),
 				platter_io_retention_days: String(draft.platter_io_retention_days),
+				[SYSTEM_CHANGES_KEY]: String(draft.system_changes_enabled),
 			});
 			setSaved(draft);
+			setSystemChangesEnabled(draft.system_changes_enabled);
 			setStatus('saved');
 			setTimeout(() => setStatus('idle'), 2500);
 		} catch {
@@ -98,7 +107,7 @@ export default function Settings() {
 			<Card title="Display">
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">Time Format</div>
+						<div className="sw-set-label">Time format</div>
 						<div className="sw-set-help">Applies to graphs, event timestamps, and debug tables</div>
 					</div>
 					<div className="sw-set-control">
@@ -115,7 +124,7 @@ export default function Settings() {
 			<Card title="Polling">
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">Poll Interval</div>
+						<div className="sw-set-label">Poll interval</div>
 						<div className="sw-set-help">How often to query each drive's power state</div>
 					</div>
 					<div className="sw-set-control">
@@ -134,7 +143,7 @@ export default function Settings() {
 
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">Heartbeat Interval</div>
+						<div className="sw-set-label">Heartbeat interval</div>
 						<div className="sw-set-help">
 							How often the poll loop stamps a liveness heartbeat for the sidebar indicator
 						</div>
@@ -155,7 +164,7 @@ export default function Settings() {
 
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">EPC Timer Recheck</div>
+						<div className="sw-set-label">EPC timer recheck</div>
 						<div className="sw-set-help">
 							How long a drive's power-timer reading stays good before it is read again. Only a reboot or a TrueNAS disk
 							change moves these, so raising it costs nothing; the re-read runs in the background and never wakes a
@@ -190,7 +199,7 @@ export default function Settings() {
 
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">Attribution Window</div>
+						<div className="sw-set-label">Attribution window</div>
 						<div className="sw-set-help">Time window around a wake to search for writes</div>
 					</div>
 					<div className="sw-set-control">
@@ -228,7 +237,7 @@ export default function Settings() {
 
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">Sample Interval</div>
+						<div className="sw-set-label">Sample interval</div>
 						<div className="sw-set-help">How often to drain new IO events into activity sessions</div>
 					</div>
 					<div className="sw-set-control">
@@ -248,7 +257,7 @@ export default function Settings() {
 
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">Session Gap</div>
+						<div className="sw-set-label">Session gap</div>
 						<div className="sw-set-help">
 							Idle gap that ends a session; activity within the gap extends one session, a longer pause starts a new one
 						</div>
@@ -270,7 +279,7 @@ export default function Settings() {
 
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">Session Retention</div>
+						<div className="sw-set-label">Session retention</div>
 						<div className="sw-set-help">
 							How long to keep activity sessions — kept short, this data is dense (0 = keep forever)
 						</div>
@@ -297,7 +306,7 @@ export default function Settings() {
 			<Card title="Data">
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">Retention Period</div>
+						<div className="sw-set-label">Retention period</div>
 						<div className="sw-set-help">How long to keep state history and wake events (0 = keep forever)</div>
 					</div>
 					<div className="sw-set-control">
@@ -319,7 +328,7 @@ export default function Settings() {
 
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">Platter I/O Retention</div>
+						<div className="sw-set-label">Platter I/O retention</div>
 						<div className="sw-set-help">
 							How long to keep each drive's per-minute disk I/O — dense, a row per drive per minute
 						</div>
@@ -342,6 +351,26 @@ export default function Settings() {
 				</div>
 			</Card>
 
+			<Card title="System changes">
+				<div className="sw-set-row">
+					<div>
+						<div className="sw-set-label">Show System changes</div>
+						<div className="sw-set-help">
+							Fixes for the NAS that SpinWatch offers when it has measured the problem they solve. Switched off, the
+							page and its menu entry are hidden.
+						</div>
+					</div>
+					<div className="sw-set-control">
+						<Toggle
+							checked={draft.system_changes_enabled}
+							onChange={v => set('system_changes_enabled', v)}
+							label="Show System changes"
+						/>
+					</div>
+				</div>
+				<StoredWriteKey key={connectionRevision} />
+			</Card>
+
 			<div className="sw-set-actions">
 				<Button variant="primary" onClick={save} disabled={!dirty || status === 'saving'}>
 					{status === 'saving' ? 'Saving…' : 'Save'}
@@ -354,8 +383,9 @@ export default function Settings() {
 			</div>
 
 			<PoolsCard />
-			<PlatformCard />
+			<PlatformCard onConnectionChange={() => setConnectionRevision(revision => revision + 1)} />
 			<LogLevelCard />
+			<AccountCard />
 			<ApiKeysCard />
 			<DatabaseCard />
 		</div>

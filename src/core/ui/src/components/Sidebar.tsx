@@ -3,12 +3,16 @@ import { useDaemonStatus } from '../hooks/useDaemonStatus';
 import { useSystemInfo } from '../hooks/useSystemInfo';
 import { useAuth } from '../hooks/useAuth';
 import { useCapture } from '../hooks/useCapture';
+import { useSystemChangesEnabled } from '../hooks/useSystemChangesEnabled';
+import spinwatchIcon from '../assets/spinwatch-icon.svg';
 
 type IconName =
 	| 'dashboard'
 	| 'drives'
 	| 'timeline'
 	| 'inspection'
+	| 'changes'
+	| 'markers'
 	| 'events'
 	| 'settings'
 	| 'system'
@@ -41,10 +45,15 @@ const MAIN_NAV: NavEntry[] = [
 	// than a picture. It had no entry at all, so the page was reachable only by
 	// drilling in from a drive or by typing the URL.
 	{ to: '/events', label: 'Events', icon: 'events' },
+	{ to: '/markers', label: 'Change markers', icon: 'markers' },
 	{ to: '/settings', label: 'Settings', icon: 'settings' },
 	{ to: '/system', label: 'System', icon: 'system' },
-	{ to: '/logs', label: 'Logs', icon: 'logs' },
 ];
+
+const LOGS_NAV: NavEntry = { to: '/logs', label: 'Logs', icon: 'logs' };
+
+// Beside Sleep inspection, whose findings are its evidence; hidden by the Settings kill switch.
+const CHANGES_NAV: NavEntry = { to: '/changes', label: 'System changes', icon: 'changes' };
 
 // Shown only once a capture exists on disk (tools/replace-capture/capture.sh).
 // A permanent entry for a one-off hardware operation would be dead weight in
@@ -82,8 +91,19 @@ function NavIcon({ name }: { name: IconName }) {
 					<line x1="15.5" y1="15.5" x2="21" y2="21" />
 				</>
 			)}
+			{name === 'changes' && (
+				<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z" />
+			)}
 			{/* A wake is a spin-up: the bolt reads as "something woke a drive", and
 			    stays distinct from the log page's document. */}
+			{/* A flag planted on a line: a moment marked, with history either side. */}
+			{name === 'markers' && (
+				<>
+					<line x1="3" y1="20" x2="21" y2="20" />
+					<line x1="8" y1="20" x2="8" y2="4" />
+					<path d="M8 4h9l-2 3 2 3H8" />
+				</>
+			)}
 			{name === 'events' && <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />}
 			{name === 'settings' && (
 				<>
@@ -147,32 +167,35 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 	const { status: authStatus, logout } = useAuth();
 	// Polled slowly here: the sidebar only needs to know whether the entry exists.
 	const capture = useCapture(60_000);
+	const changes = useSystemChangesEnabled();
 	const showSignOut = authStatus?.authenticated ?? false;
 
 	return (
 		<aside id="sw-nav" aria-label="Main" inert={inert} className={'sw-sidebar' + (open ? ' is-open' : '')}>
 			<div className="sw-brand">
-				<div className="sw-wordmark">
-					<span>spin</span>
-					<span className="sw-wordmark-accent">watch</span>
+				<img className="sw-brand-icon" src={spinwatchIcon} alt="" width={30} height={30} />
+				<div>
+					<div className="sw-wordmark">
+						<span>spin</span>
+						<span className="sw-wordmark-accent">watch</span>
+					</div>
+					<div className="sw-tagline">disk sleep monitor</div>
 				</div>
-				<div className="sw-tagline">disk sleep monitor</div>
 			</div>
 
 			<nav className="sw-nav">
-				{MAIN_NAV.map(item => (
-					<NavItem key={item.to} {...item} onNavigate={onNavigate} />
-				))}
-
-				{capture?.configured && (
-					<>
-						<div className="sw-probe-label">
-							<span className={'sw-live-dot' + (online ? '' : ' is-offline')} />
-							Probe
-						</div>
-						<NavItem {...CAPTURE_NAV} onNavigate={onNavigate} />
-					</>
+				{(changes === true ? MAIN_NAV.flatMap(e => (e.to === '/inspection' ? [e, CHANGES_NAV] : [e])) : MAIN_NAV).map(
+					item => (
+						<NavItem key={item.to} {...item} onNavigate={onNavigate} />
+					),
 				)}
+
+				<div className="sw-probe-label">
+					<span className={'sw-live-dot' + (online ? '' : ' is-offline')} />
+					Probe
+				</div>
+				<NavItem {...LOGS_NAV} onNavigate={onNavigate} />
+				{capture?.configured && <NavItem {...CAPTURE_NAV} onNavigate={onNavigate} />}
 
 				<div className="sw-probe-label">Dev</div>
 				{DEBUG_NAV.map(item => (
@@ -181,18 +204,6 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 			</nav>
 
 			<div className="sw-sidebar-foot">
-				{showSignOut && (
-					<button
-						type="button"
-						className="sw-btn sw-btn--ghost sw-signout"
-						onClick={() => {
-							logout();
-							onNavigate?.();
-						}}
-					>
-						Sign out{authStatus?.user ? ` · ${authStatus.user}` : ''}
-					</button>
-				)}
 				{sysInfo?.hostname && <div className="sw-host-line">{sysInfo.hostname}</div>}
 				{sysInfo?.os_version && <div className="sw-host-line sw-host-line--dim">{sysInfo.os_version}</div>}
 				{sysInfo && (
@@ -200,10 +211,25 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 						spinwatch {sysInfo.app_version} ({sysInfo.app_commit})
 					</div>
 				)}
-				<NavLink to="/logs" className="sw-probe-link" onClick={onNavigate}>
-					<span className={'sw-live-dot' + (online ? '' : ' is-offline')} />
-					probe
-				</NavLink>
+				<div className="sw-status-row">
+					<NavLink to="/logs" className="sw-probe-link" onClick={onNavigate}>
+						<span className={'sw-live-dot' + (online ? '' : ' is-offline')} />
+						{online ? 'probe connected' : 'probe unreachable'}
+					</NavLink>
+					{showSignOut && (
+						<button
+							type="button"
+							className="sw-btn sw-btn--ghost sw-signout"
+							title={authStatus?.user ? `Signed in as ${authStatus.user}` : undefined}
+							onClick={() => {
+								logout();
+								onNavigate?.();
+							}}
+						>
+							sign out
+						</button>
+					)}
+				</div>
 			</div>
 		</aside>
 	);

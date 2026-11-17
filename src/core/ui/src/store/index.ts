@@ -43,7 +43,7 @@ export const selectView =
 export const selectCauseHighlight = (group: string | undefined) => (s: RootState) =>
 	group ? (s.causeHighlight[group] ?? null) : null;
 
-export const selectHistory = (serial: string) => (s: RootState) => s.history[serial];
+export const selectSeries = (serial: string) => (s: RootState) => s.stateSeries[serial];
 
 export const selectActivity = (pool: string) => (s: RootState) => s.activityByPool[pool] ?? [];
 

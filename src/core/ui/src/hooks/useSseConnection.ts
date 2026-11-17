@@ -7,9 +7,22 @@ export function useSseConnection(): void {
 		useStore.getState().setConnectionStatus('connecting');
 		const es = new EventSource('/api/stream');
 
+		let opened = false;
 		const onOpen = () => {
 			useStore.getState().setConnectionStatus('connected');
 			useStore.getState().setConnectionError(null);
+			// A reconnect may have missed state or alert events; reload what they carried.
+			if (opened) {
+				useStore
+					.getState()
+					.loadDrives()
+					.catch(() => {});
+				useStore
+					.getState()
+					.loadAlerts()
+					.catch(() => {});
+			}
+			opened = true;
 		};
 
 		const onState = (e: MessageEvent) => {
@@ -36,7 +49,7 @@ export function useSseConnection(): void {
 			// bar it belongs to move in the same commit.
 			const drive = useStore.getState().drives[d.disk_id];
 			if (drive) {
-				useStore.getState().applyLiveState(drive.serial ?? drive.device, d.recorded_at * 1000, d.raw_state);
+				useStore.getState().applyLiveState(drive.serial ?? drive.device, d.recorded_at * 1000, d.raw_state, d.tier);
 			}
 		};
 

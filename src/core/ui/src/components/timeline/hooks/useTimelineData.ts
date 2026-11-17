@@ -44,14 +44,31 @@ export function useTimelineData(drives: Disk[], group: string, activePreset = '2
 	// would loop: a load moves `dataAsOf`, which slides the view, which refires the load.
 	const span = viewStart != null && viewEnd != null ? viewEnd - viewStart : null;
 	const start = follow && span != null ? tick - span : (viewStart ?? fallback.start);
-	// Fetch through the current tick rather than the view's end, so segments stay
-	// fresh up to live time without moving the view window — the panel paints only
-	// what falls inside [viewStart, viewEnd], so off-screen segments don't show.
-	const end = follow ? tick : Math.max(viewEnd ?? fallback.end, tick);
+	// The view, not everything from its start to now (#473): panned a month back,
+	// fetching through now pulled a month of activity every tick. The loader holds
+	// each drive's live tile on its own for the status readouts.
+	const end = follow ? tick : (viewEnd ?? fallback.end);
 	// What is on screen, which the platter lane's resolution follows (#402).
 	const visStart = follow ? start : (viewStart ?? fallback.start);
 	const visEnd = follow ? tick : (viewEnd ?? fallback.end);
 
+	const refs = useDriveRefs(drives);
+
+	useEffect(() => {
+		const timer = setTimeout(() => load(refs, { start, end }, { start: visStart, end: visEnd }), LOAD_DEBOUNCE_MS);
+		return () => clearTimeout(timer);
+	}, [refs, start, end, visStart, visEnd, tick, load]);
+
+	// Keyed off `dataAsOf`, not a timer, so each step lands with the bars it belongs to.
+	useEffect(() => {
+		if (follow) advanceFollow(group, dataAsOf);
+	}, [follow, group, dataAsOf, advanceFollow]);
+
+	return dataAsOf;
+}
+
+// The loader's view of each drive, stable across renders while the drives are.
+export function useDriveRefs(drives: Disk[]): TimelineDriveRef[] {
 	// Joined to a string so the effect does not refire on array identity churn.
 	const fingerprint = drives
 		.map(
@@ -71,16 +88,5 @@ export function useTimelineData(drives: Disk[], group: string, activePreset = '2
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 		[fingerprint],
 	);
-
-	useEffect(() => {
-		const timer = setTimeout(() => load(refs, { start, end }, { start: visStart, end: visEnd }), LOAD_DEBOUNCE_MS);
-		return () => clearTimeout(timer);
-	}, [refs, start, end, visStart, visEnd, tick, load]);
-
-	// Keyed off `dataAsOf`, not a timer, so each step lands with the bars it belongs to.
-	useEffect(() => {
-		if (follow) advanceFollow(group, dataAsOf);
-	}, [follow, group, dataAsOf, advanceFollow]);
-
-	return dataAsOf;
+	return refs;
 }

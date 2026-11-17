@@ -18,19 +18,23 @@ services:
   probe:
     image: ghcr.io/justo/spinwatch/probe${SPINWATCH_PACKAGE_SUFFIX:-}:${SPINWATCH_TAG:-latest}
     pull_policy: always
+    # Measured on the rig for 25.10 and 27 (#148). SYS_PTRACE and an unconfined
+    # AppArmor label are both needed to open /proc/1/ns/mnt for nsenter.
     cap_add:
       - SYS_ADMIN
       - SYS_RAWIO
+      - SYS_PTRACE
+    security_opt:
+      - apparmor:unconfined
+      - no-new-privileges:true
     pid: host
     # Without this /proc/<pid>/cgroup is namespace-relative and unit-anchored
     # attribution silently stops matching (#176).
     cgroup: host
-    privileged: true
+    # Character devices: /dev/zfs for every zfs/zpool call, /dev/sg<N> for
+    # openSeaChest (#238). Without this rule the probe starts in diagnostic mode.
     device_cgroup_rules:
       - 'b *:* rwm'
-      # openSeaChest opens /dev/sg<N>, a *character* device, so block access is
-      # not enough (#238). `privileged: true` covers this today; the rule is
-      # what keeps EPC reads working if #148 drops privileged.
       - 'c *:* rw'
     volumes:
       - /mnt:/mnt:ro
@@ -41,7 +45,8 @@ services:
     environment:
       SOCKET_PATH: /run/spinwatch/probe.sock
       DEBUG_PORT: "7072"
-      API_KEY: ${API_KEY:-}
+      # Required: the probe will not open the port without a key (#480).
+      API_KEY: ${API_KEY:?set API_KEY; the probe does not serve TCP without one}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     restart: unless-stopped
 

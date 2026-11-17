@@ -1,9 +1,5 @@
 // Database maintenance endpoints: export, import and reset the whole database.
 //
-// These deliberately do NOT require auth to be configured. SpinWatch runs open
-// when the operator sets no credentials (docs/AUTH.md), and gating one corner
-// of /api while the rest answers freely protects nothing.
-//
 // The controls below defend against accidents and hostile pages, not against
 // the operator: POST only (a SameSite=Lax cookie still rides a top-level GET),
 // a confirmation header no cross-origin request can set without a preflight
@@ -17,8 +13,11 @@ import type { Database } from 'bun:sqlite';
 import { unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AuthVars } from '../../auth';
+import { type AuthVars, createLoginRateLimiter } from '../../auth';
+import { getAdminAccount } from '../../db/queries/adminAccount';
 import { log } from '../../log';
+import { bumpDataEpoch } from '../../timeline/epoch';
+import { prepareDatabaseFile } from '../../db/files';
 import {
 	backupDatabase,
 	importDatabase,
@@ -26,6 +25,7 @@ import {
 	InvalidBackupError,
 	looksLikeSqlite,
 	resetDatabase,
+	exportTo,
 	snapshotTo,
 } from '../../db/maintenance';
 
@@ -117,11 +117,35 @@ const BUSY = { error: 'another database maintenance operation is already running
 // `onDatabaseReplaced` lets the poll loop drop state it cached from the old
 // database. Optional so tests and probe-less deployments can mount these routes.
 export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void) {
+	// An export is the whole history of the NAS, so a session or token alone is not
+	// enough: the admin's password is asked again, with login's lockout.
+	const passwordLimiter = createLoginRateLimiter();
+	async function checkPassword(c: Context<{ Variables: AuthVars }>): Promise<Response | null> {
+		// Every session and token verifies the same single admin account.
+		const gate = passwordLimiter.reserve('admin:1');
+		if (!gate.allowed) {
+			c.header('Retry-After', String(gate.retryAfterSeconds));
+			return c.json({ error: 'too many wrong passwords; try again later' }, 429);
+		}
+		let authenticated = false;
+		try {
+			const body = (await c.req.json().catch(() => null)) as { password?: unknown } | null;
+			const account = getAdminAccount(db);
+			const password = typeof body?.password === 'string' ? body.password : '';
+			authenticated = Boolean(account && password && (await Bun.password.verify(password, account.passwordHash)));
+			return authenticated ? null : c.json({ error: 'wrong password' }, 403);
+		} finally {
+			if (gate.finish(authenticated))
+				log.warn('database export locked out after wrong passwords', { principal: principalOf(c) });
+		}
+	}
+
 	const app = new Hono<{ Variables: AuthVars }>();
 
 	// By the time this runs the import or reset has already committed, so a failure
 	// here must not fail the request.
 	function notifyReplaced(): void {
+		bumpDataEpoch();
 		try {
 			onDatabaseReplaced?.();
 		} catch (err) {
@@ -129,17 +153,19 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 		}
 	}
 
-	// The response body contains everything the DB holds — API-key hashes and the
-	// session-signing secret included — so it is never cached.
+	// Never cached. Credential tables, including API-key hashes, are left out
+	// (EXPORT_OMITTED), matching what an import preserves.
 	app.post('/maintenance/export', async c => {
 		const blocked = requireConfirmation(c, 'export');
 		if (blocked) return blocked;
+		const denied = await checkPassword(c);
+		if (denied) return denied;
 
 		const path = tempPath('export');
 		let result: { bytes: number; body: ArrayBuffer } | null;
 		try {
 			result = await exclusive(async () => {
-				const bytes = snapshotTo(db, path);
+				const bytes = exportTo(db, path);
 				return { bytes, body: await Bun.file(path).arrayBuffer() };
 			});
 		} finally {
@@ -194,6 +220,7 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 
 		const path = tempPath('import');
 		try {
+			prepareDatabaseFile(path);
 			await Bun.write(path, bytes);
 
 			const result = await exclusive(async () => {

@@ -97,6 +97,9 @@ type AppsConfig struct {
 // no canonical mountpoint, and no release in the support window predates the
 // Docker apps migration (docs/PLATFORM-SUPPORT.md).
 //
+// 27's container datasets (`/mnt/.truenas_containers/<pool>`) are absent too: an
+// idle container is quiet, so the mount says nothing about the pool (#374).
+//
 // The Docker data-root is IX_APPS_MOUNT_PATH/docker, a dataset of its own, so
 // the socket that used to be asked for it is not needed (#232).
 //

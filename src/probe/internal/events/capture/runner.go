@@ -10,6 +10,7 @@ import (
 
 	"github.com/justo/spinwatch/src/probe/internal/events"
 	"github.com/justo/spinwatch/src/probe/internal/events/attribution"
+	"github.com/justo/spinwatch/src/probe/internal/mounttable"
 )
 
 // Rediscovery tuning: a late mark costs at most one wake's attribution, so the
@@ -51,10 +52,15 @@ type Runner struct {
 	mu           sync.RWMutex
 	excluded     map[string]bool
 	mountTable   map[string]string
+	hostMounts   []mounttable.Mount
+	byDataset    map[string][]hostMount
 	currentPaths []string
 	access       []PoolAccess
 
 	resync chan struct{}
+
+	// hostPaths is only touched by processEvents on the Run goroutine.
+	hostPaths *hostPaths
 
 	// Coalescing state — only touched by processEvents on the Run goroutine,
 	// so no locking is needed.
@@ -84,6 +90,7 @@ func NewRunner(buf *events.Buffer, mountTable map[string]string, rediscover func
 		watchedFSMagic:    defaultWatchedFSMagic,
 		mountinfoPath:     defaultMountinfoPath,
 		resync:            make(chan struct{}, 1),
+		hostPaths:         newHostPaths(),
 	}
 	r.setMountTable(mountTable)
 	return r
@@ -164,8 +171,18 @@ func (r *Runner) setMountTable(table map[string]string) {
 			access = poolAccess(table, own)
 		}
 	}
+	mounts, err := mounttable.Read(r.mountinfoPath)
+	if err != nil {
+		r.log.Warn("host mount roots unreadable — keeping known roots for event paths", "err", err)
+		r.mu.RLock()
+		mounts = r.hostMounts
+		r.mu.RUnlock()
+	}
+	byDataset := hostMountpoints(mounts, table, paths, r.watchedFSType)
 	r.mu.Lock()
 	r.mountTable = table
+	r.hostMounts = mounts
+	r.byDataset = byDataset
 	r.currentPaths = paths
 	r.access = access
 	r.mu.Unlock()

@@ -131,3 +131,27 @@ export function maintenanceLabel(operation: string): string {
 export function zfsCauseName(operation: string): string {
 	return `ZFS ${operation}`;
 }
+
+// GET /api/timeline/states (#462). Times are epoch seconds; `t` and coverage are
+// offsets from the tile's `from`. `start` and `s` index `states`.
+export interface StatesTileDisk {
+	start: number | null;
+	t: number[];
+	s: number[];
+	truncated: boolean;
+}
+
+export interface StatesTile {
+	from: number;
+	coverage: [number, number][];
+	disks: Record<string, StatesTileDisk>;
+}
+
+export interface TimelineStatesResponse {
+	epoch: string;
+	now: number;
+	settled_to: number;
+	tile: number;
+	states: string[];
+	tiles: StatesTile[];
+}

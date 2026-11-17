@@ -8,9 +8,9 @@ import { useStore } from '../../store';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 import { PoolCaret, StatusStat, TrackRow } from './panelChrome';
 import { makeScale, overscanWindow } from './lib/timeWindow';
-import { fmtDateTime, fmtDur } from './lib/format';
-import { aggregatePoolSegments, stateAt } from './lib/poolAggregate';
-import { windowStats, paletteFor, isAwake } from './tracks/powerStatePalette';
+import { fmtDateTime, spanLabel } from './lib/format';
+import { EMPTY_SERIES, foldPool, stateAt, windowStats } from './lib/stateSeries';
+import { paletteFor, isAwake } from './tracks/powerStatePalette';
 import { PowerStateTrack, POWER_TRACK_HEIGHT } from './tracks/PowerStateTrack';
 import { ActivitySparklineTrack, SPARKLINE_HEIGHT } from './tracks/ActivitySparklineTrack';
 import { ProcessActivityTrack, processTrackHeight } from './tracks/ProcessActivityTrack';
@@ -19,6 +19,9 @@ import { PlatterIoTrack, PLATTER_TRACK_HEIGHT } from './tracks/PlatterIoTrack';
 import { EMPTY_PLATTER_IO } from './lib/platterIo';
 import { CrosshairOverlay } from './CrosshairOverlay';
 import { NowMarker } from './NowMarker';
+import { ChangeMarkerLines } from './ChangeMarkerLines';
+import { markerOnPool } from '../changes/format';
+import type { ChangeMarker } from '@spinwatch/shared';
 import { ProcessHoverProvider } from './ProcessHoverContext';
 import { ZoomDropdown } from './ZoomDropdown';
 import { TrackTogglesMenu } from './TrackTogglesMenu';
@@ -79,6 +82,7 @@ export interface PoolTimelinePanelProps {
 // Stable empty references so narrow store selectors don't return a fresh array
 // every render (which makes useStore re-render forever).
 const EMPTY_ACTIVITY: TimelineProcessEvent[] = [];
+const EMPTY_MARKERS: ChangeMarker[] = [];
 
 // The history-store key for a drive. Serial is the canonical id; fall back to the
 // device path for drives the probe couldn't read a serial from.
@@ -116,13 +120,14 @@ export function PoolTimelinePanel({
 	// a collapsed Unknown card would have nothing in its body but the time axis.
 	const [open, setOpen] = useState(defaultOpen || !isPool);
 
-	// Narrow store subscriptions. `history`/`activityByPool[pool]` change only when
+	// Narrow store subscriptions. `stateSeries`/`activityByPool[pool]` change only when
 	// data loads (stable across hover/zoom); the view edges are primitives so a hover
 	// re-renders only the crosshair, not the stack.
-	const historyMap = useStore(s => s.history);
+	const seriesMap = useStore(s => s.stateSeries);
 	const platterMap = useStore(s => s.platterIoByDrive);
 	const activity = useStore(s => s.activityByPool[pool]) ?? EMPTY_ACTIVITY;
 	const tracks = useStore(s => s.tracks);
+	const allMarkers = useStore(s => s.changeMarkers) ?? EMPTY_MARKERS;
 	const setView = useStore(s => s.setView);
 	const { window, preset, follow, onPreset, onJumpNow, onToggleFollow, onPan, onZoom } = useGroupWindow(
 		group,
@@ -136,25 +141,20 @@ export function PoolTimelinePanel({
 			drives.map(d => ({
 				drive: d,
 				key: driveKeyOf(d),
-				hist: historyMap[driveKeyOf(d)],
+				series: seriesMap[driveKeyOf(d)] ?? EMPTY_SERIES,
 				platter: platterMap[driveKeyOf(d)] ?? EMPTY_PLATTER_IO,
 			})),
-		[drives, historyMap, platterMap],
+		[drives, seriesMap, platterMap],
 	);
 	// Empty for a non-pool card: there is no aggregate, and an empty list is what
 	// the crosshair readout and the stats below read as "nothing to say" rather
 	// than inventing a fleet state across unrelated disks.
-	const aggSegments = useMemo(
-		() =>
-			isPool
-				? aggregatePoolSegments(
-						members.map(m => ({ segments: m.hist?.segments ?? [] })),
-						now,
-					)
-				: [],
-		[isPool, members, now],
-	);
-	const aggData = useMemo(() => ({ segments: aggSegments }), [aggSegments]);
+	const aggSeries = useMemo(() => (isPool ? foldPool(members.map(m => m.series)) : EMPTY_SERIES), [isPool, members]);
+	const markers = useMemo(() => {
+		const ids = drives.map(d => d.id);
+		const mine = allMarkers.filter(m => markerOnPool(m, pool, ids));
+		return mine.length > 0 ? mine : EMPTY_MARKERS;
+	}, [allMarkers, drives, pool]);
 
 	// NB: the view window is only moved by explicit user actions (preset, zoom, pan,
 	// jump-to-now) — or by follow mode, which the user turned on and any pan or zoom
@@ -181,8 +181,8 @@ export function PoolTimelinePanel({
 	const missingCount = drives.filter(d => d.present === false).length;
 	const attachedCount = drives.length - missingCount;
 
-	const stats = useMemo(() => windowStats(aggSegments, window, now), [aggSegments, window, now]);
-	const curState = useMemo(() => stateAt(aggSegments, now, now) ?? UNKNOWN_STATE, [aggSegments, now]);
+	const stats = useMemo(() => windowStats(aggSeries, window, now), [aggSeries, window, now]);
+	const curState = useMemo(() => stateAt(aggSeries, now, now) ?? UNKNOWN_STATE, [aggSeries, now]);
 	const isLive = follow || isAtLive(window, now);
 	const diskIds = useMemo(() => drives.map(d => d.id), [drives]);
 
@@ -285,7 +285,7 @@ export function PoolTimelinePanel({
 			style={{
 				background: 'var(--ink-1)',
 				border: 'var(--border-1)',
-				borderTop: `2px solid ${isLive ? 'var(--accent)' : 'var(--accent-dim)'}`,
+				borderLeft: `3px solid ${poolSeverity === 'normal' ? (isLive ? 'var(--accent)' : 'var(--accent-dim)') : poolSeverity === 'critical' ? 'var(--alert)' : 'var(--warn)'}`,
 				borderRadius: 'var(--r-md)',
 				overflow: 'hidden',
 				fontFamily: 'var(--font-mono)',
@@ -329,17 +329,12 @@ export function PoolTimelinePanel({
 						<span
 							data-testid="pool-vdev-pill"
 							title={statusText ? `zpool: ${health} — ${statusText}` : `zpool: ${health}`}
-							style={{
-								fontSize: 9,
-								fontWeight: 700,
-								letterSpacing: '0.08em',
-								color: poolSeverity === 'critical' ? 'var(--alert)' : 'var(--warn)',
-							}}
+							className={'sw-vdev-chip sw-vdev-chip--' + (poolSeverity === 'critical' ? 'alert' : 'warn')}
 						>
 							{health}
 						</span>
 					)}
-					<span style={{ fontSize: 10, color: 'var(--fg-3)', letterSpacing: '0.02em' }}>
+					<span className="sw-pool-meta">
 						{attachedCount} disk{attachedCount !== 1 ? 's' : ''}
 						{missingCount > 0 && ` · ${missingCount} missing`}
 					</span>
@@ -377,7 +372,7 @@ export function PoolTimelinePanel({
 					{isLive ? 'now' : fmtDateTime(window.end, hour12)}
 				</span>
 				<span style={{ color: 'var(--ink-4)' }}>·</span>
-				<span>{fmtDur(window.end - window.start)} window</span>
+				<span>{spanLabel(window.end - window.start)} window</span>
 				<div className="dtp-rangestrip__right">
 					<LiveFollowButton follow={follow} window={window} now={now} onToggle={onToggleFollow} />
 					<ZoomDropdown value={preset} onChange={onPreset} />
@@ -435,7 +430,7 @@ export function PoolTimelinePanel({
 								{isPool && (
 									<TrackRow id="power" height={POWER_TRACK_HEIGHT} offsetPx={offsetPx}>
 										<PowerStateTrack
-											data={aggData}
+											data={aggSeries}
 											scale={scale}
 											window={paintWindow}
 											now={now}
@@ -460,9 +455,8 @@ export function PoolTimelinePanel({
 										}}
 									>
 										{members.map((m, i) => {
-											const segs = m.hist?.segments ?? [];
-											const dStat = windowStats(segs, window, now);
-											const dState = stateAt(segs, now, now) ?? UNKNOWN_STATE;
+											const dStat = windowStats(m.series, window, now);
+											const dState = stateAt(m.series, now, now) ?? UNKNOWN_STATE;
 											return (
 												<div
 													key={m.key}
@@ -502,13 +496,10 @@ export function PoolTimelinePanel({
 																	write: m.drive.vdev_write,
 																	cksum: m.drive.vdev_cksum,
 																})}
-																style={{
-																	fontSize: 9,
-																	fontWeight: 700,
-																	letterSpacing: '0.08em',
-																	color:
-																		vdevSeverity(m.drive.vdev_state) === 'critical' ? 'var(--alert)' : 'var(--warn)',
-																}}
+																className={
+																	'sw-vdev-chip sw-vdev-chip--' +
+																	(vdevSeverity(m.drive.vdev_state) === 'critical' ? 'alert' : 'warn')
+																}
 															>
 																{m.drive.vdev_state}
 															</span>
@@ -547,7 +538,7 @@ export function PoolTimelinePanel({
 													<TrackRow id={`disk:${m.key}`} height={14} offsetPx={offsetPx}>
 														<PowerStateTrack
 															severity={vdevSeverity(m.drive.vdev_state)}
-															data={{ segments: segs }}
+															data={m.series}
 															scale={scale}
 															window={paintWindow}
 															now={now}
@@ -597,10 +588,11 @@ export function PoolTimelinePanel({
 										pointerEvents: 'none',
 									}}
 								>
+									<ChangeMarkerLines markers={markers} window={paintWindow} width={scale.width} />
 									<NowMarker window={paintWindow} width={scale.width} now={now} style={tracks.nowMarkerStyle} />
 								</div>
 							</div>
-							<CrosshairOverlay group={group} window={window} width={trackWidth} segments={aggSegments} now={now} />
+							<CrosshairOverlay group={group} window={window} width={trackWidth} series={aggSeries} now={now} />
 						</div>
 					</div>
 				</div>

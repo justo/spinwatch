@@ -154,17 +154,7 @@ export function WakeCausesCard({ group }: { group: string }) {
 											</Link>
 										)}
 										{row.source !== 'file' && (
-											<span
-												title={SOURCE_TITLE[row.source]}
-												style={{
-													marginLeft: 6,
-													padding: '0 5px',
-													borderRadius: 4,
-													fontSize: 9,
-													background: 'var(--color-low-power, #b98)',
-													color: '#000',
-												}}
-											>
+											<span title={SOURCE_TITLE[row.source]} className="sw-wake-src">
 												{row.source.toUpperCase()}
 											</span>
 										)}

@@ -69,6 +69,11 @@ func (m authMe) fullAdmin() bool {
 		slices.Contains(m.AccountAttributes, "SYS_ADMIN")
 }
 
+// SessionPrivilege is auth.me on a connection the caller opened (OpenSession).
+func SessionPrivilege(ctx context.Context, conn Conn) (Privilege, error) {
+	return fetchPrivilege(ctx, conn)
+}
+
 func fetchPrivilege(ctx context.Context, conn Conn) (Privilege, error) {
 	raw, err := conn.CallRawContext(ctx, "auth.me")
 	if err != nil {

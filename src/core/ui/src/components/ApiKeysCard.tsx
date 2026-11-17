@@ -3,6 +3,7 @@ import { api, type ApiKey } from '../api';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { Card } from './ui/Card';
 import { Button } from './ui/Button';
+import { copy as copyText } from './CopyButton';
 
 // Settings card for DB-backed API tokens: list existing keys (name + prefix,
 // created / last-used), revoke them, and generate new ones. A freshly created
@@ -11,6 +12,7 @@ export function ApiKeysCard() {
 	const { hour12 } = useTimeFormat();
 	const [keys, setKeys] = useState<ApiKey[] | null>(null);
 	const [name, setName] = useState('');
+	const [write, setWrite] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	// The one-time plaintext token, held only in component state until dismissed.
@@ -32,10 +34,11 @@ export function ApiKeysCard() {
 		setBusy(true);
 		setError(null);
 		try {
-			const created = await api.createApiKey(n);
+			const created = await api.createApiKey(n, write ? 'write' : 'read');
 			setFresh({ name: created.name, token: created.token });
 			setCopied(false);
 			setName('');
+			setWrite(false);
 			load();
 		} catch {
 			setError('Failed to create key');
@@ -58,7 +61,7 @@ export function ApiKeysCard() {
 	async function copy() {
 		if (!fresh) return;
 		try {
-			await navigator.clipboard?.writeText(fresh.token);
+			await copyText(fresh.token);
 			setCopied(true);
 		} catch {
 			setCopied(false);
@@ -69,7 +72,9 @@ export function ApiKeysCard() {
 		<Card title="API Access">
 			<p className="sw-key-intro">
 				Tokens for scripts and programmatic access. Send as <code>Authorization: Bearer &lt;token&gt;</code> or{' '}
-				<code>X-API-Key: &lt;token&gt;</code>.
+				<code>X-API-Key: &lt;token&gt;</code>. A token is read-only unless it is created with writes allowed. No token
+				can manage tokens, change the TrueNAS keys, apply or undo a system change, or export, import or reset the
+				database: those need you signed in here.
 			</p>
 
 			{fresh && (
@@ -98,7 +103,12 @@ export function ApiKeysCard() {
 					keys.map(k => (
 						<div className="sw-key-row" key={k.id}>
 							<div className="sw-key-meta">
-								<div className="sw-key-name">{k.name}</div>
+								<div className="sw-key-name">
+									{k.name}{' '}
+									<span className={`sw-key-access sw-key-access--${k.access}`}>
+										{k.access === 'write' ? 'read & write' : 'read-only'}
+									</span>
+								</div>
 								<div className="sw-key-sub">
 									<code>{k.prefix}…</code> · created {fmtDatetime(k.created_at, hour12)} · last used{' '}
 									{k.last_used_at ? fmtDatetime(k.last_used_at, hour12) : 'never'}
@@ -133,6 +143,10 @@ export function ApiKeysCard() {
 					onChange={e => setName(e.target.value)}
 					onKeyDown={e => e.key === 'Enter' && create()}
 				/>
+				<label className="sw-key-write">
+					<input type="checkbox" checked={write} onChange={e => setWrite(e.target.checked)} />
+					Allow writes
+				</label>
 				<Button variant="primary" onClick={create} disabled={!name.trim() || busy}>
 					{busy ? 'Generating…' : 'Generate key'}
 				</Button>

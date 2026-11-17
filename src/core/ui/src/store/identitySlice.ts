@@ -9,7 +9,7 @@ import type { CauseSpan, SessionSpan } from '../components/timeline/lib/processS
 // re-opening the same id is a cache decision in one place.
 export type IdentitySelection = {
 	id: number;
-	// Absent only for a bar recorded before instances were captured.
+	// Absent only for a bar recorded before events were captured.
 	session?: SessionSpan;
 };
 

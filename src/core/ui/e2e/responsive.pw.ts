@@ -1,5 +1,7 @@
 import { test, expect, stubAuth } from './fixtures';
 import type { Page } from '@playwright/test';
+import { REMEDIES_ON } from './remedies';
+import { improvementComparison } from '../src/components/changes/fixtures';
 
 // Layout at phone and tablet widths: happy-dom has no box model and evaluates no
 // media query, so the whole responsive ladder is invisible to vitest.
@@ -10,7 +12,18 @@ const WIDTHS = [
 	{ name: '768 (tablet)', width: 768, height: 900 },
 ];
 
-const ROUTES = ['/', '/drives', '/timeline', '/events', '/inspection', '/settings', '/system', '/logs'];
+const ROUTES = [
+	'/',
+	'/drives',
+	'/timeline',
+	'/events',
+	'/markers/2',
+	'/inspection',
+	'/changes',
+	'/settings',
+	'/system',
+	'/logs',
+];
 
 const DISKS = [
 	{
@@ -75,7 +88,7 @@ const INSPECTION = {
 		{
 			pool: 'mypool',
 			checks: [INSPECTION_CHECK],
-			disks: [{ disk_id: 1, name: 'demo-1', model: 'MODEL-A', tier: 'sleep', checks: [INSPECTION_CHECK] }],
+			disks: [{ disk_id: 1, name: 'demo-1', model: 'MODEL-A', tier: 'sleep', checks: [INSPECTION_CHECK], changes: [] }],
 		},
 	],
 };
@@ -90,6 +103,9 @@ async function stubData(page: Page) {
 	await page.route(/\/api\/alerts/, r => r.fulfill({ json: { alerts: [], unacked: 0, total: 0 } }));
 	await page.route(/\/api\/config$/, r => r.fulfill({ json: {} }));
 	await page.route(/\/api\/inspection$/, r => r.fulfill({ json: INSPECTION }));
+	await page.route(/\/api\/remedies$/, r => r.fulfill({ json: REMEDIES_ON }));
+	await page.route(/\/api\/change-markers$/, r => r.fulfill({ json: [improvementComparison().marker] }));
+	await page.route(/\/api\/change-markers\/2\/comparison/, r => r.fulfill({ json: improvementComparison() }));
 	await page.route(/\/api\/knowledge\/digest$/, r => r.fulfill({ json: { empty: true } }));
 	// Same reason as the digest: the catch-all answers every other route with
 	// `[]`, and System reads `compat.checks.length` straight off it.

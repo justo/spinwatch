@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import type {
+	InspectionChange,
 	InspectionCheck,
 	InspectionDisk,
 	InspectionFact,
@@ -60,14 +61,17 @@ import { POWER_POLL_SINCE_KEY } from '../db/queries/powerPolls';
 import { readConfig } from '../poller/loop/config';
 import { parseIntOr } from '../presence';
 import { observeTimerReset, type TimerResetObservation, timerResetCheck } from './timerReset';
+import { listMarkers } from '../db/queries/changeMarkers';
+import { affectsDrive } from '../changes/comparison';
 
 // The inputs listed on #220, in that table's order. Shipped checks render their
 // rule's own observe step, so a verdict here is the rule's, including why it stayed silent.
 
 const DAY = 86_400;
 const WAKE_WINDOW = 7 * DAY;
+const CHANGES_WINDOW = 30 * DAY;
 
-type Member = {
+export type InspectionMember = {
 	diskId: number;
 	name: string;
 	model: string | null;
@@ -76,6 +80,7 @@ type Member = {
 	apm: string | null;
 	epc: string | null;
 };
+type Member = InspectionMember;
 type AlertRow = {
 	rule: string;
 	key: string;
@@ -123,19 +128,9 @@ export type InspectionOptions = {
 	pollIntervalSeconds?: number;
 };
 
-export function buildSleepInspection(
-	db: Database,
-	now = Math.floor(Date.now() / 1000),
-	opts: InspectionOptions = {},
-): SleepInspection {
-	const config = getConfig(db);
-	const actx: AlertContext = { db, config, now };
+// Open members of monitored pools, plus pool-less drives (pool ''), in page order.
+export function monitoredMembers(db: Database): Map<string, Member[]> {
 	const monitored = monitoredPools(db);
-	const standby = observeStandbyLoss(actx, true);
-	const busy = observeBusy(actx, true);
-	const recording = probeIsRecording(actx);
-	const unsupported = unsupportedDiskIds(db);
-
 	const rows = db
 		.prepare(`
       SELECT d.id AS disk_id, COALESCE(d.label, pm.device, 'disk ' || d.id) AS name, d.model AS model,
@@ -172,17 +167,44 @@ export function buildSleepInspection(
 		if (list) list.push(m);
 		else byPool.set(r.pool, [m]);
 	}
+	return byPool;
+}
 
-	const timerReset = observeTimerReset(
+// The timer-reset observe step exactly as the page runs it, shared with the
+// remedies' evidence (#426) so an offer and the row it cites cannot disagree.
+export function observeMembersTimerReset(
+	db: Database,
+	members: Member[],
+	now: number,
+	opts: InspectionOptions & { recording: boolean; config: Record<string, string> },
+): Map<number, TimerResetObservation> {
+	const unsupported = unsupportedDiskIds(db);
+	return observeTimerReset(
 		db,
-		[...byPool.values()].flat().map(m => ({ ...m, unsupported: unsupported.has(m.diskId) })),
+		members.map(m => ({ ...m, unsupported: unsupported.has(m.diskId) })),
 		now,
 		{
 			pollIntervalSeconds: opts.pollIntervalSeconds ?? readConfig(db).pollIntervalSeconds,
-			recording,
-			powerPollSince: parseIntOr(config[POWER_POLL_SINCE_KEY], 0) || null,
+			recording: opts.recording,
+			powerPollSince: parseIntOr(opts.config[POWER_POLL_SINCE_KEY], 0) || null,
 		},
 	);
+}
+
+export function buildSleepInspection(
+	db: Database,
+	now = Math.floor(Date.now() / 1000),
+	opts: InspectionOptions = {},
+): SleepInspection {
+	const config = getConfig(db);
+	const actx: AlertContext = { db, config, now };
+	const monitored = monitoredPools(db);
+	const standby = observeStandbyLoss(actx, true);
+	const busy = observeBusy(actx, true);
+	const recording = probeIsRecording(actx);
+	const unsupported = unsupportedDiskIds(db);
+	const byPool = monitoredMembers(db);
+	const timerReset = observeMembersTimerReset(db, [...byPool.values()].flat(), now, { ...opts, recording, config });
 
 	const ctx: Ctx = {
 		db,
@@ -204,6 +226,13 @@ export function buildSleepInspection(
 		timerReset,
 	};
 
+	const markers = listMarkers(db, now - CHANGES_WINDOW, now);
+	const changesFor = (diskId: number, pool: string): InspectionChange[] =>
+		markers
+			.filter(m => affectsDrive(m.scope, diskId, pool || null))
+			.reverse()
+			.map(m => ({ marker_id: m.id, at: m.at, label: m.label }));
+
 	const pools: InspectionPool[] = [...byPool].map(([pool, members]) => ({
 		pool,
 		checks: pool === '' ? [] : poolChecks(ctx, pool, members, poolData(ctx, pool)),
@@ -215,6 +244,7 @@ export function buildSleepInspection(
 				model: m.model,
 				tier: data.tier,
 				checks: diskChecks(ctx, pool, m, members, data),
+				changes: changesFor(m.diskId, pool),
 			};
 		}),
 	}));

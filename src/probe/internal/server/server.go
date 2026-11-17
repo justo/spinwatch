@@ -4,8 +4,8 @@
 //
 // The socket is created 0600 and is otherwise unprotected — filesystem
 // permissions are its access control. An optional TCP debug port serves the
-// same API, and when apiKey is set it requires Authorization: Bearer <key> or
-// X-API-Key: <key>.
+// same API behind Authorization: Bearer <key> or X-API-Key: <key>; without an
+// API key the port is never opened (#480).
 //
 // /health is the only route exempt from authentication, and is exactly a
 // liveness ping: an unauthenticated caller learns that the process is up and
@@ -39,6 +39,7 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/placement"
 	"github.com/justo/spinwatch/src/probe/internal/platform"
 	"github.com/justo/spinwatch/src/probe/internal/preflight"
+	"github.com/justo/spinwatch/src/probe/internal/remedies"
 	"github.com/justo/spinwatch/src/probe/internal/smb"
 	"github.com/justo/spinwatch/src/probe/internal/txg"
 	"github.com/justo/spinwatch/src/probe/internal/zfs"
@@ -88,8 +89,8 @@ type Config struct {
 	// watch paths follow core's switched-off set without a push (#390).
 	ExcludedPools func(map[string]bool)
 
-	// APIKey empty disables authentication on the TCP port; DebugPort empty
-	// disables the TCP port entirely.
+	// DebugPort empty disables the TCP port; so does an empty APIKey, since the
+	// port is never served without one (#480).
 	APIKey    string
 	DebugPort string
 
@@ -109,6 +110,9 @@ type Server struct {
 	attachmentsFn func() (attachments.Sweep, error)
 	schedulesFn   func() (platform.TaskRegistry, bool)
 	jobsFn        func(since time.Time) ([]jobs.Job, bool)
+	taggedFn      func(ctx context.Context, prefix string) (platform.TaggedEntries, error)
+	drivetempFn   func() (bool, error)
+	remedies      *remedies.Runner
 	platformFn    func() platform.Status
 	setCredential func(platform.Config) error
 	validateCred  func(context.Context, platform.Config) platform.Verdict
@@ -243,6 +247,21 @@ func (s *Server) SetJobs(since func(time.Time) ([]jobs.Job, bool)) {
 	s.jobsFn = since
 }
 
+// SetTagged serves GET /platform/tagged (#427): init scripts and cron jobs whose
+// tag field starts with core's prefix, read live. Without it the route 404s.
+func (s *Server) SetTagged(read func(ctx context.Context, prefix string) (platform.TaggedEntries, error)) {
+	s.taggedFn = read
+}
+
+// SetRemedies serves POST /remedies/action and /remedies/credential/validate
+// (#430): the only routes that change the NAS, each with a key lent for that request.
+func (s *Server) SetRemedies(r *remedies.Runner) { s.remedies = r }
+
+// SetDrivetemp puts whether the drivetemp module is loaded on /info (#427).
+func (s *Server) SetDrivetemp(loaded func() (bool, error)) {
+	s.drivetempFn = loaded
+}
+
 // SetPlatform attaches the middleware transport (#230). Optional: without one
 // the platform block is omitted entirely, which is not the same as a transport
 // reporting "disabled".
@@ -293,6 +312,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /platform/attachments", s.gated(s.handleAttachments))
 	mux.HandleFunc("GET /platform/schedules", s.gated(s.handleSchedules))
 	mux.HandleFunc("GET /platform/jobs", s.gated(s.handleJobs))
+	mux.HandleFunc("GET /platform/tagged", s.gated(s.handleTagged))
+	mux.HandleFunc("POST /remedies/action", s.handleRemedyAction)
+	mux.HandleFunc("POST /remedies/credential/validate", s.handleRemedyValidate)
 	mux.HandleFunc("PUT /platform/credential", s.handlePlatformCredential)
 	mux.HandleFunc("POST /platform/credential/validate", s.handlePlatformValidate)
 	mux.HandleFunc("GET /health", s.handleHealth)
@@ -318,8 +340,14 @@ func (s *Server) ListenAndServe(ctx context.Context, socketPath string) error {
 	}
 
 	socketServer := &http.Server{Handler: s.Handler()}
-	if s.debugPort != "" {
-		s.serveDebugPort(ctx)
+	if debugServer := s.newDebugServer(); debugServer != nil {
+		go func() {
+			s.log.Info("debug server listening", "port", s.debugPort)
+			if err := debugServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				s.log.Warn("debug server error", "err", err)
+			}
+		}()
+		go shutdownOnCancel(ctx, debugServer)
 	}
 	go shutdownOnCancel(ctx, socketServer)
 
@@ -331,18 +359,18 @@ func (s *Server) ListenAndServe(ctx context.Context, socketPath string) error {
 	return nil
 }
 
-func (s *Server) serveDebugPort(ctx context.Context) {
-	debugServer := &http.Server{
-		Addr:    "0.0.0.0:" + s.debugPort,
-		Handler: s.authMiddleware(s.guardCredentialRoute(s.Handler())),
+// newDebugServer is nil unless both DEBUG_PORT and API_KEY are set. A port with
+// no key is refused rather than served open: it carries the NAS's file
+// activity and POST /sleep (#480).
+func (s *Server) newDebugServer() *http.Server {
+	if s.debugPort == "" {
+		return nil
 	}
-	go func() {
-		s.log.Info("debug server listening", "port", s.debugPort)
-		if err := debugServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			s.log.Warn("debug server error", "err", err)
-		}
-	}()
-	go shutdownOnCancel(ctx, debugServer)
+	if s.apiKey == "" {
+		s.log.Error("DEBUG_PORT is set without API_KEY; the TCP listener was not started", "port", s.debugPort)
+		return nil
+	}
+	return &http.Server{Addr: "0.0.0.0:" + s.debugPort, Handler: s.authMiddleware(s.Handler())}
 }
 
 func shutdownOnCancel(ctx context.Context, srv *http.Server) {

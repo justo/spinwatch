@@ -23,8 +23,9 @@ Per-service commands, key files, and env vars are in subdirectory CLAUDE.md file
 
 ## Linting & formatting
 
-Run the relevant checks below **before every commit** — CI gates on them
-(`.github/workflows/ci.yml`), so an unformatted or unlinted file fails the build.
+Run the relevant checks below **before every commit**. CI
+(`.github/workflows/ci.yml`) no longer runs on PRs — it runs manually or as the
+Release workflow's gate — so an unformatted or unlinted file fails the release.
 All `task` commands are run from the repo root; `task` sets the working directory.
 
 **TypeScript / JS / JSON / CSS — anything under `src/core/`** (server, ui, shared, hdddb): Biome.
@@ -60,7 +61,7 @@ Shortcuts: `task lint` runs probe vet + ui eslint; `task test` runs all suites.
 Two containers:
 
 ```
-probe  (privileged)     CAP_SYS_ADMIN + CAP_SYS_RAWIO + pid:host + /dev + /mnt
+probe  (privileged)     CAP_SYS_ADMIN + CAP_SYS_RAWIO + CAP_SYS_PTRACE + apparmor:unconfined + pid:host + /dev + /mnt
 core   (unprivileged)   poll loop + SQLite + REST/SSE + UI static files
 ```
 

@@ -103,13 +103,12 @@ which looks exactly like a quiet window.
 
 `journalctl --since/--until` is passed `@<epoch>` bounds, so the host's zone no
 longer matters; the zoneless local-time layout it replaced was read in the host's
-zone and missed by the UTC offset on any non-UTC NAS. The `@` form is from
-systemd.time(7) and has not run on TrueNAS. If it is rejected every query errors,
-and the probe serves that as an empty window (a Warn in its log), so every
-journal cause disappears without a sign in core.
+zone and missed by the UTC offset on any non-UTC NAS. The `@` form was run on
+both rigs (non-UTC guests) on 2026-11-07 and returned exactly the records the
+local-time bounds did; an unparsable value exits 1.
 
 The field names are settled: `testdata/journalctl/` (2026-10-19, rig, #228)
-pins them. The filter and the `@<epoch>` bounds are not.
+pins them, and the `@<epoch>` bounds are settled with them. The filter is not.
 
 ### 5. TrueNAS middleware response shapes — #279
 
@@ -121,6 +120,11 @@ shape has had no such correction.
 Each failure is a feature switching itself off quietly: no expiry warning (#243's
 whole purpose), attachments retired by core as though the operator deleted their
 shares, the system-dataset finding gone, every capability marked unavailable.
+
+Settled on the rigs (2026-11-07, both trains, over the probe's own key):
+`api_key.query`'s `expires_at` is `{"$date": ms}` or null, and `.system`, `ix-apps`
+and `.ix-virt` are hidden from `pool.dataset.attachments`. Left: `ix-applications`,
+which only a pre-25.04 migration has.
 
 ### 6. sysfs, `/proc` and the txgs kstat — #280
 
@@ -221,15 +225,13 @@ CK_COND replies, so a SATL that answers in fixed format is plausible. If the off
 state is wrong, silently. A fixed-format shape that does not match reads
 `UNREADABLE`, which is loud.
 
-### 14. A drive sleeps within one poll of its standby timer — #419
+### 14. A drive sleeps within the grace after its standby timer — retired (#419)
 
-The Sleep inspection's timer-reset row (`src/core/server/src/inspection/timerReset.ts`)
-flags a drive that stayed spinning through measured-zero platter I/O for longer than
-HDD Standby plus one poll interval and a minute. The margin covers SpinWatch's own
-sampling, not firmware: it assumes a drive with no commands reaches standby on time.
-One HGST was measured doing so (#407). A model that sleeps later would be flagged as
-having its timer reset when nothing is resetting it. That is loud: a false finding
-with a stated cause, not silence.
+The timer-reset row (`src/core/server/src/inspection/timerReset.ts`) allows HDD
+Standby plus a grace (T/3, clamped to 5–20 min), one poll interval and a minute.
+The grace is now a stated tolerance, not an assumption about firmware: it is
+generous on purpose, and a model that sleeps later still produces a loud, worded
+finding rather than silence. Nothing is left to measure.
 
 ### 15. EPC read spacing never holds a drive awake — #422
 

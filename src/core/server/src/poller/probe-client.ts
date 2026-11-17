@@ -7,7 +7,7 @@
 // All endpoints are best-effort: callers should tolerate transient failures
 // and not crash the loop on a single error.
 
-import type { PoolAccess, Transport } from '@spinwatch/shared';
+import type { ManagedPlan, PoolAccess, RemedyActionResult, Transport } from '@spinwatch/shared';
 
 export type Drive = {
 	device: string;
@@ -163,8 +163,24 @@ export type ProbePlatformCredential = {
 	auth_mechanism: string;
 };
 
+// The write key lent for one remedy action (#430), in the probe's wire shape.
+export type ProbeRemedyCredential = ProbePlatformCredential;
+
+export type ProbeRemedyRequest = {
+	action: 'apply' | 'undo';
+	plan: ManagedPlan;
+	plan_fingerprint: string;
+	credential: ProbeRemedyCredential;
+	recorded: { init_ids: number[]; cron_ids: number[] };
+};
+
+// Login, the creates, and up to a minute waiting on the first cron run.
+const REMEDY_ACTION_TIMEOUT_MS = 150_000;
+
 // What POST /platform/credential/validate says about a candidate key (#243).
 export type ProbePlatformVerdict = {
+	host_id?: string;
+	version?: string;
 	ok: boolean;
 	code: 'ok' | 'invalid' | 'unreachable' | 'auth_failed' | 'missing_role';
 	message: string;
@@ -273,6 +289,8 @@ export type ProbeInfo = {
 	// The probe's running log level and the one LOG_LEVEL gave it (#400).
 	log_level: string;
 	log_level_boot: string;
+	// Whether the SATA temperature driver is loaded (#427); absent when unreadable.
+	drivetemp_loaded?: boolean;
 };
 
 // Event-buffer counters from GET /metrics (#88). Nothing in the poll loop reads
@@ -280,7 +298,7 @@ export type ProbeInfo = {
 export type ProbeMetrics = {
 	event_buffer_size: number;
 	event_buffer_capacity: number;
-	dropped_events: number; // lifetime buffer-overflow count
+	dropped_events: number; // events evicted before any drain read them
 };
 
 // DrainResult is the envelope returned by /events/drain: the events newer than
@@ -436,6 +454,12 @@ export class ProbeClient {
 		return this.get<ProbeDatasetAttachments>('/platform/attachments', undefined, signal);
 	}
 
+	// GET /platform/tagged (#427): init scripts and cron jobs whose tag starts with
+	// prefix. Validated by readTaggedEntries rather than typed here.
+	async taggedEntries(prefix: string, signal?: AbortSignal): Promise<unknown> {
+		return this.get<unknown>('/platform/tagged', new URLSearchParams({ prefix }), signal);
+	}
+
 	// GET /platform/schedules (#236). Same 404/503 contract as attachments;
 	// validated by readRegistry rather than typed here.
 	async scheduledTasks(signal?: AbortSignal): Promise<unknown> {
@@ -581,6 +605,35 @@ export class ProbeClient {
 		await this.put('/platform/credential', cred, signal);
 	}
 
+	// The managed path (#430): the write key rides this one request and nowhere
+	// else. The probe answers 200 for every outcome it reached, 409 when busy.
+	async remedyAction(body: ProbeRemedyRequest, signal?: AbortSignal): Promise<RemedyActionResult> {
+		try {
+			const resp = await this.request('/remedies/action', {
+				method: 'POST',
+				signal,
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(body),
+				timeoutMs: REMEDY_ACTION_TIMEOUT_MS,
+			});
+			return (await resp.json()) as RemedyActionResult;
+		} catch (e) {
+			if (e instanceof ProbeHttpError && e.status === 409) return JSON.parse(e.body) as RemedyActionResult;
+			throw e;
+		}
+	}
+
+	async validateRemedyCredential(cred: ProbeRemedyCredential, signal?: AbortSignal): Promise<RemedyActionResult> {
+		const resp = await this.request('/remedies/credential/validate', {
+			method: 'POST',
+			signal,
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(cred),
+			timeoutMs: REMEDY_ACTION_TIMEOUT_MS,
+		});
+		return (await resp.json()) as RemedyActionResult;
+	}
+
 	// Answers for a candidate key without installing it (#243).
 	async validatePlatformCredential(cred: ProbePlatformCredential, signal?: AbortSignal): Promise<ProbePlatformVerdict> {
 		const resp = await this.request('/platform/credential/validate', {
@@ -640,13 +693,14 @@ export class ProbeClient {
 			signal?: AbortSignal;
 			headers?: Record<string, string>;
 			body?: string;
+			timeoutMs?: number;
 		},
 	): Promise<Response> {
 		const q = opts.query?.toString() ? `?${opts.query.toString()}` : '';
 		const url = this.socket ? `http://unix${path}${q}` : `${this.tcpUrl}${path}${q}`;
 
 		const ac = new AbortController();
-		const timer = setTimeout(() => ac.abort(), this.timeoutMs);
+		const timer = setTimeout(() => ac.abort(), opts.timeoutMs ?? this.timeoutMs);
 		opts.signal?.addEventListener('abort', () => ac.abort(), { once: true });
 
 		try {
@@ -669,7 +723,8 @@ export class ProbeClient {
 					body.trim(),
 				);
 			}
-			return resp;
+			// Read the body under the same timer: clearing it at headers lets a stalled body hang the poll loop.
+			return new Response(await resp.arrayBuffer(), { status: resp.status, headers: resp.headers });
 		} finally {
 			clearTimeout(timer);
 		}

@@ -30,7 +30,12 @@ async function fromSource<Raw>(
 		return [];
 	}
 	ctx.health.record(kind, true);
-	return build(raw);
+	try {
+		return build(raw);
+	} catch (e) {
+		ctx.log.warn(`probe ${endpoint} returned unusable data; ${kind} attribution skipped`, { err: errString(e) });
+		return [];
+	}
 }
 
 export type SourceContext = {

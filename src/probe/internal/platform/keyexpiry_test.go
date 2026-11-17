@@ -161,3 +161,18 @@ func TestAdoptClearsAStaleKeyStatus(t *testing.T) {
 		t.Error("a connection that could not read the expiry must clear the previous one")
 	}
 }
+
+func TestAPIKeyQuery_Captured(t *testing.T) {
+	for _, release := range []string{"25.10", "27"} {
+		var rows []apiKeyEntry
+		if err := json.Unmarshal(midcltCapture(t, "api-key-query-"+release+".json"), &rows); err != nil {
+			t.Fatalf("%s: unmarshal: %v", release, err)
+		}
+		if len(rows) != 2 || rows[0].ExpiresAt.At != nil || rows[1].ExpiresAt.At == nil {
+			t.Fatalf("%s: rows = %+v, want one key without an expiry and one with", release, rows)
+		}
+		if got := rows[1].ExpiresAt.At.UnixMilli(); got != 1796616058000 {
+			t.Errorf("%s: expires_at = %d, want the captured $date", release, got)
+		}
+	}
+}

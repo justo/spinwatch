@@ -2,6 +2,8 @@ import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
 import type { ProbeClient, ProbePlatformCredential, ProbePlatformVerdict } from '../../poller/probe-client';
 import { getPlatformStatus } from '../../db/queries/platform';
+import { upsertConfig } from '../../db/queries/config';
+import { REMEDY_HOST_ID_KEY, REMEDY_HOST_REVISION_KEY } from '../../db/queries/remedyTarget';
 import { errString, log } from '../../log';
 import {
 	savePlatformCredential,
@@ -33,10 +35,22 @@ export function platformRoutes(db: Database, probe?: ProbeClient | null) {
 			return c.json({ error: 'invalid request body' }, 400);
 		}
 
+		if (!body || typeof body !== 'object' || Array.isArray(body)) {
+			return c.json({ error: 'invalid request body' }, 400);
+		}
+		for (const key of ['host', 'username', 'api_key', 'auth_mechanism'] as const) {
+			if (body[key] !== undefined && typeof body[key] !== 'string') {
+				return c.json({ error: `${key} must be a string` }, 400);
+			}
+		}
+		if (body.tls_skip_verify !== undefined && typeof body.tls_skip_verify !== 'boolean') {
+			return c.json({ error: 'tls_skip_verify must be a boolean' }, 400);
+		}
+
 		const candidate: ProbePlatformCredential = {
-			host: (body.host ?? '').trim(),
-			username: (body.username ?? '').trim(),
-			api_key: body.api_key ?? '',
+			host: typeof body?.host === 'string' ? body.host.trim() : '',
+			username: typeof body?.username === 'string' ? body.username.trim() : '',
+			api_key: typeof body?.api_key === 'string' ? body.api_key : '',
 			tls_skip_verify: body.tls_skip_verify ?? true,
 			auth_mechanism: body.auth_mechanism ?? 'auto',
 		};
@@ -48,15 +62,20 @@ export function platformRoutes(db: Database, probe?: ProbeClient | null) {
 		let credential;
 		try {
 			credential = savePlatformCredential(db, {
-				host: body.host ?? '',
-				username: body.username ?? '',
-				apiKey: body.api_key ?? '',
+				host: candidate.host,
+				username: candidate.username,
+				apiKey: candidate.api_key,
 				tlsSkipVerify: body.tls_skip_verify,
 				mechanism: body.auth_mechanism,
 			});
 		} catch (e) {
 			if (e instanceof PlatformCredentialError) return c.json({ error: e.message }, 400);
 			throw e;
+		}
+
+		const hostId = verdict?.host_id?.trim().toLowerCase();
+		if (hostId && /^[0-9a-f]+$/.test(hostId)) {
+			upsertConfig(db, { [REMEDY_HOST_ID_KEY]: hostId, [REMEDY_HOST_REVISION_KEY]: String(credential.revision) });
 		}
 
 		// Saved either way: the poll loop replays the credential every tick, so a

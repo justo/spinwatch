@@ -4,18 +4,22 @@ import { useLocation } from 'react-router';
 interface ScreenMeta {
 	title: string;
 	subtitle: string;
+	group?: string;
 }
 
 const SCREENS: Record<string, ScreenMeta> = {
 	'/': { title: 'Dashboard', subtitle: 'Drive power overview' },
-	'/drives': { title: 'Drives', subtitle: 'Per-disk detail' },
+	'/drives': { title: 'Drives', subtitle: 'Per-disk sleep' },
 	'/timeline': { title: 'Timeline', subtitle: '24-hour power history' },
 	'/inspection': { title: 'Sleep inspection', subtitle: 'What could keep a pool awake' },
-	'/settings': { title: 'Settings', subtitle: 'Power & polling' },
+	'/changes': { title: 'System changes', subtitle: 'Fixes offered on evidence' },
+	'/settings': { title: 'Settings', subtitle: 'Polling, platform & data' },
 	'/system': { title: 'System', subtitle: 'Host, poll loop & probe compatibility' },
-	'/logs': { title: 'Logs', subtitle: 'Core and probe, live' },
+	'/logs': { title: 'Logs', subtitle: 'Live probe log', group: 'Probe' },
+	'/capture': { title: 'Capture', subtitle: 'Replacement capture', group: 'Probe' },
 	'/events': { title: 'Events', subtitle: 'Wake events' },
-	'/debug': { title: 'Debug', subtitle: 'Raw inspector' },
+	'/markers': { title: 'Change markers', subtitle: 'Before and after each change' },
+	'/debug': { title: 'Debug', subtitle: 'Raw inspector', group: 'Dev' },
 };
 
 // A detail route carries an id, which the exact map cannot hold — and which
@@ -23,6 +27,7 @@ const SCREENS: Record<string, ScreenMeta> = {
 const DETAIL_PREFIX = '/processes/';
 
 function detailScreen(pathname: string): ScreenMeta | undefined {
+	if (pathname.startsWith('/markers/')) return SCREENS['/markers'];
 	if (!pathname.startsWith(DETAIL_PREFIX)) return undefined;
 	const id = pathname.slice(DETAIL_PREFIX.length);
 	return { title: 'Processes', subtitle: /^\d+$/.test(id) ? 'Process detail' : 'Cause detail' };
@@ -66,6 +71,7 @@ export function TopBar({
 	const screen =
 		diagnostics && pathname === '/' ? DIAGNOSTICS_SCREEN : (SCREENS[pathname] ?? detailScreen(pathname) ?? FALLBACK);
 	const clock = useUtcClock();
+	const crumb = ['SpinWatch', screen.group, screen.title].filter(Boolean).join(' / ').toUpperCase();
 
 	return (
 		<header className="sw-topbar">
@@ -95,7 +101,7 @@ export function TopBar({
 					</button>
 				)}
 				<div style={{ minWidth: 0 }}>
-					<div className="eyebrow">SPINWATCH / {screen.title.toUpperCase()}</div>
+					<div className="eyebrow">{crumb}</div>
 					<h1 className="sw-topbar-title">{screen.subtitle}</h1>
 				</div>
 			</div>

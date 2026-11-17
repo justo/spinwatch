@@ -1,11 +1,13 @@
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import { Database } from 'bun:sqlite';
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb, registerDisk } from '.';
 import {
+	InvalidBackupError,
 	backupDatabase,
+	exportTo,
 	importDatabase,
 	inspectBackupFile,
 	looksLikeSqlite,
@@ -15,6 +17,10 @@ import {
 } from './maintenance';
 import { getPlatformCredential, savePlatformCredential } from './queries/platformCredential';
 import { insertAdminAccount, getAdminAccount } from './queries/adminAccount';
+import { getRemedyManaged, recordRemedyManaged } from './queries/remedyManaged';
+import { getRemedyWriteKey, saveRemedyWriteKey } from './queries/remedyWriteKey';
+import { createApiKey, deleteApiKey, verifyApiKey } from './queries/apiKeys';
+import { sessionStore } from './queries/sessions';
 
 let dir: string;
 
@@ -334,6 +340,85 @@ describe('the platform credential is preserved like auth_state (#242)', () => {
 	});
 });
 
+describe('the remedy write key and its recorded entries (#430)', () => {
+	const plan = { remedy: 'truenas-spindown' as const, init_scripts: [], cron_jobs: [], run_after_apply: [] };
+
+	test('an import cannot plant a write key, and keeps the live one and its entries', () => {
+		const db = openAt();
+		const payload = join(dir, 'hostile.db');
+		snapshotTo(db, payload);
+		const hostile = new Database(payload);
+		saveRemedyWriteKey(hostile, { hostId: 'aaa', address: 'mynas', username: 'root', apiKey: '1-plantedkey' }, 1);
+		recordRemedyManaged(
+			hostile,
+			'truenas-spindown',
+			{ hostId: 'aaa', initIds: [99], cronIds: [], plan, fingerprint: 'x' },
+			1,
+		);
+		hostile.close();
+
+		saveRemedyWriteKey(db, { hostId: 'aaa', address: 'mynas', username: 'swremedy', apiKey: '1-livewritekey' }, 2);
+		recordRemedyManaged(
+			db,
+			'truenas-spindown',
+			{ hostId: 'aaa', initIds: [1], cronIds: [3], plan, fingerprint: 'y' },
+			2,
+		);
+		importDatabase(db, payload);
+
+		expect(getRemedyWriteKey(db)).toMatchObject({ apiKey: '1-livewritekey' });
+		expect(getRemedyManaged(db, 'truenas-spindown', 'aaa')).toMatchObject({ initIds: [1], cronIds: [3] });
+	});
+
+	test('a reset clears both', () => {
+		const db = openAt();
+		saveRemedyWriteKey(db, { hostId: 'aaa', address: 'mynas', username: 'swremedy', apiKey: '1-livewritekey' }, 2);
+		recordRemedyManaged(
+			db,
+			'truenas-spindown',
+			{ hostId: 'aaa', initIds: [1], cronIds: [3], plan, fingerprint: 'y' },
+			2,
+		);
+		resetDatabase(db);
+		expect(getRemedyWriteKey(db)).toBeNull();
+		expect(getRemedyManaged(db, 'truenas-spindown', 'aaa')).toBeNull();
+	});
+});
+
+describe('an export leaves out what an import never reads', () => {
+	test('no credential, signing secret or admin hash, not even in free pages, and it still imports', () => {
+		const db = openAt();
+		insertAdminAccount(db, 'admin', 'argon-hash-must-not-leave');
+		savePlatformCredential(db, { host: 'mynas', username: 'spinwatch', apiKey: '1-readkeymustnotleave' });
+		saveRemedyWriteKey(
+			db,
+			{ hostId: 'aaa', address: 'mynas', username: 'swremedy', apiKey: '1-writekeymustnotleave' },
+			1,
+		);
+		db.run("INSERT OR REPLACE INTO auth_state (key, value) VALUES ('session_secret', 'signing-secret-must-not-leave')");
+		registerDisk(db, { device: '/dev/sda', serial: 'SERIAL123', model: 'MODEL-A', pool: 'tank' });
+
+		const path = join(dir, 'export.db');
+		exportTo(db, path);
+		const raw = readFileSync(path).toString('latin1');
+		for (const secret of [
+			'argon-hash-must-not-leave',
+			'1-readkeymustnotleave',
+			'1-writekeymustnotleave',
+			'signing-secret-must-not-leave',
+		]) {
+			expect(raw.includes(secret)).toBe(false);
+		}
+		const copy = new Database(path, { readonly: true });
+		expect((copy.query('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
+		copy.close();
+
+		const fresh = openAt('fresh.db');
+		importDatabase(fresh, path);
+		expect((fresh.query('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
+	});
+});
+
 describe('the admin account (#243)', () => {
 	test('a reset clears it, so the instance is unclaimed again', () => {
 		const db = openAt();
@@ -356,5 +441,120 @@ describe('the admin account (#243)', () => {
 		importDatabase(db, payload);
 
 		expect(getAdminAccount(db)?.username).toBe('admin');
+	});
+});
+
+describe('an import keeps the live API keys (#490)', () => {
+	test.each(['read', 'write'] as const)(
+		'an import rejects planted %s tokens and keeps the live access level',
+		access => {
+			const db = openAt();
+			const payload = join(dir, 'planted.db');
+			snapshotTo(db, payload);
+			const hostile = new Database(payload);
+			const planted = createApiKey(hostile, 'planted', access).token;
+			hostile.close();
+
+			const live = createApiKey(db, 'mine', access).token;
+			importDatabase(db, payload);
+
+			expect(verifyApiKey(db, planted)).toBeNull();
+			expect(verifyApiKey(db, live)).toEqual({ principal: 'key:mine', access });
+		},
+	);
+
+	test('a key revoked after a backup was taken stays revoked when it is restored', () => {
+		const db = openAt();
+		const { key, token } = createApiKey(db, 'leaked');
+		const payload = join(dir, 'older.db');
+		snapshotTo(db, payload);
+		deleteApiKey(db, key.id);
+
+		importDatabase(db, payload);
+
+		expect(verifyApiKey(db, token)).toBeNull();
+	});
+
+	test('an export carries no key hashes', () => {
+		const db = openAt();
+		createApiKey(db, 'mine');
+		const path = join(dir, 'export.db');
+		exportTo(db, path);
+		const copy = new Database(path, { readonly: true });
+		expect((copy.query('SELECT COUNT(*) AS n FROM api_keys').get() as { n: number }).n).toBe(0);
+		copy.close();
+	});
+});
+
+describe('a payload may hold only plain tables (#490)', () => {
+	function payloadWith(sql: string[]): string {
+		const db = openAt();
+		const payload = join(dir, 'shaped.db');
+		snapshotTo(db, payload);
+		db.close();
+		const p = new Database(payload);
+		for (const s of sql) p.exec(s);
+		p.close();
+		return payload;
+	}
+
+	test('a view standing in for a table is refused before anything is touched', () => {
+		const payload = payloadWith([
+			'DROP TABLE change_markers',
+			'CREATE VIEW change_markers AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT x AS id FROM c',
+		]);
+		const inspected = inspectBackupFile(payload);
+		expect(inspected.ok).toBe(false);
+
+		const db = openAt('live.db');
+		registerDisk(db, { serial: 'SERIAL123', model: 'Demo Drive', device: '/dev/sdb', pool: 'mypool' });
+		expect(() => importDatabase(db, payload)).toThrow(InvalidBackupError);
+		expect((db.query('SELECT COUNT(*) AS n FROM disks').get() as { n: number }).n).toBe(1);
+	});
+
+	test('a trigger is refused, so none of the payload runs during its migration', () => {
+		const payload = payloadWith(['CREATE TRIGGER t AFTER INSERT ON change_markers BEGIN SELECT 1; END']);
+		expect(inspectBackupFile(payload).ok).toBe(false);
+	});
+
+	test('a virtual table is refused', () => {
+		const payload = payloadWith(['CREATE VIRTUAL TABLE v USING fts5(x)']);
+		expect(inspectBackupFile(payload).ok).toBe(false);
+	});
+});
+
+describe('browser sessions (#492)', () => {
+	const future = () => Math.floor(Date.now() / 1000) + 3600;
+
+	test('an import keeps the live sessions and plants none from the file', () => {
+		const db = openAt();
+		const payload = join(dir, 'other-sessions.db');
+		snapshotTo(db, payload);
+		const donor = new Database(payload);
+		const planted = sessionStore(donor).create(future());
+		donor.close();
+
+		const mine = sessionStore(db).create(future());
+		importDatabase(db, payload);
+
+		expect(sessionStore(db).exists(mine)).toBe(true);
+		expect(sessionStore(db).exists(planted)).toBe(false);
+	});
+
+	test('an export carries no session', () => {
+		const db = openAt();
+		sessionStore(db).create(future());
+		const path = join(dir, 'export.db');
+		exportTo(db, path);
+		const copy = new Database(path, { readonly: true });
+		expect((copy.query('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n).toBe(0);
+		copy.close();
+	});
+
+	test('a reset ends every session', () => {
+		const db = openAt();
+		const id = sessionStore(db).create(future());
+		resetDatabase(db);
+		expect(sessionStore(db).exists(id)).toBe(false);
 	});
 });

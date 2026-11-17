@@ -1,20 +1,7 @@
-import { POWER_STATE_BY_KEY, vdevSeverity, vdevTooltip } from '@spinwatch/shared';
+import { vdevSeverity, vdevTooltip } from '@spinwatch/shared';
 import type { TimelinePowerState, VdevSeverity } from '@spinwatch/shared';
-import { paletteFor, isAwake, isAsleep, isUnevidenced } from './tracks/powerStatePalette';
-
-// Muted "status <value>" stat mirroring the app's pool inline-stat: a lowercase,
-// colour-coded current state with no pill chrome. Colour is registry-driven —
-// asleep states read neutral, awake states warn, unevidenced states dim out.
-function StatePill({ state }: { state: TimelinePowerState }) {
-	const def = POWER_STATE_BY_KEY[state];
-	if (!def) return null;
-	const valColor = isUnevidenced(state) ? 'var(--fg-3)' : isAsleep(state) ? 'var(--fg-1)' : 'var(--warn)';
-	return (
-		<span style={{ fontSize: 10, color: 'var(--fg-3)', whiteSpace: 'nowrap' }}>
-			status <b style={{ color: valColor, fontWeight: 600, textTransform: 'lowercase' }}>{def.label.toLowerCase()}</b>
-		</span>
-	);
-}
+import { paletteFor, isAwake } from './tracks/powerStatePalette';
+import { StatusStat } from './panelChrome';
 
 // Tone tokens per severity, shared by the status dot and the vdev pill so the
 // header cannot show two different opinions about the same drive.
@@ -122,7 +109,7 @@ export function TimelinePanelHeader({
 							counters={{ read: vdevRead, write: vdevWrite, cksum: vdevCksum }}
 						/>
 					)}
-					<StatePill state={currentState} />
+					<StatusStat state={currentState} />
 				</div>
 			</div>
 		</div>

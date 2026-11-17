@@ -106,3 +106,16 @@ func TestDecodeAttachments_Captured(t *testing.T) {
 		t.Errorf("snapshot task names = %v", got[1].Names)
 	}
 }
+
+// system.host_id answered the READONLY_ADMIN key on both rigs with a bare string (#439).
+func TestSystemHostID_Captured(t *testing.T) {
+	for _, release := range []string{"25.10", "27"} {
+		var id string
+		if err := json.Unmarshal(midcltCapture(t, "system-host-id-"+release+".json"), &id); err != nil {
+			t.Fatalf("%s: unmarshal: %v", release, err)
+		}
+		if len(id) != 64 {
+			t.Errorf("%s: host id %q, want 64 hex characters", release, id)
+		}
+	}
+}

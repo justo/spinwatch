@@ -247,61 +247,6 @@ describe('GET /api/disks', () => {
 	});
 });
 
-describe('GET /api/disks/:id/states', () => {
-	test('returns paginated state history with raw_state and tier', async () => {
-		const { app, db } = makeApp();
-		seed(db);
-		insertState(db, '/dev/sdb', 'IDLE_C', 'low_power', Math.floor(Date.now() / 1000) - 10);
-		const diskId = (
-			db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sdb') as {
-				disk_id: number;
-			}
-		).disk_id;
-		const rows = (await (await get(app, `/api/disks/${diskId}/states?limit=1`)).json()) as Array<{
-			raw_state: string;
-			tier: string;
-		}>;
-		expect(rows).toHaveLength(1);
-		const [row] = rows;
-		expect(row).toBeDefined();
-		expect(row!.raw_state).toBe('IDLE_C');
-		expect(row!.tier).toBe('low_power');
-	});
-
-	test('includes a carry-in anchor for a window with no transitions', async () => {
-		const { app, db } = makeApp();
-		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
-		const diskId = (
-			db.prepare('SELECT disk_id FROM pool_memberships WHERE device=? AND left_at IS NULL').get('/dev/sda') as {
-				disk_id: number;
-			}
-		).disk_id;
-		insertState(db, '/dev/sda', 'ACTIVE', 'spinning', 1000); // single transition, long before window
-		const rows = (await (await get(app, `/api/disks/${diskId}/states?from=5000&to=6000`)).json()) as Array<{
-			raw_state: string;
-			recorded_at: number;
-		}>;
-		expect(rows).toHaveLength(1);
-		expect(rows[0]!.raw_state).toBe('ACTIVE');
-		expect(rows[0]!.recorded_at).toBe(1000);
-	});
-});
-
-describe('GET /api/coverage', () => {
-	test('returns sessions overlapping the window with effective_end', async () => {
-		const { app, db } = makeApp();
-		db.prepare('INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (1,100,200,200)').run();
-		db.prepare('INSERT INTO daemon_sessions (id, started_at, last_seen_at, ended_at) VALUES (2,400,450,NULL)').run();
-		const rows = (await (await get(app, '/api/coverage?from=300&to=500')).json()) as Array<{
-			id: number;
-			effective_end: number;
-		}>;
-		expect(rows).toHaveLength(1);
-		expect(rows[0]!.id).toBe(2);
-		expect(rows[0]!.effective_end).toBe(450);
-	});
-});
-
 describe('GET /api/memberships', () => {
 	test('returns membership intervals overlapping the window for pool-time attribution', async () => {
 		const { app, db } = makeApp();
@@ -440,6 +385,60 @@ describe('PATCH /api/config', () => {
 		const config = (await (await get(app, '/api/config')).json()) as Record<string, string>;
 		expect(config.poll_interval_seconds).toBe('60');
 	});
+
+	// #489: whoever can read the bound NAS identity can run a host that claims it.
+	test('never serves the NAS identity the write key is bound to', async () => {
+		const { app, db } = makeApp();
+		db.query(
+			"INSERT INTO config (key, value) VALUES ('remedy_host_id', 'aaa111'), ('remedy_host_revision', '1')",
+		).run();
+		const config = (await (await get(app, '/api/config')).json()) as Record<string, string>;
+		expect(config.remedy_host_id).toBeUndefined();
+		expect(config.remedy_host_revision).toBeUndefined();
+		expect(config.poll_interval_seconds).toBeDefined();
+	});
+});
+
+describe('PATCH /api/config validation (#491)', () => {
+	const patch = (app: Hono, body: unknown) =>
+		app.fetch(
+			new Request('http://localhost/api/config', {
+				method: 'PATCH',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(body),
+			}),
+		);
+
+	test.each([
+		[{ some_key: '1' }, 'an unknown key'],
+		[{ probe_last_contact: '1' }, 'a key the poll loop stamps'],
+		[{ poll_interval_seconds: 60 }, 'a non-string value'],
+		[{ poll_interval_seconds: '-5' }, 'a negative interval'],
+		[{ poll_interval_seconds: '0' }, 'a zero interval'],
+		[{ fatrace_enabled: 'yes' }, 'a boolean that is not true or false'],
+		[[], 'an array'],
+	])('%j is refused (%s) and nothing is stored', async (body, _why) => {
+		const { app, db } = makeApp();
+		const before = db.prepare('SELECT key, value FROM config ORDER BY key').all();
+		expect((await patch(app, body)).status).toBe(400);
+		expect(db.prepare('SELECT key, value FROM config ORDER BY key').all()).toEqual(before);
+	});
+
+	test('zero retention is allowed: it means keep forever', async () => {
+		const { app } = makeApp();
+		expect((await patch(app, { retention_days: '0', system_changes_enabled: 'false' })).status).toBe(200);
+	});
+});
+
+describe('GET /api/events limit (#491)', () => {
+	test('a negative or junk limit is clamped, never "every row"', async () => {
+		const { app, db } = makeApp();
+		seed(db);
+		for (const limit of ['-1', 'abc']) {
+			const res = await get(app, `/api/events?limit=${limit}`);
+			expect(res.status).toBe(200);
+		}
+	});
 });
 
 describe('PATCH /api/config/devices/:id', () => {
@@ -460,6 +459,21 @@ describe('PATCH /api/config/devices/:id', () => {
 		);
 		const row = db.prepare('SELECT label FROM disks WHERE id=?').get(diskId) as { label: string };
 		expect(row.label).toBe('renamed-drive');
+	});
+
+	test('refuses a label that is too long or not a string (#491)', async () => {
+		const { app, db } = makeApp();
+		seed(db);
+		for (const label of ['x'.repeat(129), 42]) {
+			const res = await app.fetch(
+				new Request('http://localhost/api/config/devices/1', {
+					method: 'PATCH',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ label }),
+				}),
+			);
+			expect(res.status).toBe(400);
+		}
 	});
 });
 

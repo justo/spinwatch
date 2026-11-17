@@ -1,38 +1,43 @@
 import { describe, test, expect, beforeEach, vi } from 'vitest';
 import { create } from 'zustand';
-import { createTimelineSlice, type TimelineSlice, type TimelineDriveRef } from './timelineSlice';
-import type { Coverage, DiskState } from '../api';
+import type { TimelineStatesResponse } from '@spinwatch/shared';
+import { createTimelineSlice, TILE_SECONDS, type TimelineSlice, type TimelineDriveRef } from './timelineSlice';
+import { seriesToSegments, stateAt } from '../components/timeline/lib/stateSeries';
 
-const getCoverage = vi.fn();
 const getActivity = vi.fn();
-const getDiskStates = vi.fn();
+const getStateTiles = vi.fn();
 const getPlatterIo = vi.fn();
 
 vi.mock('../api', () => ({
 	api: {
-		getCoverage: (...a: unknown[]) => getCoverage(...a),
 		getActivity: (...a: unknown[]) => getActivity(...a),
-		getDiskStates: (...a: unknown[]) => getDiskStates(...a),
+		getStateTiles: (...a: unknown[]) => getStateTiles(...a),
 		getPlatterIo: (...a: unknown[]) => getPlatterIo(...a),
 	},
 }));
 
 const makeStore = () => create<TimelineSlice>()((...a) => createTimelineSlice(...a));
 
-const state = (recorded_at: number, raw_state: string): DiskState => ({
-	id: 0,
-	disk_id: 1,
-	raw_state,
-	tier: 'spinning',
-	recorded_at,
-});
-const coverage = (started_at: number, effective_end: number): Coverage => ({
-	id: 0,
-	started_at,
-	last_seen_at: effective_end,
-	ended_at: null,
-	effective_end,
-});
+// What #462 serves for a request: every tile fully covered, every disk holding
+// `held` throughout, the whole run live. The code table is deliberately not the
+// client's order, so a test passes only if codes are mapped through it.
+const STATES = ['standby', 'active', 'unknown', 'idle'];
+function tilesFor(
+	q: { disks: number[]; from: number; to: number; tile: number },
+	held = 'active',
+): TimelineStatesResponse {
+	const tiles = [];
+	for (let from = q.from; from < q.to; from += q.tile) {
+		tiles.push({
+			from,
+			coverage: [[0, q.tile]] as [number, number][],
+			disks: Object.fromEntries(
+				q.disks.map(id => [String(id), { start: STATES.indexOf(held), t: [], s: [], truncated: false }]),
+			),
+		});
+	}
+	return { epoch: 'e:0', now: 0, settled_to: -1, tile: q.tile, states: STATES, tiles };
+}
 
 const DRIVES: TimelineDriveRef[] = [
 	{ id: 1, key: 'SER-A', pool: 'tank', absentSince: null },
@@ -52,9 +57,8 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	clock = 0;
 	vi.spyOn(Date, 'now').mockImplementation(() => clock);
-	getCoverage.mockResolvedValue([coverage(0, 100)]);
 	getActivity.mockResolvedValue([]);
-	getDiskStates.mockResolvedValue([state(0, 'ACTIVE')]);
+	getStateTiles.mockImplementation(async q => tilesFor(q));
 	getPlatterIo.mockResolvedValue({ bucket_seconds: 60, step_seconds: 60, recorded_to: null, disks: [] });
 });
 
@@ -63,7 +67,7 @@ describe('loadTimelineWindow', () => {
 		const store = makeStore();
 		let commits = 0;
 		store.subscribe((next, prev) => {
-			if (next.history !== prev.history) commits++;
+			if (next.stateSeries !== prev.stateSeries) commits++;
 		});
 
 		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
@@ -72,16 +76,114 @@ describe('loadTimelineWindow', () => {
 		// rather than popping in one at a time as separate fetches resolve. The
 		// platter lane commits on its own, so it can never hold these back.
 		expect(commits).toBe(1);
-		expect(Object.keys(store.getState().history).sort()).toEqual(['SER-A', 'SER-B', 'SER-C']);
+		expect(Object.keys(store.getState().stateSeries).sort()).toEqual(['SER-A', 'SER-B', 'SER-C']);
 	});
 
-	test('fetches coverage once and activity once per pool, not once per drive', async () => {
+	test('fetches states once for every drive and activity once per pool, not once per drive', async () => {
 		const store = makeStore();
 		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
 
-		expect(getCoverage).toHaveBeenCalledTimes(1);
+		expect(getStateTiles).toHaveBeenCalledTimes(1);
+		expect(getStateTiles).toHaveBeenCalledWith(
+			{ disks: [1, 2, 3], from: 0, to: TILE_SECONDS, tile: TILE_SECONDS },
+			expect.anything(),
+		);
 		expect(getActivity).toHaveBeenCalledTimes(2); // tank, pool2 — not 3 drives
-		expect(getDiskStates).toHaveBeenCalledTimes(3);
+	});
+
+	test('asks for tile-aligned runs of at most 8 tiles, newest first, each tile once', async () => {
+		const store = makeStore();
+		const start = 5 * TILE_SECONDS * 1000 + 123;
+		tickClockTo(start + 40 * TILE_SECONDS * 1000);
+		await store.getState().loadTimelineWindow(DRIVES, { start, end: start + 40 * TILE_SECONDS * 1000 });
+		const runs = getStateTiles.mock.calls.map(c => c[0] as { from: number; to: number });
+		expect(runs[0]).toMatchObject({ to: 46 * TILE_SECONDS });
+		const tiles = runs.flatMap(r => {
+			expect((r.to - r.from) / TILE_SECONDS).toBeLessThanOrEqual(8);
+			return Array.from({ length: (r.to - r.from) / TILE_SECONDS }, (_, i) => r.from / TILE_SECONDS + i);
+		});
+		// The window's 41 tiles, plus an overscan margin to the left (clamped at 0).
+		expect(tiles.sort((x, y) => x - y)).toEqual(Array.from({ length: 46 }, (_, i) => i));
+		expect(stateAt(store.getState().stateSeries['SER-A']!, start + 39 * TILE_SECONDS * 1000, Infinity)).toBe('active');
+	});
+
+	test('a window reaching past now asks for, and draws, nothing after the live tile (#524)', async () => {
+		const store = makeStore();
+		const now = 2.5 * TILE_SECONDS * 1000;
+		tickClockTo(now);
+		await store.getState().loadTimelineWindow(DRIVES, { start: 0, end: 6 * TILE_SECONDS * 1000 });
+		const runs = getStateTiles.mock.calls.map(c => c[0] as { to: number });
+		expect(Math.max(...runs.map(r => r.to))).toBe(3 * TILE_SECONDS);
+		const series = store.getState().stateSeries['SER-A']!;
+		expect(seriesToSegments(series).at(-1)).toMatchObject({ state: 'active', endedAt: null });
+		expect(stateAt(series, 4 * TILE_SECONDS * 1000, now)).toBeNull();
+	});
+
+	test('a pan across tiles already held asks for nothing', async () => {
+		const store = makeStore();
+		getStateTiles.mockImplementation(async q => ({ ...tilesFor(q), settled_to: 1e12 }));
+		tickClockTo(4 * TILE_SECONDS * 1000 - 1);
+		await store.getState().loadTimelineWindow(DRIVES, { start: 0, end: 4 * TILE_SECONDS * 1000 });
+		const before = getStateTiles.mock.calls.length;
+		await store.getState().loadTimelineWindow(DRIVES, { start: TILE_SECONDS * 1000, end: 3 * TILE_SECONDS * 1000 });
+		expect(getStateTiles.mock.calls.length).toBe(before);
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 2 * TILE_SECONDS * 1000, Infinity)).toBe('active');
+	});
+
+	test('tiles landing mid-load commit once per frame, every drive together, newest first', async () => {
+		const store = makeStore();
+		const pending: (() => void)[] = [];
+		getStateTiles.mockImplementation(
+			q => new Promise<TimelineStatesResponse>(res => pending.push(() => res(tilesFor(q)))),
+		);
+		const end = 20 * TILE_SECONDS * 1000;
+		tickClockTo(end - 1);
+		const load = store.getState().loadTimelineWindow(DRIVES, { start: 0, end });
+		let commits = 0;
+		store.subscribe((next, prev) => {
+			if (next.stateSeries !== prev.stateSeries) commits++;
+		});
+		expect(pending).toHaveLength(2);
+		pending.splice(0).forEach(release => release());
+		await vi.waitFor(() => expect(commits).toBe(1));
+		for (const key of ['SER-A', 'SER-B', 'SER-C']) {
+			const series = store.getState().stateSeries[key]!;
+			expect(stateAt(series, end - 1000, end)).toBe('active');
+			expect(stateAt(series, 1000, end) ?? 'unknown').toBe('unknown');
+		}
+		while (pending.length > 0) {
+			pending.splice(0).forEach(release => release());
+			await new Promise(r => setTimeout(r, 0));
+		}
+		await load;
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 1000, end)).toBe('active');
+	});
+
+	test('reads codes through the answer’s own state table', async () => {
+		getStateTiles.mockImplementation(async q => tilesFor(q, 'idle'));
+		const store = makeStore();
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 50_000, 100_000)).toBe('idle');
+	});
+
+	test('a state index outside the answer’s table reads unknown, never active', async () => {
+		getStateTiles.mockImplementation(async q => {
+			const r = tilesFor(q);
+			for (const t of r.tiles) for (const d of Object.values(t.disks)) d.start = 99;
+			return r;
+		});
+		const store = makeStore();
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 50_000, 100_000)).toBeNull();
+	});
+
+	test('a malformed answer paints nothing and still advances the clock', async () => {
+		getStateTiles.mockResolvedValue([]);
+		const store = makeStore();
+		tickClockTo(7_000);
+		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
+		expect(Object.values(store.getState().stateSeries).every(s => s.n === 0)).toBe(true);
+		expect(store.getState().dataAsOf).toBe(7_000);
 	});
 
 	test('maps each kind /activity serves to its bar', async () => {
@@ -167,39 +269,37 @@ describe('loadTimelineWindow', () => {
 		expect(store.getState().dataAsOf).toBe(5_000_000);
 	});
 
-	test('a superseded load cannot clobber the newer one it lost the race to', async () => {
+	test('a superseded load commits nothing; the newer one commits the tile both waited for', async () => {
 		const store = makeStore();
-		let releaseSlow!: (v: DiskState[]) => void;
-		getDiskStates.mockReturnValueOnce(
-			new Promise<DiskState[]>(res => {
-				releaseSlow = res;
-			}),
+		let release!: () => void;
+		getStateTiles.mockImplementationOnce(
+			q =>
+				new Promise<TimelineStatesResponse>(res => {
+					release = () => res(tilesFor(q, 'standby'));
+				}),
 		);
-
-		// Slow first load (the window the user already left), fast second load.
 		tickClockTo(1_000);
-		const slow = store.getState().loadTimelineWindow([DRIVES[0]], WINDOW);
+		const first = store.getState().loadTimelineWindow([DRIVES[0]!], WINDOW);
 		tickClockTo(2_000);
-		await store.getState().loadTimelineWindow([DRIVES[0]], WINDOW);
-		expect(store.getState().dataAsOf).toBe(2_000);
-
+		const second = store.getState().loadTimelineWindow([DRIVES[0]!], WINDOW);
+		// The tile is in flight for the first load, so the second does not ask again.
+		expect(getStateTiles).toHaveBeenCalledTimes(1);
 		tickClockTo(3_000);
-		releaseSlow([state(0, 'STANDBY_Z')]);
-		await slow;
-
-		expect(store.getState().dataAsOf).toBe(2_000);
-		expect(store.getState().history['SER-A'].segments[0].state).toBe('active');
+		release();
+		await Promise.all([first, second]);
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 0, 3_000)).toBe('standby');
+		expect(store.getState().dataAsOf).toBe(3_000);
 	});
 
 	test('a failed load still advances the clock so the marker does not freeze', async () => {
 		const store = makeStore();
-		getCoverage.mockRejectedValueOnce(new Error('unreachable'));
+		getStateTiles.mockRejectedValueOnce(new Error('unreachable'));
 
 		tickClockTo(9_000);
 		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
 
 		expect(store.getState().dataAsOf).toBe(9_000);
-		expect(store.getState().history).toEqual({});
+		expect(Object.values(store.getState().stateSeries).every(s => s.n === 0)).toBe(true);
 	});
 
 	test('asks for no activity on behalf of a pool-less drive', async () => {
@@ -210,15 +310,15 @@ describe('loadTimelineWindow', () => {
 		await store.getState().loadTimelineWindow([{ id: 9, key: 'SER-Z', pool: null, absentSince: null }], WINDOW);
 
 		expect(getActivity).not.toHaveBeenCalled();
-		expect(getDiskStates).toHaveBeenCalledTimes(1); // its power history still loads
-		expect(store.getState().history['SER-Z']).toBeDefined();
+		expect(getStateTiles).toHaveBeenCalledTimes(1); // its power history still loads
+		expect(store.getState().stateSeries['SER-Z']).toBeDefined();
 		expect(store.getState().activityByPool).toEqual({});
 	});
 
 	test('no drives — no requests', async () => {
 		const store = makeStore();
 		await store.getState().loadTimelineWindow([], WINDOW);
-		expect(getCoverage).not.toHaveBeenCalled();
+		expect(getStateTiles).not.toHaveBeenCalled();
 	});
 
 	test('keys platter I/O by drive, in ms, once for every drive (#402)', async () => {
@@ -262,7 +362,7 @@ describe('loadTimelineWindow', () => {
 		getPlatterIo.mockReturnValue(new Promise(r => (resolvePlatter = r)));
 		const store = makeStore();
 		const done = store.getState().loadTimelineWindow(DRIVES, WINDOW);
-		await vi.waitFor(() => expect(store.getState().history['SER-A']).toBeDefined());
+		await vi.waitFor(() => expect(store.getState().stateSeries['SER-A']).toBeDefined());
 		expect(store.getState().platterIoByDrive).toEqual({});
 
 		resolvePlatter({ bucket_seconds: 60, step_seconds: 60, recorded_to: null, disks: [] });
@@ -274,7 +374,7 @@ describe('loadTimelineWindow', () => {
 		getPlatterIo.mockRejectedValue(new Error('500'));
 		const store = makeStore();
 		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
-		expect(store.getState().history['SER-A']).toBeDefined();
+		expect(store.getState().stateSeries['SER-A']).toBeDefined();
 		expect(store.getState().platterIoByDrive).toEqual({});
 	});
 
@@ -282,7 +382,7 @@ describe('loadTimelineWindow', () => {
 		getPlatterIo.mockResolvedValue([]);
 		const store = makeStore();
 		await store.getState().loadTimelineWindow(DRIVES, WINDOW);
-		expect(store.getState().history['SER-A']).toBeDefined();
+		expect(store.getState().stateSeries['SER-A']).toBeDefined();
 		expect(store.getState().platterIoByDrive).toEqual({});
 	});
 });
@@ -294,21 +394,87 @@ describe('applyLiveState', () => {
 
 		let commits = 0;
 		store.subscribe(() => commits++);
-		store.getState().applyLiveState('SER-A', 150_000, 'STANDBY_Z');
+		store.getState().applyLiveState('SER-A', 150_000, 'STANDBY_Z', 'sleep');
 
 		expect(commits).toBe(1);
 		expect(store.getState().dataAsOf).toBe(150_000);
-		expect(store.getState().history['SER-A'].segments).toEqual([
+		expect(seriesToSegments(store.getState().stateSeries['SER-A']!)).toEqual([
 			{ startedAt: 0, endedAt: 150_000, state: 'active' },
 			{ startedAt: 150_000, endedAt: null, state: 'standby' },
 		]);
 	});
 
+	test('a live model-specific tier wins over the generic raw-state mapping', async () => {
+		const store = makeStore();
+		await store.getState().loadTimelineWindow([DRIVES[0]], WINDOW);
+		store.getState().applyLiveState('SER-A', 150_000, 'IDLE_C', 'sleep');
+		expect(seriesToSegments(store.getState().stateSeries['SER-A']!).at(-1)?.state).toBe('standby');
+	});
+
 	test('ignores a drive with no history loaded yet', () => {
 		const store = makeStore();
 		const before = store.getState().dataAsOf;
-		store.getState().applyLiveState('SER-NOPE', 150_000, 'ACTIVE');
-		expect(store.getState().history).toEqual({});
+		store.getState().applyLiveState('SER-NOPE', 150_000, 'ACTIVE', 'spinning');
+		expect(store.getState().stateSeries).toEqual({});
 		expect(store.getState().dataAsOf).toBe(before);
+	});
+});
+
+describe('a range of its own (#467)', () => {
+	const DAY = 86_400_000;
+	// Drive A sleeps for its whole last day and was awake a week before.
+	function history(q: { disks: number[]; from: number; to: number; tile: number }) {
+		const r = tilesFor(q);
+		for (const t of r.tiles) {
+			const held = t.from * 1000 >= 9 * DAY ? 'standby' : 'active';
+			for (const d of Object.values(t.disks)) d.start = STATES.indexOf(held);
+		}
+		return { ...r, settled_to: 1e12 };
+	}
+
+	test('reads the last 24h while the loader holds a window a week back', async () => {
+		getStateTiles.mockImplementation(async q => history(q));
+		tickClockTo(10 * DAY - 1);
+		const store = makeStore();
+		await store.getState().loadTimelineWindow([DRIVES[0]!], { start: 2 * DAY, end: 3 * DAY });
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 2.5 * DAY, 10 * DAY)).toBe('active');
+
+		const before = store.getState().tileVersion;
+		store.getState().watchSeries('stat', [DRIVES[0]!], { start: 9 * DAY, end: 10 * DAY });
+		await vi.waitFor(() => expect(store.getState().tileVersion).toBeGreaterThan(before));
+		const [last24h] = store.getState().readSeries([DRIVES[0]!], { start: 9 * DAY, end: 10 * DAY });
+		expect(stateAt(last24h!, 9.5 * DAY, 10 * DAY)).toBe('standby');
+		// The loader's own window is untouched.
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 2.5 * DAY, 10 * DAY)).toBe('active');
+	});
+});
+
+describe('fetching the view, not everything to now (#473)', () => {
+	const DAY = 86_400_000;
+
+	test('a view a month back asks for its own range and the live tile, nothing between', async () => {
+		getStateTiles.mockImplementation(async q => ({ ...tilesFor(q), settled_to: 29 * 86_400 }));
+		tickClockTo(30 * DAY);
+		const store = makeStore();
+		const view = { start: 2 * DAY, end: 3 * DAY };
+		await store.getState().loadTimelineWindow(DRIVES, view);
+
+		expect(getActivity).toHaveBeenCalledWith(
+			expect.objectContaining({ from: (2 * DAY) / 1000, to: (3 * DAY) / 1000 }),
+			expect.anything(),
+		);
+		const tiles = getStateTiles.mock.calls.flatMap(c => {
+			const q = c[0] as { from: number; to: number; tile: number };
+			return Array.from({ length: (q.to - q.from) / q.tile }, (_, i) => (q.from + i * q.tile) * 1000);
+		});
+		expect(tiles.filter(t => t >= 4 * DAY && t < 29 * DAY)).toEqual([]);
+		expect(Math.min(...tiles)).toBe(1.5 * DAY);
+		// `now` sits on a tile boundary: the live tile is the one it opens.
+		expect(Math.max(...tiles)).toBe(30 * DAY);
+		// The status readouts read now, whatever the view.
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 30 * DAY, 30 * DAY)).toBe('active');
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 30 * DAY - 1000, 30 * DAY)).toBe('active');
+		// The view itself is drawn from its own tiles.
+		expect(stateAt(store.getState().stateSeries['SER-A']!, 2.5 * DAY, 30 * DAY)).toBe('active');
 	});
 });

@@ -2,7 +2,9 @@ import { Database } from 'bun:sqlite';
 import type { Tier } from '@spinwatch/hdddb';
 import type { AlertSeverity, AlertSurface } from '@spinwatch/shared';
 import { runMigrations } from './migrations';
+import { prepareDatabaseFile, restrictBackupDirectory } from './files';
 import { upsertIdentity, type IdentityFields } from './identities';
+import { recordStandbyChange } from './queries/changeMarkers';
 
 // One process observed touching the pool around a wake event.
 export type WakeAttribution = {
@@ -33,6 +35,8 @@ export type WakeAttribution = {
 };
 
 export function openDb(path: string): Database {
+	prepareDatabaseFile(path);
+	restrictBackupDirectory(path);
 	const db = new Database(path, { create: true });
 	db.exec('PRAGMA journal_mode = WAL');
 	db.exec('PRAGMA foreign_keys = ON');
@@ -116,11 +120,19 @@ export function registerDisk(
 		}
 		if (d.hdd_standby !== undefined) {
 			// A null from the probe is "not reported", not a new timer, so it never stamps.
-			db.prepare(
-				`UPDATE disks SET hdd_standby_changed_at = unixepoch()
-          WHERE id = ? AND ? IS NOT NULL AND hdd_standby IS NOT ?`,
-			).run(diskId, d.hdd_standby, d.hdd_standby);
+			const prev = db.prepare('SELECT hdd_standby FROM disks WHERE id = ?').get(diskId) as {
+				hdd_standby: string | null;
+			};
+			const stamped = db
+				.prepare(
+					`UPDATE disks SET hdd_standby_changed_at = unixepoch()
+          WHERE id = ? AND ? IS NOT NULL AND hdd_standby IS NOT ? RETURNING hdd_standby_changed_at AS at`,
+				)
+				.get(diskId, d.hdd_standby, d.hdd_standby) as { at: number } | null;
 			db.prepare('UPDATE disks SET hdd_standby = ? WHERE id = ?').run(d.hdd_standby, diskId);
+			if (stamped && d.hdd_standby !== null) {
+				recordStandbyChange(db, diskId, stamped.at, prev.hdd_standby, d.hdd_standby, d.pool || null);
+			}
 		}
 		if (d.adv_power_mgmt !== undefined) {
 			db.prepare('UPDATE disks SET adv_power_mgmt = ? WHERE id = ?').run(d.adv_power_mgmt, diskId);
@@ -330,14 +342,6 @@ export function insertWake(
 
 // One coverage session per poll-loop lifetime lets the timeline tell "drive
 // held a single state for hours" apart from "the daemon was down" (#61).
-
-export type DiskStateRow = {
-	id: number;
-	disk_id: number;
-	raw_state: string;
-	tier: Tier;
-	recorded_at: number;
-};
 
 export type SessionRow = {
 	id: number;

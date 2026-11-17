@@ -1,9 +1,10 @@
-import { describe, test, expect } from 'bun:test';
+import { describe, test, expect, spyOn } from 'bun:test';
 import { Hono } from 'hono';
 import { initAuth, authMiddleware } from '../auth';
 import { bootstrapAdminAccount } from '../auth/bootstrap';
 import { openMemoryDb } from '../db';
-import { getAdminAccount } from '../db/queries/adminAccount';
+import { changeAdminPassword, getAdminAccount } from '../db/queries/adminAccount';
+import { sessionStore } from '../db/queries/sessions';
 import { authRoutes } from './auth';
 import { setupRoutes } from './setup';
 import { log } from '../log';
@@ -15,12 +16,17 @@ const quiet = { log: () => {}, warn: () => {} };
 async function makeApp(env: Record<string, string | undefined>) {
 	const db = openMemoryDb();
 	await bootstrapAdminAccount(db, env as NodeJS.ProcessEnv, quiet);
-	const cfg = await initAuth(env as NodeJS.ProcessEnv, { loadAccount: () => getAdminAccount(db) });
+	const cfg = await initAuth(env as NodeJS.ProcessEnv, {
+		loadAccount: () => getAdminAccount(db),
+		sessions: sessionStore(db),
+	});
 	const app = new Hono();
-	app.route('/api/auth', authRoutes(cfg));
+	app.route('/api/auth', authRoutes(cfg, db));
 	app.route('/api/setup', setupRoutes(db, cfg));
 	app.use('/api/*', authMiddleware(cfg));
 	app.get('/api/secret', c => c.json({ ok: true }));
+	app.post('/api/secret', c => c.json({ ok: true }));
+	app.put('/api/platform/credential', c => c.json({ ok: true }));
 	return app;
 }
 
@@ -152,6 +158,14 @@ describe('auth enabled', () => {
 		expect(res.status).toBe(401);
 	});
 
+	test('a password longer than setup allows is refused without hashing it (#491)', async () => {
+		const app = await makeApp(CREDS);
+		const started = performance.now();
+		const res = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'x'.repeat(5000) }));
+		expect(res.status).toBe(401);
+		expect(performance.now() - started).toBeLessThan(50);
+	});
+
 	test('login sets a cookie that unlocks protected routes', async () => {
 		const app = await makeApp(CREDS);
 		const login = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'hunter22' }));
@@ -181,6 +195,37 @@ describe('auth enabled', () => {
 		const limited = await bad();
 		expect(limited.status).toBe(429);
 		expect(limited.headers.get('retry-after')).toBeTruthy();
+	});
+
+	test('parallel bad logins cannot exceed the five-attempt budget', async () => {
+		const app = await makeApp(CREDS);
+		const responses = await Promise.all(
+			Array.from({ length: 10 }, () => app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'nope' }))),
+		);
+		expect(responses.filter(r => r.status === 401)).toHaveLength(5);
+		expect(responses.filter(r => r.status === 429)).toHaveLength(5);
+		for (const res of responses.filter(r => r.status === 429)) expect(res.headers.get('Retry-After')).toBeTruthy();
+		expect((await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'hunter22' }))).status).toBe(
+			429,
+		);
+	});
+
+	test('a locked-out client cannot spoof its address or lock out another client', async () => {
+		const app = await makeApp(CREDS);
+		const client = (address: string) => ({ server: { requestIP: () => ({ address, family: 'IPv4', port: 12345 }) } });
+		for (let i = 0; i < 5; i++) {
+			await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'nope' }), client('192.0.2.1'));
+		}
+		const spoofed = await app.fetch(
+			jsonPost('/api/auth/login', { username: 'admin', password: 'hunter22' }, { 'X-Forwarded-For': '192.0.2.2' }),
+			client('192.0.2.1'),
+		);
+		expect(spoofed.status).toBe(429);
+		const other = await app.fetch(
+			jsonPost('/api/auth/login', { username: 'admin', password: 'hunter22' }),
+			client('192.0.2.2'),
+		);
+		expect(other.status).toBe(200);
 	});
 
 	test('a lockout warns once per window and never logs the username field', async () => {
@@ -263,5 +308,247 @@ describe('API token', () => {
 		const app = await makeApp(env);
 		const res = await app.fetch(req('/api/secret', { headers: { authorization: 'Bearer wrong' } }));
 		expect(res.status).toBe(401);
+	});
+});
+
+describe('ending sessions (#492)', () => {
+	async function login(app: Hono, password = 'hunter22'): Promise<string> {
+		const res = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password }));
+		expect(res.status).toBe(200);
+		return (res.headers.get('set-cookie') ?? '').split(';')[0]!;
+	}
+
+	test('a copy of the cookie taken before logout no longer authenticates', async () => {
+		const app = await makeApp(CREDS);
+		const cookie = await login(app);
+		const copy = cookie;
+		await app.fetch(req('/api/auth/logout', { method: 'POST', headers: { cookie } }));
+		expect((await statusOf(app, copy)).authenticated).toBe(false);
+	});
+
+	test('logout ends only that session', async () => {
+		const app = await makeApp(CREDS);
+		const phone = await login(app);
+		const laptop = await login(app);
+		await app.fetch(req('/api/auth/logout', { method: 'POST', headers: { cookie: phone } }));
+		expect((await statusOf(app, phone)).authenticated).toBe(false);
+		expect((await statusOf(app, laptop)).authenticated).toBe(true);
+	});
+
+	test('a logout without a valid session ends nothing', async () => {
+		const app = await makeApp(CREDS);
+		const cookie = await login(app);
+		await app.fetch(req('/api/auth/logout', { method: 'POST' }));
+		expect((await statusOf(app, cookie)).authenticated).toBe(true);
+	});
+
+	test('a signed cookie with no session id, from before the store, is refused', async () => {
+		const db = openMemoryDb();
+		await bootstrapAdminAccount(db, CREDS as NodeJS.ProcessEnv, quiet);
+		const cfg = await initAuth(CREDS as NodeJS.ProcessEnv, {
+			loadAccount: () => getAdminAccount(db),
+			sessions: sessionStore(db),
+		});
+		const body = Buffer.from(JSON.stringify({ sub: 'admin', exp: Math.floor(Date.now() / 1000) + 3600 })).toString(
+			'base64url',
+		);
+		const sig = Buffer.from(await crypto.subtle.sign('HMAC', cfg.secret, new TextEncoder().encode(body))).toString(
+			'base64url',
+		);
+		const app = new Hono();
+		app.route('/api/auth', authRoutes(cfg, db));
+		expect((await statusOf(app, `sw_session=${body}.${sig}`)).authenticated).toBe(false);
+	});
+});
+
+describe('changing the password (#492)', () => {
+	const change = (cookie: string | null, body: unknown, headers: Record<string, string> = {}) =>
+		jsonPost('/api/auth/password', body, cookie ? { cookie, ...headers } : headers);
+
+	async function login(app: Hono, password = 'hunter22'): Promise<Response> {
+		return app.fetch(jsonPost('/api/auth/login', { username: 'admin', password }));
+	}
+	const cookieOf = (res: Response) => (res.headers.get('set-cookie') ?? '').split(';')[0]!;
+
+	test('needs the current password, then ends every other session and keeps this one', async () => {
+		const app = await makeApp(CREDS);
+		const mine = cookieOf(await login(app));
+		const other = cookieOf(await login(app));
+
+		expect((await app.fetch(change(mine, { current: 'wrong', next: 'correct horse' }))).status).toBe(403);
+		expect((await statusOf(app, other)).authenticated).toBe(true);
+
+		const res = await app.fetch(change(mine, { current: 'hunter22', next: 'correct horse' }));
+		expect(res.status).toBe(200);
+		expect((await statusOf(app, other)).authenticated).toBe(false);
+		expect((await statusOf(app, mine)).authenticated).toBe(false);
+		expect((await statusOf(app, cookieOf(res))).authenticated).toBe(true);
+
+		expect((await login(app, 'hunter22')).status).toBe(401);
+		expect((await login(app, 'correct horse')).status).toBe(200);
+	});
+
+	test('a new password setup would refuse is refused, and nothing changes', async () => {
+		const app = await makeApp(CREDS);
+		const mine = cookieOf(await login(app));
+		const res = await app.fetch(change(mine, { current: 'hunter22', next: 'short' }));
+		expect(res.status).toBe(400);
+		expect((await statusOf(app, mine)).authenticated).toBe(true);
+		expect((await login(app, 'hunter22')).status).toBe(200);
+	});
+
+	test('an API token cannot change it, nor can nobody', async () => {
+		const app = await makeApp({ ...CREDS, API_TOKEN: 'tok' });
+		const body = { current: 'hunter22', next: 'correct horse' };
+		expect((await app.fetch(change(null, body, { Authorization: 'Bearer tok' }))).status).toBe(401);
+		expect((await app.fetch(change(null, body))).status).toBe(401);
+	});
+
+	test('five wrong current passwords lock that session out, and only that session', async () => {
+		const app = await makeApp(CREDS);
+		const mine = cookieOf(await login(app));
+		const stolen = cookieOf(await login(app));
+		const wrong = { current: 'wrong', next: 'correct horse' };
+		for (let i = 0; i < 5; i++) expect((await app.fetch(change(stolen, wrong))).status).toBe(403);
+		const locked = await app.fetch(change(stolen, wrong));
+		expect(locked.status).toBe(429);
+		expect(Number(locked.headers.get('retry-after'))).toBeGreaterThan(0);
+
+		expect((await app.fetch(change(mine, { current: 'hunter22', next: 'correct horse' }))).status).toBe(200);
+		expect((await statusOf(app, stolen)).authenticated).toBe(false);
+	});
+
+	test('the right current password with a refused new one resets the count', async () => {
+		const app = await makeApp(CREDS);
+		const mine = cookieOf(await login(app));
+		const wrong = { current: 'wrong', next: 'correct horse' };
+		for (let i = 0; i < 4; i++) expect((await app.fetch(change(mine, wrong))).status).toBe(403);
+		expect((await app.fetch(change(mine, { current: 'hunter22', next: 'short' }))).status).toBe(400);
+		for (let i = 0; i < 5; i++) expect((await app.fetch(change(mine, wrong))).status).toBe(403);
+		expect((await app.fetch(change(mine, wrong))).status).toBe(429);
+	});
+
+	test('equivalent cookie encodings share the password lockout', async () => {
+		const app = await makeApp(CREDS);
+		const mine = cookieOf(await login(app));
+		const wrong = { current: 'wrong', next: 'correct horse' };
+		for (let i = 0; i < 5; i++) {
+			const variant = mine + '='.repeat(i);
+			expect((await statusOf(app, variant)).authenticated).toBe(true);
+			expect((await app.fetch(change(variant, wrong))).status).toBe(403);
+		}
+		for (let i = 0; i < 10; i++) {
+			expect((await app.fetch(change(mine + '='.repeat(i), wrong))).status).toBe(429);
+		}
+	});
+
+	for (const stage of ['verify', 'hash'] as const) {
+		for (const revocation of ['logout', 'password change'] as const) {
+			test(`refuses a password change revoked by ${revocation} during ${stage}`, async () => {
+				const app = await makeApp(CREDS);
+				const mine = cookieOf(await login(app));
+				const other = cookieOf(await login(app));
+				let surviving = other;
+				const revoke = async () => {
+					if (revocation === 'logout') {
+						expect(
+							(await app.fetch(req('/api/auth/logout', { method: 'POST', headers: { cookie: mine } }))).status,
+						).toBe(200);
+					} else {
+						const res = await app.fetch(change(other, { current: 'hunter22', next: 'owner-password' }));
+						expect(res.status).toBe(200);
+						surviving = cookieOf(res);
+					}
+				};
+				const realVerify = Bun.password.verify.bind(Bun.password);
+				const realHash = Bun.password.hash.bind(Bun.password);
+				const spy =
+					stage === 'verify'
+						? spyOn(Bun.password, 'verify').mockImplementationOnce(async (...args) => {
+								const result = await realVerify(...args);
+								await revoke();
+								return result;
+							})
+						: spyOn(Bun.password, 'hash').mockImplementationOnce(async (...args) => {
+								const result = await realHash(...args);
+								await revoke();
+								return result;
+							});
+				try {
+					const res = await app.fetch(change(mine, { current: 'hunter22', next: 'stale-password' }));
+					expect(res.status).toBe(401);
+					expect(res.headers.get('set-cookie')).toBeNull();
+					expect((await statusOf(app, mine)).authenticated).toBe(false);
+					expect((await statusOf(app, surviving)).authenticated).toBe(true);
+					expect((await login(app, 'stale-password')).status).toBe(401);
+					expect((await login(app, revocation === 'logout' ? 'hunter22' : 'owner-password')).status).toBe(200);
+				} finally {
+					spy.mockRestore();
+				}
+			});
+		}
+	}
+});
+
+describe('a sign-in racing a password change (#492)', () => {
+	test('gets no session when the password changes during its verify', async () => {
+		const db = openMemoryDb();
+		await bootstrapAdminAccount(db, CREDS as NodeJS.ProcessEnv, quiet);
+		const cfg = await initAuth(CREDS as NodeJS.ProcessEnv, {
+			loadAccount: () => getAdminAccount(db),
+			sessions: sessionStore(db),
+		});
+		const app = new Hono();
+		app.route('/api/auth', authRoutes(cfg, db));
+		const verify = spyOn(Bun.password, 'verify').mockImplementationOnce(async () => {
+			const sessionId = sessionStore(db).create(Math.floor(Date.now() / 1000) + 3600);
+			changeAdminPassword(db, await Bun.password.hash('correct horse'), {
+				passwordHash: getAdminAccount(db)!.passwordHash,
+				sessionId,
+			});
+			return true;
+		});
+		try {
+			const res = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'hunter22' }));
+			expect(res.status).toBe(401);
+			expect(res.headers.get('set-cookie')).toBeNull();
+			expect((db.query('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n).toBe(0);
+		} finally {
+			verify.mockRestore();
+		}
+	});
+});
+
+describe('AUTH_RESET ends every session (#492)', () => {
+	test('a cookie from before AUTH_RESET stays dead when the same username is set up again', async () => {
+		const db = openMemoryDb();
+		await bootstrapAdminAccount(db, CREDS as NodeJS.ProcessEnv, quiet);
+		const cfg = await initAuth(CREDS as NodeJS.ProcessEnv, {
+			loadAccount: () => getAdminAccount(db),
+			sessions: sessionStore(db),
+		});
+		const app = new Hono();
+		app.route('/api/auth', authRoutes(cfg, db));
+		const res = await app.fetch(jsonPost('/api/auth/login', { username: 'admin', password: 'hunter22' }));
+		const old = (res.headers.get('set-cookie') ?? '').split(';')[0]!;
+
+		await bootstrapAdminAccount(db, { ...CREDS, AUTH_RESET: '1' } as NodeJS.ProcessEnv, quiet);
+		expect(getAdminAccount(db)?.username).toBe('admin');
+		expect((await statusOf(app, old)).authenticated).toBe(false);
+	});
+});
+
+describe('API token access (#496)', () => {
+	const bearer = (method: string, path: string, token: string) =>
+		req(path, { method, headers: { Authorization: `Bearer ${token}` } });
+
+	test('API_TOKEN is read-only unless API_TOKEN_ACCESS=write', async () => {
+		const reader = await makeApp({ ...CREDS, API_TOKEN: 'tok' });
+		expect((await reader.fetch(bearer('GET', '/api/secret', 'tok'))).status).toBe(200);
+		expect((await reader.fetch(bearer('POST', '/api/secret', 'tok'))).status).toBe(403);
+
+		const writer = await makeApp({ ...CREDS, API_TOKEN: 'tok', API_TOKEN_ACCESS: 'write' });
+		expect((await writer.fetch(bearer('POST', '/api/secret', 'tok'))).status).toBe(200);
+		expect((await writer.fetch(bearer('PUT', '/api/platform/credential', 'tok'))).status).toBe(403);
 	});
 });

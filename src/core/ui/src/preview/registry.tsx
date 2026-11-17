@@ -18,13 +18,18 @@ import { Card } from '../components/ui/Card';
 import { StatPill } from '../components/ui/StatPill';
 import { AlertList } from '../components/AlertList';
 import { DatabaseCard } from '../components/DatabaseCard';
+import { RemedyCard } from '../components/RemedyCard';
+import { remedyFixture } from '../test/remedyFixture';
 import { IdentityPanel } from '../components/IdentityPanel';
 import { AuthProvider } from '../hooks/useAuth';
 import { DriveTimelinePanel } from '../components/timeline/DriveTimelinePanel';
+import { seriesFromSegments } from '../components/timeline/lib/stateSeries';
 import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
 import { HOUR } from '../components/timeline/lib/timeWindow';
 import { useStore } from '../store';
+import { ChangeComparisonView } from '../components/changes/ChangeComparisonView';
+import { improvementComparison } from '../components/changes/fixtures';
 import type { Disk, Alert } from '../api';
 
 // Deterministic 24h history exercising every power state, for the panel preview.
@@ -110,7 +115,7 @@ function DriveTimelinePanelPreview() {
 	// Seed the fixture + group view before first paint so the panel renders bands.
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
-			history: { ...s.history, [DTP_SERIAL]: { segments: DTP_SEGMENTS } },
+			stateSeries: { ...s.stateSeries, [DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS) },
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
 			views: {
 				...s.views,
@@ -191,10 +196,10 @@ const DTP_COMPARE_WINDOW = { start: DTP_NOW - 24 * HOUR, end: DTP_NOW };
 function DriveTimelineGroupPreview() {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
-			history: {
-				...s.history,
-				[DTP_SERIAL]: { segments: DTP_SEGMENTS },
-				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B },
+			stateSeries: {
+				...s.stateSeries,
+				[DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS),
+				[DTP_SERIAL_B]: seriesFromSegments(DTP_SEGMENTS_B),
 			},
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY, pool2: DTP_ACTIVITY_B },
 			views: {
@@ -253,9 +258,9 @@ const stressDrives = Array.from({ length: STRESS_N }, (_, i) => ({
 function DriveTimelineStressPreview() {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
-			history: {
-				...s.history,
-				...Object.fromEntries(stressDrives.map(d => [d.serial, { segments: d.segments }])),
+			stateSeries: {
+				...s.stateSeries,
+				...Object.fromEntries(stressDrives.map(d => [d.serial, seriesFromSegments(d.segments)])),
 			},
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY, pool2: DTP_ACTIVITY_B },
 			views: {
@@ -380,7 +385,7 @@ const DTP_DENSE_SEGMENTS: TimelineSegment[] = (() => {
 function DriveTimelineDensePreview() {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
-			history: { ...s.history, [DENSE_SERIAL]: { segments: DTP_DENSE_SEGMENTS } },
+			stateSeries: { ...s.stateSeries, [DENSE_SERIAL]: seriesFromSegments(DTP_DENSE_SEGMENTS) },
 			activityByPool: { ...s.activityByPool, [DENSE_POOL]: DTP_DENSE_ACTIVITY },
 			views: {
 				...s.views,
@@ -463,12 +468,24 @@ const POOL_DRIVES: Disk[] = [
 function PoolTimelinePanelPreview({ open }: { open: boolean }) {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
-			history: {
-				...s.history,
-				[DTP_SERIAL]: { segments: DTP_SEGMENTS },
-				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B },
+			stateSeries: {
+				...s.stateSeries,
+				[DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS),
+				[DTP_SERIAL_B]: seriesFromSegments(DTP_SEGMENTS_B),
 			},
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
+			changeMarkers: [
+				{
+					id: 1,
+					at: Math.floor((DTP_NOW - 6 * HOUR) / 1000),
+					kind: 'operator',
+					source: 'operator',
+					scope: { type: 'pool', pool: 'tank' },
+					label: 'Moved an app dataset onto tank',
+					detail: null,
+					created_at: Math.floor(DTP_NOW / 1000),
+				},
+			],
 			views: {
 				...s.views,
 				[POOL_GROUP]: { ...DTP_WINDOW, preset: '24h', hoverTime: null, hoverOrigin: null, follow: false },
@@ -514,10 +531,10 @@ const VDEV_CASES = [
 function VdevStatePreview() {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
-			history: {
-				...s.history,
-				[DTP_SERIAL]: { segments: DTP_SEGMENTS },
-				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B },
+			stateSeries: {
+				...s.stateSeries,
+				[DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS),
+				[DTP_SERIAL_B]: seriesFromSegments(DTP_SEGMENTS_B),
 			},
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
 			views: {
@@ -566,10 +583,10 @@ const VDEV_POOL_DRIVES: Disk[] = POOL_DRIVES.map((d, i) =>
 function VdevPoolPreview() {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
-			history: {
-				...s.history,
-				[DTP_SERIAL]: { segments: DTP_SEGMENTS },
-				[DTP_SERIAL_B]: { segments: DTP_SEGMENTS_B },
+			stateSeries: {
+				...s.stateSeries,
+				[DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS),
+				[DTP_SERIAL_B]: seriesFromSegments(DTP_SEGMENTS_B),
 			},
 			activityByPool: { ...s.activityByPool, tank: DTP_ACTIVITY },
 			views: {
@@ -628,7 +645,7 @@ const MAINT_BARS: TimelineBar[] = [maint(1, 20, 14, 'resilver', true), maint(2, 
 function MaintenanceTrackPreview() {
 	useLayoutEffect(() => {
 		useStore.setState(s => ({
-			history: { ...s.history, [DTP_SERIAL]: { segments: DTP_SEGMENTS } },
+			stateSeries: { ...s.stateSeries, [DTP_SERIAL]: seriesFromSegments(DTP_SEGMENTS) },
 			activityByPool: { ...s.activityByPool, tank: MAINT_BARS },
 			views: {
 				...s.views,
@@ -830,8 +847,47 @@ export const registry: PreviewEntry[] = [
 		node: <PoolTimelinePanelPreview open={true} />,
 	},
 	{
+		key: 'change-comparison',
+		label: 'Change marker · before/after (clear improvement, capped by a neighbouring change)',
+		node: (
+			<div style={{ width: 760 }}>
+				<ChangeComparisonView comparison={improvementComparison()} />
+			</div>
+		),
+	},
+	{
+		key: 'change-comparison-short',
+		label: 'Change marker · before/after (under a day old)',
+		node: (
+			<div style={{ width: 760 }}>
+				<ChangeComparisonView
+					comparison={{ ...improvementComparison(), short: true, window_seconds: 6 * 3600, limited_by: ['now'] }}
+				/>
+			</div>
+		),
+	},
+	{
 		key: 'database',
 		label: 'Settings · database',
 		node: <DatabasePreview />,
+	},
+	{
+		key: 'remedy-offered',
+		label: 'System changes · remedy offered on evidence',
+		node: <RemedyCard remedy={remedyFixture()} />,
+	},
+	{
+		key: 'remedy-not-offered',
+		label: 'System changes · remedy not offered',
+		node: (
+			<RemedyCard
+				remedy={remedyFixture({
+					offered: false,
+					not_offered: 'No drive shows its idle timer being reset.',
+					evidence: [],
+					diy: null,
+				})}
+			/>
+		),
 	},
 ];

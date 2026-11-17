@@ -11,7 +11,8 @@
 // true); when switched off it does nothing but a cheap periodic config check.
 
 import type { Database } from 'bun:sqlite';
-import type { ProbeClient, ProbeEvent } from './probe-client';
+import { ProbeHttpError, type ProbeClient, type ProbeEvent } from './probe-client';
+import { errString, failureLatch, type Logger } from '../log';
 import type { PipelineContext, EnrichedEvent } from './attribution/pipeline';
 import { normalize } from './attribution/stages/normalize';
 import { enrich } from './attribution/stages/enrich';
@@ -19,12 +20,6 @@ import { group } from './attribution/stages/group';
 import { SessionTable, type PoolGroup } from './sessions';
 import { flushIoSessions, getConfig } from '../db';
 import { disabledPools } from '../db/queries/poolMonitoring';
-
-type Logger = {
-	info: (msg: string, fields?: Record<string, unknown>) => void;
-	warn: (msg: string, fields?: Record<string, unknown>) => void;
-	error: (msg: string, fields?: Record<string, unknown>) => void;
-};
 
 export type ContinuousConfig = {
 	enabled: boolean;
@@ -49,13 +44,16 @@ export function readContinuousConfig(db: Database): ContinuousConfig {
 	const raw = getConfig(db);
 	return {
 		enabled: raw.continuous_attribution_enabled === 'true',
-		sampleIntervalSeconds: parseIntOr(raw.continuous_sample_interval_seconds, DEFAULTS.sampleIntervalSeconds),
+		sampleIntervalSeconds: Math.min(
+			parseIntOr(raw.continuous_sample_interval_seconds, DEFAULTS.sampleIntervalSeconds),
+			86_400,
+		),
 		sessionGapSeconds: parseIntOr(raw.session_gap_seconds, DEFAULTS.sessionGapSeconds),
-		retentionDays: parseIntOr(raw.continuous_retention_days, DEFAULTS.retentionDays),
+		retentionDays: parseNonNegIntOr(raw.continuous_retention_days, DEFAULTS.retentionDays),
 	};
 }
 
-// buildPoolGroups turns a drain batch into per-(identity, pool) activity groups,
+// buildPoolGroups turns a drain batch into per-(identity, dataset) activity groups,
 // reusing the attribution pipeline's wake-agnostic core. Events whose path
 // doesn't resolve to a pool (outside any ZFS mount) are dropped — they can't be
 // attributed to a pool. The pool is the first segment of the dataset: ZFS
@@ -66,17 +64,18 @@ export function buildPoolGroups(events: ProbeEvent[], mountTable: Record<string,
 	const ctx: PipelineContext = { wakeAt: EPOCH, windowSeconds: 0, pool: null, mountTable };
 	const enriched = enrich(normalize(events, ctx), ctx);
 
-	const byPool = new Map<string, EnrichedEvent[]>();
+	// Bucketed by dataset because `group` keeps one dataset per identity (#423).
+	const byDataset = new Map<string, EnrichedEvent[]>();
 	for (const e of enriched) {
-		const pool = e.dataset ? e.dataset.split('/')[0]! : null;
-		if (!pool) continue;
-		const list = byPool.get(pool);
+		if (!e.dataset) continue;
+		const list = byDataset.get(e.dataset);
 		if (list) list.push(e);
-		else byPool.set(pool, [e]);
+		else byDataset.set(e.dataset, [e]);
 	}
 
 	const out: PoolGroup[] = [];
-	for (const [pool, evs] of byPool) {
+	for (const [dataset, evs] of byDataset) {
+		const pool = dataset.split('/')[0]!;
 		for (const g of group(evs, ctx)) out.push({ ...g, pool });
 	}
 	return out;
@@ -101,6 +100,21 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 	let table: SessionTable | null = null;
 	let cursor = 0;
 	let dropped = 0;
+	const drainFailure = failureLatch(log, {
+		failing: 'continuous drain failed; will retry',
+		recovered: 'continuous drain answering again',
+	});
+	const drainFailed = (e: unknown) => {
+		if (signal.aborted) return;
+		// Pool discovery is asynchronous at startup. A 503 with this specific
+		// reason means wait, while other 503s still need a warning.
+		if (e instanceof ProbeHttpError && e.status === 503) {
+			try {
+				if (JSON.parse(e.body)?.error === 'discovery pending') return;
+			} catch {}
+		}
+		drainFailure.fail(e);
+	};
 
 	// finalizeLive closes any live sessions and flushes them, then tears down the
 	// table. Used when the feature is toggled off and on graceful stop, so no
@@ -125,6 +139,15 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 	};
 
 	const tick = async () => {
+		try {
+			await step();
+		} catch (e) {
+			log.error('continuous sampler tick failed', { err: errString(e) });
+			schedule(5_000);
+		}
+	};
+
+	const step = async () => {
 		if (stopped) return;
 		const cfg = readContinuousConfig(db);
 
@@ -145,10 +168,11 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 		if (!table) {
 			try {
 				const primed = await probe.eventsDrain(0, opts.watchPaths(), signal);
+				drainFailure.ok();
 				cursor = primed.next_seq;
 				dropped = primed.dropped;
 			} catch (e) {
-				if (!signal.aborted) log.warn('continuous priming drain failed; will retry', { err: errString(e) });
+				drainFailed(e);
 				schedule(cfg.sampleIntervalSeconds * 1_000);
 				return;
 			}
@@ -167,10 +191,11 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 		try {
 			result = await probe.eventsDrain(cursor, opts.watchPaths(), signal);
 		} catch (e) {
-			if (!signal.aborted) log.warn('continuous drain failed; skipping tick', { err: errString(e) });
+			drainFailed(e);
 			schedule(cfg.sampleIntervalSeconds * 1_000);
 			return;
 		}
+		drainFailure.ok();
 		cursor = result.next_seq;
 		if (result.dropped > dropped) {
 			log.warn('probe event buffer overflowed; some continuous activity was lost', {
@@ -208,13 +233,15 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 	};
 }
 
+// 0 is a real setting here ("keep forever"), unlike the interval keys.
+function parseNonNegIntOr(v: string | undefined, fallback: number): number {
+	if (!v) return fallback;
+	const n = parseInt(v, 10);
+	return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
 function parseIntOr(v: string | undefined, fallback: number): number {
 	if (!v) return fallback;
 	const n = parseInt(v, 10);
 	return Number.isFinite(n) && n > 0 ? n : fallback;
-}
-
-function errString(e: unknown): string {
-	if (e instanceof Error) return e.message;
-	return String(e);
 }

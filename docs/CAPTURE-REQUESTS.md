@@ -104,16 +104,12 @@ the contents: the real question is whether `daemonRe` names the daemons that
 actually wake a parked drive here, and only a window with a known wake in it can
 answer that.
 
-Also run `journalctl --since @<wake-300> --until @<wake+300> --output json --no-pager`
-(Unix seconds) and check it returns the same window: the probe now passes its bounds
-that way, and a journalctl that rejects `@` fails every query — which the probe
-serves as an empty window, so nothing in core would show it.
-
 **Partly answered 2026-10-19 on the rig** (#228) — `test/hostsim/testdata/journalctl/`
 pins the record format (field names, microsecond `__REALTIME_TIMESTAMP`, the
 `@cee:` sudo message) and the 25.04+ SMART-test shape. The rig guest's
 `/etc/localtime` is `America/Los_Angeles`, which is why the probe moved to `@<epoch>`
-bounds — still to be run there. What wakes a real array is still owed.
+bounds; those were run on both rigs on 2026-11-07 and returned the same records as
+local-time bounds. What wakes a real array is still owed.
 
 ## 5. sysfs, /proc, kstat — #280
 
@@ -172,9 +168,13 @@ midclt call core.get_methods | head -c 2000
 
 The `ix-apps` call settles the rest of `attachments.internalDataset`, which skips
 what middleware's `is_internal_dataset` hides. `.system` and a plain dataset name
-were confirmed on a live NAS (#405); `ix-apps`, `ix-applications` and `.ix-virt`
-are still read from the 25.10 source. If `ix-apps` returns a list instead, it is
-being skipped needlessly.
+were confirmed on a live NAS (#405). **Answered 2026-11-07 on both rigs** for
+`ix-apps` (and a child of it) and, on 25.10 with Incus configured, `.ix-virt`: each
+is `[ENOENT]` to the `READONLY_ADMIN` key (`testdata/midclt/dataset-attachments-internal-*`).
+`ix-applications` exists only on a system migrated from before 25.04 and is still
+read from source. `api_key.query` is answered the same day: a row with and without
+an expiry, `expires_at` ejson `{"$date": ms}` on both trains
+(`testdata/midclt/api-key-query-*`).
 
 `auth.me`'s `roles` came back ejson-wrapped as `{"$set": [...]}` and we only
 found that by being wrong about it once. The rest of the shape has had no such
@@ -279,6 +279,17 @@ sqlite3 /data/spinwatch.db "SELECT pool, kind, started_at FROM maintenance_spans
 Settles `MATCH_LAG_SECONDS` (the largest delay seen, with margin) and the
 per-kind process list in `src/core/server/src/schedules/match.ts`.
 
+**Answered 2026-11-07 on both rigs** except for cloud backup. Each kind was scheduled
+for one minute and sampled from `/proc` at 20 ms: the first process of every kind
+started 0–2.6 s after the minute (scrub span, cron's command, `zfs send`/`zfs recv`
+under `middlewared (ze` / `mw-zettarepl`, `rclone` in `middlewared.service`, the
+`rsync` client in `middlewared.service` and its server in the SSH session), and
+SpinWatch stored `rsync` sessions on both pools. A scheduled cloud sync is cron
+running `midclt call cloudsync.sync <id>`. The rsync and cloud sync rows are
+`testdata/midclt/{rsynctask,cloudsync}-query-{25.10,27}.json`. **Left:** restic's process
+name and the cloud backup row; the guest cannot reach Docker Hub for an S3 server,
+and the `rclone serve s3` stand-in synced but the samples were lost.
+
 ## 11. Pool members napping in step — #331
 
 | | |
@@ -376,29 +387,12 @@ smartctl's `power_mode` read at the same moment if the drive holds the state:
 The captured replies and their provenance are in
 `src/probe/test/hostsim/testdata/sgraw/`. #415 stays open until these land.
 
-## 16. Time from last command to standby — #419
+## 16. Time from last command to standby — retired (#419)
 
-| | |
-|---|---|
-| Source | **The array** — the rig's drives never sleep |
-| Wakes drives | **Yes, on purpose**: the test spins the drive down and the last read spins it up. Run it on a drive that is already awake |
-| Run as | root |
-
-```sh
-# Stop SpinWatch and anything else that polls the drive (netdata, smartd) first.
-hdparm -S 60 /dev/sdX            # 5 min; 120 = 10 min, 241 = 30 min
-date +%s; dd if=/dev/sdX of=/dev/null bs=4k count=1 iflag=direct   # the last command
-while sleep 10; do echo "$(date +%s) $(sg_raw -R /dev/sdX 85 06 20 00 00 00 00 00 00 00 00 00 00 00 e5 00 2>&1 | grep -o 'count=0x[0-9a-f]*')"; done
-```
-
-The loop polls with CHECK POWER MODE, which #407 showed does not reset an HGST's
-timer. Send the whole log for a Seagate and a WD, at two timer values each.
-Settles the margin in the timer-reset row (`UNVALIDATED(#419)` in
-`src/core/server/src/inspection/timerReset.ts`): the first `count=0x0` should
-come within one 30 s poll of T after the `dd`. A drive later than that flags as
-having its timer reset when nothing is resetting it. Afterwards, put back the
-timer TrueNAS sets (`hdparm -S 241` for 30 min). Re-saving the same value in the UI
-does not reapply it (#226).
+No capture is owed. The grace in the timer-reset row (T/3 clamped to 5–20 min)
+is a product tolerance rather than a claim about firmware: a drive that sleeps a
+few minutes after its timer changes no guidance, so per-vendor timings would
+settle nothing. The `UNVALIDATED(#419)` marker is gone.
 
 ## 17. EPC reads spaced at 2× standby never hold a drive awake — #422
 
@@ -423,6 +417,41 @@ and `epcRetryFloor` (`src/probe/internal/drives/epccache.go`): the first
 `count=0x0` should come within S plus one 30 s poll of the last openSeaChest run
 before it. A drive that stays at 0xff across a whole gap, with no other I/O, is
 being held awake by the reads, and the factor has to grow.
+
+## 18. Remedy status facts — #439
+
+Also capture `midclt call system.host_id` on the supported releases, before and
+after a reboot/upgrade, and verify it is readable with READONLY_ADMIN. It must
+stay stable for write keys and managed entry IDs to stay bound to their NAS.
+This is a middleware read and does not wake drives. An unavailable ID disables
+managed changes; it does not disable monitoring.
+
+**Answered 2026-11-07 on both rigs** for the release string and `/sys/module`:
+`system.info`'s `version` is the bare release (`25.10.7`, `27.0.0-RC.1`;
+`testdata/midclt/system-info-*.json`), and the probe container's `/sys/module`
+followed `modprobe -r drivetemp` and back exactly as the host's did
+(`testdata/kmod/`). `system.host_id` answered the `READONLY_ADMIN` key on both
+(`testdata/midclt/system-host-id-*.json`) and came back unchanged after a reboot of
+each guest.
+
+The lapse grace (`LAPSE_GRACE_SECONDS` in core's `remedies/spindown/status.ts`,
+also `UNVALIDATED(#439)`) assumes the hourly run unloads a reloaded driver within
+the hour, and that a boot's Post Init runs before the grace matters. On the rig,
+with the remedy applied, reboot and compare:
+
+```sh
+journalctl -b -u ix-postinit -o short-iso | tail -3   # when Post Init finished
+journalctl -b -t spindown -o short-iso | head -3      # the first run's log line
+```
+
+against the core app's first `remedy status` row after the boot. Running it
+reboots the guest; on the array it would spin every drive up.
+
+**Boot half answered 2026-11-07 on both rigs**, the remedy entered by hand: Post Init
+logged `drivetemp unloaded` 41 s (27.0.0-RC.1) and 68 s (25.10.7) after boot, and the
+SpinWatch containers started 4 s and 10 s after that, so a boot never shows core a
+loaded driver. **Left:** the hourly half, a reload seen mid-uptime and unloaded by the
+next cron run, which takes an hour to watch.
 
 ## What happens to a sample
 

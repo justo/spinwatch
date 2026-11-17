@@ -169,3 +169,84 @@ func TestAttribute_ExecutableEmptyForKernelThreads(t *testing.T) {
 		t.Errorf("CommandLine = %q, want empty", got.CommandLine)
 	}
 }
+
+// A container's first events come from runc before it execs the program, under
+// the same pid; the cached name must not outlive the exec.
+func TestAttribute_ReReadsAfterExec(t *testing.T) {
+	root := t.TempDir()
+	writeProc(t, root, 4242, map[string]string{
+		"comm":    "runc:[2:INIT]\n",
+		"cmdline": "runc\x00init\x00",
+		"cgroup":  "0::/docker/abc123def456abc123def456\n",
+	})
+	a := newAttributor(nil, root)
+	if got := a.Attribute(4242).Name; got != "runc:[2:INIT]" {
+		t.Fatalf("before exec: Name = %q", got)
+	}
+	writeProc(t, root, 4242, map[string]string{"comm": "sh\n", "cmdline": "sh\x00-c\x00echo\x00"})
+	got := a.Attribute(4242)
+	if got.Name != "sh" || got.CommandLine != "sh -c echo" {
+		t.Errorf("after exec: Name %q, CommandLine %q; want sh, sh -c echo", got.Name, got.CommandLine)
+	}
+}
+
+func TestAttribute_KeepsTheEntryOfAnExitedProcess(t *testing.T) {
+	root := t.TempDir()
+	writeProc(t, root, 4242, map[string]string{"comm": "rsync\n", "cmdline": "rsync\x00-a\x00"})
+	a := newAttributor(nil, root)
+	a.Attribute(4242)
+	if err := os.RemoveAll(filepath.Join(root, "4242")); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Attribute(4242); got.Name != "rsync" || got.CommandLine != "rsync -a" {
+		t.Errorf("exited process = %q/%q, want the cached rsync -a", got.Name, got.CommandLine)
+	}
+}
+
+func TestAttribute_NamesAContainerTheRegistryLearnsLater(t *testing.T) {
+	root := t.TempDir()
+	writeProc(t, root, 4242, map[string]string{
+		"comm":   "jellyfin\n",
+		"cgroup": "0::/docker/abc123def456abc123def456\n",
+	})
+	known := false
+	reads := 0
+	a := newAttributor(&mockResolver{onResolve: func(string) ContainerInfo {
+		reads++
+		if known {
+			return ContainerInfo{Name: "jellyfin", Project: "ix-jellyfin"}
+		}
+		return ContainerInfo{}
+	}}, root)
+	if got := a.Attribute(4242).ContainerName; got != "" {
+		t.Fatalf("before the registry knows it: ContainerName = %q", got)
+	}
+	known = true
+	if got := a.Attribute(4242); got.ContainerName != "jellyfin" || got.ComposeProject != "ix-jellyfin" {
+		t.Errorf("after: %q/%q, want jellyfin/ix-jellyfin", got.ContainerName, got.ComposeProject)
+	}
+	a.Attribute(4242)
+	if reads != 2 {
+		t.Errorf("resolver asked %d times, want 2: a named entry is not re-resolved", reads)
+	}
+}
+
+func TestAttribute_AnUnnamedContainerHitDoesNotExtendTheTTL(t *testing.T) {
+	root := t.TempDir()
+	writeProc(t, root, 4242, map[string]string{
+		"comm":    "worker\n",
+		"cmdline": "worker\x00",
+		"cgroup":  "0::/docker/abc123def456abc123def456\n",
+	})
+	a := newAttributor(&mockResolver{onResolve: func(string) ContainerInfo { return ContainerInfo{} }}, root)
+	now := time.Unix(0, 0)
+	a.cache.now = func() time.Time { return now }
+	a.Attribute(4242)
+	now = now.Add(pidCacheTTL / 2)
+	a.Attribute(4242)
+	writeProc(t, root, 4242, map[string]string{"comm": "worker\n", "cmdline": "worker\x00--reused\x00"})
+	now = now.Add(pidCacheTTL/2 + time.Second)
+	if got := a.Attribute(4242).CommandLine; got != "worker --reused" {
+		t.Errorf("CommandLine = %q, want the entry to expire on its original TTL", got)
+	}
+}

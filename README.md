@@ -1,182 +1,159 @@
 # SpinWatch
 
-**HDD power-state monitoring and wake attribution for TrueNAS SCALE.**
+**Find out why the hard drives in your TrueNAS SCALE box aren't sleeping.**
 
-See when your drives sleep, what wakes them, and what keeps them busy.
-SpinWatch correlates wakes with file access, processes, apps and system activity.
-Monitoring is read-only; optional controls and remedies can change the NAS when
-you request them.
+SpinWatch records when each drive spins down and when it wakes, and names what woke it:
+the process, file and app, or the ZFS, TrueNAS or system task behind it. It runs as an
+app on the NAS and has a web UI.
 
-## What it watches
+It only observes. Checking a drive's power state does not wake it, and SpinWatch changes
+nothing on the NAS unless you ask it to.
 
-SpinWatch discovers drives and pool membership from TrueNAS and follows disk
-replacements. Choose which pools to monitor in Settings.
+## What you get
 
-- **Drive power state:** active, idle and standby, including EPC states such as
-  `IDLE_A/B/C` and `STANDBY_Y` where available. Model-specific drive profiles help
-  explain what those states mean.
-- **File and app activity:** which process accessed which file, and the TrueNAS
-  app or container it belongs to. Containers outside TrueNAS Apps are attributed
-  to their processes.
-- **ZFS and system activity:** scrubs, resilvers, trim, snapshot creation and
-  deletion, transaction group flushes, host daemons and SMART tests. Scheduled
-  work is matched to the configured TrueNAS task where possible.
-- **SMB connections and disk I/O:** the clients connected when an SMB wake was
-  detected, and whether the drive actually read or wrote data. A connected client
-  is context, not proof it caused the wake.
+- **A timeline per pool and drive.** Active, idle and standby, each wake, the processes
+  doing I/O, scrubs and scheduled tasks, all on one axis. Drives that report EPC states
+  (`IDLE_A/B/C`, `STANDBY_Y`) show those too.
+- **A cause for every wake.** The process that touched the pool, the file it opened, and
+  the TrueNAS app or container it runs in. Wakes with no file access are traced to a
+  scrub, resilver or trim, a snapshot, a SMART test, a host daemon, or a TrueNAS
+  scheduled task (snapshot, replication, cloud sync, rsync, scrub, cron). Each wake also
+  shows whether the drive actually read or wrote data, and which SMB clients were
+  connected.
+- **What keeps drives awake**, not only what woke them: I/O is tracked continuously
+  between wakes.
+- **Explanations.** Known causes come with what the program is, why it touches disks,
+  and what you can do about it.
+- **Sleep inspection.** One page per pool listing everything that decides whether it can
+  sleep: HDD Standby settings, apps or the system dataset living on the pool, `atime`, a
+  member out of step with the rest of its pool, and a drive that stays spinning with no
+  I/O because something keeps resetting its idle timer.
+- **Before and after.** Mark a change, such as a new HDD Standby setting, and compare
+  sleep time and wakes per day on each side of it.
+- **Alerts** for a drive or pool that never sleeps or has stopped sleeping, a drive set to
+  *Always On*, a process waking drives for the first time, and a degraded pool or
+  missing drive.
+- **A fix for TrueNAS 25.10**, where temperature polling and SMART alert checks keep
+  drives from spinning down. SpinWatch gives you the steps, or applies and removes the
+  workaround for you if you give it a second, write-capable API key. The cost is no SATA
+  drive temperatures in TrueNAS, and SMART health alerts checked weekly.
+- **Sleep now.** Put a drive or a whole pool into standby from the UI.
 
-## What it reports
-
-Pool and drive timelines put power state, wakes, process activity and scheduled
-work on the same axis. Wake attribution ranks nearby activity on the affected
-pool; some wakes remain unexplained. Continuous activity tracking also shows
-what keeps a pool busy between wakes.
-
-**Sleep inspection** brings together observed sleep, standby settings, apps and
-system datasets on the pool, and differences between pool members. It can flag a
-drive that stays awake past its standby timer despite no platter I/O — a sign
-that something may be resetting its timer.
-
-Recognized causes come with explanations of what the program does, why it touches
-disks and possible remedies, with source references. **Change markers** compare
-sleep share, wake frequency and causes before and after a change. HDD Standby
-changes are recorded automatically; add your own markers for other changes.
-
-## System patches
-
-The **Patches** page addresses observed sleep problems with manual instructions
-or a managed apply path. Managed changes use a separate TrueNAS API key with
-`SYSTEM_CRON_WRITE` and show the commands before typed confirmation. SpinWatch can
-remove the jobs it created and reports when a fix changes or lapses.
-
-The current remedy targets **TrueNAS 25.10**: it installs persistent boot and
-hourly jobs to stop temperature polling and reduce SMART health-alert checks to
-a weekly window. The tradeoffs are **no SATA disk temperatures in TrueNAS** and
-**weekly SMART health alerts**. Review the evidence and tradeoffs before applying.
-Hiding Patches in Settings does not remove installed jobs.
-
-Separate **Sleep** controls can put an ATA drive or a pool's drives into standby
-after confirmation, without changing their standby timers.
-
-## Planned
-
-- **Sleep advice:** prioritize changes by how much sleep each cause costs
-  ([#220](https://github.com/justo/spinwatch/issues/220)).
-- **TrueNAS catalog installation**
-  ([#44](https://github.com/justo/spinwatch/issues/44)).
-- **External notifications** for unexpected wakes and alerts
-  ([#38](https://github.com/justo/spinwatch/issues/38)).
-- **CSV/JSON event export** ([#39](https://github.com/justo/spinwatch/issues/39)) and
-  a **diagnostic report** for troubleshooting
-  ([#154](https://github.com/justo/spinwatch/issues/154)).
-
-The [issue tracker](https://github.com/justo/spinwatch/issues) has the full roadmap.
-
-## Supported
-
-- **TrueNAS SCALE 25.04 or 25.10**, with support prepared for 27. See
-  [platform support](docs/PLATFORM-SUPPORT.md).
-- **Direct-attached SATA HDDs**, including EPC power states where available.
-- **One NAS per installation**, with multiple pools and drives.
+Drives and pools are discovered from TrueNAS and follow disk replacements. Pick which
+pools to monitor in Settings. There is also a REST API with API keys, HTTPS using a
+certificate TrueNAS already manages ([`docs/HTTPS.md`](docs/HTTPS.md)), logs from both
+containers in one page, and database backup and restore.
 
 ## Requirements
 
-- **A TrueNAS API key**, preferably for a user with the `READONLY_ADMIN` role.
-  First-run setup guides you through creating one.
-- **An x86-64-v2 CPU.** Some older processors, including those in the HP
-  MicroServer N40L/N54L, lack the required instructions.
+- **TrueNAS SCALE 25.04 or 25.10.** 27 is supported ahead of its release in December
+  2026. See [`docs/PLATFORM-SUPPORT.md`](docs/PLATFORM-SUPPORT.md).
+- **SATA hard drives on the motherboard's own ports.** SATA drives behind an HBA in IT
+  mode should work but are untested.
+- **A TrueNAS API key**, ideally for a user with the `READONLY_ADMIN` role. The setup
+  page walks you through creating one.
+- **A CPU from roughly 2011 or later** (x86-64-v2). Some budget chips lack it, notably
+  the AMD processors in the HP MicroServer N40L/N54L. On those the app exits at startup
+  and says why.
 
-## Not supported
-
-- **TrueNAS CORE, other operating systems, or releases older than 25.04.**
-- **SSDs, NVMe, USB-attached drives and hardware RAID volumes.**
-- **Native SAS drives.** Support is deferred
-  ([#355](https://github.com/justo/spinwatch/issues/355)).
-- **Distinguishing scheduled from manual runs** for scrub, snapshot, rsync, cron
-  and cloud backup jobs.
-
-## Not verified
-
-- **SATA drives behind an HBA in IT/passthrough mode.** Expected to work; unverified
-  on physical hardware ([#355](https://github.com/justo/spinwatch/issues/355)).
+**Not supported:** TrueNAS CORE, releases older than 25.04, SAS drives
+([#355](https://github.com/justo/spinwatch/issues/355)), USB drives, hardware RAID
+volumes, and more than one NAS per install. SSDs and NVMe drives are ignored.
 
 ## Install
 
-1. In TrueNAS, go to **Apps → Discover Apps → ⋮ → Install via YAML**, and paste in
+1. In TrueNAS, go to **Apps → Discover Apps → ⋮ → Install via YAML** and paste in
    [`infra/docker-compose.yml`](infra/docker-compose.yml).
-2. Open `http://<your-nas>:7070`, create an admin account, and enter your TrueNAS
+2. Open `http://<your-nas>:7070`, create the admin account, and paste in the TrueNAS
    API key.
 
-**Update:** redeploy the app to pull the latest release.
-**Pin or roll back:** set `SPINWATCH_TAG` to a published `sha-<short>` tag.
-See [releases and image tags](docs/RELEASING.md).
+**To update**, redeploy the app; it pulls the latest release. **To pin or roll back**,
+set `SPINWATCH_TAG` to a `sha-<short>` tag ([`docs/RELEASING.md`](docs/RELEASING.md)).
 
-Optional environment settings, including the port and password reset, are in
-[`.env.example`](.env.example). See [authentication](docs/AUTH.md) for account
-and API access.
+Optional settings are listed in [`.env.example`](.env.example): the port, HTTPS, a
+dedicated IP, and `AUTH_RESET` for a forgotten password ([`docs/AUTH.md`](docs/AUTH.md)).
 
-## Architecture
+SpinWatch is meant for a trusted home network. Don't expose it to the internet.
 
-Two containers keep privileged host access separate from the web app and history:
+## How it works
+
+Two containers. Everything that needs privilege on the host is in `probe`; the web app
+and your history are in `core`, which has none.
 
 ```text
-┌───────────────────────────────┐   Unix socket    ┌───────────────────────────────┐
-│ probe · Go · privileged       │                  │ core · Bun · unprivileged     │
-│                               │                  │                               │
-│ Drive state and disk I/O      │◀────────────────▶│ Wake attribution              │
-│ File access and processes     │                  │ Inspection and timelines      │
-│ ZFS and system activity       │                  │ SQLite history                │
-│ TrueNAS API and patch actions │                  │ Web UI and patch controls     │
-└───────────────────────────────┘                  └───────────────────────────────┘
+┌──────────────────────────────────────┐        ┌──────────────────────────────────────┐
+│ probe  (Go, privileged)              │        │ core  (Bun, unprivileged)            │
+│                                      │        │                                      │
+│ SYS_ADMIN, SYS_RAWIO, SYS_PTRACE     │        │ no added capabilities                │
+│ host PID namespace, /dev, /mnt (ro)  │        │ read-only host files                 │
+│                                      │        │                                      │
+│ • Drive power state and disk I/O     │◀───────│ • Detects wakes, finds the cause     │
+│ • File access, by process            │        │ • Alerts and explanations            │
+│ • ZFS pool status and events         │        │ • History in SQLite                  │
+│ • System journal and SMB sessions    │        │ • Web UI and REST API on :7070       │
+│ • TrueNAS API (read-only key)        │        │                                      │
+└──────────────────────────────────────┘        └──────────────────────────────────────┘
 ```
 
-## Security
+`core` reaches `probe` over a Unix socket on a shared volume. The probe publishes no
+network port.
 
-- **The probe is privileged; core is not.** The probe needs host process and device
-  access, plus read-only access to pool files. Core serves the UI and keeps history
-  in SQLite. Neither container mounts the Docker socket.
-- **Power polling uses a direct ATA CHECK POWER MODE command.** Identity is cached;
-  external commands run through the probe's
-  [host-command boundary](src/probe/internal/hostcmd/commands.go).
-- **The probe debug port is limited to host loopback** in the compose file.
-- **Monitoring uses a read-only TrueNAS key** and a middleware-method allowlist.
-  Managed remedies use a separate stored write key, which can run commands as
-  root. It is lent to the probe for confirmed actions and can be deleted in Settings.
-- **History stays on the NAS.** There is no telemetry. Settings provides database
-  backup and restore; exports require the admin password and exclude TrueNAS
-  credentials and login secrets.
+- **The probe needs real privilege** to see file access and talk to drives: three added
+  capabilities, the host PID namespace, `/dev`, and `/mnt` read-only. It does not run
+  `privileged`, and neither container mounts the Docker socket.
+- **TrueNAS access is read-only.** A `READONLY_ADMIN` key can't change anything.
+- **Write access is separate and optional.** Only the 25.10 fix uses it, through a
+  second key you enter if you want SpinWatch to apply the fix for you. That key can run
+  commands as root on the NAS, and you can delete it at any time.
+- **Nothing leaves the NAS.** History is kept in SQLite on a local volume. There is no
+  telemetry.
 
-See the [probe API and host contract](docs/REQUIREMENTS.md) for architecture and
-privilege details.
+More in [`SECURITY.md`](SECURITY.md) and
+[`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md).
+
+## Planned
+
+- **Sleep advice**: per pool, why it isn't sleeping and what to change, ordered by how
+  much sleep each cause costs ([#220](https://github.com/justo/spinwatch/issues/220)).
+- **TrueNAS catalog app**, so it installs like any other app
+  ([#44](https://github.com/justo/spinwatch/issues/44)).
+- **Notifications** on unexpected wakes
+  ([#38](https://github.com/justo/spinwatch/issues/38)).
+- **Drive temperatures that don't wake drives**, replacing what the 25.10 fix turns off
+  ([#431](https://github.com/justo/spinwatch/issues/431)).
+- **Drive commands on the timeline**, to name what woke a drive when no data moved
+  ([#529](https://github.com/justo/spinwatch/issues/529)).
+- **Sleep self-test**: prove a drive can reach standby at all
+  ([#412](https://github.com/justo/spinwatch/issues/412)).
+- **Export** of wake history as CSV or JSON
+  ([#39](https://github.com/justo/spinwatch/issues/39)), and a diagnostic report for bug
+  reports ([#154](https://github.com/justo/spinwatch/issues/154)).
+- **SAS drives**, once there is hardware to test on
+  ([#355](https://github.com/justo/spinwatch/issues/355)).
+
+Everything else is in the [issue tracker](https://github.com/justo/spinwatch/issues).
 
 ## Development
 
-The probe is Go; core is a Bun workspace containing the server, React UI, shared
-types and drive database. Live monitoring requires Linux and host access.
-
-Install Go 1.26.10+, Bun and [Task](https://taskfile.dev). Docker is needed for
-container builds and deployment. From the repository root:
+The probe is Go; core is a Bun workspace (server, React UI, shared types, drive
+database). You need Go 1.26.11+, Bun and [Task](https://taskfile.dev).
 
 ```bash
 (cd src/core && bun install --frozen-lockfile)
 task build
 task test
-task server:seed    # fictional data; no NAS needed
-```
+task server:seed    # demo database with fictional data, no NAS needed
 
-For local development, run the server and UI in separate terminals:
-
-```bash
+# server and UI, in separate terminals
 (cd src/core/server && DB_PATH=./demo.db bun run --watch src/index.ts)
 (cd src/core/ui && bun run dev)
 ```
 
-Open the Vite URL and sign in with the demo account: `admin` / `spinwatch`.
-Per-service commands and formatting rules are in the repository's `CLAUDE.md`
-files. Bug reports and drive data are welcome as
-[issues](https://github.com/justo/spinwatch/issues).
+Sign in to the demo with `admin` / `spinwatch`. Formatting, linting and per-service
+details are in the `CLAUDE.md` files. Bug reports and drive data from your own system
+are welcome as [issues](https://github.com/justo/spinwatch/issues).
 
 ## License
 
 [GPL-3.0-or-later](LICENSE). The drive database is seeded from smartmontools'
-`drivedb.h` (GPL-2.0-or-later). See [NOTICE](NOTICE).
+`drivedb.h` (GPL-2.0-or-later). See [`NOTICE`](NOTICE).

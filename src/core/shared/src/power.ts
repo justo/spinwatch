@@ -19,7 +19,8 @@ export type RawPowerState =
 	// A non-ATA drive (SAS, a RAID logical disk) whose power state the probe
 	// does not read at all (#356). A known property of the drive, not a fault.
 	| 'UNSUPPORTED'
-	| 'UNKNOWN';
+	| 'UNKNOWN'
+	| `UNKNOWN 0x${string}`;
 
 // A drive's power band, as the UI speaks about it:
 //   spinning   = full RPM (ACTIVE / IDLE_A / IDLE_B)
@@ -104,4 +105,57 @@ export function isUnreadable(state: string | null | undefined): boolean {
 // place that refuses a claim on isUnreadable must refuse it here too.
 export function isUnsupported(state: string | null | undefined): boolean {
 	return (state ?? '').toLowerCase() === UNSUPPORTED_STATE;
+}
+
+// Generic estimates only: a model's curated mapping takes precedence.
+export const DEFAULT_POWER_TIERS = {
+	ACTIVE: 'spinning',
+	IDLE: 'spinning',
+	IDLE_A: 'spinning',
+	IDLE_B: 'spinning',
+	IDLE_C: 'low_power',
+	STANDBY: 'sleep',
+	STANDBY_Y: 'sleep',
+	STANDBY_Z: 'sleep',
+	SLEEP: 'sleep',
+} as const satisfies Partial<Record<RawPowerState, Tier>>;
+
+export function defaultPowerTier(raw: string): Tier | undefined {
+	return Object.hasOwn(DEFAULT_POWER_TIERS, raw)
+		? DEFAULT_POWER_TIERS[raw as keyof typeof DEFAULT_POWER_TIERS]
+		: undefined;
+}
+
+export function normalizeRawPowerState(raw: string): RawPowerState {
+	const upper = raw.trim().toUpperCase();
+	if (upper === 'ACTIVE OR IDLE') return 'ACTIVE';
+	if (defaultPowerTier(upper) || ['UNREADABLE', 'UNSUPPORTED', 'UNKNOWN'].includes(upper))
+		return upper as RawPowerState;
+	const hex = /^UNKNOWN 0X([0-9A-F]{2})$/.exec(upper);
+	return hex ? `UNKNOWN 0x${hex[1]!.toLowerCase()}` : 'UNKNOWN';
+}
+
+// The stored tier is also the alert verdict; raw text only refines its label.
+export function rawToTimelineState(raw: string, tier?: Tier): TimelinePowerState {
+	// Monitoring was switched off; the stored unreadable tier is not a drive-read failure.
+	if (raw === 'UNMONITORED') return UNKNOWN_STATE;
+	const state = normalizeRawPowerState(raw);
+	if (state === 'UNSUPPORTED') return UNSUPPORTED_STATE;
+	if (state === 'UNREADABLE' || state.startsWith('UNKNOWN')) {
+		return state === 'UNKNOWN' && raw !== 'UNKNOWN' && tier === undefined ? UNKNOWN_STATE : UNREADABLE_STATE;
+	}
+	switch (tier ?? defaultPowerTier(state)) {
+		case 'spinning':
+			return state === 'ACTIVE' ? 'active' : 'idle';
+		case 'low_power':
+			return 'idle_c';
+		case 'sleep':
+			return state === 'SLEEP' ? 'sleep' : 'standby';
+		case 'unsupported':
+			return UNSUPPORTED_STATE;
+		case 'unreadable':
+			return UNREADABLE_STATE;
+		default:
+			return UNKNOWN_STATE;
+	}
 }

@@ -1,9 +1,8 @@
 import { POWER_STATE_BY_KEY, UNKNOWN_STATE } from '@spinwatch/shared';
-import type { TimelineSegment } from '@spinwatch/shared';
 import { useStore, selectView } from '../../store';
 import { makeScale, type TimeWindow } from './lib/timeWindow';
 import { fmtClock, fmtDay, fmtDur } from './lib/format';
-import { segmentAt } from './lib/poolAggregate';
+import { segmentAt, type StateSeries } from './lib/stateSeries';
 import { paletteFor, NODATA_HATCH } from './tracks/powerStatePalette';
 import { useTimeFormat } from '../../hooks/useTimeFormat';
 
@@ -11,9 +10,9 @@ export interface CrosshairOverlayProps {
 	group: string;
 	window: TimeWindow;
 	width: number;
-	/** Power-state segments for the hovered drive, so the readout can report the
-	 *  state under the cursor (design "Tooltips · crosshair" — active vs asleep). */
-	segments: TimelineSegment[];
+	/** Power history for the hovered drive, so the readout can report the state
+	 *  under the cursor (design "Tooltips · crosshair" — active vs asleep). */
+	series: StateSeries;
 	/** Reference "today" — the hover label appends a date when it lands on a
 	 *  different calendar day. Defaults to the real now. */
 	now?: number;
@@ -24,13 +23,13 @@ export interface CrosshairOverlayProps {
 // never the track stack. Hidden when there is no hover or it falls off-window. The
 // readout — a power-state dot + label (ACTIVE / SLEEP / …) + timestamp — sits at the
 // bottom over the x-axis, distinct from the bar-anchored process tooltip above.
-export function CrosshairOverlay({ group, window, width, segments, now = Date.now() }: CrosshairOverlayProps) {
+export function CrosshairOverlay({ group, window, width, series, now = Date.now() }: CrosshairOverlayProps) {
 	const hoverTime = useStore(s => selectView(group)(s)?.hoverTime ?? null);
 	const { hour12 } = useTimeFormat();
 	if (hoverTime === null || hoverTime < window.start || hoverTime > window.end) return null;
 	const x = makeScale(window, width).xOf(hoverTime);
 
-	const segment = segmentAt(segments, hoverTime, now);
+	const segment = segmentAt(series, hoverTime, now);
 	const state = segment?.state ?? UNKNOWN_STATE;
 	const style = paletteFor(state);
 	const stateLabel = POWER_STATE_BY_KEY[state]?.label ?? state.toUpperCase();

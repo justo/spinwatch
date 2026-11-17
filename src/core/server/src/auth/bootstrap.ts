@@ -7,6 +7,7 @@ import {
 	insertAdminAccount,
 } from '../db/queries/adminAccount';
 import { deletePlatformCredential } from '../db/queries/platformCredential';
+import { deleteRemedyWriteKey } from '../db/queries/remedyWriteKey';
 import { log as coreLog } from '../log';
 
 export type BootstrapLogger = { log: (msg: string) => void; warn: (msg: string) => void };
@@ -34,9 +35,10 @@ function applyAuthReset(db: Database, env: NodeJS.ProcessEnv, log: BootstrapLogg
 
 	const hadAccount = deleteAdminAccount(db);
 	const hadKey = deletePlatformCredential(db);
+	const hadWriteKey = deleteRemedyWriteKey(db);
 	log.warn(
 		`AUTH_RESET is set — deleted ${hadAccount ? 'the admin account' : 'no admin account'} and ` +
-			`${hadKey ? 'the TrueNAS API key' : 'no TrueNAS API key'}. This instance is back at first-run setup. ` +
+			`${hadKey ? 'the TrueNAS API key' : 'no TrueNAS API key'}${hadWriteKey ? ' and the remedy write key' : ''}. This instance is back at first-run setup. ` +
 			'Unset AUTH_RESET, or it fires again on every restart.',
 	);
 	return true;

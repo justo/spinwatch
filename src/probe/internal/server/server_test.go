@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -945,6 +946,31 @@ func TestHandleLogLevel_ValidLevel_SetsAndReturns204(t *testing.T) {
 	}
 }
 
+func TestHandleLogLevel_RecordsAMoveToAQuieterLevel(t *testing.T) {
+	lv := new(slog.LevelVar)
+	var out bytes.Buffer
+	opts := defaultOpts()
+	opts.LogLevel = lv
+	opts.Log = slog.New(slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: lv}))
+	h := buildServer(opts).Handler()
+
+	if w := doPost(t, h, "/loglevel?level=warn"); w.Code != http.StatusNoContent {
+		t.Fatalf("POST /loglevel = %d, want 204", w.Code)
+	}
+	if !strings.Contains(out.String(), `"msg":"log level changed","from":"info","to":"warn"`) {
+		t.Errorf("no record of the change at the new level; log = %q", out.String())
+	}
+	if lv.Level() != slog.LevelWarn {
+		t.Errorf("level = %v, want warn", lv.Level())
+	}
+
+	out.Reset()
+	doPost(t, h, "/loglevel?level=error")
+	if !strings.Contains(out.String(), `"level":"WARN","msg":"log level changed","from":"warn","to":"error"`) {
+		t.Errorf("warn → error not recorded at warn; log = %q", out.String())
+	}
+}
+
 func TestInfo_ReportsTheCurrentLogLevel(t *testing.T) {
 	lv := new(slog.LevelVar)
 	opts := defaultOpts()
@@ -1503,13 +1529,45 @@ func authGet(t *testing.T, h http.Handler, rawURL, authHeader, apiKeyHeader stri
 	return w
 }
 
-func TestAuthMiddleware_NoAPIKey_AllowsAll(t *testing.T) {
-	// apiKey="" → no auth enforced on any endpoint.
+func TestAuthMiddleware_NoAPIKey_DeniesAll(t *testing.T) {
 	s := buildServer(defaultOpts())
 	h := s.authMiddleware(s.Handler())
-	w := authGet(t, h, "/drives", "", "")
-	if w.Code != http.StatusOK {
-		t.Errorf("no key configured: expected 200, got %d", w.Code)
+	for _, path := range []string{"/drives", "/info", "/diagnostics", "/platform/tagged?prefix=SpinWatch%3A"} {
+		if w := authGet(t, h, path, "", ""); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s with no key configured: got %d, want 401", path, w.Code)
+		}
+		// An empty credential must not match the empty key.
+		if w := authGet(t, h, path, "Bearer ", ""); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s with an empty bearer: got %d, want 401", path, w.Code)
+		}
+	}
+	req := httptest.NewRequest(http.MethodPost, "/sleep?device=/dev/sda", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("POST /sleep with no key configured: got %d, want 401", w.Code)
+	}
+	if w := authGet(t, h, "/health", "", ""); w.Code != http.StatusOK {
+		t.Errorf("/health: got %d, want 200", w.Code)
+	}
+}
+
+func TestDebugServerNeedsBothPortAndKey(t *testing.T) {
+	cases := []struct {
+		port, key string
+		want      bool
+	}{
+		{"", "", false},
+		{"", "secret123", false},
+		{"7072", "", false},
+		{"7072", "secret123", true},
+	}
+	for _, c := range cases {
+		opts := defaultOpts()
+		opts.DebugPort, opts.APIKey = c.port, c.key
+		if got := buildServer(opts).newDebugServer() != nil; got != c.want {
+			t.Errorf("port %q key %q: listener = %v, want %v", c.port, c.key, got, c.want)
+		}
 	}
 }
 

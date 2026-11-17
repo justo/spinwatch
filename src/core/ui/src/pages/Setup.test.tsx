@@ -15,7 +15,12 @@ vi.mock('../api', async () => {
 		...actual,
 		setup: { createAccount },
 		auth: { status: authStatus, login: vi.fn(), logout: vi.fn() },
-		api: { getPlatformStatus, savePlatformCredential: vi.fn(), deletePlatformCredential: vi.fn() },
+		api: {
+			getPlatformStatus,
+			savePlatformCredential: vi.fn(),
+			deletePlatformCredential: vi.fn(),
+			getRemedyWriteKey: vi.fn().mockResolvedValue({ configured: false }),
+		},
 	};
 });
 

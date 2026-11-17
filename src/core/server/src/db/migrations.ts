@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { matchSpec, resolveTier } from '@spinwatch/hdddb';
+import { recordMarker, standbyMarkerLabel } from './queries/changeMarkers';
 
 // Ordered, idempotent migrations applied on boot, each id recorded in
 // `schema_migrations` so it never runs twice.
@@ -259,6 +260,196 @@ export const migrations: Migration[] = [
           level      TEXT    NOT NULL CHECK (level IN ('debug', 'info', 'warn', 'error')),
           updated_at INTEGER NOT NULL DEFAULT (unixepoch())
         );
+      `);
+		},
+	},
+	{
+		id: 16,
+		name: 'change markers (#428)',
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS change_markers (
+          id         INTEGER PRIMARY KEY,
+          at         INTEGER NOT NULL,
+          kind       TEXT    NOT NULL,
+          source     TEXT    NOT NULL CHECK (source IN ('detected', 'applied', 'operator')),
+          scope      TEXT    NOT NULL CHECK (scope IN ('system', 'pool', 'drive')),
+          pool       TEXT,
+          disk_id    INTEGER REFERENCES disks(id) ON DELETE CASCADE,
+          label      TEXT    NOT NULL,
+          detail     TEXT,
+          ref        TEXT,
+          created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+          CHECK ((scope = 'system' AND pool IS NULL AND disk_id IS NULL)
+              OR (scope = 'pool' AND pool IS NOT NULL AND disk_id IS NULL)
+              OR (scope = 'drive' AND disk_id IS NOT NULL))
+        );
+        CREATE INDEX IF NOT EXISTS idx_change_markers_at ON change_markers(at);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_change_markers_ref ON change_markers(kind, ref) WHERE ref IS NOT NULL;
+      `);
+			// The old value is gone, and a stamp within a minute of the row's creation is a first report.
+			const stamped = db
+				.prepare(
+					`SELECT d.id, d.hdd_standby, d.hdd_standby_changed_at AS at,
+                  (SELECT NULLIF(pool, '') FROM pool_memberships WHERE disk_id = d.id ORDER BY joined_at DESC LIMIT 1) AS pool
+             FROM disks d
+            WHERE d.hdd_standby_changed_at IS NOT NULL AND d.hdd_standby IS NOT NULL
+              AND d.hdd_standby_changed_at - d.created_at > 60`,
+				)
+				.all() as { id: number; hdd_standby: string; at: number; pool: string | null }[];
+			for (const d of stamped) {
+				recordMarker(db, {
+					at: d.at,
+					kind: 'hdd_standby_changed',
+					source: 'detected',
+					scope: { type: 'drive', disk_id: d.id, pool: d.pool },
+					label: standbyMarkerLabel(null, d.hdd_standby),
+					ref: `${d.id}:${d.at}`,
+				});
+			}
+		},
+	},
+	{
+		id: 17,
+		name: 'remedy status (#427)',
+		up(db) {
+			// One row per remedy: the poll loop's last verdict and the history a lapse needs.
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS remedy_status (
+          remedy_id    TEXT    PRIMARY KEY,
+          state        TEXT    NOT NULL,
+          summary      TEXT    NOT NULL,
+          facts        TEXT    NOT NULL,
+          state_since  INTEGER NOT NULL,
+          in_effect_at INTEGER,
+          complete_at  INTEGER,
+          loaded_seen_at INTEGER,
+          in_effect    INTEGER,
+          confirmed    INTEGER NOT NULL DEFAULT 0,
+          checked_at   INTEGER NOT NULL
+        );
+      `);
+		},
+	},
+	{
+		id: 18,
+		name: 'managed remedies (#430)',
+		up(db) {
+			// The SYSTEM_CRON_WRITE key and the entries it created. Both survive an import
+			// and clear on reset, like platform_credential (db/maintenance.ts).
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS remedy_write_credential (
+          id         INTEGER PRIMARY KEY CHECK (id = 1),
+          username   TEXT    NOT NULL,
+          api_key    TEXT    NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS remedy_managed (
+          remedy_id   TEXT    PRIMARY KEY,
+          init_ids    TEXT    NOT NULL,
+          cron_ids    TEXT    NOT NULL,
+          plan        TEXT    NOT NULL,
+          fingerprint TEXT    NOT NULL,
+          applied_at  INTEGER NOT NULL
+        );
+      `);
+		},
+	},
+	{
+		id: 19,
+		name: 'bind managed remedies to their NAS',
+		up(db) {
+			const columns = (table: string) =>
+				(db.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(c => c.name);
+			if (!columns('remedy_write_credential').includes('host_id')) {
+				db.exec('ALTER TABLE remedy_write_credential ADD COLUMN host_id TEXT');
+			}
+			if (columns('remedy_managed').includes('host_id')) return;
+			db.exec(`
+        ALTER TABLE remedy_managed RENAME TO remedy_managed_unbound;
+        CREATE TABLE remedy_managed (
+          remedy_id TEXT NOT NULL,
+          host_id TEXT NOT NULL,
+          init_ids TEXT NOT NULL,
+          cron_ids TEXT NOT NULL,
+          plan TEXT NOT NULL,
+          fingerprint TEXT NOT NULL,
+          applied_at INTEGER NOT NULL,
+          PRIMARY KEY (remedy_id, host_id)
+        );
+        INSERT INTO remedy_managed SELECT remedy_id, '', init_ids, cron_ids, plan, fingerprint, applied_at
+          FROM remedy_managed_unbound;
+        DROP TABLE remedy_managed_unbound;
+      `);
+		},
+	},
+	{
+		// Existing keys become read-only, by decision on #496.
+		id: 20,
+		name: 'api key access',
+		up(db) {
+			const columns = (db.query('PRAGMA table_info(api_keys)').all() as { name: string }[]).map(c => c.name);
+			if (columns.includes('access')) return;
+			db.exec(
+				"ALTER TABLE api_keys ADD COLUMN access TEXT NOT NULL DEFAULT 'read' CHECK (access IN ('read', 'write'))",
+			);
+		},
+	},
+	{
+		// Cookies issued before this carry no session id, so everyone signs in once (#492).
+		id: 21,
+		name: 'sessions',
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS sessions (
+          id_hash TEXT PRIMARY KEY,
+          expires_at INTEGER NOT NULL,
+          created_at INTEGER NOT NULL DEFAULT (unixepoch())
+        )
+      `);
+		},
+	},
+	{
+		// The current address may have changed since entry; legacy keys stay paused (#489).
+		id: 22,
+		name: 'bind the write key to its address',
+		up(db) {
+			const columns = (db.query('PRAGMA table_info(remedy_write_credential)').all() as { name: string }[]).map(
+				c => c.name,
+			);
+			if (columns.includes('address')) return;
+			db.exec(`
+        ALTER TABLE remedy_write_credential ADD COLUMN address TEXT;
+      `);
+		},
+	},
+	{
+		// Its own state table rather than `config`, for the reason kb_state has one.
+		id: 23,
+		name: 're-derived power tiers and what each run moved (#512)',
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS hdddb_state (
+          key        TEXT PRIMARY KEY,
+          value      TEXT NOT NULL,
+          updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+        );
+        CREATE TABLE IF NOT EXISTS tier_rederive_runs (
+          id               INTEGER PRIMARY KEY,
+          at               INTEGER NOT NULL,
+          from_fingerprint TEXT,
+          to_fingerprint   TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS tier_rederive_changes (
+          id           INTEGER PRIMARY KEY,
+          run_id       INTEGER NOT NULL REFERENCES tier_rederive_runs(id) ON DELETE CASCADE,
+          disk_id      INTEGER NOT NULL REFERENCES disks(id) ON DELETE CASCADE,
+          raw_state    TEXT NOT NULL,
+          old_tier     TEXT NOT NULL,
+          new_tier     TEXT NOT NULL,
+          rows_updated INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_tier_rederive_changes_run ON tier_rederive_changes(run_id);
       `);
 		},
 	},
