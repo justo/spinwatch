@@ -83,7 +83,8 @@ used to run `zfs mount -j`, which lists the same table.
 same moment; a test holds the table to reproducing every entry the command gave.
 It settles #281 on both: `/var/db/system` is `<pool>/.system`, `/mnt/.ix-apps` is
 `<pool>/ix-apps`, and the Docker data-root is a dataset of its own one level
-inside it. 25.04 is what remains.
+inside it. **25.04.2.6 captured 2026-11-17** (#486) with the same three paths, so
+#281's marker is gone; #277's NVMe naming is what remains here.
 
 ## 4. journalctl — #278
 
@@ -182,27 +183,12 @@ correction. Each failure is a feature switching itself off quietly.
 
 Two trains matter (25.10 and 27) but one is enough to start.
 
-## 7. Version banners and nsenter — #282
+## 7. Version banners and nsenter — retired (#282)
 
-| | |
-|---|---|
-| Source | Either, except `openSeaChest`, which is not installed on the rig |
-| Wakes drives | **No** |
-| Run as | root |
-
-```sh
-zfs version; hdparm -V; journalctl --version
-openSeaChest_PowerControl --version
-# And the two failure paths the classifier keys on, from inside the probe container:
-nsenter --target 1 --mount -- nosuchbinary ; echo "exit=$?"
-```
-
-**Answered 2026-09-20** for the nsenter half — `test/hostsim/testdata/nsenter/`,
-both failures provoked deliberately, and hostsim's stub now replays those files
-instead of quoting the same memory the classifier does. `openSeaChest` turns out
-to be installed on the rig after all, at 3.4.0, so its banner is no longer array-
-only; anchoring `parseOpenSeaChestVersion` on it is a code change rather than a
-capture.
+The nsenter half landed 2026-09-20 (`test/hostsim/testdata/nsenter/`). The
+openSeaChest banner, captured on the 25.04.2.6 rig 2026-11-17 (#486), showed the
+unanchored scan reading the copyright year (`2014`) as the version; the parser
+now anchors on `PowerControl Version:` and the marker is gone.
 
 ## 8. zpool events — #283
 
