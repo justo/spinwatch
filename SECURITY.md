@@ -19,6 +19,11 @@ receive backported fixes.
 
 ## Running SpinWatch safely
 
+SpinWatch's baseline is strong protection at the network/API boundary and
+ordinary container and filesystem safeguards for data kept on the NAS. Internal
+safety backups remain complete recovery points. Deleting a credential does not
+promise erasure of historical copies; revoke unwanted keys in TrueNAS.
+
 SpinWatch is intended for a trusted home or NAS network. Do not expose it
 directly to the internet. For remote access, use a VPN or an authenticated
 HTTPS proxy.

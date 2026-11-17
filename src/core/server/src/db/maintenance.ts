@@ -13,9 +13,10 @@
 // reset runs to completion without the poll loop interleaving.
 
 import { Database } from 'bun:sqlite';
-import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { migrations, runMigrations } from './migrations';
+import { prepareDatabaseFile } from './files';
 
 // Preserve live credentials: a backup must not plant a known token or revive a
 // revoked one (#490), and the restoring operator must stay signed in.
@@ -83,6 +84,7 @@ function columnsOf(db: Database, schema: string, table: string): string[] {
 // races the WAL and can yield a torn image that only fails later, on restore.
 export function snapshotTo(db: Database, destPath: string): number {
 	if (existsSync(destPath)) unlinkSync(destPath);
+	prepareDatabaseFile(destPath);
 	db.exec(`VACUUM INTO ${JSON.stringify(destPath)}`);
 	return statSync(destPath).size;
 }
@@ -113,7 +115,8 @@ export function backupDatabase(db: Database, reason: string): BackupInfo | null 
 	if (!dir) return null;
 
 	const backupDir = join(dir, 'backups');
-	mkdirSync(backupDir, { recursive: true });
+	mkdirSync(backupDir, { recursive: true, mode: 0o700 });
+	chmodSync(backupDir, 0o700);
 
 	// Timestamp before reason so a lexicographic sort is a chronological one.
 	// Reason-first sorted every `pre-import` ahead of every `pre-reset` regardless

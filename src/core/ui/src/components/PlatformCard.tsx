@@ -205,6 +205,12 @@ export function PlatformCard({
 							<code>{status.credential.username}</code> at <code>{status.credential.host}</code> · saved{' '}
 							{fmtDatetime(status.credential.updatedAt, hour12)}
 							{confirmClear && writeKey.configured && ' · This also deletes the write key.'}
+							{confirmClear && (
+								<>
+									<br />
+									Forgetting removes SpinWatch’s copy only. Revoke the key in TrueNAS as well to end it.
+								</>
+							)}
 						</div>
 					</div>
 					<div className="sw-set-control">
