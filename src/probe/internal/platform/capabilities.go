@@ -21,9 +21,8 @@ const (
 // never do. A server that cannot enumerate leaves every entry CapUnknown, and
 // calls correct the map from their own outcomes.
 //
-// The answer is a map keyed by method name, filtered to what the key's roles may
-// call (testdata/midclt/core-get-methods-names-*). 25.04 omits core.get_methods
-// itself, so a successful answer marks it available.
+// The answer is a map keyed by method name, filtered to the key's roles; 25.04
+// omits core.get_methods itself, so a successful answer marks it available (#279).
 func detectCapabilities(ctx context.Context, conn Conn) (map[string]Capability, error) {
 	caps := make(map[string]Capability, len(allowlist))
 	for _, method := range allowlist {

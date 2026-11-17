@@ -176,7 +176,7 @@ answered 2026-11-17 on both rigs: recreated with `zfs create`, it and its child
 are `[ENOENT]` too (`testdata/midclt/dataset-attachments-ix-applications-*`).
 `core.get_methods` is answered the same day on 25.04, 25.10 and 27 as the key: a
 map keyed by name, filtered to what its roles may call, which on 25.04 omits
-`core.get_methods` itself (`testdata/midclt/core-get-methods-names-*`). Nothing
+`core.get_methods` itself (recorded on #279, no fixture). Nothing
 of #279 is left. `api_key.query` is answered the same day: a row with and without
 an expiry, `expires_at` ejson `{"$date": ms}` on both trains
 (`testdata/midclt/api-key-query-*`).
