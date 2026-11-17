@@ -148,6 +148,21 @@ entered for that address. Keys stored before identity or address binding must
 be entered again; old records without an identity remain unbound and cannot be
 used for automatic undo.
 
+## Credentials on disk (#497)
+
+SpinWatch keeps its database in a private application volume. The live database,
+SQLite sidecars, uploaded database files, and new snapshots use owner-only
+permissions (`0600`);
+the internal backups directory is owner-only (`0700`). Log permissions are unchanged.
+
+Internal safety backups remain complete recovery points, including credentials,
+sessions, and managed-fix records. Downloaded exports omit those tables. Treat a
+copy of the data volume or an internal backup as sensitive.
+
+Deleting or replacing a key removes its live stored credential; it does not erase
+historical copies in backups or unused SQLite pages. Revoke the key in TrueNAS
+when it should stop working. SpinWatch does not promise forensic erasure.
+
 ## Recovering a lost password
 
 There is no email reset and no second factor, so there is one escape hatch.

@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite';
 import type { Tier } from '@spinwatch/hdddb';
 import type { AlertSeverity, AlertSurface } from '@spinwatch/shared';
 import { runMigrations } from './migrations';
+import { prepareDatabaseFile, restrictBackupDirectory } from './files';
 import { upsertIdentity, type IdentityFields } from './identities';
 import { recordStandbyChange } from './queries/changeMarkers';
 
@@ -34,6 +35,8 @@ export type WakeAttribution = {
 };
 
 export function openDb(path: string): Database {
+	prepareDatabaseFile(path);
+	restrictBackupDirectory(path);
 	const db = new Database(path, { create: true });
 	db.exec('PRAGMA journal_mode = WAL');
 	db.exec('PRAGMA foreign_keys = ON');
