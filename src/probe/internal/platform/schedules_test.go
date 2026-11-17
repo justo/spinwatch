@@ -190,6 +190,18 @@ func TestScheduledTasks_DecodesTheCapturedPathTasks(t *testing.T) {
 	}
 }
 
+func TestScheduledTasks_DecodesTheCapturedCloudBackups(t *testing.T) {
+	for _, fixture := range []string{"cloud-backup-query-25.10.json", "cloud-backup-query-27.json"} {
+		got, err := decodePathTasks(TaskCloudBackup, "description")(midcltCapture(t, fixture))
+		if err != nil {
+			t.Fatalf("%s: decode: %v", fixture, err)
+		}
+		if len(got) != 1 || got[0].Name != "sw323 backup" || !slices.Equal(got[0].Paths, []string{"/mnt/pool1/foobar"}) || got[0].Schedule.Hour != "21" {
+			t.Errorf("%s = %+v, want the captured task with its name, path and schedule", fixture, got)
+		}
+	}
+}
+
 func TestDecodeReplications_LocalDatasetsFollowDirectionAndEverySnapshotSchedule(t *testing.T) {
 	got, err := decodeReplications(json.RawMessage(`[
 	  {"id": 1, "name": "local", "direction": "PUSH", "transport": "LOCAL", "source_datasets": ["pool1/a"], "target_dataset": "pool2/a",
