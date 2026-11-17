@@ -51,10 +51,18 @@ func TestVersionParsers(t *testing.T) {
 			want:  "257",
 		},
 		{
-			name:  "openSeaChest — unanchored scan for the first dotted version",
+			// The head of `openSeaChest_PowerControl --version` on the 25.04.2.6 rig (#282, #486).
+			name:  "openSeaChest — the version line, not the copyright year above it",
 			parse: parseOpenSeaChestVersion,
-			out:   "openSeaChest_PowerControl Version: 4.10.0\n",
-			want:  "4.10.0",
+			out: "==========================================================================================\n" +
+				" openSeaChest_PowerControl - openSeaChest drive utilities - NVMe Enabled\n" +
+				" Copyright (c) 2014-2024 Seagate Technology LLC and/or its Affiliates, All Rights Reserved\n" +
+				" openSeaChest_PowerControl Version: 3.4.0-6_2_0 X86_64\n" +
+				" Build Date: Jun  9 2024\n" +
+				"==========================================================================================\n" +
+				"Version Info for openSeaChest_PowerControl:\n" +
+				"\tUtility Version: 3.4.0\n",
+			want: "3.4.0",
 		},
 		{
 			name:  "unparseable banner yields empty, not a wrong version",
