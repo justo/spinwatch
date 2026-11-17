@@ -42,6 +42,7 @@ import type {
 	ProbeCompat,
 	Stats,
 	SystemInfo,
+	TierNotice,
 	WakeAttribution,
 	WakeCause,
 	WakeEvent,
@@ -256,6 +257,8 @@ export const api = {
 		request<ChangeComparison>(`/api/change-markers/${id}/comparison${days ? `?days=${days}` : ''}`, { signal }),
 	getKbDigest: () => request<KbDigest>('/api/knowledge/digest'),
 	dismissKbDigest: () => request<{ ok: boolean }>('/api/knowledge/digest/dismiss', { method: 'POST' }),
+	getTierNotice: () => request<TierNotice>('/api/drive-database/tier-changes'),
+	dismissTierNotice: () => request<{ ok: boolean }>('/api/drive-database/tier-changes/dismiss', { method: 'POST' }),
 	getKbPrograms: () => request<{ fingerprint: string; programs: KbProgram[] }>('/api/knowledge/programs'),
 	getIdentity: (id: number) => request<IdentityDetail>(`/api/identities/${id}`),
 	getCause: (source: CauseSource, name: string) =>

@@ -17,6 +17,7 @@ import { probeClientFromEnv } from './poller/probe-client';
 import { startPoller, type PollerHandle } from './poller/loop';
 import { readConfig } from './poller/loop/config';
 import { runKbBackfillOnBoot } from './poller/attribution/knowledge/backfill';
+import { rederiveTiersIfStale } from './db/tierRederive';
 import { configureLogging, log } from './log';
 import { serveCore, tlsFilesFromEnv } from './tls';
 import { afterDatabaseReplaced, applyStoredCoreLevel } from './logLevels';
@@ -34,6 +35,7 @@ const stream = new EventStream();
 // is deployed — and bounded by identity count, not history size, so it stays
 // inline rather than needing to be backgrounded.
 runKbBackfillOnBoot(db, log);
+rederiveTiersIfStale(db, log);
 
 const probe = probeClientFromEnv();
 // Hoisted so the API can notify the loop when database maintenance replaces the
@@ -95,7 +97,13 @@ app.route(
 		stream,
 		probe,
 		auth,
-		afterDatabaseReplaced(db, () => poller?.renewSession()),
+		afterDatabaseReplaced(db, () => {
+			try {
+				rederiveTiersIfStale(db, log);
+			} finally {
+				poller?.renewSession();
+			}
+		}),
 		() => poller?.pollIntervalSeconds() ?? readConfig(db).pollIntervalSeconds,
 	),
 );

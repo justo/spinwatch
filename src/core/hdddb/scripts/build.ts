@@ -3,6 +3,7 @@
 
 import { mkdirSync, writeFileSync } from 'fs';
 import { resolve } from 'path';
+import { tierFingerprint } from './lib/fingerprint';
 import { loadSources } from './lib/load';
 import { mergeFamilies } from './lib/merge';
 import { unreachableOverlays } from './lib/research-coverage';
@@ -121,6 +122,10 @@ const banner = [
 	'',
 ].join('\n');
 
-writeFileSync(OUT_PATH, `${banner}export const HDDDB: DriveSpec[] = ${JSON.stringify(merged, null, 2)}\n`);
+writeFileSync(
+	OUT_PATH,
+	`${banner}export const TIER_FINGERPRINT = '${tierFingerprint(merged, VALID_STATES)}'\n\n` +
+		`export const HDDDB: DriveSpec[] = ${JSON.stringify(merged, null, 2)}\n`,
+);
 const overlaid = merged.filter(e => e.states !== undefined).length;
 console.log(`hdddb: wrote ${merged.length} entries (${overlaid} with power data) → data/generated/hdddb.ts`);
