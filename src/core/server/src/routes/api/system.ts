@@ -31,7 +31,7 @@ function systemInfo() {
 	return {
 		hostname,
 		os_version,
-		app_version: process.env.SPINWATCH_VERSION ?? '0.0.1',
+		app_version: process.env.SPINWATCH_VERSION ?? '0.0.0-dev',
 		app_commit: process.env.SPINWATCH_COMMIT ?? 'dev',
 	};
 }

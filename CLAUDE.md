@@ -213,6 +213,25 @@ work is done, mark it ready for review in the same turn; don't leave it in draft
 and don't ask first. If you stop on an incomplete one, it stays draft, and the PR
 body says what is left.
 
+## PR labels
+
+**Label every PR when you open it.** Release notes are sorted by PR labels
+(the `release-notes` skill), and a linked issue's labels do not count — the
+label has to be on the PR.
+
+- **One `type:` label.** `type:feat`, `type:bug`, `type:security` and
+  `type:perf` are what a user sees, and appear in the notes. `type:chore`,
+  `type:refactor` and `type:test` are left out of them; docs-only and CI work is
+  `type:chore`. A mixed PR takes the most user-visible type.
+- **`area:hdddb`** as well, when drive database data or tier meanings change.
+- **`upgrade-note`** as well, when someone upgrading has to do or know
+  something: a destructive migration, an env var added, renamed or removed, a
+  compose change, a rollback barrier. Say what under "Anything to watch out
+  for?" in the PR body — the label only points at it.
+
+In a cloud session, `issue_write` (`method: update`) with the PR number sets
+labels, and replaces the whole set; locally, `gh pr edit N --add-label`.
+
 ## Unproven assumptions
 
 Code that makes a claim about the **real world** it cannot check here — the shape

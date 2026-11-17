@@ -12,6 +12,7 @@ COPY src/core/ui/package.json ui/
 RUN bun install --frozen-lockfile
 COPY src/core/hdddb/data hdddb/data
 COPY src/core/hdddb/scripts hdddb/scripts
+COPY src/core/shared/src shared/src
 RUN bun hdddb/scripts/build.ts
 
 FROM --platform=linux/amd64 oven/bun:1.4-alpine AS ui-builder
@@ -50,7 +51,7 @@ COPY --from=ui-builder /workspace/ui/dist ./public
 # resolve the entrypoint's whole module graph here instead of in a crash loop.
 RUN bun build --target=bun server/src/index.ts --outfile=/dev/null
 
-ARG SPINWATCH_VERSION=0.0.1
+ARG SPINWATCH_VERSION=0.0.0-dev
 ARG SPINWATCH_COMMIT=dev
 ENV PORT=3000
 ENV NODE_ENV=production
