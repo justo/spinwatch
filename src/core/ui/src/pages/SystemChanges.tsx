@@ -4,8 +4,7 @@ import { ACTIVE_STATES, type SystemChanges as SystemChangesData } from '@spinwat
 import { api } from '../api';
 import { RemedyCard } from '../components/RemedyCard';
 
-// System changes (#425): fixes SpinWatch offers on evidence. Monitoring stays
-// read-only; this page only ever shows steps for the operator to take.
+// Patches (#425): guided and managed fixes offered on observed evidence.
 export default function SystemChanges() {
 	const [data, setData] = useState<SystemChangesData | null>(null);
 	const [error, setError] = useState<string | null>(null);
@@ -26,7 +25,7 @@ export default function SystemChanges() {
 	if (!data.enabled) {
 		return (
 			<div className="sw-sysempty" data-state="disabled">
-				System changes are switched off. Turn them back on in <Link to="/settings">Settings</Link>.
+				Patches are switched off. Turn them back on in <Link to="/settings">Settings</Link>.
 			</div>
 		);
 	}

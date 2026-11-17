@@ -120,7 +120,7 @@ describe('Sleep inspection', () => {
 		data.pools[0]!.disks[0]!.checks[0]!.remedy = {
 			text: 'See whether a fix is offered:',
 			to: '/changes',
-			link: 'System changes',
+			link: 'Patches',
 		};
 		vi.spyOn(api, 'getInspection').mockResolvedValue(data);
 		render(
@@ -130,7 +130,7 @@ describe('Sleep inspection', () => {
 		);
 
 		expect(await screen.findByText(/See whether a fix is offered:/)).toBeInTheDocument();
-		expect(screen.getByRole('link', { name: 'System changes' })).toHaveAttribute('href', '/changes');
+		expect(screen.getByRole('link', { name: 'Patches' })).toHaveAttribute('href', '/changes');
 	});
 
 	// #20: what TrueNAS was told and what the drive reports must never read as one list.

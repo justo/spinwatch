@@ -19,8 +19,8 @@ export const remedyLapsedRule: AlertRule = {
 				{
 					key: id,
 					severity: 'warn',
-					title: `System change lapsed: ${titles.get(id)}`,
-					detail: `${s.view.summary} See System changes for the steps to restore it.`,
+					title: `Patch lapsed: ${titles.get(id)}`,
+					detail: `${s.view.summary} See Patches for the steps to restore it.`,
 					context: { remedy: id, since: s.stateSince },
 				},
 			];

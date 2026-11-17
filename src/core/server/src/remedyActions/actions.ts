@@ -119,7 +119,7 @@ async function send(
 	}
 	const currentKey = getRemedyWriteKey(db);
 	if (action === 'apply' && !systemChangesEnabled(getConfig(db))) {
-		return refused('unavailable', 'System changes is switched off.');
+		return refused('unavailable', 'Patches are switched off.');
 	}
 	if (
 		currentKey?.apiKey !== key.apiKey ||
@@ -208,7 +208,7 @@ export async function saveValidatedWriteKey(
 		if (UNENCRYPTED.test(target.platform.host)) return refused('unavailable', NEEDS_TLS);
 		const result = await probe.validateRemedyCredential(lendWriteKey(target.platform, key));
 		if (!result.ok) return result;
-		if (!systemChangesEnabled(getConfig(db))) return refused('unavailable', 'System changes is switched off.');
+		if (!systemChangesEnabled(getConfig(db))) return refused('unavailable', 'Patches are switched off.');
 		if (getPlatformCredential(db)?.revision !== target.platform.revision) {
 			return refused('unavailable', 'The TrueNAS connection changed during validation. Try again.');
 		}
