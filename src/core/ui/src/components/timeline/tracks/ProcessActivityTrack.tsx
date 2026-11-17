@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+	type PointerEvent as ReactPointerEvent,
+	type RefObject,
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
 	containerIdentityLabel,
@@ -33,6 +42,11 @@ import { ArrowIcon } from '../../ui/ArrowIcon';
 
 export const PROCESS_LANE_H = 13;
 export const PROCESS_LANE_GAP = 2;
+// What is painted is slimmer than the lane it lives in: a solid 10px pill, or a 10px
+// dot for a run too short to be one. The lane stays 13px so a hover target keeps
+// its size — the transparent `hit` child pads the painted shape back out to it.
+const PILL_H = 10;
+const DOT_D = PILL_H;
 
 // Tooltip geometry, needed up front to keep it inside the viewport on a phone.
 const TIP_W = 220;
@@ -84,7 +98,18 @@ export function processTrackHeight(data: TimelineBar[], now = Date.now()): numbe
 interface Tip {
 	bar: ProcessBar;
 	left: number;
+	/** The bar's viewport top and bottom: the tip sits above it, or below when there is no room. */
 	top: number;
+	bottom: number;
+}
+
+const TIP_GAP = 6;
+
+// Centred on the cursor rather than the bar, so a bar wider than the screen still
+// opens its tip where the user is looking.
+function tipLeft(clientX: number): number {
+	const maxLeft = document.documentElement.clientWidth - TIP_W - TIP_MARGIN;
+	return Math.max(TIP_MARGIN, Math.min(clientX - TIP_W / 2, maxLeft));
 }
 
 // Windowed process-activity track: IO sessions lane-packed into bars, with runs too
@@ -140,6 +165,7 @@ export function ProcessActivityTrack({
 		return out;
 	}, [bars, highlight, scale, now]);
 	const [tip, setTip] = useState<Tip | null>(null);
+	const tipRef = useRef<HTMLDivElement>(null);
 
 	const close = useCallback(() => {
 		setHovered(null);
@@ -147,7 +173,7 @@ export function ProcessActivityTrack({
 	}, [setHovered]);
 
 	const show = useCallback(
-		(bar: ProcessBar, target: Element) => {
+		(bar: ProcessBar, target: Element, clientX: number) => {
 			const r = target.getBoundingClientRect();
 			// Spotlighting the power track is a single-session affair; a cluster spans
 			// too much time for the scrim to mean anything.
@@ -156,10 +182,7 @@ export function ProcessActivityTrack({
 			// rather than something one drive did.
 			const only = bar.items.length === 1 ? bar.items[0] : null;
 			setHovered(only && isProcessBar(only) ? only : null);
-			// Keep the tooltip on screen — a bar near the right edge (or any bar on a
-			// phone) would otherwise open past the viewport.
-			const maxLeft = document.documentElement.clientWidth - TIP_W - TIP_MARGIN;
-			setTip({ bar, left: Math.max(TIP_MARGIN, Math.min(r.left, maxLeft)), top: r.bottom + 4 });
+			setTip({ bar, left: tipLeft(clientX), top: r.top, bottom: r.bottom });
 		},
 		[setHovered],
 	);
@@ -176,14 +199,19 @@ export function ProcessActivityTrack({
 	}, [tip, close]);
 
 	const onEnter = (bar: ProcessBar) => (e: ReactPointerEvent) => {
-		if (e.pointerType !== 'touch') show(bar, e.currentTarget);
+		if (e.pointerType !== 'touch') show(bar, e.currentTarget, e.clientX);
+	};
+	// Follows the cursor along the bar by writing the DOM directly: a state update
+	// here would re-render every bar in the track per mouse move.
+	const onMove = (e: ReactPointerEvent) => {
+		if (e.pointerType !== 'touch' && tipRef.current) tipRef.current.style.left = `${tipLeft(e.clientX)}px`;
 	};
 	const onLeave = (e: ReactPointerEvent) => {
 		if (e.pointerType !== 'touch') close();
 	};
 	// Touch gets its tooltip on press; mouse already has one from pointerenter.
 	const onDown = (bar: ProcessBar) => (e: ReactPointerEvent) => {
-		if (e.pointerType === 'touch') show(bar, e.currentTarget);
+		if (e.pointerType === 'touch') show(bar, e.currentTarget, e.clientX);
 	};
 
 	return (
@@ -210,15 +238,23 @@ export function ProcessActivityTrack({
 				const scheduled = barScheduled(bar);
 				const tintScheduled = scheduled && !hot;
 				const tintMaint = maint && !hot;
-				const woke = hot ? hot.wake || hot.marks.length > 0 : bar.woke;
 				const marks = hot ? hot.marks : bar.wakeMarks;
 				// A cluster that is not all wakes keeps the process fill and marks only
 				// its wakers orange, so the wake covers the session rather than the run.
 				const wakeFill = hot ? hot.wake : bar.woke && bar.wakeMarks.length === 0;
+				// A run too short to be a pill is a dot.
+				const dot = !cluster && bar.w <= MIN_BAR_PX + 0.5;
+				const shapeH = PILL_H;
+				const shapeW = dot ? DOT_D : bar.w;
+				// Whole pixels: a fractional left snaps the dot and its hollow centre differently,
+				// which reads as an off-centre ring.
+				const shapeX = dot ? Math.round(bar.x + (bar.w - DOT_D) / 2) : bar.x;
+				const pad = Math.round((PROCESS_LANE_H - shapeH) / 2);
 				return (
 					<div
 						key={bar.key}
 						data-testid="process-bar"
+						className="dtp-procbar"
 						data-process={!cluster && isProcessBar(first) ? first.process : undefined}
 						data-maintenance={isMaintenanceBar(first) ? first.operation : undefined}
 						data-cause={cause ? cause.source : undefined}
@@ -229,21 +265,22 @@ export function ProcessActivityTrack({
 						data-highlight={hot ? 'lit' : dim ? 'dim' : undefined}
 						data-tier={scheduled ? 'scheduled' : maint ? 'maintenance' : bar.woke ? 'wake' : 'process'}
 						data-open={bar.open ? '' : undefined}
-						title={
+						aria-label={
 							(scheduled && !cluster ? `Scheduled: ${scheduled.name} (${scheduled.schedule}) · ` : '') +
 							(cluster ? clusterNoun(bar) : barName(first)) +
 							(bar.woke ? ' · woke disk' : '')
 						}
 						onPointerEnter={onEnter(bar)}
+						onPointerMove={onMove}
 						onPointerLeave={onLeave}
 						onPointerDown={onDown(bar)}
 						onClick={() => emit({ trackId, panelId, datum, kind: 'click' })}
 						style={{
 							position: 'absolute',
-							left: bar.x,
-							width: bar.w,
-							top: bar.lane * (PROCESS_LANE_H + PROCESS_LANE_GAP),
-							height: PROCESS_LANE_H,
+							left: shapeX,
+							width: shapeW,
+							top: bar.lane * (PROCESS_LANE_H + PROCESS_LANE_GAP) + pad,
+							height: shapeH,
 							// A cluster carries a low-contrast diagonal texture so it reads as
 							// "several sessions" rather than one long run. The colour stays a
 							// theme token on `backgroundColor`; the hatch on top is a neutral
@@ -277,39 +314,19 @@ export function ProcessActivityTrack({
 											? 'var(--accent)'
 											: 'var(--accent-dim)',
 							backgroundImage: cluster ? SHADE_HATCH : undefined,
-							// A hairline rim, one step brighter than the fill: enough to give a
-							// pill an edge against the panel ink and to keep two bars a couple of
-							// pixels apart in one lane readable as two, without reading as a
-							// second colour. Sub-pixel so it stays a hairline on a HiDPI screen.
-							// (Longhands, not the `border` shorthand: a shorthand carrying a CSS
-							// var is re-serialized wrong by happy-dom, so tests could not see the
-							// colour.) Global `box-sizing: border-box` means it costs no geometry.
-							borderWidth: 0.5,
-							borderStyle: 'solid',
-							// A selected bar takes the brightest foreground on its rim rather
-							// than a new hue: the fill still has to say open/closed and woke/
-							// didn't, and a fourth colour on top of those would be unreadable.
-							borderColor: selected
-								? 'var(--fg-0)'
-								: woke
-									? bar.open
-										? 'var(--tier-wake-bright)'
-										: 'var(--tier-wake)'
-									: tintScheduled
-										? 'var(--tier-scheduled-bright)'
-										: bar.open
-											? 'var(--accent-bright)'
-											: 'var(--accent)',
 							// A halo, so a 2px-wide bar is still findable once selected — at
 							// that size a rim colour alone is a single pixel nobody will spot.
 							boxShadow: selected ? '0 0 0 1.5px var(--fg-0)' : undefined,
 							opacity: dim ? 0.2 : undefined,
-							transition: 'opacity 120ms',
-							borderRadius: PROCESS_LANE_H / 2,
+							transition: 'opacity 120ms, filter 120ms',
+							borderRadius: shapeH / 2,
 							cursor: 'pointer',
-							overflow: 'hidden',
 						}}
 					>
+						<span
+							aria-hidden
+							style={{ position: 'absolute', top: -pad, bottom: -pad, left: dot ? -pad : 0, right: dot ? -pad : 0 }}
+						/>
 						{marks.map(m => (
 							<span
 								key={m.x}
@@ -320,13 +337,13 @@ export function ProcessActivityTrack({
 									width: m.w,
 									top: 0,
 									bottom: 0,
-									borderRadius: PROCESS_LANE_H / 2,
+									borderRadius: shapeH / 2,
 									backgroundColor: 'var(--tier-wake)',
 									pointerEvents: 'none',
 								}}
 							/>
 						))}
-						{scheduled && !cluster && bar.w >= CLOCK_MIN_W && (
+						{scheduled && !cluster && !dot && bar.w >= CLOCK_MIN_W && (
 							<span
 								style={{
 									position: 'absolute',
@@ -339,7 +356,7 @@ export function ProcessActivityTrack({
 									pointerEvents: 'none',
 								}}
 							>
-								<ClockIcon size={9} />
+								<ClockIcon size={7} />
 							</span>
 						)}
 						{cluster && bar.w >= COUNT_LABEL_MIN_W && (
@@ -351,7 +368,7 @@ export function ProcessActivityTrack({
 									alignItems: 'center',
 									justifyContent: 'center',
 									fontFamily: 'var(--font-mono)',
-									fontSize: 8.5,
+									fontSize: 8,
 									fontWeight: 600,
 									color: 'var(--ink-0)',
 									pointerEvents: 'none',
@@ -364,7 +381,7 @@ export function ProcessActivityTrack({
 				);
 			})}
 
-			{tip && createPortal(<ProcessTip tip={tip} now={now} hour12={hour12} />, document.body)}
+			{tip && createPortal(<ProcessTip tip={tip} tipRef={tipRef} now={now} hour12={hour12} />, document.body)}
 		</div>
 	);
 }
@@ -376,6 +393,7 @@ function barName(bar: TimelineBar): string {
 }
 
 function clusterNoun(bar: ProcessBar): string {
+	if (bar.items.every(isMaintenanceBar)) return `${bar.items.length} runs`;
 	const causes = bar.items.filter(isCauseBar).length;
 	const noun = causes === bar.items.length ? 'wakes' : causes === 0 ? 'sessions' : 'items';
 	return `${bar.items.length} ${noun}`;
@@ -391,10 +409,31 @@ function barScheduled(bar: ProcessBar) {
 // The bar-anchored readout. A single session shows what it was; a cluster shows how
 // many and which processes dominated it — the detail a merged bar gives up has to
 // come back somewhere.
-function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boolean }) {
+function ProcessTip({
+	tip,
+	tipRef,
+	now,
+	hour12,
+}: {
+	tip: Tip;
+	tipRef: RefObject<HTMLDivElement | null>;
+	now: number;
+	hour12: boolean;
+}) {
 	const { bar } = tip;
+	// Above the bar unless that would run off the top of the viewport.
+	useLayoutEffect(() => {
+		const el = tipRef.current;
+		if (!el) return;
+		const above = tip.top - TIP_GAP - el.offsetHeight;
+		el.style.top = `${above >= TIP_MARGIN ? above : tip.bottom + TIP_GAP}px`;
+	}, [tip, tipRef]);
 	const cluster = bar.items.length > 1;
 	const end = bar.endedAt ?? now;
+	const maintRuns = useMemo(
+		() => (cluster ? bar.items.filter(isMaintenanceBar).sort((a, b) => a.startedAt - b.startedAt) : []),
+		[cluster, bar.items],
+	);
 	const summary = useMemo(() => (cluster ? summarizeCluster(bar.items) : null), [cluster, bar.items]);
 	const single = cluster ? null : bar.items[0];
 	const singleMaint = single && isMaintenanceBar(single) ? single : null;
@@ -404,12 +443,13 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 
 	return (
 		<div
+			ref={tipRef}
 			data-testid="process-tooltip"
 			role="tooltip"
 			style={{
 				position: 'fixed',
 				left: tip.left,
-				top: tip.top,
+				top: tip.bottom + TIP_GAP,
 				zIndex: 50,
 				width: TIP_W,
 				pointerEvents: 'none',
@@ -461,6 +501,18 @@ function ProcessTip({ tip, now, hour12 }: { tip: Tip; now: number; hour12: boole
 						))}
 						{summary.processes.length > TIP_PROCESS_LIMIT && (
 							<div style={{ color: 'var(--fg-3)' }}>+{summary.processes.length - TIP_PROCESS_LIMIT} more</div>
+						)}
+						{/* Maintenance runs share a handful of names, so each is listed by when it ran. */}
+						{maintRuns.slice(0, TIP_PROCESS_LIMIT).map(m => (
+							<div key={m.id} data-testid="maintenance-run" style={{ display: 'flex', gap: 8 }}>
+								<span style={{ flex: 1, color: m.wokeDisk ? 'var(--tier-wake)' : 'var(--ok)' }}>{barName(m)}</span>
+								<span style={{ color: 'var(--fg-3)' }}>
+									{fmtClock(m.startedAt, hour12)} · {fmtDur((m.endedAt ?? now) - m.startedAt)}
+								</span>
+							</div>
+						))}
+						{maintRuns.length > TIP_PROCESS_LIMIT && (
+							<div style={{ color: 'var(--fg-3)' }}>+{maintRuns.length - TIP_PROCESS_LIMIT} more</div>
 						)}
 					</div>
 				</>

@@ -141,14 +141,17 @@ writes.
 TrueNAS; an unrecognised path yields `""`, which downstream treats as a bare host
 process rather than an unidentified one.
 
-### 7. Placement's canonical mountpoints — #281
+### 7. Placement's canonical mountpoints — #281, retired
+
+Observed on 25.04.2.6, 25.10.7 and 27.0.0-RC.1 (`testdata/mountinfo`); the
+marker is gone. What follows is the original risk.
 
 `/mnt/.ix-apps` and `/var/db/system` are cited from middleware source and assumed
 stable across 25.04, 25.10 and 27. A miss produces no fact and no log line, so
 the app's highest-value advisory — this pool can never idle, by construction —
 simply never appears.
 
-### 8. Version banners and nsenter diagnostics — #282
+### 8. Version banners and nsenter diagnostics — #282, retired
 
 Bounded by design: an unparseable banner is a `warn`, never a `fail`. The nsenter
 half is not cosmetic — `classifyHostErr` distinguishes "the host lacks this
@@ -157,9 +160,8 @@ by matching two strings quoted from memory. `hostsim`'s stub reproduces those
 strings from the same source, so the integration test proves only that the two
 agree with each other.
 
-`parseOpenSeaChestVersion` is now the one row with a fix available: #270's
-capture shows `openSeaChest_PowerControl Version: 3.4.0-6_2_0`, so it can be
-anchored like the others instead of scanning unanchored.
+`parseOpenSeaChestVersion` is anchored since #486: on the full banner the
+unanchored scan read the copyright year, `2014`, as the version. Retired.
 
 ### 9. The core half — #283
 
@@ -225,15 +227,13 @@ CK_COND replies, so a SATL that answers in fixed format is plausible. If the off
 state is wrong, silently. A fixed-format shape that does not match reads
 `UNREADABLE`, which is loud.
 
-### 14. A drive sleeps within one poll of its standby timer — #419
+### 14. A drive sleeps within the grace after its standby timer — retired (#419)
 
-The Sleep inspection's timer-reset row (`src/core/server/src/inspection/timerReset.ts`)
-flags a drive that stayed spinning through measured-zero platter I/O for longer than
-HDD Standby plus one poll interval and a minute. The margin covers SpinWatch's own
-sampling, not firmware: it assumes a drive with no commands reaches standby on time.
-One HGST was measured doing so (#407). A model that sleeps later would be flagged as
-having its timer reset when nothing is resetting it. That is loud: a false finding
-with a stated cause, not silence.
+The timer-reset row (`src/core/server/src/inspection/timerReset.ts`) allows HDD
+Standby plus a grace (T/3, clamped to 5–20 min), one poll interval and a minute.
+The grace is now a stated tolerance, not an assumption about firmware: it is
+generous on purpose, and a model that sleeps later still produces a loud, worded
+finding rather than silence. Nothing is left to measure.
 
 ### 15. EPC read spacing never holds a drive awake — #422
 

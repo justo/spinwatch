@@ -27,18 +27,18 @@ import { CAUSE_EXPLANATION, CauseGuidance, useCauseGuidance } from './identity/C
 
 // The run behind the bar that was clicked, and the whole of the panel's
 // numbers; everything cumulative is on the process page.
-function Instance({ session, hour12 }: { session: SessionSpan; hour12: boolean }) {
+function SelectedEvent({ session, hour12 }: { session: SessionSpan; hour12: boolean }) {
 	const end = session.endedAt ?? Date.now();
 	return (
-		<Section title={session.count > 1 ? `THIS BAR · ${session.count} INSTANCES` : 'THIS INSTANCE'}>
-			<div className="sw-detail-stats" data-testid="instance-stats">
+		<Section title={session.count > 1 ? `THIS BAR · ${session.count} EVENTS` : 'THIS EVENT'}>
+			<div className="sw-detail-stats" data-testid="event-stats">
 				<div>
 					<b>{fmtDur(Math.max(0, end - session.startedAt))}</b>
 					<span>{session.endedAt === null ? 'elapsed' : 'duration'}</span>
 				</div>
 				<div>
 					<b>{fmtDur(session.activeSeconds * 1000)}</b>
-					<span>active</span>
+					<span>{session.count > 1 ? 'cumulative active' : 'active'}</span>
 				</div>
 				<div>
 					<b>{session.readCount.toLocaleString()}</b>
@@ -51,8 +51,9 @@ function Instance({ session, hour12 }: { session: SessionSpan; hour12: boolean }
 			</div>
 			{session.count > 1 && (
 				<div className="sw-detail-field-note">
-					Instances too close together to draw apart are merged into one bar; these figures cover all {session.count}.
-					Zoom in to separate them.
+					Events too close together to draw apart are merged into one bar; these figures cover all {session.count}. Zoom
+					in to separate them. Active time is summed across events; simultaneous activity on different datasets counts
+					once per dataset.
 				</div>
 			)}
 			<Field label="started">{fmtDatetime(Math.floor(session.startedAt / 1000), hour12)}</Field>
@@ -71,8 +72,8 @@ function Instance({ session, hour12 }: { session: SessionSpan; hour12: boolean }
 			</Field>
 			<Field label="woke disk">
 				{session.wokeDisk ? (
-					<span data-testid="instance-woke" style={{ color: 'var(--tier-wake)', fontWeight: 600 }}>
-						yes — this instance spun the pool up
+					<span data-testid="event-woke" style={{ color: 'var(--tier-wake)', fontWeight: 600 }}>
+						yes — this event spun the pool up
 					</span>
 				) : (
 					<span style={{ color: 'var(--fg-3)' }}>no</span>
@@ -85,7 +86,7 @@ function Instance({ session, hour12 }: { session: SessionSpan; hour12: boolean }
 function Body({ detail, hour12, session }: { detail: IdentityDetail; hour12: boolean; session: SessionSpan | null }) {
 	return (
 		<>
-			{session && <Instance session={session} hour12={hour12} />}
+			{session && <SelectedEvent session={session} hour12={hour12} />}
 
 			<Attachments detail={detail} hour12={hour12} />
 
@@ -104,7 +105,7 @@ function Body({ detail, hour12, session }: { detail: IdentityDetail; hour12: boo
 				Everything collected about this process
 				<span>
 					{' '}
-					· {detail.activity.sessions.toLocaleString()} instance{detail.activity.sessions === 1 ? '' : 's'}
+					· {detail.activity.sessions.toLocaleString()} event{detail.activity.sessions === 1 ? '' : 's'}
 				</span>
 				<span aria-hidden> →</span>
 			</Link>
@@ -333,8 +334,8 @@ export function IdentityPanel() {
 							)}
 							{/* Which scale the numbers are on. */}
 							{open && (
-								<span className="sw-detail-scope sw-detail-scope--instance" data-testid="detail-scope">
-									INSTANCE
+								<span className="sw-detail-scope sw-detail-scope--event" data-testid="detail-scope">
+									EVENT
 								</span>
 							)}
 						</div>

@@ -52,6 +52,25 @@ function put(body: unknown) {
 const VALID = { host: 'host.docker.internal', username: 'spinwatch', api_key: KEY };
 
 describe('PUT /platform/credential', () => {
+	for (const probe of ['none', 'failing', 'ok'] as const) {
+		test(`rejects malformed credential fields with probe ${probe}`, async () => {
+			const { app, db, pushes, validated } = makeApp({ probe });
+			for (const body of [
+				null,
+				[],
+				42,
+				...['host', 'username', 'api_key', 'auth_mechanism', 'tls_skip_verify'].map(key => ({ ...VALID, [key]: {} })),
+			]) {
+				const res = await app.fetch(put(body));
+				expect(res.status).toBe(400);
+				expect(getPlatformCredential(db)).toBeNull();
+			}
+			expect(pushes).toHaveLength(0);
+			expect(validated).toHaveLength(0);
+			db.close();
+		});
+	}
+
 	test('stores the credential and installs it on the probe', async () => {
 		const { app, db, pushes } = makeApp();
 

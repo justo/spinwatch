@@ -48,8 +48,9 @@ const MAIN_NAV: NavEntry[] = [
 	{ to: '/markers', label: 'Change markers', icon: 'markers' },
 	{ to: '/settings', label: 'Settings', icon: 'settings' },
 	{ to: '/system', label: 'System', icon: 'system' },
-	{ to: '/logs', label: 'Logs', icon: 'logs' },
 ];
+
+const LOGS_NAV: NavEntry = { to: '/logs', label: 'Logs', icon: 'logs' };
 
 // Beside Sleep inspection, whose findings are its evidence; hidden by the Settings kill switch.
 const CHANGES_NAV: NavEntry = { to: '/changes', label: 'Patches', icon: 'changes' };
@@ -189,15 +190,12 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 					),
 				)}
 
-				{capture?.configured && (
-					<>
-						<div className="sw-probe-label">
-							<span className={'sw-live-dot' + (online ? '' : ' is-offline')} />
-							Probe
-						</div>
-						<NavItem {...CAPTURE_NAV} onNavigate={onNavigate} />
-					</>
-				)}
+				<div className="sw-probe-label">
+					<span className={'sw-live-dot' + (online ? '' : ' is-offline')} />
+					Probe
+				</div>
+				<NavItem {...LOGS_NAV} onNavigate={onNavigate} />
+				{capture?.configured && <NavItem {...CAPTURE_NAV} onNavigate={onNavigate} />}
 
 				<div className="sw-probe-label">Dev</div>
 				{DEBUG_NAV.map(item => (
@@ -206,18 +204,6 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 			</nav>
 
 			<div className="sw-sidebar-foot">
-				{showSignOut && (
-					<button
-						type="button"
-						className="sw-btn sw-btn--ghost sw-signout"
-						onClick={() => {
-							logout();
-							onNavigate?.();
-						}}
-					>
-						Sign out{authStatus?.user ? ` · ${authStatus.user}` : ''}
-					</button>
-				)}
 				{sysInfo?.hostname && <div className="sw-host-line">{sysInfo.hostname}</div>}
 				{sysInfo?.os_version && <div className="sw-host-line sw-host-line--dim">{sysInfo.os_version}</div>}
 				{sysInfo && (
@@ -225,10 +211,25 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 						spinwatch {sysInfo.app_version} ({sysInfo.app_commit})
 					</div>
 				)}
-				<NavLink to="/logs" className="sw-probe-link" onClick={onNavigate}>
-					<span className={'sw-live-dot' + (online ? '' : ' is-offline')} />
-					probe
-				</NavLink>
+				<div className="sw-status-row">
+					<NavLink to="/logs" className="sw-probe-link" onClick={onNavigate}>
+						<span className={'sw-live-dot' + (online ? '' : ' is-offline')} />
+						{online ? 'probe connected' : 'probe unreachable'}
+					</NavLink>
+					{showSignOut && (
+						<button
+							type="button"
+							className="sw-btn sw-btn--ghost sw-signout"
+							title={authStatus?.user ? `Signed in as ${authStatus.user}` : undefined}
+							onClick={() => {
+								logout();
+								onNavigate?.();
+							}}
+						>
+							sign out
+						</button>
+					)}
+				</div>
 			</div>
 		</aside>
 	);

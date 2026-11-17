@@ -40,11 +40,16 @@ export default function System() {
 	const daemon = useDaemonStatus();
 	const compat = useProbeCompat();
 	const [monitoring, setMonitoring] = useState<Record<string, PoolMonitoringState>>({});
+	const [config, setConfig] = useState<Record<string, string> | null>(null);
 
 	useEffect(() => {
 		api
 			.getPoolMonitoring()
 			.then(list => setMonitoring(Object.fromEntries(list.map(p => [p.pool, p.state]))))
+			.catch(() => {});
+		api
+			.getConfig()
+			.then(setConfig)
 			.catch(() => {});
 	}, []);
 
@@ -80,6 +85,12 @@ export default function System() {
 			</Card>
 
 			<Card title="Poll loop" meta={<Badge tone={pollTone}>{pollLabel}</Badge>}>
+				<Field
+					label="Poll interval"
+					value={
+						config ? `${config.poll_interval_seconds ?? '30'}s · ping ${config.ping_interval_seconds ?? '5'}s` : '—'
+					}
+				/>
 				<Field label="Last ping" value={ago(daemon?.seconds_ago ?? null)} />
 				<Field
 					label="Watch paths"

@@ -26,7 +26,9 @@ func mountTableFromRelease(t *testing.T, release string) map[string]string {
 // observed (#281). A miss produces no fact and no log line, so the app's
 // highest-value advisory would simply never appear.
 func TestCanonicalMountFacts_Captured(t *testing.T) {
-	for _, release := range []string{"25.10.7", "27.0.0-RC.1"} {
+	// The -lxc capture has a running 27 container on pool2, which earns no
+	// fact: idle, it wrote nothing after its first four minutes (#374).
+	for _, release := range []string{"25.04.2.6", "25.10.7", "27.0.0-RC.1", "27.0.0-RC.1-lxc"} {
 		t.Run(release, func(t *testing.T) { assertCanonicalFacts(t, canonicalMountFacts(mountTableFromRelease(t, release))) })
 	}
 }

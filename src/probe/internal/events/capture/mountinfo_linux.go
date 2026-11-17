@@ -3,12 +3,15 @@
 package capture
 
 import (
-	"bufio"
 	"context"
+	"fmt"
 	"hash/fnv"
 	"io"
 	"log/slog"
 	"os"
+	"slices"
+
+	"github.com/justo/spinwatch/src/probe/internal/mounttable"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -17,7 +20,7 @@ import (
 // mountSettle keeps a pool import's ~150 mounts to one rediscovery.
 const mountSettle = 500 * time.Millisecond
 
-// watchMountinfo signals the returned channel once a burst of fsType mount
+// watchMountinfo signals the returned channel once a burst of relevant mount
 // changes has settled, within interval of the change. Capacity 1 and a
 // non-blocking send, so a slow consumer collapses a burst into one signal.
 // Returns nil — which blocks forever in a select, leaving discovery to
@@ -31,8 +34,7 @@ func watchMountinfo(ctx context.Context, mountinfoPath string, interval time.Dur
 
 	// Baseline here, not in the goroutine: a mount landing before it is
 	// scheduled would otherwise be baked in and never reported.
-	readBuf := make([]byte, 32*1024)
-	digest := mountinfoDigest(mountinfo, readBuf, fsType)
+	digest := mountinfoDigest(mountinfo, fsType)
 
 	changed := make(chan struct{}, 1)
 	go func() {
@@ -58,7 +60,7 @@ func watchMountinfo(ctx context.Context, mountinfoPath string, interval time.Dur
 				return
 			}
 
-			if current := mountinfoDigest(mountinfo, readBuf, fsType); current != digest {
+			if current := mountinfoDigest(mountinfo, fsType); current != digest {
 				digest = current
 				pending = true
 				lastChange = time.Now()
@@ -76,22 +78,28 @@ func watchMountinfo(ctx context.Context, mountinfoPath string, interval time.Dur
 	return changed
 }
 
-// mountinfoDigest hashes only the fsType lines: nothing else can move a watch
-// path, so host churn (overlays, NFS) must stay off the discovery path.
-func mountinfoDigest(mountinfo *os.File, readBuf []byte, fsType string) uint64 {
+// mountinfoDigest tracks watched filesystems and mounts at or below them.
+// Other filesystem types can hide a translated host path, but unrelated host
+// churn (such as container overlays elsewhere) stays off the discovery path.
+func mountinfoDigest(mountinfo *os.File, fsType string) uint64 {
 	if _, err := mountinfo.Seek(0, io.SeekStart); err != nil {
 		return 0
 	}
-	digest := fnv.New64a()
-	lines := bufio.NewScanner(mountinfo)
-	lines.Buffer(readBuf, len(readBuf))
-	for lines.Scan() {
-		if isFSType(lines.Bytes(), fsType) {
-			digest.Write(lines.Bytes())
+	mounts, err := mounttable.Parse(mountinfo)
+	if err != nil {
+		return 0
+	}
+	var roots []string
+	for _, m := range mounts {
+		if m.FSType == fsType {
+			roots = append(roots, m.Mountpoint)
 		}
 	}
-	if err := lines.Err(); err != nil {
-		return 0
+	digest := fnv.New64a()
+	for _, m := range mounts {
+		if slices.ContainsFunc(roots, func(root string) bool { return under(m.Mountpoint, root) }) {
+			fmt.Fprintf(digest, "%d %d %q %q %q %q\n", m.ID, m.Parent, m.Root, m.Mountpoint, m.FSType, m.Source)
+		}
 	}
 	return digest.Sum64()
 }

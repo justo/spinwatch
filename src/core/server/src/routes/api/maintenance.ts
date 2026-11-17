@@ -1,9 +1,5 @@
 // Database maintenance endpoints: export, import and reset the whole database.
 //
-// These deliberately do NOT require auth to be configured. SpinWatch runs open
-// when the operator sets no credentials (docs/AUTH.md), and gating one corner
-// of /api while the rest answers freely protects nothing.
-//
 // The controls below defend against accidents and hostile pages, not against
 // the operator: POST only (a SameSite=Lax cookie still rides a top-level GET),
 // a confirmation header no cross-origin request can set without a preflight
@@ -20,6 +16,8 @@ import { join } from 'node:path';
 import { type AuthVars, createLoginRateLimiter } from '../../auth';
 import { getAdminAccount } from '../../db/queries/adminAccount';
 import { log } from '../../log';
+import { bumpDataEpoch } from '../../timeline/epoch';
+import { prepareDatabaseFile } from '../../db/files';
 import {
 	backupDatabase,
 	importDatabase,
@@ -147,6 +145,7 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 	// By the time this runs the import or reset has already committed, so a failure
 	// here must not fail the request.
 	function notifyReplaced(): void {
+		bumpDataEpoch();
 		try {
 			onDatabaseReplaced?.();
 		} catch (err) {
@@ -154,8 +153,8 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 		}
 	}
 
-	// Never cached. Credentials, the signing secret and the admin's hash are left out
-	// (EXPORT_OMITTED); API-key hashes stay, since an import restores them.
+	// Never cached. Credential tables, including API-key hashes, are left out
+	// (EXPORT_OMITTED), matching what an import preserves.
 	app.post('/maintenance/export', async c => {
 		const blocked = requireConfirmation(c, 'export');
 		if (blocked) return blocked;
@@ -221,6 +220,7 @@ export function maintenanceRoutes(db: Database, onDatabaseReplaced?: () => void)
 
 		const path = tempPath('import');
 		try {
+			prepareDatabaseFile(path);
 			await Bun.write(path, bytes);
 
 			const result = await exclusive(async () => {

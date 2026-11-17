@@ -5,11 +5,21 @@ type Ctx = { hour12: boolean; setHour12: (v: boolean) => void };
 const TimeFormatContext = createContext<Ctx>({ hour12: true, setHour12: () => {} });
 
 export function TimeFormatProvider({ children }: { children: ReactNode }) {
-	const [hour12, setRaw] = useState(() => localStorage.getItem('timeFormat') !== '24h');
+	const [hour12, setRaw] = useState(() => {
+		try {
+			return localStorage.getItem('timeFormat') !== '24h';
+		} catch {
+			return true;
+		}
+	});
 
 	function setHour12(v: boolean) {
 		setRaw(v);
-		localStorage.setItem('timeFormat', v ? '12h' : '24h');
+		try {
+			localStorage.setItem('timeFormat', v ? '12h' : '24h');
+		} catch {
+			// storage blocked: the choice just doesn't persist
+		}
 	}
 
 	return <TimeFormatContext.Provider value={{ hour12, setHour12 }}>{children}</TimeFormatContext.Provider>;

@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import ProcessDetail from './ProcessDetail';
 import { api } from '../api';
-import type { CauseDetail, DatasetAttachment, Identity, IdentityDetail, IdentityInstance } from '../api';
+import type { CauseDetail, DatasetAttachment, Identity, IdentityDetail, IdentityEvent } from '../api';
 
 function identity(p: Partial<Identity> = {}): Identity {
 	return {
@@ -57,7 +57,7 @@ function detail(p: Partial<IdentityDetail> = {}): IdentityDetail {
 	};
 }
 
-function instance(p: Partial<IdentityInstance> = {}): IdentityInstance {
+function event(p: Partial<IdentityEvent> = {}): IdentityEvent {
 	return {
 		id: 5,
 		pool: 'tank',
@@ -79,13 +79,13 @@ function cause(p: Partial<CauseDetail> = {}): CauseDetail {
 		kind: 'maintenance',
 		operation: 'scrub',
 		activity: {
-			instances: 4,
+			events: 4,
 			wakes: 2,
 			pools: ['tank'],
 			firstActivityAt: 1_770_000_000,
 			lastActivityAt: 1_770_003_600,
 		},
-		instances: [
+		events: [
 			{
 				id: 1,
 				pool: 'tank',
@@ -112,7 +112,7 @@ function show(path = '/processes/1') {
 
 beforeEach(() => {
 	vi.restoreAllMocks();
-	vi.spyOn(api, 'getIdentityInstances').mockResolvedValue([]);
+	vi.spyOn(api, 'getIdentityEvents').mockResolvedValue([]);
 });
 
 describe('ProcessDetail', () => {
@@ -123,7 +123,7 @@ describe('ProcessDetail', () => {
 		await waitFor(() => expect(screen.getByText('middlewared')).toBeInTheDocument());
 		expect(screen.getByText('across all retained history')).toBeInTheDocument();
 		expect(screen.getByText('12')).toBeInTheDocument();
-		expect(screen.getByText('instances')).toBeInTheDocument();
+		expect(screen.getByText('events')).toBeInTheDocument();
 	});
 
 	test('renders the raw facts, including the full command line', async () => {
@@ -210,34 +210,34 @@ describe('ProcessDetail', () => {
 		expect(screen.getByText(/generic-python \(1\)/)).toBeInTheDocument();
 	});
 
-	test('lists the instances behind the totals, newest first, marking the wakes', async () => {
+	test('lists the events behind the totals, newest first, marking the wakes', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
-		vi.spyOn(api, 'getIdentityInstances').mockResolvedValue([
-			instance({ id: 6, startedAt: 1_770_003_000, endedAt: 1_770_003_600, wokeDisk: true }),
-			instance({ id: 5 }),
+		vi.spyOn(api, 'getIdentityEvents').mockResolvedValue([
+			event({ id: 6, startedAt: 1_770_003_000, endedAt: 1_770_003_600, wokeDisk: true }),
+			event({ id: 5 }),
 		]);
 		show();
 
-		await waitFor(() => expect(screen.getByTestId('instance-strip')).toBeInTheDocument());
-		expect(screen.getAllByRole('row')).toHaveLength(3); // header + two instances
+		await waitFor(() => expect(screen.getByTestId('event-strip')).toBeInTheDocument());
+		expect(screen.getAllByRole('row')).toHaveLength(3); // header + two events
 		expect(screen.getByText('WOKE')).toBeInTheDocument();
 	});
 
-	test('an instance still running is not given an end it does not have', async () => {
+	test('an event still running is not given an end it does not have', async () => {
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
-		vi.spyOn(api, 'getIdentityInstances').mockResolvedValue([instance({ endedAt: null })]);
+		vi.spyOn(api, 'getIdentityEvents').mockResolvedValue([event({ endedAt: null })]);
 		show();
 
 		await waitFor(() => expect(screen.getByText('running')).toBeInTheDocument());
 	});
 
-	test('no instances is a stated absence, not an empty table', async () => {
+	test('no events is a stated absence, not an empty table', async () => {
 		// Continuous attribution can be switched off, so this is a real state.
 		vi.spyOn(api, 'getIdentity').mockResolvedValue(detail());
 		show();
 
-		await waitFor(() => expect(screen.getByText(/No instances recorded/)).toBeInTheDocument());
-		expect(screen.queryByTestId('instance-strip')).not.toBeInTheDocument();
+		await waitFor(() => expect(screen.getByText(/No events recorded/)).toBeInTheDocument());
+		expect(screen.queryByTestId('event-strip')).not.toBeInTheDocument();
 	});
 
 	test('qualifies itself when the caller covered several processes', async () => {
@@ -296,7 +296,7 @@ describe('ProcessDetail', () => {
 		await waitFor(() => expect(screen.getByTestId('cause-stats')).toBeInTheDocument());
 		expect(spy).toHaveBeenCalledWith('zfs', 'ZFS scrub');
 		expect(screen.getByText(/runs inside the kernel/)).toBeInTheDocument();
-		expect(screen.getByText('runs recorded')).toBeInTheDocument();
+		expect(screen.getByText('events recorded')).toBeInTheDocument();
 		expect(screen.getByText('WOKE')).toBeInTheDocument();
 		expect(screen.queryByText('COMMAND LINE')).not.toBeInTheDocument();
 		expect(screen.queryByText(/same verdict since it was first seen/)).not.toBeInTheDocument();
@@ -332,7 +332,7 @@ describe('ProcessDetail', () => {
 		expect(screen.queryByText('GUIDANCE')).not.toBeInTheDocument();
 	});
 
-	test('an attribution-backed cause says its instances are wake windows, not runs', async () => {
+	test('an attribution-backed cause says its events are wake windows, not runs', async () => {
 		// Nothing watches it between wakes, so "runs" would overstate this.
 		vi.spyOn(api, 'getCause').mockResolvedValue(
 			cause({
@@ -340,7 +340,7 @@ describe('ProcessDetail', () => {
 				name: 'zed',
 				kind: 'attribution',
 				operation: null,
-				instances: [
+				events: [
 					{
 						id: 3,
 						pool: 'tank',
@@ -355,7 +355,7 @@ describe('ProcessDetail', () => {
 		);
 		show('/processes/journal:zed');
 
-		await waitFor(() => expect(screen.getByText('appearances')).toBeInTheDocument());
+		await waitFor(() => expect(screen.getByText(/^4 events/)).toBeInTheDocument());
 		expect(screen.getByText(/window of a wake this was blamed for/)).toBeInTheDocument();
 		expect(screen.getByText('zed.service · scrub_start')).toBeInTheDocument();
 		expect(screen.getByText('medium')).toBeInTheDocument();

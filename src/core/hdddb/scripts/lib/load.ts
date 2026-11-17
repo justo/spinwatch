@@ -1,0 +1,62 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { parse } from 'yaml';
+import type { FamilyMatch, Overlay } from './merge';
+
+const ROOT = resolve(import.meta.dir, '../..');
+export const UPSTREAM_PATH = resolve(ROOT, 'data/hdddb.upstream.yaml');
+export const CURATED_PATH = resolve(ROOT, 'data/hdddb.curated.yaml');
+
+export type Sources = {
+	upstream: FamilyMatch[];
+	overlays: Overlay[];
+	matches: FamilyMatch[];
+	generic: Record<string, unknown>;
+};
+
+function assert(cond: unknown, msg: string): asserts cond {
+	if (!cond) throw new Error(msg);
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+	typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function assertRegex(pattern: unknown, ctx: string): asserts pattern is string {
+	assert(typeof pattern === 'string', `${ctx} must be a string`);
+	try {
+		new RegExp(pattern, 'i');
+	} catch {
+		throw new Error(`${ctx} is not a valid regex: ${pattern}`);
+	}
+}
+
+function familyMatches(value: unknown, ctx: string): FamilyMatch[] {
+	assert(Array.isArray(value), `${ctx} must be an array`);
+	for (const [i, entry] of value.entries()) {
+		assert(isObject(entry) && typeof entry.name === 'string', `${ctx}[${i}]: missing name`);
+		assertRegex(entry.match, `${ctx}[${i}].match`);
+	}
+	return value as FamilyMatch[];
+}
+
+// Curated notes and state maps are shared through YAML anchors; the default
+// alias budget (100) is a billion-laughs guard sized for untrusted input.
+const readYaml = (path: string): unknown => parse(readFileSync(path, 'utf8'), { maxAliasCount: -1 });
+
+export function loadSources(): Sources {
+	const upstream = familyMatches(readYaml(UPSTREAM_PATH), 'hdddb.upstream.yaml');
+	assert(upstream.length > 0, 'hdddb.upstream.yaml must be a non-empty array');
+
+	const curated = readYaml(CURATED_PATH);
+	assert(isObject(curated), 'hdddb.curated.yaml must be a mapping');
+	assert(isObject(curated.generic), 'hdddb.curated.yaml: missing generic entry');
+	const matches = familyMatches(curated.matches ?? [], 'hdddb.curated.yaml matches');
+	const overlays = curated.overlays ?? [];
+	assert(Array.isArray(overlays), 'hdddb.curated.yaml: overlays must be an array');
+	for (const [i, overlay] of overlays.entries()) {
+		assert(isObject(overlay), `overlay[${i}] must be a mapping`);
+		assertRegex(overlay.name_match, `overlay[${i}].name_match`);
+		if (overlay.model_match !== undefined) assertRegex(overlay.model_match, `overlay[${i}].model_match`);
+	}
+	return { upstream, overlays: overlays as Overlay[], matches, generic: curated.generic };
+}

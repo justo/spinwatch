@@ -232,19 +232,16 @@ func TestSummaryCapabilitiesAreAlwaysAnArray(t *testing.T) {
 	}
 }
 
-// authMiddleware waves everything through when no API key is set, which is the
-// compose default. That is tolerable for reads; it is not for a route that
-// accepts a credential and can repoint the transport at another host.
-func TestCredentialRouteRefusedOnUnauthenticatedTCP(t *testing.T) {
+func TestCredentialRouteRefusedOnTCPWithoutAKey(t *testing.T) {
 	var installed bool
 	s := buildServer(defaultOpts()) // no apiKey
 	s.SetPlatform(connectedStatus, func(platform.Config) error { installed = true; return nil }, nil)
 
-	tcp := s.authMiddleware(s.guardCredentialRoute(s.Handler()))
+	tcp := s.authMiddleware(s.Handler())
 	body := `{"host":"mynas.example","username":"spinwatch","api_key":"` + testAPIKey + `"}`
 	w := doPut(t, tcp, "/platform/credential", body)
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403", w.Code)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", w.Code)
 	}
 	if installed {
 		t.Fatal("credential installed over an unauthenticated TCP listener")
@@ -253,11 +250,7 @@ func TestCredentialRouteRefusedOnUnauthenticatedTCP(t *testing.T) {
 		t.Errorf("refusal echoed the key: %s", w.Body.String())
 	}
 
-	// Reads on the same listener are unaffected.
-	if got := doGet(t, tcp, "/info"); got.Code != http.StatusOK {
-		t.Errorf("/info status = %d", got.Code)
-	}
-	// And the Unix socket, where file permissions are the control, still works.
+	// The Unix socket, where file permissions are the control, still works.
 	if got := doPut(t, s.Handler(), "/platform/credential", body); got.Code != http.StatusNoContent {
 		t.Errorf("socket status = %d, want 204", got.Code)
 	}
@@ -338,16 +331,16 @@ func TestValidateAnswersWithoutInstalling(t *testing.T) {
 	}
 }
 
-func TestValidateIsGuardedLikeTheCredentialRoute(t *testing.T) {
+func TestValidateRefusedOnTCPWithoutAKey(t *testing.T) {
 	s := buildServer(defaultOpts())
 	s.SetPlatform(connectedStatus, func(platform.Config) error { return nil },
 		func(context.Context, platform.Config) platform.Verdict { return platform.Verdict{OK: true} })
-	tcp := s.authMiddleware(s.guardCredentialRoute(s.Handler()))
+	tcp := s.authMiddleware(s.Handler())
 
 	w := doPostBody(t, tcp, "/platform/credential/validate",
 		`{"host":"mynas.example","username":"spinwatch","api_key":"`+testAPIKey+`"}`)
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403 — an open TCP port must not be able to probe arbitrary hosts", w.Code)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401 — an open TCP port must not be able to probe arbitrary hosts", w.Code)
 	}
 }
 

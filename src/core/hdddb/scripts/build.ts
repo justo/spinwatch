@@ -1,21 +1,14 @@
-// Merges data/hdddb.upstream.yaml (machine-owned, name + match) with the
-// power-state overlays in data/hdddb.curated.yaml (human-owned) and emits
-// data/generated/hdddb.ts.
-//
-// For each upstream entry, the first curated overlay whose `name_match` regex
-// matches the entry's `name` contributes power_mgmt / states / notes / variants;
-// `match` always comes from upstream. The curated `generic` entry (match: '.*')
-// is appended last as the fallback.
-//
-// Run: bun scripts/build.ts  (from src/core/hdddb/)
+// Merge upstream families and human-owned matching/power corrections.
+// Run: bun scripts/build.ts (from src/core/hdddb/)
 
-import { mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { mkdirSync, writeFileSync } from 'fs';
 import { resolve } from 'path';
-import { parse } from 'yaml';
+import { tierFingerprint } from './lib/fingerprint';
+import { loadSources } from './lib/load';
+import { mergeFamilies } from './lib/merge';
+import { unreachableOverlays } from './lib/research-coverage';
 
 const ROOT = resolve(import.meta.dir, '..');
-const UPSTREAM_PATH = resolve(ROOT, 'data/hdddb.upstream.yaml');
-const CURATED_PATH = resolve(ROOT, 'data/hdddb.curated.yaml');
 const OUT_DIR = resolve(ROOT, 'data/generated');
 const OUT_PATH = resolve(OUT_DIR, 'hdddb.ts');
 
@@ -32,7 +25,6 @@ const VALID_STATES = new Set([
 	'STANDBY_Y',
 	'STANDBY_Z',
 	'SLEEP',
-	'UNKNOWN',
 ]);
 
 type Raw = Record<string, unknown>;
@@ -40,10 +32,6 @@ type Raw = Record<string, unknown>;
 function assert(cond: boolean, msg: string): asserts cond {
 	if (!cond) throw new Error(msg);
 }
-
-// Fields an overlay contributes to an upstream entry. `name`/`match` are never
-// overlaid — those always come from upstream.
-const OVERLAY_FIELDS = ['power_mgmt', 'states', 'notes', 'variants'] as const;
 
 function validateStatesMap(states: Raw, ctx: string): void {
 	assert(typeof states === 'object', `${ctx}: states must be an object`);
@@ -97,50 +85,16 @@ function validateEntry(e: Raw, i: number): void {
 	}
 }
 
-// ─── Load upstream stubs ──────────────────────────────────────────────────────
+// ─── Load + merge ─────────────────────────────────────────────────────────────
 
-const upstream = parse(readFileSync(UPSTREAM_PATH, 'utf8')) as Raw[];
-assert(Array.isArray(upstream) && upstream.length > 0, 'hdddb.upstream.yaml must be a non-empty array');
-
-// ─── Load curated overlays + generic fallback ─────────────────────────────────
-
-const curated = parse(readFileSync(CURATED_PATH, 'utf8')) as { base?: Raw; overlays?: Raw[]; generic?: Raw };
-const overlays = curated.overlays ?? [];
-assert(Array.isArray(overlays), 'hdddb.curated.yaml: overlays must be an array');
-assert(typeof curated.base === 'object' && curated.base !== null, 'hdddb.curated.yaml: missing base state map');
-assert(typeof curated.generic === 'object' && curated.generic !== null, 'hdddb.curated.yaml: missing generic entry');
-
-// base is the default state→tier map: all of it for drives without researched
-// `states` (bare upstream stubs, generic), and every omitted state for the rest.
-const base = curated.base as Raw;
-validateStatesMap(base, 'base');
-
-const compiledOverlays = overlays.map((o, i) => {
-	const nm = o.name_match;
-	assert(typeof nm === 'string', `overlay[${i}]: missing name_match`);
-	try {
-		return { re: new RegExp(nm, 'i'), overlay: o, matched: 0 };
-	} catch {
-		throw new Error(`overlay[${i}]: name_match regex is invalid: ${nm}`);
-	}
-});
-
-// ─── Merge: overlay power data onto each upstream entry ────────────────────────
-
-const merged: Raw[] = upstream.map(entry => {
-	const name = entry.name as string;
-	const hit = compiledOverlays.find(c => c.re.test(name));
-	if (!hit) return { name, match: entry.match };
-	hit.matched++;
-	const out: Raw = { name, match: entry.match };
-	for (const f of OVERLAY_FIELDS) if (hit.overlay[f] !== undefined) out[f] = hit.overlay[f];
-	return out;
-});
+const { upstream, overlays, matches, generic: curatedGeneric } = loadSources();
+const entries = mergeFamilies(upstream, overlays, matches);
+const merged: Raw[] = entries.map(entry => ({ ...entry.spec }));
 
 // Generic catch-all, always last, always match '.*'. A named stub with no
-// `states` of its own — it inherits base at lookup time like any stub.
-const generic: Raw = { ...curated.generic, match: '.*' };
-assert(generic.states === undefined, 'generic must not define its own states — it inherits base');
+// `states` of its own — it inherits generic defaults at lookup time like any stub.
+const generic: Raw = { ...curatedGeneric, match: '.*' };
+assert(generic.states === undefined, 'generic must not define its own states — it inherits generic defaults');
 merged.push(generic);
 
 // ─── Validate ─────────────────────────────────────────────────────────────────
@@ -150,10 +104,12 @@ for (const [i, entry] of merged.entries()) validateEntry(entry, i);
 
 // A curated overlay that matches no upstream family is dead — usually an
 // upstream rename stranded it. Warn (non-fatal) so it gets noticed.
-for (const [i, c] of compiledOverlays.entries()) {
-	if (c.matched === 0)
-		console.warn(`⚠ overlay[${i}] name_match=${JSON.stringify(c.overlay.name_match)} matched no upstream family`);
+for (const [i, overlay] of overlays.entries()) {
+	if (!entries.some(entry => entry.overlay === overlay))
+		console.warn(`⚠ overlay[${i}] name_match=${JSON.stringify(overlay.name_match)} matched no upstream family`);
 }
+for (const { index, overlay, reason } of unreachableOverlays(upstream, overlays, matches))
+	console.warn(`⚠ overlay[${index}] name_match=${JSON.stringify(overlay.name_match)} is unreachable: ${reason}`);
 
 // ─── Emit ─────────────────────────────────────────────────────────────────────
 
@@ -166,9 +122,10 @@ const banner = [
 	'',
 ].join('\n');
 
-// BASE_STATES backs every state a DriveSpec's own `states` omits (a stub omits all).
-const baseExport = `export const BASE_STATES: NonNullable<DriveSpec['states']> = ${JSON.stringify(base, null, 2)}\n\n`;
-
-writeFileSync(OUT_PATH, `${banner}${baseExport}export const HDDDB: DriveSpec[] = ${JSON.stringify(merged, null, 2)}\n`);
+writeFileSync(
+	OUT_PATH,
+	`${banner}export const TIER_FINGERPRINT = '${tierFingerprint(merged, VALID_STATES)}'\n\n` +
+		`export const HDDDB: DriveSpec[] = ${JSON.stringify(merged, null, 2)}\n`,
+);
 const overlaid = merged.filter(e => e.states !== undefined).length;
 console.log(`hdddb: wrote ${merged.length} entries (${overlaid} with power data) → data/generated/hdddb.ts`);

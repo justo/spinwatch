@@ -48,3 +48,22 @@ describe('password attempt reservations', () => {
 		}
 	});
 });
+
+describe('forgetting addresses (#491)', () => {
+	test('an expired bucket is dropped, so an address that failed once is not kept forever', () => {
+		const now = spyOn(Date, 'now').mockReturnValue(0);
+		try {
+			const limiter = createLoginRateLimiter({ maxAttempts: 1, windowMs: 1000 });
+			const a = limiter.reserve('a');
+			if (!a.allowed) throw new Error('first attempt must be admitted');
+			a.finish(false);
+			expect(limiter.reserve('a').allowed).toBe(false);
+			expect(limiter.tracked()).toBe(1);
+			now.mockReturnValue(2000);
+			limiter.reserve('b');
+			expect(limiter.tracked()).toBe(1);
+		} finally {
+			now.mockRestore();
+		}
+	});
+});

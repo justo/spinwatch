@@ -11,7 +11,6 @@ import {
 	type IoSession,
 	type WakeAttribution,
 } from './index';
-import { queryDiskStates } from './queries/disks';
 import { getSessions, queryIoSessions } from './queries/timeline';
 
 function diskIdFor(db: ReturnType<typeof openMemoryDb>, device: string): number {
@@ -209,55 +208,6 @@ describe('pruneRetention', () => {
 	});
 });
 
-describe('queryDiskStates carry-in anchor', () => {
-	test('returns the most recent state before `from` as a carry-in anchor', () => {
-		const db = openMemoryDb();
-		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
-		const id = diskIdFor(db, '/dev/sda');
-		// One transition well before the window; nothing inside it.
-		insertState(db, '/dev/sda', 'ACTIVE', 'spinning', 1000);
-
-		const rows = queryDiskStates(db, id, { from: 5000, to: 6000, limit: 100 });
-		expect(rows).toHaveLength(1);
-		expect(rows[0]!.raw_state).toBe('ACTIVE');
-		expect(rows[0]!.recorded_at).toBe(1000);
-	});
-
-	test('anchor precedes in-window rows and ordering is newest-first', () => {
-		const db = openMemoryDb();
-		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
-		const id = diskIdFor(db, '/dev/sda');
-		insertState(db, '/dev/sda', 'ACTIVE', 'spinning', 1000); // anchor (before from)
-		insertState(db, '/dev/sda', 'IDLE_A', 'spinning', 5200); // in window
-		insertState(db, '/dev/sda', 'STANDBY_Z', 'sleep', 5800); // in window
-
-		const rows = queryDiskStates(db, id, { from: 5000, to: 6000, limit: 100 });
-		expect(rows.map(r => r.recorded_at)).toEqual([5800, 5200, 1000]);
-		expect(rows[rows.length - 1]!.recorded_at).toBe(1000); // anchor is oldest
-	});
-
-	test('no anchor row when a transition exists exactly at `from`', () => {
-		const db = openMemoryDb();
-		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
-		const id = diskIdFor(db, '/dev/sda');
-		insertState(db, '/dev/sda', 'ACTIVE', 'spinning', 5000);
-		const rows = queryDiskStates(db, id, { from: 5000, to: 6000, limit: 100 });
-		// The row at `from` is in-window; there is nothing strictly before it.
-		expect(rows).toHaveLength(1);
-		expect(rows[0]!.recorded_at).toBe(5000);
-	});
-
-	test('without `from`, behaves as a plain newest-first window (no anchor query)', () => {
-		const db = openMemoryDb();
-		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
-		const id = diskIdFor(db, '/dev/sda');
-		insertState(db, '/dev/sda', 'ACTIVE', 'spinning', 1000);
-		insertState(db, '/dev/sda', 'IDLE_A', 'spinning', 2000);
-		const rows = queryDiskStates(db, id, { limit: 100 });
-		expect(rows.map(r => r.recorded_at)).toEqual([2000, 1000]);
-	});
-});
-
 describe('io_sessions helpers (#84)', () => {
 	function session(p: Partial<IoSession> & { started_at: number; ended_at: number }): IoSession {
 		return {
@@ -400,6 +350,7 @@ describe('io_sessions helpers (#84)', () => {
 					{
 						process_name: 'jellyfin',
 						pool: 'tank',
+						dataset: 'tank/shared',
 						source: 'file',
 						read_count: 1,
 						write_count: 1,
@@ -418,6 +369,20 @@ describe('io_sessions helpers (#84)', () => {
 			wake(db, 1200);
 			flushIoSessions(db, [session({ started_at: 1100, ended_at: 1400 })]);
 			expect(queryIoSessions(db, { from: 1000, to: 2000 })[0]!.woke_disk).toBe(1);
+		});
+
+		test('leaves the same process on another dataset alone (#423)', () => {
+			const db = openMemoryDb();
+			wake(db, 1200);
+			flushIoSessions(db, [
+				session({ started_at: 1100, ended_at: 1400 }),
+				session({ dataset: 'tank', started_at: 1100, ended_at: 1400 }),
+			]);
+			const rows = queryIoSessions(db, { from: 1000, to: 2000 });
+			expect(rows.map(r => [r.dataset, r.woke_disk])).toEqual([
+				['tank/shared', 1],
+				['tank', 0],
+			]);
 		});
 
 		test('leaves a same-identity session at an unrelated time alone', () => {

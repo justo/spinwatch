@@ -10,18 +10,19 @@ import { PoolTimelinePanel } from '../components/timeline/PoolTimelinePanel';
 import { TimelineGroupProvider } from '../components/timeline/TimelineGroupProvider';
 import { useTimelineData } from '../components/timeline/hooks/useTimelineData';
 import { poolSections } from '../components/timeline/lib/pools';
-import { fleetAsleepPct } from '../components/timeline/tracks/powerStatePalette';
+import { fleetAsleepPct } from '../components/timeline/lib/stateSeries';
+import { useSeries } from '../components/timeline/hooks/useSeries';
 import { HOUR } from '../components/timeline/lib/timeWindow';
 import { WakeCausesCard } from '../components/WakeCausesCard';
 import { AlertList } from '../components/AlertList';
 import { KnowledgeDigestCard } from '../components/KnowledgeDigestCard';
+import { TierNoticeCard } from '../components/TierNoticeCard';
 
 const DASHBOARD_GROUP = 'dashboard';
 
 export default function Dashboard() {
 	const drives = useStore(useShallow(selectDrives));
 	const poolStatus = useStore(selectPoolStatus);
-	const historyMap = useStore(s => s.history);
 	const alertCounts = useStore(useShallow(selectAlertCounts));
 	const daemon = useDaemonStatus();
 	const [stats, setStats] = useState<Stats | null>(null);
@@ -62,16 +63,9 @@ export default function Dashboard() {
 	const attached = drives.filter(d => d.present !== false && d.current_tier !== 'unsupported');
 	const sleeping = attached.filter(d => d.current_tier === 'sleep').length;
 	const total = attached.length;
-	const win24 = useMemo(() => ({ start: now - 24 * HOUR, end: now }), [now]);
-	const asleep24h = useMemo(
-		() =>
-			fleetAsleepPct(
-				drives.map(d => historyMap[d.serial ?? d.device]?.segments ?? []),
-				win24,
-				now,
-			),
-		[drives, historyMap, win24, now],
-	);
+	// Its own last 24h from the tile cache, not whatever window the loader holds (#467).
+	const last24h = useSeries(drives, now - 24 * HOUR, now);
+	const asleep24h = useMemo(() => fleetAsleepPct(last24h, { start: now - 24 * HOUR, end: now }, now), [last24h, now]);
 	const online = daemon?.online ?? false;
 
 	return (
@@ -86,7 +80,7 @@ export default function Dashboard() {
 				<StatPill
 					label="WAKE EVENTS · 24H"
 					value={String(stats?.wakes_24h ?? 0)}
-					tone={(stats?.wakes_24h ?? 0) > 100 ? 'warn' : undefined}
+					tone={(stats?.wakes_24h ?? 0) > 0 ? 'warn' : undefined}
 				/>
 				<StatPill label="WAKE EVENTS · 7D" value={String(stats?.wakes_7d ?? 0)} />
 			</div>
@@ -135,6 +129,7 @@ export default function Dashboard() {
 
 			{/* Renders only when a knowledge-base change actually identified something. */}
 			<KnowledgeDigestCard />
+			<TierNoticeCard />
 
 			{/* ── Secondary row: Wake causes + Alerts ── */}
 			<div className="sw-grid-2" style={{ marginTop: 12 }}>

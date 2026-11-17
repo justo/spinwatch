@@ -60,7 +60,7 @@ export const REMEDY = {
 			disk: 'backup-1',
 			pool: 'backup',
 			model: 'MODEL-A-VERY-LONG-MODEL-STRING-0123456789',
-			summary: 'Spinning with no platter I/O for 3h 51m, past its 30 min standby timer.',
+			summary: 'Spinning with no platter I/O for 3h 51m, beyond the expected standby window for its 30 min timer.',
 		},
 	],
 	changes: ['Unloads the drivetemp kernel driver at boot and every hour, which stops the temperature reads.'],

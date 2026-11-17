@@ -1,10 +1,11 @@
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import { Hono } from 'hono';
+import { Database } from 'bun:sqlite';
 import { openMemoryDb } from '../../db';
 import { initAuth, authMiddleware, type AuthConfig } from '../../auth';
 import { bootstrapAdminAccount } from '../../auth/bootstrap';
 import { getAdminAccount } from '../../db/queries/adminAccount';
-import { verifyApiKey } from '../../db/queries/apiKeys';
+import { createApiKey, deleteApiKey, verifyApiKey } from '../../db/queries/apiKeys';
 import { authRoutes } from '../auth';
 import { apiRoutes } from '.';
 import { readCapped } from './maintenance';
@@ -13,6 +14,7 @@ import { registerDisk } from '../../db';
 import { setStoredLogLevel } from '../../db/queries/logLevels';
 import { log } from '../../log';
 import { afterDatabaseReplaced } from '../../logLevels';
+import { dataEpoch } from '../../timeline/epoch';
 
 const CREDS = { AUTH_USERNAME: 'admin', AUTH_PASSWORD: 'hunter22', AUTH_SECRET: 'test-secret' };
 
@@ -177,6 +179,57 @@ describe('database maintenance — import', () => {
 		expect(serials).toEqual(['SERIAL123']);
 	});
 
+	test('an import ignores planted and revoked tokens while existing integrations keep working', async () => {
+		const { app, db } = await makeApp();
+		const cookie = await sessionCookie(app);
+		const revoked = createApiKey(db, 'revoked', 'write');
+		const payload = Database.deserialize(db.serialize());
+		const planted = createApiKey(payload, 'planted', 'write').token;
+		const bytes = new Uint8Array(payload.serialize());
+		payload.close();
+		deleteApiKey(db, revoked.key.id);
+		const live = createApiKey(db, 'live', 'read').token;
+
+		const res = await call(app, cookie, 'import', { body: upload(bytes) });
+		expect(res.status).toBe(200);
+		for (const [token, status] of [
+			[planted, 401],
+			[revoked.token, 401],
+			[live, 200],
+		] as const) {
+			const response = await app.fetch(req('/api/config', { headers: { Authorization: `Bearer ${token}` } }));
+			expect(response.status).toBe(status);
+		}
+		expect((await app.fetch(req('/api/config', { headers: { cookie } }))).status).toBe(200);
+	});
+
+	test.each([
+		[
+			'view',
+			'DROP TABLE change_markers; CREATE VIEW change_markers AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT x AS id FROM c',
+		],
+		['trigger', 'CREATE TRIGGER t AFTER INSERT ON change_markers BEGIN SELECT 1; END'],
+		['virtual table', 'CREATE VIRTUAL TABLE v USING fts5(x)'],
+	])('rejects a payload with a %s before changing live data', async (_kind, sql) => {
+		const { app, db, replaced } = await makeApp();
+		const cookie = await sessionCookie(app);
+		registerDisk(db, { serial: 'SERIAL123', model: 'Demo Drive', device: '/dev/sdb', pool: 'mypool' });
+		const payload = openMemoryDb();
+		payload.exec(sql);
+		const bytes = new Uint8Array(payload.serialize());
+		payload.close();
+		const before = dataEpoch();
+
+		const res = await call(app, cookie, 'import', { body: upload(bytes) });
+		expect(res.status).toBe(400);
+		expect((await body(res)).error).toContain('unexpected');
+		expect((db.query('SELECT serial FROM disks').all() as { serial: string }[]).map(r => r.serial)).toEqual([
+			'SERIAL123',
+		]);
+		expect(replaced.count).toBe(0);
+		expect(dataEpoch()).toBe(before);
+	});
+
 	test('preserves the session-signing secret, so a crafted backup cannot plant one', async () => {
 		const { app, db } = await makeApp();
 		const cookie = await sessionCookie(app);
@@ -256,8 +309,10 @@ describe('database maintenance — the poll loop is told the database changed', 
 	test('reset notifies', async () => {
 		const { app, replaced } = await makeApp();
 		const cookie = await sessionCookie(app);
+		const before = dataEpoch();
 		await call(app, cookie, 'reset');
 		expect(replaced.count).toBe(1);
+		expect(dataEpoch()).not.toBe(before);
 	});
 
 	test('import notifies', async () => {
@@ -265,22 +320,28 @@ describe('database maintenance — the poll loop is told the database changed', 
 		const cookie = await sessionCookie(app);
 		const snapshot = new Uint8Array(await (await call(app, cookie, 'export')).arrayBuffer());
 
+		const before = dataEpoch();
 		await call(app, cookie, 'import', { body: upload(snapshot) });
 		expect(replaced.count).toBe(1);
+		expect(dataEpoch()).not.toBe(before);
 	});
 
 	test('export does not notify — it changes nothing', async () => {
 		const { app, replaced } = await makeApp();
 		const cookie = await sessionCookie(app);
+		const before = dataEpoch();
 		await call(app, cookie, 'export');
 		expect(replaced.count).toBe(0);
+		expect(dataEpoch()).toBe(before);
 	});
 
 	test('a rejected import does not notify', async () => {
 		const { app, replaced } = await makeApp();
 		const cookie = await sessionCookie(app);
+		const before = dataEpoch();
 		await call(app, cookie, 'import', { body: upload(new TextEncoder().encode('not a database')) });
 		expect(replaced.count).toBe(0);
+		expect(dataEpoch()).toBe(before);
 	});
 });
 
@@ -454,46 +515,21 @@ describe('database export — password', () => {
 		expect((await call(app, cookie, 'export')).status).toBe(429);
 	});
 
-	test('minting another API key cannot escape an account export lockout', async () => {
-		const { app } = await makeApp({ ...CREDS, API_TOKEN: 'demo-api-token' });
-		const cookie = await sessionCookie(app);
-		const mint = async (name: string, token: string) => {
-			const res = await app.fetch(
-				req('/api/keys', {
-					method: 'POST',
-					headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-					body: JSON.stringify({ name }),
-				}),
-			);
-			expect(res.status).toBe(201);
-			return ((await res.json()) as { token: string }).token;
-		};
-		const first = await mint('demo-first', 'demo-api-token');
-		for (let i = 0; i < 5; i++) {
-			const res = await call(app, '', 'export', {
-				headers: { Authorization: `Bearer ${first}` },
-				body: JSON.stringify({ password: 'nope' }),
-			});
-			expect(res.status).toBe(403);
-		}
-		const replacement = await mint('demo-replacement', first);
-		for (const token of [first, replacement, 'demo-api-token']) {
-			const res = await call(app, '', 'export', { headers: { Authorization: `Bearer ${token}` } });
-			expect(res.status).toBe(429);
-			expect(res.headers.get('Retry-After')).toBeTruthy();
-		}
-		expect((await call(app, cookie, 'export')).status).toBe(429);
-		expect(
-			(
-				await app.fetch(
-					req('/api/auth/login', {
-						method: 'POST',
-						headers: { 'Content-Type': 'application/json' },
-						body: JSON.stringify({ username: 'admin', password: 'hunter22' }),
-					}),
-				)
-			).status,
-		).toBe(200);
+	test('an API token reaches neither the export nor key minting, whatever its access (#496)', async () => {
+		const { app } = await makeApp({ ...CREDS, API_TOKEN: 'demo-api-token', API_TOKEN_ACCESS: 'write' });
+		const mint = await app.fetch(
+			req('/api/keys', {
+				method: 'POST',
+				headers: { Authorization: 'Bearer demo-api-token', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ name: 'demo' }),
+			}),
+		);
+		expect(mint.status).toBe(403);
+		const res = await call(app, '', 'export', {
+			headers: { Authorization: 'Bearer demo-api-token' },
+			body: JSON.stringify({ password: 'hunter22' }),
+		});
+		expect(res.status).toBe(403);
 	});
 
 	test('refused without the admin password, or with a wrong one', async () => {

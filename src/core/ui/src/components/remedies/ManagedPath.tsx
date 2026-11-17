@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ManagedPreview, RemedyActionResult, RemedyView } from '@spinwatch/shared';
 import { api } from '../../api';
-import { DeleteWriteKey, RootWarning } from './WriteKeyControls';
+import { DeleteWriteKey, PausedNote, RootWarning } from './WriteKeyControls';
 
 // The managed path (#430): SpinWatch makes the TrueNAS entries itself, after the
 // operator has seen them exactly and typed a confirmation.
@@ -32,14 +32,16 @@ function WriteKey({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => 
 	return (
 		<div className="sw-remedy__key" data-section="write-key">
 			<RootWarning />
-			{key.configured ? (
+			{key.configured && (
 				<div className="sw-remedy__key-row">
 					<span className="sw-remedy__text">
-						A write key for <code>{key.username}</code> is stored.
+						A write key for <code>{key.username}</code> is stored.{' '}
+						{key.paused_for !== undefined && <PausedNote address={key.paused_for} />}
 					</span>
 					<DeleteWriteKey onDeleted={onChanged} onError={setError} />
 				</div>
-			) : (
+			)}
+			{(!key.configured || key.paused_for !== undefined) && (
 				<form
 					className="sw-remedy__key-form"
 					onSubmit={e => {
@@ -214,8 +216,7 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 	};
 
 	return (
-		<div className="sw-remedy__path" data-path="managed">
-			<h3 className="sw-remedy__path-title">Let SpinWatch manage it</h3>
+		<div className="sw-remedy__managed">
 			<WriteKey remedy={remedy} onChanged={onChanged} />
 
 			{m.recorded && (

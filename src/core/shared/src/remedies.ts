@@ -132,7 +132,11 @@ export type RemedyActionResult = {
 };
 
 // The SYSTEM_CRON_WRITE key: never the key itself, on any route.
-export type RemedyWriteKeyInfo = { configured: false } | { configured: true; username: string; updated_at: number };
+// `paused_for` is set while the TrueNAS address differs from the one the key was
+// entered for (empty when that is unknown): stored, but lent to nothing.
+export type RemedyWriteKeyInfo =
+	| { configured: false }
+	| { configured: true; username: string; updated_at: number; paused_for?: string };
 
 export type RemedyManagedView = {
 	available: boolean;

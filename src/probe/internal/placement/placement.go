@@ -97,11 +97,14 @@ type AppsConfig struct {
 // no canonical mountpoint, and no release in the support window predates the
 // Docker apps migration (docs/PLATFORM-SUPPORT.md).
 //
+// 27's container datasets (`/mnt/.truenas_containers/<pool>`) are absent too: an
+// idle container is quiet, so the mount says nothing about the pool (#374).
+//
 // The Docker data-root is IX_APPS_MOUNT_PATH/docker, a dataset of its own, so
 // the socket that used to be asked for it is not needed (#232).
 //
-// UNVALIDATED(#281): all three paths are observed on 25.10.7 and 27.0.0-RC.1
-// (testdata/mountinfo). Stability across 25.04 is still assumed. Since #225 and #345 these are only the fallback for a
+// All three paths are observed on 25.04.2.6, 25.10.7 and 27.0.0-RC.1
+// (testdata/mountinfo). Since #225 and #345 they are only the fallback for a
 // platform that cannot answer, where a miss still produces no fact and no log line.
 const (
 	appsMount = "/mnt/.ix-apps"

@@ -27,7 +27,7 @@ describe('RemedyCard', () => {
 		expect(screen.getByText('Offered')).toBeInTheDocument();
 		const why = container.querySelector('[data-section="why"]') as HTMLElement;
 		expect(within(why).getByText(/backup-1/)).toBeInTheDocument();
-		expect(within(why).getByText(/past its 30 min standby timer/)).toBeInTheDocument();
+		expect(within(why).getByText(/beyond the expected standby window for its 30 min timer/)).toBeInTheDocument();
 		expect(within(why).getByRole('link', { name: 'See the Sleep inspection' })).toHaveAttribute('href', '/inspection');
 		expect(screen.getByText(/Unloads the drivetemp/)).toBeInTheDocument();
 		expect(screen.getByText('No SATA disk temperatures in TrueNAS.')).toBeInTheDocument();
@@ -78,8 +78,27 @@ describe('RemedyCard', () => {
 		expect(screen.getByText('Script location')).toBeInTheDocument();
 	});
 
-	test('the managed path shows, disabled, with its reason', () => {
+	test('the two paths are tabs, do-it-yourself first', async () => {
+		show(remedyFixture());
+		expect(screen.getByRole('tab', { name: 'Do it yourself' })).toHaveAttribute('aria-selected', 'true');
+		expect(screen.queryByRole('button', { name: 'Preview the change' })).toBeNull();
+		await userEvent.click(screen.getByRole('tab', { name: 'SpinWatch managed' }));
+		expect(screen.getByRole('button', { name: 'Preview the change' })).toBeInTheDocument();
+		expect(screen.queryByRole('combobox')).toBeNull();
+	});
+
+	test('a fix SpinWatch applied opens on the managed tab', () => {
+		show(
+			remedyFixture({
+				status: { state: 'applied_by_spinwatch', summary: 's', facts: [], in_effect: true, confirmed: true },
+			}),
+		);
+		expect(screen.getByRole('tab', { name: 'SpinWatch managed' })).toHaveAttribute('aria-selected', 'true');
+	});
+
+	test('the managed path shows, disabled, with its reason', async () => {
 		const { container } = show(remedyFixture());
+		await userEvent.click(screen.getByRole('tab', { name: 'SpinWatch managed' }));
 		const managed = container.querySelector('[data-path="managed"]') as HTMLElement;
 		expect(within(managed).getByRole('button', { name: 'Preview the change' })).toBeDisabled();
 		expect(within(managed).getByText(/SYSTEM_CRON_WRITE role, entered below/)).toBeInTheDocument();

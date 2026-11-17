@@ -1,3 +1,4 @@
+import { matchSpec } from '@spinwatch/hdddb';
 import type { PoolAccess } from '@spinwatch/shared';
 import { getDaemonStatus } from '../db/queries/daemon';
 import { upsertConfig } from '../db/queries/config';
@@ -171,12 +172,12 @@ describe('poller per-pool wake grouping (#23)', () => {
 });
 
 describe('poller follower wakes', () => {
-	function splitProbe(a: { current: string }, b: { current: string }): ProbeClient {
+	function splitProbe(a: { current: string }, b: { current: string }, model = 'WD'): ProbeClient {
 		return {
 			describe: () => 'fake',
 			drives: async () => [
-				{ device: '/dev/sda', pool: 'tank', model: 'WD', state: a.current, serial: 'S-A' },
-				{ device: '/dev/sdb', pool: 'tank', model: 'WD', state: b.current, serial: 'S-B' },
+				{ device: '/dev/sda', pool: 'tank', model, state: a.current, serial: 'S-A' },
+				{ device: '/dev/sdb', pool: 'tank', model, state: b.current, serial: 'S-B' },
 			],
 			health: async () => {},
 			info: async () => ({ watch_paths: [], monitored_devices: [] }),
@@ -185,12 +186,12 @@ describe('poller follower wakes', () => {
 		} as unknown as ProbeClient;
 	}
 
-	async function run(a: { current: string }, b: { current: string }, steps: (() => void)[]) {
+	async function run(a: { current: string }, b: { current: string }, steps: (() => void)[], model = 'WD') {
 		const db = openMemoryDb();
 		const handle = startPoller({
 			db,
 			stream: new EventStream(),
-			probe: splitProbe(a, b),
+			probe: splitProbe(a, b, model),
 			log: silent,
 			intervalOverrideSeconds: 1,
 		});
@@ -212,6 +213,50 @@ describe('poller follower wakes', () => {
 		expect(wakes).toHaveLength(1);
 		const members = db.prepare('SELECT disk_id FROM wake_event_disks WHERE wake_event_id=?').all(wakes[0]!.id);
 		expect(members).toHaveLength(2);
+	});
+
+	test.each([
+		{
+			name: 'joins a leader whose model-specific low-power state looks asleep generically',
+			leader: 'STANDBY_Y',
+			expectedWakes: 1,
+		},
+		{
+			name: 'does not join a leader whose model-specific sleep state looks awake generically',
+			leader: 'IDLE_C',
+			expectedWakes: 2,
+		},
+	])('$name', async ({ leader, expectedWakes }) => {
+		const model = 'ST16000NM001G-2KK103';
+		const spec = matchSpec(model);
+		const original = spec.states;
+		spec.states = { ...original, STANDBY_Y: { tier: 'low_power' }, IDLE_C: { tier: 'sleep' } };
+		try {
+			const a = { current: 'STANDBY_Z' };
+			const b = { current: 'STANDBY_Z' };
+			const db = await run(
+				a,
+				b,
+				[
+					() => (a.current = 'ACTIVE'),
+					() => {
+						a.current = leader;
+						b.current = 'ACTIVE';
+					},
+				],
+				model,
+			);
+			const wakes = db.prepare('SELECT id FROM wake_events ORDER BY id').all() as { id: number }[];
+			expect(wakes).toHaveLength(expectedWakes);
+			const members = wakes.map(
+				w =>
+					(db.prepare('SELECT COUNT(*) AS n FROM wake_event_disks WHERE wake_event_id = ?').get(w.id) as { n: number })
+						.n,
+			);
+			expect(members).toEqual(expectedWakes === 1 ? [2] : [1, 1]);
+		} finally {
+			spec.states = original;
+		}
 	});
 
 	test('a drive waking beside a peer that never slept is a wake of its own', async () => {
@@ -288,6 +333,13 @@ describe('poller drives with no power reading (#204, #356)', () => {
 		const db = await run(drive, ['something smartctl never said']);
 		expect(db.prepare('SELECT id FROM wake_events').all()).toHaveLength(0);
 		expect(rows(db).at(-1)).toEqual({ raw_state: 'UNKNOWN', tier: 'unreadable' });
+	});
+
+	test('unknown bytes are persisted without inventing a wake', async () => {
+		const drive = { device: '/dev/sda', pool: 'tank', model: 'WD', serial: 'SERIAL123', state: 'STANDBY' };
+		const db = await run(drive, ['UNKNOWN 0x7f']);
+		expect(db.prepare('SELECT id FROM wake_events').all()).toHaveLength(0);
+		expect(rows(db).at(-1)).toEqual({ raw_state: 'UNKNOWN 0x7f', tier: 'unreadable' });
 	});
 
 	test('an unsupported drive is still registered by serial and stamped present each tick', async () => {
@@ -991,6 +1043,7 @@ describe('poller wake attribution robustness', () => {
 			describe: () => 'fake',
 			drives: async () => {
 				driveCalls++;
+				if (state.current === 'BROKEN') return [null] as never;
 				return [{ device: '/dev/sda', pool: 'tank', model: 'WD', state: state.current, serial: 'S1' }];
 			},
 			// /health is a bare 200 with no body (#88).
@@ -1003,8 +1056,7 @@ describe('poller wake attribution robustness', () => {
 			pools: async () => [],
 			eventsQuery: async () => [],
 			zfsActivity: async () => [],
-			// Malformed payload: a member is null, so the txg classifier throws while
-			// attributing the wake — a throw the per-source try/catch does not cover.
+			// A malformed payload only costs that source, not the wake or the tick.
 			zfsTxgs: async () => [null],
 			journalEntries: async () => [],
 			sleep: async () => {},
@@ -1019,11 +1071,13 @@ describe('poller wake attribution robustness', () => {
 		});
 		await handle.started;
 
-		// Park the drive, then spin it up so the next tick attributes a wake and throws.
 		state.current = 'STANDBY';
 		await Bun.sleep(60);
 		state.current = 'ACTIVE';
 		await Bun.sleep(60);
+		state.current = 'BROKEN';
+		await Bun.sleep(60);
+		state.current = 'ACTIVE';
 
 		const afterThrow = driveCalls;
 		await Bun.sleep(120);

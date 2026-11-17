@@ -21,6 +21,10 @@ import {
 // See the `src/inspection/timerReset.ts` row in src/core/server/CLAUDE.md.
 
 export const TIMER_RESET_WINDOW_SECONDS = 86_400;
+// A tolerance, not a firmware guarantee: generous enough that a drive sleeping late is not flagged (#419).
+function graceSeconds(timer: number): number {
+	return Math.round(Math.min(Math.max(timer / 3, 5 * 60), 20 * 60));
+}
 
 export type TimerResetOutcome =
 	| 'raises'
@@ -91,9 +95,7 @@ export function observeTimerReset(
 	const out = new Map<number, TimerResetObservation>();
 	for (const m of members) {
 		const timer = timerSeconds(m.standby);
-		// UNVALIDATED(#419): that firmware sleeps within one poll of T. A model that
-		// sleeps later flags as having its timer reset when nothing is resetting it.
-		const threshold = timer === null ? null : timer + pollSeconds + PLATTER_BUCKET_SECONDS;
+		const threshold = timer === null ? null : timer + graceSeconds(timer) + pollSeconds + PLATTER_BUCKET_SECONDS;
 		const changed = m.standbyChangedAt !== null && m.standbyChangedAt > outer.from;
 		const window = { from: changed ? m.standbyChangedAt! : outer.from, to };
 		const base: TimerResetObservation = {
@@ -190,7 +192,7 @@ const ENDED_COPY: Record<QuietStretch['endedBy'], string> = {
 	window: 'nothing: still quiet at the last measured minute',
 };
 const CANDIDATES =
-	'Something is sending this drive commands that reset its idle timer without moving data. Candidates: temperature or SMART polling, a vendor tool, SpinWatch’s own periodic reads (a daily identity read and a 6-hourly EPC read, both only while the drive spins, #416), or a timer that never reached the drive (#226).';
+	'Commands may be resetting its idle timer without moving data. Candidates: temperature or SMART polling, a vendor tool, SpinWatch’s own periodic reads (a daily identity read and a 6-hourly EPC read, both only while the drive spins, #416), or a timer that never reached the drive (#226).';
 
 function stretchFact(now: number, s: QuietStretch): string {
 	const length = `${s.truncated ? 'at least ' : ''}${elapsed(s.seconds)}`;
@@ -201,29 +203,29 @@ function stretchFact(now: number, s: QuietStretch): string {
 function raisesSummary(o: TimerResetObservation): string {
 	const s = o.longestQuiet!;
 	const timer = elapsed(o.timerSeconds!);
-	const lead = `Spinning with no platter I/O for ${s.truncated ? 'at least ' : ''}${elapsed(s.seconds)}, past its ${timer} standby timer${
+	const lead = `Spinning with no platter I/O for ${s.truncated ? 'at least ' : ''}${elapsed(s.seconds)}, beyond the expected standby window for its ${timer} timer${
 		s.lowPower ? ' (part of it in reduced-RPM idle, which is still awake)' : ''
 	}.`;
-	if (o.driveTimer === 'disabled') {
-		return `${lead} The drive reports its standby timer as disabled, so it may never have taken the ${timer} TrueNAS set (#226).`;
-	}
-	if (o.driveTimer !== null && o.driveTimer !== o.timerSeconds) {
-		return `${lead} The drive reports its standby timer as ${elapsed(o.driveTimer)}, not the ${timer} TrueNAS set.`;
-	}
+	const epc =
+		o.driveTimer === 'disabled'
+			? ' The drive reports EPC Standby Z disabled; it may still honour HDD Standby.'
+			: o.driveTimer !== null && o.driveTimer !== o.timerSeconds
+				? ` The drive reports EPC Standby Z as ${elapsed(o.driveTimer)}; this does not verify the ${timer} HDD Standby timer.`
+				: '';
 	const poll =
 		o.powerPollSince === null
 			? ' This probe does not report the CHECK POWER MODE poll (#414), so SpinWatch’s own per-tick IDENTIFY may be the cause (#407).'
 			: s.from < o.powerPollSince
 				? ' This stretch predates SpinWatch’s CHECK POWER MODE poll (#414); before it, every tick sent IDENTIFY, which reset some drives’ timers (#407).'
 				: ' SpinWatch’s per-tick poll is a single CHECK POWER MODE (#414).';
-	return `${lead} ${CANDIDATES}${poll}`;
+	return `${lead} ${CANDIDATES}${epc}${poll}`;
 }
 
 export function timerResetCheck(o: TimerResetObservation, now: number): InspectionCheck {
 	const threshold = o.thresholdSeconds === null ? '' : elapsed(o.thresholdSeconds);
 	const facts: InspectionFact[] = [];
 	const applies = !['unsupported', 'always_on', 'no_standby'].includes(o.outcome);
-	if (applies && o.standby !== null) {
+	if (applies && o.standby !== null && o.timerSeconds !== null) {
 		facts.push({ label: 'HDD Standby', value: standbyLabel(o.standby) });
 		if (o.driveTimer !== null) {
 			facts.push({
@@ -233,7 +235,7 @@ export function timerResetCheck(o: TimerResetObservation, now: number): Inspecti
 		}
 		facts.push({
 			label: 'Flags past',
-			value: `${threshold} (the timer, one ${elapsed(o.pollSeconds)} poll and one minute)`,
+			value: `${threshold} (the timer, ${elapsed(graceSeconds(o.timerSeconds))} grace, one ${elapsed(o.pollSeconds)} poll and one minute)`,
 		});
 	}
 	if (o.standbyChangedAt !== null) facts.push({ label: 'HDD Standby changed', value: ago(now, o.standbyChangedAt) });
@@ -259,7 +261,7 @@ export function timerResetCheck(o: TimerResetObservation, now: number): Inspecti
 	const since = o.standbyChangedAt === null ? 'in the last 24h' : 'since HDD Standby changed';
 	const verdict = (v: InspectionCheck['verdict'], summary: string): InspectionCheck => ({
 		id: 'timer_reset',
-		input: 'Idle timer being reset',
+		input: 'Possible idle timer resets',
 		issues: [409],
 		status: 'shipped',
 		verdict: v,
@@ -303,9 +305,9 @@ export function timerResetCheck(o: TimerResetObservation, now: number): Inspecti
 		case 'io_explains':
 			return verdict(
 				'none',
-				`Did not sleep ${since}, but platter I/O broke every quiet stretch before ${threshold}${
+				`Did not sleep ${since}, but no measured quiet, spinning stretch exceeded ${threshold}${
 					s ? ` (longest ${elapsed(s.seconds)})` : ''
-				}, so the I/O explains it.`,
+				}.`,
 			);
 		case 'raises':
 			return verdict('flag', raisesSummary(o));

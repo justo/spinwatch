@@ -16,13 +16,14 @@ async function stub(page: Page, on: boolean) {
 
 const card = '[data-remedy="truenas-spindown"]';
 
-test('the nav leads to the page and the card renders both paths', async ({ page, consoleErrors }) => {
+test('the nav leads to the page and the card offers both paths as tabs', async ({ page, consoleErrors }) => {
 	await stub(page, true);
 	await page.goto('/inspection', { waitUntil: 'domcontentloaded' });
 	await page.getByRole('link', { name: 'Patches' }).click();
 	await expect(page).toHaveURL(/\/changes$/);
 	await expect(page.locator(card)).toBeVisible();
 	await expect(page.locator(`${card} [data-path="diy"]`)).toBeVisible();
+	await page.getByRole('tab', { name: 'SpinWatch managed' }).click();
 	await expect(page.getByRole('button', { name: 'Preview the change' })).toBeDisabled();
 	expect(consoleErrors).toEqual([]);
 });

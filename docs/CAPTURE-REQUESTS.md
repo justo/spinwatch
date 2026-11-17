@@ -83,7 +83,8 @@ used to run `zfs mount -j`, which lists the same table.
 same moment; a test holds the table to reproducing every entry the command gave.
 It settles #281 on both: `/var/db/system` is `<pool>/.system`, `/mnt/.ix-apps` is
 `<pool>/ix-apps`, and the Docker data-root is a dataset of its own one level
-inside it. 25.04 is what remains.
+inside it. **25.04.2.6 captured 2026-11-17** (#486) with the same three paths, so
+#281's marker is gone; #277's NVMe naming is what remains here.
 
 ## 4. journalctl — #278
 
@@ -182,27 +183,12 @@ correction. Each failure is a feature switching itself off quietly.
 
 Two trains matter (25.10 and 27) but one is enough to start.
 
-## 7. Version banners and nsenter — #282
+## 7. Version banners and nsenter — retired (#282)
 
-| | |
-|---|---|
-| Source | Either, except `openSeaChest`, which is not installed on the rig |
-| Wakes drives | **No** |
-| Run as | root |
-
-```sh
-zfs version; hdparm -V; journalctl --version
-openSeaChest_PowerControl --version
-# And the two failure paths the classifier keys on, from inside the probe container:
-nsenter --target 1 --mount -- nosuchbinary ; echo "exit=$?"
-```
-
-**Answered 2026-09-20** for the nsenter half — `test/hostsim/testdata/nsenter/`,
-both failures provoked deliberately, and hostsim's stub now replays those files
-instead of quoting the same memory the classifier does. `openSeaChest` turns out
-to be installed on the rig after all, at 3.4.0, so its banner is no longer array-
-only; anchoring `parseOpenSeaChestVersion` on it is a code change rather than a
-capture.
+The nsenter half landed 2026-09-20 (`test/hostsim/testdata/nsenter/`). The
+openSeaChest banner, captured on the 25.04.2.6 rig 2026-11-17 (#486), showed the
+unanchored scan reading the copyright year (`2014`) as the version; the parser
+now anchors on `PowerControl Version:` and the marker is gone.
 
 ## 8. zpool events — #283
 
@@ -387,29 +373,12 @@ smartctl's `power_mode` read at the same moment if the drive holds the state:
 The captured replies and their provenance are in
 `src/probe/test/hostsim/testdata/sgraw/`. #415 stays open until these land.
 
-## 16. Time from last command to standby — #419
+## 16. Time from last command to standby — retired (#419)
 
-| | |
-|---|---|
-| Source | **The array** — the rig's drives never sleep |
-| Wakes drives | **Yes, on purpose**: the test spins the drive down and the last read spins it up. Run it on a drive that is already awake |
-| Run as | root |
-
-```sh
-# Stop SpinWatch and anything else that polls the drive (netdata, smartd) first.
-hdparm -S 60 /dev/sdX            # 5 min; 120 = 10 min, 241 = 30 min
-date +%s; dd if=/dev/sdX of=/dev/null bs=4k count=1 iflag=direct   # the last command
-while sleep 10; do echo "$(date +%s) $(sg_raw -R /dev/sdX 85 06 20 00 00 00 00 00 00 00 00 00 00 00 e5 00 2>&1 | grep -o 'count=0x[0-9a-f]*')"; done
-```
-
-The loop polls with CHECK POWER MODE, which #407 showed does not reset an HGST's
-timer. Send the whole log for a Seagate and a WD, at two timer values each.
-Settles the margin in the timer-reset row (`UNVALIDATED(#419)` in
-`src/core/server/src/inspection/timerReset.ts`): the first `count=0x0` should
-come within one 30 s poll of T after the `dd`. A drive later than that flags as
-having its timer reset when nothing is resetting it. Afterwards, put back the
-timer TrueNAS sets (`hdparm -S 241` for 30 min). Re-saving the same value in the UI
-does not reapply it (#226).
+No capture is owed. The grace in the timer-reset row (T/3 clamped to 5–20 min)
+is a product tolerance rather than a claim about firmware: a drive that sleeps a
+few minutes after its timer changes no guidance, so per-vendor timings would
+settle nothing. The `UNVALIDATED(#419)` marker is gone.
 
 ## 17. EPC reads spaced at 2× standby never hold a drive awake — #422
 

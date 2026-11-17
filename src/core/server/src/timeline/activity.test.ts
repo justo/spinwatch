@@ -2,6 +2,10 @@ import { describe, test, expect } from 'bun:test';
 import { openMemoryDb, registerDisk, insertWake, flushIoSessions, type IoSession, type WakeAttribution } from '../db';
 import { recordMaintenance } from '../poller/maintenance';
 import { queryActivity } from './activity';
+import { buildAttributions } from '../poller/attribution';
+import { buildPoolGroups } from '../poller/sampler';
+import { SessionTable } from '../poller/sessions';
+import type { ProbeEvent } from '../poller/probe-client';
 
 type DB = ReturnType<typeof openMemoryDb>;
 
@@ -15,6 +19,7 @@ function wake(db: DB, at: number, attr: Partial<WakeAttribution>) {
 			{
 				process_name: 'jellyfin',
 				pool: 'tank',
+				dataset: 'tank/shared',
 				source: 'file',
 				read_count: 1,
 				write_count: 1,
@@ -48,6 +53,44 @@ function session(p: Partial<IoSession> & { started_at: number; ended_at: number 
 const window = { pool: 'tank', from: 1000, to: 2000 };
 
 describe('queryActivity', () => {
+	for (const [olderDataset, wakingDataset] of [
+		['tank', 'tank/shared'],
+		['tank/shared', 'tank'],
+	]) {
+		test(`attributes a mixed-dataset wake to ${wakingDataset}, not the earlier ${olderDataset} access`, () => {
+			const db = openMemoryDb();
+			const mountTable = { '/mnt/tank': 'tank', '/mnt/tank/shared': 'tank/shared' };
+			const event = (dataset: string, at: number): ProbeEvent => ({
+				process: 'cat',
+				pid: 100,
+				path: `/mnt/${dataset}/file`,
+				op: 'read',
+				at: new Date(at * 1000).toISOString(),
+			});
+			const older = event(olderDataset!, 1100);
+			const recent = event(wakingDataset!, 1189);
+			const table = new SessionTable(120, 10);
+			flushIoSessions(db, table.ingest(buildPoolGroups([older], mountTable), 1100));
+			flushIoSessions(db, table.ingest(buildPoolGroups([recent], mountTable), 1189));
+			const attrs = buildAttributions([older, recent], new Date(1190 * 1000), 90, 'tank', { mountTable });
+			expect(attrs).toHaveLength(2);
+			expect(attrs.find(a => a.is_primary)).toMatchObject({
+				dataset: wakingDataset,
+				first_event_at: 1189,
+				last_event_at: 1189,
+				read_count: 1,
+			});
+			registerDisk(db, { device: '/dev/sda', serial: 'W1', pool: 'tank' });
+			insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: 1190, attributions: attrs });
+			const items = queryActivity(db, window);
+			expect(items).toHaveLength(2);
+			expect(items).toMatchObject([
+				{ type: 'session', dataset: olderDataset, woke_disk: 0, read_count: 1 },
+				{ type: 'session', dataset: wakingDataset, woke_disk: 1, read_count: 1 },
+			]);
+		});
+	}
+
 	test('draws a txg flush that woke the pool', () => {
 		const db = openMemoryDb();
 		wake(db, 1200, { source: 'txg', process_name: 'ZFS txg sync', detail: 'txg 9 · 4 KiB flushed' });

@@ -102,7 +102,7 @@ describe('Sleep inspection', () => {
 		expect(link).toHaveAttribute('href', '/markers/7');
 	});
 
-	test('pools and drives start open, each check collapsed to its title and verdict', async () => {
+	test('pools and drives start open; a flagged check opens, the rest collapse to title and verdict', async () => {
 		vi.spyOn(api, 'getInspection').mockResolvedValue(inspection());
 		const { container } = render(<Inspection />);
 
@@ -110,8 +110,27 @@ describe('Sleep inspection', () => {
 		expect(container.querySelector('.sw-insp__pool')).toHaveAttribute('open');
 		expect(container.querySelector('.sw-insp__disk')).toHaveAttribute('open');
 		const row = container.querySelector('[data-check="always_on"] > details');
-		expect(row).not.toHaveAttribute('open');
+		expect(row).toHaveAttribute('open');
 		expect(row?.querySelector('summary')).toHaveTextContent('HDD Standby set to Always OnCosting sleep');
+		expect(container.querySelector('[data-check="atime"] > details')).not.toHaveAttribute('open');
+	});
+
+	test('a flagged check shows what to do, linking in-app where the remedy lives (#533)', async () => {
+		const data = inspection();
+		data.pools[0]!.disks[0]!.checks[0]!.remedy = {
+			text: 'See whether a fix is offered:',
+			to: '/changes',
+			link: 'Patches',
+		};
+		vi.spyOn(api, 'getInspection').mockResolvedValue(data);
+		render(
+			<MemoryRouter>
+				<Inspection />
+			</MemoryRouter>,
+		);
+
+		expect(await screen.findByText(/See whether a fix is offered:/)).toBeInTheDocument();
+		expect(screen.getByRole('link', { name: 'Patches' })).toHaveAttribute('href', '/changes');
 	});
 
 	// #20: what TrueNAS was told and what the drive reports must never read as one list.

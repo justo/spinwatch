@@ -2,7 +2,7 @@
 # The --platform pins below are intentional: TrueNAS (CORE and SCALE) is
 # amd64-only, so images must be amd64 even when built on an arm64 host.
 
-FROM --platform=linux/amd64 oven/bun:1-alpine AS hdddb-builder
+FROM --platform=linux/amd64 oven/bun:1.4-alpine AS hdddb-builder
 WORKDIR /workspace
 COPY src/core/package.json src/core/bun.lock ./
 COPY src/core/hdddb/package.json hdddb/
@@ -12,9 +12,10 @@ COPY src/core/ui/package.json ui/
 RUN bun install --frozen-lockfile
 COPY src/core/hdddb/data hdddb/data
 COPY src/core/hdddb/scripts hdddb/scripts
+COPY src/core/shared/src shared/src
 RUN bun hdddb/scripts/build.ts
 
-FROM --platform=linux/amd64 oven/bun:1-alpine AS ui-builder
+FROM --platform=linux/amd64 oven/bun:1.4-alpine AS ui-builder
 ARG UI_BUILD_SCRIPT=build:dev
 WORKDIR /workspace
 COPY src/core/package.json src/core/bun.lock ./
@@ -29,7 +30,7 @@ COPY src/core/ui/ ui/
 COPY src/core/shared/src shared/src
 RUN cd ui && bun run ${UI_BUILD_SCRIPT}
 
-FROM --platform=linux/amd64 oven/bun:1-alpine AS runtime
+FROM --platform=linux/amd64 oven/bun:1.4-alpine AS runtime
 WORKDIR /workspace
 COPY src/core/package.json src/core/bun.lock ./
 COPY src/core/server/package.json server/
@@ -50,13 +51,14 @@ COPY --from=ui-builder /workspace/ui/dist ./public
 # resolve the entrypoint's whole module graph here instead of in a crash loop.
 RUN bun build --target=bun server/src/index.ts --outfile=/dev/null
 
-ARG SPINWATCH_VERSION=0.0.1
+ARG SPINWATCH_VERSION=0.0.0-dev
 ARG SPINWATCH_COMMIT=dev
 ENV PORT=3000
+ENV NODE_ENV=production
 ENV SPINWATCH_VERSION=$SPINWATCH_VERSION
 ENV SPINWATCH_COMMIT=$SPINWATCH_COMMIT
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s CMD wget -qO- http://localhost:3000/health || exit 1
+HEALTHCHECK --interval=30s --timeout=5s CMD bun server/src/healthcheck.ts
 COPY --chmod=755 src/core/cpu-check.sh /usr/local/bin/cpu-check
 ENTRYPOINT ["/usr/local/bin/cpu-check"]
 CMD ["bun", "run", "server/src/index.ts"]

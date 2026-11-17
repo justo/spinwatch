@@ -88,9 +88,9 @@ export function isHdd(entry: UpstreamEntry): boolean {
 
 // Strip C-style // line comments and /* */ block comments from source.
 function stripComments(src: string): string {
-	// Block comments first (non-greedy, don't span too aggressively).
-	// Then line comments.
-	return src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, '');
+	return src.replace(/"(?:\\[\s\S]|[^"\\])*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, token =>
+		token.startsWith('"') ? token : ' ',
+	);
 }
 
 // Parse a sequence of adjacent C string literals into a single string.

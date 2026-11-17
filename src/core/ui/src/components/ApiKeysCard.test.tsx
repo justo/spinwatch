@@ -11,7 +11,14 @@ const { getApiKeys, createApiKey, deleteApiKey } = vi.hoisted(() => ({
 }));
 vi.mock('../api', () => ({ api: { getApiKeys, createApiKey, deleteApiKey } }));
 
-const KEY: ApiKey = { id: 1, name: 'backup', prefix: 'sw_abc1234', created_at: 1_700_000_000, last_used_at: null };
+const KEY: ApiKey = {
+	id: 1,
+	name: 'backup',
+	access: 'read',
+	prefix: 'sw_abc1234',
+	created_at: 1_700_000_000,
+	last_used_at: null,
+};
 
 beforeEach(() => {
 	getApiKeys.mockReset().mockResolvedValue([]);
@@ -41,7 +48,7 @@ describe('ApiKeysCard', () => {
 		fireEvent.change(screen.getByPlaceholderText(/Key name/), { target: { value: 'ci' } });
 		fireEvent.click(screen.getByText('Generate key'));
 
-		await waitFor(() => expect(createApiKey).toHaveBeenCalledWith('ci'));
+		await waitFor(() => expect(createApiKey).toHaveBeenCalledWith('ci', 'read'));
 		const field = (await screen.findByDisplayValue('sw_PLAINTEXT_ONCE')) as HTMLInputElement;
 		expect(field.readOnly).toBe(true);
 		// List reloads after creation (initial load + post-create load).
@@ -65,5 +72,18 @@ describe('ApiKeysCard', () => {
 		expect(btn.disabled).toBe(true);
 		fireEvent.change(screen.getByPlaceholderText(/Key name/), { target: { value: 'x' } });
 		expect(btn.disabled).toBe(false);
+	});
+
+	test('each key says whether it may write, and a write key is asked for explicitly (#496)', async () => {
+		getApiKeys.mockResolvedValue([KEY, { ...KEY, id: 2, name: 'ops', access: 'write' }]);
+		createApiKey.mockResolvedValue({ ...KEY, id: 3, name: 'ci', access: 'write', token: 'sw_ONCE' });
+		render(<ApiKeysCard />);
+		expect(await screen.findByText('read-only')).toBeInTheDocument();
+		expect(screen.getByText('read & write')).toBeInTheDocument();
+
+		fireEvent.change(screen.getByPlaceholderText(/Key name/), { target: { value: 'ci' } });
+		fireEvent.click(screen.getByLabelText('Allow writes'));
+		fireEvent.click(screen.getByRole('button', { name: /Generate key/i }));
+		await waitFor(() => expect(createApiKey).toHaveBeenCalledWith('ci', 'write'));
 	});
 });

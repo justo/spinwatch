@@ -44,13 +44,16 @@ export function readContinuousConfig(db: Database): ContinuousConfig {
 	const raw = getConfig(db);
 	return {
 		enabled: raw.continuous_attribution_enabled === 'true',
-		sampleIntervalSeconds: parseIntOr(raw.continuous_sample_interval_seconds, DEFAULTS.sampleIntervalSeconds),
+		sampleIntervalSeconds: Math.min(
+			parseIntOr(raw.continuous_sample_interval_seconds, DEFAULTS.sampleIntervalSeconds),
+			86_400,
+		),
 		sessionGapSeconds: parseIntOr(raw.session_gap_seconds, DEFAULTS.sessionGapSeconds),
-		retentionDays: parseIntOr(raw.continuous_retention_days, DEFAULTS.retentionDays),
+		retentionDays: parseNonNegIntOr(raw.continuous_retention_days, DEFAULTS.retentionDays),
 	};
 }
 
-// buildPoolGroups turns a drain batch into per-(identity, pool) activity groups,
+// buildPoolGroups turns a drain batch into per-(identity, dataset) activity groups,
 // reusing the attribution pipeline's wake-agnostic core. Events whose path
 // doesn't resolve to a pool (outside any ZFS mount) are dropped — they can't be
 // attributed to a pool. The pool is the first segment of the dataset: ZFS
@@ -61,17 +64,18 @@ export function buildPoolGroups(events: ProbeEvent[], mountTable: Record<string,
 	const ctx: PipelineContext = { wakeAt: EPOCH, windowSeconds: 0, pool: null, mountTable };
 	const enriched = enrich(normalize(events, ctx), ctx);
 
-	const byPool = new Map<string, EnrichedEvent[]>();
+	// Bucketed by dataset because `group` keeps one dataset per identity (#423).
+	const byDataset = new Map<string, EnrichedEvent[]>();
 	for (const e of enriched) {
-		const pool = e.dataset ? e.dataset.split('/')[0]! : null;
-		if (!pool) continue;
-		const list = byPool.get(pool);
+		if (!e.dataset) continue;
+		const list = byDataset.get(e.dataset);
 		if (list) list.push(e);
-		else byPool.set(pool, [e]);
+		else byDataset.set(e.dataset, [e]);
 	}
 
 	const out: PoolGroup[] = [];
-	for (const [pool, evs] of byPool) {
+	for (const [dataset, evs] of byDataset) {
+		const pool = dataset.split('/')[0]!;
 		for (const g of group(evs, ctx)) out.push({ ...g, pool });
 	}
 	return out;
@@ -135,6 +139,15 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 	};
 
 	const tick = async () => {
+		try {
+			await step();
+		} catch (e) {
+			log.error('continuous sampler tick failed', { err: errString(e) });
+			schedule(5_000);
+		}
+	};
+
+	const step = async () => {
 		if (stopped) return;
 		const cfg = readContinuousConfig(db);
 
@@ -218,6 +231,13 @@ export function startSampler(opts: SamplerOptions): SamplerHandle {
 			finalizeLive();
 		},
 	};
+}
+
+// 0 is a real setting here ("keep forever"), unlike the interval keys.
+function parseNonNegIntOr(v: string | undefined, fallback: number): number {
+	if (!v) return fallback;
+	const n = parseInt(v, 10);
+	return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
 
 function parseIntOr(v: string | undefined, fallback: number): number {

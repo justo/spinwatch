@@ -4,6 +4,7 @@ import { getKbDigest, dismissKbDigest } from '../../db/queries/knowledge';
 import { guidanceView, programs, programById, signatureFingerprint } from '../../poller/attribution/knowledge/registry';
 import { causeGuidance } from '../../poller/attribution/causes/guidance';
 import { rematchIdentities } from '../../poller/attribution/knowledge/backfill';
+import { dismissTierNotice, getTierNotice } from '../../db/tierRederive';
 
 // Knowledge-base endpoints (#78).
 //
@@ -39,6 +40,14 @@ export function knowledgeRoutes(db: Database) {
 
 	app.post('/knowledge/digest/dismiss', c => {
 		dismissKbDigest(db, Math.floor(Date.now() / 1000));
+		return c.json({ ok: true });
+	});
+
+	// Power tiers a newer drive database reclassified in stored history (#512).
+	app.get('/drive-database/tier-changes', c => c.json(getTierNotice(db)));
+
+	app.post('/drive-database/tier-changes/dismiss', c => {
+		dismissTierNotice(db);
 		return c.json({ ok: true });
 	});
 
