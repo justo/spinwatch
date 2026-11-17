@@ -174,9 +174,7 @@ func decodeSnapshotTasks(raw json.RawMessage) ([]ScheduledTask, error) {
 }
 
 // Cloud sync, cloud backup and rsync share a shape and differ only in what the
-// description field is called. rsync and cloud sync are captured (testdata/midclt).
-// UNVALIDATED(#323): cloud backup is read from the API models; a wrong field name
-// silently registers no tasks of that kind.
+// description field is called; all three are captured (testdata/midclt).
 func decodePathTasks(kind, nameField string) func(json.RawMessage) ([]ScheduledTask, error) {
 	return func(raw json.RawMessage) ([]ScheduledTask, error) {
 		var entries []map[string]json.RawMessage

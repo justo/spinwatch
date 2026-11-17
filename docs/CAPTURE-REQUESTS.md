@@ -272,9 +272,14 @@ under `middlewared (ze` / `mw-zettarepl`, `rclone` in `middlewared.service`, the
 `rsync` client in `middlewared.service` and its server in the SSH session), and
 SpinWatch stored `rsync` sessions on both pools. A scheduled cloud sync is cron
 running `midclt call cloudsync.sync <id>`. The rsync and cloud sync rows are
-`testdata/midclt/{rsynctask,cloudsync}-query-{25.10,27}.json`. **Left:** restic's process
-name and the cloud backup row; the guest cannot reach Docker Hub for an S3 server,
-and the `rclone serve s3` stand-in synced but the samples were lost.
+`testdata/midclt/{rsynctask,cloudsync}-query-{25.10,27}.json`. **Cloud backup answered
+2026-11-17 on both rigs** against an `rclone serve s3` stand-in on the guest: cron runs
+`midclt call cloud_backup.sync <id>`, and middleware starts `restic` (`unlock`, `cat
+config`, then `backup .` in the source path) 1.2 s (25.10.7) and 2.3 s (27.0.0-RC.1)
+after the minute, under `middlewared.service`; 27 lists the remote with `rclone
+lsjson` first. SpinWatch stored a `restic` session on the source pool 3 s after
+the minute on both. The rows are `testdata/midclt/cloud-backup-query-{25.10,27}.json`.
+Nothing of #323 is left.
 
 ## 11. Pool members napping in step — #331
 

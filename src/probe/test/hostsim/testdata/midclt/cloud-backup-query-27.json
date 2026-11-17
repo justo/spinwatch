@@ -1,0 +1,86 @@
+[
+  {
+    "id": 2,
+    "description": "sw323 backup",
+    "path": "/mnt/pool1/foobar",
+    "dataset": "pool1/foobar",
+    "relative_path": "",
+    "credentials": {
+      "id": 3,
+      "name": "sw323s3",
+      "provider": {
+        "type": "S3",
+        "access_key_id": "********",
+        "secret_access_key": "********",
+        "endpoint": "http://127.0.0.1:8333/",
+        "region": "********",
+        "skip_region": "********",
+        "signatures_v2": "********",
+        "max_upload_parts": "********",
+        "provider": "Other",
+        "force_path_style": true,
+        "sign_accept_encoding": true
+      }
+    },
+    "attributes": {
+      "bucket": "sw323bucket",
+      "folder": "restic",
+      "fast_list": false,
+      "region": "",
+      "encryption": null,
+      "storage_class": ""
+    },
+    "schedule": {
+      "minute": "37",
+      "hour": "21",
+      "dom": "*",
+      "month": "*",
+      "dow": "*"
+    },
+    "pre_script": "",
+    "post_script": "",
+    "snapshot": false,
+    "include": [],
+    "exclude": [],
+    "args": "",
+    "enabled": true,
+    "job": {
+      "id": 94,
+      "message_ids": [
+        "31e5a109-12ee-4054-bb4f-7e6561c81fa9"
+      ],
+      "method": "cloud_backup.sync",
+      "arguments": [
+        2
+      ],
+      "transient": false,
+      "description": null,
+      "abortable": true,
+      "logs_path": "/var/log/jobs/94.log",
+      "logs_excerpt": null,
+      "progress": {
+        "percent": 83,
+        "description": "0:00:45 remaining\n scan_finished",
+        "extra": null
+      },
+      "result": null,
+      "result_encoding_error": null,
+      "error": null,
+      "exception": null,
+      "exc_info": null,
+      "state": "RUNNING",
+      "time_started": {
+        "$date": 1794893822000
+      },
+      "time_finished": null,
+      "credentials": null
+    },
+    "locked": false,
+    "password": "********",
+    "keep_last": 2,
+    "transfer_setting": "DEFAULT",
+    "absolute_paths": false,
+    "cache_path": null,
+    "rate_limit": null
+  }
+]
