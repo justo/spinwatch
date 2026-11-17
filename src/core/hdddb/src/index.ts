@@ -11,12 +11,16 @@
 //   resolveVariant(model, spec) → DriveVariant | null
 //   resolveTierEntry(state, spec) → { tier, source, note? }
 //   describeDrive(model)        → DriveProfile  (browser API: what hdddb knows)
+//   tierFingerprint             → string
 
 import type { DriveProfile, DriveSpec, DriveVariant, ProfileStateSource, RawPowerState, Tier } from '@spinwatch/shared';
 import { defaultPowerTier, normalizeRawPowerState } from '@spinwatch/shared';
-import { HDDDB } from '../data/generated/hdddb';
+import { HDDDB, TIER_FINGERPRINT } from '../data/generated/hdddb';
 
 export type { DriveProfile, DriveSpec, DriveVariant, Tier };
+
+// Changes only when some model's raw state could resolve to a different tier (#512).
+export const tierFingerprint = TIER_FINGERPRINT;
 
 // Compile regexes once at module load. HDDDB must have 'generic' last.
 const compiled = HDDDB.map(spec => ({
