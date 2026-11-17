@@ -470,6 +470,36 @@ describe('buildSleepInspection', () => {
 		expect(c.summary).toBe('Never observed asleep.');
 	});
 
+	test('flagged pool rows lead, placement first, each with its remedy (#533)', () => {
+		const db = setup();
+		member(db, '/dev/sda', 'tank');
+		db.prepare("INSERT INTO config (key, value) VALUES ('pool_placement', ?)").run(
+			JSON.stringify([{ kind: 'docker_root', pool: 'tank', dataset: 'tank/docker', source: 'platform' }]),
+		);
+		db.prepare(
+			"INSERT INTO io_sessions (process_name, pool, started_at, ended_at, open) VALUES ('foobar', 'tank', ?, ?, 0)",
+		).run(NOW - 12 * H, NOW);
+		const checks = buildSleepInspection(db, NOW).pools[0]!.checks;
+
+		expect(checks.slice(0, 3).map(c => c.id)).toEqual(['placement', 'io_busy', 'pool_sleep_share']);
+		expect(checks[0]!.remedy?.text).toBe("Consider moving Docker's data-root to an SSD pool.");
+		expect(checks[1]!.cost).toBeCloseTo(1, 1);
+		expect(checks[1]!.remedy?.text).toContain('SSD pool');
+		expect(checks.filter(c => c.verdict !== 'flag').every(c => c.remedy === undefined)).toBe(true);
+	});
+
+	test('a flagged drive row leads its drive and says which setting to change (#533)', () => {
+		const db = setup();
+		const sda = member(db, '/dev/sda', 'tank', 'ALWAYS ON');
+		member(db, '/dev/sdb', 'tank');
+		const disks = buildSleepInspection(db, NOW).pools[0]!.disks;
+
+		const flagged = disks.find(d => d.disk_id === sda)!.checks[0]!;
+		expect(flagged.id).toBe('always_on');
+		expect(flagged.remedy?.text).toContain('Storage → Disks → Edit → HDD Standby');
+		expect(disks.find(d => d.disk_id !== sda)!.checks[0]!.id).toBe('sleep');
+	});
+
 	test('pool_appdata placement alerts sit on the placement row, not the busy row', () => {
 		const db = setup();
 		member(db, '/dev/sda', 'tank');
