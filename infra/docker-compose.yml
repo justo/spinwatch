@@ -4,7 +4,7 @@
 # `pull_policy: always` is what makes a UI redeploy actually fetch new code
 # rather than reuse the cached `latest` layer. Set SPINWATCH_TAG to an immutable
 # `sha-<short>` tag to pin or roll back; it defaults to `latest`, which moves on
-# every release (Actions → Release).
+# every stable release (Actions → Release). `edge` follows every release.
 #
 # SPINWATCH_PACKAGE_SUFFIX=-dev points both services at the disposable packages
 # Actions → Build dev images publishes. Set SPINWATCH_TAG with it — `dev` to
@@ -83,6 +83,10 @@ services:
   core:
     image: ghcr.io/justo/spinwatch/core${SPINWATCH_PACKAGE_SUFFIX:-}:${SPINWATCH_TAG:-latest}
     pull_policy: always
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     # SPINWATCH_HOST_IP binds the port to one NAS address, e.g. an alias that
     # leaves 443 free of the TrueNAS UI. See docs/HTTPS.md.
     ports:

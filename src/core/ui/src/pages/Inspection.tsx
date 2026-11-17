@@ -78,7 +78,7 @@ function CheckRow({ check }: { check: InspectionCheck }) {
 			className={`sw-insp__row sw-insp__row--${check.verdict}${check.status !== 'shipped' ? ' is-unbuilt' : ''}`}
 			data-check={check.id}
 		>
-			<details>
+			<details open={check.verdict === 'flag'}>
 				<summary className="sw-insp__head">
 					<span className="sw-insp__input">{check.input}</span>
 					{status && <span className="sw-insp__status">{status}</span>}
@@ -95,6 +95,17 @@ function CheckRow({ check }: { check: InspectionCheck }) {
 							</a>
 						))}
 					</div>
+					{check.remedy && (
+						<div className="sw-insp__remedy">
+							<span className="sw-insp__remedy-title">What to do</span> {check.remedy.text}
+							{check.remedy.to && (
+								<>
+									{' '}
+									<Link to={check.remedy.to}>{check.remedy.link ?? check.remedy.to}</Link>
+								</>
+							)}
+						</div>
+					)}
 					<Facts facts={check.facts} />
 					{check.alerts.map((a, i) => (
 						<div key={i} className="sw-insp__alert">
@@ -188,8 +199,8 @@ function PoolCard({ pool }: { pool: InspectionPool }) {
 	);
 }
 
-// Sleep inspection (#220): every input the advice surface could read, shipped or
-// not, with what it says now — a view of what SpinWatch checks, not advice yet.
+// Sleep inspection (#220): every input SpinWatch reads, with what it says now.
+// The server puts flagged rows first, each with its remedy (#533).
 export default function Inspection() {
 	const [data, setData] = useState<SleepInspection | null>(null);
 	const [error, setError] = useState<string | null>(null);
@@ -209,8 +220,8 @@ export default function Inspection() {
 		<div className="sw-insp">
 			<header className="sw-insp__intro">
 				<p className="sw-sysnote">
-					Every signal SpinWatch could use to explain why a pool isn't sleeping, and what each one reads today. Inputs
-					not built yet are listed too, with any raw data they would draw on.
+					Why a pool isn't sleeping and what to change. Anything costing sleep is listed first, biggest cost first, with
+					what to do about it. The rest is every other signal SpinWatch reads, including inputs not built yet.
 				</p>
 				{data && (
 					<div className="sw-insp__meta">

@@ -818,7 +818,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			}
 			void attachSmbSample(db, wakeEventId, smb, log);
 
-			// `platter: idle` recurring on a 5-minute cadence is #229's signature.
+			// `platter: idle` means a command woke it, not data (#229).
 			log.info('drive woke', {
 				devices: group.map(m => m.device),
 				attributions: attrs.length,

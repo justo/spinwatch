@@ -143,14 +143,17 @@ writes.
 TrueNAS; an unrecognised path yields `""`, which downstream treats as a bare host
 process rather than an unidentified one.
 
-### 7. Placement's canonical mountpoints — #281
+### 7. Placement's canonical mountpoints — #281, retired
+
+Observed on 25.04.2.6, 25.10.7 and 27.0.0-RC.1 (`testdata/mountinfo`); the
+marker is gone. What follows is the original risk.
 
 `/mnt/.ix-apps` and `/var/db/system` are cited from middleware source and assumed
 stable across 25.04, 25.10 and 27. A miss produces no fact and no log line, so
 the app's highest-value advisory — this pool can never idle, by construction —
 simply never appears.
 
-### 8. Version banners and nsenter diagnostics — #282
+### 8. Version banners and nsenter diagnostics — #282, retired
 
 Bounded by design: an unparseable banner is a `warn`, never a `fail`. The nsenter
 half is not cosmetic — `classifyHostErr` distinguishes "the host lacks this
@@ -159,9 +162,8 @@ by matching two strings quoted from memory. `hostsim`'s stub reproduces those
 strings from the same source, so the integration test proves only that the two
 agree with each other.
 
-`parseOpenSeaChestVersion` is now the one row with a fix available: #270's
-capture shows `openSeaChest_PowerControl Version: 3.4.0-6_2_0`, so it can be
-anchored like the others instead of scanning unanchored.
+`parseOpenSeaChestVersion` is anchored since #486: on the full banner the
+unanchored scan read the copyright year, `2014`, as the version. Retired.
 
 ### 9. The core half — #283
 

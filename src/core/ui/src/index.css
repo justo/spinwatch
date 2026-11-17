@@ -4375,6 +4375,16 @@ a:focus-visible {
 	flex-direction: column;
 	margin-top: 2px;
 }
+.sw-insp__remedy {
+	margin-top: 6px;
+	font-size: var(--t-sm);
+	color: var(--fg-1);
+	line-height: 1.5;
+}
+.sw-insp__remedy-title {
+	font-weight: 600;
+	color: var(--fg-2);
+}
 .sw-insp__alert {
 	margin-top: 6px;
 	font-size: var(--t-xs);
