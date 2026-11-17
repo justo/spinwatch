@@ -22,20 +22,37 @@ Release body. This skill writes it. The process around it is
    No tag means this is the first versioned release: describe what SpinWatch
    does today in a short section, rather than listing its history.
 3. **Collect.** `git log --first-parent --format='%s' <base>..origin/develop`.
-   Each subject is one squashed PR and ends in its number. Read the PR body
-   wherever the title does not say what a user would notice.
-4. **Drive database.** Run `bun scripts/coverage.ts` in `src/core/hdddb` at the
+   Each subject is one squashed PR and ends in its number. Fetch each PR's
+   labels — locally `gh pr list --state merged --base develop --search
+   "merged:>=<base date>" --json number,title,labels --limit 500`; in a cloud
+   session `gh api -X GET search/issues -f q='repo:justo/spinwatch is:pr
+   is:merged merged:>=<base date>' --paginate`.
+4. **Sort by label** (see "PR labels" in the root `CLAUDE.md`):
+
+   | Label | Goes under |
+   | --- | --- |
+   | `type:feat` | Features |
+   | `type:bug`, `type:perf` | Fixes |
+   | `type:security` | Security |
+   | `area:hdddb` | Drive database |
+   | `upgrade-note` | Upgrade notes, as well as its type's section |
+   | `type:chore`, `type:refactor`, `type:test`, `dependencies` | left out |
+
+   An unlabelled PR is not left out: read it and place it yourself. Read the PR
+   body wherever the title does not say what a user would notice, and always
+   for `upgrade-note`.
+5. **Drive database.** Run `bun scripts/coverage.ts` in `src/core/hdddb` at the
    base and at `origin/develop`, and report the difference: families newly
    recognised, models researched, tier meanings revised.
-5. **Upgrade notes.** Check `git diff <base>..origin/develop` for
+6. **Upgrade notes.** Besides the `upgrade-note` PRs, check `git diff <base>..origin/develop` for
    `src/core/server/src/db/migrations.ts` and `schema.sql`,
    `infra/docker-compose.yml`, and env vars in the sub-directory `CLAUDE.md`
    files. A destructive migration is a rollback barrier — say so, per "Rolling
    back" in `docs/RELEASING.md`.
-6. **Write** the section at the top of `CHANGELOG.md`, under the intro.
-7. **Check** with `scripts/changelog-section.sh <version>` — its output is
+7. **Write** the section at the top of `CHANGELOG.md`, under the intro.
+8. **Check** with `scripts/changelog-section.sh <version>` — its output is
    exactly what gets published.
-8. **PR** to `develop`, titled `Release notes for v<version>`. Running the
+9. **PR** to `develop`, titled `Release notes for v<version>`. Running the
    Release workflow afterwards is the user's.
 
 ## Section shape
@@ -52,6 +69,10 @@ One or two sentences: what this release is about.
 ### Fixes
 
 - What was wrong, as the user saw it. (#124)
+
+### Security
+
+- What was exposed and to whom. (#125)
 
 ### Drive database
 
@@ -74,7 +95,7 @@ diff.
   range on screen", not "tile cache keyed by range store".
 - One line per change; merge PRs that together make one change.
 - Leave out CI, tests, refactors, docs, design-sync passes and dependency bumps
-  — unless a bump fixes a security issue, which goes under Fixes.
+  — unless a bump fixes a security issue, which goes under Security.
 - Security fixes say what was exposed and to whom, without a recipe.
 - Nothing from a real system: no pool, host, serial or path. See "No private
   information" in the root `CLAUDE.md`.
