@@ -83,6 +83,10 @@ services:
   core:
     image: ghcr.io/justo/spinwatch/core${SPINWATCH_PACKAGE_SUFFIX:-}:${SPINWATCH_TAG:-latest}
     pull_policy: always
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     # SPINWATCH_HOST_IP binds the port to one NAS address, e.g. an alias that
     # leaves 443 free of the TrueNAS UI. See docs/HTTPS.md.
     ports:
