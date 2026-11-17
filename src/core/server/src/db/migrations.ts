@@ -423,6 +423,36 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		// Its own state table rather than `config`, for the reason kb_state has one.
+		id: 23,
+		name: 're-derived power tiers and what each run moved (#512)',
+		up(db) {
+			db.exec(`
+        CREATE TABLE IF NOT EXISTS hdddb_state (
+          key        TEXT PRIMARY KEY,
+          value      TEXT NOT NULL,
+          updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+        );
+        CREATE TABLE IF NOT EXISTS tier_rederive_runs (
+          id               INTEGER PRIMARY KEY,
+          at               INTEGER NOT NULL,
+          from_fingerprint TEXT,
+          to_fingerprint   TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS tier_rederive_changes (
+          id           INTEGER PRIMARY KEY,
+          run_id       INTEGER NOT NULL REFERENCES tier_rederive_runs(id) ON DELETE CASCADE,
+          disk_id      INTEGER NOT NULL REFERENCES disks(id) ON DELETE CASCADE,
+          raw_state    TEXT NOT NULL,
+          old_tier     TEXT NOT NULL,
+          new_tier     TEXT NOT NULL,
+          rows_updated INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_tier_rederive_changes_run ON tier_rederive_changes(run_id);
+      `);
+		},
+	},
 ];
 
 // runMigrations applies every migration not yet recorded in schema_migrations,

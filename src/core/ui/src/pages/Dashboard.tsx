@@ -16,6 +16,7 @@ import { HOUR } from '../components/timeline/lib/timeWindow';
 import { WakeCausesCard } from '../components/WakeCausesCard';
 import { AlertList } from '../components/AlertList';
 import { KnowledgeDigestCard } from '../components/KnowledgeDigestCard';
+import { TierNoticeCard } from '../components/TierNoticeCard';
 
 const DASHBOARD_GROUP = 'dashboard';
 
@@ -128,6 +129,7 @@ export default function Dashboard() {
 
 			{/* Renders only when a knowledge-base change actually identified something. */}
 			<KnowledgeDigestCard />
+			<TierNoticeCard />
 
 			{/* ── Secondary row: Wake causes + Alerts ── */}
 			<div className="sw-grid-2" style={{ marginTop: 12 }}>

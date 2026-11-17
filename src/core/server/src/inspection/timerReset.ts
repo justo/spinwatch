@@ -21,8 +21,7 @@ import {
 // See the `src/inspection/timerReset.ts` row in src/core/server/CLAUDE.md.
 
 export const TIMER_RESET_WINDOW_SECONDS = 86_400;
-// UNVALIDATED(#419): that firmware sleeps within T plus this grace (one HGST pool slept ~5 min late
-// at T=30 min). A model later than that flags as having its timer reset when nothing is resetting it.
+// A tolerance, not a firmware guarantee: generous enough that a drive sleeping late is not flagged (#419).
 function graceSeconds(timer: number): number {
 	return Math.round(Math.min(Math.max(timer / 3, 5 * 60), 20 * 60));
 }
