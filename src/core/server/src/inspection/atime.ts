@@ -198,6 +198,9 @@ export function atimeCheck(obs: AtimeObservations, pool: string, systemDataset: 
 		...base,
 		verdict: findings.some(f => f.relatime !== 'on') ? 'flag' : 'info',
 		summary: `${sentences.join(' ')} TrueNAS creates pools with atime off.`,
+		...(findings.some(f => f.relatime !== 'on')
+			? { remedy: { text: 'Turn atime off where it is set (Datasets → Edit → Advanced Options → Enable Atime).' } }
+			: {}),
 		facts: on.map(d => ({
 			label: d.dataset,
 			value: `${sourceFact(d)} · relatime ${d.relatime} · ${plural(d.readOnlyWakes, 'read-only wake')} in 7d`,

@@ -1,5 +1,5 @@
-// Sleep inspection (#220): every input the advice surface could read, per pool and
-// per drive, with whatever it currently says — including inputs not built yet.
+// Sleep inspection (#220): every input the advice surface reads, per pool and per
+// drive, with what it says now. Flagged rows lead, each with its remedy (#533).
 
 // shipped: an input whose evaluation exists. not_built: open work. not_planned:
 // closed without shipping; any raw data shown is ungraded.
@@ -13,6 +13,9 @@ export type InspectionVerdict = 'flag' | 'ok' | 'info' | 'unknown' | 'none';
 // group sets facts from different sources apart, so a reader never takes one column for the other.
 export type InspectionFact = { label: string; value: string; group?: string };
 
+// What to do about a flagged row. `to` is an in-app route, labelled by `link`.
+export type InspectionRemedy = { text: string; to?: string; link?: string };
+
 export type InspectionCheck = {
 	id: string;
 	input: string;
@@ -22,6 +25,9 @@ export type InspectionCheck = {
 	summary: string;
 	facts: InspectionFact[];
 	alerts: { title: string; severity: string }[];
+	// Share of time a flagged row measures as lost, when it measures one; orders flagged rows.
+	cost?: number;
+	remedy?: InspectionRemedy;
 };
 
 // A recent change marker touching the drive, linking to its before/after (#428).

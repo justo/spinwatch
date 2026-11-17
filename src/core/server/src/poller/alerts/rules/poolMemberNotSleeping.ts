@@ -176,7 +176,7 @@ export function hddStandby(db: Database, diskId: number): string | null {
 
 // Configured intent, quoted as TrueNAS states it; it explains, it never decides.
 // The peers' value is the target, since the drive's own default may be the problem.
-function settingSentence(own: string | null, peers: (string | null)[]): string {
+export function settingSentence(own: string | null, peers: (string | null)[]): string {
 	const known = peers.filter((v): v is string => v !== null);
 	if (own === null || known.length !== peers.length) return "Compare its HDD Standby with its pool-mates'.";
 	const distinct = [...new Set(known)];
