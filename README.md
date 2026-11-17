@@ -67,8 +67,9 @@ volumes, and more than one NAS per install. SSDs and NVMe drives are ignored.
 2. Open `http://<your-nas>:7070`, create the admin account, and paste in the TrueNAS
    API key.
 
-**To update**, redeploy the app; it pulls the latest release. **To pin or roll back**,
-set `SPINWATCH_TAG` to a `sha-<short>` tag ([`docs/RELEASING.md`](docs/RELEASING.md)).
+**To update**, redeploy the app; it pulls `latest`, the newest stable release. Set
+`SPINWATCH_TAG=edge` to follow every build instead. **To pin or roll back**, set
+`SPINWATCH_TAG` to a version or `sha-<short>` tag ([`docs/RELEASING.md`](docs/RELEASING.md)).
 
 Optional settings are listed in [`.env.example`](.env.example): the port, HTTPS, a
 dedicated IP, and `AUTH_RESET` for a forgotten password ([`docs/AUTH.md`](docs/AUTH.md)).

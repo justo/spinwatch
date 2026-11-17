@@ -34,7 +34,7 @@ func capture(t *testing.T, parts ...string) []byte {
 // `zfs mount -j` listed from it. The table must reproduce every entry the
 // command gave; its only extras are second mount paths of a listed dataset.
 func TestDatasetsFromMounts_MatchZfsMountCaptured(t *testing.T) {
-	for _, release := range []string{"25.10.7", "27.0.0-RC.1", "27.0.0-RC.1-lxc"} {
+	for _, release := range []string{"25.04.2.6", "25.10.7", "27.0.0-RC.1", "27.0.0-RC.1-lxc"} {
 		t.Run(release, func(t *testing.T) {
 			mounts, err := mounttable.Parse(bytes.NewReader(capture(t, "mountinfo", release+".txt")))
 			if err != nil {

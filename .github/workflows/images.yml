@@ -4,11 +4,11 @@ name: Images
 # — it is a building block:
 #
 #   • called by `release.yml` twice, first to build (push: false) and then, once
-#     main has moved, to publish (push: true, latest: true);
+#     main has moved, to publish (push: true, and `latest` or `edge`);
 #   • dispatched manually to validate a Dockerfile change without publishing.
 #
 # There is deliberately no push trigger. A `git push` to main does not publish;
-# only the Release workflow does, so there is exactly one path to `latest`.
+# only the Release workflow does, so it is the one path to `latest` and `edge`.
 on:
   workflow_call:
     inputs:
@@ -21,7 +21,11 @@ on:
         type: boolean
         default: false
       latest:
-        description: Also tag the images `latest`. Only a release should do this.
+        description: Also tag the images `latest`. Only a stable versioned release should do this.
+        type: boolean
+        default: false
+      edge:
+        description: Also tag the images `edge`. Only an ordinary (unversioned) release should do this.
         type: boolean
         default: false
       version:
@@ -85,9 +89,9 @@ jobs:
       # a tag something deploys from. The caller not asking is the first guard;
       # this is the one that survives a caller wired up wrong.
       - name: Refuse release tags on a disposable package
-        if: inputs.package_suffix != '' && (inputs.latest || inputs.version != '')
+        if: inputs.package_suffix != '' && (inputs.latest || inputs.edge || inputs.version != '')
         run: |
-          echo "::error::latest and version are release tags; a '${{ inputs.package_suffix }}' package cannot carry them."
+          echo "::error::latest, edge and version are release tags; a '${{ inputs.package_suffix }}' package cannot carry them."
           exit 1
 
       - uses: actions/checkout@v7
@@ -115,7 +119,7 @@ jobs:
             # match in the same commit.
             version="$VERSION_INPUT"
           else
-            # An ordinary `latest` build: the last released version plus the
+            # An ordinary `edge` build: the last released version plus the
             # commit, so the UI reads as "0.2.0 plus unreleased work".
             version="$(cat VERSION)+${short}"
           fi
@@ -138,8 +142,8 @@ jobs:
           images: ${{ env.REGISTRY }}/justo/spinwatch/${{ matrix.name }}${{ inputs.package_suffix }}
           # `sha-<short>` is immutable, one per commit, and is the rollback
           # handle. `X.Y.Z` is immutable too, and appears only on a versioned
-          # release. `latest` is the one moving tag — it is what the NAS tracks,
-          # and moving it is how a redeploy picks up a release.
+          # release. `latest` moves to each stable versioned release and `edge`
+          # to each ordinary one; moving them is how a redeploy picks up a build.
           #
           # No `X.Y` / `X` tags on purpose: those exist so a deployment can track
           # a version line without naming a version, and nothing here does that —
@@ -150,16 +154,40 @@ jobs:
           # is `develop` here, not what is being built.
           tags: |
             type=raw,value=sha-${{ steps.id.outputs.short }}
-            type=raw,value=latest,enable=${{ inputs.latest }}
+            type=raw,value=latest,enable=${{ inputs.latest == true }}
+            type=raw,value=edge,enable=${{ inputs.edge == true }}
             type=raw,value=dev,enable=${{ inputs.package_suffix == '-dev' && inputs.dev_tag }}
             type=semver,pattern={{version}},value=${{ inputs.version }},enable=${{ inputs.version != '' }}
+          # Otherwise a semver tag would add `latest` on its own.
+          flavor: latest=false
+
+      # Loaded into the runner's docker so it can be started — the attested
+      # build below cannot be. Same builder, so that build reuses these layers.
+      - name: Build ${{ matrix.name }} image for the boot check
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          load: true
+          tags: spinwatch-${{ matrix.name }}:bootcheck
+          build-args: |
+            ${{ matrix.build-args }}
+            ${{ matrix.name == 'core' && format('SPINWATCH_VERSION={0}', steps.id.outputs.version) || '' }}
+            ${{ matrix.name == 'core' && format('SPINWATCH_COMMIT={0}', steps.id.outputs.short) || '' }}
+          cache-from: type=gha,scope=${{ matrix.name }}${{ inputs.package_suffix }}
+          provenance: false
+          sbom: false
+
+      # Before anything is pushed, on every path that builds (#247).
+      - name: Boot check
+        run: scripts/boot-check.sh ${{ matrix.name }} spinwatch-${{ matrix.name }}:bootcheck
 
       - name: Build ${{ matrix.name }} image
         uses: docker/build-push-action@v7
         with:
           context: .
           file: ${{ matrix.dockerfile }}
-          push: ${{ inputs.push }}
+          push: ${{ inputs.push == true }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           # Only core declares these; passing them to probe would emit an
