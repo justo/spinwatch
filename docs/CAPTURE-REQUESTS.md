@@ -173,7 +173,11 @@ were confirmed on a live NAS (#405). **Answered 2026-11-07 on both rigs** for
 is `[ENOENT]` to the `READONLY_ADMIN` key (`testdata/midclt/dataset-attachments-internal-*`).
 `ix-applications`, which exists only on a system migrated from before 25.04, is
 answered 2026-11-17 on both rigs: recreated with `zfs create`, it and its child
-are `[ENOENT]` too (`testdata/midclt/dataset-attachments-ix-applications-*`). `api_key.query` is answered the same day: a row with and without
+are `[ENOENT]` too (`testdata/midclt/dataset-attachments-ix-applications-*`).
+`core.get_methods` is answered the same day on 25.04, 25.10 and 27 as the key: a
+map keyed by name, filtered to what its roles may call, which on 25.04 omits
+`core.get_methods` itself (`testdata/midclt/core-get-methods-names-*`). Nothing
+of #279 is left. `api_key.query` is answered the same day: a row with and without
 an expiry, `expires_at` ejson `{"$date": ms}` on both trains
 (`testdata/midclt/api-key-query-*`).
 
