@@ -145,7 +145,8 @@ Optional settings go in the compose environment and are listed in
 `AUTH_RESET` if you forget the password. See [`docs/AUTH.md`](docs/AUTH.md).
 
 **To update**, redeploy the app. The compose file sets `pull_policy: always`, so a
-redeploy pulls `latest`. **To pin or roll back**, set `SPINWATCH_TAG` to a `sha-<short>`
+redeploy pulls `latest`, the newest stable release; set `SPINWATCH_TAG=edge` to follow
+every build instead. **To pin or roll back**, set `SPINWATCH_TAG` to a `sha-<short>`
 tag; both images move together. Tagging is covered in
 [`docs/RELEASING.md`](docs/RELEASING.md).
 
