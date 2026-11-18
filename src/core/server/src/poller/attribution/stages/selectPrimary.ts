@@ -50,6 +50,8 @@ export function selectPrimary(attrs: WakeAttribution[], ctx?: Pick<PipelineConte
 		}
 	}
 
+	// UNVALIDATED(#283): an exact-second tie band. txg is sampled every 5s and zfs
+	// status every 15s, so a near-tie across them may be jitter, ranked as evidence.
 	const tied = attrs.map(
 		(a, i) =>
 			p !== -1 &&

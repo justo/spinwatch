@@ -132,11 +132,13 @@ describe('a txg flush is the mechanism of a write seen before it', () => {
 		}
 	});
 
-	test('a snapshot is committed by the flush that follows it', () => {
+	// A snapshot's own txg carries no dirty data, so the probe never records it:
+	// a recorded flush beside a snapshot is someone else's writes.
+	test('a snapshot claims no recorded flush', () => {
 		const snap = attr({ process_name: 'ZFS snapshot', source: 'zfs', confidence: 'high', dataset: 'tank/a', ...at(9) });
 		const rows = run([txg(8, 1), snap]);
-		expect(byName(rows, 'ZFS snapshot').is_primary).toBe(true);
-		expect(byName(rows, 'ZFS txg sync').relation).toBe('flush');
+		expect(byName(rows, 'ZFS txg sync').is_primary).toBe(true);
+		expect(byName(rows, 'ZFS txg sync').relation).toBeUndefined();
 	});
 
 	test('two writers before one flush are equally its cause', () => {
