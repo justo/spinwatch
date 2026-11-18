@@ -38,19 +38,37 @@ function preMigrateCopies(dir: string): Copy[] {
 		.sort((a, b) => a.stamp.localeCompare(b.stamp));
 }
 
-// The most recently taken copy this build can open: the least data lost on restore.
-export function restorableCopy(dir: string, knownMax: number): string | null {
-	const best = preMigrateCopies(dir)
-		.filter(c => c.schema <= knownMax)
-		.at(-1);
-	return best ? join(dir, best.file) : null;
+// The most recently taken copy this build can open — checked by what it records, not its
+// name, so a copy from a development build is never offered.
+export function restorableCopy(dir: string, defs: Migration[] = migrations): string | null {
+	const knownMax = Math.max(0, ...defs.map(m => m.id));
+	for (const c of preMigrateCopies(dir).reverse()) {
+		if (c.schema > knownMax) continue;
+		const path = join(dir, c.file);
+		if (readable(path, defs, knownMax)) return path;
+	}
+	return null;
 }
 
-function refusal(file: string, appliedMax: number, knownMax: number, foreign: boolean): NewerSchemaError {
+function readable(path: string, defs: Migration[], knownMax: number): boolean {
+	let copy: Database | null = null;
+	try {
+		copy = new Database(path, { readonly: true });
+		const rows = appliedRows(copy);
+		return !!rows && rows.length > 0 && !foreignLineage(rows, defs) && rows.every(r => r.id <= knownMax);
+	} catch {
+		return false;
+	} finally {
+		copy?.close();
+	}
+}
+
+function refusal(file: string, appliedMax: number, defs: Migration[], foreign: boolean): NewerSchemaError {
+	const knownMax = Math.max(0, ...defs.map(m => m.id));
 	const dir = join(dirname(file), 'backups');
-	const copy = restorableCopy(dir, knownMax);
+	const copy = restorableCopy(dir, defs);
 	const steps = (from: string) =>
-		`stop the app; move ${file}, ${file}-wal and ${file}-shm aside (keep them: they are the only copy of ` +
+		`stop the app; move ${file}, and ${file}-wal and ${file}-shm if present, aside (keep them: they are the only copy of ` +
 		`the data as it is now); copy ${from} to ${file}; start the app again.`;
 	if (foreign) {
 		const restore = copy
@@ -108,7 +126,7 @@ export function prepareMigration(db: Database, defs: Migration[] = migrations): 
 	const knownMax = Math.max(0, ...defs.map(m => m.id));
 	const appliedMax = Math.max(...applied);
 	const foreign = foreignLineage(rows, defs);
-	if (foreign || appliedMax > knownMax) throw refusal(file, appliedMax, knownMax, foreign);
+	if (foreign || appliedMax > knownMax) throw refusal(file, appliedMax, defs, foreign);
 	if (!defs.some(m => !applied.has(m.id))) return null;
 
 	const dir = join(dirname(file), 'backups');

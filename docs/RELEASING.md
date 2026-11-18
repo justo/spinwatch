@@ -215,15 +215,16 @@ through the backup the upgrade took:
   transaction, and the copy is kept only once they all succeed: a failed
   migration leaves both the database and `backups/` as they were.
 - **The two most recent copies are kept.** Pruning goes by when a copy was
-  taken, never by schema, so the copy from the upgrade just made — the way back to
-  the version it came from — is always kept, as is the one before it. A later copy
-  at the same schema replaces the earlier one (same restore point, more history).
+  taken, so the copy from the upgrade just made — the way back to the version it
+  came from — is always kept, as is the most recent one at any other schema. A
+  later copy at the same schema replaces the earlier one (same restore point, more
+  history).
   No build's other backup pruning touches the `pre-migrate-` prefix.
 - **Refusal on a newer schema.** If the database records a migration this build
   does not know, or one whose name differs from this build's (a pre-squash or
   unrelated database), core logs one error and exits without touching anything. The
-  message names the most recently taken copy this build can read, with the
-  restore steps, or says there is none.
+  message names the most recently taken copy this build can read (checked by
+  opening it, not by its name), with the restore steps, or says there is none.
 
 To roll back across a release that migrated: stop the app, set `SPINWATCH_TAG` to
 the older tag, start it, and follow the error it logs. That is: move

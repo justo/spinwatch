@@ -18,6 +18,14 @@ afterEach(() => {
 });
 
 const noop = (id: number): Migration => ({ id, name: `m${id}`, up: () => {} });
+const copyAt = (path: string, ids: number[], name = (id: number) => `m${id}`): void => {
+	const c = new Database(path, { create: true });
+	runMigrations(
+		c,
+		ids.map(id => ({ ...noop(id), name: name(id) })),
+	);
+	c.close();
+};
 const backups = (dir: string): string[] =>
 	existsSync(join(dir, 'backups')) ? readdirSync(join(dir, 'backups')).filter(f => f.startsWith('pre-migrate-')) : [];
 
@@ -73,7 +81,7 @@ describe('prepareMigration', () => {
 			} finally {
 				db.exec('ROLLBACK');
 			}
-			expect(restorableCopy(join(dir, 'backups'), 2)).toBe(previous);
+			expect(restorableCopy(join(dir, 'backups'), [noop(1), noop(2)])).toBe(previous);
 			expect(readdirSync(join(dir, 'backups'))).toEqual([basename(previous)]);
 			const copy = new Database(previous, { readonly: true });
 			try {
@@ -91,7 +99,7 @@ describe('prepareMigration', () => {
 		const b = join(dir, 'backups');
 		mkdirSync(b);
 		writeFileSync(join(b, 'pre-migrate-0002-a.db.interrupted.tmp'), '');
-		expect(restorableCopy(b, 2)).toBeNull();
+		expect(restorableCopy(b, [noop(1), noop(2)])).toBeNull();
 	});
 
 	test('keeps the two most recently taken copies, never the one just taken', () => {
@@ -154,14 +162,22 @@ describe('prepareMigration', () => {
 		const dir = tmp();
 		const b = join(dir, 'backups');
 		mkdirSync(b);
-		for (const f of [
-			'pre-migrate-0002-2026-01-01T00-00-00-000Z.db',
-			'pre-migrate-0003-2026-02-01T00-00-00-000Z.db',
-			'pre-migrate-0005-2026-03-01T00-00-00-000Z.db',
-		])
-			writeFileSync(join(b, f), '');
-		expect(restorableCopy(b, 4)).toBe(join(b, 'pre-migrate-0003-2026-02-01T00-00-00-000Z.db'));
-		expect(restorableCopy(b, 1)).toBeNull();
+		copyAt(join(b, 'pre-migrate-0002-2026-01-01T00-00-00-000Z.db'), [1, 2]);
+		copyAt(join(b, 'pre-migrate-0003-2026-02-01T00-00-00-000Z.db'), [1, 2, 3]);
+		copyAt(join(b, 'pre-migrate-0005-2026-03-01T00-00-00-000Z.db'), [1, 2, 3, 4, 5]);
+		const four = [noop(1), noop(2), noop(3), noop(4)];
+		expect(restorableCopy(b, four)).toBe(join(b, 'pre-migrate-0003-2026-02-01T00-00-00-000Z.db'));
+		expect(restorableCopy(b, [noop(1)])).toBeNull();
+	});
+
+	test('restorableCopy skips a copy recording a foreign migration or an unreadable file', () => {
+		const dir = tmp();
+		const b = join(dir, 'backups');
+		mkdirSync(b);
+		copyAt(join(b, 'pre-migrate-0001-2026-01-01T00-00-00-000Z.db'), [1]);
+		copyAt(join(b, 'pre-migrate-0002-2026-02-01T00-00-00-000Z.db'), [1, 2], id => (id === 2 ? 'dev' : `m${id}`));
+		writeFileSync(join(b, 'pre-migrate-0002-2026-03-01T00-00-00-000Z.db'), 'not sqlite');
+		expect(restorableCopy(b, [noop(1), noop(2)])).toBe(join(b, 'pre-migrate-0001-2026-01-01T00-00-00-000Z.db'));
 	});
 
 	test('restorableCopy prefers the most recently taken copy over a higher schema', () => {
@@ -170,8 +186,9 @@ describe('prepareMigration', () => {
 		mkdirSync(b);
 		const jan = 'pre-migrate-0003-2026-01-01T00-00-00-000Z.db';
 		const jun = 'pre-migrate-0002-2026-06-01T00-00-00-000Z.db';
-		for (const f of [jan, jun]) writeFileSync(join(b, f), '');
-		expect(restorableCopy(b, 3)).toBe(join(b, jun));
+		copyAt(join(b, jan), [1, 2, 3]);
+		copyAt(join(b, jun), [1, 2]);
+		expect(restorableCopy(b, [noop(1), noop(2), noop(3)])).toBe(join(b, jun));
 	});
 
 	test('refuses a database from a newer schema and names the way out', () => {
@@ -288,7 +305,7 @@ describe('prepareMigration', () => {
 		runMigrations(db, [noop(1)]);
 		const taken = guardSchema(db, [noop(1), noop(2)]);
 		expect(existsSync(parked)).toBe(true);
-		expect(restorableCopy(b, 1)).toBe(taken);
+		expect(restorableCopy(b, [noop(1)])).toBe(taken);
 		db.close();
 	});
 
