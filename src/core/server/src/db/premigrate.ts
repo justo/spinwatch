@@ -42,7 +42,13 @@ function preMigrateCopies(dir: string): Copy[] {
 // name, so a copy from a development build is never offered.
 export function restorableCopy(dir: string, defs: Migration[] = migrations): string | null {
 	const knownMax = Math.max(0, ...defs.map(m => m.id));
-	for (const c of preMigrateCopies(dir).reverse()) {
+	let copies: Copy[];
+	try {
+		copies = preMigrateCopies(dir);
+	} catch {
+		return null;
+	}
+	for (const c of copies.reverse()) {
 		if (c.schema > knownMax) continue;
 		const path = join(dir, c.file);
 		if (readable(path, defs, knownMax)) return path;
@@ -55,9 +61,7 @@ function readable(path: string, defs: Migration[], knownMax: number): boolean {
 	try {
 		copy = new Database(path, { readonly: true });
 		const rows = appliedRows(copy);
-		if (!rows || rows.length === 0 || foreignLineage(rows, defs) || rows.some(r => r.id > knownMax)) return false;
-		const check = copy.prepare('PRAGMA integrity_check').all() as { integrity_check: string }[];
-		return check[0]?.integrity_check === 'ok';
+		return !!rows && rows.length > 0 && !foreignLineage(rows, defs) && rows.every(r => r.id <= knownMax);
 	} catch {
 		return false;
 	} finally {

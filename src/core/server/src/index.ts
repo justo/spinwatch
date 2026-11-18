@@ -35,11 +35,6 @@ try {
 		log.error('database could not be opened or upgraded', {
 			err: e instanceof Error ? (e.stack ?? e.message) : String(e),
 		});
-	// stdout is a pipe in a container; exiting before it drains loses the one line that says why.
-	await Promise.race([
-		new Promise<void>(resolve => process.stdout.write('', () => resolve())),
-		new Promise<void>(resolve => setTimeout(resolve, 2000)),
-	]);
 	process.exit(1);
 }
 // A level saved in Settings outranks LOG_LEVEL (#400).
