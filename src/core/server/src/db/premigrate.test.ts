@@ -52,7 +52,7 @@ describe('guardSchema', () => {
 		db.close();
 	});
 
-	test('keeps the three most recently taken copies, never the one just taken', () => {
+	test('keeps the two most recently taken copies, never the one just taken', () => {
 		const dir = tmp();
 		const b = join(dir, 'backups');
 		mkdirSync(b);
@@ -69,7 +69,6 @@ describe('guardSchema', () => {
 		expect(backups(dir).sort()).toEqual(
 			[
 				'pre-migrate-0007-2021-01-01T00-00-00-000Z.db',
-				'pre-migrate-0008-2020-01-01T00-00-00-000Z.db',
 				path.slice(b.length + 1),
 			].sort(),
 		);

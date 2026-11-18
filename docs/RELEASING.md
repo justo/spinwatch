@@ -212,9 +212,9 @@ through the backup the upgrade took:
   `<from-schema>` is the highest migration the file had recorded, zero-padded. A
   fresh database or one already up to date takes none. If the snapshot fails, the
   boot fails rather than migrate without one.
-- **The three most recent copies are kept.** Pruning goes by when a copy was
+- **The two most recent copies are kept.** Pruning goes by when a copy was
   taken, never by schema, so the copy from the upgrade just made — the way back to
-  the version it came from — is always kept, as are the two before it. A later copy
+  the version it came from — is always kept, as is the one before it. A later copy
   at the same schema replaces the earlier one (same restore point, more history).
   No build's other backup pruning touches the `pre-migrate-` prefix.
 - **Refusal on a newer schema.** If the database records a migration this build

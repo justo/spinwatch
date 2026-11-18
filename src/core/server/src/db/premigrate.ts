@@ -7,7 +7,7 @@ import { migrations, type Migration } from './migrations';
 // Own prefix, not `spinwatch-`: every build's backupDatabase prunes only that
 // namespace, so only this file ever deletes one of these.
 const PREFIX = 'pre-migrate-';
-const KEEP_PRE_MIGRATE = 3;
+const KEEP_PRE_MIGRATE = 2;
 
 export class NewerSchemaError extends Error {}
 
