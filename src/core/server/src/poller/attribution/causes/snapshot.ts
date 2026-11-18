@@ -1,6 +1,5 @@
 import type { ZfsSnapshotBatch } from '../../probe-client';
 import type { WakeAttribution } from '../../../db';
-import { causeScore } from '../stages/score';
 
 // Snapshot creation and destruction from the probe's zevent follower (#338).
 // Source 'zfs' so the cause page and schedule matcher treat them like the other
@@ -34,7 +33,6 @@ export function buildSnapshotAttributions(
 	batches: ZfsSnapshotBatch[],
 	wakeAt: Date,
 	pool: string | null,
-	windowSeconds?: number,
 ): WakeAttribution[] {
 	if (!batches || batches.length === 0) return [];
 	const wakeUnix = Math.floor(wakeAt.getTime() / 1000);
@@ -72,7 +70,6 @@ export function buildSnapshotAttributions(
 		last_event_at: g.last,
 		confidence: g.first <= wakeUnix ? ('high' as const) : ('low' as const),
 		dataset: g.dataset || null,
-		...(windowSeconds === undefined ? {} : { score: causeScore(g.first, g.last, wakeUnix, windowSeconds) }),
 		detail: snapshotDetail(g.count, g.dataset, g.names, g.truncated),
 	}));
 }

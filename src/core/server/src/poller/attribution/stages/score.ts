@@ -34,22 +34,6 @@ export function attributionConfidence(
 	return 'unknown';
 }
 
-const TIMING_WEIGHT = 0.7;
-
-// Timing share of compositeScore: 1 at the wake falling to 0 at the window edge.
-function timingShare(deltaSeconds: number, windowSeconds: number): number {
-	if (windowSeconds <= 0) return deltaSeconds === 0 ? 1 : 0;
-	return Math.max(0, 1 - deltaSeconds / windowSeconds);
-}
-
-// compositeScore with write and dataset at zero, so it stays comparable to file
-// scores (#299); a window straddling the wake scores from its first event.
-export function causeScore(firstUnix: number, lastUnix: number, wakeUnix: number, windowSeconds: number): number {
-	const seen = lastUnix <= wakeUnix ? lastUnix : firstUnix;
-	if (seen > wakeUnix) return 0;
-	return TIMING_WEIGHT * timingShare(wakeUnix - seen, windowSeconds);
-}
-
 // compositeScore is a 0..1 strength behind the label. Timing dominates (it is
 // the legacy signal); write activity and a dataset match nudge it up. A post-
 // wake event scores 0 so it can never outrank a real pre-wake cause.
@@ -58,12 +42,12 @@ export function compositeScore(g: AttributionGroup, ctx: PipelineContext): numbe
 	const delta = wakeUnix - g.lastUnix;
 	if (delta < 0) return 0;
 
-	const timing = timingShare(delta, ctx.windowSeconds);
+	const timing = Math.max(0, 1 - delta / ctx.windowSeconds); // 1 at wake → 0 at window edge
 	const wrote = g.writeCount > 0 ? 1 : 0;
 	const datasetMatch = g.dataset && ctx.pool && g.dataset.split('/')[0] === ctx.pool ? 1 : 0;
 
 	// Weighted blend; timing carries most of the signal.
-	const score = TIMING_WEIGHT * timing + 0.2 * wrote + 0.1 * datasetMatch;
+	const score = 0.7 * timing + 0.2 * wrote + 0.1 * datasetMatch;
 	return Math.min(1, score);
 }
 

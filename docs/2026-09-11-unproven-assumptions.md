@@ -175,6 +175,12 @@ high threshold 2) were tuned to reproduce the legacy timing-only output, never
 measured against wakes with a known cause. Being wrong names the wrong process,
 confidently. #87 is the live check.
 
+A txg flush is treated as the commit of a write seen on its pool by the flush's
+first sample, so the writer is named and the flush marked as its mechanism
+(`stages/explain.ts`, #299). An unseen writer sharing that flush — a path no
+watch covers — is then blamed on the seen one. Silent: the wake still names
+*a* writer, just possibly the wrong one.
+
 The knowledge base is the exception worth noting: its entries are derived from
 the TrueNAS source that actually ships (`knowledge/AGENTS.md` is the method).
 That is real evidence — better than most of this list — but it is evidence about

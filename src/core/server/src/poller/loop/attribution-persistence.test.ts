@@ -4,8 +4,8 @@
 
 import { describe, expect, test } from 'bun:test';
 import { openMemoryDb, insertWake, registerDisk } from '../../db';
-import { listAttributions } from '../../db/queries/events';
-import { buildAttributions, selectPrimary } from '../attribution';
+import { getWakeEvent, listAttributions } from '../../db/queries/events';
+import { selectPrimary } from '../attribution';
 import type { ProbeClient, ProbeEvent } from '../probe-client';
 import type { WakeAttribution } from '../../db';
 import {
@@ -41,7 +41,7 @@ const probe = {
 	zfsActivity: async () => [{ pool: 'tank', kind: 'scrub', at: iso(-30) }],
 	zfsTxgs: async () => [{ pool: 'tank', txg: 42, ndirty: 4096, nwritten: 8192, at: iso(-1) }],
 	zfsSnapshots: async () => [],
-	journalEntries: async () => [{ at: iso(-12), unit: 'cron.service', comm: 'cron', pid: 7, message: 'job ran' }],
+	journalEntries: async () => [{ at: iso(-1), unit: 'cron.service', comm: 'cron', pid: 7, message: 'job ran' }],
 } as unknown as ProbeClient;
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
@@ -72,27 +72,31 @@ async function gather(): Promise<WakeAttribution[]> {
 
 type Row = Record<string, unknown>;
 
+// middlewared's write at -4 is committed by the txg sampled at -1, so it takes
+// that proximity; cron logging at -1 cannot be told apart from it.
+async function stored() {
+	const attrs = await gather();
+	const db = openMemoryDb();
+	registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+	const { wakeEventId } = insertWake(db, {
+		pool: 'tank',
+		woken_at: WAKE_UNIX,
+		disks: [{ device: '/dev/sda' }],
+		attributions: attrs,
+	});
+	return { attrs, db, wakeEventId, rows: listAttributions(db, wakeEventId) as Row[] };
+}
+
 describe('wake attribution persistence round-trip', () => {
 	test('every source survives insertWake and the read path with its provenance', async () => {
-		const attrs = await gather();
+		const { attrs, rows } = await stored();
 		expect(attrs.map(a => a.source).sort()).toEqual(['file', 'journal', 'txg', 'zfs']);
-
-		const db = openMemoryDb();
-		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
-		const { wakeEventId } = insertWake(db, {
-			pool: 'tank',
-			woken_at: WAKE_UNIX,
-			disks: [{ device: '/dev/sda' }],
-			attributions: attrs,
-		});
-		const rows = listAttributions(db, wakeEventId) as Row[];
 		expect(rows).toHaveLength(attrs.length);
 
-		const stored = (source: string) => rows.find(r => r.source === source)!;
+		const row = (source: string) => rows.find(r => r.source === source)!;
 		const sent = (source: string) => attrs.find(a => a.source === source)!;
 
-		const file = stored('file');
-		expect(file).toMatchObject({
+		expect(row('file')).toMatchObject({
 			process_name: 'middlewared',
 			raw_process_name: 'asyncio_loop',
 			enrichment_source: 'knowledge',
@@ -101,56 +105,54 @@ describe('wake attribution persistence round-trip', () => {
 			write_count: 1,
 			confidence: 'medium',
 		});
-		expect(file.identity_id).not.toBeNull();
+		expect(row('file').identity_id).not.toBeNull();
+		expect(row('file').score).toBeCloseTo(sent('file').score!, 10);
 
 		for (const source of ['file', 'txg', 'zfs', 'journal']) {
-			const row = stored(source);
 			const a = sent(source);
-			expect(row.score).toBeCloseTo(a.score!, 10);
-			expect(row.score).toBeGreaterThan(0);
-			expect(row.first_event_at).toBe(a.first_event_at);
-			expect(row.last_event_at).toBe(a.last_event_at);
-			expect(row.confidence).toBe(a.confidence);
-			expect(row.is_primary).toBe(a.is_primary ? 1 : 0);
+			expect(row(source)).toMatchObject({
+				first_event_at: a.first_event_at,
+				last_event_at: a.last_event_at,
+				confidence: a.confidence,
+				is_primary: a.is_primary ? 1 : 0,
+				relation: a.relation ?? null,
+			});
 		}
+		for (const source of ['txg', 'zfs', 'journal']) expect(row(source).score).toBeNull();
 
-		expect(stored('txg').detail).toBe(sent('txg').detail ?? null);
-		expect(stored('txg').identity_id).toBeNull();
-		expect(stored('journal').raw_process_name ?? null).toBe(sent('journal').raw_process_name ?? null);
+		expect(row('txg').detail).toBe(sent('txg').detail ?? null);
+		expect(row('txg').identity_id).toBeNull();
+		expect(row('journal').raw_process_name ?? null).toBe(sent('journal').raw_process_name ?? null);
 	});
 
-	test('exactly one stored row is primary, and it is the one nearest the wake', async () => {
-		const attrs = await gather();
-		const db = openMemoryDb();
-		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
-		const { wakeEventId } = insertWake(db, {
-			pool: 'tank',
-			woken_at: WAKE_UNIX,
-			disks: [{ device: '/dev/sda' }],
-			attributions: attrs,
-		});
-		const primaries = (listAttributions(db, wakeEventId) as Row[]).filter(r => r.is_primary === 1);
-		expect(primaries).toHaveLength(1);
-		expect(primaries[0]!.source).toBe('txg');
+	test('the writer is primary, its flush and the same-second journal line are marked, in that order', async () => {
+		const { rows } = await stored();
+		expect(rows.map(r => [r.source, r.is_primary, r.relation])).toEqual([
+			['file', 1, null],
+			['journal', 0, 'tie'],
+			['txg', 0, 'flush'],
+			['zfs', 0, null],
+		]);
 	});
 
-	test('the stream payload names the primary cause and its source', async () => {
-		const attrs = await gather();
+	test('the events list names the primary and the cause it ties with', async () => {
+		const { db, wakeEventId, rows } = await stored();
+		const event = getWakeEvent(db, wakeEventId) as Row;
+		const journal = rows.find(r => r.source === 'journal')!;
+		expect(event).toMatchObject({ waker_process: 'middlewared', attribution_source: 'file' });
+		expect(event.identity_id).not.toBeNull();
+		expect(event.waker_ties).toEqual([{ process_name: journal.process_name, source: 'journal', identity_id: null }]);
+	});
+
+	test('the stream payload carries the same primary and ties as the events list', async () => {
+		const { attrs, db, wakeEventId } = await stored();
+		const event = getWakeEvent(db, wakeEventId) as Row;
 		const payload = wakeStreamPayload(1, 'tank', WAKE_UNIX, [], attrs);
-		const primary = attrs.find(a => a.is_primary)!;
-		expect(payload.waker_process).toBe(primary.process_name);
-		expect(payload.attribution_source).toBe('txg');
-		expect(payload.attribution_confidence).toBe(primary.confidence);
-	});
-
-	test('a file cause carries its resolved identity name into the stream payload', () => {
-		const file = fileOnly();
-		const payload = wakeStreamPayload(1, 'tank', WAKE_UNIX, [], file);
-		expect(payload.waker_process).toBe('middlewared');
-		expect(payload.attribution_source).toBe('file');
+		expect(event).toMatchObject({
+			waker_process: payload.waker_process,
+			attribution_source: payload.attribution_source,
+			attribution_confidence: payload.attribution_confidence,
+			waker_ties: payload.waker_ties,
+		});
 	});
 });
-
-function fileOnly(): WakeAttribution[] {
-	return buildAttributions(fileEvents, WAKE, WINDOW, 'tank', { mountTable: MOUNTS });
-}

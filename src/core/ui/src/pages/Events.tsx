@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { api } from '../api';
-import type { WakeEvent, WakeAttribution, AttributionSource, ScheduledMatchDTO } from '../api';
+import type { WakeEvent, WakeAttribution, WakeTie, AttributionSource, ScheduledMatchDTO } from '../api';
 import { containerIdentityLabel } from '@spinwatch/shared';
 import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
 import { Link } from 'react-router';
@@ -122,6 +122,52 @@ function ScheduledLine({ m }: { m: ScheduledMatchDTO | null | undefined }) {
 	);
 }
 
+const NOTE_STYLE = { color: 'var(--color-muted)', fontSize: 11 } as const;
+
+// The causes a wake could not choose between, named beside the primary rather
+// than hidden behind whichever one the list order happened to pick.
+function TiedLine({ ties }: { ties: WakeTie[] | undefined }) {
+	if (!ties || ties.length === 0) return null;
+	return (
+		<div
+			data-testid="tied-line"
+			title="Just as close to the wake: the evidence cannot tell these apart"
+			style={NOTE_STYLE}
+		>
+			{ties.map((t, i) => (
+				<Fragment key={`${t.source}:${t.process_name}`}>
+					{i === 0 ? 'or ' : ', '}
+					<ProcessLink identityId={t.identity_id} source={t.source} name={t.process_name}>
+						{t.process_name}
+					</ProcessLink>
+					<SourceBadge source={t.source} />
+				</Fragment>
+			))}
+		</div>
+	);
+}
+
+const RELATION_NOTE: Record<'tie' | 'flush', { text: string; title: string }> = {
+	tie: {
+		text: 'As likely as the primary',
+		title: 'Just as close to the wake: the evidence cannot tell it apart from the primary',
+	},
+	flush: {
+		text: 'Committed the writes above, not a cause of its own',
+		title: 'A ZFS transaction-group flush is how a write reaches the disk',
+	},
+};
+
+function RelationNote({ relation }: { relation: WakeAttribution['relation'] }) {
+	if (!relation) return null;
+	const note = RELATION_NOTE[relation];
+	return (
+		<div data-testid={`relation-${relation}`} title={note.title} style={NOTE_STYLE}>
+			{note.text}
+		</div>
+	);
+}
+
 function AttrRow({ a, smbWake }: { a: WakeAttribution; smbWake: WakeEvent | null }) {
 	const conf = a.confidence ?? 'unknown';
 	return (
@@ -142,6 +188,7 @@ function AttrRow({ a, smbWake }: { a: WakeAttribution; smbWake: WakeEvent | null
 						← {a.raw_process_name}
 					</span>
 				)}
+				<RelationNote relation={a.relation} />
 				<ScheduledLine m={a.scheduled} />
 				{a.dataset && <div style={{ color: 'var(--color-muted)', fontSize: 11 }}>{a.dataset}</div>}
 				{a.detail && (
@@ -299,6 +346,7 @@ export default function Events() {
 														<span style={{ color: 'var(--color-muted)' }}>—</span>
 													)}
 													{e.attribution_source && <SourceBadge source={e.attribution_source} />}
+													<TiedLine ties={e.waker_ties} />
 													<ScheduledLine m={e.scheduled} />
 												</td>
 												<td

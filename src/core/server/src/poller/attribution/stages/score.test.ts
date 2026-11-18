@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { causeScore, compositeScore } from './score';
+import { compositeScore } from './score';
 import type { AttributionGroup, PipelineContext } from '../pipeline';
 
 const WAKE_UNIX = 1_700_000_000;
@@ -63,38 +63,5 @@ describe('compositeScore', () => {
 		expect(at(-5)).toBe(0);
 		expect(at(-5, { writeCount: 9, dataset: 'tank/media' })).toBe(0);
 		expect(at(-1, { writeCount: 9, dataset: 'tank/media' })).toBeLessThan(at(WINDOW - 1));
-	});
-});
-
-describe('causeScore', () => {
-	const cause = (secondsBefore: number) =>
-		causeScore(WAKE_UNIX - secondsBefore, WAKE_UNIX - secondsBefore, WAKE_UNIX, WINDOW);
-
-	test('follows timing the way compositeScore does', () => {
-		expect(cause(0)).toBeGreaterThan(cause(30));
-		expect(cause(30)).toBeGreaterThan(cause(WINDOW - 1));
-		expect(cause(WINDOW)).toBe(0);
-	});
-
-	test('is the file score with the write and dataset signals absent', () => {
-		expect(cause(12)).toBeCloseTo(at(12), 10);
-	});
-
-	test('a write or a dataset match lifts a file event above a same-second non-file cause', () => {
-		expect(at(5, { writeCount: 1 })).toBeGreaterThan(cause(5));
-		expect(at(5, { dataset: 'tank/x' })).toBeGreaterThan(cause(5));
-	});
-
-	test('a cause entirely after the wake scores 0', () => {
-		expect(causeScore(WAKE_UNIX + 2, WAKE_UNIX + 5, WAKE_UNIX, WINDOW)).toBe(0);
-	});
-
-	test('a window straddling the wake scores from its first event', () => {
-		expect(causeScore(WAKE_UNIX - 10, WAKE_UNIX + 5, WAKE_UNIX, WINDOW)).toBe(cause(10));
-	});
-
-	test('a zero window does not produce NaN', () => {
-		expect(causeScore(WAKE_UNIX, WAKE_UNIX, WAKE_UNIX, 0)).toBeGreaterThan(0);
-		expect(causeScore(WAKE_UNIX - 1, WAKE_UNIX - 1, WAKE_UNIX, 0)).toBe(0);
 	});
 });

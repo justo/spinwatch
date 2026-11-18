@@ -89,7 +89,7 @@ export function fetchZfsAttributions(ctx: SourceContext): Promise<WakeAttributio
 		'zfs',
 		'/zfs/activity',
 		() => ctx.probe.zfsActivity(unixSeconds(ctx.wakeAt), ctx.windowSeconds, pool, ctx.signal),
-		activities => buildZfsAttributions(activities, ctx.wakeAt, pool, ctx.windowSeconds),
+		activities => buildZfsAttributions(activities, ctx.wakeAt, pool),
 		ctx,
 	);
 }
@@ -101,7 +101,7 @@ export function fetchTxgAttributions(ctx: SourceContext): Promise<WakeAttributio
 		'txg',
 		'/zfs/txgs',
 		() => ctx.probe.zfsTxgs(unixSeconds(ctx.wakeAt), ctx.windowSeconds, pool, ctx.signal),
-		samples => buildTxgAttributions(samples, ctx.wakeAt, pool, ctx.windowSeconds),
+		samples => buildTxgAttributions(samples, ctx.wakeAt, pool),
 		ctx,
 	);
 }
@@ -112,7 +112,7 @@ export async function fetchSnapshotAttributions(ctx: SourceContext): Promise<Wak
 	if (!ctx.pool) return [];
 	try {
 		const batches = await ctx.probe.zfsSnapshots(unixSeconds(ctx.wakeAt), ctx.windowSeconds, ctx.pool, ctx.signal);
-		return buildSnapshotAttributions(batches, ctx.wakeAt, ctx.pool, ctx.windowSeconds);
+		return buildSnapshotAttributions(batches, ctx.wakeAt, ctx.pool);
 	} catch (e) {
 		if (!ctx.signal.aborted)
 			ctx.log.warn('probe /zfs/snapshots failed; snapshot attribution skipped', { err: errString(e) });
@@ -127,7 +127,7 @@ export function fetchJournalAttributions(ctx: SourceContext): Promise<WakeAttrib
 		'journal',
 		'/journal/query',
 		() => ctx.probe.journalEntries(unixSeconds(ctx.wakeAt), ctx.windowSeconds, ctx.signal),
-		entries => buildJournalAttributions(entries, ctx.wakeAt, ctx.pool, ctx.windowSeconds),
+		entries => buildJournalAttributions(entries, ctx.wakeAt, ctx.pool),
 		ctx,
 	);
 }

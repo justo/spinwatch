@@ -211,6 +211,20 @@ zpool events -v | head -200
 `test/hostsim/testdata/zpool/events-v.txt`, read from both trees. The
 attribution weights in #283's other two markers are not a capture question.
 
+**Open — a write and the flush that commits it** (`stages/explain.ts`). A txg
+flush is credited to a writer seen on the pool by the flush's first sample. That
+claims the probe sees both halves of one write, and in that order. **The array
+only**, since a rig disk never parks, and it **wakes a drive on purpose**: park
+one pool, then write one file to it from a share or a shell and nothing else.
+
+```sh
+date +%s; echo test > /mnt/<pool>/<dataset>/spinwatch-flush-test; date +%s
+```
+
+The wake's attributions should hold the file write at or before the first
+`ZFS txg sync` sample, the txg marked `flush` and the writer primary. A txg
+whose first sample precedes the write means the rule misses the common case.
+
 ## 9. Timings — #284
 
 Not a capture, a measurement, and **the array's alone** — a sparse file answers
