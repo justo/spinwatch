@@ -183,7 +183,8 @@ export function inspectBackupFile(path: string): InspectResult {
 		}
 
 		const known = maxKnownMigrationId();
-		if (migrationId > known) {
+		const ids = new Set(migrations.map(m => m.id));
+		if (migrationId > known || recorded.some(r => !ids.has(r.id))) {
 			return {
 				ok: false,
 				reason: `backup is from a newer SpinWatch (schema ${migrationId}, this build supports ${known}) — upgrade before restoring`,

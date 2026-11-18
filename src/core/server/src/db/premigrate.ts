@@ -61,7 +61,10 @@ function readable(path: string, defs: Migration[], knownMax: number): boolean {
 	try {
 		copy = new Database(path, { readonly: true });
 		const rows = appliedRows(copy);
-		return !!rows && rows.length > 0 && !foreignLineage(rows, defs) && rows.every(r => r.id <= knownMax);
+		const known = new Set(defs.map(m => m.id));
+		return (
+			!!rows && rows.length > 0 && !foreignLineage(rows, defs) && rows.every(r => r.id <= knownMax && known.has(r.id))
+		);
 	} catch {
 		return false;
 	} finally {
@@ -69,7 +72,7 @@ function readable(path: string, defs: Migration[], knownMax: number): boolean {
 	}
 }
 
-function refusal(file: string, appliedMax: number, defs: Migration[], foreign: boolean): NewerSchemaError {
+function refusal(file: string, unknown: number[], defs: Migration[], foreign: boolean): NewerSchemaError {
 	const knownMax = Math.max(0, ...defs.map(m => m.id));
 	const dir = join(dirname(file), 'backups');
 	const copy = restorableCopy(dir, defs);
@@ -88,7 +91,7 @@ function refusal(file: string, appliedMax: number, defs: Migration[], foreign: b
 	}
 	const head =
 		`SpinWatch cannot start: ${file} was last used by a newer version of SpinWatch ` +
-		`(database schema ${appliedMax}; this version reads up to ${knownMax}). Its data has not been changed.`;
+		`(it records migration ${unknown.join(', ')}; this version reads up to ${knownMax}). Its data has not been changed.`;
 	const back =
 		'Or, to keep your data as it is now, switch back to the newer version without restoring; it starts normally.';
 	if (!copy) {
@@ -132,7 +135,10 @@ export function prepareMigration(db: Database, defs: Migration[] = migrations): 
 	const knownMax = Math.max(0, ...defs.map(m => m.id));
 	const appliedMax = Math.max(...applied);
 	const foreign = foreignLineage(rows, defs);
-	if (foreign || appliedMax > knownMax) throw refusal(file, appliedMax, defs, foreign);
+	const known = new Set(defs.map(m => m.id));
+	// Not just the max: migrations have shipped out of order (8 before 7).
+	const unknown = [...applied].filter(id => !known.has(id)).sort((a, b) => a - b);
+	if (foreign || unknown.length > 0) throw refusal(file, unknown, defs, foreign);
 	if (!defs.some(m => !applied.has(m.id))) return null;
 
 	const dir = join(dirname(file), 'backups');

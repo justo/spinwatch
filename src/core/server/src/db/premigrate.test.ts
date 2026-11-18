@@ -202,7 +202,7 @@ describe('prepareMigration', () => {
 			err = e;
 		}
 		expect(err).toBeInstanceOf(NewerSchemaError);
-		expect((err as Error).message).toContain('database schema 3; this version reads up to 2');
+		expect((err as Error).message).toContain('it records migration 3; this version reads up to 2');
 		expect((err as Error).message).toContain('No backup this version can read');
 		expect((err as Error).message).toContain('or its copy was pruned');
 		expect(backups(dir)).toEqual([]);
@@ -362,6 +362,14 @@ describe('prepareMigration', () => {
 		}
 		expect((err as Error).message).toContain('development build');
 		expect((err as Error).message).toContain(join(dir, 'backups', backups(dir)[0]!));
+		db.close();
+	});
+
+	test('refuses a database recording a migration this build lacks below its newest', () => {
+		const dir = tmp();
+		const db = new Database(join(dir, 'a.db'), { create: true });
+		runMigrations(db, [noop(1), noop(2), noop(3)]);
+		expect(() => prepareMigration(db, [noop(1), noop(3)])).toThrow('it records migration 2');
 		db.close();
 	});
 
