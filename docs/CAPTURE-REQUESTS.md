@@ -240,51 +240,14 @@ smartctl -n standby -i /dev/sdX; echo "exit=$?"    # 2 means still in standby
 
 ---
 
-## 10. Scheduled-task matching — #323
+## 10. Scheduled-task matching — retired (#323)
 
-| | |
-|---|---|
-| Source | **The rig** — the lag is middleware's own cron latency, and the processes are whatever runs each task; no platter is involved |
-| Wakes drives | **No** on the rig. On the array a scheduled task *is* the wake, so only run it there deliberately |
-| Run as | root on the guest for setup; the `READONLY_ADMIN` key for the queries |
-
-```sh
-midclt call system.info | jq .timezone
-midclt call pool.scrub.query
-midclt call pool.snapshottask.query
-midclt call cloudsync.query
-midclt call cloud_backup.query
-midclt call rsynctask.query
-midclt call replication.query
-midclt call cronjob.query
-```
-
-Then schedule one task of each kind a few minutes out and, once each has fired,
-read back what SpinWatch recorded against it:
-
-```sh
-sqlite3 /data/spinwatch.db "SELECT pool, process_name, started_at FROM io_sessions ORDER BY started_at DESC LIMIT 20"
-sqlite3 /data/spinwatch.db "SELECT pool, kind, started_at FROM maintenance_spans ORDER BY started_at DESC LIMIT 5"
-```
-
-Settles `MATCH_LAG_SECONDS` (the largest delay seen, with margin) and the
-per-kind process list in `src/core/server/src/schedules/match.ts`.
-
-**Answered 2026-11-07 on both rigs** except for cloud backup. Each kind was scheduled
-for one minute and sampled from `/proc` at 20 ms: the first process of every kind
-started 0–2.6 s after the minute (scrub span, cron's command, `zfs send`/`zfs recv`
-under `middlewared (ze` / `mw-zettarepl`, `rclone` in `middlewared.service`, the
-`rsync` client in `middlewared.service` and its server in the SSH session), and
-SpinWatch stored `rsync` sessions on both pools. A scheduled cloud sync is cron
-running `midclt call cloudsync.sync <id>`. The rsync and cloud sync rows are
-`testdata/midclt/{rsynctask,cloudsync}-query-{25.10,27}.json`. **Cloud backup answered
-2026-11-17 on both rigs** against an `rclone serve s3` stand-in on the guest: cron runs
-`midclt call cloud_backup.sync <id>`, and middleware starts `restic` (`unlock`, `cat
-config`, then `backup .` in the source path) 1.2 s (25.10.7) and 2.3 s (27.0.0-RC.1)
-after the minute, under `middlewared.service`; 27 lists the remote with `rclone
-lsjson` first. SpinWatch stored a `restic` session on the source pool 3 s after
-the minute on both. The rows are `testdata/midclt/cloud-backup-query-{25.10,27}.json`.
-Nothing of #323 is left.
+Captured on both rigs, 2026-11-07 and (cloud backup) 2026-11-17: every kind's
+first process started 0–3 s after its cron minute, which settles
+`MATCH_LAG_SECONDS` and the per-kind process list in
+`src/core/server/src/schedules/match.ts`. Cloud backup runs `restic` (`unlock`,
+`cat config`, then `backup .` from the source path) under `middlewared.service`.
+The path-task rows are `testdata/midclt/{rsynctask,cloudsync,cloud-backup}-query-*.json`.
 
 ## 11. Pool members napping in step — #331
 

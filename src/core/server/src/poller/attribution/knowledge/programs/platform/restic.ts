@@ -56,7 +56,7 @@ export const restic: Program = {
 		match: [
 			{
 				process: 'restic',
-				commandLine: 'restic --cache-dir /var/cache/restic --json -r b2:mybucket/backups backup /mnt/pool2',
+				commandLine: 'restic --cache-dir /var/cache/restic --json -r b2:mybucket/backups backup .',
 			},
 			{ process: 'restic', commandLine: 'restic --json -r s3:example/repo snapshots' },
 			{ process: 'restic', commandLine: 'restic --cache-dir /var/cache/restic cache --cleanup' },

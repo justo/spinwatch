@@ -10,8 +10,8 @@ import (
 	truenas "github.com/truenas/api-client-go"
 )
 
-// Shapes from the TS-25.10.6 api/v25_10_0 models. Cloud sync, cloud backup and
-// rsync have no capture yet (#323); the rest are pinned by the test at the end.
+// Shapes from the TS-25.10.6 api/v25_10_0 models; the path tasks' captured rows
+// are pinned by TestScheduledTasks_DecodesTheCapturedPathTasks.
 var registryAnswers = map[string]string{
 	"system.info": `{"hostname": "mynas", "timezone": "America/Los_Angeles", "uptime_seconds": 1234.5}`,
 	"pool.scrub.query": `[
@@ -171,33 +171,22 @@ func TestScheduledTasks_DecodesTheCapturedRegistry(t *testing.T) {
 	}
 }
 
-// rsync and cloud sync rows as the READONLY_ADMIN key reads them on 25.10.7 and 27.0.0-RC.1 (#323).
+// rsync, cloud sync and cloud backup rows as the READONLY_ADMIN key reads them on 25.10.7 and 27.0.0-RC.1 (#323).
 func TestScheduledTasks_DecodesTheCapturedPathTasks(t *testing.T) {
-	for _, c := range []struct{ kind, field, fixture string }{
-		{TaskRsync, "desc", "rsynctask-query-25.10.json"},
-		{TaskCloudSync, "description", "cloudsync-query-25.10.json"},
-		{TaskRsync, "desc", "rsynctask-query-27.json"},
-		{TaskCloudSync, "description", "cloudsync-query-27.json"},
+	for _, c := range []struct{ kind, field, fixture, name, path, hour string }{
+		{TaskRsync, "desc", "rsynctask-query-25.10.json", "sw-cap rsync", "/mnt/pool1/foobar/data", "0"},
+		{TaskCloudSync, "description", "cloudsync-query-25.10.json", "sw-cap cloudsync", "/mnt/pool1/foobar/data", "0"},
+		{TaskCloudBackup, "description", "cloud-backup-query-25.10.json", "sw323 backup", "/mnt/pool1/foobar", "21"},
+		{TaskRsync, "desc", "rsynctask-query-27.json", "sw-cap rsync", "/mnt/pool1/foobar/data", "0"},
+		{TaskCloudSync, "description", "cloudsync-query-27.json", "sw-cap cloudsync", "/mnt/pool1/foobar/data", "0"},
+		{TaskCloudBackup, "description", "cloud-backup-query-27.json", "sw323 backup", "/mnt/pool1/foobar", "21"},
 	} {
-		kind := c.kind
-		got, err := decodePathTasks(kind, c.field)(midcltCapture(t, c.fixture))
+		got, err := decodePathTasks(c.kind, c.field)(midcltCapture(t, c.fixture))
 		if err != nil {
-			t.Fatalf("%s: decode: %v", kind, err)
+			t.Fatalf("%s: decode: %v", c.fixture, err)
 		}
-		if len(got) != 1 || got[0].Name == "" || !slices.Equal(got[0].Paths, []string{"/mnt/pool1/foobar/data"}) || got[0].Schedule.Month != "1" {
-			t.Errorf("%s = %+v, want the captured task with its name, path and schedule", kind, got)
-		}
-	}
-}
-
-func TestScheduledTasks_DecodesTheCapturedCloudBackups(t *testing.T) {
-	for _, fixture := range []string{"cloud-backup-query-25.10.json", "cloud-backup-query-27.json"} {
-		got, err := decodePathTasks(TaskCloudBackup, "description")(midcltCapture(t, fixture))
-		if err != nil {
-			t.Fatalf("%s: decode: %v", fixture, err)
-		}
-		if len(got) != 1 || got[0].Name != "sw323 backup" || !slices.Equal(got[0].Paths, []string{"/mnt/pool1/foobar"}) || got[0].Schedule.Hour != "21" {
-			t.Errorf("%s = %+v, want the captured task with its name, path and schedule", fixture, got)
+		if len(got) != 1 || got[0].Name != c.name || !slices.Equal(got[0].Paths, []string{c.path}) || got[0].Schedule.Hour != c.hour {
+			t.Errorf("%s = %+v, want the captured task with its name, path and schedule", c.fixture, got)
 		}
 	}
 }
