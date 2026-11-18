@@ -92,8 +92,8 @@ function refusal(file: string, appliedMax: number, defs: Migration[], foreign: b
 		);
 	}
 	return new NewerSchemaError(
-		`${head} To use this version, restore the copy SpinWatch saved before that upgrade: ${steps(copy)} ` +
-			`Anything recorded since that upgrade is not in the copy, and the copy itself is kept. ${back}`,
+		`${head} To use this version, restore the most recent backup it can read: ${steps(copy)} ` +
+			`Anything recorded after that backup was taken is not in it, and the backup itself is kept. ${back}`,
 	);
 }
 
@@ -132,12 +132,13 @@ export function prepareMigration(db: Database, defs: Migration[] = migrations): 
 	const dir = join(dirname(file), 'backups');
 	const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 	const path = join(dir, `${PREFIX}${schemaTag(appliedMax)}-${stamp}.db`);
-	const pending = `${path}.${randomUUID()}.tmp`;
+	// Ends in .db so the repo's *.db ignore rule covers one left in a dev tree.
+	const pending = `${path.slice(0, -3)}.${randomUUID()}.tmp.db`;
 	try {
 		mkdirSync(dir, { recursive: true, mode: 0o700 });
 		chmodSync(dir, 0o700);
 		// Left by a boot killed mid-snapshot; never complete, so never restorable.
-		for (const f of readdirSync(dir)) if (f.startsWith(PREFIX) && f.endsWith('.tmp')) removeQuietly(join(dir, f));
+		for (const f of readdirSync(dir)) if (f.startsWith(PREFIX) && f.endsWith('.tmp.db')) removeQuietly(join(dir, f));
 		snapshotTo(db, pending);
 		renameSync(pending, path);
 	} catch (e) {

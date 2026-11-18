@@ -98,7 +98,7 @@ describe('prepareMigration', () => {
 		const dir = tmp();
 		const b = join(dir, 'backups');
 		mkdirSync(b);
-		writeFileSync(join(b, 'pre-migrate-0002-a.db.interrupted.tmp'), '');
+		writeFileSync(join(b, 'pre-migrate-0002-2026-01-01T00-00-00-000Z.interrupted.tmp.db'), '');
 		expect(restorableCopy(b, [noop(1), noop(2)])).toBeNull();
 	});
 
@@ -249,7 +249,7 @@ describe('prepareMigration', () => {
 		const dir = tmp();
 		const b = join(dir, 'backups');
 		mkdirSync(b);
-		const orphan = join(b, 'pre-migrate-0001-x.db.abc.tmp');
+		const orphan = join(b, 'pre-migrate-0001-2026-01-01T00-00-00-000Z.abc.tmp.db');
 		writeFileSync(orphan, 'partial');
 		const db = new Database(join(dir, 'a.db'), { create: true });
 		runMigrations(db, [noop(1)]);
