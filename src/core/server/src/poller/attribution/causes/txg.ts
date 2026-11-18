@@ -12,6 +12,7 @@
 
 import type { TxgSample } from '../../probe-client';
 import type { WakeAttribution } from '../../../db';
+import { causeScore } from '../stages/score';
 
 export const TXG_ATTRIBUTION_LABEL = 'ZFS txg sync';
 export const TXG_GUIDANCE_ID = 'zfs-txg-sync';
@@ -20,7 +21,12 @@ export const TXG_GUIDANCE_ID = 'zfs-txg-sync';
 // attribution: they are the same cause (a write flush), differing only in how
 // much each wrote. A sync seen before the wake is a strong cause (high); one
 // seen only after likely committed writes issued after the spin-up (low).
-export function buildTxgAttributions(samples: TxgSample[], wakeAt: Date, pool: string | null): WakeAttribution[] {
+export function buildTxgAttributions(
+	samples: TxgSample[],
+	wakeAt: Date,
+	pool: string | null,
+	windowSeconds?: number,
+): WakeAttribution[] {
 	// Null-tolerant: a probe that predates the nil-slice fix answers `null` here.
 	if (!samples || samples.length === 0) return [];
 	const wakeUnix = Math.floor(wakeAt.getTime() / 1000);
@@ -52,6 +58,7 @@ export function buildTxgAttributions(samples: TxgSample[], wakeAt: Date, pool: s
 			first_event_at: firstUnix,
 			last_event_at: lastUnix,
 			confidence: seenBeforeWake ? 'high' : 'low',
+			...(windowSeconds === undefined ? {} : { score: causeScore(firstUnix, lastUnix, wakeUnix, windowSeconds) }),
 			detail: txgDetail(latestTxg, totalWritten, samples.length),
 		},
 	];

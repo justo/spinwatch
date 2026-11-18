@@ -20,6 +20,7 @@ import type { WakeAttribution } from '../../../db';
 import { SMART_TEST_PROCESS, smartTestType } from '../../../schedules/smartTest';
 import { matcher, programById } from '../knowledge/registry';
 import { toMatchInput } from '../knowledge/types';
+import { causeScore } from '../stages/score';
 
 export { SMART_TEST_PROCESS };
 
@@ -36,6 +37,7 @@ export function buildJournalAttributions(
 	entries: JournalEntry[],
 	wakeAt: Date,
 	pool: string | null,
+	windowSeconds?: number,
 ): WakeAttribution[] {
 	// Null-tolerant: a probe that predates the nil-slice fix answers `null` here.
 	if (!entries || entries.length === 0) return [];
@@ -142,13 +144,14 @@ export function buildJournalAttributions(
 			first_event_at: g.firstUnix,
 			last_event_at: g.lastUnix,
 			confidence: g.seenBeforeWake ? 'medium' : 'low',
+			...(windowSeconds === undefined ? {} : { score: causeScore(g.firstUnix, g.lastUnix, wakeUnix, windowSeconds) }),
 			detail: test
 				? [`SMART ${test.type.toLowerCase()} test`, test.unit].filter(Boolean).join(' · ')
 				: journalDetail(g.unit, g.message),
 		});
 	}
-	// Non-file causes carry no score and selectPrimary keeps the earlier of a
-	// tie, so listing tests first wins a same-second tie with other daemons only.
+	// Equal score and distance falls to array order, so tests listed first win a
+	// same-second tie against other daemons.
 	return [
 		...attrs.filter(a => a.process_name === SMART_TEST_PROCESS),
 		...attrs.filter(a => a.process_name !== SMART_TEST_PROCESS),

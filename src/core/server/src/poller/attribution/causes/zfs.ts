@@ -10,6 +10,7 @@
 
 import type { ZfsActivity } from '../../probe-client';
 import type { WakeAttribution } from '../../../db';
+import { causeScore } from '../stages/score';
 
 // A lookup, not a match (#182): the probe already said which operation ran.
 export const ZFS_KIND_GUIDANCE: Readonly<Record<string, string>> = {
@@ -30,7 +31,12 @@ export function zfsAttributionLabel(kind: string): string {
 // buildZfsAttributions collapses activity samples by kind into one attribution
 // each. A task observed before the wake is a strong cause (high); one seen only
 // after the wake likely started in response to the spin-up (low).
-export function buildZfsAttributions(activities: ZfsActivity[], wakeAt: Date, pool: string | null): WakeAttribution[] {
+export function buildZfsAttributions(
+	activities: ZfsActivity[],
+	wakeAt: Date,
+	pool: string | null,
+	windowSeconds?: number,
+): WakeAttribution[] {
 	// Null-tolerant: a probe that predates the nil-slice fix answers `null` here.
 	if (!activities || activities.length === 0) return [];
 	const wakeUnix = Math.floor(wakeAt.getTime() / 1000);
@@ -64,6 +70,7 @@ export function buildZfsAttributions(activities: ZfsActivity[], wakeAt: Date, po
 			first_event_at: g.firstUnix,
 			last_event_at: g.lastUnix,
 			confidence: g.seenBeforeWake ? 'high' : 'low',
+			...(windowSeconds === undefined ? {} : { score: causeScore(g.firstUnix, g.lastUnix, wakeUnix, windowSeconds) }),
 		});
 	}
 	return attrs;
