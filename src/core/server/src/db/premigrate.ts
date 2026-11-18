@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, unlinkSync }
 import { basename, dirname, join } from 'node:path';
 import { log } from '../log';
 import { snapshotTo } from './maintenance';
-import { migrations, type Migration } from './migrations';
+import { foreignLineage, migrations, type Migration } from './migrations';
 
 // Own prefix, not `spinwatch-`: every build's backupDatabase prunes only that
 // namespace, so only this file ever deletes one of these.
@@ -54,7 +54,7 @@ function refusal(file: string, appliedMax: number, knownMax: number, foreign: bo
 		return new NewerSchemaError(
 			`SpinWatch cannot start: ${file} records migrations this version numbers differently, so it was ` +
 				'written by a build from before the ' +
-				'schema squash or by an unrelated build. Nothing has been changed or deleted. Restore a backup taken on ' +
+				'schema squash or by an unrelated build. Its data has not been changed. Restore a backup taken on ' +
 				'the build that wrote it, or move the file aside to start from an empty database.',
 		);
 	}
@@ -62,7 +62,7 @@ function refusal(file: string, appliedMax: number, knownMax: number, foreign: bo
 	const name = basename(file);
 	const head =
 		`SpinWatch cannot start: ${file} was last used by a newer version of SpinWatch ` +
-		`(database schema ${appliedMax}; this version reads up to ${knownMax}). Nothing has been changed or deleted.`;
+		`(database schema ${appliedMax}; this version reads up to ${knownMax}). Its data has not been changed.`;
 	const back =
 		'Or, to keep your data as it is now, switch back to the newer version without restoring; it starts normally.';
 	if (!copy) {
@@ -107,22 +107,21 @@ export function prepareMigration(db: Database, defs: Migration[] = migrations): 
 
 	const knownMax = Math.max(0, ...defs.map(m => m.id));
 	const appliedMax = Math.max(...applied);
-	const names = new Map(defs.map(m => [m.id, m.name]));
-	const foreign = rows.some(r => names.has(r.id) && names.get(r.id) !== r.name);
-	if (foreign || appliedMax > knownMax) throw refusal(file, appliedMax, knownMax, foreign);
+	const foreign = foreignLineage(rows, defs);
+	if (foreign) throw refusal(file, appliedMax, knownMax, true);
 
 	const dir = join(dirname(file), 'backups');
 	settleLeftovers(dir, appliedMax);
+	if (appliedMax > knownMax) throw refusal(file, appliedMax, knownMax, false);
 	if (!defs.some(m => !applied.has(m.id))) return null;
-
-	mkdirSync(dir, { recursive: true, mode: 0o700 });
-	chmodSync(dir, 0o700);
 
 	const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 	const path = join(dir, `${PREFIX}${schemaTag(appliedMax)}-${stamp}.db`);
 	const pending = `${path}.${randomUUID()}.tmp`;
 	const staged = `${path}${STAGED}`;
 	try {
+		mkdirSync(dir, { recursive: true, mode: 0o700 });
+		chmodSync(dir, 0o700);
 		snapshotTo(db, pending);
 		renameSync(pending, staged);
 	} catch (e) {
@@ -155,15 +154,13 @@ function publish(dir: string, staged: string, schema: number): string | null {
 	return path;
 }
 
-// What a killed boot left. A .tmp is incomplete. A staged copy below the current schema
-// was taken before migrations that committed, so it is published; one at the current
-// schema belongs to an upgrade that rolled back. The refusal never names a staged copy,
-// so a restore can never be from one.
+// Runs before the refusal, so a copy a killed boot left staged is published and nameable.
+// Rules: src/core/server/CLAUDE.md, the premigrate.ts row.
 function settleLeftovers(dir: string, appliedMax: number): void {
 	if (!existsSync(dir)) return;
 	for (const f of readdirSync(dir)) if (f.startsWith(PREFIX) && f.endsWith('.tmp')) removeQuietly(join(dir, f));
 	for (const c of preMigrateCopies(dir).filter(c => c.staged)) {
 		if (c.schema < appliedMax) publish(dir, join(dir, c.file), c.schema);
-		else removeQuietly(join(dir, c.file));
+		else if (c.schema === appliedMax) removeQuietly(join(dir, c.file));
 	}
 }

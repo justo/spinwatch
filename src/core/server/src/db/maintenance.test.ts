@@ -181,6 +181,19 @@ describe('inspectBackupFile', () => {
 		}
 	});
 
+	test('rejects a backup whose migration names differ from this build', () => {
+		const db = openAt();
+		const out = join(dir, 'pre-squash.db');
+		snapshotTo(db, out);
+		const old = new Database(out);
+		old.prepare("UPDATE schema_migrations SET name = 'smart attrs on wake (issue #7)' WHERE id = 2").run();
+		old.close();
+
+		const result = inspectBackupFile(out);
+		expect(result.ok).toBe(false);
+		if (!result.ok) expect(result.reason).toContain('before the schema squash');
+	});
+
 	test('rejects a truncated snapshot', () => {
 		const db = openAt();
 		registerDisk(db, { serial: 'SERIAL123', model: 'Demo Drive', device: '/dev/sdb', pool: 'mypool' });

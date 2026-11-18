@@ -287,7 +287,7 @@ describe('prepareMigration', () => {
 		db.close();
 	});
 
-	test('the refusal never names a staged copy, and leaves it alone', () => {
+	test('a copy a killed boot left staged is published before the refusal names it', () => {
 		const dir = tmp();
 		const b = join(dir, 'backups');
 		const db = new Database(join(dir, 'a.db'), { create: true });
@@ -300,11 +300,9 @@ describe('prepareMigration', () => {
 		} catch (e) {
 			err = e;
 		}
-		const staged = readdirSync(b)[0]!;
-		expect(staged).toEndWith('.db.staged');
-		expect((err as Error).message).not.toContain(staged);
-		expect((err as Error).message).toContain('No backup this version can read');
-		expect(readdirSync(b)).toEqual([staged]);
+		const published = readdirSync(b)[0]!;
+		expect(published).toMatch(/^pre-migrate-0001-.*\.db$/);
+		expect((err as Error).message).toContain(join(b, published));
 		db.close();
 	});
 
@@ -344,6 +342,19 @@ describe('prepareMigration', () => {
 		runMigrations(db, [noop(1), { id: 2, name: 'pre-squash', up: () => {} }]);
 		expect(() => prepareMigration(db, [noop(1), noop(2), noop(3)])).toThrow('before the schema squash');
 		expect(existsSync(join(dir, 'backups'))).toBe(false);
+		db.close();
+	});
+
+	test('a staged copy above the current schema is left alone', () => {
+		const dir = tmp();
+		const b = join(dir, 'backups');
+		mkdirSync(b);
+		const newer = join(b, 'pre-migrate-0009-2026-01-01T00-00-00-000Z.db.staged');
+		writeFileSync(newer, '');
+		const db = new Database(join(dir, 'a.db'), { create: true });
+		runMigrations(db, [noop(1)]);
+		expect(prepareMigration(db, [noop(1)])).toBeNull();
+		expect(existsSync(newer)).toBe(true);
 		db.close();
 	});
 

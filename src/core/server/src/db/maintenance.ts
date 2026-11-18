@@ -15,7 +15,7 @@
 import { Database } from 'bun:sqlite';
 import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { migrations, runMigrations } from './migrations';
+import { foreignLineage, migrations, runMigrations } from './migrations';
 import { prepareDatabaseFile } from './files';
 
 // Preserve live credentials: a backup must not plant a known token or revive a
@@ -172,6 +172,15 @@ export function inspectBackupFile(path: string): InspectResult {
 		const row = db.prepare('SELECT MAX(id) AS id FROM schema_migrations').get() as { id: number | null } | null;
 		const migrationId = row?.id ?? 0;
 		if (migrationId === 0) return { ok: false, reason: 'not a SpinWatch database (no applied migrations)' };
+
+		const recorded = db.prepare('SELECT id, name FROM schema_migrations').all() as { id: number; name: string }[];
+		if (foreignLineage(recorded)) {
+			return {
+				ok: false,
+				reason:
+					'backup is from a SpinWatch build before the schema squash, or an unrelated build — it cannot be restored here',
+			};
+		}
 
 		const known = maxKnownMigrationId();
 		if (migrationId > known) {
