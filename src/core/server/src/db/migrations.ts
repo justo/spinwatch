@@ -455,9 +455,8 @@ export const migrations: Migration[] = [
 	},
 ];
 
-// runMigrations applies every migration not yet recorded in schema_migrations,
-// in ascending id order, each in its own transaction so a failure leaves the DB
-// at the last successfully-applied migration.
+// All pending migrations run in one transaction: a failure leaves the database at
+// the schema it booted with, so the pre-migrate backup staged for it stays valid (#192).
 export function runMigrations(db: Database, defs: Migration[] = migrations): void {
 	db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -468,10 +467,12 @@ export function runMigrations(db: Database, defs: Migration[] = migrations): voi
   `);
 	const applied = new Set((db.prepare('SELECT id FROM schema_migrations').all() as { id: number }[]).map(r => r.id));
 	const pending = defs.filter(m => !applied.has(m.id)).sort((a, b) => a.id - b.id);
-	for (const m of pending) {
-		db.transaction(() => {
+	if (pending.length === 0) return;
+	const record = db.prepare('INSERT INTO schema_migrations (id, name) VALUES (?, ?)');
+	db.transaction(() => {
+		for (const m of pending) {
 			m.up(db);
-			db.prepare('INSERT INTO schema_migrations (id, name) VALUES (?, ?)').run(m.id, m.name);
-		})();
-	}
+			record.run(m.id, m.name);
+		}
+	})();
 }

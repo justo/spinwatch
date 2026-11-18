@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { openDb } from './index';
 import { migrations, runMigrations, type Migration } from './migrations';
-import { guardSchema, NewerSchemaError, restorableCopy } from './premigrate';
+import { NewerSchemaError, PreMigrateBackupError, prepareMigration, restorableCopy } from './premigrate';
 
 const dirs: string[] = [];
 function tmp(): string {
@@ -21,7 +21,13 @@ const noop = (id: number): Migration => ({ id, name: `m${id}`, up: () => {} });
 const backups = (dir: string): string[] =>
 	existsSync(join(dir, 'backups')) ? readdirSync(join(dir, 'backups')).filter(f => f.startsWith('pre-migrate-')) : [];
 
-describe('guardSchema', () => {
+const guardSchema = (db: Database, defs: Migration[]): string | null => prepareMigration(db, defs)?.commit() ?? null;
+const upgrade = (db: Database, defs: Migration[]): void => {
+	guardSchema(db, defs);
+	runMigrations(db, defs);
+};
+
+describe('prepareMigration', () => {
 	test('takes no backup on a fresh database', () => {
 		const dir = tmp();
 		openDb(join(dir, 'a.db')).close();
@@ -63,7 +69,7 @@ describe('guardSchema', () => {
 			// VACUUM fails after snapshotTo creates its destination file.
 			db.exec('BEGIN');
 			try {
-				expect(() => guardSchema(db, [noop(1), noop(2), noop(3)])).toThrow();
+				expect(() => prepareMigration(db, [noop(1), noop(2), noop(3)])).toThrow(PreMigrateBackupError);
 			} finally {
 				db.exec('ROLLBACK');
 			}
@@ -148,10 +154,20 @@ describe('guardSchema', () => {
 		const dir = tmp();
 		const b = join(dir, 'backups');
 		mkdirSync(b);
-		for (const f of ['pre-migrate-0002-a.db', 'pre-migrate-0003-a.db', 'pre-migrate-0005-a.db'])
+		for (const f of ['pre-migrate-0002-a.db', 'pre-migrate-0003-b.db', 'pre-migrate-0005-c.db'])
 			writeFileSync(join(b, f), '');
-		expect(restorableCopy(b, 4)).toBe(join(b, 'pre-migrate-0003-a.db'));
+		expect(restorableCopy(b, 4)).toBe(join(b, 'pre-migrate-0003-b.db'));
 		expect(restorableCopy(b, 1)).toBeNull();
+	});
+
+	test('restorableCopy prefers the most recently taken copy over a higher schema', () => {
+		const dir = tmp();
+		const b = join(dir, 'backups');
+		mkdirSync(b);
+		const jan = 'pre-migrate-0003-2026-01-01T00-00-00-000Z.db';
+		const jun = 'pre-migrate-0002-2026-06-01T00-00-00-000Z.db';
+		for (const f of [jan, jun]) writeFileSync(join(b, f), '');
+		expect(restorableCopy(b, 3)).toBe(join(b, jun));
 	});
 
 	test('refuses a database from a newer schema and names the way out', () => {
@@ -167,6 +183,7 @@ describe('guardSchema', () => {
 		expect(err).toBeInstanceOf(NewerSchemaError);
 		expect((err as Error).message).toContain('database schema 3; this version reads up to 2');
 		expect((err as Error).message).toContain('No backup this version can read');
+		expect((err as Error).message).toContain('or its copy was pruned');
 		expect(backups(dir)).toEqual([]);
 		db.close();
 	});
@@ -181,7 +198,67 @@ describe('guardSchema', () => {
 		expect(() => openDb(path)).toThrow(NewerSchemaError);
 	});
 
+	test('a failed migration changes nothing in backups/ and leaves the schema as it was', () => {
+		const dir = tmp();
+		const b = join(dir, 'backups');
+		const db = new Database(join(dir, 'a.db'), { create: true });
+		upgrade(db, [noop(1)]);
+		upgrade(db, [noop(1), noop(2)]);
+		upgrade(db, [noop(1), noop(2), noop(3)]);
+		const before = readdirSync(b).sort();
+		const boom: Migration = {
+			id: 5,
+			name: 'boom',
+			up: () => {
+				throw new Error('boom');
+			},
+		};
+		const defs = [noop(1), noop(2), noop(3), noop(4), boom];
+		for (let boot = 0; boot < 3; boot++) {
+			const staged = prepareMigration(db, defs)!;
+			expect(() => runMigrations(db, defs)).toThrow('boom');
+			staged.discard();
+			expect(readdirSync(b).sort()).toEqual(before);
+			expect((db.prepare('SELECT MAX(id) AS m FROM schema_migrations').get() as { m: number }).m).toBe(3);
+		}
+		db.close();
+	});
+
+	test('a snapshot left by a killed boot is removed on the next one', () => {
+		const dir = tmp();
+		const b = join(dir, 'backups');
+		mkdirSync(b);
+		const orphan = join(b, 'pre-migrate-0001-x.db.abc.tmp');
+		writeFileSync(orphan, 'partial');
+		const db = new Database(join(dir, 'a.db'), { create: true });
+		runMigrations(db, [noop(1)]);
+		guardSchema(db, [noop(1), noop(2)]);
+		expect(existsSync(orphan)).toBe(false);
+		db.close();
+	});
+
+	test('openDb leaves backups/ alone when a migration throws', () => {
+		const dir = tmp();
+		const path = join(dir, 'a.db');
+		openDb(path).close();
+		const db = new Database(path);
+		db.exec('DELETE FROM schema_migrations WHERE id = (SELECT MAX(id) FROM schema_migrations)');
+		db.exec('CREATE TABLE IF NOT EXISTS x (v INTEGER)');
+		db.close();
+		const last = migrations.at(-1)!;
+		const up = last.up;
+		last.up = () => {
+			throw new Error('boom');
+		};
+		try {
+			expect(() => openDb(path)).toThrow('boom');
+		} finally {
+			last.up = up;
+		}
+		expect(existsSync(join(dir, 'backups')) ? readdirSync(join(dir, 'backups')) : []).toEqual([]);
+	});
+
 	test('is a no-op for in-memory databases', () => {
-		expect(guardSchema(new Database(':memory:'))).toBeNull();
+		expect(prepareMigration(new Database(':memory:'))).toBeNull();
 	});
 });

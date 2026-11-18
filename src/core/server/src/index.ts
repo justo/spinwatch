@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { serveStatic } from 'hono/bun';
 import { openDb } from './db';
-import { NewerSchemaError } from './db/premigrate';
+import { NewerSchemaError, PreMigrateBackupError } from './db/premigrate';
 import { apiRoutes } from './routes/api';
 import { apiErrorHandler } from './routes/middleware/errors';
 import { apiBodyLimit, originGuard, securityHeaders } from './routes/middleware/hardening';
@@ -26,15 +26,16 @@ import { afterDatabaseReplaced, applyStoredCoreLevel } from './logLevels';
 configureLogging();
 // Read before anything else so a half-set pair fails the boot, not the first request.
 const tls = tlsFilesFromEnv();
-const db = (() => {
-	try {
-		return openDb(process.env.DB_PATH ?? '/data/spinwatch.db');
-	} catch (e) {
-		if (!(e instanceof NewerSchemaError)) throw e;
-		log.error(e.message);
-		process.exit(1);
-	}
-})();
+let db: ReturnType<typeof openDb>;
+try {
+	db = openDb(process.env.DB_PATH ?? '/data/spinwatch.db');
+} catch (e) {
+	if (e instanceof NewerSchemaError || e instanceof PreMigrateBackupError) log.error(e.message);
+	else log.error('database could not be opened or upgraded; nothing was migrated', { err: String(e) });
+	// stdout is a pipe in a container; exiting before it drains loses the one line that says why.
+	await new Promise<void>(resolve => process.stdout.write('', () => resolve()));
+	process.exit(1);
+}
 // A level saved in Settings outranks LOG_LEVEL (#400).
 applyStoredCoreLevel(db);
 const stream = new EventStream();
