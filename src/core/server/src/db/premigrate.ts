@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, unlinkSync }
 import { basename, dirname, join } from 'node:path';
 import { log } from '../log';
 import { snapshotTo } from './maintenance';
-import { foreignLineage, migrations, type Migration } from './migrations';
+import { foreignLineage, migrations, type Migration, unknownMigrationIds } from './migrations';
 
 // Own prefix, not `spinwatch-`: every build's backupDatabase prunes only that
 // namespace, so only this file ever deletes one of these.
@@ -51,20 +51,17 @@ export function restorableCopy(dir: string, defs: Migration[] = migrations): str
 	for (const c of copies.reverse()) {
 		if (c.schema > knownMax) continue;
 		const path = join(dir, c.file);
-		if (readable(path, defs, knownMax)) return path;
+		if (readable(path, defs)) return path;
 	}
 	return null;
 }
 
-function readable(path: string, defs: Migration[], knownMax: number): boolean {
+function readable(path: string, defs: Migration[]): boolean {
 	let copy: Database | null = null;
 	try {
 		copy = new Database(path, { readonly: true });
 		const rows = appliedRows(copy);
-		const known = new Set(defs.map(m => m.id));
-		return (
-			!!rows && rows.length > 0 && !foreignLineage(rows, defs) && rows.every(r => r.id <= knownMax && known.has(r.id))
-		);
+		return !!rows && rows.length > 0 && !foreignLineage(rows, defs) && unknownMigrationIds(rows, defs).length === 0;
 	} catch {
 		return false;
 	} finally {
@@ -132,12 +129,9 @@ export function prepareMigration(db: Database, defs: Migration[] = migrations): 
 	if (!rows || rows.length === 0) return null;
 	const applied = new Set(rows.map(r => r.id));
 
-	const knownMax = Math.max(0, ...defs.map(m => m.id));
 	const appliedMax = Math.max(...applied);
 	const foreign = foreignLineage(rows, defs);
-	const known = new Set(defs.map(m => m.id));
-	// Not just the max: migrations have shipped out of order (8 before 7).
-	const unknown = [...applied].filter(id => !known.has(id)).sort((a, b) => a - b);
+	const unknown = unknownMigrationIds(rows, defs);
 	if (foreign || unknown.length > 0) throw refusal(file, unknown, defs, foreign);
 	if (!defs.some(m => !applied.has(m.id))) return null;
 

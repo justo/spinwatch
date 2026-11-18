@@ -15,7 +15,7 @@
 import { Database } from 'bun:sqlite';
 import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { foreignLineage, migrations, runMigrations } from './migrations';
+import { foreignLineage, migrations, runMigrations, unknownMigrationIds } from './migrations';
 import { prepareDatabaseFile } from './files';
 
 // Preserve live credentials: a backup must not plant a known token or revive a
@@ -183,11 +183,17 @@ export function inspectBackupFile(path: string): InspectResult {
 		}
 
 		const known = maxKnownMigrationId();
-		const ids = new Set(migrations.map(m => m.id));
-		if (migrationId > known || recorded.some(r => !ids.has(r.id))) {
+		if (migrationId > known) {
 			return {
 				ok: false,
 				reason: `backup is from a newer SpinWatch (schema ${migrationId}, this build supports ${known}) — upgrade before restoring`,
+			};
+		}
+		const unknown = unknownMigrationIds(recorded);
+		if (unknown.length > 0) {
+			return {
+				ok: false,
+				reason: `backup records migration ${unknown.join(', ')}, which this build does not have — restore it on the build that wrote it`,
 			};
 		}
 

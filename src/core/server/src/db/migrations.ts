@@ -455,6 +455,16 @@ export const migrations: Migration[] = [
 	},
 ];
 
+// Any recorded id this build does not define, not just ids above its newest: migrations
+// have shipped out of order (8 before 7).
+export function unknownMigrationIds(rows: { id: number }[], defs: Migration[] = migrations): number[] {
+	const known = new Set(defs.map(m => m.id));
+	return rows
+		.map(r => r.id)
+		.filter(id => !known.has(id))
+		.sort((a, b) => a - b);
+}
+
 // A recorded name differing from this build's for the same id: pre-squash or unrelated.
 export function foreignLineage(rows: { id: number; name: string }[], defs: Migration[] = migrations): boolean {
 	const names = new Map(defs.map(m => [m.id, m.name]));

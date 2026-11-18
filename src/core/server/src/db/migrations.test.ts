@@ -319,7 +319,7 @@ describe('migration 12: recompute tiers (#396)', () => {
 });
 
 // Deployed databases record these names and the boot guard refuses one that differs
-// (foreignLineage), so a shipped migration is never renamed. Append only.
+// (foreignLineage), so a shipped migration is never renamed. Append every new one.
 const SHIPPED: [number, string][] = [
 	[1, 'initial schema'],
 	[2, 'scheduled task registry (#236)'],
@@ -346,7 +346,6 @@ const SHIPPED: [number, string][] = [
 	[23, 're-derived power tiers and what each run moved (#512)'],
 ];
 
-test('shipped migration names never change', () => {
-	const current = new Map(migrations.map(m => [m.id, m.name]));
-	for (const [id, name] of SHIPPED) expect([id, current.get(id)]).toEqual([id, name]);
+test('shipped migration names never change, and every migration is pinned', () => {
+	expect(migrations.map(m => [m.id, m.name])).toEqual(SHIPPED);
 });
