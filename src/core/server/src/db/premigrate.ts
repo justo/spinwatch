@@ -1,5 +1,6 @@
 import { Database } from 'bun:sqlite';
-import { chmodSync, existsSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, unlinkSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { snapshotTo } from './maintenance';
 import { migrations, type Migration } from './migrations';
@@ -74,7 +75,20 @@ export function guardSchema(db: Database, defs: Migration[] = migrations): strin
 	chmodSync(dir, 0o700);
 	const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 	const path = join(dir, `${PREFIX}${schemaTag(appliedMax)}-${stamp}.db`);
-	snapshotTo(db, path);
+	// Only completed snapshots get a .db name. A crash or failed VACUUM must
+	// never leave a partial file that restorableCopy can recommend restoring.
+	const pending = `${path}.${randomUUID()}.tmp`;
+	try {
+		snapshotTo(db, pending);
+		renameSync(pending, path);
+	} catch (e) {
+		try {
+			unlinkSync(pending);
+		} catch {
+			// Preserve the snapshot error; an orphaned .tmp is never restorable.
+		}
+		throw e;
+	}
 
 	// Pruned by when each copy was taken, never by schema, so the copy just taken
 	// (the way back to the version being upgraded from) is always kept.

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { openDb } from './index';
 import { migrations, runMigrations, type Migration } from './migrations';
 import { guardSchema, NewerSchemaError, restorableCopy } from './premigrate';
@@ -49,7 +49,43 @@ describe('guardSchema', () => {
 		expect((copy.prepare('SELECT v FROM marker').get() as { v: number }).v).toBe(7);
 		expect((copy.prepare('SELECT MAX(id) AS m FROM schema_migrations').get() as { m: number }).m).toBe(2);
 		copy.close();
+		expect(readdirSync(join(dir, 'backups'))).toEqual(backups(dir));
 		db.close();
+	});
+
+	test('a failed snapshot leaves the previous restore point intact and no partial copy', () => {
+		const dir = tmp();
+		const db = new Database(join(dir, 'a.db'), { create: true });
+		try {
+			runMigrations(db, [noop(1)]);
+			const previous = guardSchema(db, [noop(1), noop(2)])!;
+			runMigrations(db, [noop(1), noop(2)]);
+			// VACUUM fails after snapshotTo creates its destination file.
+			db.exec('BEGIN');
+			try {
+				expect(() => guardSchema(db, [noop(1), noop(2), noop(3)])).toThrow();
+			} finally {
+				db.exec('ROLLBACK');
+			}
+			expect(restorableCopy(join(dir, 'backups'), 2)).toBe(previous);
+			expect(readdirSync(join(dir, 'backups'))).toEqual([basename(previous)]);
+			const copy = new Database(previous, { readonly: true });
+			try {
+				expect((copy.query('SELECT MAX(id) AS id FROM schema_migrations').get() as { id: number }).id).toBe(1);
+			} finally {
+				copy.close();
+			}
+		} finally {
+			db.close();
+		}
+	});
+
+	test('an interrupted snapshot is never offered as a restore point', () => {
+		const dir = tmp();
+		const b = join(dir, 'backups');
+		mkdirSync(b);
+		writeFileSync(join(b, 'pre-migrate-0002-a.db.interrupted.tmp'), '');
+		expect(restorableCopy(b, 2)).toBeNull();
 	});
 
 	test('keeps the two most recently taken copies, never the one just taken', () => {
