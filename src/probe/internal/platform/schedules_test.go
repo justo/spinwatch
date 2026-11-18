@@ -40,17 +40,20 @@ var registryAnswers = map[string]string{
 	   "schedule": {"minute": "00", "hour": "03", "dom": "*", "month": "*", "dow": "1"}}]`,
 }
 
-func registryConn(override map[string]error) *fakeConn {
+func registryConn(errs map[string]error, bodies map[string]string) *fakeConn {
 	return &fakeConn{call: func(_ context.Context, method string, _ ...any) (json.RawMessage, error) {
-		if err, ok := override[method]; ok {
+		if err, ok := errs[method]; ok {
 			return nil, err
+		}
+		if body, ok := bodies[method]; ok {
+			return json.RawMessage(body), nil
 		}
 		return json.RawMessage(registryAnswers[method]), nil
 	}}
 }
 
 func TestScheduledTasks_ReadsEveryEnabledScheduledTask(t *testing.T) {
-	got, err := supervisorOn(t, registryConn(nil)).ScheduledTasks(context.Background())
+	got, err := supervisorOn(t, registryConn(nil, nil)).ScheduledTasks(context.Background())
 	if err != nil {
 		t.Fatalf("ScheduledTasks: %v", err)
 	}
@@ -85,7 +88,7 @@ func TestScheduledTasks_ReadsEveryEnabledScheduledTask(t *testing.T) {
 }
 
 func TestScheduledTasks_ReplicationWithoutAScheduleFiresWithItsSnapshotTask(t *testing.T) {
-	got, err := supervisorOn(t, registryConn(nil)).ScheduledTasks(context.Background())
+	got, err := supervisorOn(t, registryConn(nil, nil)).ScheduledTasks(context.Background())
 	if err != nil {
 		t.Fatalf("ScheduledTasks: %v", err)
 	}
@@ -105,7 +108,7 @@ func TestScheduledTasks_ReplicationWithoutAScheduleFiresWithItsSnapshotTask(t *t
 
 func TestScheduledTasks_AnUnreadableKindIsLeftOutOfCovered(t *testing.T) {
 	denied := &truenas.ClientError{Errno: 13}
-	got, err := supervisorOn(t, registryConn(map[string]error{"rsynctask.query": denied})).ScheduledTasks(context.Background())
+	got, err := supervisorOn(t, registryConn(map[string]error{"rsynctask.query": denied}, nil)).ScheduledTasks(context.Background())
 	if err != nil {
 		t.Fatalf("ScheduledTasks: %v", err)
 	}
@@ -121,14 +124,14 @@ func TestScheduledTasks_AnUnreadableKindIsLeftOutOfCovered(t *testing.T) {
 
 func TestScheduledTasks_NoTimezoneIsNoAnswer(t *testing.T) {
 	denied := &truenas.ClientError{Errno: 13}
-	_, err := supervisorOn(t, registryConn(map[string]error{"system.info": denied})).ScheduledTasks(context.Background())
+	_, err := supervisorOn(t, registryConn(map[string]error{"system.info": denied}, nil)).ScheduledTasks(context.Background())
 	if err == nil {
 		t.Fatal("want an error: a schedule with no timezone cannot be placed in time")
 	}
 }
 
 func TestScheduledTasks_ADeadTransportAbandonsTheRead(t *testing.T) {
-	_, err := supervisorOn(t, registryConn(map[string]error{"cronjob.query": errors.New("socket closed")})).ScheduledTasks(context.Background())
+	_, err := supervisorOn(t, registryConn(map[string]error{"cronjob.query": errors.New("socket closed")}, nil)).ScheduledTasks(context.Background())
 	if !errors.Is(err, ErrUnreachable) {
 		t.Fatalf("err = %v, want ErrUnreachable rather than a registry missing cron", err)
 	}
@@ -142,7 +145,7 @@ func TestScheduledTasks_DecodesTheCapturedRegistry(t *testing.T) {
 		"replication.query":       string(midcltCapture(t, "replication-query.json")),
 		"cronjob.query":           string(midcltCapture(t, "cronjob-query.json")),
 	}
-	got, err := supervisorOn(t, capturedConn(captured)).ScheduledTasks(context.Background())
+	got, err := supervisorOn(t, registryConn(nil, captured)).ScheduledTasks(context.Background())
 	if err != nil {
 		t.Fatalf("ScheduledTasks: %v", err)
 	}
@@ -165,16 +168,6 @@ func TestScheduledTasks_DecodesTheCapturedRegistry(t *testing.T) {
 	}
 }
 
-// capturedConn answers the methods in captured from those bodies and the rest from registryAnswers.
-func capturedConn(captured map[string]string) *fakeConn {
-	return &fakeConn{call: func(_ context.Context, method string, _ ...any) (json.RawMessage, error) {
-		if body, ok := captured[method]; ok {
-			return json.RawMessage(body), nil
-		}
-		return json.RawMessage(registryAnswers[method]), nil
-	}}
-}
-
 // rsync, cloud sync and cloud backup rows as the READONLY_ADMIN key reads them on 25.10.7 and 27.0.0-RC.1 (#323),
 // read through ScheduledTasks so each reader's method and name field are pinned with its decode.
 func TestScheduledTasks_DecodesTheCapturedPathTasks(t *testing.T) {
@@ -185,7 +178,7 @@ func TestScheduledTasks_DecodesTheCapturedPathTasks(t *testing.T) {
 	}
 	for _, release := range []string{"25.10", "27"} {
 		t.Run(release, func(t *testing.T) {
-			got, err := supervisorOn(t, capturedConn(map[string]string{
+			got, err := supervisorOn(t, registryConn(nil, map[string]string{
 				"rsynctask.query":    string(midcltCapture(t, "rsynctask-query-"+release+".json")),
 				"cloudsync.query":    string(midcltCapture(t, "cloudsync-query-"+release+".json")),
 				"cloud_backup.query": string(midcltCapture(t, "cloud-backup-query-"+release+".json")),
