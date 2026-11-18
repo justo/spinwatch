@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from './index';
 import { migrations, runMigrations, type Migration } from './migrations';
-import { guardSchema, NewerSchemaError } from './premigrate';
+import { guardSchema, NewerSchemaError, restorableCopy } from './premigrate';
 
 const dirs: string[] = [];
 function tmp(): string {
@@ -52,7 +52,7 @@ describe('guardSchema', () => {
 		db.close();
 	});
 
-	test('keeps only the last two pre-migration backups', () => {
+	test('never prunes copies at other schemas; replaces only a same-schema copy', () => {
 		const dir = tmp();
 		const db = new Database(join(dir, 'a.db'), { create: true });
 		runMigrations(db, [noop(1)]);
@@ -60,11 +60,63 @@ describe('guardSchema', () => {
 			guardSchema(db, [noop(1), noop(id)]);
 			runMigrations(db, [noop(1), noop(id)]);
 		}
+		expect(
+			backups(dir)
+				.map(f => f.slice(0, 16))
+				.sort(),
+		).toEqual(['pre-migrate-0001', 'pre-migrate-0002', 'pre-migrate-0003', 'pre-migrate-0004']);
+		db.exec('DELETE FROM schema_migrations WHERE id = 5');
+		guardSchema(db, [noop(1), noop(2), noop(3), noop(4), noop(5)]);
 		const kept = backups(dir);
-		expect(kept).toHaveLength(2);
-		expect(kept[0]).toMatch(/^pre-migrate-0003-/);
-		expect(kept[1]).toMatch(/^pre-migrate-0004-/);
+		expect(kept).toHaveLength(4);
+		expect(kept.filter(f => f.startsWith('pre-migrate-0004-'))).toHaveLength(1);
 		db.close();
+	});
+
+	test('leaves the import and reset safety copies alone', () => {
+		const dir = tmp();
+		const db = new Database(join(dir, 'a.db'), { create: true });
+		runMigrations(db, [noop(1)]);
+		mkdirSync(join(dir, 'backups'));
+		writeFileSync(join(dir, 'backups', 'spinwatch-x.db'), '');
+		guardSchema(db, [noop(1), noop(2)]);
+		expect(existsSync(join(dir, 'backups', 'spinwatch-x.db'))).toBe(true);
+		db.close();
+	});
+
+	test('the refusal names the newest copy this build can read, with restore steps', () => {
+		const dir = tmp();
+		const db = new Database(join(dir, 'a.db'), { create: true });
+		runMigrations(db, [noop(1), noop(2)]);
+		guardSchema(db, [noop(1), noop(2), noop(3)]);
+		runMigrations(db, [noop(1), noop(2), noop(3)]);
+		guardSchema(db, [noop(1), noop(2), noop(3), noop(4)]);
+		runMigrations(db, [noop(1), noop(2), noop(3), noop(4)]);
+		const before = backups(dir).sort();
+		let err: unknown;
+		try {
+			guardSchema(db, [noop(1), noop(2)]);
+		} catch (e) {
+			err = e;
+		}
+		expect(err).toBeInstanceOf(NewerSchemaError);
+		const msg = (err as Error).message;
+		const want = before.find(f => f.startsWith('pre-migrate-0002-'))!;
+		expect(msg).toContain(join(dir, 'backups', want));
+		expect(msg).toContain('a.db-wal');
+		expect(msg).toContain('switch back to the newer version');
+		expect(backups(dir).sort()).toEqual(before);
+		db.close();
+	});
+
+	test('restorableCopy skips copies newer than this build', () => {
+		const dir = tmp();
+		const b = join(dir, 'backups');
+		mkdirSync(b);
+		for (const f of ['pre-migrate-0002-a.db', 'pre-migrate-0003-a.db', 'pre-migrate-0005-a.db'])
+			writeFileSync(join(b, f), '');
+		expect(restorableCopy(b, 4)).toBe(join(b, 'pre-migrate-0003-a.db'));
+		expect(restorableCopy(b, 1)).toBeNull();
 	});
 
 	test('refuses a database from a newer schema and names the way out', () => {
@@ -78,8 +130,8 @@ describe('guardSchema', () => {
 			err = e;
 		}
 		expect(err).toBeInstanceOf(NewerSchemaError);
-		expect((err as Error).message).toContain('schema 3, this build knows 2');
-		expect((err as Error).message).toContain('newer image');
+		expect((err as Error).message).toContain('database schema 3; this version reads up to 2');
+		expect((err as Error).message).toContain('No backup this version can read');
 		expect(backups(dir)).toEqual([]);
 		db.close();
 	});

@@ -201,33 +201,34 @@ instead to pin. `-dev` packages never carry `latest`, `edge` or a version, so th
 required there.
 
 **Caveat: the database only moves forward.** Migrations are forward-only, so an
-older image meets whatever schema the newer one left behind. Additive migrations
-— new columns, tables, indexes — are harmless, since the older code never
-mentions them. A destructive one is not: roll back past a `DROP COLUMN` and the
-older build queries something that no longer exists.
-
-Two things make that safe to attempt (#192):
+older image meets whatever schema the newer one left behind, and roll back past a
+`DROP COLUMN` and the older build would query something that no longer exists.
+Since #192 an older build refuses any newer schema outright, and a rollback goes
+through the backup the upgrade took:
 
 - **Backup before migrating.** When a boot has migrations to apply to a database
   that already has some applied, core first snapshots it (`VACUUM INTO`) to
   `backups/pre-migrate-<from-schema>-<timestamp>.db` beside the database, where
-  `<from-schema>` is the highest migration the file had recorded, zero-padded.
-  A fresh database or one already up to date takes none. The last two are kept;
-  they are separate from the safety copies an import or reset takes. If the
-  snapshot fails, the boot fails rather than migrate without one.
+  `<from-schema>` is the highest migration the file had recorded, zero-padded. A
+  fresh database or one already up to date takes none. If the snapshot fails, the
+  boot fails rather than migrate without one.
+- **Copies are never pruned by count.** A later copy at the *same* schema replaces
+  the earlier one (same restore point, more history); a copy at any other schema is
+  never deleted by SpinWatch, and no build's other backup pruning touches the
+  `pre-migrate-` prefix. One file accumulates per distinct schema upgraded from;
+  delete old ones by hand if space matters.
 - **Refusal on a newer schema.** If the database records a migration this build
-  does not know, core refuses to start and says so, naming the newest backup. It
-  is a hard fail: an older build reading a newer schema may query columns that
-  are gone, and the error would otherwise surface mid-query with no pointer to
-  the cause.
+  does not know, core logs one error and exits without touching anything. The
+  message names the newest copy this build can read, with the restore steps, or
+  says there is none.
 
-To roll back across a release that migrated: stop the app, set `SPINWATCH_TAG`
-to the older tag, and put the matching `pre-migrate-*` copy in place as
-`spinwatch.db` (delete any `-wal` / `-shm` files beside it) before starting. The
-copy is the database exactly as that older build left it, so the rollback loses
-whatever was recorded after the upgrade. Going back to the newer image instead
+To roll back across a release that migrated: stop the app, set `SPINWATCH_TAG` to
+the older tag, start it, and follow the error it logs. That is: copy the named
+`pre-migrate-*` file over `spinwatch.db`, delete `spinwatch.db-wal` and
+`spinwatch.db-shm` if present, and start again. Copy, don't move: the backup stays.
+Anything recorded since the upgrade is lost. Going back to the newer image instead
 needs no restore. A rollback across an additive-only stretch also trips the
-refusal; the same restore applies.
+refusal; the same restore applies. Builds before #192 have no refusal at all.
 
 **Nothing rolls back past the migration squash.** Migrations 1–31 were collapsed
 into `schema.sql`, so a database created by that build records only migration 1
