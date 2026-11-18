@@ -242,12 +242,22 @@ smartctl -n standby -i /dev/sdX; echo "exit=$?"    # 2 means still in standby
 
 ## 10. Scheduled-task matching — retired (#323)
 
-Captured on both rigs, 2026-11-07 and (cloud backup) 2026-11-17: every kind's
-first process started 0–3 s after its cron minute, which settles
-`MATCH_LAG_SECONDS` and the per-kind process list in
-`src/core/server/src/schedules/match.ts`. Cloud backup runs `restic` (`unlock`,
-`cat config`, then `backup .` from the source path) under `middlewared.service`.
-The path-task rows are `testdata/midclt/{rsynctask,cloudsync,cloud-backup}-query-*.json`.
+Captured on both rigs, 2026-11-07 and (cloud backup) 2026-11-17, sampling `/proc`
+at 20 ms. Every kind's first process started 0–2.6 s after its cron minute, and
+SpinWatch stored its session within 3 s, which settles `MATCH_LAG_SECONDS` and
+the per-kind process list in `src/core/server/src/schedules/match.ts`:
+
+- replication: `zfs send`/`zfs recv` under `middlewared (ze` / `mw-zettarepl`;
+- rsync: the client in `middlewared.service`, the server in the SSH session;
+- cloud sync: cron runs `midclt call cloudsync.sync <id>`, then `rclone` in
+  `middlewared.service`;
+- cloud backup: cron runs `midclt call cloud_backup.sync <id>`, then `restic`
+  (`unlock`, `cat config`, then `backup .` from the source path) in
+  `middlewared.service`. On 27 an `rclone lsjson` of the remote runs first, which
+  `PROCESSES` deliberately does not count as cloud backup.
+
+Full argv was not recorded. The path-task rows are
+`testdata/midclt/{rsynctask,cloudsync,cloud-backup}-query-{25.10,27}.json`.
 
 ## 11. Pool members napping in step — #331
 

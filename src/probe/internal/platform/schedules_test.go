@@ -171,22 +171,34 @@ func TestScheduledTasks_DecodesTheCapturedRegistry(t *testing.T) {
 	}
 }
 
-// rsync, cloud sync and cloud backup rows as the READONLY_ADMIN key reads them on 25.10.7 and 27.0.0-RC.1 (#323).
+// rsync, cloud sync and cloud backup rows as the READONLY_ADMIN key reads them on 25.10.7 and 27.0.0-RC.1 (#323),
+// decoded by the production reader so its name field is checked too.
 func TestScheduledTasks_DecodesTheCapturedPathTasks(t *testing.T) {
-	for _, c := range []struct{ kind, field, fixture, name, path, hour string }{
-		{TaskRsync, "desc", "rsynctask-query-25.10.json", "sw-cap rsync", "/mnt/pool1/foobar/data", "0"},
-		{TaskCloudSync, "description", "cloudsync-query-25.10.json", "sw-cap cloudsync", "/mnt/pool1/foobar/data", "0"},
-		{TaskCloudBackup, "description", "cloud-backup-query-25.10.json", "sw323 backup", "/mnt/pool1/foobar", "21"},
-		{TaskRsync, "desc", "rsynctask-query-27.json", "sw-cap rsync", "/mnt/pool1/foobar/data", "0"},
-		{TaskCloudSync, "description", "cloudsync-query-27.json", "sw-cap cloudsync", "/mnt/pool1/foobar/data", "0"},
-		{TaskCloudBackup, "description", "cloud-backup-query-27.json", "sw323 backup", "/mnt/pool1/foobar", "21"},
+	readers := map[string]taskReader{}
+	for _, r := range taskReaders {
+		readers[r.kind] = r
+	}
+	yearly := Cron{Minute: "0", Hour: "0", Dom: "1", Month: "1", Dow: "*"}
+	for _, c := range []struct {
+		kind, fixture, name, path string
+		schedules                 map[string]Cron
+	}{
+		{TaskRsync, "rsynctask-query", "sw-cap rsync", "/mnt/pool1/foobar/data", map[string]Cron{"25.10": yearly, "27": yearly}},
+		{TaskCloudSync, "cloudsync-query", "sw-cap cloudsync", "/mnt/pool1/foobar/data", map[string]Cron{"25.10": yearly, "27": yearly}},
+		{TaskCloudBackup, "cloud-backup-query", "sw323 backup", "/mnt/pool1/foobar", map[string]Cron{
+			"25.10": {Minute: "29", Hour: "21", Dom: "*", Month: "*", Dow: "*"},
+			"27":    {Minute: "37", Hour: "21", Dom: "*", Month: "*", Dow: "*"},
+		}},
 	} {
-		got, err := decodePathTasks(c.kind, c.field)(midcltCapture(t, c.fixture))
-		if err != nil {
-			t.Fatalf("%s: decode: %v", c.fixture, err)
-		}
-		if len(got) != 1 || got[0].Name != c.name || !slices.Equal(got[0].Paths, []string{c.path}) || got[0].Schedule.Hour != c.hour {
-			t.Errorf("%s = %+v, want the captured task with its name, path and schedule", c.fixture, got)
+		for release, schedule := range c.schedules {
+			fixture := c.fixture + "-" + release + ".json"
+			got, err := readers[c.kind].decode(midcltCapture(t, fixture))
+			if err != nil {
+				t.Fatalf("%s: decode: %v", fixture, err)
+			}
+			if len(got) != 1 || got[0].Name != c.name || !slices.Equal(got[0].Paths, []string{c.path}) || got[0].Schedule != schedule {
+				t.Errorf("%s = %+v, want the captured task with its name, path and schedule", fixture, got)
+			}
 		}
 	}
 }

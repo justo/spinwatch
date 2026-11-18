@@ -59,7 +59,7 @@ export const rsync: Program = {
 		],
 		noMatch: [
 			{ process: 'rclone', commandLine: 'rclone --config /tmp/rclone.conf -v --stats 1s sync /mnt/pool2 remote:' },
-			{ process: 'restic', commandLine: 'restic --json -r b2:bucket/repo backup /mnt/pool2' },
+			{ process: 'restic', commandLine: 'restic --json -r b2:bucket/repo backup .' },
 			{ process: 'ssh', commandLine: 'ssh -l user backup.example rsync --server' },
 			{ process: 'rsyncd' },
 		],

@@ -5,7 +5,7 @@ import { SMART_TEST_PROCESS, smartTestType } from './smartTest';
 // Matches observed activity to the scheduled task that started it (#236). See
 // the row in src/core/server/CLAUDE.md.
 
-// Every kind's first process started 0–3 s after its cron minute on both rigs (#323);
+// Every kind's first process started 0–2.6 s after its cron minute on both rigs (#323);
 // the rest is margin for a spin-up and a slow remote's listing before local reads.
 export const MATCH_LAG_SECONDS = 300;
 

@@ -96,7 +96,7 @@ describe('a cgroup claims a tree, not a program', () => {
 	test('software middlewared spawns keeps its own identity', () => {
 		expect(inTree('rsync', 'rsync -a /mnt/tank/a /mnt/tank/b')!.identity!.knownCause).toBe('rsync');
 		expect(inTree('rclone', 'rclone sync /mnt/tank remote:')!.identity!.knownCause).toBe('rclone');
-		expect(inTree('restic', 'restic backup /mnt/tank')!.identity!.knownCause).toBe('restic');
+		expect(inTree('restic', 'restic backup .')!.identity!.knownCause).toBe('restic');
 	});
 
 	test('a program with no entry is left unrecognised rather than absorbed', () => {

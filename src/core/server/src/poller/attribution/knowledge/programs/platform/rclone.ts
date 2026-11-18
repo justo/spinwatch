@@ -56,7 +56,7 @@ export const rclone: Program = {
 			{ process: 'rclone' },
 		],
 		noMatch: [
-			{ process: 'restic', commandLine: 'restic --json -r b2:bucket/path backup /mnt/pool2' },
+			{ process: 'restic', commandLine: 'restic --json -r b2:bucket/path backup .' },
 			{ process: 'rsync', commandLine: 'rsync -a /mnt/pool2/ /mnt/backup/' },
 			// A word-boundary guard: a wrapper script is not rclone itself.
 			{ process: 'rclone-wrapper' },
