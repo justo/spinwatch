@@ -48,6 +48,39 @@ describe('cross-origin writes are refused (#491)', () => {
 		expect((await post('/api/control/sleep/1', { 'Sec-Fetch-Site': 'same-origin' })).status).toBe(200);
 	});
 
+	test('the fallback compares schemes as well as host and port', async () => {
+		const app = makeApp();
+		for (const origin of ['http://nas.example:7070', 'ftp://nas.example:7070']) {
+			const res = await app.request('https://nas.example:7070/api/control/sleep/1', {
+				method: 'POST',
+				headers: { Origin: origin },
+			});
+			expect(res.status).toBe(403);
+		}
+		expect(
+			(
+				await app.request('https://nas.example/api/control/sleep/1', {
+					method: 'POST',
+					headers: { Origin: 'https://nas.example:443' },
+				})
+			).status,
+		).toBe(200);
+	});
+
+	test('the fallback uses the forwarded scheme and host behind a proxy', async () => {
+		const app = makeApp();
+		for (const [origin, status] of [
+			['https://nas.example', 200],
+			['http://nas.example:443', 403],
+		] as const) {
+			const res = await app.request('http://core:3000/api/control/sleep/1', {
+				method: 'POST',
+				headers: { Origin: origin, 'X-Forwarded-Host': 'nas.example:443', 'X-Forwarded-Proto': 'https' },
+			});
+			expect(res.status).toBe(status);
+		}
+	});
+
 	test('Sec-Fetch-Site same-origin wins over a Host a proxy rewrote', async () => {
 		const res = await makeApp().fetch(
 			new Request('http://core:3000/api/control/sleep/1', {

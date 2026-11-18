@@ -37,6 +37,7 @@ const OPERATOR_CONFIG_KEYS: Record<string, Rule> = {
 export function validateConfigPatch(body: unknown): string | null {
 	if (typeof body !== 'object' || body === null || Array.isArray(body)) return 'expected a JSON object';
 	for (const [key, value] of Object.entries(body)) {
+		if (!Object.hasOwn(OPERATOR_CONFIG_KEYS, key)) return `not a setting: ${key}`;
 		const rule = OPERATOR_CONFIG_KEYS[key];
 		if (!rule) return `not a setting: ${key}`;
 		if (typeof value !== 'string') return `${key}: expected a string`;

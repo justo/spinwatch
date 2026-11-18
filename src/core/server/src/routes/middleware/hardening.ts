@@ -20,15 +20,19 @@ function sameOrigin(c: Context): boolean {
 	// No Origin is a non-browser client (curl, a script with a token).
 	const origin = c.req.header('origin');
 	if (origin === undefined) return true;
-	let host: string;
 	try {
-		host = new URL(origin).host;
+		const source = new URL(origin);
+		if (source.protocol !== 'http:' && source.protocol !== 'https:') return false;
+		const target = new URL(c.req.url);
+		if (source.origin === target.origin) return true;
+		// Forwarded headers cannot be attached cross-origin without a preflight.
+		const host = c.req.header('x-forwarded-host');
+		const scheme = c.req.header('x-forwarded-proto') ?? target.protocol.slice(0, -1);
+		if (!host || (scheme !== 'http' && scheme !== 'https')) return false;
+		return source.origin === new URL(`${scheme}://${host}`).origin;
 	} catch {
 		return false; // includes the opaque origin "null"
 	}
-	// X-Forwarded-Host cannot be attached cross-origin without a preflight.
-	const hosts = [new URL(c.req.url).host, c.req.header('x-forwarded-host')];
-	return hosts.some(h => h !== undefined && h.toLowerCase() === host.toLowerCase());
 }
 
 function hasBody(c: Context): boolean {
