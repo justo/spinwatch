@@ -5,8 +5,9 @@ import { snapshotTo } from './maintenance';
 import { migrations, type Migration } from './migrations';
 
 // Own prefix, not `spinwatch-`: every build's backupDatabase prunes only that
-// namespace, so no version, older or newer, can delete one of these by count.
+// namespace, so only this file ever deletes one of these.
 const PREFIX = 'pre-migrate-';
+const KEEP_PRE_MIGRATE = 3;
 
 export class NewerSchemaError extends Error {}
 
@@ -18,12 +19,12 @@ function appliedIds(db: Database): number[] | null {
 
 const schemaTag = (schema: number): string => String(schema).padStart(4, '0');
 
-function preMigrateCopies(dir: string): { file: string; schema: number }[] {
+function preMigrateCopies(dir: string): { file: string; schema: number; stamp: string }[] {
 	if (!existsSync(dir)) return [];
 	return readdirSync(dir)
-		.map(file => ({ file, m: /^pre-migrate-(\d+)-.*\.db$/.exec(file) }))
+		.map(file => ({ file, m: /^pre-migrate-(\d+)-(.*)\.db$/.exec(file) }))
 		.filter(({ m }) => m !== null)
-		.map(({ file, m }) => ({ file, schema: Number(m![1]) }))
+		.map(({ file, m }) => ({ file, schema: Number(m![1]), stamp: m![2] }))
 		.sort((a, b) => a.file.localeCompare(b.file));
 }
 
@@ -75,10 +76,15 @@ export function guardSchema(db: Database, defs: Migration[] = migrations): strin
 	const path = join(dir, `${PREFIX}${schemaTag(appliedMax)}-${stamp}.db`);
 	snapshotTo(db, path);
 
-	// Only an older copy at the same schema is replaced: the new one is the same
-	// restore point with more history. Copies at other schemas are never deleted.
-	for (const c of preMigrateCopies(dir)) {
-		if (c.schema !== appliedMax || join(dir, c.file) === path) continue;
+	// Pruned by when each copy was taken, never by schema, so the copy just taken
+	// (the way back to the version being upgraded from) is always kept.
+	const isNew = (c: { file: string }) => join(dir, c.file) === path;
+	const copies = preMigrateCopies(dir);
+	const same = copies.filter(c => c.schema === appliedMax && !isNew(c));
+	const rest = copies.filter(c => !same.includes(c)).sort((a, b) => a.stamp.localeCompare(b.stamp));
+	const doomed = [...same, ...rest.slice(0, Math.max(0, rest.length - KEEP_PRE_MIGRATE))];
+	for (const c of doomed) {
+		if (isNew(c)) continue;
 		try {
 			unlinkSync(join(dir, c.file));
 		} catch {

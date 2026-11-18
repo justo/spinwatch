@@ -52,24 +52,27 @@ describe('guardSchema', () => {
 		db.close();
 	});
 
-	test('never prunes copies at other schemas; replaces only a same-schema copy', () => {
+	test('keeps the three most recently taken copies, never the one just taken', () => {
 		const dir = tmp();
+		const b = join(dir, 'backups');
+		mkdirSync(b);
+		const old = [
+			'pre-migrate-0001-2018-01-01T00-00-00-000Z.db',
+			'pre-migrate-0009-2019-01-01T00-00-00-000Z.db',
+			'pre-migrate-0008-2020-01-01T00-00-00-000Z.db',
+			'pre-migrate-0007-2021-01-01T00-00-00-000Z.db',
+		];
+		for (const f of old) writeFileSync(join(b, f), '');
 		const db = new Database(join(dir, 'a.db'), { create: true });
 		runMigrations(db, [noop(1)]);
-		for (let id = 2; id <= 5; id++) {
-			guardSchema(db, [noop(1), noop(id)]);
-			runMigrations(db, [noop(1), noop(id)]);
-		}
-		expect(
-			backups(dir)
-				.map(f => f.slice(0, 16))
-				.sort(),
-		).toEqual(['pre-migrate-0001', 'pre-migrate-0002', 'pre-migrate-0003', 'pre-migrate-0004']);
-		db.exec('DELETE FROM schema_migrations WHERE id = 5');
-		guardSchema(db, [noop(1), noop(2), noop(3), noop(4), noop(5)]);
-		const kept = backups(dir);
-		expect(kept).toHaveLength(4);
-		expect(kept.filter(f => f.startsWith('pre-migrate-0004-'))).toHaveLength(1);
+		const path = guardSchema(db, [noop(1), noop(2)])!;
+		expect(backups(dir).sort()).toEqual(
+			[
+				'pre-migrate-0007-2021-01-01T00-00-00-000Z.db',
+				'pre-migrate-0008-2020-01-01T00-00-00-000Z.db',
+				path.slice(b.length + 1),
+			].sort(),
+		);
 		db.close();
 	});
 
