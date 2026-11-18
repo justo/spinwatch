@@ -178,37 +178,37 @@ func capturedConn(captured map[string]string) *fakeConn {
 // rsync, cloud sync and cloud backup rows as the READONLY_ADMIN key reads them on 25.10.7 and 27.0.0-RC.1 (#323),
 // read through ScheduledTasks so each reader's method and name field are pinned with its decode.
 func TestScheduledTasks_DecodesTheCapturedPathTasks(t *testing.T) {
-	kinds := []string{TaskRsync, TaskCloudSync, TaskCloudBackup}
+	want := map[string]struct{ name, path string }{
+		TaskRsync:       {"sw-cap rsync", "/mnt/pool1/foobar/data"},
+		TaskCloudSync:   {"sw-cap cloudsync", "/mnt/pool1/foobar/data"},
+		TaskCloudBackup: {"sw323 backup", "/mnt/pool1/foobar"},
+	}
 	for _, release := range []string{"25.10", "27"} {
-		got, err := supervisorOn(t, capturedConn(map[string]string{
-			"rsynctask.query":    string(midcltCapture(t, "rsynctask-query-"+release+".json")),
-			"cloudsync.query":    string(midcltCapture(t, "cloudsync-query-"+release+".json")),
-			"cloud_backup.query": string(midcltCapture(t, "cloud-backup-query-"+release+".json")),
-		})).ScheduledTasks(context.Background())
-		if err != nil {
-			t.Fatalf("%s: ScheduledTasks: %v", release, err)
-		}
-		for _, kind := range kinds {
-			if !slices.Contains(got.Covered, kind) {
-				t.Errorf("%s: %s not covered (%v); its read or decode failed", release, kind, got.Covered)
+		t.Run(release, func(t *testing.T) {
+			got, err := supervisorOn(t, capturedConn(map[string]string{
+				"rsynctask.query":    string(midcltCapture(t, "rsynctask-query-"+release+".json")),
+				"cloudsync.query":    string(midcltCapture(t, "cloudsync-query-"+release+".json")),
+				"cloud_backup.query": string(midcltCapture(t, "cloud-backup-query-"+release+".json")),
+			})).ScheduledTasks(context.Background())
+			if err != nil {
+				t.Fatalf("ScheduledTasks: %v", err)
 			}
-		}
-		byKind := map[string][]ScheduledTask{}
-		for _, task := range got.Tasks {
-			byKind[task.Kind] = append(byKind[task.Kind], task)
-		}
-		for _, kind := range kinds {
-			tasks := byKind[kind]
-			if len(tasks) != 1 {
-				t.Errorf("%s %s = %+v, want the one captured task", release, kind, tasks)
-				continue
+			byKind := map[string][]ScheduledTask{}
+			for _, task := range got.Tasks {
+				byKind[task.Kind] = append(byKind[task.Kind], task)
 			}
-			c := tasks[0]
-			s := c.Schedule
-			if c.Name == "" || len(c.Paths) != 1 || s.Minute == "" || s.Hour == "" || s.Dom == "" || s.Month == "" || s.Dow == "" {
-				t.Errorf("%s %s = %+v, want its name, path and every schedule field", release, kind, c)
+			for kind, w := range want {
+				tasks := byKind[kind]
+				if len(tasks) != 1 {
+					t.Errorf("%s = %+v (covered %v), want the one captured task", kind, tasks, got.Covered)
+					continue
+				}
+				c, s := tasks[0], tasks[0].Schedule
+				if c.Name != w.name || !slices.Equal(c.Paths, []string{w.path}) || s.Minute == "" || s.Hour == "" || s.Dom == "" || s.Month == "" || s.Dow == "" {
+					t.Errorf("%s = %+v, want %q at %s with every schedule field", kind, c, w.name, w.path)
+				}
 			}
-		}
+		})
 	}
 }
 
