@@ -102,7 +102,7 @@ describe('prepareMigration', () => {
 		expect(restorableCopy(b, [noop(1), noop(2)])).toBeNull();
 	});
 
-	test('keeps the two most recently taken copies, never the one just taken', () => {
+	test('keeps the copy just taken and the most recently taken other one', () => {
 		const dir = tmp();
 		const b = join(dir, 'backups');
 		mkdirSync(b);

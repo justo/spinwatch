@@ -55,7 +55,9 @@ function readable(path: string, defs: Migration[], knownMax: number): boolean {
 	try {
 		copy = new Database(path, { readonly: true });
 		const rows = appliedRows(copy);
-		return !!rows && rows.length > 0 && !foreignLineage(rows, defs) && rows.every(r => r.id <= knownMax);
+		if (!rows || rows.length === 0 || foreignLineage(rows, defs) || rows.some(r => r.id > knownMax)) return false;
+		const check = copy.prepare('PRAGMA integrity_check').all() as { integrity_check: string }[];
+		return check[0]?.integrity_check === 'ok';
 	} catch {
 		return false;
 	} finally {
@@ -88,7 +90,7 @@ function refusal(file: string, appliedMax: number, defs: Migration[], foreign: b
 	if (!copy) {
 		return new NewerSchemaError(
 			`${head} No backup this version can read was found in ${dir}: either the upgrade predates automatic ` +
-				`backups, or its copy was pruned (only the ${KEEP_PRE_MIGRATE} most recent upgrades keep one). ${back}`,
+				`backups, or its copy was pruned by a later upgrade. ${back}`,
 		);
 	}
 	return new NewerSchemaError(
@@ -139,8 +141,10 @@ export function prepareMigration(db: Database, defs: Migration[] = migrations): 
 		chmodSync(dir, 0o700);
 		// Left by a boot killed mid-snapshot; never complete, so never restorable.
 		for (const f of readdirSync(dir)) if (f.startsWith(PREFIX) && f.endsWith('.tmp.db')) removeQuietly(join(dir, f));
+		log.info('saving a pre-migrate backup before upgrading the database', { path });
 		snapshotTo(db, pending);
 		renameSync(pending, path);
+		log.info('pre-migrate backup saved', { path });
 	} catch (e) {
 		removeQuietly(pending);
 		throw new PreMigrateBackupError(
