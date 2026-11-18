@@ -48,16 +48,20 @@ export function restorableCopy(dir: string, knownMax: number): string | null {
 
 function refusal(file: string, appliedMax: number, knownMax: number, foreign: boolean): NewerSchemaError {
 	const dir = join(dirname(file), 'backups');
+	const copy = restorableCopy(dir, knownMax);
+	const steps = (from: string) =>
+		`stop the app; move ${file}, ${file}-wal and ${file}-shm aside (keep them: they are the only copy of ` +
+		`the data as it is now); copy ${from} to ${file}; start the app again.`;
 	if (foreign) {
+		const restore = copy
+			? ` The newest backup this version can read is ${copy}; to use it, ${steps(copy)}`
+			: ' Restore a backup taken on the build that wrote it, or move the file aside to start from an empty database.';
 		return new NewerSchemaError(
-			`SpinWatch cannot start: ${file} records migrations this version numbers differently, so it was ` +
-				'written by a build from before the ' +
-				'schema squash or by an unrelated build. Its data has not been changed. Restore a backup taken on ' +
-				'the build that wrote it, or move the file aside to start from an empty database.',
+			`SpinWatch cannot start: ${file} records migrations this version names differently, so it was written ` +
+				`by a build from before the schema squash, a development build, or an unrelated build. Its data has ` +
+				`not been changed.${restore}`,
 		);
 	}
-	const copy = restorableCopy(dir, knownMax);
-	const name = basename(file);
 	const head =
 		`SpinWatch cannot start: ${file} was last used by a newer version of SpinWatch ` +
 		`(database schema ${appliedMax}; this version reads up to ${knownMax}). Its data has not been changed.`;
@@ -70,10 +74,8 @@ function refusal(file: string, appliedMax: number, knownMax: number, foreign: bo
 		);
 	}
 	return new NewerSchemaError(
-		`${head} To use this version, restore the copy SpinWatch saved before that upgrade: stop the app; move ` +
-			`${file}, ${name}-wal and ${name}-shm aside (keep them: they are the only copy of the newer data); copy ` +
-			`${copy} to ${file}; start the app again. Anything recorded since that upgrade is not in the copy, and the ` +
-			`copy itself is kept. ${back}`,
+		`${head} To use this version, restore the copy SpinWatch saved before that upgrade: ${steps(copy)} ` +
+			`Anything recorded since that upgrade is not in the copy, and the copy itself is kept. ${back}`,
 	);
 }
 

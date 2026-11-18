@@ -144,7 +144,7 @@ describe('prepareMigration', () => {
 		const msg = (err as Error).message;
 		const want = before.find(f => f.startsWith('pre-migrate-0002-'))!;
 		expect(msg).toContain(join(dir, 'backups', want));
-		expect(msg).toContain('a.db-wal');
+		expect(msg).toContain(join(dir, 'a.db-wal'));
 		expect(msg).toContain('switch back to the newer version');
 		expect(backups(dir).sort()).toEqual(before);
 		db.close();
@@ -329,6 +329,22 @@ describe('prepareMigration', () => {
 		const taken = guardSchema(db, [noop(1), noop(2)])!;
 		runMigrations(db, [noop(1), noop(2)]);
 		expect(backups(dir)).toEqual([basename(taken)]);
+		db.close();
+	});
+
+	test('a foreign-lineage refusal still names a copy this build can read', () => {
+		const dir = tmp();
+		const db = new Database(join(dir, 'a.db'), { create: true });
+		upgrade(db, [noop(1), noop(2)]);
+		upgrade(db, [noop(1), noop(2), { id: 3, name: 'dev build', up: () => {} }]);
+		let err: unknown;
+		try {
+			prepareMigration(db, [noop(1), noop(2), noop(3)]);
+		} catch (e) {
+			err = e;
+		}
+		expect((err as Error).message).toContain('development build');
+		expect((err as Error).message).toContain(join(dir, 'backups', backups(dir)[0]!));
 		db.close();
 	});
 
