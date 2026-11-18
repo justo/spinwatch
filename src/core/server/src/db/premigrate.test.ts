@@ -219,9 +219,9 @@ describe('prepareMigration', () => {
 		};
 		const defs = [noop(1), noop(2), noop(3), noop(4), boom];
 		for (let boot = 0; boot < 3; boot++) {
-			const staged = prepareMigration(db, defs)!;
+			const backup = prepareMigration(db, defs)!;
 			expect(() => runMigrations(db, defs)).toThrow('boom');
-			staged.discard();
+			backup.discard();
 			expect(readdirSync(b).sort()).toEqual(before);
 			expect((db.prepare('SELECT MAX(id) AS m FROM schema_migrations').get() as { m: number }).m).toBe(3);
 		}
@@ -260,50 +260,6 @@ describe('prepareMigration', () => {
 			last.up = up;
 		}
 		expect(existsSync(join(dir, 'backups')) ? readdirSync(join(dir, 'backups')) : []).toEqual([]);
-	});
-
-	test('a copy staged before migrations that committed is published by the next boot', () => {
-		const dir = tmp();
-		const b = join(dir, 'backups');
-		const db = new Database(join(dir, 'a.db'), { create: true });
-		runMigrations(db, [noop(1)]);
-		prepareMigration(db, [noop(1), noop(2)]);
-		runMigrations(db, [noop(1), noop(2)]);
-		// Killed before commit(): the next boot has nothing pending.
-		expect(prepareMigration(db, [noop(1), noop(2)])).toBeNull();
-		expect(backups(dir)).toHaveLength(1);
-		expect(backups(dir)[0]).toMatch(/^pre-migrate-0001-.*\.db$/);
-		expect(restorableCopy(b, 1)).toBe(join(b, backups(dir)[0]!));
-		db.close();
-	});
-
-	test('a copy staged for an upgrade that rolled back is deleted by the next boot', () => {
-		const dir = tmp();
-		const db = new Database(join(dir, 'a.db'), { create: true });
-		runMigrations(db, [noop(1)]);
-		prepareMigration(db, [noop(1), noop(2)]);
-		expect(prepareMigration(db, [noop(1)])).toBeNull();
-		expect(readdirSync(join(dir, 'backups'))).toEqual([]);
-		db.close();
-	});
-
-	test('a copy a killed boot left staged is published before the refusal names it', () => {
-		const dir = tmp();
-		const b = join(dir, 'backups');
-		const db = new Database(join(dir, 'a.db'), { create: true });
-		runMigrations(db, [noop(1)]);
-		prepareMigration(db, [noop(1), noop(2)]);
-		runMigrations(db, [noop(1), noop(2)]);
-		let err: unknown;
-		try {
-			prepareMigration(db, [noop(1)]);
-		} catch (e) {
-			err = e;
-		}
-		const published = readdirSync(b)[0]!;
-		expect(published).toMatch(/^pre-migrate-0001-.*\.db$/);
-		expect((err as Error).message).toContain(join(b, published));
-		db.close();
 	});
 
 	test('a database whose migration names differ is not called newer', () => {
@@ -345,16 +301,34 @@ describe('prepareMigration', () => {
 		db.close();
 	});
 
-	test('a staged copy above the current schema is left alone', () => {
+	test('a copy left by a boot killed after its migrations committed is the restore point', () => {
 		const dir = tmp();
 		const b = join(dir, 'backups');
-		mkdirSync(b);
-		const newer = join(b, 'pre-migrate-0009-2026-01-01T00-00-00-000Z.db.staged');
-		writeFileSync(newer, '');
 		const db = new Database(join(dir, 'a.db'), { create: true });
 		runMigrations(db, [noop(1)]);
-		expect(prepareMigration(db, [noop(1)])).toBeNull();
-		expect(existsSync(newer)).toBe(true);
+		prepareMigration(db, [noop(1), noop(2)]);
+		runMigrations(db, [noop(1), noop(2)]);
+		let err: unknown;
+		try {
+			prepareMigration(db, [noop(1)]);
+		} catch (e) {
+			err = e;
+		}
+		const copy = backups(dir)[0]!;
+		expect(copy).toMatch(/^pre-migrate-0001-.*\.db$/);
+		expect((err as Error).message).toContain(join(b, copy));
+		db.close();
+	});
+
+	test('a copy left by a boot killed mid-migration is replaced by the next successful one', () => {
+		const dir = tmp();
+		const db = new Database(join(dir, 'a.db'), { create: true });
+		runMigrations(db, [noop(1)]);
+		prepareMigration(db, [noop(1), noop(2)]);
+		expect(backups(dir)).toHaveLength(1);
+		const taken = guardSchema(db, [noop(1), noop(2)])!;
+		runMigrations(db, [noop(1), noop(2)]);
+		expect(backups(dir)).toEqual([basename(taken)]);
 		db.close();
 	});
 

@@ -457,7 +457,7 @@ export const migrations: Migration[] = [
 ];
 
 // All pending migrations run in one transaction: a failure leaves the database at
-// the schema it booted with, so the pre-migrate backup staged for it stays valid (#192).
+// the schema it booted with, so the pre-migrate backup taken for it stays valid (#192).
 // A recorded migration whose name differs from this build's for the same id: a pre-squash
 // or unrelated database, which no amount of migrating makes this schema.
 export function foreignLineage(rows: { id: number; name: string }[], defs: Migration[] = migrations): boolean {

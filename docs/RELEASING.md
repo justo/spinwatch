@@ -213,9 +213,7 @@ through the backup the upgrade took:
   fresh database or one already up to date takes none. If the snapshot fails, the
   boot fails rather than migrate without one. Pending migrations apply in one
   transaction, and the copy is kept only once they all succeed: a failed
-  migration leaves both the database and `backups/` as they were. A copy left
-  unpublished by a crash right after the migrations committed is published on
-  the next boot.
+  migration leaves both the database and `backups/` as they were.
 - **The two most recent copies are kept.** Pruning goes by when a copy was
   taken, never by schema, so the copy from the upgrade just made — the way back to
   the version it came from — is always kept, as is the one before it. A later copy

@@ -2,7 +2,7 @@ import { Database } from 'bun:sqlite';
 import type { Tier } from '@spinwatch/hdddb';
 import type { AlertSeverity, AlertSurface } from '@spinwatch/shared';
 import { runMigrations } from './migrations';
-import { prepareMigration, type StagedBackup } from './premigrate';
+import { prepareMigration, type MigrationBackup } from './premigrate';
 import { prepareDatabaseFile, restrictBackupDirectory } from './files';
 import { upsertIdentity, type IdentityFields } from './identities';
 import { recordStandbyChange } from './queries/changeMarkers';
@@ -41,7 +41,7 @@ export function openDb(path: string): Database {
 	const db = new Database(path, { create: true });
 	db.exec('PRAGMA journal_mode = WAL');
 	db.exec('PRAGMA foreign_keys = ON');
-	let backup: StagedBackup | null = null;
+	let backup: MigrationBackup | null = null;
 	try {
 		backup = prepareMigration(db);
 		runMigrations(db);
