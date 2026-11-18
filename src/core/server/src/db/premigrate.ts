@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, unlinkSync }
 import { basename, dirname, join } from 'node:path';
 import { log } from '../log';
 import { snapshotTo } from './maintenance';
-import { foreignLineage, migrations, type Migration, unknownMigrationIds } from './migrations';
+import { migrations, type Migration, unknownMigrationIds } from './migrations';
 
 // Own prefix, not `spinwatch-`: every build's backupDatabase prunes only that
 // namespace, so only this file ever deletes one of these.
@@ -19,10 +19,10 @@ export type MigrationBackup = {
 	discard(): void;
 };
 
-function appliedRows(db: Database): { id: number; name: string }[] | null {
+function appliedRows(db: Database): { id: number }[] | null {
 	const has = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'").get();
 	if (!has) return null;
-	return db.prepare('SELECT id, name FROM schema_migrations').all() as { id: number; name: string }[];
+	return db.prepare('SELECT id FROM schema_migrations').all() as { id: number }[];
 }
 
 const schemaTag = (schema: number): string => String(schema).padStart(4, '0');
@@ -38,54 +38,24 @@ function preMigrateCopies(dir: string): Copy[] {
 		.sort((a, b) => a.stamp.localeCompare(b.stamp));
 }
 
-// The most recently taken copy this build can open — checked by what it records, not its
-// name, so a copy from a development build is never offered.
-export function restorableCopy(dir: string, defs: Migration[] = migrations): string | null {
-	const knownMax = Math.max(0, ...defs.map(m => m.id));
-	let copies: Copy[];
+// The most recently taken copy at a schema this build reads: the least data lost on restore.
+export function restorableCopy(dir: string, knownMax: number): string | null {
 	try {
-		copies = preMigrateCopies(dir);
+		const best = preMigrateCopies(dir)
+			.filter(c => c.schema <= knownMax)
+			.at(-1);
+		return best ? join(dir, best.file) : null;
 	} catch {
 		return null;
 	}
-	for (const c of copies.reverse()) {
-		if (c.schema > knownMax) continue;
-		const path = join(dir, c.file);
-		if (readable(path, defs)) return path;
-	}
-	return null;
 }
 
-function readable(path: string, defs: Migration[]): boolean {
-	let copy: Database | null = null;
-	try {
-		copy = new Database(path, { readonly: true });
-		const rows = appliedRows(copy);
-		return !!rows && rows.length > 0 && !foreignLineage(rows, defs) && unknownMigrationIds(rows, defs).length === 0;
-	} catch {
-		return false;
-	} finally {
-		copy?.close();
-	}
-}
-
-function refusal(file: string, unknown: number[], defs: Migration[], foreign: boolean): NewerSchemaError {
-	const knownMax = Math.max(0, ...defs.map(m => m.id));
+function refusal(file: string, unknown: number[], knownMax: number): NewerSchemaError {
 	const dir = join(dirname(file), 'backups');
-	const copy = restorableCopy(dir, defs);
+	const copy = restorableCopy(dir, knownMax);
 	const steps = (from: string) =>
 		`stop the app; move ${file}, and ${file}-wal and ${file}-shm if present, aside (keep them: they are the only copy of ` +
 		`the data as it is now); copy ${from} to ${file}; start the app again.`;
-	if (foreign) {
-		const restore = copy
-			? ` The newest backup this version can read is ${copy}; to use it, ${steps(copy)}`
-			: ' Restore a backup taken on the build that wrote it, or move the file aside to start from an empty database.';
-		return new NewerSchemaError(
-			`SpinWatch cannot start: ${file} records migrations this version names differently, so it was written ` +
-				`by a build from before the schema squash, a development build, or an unrelated build. Its data has ` +
-				`not been changed.${restore}`,
-		);
-	}
 	const head =
 		`SpinWatch cannot start: ${file} was last used by a newer version of SpinWatch ` +
 		`(it records migration ${unknown.join(', ')}; this version reads up to ${knownMax}). Its data has not been changed.`;
@@ -119,7 +89,7 @@ function prune(dir: string, keep: string, schema: number): void {
 	for (const c of doomed) removeQuietly(join(dir, c.file));
 }
 
-// Refuses a newer or foreign schema, and takes a snapshot when migrations are pending.
+// Refuses a newer schema, and takes a snapshot when migrations are pending.
 // Older copies are pruned only by commit(); discard() removes just the new one.
 export function prepareMigration(db: Database, defs: Migration[] = migrations): MigrationBackup | null {
 	const file = db.filename;
@@ -130,9 +100,8 @@ export function prepareMigration(db: Database, defs: Migration[] = migrations): 
 	const applied = new Set(rows.map(r => r.id));
 
 	const appliedMax = Math.max(...applied);
-	const foreign = foreignLineage(rows, defs);
 	const unknown = unknownMigrationIds(rows, defs);
-	if (foreign || unknown.length > 0) throw refusal(file, unknown, defs, foreign);
+	if (unknown.length > 0) throw refusal(file, unknown, Math.max(0, ...defs.map(m => m.id)));
 	if (!defs.some(m => !applied.has(m.id))) return null;
 
 	const dir = join(dirname(file), 'backups');

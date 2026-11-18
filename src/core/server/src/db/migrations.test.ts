@@ -317,35 +317,3 @@ describe('migration 12: recompute tiers (#396)', () => {
 		]);
 	});
 });
-
-// Deployed databases record these names and the boot guard refuses one that differs
-// (foreignLineage), so a shipped migration is never renamed. Append every new one.
-const SHIPPED: [number, string][] = [
-	[1, 'initial schema'],
-	[2, 'scheduled task registry (#236)'],
-	[3, 'middleware jobs (#237)'],
-	[4, 'primary attributions by window (#169)'],
-	[5, 'configured HDD Standby per disk (#291)'],
-	[6, 'alert subject and surface (#291)'],
-	[7, 'unsupported tier for non-ATA drives (#356)'],
-	[8, 'SMB clients connected at wake detection (#239)'],
-	[9, 'audit names the matched signature by id (#219)'],
-	[10, 'pools the operator stopped monitoring (#143)'],
-	[11, 'configured APM and reported EPC timers per disk (#20)'],
-	[12, 'recompute disk_states tiers after the unlisted-state fix (#396)'],
-	[13, 'platter I/O per drive per minute (#402)'],
-	[14, 'HDD Standby change time, power-poll coverage (#409)'],
-	[15, 'runtime log levels (#400)'],
-	[16, 'change markers (#428)'],
-	[17, 'remedy status (#427)'],
-	[18, 'managed remedies (#430)'],
-	[19, 'bind managed remedies to their NAS'],
-	[20, 'api key access'],
-	[21, 'sessions'],
-	[22, 'bind the write key to its address'],
-	[23, 're-derived power tiers and what each run moved (#512)'],
-];
-
-test('shipped migration names never change, and every migration is pinned', () => {
-	expect(migrations.map(m => [m.id, m.name])).toEqual(SHIPPED);
-});

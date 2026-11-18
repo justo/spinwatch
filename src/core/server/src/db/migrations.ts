@@ -9,7 +9,7 @@ import { recordMarker, standbyMarkerLabel } from './queries/changeMarkers';
 //
 // Migrations 1-31 are squashed into schema.sql; that was a one-time move, made
 // while the only live instance was being rebuilt from empty. Append new ones
-// here — never edit, reuse or rename a shipped one (see migrations.test.ts), and guard every `up` so it is
+// here — never edit or reuse a shipped id, and guard every `up` so it is
 // idempotent. Index names must be distinct: CREATE INDEX IF NOT EXISTS on an
 // existing name is a silent no-op whatever columns it names, which is how
 // #78's index on wake_attributions(identity_id) was lost.
@@ -463,12 +463,6 @@ export function unknownMigrationIds(rows: { id: number }[], defs: Migration[] = 
 		.map(r => r.id)
 		.filter(id => !known.has(id))
 		.sort((a, b) => a - b);
-}
-
-// A recorded name differing from this build's for the same id: pre-squash or unrelated.
-export function foreignLineage(rows: { id: number; name: string }[], defs: Migration[] = migrations): boolean {
-	const names = new Map(defs.map(m => [m.id, m.name]));
-	return rows.some(r => names.has(r.id) && names.get(r.id) !== r.name);
 }
 
 // One transaction, so a failure leaves the boot schema and its pre-migrate copy valid (#192).
