@@ -72,6 +72,7 @@ describe('cross-origin writes are refused (#491)', () => {
 		for (const [origin, status] of [
 			['https://nas.example', 200],
 			['http://nas.example:443', 403],
+			['http://core:3000', 403],
 		] as const) {
 			const res = await app.request('http://core:3000/api/control/sleep/1', {
 				method: 'POST',
@@ -84,6 +85,7 @@ describe('cross-origin writes are refused (#491)', () => {
 	test('a TLS proxy may preserve Host and forward only the scheme', async () => {
 		for (const [origin, status] of [
 			['https://nas.example', 200],
+			['http://nas.example', 403],
 			['https://other.example', 403],
 		] as const) {
 			const res = await makeApp().request('http://nas.example/api/control/sleep/1', {

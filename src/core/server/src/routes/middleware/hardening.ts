@@ -24,7 +24,6 @@ function sameOrigin(c: Context): boolean {
 		const source = new URL(origin);
 		if (source.protocol !== 'http:' && source.protocol !== 'https:') return false;
 		const target = new URL(c.req.url);
-		if (source.origin === target.origin) return true;
 		// Forwarded headers cannot be attached cross-origin without a preflight.
 		const host = c.req.header('x-forwarded-host') ?? target.host;
 		const scheme = c.req.header('x-forwarded-proto') ?? target.protocol.slice(0, -1);
