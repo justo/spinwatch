@@ -1,5 +1,5 @@
 // SMB clients connected at wake detection (#239). See the
-// `src/poller/loop/smb-sessions.ts` row in src/core/server/CLAUDE.md.
+// `src/poller/loop/smb-sessions.ts` row in src/core/server/AGENTS.md.
 
 import type { Database } from 'bun:sqlite';
 import { insertWakeSmbSample, type SmbSample } from '../../db/queries/smbSessions';

@@ -5,7 +5,7 @@ import { getStoredLogLevel } from '../../db/queries/logLevels';
 import { failureLatch, parseLogLevel, type FailureLatch, type Logger } from '../../log';
 
 // Keeps the probe at the level Settings says (#400), the PlatformCredentialSync
-// pattern. See the `poller/loop/logLevel.ts` row in src/core/server/CLAUDE.md.
+// pattern. See the `poller/loop/logLevel.ts` row in src/core/server/AGENTS.md.
 export class ProbeLogLevelSync {
 	private latch: FailureLatch;
 

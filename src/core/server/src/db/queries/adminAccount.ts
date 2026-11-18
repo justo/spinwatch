@@ -3,7 +3,7 @@ import { endAllSessions } from './sessions';
 import { hashToken } from './apiKeys';
 
 // The single SpinWatch admin (#243). See the `db/queries/adminAccount.ts` row in
-// src/core/server/CLAUDE.md for why the environment only seeds it.
+// src/core/server/AGENTS.md for why the environment only seeds it.
 
 export type AdminAccount = { username: string; passwordHash: string; createdAt: number; updatedAt: number };
 

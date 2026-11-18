@@ -70,7 +70,7 @@ Stated explicitly so nobody gets carried away during the cleanup.
 | `src/routes/api/maintenance.ts` | Remove the "deliberately does not require auth" carve-out. Keep every CSRF control — they defend against different things |
 | `src/auth/index.ts` | Mandatory auth, DB-backed admin account, `AUTH_RESET` |
 | `src/poller/attribution/causes/journal.ts` | Drop `smartd`; recognise the `midclt call disk.smart_test` cron shape instead (#228) |
-| `scripts/seed-demo.ts`, `task dev` | **Seed an admin account.** Nothing in `Taskfile.yml`, `scripts/`, `.claude/skills/` or the seed script sets credentials today, so mandatory auth silently breaks `task dev` and the `screenshot-app` skill |
+| `scripts/seed-demo.ts`, `task dev` | **Seed an admin account.** Nothing in `Taskfile.yml`, `scripts/`, `.agents/skills/` or the seed script sets credentials today, so mandatory auth silently breaks `task dev` and the `screenshot-app` skill |
 | `infra/docker-compose.yml` | Remove `privileged: true` and the docker.sock mount; add `extra_hosts: host.docker.internal:host-gateway`, block **and character** device rules, platform env vars |
 | `.env.example` | Remove "leave unset to run OPEN"; add `AUTH_RESET`, `PLATFORM_HOST`, `PLATFORM_API_KEY`, `PLATFORM_TLS_SKIP_VERIFY` |
 | `knowledge/AGENTS.md` | Add the signature **retirement** step for when a train leaves the support window (#233). Keep "never gate matching on version" — still true |

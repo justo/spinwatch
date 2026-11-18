@@ -11,6 +11,7 @@
 # narrow explicit COPY paths so none of this is reachable today — this is a
 # backstop against a future broad COPY, since published images are public.
 .claude
+.agents
 research
 **/captures
 **/*-captures

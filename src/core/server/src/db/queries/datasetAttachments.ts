@@ -3,7 +3,7 @@ import { upsertConfig } from './config';
 
 // What TrueNAS says uses each dataset (#235). Rows are time-bounded rather than
 // replaced, so a wake from before a rename still resolves to what was
-// configured then. See the row in src/core/server/CLAUDE.md.
+// configured then. See the row in src/core/server/AGENTS.md.
 
 export type DatasetAttachment = {
 	dataset: string;

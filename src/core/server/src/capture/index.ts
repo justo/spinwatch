@@ -7,7 +7,7 @@ export * from './zevents';
 export * from './progress';
 
 // Read model for `tools/replace-capture/capture.sh` — see the Key files table
-// in src/core/server/CLAUDE.md. Strictly read-only: the shared directory is the
+// in src/core/server/AGENTS.md. Strictly read-only: the shared directory is the
 // single source of truth, so a capture and the app can each outlive the other.
 
 const HEARTBEAT_STALE_SECONDS = 60;

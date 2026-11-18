@@ -35,7 +35,7 @@ else
   echo "      git checkout $base"
   echo
   echo "  Then check for an open PR on it — work belonging to a PR goes on that"
-  echo "  PR's own branch, never a second one. See CLAUDE.md, \"Which branch to"
+  echo "  PR's own branch, never a second one. See AGENTS.md, \"Which branch to"
   echo "  work on\"."
 fi
 

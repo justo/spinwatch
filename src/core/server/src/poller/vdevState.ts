@@ -130,7 +130,7 @@ export function vdevReadingsByDisk(pools: PoolHealth[], members?: PoolMember[]):
 // the probe did not mention keeps its previous reading rather than being
 // cleared: absence is an unreadable pool, not a recovered drive.
 //
-// Changes also append to vdev_state_history — see src/core/server/CLAUDE.md.
+// Changes also append to vdev_state_history — see src/core/server/AGENTS.md.
 export function applyVdevState(db: Database, readings: Map<string, VdevReading>, now?: number): number {
 	if (readings.size === 0) return 0;
 	const at = now ?? Math.floor(Date.now() / 1000);

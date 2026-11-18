@@ -1,7 +1,7 @@
 // Poll loop: runs in-process inside the Bun/Hono web server, talks to the
 // spinwatch-probe over its Unix socket (or TCP), and writes disk state, wake
 // events and attributions straight to SQLite. See the `src/poller/loop.ts` row
-// in src/core/server/CLAUDE.md.
+// in src/core/server/AGENTS.md.
 //
 // Lifecycle: start the alert schedule (independent of probe readiness — #124),
 // wait for the probe, read watch paths from /info, then run the tick, heartbeat

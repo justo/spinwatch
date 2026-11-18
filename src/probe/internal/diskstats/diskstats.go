@@ -1,6 +1,6 @@
 // Package diskstats samples per-device completed I/O from /proc/diskstats — the
 // one sensor that observes the platter rather than the filesystem (#240).
-// See the `internal/diskstats/` row in src/probe/CLAUDE.md.
+// See the `internal/diskstats/` row in src/probe/AGENTS.md.
 package diskstats
 
 import (

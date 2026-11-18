@@ -27,7 +27,7 @@ Release body. This skill writes it. The process around it is
    "merged:>=<base date>" --json number,title,labels --limit 500`; in a cloud
    session `gh api -X GET search/issues -f q='repo:justo/spinwatch is:pr
    is:merged merged:>=<base date>' --paginate`.
-4. **Sort by label** (see "PR labels" in the root `CLAUDE.md`):
+4. **Sort by label** (see "PR labels" in the root `AGENTS.md`):
 
    | Label | Goes under |
    | --- | --- |
@@ -46,7 +46,7 @@ Release body. This skill writes it. The process around it is
    recognised, models researched, tier meanings revised.
 6. **Upgrade notes.** Besides the `upgrade-note` PRs, check `git diff <base>..origin/develop` for
    `src/core/server/src/db/migrations.ts` and `schema.sql`,
-   `infra/docker-compose.yml`, and env vars in the sub-directory `CLAUDE.md`
+   `infra/docker-compose.yml`, and env vars in the sub-directory `AGENTS.md`
    files. A destructive migration is a rollback barrier — say so, per "Rolling
    back" in `docs/RELEASING.md`.
 7. **Write** the section at the top of `CHANGELOG.md`, under the intro.
@@ -94,8 +94,8 @@ diff.
 - Say what changed for them, not how it was done. "Timeline loads only the
   range on screen", not "tile cache keyed by range store".
 - One line per change; merge PRs that together make one change.
-- Leave out CI, tests, refactors, docs, design-sync passes and dependency bumps
+- Leave out CI, tests, refactors, docs and dependency bumps
   — unless a bump fixes a security issue, which goes under Security.
 - Security fixes say what was exposed and to whom, without a recipe.
 - Nothing from a real system: no pool, host, serial or path. See "No private
-  information" in the root `CLAUDE.md`.
+  information" in the root `AGENTS.md`.

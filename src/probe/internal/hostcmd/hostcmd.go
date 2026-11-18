@@ -8,7 +8,7 @@
 //
 // Why each binary comes from the host or the image, and how the two deployment
 // faults are classified, is in the `internal/hostcmd` row of
-// src/probe/CLAUDE.md.
+// src/probe/AGENTS.md.
 package hostcmd
 
 import (

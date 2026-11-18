@@ -1,6 +1,6 @@
 // Whole-database maintenance: export, import and reset. Two rules hold
 // everywhere in this file, and the `src/db/maintenance.ts` row in
-// src/core/server/CLAUDE.md has the rest:
+// src/core/server/AGENTS.md has the rest:
 //
 //   • `auth_state` and `platform_credential` are never read from an imported
 //     file and never cleared by a reset — a crafted backup would otherwise
