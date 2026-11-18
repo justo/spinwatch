@@ -81,6 +81,20 @@ describe('ScheduleMatcher', () => {
 		).toBeNull();
 	});
 
+	test('cloud backup matches restic on its source dataset, not the rclone listing 27 runs first (#323)', () => {
+		const backup = task({
+			kind: 'cloud_backup',
+			name: 'Offsite restic',
+			datasets: ['tank/shared'],
+			thresholdDays: null,
+			schedule: { minute: '30', hour: '02', dom: '*', month: '*', dow: '*' },
+		});
+		const at = Date.parse('2026-10-04T09:30:03Z') / 1000;
+		const base = { startedAt: at, source: 'file', operation: undefined, dataset: 'tank/shared' };
+		expect(new ScheduleMatcher([backup]).match(activity({ ...base, process: 'restic' }))?.name).toBe('Offsite restic');
+		expect(new ScheduleMatcher([backup]).match(activity({ ...base, process: 'rclone' }))).toBeNull();
+	});
+
 	test('a cron job matches the program its command runs', () => {
 		const smart = task({
 			kind: 'cron',
