@@ -172,32 +172,44 @@ func TestScheduledTasks_DecodesTheCapturedRegistry(t *testing.T) {
 }
 
 // rsync, cloud sync and cloud backup rows as the READONLY_ADMIN key reads them on 25.10.7 and 27.0.0-RC.1 (#323),
-// decoded by the production reader so its name field is checked too.
+// read through ScheduledTasks so each reader's method and name field are pinned with its decode.
 func TestScheduledTasks_DecodesTheCapturedPathTasks(t *testing.T) {
-	readers := map[string]taskReader{}
-	for _, r := range taskReaders {
-		readers[r.kind] = r
-	}
 	yearly := Cron{Minute: "0", Hour: "0", Dom: "1", Month: "1", Dow: "*"}
-	for _, c := range []struct {
-		kind, fixture, name, path string
-		schedules                 map[string]Cron
-	}{
-		{TaskRsync, "rsynctask-query", "sw-cap rsync", "/mnt/pool1/foobar/data", map[string]Cron{"25.10": yearly, "27": yearly}},
-		{TaskCloudSync, "cloudsync-query", "sw-cap cloudsync", "/mnt/pool1/foobar/data", map[string]Cron{"25.10": yearly, "27": yearly}},
-		{TaskCloudBackup, "cloud-backup-query", "sw323 backup", "/mnt/pool1/foobar", map[string]Cron{
-			"25.10": {Minute: "29", Hour: "21", Dom: "*", Month: "*", Dow: "*"},
-			"27":    {Minute: "37", Hour: "21", Dom: "*", Month: "*", Dow: "*"},
-		}},
-	} {
-		for release, schedule := range c.schedules {
-			fixture := c.fixture + "-" + release + ".json"
-			got, err := readers[c.kind].decode(midcltCapture(t, fixture))
-			if err != nil {
-				t.Fatalf("%s: decode: %v", fixture, err)
+	backups := map[string]Cron{
+		"25.10": {Minute: "29", Hour: "21", Dom: "*", Month: "*", Dow: "*"},
+		"27":    {Minute: "37", Hour: "21", Dom: "*", Month: "*", Dow: "*"},
+	}
+	for _, release := range []string{"25.10", "27"} {
+		captured := map[string]string{
+			"rsynctask.query":    string(midcltCapture(t, "rsynctask-query-"+release+".json")),
+			"cloudsync.query":    string(midcltCapture(t, "cloudsync-query-"+release+".json")),
+			"cloud_backup.query": string(midcltCapture(t, "cloud-backup-query-"+release+".json")),
+		}
+		conn := &fakeConn{call: func(_ context.Context, method string, _ ...any) (json.RawMessage, error) {
+			if body, ok := captured[method]; ok {
+				return json.RawMessage(body), nil
 			}
-			if len(got) != 1 || got[0].Name != c.name || !slices.Equal(got[0].Paths, []string{c.path}) || got[0].Schedule != schedule {
-				t.Errorf("%s = %+v, want the captured task with its name, path and schedule", fixture, got)
+			return json.RawMessage(registryAnswers[method]), nil
+		}}
+		got, err := supervisorOn(t, conn).ScheduledTasks(context.Background())
+		if err != nil {
+			t.Fatalf("%s: ScheduledTasks: %v", release, err)
+		}
+		byKind := map[string][]ScheduledTask{}
+		for _, task := range got.Tasks {
+			byKind[task.Kind] = append(byKind[task.Kind], task)
+		}
+		for _, want := range []struct {
+			kind, name, path string
+			schedule         Cron
+		}{
+			{TaskRsync, "sw-cap rsync", "/mnt/pool1/foobar/data", yearly},
+			{TaskCloudSync, "sw-cap cloudsync", "/mnt/pool1/foobar/data", yearly},
+			{TaskCloudBackup, "sw323 backup", "/mnt/pool1/foobar", backups[release]},
+		} {
+			tasks := byKind[want.kind]
+			if len(tasks) != 1 || tasks[0].Name != want.name || !slices.Equal(tasks[0].Paths, []string{want.path}) || tasks[0].Schedule != want.schedule {
+				t.Errorf("%s %s = %+v, want the captured task with its name, path and schedule", release, want.kind, tasks)
 			}
 		}
 	}
