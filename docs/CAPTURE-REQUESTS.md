@@ -243,8 +243,8 @@ smartctl -n standby -i /dev/sdX; echo "exit=$?"    # 2 means still in standby
 ## 10. Scheduled-task matching — retired (#323)
 
 Captured on both rigs (2026-11-07; cloud backup 2026-11-17, against an `rclone
-serve s3` stand-in on the guest), sampling `/proc` at 20 ms with one task of each
-kind scheduled for the same minute. The first process of every kind started
+serve s3` stand-in on the guest), sampling `/proc` at 20 ms with each kind scheduled
+for one minute. The first process of every kind started
 0–2.6 s after the minute: the scrub span, cron's command, `zfs send`/`zfs recv`
 under `middlewared (ze` / `mw-zettarepl`, `rclone` in `middlewared.service`, the
 `rsync` client in `middlewared.service` and its server in the SSH session. A

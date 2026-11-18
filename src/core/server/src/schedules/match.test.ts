@@ -93,6 +93,13 @@ describe('ScheduleMatcher', () => {
 		const base = { startedAt: at, source: 'file', operation: undefined, dataset: 'tank/shared' };
 		expect(new ScheduleMatcher([backup]).match(activity({ ...base, process: 'restic' }))?.name).toBe('Offsite restic');
 		expect(new ScheduleMatcher([backup]).match(activity({ ...base, process: 'rclone' }))).toBeNull();
+		expect(
+			new ScheduleMatcher([backup]).match(activity({ ...base, process: 'restic', dataset: 'tank/shared/photos' }))
+				?.name,
+		).toBe('Offsite restic');
+		expect(
+			new ScheduleMatcher([backup]).match(activity({ ...base, process: 'restic', dataset: 'tank/docs' })),
+		).toBeNull();
 	});
 
 	test('a cron job matches the program its command runs', () => {

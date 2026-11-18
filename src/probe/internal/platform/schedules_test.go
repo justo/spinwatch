@@ -171,12 +171,17 @@ func TestScheduledTasks_DecodesTheCapturedRegistry(t *testing.T) {
 // rsync, cloud sync and cloud backup rows as the READONLY_ADMIN key reads them on 25.10.7 and 27.0.0-RC.1 (#323),
 // read through ScheduledTasks so each reader's method and name field are pinned with its decode.
 func TestScheduledTasks_DecodesTheCapturedPathTasks(t *testing.T) {
-	want := map[string]struct{ name, path string }{
-		TaskRsync:       {"sw-cap rsync", "/mnt/pool1/foobar/data"},
-		TaskCloudSync:   {"sw-cap cloudsync", "/mnt/pool1/foobar/data"},
-		TaskCloudBackup: {"sw323 backup", "/mnt/pool1/foobar"},
-	}
+	yearly := Cron{Minute: "0", Hour: "0", Dom: "1", Month: "1", Dow: "*"}
+	backupAt := map[string]string{"25.10": "29", "27": "37"}
 	for _, release := range []string{"25.10", "27"} {
+		want := map[string]struct {
+			name, path string
+			schedule   Cron
+		}{
+			TaskRsync:       {"sw-cap rsync", "/mnt/pool1/foobar/data", yearly},
+			TaskCloudSync:   {"sw-cap cloudsync", "/mnt/pool1/foobar/data", yearly},
+			TaskCloudBackup: {"sw323 backup", "/mnt/pool1/foobar", Cron{Minute: backupAt[release], Hour: "21", Dom: "*", Month: "*", Dow: "*"}},
+		}
 		t.Run(release, func(t *testing.T) {
 			got, err := supervisorOn(t, registryConn(nil, map[string]string{
 				"rsynctask.query":    string(midcltCapture(t, "rsynctask-query-"+release+".json")),
@@ -196,9 +201,9 @@ func TestScheduledTasks_DecodesTheCapturedPathTasks(t *testing.T) {
 					t.Errorf("%s = %+v (covered %v), want the one captured task", kind, tasks, got.Covered)
 					continue
 				}
-				c, s := tasks[0], tasks[0].Schedule
-				if c.Name != w.name || !slices.Equal(c.Paths, []string{w.path}) || s.Minute == "" || s.Hour == "" || s.Dom == "" || s.Month == "" || s.Dow == "" {
-					t.Errorf("%s = %+v, want %q at %s with every schedule field", kind, c, w.name, w.path)
+				c := tasks[0]
+				if c.Name != w.name || !slices.Equal(c.Paths, []string{w.path}) || c.Schedule != w.schedule {
+					t.Errorf("%s = %+v, want %q at %s on %+v", kind, c, w.name, w.path, w.schedule)
 				}
 			}
 		})
