@@ -11,8 +11,7 @@ task infra:deploy   # build images and ship to TrueNAS
 
 Bringing Claude Design output into the app is a repeatable, component-by-component
 loop — pull the share link, screenshot design vs app at matching viewports, edit,
-re-shoot. Invoke the **`design-sync` skill**: `/design-sync <share-link>
-[component|page]`. Mechanics and the underlying `scripts/design/*` are documented
+re-shoot. Mechanics and the underlying `scripts/design/*` are documented
 in **`docs/DESIGN_WORKFLOW.md`**.
 
 Seed a demo database (fictional data, no probe needed) for local dev/QA with

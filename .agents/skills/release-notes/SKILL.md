@@ -94,7 +94,7 @@ diff.
 - Say what changed for them, not how it was done. "Timeline loads only the
   range on screen", not "tile cache keyed by range store".
 - One line per change; merge PRs that together make one change.
-- Leave out CI, tests, refactors, docs, design-sync passes and dependency bumps
+- Leave out CI, tests, refactors, docs and dependency bumps
   — unless a bump fixes a security issue, which goes under Security.
 - Security fixes say what was exposed and to whom, without a recipe.
 - Nothing from a real system: no pool, host, serial or path. See "No private

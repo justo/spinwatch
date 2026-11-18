@@ -7,12 +7,7 @@ same viewport so drift is visible side-by-side. Works in Claude Code on the web
 
 ## TL;DR
 
-Drive it through the **`design-sync` skill** — invoke
-**`/design-sync <share-link> [component|page]`** and it runs the pull, lists the
-implementable cards, and either implements the component/page you name or proposes
-a prioritized task list.
-
-Under the hood it's a handful of scripts in `src/core/ui/scripts/design/`, run
+It's a handful of scripts in `src/core/ui/scripts/design/`, run
 from `src/core/ui`:
 
 ```bash
@@ -136,6 +131,5 @@ The loop needs Chromium and renders the design previews from `file://`.
 ## Files
 
 - `src/core/ui/scripts/design/{manifest,pull,screenshots,tokens,candidates,link}.ts`
-- `.agents/skills-disabled/design-sync/SKILL.md` (the `/design-sync` entry point)
 - `src/core/ui/src/preview/registry.tsx`, `src/pages/Preview.tsx` (`/preview` route)
 - `design/incoming/` (pulled bundle) and `design/screenshots/` (output) — both gitignored
