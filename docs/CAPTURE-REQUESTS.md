@@ -420,6 +420,25 @@ SpinWatch containers started 4 s and 10 s after that, so a boot never shows core
 loaded driver. **Left:** the hourly half, a reload seen mid-uptime and unloaded by the
 next cron run, which takes an hour to watch.
 
+## 19. restic's argv for a scheduled Cloud Backup — #545
+
+| | |
+|---|---|
+| Source | **The rig**: the argv is middleware's, and no platter is involved |
+| Wakes drives | **No** on the rig. On the array a scheduled backup *is* the wake |
+| Run as | root on the guest |
+
+Schedule a Cloud Backup one minute out (an `rclone serve s3` stand-in on the guest
+works, as in §10), then sample every restic process's argv as it runs:
+
+```sh
+while :; do for p in $(pgrep -x restic); do tr '\0' ' ' < /proc/$p/cmdline; echo; done; sleep 0.02; done | awk '!seen[$0]++'
+```
+
+Settles whether `unlock`, `cat config` and `backup` carry `--json -r`, which the
+`task-run` signature in `knowledge/programs/platform/restic.ts` keys on. Send each
+line; the repository URL can be replaced with a placeholder.
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.
