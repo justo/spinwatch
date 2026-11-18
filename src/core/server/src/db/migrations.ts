@@ -9,7 +9,8 @@ import { recordMarker, standbyMarkerLabel } from './queries/changeMarkers';
 //
 // Migrations 1-31 are squashed into schema.sql; that was a one-time move, made
 // while the only live instance was being rebuilt from empty. Append new ones
-// here — never edit or reuse a shipped id, and guard every `up` so it is
+// here — never edit or reuse a shipped id or rename a shipped migration (the boot
+// guard refuses a database whose recorded name differs), and guard every `up` so it is
 // idempotent. Index names must be distinct: CREATE INDEX IF NOT EXISTS on an
 // existing name is a silent no-op whatever columns it names, which is how
 // #78's index on wake_attributions(identity_id) was lost.

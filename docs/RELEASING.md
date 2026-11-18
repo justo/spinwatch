@@ -222,14 +222,16 @@ through the backup the upgrade took:
   at the same schema replaces the earlier one (same restore point, more history).
   No build's other backup pruning touches the `pre-migrate-` prefix.
 - **Refusal on a newer schema.** If the database records a migration this build
-  does not know, core logs one error and exits without touching anything. The
+  does not know, or one whose name differs from this build's (a pre-squash or
+  unrelated database), core logs one error and exits without touching anything. The
   message names the most recently taken copy this build can read, with the
   restore steps, or says there is none.
 
 To roll back across a release that migrated: stop the app, set `SPINWATCH_TAG` to
-the older tag, start it, and follow the error it logs. That is: copy the named
-`pre-migrate-*` file over `spinwatch.db`, delete `spinwatch.db-wal` and
-`spinwatch.db-shm` if present, and start again. Copy, don't move: the backup stays.
+the older tag, start it, and follow the error it logs. That is: move
+`spinwatch.db`, `spinwatch.db-wal` and `spinwatch.db-shm` aside (they are the only
+copy of the newer data), copy the named `pre-migrate-*` file to `spinwatch.db`, and
+start again. Copy, don't move: the backup stays.
 Anything recorded since the upgrade is lost. Going back to the newer image instead
 needs no restore. A rollback across an additive-only stretch also trips the
 refusal; the same restore applies. Builds before #192 have no refusal at all.

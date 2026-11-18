@@ -34,17 +34,16 @@ type Copy = { file: string; schema: number; stamp: string; staged: boolean };
 function preMigrateCopies(dir: string): Copy[] {
 	if (!existsSync(dir)) return [];
 	return readdirSync(dir)
-		.map(file => ({ file, m: /^pre-migrate-(\d+)-(.*)\.db(\.staged)?$/.exec(file) }))
+		.map(file => ({ file, m: /^pre-migrate-(\d+)-(\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z)\.db(\.staged)?$/.exec(file) }))
 		.filter(({ m }) => m !== null)
 		.map(({ file, m }) => ({ file, schema: Number(m![1]), stamp: m![2] ?? '', staged: m![3] !== undefined }))
 		.sort((a, b) => a.stamp.localeCompare(b.stamp));
 }
 
-// The most recently taken copy this build can open: the least data lost on restore. A
-// staged copy is complete, so it counts; the refusal never gets to publish it.
+// The most recently taken copy this build can open: the least data lost on restore.
 export function restorableCopy(dir: string, knownMax: number): string | null {
 	const best = preMigrateCopies(dir)
-		.filter(c => c.schema <= knownMax)
+		.filter(c => !c.staged && c.schema <= knownMax)
 		.at(-1);
 	return best ? join(dir, best.file) : null;
 }
@@ -53,8 +52,8 @@ function refusal(file: string, appliedMax: number, knownMax: number, foreign: bo
 	const dir = join(dirname(file), 'backups');
 	if (foreign) {
 		return new NewerSchemaError(
-			`SpinWatch cannot start: ${file} records migrations this version numbers differently (database schema ` +
-				`${appliedMax}; this version reads up to ${knownMax}), so it was written by a build from before the ` +
+			`SpinWatch cannot start: ${file} records migrations this version numbers differently, so it was ` +
+				'written by a build from before the ' +
 				'schema squash or by an unrelated build. Nothing has been changed or deleted. Restore a backup taken on ' +
 				'the build that wrote it, or move the file aside to start from an empty database.',
 		);
@@ -64,7 +63,8 @@ function refusal(file: string, appliedMax: number, knownMax: number, foreign: bo
 	const head =
 		`SpinWatch cannot start: ${file} was last used by a newer version of SpinWatch ` +
 		`(database schema ${appliedMax}; this version reads up to ${knownMax}). Nothing has been changed or deleted.`;
-	const back = 'To keep your data as it is now, switch back to the newer version; it starts normally.';
+	const back =
+		'Or, to keep your data as it is now, switch back to the newer version without restoring; it starts normally.';
 	if (!copy) {
 		return new NewerSchemaError(
 			`${head} No backup this version can read was found in ${dir}: either the upgrade predates automatic ` +
@@ -72,9 +72,10 @@ function refusal(file: string, appliedMax: number, knownMax: number, foreign: bo
 		);
 	}
 	return new NewerSchemaError(
-		`${head} To use this version, restore the copy SpinWatch saved before that upgrade: stop the app, ` +
-			`copy ${copy} over ${file}, delete ${name}-wal and ${name}-shm beside it if present, and start the app again. ` +
-			`Anything recorded since that upgrade is lost; the backup itself is kept. ${back}`,
+		`${head} To use this version, restore the copy SpinWatch saved before that upgrade: stop the app; move ` +
+			`${file}, ${name}-wal and ${name}-shm aside (keep them: they are the only copy of the newer data); copy ` +
+			`${copy} to ${file}; start the app again. Anything recorded since that upgrade is not in the copy, and the ` +
+			`copy itself is kept. ${back}`,
 	);
 }
 
@@ -106,11 +107,9 @@ export function prepareMigration(db: Database, defs: Migration[] = migrations): 
 
 	const knownMax = Math.max(0, ...defs.map(m => m.id));
 	const appliedMax = Math.max(...applied);
-	if (appliedMax > knownMax) {
-		const names = new Map(defs.map(m => [m.id, m.name]));
-		const foreign = rows.some(r => names.has(r.id) && names.get(r.id) !== r.name);
-		throw refusal(file, appliedMax, knownMax, foreign);
-	}
+	const names = new Map(defs.map(m => [m.id, m.name]));
+	const foreign = rows.some(r => names.has(r.id) && names.get(r.id) !== r.name);
+	if (foreign || appliedMax > knownMax) throw refusal(file, appliedMax, knownMax, foreign);
 
 	const dir = join(dirname(file), 'backups');
 	settleLeftovers(dir, appliedMax);
@@ -156,9 +155,10 @@ function publish(dir: string, staged: string, schema: number): string | null {
 	return path;
 }
 
-// What a killed or failed boot left. A .tmp is incomplete. A staged copy whose schema the
-// database has since moved past was taken before migrations that committed, so it is
-// published; one at the current schema belongs to an upgrade that rolled back.
+// What a killed boot left. A .tmp is incomplete. A staged copy below the current schema
+// was taken before migrations that committed, so it is published; one at the current
+// schema belongs to an upgrade that rolled back. The refusal never names a staged copy,
+// so a restore can never be from one.
 function settleLeftovers(dir: string, appliedMax: number): void {
 	if (!existsSync(dir)) return;
 	for (const f of readdirSync(dir)) if (f.startsWith(PREFIX) && f.endsWith('.tmp')) removeQuietly(join(dir, f));

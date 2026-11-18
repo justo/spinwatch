@@ -154,9 +154,13 @@ describe('prepareMigration', () => {
 		const dir = tmp();
 		const b = join(dir, 'backups');
 		mkdirSync(b);
-		for (const f of ['pre-migrate-0002-a.db', 'pre-migrate-0003-b.db', 'pre-migrate-0005-c.db'])
+		for (const f of [
+			'pre-migrate-0002-2026-01-01T00-00-00-000Z.db',
+			'pre-migrate-0003-2026-02-01T00-00-00-000Z.db',
+			'pre-migrate-0005-2026-03-01T00-00-00-000Z.db',
+		])
 			writeFileSync(join(b, f), '');
-		expect(restorableCopy(b, 4)).toBe(join(b, 'pre-migrate-0003-b.db'));
+		expect(restorableCopy(b, 4)).toBe(join(b, 'pre-migrate-0003-2026-02-01T00-00-00-000Z.db'));
 		expect(restorableCopy(b, 1)).toBeNull();
 	});
 
@@ -283,7 +287,7 @@ describe('prepareMigration', () => {
 		db.close();
 	});
 
-	test('the refusal names a staged copy the newer build never published', () => {
+	test('the refusal never names a staged copy, and leaves it alone', () => {
 		const dir = tmp();
 		const b = join(dir, 'backups');
 		const db = new Database(join(dir, 'a.db'), { create: true });
@@ -298,7 +302,8 @@ describe('prepareMigration', () => {
 		}
 		const staged = readdirSync(b)[0]!;
 		expect(staged).toEndWith('.db.staged');
-		expect((err as Error).message).toContain(join(b, staged));
+		expect((err as Error).message).not.toContain(staged);
+		expect((err as Error).message).toContain('No backup this version can read');
 		expect(readdirSync(b)).toEqual([staged]);
 		db.close();
 	});
@@ -316,6 +321,29 @@ describe('prepareMigration', () => {
 		expect(err).toBeInstanceOf(NewerSchemaError);
 		expect((err as Error).message).toContain('before the schema squash');
 		expect((err as Error).message).not.toContain('switch back to the newer version');
+		db.close();
+	});
+
+	test('a file an operator parks under the prefix is neither restored nor pruned', () => {
+		const dir = tmp();
+		const b = join(dir, 'backups');
+		mkdirSync(b);
+		const parked = join(b, 'pre-migrate-0001-keep.db');
+		writeFileSync(parked, '');
+		const db = new Database(join(dir, 'a.db'), { create: true });
+		runMigrations(db, [noop(1)]);
+		const taken = guardSchema(db, [noop(1), noop(2)]);
+		expect(existsSync(parked)).toBe(true);
+		expect(restorableCopy(b, 1)).toBe(taken);
+		db.close();
+	});
+
+	test('refuses a database from another lineage even when its schema is not newer', () => {
+		const dir = tmp();
+		const db = new Database(join(dir, 'a.db'), { create: true });
+		runMigrations(db, [noop(1), { id: 2, name: 'pre-squash', up: () => {} }]);
+		expect(() => prepareMigration(db, [noop(1), noop(2), noop(3)])).toThrow('before the schema squash');
+		expect(existsSync(join(dir, 'backups'))).toBe(false);
 		db.close();
 	});
 
