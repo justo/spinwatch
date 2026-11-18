@@ -247,8 +247,9 @@ Applied to every request by `src/routes/middleware/hardening.ts` (#491).
   `DELETE` under `/api` is refused when the browser's `Sec-Fetch-Site` is anything
   but `same-origin`, or, without that header, when `Origin` differs in scheme,
   host or port from the requested origin. Behind a reverse proxy, the fallback
-  uses `X-Forwarded-Host` and `X-Forwarded-Proto` (the request's scheme if unset).
-  A proxy that terminates HTTPS should set both headers. A client that sends no `Origin`
+  uses `X-Forwarded-Host` and `X-Forwarded-Proto`, defaulting each missing header
+  to the request's host or scheme. A proxy that terminates HTTPS should forward
+  the scheme and preserve or forward the original host. A client that sends no `Origin`
   at all — `curl`, a script with a token — is not affected.
 - **A request body must be JSON (415 otherwise),** so no write can ride a
   request a browser sends without a CORS preflight. Bodiless writes need no

@@ -81,6 +81,19 @@ describe('cross-origin writes are refused (#491)', () => {
 		}
 	});
 
+	test('a TLS proxy may preserve Host and forward only the scheme', async () => {
+		for (const [origin, status] of [
+			['https://nas.example', 200],
+			['https://other.example', 403],
+		] as const) {
+			const res = await makeApp().request('http://nas.example/api/control/sleep/1', {
+				method: 'POST',
+				headers: { Origin: origin, 'X-Forwarded-Proto': 'https' },
+			});
+			expect(res.status).toBe(status);
+		}
+	});
+
 	test('Sec-Fetch-Site same-origin wins over a Host a proxy rewrote', async () => {
 		const res = await makeApp().fetch(
 			new Request('http://core:3000/api/control/sleep/1', {
