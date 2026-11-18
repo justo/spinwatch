@@ -206,9 +206,28 @@ older image meets whatever schema the newer one left behind. Additive migrations
 mentions them. A destructive one is not: roll back past a `DROP COLUMN` and the
 older build queries something that no longer exists.
 
-So a rollback is safe within an additive stretch and not across a destructive
-one. Until #192 lands there is nothing that detects this for you — back the
-database up before rolling back across a release that migrated.
+Two things make that safe to attempt (#192):
+
+- **Backup before migrating.** When a boot has migrations to apply to a database
+  that already has some applied, core first snapshots it (`VACUUM INTO`) to
+  `backups/pre-migrate-<from-schema>-<timestamp>.db` beside the database, where
+  `<from-schema>` is the highest migration the file had recorded, zero-padded.
+  A fresh database or one already up to date takes none. The last two are kept;
+  they are separate from the safety copies an import or reset takes. If the
+  snapshot fails, the boot fails rather than migrate without one.
+- **Refusal on a newer schema.** If the database records a migration this build
+  does not know, core refuses to start and says so, naming the newest backup. It
+  is a hard fail: an older build reading a newer schema may query columns that
+  are gone, and the error would otherwise surface mid-query with no pointer to
+  the cause.
+
+To roll back across a release that migrated: stop the app, set `SPINWATCH_TAG`
+to the older tag, and put the matching `pre-migrate-*` copy in place as
+`spinwatch.db` (delete any `-wal` / `-shm` files beside it) before starting. The
+copy is the database exactly as that older build left it, so the rollback loses
+whatever was recorded after the upgrade. Going back to the newer image instead
+needs no restore. A rollback across an additive-only stretch also trips the
+refusal; the same restore applies.
 
 **Nothing rolls back past the migration squash.** Migrations 1–31 were collapsed
 into `schema.sql`, so a database created by that build records only migration 1
