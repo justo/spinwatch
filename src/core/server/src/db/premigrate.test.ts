@@ -67,10 +67,7 @@ describe('guardSchema', () => {
 		runMigrations(db, [noop(1)]);
 		const path = guardSchema(db, [noop(1), noop(2)])!;
 		expect(backups(dir).sort()).toEqual(
-			[
-				'pre-migrate-0007-2021-01-01T00-00-00-000Z.db',
-				path.slice(b.length + 1),
-			].sort(),
+			['pre-migrate-0007-2021-01-01T00-00-00-000Z.db', path.slice(b.length + 1)].sort(),
 		);
 		db.close();
 	});
