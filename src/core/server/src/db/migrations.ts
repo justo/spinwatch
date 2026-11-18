@@ -455,9 +455,17 @@ export const migrations: Migration[] = [
 	},
 ];
 
-// runMigrations applies every migration not yet recorded in schema_migrations,
-// in ascending id order, each in its own transaction so a failure leaves the DB
-// at the last successfully-applied migration.
+// Any recorded id this build does not define, not just ids above its newest: migrations
+// have shipped out of order (8 before 7).
+export function unknownMigrationIds(rows: { id: number }[], defs: Migration[] = migrations): number[] {
+	const known = new Set(defs.map(m => m.id));
+	return rows
+		.map(r => r.id)
+		.filter(id => !known.has(id))
+		.sort((a, b) => a - b);
+}
+
+// One transaction, so a failure leaves the boot schema and its pre-migrate copy valid (#192).
 export function runMigrations(db: Database, defs: Migration[] = migrations): void {
 	db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -468,10 +476,12 @@ export function runMigrations(db: Database, defs: Migration[] = migrations): voi
   `);
 	const applied = new Set((db.prepare('SELECT id FROM schema_migrations').all() as { id: number }[]).map(r => r.id));
 	const pending = defs.filter(m => !applied.has(m.id)).sort((a, b) => a.id - b.id);
-	for (const m of pending) {
-		db.transaction(() => {
+	if (pending.length === 0) return;
+	const record = db.prepare('INSERT INTO schema_migrations (id, name) VALUES (?, ?)');
+	db.transaction(() => {
+		for (const m of pending) {
 			m.up(db);
-			db.prepare('INSERT INTO schema_migrations (id, name) VALUES (?, ?)').run(m.id, m.name);
-		})();
-	}
+			record.run(m.id, m.name);
+		}
+	})();
 }
