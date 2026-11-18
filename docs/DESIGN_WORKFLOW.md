@@ -136,6 +136,6 @@ The loop needs Chromium and renders the design previews from `file://`.
 ## Files
 
 - `src/core/ui/scripts/design/{manifest,pull,screenshots,tokens,candidates,link}.ts`
-- `.claude/skills/design-sync/SKILL.md` (the `/design-sync` entry point)
+- `.agents/skills-disabled/design-sync/SKILL.md` (the `/design-sync` entry point)
 - `src/core/ui/src/preview/registry.tsx`, `src/pages/Preview.tsx` (`/preview` route)
 - `design/incoming/` (pulled bundle) and `design/screenshots/` (output) — both gitignored

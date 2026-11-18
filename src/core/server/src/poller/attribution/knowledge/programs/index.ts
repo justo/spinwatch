@@ -1,6 +1,6 @@
 // Programs are grouped by **origin** — who ships the software onto the user's
 // system. The reasoning, and what a citation must carry, is in the
-// `src/poller/attribution/knowledge/` row of src/core/server/CLAUDE.md.
+// `src/poller/attribution/knowledge/` row of src/core/server/AGENTS.md.
 //
 // Each group owns a barrel exporting its array, and the root registry composes
 // the groups rather than importing every program — explicit, greppable and

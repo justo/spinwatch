@@ -3,7 +3,7 @@ import type { CronSchedule } from '../../schedules/cron';
 
 // TrueNAS' scheduled-task registry (#236), time-bounded like dataset_attachments
 // so a wake keeps the name its task had at the time. See the row in
-// src/core/server/CLAUDE.md.
+// src/core/server/AGENTS.md.
 
 export type ScheduledTaskKind = 'scrub' | 'snapshot' | 'cloudsync' | 'cloud_backup' | 'rsync' | 'replication' | 'cron';
 

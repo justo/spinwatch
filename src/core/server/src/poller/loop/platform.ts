@@ -13,7 +13,7 @@ import { errString, failureLatch, type FailureLatch, type Logger } from '../../l
  * A probe restart drops back to whatever its environment gave it, which is why
  * this runs every tick rather than once at startup.
  *
- * See the `poller/loop/platform.ts` row in src/core/server/CLAUDE.md for the
+ * See the `poller/loop/platform.ts` row in src/core/server/AGENTS.md for the
  * push rule and what it deliberately does not react to.
  */
 export class PlatformCredentialSync {

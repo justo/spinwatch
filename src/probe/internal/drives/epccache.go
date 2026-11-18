@@ -29,7 +29,7 @@ const (
 	// UNVALIDATED(#422): picked, not measured; too short and retries hold a drive awake, silently.
 	epcRetryFloor = time.Hour
 	// epcMaxFailures transient failures in a row retire a drive until the probe
-	// restarts; a success resets the count. Why three: src/probe/CLAUDE.md.
+	// restarts; a success resets the count. Why three: src/probe/AGENTS.md.
 	epcMaxFailures = 3
 )
 

@@ -9,7 +9,7 @@ to be and what breaks if the assumption is wrong.
 section here in the same commit; a capture that lands deletes one along with its
 marker. `scripts/check-validation-markers.sh` fails the build on a marker whose
 issue has no section here, so the two cannot drift — see the *Unproven
-assumptions* section of the root `CLAUDE.md`.
+assumptions* section of the root `AGENTS.md`.
 
 ## Two places a capture can come from
 

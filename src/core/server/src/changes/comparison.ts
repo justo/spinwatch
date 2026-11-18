@@ -1,5 +1,5 @@
 // Before/after around one change marker (#428). Pure: the loaders live in
-// `load.ts`. See the `src/changes/` row in src/core/server/CLAUDE.md.
+// `load.ts`. See the `src/changes/` row in src/core/server/AGENTS.md.
 
 import type {
 	ChangeMarkerScope,

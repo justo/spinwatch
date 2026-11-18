@@ -1,7 +1,7 @@
 // Package mounttable reads a /proc/<pid>/mountinfo file. The probe reads PID
 // 1's to learn which datasets the host has mounted, and its own to learn which
 // of those reach the container; see the `internal/mounttable/` row in
-// src/probe/CLAUDE.md.
+// src/probe/AGENTS.md.
 package mounttable
 
 import (

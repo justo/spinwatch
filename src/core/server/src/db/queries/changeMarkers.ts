@@ -7,7 +7,7 @@ import type {
 	NewOperatorMarker,
 } from '@spinwatch/shared';
 
-// See the `src/changes/` row in src/core/server/CLAUDE.md.
+// See the `src/changes/` row in src/core/server/AGENTS.md.
 
 export type MarkerInput = {
 	at: number;

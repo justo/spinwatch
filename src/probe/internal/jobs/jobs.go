@@ -1,6 +1,6 @@
 // Package jobs keeps the middleware jobs that can touch a pool — scrubs and the
 // task runners — with who started each one (#237). See the row in
-// src/probe/CLAUDE.md.
+// src/probe/AGENTS.md.
 package jobs
 
 import (

@@ -112,4 +112,4 @@ tint orange" than by a screenshot of a design that has since moved on.
 - Working directory persists between Bash calls in this harness — prefer
   subshells `( cd … && … )` so a stray `cd` doesn't strand later commands.
 - Customize the demo by editing `seed-demo.ts`; keep all data fictional per
-  `CLAUDE.md` (placeholder pools/devices/app names only).
+  `AGENTS.md` (placeholder pools/devices/app names only).

@@ -1,6 +1,6 @@
 // Package remedies makes the TrueNAS changes a managed remedy needs (#430), with
 // a write key core lends for one action. See the internal/remedies row in
-// src/probe/CLAUDE.md.
+// src/probe/AGENTS.md.
 package remedies
 
 import (

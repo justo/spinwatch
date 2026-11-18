@@ -2,7 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { deleteRemedyWriteKey } from './remedyWriteKey';
 
 // The TrueNAS API key core holds on the probe's behalf (#242). See the
-// `db/queries/platformCredential.ts` row in src/core/server/CLAUDE.md for why
+// `db/queries/platformCredential.ts` row in src/core/server/AGENTS.md for why
 // this is its own table and why the key is stored recoverably.
 
 // Mechanisms the probe accepts on PUT /platform/credential. `auto` is the only

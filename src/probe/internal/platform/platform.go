@@ -3,7 +3,7 @@
 // Everything in #224 that is not a host binary goes through Supervisor.Call.
 //
 // Design notes — read-only enforcement, reconnect, and why Call never blocks —
-// are in the internal/platform row of src/probe/CLAUDE.md.
+// are in the internal/platform row of src/probe/AGENTS.md.
 package platform
 
 import "time"

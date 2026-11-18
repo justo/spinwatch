@@ -65,7 +65,7 @@ bun run scripts/design/candidates.ts
    it. Re-run the shot and repeat until they match.
 6. Keep tokens honest: `bun run scripts/design/tokens.ts` should report zero drift.
 7. For sizable component/page work, follow the agent-dispatch guidance in
-   `CLAUDE.md` (e.g. `react-specialist` + `typescript-pro`).
+   `AGENTS.md` (e.g. `react-specialist` + `typescript-pro`).
 
 ### Mode B — no target: propose design tasks
 
