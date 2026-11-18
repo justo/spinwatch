@@ -258,6 +258,67 @@ describe('prepareMigration', () => {
 		expect(existsSync(join(dir, 'backups')) ? readdirSync(join(dir, 'backups')) : []).toEqual([]);
 	});
 
+	test('a copy staged before migrations that committed is published by the next boot', () => {
+		const dir = tmp();
+		const b = join(dir, 'backups');
+		const db = new Database(join(dir, 'a.db'), { create: true });
+		runMigrations(db, [noop(1)]);
+		prepareMigration(db, [noop(1), noop(2)]);
+		runMigrations(db, [noop(1), noop(2)]);
+		// Killed before commit(): the next boot has nothing pending.
+		expect(prepareMigration(db, [noop(1), noop(2)])).toBeNull();
+		expect(backups(dir)).toHaveLength(1);
+		expect(backups(dir)[0]).toMatch(/^pre-migrate-0001-.*\.db$/);
+		expect(restorableCopy(b, 1)).toBe(join(b, backups(dir)[0]!));
+		db.close();
+	});
+
+	test('a copy staged for an upgrade that rolled back is deleted by the next boot', () => {
+		const dir = tmp();
+		const db = new Database(join(dir, 'a.db'), { create: true });
+		runMigrations(db, [noop(1)]);
+		prepareMigration(db, [noop(1), noop(2)]);
+		expect(prepareMigration(db, [noop(1)])).toBeNull();
+		expect(readdirSync(join(dir, 'backups'))).toEqual([]);
+		db.close();
+	});
+
+	test('the refusal names a staged copy the newer build never published', () => {
+		const dir = tmp();
+		const b = join(dir, 'backups');
+		const db = new Database(join(dir, 'a.db'), { create: true });
+		runMigrations(db, [noop(1)]);
+		prepareMigration(db, [noop(1), noop(2)]);
+		runMigrations(db, [noop(1), noop(2)]);
+		let err: unknown;
+		try {
+			prepareMigration(db, [noop(1)]);
+		} catch (e) {
+			err = e;
+		}
+		const staged = readdirSync(b)[0]!;
+		expect(staged).toEndWith('.db.staged');
+		expect((err as Error).message).toContain(join(b, staged));
+		expect(readdirSync(b)).toEqual([staged]);
+		db.close();
+	});
+
+	test('a database whose migration names differ is not called newer', () => {
+		const dir = tmp();
+		const db = new Database(join(dir, 'a.db'), { create: true });
+		runMigrations(db, [noop(1), { id: 2, name: 'pre-squash', up: () => {} }, noop(3)]);
+		let err: unknown;
+		try {
+			prepareMigration(db, [noop(1), noop(2)]);
+		} catch (e) {
+			err = e;
+		}
+		expect(err).toBeInstanceOf(NewerSchemaError);
+		expect((err as Error).message).toContain('before the schema squash');
+		expect((err as Error).message).not.toContain('switch back to the newer version');
+		db.close();
+	});
+
 	test('is a no-op for in-memory databases', () => {
 		expect(prepareMigration(new Database(':memory:'))).toBeNull();
 	});

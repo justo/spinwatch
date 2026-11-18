@@ -31,7 +31,10 @@ try {
 	db = openDb(process.env.DB_PATH ?? '/data/spinwatch.db');
 } catch (e) {
 	if (e instanceof NewerSchemaError || e instanceof PreMigrateBackupError) log.error(e.message);
-	else log.error('database could not be opened or upgraded; nothing was migrated', { err: String(e) });
+	else
+		log.error('database could not be opened or upgraded', {
+			err: e instanceof Error ? (e.stack ?? e.message) : String(e),
+		});
 	// stdout is a pipe in a container; exiting before it drains loses the one line that says why.
 	await new Promise<void>(resolve => process.stdout.write('', () => resolve()));
 	process.exit(1);
