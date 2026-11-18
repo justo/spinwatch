@@ -13,7 +13,7 @@ import (
 )
 
 // DatasetAtime is one mounted dataset's atime and relatime with where each
-// value comes from (#77). See the internal/zfs/ row in src/probe/CLAUDE.md.
+// value comes from (#77). See the internal/zfs/ row in src/probe/AGENTS.md.
 type DatasetAtime struct {
 	Dataset               string `json:"dataset"`
 	Atime                 string `json:"atime"`

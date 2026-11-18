@@ -1,5 +1,5 @@
 // Package containers names the container behind a file access from TrueNAS'
-// own app registry (#232). See the row in src/probe/CLAUDE.md.
+// own app registry (#232). See the row in src/probe/AGENTS.md.
 package containers
 
 import (

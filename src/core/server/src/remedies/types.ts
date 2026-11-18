@@ -9,7 +9,7 @@ import type {
 } from '@spinwatch/shared';
 import type { TimerResetOutcome } from '../inspection/timerReset';
 
-// See the `src/remedies/` row in src/core/server/CLAUDE.md.
+// See the `src/remedies/` row in src/core/server/AGENTS.md.
 
 type DriveRef = { diskId: number; disk: string; pool: string; model: string | null };
 

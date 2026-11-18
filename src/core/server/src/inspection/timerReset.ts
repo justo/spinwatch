@@ -18,7 +18,7 @@ import {
 	type Unresolved,
 } from './quietStretch';
 
-// See the `src/inspection/timerReset.ts` row in src/core/server/CLAUDE.md.
+// See the `src/inspection/timerReset.ts` row in src/core/server/AGENTS.md.
 
 export const TIMER_RESET_WINDOW_SECONDS = 86_400;
 // A tolerance, not a firmware guarantee: generous enough that a drive sleeping late is not flagged (#419).

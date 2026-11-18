@@ -2,7 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { matchSpec, resolveTier, tierFingerprint } from '@spinwatch/hdddb';
 import { bumpDataEpoch } from '../timeline/epoch';
 
-// See the `src/db/tierRederive.ts` row in src/core/server/CLAUDE.md.
+// See the `src/db/tierRederive.ts` row in src/core/server/AGENTS.md.
 
 const FINGERPRINT = 'tier_fingerprint';
 const NOTICE_SEEN_AT = 'notice_seen_at';

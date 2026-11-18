@@ -3,7 +3,7 @@ import type { StoredTask } from '../db/queries/scheduledTasks';
 import { kindFits, type Activity } from './match';
 
 // Tells whether the job behind an activity was started by a caller rather than
-// by middleware's own scheduler (#237). See the row in src/core/server/CLAUDE.md.
+// by middleware's own scheduler (#237). See the row in src/core/server/AGENTS.md.
 
 // A job is created a moment before its work starts, and the probe samples
 // maintenance on an interval, so the work can be seen a little either side.

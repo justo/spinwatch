@@ -5,7 +5,7 @@ import { type AuthConfig, setupRequired, signSession, setSessionCookie, createLo
 import { AdminAccountError, createAdminAccount } from '../db/queries/adminAccount';
 
 // First-run setup, step 1 (#243). See the `src/routes/setup.ts` row in
-// src/core/server/CLAUDE.md.
+// src/core/server/AGENTS.md.
 export function setupRoutes(db: Database, cfg: AuthConfig) {
 	const app = new Hono();
 	const limiter = createLoginRateLimiter();

@@ -1,5 +1,5 @@
 // Package attachments reports which TrueNAS services and tasks are configured
-// against each monitored dataset (#235). See the row in src/probe/CLAUDE.md.
+// against each monitored dataset (#235). See the row in src/probe/AGENTS.md.
 package attachments
 
 import (

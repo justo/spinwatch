@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import type { PlatterIoResponse, PlatterIoSeries } from '@spinwatch/shared';
 
-// See the `src/poller/loop/platter-io.ts` row in src/core/server/CLAUDE.md.
+// See the `src/poller/loop/platter-io.ts` row in src/core/server/AGENTS.md.
 export const PLATTER_BUCKET_SECONDS = 60;
 
 // Steps per drive the timeline is served. A lane is a few hundred CSS pixels of

@@ -4,7 +4,7 @@ import { LOG_SERVICES, type LogLine, type LogService, type LogsPage } from '@spi
 import { CORE_LOG_FILE, LOG_BASE_KEYS, LOG_FILE_BACKUPS } from './log';
 
 // Reads core.log and probe.log together for the Logs page (#34). See the
-// `src/logs.ts` row in src/core/server/CLAUDE.md.
+// `src/logs.ts` row in src/core/server/AGENTS.md.
 
 export type LogQuery = {
 	limit: number;

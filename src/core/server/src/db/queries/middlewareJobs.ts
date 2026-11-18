@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
 
 // Middleware jobs that can touch a pool, as the probe's GET /platform/jobs
-// reports them (#237). See the row in src/core/server/CLAUDE.md.
+// reports them (#237). See the row in src/core/server/AGENTS.md.
 
 export type MiddlewareJob = {
 	jobId: number;

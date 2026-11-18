@@ -1,6 +1,6 @@
 // Platter evidence for a wake (#302) — the per-drive /proc/diskstats delta the
 // probe serves on /diskstats/query. See the `src/poller/loop/disk-io.ts` row in
-// src/core/server/CLAUDE.md.
+// src/core/server/AGENTS.md.
 
 import type { DiskStatsWindow, ProbeClient } from '../probe-client';
 import { errString, type Logger } from '../../log';

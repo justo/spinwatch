@@ -127,7 +127,7 @@ default `/data/capture`, which is outside the repo entirely.
 
 Do not paste raw output into issues, PRs or commit messages. If a capture needs
 discussing, quote the shape and substitute placeholders (`pool2`, `SERIAL123`,
-`mynas`) — see the "No private information" section of the root `CLAUDE.md`.
+`mynas`) — see the "No private information" section of the root `AGENTS.md`.
 
 ## This is temporary
 

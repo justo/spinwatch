@@ -16,7 +16,7 @@ import { versionGate } from '../remedies/version';
 import { managedBlocker, pausedMessage } from '../remedies/policy';
 import { planFingerprint } from './fingerprint';
 
-// The managed path (#430). See the `src/remedyActions/` row in src/core/server/CLAUDE.md.
+// The managed path (#430). See the `src/remedyActions/` row in src/core/server/AGENTS.md.
 
 export type RemedyProbe = Pick<ProbeClient, 'remedyAction' | 'validateRemedyCredential' | 'validatePlatformCredential'>;
 

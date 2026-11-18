@@ -1,5 +1,5 @@
 // Platter I/O recorded continuously (#402), not only at wake time. See the
-// `src/poller/loop/platter-io.ts` row in src/core/server/CLAUDE.md.
+// `src/poller/loop/platter-io.ts` row in src/core/server/AGENTS.md.
 
 import type { Database } from 'bun:sqlite';
 import {

@@ -14,7 +14,7 @@ import { versionGate } from '../../remedies/version';
 import type { Remedy, RemedyFacts, RemedyStatus } from '../../remedies/types';
 import { ProbeHttpError, type ProbeClient, type ProbeInfo } from '../probe-client';
 
-// See the `poller/loop/remedy-status.ts` row in src/core/server/CLAUDE.md.
+// See the `poller/loop/remedy-status.ts` row in src/core/server/AGENTS.md.
 
 // Entries are configuration, so a middleware read every 5 min is plenty; one
 // older than three of those is no longer an answer.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Flags long comment blocks in code being written, per CLAUDE.md "Code comments".
+# Flags long comment blocks in code being written, per AGENTS.md "Code comments".
 #
 # Checks only the text of the current Write/Edit, never the whole file: the
 # existing tree runs 25-53% comments, so a file-level check would fire on every
@@ -19,7 +19,7 @@ export HOOK_INPUT
 python3 <<'PY'
 import json, os, re, sys
 
-THRESHOLD = 4  # CLAUDE.md asks for one or two lines; 4+ is past arguing about
+THRESHOLD = 4  # AGENTS.md asks for one or two lines; 4+ is past arguing about
 
 try:
     ev = json.loads(os.environ.get("HOOK_INPUT") or "")
@@ -54,9 +54,9 @@ if not runs:
 where = ", ".join(f"{n} lines at +{s}" for s, n in runs)
 print(
     f"{len(runs)} comment block(s) of {THRESHOLD}+ lines in this edit to {path}: {where}.\n"
-    "CLAUDE.md 'Code comments': default to no comment; one or two lines when there "
+    "AGENTS.md 'Code comments': default to no comment; one or two lines when there "
     "is a reason the code cannot carry. A paragraph belongs in the PR, the issue, or "
-    "a docs/ page. Cut them, or move the depth into the sub-directory CLAUDE.md "
+    "a docs/ page. Cut them, or move the depth into the sub-directory AGENTS.md "
     "'Key files' table, which is the documented exception.",
     file=sys.stderr,
 )

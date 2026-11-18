@@ -29,6 +29,7 @@ export const restic: Program = {
 	signatures: [
 		// middlewared's invocation: `--json -r <type>:<url>/<path>`, optionally
 		// preceded by `--cache-dir`.
+		// UNVALIDATED(#545): read from source, argv never captured; if wrong, runs fall to `any` silently.
 		{
 			id: 'task-run',
 			process: 'restic',
@@ -56,7 +57,7 @@ export const restic: Program = {
 		match: [
 			{
 				process: 'restic',
-				commandLine: 'restic --cache-dir /var/cache/restic --json -r b2:mybucket/backups backup /mnt/pool2',
+				commandLine: 'restic --cache-dir /var/cache/restic --json -r b2:mybucket/backups backup .',
 			},
 			{ process: 'restic', commandLine: 'restic --json -r s3:example/repo snapshots' },
 			{ process: 'restic', commandLine: 'restic --cache-dir /var/cache/restic cache --cleanup' },

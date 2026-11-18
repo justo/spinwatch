@@ -155,7 +155,7 @@ task server:seed    # demo database with fictional data, no NAS needed
 ```
 
 Sign in to the demo with `admin` / `spinwatch`. Formatting, linting and per-service
-details are in the `CLAUDE.md` files. Bug reports and drive data from your own system
+details are in the `AGENTS.md` files. Bug reports and drive data from your own system
 are welcome as [issues](https://github.com/justo/spinwatch/issues).
 
 ## License
