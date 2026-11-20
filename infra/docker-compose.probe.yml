@@ -12,7 +12,7 @@
 #   docker compose -f docker-compose.probe.yml -f docker-compose.build.yml up --build probe
 #
 # Then reach the API from any LAN host:
-#   curl -H "X-API-Key: mypassword" http://<nas-ip>:7072/drives
+#   curl -H "X-API-Key: <api-key>" http://<nas-ip>:7072/drives
 #   curl http://<nas-ip>:7072/health        # health is always open
 
 services:

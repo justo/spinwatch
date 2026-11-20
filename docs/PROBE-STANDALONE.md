@@ -50,8 +50,15 @@ docker compose -f docker-compose.probe.yml up -d
 The probe finds pool members through TrueNAS's `disk.query`, so it needs a read-only
 TrueNAS API key (a `READONLY_ADMIN` user, as in [`docs/AUTH.md`](AUTH.md)). Without one
 it starts, and `/health`, `/info`, `/metrics`, `/diagnostics` and `/loglevel` answer, but
-every other route returns 503: `discovery pending` at first, then, after about 90
-seconds, `unmet dependencies` (diagnostic mode). `/diagnostics` says why.
+the functional routes return 503: `discovery pending` at first, then, after about 90
+seconds, `unmet dependencies` (diagnostic mode). `/diagnostics` says why. A key can also
+be installed without a restart, since that route stays open in diagnostic mode:
+
+```bash
+curl -X PUT -H "X-API-Key: <api-key>" -H "Content-Type: application/json" \
+  -d '{"host":"host.docker.internal","username":"myuser","api_key":"1-xxxx"}' \
+  http://<nas-ip>:7072/platform/credential
+```
 
 To stop it, or to follow its log:
 
