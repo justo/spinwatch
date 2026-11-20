@@ -17,28 +17,29 @@ export function servedConfig(config: Record<string, string>): Record<string, str
 // `max` on the interval keys keeps seconds*1000 under setTimeout's 2^31-1 ms ceiling,
 // past which Bun fires the timer after 1 ms.
 type Rule = { kind: 'int'; min: number; max?: number } | { kind: 'bool' };
-const OPERATOR_CONFIG_KEYS: Record<string, Rule> = {
-	poll_interval_seconds: { kind: 'int', min: 1, max: 86_400 },
-	ping_interval_seconds: { kind: 'int', min: 1, max: 86_400 },
-	epc_recheck_hours: { kind: 'int', min: 1 },
-	attribution_window_seconds: { kind: 'int', min: 1 },
-	attribution_high_threshold_seconds: { kind: 'int', min: 0 },
-	continuous_sample_interval_seconds: { kind: 'int', min: 1, max: 86_400 },
-	session_gap_seconds: { kind: 'int', min: 1 },
-	retention_days: { kind: 'int', min: 0 },
-	continuous_retention_days: { kind: 'int', min: 0 },
-	platter_io_retention_days: { kind: 'int', min: 0 },
-	fatrace_enabled: { kind: 'bool' },
-	continuous_attribution_enabled: { kind: 'bool' },
-	system_changes_enabled: { kind: 'bool' },
-};
+const OPERATOR_CONFIG_KEYS = new Map<string, Rule>(
+	Object.entries({
+		poll_interval_seconds: { kind: 'int', min: 1, max: 86_400 },
+		ping_interval_seconds: { kind: 'int', min: 1, max: 86_400 },
+		epc_recheck_hours: { kind: 'int', min: 1 },
+		attribution_window_seconds: { kind: 'int', min: 1 },
+		attribution_high_threshold_seconds: { kind: 'int', min: 0 },
+		continuous_sample_interval_seconds: { kind: 'int', min: 1, max: 86_400 },
+		session_gap_seconds: { kind: 'int', min: 1 },
+		retention_days: { kind: 'int', min: 0 },
+		continuous_retention_days: { kind: 'int', min: 0 },
+		platter_io_retention_days: { kind: 'int', min: 0 },
+		fatrace_enabled: { kind: 'bool' },
+		continuous_attribution_enabled: { kind: 'bool' },
+		system_changes_enabled: { kind: 'bool' },
+	} satisfies Record<string, Rule>),
+);
 
 // Returns the first problem with a PATCH body, or null when every entry is valid.
 export function validateConfigPatch(body: unknown): string | null {
 	if (typeof body !== 'object' || body === null || Array.isArray(body)) return 'expected a JSON object';
 	for (const [key, value] of Object.entries(body)) {
-		if (!Object.hasOwn(OPERATOR_CONFIG_KEYS, key)) return `not a setting: ${key}`;
-		const rule = OPERATOR_CONFIG_KEYS[key];
+		const rule = OPERATOR_CONFIG_KEYS.get(key);
 		if (!rule) return `not a setting: ${key}`;
 		if (typeof value !== 'string') return `${key}: expected a string`;
 		if (rule.kind === 'bool' && value !== 'true' && value !== 'false') return `${key}: expected "true" or "false"`;

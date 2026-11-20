@@ -96,6 +96,56 @@ describe('cross-origin writes are refused (#491)', () => {
 		}
 	});
 
+	test('chained proxies send lists, and the first entry is the public one', async () => {
+		for (const [headers, status] of [
+			[{ 'X-Forwarded-Proto': 'https, http', 'X-Forwarded-Host': 'nas.example, core:3000' }, 200],
+			[{ 'X-Forwarded-Proto': 'HTTPS', 'X-Forwarded-Host': 'NAS.example' }, 200],
+			[{ 'X-Forwarded-Proto': 'http, https', 'X-Forwarded-Host': 'nas.example' }, 403],
+		] as const) {
+			const res = await makeApp().request('http://core:3000/api/control/sleep/1', {
+				method: 'POST',
+				headers: { Origin: 'https://nas.example', ...headers },
+			});
+			expect(res.status).toBe(status);
+		}
+	});
+
+	test('a TLS proxy that keeps Host and sends no forwarded scheme still works', async () => {
+		for (const [origin, status] of [
+			['https://nas.example', 200],
+			['http://nas.example', 200],
+			['https://other.example', 403],
+		] as const) {
+			const res = await makeApp().request('http://nas.example/api/control/sleep/1', {
+				method: 'POST',
+				headers: { Origin: origin },
+			});
+			expect(res.status).toBe(status);
+		}
+	});
+
+	test('an empty forwarded header counts as missing', async () => {
+		const res = await post('/api/control/sleep/1', {
+			Origin: 'http://nas.example:7070',
+			'X-Forwarded-Host': '',
+			'X-Forwarded-Proto': ' ',
+		});
+		expect(res.status).toBe(200);
+	});
+
+	test('the request host is accepted with the forwarded scheme, never its own', async () => {
+		for (const [origin, status] of [
+			['https://nas.example', 200],
+			['http://nas.example', 403],
+		] as const) {
+			const res = await makeApp().request('http://nas.example/api/control/sleep/1', {
+				method: 'POST',
+				headers: { Origin: origin, 'X-Forwarded-Host': '_', 'X-Forwarded-Proto': 'https' },
+			});
+			expect(res.status).toBe(status);
+		}
+	});
+
 	test('Sec-Fetch-Site same-origin wins over a Host a proxy rewrote', async () => {
 		const res = await makeApp().fetch(
 			new Request('http://core:3000/api/control/sleep/1', {
