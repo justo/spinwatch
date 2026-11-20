@@ -1,13 +1,18 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/justo/spinwatch/src/probe/internal/remedies"
 )
 
-const maxRemedyBodyBytes = 64 << 10
+const (
+	maxRemedyBodyBytes  = 64 << 10
+	remedyActionTimeout = 5 * time.Minute
+)
 
 // Ungated: undo must work in diagnostic mode, and neither route reads a drive.
 // A result is 200 whatever its code, since a half-done apply still carries the
@@ -21,7 +26,11 @@ func (s *Server) handleRemedyAction(w http.ResponseWriter, r *http.Request) {
 	if !decodeStrict(w, r, &req) {
 		return
 	}
-	res := s.remedies.Run(r.Context(), req)
+	// Detached: a client hanging up mid-apply must not cancel the calls after a
+	// create, which would leave entries on the NAS that core never records (#528).
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), remedyActionTimeout)
+	defer cancel()
+	res := s.remedies.Run(ctx, req)
 	if res.Code == remedies.CodeBusy {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict)

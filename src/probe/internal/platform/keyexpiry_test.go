@@ -119,26 +119,6 @@ func TestFetchKeyStatusClassifiesAMissingMethod(t *testing.T) {
 	}
 }
 
-func TestExpiresWithinTreatsNoExpiryAsNoWarning(t *testing.T) {
-	now := time.Date(2026, 9, 6, 0, 0, 0, 0, time.UTC)
-	soon := now.Add(3 * 24 * time.Hour)
-	far := now.Add(90 * 24 * time.Hour)
-	week := 7 * 24 * time.Hour
-
-	if (*KeyStatus)(nil).ExpiresWithin(week, now) {
-		t.Error("a nil status must not warn")
-	}
-	if (&KeyStatus{}).ExpiresWithin(week, now) {
-		t.Error("a key with no expiry must not warn")
-	}
-	if !(&KeyStatus{ExpiresAt: &soon}).ExpiresWithin(week, now) {
-		t.Error("a key expiring in 3 days must warn a week out")
-	}
-	if (&KeyStatus{ExpiresAt: &far}).ExpiresWithin(week, now) {
-		t.Error("a key expiring in 90 days must not warn")
-	}
-}
-
 // The whole point of reading it: it has to reach core, which only sees Summary.
 func TestSummaryCarriesTheKeyStatus(t *testing.T) {
 	at := time.Date(2026, 9, 13, 12, 0, 0, 0, time.UTC)

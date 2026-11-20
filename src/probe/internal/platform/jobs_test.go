@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestWatchJobs_SeedsFromTheCapturedHistoryAndSubscribes(t *testing.T) {
@@ -21,7 +22,7 @@ func TestWatchJobs_SeedsFromTheCapturedHistoryAndSubscribes(t *testing.T) {
 	var applied int
 	seeded := false
 	err := supervisorOn(t, conn).WatchJobs(context.Background(), []string{"pool.scrub.scrub", "cronjob.run"},
-		func(json.RawMessage) { applied++ }, func() { seeded = true })
+		func(json.RawMessage) { applied++ }, func([]json.RawMessage, time.Time) { seeded = true })
 	if err != nil {
 		t.Fatalf("WatchJobs: %v", err)
 	}

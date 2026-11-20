@@ -164,6 +164,16 @@ func TestApplyFailingPartWayStillReportsEveryIDThatIsOurs(t *testing.T) {
 	}
 }
 
+func TestApplyRecordsAnEntryWhoseCreateReplyWasLost(t *testing.T) {
+	f := newFake()
+	f.lostReply["cronjob.create"] = 2
+	f.lostReply["initshutdownscript.create"] = 1
+	res := runner(f).Run(context.Background(), request("apply", spindownPlan(), Recorded{}))
+	if !res.OK || len(res.InitIDs) != 1 || len(res.CronIDs) != 2 || len(f.crons) != 2 || len(f.inits) != 1 {
+		t.Fatalf("an entry the NAS made was not recorded as ours: %+v", res)
+	}
+}
+
 func TestApplyWaitsOnTheJobNotTheRunCall(t *testing.T) {
 	f := newFake()
 	f.jobState = "FAILED"

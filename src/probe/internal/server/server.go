@@ -23,7 +23,6 @@ package server
 import (
 	"context"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"sync/atomic"
@@ -112,6 +111,7 @@ type Server struct {
 	jobsFn        func(since time.Time) ([]jobs.Job, bool)
 	taggedFn      func(ctx context.Context, prefix string) (platform.TaggedEntries, error)
 	drivetempFn   func() (bool, error)
+	sensorsFn     func() []SensorStatus
 	remedies      *remedies.Runner
 	platformFn    func() platform.Status
 	setCredential func(platform.Config) error
@@ -324,13 +324,16 @@ func (s *Server) Handler() http.Handler {
 	return mux
 }
 
-const shutdownGrace = 3 * time.Second
+const (
+	shutdownGrace     = 3 * time.Second
+	readHeaderTimeout = 10 * time.Second
+)
 
 // ListenAndServe listens on socketPath and serves until ctx is cancelled.
 func (s *Server) ListenAndServe(ctx context.Context, socketPath string) error {
 	_ = os.Remove(socketPath)
 
-	listener, err := net.Listen("unix", socketPath)
+	listener, err := listenPrivate(socketPath)
 	if err != nil {
 		return err
 	}
@@ -339,7 +342,7 @@ func (s *Server) ListenAndServe(ctx context.Context, socketPath string) error {
 		return err
 	}
 
-	socketServer := &http.Server{Handler: s.Handler()}
+	socketServer := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: readHeaderTimeout}
 	if debugServer := s.newDebugServer(); debugServer != nil {
 		go func() {
 			s.log.Info("debug server listening", "port", s.debugPort)
@@ -370,7 +373,11 @@ func (s *Server) newDebugServer() *http.Server {
 		s.log.Error("DEBUG_PORT is set without API_KEY; the TCP listener was not started", "port", s.debugPort)
 		return nil
 	}
-	return &http.Server{Addr: "0.0.0.0:" + s.debugPort, Handler: s.authMiddleware(s.Handler())}
+	return &http.Server{
+		Addr:              "0.0.0.0:" + s.debugPort,
+		Handler:           s.authMiddleware(s.Handler()),
+		ReadHeaderTimeout: readHeaderTimeout,
+	}
 }
 
 func shutdownOnCancel(ctx context.Context, srv *http.Server) {

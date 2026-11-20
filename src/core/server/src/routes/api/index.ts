@@ -58,7 +58,7 @@ export function apiRoutes(
 	app.route('/', controlRoutes(db, probe));
 	app.route('/', logsRoutes(db, probe));
 	app.route('/', debugRoutes(db));
-	app.route('/', streamRoutes(stream));
+	app.route('/', streamRoutes(stream, auth));
 	app.route('/', alertsRoutes(db, stream));
 	app.route('/', knowledgeRoutes(db));
 	app.route('/', identitiesRoutes(db));

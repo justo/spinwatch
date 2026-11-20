@@ -89,7 +89,7 @@ type record struct {
 	} `json:"credentials"`
 }
 
-var terminal = map[string]bool{"SUCCESS": true, "FAILED": true, "ABORTED": true}
+var terminal = map[string]bool{"SUCCESS": true, "FAILED": true, "ABORTED": true, Lost: true}
 
 // Apply merges one job record, from the seed or an event. Events can arrive out
 // of order, so a finished job never goes back to running, and credentials are
@@ -197,11 +197,35 @@ func (s *Store) Since(since time.Time) ([]Job, bool) {
 	return out, true
 }
 
-// MarkFed records a seed that found no jobs, which is still an answer.
-func (s *Store) MarkFed() {
+// Lost is the state of a job a seed stopped listing while it still read as
+// running: its finishing event was missed, or middlewared restarted under it.
+const Lost = "LOST"
+
+// Seeded records a seed, which is an answer even when it found no jobs, and
+// closes every unfinished job that started before it was asked and that it does
+// not list. Left open, core would treat such a job as covering all later activity.
+func (s *Store) Seeded(rows []json.RawMessage, asked time.Time) {
+	listed := map[key]bool{}
+	for _, raw := range rows {
+		var r record
+		if json.Unmarshal(raw, &r) != nil {
+			continue
+		}
+		if started, ok := parseTime(r.TimeStarted); ok {
+			listed[key{id: r.ID, started: started.Unix()}] = true
+		}
+	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.fed = true
-	s.mu.Unlock()
+	for k, job := range s.jobs {
+		if job.FinishedAt != nil || terminal[job.State] || listed[k] || !job.StartedAt.Before(asked) {
+			continue
+		}
+		closed := asked
+		job.State = Lost
+		job.FinishedAt = &closed
+	}
 }
 
 // Middleware sends ejson {"$date": ms} over the API; the event stream has also

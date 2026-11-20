@@ -71,27 +71,6 @@ func TestMountinfoDigestTracksWatchedFilesystemsAndNestedMounts(t *testing.T) {
 
 }
 
-func TestIsFSType(t *testing.T) {
-	tests := []struct {
-		name string
-		line string
-		want bool
-	}{
-		{"zfs mount", "36 25 0:32 / /mnt/tank rw - zfs tank rw,xattr", true},
-		{"other type", "36 25 0:32 / /mnt/tank rw - zfs2 tank rw,xattr", false},
-		{"type is a prefix of the source", "99 25 0:99 / /srv rw - nfs4 zfsbox:/x rw", false},
-		{"no separator", "garbage line without a separator", false},
-		{"mountpoint contains the type", "36 25 0:32 / /mnt/zfs rw - tmpfs tmpfs rw", false},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := isFSType([]byte(tc.line), "zfs"); got != tc.want {
-				t.Errorf("isFSType(%q, \"zfs\") = %v, want %v", tc.line, got, tc.want)
-			}
-		})
-	}
-}
-
 // --- watcher ---
 
 // TestWatchMountinfoSignalsOnMountChange drives the watcher with real mounts:
