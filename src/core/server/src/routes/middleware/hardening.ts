@@ -20,15 +20,34 @@ function sameOrigin(c: Context): boolean {
 	// No Origin is a non-browser client (curl, a script with a token).
 	const origin = c.req.header('origin');
 	if (origin === undefined) return true;
-	let host: string;
+	let source: URL;
 	try {
-		host = new URL(origin).host;
+		source = new URL(origin);
 	} catch {
 		return false; // includes the opaque origin "null"
 	}
-	// X-Forwarded-Host cannot be attached cross-origin without a preflight.
-	const hosts = [new URL(c.req.url).host, c.req.header('x-forwarded-host')];
-	return hosts.some(h => h !== undefined && h.toLowerCase() === host.toLowerCase());
+	if (source.protocol !== 'http:' && source.protocol !== 'https:') return false;
+	const target = new URL(c.req.url);
+	// Forwarded headers cannot be attached cross-origin without a preflight.
+	const hosts = [forwarded(c, 'x-forwarded-host'), target.host].filter(h => h !== undefined);
+	const proto = forwarded(c, 'x-forwarded-proto');
+	// The request host pairs only with the forwarded scheme: target.origin would skip the scheme check.
+	// With no X-Forwarded-Proto, a TLS proxy that keeps Host looks like plain http.
+	const schemes = proto ? [proto] : target.protocol === 'http:' ? ['http', 'https'] : ['https'];
+	return schemes.some(s => (s === 'http' || s === 'https') && hosts.some(h => originIs(source, `${s}://${h}`)));
+}
+
+// A chain of proxies sends a comma-separated list; the first entry is the client-facing one.
+function forwarded(c: Context, name: string): string | undefined {
+	return c.req.header(name)?.split(',')[0]?.trim().toLowerCase() || undefined;
+}
+
+function originIs(source: URL, candidate: string): boolean {
+	try {
+		return source.origin === new URL(candidate).origin;
+	} catch {
+		return false;
+	}
 }
 
 function hasBody(c: Context): boolean {
