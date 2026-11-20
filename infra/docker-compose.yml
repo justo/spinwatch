@@ -40,9 +40,6 @@ services:
       - /dev:/dev
       - spinwatch-sockets:/run/spinwatch
       - spinwatch-logs:/var/log/spinwatch
-      # TEMPORARY (replacement capture) — shared with core, which reads it at
-      # /capture. See tools/replace-capture/README.md.
-      - spinwatch-capture:/capture
     # No port: core reaches the probe over the Unix socket. For a TCP debug port,
     # see docs/PROBE-STANDALONE.md — it needs DEBUG_PORT and API_KEY together (#480).
     environment:
@@ -64,15 +61,6 @@ services:
       PLATFORM_API_KEY: ${PLATFORM_API_KEY:-}
       # TrueNAS ships a self-signed certificate.
       PLATFORM_TLS_SKIP_VERIFY: ${PLATFORM_TLS_SKIP_VERIFY:-true}
-      # Replacement capture (TEMPORARY). CAPTURE_AUTOSTART=1 makes the probe
-      # entrypoint bring the capture up on every container start — and *resume*
-      # it after a reboot, which is what makes a cold swap need no SSH. Set
-      # CAPTURE_POOL to the pool being worked on. Off unless asked for.
-      CAPTURE_AUTOSTART: ${CAPTURE_AUTOSTART:-0}
-      CAPTURE_POOL: ${CAPTURE_POOL:-}
-      CAPTURE_DIR: /capture
-      CAPTURE_NSENTER: "1"
-      CAPTURE_PROGRESS_SECONDS: ${CAPTURE_PROGRESS_SECONDS:-300}
     # host-gateway is how the container reaches middlewared on the NAS itself.
     # It is a first-class catalog library call (add_extra_host) and the path
     # #44 depends on: catalog apps cannot mount middlewared's Unix socket.
@@ -100,13 +88,10 @@ services:
       - ${SPINWATCH_CERT_DIR:-spinwatch-certs}:/certs:ro
       - spinwatch-sockets:/run/spinwatch
       - spinwatch-logs:/var/log/spinwatch
-      # TEMPORARY (replacement capture) — written by probe, read-only here.
-      - spinwatch-capture:/data/capture:ro
       - /etc/hostname:/host/etc/hostname:ro
       - /etc/os-release:/host/etc/os-release:ro
     environment:
       DB_PATH: /data/spinwatch.db
-      CAPTURE_DIR: /data/capture
       PROBE_SOCKET: /run/spinwatch/probe.sock
       PORT: 3000
       LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -145,9 +130,6 @@ volumes:
   spinwatch-db:
   # Empty stand-in for SPINWATCH_CERT_DIR, so the mount needs no host path.
   spinwatch-certs:
-  # TEMPORARY (replacement capture). A named volume rather than a bind: nothing
-  # outside the two containers needs it, and it survives a redeploy.
-  spinwatch-capture:
   spinwatch-sockets:
     driver: local
     driver_opts:

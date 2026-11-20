@@ -158,6 +158,16 @@ Sign in to the demo with `admin` / `spinwatch`. Formatting, linting and per-serv
 details are in the `AGENTS.md` files. Bug reports and drive data from your own system
 are welcome as [issues](https://github.com/justo/spinwatch/issues).
 
+## Upgrade notes
+
+### Removing the retired replacement capture
+
+The temporary replacement-capture scripts, `/capture` page and API, and `CAPTURE_*`
+settings have been removed. After redeploying, delete the unused capture volume
+with `docker volume rm spinwatch-capture` (use its Compose-prefixed name if
+applicable). Redeploying does not delete it; it contains real pool names, drive
+serials and hostnames. Remove obsolete `CAPTURE_*` settings from local overrides.
+
 ## License
 
 [GPL-3.0-or-later](LICENSE). The drive database is seeded from smartmontools'

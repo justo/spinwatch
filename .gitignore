@@ -32,12 +32,6 @@ daemon/spinwatchd
 tools/smctl-test/spinwatch-captures/
 tools/capture/captures/
 captures/
-# Replacement capture runs — real pool names, serials and hostnames (see
-# tools/replace-capture/README.md). The default output path is /data/capture,
-# outside the repo; these cover a run pointed at the tree by mistake. Anchored:
-# unanchored `capture/` would also ignore src/core/server/src/capture/.
-/capture/
-tools/replace-capture/run-*/
 
 
 # SQLite databases
