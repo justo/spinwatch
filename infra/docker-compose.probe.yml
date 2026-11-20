@@ -4,8 +4,9 @@
 # SPINWATCH_TAG to pin an immutable `sha-<short>` tag instead of `latest`, and
 # SPINWATCH_PACKAGE_SUFFIX=-dev with it to run a disposable dev image.
 #
-# Usage:
-#   API_KEY=mypassword docker compose -f docker-compose.probe.yml up
+# Usage (keys in a .env file beside this one; see docs/PROBE-STANDALONE.md):
+#   API_KEY, and PLATFORM_HOST/PLATFORM_API_USER/PLATFORM_API_KEY for drive discovery
+#   docker compose -f docker-compose.probe.yml up
 #
 # To run a locally-built probe instead, overlay the build files:
 #   docker compose -f docker-compose.probe.yml -f docker-compose.build.yml up --build probe
@@ -53,6 +54,8 @@ services:
       PLATFORM_HOST: ${PLATFORM_HOST:-}
       PLATFORM_API_USER: ${PLATFORM_API_USER:-}
       PLATFORM_API_KEY: ${PLATFORM_API_KEY:-}
+      PLATFORM_AUTH_MECH: ${PLATFORM_AUTH_MECH:-}
+      PLATFORM_TLS_SKIP_VERIFY: ${PLATFORM_TLS_SKIP_VERIFY:-}
     # host-gateway is how the container reaches middlewared on the NAS itself.
     extra_hosts:
       - "host.docker.internal:host-gateway"

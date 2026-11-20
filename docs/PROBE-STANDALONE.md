@@ -31,18 +31,27 @@ detail to `/diagnostics`.
 
 The standalone compose file pulls the published image from GHCR, so there is nothing to
 build or copy. Put [`infra/docker-compose.probe.yml`](../infra/docker-compose.probe.yml)
-somewhere on the NAS and start it from that directory:
+somewhere on the NAS and, beside it, a `.env` file (so the keys stay out of your shell
+history):
 
 ```bash
-API_KEY=choose-a-long-random-value \
-PLATFORM_HOST=host.docker.internal PLATFORM_API_USER=myuser PLATFORM_API_KEY=1-xxxx \
-  docker compose -f docker-compose.probe.yml up -d
+API_KEY=choose-a-long-random-value
+PLATFORM_HOST=host.docker.internal
+PLATFORM_API_USER=myuser
+PLATFORM_API_KEY=1-xxxx
+```
+
+Then start it from that directory:
+
+```bash
+docker compose -f docker-compose.probe.yml up -d
 ```
 
 The probe finds pool members through TrueNAS's `disk.query`, so it needs a read-only
 TrueNAS API key (a `READONLY_ADMIN` user, as in [`docs/AUTH.md`](AUTH.md)). Without one
-it starts and answers `/health` and `/info`, but every drive route returns `503
-discovery pending`.
+it starts, and `/health`, `/info`, `/metrics`, `/diagnostics` and `/loglevel` answer, but
+every other route returns 503: `discovery pending` at first, then, after about 90
+seconds, `unmet dependencies` (diagnostic mode). `/diagnostics` says why.
 
 To stop it, or to follow its log:
 
@@ -51,8 +60,9 @@ docker compose -f docker-compose.probe.yml down
 docker compose -f docker-compose.probe.yml logs -f
 ```
 
-To run a probe you built yourself, overlay the build file:
-`docker compose -f docker-compose.probe.yml -f docker-compose.build.yml up --build probe`.
+To run a probe you built yourself, overlay the build file from `infra/` in a checkout of
+this repository (it builds from the source tree, so it does not work from a copied
+compose file): `docker compose -f docker-compose.probe.yml -f docker-compose.build.yml up --build probe`.
 
 ## A debug port on a full install
 
@@ -77,33 +87,38 @@ both variables are set, and every route but `/health` needs the key.
 | `PLATFORM_HOST` | *(none)* | `host.docker.internal` for the NAS the probe runs on. |
 | `PLATFORM_API_USER` | *(none)* | The TrueNAS user the key belongs to. |
 | `PLATFORM_API_KEY` | *(none)* | A read-only TrueNAS API key. Set all three or none. |
+| `PLATFORM_AUTH_MECH` | `auto` | `scram` or `plain` to pin it; see `src/probe/AGENTS.md`. |
+| `PLATFORM_TLS_SKIP_VERIFY` | `true` | TrueNAS ships a self-signed certificate. |
 | `PROBE_PORT` | `7072` | Host port to expose the API on. |
 | `LOG_LEVEL` | `info` | Set to `debug` for verbose output. |
 | `SPINWATCH_TAG` | `latest` | Image tag; pin a `sha-<short>` tag to hold a version. |
+| `SPINWATCH_PACKAGE_SUFFIX` | *(none)* | `-dev` with a `sha-<short>` tag to run a dev image. |
 
-Set variables in the shell or in a `.env` file in the same directory. The full list,
-with defaults, is in `src/probe/AGENTS.md`.
+Set them in the `.env` file beside the compose file. The compose file passes only these
+into the container; any other probe variable from `src/probe/AGENTS.md` has to be added
+to its `environment:` block first.
 
 ## Making requests
 
-Replace `<nas-ip>` with your NAS IP or hostname. Use either header form:
+Replace `<nas-ip>` with your NAS IP or hostname and `<api-key>` with your `API_KEY`. Use
+either header form:
 
 ```bash
 # Every monitored drive and its power state
-curl -H "X-API-Key: $API_KEY" http://<nas-ip>:7072/drives
+curl -H "X-API-Key: <api-key>" http://<nas-ip>:7072/drives
 
 # File activity in the 60s window around now
-curl -H "X-API-Key: $API_KEY" \
+curl -H "X-API-Key: <api-key>" \
   "http://<nas-ip>:7072/events/query?woken_at=$(date +%s)&window_seconds=60&paths=/mnt/tank"
 
 # What the probe is watching, and whether preflight passed
-curl -H "X-API-Key: $API_KEY" http://<nas-ip>:7072/info
+curl -H "X-API-Key: <api-key>" http://<nas-ip>:7072/info
 
 # Liveness (no key needed): 200 with an empty body
 curl -i http://<nas-ip>:7072/health
 ```
 
-The bearer form works too: `curl -H "Authorization: Bearer $API_KEY" …`.
+The bearer form works too: `curl -H "Authorization: Bearer <api-key>" …`.
 
 ## Notes
 
