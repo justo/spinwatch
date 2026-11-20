@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import type { WakeEvent, WakeAttribution, WakeTie, AttributionSource, ScheduledMatchDTO } from '../api';
 import { containerIdentityLabel } from '@spinwatch/shared';
@@ -233,17 +233,33 @@ export default function Events() {
 	const [expanded, setExpanded] = useState<Set<number>>(new Set());
 	const [attrCache, setAttrCache] = useState<Record<number, WakeAttribution[]>>({});
 
-	const load = () =>
-		api
-			.getEvents({ limit: 200 })
-			.then(e =>
-				setEvents(prev => [...prev.filter(w => !e.some(x => x.id === w.id)), ...e].sort((a, b) => b.id - a.id)),
-			)
-			.catch(() => {});
+	// One fetch at a time: a burst of wakes in one tick collapses into a single follow-up.
+	const inFlight = useRef<Promise<void> | null>(null);
+	const again = useRef(false);
+	const load = useCallback((): Promise<void> => {
+		if (inFlight.current) {
+			again.current = true;
+			return inFlight.current;
+		}
+		const run = async () => {
+			do {
+				again.current = false;
+				try {
+					const e = await api.getEvents({ limit: 200 });
+					setEvents(prev => [...prev.filter(w => !e.some(x => x.id === w.id)), ...e].sort((a, b) => b.id - a.id));
+				} catch {
+					// Keep what is shown; the next wake or visit fetches again.
+				}
+			} while (again.current);
+			inFlight.current = null;
+		};
+		inFlight.current = run();
+		return inFlight.current;
+	}, []);
 
 	useEffect(() => {
 		load().finally(() => setLoading(false));
-	}, []);
+	}, [load]);
 
 	// The SSE payload lacks the process link and scheduled line, so the row is
 	// shown at once and then replaced by the full one (#528).
@@ -253,7 +269,7 @@ export default function Events() {
 		if (latestWake === null || latestWake === wakeAtMount.current) return;
 		setEvents(prev => (prev.some(w => w.id === latestWake.id) ? prev : [latestWake, ...prev]));
 		load();
-	}, [latestWake]);
+	}, [latestWake, load]);
 
 	function toggle(id: number) {
 		setExpanded(prev => {

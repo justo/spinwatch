@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import type { LogLine } from '../api';
 import { StatPill } from '../components/ui/StatPill';
-import { LogViewer, sourceOf, type LevelChip, type SourceChip } from '../components/LogViewer';
+import { LogViewer, lineBase, sourceOf, type LevelChip, type SourceChip } from '../components/LogViewer';
 
 const POLL_MS = 10_000;
 const POLL_SECONDS = POLL_MS / 1000;
@@ -10,7 +10,8 @@ const WINDOW = 2000;
 const SEARCH_DEBOUNCE_MS = 250;
 
 export default function Logs() {
-	const [entries, setEntries] = useState<LogLine[]>([]);
+	// Tagged with the query that produced them, so "clear" applies only to the query it was pressed on.
+	const [fetched, setFetched] = useState<{ query: string; lines: LogLine[] }>({ query: '', lines: [] });
 	const [filter, setFilter] = useState<LevelChip>('ALL');
 	const [source, setSource] = useState<SourceChip>('BOTH');
 	const [search, setSearch] = useState('');
@@ -18,8 +19,8 @@ export default function Logs() {
 	const [paused, setPaused] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [nextIn, setNextIn] = useState(POLL_SECONDS);
-	// "clear" hides what is on screen; a poll that re-fetched the same lines would otherwise undo it.
-	const [clearedThrough, setClearedThrough] = useState<number | null>(null);
+	// "clear" hides the lines on screen by identity; a poll that re-fetched them would otherwise undo it.
+	const [cleared, setCleared] = useState<{ query: string; counts: Map<string, number> } | null>(null);
 
 	// Debounce the search box so typing fires one server query per pause, not one
 	// per keystroke.
@@ -28,15 +29,13 @@ export default function Logs() {
 		return () => clearTimeout(id);
 	}, [search]);
 
-	// "clear" is about the live tail; a new query must show its history whole (#96).
-	useEffect(() => setClearedThrough(null), [filter, source, debouncedSearch]);
-
 	// Every filter is a server query over the whole rotated history, and its result
 	// is shown as-is: refining a loaded window client-side hid old matches (#96).
 	useEffect(() => {
 		let active = true;
 		const needle = debouncedSearch.trim();
 		const only = sourceOf(source);
+		const query = `${filter}|${source}|${needle}`;
 		const load = () =>
 			api
 				.getLogs({
@@ -47,7 +46,7 @@ export default function Logs() {
 				})
 				.then(page => {
 					if (active) {
-						setEntries(page.entries.slice().reverse());
+						setFetched({ query, lines: page.entries.slice().reverse() });
 						setError(null);
 					}
 				})
@@ -79,7 +78,21 @@ export default function Logs() {
 		return () => clearInterval(id);
 	}, [paused]);
 
-	const shown = clearedThrough === null ? entries : entries.filter(l => l.time > clearedThrough);
+	const shown = useMemo(() => {
+		if (!cleared || cleared.query !== fetched.query) return fetched.lines;
+		const left = new Map(cleared.counts);
+		return fetched.lines.filter(l => {
+			const n = left.get(lineBase(l)) ?? 0;
+			if (n === 0) return true;
+			left.set(lineBase(l), n - 1);
+			return false;
+		});
+	}, [fetched, cleared]);
+	const clear = () => {
+		const counts = new Map<string, number>();
+		for (const l of fetched.lines) counts.set(lineBase(l), (counts.get(lineBase(l)) ?? 0) + 1);
+		setCleared({ query: fetched.query, counts });
+	};
 	const errorCount = shown.filter(l => l.level.toUpperCase() === 'ERROR').length;
 
 	return (
@@ -103,7 +116,7 @@ export default function Logs() {
 				onSearchChange={setSearch}
 				paused={paused}
 				onTogglePause={() => setPaused(p => !p)}
-				onClear={() => setClearedThrough(entries.reduce((max, l) => Math.max(max, l.time), clearedThrough ?? 0))}
+				onClear={clear}
 			/>
 		</div>
 	);

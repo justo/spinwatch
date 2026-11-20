@@ -114,3 +114,12 @@ describe('live updates (#528)', () => {
 		expect(await screen.findByText('Spinning')).toBeInTheDocument();
 	});
 });
+
+describe('the fetch refreshes the store (#528)', () => {
+	test('a drive pulled since the app loaded reads as missing', async () => {
+		useStore.getState().setDrives([disk({ id: 1, present: true, current_tier: 'spinning' })]);
+		vi.spyOn(api, 'getDisks').mockResolvedValue([disk({ id: 1, present: false, current_tier: 'spinning' })]);
+		render(<Drives />);
+		expect(await screen.findByText('Missing')).toBeInTheDocument();
+	});
+});

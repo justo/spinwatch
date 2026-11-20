@@ -113,6 +113,7 @@ describe('axisTicks edge cases (#528)', () => {
 		expect(axisTicks(Number.NaN, HOUR)).toEqual([]);
 		expect(axisTicks(0, Number.POSITIVE_INFINITY)).toEqual([]);
 		expect(axisTicks(HOUR, 0)).toEqual([]);
+		expect(axisTicks(1e16, 1e16 + HOUR)).toEqual([]);
 	});
 
 	it('finds ticks late in a day without missing any', () => {

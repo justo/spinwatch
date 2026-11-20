@@ -119,3 +119,24 @@ describe('clear and a new query (#528)', () => {
 		expect(await screen.findByText('old failure')).toBeInTheDocument();
 	});
 });
+
+describe('clear by identity (#528)', () => {
+	test('a line from the same millisecond arriving later still shows', async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		try {
+			const a = { time: 5, level: 'INFO', msg: 'burst a', source: 'core' as const };
+			const b = { time: 5, level: 'INFO', msg: 'burst b', source: 'core' as const };
+			getLogs.mockResolvedValue({ entries: [a], has_more: false });
+			render(<Logs />);
+			await screen.findByText('burst a');
+			fireEvent.click(screen.getByText('clear'));
+
+			getLogs.mockResolvedValue({ entries: [b, a], has_more: false });
+			await vi.advanceTimersByTimeAsync(10_000);
+			expect(await screen.findByText('burst b')).toBeInTheDocument();
+			expect(screen.queryByText('burst a')).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});

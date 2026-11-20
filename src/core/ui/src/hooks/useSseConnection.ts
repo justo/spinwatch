@@ -97,6 +97,7 @@ export function useSseConnection(): void {
 		const checkAuthThenRetry = async () => {
 			try {
 				const status = await authApi.status();
+				if (disposed) return;
 				if (!status.authenticated) {
 					window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
 					return;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import type { LogLine, LogService } from '../api';
 
@@ -111,13 +111,17 @@ interface LogViewerProps {
 
 // Keyed by content, not position: once the window is full every index shifts on
 // each poll, and an expanded row's state would stick to whatever slid under it (#528).
+export function lineBase(item: LogLine): string {
+	return `${item.source}|${item.time}|${item.level}|${item.msg}`;
+}
+
 export function withKeys(entries: LogLine[]): { key: string; item: LogLine }[] {
 	// Duplicates are numbered from the newest end, the end that stays as old lines leave.
 	const seen = new Map<string, number>();
 	const out = new Array<{ key: string; item: LogLine }>(entries.length);
 	for (let i = entries.length - 1; i >= 0; i--) {
 		const item = entries[i]!;
-		const base = `${item.source}|${item.time}|${item.level}|${item.msg}`;
+		const base = lineBase(item);
 		const n = seen.get(base) ?? 0;
 		seen.set(base, n + 1);
 		out[i] = { key: `${base}|${n}`, item };
@@ -138,6 +142,7 @@ export function LogViewer({
 	onClear,
 }: LogViewerProps) {
 	const [autoScroll, setAutoScroll] = useState(true);
+	const keyed = useMemo(() => withKeys(entries), [entries]);
 	const bodyRef = useRef<HTMLDivElement>(null);
 
 	useEffect(() => {
@@ -218,7 +223,7 @@ export function LogViewer({
 			</header>
 
 			<div ref={bodyRef} className="prb-log-body" onScroll={onScroll}>
-				{withKeys(entries).map(({ key, item }) => (
+				{keyed.map(({ key, item }) => (
 					<LogEntry key={key} item={item} />
 				))}
 				<div className="prb-cursor-row">{!paused && <span className="prb-cursor" />}</div>

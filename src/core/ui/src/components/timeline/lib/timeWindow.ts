@@ -114,7 +114,7 @@ export interface AxisTick {
 // Aligned to the viewer's local clock, not UTC: a 6h step lands on 00/06/12/18
 // local, days on local midnight, and half-hour zones get whole local hours (#528).
 export function axisTicks(start: number, end: number, target = 6): AxisTick[] {
-	if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return [];
+	if (Number.isNaN(new Date(start).getTime()) || Number.isNaN(new Date(end).getTime()) || end < start) return [];
 	const step = chooseStep(end - start, target);
 	const ticks: AxisTick[] = [];
 	const first = new Date(start);
