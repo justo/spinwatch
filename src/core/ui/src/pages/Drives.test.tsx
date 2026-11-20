@@ -29,6 +29,7 @@ function disk(p: Partial<Disk> = {}): Disk {
 
 beforeEach(() => {
 	vi.restoreAllMocks();
+	useStore.getState().setDrives([]);
 });
 
 describe('the State column', () => {
@@ -105,6 +106,7 @@ describe('the State column', () => {
 describe('live updates (#528)', () => {
 	test('a state change over SSE shows without a reload', async () => {
 		vi.spyOn(api, 'getDisks').mockResolvedValue([disk({ id: 1, current_tier: 'sleep' })]);
+		useStore.getState().setDrives([disk({ id: 1, current_tier: 'sleep' })]); // App's loadDrives
 		render(<Drives />);
 		await screen.findByText('Asleep');
 

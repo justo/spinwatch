@@ -28,6 +28,9 @@ export default function Logs() {
 		return () => clearTimeout(id);
 	}, [search]);
 
+	// "clear" is about the live tail; a new query must show its history whole (#96).
+	useEffect(() => setClearedThrough(null), [filter, source, debouncedSearch]);
+
 	// Every filter is a server query over the whole rotated history, and its result
 	// is shown as-is: refining a loaded window client-side hid old matches (#96).
 	useEffect(() => {

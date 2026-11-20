@@ -114,19 +114,27 @@ export interface AxisTick {
 // Aligned to the viewer's local clock, not UTC: a 6h step lands on 00/06/12/18
 // local, days on local midnight, and half-hour zones get whole local hours (#528).
 export function axisTicks(start: number, end: number, target = 6): AxisTick[] {
+	if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return [];
 	const step = chooseStep(end - start, target);
 	const ticks: AxisTick[] = [];
 	const first = new Date(start);
+	const [y, m, d0] = [first.getFullYear(), first.getMonth(), first.getDate()];
 	const dayStep = step >= DAY ? step / DAY : 0;
-	const perDay = dayStep ? 1 : DAY / step;
 	const stepMin = step / MIN;
+	const perDay = dayStep ? 1 : DAY / step;
 	for (let day = 0; ; day++) {
-		const midnight = new Date(first.getFullYear(), first.getMonth(), first.getDate() + day);
-		if (midnight.getTime() > end) break;
-		if (dayStep && localDayNumber(midnight) % dayStep !== 0) continue;
-		for (let k = 0; k < perDay; k++) {
-			const t = dayStep ? midnight.getTime() : new Date(midnight.getTime()).setMinutes(k * stepMin);
-			if (t >= start && t <= end && (ticks.length === 0 || t > ticks[ticks.length - 1].t)) {
+		const midnight = new Date(y, m, d0 + day).getTime();
+		if (midnight > end) break;
+		if (dayStep && localDayNumber(new Date(midnight)) % dayStep !== 0) continue;
+		// Skip to the first step at or after start rather than building a day's worth of Dates.
+		// The margin covers a DST shift moving that day's wall clock against `step`.
+		const k0 =
+			day === 0 && !dayStep ? Math.max(0, Math.floor((start - midnight) / step) - Math.ceil(HOUR / step) - 1) : 0;
+		for (let k = k0; k < perDay; k++) {
+			// Built from fields, not setMinutes on midnight: where DST skips 00:00 midnight is 01:00.
+			const t = dayStep ? midnight : new Date(y, m, d0 + day, 0, k * stepMin).getTime();
+			if (t > end) break;
+			if (t >= start && (ticks.length === 0 || t > ticks[ticks.length - 1].t)) {
 				ticks.push({ t, major: k === 0 });
 			}
 		}

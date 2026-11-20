@@ -34,16 +34,13 @@ function stateColor(tier: Tier | null): string {
 export default function Drives() {
 	const [order, setOrder] = useState<Disk[]>([]);
 	const [loading, setLoading] = useState(true);
-	// The live copy SSE keeps current; the fetch only fixes the server's row order (#528).
+	// The store's copy is the one SSE keeps live, so it wins; the fetch fixes row order and fills gaps (#528).
 	const live = useStore(s => s.drives);
 
 	useEffect(() => {
 		api
 			.getDisks()
-			.then(fetched => {
-				useStore.getState().setDrives(fetched);
-				setOrder(fetched);
-			})
+			.then(setOrder)
 			.catch(() => {})
 			.finally(() => setLoading(false));
 	}, []);

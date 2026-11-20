@@ -105,3 +105,17 @@ describe('clear (#528)', () => {
 		}
 	});
 });
+
+describe('clear and a new query (#528)', () => {
+	test('a filter chosen after clear shows its whole history', async () => {
+		const old = { time: 1, level: 'ERROR', msg: 'old failure', source: 'core' as const };
+		getLogs.mockResolvedValue({ entries: [old], has_more: false });
+		render(<Logs />);
+		await screen.findByText('old failure');
+		fireEvent.click(screen.getByText('clear'));
+		expect(screen.queryByText('old failure')).toBeNull();
+
+		fireEvent.click(screen.getByText('ERROR'));
+		expect(await screen.findByText('old failure')).toBeInTheDocument();
+	});
+});

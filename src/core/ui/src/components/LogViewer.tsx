@@ -112,13 +112,17 @@ interface LogViewerProps {
 // Keyed by content, not position: once the window is full every index shifts on
 // each poll, and an expanded row's state would stick to whatever slid under it (#528).
 export function withKeys(entries: LogLine[]): { key: string; item: LogLine }[] {
+	// Duplicates are numbered from the newest end, the end that stays as old lines leave.
 	const seen = new Map<string, number>();
-	return entries.map(item => {
+	const out = new Array<{ key: string; item: LogLine }>(entries.length);
+	for (let i = entries.length - 1; i >= 0; i--) {
+		const item = entries[i]!;
 		const base = `${item.source}|${item.time}|${item.level}|${item.msg}`;
 		const n = seen.get(base) ?? 0;
 		seen.set(base, n + 1);
-		return { key: `${base}|${n}`, item };
-	});
+		out[i] = { key: `${base}|${n}`, item };
+	}
+	return out;
 }
 
 export function LogViewer({

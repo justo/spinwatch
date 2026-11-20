@@ -95,6 +95,36 @@ describe('axisTicks in local time (#528)', () => {
 	});
 });
 
+describe('axisTicks edge cases (#528)', () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	it('keeps whole hours where DST skips midnight', () => {
+		vi.stubEnv('TZ', 'America/Santiago');
+		const start = new Date(2026, 8, 5, 22).getTime();
+		const hours = axisTicks(start, start + 24 * HOUR, 6).map(tk => new Date(tk.t).getHours());
+		expect(hours.length).toBeGreaterThan(0);
+		expect(hours.every(h => h % 6 === 0 || h === 1)).toBe(true);
+		expect(hours).toContain(6);
+	});
+
+	it('returns nothing for a window that is not one', () => {
+		expect(axisTicks(Number.NaN, HOUR)).toEqual([]);
+		expect(axisTicks(0, Number.POSITIVE_INFINITY)).toEqual([]);
+		expect(axisTicks(HOUR, 0)).toEqual([]);
+	});
+
+	it('finds ticks late in a day without missing any', () => {
+		vi.stubEnv('TZ', 'America/New_York');
+		const start = new Date(2026, 10, 1, 23, 7).getTime();
+		const ticks = axisTicks(start, start + 30 * MIN, 6);
+		expect(ticks.map(tk => new Date(tk.t).getMinutes())).toEqual(
+			[10, 15, 20, 25, 30, 35].filter(m => m >= 10 && m <= 37),
+		);
+	});
+});
+
 describe('span limits', () => {
 	it('orders MIN_SPAN below MAX_SPAN, both within sane bounds', () => {
 		expect(MIN_SPAN).toBeGreaterThan(0);

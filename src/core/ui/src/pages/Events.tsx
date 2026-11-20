@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import type { WakeEvent, WakeAttribution, WakeTie, AttributionSource, ScheduledMatchDTO } from '../api';
 import { containerIdentityLabel } from '@spinwatch/shared';
@@ -247,8 +247,10 @@ export default function Events() {
 
 	// The SSE payload lacks the process link and scheduled line, so the row is
 	// shown at once and then replaced by the full one (#528).
+	// A wake that arrived before this page mounted is in the initial fetch already.
+	const wakeAtMount = useRef(latestWake);
 	useEffect(() => {
-		if (latestWake === null) return;
+		if (latestWake === null || latestWake === wakeAtMount.current) return;
 		setEvents(prev => (prev.some(w => w.id === latestWake.id) ? prev : [latestWake, ...prev]));
 		load();
 	}, [latestWake]);
