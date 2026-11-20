@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ManagedPath } from './remedies/ManagedPath';
-import { ACTIVE_STATES, type RemedyArtefact, type RemedyState, type RemedyView } from '@spinwatch/shared';
+import { ACTIVE_STATES, remedyTag, type RemedyArtefact, type RemedyState, type RemedyView } from '@spinwatch/shared';
 import { Badge } from './ui/Badge';
 import { CopyButton } from './CopyButton';
 
@@ -232,6 +232,14 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 						</dl>
 					)}
 				</section>
+
+				{(ACTIVE_STATES.has(remedy.status.state) || remedy.managed.recorded) && (
+					<p className="sw-remedy__text sw-remedy__text--warn" data-section="outlives">
+						This fix lives in TrueNAS, not in SpinWatch: removing the app leaves it running. Undo it first, or delete
+						the entries described “{remedyTag(remedy.id)}…” under System › Advanced (Init/Shutdown Scripts and Cron
+						Jobs) and reboot.
+					</p>
+				)}
 
 				{remedy.version.note && (
 					<p className="sw-remedy__text sw-remedy__text--warn" data-section="version">

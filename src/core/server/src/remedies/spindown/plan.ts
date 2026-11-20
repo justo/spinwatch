@@ -117,6 +117,7 @@ function undo(host: ScriptHost): RemedyArtefact {
 		title: 'Undo',
 		kind: 'steps',
 		steps: [
+			{ text: 'Removing SpinWatch does not remove this fix. Do these steps first if you are uninstalling it.' },
 			{ text: `Delete the Init/Shutdown script described “${ENTRY_DESCRIPTION}”.` },
 			{ text: `Delete the cron job described “${ENTRY_DESCRIPTION}”.` },
 			{ text: 'Load the temperature driver again (or reboot)', value: 'sudo modprobe drivetemp' },

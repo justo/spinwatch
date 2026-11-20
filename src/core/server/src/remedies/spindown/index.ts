@@ -33,6 +33,7 @@ export const spindown: Remedy = {
 		'No SATA disk temperatures in TrueNAS.',
 		'SMART health alerts only weekly. Consider a short SMART self-test in the same Sunday 02:00–03:59 window.',
 		'Opening Storage › Disks still issues raw reads and wakes every HDD.',
+		'It lives in TrueNAS, not in SpinWatch: removing the app leaves it running until you undo it.',
 	],
 	links: [
 		{ label: 'NAS-137887 (upstream bug)', url: 'https://ixsystems.atlassian.net/browse/NAS-137887' },

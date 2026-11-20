@@ -80,6 +80,21 @@ dedicated IP, and `AUTH_RESET` for a forgotten password ([`docs/AUTH.md`](docs/A
 
 SpinWatch is meant for a trusted home network. Don't expose it to the internet.
 
+## Before you remove SpinWatch
+
+Deleting the app removes its containers, and its history with them if you delete its
+storage. Some things it can set up live in TrueNAS instead, and they stay behind:
+
+- **The TrueNAS 25.10 spin-down fix**, if you applied it from the Patches page, either
+  yourself or through SpinWatch. It is an Init/Shutdown script and cron jobs that run
+  as root, so it keeps unloading the temperature driver and holding back SMART alerts
+  after SpinWatch is gone. Use **Undo** on the Patches page before you remove the app.
+  Without SpinWatch, delete every entry under **System › Advanced › Init/Shutdown
+  Scripts** and **Cron Jobs** whose description starts with `SpinWatch:`, delete the
+  script file if you saved one, then reboot (or run `sudo modprobe drivetemp`).
+- **The API keys you made for it**: the read-only key and, if you entered one, the write
+  key, along with any TrueNAS user you created for them.
+
 ## How it works
 
 Two containers. Everything that needs privilege on the host is in `probe`; the web app
