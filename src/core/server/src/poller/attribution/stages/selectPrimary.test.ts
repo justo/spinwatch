@@ -66,16 +66,126 @@ describe('selectPrimary', () => {
 		expect(winner?.process_name).toBe('nearer');
 	});
 
-	test('score breaks an exact tie', () => {
-		const winner = primaryOf([
-			attr({ process_name: 'weaker', last_event_at: WAKE_UNIX - 3, score: 0.2 }),
-			attr({ process_name: 'stronger', last_event_at: WAKE_UNIX - 3, score: 0.9 }),
-		]);
-		expect(winner?.process_name).toBe('stronger');
+	test('score separates two file rows at the same distance, and the loser is no tie', () => {
+		const rows = selectPrimary(
+			[
+				attr({ process_name: 'weaker', last_event_at: WAKE_UNIX - 3, score: 0.2 }),
+				attr({ process_name: 'stronger', last_event_at: WAKE_UNIX - 3, score: 0.9 }),
+			],
+			{ wakeAt: WAKE },
+		);
+		expect(rows.find(a => a.is_primary)?.process_name).toBe('stronger');
+		expect(rows.find(a => a.process_name === 'weaker')?.relation).toBeUndefined();
 	});
 
 	test('all-low leaves no primary rather than picking a responder', () => {
 		const rows = selectPrimary([attr({ confidence: 'low' }), attr({ confidence: 'low' })], { wakeAt: WAKE });
 		expect(rows.some(a => a.is_primary)).toBe(false);
+	});
+});
+
+const at = (secondsBefore: number) => ({
+	first_event_at: WAKE_UNIX - secondsBefore,
+	last_event_at: WAKE_UNIX - secondsBefore,
+});
+const txg = (first: number, last = first) =>
+	attr({
+		process_name: 'ZFS txg sync',
+		source: 'txg',
+		confidence: 'high',
+		first_event_at: WAKE_UNIX - first,
+		last_event_at: WAKE_UNIX - last,
+	});
+const write = (name: string, secondsBefore: number, over: Partial<WakeAttribution> = {}) =>
+	attr({ process_name: name, write_count: 2, dataset: 'tank/media', score: 0.6, ...at(secondsBefore), ...over });
+const read = (name: string, secondsBefore: number, over: Partial<WakeAttribution> = {}) =>
+	attr({ process_name: name, read_count: 2, dataset: 'tank/media', score: 0.6, ...at(secondsBefore), ...over });
+
+const run = (rows: WakeAttribution[]) => selectPrimary(rows, { wakeAt: WAKE });
+const byName = (rows: WakeAttribution[], name: string) => rows.find(a => a.process_name === name)!;
+
+describe('a txg flush is the mechanism of a write seen before it', () => {
+	test('the writer takes the flush’s proximity and the flush is marked as its commit', () => {
+		const rows = run([read('jellyfin', 5), write('smbd', 20), txg(15, 1)]);
+		expect(byName(rows, 'smbd').is_primary).toBe(true);
+		expect(byName(rows, 'ZFS txg sync').relation).toBe('flush');
+		expect(byName(rows, 'jellyfin').relation).toBeUndefined();
+	});
+
+	test('a write that began after the first flush cannot have dirtied it', () => {
+		const rows = run([write('smbd', 10), txg(15, 1)]);
+		expect(byName(rows, 'ZFS txg sync').is_primary).toBe(true);
+		expect(byName(rows, 'ZFS txg sync').relation).toBeUndefined();
+	});
+
+	test('a read dirties nothing, so a same-second read and flush tie', () => {
+		for (const rows of [run([read('jellyfin', 3), txg(3)]), run([txg(3), read('jellyfin', 3)])]) {
+			expect(byName(rows, 'jellyfin').is_primary).toBe(true);
+			expect(byName(rows, 'ZFS txg sync').relation).toBe('tie');
+		}
+	});
+
+	test('a write on another pool, or on no resolved dataset, explains nothing', () => {
+		for (const dataset of ['boot-pool/ROOT/data', null]) {
+			const rows = run([write('bun', 20, { dataset }), txg(15, 1)]);
+			expect(byName(rows, 'ZFS txg sync').is_primary).toBe(true);
+		}
+	});
+
+	// A snapshot's own txg carries no dirty data, so the probe never records it:
+	// a recorded flush beside a snapshot is someone else's writes.
+	test('a snapshot claims no recorded flush', () => {
+		const snap = attr({ process_name: 'ZFS snapshot', source: 'zfs', confidence: 'high', dataset: 'tank/a', ...at(9) });
+		const rows = run([txg(8, 1), snap]);
+		expect(byName(rows, 'ZFS txg sync').is_primary).toBe(true);
+		expect(byName(rows, 'ZFS txg sync').relation).toBeUndefined();
+	});
+
+	test('two writers before one flush are equally its cause', () => {
+		const rows = run([write('smbd', 20), write('rsync', 12), txg(10, 1)]);
+		expect(byName(rows, 'smbd').is_primary).toBe(true);
+		expect(byName(rows, 'rsync').relation).toBe('tie');
+		expect(byName(rows, 'ZFS txg sync').relation).toBe('flush');
+	});
+
+	test('a writer still running after the wake is a responder, so the flush stands', () => {
+		const rows = run([write('rsync', 20, { confidence: 'low', last_event_at: WAKE_UNIX + 4 }), txg(15, 1)]);
+		expect(byName(rows, 'ZFS txg sync').is_primary).toBe(true);
+	});
+});
+
+describe('ties the evidence cannot separate', () => {
+	const scrub = (s: number) =>
+		attr({ process_name: 'ZFS scrub', source: 'zfs', confidence: 'high', dataset: null, ...at(s) });
+
+	test('a same-second scrub and flush tie, whichever is listed first', () => {
+		for (const rows of [run([scrub(2), txg(2)]), run([txg(2), scrub(2)])]) {
+			expect(rows.filter(a => a.is_primary)).toHaveLength(1);
+			expect(rows.filter(a => a.relation === 'tie')).toHaveLength(1);
+		}
+	});
+
+	test('one program seen by two sensors is not a tie with itself', () => {
+		const rows = run([
+			read('middlewared', 4),
+			attr({ process_name: 'middlewared', source: 'journal', score: undefined, ...at(4) }),
+		]);
+		expect(rows.some(a => a.relation === 'tie')).toBe(false);
+	});
+
+	test('a cause one second further out is no tie', () => {
+		const rows = run([scrub(3), txg(2)]);
+		expect(rows.some(a => a.relation === 'tie')).toBe(false);
+	});
+
+	test('a low-confidence responder never ties', () => {
+		const rows = run([txg(2), attr({ process_name: 'r', confidence: 'low', ...at(2) })]);
+		expect(rows.some(a => a.relation === 'tie')).toBe(false);
+	});
+
+	test('a relation from an earlier pass does not survive a re-run', () => {
+		const first = run([scrub(2), txg(2)]);
+		const again = run(first.filter(a => a.source === 'txg'));
+		expect(again[0]!.relation).toBeUndefined();
 	});
 });

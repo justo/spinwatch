@@ -32,6 +32,7 @@ import { setKbState, KB_SIGNATURE_FINGERPRINT, KB_CONTENT_FINGERPRINT } from '..
 import { runAlertRules } from '../src/poller/alerts/engine';
 import { recordRemedyStatuses } from '../src/poller/loop/remedy-status';
 import { upsertIdentity } from '../src/db/identities';
+import { selectPrimary } from '../src/poller/attribution/stages/selectPrimary';
 import {
 	signatureFingerprint,
 	contentFingerprint,
@@ -400,7 +401,13 @@ const WAKE_PHP_1 = hoursAgo(7);
 const WAKE_PHP_2 = hoursAgo(4.2);
 const WAKE_SMBD = hoursAgo(9);
 const WAKE_SMART_TEST = hoursAgo(10.8);
-const cycles: { sleep: number; wake: number; cause: (at: number) => Attribution }[] = [
+// `also` rows go through the real selectPrimary, so the demo shows its flush and tie marks.
+const cycles: {
+	sleep: number;
+	wake: number;
+	cause: (at: number) => Attribution;
+	also?: (at: number) => Attribution[];
+}[] = [
 	{ sleep: 23.5, wake: 21.5, cause: at => sourceCause('txg', 'ZFS txg sync', at, 'txg 48190 · 12 KiB flushed') },
 	{ sleep: 21, wake: 20, cause: at => sourceCause('zfs', 'ZFS resilver', at, null) },
 	{
@@ -442,13 +449,19 @@ const cycles: { sleep: number; wake: number; cause: (at: number) => Attribution 
 			raw_process_name: 'disk.smart_test SHORT',
 		}),
 	},
-	{ sleep: 10.6, wake: 10, cause: at => fileCause(NFSD_IDENTITY.process, NFSD_IDENTITY, at, 'tank/shared') },
+	{
+		sleep: 10.6,
+		wake: 10,
+		cause: at => fileCause(NFSD_IDENTITY.process, NFSD_IDENTITY, at, 'tank/shared'),
+		also: at => [sourceCause('txg', 'ZFS txg sync', at, 'txg 48302 · 2.1 MiB flushed')],
+	},
 	{ sleep: 9.8, wake: 9, cause: at => fileCause('smbd', SMBD_IDENTITY, at, 'tank/shared') },
 	{ sleep: 8.5, wake: 7, cause: at => fileCause('php-fpm', PHP_FPM_IDENTITY, at, 'tank/nextcloud') },
 	{
 		sleep: 6.7,
 		wake: 6.1,
 		cause: at => sourceCause('txg', 'ZFS txg sync', at, 'txg 48377 · 36 KiB flushed (3 syncs)'),
+		also: at => [sourceCause('journal', 'cron', at, 'cron.service · (root) CMD (/usr/local/bin/backup.sh)', 'medium')],
 	},
 	{ sleep: 5, wake: 4.2, cause: at => fileCause('php-fpm', PHP_FPM_IDENTITY, at, 'tank/nextcloud') },
 	{
@@ -478,7 +491,7 @@ for (const [i, c] of cycles.entries()) {
 		pool: 'tank',
 		woken_at: at,
 		disks: woken.map(device => ({ device })),
-		attributions: [c.cause(at)],
+		attributions: c.also ? selectPrimary([c.cause(at), ...c.also(at)], { wakeAt: new Date(at * 1000) }) : [c.cause(at)],
 	});
 	// The smbd wake carries the clients Samba held at detection (#239).
 	if (c.wake === 9) {

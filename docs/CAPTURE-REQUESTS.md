@@ -211,6 +211,42 @@ zpool events -v | head -200
 `test/hostsim/testdata/zpool/events-v.txt`, read from both trees. The
 attribution weights in #283's other two markers are not a capture question.
 
+**Open — a write and the flush that commits it** (`stages/explain.ts`). A txg
+flush is credited to a writer seen on the pool by the flush's first sample. That
+claims the probe sees both halves of one write, and in that order. **The array
+only**, since a rig disk never parks, and it **wakes a drive on purpose**: park
+one pool, then write one file to it from a share or a shell and nothing else.
+
+```sh
+date +%s; echo test > /mnt/<pool>/<dataset>/spinwatch-flush-test; date +%s
+```
+
+The wake's attributions should hold the file write at or before the first
+`ZFS txg sync` sample, the txg marked `flush` and the writer primary. A txg
+whose first sample precedes the write means the rule misses the common case.
+
+**Rig half answered 2026-11-18** (25.10.7, idle `pool2`, 21 single-file writes).
+The flush carrying a write was always sampled after it, 2.2–9.3s later, so the
+ordering holds. In half the trials the previous trial's `rm` flushed 1–1.5s
+before the write: a delete is no fanotify write, so an unseen writer, and the
+rule declined to credit the write, which is right on a pool that was asleep.
+A `zfs snapshot` commits with `ndirty` 0 and is never recorded (#542). What is
+left is the array's: that the first flush in the window is the one that woke it.
+
+**Open — the tie band** (`stages/selectPrimary.ts`). A tie is an exact second.
+This one wakes nothing: read the live database after a few weeks of wakes and
+count how often a non-file runner-up sits 1–5s from the primary, against exact
+ties. Many near-ties and few ties means the band is narrower than the sampling.
+
+```sh
+sqlite3 /path/to/spinwatch.db "SELECT p.source, r.source,
+  abs(p.last_event_at - r.last_event_at) AS gap, count(*)
+  FROM wake_attributions p JOIN wake_attributions r
+    ON r.wake_event_id = p.wake_event_id AND r.id <> p.id
+  WHERE p.is_primary = 1 AND r.confidence <> 'low'
+  GROUP BY 1, 2, 3 HAVING gap <= 5 ORDER BY gap"
+```
+
 ## 9. Timings — #284
 
 Not a capture, a measurement, and **the array's alone** — a sparse file answers

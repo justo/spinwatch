@@ -27,6 +27,9 @@ export type WakeAttribution = {
 	detail?: string | null; // source-specific summary (txg bytes, journal line)
 	score?: number | null; // raw composite score behind the label
 	is_primary?: boolean; // chosen as the wake's primary cause
+	// To the primary: `tie` — the evidence cannot separate it; `flush` — the txg
+	// that committed the primary's (or a tie's) writes.
+	relation?: 'tie' | 'flush' | null;
 	// Knowledge base (#78). The captured facts behind this attribution, so
 	// insertWake can resolve it to a row in attribution_identities — which is
 	// where the recognised cause lives, so a re-match updates one row instead of
@@ -316,8 +319,8 @@ export function insertWake(
           (wake_event_id, process_name, pid, container_id, container_name, pool, source,
            read_count, write_count, first_event_at, last_event_at, confidence,
            raw_process_name, enrichment_source, dataset, detail, score, is_primary,
-           identity_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           relation, identity_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
 			for (const a of payload.attributions) {
 				// File-derived attributions carry captured process facts; zfs/txg/journal
@@ -342,6 +345,7 @@ export function insertWake(
 					a.detail ?? null,
 					a.score ?? null,
 					a.is_primary ? 1 : 0,
+					a.relation ?? null,
 					identityId,
 				);
 			}

@@ -73,5 +73,9 @@ export function wakeStreamPayload(
 		container_name: primary?.container_name ?? null,
 		attribution_source: primary?.source ?? null,
 		attribution_confidence: primary?.confidence ?? null,
+		// Same shape as the events list, so a live row renders like a fetched one.
+		waker_ties: attrs
+			.filter(a => a.relation === 'tie')
+			.map(a => ({ process_name: a.process_name, source: a.source ?? 'file', identity_id: null })),
 	};
 }

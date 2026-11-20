@@ -125,6 +125,55 @@ describe('Events', () => {
 		expect(screen.getByRole('link', { name: 'rclone' })).toHaveAttribute('href', '/processes/77');
 	});
 
+	test('a wake that could not choose names the causes it tied with, each linked (#299)', async () => {
+		vi.spyOn(api, 'getEvents').mockResolvedValue([
+			event({
+				waker_process: 'ZFS scrub',
+				attribution_source: 'zfs',
+				identity_id: null,
+				waker_ties: [
+					{ process_name: 'ZFS txg sync', source: 'txg', identity_id: null },
+					{ process_name: 'jellyfin', source: 'file', identity_id: 9 },
+				],
+			}),
+		]);
+		show();
+
+		const line = await screen.findByTestId('tied-line');
+		expect(line).toHaveTextContent('or ZFS txg sync');
+		expect(line).toHaveTextContent(', jellyfin');
+		expect(screen.getByRole('link', { name: 'ZFS txg sync' })).toHaveAttribute(
+			'href',
+			'/processes/txg:ZFS%20txg%20sync',
+		);
+		expect(screen.getByRole('link', { name: 'jellyfin' })).toHaveAttribute('href', '/processes/9');
+	});
+
+	test('a wake with no ties, or from a server that sends none, shows no tie line', async () => {
+		vi.spyOn(api, 'getEvents').mockResolvedValue([event({ id: 1, waker_ties: [] }), event({ id: 2 })]);
+		show();
+
+		await waitFor(() => expect(screen.getAllByText('middlewared')).toHaveLength(2));
+		expect(screen.queryByTestId('tied-line')).not.toBeInTheDocument();
+	});
+
+	test('the expanded rows say which tie with the primary and which is its flush', async () => {
+		vi.spyOn(api, 'getEvents').mockResolvedValue([event({ waker_process: 'smbd', identity_id: null })]);
+		vi.spyOn(api, 'getEventAttributions').mockResolvedValue([
+			attribution({ id: 11, process_name: 'smbd', write_count: 2 }),
+			attribution({ id: 12, process_name: 'cron', source: 'journal', is_primary: false, relation: 'tie' }),
+			attribution({ id: 13, process_name: 'ZFS txg sync', source: 'txg', is_primary: false, relation: 'flush' }),
+		]);
+		show();
+
+		await waitFor(() => expect(screen.getByText('smbd')).toBeInTheDocument());
+		await userEvent.click(screen.getByText('smbd'));
+
+		expect(await screen.findByTestId('relation-tie')).toHaveTextContent('As likely as the primary');
+		expect(screen.getByTestId('relation-flush')).toHaveTextContent('Committed the writes above');
+		expect(screen.getAllByTestId(/^relation-/)).toHaveLength(2);
+	});
+
 	test('a wake started by a scheduled task names the task (#236)', async () => {
 		vi.spyOn(api, 'getEvents').mockResolvedValue([
 			event({

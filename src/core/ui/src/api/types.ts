@@ -92,7 +92,15 @@ export type WakeEvent = {
 	// Identity behind the primary attribution (#171). Null on pre-identity wakes
 	// and on non-file causes, which capture no /proc facts to normalise.
 	identity_id: number | null;
+	// Causes the evidence cannot separate from the primary (#299).
+	waker_ties?: WakeTie[];
 	scheduled?: ScheduledMatchDTO | null;
+};
+
+export type WakeTie = {
+	process_name: string;
+	source: AttributionSource;
+	identity_id: number | null;
 };
 
 export type WakeAttribution = {
@@ -118,6 +126,9 @@ export type WakeAttribution = {
 	detail: string | null; // source-specific summary (txg bytes flushed, journal line)
 	score: number | null;
 	is_primary?: boolean;
+	// To the primary: `tie` cannot be separated from it; `flush` is the txg that
+	// committed its writes, so not a cause of its own.
+	relation?: 'tie' | 'flush' | null;
 	identity_id: number | null;
 	scheduled?: ScheduledMatchDTO | null;
 };

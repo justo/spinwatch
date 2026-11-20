@@ -453,6 +453,18 @@ export const migrations: Migration[] = [
       `);
 		},
 	},
+	{
+		id: 24,
+		name: 'attribution relation to the primary (#299)',
+		up(db) {
+			const columns = (db.query('PRAGMA table_info(wake_attributions)').all() as { name: string }[]).map(c => c.name);
+			if (columns.includes('relation')) return;
+			db.exec(`
+        ALTER TABLE wake_attributions ADD COLUMN relation TEXT
+          CHECK(relation IS NULL OR relation IN ('tie', 'flush'));
+      `);
+		},
+	},
 ];
 
 // Any recorded id this build does not define, not just ids above its newest: migrations
