@@ -21,7 +21,7 @@ export function listActiveDisks(db: Database, presenceCutoff: number | null): un
       (SELECT tier        FROM disk_states WHERE disk_id=d.id ORDER BY recorded_at DESC LIMIT 1) AS current_tier,
       (SELECT recorded_at FROM disk_states WHERE disk_id=d.id ORDER BY recorded_at DESC LIMIT 1) AS last_state_change,
       (SELECT COUNT(*) FROM wake_event_disks wed JOIN wake_events we ON we.id=wed.wake_event_id
-        WHERE wed.disk_id=d.id AND we.woken_at>=unixepoch('now','start of day')) AS wake_count_today,
+        WHERE wed.disk_id=d.id AND we.woken_at>=unixepoch('now','-1 day'))       AS wake_count_24h,
       (SELECT COUNT(*) FROM wake_event_disks wed JOIN wake_events we ON we.id=wed.wake_event_id
         WHERE wed.disk_id=d.id AND we.woken_at>=unixepoch('now','-7 days'))     AS wake_count_7d
     FROM disks d

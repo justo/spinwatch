@@ -94,9 +94,9 @@ export default function Drives() {
 									<td
 										className="sw-tnum sw-table__num"
 										data-label="Wakes / 24h"
-										style={{ color: disk.wake_count_today > 100 ? 'var(--warn)' : undefined }}
+										style={{ color: disk.wake_count_24h > 100 ? 'var(--warn)' : undefined }}
 									>
-										{disk.wake_count_today}
+										{disk.wake_count_24h}
 									</td>
 								</tr>
 							);

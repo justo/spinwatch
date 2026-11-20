@@ -62,6 +62,22 @@ describe('windowStats', () => {
 		expect(windowStats(segs, W, 100_000).wakes).toBe(0);
 	});
 
+	// The poller records no wake across a gap or an unreadable stretch (#204), so neither does the timeline (#290).
+	it('does not count a wake across a gap after sleep', () => {
+		const segs = [seg(0, 20_000, 'sleep'), seg(20_000, 40_000, 'unknown'), seg(40_000, null, 'active')];
+		expect(windowStats(segs, W, 100_000).wakes).toBe(0);
+	});
+
+	it('does not count a wake across a gap before the window opens', () => {
+		const segs = [seg(-50_000, -10_000, 'sleep'), seg(-10_000, 10_000, 'unknown'), seg(10_000, null, 'active')];
+		expect(windowStats(segs, W, 100_000).wakes).toBe(0);
+	});
+
+	it('counts a wake whose sleep began before the window', () => {
+		const segs = [seg(-50_000, 10_000, 'sleep'), seg(10_000, null, 'active')];
+		expect(windowStats(segs, W, 100_000).wakes).toBe(1);
+	});
+
 	it('does not double-count an awake→awake transition (idle then active)', () => {
 		const segs = [seg(0, 20_000, 'sleep'), seg(20_000, 40_000, 'idle'), seg(40_000, null, 'active')];
 		expect(windowStats(segs, W, 100_000).wakes).toBe(1);

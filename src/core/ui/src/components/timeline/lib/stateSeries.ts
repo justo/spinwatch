@@ -216,20 +216,15 @@ export function seriesFromTiles(run: TileRun): StateSeries {
 
 export interface WindowStats {
 	asleepPct: number | null; // % of evidenced time asleep; null with no evidence, or an unsupported drive in the window
-	wakes: number; // awake runs that start in the window after an asleep one, looking back past unevidenced runs
+	wakes: number; // awake runs starting in the window straight after an asleep one: the poller's wake rule (#204, #290)
 }
 
 export function windowStats(series: StateSeries, window: TimeWindow, now: number): WindowStats {
 	const { start, end } = window;
 	const { t, s, n } = series;
 	const first = Math.max(0, indexAt(series, start));
-	let lastEvidenced = -1;
-	for (let j = first - 1; j >= 0; j--) {
-		if (!UNEVIDENCED[s[j]!]) {
-			lastEvidenced = s[j]!;
-			break;
-		}
-	}
+	// Not past an unevidenced run: the poller records no wake across a gap, so counting one disagrees with every other surface.
+	let prev = first > 0 ? s[first - 1]! : -1;
 	let asleepMs = 0;
 	let evidencedMs = 0;
 	let unsupported = false;
@@ -238,8 +233,8 @@ export function windowStats(series: StateSeries, window: TimeWindow, now: number
 		const c = s[i]!;
 		const a = Math.max(t[i]!, start);
 		const b = Math.min(runEnd(series, i, now), end);
-		if (b > a && AWAKE[c] && lastEvidenced >= 0 && ASLEEP[lastEvidenced] && t[i]! >= start) wakes++;
-		if (!UNEVIDENCED[c]) lastEvidenced = c;
+		if (b > a && AWAKE[c] && prev >= 0 && ASLEEP[prev] && t[i]! >= start) wakes++;
+		prev = c;
 		if (b <= a) continue;
 		if (c === UNSUPPORTED) unsupported = true;
 		if (UNEVIDENCED[c]) continue;

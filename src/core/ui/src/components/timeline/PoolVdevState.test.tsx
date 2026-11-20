@@ -16,7 +16,7 @@ const disk = (over: Partial<Disk> = {}): Disk =>
 		current_raw_state: 'ACTIVE',
 		current_tier: 'spinning',
 		last_state_change: null,
-		wake_count_today: 0,
+		wake_count_24h: 0,
 		wake_count_7d: 0,
 		profile: GENERIC_PROFILE,
 		...over,

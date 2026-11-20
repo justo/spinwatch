@@ -61,7 +61,7 @@ export function useSseConnection(): void {
 				if (drive) {
 					useStore.getState().updateDrive({
 						id: d.disk_id,
-						wake_count_today: drive.wake_count_today + 1,
+						wake_count_24h: drive.wake_count_24h + 1,
 					});
 				}
 			}
