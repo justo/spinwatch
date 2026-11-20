@@ -48,6 +48,14 @@ services:
       # Required: the probe will not open the port without a key (#480).
       API_KEY: ${API_KEY:?set API_KEY; the probe does not serve TCP without one}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Drive discovery is TrueNAS's disk.query, so the probe needs a read-only key (#241).
+      # All three empty leaves the platform disabled; set them together.
+      PLATFORM_HOST: ${PLATFORM_HOST:-}
+      PLATFORM_API_USER: ${PLATFORM_API_USER:-}
+      PLATFORM_API_KEY: ${PLATFORM_API_KEY:-}
+    # host-gateway is how the container reaches middlewared on the NAS itself.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
 
 volumes:
