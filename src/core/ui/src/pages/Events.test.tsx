@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import Events from './Events';
@@ -249,5 +249,30 @@ describe('Events', () => {
 		await userEvent.click(screen.getByText('middlewared'));
 
 		await waitFor(() => expect(screen.getByText('← asyncio_loop')).toBeInTheDocument());
+	});
+});
+
+describe('Events (#528)', () => {
+	test('a row expands from the keyboard', async () => {
+		vi.spyOn(api, 'getEvents').mockResolvedValue([event()]);
+		const attrs = vi.spyOn(api, 'getEventAttributions').mockResolvedValue([attribution()]);
+		show();
+
+		const row = (await screen.findByText('middlewared')).closest('tr')!;
+		row.focus();
+		await userEvent.keyboard('{Enter}');
+		expect(attrs).toHaveBeenCalledWith(1);
+		expect(row).toHaveAttribute('aria-expanded', 'true');
+	});
+
+	test('a live wake is replaced by the full row', async () => {
+		const get = vi.spyOn(api, 'getEvents').mockResolvedValue([]);
+		show();
+		await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+
+		get.mockResolvedValue([event({ id: 2, waker_process: 'rclone', identity_id: 7 })]);
+		act(() => useStore.getState().setLatestWakeEvent(event({ id: 2, waker_process: 'rclone', identity_id: null })));
+		expect(await screen.findByRole('link', { name: 'rclone' })).toHaveAttribute('href', '/processes/7');
+		expect(get).toHaveBeenCalledTimes(2);
 	});
 });

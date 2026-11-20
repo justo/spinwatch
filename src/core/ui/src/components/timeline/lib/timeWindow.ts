@@ -111,10 +111,30 @@ export interface AxisTick {
 	major: boolean;
 } // labels formatted by the component
 
+// Aligned to the viewer's local clock, not UTC: a 6h step lands on 00/06/12/18
+// local, days on local midnight, and half-hour zones get whole local hours (#528).
 export function axisTicks(start: number, end: number, target = 6): AxisTick[] {
 	const step = chooseStep(end - start, target);
 	const ticks: AxisTick[] = [];
-	let t = Math.ceil(start / step) * step;
-	for (; t <= end; t += step) ticks.push({ t, major: t % DAY === 0 });
+	const first = new Date(start);
+	const dayStep = step >= DAY ? step / DAY : 0;
+	const perDay = dayStep ? 1 : DAY / step;
+	const stepMin = step / MIN;
+	for (let day = 0; ; day++) {
+		const midnight = new Date(first.getFullYear(), first.getMonth(), first.getDate() + day);
+		if (midnight.getTime() > end) break;
+		if (dayStep && localDayNumber(midnight) % dayStep !== 0) continue;
+		for (let k = 0; k < perDay; k++) {
+			const t = dayStep ? midnight.getTime() : new Date(midnight.getTime()).setMinutes(k * stepMin);
+			if (t >= start && t <= end && (ticks.length === 0 || t > ticks[ticks.length - 1].t)) {
+				ticks.push({ t, major: k === 0 });
+			}
+		}
+	}
 	return ticks;
+}
+
+// Days since the epoch on the local calendar, so multi-day steps stay put as the window pans.
+function localDayNumber(d: Date): number {
+	return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY);
 }

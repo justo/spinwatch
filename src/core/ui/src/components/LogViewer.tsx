@@ -109,6 +109,18 @@ interface LogViewerProps {
 	onClear: () => void;
 }
 
+// Keyed by content, not position: once the window is full every index shifts on
+// each poll, and an expanded row's state would stick to whatever slid under it (#528).
+export function withKeys(entries: LogLine[]): { key: string; item: LogLine }[] {
+	const seen = new Map<string, number>();
+	return entries.map(item => {
+		const base = `${item.source}|${item.time}|${item.level}|${item.msg}`;
+		const n = seen.get(base) ?? 0;
+		seen.set(base, n + 1);
+		return { key: `${base}|${n}`, item };
+	});
+}
+
 export function LogViewer({
 	entries,
 	filter,
@@ -202,8 +214,8 @@ export function LogViewer({
 			</header>
 
 			<div ref={bodyRef} className="prb-log-body" onScroll={onScroll}>
-				{entries.map((item, i) => (
-					<LogEntry key={`${item.time}-${i}`} item={item} />
+				{withKeys(entries).map(({ key, item }) => (
+					<LogEntry key={key} item={item} />
 				))}
 				<div className="prb-cursor-row">{!paused && <span className="prb-cursor" />}</div>
 			</div>

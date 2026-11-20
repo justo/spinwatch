@@ -222,7 +222,8 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 							className="sw-btn sw-btn--ghost sw-signout"
 							title={authStatus?.user ? `Signed in as ${authStatus.user}` : undefined}
 							onClick={() => {
-								logout();
+								// A failed request still signs this tab out (useAuth's finally); nothing to report.
+								logout().catch(() => {});
 								onNavigate?.();
 							}}
 						>

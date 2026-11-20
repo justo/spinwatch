@@ -81,3 +81,27 @@ describe('Logs rendering', () => {
 		expect(rows[1]!.querySelector('.prb-log-src')).toHaveClass('prb-log-src--core');
 	});
 });
+
+describe('clear (#528)', () => {
+	const line = (time: number, msg: string) => ({ time, level: 'INFO', msg, source: 'core' as const });
+
+	test('stays cleared when the next poll returns the same lines', async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		try {
+			getLogs.mockResolvedValue({ entries: [line(2, 'second'), line(1, 'first')], has_more: false });
+			render(<Logs />);
+			await screen.findByText('first');
+
+			fireEvent.click(screen.getByText('clear'));
+			expect(screen.queryByText('first')).toBeNull();
+
+			getLogs.mockResolvedValue({ entries: [line(3, 'third'), line(2, 'second'), line(1, 'first')], has_more: false });
+			await vi.advanceTimersByTimeAsync(10_000);
+			await screen.findByText('third');
+			expect(screen.queryByText('first')).toBeNull();
+			expect(screen.queryByText('second')).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});

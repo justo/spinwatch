@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
 	MIN,
 	HOUR,
@@ -55,6 +55,43 @@ describe('axisTicks', () => {
 		expect(ticks.length).toBeGreaterThan(0);
 		for (const t of ticks) expect(t.t % step).toBe(0);
 		expect(ticks.every(t => t.t >= 0 && t.t <= 24 * HOUR)).toBe(true);
+	});
+});
+
+describe('axisTicks in local time (#528)', () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	it('lands on whole local hours in a half-hour zone', () => {
+		vi.stubEnv('TZ', 'Asia/Kolkata');
+		expect(new Date(Date.UTC(2026, 0, 1)).getMinutes()).toBe(30);
+		const start = Date.UTC(2026, 10, 20, 0, 0);
+		for (const tk of axisTicks(start, start + 24 * HOUR, 6)) {
+			const d = new Date(tk.t);
+			expect(d.getMinutes()).toBe(0);
+			expect(d.getHours() % 6).toBe(0);
+			expect(tk.major).toBe(d.getHours() === 0);
+		}
+	});
+
+	it('puts day ticks on local midnight', () => {
+		vi.stubEnv('TZ', 'America/New_York');
+		const start = Date.UTC(2026, 10, 1);
+		const ticks = axisTicks(start, start + 7 * DAY, 6);
+		expect(ticks.length).toBeGreaterThan(0);
+		for (const tk of ticks) {
+			const d = new Date(tk.t);
+			expect([d.getHours(), d.getMinutes()]).toEqual([0, 0]);
+			expect(tk.major).toBe(true);
+		}
+	});
+
+	it('steps wall-clock hours across a DST change', () => {
+		vi.stubEnv('TZ', 'America/New_York');
+		const start = Date.UTC(2026, 10, 1, 0);
+		const hours = axisTicks(start, start + 24 * HOUR, 6).map(tk => new Date(tk.t).getHours());
+		expect(hours.every(h => h % 6 === 0)).toBe(true);
 	});
 });
 

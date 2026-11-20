@@ -233,19 +233,24 @@ export default function Events() {
 	const [expanded, setExpanded] = useState<Set<number>>(new Set());
 	const [attrCache, setAttrCache] = useState<Record<number, WakeAttribution[]>>({});
 
-	useEffect(() => {
+	const load = () =>
 		api
 			.getEvents({ limit: 200 })
 			.then(e =>
 				setEvents(prev => [...prev.filter(w => !e.some(x => x.id === w.id)), ...e].sort((a, b) => b.id - a.id)),
 			)
-			.catch(() => {})
-			.finally(() => setLoading(false));
-	}, []);
+			.catch(() => {});
 
 	useEffect(() => {
+		load().finally(() => setLoading(false));
+	}, []);
+
+	// The SSE payload lacks the process link and scheduled line, so the row is
+	// shown at once and then replaced by the full one (#528).
+	useEffect(() => {
 		if (latestWake === null) return;
-		setEvents(prev => (prev.length > 0 && prev[0].id === latestWake.id ? prev : [latestWake, ...prev]));
+		setEvents(prev => (prev.some(w => w.id === latestWake.id) ? prev : [latestWake, ...prev]));
+		load();
 	}, [latestWake]);
 
 	function toggle(id: number) {
@@ -304,6 +309,13 @@ export default function Events() {
 										<Fragment key={e.id}>
 											<tr
 												onClick={() => toggle(e.id)}
+												onKeyDown={k => {
+													if (k.target !== k.currentTarget || (k.key !== 'Enter' && k.key !== ' ')) return;
+													k.preventDefault();
+													toggle(e.id);
+												}}
+												tabIndex={0}
+												aria-expanded={isOpen}
 												style={{ cursor: 'pointer', userSelect: 'none' }}
 												title="Click to expand all attributions"
 											>

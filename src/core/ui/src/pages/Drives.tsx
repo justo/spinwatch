@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { useStore } from '../store';
 import type { Disk, Tier } from '../api';
 import { Card } from '../components/ui/Card';
 import { PALETTES, DEFAULT_PALETTE_KEY, tierToPowerState } from '../lib/powerStates';
@@ -31,18 +32,25 @@ function stateColor(tier: Tier | null): string {
 }
 
 export default function Drives() {
-	const [disks, setDisks] = useState<Disk[]>([]);
+	const [order, setOrder] = useState<Disk[]>([]);
 	const [loading, setLoading] = useState(true);
+	// The live copy SSE keeps current; the fetch only fixes the server's row order (#528).
+	const live = useStore(s => s.drives);
 
 	useEffect(() => {
 		api
 			.getDisks()
-			.then(setDisks)
+			.then(fetched => {
+				useStore.getState().setDrives(fetched);
+				setOrder(fetched);
+			})
 			.catch(() => {})
 			.finally(() => setLoading(false));
 	}, []);
 
 	if (loading) return <div className="loading">Loading…</div>;
+
+	const disks = order.map(d => live[d.id] ?? d);
 
 	const missing = disks.filter(d => d.present === false).length;
 

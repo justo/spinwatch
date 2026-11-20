@@ -18,6 +18,8 @@ export default function Logs() {
 	const [paused, setPaused] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [nextIn, setNextIn] = useState(POLL_SECONDS);
+	// "clear" hides what is on screen; a poll that re-fetched the same lines would otherwise undo it.
+	const [clearedThrough, setClearedThrough] = useState<number | null>(null);
 
 	// Debounce the search box so typing fires one server query per pause, not one
 	// per keystroke.
@@ -74,7 +76,8 @@ export default function Logs() {
 		return () => clearInterval(id);
 	}, [paused]);
 
-	const errorCount = entries.filter(l => l.level.toUpperCase() === 'ERROR').length;
+	const shown = clearedThrough === null ? entries : entries.filter(l => l.time > clearedThrough);
+	const errorCount = shown.filter(l => l.level.toUpperCase() === 'ERROR').length;
 
 	return (
 		<div className="prb-logs-page">
@@ -88,7 +91,7 @@ export default function Logs() {
 			</div>
 
 			<LogViewer
-				entries={entries}
+				entries={shown}
 				filter={filter}
 				source={source}
 				search={search}
@@ -97,7 +100,7 @@ export default function Logs() {
 				onSearchChange={setSearch}
 				paused={paused}
 				onTogglePause={() => setPaused(p => !p)}
-				onClear={() => setEntries([])}
+				onClear={() => setClearedThrough(entries.reduce((max, l) => Math.max(max, l.time), clearedThrough ?? 0))}
 			/>
 		</div>
 	);
