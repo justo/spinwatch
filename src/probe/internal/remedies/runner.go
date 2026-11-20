@@ -307,10 +307,16 @@ func (r *Runner) apply(ctx context.Context, s session, p Plan, res Result) Resul
 	return res
 }
 
+// Detached from the action's deadline, which a lost reply has often just hit,
+// but short: the server's action timeout leaves room for one per entry.
+const lostReplyLookup = 10 * time.Second
+
 // lostInit and lostCron look for an entry a create made although its reply was
 // lost, so it is recorded as ours rather than orphaned on the NAS. 0 when none.
 func (r *Runner) lostInit(ctx context.Context, s session, tag string, want InitScript, taken map[int]bool) int {
-	inits, _, err := s.tagged(context.WithoutCancel(ctx), tag)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lostReplyLookup)
+	defer cancel()
+	inits, _, err := s.tagged(ctx, tag)
 	if err != nil {
 		return 0
 	}
@@ -323,7 +329,9 @@ func (r *Runner) lostInit(ctx context.Context, s session, tag string, want InitS
 }
 
 func (r *Runner) lostCron(ctx context.Context, s session, tag string, want CronJob, taken map[int]bool) int {
-	_, crons, err := s.tagged(context.WithoutCancel(ctx), tag)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lostReplyLookup)
+	defer cancel()
+	_, crons, err := s.tagged(ctx, tag)
 	if err != nil {
 		return 0
 	}

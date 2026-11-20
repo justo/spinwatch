@@ -90,3 +90,22 @@ txg      birth                state ndirty       nread        nwritten     reads
 		t.Errorf("third sample: got %d, want still 2 (no duplicates)", len(got))
 	}
 }
+
+func TestSensor_APoolImportedLaterRecordsItsFirstRead(t *testing.T) {
+	store := NewStore(10)
+	pools := []string{}
+	s := NewSensor(store, func() []string { return pools }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s.readFn = func(pool string) (string, error) { return sampleKstat, nil }
+
+	pools = []string{"tank"}
+	s.sample() // discovery landed: tank's ring is history
+	pools = []string{"tank", "pool2"}
+	s.sample() // pool2 imported since: its ring is new
+
+	window := func(pool string) int {
+		return len(store.Query(pool, time.Now().Add(-time.Minute), time.Now().Add(time.Minute)))
+	}
+	if window("tank") != 0 || window("pool2") != 2 {
+		t.Fatalf("tank %d, pool2 %d; want 0 and 2", window("tank"), window("pool2"))
+	}
+}

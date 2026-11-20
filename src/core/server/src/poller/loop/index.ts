@@ -211,7 +211,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}, pollIntervalSec() * 1_000);
 	};
 
-	// Re-read each beat, like schedulePoll, so a Settings change applies without a restart.
+	// Re-read each beat, like schedulePoll, so a Settings change applies from the next beat without a restart.
 	const schedulePing = () => {
 		const stamp = () => {
 			try {

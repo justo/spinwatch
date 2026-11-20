@@ -32,9 +32,10 @@ export function streamRoutes(stream: EventStream, auth?: AuthConfig, pingMs = PI
 		const send = (event: string, data: unknown) => {
 			if (closed) return;
 			if (pending >= MAX_PENDING_WRITES) return close();
+			const chunk = enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 			if (pending === 0) lastProgress = Date.now();
 			pending++;
-			writer.write(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)).then(() => {
+			writer.write(chunk).then(() => {
 				pending--;
 				lastProgress = Date.now();
 			}, close);
