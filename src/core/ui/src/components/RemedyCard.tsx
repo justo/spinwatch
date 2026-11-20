@@ -233,11 +233,12 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 					)}
 				</section>
 
-				{(ACTIVE_STATES.has(remedy.status.state) || remedy.managed.recorded) && (
+				{/* Only while tagged entries exist: an unattributed unload has none to delete (#485). */}
+				{(remedy.status.confirmed || remedy.status.state === 'partial' || remedy.managed.recorded) && (
 					<p className="sw-remedy__text sw-remedy__text--warn" data-section="outlives">
-						This fix lives in TrueNAS, not in SpinWatch: removing the app leaves it running. Undo it first, or delete
-						the entries described “{remedyTag(remedy.id)}…” under System › Advanced (Init/Shutdown Scripts and Cron
-						Jobs) and reboot.
+						Removing the app leaves this fix's entries in TrueNAS, running as root. Undo it first, or delete the entries
+						described “{remedyTag(remedy.id)}…” under System › Advanced Settings (Init/Shutdown Scripts and Cron Jobs),
+						delete the script file if you saved one, and reboot.
 					</p>
 				)}
 

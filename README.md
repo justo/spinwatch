@@ -89,9 +89,9 @@ storage. Some things it can set up live in TrueNAS instead, and they stay behind
   yourself or through SpinWatch. It is an Init/Shutdown script and cron jobs that run
   as root, so it keeps unloading the temperature driver and holding back SMART alerts
   after SpinWatch is gone. Use **Undo** on the Patches page before you remove the app.
-  Without SpinWatch, delete every entry under **System › Advanced › Init/Shutdown
-  Scripts** and **Cron Jobs** whose description starts with `SpinWatch:`, delete the
-  script file if you saved one, then reboot (or run `sudo modprobe drivetemp`).
+  Without SpinWatch, delete every entry under **System › Advanced Settings ›
+  Init/Shutdown Scripts** and **Cron Jobs** whose description starts with `SpinWatch:`,
+  delete the script file if you saved one, then reboot (or run `sudo modprobe drivetemp`).
 - **The API keys you made for it**: the read-only key and, if you entered one, the write
   key, along with any TrueNAS user you created for them.
 
