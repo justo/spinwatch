@@ -146,26 +146,14 @@ describe('RemedyCard', () => {
 		expect(screen.getByText('Status unknown')).toBeInTheDocument();
 	});
 
-	test('a fix with tagged entries says they outlive the app (#485)', () => {
-		const { container } = show(
-			remedyFixture({
-				status: { state: 'applied_by_hand', summary: 'In effect.', facts: [], in_effect: true, confirmed: true },
-			}),
-		);
-		const note = container.querySelector('[data-section="outlives"]') as HTMLElement;
-		expect(note).toHaveTextContent(/Removing the app leaves this fix's entries in TrueNAS/);
-		expect(note).toHaveTextContent('SpinWatch:truenas-spindown');
-	});
-
-	test('no tagged entries, no removal note', () => {
-		for (const [state, confirmed] of [
-			['not_applied', false],
-			['applied_by_hand', false],
-		] as const) {
+	test('says an applied fix outlives the app, whatever its state (#485)', () => {
+		for (const state of ['not_applied', 'applied_by_hand', 'lapsed', 'unknown'] as const) {
 			const { container, unmount } = show(
-				remedyFixture({ status: { state, summary: '', facts: [], in_effect: true, confirmed } }),
+				remedyFixture({ status: { state, summary: '', facts: [], in_effect: null, confirmed: false } }),
 			);
-			expect(container.querySelector('[data-section="outlives"]')).toBeNull();
+			const note = container.querySelector('[data-section="outlives"]') as HTMLElement;
+			expect(note).toHaveTextContent(/removing the app leaves its entries running as root/);
+			expect(note).toHaveTextContent('SpinWatch:truenas-spindown');
 			unmount();
 		}
 	});

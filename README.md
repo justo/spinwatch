@@ -88,7 +88,8 @@ storage. Some things it can set up live in TrueNAS instead, and they stay behind
 - **The TrueNAS 25.10 spin-down fix**, if you applied it from the Patches page, either
   yourself or through SpinWatch. It is an Init/Shutdown script and cron jobs that run
   as root, so it keeps unloading the temperature driver and holding back SMART alerts
-  after SpinWatch is gone. Use **Undo** on the Patches page before you remove the app.
+  after SpinWatch is gone. Use **Undo** on the Patches page before you remove the app
+  (if you turned off **Show Patches** in Settings, turn it back on to see the page).
   Without SpinWatch, delete every entry under **System › Advanced Settings ›
   Init/Shutdown Scripts** and **Cron Jobs** whose description starts with `SpinWatch:`,
   delete the script file if you saved one, then reboot (or run `sudo modprobe drivetemp`).

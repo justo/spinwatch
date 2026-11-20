@@ -233,14 +233,13 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 					)}
 				</section>
 
-				{/* Only while tagged entries exist: an unattributed unload has none to delete (#485). */}
-				{(remedy.status.confirmed || remedy.status.state === 'partial' || remedy.managed.recorded) && (
-					<p className="sw-remedy__text sw-remedy__text--warn" data-section="outlives">
-						Removing the app leaves this fix's entries in TrueNAS, running as root. Undo it first, or delete the entries
-						described “{remedyTag(remedy.id)}…” under System › Advanced Settings (Init/Shutdown Scripts and Cron Jobs),
-						delete the script file if you saved one, and reboot.
-					</p>
-				)}
+				{/* Always shown: status cannot reliably tell whether a tagged entry is left (#485). */}
+				<p className="sw-remedy__text sw-remedy__text--dim" data-section="outlives">
+					Once applied, this fix lives in TrueNAS, not in SpinWatch: removing the app leaves its entries running as
+					root. Undo it first, or delete the entries described “{remedyTag(remedy.id)}…” under System › Advanced
+					Settings (Init/Shutdown Scripts and Cron Jobs), delete the script file if you saved one, then reboot or run{' '}
+					<code>sudo modprobe drivetemp</code>.
+				</p>
 
 				{remedy.version.note && (
 					<p className="sw-remedy__text sw-remedy__text--warn" data-section="version">
