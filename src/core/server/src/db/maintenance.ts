@@ -1,6 +1,6 @@
 // Whole-database maintenance: export, import and reset. Two rules hold
 // everywhere in this file, and the `src/db/maintenance.ts` row in
-// src/core/server/CLAUDE.md has the rest:
+// src/core/server/AGENTS.md has the rest:
 //
 //   • `auth_state` and `platform_credential` are never read from an imported
 //     file and never cleared by a reset — a crafted backup would otherwise
@@ -15,7 +15,7 @@
 import { Database } from 'bun:sqlite';
 import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { migrations, runMigrations } from './migrations';
+import { migrations, runMigrations, unknownMigrationIds } from './migrations';
 import { prepareDatabaseFile } from './files';
 
 // Preserve live credentials: a backup must not plant a known token or revive a
@@ -173,11 +173,20 @@ export function inspectBackupFile(path: string): InspectResult {
 		const migrationId = row?.id ?? 0;
 		if (migrationId === 0) return { ok: false, reason: 'not a SpinWatch database (no applied migrations)' };
 
+		const recorded = db.prepare('SELECT id FROM schema_migrations').all() as { id: number }[];
+
 		const known = maxKnownMigrationId();
 		if (migrationId > known) {
 			return {
 				ok: false,
 				reason: `backup is from a newer SpinWatch (schema ${migrationId}, this build supports ${known}) — upgrade before restoring`,
+			};
+		}
+		const unknown = unknownMigrationIds(recorded);
+		if (unknown.length > 0) {
+			return {
+				ok: false,
+				reason: `backup records migration ${unknown.join(', ')}, which this build does not have — restore it on the build that wrote it`,
 			};
 		}
 

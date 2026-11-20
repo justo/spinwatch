@@ -2,7 +2,7 @@ import { closeSync, fstatSync, openSync, renameSync, rmSync, writeSync } from 'n
 import { join } from 'node:path';
 import { LOG_LEVEL_NAMES, type LogLevelName } from '@spinwatch/shared';
 
-// Core's one logger (#34). See the `src/log.ts` row in src/core/server/CLAUDE.md.
+// Core's one logger (#34). See the `src/log.ts` row in src/core/server/AGENTS.md.
 
 export type LogFields = Record<string, unknown>;
 

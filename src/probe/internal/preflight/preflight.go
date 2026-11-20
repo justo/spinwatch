@@ -1,7 +1,7 @@
 // Package preflight verifies once at probe startup that the *host* provides the
 // tools the probe depends on, reachable,
 // and produces a report the UI can render. See the `internal/preflight/` row in
-// src/probe/CLAUDE.md for scope and grading policy.
+// src/probe/AGENTS.md for scope and grading policy.
 package preflight
 
 import (

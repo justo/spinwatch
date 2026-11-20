@@ -5,7 +5,7 @@
 ## Checklist
 
 - [ ] `gofmt -l src/probe/` is empty (or run `gofmt -w src/probe/`)
-- [ ] `task fmt:check` passes (Biome — use the pinned binary, not `bunx biome`; see CLAUDE.md)
+- [ ] `task fmt:check` passes (Biome — use the pinned binary, not `bunx biome`; see AGENTS.md)
 - [ ] `task lint` passes (go vet + ui eslint)
 - [ ] `task build` passes (probe, hdddb, server, ui)
 - [ ] `task test` passes (probe, hdddb, server, ui)

@@ -70,6 +70,10 @@ volumes, and more than one NAS per install. SSDs and NVMe drives are ignored.
 **To update**, redeploy the app; it pulls `latest`, the newest stable release. Set
 `SPINWATCH_TAG=edge` to follow every build instead. **To pin or roll back**, set
 `SPINWATCH_TAG` to a version or `sha-<short>` tag ([`docs/RELEASING.md`](docs/RELEASING.md)).
+An upgrade that changes the database first saves a copy in `backups/` beside it. An
+older version that has this check refuses to start on the upgraded database, and its
+log names that copy and how to restore it; versions released before it have no such
+check ([Rolling back](docs/RELEASING.md#rolling-back)).
 
 Optional settings are listed in [`.env.example`](.env.example): the port, HTTPS, a
 dedicated IP, and `AUTH_RESET` for a forgotten password ([`docs/AUTH.md`](docs/AUTH.md)).
@@ -151,7 +155,7 @@ task server:seed    # demo database with fictional data, no NAS needed
 ```
 
 Sign in to the demo with `admin` / `spinwatch`. Formatting, linting and per-service
-details are in the `CLAUDE.md` files. Bug reports and drive data from your own system
+details are in the `AGENTS.md` files. Bug reports and drive data from your own system
 are welcome as [issues](https://github.com/justo/spinwatch/issues).
 
 ## License

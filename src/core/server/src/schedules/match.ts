@@ -3,7 +3,7 @@ import type { StoredTask } from '../db/queries/scheduledTasks';
 import { SMART_TEST_PROCESS, smartTestType } from './smartTest';
 
 // Matches observed activity to the scheduled task that started it (#236). See
-// the row in src/core/server/CLAUDE.md.
+// the row in src/core/server/AGENTS.md.
 
 // Every kind's first process started 0–3 s after its cron minute on both rigs (#323);
 // the rest is margin for a spin-up and a slow remote's listing before local reads.

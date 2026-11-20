@@ -10,8 +10,8 @@ import (
 	truenas "github.com/truenas/api-client-go"
 )
 
-// Shapes from the TS-25.10.6 api/v25_10_0 models. Cloud sync, cloud backup and
-// rsync have no capture yet (#323); the rest are pinned by the test at the end.
+// Shapes from the TS-25.10.6 api/v25_10_0 models; the path tasks' captured rows
+// are pinned by TestScheduledTasks_DecodesTheCapturedPathTasks.
 var registryAnswers = map[string]string{
 	"system.info": `{"hostname": "mynas", "timezone": "America/Los_Angeles", "uptime_seconds": 1234.5}`,
 	"pool.scrub.query": `[
@@ -40,17 +40,20 @@ var registryAnswers = map[string]string{
 	   "schedule": {"minute": "00", "hour": "03", "dom": "*", "month": "*", "dow": "1"}}]`,
 }
 
-func registryConn(override map[string]error) *fakeConn {
+func registryConn(errs map[string]error, bodies map[string]string) *fakeConn {
 	return &fakeConn{call: func(_ context.Context, method string, _ ...any) (json.RawMessage, error) {
-		if err, ok := override[method]; ok {
+		if err, ok := errs[method]; ok {
 			return nil, err
+		}
+		if body, ok := bodies[method]; ok {
+			return json.RawMessage(body), nil
 		}
 		return json.RawMessage(registryAnswers[method]), nil
 	}}
 }
 
 func TestScheduledTasks_ReadsEveryEnabledScheduledTask(t *testing.T) {
-	got, err := supervisorOn(t, registryConn(nil)).ScheduledTasks(context.Background())
+	got, err := supervisorOn(t, registryConn(nil, nil)).ScheduledTasks(context.Background())
 	if err != nil {
 		t.Fatalf("ScheduledTasks: %v", err)
 	}
@@ -85,7 +88,7 @@ func TestScheduledTasks_ReadsEveryEnabledScheduledTask(t *testing.T) {
 }
 
 func TestScheduledTasks_ReplicationWithoutAScheduleFiresWithItsSnapshotTask(t *testing.T) {
-	got, err := supervisorOn(t, registryConn(nil)).ScheduledTasks(context.Background())
+	got, err := supervisorOn(t, registryConn(nil, nil)).ScheduledTasks(context.Background())
 	if err != nil {
 		t.Fatalf("ScheduledTasks: %v", err)
 	}
@@ -105,7 +108,7 @@ func TestScheduledTasks_ReplicationWithoutAScheduleFiresWithItsSnapshotTask(t *t
 
 func TestScheduledTasks_AnUnreadableKindIsLeftOutOfCovered(t *testing.T) {
 	denied := &truenas.ClientError{Errno: 13}
-	got, err := supervisorOn(t, registryConn(map[string]error{"rsynctask.query": denied})).ScheduledTasks(context.Background())
+	got, err := supervisorOn(t, registryConn(map[string]error{"rsynctask.query": denied}, nil)).ScheduledTasks(context.Background())
 	if err != nil {
 		t.Fatalf("ScheduledTasks: %v", err)
 	}
@@ -121,14 +124,14 @@ func TestScheduledTasks_AnUnreadableKindIsLeftOutOfCovered(t *testing.T) {
 
 func TestScheduledTasks_NoTimezoneIsNoAnswer(t *testing.T) {
 	denied := &truenas.ClientError{Errno: 13}
-	_, err := supervisorOn(t, registryConn(map[string]error{"system.info": denied})).ScheduledTasks(context.Background())
+	_, err := supervisorOn(t, registryConn(map[string]error{"system.info": denied}, nil)).ScheduledTasks(context.Background())
 	if err == nil {
 		t.Fatal("want an error: a schedule with no timezone cannot be placed in time")
 	}
 }
 
 func TestScheduledTasks_ADeadTransportAbandonsTheRead(t *testing.T) {
-	_, err := supervisorOn(t, registryConn(map[string]error{"cronjob.query": errors.New("socket closed")})).ScheduledTasks(context.Background())
+	_, err := supervisorOn(t, registryConn(map[string]error{"cronjob.query": errors.New("socket closed")}, nil)).ScheduledTasks(context.Background())
 	if !errors.Is(err, ErrUnreachable) {
 		t.Fatalf("err = %v, want ErrUnreachable rather than a registry missing cron", err)
 	}
@@ -142,13 +145,7 @@ func TestScheduledTasks_DecodesTheCapturedRegistry(t *testing.T) {
 		"replication.query":       string(midcltCapture(t, "replication-query.json")),
 		"cronjob.query":           string(midcltCapture(t, "cronjob-query.json")),
 	}
-	conn := &fakeConn{call: func(_ context.Context, method string, _ ...any) (json.RawMessage, error) {
-		if body, ok := captured[method]; ok {
-			return json.RawMessage(body), nil
-		}
-		return json.RawMessage(registryAnswers[method]), nil
-	}}
-	got, err := supervisorOn(t, conn).ScheduledTasks(context.Background())
+	got, err := supervisorOn(t, registryConn(nil, captured)).ScheduledTasks(context.Background())
 	if err != nil {
 		t.Fatalf("ScheduledTasks: %v", err)
 	}
@@ -171,34 +168,45 @@ func TestScheduledTasks_DecodesTheCapturedRegistry(t *testing.T) {
 	}
 }
 
-// rsync and cloud sync rows as the READONLY_ADMIN key reads them on 25.10.7 and 27.0.0-RC.1 (#323).
+// rsync, cloud sync and cloud backup rows as the READONLY_ADMIN key reads them on 25.10.7 and 27.0.0-RC.1 (#323),
+// read through ScheduledTasks so each reader's method and name field are pinned with its decode.
 func TestScheduledTasks_DecodesTheCapturedPathTasks(t *testing.T) {
-	for _, c := range []struct{ kind, field, fixture string }{
-		{TaskRsync, "desc", "rsynctask-query-25.10.json"},
-		{TaskCloudSync, "description", "cloudsync-query-25.10.json"},
-		{TaskRsync, "desc", "rsynctask-query-27.json"},
-		{TaskCloudSync, "description", "cloudsync-query-27.json"},
-	} {
-		kind := c.kind
-		got, err := decodePathTasks(kind, c.field)(midcltCapture(t, c.fixture))
-		if err != nil {
-			t.Fatalf("%s: decode: %v", kind, err)
+	yearly := Cron{Minute: "0", Hour: "0", Dom: "1", Month: "1", Dow: "*"}
+	backupAt := map[string]string{"25.10": "29", "27": "37"}
+	for _, release := range []string{"25.10", "27"} {
+		want := map[string]struct {
+			name, path string
+			schedule   Cron
+		}{
+			TaskRsync:       {"sw-cap rsync", "/mnt/pool1/foobar/data", yearly},
+			TaskCloudSync:   {"sw-cap cloudsync", "/mnt/pool1/foobar/data", yearly},
+			TaskCloudBackup: {"sw323 backup", "/mnt/pool1/foobar", Cron{Minute: backupAt[release], Hour: "21", Dom: "*", Month: "*", Dow: "*"}},
 		}
-		if len(got) != 1 || got[0].Name == "" || !slices.Equal(got[0].Paths, []string{"/mnt/pool1/foobar/data"}) || got[0].Schedule.Month != "1" {
-			t.Errorf("%s = %+v, want the captured task with its name, path and schedule", kind, got)
-		}
-	}
-}
-
-func TestScheduledTasks_DecodesTheCapturedCloudBackups(t *testing.T) {
-	for _, fixture := range []string{"cloud-backup-query-25.10.json", "cloud-backup-query-27.json"} {
-		got, err := decodePathTasks(TaskCloudBackup, "description")(midcltCapture(t, fixture))
-		if err != nil {
-			t.Fatalf("%s: decode: %v", fixture, err)
-		}
-		if len(got) != 1 || got[0].Name != "sw323 backup" || !slices.Equal(got[0].Paths, []string{"/mnt/pool1/foobar"}) || got[0].Schedule.Hour != "21" {
-			t.Errorf("%s = %+v, want the captured task with its name, path and schedule", fixture, got)
-		}
+		t.Run(release, func(t *testing.T) {
+			got, err := supervisorOn(t, registryConn(nil, map[string]string{
+				"rsynctask.query":    string(midcltCapture(t, "rsynctask-query-"+release+".json")),
+				"cloudsync.query":    string(midcltCapture(t, "cloudsync-query-"+release+".json")),
+				"cloud_backup.query": string(midcltCapture(t, "cloud-backup-query-"+release+".json")),
+			})).ScheduledTasks(context.Background())
+			if err != nil {
+				t.Fatalf("ScheduledTasks: %v", err)
+			}
+			byKind := map[string][]ScheduledTask{}
+			for _, task := range got.Tasks {
+				byKind[task.Kind] = append(byKind[task.Kind], task)
+			}
+			for kind, w := range want {
+				tasks := byKind[kind]
+				if len(tasks) != 1 {
+					t.Errorf("%s = %+v (covered %v), want the one captured task", kind, tasks, got.Covered)
+					continue
+				}
+				c := tasks[0]
+				if c.Name != w.name || !slices.Equal(c.Paths, []string{w.path}) || c.Schedule != w.schedule {
+					t.Errorf("%s = %+v, want %q at %s on %+v", kind, c, w.name, w.path, w.schedule)
+				}
+			}
+		})
 	}
 }
 

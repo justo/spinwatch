@@ -5,7 +5,7 @@
 // This is the configuration half of #130: the behavioural half (web-side) can
 // only say a pool *is* being kept awake, and only while the workload happens to
 // be running, whereas a placement fact says the pool *will* be, and names the
-// thing to move. See the `internal/placement/` row in src/probe/CLAUDE.md.
+// thing to move. See the `internal/placement/` row in src/probe/AGENTS.md.
 package placement
 
 import (

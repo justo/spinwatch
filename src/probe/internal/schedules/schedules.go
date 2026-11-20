@@ -1,5 +1,5 @@
 // Package schedules serves TrueNAS' scheduled-task registry (#236) with each
-// task's paths resolved to datasets. See the row in src/probe/CLAUDE.md.
+// task's paths resolved to datasets. See the row in src/probe/AGENTS.md.
 package schedules
 
 import (

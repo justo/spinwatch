@@ -3,7 +3,7 @@ import type { LogLevelName, LogService } from '@spinwatch/shared';
 import { parseLogLevel } from '../../log';
 
 // Runtime log levels saved from Settings (#400). Its own table rather than
-// `config`: see the `db/queries/logLevels.ts` row in src/core/server/CLAUDE.md.
+// `config`: see the `db/queries/logLevels.ts` row in src/core/server/AGENTS.md.
 
 export function getStoredLogLevel(db: Database, service: LogService): LogLevelName | null {
 	const row = db.prepare('SELECT level FROM log_levels WHERE service = ?').get(service) as { level: string } | null;

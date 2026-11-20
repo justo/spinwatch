@@ -3,7 +3,7 @@
 //
 // The design rules these types encode — data not callbacks, pinned citations,
 // version-independent matching, the fingerprint allowlist — are set out in the
-// `src/poller/attribution/knowledge/` row of src/core/server/CLAUDE.md.
+// `src/poller/attribution/knowledge/` row of src/core/server/AGENTS.md.
 
 // An exact string, any-of a list, or a pattern. The literal forms can be
 // indexed; a RegExp cannot, which is why anchored signatures are preferred.

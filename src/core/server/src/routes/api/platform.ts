@@ -15,7 +15,7 @@ import {
 // The TrueNAS platform credential (#242), behind the auth middleware. PUT
 // accepts a key, GET returns everything about it except the key, and no route
 // returns it. A PUT is validated against the live NAS before it is stored
-// (#243) — see the `src/routes/api/platform.ts` row in src/core/server/CLAUDE.md.
+// (#243) — see the `src/routes/api/platform.ts` row in src/core/server/AGENTS.md.
 export function platformRoutes(db: Database, probe?: ProbeClient | null) {
 	const app = new Hono();
 

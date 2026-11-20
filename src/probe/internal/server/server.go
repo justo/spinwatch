@@ -1,5 +1,5 @@
 // Package server serves the probe API over a Unix socket. Handler lists every
-// route; see the `internal/server/server.go` row in src/probe/CLAUDE.md for
+// route; see the `internal/server/server.go` row in src/probe/AGENTS.md for
 // what each carries.
 //
 // The socket is created 0600 and is otherwise unprotected — filesystem

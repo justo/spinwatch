@@ -100,7 +100,7 @@ One file per program in the group directory, added to that group's barrel.
 - **No inferred entries.** Every program cites a `source` or names a rig release in
   `verifiedIn`. Both carry full confidence; a program known only by convention is not
   written (#175). Never invent a citation.
-- **Not yet verified?** Mark the program `// UNVALIDATED(#N):` per the root CLAUDE.md
+- **Not yet verified?** Mark the program `// UNVALIDATED(#N):` per the root AGENTS.md
   *Unproven assumptions* rule: an open `needs:live-validation` issue and a
   `docs/CAPTURE-REQUESTS.md` row saying what to capture. It comes out when the capture lands.
 - **This is a rule, not a check.** Nothing enforces it, so a deliberate exception is
