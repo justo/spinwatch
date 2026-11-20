@@ -475,6 +475,21 @@ Settles whether `unlock`, `cat config` and `backup` carry `--json -r`, which the
 `task-run` signature in `knowledge/programs/platform/restic.ts` keys on. Send each
 line; the repository URL can be replaced with a placeholder.
 
+## 20. A jobs seed lists every running job — #551
+
+| | |
+|---|---|
+| Source | **The rig**: job visibility is middleware's, and no platter is involved |
+| Wakes drives | **No** |
+| Run as | the probe's `READONLY_ADMIN` key, over the API (not root's `midclt`, which sees every job) |
+
+Start a replication or cloud sync that runs for over a minute (`replication.run` and
+`cloudsync.sync` are the two kinds a `READONLY_ADMIN` key can see, #237). While it
+runs, call `core.get_jobs` with `[["method","in",["replication.run","cloudsync.sync"]]]`
+over `wss://<rig>/api/current`, authenticated with the probe's key, and send the
+answer. The job must be listed and `RUNNING`. That is what `jobs.Store.Seeded`
+relies on when it marks an unlisted job `LOST` on each reconnect.
+
 ## What happens to a sample
 
 1. Raw output is read and discarded — not committed, not written to the tree.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sort"
 	"sync"
@@ -54,8 +55,11 @@ func (sv *sensorSupervisor) run(ctx context.Context, s sensor) {
 		err := s.Run(runCtx)
 		cancel()
 		sv.setRunning(s.Name(), false)
-		if ctx.Err() != nil || err == nil {
+		if ctx.Err() != nil {
 			return
+		}
+		if err == nil {
+			err = errors.New("returned before shutdown")
 		}
 		if sv.now().Sub(started) >= sensorHealthyRun {
 			backoff = sensorBackoffMin

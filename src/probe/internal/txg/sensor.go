@@ -77,7 +77,9 @@ func (s *Sensor) sample() {
 		last, seen := s.lastTxg[pool]
 		if !seen {
 			// The ring holds ~100 historic txgs; stamping them `now` would draw a fake flush after every restart.
-			s.lastTxg[pool] = newestCommitted(rows)
+			if newest, ok := newestCommitted(rows); ok {
+				s.lastTxg[pool] = newest
+			}
 			continue
 		}
 		for _, row := range rows {
@@ -100,14 +102,15 @@ func (s *Sensor) sample() {
 	}
 }
 
-func newestCommitted(rows []txgRow) uint64 {
+func newestCommitted(rows []txgRow) (uint64, bool) {
 	var newest uint64
+	found := false
 	for _, row := range rows {
-		if row.State == committed && row.Txg > newest {
-			newest = row.Txg
+		if row.State == committed && row.Txg >= newest {
+			newest, found = row.Txg, true
 		}
 	}
-	return newest
+	return newest, found
 }
 
 // readTxgs needs no hostcmd entry: an SPL kstat is a plain file read rather

@@ -337,10 +337,6 @@ func (s *Server) ListenAndServe(ctx context.Context, socketPath string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Chmod(socketPath, 0o600); err != nil {
-		listener.Close()
-		return err
-	}
 
 	socketServer := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: readHeaderTimeout}
 	if debugServer := s.newDebugServer(); debugServer != nil {

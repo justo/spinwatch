@@ -8,7 +8,7 @@ import { sessionStore } from '../../db/queries/sessions';
 import { createApiKey, deleteApiKey, verifyApiKey } from '../../db/queries/apiKeys';
 import { authRoutes } from '../auth';
 import { EventStream } from '../../stream';
-import { MAX_QUEUED_EVENTS, streamRoutes } from './stream';
+import { streamRoutes } from './stream';
 
 const CREDS = { AUTH_USERNAME: 'admin', AUTH_PASSWORD: 'hunter22', AUTH_SECRET: 'test-secret' };
 const PING_MS = 15;
@@ -42,16 +42,17 @@ async function login(app: Hono): Promise<string> {
 	return res.headers.get('set-cookie')!.split(';')[0]!;
 }
 
-// Resolves true once the body ends, false if it is still open after `ms`.
+// True once the body ends or errors (an abort), false if it is still open after `ms`.
 async function endsWithin(res: Response, ms: number): Promise<boolean> {
 	const reader = res.body!.getReader();
 	const deadline = Date.now() + ms;
 	while (Date.now() < deadline) {
-		const next = await Promise.race([reader.read(), Bun.sleep(deadline - Date.now()).then(() => null)]);
+		const read = reader.read().catch(() => ({ done: true, value: undefined }));
+		const next = await Promise.race([read, Bun.sleep(deadline - Date.now()).then(() => null)]);
 		if (next === null) break;
 		if (next.done) return true;
 	}
-	await reader.cancel();
+	await reader.cancel().catch(() => {});
 	return false;
 }
 
@@ -85,10 +86,35 @@ describe('GET /api/stream re-checks auth on each ping (#528)', () => {
 		const { app, events } = await makeApp();
 		const cookie = await login(app);
 		const res = await app.fetch(req('/api/stream', { headers: { Cookie: cookie } }));
-		for (let i = 0; i < MAX_QUEUED_EVENTS + 10; i++) events.emit('wake', { i });
+		events.emit('wake', { i: 0 });
+		await Bun.sleep(PING_MS * 5);
 		const reader = res.body!.getReader();
-		let done = false;
-		while (!done) done = (await reader.read()).done;
-		expect(done).toBe(true);
+		const ended = await Promise.race([
+			(async () => {
+				try {
+					while (!(await reader.read()).done);
+				} catch {}
+				return true;
+			})(),
+			Bun.sleep(PING_MS * 10).then(() => false),
+		]);
+		expect(ended).toBe(true);
+	});
+
+	test('keeps a reading client through a burst', async () => {
+		const { app, events } = await makeApp();
+		const cookie = await login(app);
+		const res = await app.fetch(req('/api/stream', { headers: { Cookie: cookie } }));
+		for (let i = 0; i < 2_000; i++) events.emit('wake', { i });
+		const reader = res.body!.getReader();
+		const dec = new TextDecoder();
+		let text = '';
+		while (!text.includes('"i":1999')) {
+			const next = await reader.read();
+			if (next.done) break;
+			text += dec.decode(next.value);
+		}
+		expect(text).toContain('"i":1999');
+		await reader.cancel();
 	});
 });

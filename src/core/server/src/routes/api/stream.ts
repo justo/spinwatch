@@ -4,8 +4,10 @@ import { type AuthConfig, resolvePrincipal } from '../../auth';
 import type { EventStream } from '../../stream';
 
 const PING_MS = 30_000;
-// A client this many events behind has stalled; dropping it bounds the buffer, and EventSource reconnects.
-export const MAX_QUEUED_EVENTS = 512;
+// A client with writes outstanding and none completed for this many pings has stopped reading.
+const STALL_PINGS = 2;
+// A hard bound on what one client may hold, whatever the clock says.
+export const MAX_PENDING_WRITES = 10_000;
 
 // Auth is checked at connect by the middleware, then again on every ping, so a
 // stream ends within one ping of logout, a password change, expiry or key revocation.
@@ -17,20 +19,29 @@ export function streamRoutes(stream: EventStream, auth?: AuthConfig, pingMs = PI
 		const writer = writable.getWriter();
 		const enc = new TextEncoder();
 		let closed = false;
+		let pending = 0;
+		let lastProgress = Date.now();
+		// abort, not close: close queues behind the backlog a stalled client never drains.
 		const close = () => {
 			if (closed) return;
 			closed = true;
 			unsub();
 			clearInterval(ping);
-			writer.close().catch(() => {});
+			writer.abort().catch(() => {});
 		};
 		const send = (event: string, data: unknown) => {
 			if (closed) return;
-			if ((writer.desiredSize ?? 0) < -MAX_QUEUED_EVENTS) return close();
-			writer.write(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)).catch(close);
+			if (pending >= MAX_PENDING_WRITES) return close();
+			if (pending === 0) lastProgress = Date.now();
+			pending++;
+			writer.write(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)).then(() => {
+				pending--;
+				lastProgress = Date.now();
+			}, close);
 		};
 		const unsub = stream.subscribe(send);
 		const ping = setInterval(async () => {
+			if (pending > 0 && Date.now() - lastProgress > pingMs * STALL_PINGS) return close();
 			if (auth && !(await stillAuthorised(c, auth))) return close();
 			send('ping', { ts: Math.floor(Date.now() / 1000) });
 		}, pingMs);

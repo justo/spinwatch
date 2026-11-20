@@ -197,13 +197,11 @@ func (s *Store) Since(since time.Time) ([]Job, bool) {
 	return out, true
 }
 
-// Lost is the state of a job a seed stopped listing while it still read as
-// running: its finishing event was missed, or middlewared restarted under it.
+// Lost is a running job a later seed no longer lists: its finishing event was missed (#528).
 const Lost = "LOST"
 
-// Seeded records a seed, which is an answer even when it found no jobs, and
-// closes every unfinished job that started before it was asked and that it does
-// not list. Left open, core would treat such a job as covering all later activity.
+// Seeded marks the store fed and closes unfinished jobs the seed does not list.
+// UNVALIDATED(#551): assumes the seed lists every running job its events deliver; if not, live jobs read LOST.
 func (s *Store) Seeded(rows []json.RawMessage, asked time.Time) {
 	listed := map[key]bool{}
 	for _, raw := range rows {

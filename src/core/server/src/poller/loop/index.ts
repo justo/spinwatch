@@ -49,7 +49,7 @@ import {
 import { readRegistry, reconcileScheduledTasks, retireAllScheduledTasks } from '../../db/queries/scheduledTasks';
 import { pruneJobs, readJobs, upsertJobs } from '../../db/queries/middlewareJobs';
 import { getAlert } from '../../db/queries/alerts';
-import { readConfig, type Config } from './config';
+import { DEFAULTS as CONFIG_DEFAULTS, readConfig, type Config } from './config';
 import { CompatTracker } from './compat';
 import { PlatformCredentialSync } from './platform';
 import { RemedyStatusSync } from './remedy-status';
@@ -242,7 +242,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		const beat = () => {
 			if (stopped) return;
 			stamp();
-			let seconds = 5;
+			let seconds: number = CONFIG_DEFAULTS.pingIntervalSeconds;
 			try {
 				seconds = readConfig(db).pingIntervalSeconds;
 			} catch {

@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	maxRemedyBodyBytes  = 64 << 10
-	remedyActionTimeout = 5 * time.Minute
+	maxRemedyBodyBytes = 64 << 10
+	// Under core's 150s REMEDY_ACTION_TIMEOUT_MS, so core is still waiting for the ids.
+	remedyActionTimeout = 140 * time.Second
 )
 
 // Ungated: undo must work in diagnostic mode, and neither route reads a drive.

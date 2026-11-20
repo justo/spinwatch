@@ -2,7 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { getConfig } from '../../db';
 import { clampPlatterRetentionDays, PLATTER_RETENTION_DEFAULT_DAYS } from '../../db/queries/platterIo';
 
-const DEFAULTS = {
+export const DEFAULTS = {
 	pollIntervalSeconds: 30,
 	pingIntervalSeconds: 5,
 	attributionWindowSeconds: 30,
