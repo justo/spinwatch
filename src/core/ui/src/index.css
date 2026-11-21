@@ -4634,11 +4634,16 @@ a:focus-visible {
 	flex-direction: column;
 	gap: 6px;
 }
+.sw-remedy__seen {
+	padding: 10px 12px;
+	background: color-mix(in oklab, var(--warn) 10%, var(--ink-1));
+	border: 1px solid color-mix(in oklab, var(--warn) 55%, transparent);
+	border-radius: var(--r-sm);
+}
+.sw-remedy__seen .sw-remedy__section-title {
+	color: var(--warn);
+}
 .sw-remedy__evidence li {
-	padding: 6px 10px;
-	background: var(--ink-2);
-	border-left: 2px solid var(--warn);
-	border-radius: 0 var(--r-sm) var(--r-sm) 0;
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
