@@ -1,7 +1,7 @@
-intro: Save the script on a pool that never sleeps, then add two TrueNAS entries that run it: one at boot, one hourly. It takes no arguments.
+intro: Save the script on a pool that never sleeps, then run it at boot and hourly.
 
 #### host ssd fast at /mnt/fast/spinwatch/spindown.sh
-SpinWatch sees no spinning drive in fast, so reading the script there should wake nothing.
+fast has no spinning drives.
 
 ==== script: The script ====
 #!/bin/sh
@@ -36,7 +36,7 @@ else
   logger -t spindown "could not block SMART alert source"
 fi
 
-==== install: 1. Save the script on the NAS (in System › Shell; the commands use sudo) ====
+==== install: 1. Save the script (System › Shell) ====
 if mountpoint -q /mnt/fast; then
 sudo mkdir -p /mnt/fast/spinwatch
 sudo tee /mnt/fast/spinwatch/spindown.sh >/dev/null <<'SPINWATCH_EOF'
@@ -84,7 +84,7 @@ fi
 4. Command → /bin/sh /mnt/fast/spinwatch/spindown.sh
 5. When → Post Init
 6. Enabled → checked
-7. Timeout: the default 10 seconds is too short for the worst case → 60
+7. Timeout → 60
 8. Save.
 
 ==== cron: 3. Run it every hour ====
@@ -98,14 +98,14 @@ fi
 8. Enabled → checked
 9. Save.
 
-==== verify: 4. Run it once now and check it worked ====
-1. Run it now rather than waiting for the hour → sudo /bin/sh /mnt/fast/spinwatch/spindown.sh
-2. Each run logs what it did → sudo journalctl -t spindown
-3. The temperature driver should be gone: this prints “unloaded” → test -d /sys/module/drivetemp && echo loaded || echo unloaded
+==== verify: 4. Run it once and check ====
+1. Run it → sudo /bin/sh /mnt/fast/spinwatch/spindown.sh
+2. Its log → sudo journalctl -t spindown
+3. Should print “unloaded” → test -d /sys/module/drivetemp && echo loaded || echo unloaded
 
 ==== undo: Undo ====
 1. Delete the Init/Shutdown script described “SpinWatch:truenas-spindown lets HDDs spin down (NAS-137887)”.
 2. Delete the cron job described “SpinWatch:truenas-spindown lets HDDs spin down (NAS-137887)”.
 3. Load the temperature driver again (or reboot) → sudo modprobe drivetemp
 4. Remove the script file → sudo rm /mnt/fast/spinwatch/spindown.sh
-5. The SMART alert block lapses by itself within about 67 minutes; nothing to undo there.
+5. The SMART alert pause ends on its own within about an hour.

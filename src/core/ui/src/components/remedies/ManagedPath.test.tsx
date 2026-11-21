@@ -113,8 +113,7 @@ describe('apply', () => {
 		await userEvent.click(screen.getByRole('button', { name: 'Preview the change' }));
 		await screen.findByRole('button', { name: 'Apply' });
 		const warning = container.querySelector('[data-section="outlives-warning"]') as HTMLElement;
-		expect(warning).toHaveTextContent('Removing or stopping SpinWatch will not remove or stop this fix.');
-		expect(warning).toHaveTextContent('SpinWatch:truenas-spindown');
+		expect(warning).toHaveTextContent('Removing SpinWatch will not remove this fix.');
 	});
 
 	test('cancel closes the preview without applying', async () => {

@@ -152,7 +152,7 @@ describe('RemedyCard', () => {
 				remedyFixture({ status: { state, summary: '', facts: [], in_effect: null, confirmed: false } }),
 			);
 			const note = container.querySelector('[data-section="outlives"]') as HTMLElement;
-			expect(note).toHaveTextContent(/removing the app leaves its entries running as root/);
+			expect(note).toHaveTextContent('Removing SpinWatch does not remove this fix.');
 			expect(note).toHaveTextContent('SpinWatch:truenas-spindown');
 			unmount();
 		}

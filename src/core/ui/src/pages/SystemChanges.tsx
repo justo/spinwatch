@@ -32,11 +32,7 @@ export default function SystemChanges() {
 	const remedies = Array.isArray(data.remedies) ? data.remedies : [];
 	return (
 		<div className="sw-remedies">
-			<p className="sw-sysnote">
-				Changes to the NAS that would let its drives sleep. Each says whether SpinWatch has seen the problem on your
-				drives, but the choice is yours. Nothing changes on the NAS unless you do it: follow the steps yourself, or let
-				SpinWatch make exactly the change you previewed and confirmed. Either way it can be undone.
-			</p>
+			<p className="sw-sysnote">Apply one yourself or let SpinWatch do it; either can be undone.</p>
 			{remedies.map(r => (
 				<RemedyCard key={r.id} remedy={r} onChanged={load} />
 			))}

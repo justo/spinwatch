@@ -57,11 +57,7 @@ export function spindownStatus(f: RemedyFacts): RemedyStatus {
 	});
 
 	if (f.drivetempLoaded === null) {
-		return done(
-			'unknown',
-			'SpinWatch cannot read whether the temperature driver is loaded, so it cannot tell whether this is in effect.',
-			null,
-		);
+		return done('unknown', 'Cannot read whether the temperature driver is loaded.', null);
 	}
 
 	if (isManaged && init !== null && cron !== null) {
@@ -69,11 +65,7 @@ export function spindownStatus(f: RemedyFacts): RemedyStatus {
 			managed.initIds.some(id => !init.some(e => e.id === id && initIntact(e))) ||
 			managed.cronIds.some(id => !cron.some(e => e.id === id && cronIntact(e)));
 		if (missing) {
-			return done(
-				'drifted',
-				'An entry SpinWatch created was edited, disabled or removed in TrueNAS.',
-				!f.drivetempLoaded,
-			);
+			return done('drifted', 'An entry SpinWatch created was changed or removed in TrueNAS.', !f.drivetempLoaded);
 		}
 	}
 
@@ -86,45 +78,37 @@ export function spindownStatus(f: RemedyFacts): RemedyStatus {
 		if (!f.targeted && !wasInEffect && (completeness === 'none' || completeness === 'unknown')) {
 			return done(
 				'unknown',
-				'The temperature driver is not loaded, but this NAS does not run a release this was verified on, so its absence may not be anyone’s doing.',
+				'The temperature driver is not loaded, but this release is not one this fix targets.',
 				null,
 			);
 		}
 		if (smartUnblocked) {
-			return done(
-				'partial',
-				'The temperature driver is unloaded, but SMART alert checks still reach the drives outside the weekly window.',
-				true,
-			);
+			return done('partial', 'Temperature driver unloaded, but SMART alert checks still reach the drives.', true);
 		}
 		// Still in effect while the driver stays unloaded: an entry gone mid-undo is not a lapse.
 		if (completeness === 'incomplete') {
 			return done(
 				'partial',
 				wasComplete
-					? 'Still in effect, but one of its two entries was removed or disabled: the SMART alert block stops renewing, or the driver comes back at the next boot.'
-					: 'The temperature driver is unloaded, but only one of the two entries is in place.',
+					? 'In effect, but one of its two entries is missing or disabled.'
+					: 'Temperature driver unloaded, but only one of the two entries is in place.',
 				true,
 			);
 		}
 		if (completeness === 'none') {
-			return done(
-				applied,
-				'The drivetemp driver is unloaded. SpinWatch has not verified the full workaround or whether this persists after a reboot.',
-				true,
-			);
+			return done(applied, 'Temperature driver unloaded, but no tagged entries: it may not survive a reboot.', true);
 		}
 		return done(
 			applied,
 			completeness === 'unknown'
-				? 'The drivetemp driver is unloaded. SpinWatch could not read the TrueNAS entries, so it has not verified the full workaround or whether this persists after a reboot.'
-				: 'The drivetemp driver is unloaded, and both tagged entries are in place. SpinWatch has not verified that SMART alert checks are blocked.',
+				? 'Temperature driver unloaded. Could not read the TrueNAS entries.'
+				: 'Temperature driver unloaded and both entries in place.',
 			true,
 		);
 	}
 
 	if (completeness === 'none') {
-		return done('not_applied', 'Not applied: the temperature driver is loaded and no tagged entry exists.', false);
+		return done('not_applied', 'Not applied.', false);
 	}
 	// Timed from the first sight of the reload, so a gap in observation (the NAS off,
 	// core down, a boot before Post Init ran) is never read as an hour already gone.
@@ -132,31 +116,23 @@ export function spindownStatus(f: RemedyFacts): RemedyStatus {
 	if (wasInEffect && f.now - reloadedAt <= LAPSE_GRACE_SECONDS && completeness === 'complete') {
 		return done(
 			applied,
-			`The temperature driver is loaded again (seen ${minutes(f.now - reloadedAt)} ago); the next hourly run should unload it.`,
+			`Temperature driver reloaded ${minutes(f.now - reloadedAt)} ago; the next hourly run should unload it.`,
 			false,
 		);
 	}
 	if (completeness === 'unknown') {
 		return wasInEffect
-			? done(
-					'unknown',
-					'It was in effect and the temperature driver is loaded again. SpinWatch could not read the TrueNAS entries, so it cannot tell an undo from a lapse.',
-					false,
-				)
-			: done('not_applied', 'Not applied: the temperature driver is loaded.', false);
+			? done('unknown', 'Temperature driver reloaded. Could not read the TrueNAS entries.', false)
+			: done('not_applied', 'Not applied.', false);
 	}
 	if (wasInEffect) {
 		return done(
 			'lapsed',
 			completeness === 'complete'
-				? 'It was in effect, but the temperature driver has been loaded again for over an hour although both entries are in place. Check `journalctl -t spindown`.'
-				: 'It was in effect, but the temperature driver is loaded again and one of its two entries was removed or disabled.',
+				? 'Temperature driver back for over an hour with both entries in place. Check `journalctl -t spindown`.'
+				: 'Temperature driver back and one of its two entries is missing or disabled.',
 			false,
 		);
 	}
-	return done(
-		'partial',
-		'Its entries exist but the temperature driver is still loaded: they have not run yet, or the unload keeps failing.',
-		false,
-	);
+	return done('partial', 'Entries in place, but the temperature driver is still loaded.', false);
 }

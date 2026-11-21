@@ -22,16 +22,16 @@ const variant = (pool: string, kind: string) => {
 				steps: [
 					{ text: 'Open System › Advanced Settings › Init/Shutdown Scripts and click Add.' },
 					{ text: 'Command', value: `/bin/sh ${path}` },
-					{ text: 'Timeout: the default 10 seconds is too short for the worst case', value: '60' },
+					{ text: 'Timeout', value: '60' },
 				],
 			},
 			{
 				id: 'verify',
-				title: '4. Run it once now and check it worked',
+				title: '4. Run it once and check',
 				kind: 'steps',
 				steps: [
 					{
-						text: 'The temperature driver should be gone: this prints “unloaded”',
+						text: 'Should print “unloaded”',
 						value: 'test -d /sys/module/drivetemp && echo loaded || echo unloaded',
 					},
 				],
@@ -49,7 +49,7 @@ const variant = (pool: string, kind: string) => {
 export const REMEDY = {
 	id: 'truenas-spindown',
 	title: 'TrueNAS 25.10 spin-down workaround',
-	summary: 'Two TrueNAS 25.10 middleware behaviours keep some HDDs from ever sleeping.',
+	summary: 'TrueNAS 25.10 reads drive temperatures every few minutes; this keeps some HDDs awake.',
 	offered: true,
 	not_offered: null,
 	evidence: [
@@ -63,7 +63,7 @@ export const REMEDY = {
 			summary: 'Spinning with no platter I/O for 3h 51m, beyond the expected standby window for its 30 min timer.',
 		},
 	],
-	changes: ['Unloads the drivetemp kernel driver at boot and every hour, which stops the temperature reads.'],
+	changes: ['Unloads the drivetemp driver at boot and hourly.'],
 	costs: [
 		'No SATA disk temperatures in TrueNAS.',
 		'Opening Storage › Disks still issues raw reads and wakes every HDD.',

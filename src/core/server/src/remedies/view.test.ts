@@ -59,7 +59,7 @@ describe('buildSystemChanges', () => {
 		expect(r.offered).toBe(false);
 		expect(r.diy.variants.length).toBeGreaterThan(0);
 		expect(r.evidence).toEqual([]);
-		expect(r.not_offered).toContain('apply it anyway');
+		expect(r.not_offered).toContain('Not yet seen');
 	});
 
 	test('no evidence at all is no offer either', () => {
@@ -120,7 +120,7 @@ describe('version gating', () => {
 	test('an unreadable release is unknown, not assumed', () => {
 		const r = spindown({ version: null });
 		expect(r.version.gate).toBe('unknown');
-		expect(r.version.note).toContain('could not read');
+		expect(r.version.note).toContain('Could not read');
 	});
 
 	test('the managed path needs a targeted release, a TrueNAS connection and a write key', () => {

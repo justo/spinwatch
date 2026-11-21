@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { remedyTag, type ManagedPreview, type RemedyActionResult, type RemedyView } from '@spinwatch/shared';
+import { type ManagedPreview, type RemedyActionResult, type RemedyView } from '@spinwatch/shared';
 import { api } from '../../api';
 import { DeleteWriteKey, PausedNote, RootWarning } from './WriteKeyControls';
 
@@ -227,7 +227,7 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 			{m.recorded && (
 				<p className="sw-remedy__text">
 					SpinWatch created {m.recorded.init_ids.length + m.recorded.cron_ids.length} TrueNAS entries for this.
-					{!m.key.configured && ' Undo needs a write key: enter one above, or delete the entries in TrueNAS yourself.'}
+					{!m.key.configured && ' Undo needs a write key.'}
 				</p>
 			)}
 
@@ -259,17 +259,9 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 			{stage === 'preview' && preview && (
 				<div className="sw-remedy__stage">
 					<div className="sw-remedy__outlives-warning" role="note" data-section="outlives-warning">
-						<strong>Removing or stopping SpinWatch will not remove or stop this fix.</strong>
-						<p>
-							These entries run as root inside TrueNAS on their own. Before you remove SpinWatch, undo the fix here, or
-							delete the entries described “{remedyTag(remedy.id)}…” under System › Advanced Settings (Init/Shutdown
-							Scripts and Cron Jobs).
-						</p>
+						<strong>Removing SpinWatch will not remove this fix. Undo it here first.</strong>
 					</div>
-					<p className="sw-remedy__text">
-						SpinWatch will create exactly these entries in TrueNAS, then run the first cron job once so the fix takes
-						effect now. Entries it already made are kept; anything else tagged as this fix stops the change.
-					</p>
+					<p className="sw-remedy__text">SpinWatch will create these entries, then run the cron job once.</p>
 					<PlanEntries preview={preview} />
 					<Confirm
 						word="apply"
@@ -283,9 +275,8 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 			{stage === 'undo' && (
 				<div className="sw-remedy__stage">
 					<p className="sw-remedy__text">
-						SpinWatch will delete only the entries it created and recorded. Temperatures come back after{' '}
-						<code>sudo modprobe drivetemp</code> or a reboot, and the SMART alert block lapses by itself within about 67
-						minutes.
+						Deletes only the entries SpinWatch created. Temperatures return after a reboot or{' '}
+						<code>sudo modprobe drivetemp</code>.
 					</p>
 					<Confirm
 						word="undo"

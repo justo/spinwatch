@@ -22,25 +22,24 @@ export const spindown: Remedy = {
 	id: 'truenas-spindown',
 	title: 'TrueNAS 25.10 spin-down workaround',
 	summary:
-		'Two TrueNAS 25.10 middleware behaviours keep some HDDs from ever sleeping: a temperature read every few minutes that some models treat as activity, and a SMART alert check every 90 minutes that wakes sleeping drives. A small script stops both.',
+		'TrueNAS 25.10 reads drive temperatures every few minutes and runs a SMART alert check every 90 minutes; both keep some HDDs awake. This script stops both.',
 	targets: [{ release: '25.10', verifiedIn: 'TS-25.10.7' }],
 	changes: [
-		'Unloads the drivetemp kernel driver at boot and every hour, which stops the temperature reads.',
-		'Pauses TrueNAS’s SMART alert source for about 67 minutes every hour, except Sunday 02:00–03:59, so the check still runs weekly.',
-		'Adds one Init/Shutdown script and one cron job, and logs each run under the tag “spindown”.',
+		'Unloads the drivetemp driver at boot and hourly.',
+		'Pauses SMART alert checks, except Sunday 02:00–03:59.',
+		'Adds one Init/Shutdown script and one cron job.',
 	],
 	costs: [
 		'No SATA disk temperatures in TrueNAS.',
-		'SMART health alerts only weekly. Consider a short SMART self-test in the same Sunday 02:00–03:59 window.',
-		'Opening Storage › Disks still issues raw reads and wakes every HDD.',
+		'SMART health alerts only weekly.',
+		'Opening Storage › Disks still wakes every HDD.',
 	],
 	links: [
 		{ label: 'NAS-137887 (upstream bug)', url: 'https://ixsystems.atlassian.net/browse/NAS-137887' },
 		{ label: 'SpinWatch #424', url: 'https://github.com/justo/spinwatch/issues/424' },
 	],
 	applies: spindownApplies,
-	notOffered:
-		'SpinWatch has not yet seen a drive’s idle timer being reset. If you know your drives are affected, apply it anyway.',
+	notOffered: 'Not yet seen on your drives.',
 	plan: planSpindown,
 	status: spindownStatus,
 	managedPlan: managedSpindown,
