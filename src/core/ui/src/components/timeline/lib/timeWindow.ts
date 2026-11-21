@@ -125,7 +125,7 @@ export function axisTicks(start: number, end: number, target = 6): AxisTick[] {
 	for (let day = 0; ; day++) {
 		const midnight = new Date(y, m, d0 + day).getTime();
 		if (midnight > end) break;
-		if (dayStep && localDayNumber(new Date(midnight)) % dayStep !== 0) continue;
+		if (dayStep && (localDayNumber(new Date(midnight)) + (dayStep === 7 ? SUNDAY_OFFSET : 0)) % dayStep !== 0) continue;
 		// Skip to the first step at or after start rather than building a day's worth of Dates.
 		// The margin covers a DST shift moving that day's wall clock against `step`.
 		const k0 =
@@ -141,6 +141,9 @@ export function axisTicks(start: number, end: number, target = 6): AxisTick[] {
 	}
 	return ticks;
 }
+
+// Day 0 (1970-01-01) was a Thursday; this shifts weekly ticks onto Sundays.
+const SUNDAY_OFFSET = 4;
 
 // Days since the epoch on the local calendar, so multi-day steps stay put as the window pans.
 function localDayNumber(d: Date): number {

@@ -109,6 +109,14 @@ describe('axisTicks edge cases (#528)', () => {
 		expect(hours).toContain(6);
 	});
 
+	it('puts weekly ticks on Sundays', () => {
+		vi.stubEnv('TZ', 'America/New_York');
+		const start = new Date(2026, 8, 1).getTime();
+		const ticks = axisTicks(start, start + 60 * DAY, 6);
+		expect(ticks.length).toBeGreaterThan(0);
+		for (const tk of ticks) expect(new Date(tk.t).getDay()).toBe(0);
+	});
+
 	it('returns nothing for a window that is not one', () => {
 		expect(axisTicks(Number.NaN, HOUR)).toEqual([]);
 		expect(axisTicks(0, Number.POSITIVE_INFINITY)).toEqual([]);
