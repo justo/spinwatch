@@ -146,6 +146,18 @@ describe('RemedyCard', () => {
 		expect(screen.getByText('Status unknown')).toBeInTheDocument();
 	});
 
+	test('says an applied fix outlives the app, whatever its state (#485)', () => {
+		for (const state of ['not_applied', 'applied_by_hand', 'lapsed', 'unknown'] as const) {
+			const { container, unmount } = show(
+				remedyFixture({ status: { state, summary: '', facts: [], in_effect: null, confirmed: false } }),
+			);
+			const note = container.querySelector('[data-section="outlives"]') as HTMLElement;
+			expect(note).toHaveTextContent(/removing the app leaves its entries running as root/);
+			expect(note).toHaveTextContent('SpinWatch:truenas-spindown');
+			unmount();
+		}
+	});
+
 	test('shows a recorded status with the facts it was judged on', () => {
 		const { container } = show(
 			remedyFixture({
