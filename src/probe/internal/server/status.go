@@ -81,6 +81,13 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 			body["drivetemp_loaded"] = loaded
 		}
 	}
+	if s.sensorsFn != nil {
+		failures := s.sensorsFn()
+		if failures == nil {
+			failures = []SensorStatus{}
+		}
+		body["sensor_failures"] = failures
+	}
 	// Verdicts only. /diagnostics carries the platform's last_error, which can
 	// name the host, and preflight's check detail. "warn" is what tells a
 	// caller a passing report is still worth fetching in full; omitting compat
