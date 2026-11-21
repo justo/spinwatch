@@ -175,6 +175,7 @@ export function PoolTimelinePanel({
 	const dpr = useDevicePixelRatio();
 	const { scale, offsetPx } = useTimeScale(window, trackWidth, dpr);
 	const paintWindow = useMemo(() => overscanWindow(window, offsetPx / trackWidth), [window, offsetPx, trackWidth]);
+	const markerInView = markers.some(m => m.at * 1000 >= window.start && m.at * 1000 <= window.end);
 
 	// The header counts what is in the machine, not what the database still holds
 	// an open membership for — those outlive a pulled drive (#60, #286).
@@ -404,7 +405,7 @@ export function PoolTimelinePanel({
 									flexDirection: 'column',
 									gap: 6,
 									position: 'relative',
-									paddingTop: markers.length > 0 ? FLAG_LANE_PX : 0,
+									paddingTop: markerInView ? FLAG_LANE_PX : 0,
 								}}
 							>
 								{isPool && tracks.showProcessEvents && (
