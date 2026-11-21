@@ -59,7 +59,7 @@ describe('buildSystemChanges', () => {
 		expect(r.offered).toBe(false);
 		expect(r.diy.variants.length).toBeGreaterThan(0);
 		expect(r.evidence).toEqual([]);
-		expect(r.not_offered).toContain('Not yet seen');
+		expect(r.not_offered).toContain('Not yet observed');
 	});
 
 	test('no evidence at all is no offer either', () => {

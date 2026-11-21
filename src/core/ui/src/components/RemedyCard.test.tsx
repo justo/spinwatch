@@ -24,7 +24,7 @@ beforeEach(() => {
 describe('RemedyCard', () => {
 	test('says where it was seen, what it changes and what it costs', () => {
 		const { container } = show(remedyFixture());
-		expect(screen.getAllByText('Seen on your drives').length).toBeGreaterThan(0);
+		expect(screen.getAllByText('Observed on your drives').length).toBeGreaterThan(0);
 		const why = container.querySelector('[data-section="why"]') as HTMLElement;
 		expect(within(why).getByText(/backup-1/)).toBeInTheDocument();
 		expect(within(why).getByText(/beyond the expected standby window for its 30 min timer/)).toBeInTheDocument();
@@ -111,16 +111,16 @@ describe('RemedyCard', () => {
 		expect(within(undo).getByText('sudo modprobe drivetemp')).toBeInTheDocument();
 	});
 
-	test('not yet seen on a drive: says so, and both paths stay available', () => {
+	test('not yet observed on a drive: says so, and both paths stay available', () => {
 		const { container } = show(
 			remedyFixture({
 				offered: false,
-				not_offered: 'SpinWatch has not yet seen a drive’s idle timer being reset.',
+				not_offered: 'SpinWatch has not yet observed a drive’s idle timer being reset.',
 				evidence: [],
 			}),
 		);
-		expect(screen.queryByText('Seen on your drives')).not.toBeInTheDocument();
-		expect(screen.getByText('SpinWatch has not yet seen a drive’s idle timer being reset.')).toBeInTheDocument();
+		expect(screen.queryByText('Observed on your drives')).not.toBeInTheDocument();
+		expect(screen.getByText('SpinWatch has not yet observed a drive’s idle timer being reset.')).toBeInTheDocument();
 		expect(container.querySelector('[data-section="why"]')).toBeNull();
 		expect(container.querySelector('[data-section="changes"]')).not.toBeNull();
 		expect(container.querySelector('[data-path="diy"] [data-artefact]')).not.toBeNull();

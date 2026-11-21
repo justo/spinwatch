@@ -878,12 +878,12 @@ export const registry: PreviewEntry[] = [
 	},
 	{
 		key: 'remedy-not-offered',
-		label: 'Patches · remedy not yet seen on a drive',
+		label: 'Patches · remedy not yet observed on a drive',
 		node: (
 			<RemedyCard
 				remedy={remedyFixture({
 					offered: false,
-					not_offered: 'SpinWatch has not yet seen a drive’s idle timer being reset.',
+					not_offered: 'SpinWatch has not yet observed a drive’s idle timer being reset.',
 					evidence: [],
 				})}
 			/>

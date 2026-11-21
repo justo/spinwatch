@@ -39,7 +39,7 @@ export const spindown: Remedy = {
 		{ label: 'SpinWatch #424', url: 'https://github.com/justo/spinwatch/issues/424' },
 	],
 	applies: spindownApplies,
-	notOffered: 'Not yet seen on your drives.',
+	notOffered: 'Not yet observed on your drives.',
 	plan: planSpindown,
 	status: spindownStatus,
 	managedPlan: managedSpindown,

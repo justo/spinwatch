@@ -32,7 +32,7 @@ describe('Patches page', () => {
 		await waitFor(() => expect(container.querySelector('[data-remedy="truenas-spindown"]')).not.toBeNull());
 	});
 
-	test('a remedy not yet seen on a drive is still shown with its steps', async () => {
+	test('a remedy not yet observed on a drive is still shown with its steps', async () => {
 		vi.spyOn(api, 'getRemedies').mockResolvedValue({
 			enabled: true,
 			remedies: [remedyFixture({ offered: false, not_offered: 'No drive.', evidence: [] })],

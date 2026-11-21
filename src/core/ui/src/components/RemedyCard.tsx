@@ -163,7 +163,7 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 
 				{remedy.evidence.length > 0 && (
 					<section className="sw-remedy__section sw-remedy__seen" data-section="why">
-						<h3 className="sw-remedy__section-title">Seen on your drives</h3>
+						<h3 className="sw-remedy__section-title">Observed on your drives</h3>
 						<ul className="sw-remedy__evidence">
 							{remedy.evidence.map(e => (
 								<li key={`${e.kind}:${e.cause ?? ''}:${e.disk_id}`}>
