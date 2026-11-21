@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router';
+import { Link, NavLink } from 'react-router';
 import { useDaemonStatus } from '../hooks/useDaemonStatus';
 import { useSystemInfo } from '../hooks/useSystemInfo';
 import { useAuth } from '../hooks/useAuth';
@@ -34,26 +34,39 @@ interface SidebarProps {
 	onNavigate?: () => void;
 }
 
-const MAIN_NAV: NavEntry[] = [
-	{ to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
-	{ to: '/drives', label: 'Drives', icon: 'drives' },
-	{ to: '/timeline', label: 'Timeline', icon: 'timeline' },
-	{ to: '/inspection', label: 'Sleep inspection', icon: 'inspection' },
-	// Next to Timeline: the same history, as a list of individual wakes rather
-	// than a picture. It had no entry at all, so the page was reachable only by
-	// drilling in from a drive or by typing the URL.
-	{ to: '/events', label: 'Events', icon: 'events' },
-	{ to: '/markers', label: 'Change markers', icon: 'markers' },
-	{ to: '/settings', label: 'Settings', icon: 'settings' },
-	{ to: '/system', label: 'System', icon: 'system' },
+const NAV_SECTIONS: { title: string; items: NavEntry[] }[] = [
+	{
+		title: 'Monitor',
+		items: [
+			{ to: '/', label: 'Dashboard', icon: 'dashboard', end: true },
+			{ to: '/drives', label: 'Drives', icon: 'drives' },
+			{ to: '/timeline', label: 'Timeline', icon: 'timeline' },
+			{ to: '/events', label: 'Events', icon: 'events' },
+		],
+	},
+	{
+		title: 'Investigate',
+		items: [
+			{ to: '/inspection', label: 'Sleep inspection', icon: 'inspection' },
+			{ to: '/markers', label: 'Change markers', icon: 'markers' },
+		],
+	},
+	{
+		title: 'Manage',
+		items: [
+			{ to: '/system', label: 'System', icon: 'system' },
+			{ to: '/changes', label: 'System Patches', icon: 'changes' },
+			{ to: '/settings', label: 'Settings', icon: 'settings' },
+		],
+	},
+	{
+		title: 'Troubleshoot',
+		items: [
+			{ to: '/logs', label: 'Logs', icon: 'logs' },
+			{ to: '/debug', label: 'Debug', icon: 'debug' },
+		],
+	},
 ];
-
-const LOGS_NAV: NavEntry = { to: '/logs', label: 'Logs', icon: 'logs' };
-
-// Beside Sleep inspection, whose findings are its evidence; hidden by the Settings kill switch.
-const CHANGES_NAV: NavEntry = { to: '/changes', label: 'Patches', icon: 'changes' };
-
-const DEBUG_NAV: NavEntry[] = [{ to: '/debug', label: 'Debug', icon: 'debug' }];
 
 function NavIcon({ name }: { name: IconName }) {
 	return (
@@ -156,7 +169,7 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 
 	return (
 		<aside id="sw-nav" aria-label="Main" inert={inert} className={'sw-sidebar' + (open ? ' is-open' : '')}>
-			<div className="sw-brand">
+			<Link to="/" className="sw-brand" aria-label="SpinWatch dashboard" onClick={onNavigate}>
 				<img className="sw-brand-icon" src={spinwatchIcon} alt="" width={30} height={30} />
 				<div>
 					<div className="sw-wordmark">
@@ -165,24 +178,18 @@ export function Sidebar({ open = false, inert = false, onNavigate }: SidebarProp
 					</div>
 					<div className="sw-tagline">disk sleep monitor</div>
 				</div>
-			</div>
+			</Link>
 
 			<nav className="sw-nav">
-				{(changes === true ? MAIN_NAV.flatMap(e => (e.to === '/inspection' ? [e, CHANGES_NAV] : [e])) : MAIN_NAV).map(
-					item => (
-						<NavItem key={item.to} {...item} onNavigate={onNavigate} />
-					),
-				)}
-
-				<div className="sw-probe-label">
-					<span className={'sw-live-dot' + (online ? '' : ' is-offline')} />
-					Probe
-				</div>
-				<NavItem {...LOGS_NAV} onNavigate={onNavigate} />
-
-				<div className="sw-probe-label">Dev</div>
-				{DEBUG_NAV.map(item => (
-					<NavItem key={item.to} {...item} onNavigate={onNavigate} />
+				{NAV_SECTIONS.map(section => (
+					<div key={section.title} className="sw-nav-section">
+						<div className="sw-nav-heading">{section.title}</div>
+						{section.items
+							.filter(item => item.to !== '/changes' || changes === true)
+							.map(item => (
+								<NavItem key={item.to} {...item} onNavigate={onNavigate} />
+							))}
+					</div>
 				))}
 			</nav>
 

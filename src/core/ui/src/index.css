@@ -523,6 +523,8 @@ a:focus-visible {
 }
 .sw-brand {
 	display: flex;
+	color: inherit;
+	text-decoration: none;
 	align-items: center;
 	gap: 10px;
 	padding: 0 16px 16px;
@@ -596,7 +598,15 @@ a:focus-visible {
 	border-left-color: var(--accent);
 }
 
-.sw-probe-label {
+.sw-nav-section {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+.sw-nav-section:first-child .sw-nav-heading {
+	padding-top: 2px;
+}
+.sw-nav-heading {
 	display: flex;
 	align-items: center;
 	gap: 6px;

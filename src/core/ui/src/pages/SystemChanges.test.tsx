@@ -85,21 +85,22 @@ describe('kill switch in the nav', () => {
 			</MemoryRouter>,
 		);
 
-	test('the entry appears beside Sleep inspection when on', async () => {
+	test('the entry sits between System and Settings when on', async () => {
 		vi.spyOn(api, 'getConfig').mockResolvedValue({});
 		nav();
-		const link = await screen.findByRole('link', { name: 'Patches' });
+		const link = await screen.findByRole('link', { name: 'System Patches' });
 		expect(link).toHaveAttribute('href', '/changes');
 		const labels = screen.getAllByRole('link').map(a => a.textContent);
-		expect(labels.indexOf('Patches')).toBe(labels.indexOf('Sleep inspection') + 1);
+		expect(labels.indexOf('System Patches')).toBe(labels.indexOf('System') + 1);
+		expect(labels.indexOf('Settings')).toBe(labels.indexOf('System Patches') + 1);
 	});
 
 	test('the entry is absent when switched off, and leaves the moment Settings saves', async () => {
 		vi.spyOn(api, 'getConfig').mockResolvedValue({ system_changes_enabled: 'true' });
 		nav();
-		await screen.findByRole('link', { name: 'Patches' });
+		await screen.findByRole('link', { name: 'System Patches' });
 		act(() => setSystemChangesEnabled(false));
-		expect(screen.queryByRole('link', { name: 'Patches' })).not.toBeInTheDocument();
+		expect(screen.queryByRole('link', { name: 'System Patches' })).not.toBeInTheDocument();
 	});
 
 	test('a stored false hides it once the config has resolved', async () => {
@@ -110,12 +111,12 @@ describe('kill switch in the nav', () => {
 			await get.mock.results[0]!.value;
 		});
 		expect(useSystemChangesEnabledValue()).toBe(false);
-		expect(screen.queryByRole('link', { name: 'Patches' })).not.toBeInTheDocument();
+		expect(screen.queryByRole('link', { name: 'System Patches' })).not.toBeInTheDocument();
 	});
 
 	test('an unreadable config shows the section rather than hiding it until a reload', async () => {
 		vi.spyOn(api, 'getConfig').mockRejectedValue(new Error('500'));
 		nav();
-		await screen.findByRole('link', { name: 'Patches' });
+		await screen.findByRole('link', { name: 'System Patches' });
 	});
 });
