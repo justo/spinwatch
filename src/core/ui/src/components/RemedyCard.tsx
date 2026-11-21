@@ -151,7 +151,6 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 			<header className="sw-card__head">
 				<span className="eyebrow">{remedy.title}</span>
 				<span className="sw-card__meta sw-remedy__badges">
-					{remedy.offered && <Badge tone="warn">Seen on your drives</Badge>}
 					<Badge tone={state.tone}>{state.label}</Badge>
 				</span>
 			</header>
