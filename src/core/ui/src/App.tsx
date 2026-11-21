@@ -20,7 +20,6 @@ import Settings from './pages/Settings';
 import System from './pages/System';
 import Debug from './pages/Debug';
 import Logs from './pages/Logs';
-import Capture from './pages/Capture';
 import ProcessDetail from './pages/ProcessDetail';
 import Inspection from './pages/Inspection';
 import SystemChanges from './pages/SystemChanges';
@@ -182,7 +181,6 @@ function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
 									<Route path="/logs" element={<Logs />} />
 									{/* Probe-only until core logged there too (#34); kept for old links. */}
 									<Route path="/probe/logs" element={<Navigate to="/logs" replace />} />
-									<Route path="/capture" element={<Capture />} />
 									{/* Unlisted routes — reachable by URL, not in nav */}
 									<Route path="/events" element={<Events />} />
 									<Route path="/markers" element={<ChangeMarkers />} />

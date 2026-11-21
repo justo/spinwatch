@@ -22,7 +22,6 @@ import { causesRoutes } from './causes';
 import { identitiesRoutes } from './identities';
 import { maintenanceRoutes } from './maintenance';
 import { platformRoutes } from './platform';
-import { captureRoutes } from './capture';
 import { inspectionRoutes } from './inspection';
 import { remedyRoutes } from './remedies';
 import { changesRoutes } from './changes';
@@ -65,7 +64,6 @@ export function apiRoutes(
 	app.route('/', causesRoutes(db));
 	app.route('/', maintenanceRoutes(db, onDatabaseReplaced));
 	app.route('/', platformRoutes(db, probe));
-	app.route('/', captureRoutes());
 	app.route('/', inspectionRoutes(db, pollIntervalSeconds));
 	app.route('/', remedyRoutes(db, pollIntervalSeconds, probe));
 	app.route('/', changesRoutes(db));
