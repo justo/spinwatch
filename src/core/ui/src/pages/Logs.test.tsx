@@ -140,3 +140,21 @@ describe('clear by identity (#528)', () => {
 		}
 	});
 });
+
+describe('clear pressed before a new query answers (#528)', () => {
+	test('still hides those lines when the new query returns them', async () => {
+		const old = { time: 1, level: 'WARN', msg: 'seen already', source: 'core' as const };
+		getLogs.mockResolvedValue({ entries: [old], has_more: false });
+		render(<Logs />);
+		await screen.findByText('seen already');
+
+		let answer!: (v: unknown) => void;
+		getLogs.mockReturnValueOnce(new Promise(r => (answer = r)));
+		fireEvent.click(screen.getByRole('button', { name: 'WARN' }));
+		fireEvent.click(screen.getByText('clear'));
+		answer({ entries: [old], has_more: false });
+		await waitFor(() => expect(getLogs).toHaveBeenCalledWith({ limit: 2000, level: 'WARN' }));
+		await new Promise(r => setTimeout(r, 0));
+		expect(screen.queryByText('seen already')).toBeNull();
+	});
+});

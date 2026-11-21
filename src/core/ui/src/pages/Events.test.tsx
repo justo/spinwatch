@@ -276,3 +276,15 @@ describe('Events (#528)', () => {
 		expect(get).toHaveBeenCalledTimes(2);
 	});
 });
+
+describe('Events load failure (#528)', () => {
+	test('says the load failed rather than that there are no wakes, and retries', async () => {
+		const get = vi.spyOn(api, 'getEvents').mockRejectedValueOnce(new Error('GET /api/events: 502'));
+		get.mockResolvedValueOnce([event()]);
+		show();
+		expect(await screen.findByRole('alert')).toHaveTextContent('GET /api/events: 502');
+		expect(screen.queryByText('No wake events recorded yet.')).toBeNull();
+		await userEvent.click(screen.getByRole('button', { name: /retry/ }));
+		expect(await screen.findByText('middlewared')).toBeInTheDocument();
+	});
+});

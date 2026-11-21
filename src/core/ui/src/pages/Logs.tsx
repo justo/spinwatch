@@ -20,7 +20,7 @@ export default function Logs() {
 	const [error, setError] = useState<string | null>(null);
 	const [nextIn, setNextIn] = useState(POLL_SECONDS);
 	// "clear" hides the lines on screen by identity; a poll that re-fetched them would otherwise undo it.
-	const [cleared, setCleared] = useState<{ query: string; counts: Map<string, number> } | null>(null);
+	const [cleared, setCleared] = useState<{ queries: string[]; counts: Map<string, number> } | null>(null);
 
 	// Debounce the search box so typing fires one server query per pause, not one
 	// per keystroke.
@@ -79,7 +79,7 @@ export default function Logs() {
 	}, [paused]);
 
 	const shown = useMemo(() => {
-		if (!cleared || cleared.query !== fetched.query) return fetched.lines;
+		if (!cleared || !cleared.queries.includes(fetched.query)) return fetched.lines;
 		const left = new Map(cleared.counts);
 		return fetched.lines.filter(l => {
 			const n = left.get(lineBase(l)) ?? 0;
@@ -91,7 +91,9 @@ export default function Logs() {
 	const clear = () => {
 		const counts = new Map<string, number>();
 		for (const l of fetched.lines) counts.set(lineBase(l), (counts.get(lineBase(l)) ?? 0) + 1);
-		setCleared({ query: fetched.query, counts });
+		// Also the query now selected: a clear pressed before its answer lands still holds for it.
+		const current = `${filter}|${source}|${debouncedSearch.trim()}`;
+		setCleared({ queries: [fetched.query, current], counts });
 	};
 	const errorCount = shown.filter(l => l.level.toUpperCase() === 'ERROR').length;
 

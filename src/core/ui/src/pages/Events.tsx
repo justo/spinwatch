@@ -230,6 +230,7 @@ export default function Events() {
 	const latestWake = useStore(s => s.latestWakeEvent);
 	const [events, setEvents] = useState<WakeEvent[]>([]);
 	const [loading, setLoading] = useState(true);
+	const [loadError, setLoadError] = useState<string | null>(null);
 	const [expanded, setExpanded] = useState<Set<number>>(new Set());
 	const [attrCache, setAttrCache] = useState<Record<number, WakeAttribution[]>>({});
 
@@ -247,8 +248,10 @@ export default function Events() {
 				try {
 					const e = await api.getEvents({ limit: 200 });
 					setEvents(prev => [...prev.filter(w => !e.some(x => x.id === w.id)), ...e].sort((a, b) => b.id - a.id));
-				} catch {
-					// Keep what is shown; the next wake or visit fetches again.
+					setLoadError(null);
+				} catch (err) {
+					// Rows already shown stay; the error matters only while there are none.
+					setLoadError(err instanceof Error ? err.message : String(err));
 				}
 			} while (again.current);
 			inFlight.current = null;
@@ -298,6 +301,13 @@ export default function Events() {
 				</header>
 				{loading ? (
 					<div className="loading">Loading…</div>
+				) : events.length === 0 && loadError ? (
+					<div className="sw-sysempty" role="alert">
+						Could not load wake events: {loadError}{' '}
+						<button type="button" className="sw-btn sw-btn--ghost" onClick={() => void load()}>
+							↻ retry
+						</button>
+					</div>
 				) : events.length === 0 ? (
 					<div className="events-empty">
 						<p>No wake events recorded yet.</p>
