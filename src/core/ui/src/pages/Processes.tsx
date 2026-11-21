@@ -1,0 +1,201 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router';
+import { containerIdentityLabel } from '@spinwatch/shared';
+import { api, type IdentityListItem } from '../api';
+import { processPath } from '../components/identity/route';
+import { useTimeFormat, fmtDatetime } from '../hooks/useTimeFormat';
+
+type Row = IdentityListItem & { app: string | null };
+
+type SortKey =
+	| 'process'
+	| 'program'
+	| 'app'
+	| 'wakes'
+	| 'sessions'
+	| 'reads'
+	| 'writes'
+	| 'pools'
+	| 'first_seen'
+	| 'last_seen';
+
+interface Column {
+	key: SortKey;
+	label: string;
+	num?: boolean;
+	value: (r: Row) => string | number | null;
+}
+
+const COLUMNS: Column[] = [
+	{ key: 'process', label: 'Process', value: r => r.process || r.raw_process },
+	{ key: 'program', label: 'Recognised as', value: r => r.program?.label ?? null },
+	{ key: 'app', label: 'App', value: r => r.app },
+	{ key: 'wakes', label: 'Wakes', num: true, value: r => r.wakes },
+	{ key: 'sessions', label: 'Events', num: true, value: r => r.sessions },
+	{ key: 'reads', label: 'Reads', num: true, value: r => r.reads },
+	{ key: 'writes', label: 'Writes', num: true, value: r => r.writes },
+	{ key: 'pools', label: 'Pools', value: r => (r.pools.length ? r.pools.join(', ') : null) },
+	{ key: 'first_seen', label: 'First seen', num: true, value: r => r.first_seen },
+	{ key: 'last_seen', label: 'Last seen', num: true, value: r => r.last_seen },
+];
+
+// An empty cell sorts last in either direction, so "Recognised as" ascending starts with a name.
+function compare(col: Column, dir: 1 | -1) {
+	return (a: Row, b: Row): number => {
+		const x = col.value(a);
+		const y = col.value(b);
+		if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+		const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y));
+		return c * dir || b.wakes - a.wakes || a.id - b.id;
+	};
+}
+
+const HI_WAKES = 200;
+
+export default function Processes() {
+	const { hour12 } = useTimeFormat();
+	const [rows, setRows] = useState<Row[] | null>(null);
+	const [error, setError] = useState<string | null>(null);
+	const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'wakes', dir: -1 });
+
+	const load = useCallback(() => {
+		setError(null);
+		api.listIdentities().then(
+			list =>
+				setRows(
+					list.map(r => ({
+						...r,
+						app: containerIdentityLabel({
+							composeProject: r.compose_project,
+							composeService: r.compose_service,
+							containerName: r.container_name,
+						}),
+					})),
+				),
+			err => setError(err instanceof Error ? err.message : String(err)),
+		);
+	}, []);
+	useEffect(load, [load]);
+
+	const sorted = useMemo(() => {
+		if (!rows) return null;
+		const col = COLUMNS.find(c => c.key === sort.key)!;
+		return [...rows].sort(compare(col, sort.dir));
+	}, [rows, sort]);
+
+	const maxWakes = rows?.reduce((m, r) => Math.max(m, r.wakes), 0) ?? 0;
+
+	function sortBy(col: Column) {
+		setSort(s =>
+			s.key === col.key ? { key: s.key, dir: s.dir === 1 ? -1 : 1 } : { key: col.key, dir: col.num ? -1 : 1 },
+		);
+	}
+
+	return (
+		<div>
+			<section className="sw-card">
+				<header className="sw-card__head">
+					<span className="eyebrow">Processes seen</span>
+					{rows && <span className="sw-card__meta">{rows.length} processes · all retained history</span>}
+				</header>
+				{error && !rows ? (
+					<div className="sw-sysempty" role="alert">
+						Could not load processes: {error}{' '}
+						<button type="button" className="sw-btn sw-btn--ghost" onClick={load}>
+							↻ retry
+						</button>
+					</div>
+				) : !sorted ? (
+					<div className="loading">Loading…</div>
+				) : sorted.length === 0 ? (
+					<div className="sw-sysempty">No processes seen yet.</div>
+				) : (
+					<div className="sw-table-wrap">
+						<table className="sw-table sw-table--stack sw-proc-table">
+							<thead>
+								<tr>
+									{COLUMNS.map(col => {
+										const active = sort.key === col.key;
+										return (
+											<th
+												key={col.key}
+												className={col.num ? 'sw-table__num' : undefined}
+												aria-sort={active ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}
+											>
+												<button
+													type="button"
+													className={'sw-sort' + (active ? ' is-active' : '')}
+													onClick={() => sortBy(col)}
+												>
+													{col.label}
+													<span className="sw-sort__arrow" aria-hidden>
+														{active ? (sort.dir === 1 ? '▲' : '▼') : ''}
+													</span>
+												</button>
+											</th>
+										);
+									})}
+								</tr>
+							</thead>
+							<tbody>
+								{sorted.map(r => {
+									const barW = maxWakes > 0 ? Math.round((r.wakes / maxWakes) * 100) : 0;
+									const hi = r.wakes > HI_WAKES;
+									return (
+										<tr key={r.id}>
+											<td data-label="Process">
+												<Link
+													to={processPath(r.id)}
+													className="sw-linkish sw-mono"
+													style={{ color: 'var(--fg-0)' }}
+													title={r.raw_process !== r.process ? `Captured as ${r.raw_process}` : undefined}
+												>
+													{r.process || r.raw_process}
+												</Link>
+											</td>
+											<td data-label="Recognised as" className={r.program ? undefined : 'sw-fg-3'}>
+												{r.program?.label ?? '—'}
+											</td>
+											<td data-label="App" className={r.app ? undefined : 'sw-fg-3'}>
+												{r.app ?? '—'}
+											</td>
+											<td data-label="Wakes" className="sw-table__num">
+												<div className="sw-proc-wakes">
+													<div className="sw-wake-bar-track">
+														<div
+															className="sw-wake-bar-fill"
+															style={{ width: barW + '%', background: hi ? 'var(--warn)' : 'var(--accent-dim)' }}
+														/>
+													</div>
+													<span className={'sw-tnum' + (hi ? ' sw-num--warn' : '')}>{r.wakes.toLocaleString()}</span>
+												</div>
+											</td>
+											<td data-label="Events" className="sw-table__num sw-mono">
+												{r.sessions.toLocaleString()}
+											</td>
+											<td data-label="Reads" className="sw-table__num sw-mono">
+												{r.reads.toLocaleString()}
+											</td>
+											<td data-label="Writes" className="sw-table__num sw-mono">
+												{r.writes.toLocaleString()}
+											</td>
+											<td data-label="Pools" className={r.pools.length ? 'sw-mono' : 'sw-fg-3'}>
+												{r.pools.length ? r.pools.join(', ') : '—'}
+											</td>
+											<td data-label="First seen" className="sw-table__num sw-mono">
+												{fmtDatetime(r.first_seen, hour12)}
+											</td>
+											<td data-label="Last seen" className="sw-table__num sw-mono">
+												{fmtDatetime(r.last_seen, hour12)}
+											</td>
+										</tr>
+									);
+								})}
+							</tbody>
+						</table>
+					</div>
+				)}
+			</section>
+		</div>
+	);
+}

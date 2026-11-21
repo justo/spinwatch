@@ -488,6 +488,24 @@ export type IdentityAuditEntry = {
 	trigger: string | null; // 'boot' | 'manual'
 };
 
+// One row of GET /api/identities: an identity with its lifetime totals.
+export type IdentityListItem = {
+	id: number;
+	process: string;
+	raw_process: string;
+	container_name: string;
+	compose_project: string;
+	compose_service: string;
+	first_seen: number;
+	last_seen: number;
+	wakes: number;
+	sessions: number;
+	reads: number;
+	writes: number;
+	pools: string[];
+	program: { id: string; label: string } | null;
+};
+
 export type IdentityActivity = {
 	sessions: number;
 	wakes: number;

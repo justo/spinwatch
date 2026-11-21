@@ -21,6 +21,7 @@ import System from './pages/System';
 import Debug from './pages/Debug';
 import Logs from './pages/Logs';
 import ProcessDetail from './pages/ProcessDetail';
+import Processes from './pages/Processes';
 import Inspection from './pages/Inspection';
 import SystemChanges from './pages/SystemChanges';
 import ChangeMarkers from './pages/ChangeMarkers';
@@ -185,10 +186,7 @@ function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
 									<Route path="/events" element={<Events />} />
 									<Route path="/markers" element={<ChangeMarkers />} />
 									<Route path="/markers/:id" element={<ChangeMarkers />} />
-									<Route
-										path="/processes"
-										element={<div className="sw-sysempty">The process list is not built yet.</div>}
-									/>
+									<Route path="/processes" element={<Processes />} />
 									<Route path="/processes/:id" element={<ProcessDetail />} />
 									<Route path="/debug" element={<Debug />} />
 									{Preview && (

@@ -76,3 +76,17 @@ describe('GET /identities/:id/events', () => {
 		expect((await get(a, '/identities/abc/events')).status).toBe(400);
 	});
 });
+
+describe('GET /identities', () => {
+	test('lists identities with the matched program named, and null when none matched', async () => {
+		const a = app();
+		const id = identity(a.db);
+		event(a.db, id, T);
+		const res = await get(a, '/identities');
+		expect(res.status).toBe(200);
+		const rows = (await res.json()) as { id: number; sessions: number; program: unknown; known_cause?: unknown }[];
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({ id, sessions: 1, program: null });
+		expect(rows[0]).not.toHaveProperty('known_cause');
+	});
+});
