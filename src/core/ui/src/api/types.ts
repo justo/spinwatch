@@ -41,7 +41,7 @@ export type Disk = {
 	// observed tier — `present` is what stops that being drawn as live.
 	last_seen_at: number | null;
 	present: boolean;
-	wake_count_today: number;
+	wake_count_24h: number;
 	wake_count_7d: number;
 	profile: DriveProfile;
 };

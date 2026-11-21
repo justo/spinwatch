@@ -349,7 +349,7 @@ export function PoolTimelinePanel({
 									{stats.asleepPct === null ? '—' : `${stats.asleepPct}%`}
 								</b>
 							</span>
-							<span style={{ fontSize: 10, color: 'var(--fg-3)' }}>
+							<span style={{ fontSize: 10, color: 'var(--fg-3)' }} title="Spin-ups from sleep in the visible window">
 								wakes{' '}
 								<b style={{ color: stats.wakes > 10 ? 'var(--warn)' : 'var(--fg-1)', fontWeight: 600 }}>
 									{stats.wakes}
@@ -525,7 +525,10 @@ export function PoolTimelinePanel({
 																	{dStat.asleepPct === null ? '—' : `${dStat.asleepPct}%`}
 																</b>
 															</span>
-															<span style={{ fontSize: 9.5, color: 'var(--fg-3)' }}>
+															<span
+																style={{ fontSize: 9.5, color: 'var(--fg-3)' }}
+																title="Spin-ups from sleep in the visible window"
+															>
 																wakes{' '}
 																<b style={{ color: dStat.wakes > 10 ? 'var(--warn)' : 'var(--fg-1)', fontWeight: 600 }}>
 																	{dStat.wakes}

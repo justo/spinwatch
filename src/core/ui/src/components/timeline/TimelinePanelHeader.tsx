@@ -99,7 +99,7 @@ export function TimelinePanelHeader({
 					<span style={{ fontSize: 10, color: 'var(--fg-3)' }}>
 						asleep <b style={{ color: 'var(--fg-1)', fontWeight: 600 }}>{asleepPct === null ? '—' : `${asleepPct}%`}</b>
 					</span>
-					<span style={{ fontSize: 10, color: 'var(--fg-3)' }}>
+					<span style={{ fontSize: 10, color: 'var(--fg-3)' }} title="Spin-ups from sleep in the visible window">
 						wakes <b style={{ color: wakes > 10 ? 'var(--warn)' : 'var(--fg-1)', fontWeight: 600 }}>{wakes}</b>
 					</span>
 					{showVdev && (
