@@ -54,7 +54,6 @@ REMOTE_FILES=(
   spinwatch-images.tar.gz
   infra/docker-compose.yml
   infra/docker-compose.local.yml
-  infra/docker-compose.probe.yml
   infra/remote-load.sh
 )
 
