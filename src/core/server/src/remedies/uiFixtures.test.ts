@@ -35,7 +35,7 @@ function drift(fixture: RemedyVariant): string[] {
 
 describe('UI remedy fixtures match the rendered plan', () => {
 	test('vitest fixture', () => {
-		const variants = remedyFixture().diy?.variants ?? [];
+		const variants = remedyFixture().diy.variants;
 		expect(variants.length).toBeGreaterThan(0);
 		expect(variants.flatMap(drift)).toEqual([]);
 		expect(variants[0]!.host.reason).toBe(real(variants[0]!).host.reason);

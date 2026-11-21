@@ -4584,12 +4584,6 @@ a:focus-visible {
 	max-width: 980px;
 	min-width: 0;
 }
-.sw-remedies__watching > summary {
-	cursor: pointer;
-	font-size: var(--t-sm);
-	color: var(--fg-3);
-	margin-bottom: 12px;
-}
 .sw-remedy {
 	min-width: 0;
 }
@@ -4623,8 +4617,7 @@ a:focus-visible {
 .sw-remedy__dim {
 	color: var(--fg-3);
 }
-.sw-remedy__section-title,
-.sw-remedy__path-title {
+.sw-remedy__section-title {
 	margin: 0 0 6px;
 	font-family: var(--font-mono);
 	font-size: var(--t-xs);
@@ -4632,10 +4625,6 @@ a:focus-visible {
 	color: var(--fg-3);
 	text-transform: uppercase;
 	letter-spacing: 0.08em;
-}
-.sw-remedy__path-title {
-	color: var(--fg-1);
-	font-size: var(--t-sm);
 }
 .sw-remedy__evidence {
 	list-style: none;

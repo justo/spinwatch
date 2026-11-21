@@ -53,7 +53,7 @@ function Artefact({ artefact }: { artefact: RemedyArtefact }) {
 
 function DoItYourself({ remedy }: { remedy: RemedyView }) {
 	const [index, setIndex] = useState(0);
-	const diy = remedy.diy!;
+	const diy = remedy.diy;
 	const variant = diy.variants[Math.min(index, diy.variants.length - 1)]!;
 	return (
 		<>
@@ -91,32 +91,18 @@ function DoItYourself({ remedy }: { remedy: RemedyView }) {
 
 type PathId = 'diy' | 'managed';
 const PATH_TITLE: Record<PathId, string> = { diy: 'Do it yourself', managed: 'SpinWatch managed' };
+const PATHS: PathId[] = ['diy', 'managed'];
 
 function Paths({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => void }) {
-	const s = remedy.status.state;
-	const paths: PathId[] = [];
-	if (remedy.diy) paths.push('diy');
-	if (remedy.offered || ACTIVE_STATES.has(s) || remedy.managed.recorded) paths.push('managed');
-	const ours = s === 'applied_by_spinwatch' || remedy.managed.recorded !== null;
-	const [picked, setPicked] = useState<PathId>(ours ? 'managed' : 'diy');
-	if (paths.length === 0) return null;
-	const current = paths.includes(picked) ? picked : paths[0]!;
+	const ours = remedy.status.state === 'applied_by_spinwatch' || remedy.managed.recorded !== null;
+	const [current, setPicked] = useState<PathId>(ours ? 'managed' : 'diy');
 	const panel = (p: PathId) =>
 		p === 'diy' ? <DoItYourself remedy={remedy} /> : <ManagedPath remedy={remedy} onChanged={onChanged} />;
-
-	if (paths.length === 1) {
-		return (
-			<div className="sw-remedy__path" data-path={current}>
-				<h3 className="sw-remedy__path-title">{PATH_TITLE[current]}</h3>
-				{panel(current)}
-			</div>
-		);
-	}
 	// Both panels stay mounted so a typed key or a chosen pool survives switching tabs.
 	return (
 		<div className="sw-remedy__paths">
 			<div className="sw-tabs sw-remedy__tabs" role="tablist" aria-label="How to apply it">
-				{paths.map(p => (
+				{PATHS.map(p => (
 					<button
 						key={p}
 						type="button"
@@ -131,7 +117,7 @@ function Paths({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => voi
 					</button>
 				))}
 			</div>
-			{paths.map(p => (
+			{PATHS.map(p => (
 				<div
 					key={p}
 					role="tabpanel"
@@ -165,7 +151,7 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 			<header className="sw-card__head">
 				<span className="eyebrow">{remedy.title}</span>
 				<span className="sw-card__meta sw-remedy__badges">
-					<Badge tone={remedy.offered ? 'warn' : 'neutral'}>{remedy.offered ? 'Offered' : 'Not offered'}</Badge>
+					{remedy.offered && <Badge tone="warn">Seen on your drives</Badge>}
 					<Badge tone={state.tone}>{state.label}</Badge>
 				</span>
 			</header>
@@ -178,7 +164,7 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 
 				{remedy.evidence.length > 0 && (
 					<section className="sw-remedy__section" data-section="why">
-						<h3 className="sw-remedy__section-title">Why it is offered</h3>
+						<h3 className="sw-remedy__section-title">Seen on your drives</h3>
 						<ul className="sw-remedy__evidence">
 							{remedy.evidence.map(e => (
 								<li key={`${e.kind}:${e.cause ?? ''}:${e.disk_id}`}>
@@ -198,26 +184,24 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 					</section>
 				)}
 
-				{remedy.offered && (
-					<div className="sw-remedy__cols">
-						<section className="sw-remedy__section" data-section="changes">
-							<h3 className="sw-remedy__section-title">What it changes</h3>
-							<ul className="sw-remedy__list">
-								{remedy.changes.map(c => (
-									<li key={c}>{c}</li>
-								))}
-							</ul>
-						</section>
-						<section className="sw-remedy__section" data-section="costs">
-							<h3 className="sw-remedy__section-title">What it costs</h3>
-							<ul className="sw-remedy__list sw-remedy__list--costs">
-								{remedy.costs.map(c => (
-									<li key={c}>{c}</li>
-								))}
-							</ul>
-						</section>
-					</div>
-				)}
+				<div className="sw-remedy__cols">
+					<section className="sw-remedy__section" data-section="changes">
+						<h3 className="sw-remedy__section-title">What it changes</h3>
+						<ul className="sw-remedy__list">
+							{remedy.changes.map(c => (
+								<li key={c}>{c}</li>
+							))}
+						</ul>
+					</section>
+					<section className="sw-remedy__section" data-section="costs">
+						<h3 className="sw-remedy__section-title">What it costs</h3>
+						<ul className="sw-remedy__list sw-remedy__list--costs">
+							{remedy.costs.map(c => (
+								<li key={c}>{c}</li>
+							))}
+						</ul>
+					</section>
+				</div>
 
 				<section className="sw-remedy__status" data-section="status" data-state={remedy.status.state}>
 					<p className="sw-remedy__text">{remedy.status.summary}</p>

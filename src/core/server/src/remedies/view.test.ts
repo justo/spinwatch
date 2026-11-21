@@ -51,15 +51,15 @@ describe('buildSystemChanges', () => {
 				summary: flagged.summary,
 			},
 		]);
-		expect(r.diy?.variants.map(v => v.host.pool)).toEqual(['fast']);
+		expect(r.diy.variants.map(v => v.host.pool)).toEqual(['fast']);
 	});
 
-	test('nothing flagged: no offer, no script, and a reason', () => {
+	test('nothing flagged: not seen, but the steps are still there', () => {
 		const r = spindown({ evidence: [tolerant] });
 		expect(r.offered).toBe(false);
-		expect(r.diy).toBeNull();
+		expect(r.diy.variants.length).toBeGreaterThan(0);
 		expect(r.evidence).toEqual([]);
-		expect(r.not_offered).toContain('No drive');
+		expect(r.not_offered).toContain('apply it anyway');
 	});
 
 	test('no evidence at all is no offer either', () => {
@@ -91,18 +91,6 @@ describe('buildSystemChanges', () => {
 			});
 			expect(r.offered).toBe(false);
 			expect(r.diy).not.toBeNull();
-		});
-	}
-
-	for (const state of ['not_applied', 'unknown'] as const) {
-		test(`${state} with no evidence renders no script`, () => {
-			const r = spindown({
-				evidence: [tolerant],
-				statuses: new Map([
-					['truenas-spindown', { state, summary: 's', facts: [], in_effect: null, confirmed: false }],
-				]),
-			});
-			expect(r.diy).toBeNull();
 		});
 	}
 });

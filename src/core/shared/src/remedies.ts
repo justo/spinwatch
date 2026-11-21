@@ -1,4 +1,4 @@
-// System changes (#425): remedies SpinWatch can guide, offered only on evidence.
+// System changes (#425): remedies SpinWatch can guide or apply, each with the evidence it has seen.
 
 export type RemedyId = 'truenas-spindown';
 
@@ -151,8 +151,9 @@ export type RemedyView = {
 	id: RemedyId;
 	title: string;
 	summary: string;
+	// Whether SpinWatch has measured the problem on a drive. Informational: every remedy is available either way.
 	offered: boolean;
-	// Why it is not offered, when it is not.
+	// What to tell the operator when it has not.
 	not_offered: string | null;
 	evidence: RemedyEvidenceView[];
 	changes: string[];
@@ -160,8 +161,7 @@ export type RemedyView = {
 	links: RemedyLink[];
 	version: RemedyVersionView;
 	status: RemedyStatusView;
-	// Rendered for an offered remedy, or one in ACTIVE_STATES so its undo stays reachable.
-	diy: RemedyDiyPlan | null;
+	diy: RemedyDiyPlan;
 	managed: RemedyManagedView;
 };
 

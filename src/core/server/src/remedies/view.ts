@@ -1,5 +1,4 @@
 import {
-	ACTIVE_STATES,
 	type RemedyEvidenceView,
 	type RemedyId,
 	type RemedyManagedView,
@@ -97,7 +96,7 @@ export function remedyView(r: Remedy, inputs: ViewInputs): RemedyView {
 		links: r.links,
 		version: versionView(r, inputs.version, gate),
 		status,
-		diy: offered || ACTIVE_STATES.has(status.state) ? r.plan(inputs.context) : null,
+		diy: r.plan(inputs.context),
 		managed: managed(r, gate, inputs.version, inputs.managed ?? NO_MANAGED_FACTS),
 	};
 }

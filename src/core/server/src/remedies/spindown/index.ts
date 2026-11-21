@@ -39,7 +39,8 @@ export const spindown: Remedy = {
 		{ label: 'SpinWatch #424', url: 'https://github.com/justo/spinwatch/issues/424' },
 	],
 	applies: spindownApplies,
-	notOffered: 'No drive shows its idle timer being reset, so there is nothing for this to fix.',
+	notOffered:
+		'SpinWatch has not yet seen a drive’s idle timer being reset. If you know your drives are affected, apply it anyway.',
 	plan: planSpindown,
 	status: spindownStatus,
 	managedPlan: managedSpindown,
