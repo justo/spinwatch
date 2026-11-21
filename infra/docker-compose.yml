@@ -43,8 +43,8 @@ services:
       # TEMPORARY (replacement capture) — shared with core, which reads it at
       # /capture. See tools/replace-capture/README.md.
       - spinwatch-capture:/capture
-    # No port: core reaches the probe over the Unix socket. For a TCP debug port,
-    # see docs/PROBE-STANDALONE.md — it needs DEBUG_PORT and API_KEY together (#480).
+    # No port: core reaches the probe over the Unix socket. For a TCP debug port, add
+    # ports "127.0.0.1:7072:7072" and both DEBUG_PORT: "7072" and API_KEY (#480).
     environment:
       SOCKET_PATH: /run/spinwatch/probe.sock
       LOG_LEVEL: ${LOG_LEVEL:-info}
