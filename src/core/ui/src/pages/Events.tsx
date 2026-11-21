@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import type { WakeEvent, WakeAttribution, WakeTie, AttributionSource, ScheduledMatchDTO } from '../api';
 import { containerIdentityLabel } from '@spinwatch/shared';
@@ -230,23 +230,49 @@ export default function Events() {
 	const latestWake = useStore(s => s.latestWakeEvent);
 	const [events, setEvents] = useState<WakeEvent[]>([]);
 	const [loading, setLoading] = useState(true);
+	const [loadError, setLoadError] = useState<string | null>(null);
 	const [expanded, setExpanded] = useState<Set<number>>(new Set());
 	const [attrCache, setAttrCache] = useState<Record<number, WakeAttribution[]>>({});
 
-	useEffect(() => {
-		api
-			.getEvents({ limit: 200 })
-			.then(e =>
-				setEvents(prev => [...prev.filter(w => !e.some(x => x.id === w.id)), ...e].sort((a, b) => b.id - a.id)),
-			)
-			.catch(() => {})
-			.finally(() => setLoading(false));
+	// One fetch at a time: a burst of wakes in one tick collapses into a single follow-up.
+	const inFlight = useRef<Promise<void> | null>(null);
+	const again = useRef(false);
+	const load = useCallback((): Promise<void> => {
+		if (inFlight.current) {
+			again.current = true;
+			return inFlight.current;
+		}
+		const run = async () => {
+			do {
+				again.current = false;
+				try {
+					const e = await api.getEvents({ limit: 200 });
+					setEvents(prev => [...prev.filter(w => !e.some(x => x.id === w.id)), ...e].sort((a, b) => b.id - a.id));
+					setLoadError(null);
+				} catch (err) {
+					// Rows already shown stay; the error matters only while there are none.
+					setLoadError(err instanceof Error ? err.message : String(err));
+				}
+			} while (again.current);
+			inFlight.current = null;
+		};
+		inFlight.current = run();
+		return inFlight.current;
 	}, []);
 
 	useEffect(() => {
-		if (latestWake === null) return;
-		setEvents(prev => (prev.length > 0 && prev[0].id === latestWake.id ? prev : [latestWake, ...prev]));
-	}, [latestWake]);
+		load().finally(() => setLoading(false));
+	}, [load]);
+
+	// The SSE payload lacks the process link and scheduled line, so the row is
+	// shown at once and then replaced by the full one (#528).
+	// A wake that arrived before this page mounted is in the initial fetch already.
+	const wakeAtMount = useRef(latestWake);
+	useEffect(() => {
+		if (latestWake === null || latestWake === wakeAtMount.current) return;
+		setEvents(prev => (prev.some(w => w.id === latestWake.id) ? prev : [latestWake, ...prev]));
+		load();
+	}, [latestWake, load]);
 
 	function toggle(id: number) {
 		setExpanded(prev => {
@@ -275,6 +301,13 @@ export default function Events() {
 				</header>
 				{loading ? (
 					<div className="loading">Loading…</div>
+				) : events.length === 0 && loadError ? (
+					<div className="sw-sysempty" role="alert">
+						Could not load wake events: {loadError}{' '}
+						<button type="button" className="sw-btn sw-btn--ghost" onClick={() => void load()}>
+							↻ retry
+						</button>
+					</div>
 				) : events.length === 0 ? (
 					<div className="events-empty">
 						<p>No wake events recorded yet.</p>
@@ -304,6 +337,13 @@ export default function Events() {
 										<Fragment key={e.id}>
 											<tr
 												onClick={() => toggle(e.id)}
+												onKeyDown={k => {
+													if (k.target !== k.currentTarget || (k.key !== 'Enter' && k.key !== ' ')) return;
+													k.preventDefault();
+													toggle(e.id);
+												}}
+												tabIndex={0}
+												aria-expanded={isOpen}
 												style={{ cursor: 'pointer', userSelect: 'none' }}
 												title="Click to expand all attributions"
 											>

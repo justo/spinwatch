@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
 	MIN,
 	HOUR,
@@ -55,6 +55,82 @@ describe('axisTicks', () => {
 		expect(ticks.length).toBeGreaterThan(0);
 		for (const t of ticks) expect(t.t % step).toBe(0);
 		expect(ticks.every(t => t.t >= 0 && t.t <= 24 * HOUR)).toBe(true);
+	});
+});
+
+describe('axisTicks in local time (#528)', () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	it('lands on whole local hours in a half-hour zone', () => {
+		vi.stubEnv('TZ', 'Asia/Kolkata');
+		expect(new Date(Date.UTC(2026, 0, 1)).getMinutes()).toBe(30);
+		const start = Date.UTC(2026, 10, 20, 0, 0);
+		for (const tk of axisTicks(start, start + 24 * HOUR, 6)) {
+			const d = new Date(tk.t);
+			expect(d.getMinutes()).toBe(0);
+			expect(d.getHours() % 6).toBe(0);
+			expect(tk.major).toBe(d.getHours() === 0);
+		}
+	});
+
+	it('puts day ticks on local midnight', () => {
+		vi.stubEnv('TZ', 'America/New_York');
+		const start = Date.UTC(2026, 10, 1);
+		const ticks = axisTicks(start, start + 7 * DAY, 6);
+		expect(ticks.length).toBeGreaterThan(0);
+		for (const tk of ticks) {
+			const d = new Date(tk.t);
+			expect([d.getHours(), d.getMinutes()]).toEqual([0, 0]);
+			expect(tk.major).toBe(true);
+		}
+	});
+
+	it('steps wall-clock hours across a DST change', () => {
+		vi.stubEnv('TZ', 'America/New_York');
+		const start = Date.UTC(2026, 10, 1, 0);
+		const hours = axisTicks(start, start + 24 * HOUR, 6).map(tk => new Date(tk.t).getHours());
+		expect(hours.every(h => h % 6 === 0)).toBe(true);
+	});
+});
+
+describe('axisTicks edge cases (#528)', () => {
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	it('keeps whole hours where DST skips midnight', () => {
+		vi.stubEnv('TZ', 'America/Santiago');
+		const start = new Date(2026, 8, 5, 22).getTime();
+		const hours = axisTicks(start, start + 24 * HOUR, 6).map(tk => new Date(tk.t).getHours());
+		expect(hours.length).toBeGreaterThan(0);
+		expect(hours.every(h => h % 6 === 0 || h === 1)).toBe(true);
+		expect(hours).toContain(6);
+	});
+
+	it('puts weekly ticks on Sundays', () => {
+		vi.stubEnv('TZ', 'America/New_York');
+		const start = new Date(2026, 8, 1).getTime();
+		const ticks = axisTicks(start, start + 60 * DAY, 6);
+		expect(ticks.length).toBeGreaterThan(0);
+		for (const tk of ticks) expect(new Date(tk.t).getDay()).toBe(0);
+	});
+
+	it('returns nothing for a window that is not one', () => {
+		expect(axisTicks(Number.NaN, HOUR)).toEqual([]);
+		expect(axisTicks(0, Number.POSITIVE_INFINITY)).toEqual([]);
+		expect(axisTicks(HOUR, 0)).toEqual([]);
+		expect(axisTicks(1e16, 1e16 + HOUR)).toEqual([]);
+	});
+
+	it('finds ticks late in a day without missing any', () => {
+		vi.stubEnv('TZ', 'America/New_York');
+		const start = new Date(2026, 10, 1, 23, 7).getTime();
+		const ticks = axisTicks(start, start + 30 * MIN, 6);
+		expect(ticks.map(tk => new Date(tk.t).getMinutes())).toEqual(
+			[10, 15, 20, 25, 30, 35].filter(m => m >= 10 && m <= 37),
+		);
 	});
 });
 

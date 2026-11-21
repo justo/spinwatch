@@ -1,5 +1,6 @@
 import { describe, test, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { useStore } from '../store';
 import Drives from './Drives';
 import { api } from '../api';
 import type { Disk } from '../api';
@@ -28,6 +29,7 @@ function disk(p: Partial<Disk> = {}): Disk {
 
 beforeEach(() => {
 	vi.restoreAllMocks();
+	useStore.getState().setDrives([]);
 });
 
 describe('the State column', () => {
@@ -98,5 +100,26 @@ describe('the State column', () => {
 
 		await waitFor(() => expect(screen.getByText('No Data')).toBeInTheDocument());
 		expect(screen.queryByText('Asleep')).not.toBeInTheDocument();
+	});
+});
+
+describe('live updates (#528)', () => {
+	test('a state change over SSE shows without a reload', async () => {
+		vi.spyOn(api, 'getDisks').mockResolvedValue([disk({ id: 1, current_tier: 'sleep' })]);
+		useStore.getState().setDrives([disk({ id: 1, current_tier: 'sleep' })]); // App's loadDrives
+		render(<Drives />);
+		await screen.findByText('Asleep');
+
+		act(() => useStore.getState().updateDrive({ id: 1, current_tier: 'spinning' }));
+		expect(await screen.findByText('Spinning')).toBeInTheDocument();
+	});
+});
+
+describe('the fetch refreshes the store (#528)', () => {
+	test('a drive pulled since the app loaded reads as missing', async () => {
+		useStore.getState().setDrives([disk({ id: 1, present: true, current_tier: 'spinning' })]);
+		vi.spyOn(api, 'getDisks').mockResolvedValue([disk({ id: 1, present: false, current_tier: 'spinning' })]);
+		render(<Drives />);
+		expect(await screen.findByText('Missing')).toBeInTheDocument();
 	});
 });

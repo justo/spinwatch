@@ -116,3 +116,18 @@ describe('Settings: stored write key follows connection changes', () => {
 		await waitFor(() => expect(document.querySelector('[data-section="stored-write-key"]')).toBeNull());
 	});
 });
+
+describe('Settings: a failed load (#528)', () => {
+	test('says so and retries, rather than loading forever', async () => {
+		const get = vi.spyOn(api, 'getConfig').mockRejectedValueOnce(new Error('GET /api/config: 502'));
+		get.mockResolvedValueOnce({});
+		render(
+			<TimeFormatProvider>
+				<Settings />
+			</TimeFormatProvider>,
+		);
+		expect(await screen.findByRole('alert')).toHaveTextContent('GET /api/config: 502');
+		fireEvent.click(screen.getByRole('button', { name: /retry/ }));
+		expect(await screen.findByRole('switch', { name: 'Show Patches' })).toBeInTheDocument();
+	});
+});

@@ -111,10 +111,41 @@ export interface AxisTick {
 	major: boolean;
 } // labels formatted by the component
 
+// Aligned to the viewer's local clock, not UTC: a 6h step lands on 00/06/12/18
+// local, days on local midnight, and half-hour zones get whole local hours (#528).
 export function axisTicks(start: number, end: number, target = 6): AxisTick[] {
+	if (Number.isNaN(new Date(start).getTime()) || Number.isNaN(new Date(end).getTime()) || end < start) return [];
 	const step = chooseStep(end - start, target);
 	const ticks: AxisTick[] = [];
-	let t = Math.ceil(start / step) * step;
-	for (; t <= end; t += step) ticks.push({ t, major: t % DAY === 0 });
+	const first = new Date(start);
+	const [y, m, d0] = [first.getFullYear(), first.getMonth(), first.getDate()];
+	const dayStep = step >= DAY ? step / DAY : 0;
+	const stepMin = step / MIN;
+	const perDay = dayStep ? 1 : DAY / step;
+	for (let day = 0; ; day++) {
+		const midnight = new Date(y, m, d0 + day).getTime();
+		if (midnight > end) break;
+		if (dayStep && (localDayNumber(new Date(midnight)) + (dayStep === 7 ? SUNDAY_OFFSET : 0)) % dayStep !== 0) continue;
+		// Skip to the first step at or after start rather than building a day's worth of Dates.
+		// The margin covers a DST shift moving that day's wall clock against `step`.
+		const k0 =
+			day === 0 && !dayStep ? Math.max(0, Math.floor((start - midnight) / step) - Math.ceil(HOUR / step) - 1) : 0;
+		for (let k = k0; k < perDay; k++) {
+			// Built from fields, not setMinutes on midnight: where DST skips 00:00 midnight is 01:00.
+			const t = dayStep ? midnight : new Date(y, m, d0 + day, 0, k * stepMin).getTime();
+			if (t > end) break;
+			if (t >= start && (ticks.length === 0 || t > ticks[ticks.length - 1].t)) {
+				ticks.push({ t, major: k === 0 });
+			}
+		}
+	}
 	return ticks;
+}
+
+// Day 0 (1970-01-01) was a Thursday; this shifts weekly ticks onto Sundays.
+const SUNDAY_OFFSET = 4;
+
+// Days since the epoch on the local calendar, so multi-day steps stay put as the window pans.
+function localDayNumber(d: Date): number {
+	return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY);
 }

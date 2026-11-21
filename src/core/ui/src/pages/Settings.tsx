@@ -52,13 +52,20 @@ export default function Settings() {
 	const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
 	const [connectionRevision, setConnectionRevision] = useState(0);
 
+	const [loadError, setLoadError] = useState<string | null>(null);
+	const [loadAttempt, setLoadAttempt] = useState(0);
+
 	useEffect(() => {
-		api.getConfig().then(cfg => {
-			const d = parseDraft(cfg);
-			setSaved(d);
-			setDraft(d);
-		});
-	}, []);
+		setLoadError(null);
+		api.getConfig().then(
+			cfg => {
+				const d = parseDraft(cfg);
+				setSaved(d);
+				setDraft(d);
+			},
+			e => setLoadError(e instanceof Error ? e.message : String(e)),
+		);
+	}, [loadAttempt]);
 
 	function set<K extends keyof Draft>(key: K, val: Draft[K]) {
 		setDraft(prev => (prev ? { ...prev, [key]: val } : prev));
@@ -100,6 +107,16 @@ export default function Settings() {
 	const { hour12, setHour12 } = useTimeFormat();
 	const dirty = draft && saved && JSON.stringify(draft) !== JSON.stringify(saved);
 
+	if (!draft && loadError) {
+		return (
+			<div className="sw-sysempty" role="alert">
+				Could not load settings: {loadError}{' '}
+				<button type="button" className="sw-btn sw-btn--ghost" onClick={() => setLoadAttempt(n => n + 1)}>
+					↻ retry
+				</button>
+			</div>
+		);
+	}
 	if (!draft) return <div className="loading">Loading settings…</div>;
 
 	return (

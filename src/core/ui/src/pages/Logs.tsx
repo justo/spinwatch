@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import type { LogLine } from '../api';
 import { StatPill } from '../components/ui/StatPill';
-import { LogViewer, sourceOf, type LevelChip, type SourceChip } from '../components/LogViewer';
+import { LogViewer, lineBase, sourceOf, type LevelChip, type SourceChip } from '../components/LogViewer';
 
 const POLL_MS = 10_000;
 const POLL_SECONDS = POLL_MS / 1000;
@@ -10,7 +10,8 @@ const WINDOW = 2000;
 const SEARCH_DEBOUNCE_MS = 250;
 
 export default function Logs() {
-	const [entries, setEntries] = useState<LogLine[]>([]);
+	// Tagged with the query that produced them, so "clear" applies only to the query it was pressed on.
+	const [fetched, setFetched] = useState<{ query: string; lines: LogLine[] }>({ query: '', lines: [] });
 	const [filter, setFilter] = useState<LevelChip>('ALL');
 	const [source, setSource] = useState<SourceChip>('BOTH');
 	const [search, setSearch] = useState('');
@@ -18,6 +19,8 @@ export default function Logs() {
 	const [paused, setPaused] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [nextIn, setNextIn] = useState(POLL_SECONDS);
+	// "clear" hides the lines on screen by identity; a poll that re-fetched them would otherwise undo it.
+	const [cleared, setCleared] = useState<{ queries: string[]; counts: Map<string, number> } | null>(null);
 
 	// Debounce the search box so typing fires one server query per pause, not one
 	// per keystroke.
@@ -32,6 +35,7 @@ export default function Logs() {
 		let active = true;
 		const needle = debouncedSearch.trim();
 		const only = sourceOf(source);
+		const query = `${filter}|${source}|${needle}`;
 		const load = () =>
 			api
 				.getLogs({
@@ -42,7 +46,7 @@ export default function Logs() {
 				})
 				.then(page => {
 					if (active) {
-						setEntries(page.entries.slice().reverse());
+						setFetched({ query, lines: page.entries.slice().reverse() });
 						setError(null);
 					}
 				})
@@ -74,7 +78,24 @@ export default function Logs() {
 		return () => clearInterval(id);
 	}, [paused]);
 
-	const errorCount = entries.filter(l => l.level.toUpperCase() === 'ERROR').length;
+	const shown = useMemo(() => {
+		if (!cleared || !cleared.queries.includes(fetched.query)) return fetched.lines;
+		const left = new Map(cleared.counts);
+		return fetched.lines.filter(l => {
+			const n = left.get(lineBase(l)) ?? 0;
+			if (n === 0) return true;
+			left.set(lineBase(l), n - 1);
+			return false;
+		});
+	}, [fetched, cleared]);
+	const clear = () => {
+		const counts = new Map<string, number>();
+		for (const l of fetched.lines) counts.set(lineBase(l), (counts.get(lineBase(l)) ?? 0) + 1);
+		// Also the query now selected: a clear pressed before its answer lands still holds for it.
+		const current = `${filter}|${source}|${debouncedSearch.trim()}`;
+		setCleared({ queries: [fetched.query, current], counts });
+	};
+	const errorCount = shown.filter(l => l.level.toUpperCase() === 'ERROR').length;
 
 	return (
 		<div className="prb-logs-page">
@@ -88,7 +109,7 @@ export default function Logs() {
 			</div>
 
 			<LogViewer
-				entries={entries}
+				entries={shown}
 				filter={filter}
 				source={source}
 				search={search}
@@ -97,7 +118,7 @@ export default function Logs() {
 				onSearchChange={setSearch}
 				paused={paused}
 				onTogglePause={() => setPaused(p => !p)}
-				onClear={() => setEntries([])}
+				onClear={clear}
 			/>
 		</div>
 	);

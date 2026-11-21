@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { useStore } from '../store';
 import type { Disk, Tier } from '../api';
 import { Card } from '../components/ui/Card';
 import { PALETTES, DEFAULT_PALETTE_KEY, tierToPowerState } from '../lib/powerStates';
@@ -30,19 +31,34 @@ function stateColor(tier: Tier | null): string {
 	return palette[tierToPowerState(tier)].color;
 }
 
+// A state SSE delivered while the fetch was in flight is newer than the fetched row.
+function newerState(fetched: Disk, live: Disk | undefined): Disk {
+	if (!live || (live.last_state_change ?? 0) <= (fetched.last_state_change ?? 0)) return fetched;
+	const { current_raw_state, current_tier, last_state_change, last_seen_at, present } = live;
+	return { ...fetched, current_raw_state, current_tier, last_state_change, last_seen_at, present };
+}
+
 export default function Drives() {
-	const [disks, setDisks] = useState<Disk[]>([]);
+	const [order, setOrder] = useState<Disk[]>([]);
 	const [loading, setLoading] = useState(true);
+	// Rendered from the store, which SSE keeps live (#528).
+	const live = useStore(s => s.drives);
 
 	useEffect(() => {
 		api
 			.getDisks()
-			.then(setDisks)
+			.then(fetched => {
+				const store = useStore.getState();
+				store.setDrives(fetched.map(d => newerState(d, store.drives[d.id])));
+				setOrder(fetched);
+			})
 			.catch(() => {})
 			.finally(() => setLoading(false));
 	}, []);
 
 	if (loading) return <div className="loading">Loading…</div>;
+
+	const disks = order.map(d => live[d.id] ?? d);
 
 	const missing = disks.filter(d => d.present === false).length;
 

@@ -1,14 +1,19 @@
 import { useEffect } from 'react';
 import { useStore } from '../store';
-import type { Tier, WakeEvent, Alert } from '../api';
+import { auth as authApi, AUTH_EXPIRED_EVENT, type Tier, type WakeEvent, type Alert } from '../api';
+
+const RETRY_MIN_MS = 2_000;
+const RETRY_MAX_MS = 60_000;
 
 export function useSseConnection(): void {
 	useEffect(() => {
-		useStore.getState().setConnectionStatus('connecting');
-		const es = new EventSource('/api/stream');
-
+		let es: EventSource | null = null;
+		let retryTimer: ReturnType<typeof setTimeout> | null = null;
+		let retryMs = RETRY_MIN_MS;
+		let disposed = false;
 		let opened = false;
 		const onOpen = () => {
+			retryMs = RETRY_MIN_MS;
 			useStore.getState().setConnectionStatus('connected');
 			useStore.getState().setConnectionError(null);
 			// A reconnect may have missed state or alert events; reload what they carried.
@@ -75,26 +80,63 @@ export function useSseConnection(): void {
 			useStore.getState().upsertAlert(alert);
 		};
 
+		// EventSource retries a dropped stream by itself (CONNECTING) but gives up for
+		// good on a non-200 answer (CLOSED): a 502 mid-redeploy, or a 401.
 		const onError = () => {
-			if (es.readyState === EventSource.CLOSED) {
-				useStore.getState().setConnectionStatus('disconnected');
-				useStore.getState().setConnectionError('SSE connection closed');
+			if (!es || es.readyState !== EventSource.CLOSED) {
+				useStore.getState().setConnectionStatus('connecting');
+				return;
 			}
+			useStore.getState().setConnectionStatus('disconnected');
+			useStore.getState().setConnectionError('SSE connection closed');
+			detach();
+			void checkAuthThenRetry();
 		};
 
-		es.addEventListener('open', onOpen);
-		es.addEventListener('state', onState);
-		es.addEventListener('wake', onWake);
-		es.addEventListener('alert', onAlert);
-		es.addEventListener('error', onError);
+		// The stream cannot say why it closed, so ask: a lapsed session goes back to login.
+		const checkAuthThenRetry = async () => {
+			try {
+				const status = await authApi.status();
+				if (disposed) return;
+				if (!status.authenticated) {
+					window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+					return;
+				}
+			} catch {
+				// Server unreachable: keep retrying.
+			}
+			if (disposed) return;
+			retryTimer = setTimeout(connect, retryMs);
+			retryMs = Math.min(retryMs * 2, RETRY_MAX_MS);
+		};
 
-		return () => {
+		const detach = () => {
+			if (!es) return;
 			es.removeEventListener('open', onOpen);
 			es.removeEventListener('state', onState);
 			es.removeEventListener('wake', onWake);
 			es.removeEventListener('alert', onAlert);
 			es.removeEventListener('error', onError);
 			es.close();
+			es = null;
+		};
+
+		const connect = () => {
+			if (disposed) return;
+			useStore.getState().setConnectionStatus('connecting');
+			es = new EventSource('/api/stream');
+			es.addEventListener('open', onOpen);
+			es.addEventListener('state', onState);
+			es.addEventListener('wake', onWake);
+			es.addEventListener('alert', onAlert);
+			es.addEventListener('error', onError);
+		};
+
+		connect();
+		return () => {
+			disposed = true;
+			if (retryTimer) clearTimeout(retryTimer);
+			detach();
 		};
 	}, []);
 }

@@ -81,3 +81,80 @@ describe('Logs rendering', () => {
 		expect(rows[1]!.querySelector('.prb-log-src')).toHaveClass('prb-log-src--core');
 	});
 });
+
+describe('clear (#528)', () => {
+	const line = (time: number, msg: string) => ({ time, level: 'INFO', msg, source: 'core' as const });
+
+	test('stays cleared when the next poll returns the same lines', async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		try {
+			getLogs.mockResolvedValue({ entries: [line(2, 'second'), line(1, 'first')], has_more: false });
+			render(<Logs />);
+			await screen.findByText('first');
+
+			fireEvent.click(screen.getByText('clear'));
+			expect(screen.queryByText('first')).toBeNull();
+
+			getLogs.mockResolvedValue({ entries: [line(3, 'third'), line(2, 'second'), line(1, 'first')], has_more: false });
+			await vi.advanceTimersByTimeAsync(10_000);
+			await screen.findByText('third');
+			expect(screen.queryByText('first')).toBeNull();
+			expect(screen.queryByText('second')).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});
+
+describe('clear and a new query (#528)', () => {
+	test('a filter chosen after clear shows its whole history', async () => {
+		const old = { time: 1, level: 'ERROR', msg: 'old failure', source: 'core' as const };
+		getLogs.mockResolvedValue({ entries: [old], has_more: false });
+		render(<Logs />);
+		await screen.findByText('old failure');
+		fireEvent.click(screen.getByText('clear'));
+		expect(screen.queryByText('old failure')).toBeNull();
+
+		fireEvent.click(screen.getByText('ERROR'));
+		expect(await screen.findByText('old failure')).toBeInTheDocument();
+	});
+});
+
+describe('clear by identity (#528)', () => {
+	test('a line from the same millisecond arriving later still shows', async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		try {
+			const a = { time: 5, level: 'INFO', msg: 'burst a', source: 'core' as const };
+			const b = { time: 5, level: 'INFO', msg: 'burst b', source: 'core' as const };
+			getLogs.mockResolvedValue({ entries: [a], has_more: false });
+			render(<Logs />);
+			await screen.findByText('burst a');
+			fireEvent.click(screen.getByText('clear'));
+
+			getLogs.mockResolvedValue({ entries: [b, a], has_more: false });
+			await vi.advanceTimersByTimeAsync(10_000);
+			expect(await screen.findByText('burst b')).toBeInTheDocument();
+			expect(screen.queryByText('burst a')).toBeNull();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});
+
+describe('clear pressed before a new query answers (#528)', () => {
+	test('still hides those lines when the new query returns them', async () => {
+		const old = { time: 1, level: 'WARN', msg: 'seen already', source: 'core' as const };
+		getLogs.mockResolvedValue({ entries: [old], has_more: false });
+		render(<Logs />);
+		await screen.findByText('seen already');
+
+		let answer!: (v: unknown) => void;
+		getLogs.mockReturnValueOnce(new Promise(r => (answer = r)));
+		fireEvent.click(screen.getByRole('button', { name: 'WARN' }));
+		fireEvent.click(screen.getByText('clear'));
+		answer({ entries: [old], has_more: false });
+		await waitFor(() => expect(getLogs).toHaveBeenCalledWith({ limit: 2000, level: 'WARN' }));
+		await new Promise(r => setTimeout(r, 0));
+		expect(screen.queryByText('seen already')).toBeNull();
+	});
+});
