@@ -208,7 +208,7 @@ zpool events -v | head -200
 ```
 
 **Answered 2026-09-20** for the line shape —
-`test/hostsim/testdata/zpool/events-v.txt`, read from both trees. The
+`test/hostsim/testdata/zpool/events-v.txt`, read by the probe's `zeventParser`. The
 attribution weights in #283's other two markers are not a capture question.
 
 ## 9. Timings — #284

@@ -167,9 +167,6 @@ unanchored scan read the copyright year, `2014`, as the version. Retired.
 
 ### 9. The core half — #283
 
-`zpool events -v` line shape, counted identically and independently by
-`capture.sh` — if both are wrong they agree, and nothing contradicts them.
-
 The attribution score weights (`0.7 × timing + 0.2 × wrote + 0.1 × datasetMatch`,
 high threshold 2) were tuned to reproduce the legacy timing-only output, never
 measured against wakes with a known cause. Being wrong names the wrong process,

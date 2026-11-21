@@ -32,6 +32,10 @@ daemon/spinwatchd
 tools/smctl-test/spinwatch-captures/
 tools/capture/captures/
 captures/
+# Retired replacement-capture runs (#292): real pool names, serials and hostnames.
+# Kept so a run left in an old checkout cannot be committed. Anchored on purpose.
+/capture/
+tools/replace-capture/run-*/
 
 
 # SQLite databases
