@@ -264,8 +264,11 @@ func (r *Runner) apply(ctx context.Context, s session, p Plan, res Result) Resul
 			"type": "COMMAND", "command": want.Command, "when": want.When, "timeout": want.Timeout, "comment": want.Comment,
 		})
 		if err != nil || made.ID == 0 {
-			return fail(res, CodePartial, fmt.Sprintf("creating init script %d failed: %v", i, err))
+			if made.ID = r.lostInit(ctx, s, p.Tag(), want, usedInit); made.ID == 0 {
+				return fail(res, CodePartial, fmt.Sprintf("creating init script %d failed: %v", i, err))
+			}
 		}
+		usedInit[made.ID] = true
 		res.Created = append(res.Created, EntryRef{Kind: "init_script", ID: made.ID})
 		res.InitIDs = append(res.InitIDs, made.ID)
 	}
@@ -283,8 +286,11 @@ func (r *Runner) apply(ctx context.Context, s session, p Plan, res Result) Resul
 			"stdout": true, "stderr": true, "enabled": true,
 		})
 		if err != nil || made.ID == 0 {
-			return fail(res, CodePartial, fmt.Sprintf("creating cron job %d failed: %v", i, err))
+			if made.ID = r.lostCron(ctx, s, p.Tag(), want, usedCron); made.ID == 0 {
+				return fail(res, CodePartial, fmt.Sprintf("creating cron job %d failed: %v", i, err))
+			}
 		}
+		usedCron[made.ID] = true
 		keptCron[i] = made.ID
 		res.Created = append(res.Created, EntryRef{Kind: "cron_job", ID: made.ID})
 		res.CronIDs = append(res.CronIDs, made.ID)
@@ -299,6 +305,42 @@ func (r *Runner) apply(ctx context.Context, s session, p Plan, res Result) Resul
 	}
 	res.OK, res.Code, res.Message = true, CodeOK, "applied"
 	return res
+}
+
+// Detached from the action's deadline, which a lost reply has often just hit,
+// but short: the server's action timeout leaves room for one per entry.
+const lostReplyLookup = 10 * time.Second
+
+// lostInit and lostCron look for an entry a create made although its reply was
+// lost, so it is recorded as ours rather than orphaned on the NAS. 0 when none.
+func (r *Runner) lostInit(ctx context.Context, s session, tag string, want InitScript, taken map[int]bool) int {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lostReplyLookup)
+	defer cancel()
+	inits, _, err := s.tagged(ctx, tag)
+	if err != nil {
+		return 0
+	}
+	for _, e := range inits {
+		if !taken[e.ID] && e.matches(want) {
+			return e.ID
+		}
+	}
+	return 0
+}
+
+func (r *Runner) lostCron(ctx context.Context, s session, tag string, want CronJob, taken map[int]bool) int {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lostReplyLookup)
+	defer cancel()
+	_, crons, err := s.tagged(ctx, tag)
+	if err != nil {
+		return 0
+	}
+	for _, e := range crons {
+		if !taken[e.ID] && e.matches(want) {
+			return e.ID
+		}
+	}
+	return 0
 }
 
 // runCron waits on the job: cronjob.run returns a job id even for a missing

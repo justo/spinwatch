@@ -108,7 +108,7 @@ func TestSince_NothingUntilFedAndThenOnlyTheWindow(t *testing.T) {
 	if _, ok := s.Since(time.Time{}); ok {
 		t.Fatal("ok before any seed: core would read 'no jobs' from a probe that never asked")
 	}
-	s.MarkFed()
+	s.Seeded(nil, time.UnixMilli(1792038783000))
 	if got, ok := s.Since(time.Time{}); !ok || len(got) != 0 {
 		t.Fatalf("got %v ok=%v, want an empty answer once seeded", got, ok)
 	}
@@ -118,6 +118,38 @@ func TestSince_NothingUntilFedAndThenOnlyTheWindow(t *testing.T) {
 	got, _ := s.Since(time.UnixMilli(1792038700000))
 	if len(got) != 2 {
 		t.Errorf("got %d jobs, want the two that started after the cutoff", len(got))
+	}
+}
+
+func TestSeeded_ClosesARunningJobTheSeedNoLongerLists(t *testing.T) {
+	s := storeAt(time.UnixMilli(1792040000000))
+	running := json.RawMessage(`{"id": 7, "method": "cronjob.run", "arguments": [2], "state": "RUNNING", "time_started": {"$date": 1792039000000}}`)
+	other := json.RawMessage(`{"id": 8, "method": "cronjob.run", "arguments": [3], "state": "RUNNING", "time_started": {"$date": 1792039100000}}`)
+	late := json.RawMessage(`{"id": 9, "method": "cronjob.run", "arguments": [4], "state": "RUNNING", "time_started": {"$date": 1792040100000}}`)
+	for _, row := range []json.RawMessage{running, other, late} {
+		s.Apply(row)
+	}
+	asked := time.UnixMilli(1792040000000)
+	s.Seeded([]json.RawMessage{other}, asked)
+
+	got, _ := s.Since(time.Time{})
+	byID := map[int]Job{}
+	for _, j := range got {
+		byID[j.ID] = j
+	}
+	if j := byID[7]; j.State != Lost || j.FinishedAt == nil || !j.FinishedAt.Equal(asked) {
+		t.Errorf("unlisted job = %+v, want LOST and finished when the seed was asked", j)
+	}
+	if j := byID[8]; j.State != "RUNNING" || j.FinishedAt != nil {
+		t.Errorf("listed job = %+v, want still running", j)
+	}
+	if j := byID[9]; j.State != "RUNNING" {
+		t.Errorf("job started after the seed was asked = %+v, want left alone", j)
+	}
+
+	s.Apply(running)
+	if got, _ := s.Since(time.Time{}); got[0].State != Lost {
+		t.Errorf("a late RUNNING event reopened a lost job: %+v", got[0])
 	}
 }
 

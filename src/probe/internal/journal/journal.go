@@ -11,7 +11,6 @@
 package journal
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"regexp"
@@ -71,13 +70,15 @@ func Query(selfPID int, from, to time.Time) ([]Entry, error) {
 // that does not parse is skipped rather than failing the whole batch — the
 // journal interleaves records this does not model.
 func parse(data []byte, selfPID int) []Entry {
-	const maxLineBytes = 4 * 1024 * 1024 // journal messages far exceed the 64K default
-
 	var entries []Entry
-	scanner := bufio.NewScanner(bytes.NewReader(data))
-	scanner.Buffer(make([]byte, 0, 64*1024), maxLineBytes)
-	for scanner.Scan() {
-		line := scanner.Bytes()
+	// Split in memory rather than with a bufio.Scanner, whose line cap ended the whole window at one long record (#528).
+	for len(data) > 0 {
+		line := data
+		if i := bytes.IndexByte(data, '\n'); i >= 0 {
+			line, data = data[:i], data[i+1:]
+		} else {
+			data = nil
+		}
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}

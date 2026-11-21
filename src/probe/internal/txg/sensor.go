@@ -34,6 +34,9 @@ type Sensor struct {
 	// lastTxg tracks the highest committed txg already recorded per pool, so a
 	// txg that lingers in the kstat ring across several polls is recorded once.
 	lastTxg map[string]uint64
+	// Pools on the first non-empty list, whose rings predate the probe. A pool
+	// listed later was imported since, so its ring is new.
+	atStart map[string]bool
 }
 
 // NewSensor wires a sensor to the store. poolsFn lists the pool names to watch.
@@ -67,17 +70,31 @@ func (s *Sensor) Run(ctx context.Context) error {
 
 func (s *Sensor) sample() {
 	now := time.Now()
-	for _, pool := range s.poolsFn() {
+	pools := s.poolsFn()
+	if s.atStart == nil && len(pools) > 0 {
+		s.atStart = map[string]bool{}
+		for _, pool := range pools {
+			s.atStart[pool] = true
+		}
+	}
+	for _, pool := range pools {
 		data, err := s.readFn(pool)
 		if err != nil {
 			s.log.Debug("txgs read failed", "pool", pool, "err", err)
 			continue
 		}
-		for _, row := range parseTxgs(data) {
+		rows := parseTxgs(data)
+		last, seen := s.lastTxg[pool]
+		if !seen && s.atStart[pool] {
+			// The ring holds ~100 historic txgs; stamping them `now` would draw a fake flush after every restart.
+			s.lastTxg[pool] = newestCommitted(rows)
+			continue
+		}
+		for _, row := range rows {
 			if row.State != committed || row.Ndirty == 0 {
 				continue // only committed txgs that flushed dirty data are causes
 			}
-			if row.Txg <= s.lastTxg[pool] {
+			if row.Txg <= last {
 				continue // already recorded on an earlier poll
 			}
 			s.lastTxg[pool] = row.Txg
@@ -91,6 +108,16 @@ func (s *Sensor) sample() {
 			s.log.Debug("txg sync sampled", "pool", pool, "txg", row.Txg, "ndirty", row.Ndirty)
 		}
 	}
+}
+
+func newestCommitted(rows []txgRow) uint64 {
+	var newest uint64
+	for _, row := range rows {
+		if row.State == committed && row.Txg > newest {
+			newest = row.Txg
+		}
+	}
+	return newest
 }
 
 // readTxgs needs no hostcmd entry: an SPL kstat is a plain file read rather

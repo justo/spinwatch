@@ -23,7 +23,6 @@ import type {
 	ActivityItemDTO,
 	AlertsResponse,
 	ApiKey,
-	CaptureStatus,
 	CreatedApiKey,
 	DaemonStatus,
 	Disk,
@@ -341,9 +340,6 @@ export const api = {
 		}),
 	clearLogLevel: (service: LogService) =>
 		requestWithReason<LogLevelSaveResult>(`/api/log-levels/${service}`, { method: 'DELETE' }),
-
-	// ── Replacement capture ──────────────────────────────────────────────────
-	getCapture: () => request<CaptureStatus>('/api/capture'),
 
 	// ── Database maintenance ─────────────────────────────────────────────────
 	// Whole-database operations. Every one is a POST carrying the confirmation

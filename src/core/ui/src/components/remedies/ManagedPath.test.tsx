@@ -107,6 +107,27 @@ describe('apply', () => {
 		expect(container.querySelectorAll('tbody tr')).toHaveLength(2);
 	});
 
+	test('warns that removing or stopping SpinWatch leaves the fix in place (#485)', async () => {
+		vi.spyOn(api, 'getRemedyPreview').mockResolvedValue(PREVIEW);
+		const { container } = show();
+		await userEvent.click(screen.getByRole('button', { name: 'Preview the change' }));
+		await screen.findByRole('button', { name: 'Apply' });
+		const warning = container.querySelector('[data-section="outlives-warning"]') as HTMLElement;
+		expect(warning).toHaveTextContent('Removing or stopping SpinWatch will not remove or stop this fix.');
+		expect(warning).toHaveTextContent('SpinWatch:truenas-spindown');
+	});
+
+	test('cancel closes the preview without applying', async () => {
+		vi.spyOn(api, 'getRemedyPreview').mockResolvedValue(PREVIEW);
+		const apply = vi.spyOn(api, 'applyRemedy');
+		show();
+		await userEvent.click(screen.getByRole('button', { name: 'Preview the change' }));
+		await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+		expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
+		expect(screen.queryByText(/will not remove or stop this fix/)).toBeNull();
+		expect(apply).not.toHaveBeenCalled();
+	});
+
 	test('needs the word typed exactly, then sends the previewed fingerprint', async () => {
 		vi.spyOn(api, 'getRemedyPreview').mockResolvedValue(PREVIEW);
 		const apply = vi.spyOn(api, 'applyRemedy').mockResolvedValue(result());

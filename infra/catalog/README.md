@@ -31,3 +31,9 @@ Three things here are load-bearing and easy to lose in a rewrite:
   dataset created since the last start, is listed on SpinWatch's System page.
 
 `community/omni-infra-provider-truenas` is the precedent for the whole pattern.
+
+**The install notes must say what removal leaves behind** (#485). The spin-down
+fix lives in TrueNAS as root cron and Init/Shutdown entries, so deleting the app
+leaves them running. Whether a catalog app can run anything on removal has not
+been checked. Reuse the "Before you remove SpinWatch" section of the root
+`README.md` in `app.yaml`'s notes.
