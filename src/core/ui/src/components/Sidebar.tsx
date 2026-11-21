@@ -13,6 +13,7 @@ type IconName =
 	| 'changes'
 	| 'markers'
 	| 'events'
+	| 'processes'
 	| 'settings'
 	| 'system'
 	| 'logs'
@@ -42,6 +43,7 @@ const NAV_SECTIONS: { title: string; items: NavEntry[] }[] = [
 			{ to: '/drives', label: 'Drives', icon: 'drives' },
 			{ to: '/timeline', label: 'Timeline', icon: 'timeline' },
 			{ to: '/events', label: 'Events', icon: 'events' },
+			{ to: '/processes', label: 'Processes', icon: 'processes' },
 		],
 	},
 	{
@@ -111,6 +113,12 @@ function NavIcon({ name }: { name: IconName }) {
 				</>
 			)}
 			{name === 'events' && <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />}
+			{name === 'processes' && (
+				<>
+					<rect x="6" y="6" width="12" height="12" rx="1" />
+					<path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" />
+				</>
+			)}
 			{name === 'settings' && (
 				<>
 					<circle cx="12" cy="12" r="3" />

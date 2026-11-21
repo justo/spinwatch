@@ -17,6 +17,7 @@ const SCREENS: Record<string, ScreenMeta> = {
 	'/system': { title: 'System', subtitle: 'Host, poll loop & probe compatibility' },
 	'/logs': { title: 'Logs', subtitle: 'Live probe log', group: 'Probe' },
 	'/events': { title: 'Events', subtitle: 'Wake events' },
+	'/processes': { title: 'Processes', subtitle: 'Every process seen' },
 	'/markers': { title: 'Change markers', subtitle: 'Before and after each change' },
 	'/debug': { title: 'Debug', subtitle: 'Raw inspector', group: 'Dev' },
 };

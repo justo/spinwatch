@@ -185,6 +185,10 @@ function AuthenticatedApp({ platform }: { platform: PlatformStatus | null }) {
 									<Route path="/events" element={<Events />} />
 									<Route path="/markers" element={<ChangeMarkers />} />
 									<Route path="/markers/:id" element={<ChangeMarkers />} />
+									<Route
+										path="/processes"
+										element={<div className="sw-sysempty">The process list is not built yet.</div>}
+									/>
 									<Route path="/processes/:id" element={<ProcessDetail />} />
 									<Route path="/debug" element={<Debug />} />
 									{Preview && (
