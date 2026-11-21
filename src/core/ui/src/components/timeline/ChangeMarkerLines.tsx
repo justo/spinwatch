@@ -6,6 +6,8 @@ import { sourceLabel } from '../changes/format';
 const COLOR = 'var(--info)';
 // Markers this close in pixels share one line, so one tick's worth of per-drive changes reads as one.
 const MERGE_PX = 6;
+// Room above the first track for the flags, so a label never covers a process dot.
+export const FLAG_LANE_PX = 16;
 
 type Line = { x: number; markers: ChangeMarker[] };
 

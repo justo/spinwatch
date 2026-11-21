@@ -19,7 +19,7 @@ import { PlatterIoTrack, PLATTER_TRACK_HEIGHT } from './tracks/PlatterIoTrack';
 import { EMPTY_PLATTER_IO } from './lib/platterIo';
 import { CrosshairOverlay } from './CrosshairOverlay';
 import { NowMarker } from './NowMarker';
-import { ChangeMarkerLines } from './ChangeMarkerLines';
+import { ChangeMarkerLines, FLAG_LANE_PX } from './ChangeMarkerLines';
 import { markerOnPool } from '../changes/format';
 import type { ChangeMarker } from '@spinwatch/shared';
 import { ProcessHoverProvider } from './ProcessHoverContext';
@@ -175,6 +175,7 @@ export function PoolTimelinePanel({
 	const dpr = useDevicePixelRatio();
 	const { scale, offsetPx } = useTimeScale(window, trackWidth, dpr);
 	const paintWindow = useMemo(() => overscanWindow(window, offsetPx / trackWidth), [window, offsetPx, trackWidth]);
+	const markerInView = markers.some(m => m.at * 1000 >= window.start && m.at * 1000 <= window.end);
 
 	// The header counts what is in the machine, not what the database still holds
 	// an open membership for — those outlive a pulled drive (#60, #286).
@@ -399,7 +400,13 @@ export function PoolTimelinePanel({
 							<div
 								ref={setLayerEl}
 								data-testid="scroll-layer"
-								style={{ display: 'flex', flexDirection: 'column', gap: 6, position: 'relative' }}
+								style={{
+									display: 'flex',
+									flexDirection: 'column',
+									gap: 6,
+									position: 'relative',
+									paddingTop: markerInView ? FLAG_LANE_PX : 0,
+								}}
 							>
 								{isPool && tracks.showProcessEvents && (
 									<TrackRow id="process" height={procH} offsetPx={offsetPx}>
