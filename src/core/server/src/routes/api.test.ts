@@ -1,11 +1,11 @@
-import { describe, test, expect, afterEach, beforeEach } from 'bun:test';
-import { mkdirSync, writeFileSync, rmSync } from 'fs';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { mkdirSync, rmSync, writeFileSync } from 'fs';
+import { Hono } from 'hono';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { Hono } from 'hono';
-import { openMemoryDb, registerDisk, insertState, insertWake, raiseAlert } from '../db/index';
-import { EventStream } from '../stream';
+import { insertState, insertWake, openMemoryDb, raiseAlert, registerDisk } from '../db/index';
 import { ProbeClient } from '../poller/probe-client';
+import { EventStream } from '../stream';
 import { apiRoutes } from './api';
 
 function makeApp(probeSocket?: string) {
@@ -411,6 +411,9 @@ describe('PATCH /api/config validation (#491)', () => {
 
 	test.each([
 		[{ some_key: '1' }, 'an unknown key'],
+		[{ constructor: '1' }, 'an inherited constructor'],
+		[{ toString: '1' }, 'an inherited method'],
+		[JSON.parse('{"__proto__":"1","poll_interval_seconds":"60"}'), 'a prototype key mixed with a setting'],
 		[{ probe_last_contact: '1' }, 'a key the poll loop stamps'],
 		[{ poll_interval_seconds: 60 }, 'a non-string value'],
 		[{ poll_interval_seconds: '-5' }, 'a negative interval'],

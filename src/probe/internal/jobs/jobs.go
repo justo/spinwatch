@@ -89,7 +89,7 @@ type record struct {
 	} `json:"credentials"`
 }
 
-var terminal = map[string]bool{"SUCCESS": true, "FAILED": true, "ABORTED": true}
+var terminal = map[string]bool{"SUCCESS": true, "FAILED": true, "ABORTED": true, Lost: true}
 
 // Apply merges one job record, from the seed or an event. Events can arrive out
 // of order, so a finished job never goes back to running, and credentials are
@@ -197,11 +197,33 @@ func (s *Store) Since(since time.Time) ([]Job, bool) {
 	return out, true
 }
 
-// MarkFed records a seed that found no jobs, which is still an answer.
-func (s *Store) MarkFed() {
+// Lost is a running job a later seed no longer lists: its finishing event was missed (#528).
+const Lost = "LOST"
+
+// Seeded marks the store fed and closes unfinished jobs the seed does not list.
+// UNVALIDATED(#551): assumes the seed lists every running job its events deliver; if not, live jobs read LOST.
+func (s *Store) Seeded(rows []json.RawMessage, asked time.Time) {
+	listed := map[key]bool{}
+	for _, raw := range rows {
+		var r record
+		if json.Unmarshal(raw, &r) != nil {
+			continue
+		}
+		if started, ok := parseTime(r.TimeStarted); ok {
+			listed[key{id: r.ID, started: started.Unix()}] = true
+		}
+	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.fed = true
-	s.mu.Unlock()
+	for k, job := range s.jobs {
+		if job.FinishedAt != nil || terminal[job.State] || listed[k] || !job.StartedAt.Before(asked) {
+			continue
+		}
+		closed := asked
+		job.State = Lost
+		job.FinishedAt = &closed
+	}
 }
 
 // Middleware sends ejson {"$date": ms} over the API; the event stream has also

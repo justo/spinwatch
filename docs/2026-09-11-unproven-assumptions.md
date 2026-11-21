@@ -32,7 +32,7 @@ CHECK POWER MODE, added by #407):
 | sysfs, `/proc`, the txgs kstat | `sgmap.go`, `attribution/proc.go`, `txg/kstat.go` | **kstat + cgroup** (#271); sg layout owed by the array |
 | `/proc/diskstats` | `internal/diskstats/diskstats.go` | **have one** (#271), unmarked — see below |
 | TrueNAS middleware JSON-RPC | `internal/platform/` | **four envelopes** (#271); `api_key.query` owed |
-| `zpool events -v` | `src/core/server/src/capture/zevents.ts`, `internal/zfs/zevents.go` | **have them** (#271, #335) — line shape, every scan class the follower maps, and ring overflow, on zfs 2.3.9 and 2.4.4; row closed |
+| `zpool events -v` | `internal/zfs/zevents.go` | **have them** (#271, #335) — line shape, every scan class the follower maps, and ring overflow, on zfs 2.3.9 and 2.4.4; row closed |
 
 `/proc/diskstats` (#301) landed after this sweep and is the one row that carries
 no `UNVALIDATED` marker: its field offsets are documented kernel ABI, and
@@ -166,9 +166,6 @@ agree with each other.
 unanchored scan read the copyright year, `2014`, as the version. Retired.
 
 ### 9. The core half — #283
-
-`zpool events -v` line shape, counted identically and independently by
-`capture.sh` — if both are wrong they agree, and nothing contradicts them.
 
 The attribution score weights (`0.7 × timing + 0.2 × wrote + 0.1 × datasetMatch`,
 high threshold 2) were tuned to reproduce the legacy timing-only output, never

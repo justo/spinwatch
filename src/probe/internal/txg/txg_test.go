@@ -63,19 +63,49 @@ func TestSensor_RecordsOnlyDirtyCommittedTxgsOnce(t *testing.T) {
 	store := NewStore(10)
 	s := NewSensor(store, func() []string { return []string{"tank"} },
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
-	s.readFn = func(pool string) (string, error) { return sampleKstat, nil }
+	ring := `39 0 0x01 -1 0 0 0
+txg      birth                state ndirty       nread        nwritten     reads    writes
+3680299  6638828765080345     C     4096         0            8192         0        1`
+	s.readFn = func(pool string) (string, error) { return ring, nil }
+	window := func() []Sample {
+		return store.Query("tank", time.Now().Add(-time.Minute), time.Now().Add(time.Minute))
+	}
 
-	// First sample records the two dirty committed txgs (3680301, 3680302).
+	// The first read only marks where the ring stands: its rows predate the probe (#528).
 	s.sample()
-	got := store.Query("tank", time.Now().Add(-time.Minute), time.Now().Add(time.Minute))
-	if len(got) != 2 {
-		t.Fatalf("first sample: got %d, want 2 dirty committed txgs", len(got))
+	if got := window(); len(got) != 0 {
+		t.Fatalf("first sample: got %d, want 0 (historic txgs are not stamped now)", len(got))
+	}
+
+	// Later reads record the two dirty committed txgs (3680301, 3680302).
+	ring = sampleKstat
+	s.sample()
+	if got := window(); len(got) != 2 {
+		t.Fatalf("second sample: got %d, want 2 dirty committed txgs", len(got))
 	}
 
 	// Re-sampling the same ring records nothing new (deduped by txg number).
 	s.sample()
-	got = store.Query("tank", time.Now().Add(-time.Minute), time.Now().Add(time.Minute))
-	if len(got) != 2 {
-		t.Errorf("second sample: got %d, want still 2 (no duplicates)", len(got))
+	if got := window(); len(got) != 2 {
+		t.Errorf("third sample: got %d, want still 2 (no duplicates)", len(got))
+	}
+}
+
+func TestSensor_APoolImportedLaterRecordsItsFirstRead(t *testing.T) {
+	store := NewStore(10)
+	pools := []string{}
+	s := NewSensor(store, func() []string { return pools }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s.readFn = func(pool string) (string, error) { return sampleKstat, nil }
+
+	pools = []string{"tank"}
+	s.sample() // discovery landed: tank's ring is history
+	pools = []string{"tank", "pool2"}
+	s.sample() // pool2 imported since: its ring is new
+
+	window := func(pool string) int {
+		return len(store.Query(pool, time.Now().Add(-time.Minute), time.Now().Add(time.Minute)))
+	}
+	if window("tank") != 0 || window("pool2") != 2 {
+		t.Fatalf("tank %d, pool2 %d; want 0 and 2", window("tank"), window("pool2"))
 	}
 }

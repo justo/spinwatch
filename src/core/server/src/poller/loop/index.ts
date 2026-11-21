@@ -49,7 +49,7 @@ import {
 import { readRegistry, reconcileScheduledTasks, retireAllScheduledTasks } from '../../db/queries/scheduledTasks';
 import { pruneJobs, readJobs, upsertJobs } from '../../db/queries/middlewareJobs';
 import { getAlert } from '../../db/queries/alerts';
-import { readConfig, type Config } from './config';
+import { DEFAULTS as CONFIG_DEFAULTS, readConfig, type Config } from './config';
 import { CompatTracker } from './compat';
 import { PlatformCredentialSync } from './platform';
 import { RemedyStatusSync } from './remedy-status';
@@ -128,7 +128,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 	const recordPlatter = createPlatterRecorder({ db, probe, signal: ac.signal, log });
 
 	let pollTimer: ReturnType<typeof setTimeout> | null = null;
-	let pingTimer: ReturnType<typeof setInterval> | null = null;
+	let pingTimer: ReturnType<typeof setTimeout> | null = null;
 	let pruneTimer: ReturnType<typeof setInterval> | null = null;
 	let alertsTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -211,8 +211,8 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 		}, pollIntervalSec() * 1_000);
 	};
 
+	// Re-read each beat, like schedulePoll, so a Settings change applies from the next beat without a restart.
 	const schedulePing = () => {
-		const cfg = readConfig(db);
 		const stamp = () => {
 			try {
 				db.prepare(
@@ -239,8 +239,18 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 				log.warn('heartbeat write failed', { err: errString(e) });
 			}
 		};
-		stamp();
-		pingTimer = setInterval(stamp, cfg.pingIntervalSeconds * 1_000);
+		const beat = () => {
+			if (stopped) return;
+			stamp();
+			let seconds: number = CONFIG_DEFAULTS.pingIntervalSeconds;
+			try {
+				seconds = readConfig(db).pingIntervalSeconds;
+			} catch {
+				/* DB may be closing; keep beating at the default */
+			}
+			pingTimer = setTimeout(beat, seconds * 1_000);
+		};
+		beat();
 	};
 
 	// Retention runs once on start, to catch a backlog after downtime, then
@@ -980,7 +990,7 @@ export function startPoller(opts: PollerOptions): PollerHandle {
 			}
 		}
 		if (pollTimer) clearTimeout(pollTimer);
-		if (pingTimer) clearInterval(pingTimer);
+		if (pingTimer) clearTimeout(pingTimer);
 		if (pruneTimer) clearInterval(pruneTimer);
 		if (alertsTimer) clearTimeout(alertsTimer);
 		pollTimer = pingTimer = pruneTimer = alertsTimer = null;

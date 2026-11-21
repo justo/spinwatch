@@ -16,15 +16,6 @@ type KeyStatus struct {
 	Revoked   bool       `json:"revoked,omitempty"`
 }
 
-// ExpiresWithin is false for a key that never expires, so a nil KeyStatus and a
-// non-expiring one read the same at every call site.
-func (k *KeyStatus) ExpiresWithin(d time.Duration, now time.Time) bool {
-	if k == nil || k.ExpiresAt == nil {
-		return false
-	}
-	return k.ExpiresAt.Before(now.Add(d))
-}
-
 // keyID reads the `<id>-<secret>` prefix. It is how we find our own row without
 // asking the operator for one: api_key.query returns every key the credential
 // can see, and only the id tells them apart.

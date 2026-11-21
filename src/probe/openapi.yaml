@@ -1435,6 +1435,27 @@ components:
                 True while the functional endpoints answer 503 "discovery
                 pending": membership has never been read. The probe is up but
                 not recording.
+        sensor_failures:
+          type: array
+          description: |
+            Every sensor that has exited with an error since the probe started.
+            A failed sensor is restarted with backoff; `running` says whether it
+            is back. Empty when none has failed; absent on older probes.
+          items:
+            type: object
+            required: [name, failures, last_error, last_error_at, running]
+            properties:
+              name:
+                type: string
+              failures:
+                type: integer
+              last_error:
+                type: string
+              last_error_at:
+                type: integer
+                description: Unix seconds.
+              running:
+                type: boolean
         compat:
           type: object
           description: |
