@@ -34,7 +34,7 @@ const DISKS = [
 		model: 'MODEL-A',
 		pool: 'mypool',
 		current_tier: 'sleep',
-		wake_count_today: 3,
+		wake_count_24h: 3,
 		vdev_state: null,
 		vdev_note: null,
 		vdev_read: null,

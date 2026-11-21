@@ -30,13 +30,6 @@ import (
 	"github.com/justo/spinwatch/src/probe/internal/zfs"
 )
 
-// sensor is anything that captures signals in the background until ctx is
-// cancelled. Adding a detector is a new type plus one entry in startSensors.
-type sensor interface {
-	Name() string
-	Run(ctx context.Context) error
-}
-
 func main() {
 	log, logCloser, logLevel := newLogger(envOr("LOG_DIR", ""))
 	defer logCloser.Close()
@@ -49,6 +42,7 @@ func main() {
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
+	sensors := newSensorSupervisor(log)
 
 	// Preflight runs before anything touches a disk. If a core dependency is
 	// missing the probe boots into diagnostic mode instead: no discovery, no
@@ -64,7 +58,7 @@ func main() {
 	// which is why both are built before anything that consumes a pool.
 	middleware := platform.New(platform.Options{Config: platform.FromEnv(os.Getenv), Log: log})
 	containerResolver := containers.NewResolver(appContainers(middleware), log)
-	startSensors(ctx, log, middleware, containerResolver)
+	sensors.start(ctx, middleware, containerResolver)
 
 	var runner *capture.Runner
 	discovered := discovery.New(discovery.Options{
@@ -82,7 +76,7 @@ func main() {
 		return drives.MonitorablePools(discovered.Pools(), drives.IsRotational)
 	})
 	if report.OK {
-		startSensors(ctx, log, discovered)
+		sensors.start(ctx, discovered)
 	}
 	logPreflight(report, log)
 
@@ -101,7 +95,7 @@ func main() {
 	if report.OK {
 		kicker := zfs.NewStatusKicker(zpoolStatus, poolNames, log)
 		zevents.OnStateChange(kicker.Kick)
-		startSensors(ctx, log,
+		sensors.start(ctx,
 			runner,
 			zfs.NewSensor(zfsStore, zpoolStatus, poolNames, log),
 			zevents,
@@ -112,7 +106,7 @@ func main() {
 
 	// Outside that gate deliberately: diskstats is a procfs read, not a host
 	// command, so it still answers in diagnostic mode when nothing else can.
-	startSensors(ctx, log, diskstats.NewSensor(diskStatsStore, func() []string { return nil }, log))
+	sensors.start(ctx, diskstats.NewSensor(diskStatsStore, func() []string { return nil }, log))
 
 	// Placement facts read the runner's live mount table, so they follow pool
 	// imports and exports without a restart. The system dataset (#225) and the
@@ -158,7 +152,7 @@ func main() {
 	atime := zfs.NewAtimeCollector(runner.MountTable, poolNames, log)
 
 	jobStore := jobs.NewStore()
-	if err := middleware.WatchJobs(ctx, jobs.MethodNames(), jobStore.Apply, jobStore.MarkFed); err != nil {
+	if err := middleware.WatchJobs(ctx, jobs.MethodNames(), jobStore.Apply, jobStore.Seeded); err != nil {
 		log.Warn("middleware job feed not started", "err", err)
 	}
 
@@ -224,6 +218,7 @@ func main() {
 	srv.SetTagged(middleware.TaggedEntries)
 	srv.SetRemedies(remedies.NewRunner(middleware.OpenSession, log))
 	srv.SetDrivetemp(kmod.Drivetemp)
+	srv.SetSensors(sensors.Failures)
 
 	// Never block on discovery before listening: a key installed from core's UI
 	// reaches the probe over this socket, so waiting first can only time out.
@@ -238,16 +233,6 @@ func main() {
 	}
 
 	log.Info("probe stopped")
-}
-
-func startSensors(ctx context.Context, log *slog.Logger, sensors ...sensor) {
-	for _, s := range sensors {
-		go func() {
-			if err := s.Run(ctx); err != nil && ctx.Err() == nil {
-				log.Warn("sensor exited unexpectedly", "sensor", s.Name(), "err", err)
-			}
-		}()
-	}
 }
 
 func logPreflight(report preflight.Report, log *slog.Logger) {

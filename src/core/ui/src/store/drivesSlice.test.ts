@@ -31,7 +31,7 @@ const minimalDisk = (overrides: Partial<Disk> & { id: number }): Disk => ({
 	current_raw_state: null,
 	current_tier: null,
 	last_state_change: null,
-	wake_count_today: 0,
+	wake_count_24h: 0,
 	wake_count_7d: 0,
 	profile: GENERIC_PROFILE,
 	...overrides,

@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { openMemoryDb, registerDisk } from '../index';
+import { openMemoryDb, registerDisk, insertWake } from '../index';
 import { getDiskById, listActiveDisks } from './disks';
 import type { DriveProfile } from '@spinwatch/shared';
 
@@ -71,5 +71,17 @@ describe('disk profile', () => {
 		const db = openMemoryDb();
 		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'SERIAL123' });
 		expect(getDiskById(db, 1, null)).toMatchObject({ profile: { generic: true } });
+	});
+});
+
+describe('listActiveDisks wake counts', () => {
+	// The Drives page column reads "24h": a since-midnight count disagreed with the dashboard (#290).
+	test('counts the last 24 hours, not since midnight', () => {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', serial: 'S1', pool: 'tank' });
+		for (const ago of [60, 20 * 3600, 23.9 * 3600, 25 * 3600]) {
+			insertWake(db, { device: '/dev/sda', pool: 'tank', woken_at: Math.round(NOW - ago) });
+		}
+		expect(listActiveDisks(db, null)[0]).toMatchObject({ wake_count_24h: 3, wake_count_7d: 4 });
 	});
 });

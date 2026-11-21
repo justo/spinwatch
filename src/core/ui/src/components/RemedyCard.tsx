@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ManagedPath } from './remedies/ManagedPath';
-import { ACTIVE_STATES, type RemedyArtefact, type RemedyState, type RemedyView } from '@spinwatch/shared';
+import { ACTIVE_STATES, remedyTag, type RemedyArtefact, type RemedyState, type RemedyView } from '@spinwatch/shared';
 import { Badge } from './ui/Badge';
 import { CopyButton } from './CopyButton';
 
@@ -232,6 +232,14 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 						</dl>
 					)}
 				</section>
+
+				{/* Always shown: status cannot reliably tell whether a tagged entry is left (#485). */}
+				<p className="sw-remedy__text sw-remedy__text--dim" data-section="outlives">
+					Once applied, this fix lives in TrueNAS, not in SpinWatch: removing the app leaves its entries running as
+					root. Undo it first, or delete the entries described “{remedyTag(remedy.id)}…” under System › Advanced
+					Settings (Init/Shutdown Scripts and Cron Jobs), delete the script file if you saved one, then reboot or run{' '}
+					<code>sudo modprobe drivetemp</code>.
+				</p>
 
 				{remedy.version.note && (
 					<p className="sw-remedy__text sw-remedy__text--warn" data-section="version">

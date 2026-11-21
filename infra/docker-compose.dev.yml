@@ -1,7 +1,8 @@
 # Dev overlay — runs the server and UI with hot reload.
 # The probe is not included; tests against /api work without live drive data.
-# To run end-to-end against a real probe, layer in docker-compose.probe.yml
-# and set PROBE_TCP_URL on the core service.
+# To run end-to-end against a real probe, open the debug port on the NAS's
+# install (see infra/docker-compose.yml), reach it with an SSH tunnel (it binds
+# to the NAS's loopback), and set PROBE_TCP_URL and PROBE_API_KEY.
 
 services:
   core:

@@ -2,6 +2,9 @@ import type { Database } from 'bun:sqlite';
 
 // Dashboard summary: drive state counts and wake totals over rolling windows,
 // plus the single busiest waker (by distinct wake events) over the last 7 days.
+// Disabled pools are left out, as the Drives page leaves out their drives (#290).
+const MONITORED = 'pool NOT IN (SELECT pool FROM disabled_pools)';
+
 export function getStats(db: Database): Record<string, unknown> {
 	const stats = db
 		.prepare(`
@@ -12,9 +15,9 @@ export function getStats(db: Database): Record<string, unknown> {
         WHERE (SELECT tier FROM disk_states WHERE disk_id=d.id ORDER BY recorded_at DESC LIMIT 1)='low_power')  AS drives_low_power,
       (SELECT COUNT(*) FROM disks d JOIN pool_memberships pm ON pm.disk_id=d.id AND pm.left_at IS NULL
         WHERE (SELECT tier FROM disk_states WHERE disk_id=d.id ORDER BY recorded_at DESC LIMIT 1)='sleep')      AS drives_sleeping,
-      (SELECT COUNT(*) FROM wake_events WHERE woken_at>=unixepoch('now','-1 day'))       AS wakes_24h,
-      (SELECT COUNT(*) FROM wake_events WHERE woken_at>=unixepoch('now','-7 days'))       AS wakes_7d,
-      (SELECT COUNT(*) FROM wake_events WHERE woken_at>=unixepoch('now','-30 days'))      AS wakes_30d
+      (SELECT COUNT(*) FROM wake_events WHERE woken_at>=unixepoch('now','-1 day') AND ${MONITORED}) AS wakes_24h,
+      (SELECT COUNT(*) FROM wake_events WHERE woken_at>=unixepoch('now','-7 days') AND ${MONITORED}) AS wakes_7d,
+      (SELECT COUNT(*) FROM wake_events WHERE woken_at>=unixepoch('now','-30 days') AND ${MONITORED}) AS wakes_30d
   `)
 		.get() as Record<string, number>;
 

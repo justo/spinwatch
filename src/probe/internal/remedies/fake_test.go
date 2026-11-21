@@ -24,6 +24,7 @@ type fakeMiddleware struct {
 	jobs         map[int]int
 	calls        []call
 	failOn       map[string]int // method → fail on the nth call (1-based)
+	lostReply    map[string]int // method → act on the nth call, then answer an error
 	ignoreDelete bool
 	closed       bool
 }
@@ -37,7 +38,7 @@ func newFake() *fakeMiddleware {
 	return &fakeMiddleware{
 		roles: []string{"SYSTEM_CRON_READ", "SYSTEM_CRON_WRITE"},
 		inits: map[int]existingInit{}, crons: map[int]existingCron{}, nextID: 100,
-		jobState: "SUCCESS", jobs: map[int]int{}, failOn: map[string]int{},
+		jobState: "SUCCESS", jobs: map[int]int{}, failOn: map[string]int{}, lostReply: map[string]int{},
 	}
 }
 
@@ -84,6 +85,16 @@ func (f *fakeMiddleware) CallRawContext(ctx context.Context, method string, para
 	if n, ok := f.failOn[method]; ok && f.count(method) == n {
 		return nil, errors.New("[EINVAL] data: Invalid params")
 	}
+	if n, ok := f.lostReply[method]; ok && f.count(method) == n {
+		if _, err := f.answer(method, params...); err != nil {
+			return nil, err
+		}
+		return nil, context.DeadlineExceeded
+	}
+	return f.answer(method, params...)
+}
+
+func (f *fakeMiddleware) answer(method string, params ...any) (json.RawMessage, error) {
 	switch method {
 	case "auth.me":
 		return mustJSON(map[string]any{"pw_name": "swremedy", "privilege": map[string]any{"roles": map[string]any{"$set": f.roles}}}), nil

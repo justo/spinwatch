@@ -80,6 +80,23 @@ dedicated IP, and `AUTH_RESET` for a forgotten password ([`docs/AUTH.md`](docs/A
 
 SpinWatch is meant for a trusted home network. Don't expose it to the internet.
 
+## Before you remove SpinWatch
+
+If you applied the spin-down fix, undo it on the **Patches** page first. Removing
+SpinWatch does not remove it.
+
+### Uninstalling the fix by hand
+
+If SpinWatch is already gone:
+
+1. **System › Advanced Settings › Init/Shutdown Scripts**: delete every entry whose
+   description starts with `SpinWatch:`.
+2. **System › Advanced Settings › Cron Jobs**: the same.
+3. If you applied it yourself, delete the `spindown.sh` you saved.
+4. Reboot, or run `sudo modprobe drivetemp`.
+
+Also delete the TrueNAS API keys you made for SpinWatch.
+
 ## How it works
 
 Two containers. Everything that needs privilege on the host is in `probe`; the web app

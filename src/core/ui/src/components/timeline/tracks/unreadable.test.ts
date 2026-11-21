@@ -65,7 +65,8 @@ describe('unreadable leaves the asleep% denominator', () => {
 		expect(stats.wakes).toBe(0);
 	});
 
-	it('still counts a real wake through an unreadable stretch', () => {
+	// The poller records no wake event here (#204), and every other surface counts wake events (#290).
+	it('does not count a wake through an unreadable stretch', () => {
 		const stats = windowStats(
 			[
 				{ startedAt: 0, endedAt: H, state: 'sleep' },
@@ -75,7 +76,7 @@ describe('unreadable leaves the asleep% denominator', () => {
 			WINDOW,
 			4 * H,
 		);
-		expect(stats.wakes).toBe(1);
+		expect(stats.wakes).toBe(0);
 	});
 });
 

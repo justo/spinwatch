@@ -20,7 +20,7 @@ function disk(p: Partial<Disk> = {}): Disk {
 		last_state_change: 1_770_000_000,
 		last_seen_at: 1_770_000_000,
 		present: true,
-		wake_count_today: 3,
+		wake_count_24h: 3,
 		wake_count_7d: 9,
 		profile: GENERIC_PROFILE,
 		...p,
