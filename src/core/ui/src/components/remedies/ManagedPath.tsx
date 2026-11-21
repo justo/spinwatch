@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ManagedPreview, RemedyActionResult, RemedyView } from '@spinwatch/shared';
+import { remedyTag, type ManagedPreview, type RemedyActionResult, type RemedyView } from '@spinwatch/shared';
 import { api } from '../../api';
 import { DeleteWriteKey, PausedNote, RootWarning } from './WriteKeyControls';
 
@@ -154,11 +154,13 @@ function Confirm({
 	label,
 	busy,
 	onConfirm,
+	onCancel,
 }: {
 	word: string;
 	label: string;
 	busy: boolean;
 	onConfirm: () => void;
+	onCancel: () => void;
 }) {
 	const [typed, setTyped] = useState('');
 	return (
@@ -177,6 +179,9 @@ function Confirm({
 			</label>
 			<button type="button" className="sw-btn sw-btn--primary" disabled={busy || typed !== word} onClick={onConfirm}>
 				{busy ? 'Working…' : label}
+			</button>
+			<button type="button" className="sw-btn sw-btn--ghost" disabled={busy} onClick={onCancel}>
+				Cancel
 			</button>
 		</div>
 	);
@@ -253,6 +258,14 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 
 			{stage === 'preview' && preview && (
 				<div className="sw-remedy__stage">
+					<div className="sw-remedy__outlives-warning" role="note" data-section="outlives-warning">
+						<strong>Removing or stopping SpinWatch will not remove or stop this fix.</strong>
+						<p>
+							These entries run as root inside TrueNAS on their own. Before you remove SpinWatch, undo the fix here, or
+							delete the entries described “{remedyTag(remedy.id)}…” under System › Advanced Settings (Init/Shutdown
+							Scripts and Cron Jobs).
+						</p>
+					</div>
 					<p className="sw-remedy__text">
 						SpinWatch will create exactly these entries in TrueNAS, then run the first cron job once so the fix takes
 						effect now. Entries it already made are kept; anything else tagged as this fix stops the change.
@@ -263,6 +276,7 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 						label="Apply"
 						busy={busy}
 						onConfirm={() => void act(() => api.applyRemedy(remedy.id, preview.fingerprint))}
+						onCancel={() => setStage('idle')}
 					/>
 				</div>
 			)}
@@ -273,7 +287,13 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 						<code>sudo modprobe drivetemp</code> or a reboot, and the SMART alert block lapses by itself within about 67
 						minutes.
 					</p>
-					<Confirm word="undo" label="Undo" busy={busy} onConfirm={() => void act(() => api.undoRemedy(remedy.id))} />
+					<Confirm
+						word="undo"
+						label="Undo"
+						busy={busy}
+						onConfirm={() => void act(() => api.undoRemedy(remedy.id))}
+						onCancel={() => setStage('idle')}
+					/>
 				</div>
 			)}
 
