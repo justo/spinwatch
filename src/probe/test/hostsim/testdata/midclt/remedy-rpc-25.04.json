@@ -1,0 +1,349 @@
+[
+  {
+    "via": "wss API key, READONLY_ADMIN",
+    "method": "cronjob.query",
+    "params": [
+      [
+        [
+          "description",
+          "=",
+          "spinwatch:remedy=nas-137887"
+        ]
+      ]
+    ],
+    "result": [
+      {
+        "enabled": true,
+        "stderr": true,
+        "stdout": true,
+        "schedule": {
+          "minute": "0",
+          "hour": "*",
+          "dom": "*",
+          "month": "*",
+          "dow": "1-6"
+        },
+        "command": "modprobe -r drivetemp; midclt call alert.block_source SMART 4000",
+        "description": "spinwatch:remedy=nas-137887",
+        "user": "root",
+        "id": 1
+      },
+      {
+        "enabled": true,
+        "stderr": true,
+        "stdout": true,
+        "schedule": {
+          "minute": "0",
+          "hour": "0,1,4-23",
+          "dom": "*",
+          "month": "*",
+          "dow": "0"
+        },
+        "command": "modprobe -r drivetemp; midclt call alert.block_source SMART 4000",
+        "description": "spinwatch:remedy=nas-137887",
+        "user": "root",
+        "id": 2
+      }
+    ]
+  },
+  {
+    "via": "wss API key, READONLY_ADMIN",
+    "method": "initshutdownscript.query",
+    "params": [
+      [
+        [
+          "comment",
+          "=",
+          "spinwatch:remedy=nas-137887"
+        ]
+      ]
+    ],
+    "result": [
+      {
+        "type": "COMMAND",
+        "command": "modprobe -r drivetemp",
+        "script": "",
+        "when": "POSTINIT",
+        "enabled": true,
+        "timeout": 60,
+        "comment": "spinwatch:remedy=nas-137887",
+        "id": 1
+      }
+    ]
+  },
+  {
+    "via": "wss API key, READONLY_ADMIN",
+    "method": "cronjob.create",
+    "params": [
+      {
+        "command": "true",
+        "user": "root",
+        "description": "sw-raw-probe"
+      }
+    ],
+    "error": {
+      "code": -32001,
+      "message": "Method call error",
+      "data": {
+        "error": 13,
+        "errname": "EACCES",
+        "reason": "[EACCES] Not authorized",
+        "trace": {
+          "class": "CallError"
+        },
+        "extra": null
+      }
+    }
+  },
+  {
+    "via": "wss API key, READONLY_ADMIN",
+    "method": "cronjob.run",
+    "params": [
+      1
+    ],
+    "error": {
+      "code": -32001,
+      "message": "Method call error",
+      "data": {
+        "error": 13,
+        "errname": "EACCES",
+        "reason": "[EACCES] Not authorized",
+        "trace": {
+          "class": "CallError"
+        },
+        "extra": null
+      }
+    }
+  },
+  {
+    "via": "wss API key, READONLY_ADMIN",
+    "method": "initshutdownscript.delete",
+    "params": [
+      1
+    ],
+    "error": {
+      "code": -32001,
+      "message": "Method call error",
+      "data": {
+        "error": 13,
+        "errname": "EACCES",
+        "reason": "[EACCES] Not authorized",
+        "trace": {
+          "class": "CallError"
+        },
+        "extra": null
+      }
+    }
+  },
+  {
+    "via": "wss API key, SYSTEM_CRON_WRITE",
+    "method": "cronjob.create",
+    "params": [
+      {
+        "command": "true",
+        "user": "root",
+        "description": "sw-raw-probe",
+        "schedule": {
+          "minute": "0",
+          "hour": "*",
+          "dow": "8"
+        }
+      }
+    ],
+    "error": {
+      "code": -32602,
+      "message": "Invalid params",
+      "data": {
+        "error": 22,
+        "errname": "EINVAL",
+        "reason": "[EINVAL] data.schedule: Value error, Please ensure fields match cron syntax - [0 * * * 8 ] is not acceptable, out of range\n",
+        "trace": {
+          "class": "ValidationErrors"
+        },
+        "extra": [
+          [
+            "data.schedule",
+            "Value error, Please ensure fields match cron syntax - [0 * * * 8 ] is not acceptable, out of range",
+            22
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "via": "wss API key, SYSTEM_CRON_WRITE",
+    "method": "cronjob.create",
+    "params": [
+      {
+        "command": "true",
+        "user": "root",
+        "comment": "x"
+      }
+    ],
+    "error": {
+      "code": -32602,
+      "message": "Invalid params",
+      "data": {
+        "error": 22,
+        "errname": "EINVAL",
+        "reason": "[EINVAL] data.comment: Extra inputs are not permitted\n",
+        "trace": {
+          "class": "ValidationErrors"
+        },
+        "extra": [
+          [
+            "data.comment",
+            "Extra inputs are not permitted",
+            22
+          ]
+        ]
+      }
+    }
+  },
+  {
+    "via": "wss API key, SYSTEM_CRON_WRITE",
+    "method": "cronjob.run",
+    "params": [
+      1
+    ],
+    "result": 92
+  },
+  {
+    "via": "wss API key, SYSTEM_CRON_WRITE",
+    "method": "core.get_jobs",
+    "params": [
+      [
+        [
+          "id",
+          "=",
+          92
+        ]
+      ]
+    ],
+    "result": [
+      {
+        "id": 92,
+        "method": "cronjob.run",
+        "arguments": [
+          1
+        ],
+        "transient": false,
+        "description": null,
+        "abortable": false,
+        "logs_path": "/var/log/jobs/92.log",
+        "logs_excerpt": "",
+        "progress": {
+          "percent": 85,
+          "description": "Executed Cron Task",
+          "extra": null
+        },
+        "result": null,
+        "result_encoding_error": null,
+        "error": "[EFAULT] CronTask \"modprobe -r drivetemp; midclt call alert.block_source SMART 4000 > /dev/null 2> /dev/null\" exited with 1 (non-zero) exit status.",
+        "exception": null,
+        "exc_info": null,
+        "state": "FAILED",
+        "time_started": {
+          "$date": 1795325265000
+        },
+        "time_finished": {
+          "$date": 1795325265000
+        },
+        "credentials": {
+          "type": "API_KEY",
+          "data": {
+            "username": "swremedy",
+            "login_at": {
+              "$date": 1795325264000
+            },
+            "api_key": {
+              "id": 4,
+              "name": "swremedy"
+            }
+          }
+        }
+      }
+    ]
+  },
+  {
+    "via": "wss API key, SYSTEM_CRON_WRITE",
+    "method": "cronjob.run",
+    "params": [
+      99999
+    ],
+    "result": 93
+  },
+  {
+    "via": "wss API key, SYSTEM_CRON_WRITE",
+    "method": "core.get_jobs",
+    "params": [
+      [
+        [
+          "id",
+          "=",
+          93
+        ]
+      ]
+    ],
+    "result": [
+      {
+        "id": 93,
+        "method": "cronjob.run",
+        "arguments": [
+          99999
+        ],
+        "transient": false,
+        "description": null,
+        "abortable": false,
+        "logs_path": "/var/log/jobs/93.log",
+        "logs_excerpt": "",
+        "progress": {
+          "percent": 0,
+          "description": "",
+          "extra": null
+        },
+        "result": null,
+        "result_encoding_error": null,
+        "error": "[ENOENT] None: CronJob 99999 does not exist",
+        "exception": null,
+        "exc_info": null,
+        "state": "FAILED",
+        "time_started": {
+          "$date": 1795325266000
+        },
+        "time_finished": {
+          "$date": 1795325266000
+        },
+        "credentials": {
+          "type": "API_KEY",
+          "data": {
+            "username": "swremedy",
+            "login_at": {
+              "$date": 1795325264000
+            },
+            "api_key": {
+              "id": 4,
+              "name": "swremedy"
+            }
+          }
+        }
+      }
+    ]
+  },
+  {
+    "via": "wss API key, SYSTEM_CRON_WRITE",
+    "method": "cronjob.delete",
+    "params": [
+      99999
+    ],
+    "result": true
+  },
+  {
+    "via": "wss API key, SYSTEM_CRON_WRITE",
+    "method": "initshutdownscript.delete",
+    "params": [
+      99999
+    ],
+    "result": true
+  }
+]

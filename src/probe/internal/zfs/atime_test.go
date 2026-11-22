@@ -18,7 +18,7 @@ func readAtimeCapture(t *testing.T, name string) string {
 	return string(body)
 }
 
-var atimeCaptures = []string{"get-atime-25.10.7.txt", "get-atime-27.0.0-RC.1.txt"}
+var atimeCaptures = []string{"get-atime-25.04.2.6.txt", "get-atime-25.10.7.txt", "get-atime-27.0.0-RC.1.txt"}
 
 func TestParseAtime_Captured(t *testing.T) {
 	want := map[string]DatasetAtime{

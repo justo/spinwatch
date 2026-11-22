@@ -58,3 +58,22 @@ Captured 2026-11-07 on both VM rigs, 25.10.7 and 27.0.0-RC.1, over
 | `system-host-id-{25.10,27}.json` | `system.host_id` | a bare 64-character hex string, readable by `READONLY_ADMIN` (#439) |
 | `{rsynctask,cloudsync}-query-{25.10,27}.json` | `rsynctask.query`, `cloudsync.query` | the description field is `desc` for rsync and `description` for cloud sync, beside `path`, `enabled` and a plain cron `schedule`; 27 adds `dataset` and `relative_path`; credentials come back expanded with every secret `********` (#323) |
 | `cloud-backup-query-{25.10,27}.json` | `cloud_backup.query` | captured 2026-11-17 against an `rclone serve s3` stand-in on the guest, mid-run: the description field is `description`, beside `path`, `enabled` and a plain cron `schedule`; 27 adds `dataset` and `relative_path` as for cloud sync; the running `job` comes back embedded; every credential and repository secret is `********` (#323) |
+
+## 25.04.2.6 (#486)
+
+Captured 2026-11-22 on the 25.04 rig, by the same steps and with the same names as the
+25.10 and 27 files above, so each `*-25.04.json` reads beside its siblings. The remedy
+steps used a throwaway `swremedy` user and key, as before; the path tasks' rsync used an
+SSH credential to the guest itself, cloud sync an SFTP one, and cloud backup an
+`rclone serve s3` stand-in, all removed after. The backup was not running when read, so
+its `job` is `null`.
+
+Differences from 25.10 that these pin, none of which the probe reads:
+
+- `docker.config` has no `secure_`/`insecure_registry_mirrors`.
+- `api_key.query` rows have no `revoked_reason`.
+- `cloudsync.query`'s `credentials.provider` is the masked string `"********"`, not an object.
+- `rsynctask.query`'s `ssh_credentials.attributes` come back **unmasked** to a
+  `READONLY_ADMIN` key (host, user, key-pair id, the remote host keys); 25.10 masks them.
+- `pool.dataset.attachments` answers a bare `<pool>/ix-applications` (25.04's filter is
+  `/ix-applications/`, children only); its child is `[ENOENT]` as on 25.10.

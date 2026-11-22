@@ -66,8 +66,10 @@ func TestAppsConfig_Captured(t *testing.T) {
 		file string
 		want AppsConfig
 	}{
+		{"docker-config-25.04.json", AppsConfig{Pool: "pool1", Dataset: "pool1/ix-apps"}},
 		{"docker-config-25.10.json", AppsConfig{Pool: "pool1", Dataset: "pool1/ix-apps"}},
 		{"docker-config-27.json", AppsConfig{Pool: "pool1", Dataset: "pool1/ix-apps"}},
+		{"docker-config-unset-25.04.json", AppsConfig{}},
 		{"docker-config-unset-25.10.json", AppsConfig{}},
 		{"docker-config-unset-27.json", AppsConfig{}},
 	} {
@@ -107,9 +109,9 @@ func TestDecodeAttachments_Captured(t *testing.T) {
 	}
 }
 
-// system.host_id answered the READONLY_ADMIN key on both rigs with a bare string (#439).
+// system.host_id answered the READONLY_ADMIN key on every rig with a bare string (#439).
 func TestSystemHostID_Captured(t *testing.T) {
-	for _, release := range []string{"25.10", "27"} {
+	for _, release := range []string{"25.04", "25.10", "27"} {
 		var id string
 		if err := json.Unmarshal(midcltCapture(t, "system-host-id-"+release+".json"), &id); err != nil {
 			t.Fatalf("%s: unmarshal: %v", release, err)

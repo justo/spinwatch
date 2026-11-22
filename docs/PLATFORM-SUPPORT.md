@@ -36,8 +36,17 @@ install only, not upgrade or version selection.
 | REST `/api/v2.0` | ✅ deprecated | ✅ deprecated | ❌ removed |
 | SCRAM API-key auth | ❌ | ❌ | ✅ new |
 | `smartd` ships | ❌ (dropped in 25.04) | ❌ | ❌ |
+| `drivetemp` loaded at boot | ❌ | ✅ | ✅ |
+| SMART alert source (`alert/source/smart.py`) | ❌ | ✅ | not checked |
+| Add User has **TrueNAS Access** (a role) | ❌ — Auxiliary Groups | ✅ | not checked |
 
 Citations are in `docs/2026-08-28-truenas-platform-integration-research.md`.
+The last three rows were read off the 25.04.2.6 rig (#486). The first two are why the
+NAS-137887 patch targets 25.10 only: 25.04 has neither behaviour it stops.
+
+**25.04 was validated on its rig on 2026-11-22 (#486):** first-run setup in a browser to
+a connected dashboard, with a `READONLY_ADMIN` key made through the 25.04 UI, and a
+`*-25.04` capture beside every per-release middleware, `smbstatus` and `zfs get` fixture.
 
 Two consequences:
 

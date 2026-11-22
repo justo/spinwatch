@@ -17,7 +17,7 @@ func fixture(t *testing.T, name string) []byte {
 }
 
 func TestParse_Capture_TwoSessions(t *testing.T) {
-	for _, name := range []string{"j-two-sessions-25.10.json", "j-two-sessions-27.json"} {
+	for _, name := range []string{"j-two-sessions-25.04.json", "j-two-sessions-25.10.json", "j-two-sessions-27.json"} {
 		t.Run(name, func(t *testing.T) {
 			got, err := parse(fixture(t, name))
 			if err != nil {
@@ -34,6 +34,10 @@ func TestParse_Capture_TwoSessions(t *testing.T) {
 // remote_machine is the client's IP, not a NetBIOS name, for a client on port
 // 445; the port lives only on hostname and the channel's remote_address.
 var twoSessions = map[string][]Session{
+	"j-two-sessions-25.04.json": {
+		{SessionID: "1098484938", Username: "smbtest486", Machine: "127.0.0.1", Addresses: []string{"ipv4:127.0.0.1:51112"}},
+		{SessionID: "131947435", Username: "smbtest486", Machine: "::1", Addresses: []string{"ipv6:::1:48010"}},
+	},
 	"j-two-sessions-25.10.json": {
 		{SessionID: "213266286", Username: "smbtest239", Machine: "::1", Addresses: []string{"ipv6:::1:55464"}},
 		{SessionID: "3248037226", Username: "smbtest239", Machine: "127.0.0.1", Addresses: []string{"ipv4:127.0.0.1:52578"}},
@@ -47,7 +51,7 @@ var twoSessions = map[string][]Session{
 func TestParse_Capture_ServiceStopped(t *testing.T) {
 	// A stopped cifs service still answers valid JSON with exit 0, and the
 	// "locking.tdb not initialised" notice goes to stderr, which is not parsed.
-	for _, name := range []string{"j-service-stopped-25.10.json", "j-service-stopped-27.json"} {
+	for _, name := range []string{"j-service-stopped-25.04.json", "j-service-stopped-25.10.json", "j-service-stopped-27.json"} {
 		t.Run(name, func(t *testing.T) {
 			got, err := parse(fixture(t, name))
 			if err != nil {

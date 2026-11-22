@@ -1,0 +1,31 @@
+{
+  "version": "25.04.2.6",
+  "buildtime": {
+    "$date": 1761718723000
+  },
+  "hostname": "truenas",
+  "physmem": 8333664256,
+  "model": "Intel(R) Xeon(R) Platinum 8488C",
+  "cores": 4,
+  "physical_cores": 4,
+  "loadavg": [
+    0.22216796875,
+    0.30419921875,
+    0.166015625
+  ],
+  "uptime": "0:05:16.181660",
+  "uptime_seconds": 316.181660334,
+  "system_serial": "Not Specified",
+  "system_product": "Ubuntu 24.04 PC v2 (i440FX + PIIX, arch_caps fix, 1996)",
+  "system_product_version": "pc-i440fx-noble-v2",
+  "license": null,
+  "boottime": {
+    "$date": 1795324933000
+  },
+  "datetime": {
+    "$date": 1795325249000
+  },
+  "timezone": "America/Los_Angeles",
+  "system_manufacturer": "QEMU",
+  "ecc_memory": true
+}
