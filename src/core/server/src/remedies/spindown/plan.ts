@@ -111,7 +111,7 @@ function verifySteps(host: ScriptHost): RemedyArtefact {
 function undo(host: ScriptHost): RemedyArtefact {
 	return {
 		id: 'undo',
-		title: 'Undo',
+		title: 'Remove the fix',
 		kind: 'steps',
 		steps: [
 			{ text: `Delete the Init/Shutdown script described “${ENTRY_DESCRIPTION}”.` },

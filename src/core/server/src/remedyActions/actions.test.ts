@@ -66,7 +66,7 @@ function setup(o: { platform?: boolean; version?: string } = {}) {
 	const fp = planFingerprint(managedSpindown());
 	const apply = (fingerprint = fp) =>
 		call('POST', '/remedies/truenas-spindown/apply', { fingerprint, confirm: 'apply' }, 'remedy-apply');
-	const undo = () => call('POST', '/remedies/truenas-spindown/undo', { confirm: 'undo' }, 'remedy-undo');
+	const undo = () => call('POST', '/remedies/truenas-spindown/undo', { confirm: 'remove' }, 'remedy-undo');
 	return { db, ...f, call, saveKey, apply, undo, fp };
 }
 

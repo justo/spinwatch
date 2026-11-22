@@ -91,7 +91,7 @@ export function remedyRoutes(db: Database, pollIntervalSeconds?: () => number, p
 		if (!r) return c.json({ error: 'unknown remedy' }, 404);
 		if (!probe) return c.json(refused('unavailable', 'No probe is configured.'), 503);
 		const body = (await c.req.json().catch(() => ({}))) as { confirm?: unknown };
-		if (body.confirm !== 'undo') return c.json(refused('invalid', 'Type “undo” to confirm.'), 400);
+		if (body.confirm !== 'remove') return c.json(refused('invalid', 'Type “remove” to confirm.'), 400);
 		return c.json(await undoManaged(db, probe, r, now()));
 	});
 

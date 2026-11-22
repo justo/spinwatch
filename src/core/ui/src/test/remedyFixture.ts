@@ -38,7 +38,7 @@ const variant = (host: ScriptHost): RemedyVariant => ({
 	],
 	undo: {
 		id: 'undo',
-		title: 'Undo',
+		title: 'Remove the fix',
 		kind: 'steps',
 		steps: [
 			{ text: 'Delete the cron job described “SpinWatch:truenas-spindown lets HDDs spin down (NAS-137887)”.' },

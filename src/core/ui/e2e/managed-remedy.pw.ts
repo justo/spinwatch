@@ -65,7 +65,7 @@ async function stub(page: Page, state: State) {
 			return r.fulfill({ json: answer });
 		}
 		state.recorded = false;
-		return r.fulfill({ json: result({ message: 'undone', init_ids: [], cron_ids: [] }) });
+		return r.fulfill({ json: result({ message: 'removed', init_ids: [], cron_ids: [] }) });
 	});
 	return calls;
 }
@@ -101,10 +101,10 @@ test('enter a key, preview, type apply, apply, then undo', async ({ page, consol
 	await expect(m.getByRole('status')).toContainText('applied');
 	await expect(m.getByText(/SpinWatch created 3 TrueNAS entries/)).toBeVisible();
 
-	await m.getByRole('button', { name: 'Undo' }).click();
-	await m.getByLabel('Type undo to confirm').fill('undo');
-	await m.getByRole('button', { name: 'Undo' }).last().click();
-	await expect(m.getByRole('status')).toContainText('undone');
+	await m.getByRole('button', { name: 'Remove fix' }).click();
+	await m.getByLabel('Type remove to confirm').fill('remove');
+	await m.getByRole('button', { name: 'Remove fix' }).last().click();
+	await expect(m.getByRole('status')).toContainText('removed');
 
 	const writes = calls.filter(c => c.method !== 'GET');
 	expect(writes.map(c => [c.method, c.url.replace(/^.*\/api/, ''), c.confirm])).toEqual([

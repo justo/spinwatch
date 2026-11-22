@@ -446,9 +446,9 @@ func (r *Runner) undo(ctx context.Context, s session, p Plan, rec Recorded, res 
 	if len(res.InitIDs)+len(res.CronIDs) > 0 || len(errs) > 0 {
 		return fail(res, CodeUndoIncomplete, fmt.Sprintf("%d of SpinWatch's entries are still in place", len(res.InitIDs)+len(res.CronIDs)))
 	}
-	res.OK, res.Code, res.Message = true, CodeOK, "undone"
+	res.OK, res.Code, res.Message = true, CodeOK, "removed"
 	if len(res.Refused) > 0 {
-		res.Message = "undone; entries whose tag was edited away were left alone"
+		res.Message = "removed; entries whose tag was edited away were left alone"
 	}
 	return res
 }

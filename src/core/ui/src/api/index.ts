@@ -224,7 +224,7 @@ export const api = {
 	getRemedyPreview: (id: RemedyId) => request<ManagedPreview>(`/api/remedies/${id}/preview`),
 	applyRemedy: (id: RemedyId, fingerprint: string) =>
 		remedyAction(`/api/remedies/${id}/apply`, 'remedy-apply', { fingerprint, confirm: 'apply' }),
-	undoRemedy: (id: RemedyId) => remedyAction(`/api/remedies/${id}/undo`, 'remedy-undo', { confirm: 'undo' }),
+	undoRemedy: (id: RemedyId) => remedyAction(`/api/remedies/${id}/undo`, 'remedy-undo', { confirm: 'remove' }),
 	getRemedyWriteKey: () => request<RemedyWriteKeyInfo>('/api/remedies/write-key'),
 	saveRemedyWriteKey: (username: string, apiKey: string) =>
 		requestWithReason<RemedyWriteKeyInfo>('/api/remedies/write-key', {

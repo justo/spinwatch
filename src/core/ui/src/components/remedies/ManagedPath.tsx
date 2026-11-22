@@ -227,7 +227,7 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 			{m.recorded && (
 				<p className="sw-remedy__text">
 					SpinWatch created {m.recorded.init_ids.length + m.recorded.cron_ids.length} TrueNAS entries for this.
-					{!m.key.configured && ' Undo needs a write key, or delete the entries in TrueNAS yourself.'}
+					{!m.key.configured && ' Removing it needs a write key, or delete the entries in TrueNAS yourself.'}
 				</p>
 			)}
 
@@ -250,7 +250,7 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 							setStage('undo');
 						}}
 					>
-						Undo
+						Remove fix
 					</button>
 				)}
 			</div>
@@ -260,7 +260,7 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 				<div className="sw-remedy__stage">
 					<div className="sw-remedy__outlives-warning" role="note" data-section="outlives-warning">
 						<strong>
-							Removing SpinWatch will not remove this fix. Undo it here first, or delete the “{remedyTag(remedy.id)}…”
+							Removing SpinWatch will not remove this fix. Remove it here first, or delete the “{remedyTag(remedy.id)}…”
 							entries in TrueNAS.
 						</strong>
 					</div>
@@ -285,8 +285,8 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 						<code>sudo modprobe drivetemp</code>. The SMART alert pause ends on its own within about an hour.
 					</p>
 					<Confirm
-						word="undo"
-						label="Undo"
+						word="remove"
+						label="Remove fix"
 						busy={busy}
 						onConfirm={() => void act(() => api.undoRemedy(remedy.id))}
 						onCancel={() => setStage('idle')}

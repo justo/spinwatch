@@ -124,7 +124,7 @@ export function spindownStatus(f: RemedyFacts): RemedyStatus {
 		return wasInEffect
 			? done(
 					'unknown',
-					'Temperature driver reloaded. Could not read the TrueNAS entries, so this may be an undo or a lapse.',
+					'Temperature driver reloaded. Could not read the TrueNAS entries, so it may have been removed or lapsed.',
 					false,
 				)
 			: done('not_applied', 'Not applied.', false);

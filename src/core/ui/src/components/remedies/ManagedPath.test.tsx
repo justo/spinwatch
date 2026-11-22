@@ -177,21 +177,21 @@ describe('undo', () => {
 	test('offered for recorded entries, behind a typed confirm', async () => {
 		const undo = vi
 			.spyOn(api, 'undoRemedy')
-			.mockResolvedValue(result({ message: 'undone', init_ids: [], cron_ids: [] }));
+			.mockResolvedValue(result({ message: 'removed', init_ids: [], cron_ids: [] }));
 		show({ recorded, can_undo: true });
 		expect(screen.getByText(/created 3 TrueNAS entries/)).toBeInTheDocument();
-		await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
-		const confirm = screen.getAllByRole('button', { name: 'Undo' }).at(-1)!;
+		await userEvent.click(screen.getByRole('button', { name: 'Remove fix' }));
+		const confirm = screen.getAllByRole('button', { name: 'Remove fix' }).at(-1)!;
 		expect(confirm).toBeDisabled();
-		await userEvent.type(screen.getByLabelText('Type undo to confirm'), 'undo');
+		await userEvent.type(screen.getByLabelText('Type remove to confirm'), 'remove');
 		await userEvent.click(confirm);
 		expect(undo).toHaveBeenCalledWith('truenas-spindown');
-		expect(await screen.findByRole('status')).toHaveTextContent('undone');
+		expect(await screen.findByRole('status')).toHaveTextContent('removed');
 	});
 
-	test('without a key, says undo needs one', () => {
+	test('without a key, says removing needs one', () => {
 		show({ recorded, can_undo: false, key: { configured: false }, available: false });
-		expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
-		expect(screen.getByText(/Undo needs a write key/)).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Remove fix' })).toBeNull();
+		expect(screen.getByText(/Removing it needs a write key/)).toBeInTheDocument();
 	});
 });

@@ -39,7 +39,7 @@ const variant = (pool: string, kind: string) => {
 		],
 		undo: {
 			id: 'undo',
-			title: 'Undo',
+			title: 'Remove the fix',
 			kind: 'steps',
 			steps: [{ text: 'Load the temperature driver again (or reboot)', value: 'sudo modprobe drivetemp' }],
 		},
