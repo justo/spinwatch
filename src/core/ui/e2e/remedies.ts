@@ -64,10 +64,7 @@ export const REMEDY = {
 		},
 	],
 	changes: ['Unloads the drivetemp driver at boot and hourly.'],
-	costs: [
-		'No SATA disk temperatures in TrueNAS.',
-		'Opening Storage › Disks still issues raw reads and wakes every HDD.',
-	],
+	costs: ['No SATA disk temperatures in TrueNAS.', 'Opening Storage › Disks still wakes every HDD.'],
 	links: [{ label: 'NAS-137887 (upstream bug)', url: 'https://ixsystems.atlassian.net/browse/NAS-137887' }],
 	version: { targets: ['25.10'], verified_in: 'TS-25.10.7', nas: '25.10.7', gate: 'targeted', note: null },
 	status: {

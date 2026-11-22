@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { type ManagedPreview, type RemedyActionResult, type RemedyView } from '@spinwatch/shared';
+import { remedyTag, type ManagedPreview, type RemedyActionResult, type RemedyView } from '@spinwatch/shared';
 import { api } from '../../api';
 import { DeleteWriteKey, PausedNote, RootWarning } from './WriteKeyControls';
 
@@ -227,7 +227,7 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 			{m.recorded && (
 				<p className="sw-remedy__text">
 					SpinWatch created {m.recorded.init_ids.length + m.recorded.cron_ids.length} TrueNAS entries for this.
-					{!m.key.configured && ' Undo needs a write key.'}
+					{!m.key.configured && ' Undo needs a write key, or delete the entries in TrueNAS yourself.'}
 				</p>
 			)}
 
@@ -259,9 +259,15 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 			{stage === 'preview' && preview && (
 				<div className="sw-remedy__stage">
 					<div className="sw-remedy__outlives-warning" role="note" data-section="outlives-warning">
-						<strong>Removing SpinWatch will not remove this fix. Undo it here first.</strong>
+						<strong>
+							Removing SpinWatch will not remove this fix. Undo it here first, or delete the “{remedyTag(remedy.id)}…”
+							entries in TrueNAS.
+						</strong>
 					</div>
-					<p className="sw-remedy__text">SpinWatch will create these entries, then run the cron job once.</p>
+					<p className="sw-remedy__text">
+						SpinWatch will create these entries, then run the cron job once. A tagged entry it did not create stops the
+						change.
+					</p>
 					<PlanEntries preview={preview} />
 					<Confirm
 						word="apply"
@@ -276,7 +282,7 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 				<div className="sw-remedy__stage">
 					<p className="sw-remedy__text">
 						Deletes only the entries SpinWatch created. Temperatures return after a reboot or{' '}
-						<code>sudo modprobe drivetemp</code>.
+						<code>sudo modprobe drivetemp</code>. The SMART alert pause ends on its own within about an hour.
 					</p>
 					<Confirm
 						word="undo"

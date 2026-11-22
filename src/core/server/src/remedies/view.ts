@@ -59,7 +59,7 @@ function versionView(r: Remedy, nas: string | null, gate: VersionGate): RemedyVe
 		gate === 'targeted'
 			? null
 			: gate === 'untargeted'
-				? `Verified on TrueNAS ${targets.join(', ')} (${verified}); this NAS runs ${nas}.`
+				? `Verified on TrueNAS ${targets.join(', ')} (${verified}); this NAS runs ${nas}. Check the upstream bug first.`
 				: `Could not read this NAS’s TrueNAS release. Verified on ${targets.join(', ')} (${verified}).`;
 	return { targets, verified_in: verified, nas, gate, note };
 }

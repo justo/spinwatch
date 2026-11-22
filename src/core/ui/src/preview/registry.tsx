@@ -873,7 +873,7 @@ export const registry: PreviewEntry[] = [
 	},
 	{
 		key: 'remedy-offered',
-		label: 'Patches · remedy offered on evidence',
+		label: 'Patches · remedy observed on a drive',
 		node: <RemedyCard remedy={remedyFixture()} />,
 	},
 	{

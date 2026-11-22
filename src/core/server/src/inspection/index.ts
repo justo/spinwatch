@@ -669,7 +669,7 @@ function diskChecks(ctx: Ctx, pool: string, m: Member, members: Member[], data: 
 	const timerReset = timerResetCheck(ctx.timerReset.get(m.diskId)!, ctx.now);
 	if (timerReset.verdict === 'flag' && ctx.config.system_changes_enabled !== 'false')
 		timerReset.remedy = {
-			text: 'TrueNAS temperature and SMART polling can reset the timer. A fix is available:',
+			text: 'TrueNAS temperature and SMART polling can reset the timer. A fix may help:',
 			to: '/changes',
 			link: 'System Patches',
 		};

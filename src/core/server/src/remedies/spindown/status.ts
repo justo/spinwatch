@@ -101,8 +101,8 @@ export function spindownStatus(f: RemedyFacts): RemedyStatus {
 		return done(
 			applied,
 			completeness === 'unknown'
-				? 'Temperature driver unloaded. Could not read the TrueNAS entries.'
-				: 'Temperature driver unloaded and both entries in place.',
+				? 'Temperature driver unloaded. Could not read the TrueNAS entries, so it may not survive a reboot.'
+				: 'Temperature driver unloaded and both entries in place. SMART alert blocking is not verified.',
 			true,
 		);
 	}
@@ -122,7 +122,11 @@ export function spindownStatus(f: RemedyFacts): RemedyStatus {
 	}
 	if (completeness === 'unknown') {
 		return wasInEffect
-			? done('unknown', 'Temperature driver reloaded. Could not read the TrueNAS entries.', false)
+			? done(
+					'unknown',
+					'Temperature driver reloaded. Could not read the TrueNAS entries, so this may be an undo or a lapse.',
+					false,
+				)
 			: done('not_applied', 'Not applied.', false);
 	}
 	if (wasInEffect) {

@@ -218,8 +218,8 @@ export function RemedyCard({ remedy, onChanged = () => {} }: { remedy: RemedyVie
 
 				{/* Always shown: status cannot reliably tell whether a tagged entry is left (#485). */}
 				<p className="sw-remedy__text sw-remedy__text--dim" data-section="outlives">
-					Removing SpinWatch does not remove this fix. Undo it first, or delete the “{remedyTag(remedy.id)}…” entries in
-					TrueNAS.
+					Removing SpinWatch does not remove this fix. Undo it first, or delete the “{remedyTag(remedy.id)}…” entries
+					under System › Advanced Settings and the script file, then reboot or run <code>sudo modprobe drivetemp</code>.
 				</p>
 
 				{remedy.version.note && (

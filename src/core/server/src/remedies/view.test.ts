@@ -90,7 +90,7 @@ describe('buildSystemChanges', () => {
 				]),
 			});
 			expect(r.offered).toBe(false);
-			expect(r.diy).not.toBeNull();
+			expect(r.diy.variants[0]!.undo.steps.length).toBeGreaterThan(0);
 		});
 	}
 });
