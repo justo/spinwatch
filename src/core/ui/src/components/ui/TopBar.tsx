@@ -12,11 +12,12 @@ const SCREENS: Record<string, ScreenMeta> = {
 	'/drives': { title: 'Drives', subtitle: 'Per-disk sleep' },
 	'/timeline': { title: 'Timeline', subtitle: '24-hour power history' },
 	'/inspection': { title: 'Sleep inspection', subtitle: 'What could keep a pool awake' },
-	'/changes': { title: 'Patches', subtitle: 'Fixes offered on evidence' },
+	'/changes': { title: 'System Patches', subtitle: 'Fixes offered on evidence' },
 	'/settings': { title: 'Settings', subtitle: 'Polling, platform & data' },
 	'/system': { title: 'System', subtitle: 'Host, poll loop & probe compatibility' },
 	'/logs': { title: 'Logs', subtitle: 'Live probe log', group: 'Probe' },
 	'/events': { title: 'Events', subtitle: 'Wake events' },
+	'/processes': { title: 'Processes', subtitle: 'Every process seen' },
 	'/markers': { title: 'Change markers', subtitle: 'Before and after each change' },
 	'/debug': { title: 'Debug', subtitle: 'Raw inspector', group: 'Dev' },
 };

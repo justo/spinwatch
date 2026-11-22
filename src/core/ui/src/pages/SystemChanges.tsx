@@ -25,7 +25,7 @@ export default function SystemChanges() {
 	if (!data.enabled) {
 		return (
 			<div className="sw-sysempty" data-state="disabled">
-				Patches are switched off. Turn them back on in <Link to="/settings">Settings</Link>.
+				System Patches are switched off. Turn them back on in <Link to="/settings">Settings</Link>.
 			</div>
 		);
 	}

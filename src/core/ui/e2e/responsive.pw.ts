@@ -17,12 +17,32 @@ const ROUTES = [
 	'/drives',
 	'/timeline',
 	'/events',
+	'/processes',
 	'/markers/2',
 	'/inspection',
 	'/changes',
 	'/settings',
 	'/system',
 	'/logs',
+];
+
+const IDENTITIES = [
+	{
+		id: 1,
+		process: 'a-process-name-long-enough-to-crowd-a-phone-row',
+		raw_process: 'proc',
+		container_name: '',
+		compose_project: 'ix-foobar',
+		compose_service: 'a-service-name-that-also-runs-long',
+		first_seen: 1_700_000_000,
+		last_seen: 1_700_000_000,
+		wakes: 1234,
+		sessions: 56,
+		reads: 7890,
+		writes: 12,
+		pools: ['tank', 'pool2'],
+		program: { id: 'x', label: 'A recognised program with a long label' },
+	},
 ];
 
 const DISKS = [
@@ -100,6 +120,7 @@ async function stubData(page: Page) {
 	await stubAuth(page);
 	await page.route(/\/api\/disks$/, r => r.fulfill({ json: DISKS }));
 	await page.route(/\/api\/events(\?|$)/, r => r.fulfill({ json: EVENTS }));
+	await page.route(/\/api\/identities$/, r => r.fulfill({ json: IDENTITIES }));
 	await page.route(/\/api\/alerts/, r => r.fulfill({ json: { alerts: [], unacked: 0, total: 0 } }));
 	await page.route(/\/api\/config$/, r => r.fulfill({ json: {} }));
 	await page.route(/\/api\/inspection$/, r => r.fulfill({ json: INSPECTION }));
