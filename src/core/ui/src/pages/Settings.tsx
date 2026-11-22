@@ -368,10 +368,10 @@ export default function Settings() {
 				</div>
 			</Card>
 
-			<Card title="Patches">
+			<Card title="System Patches">
 				<div className="sw-set-row">
 					<div>
-						<div className="sw-set-label">Show Patches</div>
+						<div className="sw-set-label">Show System Patches</div>
 						<div className="sw-set-help">
 							Fixes for the NAS that SpinWatch offers when it has measured the problem they solve. Switched off, the
 							page and its menu entry are hidden.
@@ -381,7 +381,7 @@ export default function Settings() {
 						<Toggle
 							checked={draft.system_changes_enabled}
 							onChange={v => set('system_changes_enabled', v)}
-							label="Show Patches"
+							label="Show System Patches"
 						/>
 					</div>
 				</div>

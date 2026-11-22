@@ -523,6 +523,8 @@ a:focus-visible {
 }
 .sw-brand {
 	display: flex;
+	color: inherit;
+	text-decoration: none;
 	align-items: center;
 	gap: 10px;
 	padding: 0 16px 16px;
@@ -596,7 +598,15 @@ a:focus-visible {
 	border-left-color: var(--accent);
 }
 
-.sw-probe-label {
+.sw-nav-section {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+.sw-nav-section:first-child .sw-nav-heading {
+	padding-top: 2px;
+}
+.sw-nav-heading {
 	display: flex;
 	align-items: center;
 	gap: 6px;
@@ -2411,6 +2421,36 @@ a:focus-visible {
 .sw-table__num,
 .sw-table th.sw-table__num {
 	text-align: right;
+}
+.sw-sort {
+	all: unset;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+.sw-sort:hover,
+.sw-sort.is-active {
+	color: var(--fg-0);
+}
+.sw-sort:focus-visible {
+	outline: 1px solid var(--accent);
+	outline-offset: 2px;
+}
+.sw-sort__arrow {
+	display: inline-block;
+	width: 8px;
+	font-size: 7px;
+}
+.sw-proc-wakes {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 8px;
+}
+.sw-proc-wakes .sw-wake-bar-track {
+	width: 64px;
+	flex: none;
 }
 .sw-mono {
 	font-family: var(--font-mono);

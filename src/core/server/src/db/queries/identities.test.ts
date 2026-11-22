@@ -1,7 +1,13 @@
 import { describe, test, expect } from 'bun:test';
 import { openMemoryDb, registerDisk, insertWake, flushIoSessions, type IoSession } from '../index';
 import { upsertIdentity, type IdentityFields } from '../identities';
-import { getIdentityDetail, getIdentityAudit, getIdentityActivity, getIdentityDatasets } from './identities';
+import {
+	getIdentityDetail,
+	getIdentityAudit,
+	getIdentityActivity,
+	getIdentityDatasets,
+	listIdentities,
+} from './identities';
 import { reconcileDatasetAttachments } from './datasetAttachments';
 
 const NOW = 1_770_000_000;
@@ -351,5 +357,50 @@ describe('identity attachments', () => {
 		expect(attachments.map(a => a.names[0])).toEqual(['Projects', 'Shared']);
 		expect(attachments[0]!.retired_at).toBeNull();
 		expect(attachments[1]!.retired_at).toBe(NOW + 600);
+	});
+});
+
+describe('listIdentities', () => {
+	test('lists every identity with the totals its detail page shows, most wakes first', () => {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank' });
+		const quiet = upsertIdentity(db, fields({ rawProcess: 'rsync', process: 'rsync', knownCause: null }), NOW);
+		attachSession(db, quiet, { pool: 'pool2', read_count: 4, write_count: 0 });
+		const f = fields();
+		insertWake(db, {
+			device: '/dev/sda',
+			pool: 'tank',
+			woken_at: NOW - 100,
+			attributions: [
+				{
+					process_name: 'middlewared',
+					read_count: 1,
+					write_count: 0,
+					first_event_at: NOW - 101,
+					last_event_at: NOW - 101,
+					confidence: 'high',
+					pool: 'tank',
+					identity: f,
+				},
+			],
+		});
+		const busy = upsertIdentity(db, f, NOW);
+		attachSession(db, busy, { read_count: 2, write_count: 3 });
+		const idle = upsertIdentity(db, fields({ rawProcess: 'smbd', process: 'smbd' }), NOW);
+
+		const rows = listIdentities(db);
+		expect(rows.map(r => r.id)).toEqual([busy, quiet, idle]);
+		for (const r of rows) {
+			const a = getIdentityActivity(db, r.id);
+			expect([r.wakes, r.sessions, r.reads, r.writes, r.pools]).toEqual([
+				a.wakes,
+				a.sessions,
+				a.reads,
+				a.writes,
+				a.pools,
+			]);
+		}
+		expect(rows[0]!.wakes).toBe(1);
+		expect(rows[2]).toMatchObject({ wakes: 0, sessions: 0, reads: 0, writes: 0, pools: [] });
 	});
 });

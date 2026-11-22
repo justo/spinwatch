@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { Database } from 'bun:sqlite';
-import { getIdentityDetail, getIdentityEvents } from '../../db/queries/identities';
+import { getIdentityDetail, getIdentityEvents, listIdentities } from '../../db/queries/identities';
 import { guidanceView, programById } from '../../poller/attribution/knowledge/registry';
 
 const DEFAULT_EVENTS = 500;
@@ -18,6 +18,15 @@ const MAX_EVENTS = 2000;
 // either way, which is precisely the case where the user needs them most.
 export function identitiesRoutes(db: Database) {
 	const app = new Hono();
+
+	app.get('/identities', c =>
+		c.json(
+			listIdentities(db).map(({ known_cause, ...r }) => {
+				const program = known_cause ? programById(known_cause) : undefined;
+				return { ...r, program: program ? { id: program.id, label: program.label } : null };
+			}),
+		),
+	);
 
 	app.get('/identities/:id', c => {
 		const id = Number.parseInt(c.req.param('id'), 10);

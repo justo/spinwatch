@@ -215,3 +215,59 @@ export function getIdentityEvents(db: Database, id: number, limit: number): Iden
 		wokeDisk: r.woke_disk === 1,
 	}));
 }
+
+export type IdentityListRow = {
+	id: number;
+	process: string;
+	raw_process: string;
+	known_cause: string | null;
+	container_name: string;
+	compose_project: string;
+	compose_service: string;
+	first_seen: number;
+	last_seen: number;
+	wakes: number;
+	sessions: number;
+	reads: number;
+	writes: number;
+	pools: string[];
+};
+
+// Every identity with getIdentityActivity's totals, so a row's numbers match its detail page.
+// Each side aggregates before the join for the reason given above getIdentityActivity.
+export function listIdentities(db: Database): IdentityListRow[] {
+	const rows = db
+		.prepare(
+			`SELECT i.id, i.process, i.raw_process, i.known_cause, i.container_name,
+              i.compose_project, i.compose_service, i.first_seen, i.last_seen,
+              COALESCE(w.wakes, 0) AS wakes, COALESCE(s.sessions, 0) AS sessions,
+              COALESCE(s.reads, 0) AS reads, COALESCE(s.writes, 0) AS writes
+         FROM attribution_identities i
+         LEFT JOIN (SELECT identity_id, COUNT(*) AS sessions,
+                           SUM(read_count) AS reads, SUM(write_count) AS writes
+                      FROM io_sessions WHERE identity_id IS NOT NULL GROUP BY identity_id) s
+                ON s.identity_id = i.id
+         LEFT JOIN (SELECT identity_id, COUNT(DISTINCT wake_event_id) AS wakes
+                      FROM wake_attributions WHERE identity_id IS NOT NULL GROUP BY identity_id) w
+                ON w.identity_id = i.id
+        ORDER BY wakes DESC, i.last_seen DESC, i.id`,
+		)
+		.all() as Omit<IdentityListRow, 'pools'>[];
+
+	const pools = new Map<number, string[]>();
+	for (const r of db
+		.prepare(
+			`SELECT identity_id, pool FROM (
+           SELECT identity_id, pool FROM io_sessions       WHERE identity_id IS NOT NULL
+           UNION
+           SELECT identity_id, pool FROM wake_attributions WHERE identity_id IS NOT NULL
+         ) WHERE pool IS NOT NULL AND pool <> '' ORDER BY identity_id, pool`,
+		)
+		.all() as { identity_id: number; pool: string }[]) {
+		const list = pools.get(r.identity_id);
+		if (list) list.push(r.pool);
+		else pools.set(r.identity_id, [r.pool]);
+	}
+
+	return rows.map(r => ({ ...r, pools: pools.get(r.id) ?? [] }));
+}

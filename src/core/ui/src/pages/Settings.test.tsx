@@ -24,7 +24,7 @@ describe('Settings: Patches kill switch', () => {
 				<Settings />
 			</TimeFormatProvider>,
 		);
-		const toggle = await screen.findByRole('switch', { name: 'Show Patches' });
+		const toggle = await screen.findByRole('switch', { name: 'Show System Patches' });
 		expect(toggle).toHaveAttribute('aria-checked', 'true');
 		await waitFor(() => expect(shared.result.current).toBe(true));
 
@@ -43,7 +43,7 @@ describe('Settings: Patches kill switch', () => {
 				<Settings />
 			</TimeFormatProvider>,
 		);
-		expect(await screen.findByRole('switch', { name: 'Show Patches' })).toHaveAttribute('aria-checked', 'false');
+		expect(await screen.findByRole('switch', { name: 'Show System Patches' })).toHaveAttribute('aria-checked', 'false');
 	});
 });
 
@@ -128,6 +128,6 @@ describe('Settings: a failed load (#528)', () => {
 		);
 		expect(await screen.findByRole('alert')).toHaveTextContent('GET /api/config: 502');
 		fireEvent.click(screen.getByRole('button', { name: /retry/ }));
-		expect(await screen.findByRole('switch', { name: 'Show Patches' })).toBeInTheDocument();
+		expect(await screen.findByRole('switch', { name: 'Show System Patches' })).toBeInTheDocument();
 	});
 });

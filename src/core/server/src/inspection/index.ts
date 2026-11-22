@@ -671,7 +671,7 @@ function diskChecks(ctx: Ctx, pool: string, m: Member, members: Member[], data: 
 		timerReset.remedy = {
 			text: 'TrueNAS temperature and SMART polling can reset the timer. A fix is available:',
 			to: '/changes',
-			link: 'Patches',
+			link: 'System Patches',
 		};
 	return flaggedFirst([
 		diskSleep(ctx, m, data),
