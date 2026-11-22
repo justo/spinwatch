@@ -66,7 +66,7 @@ function setup(o: { platform?: boolean; version?: string } = {}) {
 	const fp = planFingerprint(managedSpindown());
 	const apply = (fingerprint = fp) =>
 		call('POST', '/remedies/truenas-spindown/apply', { fingerprint, confirm: 'apply' }, 'remedy-apply');
-	const undo = () => call('POST', '/remedies/truenas-spindown/undo', { confirm: 'remove' }, 'remedy-undo');
+	const undo = (confirm = 'remove') => call('POST', '/remedies/truenas-spindown/undo', { confirm }, 'remedy-undo');
 	return { db, ...f, call, saveKey, apply, undo, fp };
 }
 
@@ -224,6 +224,15 @@ describe('undo', () => {
 			recorded: { init_ids: [1], cron_ids: [3, 4] },
 		});
 		expect(getRemedyManaged(t.db, 'truenas-spindown')).toBeNull();
+	});
+
+	test('accepts the old confirm word from a tab loaded before the rename, and nothing else', async () => {
+		const t = setup();
+		await t.saveKey();
+		await t.apply();
+		t.probe.next = result({ message: 'removed', init_ids: [], cron_ids: [] });
+		expect((await t.undo('nope')).status).toBe(400);
+		expect((await t.undo('undo')).status).toBe(200);
 	});
 
 	test('keeps what is left after an incomplete undo', async () => {

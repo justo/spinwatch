@@ -78,7 +78,7 @@ export function remedyRoutes(db: Database, pollIntervalSeconds?: () => number, p
 		if (!probe) return c.json(refused('unavailable', 'No probe is configured.'), 503);
 		const body = (await c.req.json().catch(() => ({}))) as { fingerprint?: unknown; confirm?: unknown };
 		if (body.confirm !== 'apply' || typeof body.fingerprint !== 'string') {
-			return c.json(refused('invalid', 'Type “apply” to confirm.'), 400);
+			return c.json(refused('invalid', 'The apply was not confirmed.'), 400);
 		}
 		return c.json(await applyManaged(db, probe, r, body.fingerprint, now()));
 	});
@@ -91,7 +91,9 @@ export function remedyRoutes(db: Database, pollIntervalSeconds?: () => number, p
 		if (!r) return c.json({ error: 'unknown remedy' }, 404);
 		if (!probe) return c.json(refused('unavailable', 'No probe is configured.'), 503);
 		const body = (await c.req.json().catch(() => ({}))) as { confirm?: unknown };
-		if (body.confirm !== 'remove') return c.json(refused('invalid', 'Type “remove” to confirm.'), 400);
+		// 'undo' is what a tab loaded before the rename still sends.
+		if (body.confirm !== 'remove' && body.confirm !== 'undo')
+			return c.json(refused('invalid', 'The removal was not confirmed.'), 400);
 		return c.json(await undoManaged(db, probe, r, now()));
 	});
 

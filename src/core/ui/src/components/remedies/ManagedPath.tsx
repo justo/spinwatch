@@ -234,8 +234,8 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 					</p>
 					{preview && <PlanEntries preview={preview} />}
 					<p className="sw-remedy__text sw-remedy__text--warn" role="note" data-section="outlives-warning">
-						Removing SpinWatch will not remove this fix. Remove it here first, or delete the “{remedyTag(remedy.id)}…”
-						entries in TrueNAS.
+						Removing or stopping SpinWatch will not remove or stop this fix. Remove it here first, or delete the “
+						{remedyTag(remedy.id)}…” entries in TrueNAS.
 					</p>
 				</div>
 			</Modal>
@@ -250,7 +250,7 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 			>
 				<p className="sw-remedy__text">
 					Deletes only the entries SpinWatch created. Temperatures return after a reboot or{' '}
-					<code>sudo modprobe drivetemp</code>. The SMART alert pause ends on its own within about an hour.
+					<code>sudo modprobe drivetemp</code>. The SMART alert pause ends on its own within about 67 minutes.
 				</p>
 			</Modal>
 

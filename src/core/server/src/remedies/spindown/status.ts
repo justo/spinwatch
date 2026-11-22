@@ -78,7 +78,7 @@ export function spindownStatus(f: RemedyFacts): RemedyStatus {
 		if (!f.targeted && !wasInEffect && (completeness === 'none' || completeness === 'unknown')) {
 			return done(
 				'unknown',
-				'The temperature driver is not loaded, but this release is not one this fix targets.',
+				'The temperature driver is not loaded, but this release is not confirmed as one this fix targets.',
 				null,
 			);
 		}
@@ -96,7 +96,11 @@ export function spindownStatus(f: RemedyFacts): RemedyStatus {
 			);
 		}
 		if (completeness === 'none') {
-			return done(applied, 'Temperature driver unloaded, but no tagged entries: it may not survive a reboot.', true);
+			return done(
+				applied,
+				'Temperature driver unloaded, but no enabled tagged entries: it may not survive a reboot.',
+				true,
+			);
 		}
 		return done(
 			applied,

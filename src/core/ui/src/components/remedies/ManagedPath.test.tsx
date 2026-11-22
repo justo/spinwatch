@@ -127,7 +127,7 @@ describe('apply', () => {
 		await userEvent.click(screen.getByRole('button', { name: 'Apply fix' }));
 		await inDialog('Apply fix');
 		const warning = container.querySelector('[data-section="outlives-warning"]') as HTMLElement;
-		expect(warning).toHaveTextContent('Removing SpinWatch will not remove this fix.');
+		expect(warning).toHaveTextContent('Removing or stopping SpinWatch will not remove or stop this fix.');
 		expect(warning).toHaveTextContent('SpinWatch:truenas-spindown');
 	});
 

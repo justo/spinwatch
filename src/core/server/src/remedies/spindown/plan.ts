@@ -118,7 +118,7 @@ function undo(host: ScriptHost): RemedyArtefact {
 			{ text: `Delete the cron job described “${ENTRY_DESCRIPTION}”.` },
 			{ text: 'Load the temperature driver again (or reboot)', value: 'sudo modprobe drivetemp' },
 			{ text: 'Remove the script file', value: `sudo rm ${arg(host.path)}` },
-			{ text: 'The SMART alert pause ends on its own within about an hour.' },
+			{ text: 'The SMART alert pause ends on its own within about 67 minutes.' },
 		],
 	};
 }
