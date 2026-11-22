@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { remedyTag, type ManagedPreview, type RemedyActionResult, type RemedyView } from '@spinwatch/shared';
 import { api } from '../../api';
+import { Modal } from '../ui/Modal';
 import { DeleteWriteKey, PausedNote, RootWarning } from './WriteKeyControls';
 
 // The managed path (#430): SpinWatch makes the TrueNAS entries itself, after the
-// operator has seen them exactly and typed a confirmation.
+// operator has seen them exactly and confirmed.
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -148,45 +149,6 @@ function Outcome({ result }: { result: RemedyActionResult }) {
 	);
 }
 
-// Typed confirmation: the button stays off until the word is typed exactly.
-function Confirm({
-	word,
-	label,
-	busy,
-	onConfirm,
-	onCancel,
-}: {
-	word: string;
-	label: string;
-	busy: boolean;
-	onConfirm: () => void;
-	onCancel: () => void;
-}) {
-	const [typed, setTyped] = useState('');
-	return (
-		<div className="sw-remedy__confirm">
-			<label>
-				<span>
-					Type <strong>{word}</strong> to confirm
-				</span>
-				<input
-					className="sw-input sw-platform-input"
-					value={typed}
-					onChange={e => setTyped(e.target.value)}
-					autoComplete="off"
-					aria-label={`Type ${word} to confirm`}
-				/>
-			</label>
-			<button type="button" className="sw-btn sw-btn--primary" disabled={busy || typed !== word} onClick={onConfirm}>
-				{busy ? 'Working…' : label}
-			</button>
-			<button type="button" className="sw-btn sw-btn--ghost" disabled={busy} onClick={onCancel}>
-				Cancel
-			</button>
-		</div>
-	);
-}
-
 export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChanged: () => void }) {
 	const m = remedy.managed;
 	const [preview, setPreview] = useState<ManagedPreview | null>(null);
@@ -209,14 +171,13 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 		setBusy(true);
 		setError(null);
 		try {
-			const res = await run();
-			setResult(res);
-			setStage('idle');
+			setResult(await run());
 			onChanged();
 		} catch (e) {
 			setError(errorText(e));
 		} finally {
 			setBusy(false);
+			setStage('idle');
 		}
 	};
 
@@ -238,7 +199,7 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 					disabled={!m.available || busy}
 					onClick={() => void showPreview()}
 				>
-					Preview the change
+					Apply fix
 				</button>
 				{m.can_undo && (
 					<button
@@ -256,43 +217,42 @@ export function ManagedPath({ remedy, onChanged }: { remedy: RemedyView; onChang
 			</div>
 			{!m.available && m.reason && <p className="sw-remedy__text sw-remedy__text--dim">{m.reason}</p>}
 
-			{stage === 'preview' && preview && (
+			<Modal
+				open={stage === 'preview' && preview !== null}
+				title="Apply the fix?"
+				className="sw-modal--wide"
+				confirmLabel="Apply fix"
+				busy={busy}
+				busyLabel="Applying…"
+				onConfirm={() => preview && void act(() => api.applyRemedy(remedy.id, preview.fingerprint))}
+				onCancel={() => setStage('idle')}
+			>
 				<div className="sw-remedy__stage">
-					<div className="sw-remedy__outlives-warning" role="note" data-section="outlives-warning">
-						<strong>
-							Removing SpinWatch will not remove this fix. Remove it here first, or delete the “{remedyTag(remedy.id)}…”
-							entries in TrueNAS.
-						</strong>
-					</div>
 					<p className="sw-remedy__text">
 						SpinWatch will create these entries, then run the cron job once. A tagged entry it did not create stops the
 						change.
 					</p>
-					<PlanEntries preview={preview} />
-					<Confirm
-						word="apply"
-						label="Apply"
-						busy={busy}
-						onConfirm={() => void act(() => api.applyRemedy(remedy.id, preview.fingerprint))}
-						onCancel={() => setStage('idle')}
-					/>
-				</div>
-			)}
-			{stage === 'undo' && (
-				<div className="sw-remedy__stage">
-					<p className="sw-remedy__text">
-						Deletes only the entries SpinWatch created. Temperatures return after a reboot or{' '}
-						<code>sudo modprobe drivetemp</code>. The SMART alert pause ends on its own within about an hour.
+					{preview && <PlanEntries preview={preview} />}
+					<p className="sw-remedy__text sw-remedy__text--warn" role="note" data-section="outlives-warning">
+						Removing SpinWatch will not remove this fix. Remove it here first, or delete the “{remedyTag(remedy.id)}…”
+						entries in TrueNAS.
 					</p>
-					<Confirm
-						word="remove"
-						label="Remove fix"
-						busy={busy}
-						onConfirm={() => void act(() => api.undoRemedy(remedy.id))}
-						onCancel={() => setStage('idle')}
-					/>
 				</div>
-			)}
+			</Modal>
+			<Modal
+				open={stage === 'undo'}
+				title="Remove the fix?"
+				confirmLabel="Remove fix"
+				busy={busy}
+				busyLabel="Removing…"
+				onConfirm={() => void act(() => api.undoRemedy(remedy.id))}
+				onCancel={() => setStage('idle')}
+			>
+				<p className="sw-remedy__text">
+					Deletes only the entries SpinWatch created. Temperatures return after a reboot or{' '}
+					<code>sudo modprobe drivetemp</code>. The SMART alert pause ends on its own within about an hour.
+				</p>
+			</Modal>
 
 			{result && <Outcome result={result} />}
 			{error && (

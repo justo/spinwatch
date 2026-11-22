@@ -81,9 +81,9 @@ describe('RemedyCard', () => {
 	test('the two paths are tabs, do-it-yourself first', async () => {
 		show(remedyFixture());
 		expect(screen.getByRole('tab', { name: 'Do it yourself' })).toHaveAttribute('aria-selected', 'true');
-		expect(screen.queryByRole('button', { name: 'Preview the change' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Apply fix' })).toBeNull();
 		await userEvent.click(screen.getByRole('tab', { name: 'SpinWatch managed' }));
-		expect(screen.getByRole('button', { name: 'Preview the change' })).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Apply fix' })).toBeInTheDocument();
 		expect(screen.queryByRole('combobox')).toBeNull();
 	});
 
@@ -100,7 +100,7 @@ describe('RemedyCard', () => {
 		const { container } = show(remedyFixture());
 		await userEvent.click(screen.getByRole('tab', { name: 'SpinWatch managed' }));
 		const managed = container.querySelector('[data-path="managed"]') as HTMLElement;
-		expect(within(managed).getByRole('button', { name: 'Preview the change' })).toBeDisabled();
+		expect(within(managed).getByRole('button', { name: 'Apply fix' })).toBeDisabled();
 		expect(within(managed).getByText(/SYSTEM_CRON_WRITE role, entered below/)).toBeInTheDocument();
 	});
 

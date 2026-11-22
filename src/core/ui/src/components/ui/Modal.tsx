@@ -7,6 +7,7 @@ type Props = {
 	// Marks the confirm button as destructive and tints the modal's edge. The
 	// database card's three operations are the reason this exists.
 	danger?: boolean;
+	className?: string;
 	confirmLabel: string;
 	// Blocks confirmation while a prerequisite is unmet (e.g. no file chosen).
 	confirmDisabled?: boolean;
@@ -27,6 +28,7 @@ export function Modal({
 	open,
 	title,
 	danger,
+	className,
 	confirmLabel,
 	confirmDisabled,
 	busy,
@@ -59,7 +61,7 @@ export function Modal({
 	return (
 		<dialog
 			ref={ref}
-			className={'sw-modal' + (danger ? ' sw-modal--danger' : '')}
+			className={['sw-modal', danger && 'sw-modal--danger', className].filter(Boolean).join(' ')}
 			onCancel={onDialogCancel}
 			aria-labelledby="sw-modal-title"
 		>

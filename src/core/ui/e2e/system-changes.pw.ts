@@ -24,7 +24,7 @@ test('the nav leads to the page and the card offers both paths as tabs', async (
 	await expect(page.locator(card)).toBeVisible();
 	await expect(page.locator(`${card} [data-path="diy"]`)).toBeVisible();
 	await page.getByRole('tab', { name: 'SpinWatch managed' }).click();
-	await expect(page.getByRole('button', { name: 'Preview the change' })).toBeDisabled();
+	await expect(page.getByRole('button', { name: 'Apply fix' })).toBeDisabled();
 	expect(consoleErrors).toEqual([]);
 });
 
