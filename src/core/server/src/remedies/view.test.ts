@@ -90,7 +90,8 @@ describe('buildSystemChanges', () => {
 				]),
 			});
 			expect(r.offered).toBe(false);
-			expect(r.diy.variants[0]!.undo.steps.length).toBeGreaterThan(0);
+			const undo = r.diy.variants[0]!.undo;
+			expect(undo.kind === 'steps' ? undo.steps.length : 0).toBeGreaterThan(0);
 		});
 	}
 });
