@@ -116,7 +116,7 @@ describe('plan', () => {
 		const [v] = planSpindown({ hostPools: [] }).variants;
 		expect(v!.host).toMatchObject({ pool: null, kind: 'placeholder' });
 		expect(v!.host.path).toBe(`/mnt/${PLACEHOLDER_POOL}/spinwatch/spindown.sh`);
-		expect(v!.host.reason).toContain('never the HDD pool');
+		expect(v!.host.reason).toContain('not the HDD pool');
 	});
 
 	test('every variant carries the verbatim script, both entries, a check and an undo', () => {

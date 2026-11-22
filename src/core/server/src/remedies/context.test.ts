@@ -265,17 +265,17 @@ describe('GET /remedies', () => {
 		expect(body.enabled).toBe(true);
 		expect(r.offered).toBe(true);
 		expect(r.evidence.map(e => e.pool)).toEqual(['tank']);
-		expect(r.diy!.variants[0]!.host.path).toBe('/mnt/fast/spinwatch/spindown.sh');
+		expect(r.diy.variants[0]!.host.path).toBe('/mnt/fast/spinwatch/spindown.sh');
 		expect(r.managed.available).toBe(false);
 	});
 
-	test('no flag, no offer', async () => {
+	test('no flag: not seen, but the steps are still served', async () => {
 		const db = openMemoryDb();
 		recording(db);
 		quiet(db, drive(db, '/dev/sda', 'tank'), 10);
 		const r = (await get(db)).remedies[0]!;
 		expect(r.offered).toBe(false);
-		expect(r.diy).toBeNull();
+		expect(r.diy.variants.length).toBeGreaterThan(0);
 	});
 
 	test('the kill switch empties the answer', async () => {

@@ -11,8 +11,8 @@ const HEREDOC = 'SPINWATCH_EOF';
 const arg = (s: string) => (/^[A-Za-z0-9_./:-]+$/.test(s) ? s : shQuote(s));
 
 const HOST_REASON: Record<HostPool['kind'], (pool: string) => string> = {
-	ssd: pool => `SpinWatch sees no spinning drive in ${pool}, so reading the script there should wake nothing.`,
-	always_on: pool => `Every drive in ${pool} has HDD Standby set to Always On, so it never sleeps.`,
+	ssd: pool => `${pool} has no spinning drives.`,
+	always_on: pool => `${pool} is set to Always On.`,
 };
 
 function hostFor(context: RemedyContext, pool: HostPool | null): ScriptHost {
@@ -23,7 +23,7 @@ function hostFor(context: RemedyContext, pool: HostPool | null): ScriptHost {
 		kind: pool?.kind ?? 'placeholder',
 		reason: pool
 			? HOST_REASON[pool.kind](pool.pool)
-			: `SpinWatch knows no pool that never sleeps. Replace ${PLACEHOLDER_POOL} with an SSD pool: never the HDD pool this is meant to let sleep, since reading the script would wake it.`,
+			: `Replace ${PLACEHOLDER_POOL} with an SSD pool, not the HDD pool you want asleep.`,
 		path: `${root}/${name}/${SCRIPT_DIR}/${SCRIPT_NAME}`,
 	};
 }
@@ -51,7 +51,7 @@ function install(host: ScriptHost): RemedyArtefact {
 	].join('\n');
 	return {
 		id: 'install',
-		title: '1. Save the script on the NAS (in System › Shell; the commands use sudo)',
+		title: '1. Save the script (System › Shell)',
 		kind: 'code',
 		language: 'sh',
 		content,
@@ -70,7 +70,7 @@ function initSteps(host: ScriptHost): RemedyArtefact {
 			{ text: 'Command', value: command(host) },
 			{ text: 'When', value: 'Post Init' },
 			{ text: 'Enabled', value: 'checked' },
-			{ text: 'Timeout: the default 10 seconds is too short for the worst case', value: '60' },
+			{ text: 'Timeout', value: '60' },
 			{ text: 'Save.' },
 		],
 	};
@@ -98,15 +98,12 @@ function cronSteps(host: ScriptHost): RemedyArtefact {
 function verifySteps(host: ScriptHost): RemedyArtefact {
 	return {
 		id: 'verify',
-		title: '4. Run it once now and check it worked',
+		title: '4. Run it once and check',
 		kind: 'steps',
 		steps: [
-			{ text: 'Run it now rather than waiting for the hour', value: `sudo ${command(host)}` },
-			{ text: 'Each run logs what it did', value: 'sudo journalctl -t spindown' },
-			{
-				text: 'The temperature driver should be gone: this prints “unloaded”',
-				value: 'test -d /sys/module/drivetemp && echo loaded || echo unloaded',
-			},
+			{ text: 'Run it', value: `sudo ${command(host)}` },
+			{ text: 'Its log', value: 'sudo journalctl -t spindown' },
+			{ text: 'Should print “unloaded”', value: 'test -d /sys/module/drivetemp && echo loaded || echo unloaded' },
 		],
 	};
 }
@@ -114,14 +111,14 @@ function verifySteps(host: ScriptHost): RemedyArtefact {
 function undo(host: ScriptHost): RemedyArtefact {
 	return {
 		id: 'undo',
-		title: 'Undo',
+		title: 'Remove the fix',
 		kind: 'steps',
 		steps: [
 			{ text: `Delete the Init/Shutdown script described “${ENTRY_DESCRIPTION}”.` },
 			{ text: `Delete the cron job described “${ENTRY_DESCRIPTION}”.` },
 			{ text: 'Load the temperature driver again (or reboot)', value: 'sudo modprobe drivetemp' },
 			{ text: 'Remove the script file', value: `sudo rm ${arg(host.path)}` },
-			{ text: 'The SMART alert block lapses by itself within about 67 minutes; nothing to undo there.' },
+			{ text: 'The SMART alert pause ends on its own within about 67 minutes.' },
 		],
 	};
 }
@@ -146,8 +143,7 @@ export function planSpindown(context: RemedyContext): RemedyDiyPlan {
 	const hosts =
 		context.hostPools.length > 0 ? context.hostPools.map(p => hostFor(context, p)) : [hostFor(context, null)];
 	return {
-		intro:
-			'Save the script on a pool that never sleeps, then add two TrueNAS entries that run it: one at boot, one hourly. It takes no arguments.',
+		intro: 'Save the script on a pool that never sleeps, then run it at boot and hourly.',
 		variants: hosts.map(variant),
 	};
 }

@@ -61,7 +61,21 @@ function show(managed: Partial<RemedyView['managed']> = {}) {
 	return { ...view, onChanged };
 }
 
-beforeEach(() => vi.restoreAllMocks());
+// happy-dom has <dialog> state but no top layer, so showModal is stubbed.
+beforeEach(() => {
+	vi.restoreAllMocks();
+	HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) {
+		this.open = true;
+	});
+	HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) {
+		this.open = false;
+	});
+});
+
+const inDialog = async (name: string) => {
+	await waitFor(() => expect(document.querySelector('dialog')).not.toBeNull());
+	return within(document.querySelector('dialog') as HTMLElement).getByRole('button', { name });
+};
 
 describe('the write key', () => {
 	test('warns about root before a key is saved, and while one is stored', () => {
@@ -99,7 +113,7 @@ describe('apply', () => {
 	test('shows every entry exactly before anything can be applied', async () => {
 		vi.spyOn(api, 'getRemedyPreview').mockResolvedValue(PREVIEW);
 		const { container } = show();
-		await userEvent.click(screen.getByRole('button', { name: 'Preview the change' }));
+		await userEvent.click(screen.getByRole('button', { name: 'Apply fix' }));
 		const table = (await screen.findByRole('table')) as HTMLElement;
 		expect(within(table).getByText('modprobe -r drivetemp')).toBeInTheDocument();
 		expect(within(table).getByText('0 * * * 1-6')).toBeInTheDocument();
@@ -110,8 +124,8 @@ describe('apply', () => {
 	test('warns that removing or stopping SpinWatch leaves the fix in place (#485)', async () => {
 		vi.spyOn(api, 'getRemedyPreview').mockResolvedValue(PREVIEW);
 		const { container } = show();
-		await userEvent.click(screen.getByRole('button', { name: 'Preview the change' }));
-		await screen.findByRole('button', { name: 'Apply' });
+		await userEvent.click(screen.getByRole('button', { name: 'Apply fix' }));
+		await inDialog('Apply fix');
 		const warning = container.querySelector('[data-section="outlives-warning"]') as HTMLElement;
 		expect(warning).toHaveTextContent('Removing or stopping SpinWatch will not remove or stop this fix.');
 		expect(warning).toHaveTextContent('SpinWatch:truenas-spindown');
@@ -121,25 +135,19 @@ describe('apply', () => {
 		vi.spyOn(api, 'getRemedyPreview').mockResolvedValue(PREVIEW);
 		const apply = vi.spyOn(api, 'applyRemedy');
 		show();
-		await userEvent.click(screen.getByRole('button', { name: 'Preview the change' }));
-		await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
-		expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
-		expect(screen.queryByText(/will not remove or stop this fix/)).toBeNull();
+		await userEvent.click(screen.getByRole('button', { name: 'Apply fix' }));
+		await userEvent.click(await inDialog('Cancel'));
+		expect(document.querySelector('dialog')).toBeNull();
 		expect(apply).not.toHaveBeenCalled();
 	});
 
-	test('needs the word typed exactly, then sends the previewed fingerprint', async () => {
+	test('confirming the dialog sends the previewed fingerprint', async () => {
 		vi.spyOn(api, 'getRemedyPreview').mockResolvedValue(PREVIEW);
 		const apply = vi.spyOn(api, 'applyRemedy').mockResolvedValue(result());
 		const { onChanged } = show();
-		await userEvent.click(screen.getByRole('button', { name: 'Preview the change' }));
-		const button = await screen.findByRole('button', { name: 'Apply' });
-		expect(button).toBeDisabled();
-		await userEvent.type(screen.getByLabelText('Type apply to confirm'), 'Apply');
-		expect(button).toBeDisabled();
-		await userEvent.clear(screen.getByLabelText('Type apply to confirm'));
-		await userEvent.type(screen.getByLabelText('Type apply to confirm'), 'apply');
-		await userEvent.click(button);
+		await userEvent.click(screen.getByRole('button', { name: 'Apply fix' }));
+		expect(api.applyRemedy).not.toHaveBeenCalled();
+		await userEvent.click(await inDialog('Apply fix'));
 		expect(apply).toHaveBeenCalledWith('truenas-spindown', 'sha256:abc');
 		expect(await screen.findByRole('status')).toHaveTextContent('applied');
 		expect(onChanged).toHaveBeenCalled();
@@ -156,9 +164,8 @@ describe('apply', () => {
 			}),
 		);
 		show();
-		await userEvent.click(screen.getByRole('button', { name: 'Preview the change' }));
-		await userEvent.type(await screen.findByLabelText('Type apply to confirm'), 'apply');
-		await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
+		await userEvent.click(screen.getByRole('button', { name: 'Apply fix' }));
+		await userEvent.click(await inDialog('Apply fix'));
 		const status = await screen.findByRole('status');
 		expect(status).toHaveAttribute('data-outcome', 'drift');
 		expect(status).toHaveTextContent('Cron job 7: tagged but differs from the plan');
@@ -166,7 +173,7 @@ describe('apply', () => {
 
 	test('unavailable says why, and offers no preview', () => {
 		show({ available: false, reason: 'Needs the NAS’s TrueNAS release, which SpinWatch could not read.' });
-		expect(screen.getByRole('button', { name: 'Preview the change' })).toBeDisabled();
+		expect(screen.getByRole('button', { name: 'Apply fix' })).toBeDisabled();
 		expect(screen.getByText(/could not read/)).toBeInTheDocument();
 	});
 });
@@ -174,24 +181,22 @@ describe('apply', () => {
 describe('undo', () => {
 	const recorded = { init_ids: [1], cron_ids: [3, 4], applied_at: 1 };
 
-	test('offered for recorded entries, behind a typed confirm', async () => {
+	test('offered for recorded entries, behind a confirm dialog', async () => {
 		const undo = vi
 			.spyOn(api, 'undoRemedy')
-			.mockResolvedValue(result({ message: 'undone', init_ids: [], cron_ids: [] }));
+			.mockResolvedValue(result({ message: 'removed', init_ids: [], cron_ids: [] }));
 		show({ recorded, can_undo: true });
 		expect(screen.getByText(/created 3 TrueNAS entries/)).toBeInTheDocument();
-		await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
-		const confirm = screen.getAllByRole('button', { name: 'Undo' }).at(-1)!;
-		expect(confirm).toBeDisabled();
-		await userEvent.type(screen.getByLabelText('Type undo to confirm'), 'undo');
-		await userEvent.click(confirm);
+		await userEvent.click(screen.getByRole('button', { name: 'Remove fix' }));
+		expect(undo).not.toHaveBeenCalled();
+		await userEvent.click(await inDialog('Remove fix'));
 		expect(undo).toHaveBeenCalledWith('truenas-spindown');
-		expect(await screen.findByRole('status')).toHaveTextContent('undone');
+		expect(await screen.findByRole('status')).toHaveTextContent('removed');
 	});
 
-	test('without a key, says undo needs one', () => {
+	test('without a key, says removing needs one', () => {
 		show({ recorded, can_undo: false, key: { configured: false }, available: false });
-		expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
-		expect(screen.getByText(/Undo needs a write key/)).toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: 'Remove fix' })).toBeNull();
+		expect(screen.getByText(/Removing it needs a write key/)).toBeInTheDocument();
 	});
 });

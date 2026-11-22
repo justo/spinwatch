@@ -13,7 +13,7 @@ const variant = (host: ScriptHost): RemedyVariant => ({
 		},
 		{
 			id: 'install',
-			title: '1. Save the script on the NAS (in System › Shell; the commands use sudo)',
+			title: '1. Save the script (System › Shell)',
 			kind: 'code',
 			language: 'sh',
 			content: `sudo mkdir -p ${host.path.replace(/\/[^/]+$/, '')}\n`,
@@ -26,7 +26,7 @@ const variant = (host: ScriptHost): RemedyVariant => ({
 				{ text: 'Open System › Advanced Settings › Init/Shutdown Scripts and click Add.' },
 				{ text: 'Command', value: `/bin/sh ${host.path}` },
 				{ text: 'When', value: 'Post Init' },
-				{ text: 'Timeout: the default 10 seconds is too short for the worst case', value: '60' },
+				{ text: 'Timeout', value: '60' },
 			],
 		},
 		{
@@ -38,7 +38,7 @@ const variant = (host: ScriptHost): RemedyVariant => ({
 	],
 	undo: {
 		id: 'undo',
-		title: 'Undo',
+		title: 'Remove the fix',
 		kind: 'steps',
 		steps: [
 			{ text: 'Delete the cron job described “SpinWatch:truenas-spindown lets HDDs spin down (NAS-137887)”.' },
@@ -51,7 +51,7 @@ export function remedyFixture(p: Partial<RemedyView> = {}): RemedyView {
 	return {
 		id: 'truenas-spindown',
 		title: 'TrueNAS 25.10 spin-down workaround',
-		summary: 'Two TrueNAS 25.10 middleware behaviours keep some HDDs from ever sleeping.',
+		summary: 'TrueNAS 25.10 reads drive temperatures every few minutes; this keeps some HDDs awake.',
 		offered: true,
 		not_offered: null,
 		evidence: [
@@ -65,7 +65,7 @@ export function remedyFixture(p: Partial<RemedyView> = {}): RemedyView {
 				summary: 'Spinning with no platter I/O for 3h 51m, beyond the expected standby window for its 30 min timer.',
 			},
 		],
-		changes: ['Unloads the drivetemp kernel driver at boot and every hour.'],
+		changes: ['Unloads the drivetemp driver at boot and hourly.'],
 		costs: ['No SATA disk temperatures in TrueNAS.', 'SMART health alerts only weekly.'],
 		links: [{ label: 'NAS-137887 (upstream bug)', url: 'https://ixsystems.atlassian.net/browse/NAS-137887' }],
 		version: { targets: ['25.10'], verified_in: 'TS-25.10.7', nas: '25.10.7', gate: 'targeted', note: null },
@@ -77,12 +77,12 @@ export function remedyFixture(p: Partial<RemedyView> = {}): RemedyView {
 			confirmed: false,
 		},
 		diy: {
-			intro: 'Save the script on a pool that never sleeps, then add two TrueNAS entries that run it.',
+			intro: 'Save the script on a pool that never sleeps, then run it at boot and hourly.',
 			variants: [
 				variant({
 					pool: 'fast',
 					kind: 'ssd',
-					reason: 'SpinWatch sees no spinning drive in fast, so reading the script there should wake nothing.',
+					reason: 'fast has no spinning drives.',
 					path: '/mnt/fast/spinwatch/spindown.sh',
 				}),
 				variant({

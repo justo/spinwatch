@@ -26,40 +26,21 @@ const page = () =>
 	);
 
 describe('Patches page', () => {
-	test('shows an offered remedy as a card', async () => {
+	test('shows a remedy as a card', async () => {
 		vi.spyOn(api, 'getRemedies').mockResolvedValue({ enabled: true, remedies: [remedyFixture()] });
 		const { container } = page();
 		await waitFor(() => expect(container.querySelector('[data-remedy="truenas-spindown"]')).not.toBeNull());
-		expect(screen.queryByText(/Nothing is offered/)).not.toBeInTheDocument();
 	});
 
-	test('nothing offered: says so, and keeps the remedy it is watching for out of the way', async () => {
+	test('a remedy not yet observed on a drive is still shown with its steps', async () => {
 		vi.spyOn(api, 'getRemedies').mockResolvedValue({
 			enabled: true,
-			remedies: [remedyFixture({ offered: false, not_offered: 'No drive.', evidence: [], diy: null })],
+			remedies: [remedyFixture({ offered: false, not_offered: 'No drive.', evidence: [] })],
 		});
 		const { container } = page();
-		await waitFor(() => expect(screen.getByText(/Nothing is offered right now/)).toBeInTheDocument());
-		expect(container.querySelector('details.sw-remedies__watching')).not.toBeNull();
-		expect(container.querySelector('[data-artefact]')).toBeNull();
-	});
-
-	test('a fix in effect stays on the page after its evidence goes away', async () => {
-		vi.spyOn(api, 'getRemedies').mockResolvedValue({
-			enabled: true,
-			remedies: [
-				remedyFixture({
-					offered: false,
-					not_offered: 'No drive.',
-					evidence: [],
-					status: { state: 'applied_by_hand', summary: 'In effect.', facts: [], in_effect: null, confirmed: false },
-				}),
-			],
-		});
-		const { container } = page();
-		await waitFor(() => expect(container.querySelector('[data-remedy]')).not.toBeNull());
-		expect(container.querySelector('details.sw-remedies__watching')).toBeNull();
-		expect(screen.queryByText(/Nothing is offered/)).not.toBeInTheDocument();
+		await waitFor(() => expect(container.querySelector('[data-remedy="truenas-spindown"]')).not.toBeNull());
+		expect(container.querySelector('.sw-remedies__watching')).toBeNull();
+		expect(container.querySelector('[data-artefact]')).not.toBeNull();
 	});
 
 	test('switched off in Settings: points there and renders no remedy', async () => {

@@ -22,9 +22,9 @@ beforeEach(() => {
 });
 
 describe('RemedyCard', () => {
-	test('says why it is offered, what it changes and what it costs', () => {
+	test('says where it was seen, what it changes and what it costs', () => {
 		const { container } = show(remedyFixture());
-		expect(screen.getByText('Offered')).toBeInTheDocument();
+		expect(screen.getAllByText('Observed on your drives').length).toBeGreaterThan(0);
 		const why = container.querySelector('[data-section="why"]') as HTMLElement;
 		expect(within(why).getByText(/backup-1/)).toBeInTheDocument();
 		expect(within(why).getByText(/beyond the expected standby window for its 30 min timer/)).toBeInTheDocument();
@@ -72,7 +72,7 @@ describe('RemedyCard', () => {
 
 	test('a single host needs no picker', () => {
 		const r = remedyFixture();
-		r.diy!.variants = r.diy!.variants.slice(0, 1);
+		r.diy.variants = r.diy.variants.slice(0, 1);
 		show(r);
 		expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
 		expect(screen.getByText('Script location')).toBeInTheDocument();
@@ -81,9 +81,9 @@ describe('RemedyCard', () => {
 	test('the two paths are tabs, do-it-yourself first', async () => {
 		show(remedyFixture());
 		expect(screen.getByRole('tab', { name: 'Do it yourself' })).toHaveAttribute('aria-selected', 'true');
-		expect(screen.queryByRole('button', { name: 'Preview the change' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Apply fix' })).toBeNull();
 		await userEvent.click(screen.getByRole('tab', { name: 'SpinWatch managed' }));
-		expect(screen.getByRole('button', { name: 'Preview the change' })).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Apply fix' })).toBeInTheDocument();
 		expect(screen.queryByRole('combobox')).toBeNull();
 	});
 
@@ -100,7 +100,7 @@ describe('RemedyCard', () => {
 		const { container } = show(remedyFixture());
 		await userEvent.click(screen.getByRole('tab', { name: 'SpinWatch managed' }));
 		const managed = container.querySelector('[data-path="managed"]') as HTMLElement;
-		expect(within(managed).getByRole('button', { name: 'Preview the change' })).toBeDisabled();
+		expect(within(managed).getByRole('button', { name: 'Apply fix' })).toBeDisabled();
 		expect(within(managed).getByText(/SYSTEM_CRON_WRITE role, entered below/)).toBeInTheDocument();
 	});
 
@@ -111,20 +111,20 @@ describe('RemedyCard', () => {
 		expect(within(undo).getByText('sudo modprobe drivetemp')).toBeInTheDocument();
 	});
 
-	test('not offered: no script, no steps and no managed path, only the reason', () => {
+	test('not yet observed on a drive: says so, and both paths stay available', () => {
 		const { container } = show(
 			remedyFixture({
 				offered: false,
-				not_offered: 'No drive shows its idle timer being reset.',
+				not_offered: 'SpinWatch has not yet observed a drive’s idle timer being reset.',
 				evidence: [],
-				diy: null,
 			}),
 		);
-		expect(screen.getByText('Not offered')).toBeInTheDocument();
-		expect(screen.getByText('No drive shows its idle timer being reset.')).toBeInTheDocument();
-		expect(container.querySelector('[data-artefact]')).toBeNull();
-		expect(container.querySelector('[data-path]')).toBeNull();
+		expect(screen.queryByText('Observed on your drives')).not.toBeInTheDocument();
+		expect(screen.getByText('SpinWatch has not yet observed a drive’s idle timer being reset.')).toBeInTheDocument();
 		expect(container.querySelector('[data-section="why"]')).toBeNull();
+		expect(container.querySelector('[data-section="changes"]')).not.toBeNull();
+		expect(container.querySelector('[data-path="diy"] [data-artefact]')).not.toBeNull();
+		expect(container.querySelector('[data-path="managed"]')).not.toBeNull();
 	});
 
 	test('a version note is shown when the release is not the one targeted', () => {
@@ -152,7 +152,7 @@ describe('RemedyCard', () => {
 				remedyFixture({ status: { state, summary: '', facts: [], in_effect: null, confirmed: false } }),
 			);
 			const note = container.querySelector('[data-section="outlives"]') as HTMLElement;
-			expect(note).toHaveTextContent(/removing the app leaves its entries running as root/);
+			expect(note).toHaveTextContent('Removing SpinWatch does not remove this fix.');
 			expect(note).toHaveTextContent('SpinWatch:truenas-spindown');
 			unmount();
 		}

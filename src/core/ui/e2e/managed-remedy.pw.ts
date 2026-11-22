@@ -65,7 +65,7 @@ async function stub(page: Page, state: State) {
 			return r.fulfill({ json: answer });
 		}
 		state.recorded = false;
-		return r.fulfill({ json: result({ message: 'undone', init_ids: [], cron_ids: [] }) });
+		return r.fulfill({ json: result({ message: 'removed', init_ids: [], cron_ids: [] }) });
 	});
 	return calls;
 }
@@ -85,26 +85,23 @@ test('enter a key, preview, type apply, apply, then undo', async ({ page, consol
 	const m = await openManaged(page);
 
 	await expect(m.locator('[data-warning="root"]')).toContainText('as root on your NAS');
-	await expect(m.getByRole('button', { name: 'Preview the change' })).toBeDisabled();
+	await expect(m.getByRole('button', { name: 'Apply fix' })).toBeDisabled();
 	await m.getByLabel('TrueNAS user').fill('swremedy');
 	await m.getByLabel(/API key/).fill('7-secret');
 	await m.getByRole('button', { name: 'Check and save' }).click();
 	await expect(m.getByText(/A write key for/)).toBeVisible();
 	await expect(m.locator('[data-warning="root"]')).toBeVisible();
 
-	await m.getByRole('button', { name: 'Preview the change' }).click();
-	await expect(m.locator('[data-section="preview"] tbody tr')).toHaveCount(3);
-	const apply = m.getByRole('button', { name: 'Apply' });
-	await expect(apply).toBeDisabled();
-	await m.getByLabel('Type apply to confirm').fill('apply');
-	await apply.click();
+	await m.getByRole('button', { name: 'Apply fix' }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.locator('[data-section="preview"] tbody tr')).toHaveCount(3);
+	await dialog.getByRole('button', { name: 'Apply fix' }).click();
 	await expect(m.getByRole('status')).toContainText('applied');
 	await expect(m.getByText(/SpinWatch created 3 TrueNAS entries/)).toBeVisible();
 
-	await m.getByRole('button', { name: 'Undo' }).click();
-	await m.getByLabel('Type undo to confirm').fill('undo');
-	await m.getByRole('button', { name: 'Undo' }).last().click();
-	await expect(m.getByRole('status')).toContainText('undone');
+	await m.getByRole('button', { name: 'Remove fix' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Remove fix' }).click();
+	await expect(m.getByRole('status')).toContainText('removed');
 
 	const writes = calls.filter(c => c.method !== 'GET');
 	expect(writes.map(c => [c.method, c.url.replace(/^.*\/api/, ''), c.confirm])).toEqual([
@@ -131,24 +128,23 @@ test('a refused apply shows why, and delete key takes the managed path away', as
 	};
 	await stub(page, state);
 	const m = await openManaged(page);
-	await m.getByRole('button', { name: 'Preview the change' }).click();
-	await m.getByLabel('Type apply to confirm').fill('apply');
-	await m.getByRole('button', { name: 'Apply' }).click();
+	await m.getByRole('button', { name: 'Apply fix' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Apply fix' }).click();
 	await expect(m.getByRole('status')).toHaveAttribute('data-outcome', 'drift');
 	await expect(m.getByRole('status')).toContainText('Cron job 7');
 
 	await m.getByRole('button', { name: 'Delete key' }).click();
 	await m.getByRole('button', { name: 'Delete it now' }).click();
 	await expect(m.getByLabel(/API key/)).toBeVisible();
-	await expect(m.getByRole('button', { name: 'Preview the change' })).toBeDisabled();
+	await expect(m.getByRole('button', { name: 'Apply fix' })).toBeDisabled();
 });
 
 test('the preview table never scrolls the page sideways on a phone', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await stub(page, { key: true, recorded: false });
 	const m = await openManaged(page);
-	await m.getByRole('button', { name: 'Preview the change' }).click();
-	await expect(m.locator('[data-section="preview"]')).toBeVisible();
+	await m.getByRole('button', { name: 'Apply fix' }).click();
+	await expect(page.getByRole('dialog').locator('[data-section="preview"]')).toBeVisible();
 	const overflow = await page.evaluate(() => {
 		const el = document.querySelector('.sw-content') ?? document.documentElement;
 		return el.scrollWidth - el.clientWidth;
