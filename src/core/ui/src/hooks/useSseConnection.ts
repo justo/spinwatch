@@ -12,6 +12,28 @@ export function useSseConnection(): void {
 		let retryMs = RETRY_MIN_MS;
 		let disposed = false;
 		let opened = false;
+		// A state event for a disk the store has never loaded (first discovery, after
+		// setup) carries too little to draw it; reload the list, once per burst.
+		let reloading = false;
+		let reloadAgain = false;
+		const reloadForUnknownDisk = () => {
+			if (reloading) {
+				reloadAgain = true;
+				return;
+			}
+			reloading = true;
+			useStore
+				.getState()
+				.loadDrives()
+				.catch(() => {})
+				.finally(() => {
+					reloading = false;
+					if (reloadAgain && !disposed) {
+						reloadAgain = false;
+						reloadForUnknownDisk();
+					}
+				});
+		};
 		const onOpen = () => {
 			retryMs = RETRY_MIN_MS;
 			useStore.getState().setConnectionStatus('connected');
@@ -37,6 +59,10 @@ export function useSseConnection(): void {
 				tier: Tier;
 				recorded_at: number;
 			};
+			if (useStore.getState().drives[d.disk_id] === undefined) {
+				reloadForUnknownDisk();
+				return;
+			}
 			useStore.getState().updateDrive({
 				id: d.disk_id,
 				current_raw_state: d.raw_state,
