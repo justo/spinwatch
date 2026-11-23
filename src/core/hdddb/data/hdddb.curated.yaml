@@ -54,6 +54,8 @@ matches:
     match: ^ST6000NM02[37]A-.+$
   - name: Seagate SkyHawk AI
     match: ^ST(32000VE000|24000VE002|20000VE00[234]|18000VE002|16000VE00[245]|12000VE00[13])-.+$
+  - name: Seagate SkyHawk
+    match: ^ST(8000VX009|6000VX008|3000VX014|2000VX016|1000VX012)-.+$
   - name: Western Digital Purple (Pro)
     match: ^WDC WD(11|81|85)PURZ-.+$
   - name: Western Digital Purple (Pro)
@@ -821,6 +823,24 @@ overlays:
         source: datasheet
         wattage: { ACTIVE: 3.7, STANDBY: 0.25, SLEEP: 0.25 }
       - match: ^ST2000VX015-.+$
+        source: datasheet
+        wattage: { ACTIVE: 3.7, STANDBY: 0.25, SLEEP: 0.25 }
+  - name_match: ^Seagate SkyHawk$
+    model_match: ST(8000VX0(09|10)|6000VX00[89]|4000VX01[56]|3000VX01[45]|2000VX01[67]|1000VX01[23])-.+
+    power_mgmt: unknown
+    states: *seagate-enterprise-nas-hdd-states
+    notes: >-
+      Seagate's 201370100 Rev H manual specifies 5400 RPM for these CMR standard and +Rescue
+      models. Internal idle modes retain rotation, while standby and sleep stop the spindle.
+      Operating watts use the IDEMA three-stream workload at 25°C with DIPM enabled. The manual's
+      idle watts refer to internal low-power idle. ATA APM is unsupported and EPC is unverified.
+    variants:
+      - match: ^ST(8000VX0(09|10)|6000VX00[89])-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 5.3, STANDBY: 0.25, SLEEP: 0.25 }
+      - match: ^ST(4000VX01[56]|3000VX01[45]|2000VX01[67]|1000VX01[23])-.+$
+        rpm: 5400
         source: datasheet
         wattage: { ACTIVE: 3.7, STANDBY: 0.25, SLEEP: 0.25 }
   - name_match: ^Seagate BarraCuda 3.5 \(SMR\)$
