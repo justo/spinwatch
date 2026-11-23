@@ -49,7 +49,7 @@ matches:
   - name: Seagate SkyHawk AI
     match: ^ST(32000VE000|24000VE002|20000VE00[34]|16000VE00[45]|12000VE003)-.+$
   - name: Western Digital Purple (Pro)
-    match: ^WDC WD11PURZ-.+$
+    match: ^WDC WD(11|81|85)PURZ-.+$
   - name: Western Digital Purple (Pro)
     match: ^WDC WD(1[02]2|142|181|221|241|260)PURP-.+$
 
@@ -1002,6 +1002,45 @@ overlays:
         source: datasheet
         wattage: { ACTIVE: 7.3, IDLE: 6.5, STANDBY: 0.3, SLEEP: 0.3 }
   - name_match: ^Western Digital Purple \(Pro\)$
+    model_match: WDC WD85PURZ-.+
+    power_mgmt: unknown
+    notes: >-
+      The exact WD85PURZ column of the Purple data sheet supplies average read/write,
+      idle and combined standby/sleep watts. RPM and command capabilities remain unverified.
+    variants:
+      - match: ^WDC WD85PURZ-.+$
+        source: datasheet
+        wattage: { ACTIVE: 5.3, IDLE: 4.7, STANDBY: 0.4, SLEEP: 0.4 }
+  - name_match: ^Western Digital Purple \(Pro\)$
+    model_match: WDC WD(121|101|8[12]|[2346]0)PURZ-.+
+    power_mgmt: unknown
+    notes: >-
+      The legacy WD Purple product sheet gives separate exact-model average read/write,
+      idle and standby/sleep figures. The performance class is not a physical RPM
+      specification. ATA capability and spindle-state mappings remain unverified.
+    variants:
+      - match: ^WDC WD121PURZ-.+$
+        source: datasheet
+        wattage: { ACTIVE: 6.6, IDLE: 5.6, STANDBY: 0.6, SLEEP: 0.6 }
+      - match: ^WDC WD101PURZ-.+$
+        source: datasheet
+        wattage: { ACTIVE: 6.3, IDLE: 5.2, STANDBY: 0.5, SLEEP: 0.5 }
+      - match: ^WDC WD82PURZ-.+$
+        source: datasheet
+        wattage: { ACTIVE: 8.6, IDLE: 7.4, STANDBY: 0.4, SLEEP: 0.4 }
+      - match: ^WDC WD81PURZ-.+$
+        source: datasheet
+        wattage: { ACTIVE: 8.5, IDLE: 7.3, STANDBY: 0.44, SLEEP: 0.44 }
+      - match: ^WDC WD60PURZ-.+$
+        source: datasheet
+        wattage: { ACTIVE: 5.3, IDLE: 4.9, STANDBY: 0.4, SLEEP: 0.4 }
+      - match: ^WDC WD40PURZ-.+$
+        source: datasheet
+        wattage: { ACTIVE: 5.1, IDLE: 4.5, STANDBY: 0.4, SLEEP: 0.4 }
+      - match: ^WDC WD[23]0PURZ-.+$
+        source: datasheet
+        wattage: { ACTIVE: 4.4, IDLE: 4.1, STANDBY: 0.4, SLEEP: 0.4 }
+  - name_match: ^Western Digital Purple \(Pro\)$
     model_match: (?:WDC WD84PURZ-.+)|(?:WDC WD64PURZ-.+)|(?:WDC WD63PURZ-.+)|(?:WDC WD44PURZ-.+)|(?:WDC WD43PURZ-.+)|(?:WDC WD42PURZ-.+)|(?:WDC WD34PURZ-.+)|(?:WDC WD33PURZ-.+)|(?:WDC WD23PURZ-.+)|(?:WDC WD22PURZ-.+)|(?:WDC WD11PURZ-.+)|(?:WDC WD10PURZ-.+)
     power_mgmt: unknown
     states:
@@ -1014,37 +1053,37 @@ overlays:
     variants:
       - match: ^WDC WD84PURZ-.+$
         source: datasheet
-        wattage: { IDLE: 5.5, STANDBY: 0.4, SLEEP: 0.4 }
+        wattage: { ACTIVE: 6.2, IDLE: 5.5, STANDBY: 0.4, SLEEP: 0.4 }
       - match: ^WDC WD64PURZ-.+$
         source: datasheet
-        wattage: { IDLE: 4.3, STANDBY: 0.3, SLEEP: 0.3 }
+        wattage: { ACTIVE: 4.7, IDLE: 4.3, STANDBY: 0.3, SLEEP: 0.3 }
       - match: ^WDC WD63PURZ-.+$
         source: datasheet
-        wattage: { IDLE: 3.7, STANDBY: 0.3, SLEEP: 0.3 }
+        wattage: { ACTIVE: 4.6, IDLE: 3.7, STANDBY: 0.3, SLEEP: 0.3 }
       - match: ^WDC WD44PURZ-.+$
         source: datasheet
-        wattage: { IDLE: 4.1, STANDBY: 0.3, SLEEP: 0.3 }
+        wattage: { ACTIVE: 4.6, IDLE: 4.1, STANDBY: 0.3, SLEEP: 0.3 }
       - match: ^WDC WD43PURZ-.+$
         source: datasheet
-        wattage: { IDLE: 4.3, STANDBY: 0.3, SLEEP: 0.3 }
+        wattage: { ACTIVE: 4.7, IDLE: 4.3, STANDBY: 0.3, SLEEP: 0.3 }
       - match: ^WDC WD42PURZ-.+$
         source: datasheet
-        wattage: { IDLE: 3.7, STANDBY: 0.3, SLEEP: 0.3 }
+        wattage: { ACTIVE: 4.6, IDLE: 3.7, STANDBY: 0.3, SLEEP: 0.3 }
       - match: ^WDC WD34PURZ-.+$
         source: datasheet
-        wattage: { IDLE: 4.1, STANDBY: 0.3, SLEEP: 0.3 }
+        wattage: { ACTIVE: 4.6, IDLE: 4.1, STANDBY: 0.3, SLEEP: 0.3 }
       - match: ^WDC WD33PURZ-.+$
         source: datasheet
-        wattage: { IDLE: 4.3, STANDBY: 0.3, SLEEP: 0.3 }
+        wattage: { ACTIVE: 4.7, IDLE: 4.3, STANDBY: 0.3, SLEEP: 0.3 }
       - match: ^WDC WD23PURZ-.+$
         source: datasheet
-        wattage: { IDLE: 3.2, STANDBY: 0.3, SLEEP: 0.3 }
+        wattage: { ACTIVE: 3.8, IDLE: 3.2, STANDBY: 0.3, SLEEP: 0.3 }
       - match: ^WDC WD22PURZ-.+$
         source: datasheet
-        wattage: { IDLE: 3.2, STANDBY: 0.3, SLEEP: 0.3 }
+        wattage: { ACTIVE: 3.8, IDLE: 3.2, STANDBY: 0.3, SLEEP: 0.3 }
       - match: ^WDC WD11PURZ-.+$
         source: datasheet
-        wattage: { IDLE: 3.2, STANDBY: 0.3, SLEEP: 0.3 }
+        wattage: { ACTIVE: 3.8, IDLE: 3.2, STANDBY: 0.3, SLEEP: 0.3 }
       - match: ^WDC WD10PURZ-.+$
         source: datasheet
         wattage: { IDLE: 3.2, STANDBY: 0.6, SLEEP: 0.6 }

@@ -59,12 +59,18 @@ describe('researched model boundaries', () => {
 	});
 
 	test('model scopes cannot extend upstream matching or accept partial model numbers', () => {
-		// The manufacturer sheet includes this Purple model, but upstream does not yet.
-		expect(describeDrive('WDC WD85PURZ-example').generic).toBe(true);
+		expect(describeDrive('WDC WD86PURZ-example').generic).toBe(true);
 		for (const model of ['TOSHIBA HDWG51Jextra', 'WDC WD40EFPX', 'prefix WDC WD40EFPX-example']) {
 			expect(variant(model)).toBeNull();
 		}
 	});
+});
+
+test('WD85PURZ uses its own catalog column through the exact local match', () => {
+	const profile = describeDrive('WDC WD85PURZ-example');
+	expect(profile.name).toBe('Western Digital Purple (Pro)');
+	expect(profile.variant?.wattage).toEqual({ ACTIVE: 5.3, IDLE: 4.7, STANDBY: 0.4, SLEEP: 0.4 });
+	expect(profile.variant?.rpm).toBeUndefined();
 });
 
 test('CMR and SMR Red models use their own tables; legacy and modern overlays both remain reachable', () => {
