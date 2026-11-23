@@ -473,8 +473,8 @@ test('SkyHawk AI keeps contradictory standby estimates absent and explicit sleep
 	expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
 });
 
-test('X24 capacity tables retain safe values without copying inconsistent totals or expanding upstream scope', () => {
-	for (const model of ['ST24000NM002H', 'ST20000NM002H', 'ST16000NM002H', 'ST12000NM002H'] as const) {
+test('X24 capacity tables retain verified figures for the documented model codes', () => {
+	for (const model of ['ST24000NM002H', 'ST20000NM002H', 'ST16000NM002H', 'ST12000NM002H', 'ST10000NM021H']) {
 		const full = `${model}-example`,
 			spec = matchSpec(full);
 		expect(spec.power_mgmt).toBe('epc');
@@ -486,7 +486,11 @@ test('X24 capacity tables retain safe values without copying inconsistent totals
 	expect(watts('ST12000NM002H-example')?.STANDBY).toBe(1.18);
 	expect(watts('ST16000NM002H-example')?.STANDBY).toBeUndefined();
 	expect(watts('ST24000NM002H-example')?.STANDBY).toBe(1.09);
-	expect(describeDrive('ST10000NM021H-example').generic).toBe(true);
+	const ten = 'ST10000NM021H';
+	expect(matchSpec(ten).name).toBe('Seagate Exos X24');
+	expect(resolveVariant(ten, matchSpec(ten))?.rpm).toBe(7200);
+	expect(watts(ten)).toEqual(watts('ST12000NM002H-example'));
+	expect(describeDrive('ST10000NM022H-example').generic).toBe(true);
 });
 
 test('pre-IronWolf NAS HDD profiles preserve shared model-number power ambiguities', () => {

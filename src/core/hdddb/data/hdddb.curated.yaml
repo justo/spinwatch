@@ -35,6 +35,8 @@ matches:
     local_family: true
   - name: Seagate IronWolf
     match: ^ST18000VN000-.+$
+  - name: Seagate Exos X24
+    match: ^ST10000NM021H(?:-.+)?$
   - name: Toshiba N300/MN NAS HDD
     match: ^TOSHIBA (MN09ACA1[2468]T|MN11ACA22TS|HDWG(460|51A)(UZSVA)?)$
   - name: Toshiba N300/MN NAS HDD
@@ -283,16 +285,16 @@ overlays:
         source: datasheet
         wattage: { IDLE: 5.74, IDLE_A: 5.7, IDLE_B: 3.8, IDLE_C: 2.83, STANDBY: 0.93, STANDBY_Z: 0.93 }
   - name_match: ^Seagate Exos X24$
-    model_match: ST(12|16|20|24)000NM00[12]H-.+
+    model_match: (?:ST(12|16|20|24)000NM00[12]H-.+)|(?:ST10000NM021H(?:-.+)?)
     power_mgmt: epc
     states: *seagate-exos-x18-states
     notes: >-
       PowerChoice EPC supports IDLE_A/B/C and STANDBY_Z. Published timer values are A: 100 ms, B: 2
       min, C: 4 min, Z: 15 min; these values do not establish which timers are enabled. STANDBY_Y is
       reserved in these manuals. Check the drive Power Conditions log for current settings. Power
-      figures differ by capacity. The published 12TB IDLE_A and 16TB standby watt totals disagree
-      with the same rows' supply currents, so those estimates are omitted. Sleep watts are not
-      inferred from standby. Published watts apply only to the listed non-SED models. SED/FIPS
+      figures differ by capacity. The published 10TB/12TB IDLE_A and 16TB standby watt totals
+      disagree with the same rows' supply currents, so those estimates are omitted. Sleep watts are
+      not inferred from standby. Published watts apply only to the listed non-SED models. SED/FIPS
       models retain researched RPM and state meanings but no wattage estimate because encryption
       adds controller power; standard-model figures are not copied or arithmetically adjusted.
     variants:
@@ -307,7 +309,11 @@ overlays:
       - match: ^ST12000NM002H-.+$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.4, IDLE_B: 3.78, IDLE_C: 2.88, STANDBY: 1.18, STANDBY_Z: 1.18 }
+        wattage: &seagate-exos-x24-10-12tb-watts { IDLE: 5.4, IDLE_B: 3.78, IDLE_C: 2.88, STANDBY: 1.18, STANDBY_Z: 1.18 }
+      - match: ^ST10000NM021H(?:-.+)?$
+        rpm: 7200
+        source: datasheet
+        wattage: *seagate-exos-x24-10-12tb-watts
       - match: ^ST(12|16|20|24)000NM001H-.+$
         rpm: 7200
         source: datasheet
