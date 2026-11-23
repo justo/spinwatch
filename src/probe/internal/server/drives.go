@@ -88,7 +88,7 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 		devices = slices.DeleteFunc(devices, func(device string) bool { return excluded[pools[device]] })
 	}
 	s.ata.Retain(devices)
-	idle := s.idleSpares(pools)
+	idle := s.idleSpares(devices, pools)
 	maxAge := epcMaxAge(r)
 	var standby map[string]string
 	if s.hddStandbyFn != nil {
@@ -132,30 +132,52 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, driveList)
 }
 
-// idleSpares names the disks each pool holds as an AVAIL spare. disk.query names
-// a spare's pool like any member's, but an idle spare does none of the pool's
-// work, so /drives reports it in no pool (#380). An in-use spare reads as the data
-// leaf it replaced and keeps its pool; a pool that cannot be read keeps them all.
-func (s *Server) idleSpares(pools map[string]string) map[string]bool {
+// spareMemory is each pool's last known AVAIL spares: a failed read keeps them,
+// or the spare would rejoin its pool for a tick and leave again (#380).
+type spareMemory struct {
+	mu    sync.Mutex
+	known map[string][]string
+	tried map[string]bool
+}
+
+// idleSpares names the AVAIL spares among the polled pools, which /drives reports
+// in no pool (#380). It reads the sampler's cache; only a pool never read is asked once.
+func (s *Server) idleSpares(devices []string, pools map[string]string) map[string]bool {
 	idle := map[string]bool{}
 	if s.poolStatusFn == nil {
 		return idle
 	}
-	seen := map[string]bool{}
-	for _, pool := range pools {
-		if pool == "" || seen[pool] {
+	m := &s.spares
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.known == nil {
+		m.known, m.tried = map[string][]string{}, map[string]bool{}
+	}
+	for _, device := range devices {
+		pool := pools[device]
+		if pool == "" {
 			continue
 		}
-		seen[pool] = true
-		status, err := s.poolStatusFn(pool)
-		if err != nil {
-			continue
+		if status, ok := s.cached(pool); ok {
+			m.known[pool] = status.IdleSpares
+		} else if _, have := m.known[pool]; !have && !m.tried[pool] {
+			m.tried[pool] = true
+			if status, err := s.poolStatusFn(pool); err == nil {
+				m.known[pool] = status.IdleSpares
+			}
 		}
-		for _, spare := range status.IdleSpares {
+		for _, spare := range m.known[pool] {
 			idle[drives.ParentDevice(spare)] = true
 		}
 	}
 	return idle
+}
+
+func (s *Server) cached(pool string) (zfs.PoolStatus, bool) {
+	if s.cachedStatus == nil {
+		return zfs.PoolStatus{}, false
+	}
+	return s.cachedStatus(pool)
 }
 
 // readDrive sends an ATA drive one command, CHECK POWER MODE, with identity and

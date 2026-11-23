@@ -130,3 +130,30 @@ func drivePools(t *testing.T, opts Config) map[string]string {
 	}
 	return got
 }
+
+func TestHandleDrives_FailedReadKeepsTheLastKnownSpares(t *testing.T) {
+	opts := defaultOpts()
+	opts.Pools = poolsOf("/dev/sda", "/dev/sdf")
+	reads := 0
+	opts.CachedPoolStatus = func(pool string) (zfs.PoolStatus, bool) {
+		reads++
+		if reads == 1 {
+			return zfs.PoolStatus{Name: pool, IdleSpares: []string{"/dev/sdf1"}}, true
+		}
+		return zfs.PoolStatus{}, false
+	}
+	opts.PoolStatus = func(string) (zfs.PoolStatus, error) {
+		t.Error("a pool already read must not be read again on the request path")
+		return zfs.PoolStatus{}, errors.New("zpool failed")
+	}
+	srv := buildServer(opts).Handler()
+	for tick := 1; tick <= 2; tick++ {
+		var list []Drive
+		mustDecodeJSON(t, doGet(t, srv, "/drives"), &list)
+		for _, d := range list {
+			if d.Device == "/dev/sdf" && d.Pool != "" {
+				t.Errorf("tick %d: idle spare in pool %q, want none", tick, d.Pool)
+			}
+		}
+	}
+}

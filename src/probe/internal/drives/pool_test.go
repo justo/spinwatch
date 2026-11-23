@@ -163,9 +163,9 @@ func TestParentDevice(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.in, func(t *testing.T) {
-			got := parentDevice(tc.in)
+			got := ParentDevice(tc.in)
 			if got != tc.want {
-				t.Errorf("parentDevice(%q) = %q, want %q", tc.in, got, tc.want)
+				t.Errorf("ParentDevice(%q) = %q, want %q", tc.in, got, tc.want)
 			}
 		})
 	}

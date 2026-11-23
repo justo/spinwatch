@@ -78,9 +78,8 @@ export function observePeers(ctx: AlertContext, all = false): PeerObservation[] 
 	return out;
 }
 
-// Log and cache devices do work of their own rather than a share of the pool's,
-// so their naps say nothing about a data disk's, nor its naps about theirs (#380).
-// A leaf without a class is from a probe predating #310 and reads as data.
+// Data disks only (owner, #380): log, cache, special and dedup devices carry a
+// different workload, so naps do not compare across roles. No class reads as data.
 function nonDataMembers(poolStatus: string | undefined): Set<string> {
 	const out = new Set<string>();
 	let parsed: unknown;

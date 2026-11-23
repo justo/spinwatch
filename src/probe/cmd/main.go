@@ -197,6 +197,13 @@ func main() {
 			}
 			return status, nil
 		},
+		CachedPoolStatus: func(pool string) (zfs.PoolStatus, bool) {
+			status, ok := zpoolStatus.Cached(pool)
+			for i := range status.IdleSpares {
+				status.IdleSpares[i] = drives.ResolveMemberPath(status.IdleSpares[i], discovered.Aliases())
+			}
+			return status, ok
+		},
 		APIKey:    os.Getenv("API_KEY"),
 		DebugPort: os.Getenv("DEBUG_PORT"),
 		LogLevel:  logLevel,
