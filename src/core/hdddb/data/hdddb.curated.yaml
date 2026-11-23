@@ -4112,23 +4112,26 @@ overlays:
       - match: ^ST4000DM000-.+$
         source: datasheet
   - name_match: ^Seagate Exos Recertified [(]HAMR[)]$
+    model_match: ST24000NM000C-3WD103
+    power_mgmt: epc
+    notes: &seagate-exos-recertified-hamr-notes >-
+      Both manufacturer catalogs give 7200 RPM for the exact 16/20/22/24/26/28TB SATA models.
+      The 2024 catalog gives 6.7 W for Idle_A and the 2025 edition gives 7.2 W. Neither ties the
+      value to a hardware or firmware revision. The 10.5 W figure is a maximum random-read
+      measurement. An openSeaChest report confirms EPC on ST24000NM000C-3WD103. Detailed
+      spindle-state mappings and stopped-state watts remain unverified.
+    variants:
+      - match: ^ST24000NM000C-3WD103$
+        rpm: 7200
+        source: datasheet
+  - name_match: ^Seagate Exos Recertified [(]HAMR[)]$
     model_match: ST((16|20)000NM002|(22|24|26|28)000NM000)C-3..103
     power_mgmt: unknown
-    notes: >-
-      These exact 16/20/22/24/26/28TB SATA recertified model numbers have manufacturer-published
-      physical 7200 RPM and average Idle_A power. The catalog does not establish generic idle watts
-      or a detailed spindle-state map. Its 10.5 W operating figure is a maximum random-read 4KB QD16
-      workload, not a typical ACTIVE estimate, so it is not assigned there. PowerChoice and
-      PowerBalance are advertised, but APM/EPC capabilities and enabled settings remain unverified
-      without a model-specific command reference. Standby/sleep watts are unpublished. These
-      recertified identifiers are not mapped back to an assumed original Exos generation or its
-      power table. Only catalog-listed model codes that also satisfy the existing upstream
-      part-number suffix are covered; undocumented codes and suffixes retain defaults.
+    notes: *seagate-exos-recertified-hamr-notes
     variants:
       - match: ^ST((16|20)000NM002|(22|24|26|28)000NM000)C-3..103$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE_A: 7.2 }
   - name_match: ^Western Digital Blue [(](CMR|SMR)[)]$
     model_match: "WDC (WD80EAAZ|WD100EAGZ|WD120EAGZ|WD80EAZZ|WD[34]0EZZX|WD[346]0EZAX|WD[346]0EZAZ|\
                   WD[12]0EARZ|WD20EZBX|WD20EZAZ|WD(10EZRZ|5000AZRZ)|WD10EZEX|WD[56]0EZRZ|WD[23]0EZRZ)-.+"

@@ -1838,7 +1838,7 @@ test('Desktop HDD.15 preserves researched basic states without choosing between 
 	}
 });
 
-test('Exos recertified catalog models use only their explicit RPM and Idle_A reference within upstream suffix limits', () => {
+test('Exos recertified models retain verified RPM when catalog Idle_A figures disagree', () => {
 	for (const model of [
 		'ST16000NM002C',
 		'ST20000NM002C',
@@ -1852,10 +1852,14 @@ test('Exos recertified catalog models use only their explicit RPM and Idle_A ref
 			v = resolveVariant(full, spec);
 		expect(spec.name).toBe('Seagate Exos Recertified (HAMR)');
 		expect(spec.power_mgmt).toBe('unknown');
+		expect(v).toMatchObject({ rpm: 7200, source: 'datasheet' });
+		expect(v?.wattage).toBeUndefined();
 		expect(spec.notes).toContain('maximum random-read');
 		expect(resolveTierEntry('IDLE_A', spec).source).not.toBe('researched');
 		expect(resolveTierEntry('IDLE_C', spec).source).not.toBe('researched');
 	}
+	expect(describeDrive('ST24000NM000C-3WD103').power_mgmt).toBe('epc');
+	expect(describeDrive('ST24000NM000C-3WD103').variant?.wattage).toBeUndefined();
 	for (const full of [
 		'ST16000NM000C-3XX103',
 		'ST20000NM000C-3XX103',
