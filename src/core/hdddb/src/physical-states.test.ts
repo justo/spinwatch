@@ -448,14 +448,7 @@ test('X22 SATA and documented SkyHawk AI models do not lend power data to their 
 		expect(resolveTierEntry('STANDBY_Y', spec).source).toBe('fallback');
 		expect(resolveVariant(full, spec)?.wattage?.SLEEP).toBeUndefined();
 	}
-	for (const model of [
-		'ST22000NM000E',
-		'ST22000NM004E',
-		'ST20000NM001E',
-		'ST16000NM001E',
-		'ST8000VE001',
-		'ST10000VE0004',
-	]) {
+	for (const model of ['ST22000NM000E', 'ST22000NM004E', 'ST20000NM001E', 'ST16000NM001E', 'ST8000VE002']) {
 		expect(describeDrive(`${model}-example`).researched).toBe(false);
 		expect(resolveVariant(`${model}-example`, matchSpec(`${model}-example`))).toBeNull();
 	}
@@ -471,6 +464,20 @@ test('SkyHawk AI keeps contradictory standby estimates absent and explicit sleep
 	const spec = matchSpec(model);
 	expect(spec.power_mgmt).toBe('epc');
 	expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+});
+
+test('earlier SkyHawk AI models keep their power tables separate by model code', () => {
+	const ve001 = 'ST8000VE001-3AU101';
+	const spec = matchSpec(ve001);
+	expect(spec.name).toBe('Seagate SkyHawk AI');
+	expect(spec.power_mgmt).toBe('epc');
+	expect(resolveVariant(ve001, spec)?.wattage).toEqual({ IDLE: 7.76, STANDBY: 0.96, SLEEP: 0.96 });
+	for (const model of ['ST8000VE0004-example', 'ST10000VE0004-example']) {
+		const entry = matchSpec(model);
+		expect(entry.power_mgmt).toBe('epc');
+		expect(resolveTierEntry('IDLE_C', entry)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		expect(resolveVariant(model, entry)?.wattage).toEqual({ IDLE_A: 4.94, IDLE_B: 3.41, IDLE_C: 2.74 });
+	}
 });
 
 test('X24 capacity tables retain verified figures for the documented model codes', () => {

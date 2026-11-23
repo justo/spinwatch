@@ -49,7 +49,6 @@ describe('researched model boundaries', () => {
 		['ST12000NT002-example', 'Seagate IronWolf Pro'],
 		['ST8000NM001A-example', 'Seagate Exos 7E8'],
 		['ST22000NM000E-example', 'Seagate Exos X20/X22'],
-		['ST8000VE001-example', 'Seagate SkyHawk AI'],
 		['TOSHIBA HDWG740EZSTC', 'Toshiba N300/MN NAS HDD'],
 		['HGST HUS728T8TALE6L1', 'HGST Ultrastar HC310/320'],
 	])('%s keeps its family without borrowing neighbouring specifications', (model, name) => {

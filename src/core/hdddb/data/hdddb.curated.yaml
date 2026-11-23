@@ -934,6 +934,35 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 5.07, ACTIVE: 6.71, STANDBY: 1.05, STANDBY_Z: 1.05, SLEEP: 1.05 }
+  - name_match: ^Seagate SkyHawk AI$
+    model_match: ST(8000VE0004|10000VE0004)-.+
+    power_mgmt: epc
+    states: *seagate-skyhawk-ai-epc-states
+    notes: >-
+      The 8TB and 10TB VE0004 models share the Rev J manual's PowerChoice measurements at
+      25°C. Default timers are A 100 ms, B 2 min, C 4 min and Z 15 min. The detailed table
+      distinguishes advanced idle states from average idle. Its standby value differs from
+      catalog revisions, so stopped-state watts are omitted. Operating rows describe separate
+      workloads.
+    variants:
+      - match: ^ST(8000VE0004|10000VE0004)-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE_A: 4.94, IDLE_B: 3.41, IDLE_C: 2.74 }
+  - name_match: ^Seagate SkyHawk AI$
+    model_match: ST8000VE001-.+
+    power_mgmt: epc
+    states: *seagate-skyhawk-ai-epc-states
+    notes: >-
+      The two ST8000VE001 product manuals agree on the idle, standby and sleep values at
+      25°C. Their operating watt total disagrees with its rail currents. Default timers are
+      A 100 ms, B 2 min, C 4 min and Z 15 min. EPC support does not establish current settings
+      or individual Idle_A/B/C watts for this model.
+    variants:
+      - match: ^ST8000VE001-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 7.76, STANDBY: 0.96, SLEEP: 0.96 }
   - name_match: ^Seagate SkyHawk$
     model_match: ST(10000VX0004|8000VX004)-.+
     power_mgmt: epc
