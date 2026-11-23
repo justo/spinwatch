@@ -82,6 +82,16 @@ test('Caviar Black revisions retain the same rotation speed and give different p
 	expect(resolveVariant(model, spec)?.wattage).toBeUndefined();
 });
 
+test('3.5-inch WD AV-GP keeps model-specific watts and an unknown spindle speed', () => {
+	for (const model of ['WDC WD7500AVDS-example', 'WDC WD7500AURS-630SXY0']) {
+		const variant = resolveVariant(model, matchSpec(model));
+		expect(variant?.wattage).toEqual({ ACTIVE: 4.9, IDLE: 4.2, STANDBY: 0.4, SLEEP: 0.4 });
+		expect(variant?.rpm).toBeUndefined();
+	}
+	const other = 'WDC WD30EURS-example';
+	expect(resolveVariant(other, matchSpec(other))).toBeNull();
+});
+
 test.each([
 	['TOSHIBA MN09ACA18T', 4.14],
 	['TOSHIBA MN09ACA16T', 4.14],

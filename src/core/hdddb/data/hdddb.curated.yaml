@@ -4439,6 +4439,37 @@ overlays:
       - match: ^WDC WD(10|15|20)EARX-.+$
         source: datasheet
         wattage: { ACTIVE: 5.3, IDLE: 3.3, STANDBY: 0.7, SLEEP: 0.7 }
+  - name_match: ^Western Digital AV-GP [(]AF[)]$
+    model_match: WDC WD(5000AUDX|7500AURS|10EUCX|(10|20|30)EURX)-.+
+    power_mgmt: unknown
+    notes: &wd-av-gp-desktop-notes >-
+      These 3.5-inch AV-GP models have documented average read/write, idle and stopped-state
+      watts. WD specifies IntelliPower, so physical RPM is unverified. APM/EPC and detailed
+      spindle-state mappings remain unknown.
+    variants:
+      - match: ^WDC WD5000AUDX-.+$
+        source: datasheet
+        wattage: { ACTIVE: 3.7, IDLE: 2.6, STANDBY: 0.4, SLEEP: 0.4 }
+      - match: ^WDC WD7500AURS-.+$
+        source: datasheet
+        wattage: &wd-av-gp-7500-watts { ACTIVE: 4.9, IDLE: 4.2, STANDBY: 0.4, SLEEP: 0.4 }
+      - match: ^WDC WD10EU[CR]X-.+$
+        source: datasheet
+        wattage: { ACTIVE: 5.3, IDLE: 3.3, STANDBY: 0.7, SLEEP: 0.7 }
+      - match: ^WDC WD[23]0EURX-.+$
+        source: datasheet
+        wattage: { ACTIVE: 4.4, IDLE: 4.1, STANDBY: 0.6, SLEEP: 0.6 }
+  - name_match: ^Western Digital AV-GP$
+    model_match: WDC WD(5000|7500)AVDS-.+
+    power_mgmt: unknown
+    notes: *wd-av-gp-desktop-notes
+    variants:
+      - match: ^WDC WD5000AVDS-.+$
+        source: datasheet
+        wattage: { ACTIVE: 4.1, IDLE: 3.7, STANDBY: 0.8, SLEEP: 0.8 }
+      - match: ^WDC WD7500AVDS-.+$
+        source: datasheet
+        wattage: *wd-av-gp-7500-watts
   - name_match: ^Western Digital Caviar Black$
     model_match: WDC WD5003AZEX-.+
     power_mgmt: unknown
