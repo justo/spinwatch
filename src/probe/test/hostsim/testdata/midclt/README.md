@@ -72,7 +72,8 @@ Only the files where 25.04 differs from 25.10 are kept, so future code that read
 - `cloud-backup-query-25.04.json`: no `attributes.storage_class` or `cache_path`. Read
   against an `rclone serve s3` stand-in, not running, so `job` is `null`.
 - `rsynctask-query-25.04.json`: `ssh_credentials.attributes` is an **unmasked object** to a
-  `READONLY_ADMIN` key (host, user, key-pair id, the guest's own host keys), not a string.
+  `READONLY_ADMIN` key (host, user, key-pair id, host keys), not a string. The host keys
+  were replaced by one placeholder when deriving.
 - `dataset-attachments-ix-applications-25.04.json`: a bare `<pool>/ix-applications`
   answers (25.04 filters `/ix-applications/`, children only); its child is `[ENOENT]`.
 

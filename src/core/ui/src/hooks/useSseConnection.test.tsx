@@ -79,7 +79,7 @@ describe('useSseConnection (#528)', () => {
 	});
 
 	test('a state event for a disk not yet loaded reloads the list, once per burst (#486)', async () => {
-		const original = useStore.getState().loadDrives;
+		const { loadDrives: original, drives } = useStore.getState();
 		const pending: (() => void)[] = [];
 		const loadDrives = vi.fn(() => new Promise<void>(r => pending.push(r)));
 		useStore.setState({ drives: {}, loadDrives });
@@ -96,7 +96,7 @@ describe('useSseConnection (#528)', () => {
 			await vi.advanceTimersByTimeAsync(0);
 			expect(loadDrives).toHaveBeenCalledTimes(2);
 		} finally {
-			useStore.setState({ loadDrives: original });
+			useStore.setState({ loadDrives: original, drives });
 		}
 	});
 });

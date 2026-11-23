@@ -48,8 +48,8 @@ NAS-137887 patch targets 25.10 only: 25.04 has neither behaviour it stops.
 a connected dashboard, with a `READONLY_ADMIN` key made through the 25.04 UI, and every per-release middleware,
 `smbstatus` and `zfs get` capture re-run, kept as `*-25.04` files only where 25.04 differs.
 On 2026-11-23 the attribution paths followed: a cron-fired SMART test is named from the
-journal, `zpool events` and the txgs kstat parse as on 25.10, and every knowledge-base
-signature for software 25.04 ships was re-read at `TS-25.04.2.6`. The middlewared
+journal, `zpool events` and the txgs kstat parse as on 25.10, and the knowledge-base
+signatures that apply on 25.04 were re-read at `TS-25.04.2.6`. The middlewared
 signatures were also matched against its live processes. A read-only key sees the same
 jobs as on 25.10 (`read_roles`, `job.py`).
 

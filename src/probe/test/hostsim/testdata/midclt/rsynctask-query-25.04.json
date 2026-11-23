@@ -31,7 +31,7 @@
         "port": 22,
         "username": "truenas_admin",
         "private_key": 5,
-        "remote_host_key": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCSwSRzH1oIcuiSYuBWKue4Ls6MzQB0NpaShS3y/wX2GVJsFrboPKQx9cdX1ibiADRk3j/eB9Yx0aqGU6cYO8pEv4ucm9mYHJSL48DU1ueV8A6p8072s8vfEU3aq0uNx487BLAIZCFKHIsHZ2IBi+KfqO4c057UL6nC1aWGfVPAyj5guqhyuxmj4kSUUVdQj8/erMgsgQrNHhjDFjJQ0jHPVkFv9DDjAWHW/pXaeXGewKFSbPKoewxfaO82Z8AnzEyJVFsNiPnEmtkgnYfvkQCTYa1n3vEd/kyqif4e/MF/UIxCGH66GNVIXcPh60dgJQOSpzz8Ei8aX++0o7mMnyOagbqVNUb+v7ZDsv8OXTya1prpwBguSSG5GXaK8ncB1yXf5iEFcoS7iqZE2AkLaRGGFHfu0Fzj7tjoQ6A+n9sIEzakAnR55CsWnlPplsg5avQ/PyFivbUgJcC/LwRy+K3f/VwP7ysB1Q57Qx+dwpkVmkiqeVUXtehxGKEgO8+X4I8=\necdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBJ1avYzG1o4071DUWB83ed8kji22+tiy59MXhOyueL5oR12EzrqcigJdVyBdyFQ/qp7JgHFW8uwMXRU/nVk8WXs=\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExSfCLtCD55U30gJfbfG7VCkwQ+3knab+EU1ws7knt9",
+        "remote_host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPLACEHOLDERPLACEHOLDERPLACEHOLDER0000",
         "connect_timeout": 10
       }
     },
