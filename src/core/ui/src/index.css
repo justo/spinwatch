@@ -5009,6 +5009,18 @@ a:focus-visible {
 	border-color: color-mix(in oklab, var(--alert) 50%, transparent);
 	background: color-mix(in oklab, var(--alert) 10%, transparent);
 }
+/* A disk's role is a fact, not a verdict: the chip shape without the colour. */
+.sw-role-chip {
+	font-size: 9px;
+	font-weight: 600;
+	letter-spacing: 0.06em;
+	line-height: 1;
+	padding: 3px 5px 2px;
+	border: 1px solid var(--ink-3);
+	border-radius: var(--r-sm);
+	color: var(--fg-2);
+	white-space: nowrap;
+}
 .sw-pool-meta {
 	font-size: 10px;
 	color: var(--fg-3);

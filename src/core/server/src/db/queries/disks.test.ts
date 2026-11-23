@@ -85,3 +85,29 @@ describe('listActiveDisks wake counts', () => {
 		expect(listActiveDisks(db, null)[0]).toMatchObject({ wake_count_24h: 3, wake_count_7d: 4 });
 	});
 });
+
+describe('vdev role', () => {
+	test('each disk carries its role and vdev from the pool snapshot, null before there is one', () => {
+		const db = openMemoryDb();
+		registerDisk(db, { device: '/dev/sda', pool: 'tank', serial: 'A' });
+		registerDisk(db, { device: '/dev/sdh', pool: 'tank', serial: 'H' });
+		const before = listActiveDisks(db, null) as { vdev_class: string | null }[];
+		expect(before.every(d => d.vdev_class === null)).toBe(true);
+
+		const status = {
+			tank: {
+				health: 'ONLINE',
+				vdevs: [
+					{ device: '/dev/sda1', state: 'ONLINE', class: 'data', group: 'raidz2-0' },
+					{ device: '/dev/sdh1', state: 'ONLINE', class: 'cache' },
+				],
+			},
+		};
+		db.prepare("INSERT INTO config (key, value, updated_at) VALUES ('pool_status', ?, unixepoch())").run(
+			JSON.stringify(status),
+		);
+		const rows = listActiveDisks(db, null) as { device: string; vdev_class: string; vdev_group: string | null }[];
+		const by = Object.fromEntries(rows.map(r => [r.device, [r.vdev_class, r.vdev_group]]));
+		expect(by).toEqual({ '/dev/sda': ['data', 'raidz2-0'], '/dev/sdh': ['cache', null] });
+	});
+});

@@ -171,6 +171,8 @@ export type PoolStatus = {
 	health: string;
 	status_text: string;
 	errors_text: string;
+	// Members the probe reports as SSDs, by role (#310). Named, never monitored.
+	unmonitored_ssds?: { class: string; count: number }[];
 };
 
 export const api = {

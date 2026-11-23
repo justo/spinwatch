@@ -85,3 +85,13 @@ func TestMonitorablePools(t *testing.T) {
 		t.Errorf("MonitorablePools() = %v, want %v", got, want)
 	}
 }
+
+func TestRotationalSys_NamesSSDsAndAdmitsUnknown(t *testing.T) {
+	root := makeFakeSysBlock(t, map[string]string{"sda": "1", "sdb": "0"})
+	cases := map[string][2]bool{"sda": {true, true}, "sdb": {false, true}, "sdz": {false, false}}
+	for name, want := range cases {
+		if r, k := rotationalSys(name, root); r != want[0] || k != want[1] {
+			t.Errorf("%s = (%v, %v), want (%v, %v)", name, r, k, want[0], want[1])
+		}
+	}
+}

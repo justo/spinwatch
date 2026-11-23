@@ -21,6 +21,26 @@ func isRotationalSys(devicePath, sysBlock string) bool {
 	return strings.TrimSpace(string(data)) == "1"
 }
 
+// Rotational reports whether a pool leaf's disk spins, with known=false when
+// sysfs cannot say. Unlike IsRotational it does not fail open: it names SSDs.
+func Rotational(device string) (rotational, known bool) {
+	return rotationalSys(KernelName(device), "/sys/block")
+}
+
+func rotationalSys(name, sysBlock string) (rotational, known bool) {
+	data, err := os.ReadFile(filepath.Join(sysBlock, name, "queue/rotational"))
+	if err != nil {
+		return false, false
+	}
+	switch strings.TrimSpace(string(data)) {
+	case "1":
+		return true, true
+	case "0":
+		return false, true
+	}
+	return false, false
+}
+
 // MonitorablePools returns the pools with at least one rotational member — the
 // only pools SpinWatch can monitor (#143). pools is device → pool, from discovery.
 func MonitorablePools(pools map[string]string, rotational func(string) bool) map[string]bool {

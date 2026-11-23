@@ -25,6 +25,7 @@ describe('listPoolStatus', () => {
 				health: 'DEGRADED',
 				status_text: 'One or more devices are faulted.',
 				errors_text: 'No known data errors',
+				unmonitored_ssds: [],
 			},
 		]);
 	});
@@ -43,11 +44,38 @@ describe('listPoolStatus', () => {
 	// health string worth reporting.
 	test('fills missing prose with empty strings', () => {
 		const got = listPoolStatus(withStatus(JSON.stringify({ tank: { health: 'ONLINE' } })));
-		expect(got).toEqual([{ name: 'tank', health: 'ONLINE', status_text: '', errors_text: '' }]);
+		expect(got).toEqual([{ name: 'tank', health: 'ONLINE', status_text: '', errors_text: '', unmonitored_ssds: [] }]);
 	});
 
 	test('sorts by name so the response is stable', () => {
 		const db = withStatus(JSON.stringify({ tank: { health: 'ONLINE' }, backup: { health: 'ONLINE' } }));
 		expect(listPoolStatus(db).map(p => p.name)).toEqual(['backup', 'tank']);
+	});
+
+	test('counts SSD members by role, never a leaf whose spin is unknown', () => {
+		const leaf = (device: string, cls: string, rotational?: boolean) => ({
+			device,
+			state: 'ONLINE',
+			class: cls,
+			rotational,
+		});
+		const db = withStatus(
+			JSON.stringify({
+				tank: {
+					health: 'ONLINE',
+					vdevs: [
+						leaf('/dev/sda1', 'data', true),
+						leaf('/dev/nvme0n1p1', 'cache', false),
+						leaf('/dev/nvme1n1p1', 'dedup', false),
+						leaf('/dev/nvme2n1p1', 'dedup', false),
+						leaf('/dev/sdq1', 'log'),
+					],
+				},
+			}),
+		);
+		expect(listPoolStatus(db)[0]!.unmonitored_ssds).toEqual([
+			{ class: 'cache', count: 1 },
+			{ class: 'dedup', count: 2 },
+		]);
 	});
 });

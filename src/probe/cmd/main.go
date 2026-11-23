@@ -191,6 +191,9 @@ func main() {
 			// gone, so a failed member arrives named by partition UUID (#287).
 			for i := range status.Vdevs {
 				status.Vdevs[i].Device = drives.ResolveMemberPath(status.Vdevs[i].Device, discovered.Aliases())
+				if rotational, known := drives.Rotational(status.Vdevs[i].Device); known {
+					status.Vdevs[i].Rotational = &rotational
+				}
 			}
 			return status, nil
 		},

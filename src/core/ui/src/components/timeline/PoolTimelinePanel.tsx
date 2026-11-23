@@ -17,6 +17,7 @@ import { ProcessActivityTrack, processTrackHeight } from './tracks/ProcessActivi
 import { TimeAxisTrack, TIME_AXIS_HEIGHT } from './tracks/TimeAxisTrack';
 import { PlatterIoTrack, PLATTER_TRACK_HEIGHT } from './tracks/PlatterIoTrack';
 import { EMPTY_PLATTER_IO } from './lib/platterIo';
+import { byVdev, ssdSummary, vdevRoleLabel } from './lib/vdevRole';
 import { CrosshairOverlay } from './CrosshairOverlay';
 import { NowMarker } from './NowMarker';
 import { ChangeMarkerLines, FLAG_LANE_PX } from './ChangeMarkerLines';
@@ -136,16 +137,16 @@ export function PoolTimelinePanel({
 	);
 
 	// Per-member history + the folded pool aggregate.
-	const members = useMemo(
-		() =>
-			drives.map(d => ({
-				drive: d,
-				key: driveKeyOf(d),
-				series: seriesMap[driveKeyOf(d)] ?? EMPTY_SERIES,
-				platter: platterMap[driveKeyOf(d)] ?? EMPTY_PLATTER_IO,
-			})),
-		[drives, seriesMap, platterMap],
-	);
+	const members = useMemo(() => {
+		const list = drives.map(d => ({
+			drive: d,
+			key: driveKeyOf(d),
+			series: seriesMap[driveKeyOf(d)] ?? EMPTY_SERIES,
+			platter: platterMap[driveKeyOf(d)] ?? EMPTY_PLATTER_IO,
+		}));
+		return isPool ? byVdev(list) : list;
+	}, [drives, seriesMap, platterMap, isPool]);
+	const ssds = useStore(s => (isPool ? ssdSummary(s.poolStatus[pool]?.unmonitored_ssds) : null));
 	// Empty for a non-pool card: there is no aggregate, and an empty list is what
 	// the crosshair readout and the stats below read as "nothing to say" rather
 	// than inventing a fleet state across unrelated disks.
@@ -491,6 +492,15 @@ export function PoolTimelinePanel({
 															{m.drive.label ?? m.drive.device}
 														</span>
 														<DiskAlertIcon diskId={m.drive.id} />
+														{vdevRoleLabel(m.drive) && (
+															<span
+																data-testid="pool-drive-role"
+																className="sw-role-chip"
+																title="Role and vdev in zpool status"
+															>
+																{vdevRoleLabel(m.drive)}
+															</span>
+														)}
 														{/* The raw zpool state, verbatim — it is the string the user
 														    will meet again in `zpool status` and in TrueNAS (#209). */}
 														{vdevSeverity(m.drive.vdev_state) !== 'normal' && m.drive.vdev_state && (
@@ -573,6 +583,15 @@ export function PoolTimelinePanel({
 												</div>
 											);
 										})}
+										{ssds && (
+											<div
+												data-testid="pool-unmonitored-ssds"
+												className="sw-pool-meta"
+												title="SSD members of this pool. SpinWatch monitors spinning disks only."
+											>
+												{ssds} · not monitored
+											</div>
+										)}
 									</div>
 								)}
 

@@ -121,6 +121,16 @@ db.prepare(`
   INSERT INTO config (key, value, updated_at) VALUES ('pool_health', ?, unixepoch())
   ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
 `).run(JSON.stringify({ tank: 'DEGRADED', backup: 'ONLINE' }));
+const hdd = (device: string) => ({
+	device,
+	state: 'ONLINE',
+	read: 0,
+	write: 0,
+	cksum: 0,
+	class: 'data',
+	rotational: true,
+});
+const ssd = (device: string) => ({ ...hdd(device), rotational: false });
 db.prepare(`
   INSERT INTO config (key, value, updated_at) VALUES ('pool_status', ?, unixepoch())
   ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
@@ -131,14 +141,18 @@ db.prepare(`
 			status_text:
 				'One or more devices are faulted in response to persistent errors. Sufficient replicas exist for the pool to continue functioning in a degraded state.',
 			errors_text: 'No known data errors',
+			// Roles and vdevs (#310); the NVMe leaves are SSDs, named but never monitored.
 			vdevs: [
-				{ device: '/dev/sda1', state: 'ONLINE', read: 0, write: 0, cksum: 0 },
-				{ device: '/dev/sdb1', state: 'ONLINE', read: 0, write: 0, cksum: 0 },
-				{ device: '/dev/sdc1', state: 'FAULTED', read: 86, write: 0, cksum: 23, note: 'too many errors' },
-				{ device: '/dev/sdg1', state: 'ONLINE', read: 0, write: 0, cksum: 0 },
+				{ ...hdd('/dev/sda1'), group: 'raidz2-0' },
+				{ ...hdd('/dev/sdb1'), group: 'raidz2-0' },
+				{ ...hdd('/dev/sdc1'), group: 'raidz2-0', state: 'FAULTED', read: 86, cksum: 23, note: 'too many errors' },
+				{ ...hdd('/dev/sdg1'), group: 'raidz2-0' },
+				{ ...ssd('/dev/nvme0n1p1'), class: 'cache' },
+				{ ...ssd('/dev/nvme1n1p1'), class: 'special', group: 'mirror-1' },
+				{ ...ssd('/dev/nvme2n1p1'), class: 'special', group: 'mirror-1' },
 			],
 		},
-		backup: { health: 'ONLINE', status_text: '', errors_text: 'No known data errors', vdevs: [] },
+		backup: { health: 'ONLINE', status_text: '', errors_text: 'No known data errors', vdevs: [hdd('/dev/sdd1')] },
 		// All flash, so it registers no drive: Settings lists it as never monitored (#143).
 		'boot-pool': { health: 'ONLINE', status_text: '', errors_text: 'No known data errors', vdevs: [] },
 		// An SSD pool: where System changes (#426) suggests saving the spin-down script.

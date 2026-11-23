@@ -315,3 +315,32 @@ func TestParsePoolStatus_CapturedWholeDiskLeaves(t *testing.T) {
 		}
 	}
 }
+
+func TestParsePoolStatus_CapturedGroups(t *testing.T) {
+	cases := map[string]map[string]string{
+		"status-LP-t-pool1.txt": {
+			"/dev/sda1": "raidz2-0", "/dev/sdd1": "raidz2-0",
+			"/dev/sde1": "mirror-1", "/dev/sdg1": "mirror-1",
+			"/dev/sdh1": "",
+		},
+		// spare-0 nests inside raidz2-0 and is not the vdev.
+		"status-spare-inuse-resilvered.txt": {
+			"/dev/sdb1": "raidz2-0", "/dev/sdf1": "raidz2-0", "/dev/sda1": "raidz2-0",
+			"/dev/sde1": "mirror-1", "/dev/sdh1": "",
+		},
+		"status-LP-t-pool2.txt":    {"/dev/sdi1": "mirror-0", "/dev/sdj1": "mirror-0"},
+		"status-special-dedup.txt": {"/dev/sdk": "mirror-0", "/dev/sdn": "", "/dev/sdm": ""},
+	}
+	for file, want := range cases {
+		got, _ := parsePoolStatus("p", readCapture(t, file))
+		groups := map[string]string{}
+		for _, v := range got.Vdevs {
+			groups[v.Device] = v.Group
+		}
+		for device, group := range want {
+			if g, ok := groups[device]; !ok || g != group {
+				t.Errorf("%s: %s group = %q (present %v), want %q", file, device, g, ok, group)
+			}
+		}
+	}
+}
