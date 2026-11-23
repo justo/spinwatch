@@ -3756,7 +3756,8 @@ overlays:
         source: datasheet
         wattage: { IDLE_A: 7.2 }
   - name_match: ^Western Digital Blue [(](CMR|SMR)[)]$
-    model_match: WDC (WD80EAAZ|WD100EAGZ|WD120EAGZ|WD80EAZZ|WD[34]0EZZX|WD[346]0EZAX|WD[346]0EZAZ|WD[12]0EARZ|WD20EZBX|WD20EZAZ|WD(10EZRZ|5000AZRZ)|WD10EZEX|WD[56]0EZRZ|WD[23]0EZRZ)-.+
+    model_match: "WDC (WD80EAAZ|WD100EAGZ|WD120EAGZ|WD80EAZZ|WD[34]0EZZX|WD[346]0EZAX|WD[346]0EZAZ|\
+                  WD[12]0EARZ|WD20EZBX|WD20EZAZ|WD(10EZRZ|5000AZRZ)|WD10EZEX|WD[56]0EZRZ|WD[23]0EZRZ)-.+"
     power_mgmt: unknown
     notes: >-
       These exact 3.5-inch Blue desktop models use model-specific average read/write, idle and
