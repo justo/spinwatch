@@ -26,6 +26,9 @@ class FakeEventSource {
 	close() {
 		this.readyState = FakeEventSource.CLOSED;
 	}
+	send(type: string, data: unknown) {
+		for (const fn of this.listeners.get(type) ?? []) fn(new MessageEvent(type, { data: JSON.stringify(data) }));
+	}
 	fire(type: string, state: number) {
 		this.readyState = state;
 		for (const fn of this.listeners.get(type) ?? []) fn(new Event(type));
@@ -73,5 +76,27 @@ describe('useSseConnection (#528)', () => {
 		window.removeEventListener(AUTH_EXPIRED_EVENT, expired);
 		expect(expired).toHaveBeenCalledTimes(1);
 		expect(FakeEventSource.made).toHaveLength(1);
+	});
+
+	test('a state event for a disk not yet loaded reloads the list, once per burst (#486)', async () => {
+		const { loadDrives: original, drives } = useStore.getState();
+		const pending: (() => void)[] = [];
+		const loadDrives = vi.fn(() => new Promise<void>(r => pending.push(r)));
+		useStore.setState({ drives: {}, loadDrives });
+		try {
+			renderHook(() => useSseConnection());
+			const state = (disk_id: number) => ({ disk_id, raw_state: 'UNSUPPORTED', tier: 'unsupported', recorded_at: 1 });
+			FakeEventSource.made[0]!.send('state', state(1));
+			FakeEventSource.made[0]!.send('state', state(2));
+			expect(loadDrives).toHaveBeenCalledTimes(1);
+			pending[0]!();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(loadDrives).toHaveBeenCalledTimes(2);
+			pending[1]!();
+			await vi.advanceTimersByTimeAsync(0);
+			expect(loadDrives).toHaveBeenCalledTimes(2);
+		} finally {
+			useStore.setState({ loadDrives: original, drives });
+		}
 	});
 });

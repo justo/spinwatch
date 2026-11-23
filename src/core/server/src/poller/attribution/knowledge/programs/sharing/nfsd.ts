@@ -39,8 +39,11 @@ export const nfsd: Program = {
 		{
 			id: 'kernel-thread',
 			process: 'nfsd',
-			verifiedIn: ['TS-25.10.5', 'TS-27.0.0-RC.1'],
+			verifiedIn: ['TS-25.04.2.6', 'TS-25.10.5', 'TS-27.0.0-RC.1'],
 			source: [
+				'https://github.com/truenas/linux/blob/TS-25.04.2.6/fs/nfsd/nfssvc.c#L122',
+				'https://github.com/truenas/linux/blob/TS-25.04.2.6/net/sunrpc/svc.c#L494',
+				'https://github.com/truenas/linux/blob/TS-25.04.2.6/net/sunrpc/svc.c#L813',
 				'https://github.com/truenas/linux/blob/TS-25.10.5/fs/nfsd/nfssvc.c#L122',
 				'https://github.com/truenas/linux/blob/TS-25.10.5/net/sunrpc/svc.c#L494',
 				'https://github.com/truenas/linux/blob/TS-25.10.5/net/sunrpc/svc.c#L813',

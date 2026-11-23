@@ -126,7 +126,8 @@ Settled on the rigs (2026-11-07, both trains, over the probe's own key):
 and `.ix-virt` are hidden from `pool.dataset.attachments`; `ix-applications`, which
 only a pre-25.04 migration has, followed on 2026-11-17, with `core.get_methods` on all
 three trains: a map keyed by name, filtered to the key's roles, and missing itself on
-25.04 (recorded on #279).
+25.04 (recorded on #279). The 25.04 captures followed on 2026-11-22 (#486), with one
+difference: a bare `<pool>/ix-applications` answers there, and is skipped regardless.
 
 ### 6. sysfs, `/proc` and the txgs kstat — #280
 

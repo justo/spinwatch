@@ -157,8 +157,10 @@ export function ConnectPlatform({ onDone }: { onDone: () => void }) {
 								</li>
 							</ol>
 							<p className="sw-setup-note">
-								Step 1 puts the user in <code>truenas_readonly_administrators</code> for you. The Username dropdown
-								lists only users with a role — if yours is missing, that is why.
+								Step 1 puts the user in <code>truenas_readonly_administrators</code> for you. TrueNAS 25.04 has no{' '}
+								<strong>TrueNAS Access</strong>: tick <strong>Disable Password</strong> and choose that group under{' '}
+								<strong>Auxiliary Groups</strong> instead. The Username dropdown lists only users with a role — if yours
+								is missing, that is why.
 							</p>
 						</>
 					)}

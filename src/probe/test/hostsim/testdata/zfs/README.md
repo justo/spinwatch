@@ -15,7 +15,8 @@ datasets and the system dataset's suffix are the rig's own.
 
 The `pool1/sw77*` datasets were made for the capture (via `pool.dataset.create`, plus
 `zfs set relatime=…` and a `zfs create` for the name with a space) and destroyed
-straight after:
+straight after. The same datasets on 25.04.2.6 (OpenZFS 2.3.0, 2026-11-22, #486) gave
+the same output shape, so that capture was not kept:
 
 | Dataset | atime | relatime |
 |---|---|---|

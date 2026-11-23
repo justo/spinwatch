@@ -6,3 +6,7 @@ deployed by `infra/docker-compose.yml`. Each file is three readings of
 own `drivetemp_loaded` on `/info` — before, after `modprobe -r drivetemp` and after
 `modprobe drivetemp`, then the container's `/sys` lines from its mountinfo. All
 three agreed at every step: the container sees the host's module list.
+
+On 25.04.2.6 (2026-11-22, #486) the three readings agreed again, but `drivetemp` starts
+unloaded: 25.04 does not load it at boot (nothing under `modules-load.d` names it, and
+middleware reads temperatures through `smartctl`). Not kept as a file.

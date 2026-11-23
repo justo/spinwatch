@@ -14,7 +14,7 @@ git clone --depth 1 --filter=blob:none --branch TS-25.10.5 https://github.com/tr
 curl -sS https://raw.githubusercontent.com/truenas/linux/TS-25.10.5/fs/nfsd/nfssvc.c
 ```
 
-Current trains: **`TS-25.10.7`** (stable), **`TS-27.0.0-RC.1`** (next). List with
+Current trains: **`TS-25.10.7`** (stable), **`TS-27.0.0-RC.1`** (next), **`TS-25.04.2.6`** (previous). List with
 `git ls-remote --tags <repo> | grep TS-`.
 
 Write entries only for trains **inside the support window** — current stable plus the

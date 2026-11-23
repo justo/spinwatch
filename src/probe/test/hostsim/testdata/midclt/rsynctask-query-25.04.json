@@ -1,0 +1,47 @@
+[
+  {
+    "id": 3,
+    "path": "/mnt/pool1/foobar/data",
+    "remotehost": null,
+    "remoteport": null,
+    "remotemodule": null,
+    "desc": "sw-cap rsync",
+    "user": "root",
+    "recursive": true,
+    "times": true,
+    "compress": true,
+    "archive": false,
+    "delete": false,
+    "quiet": false,
+    "preserveperm": false,
+    "preserveattr": false,
+    "extra": [],
+    "enabled": true,
+    "mode": "SSH",
+    "remotepath": "/mnt/pool2/capdest/rsync",
+    "direction": "PUSH",
+    "delayupdates": true,
+    "job": null,
+    "ssh_credentials": {
+      "id": 6,
+      "name": "sw-cap-ssh",
+      "type": "SSH_CREDENTIALS",
+      "attributes": {
+        "host": "127.0.0.1",
+        "port": 22,
+        "username": "truenas_admin",
+        "private_key": 5,
+        "remote_host_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPLACEHOLDERPLACEHOLDERPLACEHOLDER0000",
+        "connect_timeout": 10
+      }
+    },
+    "schedule": {
+      "minute": "0",
+      "hour": "0",
+      "dom": "1",
+      "month": "1",
+      "dow": "*"
+    },
+    "locked": false
+  }
+]

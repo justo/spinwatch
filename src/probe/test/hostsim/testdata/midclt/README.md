@@ -58,3 +58,25 @@ Captured 2026-11-07 on both VM rigs, 25.10.7 and 27.0.0-RC.1, over
 | `system-host-id-{25.10,27}.json` | `system.host_id` | a bare 64-character hex string, readable by `READONLY_ADMIN` (#439) |
 | `{rsynctask,cloudsync}-query-{25.10,27}.json` | `rsynctask.query`, `cloudsync.query` | the description field is `desc` for rsync and `description` for cloud sync, beside `path`, `enabled` and a plain cron `schedule`; 27 adds `dataset` and `relative_path`; credentials come back expanded with every secret `********` (#323) |
 | `cloud-backup-query-{25.10,27}.json` | `cloud_backup.query` | captured 2026-11-17 against an `rclone serve s3` stand-in on the guest, mid-run: the description field is `description`, beside `path`, `enabled` and a plain cron `schedule`; 27 adds `dataset` and `relative_path` as for cloud sync; the running `job` comes back embedded; every credential and repository secret is `********` (#323) |
+
+## 25.04.2.6 (#486)
+
+Captured 2026-11-22 on the 25.04 rig by the same steps as the 25.10 and 27 files above.
+Only the files where 25.04 differs from 25.10 are kept, so future code that reads a field
+25.04 lacks fails a test:
+
+- `api-key-query-25.04.json`: no `revoked_reason`.
+- `docker-config-25.04.json`: no `secure_`/`insecure_registry_mirrors`.
+- `cloudsync-query-25.04.json`: `credentials.provider` is the masked string `"********"`,
+  not an object.
+- `cloud-backup-query-25.04.json`: no `attributes.storage_class` or `cache_path`. Read
+  against an `rclone serve s3` stand-in, not running, so `job` is `null`.
+- `rsynctask-query-25.04.json`: `ssh_credentials.attributes` is an **unmasked object** to a
+  `READONLY_ADMIN` key (host, user, key-pair id, host keys), not a string. The host keys
+  were replaced by one placeholder when deriving.
+- `dataset-attachments-ix-applications-25.04.json`: a bare `<pool>/ix-applications`
+  answers (25.04 filters `/ix-applications/`, children only); its child is `[ENOENT]`.
+
+Everything else matched 25.10 and was not kept. That covers `system.info`, `system.host_id`,
+`docker.config` with no pool, attachments on `.system`/`ix-apps`, and the remedy steps as
+root, `READONLY_ADMIN` and `SYSTEM_CRON_WRITE`, including deleting a missing id (`true`, as on 25.10).

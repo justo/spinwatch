@@ -25,3 +25,11 @@ each guest on `America/Los_Angeles`: `journalctl --since @<t-120> --until @<t>
 as the same window given as zoneless local time. The window itself is not kept: it
 is the capture session's own records. `at-epoch-invalid.txt` is what both printed,
 verbatim, for `--since @notanumber`, with the exit code appended.
+
+## 25.04.2.6 (#486)
+
+Re-run 2026-11-23 on the 25.04 rig (systemd 252, sudo 1.9.13p3) with the same cron job,
+left to fire on its own. Same shape: cron logs `midclt call cronjob.run <id> true`, and the
+test appears only as middlewared's `sudo` `@cee:` record. Parsed by `journal.parse` and fed
+to core's `buildJournalAttributions`, it came out primary as `SMART test`,
+`disk.smart_test SHORT`. Not kept as a fixture, since nothing differs from the 25.10 one.

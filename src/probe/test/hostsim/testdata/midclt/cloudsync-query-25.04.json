@@ -1,0 +1,41 @@
+[
+  {
+    "id": 3,
+    "description": "sw-cap cloudsync",
+    "path": "/mnt/pool1/foobar/data",
+    "attributes": {
+      "folder": "/mnt/pool2/capdest/cloudsync"
+    },
+    "pre_script": "",
+    "post_script": "",
+    "snapshot": false,
+    "include": [],
+    "exclude": [],
+    "args": "",
+    "enabled": true,
+    "job": null,
+    "direction": "PUSH",
+    "transfer_mode": "COPY",
+    "bwlimit": [],
+    "transfers": null,
+    "encryption": false,
+    "filename_encryption": false,
+    "encryption_password": "********",
+    "encryption_salt": "",
+    "create_empty_src_dirs": false,
+    "follow_symlinks": false,
+    "credentials": {
+      "id": 5,
+      "name": "sw-cap-sftp",
+      "provider": "********"
+    },
+    "schedule": {
+      "minute": "0",
+      "hour": "0",
+      "dom": "1",
+      "month": "1",
+      "dow": "*"
+    },
+    "locked": false
+  }
+]
