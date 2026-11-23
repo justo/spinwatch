@@ -77,7 +77,7 @@ func excludedPools(r *http.Request) map[string]bool {
 
 // handleDrives polls every managed device concurrently — one hung drive
 // otherwise serialises behind the rest. A drive is omitted only when its path is
-// invalid; one in an excluded pool is sent nothing.
+// invalid; one in an excluded pool is sent nothing unless it is an idle spare.
 func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 	devices, pools := s.resolveDevices()
 	idle := s.idleSpares(devices, pools)
