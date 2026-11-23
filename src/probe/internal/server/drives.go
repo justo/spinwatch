@@ -80,15 +80,16 @@ func excludedPools(r *http.Request) map[string]bool {
 // invalid; one in an excluded pool is sent nothing.
 func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 	devices, pools := s.resolveDevices()
+	idle := s.idleSpares(devices, pools)
 	excluded := excludedPools(r)
 	if s.excludedFn != nil {
 		s.excludedFn(excluded)
 	}
+	// An idle spare is in no pool, so switching its pool off does not drop it.
 	if len(excluded) > 0 {
-		devices = slices.DeleteFunc(devices, func(device string) bool { return excluded[pools[device]] })
+		devices = slices.DeleteFunc(devices, func(device string) bool { return excluded[pools[device]] && !idle[device] })
 	}
 	s.ata.Retain(devices)
-	idle := s.idleSpares(devices, pools)
 	maxAge := epcMaxAge(r)
 	var standby map[string]string
 	if s.hddStandbyFn != nil {
@@ -132,52 +133,65 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, driveList)
 }
 
-// spareMemory is each pool's last known AVAIL spares: a failed read keeps them,
-// or the spare would rejoin its pool for a tick and leave again (#380).
+// spareMemory is each pool's last known AVAIL spares: a failed read keeps them
+// for spareMemoryTTL, or the spare would rejoin its pool for a tick (#380).
 type spareMemory struct {
-	mu    sync.Mutex
-	known map[string][]string
-	tried map[string]bool
+	mu       sync.Mutex
+	known    map[string]spareRead
+	inflight map[string]bool
 }
 
-// idleSpares names the AVAIL spares among the polled pools, which /drives reports
-// in no pool (#380). It reads the sampler's cache; only a pool never read is asked once.
+type spareRead struct {
+	spares []string
+	at     time.Time
+}
+
+const spareMemoryTTL = 2 * time.Minute
+
+// idleSpares names the AVAIL spares in the polled pools, which /drives reports in
+// no pool (#380). It never runs zpool: a pool not yet read is read in the background.
 func (s *Server) idleSpares(devices []string, pools map[string]string) map[string]bool {
 	idle := map[string]bool{}
-	if s.poolStatusFn == nil {
+	if s.cachedSpares == nil {
 		return idle
 	}
 	m := &s.spares
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.known == nil {
-		m.known, m.tried = map[string][]string{}, map[string]bool{}
+		m.known, m.inflight = map[string]spareRead{}, map[string]bool{}
 	}
+	now := time.Now()
+	polled := map[string]bool{}
 	for _, device := range devices {
-		pool := pools[device]
-		if pool == "" {
-			continue
+		if pool := pools[device]; pool != "" {
+			polled[pool] = true
 		}
-		if status, ok := s.cached(pool); ok {
-			m.known[pool] = status.IdleSpares
-		} else if _, have := m.known[pool]; !have && !m.tried[pool] {
-			m.tried[pool] = true
-			if status, err := s.poolStatusFn(pool); err == nil {
-				m.known[pool] = status.IdleSpares
+	}
+	for pool := range m.known {
+		if !polled[pool] {
+			delete(m.known, pool)
+		}
+	}
+	for pool := range polled {
+		if spares, ok := s.cachedSpares(pool); ok {
+			m.known[pool] = spareRead{spares: spares, at: now}
+		} else if s.poolStatusFn != nil && !m.inflight[pool] {
+			m.inflight[pool] = true
+			go func() {
+				s.poolStatusFn(pool) //nolint:errcheck // it fills the cache read above
+				m.mu.Lock()
+				delete(m.inflight, pool)
+				m.mu.Unlock()
+			}()
+		}
+		if read, ok := m.known[pool]; ok && now.Sub(read.at) <= spareMemoryTTL {
+			for _, spare := range read.spares {
+				idle[drives.ParentDevice(spare)] = true
 			}
-		}
-		for _, spare := range m.known[pool] {
-			idle[drives.ParentDevice(spare)] = true
 		}
 	}
 	return idle
-}
-
-func (s *Server) cached(pool string) (zfs.PoolStatus, bool) {
-	if s.cachedStatus == nil {
-		return zfs.PoolStatus{}, false
-	}
-	return s.cachedStatus(pool)
 }
 
 // readDrive sends an ATA drive one command, CHECK POWER MODE, with identity and
