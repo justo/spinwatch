@@ -40,8 +40,6 @@ matches:
     local_family: true
   - name: Western Digital Blue (CMR)
     match: ^WDC WD([34]0EZZX|80EAAZ|100EAGZ|120EAGZ)-.+$
-  - name: Western Digital Green
-    match: ^WDC WD15EZRX-.+$
   - name: Toshiba X300
     match: ^TOSHIBA HDWR(62[AC]|51[ACEG]|71A|7[468]0|160)(UZSVA)?$
   - name: Toshiba X300 Pro
@@ -4268,13 +4266,13 @@ overlays:
         source: datasheet
         wattage: { ACTIVE: 6.8, IDLE: 6.1, STANDBY: 0.8, SLEEP: 0.8 }
   - name_match: ^Western Digital Green$
-    model_match: WDC WD((10|15|20|30|40|50|60)EZRX|5000AZRX)-.+
+    model_match: WDC WD[456]0EZRX-.+
     power_mgmt: unknown
     notes: >-
-      These WD Green desktop profiles use the model-specific average read/write, idle and
-      standby/sleep values. The WD40EZRX revisions agree on standby and sleep but list different
-      read/write and idle wattage. IntelliPower identifies a performance combination. The sheets
-      give no numerical spindle speed or detailed ATA power states.
+      The WD Green distribution table provides read/write, idle and standby/sleep watts for the
+      5TB and 6TB desktop models. For WD40EZRX the catalog editions agree only on standby and
+      sleep. Earlier WD10EZRX, WD15EZRX, WD20EZRX, WD30EZRX and WD5000AZRX tables differ across all
+      published power rows. IntelliPower supplies no numerical spindle speed.
     variants:
       - match: ^WDC WD(50|60)EZRX-.+$
         source: datasheet
@@ -4282,12 +4280,6 @@ overlays:
       - match: ^WDC WD40EZRX-.+$
         source: datasheet
         wattage: { STANDBY: 0.4, SLEEP: 0.4 }
-      - match: ^WDC WD(15|20|30)EZRX-.+$
-        source: datasheet
-        wattage: { ACTIVE: 4.1, IDLE: 3, STANDBY: 0.4, SLEEP: 0.4 }
-      - match: ^WDC WD(10EZRX|5000AZRX)-.+$
-        source: datasheet
-        wattage: { ACTIVE: 3.3, IDLE: 2.5, STANDBY: 0.4, SLEEP: 0.4 }
   - name_match: ^Western Digital Caviar Black$
     model_match: WDC WD5003AZEX-.+
     power_mgmt: unknown
