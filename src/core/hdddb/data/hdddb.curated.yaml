@@ -2260,19 +2260,19 @@ overlays:
       - match: ^TOSHIBA MN09ACA1[68]T$
         rpm: 7200
         source: datasheet
-        wattage: { ACTIVE: 7.48, IDLE: 4.14 }
+        wattage: { ACTIVE: 7.48, IDLE_A: 4.14 }
       - match: ^TOSHIBA MN09ACA14T$
         rpm: 7200
         source: datasheet
-        wattage: { ACTIVE: 7.38, IDLE: 3.77 }
+        wattage: { ACTIVE: 7.38, IDLE_A: 3.77 }
       - match: ^TOSHIBA MN09ACA12T$
         rpm: 7200
         source: datasheet
-        wattage: { ACTIVE: 6.85, IDLE: 3.3 }
+        wattage: { ACTIVE: 6.85, IDLE_A: 3.3 }
       - match: ^TOSHIBA MN11ACA22TS$
         rpm: 7200
         source: datasheet
-        wattage: { ACTIVE: 7.62, IDLE: 4.35 }
+        wattage: { ACTIVE: 7.62, IDLE_A: 4.35 }
   - name_match: ^Toshiba N300/MN NAS HDD$
     model_match: TOSHIBA (HDWG(82[ACE]|81J)(UZSVA)?|MN11ACA(1[468]TS|20TS|24TS?))
     power_mgmt: unknown
@@ -2359,36 +2359,34 @@ overlays:
     notes: >-
       These exact N300 models have published 7200 RPM active-idle figures. Where listed, operating
       watts use 80% random read/write and 20% performance idle, and standby watts are
-      model-specific. The sheet names Idle-A as active idle; a wattage row alone does not establish
-      EPC command support. APM/EPC capabilities and advanced-state spindle behaviour remain
-      unestablished. Sleep watts are not inferred from standby, and absent operating/standby rows
-      stay empty. Older HDWN and newer HDWG designs at the same capacity use different figures. MN
-      OEM models do not inherit N300 measurements.
+      model-specific. The detailed sheet reports active-idle watts as Idle-A. APM/EPC capabilities
+      and advanced-state spindle behaviour remain unverified. Sleep watts are unpublished. Older
+      HDWN and newer HDWG designs at the same capacity use different figures.
     variants:
       - match: ^TOSHIBA HDWG62A(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.41, IDLE_A: 4.41, ACTIVE: 8.02, STANDBY: 0.66 }
+        wattage: { IDLE_A: 4.41, ACTIVE: 8.02, STANDBY: 0.66 }
       - match: ^TOSHIBA HDWG51A(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 3.3, IDLE_A: 3.3, ACTIVE: 6.85, STANDBY: 0.41 }
+        wattage: { IDLE_A: 3.3, ACTIVE: 6.85, STANDBY: 0.41 }
       - match: ^TOSHIBA HDWG51J(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.14, IDLE_A: 4.14, ACTIVE: 7.48, STANDBY: 0.42 }
+        wattage: { IDLE_A: 4.14, ACTIVE: 7.48, STANDBY: 0.42 }
       - match: ^TOSHIBA HDWG51G(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.14, IDLE_A: 4.14, ACTIVE: 7.48, STANDBY: 0.42 }
+        wattage: { IDLE_A: 4.14, ACTIVE: 7.48, STANDBY: 0.42 }
       - match: ^TOSHIBA HDWG31G(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.03, IDLE_A: 4.03, ACTIVE: 6.91, STANDBY: 0.44 }
+        wattage: { IDLE_A: 4.03, ACTIVE: 6.91, STANDBY: 0.44 }
       - match: ^TOSHIBA HDWG51E(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 3.77, IDLE_A: 3.77, ACTIVE: 7.38, STANDBY: 0.41 }
+        wattage: { IDLE_A: 3.77, ACTIVE: 7.38, STANDBY: 0.41 }
       - match: ^TOSHIBA HDWG31E(?:UZSVA)?$
         rpm: 7200
         source: datasheet
@@ -2396,39 +2394,39 @@ overlays:
       - match: ^TOSHIBA HDWG21E(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.54, IDLE_A: 4.54, ACTIVE: 6.77, STANDBY: 0.62 }
+        wattage: { IDLE_A: 4.54, ACTIVE: 6.77, STANDBY: 0.62 }
       - match: ^TOSHIBA HDWG51C(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 3.3, IDLE_A: 3.3, ACTIVE: 6.85, STANDBY: 0.41 }
+        wattage: { IDLE_A: 3.3, ACTIVE: 6.85, STANDBY: 0.41 }
       - match: ^TOSHIBA HDWG21C(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.28, IDLE_A: 4.28, ACTIVE: 6.49, STANDBY: 0.62 }
+        wattage: { IDLE_A: 4.28, ACTIVE: 6.49, STANDBY: 0.62 }
       - match: ^TOSHIBA HDWG11A(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 7.22, IDLE_A: 7.22, ACTIVE: 9.48, STANDBY: 0.67 }
+        wattage: { IDLE_A: 7.22, ACTIVE: 9.48, STANDBY: 0.67 }
       - match: ^TOSHIBA HDWG480(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.61, IDLE_A: 5.61, ACTIVE: 8.41, STANDBY: 0.41 }
+        wattage: { IDLE_A: 5.61, ACTIVE: 8.41, STANDBY: 0.41 }
       - match: ^TOSHIBA HDWG180(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 6.33, IDLE_A: 6.33, ACTIVE: 8.61, STANDBY: 0.65 }
+        wattage: { IDLE_A: 6.33, ACTIVE: 8.61, STANDBY: 0.65 }
       - match: ^TOSHIBA HDWG460(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.93, IDLE_A: 4.93, ACTIVE: 7.72, STANDBY: 0.43 }
+        wattage: { IDLE_A: 4.93, ACTIVE: 7.72, STANDBY: 0.43 }
       - match: ^TOSHIBA HDWG160(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.59, IDLE_A: 5.59, ACTIVE: 7.88, STANDBY: 0.68 }
+        wattage: { IDLE_A: 5.59, ACTIVE: 7.88, STANDBY: 0.68 }
       - match: ^TOSHIBA HDWG440(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.04, IDLE_A: 4.04, ACTIVE: 6.84, STANDBY: 0.46 }
+        wattage: { IDLE_A: 4.04, ACTIVE: 6.84, STANDBY: 0.46 }
       - match: ^TOSHIBA HDWQ140(?:UZSVA)?$
         rpm: 7200
         source: datasheet
@@ -2436,31 +2434,31 @@ overlays:
       - match: ^TOSHIBA HDWG62C(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.35, IDLE_A: 4.35, ACTIVE: 8.02, STANDBY: 0.61 }
+        wattage: { IDLE_A: 4.35, ACTIVE: 8.02, STANDBY: 0.61 }
       - match: ^TOSHIBA HDWG71A(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.74, IDLE_A: 5.74, ACTIVE: 9.07, STANDBY: 0.58 }
+        wattage: { IDLE_A: 5.74, ACTIVE: 9.07, STANDBY: 0.58 }
       - match: ^TOSHIBA HDWG780(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.74, IDLE_A: 5.74, ACTIVE: 9.07, STANDBY: 0.58 }
+        wattage: { IDLE_A: 5.74, ACTIVE: 9.07, STANDBY: 0.58 }
       - match: ^TOSHIBA HDWN180(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 6.2, IDLE_A: 6.2, ACTIVE: 9.2, STANDBY: 1 }
+        wattage: { IDLE_A: 6.2, ACTIVE: 9.2, STANDBY: 1 }
       - match: ^TOSHIBA HDWG760(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.92, IDLE_A: 4.92, ACTIVE: 8.19, STANDBY: 0.57 }
+        wattage: { IDLE_A: 4.92, ACTIVE: 8.19, STANDBY: 0.57 }
       - match: ^TOSHIBA HDWN160(?:UZSVA)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 6.7, IDLE_A: 6.7, ACTIVE: 10.1, STANDBY: 1 }
+        wattage: { IDLE_A: 6.7, ACTIVE: 10.1, STANDBY: 1 }
       - match: ^TOSHIBA HDWG740(?:UZSVC)?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.14, IDLE_A: 4.14, ACTIVE: 7.43, STANDBY: 0.57 }
+        wattage: { IDLE_A: 4.14, ACTIVE: 7.43, STANDBY: 0.57 }
   - name_match: ^Toshiba N300/MN NAS HDD$
     model_match: TOSHIBA (MN04ACA400|MN06ACA600|MN06ACA800|MN06ACA10T|MN07ACA12T|MN07ACA14T|MN08ACA14T|MN08ACA16T)
     power_mgmt: unknown
@@ -2928,19 +2926,19 @@ overlays:
       - match: ^TOSHIBA MN10ADA400ES$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.14, ACTIVE: 7.43 }
+        wattage: { IDLE_A: 4.14, ACTIVE: 7.43 }
       - match: ^TOSHIBA MN10ADA600S$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.92, ACTIVE: 8.19 }
+        wattage: { IDLE_A: 4.92, ACTIVE: 8.19 }
       - match: ^TOSHIBA MN10ADA800S$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.74, ACTIVE: 9.07 }
+        wattage: { IDLE_A: 5.74, ACTIVE: 9.07 }
       - match: ^TOSHIBA MN10ADA10TS$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.74, ACTIVE: 9.07 }
+        wattage: { IDLE_A: 5.74, ACTIVE: 9.07 }
   - name_match: ^Seagate Exos X12$
     model_match: ST12000NM00[01]7-.+
     power_mgmt: epc

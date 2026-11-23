@@ -706,6 +706,8 @@ test('N300 detailed standby rows stay separate from sleep, OEM aliases and neigh
 		const full = `TOSHIBA ${model}`,
 			spec = matchSpec(full),
 			v = resolveVariant(full, spec);
+		expect(v?.wattage?.IDLE_A).toBeGreaterThan(0);
+		expect(v?.wattage?.IDLE).toBeUndefined();
 		expect(v?.wattage?.SLEEP).toBeUndefined();
 		expect(spec.power_mgmt).toBe('unknown');
 		expect(resolveTierEntry('IDLE_A', spec).source).toBe('fallback');
@@ -775,6 +777,8 @@ test('MN10 bulk NAS figures are explicitly published rather than inherited from 
 			v = resolveVariant(model, spec);
 		expect(spec.name).toBe('Toshiba N300/MN NAS HDD');
 		expect(spec.power_mgmt).toBe('unknown');
+		expect(v?.wattage?.IDLE_A).toBeGreaterThan(0);
+		expect(v?.wattage?.IDLE).toBeUndefined();
 		expect(resolveTierEntry('IDLE', spec).source).toBe('researched');
 		expect(resolveTierEntry('STANDBY', spec).source).toBe('fallback');
 		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');

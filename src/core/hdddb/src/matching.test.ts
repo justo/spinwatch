@@ -34,11 +34,6 @@ test.each([
 
 test.each([
 	['ST18000VN000-example', 'Seagate IronWolf', 7200, 5.26],
-	['TOSHIBA MN09ACA18T', 'Toshiba N300/MN NAS HDD', 7200, 4.14],
-	['TOSHIBA MN09ACA16T', 'Toshiba N300/MN NAS HDD', 7200, 4.14],
-	['TOSHIBA MN09ACA14T', 'Toshiba N300/MN NAS HDD', 7200, 3.77],
-	['TOSHIBA MN09ACA12T', 'Toshiba N300/MN NAS HDD', 7200, 3.3],
-	['TOSHIBA MN11ACA22TS', 'Toshiba N300/MN NAS HDD', 7200, 4.35],
 	['HGST HDN721010ALE604', 'HGST Deskstar NAS', 7200, 5.1],
 	['WDC WD242KRYZ-example', 'Western Digital Gold', 7200, 5.6],
 	['WDC WD203KRYZ-example', 'Western Digital Gold', 7200, 5.3],
@@ -54,8 +49,6 @@ test.each([
 	['WDC WD120EAGZ-example', 'Western Digital Blue (CMR)', 7200, 6.1],
 	['WDC WD30EZZX-example', 'Western Digital Blue (CMR)', 5400, 2.9],
 	['WDC WD40EZZX-example', 'Western Digital Blue (CMR)', 5400, 2.9],
-	['TOSHIBA HDWG460UZSVA', 'Toshiba N300/MN NAS HDD', 7200, 4.93],
-	['TOSHIBA HDWG51A', 'Toshiba N300/MN NAS HDD', 7200, 3.3],
 	['ST1000DM014-example', 'Seagate BarraCuda 3.5 (SMR)', 7200, undefined],
 ] as const)('%s reaches its own documented family and power table', (model, family, rpm, idle) => {
 	const spec = matchSpec(model);
@@ -64,6 +57,22 @@ test.each([
 	expect(variant?.rpm).toBe(rpm);
 	expect(variant?.wattage?.IDLE).toBe(idle);
 	expect(describeDrive(model).generic).toBe(false);
+});
+
+test.each([
+	['TOSHIBA MN09ACA18T', 4.14],
+	['TOSHIBA MN09ACA16T', 4.14],
+	['TOSHIBA MN09ACA14T', 3.77],
+	['TOSHIBA MN09ACA12T', 3.3],
+	['TOSHIBA MN11ACA22TS', 4.35],
+	['TOSHIBA HDWG460UZSVA', 4.93],
+	['TOSHIBA HDWG51A', 3.3],
+] as const)('%s uses its documented active-idle figure', (model, idle) => {
+	const profile = describeDrive(model);
+	expect(matchSpec(model).name).toBe('Toshiba N300/MN NAS HDD');
+	expect(profile.variant?.rpm).toBe(7200);
+	expect(profile.variant?.wattage?.IDLE_A).toBe(idle);
+	expect(profile.variant?.wattage?.IDLE).toBeUndefined();
 });
 
 test.each([
