@@ -43,7 +43,7 @@ matches:
   - name: Toshiba N300/MN NAS HDD
     match: ^TOSHIBA (MN09ACA1[2468]T|MN11ACA22TS|HDWG(460|51A)(UZSVA)?)$
   - name: Toshiba N300/MN NAS HDD
-    match: ^TOSHIBA (HDWG(82[ACE]|81J)(UZSVA)?|HDWG82EUZSVB|MN11ACA(18TS|20TS|24TS?))$
+    match: ^TOSHIBA (HDWG(82[ACE]|81J)(UZSVA)?|HDWG82EUZSVB|MN11ACA(1[468]TS|20TS|24TS?))$
   - name: Toshiba N300/MN NAS HDD
     match: ^TOSHIBA HDWG((460|51A)UZSVB|740UZSVD)$
   - name: HGST Deskstar NAS
@@ -2274,13 +2274,14 @@ overlays:
         source: datasheet
         wattage: { ACTIVE: 7.62, IDLE: 4.35 }
   - name_match: ^Toshiba N300/MN NAS HDD$
-    model_match: TOSHIBA (HDWG(82[ACE]|81J)(UZSVA)?|MN11ACA(18TS|20TS|24TS?))
+    model_match: TOSHIBA (HDWG(82[ACE]|81J)(UZSVA)?|MN11ACA(1[468]TS|20TS|24TS?))
     power_mgmt: unknown
     notes: >-
-      Toshiba's N300 HDD-NSENE data sheet supplies operating and active-idle watts for these
-      exact 18–24TB models. The N300 Pro HDD-NPENB sheet independently supplies the same
-      power figures for the listed 24TB Pro part numbers. Active idle is a named measurement;
-      an ordinary IDLE estimate, standby/sleep watts, and APM/EPC support are unverified.
+      Toshiba's N300 HDD-NSENE data sheet supplies operating and active-idle watts for the
+      listed 18–24TB models. The May 2026 EMEA N300 sheet supplies the 14TB and 16TB bulk
+      rows. The N300 Pro HDD-NPENB sheet supplies the same power figures for the listed
+      24TB Pro part numbers. Active idle has its own measurement. Ordinary idle and stopped
+      watts and APM/EPC support are unverified.
     variants:
       - match: ^TOSHIBA (HDWG82[ACE](UZSVA)?|MN11ACA(20TS|24TS?))$
         rpm: 7200
@@ -2290,6 +2291,10 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { ACTIVE: 7.41, IDLE_A: 4.16 }
+      - match: ^TOSHIBA MN11ACA1[46]TS$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.94, IDLE_A: 3.66 }
   - name_match: ^Toshiba N300/MN NAS HDD$
     model_match: TOSHIBA HDWG((82E|62[AC]|51[ACEGJ]|71A|4[468]0|7[68]0)UZSVB|740UZSVD)
     power_mgmt: unknown

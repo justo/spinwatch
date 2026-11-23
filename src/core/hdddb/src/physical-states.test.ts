@@ -784,6 +784,18 @@ test('MN10 bulk NAS figures are explicitly published rather than inherited from 
 	}
 });
 
+test('14 TB and 16 TB MN11 bulk N300 drives use their catalog power figures', () => {
+	for (const model of ['TOSHIBA MN11ACA14TS', 'TOSHIBA MN11ACA16TS']) {
+		const spec = matchSpec(model);
+		expect(spec.name).toBe('Toshiba N300/MN NAS HDD');
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveVariant(model, spec)).toMatchObject({ rpm: 7200, wattage: { ACTIVE: 6.94, IDLE_A: 3.66 } });
+	}
+	for (const model of ['TOSHIBA MN11ACA12TS', 'TOSHIBA MN11ACA14T', 'TOSHIBA MN11ACA16T']) {
+		expect(describeDrive(model).generic).toBe(true);
+	}
+});
+
 test('small NT001 Pro models include EPC at 2TB without borrowing the v6 support exception', () => {
 	for (const capacity of [10000, 8000, 6000, 4000, 2000] as const) {
 		const model = `ST${capacity}NT001-example`,
