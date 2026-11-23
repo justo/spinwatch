@@ -24,6 +24,10 @@ matches:
     match: ^(WDC  ?)?WUH722222ALE6L1$
   - name: Western Digital Blue (CMR)
     match: ^WDC WD([34]0EZZX|80EAAZ|100EAGZ|120EAGZ)-.+$
+  - name: Western Digital Blue Mobile
+    match: ^WDC WD(7500LPCX|3200LPVX)-.+$
+  - name: Western Digital Blue Mobile (SMR)
+    match: ^WDC WD5000LPZX-.+$
   - name: Toshiba X300
     match: ^TOSHIBA HDWR(62[AC]|51[ACEG]|71A|7[468]0|160)(UZSVA)?$
   - name: Toshiba X300 Pro
@@ -3787,6 +3791,48 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { IDLE_A: 7.2 }
+  - name_match: ^Western Digital Blue Mobile( [(]SMR[)])?$
+    model_match: "WDC WD([12]0SPZX|(15|20)NPVZ|10JPVX|7500(LPCX|BPVX)|\
+                  5000(BPVX|LP[CVZ]X)|3200LP[CV]X)-.+"
+    power_mgmt: unknown
+    notes: >-
+      WD's 2.5-inch Blue specifications publish exact RPM and average read/write, idle
+      and standby/sleep watts. The 1.5TB and 2TB NPVZ models specify 5200 RPM. The LPCX
+      and LPVX columns distinguish stopped-state power. ATA command capability and
+      spindle-state mappings remain unverified.
+    variants:
+      - match: ^WDC WD20SPZX-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 1.7, IDLE: 0.5, STANDBY: 0.1, SLEEP: 0.1 }
+      - match: ^WDC WD(10SPZX|5000LPZX)-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 1.5, IDLE: 0.5, STANDBY: 0.1, SLEEP: 0.1 }
+      - match: ^WDC WD(15|20)NPVZ-.+$
+        rpm: 5200
+        source: datasheet
+        wattage: { ACTIVE: 1.7, IDLE: 0.8, STANDBY: 0.2, SLEEP: 0.2 }
+      - match: ^WDC WD(10JPVX|5000BPVX)-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 1.4, IDLE: 0.59, STANDBY: 0.18, SLEEP: 0.18 }
+      - match: ^WDC WD7500LPCX-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 1.7, IDLE: 0.57, STANDBY: 0.18, SLEEP: 0.18 }
+      - match: ^WDC WD7500BPVX-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 1.6, IDLE: 0.65, STANDBY: 0.2, SLEEP: 0.2 }
+      - match: ^WDC WD(3200|5000)LPVX-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 1.4, IDLE: 0.55, STANDBY: 0.13, SLEEP: 0.13 }
+      - match: ^WDC WD(3200|5000)LPCX-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 1.4, IDLE: 0.55, STANDBY: 0.16, SLEEP: 0.16 }
   - name_match: ^Western Digital Blue [(](CMR|SMR)[)]$
     model_match: "WDC (WD80EAAZ|WD100EAGZ|WD120EAGZ|WD80EAZZ|WD[34]0EZZX|WD[346]0EZAX|WD[346]0EZAZ|\
                   WD[12]0EARZ|WD20EZBX|WD20EZAZ|WD(10EZRZ|5000AZRZ)|WD10EZEX|WD[56]0EZRZ|WD[23]0EZRZ)-.+"

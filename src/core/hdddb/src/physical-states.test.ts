@@ -239,8 +239,8 @@ test('newer Black model has its own power table; desktop tables exclude unrelate
 	const spec = matchSpec(model);
 	expect(spec.name).toBe('Western Digital Black');
 	expect(resolveVariant(model, spec)?.wattage).toEqual({ ACTIVE: 8.8, IDLE: 8.2, STANDBY: 0.3, SLEEP: 0.3 });
+	expect(describeDrive('WDC WD10SPZX-example').name).toBe('Western Digital Blue Mobile (SMR)');
 	for (const other of [
-		'WDC WD10SPZX-example',
 		'WDC WD10SPSX-example',
 		'WDC WD5000LPLX-example',
 		'WDC WD80EMAZ-example',
