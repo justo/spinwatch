@@ -117,6 +117,7 @@ db.prepare(
 	"UPDATE disks SET vdev_state = 'FAULTED', vdev_note = 'too many errors', vdev_read = 86, vdev_cksum = 23 WHERE label = 'tank-3'",
 ).run();
 db.prepare("UPDATE disks SET vdev_state = 'ONLINE' WHERE label IN ('tank-1', 'tank-2', 'tank-5', 'backup-1')").run();
+db.prepare("UPDATE disks SET vdev_state = 'REMOVED' WHERE label = 'tank-4'").run();
 db.prepare(`
   INSERT INTO config (key, value, updated_at) VALUES ('pool_health', ?, unixepoch())
   ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
@@ -128,6 +129,7 @@ const hdd = (device: string) => ({
 	write: 0,
 	cksum: 0,
 	class: 'data',
+	group: '',
 	rotational: true,
 });
 const ssd = (device: string) => ({ ...hdd(device), rotational: false });

@@ -42,14 +42,14 @@ export function listActiveDisks(db: Database, presenceCutoff: number | null): un
 }
 
 // The drive's role and vdev in its pool (#310), read from the last `/pools`
-// snapshot: null until the probe has named it there.
+// snapshot. vdev_group is '' for a single-disk vdev and null when unknown.
 function vdevRole(
 	leaves: Map<string, PoolLeaf>,
 	pool: string | null,
 	device: string | null,
 ): { vdev_class: string | null; vdev_group: string | null } {
 	const leaf = pool && device ? leaves.get(`${pool}\0${device}`) : undefined;
-	return { vdev_class: leaf?.class ?? null, vdev_group: leaf ? leaf.group || null : null };
+	return { vdev_class: leaf?.class ?? null, vdev_group: leaf?.group ?? null };
 }
 
 // A single disk with its current device path and pool (NULL if not active).

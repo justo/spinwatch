@@ -17,8 +17,9 @@ export type PoolStatusRow = {
 export type PoolLeaf = {
 	device: string;
 	unresolved: boolean;
-	class: string;
-	group: string;
+	// Null from a probe predating #310 (no class) or the vdev field (no group).
+	class: string | null;
+	group: string | null;
 	rotational: boolean | null;
 };
 
@@ -42,9 +43,8 @@ function leavesOf(rec: Record<string, unknown> | null): PoolLeaf[] {
 		out.push({
 			device: parentDevice(v.device),
 			unresolved: isUnresolvedPath(v.device),
-			// A probe predating #310 sends no class; its leaves are data.
-			class: typeof v.class === 'string' && v.class ? v.class : 'data',
-			group: typeof v.group === 'string' ? v.group : '',
+			class: typeof v.class === 'string' && v.class ? v.class : null,
+			group: typeof v.group === 'string' ? v.group : null,
 			rotational: typeof v.rotational === 'boolean' ? v.rotational : null,
 		});
 	}
@@ -80,7 +80,8 @@ export function memberLeaves(db: Database): Map<string, PoolLeaf> {
 // rather than guessed from a missing membership.
 function countSsds(leaves: PoolLeaf[]): { class: string; count: number }[] {
 	const counts = new Map<string, number>();
-	for (const l of leaves) if (l.rotational === false) counts.set(l.class, (counts.get(l.class) ?? 0) + 1);
+	for (const l of leaves)
+		if (l.rotational === false) counts.set(l.class ?? 'data', (counts.get(l.class ?? 'data') ?? 0) + 1);
 	return [...counts].map(([cls, count]) => ({ class: cls, count }));
 }
 

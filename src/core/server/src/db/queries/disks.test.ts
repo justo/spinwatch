@@ -109,6 +109,13 @@ describe('vdev role', () => {
 		const rows = listActiveDisks(db, null) as { device: string; vdev_class: string; vdev_group: string | null }[];
 		const by = Object.fromEntries(rows.map(r => [r.device, [r.vdev_class, r.vdev_group]]));
 		expect(by).toEqual({ '/dev/sda': ['data', 'raidz2-0'], '/dev/sdh': ['cache', null] });
+
+		// An older probe sends no class or group: unknown, never a single-disk vdev.
+		db.prepare("UPDATE config SET value = ? WHERE key = 'pool_status'").run(
+			JSON.stringify({ tank: { health: 'ONLINE', vdevs: [{ device: '/dev/sda1', state: 'ONLINE' }] } }),
+		);
+		const old = listActiveDisks(db, null) as { device: string; vdev_class: string | null; vdev_group: string | null }[];
+		expect(old.find(r => r.device === '/dev/sda')).toMatchObject({ vdev_class: null, vdev_group: null });
 	});
 
 	test('a member whose leaf zpool names by an unresolved path keeps its role', () => {

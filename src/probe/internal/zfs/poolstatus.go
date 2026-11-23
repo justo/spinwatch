@@ -28,7 +28,7 @@ type Vdev struct {
 	Class Class `json:"class,omitempty"`
 	// The top-level vdev holding the leaf ("raidz2-0", "mirror-1"); empty for a
 	// single-disk vdev. A spare-N or replacing-N in between is not the vdev.
-	Group string `json:"group,omitempty"`
+	Group string `json:"group"`
 	// Whether the disk spins, so a consumer can name the SSDs it does not
 	// monitor (#310). Nil when the probe could not tell.
 	Rotational *bool `json:"rotational,omitempty"`
@@ -197,8 +197,9 @@ func parseVdevs(status string) []Vdev {
 		if topIndent < 0 {
 			topIndent = indent
 		}
-		// Only a row at top-level depth names the vdev. Deeper ones (spare-N, a
-		// GUID for a removed leaf) leave it; a top-level replacing-N is no vdev.
+		// Only a row at top-level depth names the vdev; a top-level replacing-N is none.
+		// UNVALIDATED(#563): a removed leaf's GUID row sits at its siblings' depth. If
+		// not, the leaves after it lose their vdev and the UI calls them `stripe`.
 		if !strings.HasPrefix(fields[0], "/") {
 			if indent <= topIndent {
 				topIndent, group = indent, fields[0]
