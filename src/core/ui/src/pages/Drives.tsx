@@ -104,11 +104,7 @@ export default function Drives() {
 									</td>
 									<td className="sw-fg-3" data-label="Pool">
 										{disk.pool ?? '—'}
-										{disk.pool && vdevRoleLabel(disk) && (
-											<span className="sw-role-chip" style={{ marginLeft: 6 }}>
-												{vdevRoleLabel(disk)}
-											</span>
-										)}
+										{disk.pool && vdevRoleLabel(disk) && ` · ${vdevRoleLabel(disk)}`}
 									</td>
 									<td className="sw-fg-3" data-label="Model">
 										{disk.model ?? '—'}

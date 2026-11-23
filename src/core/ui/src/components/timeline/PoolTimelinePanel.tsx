@@ -492,15 +492,6 @@ export function PoolTimelinePanel({
 															{m.drive.label ?? m.drive.device}
 														</span>
 														<DiskAlertIcon diskId={m.drive.id} />
-														{vdevRoleLabel(m.drive) && (
-															<span
-																data-testid="pool-drive-role"
-																className="sw-role-chip"
-																title="Role and vdev in zpool status"
-															>
-																{vdevRoleLabel(m.drive)}
-															</span>
-														)}
 														{/* The raw zpool state, verbatim — it is the string the user
 														    will meet again in `zpool status` and in TrueNAS (#209). */}
 														{vdevSeverity(m.drive.vdev_state) !== 'normal' && m.drive.vdev_state && (
@@ -528,6 +519,15 @@ export function PoolTimelinePanel({
 																style={{ fontSize: 9, color: 'var(--fg-3)', letterSpacing: '0.02em' }}
 															>
 																{driveName(m.drive)}
+															</span>
+														)}
+														{vdevRoleLabel(m.drive) && (
+															<span
+																data-testid="pool-drive-role"
+																title="Role and vdev in zpool status"
+																style={{ fontSize: 9, color: 'var(--fg-3)', letterSpacing: '0.02em' }}
+															>
+																{driveName(m.drive) ? `· ${vdevRoleLabel(m.drive)}` : vdevRoleLabel(m.drive)}
 															</span>
 														)}
 														<DriveProfileButton
