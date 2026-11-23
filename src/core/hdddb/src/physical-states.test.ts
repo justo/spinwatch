@@ -28,6 +28,20 @@ test('consumer BarraCuda scopes preserve upstream suffixes and exclude undocumen
 		expect(resolveVariant(model, matchSpec(model))).toBeNull();
 });
 
+test('Rev B adds the 12TB BarraCuda CMR model with rotating idle and stopped standby', () => {
+	const model = 'ST12000DM003-example';
+	const spec = matchSpec(model);
+	expect(spec.name).toBe('Seagate BarraCuda 3.5 (CMR)');
+	expect(resolveVariant(model, spec)).toMatchObject({
+		rpm: 7200,
+		wattage: { ACTIVE: 8.958, STANDBY: 1.22, SLEEP: 1.22 },
+	});
+	expect(resolveVariant(model, spec)?.wattage?.IDLE).toBeUndefined();
+	expect(resolveTierEntry('IDLE', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+	expect(resolveTierEntry('STANDBY', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+	expect(describeDrive('ST12000DM0030-example').generic).toBe(true);
+});
+
 test('4TB CMR BarraCuda has documented power modes without a guessed RPM or generic idle wattage', () => {
 	const model = 'ST4000DM005-example';
 	const spec = matchSpec(model);

@@ -21,6 +21,8 @@ matches:
     match: ^TOSHIBA HDWD320(UZSVA)?$
   - name: Seagate BarraCuda 3.5 (SMR)
     match: ^ST1000DM014-.+$
+  - name: Seagate BarraCuda 3.5 (CMR)
+    match: ^ST12000DM003-.+$
   - name: Seagate BarraCuda Pro
     match: ^ST(8000DM008|6000DM006|4000DM008|2000DM012|1[024]000DM001)-.+$
   - name: Seagate Exos 7E8
@@ -3690,6 +3692,21 @@ overlays:
       - match: ^ST4000DM005-.+$
         source: datasheet
         wattage: { ACTIVE: 5, STANDBY: 0.25, SLEEP: 0.25 }
+  - name_match: ^Seagate BarraCuda 3.5 [(]CMR[)]$
+    model_match: ST12000DM003-.+
+    power_mgmt: unknown
+    states: *seagate-enterprise-nas-hdd-states
+    notes: >-
+      The 12TB ST12000DM003 is listed in product manual 210203200 Rev B. All three internal idle
+      modes keep the spindle rotating. The 6.18 W figure is specific to internal low-power idle
+      and is not assigned to generic IDLE or EPC IDLE_C. Read/write and stopped standby/sleep
+      watts are measured at 25°C with DIPM enabled. Standby-to-ready is 30 s typical / 60 s
+      maximum. APM is unsupported; EPC support is unverified.
+    variants:
+      - match: ^ST12000DM003-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.958, STANDBY: 1.22, SLEEP: 1.22 }
   - name_match: ^Seagate BarraCuda 3.5 [(]CMR[+]HAMR[)]$
     model_match: ST(16|20|24)000DM001-3Y.103
     power_mgmt: unknown
