@@ -44,6 +44,8 @@ matches:
     match: ^WDC WD(7500LPCX|3200LPVX)-.+$
   - name: Western Digital Blue Mobile (SMR)
     match: ^WDC WD5000LPZX-.+$
+  - name: Western Digital Green
+    match: ^WDC WD15EZRX-.+$
   - name: Toshiba X300
     match: ^TOSHIBA HDWR(62[AC]|51[ACEG]|71A|7[468]0|160)(UZSVA)?$
   - name: Toshiba X300 Pro
@@ -4327,6 +4329,38 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { ACTIVE: 6.8, IDLE: 6.1, STANDBY: 0.8, SLEEP: 0.8 }
+  - name_match: ^Western Digital Green$
+    model_match: WDC WD((10|15|20|30|40|50|60)EZRX|5000AZRX)-.+
+    power_mgmt: unknown
+    notes: >-
+      These WD Green desktop profiles use the model-specific average read/write, idle and
+      standby/sleep values. The WD40EZRX revisions agree on standby and sleep but list different
+      read/write and idle wattage. IntelliPower identifies a performance combination. The sheets
+      give no numerical spindle speed or detailed ATA power states.
+    variants:
+      - match: ^WDC WD(50|60)EZRX-.+$
+        source: datasheet
+        wattage: { ACTIVE: 5.3, IDLE: 3.4, STANDBY: 0.4, SLEEP: 0.4 }
+      - match: ^WDC WD40EZRX-.+$
+        source: datasheet
+        wattage: { STANDBY: 0.4, SLEEP: 0.4 }
+      - match: ^WDC WD(15|20|30)EZRX-.+$
+        source: datasheet
+        wattage: { ACTIVE: 4.1, IDLE: 3, STANDBY: 0.4, SLEEP: 0.4 }
+      - match: ^WDC WD(10EZRX|5000AZRX)-.+$
+        source: datasheet
+        wattage: { ACTIVE: 3.3, IDLE: 2.5, STANDBY: 0.4, SLEEP: 0.4 }
+  - name_match: ^Western Digital Green Mobile$
+    model_match: WDC WD(15|20)NPVT-.+
+    power_mgmt: unknown
+    notes: >-
+      The WD Green Mobile sheet publishes read/write, idle and standby/sleep watts for the
+      two 3 Gb/s NPVT models. IntelliPower gives no numerical spindle speed. ATA power state
+      meanings and command capabilities remain unverified.
+    variants:
+      - match: ^WDC WD(15|20)NPVT-.+$
+        source: datasheet
+        wattage: { ACTIVE: 1.7, IDLE: 0.8, STANDBY: 0.2, SLEEP: 0.2 }
   - name_match: ^Western Digital Black Mobile$
     model_match: WDC WD(10JPLX|(16|25|32)00BEKX|(50|75)00BPKX|(25|32|50)00LPLX)-.+
     power_mgmt: unknown
