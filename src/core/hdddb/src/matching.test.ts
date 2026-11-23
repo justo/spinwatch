@@ -84,6 +84,20 @@ test('N300 Pro power rows follow the documented part numbers', () => {
 	expect(describeDrive('TOSHIBA HDWG82EUZSVB').variant?.wattage?.STANDBY).toBe(0.58);
 });
 
+test('X300 Pro uses exact bulk parts and omits watts where catalog revisions disagree', () => {
+	const pro = describeDrive('TOSHIBA HDWR62AUZSVB');
+	expect(pro.name).toBe('Toshiba X300 Pro');
+	expect(pro.variant?.wattage).toEqual({ ACTIVE: 8.02, IDLE_A: 4.41 });
+	expect(pro.researched).toBe(false);
+	expect(describeDrive('TOSHIBA HDWR62AUZSVA').name).toBe('Toshiba X300');
+	for (const part of ['780', '760', '740']) {
+		const profile = describeDrive(`TOSHIBA HDWR${part}UZSVB`);
+		expect(profile.name).toBe('Toshiba X300 Pro');
+		expect(profile.variant?.rpm).toBe(7200);
+		expect(profile.variant?.wattage).toBeUndefined();
+	}
+});
+
 test('new P300 SMR uses its own 7200 RPM generation without inheriting command capability', () => {
 	for (const suffix of ['', 'UZSVA']) {
 		const model = `TOSHIBA HDWD320${suffix}`,
@@ -167,7 +181,8 @@ test('local patterns preserve model, interface, security, prefix and packaging b
 		'WUH722222AL5201',
 		'WUH722222ALE6L1extra',
 		'TOSHIBA HDWR51H',
-		'TOSHIBA HDWR62AUZSVB',
+		'TOSHIBA HDWR62AUZSVC',
+		'TOSHIBA HDWR160UZSVB',
 		'TOSHIBA HDWR62Aextra',
 		'TOSHIBA HDWD320UZSVC',
 		'ST8000DM009-example',

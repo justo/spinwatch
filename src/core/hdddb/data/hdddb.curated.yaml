@@ -26,6 +26,9 @@ matches:
     match: ^WDC WD([34]0EZZX|80EAAZ|100EAGZ|120EAGZ)-.+$
   - name: Toshiba X300
     match: ^TOSHIBA HDWR(62[AC]|51[ACEG]|71A|7[468]0|160)(UZSVA)?$
+  - name: Toshiba X300 Pro
+    match: ^TOSHIBA HDWR(62[AC]|51[CEGJ]|71A|7[468]0|4[468]0)UZSVB$
+    local_family: true
   - name: Toshiba P300 (SMR)
     match: ^TOSHIBA HDWD320(UZSVA)?$
   - name: Seagate BarraCuda 3.5 (SMR)
@@ -1992,6 +1995,54 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 4.03, ACTIVE: 6.91 }
+  - name_match: ^Toshiba X300 Pro$
+    power_mgmt: unknown
+    notes: >-
+      The X300 Pro data sheets list 7200 RPM for these exact UZSVB bulk part numbers.
+      Operating watts use 80% random read/write and 20% performance idle. Catalog revisions
+      give different operating and active-idle figures for HDWR780, HDWR760 and HDWR740;
+      those models have RPM only. Standby/sleep watts, ordinary idle watts, command
+      capability and physical-state mappings remain unverified.
+    variants:
+      - match: ^TOSHIBA HDWR62CUZSVB$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.02, IDLE_A: 4.35 }
+      - match: ^TOSHIBA HDWR62AUZSVB$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.02, IDLE_A: 4.41 }
+      - match: ^TOSHIBA HDWR51[JG]UZSVB$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.48, IDLE_A: 4.14 }
+      - match: ^TOSHIBA HDWR51EUZSVB$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.38, IDLE_A: 3.77 }
+      - match: ^TOSHIBA HDWR51CUZSVB$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.85, IDLE_A: 3.3 }
+      - match: ^TOSHIBA HDWR71AUZSVB$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 9.07, IDLE_A: 5.74 }
+      - match: ^TOSHIBA HDWR7[468]0UZSVB$
+        rpm: 7200
+        source: datasheet
+      - match: ^TOSHIBA HDWR480UZSVB$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.7, IDLE_A: 5.62 }
+      - match: ^TOSHIBA HDWR460UZSVB$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.97, IDLE_A: 4.89 }
+      - match: ^TOSHIBA HDWR440UZSVB$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.17, IDLE_A: 4.07 }
   - name_match: ^Toshiba X300$
     model_match: TOSHIBA (HDWR62C|HDWR62A|HDWR51G|HDWR51E|HDWR51C|HDWR51A|HDWR71A|HDWR780|HDWR760|HDWR740|HDWR160|HDWR51J|HDWR31G|HDWR31E|HDWR21E|HDWR21C|HDWR11A|HDWR480|HDWR180|HDWR460|HDWR440)(UZSVA)?
     power_mgmt: unknown
