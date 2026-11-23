@@ -2508,21 +2508,22 @@ overlays:
     power_mgmt: unknown
     states: *seagate-ironwolf-states
     notes: >-
-      MG11 SATA active-idle wattage. SAS power values are different and are not used. APM/EPC
-      support and standby/sleep wattage are not established here.
+      The MG11 SATA overview lists typical 4KB Q1 read/write and active-idle wattage by capacity
+      for standard, SIE and SED drives. The active-idle figures also supply the existing idle
+      estimate. ATA APM/EPC support and stopped-state wattage remain unverified.
     variants:
       - match: ^TOSHIBA MG11(?:ACA2[024]TEY?|ACP2[024]TE)$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.35 }
+        wattage: { ACTIVE: 8.11, IDLE: 4.35, IDLE_A: 4.35 }
       - match: ^TOSHIBA MG11(?:ACA18TEY?|ACP18TE)$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.16 }
+        wattage: { ACTIVE: 7.89, IDLE: 4.16, IDLE_A: 4.16 }
       - match: ^TOSHIBA MG11(?:ACA1[46]TEY?|ACP1[46]TE)$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 3.66 }
+        wattage: { ACTIVE: 7.41, IDLE: 3.66, IDLE_A: 3.66 }
   - name_match: ^Hitachi Ultrastar 7K3000$
     model_match: (?:(Hitachi )?HUA7230(20|30)ALA64[01])
     power_mgmt: apm
