@@ -88,6 +88,7 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 		devices = slices.DeleteFunc(devices, func(device string) bool { return excluded[pools[device]] })
 	}
 	s.ata.Retain(devices)
+	idle := s.idleSpares(pools)
 	maxAge := epcMaxAge(r)
 	var standby map[string]string
 	if s.hddStandbyFn != nil {
@@ -112,7 +113,9 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
-			drive.Pool = pools[device]
+			if !idle[device] {
+				drive.Pool = pools[device]
+			}
 			drive.HDDStandby = standby[device]
 			drive.AdvPowerMgmt = advPower[device]
 			readings[i] = drive
@@ -127,6 +130,32 @@ func (s *Server) handleDrives(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, driveList)
+}
+
+// idleSpares names the disks each pool holds as an AVAIL spare. disk.query names
+// a spare's pool like any member's, but an idle spare does none of the pool's
+// work, so /drives reports it in no pool (#380). An in-use spare reads as the data
+// leaf it replaced and keeps its pool; a pool that cannot be read keeps them all.
+func (s *Server) idleSpares(pools map[string]string) map[string]bool {
+	idle := map[string]bool{}
+	if s.poolStatusFn == nil {
+		return idle
+	}
+	seen := map[string]bool{}
+	for _, pool := range pools {
+		if pool == "" || seen[pool] {
+			continue
+		}
+		seen[pool] = true
+		status, err := s.poolStatusFn(pool)
+		if err != nil {
+			continue
+		}
+		for _, spare := range status.IdleSpares {
+			idle[drives.ParentDevice(spare)] = true
+		}
+	}
+	return idle
 }
 
 // readDrive sends an ATA drive one command, CHECK POWER MODE, with identity and

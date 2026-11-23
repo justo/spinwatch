@@ -20,6 +20,9 @@ var nvmeNamespace = regexp.MustCompile(`^(.*nvme\d+n\d+)(?:p\d+)?$`)
 // UNVALIDATED(#277): `sdX1` and `vdaN` are observed (testdata/zpool); the NVMe
 // and mmcblk shapes are still the ones we expect TrueNAS to present. Must agree
 // with the TypeScript twin; neither side is driven by a shared fixture.
+// ParentDevice is parentDevice for callers outside this package.
+func ParentDevice(device string) string { return parentDevice(device) }
+
 func parentDevice(device string) string {
 	if match := nvmeNamespace.FindStringSubmatch(device); match != nil {
 		return match[1]

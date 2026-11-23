@@ -192,6 +192,9 @@ func main() {
 			for i := range status.Vdevs {
 				status.Vdevs[i].Device = drives.ResolveMemberPath(status.Vdevs[i].Device, discovered.Aliases())
 			}
+			for i := range status.IdleSpares {
+				status.IdleSpares[i] = drives.ResolveMemberPath(status.IdleSpares[i], discovered.Aliases())
+			}
 			return status, nil
 		},
 		APIKey:    os.Getenv("API_KEY"),

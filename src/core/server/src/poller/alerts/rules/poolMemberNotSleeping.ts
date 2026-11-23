@@ -1,4 +1,5 @@
 import type { Database } from 'bun:sqlite';
+import { parentDevice } from '../../vdevState';
 import { monitoredPools } from '../monitoredPools';
 import type { AlertContext, AlertRule, RuleDraft } from '../types';
 import { unsupportedDiskIds } from '../unsupported';
@@ -51,17 +52,18 @@ export function observePeers(ctx: AlertContext, all = false): PeerObservation[] 
 	const rows = ctx.db
 		.prepare(`
       SELECT d.id AS disk_id, COALESCE(d.label, pm.device, 'disk ' || d.id) AS name, pm.pool AS pool,
-             pm.joined_at AS joined_at
+             pm.device AS device, pm.joined_at AS joined_at
       FROM disks d
       JOIN pool_memberships pm ON pm.disk_id = d.id AND pm.left_at IS NULL
       WHERE pm.pool != ''
     `)
-		.all() as { disk_id: number; name: string; pool: string; joined_at: number }[];
+		.all() as { disk_id: number; name: string; pool: string; device: string; joined_at: number }[];
 
 	const unsupported = unsupportedDiskIds(ctx.db);
+	const nonData = nonDataMembers(ctx.config.pool_status);
 	const byPool = new Map<string, Member[]>();
 	for (const r of rows) {
-		if (!monitored.has(r.pool)) continue;
+		if (!monitored.has(r.pool) || nonData.has(`${r.pool}\0${r.device}`)) continue;
 		const m = { diskId: r.disk_id, name: r.name, joinedAt: r.joined_at, unsupported: unsupported.has(r.disk_id) };
 		const list = byPool.get(r.pool);
 		if (list) list.push(m);
@@ -72,6 +74,29 @@ export function observePeers(ctx: AlertContext, all = false): PeerObservation[] 
 	for (const [pool, members] of byPool) {
 		if (members.length < 2) continue;
 		for (const m of members) out.push(observeMember(ctx, recording, pool, m, members, all));
+	}
+	return out;
+}
+
+// Log and cache devices do work of their own rather than a share of the pool's,
+// so their naps say nothing about a data disk's, nor its naps about theirs (#380).
+// A leaf without a class is from a probe predating #310 and reads as data.
+function nonDataMembers(poolStatus: string | undefined): Set<string> {
+	const out = new Set<string>();
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(poolStatus ?? '{}');
+	} catch {
+		return out;
+	}
+	if (!parsed || typeof parsed !== 'object') return out;
+	for (const [pool, rec] of Object.entries(parsed as Record<string, unknown>)) {
+		const vdevs = (rec as { vdevs?: unknown } | null)?.vdevs;
+		if (!Array.isArray(vdevs)) continue;
+		for (const v of vdevs as { device?: unknown; class?: unknown }[]) {
+			if (typeof v?.device === 'string' && typeof v.class === 'string' && v.class !== 'data')
+				out.add(`${pool}\0${parentDevice(v.device)}`);
+		}
 	}
 	return out;
 }

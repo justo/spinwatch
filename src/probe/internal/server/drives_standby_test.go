@@ -1,12 +1,14 @@
 package server
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/justo/spinwatch/src/probe/internal/drives"
+	"github.com/justo/spinwatch/src/probe/internal/zfs"
 )
 
 // The value is passed through verbatim; "30" is the shape disk.query returns
@@ -95,4 +97,36 @@ func TestHandleDrives_ReportsExcludedPools(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ExcludedPools calls = %v, want %v", got, want)
 	}
+}
+
+func TestHandleDrives_IdleSpareIsInNoPool(t *testing.T) {
+	opts := defaultOpts()
+	opts.Pools = poolsOf("/dev/sda", "/dev/sdf")
+	opts.PoolStatus = func(pool string) (zfs.PoolStatus, error) {
+		return zfs.PoolStatus{Name: pool, Health: "ONLINE", IdleSpares: []string{"/dev/sdf1"}}, nil
+	}
+	got := drivePools(t, opts)
+	if got["/dev/sda"] != "tank" || got["/dev/sdf"] != "" {
+		t.Errorf("pools = %v, want sda in tank and the idle spare sdf in none", got)
+	}
+}
+
+func TestHandleDrives_UnreadablePoolKeepsDiskQueryMembership(t *testing.T) {
+	opts := defaultOpts()
+	opts.Pools = poolsOf("/dev/sdf")
+	opts.PoolStatus = func(string) (zfs.PoolStatus, error) { return zfs.PoolStatus{}, errors.New("zpool failed") }
+	if got := drivePools(t, opts); got["/dev/sdf"] != "tank" {
+		t.Errorf("pools = %v, want sdf kept in tank", got)
+	}
+}
+
+func drivePools(t *testing.T, opts Config) map[string]string {
+	t.Helper()
+	var list []Drive
+	mustDecodeJSON(t, doGet(t, buildServer(opts).Handler(), "/drives"), &list)
+	got := map[string]string{}
+	for _, d := range list {
+		got[d.Device] = d.Pool
+	}
+	return got
 }
