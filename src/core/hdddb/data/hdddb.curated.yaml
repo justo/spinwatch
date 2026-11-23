@@ -4190,6 +4190,20 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { STANDBY: 0.13, SLEEP: 0.13 }
+  - name_match: ^Seagate Mobile HDD$
+    model_match: ST(2000LM0(07|09|10)|1000LM03[578])-.+
+    power_mgmt: apm
+    states: *seagate-enterprise-nas-hdd-states
+    notes: >-
+      The Seagate Mobile HDD manual 100775165 Rev F documents 5400 RPM, rotating idle, stopped
+      standby and sleep, and ATA APM support in the Identify Device table. Both disk counts use
+      the published standby and sleep watts at 25°C with DIPM enabled. The manual gives separate
+      averages for read and write and a specific low-power idle condition.
+    variants:
+      - match: ^ST(2000LM0(07|09|10)|1000LM03[578])-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { STANDBY: 0.13, SLEEP: 0.13 }
   - name_match: ^Seagate BarraCuda 3.5 [(]CMR[)]$
     model_match: ST12000DM003-.+
     power_mgmt: unknown
