@@ -24,6 +24,9 @@ matches:
     match: ^WDC WD((24[01]|260)KFGX|103KFBX)-.+$
   - name: Western Digital Ultrastar DC HC570
     match: ^(WDC  ?)?WUH722222ALE6L1$
+  - name: Western Digital Ultrastar DC HC590
+    match: ^(WDC  ?)?WUH72262[46]ALE6L[14]$
+    local_family: true
   - name: Western Digital Blue (CMR)
     match: ^WDC WD([34]0EZZX|80EAAZ|100EAGZ|120EAGZ)-.+$
   - name: Western Digital Blue Mobile
@@ -1587,6 +1590,37 @@ overlays:
             STANDBY: 1.2,
             SLEEP: 1.2,
             ACTIVE: 8.4
+          }
+  - name_match: ^Western Digital Ultrastar DC HC590$
+    model_match: (WDC  ?)?WUH72262[46]ALE6L[14]
+    power_mgmt: both
+    states:
+      IDLE_A: { tier: spinning, note: Heads loaded and spindle rotating at full speed. }
+      IDLE_B: { tier: spinning, note: Heads unloaded and spindle rotating at full speed. }
+      IDLE_C: { tier: low_power, note: Heads unloaded and spindle rotating at 85–90% of full speed. }
+      STANDBY_Y: { tier: low_power, note: Heads unloaded and spindle rotating at 85–90% of full speed. }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep, note: Spindle stopped. A reset is required to leave Sleep. }
+    notes: >-
+      The HC590 SATA manual covers the exact 24TB and 26TB 512e CMR models and documents ATA APM
+      and EPC. Idle_0 and Idle_A use separate rows that share the same typical wattage. The
+      operating reference is random 50/50 read/write at 8KB QD1, 40 IOPS, with write cache disabled.
+      Standby_Y rotates at reduced speed and Standby_Z stops the spindle. The stopped-state
+      wattage applies to the named Z and Sleep conditions. Generic state readings use defaults.
+    variants:
+      - match: ^(WDC  ?)?WUH72262[46]ALE6L[14]$
+        rpm: 7200
+        source: datasheet
+        wattage:
+          {
+            ACTIVE: 6.7,
+            IDLE: 5.6,
+            IDLE_A: 5.6,
+            IDLE_B: 3.7,
+            IDLE_C: 3.1,
+            STANDBY_Y: 3.1,
+            STANDBY_Z: 1.2,
+            SLEEP: 1.2
           }
   - name_match: ^Western Digital Gold$
     model_match: WDC WD(242|203|202|142|122|103)KRYZ-.+

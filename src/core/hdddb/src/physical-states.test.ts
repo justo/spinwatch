@@ -865,6 +865,18 @@ test('HC570 and HC580 retain precise reduced-RPM meanings while APM makes coarse
 	expect(describeDrive('WUH722222ALE6L2').generic).toBe(true);
 });
 
+test('HC590 distinguishes reduced-speed standby from stopped standby', () => {
+	const model = 'WDC  WUH722626ALE6L4';
+	const spec = matchSpec(model);
+	expect(spec.name).toBe('Western Digital Ultrastar DC HC590');
+	expect(spec.power_mgmt).toBe('both');
+	expect(resolveTierEntry('STANDBY_Y', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+	expect(resolveTierEntry('STANDBY_Z', spec)).toMatchObject({ tier: 'sleep', source: 'researched' });
+	expect(resolveVariant(model, spec)?.wattage).toMatchObject({ STANDBY_Y: 3.1, STANDBY_Z: 1.2 });
+	expect(resolveVariant(model, spec)?.wattage?.STANDBY).toBeUndefined();
+	expect(describeDrive('WUH722626AL5204').generic).toBe(true);
+});
+
 test('Gold power measurements do not inherit Ultrastar capability or claim confidence for generic state mappings', () => {
 	for (const model of [
 		'261KRYZ',
