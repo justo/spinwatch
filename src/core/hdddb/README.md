@@ -3,6 +3,7 @@
 `data/hdddb.upstream.yaml` supplies model patterns from smartmontools.
 `data/hdddb.curated.yaml` supplies researched power data, local matching
 corrections, and exact model matches for documented local families.
+New research focuses on 3.5-inch HDDs. The smartmontools import includes other form factors.
 Both published specifications and observations on real drives can establish a
 mapping. They use the same data model and are treated equally by SpinWatch.
 

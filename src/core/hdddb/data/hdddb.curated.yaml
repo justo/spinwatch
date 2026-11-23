@@ -40,10 +40,6 @@ matches:
     local_family: true
   - name: Western Digital Blue (CMR)
     match: ^WDC WD([34]0EZZX|80EAAZ|100EAGZ|120EAGZ)-.+$
-  - name: Western Digital Blue Mobile
-    match: ^WDC WD(7500LPCX|3200LPVX)-.+$
-  - name: Western Digital Blue Mobile (SMR)
-    match: ^WDC WD5000LPZX-.+$
   - name: Western Digital Green
     match: ^WDC WD15EZRX-.+$
   - name: Toshiba X300
@@ -2460,22 +2456,6 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 4.03, ACTIVE: 6.91 }
-  - name_match: ^Toshiba L200 [(](CMR|SMR)[)]$
-    model_match: TOSHIBA HDW(J1(05|10)|K105|L1[12]0)
-    power_mgmt: unknown
-    notes: >-
-      Toshiba's 2.5-inch L200 data sheet lists 5400 RPM and separate operating and
-      active-idle figures. The operating workload mixes 80% random read/write with 20%
-      performance idle. Standby/sleep watts and ATA power-state mappings remain unverified.
-    variants:
-      - match: ^TOSHIBA HDWL1[12]0$
-        rpm: 5400
-        source: datasheet
-        wattage: { ACTIVE: 1.65, IDLE_A: 0.85 }
-      - match: ^TOSHIBA HDW(J1(05|10)|K105)$
-        rpm: 5400
-        source: datasheet
-        wattage: { ACTIVE: 1.5, IDLE_A: 0.55 }
   - name_match: ^Toshiba S300 [(]SMR[)]$
     model_match: TOSHIBA HDWT(7[246]|8[46])0(UZSVA)?
     power_mgmt: unknown
@@ -4151,48 +4131,6 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { IDLE_A: 7.2 }
-  - name_match: ^Western Digital Blue Mobile( [(]SMR[)])?$
-    model_match: "WDC WD([12]0SPZX|(15|20)NPVZ|10JPVX|7500(LPCX|BPVX)|\
-                  5000(BPVX|LP[CVZ]X)|3200LP[CV]X)-.+"
-    power_mgmt: unknown
-    notes: >-
-      WD's 2.5-inch Blue specifications publish exact RPM and average read/write, idle
-      and standby/sleep watts. The 1.5TB and 2TB NPVZ models specify 5200 RPM. The LPCX
-      and LPVX columns distinguish stopped-state power. ATA command capability and
-      spindle-state mappings remain unverified.
-    variants:
-      - match: ^WDC WD20SPZX-.+$
-        rpm: 5400
-        source: datasheet
-        wattage: { ACTIVE: 1.7, IDLE: 0.5, STANDBY: 0.1, SLEEP: 0.1 }
-      - match: ^WDC WD(10SPZX|5000LPZX)-.+$
-        rpm: 5400
-        source: datasheet
-        wattage: { ACTIVE: 1.5, IDLE: 0.5, STANDBY: 0.1, SLEEP: 0.1 }
-      - match: ^WDC WD(15|20)NPVZ-.+$
-        rpm: 5200
-        source: datasheet
-        wattage: { ACTIVE: 1.7, IDLE: 0.8, STANDBY: 0.2, SLEEP: 0.2 }
-      - match: ^WDC WD(10JPVX|5000BPVX)-.+$
-        rpm: 5400
-        source: datasheet
-        wattage: { ACTIVE: 1.4, IDLE: 0.59, STANDBY: 0.18, SLEEP: 0.18 }
-      - match: ^WDC WD7500LPCX-.+$
-        rpm: 5400
-        source: datasheet
-        wattage: { ACTIVE: 1.7, IDLE: 0.57, STANDBY: 0.18, SLEEP: 0.18 }
-      - match: ^WDC WD7500BPVX-.+$
-        rpm: 5400
-        source: datasheet
-        wattage: { ACTIVE: 1.6, IDLE: 0.65, STANDBY: 0.2, SLEEP: 0.2 }
-      - match: ^WDC WD(3200|5000)LPVX-.+$
-        rpm: 5400
-        source: datasheet
-        wattage: { ACTIVE: 1.4, IDLE: 0.55, STANDBY: 0.13, SLEEP: 0.13 }
-      - match: ^WDC WD(3200|5000)LPCX-.+$
-        rpm: 5400
-        source: datasheet
-        wattage: { ACTIVE: 1.4, IDLE: 0.55, STANDBY: 0.16, SLEEP: 0.16 }
   - name_match: ^Western Digital Blue [(](CMR|SMR)[)]$
     model_match: "WDC (WD80EAAZ|WD100EAGZ|WD120EAGZ|WD80EAZZ|WD[34]0EZZX|WD[346]0EZAX|WD[346]0EZAZ|\
                   WD[12]0EARZ|WD20EZBX|WD20EZAZ|WD(10EZRZ|5000AZRZ)|WD10EZEX|WD[56]0EZRZ|WD[23]0EZRZ)-.+"
@@ -4350,124 +4288,6 @@ overlays:
       - match: ^WDC WD(10EZRX|5000AZRX)-.+$
         source: datasheet
         wattage: { ACTIVE: 3.3, IDLE: 2.5, STANDBY: 0.4, SLEEP: 0.4 }
-  - name_match: ^Western Digital Green Mobile$
-    model_match: WDC WD(15|20)NPVT-.+
-    power_mgmt: unknown
-    notes: >-
-      The WD Green Mobile sheet publishes read/write, idle and standby/sleep watts for the
-      two 3 Gb/s NPVT models. IntelliPower gives no numerical spindle speed. ATA power state
-      meanings and command capabilities remain unverified.
-    variants:
-      - match: ^WDC WD(15|20)NPVT-.+$
-        source: datasheet
-        wattage: { ACTIVE: 1.7, IDLE: 0.8, STANDBY: 0.2, SLEEP: 0.2 }
-  - name_match: ^Western Digital Scorpio Blue Serial ATA [(]AF[)]$
-    model_match: WDC WD((16|25|32|50|64|75)00BPVT|10[JT]PVT)-.+
-    power_mgmt: unknown
-    notes: >-
-      WD's Scorpio Blue specification sheets document 5200 RPM for the 1TB TPVT and 5400 RPM
-      for the JPVT and listed BPVT drives. The exact power columns give average read/write,
-      idle, and standby/sleep watts. ATA command support and detailed spindle states remain
-      unverified.
-    variants:
-      - match: ^WDC WD10JPVT-.+$
-        rpm: 5400
-        source: datasheet
-        wattage: { ACTIVE: 1.4, IDLE: 0.59, STANDBY: 0.18, SLEEP: 0.18 }
-      - match: ^WDC WD10TPVT-.+$
-        rpm: 5200
-        source: datasheet
-        wattage: { ACTIVE: 1.7, IDLE: 0.75, STANDBY: 0.2, SLEEP: 0.2 }
-      - match: ^WDC WD(50|64|75)00BPVT-.+$
-        rpm: 5400
-        source: datasheet
-        wattage: { ACTIVE: 1.6, IDLE: 0.65, STANDBY: 0.2, SLEEP: 0.2 }
-      - match: ^WDC WD(25|32)00BPVT-.+$
-        rpm: 5400
-        source: datasheet
-        wattage: { ACTIVE: 2.5, IDLE: 0.85, STANDBY: 0.2, SLEEP: 0.2 }
-      - match: ^WDC WD1600BPVT-.+$
-        rpm: 5400
-        source: datasheet
-        wattage: { ACTIVE: 1.6, IDLE: 0.85, STANDBY: 0.2, SLEEP: 0.2 }
-  - name_match: ^Western Digital Scorpio Blue Serial ATA$
-    model_match: WDC WD((8|16)00BEVS|(8|12|16|25|32|50|64)00BEVT)-.+
-    power_mgmt: unknown
-    notes: >-
-      The Scorpio Blue 2879-701278 distribution sheet lists these exact BEVS and BEVT models
-      with 5400 RPM and average read/write, idle and standby/sleep watts. The 160GB BEVT has a
-      separate read/write figure. Detailed ATA power state meanings remain unverified.
-    variants:
-      - match: ^WDC WD(50|64)00BEVT-.+$
-        rpm: 5400
-        source: datasheet
-        wattage: { ACTIVE: 1.6, IDLE: 0.65, STANDBY: 0.2, SLEEP: 0.2 }
-      - match: ^WDC WD1600BEVT-.+$
-        rpm: 5400
-        source: datasheet
-        wattage: { ACTIVE: 1.6, IDLE: 0.85, STANDBY: 0.2, SLEEP: 0.2 }
-      - match: ^WDC WD((8|16)00BEVS|(8|12|25|32)00BEVT)-.+$
-        rpm: 5400
-        source: datasheet
-        wattage: { ACTIVE: 2.5, IDLE: 0.85, STANDBY: 0.2, SLEEP: 0.2 }
-  - name_match: ^Western Digital Scorpio Blue EIDE$
-    model_match: WDC WD(8|12|16|25|32)00BEVE-.+
-    power_mgmt: unknown
-    notes: >-
-      These PATA Scorpio Blue models have documented 5400 RPM and the same read/write,
-      idle and standby/sleep figures in WD's distribution sheet. Power command support and
-      detailed physical states remain unverified.
-    variants:
-      - match: ^WDC WD(8|12|16|25|32)00BEVE-.+$
-        rpm: 5400
-        source: datasheet
-        wattage: { ACTIVE: 2.5, IDLE: 0.85, STANDBY: 0.2, SLEEP: 0.2 }
-  - name_match: ^Western Digital Scorpio Black$
-    model_match: WDC WD(16|25|32|50)00BEKT-.+
-    power_mgmt: unknown
-    notes: >-
-      The WD Scorpio Black distribution sheet gives 7200 RPM and average read/write, idle,
-      standby and sleep power for the listed BEKT drives. ATA power command support and
-      detailed spindle states remain unverified.
-    variants:
-      - match: ^WDC WD(16|25|32|50)00BEKT-.+$
-        rpm: 7200
-        source: datasheet
-        wattage: { ACTIVE: 1.75, IDLE: 0.8, STANDBY: 0.2, SLEEP: 0.2 }
-  - name_match: ^Western Digital Scorpio Black [(]AF[)]$
-    model_match: WDC WD(50|75)00BPKT-.+
-    power_mgmt: unknown
-    notes: >-
-      WD's Black Mobile sheet documents 7200 RPM and the same average read/write, idle
-      and standby/sleep power for the two 3 Gb/s Scorpio Black BPKT drives. ATA power
-      command support and detailed spindle states remain unverified.
-    variants:
-      - match: ^WDC WD(50|75)00BPKT-.+$
-        rpm: 7200
-        source: datasheet
-        wattage: { ACTIVE: 1.75, IDLE: 0.8, STANDBY: 0.2, SLEEP: 0.2 }
-  - name_match: ^Western Digital Black Mobile$
-    model_match: WDC WD(10JPLX|(16|25|32)00BEKX|(50|75)00BPKX|(25|32|50)00LPLX)-.+
-    power_mgmt: unknown
-    notes: >-
-      The WD Black Mobile 2879-771435 sheets specify 7200 RPM for the listed models. WD's early
-      sheet names the physical rotation rate for the eight BPKX, BEKX and LPLX codes, and the later
-      sheet describes the 1TB JPLX running at 7200 RPM. The BPKX power values agree across the
-      sheets. The older table is the source for BEKX, and the later table covers JPLX. The LPLX
-      tables disagree on all three wattage rows, so those profiles carry RPM only. ATA power
-      command support and detailed physical state mappings remain unverified.
-    variants:
-      - match: ^WDC WD10JPLX-.+$
-        rpm: 7200
-        source: datasheet
-        wattage: { ACTIVE: 1.8, IDLE: 0.8, STANDBY: 0.2, SLEEP: 0.2 }
-      - match: ^WDC WD((16|25|32)00BEKX|(50|75)00BPKX)-.+$
-        rpm: 7200
-        source: datasheet
-        wattage: { ACTIVE: 1.75, IDLE: 0.8, STANDBY: 0.2, SLEEP: 0.2 }
-      - match: ^WDC WD(25|32|50)00LPLX-.+$
-        rpm: 7200
-        source: datasheet
   - name_match: ^Western Digital Caviar Black$
     model_match: WDC WD5003AZEX-.+
     power_mgmt: unknown
@@ -4492,43 +4312,6 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { ACTIVE: 8.8, IDLE: 8.2, STANDBY: 0.3, SLEEP: 0.3 }
-  - name_match: ^Toshiba 2[.]5" HDD MQ03ABB[.]{3}$
-    model_match: TOSHIBA MQ03ABB[23]00
-    power_mgmt: unknown
-    notes: >-
-      The Toshiba MQ03ABB product overview gives 5400 RPM and typical read/write watts for both
-      SATA models. Its 0.70 W measurement refers to low-power idle. The overview does not establish
-      generic idle watts, standby or sleep watts, or ATA power command support.
-    variants:
-      - match: ^TOSHIBA MQ03ABB[23]00$
-        rpm: 5400
-        source: datasheet
-        wattage: { ACTIVE: 1.7 }
-  - name_match: ^Toshiba 2[.]5" HDD MQ01ABD[.]{3}$
-    model_match: TOSHIBA MQ01ABD((032|050|100)V?|025V)
-    power_mgmt: unknown
-    notes: >-
-      The Toshiba MQ01ABD client and MQ01ABDxxxV video overviews give 5400 RPM and the same typical
-      read/write watts for the listed models. The 250GB model is listed only in the video overview.
-      Both documents label the 0.55 W value as low-power idle. They do not establish generic idle
-      watts, stopped-state watts, or detailed spindle behavior.
-    variants:
-      - match: ^TOSHIBA MQ01ABD((032|050|100)V?|025V)$
-        rpm: 5400
-        source: datasheet
-        wattage: { ACTIVE: 1.5 }
-  - name_match: ^Toshiba 2[.]5" HDD MQ01ABF[.]{3}$
-    model_match: TOSHIBA MQ01ABF0(32|50)
-    power_mgmt: unknown
-    notes: >-
-      The Toshiba MQ01ABF product overview gives 5400 RPM and typical read/write watts for its
-      320GB and 500GB SATA models. The 0.55 W figure applies to low-power idle. Generic idle and
-      stopped-state watts remain unverified.
-    variants:
-      - match: ^TOSHIBA MQ01ABF0(32|50)$
-        rpm: 5400
-        source: datasheet
-        wattage: { ACTIVE: 1.5 }
   - name_match: ^Toshiba P300 [(]CMR[)]$
     model_match: TOSHIBA HDWD(130|120|110)(UZSVA)?
     power_mgmt: unknown
@@ -4623,20 +4406,6 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { ACTIVE: 5.9, STANDBY: 0.63, SLEEP: 0.63 }
-  - name_match: ^Seagate FireCuda 2[.]5 SSHD$
-    model_match: ST(2000LX001|1000LX015|500LX025)-.+
-    power_mgmt: apm
-    states: *seagate-enterprise-nas-hdd-states
-    notes: >-
-      The FireCuda 2.5-inch product manual 100802299 Rev H documents 5400 RPM, rotating idle,
-      stopped standby and sleep, and ATA APM support in the Identify Device table. Standby and
-      sleep watts apply to both disk counts at 25°C with DIPM enabled. The manual gives separate
-      read/write loads and idle conditions, so no generic active or idle figures are assigned.
-    variants:
-      - match: ^ST(2000LX001|1000LX015|500LX025)-.+$
-        rpm: 5400
-        source: datasheet
-        wattage: { STANDBY: 0.13, SLEEP: 0.13 }
   - name_match: ^Seagate BarraCuda 3.5 [(]SMR[)]$
     model_match: ST(1000DM014|2000DM008)-.+
     power_mgmt: unknown
@@ -4681,43 +4450,6 @@ overlays:
       - match: ^ST4000DM005-.+$
         source: datasheet
         wattage: { ACTIVE: 5, STANDBY: 0.25, SLEEP: 0.25 }
-  - name_match: ^Seagate BarraCuda 2[.]5$
-    model_match: ST(500LM03[04]|1000LM04[89]|2000LM015|[34]000LM024|5000LM000)-.+
-    power_mgmt: unknown
-    states: *seagate-enterprise-nas-hdd-states
-    notes: >-
-      The BarraCuda 2.5-inch product manuals document rotating idle and stopped standby
-      and sleep. Standby and sleep watts use the manuals' 25°C DIPM-enabled measurements.
-      The 3–5TB revisions use differing read/write and low-power idle tables. The
-      smaller drives specify separate read and write loads and several idle modes.
-      APM/EPC capability remains unverified.
-    variants:
-      - match: ^ST([34]000LM024|5000LM000)-.+$
-        rpm: 5400
-        source: datasheet
-        wattage: { STANDBY: 0.18, SLEEP: 0.18 }
-      - match: ^ST(500LM030|1000LM048|2000LM015)-.+$
-        rpm: 5400
-        source: datasheet
-        wattage: { STANDBY: 0.13, SLEEP: 0.13 }
-      - match: ^ST(500LM034|1000LM049)-.+$
-        rpm: 7200
-        source: datasheet
-        wattage: { STANDBY: 0.13, SLEEP: 0.13 }
-  - name_match: ^Seagate Mobile HDD$
-    model_match: ST(2000LM0(07|09|10)|1000LM03[578])-.+
-    power_mgmt: apm
-    states: *seagate-enterprise-nas-hdd-states
-    notes: >-
-      The Seagate Mobile HDD manual 100775165 Rev F documents 5400 RPM, rotating idle, stopped
-      standby and sleep, and ATA APM support in the Identify Device table. Both disk counts use
-      the published standby and sleep watts at 25°C with DIPM enabled. The manual gives separate
-      averages for read and write and a specific low-power idle condition.
-    variants:
-      - match: ^ST(2000LM0(07|09|10)|1000LM03[578])-.+$
-        rpm: 5400
-        source: datasheet
-        wattage: { STANDBY: 0.13, SLEEP: 0.13 }
   - name_match: ^Seagate BarraCuda 3.5 [(]CMR[)]$
     model_match: ST12000DM003-.+
     power_mgmt: unknown
