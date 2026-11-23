@@ -819,6 +819,31 @@ overlays:
         source: datasheet
         wattage: { IDLE: 5.07, ACTIVE: 6.71, STANDBY: 1.05, STANDBY_Z: 1.05, SLEEP: 1.05 }
   - name_match: ^Seagate SkyHawk$
+    model_match: ST(10000VX0004|8000VX004)-.+
+    power_mgmt: epc
+    states: *seagate-skyhawk-ai-epc-states
+    notes: >-
+      The individual 8TB and 10TB SkyHawk manuals document 7200 RPM and PowerChoice EPC. The 8TB
+      manual publishes operating, idle, standby and sleep watts. The 10TB manual distinguishes
+      normal idle from Idle_A/B/C and supplies separate operating measurements for several loads.
+      Its standby figure agrees with the catalog's combined standby/sleep value.
+    variants:
+      - match: ^ST8000VX004-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.73, IDLE: 7.06, STANDBY: 0.96, STANDBY_Z: 0.96, SLEEP: 0.96 }
+      - match: ^ST10000VX0004-.+$
+        rpm: 7200
+        source: datasheet
+        wattage:
+          IDLE: 4.42
+          IDLE_A: 4.36
+          IDLE_B: 2.98
+          IDLE_C: 2.34
+          STANDBY: 0.8
+          STANDBY_Z: 0.8
+          SLEEP: 0.8
+  - name_match: ^Seagate SkyHawk$
     model_match: (?:ST4000VX013-.+)|(?:ST2000VX015-.+)
     power_mgmt: unknown
     states: *seagate-enterprise-nas-hdd-states
