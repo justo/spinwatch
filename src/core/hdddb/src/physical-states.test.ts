@@ -877,6 +877,19 @@ test('HC590 distinguishes reduced-speed standby from stopped standby', () => {
 	expect(describeDrive('WUH722626AL5204').generic).toBe(true);
 });
 
+test('HC670 power applies to the documented 25TB and 26TB model strings', () => {
+	for (const [model, idleB] of [
+		['WSH722625ALE604', 3.8],
+		['WDC  WSH722626ALN6L1', 3.7],
+	] as const) {
+		const spec = matchSpec(model);
+		expect(spec.name).toBe('Western Digital Ultrastar DC HC670');
+		expect(resolveVariant(model, spec)?.wattage?.IDLE_B).toBe(idleB);
+	}
+	const upstreamModel = 'WSH722222ALE604';
+	expect(resolveVariant(upstreamModel, matchSpec(upstreamModel))).toBeNull();
+});
+
 test('Gold power measurements do not inherit Ultrastar capability or claim confidence for generic state mappings', () => {
 	for (const model of [
 		'261KRYZ',
