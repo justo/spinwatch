@@ -194,7 +194,10 @@ func (s *Server) idleSpares(devices []string, pools map[string]string) map[strin
 		}
 		if read, ok := m.known[pool]; ok && now.Sub(read.at) <= spareMemoryTTL {
 			for _, spare := range read.spares {
-				idle[drives.ParentDevice(spare)] = true
+				device := drives.ParentDevice(spare)
+				if pools[device] == pool {
+					idle[device] = true
+				}
 			}
 		}
 	}

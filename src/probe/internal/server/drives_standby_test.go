@@ -110,6 +110,23 @@ func TestHandleDrives_IdleSpareIsInNoPool(t *testing.T) {
 	}
 }
 
+func TestHandleDrives_CachedSpareKeepsItsNewPool(t *testing.T) {
+	opts := defaultOpts()
+	opts.Pools = func() map[string]string {
+		return map[string]string{"/dev/sda": "tank", "/dev/sdf": "pool2"}
+	}
+	readAt := time.Now()
+	opts.CachedIdleSpares = func(pool string) ([]string, time.Time, bool) {
+		if pool == "tank" {
+			return []string{"/dev/sdf1"}, readAt, true
+		}
+		return nil, readAt, true
+	}
+	if got := drivePools(t, opts); got["/dev/sdf"] != "pool2" {
+		t.Errorf("pools = %v, want sdf in pool2", got)
+	}
+}
+
 func TestHandleDrives_UnreadPoolKeepsDiskQueryMembershipAndReadsInBackground(t *testing.T) {
 	opts := defaultOpts()
 	opts.Pools = poolsOf("/dev/sdf")
