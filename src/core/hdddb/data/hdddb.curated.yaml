@@ -4280,6 +4280,17 @@ overlays:
       - match: ^WDC WD40EZRX-.+$
         source: datasheet
         wattage: { STANDBY: 0.4, SLEEP: 0.4 }
+  - name_match: ^Western Digital Green$
+    model_match: WDC WD(10|15|20)EARX-.+
+    power_mgmt: unknown
+    notes: >-
+      The WD Green desktop table gives average read/write, idle and standby/sleep watts for the
+      1TB, 1.5TB and 2TB EARX models. IntelliPower supplies no numerical spindle speed. Detailed
+      ATA power states and command capabilities remain unverified.
+    variants:
+      - match: ^WDC WD(10|15|20)EARX-.+$
+        source: datasheet
+        wattage: { ACTIVE: 5.3, IDLE: 3.3, STANDBY: 0.7, SLEEP: 0.7 }
   - name_match: ^Western Digital Caviar Black$
     model_match: WDC WD5003AZEX-.+
     power_mgmt: unknown
