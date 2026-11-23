@@ -4131,6 +4131,29 @@ overlays:
       - match: ^ST4000DM005-.+$
         source: datasheet
         wattage: { ACTIVE: 5, STANDBY: 0.25, SLEEP: 0.25 }
+  - name_match: ^Seagate BarraCuda 2[.]5$
+    model_match: ST(500LM03[04]|1000LM04[89]|2000LM015|[34]000LM024|5000LM000)-.+
+    power_mgmt: unknown
+    states: *seagate-enterprise-nas-hdd-states
+    notes: >-
+      The BarraCuda 2.5-inch product manuals document rotating idle and stopped standby
+      and sleep. Standby and sleep watts use the manuals' 25°C DIPM-enabled measurements.
+      The 3–5TB revisions use differing read/write and low-power idle tables. The
+      smaller drives specify separate read and write loads and several idle modes.
+      APM/EPC capability remains unverified.
+    variants:
+      - match: ^ST([34]000LM024|5000LM000)-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { STANDBY: 0.18, SLEEP: 0.18 }
+      - match: ^ST(500LM030|1000LM048|2000LM015)-.+$
+        rpm: 5400
+        source: datasheet
+        wattage: { STANDBY: 0.13, SLEEP: 0.13 }
+      - match: ^ST(500LM034|1000LM049)-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { STANDBY: 0.13, SLEEP: 0.13 }
   - name_match: ^Seagate BarraCuda 3.5 [(]CMR[)]$
     model_match: ST12000DM003-.+
     power_mgmt: unknown
