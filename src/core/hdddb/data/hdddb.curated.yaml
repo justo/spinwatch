@@ -1999,7 +1999,7 @@ overlays:
     power_mgmt: unknown
     notes: >-
       The X300 Pro data sheets list 7200 RPM for these exact UZSVB bulk part numbers.
-      Operating watts use 80% random read/write and 20% performance idle. Catalog revisions
+      The US sheet specifies 80% random read/write and 20% performance idle. Catalog revisions
       give different operating and active-idle figures for HDWR780, HDWR760 and HDWR740;
       those models have RPM only. Standby/sleep watts, ordinary idle watts, command
       capability and physical-state mappings remain unverified.
