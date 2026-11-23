@@ -110,6 +110,22 @@ test('Ultrastar HC680 and 4Kn HC690 profiles preserve their own specification sc
 	}
 });
 
+test('Toshiba OEM desktop and NAS models retain their own power evidence', () => {
+	const desktop = describeDrive('TOSHIBA MD10ACA22T');
+	expect(desktop.name).toBe('Toshiba MD10ACA Desktop HDD');
+	expect(desktop.variant?.rpm).toBe(7200);
+	expect(desktop.variant?.wattage).toBeUndefined();
+	expect(describeDrive('TOSHIBA MD10ACA24T').generic).toBe(true);
+
+	const earlier = describeDrive('TOSHIBA MD07ACA12T');
+	expect(earlier.name).toBe('Toshiba MD07ACA Desktop HDD');
+	expect(earlier.variant?.wattage).toEqual({ IDLE_A: 4.54 });
+
+	const nas = describeDrive('TOSHIBA MN10ACA20T');
+	expect(nas.name).toBe('Toshiba N300/MN NAS HDD');
+	expect(nas.variant?.wattage).toEqual({ ACTIVE: 8.02, IDLE_A: 4.41 });
+});
+
 test.each([
 	['TOSHIBA MN09ACA18T', 4.14],
 	['TOSHIBA MN09ACA16T', 4.14],

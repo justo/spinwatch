@@ -45,6 +45,8 @@ matches:
   - name: Toshiba N300/MN NAS HDD
     match: ^TOSHIBA (MN09ACA1[2468]T|MN11ACA22TS|HDWG(460|51A)(UZSVA)?)$
   - name: Toshiba N300/MN NAS HDD
+    match: ^TOSHIBA MN10ACA20T$
+  - name: Toshiba N300/MN NAS HDD
     match: ^TOSHIBA (HDWG(82[ACE]|81J)(UZSVA)?|HDWG82EUZSVB|MN11ACA(1[468]TS|20TS|24TS?))$
   - name: Toshiba N300/MN NAS HDD
     match: ^TOSHIBA HDWG((460|51A)UZSVB|740UZSVD)$
@@ -80,6 +82,12 @@ matches:
     match: ^TOSHIBA HDWR(62[AC]|51[ACEG]|71A|7[468]0|160)(UZSVA)?$
   - name: Toshiba X300 Pro
     match: ^TOSHIBA HDWR(62[AC]|51[CEGJ]|71A|7[468]0|4[468]0)UZSVB$
+    local_family: true
+  - name: Toshiba MD10ACA Desktop HDD
+    match: ^TOSHIBA MD10ACA(18|20|22)T$
+    local_family: true
+  - name: Toshiba MD07ACA Desktop HDD
+    match: ^TOSHIBA MD07ACA1[24]T$
     local_family: true
   - name: Toshiba P300 (SMR)
     match: ^TOSHIBA HDWD320(UZSVA)?$
@@ -2287,6 +2295,17 @@ overlays:
     notes: >-
       Advanced power-state support has not been established for this exact model. Family or platform
       similarity alone does not establish APM/EPC support.
+  - name_match: ^Toshiba N300/MN NAS HDD$
+    model_match: TOSHIBA MN10ACA20T
+    power_mgmt: unknown
+    notes: >-
+      Toshiba's 20TB MN10 manual specifies 7200 RPM, typical random read/write and active-idle
+      watts for this model. APM/EPC capability and stopped-state watts are unpublished.
+    variants:
+      - match: ^TOSHIBA MN10ACA20T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.02, IDLE_A: 4.41 }
   - name_match: ^Toshiba N300/MN NAS HDD$
     model_match: TOSHIBA (MN09ACA1[2468]T|MN11ACA22TS)
     power_mgmt: unknown
@@ -4660,6 +4679,26 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { ACTIVE: 8.8, IDLE: 8.2, STANDBY: 0.3, SLEEP: 0.3 }
+  - name_match: ^Toshiba MD10ACA Desktop HDD$
+    power_mgmt: unknown
+    notes: >-
+      Toshiba lists these three exact MD10ACA desktop drives at 7200 RPM. The product page lists
+      one series-level active-idle figure. Model-specific watts and command capabilities remain
+      unverified.
+    variants:
+      - match: ^TOSHIBA MD10ACA(18|20|22)T$
+        rpm: 7200
+        source: datasheet
+  - name_match: ^Toshiba MD07ACA Desktop HDD$
+    power_mgmt: unknown
+    notes: >-
+      Toshiba's MD07ACA manual gives 7200 RPM and one active-idle value for the two exact
+      desktop models. Operating and stopped-state watts and APM/EPC capability are unverified.
+    variants:
+      - match: ^TOSHIBA MD07ACA1[24]T$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE_A: 4.54 }
   - name_match: ^Toshiba P300 [(]CMR[)]$
     model_match: TOSHIBA HDWD(130|120|110)(UZSVA)?
     power_mgmt: unknown
