@@ -92,6 +92,24 @@ test('3.5-inch WD AV-GP keeps model-specific watts and an unknown spindle speed'
 	expect(resolveVariant(other, matchSpec(other))).toBeNull();
 });
 
+test('Ultrastar HC680 and 4Kn HC690 profiles preserve their own specification scope', () => {
+	const hc680 = 'WDC WSH722880ALN6L4';
+	const hc680Spec = matchSpec(hc680);
+	expect(hc680Spec.power_mgmt).toBe('both');
+	expect(resolveTierEntry('STANDBY_Y', hc680Spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+	expect(resolveVariant(hc680, hc680Spec)).toMatchObject({ rpm: 7200, wattage: { IDLE_C: 3.2, STANDBY_Z: 1.2 } });
+	const smaller = 'WSH722870ALN6L1';
+	expect(resolveVariant(smaller, matchSpec(smaller))?.wattage).toBeUndefined();
+
+	for (const model of ['WSH723200ALN604', 'WDC WSH723220ALN604']) {
+		const spec = matchSpec(model);
+		expect(spec.name).toBe('Western Digital Ultrastar DC HC690');
+		expect(spec.power_mgmt).toBe('unknown');
+		expect(resolveVariant(model, spec)).toMatchObject({ rpm: 7200, wattage: { IDLE_A: 5.5 } });
+		expect(resolveVariant(model, spec)?.wattage?.IDLE).toBeUndefined();
+	}
+});
+
 test.each([
 	['TOSHIBA MN09ACA18T', 4.14],
 	['TOSHIBA MN09ACA16T', 4.14],

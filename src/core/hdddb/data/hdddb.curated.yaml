@@ -63,8 +63,14 @@ matches:
     local_family: true
   - name: Western Digital Ultrastar DC HC670
     match: ^(WDC  ?)?WSH7226(26AL[EN]6L?[014]|25ALE604)$
+  - name: Western Digital Ultrastar DC HC680
+    match: ^(WDC  ?)?WSH7228(60|70|80)ALN6L[14]$
+    local_family: true
   - name: Western Digital Ultrastar DC HC690
     match: ^(WDC  ?)?WSH7232((00|10|80)ALN6L[14]|20AL(N6L1|E6L4))$
+    local_family: true
+  - name: Western Digital Ultrastar DC HC690
+    match: ^(WDC  ?)?WSH7232(00|20)ALN604$
     local_family: true
   - name: Western Digital Blue (CMR)
     match: ^WDC WD([34]0EZZX|80EAAZ|100EAGZ|120EAGZ)-.+$
@@ -1881,6 +1887,23 @@ overlays:
           STANDBY_Y: 3.3
           STANDBY_Z: 1.3
           SLEEP: 1.3
+  - name_match: ^Western Digital Ultrastar DC HC680$
+    power_mgmt: both
+    states: *western-digital-ultrastar-reduced-rpm-states
+    notes: >-
+      The HC680 SATA manual covers six model numbers and documents 7200 RPM, APM and EPC.
+      Idle_C and Standby_Y rotate at 6300 RPM. Standby_Z and Sleep stop the spindle. The 28TB
+      power table reports Idle_0 separately from Idle_A at 40°C drive temperature. Operating
+      power depends on workload and zone access. The 26TB and 27TB variants use the documented
+      power-state meanings and have no capacity-specific power table.
+    variants:
+      - match: ^(WDC  ?)?WSH722880ALN6L[14]$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.5, IDLE_A: 5.5, IDLE_B: 3.7, IDLE_C: 3.2, STANDBY_Y: 3.2, STANDBY_Z: 1.2, SLEEP: 1.2 }
+      - match: ^(WDC  ?)?WSH7228[67]0ALN6L[14]$
+        rpm: 7200
+        source: datasheet
   - name_match: ^Western Digital Ultrastar DC HC690$
     model_match: (WDC  ?)?WSH7232((00|10|80)ALN6L[14]|20AL(N6L1|E6L4))
     power_mgmt: both
@@ -1902,6 +1925,19 @@ overlays:
           STANDBY_Y: 3.1
           STANDBY_Z: 1.3
           SLEEP: 1.3
+  - name_match: ^Western Digital Ultrastar DC HC690$
+    model_match: (WDC  ?)?WSH7232(00|20)ALN604
+    power_mgmt: unknown
+    notes: >-
+      Western Digital's Data60 compatibility matrix identifies these exact 30TB and 32TB
+      4Kn SATA models. The HC690 data sheet specifies 7200 RPM and Idle_A power for both
+      SATA capacities. The operating figure is a maximum-IOPS random read measurement.
+      Detailed power conditions and command capabilities remain unverified for these codes.
+    variants:
+      - match: ^(WDC  ?)?WSH7232(00|20)ALN604$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE_A: 5.5 }
   - name_match: ^Western Digital Gold$
     model_match: WDC WD(242|203|202|142|122|103)KRYZ-.+
     power_mgmt: unknown
