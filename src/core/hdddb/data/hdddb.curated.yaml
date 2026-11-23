@@ -4452,6 +4452,41 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { ACTIVE: 6.8, IDLE: 6.1, STANDBY: 0.8, SLEEP: 0.8 }
+  - name_match: ^Western Digital Caviar Black$
+    model_match: WDC WD(2001FASS|(1002|1502|2002)FAEX|1001FALS|7502AAEX|(500|640|750)1AALS|5002AALX)-.+
+    power_mgmt: unknown
+    notes: >-
+      WD's model-specific Caviar Black sheets document 7200 RPM. The WD1001FALS, WD7501AALS,
+      WD6401AALS and WD5001AALS power figures differ across revisions. Those four profiles have
+      RPM only. APM/EPC capability and detailed state mappings remain unverified.
+    variants:
+      - match: ^WDC WD(2001FASS|(1502|2002)FAEX)-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 10.7, IDLE: 8.2, STANDBY: 1.3, SLEEP: 1.3 }
+      - match: ^WDC WD(1002FAEX|7502AAEX)-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.8, IDLE: 6.1, STANDBY: 0.7, SLEEP: 0.7 }
+      - match: ^WDC WD5002AALX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6, IDLE: 5.6, STANDBY: 0.9, SLEEP: 0.9 }
+      - match: ^WDC WD(1001FALS|(500|640|750)1AALS)-.+$
+        rpm: 7200
+        source: datasheet
+  - name_match: ^Western Digital Black$
+    model_match: WDC WD[34]001FAEX-.+
+    power_mgmt: unknown
+    notes: >-
+      The WD Black specification gives these exact 3TB and 4TB FAEX models physical 7200 RPM,
+      average read/write and idle watts, and a common standby/sleep figure. APM/EPC capability
+      and detailed state mappings remain unverified.
+    variants:
+      - match: ^WDC WD[34]001FAEX-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 10.4, IDLE: 8.1, STANDBY: 1.2, SLEEP: 1.2 }
   - name_match: ^Western Digital Black$
     model_match: WDC WD102FZBX-.+
     power_mgmt: unknown

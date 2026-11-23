@@ -54,6 +54,8 @@ test.each([
 	['WDC WD800AAJS-example', 'Western Digital Caviar Blue Serial ATA', 7200, 4.92],
 	['WDC WD5000AAKB-example', 'Western Digital Caviar Blue EIDE', 7200, 7.7],
 	['WDC WD5000AAKX-example', 'Western Digital Blue (CMR)', 7200, 5.6],
+	['WDC WD2001FASS-example', 'Western Digital Caviar Black', 7200, 8.2],
+	['WDC WD4001FAEX-example', 'Western Digital Black', 7200, 8.1],
 	['ST1000DM014-example', 'Seagate BarraCuda 3.5 (SMR)', 7200, undefined],
 ] as const)('%s reaches its own documented family and power table', (model, family, rpm, idle) => {
 	const spec = matchSpec(model);
@@ -70,6 +72,14 @@ test('Caviar Blue keeps agreeing WD10EALS values and leaves the read/write estim
 	expect(resolveVariant(model, spec)?.wattage).toEqual({ IDLE: 6.1, STANDBY: 0.7, SLEEP: 0.7 });
 	const neighbour = 'WDC WD7500AAKS-example';
 	expect(resolveVariant(neighbour, matchSpec(neighbour))).toBeNull();
+});
+
+test('Caviar Black revisions retain the same rotation speed and give different power figures', () => {
+	const model = 'WDC WD1001FALS-example';
+	const spec = matchSpec(model);
+	expect(spec.name).toBe('Western Digital Caviar Black');
+	expect(resolveVariant(model, spec)?.rpm).toBe(7200);
+	expect(resolveVariant(model, spec)?.wattage).toBeUndefined();
 });
 
 test.each([
