@@ -3,6 +3,9 @@
 # Overlays intersect each selected family regex. Omitted states inherit unverified defaults.
 
 matches:
+  - name: Synology Plus
+    match: ^(?:Synology )?HAT(3310-(12|16)|3320-(8|20))T$
+    local_family: true
   - name: Seagate IronWolf
     match: ^ST18000VN000-.+$
   - name: Toshiba N300/MN NAS HDD
@@ -37,6 +40,29 @@ matches:
     match: ^WDC WD11PURZ-.+$
 
 overlays:
+  - name_match: ^Synology Plus$
+    power_mgmt: unknown
+    notes: >-
+      These Synology Plus models have documented 7200 RPM, typical active-idle power and
+      4 KB Q1 random read/write power. The specifications leave standby/sleep watts, ATA power
+      management and physical-state mappings unverified.
+    variants:
+      - match: ^(?:Synology )?HAT3320-8T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 9.07, IDLE_A: 5.74 }
+      - match: ^(?:Synology )?HAT3310-12T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.85, IDLE_A: 3.3 }
+      - match: ^(?:Synology )?HAT3310-16T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.48, IDLE_A: 4.14 }
+      - match: ^(?:Synology )?HAT3320-20T$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 7.62, IDLE_A: 4.35 }
   - name_match: ^Seagate Exos X18$
     model_match: (?:ST18000NM00[01]J-.+)|(?:ST16000NM00[01]J-.+)|(?:ST14000NM00[01]J-.+)|(?:ST12000NM00[01]J-.+)|(?:ST10000NM0(18|20)G-.+)
     power_mgmt: epc

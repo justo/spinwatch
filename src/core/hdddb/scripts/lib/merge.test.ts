@@ -46,6 +46,7 @@ test('local matching fails on upstream renames, unanchored/invalid regexes and m
 		{ name: 'Desktop', match: 'X' },
 		{ name: 'Desktop', match: '^[$' },
 		{ name: 'Desktop', match: '^X$', states: {} },
+		{ name: 'Renamed', match: '^X$', local_family: 'true' },
 	])
 		expect(() => mergeFamilies(upstream, overlays, [rule as FamilyMatch])).toThrow();
 });

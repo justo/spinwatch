@@ -1,8 +1,8 @@
 # Drive power data
 
 `data/hdddb.upstream.yaml` supplies model patterns from smartmontools.
-`data/hdddb.curated.yaml` supplies researched power data and explicit local model
-matching corrections for those families.
+`data/hdddb.curated.yaml` supplies researched power data, local matching
+corrections, and exact model matches for documented local families.
 Both published specifications and observations on real drives can establish a
 mapping. They use the same data model and are treated equally by SpinWatch.
 
@@ -35,12 +35,13 @@ be selected — its `model_match` misses the family pattern or an earlier rule
 shadows it.
 
 When a documented model is missing or captured by an earlier upstream pattern,
-add a narrow `matches` entry (`name` and anchored `match` only) in the curated
-file. These entries precede upstream, then receive overlays with the same scope
-intersection and first-match rules. Unlisted models keep upstream order. A local
-entry must name an existing upstream family; a rename fails the build so it cannot
-silently lose its power data. Keep vendor prefixes, interface/security codes and
-packaging suffixes explicit. Do not hand-edit the machine-owned upstream file.
+add a narrow `matches` entry with a `name` and anchored `match` in the curated
+file. These entries precede upstream and receive overlays with the same scope
+intersection and first-match rules. An unknown family name fails the build unless
+the entry explicitly declares a local family with `local_family: true`. Use this
+flag for a documented family absent from upstream. Keep vendor prefixes,
+interface/security codes and packaging suffixes explicit, and use the upstream
+sync to regenerate the imported file.
 
 The generator and coverage report share this merge logic. Once an upstream sync
 recognizes the model with correct precedence, remove the redundant local rule
@@ -83,7 +84,7 @@ another hand-edited progress document.
   IDLE and STANDBY watts, and own ACTIVE/IDLE/STANDBY/SLEEP mappings. Other real
   profiles are **partial**. This does not imply that every optional measurement,
   firmware behavior or current setting is known.
-- **Family reach** counts distinct upstream HDD family names with some researched
+- **Family reach** counts distinct HDD family names with some researched
   models. It does not establish exhaustive model coverage, US availability, age
   or market share. There is no reliable denominator for all individual models.
 

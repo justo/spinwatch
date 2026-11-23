@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parse } from 'yaml';
-import type { FamilyMatch, Overlay } from './merge';
+import type { FamilyMatch, LocalMatch, Overlay } from './merge';
 
 const ROOT = resolve(import.meta.dir, '../..');
 export const UPSTREAM_PATH = resolve(ROOT, 'data/hdddb.upstream.yaml');
@@ -10,7 +10,7 @@ export const CURATED_PATH = resolve(ROOT, 'data/hdddb.curated.yaml');
 export type Sources = {
 	upstream: FamilyMatch[];
 	overlays: Overlay[];
-	matches: FamilyMatch[];
+	matches: LocalMatch[];
 	generic: Record<string, unknown>;
 };
 

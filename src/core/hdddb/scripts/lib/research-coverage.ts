@@ -1,8 +1,10 @@
-import type { DriveVariant } from '@spinwatch/shared';
 import { isDeepStrictEqual } from 'node:util';
+import type { DriveVariant } from '@spinwatch/shared';
 
-import { mergeFamilies, type FamilyMatch, type Overlay } from './merge';
+import { type FamilyMatch, type LocalMatch, mergeFamilies, type Overlay } from './merge';
+
 export type { Overlay } from './merge';
+
 type Group = { overlay: Overlay; variant: DriveVariant };
 type Model = {
 	model: string;
@@ -132,7 +134,7 @@ function canonicalModel(base: string): string {
 	return model;
 }
 
-function compiledEntries(upstream: FamilyMatch[], overlays: Overlay[], matches: FamilyMatch[]) {
+function compiledEntries(upstream: FamilyMatch[], overlays: Overlay[], matches: LocalMatch[]) {
 	return mergeFamilies(upstream, overlays, matches).map(({ spec, overlay }) => ({
 		name: spec.name,
 		overlay,
@@ -150,7 +152,7 @@ function tryExpand(expand: () => string[]): string[] {
 
 // A scoped overlay no sampled model reaches: its model_match is disjoint from the family
 // regex, or an earlier rule shadows every model it names.
-export function unreachableOverlays(upstream: FamilyMatch[], overlays: Overlay[], matches: FamilyMatch[] = []) {
+export function unreachableOverlays(upstream: FamilyMatch[], overlays: Overlay[], matches: LocalMatch[] = []) {
 	const entries = compiledEntries(upstream, overlays, matches);
 	return overlays.flatMap((overlay, index) => {
 		if (overlay.model_match === undefined) return [];
@@ -165,7 +167,7 @@ export function unreachableOverlays(upstream: FamilyMatch[], overlays: Overlay[]
 	});
 }
 
-export function countResearchCoverage(upstream: FamilyMatch[], overlays: Overlay[], matches: FamilyMatch[] = []) {
+export function countResearchCoverage(upstream: FamilyMatch[], overlays: Overlay[], matches: LocalMatch[] = []) {
 	const groups = overlays
 		.flatMap(overlay => (overlay.variants ?? []).map(variant => ({ overlay, variant })))
 		.filter(hasData);
@@ -218,7 +220,7 @@ export function countResearchCoverage(upstream: FamilyMatch[], overlays: Overlay
 	}
 	const individual = [...models.values()].sort((left, right) => left.model.localeCompare(right.model));
 	const rows = [...reachable];
-	const familyNames = [...new Set(upstream.map(entry => entry.name))];
+	const familyNames = [...new Set([...upstream, ...matches].map(entry => entry.name))];
 	const families = familyNames.map(name => {
 		const matching = individual.filter(model => model.family === name);
 		const minimumComplete = matching.filter(model => model.complete).length;

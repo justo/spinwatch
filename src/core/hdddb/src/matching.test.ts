@@ -61,6 +61,17 @@ test.each([
 	},
 );
 
+test('Synology Plus uses its local family for exact model strings', () => {
+	for (const model of ['Synology HAT3310-12T', 'HAT3310-12T']) {
+		const profile = describeDrive(model);
+		expect(profile.name).toBe('Synology Plus');
+		expect(profile.variant).toMatchObject({ rpm: 7200, wattage: { ACTIVE: 6.85, IDLE_A: 3.3 } });
+		expect(profile.researched).toBe(false);
+	}
+	expect(describeDrive('Synology HAT3310-12T-extra').generic).toBe(true);
+	expect(describeDrive('Synology HAT3300-12T').name).toBe('Seagate IronWolf');
+});
+
 test('N300 Pro power rows follow the documented part numbers', () => {
 	const standard = describeDrive('TOSHIBA HDWG480UZSVA');
 	const pro = describeDrive('TOSHIBA HDWG480UZSVB');
