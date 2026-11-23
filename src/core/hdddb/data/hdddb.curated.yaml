@@ -18,6 +18,8 @@ matches:
     match: ^HGST HDN721010ALE604$
   - name: Western Digital Gold
     match: ^WDC WD(242|203|202|142|122|103)KRYZ-.+$
+  - name: Western Digital Gold
+    match: ^WDC WD(8006|[46]00[45])FRYZ-.+$
   - name: Western Digital Red Pro
     match: ^WDC WD((24[01]|260)KFGX|103KFBX)-.+$
   - name: Western Digital Ultrastar DC HC570
@@ -1663,6 +1665,27 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 5.9, IDLE_A: 5.9, ACTIVE: 8.1 }
+  - name_match: ^Western Digital Gold$
+    model_match: WDC WD(8006|[46]00[45])FRYZ-.+
+    power_mgmt: unknown
+    notes: >-
+      The 2026 WD Gold data sheet lists these exact 7200 RPM models and their random 8KB QD1
+      operating average at 40 IOPS and Idle-A power. The 2025 product brief corroborates the
+      WD6004FRYZ and WD4004FRYZ tables. ATA power command support, detailed physical states, and
+      stopped-state watts remain unverified.
+    variants:
+      - match: ^WDC WD(8006|[46]005)FRYZ-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 6.5, IDLE_A: 6.5, ACTIVE: 9.5 }
+      - match: ^WDC WD6004FRYZ-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 6.7, IDLE_A: 6.7, ACTIVE: 8 }
+      - match: ^WDC WD4004FRYZ-.+$
+        rpm: 7200
+        source: datasheet
+        wattage: { IDLE: 5.8, IDLE_A: 5.8, ACTIVE: 7 }
   - name_match: ^HGST Ultrastar DC HC520 [(]He12[)]$
     model_match: HGST HUH721212AL[EN]60[04]
     power_mgmt: both

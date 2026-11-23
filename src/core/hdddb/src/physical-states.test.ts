@@ -874,7 +874,12 @@ test('Gold power measurements do not inherit Ultrastar capability or claim confi
 		'161KRYZ',
 		'121KRYZ',
 		'102KRYZ',
+		'8006FRYZ',
 		'8005FRYZ',
+		'6005FRYZ',
+		'6004FRYZ',
+		'4005FRYZ',
+		'4004FRYZ',
 		'2005FBYZ',
 		'1005FBYZ',
 	] as const) {
@@ -886,7 +891,7 @@ test('Gold power measurements do not inherit Ultrastar capability or claim confi
 		expect(resolveTierEntry('IDLE_A', spec).source).toBe('base');
 		expect(resolveTierEntry('IDLE_C', spec).source).toBe('base');
 	}
-	for (const model of ['WDC WD6004FRYZ-example', 'WDC WD4004FRYZ-example']) {
+	for (const model of ['WDC WD6006FRYZ-example', 'WDC WD4006FRYZ-example']) {
 		expect(describeDrive(model).generic).toBe(true);
 	}
 	expect(resolveVariant('WDC WD201KRYZ-example', matchSpec('WDC WD201KRYZ-example'))).toBeNull();
