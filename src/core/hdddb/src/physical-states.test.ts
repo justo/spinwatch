@@ -381,6 +381,18 @@ test('7200 RPM SMR BarraCuda does not equate internal low-power idle with EPC ID
 	}
 });
 
+test('Deskstar 7K4000 Idle C spins at full speed and Standby Y reduces speed', () => {
+	for (const model of ['Hitachi HDS724040ALE640', 'HGST HDS724030ALE640']) {
+		const spec = matchSpec(model);
+		expect(spec.name).toBe('Hitachi/HGST Deskstar 7K4000');
+		expect(spec.power_mgmt).toBe('both');
+		expect(resolveTierEntry('IDLE_C', spec)).toMatchObject({ tier: 'spinning', source: 'researched' });
+		expect(resolveTierEntry('STANDBY_Y', spec)).toMatchObject({ tier: 'low_power', source: 'researched' });
+		expect(resolveTierEntry('STANDBY', spec).source).toBe('fallback');
+		expect(resolveVariant(model, spec)?.wattage).toMatchObject({ IDLE_C: 5.7, STANDBY_Y: 4.6, STANDBY_Z: 1 });
+	}
+});
+
 test('IDLE_C means different physical spindle behaviour on documented generations', () => {
 	for (const model of [
 		'Hitachi HUA723030ALA640',

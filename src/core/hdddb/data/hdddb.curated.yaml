@@ -59,6 +59,8 @@ matches:
     match: ^TOSHIBA HDWG((460|51A)UZSVB|740UZSVD)$
   - name: HGST Deskstar NAS
     match: ^HGST HDN721010ALE604$
+  - name: Hitachi/HGST Deskstar 7K4000
+    match: ^(Hitachi|HGST) HDS724030ALE640$
   - name: Western Digital Gold
     match: ^WDC WD(242|203|202|142|122|103)KRYZ-.+$
   - name: Western Digital Gold
@@ -2913,6 +2915,26 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { ACTIVE: 7.41, IDLE_A: 3.66 }
+  - name_match: ^Hitachi/HGST Deskstar 7K4000$
+    model_match: (Hitachi|HGST) HDS7240[34]0ALE640
+    power_mgmt: both
+    states:
+      IDLE_B: { tier: spinning, note: Active idle at full spindle speed. }
+      IDLE_C: { tier: spinning, note: Heads unloaded and spindle rotating at full speed. }
+      STANDBY_Y: { tier: low_power, note: Heads unloaded and spindle rotating at 85–90% of full speed. }
+      STANDBY_Z: { tier: sleep, note: Spindle stopped. }
+      SLEEP: { tier: sleep, note: Spindle stopped. A reset is required to leave Sleep. }
+    notes: >-
+      The OEM manual covers the exact 3TB and 4TB Deskstar 7K4000 models. It documents
+      mutually exclusive APM and EPC settings, with Active Idle at Idle_B and full-speed
+      unload idle at Idle_C. Standby_Y is low-RPM idle. The coarse Check Power Mode response
+      combines internal states. Active watts use random read/write at 40 IOPS with 16-block
+      transfers. The manual lists Idle_A as unsupported.
+    variants:
+      - match: ^(Hitachi|HGST) HDS7240[34]0ALE640$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 8.9, IDLE: 6.9, IDLE_C: 5.7, STANDBY_Y: 4.6, STANDBY_Z: 1, SLEEP: 1 }
   - name_match: ^Hitachi Ultrastar 7K3000$
     model_match: (?:(Hitachi )?HUA7230(20|30)ALA64[01])
     power_mgmt: apm
