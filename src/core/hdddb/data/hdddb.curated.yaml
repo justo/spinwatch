@@ -4349,6 +4349,52 @@ overlays:
       - match: ^WDC WD3003FZEX-.+$
         source: datasheet
         wattage: { ACTIVE: 9.5, IDLE: 8.1, STANDBY: 1.3, SLEEP: 1.3 }
+  - name_match: ^Toshiba 3[.]5" DT01ACA[.]{3} Desktop HDD$
+    model_match: TOSHIBA DT01ACA(050|100|150|200|300)
+    power_mgmt: unknown
+    notes: >-
+      The Toshiba desktop overview and original launch table provide 7200 RPM and typical
+      read/write power. The 1.5TB model has its own lower operating figure. Toshiba also lists
+      low-power idle watts and, for the 3TB model, an optional reduced-speed measurement with no
+      ATA state identifier. Detailed state mappings and stopped-state watts remain unverified.
+    variants:
+      - match: ^TOSHIBA DT01ACA(050|100|200|300)$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 6.4 }
+      - match: ^TOSHIBA DT01ACA150$
+        rpm: 7200
+        source: datasheet
+        wattage: { ACTIVE: 5.8 }
+  - name_match: ^Toshiba 3[.]5" DT01ABA[.]{3} Desktop HDD$
+    model_match: TOSHIBA DT01ABA(150|200|300)
+    power_mgmt: unknown
+    notes: >-
+      Toshiba's launch table provides physical RPM and typical read/write watts for these
+      lower-speed desktop models. Stopped-state wattage and detailed ATA states remain unverified.
+    variants:
+      - match: ^TOSHIBA DT01ABA300$
+        rpm: 5940
+        source: datasheet
+        wattage: { ACTIVE: 5.4 }
+      - match: ^TOSHIBA DT01ABA(150|200)$
+        rpm: 5700
+        source: datasheet
+        wattage: { ACTIVE: 4.7 }
+  - name_match: ^Toshiba V300$
+    model_match: TOSHIBA HDWU1[123]0
+    power_mgmt: unknown
+    notes: >-
+      The archived V300 product overview specifies 5940 RPM for the 3TB drive and 5700 RPM for
+      the 1TB and 2TB drives. These profiles use the base codes recognised upstream. Detailed
+      state mappings and power figures remain unverified.
+    variants:
+      - match: ^TOSHIBA HDWU130$
+        rpm: 5940
+        source: datasheet
+      - match: ^TOSHIBA HDWU1[12]0$
+        rpm: 5700
+        source: datasheet
   - name_match: ^Toshiba 3.5" DT02 series Desktop HDD$
     model_match: TOSHIBA DT02A(BA[246]|CA2)00
     power_mgmt: unknown
