@@ -31,6 +31,10 @@ matches:
     local_family: true
   - name: Toshiba P300 (SMR)
     match: ^TOSHIBA HDWD320(UZSVA)?$
+  - name: Toshiba S300 (SMR)
+    match: ^TOSHIBA HDWT(7[246]|8[46])0UZSVA$
+  - name: Toshiba S300 (SMR)
+    match: ^TOSHIBA HDWT760$
   - name: Seagate BarraCuda 3.5 (SMR)
     match: ^ST1000DM014-.+$
   - name: Seagate BarraCuda 3.5 (CMR)
@@ -2007,6 +2011,34 @@ overlays:
         rpm: 7200
         source: datasheet
         wattage: { IDLE: 4.03, ACTIVE: 6.91 }
+  - name_match: ^Toshiba S300 [(]SMR[)]$
+    model_match: TOSHIBA HDWT(7[246]|8[46])0(UZSVA)?
+    power_mgmt: unknown
+    notes: >-
+      The S300 HDD-SSENA data sheet lists 5400 RPM and separate operating and active-idle
+      figures for these SMR drives. The two 4TB and two 6TB generations use different rows.
+      Standby/sleep watts, ATA command capabilities and physical-state mappings remain unverified.
+    variants:
+      - match: ^TOSHIBA HDWT860(UZSVA)?$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 4.84, IDLE_A: 2.81 }
+      - match: ^TOSHIBA HDWT760(UZSVA)?$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 4.48, IDLE_A: 2.69 }
+      - match: ^TOSHIBA HDWT840(UZSVA)?$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 4.36, IDLE_A: 2.33 }
+      - match: ^TOSHIBA HDWT740(UZSVA)?$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 4.11, IDLE_A: 2.36 }
+      - match: ^TOSHIBA HDWT720(UZSVA)?$
+        rpm: 5400
+        source: datasheet
+        wattage: { ACTIVE: 4.01, IDLE_A: 2.08 }
   - name_match: ^Toshiba X300 Pro$
     power_mgmt: unknown
     notes: >-
