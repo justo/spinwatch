@@ -3175,48 +3175,58 @@ overlays:
         source: datasheet
         wattage: { IDLE: 5.6, IDLE_A: 5.6, ACTIVE: 8.3 }
   - name_match: ^Toshiba MG10ADA
-    model_match: TOSHIBA MG10ADA((10T|[2468]00)E|[124]00N)
+    model_match: TOSHIBA MG10ADA100E
+    power_mgmt: unknown
+    notes: >-
+      Toshiba lists this exact 1TB 512e SATA model at 7200 RPM. The detailed power table has
+      a separate 1TB 512-native column. Power and command capabilities for this model remain
+      unverified.
+    variants:
+      - match: ^TOSHIBA MG10ADA100E$
+        rpm: 7200
+        source: datasheet
+  - name_match: ^Toshiba MG10ADA
+    model_match: TOSHIBA MG10ADA((10T|[2468]00)E|[124]00N)Y?
     power_mgmt: unknown
     states: *seagate-ironwolf-states
     notes: >-
-      These exact SATA models run at 7200 RPM. Active-idle and typical 4KB Q1 read/write power
-      differ by capacity and sector format: 512-native N models use a different power block from
-      convertible 512e/4Kn E models. APM/EPC support, advanced-condition spindle behaviour and
-      standby/sleep watts are not established. Do not transfer values from SAS models, another MG
-      generation or unlisted capacity/format combinations.
+      The MG10-D manual reports 7200 RPM for these SATA models. Typical 4KB Q1 read/write and
+      active-idle power differ by capacity and sector format. The manual groups E with EY and N
+      with NY for the capacities in the table. APM/EPC capability, advanced-condition spindle
+      behaviour and stopped-state watts remain unverified.
     variants:
-      - match: ^TOSHIBA MG10ADA10TE$
+      - match: ^TOSHIBA MG10ADA10TEY?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 5.74, ACTIVE: 9.63 }
-      - match: ^TOSHIBA MG10ADA800E$
+        wattage: { IDLE_A: 5.74, ACTIVE: 9.63 }
+      - match: ^TOSHIBA MG10ADA800EY?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.92, ACTIVE: 8.74 }
-      - match: ^TOSHIBA MG10ADA600E$
+        wattage: { IDLE_A: 4.92, ACTIVE: 8.74 }
+      - match: ^TOSHIBA MG10ADA600EY?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.14, ACTIVE: 7.97 }
-      - match: ^TOSHIBA MG10ADA400E$
+        wattage: { IDLE_A: 4.14, ACTIVE: 7.97 }
+      - match: ^TOSHIBA MG10ADA400EY?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 3.49, ACTIVE: 7.29 }
-      - match: ^TOSHIBA MG10ADA200E$
+        wattage: { IDLE_A: 3.49, ACTIVE: 7.29 }
+      - match: ^TOSHIBA MG10ADA200EY?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 2.88, ACTIVE: 6.57 }
-      - match: ^TOSHIBA MG10ADA400N$
+        wattage: { IDLE_A: 2.88, ACTIVE: 6.57 }
+      - match: ^TOSHIBA MG10ADA400NY?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 4.21, ACTIVE: 7.96 }
-      - match: ^TOSHIBA MG10ADA200N$
+        wattage: { IDLE_A: 4.21, ACTIVE: 7.96 }
+      - match: ^TOSHIBA MG10ADA200NY?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 3.47, ACTIVE: 7.17 }
-      - match: ^TOSHIBA MG10ADA100N$
+        wattage: { IDLE_A: 3.47, ACTIVE: 7.17 }
+      - match: ^TOSHIBA MG10ADA100NY?$
         rpm: 7200
         source: datasheet
-        wattage: { IDLE: 2.93, ACTIVE: 6.26 }
+        wattage: { IDLE_A: 2.93, ACTIVE: 6.26 }
   - name_match: ^Seagate Exos 7E10$
     model_match: (?:ST10000NM0(02|06|17|19|21|23|25)B-.+)|(?:ST8000NM0(02|06|17|19|21|23|25)B-.+)|(?:ST6000NM0(04|08|19|21|23|25|27)B-.+)|(?:ST4000NM0(04|10|22|24|26|28)B-.+)|(?:ST2000NM0(04|10|17|19)B-.+)
     power_mgmt: epc

@@ -1100,21 +1100,24 @@ test('MG06 standard and EY models retain capacity-specific power without extendi
 
 test('MG10-D uses separate SATA 512e and 512n power blocks', () => {
 	for (const suffix of ['10TE', '800E', '600E', '400E', '200E', '400N', '200N', '100N'] as const) {
-		const full = `TOSHIBA MG10ADA${suffix}`,
-			spec = matchSpec(full),
-			v = resolveVariant(full, spec);
+		const full = `TOSHIBA MG10ADA${suffix}`;
+		const spec = matchSpec(full);
+		const v = resolveVariant(full, spec);
 		expect(spec.power_mgmt).toBe('unknown');
 		expect(resolveTierEntry('IDLE', spec).source).toBe('researched');
 		expect(resolveTierEntry('IDLE_C', spec).source).toBe('fallback');
+		expect(v?.wattage?.IDLE_A).toBeGreaterThan(0);
+		expect(v?.wattage?.IDLE).toBeUndefined();
+
+		const sie = `${full}Y`;
+		expect(resolveVariant(sie, matchSpec(sie))?.wattage).toEqual(v?.wattage);
 	}
-	for (const suffix of ['100E', '800N', '600N', '10TN']) {
+	const oneTb512e = 'TOSHIBA MG10ADA100E';
+	expect(resolveVariant(oneTb512e, matchSpec(oneTb512e))?.rpm).toBe(7200);
+	expect(resolveVariant(oneTb512e, matchSpec(oneTb512e))?.wattage).toBeUndefined();
+	for (const suffix of ['100EY', '800N', '600N', '10TN']) {
 		const full = `TOSHIBA MG10ADA${suffix}`;
 		expect(resolveVariant(full, matchSpec(full))).toBeNull();
-	}
-	for (const model of ['MG10ADA10TEY', 'MG10ADA400NY']) {
-		const full = `TOSHIBA ${model}`;
-		expect(resolveVariant(full, matchSpec(full))).toBeNull();
-		expect(describeDrive(full).researched).toBe(false);
 	}
 	for (const model of ['MG10ADP800E', 'MG10SDA800E']) {
 		expect(describeDrive(`TOSHIBA ${model}`).generic).toBe(true);
